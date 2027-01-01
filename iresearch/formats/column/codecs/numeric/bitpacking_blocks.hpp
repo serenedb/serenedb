@@ -24,8 +24,6 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/helper.hpp>
 #include <limits>
 #include <span>
 #include <string>
@@ -33,10 +31,13 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_layout.hpp"
-#include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
+#include "iresearch/formats/column/codecs/numeric/layout.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 
 namespace irs::codecs::numeric {
 
@@ -128,7 +129,7 @@ BlockMeasure<V> MeasureBlock(const V* values, size_t count) noexcept {
   if (one_value) {
     return {.bounds = {values[0], values[0]}};
   }
-  return WithAvx512([&]() IRS_FORCE_INLINE -> BlockMeasure<V> {
+  return WithAvx512([&] IRS_FORCE_INLINE -> BlockMeasure<V> {
     auto lo = static_cast<Ordered>(values[0]);
     auto hi = lo;
     Count changes = 0;

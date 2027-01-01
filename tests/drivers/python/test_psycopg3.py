@@ -15,6 +15,7 @@ not on whether psycopg3 happened to materialise a `datetime.date`.
 from __future__ import annotations
 
 import hashlib
+import http.server
 import os
 import re
 import struct
@@ -78,6 +79,21 @@ def test_smoke_select_one(conn: psycopg.Connection):
     with conn.cursor() as cur:
         cur.execute("SELECT 1")
         assert cur.fetchone() == (1,)
+
+
+def test_values_near_the_largest_variant(conn: psycopg.Connection):
+    scale = 1 if os.getenv("SDB_LONG_TESTS") else 1000
+    sizes = tuple(size // scale for size in (2_000_000_000, 2_000_000_000, 294_867_278))
+    conn.execute(
+        "CREATE TEMP TABLE variant_boundary AS "
+        "SELECT repeat('a', %s) a, repeat('b', %s) b, repeat('c', %s) c",
+        sizes,
+    )
+    try:
+        result = conn.execute("SELECT CAST(ROW(a, b, c) AS VARIANT) IS NOT NULL FROM variant_boundary")
+        assert result.fetchone() == (True,)
+    finally:
+        conn.execute("DROP TABLE variant_boundary")
 
 
 def test_smoke_version(conn: psycopg.Connection):
@@ -519,6 +535,84 @@ def test_custom_parameter_and_object_sqlstates():
         c.close()
 
 
+@pytest.mark.parametrize("sql, sqlstate", [
+    ("SELECT a < b FROM (VALUES (true, DATE '2024-01-01')) v(a, b)", "42883"),
+    ("SELECT a BETWEEN b AND b FROM (VALUES (true, DATE '2024-01-01')) v(a, b)", "42883"),
+    ("SELECT a IN (SELECT b) FROM (VALUES (true, DATE '2024-01-01')) v(a, b)", "42883"),
+    ("SELECT coalesce(a, b) FROM (VALUES (true, DATE '2024-01-01')) v(a, b)", "42804"),
+    ("SELECT CASE WHEN a THEN a ELSE b END FROM (VALUES (true, DATE '2024-01-01')) v(a, b)", "42804"),
+    ("SELECT (1, 2) = (1, 2, 3)", "42601"),
+    ("SELECT ROW() = ROW()", "0A000"),
+    ("SELECT list_transform([1], x -> nosuch)", "42601"),
+    ("SELECT a FROM (VALUES (1)) v(a) GROUP BY a HAVING b > 1", "42803"),
+    ("SELECT a, b FROM (VALUES (1, 2)) v(a, b) GROUP BY a", "42803"),
+    ("SELECT a FROM (VALUES (1)) v(a), (VALUES (1)) w(a)", "42702"),
+    ("SELECT 'ab' LIKE 'a#' ESCAPE '#'", "22025"),
+    ("SELECT 'a' LIKE 'a' ESCAPE 'xy'", "22025"),
+    ("SELECT 'a' ~ '('", "2201B"),
+    ("SELECT 1 / 0", "22012"),
+    ("CREATE TEMP TABLE computed (x int, y int GENERATED ALWAYS AS (1 / x) VIRTUAL); INSERT INTO computed VALUES (0)",
+     "22012"),
+    ("SELECT 'NaN'::float8::numeric(5, 2)", "0A000"),
+    ("SELECT 1e10::numeric(5, 2)", "22003"),
+    ("SELECT '9999999999 years'::interval", "22015"),
+    ("COPY (SELECT 1) TO '/nosuch/dir/a.csv'", "58P01"),
+])
+def test_sqlstate_names_the_condition(sql, sqlstate):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        with pytest.raises(psycopg.Error) as ei:
+            c.execute(sql)
+    assert ei.value.sqlstate == sqlstate, ei.value
+
+
+@pytest.mark.parametrize("status, sqlstate", [
+    (401, "28000"), (403, "42501"), (404, "58P01"), (412, "40001"), (500, "HV000"),
+])
+def test_sqlstate_of_a_refused_remote_file(status, sqlstate):
+    class Refusal(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(status)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        do_HEAD = do_GET
+
+        def log_message(self, *args):
+            pass
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Refusal) as files:
+        threading.Thread(target=files.serve_forever, daemon=True).start()
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+            c.execute("SET http_retries = 0")
+            with pytest.raises(psycopg.Error) as ei:
+                c.execute(f"SELECT * FROM read_text('http://127.0.0.1:{files.server_port}/a.txt')")
+        files.shutdown()
+    assert ei.value.sqlstate == sqlstate, ei.value
+
+
+def test_damaged_serialized_statement_sqlstate():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            for sql, part, value in (
+                ("SELECT a::INT", "select_list[0].type_expr", "null"),
+                ("SELECT a::INT", "select_list[0].type_expr", '{"class":"STAR","type":"STAR"}'),
+                ("SELECT a::INT", "select_list[0].query_location_length", "1099511627776"),
+                ("SELECT a IS NULL", "select_list[0].children", "[]"),
+                ("SELECT a", "select_list[0].class", '"INVALID"'),
+                ("SELECT 1 UNION SELECT 2", "children[0]", "null"),
+                ("SELECT 1 UNION SELECT 2", "children", "[]"),
+                ("WITH q AS (SELECT 1) SELECT * FROM q", "cte_map.map[0].value.query_node", "null"),
+            ):
+                with pytest.raises(psycopg.Error) as ei:
+                    cur.execute(
+                        "SELECT json_deserialize_sql(json_set(json_serialize_sql(%s::text), "
+                        "'$.statements[0].node.' || %s::text, %s::json))", (sql, part, value))
+                assert ei.value.sqlstate == "42601", f"{sql}, {part}: {ei.value}"
+    finally:
+        c.close()
+
+
 def test_role_settings_apply_at_login():
     login = f"drv_role_settings_{os.getpid()}"
     admin = psycopg.connect(**conn_kwargs(), autocommit=True)
@@ -794,8 +888,8 @@ def test_execute_job_prepared_rebinds():
 
 def test_file_error_sqlstates():
     """A failed file operation reports the SQLSTATE PostgreSQL gives its cause
-    (undefined_file for a missing directory), and an I/O error without one is
-    io_error (58030), never connection_exception (08000).
+    (undefined_file for a missing file or directory), never
+    connection_exception (08000).
     """
     missing = f"/serenedb_missing_{os.getpid()}/x.csv"
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
@@ -803,7 +897,7 @@ def test_file_error_sqlstates():
         with c.cursor() as cur:
             cases = [
                 (f"COPY (SELECT 1) TO '{missing}'", "58P01"),
-                (f"SELECT * FROM read_csv('{missing}')", "58030"),
+                (f"SELECT * FROM read_csv('{missing}')", "58P01"),
             ]
             for sql, code in cases:
                 with pytest.raises(psycopg.Error) as ei:
@@ -844,6 +938,23 @@ def test_array_csv_roundtrip():
         with c.cursor() as cur:
             cur.execute(f'DROP TABLE IF EXISTS "{src}"')
             cur.execute(f'DROP TABLE IF EXISTS "{dst}"')
+        c.close()
+
+
+def test_array_parameter_into_declared_size():
+    table = f"rfq_sized_{os.getpid()}"
+    values = [["'a'", "b"], ["it's", "b"], ["", None], ["a, b", "{}"]]
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f'CREATE TABLE "{table}" (id int, v text[2])')
+            for i, value in enumerate(values):
+                cur.execute(f'INSERT INTO "{table}" VALUES (%s, %s)', (i, value))
+            cur.execute(f'SELECT v FROM "{table}" ORDER BY id')
+            assert [row[0] for row in cur.fetchall()] == values
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f'DROP TABLE IF EXISTS "{table}"')
         c.close()
 
 
@@ -1780,12 +1891,12 @@ STATISTICS_FAULT = "slow_statistics_propagation"
 def test_statement_timeout_interrupts_planning(fault, query):
     with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
         c.execute("SET statement_timeout = '1s'")
-        c.execute(f"SET sdb_faults = '{fault}'")
+        c.execute(f"SET GLOBAL sdb_faults = '{fault}'")
         start = time.monotonic()
         with pytest.raises(psycopg.errors.QueryCanceled):
             c.execute(query)
         elapsed = time.monotonic() - start
-        c.execute("RESET sdb_faults")
+        c.execute("RESET GLOBAL sdb_faults")
     assert elapsed < 5, elapsed
 
 
@@ -1800,12 +1911,12 @@ def test_statement_timeout_interrupts_a_vacuum_merge():
                       "SELECT i, 'x' || i FROM range(500000) t(i)")
         c.execute("VACUUM (FLUSH_TABLE) vacuum_merge_timeout")
         c.execute("SET statement_timeout = '1s'")
-        c.execute("SET sdb_faults = 'slow_vacuum_merge'")
+        c.execute("SET GLOBAL sdb_faults = 'slow_vacuum_merge'")
         start = time.monotonic()
         with pytest.raises(psycopg.errors.QueryCanceled):
             c.execute("VACUUM (COMPACT_TABLE) vacuum_merge_timeout")
         elapsed = time.monotonic() - start
-        c.execute("RESET sdb_faults")
+        c.execute("RESET GLOBAL sdb_faults")
         c.execute("RESET statement_timeout")
         c.execute("DROP TABLE vacuum_merge_timeout")
     assert elapsed < 5, elapsed
@@ -1877,6 +1988,53 @@ def test_prepared_multi_statement_command_runs_every_execute():
         finally:
             c.execute(f'DROP TABLE IF EXISTS "{a}"')
             c.execute(f'DROP TABLE IF EXISTS "{b}"')
+
+
+@pytest.mark.parametrize("binary", [False, True])
+def test_a_bignum_is_received_as_a_numeric(binary):
+    values = [0, -1, 9999, 10000, 100010000, 2**127, -(10**60) + 7, int("9" * 1000)]
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor(binary=binary) as cur:
+        for value in values:
+            cur.execute(f"SELECT '{value}'::BIGNUM, ARRAY['{value}'::BIGNUM, NULL]")
+            assert [column.type_code for column in cur.description] == [1700, 1231]
+            assert cur.fetchone() == (Decimal(value), [Decimal(value), None]), value
+        if binary:
+            with pytest.raises(psycopg.errors.NumericValueOutOfRange):
+                cur.execute("SELECT repeat('9', 131069)::BIGNUM")
+        else:
+            cur.execute("SELECT repeat('9', 131069)::BIGNUM")
+            assert cur.fetchone() == (Decimal("9" * 131069),)
+
+
+@pytest.mark.parametrize("fmt", ["%s", "%t", "%b"])
+def test_a_numeric_of_any_length_is_sent_to_a_bignum(fmt):
+    values = [
+        Decimal(value)
+        for value in (12, -1, 10**60 + 7, -(10**45), int("9" * 1000), "1.2E+100", "-7E+40")
+    ]
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor() as cur:
+        cur.execute("CREATE TEMP TABLE numerics (id INT, v BIGNUM)")
+        for i, value in enumerate(values):
+            cur.execute(f"INSERT INTO numerics VALUES ({i}, {fmt})", [value])
+            cur.execute(f"SELECT id, v FROM numerics WHERE v = {fmt}", [value])
+            assert cur.fetchall() == [(i, value)]
+        cur.execute(f"SELECT count(*) FROM numerics WHERE v = ANY({fmt}::BIGNUM[])", [values])
+        assert cur.fetchone() == (len(values),)
+
+
+def test_a_bignum_is_copied_in_binary():
+    rows = [(1, Decimal(10**60 + 7)), (2, None), (3, Decimal(-5)), (4, Decimal(0))]
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor() as cur:
+        cur.execute("CREATE TEMP TABLE copied (id INT, v BIGNUM)")
+        with cur.copy("COPY copied FROM STDIN (FORMAT binary)") as copy:
+            copy.set_types(["int4", "numeric"])
+            for row in rows:
+                copy.write_row(row)
+        cur.execute("SELECT id, v FROM copied ORDER BY id")
+        assert cur.fetchall() == rows
+        with cur.copy("COPY (SELECT * FROM copied ORDER BY id) TO STDOUT (FORMAT binary)") as copy:
+            copy.set_types(["int4", "numeric"])
+            assert list(copy.rows()) == rows
 
 
 @pytest.mark.parametrize("fmt", ["%s", "%b"])
@@ -2021,3 +2179,147 @@ def test_search_over_another_serenedb_server():
             c.execute(f'DROP SCHEMA IF EXISTS "{name}" CASCADE')
             c.execute(f'DROP SERVER IF EXISTS "{name}_server" CASCADE')
             c.execute(f'DROP DATABASE IF EXISTS "{name}"')
+
+
+@pytest.mark.parametrize("prepare", [False, True])
+@pytest.mark.parametrize(
+    "query, params, columns, rows",
+    [
+        (
+            "SELECT id, round(price, %s) AS price FROM value_columns ORDER BY id",
+            (1,),
+            ["id", "price"],
+            [(1, Decimal("1.3")), (2, None)],
+        ),
+        (
+            "SELECT id, strftime(at, %s) AS year FROM value_columns WHERE id = %s",
+            ("%Y", 1),
+            ["id", "year"],
+            [(1, "2024")],
+        ),
+        (
+            "SELECT list_aggregate([1, 2, 3], %s) AS total, id FROM value_columns "
+            "ORDER BY id LIMIT %s",
+            ("sum", 1),
+            ["total", "id"],
+            [(6, 1)],
+        ),
+        (
+            "SELECT count(*) AS n, quantile_cont(id, %s::float8) AS middle "
+            "FROM value_columns",
+            (0.5,),
+            ["n", "middle"],
+            [(2, 1.5)],
+        ),
+        (
+            "SELECT id FROM value_columns ORDER BY round(price, %s) LIMIT %s",
+            (1, 1),
+            ["id"],
+            [(1,)],
+        ),
+    ],
+)
+def test_a_statement_that_reads_a_parameter_keeps_its_columns(
+    query, params, columns, rows, prepare
+):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute("DROP TABLE IF EXISTS value_columns")
+        c.execute(
+            "CREATE TABLE value_columns (id INT, price NUMERIC(10, 3), at TIMESTAMP)"
+        )
+        try:
+            c.execute(
+                "INSERT INTO value_columns VALUES "
+                "(1, 1.255, '2024-05-06 07:08:09'), (2, NULL, NULL)"
+            )
+            for _ in range(2):
+                cur = c.execute(query, params, prepare=prepare)
+                assert [d.name for d in cur.description] == columns
+                assert cur.fetchall() == rows
+        finally:
+            c.execute("DROP TABLE value_columns")
+
+
+def test_a_file_named_by_a_parameter_keeps_its_columns(tmp_path):
+    path = tmp_path / "goods.csv"
+    path.write_text("sku,amount\na1,3\nb2,5\n")
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        cur = c.execute("SELECT * FROM read_csv(%s) ORDER BY sku", (str(path),))
+        assert [d.name for d in cur.description] == ["sku", "amount"]
+        assert cur.fetchall() == [("a1", 3), ("b2", 5)]
+
+
+def test_a_statement_that_refuses_a_parameter_value_can_run_again():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        query = "SELECT 1 AS one, list_aggregate([1, 2], %s) AS total"
+        with pytest.raises(psycopg.errors.UndefinedFunction):
+            c.execute(query, ("no_such_aggregate",), prepare=True)
+        assert c.execute(query, ("max",), prepare=True).fetchall() == [(1, 2)]
+
+
+def test_a_result_has_the_type_its_parameters_give_it():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        query = "SELECT strptime(%s, %s) AS at"
+        for text, form, value in [
+            ("2024-01-02", "%Y-%m-%d", datetime(2024, 1, 2)),
+            (
+                "2024-01-02 +02",
+                "%Y-%m-%d %z",
+                datetime(2024, 1, 1, 22, tzinfo=timezone.utc),
+            ),
+        ]:
+            assert c.execute(query, (text, form), prepare=True).fetchone() == (value,)
+
+
+def test_call_with_parameters_for_out_arguments():
+    name = f"{schema_name(DRIVER_KEY)}_out"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute(f"DROP PROCEDURE IF EXISTS {name}")
+        c.execute(
+            f"CREATE PROCEDURE {name}(a int, OUT b int, INOUT c text) "
+            "LANGUAGE sql AS 'SELECT a + 1, c || ''!'''"
+        )
+        try:
+            for unused in (None, 7):
+                assert c.execute(f"CALL {name}(%s, %s, %s)", (1, unused, "x")).fetchone() == (2, "x!")
+        finally:
+            c.execute(f"DROP PROCEDURE {name}")
+
+
+def test_an_own_parameter_returns_to_the_option_of_the_connection():
+    def color(c):
+        return c.execute("SELECT current_setting('my.color')").fetchone()[0]
+
+    with psycopg.connect(**conn_kwargs(), options="-c my.color=red", autocommit=True) as c:
+        c.execute("SET my.color = 'blue'")
+        with c.transaction(force_rollback=True):
+            c.execute("RESET my.color")
+            assert color(c) == "red"
+        assert color(c) == "blue"
+        c.execute("RESET my.color")
+        assert color(c) == "red"
+        c.execute("SET my.color = 'red'")
+        with c.transaction(force_rollback=True):
+            c.execute("RESET my.color")
+            c.execute("SET LOCAL my.color = 'green'")
+        assert color(c) == "red"
+
+
+def test_reset_all_returns_to_the_options_of_the_connection():
+    def zone(c):
+        return c.execute("SHOW TimeZone").fetchone()[0]
+
+    with psycopg.connect(**conn_kwargs(), options="-c TimeZone=UTC", autocommit=True) as c:
+        c.execute("SET TimeZone = 'Asia/Tokyo'")
+        with c.transaction():
+            c.execute("SET LOCAL TimeZone TO DEFAULT")
+            assert zone(c) == "UTC"
+            c.execute("RESET ALL")
+        assert zone(c) == "Asia/Tokyo"
+        with c.transaction():
+            c.execute("SET LOCAL TimeZone = 'UTC'")
+            c.execute("RESET ALL")
+        assert zone(c) == "UTC"
+        c.execute("SET TimeZone = 'Asia/Tokyo'")
+        c.execute("RESET ALL")
+        assert zone(c) == "UTC"

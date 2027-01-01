@@ -27,7 +27,6 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <iresearch/utils/serializer.hpp>
 #include <map>
 #include <sstream>
 #include <string>
@@ -36,10 +35,10 @@
 #include <vector>
 
 #include "benchmark/benchmark.h"
-#include "network/http/compression.hpp"
-#include "network/http/mcp/tools.hpp"
-#include "server/utils/message_buffer.hpp"
-#include "server/utils/simdjson_sink.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "server/network/http/compression.hpp"
+#include "server/network/http/mcp/tools.hpp"
 
 // What the HTTP layer would send for MCP responses under each content-coding:
 // tools/list, and read_doc for a median, the largest, and every docs page.
@@ -72,16 +71,8 @@ struct ResultResponse {
   R result;
 };
 
-template<typename T>
-std::string ToJson(const T& value) {
-  sdb::utils::JsonBuilder sb;
-  sdb::utils::JsonSink sink{sb};
-  irs::utils::WriteObject(sink, value);
-  return std::string{sb.View()};
-}
-
 std::string ReadDocResponse(std::string text) {
-  return ToJson(ResultResponse<ToolCallResult>{
+  return sdb::utils::ToJson(ResultResponse<ToolCallResult>{
     .result = {.content = {{.text = std::move(text)}}}});
 }
 
@@ -117,8 +108,9 @@ const std::vector<Payload>& Payloads() {
       all += "\n\n";
     }
     return std::vector<Payload>{
-      {"tools_list", ToJson(ResultResponse<sdb::network::http::mcp::ToolsList>{
-                       .result = sdb::network::http::mcp::Tools()})},
+      {"tools_list",
+       sdb::utils::ToJson(ResultResponse<sdb::network::http::mcp::ToolsList>{
+         .result = sdb::network::http::mcp::Tools()})},
       {"read_doc_median", ReadDocResponse(pages[pages.size() / 2])},
       {"read_doc_largest", ReadDocResponse(pages.back())},
       {"read_doc_all_pages", ReadDocResponse(all)},

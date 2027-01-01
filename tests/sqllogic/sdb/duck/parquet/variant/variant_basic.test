@@ -59,13 +59,13 @@ from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_int32.parquet';
 query
 from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_binary.parquet';
 ----
-1	"\\\\x0A\\\\x0B\\\\x0C\\\\x0D"
+1	"\\\\x0a0b0c0d"
 
 # as above
 query
 select *, octet_length(var::BLOB) from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_binary.parquet';
 ----
-1	"\\\\x0A\\\\x0B\\\\x0C\\\\x0D"	4
+1	"\\\\x0a0b0c0d"	4
 
 # Decimal16
 query

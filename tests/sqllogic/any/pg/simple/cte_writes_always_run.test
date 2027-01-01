@@ -1,0 +1,82 @@
+# A data-modifying CTE writes all its rows, whatever the query does with the rows it returns.
+
+statement ok
+CREATE TABLE cwr(i INT, s TEXT);
+
+
+query
+WITH a AS MATERIALIZED (INSERT INTO cwr VALUES (1, 'a'), (2, 'b') RETURNING i AS x, i AS y) SELECT count(*) AS n FROM a WHERE x = 1 AND y = 2;
+----
+n
+0
+
+
+query
+SELECT i, s FROM cwr ORDER BY i;
+----
+i	s
+1	a
+2	b
+
+
+query
+WITH a AS (UPDATE cwr SET i = i + 10 RETURNING i AS x, i AS y) SELECT x FROM a WHERE x = 11 AND y = 12;
+----
+x
+
+
+query
+SELECT i, s FROM cwr ORDER BY i;
+----
+i	s
+11	a
+12	b
+
+
+query
+WITH a AS (INSERT INTO cwr SELECT i + 100, s FROM cwr RETURNING i AS x, s), b AS (SELECT x FROM a WHERE s = 'a') SELECT count(*) AS n FROM b WHERE x > 1000;
+----
+n
+0
+
+
+query
+SELECT i, s FROM cwr ORDER BY i;
+----
+i	s
+11	a
+12	b
+111	a
+112	b
+
+
+query
+WITH a AS (DELETE FROM cwr WHERE i > 100 RETURNING i AS x, i AS y) SELECT count(*) AS n FROM a WHERE x < 0 AND y > 0;
+----
+n
+0
+
+
+query
+SELECT i, s FROM cwr ORDER BY i;
+----
+i	s
+11	a
+12	b
+
+
+query
+WITH a AS (DELETE FROM cwr RETURNING i) SELECT 1 AS one WHERE false;
+----
+one
+
+
+query
+SELECT count(*) AS n FROM cwr;
+----
+n
+0
+
+
+statement ok
+DROP TABLE cwr;

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/auth.hpp"
+#include "server/network/http/auth.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -29,7 +29,7 @@
 #include <utility>
 #include <yaclib/coro/coro.hpp>
 
-#include "utils/json_builder.hpp"
+#include "iresearch/utils/json/builder.hpp"
 
 namespace sdb::network::http {
 namespace {
@@ -86,7 +86,7 @@ Refusal Refuse(const pg::hba::Rule& token_rule, const HttpRequest& request,
   const auto origin = absl::StrCat(https ? "https://" : "http://",
                                    request.Header(HttpHeader::Host));
   if (std::string_view resource = path;
-      request.method == HttpMethod::Get &&
+      request.method == irs::http::Method::Get &&
       absl::ConsumePrefix(&resource, kMetadata) &&
       (resource.empty() || resource.front() == '/')) {
     utils::JsonBuilder json;
@@ -114,16 +114,9 @@ Refusal Refuse(const pg::hba::Rule& token_rule, const HttpRequest& request,
 
 yaclib::Task<pg::LoginStatus> HeaderSecrets::Prove(pg::hba::Method method,
                                                    bool) {
-  const auto credential = pg::CredentialOf(_user);
-  const bool usable =
-    credential && (method != pg::hba::Method::Scram || credential->scram);
-  const auto verify = [&](const Credential& stored) {
-    return VerifyCleartext(stored, _user, _password);
-  };
-  const bool matches =
-    usable ? verify(*credential) : verify({.scram = pg::MockScram(_user)});
-  const bool ok = usable && matches;
-  co_return ok ? pg::LoginStatus::kOk : pg::LoginStatus::kFailed;
+  co_return pg::PasswordMatches(method, _user, _password)
+    ? pg::LoginStatus::kOk
+    : pg::LoginStatus::kFailed;
 }
 
 }  // namespace sdb::network::http

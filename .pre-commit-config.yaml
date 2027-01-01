@@ -3,8 +3,7 @@
 # General excludes, files can also be excluded on a hook level.
 exclude: |
   (?x)
-  ^docs/.*|resources/.*|third_party/.*/.*|LICENSE|iresearch/parser/lucene_(parser|lexer)\.(hpp|cpp)|
-  ^iresearch/icu/[^/]+/generated/
+  ^docs/.*|resources/.*|third_party/.*/.*|LICENSE
 default_install_hook_types: [pre-commit, pre-push]
 repos:
   - repo: meta
@@ -92,6 +91,12 @@ repos:
         entry: python3 scripts/check_fault_points.py
         pass_filenames: false
         always_run: true
+      - id: check-directories
+        name: Check the READMEs explain every directory
+        language: python
+        entry: python3 scripts/check_directories.py
+        files: ^(iresearch|server)/
+        pass_filenames: false
       - id: check-sqllogic-layout
         name: Check the sqllogic any/ symlinks
         language: python
@@ -99,9 +104,9 @@ repos:
         always_run: true
         pass_filenames: false
       - id: ci-script-tests
-        name: Test the CI scripts
+        name: Test the scripts
         language: python
         additional_dependencies: [pytest==9.1.1, pytest-xdist==3.8.0, pyyaml==6.0.5]
         entry: python3 -m pytest -q -p no:cacheprovider -n auto --maxprocesses 16 scripts/ci/tests
-        files: ^(scripts/(ci/|coverage/|check_docs\.py$|check_submodule_pointers\.py$|convert_duckdb_tests\.py$|licenses\.py$|merge_reformat\.py$|send_notification\.bash$|shrink_checkout\.py$|update_boost\.py$)|tests/drivers/(harness|sqlsmith)/|tests/bench/|tests/sqllogic/(generated|sqllogic_gen)\.py$|tests/(pg|es)_regress/|\.github/workflows/)
+        files: ^(scripts/|tests/drivers/(harness|sqlsmith)/|tests/bench/|tests/sqllogic/(generated|sqllogic_gen)\.py$|tests/(pg|es)_regress/|\.github/workflows/)
         pass_filenames: false

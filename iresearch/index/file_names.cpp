@@ -21,7 +21,7 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "file_names.hpp"
+#include "iresearch/index/file_names.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
@@ -30,12 +30,12 @@
 #include <array>
 #include <system_error>
 
-#include "iresearch/formats/column/segment_norms.hpp"
-#include "iresearch/formats/index/index_meta.hpp"
+#include "iresearch/formats/index_meta.hpp"
+#include "iresearch/formats/norm/segment_reader.hpp"
 #include "iresearch/formats/posting/writer.hpp"
-#include "iresearch/index/segment_meta.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 
 namespace irs {
 namespace {
@@ -111,10 +111,12 @@ bool ParseSegmentId(std::string_view name, uint64_t& id) noexcept {
       (name.size() != kDigits && name[kDigits] != '.')) {
     return false;
   }
-  const auto* begin = name.data();
-  const auto* end = begin + kDigits;
-  const auto [ptr, ec] = fast_float::from_chars(begin, end, id, 16);
-  return ec == std::errc{} && ptr == end;
+  const auto parsed = ParseNumber<uint64_t>(name.substr(0, kDigits), 16);
+  if (!parsed) {
+    return false;
+  }
+  id = *parsed;
+  return true;
 }
 
 }  // namespace irs

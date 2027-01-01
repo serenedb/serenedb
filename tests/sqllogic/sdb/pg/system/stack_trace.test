@@ -1,3 +1,4 @@
+onlyif linux
 query
 SELECT count(*) > 0 AS threads,
        count(*) = count(DISTINCT tid) AS unique_tids,
@@ -25,6 +26,7 @@ statement ok
 SET sdb_stack_trace_timeout = 10000;
 
 
+onlyif linux
 query
 SELECT bool_or(thread_name = 'sdb_io' AND len(frames) > 0) AS io_stacks,
        bool_or(thread_name = 'sdb_worker') AS workers

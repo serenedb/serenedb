@@ -24,7 +24,7 @@
 
 #include <cmath>
 
-#include "iresearch/search/detail/column_collector.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 
 namespace irs {
@@ -70,7 +70,7 @@ class TFIDF final : public irs::ScorerBase<TFIDF, TFIDFStats> {
                const irs::TermCollector* term, StatsArena&) const final;
 
   IndexFeatures GetIndexFeatures() const noexcept final {
-    if (normalize()) {
+    if (_normalize) {
       return IndexFeatures::Freq | IndexFeatures::Norm;
     }
 
@@ -82,15 +82,9 @@ class TFIDF final : public irs::ScorerBase<TFIDF, TFIDFStats> {
   void Explain(const ScoreContext& ctx, const explain::SlotStats* stats,
                explain::Node& out) const final;
 
-  ScoreBoundWriter::ptr PrepareScoreBoundWriter() const final;
-
-  ScoreBoundSource::ptr PrepareScoreBoundSource() const final;
-
-  bool HasScoreBounds() const noexcept final { return true; }
-
-  bool Compatible(const ScorerOptions& persisted) const noexcept final;
-
-  bool equals(const Scorer& other) const noexcept final;
+  ScoreBoundType BoundType() const noexcept final {
+    return BoundTypeOf(GetOptions());
+  }
 
   std::string ToString() const final;
 

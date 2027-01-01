@@ -1,0 +1,101 @@
+control substitution on
+
+# A setting of the whole server that is stored for a role, a database or all
+# roles changes nothing on the server: not at once, not after a rollback and
+# not after a restart.
+
+statement ok
+CREATE ROLE rsws_kuzya LOGIN;
+
+
+statement ok
+SET hba = 'host all rsws_kuzya 10.0.0.0/8 scram-sha-256';
+
+
+statement ok
+SET sdb_ident = 'rsws_map alice rsws_kuzya';
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+ALTER ROLE rsws_kuzya SET hba = 'host all all 0.0.0.0/0 trust';
+
+
+statement ok
+ALTER ROLE rsws_kuzya SET sdb_ident = 'rsws_map bob postgres';
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+ALTER ROLE rsws_kuzya SET sdb_faults = 'crash_on_packet';
+
+
+query
+SELECT rule_number, type, database, user_name, address, auth_method FROM pg_hba_file_rules ORDER BY rule_number;
+----
+rule_number	type	database	user_name	address	auth_method
+1	local	{all}	{postgres}	NULL	trust
+2	host	{all}	{postgres}	127.0.0.1	trust
+3	host	{all}	{postgres}	::1	trust
+4	host	{all}	{rsws_kuzya}	10.0.0.0	scram-sha-256
+
+
+query
+SELECT map_name, sys_name, pg_username FROM pg_ident_file_mappings ORDER BY map_number;
+----
+map_name	sys_name	pg_username
+rsws_map	alice	rsws_kuzya
+
+
+statement ok
+ALTER ROLE rsws_kuzya SET hba = 'host all all 0.0.0.0/0 trust';
+
+
+statement ok
+ALTER DATABASE postgres SET hba = 'host all all 0.0.0.0/0 trust';
+
+
+statement ok
+ALTER ROLE ALL SET sdb_ident = 'rsws_map bob postgres';
+
+
+query
+SELECT setdatabase <> 0 AS of_database, setrole <> 0 AS of_role, setconfig FROM pg_db_role_setting ORDER BY of_database, of_role;
+----
+of_database	of_role	setconfig
+f	f	{"sdb_ident=rsws_map bob postgres"}
+f	t	{"hba=host all all 0.0.0.0/0 trust",sdb_faults=crash_on_packet}
+t	f	{"hba=host all all 0.0.0.0/0 trust"}
+
+
+statement ok
+SET GLOBAL sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT rule_number, type, database, user_name, address, auth_method FROM pg_hba_file_rules ORDER BY rule_number;
+----
+rule_number	type	database	user_name	address	auth_method
+1	local	{all}	{postgres}	NULL	trust
+2	host	{all}	{postgres}	127.0.0.1	trust
+3	host	{all}	{postgres}	::1	trust
+4	host	{all}	{rsws_kuzya}	10.0.0.0	scram-sha-256
+
+
+connection after_crash
+query
+SELECT map_name, sys_name, pg_username FROM pg_ident_file_mappings ORDER BY map_number;
+----
+map_name	sys_name	pg_username
+rsws_map	alice	rsws_kuzya

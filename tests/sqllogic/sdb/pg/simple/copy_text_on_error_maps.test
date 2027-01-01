@@ -1,0 +1,26 @@
+# A skipped row leaves nothing behind in the maps and fixed-size arrays of the rows after it.
+
+control substitution on
+
+
+statement ok
+CREATE TABLE coem (m MAP(TEXT, INT), a INT[2][], n INT);
+
+
+statement count 1
+COPY (SELECT ('{"(a,)","(b,x)"}' || chr(9) || '{{1,2}}' || chr(9) || '1' || chr(10)
+  || '{"(a,1)","(b,2)"}' || chr(9) || '{{NULL,NULL},{3,x}}' || chr(9) || '2' || chr(10)
+  || '{"(c,3)","(d,4)"}' || chr(9) || '{{1,2},{3,4}}' || chr(9) || '3' || chr(10)
+  || '{"(e,5)"}' || chr(9) || '{{5,NULL}}' || chr(9) || '4' || chr(10))::BYTEA) TO '${__TEST_DIR__}/coem.txt' (FORMAT blob);
+
+
+statement count 2
+COPY coem FROM '${__TEST_DIR__}/coem.txt' (ON_ERROR ignore);
+
+
+query
+SELECT * FROM coem ORDER BY n;
+----
+m	a	n
+{"(c,3)","(d,4)"}	{{1,2},{3,4}}	3
+{"(e,5)"}	{{5,NULL}}	4

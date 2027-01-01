@@ -1,0 +1,132 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/parser/info/create_job.hpp"
+
+#include <absl/algorithm/container.h>
+
+#include <array>
+
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/explain.hpp"
+
+namespace duckdb {
+namespace {
+
+[[noreturn]] void Refuse(std::string_view reason) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                  ERR_MSG("CREATE JOB ", reason));
+}
+
+}  // namespace
+
+std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateJobStmt(
+  PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
+  const QualifiedName& name, ParsedSchedule schedule,
+  const std::optional<bool>& suspended, JobBodyClause body) {
+  auto info = std::make_unique<CreateJobInfo>();
+  info->name = name;
+  if (if_not_exists) {
+    info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
+  }
+  info->schedule = std::move(schedule);
+  info->suspended = suspended.value_or(false);
+  info->script = std::move(body.script);
+  info->quoted = body.quoted;
+  return info;
+}
+
+JobBodyClause PEGTransformerFactory::TransformJobStatement(
+  PEGTransformer& transformer, std::unique_ptr<SQLStatement> statement,
+  std::span<const MatcherToken> tokens) {
+  if (transformer.ParamCount() > 0) {
+    Refuse("cannot have parameters");
+  }
+  const auto& run = statement->type == StatementType::EXPLAIN_STATEMENT
+                      ? *downCast<ExplainStatement>(*statement).stmt
+                      : *statement;
+  if (run.type == StatementType::TRANSACTION_STATEMENT) {
+    Refuse("body cannot be a transaction statement");
+  }
+  const auto& last = tokens.back().text;
+  return {.script = {tokens.front().text.data(), last.data() + last.size()}};
+}
+
+JobBodyClause PEGTransformerFactory::TransformJobScript(
+  PEGTransformer& transformer, std::string script) {
+  Parser parser{transformer.options};
+  parser.ParseQuery(script);
+  if (parser.statements.empty()) {
+    Refuse("body cannot be empty");
+  }
+  if (absl::c_any_of(parser.statements, [](const auto& statement) {
+        return !statement->named_param_map.empty();
+      })) {
+    Refuse("cannot have parameters");
+  }
+  return {.script = std::move(script), .quoted = true};
+}
+
+ParsedSchedule PEGTransformerFactory::TransformJobEvery(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> interval,
+  std::optional<std::unique_ptr<ParsedExpression>> offset,
+  std::optional<std::unique_ptr<ParsedExpression>> randomize,
+  const std::optional<bool>& concurrent) {
+  ParsedSchedule schedule{.interval = std::move(interval)};
+  if (offset) {
+    schedule.offset = std::move(*offset);
+  }
+  if (randomize) {
+    schedule.randomize = std::move(*randomize);
+  }
+  schedule.concurrent = concurrent.value_or(false);
+  return schedule;
+}
+
+ParsedSchedule PEGTransformerFactory::TransformJobAfter(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> interval,
+  std::optional<std::unique_ptr<ParsedExpression>> randomize) {
+  ParsedSchedule schedule{.interval = std::move(interval)};
+  if (randomize) {
+    schedule.randomize = std::move(*randomize);
+  }
+  schedule.kind = JobScheduleKind::AFTER;
+  return schedule;
+}
+
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformJobIntervalShort(
+  PEGTransformer& transformer,
+  std::vector<std::unique_ptr<ParsedExpression>> units) {
+  transformer.AddDepth(units.size() - 1);
+  auto result = std::move(units.front());
+  for (size_t i = 1; i != units.size(); ++i) {
+    std::array operands{std::move(result), std::move(units[i])};
+    result = FunctionExpression::OfOperator("+", operands);
+  }
+  return result;
+}
+
+}  // namespace duckdb

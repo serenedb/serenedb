@@ -1,10 +1,16 @@
 import re
+import sys
 from pathlib import Path
 
 from sqllogic_gen import HERE, Test
 
-CATALOG = Path(HERE).parents[1] / "server" / "pg" / "catalog"
-PG_GENERATED = Path(HERE).parents[1] / "third_party" / "postgres-cmake" / "server" / "pg" / "catalog" / "generated"
+ROOT = Path(HERE).parents[1]
+CATALOG = ROOT / "server" / "catalog"
+PG_GENERATED = ROOT / "third_party" / "postgres-cmake" / "server" / "catalog" / "system" / "generated"
+sys.path.append(str(ROOT / "scripts"))
+
+from pg_catalog import registry  # noqa: E402
+
 COLUMNS = re.compile(r"SystemSqlColumn k(\w+)Columns\[\] = \{(.*?)\n\};", re.S)
 COLUMN = re.compile(r'\{"(\w+)", (k\w+), (\w+), \w+, (true|false), [^,]+, \d+, SystemKey::(\w+)\}')
 RELATION = re.compile(r'SystemSql k(\w+)Sql\{\s*(?:\.oid = )?k\w+?(Table|Function),\s*'
@@ -15,7 +21,7 @@ NUMBER = {"kInt2", "kInt4", "kInt8", "kOid", "kRegproc", "kXid", "kCardinalNumbe
 GLOBAL = {"pg_authid", "pg_auth_members", "pg_database", "pg_db_role_setting",
           "pg_default_acl", "pg_shdepend", "pg_foreign_server", "pg_subscription",
           "pg_subscription_rel", "pg_replication_origin"}
-LIVE = {"sdb_progress"}
+LIVE = {"sdb_progress", "sdb_merges", "sdb_merges_history"}
 STABLE = {"sdb_metrics": "metric, description, relation_id"}
 ROLES = "('spd_role'::regrole, 'spd_member'::regrole)"
 SUBSCRIPTION = "(SELECT oid FROM pg_catalog.pg_subscription WHERE subname = 'spd_sub')"
@@ -175,15 +181,15 @@ SERIALIZED_SHAPES = [
 
 def relations():
     texts = [(PG_GENERATED / "tables.gen.inc").read_text()]
-    texts += [path.read_text() for path in sorted((CATALOG / "tables").rglob("*.cpp"))]
+    texts += [path.read_text() for schema in ("information_schema", "pg_catalog", "sdb")
+              for path in sorted((CATALOG / schema).rglob("*.cpp"))]
     columns, names = {}, {}
     for text in texts:
         for name, body in COLUMNS.findall(text):
             columns[name] = COLUMN.findall(body)
         for name, kind, schema, relation in RELATION.findall(text):
             names[name] = (schema, relation, kind == "Function")
-    registry = (CATALOG / "generated" / "registry.gen.inc").read_text()
-    for name in re.findall(r"&g(\w+),", registry):
+    for name in re.findall(r"&g(\w+),", "\n".join(registry.outputs()["registry.gen.inc"])):
         schema, relation, function = names[name]
         if relation not in LIVE:
             yield relation, f'{schema}."{relation}"' + ("()" if function else ""), columns[name]
@@ -246,7 +252,9 @@ def main():
              "connection of its own. "
              "sdb_progress shows operations as they run and sdb_metrics counts them, so the "
              "first is left out and the second compared on the columns that stay put while a "
-             "statement runs; the catalogs every database of the server shares show the "
+             "statement runs; sdb_merges and sdb_merges_history show the merges background "
+             "compaction starts and finishes while the file runs, so they are left out too; "
+             "the catalogs every database of the server shares show the "
              "databases, roles, settings, default privileges and subscriptions that files "
              "running alongside create and drop, so they are compared on the rows of this "
              "file's own database and objects. pg_foreign_server is compared in "

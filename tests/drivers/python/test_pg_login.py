@@ -321,7 +321,7 @@ def test_a_warning_does_not_refuse_a_login(own_server):
     role = "drv_pg_login_warned"
     with _connect(own_server) as admin:
         admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{PASSWORD}'")
-        admin.execute(f"ALTER ROLE {role} SET statement_timeout = 'nan'")
+        admin.execute(f"ALTER ROLE {role} SET default_tablespace = 'drv_missing'")
         admin.execute("SET logging_storage = 'memory'")
         admin.execute("SET warnings_as_errors = true")
         with pytest.raises(psycopg.Error,
@@ -334,7 +334,7 @@ def test_a_warning_does_not_refuse_a_login(own_server):
             "SELECT message FROM sdb_logs WHERE log_level = 'WARNING' "
             "ORDER BY timestamp")]
         assert len(logged) == 2, logged
-        assert "statement_timeout" in logged[0], logged
+        assert "default_tablespace" in logged[0], logged
         assert logged[1] == ('client_encoding "LATIN1" is not supported; '
                              'using "UTF8"'), logged
 

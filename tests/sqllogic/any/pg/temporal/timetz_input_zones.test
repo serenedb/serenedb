@@ -55,6 +55,16 @@ dated_utc	utc	winter	summer
 10:30:00+00	10:30:00+00	10:30:00+01	10:30:00+02
 
 
+query
+SELECT '2024-03-31 01:00'::timetz AS before_change,
+       '2024-03-31 12:00'::timetz AS after_change,
+       '2024-03-31 12:00 Europe/Berlin'::timetz AS named,
+       pg_input_is_valid('12:00 Europe/Berlin', 'timetz') AS undated;
+----
+before_change	after_change	named	undated
+01:00:00+01	12:00:00+02	12:00:00+02	f
+
+
 statement ok
 CREATE TABLE timetz_zones_text(a TEXT, b TEXT, c TEXT)
 
@@ -82,6 +92,22 @@ a	b	c
 10:30:00+02	2024-07-01 09:30:00+02	10:30:00
 10:30:00+00	2024-07-01 12:30:00+02	10:30:00
 10:30:00-07	2024-07-01 19:30:00+02	10:30:00
+
+
+statement count 3
+COPY (VALUES ('12:00 Europe/Berlin'), ('2024-07-01 12:00 Mars/Olympus'), ('12:00 MSK'))
+TO '${__TEST_DIR__}/timetz_refused_zones.txt' (FORMAT text)
+
+
+statement count 1
+COPY timetz_zones(a) FROM '${__TEST_DIR__}/timetz_refused_zones.txt' (FORMAT text, ON_ERROR ignore)
+
+
+query
+SELECT a::text AS a FROM timetz_zones WHERE b IS NULL
+----
+a
+12:00:00+03
 
 
 statement ok

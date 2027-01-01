@@ -51,12 +51,14 @@ SELECT pg_backup_start('sfi') IS NOT NULL AS started;
 started
 t
 
+# sfi_big is compacted meanwhile: only the label's snapshot has all its segment
+# files in the copy, and tar goes on when another one is gone before it is read.
 system ok
-rm -rf $__TEST_DIR__/sfi_copy && mkdir -p $__TEST_DIR__/sfi_copy && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/sfi_copy/
+rm -rf $__TEST_DIR__/sfi_copy && mkdir -p $__TEST_DIR__/sfi_copy && tar -C ${SDB_DATADIR} -c PG_VERSION backups segments | tar -C $__TEST_DIR__/sfi_copy -x
 
 connection holder
 statement ok
-SELECT * FROM pg_backup_stop();
+COPY (SELECT encode(labelfile) FROM pg_backup_stop()) TO '${__TEST_DIR__}/sfi_copy/backup_label' (FORMAT BLOB);
 
 statement ok
 CREATE TABLE sfi_files AS
@@ -114,7 +116,7 @@ dbs	live_ticks
 
 connection ctas
 statement ok
-SET sdb_faults = 'pause_ctas_mid_ingest';
+SET GLOBAL sdb_faults = 'pause_ctas_mid_ingest';
 
 connection ctas
 statement async ok
@@ -144,7 +146,7 @@ CHECKPOINT;
 
 connection watcher
 statement ok
-SET sdb_faults = '-pause_ctas_mid_ingest';
+SET GLOBAL sdb_faults = '-pause_ctas_mid_ingest';
 
 wait
 
@@ -163,7 +165,7 @@ live	copy
 
 connection ctas
 statement ok
-SET sdb_faults = 'pause_ctas_mid_ingest';
+SET GLOBAL sdb_faults = 'pause_ctas_mid_ingest';
 
 connection ctas
 statement async ok
@@ -182,7 +184,7 @@ DROP SERVER sfi_copy;
 
 connection watcher
 statement ok
-SET sdb_faults = '-pause_ctas_mid_ingest';
+SET GLOBAL sdb_faults = '-pause_ctas_mid_ingest';
 
 wait
 

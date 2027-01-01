@@ -1,0 +1,26 @@
+query
+SELECT guild.hero AS observer, party.hero AS drafter, hero_pool.hero AS pick, roster.lane
+FROM (VALUES ('Riki')) AS guild(hero)
+CROSS JOIN ((VALUES ('Pudge'), ('Chinchopa')) AS party(hero)
+            JOIN (VALUES ('Pudge'), ('Axe')) AS hero_pool(hero) USING (hero))
+NATURAL JOIN (VALUES ('Pudge','mid'), ('Riki','safe')) AS roster(hero,lane);
+----
+observer	drafter	pick	lane
+Riki	Pudge	Pudge	mid
+
+query error
+SELECT * FROM (VALUES ('Pudge', 322)) AS pick(hero, tick)
+ASOF JOIN (VALUES ('Pudge', DATE '2025-03-22')) AS ban(hero, tick) USING (hero, tick);
+----
+db error: ERROR: Cannot compare values of type INTEGER and type DATE - an explicit cast is required
+
+
+query
+SELECT pick.hero, pick.tick AS picked, ban.tick AS banned
+FROM (VALUES ('Pudge', 322), ('Chinchopa', 120)) AS pick(hero, tick)
+ASOF LEFT JOIN (VALUES ('Pudge', 311::BIGINT), ('Pudge', 325), ('Chinchopa', 123)) AS ban(hero, tick)
+USING (hero, tick) ORDER BY pick.hero;
+----
+hero	picked	banned
+Chinchopa	120	NULL
+Pudge	322	311

@@ -1,0 +1,352 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/execution/collection/row_matcher.hpp"
+
+#include <absl/algorithm/container.h>
+
+#include <magic_enum/magic_enum.hpp>
+
+#include "iresearch/types/comparison_axis.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/execution/collection/tuple_data_collection.hpp"
+
+namespace duckdb {
+
+using ValidityBytes = TupleDataLayout::ValidityBytes;
+
+template<bool NO_MATCH_SEL, typename T, typename OP, bool LHS_ALL_VALID,
+         bool RHS_ALL_VALID>
+static idx_t TemplatedMatchLoop(const TupleDataVectorFormat& lhs_format,
+                                SelectionVector& sel, const idx_t count,
+                                const TupleDataLayout& rhs_layout,
+                                Vector& rhs_row_locations, const idx_t col_idx,
+                                SelectionVector* no_match_sel,
+                                idx_t& no_match_count) {
+  using COMPARISON_OP = ComparisonOperationWrapper<OP>;
+
+  // LHS
+  const auto& lhs_sel = *lhs_format.unified.sel;
+  const auto lhs_data = UnifiedVectorFormat::GetData<T>(lhs_format.unified);
+  const auto& lhs_validity = lhs_format.unified.validity;
+
+  // RHS
+  const auto rhs_locations = FlatVector::GetData<data_ptr_t>(rhs_row_locations);
+  const auto rhs_offset_in_row = rhs_layout.GetOffsets()[col_idx];
+  idx_t entry_idx;
+  idx_t idx_in_entry;
+  ValidityBytes::GetEntryIndex(col_idx, entry_idx, idx_in_entry);
+  const auto rhs_column_count = rhs_layout.ColumnCount();
+
+  idx_t match_count = 0;
+  for (idx_t i = 0; i < count; i++) {
+    const auto idx = sel.get_index(i);
+
+    const auto lhs_idx = lhs_sel.get_index(idx);
+    const auto& rhs_location = rhs_locations[idx];
+
+    if (COMPARISON_OP::template Operation<T>(
+          lhs_data[lhs_idx], Load<T>(rhs_location + rhs_offset_in_row),
+          LHS_ALL_VALID ? false : !lhs_validity.RowIsValidUnsafe(lhs_idx),
+          RHS_ALL_VALID ? false
+                        : !ValidityBytes::RowIsValid(
+                            ValidityBytes(rhs_location, rhs_column_count)
+                              .GetValidityEntryUnsafe(entry_idx),
+                            idx_in_entry))) {
+      sel.set_index(match_count++, idx);
+    } else if constexpr (NO_MATCH_SEL) {
+      no_match_sel->set_index(no_match_count++, idx);
+    }
+  }
+  return match_count;
+}
+
+template<bool NO_MATCH_SEL, typename T, typename OP>
+static idx_t TemplatedMatch(Vector&, const TupleDataVectorFormat& lhs_format,
+                            SelectionVector& sel, const idx_t count,
+                            const TupleDataLayout& rhs_layout,
+                            Vector& rhs_row_locations, const idx_t col_idx,
+                            std::span<const MatchFunction>,
+                            SelectionVector* no_match_sel,
+                            idx_t& no_match_count) {
+  return irs::ResolveFlags(
+    {lhs_format.unified.validity.CannotHaveNull(), rhs_layout.CannotHaveNull()},
+    [&]<bool LHS_ALL_VALID, bool RHS_ALL_VALID> IRS_FORCE_INLINE {
+      return TemplatedMatchLoop<NO_MATCH_SEL, T, OP, LHS_ALL_VALID,
+                                RHS_ALL_VALID>(
+        lhs_format, sel, count, rhs_layout, rhs_row_locations, col_idx,
+        no_match_sel, no_match_count);
+    });
+}
+
+template<bool NO_MATCH_SEL, typename OP>
+static idx_t StructMatchEquality(Vector& lhs_vector,
+                                 const TupleDataVectorFormat& lhs_format,
+                                 SelectionVector& sel, const idx_t count,
+                                 const TupleDataLayout& rhs_layout,
+                                 Vector& rhs_row_locations, const idx_t col_idx,
+                                 std::span<const MatchFunction> child_functions,
+                                 SelectionVector* no_match_sel,
+                                 idx_t& no_match_count) {
+  using COMPARISON_OP = ComparisonOperationWrapper<OP>;
+
+  // LHS
+  const auto& lhs_sel = *lhs_format.unified.sel;
+  const auto& lhs_validity = lhs_format.unified.validity;
+
+  // RHS
+  const auto rhs_locations = FlatVector::GetData<data_ptr_t>(rhs_row_locations);
+  idx_t entry_idx;
+  idx_t idx_in_entry;
+  ValidityBytes::GetEntryIndex(col_idx, entry_idx, idx_in_entry);
+
+  idx_t match_count = 0;
+  for (idx_t i = 0; i < count; i++) {
+    const auto idx = sel.get_index(i);
+
+    const auto lhs_idx = lhs_sel.get_index(idx);
+    const auto lhs_null =
+      lhs_validity.CannotHaveNull() ? false : !lhs_validity.RowIsValid(lhs_idx);
+
+    const auto& rhs_location = rhs_locations[idx];
+    const auto rhs_null =
+      rhs_layout.CanHaveNull() &&
+      !ValidityBytes::RowIsValid(
+        ValidityBytes(rhs_location, rhs_layout.ColumnCount())
+          .GetValidityEntryUnsafe(entry_idx),
+        idx_in_entry);
+
+    // For structs there is no value to compare, here we match NULLs and let
+    // recursion do the rest So we use the comparison only if rhs or LHS is NULL
+    // and COMPARE_NULL is true
+    if (!(lhs_null || rhs_null) || (COMPARISON_OP::COMPARE_NULL &&
+                                    COMPARISON_OP::template Operation<uint32_t>(
+                                      0, 0, lhs_null, rhs_null))) {
+      sel.set_index(match_count++, idx);
+    } else if constexpr (NO_MATCH_SEL) {
+      no_match_sel->set_index(no_match_count++, idx);
+    }
+  }
+
+  // Create a Vector of pointers to the start of the TupleDataLayout of the
+  // STRUCT
+  Vector rhs_struct_row_locations(LogicalType::POINTER);
+  const auto rhs_offset_in_row = rhs_layout.GetOffsets()[col_idx];
+  auto rhs_struct_locations =
+    FlatVector::ScatterWriter<data_ptr_t>(rhs_struct_row_locations);
+  for (idx_t i = 0; i < match_count; i++) {
+    const auto idx = sel.get_index(i);
+    rhs_struct_locations[idx] = rhs_locations[idx] + rhs_offset_in_row;
+  }
+
+  // Get the struct layout and struct entries
+  const auto& rhs_struct_layout = rhs_layout.GetStructLayout(col_idx);
+  auto& lhs_struct_vectors = StructVector::GetEntries(lhs_vector);
+  D_ASSERT(rhs_struct_layout.ColumnCount() == lhs_struct_vectors.size());
+
+  for (idx_t struct_col_idx = 0;
+       struct_col_idx < rhs_struct_layout.ColumnCount(); struct_col_idx++) {
+    auto& lhs_struct_vector = lhs_struct_vectors[struct_col_idx];
+    auto& lhs_struct_format = lhs_format.children[struct_col_idx];
+    const auto& child_function = child_functions[struct_col_idx];
+    match_count = child_function.function(
+      lhs_struct_vector, lhs_struct_format, sel, match_count, rhs_struct_layout,
+      rhs_struct_row_locations, struct_col_idx, child_function.child_functions,
+      no_match_sel, no_match_count);
+  }
+
+  return match_count;
+}
+
+template<bool NO_MATCH_SEL, ExpressionType COMPARISON>
+static idx_t GenericNestedMatch(Vector& lhs_vector,
+                                const TupleDataVectorFormat&,
+                                SelectionVector& sel, const idx_t count,
+                                const TupleDataLayout& rhs_layout,
+                                Vector& rhs_row_locations, const idx_t col_idx,
+                                std::span<const MatchFunction>,
+                                SelectionVector* no_match_sel,
+                                idx_t& no_match_count) {
+  const auto& type = rhs_layout.GetTypes()[col_idx];
+
+  // Gather a dense Vector containing the column values being matched
+  Vector key(type);
+  const auto gather_function = TupleDataCollection::GetGatherFunction(type);
+  gather_function.Gather(rhs_layout, rhs_row_locations, col_idx, sel, count,
+                         key, *FlatVector::IncrementalSelectionVector(),
+                         nullptr);
+  key.Verify();
+
+  // Densify the input column
+  Vector sliced(lhs_vector, sel, count);
+
+  if constexpr (NO_MATCH_SEL) {
+    SelectionVector no_match_sel_offset(
+      no_match_sel->data() + no_match_count,
+      no_match_sel->Capacity() - no_match_count);
+    auto match_count = VectorOperations::Select(
+      COMPARISON, sliced, key, &sel, count, &sel, &no_match_sel_offset);
+    no_match_count += count - match_count;
+    return match_count;
+  } else {
+    return VectorOperations::Select(COMPARISON, sliced, key, &sel, count, &sel,
+                                    nullptr);
+  }
+}
+
+void RowMatcher::Initialize(const bool no_match_sel,
+                            const TupleDataLayout& layout,
+                            std::span<const ExpressionType> predicates,
+                            std::vector<column_t> columns_p) {
+  if (columns_p.empty()) {
+    // Assume all columns
+    columns_p.reserve(predicates.size());
+    for (column_t col_idx = 0; col_idx < predicates.size(); col_idx++) {
+      columns_p.emplace_back(col_idx);
+    }
+  }
+
+  rhs_layout = &layout;
+  columns = columns_p;
+
+  // The columns must have the same size as the predicates vector
+  D_ASSERT(columns.size() == predicates.size());
+
+  // The largest column_id must be smaller than the number of types to not cause
+  // an out-of-bounds error
+  D_ASSERT(*absl::c_max_element(columns) < layout.GetTypes().size());
+
+  match_functions.reserve(predicates.size());
+  rhs_types.reserve(predicates.size());
+  for (idx_t idx = 0; idx < predicates.size(); idx++) {
+    const column_t col_idx = columns[idx];
+    match_functions.push_back(GetMatchFunction(
+      no_match_sel, layout.GetTypes()[col_idx], predicates[idx]));
+    rhs_types.push_back(layout.GetTypes()[col_idx]);
+  }
+}
+
+idx_t RowMatcher::Match(DataChunk& lhs,
+                        std::span<const TupleDataVectorFormat> lhs_formats,
+                        SelectionVector& sel, idx_t count,
+                        Vector& rhs_row_locations,
+                        SelectionVector* no_match_sel, idx_t& no_match_count) {
+  D_ASSERT(!match_functions.empty());
+
+  // The column_ids must have the same size as the match_functions vector
+  D_ASSERT(columns.size() == match_functions.size());
+
+  // The largest column_id must be smaller than the number columns to not cause
+  // an out-of-bounds error
+  D_ASSERT(*absl::c_max_element(columns) < lhs.ColumnCount());
+
+  for (idx_t fun_idx = 0; fun_idx < match_functions.size(); fun_idx++) {
+    // if we only care about specific columns, we need to use the column_ids to
+    // get the correct column index otherwise, we just use the fun_idx
+    const auto col_idx = columns[fun_idx];
+
+    const auto& match_function = match_functions[fun_idx];
+    count = match_function.function(lhs.data[col_idx], lhs_formats[col_idx],
+                                    sel, count, *rhs_layout, rhs_row_locations,
+                                    col_idx, match_function.child_functions,
+                                    no_match_sel, no_match_count);
+  }
+  return count;
+}
+
+MatchFunction RowMatcher::GetMatchFunction(const bool no_match_sel,
+                                           const LogicalType& type,
+                                           const ExpressionType predicate) {
+  return no_match_sel ? GetMatchFunction<true>(type, predicate)
+                      : GetMatchFunction<false>(type, predicate);
+}
+
+template<bool NO_MATCH_SEL>
+MatchFunction RowMatcher::GetMatchFunction(const LogicalType& type,
+                                           const ExpressionType predicate) {
+  return irs::ResolveOr<PrimitiveTypes>(
+    type.InternalType(),
+    [&]<typename T> { return GetMatchFunction<NO_MATCH_SEL, T>(predicate); },
+    [&] {
+      switch (type.InternalType()) {
+        case PhysicalType::STRUCT:
+          return GetStructMatchFunction<NO_MATCH_SEL>(type, predicate);
+        case PhysicalType::LIST:
+        case PhysicalType::ARRAY:
+          return GetNestedMatchFunction<NO_MATCH_SEL>(predicate);
+        default:
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(
+              "Unsupported PhysicalType for RowMatcher::GetMatchFunction: ",
+              magic_enum::enum_name(type.InternalType())));
+      }
+    });
+}
+
+template<bool NO_MATCH_SEL, typename T>
+MatchFunction RowMatcher::GetMatchFunction(const ExpressionType predicate) {
+  MatchFunction result;
+  result.function = irs::ResolveOr<Comparisons>(
+    predicate,
+    []<typename OP> -> match_function_t {
+      return TemplatedMatch<NO_MATCH_SEL, T, OP>;
+    },
+    [&] -> match_function_t { ThrowUnsupportedComparison(predicate); });
+  return result;
+}
+
+template<bool NO_MATCH_SEL>
+MatchFunction RowMatcher::GetStructMatchFunction(
+  const LogicalType& type, const ExpressionType predicate) {
+  // We perform equality conditions like it's just a row, but we cannot perform
+  // inequality conditions like a row, because for equality conditions we need
+  // to always loop through all columns, but for inequality conditions, we need
+  // to find the first inequality, so the loop looks very different
+  if (type.id() == LogicalTypeId::UNION || !IsEqualityComparison(predicate)) {
+    return GetNestedMatchFunction<NO_MATCH_SEL>(predicate);
+  }
+
+  MatchFunction result;
+  result.function = predicate == ExpressionType::COMPARE_EQUAL
+                      ? StructMatchEquality<NO_MATCH_SEL, Equals>
+                      : StructMatchEquality<NO_MATCH_SEL, NotDistinctFrom>;
+  result.child_functions.reserve(StructType::GetChildCount(type));
+  for (const auto& child_type : StructType::GetChildTypes(type)) {
+    // STRUCT equality always uses DISTINCT semantics for the internal columns
+    result.child_functions.push_back(GetMatchFunction<NO_MATCH_SEL>(
+      child_type.second, ExpressionType::COMPARE_NOT_DISTINCT_FROM));
+  }
+
+  return result;
+}
+
+template<bool NO_MATCH_SEL>
+MatchFunction RowMatcher::GetNestedMatchFunction(
+  const ExpressionType predicate) {
+  MatchFunction result;
+  result.function = irs::ResolveOr<Comparisons>(
+    predicate,
+    []<typename, ExpressionType COMPARISON> -> match_function_t {
+      return GenericNestedMatch<NO_MATCH_SEL, COMPARISON>;
+    },
+    [&] -> match_function_t { ThrowUnsupportedComparison(predicate); });
+  return result;
+}
+
+}  // namespace duckdb

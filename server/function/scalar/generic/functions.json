@@ -1,0 +1,204 @@
+[
+    {
+        "name": "__internal_barrier",
+        "struct": "BarrierFun",
+        "parameters": "arg",
+        "description": "Returns arg unchanged, and marks it as an optimizer barrier: the expression is never evaluated on rows removed by the operators around it",
+        "example": "__internal_barrier(s::INTEGER = 42)",
+        "type": "scalar_function"
+    },
+    {
+        "name": "__internal_error",
+        "struct": "ErrorWithCodeFun",
+        "parameters": "message,sqlstate",
+        "description": "Throws the given error message with the given SQLSTATE",
+        "example": "__internal_error('duplicate key', '22030')",
+        "type": "scalar_function"
+    },
+    {
+        "name": "__internal_of_row",
+        "struct": "OfRowFun",
+        "parameters": "value,row",
+        "description": "Returns value, or NULL where row, the id of the row the value belongs to, is NULL because an outer join found no row",
+        "example": "__internal_of_row(coalesce(t.a, 0), t.rowid)",
+        "type": "scalar_function"
+    },
+    {
+        "name": "alias",
+        "parameters": "expr",
+        "description": "Returns the name of a given expression",
+        "example": "alias(42 + 1)",
+        "type": "scalar_function"
+    },
+    {
+        "name": "can_cast_implicitly",
+        "parameters": "source_type,target_type",
+        "description": "Whether or not we can implicitly cast from the source type to the other type",
+        "example": "can_cast_implicitly(NULL::INTEGER, NULL::BIGINT)",
+        "type": "scalar_function"
+    },
+    {
+        "name": "cast_to_type",
+        "parameters": "param,type",
+        "description": "Casts the first argument to the type of the second argument",
+        "example": "cast_to_type('42', NULL::INTEGER)",
+        "type": "scalar_function"
+    },
+    {
+        "name": "combine",
+        "parameters": "state1,state2",
+        "description": "",
+        "example": "",
+        "type": "scalar_function"
+    },
+    {
+        "name": "constant_or_null",
+        "parameters": "arg1,arg2",
+        "description": "If arg2 is NULL, return NULL. Otherwise, return arg1.",
+        "example": "constant_or_null(42, NULL)",
+        "type": "scalar_function"
+    },
+    {
+        "name": "create_sort_key",
+        "parameters": "key1,...",
+        "description": "Constructs a binary-comparable sort key based on a set of input parameters and sort qualifiers",
+        "example": "create_sort_key('A', 'DESC')",
+        "type": "scalar_function"
+    },
+    {
+        "name": "equi_width_bins",
+        "parameters": "min,max,bin_count,nice_rounding",
+        "description": "Generates bin_count equi-width bins between the min and max. If enabled nice_rounding makes the numbers more readable/less jagged",
+        "example": "equi_width_bins(0, 10, 2, true)",
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "error",
+        "parameters": "message",
+        "description": "Throws the given error message",
+        "example": "error('access_mode')",
+        "type": "scalar_function",
+        "extra_functions": [
+            "static bool IsError(const BoundScalarFunction &function);",
+            "static void SetErrcode(class BoundFunctionExpression &error, int errcode);"
+        ]
+    },
+    {
+        "name": "finalize",
+        "parameters": "state",
+        "description": "",
+        "example": "",
+        "type": "scalar_function"
+    },
+    {
+        "name": "get_type",
+        "parameters": "expression",
+        "description": "Returns the type of the result of the expression",
+        "example": "get_type('abc')",
+        "struct": "GetTypeFun",
+        "type": "scalar_function"
+    },
+    {
+        "name": "greatest",
+        "parameters": "arg1,...",
+        "description": "Returns the largest value. For strings lexicographical ordering is used. Note that lowercase characters are considered “larger” than uppercase characters and collations are not supported.",
+        "examples": [
+            "greatest(42, 84)",
+            "greatest('abc', 'bcd', 'cde', 'EFG')"
+        ],
+        "categories": [
+            "string",
+            "numeric",
+            "date",
+            "timestamp",
+            "aggregate"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "hash",
+        "parameters": "value",
+        "description": "Returns a `UBIGINT` with the hash of the `value`. Note that this is not a cryptographic hash.",
+        "example": "hash('🦆')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "invoke",
+        "parameters": "lambda,arg1,...",
+        "description": "Invokes a lambda function with the given arguments",
+        "example": "invoke(lambda x: x + 1, 5)",
+        "type": "scalar_function"
+    },
+    {
+        "name": "is_histogram_other_bin",
+        "parameters": "val",
+        "description": "Whether or not the provided value is the histogram \"other\" bin (used for values not belonging to any provided bin)",
+        "example": "is_histogram_other_bin(v)",
+        "type": "scalar_function"
+    },
+    {
+        "name": "least",
+        "parameters": "arg1,...",
+        "description": "Returns the smallest value. For strings lexicographical ordering is used. Note that uppercase characters are considered “smaller” than lowercase characters, and collations are not supported.",
+        "examples": [
+            "least(42, 84)",
+            "least('abc', 'bcd', 'cde', 'EFG')"
+        ],
+        "categories": [
+            "string",
+            "numeric",
+            "date",
+            "timestamp",
+            "aggregate"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "make_type",
+        "parameters": "name,...",
+        "description": "Construct a type from its name and optional parameters",
+        "example": "make_type('DECIMAL', 10, 2)",
+        "struct": "MakeTypeFun",
+        "type": "scalar_function"
+    },
+    {
+        "name": "nullif",
+        "struct": "NullIfFun",
+        "parameters": "a,b",
+        "description": "Returns NULL if a equals b, otherwise a, in the type the two are compared in",
+        "example": "nullif(53, 1.5)",
+        "type": "scalar_function"
+    },
+    {
+        "name": "replace_type",
+        "parameters": "param,type1,type2",
+        "description": "Casts all fields of type1 to type2",
+        "example": "replace_type({duck: 3.141592653589793::DOUBLE}, NULL::DOUBLE, NULL::DECIMAL(15,2))",
+        "type": "scalar_function"
+    },
+    {
+        "name": "stats",
+        "parameters": "expression",
+        "description": "Returns a string with statistics about the expression. Expression can be a column, constant, or SQL expression",
+        "example": "stats(5)",
+        "type": "scalar_function"
+    },
+    {
+        "name": "to_aggregate_state",
+        "parameters": "data,name,signature,constant_parameters,order_by",
+        "description": "Converts a value into the aggregate state of the aggregate function with the given name and signature. The type of the value must exactly match the state layout of the aggregate function. An optional fourth argument supplies constant parameter values (e.g. string_agg's separator) as a list with one entry per argument, using NULL for arguments that are not bound to a constant.",
+        "example": "to_aggregate_state({'count': 1, 'value': 42.0}, 'avg', ['DOUBLE'])",
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "typeof",
+        "parameters": "expression",
+        "description": "Returns the name of the data type of the result of the expression",
+        "example": "typeof('abc')",
+        "struct": "TypeOfFun",
+        "type": "scalar_function"
+    }
+]

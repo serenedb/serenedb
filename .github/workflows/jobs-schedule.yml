@@ -1,10 +1,8 @@
 name: serenedb | nightly
 
-run-name: "serenedb | nightly [${{ (github.event_name == 'schedule' || inputs.PUBLISH) && 'publish' || 'no publish' }}]"
+run-name: "serenedb | nightly [${{ inputs.PUBLISH && 'publish' || 'no publish' }}]"
 
 on:
-  schedule:
-    - cron: '0 3 * * *'
   workflow_dispatch:
     inputs:
       PUBLISH:
@@ -51,6 +49,7 @@ jobs:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: dev
+      PRECOMPILED_HEADERS: true
       TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }} ${{ inputs.ES_REGRESS && '--es-regress' || '' }}
     secrets: inherit
 
@@ -102,7 +101,7 @@ jobs:
   coverage:
     name: coverage dev (linux-amd64)
     needs: dev
-    if: ${{ !cancelled() && needs.dev.outputs.remote == 'true' }}
+    if: ${{ !cancelled() && needs.dev.outputs.runs != '' }}
     runs-on:
       - linux-amd64
       - test-s3
@@ -120,7 +119,8 @@ jobs:
           mask-aws-account-id: true
 
       - name: Remove the test output left on this runner
-        run: docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
+        run: |
+          [ ! -d out ] || docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
 
       - name: Checkout
         uses: actions/checkout@v7
@@ -154,9 +154,9 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       RTA: required
-      PUSH_IMAGES_2_REGISTRY: ${{ github.event_name == 'schedule' || inputs.PUBLISH }}
-      CREATE_GITHUB_RELEASE: ${{ github.event_name == 'schedule' || inputs.PUBLISH }}
-      DOCKER_EXTRA_TAGS: ${{ (github.event_name == 'schedule' || inputs.PUBLISH) && 'nightly' || '' }}
+      PUSH_IMAGES_2_REGISTRY: ${{ inputs.PUBLISH }}
+      CREATE_GITHUB_RELEASE: ${{ inputs.PUBLISH }}
+      DOCKER_EXTRA_TAGS: ${{ inputs.PUBLISH && 'nightly' || '' }}
     secrets: inherit
 
   timing:
@@ -245,18 +245,19 @@ jobs:
           TG_USER_MAP: ${{ secrets.TG_USER_MAP }}
           BRANCH: ${{ github.ref_name }}
           JOB_STATUS: ${{ steps.report.outputs.tests }}
-          ACTOR: ${{ github.event_name == 'schedule' && 'scheduled' || github.actor }}
+          ACTOR: ${{ endsWith(github.actor, '[bot]') && 'scheduled' || github.actor }}
           RUN_NAME: "serenedb | nightly"
           RUN_NUMBER: ${{ github.run_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           COVERAGE_WARNINGS: ${{ steps.coverage.outputs.warnings }}
           BENCH_WARNINGS: ${{ steps.report.outputs.bench_warnings }}
+          HEADER_WARNINGS: ${{ needs.dev.outputs.precompiled_headers }}
         run: ./scripts/send_notification.bash
 
   rerun-lost:
     name: Rerun the jobs that lost their AWS VM
-    needs: report
-    if: failure()
+    needs: [report, macos]
+    if: failure() || needs.macos.result == 'abandoned'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -21,7 +21,7 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "doc_generator.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
 
 #include <absl/container/flat_hash_map.h>
 #include <simdjson.h>
@@ -29,17 +29,18 @@
 
 #include <cassert>
 #include <iomanip>
-#include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/analysis/numeric_terms.hpp>
-#include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/index/norm.hpp>
-#include <iresearch/utils/numeric_utils.hpp>
 #include <numeric>
 #include <sstream>
 
-#include "iresearch/utils/utf8_utils.hpp"
-#include "typed_terms.hpp"
-#include "utils/write_helpers.hpp"
+#include "iresearch/analysis/numeric_term_encoding.hpp"
+#include "iresearch/analysis/numeric_terms.hpp"
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/analysis/tokenizers/delimited.hpp"
+#include "iresearch/index/norm.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
+#include "tests/iresearch/typed_terms.hpp"
+#include "tests/iresearch/utils/write_helpers.hpp"
 
 namespace tests {
 
@@ -517,7 +518,7 @@ StringField::StringField(std::string_view name, std::string_view value,
 constexpr size_t kLegacyTermCap = 32768;
 
 void StringField::value(std::string_view str) {
-  const auto size_len = irs::bytes_io<uint32_t>::vsize(kLegacyTermCap);
+  const auto size_len = duckdb::EncodingUtil::LEB128Size(kLegacyTermCap);
   const auto max_len = std::min<size_t>(str.size(), kLegacyTermCap - size_len);
   auto begin = str.begin();
   auto end = str.begin() + max_len;
@@ -546,7 +547,7 @@ StringViewField::StringViewField(const std::string& name,
 }
 
 void StringViewField::value(std::string_view str) {
-  const auto size_len = irs::bytes_io<uint32_t>::vsize(kLegacyTermCap);
+  const auto size_len = duckdb::EncodingUtil::LEB128Size(kLegacyTermCap);
   const auto max_len = std::min<size_t>(str.size(), kLegacyTermCap - size_len);
 
   _value = std::string_view(str.data(), max_len);

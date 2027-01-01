@@ -1,0 +1,340 @@
+target_sources(
+    sereneserver
+    PRIVATE
+        dml/delete.cpp
+        dml/fill_table.cpp
+        dml/insert.cpp
+        dml/row_checks.cpp
+        dml/table_rewrite.cpp
+        dml/table_write.cpp
+        dml/update.cpp
+        group_runs.cpp
+        index/build_index.cpp
+        index/reindex.cpp
+        index/reindex_removes.cpp
+        index/sink_rows.cpp
+        index/sink_writer.cpp
+        index_scan/ahead.cpp
+        index_scan/ann.cpp
+        index_scan/ann_join.cpp
+        index_scan/barrier.cpp
+        index_scan/bind.cpp
+        index_scan/claim.cpp
+        index_scan/col_filter_share.cpp
+        index_scan/col_filter_verify.cpp
+        index_scan/colscan.cpp
+        index_scan/count.cpp
+        index_scan/deferred_check.cpp
+        index_scan/distance_explanation.cpp
+        index_scan/explain.cpp
+        index_scan/function.cpp
+        index_scan/geo_check.cpp
+        index_scan/hit_batcher.cpp
+        index_scan/lookup.cpp
+        index_scan/offsets_collector.cpp
+        index_scan/phrase_check.cpp
+        index_scan/plan.cpp
+        index_scan/prepare.cpp
+        index_scan/profile.cpp
+        index_scan/pushdown.cpp
+        index_scan/score_explanation.cpp
+        index_scan/small_batches.cpp
+        index_scan/source/external_lookup.cpp
+        index_scan/source/factory.cpp
+        index_scan/source/native.cpp
+        index_scan/source/view.cpp
+        index_scan/stats.cpp
+        index_scan/stream.cpp
+        index_scan/table_filter_iterator.cpp
+        index_scan/topk.cpp
+        index_scan/tsdict.cpp
+        index_scan/wildcard_check.cpp
+        join/spatial_join.cpp
+        plan/lower_equality_to_ilike.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    execution
+    dml/merge_into.cpp
+    dml/row_id_deduplicator.cpp
+    explain/explain_analyze.cpp
+    explain/render_tree.cpp
+    explain/value.cpp
+    operator.cpp
+    operator_type.cpp
+    order/order.cpp
+    order/top_n.cpp
+    plan/column_binding_resolver.cpp
+    plan/generator.cpp
+    result/collector.cpp
+    result/sink.cpp
+    verify_vector.cpp
+    window/streaming_window.cpp
+    window/window.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    execution_aggregate
+    aggregate/base_hashtable.cpp
+    aggregate/clustered.cpp
+    aggregate/group_limits.cpp
+    aggregate/group_pruning.cpp
+    aggregate/group_top_n_table.cpp
+    aggregate/grouped_aggregate_data.cpp
+    aggregate/grouping_set_table.cpp
+    aggregate/hash_aggregate.cpp
+    aggregate/hashtable.cpp
+    aggregate/object.cpp
+    aggregate/partitioned_aggregate.cpp
+    aggregate/perfect_hash_aggregate.cpp
+    aggregate/perfect_hashtable.cpp
+    aggregate/pruned_merge.cpp
+    aggregate/radix_partitioned_hashtable.cpp
+    aggregate/state_spilling.cpp
+    aggregate/ungrouped_aggregate.cpp
+    sort/top_n_rows.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    execution_collection
+    collection/column_data_allocator.cpp
+    collection/column_data_collection.cpp
+    collection/column_data_collection_segment.cpp
+    collection/column_data_consumer.cpp
+    collection/partitioned_tuple_data.cpp
+    collection/row_matcher.cpp
+    collection/row_operations.cpp
+    collection/tuple_data_allocator.cpp
+    collection/tuple_data_collection.cpp
+    collection/tuple_data_iterator.cpp
+    collection/tuple_data_layout.cpp
+    collection/tuple_data_scatter_gather.cpp
+    collection/tuple_data_segment.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    execution_command
+    command/execute.cpp
+    command/pragma.cpp
+    command/prepare.cpp
+    command/reset.cpp
+    command/set.cpp
+    command/set_variable.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    execution_copy
+    copy/batch_copy_to_file.cpp
+    copy/batch_slicer.cpp
+    copy/copy_to_file.cpp
+    copy/output_lifecycle.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    execution_explain_tree_renderer
+    explain/tree_renderer/compact.cpp
+    explain/tree_renderer/graphviz.cpp
+    explain/tree_renderer/html.cpp
+    explain/tree_renderer/json.cpp
+    explain/tree_renderer/mermaid.cpp
+    explain/tree_renderer/stream.cpp
+    explain/tree_renderer/text.cpp
+    explain/tree_renderer/tree_renderer.cpp
+    explain/tree_renderer/yaml.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    execution_expression
+    expression/case.cpp
+    expression/conjunction.cpp
+    expression/constant.cpp
+    expression/constant_in_list.cpp
+    expression/executor.cpp
+    expression/filter_order.cpp
+    expression/function.cpp
+    expression/lambda.cpp
+    expression/operator.cpp
+    expression/parameter.cpp
+    expression/reference.cpp
+    expression/state.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    execution_filter
+    filter/filter.cpp
+    filter/limit.cpp
+    filter/limit_percent.cpp
+    filter/secure_view.cpp
+    filter/streaming_limit.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    execution_join
+    join/asof_join.cpp
+    join/blockwise_nl_join.cpp
+    join/comparison_join.cpp
+    join/cross_product.cpp
+    join/filter_pushdown.cpp
+    join/hash_join.cpp
+    join/hashtable.cpp
+    join/ie_join.cpp
+    join/ie_join_union.cpp
+    join/join.cpp
+    join/lookup_join.cpp
+    join/mark_join_row_comparison.cpp
+    join/nested_loop_inner.cpp
+    join/nested_loop_join.cpp
+    join/nested_loop_mark.cpp
+    join/outer_join_marker.cpp
+    join/perfect_hash_join_table.cpp
+    join/piecewise_merge_join.cpp
+    join/positional_join.cpp
+    join/probe_spill.cpp
+    join/range_join.cpp
+    join/recursive_cte_key_join.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    execution_pipeline
+    async_result.cpp
+    pipeline/base_event.cpp
+    pipeline/broadcast_exchange.cpp
+    pipeline/complete_event.cpp
+    pipeline/event.cpp
+    pipeline/executor.cpp
+    pipeline/executor_task.cpp
+    pipeline/finish_event.cpp
+    pipeline/initialize_event.cpp
+    pipeline/meta_pipeline.cpp
+    pipeline/pipeline.cpp
+    pipeline/pipeline_event.cpp
+    pipeline/pipeline_executor.cpp
+    pipeline/prepare_finish_event.cpp
+    pipeline/progress_verifier.cpp
+    pipeline/runtime_filter_schedule.cpp
+    pipeline/schedule.cpp
+    thread_context.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    execution_plan
+    plan/aggregate.cpp
+    plan/any_join.cpp
+    plan/asof_join.cpp
+    plan/column_data_get.cpp
+    plan/command.cpp
+    plan/comparison_join.cpp
+    plan/copy_to_file.cpp
+    plan/cross_product.cpp
+    plan/cte.cpp
+    plan/dummy_scan.cpp
+    plan/empty_result.cpp
+    plan/execute.cpp
+    plan/explain.cpp
+    plan/expression_get.cpp
+    plan/filter.cpp
+    plan/get.cpp
+    plan/limit.cpp
+    plan/lookup_join.cpp
+    plan/order.cpp
+    plan/pivot.cpp
+    plan/positional_join.cpp
+    plan/pragma.cpp
+    plan/prepare.cpp
+    plan/projection.cpp
+    plan/recursive_cte.cpp
+    plan/reset.cpp
+    plan/sample.cpp
+    plan/secure_view.cpp
+    plan/set.cpp
+    plan/set_operation.cpp
+    plan/spatial_join.cpp
+    plan/top_n.cpp
+    plan/unnest.cpp
+    plan/window.cpp
+    plan/write.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    execution_projection
+    projection/pivot.cpp
+    projection/projection.cpp
+    projection/tableinout_function.cpp
+    projection/unnest.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    execution_sample
+    sample/base_reservoir.cpp
+    sample/reservoir.cpp
+    sample/reservoir_sample.cpp
+    sample/streaming_sample.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    execution_scan
+    scan/column_data_scan.cpp
+    scan/dummy_scan.cpp
+    scan/expression_scan.cpp
+    scan/positional_scan.cpp
+    scan/row_group_reorderer.cpp
+    scan/state.cpp
+    scan/table_scan.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    execution_set
+    cte/cte.cpp
+    cte/recursive.cpp
+    cte/recursive_delta.cpp
+    cte/recursive_keyed.cpp
+    cte/recursive_runtime.cpp
+    cte/recursive_scheduling.cpp
+    cte/recursive_state.cpp
+    cte/recursive_union.cpp
+    set/union.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    execution_sort
+    sort/clustered_sort.cpp
+    sort/full_sort.cpp
+    sort/hash_grouping.cpp
+    sort/hash_partition_table.cpp
+    sort/hashed_sort.cpp
+    sort/key_boundary.cpp
+    sort/key_vectors.cpp
+    sort/keyed_rows.cpp
+    sort/known_rows.cpp
+    sort/natural_sort.cpp
+    sort/parallel_sort.cpp
+    sort/partition_key_tracker.cpp
+    sort/partitioned_sort.cpp
+    sort/parts_ahead.cpp
+    sort/row_format.cpp
+    sort/row_merge.cpp
+    sort/row_order_check.cpp
+    sort/row_pages.cpp
+    sort/row_pieces.cpp
+    sort/row_sorter.cpp
+    sort/sort.cpp
+    sort/sorted_rows.cpp
+    sort/spilled_run.cpp
+    sort/strategy.cpp
+)

@@ -20,7 +20,7 @@ Subqueries are parenthesized query expressions that appear as part of a larger, 
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram1" />
 
-Scalar subqueries are subqueries that return a single value. They can be used anywhere where an expression can be used. If a scalar subquery returns more than a single value, an error is raised. In a `SELECT` list, a scalar subquery without an alias is named after its column.
+Scalar subqueries are subqueries that return a single value. They can be used anywhere where an expression can be used. If a scalar subquery returns more than a single value, an error is raised. In a `SELECT` list, a scalar subquery without an alias is named after its column, also behind a cast.
 
 Consider the following table:
 

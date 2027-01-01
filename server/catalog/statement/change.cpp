@@ -18,34 +18,33 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/statement/change.hpp"
+#include "server/catalog/statement/change.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <exception>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/function/type_constructor.hpp>
-#include <iresearch/planner/stored_definition.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <ranges>
 #include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
-#include "catalog/names.hpp"
-#include "catalog/references.hpp"
-#include "catalog/session.hpp"
-#include "catalog/statement/describe.hpp"
-#include "catalog/transaction.hpp"
-#include "catalog/transactions.hpp"
-#include "pg/connection_context.hpp"
-#include "search/layout.hpp"
-#include "search/store.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/definition/references.hpp"
+#include "server/catalog/names.hpp"
+#include "server/catalog/session.hpp"
+#include "server/catalog/statement/describe.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/function/type_constructor.hpp"
+#include "server/planner/stored_definition.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/storage/layout.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -158,7 +157,8 @@ RowChange CompareRows(const Object& before, const Object& after) {
 }  // namespace
 
 Oid Change::NewOid(bool session) const {
-  return session ? _context.Session().NextOid() : Transactions::Get().NextOid();
+  return session ? ConnectionContext::Get(_context).Session().NextOid()
+                 : Transactions::Get().NextOid();
 }
 
 const Object* Change::Find(Oid oid) const {
@@ -330,10 +330,6 @@ void Change::Notice(std::string_view message, std::string_view detail,
                                     ERR_HINT(hint)));
 }
 
-void Change::Warn(int code, std::string_view message) {
-  _notices.push_back(SQL_ERROR_DATA(ERR_CODE(code), ERR_MSG(message)));
-}
-
 void Change::BindUsersAgain(const Object& changed, std::string refusal) {
   _refusal = std::move(refusal);
   View().ForEachReference(changed.header.oid, [&](const ReferenceKey& key) {
@@ -345,7 +341,7 @@ void Change::BindUsersAgain(const Object& changed, std::string refusal) {
 
 void Change::Claim(const Object& relation,
                    std::shared_ptr<const TableDefinition> after) const {
-  auto& transaction = _context.Transaction();
+  auto& transaction = ConnectionContext::Get(_context).Transaction();
   if (relation.running &&
       !transaction.HasClaim(relation.RunningAs<search::Store>())) {
     transaction.ClaimLayout(relation, {.table = std::move(after)});
@@ -375,7 +371,7 @@ void Change::ClaimLayouts() const {
       }
     }
   }
-  const auto& now = _context.View();
+  const auto& now = ConnectionContext::Get(_context).View();
   if (&now == &View()) {
     return;
   }
@@ -388,7 +384,8 @@ void Change::ClaimLayouts() const {
 
 void Change::FollowUsers() {
   for (size_t next = 0; next != _users.size(); ++next) {
-    const auto user = _context.View().Find(_users[next]);
+    const auto user =
+      ConnectionContext::Get(_context).View().Find(_users[next]);
     if (!user) {
       continue;
     }
@@ -423,13 +420,13 @@ void Change::Write() {
   for (auto& notice : _notices) {
     session.AddNotice(std::move(notice));
   }
-  auto& transaction = _context.Transaction();
+  auto& transaction = ConnectionContext::Get(_context).Transaction();
   if (!_operations.empty()) {
     transaction.Apply(_context, std::move(_operations));
   }
   for (const auto oid : _emptied) {
     transaction.Writes().ReplaceRows(std::static_pointer_cast<search::Store>(
-      _context.View().Get(oid).running));
+      ConnectionContext::Get(_context).View().Get(oid).running));
   }
 }
 
@@ -442,16 +439,12 @@ void BindUser(const Lookup& names, const Object& user, std::string_view refusal,
               absl::FunctionRef<void()> bind) {
   try {
     bind();
-  } catch (const std::exception& e) {
-    const duckdb::ErrorData error{e};
-    if (error.Type() == duckdb::ExceptionType::INTERRUPT) {
-      throw;
-    }
+  } catch (const irs::SqlError& error) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG(refusal, " because ", DescribeDependent(names, user),
               " does not fit it any more"),
-      ERR_DETAIL(names.Sees(user) ? error.RawMessage() : std::string{}));
+      ERR_DETAIL(names.Sees(user) ? error.Message() : std::string{}));
   }
 }
 

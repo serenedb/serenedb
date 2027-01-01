@@ -1,0 +1,17 @@
+show-column-names false
+
+control substitution on
+
+# description: Partitioned COPY with ROW_GROUP_SIZE_BYTES and a NULL partition value
+
+statement ok
+COPY (
+	SELECT repeat('w', 1024) AS name, CASE WHEN i < 2048 THEN 'a' ELSE NULL END AS part
+	FROM range(4096) t(i)
+) TO '${__TEST_DIR__}/partition_null_rgsb' (FORMAT PARQUET, PARTITION_BY (part), ROW_GROUP_SIZE_BYTES '256KiB');
+
+query
+SELECT part, count(*) FROM read_parquet('${__TEST_DIR__}/partition_null_rgsb/**/*.parquet', hive_partitioning=true) GROUP BY ALL ORDER BY ALL;
+----
+a	2048
+NULL	2048

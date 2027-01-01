@@ -282,6 +282,35 @@ id
 4
 
 
+# A table that keeps the order of its rows gives them back in it from remote storage too.
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+
+statement ok
+CREATE TABLE in_order TABLESPACE ts_s3_${__DATABASE__} AS SELECT i FROM range(300000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) in_order;
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= i) AS misplaced
+FROM (SELECT i, lag(i) OVER () AS prev FROM in_order);
+----
+n	misplaced
+300000	0
+
+
+statement ok
+DROP TABLE in_order;
+
+
+statement ok
+SET SESSION preserve_insertion_order = false;
+
+
 statement error
 DROP TABLESPACE ts_s3_${__DATABASE__};
 ----

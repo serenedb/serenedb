@@ -65,3 +65,62 @@ COPY (SELECT YEAR(ts) AS year, MONTH(ts) AS month, * FROM sensor_data)
 TO '${__TEST_DIR__}/partitioned_append' (FORMAT PARQUET, PARTITION_BY (year, month), APPEND, FILENAME_PATTERN 'my_pattern_without_uuid');
 ----
 <slt:ignore>APPEND mode requires a {uuid} label in filename_pattern<slt:ignore>
+
+
+# the ".." of the extension leaves a name without the UUID, so every draw creates the same path; DuckDB 2.0.1 draws forever
+statement ok
+COPY (SELECT 1 AS p, 42 AS v)
+TO '${__TEST_DIR__}/partitioned_append_fixed_name' (FORMAT PARQUET, PARTITION_BY (p), APPEND, FILENAME_PATTERN 'data_{uuid}', FILE_EXTENSION 'x/../fixed');
+
+skipif duckdb
+statement error
+COPY (SELECT 1 AS p, 43 AS v)
+TO '${__TEST_DIR__}/partitioned_append_fixed_name' (FORMAT PARQUET, PARTITION_BY (p), APPEND, FILENAME_PATTERN 'data_{uuid}', FILE_EXTENSION 'x/../fixed');
+----
+<REGEX>:.*creates the same path.*
+
+
+# the file that was there is kept
+query
+SELECT v FROM read_parquet('${__TEST_DIR__}/partitioned_append_fixed_name/p=1/fixed')
+----
+42
+
+# a partition without that file is written
+statement ok
+COPY (SELECT 2 AS p, 44 AS v)
+TO '${__TEST_DIR__}/partitioned_append_fixed_name' (FORMAT PARQUET, PARTITION_BY (p), APPEND, FILENAME_PATTERN 'data_{uuid}', FILE_EXTENSION 'x/../fixed');
+
+# the ".." of the pattern does the same
+statement ok
+COPY (SELECT 1 AS p, 42 AS v)
+TO '${__TEST_DIR__}/partitioned_append_fixed_pattern' (FORMAT PARQUET, PARTITION_BY (p), APPEND, FILENAME_PATTERN '{uuid}/../fixed');
+
+skipif duckdb
+statement error
+COPY (SELECT 1 AS p, 43 AS v)
+TO '${__TEST_DIR__}/partitioned_append_fixed_pattern' (FORMAT PARQUET, PARTITION_BY (p), APPEND, FILENAME_PATTERN '{uuid}/../fixed');
+----
+<REGEX>:.*creates the same path.*
+
+
+query
+SELECT v FROM read_parquet('${__TEST_DIR__}/partitioned_append_fixed_pattern/p=1/fixed.parquet')
+----
+42
+
+# a UUID that follows a "#" stays in the path: every statement writes a file of its own
+loop n 0 3
+
+skipif duckdb
+statement ok
+COPY (SELECT 1 AS p, ${n} AS v)
+TO '${__TEST_DIR__}/partitioned_append_uuid_fragment' (FORMAT PARQUET, PARTITION_BY (p), APPEND, FILENAME_PATTERN 'data_{i}#{uuid}');
+
+endloop
+
+skipif duckdb
+query
+SELECT count(*) FROM glob('${__TEST_DIR__}/partitioned_append_uuid_fragment/p=1/*')
+----
+3

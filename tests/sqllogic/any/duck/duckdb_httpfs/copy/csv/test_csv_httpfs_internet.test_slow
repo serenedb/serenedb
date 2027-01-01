@@ -2,33 +2,21 @@ control substitution on
 
 # description: This test triggers the http prefetch mechanism.
 
-#FIXME: remote changed?
-
 # Add test for 3731
-statement ok
-SET VARIABLE imdb_rows = (SELECT count(*) FROM read_csv_auto('https://datasets.imdbws.com/name.basics.tsv.gz', delim='\t', quote=''));
-
-query
-SELECT getvariable('imdb_rows') >= 12783090 AS result;
-----
-result
-t
-
 statement ok
   copy (
     SELECT *
       REPLACE (
-        str_split(primaryProfession,',') as primaryProfession,
-        str_split(knownForTitles,',') as knownForTitles,
-        case WHEN regexp_matches(deathYear,'[0-9]+') THEN CAST(deathYear as integer) END as deathYear,
-        case WHEN regexp_matches(birthYear,'[0-9]+') THEN CAST(birthYear as integer) END as birthYear
+        str_split(id3,'0') as id3,
+        case WHEN regexp_matches(id1,'[0-9]+') THEN CAST(ltrim(id1,'id') as integer) END as id1
       )
-    FROM read_csv_auto('https://datasets.imdbws.com/name.basics.tsv.gz', delim='\t', quote='')
-  ) to '${__TEST_DIR__}/name_basics.parquet' (FORMAT 'parquet', CODEC 'ZSTD')
+    FROM read_csv_auto('https://github.com/duckdb/duckdb-data/releases/download/v1.0/G1_1e7_1e2_5_0.csv.gz')
+  ) to '${__TEST_DIR__}/groups.parquet' (FORMAT 'parquet', CODEC 'ZSTD')
 
 query
-SELECT count(*) = getvariable('imdb_rows') AS result
-FROM '${__TEST_DIR__}/name_basics.parquet';
+SELECT count(*) AS n, count(id1) AS n1, sum(id1) AS s1, count(id3) AS n3, sum(len(id3)) AS l3, min(id3[1]) AS m3,
+       sum(id6) AS s6, sum(v1) AS sv1, sum(v2) AS sv2, round(sum(v3), 1) AS sv3
+FROM '${__TEST_DIR__}/groups.parquet';
 ----
-result
-t
+n	n1	s1	n3	l3	m3	s6	sv1	sv2	sv3
+10000000	9501111	470205102	9498594	61741041	id	475215756813	28498857	75988394	474969574

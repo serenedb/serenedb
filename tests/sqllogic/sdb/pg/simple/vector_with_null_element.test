@@ -1,0 +1,14 @@
+query
+SELECT (ARRAY[1, NULL]::OIDVECTOR)::TEXT AS oids, (ARRAY[NULL, 3]::INT2VECTOR)::TEXT AS smallints, (ARRAY[NULL]::INT2VECTOR)::TEXT AS only_null;
+----
+oids	smallints	only_null
+1 NULL	NULL 3	NULL
+
+
+query
+SELECT i, v::OIDVECTOR::TEXT AS v FROM (VALUES (1, ARRAY[7, 8]), (2, NULL), (3, ARRAY[9, NULL])) AS t (i, v) ORDER BY i;
+----
+i	v
+1	7 8
+2	NULL
+3	9 NULL

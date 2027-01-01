@@ -1,0 +1,76 @@
+control substitution on
+
+# A client receives a BIGNUM as a numeric, alone and inside of arrays, records and maps.
+query
+SELECT 0::BIGNUM AS zero, (-1)::BIGNUM AS minus_one, 9999::BIGNUM AS one_group, 10000::BIGNUM AS two_groups, 340282366920938463463374607431768211456 AS literal, NULL::BIGNUM AS nothing;
+----
+zero	minus_one	one_group	two_groups	literal	nothing
+0	-1	9999	10000	340282366920938463463374607431768211456	NULL
+
+
+query
+SELECT (-123456789012345678901234567890123456789012345)::BIGNUM AS negative, repeat('9', 100)::BIGNUM AS long, ('1' || repeat('0', 60))::BIGNUM AS zeros;
+----
+negative	long	zeros
+-123456789012345678901234567890123456789012345	9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999	1000000000000000000000000000000000000000000000000000000000000
+
+
+query
+SELECT ARRAY[1::BIGNUM, NULL, -20000000000000000000000000000000000000000::BIGNUM] AS list, ARRAY[]::BIGNUM[] AS empty, ROW(2::BIGNUM, 'a') AS record, pg_typeof(2::BIGNUM) AS type;
+----
+list	empty	record	type
+{1,NULL,-20000000000000000000000000000000000000000}	{}	(2,a)	numeric
+
+
+statement ok
+CREATE TABLE btc (id INT, b BIGNUM);
+
+
+statement ok
+INSERT INTO btc SELECT i, CASE WHEN i % 7 <> 0 THEN (CASE WHEN i % 2 = 0 THEN '-' ELSE '' END || i || repeat('0', i % 50))::BIGNUM END FROM generate_series(1, 3000) s(i);
+
+
+query
+SELECT id, b FROM btc WHERE id IN (1, 2, 7, 49, 50, 2999) ORDER BY id;
+----
+id	b
+1	10
+2	-200
+7	NULL
+49	NULL
+50	-50
+2999	29990000000000000000000000000000000000000000000000000
+
+
+query
+SELECT max(b) AS max, min(b) AS min, count(b) AS n FROM btc;
+----
+max	min	n
+29990000000000000000000000000000000000000000000000000	-2998000000000000000000000000000000000000000000000000	2572
+
+
+statement ok
+COPY btc TO '${__TEST_DIR__}/btc.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE btc_back (id INT, b BIGNUM);
+
+
+statement ok
+COPY btc_back FROM '${__TEST_DIR__}/btc.bin' (FORMAT binary);
+
+
+query
+SELECT count(*) AS rows, count(r.b) AS numbers, count(*) FILTER (WHERE r.b IS DISTINCT FROM btc.b) AS different FROM btc JOIN btc_back r USING (id);
+----
+rows	numbers	different
+3000	2572	0
+
+
+statement ok
+DROP TABLE btc;
+
+
+statement ok
+DROP TABLE btc_back;

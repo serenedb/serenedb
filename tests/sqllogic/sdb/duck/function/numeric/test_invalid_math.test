@@ -43,10 +43,8 @@ SELECT POW(-1e300,100)
 statement error value out of range: underflow
 SELECT POW(1e-300,100)
 
-query
+statement error a negative number raised to a non-integer power yields a complex result
 SELECT POW(-1.0, 0.5)
-----
-NaN
 
 statement error value out of range: overflow
 SELECT EXP(1e300)

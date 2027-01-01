@@ -24,15 +24,15 @@
 #pragma once
 
 #include <array>
-#include <iresearch/utils/type_id.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <tuple>
 
-#include "index_dir.hpp"
-#include "store/simulated_object_store.hpp"
-#include "tests_shared.hpp"
+#include "iresearch/utils/meta/type_id.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/io/files/simulated_object_store.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace tests {
 

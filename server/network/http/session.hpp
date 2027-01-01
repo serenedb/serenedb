@@ -30,22 +30,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/prepared_statement.hpp>
-#include <iresearch/main/query_parameters.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/network/asio_ns.hpp>
-#include <iresearch/network/io_executor.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/crypto_hash.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -59,24 +43,40 @@
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
 
-#include "catalog/session.hpp"
-#include "network/cancel_registry.hpp"
-#include "network/cpu_resumer.hpp"
-#include "network/http/auth.hpp"
-#include "network/http/common.hpp"
-#include "network/http/h1_codec.hpp"
-#include "network/http/handler.hpp"
-#include "network/http/response_writer.hpp"
-#include "network/http/router.hpp"
-#include "network/pg/hba.hpp"
-#include "network/pg/ldap_client.hpp"
-#include "network/pg/login.hpp"
-#include "network/pg/radius_client.hpp"
-#include "network/stream_transport.hpp"
-#include "network/tls_context.hpp"
-#include "pg/connection_context.hpp"
-#include "server/utils/message_buffer.hpp"
-#include "server/utils/metrics.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/app/metrics.hpp"
+#include "server/catalog/session.hpp"
+#include "server/catalog/static_strings.hpp"
+#include "server/network/auth/hba.hpp"
+#include "server/network/auth/ldap_client.hpp"
+#include "server/network/auth/login.hpp"
+#include "server/network/auth/radius_client.hpp"
+#include "server/network/cancel_registry.hpp"
+#include "server/network/cpu_resumer.hpp"
+#include "server/network/http/auth.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/h1_codec.hpp"
+#include "server/network/http/handler.hpp"
+#include "server/network/http/response_writer.hpp"
+#include "server/network/http/router.hpp"
+#include "server/network/io/asio_ns.hpp"
+#include "server/network/io/executor.hpp"
+#include "server/network/stream_transport.hpp"
+#include "server/network/tls_context.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/prepared_statement.hpp"
+#include "server/session/query_parameters.hpp"
+#include "server/session/result/query_result.hpp"
 
 namespace sdb::network {
 
@@ -85,10 +85,12 @@ struct HttpServerContext {
   const ListenerTls* tls = nullptr;
   bool login = true;
   bool run_as = false;
+  // HAProxy PROXY-protocol preface policy (off / optional / require).
+  ProxyMode proxy = ProxyMode::Off;
   // Shared live-connection counter + the cap this listener enforces (0 =
   // unlimited). Over-cap connections get a 503 then close.
-  std::atomic<uint32_t>* active = nullptr;
   uint32_t max_connections = 0;
+  std::atomic<uint32_t>* active = nullptr;
   uint64_t max_body_bytes = H1Limits{}.max_body_bytes;
   // Same cancel registry as the pg endpoint: http sessions register the same
   // tokens, so SQL pg_cancel/terminate_backend and server shutdown reach them.
@@ -102,8 +104,6 @@ struct HttpServerContext {
   std::string database;
   std::string schema;
   std::string anonymous_role;
-  // HAProxy PROXY-protocol preface policy (off / optional / require).
-  ProxyMode proxy = ProxyMode::Off;
   std::vector<pg::hba::Subnet> proxy_from;
   std::chrono::milliseconds auth_timeout{0};
 };
@@ -119,18 +119,18 @@ class HttpSession final : public StreamTransport<HttpSession>,
     : StreamTransport<HttpSession>{exec, ctx.cancel, ctx.sessions},
       _tls{ctx.tls},
       _router{ctx.router},
-      _login{ctx.login},
-      _run_as_header{ctx.run_as},
       _active{ctx.active},
-      _max_conn{ctx.max_connections},
       _cors_origins{ctx.cors_origins},
+      _proxy{ctx.proxy},
       _database{ctx.database},
       _schema{ctx.schema},
       _anonymous_role{ctx.anonymous_role},
-      _proxy{ctx.proxy},
       _proxy_from{ctx.proxy_from},
       _auth_timeout{ctx.auth_timeout},
-      _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
+      _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}},
+      _login{ctx.login},
+      _run_as_header{ctx.run_as},
+      _max_conn{ctx.max_connections} {}
 
   void OnDeadline();
 
@@ -186,42 +186,25 @@ class HttpSession final : public StreamTransport<HttpSession>,
   // whole query and starve the pool under concurrent requests.
   yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunQuery(
     std::string_view sql, bool /*writes*/) final {
-    // Connection::Query() captures execution exceptions into the result's
-    // ErrorData; the manual drive must do the same (table functions
-    // THROW_SQL_ERROR), preserving the typed exception so the handlers'
-    // sqlstate->ES-error mapping still works. Connection() itself can throw
-    // (unknown / NOLOGIN role) -- keep it under the same guard so that surfaces
-    // as an ErrorData result too, not an escaped exception.
-    try {
-      KickSend();
-      auto& conn = Connection();
-      co_return co_await Drive(conn.Submit(sql, MaterializedQuery()));
-    } catch (const std::exception& ex) {
-      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
-    }
+    return RunSubmitted(
+      [this, sql] { return Connection().Submit(sql, MaterializedQuery()); });
   }
 
   yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunPrepared(
     duckdb::PreparedStatement& statement) final {
-    try {
-      KickSend();
+    return RunSubmitted([&statement] {
       std::vector<duckdb::Value> params;
-      co_return co_await Drive(statement.Submit(params, MaterializedQuery()));
-    } catch (const std::exception& ex) {
-      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
-    }
+      return statement.Submit(params, MaterializedQuery());
+    });
   }
+
   yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunStatement(
     std::unique_ptr<duckdb::SQLStatement> statement) final {
-    try {
-      KickSend();
-      auto& conn = Connection();
-      co_return co_await Drive(
-        conn.Submit(std::move(statement), MaterializedQuery()));
-    } catch (const std::exception& ex) {
-      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
-    }
+    return RunSubmitted([this, statement = std::move(statement)] mutable {
+      return Connection().Submit(std::move(statement), MaterializedQuery());
+    });
   }
+
   PreparedCache& PreparedSlot(PreparedSlotId slot) final {
     const auto index = static_cast<size_t>(slot);
     SDB_ASSERT(index < _prepared.size());
@@ -259,8 +242,26 @@ class HttpSession final : public StreamTransport<HttpSession>,
     return parameters;
   }
 
+  // Connection::Query() captures execution exceptions into the result's
+  // error; the manual drive must do the same (table functions
+  // THROW_SQL_ERROR), preserving the code so the handlers' sqlstate->ES-error
+  // mapping still works. Connection() itself can throw (unknown / NOLOGIN
+  // role) -- keep it under the same guard so that surfaces as an error result
+  // too, not an escaped exception.
+  template<typename Submit>
+  yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunSubmitted(
+    Submit submit) {
+    try {
+      KickSend();
+      co_return co_await Drive(submit());
+    } catch (const std::exception& ex) {
+      co_return std::make_unique<duckdb::QueryResult>(irs::pg::ToSqlError(ex));
+    }
+  }
+
   yaclib::Task<std::unique_ptr<duckdb::QueryResult>> Drive(
     std::unique_ptr<duckdb::QueryResult> pending) {
+    absl::Cleanup driven = [this] { this->ClearQueryDeadline(); };
     try {
       if (!pending->HasError()) {
         for (;;) {
@@ -275,7 +276,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
               co_await this->Yield();
             }
           } else {
-            co_await this->Park();
+            co_await this->ParkQuery(*_conn->context);
           }
         }
       }
@@ -286,7 +287,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
       }
       co_return result;
     } catch (const std::exception& ex) {
-      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
+      co_return std::make_unique<duckdb::QueryResult>(irs::pg::ToSqlError(ex));
     }
   }
 
@@ -304,7 +305,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
   sdb::pg::LoginCheck RequireLogin() {
     auto login = sdb::pg::RequireLoginRole(_identity.user, DatabaseName());
     if (login.login.role == 0) {
-      THROW_SQL_ERROR_FROM_DATA(std::move(login.error));
+      irs::ThrowSqlError(std::move(login.error));
     }
     if (login.login.role != _identity.role) {
       THROW_SQL_ERROR(
@@ -322,10 +323,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
       _connection_ctx->RunFunctionInTransaction([&] {
         _connection_ctx->StartWith("role", _run_as, _connection_ctx->Role());
       });
-    } catch (const std::exception& e) {
-      if (irs::pg::ToSqlError(e).errcode != ERRCODE_UNDEFINED_OBJECT) {
-        throw;
-      }
+    } catch (const irs::UndefinedObject&) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
         ERR_MSG("permission denied to set role \"", _run_as, "\""));
@@ -404,20 +402,17 @@ class HttpSession final : public StreamTransport<HttpSession>,
   const ListenerTls* _tls = nullptr;
   HttpRouter& _router;
   RouteScratch _route;
-  bool _login = true;
-  bool _run_as_header = false;
   std::atomic<uint32_t>* _active = nullptr;
-  uint32_t _max_conn = 0;
   std::string_view _cors_origins;
   std::string _cors_origin;
   std::string _cors_headers;
   std::string _accept_encoding;
   http::Negotiation _negotiation;
   bool _negotiated = false;
+  ProxyMode _proxy = ProxyMode::Off;
   std::string_view _database;
   std::string_view _schema;
   std::string_view _anonymous_role;
-  ProxyMode _proxy = ProxyMode::Off;
   std::span<const pg::hba::Subnet> _proxy_from;
   std::chrono::milliseconds _auth_timeout;
   H1Codec _codec;
@@ -439,6 +434,9 @@ class HttpSession final : public StreamTransport<HttpSession>,
   std::string _conn_run_as;
   bool _conn_checked = false;
   irs::Digest<irs::Sha256::kDigestSize> _authorization_digest{};
+  bool _login = true;
+  bool _run_as_header = false;
+  uint32_t _max_conn = 0;
   std::optional<pg::LoginMark> _login_mark;
   int64_t _login_valid_until = 0;
 };

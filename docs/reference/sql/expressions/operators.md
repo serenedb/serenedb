@@ -89,7 +89,7 @@ Lists compare element by element, and a list that ends first is the smaller one.
 
 <SqlLogicTest id="reference/sql/expressions/operators/between_types" />
 
-In `BETWEEN` and `NOT BETWEEN`, a `NULL` value or bound gives `NULL`, unless the other bound decides the result alone: `5 BETWEEN 6 AND NULL` is `false`, because `5` is less than `6`. `BETWEEN ASYMMETRIC` is the same as `BETWEEN`.
+In `BETWEEN` and `NOT BETWEEN`, a `NULL` value or bound gives `NULL`, unless the other bound decides the result alone: `5 BETWEEN 6 AND NULL` is `false`, because `5` is less than `6`. With `SYMMETRIC`, a `NULL` bound always gives `NULL`. `BETWEEN ASYMMETRIC` is the same as `BETWEEN`.
 
 For timestamps, a bound without a time of day means midnight at the start of that day. To include all of the last day, compare with `<` and the next day:
 
@@ -125,8 +125,7 @@ Two rows of the same length, written `(a, b)` or `ROW(a, b)`, compare pair by pa
 - `=` is `false` when a pair differs, `true` when all pairs are equal, and `NULL` otherwise. `<>` returns the opposite.
 - The ordering operators, such as `<`, compare the pairs from left to right, and the first pair that differs decides. When a pair with a `NULL` comes before any pair that differs, the result is `NULL`.
 - `IS DISTINCT FROM` and `IS NOT DISTINCT FROM` treat `NULL` elements as equal.
-- `BETWEEN` compares the row with each bound.
-- `BETWEEN SYMMETRIC` compares rows as whole values, in the [order of structs](#order-of-values), so a `NULL` field doesn't make the result `NULL`.
+- `BETWEEN` compares the row with each bound, and `BETWEEN SYMMETRIC` does that for both orders of the bounds.
 
 <SqlLogicTest id="reference/sql/expressions/operators/rows" />
 
@@ -179,11 +178,21 @@ When the right side is a [`MAP`](../types/map.md), `IN` tests its keys. When it 
 
 ## ANY, SOME and ALL
 
-`x op ANY (array)`, where `op` is a comparison operator, is `true` when the comparison holds for at least one element of the array. `x op ALL (array)` is `true` when it holds for every element. `SOME` is another name for `ANY`.
+`x op ANY (array)` is `true` when `x op element` holds for at least one element of the array. `x op ALL (array)` is `true` when it holds for every element. `SOME` is another name for `ANY`. `op` is any operator that returns a `BOOLEAN`, such as a comparison, `~` or `&&`.
 
 A `NULL` element gives `NULL` when the other elements don't decide the result. In this, `= ANY` differs from `IN` with a list value:
 
 <SqlLogicTest id="reference/sql/expressions/operators/any_all" />
+
+For an empty array, `ANY` is `false` and `ALL` is `true`. For a `NULL` array, both are `NULL`:
+
+<SqlLogicTest id="reference/sql/expressions/operators/any_all_empty" />
+
+`LIKE`, `ILIKE` and their negations take `ANY` and `ALL` as well, to test a text against several patterns:
+
+<SqlLogicTest id="reference/sql/expressions/operators/any_all_like" />
+
+An array written as text, `'{open,paid}'`, is read as an array of the type of `x`.
 
 `ANY` and `ALL` also take a subquery in place of the array.
 
@@ -198,7 +207,11 @@ A `NULL` element gives `NULL` when the other elements don't decide the result. I
 
 <SqlLogicTest id="reference/sql/expressions/operators/truth_table" />
 
-Swapping the two sides of `AND` or `OR` doesn't change the result.
+Swapping the two sides of `AND` or `OR` doesn't change the result. The left side runs first, though, and the right side runs only for the rows that the left side leaves open. So the left side can guard a right side that would fail:
+
+<SqlLogicTest id="reference/sql/expressions/operators/guards" />
+
+In the same way, the lower bound of `BETWEEN` guards the upper one, and each value of an `IN` list guards the values after it. A subquery is the exception: one on the right side can run for rows that the left side has settled, and its error then fails the query. In a `WHERE` clause, the setting `filter_reorder = 'always'` lifts this order, as [Filter conditions that can fail](../../../analytics/performance/index.md#filter-conditions-that-can-fail) describes.
 
 An operand of another type is cast to `BOOLEAN` with the rules of an explicit cast. A number is `true` unless it is zero, and text must hold one of the words of [Boolean type](../types/boolean.md#write-boolean-values):
 

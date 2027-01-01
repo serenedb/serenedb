@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/icu/segment/split_by_non_alpha.hpp"
+
 #include <absl/random/random.h>
 #include <absl/strings/ascii.h>
 #include <benchmark/benchmark.h>
@@ -27,21 +29,20 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/analysis/pattern_tokenizer.hpp>
-#include <iresearch/analysis/split_by_non_alpha_tokenizer.hpp>
-#include <iresearch/analysis/text/case/case.hpp>
-#include <iresearch/analysis/text/classify/block_masks.hpp>
-#include <iresearch/analysis/text/segment/fill.hpp>
-#include <iresearch/analysis/text/words/masks.hpp>
-#include <iresearch/analysis/text/words/split_by_non_alpha.hpp>
-#include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/utils/utf8_character_utils.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
 #include <string>
 #include <vector>
 
 #include "bench_token_sink.hpp"
-#include "test_resources.hpp"
+#include "iresearch/analysis/segment/fill.hpp"
+#include "iresearch/analysis/tokenizers/pattern.hpp"
+#include "iresearch/analysis/tokenizers/split_by_non_alpha.hpp"
+#include "iresearch/analysis/tokenizers/text.hpp"
+#include "iresearch/utils/icu/segment/block_masks.hpp"
+#include "iresearch/utils/icu/segment/case.hpp"
+#include "iresearch/utils/icu/segment/masks.hpp"
+#include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "tests/iresearch/test_resources.hpp"
 
 namespace {
 
@@ -290,8 +291,8 @@ void RunFunction(benchmark::State& state, const std::string& data) {
       const std::string_view token{data.data() + begin, end - begin};
       if (to_lower) {
         lowered.resize(token.size());
-        absl::ascii_internal::AsciiStrToLower(lowered.data(), token.data(),
-                                              token.size());
+        absl::ascii_internal::AsciiStrToLower(lowered.data(),
+                                              {token.data(), token.size()});
         benchmark::DoNotOptimize(lowered);
       } else {
         benchmark::DoNotOptimize(token);
@@ -331,8 +332,8 @@ void RunEmit(benchmark::State& state, const std::string& data) {
   for (auto _ : state) {
     const char* src = data.data();
     if constexpr (F == Fold::PerValueAbsl) {
-      absl::ascii_internal::AsciiStrToLower(value.data(), data.data(),
-                                            data.size());
+      absl::ascii_internal::AsciiStrToLower(value.data(),
+                                            {data.data(), data.size()});
       src = value.data();
     }
     size_t at = 0;
@@ -342,7 +343,7 @@ void RunEmit(benchmark::State& state, const std::string& data) {
         const size_t n = end - begin;
         char* dst = out.data() + at;
         if constexpr (F == Fold::PerTokenAbsl) {
-          absl::ascii_internal::AsciiStrToLower(dst, src + begin, n);
+          absl::ascii_internal::AsciiStrToLower(dst, {src + begin, n});
         } else if constexpr (F == Fold::PerTokenExact) {
           irs::analysis::casing::CaseConvertAsciiExact<true>(dst, src + begin,
                                                              n);

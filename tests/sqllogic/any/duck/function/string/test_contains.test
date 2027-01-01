@@ -132,8 +132,18 @@ NULL
 NULL
 NULL
 
+onlyif duckdb
 statement error Could not choose a best candidate function
 SELECT contains(NULL,NULL) FROM strings
+
+skipif duckdb
+query rowsort
+SELECT contains(NULL,NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
 
 # Test empty pattern
 query rowsort

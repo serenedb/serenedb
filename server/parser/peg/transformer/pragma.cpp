@@ -1,0 +1,60 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/parser/statement/pragma.hpp"
+
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/comparison.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+
+namespace duckdb {
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformPragmaStatement(
+  PEGTransformer& transformer, const Identifier& pragma_name,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>>
+    pragma_parameters) {
+  auto result = std::make_unique<PragmaStatement>();
+  auto& info = *result->info;
+  info.name = pragma_name;
+  if (!pragma_parameters) {
+    return result;
+  }
+  for (auto& parameter : *pragma_parameters) {
+    if (parameter->GetExpressionType() != ExpressionType::COMPARE_EQUAL) {
+      info.parameters.push_back(NameAsText(std::move(parameter)));
+      continue;
+    }
+    auto& comparison = downCast<ComparisonExpression>(*parameter);
+    if (comparison.Left().GetExpressionType() != ExpressionType::COLUMN_REF) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("Named parameter requires a column reference on the LHS"));
+    }
+    info.named_parameters.emplace(
+      downCast<ColumnRefExpression>(comparison.Left()).GetColumnName(),
+      std::move(comparison.RightMutable()));
+  }
+  return result;
+}
+
+}  // namespace duckdb

@@ -28,13 +28,13 @@ The function takes two positional arguments and returns `LIST(BLOB)`:
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `tokens` | `LIST(VARCHAR)` or `LIST(BLOB)` | **required** | The token set to summarize. A NULL list yields NULL; NULL elements inside the list are skipped |
-| `num_hashes` | `INTEGER` | **required** | Signature width. Must be a foldable constant and `>= 1` |
+| `num_hashes` | `INTEGER` | **required** | Signature width, `>= 1` |
 
-`num_hashes` is read when the query is bound, so it fails there: `minhash: num_hashes must be a constant` for a non-foldable argument, `minhash: num_hashes must not be NULL`, and `minhash: num_hashes must be >= 1, got <n>`.
+`num_hashes` is read once for the whole query, so it can't come from a column. A constant, an expression over constants and a query parameter all work. `NULL` and values below 1 are errors.
 
 ## Tokenization
 
-Every element of `tokens` is hashed to a 64-bit value, and the function keeps the `num_hashes` smallest distinct hashes — that set is the signature. Each element of the returned list is one such hash written as 8 bytes, little-endian. Which hashes come out depends only on which distinct tokens the input holds, not on their order and not on how often each one appears, so the signature summarizes the token *set*: two documents that share most of their words share most of their signature components. The list is shorter than `num_hashes` when the input holds fewer distinct tokens, and the order of its elements carries no meaning. An empty list, or a list whose elements are all NULL, yields an empty signature; only a NULL list yields NULL.
+Every element of `tokens` is hashed to a 64-bit value, the same in every session and on every server of one SereneDB version, and the function keeps the `num_hashes` smallest distinct hashes — that set is the signature. Each element of the returned list is one such hash written as 8 bytes, little-endian. Which hashes come out depends only on which distinct tokens the input holds, not on their order and not on how often each one appears, so the signature summarizes the token *set*: two documents that share most of their words share most of their signature components. The list is shorter than `num_hashes` when the input holds fewer distinct tokens, and it starts with the smallest hash, so inputs with the same tokens give equal lists. An empty list, or a list whose elements are all NULL, yields an empty signature; only a NULL list yields NULL.
 
 The components are opaque hash bytes with no readable meaning, so do not match on an individual component — compare full signatures. How much of two signatures overlaps estimates the Jaccard similarity of their token sets, with an expected error of about `1 / sqrt(num_hashes)`. Raising `num_hashes` sharpens that estimate at the cost of a larger index.
 

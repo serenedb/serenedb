@@ -6,16 +6,18 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from python_helpers import codegen_args, write_if_changed
 
+PEG = 'server/parser/peg'
+KEYWORDS = 'iresearch/types/name/keywords'
 IMPLICIT_RULES = {'%whitespace', 'EndOfInput'}
 
 # Maps filenames to string categories.
 FILENAME_TO_CATEGORY = {
-    "reserved_keyword.list": "RESERVED_KEYWORD",
-    "unreserved_keyword.list": "UNRESERVED_KEYWORD",
-    "column_name_keyword.list": "COL_NAME_KEYWORD",
-    "func_name_keyword.list": "TYPE_FUNC_NAME_KEYWORD",
-    "type_name_keyword.list": "TYPE_FUNC_NAME_KEYWORD",
-    "bare_label_keyword.list": "BARE_LABEL_KEYWORD",
+    "reserved.list": "RESERVED_KEYWORD",
+    "unreserved.list": "UNRESERVED_KEYWORD",
+    "column_name.list": "COL_NAME_KEYWORD",
+    "func_name.list": "TYPE_FUNC_NAME_KEYWORD",
+    "type_name.list": "TYPE_FUNC_NAME_KEYWORD",
+    "bare_label.list": "BARE_LABEL_KEYWORD",
 }
 
 
@@ -24,9 +26,9 @@ def load_keywords(path):
         return [line.strip().lower() for line in f if line.strip()]
 
 
-def filename_to_upper_camel(path):
+def keyword_rule(path):
     parts = path.stem.split('_')
-    return ''.join(p.capitalize() for p in parts)
+    return f"{''.join(p.capitalize() for p in parts)}Keyword"
 
 
 class PEGTokenType(Enum):
@@ -282,10 +284,8 @@ def get_grammar_bytes(contents):
     return "\n".join(lines)
 
 
-def load_grammar(grammar_dir):
-    """Load and validate all grammar rules from statements/ and keywords/. Returns their merged text."""
-    statements_dir = grammar_dir / 'statements'
-    keywords_dir = grammar_dir / 'keywords'
+def load_grammar(statements_dir, keywords_dir):
+    """Load and validate all grammar rules from the statements and keywords. Returns their merged text."""
     keyword_sets = {category: set() for category in FILENAME_TO_CATEGORY.values()}
     reserved_set = set()
     unreserved_set = set()
@@ -328,7 +328,7 @@ def load_grammar(grammar_dir):
     for filepath in sorted(keywords_dir.iterdir()):
         if filepath.suffix != '.list':
             continue
-        rule_name = filename_to_upper_camel(filepath)
+        rule_name = keyword_rule(filepath)
         rule = f"{rule_name} <- "
         with open(filepath, 'r') as f:
             lines = [f"'{line.strip()}'" for line in f if line.strip()]
@@ -358,8 +358,8 @@ def load_grammar(grammar_dir):
 
 def main():
     args = codegen_args('Merge the PEG grammar files into inlined_grammar.gram and a C++ header')
-    contents = load_grammar(Path(args.root) / 'iresearch' / 'parser' / 'peg' / 'grammar')
-    peg_out_dir = Path(args.out) / 'iresearch' / 'parser' / 'peg'
+    contents = load_grammar(Path(args.root, PEG, 'grammar'), Path(args.root, KEYWORDS))
+    peg_out_dir = Path(args.out, PEG)
     write_if_changed(str(peg_out_dir / 'inlined_grammar.gram'), contents)
     write_if_changed(
         str(peg_out_dir / 'inlined_grammar.hpp'),

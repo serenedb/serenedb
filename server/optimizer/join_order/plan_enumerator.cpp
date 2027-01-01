@@ -1,0 +1,586 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/optimizer/join_order/plan_enumerator.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
+
+#include <functional>
+#include <queue>
+#include <ranges>
+#include <tuple>
+#include <vector>
+
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/optimizer/join_order/join_node.hpp"
+#include "server/optimizer/join_order/query_graph_manager.hpp"
+#include "server/session/settings/settings.hpp"
+
+namespace duckdb {
+
+const std::vector<std::reference_wrapper<NeighborInfo>>&
+PlanEnumerator::GetConnections(JoinRelationSet& left, JoinRelationSet& right) {
+  auto [entry, inserted] = connection_cache[left].try_emplace(right);
+  if (inserted) {
+    entry->second = query_graph.GetConnections(left, right);
+  }
+  return entry->second;
+}
+
+const std::vector<std::reference_wrapper<JoinRelationSet>>&
+PlanEnumerator::GetAllNeighborRelationSets(
+  const std::vector<RelationIndex>& neighbors) {
+  SDB_ASSERT(absl::c_is_sorted(neighbors));
+  auto& set_manager = query_graph_manager.set_manager;
+  auto [entry, inserted] =
+    neighbor_set_cache.try_emplace(&set_manager.GetJoinRelation(neighbors));
+  auto& subsets = entry->second;
+  if (!inserted) {
+    return subsets;
+  }
+
+  const auto count = (idx_t{1} << neighbors.size()) - 1;
+  subsets.reserve(count);
+  for (const auto neighbor : neighbors) {
+    subsets.emplace_back(set_manager.GetJoinRelation(neighbor));
+  }
+  for (idx_t i = 0; i < subsets.size(); i++) {
+    auto& subset = subsets[i].get();
+    const auto greater =
+      absl::c_upper_bound(neighbors, subset.relations[subset.count - 1]);
+    for (auto next = static_cast<idx_t>(greater - neighbors.begin());
+         next < neighbors.size(); next++) {
+      subsets.emplace_back(set_manager.Union(subset, subsets[next]));
+    }
+  }
+  SDB_ASSERT(subsets.size() == count);
+  return subsets;
+}
+
+//! Create a new JoinTree node by joining together two previous JoinTree nodes
+std::unique_ptr<DPJoinNode> PlanEnumerator::CreateJoinTree(
+  JoinRelationSet& set,
+  const std::vector<std::reference_wrapper<NeighborInfo>>& possible_connections,
+  DPJoinNode& left, DPJoinNode& right) {
+  // FIXME: should consider different join algorithms, should we pick a join
+  // algorithm here as well? (probably)
+  std::vector<std::reference_wrapper<NeighborInfo>> applicable_connections;
+  struct JoinCandidate {
+    optional_ptr<JoinOrderOperator> join_operator;
+    std::vector<std::reference_wrapper<JoinPredicate>> predicates;
+    bool generated_cross_product = false;
+    idx_t priority = 0;
+  };
+  std::vector<JoinCandidate> candidates;
+  for (auto& connection_ref : possible_connections) {
+    auto& connection = connection_ref.get();
+    if (!query_graph_manager.IsConnectionApplicable(connection, left.set,
+                                                    right.set)) {
+      continue;
+    }
+    applicable_connections.emplace_back(connection);
+    optional_ptr<JoinCandidate> candidate;
+    for (auto& entry : candidates) {
+      if (entry.join_operator == connection.join_operator &&
+          entry.generated_cross_product == connection.generated_cross_product) {
+        candidate = entry;
+        break;
+      }
+    }
+    if (!candidate) {
+      candidates.emplace_back();
+      candidate = candidates.back();
+      candidate->join_operator = connection.join_operator;
+      candidate->generated_cross_product = connection.generated_cross_product;
+    }
+    candidate->predicates.append_range(connection.predicates);
+    idx_t priority = 0;
+    if (!connection.predicates.empty()) {
+      priority = 3;
+    } else if (connection.join_operator) {
+      priority = 2;
+    } else if (connection.generated_cross_product) {
+      priority = 1;
+    }
+    candidate->priority = std::max(candidate->priority, priority);
+  }
+  if (applicable_connections.empty()) {
+    return nullptr;
+  }
+  optional_ptr<JoinCandidate> best_candidate;
+  for (auto& candidate : candidates) {
+    if (!query_graph_manager.IsJoinOrderCandidate(
+          candidate.join_operator, candidate.generated_cross_product, left.set,
+          right.set)) {
+      continue;
+    }
+    if (!best_candidate || candidate.priority > best_candidate->priority) {
+      best_candidate = candidate;
+    }
+  }
+  if (!best_candidate) {
+    return nullptr;
+  }
+  auto cost = cost_model.ComputeCost(left, right, set, applicable_connections);
+  auto result = std::make_unique<DPJoinNode>(
+    set, best_candidate->join_operator, std::move(best_candidate->predicates),
+    best_candidate->generated_cross_product, left.set, right.set, cost);
+  result->cardinality =
+    cost_model.GetCardinalityEstimator().EstimateCardinalityWithSet<idx_t>(set);
+  return result;
+}
+
+optional_ptr<DPJoinNode> PlanEnumerator::EmitPair(
+  JoinRelationSet& left, JoinRelationSet& right,
+  const std::vector<std::reference_wrapper<NeighborInfo>>& info) {
+  // get the left and right join plans
+  auto left_plan = plans.find(left);
+  auto right_plan = plans.find(right);
+  if (left_plan == plans.end() || right_plan == plans.end()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("No left or right plan: internal error in join order optimizer"));
+  }
+  auto& new_set = query_graph_manager.set_manager.Union(left, right);
+  // create the join tree based on combining the two plans
+  auto new_plan =
+    CreateJoinTree(new_set, info, *left_plan->second, *right_plan->second);
+  if (!new_plan) {
+    return nullptr;
+  }
+  const auto new_right_cardinality = right_plan->second->cardinality;
+  // check if this plan is the optimal plan we found for this set of relations
+  const auto [entry, is_new] = plans.try_emplace(new_set);
+  auto& best_plan = entry->second;
+  if (is_new || new_plan->cost < best_plan->cost) {
+    // the new plan costs less than the old plan. Update our DP table.
+    best_plan = std::move(new_plan);
+    return best_plan.get();
+  }
+  // Tiebreaker for equal-cost plans: needed for LEFT JOINs,
+  // because all orderings preserve the LHS cardinality and always tie.
+  // This tiebreaker causes less joins to be flipped from LEFT to RIGHT
+  // later by the BuildProbeSideOptimizer, and we strongly prefer LEFT
+  if (new_plan->cost == best_plan->cost) {
+    const auto existing_right = plans.find(best_plan->right_set);
+    if (existing_right != plans.end() &&
+        new_right_cardinality > existing_right->second->cardinality) {
+      best_plan = std::move(new_plan);
+    }
+  }
+  return best_plan.get();
+}
+
+bool PlanEnumerator::TryEmitPair(
+  JoinRelationSet& left, JoinRelationSet& right,
+  const std::vector<std::reference_wrapper<NeighborInfo>>& info) {
+  pairs++;
+  // If a full plan is created, it's possible a node in the plan gets updated.
+  // When this happens, make sure you keep emitting pairs until you emit another
+  // final plan. Another final plan is guaranteed to be produced because of our
+  // symmetry guarantees.
+  if (pairs >= 10000) {
+    // when the amount of pairs gets too large we exit the dynamic programming
+    // and resort to a greedy algorithm
+    // FIXME: simple heuristic currently
+    // at 10K pairs stop searching exactly and switch to heuristic
+    return false;
+  }
+  EmitPair(left, right, info);
+  return true;
+}
+
+bool PlanEnumerator::TryEmitConnected(JoinRelationSet& left,
+                                      JoinRelationSet& right) {
+  const auto& connections = GetConnections(left, right);
+  return connections.empty() || TryEmitPair(left, right, connections);
+}
+
+bool PlanEnumerator::EmitCSG(JoinRelationSet& node) {
+  const auto num_relations =
+    query_graph_manager.relation_manager.NumRelations();
+  if (node.count == num_relations) {
+    return true;
+  }
+  // create the exclusion set as everything inside the subgraph AND anything
+  // with members BELOW it
+  irs::DynamicBitset exclusion_set{num_relations};
+  for (idx_t i = 0; i < node.relations[0].index; i++) {
+    exclusion_set.set(i);
+  }
+  for (idx_t i = 0; i < node.count; i++) {
+    exclusion_set.set(node.relations[i].index);
+  }
+  // find the neighbors given this exclusion set
+  const auto neighbors = query_graph.GetNeighbors(node, exclusion_set);
+
+  // Dphyp paper missing this.
+  // Because we are traversing in reverse order, we need to add neighbors whose
+  // number is smaller than the current node to exclusion_set This avoids
+  // duplicated enumeration
+  for (const auto neighbor : neighbors) {
+    exclusion_set.set(neighbor.index);
+  }
+
+  for (const auto neighbor : std::views::reverse(neighbors)) {
+    // since the GetNeighbors only returns the smallest element in a list, the
+    // entry might not be connected to (only!) this neighbor,  hence we have to
+    // do a connectedness check before we can emit it
+    auto& neighbor_relation =
+      query_graph_manager.set_manager.GetJoinRelation(neighbor);
+    if (!TryEmitConnected(node, neighbor_relation) ||
+        !EnumerateCmpRecursive(node, neighbor_relation, exclusion_set)) {
+      return false;
+    }
+
+    exclusion_set.unset(neighbor.index);
+  }
+  return true;
+}
+
+template<typename Emit, typename Enumerate>
+bool PlanEnumerator::EnumerateGrown(JoinRelationSet& set,
+                                    irs::DynamicBitset& exclusion_set,
+                                    Emit&& emit, Enumerate&& enumerate) {
+  const auto neighbors = query_graph.GetNeighbors(set, exclusion_set);
+  if (neighbors.empty()) {
+    return true;
+  }
+
+  auto& all_subset = GetAllNeighborRelationSets(neighbors);
+  std::vector<std::reference_wrapper<JoinRelationSet>> grown_sets;
+  grown_sets.reserve(all_subset.size());
+  for (auto& neighbor : all_subset) {
+    auto& grown = query_graph_manager.set_manager.Union(set, neighbor.get());
+    // If grown.count == set.count, This means we found a neighbor that
+    // has been present before This means we didn't set exclusion_set correctly.
+    D_ASSERT(grown.count > set.count);
+    if (plans.contains(grown) && !emit(grown)) {
+      return false;
+    }
+    grown_sets.emplace_back(grown);
+  }
+
+  for (const auto neighbor : neighbors) {
+    exclusion_set.set(neighbor.index);
+  }
+  const absl::Cleanup restore = [&] {
+    for (const auto neighbor : neighbors) {
+      exclusion_set.unset(neighbor.index);
+    }
+  };
+  return absl::c_all_of(grown_sets, enumerate);
+}
+
+bool PlanEnumerator::EnumerateCmpRecursive(JoinRelationSet& left,
+                                           JoinRelationSet& right,
+                                           irs::DynamicBitset& exclusion_set) {
+  return EnumerateGrown(
+    right, exclusion_set,
+    [&](JoinRelationSet& grown) { return TryEmitConnected(left, grown); },
+    [&](JoinRelationSet& grown) {
+      return EnumerateCmpRecursive(left, grown, exclusion_set);
+    });
+}
+
+bool PlanEnumerator::EnumerateCSGRecursive(JoinRelationSet& node,
+                                           irs::DynamicBitset& exclusion_set) {
+  return EnumerateGrown(
+    node, exclusion_set, [&](JoinRelationSet& grown) { return EmitCSG(grown); },
+    [&](JoinRelationSet& grown) {
+      return EnumerateCSGRecursive(grown, exclusion_set);
+    });
+}
+
+bool PlanEnumerator::SolveJoinOrderExactly() {
+  // now we perform the actual dynamic programming to compute the final result
+  // we enumerate over all the possible pairs in the neighborhood
+  const auto num_relations =
+    query_graph_manager.relation_manager.NumRelations();
+  irs::DynamicBitset exclusion_set{num_relations};
+  for (idx_t i = 0; i < num_relations; i++) {
+    exclusion_set.set(i);
+  }
+  for (idx_t i = num_relations; i > 0; i--) {
+    // for every node in the set, we consider it as the start node once
+    auto& start_node =
+      query_graph_manager.set_manager.GetJoinRelation(RelationIndex(i - 1));
+    // emit the start node
+    if (!EmitCSG(start_node)) {
+      return false;
+    }
+    // then we recursively search for neighbors that do not belong to the banned
+    // entries
+    if (!EnumerateCSGRecursive(start_node, exclusion_set)) {
+      return false;
+    }
+    exclusion_set.unset(i - 1);
+  }
+  return true;
+}
+
+bool PlanEnumerator::SolveJoinOrderApproximately() {
+  // at this point, we exited the dynamic programming but did not compute the
+  // final join order because it took too long instead, we use a greedy
+  // heuristic to obtain a join ordering now we use Greedy Operator Ordering to
+  // construct the result tree first we start out with all the base relations
+  // (the to-be-joined relations)
+  // A relation that got joined leaves its place empty, what it became is
+  // appended
+  std::vector<optional_ptr<JoinRelationSet>> join_relations;  // T in the paper
+  for (idx_t i = 0; i < query_graph_manager.relation_manager.NumRelations();
+       i++) {
+    join_relations.emplace_back(
+      query_graph_manager.set_manager.GetJoinRelation(RelationIndex(i)));
+  }
+
+  struct ConnectedPair {
+    double cost;
+    idx_t left;
+    idx_t right;
+
+    bool operator>(const ConnectedPair& other) const {
+      return std::tie(cost, left, right) >
+             std::tie(other.cost, other.left, other.right);
+    }
+  };
+  std::priority_queue<ConnectedPair, std::vector<ConnectedPair>, std::greater<>>
+    cheapest_first;
+  const auto add_pair = [&](idx_t left_idx, idx_t right_idx) {
+    auto& left = *join_relations[left_idx];
+    auto& right = *join_relations[right_idx];
+    // check if we can connect these two relations
+    auto& connection = GetConnections(left, right);
+    if (connection.empty()) {
+      return;
+    }
+    // we can check the cost of this connection
+    if (const auto node = EmitPair(left, right, connection)) {
+      cheapest_first.push({node->cost, left_idx, right_idx});
+    }
+  };
+  const auto for_each_pair = [&](const auto& visit) {
+    for (idx_t i = 0; i < join_relations.size(); i++) {
+      query_graph_manager.context.InterruptCheck();
+      for (idx_t j = i + 1; join_relations[i] && j < join_relations.size();
+           j++) {
+        if (join_relations[j]) {
+          visit(i, j);
+        }
+      }
+    }
+  };
+
+  for_each_pair(add_pair);
+  for (auto remaining = join_relations.size(); remaining > 1;) {
+    query_graph_manager.context.InterruptCheck();
+    // now in every step of the algorithm, we greedily pick the join between the
+    // to-be-joined relations that has the smallest cost.
+    while (!cheapest_first.empty() &&
+           (!join_relations[cheapest_first.top().left] ||
+            !join_relations[cheapest_first.top().right])) {
+      cheapest_first.pop();
+    }
+    const bool found_connection = !cheapest_first.empty();
+    idx_t best_left = 0, best_right = 0;
+    if (found_connection) {
+      best_left = cheapest_first.top().left;
+      best_right = cheapest_first.top().right;
+    } else {
+      if (ActivateRequiredCrossProducts()) {
+        for_each_pair(add_pair);
+        continue;
+      }
+      // Optimizer-introduced cross products are valid only inside an inner-join
+      // companion set (Section 6.2).
+      bool found_cross_product = false;
+      double best_cost = NumericLimits<double>::Maximum();
+      for_each_pair([&](idx_t i, idx_t j) {
+        auto& left = *join_relations[i];
+        auto& right = *join_relations[j];
+        if (!query_graph_manager.CanCreateCrossProduct(left, right)) {
+          return;
+        }
+        auto left_plan = plans.find(left);
+        auto right_plan = plans.find(right);
+        D_ASSERT(left_plan != plans.end() && right_plan != plans.end());
+        auto cost = left_plan->second->cost + right_plan->second->cost;
+        if (!found_cross_product || cost < best_cost) {
+          found_cross_product = true;
+          best_cost = cost;
+          best_left = i;
+          best_right = j;
+        }
+      });
+      if (!found_cross_product) {
+        return false;
+      }
+      auto& left = *join_relations[best_left];
+      auto& right = *join_relations[best_right];
+      // create a cross product edge (i.e. edge with empty filter) between these
+      // two sets in the query graph
+      query_graph_manager.CreateQueryGraphCrossProduct(left, right);
+      connection_cache.clear();
+      // now emit the pair and continue with the algorithm
+      auto& connections = GetConnections(left, right);
+      D_ASSERT(!connections.empty());
+
+      auto cross_product = EmitPair(left, right, connections);
+      if (!cross_product) {
+        return false;
+      }
+    }
+    // now update the to-be-checked pairs
+    // remove left and right, and add the combination
+    auto& new_set = query_graph_manager.set_manager.Union(
+      *join_relations[best_left], *join_relations[best_right]);
+    join_relations[best_left] = nullptr;
+    join_relations[best_right] = nullptr;
+    const auto new_idx = join_relations.size();
+    join_relations.emplace_back(new_set);
+    remaining--;
+    if (!found_connection) {
+      // the edge of the cross product can connect other pairs too
+      for_each_pair(add_pair);
+      continue;
+    }
+    for (idx_t i = 0; i < new_idx; i++) {
+      if (join_relations[i]) {
+        add_pair(i, new_idx);
+      }
+    }
+  }
+  return true;
+}
+
+bool PlanEnumerator::HasCompletePlan() const {
+  return plans.contains(query_graph_manager.GetTotalRelation());
+}
+
+bool PlanEnumerator::ActivateRequiredCrossProducts() {
+  if (!query_graph_manager.ActivateRequiredCrossProducts()) {
+    return false;
+  }
+  pairs = 0;
+  connection_cache.clear();
+  neighbor_set_cache.clear();
+  return true;
+}
+
+bool PlanEnumerator::PlanUsesCrossProduct(const DPJoinNode& node) const {
+  if (node.is_leaf) {
+    return false;
+  }
+  if (node.generated_cross_product ||
+      (node.join_operator &&
+       node.join_operator->type == JoinOrderOperatorType::CROSS_PRODUCT)) {
+    return true;
+  }
+  auto left = plans.find(node.left_set);
+  auto right = plans.find(node.right_set);
+  D_ASSERT(left != plans.end() && right != plans.end());
+  return PlanUsesCrossProduct(*left->second) ||
+         PlanUsesCrossProduct(*right->second);
+}
+
+void PlanEnumerator::InitLeafPlans() {
+  // First we initialize each of the single-node plans with themselves and with
+  // their cardinalities these are the leaf nodes of the join tree NOTE: we can
+  // just use pointers to JoinRelationSet* here because the GetJoinRelation
+  // function ensures that a unique combination of relations will have a unique
+  // JoinRelationSet object. first initialize equivalent relations based on the
+  // filters
+  auto relation_stats = query_graph_manager.relation_manager.GetRelationStats();
+
+  cost_model.GetCardinalityEstimator().InitEquivalentRelations();
+  cost_model.GetCardinalityEstimator().AddRelationNamesToRelationStats(
+    relation_stats);
+
+  // then update the total domains based on the cardinalities of each relation.
+  for (idx_t i = 0; i < relation_stats.size(); i++) {
+    auto stats = relation_stats.at(i);
+    auto& relation_set =
+      query_graph_manager.set_manager.GetJoinRelation(RelationIndex(i));
+    auto join_node = std::make_unique<DPJoinNode>(relation_set);
+    join_node->cost = 0;
+    join_node->cardinality = stats.cardinality;
+    D_ASSERT(join_node->set.count == 1);
+    plans[relation_set] = std::move(join_node);
+    cost_model.GetCardinalityEstimator().InitCardinalityEstimatorProps(
+      &relation_set, stats);
+  }
+}
+
+// the plan enumeration is a straight implementation of the paper "Dynamic
+// Programming Strikes Back" by Guido Moerkotte and Thomas Neumannn, see that
+// paper for additional info/documentation bonus slides:
+// https://db.in.tum.de/teaching/ws1415/queryopt/chapter3.pdf?lang=de
+bool PlanEnumerator::SolveJoinOrder() {
+  const bool force_no_cross_product =
+    SDB_FAILURE_ARMED("force_no_cross_product");
+  auto swap_to_approximate_threshold =
+    Settings::Get<ApproximateJoinOrderThresholdSetting>(
+      query_graph_manager.context);
+
+  // first try to solve the join order exactly
+  bool solved;
+  if (query_graph_manager.relation_manager.NumRelations() >=
+      swap_to_approximate_threshold) {
+    solved = SolveJoinOrderApproximately();
+  } else {
+    auto completed_exactly = SolveJoinOrderExactly();
+    if (completed_exactly && !HasCompletePlan() &&
+        ActivateRequiredCrossProducts()) {
+      completed_exactly = SolveJoinOrderExactly();
+    }
+    if (!completed_exactly || !HasCompletePlan()) {
+      // Exact enumeration either reached its pair budget or could not connect
+      // the graph.
+      solved = SolveJoinOrderApproximately();
+    } else {
+      solved = true;
+    }
+  }
+
+  // now the optimal join path should have been found
+  // get it from the node
+  auto final_plan = plans.find(query_graph_manager.GetTotalRelation());
+  if (!solved) {
+    if (force_no_cross_product && query_graph_manager.RequiresCrossProduct()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Query requires a cross-product, but "
+                              "'force_no_cross_product' is armed"));
+    }
+    return false;
+  }
+  if (final_plan == plans.end()) {
+    if (force_no_cross_product) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Query requires a cross-product, but "
+                              "'force_no_cross_product' is armed"));
+    }
+    return false;
+  }
+  if (force_no_cross_product && PlanUsesCrossProduct(*final_plan->second)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Query requires a cross-product, but "
+                            "'force_no_cross_product' is armed"));
+  }
+  return true;
+}
+
+}  // namespace duckdb

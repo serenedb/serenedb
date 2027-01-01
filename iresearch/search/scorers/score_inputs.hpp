@@ -24,8 +24,8 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/index/norm.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 
 namespace irs {

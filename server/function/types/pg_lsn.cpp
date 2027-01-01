@@ -1,0 +1,154 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/function/types/pg_lsn.hpp"
+
+#include <absl/strings/str_format.h>
+#include <fast_float/fast_float.h>
+
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/formats/values/input_error.hpp"
+#include "server/function/binder.hpp"
+#include "server/function/types/cast.hpp"
+#include "server/planner/expression/cast.hpp"
+
+namespace irs::pg {
+namespace {
+
+constexpr size_t kLsnPartDigits = 8;
+
+std::optional<uint32_t> ParseLsnPart(std::string_view digits) {
+  if (digits.empty() || digits.size() > kLsnPartDigits) {
+    return std::nullopt;
+  }
+  return ParseNumber<uint32_t>(digits, 16);
+}
+
+std::optional<irs::pg::SqlErrorData> TryParseLsn(std::string_view text,
+                                                 uint64_t& lsn) {
+  const auto parsed = ParseLsn(text);
+  if (!parsed) {
+    return InvalidSyntax("pg_lsn", text);
+  }
+  lsn = *parsed;
+  return std::nullopt;
+}
+
+bool LsnToText(duckdb::Vector& source, duckdb::Vector& result,
+               duckdb::idx_t count, duckdb::CastParameters&) {
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
+  duckdb::UnaryExecutor::Execute<uint64_t, duckdb::string_t>(
+    source, result, count, [&](uint64_t lsn) {
+      char buffer[kLsnBufferSize];
+      return heap.AddString(buffer, WriteLsn(lsn, buffer));
+    });
+  return true;
+}
+
+std::unique_ptr<duckdb::Expression> BindDecimalOperator(
+  duckdb::FunctionBindExpressionInput& input, std::string_view name) {
+  for (auto& child : input.children) {
+    if (child->GetReturnType() == PG_LSN()) {
+      child = duckdb::BoundCastExpression::AddCastToType(
+        input.context, std::move(child), duckdb::LogicalType::DECIMAL(20, 0));
+    }
+  }
+  return duckdb::FunctionBinder{input.context}.BindScalarFunction(
+    name, std::move(input.children), true);
+}
+
+std::unique_ptr<duckdb::Expression> LsnDifference(
+  duckdb::FunctionBindExpressionInput& input) {
+  return BindDecimalOperator(input, "-");
+}
+
+template<char kOperator>
+std::unique_ptr<duckdb::Expression> LsnOffset(
+  duckdb::FunctionBindExpressionInput& input) {
+  static constexpr char kName[] = {kOperator, '\0'};
+  return duckdb::BoundCastExpression::AddCastToType(
+    input.context, BindDecimalOperator(input, kName), PG_LSN());
+}
+
+void RegisterFunctions(Functions& functions) {
+  const auto lsn = PG_LSN();
+  const duckdb::LogicalType offset{duckdb::LogicalType::BIGINT};
+  const auto add = [&](std::string_view name,
+                       std::vector<duckdb::LogicalType> arguments,
+                       duckdb::LogicalType result,
+                       duckdb::function_bind_expression_t rewrite) {
+    duckdb::ScalarFunction function{std::move(arguments), std::move(result),
+                                    nullptr};
+    function.SetBindExpressionCallback(rewrite);
+    Add(functions, name, std::move(function));
+  };
+  add("-", {lsn, lsn}, duckdb::LogicalType::DECIMAL(21, 0), LsnDifference);
+  add("+", {lsn, offset}, lsn, LsnOffset<'+'>);
+  add("+", {offset, lsn}, lsn, LsnOffset<'+'>);
+  add("-", {lsn, offset}, lsn, LsnOffset<'-'>);
+}
+
+}  // namespace
+
+std::optional<uint64_t> ParseLsn(std::string_view text) {
+  const auto slash = text.find('/');
+  if (slash == std::string_view::npos) {
+    return std::nullopt;
+  }
+  const auto high = ParseLsnPart(text.substr(0, slash));
+  const auto low = ParseLsnPart(text.substr(slash + 1));
+  if (!high || !low) {
+    return std::nullopt;
+  }
+  return (static_cast<uint64_t>(*high) << 32) | *low;
+}
+
+uint64_t RequireLsn(std::string_view text) {
+  const auto lsn = ParseLsn(text);
+  if (!lsn) {
+    irs::ThrowSqlError(InvalidSyntax("pg_lsn", text));
+  }
+  return *lsn;
+}
+
+size_t WriteLsn(uint64_t lsn, char* buffer) {
+  return static_cast<size_t>(absl::SNPrintF(buffer, kLsnBufferSize, "%X/%X",
+                                            static_cast<uint32_t>(lsn >> 32),
+                                            static_cast<uint32_t>(lsn)));
+}
+
+std::string FormatLsn(uint64_t lsn) {
+  char buffer[kLsnBufferSize];
+  return {buffer, WriteLsn(lsn, buffer)};
+}
+
+void RegisterPgLsn(duckdb::CastFunctionSet& casts, Functions& functions) {
+  RegisterTextInput(casts, PG_LSN(), TextInputCast<uint64_t, TryParseLsn>,
+                    InitInput);
+  casts.RegisterCastFunction(PG_LSN(), duckdb::LogicalType::VARCHAR, LsnToText,
+                             50);
+  RegisterFunctions(functions);
+}
+
+}  // namespace irs::pg

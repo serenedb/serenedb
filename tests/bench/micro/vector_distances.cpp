@@ -22,9 +22,10 @@
 
 #include <cmath>
 #include <cstddef>
-#include <iresearch/core_functions/array_kernels.hpp>
 #include <memory>
 #include <vector>
+
+#include "iresearch/utils/distance/array_kernels.hpp"
 
 // Vector construction is done in the fixture's SetUp, outside the timed loop.
 // Parameterized by dimension: 64, 128, 256, 512, 1024, 2048.

@@ -1,0 +1,136 @@
+# A match scores the rows of every branch of a UNION ALL, also when the rest of the condition is always true.
+statement ok
+CREATE TABLE msu_a (id INTEGER PRIMARY KEY, t VARCHAR);
+
+
+statement ok
+CREATE INDEX msu_a_i ON msu_a USING inverted (id, t);
+
+
+statement ok
+INSERT INTO msu_a VALUES (1, 'x'), (2, 'x'), (3, 'z');
+
+
+statement ok
+CREATE TABLE msu_b (id INTEGER PRIMARY KEY, t VARCHAR);
+
+
+statement ok
+CREATE INDEX msu_b_i ON msu_b USING inverted (id, t);
+
+
+statement ok
+INSERT INTO msu_b VALUES (4, 'x'), (5, 'z');
+
+
+statement ok
+VACUUM msu_a;
+
+
+statement ok
+VACUUM msu_b;
+
+
+statement ok
+CREATE VIEW msu_one AS SELECT *, BM25(msu_a_i.tableoid) AS score FROM msu_a_i;
+
+
+statement ok
+CREATE VIEW msu_two AS SELECT *, BM25(msu_a_i.tableoid) AS score FROM msu_a_i UNION ALL BY NAME SELECT *, BM25(msu_b_i.tableoid) AS score FROM msu_b_i;
+
+
+query
+SELECT id, round(score::numeric, 4) AS score FROM msu_one WHERE t @@ 'x' OR TRUE ORDER BY id;
+----
+id	score
+1	0.2136
+2	0.2136
+3	0.0000
+
+
+query
+SELECT id, round(score::numeric, 4) AS score FROM msu_two WHERE t @@ 'x' OR TRUE ORDER BY id;
+----
+id	score
+1	0.2136
+2	0.2136
+3	0.0000
+4	0.3151
+5	0.0000
+
+
+query
+SELECT id, round(score::numeric, 4) AS score FROM (SELECT * FROM (SELECT id, t, score FROM msu_two UNION ALL SELECT id + 10, t, score FROM msu_one) q) r WHERE t @@ 'x' OR id = id ORDER BY id;
+----
+id	score
+1	0.0000
+2	0.0000
+3	0.0000
+4	0.0000
+5	0.0000
+11	0.0000
+12	0.0000
+13	0.0000
+
+
+query
+WITH two AS MATERIALIZED (SELECT * FROM msu_two) SELECT count(*) AS n FROM two;
+----
+n
+5
+
+
+query
+SELECT id, round(score::numeric, 4) AS score FROM (SELECT id, t, BM25(msu_a_i.tableoid) AS score FROM msu_a_i UNION ALL SELECT id, t, 7 FROM msu_b_i) q WHERE t @@ 'x' OR TRUE ORDER BY id;
+----
+id	score
+1	0.2136
+2	0.2136
+3	0.0000
+4	7.0000
+5	7.0000
+
+
+query
+SELECT id, round(score::numeric, 4) AS score FROM msu_two WHERE (t @@ 'x' OR TRUE) AND id > 1 ORDER BY id;
+----
+id	score
+2	1.2136
+3	1.0000
+4	1.3151
+5	1.0000
+
+
+# Without a score the condition goes.
+query
+EXPLAIN (FORMAT compact) SELECT id FROM (SELECT id, t FROM msu_a_i UNION ALL SELECT id, t FROM msu_b_i) u WHERE t @@ 'x' OR TRUE;
+----
+QUERY PLAN
+UNION
+  IRESEARCH_SCAN (est=3) Index: msu_a_i; Lookup: search; Projections: id
+  IRESEARCH_SCAN (est=2) Index: msu_b_i; Lookup: search; Projections: id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM msu_two WHERE t @@ 'x' OR TRUE;
+----
+QUERY PLAN
+UNION
+  IRESEARCH_SCAN (est=1) Index: msu_a_i; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id
+    Index Filter:
+      Or
+        Terms {Field: t(string); Values: 'x'}
+        All
+  IRESEARCH_SCAN (est=1) Index: msu_b_i; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id
+    Index Filter:
+      Or
+        Terms {Field: t(string); Values: 'x'}
+        All
+
+
+statement ok
+DROP VIEW msu_two, msu_one;
+
+
+statement ok
+DROP TABLE msu_a, msu_b;

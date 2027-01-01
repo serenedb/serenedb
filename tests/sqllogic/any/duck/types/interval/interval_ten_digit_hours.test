@@ -1,0 +1,35 @@
+show-column-names false
+
+# description: The text of an interval with ten digit hours casts back to the interval
+
+query
+SELECT i::VARCHAR, i::VARCHAR::INTERVAL = i FROM (SELECT to_microseconds(3600000000 * 1000000000) AS i)
+----
+1000000000:00:00	t
+
+query
+SELECT i::VARCHAR, i::VARCHAR::INTERVAL = i FROM (SELECT to_microseconds(9223372036854775807) AS i)
+----
+2562047788:00:54.775807	t
+
+query
+SELECT '-1000000000:00:00'::INTERVAL = -to_microseconds(3600000000 * 1000000000)
+----
+t
+
+statement error Could not convert string
+SELECT '2562047788:00:54.775808'::INTERVAL
+
+statement error Could not convert string
+SELECT '25620477880:00:00'::INTERVAL
+
+statement error
+SELECT '1000000000:00:00'::TIME
+
+query
+SELECT i::VARCHAR, i::VARCHAR::INTERVAL = i FROM (SELECT to_microseconds(-9223372036854775807 - 1) AS i)
+----
+-2562047788:00:54.775808	t
+
+statement error Could not convert string
+SELECT '-2562047788:00:54.775809'::INTERVAL

@@ -17,6 +17,15 @@ statement error
 SELECT "A" FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/corrupt_stats.parquet' GROUP BY "A";
 
 
+# Enough rows per group for the aggregates to take each group's rows at once
+skipif duckdb
+statement error
+SELECT "A", count(*), max("B"), min("B") FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/corrupt_stats.parquet' CROSS JOIN range(3000) r(i) GROUP BY "A";
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 28800000001 exceeded total groups 2. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
 statement ok
 PRAGMA disable_optimizer
 

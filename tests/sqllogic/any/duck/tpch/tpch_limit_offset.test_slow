@@ -9,8 +9,7 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 CALL dbgen(sf=1);
 
-# ORDER BY gives both engines these rows: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query
-SELECT MAX(COLUMNS(*)) FROM (FROM lineitem ORDER BY l_orderkey, l_linenumber LIMIT 100000 OFFSET 5000000)
+SELECT MAX(COLUMNS(*)) FROM (FROM lineitem LIMIT 100000 OFFSET 5000000)
 ----
 5099235	199996	10000	7	50.00	104649.50	0.10	0.08	R	O	1998-11-30	1998-10-30	1998-12-22	TAKE BACK RETURN	TRUCK	zzle-- slyly express accounts sublate c

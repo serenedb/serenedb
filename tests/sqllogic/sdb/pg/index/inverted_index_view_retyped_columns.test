@@ -149,15 +149,22 @@ id	n	type
 2	70	integer
 
 
+statement error
+SELECT id, n, pg_typeof(n) AS type FROM ivrt_one_idx WHERE n = 5;
+----
+db error: ERROR: index "ivrt_one_idx" is out of date: file "<slt:ignore>/ivrt_one.parquet" changed
+HINT: Run REINDEX INDEX "ivrt_one_idx".
+
+
+statement ok
+REINDEX INDEX ivrt_one_idx;
+
+
 query
 SELECT id, n, pg_typeof(n) AS type FROM ivrt_one_idx WHERE n = 5;
 ----
 id	n	type
 1	5	integer
-
-
-statement ok
-REINDEX INDEX ivrt_one_idx;
 
 
 query

@@ -1,0 +1,92 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE qmp_db_${__DATABASE__};
+
+
+statement ok
+USE qmp_db_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE qmp (a INT, b TEXT);
+
+
+statement ok
+COPY (SELECT 1 AS a, 'x' AS b UNION ALL SELECT 2, 'y') TO '${__TEST_DIR__}/qmp?1.csv.gz' (FORMAT csv, HEADER, COMPRESSION gzip);
+
+
+statement count 2
+COPY qmp FROM '${__TEST_DIR__}/qmp?1.csv.gz' (FORMAT csv, HEADER);
+
+
+statement ok
+COPY qmp TO '${__TEST_DIR__}/qmp?2.csv.gz' (FORMAT csv, HEADER);
+
+
+query
+SELECT encode(substr(content, 1, 2), 'hex') AS magic FROM read_blob('${__TEST_DIR__}/qmp?2.csv.gz');
+----
+magic
+1f8b
+
+
+query
+SELECT a, b FROM read_csv('${__TEST_DIR__}/qmp?2.csv.gz') ORDER BY a;
+----
+a	b
+1	x
+2	y
+
+
+statement ok
+COPY qmp TO '${__TEST_DIR__}/qmp?3.json.zst' (FORMAT json, COMPRESSION zstd);
+
+
+query
+SELECT a, b FROM read_json('${__TEST_DIR__}/qmp?3.json.zst') ORDER BY a;
+----
+a	b
+1	x
+2	y
+
+
+statement ok
+COPY qmp TO '${__TEST_DIR__}/qmp?4' (FORMAT iceberg);
+
+
+query
+SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/qmp?4') ORDER BY a;
+----
+a	b
+1	x
+2	y
+
+
+statement ok
+EXPORT DATABASE 'file://${__TEST_DIR__}/qmp?5';
+
+
+statement ok
+DROP TABLE qmp;
+
+
+statement ok
+IMPORT DATABASE 'file://${__TEST_DIR__}/qmp?5';
+
+
+query
+SELECT a, b FROM qmp ORDER BY a;
+----
+a	b
+1	x
+2	y
+
+
+statement ok
+USE postgres;
+
+
+statement ok
+DROP DATABASE qmp_db_${__DATABASE__};

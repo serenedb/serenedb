@@ -1,0 +1,104 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <cmath>
+#include <vector>
+
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+
+namespace duckdb::datetime {
+
+//! Milliseconds per unit of time
+static constexpr int64_t MILLIS_PER_SECOND = 1000;
+static constexpr int64_t MILLIS_PER_MINUTE = 60 * MILLIS_PER_SECOND;
+static constexpr int64_t MILLIS_PER_HOUR = 60 * MILLIS_PER_MINUTE;
+static constexpr int64_t MILLIS_PER_DAY = 24 * MILLIS_PER_HOUR;
+static constexpr int64_t MILLIS_PER_WEEK = 7 * MILLIS_PER_DAY;
+
+//! January 1, 1 CE in the proleptic Gregorian calendar, as a Julian day
+static constexpr int32_t JULIAN_1_CE = 1721426;
+//! January 1, 1970 CE in the proleptic Gregorian calendar, as a Julian day
+static constexpr int32_t JULIAN_1970_CE = 2440588;
+
+//! The year that the epoch starts in, which fields default to
+static constexpr int32_t EPOCH_YEAR = 1970;
+
+//! The supported Julian day range. Values outside of it cannot be represented
+//! as milliseconds.
+static constexpr int32_t MIN_JULIAN = -0x7F000000;
+static constexpr int32_t MAX_JULIAN = +0x7F000000;
+
+//! Proleptic Gregorian calendar arithmetic shared by the time zone and calendar
+//! code. Years are extended years, i.e. 0 is 1 BCE, -1 is 2 BCE, and so on.
+struct Grego {
+  //! The number of days in a 0-based month
+  static int8_t MonthLength(int32_t month, bool is_leap) {
+    return MONTH_LENGTH[month + (is_leap ? 12 : 0)];
+  }
+  static int8_t MonthLength(int32_t year, int32_t month) {
+    return MonthLength(month, Date::IsLeapYear(year));
+  }
+  //! The number of days in the month before a 0-based month
+  static int8_t PreviousMonthLength(int32_t year, int32_t month) {
+    return (month > 0) ? MonthLength(year, month - 1) : 31;
+  }
+  //! The number of days before a 0-based month in its year
+  static int16_t DaysBeforeMonth(int32_t month, bool is_leap) {
+    return DAYS_BEFORE[month + (is_leap ? 12 : 0)];
+  }
+  static int16_t DaysBeforeMonth(int32_t year, int32_t month) {
+    return DaysBeforeMonth(month, Date::IsLeapYear(year));
+  }
+
+  //! Converts days since 1970-01-01 to a year, 0-based month, 1-based day of
+  //! month, 1-based day of week (1 == Sunday) and 1-based day of year
+  static void DayToFields(int32_t day, int32_t& year, int8_t& month,
+                          int8_t& dom, int8_t& dow, int16_t& doy);
+  //! Converts milliseconds since 1970-01-01 to date fields and the milliseconds
+  //! within the day. Returns false if the time is outside of the supported
+  //! range.
+  static bool TimeToFields(int64_t time, int32_t& year, int8_t& month,
+                           int8_t& dom, int8_t& dow, int16_t& doy,
+                           int32_t& mid);
+  //! The 1-based day of week (1 == Sunday) of a day since 1970-01-01
+  static int32_t DayOfWeek(int32_t day) {
+    return Date::ExtractISODayOfTheWeek(date_t(day)) % 7 + 1;
+  }
+  //! The 1-based day of week (1 == Sunday) of a Julian day, which is Monday on
+  //! day zero
+  static int32_t JulianDayToDayOfWeek(int32_t julian) {
+    return DayOfWeek(julian - JULIAN_1970_CE);
+  }
+
+  //! Converts a Julian day to milliseconds since 1970-01-01
+  static int64_t JulianDayToMillis(int32_t julian) {
+    return (static_cast<int64_t>(julian) - JULIAN_1970_CE) *
+           static_cast<int64_t>(MILLIS_PER_DAY);
+  }
+  //! The number of days to add to a Julian calendar day to obtain the Gregorian
+  //! calendar day
+  static int32_t GregorianShift(int32_t eyear) {
+    const int64_t y = static_cast<int64_t>(eyear) - 1;
+    return static_cast<int32_t>(DateTrunc::FloorDiv(y, int64_t{400}) -
+                                DateTrunc::FloorDiv(y, int64_t{100}) + 2);
+  }
+
+ private:
+  static const int16_t DAYS_BEFORE[24];
+  static const int8_t MONTH_LENGTH[24];
+};
+
+}  // namespace duckdb::datetime

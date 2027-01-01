@@ -140,6 +140,29 @@ PROJECTION (est=1) Projections: status, CAST(#1 AS BIGINT)
         Or
           Terms {Field: split_by_non_alpha(body, case := 'lower'); Values: 'alpha', 'beta'}
 
+query
+EXPLAIN (FORMAT compact)
+SELECT Status, count(*) FROM vlog_idx
+WHERE Body @@ 'error' AND split_by_non_alpha(Body, case := 'lower') @@ 'beta'
+GROUP BY Status
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: status, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: status; Projections: sdb_inverted_index_term$status, sdb_inverted_index_term_count$status
+      Index Filter:
+        And
+          Terms {Field: body(string); Values: 'error'}
+          Terms {Field: split_by_non_alpha(body, case := 'lower'); Values: 'beta'}
+
+query
+SELECT Status, count(*) AS n FROM vlog_idx
+WHERE Body @@ 'error' AND split_by_non_alpha(Body, case := 'lower') @@ 'beta'
+GROUP BY Status ORDER BY Status
+----
+status	n
+done	1
+
 # --- GROUPING SETS over two view keys: marginal counts for each dimension in
 # --- one query.
 query TI
@@ -251,10 +274,9 @@ query
 EXPLAIN (FORMAT compact) SELECT ts_dict_agg(Brand) FROM vlog_idx
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=1) Projections: sdb_inverted_index_term$brand, (sdb_inverted_index_term$brand IS NOT NULL)
-    HASH_GROUP_BY (est=1) Groups: #0
-      IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+  HASH_GROUP_BY (est=1) Groups: #0
+    IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: brand; Projections: sdb_inverted_index_term$brand
 
 query TI
 SELECT t AS term, c AS docs

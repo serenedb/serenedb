@@ -275,3 +275,19 @@ query
 SELECT * FROM copy_rt
 ----
 1	x
+
+# a prepared statement binds the file again at each execution, so it sees a rewritten file
+statement ok
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/rewritten.csv' (HEADER)
+
+statement ok
+PREPARE read_rewritten AS SELECT * FROM read_single_csv_file('${__TEST_DIR__}/rewritten.csv')
+
+statement ok
+COPY (SELECT 2 AS b, 3 AS c) TO '${__TEST_DIR__}/rewritten.csv' (HEADER)
+
+skipif duckdb
+query error
+EXECUTE read_rewritten
+----
+db error: ERROR: cached plan must not change result type

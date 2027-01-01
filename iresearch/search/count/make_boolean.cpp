@@ -21,16 +21,16 @@
 #include <span>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/with_mask.hpp"
+#include "iresearch/search/boolean/builder.hpp"
 #include "iresearch/search/count/disjoint.hpp"
 #include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/live_count.hpp"
 #include "iresearch/search/count/make.hpp"
 #include "iresearch/search/count/subtract.hpp"
-#include "iresearch/search/detail/boolean_builder.hpp"
-#include "iresearch/search/detail/make_query.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
+#include "iresearch/search/plan/make_query.hpp"
+#include "iresearch/search/queries/boolean.hpp"
 
 namespace irs::count {
 namespace {
@@ -38,7 +38,7 @@ namespace {
 bool FewRuns(const detail::PostingClause& term,
              const SegmentView& segment) noexcept {
   const auto* mask = segment.Deleted();
-  const uint64_t runs = mask != nullptr ? mask->RunsBound() : 0;
+  const uint64_t runs = mask ? mask->RunsBound() : 0;
   return runs * doc_limits::kBlockSize <
          uint64_t{kDenseRuns} * detail::CookieOf(term).docs_count;
 }
@@ -56,7 +56,7 @@ Root::ptr MakeShortcut(const BooleanQuery& query, const Context& ctx) {
   const auto should_terms = query.Terms(Occur::Should);
   const auto should_filters = query.Queries(Occur::Should);
   const bool no_must = must_terms.empty() && must_filters.empty();
-  if (ctx.table == nullptr && must_terms.size() == 1 && must_filters.empty() &&
+  if (!ctx.table && must_terms.size() == 1 && must_filters.empty() &&
       should_terms.empty() && should_filters.empty() &&
       detail::OnlyMask(query.Terms(Occur::MustNot),
                        query.Queries(Occur::MustNot))) {
@@ -78,16 +78,15 @@ Root::ptr MakeShortcut(const BooleanQuery& query, const Context& ctx) {
   }
   if (query.Terms(Occur::MustNot).empty() &&
       query.Queries(Occur::MustNot).empty()) {
-    if (ctx.table == nullptr && should_terms.empty() &&
-        should_filters.empty() && must_filters.empty() &&
-        must_terms.size() == 2 &&
+    if (!ctx.table && should_terms.empty() && should_filters.empty() &&
+        must_filters.empty() && must_terms.size() == 2 &&
         !detail::ProbeBeatsFold(RarestOf(must_terms), DensestOf(must_terms),
                                 static_cast<doc_id_t>(segment.Docs()))) {
       if (auto subtracted =
             MakeSubtractConjunction(must_terms, must_filters, segment, ctx)) {
         return subtracted;
       }
-    } else if (ctx.table == nullptr && no_must && query.MinShouldMatch() == 1 &&
+    } else if (!ctx.table && no_must && query.MinShouldMatch() == 1 &&
                should_filters.empty() &&
                SubtractsPair(should_terms,
                              static_cast<doc_id_t>(segment.Docs()))) {

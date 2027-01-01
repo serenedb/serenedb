@@ -17,6 +17,7 @@ select count(*) from test SEMI JOIN (select i from test using sample reservoir(1
 10
 
 # given the seed, the return values should be stable
+onlyif duckdb
 query
 select i from test SEMI JOIN (select i from test using sample reservoir(10) repeatable (42)) USING (i) order by all;
 ----
@@ -28,6 +29,21 @@ select i from test SEMI JOIN (select i from test using sample reservoir(10) repe
 433498485732174472
 682529530727253424
 700976274800962976
+839326855353784616
+903890459611768048
+
+skipif duckdb
+query
+select i from test SEMI JOIN (select i from test using sample reservoir(10) repeatable (42)) USING (i) order by all;
+----
+55340232221128656
+119903836479112088
+175244068700240744
+230584300921369400
+276701161105643280
+378158253511045816
+691752902764108200
+737869762948382080
 839326855353784616
 903890459611768048
 
@@ -43,6 +59,7 @@ select count(*) from test SEMI JOIN sample USING (i);
 10
 
 # values should be exactly the same as before
+onlyif duckdb
 query
 select i from test SEMI JOIN sample USING (i) order by all;
 ----
@@ -54,5 +71,20 @@ select i from test SEMI JOIN sample USING (i) order by all;
 433498485732174472
 682529530727253424
 700976274800962976
+839326855353784616
+903890459611768048
+
+skipif duckdb
+query
+select i from test SEMI JOIN sample USING (i) order by all;
+----
+55340232221128656
+119903836479112088
+175244068700240744
+230584300921369400
+276701161105643280
+378158253511045816
+691752902764108200
+737869762948382080
 839326855353784616
 903890459611768048

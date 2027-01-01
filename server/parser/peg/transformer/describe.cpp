@@ -1,0 +1,165 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/static_strings.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/tableref/base_table.hpp"
+#include "server/parser/tableref/file_ref.hpp"
+#include "server/parser/tableref/show.hpp"
+
+namespace duckdb {
+namespace {
+
+struct Listing {
+  std::string_view name;
+  ShowType type;
+};
+
+constexpr Listing kListings[] = {
+  {"databases", ShowType::SHOW_DATABASES},
+  {"schemas", ShowType::SHOW_SCHEMAS},
+  {"tables", ShowType::SHOW_TABLES},
+  {"variables", ShowType::SHOW_VARIABLES},
+};
+
+std::unique_ptr<QueryNode> Show(ShowType type, QualifiedName name = {}) {
+  auto show = std::make_unique<ShowRef>();
+  show->show_type = type;
+  show->name = std::move(name);
+  return SelectNode::AllOf(std::move(show));
+}
+
+std::unique_ptr<QueryNode> Describe(ShowType type,
+                                    std::unique_ptr<QueryNode> query) {
+  auto show = std::make_unique<ShowRef>();
+  show->show_type = type;
+  show->query = std::move(query);
+  return SelectNode::AllOf(std::move(show));
+}
+
+std::optional<ShowType> ListingOf(std::string_view name) {
+  const auto listing = absl::c_find_if(
+    kListings, [&](const Listing& known) { return known.name == name; });
+  return listing == std::end(kListings) ? std::nullopt
+                                        : std::optional{listing->type};
+}
+
+}  // namespace
+
+std::unique_ptr<SelectStatement>
+PEGTransformerFactory::TransformDescribeStatement(
+  PEGTransformer& transformer, std::unique_ptr<QueryNode> query) {
+  return std::make_unique<SelectStatement>(std::move(query));
+}
+
+std::unique_ptr<QueryNode> PEGTransformerFactory::TransformDescribeSelect(
+  PEGTransformer& transformer, const ShowType& type,
+  std::unique_ptr<SelectStatement> query) {
+  return Describe(type, std::move(query->node));
+}
+
+std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowTables(
+  PEGTransformer& transformer, const ShowType& type,
+  const QualifiedName& target) {
+  if (!target.place.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Expected \"SHOW TABLES FROM database\" or \"SHOW "
+                            "TABLES FROM database.schema\""));
+  }
+  return Show(ShowType::SHOW_FROM,
+              QualifiedName::SchemaFromParts(target.Parts()));
+}
+
+std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAllTables(
+  PEGTransformer& transformer, const ShowType& type) {
+  return Show(ShowType::SHOW_ALL_TABLES);
+}
+
+std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAllSettings(
+  PEGTransformer& transformer, const ShowType& type) {
+  auto select = std::make_unique<SelectNode>();
+  select->select_list.push_back(std::make_unique<ColumnRefExpression>("name"));
+  select->select_list.push_back(
+    std::make_unique<ColumnRefExpression>("setting"));
+  select->select_list.push_back(
+    std::make_unique<ColumnRefExpression>("short_desc"));
+  select->select_list.back()->SetAlias("description");
+  select->from_table = std::make_unique<BaseTableRef>(
+    QualifiedName{Identifier{irs::StaticStrings::kPgCatalogSchema},
+                  Identifier{"pg_settings"}});
+  return select;
+}
+
+std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowByName(
+  PEGTransformer& transformer, const ShowType& type,
+  const std::optional<Identifier>& name) {
+  if (!name) {
+    return Show(ShowType::SHOW_ALL_TABLES);
+  }
+  if (const auto listing = ListingOf(*name)) {
+    return Show(*listing);
+  }
+  return Show(type, *name);
+}
+
+std::unique_ptr<QueryNode> PEGTransformerFactory::TransformDescribeByName(
+  PEGTransformer& transformer, const ShowType& type,
+  std::optional<std::unique_ptr<TableRef>> target) {
+  if (!target) {
+    if (type == ShowType::SUMMARY) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Expected table name with SUMMARIZE"));
+    }
+    return Show(ShowType::SHOW_ALL_TABLES);
+  }
+  if ((*target)->type == TableReferenceType::BASE_TABLE) {
+    const auto& name = downCast<BaseTableRef>(**target).GetQualifiedName();
+    if (const auto listing =
+          name.IsQualified() ? std::nullopt : ListingOf(name.name)) {
+      return Show(*listing);
+    }
+  }
+  return Describe(type, SelectNode::AllOf(std::move(*target)));
+}
+
+std::unique_ptr<TableRef> PEGTransformerFactory::TransformDescribeStringLiteral(
+  PEGTransformer& transformer, std::string path) {
+  if (path.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Expected a table name, but got an empty string"));
+  }
+  return std::make_unique<FileRef>(std::move(path));
+}
+
+std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAliasedSetting(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return Show(ShowType::SHOW,
+              Identifier{AliasedSetting(
+                downCast<ListParseResult>(parse_result).GetChild(1))});
+}
+
+}  // namespace duckdb

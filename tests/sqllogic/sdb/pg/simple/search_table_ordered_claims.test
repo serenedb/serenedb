@@ -1,0 +1,116 @@
+# An ORDER BY ... LIMIT reads the row groups of all segments in the order of their keys, several threads at once. Every segment
+# is sorted by the first thread that needs it, segments overlap, and one of them has only NULLs. The answers must be those of a
+# sort of the whole table, whatever thread gets which row group.
+
+statement ok
+SET threads = 8
+
+
+statement ok
+CREATE TABLE claims (id INTEGER PRIMARY KEY, up BIGINT, mixed BIGINT, same INTEGER, word TEXT)
+  WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+INSERT INTO claims SELECT i, i, (i * 7919) % 100003, 5, 'w' || lpad(((i * 31) % 5000)::TEXT, 5, '0') FROM range(0, 40000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) claims;
+
+
+statement ok
+INSERT INTO claims SELECT i, 60000 - i, (i * 7919) % 100003, 5, 'v' || lpad(((i * 31) % 5000)::TEXT, 5, '0') FROM range(40000, 60000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) claims;
+
+
+statement ok
+INSERT INTO claims SELECT i, NULL, NULL, NULL, NULL FROM range(60000, 65000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) claims;
+
+
+statement ok
+INSERT INTO claims SELECT i, i - 65000, (i * 7919) % 100003, 5, NULL FROM range(65000, 65100) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) claims;
+
+
+query
+SELECT count(DISTINCT segment_id) > 3 AS several_segments FROM pragma_storage_info('claims');
+----
+several_segments
+t
+
+
+loop i 0 20
+
+query
+SELECT string_agg(up::TEXT, ',') AS lowest FROM (SELECT up FROM claims ORDER BY up LIMIT 7) t;
+----
+lowest
+0,0,1,1,1,2,2
+
+
+query
+SELECT string_agg(up::TEXT, ',') AS highest FROM (SELECT up FROM claims ORDER BY up DESC NULLS LAST LIMIT 5 OFFSET 2) t;
+----
+highest
+39997,39996,39995,39994,39993
+
+
+query
+SELECT count(*) AS nulls FROM (SELECT up FROM claims ORDER BY up NULLS FIRST LIMIT 5003) t WHERE up IS NULL;
+----
+nulls
+5000
+
+
+query
+SELECT string_agg(mixed::TEXT, ',') AS rare FROM (SELECT mixed FROM claims WHERE id % 9973 = 7 ORDER BY mixed LIMIT 5) t;
+----
+rare
+3067,24521,29250,50704,55433
+
+
+query
+SELECT string_agg(word, ',') AS words FROM (SELECT word FROM claims WHERE word > 'v04990' ORDER BY word LIMIT 6) t;
+----
+words
+v04991,v04991,v04991,v04991,v04992,v04992
+
+
+query
+SELECT count(*), min(same), max(same) FROM (SELECT same FROM claims ORDER BY same LIMIT 1000) t;
+----
+count	min	max
+1000	5	5
+
+
+# as many rows as the table has: every row group is read once
+query
+SELECT count(*), count(DISTINCT id) AS ids, sum(id), sum(mixed) FROM (SELECT id, mixed FROM claims ORDER BY mixed LIMIT 65100) t;
+----
+count	ids	sum	sum
+65100	65100	2118972450	3005067820
+
+
+query
+SELECT count(*), sum(up) FROM (SELECT up FROM claims ORDER BY up LIMIT 60099) t;
+----
+count	sum
+60099	999954951
+
+
+endloop
+
+
+statement ok
+DROP TABLE claims;

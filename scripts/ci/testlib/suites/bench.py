@@ -221,6 +221,8 @@ def published_units(ctx, args, skips, found):
             scale = published.dataset(bench, asked)
             if not scale:
                 raise SystemExit(f"a scale of {bench.name} is {published.datasets_text(bench)}, not {asked}")
+        elif bench.factor_scale:
+            scale = f"{bench.scale_params(scale_for(args, bench)):g}"
         units.append(Unit(uid, "bench", _published(ctx, args, bench, scale), cpus=ctx.jobs, mem_gb=ctx.mem_gb,
                           cost=DEFAULT_COST, timeout=math.inf, members=(uid,), label=False))
     return units

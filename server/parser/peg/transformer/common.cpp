@@ -1,0 +1,323 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/type.hpp"
+#include "server/parser/expression_depth_check.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/unbound_type.hpp"
+
+namespace duckdb {
+namespace {
+
+using Expressions = std::vector<std::unique_ptr<ParsedExpression>>;
+
+std::unique_ptr<ParsedExpression> TypeNamed(
+  std::string_view name, std::optional<Expressions> children = {}) {
+  auto type = std::make_unique<TypeExpression>(
+    QualifiedName{Identifier{name}},
+    children ? std::move(*children) : Expressions{});
+  type->reference.builtin = sdb::catalog::Kind::Type;
+  return type;
+}
+
+std::string_view TimestampWithPrecision(const ParsedExpression& modifier,
+                                        bool with_time_zone) {
+  const auto refuse = [](std::string_view reason) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("TIMESTAMP ", reason));
+  };
+  const auto& literal = downCast<ConstantExpression>(modifier).GetLiteral();
+  int64_t precision = 0;
+  if (literal.IsNull()) {
+    refuse("precision cannot be NULL");
+  }
+  if (!literal.TryGetInt64(precision)) {
+    refuse("precision must be an integral type");
+  }
+  if (precision > 10) {
+    refuse("only supports until nano-second precision (9)");
+  }
+  if (precision < 0) {
+    refuse("precision should be between 0 and 10 (inclusive)");
+  }
+  return with_time_zone   ? "timestamp with time zone"
+         : precision == 0 ? "timestamp_s"
+         : precision <= 3 ? "timestamp_ms"
+         : precision <= 6 ? "timestamp"
+                          : "timestamp_ns";
+}
+
+}  // namespace
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformStatement(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  auto statement =
+    transformer.Transform<std::unique_ptr<SQLStatement>>(parse_result);
+  if (!transformer.named_parameter_map.empty()) {
+    statement->named_param_map = transformer.named_parameter_map;
+  }
+  statement->has_anonymous_parameters = transformer.has_anonymous_parameters;
+  return statement;
+}
+
+LogicalType PEGTransformerFactory::TransformType(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> type) {
+  if (!downCast<TypeExpression>(*type).GetChildren().empty()) {
+    ExpressionDepthCheck check;
+    check.Verify(*type);
+  }
+  return UnboundType::Of(std::move(type));
+}
+
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformTypeExpression(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> type,
+  const std::optional<std::vector<int64_t>>& bounds) {
+  if (bounds) {
+    transformer.AddDepth(bounds->size());
+    for (const auto size : *bounds) {
+      Expressions children;
+      children.push_back(std::move(type));
+      if (size >= 0) {
+        children.push_back(ConstantExpression::Integer(size));
+      }
+      type = TypeNamed(size < 0 ? "list" : "array", std::move(children));
+    }
+  }
+  return type;
+}
+
+int64_t PEGTransformerFactory::TransformSquareBracketsArray(
+  PEGTransformer& transformer,
+  std::optional<std::unique_ptr<ParsedExpression>> size) {
+  if (!size) {
+    return -1;
+  }
+  const auto& expression = **size;
+  int64_t result = 0;
+  if (expression.GetExpressionClass() != ExpressionClass::CONSTANT ||
+      !downCast<ConstantExpression>(expression)
+         .GetLiteral()
+         .TryGetInt64(result)) {
+    const auto text = ConstantText(expression);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Expected an integer as array bound instead of ",
+                            text.empty() ? expression.ToString() : text));
+  }
+  if (result < 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Array size must be greater than 0"));
+  }
+  return result;
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformTimeType(
+  PEGTransformer& transformer, const LogicalTypeId& type,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers,
+  const std::optional<bool>& time_zone) {
+  const bool with_time_zone = time_zone.value_or(false);
+  const bool precise = modifiers && !modifiers->empty();
+  if (type == LogicalTypeId::TIME) {
+    if (precise) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Type TIME does not allow any modifiers"));
+    }
+    return TypeNamed(with_time_zone ? "time with time zone" : "time");
+  }
+  if (!precise) {
+    return TypeNamed(with_time_zone ? "timestamp with time zone" : "timestamp");
+  }
+  if (modifiers->size() > 1) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("TIMESTAMP only supports a single modifier"));
+  }
+  return TypeNamed(TimestampWithPrecision(*modifiers->front(), with_time_zone));
+}
+
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformSimpleNumericType(PEGTransformer& transformer,
+                                                  std::string_view name) {
+  return TypeNamed(name);
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFloatType(
+  PEGTransformer& transformer,
+  std::optional<std::unique_ptr<ParsedExpression>> precision) {
+  Expressions modifiers;
+  if (precision) {
+    transformer.AddDepth(1);
+    modifiers.push_back(std::move(*precision));
+  }
+  return TypeNamed("float", std::move(modifiers));
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDecimalType(
+  PEGTransformer& transformer,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
+  return TypeNamed("decimal", std::move(modifiers));
+}
+
+std::vector<std::unique_ptr<ParsedExpression>>
+PEGTransformerFactory::TransformTypeModifiers(
+  PEGTransformer& transformer,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
+  if (!modifiers) {
+    return {};
+  }
+  if (absl::c_any_of(*modifiers, [](const auto& modifier) {
+        return modifier->GetExpressionClass() != ExpressionClass::CONSTANT;
+      })) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Expected a constant as type modifier"));
+  }
+  return std::move(*modifiers);
+}
+
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformCharacterSimpleType(
+  PEGTransformer& transformer, std::string_view name,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
+  return TypeNamed(name, std::move(modifiers));
+}
+
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformQualifiedSimpleType(
+  PEGTransformer& transformer, QualifiedName name,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
+  return std::make_unique<TypeExpression>(
+    std::move(name), modifiers ? std::move(*modifiers) : Expressions{});
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformMapType(
+  PEGTransformer& transformer,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> types) {
+  return TypeNamed("map", std::move(types));
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformTupleType(
+  PEGTransformer& transformer,
+  std::vector<std::unique_ptr<ParsedExpression>> types) {
+  return TypeNamed("tuple", std::move(types));
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::NestedType(
+  std::string_view name,
+  child_list_t<std::unique_ptr<ParsedExpression>> members) {
+  Expressions types;
+  types.reserve(members.size());
+  for (auto& [member, type] : members) {
+    type->SetAlias(std::move(member));
+    types.push_back(std::move(type));
+  }
+  return TypeNamed(name, std::move(types));
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformRowType(
+  PEGTransformer& transformer,
+  std::optional<child_list_t<std::unique_ptr<ParsedExpression>>> fields) {
+  return fields ? NestedType("struct", std::move(*fields))
+                : TypeNamed("struct");
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformUnionType(
+  PEGTransformer& transformer,
+  child_list_t<std::unique_ptr<ParsedExpression>> members) {
+  return NestedType("union", std::move(members));
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformGeometryType(
+  PEGTransformer& transformer,
+  std::optional<std::unique_ptr<ParsedExpression>> crs) {
+  Expressions modifiers;
+  if (crs) {
+    if ((*crs)->GetExpressionClass() != ExpressionClass::CONSTANT) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Expected a constant as type modifier"));
+    }
+    modifiers.push_back(std::move(*crs));
+  }
+  return TypeNamed("geometry", std::move(modifiers));
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformVariantType(
+  PEGTransformer& transformer) {
+  return TypeNamed("variant");
+}
+
+std::pair<Identifier, std::unique_ptr<ParsedExpression>>
+PEGTransformerFactory::TransformColIdType(
+  PEGTransformer& transformer, Identifier name,
+  std::unique_ptr<ParsedExpression> type) {
+  return {std::move(name), std::move(type)};
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformBitType(
+  PEGTransformer& transformer, const bool& varying,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
+  return TypeNamed(!varying    ? "bit"
+                   : modifiers ? "bitstring"
+                               : "varbit",
+                   std::move(modifiers));
+}
+
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformIntervalWithoutSpecifier(
+  PEGTransformer& transformer) {
+  return TypeNamed("interval");
+}
+
+DatePartSpecifier PEGTransformerFactory::TransformIntervalToIntervalAsType(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return DatePartSpecifier::INVALID;
+}
+
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformIntervalWithSimpleSpecifier(
+  PEGTransformer& transformer, const DatePartSpecifier& unit) {
+  return TypeNamed("interval");
+}
+
+DatePartSpecifier PEGTransformerFactory::TransformIntervalRange(
+  PEGTransformer& transformer, const DatePartSpecifier& from,
+  const DatePartSpecifier& to) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(magic_enum::enum_name(from), " TO ",
+                          magic_enum::enum_name(to), " is not supported"));
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNumberLiteral(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return ConstantExpression::Number(
+    downCast<NumberParseResult>(parse_result).number);
+}
+
+std::string PEGTransformerFactory::TransformStringLiteral(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return std::string{downCast<StringLiteralParseResult>(parse_result).result};
+}
+
+}  // namespace duckdb

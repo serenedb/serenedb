@@ -25,13 +25,13 @@
 #include <span>
 
 #include "iresearch/formats/column/merge.hpp"
-#include "iresearch/formats/column/norm_column_reader.hpp"
-#include "iresearch/formats/column/norm_writer.hpp"
+#include "iresearch/formats/norm/column_reader.hpp"
+#include "iresearch/formats/norm/column_writer.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
-#include "iresearch/index/merge/merge_item.hpp"
-#include "iresearch/index/merge/merge_order.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/types.hpp"
+#include "iresearch/index/merge/item.hpp"
+#include "iresearch/index/merge/order.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/basic_types.hpp"
 
 namespace irs {
 

@@ -18,20 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/base/optimization.h>
 #include <benchmark/benchmark.h>
 
 #include <array>
-#include <iresearch/formats/posting/block_codec.hpp>
-#include <iresearch/formats/posting/block_encode.hpp>
-#include <iresearch/formats/posting/block_io.hpp>
-#include <iresearch/formats/posting/common.hpp>
-#include <iresearch/search/detail/bitset_build.hpp>
 #include <map>
 #include <random>
 #include <utility>
 #include <vector>
 
-#include "guarded_memory.hpp"
+#include "iresearch/formats/posting/block_codec.hpp"
+#include "iresearch/formats/posting/block_encode.hpp"
+#include "iresearch/formats/posting/block_io.hpp"
+#include "iresearch/formats/posting/common.hpp"
+#include "iresearch/search/bitset/build.hpp"
+#include "tests/iresearch/guarded_memory.hpp"
 
 namespace {
 
@@ -521,7 +522,7 @@ void DecodeDocs(benchmark::State& state) {
   const auto values = static_cast<uint32_t>(state.range(1));
   const auto blocks = values / kBlock;
   const auto& encoded = CachedDocs(shape, values);
-  alignas(64) std::array<irs::doc_id_t, kBlock + bc::kOutSlack> out;
+  ABSL_CACHELINE_ALIGNED std::array<irs::doc_id_t, kBlock + bc::kOutSlack> out;
   for (auto _ : state) {
     const auto* p = encoded.data();
     irs::doc_id_t prev = 0;
@@ -545,7 +546,7 @@ template<uint32_t Add = 0>
 void DecodeValueBlocks(benchmark::State& state, const irs::bstring& encoded,
                        uint32_t values) {
   const auto blocks = values / kBlock;
-  alignas(64) std::array<uint32_t, kBlock + bc::kOutSlack> out;
+  ABSL_CACHELINE_ALIGNED std::array<uint32_t, kBlock + bc::kOutSlack> out;
   for (auto _ : state) {
     const auto* p = encoded.data();
     for (uint32_t b = 0; b != blocks; ++b) {
@@ -697,7 +698,7 @@ void DecodeTailDocs(benchmark::State& state) {
   }
   const auto size = bytes.size();
   bytes.append(kSlack, 0);
-  alignas(64) std::array<irs::doc_id_t, kBlock + bc::kOutSlack> out;
+  ABSL_CACHELINE_ALIGNED std::array<irs::doc_id_t, kBlock + bc::kOutSlack> out;
   const auto decode = [&](const irs::byte_type* in) {
     if constexpr (Portable) {
       return bc::kDeltaTailDecoders<false>[in[0]](in, len, 0, out.data());
@@ -741,7 +742,7 @@ void BmTailValues(benchmark::State& state) {
   }
   const auto size = bytes.size();
   bytes.append(kSlack, 0);
-  alignas(64) std::array<uint32_t, kBlock + bc::kOutSlack> out;
+  ABSL_CACHELINE_ALIGNED std::array<uint32_t, kBlock + bc::kOutSlack> out;
   const auto* p = bytes.data();
   for (uint32_t t = 0; t != kTails; ++t) {
     p = Codec::DecodeValuesTail(p, len, out.data());
@@ -868,7 +869,7 @@ void BmBiasDecode(benchmark::State& state) {
   const auto shape = static_cast<GapShape>(state.range(0));
   const auto mean_x10 = static_cast<uint32_t>(state.range(1));
   const auto& encoded = CachedBias(shape, mean_x10);
-  alignas(64) std::array<irs::doc_id_t, kBlock + bc::kOutSlack> out;
+  ABSL_CACHELINE_ALIGNED std::array<irs::doc_id_t, kBlock + bc::kOutSlack> out;
   for (auto _ : state) {
     const auto* p = encoded.data();
     irs::doc_id_t prev = 0;

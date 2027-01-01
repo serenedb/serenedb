@@ -1,7 +1,7 @@
 import re
 
-from . import relations
 from .common import cpp_bool
+from .registry import table_files, view_files
 
 
 def dedent(body):
@@ -40,8 +40,8 @@ def generate(gen):
     info_names = {view.name for view in gen.initdb.views
                   if view.schema == 'information_schema' and
                   not view.name.startswith('_pg_')}
-    native = set(relations.table_files())
-    files = set(relations.view_files())
+    native = set(table_files())
+    files = set(view_files())
     out, defined, bodies = [], set(), []
     for view in gen.initdb.views:
         if (view.schema, view.name) in native:

@@ -23,7 +23,7 @@ on:
         required: false
         default: false
       TESTS:
-        description: "Test the build: test jobs run its shards, except a single one off amd64, which this job runs itself"
+        description: "Plan the tests of the build and publish its bundle, for the test jobs"
         type: boolean
         required: false
         default: false
@@ -32,6 +32,11 @@ on:
         type: string
         required: false
         default: ""
+      PRECOMPILED_HEADERS:
+        description: "Compare the lists of precompiled headers with what the files of this build include (a build without precompiled headers, such as dev)"
+        type: boolean
+        required: false
+        default: false
       BIGLAKE_TEST_ARGS:
         description: "scripts/ci/test.py arguments of the biglake check, a second test run on this build"
         type: string
@@ -57,15 +62,15 @@ on:
       base_digest:
         description: "Input digest of the merge base's build; empty when the merge base is the checkout itself"
         value: ${{ jobs.build.outputs.base_digest }}
-      remote:
-        description: "true when test jobs run the tests, on the bundle this job published"
-        value: ${{ jobs.build.outputs.remote }}
       shards:
         description: "The names of the test runs the test jobs run, as JSON"
         value: ${{ jobs.build.outputs.shards }}
       runs:
         description: "Each test run's shard, plan and check, by name, as JSON"
         value: ${{ jobs.build.outputs.runs }}
+      precompiled_headers:
+        description: "A line for every list of precompiled headers that should change; empty when none should, and when the bundle was built before"
+        value: ${{ jobs.build.outputs.precompiled_headers }}
 
 env:
   SDB_STORE_HOST: ${{ secrets.SDB_STORE_HOST }}
@@ -86,9 +91,9 @@ jobs:
       digest: ${{ steps.build.outputs.digest }}
       base: ${{ steps.base.outputs.base }}
       base_digest: ${{ steps.base.outputs.base_digest }}
-      remote: ${{ steps.plan.outputs.remote }}
       shards: ${{ steps.plan.outputs.shards }}
       runs: ${{ steps.plan.outputs.runs }}
+      precompiled_headers: ${{ steps.precompiled_headers.outputs.warnings }}
     steps:
       - name: AWS credentials for the store
         if: env.SDB_STORE_S3 != ''
@@ -107,7 +112,7 @@ jobs:
           docker network ls --filter "$filter" --format '{{.Name}}' | xargs -r docker network rm || true
           docker volume ls --filter "$filter" --format '{{.Name}}' | xargs -r docker volume rm || true
           [ ! -d .git ] || find .git -name '*.lock' -type f -delete
-          docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
+          [ ! -d out ] || docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git config --global --add safe.directory '*'
 
       - name: Checkout
@@ -122,7 +127,7 @@ jobs:
         run: |
           git clean -ffdxq
           git submodule foreach --quiet --recursive 'git clean -ffdxq'
-          git fetch -q --no-tags --no-recurse-submodules --depth=1000 origin main "$(git rev-parse HEAD)"
+          git fetch -q --no-tags --no-recurse-submodules --depth=1000 ${{ startsWith(runner.name, 'aws-') && '--filter=blob:none' || '' }} origin main "$(git rev-parse HEAD)"
 
       - name: Build and push the images this architecture lacks
         working-directory: ./scripts/ci
@@ -155,6 +160,18 @@ jobs:
           set -f
           ./scripts/ci/build_bundle.sh "${{ inputs.CONFIG }}" ${{ inputs.TEST_ARGS }}
 
+      - name: Compare the lists of precompiled headers with what the files include
+        id: precompiled_headers
+        if: inputs.PRECOMPILED_HEADERS && steps.build.outputs.reused == 'false'
+        run: |
+          source scripts/ci/config.sh
+          sdb_config "${{ inputs.CONFIG }}"
+          warnings=out/precompiled_headers.txt
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/serenedb" -w /serenedb "$BUILD_IMAGE" \
+            python3 scripts/precompiled_headers.py "$BUILD_DIR" --warnings "$warnings" ||
+            echo "⚠ the lists could not be checked: see the log of build ${{ inputs.CONFIG }}" >"$warnings"
+          { echo 'warnings<<EOF'; cat "$warnings"; echo EOF; } >> "$GITHUB_OUTPUT"
+
       - name: Publish the bundle
         if: inputs.PUBLISH
         env:
@@ -164,7 +181,7 @@ jobs:
           sdb_config "${{ inputs.CONFIG }}"
           python3 scripts/ci/ci.py publish --config "$CONFIG" --arch "$ARCH" --digest "$DIGEST"
 
-      - name: Plan the tests, and publish the bundle when test jobs run them
+      - name: Plan the tests, and publish the bundle for the jobs that run them
         id: plan
         if: inputs.TESTS
         env:
@@ -188,65 +205,9 @@ jobs:
             read -ra biglake_args <<< "$BIGLAKE_TEST_ARGS"
             lists+=("$(plan --check biglake -- "${biglake_args[@]}")")
           fi
-          python3 scripts/ci/ci.py runs "${lists[@]}" ${{ inputs.LOCATION == 'linux-amd64' && '--remote' || '' }} \
-            --tsv out/runs.tsv | tee -a "$GITHUB_OUTPUT" out/runs.env
-          if grep -qx remote=true out/runs.env; then
-            python3 scripts/ci/ci.py publish --config "$CONFIG" --arch "$ARCH" --digest "$DIGEST"
-            python3 scripts/ci/ci.py upload out/timing.json "artifacts/timing-$CONFIG-$LOCATION/$SDB_RUN_ID/timing.json"
-          fi
-
-      - name: Run the tests
-        id: tests
-        if: steps.plan.outputs.remote == 'false'
-        env:
-          BIGLAKE_TEST_ARGS: ${{ inputs.BIGLAKE_TEST_ARGS }}
-          BIGLAKE_PROJECT: ${{ secrets.BIGLAKE_PROJECT }}
-          BIGLAKE_CATALOG: ${{ secrets.BIGLAKE_CATALOG }}
-          BIGLAKE_CLIENT_EMAIL: ${{ secrets.BIGLAKE_CLIENT_EMAIL }}
-          BIGLAKE_PRIVATE_KEY: ${{ secrets.BIGLAKE_PRIVATE_KEY }}
-          BIGLAKE_PRIVATE_KEY_ID: ${{ secrets.BIGLAKE_PRIVATE_KEY_ID }}
-        run: |
-          set -f
-          read -ra biglake_args <<< "$BIGLAKE_TEST_ARGS"
-          rc=0
-          while IFS=$'\t' read -r name spec plan check; do
-            if [[ "$check" == biglake ]]; then
-              args=("${biglake_args[@]}")
-            else
-              args=(${{ inputs.TEST_ARGS }})
-            fi
-            echo "::group::$name"
-            SDB_CHECK="$check" ./scripts/ci/run_shard.sh "${{ inputs.CONFIG }}" "${{ steps.build.outputs.digest }}" \
-              "$spec" out/timing.json --budget 19800 --plan "$plan" "${args[@]}" || rc=1
-            echo "::endgroup::"
-          done < out/runs.tsv
-          cat out/test-*/summary.txt >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-          exit $rc
-
-      - name: Upload the results
-        if: ${{ always() && steps.tests.conclusion != 'skipped' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: results-${{ inputs.CONFIG }}-${{ inputs.LOCATION }}
-          path: |
-            out/test-*/results.jsonl
-            out/test-*/summary.txt
-            out/test-*/meta.json
-            out/test-*/pg-regress/
-            out/test-*/es-regress/
-          if-no-files-found: ignore
-          retention-days: 14
-
-      - name: Upload what failed
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: failure-${{ inputs.CONFIG }}-${{ inputs.LOCATION }}
-          path: |
-            out/failure-*.tar.zst
-            out/logs/
-          if-no-files-found: ignore
-          retention-days: 14
+          python3 scripts/ci/ci.py publish --config "$CONFIG" --arch "$ARCH" --digest "$DIGEST"
+          python3 scripts/ci/ci.py upload out/timing.json "artifacts/timing-$CONFIG-$LOCATION/$SDB_RUN_ID/timing.json"
+          python3 scripts/ci/ci.py runs "${lists[@]}" | tee -a "$GITHUB_OUTPUT"
 
       - name: Reap containers of this job
         if: always()

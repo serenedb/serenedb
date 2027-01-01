@@ -22,13 +22,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/common/enums/scan_vector_type.hpp>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -36,8 +29,15 @@
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_primitives.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/scan_type.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs::codecs::alp {
 
@@ -219,8 +219,8 @@ void Skip(const ColumnSegment&, ColumnScanState& state,
 }
 
 template<typename State>
-IRS_NO_INLINE const typename State::Value* DecodedVector(
-  State& state, duckdb::idx_t vector_index) {
+IRS_NO_INLINE const State::Value* DecodedVector(State& state,
+                                                duckdb::idx_t vector_index) {
   const auto start = state.total_value_count;
   if (VectorFinished(state) || start / kVectorSize != vector_index) {
     state.total_value_count = vector_index * kVectorSize;
@@ -270,7 +270,7 @@ struct FetchState final : SegmentScanState {
     : scan_state{std::move(handle), segment} {}
 
   State scan_state;
-  typename State::Vector opened;
+  State::Vector opened;
   duckdb::idx_t opened_vector = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t decoded_vector = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t previous_row = duckdb::DConstants::INVALID_INDEX;

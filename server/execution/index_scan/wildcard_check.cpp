@@ -1,0 +1,67 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <memory>
+#include <utility>
+
+#include "iresearch/search/filters/wildcard_ngram.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/term_view.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/execution/index_scan/deferred_check.hpp"
+#include "server/planner/expression/function.hpp"
+
+namespace sdb::connector {
+namespace {
+
+using WildcardCheckBind = SharedCheckBind<re2::RE2>;
+
+struct WildcardCheckState final : duckdb::FunctionLocalState {
+  explicit WildcardCheckState(const re2::RE2& shared)
+    : owned{irs::OwnedFullMatcher(shared)}, matcher{owned ? *owned : shared} {}
+
+  std::unique_ptr<const re2::RE2> owned;
+  const re2::RE2& matcher;
+};
+
+void CheckWildcard(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                   duckdb::Vector& result) {
+  const auto& matcher =
+    irs::utils::downCast<WildcardCheckState>(
+      *duckdb::ExecuteFunctionState::GetFunctionState(state))
+      .matcher;
+  duckdb::UnaryExecutor::Execute<duckdb::string_t, bool>(
+    args.data[0], result, args.size(), [&](duckdb::string_t terms) {
+      return irs::MatchStoredTerms(matcher, terms.AsBytesView());
+    });
+}
+
+}  // namespace
+
+DeferredCheck MakeWildcardCheck(const irs::Filter& source, irs::field_id column,
+                                const duckdb::LogicalType& type) {
+  auto bind = std::make_unique<WildcardCheckBind>(
+    irs::utils::downCast<irs::ByWildcardNGram>(source).options().matcher);
+  return Split(source, column, type, "sdb_wildcard_check", CheckWildcard,
+               std::move(bind), InitCheck<WildcardCheckState, re2::RE2>);
+}
+
+}  // namespace sdb::connector

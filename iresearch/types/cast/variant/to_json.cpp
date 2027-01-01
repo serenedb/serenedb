@@ -1,0 +1,248 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+
+#include <magic_enum/magic_enum.hpp>
+
+#include "iresearch/types/bignum.hpp"
+#include "iresearch/types/bit.hpp"
+#include "iresearch/types/blob.hpp"
+#include "iresearch/types/cast/variant/json_writer.hpp"
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/temporal_cast.hpp"
+#include "iresearch/types/text/timestamp.hpp"
+#include "iresearch/types/text/to_string.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "iresearch/types/variant/visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "simdutf.h"
+
+namespace duckdb {
+
+//! ------------ Variant -> JSON ------------
+
+namespace {
+
+template<bool TEXT>
+struct JSONConverter {
+  using result_type = void;
+
+  static void WriteString(std::string_view text, VariantJSONWriter& json) {
+    if constexpr (TEXT) {
+      if (!simdutf::validate_utf8(text.data(), text.size())) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+          ERR_MSG("Failed to write JSON: a string is not valid UTF-8"));
+      }
+      json.Writer().Raw(text);
+    } else {
+      json.Writer().String(text);
+    }
+  }
+
+  template<typename CAST, typename T>
+  static void WriteText(const T& value, VariantJSONWriter& json) {
+    json.Scalar(CAST::MAX_LENGTH, !TEXT,
+                [&](char* out) { return out + CAST::Write(value, out); });
+  }
+
+  static void VisitNull(VariantJSONWriter& json) { json.Writer().Null(); }
+
+  static void VisitBoolean(bool val, VariantJSONWriter& json) {
+    json.Writer().Boolean(val);
+  }
+
+  template<VariantLogicalType ID, typename T>
+  static void VisitFixed(T val, VariantJSONWriter& json) {
+    if constexpr (ID == VariantLogicalType::UUID) {
+      json.Scalar(UUID::STRING_SIZE, !TEXT, [&](char* out) {
+        BaseUUID::ToString(val, out);
+        return out + UUID::STRING_SIZE;
+      });
+    } else if constexpr (std::is_same_v<T, hugeint_t>) {
+      json.Scalar(NumberText::SLACK, false,
+                  [&](char* out) { return NumberText::WriteSigned(val, out); });
+    } else if constexpr (std::is_same_v<T, uhugeint_t>) {
+      json.Scalar(NumberText::SLACK, false, [&](char* out) {
+        return NumberText::WriteUnsigned(val, out);
+      });
+    } else if constexpr (std::is_same_v<T, uint64_t>) {
+      json.Writer().UnsignedInteger(val);
+    } else if constexpr (std::is_integral_v<T>) {
+      json.Writer().SignedInteger(val);
+    } else if constexpr (std::is_same_v<T, float>) {
+      json.Writer().Float(val);
+    } else if constexpr (std::is_same_v<T, double>) {
+      json.Writer().Double(val);
+    } else if constexpr (std::is_same_v<T, date_t>) {
+      WriteText<DateToStringCast>(val, json);
+    } else if constexpr (std::is_same_v<T, dtime_tz_t>) {
+      WriteText<TimeTzToStringCast>(val, json);
+    } else if constexpr (TemporalCast::IS_TIME<T>) {
+      WriteText<TimeToStringCast>(val, json);
+    } else if constexpr (std::is_same_v<T, interval_t>) {
+      json.Scalar(IntervalToStringCast::MAX_LENGTH, !TEXT, [&](char* out) {
+        return out + IntervalToStringCast::Format(val, out);
+      });
+    } else if constexpr (TemporalCast::IS_TIMESTAMP_WITH_ZONE<T>) {
+      json.Scalar(TIMESTAMP_TZ_TEXT_MAX, !TEXT, [&](char* out) {
+        return WriteDuckDBTimestampTz(val, json.Zone(), out);
+      });
+    } else if constexpr (T::PRECISION < timestamp_t::PRECISION) {
+      WriteText<TimestampToStringCast>(Cast::Operation<T, timestamp_t>(val),
+                                       json);
+    } else {
+      WriteText<TimestampToStringCast>(val, json);
+    }
+  }
+
+  template<VariantLogicalType ID>
+  static void VisitText(const string_t& str, VariantJSONWriter& json) {
+    if constexpr (ID == VariantLogicalType::VARCHAR) {
+      WriteString(str.AsView(), json);
+    } else if constexpr (ID == VariantLogicalType::BLOB) {
+      const auto size = 2 + 2 * str.GetSize();
+      const auto buffer = json.ScalarBuffer(size);
+      Blob::ToHex(str.AsView(), buffer);
+      WriteString(std::string_view(buffer, size), json);
+    } else if constexpr (ID == VariantLogicalType::BIGNUM) {
+      const bignum_t value(str);
+      const BignumDigits number(value);
+      json.Scalar(number.TextBound(), false,
+                  [&](char* out) { return number.WriteText(out); });
+    } else if constexpr (ID == VariantLogicalType::GEOMETRY) {
+      auto& writer = json.Writer();
+      char* cursor = writer.RawSpace(Geometry::TextBound(str) + 2);
+      if constexpr (!TEXT) {
+        *cursor++ = '"';
+      }
+      cursor = Geometry::WriteText(str, cursor);
+      if constexpr (!TEXT) {
+        *cursor++ = '"';
+      }
+      writer.RawEnd(cursor);
+    } else {
+      static_assert(ID == VariantLogicalType::BITSTRING);
+      const auto size = Bit::BitLength(str);
+      const auto buffer = json.ScalarBuffer(size);
+      Bit::ToString(str, buffer);
+      WriteString(std::string_view(buffer, size), json);
+    }
+  }
+
+  template<typename T>
+  static void VisitDecimal(T val, uint32_t width, uint32_t scale,
+                           VariantJSONWriter& json) {
+    const auto fraction = static_cast<uint8_t>(scale);
+    json.Scalar(NumberText::SLACK, false, [&](char* out) {
+      if constexpr (std::is_same_v<T, hugeint_t>) {
+        return NumberText::WriteDecimal(val, fraction, out);
+      } else {
+        return NumberText::WriteDecimalWith<NumberText::Default>(val, fraction,
+                                                                 out);
+      }
+    });
+  }
+
+  template<typename NODE>
+  static void VisitArray(const NODE& array, idx_t depth,
+                         VariantJSONWriter& json) {
+    json.Writer().StartArray();
+    VariantVisitor<JSONConverter<false>>::VisitArrayItems(array, depth, json);
+    json.Writer().EndArray();
+  }
+
+  template<typename NODE>
+  static void VisitObject(const NODE& object, idx_t depth,
+                          VariantJSONWriter& json) {
+    const auto children = object.GetObjectChildren();
+    const auto keys = json.KeySorter().Sort(children, depth);
+    json.Writer().StartObject();
+    for (const auto& [key, position] : keys) {
+      json.Writer().Key(key.AsView());
+      VariantVisitor<JSONConverter<false>>::Visit(children.Value(position),
+                                                  depth + 1, json);
+    }
+    json.Writer().EndObject();
+  }
+};
+
+}  // namespace
+
+const TimestampTzZone* VariantJSONWriter::Zone() {
+  if (!has_zone) {
+    zone = context ? context->TimeZone() : nullptr;
+    has_zone = true;
+  }
+  return zone.get();
+}
+
+char* VariantJSONWriter::ScalarBuffer(idx_t size) {
+  if (scalar_buffer.size() < size) {
+    scalar_buffer.resize(size);
+  }
+  return scalar_buffer.data();
+}
+
+template<typename VISIT>
+std::optional<string_t> VariantJSONWriter::Into(StringHeap& target,
+                                                idx_t blob_size,
+                                                std::string& error,
+                                                VISIT&& visit) {
+  string_t result;
+  const bool written =
+    JSONWriteToHeap(target, 2 * blob_size, writer, result, [&] {
+      try {
+        visit();
+      } catch (const irs::CharacterNotInRepertoire&) {
+        return false;
+      }
+      return true;
+    });
+  if (!written) {
+    error = "Failed to serialize JSON: invalid utf-8 encoding in string";
+    return {};
+  }
+  return result;
+}
+
+std::optional<string_t> VariantJSONWriter::Write(PlainVariantNode variant,
+                                                 StringHeap& target,
+                                                 std::string& error) {
+  return Into(target, variant.BlobSize(), error, [&] {
+    VariantVisitor<JSONConverter<false>>::Visit(variant, 0, *this);
+  });
+}
+
+std::optional<string_t> VariantJSONWriter::WriteText(const VariantNode& variant,
+                                                     StringHeap& target,
+                                                     std::string& error) {
+  return Into(target, variant.BlobSize(), error, [&] {
+    VariantVisitor<JSONConverter<true>>::Visit(variant, 0, *this);
+  });
+}
+
+}  // namespace duckdb

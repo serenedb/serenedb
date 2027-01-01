@@ -14,3 +14,8 @@ select bit_count(t), bit_count(s), bit_count(i), bit_count(b), bit_count(h) from
 4	14	24	49	2
 5	10	11	27	67
 NULL	NULL	NULL	NULL	NULL
+
+query
+select bit_count((-1)::HUGEINT), bit_count(170141183460469231731687303715884105727), bit_count(h), typeof(bit_count(h)) from (values ((-1)::HUGEINT)) t(h)
+----
+128	127	128	SMALLINT

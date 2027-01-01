@@ -4,20 +4,15 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
+import generated_from
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHECKS = (
     ("scripts/generate_pg_catalog.py", "--check"),
     ("scripts/generate_log_ids.py", "--check"),
     ("scripts/otel/schema.py", "check"),
-    ("iresearch/storage/versions/generate.py", "--check"),
     ("scripts/licenses.py", "--check"),
     ("scripts/contributors.py", "--check"),
-    ("scripts/update_openssl.py", "--check"),
-    ("iresearch/icu/scripts/generate_collation_data.py", "--check"),
-    ("iresearch/icu/scripts/generate_collation_tests.py", "--check"),
-    ("iresearch/icu/scripts/generate_text_data.py", "--check"),
-    ("iresearch/icu/scripts/generate_property_data.py", "--check"),
-    ("iresearch/icu/scripts/update_tz_data.py", "--check"),
 )
 
 
@@ -28,7 +23,10 @@ def main():
     stale = [(script, result) for (script, _), result in zip(CHECKS, results) if result.returncode != 0]
     for script, result in stale:
         print(f"{result.stdout}{result.stderr}{script} reports its outputs stale: rerun it", file=sys.stderr)
-    return 1 if stale else 0
+    problems = generated_from.check()
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    return 1 if stale or problems else 0
 
 
 if __name__ == "__main__":

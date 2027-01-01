@@ -21,15 +21,16 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/index/index_features.hpp>
-#include <iresearch/index/merge/sort_spec.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/utils/string.hpp>
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "iresearch/index/features.hpp"
+#include "iresearch/index/merge/sort_spec.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace tests::merge {
 

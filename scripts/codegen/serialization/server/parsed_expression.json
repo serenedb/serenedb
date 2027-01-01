@@ -1,0 +1,975 @@
+[
+  {
+    "class": "ParsedExpression",
+    "class_type": "expression_class",
+    "set_parameters": [
+      "type"
+    ],
+    "includes": [
+      "server/parser/expression/array_operator.hpp",
+      "server/parser/expression/between.hpp",
+      "server/parser/expression/case.hpp",
+      "server/parser/expression/cast.hpp",
+      "server/parser/expression/collate.hpp",
+      "server/parser/expression/columnref.hpp",
+      "server/parser/expression/comparison.hpp",
+      "server/parser/expression/conjunction.hpp",
+      "server/parser/expression/constant.hpp",
+      "server/parser/expression/default.hpp",
+      "server/parser/expression/function.hpp",
+      "server/parser/expression/lambda.hpp",
+      "server/parser/expression/lambdaref.hpp",
+      "server/parser/expression/operator.hpp",
+      "server/parser/expression/parameter.hpp",
+      "server/parser/expression/pattern.hpp",
+      "server/parser/expression/positional_reference.hpp",
+      "server/parser/expression/star.hpp",
+      "server/parser/expression/subquery.hpp",
+      "server/parser/expression/type.hpp",
+      "server/parser/expression/window.hpp",
+      "server/parser/result_modifier.hpp",
+      "server/parser/text_form.hpp",
+      "iresearch/utils/meta/down_cast.hpp"
+    ],
+    "functions": [
+      "Equals",
+      "Hash",
+      "Children",
+      "Copy"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "class",
+        "type": "ExpressionClass",
+        "property": "expression_class"
+      },
+      {
+        "id": 101,
+        "name": "type",
+        "type": "ExpressionType"
+      },
+      {
+        "id": 102,
+        "name": "alias",
+        "type": "Identifier",
+        "equals_skip": true
+      },
+      {
+        "id": 103,
+        "name": "query_location",
+        "type": "optional_idx",
+        "default": "optional_idx()",
+        "equals_skip": true
+      },
+      {
+        "id": 104,
+        "name": "query_location_length",
+        "type": "uint32_t",
+        "property": "query_location.length",
+        "default": "0",
+        "equals_skip": true
+      },
+      {
+        "name": "scope",
+        "type": "uint16_t",
+        "serialize_skip": true,
+        "equals_skip": true
+      },
+      {
+        "name": "parts_behind",
+        "type": "uint16_t",
+        "serialize_skip": true,
+        "equals_skip": true
+      },
+      {
+        "name": "node",
+        "type": "uint32_t",
+        "serialize_skip": true,
+        "equals_skip": true
+      }
+    ],
+    "text": [
+      "class",
+      {
+        "name": "type",
+        "type": "ExpressionType",
+        "property": "type",
+        "serialize_property": "text_form::TypeOf(*this)"
+      },
+      "alias",
+      "query_location",
+      "query_location_length"
+    ]
+  },
+  {
+    "class": "ArrayOperatorExpression",
+    "base": "ParsedExpression",
+    "enum": "ARRAY_OPERATOR",
+    "members": [
+      {
+        "id": 200,
+        "name": "left",
+        "type": "ParsedExpression*",
+        "property": "_left",
+        "accessor_mut": "LeftMutable()",
+        "accessor": "Left()"
+      },
+      {
+        "id": 201,
+        "name": "array",
+        "type": "ParsedExpression*",
+        "property": "_array",
+        "accessor_mut": "ArrayMutable()",
+        "accessor": "Array()"
+      },
+      {
+        "id": 202,
+        "name": "op",
+        "type": "std::string",
+        "property": "_op"
+      },
+      {
+        "id": 203,
+        "name": "quantifier",
+        "type": "ArrayQuantifier",
+        "property": "_quantifier"
+      }
+    ]
+  },
+  {
+    "class": "BetweenExpression",
+    "base": "ParsedExpression",
+    "enum": "BETWEEN",
+    "members": [
+      {
+        "id": 200,
+        "name": "input",
+        "type": "ParsedExpression*",
+        "accessor_mut": "InputMutable()",
+        "accessor": "Input()"
+      },
+      {
+        "id": 201,
+        "name": "lower",
+        "type": "ParsedExpression*",
+        "accessor_mut": "LowerBoundMutable()",
+        "accessor": "LowerBound()"
+      },
+      {
+        "id": 202,
+        "name": "upper",
+        "type": "ParsedExpression*",
+        "accessor_mut": "UpperBoundMutable()",
+        "accessor": "UpperBound()"
+      },
+      {
+        "id": 203,
+        "name": "symmetric",
+        "type": "bool",
+        "accessor": "Symmetric()"
+      }
+    ],
+    "text": [
+      "input",
+      "lower",
+      "upper",
+      {
+        "name": "symmetric",
+        "type": "bool",
+        "property": "symmetric",
+        "optional": true
+      }
+    ]
+  },
+  {
+    "class": "CaseExpression",
+    "base": "ParsedExpression",
+    "enum": "CASE",
+    "members": [
+      {
+        "id": 200,
+        "name": "case_checks",
+        "type": "std::vector<CaseCheck>",
+        "accessor_mut": "CaseChecksMutable()",
+        "accessor": "CaseChecks()"
+      },
+      {
+        "id": 201,
+        "name": "else_expr",
+        "type": "ParsedExpression*",
+        "accessor_mut": "ElseMutable()",
+        "accessor": "Else()"
+      },
+      {
+        "id": 16586,
+        "name": "operand",
+        "type": "ParsedExpression*",
+        "accessor_mut": "OperandMutable()",
+        "accessor": "Operand()",
+        "nullable": true
+      }
+    ]
+  },
+  {
+    "class": "CastExpression",
+    "base": "ParsedExpression",
+    "enum": "CAST",
+    "members": [
+      {
+        "id": 200,
+        "name": "child",
+        "type": "ParsedExpression*",
+        "accessor_mut": "ChildMutable()",
+        "accessor": "Child()"
+      },
+      {
+        "id": 202,
+        "name": "try_cast",
+        "type": "bool"
+      },
+      {
+        "id": 203,
+        "name": "type_expr",
+        "type": "TypeExpression*",
+        "base": "ParsedExpression",
+        "property": "cast_type"
+      }
+    ]
+  },
+  {
+    "class": "CollateExpression",
+    "base": "ParsedExpression",
+    "enum": "COLLATE",
+    "members": [
+      {
+        "id": 200,
+        "name": "child",
+        "type": "ParsedExpression*",
+        "accessor_mut": "ChildMutable()",
+        "accessor": "Child()"
+      },
+      {
+        "id": 201,
+        "name": "collation",
+        "type": "std::string"
+      }
+    ]
+  },
+  {
+    "class": "ColumnRefExpression",
+    "base": "ParsedExpression",
+    "enum": "COLUMN_REF",
+    "members": [
+      {
+        "id": 200,
+        "name": "column_names",
+        "type": "std::vector<Identifier>"
+      },
+      {
+        "id": 201,
+        "name": "column",
+        "type": "sdb::catalog::Oid",
+        "default": "0",
+        "equals_skip": true
+      },
+      {
+        "id": 202,
+        "name": "fields",
+        "type": "uint32_t",
+        "default": "0",
+        "equals_skip": true
+      },
+      {
+        "name": "macro_parameter",
+        "type": "optional_idx",
+        "serialize_skip": true
+      },
+      {
+        "name": "macro_argument",
+        "type": "bool",
+        "serialize_skip": true
+      },
+      {
+        "name": "resolved",
+        "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true
+      },
+      {
+        "name": "asks_presence",
+        "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true
+      }
+    ],
+    "text": [
+      {
+        "name": "column_names",
+        "type": "std::vector<Identifier>",
+        "setter": "SetNames"
+      }
+    ]
+  },
+  {
+    "class": "LambdaRefExpression",
+    "base": "ParsedExpression",
+    "enum": "LAMBDA_REF",
+    "functions": [
+      "Equals",
+      "Hash"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "lambda_idx",
+        "type": "idx_t"
+      },
+      {
+        "id": 201,
+        "name": "column_name",
+        "type": "Identifier"
+      }
+    ],
+    "constructor": [
+      "lambda_idx",
+      "column_name"
+    ],
+    "verify": "VerifyTransient"
+  },
+  {
+    "class": "ComparisonExpression",
+    "base": "ParsedExpression",
+    "enum": "COMPARISON",
+    "members": [
+      {
+        "id": 200,
+        "name": "left",
+        "type": "ParsedExpression*",
+        "accessor_mut": "LeftMutable()",
+        "accessor": "Left()"
+      },
+      {
+        "id": 201,
+        "name": "right",
+        "type": "ParsedExpression*",
+        "accessor_mut": "RightMutable()",
+        "accessor": "Right()"
+      }
+    ],
+    "constructor": [
+      "type"
+    ],
+    "verify": "VerifyType"
+  },
+  {
+    "class": "ConjunctionExpression",
+    "base": "ParsedExpression",
+    "enum": "CONJUNCTION",
+    "members": [
+      {
+        "id": 200,
+        "name": "children",
+        "type": "std::vector<ParsedExpression*>",
+        "accessor_mut": "GetChildrenMutable()",
+        "accessor": "GetChildren()"
+      }
+    ],
+    "constructor": [
+      "type"
+    ],
+    "verify": "VerifyType"
+  },
+  {
+    "class": "ConstantExpression",
+    "base": "ParsedExpression",
+    "enum": "CONSTANT",
+    "functions": [
+      "Equals",
+      "Hash"
+    ],
+    "members": [
+      {
+        "id": 201,
+        "name": "literal",
+        "type": "Literal"
+      }
+    ]
+  },
+  {
+    "class": "DefaultExpression",
+    "base": "ParsedExpression",
+    "enum": "DEFAULT",
+    "members": []
+  },
+  {
+    "class": "FunctionExpression",
+    "base": "ParsedExpression",
+    "enum": "FUNCTION",
+    "members": [
+      {
+        "id": 200,
+        "name": "qualified_name",
+        "type": "QualifiedName"
+      },
+      {
+        "id": 203,
+        "name": "filter",
+        "type": "ParsedExpression*",
+        "accessor_mut": "FilterMutable()",
+        "accessor": "Filter()",
+        "nullable": true
+      },
+      {
+        "id": 204,
+        "name": "order_bys",
+        "type": "OrderModifier*",
+        "base": "ResultModifier",
+        "accessor_mut": "OrderByMutable()",
+        "accessor": "OrderBy()",
+        "nullable": true
+      },
+      {
+        "id": 205,
+        "name": "distinct",
+        "type": "bool",
+        "accessor_mut": "DistinctMutable()",
+        "accessor": "Distinct()"
+      },
+      {
+        "id": 206,
+        "name": "is_operator",
+        "type": "bool",
+        "equals_skip": true,
+        "accessor_mut": "IsOperatorMutable()",
+        "accessor": "IsOperator()"
+      },
+      {
+        "id": 208,
+        "name": "from_keyword",
+        "type": "bool",
+        "equals_skip": true,
+        "accessor_mut": "FromKeywordMutable()",
+        "accessor": "IsFromKeyword()"
+      },
+      {
+        "id": 202,
+        "name": "reference",
+        "type": "Reference",
+        "default": "Reference()"
+      },
+      {
+        "id": 207,
+        "name": "export_state",
+        "type": "bool",
+        "accessor_mut": "ExportStateMutable()",
+        "accessor": "ExportState()"
+      },
+      {
+        "id": 209,
+        "name": "arguments",
+        "type": "std::vector<FunctionArgument>",
+        "accessor_mut": "GetArgumentsMutable()",
+        "accessor": "GetArguments()"
+      }
+    ],
+    "text": [
+      {
+        "name": "function_name",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.name"
+      },
+      {
+        "name": "schema",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(qualified_name)"
+      },
+      "filter",
+      "order_bys",
+      "distinct",
+      "is_operator",
+      "export_state",
+      {
+        "name": "catalog",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.place"
+      },
+      "arguments",
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "property": "qualified_name",
+        "parts": [
+          "catalog",
+          "schema",
+          "function_name"
+        ]
+      },
+      {
+        "name": "builtin",
+        "type": "bool",
+        "serialize_property": "IsBuiltin()",
+        "setter": "SetBuiltin"
+      }
+    ],
+    "verify": "VerifyCall"
+  },
+  {
+    "class": "LambdaExpression",
+    "base": "ParsedExpression",
+    "enum": "LAMBDA",
+    "members": [
+      {
+        "id": 200,
+        "name": "lhs",
+        "type": "ParsedExpression*",
+        "accessor_mut": "LeftMutable()",
+        "accessor": "Left()"
+      },
+      {
+        "id": 201,
+        "name": "expr",
+        "type": "ParsedExpression*",
+        "accessor_mut": "RightMutable()",
+        "accessor": "Right()"
+      }
+    ]
+  },
+  {
+    "class": "OperatorExpression",
+    "base": "ParsedExpression",
+    "enum": "OPERATOR",
+    "members": [
+      {
+        "id": 200,
+        "name": "children",
+        "type": "std::vector<ParsedExpression*>",
+        "accessor_mut": "GetChildrenMutable()",
+        "accessor": "GetChildren()"
+      }
+    ],
+    "constructor": [
+      "type"
+    ],
+    "verify": "VerifyChildCount"
+  },
+  {
+    "class": "ParameterExpression",
+    "base": "ParsedExpression",
+    "enum": "PARAMETER",
+    "members": [
+      {
+        "id": 200,
+        "name": "identifier",
+        "type": "duckdb::Identifier"
+      }
+    ]
+  },
+  {
+    "class": "PatternExpression",
+    "base": "ParsedExpression",
+    "enum": "PATTERN",
+    "class_type": "type",
+    "members": []
+  },
+  {
+    "class": "AlternationExpression",
+    "base": "PatternExpression",
+    "enum": "ALTERNATION",
+    "members": [
+      {
+        "id": 200,
+        "name": "child_left",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 201,
+        "name": "child_right",
+        "type": "ParsedExpression*"
+      }
+    ],
+    "constructor": [
+      "child_left",
+      "child_right"
+    ]
+  },
+  {
+    "class": "ConcatenationExpression",
+    "base": "PatternExpression",
+    "enum": "CONCATENATION",
+    "members": [
+      {
+        "id": 200,
+        "name": "children",
+        "type": "std::vector<ParsedExpression*>"
+      }
+    ],
+    "constructor": [
+      "children"
+    ]
+  },
+  {
+    "class": "QuantifiedExpression",
+    "base": "PatternExpression",
+    "enum": "QUANTIFIER",
+    "members": [
+      {
+        "id": 200,
+        "name": "child",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 201,
+        "name": "min_count",
+        "type": "optional_idx",
+        "default": "optional_idx()"
+      },
+      {
+        "id": 202,
+        "name": "max_count",
+        "type": "optional_idx",
+        "default": "optional_idx()"
+      },
+      {
+        "id": 203,
+        "name": "excluded",
+        "type": "bool",
+        "default": "false"
+      },
+      {
+        "id": 204,
+        "name": "reluctant",
+        "type": "bool",
+        "default": "false"
+      }
+    ],
+    "constructor": [
+      "child",
+      "min_count",
+      "max_count",
+      "excluded",
+      "reluctant"
+    ]
+  },
+  {
+    "class": "AnchorExpression",
+    "base": "PatternExpression",
+    "enum": "ANCHOR",
+    "members": [
+      {
+        "id": 200,
+        "name": "at_end",
+        "type": "bool",
+        "default": "false"
+      }
+    ],
+    "constructor": [
+      "at_end"
+    ]
+  },
+  {
+    "class": "PositionalReferenceExpression",
+    "base": "ParsedExpression",
+    "enum": "POSITIONAL_REFERENCE",
+    "members": [
+      {
+        "id": 200,
+        "name": "index",
+        "type": "idx_t"
+      }
+    ]
+  },
+  {
+    "class": "StarExpression",
+    "base": "ParsedExpression",
+    "enum": "STAR",
+    "members": [
+      {
+        "id": 200,
+        "name": "relation_name",
+        "type": "Identifier"
+      },
+      {
+        "id": 202,
+        "name": "replace_list",
+        "type": "identifier_map_t<ParsedExpression*>",
+        "accessor_mut": "ReplaceListMutable()",
+        "accessor": "ReplaceList()"
+      },
+      {
+        "id": 203,
+        "name": "columns",
+        "type": "bool"
+      },
+      {
+        "id": 204,
+        "name": "expr",
+        "type": "ParsedExpression*",
+        "accessor_mut": "ExpressionMutable()",
+        "accessor": "Expression()",
+        "nullable": true
+      },
+      {
+        "id": 207,
+        "name": "rename_list",
+        "type": "qualified_column_map_t<Identifier>",
+        "default": "qualified_column_map_t<Identifier>()"
+      },
+      {
+        "id": 208,
+        "name": "exclude_list",
+        "type": "qualified_column_set_t",
+        "default": "qualified_column_set_t()"
+      },
+      {
+        "id": 209,
+        "name": "skips_generated",
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "class": "SubqueryExpression",
+    "base": "ParsedExpression",
+    "enum": "SUBQUERY",
+    "members": [
+      {
+        "id": 200,
+        "name": "subquery_type",
+        "type": "SubqueryType"
+      },
+      {
+        "id": 201,
+        "name": "subquery",
+        "type": "SelectStatement*"
+      },
+      {
+        "id": 202,
+        "name": "child",
+        "type": "ParsedExpression*",
+        "accessor_mut": "GetChildMutable()",
+        "accessor": "GetChild()",
+        "nullable": true
+      },
+      {
+        "id": 203,
+        "name": "comparison_type",
+        "type": "ExpressionType"
+      },
+      {
+        "name": "per_call",
+        "type": "bool",
+        "serialize_skip": true
+      },
+      {
+        "name": "of_body",
+        "type": "bool",
+        "serialize_skip": true
+      }
+    ],
+    "verify": "VerifyChild"
+  },
+  {
+    "class": "WindowExpression",
+    "base": "ParsedExpression",
+    "enum": "WINDOW",
+    "members": [
+      {
+        "id": 200,
+        "name": "qualified_name",
+        "type": "QualifiedName"
+      },
+      {
+        "id": 201,
+        "name": "reference",
+        "type": "Reference",
+        "default": "Reference()"
+      },
+      {
+        "id": 204,
+        "name": "partitions",
+        "type": "std::vector<ParsedExpression*>",
+        "accessor_mut": "PartitionsMutable()",
+        "accessor": "Partitions()"
+      },
+      {
+        "id": 205,
+        "name": "orders",
+        "type": "std::vector<OrderByNode>",
+        "accessor_mut": "OrderByMutable()",
+        "accessor": "OrderBy()"
+      },
+      {
+        "id": 206,
+        "name": "start",
+        "type": "WindowBoundary"
+      },
+      {
+        "id": 207,
+        "name": "end",
+        "type": "WindowBoundary"
+      },
+      {
+        "id": 208,
+        "name": "start_expr",
+        "type": "ParsedExpression*",
+        "accessor_mut": "StartExprMutable()",
+        "accessor": "StartExpr()",
+        "nullable": true
+      },
+      {
+        "id": 209,
+        "name": "end_expr",
+        "type": "ParsedExpression*",
+        "accessor_mut": "EndExprMutable()",
+        "accessor": "EndExpr()",
+        "nullable": true
+      },
+      {
+        "id": 212,
+        "name": "ignore_nulls",
+        "type": "bool"
+      },
+      {
+        "id": 213,
+        "name": "filter_expr",
+        "type": "ParsedExpression*",
+        "accessor_mut": "FilterMutable()",
+        "accessor": "Filter()",
+        "nullable": true
+      },
+      {
+        "id": 214,
+        "name": "exclude_clause",
+        "type": "WindowExcludeMode",
+        "default": "WindowExcludeMode::NO_OTHER"
+      },
+      {
+        "id": 215,
+        "name": "distinct",
+        "type": "bool"
+      },
+      {
+        "id": 216,
+        "name": "arg_orders",
+        "type": "std::vector<OrderByNode>",
+        "accessor_mut": "ArgOrdersMutable()",
+        "accessor": "ArgOrders()"
+      },
+      {
+        "id": 217,
+        "name": "has_ignore_nulls",
+        "type": "bool"
+      },
+      {
+        "id": 218,
+        "name": "arguments",
+        "type": "std::vector<FunctionArgument>",
+        "accessor_mut": "GetArgumentsMutable()",
+        "accessor": "GetArguments()"
+      }
+    ],
+    "text": [
+      {
+        "name": "function_name",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.name"
+      },
+      {
+        "name": "schema",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(qualified_name)"
+      },
+      {
+        "name": "catalog",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.place"
+      },
+      "partitions",
+      "orders",
+      "start",
+      "end",
+      "start_expr",
+      "end_expr",
+      "ignore_nulls",
+      "filter_expr",
+      "exclude_clause",
+      "distinct",
+      "arg_orders",
+      "has_ignore_nulls",
+      "arguments",
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "property": "qualified_name",
+        "parts": [
+          "catalog",
+          "schema",
+          "function_name"
+        ]
+      }
+    ],
+    "verify": "VerifyOffsets"
+  },
+  {
+    "class": "TypeExpression",
+    "base": "ParsedExpression",
+    "enum": "TYPE",
+    "members": [
+      {
+        "id": 200,
+        "name": "qualified_name",
+        "type": "QualifiedName"
+      },
+      {
+        "id": 201,
+        "name": "reference",
+        "type": "Reference",
+        "default": "Reference()"
+      },
+      {
+        "id": 202,
+        "name": "children",
+        "type": "std::vector<std::unique_ptr<ParsedExpression>>",
+        "accessor_mut": "GetChildren()",
+        "named": true
+      },
+      {
+        "id": 203,
+        "name": "bound_type",
+        "type": "LogicalType",
+        "default": "LogicalType::INVALID"
+      }
+    ],
+    "text": [
+      {
+        "name": "catalog",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.place"
+      },
+      {
+        "name": "schema",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(qualified_name)"
+      },
+      {
+        "name": "type_name",
+        "type": "Identifier",
+        "serialize_property": "text_form::NameOf(*this).name"
+      },
+      "children",
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "serialize_property": "text_form::NameOf(*this)",
+        "setter": "SetName",
+        "parts": [
+          "catalog",
+          "schema",
+          "type_name"
+        ]
+      },
+      "bound_type"
+    ]
+  }
+]

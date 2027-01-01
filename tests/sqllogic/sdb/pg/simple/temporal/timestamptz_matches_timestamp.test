@@ -60,11 +60,11 @@ query
 SELECT millennium::VARCHAR AS millennium, rows FROM (SELECT date_trunc('millennium', ts) AS millennium, count(*) AS rows FROM instants GROUP BY 1) t ORDER BY t.millennium;
 ----
 millennium	rows
-0001-01-01 (BC) 00:00:00+00:53:28	20
-1000-01-01 00:00:00+00:53:28	254
-2000-01-01 00:00:00+01	256
-9000-01-01 00:00:00+01	8
-10000-01-01 00:00:00+01	2
+1000-01-01 (BC) 00:00:00+00:53:28	12
+0001-01-01 00:00:00+00:53:28	8
+1001-01-01 00:00:00+00:53:28	255
+2001-01-01 00:00:00+01	255
+9001-01-01 00:00:00+01	10
 
 statement ok
 SET TimeZone = 'Asia/Kolkata';
@@ -129,7 +129,7 @@ FROM (VALUES (TIMESTAMPTZ '0044-03-15 06:07:08+00 BC'), ('0001-01-01 00:00:00+00
   ('2026-01-01 00:00:00+00')) v(ts) ORDER BY v.ts;
 ----
 ts	year	decade	century	era	decade_start
-0044-03-15 (BC) 06:07:08+00	-43	-4	-1	0	0041-01-01 (BC) 00:00:00+00
+0044-03-15 (BC) 06:07:08+00	-44	-5	-1	0	0051-01-01 (BC) 00:00:00+00
 0001-01-01 00:00:00+00	1	0	1	1	0001-01-01 (BC) 00:00:00+00
 0010-01-01 00:00:00+00	10	1	1	1	0010-01-01 00:00:00+00
 2026-01-01 00:00:00+00	2026	202	21	1	2020-01-01 00:00:00+00
@@ -147,7 +147,7 @@ rows
 520
 
 query
-SELECT count(*) AS rows FROM instants WHERE date_part('year', ts) = -43;
+SELECT count(*) AS rows FROM instants WHERE date_part('year', ts) = -44;
 ----
 rows
 10
@@ -172,7 +172,7 @@ ORDER BY part;
 ----
 part	rows
 century	3173
-decade	5000
+decade	3539
 isoyear	364
 millennium	3173
 year	365
@@ -185,13 +185,13 @@ query
 SELECT count(*) AS weeks, sum(c) AS rows, min(w) AS first, max(w) AS last FROM (SELECT yearweek(ts) AS w, count(*) AS c FROM early GROUP BY 1);
 ----
 weeks	rows	first	last
-715	5000	-452	937
+715	5000	-552	937
 
 query
 SELECT count(*) AS filter, (SELECT count(*) FILTER (WHERE yearweek(ts) <= -335) FROM early) AS rows FROM early WHERE yearweek(ts) <= -335;
 ----
 filter	rows
-490	490
+861	861
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) AS c FROM early WHERE yearweek(ts) = 235;

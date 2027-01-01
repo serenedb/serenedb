@@ -1,4 +1,8 @@
-include_directories(include ${CMAKE_BINARY_DIR}/third_party/dbgen/include)
+include_directories(
+  include
+  ${CMAKE_SOURCE_DIR}/third_party/dbgen-cmake/include
+  ${CMAKE_BINARY_DIR}/third_party/dbgen/include
+)
 
 add_library(dbgen OBJECT
   dbgen.cpp
@@ -14,5 +18,7 @@ set(DBGEN_OBJECT_FILES
    ${DBGEN_OBJECT_FILES} $<TARGET_OBJECTS:dbgen>
    PARENT_SCOPE)
 
-disable_target_warnings(dbgen)
+target_link_libraries(dbgen PRIVATE iresearch)
+add_dependencies(dbgen server_codegen)
+target_compile_options(dbgen PRIVATE -w)
 target_compile_options(dbgen PRIVATE ${SDB_NO_COVERAGE_FLAGS})

@@ -4,17 +4,10 @@ control substitution on
 
 # description: Test that invalid COPY option values produce clean Binder Errors
 
-onlyif duckdb
 statement error
 COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_use_tmp_file.csv' (FORMAT CSV, use_tmp_file NULL);
 ----
 <REGEX>:.*NULL is not supported as a valid option for COPY option "use_tmp_file".*
-
-
-# DUCKDB_ERROR: <REGEX>:.*NULL is not supported as a valid option for COPY option "use_tmp_file".*
-skipif duckdb
-statement error
-COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_use_tmp_file.csv' (FORMAT CSV, use_tmp_file NULL);
 
 
 statement error

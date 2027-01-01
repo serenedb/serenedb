@@ -1,0 +1,20 @@
+# description: A scalar subquery with several rows fails with SQLSTATE 21000 (cardinality_violation)
+
+statement ok
+CREATE TABLE ssq_t (a INT);
+
+statement ok
+INSERT INTO ssq_t VALUES (1), (2);
+
+statement error (21000)
+SELECT (SELECT a FROM ssq_t);
+
+statement error (21000)
+SELECT a, (SELECT b.a FROM ssq_t b WHERE b.a >= ssq_t.a) FROM ssq_t;
+
+query
+SELECT a, (SELECT b.a FROM ssq_t b WHERE b.a = ssq_t.a) AS same FROM ssq_t ORDER BY a;
+----
+a	same
+1	1
+2	2

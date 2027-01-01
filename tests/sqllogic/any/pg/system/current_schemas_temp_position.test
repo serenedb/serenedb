@@ -1,0 +1,86 @@
+# current_schemas(true) lists the temporary schema where the search_path names it.
+
+statement ok
+CREATE SCHEMA cstp_s
+
+
+statement ok
+CREATE TABLE cstp_s.cstp_w (v text)
+
+
+statement ok
+INSERT INTO cstp_s.cstp_w VALUES ('schema')
+
+
+statement ok
+CREATE TEMP TABLE cstp_w (v text)
+
+
+statement ok
+INSERT INTO cstp_w VALUES ('temp')
+
+
+statement ok
+SET search_path = cstp_s, pg_temp
+
+
+query
+SELECT v FROM cstp_w
+----
+v
+schema
+
+
+query
+SELECT (current_schemas(true))[1:2] AS before, (current_schemas(true))[3] LIKE 'pg_temp%' AS temp_third, cardinality(current_schemas(true)) AS n
+----
+before	temp_third	n
+{pg_catalog,cstp_s}	t	3
+
+
+statement ok
+SET search_path = pg_temp, cstp_s
+
+
+query
+SELECT v FROM cstp_w
+----
+v
+temp
+
+
+query
+SELECT (current_schemas(true))[1] AS first, (current_schemas(true))[2] LIKE 'pg_temp%' AS temp_second, (current_schemas(true))[3] AS third
+----
+first	temp_second	third
+pg_catalog	t	cstp_s
+
+
+statement ok
+SET search_path = cstp_s
+
+
+query
+SELECT v FROM cstp_w
+----
+v
+temp
+
+
+query
+SELECT (current_schemas(true))[1] LIKE 'pg_temp%' AS temp_first, (current_schemas(true))[2:3] AS rest
+----
+temp_first	rest
+t	{pg_catalog,cstp_s}
+
+
+statement ok
+RESET search_path
+
+
+statement ok
+DROP TABLE pg_temp.cstp_w
+
+
+statement ok
+DROP SCHEMA cstp_s CASCADE

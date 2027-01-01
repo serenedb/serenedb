@@ -22,13 +22,12 @@
 
 #include <absl/strings/match.h>
 
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-
-#include "iresearch/formats/column/internal/gather_arms.hpp"
-#include "iresearch/formats/column/variant_column_reader.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/formats/column/gather.hpp"
+#include "iresearch/formats/column/variant_reader.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs {
 namespace {
@@ -55,18 +54,6 @@ duckdb::Vector& GatherScratch(
   auto& scratch = ResetScratch(slot, type);
   duckdb::FlatVector::ValidityMutable(scratch).Reset();
   return scratch;
-}
-
-void SetAllNull(duckdb::Vector& out_vec, duckdb::idx_t at, duckdb::idx_t n) {
-  auto& validity = duckdb::FlatVector::ValidityMutable(out_vec);
-  if (at == 0) {
-    validity.SetAllInvalid(n);
-    return;
-  }
-  validity.EnsureWritable();
-  for (duckdb::idx_t i = 0; i < n; ++i) {
-    validity.SetInvalidUnsafe(at + i);
-  }
 }
 
 }  // namespace
@@ -192,7 +179,7 @@ void ExtractBinding::ExtractPath(const Rows& rows, duckdb::Vector& out_vec,
   }
   switch (_extract_kind) {
     case ExtractKind::AllNull:
-      SetAllNull(out_vec, at, n);
+      duckdb::FlatVector::ValidityMutable(out_vec).SetInvalidRange(at, at + n);
       return;
     case ExtractKind::Variant:
       VariantExtract(rows, out_vec, at, contiguous, entire);

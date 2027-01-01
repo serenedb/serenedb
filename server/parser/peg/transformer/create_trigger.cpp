@@ -1,0 +1,102 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/parser/info/create_trigger.hpp"
+
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/visit_query.hpp"
+
+namespace duckdb {
+namespace {
+
+void Take(Identifier& table, const Identifier& given, std::string_view what) {
+  if (given.empty()) {
+    return;
+  }
+  if (!table.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+                    ERR_MSG(what,
+                            " TABLE cannot be specified multiple times "
+                            "in REFERENCING clause"));
+  }
+  table = given;
+}
+
+}  // namespace
+
+std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTriggerStmt(
+  PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
+  const Identifier& name, const TriggerTiming& timing,
+  const TriggerEventClause& event, std::unique_ptr<BaseTableRef> table,
+  const std::optional<TransitionTables>& transition_tables,
+  const std::optional<TriggerForEach>& for_each,
+  std::unique_ptr<SQLStatement> body) {
+  auto info = std::make_unique<CreateTriggerInfo>();
+  info->name = name;
+  if (if_not_exists) {
+    info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
+  }
+  info->table = table->GetQualifiedName();
+  info->timing = timing;
+  info->event = event.event;
+  info->columns = event.columns;
+  if (transition_tables) {
+    info->new_table = transition_tables->new_table;
+    info->old_table = transition_tables->old_table;
+  }
+  info->for_each = for_each.value_or(TriggerForEach::STATEMENT);
+  VisitQuery(*body, [&](auto& node) { info->body = std::move(node); });
+  return info;
+}
+
+TriggerEventClause PEGTransformerFactory::TransformTriggerEventUpdateOf(
+  PEGTransformer& transformer, std::vector<Identifier> columns) {
+  return {.event = TriggerEventType::UPDATE_EVENT,
+          .columns = std::move(columns)};
+}
+
+TransitionTables PEGTransformerFactory::TransformReferencingNewTableAs(
+  PEGTransformer& transformer, const Identifier& name) {
+  return {.new_table = name};
+}
+
+TransitionTables PEGTransformerFactory::TransformReferencingOldTableAs(
+  PEGTransformer& transformer, const Identifier& name) {
+  return {.old_table = name};
+}
+
+TransitionTables PEGTransformerFactory::TransformReferencingClause(
+  PEGTransformer& transformer, const TransitionTables& first,
+  const std::optional<TransitionTables>& second) {
+  auto tables = first;
+  if (second) {
+    Take(tables.new_table, second->new_table, "NEW");
+    Take(tables.old_table, second->old_table, "OLD");
+    if (tables.new_table == tables.old_table) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+                      ERR_MSG("REFERENCING aliases must be distinct"));
+    }
+  }
+  return tables;
+}
+
+}  // namespace duckdb

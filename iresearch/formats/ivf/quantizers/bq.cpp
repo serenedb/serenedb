@@ -19,17 +19,16 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <absl/random/distributions.h>
-#include <absl/random/internal/pcg_engine.h>
 
 #include <cmath>
 #include <limits>
 #include <span>
 
-#include "iresearch/common/radix.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
-#include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/formats/ivf/reservoir.hpp"
+#include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/ordered_bytes.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -354,7 +353,9 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
       _query_bits{query_bits == 0 ? kBQDefaultQueryBits : query_bits},
       _model(kBqModelFloats * size_t{d}, 0.f),
       _sum(d, 0.0),
-      _sum2(d, 0.0) {}
+      _sum2(d, 0.0),
+      _sample{std::min(kBqSampleRows, std::max<size_t>(1, kBqSampleFloats / d)),
+              d, kBqSampleSeed} {}
 
   size_t TrainSamples(size_t /*rows*/) const noexcept final {
     return kTrainStreaming;
@@ -362,7 +363,6 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
 
   void Train(const float* vecs, size_t n) final {
     const size_t d = _lay.d;
-    const size_t cap = SampleCap();
     for (size_t r = 0; r < n; ++r) {
       const float* x = vecs + r * d;
       double norm2 = 0.0;
@@ -372,14 +372,9 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
         norm2 += double{x[i]} * x[i];
       }
       _normalized = _normalized && std::fabs(norm2 - 1.0) <= kBqUnitNormSlack;
-      if (_seen < cap) {
-        _sample.insert(_sample.end(), x, x + d);
-      } else if (const uint64_t slot =
-                   absl::Uniform<uint64_t>(_rng, 0, _seen + 1);
-                 slot < cap) {
-        std::copy_n(x, d, _sample.data() + slot * d);
+      if (float* slot = _sample.Next()) {
+        std::copy_n(x, d, slot);
       }
-      ++_seen;
     }
     _count += n;
     _ready = false;
@@ -467,11 +462,6 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
   }
 
  private:
-  size_t SampleCap() const noexcept {
-    return std::min(kBqSampleRows,
-                    std::max<size_t>(1, kBqSampleFloats / _lay.d));
-  }
-
   void Finalize() {
     if (_ready) {
       return;
@@ -491,7 +481,8 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
         static_cast<float>(std::sqrt(std::max(_sum2[i] * inv - m * m, 0.0)));
     }
     BqGaussianModel(_lay, mean.data(), sd.data(), _model.data());
-    const size_t rows = _sample.size() / d;
+    const auto sample = _sample.Take();
+    const size_t rows = sample.size() / d;
     if (rows == 0) {
       return;
     }
@@ -504,7 +495,7 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
     std::vector<float> col(rows);
     for (size_t i = 0; i < d; ++i) {
       for (size_t r = 0; r < rows; ++r) {
-        col[r] = _sample[r * d + i];
+        col[r] = sample[r * d + i];
       }
       const BqLloyd fit = BqLloydCuts(col, one_bit ? 2 : 3);
       cut0[i] = fit.cuts[0];
@@ -517,21 +508,21 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
         step1[i] = fit.means[2] - fit.means[1];
       }
     }
-    _sample.clear();
-    _sample.shrink_to_fit();
+    if (_lay.half) {
+      Refine(sample.data(), rows);
+      RefineDone();
+    }
   }
 
   BqLayout _lay;
   uint32_t _query_bits;
+  bool _ready = false;
+  bool _normalized = true;
   std::vector<float> _model;
   std::vector<double> _sum;
   std::vector<double> _sum2;
   uint64_t _count = 0;
-  std::vector<float> _sample;
-  uint64_t _seen = 0;
-  absl::random_internal::pcg32_oneseq_engine _rng{kBqSampleSeed};
-  bool _ready = false;
-  bool _normalized = true;
+  VectorReservoir _sample;
   std::vector<double> _cell_count;
   std::vector<double> _cell_sum;
   std::vector<uint8_t> _row;
@@ -584,8 +575,9 @@ class BinaryQuantizerStats final : public QuantizerStats {
 template<VectorMetric M>
 class BinaryQuantizerCodebook final : public QuantizerCodebook {
  public:
-  BinaryQuantizerCodebook(std::shared_ptr<const BinaryQuantizerStats<M>> stats,
-                          std::span<const float> query)
+  BinaryQuantizerCodebook(
+    const std::shared_ptr<const BinaryQuantizerStats<M>>& stats,
+    std::span<const float> query)
     : BinaryQuantizerCodebook{stats, query, stats->QueryBits(), false} {}
 
   BinaryQuantizerCodebook(std::shared_ptr<const BinaryQuantizerStats<M>> stats,
@@ -735,41 +727,27 @@ class BinaryQuantizerReader final : public QuantizerReader {
 
   void ComputeBlock(std::span<const byte_type> block, score_t /*threshold*/,
                     score_t* out) final {
-    SDB_ASSERT(block.size() % _lay.record_size == 0);
-    const size_t rows = block.size() / _lay.record_size;
-    const auto* codes = reinterpret_cast<const uint8_t*>(block.data());
-    for (size_t i = 0; i < rows; ++i) {
-      out[i] = _cur->Score(codes + i * _lay.record_size);
-    }
+    ScoreBlockRows(block, _lay.record_size, out,
+                   [this](const byte_type* r) { return _cur->Score(r); });
   }
 
   void ComputeGathered(const byte_type* base, uint32_t record_size,
                        std::span<const uint32_t> ids, score_t /*threshold*/,
                        score_t* out) final {
-    ScoreGatheredRows(base, record_size, ids, out, [this](const byte_type* r) {
-      return _cur->Score(reinterpret_cast<const uint8_t*>(r));
-    });
+    ScoreGatheredRows(base, record_size, ids, out,
+                      [this](const byte_type* r) { return _cur->Score(r); });
   }
 
   void ScoreErrors(const byte_type* base, uint32_t record_size,
                    std::span<const uint32_t> ids, std::span<score_t> scores,
                    score_t* errors) final {
-    Errors(
-      [&](size_t i) {
-        return reinterpret_cast<const uint8_t*>(
-          base + static_cast<size_t>(ids[i]) * record_size);
-      },
-      scores.first(ids.size()), errors);
+    Errors(GatheredRows{base, record_size, ids.data()},
+           scores.first(ids.size()), errors);
   }
 
   void BlockErrors(std::span<const byte_type> block, std::span<score_t> scores,
                    score_t* errors) final {
-    Errors(
-      [&](size_t i) {
-        return reinterpret_cast<const uint8_t*>(block.data() +
-                                                i * _lay.record_size);
-      },
-      scores, errors);
+    Errors(BlockRows{block.data(), _lay.record_size}, scores, errors);
   }
 
   bool Decode(const byte_type* code, float* out) const final {
@@ -787,13 +765,8 @@ class BinaryQuantizerReader final : public QuantizerReader {
   }
 
   bool SetQuery(std::span<const float> query) final {
-    if (!_own) {
-      _own = std::make_unique<BinaryQuantizerCodebook<M>>(
-        _cb->StatsPtr(), query, _cb->QueryBits(), _cb->Symmetric());
-      _cur = _own.get();
-    } else {
-      _own->Rekey(query);
-    }
+    _cur =
+      KeyOwnCodebook(_own, *_cb, query, _cb->QueryBits(), _cb->Symmetric());
     _errors_ready = false;
     return true;
   }
@@ -842,13 +815,7 @@ class BinaryQuantizerReader final : public QuantizerReader {
   void PrepareErrors() {
     const BinaryQuantizerCodebook<M>* est = _cur;
     if (_cur->Binary()) {
-      if (!_fine) {
-        _fine = std::make_unique<BinaryQuantizerCodebook<M>>(
-          _cb->StatsPtr(), _cur->Query(), 8U, false);
-      } else {
-        _fine->Rekey(_cur->Query());
-      }
-      est = _fine.get();
+      est = KeyOwnCodebook(_fine, *_cb, _cur->Query(), 8U, false);
     }
     const auto& stats = _cb->Stats();
     const float* step0 = stats.Model(kBqStep0);
@@ -903,17 +870,15 @@ std::shared_ptr<const QuantizerCodebook> BinaryQuantizerStats<M>::MakeCodebook(
 template<VectorMetric M>
 std::shared_ptr<const QuantizerCodebook>
 BinaryQuantizerStats<M>::MakeBuildCodebook(std::span<const float> query) const {
-  return std::make_shared<const BinaryQuantizerCodebook<M>>(
-    std::static_pointer_cast<const BinaryQuantizerStats<M>>(shared_from_this()),
-    query, 1U, true);
+  return MakeCodebookT<BinaryQuantizerStats<M>, BinaryQuantizerCodebook<M>>(
+    this, query, 1U, true);
 }
 
 template<VectorMetric M>
 std::shared_ptr<const QuantizerCodebook>
 BinaryQuantizerStats<M>::MakeRangeCodebook(std::span<const float> query) const {
-  return std::make_shared<const BinaryQuantizerCodebook<M>>(
-    std::static_pointer_cast<const BinaryQuantizerStats<M>>(shared_from_this()),
-    query, _query_bits == 1 ? 8U : _query_bits, false);
+  return MakeCodebookT<BinaryQuantizerStats<M>, BinaryQuantizerCodebook<M>>(
+    this, query, _query_bits == 1 ? 8U : _query_bits, false);
 }
 
 }  // namespace

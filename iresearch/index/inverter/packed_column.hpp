@@ -23,13 +23,13 @@
 #include <array>
 #include <bit>
 #include <cstring>
-#include <iresearch/storage/arena_allocator.hpp>
 #include <span>
 
 #include "iresearch/formats/posting/block_codec.hpp"
-#include "iresearch/utils/math_utils.hpp"
-#include "iresearch/utils/noncopyable.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/meta/noncopyable.hpp"
 
 namespace irs {
 
@@ -138,7 +138,7 @@ class PackedU32Column : util::Noncopyable {
       const auto* src = reinterpret_cast<const byte_type*>(blk.data);
       const block_codec::U32x8 base = block_codec::U32x8{} + blk.base;
       Resolve<ByteAxis<block_codec::kMaxWidth + 1>>(
-        blk.bits, [&]<uint32_t B>() IRS_FORCE_INLINE {
+        blk.bits, [&]<uint32_t B> IRS_FORCE_INLINE {
           for (size_t at = 0; at != kBlockValues; at += kSimdValues) {
             bitpack::UnpackRows<uint32_t, block_codec::kLanes, B>(
               src, [&]<uint32_t S>(block_codec::U32x8 v) IRS_FORCE_INLINE {
@@ -214,7 +214,7 @@ class PackedU32Column : util::Noncopyable {
       }
       auto* dst = reinterpret_cast<byte_type*>(buf);
       Resolve<ByteAxis<block_codec::kMaxWidth + 1>>(
-        bits, [&]<uint32_t B>() IRS_FORCE_INLINE {
+        bits, [&]<uint32_t B> IRS_FORCE_INLINE {
           for (size_t at = 0; at != kBlockValues; at += kSimdValues) {
             block_codec::PackVertical<B, false>(_staging + at, dst);
             dst += block_codec::PackedSize(kSimdValues, B);

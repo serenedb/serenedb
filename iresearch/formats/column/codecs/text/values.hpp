@@ -20,28 +20,29 @@
 
 #pragma once
 
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 
+#include <algorithm>
 #include <array>
-#include <bit>
+#include <cstddef>
 #include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
+#include "iresearch/formats/column/codecs/bytes/codec.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/text/dedup_scratch.hpp"
 #include "iresearch/formats/column/codecs/text/segment_rows.hpp"
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs::codecs::text {
 
@@ -72,28 +73,79 @@ class Values final : public State {
 
   uint64_t null_count = 0;
   uint64_t raw = 0;
-  std::vector<const duckdb::string_t*> distinct;
+  std::vector<duckdb::string_t> distinct;
   ScratchVector<uint32_t> codes;
 
  private:
   static constexpr uint64_t kMinRepeat = 2;
+  static constexpr uint32_t kRowsTogether = 128;
+  static constexpr uint64_t kFewestRows = 8192;
+  static constexpr size_t kRecent = 2048;
+  static constexpr uint64_t kMostMissed = 1024;
 
-  using Distinct = std::vector<const duckdb::string_t*>;
+  using Distinct = std::vector<duckdb::string_t>;
+  using Words = std::array<uint64_t, 2>;
+
+  static constexpr Words kNoText{~uint64_t{0}, ~uint64_t{0}};
+
+  struct Texts {
+    uint64_t PlaceOf(uint64_t row) const noexcept {
+      return sel ? sel[row] : row;
+    }
+    bool IsValid(uint64_t place) const noexcept {
+      return validity[place / 64] >> (place % 64) & 1;
+    }
+    const duckdb::string_t& operator[](uint64_t row) const noexcept {
+      return values[PlaceOf(row)];
+    }
+
+    const duckdb::string_t* values;
+    const duckdb::sel_t* sel;
+    const duckdb::validity_t* validity;
+  };
+
+  struct Hashed {
+    const duckdb::string_t& value;
+    size_t hash;
+  };
+
+  struct Recent {
+    Words words;
+    uint32_t code;
+  };
+
+  struct Runs {
+    static constexpr uint32_t kNull = 0;
+    static constexpr uint32_t kLast = 1;
+    static constexpr uint32_t kFirst = 2;
+
+    std::array<uint32_t, kFirst + kRowsTogether> code_of;
+    std::array<uint32_t, kRowsTogether + 1> begins;
+    std::array<duckdb::string_t, kRowsTogether> fresh;
+    std::array<uint32_t, kRowsTogether> fresh_runs;
+    std::array<duckdb::hash_t, kRowsTogether> hashes;
+  };
 
   void Add(const duckdb::Vector& input);
+  template<bool kNulls>
+  void AddRows(Texts texts, std::span<uint32_t> rows);
+  template<bool kNulls>
+  uint32_t SplitBySameBytes(Texts texts, uint64_t first,
+                            std::span<uint32_t> run_of, Runs& runs);
+  template<bool kNulls>
+  uint32_t SplitByEqualTexts(Texts texts, uint64_t first,
+                             std::span<uint32_t> run_of, Runs& runs);
+  uint32_t CodeOf(const Hashed& key);
+  Recent& RecentOf(const Words& words) noexcept;
+  uint32_t RecentCode(const duckdb::string_t& text) noexcept;
 
   struct Hash {
     using is_transparent = void;
 
-    size_t operator()(const duckdb::string_t& value) const noexcept {
-      if (value.IsInlined()) {
-        return absl::HashOf(std::bit_cast<std::array<uint64_t, 2>>(value));
-      }
-      return absl::HashOf(value.AsView());
-    }
+    size_t operator()(const Hashed& key) const noexcept { return key.hash; }
 
     size_t operator()(uint32_t code) const noexcept {
-      return (*this)(*(*distinct)[code - 1]);
+      return absl::StableHash((*distinct)[code - 1]);
     }
 
     const Distinct* distinct;
@@ -104,9 +156,8 @@ class Values final : public State {
 
     bool operator()(uint32_t lhs, uint32_t rhs) const noexcept;
 
-    bool operator()(uint32_t code,
-                    const duckdb::string_t& value) const noexcept {
-      return *(*distinct)[code - 1] == value;
+    bool operator()(uint32_t code, const Hashed& key) const noexcept {
+      return (*distinct)[code - 1] == key.value;
     }
 
     const Distinct* distinct;
@@ -114,6 +165,9 @@ class Values final : public State {
 
   containers::FlatHashSet<uint32_t, Hash, Eq> _codes{0, Hash{&distinct},
                                                      Eq{&distinct}};
+  std::vector<Recent> _recent;
+  uint64_t _found = 0;
+  uint64_t _missed = 0;
   uint32_t _last_code = 0;
   const duckdb::string_t* _last = nullptr;
 };

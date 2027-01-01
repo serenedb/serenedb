@@ -1,0 +1,13 @@
+# The smallest INTEGER is no day of its own as a date: it prints as -infinity and is -infinity.
+query
+SELECT d, d = '-infinity' AS same, d < '-infinity' AS below, isfinite(d) AS finite, d::TIMESTAMP AS ts FROM (SELECT make_date(-2147483648) AS d) t;
+----
+d	same	below	finite	ts
+-infinity	t	f	f	-infinity
+
+
+query
+SELECT count(DISTINCT make_date(i)) AS infinities, min(make_date(i)) AS first, max(make_date(i)) AS last FROM (VALUES (-2147483648), (-2147483647), (NULL)) t(i);
+----
+infinities	first	last
+1	-infinity	-infinity

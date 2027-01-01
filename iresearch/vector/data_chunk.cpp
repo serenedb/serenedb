@@ -1,0 +1,550 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/vector/data_chunk.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <array>
+#include <ranges>
+#include <vector>
+
+#include "iresearch/runtime/config.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/utils/debug/verification_mode.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/selection_cache.hpp"
+
+namespace duckdb {
+
+DataChunk::DataChunk() {}
+
+DataChunk::~DataChunk() = default;
+
+static void InitializeEmptyVectors(std::vector<Vector>& data,
+                                   const auto& types) {
+  D_ASSERT(data.empty());
+  data.reserve(types.size());
+  for (const auto& type : types) {
+    data.emplace_back(type, nullptr);
+  }
+}
+
+void DataChunk::InitializeEmpty(std::span<const LogicalType> types) {
+  InitializeEmptyVectors(data, types);
+}
+
+void DataChunk::InitializeEmpty(const DataChunk& source) {
+  InitializeEmptyVectors(data, source.GetTypesView());
+}
+
+static void InitializeVectors(Allocator& allocator, std::vector<Vector>& data,
+                              std::vector<VectorCache>& caches,
+                              const auto& types, idx_t capacity,
+                              auto initialize) {
+  D_ASSERT(data.empty());
+  data.reserve(types.size());
+  caches.reserve(types.size());
+
+  for (idx_t i = 0; i < types.size(); i++) {
+    // We copy the type here so we don't create another reference to the same
+    // LogicalTypeInfo Otherwise, threads will constantly increment/decrement
+    // the atomic ref count to the same shared_ptr This is necessary to avoid
+    // heavy contention on the atomic on many-core machines Note that for nested
+    // types, there will still be contention on the atomic(s) one level down,
+    // because this is a shallow copy (only copies LogicalTypeInfo to depth=1)
+    auto copied_type = types[i].Copy();
+    if (initialize(i)) {
+      data.emplace_back(caches.emplace_back(allocator, copied_type, capacity));
+    } else {
+      data.emplace_back(std::move(copied_type), nullptr);
+      caches.emplace_back();
+    }
+  }
+}
+
+void DataChunk::Initialize(Allocator& allocator,
+                           std::span<const LogicalType> types, idx_t capacity) {
+  InitializeVectors(allocator, data, vector_caches, types, capacity,
+                    [](idx_t) { return true; });
+}
+
+void DataChunk::Initialize(Allocator& allocator,
+                           std::span<const LogicalType> types,
+                           const std::vector<bool>& initialize,
+                           idx_t capacity) {
+  D_ASSERT(types.size() == initialize.size());
+  InitializeVectors(allocator, data, vector_caches, types, capacity,
+                    [&](idx_t i) { return initialize[i]; });
+}
+
+void DataChunk::InitializeProjected(Allocator& allocator,
+                                    std::span<const LogicalType> types,
+                                    std::span<const column_t> columns) {
+  const auto projected =
+    columns |
+    std::views::transform([types](column_t column) -> const LogicalType& {
+      D_ASSERT(column < types.size());
+      return types[column];
+    });
+  InitializeVectors(allocator, data, vector_caches, projected,
+                    STANDARD_VECTOR_SIZE, [](idx_t) { return true; });
+}
+
+idx_t DataChunk::DeriveSize() const {
+  for (const auto& v : data) {
+    if (v.GetBufferRef()) {
+      return v.size();
+    }
+  }
+  if (data.empty() || !vector_caches.empty()) {
+    // a column-less chunk, or an initialized chunk whose columns are all unset,
+    // is empty without an explicit count
+    return 0;
+  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("DataChunk::size() called but neither count was set, "
+                          "nor any vectors with valid counts were set"));
+}
+
+idx_t DataChunk::GetCapacity() const {
+  for (auto& cache : vector_caches) {
+    auto capacity = cache.GetCapacity();
+    if (capacity.IsValid()) {
+      return capacity.GetIndex();
+    }
+  }
+  // a chunk that was not initialized with its own vectors holds at most a
+  // standard vector's worth of rows
+  return STANDARD_VECTOR_SIZE;
+}
+
+idx_t DataChunk::GetDataSize() const {
+  idx_t total_size = 0;
+  for (auto& vec : data) {
+    total_size += vec.GetDataSize();
+  }
+  return total_size;
+}
+
+idx_t DataChunk::GetAllocationSize() const {
+  idx_t total_size = 0;
+  for (auto& vec : data) {
+    total_size += vec.GetAllocationSize();
+  }
+  return total_size;
+}
+
+void DataChunk::Reset() {
+  count = optional_idx();
+  if (data.empty() || vector_caches.empty()) {
+    count = 0;
+    return;
+  }
+  if (vector_caches.size() != data.size()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("VectorCache and column count mismatch in DataChunk::Reset"));
+  }
+  for (idx_t i = 0; i < ColumnCount(); i++) {
+    data[i].ResetFromCache(vector_caches[i]);
+  }
+}
+
+void DataChunk::ResetColumn(idx_t column_idx) {
+  D_ASSERT(column_idx < vector_caches.size());
+  data[column_idx].ResetFromCache(vector_caches[column_idx]);
+}
+
+void DataChunk::Destroy() {
+  data.clear();
+  vector_caches.clear();
+  count = optional_idx();
+}
+
+Value DataChunk::GetValue(idx_t col_idx, idx_t index) const {
+  D_ASSERT(index < size());
+  return data[col_idx].GetValue(index);
+}
+
+bool DataChunk::AllConstant() const {
+  for (auto& v : data) {
+    if (v.GetVectorType() != VectorType::CONSTANT_VECTOR) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void DataChunk::CheckCardinality(idx_t count_p) {
+  for (auto& v : data) {
+    if (v.size() != count_p) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("DataChunk::CheckCardinality - vector has size ",
+                              v.size(), " but expected size ", count_p));
+    }
+  }
+  this->count = optional_idx();
+}
+
+void DataChunk::SetChildCardinality(idx_t count_p) {
+  for (auto& v : data) {
+    // null-buffer placeholders (InitializeEmpty) and non-flat/constant vectors
+    // cannot be resized
+    if (!v.GetBufferRef()) {
+      continue;
+    }
+    auto vtype = v.GetVectorType();
+    if (vtype == VectorType::FLAT_VECTOR ||
+        vtype == VectorType::CONSTANT_VECTOR) {
+      FlatVector::SetSize(v, count_p);
+    } else if (v.size() != count_p) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("DataChunk::SetChildCardinality - vector has size ", v.size(),
+                " but expected size ", count_p,
+                " - and cannot change vector size because it is not a flat or "
+                "constant vector"));
+    }
+  }
+  this->count = count_p;
+}
+
+void DataChunk::Reference(DataChunk& chunk) {
+  D_ASSERT(chunk.ColumnCount() <= ColumnCount());
+  for (idx_t i = 0; i < chunk.ColumnCount(); i++) {
+    data[i].Reference(chunk.data[i]);
+  }
+  count = chunk.count;
+}
+
+void DataChunk::Move(DataChunk& chunk) {
+  data = std::move(chunk.data);
+  vector_caches = std::move(chunk.vector_caches);
+  count = chunk.count;
+  chunk.Destroy();
+}
+
+void DataChunk::Copy(DataChunk& other, idx_t offset) const {
+  D_ASSERT(ColumnCount() == other.ColumnCount());
+  D_ASSERT(other.size() == 0);
+
+  const idx_t target_count = size() - offset;
+  for (idx_t i = 0; i < ColumnCount(); i++) {
+    D_ASSERT(other.data[i].GetVectorType() == VectorType::FLAT_VECTOR);
+    VectorOperations::Copy(data[i], other.data[i], size(), offset, 0);
+    FlatVector::SetSize(other.data[i], target_count);
+  }
+  other.count = optional_idx();
+}
+
+void DataChunk::Copy(DataChunk& other, const SelectionVector& sel,
+                     const idx_t source_count, const idx_t offset) const {
+  D_ASSERT(ColumnCount() == other.ColumnCount());
+  D_ASSERT(other.size() == 0);
+  D_ASSERT(source_count <= size());
+
+  const idx_t target_count = source_count - offset;
+  for (idx_t i = 0; i < ColumnCount(); i++) {
+    D_ASSERT(other.data[i].GetVectorType() == VectorType::FLAT_VECTOR);
+    VectorOperations::Copy(data[i], other.data[i], sel, source_count, offset,
+                           0);
+    FlatVector::SetSize(other.data[i], target_count);
+  }
+  other.count = optional_idx();
+}
+
+void DataChunk::Split(DataChunk& other, idx_t split_idx) {
+  D_ASSERT(other.size() == 0);
+  D_ASSERT(other.data.empty());
+  D_ASSERT(split_idx < data.size());
+  const idx_t num_cols = data.size();
+  for (idx_t col_idx = split_idx; col_idx < num_cols; col_idx++) {
+    other.data.push_back(std::move(data[col_idx]));
+    other.vector_caches.push_back(std::move(vector_caches[col_idx]));
+  }
+  for (idx_t col_idx = split_idx; col_idx < num_cols; col_idx++) {
+    data.pop_back();
+    vector_caches.pop_back();
+  }
+  count = other.count;
+}
+
+void DataChunk::Fuse(DataChunk& other) {
+  D_ASSERT(other.size() == size());
+  const idx_t num_cols = other.data.size();
+  for (idx_t col_idx = 0; col_idx < num_cols; ++col_idx) {
+    data.emplace_back(std::move(other.data[col_idx]));
+    vector_caches.emplace_back(std::move(other.vector_caches[col_idx]));
+  }
+  count = other.count;
+  other.Destroy();
+}
+
+void DataChunk::ReferenceColumns(const DataChunk& other,
+                                 const std::span<const column_t> column_ids) {
+  D_ASSERT(ColumnCount() == column_ids.size());
+  for (idx_t col_idx = 0; col_idx < ColumnCount(); col_idx++) {
+    D_ASSERT(column_ids[col_idx] < other.ColumnCount());
+    const auto& other_col = other.data[column_ids[col_idx]];
+    auto& this_col = data[col_idx];
+    D_ASSERT(other_col.GetType() == this_col.GetType());
+    this_col.Reference(other_col);
+  }
+  count = other.count;
+}
+
+void DataChunk::Append(const DataChunk& other, VectorAppendMode append_mode) {
+  Append(other, *FlatVector::IncrementalSelectionVector(), other.size(),
+         append_mode);
+}
+
+void DataChunk::Append(const DataChunk& other, const SelectionVector& sel,
+                       idx_t sel_count, VectorAppendMode append_mode) {
+  if (sel_count == 0) {
+    return;
+  }
+  if (ColumnCount() != other.ColumnCount()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Column counts of appending chunk doesn't match!"));
+  }
+  idx_t current_size = size();
+  for (idx_t i = 0; i < ColumnCount(); i++) {
+    // ensure data[i] has the chunk's current size so the append computes
+    // new_size = current + append_size
+    if (data[i].size() != current_size) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("DataChunk::Append size mismatch - child has count ",
+                data[i].size(), " but chunk has size ", current_size));
+    }
+    if (sel.IsSet()) {
+      data[i].Append(other.data[i], sel, sel_count, append_mode);
+    } else {
+      data[i].Append(other.data[i], other.size(), append_mode);
+    }
+  }
+  CheckCardinality(current_size + sel_count);
+  if (ColumnCount() == 0) {
+    // a column-less chunk has no child vectors to carry the cardinality -
+    // record it explicitly
+    count = current_size + sel_count;
+  } else {
+    count = optional_idx();
+  }
+}
+
+void DataChunk::Flatten() {
+  for (idx_t i = 0; i < ColumnCount(); i++) {
+    data[i].Flatten();
+  }
+}
+
+std::vector<LogicalType> DataChunk::GetTypes() const {
+  return {std::from_range, GetTypesView()};
+}
+
+std::string DataChunk::ToString() const {
+  return absl::StrCat(
+    "Chunk - [", ColumnCount(), " Columns]\n",
+    absl::StrJoin(data, "", [](std::string* out, const Vector& column) {
+      absl::StrAppend(out, "- ", column.ToString(), "\n");
+    }));
+}
+
+void DataChunk::Serialize(Serializer& serializer,
+                          bool compressed_serialization) const {
+  // write the count
+  auto row_count = size();
+  serializer.WriteProperty<sel_t>(100, "rows", NumericCast<sel_t>(row_count));
+
+  auto column_count = ColumnCount();
+
+  // write the types
+  serializer.WriteList(101, "types", column_count,
+                       [&](Serializer::List& list, idx_t i) {
+                         list.WriteElement(data[i].GetType());
+                       });
+
+  // write the data
+  serializer.WriteList(
+    102, "columns", column_count, [&](Serializer::List& list, idx_t i) {
+      list.WriteObject([&](Serializer& object) {
+        // Reference the vector to avoid potentially mutating it during
+        // serialization
+        Vector serialized_vector(data[i].GetType());
+        if (data[i].GetBufferRef()) {
+          serialized_vector.Reference(data[i]);
+        }
+        serialized_vector.Serialize(object, compressed_serialization);
+      });
+    });
+}
+
+void DataChunk::Deserialize(Deserializer& deserializer) {
+  // read and set the row count
+  auto row_count = deserializer.ReadProperty<sel_t>(100, "rows");
+
+  // read the types
+  std::vector<LogicalType> types;
+  deserializer.ReadList(101, "types", [&](Deserializer::List& list, idx_t i) {
+    auto type = list.ReadElement<LogicalType>();
+    types.push_back(type);
+  });
+
+  // initialize the data chunk
+  Initialize(Allocator::DefaultAllocator(), types,
+             std::max<idx_t>(row_count, STANDARD_VECTOR_SIZE));
+
+  // read the data
+  deserializer.ReadList(102, "columns", [&](Deserializer::List& list, idx_t i) {
+    list.ReadObject(
+      [&](Deserializer& object) { data[i].Deserialize(object, row_count); });
+  });
+  SetChildCardinality(row_count);
+}
+
+void DataChunk::Slice(const SelectionVector& sel_vector, idx_t count_p) {
+  SelCache merge_cache;
+  for (idx_t c = 0; c < ColumnCount(); c++) {
+    data[c].Slice(sel_vector, count_p, merge_cache);
+  }
+  count = count_p;
+}
+
+void DataChunk::Slice(const DataChunk& other, idx_t offset, idx_t end) {
+  if (end < offset) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("end is smaller than offset"));
+  }
+  for (idx_t c = 0; c < other.ColumnCount(); c++) {
+    data[c].Slice(other.data[c], offset, end);
+  }
+  count = end - offset;
+}
+
+void DataChunk::Slice(const DataChunk& other, const SelectionVector& sel,
+                      idx_t count_p, idx_t col_offset) {
+  D_ASSERT(other.ColumnCount() <= col_offset + ColumnCount());
+  SelCache merge_cache;
+  for (idx_t c = 0; c < other.ColumnCount(); c++) {
+    if (other.data[c].GetVectorType() == VectorType::DICTIONARY_VECTOR) {
+      // already a dictionary! merge the dictionaries
+      data[col_offset + c].Reference(other.data[c]);
+      data[col_offset + c].Slice(sel, count_p, merge_cache);
+    } else {
+      data[col_offset + c].Slice(other.data[c], sel, count_p);
+    }
+  }
+  count = count_p;
+}
+
+void DataChunk::Slice(idx_t offset, idx_t slice_count) {
+  D_ASSERT(offset + slice_count <= size());
+  if (offset == 0 && slice_count == size()) {
+    return;
+  }
+  SelectionVector sel(slice_count);
+  for (idx_t i = 0; i < slice_count; i++) {
+    sel.set_index(i, offset + i);
+  }
+  Slice(sel, slice_count);
+}
+
+std::unique_ptr<UnifiedVectorFormat[]> DataChunk::ToUnifiedFormat() {
+  auto unified_data = std::make_unique<UnifiedVectorFormat[]>(ColumnCount());
+  for (idx_t col_idx = 0; col_idx < ColumnCount(); col_idx++) {
+    data[col_idx].ToUnifiedFormat(unified_data[col_idx]);
+  }
+  return unified_data;
+}
+
+void DataChunk::Hash(Vector& result) {
+  VectorOperations::Hash(data, result, size());
+}
+
+void DataChunk::Verify() { VerifyInternal(DebugVerificationMode::DEFAULT); }
+
+void DataChunk::VerifyInternal(DebugVerificationMode mode) {
+#ifdef DEBUG
+  DUCKDB_DEBUG_VERIFY_GUARD();
+  if (mode == DebugVerificationMode::DEFAULT) {
+    mode = RuntimeOptions::global_verification_mode;
+  }
+  if (mode == DebugVerificationMode::NONE) {
+    return;
+  }
+  if (mode == DebugVerificationMode::VERIFY_VECTORS) {
+    // verify all vectors have the same size as the chunk
+    for (idx_t i = 0; i < ColumnCount(); i++) {
+      if (data[i].size() != size()) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("DataChunk::Verify - size mismatch: vector ", i, " (",
+                  data[i].GetType().ToString(), ") has size ", data[i].size(),
+                  " but chunk has size ", size()));
+      }
+    }
+    // verify internal consistency of the chunk
+    for (idx_t i = 0; i < ColumnCount(); i++) {
+      data[i].Verify();
+    }
+  }
+  if (mode == DebugVerificationMode::VERIFY_SERIALIZATION) {
+    if (!ColumnCount()) {
+      // don't try to round-trip dummy data chunks with no data
+      // e.g., these exist in queries like 'SELECT distinct(col0, col1) FROM
+      // tbl', where we have groups, but no payload so the payload will be such
+      // an empty data chunk
+      return;
+    }
+
+    // verify that we can round-trip chunk serialization
+    Allocator allocator;
+    MemoryStream mem_stream(allocator);
+
+    BinarySerializer serializer(mem_stream);
+
+    serializer.Begin();
+    Serialize(serializer);
+    serializer.End();
+
+    mem_stream.Rewind();
+
+    BinaryDeserializer deserializer(mem_stream);
+    DataChunk new_chunk;
+
+    deserializer.Begin();
+    new_chunk.Deserialize(deserializer);
+    deserializer.End();
+
+    if (size() != new_chunk.size()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Data Chunk Verification: Serialization size mismatch"));
+    }
+  }
+#endif
+}
+
+}  // namespace duckdb

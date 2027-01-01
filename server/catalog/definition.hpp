@@ -25,23 +25,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/enums/compression_type.hpp>
-#include <iresearch/common/enums/constraint_check_mode.hpp>
-#include <iresearch/common/enums/job_schedule_kind.hpp>
-#include <iresearch/common/enums/order_type.hpp>
-#include <iresearch/common/enums/trigger_type.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/interval.hpp>
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/index/column_info.hpp>
-#include <iresearch/parser/parsed_expression.hpp>
-#include <iresearch/parser/query_node.hpp>
-#include <iresearch/parser/reference.hpp>
-#include <iresearch/planner/routine_body.hpp>
-#include <iresearch/utils/derived.hpp>
-#include <iresearch/utils/dispatch.hpp>
-#include <iresearch/utils/system_compiler.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
@@ -50,11 +33,29 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/builtin_text.hpp"
-#include "catalog/kind.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/role_option.hpp"
+#include "iresearch/index/column_info.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/compression/type.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/meta/derived.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
+#include "server/catalog/builtin_text.hpp"
+#include "server/catalog/job_schedule_kind.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/rights/role_option.hpp"
+#include "server/catalog/trigger_type.hpp"
+#include "server/parser/constraint_check_mode.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/query_node.hpp"
+#include "server/parser/reference.hpp"
+#include "server/planner/routine_body.hpp"
 
 namespace sdb::search {
 
@@ -202,6 +203,11 @@ struct Column {
     Stored,
     Virtual,
   };
+  enum class Identity : uint8_t {
+    None,
+    ByDefault,
+    Always,
+  };
 
   bool IsGenerated() const noexcept {
     return content == Content::Stored || content == Content::Virtual;
@@ -213,6 +219,7 @@ struct Column {
   duckdb::LogicalType type;
   StoredExpression value;
   Content content = Content::Plain;
+  Identity identity = Identity::None;
   uint8_t compression_level = 0;
   duckdb::CompressionType compression =
     duckdb::CompressionType::COMPRESSION_AUTO;
@@ -232,6 +239,9 @@ struct Constraint {
   }
   bool IsDeferred() const noexcept {
     return check_mode == duckdb::ConstraintCheckMode::DEFERRED;
+  }
+  bool IsDeferrable() const noexcept {
+    return duckdb::IsDeferrable(check_mode);
   }
 
   Oid oid = 0;
@@ -321,11 +331,11 @@ struct IndexKey {
 
 struct IncludedColumn {
   Oid column = 0;
-  StoredExpression expression;
   duckdb::CompressionType compression =
     duckdb::CompressionType::COMPRESSION_AUTO;
   uint8_t compression_level = 0;
   irs::DistinctStats distinct = irs::DistinctStats::None;
+  StoredExpression expression;
 };
 
 struct IndexDefinition : Definition {
@@ -359,9 +369,9 @@ struct SequenceDefinition : Definition {
 
 struct DomainCheck {
   Oid oid = 0;
+  bool validated = true;
   std::string name;
   StoredExpression expression;
-  bool validated = true;
 };
 
 struct Domain {
@@ -467,10 +477,10 @@ struct JobDefinition : Definition {
   JobSchedule schedule;
   std::variant<std::string, Oid> work;
   Oid place = 0;
-  std::string search_path;
   bool suspended = false;
   bool quoted = false;
   bool integer_division = false;
+  std::string search_path;
 };
 
 template<typename... D>

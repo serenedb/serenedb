@@ -75,15 +75,15 @@ b70af505829c38bc
 	1	1.5	[1.5,null]
 	2	0.1	[0.1,null]
 	3	-0.0	[-0.0,null]
-	4	NaN	[NaN,null]
-	5	-Infinity	[-Infinity,null]
+	4	"NaN"	["NaN",null]
+	5	"-Infinity"	["-Infinity",null]
 	6	NULL	NULL
 8e8dd761ce81f580
 	v	a
 	DOUBLE	VARCHAR
 7c33a39b170acae8
 	v	a
-	DOUBLE	DOUBLE[]
+	JSON	JSON[]
 56dc26e186fe03a1
 	id	v	a
 	1	1.5	[1.5, NULL]
@@ -99,15 +99,15 @@ c8552961465e5a2f
 	2	0.1	[0.1,null]
 	3	-1e300	[-1e300,null]
 	4	5e-324	[5e-324,null]
-	5	Infinity	[Infinity,null]
-	6	NaN	[NaN,null]
+	5	"Infinity"	["Infinity",null]
+	6	"NaN"	["NaN",null]
 	7	NULL	NULL
 8c216a8d9aae508b
 	v	a
 	DOUBLE	VARCHAR
 618dda2b9a03add0
 	v	a
-	DOUBLE	DOUBLE[]
+	JSON	JSON[]
 acb5899b75adc215
 	id	v	a
 	1	1.5	[1.5, NULL]
@@ -132,7 +132,7 @@ eaca03e2eb7b51d2
 923483cf331f77a2
 	id	v	a
 	1	1234567.89	[1234567.89,null]
-	2	-1.0	[-1.0,null]
+	2	-1.00	[-1.00,null]
 	3	NULL	NULL
 395038ecf9d56b8b
 	v	a
@@ -176,12 +176,12 @@ d5b88ca58fcd0545
 	id	v	a
 	1	a,b	['a,b', NULL]
 	2	a"b	['a"b', NULL]
-	3	a\\b	[a\\b, NULL]
+	3	a\\b	['a\\\\b', NULL]
 	4	(empty)	['', NULL]
 	5	NULL	['NULL', NULL]
-	6	\\N	[\\N, NULL]
+	6	\\N	['\\\\N', NULL]
 	7	a\tb	[a\tb, NULL]
-	8	\\.	[\\., NULL]
+	8	\\.	['\\\\.', NULL]
 	9	NULL	NULL
 055dc5f0e69c5d4c
 	id	v	a
@@ -209,12 +209,12 @@ e8363932c65c0672
 	id	v	a	same
 	1	a,b	['a,b', NULL]	t
 	2	a"b	['a"b', NULL]	t
-	3	a\\b	[a\\b, NULL]	t
+	3	a\\b	['a\\\\b', NULL]	t
 	4	NULL	['', NULL]	f
 	5	NULL	['NULL', NULL]	t
-	6	\\N	[\\N, NULL]	t
+	6	\\N	['\\\\N', NULL]	t
 	7	a\tb	[a\tb, NULL]	t
-	8	\\.	[\\., NULL]	t
+	8	\\.	['\\\\.', NULL]	t
 	9	NULL	NULL	t
 f70663f7cad298ed
 	v	a
@@ -302,10 +302,10 @@ d57e068266df5bb8
 	VARCHAR	VARCHAR[]
 d5f701400b101276
 	id	v	a
-	1	\\x0102	[\\x0102, NULL]
-	2	\\x	[\\x, NULL]
-	3	\\x612062	[\\x612062, NULL]
-	4	\\x5c27ff	[\\x5c27ff, NULL]
+	1	\\x0102	['\\\\x0102', NULL]
+	2	\\x	['\\\\x', NULL]
+	3	\\x612062	['\\\\x612062', NULL]
+	4	\\x5c27ff	['\\\\x5c27ff', NULL]
 	5	NULL	NULL
 9e95dde92e54952a
 	id	v	a
@@ -1533,7 +1533,7 @@ e1b99b9448fbbac7
 d39f4dc28b267c86
 	id	v	a
 	1	42	[42, NULL]
-	2	a,b	[a,b, NULL]
+	2	a,b	['a,b', NULL]
 	3	NULL	NULL
 4004a0f0f119a08c
 	id	v	a
@@ -1548,12 +1548,12 @@ ba02c964984800d6
 c33ad076f2640a83
 	id	a	same
 	1	[42, NULL]	f
-	2	[a, b, NULL]	f
+	2	['a,b', NULL]	f
 	3	NULL	t
 0331b9b3354ceb6c
 	id	v	a	same
 	1	42	[42, NULL]	f
-	2	a,b	[a, b, NULL]	f
+	2	a,b	['a,b', NULL]	f
 	3	NULL	NULL	f
 060a9c9fbd42506b
 	v	a

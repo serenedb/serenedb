@@ -18,25 +18,25 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/version.hpp"
+#include "server/catalog/version.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <atomic>
 #include <functional>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/sort_unique.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
 #include <ranges>
 #include <utility>
 #include <variant>
 
-#include "catalog/builtin.hpp"
-#include "catalog/definition.hpp"
-#include "catalog/names.hpp"
-#include "catalog/references.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/builtin.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/definition/references.hpp"
+#include "server/catalog/names.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -309,11 +309,6 @@ Oid CatalogVersion::SchemaOf(const Object& object) const noexcept {
   }
 }
 
-std::shared_ptr<CatalogVersion> CatalogVersion::With(
-  std::span<const Operation> operations) const {
-  return Changed(LastOf(operations));
-}
-
 void CatalogVersion::SetRunning(const ObjectPtr& object) {
   SDB_ASSERT(Find(object->header.oid)->definition == object->definition);
   _objects.Put(object->header.oid, object);
@@ -354,8 +349,8 @@ std::vector<CatalogVersion::Change> CatalogVersion::LastOf(
   }
   absl::c_stable_sort(
     changes, [](const Change& a, const Change& b) { return a.oid < b.oid; });
-  const auto earlier = std::ranges::unique(changes, {}, &Change::oid);
-  changes.erase(earlier.begin(), earlier.end());
+  irs::containers::Unique(
+    changes, [](const Change& a, const Change& b) { return a.oid == b.oid; });
   return changes;
 }
 

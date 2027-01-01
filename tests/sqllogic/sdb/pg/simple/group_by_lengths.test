@@ -1,0 +1,551 @@
+control substitution on
+
+
+# Groups of a column whose rows come as entries of a dictionary, as one value or in runs, against the same groups
+# computed row by row: repeat('', n) makes the lengths depend on another column.
+statement ok
+CREATE TABLE gbl (
+  id BIGINT PRIMARY KEY,
+  n INTEGER,
+  d TEXT USING COMPRESSION dict_fsst,
+  c TEXT,
+  r TEXT USING COMPRESSION dict_fsst,
+  k TEXT USING COMPRESSION dict_fsst NOT NULL
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO gbl
+SELECT i, (i * 7919) % 1000,
+       CASE WHEN i % 11 <> 0 THEN repeat('é', ((i * 48271) % 37)::INT) || ((i * 48271) % 500) END,
+       CASE WHEN i < 150000 THEN 'same' END,
+       CASE WHEN i // 5000 % 7 <> 0 THEN repeat('x', (i // 5000 % 29)::INT) END,
+       repeat('k', (1 + i % 40)::INT)
+FROM range(300000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gbl;
+
+
+# A developer build compresses the columns of every aggregate: the plan is pinned without it.
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+query
+EXPLAIN (FORMAT compact) SELECT octet_length(d) AS bytes, count(*) AS rows FROM gbl GROUP BY 1;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=150000) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=300000) Table: gbl; Projections: octet_length(d)
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+query
+WITH entries AS (SELECT octet_length(d) AS l, count(*) AS c FROM gbl GROUP BY 1),
+     rows AS (SELECT octet_length(d || repeat('', n)) AS l, count(*) AS c FROM gbl GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+76	0
+
+
+query
+WITH entries AS (SELECT length(d) AS l, count(*) AS c, sum(n) AS s, avg(n) AS a, min(n) AS lo, max(id) AS hi FROM gbl GROUP BY 1),
+     rows AS (SELECT length(d || repeat('', n)) AS l, count(*) AS c, sum(n) AS s, avg(n) AS a, min(n) AS lo, max(id) AS hi FROM gbl GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+40	0
+
+
+query
+WITH entries AS (SELECT length(d) AS l, count(*) FILTER (WHERE n % 2 = 0) AS even, sum(n) AS s, string_agg(DISTINCT (n % 3)::TEXT, ',' ORDER BY (n % 3)::TEXT) AS thirds FROM gbl GROUP BY 1),
+     rows AS (SELECT length(d || repeat('', n)) AS l, count(*) FILTER (WHERE n % 2 = 0) AS even, sum(n) AS s, string_agg(DISTINCT (n % 3)::TEXT, ',' ORDER BY (n % 3)::TEXT) AS thirds FROM gbl GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+40	0
+
+
+query
+WITH entries AS (SELECT octet_length(d) AS l, count(*) AS c, sum(n) AS s FROM gbl WHERE n % 100 = 7 GROUP BY 1),
+     rows AS (SELECT octet_length(d || repeat('', n)) AS l, count(*) AS c, sum(n) AS s FROM gbl WHERE n % 100 = 7 GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+75	0
+
+
+query
+SELECT length(c) AS characters, count(*) AS rows, sum(n) AS s, count(*) FILTER (WHERE n < 10) AS few, min(id) AS lo, max(id) AS hi
+FROM gbl GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+characters	rows	s	few	lo	hi
+4	150000	74925000	1500	0	149999
+NULL	150000	74925000	1500	150000	299999
+
+
+query
+SELECT octet_length(c) AS bytes, count(*) AS rows FROM gbl GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+bytes	rows
+4	150000
+NULL	150000
+
+
+query
+WITH entries AS (SELECT length(r) AS l, count(*) AS c, sum(n) AS s, avg(n) AS a, count(*) FILTER (WHERE n < 10) AS few FROM gbl GROUP BY 1),
+     rows AS (SELECT length(r || repeat('', n)) AS l, count(*) AS c, sum(n) AS s, avg(n) AS a, count(*) FILTER (WHERE n < 10) AS few FROM gbl GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+30	0
+
+
+query
+WITH entries AS (SELECT length(r) AS l, octet_length(c) AS b, count(*) AS c, sum(n) AS s FROM gbl GROUP BY 1, 2),
+     rows AS (SELECT length(r || repeat('', n)) AS l, octet_length(c || repeat('', n)) AS b, count(*) AS c, sum(n) AS s FROM gbl GROUP BY 1, 2)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+52	0
+
+
+query
+SELECT count(DISTINCT length(d)) AS characters, count(DISTINCT octet_length(d)) AS bytes, count(DISTINCT length(c)) AS same, count(DISTINCT length(r)) AS runs FROM gbl;
+----
+characters	bytes	same	runs
+39	75	1	29
+
+
+# groups of the strings themselves: a new entry of the dictionary also arrives in the middle of a chunk
+query
+WITH entries AS (SELECT r AS g, count(*) AS c, sum(n) AS s, avg(n) AS a FROM gbl GROUP BY 1),
+     rows AS (SELECT r || repeat('', n) AS g, count(*) AS c, sum(n) AS s, avg(n) AS a FROM gbl GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+30	0
+
+
+query
+WITH entries AS (SELECT r AS g, left(r, 2) AS h, count(*) AS c, sum(n) AS s FROM gbl GROUP BY 1, 2),
+     rows AS (SELECT r || repeat('', n) AS g, left(r, 2) || repeat('', n) AS h, count(*) AS c, sum(n) AS s FROM gbl GROUP BY 1, 2)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+30	0
+
+
+# one group for a whole chunk: with aggregates that take all its rows at once, and mixed with others
+query
+WITH entries AS (SELECT c AS k0, count(*) AS c, sum(n) AS s, avg(n) AS a, sum(n::DOUBLE / 8) AS e FROM gbl GROUP BY 1),
+     rows AS (SELECT c || repeat('', n) AS k0, count(*) AS c, sum(n) AS s, avg(n) AS a, sum(n::DOUBLE / 8) AS e FROM gbl GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+2	0
+
+
+query
+WITH entries AS (SELECT c AS k0, count(*) AS c, sum(n) AS s, count(*) FILTER (WHERE n < 10) AS few, min(d) AS lo, string_agg(DISTINCT (n % 3)::TEXT, ',' ORDER BY (n % 3)::TEXT) AS thirds FROM gbl GROUP BY 1),
+     rows AS (SELECT c || repeat('', n) AS k0, count(*) AS c, sum(n) AS s, count(*) FILTER (WHERE n < 10) AS few, min(d) AS lo, string_agg(DISTINCT (n % 3)::TEXT, ',' ORDER BY (n % 3)::TEXT) AS thirds FROM gbl GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+2	0
+
+
+query
+WITH entries AS (SELECT c AS k0, count(*) AS c FROM gbl GROUP BY 1),
+     rows AS (SELECT c || repeat('', n) AS k0, count(*) AS c FROM gbl GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+2	0
+
+
+# lttb and variant_group_object pack all rows of a chunk first, so they need its number of rows: one group for a
+# whole chunk, groups in runs, and both with another aggregate
+query
+SELECT g, variant_group_object(k, v::VARIANT)::TEXT AS object, len(lttb(v, v, 100)) AS points, sum(v) AS s
+FROM (SELECT 'a' AS g, 'k' || i AS k, i AS v FROM range(3) t(i) UNION ALL SELECT 'b', 'q' || i, i FROM range(2) t(i))
+GROUP BY g ORDER BY g;
+----
+g	object	points	s
+a	{'k0': 0, 'k1': 1, 'k2': 2}	3	3
+b	{'q0': 0, 'q1': 1}	2	1
+
+
+query
+SELECT c, len(lttb(id, n, 1000000)) AS points, count(*) AS rows, sum(n) AS s FROM gbl GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+c	points	rows	s
+same	150000	150000	74925000
+NULL	150000	150000	74925000
+
+
+query
+SELECT length(c) AS l, len(lttb(id, n, 1000000)) AS points, sum(n) AS s FROM gbl GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+l	points	s
+4	150000	74925000
+NULL	150000	74925000
+
+
+query
+SELECT g, len(variant_group_object(k, v::VARIANT)::TEXT) AS characters, len(lttb(v, v, 1000)) AS points
+FROM (SELECT i // 700 AS g, 'k' || i % 700 AS k, i AS v FROM range(2100) t(i)) GROUP BY g ORDER BY g;
+----
+g	characters	points
+0	8880	700
+1	9390	700
+2	9690	700
+
+
+# a dictionary holds lengths that the filter above has already excluded from the range of the groups
+query
+SELECT min(l) AS shortest, max(l) AS longest, count(*) AS groups
+FROM (SELECT l, count(*) FROM (SELECT length(k) AS l FROM gbl LIMIT 200000) WHERE l > 30 GROUP BY 1);
+----
+shortest	longest	groups
+31	40	10
+
+
+query
+SELECT min(l) > 20 AS above, count(*) > 0 AS some
+FROM (SELECT l, count(*) FROM (SELECT length(r) AS l FROM gbl LIMIT 280000) WHERE l > 20 GROUP BY 1);
+----
+above	some
+t	t
+
+
+# two scans feed one table of groups, each with dictionaries of its own
+query
+WITH entries AS (SELECT l, count(*) AS c, sum(n) AS s FROM (SELECT length(d) AS l, n FROM gbl UNION ALL SELECT octet_length(d) AS l, n FROM gbl) GROUP BY 1),
+     rows AS (SELECT l, count(*) AS c, sum(n) AS s FROM (SELECT length(d || repeat('', n)) AS l, n FROM gbl UNION ALL SELECT octet_length(d || repeat('', n)) AS l, n FROM gbl) GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+76	0
+
+
+statement ok
+DROP TABLE gbl;
+
+
+# statistics keep the first 12 bytes of a string: nothing is known about a slice behind them
+statement ok
+CREATE TABLE gbl_urls (c TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO gbl_urls SELECT 'https://www.' || chr((97 + i % 26)::INT) || 'site.org/' || i FROM range(20000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gbl_urls;
+
+
+query
+SELECT count(*) AS groups, sum(n) AS rows, min(s) AS lo, max(s) AS hi
+FROM (SELECT substring(c, 13, 1) AS s, count(*) AS n FROM gbl_urls GROUP BY 1);
+----
+groups	rows	lo	hi
+26	20000	a	z
+
+
+query
+SELECT count(*) AS groups, sum(n) AS rows, min(s) AS lo, max(s) AS hi
+FROM (SELECT substring(c, 12, 1) AS s, count(*) AS n FROM gbl_urls GROUP BY 1);
+----
+groups	rows	lo	hi
+1	20000	.	.
+
+
+statement ok
+DROP TABLE gbl_urls;
+
+
+# an aggregate fails over a chunk with one group: the states of every group are freed, each once
+statement ok
+CREATE TABLE gbl_one (g TEXT, n BIGINT, bit INT) WITH (compaction_interval = 0, row_group_size = 10240);
+
+
+statement ok
+INSERT INTO gbl_one SELECT 'group ' || i // 10240, i, CASE WHEN i < 300000 THEN 1 ELSE 99 END FROM range(307200) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gbl_one;
+
+
+statement ok
+SET threads = 1;
+
+
+query error
+SELECT g, approx_top_k(n, 2), mode(n), histogram(n % 10), median(n), bitstring_agg(bit, 0, 10) FROM gbl_one GROUP BY g;
+----
+db error: ERROR: Value 99 is outside of provided min and max range (0 <-> 10)
+
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE len(top) = 2 AND cardinality(digits) = 10 AND middle = first + 5119.5) AS right
+FROM (SELECT approx_top_k(n, 2) AS top, histogram(n % 10) AS digits, median(n) AS middle, min(n) AS first FROM gbl_one GROUP BY g);
+----
+groups	right
+30	30
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+DROP TABLE gbl_one;
+
+
+# a Parquet file that states a minimum above its smallest value: a group outside the range is an error, for a run of rows too
+statement ok
+COPY (SELECT 1000 + (i // 256 + 6) % 8 AS v, i AS n FROM range(16384) t(i) ORDER BY i) TO '${__TEST_DIR__}/gbl_stats.parquet' (FORMAT parquet, COMPRESSION uncompressed, DICTIONARY_SIZE_LIMIT 1);
+
+
+statement ok
+COPY (SELECT from_hex(left(h, length(h)::INT - 1600) || replace(right(h, 1600), 'E803000000000000', 'ED03000000000000')) FROM (SELECT hex(content) AS h FROM read_blob('${__TEST_DIR__}/gbl_stats.parquet')))
+TO '${__TEST_DIR__}/gbl_wrong_stats.parquet' (FORMAT blob);
+
+
+query
+SELECT file_name LIKE '%wrong%' AS wrong, stats_min, stats_max FROM parquet_metadata('${__TEST_DIR__}/gbl_*stats.parquet') WHERE path_in_schema = 'v' ORDER BY 1;
+----
+wrong	stats_min	stats_max
+f	1000	1007
+t	1005	1007
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+query error
+SELECT v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 4. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+query error
+SELECT v, count(*) FILTER (WHERE n > 5), max(n) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 4. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+query error
+SELECT v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' WHERE n % 100 = 3 GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 4. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+query
+SELECT v, count(*) AS rows, sum(n) AS total FROM '${__TEST_DIR__}/gbl_stats.parquet' GROUP BY v ORDER BY v LIMIT 3;
+----
+v	rows	total
+1000	2048	15989760
+1001	2048	16514048
+1002	2048	17038336
+
+
+# the value right below the stated minimum has the number of the NULL group
+query error
+SELECT v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' WHERE n BETWEEN 1536 AND 1791 GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551615 exceeded total groups 4. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+# the same column as entries of a dictionary
+statement ok
+COPY (SELECT 1000 + (i // 256 + 6) % 8 AS v, i AS n FROM range(16384) t(i) ORDER BY i) TO '${__TEST_DIR__}/gbl_dict.parquet' (FORMAT parquet, COMPRESSION uncompressed);
+
+
+statement ok
+COPY (SELECT from_hex(left(h, length(h)::INT - 1600) || replace(right(h, 1600), 'E803000000000000', 'ED03000000000000')) FROM (SELECT hex(content) AS h FROM read_blob('${__TEST_DIR__}/gbl_dict.parquet')))
+TO '${__TEST_DIR__}/gbl_dict_wrong_stats.parquet' (FORMAT blob);
+
+
+query error
+SELECT v, count(*) FROM '${__TEST_DIR__}/gbl_dict_wrong_stats.parquet' GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 4. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+query error
+SELECT v, count(*) FROM '${__TEST_DIR__}/gbl_dict_wrong_stats.parquet' WHERE n BETWEEN 1536 AND 1791 GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551615 exceeded total groups 4. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+# a stated maximum below the largest value: a value 2^32 above the minimum, and one that would be carried into the group column before it
+statement ok
+COPY (SELECT CASE WHEN i // 256 % 8 = 3 THEN 4294968296 ELSE 1000 + i // 256 % 8 END AS v, i AS n FROM range(16384) t(i) ORDER BY i) TO '${__TEST_DIR__}/gbl_high.parquet' (FORMAT parquet, COMPRESSION uncompressed, DICTIONARY_SIZE_LIMIT 1);
+
+
+statement ok
+COPY (SELECT from_hex(left(h, length(h)::INT - 1600) || replace(right(h, 1600), 'E803000001000000', 'EE03000000000000')) FROM (SELECT hex(content) AS h FROM read_blob('${__TEST_DIR__}/gbl_high.parquet')))
+TO '${__TEST_DIR__}/gbl_high_wrong_stats.parquet' (FORMAT blob);
+
+
+query
+SELECT stats_min, stats_max FROM parquet_metadata('${__TEST_DIR__}/gbl_high_wrong_stats.parquet') WHERE path_in_schema = 'v';
+----
+stats_min	stats_max
+1000	1006
+
+
+query error
+SELECT v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_high_wrong_stats.parquet' GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 4294967297 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+query error
+SELECT v, count(*), sum(n), arg_max(n, n) FROM '${__TEST_DIR__}/gbl_high_wrong_stats.parquet' GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 4294967297 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+statement ok
+COPY (SELECT from_hex(left(h, length(h)::INT - 1600) || replace(right(h, 1600), 'EF03000000000000', 'EB03000000000000')) FROM (SELECT hex(content) AS h FROM read_blob('${__TEST_DIR__}/gbl_stats.parquet')))
+TO '${__TEST_DIR__}/gbl_low_max.parquet' (FORMAT blob);
+
+
+query error
+SELECT (n % 2)::BOOLEAN::TINYINT AS odd, v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_low_max.parquet' GROUP BY 1, 2;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 8 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+statement ok
+RESET threads;
+
+
+# the groups of a small range of integers are visited 64 at a time: first and last ones of 64, fewer than 64, more than a chunk holds
+statement ok
+CREATE TABLE gbl_sparse AS SELECT unnest(ARRAY[0, 1, 62, 63, 64, 126, 127, 128, 2047, 2048, 4000]) AS n;
+
+
+query
+SELECT n, count(*) AS c, sum(n) AS s FROM gbl_sparse GROUP BY n ORDER BY n;
+----
+n	c	s
+0	1	0
+1	1	1
+62	1	62
+63	1	63
+64	1	64
+126	1	126
+127	1	127
+128	1	128
+2047	1	2047
+2048	1	2048
+4000	1	4000
+
+
+statement ok
+CREATE TABLE gbl_groups AS SELECT (i % 3)::INT AS few, (i * 7919 % 5003)::INT AS many, i AS m FROM range(300000) t(i);
+
+
+query
+SELECT few, count(*) AS c, sum(m) AS s FROM gbl_groups GROUP BY few ORDER BY few;
+----
+few	c	s
+0	100000	14999850000
+1	100000	14999950000
+2	100000	15000050000
+
+
+query
+SELECT count(*) AS groups, sum(many) AS keys, sum(c) AS rows, sum(s) AS total
+FROM (SELECT many, count(*) AS c, sum(m) AS s FROM gbl_groups GROUP BY many);
+----
+groups	keys	rows	total
+5003	12512503	300000	44999850000
+
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+query
+EXPLAIN (FORMAT compact) SELECT many, count(*) AS c, sum(m) AS s FROM gbl_groups GROUP BY many;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=5003) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1)
+  IRESEARCH_SCAN (est=300000) Table: gbl_groups; Projections: many, m
+
+
+# keys that don't fit a signed number, in a table without compressed keys
+statement ok
+CREATE TABLE gbl_unsigned AS SELECT 18446744073709551610::UBIGINT + (i % 5)::UBIGINT AS n FROM range(1000) t(i);
+
+
+query
+SELECT n, count(*) AS c FROM gbl_unsigned GROUP BY n ORDER BY n;
+----
+n	c
+18446744073709551610	200
+18446744073709551611	200
+18446744073709551612	200
+18446744073709551613	200
+18446744073709551614	200
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+# the last rows of a chunk are compared together with the ones before them: chunks of 65 to 200 rows with a border among the last 64, keys of every width, text, NULLs before the border and behind it
+loop n 65 201
+
+
+query
+WITH rows AS (SELECT i >= ${n} - 1 - (${n} * 38 + 2) % 64 AS after FROM range(${n}) r(i)), groups(type, key, c) AS (SELECT 0, after::TINYINT, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 1, after::SMALLINT, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 2, after::INT, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 3, after::BIGINT, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 4, after::HUGEINT, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 5, key::INT, c FROM (SELECT after::INT::TEXT AS key, count(*) AS c FROM rows GROUP BY 1) t UNION ALL SELECT 6, CASE WHEN after THEN 1 END, count(*) FROM rows GROUP BY 2 UNION ALL SELECT 7, NULLIF(after::INT + 5, 6), count(*) FROM rows GROUP BY 2) SELECT count(*) AS groups, count(*) FILTER (WHERE c <> CASE WHEN key = 1 OR (type = 7 AND key IS NULL) THEN 1 + (${n} * 38 + 2) % 64 ELSE ${n} - 1 - (${n} * 38 + 2) % 64 END) AS wrong FROM groups;
+----
+groups	wrong
+16	0
+
+
+endloop

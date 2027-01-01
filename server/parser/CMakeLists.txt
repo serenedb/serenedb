@@ -1,0 +1,170 @@
+target_sources(sereneserver PRIVATE sql_utils.cpp tree_delete.cpp)
+
+sdb_unity_sources(
+    sereneserver
+    parser
+    base_expression.cpp
+    expression_depth_check.cpp
+    expression_util.cpp
+    keyword_helper.cpp
+    keyword_reference.cpp
+    literal.cpp
+    parsed_expression.cpp
+    parsed_expression_iterator.cpp
+    parser.cpp
+    qualified_name.cpp
+    query_node.cpp
+    result_modifier.cpp
+    role_spec.cpp
+    statement_type.cpp
+    tableref.cpp
+    text_form.cpp
+    token_iterator.cpp
+    unbound_type.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    parser_expression
+    expression/array_operator.cpp
+    expression/cast.cpp
+    expression/collate.cpp
+    expression/columnref.cpp
+    expression/comparison.cpp
+    expression/conjunction.cpp
+    expression/constant.cpp
+    expression/constant_from_value.cpp
+    expression/function.cpp
+    expression/lambda.cpp
+    expression/lambdaref.cpp
+    expression/operator.cpp
+    expression/pattern.cpp
+    expression/star.cpp
+    expression/subquery.cpp
+    expression/type.cpp
+    expression/window.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    parser_parsed_data
+    info/alter.cpp
+    info/attach.cpp
+    info/copy.cpp
+    info/create.cpp
+    info/create_function.cpp
+    info/drop.cpp
+    info/object_name.cpp
+    info/pragma.cpp
+    info/sample_options.cpp
+    info/transaction.cpp
+    info/vacuum.cpp
+    info/write.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    parser_peg
+    peg/autocomplete.cpp
+    peg/compiled_grammar.cpp
+    peg/keywords/grammar_literal_table.cpp
+    peg/keywords/keywords.cpp
+    peg/match_program.cpp
+    peg/match_program_builder.cpp
+    peg/matcher/factory.cpp
+    peg/matcher/matcher.cpp
+    peg/matcher/operator.cpp
+    peg/packrat.cpp
+    peg/parsed_grammar.cpp
+    peg/parser.cpp
+    peg/sql_formatter.cpp
+    peg/tokenizer/highlight.cpp
+    peg/tokenizer/parser.cpp
+    peg/tokenizer/tokenizer.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    parser_peg_transformer
+    ${CMAKE_BINARY_DIR}/server/parser/peg/transformer/generated.cpp
+    peg/transformer/alter.cpp
+    peg/transformer/attach.cpp
+    peg/transformer/call.cpp
+    peg/transformer/comment.cpp
+    peg/transformer/common.cpp
+    peg/transformer/copy.cpp
+    peg/transformer/create_index.cpp
+    peg/transformer/create_job.cpp
+    peg/transformer/create_macro.cpp
+    peg/transformer/create_place.cpp
+    peg/transformer/create_secret.cpp
+    peg/transformer/create_sequence.cpp
+    peg/transformer/create_subscription.cpp
+    peg/transformer/create_table.cpp
+    peg/transformer/create_trigger.cpp
+    peg/transformer/create_type.cpp
+    peg/transformer/create_view.cpp
+    peg/transformer/cursor.cpp
+    peg/transformer/deallocate.cpp
+    peg/transformer/delete.cpp
+    peg/transformer/describe.cpp
+    peg/transformer/drop.cpp
+    peg/transformer/execute.cpp
+    peg/transformer/explain.cpp
+    peg/transformer/expression.cpp
+    peg/transformer/factory.cpp
+    peg/transformer/generic_copy_option.cpp
+    peg/transformer/insert.cpp
+    peg/transformer/lock.cpp
+    peg/transformer/match_recognize.cpp
+    peg/transformer/merge_into.cpp
+    peg/transformer/notify.cpp
+    peg/transformer/pivot.cpp
+    peg/transformer/pragma.cpp
+    peg/transformer/prepare.cpp
+    peg/transformer/rbac.cpp
+    peg/transformer/select.cpp
+    peg/transformer/set.cpp
+    peg/transformer/transaction.cpp
+    peg/transformer/transformer.cpp
+    peg/transformer/update.cpp
+    peg/transformer/vacuum.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    parser_query_node
+    query_node/copy.cpp
+    query_node/delete.cpp
+    query_node/insert.cpp
+    query_node/merge.cpp
+    query_node/recursive_cte.cpp
+    query_node/select.cpp
+    query_node/set_operation.cpp
+    query_node/update.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    parser_statement
+    statement/execute.cpp
+    statement/explain.cpp
+    statement/prepare.cpp
+    statement/set.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    parser_tableref
+    tableref/at_clause.cpp
+    tableref/base_table.cpp
+    tableref/bound_ref_wrapper.cpp
+    tableref/column_data.cpp
+    tableref/expression_list.cpp
+    tableref/join.cpp
+    tableref/match_recognize.cpp
+    tableref/pivot.cpp
+    tableref/show.cpp
+    tableref/subquery.cpp
+    tableref/table_function.cpp
+)

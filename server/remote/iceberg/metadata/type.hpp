@@ -1,0 +1,35 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/functional/function_ref.h>
+
+#include <string_view>
+
+#include "iresearch/utils/json/document.hpp"
+#include "server/remote/iceberg/rest/primitive_type_value.hpp"
+#include "server/remote/iceberg/rest/type.hpp"
+
+namespace duckdb {
+
+class IcebergTypeHelper {
+ public:
+  static std::string LogicalTypeToIcebergType(const LogicalType& type);
+  static LogicalType IcebergTypeToLogicalType(std::string_view name);
+  //! The lowest format version whose spec allows this type, including any
+  //! nested types
+  static int32_t MinimumFormatVersion(const LogicalType& type);
+  static rest_api_objects::PrimitiveTypeValue PrimitiveTypeFromValue(
+    const Value& val);
+};
+
+}  // namespace duckdb

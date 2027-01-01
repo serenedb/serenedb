@@ -44,14 +44,12 @@ mode unskip
 statement ok
 CALL dbgen(sf=1)
 
-# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
 query
 select sum(l_orderkey::bignum)::TEXT as l_orderkey from lineitem
 ----
 l_orderkey
 18005322964949
 
-# as above
 query
 select sum((select sum(l_orderkey::bignum) from lineitem))::TEXT from lineitem;
 ----

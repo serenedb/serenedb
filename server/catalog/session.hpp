@@ -23,17 +23,17 @@
 #include <absl/cleanup/cleanup.h>
 
 #include <cstdint>
-#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <optional>
 
-#include "catalog/login.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/search_path.hpp"
-#include "catalog/sequence.hpp"
-#include "catalog/transaction.hpp"
-#include "catalog/transactions.hpp"
-#include "catalog/version.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "server/catalog/login.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/search_path.hpp"
+#include "server/catalog/sequence.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/catalog/version.hpp"
 
 namespace sdb::catalog {
 
@@ -114,10 +114,10 @@ class Session final {
     return static_cast<bool>(_transaction);
   }
   Transaction& Active() noexcept { return *_transaction; }
-  Transaction& Begin(duckdb::ClientContext& context, Isolation isolation,
-                     bool read_only);
+  Transaction& Begin(Isolation isolation, bool read_only);
   void Commit(duckdb::ClientContext& context);
   void Rollback(duckdb::ClientContext& context) noexcept;
+  void Chain();
 
   bool Aborted() const noexcept { return _aborted; }
   void Abort(duckdb::ClientContext& context) noexcept;
@@ -136,7 +136,6 @@ class Session final {
   Oid _chosen_role = 0;
   uint64_t _settings = 0;
   Oid _next_oid = 0;
-  bool _has_context = false;
   bool _auto_commit = true;
   bool _implicit = false;
   bool _continues = false;
@@ -145,6 +144,7 @@ class Session final {
   std::shared_ptr<SessionObjects> _objects;
   SequenceCache _sequences;
   std::optional<Transaction> _transaction;
+  TransactionModes _ended;
 };
 
 }  // namespace sdb::catalog

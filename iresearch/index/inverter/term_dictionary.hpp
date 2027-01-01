@@ -20,20 +20,21 @@
 
 #pragma once
 
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
 #include <span>
 
-#include "iresearch/analysis/text/term_view.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/noncopyable.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/meta/noncopyable.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/string/term_view.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 namespace irs {
 
@@ -68,16 +69,18 @@ class TermDictionary : util::Noncopyable {
     SDB_ASSERT(n <= kBatch);
     SDB_ASSERT(n <= out_ids.size());
 
-    uint32_t hashes[kBatch];
-    for (size_t i = 0; i < n; ++i) {
-      hashes[i] = TermHash(terms[i]);
-    }
+    duckdb::hash_t hashes[kBatch];
+    duckdb::VectorOperations::Hash(duckdb::PhysicalType::VARCHAR,
+                                   duckdb::const_data_ptr_cast(terms.data()), n,
+                                   hashes);
+    const auto hashed = [&](size_t i) IRS_FORCE_INLINE {
+      return HashedTerm{terms[i], static_cast<uint32_t>(hashes[i])};
+    };
     for (size_t i = 0; i < n; ++i) [[likely]] {
       if (i + kPrefetchAhead < n) {
-        _map.prefetch(
-          HashedTerm{terms[i + kPrefetchAhead], hashes[i + kPrefetchAhead]});
+        _map.prefetch(hashed(i + kPrefetchAhead));
       }
-      out_ids[i] = InsertHashed({terms[i], hashes[i]});
+      out_ids[i] = InsertHashed(hashed(i));
     }
   }
 
@@ -123,12 +126,7 @@ class TermDictionary : util::Noncopyable {
   }
 
   static uint32_t TermHash(const duckdb::string_t& term) noexcept {
-    if (term.GetSize() <= duckdb::string_t::INLINE_LENGTH) [[likely]] {
-      __uint128_t v;
-      std::memcpy(&v, &term, sizeof v);
-      return static_cast<uint32_t>(absl::HashOf(v));
-    }
-    return static_cast<uint32_t>(absl::Hash<bytes_view>{}(term.AsBytesView()));
+    return static_cast<uint32_t>(absl::StableHash(term));
   }
 
   IRS_FORCE_INLINE uint32_t InsertHashed(const HashedTerm& key) {

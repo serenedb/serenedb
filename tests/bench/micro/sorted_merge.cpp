@@ -28,33 +28,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/common/enums/order_type.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/common/sorting/presorted_merge.hpp>
-#include <iresearch/common/sorting/sort.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/execution/execution_context.hpp>
-#include <iresearch/formats/column/col_writer.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/merge/key_merge.hpp>
-#include <iresearch/index/merge/merge_executor.hpp>
-#include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/index/merge/sort_spec.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/main/query_result_stream.hpp>
-#include <iresearch/parallel/interrupt.hpp>
-#include <iresearch/parallel/thread_context.hpp>
-#include <iresearch/planner/bound_result_modifier.hpp>
-#include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/utils/enum_name.hpp>
 #include <limits>
 #include <map>
 #include <memory>
@@ -65,9 +38,36 @@
 #include <thread>
 #include <vector>
 
-#include "index/merge/support/parallel_merge.hpp"
-#include "index_dir.hpp"
-#include "insert_field.hpp"
+#include "iresearch/analysis/tokenizers/keyword.hpp"
+#include "iresearch/formats/column/columns_writer.hpp"
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/index/merge/key_merge.hpp"
+#include "iresearch/index/merge/plan.hpp"
+#include "iresearch/index/merge/run.hpp"
+#include "iresearch/index/merge/sort_spec.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/parallel/interrupt.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/meta/enum_name.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
+#include "iresearch/utils/sort/presorted_merge.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/execution/context.hpp"
+#include "server/execution/sort/sort.hpp"
+#include "server/execution/thread_context.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/result_modifier.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
+#include "tests/iresearch/index/merge/support/parallel_merge.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/insert_field.hpp"
 
 extern "C" int JemallocControl(const char* name, void* old_value,
                                size_t* old_size, void* new_value,
@@ -224,7 +224,7 @@ void BM_Merge(benchmark::State& state) {
     [next = std::make_shared<std::atomic<irs::field_id>>(1000)](irs::field_id) {
       return next->fetch_add(1);
     },
-    DEFAULT_ROW_GROUP_SIZE,
+    duckdb::DEFAULT_ROW_GROUP_SIZE,
     {}};
   const std::vector<irs::SortKey> spec{{{.column = kKey}}};
   const tests::merge::MergeSession session{threads};

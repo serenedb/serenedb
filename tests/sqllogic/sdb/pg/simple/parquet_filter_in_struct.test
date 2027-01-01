@@ -1,0 +1,61 @@
+# A filter on a field of a struct within a struct reads that field.
+control substitution on
+
+
+statement ok
+CREATE TABLE pfs_input AS
+SELECT i AS id, CASE WHEN i > 0 THEN {'e': CASE WHEN i % 2 = 0 THEN [i] END, 'f': CASE WHEN i % 2 = 1 THEN i END} END AS d
+FROM range(5) t(i);
+
+
+statement ok
+COPY (SELECT id, {'a': 1, 'd': d} AS s FROM pfs_input) TO '${__TEST_DIR__}/pfs_two.parquet' (FORMAT parquet);
+
+
+query
+SELECT id, (s.d).e AS e, (s.d).f AS f
+FROM read_parquet('${__TEST_DIR__}/pfs_two.parquet')
+WHERE id > 0 AND s.d.e IS NOT NULL
+ORDER BY id;
+----
+id	e	f
+2	{2}	NULL
+4	{4}	NULL
+
+
+query
+SELECT id, s.d AS d
+FROM read_parquet('${__TEST_DIR__}/pfs_two.parquet')
+WHERE id > 0 AND s.d.e IS NOT NULL
+ORDER BY id;
+----
+id	d
+2	({2},)
+4	({4},)
+
+
+statement ok
+COPY (SELECT id, {'a': 1, 'b': 2, 'c': 3, 'd': d} AS s FROM pfs_input) TO '${__TEST_DIR__}/pfs_four.parquet' (FORMAT parquet);
+
+
+query
+SELECT id
+FROM read_parquet('${__TEST_DIR__}/pfs_four.parquet')
+WHERE id > 0 AND s.d IS NOT NULL AND s.d.e IS NOT NULL
+ORDER BY id;
+----
+id
+2
+4
+
+
+statement ok
+COPY (SELECT TIMESTAMP '2024-01-01 12:30:00' AS ts, TIME '12:30:00' AS t, 1 AS v) TO '${__TEST_DIR__}/pfs_partitions' (FORMAT parquet, PARTITION_BY (ts, t));
+
+
+query
+SELECT pg_typeof(ts) AS ts_type, pg_typeof(t) AS t_type, ts, t
+FROM read_parquet('${__TEST_DIR__}/pfs_partitions/**/*.parquet', hive_partitioning = true);
+----
+ts_type	t_type	ts	t
+timestamp without time zone	time without time zone	2024-01-01 12:30:00	12:30:00

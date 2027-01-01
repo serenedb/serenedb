@@ -1,0 +1,235 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/optimizer/relation_statistics/helper.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/operator/column_data_get.hpp"
+#include "server/planner/operator/dummy_scan.hpp"
+#include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/relation/plan.hpp"
+
+namespace duckdb {
+
+static idx_t CapMinMaxDistinctCount(uint64_t distinct_count,
+                                    idx_t base_table_cardinality) {
+  if (base_table_cardinality == 0 || distinct_count == 0) {
+    return 0;
+  }
+  auto capped_distinct_count =
+    std::min<idx_t>(distinct_count, base_table_cardinality);
+  return capped_distinct_count == std::numeric_limits<idx_t>::max()
+           ? 0
+           : capped_distinct_count;
+}
+
+static idx_t GetMinMaxDistinctCount(const BaseStatistics& base_stats,
+                                    idx_t base_table_cardinality) {
+  if (base_table_cardinality == 0 ||
+      base_stats.GetStatsType() != StatisticsType::NUMERIC_STATS ||
+      !NumericStats::HasMinMax(base_stats)) {
+    return 0;
+  }
+
+  return irs::ResolveOr<IntegerTypes::With<bool>>(
+    base_stats.GetType().InternalType(),
+    [&]<typename T> {
+      const auto span =
+        Uhugeint::Distance(NumericStats::GetMaxUnsafe<T>(base_stats),
+                           NumericStats::GetMinUnsafe<T>(base_stats))
+          .lower;
+      return CapMinMaxDistinctCount(span + 1, base_table_cardinality);
+    },
+    [] { return idx_t{0}; });
+}
+
+static DistinctCount GetDistinctCountFromStats(BaseStatistics& base_stats,
+                                               idx_t base_table_cardinality) {
+  auto distinct_count = base_stats.GetDistinctCount();
+  if (distinct_count > 0) {
+    return DistinctCount(distinct_count, DistinctCountSource::HLL);
+  }
+  distinct_count = GetMinMaxDistinctCount(base_stats, base_table_cardinality);
+  if (distinct_count > 0) {
+    return DistinctCount(distinct_count, DistinctCountSource::MIN_MAX);
+  }
+  return DistinctCount(0, DistinctCountSource::CARDINALITY);
+}
+
+std::unique_ptr<BaseStatistics> RelationStatisticsHelper::GetColumnStatistics(
+  LogicalGet& get, ClientContext& context, const ColumnIndex& column_id) {
+  if (!get.bind_data ||
+      (!get.function.statistics && !get.function.statistics_extended)) {
+    return nullptr;
+  }
+  if (get.function.statistics_extended) {
+    TableFunctionGetStatisticsInput input(get.bind_data.get(), column_id);
+    return get.function.statistics_extended(context, input);
+  }
+  return get.function.statistics(context, get.bind_data.get(),
+                                 column_id.GetPrimaryIndex());
+}
+
+DistinctCount RelationStatisticsHelper::GetDistinctCount(
+  LogicalGet& get, ClientContext& context, const ColumnIndex& column_id,
+  idx_t base_table_cardinality) {
+  auto column_statistics = GetColumnStatistics(get, context, column_id);
+  if (!column_statistics) {
+    return DistinctCount(0, DistinctCountSource::CARDINALITY);
+  }
+  return GetDistinctCountFromStats(*column_statistics, base_table_cardinality);
+}
+
+RelationStats RelationStatisticsHelper::ExtractGetStats(
+  LogicalGet& get, ClientContext& context) {
+  RelationStats result;
+  auto base_table_cardinality = get.EstimateSourceCardinality(context);
+  auto cardinality_after_filters = base_table_cardinality;
+  result.table_name = get.relation
+                        ? Identifier(sdb::connector::NameOf(*get.relation))
+                        : Identifier(get.GetName());
+
+  if (get.table_filters.HasFilters()) {
+    bool has_non_optional_filters = false;
+    for (auto& entry : get.table_filters) {
+      auto& column_index = get.GetColumnIndex(entry.GetIndex());
+      auto column_statistics = GetColumnStatistics(get, context, column_index);
+      if (column_statistics) {
+        auto& filter = ExpressionFilter::GetExpressionFilter(entry.Filter(),
+                                                             "ExtractGetStats");
+        if (filter.column_indexes.size() <= 1 &&
+            filter.CheckStatistics(context, *column_statistics) ==
+              FilterPropagateResult::FILTER_ALWAYS_TRUE) {
+          continue;
+        }
+        cardinality_after_filters =
+          std::min(cardinality_after_filters,
+                   InspectTableFilter(base_table_cardinality, entry.Filter(),
+                                      *column_statistics));
+      }
+      if (!ExpressionFilter::IsOptionalFilter(entry.Filter())) {
+        has_non_optional_filters = true;
+      }
+    }
+    if (cardinality_after_filters == base_table_cardinality &&
+        has_non_optional_filters) {
+      cardinality_after_filters =
+        std::max<idx_t>(LossyNumericCast<idx_t>(double(base_table_cardinality) *
+                                                DEFAULT_SELECTIVITY),
+                        1);
+    }
+    if (base_table_cardinality == 0) {
+      cardinality_after_filters = 0;
+    }
+  }
+
+  result.cardinality = cardinality_after_filters;
+  for (auto& binding : get.GetColumnBindings()) {
+    if (binding.table_index != get.table_index) {
+      continue;
+    }
+    ColumnIndex fallback_column(get.GetAnyColumn());
+    auto column_id = get.GetColumnIds().empty() ? fallback_column
+                                                : get.GetColumnIndex(binding);
+    auto distinct_count =
+      GetDistinctCount(get, context, column_id, base_table_cardinality);
+    if (distinct_count.distinct_count == 0) {
+      distinct_count = DistinctCount(cardinality_after_filters,
+                                     DistinctCountSource::CARDINALITY);
+    }
+    result.columns.emplace_back(
+      binding, distinct_count,
+      Identifier(absl::StrCat(
+        get.GetName(), ".", get.GetColumnName(column_id).GetIdentifierName())));
+  }
+  result.stats_initialized = true;
+  D_ASSERT(base_table_cardinality >= cardinality_after_filters);
+  return result;
+}
+
+RelationStats RelationStatisticsHelper::ExtractDummyScanStats(
+  LogicalDummyScan& dummy_scan, ClientContext& context) {
+  return SourceStats("dummy scan", dummy_scan.EstimateCardinality(context),
+                     dummy_scan, "dummy_scan_column");
+}
+
+RelationStats RelationStatisticsHelper::ExtractExpressionGetStats(
+  LogicalExpressionGet& expression_get, ClientContext& context) {
+  return SourceStats("expression_get",
+                     expression_get.EstimateCardinality(context),
+                     expression_get, "expression_get_column");
+}
+
+RelationStats RelationStatisticsHelper::ExtractColumnDataGetStats(
+  LogicalColumnDataGet& column_data_get, ClientContext&) {
+  return SourceStats(Identifier(column_data_get.GetName()),
+                     column_data_get.collection->Count(), column_data_get,
+                     "column_data");
+}
+
+static idx_t InspectFilterExpression(idx_t cardinality, const Expression& expr,
+                                     BaseStatistics& base_stats) {
+  auto cardinality_after_filters = cardinality;
+  if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
+    auto& function = downCast<BoundFunctionExpression>(expr);
+    if (function.Function().GetName() == "!~~" && !base_stats.CanHaveNull()) {
+      if (cardinality == 0) {
+        return 0;
+      }
+      return std::max<idx_t>(
+        LossyNumericCast<idx_t>(
+          static_cast<double>(cardinality) *
+          (1.0 - RelationStatisticsHelper::DEFAULT_SELECTIVITY)),
+        1);
+    }
+  }
+  if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
+    auto& conjunction = downCast<BoundConjunctionExpression>(expr);
+    for (auto& child : conjunction.GetChildren()) {
+      cardinality_after_filters =
+        std::min(cardinality_after_filters,
+                 InspectFilterExpression(cardinality, *child, base_stats));
+    }
+    return cardinality_after_filters;
+  }
+  if (!BoundComparisonExpression::IsComparison(expr)) {
+    return cardinality_after_filters;
+  }
+  auto& comparison = downCast<BoundFunctionExpression>(expr);
+  if (comparison.GetExpressionType() != ExpressionType::COMPARE_EQUAL) {
+    return cardinality_after_filters;
+  }
+  auto column_count =
+    GetDistinctCountFromStats(base_stats, cardinality).distinct_count;
+  if (column_count > 0) {
+    cardinality_after_filters = (cardinality + column_count - 1) / column_count;
+  }
+  return cardinality_after_filters;
+}
+
+idx_t RelationStatisticsHelper::InspectTableFilter(idx_t cardinality,
+                                                   const TableFilter& filter,
+                                                   BaseStatistics& base_stats) {
+  auto& expr_filter = ExpressionFilter::GetExpressionFilter(
+    filter, "RelationStatisticsHelper::InspectTableFilter");
+  return InspectFilterExpression(cardinality, *expr_filter.expr, base_stats);
+}
+
+}  // namespace duckdb

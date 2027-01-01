@@ -110,3 +110,23 @@ query
 SELECT json_merge_patch('{"a":1}', '{"b":{"c":{"d":1,"e":null}}}')
 ----
 {"a":1,"b":{"c":{"d":1}}}
+
+# RFC 7396: a target that is no object counts as an empty one, so the null members of the patch go
+skipif duckdb
+query
+SELECT json_merge_patch('[1]', '{"a":null,"b":1}'), json_merge_patch('5', '{"a":null,"b":{"c":null}}'), json_merge_patch('null', '{"a":null,"b":1}')
+----
+{"b":1}	{"b":{}}	{"b":1}
+
+skipif duckdb
+query
+SELECT json_merge_patch('"str"', '{"a":null}'), json_merge_patch('true', '{"a":[1,{"x":null}],"b":null}'), json_merge_patch('[1]', '{"a":null,"b":1}', '{"b":null,"c":2}')
+----
+{}	{"a":[1,{"x":null}]}	{"c":2}
+
+# a NULL target takes the next argument as it is, a JSON null doesn't
+skipif duckdb
+query
+SELECT json_merge_patch(NULL, '{"a":null,"b":1}'), json_merge_patch('null', '{"a":null,"b":1}')
+----
+{"a":null,"b":1}	{"b":1}

@@ -1,0 +1,35 @@
+# A VARIANT is stored as a struct, but it isn't one: only its own functions read it.
+
+statement ok
+CREATE TABLE svv (v VARIANT);
+
+
+statement ok
+INSERT INTO svv VALUES ({'a': 1}::variant), (NULL);
+
+
+statement error
+SELECT struct_values(v) FROM svv;
+----
+db error: ERROR: struct_values can only be used on a STRUCT, not on VARIANT
+
+
+statement error
+SELECT struct_extract(v, 'data') FROM svv;
+----
+db error: ERROR: struct_extract can only be used on a STRUCT, not on VARIANT
+
+
+query
+SELECT (v).a AS field, struct_values({'x': v}) AS inside FROM svv ORDER BY 1;
+----
+field	inside
+1	("{""a"":1}")
+NULL	()
+
+
+query
+SELECT struct_extract(NULL, 'a') IS NULL AS extract, struct_extract_at(NULL, 1) IS NULL AS extract_at, struct_values(NULL) IS NULL AS "values";
+----
+extract	extract_at	values
+t	t	t

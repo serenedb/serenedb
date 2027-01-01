@@ -100,37 +100,37 @@ div
 statement error
 SELECT make_timestamp(2024, 1, 1, 25, 0, 0);
 ----
-db error: ERROR: date/time field value out of range
+db error: ERROR: time field value out of range: 25:00:00
 
 
 statement error
 SELECT make_timestamp(2024, 1, 1, 0, 60, 0);
 ----
-db error: ERROR: date/time field value out of range
+db error: ERROR: time field value out of range: 0:60:00
 
 
 statement error
 SELECT make_timestamp(2024, 1, 1, 0, 0, 61);
 ----
-db error: ERROR: date/time field value out of range
+db error: ERROR: time field value out of range: 0:00:61
 
 
 statement error
 SELECT make_timestamp(2024, 1, 1, -1, 0, 0);
 ----
-db error: ERROR: date/time field value out of range
+db error: ERROR: time field value out of range: -1:00:00
 
 
 statement error
 SELECT make_timestamp(2024, 1, 1, 0, -1, 0);
 ----
-db error: ERROR: date/time field value out of range
+db error: ERROR: time field value out of range: 0:-1:00
 
 
 statement error
 SELECT make_timestamp(2024, 1, 1, 0, 0, -1);
 ----
-db error: ERROR: date/time field value out of range
+db error: ERROR: time field value out of range: 0:00:-1
 
 
 # make_timestamp past the last timestamp

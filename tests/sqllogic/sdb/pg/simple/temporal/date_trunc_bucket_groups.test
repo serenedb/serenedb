@@ -230,16 +230,16 @@ query
 SELECT coalesce(date_trunc('century', ts)::VARCHAR, 'null') AS d, count(*) AS c FROM epochs GROUP BY 1 ORDER BY 1;
 ----
 d	c
-1900-01-01 00:00:00	152
-2000-01-01 00:00:00	854
+1901-01-01 00:00:00	188
+2001-01-01 00:00:00	818
 null	1
 
 query
 SELECT coalesce(date_trunc('millennium', ts)::VARCHAR, 'null') AS d, count(*) AS c FROM epochs GROUP BY 1 ORDER BY 1;
 ----
 d	c
-1000-01-01 00:00:00	152
-2000-01-01 00:00:00	854
+1001-01-01 00:00:00	188
+2001-01-01 00:00:00	818
 null	1
 
 query
@@ -317,7 +317,7 @@ query
 SELECT coalesce(date_trunc('decade', ts)::VARCHAR, 'null') AS d, count(*) AS c FROM bc GROUP BY 1 ORDER BY 1;
 ----
 d	c
-0091-01-01 (BC) 00:00:00	1
+0101-01-01 (BC) 00:00:00	1
 1990-01-01 00:00:00	152
 2000-01-01 00:00:00	336
 2010-01-01 00:00:00	332

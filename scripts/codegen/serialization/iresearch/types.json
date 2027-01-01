@@ -1,0 +1,230 @@
+[
+  {
+    "class": "LogicalTypeModifier",
+    "includes": [
+      "iresearch/types/extension_type_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "value",
+        "type": "Value"
+      },
+      {
+        "id": 101,
+        "name": "label",
+        "type": "std::string"
+      }
+    ],
+    "pointer_type": "none",
+    "constructor": [
+      "value"
+    ]
+  },
+  {
+    "class": "ExtensionTypeInfo",
+    "includes": [
+      "iresearch/types/extension_type_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "modifiers",
+        "type": "std::vector<LogicalTypeModifier>"
+      },
+      {
+        "id": 101,
+        "name": "properties",
+        "type": "irs::containers::FlatHashMap<std::string, Value>",
+        "default": "irs::containers::FlatHashMap<std::string, Value>()"
+      }
+    ]
+  },
+  {
+    "class": "LogicalTypeInfo",
+    "class_type": "type",
+    "includes": [
+      "iresearch/types/logical_type_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "type",
+        "type": "LogicalTypeInfoType"
+      },
+      {
+        "id": 101,
+        "name": "oid",
+        "type": "uint32_t"
+      },
+      {
+        "id": 102,
+        "name": "array_oid",
+        "type": "uint32_t"
+      },
+      {
+        "id": 103,
+        "name": "server",
+        "type": "uint32_t"
+      },
+      {
+        "id": 104,
+        "name": "name",
+        "type": "std::string"
+      },
+      {
+        "id": 105,
+        "name": "extension_info",
+        "type": "std::unique_ptr<ExtensionTypeInfo>"
+      }
+    ],
+    "text": [
+      "type",
+      {
+        "name": "alias",
+        "type": "std::string",
+        "property": "name"
+      },
+      "extension_info"
+    ]
+  },
+  {
+    "class": "DecimalTypeInfo",
+    "base": "LogicalTypeInfo",
+    "enum": "DECIMAL_TYPE_INFO",
+    "members": [
+      {
+        "id": 200,
+        "name": "width",
+        "type": "uint8_t"
+      },
+      {
+        "id": 201,
+        "name": "scale",
+        "type": "uint8_t"
+      }
+    ]
+  },
+  {
+    "class": "StringTypeInfo",
+    "base": "LogicalTypeInfo",
+    "enum": "STRING_TYPE_INFO",
+    "members": [
+      {
+        "id": 200,
+        "name": "collation",
+        "type": "std::string"
+      }
+    ]
+  },
+  {
+    "class": "ListTypeInfo",
+    "base": "LogicalTypeInfo",
+    "enum": "LIST_TYPE_INFO",
+    "members": [
+      {
+        "id": 200,
+        "name": "child_type",
+        "type": "LogicalType"
+      }
+    ]
+  },
+  {
+    "class": "StructTypeInfo",
+    "base": "LogicalTypeInfo",
+    "enum": "STRUCT_TYPE_INFO",
+    "members": [
+      {
+        "id": 200,
+        "name": "child_types",
+        "type": "child_list_t<LogicalType>"
+      }
+    ]
+  },
+  {
+    "class": "ArrayTypeInfo",
+    "base": "LogicalTypeInfo",
+    "enum": "ARRAY_TYPE_INFO",
+    "members": [
+      {
+        "id": 200,
+        "name": "child_type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 201,
+        "name": "size",
+        "type": "uint32_t"
+      }
+    ],
+    "constructor": [
+      "child_type",
+      "size"
+    ]
+  },
+  {
+    "class": "EnumTypeInfo",
+    "base": "LogicalTypeInfo",
+    "enum": "ENUM_TYPE_INFO",
+    "custom_implementation": true
+  },
+  {
+    "class": "GenericTypeInfo",
+    "base": "LogicalTypeInfo",
+    "enum": "GENERIC_TYPE_INFO",
+    "custom_switch_code": "result = std::make_unique<LogicalTypeInfo>(type);\nbreak;"
+  },
+  {
+    "class": "AnyTypeInfo",
+    "base": "LogicalTypeInfo",
+    "enum": "ANY_TYPE_INFO",
+    "members": [
+      {
+        "id": 200,
+        "name": "target_type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 201,
+        "name": "cast_score",
+        "type": "idx_t"
+      }
+    ]
+  },
+  {
+    "class": "IntegerLiteralTypeInfo",
+    "base": "LogicalTypeInfo",
+    "enum": "INTEGER_LITERAL_TYPE_INFO",
+    "members": [
+      {
+        "id": 200,
+        "name": "constant_value",
+        "type": "Value"
+      }
+    ]
+  },
+  {
+    "class": "TemplateTypeInfo",
+    "base": "LogicalTypeInfo",
+    "enum": "TEMPLATE_TYPE_INFO",
+    "members": [
+      {
+        "id": 200,
+        "name": "template_name",
+        "type": "std::string"
+      }
+    ]
+  },
+  {
+    "class": "GeoTypeInfo",
+    "base": "LogicalTypeInfo",
+    "enum": "GEO_TYPE_INFO",
+    "members": [
+      {
+        "id": 200,
+        "name": "crs",
+        "type": "CoordinateReferenceSystem"
+      }
+    ]
+  }
+]

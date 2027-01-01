@@ -23,8 +23,6 @@
 #include <absl/cleanup/cleanup.h>
 
 #include <cstring>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
 #include <ranges>
 #include <span>
 #include <type_traits>
@@ -32,7 +30,10 @@
 
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {
 
@@ -105,16 +106,6 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
     _val_end = _val_begin ? _val_begin + size : nullptr;
   }
 
-  void Assign(std::span<const duckdb::string_t> terms)
-    requires(L == TokenLayout::TermsPos)
-  {
-    Discard();
-    _terms.assign(terms.begin(), terms.end());
-    const auto ordinals = std::views::iota(
-      uint32_t{1}, uint32_t{1} + static_cast<uint32_t>(terms.size()));
-    _pos.assign(ordinals.begin(), ordinals.end());
-  }
-
   void Discard() noexcept {
     _terms.clear();
     _store.clear();
@@ -147,7 +138,7 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
       if (_dense) {
         const auto ordinals =
           std::views::iota(_dense_pos + 1, _dense_pos + 1 + count);
-        _pos.insert(_pos.end(), ordinals.begin(), ordinals.end());
+        _pos.append_range(ordinals);
         _dense_pos += count;
       } else {
         _pos.insert(_pos.end(), batch.pos, batch.pos + count);

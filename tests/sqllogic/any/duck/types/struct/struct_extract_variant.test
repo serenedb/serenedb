@@ -1,0 +1,67 @@
+show-column-names false
+control comparemode duckdb
+
+# description: struct_extract / struct_extract_at on a non-STRUCT (e.g. VARIANT) must not trip an assertion
+
+statement error
+SELECT struct_extract(1::VARIANT, 'a');
+----
+<REGEX>:.*struct_extract can only be used on a STRUCT, not on VARIANT.*
+
+
+statement error
+SELECT struct_extract('{"a":1}'::JSON::VARIANT, 'a');
+----
+<REGEX>:.*struct_extract can only be used on a STRUCT, not on VARIANT.*
+
+
+statement error
+SELECT struct_extract_at(1::VARIANT, 1);
+----
+<REGEX>:.*struct_extract can only be used on a STRUCT, not on VARIANT.*
+
+
+statement error
+SELECT struct_extract_at('{"a":1}'::JSON::VARIANT, 1);
+----
+<REGEX>:.*struct_extract can only be used on a STRUCT, not on VARIANT.*
+
+
+onlyif duckdb
+statement error
+SELECT struct_extract(NULL::VARIANT, 'a');
+----
+<REGEX>:.*struct_extract can only be used on a STRUCT, not on VARIANT.*
+
+
+skipif duckdb
+query
+SELECT struct_extract(NULL::VARIANT, 'a');
+----
+NULL
+
+
+onlyif duckdb
+statement error
+SELECT struct_extract_at(NULL::VARIANT, 1);
+----
+<REGEX>:.*struct_extract can only be used on a STRUCT, not on VARIANT.*
+
+
+skipif duckdb
+query
+SELECT struct_extract_at(NULL::VARIANT, 1);
+----
+NULL
+
+
+query
+SELECT variant_extract(1::VARIANT, 'a') IS NULL;
+----
+true
+
+
+query
+SELECT struct_extract({'a': 42}, 'a');
+----
+42

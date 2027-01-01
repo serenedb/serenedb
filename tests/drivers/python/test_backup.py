@@ -39,6 +39,11 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+@pytest.fixture
+def tmp_path(memory_path: Path) -> Path:
+    return memory_path
+
+
 def _connect(server: Serened, database: str = "postgres") -> psycopg.Connection:
     return psycopg.connect(server.dsn(database), autocommit=True)
 
@@ -390,7 +395,9 @@ def _check(seed: int, journal: Journal, state: State, cut_called: float,
     assert not problems, f"seed {seed}:\n" + "\n".join(problems[:50])
 
 
-def test_backup_under_load_restores_exactly_the_cut(tmp_path: Path) -> None:
+def test_backup_under_load_restores_exactly_the_cut(
+        tmp_path_factory: pytest.TempPathFactory) -> None:
+    tmp_path = tmp_path_factory.mktemp("load")
     seed = int(os.environ.get("SDB_DRV_BACKUP_SEED",
                               random.SystemRandom().randrange(1 << 32)))
     print(f"SDB_DRV_BACKUP_SEED={seed}")
@@ -494,10 +501,10 @@ def _retained_backup(tmp_path: Path) -> Path:
             conn.execute("INSERT INTO docs SELECT i, 'second' FROM range(1000, 1100) r(i)")
             conn.execute("CHECKPOINT st")
             conn.execute("INSERT INTO docs SELECT i, 'third' FROM range(2000, 2100) r(i)")
-            conn.execute("SET sdb_faults = 'checkpoint_abort_before_truncate'")
+            conn.execute("SET GLOBAL sdb_faults = 'checkpoint_abort_before_truncate'")
             with pytest.raises(psycopg.Error, match="Checkpoint aborted before truncate"):
                 conn.execute("CHECKPOINT st")
-            conn.execute("SET sdb_faults = '-checkpoint_abort_before_truncate'")
+            conn.execute("SET GLOBAL sdb_faults = '-checkpoint_abort_before_truncate'")
             conn.execute("INSERT INTO docs SELECT i, 'fourth' FROM range(3000, 3010) r(i)")
             conn.execute("CREATE TABLE pad (id BIGINT, body BYTEA) WITH "
                          "(compaction_interval = 0, "
@@ -771,10 +778,10 @@ def test_backup_of_a_database_with_a_failed_checkpoint(tmp_path: Path, abort: st
             conn.execute("CHECKPOINT fc")
             conn.execute("INSERT INTO t SELECT i, 'unchecked' FROM range(1000, 1500) r(i)")
             conn.execute("INSERT INTO s SELECT i, 'unchecked' FROM range(100, 150) r(i)")
-            conn.execute(f"SET sdb_faults = 'checkpoint_abort_{abort}'")
+            conn.execute(f"SET GLOBAL sdb_faults = 'checkpoint_abort_{abort}'")
             with pytest.raises(psycopg.Error, match="Checkpoint aborted"):
                 conn.execute("CHECKPOINT fc")
-            conn.execute(f"SET sdb_faults = '-checkpoint_abort_{abort}'")
+            conn.execute(f"SET GLOBAL sdb_faults = '-checkpoint_abort_{abort}'")
             conn.execute("INSERT INTO t SELECT i, 'failed' FROM range(1500, 2000) r(i)")
             conn.execute("INSERT INTO s SELECT i, 'failed' FROM range(150, 200) r(i)")
 

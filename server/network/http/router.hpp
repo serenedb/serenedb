@@ -29,8 +29,8 @@
 #include <string_view>
 #include <vector>
 
-#include "network/ada_re2_provider.hpp"
-#include "network/http/handler.hpp"
+#include "server/network/http/ada_re2_provider.hpp"
+#include "server/network/http/handler.hpp"
 
 namespace sdb::network {
 
@@ -47,7 +47,7 @@ struct RouteScratch {
 
 class HttpRouter {
  public:
-  void Add(HttpMethod method, std::string_view pattern,
+  void Add(irs::http::Method method, std::string_view pattern,
            std::unique_ptr<HttpHandler> handler,
            SessionScope session = SessionScope::Connection);
 
@@ -62,7 +62,7 @@ class HttpRouter {
     ada::url_pattern_list<AdaRe2Provider> list;
   };
 
-  std::array<Routes, magic_enum::enum_count<HttpMethod>()> _methods;
+  std::array<Routes, magic_enum::enum_count<irs::http::Method>()> _methods;
   std::vector<std::unique_ptr<HttpHandler>> _handlers;
 };
 

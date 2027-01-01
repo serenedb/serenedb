@@ -1,0 +1,42 @@
+show-column-names false
+control comparemode duckdb
+control substitution on
+
+# description: dsdgen on one thread produces the same rows while other calls of it run on the same workers
+
+
+statement ok
+CREATE SCHEMA dsc_alone;
+
+statement ok
+SET threads=1;
+
+statement ok
+CALL dsdgen(sf=0.01, schema='dsc_alone');
+
+concurrentloop i 0 64
+
+statement ok
+CREATE SCHEMA dsc_${i};
+
+statement ok
+SET threads=1;
+
+statement ok
+CALL dsdgen(sf=0.01, schema='dsc_${i}');
+
+endloop
+
+loop i 0 64
+
+query
+SELECT
+  (SELECT count(*) FROM (SELECT hash(t) FROM dsc_alone.store_sales t EXCEPT ALL SELECT hash(t) FROM dsc_${i}.store_sales t)),
+  (SELECT count(*) FROM (SELECT hash(t) FROM dsc_alone.store_returns t EXCEPT ALL SELECT hash(t) FROM dsc_${i}.store_returns t)),
+  (SELECT count(*) FROM (SELECT hash(t) FROM dsc_alone.catalog_sales t EXCEPT ALL SELECT hash(t) FROM dsc_${i}.catalog_sales t)),
+  (SELECT count(*) FROM (SELECT hash(t) FROM dsc_alone.web_sales t EXCEPT ALL SELECT hash(t) FROM dsc_${i}.web_sales t)),
+  (SELECT count(*) FROM (SELECT hash(t) FROM dsc_alone.customer t EXCEPT ALL SELECT hash(t) FROM dsc_${i}.customer t))
+----
+0	0	0	0	0
+
+endloop

@@ -432,7 +432,7 @@ WHERE amount = 100.0 GROUP BY sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (CAST(amount AS DECIMAL(11,1)) = 100.0)
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (amount = 100)
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx
@@ -447,6 +447,32 @@ WHERE amount = 100.0 GROUP BY sev ORDER BY n DESC, sev
 ----
 sev	n
 ERROR	1
+
+# --- a constant that is no int keeps the cast
+query
+EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM cev_idx
+WHERE amount > 199.5 GROUP BY sev
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (CAST(amount AS DECIMAL(11,1)) > 199.5)
+
+query TI
+SELECT sev, count(*) AS n FROM cev_idx
+WHERE amount > 199.5 GROUP BY sev ORDER BY n DESC, sev
+----
+sev	n
+ERROR	1
+WARN	1
+
+query TI
+SELECT sev, count(*) AS n FROM cev
+WHERE amount > 199.5 GROUP BY sev ORDER BY n DESC, sev
+----
+sev	n
+ERROR	1
+WARN	1
 
 # ==========================================================================
 # String predicate functions (each a single transform)

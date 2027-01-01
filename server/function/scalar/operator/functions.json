@@ -1,0 +1,136 @@
+[
+    {
+        "name": "%",
+        "parameters": "left,right",
+        "description": "",
+        "example": "",
+        "type": "scalar_function_set",
+        "aliases": [
+            "mod"
+        ],
+        "struct": "OperatorModuloFun"
+    },
+    {
+        "name": "&",
+        "parameters": "left,right",
+        "description": "Bitwise AND",
+        "example": "91 & 15",
+        "type": "scalar_function_set",
+        "struct": "BitwiseAndFun"
+    },
+    {
+        "name": "*",
+        "parameters": "left,right",
+        "description": "",
+        "example": "",
+        "type": "scalar_function_set",
+        "aliases": [
+            "multiply"
+        ],
+        "struct": "OperatorMultiplyFun"
+    },
+    {
+        "name": "+",
+        "parameters": "left,right",
+        "description": "",
+        "example": "",
+        "type": "scalar_function_set",
+        "aliases": [
+            "add"
+        ],
+        "struct": "OperatorAddFun"
+    },
+    {
+        "name": "-",
+        "parameters": "left,right",
+        "description": "",
+        "example": "",
+        "type": "scalar_function_set",
+        "aliases": [
+            "subtract"
+        ],
+        "struct": "OperatorSubtractFun"
+    },
+    {
+        "name": "/",
+        "parameters": "left,right",
+        "description": "",
+        "example": "",
+        "type": "scalar_function_set",
+        "struct": "OperatorFloatDivideFun"
+    },
+    {
+        "name": "//",
+        "parameters": "left,right",
+        "description": "",
+        "example": "",
+        "type": "scalar_function_set",
+        "aliases": [
+            "divide"
+        ],
+        "struct": "OperatorIntegerDivideFun"
+    },
+    {
+        "name": "<<",
+        "parameters": "input,shift",
+        "description": "Bitwise shift left",
+        "example": "1 << 4",
+        "type": "scalar_function_set",
+        "struct": "LeftShiftFun"
+    },
+    {
+        "name": ">>",
+        "parameters": "input,shift",
+        "description": "Bitwise shift right",
+        "example": "8 >> 2",
+        "type": "scalar_function_set",
+        "struct": "RightShiftFun"
+    },
+    {
+        "name": "__cast",
+        "parameters": "value",
+        "description": "Casts value to the target type of the expression.",
+        "example": "__cast(3)",
+        "type": "scalar_function",
+        "struct": "CastFun"
+    },
+    {
+        "name": "decimal_division",
+        "parameters": "x,y,scale",
+        "description": "Divides two DECIMAL values using exact integer arithmetic and round-half-to-even, returning a DECIMAL result with scale determined by SQL Server semantics (result_scale = max(6, s1 + p2 + 1)).",
+        "example": "decimal_division(10.00::DECIMAL(10,2), 3.00::DECIMAL(10,2))",
+        "type": "scalar_function_set",
+        "struct": "DecimalDivisionFun"
+    },
+    {
+        "name": "fmod",
+        "parameters": "x,y",
+        "description": "Calculates the remainder of the floored division of x by y. It has the sign of y",
+        "example": "fmod(-10, 3)",
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "xor",
+        "parameters": "left,right",
+        "description": "Bitwise XOR",
+        "example": "xor(17, 5)",
+        "type": "scalar_function_set",
+        "struct": "BitwiseXorFun"
+    },
+    {
+        "name": "|",
+        "parameters": "left,right",
+        "description": "Bitwise OR",
+        "example": "32 | 3",
+        "type": "scalar_function_set",
+        "struct": "BitwiseOrFun"
+    },
+    {
+        "name": "~",
+        "parameters": "input",
+        "description": "Bitwise NOT",
+        "example": "~15",
+        "type": "scalar_function_set",
+        "struct": "BitwiseNotFun"
+    }
+]

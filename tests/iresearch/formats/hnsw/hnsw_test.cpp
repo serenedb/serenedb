@@ -26,24 +26,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/hnsw/hnsw_graph.hpp>
-#include <iresearch/formats/hnsw/hnsw_reader.hpp>
-#include <iresearch/formats/index/index_meta.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/search/ann/family.hpp>
-#include <iresearch/search/detail/doc_collector.hpp>
-#include <iresearch/search/filters/vector_similarity_filter.hpp>
-#include <iresearch/search/scorers/vector_similarity_scorer.hpp>
-#include <iresearch/utils/index_utils.hpp>
-#include <iresearch/utils/parallel_for.hpp>
 #include <numeric>
 #include <random>
 #include <string_view>
@@ -51,10 +33,28 @@
 #include <tuple>
 #include <vector>
 
-#include "formats/column/test_cs_helpers.hpp"
-#include "index_dir.hpp"
-#include "search/filter_test_case_base.hpp"
-#include "tests_shared.hpp"
+#include "iresearch/formats/hnsw/graph.hpp"
+#include "iresearch/formats/hnsw/reader.hpp"
+#include "iresearch/formats/index_meta.hpp"
+#include "iresearch/formats/segment_file.hpp"
+#include "iresearch/index/compaction_policy.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/search/ann/family.hpp"
+#include "iresearch/search/filters/vector_similarity.hpp"
+#include "iresearch/search/scorers/vector_similarity.hpp"
+#include "iresearch/search/top/doc_collector.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
+#include "iresearch/vector/array.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 
@@ -72,7 +72,7 @@ void SetAnn(tests::IndexOptions& opts, irs::AnnInfo ann) {
       }
       return col;
     },
-    DEFAULT_ROW_GROUP_SIZE, std::move(anns));
+    duckdb::DEFAULT_ROW_GROUP_SIZE, std::move(anns));
 }
 
 tests::IndexOptions MakeWriterOptions(irs::VectorMetric metric,
@@ -276,6 +276,29 @@ class HnswIndexTest : public ::testing::TestWithParam<HnswParam> {
   double RecallFloor() const { return std::get<1>(GetParam()).recall_floor; }
 };
 
+TEST(HnswGraphFormatTest, OnlyCosineNormalizesTheStoredVectors) {
+  std::vector<std::vector<float>> vectors(2, std::vector<float>(kDim));
+  vectors.front()[0] = 3.f;
+  vectors.front()[1] = -4.f;
+  for (const auto metric :
+       {irs::VectorMetric::L2Sqr, irs::VectorMetric::Cosine}) {
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
+    const auto reader =
+      BuildIndex(dir, vectors, metric, irs::VectorQuantization::None);
+    ASSERT_EQ(1U, reader.size());
+    const auto* index = reader[0].Hnsw(kVec);
+    ASSERT_NE(nullptr, index);
+    const auto& stored = index->Load(irs::Serial).vectors;
+    ASSERT_EQ(2 * kDim, stored.size());
+    const auto norm = metric == irs::VectorMetric::Cosine ? 5.f : 1.f;
+    EXPECT_FLOAT_EQ(3.f / norm, stored[0]);
+    EXPECT_FLOAT_EQ(-4.f / norm, stored[1]);
+    for (size_t i = 2; i < stored.size(); ++i) {
+      EXPECT_EQ(0.f, stored[i]);
+    }
+  }
+}
+
 TEST_P(HnswIndexTest, RecallAgainstBruteForce) {
   const auto metric = Metric();
   constexpr size_t kRows = 500;
@@ -405,7 +428,7 @@ TEST_P(HnswIndexTest, MergeReusesDonorGraph) {
 
 TEST_P(HnswIndexTest, NullRowsStayOutOfTrainingAndResults) {
   const auto metric = Metric();
-  constexpr size_t kNulls = 900;
+  constexpr size_t kNulls = STANDARD_VECTOR_SIZE + 1;
   constexpr size_t kRows = 500;
   constexpr size_t kK = 10;
   const auto vecs = MakeVectors(2 * kRows, 41);
@@ -781,7 +804,7 @@ std::string Refusal(absl::FunctionRef<void()> open, int code) {
   try {
     open();
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(code, e.error().errcode) << e.what();
+    EXPECT_EQ(code, e.Code()) << e.what();
     return e.what();
   }
   ADD_FAILURE() << "expected irs::SqlException";
@@ -1043,7 +1066,88 @@ void AppendBatch(const tests::IndexDir& dir, irs::SegmentSession& writer,
   dir.Commit(writer);
 }
 
+template<irs::VectorMetric M>
+double PlainScore(std::span<const float> query, std::span<const float> row) {
+  double sum = 0;
+  for (size_t j = 0; j < query.size(); ++j) {
+    const double diff = double{query[j]} - row[j];
+    sum +=
+      M == irs::VectorMetric::L2Sqr ? -diff * diff : double{query[j]} * row[j];
+  }
+  return sum;
+}
+
+template<irs::VectorMetric M>
+void CheckEveryBatchSize(uint32_t d) {
+  constexpr size_t kRows = 200;
+  constexpr irs::score_t kFar = 1000.f;
+  const auto vectors = MakeDecayingVectors(kRows + 1, d, d);
+  const auto& query = vectors.back();
+  std::vector<float> base;
+  std::vector<float> norms(kRows);
+  for (size_t row = 0; row < kRows; ++row) {
+    base.insert(base.end(), vectors[row].begin(), vectors[row].end());
+    norms[row] = irs::NormL2Sqr(vectors[row].data(), d);
+  }
+  std::vector<float> tails(irs::HnswPanoramaLevels(d) + 1);
+  irs::HnswPanoramaTails(query.data(), d, tails.data());
+  const irs::HnswPanoramaDist<M> dist{.base = base.data(),
+                                      .d = d,
+                                      .q = query.data(),
+                                      .tails = tails.data(),
+                                      .norms = norms.data()};
+  std::vector<uint32_t> ids(kRows);
+  std::vector<double> want(kRows);
+  std::vector<irs::score_t> alone(kRows);
+  for (size_t i = 0; i < kRows; ++i) {
+    ids[i] = static_cast<uint32_t>(i * 37 % kRows);
+    want[i] = PlainScore<M>(query, vectors[ids[i]]);
+    dist.Batch({&ids[i], 1}, &alone[i], -kFar);
+  }
+  std::vector<irs::score_t> got(kRows);
+  for (size_t n = 1; n <= kRows; ++n) {
+    std::vector<irs::score_t> sorted(alone.begin(), alone.begin() + n);
+    absl::c_sort(sorted);
+    for (const auto threshold : {-kFar, sorted[n / 2], kFar}) {
+      dist.Batch(std::span{ids}.first(n), got.data(), threshold);
+      size_t dropped = 0;
+      for (size_t i = 0; i < n; ++i) {
+        const double tolerance = 1e-4 * (1 + std::abs(want[i]));
+        if (got[i] == irs::kHnswNoThreshold) {
+          ++dropped;
+          ASSERT_LE(want[i], threshold + tolerance)
+            << "d=" << d << " n=" << n << " row " << i;
+        } else {
+          ASSERT_EQ(got[i], alone[i])
+            << "d=" << d << " n=" << n << " row " << i;
+          ASSERT_NEAR(got[i], want[i], tolerance)
+            << "d=" << d << " n=" << n << " row " << i;
+        }
+      }
+      if (threshold == -kFar) {
+        ASSERT_EQ(dropped, 0U) << "d=" << d << " n=" << n;
+      } else if (threshold == kFar) {
+        ASSERT_EQ(dropped, d > irs::kHnswPanoramaLevel ? n : 0U)
+          << "d=" << d << " n=" << n;
+      }
+    }
+  }
+}
+
 }  // namespace
+
+TEST(HnswPanoramaDistTest, ScoresEveryBatchLikeAPlainScan) {
+  const auto detected = irs::gCpuFeatures;
+  const absl::Cleanup restore = [&] { irs::gCpuFeatures = detected; };
+  for (const auto& features : {detected, irs::CpuFeatures{}}) {
+    irs::gCpuFeatures = features;
+    SCOPED_TRACE(irs::vector_kernels::HasWide() ? "wide" : "base");
+    for (const uint32_t d : {63U, 64U, 65U, 128U, 129U, 768U}) {
+      CheckEveryBatchSize<irs::VectorMetric::L2Sqr>(d);
+      CheckEveryBatchSize<irs::VectorMetric::InnerProduct>(d);
+    }
+  }
+}
 
 TEST(AnnQueryCacheTest, ThreadsShareOneRotationPerBasis) {
   constexpr uint32_t kD = 4 * irs::kHnswPanoramaLevel + 17;
@@ -1884,6 +1988,35 @@ INSTANTIATE_TEST_SUITE_P(
   ::testing::Values(
     irs::AnnInfo::Quantizer{.kind = irs::VectorQuantization::None},
     irs::AnnInfo::Quantizer{.kind = irs::VectorQuantization::PQ, .pq_m = 4}));
+
+TEST(HnswPqGraphTest, ParallelCosineEncodingKeepsASingleRowTail) {
+  constexpr auto kMetric = irs::VectorMetric::Cosine;
+  constexpr auto kQuant = irs::VectorQuantization::PQ;
+  const auto workers = TestWorkers();
+  auto options = MakeWriterOptions(kMetric, kQuant);
+  options.workers = &workers;
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  auto writer = dir.Session(std::move(options));
+  std::vector<float> query(kDim);
+  query[0] = 3.f;
+  auto longer = query;
+  longer[0] = 4.f;
+  longer[1] = 3.f;
+  for (size_t i = 0; i <= STANDARD_VECTOR_SIZE; ++i) {
+    auto doc = writer.Insert();
+    if (i == 1 || i == STANDARD_VECTOR_SIZE) {
+      WriteVectorAt(*doc.Columns(), doc.DocId(), i == 1 ? longer : query);
+    } else {
+      WriteNullAt(*doc.Columns(), doc.DocId(), 50.f);
+    }
+  }
+  dir.Commit(writer);
+  const auto reader = dir.Read();
+  ASSERT_EQ(1U, reader.size());
+  auto filter = MakeKnnFilter(query, kMetric, kQuant, 64);
+  const std::vector<irs::doc_id_t> expected{STANDARD_VECTOR_SIZE, 1};
+  EXPECT_EQ(expected, RunKnn(reader, filter));
+}
 
 TEST(HnswPqGraphTest, CoarseCodesLinkNodesAsTheVectorsDo) {
   constexpr uint32_t kD = 64;

@@ -8,9 +8,9 @@ query rowsort
 select "PAYLOAD", id from '${TEST_RESOURCES}/duckdb/data/parquet-testing/snowflake_variant.parquet'
 ----
 "hello"	3
-42.0	4
+42	4
 NULL	7
-[1.0,2.0,3.0]	2
+[1,2,3]	2
 true	5
-{"age":30.0,"name":"alice"}	1
-{"x":{"y":[1.0,2.0]}}	6
+{"age":30,"name":"alice"}	1
+{"x":{"y":[1,2]}}	6

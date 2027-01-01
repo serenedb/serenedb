@@ -1,0 +1,4 @@
+If:
+  PathExclude: tests/bench/micro/.*
+CompileFlags:
+  Remove: [-include, -include-pch]

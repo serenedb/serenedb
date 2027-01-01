@@ -1,0 +1,196 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/optimizer/constant_or_null_simplification.hpp"
+
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/function/scalar/generic/common.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression_nullability.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/filter.hpp"
+
+namespace duckdb {
+
+static std::optional<bool> GetConstantOrNullBoolean(Expression& expr) {
+  if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION ||
+      expr.GetReturnType().id() != LogicalTypeId::BOOLEAN) {
+    return std::optional<bool>();
+  }
+
+  auto& func = downCast<BoundFunctionExpression>(expr);
+  if (ConstantOrNull::IsConstantOrNull(func, Value::BOOLEAN(true))) {
+    return true;
+  }
+
+  if (ConstantOrNull::IsConstantOrNull(func, Value::BOOLEAN(false))) {
+    return false;
+  }
+
+  return std::optional<bool>();
+}
+
+//! Whether every input that can still turn the result into NULL is provably NOT
+//! NULL.
+static bool ConstantOrNullInputsAreNotNull(
+  LogicalOperator& input, BoundFunctionExpression& func,
+  NotNullExpressionAnalyzer& analyzer) {
+  auto& children = func.GetChildren();
+  D_ASSERT(children.size() >= 2);
+
+  // Folding is only valid when the NULL-preserving inputs cannot be NULL.
+  for (idx_t child_idx = 1; child_idx < children.size(); ++child_idx) {
+    if (!BoundConstantExpression::TryGetNotNull(*children[child_idx]) &&
+        !analyzer.IsNotNull(input, *children[child_idx])) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+static bool ConstantOrNullInputsAreVolatile(BoundFunctionExpression& func) {
+  auto& children = func.GetChildren();
+  for (idx_t child_idx = 1; child_idx < children.size(); ++child_idx) {
+    if (children[child_idx]->IsVolatile()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(
+  LogicalOperator& input, std::unique_ptr<Expression> expr,
+  NotNullExpressionAnalyzer& analyzer, bool allow_folding) {
+  ExpressionIterator::EnumerateChildren(
+    *expr, [&](std::unique_ptr<Expression>& child) {
+      child =
+        SimplifyExpression(input, std::move(child), analyzer, allow_folding);
+    });
+
+  if (expr->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
+    if (!allow_folding) {
+      return expr;
+    }
+    auto value = GetConstantOrNullBoolean(*expr);
+    if (!value) {
+      return expr;
+    }
+
+    auto& func = downCast<BoundFunctionExpression>(*expr);
+    if (!ConstantOrNullInputsAreVolatile(func) &&
+        ConstantOrNullInputsAreNotNull(input, func, analyzer)) {
+      return std::make_unique<BoundConstantExpression>(Value::BOOLEAN(*value));
+    }
+
+    return expr;
+  }
+
+  if (expr->GetExpressionType() != ExpressionType::OPERATOR_NOT) {
+    return expr;
+  }
+
+  // Push NOT into constant_or_null without dropping per-row NULL checks.
+  auto& not_expr = downCast<BoundOperatorExpression>(*expr);
+  D_ASSERT(not_expr.GetChildren().size() == 1);
+
+  auto value =
+    BoundConstantExpression::TryGetBoolean(*not_expr.GetChildren()[0]);
+  if (value) {
+    return std::make_unique<BoundConstantExpression>(Value::BOOLEAN(!*value));
+  }
+
+  value = GetConstantOrNullBoolean(*not_expr.GetChildren()[0]);
+  if (!value) {
+    return expr;
+  }
+
+  auto& func = downCast<BoundFunctionExpression>(*not_expr.GetChildren()[0]);
+  auto& func_children = func.GetChildrenMutable();
+  D_ASSERT(func_children.size() >= 2);
+
+  std::vector<std::unique_ptr<Expression>> children;
+  children.reserve(func_children.size());
+  children.push_back(
+    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(!*value)));
+  for (idx_t child_idx = 1; child_idx < func_children.size(); ++child_idx) {
+    children.push_back(std::move(func_children[child_idx]));
+  }
+
+  return ExpressionRewriter::ConstantOrNull(this->context, std::move(children),
+                                            Value::BOOLEAN(!*value));
+}
+
+std::unique_ptr<LogicalOperator> ConstantOrNullSimplification::OptimizeFilter(
+  std::unique_ptr<LogicalOperator> op, bool plan_has_side_effects) {
+  auto& filter = downCast<LogicalFilter>(*op);
+  if (filter.children.size() != 1) {
+    return op;
+  }
+
+  // Folding removes the NULL check, so disable it for plans with side effects.
+  // Same-statement DML can add NULLs after statistics-based nullability
+  // analysis.
+  const bool allow_folding = !plan_has_side_effects;
+
+  NotNullExpressionAnalyzer analyzer(context);
+  std::vector<std::unique_ptr<Expression>> remaining_expressions;
+  remaining_expressions.reserve(filter.expressions.size());
+  for (auto& expr : filter.expressions) {
+    expr = SimplifyExpression(*filter.children[0], std::move(expr), analyzer,
+                              allow_folding);
+    auto value = BoundConstantExpression::TryGetBoolean(*expr);
+    if (!value) {
+      remaining_expressions.push_back(std::move(expr));
+    } else if (!*value) {
+      return std::make_unique<LogicalEmptyResult>(std::move(op));
+    }
+  }
+
+  if (!remaining_expressions.empty()) {
+    filter.expressions = std::move(remaining_expressions);
+    return op;
+  }
+
+  if (filter.projection_map.empty()) {
+    return std::move(filter.children[0]);
+  }
+
+  remaining_expressions.push_back(
+    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true)));
+  filter.expressions = std::move(remaining_expressions);
+  return op;
+}
+
+std::unique_ptr<LogicalOperator> ConstantOrNullSimplification::Optimize(
+  std::unique_ptr<LogicalOperator> op) {
+  const bool has_side_effects = op->HasSideEffects();
+  return OptimizeInternal(std::move(op), has_side_effects);
+}
+
+std::unique_ptr<LogicalOperator> ConstantOrNullSimplification::OptimizeInternal(
+  std::unique_ptr<LogicalOperator> op, bool plan_has_side_effects) {
+  for (auto& child : op->children) {
+    child = OptimizeInternal(std::move(child), plan_has_side_effects);
+  }
+
+  if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
+    return OptimizeFilter(std::move(op), plan_has_side_effects);
+  }
+
+  return op;
+}
+
+}  // namespace duckdb

@@ -28,8 +28,7 @@ SELECT
 ----
 (7,a'b)	TUPLE(SMALLINT, VARCHAR)	NULL	TUPLE(SMALLINT, VARCHAR)	()	TUPLE	(4)	TUPLE(TINYINT)	{"(7,a'b)",NULL,"(7,a'b)"}	TUPLE(SMALLINT, VARCHAR)[]	{}	TUPLE(SMALLINT, VARCHAR)[]	NULL	TUPLE(SMALLINT, VARCHAR)[]	{"(7,a'b)",NULL}	TUPLE(SMALLINT, VARCHAR)[2]	("(7,a'b)",2)	STRUCT("quoted field" TUPLE(SMALLINT, VARCHAR), n TINYINT)	{"(1,\\"(7,a'b)\\")"}	MAP(INTEGER, TUPLE(SMALLINT, VARCHAR))
 
-# serened can't send a TYPE value to a client: https://github.com/serenedb/serenedb/issues/3715
-statement error
+query
 SELECT
 	map([]::INTEGER[],[]::TUPLE(SMALLINT,VARCHAR)[]),
 	typeof(map([]::INTEGER[],[]::TUPLE(SMALLINT,VARCHAR)[])),
@@ -48,7 +47,7 @@ SELECT
 	{'type': get_type(NULL::TUPLE(SMALLINT,VARCHAR)[])},
 	typeof({'type': get_type(NULL::TUPLE(SMALLINT,VARCHAR)[])});
 ----
-db error: ERROR: Type 'TYPE' is not supported
+{}	MAP(INTEGER, TUPLE(SMALLINT, VARCHAR))	DECIMAL(13,4)	TYPE	TUPLE(SMALLINT, VARCHAR)	TYPE	TYPE	TYPE	NULL	TYPE	{SMALLINT,NULL}	TYPE[]	{}	TYPE[]	("TUPLE(SMALLINT, VARCHAR)[]")	STRUCT(type TYPE)
 
 
 # Keep the cast nodes visible for the SQL-form assertions.

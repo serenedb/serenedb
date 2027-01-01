@@ -1,0 +1,32 @@
+# The column json has the whole value, also when it was given as text.
+query
+SELECT key, json FROM json_each('[1,2]') ORDER BY key;
+----
+key	json
+0	[1,2]
+1	[1,2]
+
+
+query
+SELECT fullkey, json, typeof(json) AS type FROM json_tree('{"a":[1]}') ORDER BY fullkey;
+----
+fullkey	json	type
+$	{"a":[1]}	JSON
+$.a	{"a":[1]}	JSON
+$.a[0]	{"a":[1]}	JSON
+
+
+query
+SELECT x, json, value FROM (VALUES ('[1,2]'), ('{"k":3}'), (NULL)) t(x), json_each(x) ORDER BY x, value;
+----
+x	json	value
+[1,2]	[1,2]	1
+[1,2]	[1,2]	2
+{"k":3}	{"k":3}	3
+
+
+query
+SELECT json, root, key FROM json_each('{"a":{"b":1}}'::JSON, '$.a');
+----
+json	root	key
+{"a":{"b":1}}	$.a	b

@@ -217,7 +217,7 @@ To use a service's own URL scheme, such as `oss://`, a superuser adds the scheme
 
 ## Several buckets and secrets
 
-A secret serves the paths that start with its `SCOPE`. When several secrets match a path, the one with the longest `SCOPE` wins. `which_secret` shows the secret a path uses:
+A secret serves the paths that start with its `SCOPE`. The name of a bucket counts as a whole: `s3://logs` doesn't serve `s3://logs-2`. When several secrets match a path, the one with the longest `SCOPE` wins. `which_secret` shows the secret a path uses:
 
 <SqlLogicTest id="data/object-storage/index/scope" />
 
@@ -237,7 +237,7 @@ These options work in `s3` and `r2` secrets:
 | `URL_STYLE` | `vhost` puts the bucket name in the host name, and `path` puts it in the path. `virtual` is the same as `vhost`. Default: `vhost`. |
 | `USE_SSL` | `false` sends requests without TLS. Default: `true`. |
 | `VERIFY_SSL` | `false` accepts any TLS certificate from the service. Default: `true`. |
-| `SCOPE` | Path prefixes the secret serves. Default: all `s3://`, `s3a://` and `s3n://` paths for an `s3` secret, all `r2://` paths for an `r2` secret. |
+| `SCOPE` | Path prefixes the secret serves, where a bucket's name [counts as a whole](#several-buckets-and-secrets). Default: all `s3://`, `s3a://` and `s3n://` paths for an `s3` secret, all `r2://` paths for an `r2` secret. |
 | `REQUESTER_PAYS` | `true` reads from requester-pays buckets. Default: `false`. |
 | `KMS_KEY_ID` | AWS KMS key that encrypts written files. |
 | `SSE_C_KEY` | `s3` only. Base64-encoded 256-bit key that encrypts written files and decrypts read files. Needs HTTPS. |
@@ -254,13 +254,15 @@ A query fails with `Could not connect to server` when SereneDB cannot reach the 
 
 ## Who can read and write
 
-Reading an `s3://` path takes a superuser or a member of `pg_read_server_files`. Writing one takes a superuser or a member of `pg_write_server_files`. Other roles get an error:
+Reading an `s3://` path takes a superuser, a member of `pg_read_server_files` or a role with `USAGE` on a persistent secret for the path. Writing one takes a superuser, a member of `pg_write_server_files` or the same `USAGE`. Other roles get an error:
 
 <SqlLogicTest id="data/object-storage/index/permission" />
 
-Only a superuser's queries use secrets. A role that is not a superuser reads without them, also as a member of `pg_read_server_files`.
+A superuser's queries use every secret. Another role's use only the secrets it has `USAGE` on, also as a member of `pg_read_server_files`.
 
-To share private files with other roles, a superuser creates a view over the files and grants `SELECT` on it. The view reads the files with the rights of its owner and the persistent secrets of the server:
+To let a role read and write a bucket, a superuser grants it `USAGE` on the bucket's secret, as in [Let a role use a secret](./credentials.md#grant-usage).
+
+To share some of the files, a superuser creates a view over them and grants `SELECT` on it. The view reads the files with the rights of its owner and the persistent secrets of the server:
 
 <SqlLogicTest id="data/object-storage/index_s3/view_grant" />
 

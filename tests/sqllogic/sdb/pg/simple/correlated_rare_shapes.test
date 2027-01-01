@@ -1,0 +1,120 @@
+# Shapes that only our dialect has, and that no other test plans.
+
+statement ok
+CREATE TABLE crg AS SELECT i AS id, i % 50 AS k, i % 7 AS v FROM range(20000) r(i);
+
+
+# Every iteration of a keyed recursion finds the same few keys many times, with several threads and with one.
+
+statement ok
+SET threads = 4;
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, max(v)) AS (SELECT i, 0 FROM range(20000) r(i) UNION SELECT (k + d) % 10, v + 1 FROM t, (VALUES (1), (2)) x(d) WHERE v < 3) SELECT count(*), sum(k), sum(v), max(v) FROM t;
+----
+count	sum	sum	max
+20000	199990000	30	3
+
+
+statement ok
+SET threads = 1;
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, max(v)) AS (SELECT i, 0 FROM range(20000) r(i) UNION SELECT (k + d) % 10, v + 1 FROM t, (VALUES (1), (2)) x(d) WHERE v < 3) SELECT count(*), sum(k), sum(v), max(v) FROM t;
+----
+count	sum	sum	max
+20000	199990000	30	3
+
+
+statement ok
+RESET threads;
+
+
+# The first groups in the step of a recursion.
+
+query
+WITH RECURSIVE t(n, s) AS (SELECT 0, 0::BIGINT UNION ALL SELECT n + 1, (SELECT sum(c) FROM (SELECT g.k, count(*) AS c FROM crg g WHERE g.v = t.n % 7 GROUP BY g.k ORDER BY g.k LIMIT 5) q) FROM t WHERE n < 6) SELECT * FROM t ORDER BY n;
+----
+n	s
+0	0
+1	286
+2	286
+3	286
+4	286
+5	286
+6	285
+
+
+query
+WITH RECURSIVE t(n, k, c) AS (SELECT 0, 0::BIGINT, 0::BIGINT UNION ALL SELECT * FROM (SELECT max(t.n) + 1, g.k, count(*) FROM crg g JOIN t ON g.v = t.n % 7 WHERE t.n < 4 GROUP BY g.k ORDER BY g.k LIMIT 5) q) SELECT n, count(*), sum(k), sum(c) FROM t GROUP BY n ORDER BY n;
+----
+n	count	sum	sum
+0	1	0	0
+1	5	10	286
+2	5	10	1430
+3	5	10	1430
+4	5	10	1430
+
+
+# Outer values that are equal but of different types.
+
+statement ok
+CREATE TABLE crv(id INT, v VARIANT);
+
+
+statement ok
+INSERT INTO crv VALUES (1, 1::INT), (2, 1::BIGINT), (3, '1'), (4, NULL), (5, 1.0::DOUBLE);
+
+
+query
+SELECT id, (SELECT max(variant_typeof(o.v) || ' ' || i.x) FROM (VALUES (1), (2)) i(x)) AS t FROM crv o ORDER BY id;
+----
+id	t
+1	INT32 2
+2	INT64 2
+3	VARCHAR 2
+4	VARIANT_NULL 2
+5	DOUBLE 2
+
+
+# Copies of a CTE that returns nothing.
+
+query
+WITH c AS NOT MATERIALIZED (SELECT k, count(*) AS n FROM crg WHERE false GROUP BY k) SELECT (SELECT count(*) FROM c) AS a, (SELECT count(*) FROM c b WHERE b.n > 1) AS b;
+----
+a	b
+0	0
+
+
+# A filter on a column that the step takes from the outer side of its join reaches the start of the recursion.
+
+statement ok
+CREATE TABLE cre AS SELECT i AS src, i + 1 AS dst FROM range(100) r(i);
+
+
+query
+WITH RECURSIVE w(root, node) AS (SELECT i, i FROM range(50) r(i) UNION ALL SELECT w.root, e.dst FROM cre e RIGHT JOIN w ON e.src = w.node WHERE w.node < w.root + 3) SELECT count(*), sum(node) FROM w WHERE root = 7;
+----
+count	sum
+4	34
+
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE w(root, node) AS (SELECT i, i FROM range(50) r(i) UNION ALL SELECT w.root, e.dst FROM cre e RIGHT JOIN w ON e.src = w.node WHERE w.node < w.root + 3) SELECT count(*), sum(node) FROM w WHERE root = 7;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0)
+  PROJECTION (est=10010) Projections: #1
+    REC_CTE (est=10010) CTE Name: w; Table Index: 1
+      PROJECTION (est=10) Projections: i, i
+        FILTER (est=10) Expression: (i = 7)
+          RANGE (est=50) Function: RANGE
+      HASH_JOIN (est=10) Join Type: LEFT; Conditions: node = src
+        FILTER (est=10) Expression: (node < (root + 3))
+          REC_CTE_SCAN (est=10) CTE Index: 1
+        IRESEARCH_SCAN (est=100) Table: cre; Projections: src, dst

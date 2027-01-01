@@ -101,10 +101,69 @@ overflow	a	b	c	d	e	f
 
 
 query
+SELECT i, to_char(x::real, fmt) AS single_precision, to_char(x::double precision, fmt) AS double_precision
+FROM (VALUES (1, NULL, 'FM99.00000'), (2, 9.4375, 'FM99.00000'),
+             (3, 9.5, 'FM99.00000'), (4, -99.875, 'FM999.00000'),
+             (5, 99999.5, 'FM999999.00')) t(i, x, fmt)
+ORDER BY i;
+----
+i	single_precision	double_precision
+1	NULL	NULL
+2	9.43750	9.43750
+3	9.5000	9.50000
+4	-99.875	-99.87500
+5	100000	99999.50
+
+
+query
+SELECT length(t) AS length, left(t, 12) AS head, right(t, 12) AS tail
+FROM (SELECT to_char(-1.5::float8, '9.' || repeat('9', 360) || 'EEEE') AS t) q;
+----
+length	head	tail
+367	-1.500000000	00000000e+00
+
+
+query
+SELECT to_char(99999999999999.5::float8, 'FM999999999999999.99') AS carry,
+       to_char(-1e300::float8, 'FM999.99') AS overflow;
+----
+carry	overflow
+100000000000000	-###.
+
+
+query
+SELECT i, '[' || to_char(f, '9.99EEEE') || ']' AS scientific, '[' || to_char(f, '999999999.99') || ']' AS fixed
+FROM (VALUES (1, '-0'::float8), (2, 'NaN'::float8), (3, 'Infinity'::float8), (4, '-Infinity'::float8),
+             (5, -'NaN'::float8)) q(i, f)
+ORDER BY i;
+----
+i	scientific	fixed
+1	[-0.00e+00]	[         -.00]
+2	[ #.######]	[       NaN]
+3	[ #.######]	[  Infinity]
+4	[ #.######]	[ -Infinity]
+5	[ #.######]	[       NaN]
+
+
+query
 SELECT to_number('12,454.8-', '99G999D9S') AS a, to_number('-34,338,492', '99G999G999') AS b, to_number('  42', '999') AS c, to_number('-3.5', 'S9.9') AS d, to_number('5.01-', 'FM9.999999MI') AS e, to_number('<564646.654564>', '999999.999999PR') AS f;
 ----
 a	b	c	d	e	f
 -12454.8	-34338492	42	-3.5	-5.01	-564646.654564
+
+
+query
+SELECT to_char(1994, 'FMRN') AS a, to_char(1994::bigint, 'FMRN') AS b, to_char(1994.4::float8, 'FMRN') AS c, to_char(1993.6::real, 'FMRN') AS d, to_char(1994.4::numeric, 'FMrn') AS e, '[' || to_char(3888, 'RN') || ']' AS f, '[' || to_char(4::bigint, 'rn') || ']' AS g;
+----
+a	b	c	d	e	f	g
+MCMXCIV	MCMXCIV	MCMXCIV	MCMXCIV	mcmxciv	[MMMDCCCLXXXVIII]	[             iv]
+
+
+query
+SELECT to_char(4000, 'FMRN') AS a, to_char(4000::bigint, 'FMRN') AS b, to_char(3999.6::float8, 'FMRN') AS c, to_char(0.4::real, 'FMRN') AS d, to_char(-5::bigint, 'FMRN') AS e, to_char(0::numeric, 'FMRN') AS f;
+----
+a	b	c	d	e	f
+###############	###############	###############	###############	###############	###############
 
 
 query

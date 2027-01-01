@@ -21,6 +21,13 @@ name	value
 memory_limit	1.0 GiB
 
 
+query
+SELECT boot_val FROM pg_settings WHERE name = 'memory_limit';
+----
+boot_val
+80% of available memory, less on small machines
+
+
 statement ok
 RESET GLOBAL memory_limit;
 

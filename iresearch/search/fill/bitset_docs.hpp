@@ -20,38 +20,51 @@
 
 #pragma once
 
+#include <memory>
 #include <utility>
 
-#include "iresearch/search/detail/bitset_storage.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/bitset/storage.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::fill {
 
 class BitsetDocs {
  public:
   explicit BitsetDocs(detail::BitsetStorage&& set) noexcept
-    : _set{std::move(set)} {}
+    : _own{std::move(set)} {}
+
+  explicit BitsetDocs(std::shared_ptr<const detail::BitsetStorage> set) noexcept
+    : _shared{std::move(set)} {}
 
   doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
-    if (_doc >= max) {
-      return _doc;
-    }
-    detail::OrWindow(_set, min, max, mask);
-    return _doc = detail::NextBit(_set, max);
+    return Apply<false>(min, max, mask);
   }
 
   doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
+    return Apply<true>(min, max, mask);
+  }
+
+  detail::BitsetStorage* Folded() noexcept { return _shared ? nullptr : &_own; }
+
+ private:
+  template<bool kAndNot>
+  IRS_FORCE_INLINE doc_id_t Apply(doc_id_t min, doc_id_t max,
+                                  uint64_t* IRS_RESTRICT mask) {
     if (_doc >= max) {
       return _doc;
     }
-    detail::AndNotWindow(_set, min, max, mask);
-    return _doc = detail::NextBit(_set, max);
+    const auto& set = Set();
+    detail::ApplyWindow<kAndNot>(set, min, max, mask);
+    return _doc = detail::NextBit(set, max);
   }
 
-  detail::BitsetStorage* Folded() noexcept { return &_set; }
+  const detail::BitsetStorage& Set() const noexcept {
+    return _shared ? *_shared : _own;
+  }
 
- private:
-  detail::BitsetStorage _set;
+  detail::BitsetStorage _own;
+  std::shared_ptr<const detail::BitsetStorage> _shared;
   doc_id_t _doc = doc_limits::kInvalid;
 };
 

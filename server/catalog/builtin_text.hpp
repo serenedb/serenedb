@@ -20,14 +20,14 @@
 
 #pragma once
 
-#include <iresearch/parser/parsed_expression.hpp>
-#include <iresearch/parser/query_node.hpp>
-#include <iresearch/utils/derived.hpp>
 #include <memory>
 #include <string_view>
 #include <utility>
 
-#include "catalog/kind.hpp"
+#include "iresearch/utils/meta/derived.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/parser/parsed_expression.hpp"
+#include "server/parser/query_node.hpp"
 
 namespace sdb::catalog {
 

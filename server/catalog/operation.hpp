@@ -20,14 +20,14 @@
 
 #pragma once
 
-#include <iresearch/parser/sql_statement.hpp>
 #include <memory>
 #include <string>
 #include <variant>
 #include <vector>
 
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/parser/sql_statement.hpp"
 
 namespace sdb::catalog {
 

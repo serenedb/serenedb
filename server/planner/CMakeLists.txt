@@ -1,0 +1,273 @@
+target_sources(
+    sereneserver
+    PRIVATE
+        client_types.cpp
+        column_origin.cpp
+        index/equality_deletes.cpp
+        index/expression.cpp
+        index/form.cpp
+        index/options.cpp
+        index/rows.cpp
+        index/view_fast_path.cpp
+        relation/plan.cpp
+        relation/sequence_scan.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    planner
+    bind_context.cpp
+    bind_helpers.cpp
+    binder.cpp
+    binder_privileges.cpp
+    body_error.cpp
+    bound_parameter_map.cpp
+    collation_binding.cpp
+    column_binding.cpp
+    column_qualifier.cpp
+    definition_recorder.cpp
+    expression_binder.cpp
+    expression_nullability.cpp
+    operator/join_side.cpp
+    operator/join_type.cpp
+    plan_verification_result.cpp
+    plan_verifier.cpp
+    planner.cpp
+    planning_reads.cpp
+    result_modifier.cpp
+    routine.cpp
+    routine_body.cpp
+    sort_order.cpp
+    stored_definition.cpp
+    table_binding.cpp
+    unique_keys.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    planner_binder_expression
+    binder/expression/aggregate.cpp
+    binder/expression/array_operator.cpp
+    binder/expression/between.cpp
+    binder/expression/case.cpp
+    binder/expression/cast.cpp
+    binder/expression/collate.cpp
+    binder/expression/columnref.cpp
+    binder/expression/comparison.cpp
+    binder/expression/conjunction.cpp
+    binder/expression/constant.cpp
+    binder/expression/function.cpp
+    binder/expression/lambda.cpp
+    binder/expression/macro.cpp
+    binder/expression/operator.cpp
+    binder/expression/parameter.cpp
+    binder/expression/positional_reference.cpp
+    binder/expression/star.cpp
+    binder/expression/subquery.cpp
+    binder/expression/type.cpp
+    binder/expression/unnest.cpp
+    binder/expression/unpacked_star.cpp
+    binder/expression/window.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    planner_binder_query_node
+    binder/query_node/cte.cpp
+    binder/query_node/plan_query.cpp
+    binder/query_node/plan_select.cpp
+    binder/query_node/plan_set_operation.cpp
+    binder/query_node/plan_subquery.cpp
+    binder/query_node/recursive_cte.cpp
+    binder/query_node/select.cpp
+    binder/query_node/set_operation.cpp
+    binder/query_node/trigger_expansion.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    planner_binder_statement
+    binder/statement/alter.cpp
+    binder/statement/alter_table.cpp
+    binder/statement/call.cpp
+    binder/statement/copy.cpp
+    binder/statement/copy_database.cpp
+    binder/statement/create.cpp
+    binder/statement/create_function.cpp
+    binder/statement/create_table.cpp
+    binder/statement/create_trigger.cpp
+    binder/statement/create_type.cpp
+    binder/statement/create_view.cpp
+    binder/statement/ddl.cpp
+    binder/statement/delete.cpp
+    binder/statement/discard.cpp
+    binder/statement/drop.cpp
+    binder/statement/execute.cpp
+    binder/statement/explain.cpp
+    binder/statement/export.cpp
+    binder/statement/grant.cpp
+    binder/statement/index.cpp
+    binder/statement/insert.cpp
+    binder/statement/job.cpp
+    binder/statement/label_command.cpp
+    binder/statement/lock.cpp
+    binder/statement/logical_plan.cpp
+    binder/statement/merge_into.cpp
+    binder/statement/place.cpp
+    binder/statement/pragma.cpp
+    binder/statement/prepare.cpp
+    binder/statement/role.cpp
+    binder/statement/select.cpp
+    binder/statement/set.cpp
+    binder/statement/struct_fields.cpp
+    binder/statement/subscription.cpp
+    binder/statement/summarize.cpp
+    binder/statement/table_builder.cpp
+    binder/statement/truncate.cpp
+    binder/statement/update.cpp
+    binder/statement/vacuum.cpp
+    binder/statement/write_target.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    planner_binder_tableref
+    binder/tableref/base_table.cpp
+    binder/tableref/bound_table_ref.cpp
+    binder/tableref/column_data.cpp
+    binder/tableref/empty.cpp
+    binder/tableref/expression_list.cpp
+    binder/tableref/join.cpp
+    binder/tableref/match_recognize.cpp
+    binder/tableref/pivot.cpp
+    binder/tableref/plan_join.cpp
+    binder/tableref/routine.cpp
+    binder/tableref/show.cpp
+    binder/tableref/subquery.cpp
+    binder/tableref/table_function.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    planner_expression
+    expression/aggregate.cpp
+    expression/case.cpp
+    expression/cast.cpp
+    expression/columnref.cpp
+    expression/conjunction.cpp
+    expression/constant.cpp
+    expression/expanded.cpp
+    expression/expression.cpp
+    expression/function.cpp
+    expression/iterator.cpp
+    expression/lambda.cpp
+    expression/lambdaref.cpp
+    expression/operator.cpp
+    expression/parameter.cpp
+    expression/reference.cpp
+    expression/subquery.cpp
+    expression/subquery_value.cpp
+    expression/unnest.cpp
+    expression/window.cpp
+    expression/window_range_info.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    planner_expression_binder
+    expression_binder/base_select.cpp
+    expression_binder/column_alias.cpp
+    expression_binder/constant.cpp
+    expression_binder/group.cpp
+    expression_binder/having.cpp
+    expression_binder/insert.cpp
+    expression_binder/lateral.cpp
+    expression_binder/match_recognize.cpp
+    expression_binder/order.cpp
+    expression_binder/projection.cpp
+    expression_binder/qualify.cpp
+    expression_binder/returning.cpp
+    expression_binder/row.cpp
+    expression_binder/scope_resolution.cpp
+    expression_binder/select.cpp
+    expression_binder/select_bind_state.cpp
+    expression_binder/table_function.cpp
+    expression_binder/update.cpp
+    expression_binder/where.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    planner_operator
+    operator/aggregate.cpp
+    operator/any_join.cpp
+    operator/column_data_get.cpp
+    operator/comparison_join.cpp
+    operator/copy_to_file.cpp
+    operator/cross_product.cpp
+    operator/cteref.cpp
+    operator/deep_copy.cpp
+    operator/delete.cpp
+    operator/dependent_join.cpp
+    operator/empty_result.cpp
+    operator/explain.cpp
+    operator/filter.cpp
+    operator/get.cpp
+    operator/insert.cpp
+    operator/join.cpp
+    operator/limit.cpp
+    operator/lookup_join.cpp
+    operator/materialized_cte.cpp
+    operator/merge_into.cpp
+    operator/operator.cpp
+    operator/order.cpp
+    operator/pivot.cpp
+    operator/positional_join.cpp
+    operator/projection.cpp
+    operator/recursive_cte.cpp
+    operator/repeatability.cpp
+    operator/sample.cpp
+    operator/secure_view.cpp
+    operator/set_operation.cpp
+    operator/top_n.cpp
+    operator/type.cpp
+    operator/unconditional_join.cpp
+    operator/unnest.cpp
+    operator/update.cpp
+    operator/visitor.cpp
+    operator/window.cpp
+    operator/write.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    planner_sql_export
+    sql_export/composition.cpp
+    sql_export/constants.cpp
+    sql_export/cte.cpp
+    sql_export/expression_exporter.cpp
+    sql_export/functions.cpp
+    sql_export/joins.cpp
+    sql_export/limit.cpp
+    sql_export/pivot.cpp
+    sql_export/plan_exporter.cpp
+    sql_export/relations.cpp
+    sql_export/scope.cpp
+    sql_export/sources.cpp
+    sql_export/table_function.cpp
+    sql_export/values.cpp
+    sql_export/window.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    planner_subquery
+    subquery/dependent_join_cte_rewriter.cpp
+    subquery/equal_outer_values.cpp
+    subquery/flatten_dependent_join.cpp
+    subquery/has_volatile_expressions.cpp
+    subquery/pair_dependent_full_outer_join.cpp
+    subquery/pair_dependent_join.cpp
+    subquery/rewrite_correlated_expressions.cpp
+    subquery/unseen_empty_rows.cpp
+)

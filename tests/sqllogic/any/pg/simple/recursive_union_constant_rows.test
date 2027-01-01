@@ -1,0 +1,32 @@
+query
+WITH RECURSIVE t(a, b) AS (
+  SELECT i, 0 FROM generate_series(0, 99999) r(i)
+  UNION
+  SELECT -1, -1 FROM t WHERE a >= 0
+)
+SELECT count(*) AS rows FROM t;
+----
+rows
+100001
+
+query
+WITH RECURSIVE t(a, b) AS (
+  SELECT ARRAY[i], ARRAY[0] FROM generate_series(0, 99999) r(i)
+  UNION
+  SELECT ARRAY[-1, 2], ARRAY[-1] FROM t WHERE cardinality(a) = 1
+)
+SELECT count(*) AS rows FROM t;
+----
+rows
+100001
+
+query
+WITH RECURSIVE t(a, b) AS (
+  SELECT ROW(i, 'x'::text), 0 FROM generate_series(0, 99999) r(i)
+  UNION
+  SELECT ROW(-1, 'y'::text), -1 FROM t WHERE b = 0
+)
+SELECT count(*) AS rows FROM t;
+----
+rows
+100001

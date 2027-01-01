@@ -1,0 +1,10 @@
+VacuumStatement <- 'VACUUM' VacuumOptions? AnalyzeTargets?
+VacuumOptions <- VacuumParensOptions / VacuumLegacyOptions
+
+VacuumParensOptions <- ExplainOptionList
+VacuumLegacyOptions <- OptFull? OptFreeze? OptVerbose? OptAnalyze?
+
+OptAnalyze <- AnalyzeKeyword
+OptFull <- 'FULL'
+OptFreeze <- 'FREEZE'
+OptVerbose <- 'VERBOSE'

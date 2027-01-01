@@ -18,16 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "app/embedded.hpp"
+#include "server/app/embedded.hpp"
 
-#include <iresearch/main/builtins.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/runtime/async_runtime.hpp>
+#include <cstdlib>
 #include <optional>
 
-#include "jobs/scheduler.hpp"
-#include "query/server_engine.hpp"
-#include "storage/storage.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/app/engine.hpp"
+#include "server/app/job_scheduler.hpp"
+#include "server/function/builtin/modules.hpp"
+#include "server/session/settings/config.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/storage/storage.hpp"
 
 namespace sdb::app {
 namespace {
@@ -57,11 +59,12 @@ void StartEmbedded(bool default_database, bool unredacted_secrets) {
     return;
   }
   duckdb::RegisterBuiltins(true);
-  auto& runtime =
-    gRuntime.emplace(unredacted_secrets ? &ConfigureUnredactedShell
-                                        : &server::query::ConfigureShell);
+  auto& runtime = gRuntime.emplace(
+    ServerSettings(), unredacted_secrets ? &ConfigureUnredactedShell
+                                         : &server::query::ConfigureShell);
   duckdb::SetupModules();
   gServices.emplace(runtime, default_database);
+  std::atexit(&StopEmbedded);
 }
 
 void StopEmbedded() {

@@ -23,21 +23,18 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <memory>
 #include <span>
 #include <vector>
 
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
 
 namespace irs {
-
-class ColumnReader;
-class ReadContext;
 
 struct PayloadBlockSetting {
   uint32_t group_size = 1;
@@ -114,6 +111,13 @@ class QuantizerReader {
   virtual void ComputeGathered(const byte_type* base, uint32_t record_size,
                                std::span<const uint32_t> ids, score_t threshold,
                                score_t* out);
+
+  virtual void StartBlocks(std::span<QuantizerReader* const> /*readers*/) {}
+
+  virtual void ComputeBlocks(std::span<QuantizerReader* const> readers,
+                             std::span<const byte_type> block,
+                             std::span<const score_t> thresholds, score_t* out,
+                             size_t stride);
 
   virtual bool ComputeGatheredBounded(const byte_type* /*base*/,
                                       uint32_t /*record_size*/,

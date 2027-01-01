@@ -22,16 +22,16 @@
 #include <absl/strings/str_join.h>
 #include <gtest/gtest.h>
 
-#include <iresearch/utils/pg/sql_exception.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "../engine_context.hpp"
-#include "catalog/lookup.hpp"
-#include "catalog/print.hpp"
-#include "objects.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "server/catalog/definition/print.hpp"
+#include "server/catalog/lookup.hpp"
+#include "tests/server/catalog/objects.hpp"
+#include "tests/server/engine_context.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -184,7 +184,7 @@ class LookupTest : public ::testing::Test {
     try {
       return ask();
     } catch (const irs::SqlException& error) {
-      const auto& data = error.error();
+      const auto& data = error.Error();
       return absl::StrJoin({data.errmsg, data.errdetail, data.errhint}, "|");
     }
   }

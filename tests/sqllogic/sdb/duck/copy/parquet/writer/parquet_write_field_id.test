@@ -120,5 +120,33 @@ statement error is not allowed to contain NULL values
 copy (select NULL::INTEGER as i) to '${__TEST_DIR__}/required_null.parquet'
     (FORMAT parquet, FIELD_IDS {i: {__duckdb_field_id: 1, __duckdb_nullable: false}})
 
+statement error
+copy (select NULL::INTEGER[] as l) to '${__TEST_DIR__}/required_null.parquet'
+    (FORMAT parquet, FIELD_IDS {l: {__duckdb_nullable: false}})
+----
+db error: ERROR: Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS marks as not nullable) is not allowed to contain NULL values
+
+
+statement error
+copy (select NULL::INTEGER[2] as a) to '${__TEST_DIR__}/required_null.parquet'
+    (FORMAT parquet, FIELD_IDS {a: {__duckdb_nullable: false}})
+----
+db error: ERROR: Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS marks as not nullable) is not allowed to contain NULL values
+
+
+statement error
+copy (select [1, NULL] as l) to '${__TEST_DIR__}/required_null.parquet'
+    (FORMAT parquet, FIELD_IDS {l: {element: {__duckdb_nullable: false}}})
+----
+db error: ERROR: Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS marks as not nullable) is not allowed to contain NULL values
+
+
+statement error
+copy (select {'a': NULL::INTEGER} as s) to '${__TEST_DIR__}/required_null.parquet'
+    (FORMAT parquet, FIELD_IDS {s: {a: {__duckdb_nullable: false}}})
+----
+db error: ERROR: Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS marks as not nullable) is not allowed to contain NULL values
+
+
 statement error Cannot have a column named "__duckdb_nullable" when writing FIELD_IDS
 copy (select 1 as __duckdb_nullable) to '${__TEST_DIR__}/reserved.parquet' (FORMAT parquet, FIELD_IDS {__duckdb_nullable: 1})

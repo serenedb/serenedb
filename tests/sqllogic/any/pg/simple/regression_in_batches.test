@@ -1,0 +1,177 @@
+statement ok
+CREATE TABLE p AS
+SELECT n, (n * 7919 % 1000)::float8 / 8 AS x, (n * 7919 % 1000)::float8 / 4 + (n * 104729 % 777)::float8 / 16 AS y, CASE WHEN n % 11 <> 0 THEN (n * 7919 % 1000)::float8 / 8 END AS x_or_null,
+       CASE WHEN n % 13 <> 0 THEN (n * 31 % 100)::float8 END AS y_or_null, 1e6 + (n * 7919 % 1000)::float8 / 8 AS far, (n * 31 % 100)::real AS r, (n * 31 % 100)::numeric(9,2) / 4 AS d
+FROM generate_series(0, 4999) AS n;
+
+
+query
+SELECT round(corr(y, x)::numeric, 6) AS corr, round(covar_pop(y, x)::numeric, 6) AS covar_pop, round(covar_samp(y, x)::numeric, 6) AS covar_samp, round(regr_slope(y, x)::numeric, 6) AS slope, round(regr_intercept(y, x)::numeric, 6) AS intercept, round(regr_r2(y, x)::numeric, 6) AS r2, round(regr_sxx(y, x)::numeric, 1) AS sxx, round(regr_syy(y, x)::numeric, 1) AS syy, round(regr_sxy(y, x)::numeric, 1) AS sxy, round(regr_avgx(y, x)::numeric, 6) AS avgx, round(regr_avgy(y, x)::numeric, 6) AS avgy, regr_count(y, x) AS pairs FROM p;
+----
+corr	covar_pop	covar_samp	slope	intercept	r2	sxx	syy	sxy	avgx	avgy	pairs
+0.981669	2605.979236	2606.500536	2.001394	24.159584	0.963674	6510410.2	27060966.1	13029896.2	62.437500	149.121625	5000
+
+
+query
+SELECT * FROM (
+SELECT 'x can be null' AS inputs, round(corr(y, x_or_null)::numeric, 6) AS corr, round(covar_pop(y, x_or_null)::numeric, 6) AS covar_pop, round(covar_samp(y, x_or_null)::numeric, 6) AS covar_samp, round(regr_slope(y, x_or_null)::numeric, 6) AS slope, round(regr_intercept(y, x_or_null)::numeric, 6) AS intercept, round(regr_r2(y, x_or_null)::numeric, 6) AS r2, round(regr_sxx(y, x_or_null)::numeric, 1) AS sxx, round(regr_syy(y, x_or_null)::numeric, 1) AS syy, round(regr_sxy(y, x_or_null)::numeric, 1) AS sxy, round(regr_avgx(y, x_or_null)::numeric, 6) AS avgx, round(regr_avgy(y, x_or_null)::numeric, 6) AS avgy, regr_count(y, x_or_null) AS pairs FROM p
+UNION ALL SELECT 'y can be null' AS inputs, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM p
+UNION ALL SELECT 'both can be null' AS inputs, round(corr(y_or_null, x_or_null)::numeric, 6) AS corr, round(covar_pop(y_or_null, x_or_null)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x_or_null)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x_or_null)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x_or_null)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x_or_null)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x_or_null)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x_or_null)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x_or_null)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x_or_null)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x_or_null)::numeric, 6) AS avgy, regr_count(y_or_null, x_or_null) AS pairs FROM p
+UNION ALL SELECT 'always null' AS inputs, round(corr(y, NULL::float8)::numeric, 6) AS corr, round(covar_pop(y, NULL::float8)::numeric, 6) AS covar_pop, round(covar_samp(y, NULL::float8)::numeric, 6) AS covar_samp, round(regr_slope(y, NULL::float8)::numeric, 6) AS slope, round(regr_intercept(y, NULL::float8)::numeric, 6) AS intercept, round(regr_r2(y, NULL::float8)::numeric, 6) AS r2, round(regr_sxx(y, NULL::float8)::numeric, 1) AS sxx, round(regr_syy(y, NULL::float8)::numeric, 1) AS syy, round(regr_sxy(y, NULL::float8)::numeric, 1) AS sxy, round(regr_avgx(y, NULL::float8)::numeric, 6) AS avgx, round(regr_avgy(y, NULL::float8)::numeric, 6) AS avgy, regr_count(y, NULL::float8) AS pairs FROM p
+UNION ALL SELECT 'swapped' AS inputs, round(corr(x, y)::numeric, 6) AS corr, round(covar_pop(x, y)::numeric, 6) AS covar_pop, round(covar_samp(x, y)::numeric, 6) AS covar_samp, round(regr_slope(x, y)::numeric, 6) AS slope, round(regr_intercept(x, y)::numeric, 6) AS intercept, round(regr_r2(x, y)::numeric, 6) AS r2, round(regr_sxx(x, y)::numeric, 1) AS sxx, round(regr_syy(x, y)::numeric, 1) AS syy, round(regr_sxy(x, y)::numeric, 1) AS sxy, round(regr_avgx(x, y)::numeric, 6) AS avgx, round(regr_avgy(x, y)::numeric, 6) AS avgy, regr_count(x, y) AS pairs FROM p
+UNION ALL SELECT 'far from zero' AS inputs, round(corr(y, far)::numeric, 6) AS corr, round(covar_pop(y, far)::numeric, 6) AS covar_pop, round(covar_samp(y, far)::numeric, 6) AS covar_samp, round(regr_slope(y, far)::numeric, 6) AS slope, round(regr_intercept(y, far)::numeric, 6) AS intercept, round(regr_r2(y, far)::numeric, 6) AS r2, round(regr_sxx(y, far)::numeric, 1) AS sxx, round(regr_syy(y, far)::numeric, 1) AS syy, round(regr_sxy(y, far)::numeric, 1) AS sxy, round(regr_avgx(y, far)::numeric, 6) AS avgx, round(regr_avgy(y, far)::numeric, 6) AS avgy, regr_count(y, far) AS pairs FROM p
+UNION ALL SELECT 'real and numeric' AS inputs, round(corr(r, d)::numeric, 6) AS corr, round(covar_pop(r, d)::numeric, 6) AS covar_pop, round(covar_samp(r, d)::numeric, 6) AS covar_samp, round(regr_slope(r, d)::numeric, 6) AS slope, round(regr_intercept(r, d)::numeric, 6) AS intercept, round(regr_r2(r, d)::numeric, 6) AS r2, round(regr_sxx(r, d)::numeric, 1) AS sxx, round(regr_syy(r, d)::numeric, 1) AS syy, round(regr_sxy(r, d)::numeric, 1) AS sxy, round(regr_avgx(r, d)::numeric, 6) AS avgx, round(regr_avgy(r, d)::numeric, 6) AS avgy, regr_count(r, d) AS pairs FROM p
+UNION ALL SELECT 'integers' AS inputs, round(corr(n, n * 2 + 1)::numeric, 6) AS corr, round(covar_pop(n, n * 2 + 1)::numeric, 6) AS covar_pop, round(covar_samp(n, n * 2 + 1)::numeric, 6) AS covar_samp, round(regr_slope(n, n * 2 + 1)::numeric, 6) AS slope, round(regr_intercept(n, n * 2 + 1)::numeric, 6) AS intercept, round(regr_r2(n, n * 2 + 1)::numeric, 6) AS r2, round(regr_sxx(n, n * 2 + 1)::numeric, 1) AS sxx, round(regr_syy(n, n * 2 + 1)::numeric, 1) AS syy, round(regr_sxy(n, n * 2 + 1)::numeric, 1) AS sxy, round(regr_avgx(n, n * 2 + 1)::numeric, 6) AS avgx, round(regr_avgy(n, n * 2 + 1)::numeric, 6) AS avgy, regr_count(n, n * 2 + 1) AS pairs FROM p
+) AS q ORDER BY inputs;
+----
+inputs	corr	covar_pop	covar_samp	slope	intercept	r2	sxx	syy	sxy	avgx	avgy	pairs
+always null	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	0
+both can be null	-0.021788	-22.695250	-22.700661	-0.017440	50.763120	0.000475	5459028.9	3497729.1	-95206.6	62.345352	49.675805	4195
+far from zero	0.981669	2605.979236	2606.500536	2.001394	-2001369.895010	0.963674	6510410.2	27060966.1	13029896.2	1000062.437500	149.121625	5000
+integers	1.000000	4166666.500000	4167500.000000	0.500000	-0.500000	1.000000	41666665000.0	10416666250.0	20833332500.0	5000.000000	2499.500000	5000
+real and numeric	1.000000	208.312500	208.354171	4.000000	0.000000	1.000000	260390.6	4166250.0	1041562.5	12.375000	49.500000	5000
+swapped	0.981669	2605.979236	2606.500536	0.481502	-9.364789	0.963674	27060966.1	6510410.2	13029896.2	149.121625	62.437500	5000
+x can be null	0.981670	2605.639407	2606.212831	2.001380	24.113113	0.963677	5917231.4	24594983.0	11842631.1	62.443207	149.085726	4545
+y can be null	-0.022224	-23.142329	-23.147345	-0.017785	50.695676	0.000494	6005033.8	3845969.5	-106801.8	62.385157	49.586132	4615
+
+
+query
+SELECT * FROM (
+SELECT 0 AS rows, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM (SELECT * FROM p ORDER BY n LIMIT 0) AS few
+UNION ALL SELECT 1 AS rows, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM (SELECT * FROM p ORDER BY n LIMIT 1) AS few
+UNION ALL SELECT 2 AS rows, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM (SELECT * FROM p ORDER BY n LIMIT 2) AS few
+UNION ALL SELECT 3 AS rows, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM (SELECT * FROM p ORDER BY n LIMIT 3) AS few
+UNION ALL SELECT 4 AS rows, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM (SELECT * FROM p ORDER BY n LIMIT 4) AS few
+UNION ALL SELECT 7 AS rows, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM (SELECT * FROM p ORDER BY n LIMIT 7) AS few
+UNION ALL SELECT 8 AS rows, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM (SELECT * FROM p ORDER BY n LIMIT 8) AS few
+UNION ALL SELECT 9 AS rows, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM (SELECT * FROM p ORDER BY n LIMIT 9) AS few
+UNION ALL SELECT 15 AS rows, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM (SELECT * FROM p ORDER BY n LIMIT 15) AS few
+UNION ALL SELECT 16 AS rows, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM (SELECT * FROM p ORDER BY n LIMIT 16) AS few
+UNION ALL SELECT 17 AS rows, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM (SELECT * FROM p ORDER BY n LIMIT 17) AS few
+UNION ALL SELECT 31 AS rows, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM (SELECT * FROM p ORDER BY n LIMIT 31) AS few
+UNION ALL SELECT 2047 AS rows, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM (SELECT * FROM p ORDER BY n LIMIT 2047) AS few
+UNION ALL SELECT 2048 AS rows, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM (SELECT * FROM p ORDER BY n LIMIT 2048) AS few
+UNION ALL SELECT 2049 AS rows, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM (SELECT * FROM p ORDER BY n LIMIT 2049) AS few
+UNION ALL SELECT 4097 AS rows, round(corr(y_or_null, x)::numeric, 6) AS corr, round(covar_pop(y_or_null, x)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x)::numeric, 6) AS avgy, regr_count(y_or_null, x) AS pairs FROM (SELECT * FROM p ORDER BY n LIMIT 4097) AS few
+) AS q ORDER BY rows;
+----
+rows	corr	covar_pop	covar_samp	slope	intercept	r2	sxx	syy	sxy	avgx	avgy	pairs
+0	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	0
+1	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	0
+2	NULL	0.000000	NULL	NULL	NULL	NULL	0.0	0.0	0.0	114.875000	31.000000	1
+3	-1.000000	-78.468750	-156.937500	-3.061728	382.716049	1.000000	51.3	480.5	-156.9	109.812500	46.500000	2
+4	-1.000000	-209.250000	-313.875000	-3.061728	382.716049	1.000000	205.0	1922.0	-627.8	104.750000	62.000000	3
+7	-0.353279	-156.093750	-187.312500	-0.522046	105.255732	0.124806	1794.0	3917.5	-936.6	89.562500	58.500000	6
+8	0.082343	46.285714	54.000000	0.112875	43.033510	0.006780	2870.4	5393.7	324.0	84.500000	52.571429	7
+9	0.100679	60.750000	69.428571	0.112875	43.033510	0.010136	4305.7	5412.0	486.0	79.437500	52.000000	8
+15	-0.009418	-8.782544	-9.514423	-0.006763	50.579663	0.000089	16881.7	8705.7	-114.2	62.961538	50.153846	13
+16	0.029237	26.470026	28.506181	0.020554	49.868568	0.000855	18029.8	8910.4	370.6	65.473214	51.214286	14
+17	0.092900	87.480000	93.728571	0.070916	49.450374	0.008630	18503.5	10782.4	1312.2	66.975000	54.200000	15
+31	0.173070	157.677934	163.517857	0.135748	45.002087	0.029953	32523.4	20008.7	4415.0	64.705357	53.785714	28
+2047	-0.017561	-18.300879	-18.310573	-0.014092	50.535215	0.000308	2453124.5	1579713.7	-34570.4	62.321202	49.656961	1889
+2048	-0.017698	-18.439518	-18.449280	-0.014198	50.545409	0.000313	2454582.7	1579767.6	-34850.7	62.300992	49.660847	1890
+2049	-0.018620	-19.408529	-19.418798	-0.014938	50.611395	0.000347	2456914.5	1581236.7	-36701.5	62.275449	49.681121	1891
+4097	-0.017748	-18.484758	-18.489648	-0.014193	50.508640	0.000315	4924362.7	3149249.7	-69890.9	62.373512	49.623380	3781
+
+
+query
+SELECT n % 7 AS g, round(corr(y_or_null, x_or_null)::numeric, 6) AS corr, round(covar_pop(y_or_null, x_or_null)::numeric, 6) AS covar_pop, round(covar_samp(y_or_null, x_or_null)::numeric, 6) AS covar_samp, round(regr_slope(y_or_null, x_or_null)::numeric, 6) AS slope, round(regr_intercept(y_or_null, x_or_null)::numeric, 6) AS intercept, round(regr_r2(y_or_null, x_or_null)::numeric, 6) AS r2, round(regr_sxx(y_or_null, x_or_null)::numeric, 1) AS sxx, round(regr_syy(y_or_null, x_or_null)::numeric, 1) AS syy, round(regr_sxy(y_or_null, x_or_null)::numeric, 1) AS sxy, round(regr_avgx(y_or_null, x_or_null)::numeric, 6) AS avgx, round(regr_avgy(y_or_null, x_or_null)::numeric, 6) AS avgy, regr_count(y_or_null, x_or_null) AS pairs FROM p GROUP BY g ORDER BY g;
+----
+g	corr	covar_pop	covar_samp	slope	intercept	r2	sxx	syy	sxy	avgx	avgy	pairs
+0	-0.048321	-50.329861	-50.413884	-0.038651	51.586367	0.002335	781301.3	499883.3	-30197.9	62.604167	49.166667	600
+1	-0.019238	-20.127813	-20.161415	-0.015361	50.911107	0.000370	786200.8	501228.5	-12076.7	62.568750	49.950000	600
+2	-0.012787	-13.418706	-13.441145	-0.010231	50.455042	0.000164	785669.5	502919.8	-8037.8	62.429048	49.816361	599
+3	-0.020703	-21.614241	-21.650385	-0.016592	50.906584	0.000429	780320.9	501160.6	-12946.9	61.784432	49.881469	599
+4	0.004875	5.059166	5.067626	0.003914	49.552782	0.000024	774241.3	499061.2	3030.4	62.222871	49.796327	599
+5	-0.031961	-33.010854	-33.066056	-0.025534	51.121206	0.001022	774395.3	494257.3	-19773.5	62.412980	49.527546	599
+6	-0.024229	-25.179490	-25.221596	-0.019421	50.804392	0.000587	776623.9	498954.6	-15082.5	62.394407	49.592654	599
+
+
+query
+SELECT count(*) AS groups, round(sum(c)::numeric, 3) AS c, round(sum(s)::numeric, 3) AS s, round(sum(i)::numeric, 3) AS i, round(sum(r)::numeric, 3) AS r, round(sum(t)::numeric, 3) AS t FROM (SELECT n % 1000 AS g, corr(y, x) AS c, regr_slope(y, x) AS s, regr_intercept(y, x) AS i, regr_r2(y, x) AS r, regr_syy(y, x) AS t FROM p GROUP BY g) AS q;
+----
+groups	c	s	i	r	t
+1000	NULL	NULL	NULL	NULL	901726.938
+
+
+query
+SELECT round(corr(y, x) FILTER (WHERE n % 3 = 0)::numeric, 6) AS corr, round(covar_pop(y, x) FILTER (WHERE n % 3 = 0)::numeric, 6) AS covar_pop, round(covar_samp(y, x) FILTER (WHERE n % 3 = 0)::numeric, 6) AS covar_samp, round(regr_slope(y, x) FILTER (WHERE n % 3 = 0)::numeric, 6) AS slope, round(regr_intercept(y, x) FILTER (WHERE n % 3 = 0)::numeric, 6) AS intercept, round(regr_r2(y, x) FILTER (WHERE n % 3 = 0)::numeric, 6) AS r2, round(regr_sxx(y, x) FILTER (WHERE n % 3 = 0)::numeric, 1) AS sxx, round(regr_syy(y, x) FILTER (WHERE n % 3 = 0)::numeric, 1) AS syy, round(regr_sxy(y, x) FILTER (WHERE n % 3 = 0)::numeric, 1) AS sxy, round(regr_avgx(y, x) FILTER (WHERE n % 3 = 0)::numeric, 6) AS avgx, round(regr_avgy(y, x) FILTER (WHERE n % 3 = 0)::numeric, 6) AS avgy, regr_count(y, x) FILTER (WHERE n % 3 = 0) AS pairs FROM p;
+----
+corr	covar_pop	covar_samp	slope	intercept	r2	sxx	syy	sxy	avgx	avgy	pairs
+0.981651	2605.153433	2606.717151	2.000340	24.135210	0.963639	2171026.0	9014851.7	4342790.8	62.427040	149.010535	1667
+
+
+query
+SELECT x.n % 3 AS g, round(corr(x.y, z.x_or_null)::numeric, 6) AS corr, round(covar_pop(x.y, z.x_or_null)::numeric, 6) AS covar_pop, round(covar_samp(x.y, z.x_or_null)::numeric, 6) AS covar_samp, round(regr_slope(x.y, z.x_or_null)::numeric, 6) AS slope, round(regr_intercept(x.y, z.x_or_null)::numeric, 6) AS intercept, round(regr_r2(x.y, z.x_or_null)::numeric, 6) AS r2, round(regr_sxx(x.y, z.x_or_null)::numeric, 1) AS sxx, round(regr_syy(x.y, z.x_or_null)::numeric, 1) AS syy, round(regr_sxy(x.y, z.x_or_null)::numeric, 1) AS sxy, round(regr_avgx(x.y, z.x_or_null)::numeric, 6) AS avgx, round(regr_avgy(x.y, z.x_or_null)::numeric, 6) AS avgy, regr_count(x.y, z.x_or_null) AS pairs FROM p AS x JOIN p AS z ON z.n = x.n * 3 + 1 GROUP BY g ORDER BY g;
+----
+g	corr	covar_pop	covar_samp	slope	intercept	r2	sxx	syy	sxy	avgx	avgy	pairs
+0	0.185773	495.846217	496.828091	0.381721	125.218310	0.034512	657281.1	2775095.0	250898.2	62.395998	149.036191	506
+1	0.176718	467.405645	468.333037	0.358349	126.698185	0.031229	658686.6	2708495.3	236039.9	62.265594	149.011015	505
+2	0.171665	456.362730	457.268211	0.349488	127.192052	0.029469	659431.0	2733177.8	230463.2	62.667079	149.093441	505
+
+
+query
+SELECT corr(y, 1.5) AS corr, covar_pop(y, 1.5) AS covar, regr_slope(y, 1.5) AS slope, regr_r2(y, 1.5) AS r2, regr_r2(1.5, x) AS flat_r2, regr_slope(1.5, x) AS flat_slope, regr_intercept(1.5, x) AS flat_intercept, regr_sxx(y, 0.25) AS sxx, regr_avgx(y, 1.5) AS avgx, corr(0.25, x) AS flat_corr FROM p;
+----
+corr	covar	slope	r2	flat_r2	flat_slope	flat_intercept	sxx	avgx	flat_corr
+NULL	0	NULL	NULL	1	0	1.5	0	1.5	NULL
+
+
+query
+SELECT corr(y, x) AS corr, covar_pop(y, x) AS covar, regr_slope(y, x) AS slope, regr_sxx(y, x) AS sxx, regr_avgx(y, x) AS avgx, regr_avgy(y, x) AS avgy, regr_count(y, x) AS pairs FROM (SELECT y, CASE WHEN n = 4321 THEN 'NaN' ELSE x END AS x FROM p) AS q;
+----
+corr	covar	slope	sxx	avgx	avgy	pairs
+NaN	NaN	NaN	NaN	NaN	149.121625	5000
+
+
+query
+SELECT regr_sxx(y, x) AS sxx, regr_avgx(y, x) AS avgx, regr_avgy(y, x) > 0 AS avgy, regr_count(y, x) AS pairs FROM (SELECT y, CASE WHEN n = 4321 THEN 'Infinity' ELSE x END AS x FROM p) AS q;
+----
+sxx	avgx	avgy	pairs
+NaN	Infinity	t	5000
+
+
+query
+SELECT g, covar_pop(y, x) AS covar_pop, covar_samp(y, x) AS covar_samp, regr_sxy(y, x) AS sxy, corr(y, x) AS corr, regr_slope(y, x) AS slope, regr_count(y, x) AS pairs FROM (VALUES (1, 1::float8, 1::float8), (1, 'Infinity', 2), (2, 1, 1), (2, 2, 'Infinity'), (3, 1, 1), (3, '-Infinity', 2), (3, 4, 5), (4, 'Infinity', 1), (5, 1, 1), (5, 'NaN', 2), (6, 1, 1), (6, 3, 2)) AS t(g, x, y) GROUP BY g ORDER BY g;
+----
+g	covar_pop	covar_samp	sxy	corr	slope	pairs
+1	NaN	NaN	NaN	NaN	NaN	2
+2	NaN	NaN	NaN	NaN	NaN	2
+3	NaN	NaN	NaN	NaN	NaN	3
+4	NaN	NULL	NaN	NULL	NaN	1
+5	NaN	NaN	NaN	NaN	NaN	2
+6	0.5	1	1	1	0.5	2
+
+
+query
+SELECT n, covar_pop(y, x) OVER w AS covar_pop, covar_samp(y, x) OVER w AS covar_samp, regr_sxy(y, x) OVER w AS sxy FROM (VALUES (1, 1::float8, 1::float8), (2, 3, 2), (3, 'Infinity', 3), (4, 5, 4), (5, 7, 5), (6, 9, 6)) AS t(n, x, y) WINDOW w AS (ORDER BY n ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) ORDER BY n;
+----
+n	covar_pop	covar_samp	sxy
+1	0	NULL	0
+2	0.5	1	1
+3	NaN	NaN	NaN
+4	NaN	NaN	NaN
+5	0.5	1	1
+6	0.5	1	1
+
+
+query
+SELECT n, round((corr(y, x) OVER w)::numeric, 6) AS corr, round((regr_slope(y, x_or_null) OVER w)::numeric, 6) AS slope, regr_count(y, x_or_null) OVER w AS pairs FROM p WHERE n < 12 WINDOW w AS (ORDER BY n ROWS BETWEEN 3 PRECEDING AND CURRENT ROW) ORDER BY n;
+----
+n	corr	slope	pairs
+0	NULL	NULL	0
+1	1.000000	NULL	1
+2	0.999689	3.024691	2
+3	0.998692	3.024691	3
+4	1.000000	3.024691	4
+5	0.803514	1.585802	4
+6	0.755494	1.106173	4
+7	0.803514	1.585802	4
+8	1.000000	3.024691	4
+9	1.000000	3.024691	4
+10	0.803514	1.585802	4
+11	0.755494	0.626543	3
+
+
+statement ok
+DROP TABLE p;

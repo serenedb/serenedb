@@ -1,0 +1,75 @@
+# With filter_pushdown disabled, aggregates over a keyword column answer as with it.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tdwfp_kw AS keyword()
+
+
+statement ok
+CREATE TABLE tdwfp (id INT PRIMARY KEY, cat VARCHAR NOT NULL)
+
+
+statement ok
+CREATE INDEX tdwfp_idx ON tdwfp USING inverted(cat tdwfp_kw)
+
+
+statement ok
+INSERT INTO tdwfp VALUES (1, 'red'), (2, 'green'), (3, 'red'), (4, 'blue')
+
+
+statement ok
+SET disabled_optimizers = 'filter_pushdown'
+
+
+query
+SELECT min(cat), max(cat), count(DISTINCT cat) FROM tdwfp WHERE cat <> 'blue'
+----
+min	max	count
+green	red	2
+
+
+query
+SELECT count(DISTINCT cat) AS n FROM tdwfp WHERE cat LIKE 'r%'
+----
+n
+1
+
+
+query
+SELECT cat, count(*) AS n FROM tdwfp WHERE cat <> 'blue' GROUP BY cat ORDER BY cat
+----
+cat	n
+green	1
+red	2
+
+
+query
+SELECT list_sort(array_agg(DISTINCT cat)) AS cats FROM tdwfp WHERE cat <> 'blue'
+----
+cats
+{green,red}
+
+
+query
+SELECT min(cat), max(cat), count(DISTINCT cat) FROM tdwfp
+----
+min	max	count
+blue	red	3
+
+
+statement ok
+RESET disabled_optimizers
+
+
+query
+SELECT min(cat), max(cat), count(DISTINCT cat) FROM tdwfp WHERE cat <> 'blue'
+----
+min	max	count
+green	red	2
+
+
+statement ok
+DROP TABLE tdwfp
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY tdwfp_kw

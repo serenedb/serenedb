@@ -32,54 +32,66 @@ insert into my_datalake.default_${__DATABASE__}.variant_cmp_tbl values
 statement ok
 call enable_logging('Iceberg', storage='memory');
 
-# '>' prunes data file 1 (max 30)
-statement ok
-select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_col.age > 50;
+# '>' keeps both files: the primitive bounds could describe array elements.
+query
+select count(*) from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_col.age > 50;
+----
+count
+3
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
 count
-1
+0
 
 statement ok
 CALL truncate_sdb_logs();
 
-# flipped '>' prunes data file 1 (max 30)
-statement ok
-select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where 50 < variant_col.age;
+# Flipping the operands must preserve the conservative decision.
+query
+select count(*) from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where 50 < variant_col.age;
+----
+count
+3
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
 count
-1
+0
 
 statement ok
 CALL truncate_sdb_logs();
 
-# '>=' prunes data file 1 (max 30)
-statement ok
-select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_col.age >= 70;
+# '>=' also keeps both files.
+query
+select count(*) from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_col.age >= 70;
+----
+count
+3
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
 count
-1
+0
 
 statement ok
 CALL truncate_sdb_logs();
 
-# flipped '>=' prunes data file 1 (max 30)
-statement ok
-select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where 70 <= variant_col.age;
+# Flipped '>=' also keeps both files.
+query
+select count(*) from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where 70 <= variant_col.age;
+----
+count
+3
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
 count
-1
+0
 
 statement ok
 CALL truncate_sdb_logs();

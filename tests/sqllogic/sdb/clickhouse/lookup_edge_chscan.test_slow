@@ -5,7 +5,7 @@ control substitution on
 #
 # Full-row retrieval ("materialise real source columns") off a view-backed
 # inverted index only engages when ResolveViewFastPath recognises the source
-# (server/connector/view_fast_path.cpp). For an ATTACHed ClickHouse *table* that
+# (server/planner/index/view_fast_path.cpp). For an ATTACHed ClickHouse *table* that
 # means the engine has PK metadata at all (system.columns.is_in_primary_key -> a
 # PRIMARY KEY constraint). The key itself is taken as it comes: the whole
 # MergeTree key, any arity, any column types -- composite keys are the norm in

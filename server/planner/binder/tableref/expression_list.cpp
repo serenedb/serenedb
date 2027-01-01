@@ -1,0 +1,158 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/parser/tableref/expression_list.hpp"
+
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/runtime/log/logger.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/binder/resolved_cast.hpp"
+#include "server/planner/expression_binder/insert.hpp"
+#include "server/planner/operator/dummy_scan.hpp"
+#include "server/planner/operator/expression_get.hpp"
+
+namespace duckdb {
+
+static void WarnIfDecimalScaleIsReduced(
+  ClientContext& context, const LogicalType& source_type,
+  const LogicalType& target_type, idx_t column_idx,
+  std::vector<idx_t>& warned_about_scale_reduction) {
+  if (warned_about_scale_reduction[column_idx]) {
+    return;
+  }
+  if (source_type.id() != LogicalTypeId::DECIMAL ||
+      target_type.id() != LogicalTypeId::DECIMAL) {
+    return;
+  }
+  auto source_scale = DecimalType::GetScale(source_type);
+  auto target_scale = DecimalType::GetScale(target_type);
+  if (source_scale <= target_scale) {
+    return;
+  }
+  context.WarnUser(absl::StrCat(
+    "Potential loss of decimal precision while resolving a VALUES column: "
+    "type ",
+    source_type.ToString(), " is being cast to ", target_type.ToString(),
+    ", reducing the scale from ", source_scale, " to ", target_scale,
+    ". This may cause values to be rounded. Explicitly cast all values to a "
+    "compatible DECIMAL type to avoid this "
+    "warning."));
+  warned_about_scale_reduction[column_idx] = true;
+}
+
+BoundStatement Binder::Bind(ExpressionListRef& expr) {
+  SDB_ASSERT(!expr.values.empty());
+  BoundStatement result{.types = std::move(expr.expected_types),
+                        .names = std::move(expr.expected_names)};
+  if (result.names.empty()) {
+    const auto columns = expr.values.front().size();
+    result.names.reserve(columns);
+    for (idx_t i = 0; i < columns; ++i) {
+      result.names.emplace_back(absl::StrCat("column", i + 1));
+    }
+  }
+
+  std::vector<std::vector<std::unique_ptr<Expression>>> values;
+  values.reserve(expr.values.size());
+  InsertBinder binder(*this, context);
+  for (auto& expression_list : expr.values) {
+    D_ASSERT(result.types.empty() ||
+             result.types.size() == expression_list.size());
+    auto& list = values.emplace_back();
+    list.reserve(expression_list.size());
+    for (idx_t val_idx = 0; val_idx < expression_list.size(); val_idx++) {
+      if (!result.types.empty()) {
+        binder.target_type = result.types[val_idx];
+      }
+      list.push_back(binder.Bind(expression_list[val_idx]));
+    }
+  }
+  bool infer_types = result.types.empty();
+  if (!infer_types) {
+    for (auto& type : result.types) {
+      if (!type.IsValid()) {
+        infer_types = true;
+        break;
+      }
+    }
+  }
+  if (infer_types) {
+    // there are no types specified, or some types were left invalid
+    // we have to figure out the result types for those columns
+    // for each column, we iterate over all of the expressions and select the
+    // max logical type we initialize all types to SQLNULL
+    std::vector<uint8_t> should_infer(expr.values[0].size(), true);
+    if (result.types.empty()) {
+      result.types.resize(expr.values[0].size(), LogicalType::SQLNULL);
+    } else {
+      for (idx_t i = 0; i < result.types.size(); i++) {
+        auto& type = result.types[i];
+        if (!type.IsValid()) {
+          type = LogicalType::SQLNULL;
+        } else {
+          should_infer[i] = false;
+        }
+      }
+    }
+    // now loop over the lists and select the max logical type
+    for (auto& list : values) {
+      for (idx_t val_idx = 0; val_idx < list.size(); val_idx++) {
+        if (!should_infer[val_idx]) {
+          continue;
+        }
+        auto& current_type = result.types[val_idx];
+        auto next_type =
+          ExpressionBinder::GetExpressionReturnType(*list[val_idx]);
+        result.types[val_idx] =
+          LogicalType::MaxLogicalType(context, current_type, next_type);
+      }
+    }
+    for (auto& type : result.types) {
+      type = LogicalType::NormalizeType(type);
+    }
+    // finally do another loop over the expressions and add casts where required
+    std::vector<idx_t> warned_about_scale_reduction(result.types.size(), false);
+    for (auto& list : values) {
+      for (idx_t val_idx = 0; val_idx < list.size(); val_idx++) {
+        if (!should_infer[val_idx]) {
+          continue;
+        }
+        const auto& target_type = result.types[val_idx];
+        WarnIfDecimalScaleIsReduced(context, list[val_idx]->GetReturnType(),
+                                    target_type, val_idx,
+                                    warned_about_scale_reduction);
+        CastToResolvedType(*this, list[val_idx], target_type);
+      }
+    }
+  }
+  auto bind_index = GenerateTableIndex();
+  bind_context.AddGenericBinding(bind_index, AliasOrUnnamed(expr), result.names,
+                                 result.types);
+
+  // values list, first plan any subqueries in the list
+  std::unique_ptr<LogicalOperator> root =
+    std::make_unique<LogicalDummyScan>(GenerateTableIndex());
+  for (auto& expr_list : values) {
+    for (auto& expr : expr_list) {
+      PlanSubqueries(expr, root);
+    }
+  }
+
+  auto expr_get = std::make_unique<LogicalExpressionGet>(
+    bind_index, result.types, std::move(values));
+  expr_get->AddChild(std::move(root));
+  result.plan = std::move(expr_get);
+  return result;
+}
+
+}  // namespace duckdb

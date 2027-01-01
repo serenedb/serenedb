@@ -25,9 +25,9 @@
 #include <vector>
 
 #include "iresearch/search/count/root.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/table_filter.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 
 namespace irs::count {

@@ -1,0 +1,1371 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+#include <absl/functional/overload.h>
+#include <absl/strings/ascii.h>
+
+#include <algorithm>
+#include <numeric>
+#include <optional>
+
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "iresearch/vector/executor/ternary.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "server/function/binder.hpp"
+#include "server/function/scalar/date/bucket_batch.hpp"
+#include "server/function/scalar/date/date_bucket_rewrite.hpp"
+#include "server/function/scalar/date/date_part_reader.hpp"
+#include "server/function/scalar/date/functions.hpp"
+#include "server/function/scalar/date/strftime_format.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/iterator.hpp"
+
+namespace duckdb {
+namespace {
+
+template<int64_t SCALE, bool NS>
+int64_t RawValue(timestamp_base_t<SCALE, NS> value) {
+  return int64_t(value);
+}
+
+int64_t RawValue(date_t value) { return value.days; }
+
+int64_t RawValue(dtime_t value) { return value.value; }
+
+template<typename INPUT>
+int64_t Micros(INPUT ts) {
+  return RawValue(ts);
+}
+
+template<>
+int64_t Micros(timestamp_ns_t ts) {
+  return DateTrunc::FloorDiv(RawValue(ts), Interval::NANOS_PER_MICRO);
+}
+
+void ValidateWidth(int64_t width) {
+  if (width <= 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Bucket width must be positive"));
+  }
+}
+
+int64_t Origin(int64_t bucket, int64_t width, int64_t anchor) {
+  int64_t result = 0;
+  if (!TryMultiplyOperator::Operation(bucket, width, result) ||
+      !TryAddOperator::Operation(result, anchor, result)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+      ERR_MSG("Bucket ", bucket, " of width ", width, " is out of range"));
+  }
+  return result;
+}
+
+int64_t WrappingSubtract(int64_t lhs, int64_t rhs) {
+  return static_cast<int64_t>(static_cast<uint64_t>(lhs) -
+                              static_cast<uint64_t>(rhs));
+}
+
+template<typename INPUT>
+int64_t Bucket(INPUT ts, int64_t width, int64_t anchor) {
+  return DateTrunc::FloorDiv(WrappingSubtract(Micros(ts), anchor), width);
+}
+
+template<typename RESULT>
+RESULT Unbucket(int64_t bucket, int64_t width, int64_t anchor) {
+  return RESULT(Origin(bucket, width, anchor));
+}
+
+template<>
+dtime_t Unbucket<dtime_t>(int64_t bucket, int64_t width, int64_t anchor) {
+  const auto micros = Origin(bucket, width, anchor);
+  if (micros < 0 || micros >= Interval::MICROS_PER_DAY) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+      ERR_MSG("Bucket ", bucket, " of width ", width, " is not a time of day"));
+  }
+  return dtime_t(micros);
+}
+
+template<typename INPUT>
+int64_t MonthBucket(INPUT ts, int64_t width, int64_t anchor) {
+  return DateTrunc::FloorDiv(
+    WrappingSubtract(DateTrunc::MonthIndex(timestamp_t(Micros(ts))), anchor),
+    width);
+}
+
+template<typename RESULT>
+RESULT MonthUnbucket(int64_t bucket, int64_t width, int64_t anchor) {
+  return RESULT(
+    DateTrunc::MonthIndexStart(Origin(bucket, width, anchor)).value);
+}
+
+bool TryGetConstants(DataChunk& args, int64_t& width, int64_t& anchor) {
+  auto& width_vector = args.data[1];
+  auto& anchor_vector = args.data[2];
+  if (width_vector.GetVectorType() != VectorType::CONSTANT_VECTOR ||
+      anchor_vector.GetVectorType() != VectorType::CONSTANT_VECTOR ||
+      ConstantVector::IsNull(width_vector) ||
+      ConstantVector::IsNull(anchor_vector)) {
+    return false;
+  }
+  width = *ConstantVector::GetData<int64_t>(width_vector);
+  anchor = *ConstantVector::GetData<int64_t>(anchor_vector);
+  return true;
+}
+
+template<typename INPUT, typename RESULT,
+         RESULT (*FUN)(INPUT, int64_t, int64_t), typename... BATCH>
+void Execute(DataChunk& args, ExpressionState& state, Vector& result) {
+  int64_t width = 0;
+  int64_t anchor = 0;
+  if (TryGetConstants(args, width, anchor)) {
+    ValidateWidth(width);
+    UnaryExecutor::Execute<INPUT, RESULT>(
+      args.data[0], result, args.size(),
+      absl::Overload{[&](INPUT value) { return FUN(value, width, anchor); },
+                     BATCH{width, anchor}...});
+    return;
+  }
+  TernaryExecutor::Execute<INPUT, int64_t, int64_t, RESULT>(
+    args.data[0], args.data[1], args.data[2], result,
+    [](INPUT input, int64_t row_width, int64_t row_anchor) {
+      ValidateWidth(row_width);
+      return FUN(input, row_width, row_anchor);
+    });
+}
+
+template<typename T>
+bool TryScaledRange(const BaseStatistics& stats, int64_t scale, int64_t limit,
+                    int64_t& min, int64_t& max) {
+  const auto lo = NumericStats::GetMin<T>(stats);
+  const auto hi = NumericStats::GetMax<T>(stats);
+  if (!Value::IsFinite(lo) || !Value::IsFinite(hi)) {
+    return false;
+  }
+  const auto lo_raw = RawValue(lo);
+  const auto hi_raw = RawValue(hi);
+  if (lo_raw < -limit / scale || hi_raw > limit / scale) {
+    return false;
+  }
+  min = lo_raw * scale;
+  max = hi_raw * scale;
+  return true;
+}
+
+template<typename INPUT, typename RESULT,
+         RESULT (*FUN)(INPUT, int64_t, int64_t)>
+std::unique_ptr<BaseStatistics> RangeStatistics(
+  ClientContext& context, FunctionStatisticsInput& input) {
+  auto& children = input.expr.GetChildren();
+  const auto width = BoundConstantExpression::TryGetInt64(*children[1]);
+  const auto anchor = BoundConstantExpression::TryGetInt64(*children[2]);
+  if (!width || !anchor || *width <= 0) {
+    return nullptr;
+  }
+  auto& child = input.child_stats[0];
+  if (!NumericStats::HasMinMax(child)) {
+    return nullptr;
+  }
+  const auto min = NumericStats::GetMin<INPUT>(child);
+  const auto max = NumericStats::GetMax<INPUT>(child);
+  if (min > max || !Value::IsFinite(min) || !Value::IsFinite(max)) {
+    return nullptr;
+  }
+  Value min_bucket;
+  Value max_bucket;
+  try {
+    min_bucket = Value::CreateValue(FUN(min, *width, *anchor));
+    max_bucket = Value::CreateValue(FUN(max, *width, *anchor));
+  } catch (const irs::DataException&) {
+    return nullptr;
+  }
+  auto result = NumericStats::CreateEmpty(input.expr.GetReturnType());
+  result.CopyBase(child);
+  NumericStats::SetMin(result, min_bucket);
+  NumericStats::SetMax(result, max_bucket);
+  return result.ToUnique();
+}
+
+template<typename INPUT, typename RESULT,
+         RESULT (*FUN)(INPUT, int64_t, int64_t), typename... BATCH>
+ScalarFunction BucketFunction(const char* name, const LogicalType& input_type,
+                              const LogicalType& result_type) {
+  ScalarFunction function(
+    Identifier(name), {input_type, LogicalType::BIGINT, LogicalType::BIGINT},
+    result_type, Execute<INPUT, RESULT, FUN, BATCH...>, nullptr,
+    RangeStatistics<INPUT, RESULT, FUN>);
+  function.SetFallible();
+  return function;
+}
+
+ScalarFunction FunctionFor(const ScalarFunctionSet& set, LogicalTypeId input) {
+  switch (input) {
+    case LogicalTypeId::TIMESTAMP:
+      return *set.functions[0];
+    case LogicalTypeId::TIMESTAMP_TZ:
+      return *set.functions[1];
+    case LogicalTypeId::TIMESTAMP_NS:
+      return *set.functions[2];
+    case LogicalTypeId::TIME:
+      return *set.functions[3];
+    default:
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("No bucket function for input type ",
+                              magic_enum::enum_name(input)));
+  }
+}
+
+std::unique_ptr<Expression> MakeCall(const ScalarFunction& function,
+                                     std::unique_ptr<Expression> input,
+                                     const DateBucketSpec& spec) {
+  std::vector<std::unique_ptr<Expression>> arguments;
+  arguments.push_back(std::move(input));
+  arguments.push_back(
+    std::make_unique<BoundConstantExpression>(Value::BIGINT(spec.width)));
+  arguments.push_back(
+    std::make_unique<BoundConstantExpression>(Value::BIGINT(spec.anchor)));
+  return MakeBucketCall(function, std::move(arguments));
+}
+
+std::unique_ptr<Expression> MakeUnaryCall(const ScalarFunction& function,
+                                          std::unique_ptr<Expression> input) {
+  std::vector<std::unique_ptr<Expression>> arguments;
+  arguments.push_back(std::move(input));
+  return MakeBucketCall(function, std::move(arguments));
+}
+
+DateBucketSpec ToSpec(const DateTruncUnit& unit) {
+  const auto micros = unit.InMicros();
+  DateBucketSpec spec;
+  spec.calendar = micros.unit == DateTruncUnit::Unit::MONTHS;
+  spec.width = micros.width;
+  spec.anchor = micros.anchor;
+  return spec;
+}
+
+bool TryGetDateTruncSpec(DatePartSpecifier part, DateBucketSpec& spec) {
+  const auto unit = DateTrunc::UnitOf(part);
+  if (!unit) {
+    return false;
+  }
+  spec = ToSpec(*unit);
+  return true;
+}
+
+bool TryMoveBuckets(const Value& value, DateTruncUnit& unit) {
+  switch (value.type().id()) {
+    case LogicalTypeId::INTERVAL:
+      return DateTrunc::TryShift(unit, value.GetValue<interval_t>());
+    case LogicalTypeId::TIMESTAMP:
+    case LogicalTypeId::DATE: {
+      timestamp_t origin;
+      if (value.type().id() == LogicalTypeId::TIMESTAMP) {
+        origin = value.GetValue<timestamp_t>();
+      } else if (!TryCast::Operation(value.GetValue<date_t>(), origin)) {
+        return false;
+      }
+      if (!Value::IsFinite(origin)) {
+        return false;
+      }
+      DateTrunc::SetOrigin(unit, origin);
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+bool TryGetTimeBucketSpec(std::span<const std::unique_ptr<Expression>> children,
+                          DateBucketSpec& spec) {
+  const auto* width = BoundConstantExpression::TryGetNotNull(
+    *children[0], LogicalTypeId::INTERVAL);
+  if (!width) {
+    return false;
+  }
+  auto unit = DateTrunc::BucketUnit(width->GetValue<interval_t>());
+  if (!unit) {
+    return false;
+  }
+  if (children.size() >= 3) {
+    const auto* moved = BoundConstantExpression::TryGetNotNull(*children[2]);
+    if (!moved || !TryMoveBuckets(*moved, *unit)) {
+      return false;
+    }
+  }
+  spec = ToSpec(*unit);
+  return true;
+}
+
+}  // namespace
+
+std::unique_ptr<Expression> ReplaceEqualExpression(
+  std::unique_ptr<Expression> expr, const Expression& target,
+  const Expression& replacement) {
+  if (expr->Equals(target)) {
+    return replacement.Copy();
+  }
+  ExpressionIterator::EnumerateChildren(
+    *expr, [&](std::unique_ptr<Expression>& child) {
+      child = ReplaceEqualExpression(std::move(child), target, replacement);
+    });
+  return expr;
+}
+
+std::unique_ptr<Expression> RebuildShell(ClientContext& context,
+                                         const Expression& shell,
+                                         const Expression& template_input,
+                                         std::unique_ptr<Expression> value) {
+  value = BoundCastExpression::AddCastToType(context, std::move(value),
+                                             template_input.GetReturnType());
+  return ReplaceEqualExpression(shell.Copy(), template_input, *value);
+}
+
+std::unique_ptr<Expression> MakeBucketCall(
+  const ScalarFunction& function,
+  std::vector<std::unique_ptr<Expression>> arguments,
+  std::unique_ptr<FunctionData> bind_info) {
+  BoundScalarFunction bound_function(function);
+  return std::make_unique<BoundFunctionExpression>(
+    std::move(bound_function), std::move(arguments), std::move(bind_info));
+}
+
+std::unique_ptr<BucketRewrite> DateTruncBucketRewrite(
+  ClientContext& context, const BoundFunctionExpression& expr) {
+  auto& children = expr.GetChildren();
+  if (children.size() != 2) {
+    return nullptr;
+  }
+  const auto& input_type = children[1]->GetReturnType();
+  if (input_type.id() != LogicalTypeId::TIMESTAMP &&
+      input_type.id() != LogicalTypeId::DATE) {
+    return nullptr;
+  }
+  DatePartSpecifier part;
+  DateBucketSpec spec;
+  if (!TryGetConstantPart(*children[0], part) ||
+      !TryGetDateTruncSpec(part, spec)) {
+    return nullptr;
+  }
+  return std::make_unique<DateBucketRewrite>(context, spec, 1, input_type,
+                                             expr.GetReturnType(), true);
+}
+
+std::unique_ptr<BucketRewrite> TimeBucketBucketRewrite(
+  ClientContext& context, const BoundFunctionExpression& expr) {
+  auto& children = expr.GetChildren();
+  if (children.size() < 2 || children.size() > 3) {
+    return nullptr;
+  }
+  const auto& input_type = children[1]->GetReturnType();
+  const bool timed = input_type.id() == LogicalTypeId::TIME;
+  if (input_type.id() != LogicalTypeId::TIMESTAMP &&
+      input_type.id() != LogicalTypeId::DATE && !timed) {
+    return nullptr;
+  }
+  if (timed && children.size() != 2) {
+    return nullptr;
+  }
+  DateBucketSpec spec;
+  if (!TryGetTimeBucketSpec(children, spec)) {
+    return nullptr;
+  }
+  if (timed && (spec.calendar || spec.width > Interval::MICROS_PER_DAY ||
+                Interval::MICROS_PER_DAY % spec.width != 0)) {
+    return nullptr;
+  }
+  return std::make_unique<DateBucketRewrite>(context, spec, 1, input_type,
+                                             expr.GetReturnType(), false);
+}
+
+FunctionBucketRewrite::FunctionBucketRewrite(
+  std::unique_ptr<BucketRewrite> inner_p, const BoundFunctionExpression& expr,
+  idx_t input_index_p)
+  : DelegatingBucketRewrite(std::move(inner_p)),
+    function(expr.Function()),
+    bind_info(expr.BindInfo() ? expr.BindInfo()->Copy() : nullptr),
+    input_index(input_index_p) {
+  for (auto& child : expr.GetChildren()) {
+    arguments.push_back(child->Copy());
+  }
+}
+
+std::unique_ptr<Expression> FunctionBucketRewrite::Unbucket(
+  std::unique_ptr<Expression> bucket) const {
+  std::vector<std::unique_ptr<Expression>> children;
+  for (idx_t i = 0; i < arguments.size(); i++) {
+    children.push_back(i == input_index ? inner->Unbucket(std::move(bucket))
+                                        : arguments[i]->Copy());
+  }
+  return std::make_unique<BoundFunctionExpression>(
+    function, std::move(children), bind_info ? bind_info->Copy() : nullptr);
+}
+
+bool CyclicBucketRewrite::TryConstantRange(int64_t& min_bucket_p,
+                                           int64_t& max_bucket_p) const {
+  min_bucket_p = min_bucket;
+  max_bucket_p = max_bucket;
+  return true;
+}
+
+std::unique_ptr<BucketRewrite> DateBinBucketRewrite(
+  ClientContext& context, const BoundFunctionExpression& expr) {
+  auto& children = expr.GetChildren();
+  if (children.size() != 3 ||
+      expr.GetReturnType().id() != LogicalTypeId::TIMESTAMP ||
+      children[1]->GetReturnType().id() != LogicalTypeId::TIMESTAMP) {
+    return nullptr;
+  }
+  const auto* stride_value = BoundConstantExpression::TryGetNotNull(
+    *children[0], LogicalTypeId::INTERVAL);
+  const auto* origin_value = BoundConstantExpression::TryGetNotNull(
+    *children[2], LogicalTypeId::TIMESTAMP);
+  if (!stride_value || !origin_value) {
+    return nullptr;
+  }
+  const auto stride = stride_value->GetValue<interval_t>();
+  const auto origin = origin_value->GetValue<timestamp_t>();
+  if (stride.months != 0 || !Value::IsFinite(origin)) {
+    return nullptr;
+  }
+  DateBucketSpec spec;
+  if (!TryMultiplyOperator::Operation(int64_t(stride.days),
+                                      Interval::MICROS_PER_DAY, spec.width) ||
+      !TryAddOperator::Operation(spec.width, stride.micros, spec.width) ||
+      spec.width <= 0) {
+    return nullptr;
+  }
+  spec.anchor = origin.value;
+  return std::make_unique<DateBucketRewrite>(
+    context, spec, 1, LogicalType::TIMESTAMP, LogicalType::TIMESTAMP, false);
+}
+
+std::unique_ptr<Expression> CyclicBucketRewrite::Unbucket(
+  std::unique_ptr<Expression> bucket) const {
+  return MakeUnaryCall(unbucket_function, std::move(bucket));
+}
+
+namespace {
+
+struct StrfTimeInspector : public StrfTimeFormat {
+  using StrfTimeFormat::specifiers;
+
+  void AddTo(LabelText& label) const {
+    for (idx_t i = 0; i < specifiers.size(); i++) {
+      label.AddConstant(literals[i]);
+      switch (specifiers[i]) {
+        case StrTimeSpecifier::ABBREVIATED_MONTH_NAME:
+        case StrTimeSpecifier::FULL_MONTH_NAME:
+        case StrTimeSpecifier::ABBREVIATED_WEEKDAY_NAME:
+        case StrTimeSpecifier::FULL_WEEKDAY_NAME:
+        case StrTimeSpecifier::AM_PM:
+          label.AddName();
+          break;
+        case StrTimeSpecifier::YEAR_DECIMAL:
+        case StrTimeSpecifier::YEAR_ISO:
+          label.AddFreeNumber();
+          break;
+        default:
+          if (absl::c_linear_search(var_length_specifiers, specifiers[i])) {
+            label.AddFreeNumber();
+          }
+      }
+    }
+    label.AddConstant(literals.back());
+  }
+};
+
+}  // namespace
+namespace {
+
+struct TruncationLevel {
+  DateCoordinates::Level level;
+  DatePartSpecifier part;
+  std::string_view name;
+};
+
+constexpr TruncationLevel TRUNCATION_LEVELS[] = {
+  {DateCoordinates::Level::MILLENNIUM, DatePartSpecifier::MILLENNIUM,
+   "millennium"},
+  {DateCoordinates::Level::CENTURY, DatePartSpecifier::CENTURY, "century"},
+  {DateCoordinates::Level::DECADE, DatePartSpecifier::DECADE, "decade"},
+  {DateCoordinates::Level::YEAR, DatePartSpecifier::YEAR, "year"},
+  {DateCoordinates::Level::QUARTER, DatePartSpecifier::QUARTER, "quarter"},
+  {DateCoordinates::Level::MONTH, DatePartSpecifier::MONTH, "month"},
+  {DateCoordinates::Level::WEEK, DatePartSpecifier::WEEK, "week"},
+  {DateCoordinates::Level::DAY, DatePartSpecifier::DAY, "day"},
+  {DateCoordinates::Level::HOUR, DatePartSpecifier::HOUR, "hour"},
+  {DateCoordinates::Level::MINUTE, DatePartSpecifier::MINUTE, "minute"},
+  {DateCoordinates::Level::SECOND, DatePartSpecifier::SECOND, "second"},
+};
+
+}  // namespace
+
+void LabelText::AddFreeNumber() {
+  _reads_one_way &= !_follows_free_number;
+  _follows_free_number = true;
+}
+
+bool DateCoordinates::AddFormat(const std::string& format_string,
+                                LabelText& label) {
+  StrfTimeInspector format;
+  if (!StrTimeFormat::ParseFormatSpecifier(format_string, format).empty()) {
+    return false;
+  }
+  format.AddTo(label);
+  for (const auto specifier : format.specifiers) {
+    switch (specifier) {
+      case StrTimeSpecifier::YEAR_DECIMAL:
+        year = true;
+        Raise(Level::YEAR);
+        break;
+      case StrTimeSpecifier::YEAR_WITHOUT_CENTURY_PADDED:
+      case StrTimeSpecifier::YEAR_WITHOUT_CENTURY:
+        year = true;
+        two_digit_year = true;
+        Raise(Level::YEAR);
+        break;
+      case StrTimeSpecifier::YEAR_ISO:
+        iso_year = true;
+        Raise(Level::YEAR);
+        break;
+      case StrTimeSpecifier::WEEK_NUMBER_ISO:
+        iso_week = true;
+        Raise(Level::WEEK);
+        break;
+      case StrTimeSpecifier::ABBREVIATED_MONTH_NAME:
+      case StrTimeSpecifier::FULL_MONTH_NAME:
+      case StrTimeSpecifier::MONTH_DECIMAL_PADDED:
+      case StrTimeSpecifier::MONTH_DECIMAL:
+        month = true;
+        Raise(Level::MONTH);
+        break;
+      case StrTimeSpecifier::DAY_OF_MONTH_PADDED:
+      case StrTimeSpecifier::DAY_OF_MONTH:
+        day = true;
+        Raise(Level::DAY);
+        break;
+      case StrTimeSpecifier::DAY_OF_YEAR_PADDED:
+      case StrTimeSpecifier::DAY_OF_YEAR_DECIMAL:
+        day_of_year = true;
+        Raise(Level::DAY);
+        break;
+      case StrTimeSpecifier::ABBREVIATED_WEEKDAY_NAME:
+      case StrTimeSpecifier::FULL_WEEKDAY_NAME:
+      case StrTimeSpecifier::WEEKDAY_DECIMAL:
+      case StrTimeSpecifier::WEEKDAY_ISO:
+        weekday = true;
+        Raise(Level::DAY);
+        break;
+      case StrTimeSpecifier::HOUR_24_PADDED:
+      case StrTimeSpecifier::HOUR_24_DECIMAL:
+        hour24 = true;
+        Raise(Level::HOUR);
+        break;
+      case StrTimeSpecifier::HOUR_12_PADDED:
+      case StrTimeSpecifier::HOUR_12_DECIMAL:
+        hour12 = true;
+        Raise(Level::HOUR);
+        break;
+      case StrTimeSpecifier::AM_PM:
+        am_pm = true;
+        Raise(Level::HOUR);
+        break;
+      case StrTimeSpecifier::MINUTE_PADDED:
+      case StrTimeSpecifier::MINUTE_DECIMAL:
+        minute = true;
+        Raise(Level::MINUTE);
+        break;
+      case StrTimeSpecifier::SECOND_PADDED:
+      case StrTimeSpecifier::SECOND_DECIMAL:
+        second = true;
+        Raise(Level::SECOND);
+        break;
+      default:
+        return false;
+    }
+  }
+  return true;
+}
+
+bool DateCoordinates::AddPart(DatePartSpecifier part) {
+  switch (part) {
+    case DatePartSpecifier::DECADE:
+      Raise(Level::DECADE);
+      return true;
+    case DatePartSpecifier::YEAR:
+      year = true;
+      Raise(Level::YEAR);
+      return true;
+    case DatePartSpecifier::ISOYEAR:
+      iso_year = true;
+      Raise(Level::YEAR);
+      return true;
+    case DatePartSpecifier::QUARTER:
+      quarter = true;
+      Raise(Level::QUARTER);
+      return true;
+    case DatePartSpecifier::MONTH:
+      month = true;
+      Raise(Level::MONTH);
+      return true;
+    case DatePartSpecifier::WEEK:
+      iso_week = true;
+      Raise(Level::WEEK);
+      return true;
+    case DatePartSpecifier::YEARWEEK:
+      iso_year = true;
+      iso_week = true;
+      Raise(Level::WEEK);
+      return true;
+    case DatePartSpecifier::DAY:
+      day = true;
+      Raise(Level::DAY);
+      return true;
+    case DatePartSpecifier::DOY:
+      day_of_year = true;
+      Raise(Level::DAY);
+      return true;
+    case DatePartSpecifier::DOW:
+    case DatePartSpecifier::ISODOW:
+      weekday = true;
+      Raise(Level::DAY);
+      return true;
+    case DatePartSpecifier::HOUR:
+      hour24 = true;
+      Raise(Level::HOUR);
+      return true;
+    case DatePartSpecifier::MINUTE:
+      minute = true;
+      Raise(Level::MINUTE);
+      return true;
+    case DatePartSpecifier::SECOND:
+      second = true;
+      Raise(Level::SECOND);
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool DateCoordinates::TryResolve(bool sub_day_constant,
+                                 DatePartSpecifier& part) const {
+  auto level = finest;
+  if (sub_day_constant && level > Level::DAY) {
+    level = Level::DAY;
+  }
+  if (level == Level::NONE) {
+    return false;
+  }
+  if (level >= Level::YEAR && !year && !iso_year) {
+    return false;
+  }
+  const bool iso = iso_year || iso_week;
+  if (iso && (year || quarter || month || day || day_of_year)) {
+    return false;
+  }
+  if (iso && level < Level::DAY &&
+      !(iso_year && iso_week && level == Level::WEEK)) {
+    return false;
+  }
+  if (!iso && level == Level::WEEK) {
+    return false;
+  }
+  if (!iso && level >= Level::QUARTER && !quarter && !month && !day_of_year) {
+    return false;
+  }
+  if (!iso && level >= Level::MONTH && !month && !day_of_year) {
+    return false;
+  }
+  if (level >= Level::DAY && !(month && day) && !day_of_year &&
+      !(iso_year && iso_week && weekday)) {
+    return false;
+  }
+  if (level >= Level::HOUR && !hour24 && !(hour12 && am_pm)) {
+    return false;
+  }
+  if (level >= Level::MINUTE && !minute) {
+    return false;
+  }
+  if (level >= Level::SECOND && !second) {
+    return false;
+  }
+  auto entry =
+    absl::c_find_if(TRUNCATION_LEVELS,
+                    [&](const TruncationLevel& l) { return l.level == level; });
+  part = entry != std::end(TRUNCATION_LEVELS) ? entry->part
+                                              : DatePartSpecifier::SECOND;
+  return true;
+}
+
+std::string_view DateTruncPartName(DatePartSpecifier part) {
+  auto entry =
+    absl::c_find_if(TRUNCATION_LEVELS,
+                    [&](const TruncationLevel& l) { return l.part == part; });
+  return entry != std::end(TRUNCATION_LEVELS) ? entry->name : "second";
+}
+
+bool DateCoordinates::TimeOfDayOnly() const {
+  if (year || iso_year || quarter || month || iso_week || day || day_of_year ||
+      weekday) {
+    return false;
+  }
+  return hour24 || (hour12 && am_pm);
+}
+
+bool TimeOfDayGrid(int64_t width, int64_t anchor) {
+  return width > 0 && Interval::MICROS_PER_DAY % width == 0 &&
+         anchor % width == 0;
+}
+
+bool TryGetTimeOfDayWidth(const std::string& format_string, int64_t& width) {
+  DateCoordinates coordinates;
+  LabelText label;
+  if (!coordinates.AddFormat(format_string, label) || !label.ReadsOneWay() ||
+      !coordinates.TimeOfDayOnly()) {
+    return false;
+  }
+  switch (coordinates.finest) {
+    case DateCoordinates::Level::HOUR:
+      width = Interval::MICROS_PER_HOUR;
+      return true;
+    case DateCoordinates::Level::MINUTE:
+      if (!coordinates.minute) {
+        return false;
+      }
+      width = Interval::MICROS_PER_MINUTE;
+      return true;
+    case DateCoordinates::Level::SECOND:
+      if (!coordinates.minute || !coordinates.second) {
+        return false;
+      }
+      width = Interval::MICROS_PER_SEC;
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool TryGetStrfTimeGranularity(const std::string& format_string,
+                               bool sub_day_constant, DatePartSpecifier& part,
+                               bool& two_digit_year) {
+  DateCoordinates coordinates;
+  LabelText label;
+  if (!coordinates.AddFormat(format_string, label) || !label.ReadsOneWay()) {
+    return false;
+  }
+  two_digit_year = coordinates.two_digit_year;
+  return coordinates.TryResolve(sub_day_constant, part);
+}
+
+namespace {
+
+std::unique_ptr<BucketRewrite> NaiveTimeOfDay(ClientContext& context,
+                                              const LogicalType& input_type,
+                                              idx_t input_index, int64_t width,
+                                              const Value& format,
+                                              optional_ptr<Expression> input) {
+  const auto functions = InternalTimeOfDayBucketFun::GetFunctions().functions;
+  switch (input_type.id()) {
+    case LogicalTypeId::TIMESTAMP:
+      return TimeOfDayRewrite(context, *functions[0], nullptr, input_index,
+                              width, format, input);
+    case LogicalTypeId::TIMESTAMP_NS:
+      return TimeOfDayRewrite(context, *functions[1], nullptr, input_index,
+                              width, format, input);
+    default:
+      return nullptr;
+  }
+}
+
+}  // namespace
+
+std::unique_ptr<BucketRewrite> StrfTimeBucketRewrite(
+  ClientContext& context, const BoundFunctionExpression& expr) {
+  auto& children = expr.GetChildren();
+  if (children.size() != 2) {
+    return nullptr;
+  }
+  idx_t input_index = 0;
+  for (; input_index < 2; input_index++) {
+    const auto id = children[input_index]->GetReturnType().id();
+    if (id == LogicalTypeId::TIMESTAMP || id == LogicalTypeId::DATE ||
+        id == LogicalTypeId::TIMESTAMP_NS) {
+      break;
+    }
+  }
+  if (input_index == 2) {
+    return nullptr;
+  }
+  auto& format_expr = *children[1 - input_index];
+  const auto* format = BoundConstantExpression::TryGetText(format_expr);
+  if (!format) {
+    return nullptr;
+  }
+  const auto& input_type = children[input_index]->GetReturnType();
+  return RewriteFormat(
+    expr, input_index, *format, input_type.id() == LogicalTypeId::DATE,
+    [&](DatePartSpecifier part) -> std::unique_ptr<DateBucketRewrite> {
+      DateBucketSpec spec;
+      if (!TryGetDateTruncSpec(part, spec)) {
+        return nullptr;
+      }
+      return std::make_unique<DateBucketRewrite>(context, spec, input_index,
+                                                 input_type, input_type, false);
+    },
+    [&](int64_t width) {
+      return NaiveTimeOfDay(context, input_type, input_index, width,
+                            Value(*format), nullptr);
+    });
+}
+
+namespace {
+
+template<typename INPUT>
+int64_t DaysOf(INPUT input);
+
+template<>
+int64_t DaysOf(date_t input) {
+  return input.days;
+}
+
+template<>
+int64_t DaysOf(timestamp_t input) {
+  return DateTrunc::ToDays(input);
+}
+
+int64_t MonthOfYear(int64_t days) {
+  const auto month = DateTrunc::MonthIndex(days);
+  return month - DateTrunc::FloorDiv(month, int64_t(12)) * 12 + 1;
+}
+
+int64_t DayOfWeek(int64_t days) {
+  const date_t date(UnsafeNumericCast<int32_t>(days));
+  return int64_t(Date::ExtractISODayOfTheWeek(date)) % 7;
+}
+
+template<typename INPUT, auto PART>
+void DayPartFunction(DataChunk& args, ExpressionState& state, Vector& result) {
+  UnaryExecutor::Execute<INPUT, int64_t>(
+    args.data[0], result, args.size(),
+    [&](INPUT input) -> std::optional<int64_t> {
+      if (!Value::IsFinite(input)) {
+        return std::nullopt;
+      }
+      return PART(DaysOf(input));
+    });
+}
+
+template<auto PART>
+ScalarFunctionSet DayPartFunctions(const char* name) {
+  ScalarFunctionSet set(name);
+  set.AddFunction(ScalarFunction(Identifier(name), {LogicalType::DATE},
+                                 LogicalType::BIGINT,
+                                 DayPartFunction<date_t, PART>));
+  set.AddFunction(ScalarFunction(Identifier(name), {LogicalType::TIMESTAMP},
+                                 LogicalType::BIGINT,
+                                 DayPartFunction<timestamp_t, PART>));
+  return set;
+}
+
+void MonthNameFunction(DataChunk& args, ExpressionState& state,
+                       Vector& result) {
+  UnaryExecutor::Execute<int64_t, string_t>(
+    args.data[0], result, args.size(), [&](int64_t month) {
+      if (month < 1 || month > 12) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Month bucket ", month, " outside 1..12"));
+      }
+      return Date::MONTH_NAMES[month - 1];
+    });
+}
+
+void DayNameFunction(DataChunk& args, ExpressionState& state, Vector& result) {
+  UnaryExecutor::Execute<int64_t, string_t>(
+    args.data[0], result, args.size(), [&](int64_t day) {
+      if (day < 0 || day > 6) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Day bucket ", day, " outside 0..6"));
+      }
+      return Date::DAY_NAMES[day];
+    });
+}
+
+class DateCyclicBucketRewrite : public CyclicBucketRewrite {
+ public:
+  DateCyclicBucketRewrite(ScalarFunction bucket_function_p,
+                          ScalarFunction unbucket_function_p,
+                          int64_t min_bucket_p, int64_t max_bucket_p)
+    : CyclicBucketRewrite(std::move(unbucket_function_p), min_bucket_p,
+                          max_bucket_p),
+      bucket_function(std::move(bucket_function_p)) {}
+
+  std::unique_ptr<Expression> Bucket(
+    std::unique_ptr<Expression> input) const override {
+    return MakeUnaryCall(bucket_function, std::move(input));
+  }
+
+ private:
+  ScalarFunction bucket_function;
+};
+
+std::unique_ptr<BucketRewrite> CyclicRewrite(
+  const BoundFunctionExpression& expr, const ScalarFunctionSet& buckets,
+  ScalarFunction unbucket, int64_t min_bucket, int64_t max_bucket) {
+  auto& children = expr.GetChildren();
+  if (children.size() != 1) {
+    return nullptr;
+  }
+  switch (children[0]->GetReturnType().id()) {
+    case LogicalTypeId::DATE:
+      return std::make_unique<DateCyclicBucketRewrite>(
+        *buckets.functions[0], std::move(unbucket), min_bucket, max_bucket);
+    case LogicalTypeId::TIMESTAMP:
+      return std::make_unique<DateCyclicBucketRewrite>(
+        *buckets.functions[1], std::move(unbucket), min_bucket, max_bucket);
+    default:
+      return nullptr;
+  }
+}
+
+}  // namespace
+
+std::unique_ptr<BucketRewrite> MonthNameBucketRewrite(
+  ClientContext& context, const BoundFunctionExpression& expr) {
+  return CyclicRewrite(expr, InternalMonthOfYearFun::GetFunctions(),
+                       InternalMonthNameFun::GetFunction(), 1, 12);
+}
+
+std::unique_ptr<BucketRewrite> DayNameBucketRewrite(
+  ClientContext& context, const BoundFunctionExpression& expr) {
+  return CyclicRewrite(expr, InternalDayOfWeekFun::GetFunctions(),
+                       InternalDayNameFun::GetFunction(), 0, 6);
+}
+
+namespace {
+
+void ValidateTimeOfDayWidth(int64_t width) {
+  if (width <= 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Time of day bucket width must be positive"));
+  }
+}
+
+template<typename INPUT>
+int64_t TimeOfDaySlot(INPUT ts, int64_t width) {
+  return DateTrunc::FloorMod(Micros(ts), Interval::MICROS_PER_DAY) / width;
+}
+
+template<typename INPUT>
+void TimeOfDayFunction(DataChunk& args, ExpressionState& state,
+                       Vector& result) {
+  auto& width_vector = args.data[1];
+  if (width_vector.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+      !ConstantVector::IsNull(width_vector)) {
+    const auto width = *ConstantVector::GetData<int64_t>(width_vector);
+    ValidateTimeOfDayWidth(width);
+    UnaryExecutor::Execute<INPUT, int64_t>(
+      args.data[0], result, args.size(),
+      [&](INPUT input) { return TimeOfDaySlot(input, width); });
+    return;
+  }
+  BinaryExecutor::Execute<INPUT, int64_t, int64_t>(
+    args.data[0], args.data[1], result, args.size(),
+    [](INPUT input, int64_t row_width) {
+      ValidateTimeOfDayWidth(row_width);
+      return TimeOfDaySlot(input, row_width);
+    });
+}
+
+ScalarFunction TimeOfDayFunctionFor(const LogicalType& input_type,
+                                    scalar_function_t function) {
+  ScalarFunction result(Identifier(InternalTimeOfDayBucketFun::Name),
+                        {input_type, LogicalType::BIGINT}, LogicalType::BIGINT,
+                        std::move(function));
+  result.SetFallible();
+  return result;
+}
+
+}  // namespace
+
+ScalarFunctionSet InternalTimeOfDayBucketFun::GetFunctions() {
+  ScalarFunctionSet set(Name);
+  set.AddFunction(TimeOfDayFunctionFor(LogicalType::TIMESTAMP,
+                                       TimeOfDayFunction<timestamp_t>));
+  set.AddFunction(TimeOfDayFunctionFor(LogicalType::TIMESTAMP_NS,
+                                       TimeOfDayFunction<timestamp_ns_t>));
+  return set;
+}
+
+bool TimeOfDayBucketRewrite::TryBucketRange(const BaseStatistics& input_stats,
+                                            int64_t& min_bucket,
+                                            int64_t& max_bucket) {
+  int64_t min = 0;
+  int64_t max = 0;
+  bool zoned = false;
+  if (!TryGetMicrosRange(input_stats, min, max, zoned)) {
+    return false;
+  }
+  if (bind_info &&
+      (!DateTruncTable::Contains(DateTrunc::ToDays(timestamp_t(min)) - 1) ||
+       !DateTruncTable::Contains(DateTrunc::ToDays(timestamp_t(max)) + 1))) {
+    return false;
+  }
+  min_bucket = 0;
+  max_bucket = (Interval::MICROS_PER_DAY + width - 1) / width - 1;
+  return true;
+}
+
+std::unique_ptr<Expression> TimeOfDayBucketRewrite::Bucket(
+  std::unique_ptr<Expression> input) const {
+  std::vector<std::unique_ptr<Expression>> arguments;
+  arguments.push_back(std::move(input));
+  arguments.push_back(
+    std::make_unique<BoundConstantExpression>(Value::BIGINT(width)));
+  return MakeBucketCall(bucket_function, std::move(arguments),
+                        bind_info ? bind_info->Copy() : nullptr);
+}
+
+std::unique_ptr<Expression> TimeOfDayBucketRewrite::Unbucket(
+  std::unique_ptr<Expression> bucket) const {
+  DateBucketSpec spec;
+  spec.width = width;
+  auto representative = MakeCall(InternalDateTruncUnbucketFun::GetFunction(),
+                                 std::move(bucket), spec);
+  return RebuildShell(context, *shell, *template_input,
+                      std::move(representative));
+}
+
+std::unique_ptr<BucketRewrite> TimeOfDayRewrite(
+  ClientContext& context, ScalarFunction bucket_function,
+  std::unique_ptr<FunctionData> bind_info, idx_t input_index, int64_t width,
+  const Value& format, optional_ptr<Expression> custom_input) {
+  std::unique_ptr<Expression> template_input =
+    std::make_unique<BoundConstantExpression>(Value::TIMESTAMP(timestamp_t(0)));
+  std::unique_ptr<Expression> shell;
+  if (format.IsNull()) {
+    shell = BoundCastExpression::AddCastToType(context, template_input->Copy(),
+                                               LogicalType::TIME);
+  } else {
+    std::vector<std::unique_ptr<Expression>> arguments;
+    arguments.push_back(template_input->Copy());
+    arguments.push_back(std::make_unique<BoundConstantExpression>(format));
+    FunctionBinder binder(context);
+    std::unique_ptr<irs::pg::SqlErrorData> error;
+    shell = binder.BindScalarFunction("strftime", std::move(arguments), error);
+  }
+  if (!shell) {
+    return nullptr;
+  }
+  return std::make_unique<TimeOfDayBucketRewrite>(
+    context, std::move(bucket_function), std::move(bind_info), input_index,
+    width, std::move(shell), std::move(template_input), custom_input);
+}
+
+std::unique_ptr<BucketRewrite> DateBucketRewrite::TryTimeOfDay(
+  ClientContext& context_p, Expression& input) const {
+  if (spec.calendar || !TimeOfDayGrid(spec.width, spec.anchor)) {
+    return nullptr;
+  }
+  return NaiveTimeOfDay(context_p, input_type, 0, spec.width, Value(), &input);
+}
+
+std::unique_ptr<BucketRewrite> LastDayBucketRewrite(
+  ClientContext& context, const BoundFunctionExpression& expr) {
+  auto& children = expr.GetChildren();
+  if (children.size() != 1) {
+    return nullptr;
+  }
+  const auto& input_type = children[0]->GetReturnType();
+  if (input_type.id() != LogicalTypeId::TIMESTAMP &&
+      input_type.id() != LogicalTypeId::DATE) {
+    return nullptr;
+  }
+  DateBucketSpec spec;
+  TryGetDateTruncSpec(DatePartSpecifier::MONTH, spec);
+  auto inner = std::make_unique<DateBucketRewrite>(context, spec, 0, input_type,
+                                                   input_type, false);
+  return std::make_unique<FunctionBucketRewrite>(std::move(inner), expr, 0);
+}
+
+ScalarFunctionSet InternalMonthOfYearFun::GetFunctions() {
+  return DayPartFunctions<MonthOfYear>(Name);
+}
+
+ScalarFunctionSet InternalDayOfWeekFun::GetFunctions() {
+  return DayPartFunctions<DayOfWeek>(Name);
+}
+
+ScalarFunction InternalMonthNameFun::GetFunction() {
+  ScalarFunction function(Identifier(Name), {LogicalType::BIGINT},
+                          LogicalType::VARCHAR, MonthNameFunction);
+  function.SetFallible();
+  return function;
+}
+
+ScalarFunction InternalDayNameFun::GetFunction() {
+  ScalarFunction function(Identifier(Name), {LogicalType::BIGINT},
+                          LogicalType::VARCHAR, DayNameFunction);
+  function.SetFallible();
+  return function;
+}
+
+bool DateBucketSpec::TryBucket(int64_t micros, int64_t& result) const {
+  const auto value =
+    calendar ? DateTrunc::MonthIndex(timestamp_t(micros)) : micros;
+  int64_t offset = 0;
+  if (!TrySubtractOperator::Operation(value, anchor, offset)) {
+    return false;
+  }
+  result = DateTrunc::FloorDiv(offset, width);
+  return true;
+}
+
+BucketGrid DateBucketRewrite::Grid() const {
+  BucketGrid grid;
+  grid.family = BucketGrid::Family::NAIVE;
+  grid.variant = spec.calendar ? 1 : 0;
+  grid.width = spec.width;
+  grid.anchor = spec.anchor;
+  grid.input_type = input_type;
+  return grid;
+}
+
+bool DateBucketRewrite::Contains(const BucketGrid& finer) const {
+  if (finer.family != BucketGrid::Family::NAIVE ||
+      finer.input_type != input_type) {
+    return false;
+  }
+  if ((spec.calendar ? 1 : 0) == finer.variant) {
+    return Grid().Nests(finer);
+  }
+  if (spec.calendar) {
+    return finer.width > 0 && Interval::MICROS_PER_DAY % finer.width == 0 &&
+           finer.anchor % finer.width == 0;
+  }
+  return false;
+}
+
+int64_t DateBucketRewrite::GranularityMicros() const {
+  if (spec.calendar || result_type.id() == LogicalTypeId::DATE) {
+    return Interval::MICROS_PER_DAY;
+  }
+  return std::gcd(spec.width, spec.anchor);
+}
+
+bool TryGetMicrosRange(const BaseStatistics& stats, int64_t& min, int64_t& max,
+                       bool& zoned) {
+  if (stats.GetStatsType() != StatisticsType::NUMERIC_STATS ||
+      !NumericStats::HasMinMax(stats)) {
+    return false;
+  }
+  const auto limit =
+    std::numeric_limits<int64_t>::max() - 2 * Interval::MICROS_PER_WEEK;
+  zoned = stats.GetType().id() == LogicalTypeId::TIMESTAMP_TZ;
+  switch (stats.GetType().id()) {
+    case LogicalTypeId::TIMESTAMP:
+      if (!TryScaledRange<timestamp_t>(stats, 1, limit, min, max)) {
+        return false;
+      }
+      break;
+    case LogicalTypeId::TIMESTAMP_TZ:
+      if (!TryScaledRange<timestamp_tz_t>(stats, 1, limit, min, max)) {
+        return false;
+      }
+      break;
+    case LogicalTypeId::DATE:
+      if (!TryScaledRange<date_t>(stats, Interval::MICROS_PER_DAY, limit, min,
+                                  max)) {
+        return false;
+      }
+      break;
+    case LogicalTypeId::TIMESTAMP_MS:
+      if (!TryScaledRange<timestamp_ms_t>(stats, Interval::MICROS_PER_MSEC,
+                                          limit, min, max)) {
+        return false;
+      }
+      break;
+    case LogicalTypeId::TIMESTAMP_SEC:
+      if (!TryScaledRange<timestamp_sec_t>(stats, Interval::MICROS_PER_SEC,
+                                           limit, min, max)) {
+        return false;
+      }
+      break;
+    case LogicalTypeId::TIME:
+      if (!TryScaledRange<dtime_t>(stats, 1, limit, min, max) ||
+          max >= Interval::MICROS_PER_DAY) {
+        return false;
+      }
+      break;
+    case LogicalTypeId::TIMESTAMP_NS: {
+      const auto lo = NumericStats::GetMin<timestamp_ns_t>(stats);
+      const auto hi = NumericStats::GetMax<timestamp_ns_t>(stats);
+      if (!Value::IsFinite(lo) || !Value::IsFinite(hi)) {
+        return false;
+      }
+      min = DateTrunc::FloorDiv(lo.value, Interval::NANOS_PER_MICRO);
+      max = -DateTrunc::FloorDiv(-hi.value, Interval::NANOS_PER_MICRO);
+      break;
+    }
+    default:
+      return false;
+  }
+  return min <= max && min >= -limit && max <= limit;
+}
+
+bool DateBucketRewrite::TryBucketRange(const BaseStatistics& stats,
+                                       int64_t& min_bucket,
+                                       int64_t& max_bucket) {
+  int64_t min = 0;
+  int64_t max = 0;
+  bool zoned = false;
+  if (!TryGetMicrosRange(stats, min, max, zoned)) {
+    return false;
+  }
+  if (zoned != (input_type.id() == LogicalTypeId::TIMESTAMP_TZ)) {
+    min -= Interval::MICROS_PER_DAY;
+    max += Interval::MICROS_PER_DAY;
+  }
+  const auto limit =
+    std::numeric_limits<int64_t>::max() - Interval::MICROS_PER_WEEK;
+  const auto lower = anno_domini_only && spec.calendar
+                       ? CivilToDays(1, 1) * Interval::MICROS_PER_DAY
+                       : -limit;
+  if (min < lower || max > limit) {
+    return false;
+  }
+  if (max_year_span) {
+    const auto first_year =
+      AnyDayToCivil(DateTrunc::ToDays(timestamp_t(min))).year;
+    const auto last_year =
+      AnyDayToCivil(DateTrunc::ToDays(timestamp_t(max))).year;
+    if (first_year < 0 || last_year - first_year >= max_year_span) {
+      return false;
+    }
+  }
+  return spec.TryBucket(min, min_bucket) && spec.TryBucket(max, max_bucket);
+}
+
+std::unique_ptr<Expression> DateBucketRewrite::Bucket(
+  std::unique_ptr<Expression> input) const {
+  auto type = input_type.id();
+  if (type != LogicalTypeId::TIMESTAMP && type != LogicalTypeId::TIMESTAMP_TZ &&
+      type != LogicalTypeId::TIMESTAMP_NS && type != LogicalTypeId::TIME) {
+    input = BoundCastExpression::AddCastToType(context, std::move(input),
+                                               LogicalType::TIMESTAMP);
+    type = LogicalTypeId::TIMESTAMP;
+  }
+  const auto set = spec.calendar
+                     ? InternalDateTruncMonthBucketFun::GetFunctions()
+                     : InternalDateTruncBucketFun::GetFunctions();
+  return MakeCall(FunctionFor(set, type), std::move(input), spec);
+}
+
+std::unique_ptr<Expression> DateBucketRewrite::Unbucket(
+  std::unique_ptr<Expression> bucket) const {
+  if (result_type.id() == LogicalTypeId::TIME) {
+    return MakeCall(InternalDateTruncUnbucketTimeFun::GetFunction(),
+                    std::move(bucket), spec);
+  }
+  const bool zoned = result_type.id() == LogicalTypeId::TIMESTAMP_TZ;
+  ScalarFunction function =
+    spec.calendar ? (zoned ? InternalDateTruncMonthUnbucketTzFun::GetFunction()
+                           : InternalDateTruncMonthUnbucketFun::GetFunction())
+                  : (zoned ? InternalDateTruncUnbucketTzFun::GetFunction()
+                           : InternalDateTruncUnbucketFun::GetFunction());
+  auto expr = MakeCall(function, std::move(bucket), spec);
+  if (result_type.id() != LogicalTypeId::TIMESTAMP &&
+      result_type.id() != LogicalTypeId::TIMESTAMP_TZ) {
+    expr =
+      BoundCastExpression::AddCastToType(context, std::move(expr), result_type);
+  }
+  return expr;
+}
+
+ScalarFunctionSet InternalDateTruncBucketFun::GetFunctions() {
+  ScalarFunctionSet set(Name);
+  set.AddFunction(BucketFunction<timestamp_t, int64_t, Bucket<timestamp_t>,
+                                 BucketNumberBatch>(
+    Name, LogicalType::TIMESTAMP, LogicalType::BIGINT));
+  set.AddFunction(BucketFunction<timestamp_tz_t, int64_t,
+                                 Bucket<timestamp_tz_t>, BucketNumberBatch>(
+    Name, LogicalType::TIMESTAMP_TZ, LogicalType::BIGINT));
+  set.AddFunction(BucketFunction<timestamp_ns_t, int64_t,
+                                 Bucket<timestamp_ns_t>, BucketNumberBatch>(
+    Name, LogicalType::TIMESTAMP_NS, LogicalType::BIGINT));
+  set.AddFunction(
+    BucketFunction<dtime_t, int64_t, Bucket<dtime_t>, BucketNumberBatch>(
+      Name, LogicalType::TIME, LogicalType::BIGINT));
+  return set;
+}
+
+ScalarFunction InternalDateTruncUnbucketTimeFun::GetFunction() {
+  return BucketFunction<int64_t, dtime_t, Unbucket<dtime_t>>(
+    Name, LogicalType::BIGINT, LogicalType::TIME);
+}
+
+ScalarFunctionSet InternalDateTruncMonthBucketFun::GetFunctions() {
+  ScalarFunctionSet set(Name);
+  set.AddFunction(BucketFunction<timestamp_t, int64_t, MonthBucket<timestamp_t>,
+                                 MonthNumberBatch>(Name, LogicalType::TIMESTAMP,
+                                                   LogicalType::BIGINT));
+  set.AddFunction(BucketFunction<timestamp_tz_t, int64_t,
+                                 MonthBucket<timestamp_tz_t>, MonthNumberBatch>(
+    Name, LogicalType::TIMESTAMP_TZ, LogicalType::BIGINT));
+  set.AddFunction(
+    BucketFunction<timestamp_ns_t, int64_t, MonthBucket<timestamp_ns_t>>(
+      Name, LogicalType::TIMESTAMP_NS, LogicalType::BIGINT));
+  return set;
+}
+
+ScalarFunction InternalDateTruncUnbucketFun::GetFunction() {
+  return BucketFunction<int64_t, timestamp_t, Unbucket<timestamp_t>>(
+    Name, LogicalType::BIGINT, LogicalType::TIMESTAMP);
+}
+
+ScalarFunction InternalDateTruncUnbucketTzFun::GetFunction() {
+  return BucketFunction<int64_t, timestamp_tz_t, Unbucket<timestamp_tz_t>>(
+    Name, LogicalType::BIGINT, LogicalType::TIMESTAMP_TZ);
+}
+
+ScalarFunction InternalDateTruncMonthUnbucketFun::GetFunction() {
+  return BucketFunction<int64_t, timestamp_t, MonthUnbucket<timestamp_t>>(
+    Name, LogicalType::BIGINT, LogicalType::TIMESTAMP);
+}
+
+ScalarFunction InternalDateTruncMonthUnbucketTzFun::GetFunction() {
+  return BucketFunction<int64_t, timestamp_tz_t, MonthUnbucket<timestamp_tz_t>>(
+    Name, LogicalType::BIGINT, LogicalType::TIMESTAMP_TZ);
+}
+
+}  // namespace duckdb

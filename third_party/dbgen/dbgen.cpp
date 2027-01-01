@@ -2,16 +2,15 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "dbgen/dbgen_gunk.hpp"
 #include "tpch_constants.hpp"
-#include "catalog/definition.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
+#include "server/catalog/definition.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
 #include "iresearch/parallel/task_executor.hpp"
-#include "iresearch/storage/storage_info.hpp"
-#include "iresearch/utils/pg/errcodes.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/io/buffer/block_size.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 #define DECLARER /* EXTERN references get defined here */
 
@@ -687,38 +686,9 @@ const LogicalType LineitemInfo::Types[] = {
     LogicalType(LogicalTypeId::DATE),    LogicalType(LogicalTypeId::VARCHAR), LogicalType(LogicalTypeId::VARCHAR),
     LogicalType(LogicalTypeId::VARCHAR)};
 
-[[noreturn]] static void ThrowIncompatible(const sdb::catalog::Object &table, std::string_view reason) {
-	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-	                ERR_MSG("TPC-H table \"", table.header.name, "\" has an incompatible schema: ", reason));
-}
-
-template <class T>
-static void ValidateTPCHTableSchema(const sdb::catalog::Object &table) {
-	const auto &columns = table.As<sdb::catalog::TableDefinition>().columns;
-	if (columns.size() != T::ColumnCount) {
-		ThrowIncompatible(table,
-		                  absl::StrCat("expected ", T::ColumnCount, " columns but found ", columns.size()));
-	}
-	for (idx_t i = 0; i < T::ColumnCount; i++) {
-		const auto &column = columns[i];
-		if (column.name != T::Columns[i]) {
-			ThrowIncompatible(table, absl::StrCat("expected column \"", T::Columns[i], "\" at position ", i,
-			                                      " but found \"", column.name, "\""));
-		}
-		if (column.type != T::Types[i]) {
-			ThrowIncompatible(table, absl::StrCat("column \"", column.name, "\" has type ", column.type.ToString(),
-			                                      " but expected ", T::Types[i].ToString()));
-		}
-		if (column.IsGenerated()) {
-			ThrowIncompatible(table, absl::StrCat("column \"", column.name, "\" is a generated column"));
-		}
-	}
-}
-
 template <class T>
 static void CreateTPCHTable(ClientContext &context, const TpcOptions &options) {
-	const auto name = options.TableNamed(T::Name);
-	auto table = NewTpcTable(name, {T::Columns, T::ColumnCount}, {T::Types, T::ColumnCount},
+	auto table = NewTpcTable(options.TableNamed(T::Name), {T::Columns, T::ColumnCount}, {T::Types, T::ColumnCount},
 	                         OnCreateConflict::IGNORE_ON_CONFLICT);
 	table->constraints.reserve(T::ColumnCount);
 	for (idx_t i = 0; i < T::ColumnCount; i++) {
@@ -727,9 +697,7 @@ static void CreateTPCHTable(ClientContext &context, const TpcOptions &options) {
 		    .columns = {T::Columns[i]},
 		});
 	}
-	CreateTpcTable(context, std::move(table));
-	// Validate both newly created and pre-existing TPC-H tables before appending.
-	ValidateTPCHTableSchema<T>(TpcTableNamed(context, name));
+	CreateTpcTable(context, "TPC-H", std::move(table));
 }
 
 static void CreateTPCHSchema(ClientContext &context, const TpcOptions &options) {
@@ -864,7 +832,7 @@ static idx_t GetDBGenTableOrder(int table_index) {
 			return i;
 		}
 	}
-	throw InternalException("Unexpected TPC-H dbgen table index");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TPC-H dbgen table index"));
 }
 
 static idx_t GetDefaultTableChildCount(const DBGenContext &dbgen_ctx, int table_index, idx_t thread_count) {
@@ -1029,7 +997,7 @@ public:
 		base_context.tdefs[NATION].base = nations.count;
 		base_context.tdefs[REGION].base = regions.count;
 
-		auto thread_count = TaskScheduler::QueryThreads(context);
+		auto thread_count = ThreadsForRowsOf(context, tables->tables);
 		if (!ExplicitPartialGeneration() && thread_count > 1) {
 			mode = DBGenMode::PARALLEL;
 			parallel_thread_count = thread_count;
@@ -1183,7 +1151,8 @@ private:
 		while (FlushNextFinishedAppender()) {
 		}
 		if (!finished_appenders.empty()) {
-			throw InternalException("Failed to flush TPC-H dbgen appenders in deterministic order");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Failed to flush TPC-H dbgen appenders in deterministic order"));
 		}
 	}
 

@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/formats/ivf/clustering.hpp"
+
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
@@ -25,11 +27,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/core_functions/array_kernels.hpp>
-#include <iresearch/formats/ivf/clustering.hpp>
 #include <limits>
 #include <random>
 #include <vector>
+
+#include "iresearch/utils/distance/array_kernels.hpp"
 
 // Compares the clustering primitive (produce k centroids from n sample vectors)
 // across four strategies:

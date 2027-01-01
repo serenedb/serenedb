@@ -1,0 +1,61 @@
+show-column-names false
+
+control substitution on
+
+# reservoir_quantile takes its sample from all rows, with any number of threads
+statement ok
+CREATE TABLE rqa AS SELECT i, i % 100 AS g, CASE WHEN i % 10 = 0 THEN 5000000 + i ELSE i END AS skewed, CASE WHEN i % 3 = 0 THEN i END AS sparse, (i / 2)::DOUBLE AS half FROM range(1000000) t(i);
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT reservoir_quantile(i, 0.5, 1000) BETWEEN 400000 AND 600000, reservoir_quantile(i, 0.1, 1000) BETWEEN 50000 AND 160000, reservoir_quantile(i, 0.9, 1000) BETWEEN 840000 AND 950000, reservoir_quantile(half, 0.5) BETWEEN 220000 AND 280000 FROM rqa;
+----
+t	t	t	t
+
+query
+SELECT reservoir_quantile(skewed, 0.85, 2000) < 5000000, reservoir_quantile(skewed, 0.95, 2000) >= 5000000, reservoir_quantile(sparse, 0.5, 1000) BETWEEN 400000 AND 600000 FROM rqa;
+----
+t	t	t
+
+query
+SELECT count(*), min(m) > 100000, max(m) < 900000, avg(m) BETWEEN 250000 AND 750000, count(DISTINCT m) > 90 FROM (SELECT g, reservoir_quantile(i, 0.5, 100) AS m FROM rqa GROUP BY g);
+----
+100	t	t	t	t
+
+query
+SELECT q[1] BETWEEN 50000 AND 160000, q[2] BETWEEN 400000 AND 600000, q[3] BETWEEN 840000 AND 950000 FROM (SELECT reservoir_quantile(i, [0.1, 0.5, 0.9], 1000) AS q FROM rqa);
+----
+t	t	t
+
+endloop
+
+statement ok
+RESET threads;
+
+# a sample with room for every row is all of them
+query
+SELECT reservoir_quantile(i, 0.5, 100), reservoir_quantile(i, 1, 100), reservoir_quantile(i, 0) FROM range(100) t(i);
+----
+49	99	0
+
+query
+SELECT reservoir_quantile(i, 0.5), reservoir_quantile(NULL::INT, 0.5), reservoir_quantile(7, 0.5, 10) FROM range(8192) t(i);
+----
+4095	NULL	7
+
+query
+SELECT DISTINCT reservoir_quantile(i, 0.5, 1000) OVER () BETWEEN 40000 AND 60000 FROM range(100000) t(i);
+----
+t
+
+query
+SELECT count(*) FROM (SELECT reservoir_quantile(i, 0.5, 50) OVER (ORDER BY i ROWS BETWEEN 9999 PRECEDING AND CURRENT ROW) - i AS away, i FROM range(40000) t(i)) WHERE i > 10000 AND away BETWEEN -8500 AND -1500;
+----
+29999
+
+statement ok
+DROP TABLE rqa;

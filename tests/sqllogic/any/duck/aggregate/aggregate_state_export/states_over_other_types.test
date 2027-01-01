@@ -1,0 +1,91 @@
+# description: states of one aggregate over arguments of different types combine: numbers of one scale, values the state keeps in their own type, and counts
+
+statement ok
+CREATE TABLE small AS SELECT i::INTEGER AS i, i::SMALLINT AS s, (i * 0.5)::DECIMAL(4,1) AS d, DATE '2020-01-01' + i::INTEGER AS day FROM range(1, 8) t(i);
+
+statement ok
+CREATE TABLE large AS SELECT i::BIGINT * 1000000000 AS i, (i * 7)::HUGEINT AS s, (i * 0.5)::DECIMAL(12,1) AS d, (i * 0.25)::DECIMAL(18,2) AS fine, i * 0.25::DOUBLE AS f, TIMESTAMP '2020-01-05 12:00:00' + INTERVAL (i) HOUR AS moment FROM range(1, 8) t(i);
+
+query
+SELECT finalize(combine_aggr(a)) AS total, finalize(combine_aggr(b)) AS mean, finalize(combine_aggr(c)) AS least, finalize(combine_aggr(d)) AS most, finalize(combine_aggr(e)) AS bits FROM (
+  SELECT sum(i) EXPORT_STATE AS a, avg(i) EXPORT_STATE AS b, min(i) EXPORT_STATE AS c, max(i) EXPORT_STATE AS d, bit_xor(i) EXPORT_STATE AS e FROM large
+  UNION ALL
+  SELECT sum(i) EXPORT_STATE, avg(i) EXPORT_STATE, min(i) EXPORT_STATE, max(i) EXPORT_STATE, bit_xor(i) EXPORT_STATE FROM small) q;
+----
+total	mean	least	most	bits
+28000000028	2000000002	1	7000000000	8565481472
+
+query
+SELECT finalize(combine_aggr(a)) AS total, finalize(combine_aggr(b)) AS mean, finalize(combine_aggr(c)) AS middle, finalize(combine_aggr(d)) AS near_middle FROM (
+  SELECT sum(s) EXPORT_STATE AS a, avg(s) EXPORT_STATE AS b, median(s) EXPORT_STATE AS c, approx_quantile(s, 0.5) EXPORT_STATE AS d FROM large
+  UNION ALL
+  SELECT sum(s) EXPORT_STATE, avg(s) EXPORT_STATE, median(s) EXPORT_STATE, approx_quantile(s, 0.5) EXPORT_STATE FROM small) q;
+----
+total	mean	middle	near_middle
+224	16	7	7
+
+query
+SELECT finalize(combine_aggr(a)) AS total, finalize(combine_aggr(b)) AS mean, finalize(combine_aggr(c)) AS most, finalize(combine_aggr(d)) AS near_middle FROM (
+  SELECT sum(d) EXPORT_STATE AS a, avg(d) EXPORT_STATE AS b, max(d) EXPORT_STATE AS c, approx_quantile(d, 0.5) EXPORT_STATE AS d FROM large
+  UNION ALL
+  SELECT sum(d) EXPORT_STATE, avg(d) EXPORT_STATE, max(d) EXPORT_STATE, approx_quantile(d, 0.5) EXPORT_STATE FROM small) q;
+----
+total	mean	most	near_middle
+28.0	2	3.5	2.0
+
+query
+SELECT finalize(combine_aggr(a)) AS total, finalize(combine_aggr(b)) AS mean FROM (
+  SELECT sum(f) EXPORT_STATE AS a, avg(f) EXPORT_STATE AS b FROM large
+  UNION ALL
+  SELECT sum(i) EXPORT_STATE, avg(i) EXPORT_STATE FROM small) q;
+----
+total	mean
+35	2.5
+
+query
+SELECT finalize(combine_aggr(a)) AS least, finalize(combine_aggr(b)) AS most, finalize(combine_aggr(c)) AS middle, finalize(combine_aggr(d)) AS best FROM (
+  SELECT min(fine) EXPORT_STATE AS a, max(fine) EXPORT_STATE AS b, quantile_disc(fine, 0.5) EXPORT_STATE AS c, arg_max(i, fine) EXPORT_STATE AS d FROM large
+  UNION ALL
+  SELECT min(d) EXPORT_STATE, max(d) EXPORT_STATE, quantile_disc(d, 0.5) EXPORT_STATE, arg_max(i, d) EXPORT_STATE FROM small) q;
+----
+least	most	middle	best
+0.25	3.50	1.25	7
+
+query
+SELECT finalize(combine_aggr(a)) AS first_moment, finalize(combine_aggr(b)) AS last_moment, finalize(combine_aggr(c)) AS middle FROM (
+  SELECT min(moment) EXPORT_STATE AS a, max(moment) EXPORT_STATE AS b, quantile_disc(moment, 0.5) EXPORT_STATE AS c FROM large
+  UNION ALL
+  SELECT min(day) EXPORT_STATE, max(day) EXPORT_STATE, quantile_disc(day, 0.5) EXPORT_STATE FROM small) q;
+----
+first_moment	last_moment	middle
+2020-01-02 00:00:00	2020-01-08 00:00:00	2020-01-05 15:00:00
+
+query
+SELECT finalize(combine_aggr(s)) AS counted FROM (
+  SELECT count(*) EXPORT_STATE AS s FROM small
+  UNION ALL
+  SELECT count(day) EXPORT_STATE FROM small
+  UNION ALL
+  SELECT count(i::VARCHAR) EXPORT_STATE FROM large) q;
+----
+counted
+21
+
+statement ok
+CREATE TABLE kept AS SELECT 'small' AS source, sum(i) EXPORT_STATE AS s FROM small;
+
+statement ok
+INSERT INTO kept SELECT 'large', sum(i) EXPORT_STATE FROM large;
+
+query
+SELECT source, finalize(s) AS total FROM kept ORDER BY source;
+----
+source	total
+large	28000000000
+small	28
+
+query
+SELECT finalize(combine_aggr(s)) AS total FROM kept;
+----
+total
+28000000028

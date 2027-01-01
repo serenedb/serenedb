@@ -20,39 +20,18 @@
 
 #pragma once
 
-#include <roaring/bitset_util.h>
-
 #include <algorithm>
 #include <bit>
 #include <cstdint>
 
-#include "iresearch/search/detail/window.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 
 namespace irs::docs_mask {
-
-template<bool kAndNot>
-IRS_FORCE_INLINE void Apply(uint64_t& word, uint64_t bits) noexcept {
-  if constexpr (kAndNot) {
-    word &= ~bits;
-  } else {
-    word |= bits;
-  }
-}
-
-template<bool kAndNot>
-IRS_FORCE_INLINE void ApplyRange(uint64_t* IRS_RESTRICT words, uint32_t first,
-                                 uint32_t last) noexcept {
-  if constexpr (kAndNot) {
-    roaring::internal::bitset_reset_range(words, first, last);
-  } else {
-    roaring::internal::bitset_set_range(words, first, last);
-  }
-}
 
 inline IRS_FORCE_INLINE uint32_t* Sequence(
   uint32_t first, uint32_t count, uint32_t* IRS_RESTRICT out) noexcept {
@@ -82,7 +61,7 @@ inline void ApplyWords(const uint64_t* IRS_RESTRICT src, uint32_t src_words,
   const auto stop = std::min(last, full);
   auto w = first;
   if (const int32_t at = offset + w * 64; w < stop && at < 0) {
-    Apply<kAndNot>(dst[w], detail::WordAt(src, src_words, at));
+    detail::ApplyWord<kAndNot>(dst[w], detail::WordAt(src, src_words, at));
     ++w;
   }
   if (w < stop) {
@@ -91,11 +70,12 @@ inline void ApplyWords(const uint64_t* IRS_RESTRICT src, uint32_t src_words,
     auto* IRS_RESTRICT out = dst + w;
     const auto count = stop - w;
     for (uint32_t i = 0; i != count; ++i) {
-      Apply<kAndNot>(out[i], detail::WordAt(src, src_words, start + i * 64));
+      detail::ApplyWord<kAndNot>(
+        out[i], detail::WordAt(src, src_words, start + i * 64));
     }
   }
   if (last > full) {
-    Apply<kAndNot>(
+    detail::ApplyWord<kAndNot>(
       dst[full],
       detail::WordAt(src, src_words, offset + full * 64) & TailMask(max - min));
   }

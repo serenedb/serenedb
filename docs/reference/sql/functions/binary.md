@@ -32,6 +32,7 @@ These operators work on `BIT` values.
 | `~`      | Bitwise NOT         | `~('1100'::BITSTRING)`                    |             `0011` |
 | `<<`     | Bitwise shift left  | `'100111'::BITSTRING << 2`                |           `011100` |
 | `>>`     | Bitwise shift right | `'100111'::BITSTRING >> 2`                |           `001001` |
+| <code>&#124;&#124;</code> | Concatenation | <code>'10'::BITSTRING &#124;&#124; '01'::BITSTRING</code> | `1001` |
 
 <!-- markdownlint-enable MD056 -->
 
@@ -50,7 +51,10 @@ These scalar functions work on `BIT` values. Bit positions count from the left.
 | [`jaccard_similarity(bitstring1, bitstring2[, min])`](text.md#other-measures) | Divides the number of bits set in both by the number of bits set in either. |
 | [`length(bitstring)`](#lengthbitstring)                                     | Alias for `bit_length`. |
 | [`octet_length(bitstring)`](#octet_lengthbitstring)                         | Counts the bytes needed to hold the bits. |
+| [`overlay(bitstring placing replacement from start[ for count])`](#overlaybitstring-placing-replacement-from-start-for-count) | Replaces `count` bits from position `start`, counting from 1, with `replacement`. |
+| [`position(substring in bitstring)`](#positionsubstring-in-bitstring)       | The same as `bit_position(substring, bitstring)`. |
 | [`set_bit(bitstring, index, new_value)`](#set_bitbitstring-index-new_value) | Returns a copy of `bitstring` with the bit at `index`, counting from 0, set to `new_value`. |
+| [`substring(bitstring from start[ for count])`](#substringbitstring-from-start-for-count) | Takes `count` bits from position `start`, counting from 1. |
 
 #### `bit_count(bitstring)`
 
@@ -94,11 +98,29 @@ Returns the number of bytes that `bitstring` takes: its bit count divided by 8, 
 
 <SqlLogicTest id="reference/sql/functions/binary/octet_length" />
 
+#### `overlay(bitstring placing replacement from start[ for count])`
+
+Returns `bitstring` with `count` bits from position `start` on replaced by `replacement`, whose length can differ. The leftmost bit is position 1. Without `count`, as many bits are replaced as `replacement` has.
+
+<SqlLogicTest id="reference/sql/functions/binary/overlay" />
+
+#### `position(substring in bitstring)`
+
+The same as [`bit_position(substring, bitstring)`](#bit_positionsubstring-bitstring), as PostgreSQL spells it.
+
+<SqlLogicTest id="reference/sql/functions/binary/position" />
+
 #### `set_bit(bitstring, index, new_value)`
 
 Returns a copy of `bitstring` in which the bit at position `index` is `new_value`. The leftmost bit is position 0, and `new_value` must be 0 or 1.
 
 <SqlLogicTest id="reference/sql/functions/binary/set_bit" />
+
+#### `substring(bitstring from start[ for count])`
+
+Returns the `count` bits of `bitstring` from position `start` on, or all bits from there without `count`. The leftmost bit is position 1. Positions outside of `bitstring` add nothing to the result, and a negative `count` fails with `negative substring length not allowed`. `substring(bitstring, start, count)` is the same.
+
+<SqlLogicTest id="reference/sql/functions/binary/substring" />
 
 ## Bitstring Aggregate Functions
 
@@ -160,7 +182,7 @@ These operators and functions work on `BLOB` values. The [text similarity functi
 
 | Function                                           | Description                                                                                                                                                                                                                             |
 | :------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| <a href="#arg1--arg2"><code>arg1 &#124;&#124; arg2</code></a> | Concatenates two strings, lists, or blobs. A `NULL` string or blob makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](./lists-and-arrays.md#list_concatlist_1--list_n). |
+| <a href="#arg1--arg2"><code>arg1 &#124;&#124; arg2</code></a> | Concatenates two strings, lists, blobs or bit strings. A `NULL` string, blob or bit string makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](./lists-and-arrays.md#list_concatlist_1--list_n). |
 | [`base64(blob)`](#to_base64blob)                   | Alias for `to_base64`.                                                                                                                                                                                                                  |
 | [`bit_length(blob)`](#bit_lengthblob)              | Number of bits in `blob`. |
 | [`btrim(blob, bytes)`](#btrimblob-bytes)           | Removes the bytes that occur in `bytes` from both ends of `blob`. |
@@ -195,7 +217,7 @@ These operators and functions work on `BLOB` values. The [text similarity functi
 
 #### `arg1 || arg2`
 
-Concatenates two strings, lists, or blobs. A `NULL` string or blob makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](./lists-and-arrays.md#list_concatlist_1--list_n).
+Concatenates two strings, lists, blobs or bit strings. A `NULL` string, blob or bit string makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](./lists-and-arrays.md#list_concatlist_1--list_n).
 
 <SqlLogicTest id="reference/sql/functions/binary/string_concat_op" />
 

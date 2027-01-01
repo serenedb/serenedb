@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/compression.hpp"
+#include "server/network/http/compression.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -32,17 +32,18 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <iresearch/formats/block_codecs.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <utility>
 
-#include "network/http/codecs/codec.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/network/http/codec.hpp"
 
 namespace sdb::network::http {
 namespace {
@@ -236,7 +237,10 @@ void Encoding(ContentCoding coding, Op op) {
   try {
     op();
   } catch (const std::exception& e) {
-    ThrowCodecError(ContentCodingToken(coding), e.what());
+    irs::pg::ThrowWithContext(
+      absl::StrCat("HTTP response compression (", ContentCodingToken(coding),
+                   ") failed"),
+      e);
   }
 }
 
@@ -316,7 +320,8 @@ void Snappy(MakeSource make_source, DecodeSink sink) {
   const auto compressed = probe.Available();
   uint32_t length = 0;
   if (!snappy::GetUncompressedLength(&probe, &length) ||
-      length > duckdb::SnappyMaxUncompressedLength(compressed)) {
+      length >
+        duckdb::MaxUncompressedLength(duckdb::BlockCodec::SNAPPY, compressed)) {
     ThrowCorrupt("snappy", "corrupt or truncated body");
   }
   const auto decoded = std::make_unique_for_overwrite<char[]>(length);

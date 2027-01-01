@@ -1,0 +1,169 @@
+# Conditions around DISTINCT ON and materialized CTEs, and parts of a query that turn out empty.
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+statement ok
+CREATE TABLE dcp(id INT PRIMARY KEY, k INT, v INT, t TEXT);
+
+statement ok
+INSERT INTO dcp SELECT i, i % 4, i, 'T' || (i % 3) FROM generate_series(1, 4000) x(i);
+
+statement ok
+CREATE INDEX dcp_idx ON dcp USING inverted(id);
+
+statement ok
+VACUUM (FLUSH_TABLE) dcp;
+
+
+# DISTINCT ON without ORDER BY may keep any row of a key, so a condition on its values restricts the scan.
+
+query
+EXPLAIN (FORMAT compact) SELECT k FROM (SELECT DISTINCT ON (k) k, v FROM dcp) q WHERE v > 3998;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=800) Groups: #0
+  IRESEARCH_SCAN (est=800) Table: dcp; Projections: k; Column Filter: (v > 3998)
+
+
+query
+SELECT k FROM (SELECT DISTINCT ON (k) k, v FROM dcp) q WHERE v > 3998 ORDER BY 1;
+----
+k
+0
+3
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k FROM (SELECT DISTINCT ON (k) k, v FROM dcp) q WHERE v > 3990 AND k + v > 3999 AND k < 3;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=160) Groups: #0
+  PROJECTION (est=160) Projections: #0
+    FILTER (est=160) Expression: ((k + #1) > 3999)
+      IRESEARCH_SCAN (est=800) Table: dcp; Projections: k, v; Column Filter: (k < 3), (v > 3990)
+
+
+query
+SELECT k FROM (SELECT DISTINCT ON (k) k, v FROM dcp) q WHERE v > 3990 AND k + v > 3999 AND k < 3 ORDER BY 1;
+----
+k
+0
+2
+
+
+query
+SELECT k FROM (SELECT DISTINCT ON (k) k, 10 / (v - 4001) AS w FROM dcp) q WHERE w = -10;
+----
+k
+0
+
+
+query
+SELECT count(*) FROM (SELECT DISTINCT ON (k) k, v FROM dcp) q WHERE v > random() - 1;
+----
+count
+4
+
+
+query
+SELECT count(*) FROM (SELECT DISTINCT ON (k) k, random() AS w FROM dcp) q WHERE w < 2;
+----
+count
+4
+
+
+
+# With ORDER BY the row is chosen first.
+
+query
+EXPLAIN (FORMAT compact) SELECT k, v FROM (SELECT DISTINCT ON (k) k, v FROM dcp ORDER BY k, v DESC) q WHERE v < 3999;
+----
+QUERY PLAN
+ORDER_BY (est=4000) Order By: k ASC
+  FILTER (est=4000) Expression: (v < 3999)
+    PERFECT_HASH_GROUP_BY (est=4000) Groups: #0; Aggregates: arg_max_nulls_last(#1, #1)
+      IRESEARCH_SCAN (est=4000) Table: dcp; Projections: k, v
+
+
+query
+SELECT k, v FROM (SELECT DISTINCT ON (k) k, v FROM dcp ORDER BY k, v DESC) q WHERE v < 3999 ORDER BY 1;
+----
+k	v
+1	3997
+2	3998
+
+
+
+# A condition that the CTE checks already is not checked twice.
+
+query
+EXPLAIN (FORMAT compact) WITH q AS MATERIALIZED (SELECT t FROM dcp_idx WHERE t = 'T2') SELECT count(*) FROM q WHERE t = 'T2';
+----
+QUERY PLAN
+CTE (est=1) CTE Name: q; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=160) Index: dcp_idx; Lookup: search; Projections: t; Column Filter: (t = 'T2')
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    CTE_SCAN (est=160) CTE Index: 0
+
+
+query
+WITH q AS MATERIALIZED (SELECT t FROM dcp_idx WHERE t = 'T2') SELECT count(*) FROM q WHERE t = 'T2';
+----
+count
+1333
+
+
+query
+WITH q AS MATERIALIZED (SELECT t FROM dcp WHERE t = 'T2') SELECT count(*) FROM q WHERE t = 'T2';
+----
+count
+1333
+
+
+
+# A part that statistics prove empty empties everything that needs its rows.
+
+query
+EXPLAIN (FORMAT compact) SELECT a.id FROM dcp a CROSS JOIN (SELECT id FROM dcp WHERE v > 5000) b;
+----
+QUERY PLAN
+EMPTY_RESULT
+
+
+query
+EXPLAIN (FORMAT compact) SELECT a.id FROM (SELECT id, (SELECT max(i.v) FROM dcp i WHERE i.k = o.k AND i.id < o.id) AS m FROM dcp o) a CROSS JOIN (SELECT k, count(*) FROM dcp WHERE v > 5000 GROUP BY k) b WHERE a.m > 3;
+----
+QUERY PLAN
+EMPTY_RESULT
+
+
+query
+SELECT a.id FROM (SELECT id, (SELECT max(i.v) FROM dcp i WHERE i.k = o.k AND i.id < o.id) AS m FROM dcp o) a CROSS JOIN (SELECT k, count(*) FROM dcp WHERE v > 5000 GROUP BY k) b WHERE a.m > 3;
+----
+id
+
+
+query
+SELECT count(*), sum(b.n) FROM dcp a LEFT JOIN (SELECT k, count(*) AS n FROM dcp WHERE v > 5000 GROUP BY k) b ON b.k = a.k;
+----
+count	sum
+4000	NULL
+
+
+
+# Statistics cover every column of a materialized CTE, however few the query returns.
+
+query
+EXPLAIN (FORMAT compact) WITH q AS MATERIALIZED (SELECT id, k, v FROM dcp) SELECT count(*) FROM q a JOIN q b USING (id) WHERE a.v > 5000;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  EMPTY_RESULT
+
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+DROP TABLE dcp;

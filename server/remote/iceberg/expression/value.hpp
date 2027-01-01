@@ -1,0 +1,93 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/base/attributes.h>
+
+#include <optional>
+#include <string>
+
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "server/remote/iceberg/statistics/metrics_mode.hpp"
+
+namespace duckdb {
+
+enum class SerializeBound : uint8_t {
+  LOWER_BOUND = 0,
+  UPPER_BOUND = 1,
+};
+
+struct DeserializeResult {
+ public:
+  DeserializeResult(Value&& val) : value(std::move(val)) {}
+  DeserializeResult(const std::string& error) : error(error) {}
+
+ public:
+  bool HasError() const { return !error.empty(); }
+  const std::string GetError() const {
+    D_ASSERT(HasError());
+    return error;
+  }
+  const Value& GetValue() const {
+    D_ASSERT(!HasError());
+    return value;
+  }
+
+ public:
+  Value value;
+  std::string error;
+};
+
+struct IcebergValue {
+ public:
+  static constexpr idx_t MAX_STRING_UPPERBOUND_LENGTH =
+    DEFAULT_METRICS_TRUNCATE_LENGTH;
+  IcebergValue() = delete;
+
+ public:
+  static bool IsNaN(const Value& value) {
+    switch (value.type().id()) {
+      case LogicalTypeId::FLOAT:
+        return Value::IsNan(value.GetValueUnsafe<float>());
+      case LogicalTypeId::DOUBLE:
+        return Value::IsNan(value.GetValueUnsafe<double>());
+      default:
+        return false;
+    }
+  }
+
+  //! Pass 'bound' when deserializing a lower/upper bound: invalid UTF-8 string
+  //! bounds are then repaired where possible.
+  static DeserializeResult DeserializeValue(
+    const string_t& blob, const LogicalType& target,
+    std::optional<SerializeBound> bound = std::nullopt);
+  // some returned stats are known to be incorrect. For that we do not serialize
+  // them: the result is NULL
+  static Value SerializeValue(
+    const Value& input_value, const LogicalType& column_type,
+    SerializeBound bound_type,
+    const IcebergMetricsConfig& metrics_config = IcebergMetricsConfig());
+  static std::string_view TruncateString(
+    std::string_view input ABSL_ATTRIBUTE_LIFETIME_BOUND,
+    idx_t max_length = MAX_STRING_UPPERBOUND_LENGTH);
+  // Computes a truncated, incremented upper bound for a string. Returns false
+  // (and leaves `result` untouched) when no valid bound can be produced, so the
+  // caller can omit the optional upper bound instead of failing.
+  static bool TruncateAndIncrementString(
+    std::string_view input, std::string& result,
+    idx_t max_length = MAX_STRING_UPPERBOUND_LENGTH);
+};
+
+}  // namespace duckdb

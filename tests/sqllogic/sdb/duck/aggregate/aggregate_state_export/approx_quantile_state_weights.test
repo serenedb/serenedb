@@ -1,0 +1,21 @@
+# description: a quantile of an approx_quantile state made by hand stays inside its centroids when the sum of their weights is rounded, where DuckDB 2.0.1 ends with an internal error
+
+query
+SELECT finalize(to_aggregate_state({'count': 1, 'min': 0, 'max': 4, 'centroids': [{'mean': 0, 'weight': 9007199254740992}, {'mean': 1, 'weight': 3}, {'mean': 2, 'weight': 3}, {'mean': 3, 'weight': 3}, {'mean': 4, 'weight': 3}]}, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 1.0])) AS value;
+----
+value
+2.5
+
+query
+SELECT finalize(to_aggregate_state({'count': 1, 'min': 0, 'max': 4, 'centroids': [{'mean': 0, 'weight': 9007199254740992}, {'mean': 1, 'weight': 3}, {'mean': 2, 'weight': 3}, {'mean': 3, 'weight': 3}, {'mean': 4, 'weight': 3}]}, 'approx_quantile', ['DOUBLE', 'FLOAT[]'], [NULL, [0.0, 1.0]])) AS both_ends;
+----
+both_ends
+{0,2.5}
+
+query
+SELECT finalize(combine(
+  to_aggregate_state({'count': 1, 'min': 0, 'max': 1, 'centroids': [{'mean': 0, 'weight': 9007199254740991}, {'mean': 1, 'weight': 1}]}, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 1.0]),
+  to_aggregate_state({'count': 1, 'min': 2, 'max': 5, 'centroids': [{'mean': 2, 'weight': 3}, {'mean': 3, 'weight': 3}, {'mean': 4, 'weight': 3}, {'mean': 5, 'weight': 3}]}, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 1.0]))) AS value;
+----
+value
+3.437869822485207

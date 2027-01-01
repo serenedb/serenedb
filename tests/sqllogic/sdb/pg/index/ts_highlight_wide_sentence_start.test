@@ -1,0 +1,53 @@
+query
+SELECT ts_highlight('Hi there. Élan vital.', array[10,15]) AS two_bytes,
+       ts_highlight('Hi there. 日本 vital.', array[10,16]) AS three_bytes,
+       ts_highlight('Hi there. 𐐀𐐨 vital.', array[10,18]) AS four_bytes,
+       ts_highlight('Hi there. Mir vital.', array[10,13]) AS ascii;
+----
+two_bytes	three_bytes	four_bytes	ascii
+<b>Élan</b> vital	<b>日本</b> vital	<b>𐐀𐐨</b> vital	<b>Mir</b> vital
+
+
+query
+SELECT ts_highlight('Élan. Élan vital. Hi.', array[0,5,7,12], 'MaxFragments=2') AS both;
+----
+both
+<b>Élan</b> ... <b>Élan</b> vital
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY thws_words AS split_text(case := 'lower') | normalize_tokens('en_US.UTF-8', accent := false) WITH (frequency, position, offset);
+
+
+statement ok
+CREATE TABLE thws (id INT PRIMARY KEY, body TEXT);
+
+
+statement ok
+INSERT INTO thws VALUES (1, 'Привет. Мир велик.'), (2, 'Hi there. Mir is here.');
+
+
+statement ok
+CREATE INDEX thws_idx ON thws USING inverted (id, body thws_words);
+
+
+query
+SELECT id, ts_highlight(body, ts_offsets(body)) AS highlighted FROM thws_idx WHERE body @@ ts_phrase('мир') ORDER BY id;
+----
+id	highlighted
+1	<b>Мир</b> велик
+
+
+query
+SELECT id, ts_highlight(body, ts_offsets(body)) AS highlighted FROM thws_idx WHERE body @@ ts_phrase('mir') ORDER BY id;
+----
+id	highlighted
+2	<b>Mir</b> is here
+
+
+statement ok
+DROP TABLE thws;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY thws_words;

@@ -1,0 +1,141 @@
+CreateStatement <- 'CREATE' OrReplace? CreatePersistence? CreateStatementVariation
+CreateStatementVariation <-
+	CreateTableStmt /
+	CreateMacroStmt /
+	CreateSequenceStmt /
+	CreateTypeStmt /
+	CreateDomainStmt /
+	CreateSchemaStmt /
+	CreateViewStmt /
+	CreateIndexStmt /
+	CreateSecretStmt /
+	CreateTriggerStmt /
+	CreateJobStmt /
+	CreateDictionaryStmt /
+	CreateDatabaseStmt /
+	CreateServerStmt /
+	CreateTablespaceStmt /
+	CreateRoleStmt /
+	CreateSubscriptionStmt /
+	CreatePublicationStmt /
+	CreatePolicyStmt
+OrReplace <- 'OR' 'REPLACE'
+CreatePersistence <- LocalTemporary / Persistence
+LocalTemporary <- 'LOCAL' TemporaryKeyword
+Persistence <- PersistentKeyword / TemporaryKeyword
+PersistentKeyword <- 'PERSISTENT'
+TemporaryKeyword <- 'TEMPORARY' / 'TEMP'
+
+CreateTableStmt <- 'TABLE' IfNotExists? QualifiedName CreateTableDefinition CommitAction? TablespaceClause?
+CreateTableDefinition <- CreateTableAs / CreateColumnList
+
+CreateTableAs <- IdentifierList? PartitionSortedOptions? WithList? TablespaceClause? 'AS' Statement WithData?
+PartitionSortedOptions <- PartitionOptSortedOptions / SortedOptPartitionOptions
+PartitionOptSortedOptions <- PartitionOptions SortedOptions?
+SortedOptPartitionOptions <- SortedOptions PartitionOptions?
+PartitionOptions <- 'PARTITIONED' 'BY' Parens(List(Expression))
+SortedOptions <- 'SORTED' 'BY' Parens(List(OrderByExpression))
+
+WithData <- WithDataOnly / WithNoData
+WithDataOnly <- 'WITH' 'DATA'
+WithNoData <- 'WITH' 'NO' 'DATA'
+IdentifierList <- Parens(List(Identifier))
+CreateColumnList <- Parens(CreateTableColumnList?) PartitionSortedOptions? WithList?
+IfNotExists <- 'IF' 'NOT' 'EXISTS'
+QualifiedName <- CatalogReservedSchemaIdentifier / SchemaReservedIdentifier / IdentifierOrStringLiteral
+SchemaReservedIdentifier <- SchemaQualification ReservedIdentifier
+CatalogReservedSchemaIdentifier <- CatalogQualification ReservedSchemaQualification+ ReservedIdentifier
+IdentifierOrStringLiteral <- Identifier / StringLiteral
+CatalogQualification <- CatalogName '.'
+SchemaQualification <- SchemaName '.'
+ReservedSchemaQualification <- ReservedSchemaName '.'
+TableQualification <- TableName '.'
+ReservedTableQualification <- ReservedTableName '.'
+
+CreateTableColumnList <- List(CreateTableColumnElement)
+CreateTableColumnElement <- CreateTableLike / CreateTableColumnDefinition / CreateTableConstraint
+CreateTableLike <- 'LIKE' QualifiedName LikeOption*
+LikeOption <- IncludedPart / ExcludedPart
+IncludedPart <- 'INCLUDING' ColLabel
+ExcludedPart <- 'EXCLUDING' ColLabel
+CreateTableColumnDefinition <- ColumnDefinition
+CreateTableConstraint <- TopLevelConstraint
+ColumnDefinition <- Identifier Type? GeneratedColumn? ColumnConstraint*
+ColumnConstraint <- NamedColumnConstraint / ColumnConstraintElement / ColumnCollation
+NamedColumnConstraint <- ConstraintNameClause ColumnConstraintElement
+ColumnConstraintElement <- NullConstraint / NotNullConstraint / UniqueConstraint / PrimaryKeyConstraint / DefaultValue / CheckConstraint / ForeignKeyConstraint / ColumnCompression / IdentityConstraint
+NullConstraint <- 'NULL'
+NotNullConstraint <- 'NOT' 'NULL'
+UniqueConstraint <- 'UNIQUE' ConstraintTiming?
+PrimaryKeyConstraint <- 'PRIMARY' 'KEY' ConstraintTiming?
+IdentityConstraint <- 'GENERATED' IdentityKind 'AS' 'IDENTITY' IdentityOptions?
+IdentityKind <- IdentityAlways / IdentityByDefault
+IdentityAlways <- 'ALWAYS'
+IdentityByDefault <- 'BY' 'DEFAULT'
+IdentityOptions <- Parens(IdentityOption+)
+IdentityOption <- IdentitySequenceName / IdentitySequenceOption
+IdentitySequenceName <- 'SEQUENCE' 'NAME' QualifiedName
+IdentitySequenceOption <- SequenceOption
+ConstraintTiming <- ImmediateConstraint / DeferredConstraint / ConstraintAttributes
+ImmediateConstraint <- 'IMMEDIATE'
+DeferredConstraint <- 'DEFERRED'
+ConstraintAttributes <- ConstraintAttribute+
+ConstraintAttribute <- DeferrableAttribute / NotDeferrableAttribute / InitiallyDeferred / InitiallyImmediate
+DeferrableAttribute <- 'DEFERRABLE'
+NotDeferrableAttribute <- 'NOT' 'DEFERRABLE'
+InitiallyDeferred <- 'INITIALLY' 'DEFERRED'
+InitiallyImmediate <- 'INITIALLY' 'IMMEDIATE'
+DefaultValue <- 'DEFAULT' ColumnDefaultExpr
+CheckConstraint <- 'CHECK' Parens(Expression)
+ForeignKeyConstraint <- 'REFERENCES' BaseTableName Parens(ColumnList)? KeyActions? ConstraintAttributes?
+ColumnCollation <- 'COLLATE' DottedIdentifier
+ColumnCompression <- 'USING' 'COMPRESSION' CompressionCodec
+CompressionCodec <- ColIdOrString Parens(List(Expression))?
+
+KeyActions <- UpdateFirstKeyActions / DeleteFirstKeyActions
+UpdateFirstKeyActions <- UpdateAction DeleteAction?
+DeleteFirstKeyActions <- DeleteAction UpdateAction?
+UpdateAction <- 'ON' 'UPDATE' KeyAction
+DeleteAction <- 'ON' 'DELETE' KeyAction
+KeyAction <- SupportedKeyAction / UnsupportedKeyAction
+SupportedKeyAction <- ('NO' 'ACTION') / 'RESTRICT'
+UnsupportedKeyAction <- 'CASCADE' / ('SET' 'NULL') / ('SET' 'DEFAULT')
+
+TopLevelConstraint <- ConstraintNameClause? TopLevelConstraintList
+TopLevelConstraintList <- TopPrimaryKeyConstraint / TopCheckConstraint / TopUniqueConstraint / TopForeignKeyConstraint
+ConstraintNameClause <- 'CONSTRAINT' ConstraintName
+TopCheckConstraint <- CheckConstraint
+TopPrimaryKeyConstraint <- 'PRIMARY' 'KEY' ColumnIdList ConstraintTiming?
+TopUniqueConstraint <- 'UNIQUE' ColumnIdList ConstraintTiming?
+TopForeignKeyConstraint <- 'FOREIGN' 'KEY' ColumnIdList ForeignKeyConstraint
+ColumnIdList <- Parens(List(ColId))
+
+PlainIdentifier <- !ReservedKeyword <[a-z_]i[a-z0-9_]i*>
+QuotedIdentifier <- '"' [^"]* '"'
+DottedIdentifier <- Identifier DotColLabel*
+DotColLabel <- '.' ColLabel
+Identifier <- QuotedIdentifier / PlainIdentifier
+
+ColId <- UnreservedKeyword / ColumnNameKeyword / Identifier
+ColIdOrString <- ColId / StringLiteralIdentifier
+TypeFuncName <- UnreservedKeyword / TypeFuncKeyword / Identifier
+TypeFuncKeyword <- TypeNameKeyword / FuncNameKeyword
+TypeName <- UnreservedKeyword / TypeNameKeyword / Identifier
+ColLabel <- ReservedKeyword / UnreservedKeyword / ColumnNameKeyword / FuncNameKeyword / TypeNameKeyword / Identifier
+ColLabelOrString <- ColLabelIdentifier / StringLiteralIdentifier
+ColLabelIdentifier <- ColLabel
+BareColLabel <- BareLabelKeyword / Identifier
+StringLiteralIdentifier <- StringLiteral
+GeneratedColumn <- Generated? 'AS' Parens(Expression) GeneratedColumnType?
+
+Generated <- GeneratedAlways / GeneratedByDefault
+GeneratedAlways <- 'GENERATED' 'ALWAYS'
+GeneratedByDefault <- 'GENERATED' 'BY' 'DEFAULT'
+GeneratedColumnType <- VirtualGeneratedColumn / StoredGeneratedColumn
+VirtualGeneratedColumn <- 'VIRTUAL'
+StoredGeneratedColumn <- 'STORED'
+
+CommitAction <- 'ON' 'COMMIT' PreserveOrDelete 'ROWS'
+PreserveOrDelete <- PreserveRows / DeleteRows
+PreserveRows <- 'PRESERVE'
+DeleteRows <- 'DELETE'

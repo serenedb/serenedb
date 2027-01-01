@@ -23,10 +23,6 @@ CREATE TABLE b_ordered AS SELECT i, i // 3 + 2 AS x, i // 3 AS y FROM range(5000
 
 
 statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-
-statement ok
 SET merge_join_threshold = 0;
 
 
@@ -35,12 +31,19 @@ SET nested_loop_join_threshold = 0;
 
 
 query
-EXPLAIN (FORMAT compact) SELECT count(*) FROM a_mixed a JOIN b_mixed b ON a.x < b.x AND b.y < a.y;
+EXPLAIN (FORMAT compact)
+WITH found AS MATERIALIZED (
+  SELECT a.i AS ai, b.i AS bi FROM a_mixed a JOIN b_mixed b ON a.x < b.x AND b.y < a.y
+)
+SELECT count(*) FROM found;
 ----
-UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IE_JOIN (est=300000) Join Type: INNER; Conditions: x < x, y > y
-    IRESEARCH_SCAN (est=6000) Table: a_mixed; Projections: x, y; Column Filter: (y >= 850)
-    IRESEARCH_SCAN (est=5000) Table: b_mixed; Projections: x, y; Column Filter: (y <= 999)
+CTE (est=1) CTE Name: found; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=300000) Projections: ai
+    IE_JOIN (est=300000) Join Type: INNER; Conditions: x < x, y > y
+      IRESEARCH_SCAN (est=6000) Table: a_mixed; Projections: x, y, i; Column Filter: (y >= 850)
+      IRESEARCH_SCAN (est=5000) Table: b_mixed; Projections: x, y; Column Filter: (y <= 999)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    CTE_SCAN (est=300000) CTE Index: 0
 
 
 foreach keys mixed ordered

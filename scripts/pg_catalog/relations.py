@@ -2,18 +2,14 @@ import os
 
 from . import config, source
 from .builtins import TypeRow
-from .common import (CATALOG_DIR, GENERATED_DIR, PG_CATALOG, array, camel,
-                     cpp_bool, cpp_char, cpp_str, generated, oid)
-
-PG_FOLDERS = ('pg_catalog', 'information_schema')
-
-SDB_FOLDER = 'sdb'
+from .common import (PG_CATALOG, PG_OUTPUT_DIR, array, camel, cpp_bool,
+                     cpp_char, cpp_str, oid)
+from .registry import function_files, relation_constant, table_files
 
 MAX_COLUMNS = 64
 
-
-def relation_constant(schema, name):
-    return ('kInfo' if schema == 'information_schema' else 'k') + camel(name)
+QUOTED_WORDS = os.path.join(PG_OUTPUT_DIR, 'iresearch', 'types', 'name',
+                            'postgres_keywords.gen.inc')
 
 
 def column_line(column, type_oid, element, composite, notnull, collation,
@@ -129,65 +125,6 @@ def function_lines(proc, schema, name, superuser, types, constants):
              f'{cpp_bool(superuser)}, 0x0, false, {const}Columns}};'])
 
 
-REGISTRY = os.path.join(GENERATED_DIR, 'registry.gen.inc')
-TABLE_DECLARATIONS = os.path.join(GENERATED_DIR, 'table_declarations.gen.inc')
-VIEW_DECLARATIONS = os.path.join(GENERATED_DIR, 'view_declarations.gen.inc')
-
-
-def files(kind, folder):
-    path = os.path.join(CATALOG_DIR, kind, folder)
-    if not os.path.isdir(path):
-        return []
-    return [file.removesuffix('.cpp') for file in sorted(os.listdir(path))
-            if file.endswith('.cpp')]
-
-
-def table_files():
-    return [(schema, name) for schema in PG_FOLDERS
-            for name in files('tables', schema)]
-
-
-def function_files():
-    return [(schema, name) for schema in PG_FOLDERS
-            for name in files('table_functions', schema)]
-
-
-def view_files():
-    return [(schema, name) for schema in PG_FOLDERS
-            for name in files('views', schema)]
-
-
-def registry():
-    coded = sorted([relation_constant(schema, name)[1:]
-                    for schema, name in table_files()] +
-                   [relation_constant('pg_catalog', name)[1:]
-                    for name in files('tables', SDB_FOLDER)])
-    views = sorted((relation_constant(schema, name), schema, name)
-                   for schema, name in view_files())
-    sdb_views = sorted(relation_constant('pg_catalog', name)
-                       for name in files('views', SDB_FOLDER))
-    functions = sorted(relation_constant(schema, name)[1:]
-                       for schema, name in function_files())
-    source = 'the files in server/pg/catalog/tables, table_functions and views'
-    return {
-      TABLE_DECLARATIONS: generated(source, [
-        f'extern const SystemTable g{name};' for name in coded + functions]),
-      VIEW_DECLARATIONS: generated(source, [
-        f'extern const std::string_view {const};' for const, _, _ in views] +
-        [f'extern const SystemView {const};' for const in sdb_views]),
-      REGISTRY: generated(source, [
-        'constexpr const SystemTable* kSystemTables[] = {'] +
-        [f'  &g{name},' for name in coded] + ['};'] +
-        ['constexpr const SystemTable* kSystemTableFunctions[] = {'] +
-        [f'  &g{name},' for name in functions] + ['};'] +
-        ['const SystemViewSql kSystemViewSql[] = {'] +
-        [f'  {{{cpp_str(schema)}, {cpp_str(name)}, {const}}},'
-         for const, schema, name in views] + ['};'] +
-        ['constexpr const SystemView* kSdbViews[] = {'] +
-        [f'  &{const},' for const in sdb_views] + ['};']),
-    }
-
-
 def named_oids(names, lookup):
     return [f'inline constexpr duckdb::idx_t {const} = {oid(lookup(name))};'
             for name, const in names.items()]
@@ -280,7 +217,7 @@ def generate(gen, constants, all_types):
         procs = (gen.find('pg_proc', proname=name, pronamespace=PG_CATALOG,
                           proretset='t') if schema == 'pg_catalog' else [])
         if len(procs) != 1:
-            raise SystemExit(f'table_functions/{schema}/{name}.cpp names no '
+            raise SystemExit(f'{schema}/functions/{name}.cpp names no '
                              f'single set-returning function')
         const = relation_constant(schema, name)
         oids.append(f'inline constexpr duckdb::idx_t {const}Function = '
@@ -297,7 +234,7 @@ def generate(gen, constants, all_types):
     object_classes(gen)
     for schema, name in coded:
         if (schema, name) not in known:
-            raise SystemExit(f'tables/{schema}/{name}.cpp names no catalog '
+            raise SystemExit(f'{schema}/tables/{name}.cpp names no catalog '
                              f'table')
-    gen.write('keywords.gen.inc',
-              [cpp_str(word) + ',' for word in sorted(reserved)])
+    gen.write_path(QUOTED_WORDS,
+                   [cpp_str(word) + ',' for word in sorted(reserved)])

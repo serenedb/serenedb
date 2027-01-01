@@ -21,7 +21,7 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN ANALYZE SELECT count(*) FROM p JOIN b ON p.a IS NOT DISTINCT FROM b.b;
 ----
-analyzed_plan	<REGEX>:(?s).*Column Filter.*a IS NULL.*IS NOT DISTINCT FROM 42.*
+analyzed_plan	<REGEX>:(?s).*Column Filter.*a IS NULL.*a = 42.*
 
 query
 SELECT count(*) FROM p JOIN b ON p.a IS NOT DISTINCT FROM b.b;

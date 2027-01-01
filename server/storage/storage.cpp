@@ -19,28 +19,27 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "storage/storage.hpp"
+#include "server/storage/storage.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/flags/flag.h>
 
 #include <exception>
 #include <filesystem>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/path.hpp>
-#include <iresearch/utils/log.hpp>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 
-#include "backup/pg_control.hpp"
-#include "catalog/start.hpp"
-#include "catalog/transactions.hpp"
-#include "network/pg/hba.hpp"
-#include "network/pg/ident_map.hpp"
-#include "server/utils/lifecycle.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/app/lifecycle.hpp"
+#include "server/catalog/start.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/network/auth/hba.hpp"
+#include "server/network/auth/ident_map.hpp"
+#include "server/storage/backup/pg_control.hpp"
 
 ABSL_FLAG(std::string, server_directory, "serenedb-data",
           "Path to the server directory. A positional argument, if given, "
@@ -144,7 +143,7 @@ StorageConfig ReadStorageConfig() {
   }
   const auto resolve = [&](std::string path, std::string_view name) {
     if (path.empty()) {
-      return fs.JoinPath(directory, std::string{name});
+      return fs.JoinPath(directory, name);
     }
     return fs.IsPathAbsolute(path) ? path : fs.JoinPath(directory, path);
   };
@@ -187,8 +186,7 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
         path,
         {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .owner_only = true});
     } catch (const std::exception& e) {
-      SDB_FATAL(GENERAL, "Unable to create directory '", path,
-                "': ", duckdb::ErrorData{e}.RawMessage());
+      SDB_FATAL(GENERAL, "Unable to create directory '", path, "': ", e.what());
     }
     return created;
   };
@@ -209,7 +207,7 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
     } catch (const std::exception& e) {
       SDB_FATAL(GENERAL, "Unable to open '",
                 fs.JoinPath(directory, backup::kPgVersionFile),
-                "': ", duckdb::ErrorData{e}.RawMessage());
+                "': ", e.what());
     }
   }
   const auto lock_owner = [&](const std::string& path) {
@@ -217,7 +215,7 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
     try {
       return catalog::LockOwner("directory", path);
     } catch (const std::exception& e) {
-      SDB_FATAL(GENERAL, duckdb::ErrorData{e}.RawMessage());
+      SDB_FATAL(GENERAL, e.what());
     }
   };
   _wal_owner = lock_owner(layout.wal);
@@ -250,7 +248,7 @@ bool Storage::Close() noexcept {
     try {
       step();
     } catch (const std::exception& e) {
-      SDB_ERROR(GENERAL, what, " failed: ", duckdb::ErrorData{e}.RawMessage());
+      SDB_ERROR(GENERAL, what, " failed: ", e.what());
       closed = false;
     }
   };

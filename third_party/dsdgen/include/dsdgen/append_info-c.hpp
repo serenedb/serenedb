@@ -1,9 +1,9 @@
 #pragma once
 
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/tpch/tpc_tables.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "server/function/table/tpc_tables.hpp"
 
 #include <cstdint>
 #include <optional>

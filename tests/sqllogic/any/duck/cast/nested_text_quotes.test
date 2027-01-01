@@ -1,0 +1,71 @@
+show-column-names false
+
+query
+SELECT MAP {'k\': ''}::VARCHAR, ['a\', '']::VARCHAR, {'x\y': 'c\'}::VARCHAR, [['\']]::VARCHAR, [{'k': 'a\b'}]::VARCHAR, [MAP {'\': ''}]::VARCHAR, [union_value(s := 'a\b')]::VARCHAR;
+----
+{'k\\\\'=''}	['a\\\\', '']	{'x\\\\y': 'c\\\\'}	[['\\\\']]	[{'k': 'a\\\\b'}]	[{'\\\\'=''}]	['a\\\\b']
+
+
+query
+SELECT ['a, b', 'c']::VARCHAR[2]::VARCHAR, ['a\', '']::VARCHAR[2]::VARCHAR, ['', NULL, 'null', ' x ']::VARCHAR[4]::VARCHAR, [['a, b']]::VARCHAR[1][1]::VARCHAR, [{'k': 'a, b'}]::STRUCT(k VARCHAR)[1]::VARCHAR, [1, 2]::INTEGER[2]::VARCHAR;
+----
+['a, b', c]	['a\\\\', '']	['', NULL, 'null', ' x ']	[['a, b']]	[{'k': 'a, b'}]	[1, 2]
+
+
+query
+SELECT [union_value(s := 'a, b')]::VARCHAR, [union_value(n := 5)]::VARCHAR, [union_value(l := [1, 2])]::VARCHAR, {'u': union_value(s := 'a, b')}::VARCHAR, MAP {union_value(s := 'a, b'): union_value(s := 'c}')}::VARCHAR, [union_value(s := 'a, b')]::UNION(s VARCHAR)[1]::VARCHAR;
+----
+['a, b']	[5]	[[1, 2]]	{'u': 'a, b'}	{'a, b'='c}'}	['a, b']
+
+
+query
+SELECT ['a, b'::VARIANT]::VARCHAR, [''::VARIANT]::VARCHAR, ['NULL'::VARIANT]::VARCHAR, [5::VARIANT]::VARCHAR, [[1, 2]::VARIANT]::VARCHAR, [{'k': 'x, y'}::VARIANT]::VARCHAR, {'v': 'a, b'::VARIANT}::VARCHAR, MAP {'k': 'a, b'::VARIANT}::VARCHAR, ['a, b'::VARIANT]::VARIANT[1]::VARCHAR;
+----
+['a, b']	['']	['NULL']	[5]	[[1, 2]]	[{'k': 'x, y'}]	{'v': 'a, b'}	{k='a, b'}	['a, b']
+
+
+statement ok
+CREATE TABLE nested_union (id INTEGER, u UNION(s VARCHAR, n INTEGER, l VARCHAR[]));
+
+statement ok
+INSERT INTO nested_union VALUES (1, 'a, b'), (2, 7), (3, ['c, d', 'e']), (4, NULL), (5, ''), (6, 'NULL'), (7, union_value(n := NULL::INTEGER));
+
+query
+SELECT id, [u]::VARCHAR, {'u': u, 'v': u::VARIANT}::VARCHAR FROM nested_union ORDER BY id;
+----
+1	['a, b']	{'u': 'a, b', 'v': 'a, b'}
+2	[7]	{'u': 7, 'v': 7}
+3	[['c, d', e]]	{'u': ['c, d', e], 'v': ['c, d', e]}
+4	[NULL]	{'u': NULL, 'v': NULL}
+5	['']	{'u': '', 'v': ''}
+6	['NULL']	{'u': 'NULL', 'v': 'NULL'}
+7	[NULL]	{'u': NULL, 'v': NULL}
+
+
+statement ok
+CREATE TABLE nested_text(id INTEGER, l VARCHAR[], a VARCHAR[2], m MAP(VARCHAR, VARCHAR), s STRUCT(v VARCHAR));
+
+statement ok
+INSERT INTO nested_text VALUES
+	(1, ['a\', ''], ['a\', ''], MAP {'k\': ''}, {'v': 'a\'}),
+	(2, ['\', '''', ', '], ['\', ''''], MAP {'\': '\', '=': ','}, {'v': '\'''}),
+	(3, [NULL, 'NULL'], [NULL, 'NULL'], MAP {'': NULL}, {'v': NULL}),
+	(4, NULL, NULL, NULL, NULL);
+
+query
+SELECT id, l::VARCHAR::VARCHAR[] IS NOT DISTINCT FROM l, a::VARCHAR::VARCHAR[2] IS NOT DISTINCT FROM a, m::VARCHAR::MAP(VARCHAR, VARCHAR) IS NOT DISTINCT FROM m, s::VARCHAR::STRUCT(v VARCHAR) IS NOT DISTINCT FROM s
+FROM nested_text ORDER BY id;
+----
+1	t	t	t	t
+2	t	t	t	t
+3	t	t	t	t
+4	t	t	t	t
+
+
+query
+SELECT id, l::VARCHAR, a::VARCHAR, m::VARCHAR, s::VARCHAR FROM nested_text ORDER BY id;
+----
+1	['a\\\\', '']	['a\\\\', '']	{'k\\\\'=''}	{'v': 'a\\\\'}
+2	['\\\\', '\\'', ', ']	['\\\\', '\\'']	{'\\\\'='\\\\', '='=','}	{'v': '\\\\\\''}
+3	[NULL, 'NULL']	[NULL, 'NULL']	{''=NULL}	{'v': NULL}
+4	NULL	NULL	NULL	NULL

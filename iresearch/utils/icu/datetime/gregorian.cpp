@@ -1,0 +1,199 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/utils/icu/datetime/gregorian.hpp"
+
+#include "iresearch/utils/icu/datetime/grego.hpp"
+
+namespace duckdb::datetime {
+
+int64_t GregorianCalendar::HandleComputeMonthStart(int32_t eyear, int32_t month,
+                                                   bool) const {
+  if (!MoveMonthIntoYear(eyear, month)) {
+    return 0;
+  }
+
+  auto is_leap = eyear % 4 == 0;
+  const int64_t y = int64_t(eyear) - 1;
+  // the Julian calendar day of the day before the first of January
+  int64_t julian_day =
+    365 * y + DateTrunc::FloorDiv(y, int64_t(4)) + JULIAN_1_CE - 3;
+
+  is_gregorian = (eyear >= cutover_year);
+  if (invert_gregorian) {
+    is_gregorian = !is_gregorian;
+  }
+  if (is_gregorian) {
+    is_leap = is_leap && ((eyear % 100 != 0) || (eyear % 400 == 0));
+    julian_day += Grego::GregorianShift(eyear);
+  }
+
+  if (month != 0) {
+    julian_day += Grego::DaysBeforeMonth(month, is_leap);
+  }
+  return julian_day;
+}
+
+int32_t GregorianCalendar::HandleGetMonthLength(int32_t eyear,
+                                                int32_t month) const {
+  if (!MoveMonthIntoYear(eyear, month)) {
+    return 0;
+  }
+  return Grego::MonthLength(month, IsLeapYear(eyear));
+}
+
+int32_t GregorianCalendar::HandleComputeJulianDay(CalendarField best_field) {
+  invert_gregorian = false;
+
+  auto julian_day = FieldCalendar::HandleComputeJulianDay(best_field);
+  // weeks of the cutover year are counted relative to the Julian first of
+  // January
+  if (best_field == CAL_WEEK_OF_YEAR &&
+      InternalGet(CAL_EXTENDED_YEAR) == cutover_year &&
+      julian_day >= cutover_julian_day) {
+    invert_gregorian = true;
+    return FieldCalendar::HandleComputeJulianDay(best_field);
+  }
+
+  // the fields can describe a date on the other side of the cutover than the
+  // one that was assumed while resolving them, in which case they are resolved
+  // again
+  if (is_gregorian != (julian_day >= cutover_julian_day)) {
+    invert_gregorian = true;
+    julian_day = FieldCalendar::HandleComputeJulianDay(best_field);
+  }
+
+  if (is_gregorian && InternalGet(CAL_EXTENDED_YEAR) == cutover_year) {
+    // the days that the cutover skipped are not part of the year
+    if (best_field == CAL_DAY_OF_YEAR) {
+      julian_day -= Grego::GregorianShift(InternalGet(CAL_EXTENDED_YEAR));
+    } else if (best_field == CAL_WEEK_OF_MONTH) {
+      julian_day += 14;
+    }
+  }
+  return julian_day;
+}
+
+void GregorianCalendar::HandleComputeFields(int32_t julian_day) {
+  int32_t eyear;
+  int32_t month;
+  int32_t dom;
+  int32_t doy;
+  if (julian_day >= cutover_julian_day) {
+    // the Gregorian fields of the Julian day have already been computed
+    eyear = gregorian_year;
+    month = gregorian_month;
+    dom = gregorian_dom;
+    doy = gregorian_doy;
+  } else {
+    // the Julian calendar epoch day is zero on Saturday December 30, 0
+    // (Gregorian)
+    const auto julian_epoch_day = julian_day - (JULIAN_1_CE - 2);
+    eyear = int32_t(
+      DateTrunc::FloorDiv(4 * int64_t(julian_epoch_day) + 1464, int64_t{1461}));
+
+    const auto january1 = 365 * (eyear - 1) + DateTrunc::FloorDiv(eyear - 1, 4);
+    doy = julian_epoch_day - january1;
+
+    // Julian leap years are every four years throughout, which is the proleptic
+    // rule
+    const auto is_leap = (eyear & 0x3) == 0;
+    const int32_t march1 = is_leap ? 60 : 59;
+    int32_t correction = 0;
+    if (doy >= march1) {
+      correction = is_leap ? 1 : 2;
+    }
+    month = (12 * (doy + correction) + 6) / 367;
+    dom = doy - Grego::DaysBeforeMonth(month, is_leap) + 1;
+    ++doy;
+  }
+
+  // after the cutover in its own year, the days that the cutover skipped are
+  // not counted
+  if (eyear == cutover_year && julian_day >= cutover_julian_day) {
+    doy += Grego::GregorianShift(eyear);
+  }
+
+  const auto is_bc = eyear < 1;
+  SetDate(is_bc ? BC : AD, is_bc ? 1 - eyear : eyear, eyear, month, dom, doy);
+}
+
+int32_t GregorianCalendar::HandleGetExtendedYear() {
+  // there are three fields that the year can be derived from - use the most
+  // recently set one
+  const auto year_field =
+    NewerField(NewerField(CAL_EXTENDED_YEAR, CAL_YEAR), CAL_YEAR_WOY);
+  switch (year_field) {
+    case CAL_EXTENDED_YEAR:
+      return InternalGet(CAL_EXTENDED_YEAR, EPOCH_YEAR);
+    case CAL_YEAR: {
+      // the year defaults to the start of the epoch, and the era to AD
+      const auto era = InternalGet(CAL_ERA, AD);
+      if (era == BC) {
+        return 1 - InternalGet(CAL_YEAR, 1);
+      }
+      return InternalGet(CAL_YEAR, EPOCH_YEAR);
+    }
+    case CAL_YEAR_WOY: {
+      return HandleGetExtendedYearFromWeekFields(InternalGet(CAL_YEAR_WOY),
+                                                 InternalGet(CAL_WEEK_OF_YEAR));
+    }
+    default:
+      return EPOCH_YEAR;
+  }
+}
+
+//===--------------------------------------------------------------------===//
+// Buddhist
+//===--------------------------------------------------------------------===//
+void BuddhistCalendar::HandleComputeFields(int32_t julian_day) {
+  GregorianCalendar::HandleComputeFields(julian_day);
+  InternalSet(CAL_ERA, BE);
+  InternalSet(CAL_YEAR, InternalGet(CAL_EXTENDED_YEAR) - ERA_START);
+}
+
+int32_t BuddhistCalendar::HandleGetExtendedYear() {
+  // the extended year is a Gregorian year, defaulting to the start of the epoch
+  if (NewerField(CAL_EXTENDED_YEAR, CAL_YEAR) == CAL_EXTENDED_YEAR) {
+    return InternalGet(CAL_EXTENDED_YEAR, EPOCH_YEAR);
+  }
+  return InternalGet(CAL_YEAR, EPOCH_YEAR - ERA_START) + ERA_START;
+}
+
+//===--------------------------------------------------------------------===//
+// Republic of China
+//===--------------------------------------------------------------------===//
+void ROCCalendar::HandleComputeFields(int32_t julian_day) {
+  GregorianCalendar::HandleComputeFields(julian_day);
+  const auto year = InternalGet(CAL_EXTENDED_YEAR) - ERA_START;
+  if (year > 0) {
+    InternalSet(CAL_ERA, MINGUO);
+    InternalSet(CAL_YEAR, year);
+  } else {
+    InternalSet(CAL_ERA, BEFORE_MINGUO);
+    InternalSet(CAL_YEAR, 1 - year);
+  }
+}
+
+int32_t ROCCalendar::HandleGetExtendedYear() {
+  // the extended year is a Gregorian year, defaulting to the start of the epoch
+  if (NewerField(CAL_EXTENDED_YEAR, CAL_YEAR) == CAL_EXTENDED_YEAR &&
+      NewerField(CAL_EXTENDED_YEAR, CAL_ERA) == CAL_EXTENDED_YEAR) {
+    return InternalGet(CAL_EXTENDED_YEAR, EPOCH_YEAR);
+  }
+  const auto year = InternalGet(CAL_YEAR, 1);
+  if (InternalGet(CAL_ERA, MINGUO) == BEFORE_MINGUO) {
+    return 1 + ERA_START - year;
+  }
+  return year + ERA_START;
+}
+
+}  // namespace duckdb::datetime

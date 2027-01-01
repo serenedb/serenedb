@@ -1,55 +1,34 @@
-find_package(FLEX)
-find_package(BISON 3.8)
-if(FLEX_FOUND AND BISON_FOUND)
-    set(CMAKE_ADD_CUSTOM_COMMAND_DEPENDS_EXPLICIT_ONLY ON)
-    add_custom_command(
-        OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/parser/lucene_lexer.cpp
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-        COMMAND
-            ${CMAKE_SOURCE_DIR}/scripts/generate_c.sh ${FLEX_EXECUTABLE}
-            iresearch/parser/lucene_lexer.cpp iresearch/parser/lucene_lexer.l
-        MAIN_DEPENDENCY ${CMAKE_CURRENT_SOURCE_DIR}/parser/lucene_lexer.l
-        VERBATIM
-    )
-    add_custom_command(
-        OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/parser/lucene_parser.cpp
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-        COMMAND
-            ${CMAKE_SOURCE_DIR}/scripts/generate_c.sh ${BISON_EXECUTABLE}
-            iresearch/parser/lucene_parser.cpp iresearch/parser/lucene_parser.y
-        MAIN_DEPENDENCY ${CMAKE_CURRENT_SOURCE_DIR}/parser/lucene_parser.y
-        VERBATIM
-    )
-    unset(CMAKE_ADD_CUSTOM_COMMAND_DEPENDS_EXPLICIT_ONLY)
-endif()
-
-add_library(iresearch STATIC parser/lucene_lexer.cpp parser/lucene_parser.cpp)
-
-add_library(duckdb_deps INTERFACE)
+add_library(iresearch STATIC)
 target_include_directories(
-    duckdb_deps
-    INTERFACE
+    iresearch
+    PUBLIC
         ${CMAKE_SOURCE_DIR}
-        ${CMAKE_SOURCE_DIR}/server
         ${CMAKE_BINARY_DIR}
+        ${CMAKE_SOURCE_DIR}/third_party/icu-cmake
         ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake
-        ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake/server
 )
 target_include_directories(
-    duckdb_deps
+    iresearch
     SYSTEM
-    INTERFACE
+    PUBLIC
         ${CMAKE_SOURCE_DIR}/third_party/concurrentqueue
         ${CMAKE_SOURCE_DIR}/third_party/magic_enum
         ${CMAKE_SOURCE_DIR}/third_party/tdigest
 )
-target_compile_definitions(duckdb_deps INTERFACE MAGIC_ENUM_RANGE_MAX=255)
+target_compile_definitions(iresearch PUBLIC MAGIC_ENUM_RANGE_MAX=255)
 target_link_libraries(
-    duckdb_deps
-    INTERFACE
+    iresearch
+    PUBLIC
         absl::crc32c
+        absl::flags
+        absl::flags_parse
+        absl::flat_hash_map
+        absl::flat_hash_set
         absl::node_hash_map
         absl::node_hash_set
+        absl::random_random
+        absl::status
+        absl::statusor
         absl::strings
         absl::synchronization
         ada::ada
@@ -60,111 +39,93 @@ target_link_libraries(
         fmt::fmt
         lz4_static
         OpenSSL::Crypto
+        OpenSSL::SSL
         re2::re2
         roaring::roaring
-        s2
         simdjson
         simdutf
         snappy
         yaclib
         ZLIB::ZLIB
         zstd::zstd
+    PRIVATE absl::failure_signal_handler absl::stacktrace absl::symbolize
 )
-link_libraries(duckdb_deps)
+sdb_precompile_headers(
+    iresearch
+    PRIVATE
+        <iresearch/search/lead/family.hpp>
+        <iresearch/search/plan/make_term.hpp>
+)
 
 include(Codegen)
-sdb_add_codegen()
-add_dependencies(duckdb_deps sdb_codegen)
+sdb_iresearch_codegen()
 
 add_subdirectory(analysis)
 add_subdirectory(formats)
 add_subdirectory(index)
-add_subdirectory(search)
-add_subdirectory(store)
-add_subdirectory(utils)
-add_subdirectory(network)
-add_subdirectory(http)
-add_subdirectory(pg)
-add_subdirectory(cloud)
-add_subdirectory(runtime)
-
-target_include_directories(
-    iresearch
-    PUBLIC
-        ${CMAKE_SOURCE_DIR}
-        ${CMAKE_BINARY_DIR}
-        ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake
-)
-
-target_link_libraries(
-    iresearch
-    PUBLIC
-        icu
-        absl::flat_hash_map
-        absl::flat_hash_set
-        absl::crc32c
-        absl::flags
-        absl::flags_parse
-        absl::node_hash_map
-        absl::node_hash_set
-        absl::random_random
-        absl::status
-        absl::statusor
-        absl::strings
-        absl::synchronization
-        fmt::fmt
-        yaclib
-        zlib
-        zstd::zstd
-        boost_boost
-        simdjson
-        simdutf
-        re2
-        roaring::roaring
-        duckdb_static
-    PRIVATE
-        absl::failure_signal_handler
-        absl::stacktrace
-        absl::symbolize
-        lz4_static
-)
-
-add_subdirectory(optimizer)
-add_subdirectory(planner)
-add_subdirectory(parser)
-add_subdirectory(function)
-add_subdirectory(common)
-add_subdirectory(logging)
-add_subdirectory(execution)
-add_subdirectory(main)
+add_subdirectory(io)
 add_subdirectory(parallel)
-add_subdirectory(storage)
+add_subdirectory(runtime)
+add_subdirectory(search)
+add_subdirectory(types)
+add_subdirectory(utils)
+add_subdirectory(vector)
 
-add_library(duckdb_static STATIC ${ALL_OBJECT_FILES})
-target_link_libraries(duckdb_static PUBLIC duckdb_deps)
-unset(ALL_OBJECT_FILES)
-
-add_subdirectory(core_functions)
-add_subdirectory(icu)
-target_link_libraries(
-    duckdb_static
-    PUBLIC core_functions_extension icu_extension
+sdb_unity_sources(
+    iresearch
+    types_vector
+    types/bignum.cpp
+    types/bignum_t.cpp
+    types/bit.cpp
+    types/blob.cpp
+    types/column_index.cpp
+    types/date.cpp
+    types/date_part_specifier.cpp
+    types/decimal.cpp
+    types/expression_type.cpp
+    types/geometry.cpp
+    types/geometry_crs.cpp
+    types/hugeint.cpp
+    types/interval.cpp
+    types/logical_type.cpp
+    types/logical_type_info.cpp
+    types/name/quoting.cpp
+    types/storage_index.cpp
+    types/string_type.cpp
+    types/text/number.cpp
+    types/text/timestamp.cpp
+    types/time.cpp
+    types/timestamp.cpp
+    types/uhugeint.cpp
+    types/uuid.cpp
+    types/value.cpp
+    types/value_operations.cpp
+    vector/array.cpp
+    vector/buffer.cpp
+    vector/cache.cpp
+    vector/constant.cpp
+    vector/constant_selections.cpp
+    vector/data_chunk.cpp
+    vector/dictionary.cpp
+    vector/flat.cpp
+    vector/immutable_strings.cpp
+    vector/list.cpp
+    vector/map.cpp
+    vector/operations/create_sort_key.cpp
+    vector/operations/select_comparison.cpp
+    vector/selection.cpp
+    vector/sequence.cpp
+    vector/shredded.cpp
+    vector/string.cpp
+    vector/struct.cpp
+    vector/unified_format.cpp
+    vector/union.cpp
+    vector/validity_mask.cpp
+    vector/variant.cpp
+    vector/vector.cpp
 )
 
 if(IRESEARCH_BENCH)
-    add_library(
-        json_serializer
-        STATIC
-        json/json_common.cpp
-        json/json_serializer.cpp
-        json/json_deserializer.cpp
-    )
-    target_link_libraries(json_serializer PUBLIC duckdb_static)
-    target_link_libraries(
-        iresearch
-        PUBLIC json_serializer OpenSSL::Crypto OpenSSL::SSL
-        PRIVATE llhttp
-    )
     target_compile_definitions(
         iresearch
         PUBLIC IRESEARCH_NO_GEO IRESEARCH_NO_VECTOR
@@ -172,45 +133,4 @@ if(IRESEARCH_BENCH)
     return()
 endif()
 
-set(extensions parquet)
-add_subdirectory(parquet)
-if(SDB_TPC_EXTENSIONS)
-    list(APPEND extensions tpch tpcds)
-    add_subdirectory(tpch)
-    add_subdirectory(tpcds)
-endif()
-list(
-    APPEND extensions
-    json
-    httpfs
-    avro
-    iceberg
-    postgres_scanner
-    autocomplete
-    inet
-    spatial
-    markdown
-    clickhouse_scanner
-    arrow
-)
-add_subdirectory(json)
-add_subdirectory(httpfs)
-add_subdirectory(avro)
-add_subdirectory(iceberg)
-add_subdirectory(database_connector)
-add_subdirectory(postgres)
-add_subdirectory(autocomplete)
-add_subdirectory(inet)
-add_subdirectory(spatial)
-add_subdirectory(markdown)
-add_subdirectory(clickhouse)
-add_subdirectory(arrow)
-add_subdirectory(shell)
-list(TRANSFORM extensions APPEND _extension)
-target_link_libraries(duckdb_static PUBLIC ${extensions})
-
-target_link_libraries(
-    iresearch
-    PUBLIC OpenSSL::Crypto OpenSSL::SSL s2 sdb::blas
-    PRIVATE stemmer-static llhttp
-)
+target_link_libraries(iresearch PUBLIC s2 sdb::blas PRIVATE stemmer-static)

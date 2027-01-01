@@ -32,7 +32,7 @@ insert into my_datalake.default_${__DATABASE__}.variant_nested_tbl values
 statement ok
 call enable_logging('Iceberg', storage='memory');
 
-# zip > 1500 prunes data file 1 (max zip 1200)
+# zip > 1500 keeps both files: bounds cannot distinguish scalars from array elements.
 # A VARIANT reaches the client as JSON. The cast prints it as DuckDB does.
 query rowsort
 select variant_col::VARCHAR from my_datalake.default_${__DATABASE__}.variant_nested_tbl where variant_col.person.address.zip > 1500;
@@ -46,7 +46,7 @@ query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
 count
-1
+0
 
 statement ok
 CALL truncate_sdb_logs();

@@ -1,0 +1,129 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/parser/info/create_view.hpp"
+
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/query_node/recursive_cte.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/query_node/set_operation.hpp"
+#include "server/parser/tableref/base_table.hpp"
+
+namespace duckdb {
+namespace {
+
+std::unique_ptr<QueryNode> AsRecursiveQuery(
+  std::unique_ptr<QueryNode> body, const Identifier& name,
+  const std::vector<Identifier>& columns) {
+  auto cte = std::make_unique<CommonTableExpressionInfo>();
+  cte->aliases = columns;
+  cte->is_recursive = true;
+  cte->query_node =
+    PEGTransformerFactory::ToRecursiveCTE(std::move(body), name, columns, {});
+  auto select = std::make_unique<SelectNode>();
+  select->cte_map.map.insert(name, std::move(cte));
+  for (const auto& column : columns) {
+    select->select_list.push_back(
+      std::make_unique<ColumnRefExpression>(column));
+  }
+  select->from_table = std::make_unique<BaseTableRef>(QualifiedName{name});
+  return select;
+}
+
+}  // namespace
+
+std::unique_ptr<QueryNode> PEGTransformerFactory::ToRecursiveCTE(
+  std::unique_ptr<QueryNode> node, const Identifier& name,
+  const std::vector<Identifier>& aliases,
+  std::vector<std::unique_ptr<ParsedExpression>> key_targets) {
+  if (node->type != QueryNodeType::SET_OPERATION_NODE ||
+      downCast<SetOperationNode>(*node).setop_type != SetOperationType::UNION) {
+    return node;
+  }
+  auto set = downCast<SetOperationNode>(std::move(node));
+  for (const auto& modifier : set->modifiers) {
+    const auto refuse = [](std::string_view what) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG(what, " in a recursive query is not allowed"));
+    };
+    if (modifier->type == ResultModifierType::LIMIT_MODIFIER) {
+      refuse("LIMIT or OFFSET");
+    }
+    if (modifier->type == ResultModifierType::ORDER_MODIFIER) {
+      refuse("ORDER BY");
+    }
+  }
+  auto recursive = std::make_unique<RecursiveCTENode>();
+  recursive->cte_map = std::move(set->cte_map);
+  recursive->ctename = name;
+  recursive->aliases = aliases;
+  recursive->union_all = set->setop_all;
+  recursive->key_targets = std::move(key_targets);
+  recursive->right = std::move(set->children.back());
+  set->children.pop_back();
+  if (set->children.size() == 1) {
+    recursive->left = std::move(set->children.front());
+  } else {
+    recursive->left = std::move(set);
+  }
+  return recursive;
+}
+
+std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateViewStmt(
+  PEGTransformer& transformer, const std::optional<bool>& secure,
+  const std::optional<bool>& recursive,
+  const std::optional<bool>& if_not_exists, const QualifiedName& name,
+  std::optional<std::vector<Identifier>> columns,
+  std::optional<ParsedOptions> options,
+  std::unique_ptr<SelectStatement> query) {
+  transformer.PivotEntryCheck("view");
+  if (transformer.TakeInto(*query->node)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("views must not contain SELECT INTO"));
+  }
+  if (recursive && !columns) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("CREATE RECURSIVE VIEW requires a column list"));
+  }
+  auto info = std::make_unique<CreateViewInfo>();
+  info->name = name;
+  if (if_not_exists) {
+    info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
+  }
+  info->secure = secure.value_or(false);
+  if (columns) {
+    info->columns = std::move(*columns);
+  }
+  if (options) {
+    for (const auto& [option, value] : ValuesOf(*options)) {
+      info->security_invoker = ParseViewOption(option, value);
+    }
+  }
+  info->query = recursive ? AsRecursiveQuery(std::move(query->node), name.name,
+                                             info->columns)
+                          : std::move(query->node);
+  return info;
+}
+
+}  // namespace duckdb

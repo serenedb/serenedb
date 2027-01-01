@@ -48,3 +48,92 @@ DROP FUNCTION pck_one, pck_twice, pck_two(int), pck_two(text), pck_rows;
 
 statement ok
 DROP MACRO pck_macro;
+
+# So does a call over the columns of another table.
+statement ok
+CREATE TABLE pck_lists (id int, a int[]);
+
+statement ok
+INSERT INTO pck_lists VALUES (1, ARRAY[1, 2]);
+
+statement ok
+PREPARE pck_lateral(int) AS SELECT id, u FROM pck_lists, unnest(array_append(pck_lists.a, $1)) AS u ORDER BY u;
+
+query
+EXECUTE pck_lateral(9);
+----
+id	u
+1	1
+1	2
+1	9
+
+query
+EXECUTE pck_lateral(0);
+----
+id	u
+1	0
+1	1
+1	2
+
+query
+SELECT generic_plans, custom_plans FROM pg_prepared_statements WHERE name = 'pck_lateral';
+----
+generic_plans	custom_plans
+2	0
+
+statement ok
+DROP TABLE pck_lists;
+
+# A call whose only argument is a parameter waits for the value.
+statement ok
+CREATE TABLE pck_documents (id int, t text);
+
+statement ok
+INSERT INTO pck_documents VALUES (1, 'a,b'), (2, 'c');
+
+statement ok
+PREPARE pck_keys AS SELECT key, value FROM json_each($1);
+
+query
+EXECUTE pck_keys('{"a": 1, "b": 2}');
+----
+key	value
+a	1
+b	2
+
+query
+EXECUTE pck_keys('{"c": 3}');
+----
+key	value
+c	3
+
+statement ok
+PREPARE pck_parts AS SELECT id, r FROM pck_documents, regexp_split_to_table(pck_documents.t, $1) AS r ORDER BY id, r;
+
+query
+EXECUTE pck_parts(',');
+----
+id	r
+1	a
+1	b
+2	c
+
+query
+EXECUTE pck_parts('x');
+----
+id	r
+1	a,b
+2	c
+
+statement ok
+PREPARE pck_named AS SELECT * FROM generate_series(start := 1, stop := $1::int) AS g;
+
+query
+SELECT name, generic_plans, custom_plans FROM pg_prepared_statements WHERE name IN ('pck_keys', 'pck_parts') ORDER BY name;
+----
+name	generic_plans	custom_plans
+pck_keys	0	2
+pck_parts	2	0
+
+statement ok
+DROP TABLE pck_documents;

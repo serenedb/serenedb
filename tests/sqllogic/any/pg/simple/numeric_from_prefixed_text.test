@@ -1,0 +1,35 @@
+control substitution on
+
+# Text with a 0x, 0o or 0b prefix is an integer for numeric too, as for the integer types.
+query
+SELECT '0x10'::numeric(10,0) AS hex, '0o17'::numeric(10,0) AS oct, '0b101'::numeric(10,0) AS bin, '-0x1F'::numeric(10,0) AS negative, ' +0X_f_F '::numeric(10,0) AS spaced, '0x1e2'::numeric(10,0) AS e;
+----
+hex	oct	bin	negative	spaced	e
+16	15	5	-31	255	482
+
+
+query
+SELECT '0x10' = 16::numeric AS unconstrained, '0x7FFF'::numeric(7,2) AS scaled, '-0x1869F'::numeric(5,0) AS five_digits, '0x4B3B4CA85A86C47A098A223FFFFFFFFF'::numeric(38,0) AS largest;
+----
+unconstrained	scaled	five_digits	largest
+t	32767.00	-99999	99999999999999999999999999999999999999
+
+
+foreach text 0x186A0 -0o303240 0b11000011010100000 0xffffffffffffffffffffffffffffffffffffffffff
+
+
+statement error (22003)
+SELECT '${text}'::numeric(5,0);
+
+
+endloop
+
+
+foreach text 0x 0b12 0o8 0x1g 0x1.5 0x1__0 0x10_ 0x-1 x10 0x10e-1
+
+
+statement error (22P02)
+SELECT '${text}'::numeric(5,0);
+
+
+endloop

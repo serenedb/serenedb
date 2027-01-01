@@ -52,8 +52,7 @@ EXPLAIN (FORMAT compact) SELECT sum(length(u)) FROM stl
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
-  PROJECTION (est=8000) Projections: length(u)
-    IRESEARCH_SCAN (est=8000) Table: stl; Projections: u
+  IRESEARCH_SCAN (est=8000) Table: stl; Projections: length(u)
 
 query
 SELECT sum(length(u)), sum(strlen(u)) - sum(length(u)) AS more_bytes FROM stl
@@ -129,7 +128,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
   PROJECTION (est=4000) Projections: CAST(#0 AS BIGINT)
     PERFECT_HASH_GROUP_BY (est=4000) Groups: #0
       PROJECTION (est=8000) Projections: CAST(length(a) AS TINYINT)
-        IRESEARCH_SCAN (est=8000) Table: stl; Projections: a
+        IRESEARCH_SCAN (est=8000) Table: stl; Projections: length(a)
 
 query
 SELECT sum(DISTINCT length(a)), sum(length(a)) FILTER (WHERE id < 10), max(length(a)), sum(length(a) + 1), sum(length(a || 'x')) FROM stl
@@ -149,10 +148,9 @@ EXPLAIN (FORMAT compact) SELECT avg(length(a)) FROM stl WHERE id >= 0
 QUERY PLAN
 PROJECTION (est=1) Projections: "\\"/\\"(CAST(#0 AS DOUBLE), CAST(#1 AS DOUBLE))"
   UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), count_star()
-    PROJECTION (est=1600) Projections: length(a)
-      IRESEARCH_SCAN (est=1600) Table: stl; Projections: a
-        Index Filter:
-          Granular Range {Field: id(numeric); Range: >=0}
+    IRESEARCH_SCAN (est=1600) Table: stl; Projections: length(a)
+      Index Filter:
+        Granular Range {Field: id(numeric); Range: >=0}
 
 statement ok
 CREATE TABLE stl_types (p PATH, s LSEG, c CHAR(5), v VARCHAR(20), n NAME, j JSON, l TEXT[]) WITH (compaction_interval = 0)

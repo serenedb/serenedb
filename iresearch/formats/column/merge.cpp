@@ -26,15 +26,6 @@
 #include <array>
 #include <bit>
 #include <cstddef>
-#include <iresearch/common/type_visitor.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/immutable_strings.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector/struct_vector.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -42,17 +33,26 @@
 #include <variant>
 #include <vector>
 
-#include "iresearch/formats/column/col_writer.hpp"
-#include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/formats/column/column_writer.hpp"
-#include "iresearch/formats/column/hot_column_reader.hpp"
+#include "iresearch/formats/column/columns_writer.hpp"
+#include "iresearch/formats/column/hot_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/writer.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/merge/merge_order.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/merge/order.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/math_utils.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/immutable_strings.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs {
 namespace {
@@ -115,17 +115,13 @@ uint32_t ValuedIn(std::span<const duckdb::sel_t> kept, uint64_t take) {
 }
 
 bool FixedRows(const duckdb::LogicalType& type) {
-  switch (type.InternalType()) {
-    case duckdb::PhysicalType::STRUCT:
-      return type.id() != duckdb::LogicalTypeId::VARIANT &&
-             absl::c_all_of(
-               duckdb::StructType::GetChildTypes(type),
-               [](const auto& child) { return FixedRows(child.second); });
-    case duckdb::PhysicalType::ARRAY:
-      return FixedRows(duckdb::ArrayType::GetChildType(type));
-    default:
-      return duckdb::TypeIsConstantSize(type.InternalType());
-  }
+  return !duckdb::TypeVisitor::Contains(
+    type, [](const duckdb::LogicalType& part) {
+      return part.id() == duckdb::LogicalTypeId::VARIANT ||
+             (!part.IsNested() &&
+              !duckdb::TypeIsConstantSize(part.InternalType())) ||
+             part.InternalType() == duckdb::PhysicalType::LIST;
+    });
 }
 
 }  // namespace
@@ -139,7 +135,8 @@ uint64_t DecodedEstimate(const SegmentView& segment, field_id column) {
   if (!reader) {
     return 0;
   }
-  const auto fixed = reader->RowCount() * NullRowBytes(reader->Type());
+  const auto fixed =
+    reader->RowCount() * duckdb::VectorRowBytes(reader->Type());
   return FixedRows(reader->Type()) ? fixed : fixed + StoredBytes(*reader);
 }
 
@@ -405,6 +402,7 @@ struct ColumnMerger::OrderedInput {
   ColumnReader::VectorScratch scratch;
   std::optional<duckdb::Vector> owned;
   bool fresh;
+  bool masked = false;
   uint32_t step;
   const duckdb::Vector* batch = nullptr;
   const duckdb::sel_t* rows = nullptr;
@@ -419,7 +417,6 @@ struct ColumnMerger::OrderedInput {
   uint32_t size = 0;
   uint32_t pending = 0;
   uint32_t base = 0;
-  bool masked = false;
 };
 
 void ColumnMerger::OpenOrdered(OrderedInput& in, size_t si, field_id column,
@@ -732,8 +729,9 @@ class ColumnMerger::PermutedCursor final : public Cursor {
 
  private:
   void FillNulls(uint64_t end) {
-    for (; _filled < end; ++_filled) {
-      duckdb::FlatVector::SetNull(_all, _filled, true);
+    if (_filled < end) {
+      duckdb::FlatVector::SetNulls(_all, _filled, end);
+      _filled = end;
     }
   }
 
@@ -955,7 +953,7 @@ ColumnMerger::ColumnMerger(std::span<const MergeSource> sources,
     _order{order},
     _cache{&cache},
     _row_group_size{field_options ? field_options->row_group_size
-                                  : uint32_t{DEFAULT_ROW_GROUP_SIZE}} {
+                                  : uint32_t{duckdb::DEFAULT_ROW_GROUP_SIZE}} {
   for (const auto& s : sources) {
     if (!s.col_reader) {
       continue;
@@ -998,7 +996,7 @@ uint64_t ColumnMerger::RowBytes(field_id column) const {
       rows += col->RowCount();
     }
   }
-  const auto null_row = NullRowBytes(First(column).Type());
+  const auto null_row = duckdb::VectorRowBytes(First(column).Type());
   return rows == 0 ? null_row
                    : std::max(math::DivCeil64(bytes, rows), null_row);
 }
@@ -1061,10 +1059,6 @@ std::unique_ptr<MergeItem> ColumnMerger::MergePart(
   SDB_ASSERT(!ranges.empty());
   return std::make_unique<PartItem>(*this, column, part, ranges, output,
                                     budget);
-}
-
-void ColumnMerger::Open(field_id column, ColWriter& output) const {
-  output.OpenColumn(column, First(column).Type(), WriterOptions(column));
 }
 
 std::unique_ptr<MergeItem> ColumnMerger::MergeColumn(

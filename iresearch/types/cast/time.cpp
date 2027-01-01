@@ -1,0 +1,111 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/logical_type_axis.hpp"
+#include "iresearch/types/operator/coarsen_timestamp.hpp"
+#include "iresearch/types/operator/string_cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+
+namespace duckdb {
+namespace {
+
+template<typename T>
+struct WithoutZone {
+  using Type = T;
+};
+
+template<int64_t P>
+struct WithoutZone<timestamp_base_t<P, true>> {
+  using Type = timestamp_base_t<P, false>;
+};
+
+template<typename SRC, typename DST>
+[[gnu::noinline]] bool TimestampFailure(CastParameters& parameters) {
+  HandleCastError::AssignError(TemporalCast::ErrorText<SRC, DST>(), parameters,
+                               ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
+  return false;
+}
+
+struct TryCastTimestamp {
+  template<typename SRC, typename DST>
+  static bool Operation(SRC input, DST& result, CastParameters& parameters) {
+    if (TemporalCast::Try(input, result)) [[likely]] {
+      return true;
+    }
+    return TimestampFailure<SRC, DST>(parameters);
+  }
+};
+
+template<typename SRC, typename DST>
+bool TimeOfDayCast(Vector& source, Vector& result, idx_t count,
+                   CastParameters& parameters) {
+  bool all_converted = true;
+  UnaryExecutor::Execute<SRC, DST>(
+    source, result, count, [&](SRC input) -> std::optional<DST> {
+      DST output;
+      if (TemporalCast::Try(input, output)) [[likely]] {
+        return output;
+      }
+      if (input.IsFinite()) {
+        all_converted = TimestampFailure<SRC, DST>(parameters);
+      }
+      return std::nullopt;
+    });
+  return all_converted;
+}
+
+template<typename SRC, typename DST>
+BoundCastInfo TemporalCastInfo() {
+  if constexpr (std::is_same_v<SRC, DST>) {
+    return DefaultCasts::ReinterpretCast;
+  } else if constexpr (!TemporalCast::IS_TIMESTAMP<SRC>) {
+    return BoundCastInfo(
+      &VectorCastHelpers::TryCastLoop<SRC, DST, duckdb::TryCast>);
+  } else if constexpr (TemporalCast::IS_TIME<DST>) {
+    return BoundCastInfo(&TimeOfDayCast<SRC, DST>);
+  } else {
+    return BoundCastInfo(
+      &VectorCastHelpers::TryCastErrorLoop<SRC, DST, TryCastTimestamp>);
+  }
+}
+
+}  // namespace
+
+BoundCastInfo DefaultCasts::TemporalCastSwitch(BindCastInput&,
+                                               const LogicalType& source,
+                                               const LogicalType& target) {
+  if (target.id() == LogicalTypeId::VARCHAR) {
+    return irs::Resolve<LogicalTemporalTypes>(source.id(), []<typename SRC> {
+      return BoundCastInfo(
+        &VectorCastHelpers::StringCast<SRC, duckdb::StringCast>);
+    });
+  }
+  if (!LogicalTemporalTypes::Contains(target.id()) ||
+      (source.id() == LogicalTypeId::TIMESTAMP_TZ_NS &&
+       target.id() == LogicalTypeId::TIMESTAMP)) {
+    return TryVectorNullCast;
+  }
+  return irs::Resolve<LogicalTemporalTypes>(source.id(), [&]<typename SRC> {
+    return irs::Resolve<LogicalTemporalTypes>(
+      target.id(), []<typename DST> -> BoundCastInfo {
+        using To = WithoutZone<DST>::Type;
+        if constexpr (TemporalCast::Exists<SRC, To>()) {
+          return TemporalCastInfo<typename WithoutZone<SRC>::Type, To>();
+        } else {
+          return TryVectorNullCast;
+        }
+      });
+  });
+}
+
+}  // namespace duckdb

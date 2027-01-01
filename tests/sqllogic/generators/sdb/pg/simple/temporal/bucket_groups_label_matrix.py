@@ -46,6 +46,8 @@ LABELS = (
     "year({c}) || '-' || dayofweek({c})",
     "concat(year({c}), '-', lpad(month({c})::VARCHAR, 2, '0'))",
     "year({c}) || '-' || month({c}) || '-' || day({c}) || ' ' || hour({c}) || ':' || minute({c}) || ':' || second({c})",
+    "year({c}) || '-' || month({c}) || '1' || '1' || day({c})",
+    "year({c}) || '-' || '' || month({c}) || '/' || '-' || day({c})",
 )
 EDGES = (
     "year({c}) || '-Q' || quarter({c})",

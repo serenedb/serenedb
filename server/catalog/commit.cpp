@@ -23,29 +23,28 @@
 #include <absl/container/inlined_vector.h>
 
 #include <algorithm>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/containers/sort_unique.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 #include <utility>
 #include <variant>
 
-#include "backup/commit_gate.hpp"
-#include "catalog/definition.hpp"
-#include "catalog/dependents.hpp"
-#include "catalog/directory.hpp"
-#include "catalog/record.hpp"
-#include "catalog/references.hpp"
-#include "catalog/session.hpp"
-#include "catalog/transaction.hpp"
-#include "pg/progress_registry.hpp"
-#include "search/version_chain_impl.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/definition/dependents.hpp"
+#include "server/catalog/definition/references.hpp"
+#include "server/catalog/directory.hpp"
+#include "server/catalog/log/record.hpp"
+#include "server/catalog/session.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/session/progress/registry.hpp"
+#include "server/storage/backup/commit_gate.hpp"
+#include "server/storage/version_chain_impl.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -132,8 +131,7 @@ void Wake(const Object& object, void (Running::*call)()) noexcept {
     (*object.running.*call)();
   } catch (const std::exception& e) {
     SDB_WARN(GENERAL, "\"", object.header.name, "\" (oid ", object.header.oid,
-             ") was changed, but its work could not go on: ",
-             duckdb::ErrorData{e}.RawMessage());
+             ") was changed, but its work could not go on: ", e.what());
   }
 }
 
@@ -298,13 +296,16 @@ void Transaction::Commitment::Encode() {
   std::vector<const Object*> objects;
   std::vector<ObjectChange> changes;
   std::vector<Oid> drops;
+  ptrdiff_t new_types = 0;
   for (const auto oid : changed) {
     const auto* before = _installed->Find(oid).get();
     const auto* after = committing->Find(oid).get();
+    const bool is_type = after && after->header.kind == Kind::Type;
     if (before && after) {
       changes.emplace_back(before, after);
     } else if (after) {
-      objects.push_back(after);
+      objects.insert(is_type ? objects.begin() + new_types++ : objects.end(),
+                     after);
     } else if (before) {
       drops.push_back(oid);
     }
@@ -316,7 +317,7 @@ void Transaction::Commitment::Encode() {
   _objects = std::move(objects);
   _changes = std::move(changes);
   _drops = std::move(drops);
-  _writer.emplace();
+  _writer.emplace(_installed.get(), *committing);
   _writer->Objects(_objects, _drops);
   _writer->Changes(_changes);
   _writer->Oids(Transactions::Get().PeekOid());

@@ -106,6 +106,13 @@ id	extra
 #| FROM v_notes_idx
 #| WHERE body @@ ts_phrase('quick')
 #| ORDER BY id;
+#|
+#| REINDEX INDEX v_notes_idx;
+#|
+#| SELECT id, body
+#| FROM v_notes_idx
+#| WHERE body @@ ts_phrase('quick')
+#| ORDER BY id;
 
 # DOCS_TEST_BODY
 
@@ -138,6 +145,19 @@ SELECT count(*) FROM v_notes_idx WHERE body @@ ts_phrase('quick');
 ----
 count
 2
+
+query error
+SELECT id, body
+FROM v_notes_idx
+WHERE body @@ ts_phrase('quick')
+ORDER BY id;
+----
+db error: ERROR: index "v_notes_idx" is out of date: file "<slt:ignore>/notes.parquet" changed
+HINT: Run REINDEX INDEX "v_notes_idx".
+
+
+statement ok
+REINDEX INDEX v_notes_idx;
 
 query
 SELECT id, body

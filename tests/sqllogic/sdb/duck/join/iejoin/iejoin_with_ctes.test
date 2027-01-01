@@ -1,0 +1,224 @@
+# description: An inequality join is planned beside CTEs as without them, except in the part of a recursive CTE that runs in every step
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+statement ok
+CREATE TABLE icte_a AS SELECT i, i // 3 AS x, i // 3 + 2 AS y FROM range(6000) r(i);
+
+
+statement ok
+CREATE TABLE icte_b AS SELECT i, i // 3 + 2 AS x, i // 3 AS y FROM range(5000) r(i);
+
+
+query
+SELECT count(*) AS n, sum(a.i - b.i) AS apart, sum(a.i * b.i) AS product
+FROM icte_a a JOIN icte_b b ON a.x < b.x AND b.y < a.y;
+----
+n	apart	product
+44991	36	374887522512
+
+
+query
+EXPLAIN (FORMAT compact)
+WITH pairs AS MATERIALIZED (SELECT a.i AS ai, b.i AS bi FROM icte_a a JOIN icte_b b ON a.x < b.x AND b.y < a.y)
+SELECT count(*) AS n, sum(ai - bi) AS apart, sum(ai * bi) AS product FROM pairs;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: pairs; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=188988) Projections: ai, bi
+    IE_JOIN (est=188988) Join Type: INNER; Conditions: x < x, y > y
+      IRESEARCH_SCAN (est=6000) Table: icte_a; Projections: x, y, i; Column Filter: (x <= 1668)
+      IRESEARCH_SCAN (est=5000) Table: icte_b; Projections: x, y, i
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0), sum_no_overflow(#1)
+    PROJECTION (est=188988) Projections: (ai - bi), (ai * bi)
+      CTE_SCAN (est=188988) CTE Index: 0
+
+
+query
+WITH pairs AS MATERIALIZED (SELECT a.i AS ai, b.i AS bi FROM icte_a a JOIN icte_b b ON a.x < b.x AND b.y < a.y)
+SELECT count(*) AS n, sum(ai - bi) AS apart, sum(ai * bi) AS product FROM pairs;
+----
+n	apart	product
+44991	36	374887522512
+
+
+query
+EXPLAIN (FORMAT compact)
+WITH a AS MATERIALIZED (FROM icte_a), b AS MATERIALIZED (FROM icte_b)
+SELECT count(*) AS n, sum(a.i - b.i) AS apart, sum(a.i * b.i) AS product FROM a JOIN b ON a.x < b.x AND b.y < a.y;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: a; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=6000) Table: icte_a; Projections: i, x, y
+  CTE (est=1) CTE Name: b; Table Index: 1; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=5000) Table: icte_b; Projections: i, x, y
+    UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0), sum_no_overflow(#1)
+      PROJECTION (est=188988) Projections: (i - i), (i * i)
+        IE_JOIN (est=188988) Join Type: INNER; Conditions: x < x, y > y
+          FILTER (est=6000) Expression: (x <= 1668)
+            CTE_SCAN (est=6000) CTE Index: 0
+          CTE_SCAN (est=5000) CTE Index: 1
+
+
+query
+WITH a AS MATERIALIZED (FROM icte_a), b AS MATERIALIZED (FROM icte_b)
+SELECT count(*) AS n, sum(a.i - b.i) AS apart, sum(a.i * b.i) AS product FROM a JOIN b ON a.x < b.x AND b.y < a.y;
+----
+n	apart	product
+44991	36	374887522512
+
+
+# The first part of a recursive CTE runs once
+
+query
+EXPLAIN (FORMAT compact)
+WITH RECURSIVE steps AS (
+  SELECT a.i AS ai, b.i AS bi, 0 AS step FROM icte_a a JOIN icte_b b ON a.x < b.x AND b.y < a.y
+  UNION ALL
+  SELECT ai, bi, step + 1 FROM steps WHERE step < 2
+)
+SELECT step, count(*) AS n, sum(ai - bi) AS apart, sum(ai * bi) AS product FROM steps GROUP BY step ORDER BY step;
+----
+QUERY PLAN
+ORDER_BY (est=119582663) Order By: step ASC
+  HASH_GROUP_BY (est=119582663) Groups: #0; Aggregates: count_star(), sum(#1), sum(#2)
+    PROJECTION (est=189176988) Projections: step, (ai - bi), (ai * bi)
+      REC_CTE (est=189176988) CTE Name: steps; Table Index: 1
+        PROJECTION (est=188988) Projections: ai, bi, step
+          IE_JOIN (est=188988) Join Type: INNER; Conditions: x < x, y > y
+            IRESEARCH_SCAN (est=6000) Table: icte_a; Projections: x, y, i; Column Filter: (x <= 1668)
+            IRESEARCH_SCAN (est=5000) Table: icte_b; Projections: x, y, i
+        PROJECTION (est=188988) Projections: ai, bi, (step + 1)
+          FILTER (est=188988) Expression: (step < 2)
+            REC_CTE_SCAN (est=188988) CTE Index: 1
+
+
+query
+WITH RECURSIVE steps AS (
+  SELECT a.i AS ai, b.i AS bi, 0 AS step FROM icte_a a JOIN icte_b b ON a.x < b.x AND b.y < a.y
+  UNION ALL
+  SELECT ai, bi, step + 1 FROM steps WHERE step < 2
+)
+SELECT step, count(*) AS n, sum(ai - bi) AS apart, sum(ai * bi) AS product FROM steps GROUP BY step ORDER BY step;
+----
+step	n	apart	product
+0	44991	36	374887522512
+1	44991	36	374887522512
+2	44991	36	374887522512
+
+
+# So does a join with its result
+
+query
+EXPLAIN (FORMAT compact)
+WITH RECURSIVE numbers AS (SELECT 0 AS i UNION ALL SELECT i + 1 FROM numbers WHERE i < 5999),
+     a AS (SELECT i, i // 3 AS x, i // 3 + 2 AS y FROM numbers)
+SELECT count(*) AS n, sum(a.i - b.i) AS apart, sum(a.i * b.i) AS product FROM a JOIN icte_b b ON a.x < b.x AND b.y < a.y;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0), sum(#1)
+  PROJECTION (est=35599) Projections: (#0 - i), (#0 * i)
+    PROJECTION (est=35599) Projections: #6, i
+      IE_JOIN (est=35599) Join Type: INNER; Conditions: x > CAST(x AS BIGINT), y < CAST(y AS BIGINT)
+        IRESEARCH_SCAN (est=5000) Table: icte_b; Projections: x, y, i
+        PROJECTION (est=1001) Projections: #0, #1, #2, CAST(i AS BIGINT)
+          PROJECTION (est=1001) Projections: i, x, y
+            PROJECTION (est=1001) Projections: i, x
+              REC_CTE (est=1001) CTE Name: numbers; Table Index: 2
+                PROJECTION (est=1) Projections: i
+                  DUMMY_SCAN
+                PROJECTION (est=1) Projections: (i + 1)
+                  FILTER (est=1) Expression: (i < 5999)
+                    REC_CTE_SCAN (est=1) CTE Index: 2
+
+
+query
+WITH RECURSIVE numbers AS (SELECT 0 AS i UNION ALL SELECT i + 1 FROM numbers WHERE i < 5999),
+     a AS (SELECT i, i // 3 AS x, i // 3 + 2 AS y FROM numbers)
+SELECT count(*) AS n, sum(a.i - b.i) AS apart, sum(a.i * b.i) AS product FROM a JOIN icte_b b ON a.x < b.x AND b.y < a.y;
+----
+n	apart	product
+44991	36	374887522512
+
+
+# And a CTE that the steps read
+
+query
+WITH RECURSIVE pairs AS MATERIALIZED (
+  SELECT a.i AS ai, b.i AS bi FROM icte_a a JOIN icte_b b ON a.x < b.x AND b.y < a.y
+), sums AS (
+  SELECT 0 AS step, 0::BIGINT AS n
+  UNION ALL
+  SELECT step + 1, (SELECT count(*) FROM pairs WHERE ai % 3 = step) FROM sums WHERE step < 3
+)
+SELECT step, n FROM sums ORDER BY step;
+----
+step	n
+0	0
+1	14997
+2	14997
+3	14997
+
+
+# An IE_JOIN can't run in the steps themselves
+
+query
+EXPLAIN (FORMAT compact)
+WITH RECURSIVE near AS (
+  SELECT i, x, y, 0 AS step FROM icte_a WHERE i < 1500
+  UNION ALL
+  SELECT b.i, b.y, b.x, step + 1 FROM near a JOIN icte_b b ON a.x < b.x AND b.y < a.y WHERE step < 2 AND a.i % 3 = 0
+)
+SELECT step, count(*) AS n, sum(i) AS total FROM near GROUP BY step ORDER BY step;
+----
+QUERY PLAN
+ORDER_BY (est=3161361) Order By: step ASC
+  HASH_GROUP_BY (est=3161361) Groups: #0; Aggregates: count_star(), sum(#1)
+    PROJECTION (est=5001200) Projections: step, i
+      PROJECTION (est=5001200) Projections: #0, #3
+        REC_CTE (est=5001200) CTE Name: near; Table Index: 1
+          PROJECTION (est=1200) Projections: i, x, y, step
+            IRESEARCH_SCAN (est=1200) Table: icte_a; Projections: i, x, y; Column Filter: (i < 1500)
+          PROJECTION (est=5000) Projections: i, y, x, (step + 1)
+            PIECEWISE_MERGE_JOIN (est=5000) Join Type: INNER; Conditions: x > x, y < y
+              IRESEARCH_SCAN (est=5000) Table: icte_b; Projections: x, y, i
+              FILTER (est=1200) Expression: ((step < 2) AND ((i % 3) = 0))
+                REC_CTE_SCAN (est=1200) CTE Index: 1
+
+
+query
+WITH RECURSIVE near AS (
+  SELECT i, x, y, 0 AS step FROM icte_a WHERE i < 1500
+  UNION ALL
+  SELECT b.i, b.y, b.x, step + 1 FROM near a JOIN icte_b b ON a.x < b.x AND b.y < a.y WHERE step < 2 AND a.i % 3 = 0
+)
+SELECT step, count(*) AS n, sum(i) AS total FROM near GROUP BY step ORDER BY step;
+----
+step	n	total
+0	1500	1124250
+1	4497	3372756
+2	13485	10118280
+
+
+query
+WITH RECURSIVE sums AS (
+  SELECT 0 AS step, 0::BIGINT AS n
+  UNION ALL
+  (
+    WITH pairs AS MATERIALIZED (SELECT a.i AS ai, b.i AS bi FROM icte_a a JOIN icte_b b ON a.x < b.x AND b.y < a.y)
+    SELECT step + 1, (SELECT count(*) FROM pairs WHERE ai % 3 = step) FROM sums WHERE step < 3
+  )
+)
+SELECT step, n FROM sums ORDER BY step;
+----
+step	n
+0	0
+1	14997
+2	14997
+3	14997
+
+
+statement ok
+DROP TABLE icte_a, icte_b;

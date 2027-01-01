@@ -198,33 +198,28 @@ FROM glob('${__TEST_DIR__}/numbers/*.arrow');
 several_files
 t
 
-# DOCS_TEST: enum_error
+# DOCS_TEST: enum_text
 
 # DOCS_TEST_RAW
 #| CREATE TYPE mood AS ENUM ('happy', 'sad');
 #|
 #| COPY (SELECT 'happy'::mood AS feeling) TO 'mood.arrow';
+#|
+#| SELECT feeling, pg_typeof(feeling) AS type FROM 'mood.arrow';
 
 # DOCS_TEST_BODY
 
 statement ok
 CREATE TYPE mood AS ENUM ('happy', 'sad');
 
-statement error
-COPY (SELECT 'happy'::mood AS feeling) TO '${__TEST_DIR__}/mood.arrow';
-----
-db error: ERROR: Arrow IPC output does not support ENUM values in column "feeling", cast it to VARCHAR
-
-
-# DOCS_TEST: enum_text
-
-# DOCS_TEST_RAW
-#| COPY (SELECT 'happy'::mood::TEXT AS feeling) TO 'mood.arrow';
-
-# DOCS_TEST_BODY
-
 statement ok
-COPY (SELECT 'happy'::mood::TEXT AS feeling) TO '${__TEST_DIR__}/mood.arrow';
+COPY (SELECT 'happy'::mood AS feeling) TO '${__TEST_DIR__}/mood.arrow';
+
+query
+SELECT feeling, pg_typeof(feeling) AS type FROM '${__TEST_DIR__}/mood.arrow';
+----
+feeling	type
+happy	text
 
 # DOCS_TEST: copy_from_glob
 

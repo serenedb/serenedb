@@ -29,7 +29,7 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
+#include "iresearch/formats/column/codecs/bytes/codec.hpp"
 #include "iresearch/formats/column/codecs/bytes/segment_dictionary.hpp"
 
 namespace irs::codecs {
@@ -75,7 +75,9 @@ struct Zstd {
    public:
     Decompressor();
 
-    bool Decompress(const char* src, size_t size, char* dst, size_t raw_size);
+    bool Decompress(const char* src, size_t size, char* dst, size_t raw_size) {
+      return Run(src, size, dst, raw_size, nullptr);
+    }
 
     static bool DecompressStored(const char* src, size_t size, char* dst,
                                  size_t raw_size) noexcept;

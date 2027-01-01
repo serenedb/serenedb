@@ -1,0 +1,111 @@
+show-column-names false
+control comparemode duckdb
+control substitution on
+
+# description: IN, ANY and ALL over UNION values, whose member can be NULL while the value isn't
+
+statement ok
+CREATE TABLE lhs AS SELECT union_value(num := 1)::UNION(num INT, str VARCHAR) AS x;
+
+statement ok
+CREATE TABLE rhs_null AS SELECT union_value(num := NULL::INT)::UNION(num INT, str VARCHAR) AS y;
+
+query
+SELECT x IN (SELECT y FROM rhs_null), x NOT IN (SELECT y FROM rhs_null), x = ANY (SELECT y FROM rhs_null), x <> ANY (SELECT y FROM rhs_null), x = ALL (SELECT y FROM rhs_null) FROM lhs;
+----
+NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT y IN (SELECT x FROM lhs), y NOT IN (SELECT x FROM lhs), y = ANY (SELECT x FROM lhs), y = ALL (SELECT x FROM lhs) FROM rhs_null;
+----
+NULL	NULL	NULL	NULL
+
+statement ok
+CREATE TABLE rhs_match AS SELECT union_value(num := v)::UNION(num INT, str VARCHAR) AS y FROM (VALUES (1), (NULL::INT)) t(v);
+
+query
+SELECT x = ANY (SELECT y FROM rhs_match), x = ALL (SELECT y FROM rhs_match) FROM lhs;
+----
+t	NULL
+
+query
+SELECT x = 1 FROM lhs WHERE x = ALL (SELECT y FROM rhs_match);
+----
+
+# one different value and one NULL member
+statement ok
+CREATE TABLE rhs_differ AS SELECT union_value(num := v)::UNION(num INT, str VARCHAR) AS y FROM (VALUES (2), (NULL::INT)) t(v);
+
+query
+SELECT x = ANY (SELECT y FROM rhs_differ), x = ALL (SELECT y FROM rhs_differ) FROM lhs;
+----
+NULL	f
+
+query
+SELECT count(*) FROM lhs WHERE x NOT IN (SELECT y FROM rhs_differ);
+----
+0
+
+query
+SELECT count(*) FROM lhs WHERE x NOT IN (SELECT y FROM rhs_differ WHERE y IS NOT DISTINCT FROM 2::UNION(num INT, str VARCHAR));
+----
+1
+
+# a NULL member under another tag: the tags differ, so nothing is unknown
+statement ok
+CREATE TABLE rhs_other_tag AS SELECT union_value(str := NULL::VARCHAR)::UNION(num INT, str VARCHAR) AS y;
+
+query
+SELECT x IN (SELECT y FROM rhs_other_tag), x NOT IN (SELECT y FROM rhs_other_tag), x = ALL (SELECT y FROM rhs_other_tag) FROM lhs;
+----
+f	t	f
+
+# an order: every pair counts, not only the lowest or the highest value
+statement ok
+CREATE TABLE rhs_low AS SELECT union_value(num := v)::UNION(num INT, str VARCHAR) AS y FROM (VALUES (0), (NULL::INT)) t(v);
+
+statement ok
+CREATE TABLE rhs_high AS SELECT union_value(num := v)::UNION(num INT, str VARCHAR) AS y FROM (VALUES (2), (NULL::INT)) t(v);
+
+query
+SELECT x > ANY (SELECT y FROM rhs_low), x > ALL (SELECT y FROM rhs_low), x <= ANY (SELECT y FROM rhs_low), x < ALL (SELECT y FROM rhs_high), x >= ANY (SELECT y FROM rhs_high) FROM lhs;
+----
+t	NULL	NULL	NULL	NULL
+
+query
+SELECT count(*) FROM lhs WHERE x > ALL (SELECT y FROM rhs_low);
+----
+0
+
+query
+SELECT x > ALL (SELECT y FROM rhs_low WHERE false), x > ANY (SELECT y FROM rhs_low WHERE false) FROM lhs;
+----
+t	f
+
+statement ok
+CREATE TABLE many (id INT, v UNION(num INT, str VARCHAR));
+
+statement ok
+INSERT INTO many SELECT i, CASE WHEN i % 11 = 0 THEN NULL WHEN i % 5 = 0 THEN union_value(num := NULL::INT) WHEN i % 3 = 0 THEN union_value(str := (i % 4)::VARCHAR) WHEN i % 13 = 0 THEN union_value(str := NULL::VARCHAR) ELSE union_value(num := i % 9) END FROM range(1, 400) t(i);
+
+foreach op > >= < <=
+
+query
+SELECT count(*), count(*) FILTER (WHERE one IS DISTINCT FROM one_by_one), count(*) FILTER (WHERE every IS DISTINCT FROM every_by_one) FROM (
+  SELECT a.v ${op} ANY (SELECT v FROM many) AS one, a.v ${op} ALL (SELECT v FROM many) AS every,
+    (SELECT CASE WHEN bool_or(a.v ${op} b.v) THEN true WHEN count(*) > count(a.v ${op} b.v) THEN NULL ELSE false END FROM many b) AS one_by_one,
+    (SELECT CASE WHEN NOT bool_and(a.v ${op} b.v) THEN false WHEN count(*) > count(a.v ${op} b.v) THEN NULL ELSE true END FROM many b) AS every_by_one
+  FROM many a);
+----
+399	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE one IS DISTINCT FROM one_by_one), count(*) FILTER (WHERE every IS DISTINCT FROM every_by_one) FROM (
+  SELECT a.v ${op} ANY (SELECT v FROM many WHERE id % 3 = 1 AND id % 11 != 0) AS one, a.v ${op} ALL (SELECT v FROM many WHERE id % 3 = 1 AND id % 11 != 0) AS every,
+    (SELECT CASE WHEN bool_or(a.v ${op} b.v) THEN true WHEN count(*) > count(a.v ${op} b.v) THEN NULL ELSE false END FROM many b WHERE id % 3 = 1 AND id % 11 != 0) AS one_by_one,
+    (SELECT CASE WHEN NOT bool_and(a.v ${op} b.v) THEN false WHEN count(*) > count(a.v ${op} b.v) THEN NULL ELSE true END FROM many b WHERE id % 3 = 1 AND id % 11 != 0) AS every_by_one
+  FROM many a);
+----
+399	0	0
+
+endloop

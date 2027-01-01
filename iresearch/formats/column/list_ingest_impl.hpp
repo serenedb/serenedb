@@ -20,19 +20,14 @@
 
 #pragma once
 
-#include <absl/hash/hash.h>
-
 #include <algorithm>
-#include <array>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <string_view>
-#include <utility>
 
 #include "iresearch/formats/column/list_ingest.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs {
 
@@ -48,83 +43,6 @@ bool ListKeys::Node::RangeValid(uint64_t e, uint64_t length) const {
   return true;
 }
 
-std::string_view ListKeys::Node::Bytes(uint64_t e) const {
-  if (kind == Kind::String) {
-    const auto& s = *reinterpret_cast<const duckdb::string_t*>(At(e));
-    return s.AsView();
-  }
-  return {reinterpret_cast<const char*>(At(e)), width};
-}
-
-template<typename H>
-H ListKeys::Node::Hash(H h, uint64_t e) const {
-  if (!Valid(e)) {
-    return H::combine(std::move(h), false);
-  }
-  switch (kind) {
-    case Kind::Fixed:
-    case Kind::String:
-      return H::combine(std::move(h), absl::HashOf(Bytes(e)));
-    case Kind::Struct:
-      for (const auto& child : children) {
-        h = child.Hash(std::move(h), e);
-      }
-      return h;
-    case Kind::List: {
-      const auto& entry = Entry(e);
-      return children[0].HashRange(H::combine(std::move(h), entry.length),
-                                   entry.offset, entry.length);
-    }
-    case Kind::Array:
-      return children[0].HashRange(std::move(h), Index(e) * width, width);
-  }
-  SDB_UNREACHABLE();
-}
-
-template<typename H>
-H ListKeys::Node::HashFixedRange(H h, uint64_t e, uint64_t length) const {
-  if (flat) {
-    const auto* at = format.data + e * width;
-    for (uint64_t k = 0; k < length; k += kHashedTogether) {
-      const auto take = std::min(kHashedTogether, length - k);
-      h = H::combine_contiguous(std::move(h), at + k * width, take * width);
-    }
-    return h;
-  }
-  std::array<duckdb::data_t, kHashedTogether * kMaxHashedWidth> gathered;
-  for (uint64_t k = 0; k < length; k += kHashedTogether) {
-    const auto take = std::min(kHashedTogether, length - k);
-    for (uint64_t i = 0; i < take; ++i) {
-      std::memcpy(gathered.data() + i * width, At(e + k + i), width);
-    }
-    h = H::combine_contiguous(std::move(h), gathered.data(), take * width);
-  }
-  return h;
-}
-
-template<typename H>
-H ListKeys::Node::HashRange(H h, uint64_t e, uint64_t length) const {
-  if (kind == Kind::Struct && RangeValid(e, length)) {
-    for (const auto& child : children) {
-      h = child.HashRange(std::move(h), e, length);
-    }
-    return h;
-  }
-  if (kind == Kind::Fixed && RangeValid(e, length)) {
-    return HashFixedRange(std::move(h), e, length);
-  }
-  if (all_valid && flat && kind == Kind::String) {
-    for (uint64_t k = e; k < e + length; ++k) {
-      h = H::combine(std::move(h), absl::HashOf(Bytes(k)));
-    }
-    return h;
-  }
-  for (uint64_t k = e; k < e + length; ++k) {
-    h = Hash(std::move(h), k);
-  }
-  return h;
-}
-
 bool ListKeys::Node::Equal(uint64_t e, const Node& other, uint64_t f) const {
   const bool valid = Valid(e);
   if (valid != other.Valid(f)) {
@@ -137,8 +55,7 @@ bool ListKeys::Node::Equal(uint64_t e, const Node& other, uint64_t f) const {
     case Kind::Fixed:
       return std::memcmp(At(e), other.At(f), width) == 0;
     case Kind::String:
-      return *reinterpret_cast<const duckdb::string_t*>(At(e)) ==
-             *reinterpret_cast<const duckdb::string_t*>(other.At(f));
+      return Text(e) == other.Text(f);
     case Kind::Struct:
       for (size_t c = 0; c < children.size(); ++c) {
         if (!children[c].Equal(e, other.children[c], f)) {
@@ -190,70 +107,26 @@ bool ListKeys::Node::EqualRange(uint64_t e, const Node& other, uint64_t f,
   return true;
 }
 
-struct ListKeys::Range {
-  const Node& node;
-  uint64_t offset;
-  uint64_t length;
-
-  template<typename H>
-  friend H AbslHashValue(H h, const Range& range) {
-    return range.node.HashRange(H::combine(std::move(h), range.length),
-                                range.offset, range.length);
-  }
-};
-
-IRS_FORCE_INLINE uint64_t ListKeys::Hash(uint64_t offset,
-                                         uint64_t length) const {
-  return absl::HashOf(Range{_chunks[kSource], offset, length});
-}
-
 IRS_FORCE_INLINE bool ListKeys::Equal(size_t chunk, uint64_t offset,
                                       uint64_t source_offset,
                                       uint64_t length) const {
-  return _chunks[chunk].EqualRange(offset, _chunks[kSource], source_offset,
-                                   length);
+  return length == 0 || _chunks[chunk].EqualRange(offset, _chunks[kSource],
+                                                  source_offset, length);
 }
 
-IRS_FORCE_INLINE void ListIngest::PushNull() {
+IRS_FORCE_INLINE uint64_t ListIngest::NullCode() {
   if (_sequence) {
     _last_code = _next_code++;
     _ends.push_back(_running);
   }
-  PushCode(_last_code);
+  return _last_code;
 }
 
 IRS_FORCE_INLINE bool ListIngest::Matches(
   uint32_t rep, const duckdb::list_entry_t& entry) const {
   const auto& r = _reps[rep];
   return r.length == entry.length &&
-         (entry.length == 0 ||
-          _keys.Equal(r.chunk, r.offset, entry.offset, entry.length));
-}
-
-IRS_FORCE_INLINE uint64_t
-ListIngest::FindDirect(const duckdb::list_entry_t& entry, uint32_t& rep) {
-  if (entry.length > STANDARD_VECTOR_SIZE) {
-    _prev = kNoRep;
-    return kNoCode;
-  }
-  if (_prev != kNoRep && Matches(_prev, entry)) {
-    return _code_base + _reps[_prev].code;
-  }
-  const auto hash = _keys.Hash(entry.offset, entry.length);
-  auto [head, inserted] = _heads.try_emplace(hash, kNoRep);
-  for (auto r = head->second; r != kNoRep; r = _reps[r].next) {
-    if (Matches(r, entry)) {
-      _prev = r;
-      return _code_base + _reps[r].code;
-    }
-  }
-  rep = static_cast<uint32_t>(_reps.size());
-  _reps.emplace_back(ListRep{
-    entry.offset, ListKeys::kSource, static_cast<uint32_t>(entry.length),
-    static_cast<uint32_t>(_next_code - _code_base), head->second});
-  head->second = rep;
-  _prev = rep;
-  return kNoCode;
+         _keys.Equal(r.chunk, r.offset, entry.offset, entry.length);
 }
 
 }  // namespace irs

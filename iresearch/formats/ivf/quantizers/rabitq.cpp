@@ -29,9 +29,10 @@
 #include <vector>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
-#include "iresearch/index/vector_distance.hpp"
-#include "iresearch/index/vector_kernels.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wpsabi"
@@ -911,13 +912,7 @@ class RaBitQuantizerReader final : public QuantizerReader {
 
   bool SetQuery(std::span<const float> query) final {
     SDB_ASSERT(query.size() == _lay.d);
-    if (!_own) {
-      _own =
-        std::make_unique<RaBitQuantizerCodebook<M>>(_cb->StatsPtr(), query);
-      _cur = _own.get();
-    } else {
-      _own->Rekey(query);
-    }
+    _cur = KeyOwnCodebook(_own, *_cb, query);
     RefreshQuery();
     return true;
   }
@@ -976,36 +971,22 @@ class RaBitQuantizerReader final : public QuantizerReader {
       QuantizerReader::ComputeGathered(base, record_size, ids, threshold, out);
       return;
     }
-    const float mt = MetricThreshold(threshold);
-    for (size_t off = 0; off < ids.size(); off += kFastScanBbs) {
-      const size_t take = std::min<size_t>(ids.size() - off, kFastScanBbs);
-      const auto sub = ids.subspan(off, take);
-      ScoreRows(
-        [base, record_size, sub](size_t k) {
-          return base + static_cast<size_t>(sub[k]) * record_size;
-        },
-        take, mt, out + off);
-    }
+    ScoreRecords(GatheredRows{base, record_size, ids.data()}, ids.size(),
+                 MetricThreshold(threshold), out);
   }
 
   void ScoreErrors(const byte_type* base, uint32_t record_size,
                    std::span<const uint32_t> ids, std::span<score_t> /*scores*/,
                    score_t* errors) final {
     SDB_ASSERT(_lay.row_major);
-    const uint32_t aux_off = _lay.RowAuxOffset();
-    Errors(
-      [&](size_t i) {
-        return base + static_cast<size_t>(ids[i]) * record_size + aux_off;
-      },
-      ids.size(), errors);
+    Errors(GatheredRows{base + _lay.RowAuxOffset(), record_size, ids.data()},
+           ids.size(), errors);
   }
 
   void BlockErrors(std::span<const byte_type> block, std::span<score_t> scores,
                    score_t* errors) final {
     if (_lay.row_major) {
-      const uint32_t aux_off = _lay.RowAuxOffset();
-      const size_t stride = _lay.record_size;
-      Errors([&](size_t i) { return block.data() + i * stride + aux_off; },
+      Errors(BlockRows{block.data() + _lay.RowAuxOffset(), _lay.record_size},
              scores.size(), errors);
       return;
     }
@@ -1016,7 +997,7 @@ class RaBitQuantizerReader final : public QuantizerReader {
         block.data() + first / kFastScanBbs * group + _lay.AuxOffset();
       const size_t n = std::min<size_t>(kFastScanBbs, scores.size() - first);
       if (_lay.ex_bits > 0) {
-        Errors([&](size_t i) { return aux + i * storage; }, n, errors + first);
+        Errors(BlockRows{aux, storage}, n, errors + first);
       } else {
         SDB_ASSERT(storage == sizeof(SignBitFactors));
         Errors([&](size_t i) { return aux + i * sizeof(SignBitFactors); }, n,
@@ -1029,18 +1010,10 @@ class RaBitQuantizerReader final : public QuantizerReader {
                     score_t* out) final {
     const float mt = MetricThreshold(threshold);
     if (_lay.row_major) {
-      SDB_ASSERT(block.size() % _lay.record_size == 0);
-      size_t left = block.size() / _lay.record_size;
-      const byte_type* rec = block.data();
       const size_t stride = _lay.record_size;
-      while (left != 0) {
-        const size_t take = std::min<size_t>(left, kFastScanBbs);
-        ScoreRows([rec, stride](size_t k) { return rec + k * stride; }, take,
-                  mt, out);
-        rec += take * stride;
-        out += take;
-        left -= take;
-      }
+      SDB_ASSERT(block.size() % stride == 0);
+      ScoreRecords(BlockRows{block.data(), stride}, block.size() / stride, mt,
+                   out);
       return;
     }
     const size_t group_bytes = _lay.GroupBytes();
@@ -1049,6 +1022,29 @@ class RaBitQuantizerReader final : public QuantizerReader {
          off += group_bytes, out += kFastScanBbs) {
       ScoreGroup(block.data() + off, mt, out);
     }
+  }
+
+  void StartBlocks(std::span<QuantizerReader* const> readers) final {
+    SDB_ASSERT(!_lay.row_major);
+    _joint.Start(
+      readers, [](const QuantizerReader& reader) -> const FastScanLut& {
+        return static_cast<const RaBitQuantizerReader&>(reader)._cur->Lut();
+      });
+  }
+
+  void ComputeBlocks(std::span<QuantizerReader* const> readers,
+                     std::span<const byte_type> block,
+                     std::span<const score_t> thresholds, score_t* out,
+                     size_t stride) final {
+    SDB_ASSERT(!_lay.row_major);
+    _joint.Score(block, _lay.GroupBytes(), _lay.nsq,
+                 [&](size_t q, const byte_type* codes, const uint16_t* accu,
+                     size_t first) {
+                   auto& peer = static_cast<RaBitQuantizerReader&>(*readers[q]);
+                   peer.FinishGroup(codes, accu,
+                                    peer.MetricThreshold(thresholds[q]),
+                                    out + q * stride + first);
+                 });
   }
 
  private:
@@ -1091,16 +1087,30 @@ class RaBitQuantizerReader final : public QuantizerReader {
   }
 
   void ScoreGroup(const byte_type* codes, float mt, score_t* out) {
+    AccumulateFastScan(codes, _cur->Lut().Packed(), _lay.nsq, _accu.data());
+    FinishGroup(codes, _accu.data(), mt, out);
+  }
+
+  void FinishGroup(const byte_type* codes, const uint16_t* accu, float mt,
+                   score_t* out) {
     const byte_type* aux = codes + _lay.AuxOffset();
     const auto* cs = reinterpret_cast<const float*>(codes + _lay.CsOffset());
     const size_t storage = _lay.storage;
-    ScoreLanes(
-      codes, [aux, storage](size_t i) { return aux + i * storage; },
+    Finish(
+      accu, [aux, storage](size_t i) { return aux + i * storage; },
       [this, codes](size_t i) {
         UnpackSignBits(codes, _lay.nsq, i, _sign_bits.data());
         return const_cast<const uint8_t*>(_sign_bits.data());
       },
       cs, kFastScanBbs, mt, out);
+  }
+
+  template<typename Rows>
+  void ScoreRecords(Rows rows, size_t n, float mt, score_t* out) {
+    for (size_t first = 0; first < n; first += kFastScanBbs) {
+      ScoreRows(rows.From(first), std::min(n - first, kFastScanBbs), mt,
+                out + first);
+    }
   }
 
   template<typename Row>
@@ -1111,19 +1121,20 @@ class RaBitQuantizerReader final : public QuantizerReader {
       std::memcpy(&_rm_cs[i], row(i) + _lay.RowCsOffset(), sizeof(float));
     }
     const uint32_t aux_off = _lay.RowAuxOffset();
-    ScoreLanes(
-      _packed.data(), [row, aux_off](size_t i) { return row(i) + aux_off; },
+    AccumulateFastScan(_packed.data(), _cur->Lut().Packed(), _lay.nsq,
+                       _accu.data());
+    Finish(
+      _accu.data(), [row, aux_off](size_t i) { return row(i) + aux_off; },
       [row](size_t i) { return reinterpret_cast<const uint8_t*>(row(i)); },
       _rm_cs.data(), count, mt, out);
   }
 
   template<typename Aux, typename Signs>
-  void ScoreLanes(const byte_type* packed, Aux aux, Signs signs,
-                  const float* cs, size_t count, float mt, score_t* out) {
+  void Finish(const uint16_t* accu, Aux aux, Signs signs, const float* cs,
+              size_t count, float mt, score_t* out) {
     const FastScanLut& lut = _cur->Lut();
-    AccumulateFastScan(packed, lut.Packed(), _lay.nsq, _accu.data());
     for (size_t i = 0; i < count; ++i) {
-      const float normalized = lut.Decode(_accu[i]) - cs[i];
+      const float normalized = lut.Decode(accu[i]) - cs[i];
       const auto* fac = reinterpret_cast<const SignBitFactors*>(aux(i));
       out[i] = Adjusted1Bit(normalized, *fac, _qf);
     }
@@ -1173,6 +1184,7 @@ class RaBitQuantizerReader final : public QuantizerReader {
   mutable std::vector<float> _fwht_scratch;
   std::array<float, kFastScanBbs> _rm_cs{};
   std::array<uint16_t, kFastScanBbs> _accu;
+  JointFastScan _joint;
 };
 
 template<VectorMetric M>

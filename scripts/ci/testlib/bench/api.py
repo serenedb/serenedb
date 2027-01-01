@@ -1,5 +1,6 @@
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -33,6 +34,18 @@ UPSTREAM_CACHE = Path("out") / "bench-upstream"
 
 class Unsupported(Exception):
     pass
+
+
+def fetch_text(url, attempts=4):
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                return r.read().decode()
+        except (OSError, http.client.HTTPException) as e:
+            refused = isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 429
+            if refused or attempt == attempts - 1:
+                raise
+        time.sleep(2 ** attempt)
 
 
 @dataclass
@@ -246,8 +259,7 @@ class Side:
             raise ValueError(f"{pin} must name <owner>/<repo>@<40-digit commit>:<path>")
         cached = self.root / UPSTREAM_CACHE / found.group(1) / found.group(2) / found.group(3)
         if not cached.is_file():
-            with urllib.request.urlopen(UPSTREAM_URL.format(*found.groups()), timeout=60) as r:
-                text = r.read().decode()
+            text = fetch_text(UPSTREAM_URL.format(*found.groups()))
             cached.parent.mkdir(parents=True, exist_ok=True)
             cached.write_text(text)
         return cached.read_text()

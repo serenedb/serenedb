@@ -1,0 +1,13 @@
+query
+SELECT map_extract(MAP {'a': i, 'b': i + 1}::MAP(VARCHAR, VARIANT), 'b') FROM range(3) t(i)
+----
+map_extract
+{1}
+{2}
+{3}
+
+query
+SELECT count(*) FROM (SELECT i, map_extract(MAP {'a': i, 'b': i + 1}::MAP(VARCHAR, VARIANT), 'b')[1]::BIGINT AS b FROM range(5000) t(i)) WHERE b = i + 1
+----
+count
+5000

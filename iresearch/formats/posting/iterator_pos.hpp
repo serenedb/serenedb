@@ -24,7 +24,8 @@
 #include "iresearch/formats/posting/block_io.hpp"
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {
 
@@ -33,8 +34,8 @@ struct DocState {
   const duckdb::InputFile* pay_in;
   const PostingPositions* positions;
   uint32_t freq;
-  uint32_t* enc_buf;
   bool scan = false;
+  uint32_t* enc_buf;
 };
 
 template<typename IteratorTraits, typename InputType>
@@ -49,22 +50,9 @@ class PositionImpl final : public PosAttr {
   }
 
   value_t seek(value_t target) final {
-    const uint32_t freq = _freq;
-    if (_pend_pos > freq) {
-      Skip(_pend_pos - freq);
-      _pend_pos = freq;
-    }
+    SkipBehind();
     while (_value < target && _pend_pos) {
-      if (_buf_pos == pos_limits::kBlockSize) [[unlikely]] {
-        ReadBlock();
-        _buf_pos = 0;
-      }
-      _value += _pos_deltas[_buf_pos];
-      SDB_ASSERT(pos_limits::valid(_value));
-      ReadAttributes();
-
-      ++_buf_pos;
-      --_pend_pos;
+      ReadNext();
     }
     if (0 == _pend_pos && _value < target) {
       _value = pos_limits::eof();
@@ -79,23 +67,8 @@ class PositionImpl final : public PosAttr {
       return false;
     }
 
-    const uint32_t freq = _freq;
-
-    if (_pend_pos > freq) {
-      Skip(_pend_pos - freq);
-      _pend_pos = freq;
-    }
-
-    if (_buf_pos == pos_limits::kBlockSize) {
-      ReadBlock();
-      _buf_pos = 0;
-    }
-    _value += _pos_deltas[_buf_pos];
-    SDB_ASSERT(pos_limits::valid(_value));
-    ReadAttributes();
-
-    ++_buf_pos;
-    --_pend_pos;
+    SkipBehind();
+    ReadNext();
     return true;
   }
 
@@ -115,7 +88,7 @@ class PositionImpl final : public PosAttr {
       std::copy_n(_pos_deltas + _buf_pos, take, pos);
       pos += take;
       if constexpr (IteratorTraits::Offset()) {
-        if (offs_start != nullptr) {
+        if (offs_start) {
           std::copy_n(_offs_start_deltas + _buf_pos, take, offs_start);
           std::copy_n(_offs_lengths + _buf_pos, take, offs_len);
           offs_start += take;
@@ -277,7 +250,7 @@ class PositionImpl final : public PosAttr {
   }
 
   void Enter(uint64_t block) {
-    if (_pos.header == nullptr) {
+    if (!_pos.header) {
       _pos.Load();
       if constexpr (IteratorTraits::Offset()) {
         _pay.Load();
@@ -315,6 +288,27 @@ class PositionImpl final : public PosAttr {
     Clear();
   }
 
+  IRS_FORCE_INLINE void SkipBehind() {
+    const uint32_t freq = _freq;
+    if (_pend_pos > freq) {
+      Skip(_pend_pos - freq);
+      _pend_pos = freq;
+    }
+  }
+
+  IRS_FORCE_INLINE void ReadNext() {
+    if (_buf_pos == pos_limits::kBlockSize) [[unlikely]] {
+      ReadBlock();
+      _buf_pos = 0;
+    }
+    _value += _pos_deltas[_buf_pos];
+    SDB_ASSERT(pos_limits::valid(_value));
+    ReadAttributes();
+
+    ++_buf_pos;
+    --_pend_pos;
+  }
+
   void ReadAttributes() noexcept {
     if constexpr (IteratorTraits::Offset()) {
       _offs.start += _offs_start_deltas[_buf_pos];
@@ -329,7 +323,7 @@ class PositionImpl final : public PosAttr {
   }
 
   IRS_NO_INLINE void ReadBlock() {
-    if (_pos.header == nullptr) [[unlikely]] {
+    if (!_pos.header) [[unlikely]] {
       Enter(_next);
     } else if (_next == PosGroup::kBlocks) [[unlikely]] {
       _pos.Step();

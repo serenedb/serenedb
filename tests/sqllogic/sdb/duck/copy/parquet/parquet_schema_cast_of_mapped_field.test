@@ -1,0 +1,49 @@
+# A cast of a mapped field that runs in the scan reads the field after it is mapped, as a cast above the scan does.
+
+control substitution on
+
+statement ok
+COPY (SELECT 1 AS id, {'x': {'a': 1}, 'l': [{'a': 2}]} AS s, {'a': 3} AS r) TO '${__TEST_DIR__}/mapped_field.parquet' (FORMAT parquet, FIELD_IDS {id: 1, s: {__duckdb_field_id: 2, x: {__duckdb_field_id: 3, a: 4}, l: {__duckdb_field_id: 5, element: {__duckdb_field_id: 6, a: 7}}}, r: {__duckdb_field_id: 8, a: 9}});
+
+statement ok
+CREATE TEMPORARY VIEW mapped_field AS SELECT * FROM read_parquet('${__TEST_DIR__}/mapped_field.parquet', schema = MAP {
+ 1: {name: 'id', type: 'INTEGER', default_value: NULL, children: NULL},
+ 2: {name: 's', type: 'STRUCT(x STRUCT(renamed INTEGER, added INTEGER), l STRUCT(renamed INTEGER, added INTEGER)[])', default_value: NULL, children: MAP {
+   3: {name: 'x', type: 'STRUCT(renamed INTEGER, added INTEGER)', default_value: NULL, children: MAP {4: {name: 'renamed', type: 'INTEGER', default_value: NULL, children: NULL}, 99: {name: 'added', type: 'INTEGER', default_value: 42, children: NULL}}},
+   5: {name: 'l', type: 'STRUCT(renamed INTEGER, added INTEGER)[]', default_value: NULL, children: MAP {6: {name: 'element', type: 'STRUCT(renamed INTEGER, added INTEGER)', default_value: NULL, children: MAP {7: {name: 'renamed', type: 'INTEGER', default_value: NULL, children: NULL}, 98: {name: 'added', type: 'INTEGER', default_value: 42, children: NULL}}}}}}},
+ 8: {name: 'r', type: 'STRUCT(renamed INTEGER, added INTEGER)', default_value: NULL, children: MAP {9: {name: 'renamed', type: 'INTEGER', default_value: NULL, children: NULL}, 97: {name: 'added', type: 'INTEGER', default_value: 42, children: NULL}}}});
+
+query
+SELECT s::VARCHAR AS s FROM mapped_field;
+----
+s
+{'x': {'renamed': 1, 'added': 42}, 'l': [{'renamed': 2, 'added': 42}]}
+
+query
+SELECT (s).x::VARCHAR AS x, (s).l::VARCHAR AS l, r::VARCHAR AS r FROM mapped_field;
+----
+x	l	r
+{'renamed': 1, 'added': 42}	[{'renamed': 2, 'added': 42}]	{'renamed': 3, 'added': 42}
+
+query
+SELECT (s).x.added::BIGINT AS a, (s).x.renamed::DOUBLE AS b, r.added::VARCHAR AS c FROM mapped_field;
+----
+a	b	c
+42	1	42
+
+query
+SELECT id FROM mapped_field WHERE (s).x::VARCHAR = '{''renamed'': 1, ''added'': 42}';
+----
+id
+1
+
+query
+SELECT id FROM mapped_field WHERE (s).x::VARCHAR = '{''a'': 1}';
+----
+id
+
+query
+SELECT id FROM mapped_field WHERE (s).x.added::VARCHAR = '42' AND (s).l::VARCHAR LIKE '%42%';
+----
+id
+1

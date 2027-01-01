@@ -2,37 +2,36 @@ target_sources(
     iresearch
     PRIVATE
         column_extract.cpp
-        doc_removal.cpp
+        compaction_policy.cpp
         docs_mask/chunks.cpp
-        document_mask.cpp
+        docs_mask/doc_removal.cpp
+        docs_mask/document_mask.cpp
         field_meta.cpp
         file_names.cpp
+        files.cpp
         flush_order.cpp
-        hit_batcher.cpp
         inverter/columnar_flush.cpp
         inverter/fields_inverter.cpp
         iterators.cpp
+        merge/admission.cpp
         merge/key_merge.cpp
-        merge/merge_admission.cpp
-        merge/merge_executor.cpp
-        merge/merge_order.cpp
-        merge/merge_plan.cpp
-        merge/merge_work.cpp
         merge/merged_postings.cpp
         merge/norms_unit.cpp
+        merge/order.cpp
+        merge/plan.cpp
         merge/postings_unit.cpp
+        merge/run.cpp
         merge/term_split.cpp
-        merge_writer.cpp
+        merge/work.cpp
+        merge/writer.cpp
         norm.cpp
-        segment.cpp
-        segment_list.cpp
-        segment_meta.cpp
-        segment_patches.cpp
-        segment_reader.cpp
-        segment_session.cpp
-        segment_view.cpp
-        segment_writer.cpp
+        segment/list.cpp
+        segment/meta.cpp
+        segment/patches.cpp
+        segment/reader.cpp
+        segment/segment.cpp
+        segment/session.cpp
+        segment/view.cpp
+        segment/writer.cpp
         storage_versions.cpp
-        table_filter_iterator.cpp
-        vector_kernels.cpp
 )

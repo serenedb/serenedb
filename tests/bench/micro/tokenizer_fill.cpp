@@ -23,34 +23,6 @@
 #include <array>
 #include <cstring>
 #include <functional>
-#include <iresearch/analysis/collation_tokenizer.hpp>
-#include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/analysis/geo_tokenizer.hpp>
-#include <iresearch/analysis/icu_text_tokenizer.hpp>
-#include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/analysis/multi_delimited_tokenizer.hpp>
-#include <iresearch/analysis/ngram_tokenizer.hpp>
-#include <iresearch/analysis/normalizing_tokenizer.hpp>
-#include <iresearch/analysis/path_hierarchy_tokenizer.hpp>
-#include <iresearch/analysis/pattern_tokenizer.hpp>
-#include <iresearch/analysis/pipeline_tokenizer.hpp>
-#include <iresearch/analysis/shingle_tokenizer.hpp>
-#include <iresearch/analysis/solr_synonyms_tokenizer.hpp>
-#include <iresearch/analysis/sparse_ngram_tokenizer.hpp>
-#include <iresearch/analysis/split_by_non_alpha_tokenizer.hpp>
-#include <iresearch/analysis/sql_tokenizer.hpp>
-#include <iresearch/analysis/stemming_tokenizer.hpp>
-#include <iresearch/analysis/stopwords_tokenizer.hpp>
-#include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/analysis/union_tokenizer.hpp>
-#include <iresearch/analysis/wildcard_tokenizer.hpp>
-#include <iresearch/analysis/wordnet_synonyms_tokenizer.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/index/inverter/columnar_flush.hpp>
-#include <iresearch/index/inverter/fields_inverter.hpp>
 #include <memory>
 #include <random>
 #include <span>
@@ -58,8 +30,39 @@
 #include <string_view>
 #include <vector>
 
-#include "bound_config.hpp"
-#include "test_resources.hpp"
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/tokenizers/collation.hpp"
+#include "iresearch/analysis/tokenizers/delimited.hpp"
+#include "iresearch/analysis/tokenizers/geo.hpp"
+#include "iresearch/analysis/tokenizers/icu_text.hpp"
+#include "iresearch/analysis/tokenizers/keyword.hpp"
+#include "iresearch/analysis/tokenizers/multi_delimited.hpp"
+#include "iresearch/analysis/tokenizers/ngram.hpp"
+#include "iresearch/analysis/tokenizers/normalizing.hpp"
+#include "iresearch/analysis/tokenizers/path_hierarchy.hpp"
+#include "iresearch/analysis/tokenizers/pattern.hpp"
+#include "iresearch/analysis/tokenizers/pipeline.hpp"
+#include "iresearch/analysis/tokenizers/shingle.hpp"
+#include "iresearch/analysis/tokenizers/solr_synonyms.hpp"
+#include "iresearch/analysis/tokenizers/sparse_ngram.hpp"
+#include "iresearch/analysis/tokenizers/split_by_non_alpha.hpp"
+#include "iresearch/analysis/tokenizers/stemming.hpp"
+#include "iresearch/analysis/tokenizers/stopwords.hpp"
+#include "iresearch/analysis/tokenizers/text.hpp"
+#include "iresearch/analysis/tokenizers/union.hpp"
+#include "iresearch/analysis/tokenizers/wildcard.hpp"
+#include "iresearch/analysis/tokenizers/wordnet_synonyms.hpp"
+#include "iresearch/index/inverter/columnar_flush.hpp"
+#include "iresearch/index/inverter/fields_inverter.hpp"
+#include "server/catalog/tokenizer/config.hpp"
+#include "server/catalog/tokenizer/sql.hpp"
+#include "server/function/builtin/loader.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/server/catalog/tokenizer/bound_config.hpp"
 
 namespace {
 
@@ -1098,14 +1101,14 @@ Tokenizer::ptr MakeUnion2() {
 }
 
 Tokenizer::ptr MakeShingle() {
-  ShingleTokenizer::Options opts;
+  ShingleConfig::Options opts;
   opts.min_shingle_size = 2;
   opts.max_shingle_size = 4;
   return std::make_unique<ShingleTokenizer>(MakeDelimiter(), std::move(opts));
 }
 
 Tokenizer::ptr MakeShingleFrequent() {
-  ShingleTokenizer::Options opts;
+  ShingleConfig::Options opts;
   opts.min_shingle_size = 2;
   opts.max_shingle_size = 3;
   for (const char* w : {"the", "and", "over", "under"}) {
@@ -1388,7 +1391,7 @@ Tokenizer::ptr MakeSparseNGramCutoff5() {
 }
 
 Tokenizer::ptr MakeWildcard() {
-  return WildcardTokenizer::Make({}, tests::MakeCtx());
+  return WildcardConfig::Make({}, tests::MakeCtx());
 }
 
 Tokenizer::ptr MakeText() { return TextTokenizer::Make({}, tests::MakeCtx()); }
@@ -1473,7 +1476,7 @@ Tokenizer::ptr MakePipelineSegNGram() {
 }
 
 Tokenizer::ptr MakePipelineT2() {
-  PipelineTokenizer::Options popts;
+  PipelineConfig::Options popts;
   auto add = [&](TokenizerOptions cfg) {
     popts.children.push_back(
       std::make_unique<TokenizerOptions>(std::move(cfg)));

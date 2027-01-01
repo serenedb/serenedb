@@ -86,11 +86,11 @@ A Bloom filter lets a query on a highly selective condition, such as one value o
 
 -   Integer types: `TINYINT`, `UTINYINT`, `SMALLINT`, `USMALLINT`, `INTEGER`, `UINTEGER`, `BIGINT`, `UBIGINT`, `HUGEINT`, `UHUGEINT`
 -   Floating-point types: `FLOAT`, `DOUBLE`
--   `DECIMAL` with a precision of 18 or less
+-   `DECIMAL`
 -   `VARCHAR`, `BLOB` and `UUID`
 -   Date and time types: `DATE`, `TIME`, `TIMETZ`, `TIMESTAMP`, `TIMESTAMPTZ`, `INTERVAL`
 
-A `BOOLEAN` column, a `DECIMAL` column with a precision above 18 and every column of an [encrypted file](#encrypt-parquet-files) get no Bloom filter.
+A `BOOLEAN` column gets no Bloom filter.
 
 `parquet_bloom_probe(filename, column_name, value)` tells you, for each row group, whether its Bloom filter rules out the value in that column. `bloom_filter_excludes` is `true` for a row group the filter excludes:
 
@@ -167,7 +167,7 @@ The key is part of the statement, and also of the definition of a view that cont
 |---|---|
 | `File '...' is encrypted, but 'encryption_config' was not set` | The query names no key. |
 | `File '...' is not encrypted, but 'encryption_config' was set` | The query names a key for an unencrypted file. |
-| `Computed AES tag differs from read AES tag, are you using the right key?` | The key is a different one, or the file was changed after it was written. A query on a [file from PyArrow](#interoperability) can also fail this way with the right key. |
+| `Computed AES tag differs from read AES tag, are you using the right key?` | The key is a different one, or the file was changed after it was written. |
 | `No key with name "..." exists. Add it with PRAGMA add_parquet_key('<key_name>','<key>');` | The key was never added, the server restarted since then, or the name is spelled differently. |
 | `Invalid AES key. Not a plain AES key NOR a base64 encoded string` | The key doesn't have 16, 24 or 32 characters. |
 | `Invalid AES key. Must have a length of 128, 192, or 256 bits (16, 24, or 32 bytes)` | The key is in base64 and decodes to a different length. |
@@ -182,10 +182,12 @@ The key in `footer_key` encrypts the footer and all columns. The Parquet format 
 The other limits:
 
 - `AES_GCM_V1` is the only algorithm. A file with the other algorithm of the format fails with `File '...' is encrypted with AES_GCM_CTR_V1, but only AES_GCM_V1 is supported`.
-- SereneDB can't read files that combine encrypted columns with an unencrypted footer.
-- An encrypted file has no Bloom filters, even with the option `WRITE_BLOOM_FILTER true`.
+- A column that another tool encrypted with a key of its own can't be read. The other columns of the file can.
+- A file with an unencrypted footer is read without a key, and only its unencrypted columns can be read.
+- A file that was encrypted with an AAD prefix can be read only if the prefix is stored in the file.
+- The format numbers the parts of an encrypted file with 16 bits, so `COPY` fails above 32,768 row groups, 32,768 columns, or 32,768 pages in one column of a row group.
 
-### Read Parquet files encrypted by PyArrow {#interoperability}
+### Exchange encrypted Parquet files with PyArrow {#interoperability}
 
 SereneDB reads files that the Arrow C++ library, used for example through PyArrow, encrypts with one key for the footer and all columns. The function for that, `create_encryption_properties`, needs PyArrow 25 or later:
 
@@ -203,34 +205,39 @@ orders = pa.table({
 pq.write_table(
     orders,
     "/data/orders.parquet",
-    row_group_size=20_000,
-    data_page_size=64 * 1024 * 1024,
-    use_dictionary=False,
     encryption_properties=pe.create_encryption_properties(
         b"0123456789abcdef0123456789abcdef"
     ),
 )
 ```
 
-Load the file into a table, then query the table:
+Query the file with the same key:
 
 <SqlLogicTest id="data/formats/parquet-metadata-and-encryption/from_pyarrow" />
 
 Files from PyArrow have these limits:
 
-- A `WHERE` on the file itself fails with `Computed AES tag differs from read AES tag, are you using the right key?`, so filter in the table.
-- Each column of a row group has to fit in one data page. The three settings in the Python code take care of it as long as 20,000 values of a column take less than 64 MB. For larger values, lower `row_group_size`.
-- Columns with lists or structs can't be read.
-- Files written with `aad_prefix`, `plaintext_footer=True` or `data_page_version="2.0"` can't be read.
-- `CryptoFactory` encrypts each file with a generated data key and stores that key wrapped by a key management service. SereneDB reads such a file when you pass the unwrapped data key in `footer_key_value`.
+- Files written with `plaintext_footer=True`, `store_aad_prefix=False` or `encryption_algorithm="AES_GCM_CTR_V1"` can't be read.
+- `CryptoFactory` encrypts each file with a generated data key and stores that key wrapped by a key management service. SereneDB reads such a file when you pass the unwrapped data key in `footer_key_value`. If you have that key in base64, pass it as `from_base64('…')`: the 24 characters of a 128-bit key would otherwise count as a 192-bit key.
 
-PyArrow can't decrypt files that SereneDB encrypts and fails with `Failed decryption finalization`. Encrypt a file with PyArrow when both need to read it.
+In the other direction, PyArrow opens the files that SereneDB encrypts:
+
+```python
+orders = pq.read_table(
+    "/data/orders.parquet",
+    decryption_properties=pe.create_decryption_properties(
+        b"0123456789abcdef0123456789abcdef"
+    ),
+)
+```
+
+So does any reader that supports `AES_GCM_V1` with one key for the footer and all columns.
 
 ### Speed and size of encrypted Parquet files {#performance-implications}
 
 Writing and reading an encrypted file is slower than writing and reading an unencrypted one, since encryption takes extra processor time. The size stays about the same.
 
-Filters on a sorted column skip the same row groups as in an unencrypted file. A filter that looks for a single value in an unsorted column, such as `email = 'ana@example.com'`, reads more, because it has no Bloom filters to skip row groups with.
+Filters skip the same row groups as in an unencrypted file.
 
 ## See also
 

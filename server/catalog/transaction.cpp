@@ -18,28 +18,28 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/transaction.hpp"
+#include "server/catalog/transaction.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/containers/sort_unique.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <ranges>
 #include <span>
 #include <string>
 #include <utility>
 #include <variant>
 
-#include "catalog/directory.hpp"
-#include "catalog/running.hpp"
-#include "catalog/session.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/directory.hpp"
+#include "server/catalog/running.hpp"
+#include "server/catalog/session.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -190,10 +190,6 @@ VersionPtr Transaction::NewestFor(const VersionPtr& stored) {
   return _newest;
 }
 
-bool Transaction::HasMade(Oid oid) const noexcept {
-  return _stored.own && _stored.own->Find(oid) && !_stored.base->Find(oid);
-}
-
 VersionPtr Transaction::SecretsNow() const {
   auto published = Transactions::Get().Published();
   const auto changes_secret = [&](const Operation& operation) {
@@ -303,8 +299,8 @@ void Transaction::Lose(std::string_view name) {
   ThrowConcurrentUpdate(name);
 }
 
-void Transaction::ClaimLayout(const Object& relation,
-                              const search::LayoutChange& change) {
+search::LayoutPtr Transaction::ClaimLayout(const Object& relation,
+                                           const search::LayoutChange& change) {
   const auto oid = relation.header.oid;
   const bool temporary = IsSession(oid);
   auto& transactions = Transactions::Get();
@@ -319,6 +315,7 @@ void Transaction::ClaimLayout(const Object& relation,
   const auto& started =
     (changes.base ? changes.base : SeenVersion(temporary))->Find(oid);
   irs::containers::ReserveMore(_claims, 1);
+  search::LayoutPtr before;
   {
     absl::MutexLock lock{&store.CommitMutex()};
     if (started) {
@@ -334,17 +331,18 @@ void Transaction::ClaimLayout(const Object& relation,
     if (claimed.transaction != 0 && claimed.transaction != _id) {
       ThrowClaimed(relation, claimed.process);
     }
+    before = store.LockedLayout();
     store.ClaimLayout(
       {.transaction = _id, .process = _session.LoggedIn().process},
       relation.header.kind == Kind::Table
-        ? search::WithAdded(store.LockedLayout(), View().VersionOf(oid),
-                            relation, change)
-        : store.LockedLayout());
+        ? search::WithAdded(before, View().VersionOf(oid), relation, change)
+        : before);
     if (claimed.transaction == 0) {
       _claims.push_back(&store);
     }
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_after_layout_claim");
+  return before;
 }
 
 bool Transaction::HasClaim(const search::Store& store) const {
@@ -389,10 +387,6 @@ void Transaction::ClaimPlace(const Object& place) {
                             "\" is being dropped by another session"));
   }
   _marked = true;
-}
-
-void Transaction::ComputedFrom(const Object& object) {
-  _computed_from.push_back(object.header.oid);
 }
 
 void Transaction::ReleaseVersions(const search::Store& store) {
@@ -539,7 +533,7 @@ void Transaction::WriteTo(Oid server) {
 }
 
 void Transaction::EndRemotes(absl::FunctionRef<void(RemoteSession&)> end) {
-  const auto next = [&]() -> RemotePart* {
+  const auto next = [&] -> RemotePart* {
     absl::MutexLock lock{&_remotes_mutex};
     RemotePart* open = nullptr;
     for (auto& remote : _remotes) {

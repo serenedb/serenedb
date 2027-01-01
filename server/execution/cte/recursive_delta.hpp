@@ -1,0 +1,167 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include "server/execution/aggregate/hashtable.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/cte/recursive.hpp"
+
+namespace duckdb {
+
+class RecursiveCTEFinalizedValues;
+
+class RecursiveCTEGroupAddressSet {
+ public:
+  void Reset();
+  void Reserve(idx_t count);
+  bool Insert(data_ptr_t address);
+
+ private:
+  void Resize(idx_t capacity);
+
+  std::vector<data_ptr_t> entries;
+  std::vector<idx_t> occupied_slots;
+};
+
+//! The previous rows a commit snapshots for its touched groups: the group
+//! address, then the old payload values the commit's update destroys. Without
+//! materialized finalized values these are all payloads, finalized before the
+//! update. With them, the materialized old values stay readable from the rows
+//! until the commit's scatter, and only the projected payloads, whose states
+//! the update overwrites, are copied along.
+class RecursiveCTEPreviousRowLayout {
+ public:
+  RecursiveCTEPreviousRowLayout(const PhysicalRecursiveCTE& op,
+                                const RecursiveCTEFinalizedValues& finalized);
+
+  const std::vector<LogicalType>& GetTypes() const { return types; }
+  //! Fills previous with the groups at addresses, copying the projected old
+  //! values from their states
+  void Capture(RecursiveCTEFinalizedValues& finalized, Vector& addresses,
+               idx_t count, DataChunk& previous) const;
+  //! Fills previous with the groups at addresses and their old values
+  //! (aggregate order), saved before the update
+  void Pack(Vector& addresses, DataChunk& old_values, idx_t count,
+            DataChunk& previous) const;
+  //! The old payload values (payload order) of previous rows whose addresses
+  //! are flat in addresses; reads the materialized values from the rows, so it
+  //! must run before the commit's scatter
+  void Reconstruct(RecursiveCTEFinalizedValues& finalized,
+                   const Vector& addresses, DataChunk& previous,
+                   DataChunk& old_payloads) const;
+
+ private:
+  bool materialized;
+  //! The payload columns behind the address column, in previous-row order
+  std::vector<idx_t> carried_columns;
+  //! Per payload column, its previous-row column, or INVALID_INDEX when the
+  //! rows hold its old value
+  std::vector<idx_t> previous_columns;
+  std::vector<LogicalType> types;
+};
+
+struct RecursiveCTEKeyDeltaState {
+  RecursiveCTEKeyDeltaState(ClientContext& context,
+                            const PhysicalRecursiveCTE& op,
+                            const RecursiveCTEFinalizedValues& finalized);
+
+  void Reset();
+  void PrepareCollections();
+
+  void ReserveNewGroupAddresses(idx_t count) {
+    new_group_addresses.reserve(count);
+  }
+  //! Whether touched_addresses holds the new groups too, so every new one goes
+  //! into it and the bulk shortcut is closed
+  bool TouchesNewGroups() const { return touches_new_groups; }
+  //! Bulk shortcut while touched_addresses is without them
+  void AppendNewGroupAddresses(const data_ptr_t* addresses, idx_t count) {
+    D_ASSERT(!touches_new_groups);
+    new_group_addresses.insert(new_group_addresses.end(), addresses,
+                               addresses + count);
+  }
+  void AddNewGroupAddress(data_ptr_t address) {
+    new_group_addresses.push_back(address);
+    if (touches_new_groups) {
+      touched_addresses.Insert(address);
+    }
+  }
+  //! Puts the new groups collected so far and all later ones into
+  //! touched_addresses
+  void TouchNewGroups() {
+    if (touches_new_groups) {
+      return;
+    }
+    touched_addresses.Reserve(new_group_addresses.size());
+    for (auto address : new_group_addresses) {
+      touched_addresses.Insert(address);
+    }
+    touches_new_groups = true;
+  }
+  idx_t NewGroupAddressCount() const { return new_group_addresses.size(); }
+  //! A vector over count of the new group addresses from offset on, for the
+  //! frontier assembly
+  Vector NewGroupAddressVector(idx_t offset, idx_t count) {
+    D_ASSERT(offset + count <= new_group_addresses.size());
+    return Vector(
+      LogicalType::POINTER,
+      reinterpret_cast<data_ptr_t>(new_group_addresses.data() + offset), count);
+  }
+
+  RecursiveCTEPreviousRowLayout previous_layout;
+  ColumnDataCollection previous_rows;
+  ColumnDataCollection new_keys;
+  //! Finalized rows buffered by the changed-candidate validation until it
+  //! either succeeds and publishes them or fails and the regular delta
+  //! finalization takes over
+  ColumnDataCollection pending_finalized;
+  ColumnDataAppendState previous_append_state;
+  ColumnDataAppendState new_key_append_state;
+  ColumnDataAppendState pending_finalized_append_state;
+  DataChunk selected_keys;
+  DataChunk aggregate_rows;
+  DataChunk updated_aggregate_rows;
+  DataChunk result_rows;
+  DataChunk previous_state_rows;
+  DataChunk changed_rows;
+  DataChunk previous_scan_rows;
+  //! The old payload values reconstructed from previous_scan_rows
+  DataChunk previous_payloads;
+  DataChunk key_scan_rows;
+  DataChunk comparison_rows;
+  Vector matched_addresses;
+  Vector finalize_addresses;
+  SelectionVector found_groups;
+  SelectionVector missing_groups;
+  SelectionVector changed_groups;
+  SelectionVector changed_column_groups;
+  SelectionVector equal_groups_a;
+  SelectionVector equal_groups_b;
+  AggregateHTLookupState lookup_state;
+  ArenaAllocator arena;
+  RowOperationsState row_state;
+  RecursiveCTEGroupAddressSet touched_addresses;
+  bool collections_initialized = false;
+  bool deferred_previous_rows = false;
+  bool deferred_candidate_reuse = false;
+  idx_t deferred_count = 0;
+  idx_t touched_count = 0;
+  idx_t new_count = 0;
+  idx_t changed_count = 0;
+
+ private:
+  //! Addresses of the groups this commit created
+  std::vector<data_ptr_t> new_group_addresses;
+  bool touches_new_groups = false;
+};
+
+}  // namespace duckdb

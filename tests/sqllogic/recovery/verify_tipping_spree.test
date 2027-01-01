@@ -1,0 +1,25 @@
+statement ok
+SET debug_verification = true;
+
+query
+WITH tips(tick, hero, coins) AS (
+    VALUES (1, 'Pudge', 100), (2, 'Rubick', 50), (3, 'Chinchopa', 150)
+)
+SELECT tick, hero,
+       string_agg(hero, ' > ' ORDER BY coins DESC) OVER w AS generous,
+       string_agg(hero, ' < ' ORDER BY coins ASC) OVER w AS stingy,
+       approx_quantile(coins, 0) OVER w AS low,
+       approx_quantile(coins, 1) OVER w AS high,
+       reservoir_quantile(coins, [1, 0], 4) OVER w AS extremes,
+       reservoir_quantile(coins, [0, 1], 8) OVER w AS reversed,
+       decimal_division(coins::DECIMAL(6,2), 5::DECIMAL(2,0), 2) AS per_player
+FROM tips WINDOW w AS (ORDER BY tick)
+ORDER BY tick;
+----
+tick	hero	generous	stingy	low	high	extremes	reversed	per_player
+1	Pudge	Pudge	Pudge	100	100	{100,100}	{100,100}	20.00
+2	Rubick	Pudge > Rubick	Rubick < Pudge	50	100	{100,50}	{50,100}	10.00
+3	Chinchopa	Chinchopa > Pudge > Rubick	Rubick < Pudge < Chinchopa	50	150	{150,50}	{50,150}	30.00
+
+statement ok
+RESET debug_verification;

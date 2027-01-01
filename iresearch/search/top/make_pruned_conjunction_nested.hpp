@@ -25,12 +25,12 @@
 #include <tuple>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/boolean_groups.hpp"
-#include "iresearch/search/detail/exclusion_of.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/boolean/exclusion_of.hpp"
+#include "iresearch/search/boolean/groups.hpp"
 #include "iresearch/search/fill/impl.hpp"
 #include "iresearch/search/fill/set_leaves.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/probe/boolean_window.hpp"
 #include "iresearch/search/probe/leaves.hpp"
 #include "iresearch/search/scorers/score_policy.hpp"
@@ -41,7 +41,7 @@
 #include "iresearch/search/top/pruned_clause.hpp"
 #include "iresearch/search/top/pruned_conjunction.hpp"
 #include "iresearch/search/top/pruned_leaves.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::top {
 
@@ -61,10 +61,7 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
                            irs::detail::Scored, true>;
     const auto prepare = [&](auto& leaf,
                              const irs::detail::PostingClause& posting) {
-      const auto& own = *posting.state.reader;
-      SDB_ASSERT(irs::detail::DocOf(own) == doc);
-      leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
-                   segment, own, posting.Args(&ctx.fetcher));
+      PreparePosting(leaf, posting, doc, segment, ctx);
     };
     const auto each = [&](const NestedClause& clause) {
       return [&clause, &prepare](auto& one, size_t j) {
@@ -73,10 +70,10 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
     };
     const auto erased = [&](size_t i) -> PrunedClause::ptr {
       const auto& clause = clauses[i];
-      if (clause.phrase != nullptr) {
+      if (clause.phrase) {
         return std::move(plan.phrases[i]);
       }
-      if (clause.constant != nullptr) {
+      if (clause.constant) {
         return std::make_unique<PrunedClauseImpl<Window>>(
           std::piecewise_construct,
           std::forward_as_tuple(size_t{1},
@@ -102,14 +99,8 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
           std::forward<decltype(lead)>(lead), others_args,
           std::forward<decltype(excluded)>(excluded));
       };
-      if constexpr (irs::detail::kMayExcludeNothing<P>) {
-        if (exclusion.Empty()) {
-          return shape.template operator()<utils::Empty>(
-            std::forward_as_tuple());
-        }
-      }
-      return irs::detail::BuildExclusion<Root::ptr, P>(exclusion, segment,
-                                                       shape);
+      return irs::detail::BuildAnyExclusion<Root::ptr, P>(exclusion, segment,
+                                                          shape);
     };
     const auto make = [&]<typename Lead>(auto&& lead) -> Root::ptr {
       if (plan.erased) {

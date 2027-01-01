@@ -1,0 +1,41 @@
+control substitution on
+
+statement ok
+CREATE TABLE cnil (id INT, v INT[][], t TEXT[][]);
+
+
+statement ok
+INSERT INTO cnil VALUES
+    (1, [[1, 2], NULL, []], [['a', NULL], NULL]),
+    (2, [NULL], [['NULL']]),
+    (3, NULL, []);
+
+
+statement count 3
+COPY cnil TO '${__TEST_DIR__}/copy_null_inner_list.txt';
+
+
+statement ok
+CREATE TABLE cnil_back (id INT, v INT[][], t TEXT[][]);
+
+
+statement count 3
+COPY cnil_back FROM '${__TEST_DIR__}/copy_null_inner_list.txt';
+
+
+query
+SELECT id, v::TEXT AS v, t::TEXT AS t, v[2] IS NULL AS second_is_null FROM cnil_back ORDER BY id;
+----
+id	v	t	second_is_null
+1	[[1, 2], NULL, []]	[[a, NULL], NULL]	t
+2	[NULL]	[['NULL']]	t
+3	NULL	[]	t
+
+
+query
+SELECT count(*) AS differing
+FROM cnil a JOIN cnil_back b USING (id)
+WHERE a.v IS DISTINCT FROM b.v OR a.t IS DISTINCT FROM b.t;
+----
+differing
+0

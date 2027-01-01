@@ -21,13 +21,13 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/main/client_context.hpp>
 #include <string_view>
 
-#include "catalog/definition.hpp"
-#include "catalog/object.hpp"
-#include "catalog/statement/change.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/statement/change.hpp"
 
 namespace sdb::catalog {
 

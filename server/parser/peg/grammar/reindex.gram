@@ -1,0 +1,9 @@
+ReindexStatement <- 'REINDEX' ExplainOptionList? ReindexTarget
+ReindexTarget <- ReindexRelation / ReindexSchema / ReindexDatabase
+ReindexRelation <- ReindexKind ReindexConcurrently? BaseTableName
+ReindexKind <- 'INDEX' / 'TABLE'
+ReindexSchema <- 'SCHEMA' ReindexConcurrently? QualifiedName
+ReindexDatabase <- ReindexDatabaseKind ReindexConcurrently? ColId?
+ReindexDatabaseKind <- 'DATABASE' / 'SYSTEM'
+ReindexConcurrently <- 'CONCURRENTLY'
+ClusterStatement <- 'CLUSTER' AnalyzeOptions? BaseTableName? ('USING' Identifier)?

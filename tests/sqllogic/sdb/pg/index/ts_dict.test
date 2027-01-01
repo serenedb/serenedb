@@ -124,11 +124,10 @@ query
 EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) FROM td_inc_idx WHERE length(body) > 4
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=0) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
-    HASH_GROUP_BY (est=0) Groups: #0
-      FILTER (est=1) Expression: (length(sdb_inverted_index_term$body) > 4)
-        IRESEARCH_SCAN (est=4) Index: td_inc_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+  HASH_GROUP_BY (est=0) Groups: #0
+    FILTER (est=1) Expression: (length(sdb_inverted_index_term$body) > 4)
+      IRESEARCH_SCAN (est=4) Index: td_inc_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
 
 
 query
@@ -203,10 +202,9 @@ query
 EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) FROM td_like_idx WHERE s LIKE 'a%b'
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=0) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
-    HASH_GROUP_BY (est=0) Groups: #0
-      IRESEARCH_SCAN (est=1) Index: td_like_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body; Column Filter: ((s >= 'a') AND (s < 'b') AND (s ~~ 'a%b'))
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+  HASH_GROUP_BY (est=0) Groups: #0
+    IRESEARCH_SCAN (est=1) Index: td_like_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body; Column Filter: ((s >= 'a') AND (s < 'b') AND (s ~~ 'a%b'))
 
 query
 SELECT list_sort(ts_dict_agg(body)) AS terms FROM td_like_idx WHERE s LIKE 'a%b'
@@ -218,11 +216,10 @@ query
 EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) FROM td_like_idx WHERE s LIKE 'a%b' AND length(body) > 5
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=0) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
-    HASH_GROUP_BY (est=0) Groups: #0
-      FILTER (est=1) Expression: (length(sdb_inverted_index_term$body) > 5)
-        IRESEARCH_SCAN (est=1) Index: td_like_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body; Column Filter: ((s >= 'a') AND (s < 'b') AND (s ~~ 'a%b'))
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+  HASH_GROUP_BY (est=0) Groups: #0
+    FILTER (est=1) Expression: (length(sdb_inverted_index_term$body) > 5)
+      IRESEARCH_SCAN (est=1) Index: td_like_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body; Column Filter: ((s >= 'a') AND (s < 'b') AND (s ~~ 'a%b'))
 
 query
 SELECT list_sort(ts_dict_agg(body)) AS terms FROM td_like_idx WHERE s LIKE 'a%b' AND length(body) > 5
@@ -404,7 +401,7 @@ EXPLAIN (FORMAT compact) SELECT count(DISTINCT cat) FROM td_vol WHERE length(cat
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   PROJECTION (est=0) Projections: 42
-    HASH_GROUP_BY (est=0) Groups: #0
+    HASH_GROUP_BY (est=0) Groups: #0; Counted Groups: #0
       PROJECTION (est=1) Projections: __internal_compress_string_ubigint(cat)
         FILTER (est=1) Expression: ((constant_or_null(0, length(cat)) + nextval('td_vol_seq')) > 0)
           IRESEARCH_SCAN (est=4) Table: td_vol; Projections: cat

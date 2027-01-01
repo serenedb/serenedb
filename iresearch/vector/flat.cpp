@@ -1,0 +1,557 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/vector/flat.hpp"
+
+#include <functional>
+
+#include "iresearch/types/bignum.hpp"
+#include "iresearch/types/logical_type_axis.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/validity_range.hpp"
+
+namespace duckdb {
+
+StandardVectorBuffer::StandardVectorBuffer(Allocator& allocator,
+                                           capacity_t capacity_p,
+                                           idx_t type_size_p)
+  : VectorBuffer(VectorType::FLAT_VECTOR, VectorBufferType::STANDARD_BUFFER,
+                 count_t(0)),
+    data_ptr(nullptr),
+    type_size(type_size_p),
+    capacity(capacity_p) {
+  if (capacity > 0) {
+    if (type_size == 0) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("StandardVectorBuffer: empty type size"));
+    }
+    allocated_data = allocator.Allocate(capacity * type_size);
+    data_ptr = allocated_data.get();
+    // resize the validity
+    validity.Resize(capacity);
+  }
+}
+StandardVectorBuffer::StandardVectorBuffer(capacity_t capacity,
+                                           idx_t type_size_p)
+  : StandardVectorBuffer(Allocator::DefaultAllocator(), capacity, type_size_p) {
+}
+StandardVectorBuffer::StandardVectorBuffer(data_ptr_t data_ptr_p, count_t count,
+                                           idx_t type_size_p)
+  : VectorBuffer(VectorType::FLAT_VECTOR, VectorBufferType::STANDARD_BUFFER,
+                 count),
+    data_ptr(data_ptr_p),
+    type_size(type_size_p),
+    capacity(count) {
+  validity.Resize(capacity);
+}
+StandardVectorBuffer::StandardVectorBuffer(AllocatedData&& data_p,
+                                           count_t count, idx_t type_size_p)
+  : VectorBuffer(VectorType::FLAT_VECTOR, VectorBufferType::STANDARD_BUFFER,
+                 count),
+    data_ptr(data_p.get()),
+    type_size(type_size_p),
+    capacity(data_p.GetSize() / type_size),
+    allocated_data(std::move(data_p)) {
+  if (count > capacity) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Count is out of range for capacity"));
+  }
+  validity.Resize(capacity);
+}
+
+void StandardVectorBuffer::ResetCapacity(idx_t capacity_p) {
+  if (allocated_data.IsSet() && type_size != 0) {
+    capacity_p =
+      std::max<idx_t>(capacity_p, allocated_data.GetSize() / type_size);
+  }
+  capacity = capacity_p;
+  validity.Reset(capacity);
+}
+
+idx_t StandardVectorBuffer::GetAllocationSize() const {
+  idx_t size = VectorBuffer::GetAllocationSize();
+  size += allocated_data.GetSize();
+  size += validity.GetAllocationSize();
+  return size;
+}
+
+void StandardVectorBuffer::VerifyInternal(const LogicalType& type,
+                                          const SelectionVector& sel,
+                                          idx_t count) const {
+  D_ASSERT(vector_type == VectorType::FLAT_VECTOR ||
+           vector_type == VectorType::CONSTANT_VECTOR);
+  if (type_size != GetTypeIdSize(type.InternalType())) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Type size mismatch in flat vector buffer"));
+  }
+  // verify all entries in the sel fit within the validity
+  if (sel.IsSet()) {
+    for (idx_t i = 0; i < count; i++) {
+      auto sel_idx = sel.get_index(i);
+      if (sel_idx > validity.Capacity()) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Selection vector index ", sel_idx,
+                  " out of range for validity capacity ", validity.Capacity()));
+      }
+      if (sel_idx > Capacity()) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Selection vector index ", sel_idx,
+                  " out of range for vector capacity ", Capacity()));
+      }
+    }
+  } else if (vector_type == VectorType::FLAT_VECTOR) {
+    if (count > validity.Capacity()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Count ", count, " out of range for validity capacity ",
+                validity.Capacity()));
+    }
+    if (count > Capacity()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Count ", count, " out of range for capacity ", Capacity()));
+    }
+  }
+  if (type.id() == LogicalTypeId::VARCHAR) {
+    // verify the strings themselves - this catches entries a producer left
+    // uninitialized only for actual VARCHAR: BLOB/BIT/VARINT/aggregate states
+    // share the physical type but are not UTF8 ForceVerify: we only get here in
+    // VERIFY_VECTORS mode, which is also run against release builds
+    const auto strings = reinterpret_cast<const string_t*>(data_ptr);
+    for (idx_t i = 0; i < count; i++) {
+      const auto idx = sel.get_index(i);
+      if (validity.RowIsValid(idx)) {
+        strings[idx].ForceVerify();
+      }
+    }
+  }
+}
+
+std::shared_ptr<VectorBuffer> StandardVectorBuffer::SliceInternal(
+  const LogicalType& type, idx_t offset, idx_t end) {
+  D_ASSERT(end <= capacity);
+  return FinishSlice(
+    std::make_shared<StandardVectorBuffer>(data_ptr + type_size * offset,
+                                           count_t(end - offset), type_size),
+    offset);
+}
+
+std::shared_ptr<VectorBuffer> StandardVectorBuffer::ConstantSliceInternal(
+  const LogicalType& type, count_t count) {
+  return FinishConstantSlice(
+    std::make_shared<StandardVectorBuffer>(data_ptr, count, type_size));
+}
+
+std::shared_ptr<VectorBuffer> StandardVectorBuffer::FinishSlice(
+  std::shared_ptr<StandardVectorBuffer> slice, idx_t offset) {
+  slice->validity.Slice(validity, offset, slice->Size());
+  slice->AddAuxiliaryData(
+    std::make_unique<VectorBufferHolder>(shared_from_this()));
+  return slice;
+}
+
+std::shared_ptr<VectorBuffer> StandardVectorBuffer::FinishConstantSlice(
+  std::shared_ptr<StandardVectorBuffer> slice) {
+  slice->validity.Set(0, validity.RowIsValid(0));
+  slice->vector_type = VectorType::CONSTANT_VECTOR;
+  slice->AddAuxiliaryData(
+    std::make_unique<VectorBufferHolder>(shared_from_this()));
+  return slice;
+}
+
+std::shared_ptr<VectorBuffer> StandardVectorBuffer::SliceInternal(
+  const LogicalType& type, const SelectionVector& sel, idx_t count) {
+  if (!sel.IsSet()) {
+    // Incremental selection (rows 0..count-1): produce a flat offset-based
+    // sub-view to avoid creating a DictionaryBuffer with a null selection
+    // vector.
+    return SliceInternal(type, idx_t(0), count);
+  }
+  Vector child_vector(type, shared_from_this());
+  auto entry = std::make_shared<DictionaryEntry>(std::move(child_vector));
+  return std::make_shared<DictionaryBuffer>(sel, count, std::move(entry));
+}
+
+std::shared_ptr<VectorBuffer> StandardVectorBuffer::CreateBuffer(
+  AllocatedData&& new_data, count_t count) const {
+  return std::make_shared<StandardVectorBuffer>(std::move(new_data), count,
+                                                type_size);
+}
+
+void StandardVectorBuffer::ReserveInternal(idx_t new_size) {
+  D_ASSERT(v_size < new_size);
+  auto old_byte_count = Capacity() * type_size;
+  auto target_byte_count = new_size * type_size;
+
+  // We have an upper limit of 128GB for a single vector.
+  if (target_byte_count > DConstants::MAX_VECTOR_SIZE) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG(
+        "Cannot resize vector to ",
+        StringUtil::BytesToHumanReadableString(target_byte_count),
+        ": maximum allowed vector size is ",
+        StringUtil::BytesToHumanReadableString(DConstants::MAX_VECTOR_SIZE)));
+  }
+  // Copy the data buffer to a resized buffer.
+  auto new_data = allocated_data.GetAllocator().Allocate(target_byte_count);
+  memcpy(new_data.get(), data_ptr, old_byte_count);
+
+  // update the buffer structure in-place
+  allocated_data = std::move(new_data);
+  data_ptr = allocated_data.get();
+  capacity = new_size;
+  // resize the validity mask
+  validity.Resize(new_size);
+}
+
+namespace {
+
+struct CopySizeAxis : irs::Axis<idx_t{1}, idx_t{2}, idx_t{4}, idx_t{8},
+                                idx_t{12}, idx_t{16}, idx_t{0}> {
+  static constexpr idx_t Of(idx_t size) noexcept { return size; }
+  static constexpr bool Matches(idx_t size, idx_t key) noexcept {
+    return size == key || key == 0;
+  }
+};
+
+template<typename FROM, typename TO>
+void CopyItems(data_ptr_t target, const_data_ptr_t source, idx_t count,
+               idx_t size, FROM from, TO to) {
+  irs::Resolve<CopySizeAxis>(size, [=]<idx_t kSize> IRS_FORCE_INLINE {
+    const auto item = kSize ? kSize : size;
+    for (idx_t i = 0; i < count; i++) {
+      memcpy(target + to(i) * item, source + from(i, item), item);
+    }
+  });
+}
+
+void CopyFixedSize(data_ptr_t target, const_data_ptr_t source,
+                   const SelectionVector& sel, idx_t source_offset,
+                   idx_t target_offset, idx_t count, idx_t size) {
+  target += target_offset * size;
+  if (!sel.IsSet()) {
+    memcpy(target, source + source_offset * size, count * size);
+    return;
+  }
+  const auto* const rows = sel.data() + source_offset;
+  CopyItems(
+    target, source, count, size,
+    [=](idx_t i, idx_t item) { return rows[i] * item; }, std::identity{});
+}
+
+}  // namespace
+
+std::shared_ptr<VectorBuffer> StandardVectorBuffer::Flatten(
+  const LogicalType& type) const {
+  if (vector_type == VectorType::FLAT_VECTOR) {
+    // already a flat vector - bail
+    return nullptr;
+  }
+  return FlattenSlice(type, *FlatVector::IncrementalSelectionVector(), Size());
+}
+
+std::shared_ptr<VectorBuffer> StandardVectorBuffer::FlattenArrays(
+  const SelectionVector& sel, idx_t count, idx_t array_size) const {
+  const auto value_count = count * array_size;
+  auto new_data = allocated_data.GetAllocator().Allocate(
+    std::max<idx_t>(STANDARD_VECTOR_SIZE, value_count) * type_size);
+  CopyFixedSize(new_data.get(), data_ptr, sel, 0, 0, count,
+                array_size * type_size);
+  return CreateBuffer(std::move(new_data), count_t(value_count));
+}
+
+void StandardVectorBuffer::CopyArrays(const_data_ptr_t source,
+                                      const SelectionVector& source_sel,
+                                      idx_t source_offset, idx_t target_offset,
+                                      idx_t copy_count, idx_t array_size) {
+  CopyFixedSize(data_ptr, source, source_sel, source_offset, target_offset,
+                copy_count, array_size * type_size);
+}
+
+void StandardVectorBuffer::ScatterArrays(const_data_ptr_t source,
+                                         const SelectionVector& source_sel,
+                                         const SelectionVector& target_sel,
+                                         idx_t copy_count, idx_t array_size) {
+  SDB_ASSERT(target_sel.IsSet());
+  const auto* const from = source_sel.data();
+  const auto* const to = target_sel.data();
+  CopyItems(
+    data_ptr, source, copy_count, array_size * type_size,
+    [=](idx_t i, idx_t item) { return (from ? from[i] : i) * item; },
+    [=](idx_t i) { return idx_t{to[i]}; });
+}
+
+void StandardVectorBuffer::CopyLists(const_data_ptr_t source,
+                                     const SelectionVector& starts,
+                                     idx_t copy_count, idx_t array_size) {
+  CopyItems(
+    data_ptr, source, copy_count, array_size * type_size,
+    [from = starts.data(), type_size = type_size](idx_t i, idx_t) {
+      return from[i] * type_size;
+    },
+    std::identity{});
+}
+
+std::shared_ptr<VectorBuffer> StandardVectorBuffer::FlattenSliceInternal(
+  const LogicalType& type, const SelectionVector& sel, idx_t count) const {
+  auto result = FlattenArrays(sel, count, 1);
+  result->GetValidityMask().CopySel(validity, sel, 0, 0, count);
+  return result;
+}
+
+void StandardVectorBuffer::ToUnifiedFormat(UnifiedVectorFormat& format) const {
+  FlatVector::ToUnifiedFormat(*this, data_ptr, validity, format);
+}
+
+void StandardVectorBuffer::CopyInternal(const Vector& source,
+                                        const SelectionVector& source_sel,
+                                        idx_t source_offset,
+                                        idx_t target_offset, idx_t copy_count) {
+  // now copy over the data
+  const_data_ptr_t source_data;
+  if (source.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    source_data = ConstantVector::GetData(source);
+  } else {
+    source_data = FlatVector::GetData(source);
+  }
+
+  CopyArrays(source_data, source_sel, source_offset, target_offset, copy_count,
+             1);
+}
+
+void StandardVectorBuffer::SetValueInternal(const LogicalType& type,
+                                            idx_t index, const Value& val) {
+  if (index >= capacity) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Vector::SetValue index ", index,
+              " is out of range for vector with capacity ", capacity));
+  }
+  validity.Set(index, !val.IsNull());
+  if (val.IsNull()) {
+    return;
+  }
+  irs::Resolve<FixedWidthTypes>(
+    type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      reinterpret_cast<T*>(data_ptr)[index] = val.GetValueUnsafe<T>();
+    });
+}
+
+Value StandardVectorBuffer::GetValue(const LogicalType& type,
+                                     idx_t index) const {
+  if (vector_type == VectorType::CONSTANT_VECTOR) {
+    index = 0;
+  }
+  if (!validity.RowIsValid(index)) {
+    return Value(type);
+  }
+  return irs::ResolveOr<LogicalFixedWidthTypes>(
+    type.id(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      return Value::CreateValue(reinterpret_cast<const T*>(data_ptr)[index]);
+    },
+    [&]() -> Value {
+      switch (type.id()) {
+        case LogicalTypeId::UUID:
+          return Value::UUID(
+            reinterpret_cast<const hugeint_t*>(data_ptr)[index]);
+        case LogicalTypeId::DECIMAL: {
+          auto width = DecimalType::GetWidth(type);
+          auto scale = DecimalType::GetScale(type);
+          return irs::Resolve<DecimalTypes>(
+            type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+              return Value::DECIMAL(reinterpret_cast<const T*>(data_ptr)[index],
+                                    width, scale);
+            });
+        }
+        case LogicalTypeId::ENUM: {
+          return irs::Resolve<EnumTypes>(
+            type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+              return Value::ENUM(reinterpret_cast<const T*>(data_ptr)[index],
+                                 type);
+            });
+        }
+        case LogicalTypeId::POINTER:
+          return Value::POINTER(
+            reinterpret_cast<const uintptr_t*>(data_ptr)[index]);
+        case LogicalTypeId::VARCHAR: {
+          auto str = reinterpret_cast<const string_t*>(data_ptr)[index];
+          return Value(str.AsView());
+        }
+        case LogicalTypeId::BLOB: {
+          auto str = reinterpret_cast<const string_t*>(data_ptr)[index];
+          return Value::BLOB(const_data_ptr_cast(str.GetData()), str.GetSize());
+        }
+        case LogicalTypeId::BIGNUM: {
+          auto str = reinterpret_cast<const bignum_t*>(data_ptr)[index];
+          return Value::BIGNUM(const_data_ptr_cast(str.data.GetData()),
+                               str.data.GetSize());
+        }
+        case LogicalTypeId::GEOMETRY: {
+          auto str = reinterpret_cast<const string_t*>(data_ptr)[index];
+          if (GeoType::HasCRS(type)) {
+            return Value::GEOMETRY(const_data_ptr_cast(str.GetData()),
+                                   str.GetSize(), GeoType::GetCRS(type));
+          }
+          return Value::GEOMETRY(const_data_ptr_cast(str.GetData()),
+                                 str.GetSize());
+        }
+        case LogicalTypeId::BIT: {
+          auto str = reinterpret_cast<const string_t*>(data_ptr)[index];
+          return Value::BIT(const_data_ptr_cast(str.GetData()), str.GetSize());
+        }
+        case LogicalTypeId::SQLNULL:
+          return Value();
+        case LogicalTypeId::TYPE: {
+          auto blob = reinterpret_cast<const string_t*>(data_ptr)[index];
+          return Value::TYPE(blob);
+        }
+        default:
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Unimplemented type for StandardVectorBuffer::GetValue"));
+      }
+    });
+}
+
+void FlatVector::SetData(Vector& vector, data_ptr_t data, count_t count) {
+  VerifyFlatVector(vector);
+  if (vector.GetType().InternalType() == PhysicalType::ARRAY) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("SetData not supported for array"));
+  }
+  if (vector.GetType().InternalType() == PhysicalType::STRUCT) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("SetData not supported for struct"));
+  }
+  // Preserve the validity mask from the old buffer before replacing it.
+  // FIXME: this can maybe be removed in the future - it seems only the Arrow
+  // conversion code relies on this behavior
+  auto old_validity = std::move(vector.BufferMutable().GetValidityMask());
+  if (vector.GetType().InternalType() == PhysicalType::LIST) {
+    auto& current_buffer = downCast<VectorListBuffer>(vector.BufferMutable());
+    vector.SetBuffer(std::make_shared<VectorListBuffer>(
+      data, count, current_buffer.GetChild()));
+  } else if (vector.GetType().InternalType() == PhysicalType::VARCHAR) {
+    vector.SetBuffer(std::make_shared<VectorStringBuffer>(data, count));
+  } else {
+    auto type_size = GetTypeIdSize(vector.GetType().InternalType());
+    vector.SetBuffer(
+      std::make_shared<StandardVectorBuffer>(data, count, type_size));
+  }
+  vector.BufferMutable().GetValidityMask() = std::move(old_validity);
+  // set the size of the new buffer so child->size() works for list parents
+  // using GetChildSize()
+  vector.BufferMutable().SetVectorSize(count);
+}
+
+void FlatVector::SetNull(Vector& vector, idx_t idx, bool is_null) {
+  D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR);
+  vector.BufferMutable().GetValidityMask().Set(idx, !is_null);
+  if (!is_null) {
+    return;
+  }
+
+  auto& type = vector.GetType();
+  auto internal_type = type.InternalType();
+
+  // Set all child entries to NULL.
+  if (internal_type == PhysicalType::STRUCT) {
+    auto& entries = StructVector::GetEntries(vector);
+    for (auto& entry : entries) {
+      FlatVector::SetNull(entry, idx, is_null);
+    }
+    return;
+  }
+
+  // Set all child entries to NULL.
+  if (internal_type == PhysicalType::ARRAY) {
+    auto& child = ArrayVector::GetChildMutable(vector);
+    auto array_size = ArrayType::GetSize(type);
+    SetNulls(child, idx * array_size, (idx + 1) * array_size);
+  }
+}
+
+void FlatVector::SetNulls(Vector& vector, idx_t from, idx_t to) {
+  D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR);
+  vector.BufferMutable().GetValidityMask().SetInvalidRange(from, to);
+  const auto& type = vector.GetType();
+  if (type.InternalType() == PhysicalType::STRUCT) {
+    for (auto& entry : StructVector::GetEntries(vector)) {
+      SetNulls(entry, from, to);
+    }
+  } else if (type.InternalType() == PhysicalType::ARRAY) {
+    const auto array_size = ArrayType::GetSize(type);
+    SetNulls(ArrayVector::GetChildMutable(vector), from * array_size,
+             to * array_size);
+  }
+}
+
+void FlatVector::SetNulls(Vector& vector, const ValidityMask& valid,
+                          idx_t count) {
+  if (valid.CannotHaveNull()) {
+    return;
+  }
+  ValidityMutable(vector).IntersectWith(valid, count);
+  const auto& type = vector.GetType();
+  if (type.InternalType() == PhysicalType::STRUCT) {
+    for (auto& entry : StructVector::GetEntries(vector)) {
+      SetNulls(entry, valid, count);
+    }
+  } else if (type.InternalType() == PhysicalType::ARRAY) {
+    auto& child = ArrayVector::GetChildMutable(vector);
+    const auto array_size = ArrayType::GetSize(type);
+    for (const auto [row, rows, word] : ValidityWords(valid, 0, count)) {
+      irs::ForEachSetBit(~word & ValidityMask::EntryWithValidBits(rows),
+                         [&](uint32_t bit) {
+                           const auto begin = (row + bit) * array_size;
+                           SetNulls(child, begin, begin + array_size);
+                         });
+    }
+  }
+}
+
+void FlatVector::CopyValidity(Vector& target, const Vector& source,
+                              idx_t count) {
+  if (source.GetVectorType() == VectorType::FLAT_VECTOR) {
+    SetValidity(target, Validity(source));
+    return;
+  }
+  auto& result_validity = ValidityMutable(target);
+  if (source.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    if (ConstantVector::IsNull(source)) {
+      result_validity.SetAllInvalid(count);
+    } else {
+      result_validity.Reset(count);
+    }
+    return;
+  }
+  auto validity = source.Validity();
+  if (!validity.CanHaveNull()) {
+    result_validity.Reset(count);
+    return;
+  }
+  result_validity.Combine(source, count);
+}
+
+}  // namespace duckdb

@@ -18,21 +18,23 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/listen.hpp"
+#include "server/network/pg/listen.hpp"
 
 #include <absl/flags/flag.h>
 #include <absl/strings/str_cat.h>
+#include <sys/un.h>
 
 #include <algorithm>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/log.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <string>
 
-#include "network/listen_protocol.hpp"
-#include "network/pg/pg_wire_session.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/network/listen_protocol.hpp"
+#include "server/network/pg/wire_session.hpp"
 
 ABSL_FLAG(uint64_t, pg_max_message_bytes, sdb::network::kDefaultMaxMessageBytes,
           "Maximum size of a single pg-wire message (statement text / bound "
@@ -107,20 +109,25 @@ class PgListener final : public AcceptorBase {
  private:
   void ListenOnUnix(const ListenContext& context, const ListenSpec& spec) {
     const auto& options = PgOptions(spec);
-    std::string path;
-    if (spec.unix_abstract) {
-      path = std::string(1, '\0') + spec.unix_path;
-    } else if (options.unix_port) {
-      path = absl::StrCat(spec.unix_path, "/.s.PGSQL.", *options.unix_port);
-    } else {
-      path = spec.unix_path;
+    std::string path = spec.unix_path;
+    if (options.unix_port) {
+      absl::StrAppend(&path, "/.s.PGSQL.", *options.unix_port);
+    }
+    const auto name = absl::StrCat(spec.unix_abstract ? "@" : "", path);
+    constexpr auto kMaxNameSize = sizeof(sockaddr_un::sun_path) - 1;
+    if (name.size() > kMaxNameSize) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+        ERR_MSG("unix socket path '", name, "' in endpoint '", spec.url,
+                "' is too long (maximum ", kMaxNameSize, " bytes)"));
     }
     _deps.allow_cleartext_without_tls = true;
     _acceptor = std::make_shared<Acceptor<pg::PgWireSession, true>>(
-      context.pool, asio_ns::local::stream_protocol::endpoint{path}, _deps,
-      MakeAcceptorOptions(spec));
-    SDB_INFO(STARTUP, "listening on ", spec.url,
-             " (unix:", spec.unix_abstract ? "@" + spec.unix_path : path, ")");
+      context.pool,
+      asio_ns::local::stream_protocol::endpoint{
+        spec.unix_abstract ? std::string(1, '\0') + path : path},
+      _deps, MakeAcceptorOptions(spec));
+    SDB_INFO(STARTUP, "listening on ", spec.url, " (unix:", name, ")");
   }
 
   void ListenOnTcp(const ListenContext& context, const ListenSpec& spec) {

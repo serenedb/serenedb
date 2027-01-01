@@ -54,11 +54,25 @@ SELECT lpad(s, n, '.'), rpad(s, n, '.') FROM t WHERE id = 7;
 ----
 ..привет	привет..
 
-statement error Insufficient padding in LPAD
+onlyif duckdb
+statement error
 SELECT lpad('abc', 5, '');
+----
+<slt:ignore>Insufficient padding in LPAD<slt:ignore>
 
-statement error Insufficient padding in RPAD
+
+onlyif duckdb
+statement error
 SELECT rpad('abc', 5, '');
+----
+<slt:ignore>Insufficient padding in RPAD<slt:ignore>
+
+
+skipif duckdb
+query
+SELECT lpad('abc', 5, ''), rpad('abc', 5, '');
+----
+abc	abc
 
 query
 SELECT count(*), sum(length(lpad(i::VARCHAR, 6, '0'))) FROM range(100000) r(i) WHERE lpad(i::VARCHAR, 6, '0') = printf('%06d', i);

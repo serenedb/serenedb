@@ -1,0 +1,148 @@
+# Outer rows without a key match nothing, unless the subquery compares null-safe.
+
+statement ok
+CREATE TABLE ank_outer(id INT, k BIGINT, x BIGINT, st TEXT);
+
+
+statement ok
+INSERT INTO ank_outer SELECT i, CASE WHEN i % 10 = 0 THEN NULL ELSE i END, i % 7, CASE WHEN i % 10 = 0 THEN 'new' ELSE 'done' END FROM generate_series(1, 200) g(i);
+
+
+statement ok
+CREATE TABLE ank_inner(k BIGINT, v BIGINT);
+
+
+statement ok
+INSERT INTO ank_inner SELECT CASE WHEN i % 13 = 0 THEN NULL ELSE i END, i % 5 FROM generate_series(1, 5000) g(i) WHERE i % 3 <> 0;
+
+
+statement ok
+CREATE TABLE ank_none(k BIGINT, v BIGINT);
+
+
+statement ok
+INSERT INTO ank_none SELECT i, i % 5 FROM generate_series(1, 5000) g(i) WHERE i % 3 <> 0;
+
+
+query
+SELECT count(*), sum(id) FROM ank_outer o WHERE NOT EXISTS (SELECT 1 FROM ank_inner i WHERE i.k = o.k);
+----
+count	sum
+89	8948
+
+
+query
+SELECT count(*), sum(id) FROM ank_outer o WHERE NOT EXISTS (SELECT 1 FROM ank_none i WHERE i.k = o.k);
+----
+count	sum
+80	8103
+
+
+query
+SELECT count(*), sum(id) FROM ank_outer o WHERE NOT EXISTS (SELECT 1 FROM ank_inner i WHERE i.k IS NOT DISTINCT FROM o.k);
+----
+count	sum
+69	6848
+
+
+query
+SELECT count(*), sum(id) FROM ank_outer o WHERE NOT EXISTS (SELECT 1 FROM ank_none i WHERE i.k IS NOT DISTINCT FROM o.k);
+----
+count	sum
+80	8103
+
+
+query
+SELECT count(*), sum(id) FROM ank_outer o WHERE o.st = 'new' AND NOT EXISTS (SELECT 1 FROM ank_inner i WHERE i.k = o.k);
+----
+count	sum
+20	2100
+
+
+query
+SELECT count(*), sum(id) FROM ank_outer o WHERE o.st = 'new' AND NOT EXISTS (SELECT 1 FROM ank_inner i WHERE i.k = o.k AND i.v > o.x);
+----
+count	sum
+20	2100
+
+
+query
+SELECT count(*), sum(id) FROM ank_outer o WHERE o.st = 'new' AND EXISTS (SELECT 1 FROM ank_inner i WHERE i.k = o.k AND i.v > o.x);
+----
+count	sum
+0	NULL
+
+
+query
+SELECT count(*), sum(id) FROM ank_outer o WHERE o.st = 'new' AND NOT EXISTS (SELECT 1 FROM ank_inner i WHERE i.k IS NOT DISTINCT FROM o.k);
+----
+count	sum
+0	NULL
+
+
+query
+SELECT count(*), sum(id) FROM ank_outer o WHERE o.st = 'new' AND EXISTS (SELECT 1 FROM ank_inner i WHERE i.k IS NOT DISTINCT FROM o.k AND i.v > o.x);
+----
+count	sum
+11	1110
+
+
+query
+SELECT count(*), sum(o.id), count(i.k) FROM ank_inner i RIGHT JOIN ank_outer o ON i.k = o.k WHERE o.st = 'new';
+----
+count	sum	count
+20	2100	0
+
+
+query
+SELECT count(*), sum(o.id), count(i.v) FROM ank_inner i RIGHT JOIN ank_outer o ON i.k = o.k AND i.v = o.x WHERE o.st = 'new';
+----
+count	sum	count
+20	2100	0
+
+
+query
+SELECT count(*), sum(o.id), count(i.v) FROM ank_inner i RIGHT JOIN ank_outer o ON i.k IS NOT DISTINCT FROM o.k AND i.v = o.x WHERE o.st = 'new';
+----
+count	sum	count
+723	77460	717
+
+
+query
+SELECT count(*), sum(o.id), count(i.v) FROM ank_inner i RIGHT JOIN ank_outer o ON i.k IS DISTINCT FROM o.k AND i.v = o.x WHERE o.st = 'new';
+----
+count	sum	count
+8624	924000	8618
+
+
+query
+SELECT count(*) FROM ank_inner i JOIN ank_outer o ON i.v = o.x AND i.k < o.k WHERE o.st = 'new';
+----
+count
+0
+
+
+query
+SELECT count(*), sum(o.id) FROM ank_outer o WHERE o.st = 'new' AND o.k NOT IN (SELECT k FROM ank_none);
+----
+count	sum
+0	NULL
+
+
+query
+SELECT count(*), sum(o.id) FROM ank_outer o WHERE o.st = 'new' AND (o.k IN (SELECT k FROM ank_none)) IS NULL;
+----
+count	sum
+20	2100
+
+
+statement ok
+DROP TABLE ank_outer;
+
+
+statement ok
+DROP TABLE ank_inner;
+
+
+statement ok
+DROP TABLE ank_none;

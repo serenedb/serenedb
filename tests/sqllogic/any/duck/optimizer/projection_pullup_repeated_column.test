@@ -1,0 +1,40 @@
+show-column-names false
+
+# description: The projection of a subquery that repeats a column is removed under a semi join that hides the column of its IN
+
+statement ok
+CREATE TABLE pr_u(id INTEGER);
+
+statement ok
+INSERT INTO pr_u VALUES (1), (2);
+
+statement ok
+CREATE TABLE pr_p(x INTEGER);
+
+statement ok
+INSERT INTO pr_p VALUES (5), (6), (5);
+
+statement ok
+CREATE TABLE pr_s(x INTEGER);
+
+statement ok
+INSERT INTO pr_s VALUES (5);
+
+query
+SELECT * FROM (SELECT x a, x b, x c FROM pr_p) l JOIN (SELECT x d FROM pr_s) r ON a = d
+SEMI JOIN pr_u ON a IN (SELECT x FROM pr_p) WHERE a = 5 OR d = 6
+----
+5	5	5	5
+5	5	5	5
+
+query
+SELECT * FROM (SELECT x a, x b, x c FROM pr_p) l JOIN (SELECT x d FROM pr_p) r ON a = d
+SEMI JOIN pr_u ON a IN (SELECT x FROM pr_p) WHERE a = 6 OR d = 7
+----
+6	6	6	6
+
+query
+SELECT * FROM (SELECT x a, x + 1 b, x c FROM pr_p) l JOIN (SELECT x d, x e, x f FROM pr_p) r ON a = d
+SEMI JOIN pr_u ON a IN (SELECT x FROM pr_p) WHERE a = 6 OR d = 7
+----
+6	7	6	6	6	6

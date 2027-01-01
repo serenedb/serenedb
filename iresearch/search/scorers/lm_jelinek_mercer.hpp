@@ -23,11 +23,11 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/search/scorers/lm_similarity.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
 
-class LMJelinekMercer final : public irs::ScorerBase<LMJelinekMercer, LMStats> {
+class LMJelinekMercer final : public ShareScorer<LMJelinekMercer> {
  public:
   static constexpr std::string_view type_name() noexcept { return "lm_jm"; }
 
@@ -45,7 +45,8 @@ class LMJelinekMercer final : public irs::ScorerBase<LMJelinekMercer, LMStats> {
 
   static std::unique_ptr<LMJelinekMercer> Make(const Options& opts) {
     if (!(opts.lambda > 0.f) || opts.lambda > 1.f) {
-      THROW_SQL_ERROR(ERR_MSG("lm_jelinek_mercer: lambda must be in (0, 1]"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("lm_jelinek_mercer: lambda must be in (0, 1]"));
     }
     return std::make_unique<LMJelinekMercer>(opts.lambda);
   }
@@ -53,29 +54,18 @@ class LMJelinekMercer final : public irs::ScorerBase<LMJelinekMercer, LMStats> {
   explicit LMJelinekMercer(score_t lambda = LAMBDA()) noexcept
     : _lambda{lambda} {}
 
-  void collect(byte_type* stats_buf, const irs::FieldCollector* field,
-               const irs::TermCollector* term, StatsArena& arena) const final;
-
-  IndexFeatures GetIndexFeatures() const noexcept final {
-    return IndexFeatures::Freq | IndexFeatures::Norm;
-  }
-
-  ScoreBoundWriter::ptr PrepareScoreBoundWriter() const final;
-
-  ScoreBoundSource::ptr PrepareScoreBoundSource() const final;
-
-  bool HasScoreBounds() const noexcept final { return true; }
-
-  bool Compatible(const ScorerOptions& persisted) const noexcept final;
+  ScoreBoundType BoundType() const noexcept final { return BoundTypeOf({}); }
 
   ScoreFunction PrepareScorer(const ScoreContext& ctx) const final;
 
   void Explain(const ScoreContext& ctx, const explain::SlotStats* stats,
                explain::Node& out) const final;
 
-  bool equals(const Scorer& other) const noexcept final;
+  std::string ToString() const final {
+    return absl::StrCat("lm_jm(lambda=", _lambda, ")");
+  }
 
-  std::string ToString() const final;
+  Options GetOptions() const noexcept { return {.lambda = _lambda}; }
 
   score_t lambda() const noexcept { return _lambda; }
 

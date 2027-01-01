@@ -23,15 +23,14 @@ COPY integers TO '${__TEST_DIR__}/integers.parquet'
 statement ok
 CREATE TABLE integers_parquet AS FROM '${__TEST_DIR__}/integers.parquet';
 
-# ORDER BY i pins the rows: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query rowsort
-SELECT * FROM integers_parquet ORDER BY i LIMIT 5
+SELECT * FROM integers_parquet LIMIT 5
 ----
 0
 0
 0
 0
-0
+1
 
 query
 SELECT i, COUNT(*) FROM integers_parquet GROUP BY ALL ORDER BY ALL

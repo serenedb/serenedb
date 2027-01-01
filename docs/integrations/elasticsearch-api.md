@@ -181,10 +181,10 @@ A mapped field takes a single JSON value. An array fails with `400 mapper_parsin
 | `text`, `keyword` | strings |
 | `long`, `integer` | numbers and numeric strings such as `"42"`, `"+42"` or `"007"` inside the type's range; a fraction is dropped, so `12.9` becomes `12` |
 | `double`, `float` | numbers and numeric strings |
-| `boolean` | `true`, `false`, `"true"` and `"false"` |
-| `date` | ISO 8601 strings (an offset is converted to UTC) and epoch milliseconds as a JSON number |
+| `boolean` | `true`, `false`, `"true"`, `"false"` and `""`, which is `false` |
+| `date` | ISO 8601 strings (an offset is converted to UTC) and epoch milliseconds, as a number or a string; what a string such as `"2026"`, `"2026-09"` or `"2026-09-02T10"` leaves out is the start of that year, month or hour, and a number of four digits is a year |
 
-`null` leaves the column NULL, and so does an empty string for any type other than `text` and `keyword`.
+`null` leaves the column NULL, and so does an empty string for a numeric or `date` field.
 
 ### Bulk requests
 
@@ -206,7 +206,7 @@ EOF
 
 - An action line is `index` or `create`, followed by its document line. The two behave the same, since every write creates. A `delete` or `update` action fails the request with `400`.
 - A bulk request writes to one index: the one in the URL or, for a bare `/_bulk`, the one named by `_index` in the first action line. Every `_index` in the body must name that index.
-- `_id` is optional. Other action metadata, such as `routing`, is accepted and ignored.
+- `_id` is optional. A number, as in `{"index": {"_id": 7}}`, stands for its text. Other action metadata, such as `routing`, is accepted and ignored.
 - A bulk request is all or nothing. A bad line or an existing ID fails the whole request with an error response, and none of its documents is written. A successful response therefore always has `"errors": false`.
 
 ### Refresh and request bodies
@@ -222,7 +222,9 @@ EOF
 | `GET /<index>/_doc/<id>` | the document under `_source`, with `"found": true`; a missing ID answers `404` with `"found": false` |
 | `HEAD /<index>/_doc/<id>` | `200` if the document exists, `404` if not |
 | `GET /<index>/_source/<id>` | the document alone; a missing ID answers `404` |
-| `POST /<index>/_mget` | the documents for `{"ids": [...]}` or `{"docs": [{"_id": ...}]}`, in request order, each with its own `found`; `GET` works too |
+| `POST /<index>/_mget` | one answer for each entry of `{"ids": [...]}` or `{"docs": [{"_id": ...}]}`, in request order, each with its own `found`; `GET` works too |
+
+An entry of `docs` can name another index with `_index`, and leave out the document with `"_source": false`. `POST /_mget` works without an index in the URL when every entry names one. The answer for an index that doesn't exist has an `error` instead of `found`; the other entries are answered as usual.
 
 `_source` is the document exactly as it was sent. `_version` is always `1` and `_seq_no` always `0`, since a document never changes after it is written.
 
@@ -306,7 +308,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 Any other key fails with `400 illegal_argument_exception`, for example `highlight`, `search_after`, `fields` or `collapse`.
 
-In the URL, `size` and `from` apply unless the body sets them, `explain=true` explains each hit unless the body sets `explain`, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. Every other URL parameter is ignored, `q` and `sort` included: `/articles/_search?q=title:wire` returns every document.
+In the URL, `size` and `from` apply unless the body sets them, `explain=true` explains each hit unless the body sets `explain`, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number, also on the pages of a scroll. Every other URL parameter is ignored, `q` and `sort` included: `/articles/_search?q=title:wire` returns every document.
 
 `_count` accepts only `query` in its body.
 
@@ -324,17 +326,18 @@ In the URL, `size` and `from` apply unless the body sets them, `explain=true` ex
 A `match`, `match_phrase` or `term` on a `text` field is a full-text clause. The rest of this page uses that name.
 
 - A clause names one field. A field that is not in the mapping matches nothing.
-- `match` and `match_phrase` take a string. Use `term` or `range` for numbers.
-- On a `text` or `keyword` field, a number or boolean in `term` or `range` is compared as its JSON text, so `{"term": {"code": 42}}` matches `"42"` and not `"042"`.
-- Malformed numeric values in `term` or `range` fail with `400 parsing_exception` for both `_search` and `_count`.
-- `range` bounds on a `date` field are ISO 8601 strings in UTC, like `"2026-09-02"` or `"2026-09-02T10:30:00Z"`. Epoch milliseconds and date math such as `now-30d` fail with `400`.
+- On a `text` or `keyword` field, a number or boolean is compared as its JSON text, so `{"term": {"code": 42}}` matches `"42"` and not `"042"`.
+- On a numeric field, a quoted number is compared as that number, without rounding: `{"term": {"views": "120.5"}}` matches no `long`, and `{"range": {"views": {"gt": "119.5"}}}` starts at 120.
+- Malformed numeric values fail with `400 parsing_exception` for both `_search` and `_count`.
+- A value for a `date` field is an ISO 8601 string, in UTC unless it has an offset, or epoch milliseconds. Date math such as `now-30d` fails with `400`.
+- As in Elasticsearch, a date stands for all the time it leaves open: `"2026-09-02"` is the whole day and `"2026-09-02T10:30:00Z"` the whole second, while `"2026-09"` and `"2026"` are the first day of the month and of the year. `term` finds every document in it, `gte` starts and `lt` ends at its beginning, and `lte` ends and `gt` starts at its end.
 - Other clause types fail with `400` and `query type [...] is not supported yet`, for example `terms`, `prefix`, `wildcard`, `fuzzy`, `exists`, `ids`, `multi_match`, `query_string` and `nested`. Parameters beyond the ones in the table fail the same way, for example `boost`, `fuzziness`, `slop` and `format`.
 
 ### Bool queries
 
 - `must` and `filter` both require all their clauses, and a full-text clause scores in either of them.
-- `must_not` excludes the documents that match any of its clauses.
-- Without `must` or `filter`, at least one `should` clause has to match, unless `minimum_should_match` is `0`: the `should` clauses are then ignored and every document matches.
+- `must_not` excludes the documents that match any of its clauses. A document without the field doesn't match a clause on it, so it stays.
+- Without `must` or `filter`, at least one `should` clause has to match, even when `minimum_should_match` is `0`.
 - With `must` or `filter`, `should` clauses are ignored: they neither filter nor add to the score. Set `minimum_should_match` to `1` to require one of them.
 - `minimum_should_match` accepts only the integers `0` and `1`.
 - A `should` group cannot mix full-text clauses with other clauses, unless it is ignored.
@@ -391,6 +394,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - Documents without a value sort last in both directions.
 - Each hit carries its `sort` values, with dates as epoch milliseconds.
 - Sorting by a field that is not in the mapping fails with `400 query_shard_exception`. Other sort parameters, such as `missing`, fail with `400`.
+- Documents with the same sort values come in the order the index stores them, and so do all documents of a search without `sort` and full-text clause. The pages of a search with `from` and `size` hold each document once, unless the index changes between two requests: a write or the [compaction](../search/visibility-and-maintenance.md#background-compaction) after it can move documents.
 - `from` and `size` reach at most 10000 hits deep. Use a [scroll](#scroll) to read further.
 
 ### Aggregations
@@ -426,17 +430,17 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 | Type | Parameters | Result |
 |---|---|---|
-| `terms` | `field`, `size` (10 by default, at most 10000) | `buckets` with the largest `doc_count` first; `sum_other_doc_count` counts the rest |
+| `terms` | `field`, `size` (from 1 to 10000, 10 by default) | `buckets` with the largest `doc_count` first; `sum_other_doc_count` counts the rest |
 | `date_histogram` | `field`, `calendar_interval` | `buckets` with `key` in epoch milliseconds and `key_as_string` |
 | `min`, `max` | `field` | `value`, with dates as epoch milliseconds |
-| `avg`, `sum` | `field` | `value` |
+| `avg`, `sum` | `field` | `value`, with dates as epoch milliseconds |
 | `value_count` | `field` | `value`, the number of documents with a value |
 | `cardinality` | `field` | `value`, an approximate number of distinct values |
 
 - `calendar_interval` is one of `minute`, `hour`, `day`, `week`, `month`, `quarter` or `year`, or the short forms `1m`, `1h`, `1d`, `1w`, `1M`, `1q` or `1y`. Weeks start on Monday, and buckets without documents are left out.
 - Aggregations cover the documents the query matches. `"size": 0` returns the aggregations without hits.
 - Sub-aggregations fail with `400`, and so do other aggregation types and parameters, for example `histogram`, `percentiles`, `order`, `missing` and `fixed_interval`.
-- An aggregation on a field that is not in the mapping fails with `400 query_shard_exception`.
+- An aggregation on a field that is not in the mapping, or of a type the aggregation does not take, such as `sum` on a `keyword` field, fails with `400 query_shard_exception`.
 
 ### Scroll
 
@@ -529,10 +533,10 @@ Errors use the Elasticsearch envelope:
 |---|---|---|
 | 400 | `parsing_exception` | the body is not a JSON object, a `term` or `range` number is malformed, or a `_count` body has keys other than `query` |
 | 400 | `illegal_argument_exception` | an unsupported clause, parameter, aggregation or bulk action; an invalid `size`, `from` or document ID |
-| 400 | `mapper_parsing_exception` | an invalid mapping; a document or value that does not parse |
+| 400 | `mapper_parsing_exception` | an invalid mapping; a document or value that does not parse, such as a `range` bound that is not a date |
 | 400 | `invalid_index_name_exception` | an index name outside the naming rules |
 | 400 | `resource_already_exists_exception` | the index already exists |
-| 400 | `query_shard_exception` | a sort or aggregation on a field that is not in the mapping |
+| 400 | `query_shard_exception` | a sort or aggregation on a field that is not in the mapping; an aggregation on a field of a type it does not take |
 | 403 | `security_exception` | the role lacks a [privilege](#privileges) the request needs |
 | 404 | `index_not_found_exception` | the index does not exist |
 | 404 | `resource_not_found_exception` | `_source/<id>` for a missing document |
@@ -540,6 +544,7 @@ Errors use the Elasticsearch envelope:
 | 409 | `version_conflict_engine_exception` | a document with that ID already exists |
 | 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT` |
 | 500 | `exception` | any other failure |
+| 503 | `exception` | the server cannot run the request at the moment, for example because it is out of memory or disk space, or the statement timeout has passed |
 
 A few answers have no envelope:
 

@@ -7,7 +7,7 @@ BASE_REF="${1:-origin/main}"
 git fetch --no-tags origin "${BASE_REF#origin/}" 2>/dev/null || true
 changed="$(git diff --name-only "${BASE_REF}...HEAD")"
 
-DUCKDB_DIRS="arrow autocomplete avro catalog common core_functions duckdb.hpp execution formats function icu json logging main markdown optimizer original parallel parquet parser planner shell storage tpcds tpch transaction"
+SQL_DIRS="iresearch/io iresearch/parallel iresearch/runtime iresearch/types iresearch/utils iresearch/vector server/catalog server/execution server/formats server/function server/optimizer server/parser server/planner server/session server/storage"
 BUNDLED_DIRS="concurrentqueue dbgen dsdgen linenoise parquet tdigest"
 ENGINE_DIRS="abseil-cpp ada brotli fast_float fmt jemalloc jemalloc-cmake llvm-project lz4 postgres-cmake re2 simdjson simdutf snappy zlib-ng zstd $BUNDLED_DIRS"
 
@@ -32,7 +32,7 @@ while IFS= read -r f; do
 		;;
 	esac
 	case "$f" in
-	third_party/croaring | third_party/croaring/* | third_party/cmocka | third_party/cmocka/* | \
+	third_party/croaring | third_party/croaring/* | \
 		third_party/CMakeLists.txt)
 		croaring=true
 		;;
@@ -43,13 +43,14 @@ while IFS= read -r f; do
 		;;
 	esac
 	case "$f" in
-	iresearch/storage/versions/*)
+	iresearch/utils/serializer/version_map.json)
 		continue
 		;;
-	iresearch/*)
-		dir="${f#iresearch/}"
-		[[ " $DUCKDB_DIRS " != *" ${dir%%/*} "* ]] || re2=true sqlsmith=true
-		iresearch=true
+	iresearch/* | server/*)
+		dir="${f#*/}"
+		[[ " $SQL_DIRS " != *" ${f%%/*}/${dir%%/*} "* ]] || sqlsmith=true
+		[[ "$f" != iresearch/* ]] || iresearch=true
+		[[ "$f" != iresearch/utils/icu/* ]] || re2=true
 		continue
 		;;
 	scripts/codegen/*)

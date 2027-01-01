@@ -20,10 +20,10 @@
 
 #include <memory>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/lead/impl.hpp"
 #include "iresearch/search/lead/plan.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/top/family.hpp"
 #include "iresearch/search/top/posting.hpp"
@@ -36,7 +36,7 @@ Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
                               const SegmentView& segment, const Context& ctx,
                               ScoreMergeType) {
   const auto& meta = posting.state.cookie;
-  SDB_ASSERT(posting.state.reader != nullptr);
+  SDB_ASSERT(posting.state.reader);
   const auto& own = *posting.state.reader;
   const auto args = posting.Args(&ctx.fetcher);
   const auto* const doc = irs::detail::DocOf(own);

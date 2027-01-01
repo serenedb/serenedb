@@ -1,0 +1,88 @@
+# A subquery that a view repeats may repeat expressions or subqueries of its own.
+
+statement ok
+CREATE TABLE vrs_a (a INTEGER);
+
+statement ok
+CREATE TABLE vrs_b (b INTEGER);
+
+statement ok
+INSERT INTO vrs_a VALUES (1), (2);
+
+statement ok
+INSERT INTO vrs_b VALUES (2), (1);
+
+statement ok
+CREATE VIEW vrs_order AS
+SELECT (SELECT 1 + b FROM vrs_b ORDER BY 1 + b LIMIT 1) AS x
+FROM vrs_a
+ORDER BY (SELECT 1 + b FROM vrs_b ORDER BY 1 + b LIMIT 1);
+
+statement ok
+CREATE VIEW vrs_type AS
+SELECT DISTINCT (SELECT DATE '2020-01-16' FROM vrs_b ORDER BY DATE '2020-01-16' LIMIT 1) AS x
+FROM vrs_a
+ORDER BY (SELECT DATE '2020-01-16' FROM vrs_b ORDER BY DATE '2020-01-16' LIMIT 1);
+
+statement ok
+CREATE VIEW vrs_group AS
+SELECT (SELECT 1 + b FROM vrs_b GROUP BY 1 + b ORDER BY 1 + b DESC LIMIT 1) AS x, count(*) AS n
+FROM vrs_a
+GROUP BY (SELECT 1 + b FROM vrs_b GROUP BY 1 + b ORDER BY 1 + b DESC LIMIT 1)
+ORDER BY (SELECT 1 + b FROM vrs_b GROUP BY 1 + b ORDER BY 1 + b DESC LIMIT 1);
+
+statement ok
+CREATE VIEW vrs_nested AS
+SELECT (SELECT (SELECT max(b) FROM vrs_b) FROM vrs_a ORDER BY (SELECT max(b) FROM vrs_b) LIMIT 1) AS x
+FROM vrs_a
+ORDER BY (SELECT (SELECT max(b) FROM vrs_b) FROM vrs_a ORDER BY (SELECT max(b) FROM vrs_b) LIMIT 1);
+
+statement ok
+CREATE VIEW vrs_twice AS
+SELECT (SELECT (SELECT 1 + b FROM vrs_b ORDER BY 1 + b LIMIT 1) FROM vrs_a ORDER BY (SELECT 1 + b FROM vrs_b ORDER BY 1 + b LIMIT 1) LIMIT 1) AS x
+FROM vrs_a
+GROUP BY (SELECT (SELECT 1 + b FROM vrs_b ORDER BY 1 + b LIMIT 1) FROM vrs_a ORDER BY (SELECT 1 + b FROM vrs_b ORDER BY 1 + b LIMIT 1) LIMIT 1)
+ORDER BY (SELECT (SELECT 1 + b FROM vrs_b ORDER BY 1 + b LIMIT 1) FROM vrs_a ORDER BY (SELECT 1 + b FROM vrs_b ORDER BY 1 + b LIMIT 1) LIMIT 1);
+
+query
+SELECT 'order' AS view, x::text AS x, NULL::BIGINT AS n FROM vrs_order
+UNION ALL SELECT 'type', x::text, NULL::BIGINT FROM vrs_type
+UNION ALL SELECT 'group', x::text, n FROM vrs_group
+UNION ALL SELECT 'nested', x::text, NULL::BIGINT FROM vrs_nested
+UNION ALL SELECT 'twice', x::text, NULL::BIGINT FROM vrs_twice
+ORDER BY 1, 2;
+----
+view	x	n
+group	3	2
+nested	2	NULL
+nested	2	NULL
+order	2	NULL
+order	2	NULL
+twice	2	NULL
+type	2020-01-16	NULL
+
+statement ok
+ALTER TABLE vrs_b RENAME COLUMN b TO c;
+
+statement ok
+ALTER TABLE vrs_b RENAME TO vrs_c;
+
+query
+SELECT 'order' AS view, x::text AS x, NULL::BIGINT AS n FROM vrs_order
+UNION ALL SELECT 'type', x::text, NULL::BIGINT FROM vrs_type
+UNION ALL SELECT 'group', x::text, n FROM vrs_group
+UNION ALL SELECT 'nested', x::text, NULL::BIGINT FROM vrs_nested
+UNION ALL SELECT 'twice', x::text, NULL::BIGINT FROM vrs_twice
+ORDER BY 1, 2;
+----
+view	x	n
+group	3	2
+nested	2	NULL
+nested	2	NULL
+order	2	NULL
+order	2	NULL
+twice	2	NULL
+type	2020-01-16	NULL
+
+statement ok
+DROP TABLE vrs_a, vrs_c CASCADE;

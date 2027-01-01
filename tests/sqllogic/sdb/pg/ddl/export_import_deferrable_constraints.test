@@ -1,0 +1,65 @@
+control substitution on
+
+# When keys and references are checked is written with the table.
+statement ok
+CREATE TABLE eid_parent (id INT PRIMARY KEY, a INT UNIQUE DEFERRABLE, b INT UNIQUE DEFERRED, c INT UNIQUE IMMEDIATE, d INT, e INT, UNIQUE (d, e) DEFERRABLE INITIALLY DEFERRED);
+
+statement ok
+CREATE TABLE eid_child (x INT CONSTRAINT eid_x REFERENCES eid_parent DEFERRABLE INITIALLY DEFERRED, y INT CONSTRAINT eid_y REFERENCES eid_parent DEFERRABLE, z INT CONSTRAINT eid_z REFERENCES eid_parent NOT DEFERRABLE);
+
+statement ok
+INSERT INTO eid_parent VALUES (1, 1, 1, 1, 1, 1);
+
+statement ok
+INSERT INTO eid_child VALUES (1, 1, 1);
+
+query
+SELECT table_name, sql FROM sdb_tables() WHERE database_name = current_database() AND table_name LIKE 'eid_%' ORDER BY 1;
+----
+table_name	sql
+eid_child	CREATE TABLE public.eid_child(x INTEGER, y INTEGER, z INTEGER, CONSTRAINT eid_x FOREIGN KEY (x) REFERENCES public.eid_parent(id) DEFERRABLE INITIALLY DEFERRED, CONSTRAINT eid_y FOREIGN KEY (y) REFERENCES public.eid_parent(id) DEFERRABLE, CONSTRAINT eid_z FOREIGN KEY (z) REFERENCES public.eid_parent(id));
+eid_parent	CREATE TABLE public.eid_parent(id INTEGER PRIMARY KEY, a INTEGER UNIQUE DEFERRABLE, b INTEGER UNIQUE DEFERRED, c INTEGER UNIQUE IMMEDIATE, d INTEGER, e INTEGER, UNIQUE(d, e) DEFERRED);
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eid' (FORMAT csv);
+
+statement ok
+DROP TABLE eid_child, eid_parent;
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eid';
+
+query
+SELECT constraint_name, constraint_check_mode FROM sdb_constraints() WHERE database_name = current_database() AND table_name LIKE 'eid_%' AND constraint_type <> 'NOT NULL' ORDER BY 1;
+----
+constraint_name	constraint_check_mode
+eid_parent_a_key	DEFERRABLE
+eid_parent_b_key	DEFERRED
+eid_parent_c_key	IMMEDIATE
+eid_parent_d_e_key	DEFERRED
+eid_parent_pkey	DEFAULT
+eid_x	DEFERRED
+eid_y	DEFERRABLE
+eid_z	DEFAULT
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO eid_child (x) VALUES (2);
+
+statement ok
+INSERT INTO eid_parent VALUES (2);
+
+statement ok
+COMMIT;
+
+# A table made from a query has no constraints
+statement ok
+CREATE TABLE eid_copy AS SELECT * FROM eid_child;
+
+query
+SELECT count(*) AS constraints FROM pg_constraint WHERE conrelid = 'eid_copy'::regclass;
+----
+constraints
+0

@@ -20,10 +20,9 @@
 
 #pragma once
 
-#include <iresearch/common/enums/compression_type.hpp>
-#include <iresearch/common/types.hpp>
-
 #include "iresearch/formats/column/codecs/compression_function.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/compression/type.hpp"
 
 namespace irs::codecs {
 

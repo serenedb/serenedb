@@ -27,8 +27,8 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 
 namespace {
 

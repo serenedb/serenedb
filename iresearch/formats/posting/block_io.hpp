@@ -23,17 +23,18 @@
 #include <roaring/bitset_util.h>
 
 #include <cstring>
-#include <iresearch/common/serializer/write_stream.hpp>
 #include <string_view>
 
 #include "iresearch/formats/posting/block_codec.hpp"
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/system_compiler.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
 
 namespace irs::block_io {
 
@@ -254,7 +255,7 @@ IRS_FORCE_INLINE inline FillLeaf FillAt(uint32_t len, const byte_type* begin,
     const doc_id_t last = prev + len;
     return {nullptr, 0, last, FillLeaf::Kind::Run};
   }
-  if (holes != nullptr && HoleToken(token)) {
+  if (holes && HoleToken(token)) {
     auto* const bitset = holes;
     const uint32_t offset = prev + 1 - block_codec::BitsetBase(prev);
     if (const auto span = HolesToBitset(begin, len, offset, bitset);

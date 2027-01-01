@@ -22,23 +22,23 @@
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/parser/expression/function_expression.hpp>
-#include <iresearch/parser/expression/window_expression.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
-#include <iresearch/planner/routine_body.hpp>
-#include <iresearch/utils/dispatch.hpp>
-#include <iresearch/utils/down_cast.hpp>
 #include <span>
 #include <string_view>
 #include <thread>
 #include <vector>
 
-#include "catalog/builtin.hpp"
-#include "catalog/builtin_text.hpp"
-#include "catalog/definition.hpp"
-#include "catalog/kind.hpp"
-#include "catalog/object.hpp"
-#include "catalog/tree.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/builtin.hpp"
+#include "server/catalog/builtin_text.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/definition/tree.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/types/oids.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/window.hpp"
+#include "server/planner/routine_body.hpp"
 
 namespace sdb::catalog {
 namespace {

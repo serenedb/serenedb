@@ -21,30 +21,59 @@
 #include "iresearch/formats/ivf/centroids.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/random/distributions.h>
 #include <absl/random/internal/pcg_engine.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstring>
 #include <deque>
 #include <functional>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <utility>
 
-#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
-#include "iresearch/formats/ivf/ivf_reader.hpp"
+#include "iresearch/formats/ivf/reader.hpp"
+#include "iresearch/formats/ivf/reservoir.hpp"
+#include "iresearch/formats/segment_file.hpp"
+#include "iresearch/formats/vector_batches.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/shuffle.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/blas.hpp"
+#include "iresearch/utils/math/shuffle.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
 
 namespace irs {
 namespace {
+
+constexpr size_t kTileQueries = 4;
+constexpr size_t kTileWork = size_t{1} << 16;
+
+void SquaredNorms(std::span<const float> rows, size_t d,
+                  std::vector<float>& out) {
+  out.resize(rows.size() / d);
+  NormsL2Sqr(rows.data(), out.size(), d, out.data());
+}
+
+template<VectorMetric Metric>
+float FromDot(float dot, float query_norm, float centroid_norm) {
+  if constexpr (Metric == VectorMetric::L2Sqr) {
+    return -(query_norm + centroid_norm - 2.f * dot);
+  } else if constexpr (Metric == VectorMetric::InnerProduct) {
+    return dot;
+  } else {
+    static_assert(Metric == VectorMetric::Cosine);
+    const auto denominator = std::sqrt(static_cast<double>(query_norm) *
+                                       static_cast<double>(centroid_norm));
+    if (denominator == 0) {
+      return 0;
+    }
+    const auto similarity = static_cast<float>(dot / denominator);
+    return std::max(-1.f, std::min(similarity, 1.f));
+  }
+}
 
 constexpr size_t kTrainSeed = 42;
 constexpr uint64_t kSampleSegmentOversample = 4;
@@ -86,74 +115,44 @@ struct LayerLayout {
   }
 };
 
-std::vector<float> GatherTrainingSample(const ColumnReader& vector_column,
-                                        uint64_t rows, uint32_t d,
-                                        ReadContext& ctx, uint64_t n_train,
-                                        uint32_t seed) {
-  std::vector<float> sample(static_cast<size_t>(n_train) * d);
-  absl::random_internal::pcg32_oneseq_engine rng{seed};
-  uint64_t seen = 0;
-  const auto reservoir_sink = [&](uint64_t /*first*/, duckdb::idx_t n,
-                                  const float* data,
-                                  const duckdb::ValidityMask& mask) {
+ScratchVector<float> GatherTrainingSample(const ColumnReader& vector_column,
+                                          uint64_t rows, uint32_t d,
+                                          ReadContext& ctx, uint64_t n_train,
+                                          uint32_t seed) {
+  VectorReservoir reservoir{n_train, d, seed};
+  reservoir.Reserve(n_train);
+  const auto keep = [&](uint64_t /*first*/, duckdb::idx_t n, const float* data,
+                        const duckdb::ValidityMask& mask) {
     for (duckdb::idx_t k = 0; k < n; ++k) {
       if (!mask.RowIsValid(k)) {
         continue;
       }
-      const float* v = data + static_cast<size_t>(k) * d;
-      if (seen < n_train) {
-        std::memcpy(sample.data() + seen * d, v, d * sizeof(float));
-      } else {
-        const uint64_t j = absl::Uniform<uint64_t>(rng, 0, seen + 1);
-        if (j < n_train) {
-          std::memcpy(sample.data() + j * d, v, d * sizeof(float));
-        }
+      if (float* slot = reservoir.Next()) {
+        std::copy_n(data + static_cast<size_t>(k) * d, d, slot);
       }
-      ++seen;
     }
+    return true;
   };
 
   const auto* child = vector_column.Child();
   SDB_ASSERT(child);
   const size_t n_seg = child->DataBlocks().size();
+  VectorBatches batches{vector_column, ctx};
   if (n_seg <= 1 || n_train * kSampleSegmentOversample >= rows) {
-    StreamRowBatches(vector_column, rows, ctx, reservoir_sink);
+    batches.Read(0, rows, keep);
   } else {
     std::vector<size_t> order(n_seg);
     absl::c_iota(order, size_t{0});
     absl::random_internal::pcg32_oneseq_engine seg_rng{seed};
     Shuffle<size_t>(order, seg_rng);
 
-    ColumnReader::VectorScratch scratch{vector_column.Type()};
-    auto scan = vector_column.InitScan(ctx);
-    for (size_t i = 0; i < n_seg && seen < n_train; ++i) {
+    for (size_t i = 0; i < n_seg && reservoir.Seen() < n_train; ++i) {
       const uint64_t w_begin = child->DataBlockFirstRow(order[i]);
       const uint64_t w_end = child->DataBlockFirstRow(order[i] + 1);
-      const uint64_t r_lo = (w_begin + d - 1) / d;
-      const uint64_t r_hi = w_end / d;
-      if (r_lo >= r_hi) {
-        continue;
-      }
-      if (r_lo < vector_column.GatherCursor(scan)) {
-        scan = vector_column.InitScan(ctx);
-      }
-      if (const uint64_t cur = vector_column.GatherCursor(scan); r_lo > cur) {
-        vector_column.Skip(scan, static_cast<duckdb::idx_t>(r_lo - cur));
-      }
-      for (uint64_t off = r_lo; off < r_hi;) {
-        const auto n = static_cast<duckdb::idx_t>(
-          std::min<uint64_t>(STANDARD_VECTOR_SIZE, r_hi - off));
-        auto& out = scratch.Reset();
-        vector_column.Scan(scan, out, n);
-        reservoir_sink(off, n,
-                       duckdb::FlatVector::GetData<float>(
-                         duckdb::ArrayVector::GetChildMutable(out)),
-                       duckdb::FlatVector::Validity(out));
-        off += n;
-      }
+      batches.Read((w_begin + d - 1) / d, w_end / d, keep);
     }
   }
-  sample.resize(std::min<uint64_t>(seen, n_train) * d);
+  auto sample = reservoir.Take();
   KeepTrainableRows(sample, d);
   return sample;
 }
@@ -451,7 +450,11 @@ const CentroidsNode& CentroidsTree::Root() const {
         in.Seek(_meta.offset);
         auto nodes = CentroidsNode::Deserialize(in, _meta.level, _meta.d, {0},
                                                 {layout.n_total});
-        return std::move(nodes.front());
+        auto& root = nodes.front();
+        if (_meta.metric != VectorMetric::L1 && _meta.d != 0) {
+          SquaredNorms(root.centroids, _meta.d, root.norms);
+        }
+        return std::move(root);
       });
   });
 }
@@ -461,49 +464,183 @@ void CentroidsTree::Search(std::span<const float> query,
                            std::vector<uint32_t>& out_ids,
                            std::vector<float>* out_centroids,
                            uint32_t beam) const {
+  BatchRoutes routes;
+  SearchBatch(query, in, nprobe, beam, routes);
+  out_ids.reserve(out_ids.size() + routes.probes.size());
+  if (out_centroids) {
+    out_centroids->reserve(out_centroids->size() +
+                           routes.probes.size() * _meta.d);
+  }
+  for (const auto& probe : routes.probes) {
+    out_ids.push_back(probe.cluster);
+    if (out_centroids && probe.centroid) {
+      out_centroids->insert(out_centroids->end(), probe.centroid,
+                            probe.centroid + _meta.d);
+    }
+  }
+}
+
+void CentroidsTree::SearchBatch(std::span<const float> queries,
+                                duckdb::InputFileReader& in, uint32_t nprobe,
+                                uint32_t beam, BatchRoutes& out) const {
   SDB_ASSERT(in.File().get() == &_file);
   const auto& root = Root();
+  const auto d = _meta.d;
+  const auto count = static_cast<uint32_t>(queries.size() / d);
+  out.probes.clear();
+  out.layers.clear();
   if (root.size == 0) {
-    out_ids.push_back(0);
+    out.probes.reserve(count);
+    for (uint32_t q = 0; q < count; ++q) {
+      out.probes.push_back(
+        {.cluster = 0, .query = q, .score = 0.f, .centroid = nullptr});
+    }
     return;
   }
   const auto width = beam != 0 ? beam : nprobe;
   if (root.level > 0) {
     in.Seek(_meta.offset + _meta.size);
   }
-  const CentroidsNodeView root_view{
+  struct Scored {
+    float dist;
+    size_t start;
+    size_t count;
+  };
+  struct Selected {
+    size_t start;
+    size_t count;
+    uint32_t query;
+  };
+  std::vector<CentroidsNodeView> nodes{CentroidsNodeView{
     .centroids = std::span<const float>{root.centroids},
     .child_offsets = std::span<const size_t>{root.child_offsets},
     .base = 0,
-    .size = root.size};
-  std::vector<LayerBuffers> layers;
-  std::vector<CentroidsNode::Candidate> leaves;
-  Resolve(_meta.metric, [&]<VectorMetric Metric>() {
-    CentroidsNode::Search<Metric>(query, in, width, root.level,
-                                  std::span{&root_view, 1}, 0, root.size,
-                                  layers, leaves);
-    const auto k = std::min<size_t>(nprobe, leaves.size());
-    const auto by_dist_desc = [](const CentroidsNode::Candidate& l,
-                                 const CentroidsNode::Candidate& r) {
-      return l.dist > r.dist;
-    };
-    ordering::Select(leaves.data(), leaves.size(), k, by_dist_desc);
-    const auto best = std::span{leaves}.first(k);
-    ordering::UnstableSort(best, by_dist_desc);
-    out_ids.reserve(out_ids.size() + k);
-    if (out_centroids) {
-      out_centroids->reserve(out_centroids->size() + k * _meta.d);
-    }
-    for (const auto& each : best) {
-      out_ids.emplace_back(static_cast<uint32_t>(each.id));
-      if (out_centroids) {
-        out_centroids->append_range(each.centroid);
+    .size = root.size}};
+  std::vector<std::vector<uint32_t>> node_queries(1);
+  node_queries[0].resize(count);
+  absl::c_iota(node_queries[0], 0);
+  std::vector<std::vector<CentroidsNode::Candidate>> leaves(count);
+  std::vector<std::vector<Scored>> scored(count);
+  std::vector<Selected> selected;
+  size_t layer_base = 0;
+  size_t layer_total = root.size;
+  const auto by_dist_desc = [](const auto& l, const auto& r) {
+    return l.dist > r.dist;
+  };
+  std::vector<float> query_norms;
+  std::vector<float> gathered;
+  std::vector<float> centroid_norms;
+  std::vector<float> dots;
+  if (_meta.metric != VectorMetric::L1 && count >= kTileQueries) {
+    SquaredNorms(queries, d, query_norms);
+  }
+  Resolve(_meta.metric, [&]<VectorMetric Metric> {
+    for (size_t level = root.level;; --level) {
+      for (size_t n = 0; n < nodes.size(); ++n) {
+        const auto& node = nodes[n];
+        const auto& own = node_queries[n];
+        bool tile = false;
+        const float* norms = nullptr;
+        if constexpr (Metric != VectorMetric::L1) {
+          tile = own.size() >= kTileQueries &&
+                 own.size() * node.size * d >= kTileWork;
+          if (tile) {
+            const float* tile_queries = queries.data();
+            if (own.size() != count) {
+              gathered.resize(own.size() * size_t{d});
+              for (size_t j = 0; j < own.size(); ++j) {
+                std::copy_n(queries.data() + size_t{own[j]} * d, d,
+                            gathered.data() + j * d);
+              }
+              tile_queries = gathered.data();
+            }
+            if (level == root.level) {
+              norms = root.norms.data();
+            } else {
+              SquaredNorms(node.centroids, d, centroid_norms);
+              norms = centroid_norms.data();
+            }
+            dots.resize(own.size() * node.size);
+            Gemm("T", "N", node.size, own.size(), d, 1.f, node.centroids.data(),
+                 d, tile_queries, d, 0.f, dots.data(), node.size);
+          }
+        }
+        for (size_t j = 0; j < own.size(); ++j) {
+          const auto q = own[j];
+          const float* query = queries.data() + size_t{q} * d;
+          for (size_t i = 0; i < node.size; ++i) {
+            const auto centroid = node.centroids.subspan(i * d, d);
+            float dist;
+            if constexpr (Metric != VectorMetric::L1) {
+              dist = tile ? FromDot<Metric>(dots[j * node.size + i],
+                                            query_norms[q], norms[i])
+                          : ComputeDistance<Metric>(query, centroid.data(), d);
+            } else {
+              dist = ComputeDistance<Metric>(query, centroid.data(), d);
+            }
+            const bool is_leaf =
+              level == 0 || node.child_offsets[i + 1] == node.child_offsets[i];
+            if (is_leaf) {
+              leaves[q].emplace_back(dist, layer_base + node.base + i,
+                                     centroid);
+            } else {
+              scored[q].push_back(
+                {dist, node.child_offsets[i],
+                 node.child_offsets[i + 1] - node.child_offsets[i]});
+            }
+          }
+        }
       }
+      selected.clear();
+      for (uint32_t q = 0; q < count; ++q) {
+        auto& own = scored[q];
+        const auto k = std::min<size_t>(width, own.size());
+        ordering::Select(own.data(), own.size(), k, by_dist_desc);
+        for (size_t i = 0; i < k; ++i) {
+          selected.push_back({own[i].start, own[i].count, q});
+        }
+        own.clear();
+      }
+      if (level == 0 || selected.empty()) {
+        break;
+      }
+      absl::c_sort(selected, [](const Selected& l, const Selected& r) {
+        return std::tie(l.start, l.query) < std::tie(r.start, r.query);
+      });
+      std::vector<size_t> starts;
+      std::vector<size_t> sizes;
+      node_queries.clear();
+      for (const auto& s : selected) {
+        if (starts.empty() || starts.back() != s.start) {
+          starts.push_back(s.start);
+          sizes.push_back(s.count);
+          node_queries.emplace_back();
+        }
+        node_queries.back().push_back(s.query);
+      }
+      size_t n_total = 0;
+      nodes = CentroidsNode::ReadLayer(in, level - 1, d, starts, sizes,
+                                       out.layers.emplace_back(), n_total);
+      layer_base += layer_total;
+      layer_total = n_total;
     }
   });
+  for (uint32_t q = 0; q < count; ++q) {
+    auto& own = leaves[q];
+    const auto k = std::min<size_t>(nprobe, own.size());
+    ordering::Select(own.data(), own.size(), k, by_dist_desc);
+    const auto best = std::span{own}.first(k);
+    ordering::UnstableSort(best, by_dist_desc);
+    for (const auto& each : best) {
+      out.probes.push_back({.cluster = static_cast<uint32_t>(each.id),
+                            .query = q,
+                            .score = each.dist,
+                            .centroid = each.centroid.data()});
+    }
+  }
 }
 
-void CentroidsBuilder::BuildTree(std::vector<float> sample, size_t leaf_size,
+void CentroidsBuilder::BuildTree(std::span<float> sample, size_t leaf_size,
                                  size_t max_fanout) {
   BuildSettings settings{
     .posting_size = std::max<size_t>(1, leaf_size),
@@ -524,7 +661,7 @@ void CentroidsBuilder::BuildTree(std::vector<float> sample, size_t leaf_size,
   }
 }
 
-CentroidsBuilder CentroidsBuilder::BuildFromSample(std::vector<float> sample,
+CentroidsBuilder CentroidsBuilder::BuildFromSample(std::span<float> sample,
                                                    uint32_t d,
                                                    VectorMetric metric,
                                                    size_t leaf_size,
@@ -532,7 +669,7 @@ CentroidsBuilder CentroidsBuilder::BuildFromSample(std::vector<float> sample,
   CentroidsBuilder builder;
   builder._metric = metric;
   builder._d = d;
-  builder.BuildTree(std::move(sample), leaf_size,
+  builder.BuildTree(sample, leaf_size,
                     max_fanout != 0 ? max_fanout : kMaxFanout);
   return builder;
 }
@@ -558,14 +695,14 @@ CentroidsBuilder CentroidsBuilder::Create(const ColumnReader& vector_column,
           1, static_cast<size_t>(static_cast<double>(sample_size) / rows * t));
   auto sample =
     GatherTrainingSample(vector_column, rows, d, ctx, sample_size, kTrainSeed);
-  return BuildFromSample(std::move(sample), d, metric, tau, params.max_fanout);
+  return BuildFromSample(sample, d, metric, tau, params.max_fanout);
 }
 
 CentroidsBuilder CentroidsBuilder::CreateFromSample(
   std::vector<float> sample, uint32_t d, VectorMetric metric,
   const CentroidsBuildParams& params) {
   SDB_ASSERT(params.posting_size > 0);
-  return BuildFromSample(std::move(sample), d, metric, params.posting_size,
+  return BuildFromSample(sample, d, metric, params.posting_size,
                          params.max_fanout);
 }
 

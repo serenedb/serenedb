@@ -28,7 +28,7 @@ statement ok
 CREATE TABLE t(
 	generated_col AS (i + 1),
 	i BIGINT
-);
+) WITH (compaction_interval = 0);
 
 statement ok
 INSERT INTO t SELECT 0 i UNION ALL SELECT i FROM repeat(3, 2047) t1(i)
@@ -57,7 +57,7 @@ statement ok
 USE tmp
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

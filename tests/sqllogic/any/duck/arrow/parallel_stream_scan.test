@@ -23,10 +23,10 @@ statement ok
 CREATE TABLE t AS FROM read_arrow('${__TEST_DIR__}/claims.arrows');
 
 statement ok
-CREATE TABLE z AS SELECT *, row_number() OVER () - 1 AS scan_pos FROM read_arrow('${__TEST_DIR__}/claims_zstd.arrows');
+CREATE TABLE z AS FROM read_arrow('${__TEST_DIR__}/claims_zstd.arrows');
 
 query
-SELECT count(*) AS count, count(*) FILTER (WHERE i != scan_pos) AS count, sum(i) AS sum, max(s) AS max FROM z;
+SELECT count(*) AS count, count(*) FILTER (WHERE i != rowid) AS count, sum(i) AS sum, max(s) AS max FROM z;
 ----
 count	count	sum	max
 300000	0	44999850000	fffffe98d0963d27015c198262d97221

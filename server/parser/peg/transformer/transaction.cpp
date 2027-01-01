@@ -1,0 +1,86 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/parser/statement/transaction.hpp"
+
+#include "server/parser/info/transaction.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+
+namespace duckdb {
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformBeginTransaction(
+  PEGTransformer&, const bool&, const std::optional<TransactionInfo>& modes) {
+  auto info = modes.value_or(TransactionInfo{});
+  info.type = TransactionType::BEGIN_TRANSACTION;
+  return std::make_unique<TransactionStatement>(info);
+}
+
+bool PEGTransformerFactory::TransformChainClause(PEGTransformer&,
+                                                 const bool& no_chain) {
+  return !no_chain;
+}
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommitTransaction(
+  PEGTransformer&, const bool&, const std::optional<bool>& chain) {
+  return std::make_unique<TransactionStatement>(TransactionInfo{
+    .type = TransactionType::COMMIT, .chain = chain.value_or(false)});
+}
+
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformRollbackTransaction(
+  PEGTransformer&, const bool&, const std::optional<bool>& chain) {
+  return std::make_unique<TransactionStatement>(TransactionInfo{
+    .type = TransactionType::ROLLBACK, .chain = chain.value_or(false)});
+}
+
+TransactionInfo PEGTransformerFactory::TransformTransactionModes(
+  PEGTransformer&, const TransactionInfo& first,
+  const std::optional<std::vector<TransactionInfo>>& others) {
+  auto modes = first;
+  if (!others) {
+    return modes;
+  }
+  for (const auto& mode : *others) {
+    if (mode.isolation_level !=
+        TransactionIsolationLevel::TRANSACTION_DEFAULT_ISOLATION) {
+      modes.isolation_level = mode.isolation_level;
+    }
+    if (mode.modifier !=
+        TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER) {
+      modes.modifier = mode.modifier;
+    }
+    if (mode.deferrable) {
+      modes.deferrable = mode.deferrable;
+    }
+  }
+  return modes;
+}
+
+TransactionInfo PEGTransformerFactory::TransformNextTransactionMode(
+  PEGTransformer&, const bool&, const TransactionInfo& mode) {
+  return mode;
+}
+
+TransactionInfo PEGTransformerFactory::TransformIsolationLevelClause(
+  PEGTransformer&, const TransactionIsolationLevel& isolation_level) {
+  return {.isolation_level = isolation_level};
+}
+
+}  // namespace duckdb

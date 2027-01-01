@@ -21,15 +21,18 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/memory_mapped_file.hpp>
 #include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 
 namespace tests {
 
@@ -84,11 +87,11 @@ class HookFileSystem : public duckdb::FileSystem {
   duckdb::FileExistence TryFileExists(
     const std::string& filename,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr,
-    duckdb::optional_ptr<duckdb::ErrorData> error = nullptr) override;
+    duckdb::optional_ptr<irs::pg::SqlErrorData> error = nullptr) override;
   duckdb::FileExistence TryDirectoryExists(
     const std::string& directory,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr,
-    duckdb::optional_ptr<duckdb::ErrorData> error = nullptr) override;
+    duckdb::optional_ptr<irs::pg::SqlErrorData> error = nullptr) override;
   void CreateDirectory(
     const std::string& directory,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
@@ -96,7 +99,7 @@ class HookFileSystem : public duckdb::FileSystem {
     const std::string& directory,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
   bool ListFiles(const std::string& directory,
-                 const std::function<void(const std::string&, bool)>& callback,
+                 absl::FunctionRef<void(const std::string&, bool)> callback,
                  duckdb::FileOpener* opener = nullptr) override;
   void MoveFile(
     const std::string& source, const std::string& target,
@@ -109,9 +112,6 @@ class HookFileSystem : public duckdb::FileSystem {
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
   void SyncDirectory(
     const std::string& directory,
-    duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
-  void SyncFiles(
-    std::span<const std::string> paths,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
 
   std::string GetName() const override { return "HookFileSystem"; }

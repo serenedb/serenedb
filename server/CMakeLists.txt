@@ -1,52 +1,64 @@
-add_subdirectory(utils)
-
 add_library(sereneserver STATIC)
-
 target_link_libraries(
     sereneserver
-    PUBLIC
-        boost_boost
-        iresearch
-        s2 # needed for some includes in geo analyzers
-        serene
-        llhttp
-        duckdb_static
-        ZLIB::ZLIB
-        zstd::zstd
-        lz4_static
-        brotlienc
-        brotlidec
-        snappy
+    PUBLIC iresearch llhttp
+    PRIVATE
+        _libxml2
+        absl::demangle_internal
+        geographiclib
+        libcmark-gfm-extensions_static
+        libcmark-gfm_static
+        unwind-headers
+)
+sdb_precompile_headers(
+    sereneserver
+    PRIVATE
+        <server/function/builtin/loader.hpp>
+        <server/planner/binder.hpp>
+        <server/planner/expression/function.hpp>
+        <server/session/connection_context.hpp>
 )
 
-target_include_directories(
-    sereneserver
-    PUBLIC
-        ${CMAKE_SOURCE_DIR}/server
-        ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake/server
-)
+include(Codegen)
+sdb_server_codegen()
 
 add_subdirectory(app)
-add_subdirectory(backup)
 add_subdirectory(catalog)
-add_subdirectory(connector)
-add_subdirectory(docs)
-add_subdirectory(jobs)
+add_subdirectory(execution)
+add_subdirectory(formats)
+add_subdirectory(function)
 add_subdirectory(network)
-add_subdirectory(otel)
-add_subdirectory(pg)
-add_subdirectory(query)
+add_subdirectory(optimizer)
+add_subdirectory(parser)
+add_subdirectory(planner)
+add_subdirectory(remote)
 add_subdirectory(replication)
+add_subdirectory(session)
+add_subdirectory(shell)
 add_subdirectory(storage)
-add_subdirectory(search)
+
+sdb_unity_sources(
+    sereneserver
+    table_filters
+    function/scalar/tablefilter/bloom.cpp
+    function/scalar/tablefilter/dynamic.cpp
+    function/scalar/tablefilter/filters.cpp
+    function/scalar/tablefilter/optional.cpp
+    function/scalar/tablefilter/prefix_range.cpp
+    function/scalar/tablefilter/selectivity_optional.cpp
+    planner/filter/compile_zonemap.cpp
+    planner/filter/expression_filter.cpp
+    planner/filter/set.cpp
+    planner/filter/state.cpp
+)
 
 add_executable(
     serenedb
-    app/main.cpp
-    app/cli.cpp
     app/command.cpp
-    app/docs_builder.cpp
+    app/docs/builder/command.cpp
+    app/main.cpp
     app/server.cpp
+    app/shell_commands.cpp
 )
 target_compile_definitions(
     serenedb
@@ -55,8 +67,9 @@ target_compile_definitions(
 )
 target_link_libraries(
     serenedb
-    PRIVATE serene_docs_shell serene_docs_builder serene_listeners
+    PRIVATE sereneserver serene_docs_builder serene_listeners
 )
+sdb_precompile_headers(serenedb REUSE_FROM sereneserver)
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb PRIVATE serene_docs_index)
     sdb_build_docs_index(serenedb)

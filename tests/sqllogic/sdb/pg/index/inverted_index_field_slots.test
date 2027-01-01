@@ -306,14 +306,12 @@ query
 SELECT id FROM slot_lists_idx WHERE NOT ('a' = ANY(tags)) ORDER BY id;
 ----
 id
-2
 3
 
 query
 SELECT id FROM slot_lists WHERE NOT ('a' = ANY(tags)) ORDER BY id;
 ----
 id
-2
 3
 
 statement ok

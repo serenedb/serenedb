@@ -22,11 +22,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <iresearch/utils/application_exit.hpp>
 #include <iterator>
 #include <string_view>
 #include <type_traits>
 #include <utility>
+
+#include "iresearch/utils/system/application_exit.hpp"
 
 #if !defined(_WIN32)
 #include <dlfcn.h>  // for RTLD_NEXT
@@ -39,25 +40,21 @@
 #include <cerrno>
 #include <ctime>
 #include <filesystem>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/buffer/memory_budget.hpp>
-#include <iresearch/utils/attributes.hpp>
-#include <iresearch/utils/command.hpp>
-#include <iresearch/utils/containers/bitset.hpp>
-#include <iresearch/utils/log.hpp>
 #include <limits>
 #include <vector>
 
-#include "app/embedded.hpp"
-#include "gtest_command.hpp"
-#include "index/doc_generator.hpp"
-#include "test_functions.hpp"
-#include "test_resources.hpp"
-#include "tests_config.hpp"
-#include "tests_shared.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/io/buffer/memory_budget.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/containers/bitset.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "tests/gtest_command.hpp"
+#include "tests/iresearch/index/doc_generator.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_config.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 #ifdef _WIN32
 // +1 for \0 at end of string
@@ -71,7 +68,7 @@ namespace {
 
 std::string gOptionOutput;
 std::string gOptionOutputPath;
-std::string gOptionResourceDir = IRS_TEST_RESOURCE_DIR;
+std::string gOptionResourceDir;
 
 constexpr std::pair<std::string_view, std::string*> kOptions[] = {
   {"--ires_output=", &gOptionOutput},
@@ -227,16 +224,11 @@ int TestEnv::initialize(int argc, char* argv[],
   if (!prepare()) {
     return -1;
   }
-  irs::Runtime::Get().Config().SetOptionByName(
-    "temp_directory", duckdb::Value{(gResDir / kTemporaryDir).string()});
+  irs::Runtime::Get().Buffers().SetTemporaryDirectory(
+    (gResDir / kTemporaryDir).string());
 
   ::testing::AddGlobalTestEnvironment(new IterationTracker());
-  ::testing::InitGoogleTest(&gArgc, gArgv);
-  if (!sdb::test::SelectTests(mine)) {
-    return -1;
-  }
-
-  return RUN_ALL_TESTS();
+  return sdb::test::RunGoogleTests(gArgc, gArgv, mine);
 }
 
 TestBase::TestBase()
@@ -282,40 +274,24 @@ void TestBase::TearDown() {
   }
 }
 
-namespace {
-
-bool IsLoadTest(std::string_view file) {
-  return file.find("tests/iresearch/search/load_test.cpp") !=
-         std::string_view::npos;
-}
-
-int RunIResearchTests(int argc, char* argv[], const char* command,
-                      bool (*mine)(std::string_view file)) {
-  // SDB_* needs a Logger installed before it fires, and irs::Runtime
-  // installs it. Tear it down before the command returns -- the
-  // BlockAllocator dtor reads a thread_local cache that libc destroys
-  // *before* static dtors, so a runtime whose lifetime extends to the
-  // static-dtor phase trips heap-use-after-free.
-  sdb::test::AddTestFunctions();
-  sdb::app::StartEmbedded(true);
-
+int TestEnv::Run(int argc, char* argv[], const char* command,
+                 std::string resources, bool (*mine)(std::string_view file)) {
+  gOptionResourceDir = std::move(resources);
   auto args = sdb::test::CommandArgv(argc, argv, command);
   const int code =
-    TestEnv::initialize(static_cast<int>(args.size()) - 1, args.data(), mine);
-  tests::CloseEngineContext();
-  std::filesystem::remove_all(TestEnv::test_results_dir() / kTemporaryDir);
+    initialize(static_cast<int>(args.size()) - 1, args.data(), mine);
+  std::filesystem::remove_all(test_results_dir() / kTemporaryDir);
   if (code < 0) {
-    sdb::app::StopEmbedded();
     return EXIT_FAILURE;
   }
 
-  SDB_INFO(IRESEARCH, "Path to test result directory: ",
-           TestEnv::test_results_dir().string());
+  SDB_INFO(IRESEARCH,
+           "Path to test result directory: ", test_results_dir().string());
 
   size_t all_paths = 0;
   std::vector<std::filesystem::path> empty_paths;
-  for (const auto& entry : std::filesystem::recursive_directory_iterator{
-         TestEnv::test_results_dir()}) {
+  for (const auto& entry :
+       std::filesystem::recursive_directory_iterator{test_results_dir()}) {
     ++all_paths;
     if (std::filesystem::is_empty(entry.path())) {
       empty_paths.emplace_back(entry.path());
@@ -323,9 +299,9 @@ int RunIResearchTests(int argc, char* argv[], const char* command,
   }
 
   if (all_paths == 0) {
-    std::filesystem::remove(TestEnv::test_results_dir());
+    std::filesystem::remove(test_results_dir());
   } else {
-    const auto outside = TestEnv::test_results_dir().parent_path();
+    const auto outside = test_results_dir().parent_path();
     for (auto& path : empty_paths) {
       do {
         std::filesystem::remove(path);
@@ -333,25 +309,30 @@ int RunIResearchTests(int argc, char* argv[], const char* command,
       } while (path != outside && std::filesystem::is_empty(path));
     }
   }
-
-  sdb::app::StopEmbedded();
   return code;
 }
 
-int RunUnitTests(int argc, char* argv[]) {
-  return RunIResearchTests(
-    argc, argv, "iresearch-test", [](std::string_view file) {
-      return file.find("tests/iresearch/") != std::string_view::npos &&
-             !IsLoadTest(file);
-    });
-}
+namespace {
 
-int RunLoadTests(int argc, char* argv[]) {
-  gOptionResourceDir = IRS_LOAD_TEST_RESOURCE_DIR;
-  return RunIResearchTests(argc, argv, "iresearch-load-test", &IsLoadTest);
+bool IsLoadTest(std::string_view file) {
+  return file.find("tests/iresearch/search/load_test.cpp") !=
+         std::string_view::npos;
 }
-
-SDB_COMMAND kIResearchTest{"iresearch-test", &RunUnitTests};
-SDB_COMMAND kIResearchLoadTest{"iresearch-load-test", &RunLoadTests};
 
 }  // namespace
+
+int tests::RunUnitTests(int argc, char* argv[]) {
+  const irs::Runtime runtime;
+  return TestEnv::Run(argc, argv, "iresearch-test", IRS_TEST_RESOURCE_DIR,
+                      [](std::string_view file) {
+                        return file.find("tests/iresearch/") !=
+                                 std::string_view::npos &&
+                               !IsLoadTest(file);
+                      });
+}
+
+int tests::RunLoadTests(int argc, char* argv[]) {
+  const irs::Runtime runtime;
+  return TestEnv::Run(argc, argv, "iresearch-load-test",
+                      IRS_LOAD_TEST_RESOURCE_DIR, &IsLoadTest);
+}

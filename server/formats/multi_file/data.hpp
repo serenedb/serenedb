@@ -1,0 +1,367 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <compare>
+#include <numeric>
+#include <optional>
+#include <span>
+
+#include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/types/projection_index.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/are_equal.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "server/parser/expression/constant.hpp"
+
+namespace duckdb {
+
+enum class MultiFileFileState : uint8_t {
+  UNOPENED,
+  OPENING,
+  OPEN,
+  SKIPPED,
+  CLOSED,
+};
+
+class DeleteFilter {
+ public:
+  virtual ~DeleteFilter() = default;
+
+ public:
+  virtual idx_t Filter(row_t start_row_index, idx_t count,
+                       SelectionVector& result_sel) = 0;
+};
+
+//! A delete filter that forwards to one owned by somebody else - used to hand a
+//! reader the filter of the scan it is part of, which outlives it
+class BorrowedDeleteFilter : public DeleteFilter {
+ public:
+  explicit BorrowedDeleteFilter(DeleteFilter& filter_p) : filter(filter_p) {}
+
+ public:
+  idx_t Filter(row_t start_row_index, idx_t count,
+               SelectionVector& result_sel) override {
+    return filter.Filter(start_row_index, count, result_sel);
+  }
+
+ private:
+  DeleteFilter& filter;
+};
+
+struct HivePartitioningIndex {
+  HivePartitioningIndex(std::string value_p, idx_t index)
+    : value(std::move(value_p)), index(index) {}
+
+  std::string value;
+  idx_t index;
+};
+
+struct MultiFileColumnDefinition {
+ public:
+  MultiFileColumnDefinition() = default;
+  MultiFileColumnDefinition(Identifier name_p, LogicalType type_p)
+    : name(std::move(name_p)), type(std::move(type_p)) {}
+  MultiFileColumnDefinition(const char* name, const LogicalType& type)
+    : name(name), type(type) {}
+  MultiFileColumnDefinition(const std::string& name, const LogicalType& type)
+    : name(name), type(type) {}
+
+  MultiFileColumnDefinition(const MultiFileColumnDefinition& other)
+    : name(other.name),
+      type(other.type),
+      children(other.children),
+      default_expression(
+        other.default_expression ? other.default_expression->Copy() : nullptr),
+      identifier(other.identifier),
+      length_of(other.length_of) {}
+
+  MultiFileColumnDefinition(MultiFileColumnDefinition&&) = default;
+  MultiFileColumnDefinition& operator=(const MultiFileColumnDefinition& other) {
+    return *this = MultiFileColumnDefinition(other);
+  }
+  MultiFileColumnDefinition& operator=(MultiFileColumnDefinition&&) = default;
+
+  bool operator==(const MultiFileColumnDefinition& other) const {
+    return name == other.name && type == other.type &&
+           children == other.children &&
+           irs::utils::AreEqual(default_expression, other.default_expression) &&
+           Value::NotDistinctFrom(identifier, other.identifier) &&
+           length_of == other.length_of;
+  }
+
+ public:
+  static MultiFileColumnDefinition CreateFromNameAndType(
+    const Identifier& name, const LogicalType& type) {
+    MultiFileColumnDefinition result(name, type);
+    if (type.id() == LogicalTypeId::STRUCT) {
+      // recursively create for children
+      irs::containers::ReserveMore(result.children,
+                                   StructType::GetChildTypes(type).size());
+      for (auto& child_entry : StructType::GetChildTypes(type)) {
+        result.children.push_back(
+          CreateFromNameAndType(child_entry.first, child_entry.second));
+      }
+    }
+    return result;
+  }
+
+  static std::vector<MultiFileColumnDefinition> ColumnsFromNamesAndTypes(
+    std::span<const Identifier> names, std::span<const LogicalType> types) {
+    std::vector<MultiFileColumnDefinition> columns;
+    D_ASSERT(names.size() == types.size());
+    columns.reserve(names.size());
+    for (idx_t i = 0; i < names.size(); i++) {
+      auto& name = names[i];
+      auto& type = types[i];
+      columns.push_back(CreateFromNameAndType(name, type));
+    }
+    return columns;
+  }
+
+  int32_t GetIdentifierFieldId() const {
+    D_ASSERT(!identifier.IsNull());
+    D_ASSERT(identifier.type().id() == LogicalTypeId::INTEGER);
+    return identifier.GetValue<int32_t>();
+  }
+
+  void Serialize(Serializer& serializer) const;
+  static MultiFileColumnDefinition Deserialize(Deserializer& deserializer);
+
+  std::string GetIdentifierName() const {
+    if (identifier.IsNull()) {
+      // No identifier was provided, assume the name as the identifier
+      return name.GetIdentifierName();
+    }
+    D_ASSERT(identifier.type().id() == LogicalTypeId::VARCHAR);
+    return identifier.GetValue<std::string>();
+  }
+
+ public:
+  Identifier name;
+  LogicalType type;
+  std::vector<MultiFileColumnDefinition> children;
+  //! Fallback when no file column/field matches this definition. A NULL
+  //! fallback must be an explicit ConstantExpression containing a typed NULL,
+  //! rather than a nullptr. With field-id mapping, nullptr requires a matching
+  //! field; a missing field is an error. With name mapping, nullptr rejects
+  //! missing root columns but fills missing nested fields with NULL.
+  std::unique_ptr<ParsedExpression> default_expression;
+
+  //! Either the field_id or the name to map on
+  Value identifier;
+  std::optional<LogicalType> length_of;
+};
+
+//! fwd declare
+struct MultiFileCastMap;
+struct MultiFileFilterEntry;
+
+//! MultiFileLocalColumnId refers to an absolute column index within a specific
+//! file we are reading
+// i.e. if the file has columns "a, b, c", a will have
+// MultiFileLocalColumnId(0), b = 1, c = 2
+struct MultiFileLocalColumnId {
+  friend struct MultiFileCastMap;
+
+ public:
+  explicit MultiFileLocalColumnId(column_t column_id) : column_id(column_id) {}
+
+ public:
+  operator idx_t() const {  // NOLINT: allow implicit conversion
+    return column_id;
+  }
+  idx_t GetId() const { return column_id; }
+
+ private:
+  column_t column_id;
+};
+
+//! fwd declare
+template<typename T>
+struct MultiFileLocalColumnIds;
+struct MultiFileGlobalColumnIds;
+struct MultiFileColumnMapping;
+struct MultiFileConstantMap;
+
+//! MultiFileLocalIndex refers to a ProjectionIndex locally within a specific
+//! file that we are reading This refers to an entry in the "column_ids" list -
+//! i.e. to get the absolute column (MultiFileLocalColumnId)
+// we can use column_ids[#MultiFileLocalColumnId]
+struct MultiFileLocalIndex {
+  //! these are allowed to access the index
+  template<typename T>
+  friend struct MultiFileLocalColumnIds;
+  friend struct MultiFileColumnMapping;
+  friend struct MultiFileFilterEntry;
+
+ public:
+  explicit MultiFileLocalIndex(idx_t index = DConstants::INVALID_INDEX)
+    : index(index) {}
+  explicit MultiFileLocalIndex(ProjectionIndex projection)
+    : index(projection) {}
+
+ public:
+  operator idx_t() const {  // NOLINT: allow implicit conversion
+    return GetIndex();
+  }
+  idx_t GetIndex() const {
+    if (!IsValid()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("MultiFileLocalIndex::GetIndex called on invalid index"));
+    }
+    return index;
+  }
+  bool IsValid() const { return index != DConstants::INVALID_INDEX; }
+  operator ProjectionIndex()
+    const {  // NOLINT: allow implicit conversion to projection index
+    return ProjectionIndex(index);
+  }
+
+  auto operator<=>(const MultiFileLocalIndex& rhs) const = default;
+
+ private:
+  idx_t index;
+};
+
+struct MultiFileGlobalIndex {
+  friend struct MultiFileGlobalColumnIds;
+
+ public:
+  explicit MultiFileGlobalIndex(idx_t index) : index(index) {}
+
+ public:
+  operator idx_t() {  // NOLINT: allow implicit conversion
+    return index;
+  }
+  idx_t GetIndex() const { return index; }
+  operator ProjectionIndex()
+    const {  // NOLINT: allow implicit conversion to projection index
+    return ProjectionIndex(index);
+  }
+
+  auto operator<=>(const MultiFileGlobalIndex& rhs) const = default;
+  template<typename H>
+  friend H AbslHashValue(H state, const MultiFileGlobalIndex& value) {
+    return H::combine(std::move(state), value.index);
+  }
+
+ private:
+  idx_t index;
+};
+
+struct MultiFileConstantEntry {
+  MultiFileConstantEntry(MultiFileGlobalIndex column_idx, Value value_p)
+    : column_idx(column_idx), value(std::move(value_p)) {}
+  //! The (global) column idx to apply the constant value to
+  MultiFileGlobalIndex column_idx;
+  //! The constant value
+  Value value;
+};
+
+//! index used to access the constant map
+struct MultiFileConstantMapIndex {
+  friend struct MultiFileConstantMap;
+  friend struct MultiFileFilterEntry;
+
+ public:
+  explicit MultiFileConstantMapIndex(idx_t index) : index(index) {}
+
+ private:
+  idx_t index;
+};
+
+struct MultiFileFilterEntry {
+ public:
+  MultiFileFilterEntry() {}
+
+ public:
+  void Set(MultiFileConstantMapIndex constant_index) {
+    is_set = true;
+    is_constant = true;
+    index = constant_index.index;
+  }
+  void Set(MultiFileLocalIndex local_index) {
+    is_set = true;
+    is_constant = false;
+    index = local_index.index;
+  }
+
+  bool IsSet() const { return is_set; }
+  bool IsConstant() const {
+    D_ASSERT(is_set);
+    return is_constant;
+  }
+
+ private:
+  bool is_set{false};
+  bool is_constant{false};
+  //! ConstantMapIndex if 'is_constant' else this is a LocalIndex
+  idx_t index{DConstants::INVALID_INDEX};
+};
+
+template<typename T>
+struct MultiFileLocalColumnIds {
+ public:
+  void push_back(T column_id) {  // NOLINT: matching name of std
+    column_ids.push_back(column_id);
+  }
+  template<typename... Args>
+  void emplace_back(Args&&... args) {
+    column_ids.emplace_back(std::forward<Args>(args)...);
+  }
+  const T& operator[](MultiFileLocalIndex index) {
+    return column_ids[index.index];
+  }
+  bool empty() const {  // NOLINT: matching name of std
+    return column_ids.empty();
+  }
+  idx_t size() const {  // NOLINT: matching name of std
+    return column_ids.size();
+  }
+
+ private:
+  std::vector<T> column_ids;
+};
+
+struct MultiFileConstantMap {
+ public:
+  using iterator = std::vector<MultiFileConstantEntry>::iterator;
+  using const_iterator = std::vector<MultiFileConstantEntry>::const_iterator;
+
+ public:
+  template<typename... Args>
+  void Add(Args&&... args) {
+    constant_map.emplace_back(std::forward<Args>(args)...);
+  }
+  const MultiFileConstantEntry& operator[](
+    MultiFileConstantMapIndex constant_index) {
+    return constant_map[constant_index.index];
+  }
+  idx_t size() const {  // NOLINT: matching name of std
+    return constant_map.size();
+  }
+  // Iterator support
+  iterator begin() { return constant_map.begin(); }
+  iterator end() { return constant_map.end(); }
+  const_iterator begin() const { return constant_map.begin(); }
+  const_iterator end() const { return constant_map.end(); }
+
+ private:
+  std::vector<MultiFileConstantEntry> constant_map;
+};
+
+}  // namespace duckdb

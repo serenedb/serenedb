@@ -130,17 +130,31 @@ SELECT ts::VARCHAR, strftime(ts::TIMESTAMPTZ, '%Y-%m-%d %H:%M:%S%z') FROM (VALUE
 statement ok
 SET TimeZone='America/New_York'
 
+onlyif duckdb
 query rowsort
 SELECT part, date_trunc(part, '2024-03-10 03:30:00-04'::TIMESTAMPTZ)
-FROM (VALUES ('millennium'),('century'),('decade'),('year'),('quarter'),('month'),('week'),
-             ('day'),('hour'),('minute'),('second'),('millisecond'),('microsecond')) t(part)
+FROM (VALUES ('millennium'),('century')) t(part)
 ----
 century	2000-01-01 00:00:00-05
+millennium	2000-01-01 00:00:00-05
+
+skipif duckdb
+query rowsort
+SELECT part, date_trunc(part, '2024-03-10 03:30:00-04'::TIMESTAMPTZ)
+FROM (VALUES ('millennium'),('century')) t(part)
+----
+century	2001-01-01 00:00:00-05
+millennium	2001-01-01 00:00:00-05
+
+query rowsort
+SELECT part, date_trunc(part, '2024-03-10 03:30:00-04'::TIMESTAMPTZ)
+FROM (VALUES ('decade'),('year'),('quarter'),('month'),('week'),
+             ('day'),('hour'),('minute'),('second'),('millisecond'),('microsecond')) t(part)
+----
 day	2024-03-10 00:00:00-05
 decade	2020-01-01 00:00:00-05
 hour	2024-03-10 03:00:00-04
 microsecond	2024-03-10 03:30:00-04
-millennium	2000-01-01 00:00:00-05
 millisecond	2024-03-10 03:30:00-04
 minute	2024-03-10 03:30:00-04
 month	2024-03-01 00:00:00-05
@@ -260,25 +274,45 @@ SELECT make_timestamptz(2024, 3, 10, 2, 30, 0.0, 'America/New_York')
 ----
 2024-03-10 03:30:00-04
 
+onlyif duckdb
 query
 SELECT make_timestamptz(2024, 13, 1, 0, 0, 0.0, 'UTC')
 ----
 2024-12-31 19:00:00-05
 
+skipif duckdb
+statement error date field value out of range: 2024-13-01
+SELECT make_timestamptz(2024, 13, 1, 0, 0, 0.0, 'UTC')
+
+onlyif duckdb
 query
 SELECT make_timestamptz(2024, 0, 1, 0, 0, 0.0, 'UTC')
 ----
 2023-11-30 19:00:00-05
 
+skipif duckdb
+statement error date field value out of range: 2024-00-01
+SELECT make_timestamptz(2024, 0, 1, 0, 0, 0.0, 'UTC')
+
+onlyif duckdb
 query
 SELECT make_timestamptz(2024, 2, 30, 0, 0, 0.0, 'UTC')
 ----
 2024-02-29 19:00:00-05
 
+skipif duckdb
+statement error date field value out of range: 2024-02-30
+SELECT make_timestamptz(2024, 2, 30, 0, 0, 0.0, 'UTC')
+
+onlyif duckdb
 query
 SELECT make_timestamptz(2024, 1, 1, 25, 70, 90.5, 'UTC')
 ----
 2024-01-01 21:11:30.5-05
+
+skipif duckdb
+statement error time field value out of range: 25:70:90.5
+SELECT make_timestamptz(2024, 1, 1, 25, 70, 90.5, 'UTC')
 
 # read as text with strftime: over the extended protocol the runner prints a value before 1 AD itself
 query

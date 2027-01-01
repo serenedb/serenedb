@@ -20,10 +20,9 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/index/norm.hpp>
-
-#include "tests_shared.hpp"
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/index/norm.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 TEST(token_attributes_test, offset) {
   static_assert("offset" == irs::Type<irs::OffsAttr>::name());
@@ -47,13 +46,6 @@ TEST(token_attributes_test, payload) {
   ASSERT_TRUE(irs::IsNull(pay.value));
 }
 
-TEST(token_attributes_test, value_index) {
-  static_assert("value_index" == irs::Type<irs::ValueIndex>::name());
-
-  irs::ValueIndex doc;
-  ASSERT_TRUE(!irs::doc_limits::valid(doc.value));
-}
-
 TEST(token_attributes_test, frequency) {
   static_assert("frequency" == irs::Type<irs::FreqAttr>::name());
 
@@ -67,9 +59,4 @@ TEST(token_attributes_test, Norm) {
 
 TEST(token_attributes_test, position) {
   static_assert("position" == irs::Type<irs::PosAttr>::name());
-}
-
-TEST(token_attributes_test, AttrProviderChangeAttr) {
-  static_assert("attribute_provider_change" ==
-                irs::Type<irs::AttrProviderChangeAttr>::name());
 }

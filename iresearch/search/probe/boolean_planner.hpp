@@ -26,22 +26,22 @@
 #include <tuple>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/exclusion_of.hpp"
-#include "iresearch/search/detail/probe_leaves.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
-#include "iresearch/search/detail/window_set.hpp"
-#include "iresearch/search/detail/with_mask.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/window_set.hpp"
+#include "iresearch/search/bitset/with_mask.hpp"
+#include "iresearch/search/boolean/exclusion_of.hpp"
+#include "iresearch/search/leaf/probe.hpp"
+#include "iresearch/search/plan/collect.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/probe/boolean_sparse.hpp"
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/leaves.hpp"
 #include "iresearch/search/probe/make.hpp"
 #include "iresearch/search/probe/plan.hpp"
 #include "iresearch/search/probe/posting_scored.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/search/queries/boolean.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::probe {
 
@@ -98,7 +98,7 @@ Node::ptr BuildMusts(std::span<const detail::PostingClause> terms,
   return detail::BuildProbeLeaves<Node::ptr, P>(
     terms, filters, nullptr, segment, interrogations,
     detail::ProbeOrder::Narrowest, scoring, clause,
-    [&]<typename Leaf>(size_t size, auto&& init) -> Node::ptr {
+    [&]<typename Leaf, bool = false>(size_t size, auto&& init) -> Node::ptr {
       return Resolve<ArityAxis<detail::kRunArity, detail::kRunFloor>>(
         size, [&]<size_t N> -> Node::ptr {
           return make.template operator()<AndLeaves<Leaf, N>>(
@@ -199,10 +199,12 @@ inline Node::ptr MakeBoost(const BooleanQuery& query, uint64_t interrogations,
                                            must, must_filters, segment)),
       detail::ProbeOrder::Densest, should_scoring,
       ClauseFor(segment, ctx, should_scoring),
-      [&]<typename Leaf>(size_t size, auto&& init) -> Node::ptr {
+      [&]<typename Leaf, bool Notes = false>(size_t size,
+                                             auto&& init) -> Node::ptr {
         return Resolve<ArityAxis<detail::kTailArity, detail::kTailFloor>>(
           size, [&]<size_t N> -> Node::ptr {
-            return MakeSparse<Head, BoostLeaves<Leaf, N>, utils::Empty>(
+            using Boost = BoostLeaves<Leaf, N, Notes && N == 0>;
+            return MakeSparse<Head, Boost, utils::Empty>(
               detail::Scored{scoring.merge, absorbed},
               std::forward<decltype(head)>(head),
               std::forward_as_tuple(size, std::forward<decltype(init)>(init)),
@@ -269,8 +271,12 @@ Node::ptr MakeExclusion(const BooleanQuery& query, uint64_t interrogations,
   if (no_must && min_match != 0) {
     lead = std::min(docs_count, detail::LeadCandidates(should, should_filters));
   }
-  const auto reach = std::max<uint64_t>(
-    1, docs_count == 0 ? 0 : interrogations * lead / docs_count);
+  const auto reach = detail::RowsLeft(interrogations, lead, docs_count);
+  const detail::RowEstimate rows{
+    reach,
+    no_must || detail::FoldReachesSegment(static_cast<doc_id_t>(docs_count))
+      ? reach
+      : detail::RowsKept(must, must_filters, interrogations, segment)};
   Node::ptr held;
   if constexpr (detail::kScores<Scoring>) {
     if (absorbed != 0 || min_match != 0 || !should.empty() ||
@@ -282,9 +288,9 @@ Node::ptr MakeExclusion(const BooleanQuery& query, uint64_t interrogations,
       }
     }
   } else if (min_match != 0) {
-    held =
-      MakeOptional(should, should_filters, min_match, segment,
-                   no_must ? interrogations : reach, scoring, ctx, score_t{0});
+    held = MakeOptional(should, should_filters, min_match, segment,
+                        no_must ? interrogations : rows.kept, scoring, ctx,
+                        score_t{0});
     if (!held) {
       return {};
     }
@@ -292,7 +298,7 @@ Node::ptr MakeExclusion(const BooleanQuery& query, uint64_t interrogations,
     return MakeLiveDocs(segment);
   }
   auto exclusion = detail::PlanExclusion(detail::ExcludeUse::PerDoc, excludes,
-                                         exclude_filters, segment, reach, lead);
+                                         exclude_filters, segment, rows, lead);
   if (!exclusion) {
     return {};
   }

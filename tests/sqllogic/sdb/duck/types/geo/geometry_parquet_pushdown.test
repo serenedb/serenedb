@@ -41,3 +41,38 @@ FROM '${__TEST_DIR__}/output.json' prof,
 WHERE t.type = 'TABLE_SCAN';
 ----
 2
+
+# A condition that can fail beside it doesn't keep the geometry predicate from the reader.
+statement ok
+SET enable_profiling = 'json';
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/output_multi.json';
+
+statement ok
+SET tracked_metrics = ['operator.type', 'operator.row_groups_scanned', 'operator.total_row_groups_to_scan'];
+
+statement ok
+select * from '${__TEST_DIR__}/points.parquet' where g && 'POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY and id::VARCHAR::INT >= 0;
+
+statement ok
+PRAGMA disable_profiling;
+
+query
+SELECT regexp_extract(content, '"row_groups_scanned": *"?([0-9]+)', 1) FROM read_text('${__TEST_DIR__}/output_multi.json');
+----
+2
+
+statement ok
+CREATE TABLE points AS FROM '${__TEST_DIR__}/points.parquet';
+
+query
+SELECT count(*) FROM points WHERE g && 'POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY AND id::VARCHAR::INT >= 30;
+----
+66
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM points WHERE g && 'POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY AND id::VARCHAR::INT >= 30;
+----
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=2000) Table: points; Output: row-count only; Column Filter: (CAST(g AS GEOMETRY) && 'POLYGON ((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY), (CAST(CAST(id AS VARCHAR) AS INTEGER) >= 30)

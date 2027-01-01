@@ -1,0 +1,21 @@
+show-column-names false
+
+# description: Perfect hash aggregates on groups close to the maximum value
+
+statement ok
+CREATE TABLE t AS SELECT 'infinity'::TIMESTAMP x UNION ALL SELECT 'infinity'::TIMESTAMP;
+
+query
+SELECT x, count(*) FROM t GROUP BY x
+----
+infinity	2
+
+statement ok
+CREATE TABLE t2 AS SELECT 9223372036854775807::BIGINT x UNION ALL SELECT 9223372036854775806 UNION ALL SELECT NULL;
+
+query
+SELECT x, count(*) FROM t2 GROUP BY x ORDER BY x
+----
+9223372036854775806	1
+9223372036854775807	1
+NULL	1

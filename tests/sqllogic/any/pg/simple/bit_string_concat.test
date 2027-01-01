@@ -1,0 +1,30 @@
+# || of bit strings is a bit string, also beside a literal that is one.
+query
+SELECT B'10' || B'01' AS joined, pg_typeof(B'10' || B'01') AS type, bit_length(B'10' || B'01') AS bits, (B'10' || B'01') & B'1111' AS masked, B'' || B'1' AS empty_left, B'1' || B'' AS empty_right, B'101' || B'11111' || B'0' || B'1' AS chain, B'1' || NULL AS missing;
+----
+joined	type	bits	masked	empty_left	empty_right	chain	missing
+1001	bit varying	4	1001	1	1	1011111101	NULL
+
+query
+SELECT B'10' || '01' AS literal_right, pg_typeof(B'10' || '01') AS type, '01' || B'10' AS literal_left, pg_typeof('01' || B'10') AS type_left, pg_typeof(B'10' || '01'::text) AS with_text;
+----
+literal_right	type	literal_left	type_left	with_text
+1001	bit varying	0110	bit varying	text
+
+statement ok
+CREATE TABLE bit_pairs AS SELECT left(repeat('1101001', 22), l) AS a, left(repeat('0110', 38), r) AS b FROM generate_series(1, 149) AS l(l), generate_series(1, 149, 3) AS r(r);
+
+query
+SELECT count(*) AS pairs, count(*) FILTER (WHERE (a::varbit || b::varbit)::text = a || b) AS same_text, count(*) FILTER (WHERE a::varbit || b::varbit = (a || b)::varbit) AS equal, count(*) FILTER (WHERE bit_length(a::varbit || b::varbit) = length(a) + length(b)) AS same_length, count(DISTINCT a::varbit || b::varbit) = count(DISTINCT a || b) AS same_groups FROM bit_pairs;
+----
+pairs	same_text	equal	same_length	same_groups
+7450	7450	7450	7450	t
+
+query
+SELECT (string_agg(a, '')::varbit || string_agg(b, '')::varbit)::text = string_agg(a, '') || string_agg(b, '') AS long FROM (SELECT * FROM bit_pairs ORDER BY a, b) p WHERE length(a) = 7;
+----
+long
+t
+
+statement ok
+DROP TABLE bit_pairs;

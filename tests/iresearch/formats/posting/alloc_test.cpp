@@ -1,0 +1,133 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+// The instrument for "allocations per query on the iterator-construction path".
+//
+// Building a posting iterator is the per-term cost of every scored query, so it
+// is the place where an extra allocation is paid once per term per segment
+// rather than once per query. jemalloc's own per-thread accounting sees it, and
+// it needs no production change to read.
+//
+// This reports a NUMBER rather than asserting a bound: the useful comparison is
+// against the same number on another build, so the test prints bytes and count
+// per iterator and only fails on something that cannot be a measurement
+// artefact -- a path that allocates without bound, or one that leaks.
+
+#include "iresearch/formats/term_reader.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/lead/make.hpp"
+#include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/utils/memory/thread_allocated_bytes.hpp"
+
+namespace {
+
+using tests::kHaveCounter;
+using tests::ThreadAllocatedBytes;
+
+class PostingAllocTestCase : public tests::IndexTestBase {};
+
+TEST_P(PostingAllocTestCase, doc_iterator_construction_bytes) {
+  if constexpr (!kHaveCounter) {
+    GTEST_SKIP() << "needs a jemalloc build to count allocations";
+  }
+
+  {
+    tests::EuroparlDocTemplate doc;
+    tests::DelimDocGenerator gen(resource("europarl.subset.txt"), doc);
+    add_segment(gen);
+  }
+
+  auto reader = open_reader();
+
+  // One field with real postings, and a term with enough documents that the
+  // iterator has to set up its block machinery rather than take the df == 1
+  // shortcut.
+  const irs::TermReader* field = nullptr;
+  const irs::SegmentView* found_segment = nullptr;
+  for (auto& segment : reader) {
+    for (auto field_id : segment.FieldIds()) {
+      const auto* f = segment.Field(field_id, irs::StringLayout::kStrings);
+      if (f && f->size() > 64) {
+        field = f;
+        found_segment = &segment;
+        break;
+      }
+    }
+    if (field != nullptr) {
+      break;
+    }
+  }
+  ASSERT_NE(nullptr, field);
+  ASSERT_NE(nullptr, found_segment);
+
+  // The densest term in the field: the most block machinery any single term
+  // makes the iterator set up, which is the worst case worth counting.
+  auto terms = field->iterator();
+  ASSERT_NE(nullptr, terms);
+  irs::PostingMeta chosen_storage;
+  while (terms->next()) {
+    if (const auto& meta = terms->cookie();
+        meta.docs_count > chosen_storage.docs_count) {
+      chosen_storage = meta;
+    }
+  }
+  ASSERT_GT(chosen_storage.docs_count, 0u) << "field has no postings";
+
+  constexpr size_t kWarmup = 64;
+  constexpr size_t kRounds = 1024;
+  ASSERT_NE(nullptr, irs::detail::DocOf(*field));
+  const irs::detail::PostingClause posting{
+    .state = irs::TermState{field, chosen_storage}};
+
+  // Warm up so first-touch growth of any pooled structure is not attributed to
+  // the measured rounds.
+  for (size_t i = 0; i != kWarmup; ++i) {
+    auto docs = irs::lead::MakePostingDocs(posting, *found_segment);
+    ASSERT_NE(nullptr, docs);
+  }
+
+  const auto before = ThreadAllocatedBytes();
+  for (size_t i = 0; i != kRounds; ++i) {
+    auto docs = irs::lead::MakePostingDocs(posting, *found_segment);
+    ASSERT_NE(nullptr, docs);
+  }
+  const auto after = ThreadAllocatedBytes();
+
+  ASSERT_GE(after, before);
+  const auto total = after - before;
+  const auto per_iterator = total / kRounds;
+
+  std::cout << "[ alloc    ] doc-iterator construction: " << per_iterator
+            << " bytes/iterator (" << total << " bytes over " << kRounds
+            << " constructions)\n";
+
+  // The number is the deliverable; the assertion only catches a path that has
+  // stopped being O(1) per iterator. A posting iterator's own buffers are
+  // roughly 1.5 KB of leaves plus a score block, so an order of magnitude above
+  // that is not a measurement artefact.
+  EXPECT_LT(per_iterator, 64u * 1024u);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  posting_alloc_test, PostingAllocTestCase,
+  ::testing::Combine(::testing::Values(tests::kMemoryDirParam)),
+  PostingAllocTestCase::to_string);
+
+}  // namespace

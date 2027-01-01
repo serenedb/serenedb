@@ -1,0 +1,101 @@
+# Outer rows whose values are equal but not the same, such as 1 month and 30 days, each get the result of their own value.
+
+statement ok
+CREATE TABLE cev_outer(id INT, iv INTERVAL, d FLOAT8, ts TIMESTAMP);
+
+statement ok
+INSERT INTO cev_outer VALUES (1, '1 month', '0', '2024-02-01'), (2, '30 days', '-0', '2024-02-01'), (3, '720 hours', '0', '2024-02-01'), (4, '1 month', '-0', '2024-02-01');
+
+statement ok
+CREATE TABLE cev_inner(z INT, w INT, ts TIMESTAMP, iv INTERVAL);
+
+statement ok
+INSERT INTO cev_inner VALUES (1, 1, '2024-03-01 12:00:00', '30 days'), (2, 1, '2024-03-02 12:00:00', '31 days'), (3, 2, '2024-03-04', '1 month');
+
+
+query
+SELECT id, (SELECT max(extract(day FROM iv) + z)::INT FROM (SELECT z FROM cev_inner WHERE w = 1) i) AS v FROM cev_outer ORDER BY id;
+----
+id	v
+1	2
+2	32
+3	2
+4	2
+
+
+query
+SELECT id, 32 IN (SELECT (extract(day FROM cev_outer.iv) + z)::INT FROM cev_inner WHERE w = 1) AS found FROM cev_outer ORDER BY id;
+----
+id	found
+1	f
+2	t
+3	f
+4	f
+
+
+query
+SELECT id, m FROM cev_outer, LATERAL (SELECT max(extract(day FROM cev_outer.iv) + z)::INT AS m FROM cev_inner WHERE w = 1) q ORDER BY id;
+----
+id	m
+1	2
+2	32
+3	2
+4	2
+
+
+query
+SELECT id, m FROM cev_outer LEFT JOIN LATERAL (SELECT count(*) AS m FROM cev_inner WHERE w = 1) q ON extract(day FROM cev_outer.iv) > 0 ORDER BY id;
+----
+id	m
+1	NULL
+2	2
+3	NULL
+4	NULL
+
+
+query
+SELECT id, (SELECT count(*) FROM cev_inner i WHERE i.ts < o.ts + o.iv) AS n FROM cev_outer o ORDER BY id;
+----
+id	n
+1	0
+2	1
+3	1
+4	0
+
+
+# The value reaches the function through a column of a nested query.
+
+query
+SELECT id, (SELECT max(x::TEXT) FROM (SELECT o.iv AS x FROM cev_inner UNION ALL SELECT NULL) q) IS NOT DISTINCT FROM iv::TEXT AS own FROM cev_outer o ORDER BY id;
+----
+id	own
+1	t
+2	t
+3	t
+4	t
+
+
+query
+SELECT id, (SELECT count(*) FROM cev_inner i WHERE i.z IN (SELECT j.z FROM cev_inner j WHERE extract(day FROM o.iv) = 0)) AS n FROM cev_outer o ORDER BY id;
+----
+id	n
+1	3
+2	0
+3	3
+4	3
+
+
+# Comparisons and sums can't tell equal values apart.
+
+query
+SELECT id, (SELECT count(*) FROM cev_inner i WHERE i.iv > o.iv) AS n, (SELECT sum(z * o.d) = 0 FROM cev_inner) AS zero FROM cev_outer o ORDER BY id;
+----
+id	n	zero
+1	1	t
+2	1	t
+3	1	t
+4	1	t
+
+
+statement ok
+DROP TABLE cev_outer, cev_inner;

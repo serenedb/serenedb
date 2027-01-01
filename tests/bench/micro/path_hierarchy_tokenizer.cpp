@@ -20,10 +20,9 @@
 
 #include <benchmark/benchmark.h>
 
-#include <iresearch/analysis/path_hierarchy_tokenizer.hpp>
-
 #include "bench_token_sink.hpp"
-#include "test_resources.hpp"
+#include "iresearch/analysis/tokenizers/path_hierarchy.hpp"
+#include "tests/iresearch/test_resources.hpp"
 
 namespace {
 

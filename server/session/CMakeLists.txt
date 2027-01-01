@@ -1,0 +1,56 @@
+target_sources(
+    sereneserver
+    PRIVATE
+        connection_context.cpp
+        progress/registry.cpp
+        progress/striped_counters.cpp
+        settings/config_variables.cpp
+        settings/login.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    session
+    connection.cpp
+    connection_access.cpp
+    connection_execution.cpp
+    connection_prepare.cpp
+    connection_verify.cpp
+    file_opener.cpp
+    log_types.cpp
+    parse_iterator.cpp
+    parser_context.cpp
+    prepared_statement.cpp
+    prepared_statement_data.cpp
+    profiler/query_profiler.cpp
+    progress/bar.cpp
+    progress/terminal_bar_display.cpp
+    result/format.cpp
+    result/query_result.cpp
+    result/query_result_stream.cpp
+    result/retained_result_collection.cpp
+    result/unit.cpp
+    settings/custom.cpp
+    settings/settings.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    session_profiler
+    profiler/gathered_metrics.cpp
+    profiler/metric_info.cpp
+    profiler/profiling_utils.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    session_result
+    result/batched_buffered_data.cpp
+    result/batched_data_collection.cpp
+    result/box_renderer.cpp
+    result/box_renderer_context.cpp
+    result/buffered_data.cpp
+    result/client_box_renderer_context.cpp
+    result/column_data_collection_render_interface.cpp
+    result/simple_buffered_data.cpp
+)

@@ -26,14 +26,14 @@
 #include <algorithm>
 #include <cstring>
 #include <functional>
-#include <iresearch/common/memory_mapped_file.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/string.hpp>
 #include <vector>
 
 #include "gtest/gtest.h"
-#include "hook_file_system.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "tests/iresearch/hook_file_system.hpp"
 
 namespace tests {
 
@@ -82,11 +82,9 @@ class ScriptedMapping final : public duckdb::MemoryMappedFile {
   void Drop(uint64_t offset, uint64_t length) {
     const auto first = offset / Page();
     const auto end = Pages(std::min<uint64_t>(offset + length, size));
-    ASSERT_EQ(
-      ::madvise(data + first * Page(), (end - first) * Page(), MADV_DONTNEED),
-      0);
-    ASSERT_EQ(
-      ::mprotect(data + first * Page(), (end - first) * Page(), PROT_NONE), 0);
+    if (first < end) {
+      Map(data + first * Page(), (end - first) * Page(), PROT_NONE, MAP_FIXED);
+    }
   }
 
   void DropAll() { Drop(0, size); }
@@ -114,10 +112,11 @@ class ScriptedMapping final : public duckdb::MemoryMappedFile {
   uint64_t faults = 0;
   std::function<void()> on_prefetch;
 
- private:
   static uint64_t Page() noexcept {
     return static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
   }
+
+ private:
   static uint64_t Pages(uint64_t bytes) noexcept {
     return (bytes + Page() - 1) / Page();
   }
@@ -125,12 +124,15 @@ class ScriptedMapping final : public duckdb::MemoryMappedFile {
     return std::max<uint64_t>(Pages(bytes), 1) * Page();
   }
   static duckdb::data_ptr_t Reserve(uint64_t bytes) {
+    return Map(nullptr, Reserved(bytes), PROT_READ | PROT_WRITE, 0);
+  }
+  static duckdb::data_ptr_t Map(void* at, uint64_t bytes, int protection,
+                                int flags) {
     auto* const mapped =
-      ::mmap(nullptr, Reserved(bytes), PROT_READ | PROT_WRITE,
-             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+      ::mmap(at, bytes, protection, MAP_PRIVATE | MAP_ANONYMOUS | flags, -1, 0);
     SDB_ENSURE(mapped != MAP_FAILED, "ScriptedMapping: mmap failed");
 #ifdef MADV_NOHUGEPAGE
-    ::madvise(mapped, Reserved(bytes), MADV_NOHUGEPAGE);
+    ::madvise(mapped, bytes, MADV_NOHUGEPAGE);
 #endif
     return static_cast<duckdb::data_ptr_t>(mapped);
   }

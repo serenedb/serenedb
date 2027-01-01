@@ -1,0 +1,53 @@
+# The accumulator of list_reduce over decimals has one type for all steps, and in SereneDB one that holds the sum.
+
+statement ok
+CREATE TABLE reduce_decimals (id INTEGER, l DECIMAL(3, 1)[]);
+
+statement ok
+INSERT INTO reduce_decimals VALUES (1, [10.5, 20.5, 30.5]), (2, [1.5, 2.5, 3.5]), (3, [99.9, 99.9, 99.9, 99.9]), (4, [1.0]), (5, NULL);
+
+query
+SELECT id, list_reduce(l, lambda x, y: x + y) AS sum, list_reduce(l, lambda x, y: x + y, 0.0) AS from_zero, list_reduce(l, lambda x, y, i: x + y * i) AS weighted FROM reduce_decimals ORDER BY id;
+----
+id	sum	from_zero	weighted
+1	61.5	61.5	143.0
+2	7.5	7.5	17.0
+3	399.6	399.6	999.0
+4	1.0	1.0	1.0
+5	NULL	NULL	NULL
+
+query
+SELECT id, list_reduce(l, lambda x, y: x * y) AS product, list_reduce(l, lambda x, y: greatest(x, y)) AS greatest FROM reduce_decimals WHERE id <> 3 ORDER BY id;
+----
+id	product	greatest
+1	6565.13	30.5
+2	13.13	3.5
+4	1.00	1.0
+5	NULL	NULL
+
+query
+SELECT id, list_reduce(l, lambda x, y: {s: x.s + y.s, n: x.n + y.n}).s AS sum FROM (SELECT id, list_transform(l, lambda d: {s: d, n: 1}) AS l FROM reduce_decimals) t ORDER BY id;
+----
+id	sum
+1	61.5
+2	7.5
+3	399.6
+4	1.0
+5	NULL
+
+skipif duckdb
+query
+SELECT list_reduce(repeat([99.9], 1000), lambda x, y: x + y) AS sum, list_reduce(repeat([99.9], 1000), lambda x, y: x + y, 0.0) AS from_zero, list_reduce(repeat([9999999999.99], 1000), lambda x, y: x + y) AS of_wide_ones, list_reduce(repeat([1.5], 60), lambda x, y: (x * y)::DECIMAL(38, 4)) AS product;
+----
+sum	from_zero	of_wide_ones	product
+99900.0	99900.0	9999999999990.00	36768935630.4503
+
+onlyif duckdb
+statement error
+SELECT list_reduce(repeat([99.9], 1000), lambda x, y: x + y) AS sum;
+----
+<REGEX>:.*Casting value "1098.9" to type DECIMAL\(4,1\) failed.*
+
+
+statement ok
+DROP TABLE reduce_decimals;

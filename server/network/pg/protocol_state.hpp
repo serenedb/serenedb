@@ -23,25 +23,26 @@
 #include <absl/algorithm/container.h>
 
 #include <cstdint>
-#include <iresearch/common/identifier.hpp>
-#include <iresearch/main/prepared_statement.hpp>
-#include <iresearch/main/prepared_statement_data.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/parser/sql_statement.hpp>
-#include <iresearch/parser/statement/statement_of.hpp>
-#include <iresearch/parser/statement/transaction_statement.hpp>
-#include <iresearch/pg/serialize.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "network/pg/wire_collector.hpp"
-#include "pg/command_tag.hpp"
+#include "iresearch/types/name/identifier.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/formats/values/serialize.hpp"
+#include "server/network/pg/command_tag.hpp"
+#include "server/network/pg/cursor.hpp"
+#include "server/network/pg/wire_collector.hpp"
+#include "server/parser/sql_statement.hpp"
+#include "server/parser/statement/statement_of.hpp"
+#include "server/parser/statement/transaction.hpp"
+#include "server/session/prepared_statement.hpp"
+#include "server/session/prepared_statement_data.hpp"
+#include "server/session/result/query_result.hpp"
 
 namespace sdb::network::pg {
 
@@ -60,7 +61,7 @@ inline bool SameColumnType(const duckdb::LogicalType& lhs,
     return SameColumnType(duckdb::ListType::GetChildType(lhs),
                           duckdb::ListType::GetChildType(rhs));
   }
-  return lhs == rhs;
+  return duckdb::IsSameForClient(lhs, rhs);
 }
 
 class ProtocolStatement final
@@ -78,6 +79,7 @@ class Statement {
     Unbound,
     Empty,
     Copy,
+    Cursor,
     Prepared,
   };
 
@@ -102,6 +104,10 @@ class Statement {
     _source = std::move(copy);
     _kind = Kind::Copy;
   }
+  void SetCursor(std::unique_ptr<duckdb::SQLStatement> statement) {
+    _source = std::move(statement);
+    _kind = Kind::Cursor;
+  }
   void SetPrepared(std::unique_ptr<duckdb::PreparedStatement> prepared) {
     DropResolution();
     _prepared = std::move(prepared);
@@ -109,6 +115,13 @@ class Statement {
   }
 
   const PlanPtr& Plan() const { return _prepared; }
+
+  void SetDeclares(CursorDeclaration declares) {
+    _declares = std::move(declares);
+  }
+  const CursorDeclaration* Declares() const {
+    return _declares ? &*_declares : nullptr;
+  }
 
   const duckdb::SQLStatement* Unbound() const {
     return _prepared ? &_prepared->GetStatement() : _source.get();
@@ -156,24 +169,27 @@ class Statement {
     }
   }
 
-  void MarkDescribed(const duckdb::PreparedStatement& plan) {
-    _described = true;
-    _described_rows = ReturnsRows(plan);
-    _described_types = plan.GetTypes();
-    _described_names = plan.GetNames();
+  void MarkDescribed(const duckdb::PreparedStatementData& shape) {
+    _described = {.types = shape.types,
+                  .names = shape.names,
+                  .returns_rows = ReturnsRows(shape)};
   }
-  bool DescribedShapeMatches(const duckdb::PreparedStatement& plan) const {
-    if (!_described || (!_described_rows && !ReturnsRows(plan))) {
+  const RowShape* Described() const {
+    return _described ? &*_described : nullptr;
+  }
+  bool DescribedShapeMatches(const duckdb::PreparedStatementData& plan) const {
+    if (!_described || !plan.properties.bound_all_parameters ||
+        (!_described->returns_rows && !ReturnsRows(plan))) {
       return true;
     }
-    return _described_rows == ReturnsRows(plan) &&
-           absl::c_equal(plan.GetTypes(), _described_types, SameColumnType) &&
-           plan.GetNames() == _described_names;
+    return _described->returns_rows == ReturnsRows(plan) &&
+           absl::c_equal(plan.types, _described->types, SameColumnType) &&
+           plan.names == _described->names;
   }
 
  private:
-  static bool ReturnsRows(const duckdb::PreparedStatement& plan) {
-    return plan.GetStatementProperties().return_type ==
+  static bool ReturnsRows(const duckdb::PreparedStatementData& plan) {
+    return plan.properties.return_type ==
            duckdb::StatementReturnType::QUERY_RESULT;
   }
   void DropResolution() {
@@ -182,8 +198,8 @@ class Statement {
   }
 
   Kind _kind = Kind::Unbound;
-  bool _described = false;
-  bool _described_rows = false;
+  std::optional<RowShape> _described;
+  std::optional<CursorDeclaration> _declares;
   PlanPtr _prepared;
   PlanPtr _resolved;
   TypesByName _resolved_hints;
@@ -191,8 +207,6 @@ class Statement {
   TypesByName _type_hints;
   std::vector<uint64_t> _param_oids;
   std::shared_ptr<duckdb::PreparedStatementEntry> _entry;
-  std::vector<duckdb::LogicalType> _described_types;
-  std::vector<duckdb::Identifier> _described_names;
   std::string _error_text;
   sdb::pg::CommandTag _tag;
 };
@@ -264,6 +278,9 @@ struct Portal {
   PlanPtr plan;
   BindInfo bind_info;
   PortalExecution exec;
+  std::unique_ptr<Cursor> cursor;
+  std::optional<CursorStep> fetched;
+  uint64_t fetched_sent = 0;
   bool bound_after_abort = false;
 };
 
@@ -378,7 +395,13 @@ class ProtocolState {
   NamedStore<StatementPtr> statements;
   NamedStore<Portal> portals;
 
-  void DropTxnPortals() { portals.Clear(); }
+  void DropTxnPortals() {
+    absl::erase_if(portals.Named(), [](const auto& named) {
+      const auto& cursor = named.second.cursor;
+      return !cursor || !cursor->held;
+    });
+    portals.Drop({});
+  }
 
   void Clear() {
     portals.Clear();

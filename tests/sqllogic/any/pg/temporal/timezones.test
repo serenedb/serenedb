@@ -257,3 +257,31 @@ r	reads_back
 1850-06-01 13:28:24.5+00:53:28	t
 1893-03-31 23:59:59+00:53:28	t
 1893-04-01 00:06:32+01	t
+
+
+# A NULL needs no offset, also in a zone whose offset no time can have.
+statement ok
+SET TimeZone = 'GMT+18:00';
+
+
+statement ok
+CREATE TABLE tz_null (t TIME, l TIME[]);
+
+
+statement ok
+INSERT INTO tz_null VALUES (NULL, ARRAY[NULL]::TIME[]);
+
+
+query
+SELECT t::TIMETZ AS t, l::TIMETZ[1] AS l FROM tz_null;
+----
+t	l
+NULL	{NULL}
+
+
+statement ok
+DROP TABLE tz_null;
+
+
+statement ok
+RESET TimeZone;

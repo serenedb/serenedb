@@ -1,0 +1,1464 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/execution/collection/column_data_collection.hpp"
+
+#include <absl/strings/str_cat.h>
+
+#include <optional>
+#include <ranges>
+
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/system/printer.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/rows.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/execution/collection/column_data_collection_segment.hpp"
+#include "server/execution/collection/row_appender.hpp"
+
+namespace duckdb {
+
+struct ColumnDataMetaData;
+
+using column_data_copy_function_t = void (*)(
+  ColumnDataMetaData& meta_data, const UnifiedVectorFormat& source_data,
+  Vector& source, idx_t offset, idx_t copy_count);
+
+struct ColumnDataCopyFunction {
+  column_data_copy_function_t function;
+  std::vector<ColumnDataCopyFunction> child_functions;
+};
+
+struct ColumnDataMetaData {
+  ColumnDataMetaData(ColumnDataCopyFunction& copy_function,
+                     ColumnDataCollectionSegment& segment,
+                     ColumnDataAppendState& state, ChunkMetaData& chunk_data,
+                     VectorDataIndex vector_data_index)
+    : copy_function(copy_function),
+      segment(segment),
+      state(state),
+      chunk_data(chunk_data),
+      vector_data_index(vector_data_index) {}
+  ColumnDataMetaData(ColumnDataCopyFunction& copy_function,
+                     ColumnDataMetaData& parent,
+                     VectorDataIndex vector_data_index)
+    : copy_function(copy_function),
+      segment(parent.segment),
+      state(parent.state),
+      chunk_data(parent.chunk_data),
+      vector_data_index(vector_data_index) {}
+
+  ColumnDataCopyFunction& copy_function;
+  ColumnDataCollectionSegment& segment;
+  ColumnDataAppendState& state;
+  ChunkMetaData& chunk_data;
+  VectorDataIndex vector_data_index;
+  idx_t child_list_size = DConstants::INVALID_INDEX;
+
+  VectorMetaData& GetVectorMetaData() {
+    return segment.GetVectorData(vector_data_index);
+  }
+};
+
+//! Explicitly initialized without types
+ColumnDataCollection::ColumnDataCollection(Allocator& allocator_p) {
+  types.clear();
+  count = 0;
+  this->finished_append = false;
+  allocator = std::make_shared<ColumnDataAllocator>(allocator_p);
+}
+
+ColumnDataCollection::ColumnDataCollection(Allocator& allocator_p,
+                                           std::vector<LogicalType> types_p) {
+  Initialize(std::move(types_p));
+  allocator = std::make_shared<ColumnDataAllocator>(allocator_p);
+}
+
+ColumnDataCollection::ColumnDataCollection(BufferManager& buffer_manager,
+                                           std::vector<LogicalType> types_p) {
+  Initialize(std::move(types_p));
+  allocator = std::make_shared<ColumnDataAllocator>(buffer_manager);
+}
+
+ColumnDataCollection::ColumnDataCollection(
+  std::shared_ptr<ColumnDataAllocator> allocator_p,
+  std::vector<LogicalType> types_p) {
+  Initialize(std::move(types_p));
+  this->allocator = std::move(allocator_p);
+}
+
+ColumnDataCollection::ColumnDataCollection(ClientContext& context,
+                                           std::vector<LogicalType> types_p,
+                                           ColumnDataAllocatorType type)
+  : ColumnDataCollection(std::make_shared<ColumnDataAllocator>(context, type),
+                         std::move(types_p)) {}
+
+ColumnDataCollection::ColumnDataCollection(ColumnDataCollection& other)
+  : ColumnDataCollection(other.allocator, other.types) {
+  other.finished_append = true;
+}
+
+ColumnDataCollection::~ColumnDataCollection() = default;
+
+void ColumnDataCollection::Initialize(std::vector<LogicalType> types_p) {
+  this->types = std::move(types_p);
+  this->count = 0;
+  this->finished_append = false;
+  copy_functions.reserve(types.size());
+  for (auto& type : types) {
+    copy_functions.push_back(GetCopyFunction(type));
+  }
+}
+
+void ColumnDataCollection::CreateSegment() {
+  segments.emplace_back(
+    std::make_unique<ColumnDataCollectionSegment>(allocator, types));
+}
+
+Allocator& ColumnDataCollection::GetAllocator() const {
+  return allocator->GetAllocator();
+}
+
+idx_t ColumnDataCollection::SizeInBytes() const {
+  idx_t total_size = 0;
+  for (const auto& segment : segments) {
+    total_size += segment->SizeInBytes();
+  }
+  return total_size;
+}
+
+idx_t ColumnDataCollection::AllocationSize() const {
+  idx_t total_size = 0;
+  for (const auto& segment : segments) {
+    total_size += segment->AllocationSize();
+  }
+  return total_size;
+}
+
+void ColumnDataCollection::SetPartitionIndex(const idx_t index) {
+  D_ASSERT(!partition_index.IsValid());
+  D_ASSERT(Count() == 0);
+  partition_index = index;
+  allocator->SetPartitionIndex(index);
+}
+
+//===--------------------------------------------------------------------===//
+// ColumnDataRow
+//===--------------------------------------------------------------------===//
+
+Value ColumnDataRow::GetValue(idx_t column_index) const {
+  D_ASSERT(column_index < chunk.ColumnCount());
+  D_ASSERT(row_index < chunk.size());
+  return chunk.data[column_index].GetValue(row_index);
+}
+
+//===--------------------------------------------------------------------===//
+// ColumnDataRowCollection
+//===--------------------------------------------------------------------===//
+ColumnDataRowCollection::ColumnDataRowCollection(
+  const ColumnDataCollection& collection,
+  const ColumnDataScanProperties properties) {
+  if (collection.Count() == 0) {
+    return;
+  }
+  // read all the chunks
+  ColumnDataScanState temp_scan_state;
+  collection.InitializeScan(temp_scan_state, properties);
+  while (true) {
+    auto chunk = std::make_unique<DataChunk>();
+    // Use default allocator so the chunk is independently usable even after the
+    // DB allocator is destroyed
+    if (properties == ColumnDataScanProperties::DISALLOW_ZERO_COPY) {
+      collection.InitializeScanChunk(Allocator::DefaultAllocator(), *chunk);
+    } else {
+      collection.InitializeScanChunk(*chunk);
+    }
+    if (!collection.Scan(temp_scan_state, *chunk)) {
+      break;
+    }
+    chunks.push_back(std::move(chunk));
+  }
+  // now create all of the column data rows
+  rows.reserve(collection.Count());
+  idx_t base_row = 0;
+  for (auto& chunk : chunks) {
+    for (idx_t row_idx = 0; row_idx < chunk->size(); row_idx++) {
+      rows.emplace_back(*chunk, row_idx, base_row);
+    }
+    base_row += chunk->size();
+  }
+}
+
+//===--------------------------------------------------------------------===//
+// ColumnDataChunkIterator
+//===--------------------------------------------------------------------===//
+ColumnDataChunkIterationHelper ColumnDataCollection::Chunks() const {
+  auto column_ids = irs::Indexes<column_t>(ColumnCount());
+  return Chunks(column_ids);
+}
+
+ColumnDataChunkIterationHelper::ColumnDataChunkIterator::
+  ColumnDataChunkIterator(optional_ptr<const ColumnDataCollection> collection_p,
+                          std::vector<column_t> column_ids_p)
+  : collection(collection_p) {
+  if (!collection) {
+    return;
+  }
+  scan_chunk = std::make_unique<DataChunk>();
+  collection->InitializeScan(scan_state, std::move(column_ids_p));
+  collection->InitializeScanChunk(scan_state, *scan_chunk);
+  collection->Scan(scan_state, *scan_chunk);
+}
+
+ColumnDataChunkIterationHelper::ColumnDataChunkIterator::
+  ColumnDataChunkIterator(ColumnDataChunkIterator&& other) noexcept
+  : row_index(0) {
+  std::swap(collection, other.collection);
+  std::swap(scan_state, other.scan_state);
+  std::swap(scan_chunk, other.scan_chunk);
+  std::swap(row_index, other.row_index);
+}
+
+void ColumnDataChunkIterationHelper::ColumnDataChunkIterator::Next() {
+  if (!collection) {
+    return;
+  }
+  if (!collection->Scan(scan_state, *scan_chunk)) {
+    collection = nullptr;
+    row_index = 0;
+  } else {
+    row_index += scan_chunk->size();
+  }
+}
+
+ColumnDataChunkIterationHelper::ColumnDataChunkIterator&
+ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator++() {
+  Next();
+  return *this;
+}
+
+//===--------------------------------------------------------------------===//
+// Append
+//===--------------------------------------------------------------------===//
+void ColumnDataCollection::InitializeAppend(ColumnDataAppendState& state) {
+  D_ASSERT(!finished_append);
+  state.current_chunk_state.handles.clear();
+  state.vector_data.resize(types.size());
+  if (segments.empty()) {
+    CreateSegment();
+  }
+  auto& segment = *segments.back();
+  if (!segment.chunk_data.empty()) {
+    segment.InitializeChunkState(segment.chunk_data.size() - 1,
+                                 state.current_chunk_state);
+  }
+}
+
+template<typename T>
+struct BaseValueCopy {
+  static idx_t TypeSize() { return sizeof(T); }
+
+  template<typename OP>
+  static void Assign(ColumnDataMetaData& meta_data, data_ptr_t target,
+                     const_data_ptr_t source, idx_t target_idx,
+                     idx_t source_idx) {
+    auto result_data = (T*)target;
+    auto source_data = (const T*)source;
+    result_data[target_idx] = OP::Operation(meta_data, source_data[source_idx]);
+  }
+};
+
+template<typename T>
+struct StandardValueCopy : public BaseValueCopy<T> {
+  static T Operation(ColumnDataMetaData&, T input) { return input; }
+};
+
+struct StringValueCopy : public BaseValueCopy<string_t> {
+  static string_t Operation(ColumnDataMetaData& meta_data, string_t input) {
+    return meta_data.segment.heap->CopyBlob(input);
+  }
+};
+
+struct ConstListValueCopy : public BaseValueCopy<list_entry_t> {
+  using TYPE = list_entry_t;
+
+  static TYPE Operation(ColumnDataMetaData& meta_data, TYPE input) {
+    input.offset = meta_data.child_list_size;
+    return input;
+  }
+};
+
+struct ListValueCopy : public BaseValueCopy<list_entry_t> {
+  using TYPE = list_entry_t;
+
+  static TYPE Operation(ColumnDataMetaData& meta_data, TYPE input) {
+    input.offset = meta_data.child_list_size;
+    meta_data.child_list_size += input.length;
+    return input;
+  }
+};
+
+struct StructValueCopy {
+  static idx_t TypeSize() { return 0; }
+
+  template<typename OP>
+  static void Assign(ColumnDataMetaData& meta_data, data_ptr_t target,
+                     const_data_ptr_t source, idx_t target_idx,
+                     idx_t source_idx) {}
+};
+
+template<typename OP>
+static void TemplatedColumnDataCopy(ColumnDataMetaData& meta_data,
+                                    const UnifiedVectorFormat& source_data,
+                                    Vector& source, idx_t offset, idx_t count) {
+  auto& segment = meta_data.segment;
+  auto& append_state = meta_data.state;
+
+  auto current_index = meta_data.vector_data_index;
+  idx_t remaining = count;
+  while (remaining > 0) {
+    auto& current_segment = segment.GetVectorData(current_index);
+    idx_t append_count =
+      std::min<idx_t>(STANDARD_VECTOR_SIZE - current_segment.count, remaining);
+
+    auto base_ptr = segment.allocator->GetDataPointer(
+      append_state.current_chunk_state, current_segment.block_id,
+      current_segment.offset);
+    auto validity_data =
+      ColumnDataCollectionSegment::GetValidityPointerForWriting(base_ptr,
+                                                                OP::TypeSize());
+
+    ValidityMask result_validity(validity_data, STANDARD_VECTOR_SIZE);
+    if (current_segment.count == 0) {
+      // first time appending to this vector
+      // all data here is still uninitialized
+      // initialize the validity mask to set all to valid
+      result_validity.SetAllValid(STANDARD_VECTOR_SIZE);
+    }
+    if (source_data.validity.CannotHaveNull()) {
+      // Fast path: all valid
+      for (idx_t i = 0; i < append_count; i++) {
+        auto source_idx = source_data.sel->get_index(offset + i);
+        OP::template Assign<OP>(meta_data, base_ptr, source_data.data,
+                                current_segment.count + i, source_idx);
+      }
+    } else {
+      for (idx_t i = 0; i < append_count; i++) {
+        auto source_idx = source_data.sel->get_index(offset + i);
+        if (source_data.validity.RowIsValid(source_idx)) {
+          OP::template Assign<OP>(meta_data, base_ptr, source_data.data,
+                                  current_segment.count + i, source_idx);
+        } else {
+          memset(base_ptr + (current_segment.count + i) * OP::TypeSize(), 0,
+                 OP::TypeSize());
+          result_validity.SetInvalid(current_segment.count + i);
+        }
+      }
+    }
+    current_segment.count += append_count;
+    offset += append_count;
+    remaining -= append_count;
+    if (remaining > 0) {
+      // need to append more, check if we need to allocate a new vector or not
+      if (!current_segment.next_data.IsValid()) {
+        segment.AllocateVector(source.GetType(), meta_data.chunk_data,
+                               append_state, current_index);
+      }
+      D_ASSERT(segment.GetVectorData(current_index).next_data.IsValid());
+      current_index = segment.GetVectorData(current_index).next_data;
+    }
+  }
+}
+
+template<typename T>
+static void ColumnDataCopy(ColumnDataMetaData& meta_data,
+                           const UnifiedVectorFormat& source_data,
+                           Vector& source, idx_t offset, idx_t copy_count) {
+  TemplatedColumnDataCopy<StandardValueCopy<T>>(meta_data, source_data, source,
+                                                offset, copy_count);
+}
+
+bool ColumnDataCopyCompressedStrings(
+  ColumnDataMetaData& meta_data, const VectorDataIndex& current_index,
+  VectorDataIndex& child_index, const UnifiedVectorFormat& source_data,
+  Vector& source, const idx_t& offset, const idx_t& vector_remaining,
+  idx_t& append_count, idx_t& heap_size, data_ptr_t& base_heap_ptr) {
+  // check if we can do the optimization at all
+  switch (source.GetVectorType()) {
+    case VectorType::CONSTANT_VECTOR: {
+      const auto& constant_string =
+        ConstantVector::GetData<string_t>(source)[0];
+      if (ConstantVector::IsNull(source) || constant_string.IsInlined()) {
+        return false;  // regular path is OK
+      }
+      heap_size = constant_string.GetSize();
+      break;
+    }
+    case VectorType::DICTIONARY_VECTOR: {
+      const auto dictionary_size = DictionaryVector::DictionarySize(source);
+      if (!dictionary_size.IsValid() ||
+          dictionary_size.GetIndex() >= vector_remaining / 2) {
+        return false;  // not a dictionary from storage or dictionary too large
+      }
+
+      const auto& dictionary_vector = DictionaryVector::Child(source);
+      const auto dictionary_strings =
+        FlatVector::GetData<string_t>(dictionary_vector);
+      const auto& dictionary_validity = FlatVector::Validity(dictionary_vector);
+
+      // Compute total size needed for dictionary strings
+      const auto dictionary_size_idx = dictionary_size.GetIndex();
+      if (dictionary_validity.CannotHaveNull()) {
+        for (idx_t i = 0; i < dictionary_size_idx; i++) {
+          const auto& dictionary_string = dictionary_strings[i];
+          heap_size +=
+            !dictionary_string.IsInlined() * dictionary_string.GetSize();
+        }
+      } else {
+        for (idx_t i = 0; i < dictionary_size_idx; i++) {
+          const auto& dictionary_string = dictionary_strings[i];
+          const auto add_size = dictionary_validity.RowIsValidUnsafe(i) &&
+                                !dictionary_string.IsInlined();
+          heap_size += add_size * dictionary_string.GetSize();
+        }
+      }
+
+      if (heap_size == 0) {
+        return false;  // regular path is OK
+      }
+      break;
+    }
+    default:
+      return false;
+  }
+  D_ASSERT(heap_size != 0);
+
+  auto& segment = meta_data.segment;
+  auto& append_state = meta_data.state;
+
+  // allocate string heap for the compressed strings
+  child_index = segment.AllocateStringHeap(heap_size, meta_data.chunk_data,
+                                           append_state, child_index);
+  if (!meta_data.GetVectorMetaData().child_index.IsValid()) {
+    meta_data.GetVectorMetaData().child_index =
+      meta_data.segment.AddChildIndex(child_index);
+  }
+  auto& child_segment = segment.GetVectorData(child_index);
+  base_heap_ptr = segment.allocator->GetDataPointer(
+    append_state.current_chunk_state, child_segment.block_id,
+    child_segment.offset);
+
+  auto& current_segment = segment.GetVectorData(current_index);
+  const auto base_ptr = segment.allocator->GetDataPointer(
+    append_state.current_chunk_state, current_segment.block_id,
+    current_segment.offset);
+
+  // initialize validity mask
+  auto validity_data =
+    ColumnDataCollectionSegment::GetValidityPointerForWriting(base_ptr,
+                                                              sizeof(string_t));
+  ValidityMask target_validity(validity_data, STANDARD_VECTOR_SIZE);
+  if (current_segment.count == 0) {
+    // first time appending to this vector
+    // all data here is still uninitialized
+    // initialize the validity mask to set all to valid
+    target_validity.SetAllValid(STANDARD_VECTOR_SIZE);
+  }
+
+  // now write the compressed data
+  const auto target_entries = reinterpret_cast<string_t*>(base_ptr);
+  if (source.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    // copy over the constant string
+    auto constant_string = ConstantVector::GetData<string_t>(source)[0];
+    memcpy(base_heap_ptr, constant_string.GetData(), constant_string.GetSize());
+    constant_string.SetPointer(char_ptr_cast(base_heap_ptr));
+
+    // duplicate it
+    for (idx_t i = 0; i < vector_remaining; i++) {
+      const auto target_idx = current_segment.count + i;
+      target_entries[target_idx] = constant_string;
+    }
+  } else {
+    D_ASSERT(source.GetVectorType() == VectorType::DICTIONARY_VECTOR);
+    const auto dictionary_size = DictionaryVector::DictionarySize(source);
+    const auto& dictionary_vector = DictionaryVector::Child(source);
+    const auto dictionary_strings =
+      FlatVector::GetData<string_t>(dictionary_vector);
+    const auto& dictionary_validity = FlatVector::Validity(dictionary_vector);
+
+    // Copy over dictionary, computing offsets as we go
+    idx_t current_string_offset = 0;
+    idx_t string_offsets[STANDARD_VECTOR_SIZE];
+    const auto dictionary_size_idx = dictionary_size.GetIndex();
+    for (idx_t i = 0; i < dictionary_size_idx; i++) {
+      const auto& dictionary_string = dictionary_strings[i];
+      if (dictionary_validity.RowIsValid(i) && !dictionary_string.IsInlined()) {
+        string_offsets[i] = current_string_offset;
+        memcpy(base_heap_ptr + current_string_offset,
+               dictionary_string.GetPointer(), dictionary_string.GetSize());
+        current_string_offset += dictionary_string.GetSize();
+      }
+    }
+
+    // Now copy over the string vector, pointing to the new dictionary
+    const auto source_entries =
+      UnifiedVectorFormat::GetData<string_t>(source_data);
+    for (idx_t i = 0; i < vector_remaining; i++) {
+      const auto source_idx =
+        UnsafeNumericCast<idx_t>((*source_data.sel)[offset + i]);
+      const auto target_idx = current_segment.count + i;
+      if (!source_data.validity.RowIsValid(source_idx)) {
+        target_entries[target_idx] = string_t(uint32_t(0));
+        target_validity.SetInvalid(target_idx);
+        continue;
+      }
+      const auto& source_entry = source_entries[source_idx];
+      auto& target_entry = target_entries[target_idx];
+      target_entry = source_entry;
+      if (!source_entry.IsInlined()) {
+        target_entry.SetPointer(
+          char_ptr_cast(base_heap_ptr + string_offsets[source_idx]));
+#ifdef DEBUG
+        if (source.GetType() == LogicalType::VARCHAR) {
+          target_entry.Verify();
+        }
+#endif
+      }
+    }
+  }
+
+  append_count = vector_remaining;
+  return true;
+}
+
+struct ColumnDataStringAppendInfo {
+  idx_t append_count = 0;
+  idx_t heap_size = 0;
+  const char* contiguous_source_ptr = nullptr;
+  bool source_bytes_are_contiguous = true;
+};
+
+static inline void AnalyzeColumnDataStringEntry(
+  ColumnDataStringAppendInfo& result, const string_t& entry,
+  const idx_t block_size, bool& appending, bool& has_contiguous_source_ptr,
+  uintptr_t& expected_next_ptr) {
+  const auto entry_size = entry.GetSize();
+  const idx_t heap_size =
+    entry_size * idx_t(entry_size > string_t::INLINE_LENGTH);
+  const auto next_heap_size = result.heap_size + heap_size;
+  const bool append_entry = appending & (next_heap_size <= block_size);
+  const bool copy_bytes = append_entry & (heap_size != 0);
+  const auto source_ptr = entry.GetData();
+  const auto source_ptr_value = reinterpret_cast<uintptr_t>(source_ptr);
+  const bool source_matches =
+    !has_contiguous_source_ptr | (source_ptr_value == expected_next_ptr);
+
+  result.append_count += idx_t(append_entry);
+  result.heap_size += idx_t(append_entry) * heap_size;
+  result.source_bytes_are_contiguous &= !copy_bytes | source_matches;
+  result.contiguous_source_ptr = (!has_contiguous_source_ptr & copy_bytes)
+                                   ? source_ptr
+                                   : result.contiguous_source_ptr;
+  expected_next_ptr =
+    copy_bytes ? source_ptr_value + heap_size : expected_next_ptr;
+  has_contiguous_source_ptr |= copy_bytes;
+  appending &= append_entry;
+}
+
+template<bool HAS_SELECTION, bool ALL_VALID>
+static ColumnDataStringAppendInfo AnalyzeColumnDataStringAppendInternal(
+  const UnifiedVectorFormat& source_data, const idx_t offset,
+  const idx_t vector_remaining, const idx_t block_size) {
+  ColumnDataStringAppendInfo result;
+  const auto source_entries =
+    UnifiedVectorFormat::GetData<string_t>(source_data);
+  bool appending = true;
+  bool has_contiguous_source_ptr = false;
+  uintptr_t expected_next_ptr = 0;
+
+  for (idx_t i = 0; i < vector_remaining; i++) {
+    const auto source_idx = HAS_SELECTION
+                              ? source_data.sel->get_index_unsafe(offset + i)
+                              : offset + i;
+    if constexpr (!ALL_VALID) {
+      if (!source_data.validity.RowIsValidUnsafe(source_idx)) {
+        result.append_count += static_cast<idx_t>(appending);
+        continue;
+      }
+    }
+    AnalyzeColumnDataStringEntry(result, source_entries[source_idx], block_size,
+                                 appending, has_contiguous_source_ptr,
+                                 expected_next_ptr);
+  }
+
+  if (vector_remaining != 0 && result.append_count == 0) {
+    // The string exceeds Storage::DEFAULT_BLOCK_SIZE, so we allocate one block
+    // at a time for long strings.
+    auto source_idx =
+      HAS_SELECTION ? source_data.sel->get_index_unsafe(offset) : offset;
+    if constexpr (!ALL_VALID) {
+      D_ASSERT(source_data.validity.RowIsValidUnsafe(source_idx));
+    }
+    D_ASSERT(!source_entries[source_idx].IsInlined());
+    D_ASSERT(source_entries[source_idx].GetSize() > block_size);
+    result.contiguous_source_ptr = source_entries[source_idx].GetData();
+    result.heap_size += source_entries[source_idx].GetSize();
+    result.append_count++;
+  }
+
+  return result;
+}
+
+static ColumnDataStringAppendInfo AnalyzeColumnDataStringAppend(
+  const UnifiedVectorFormat& source_data, const idx_t offset,
+  const idx_t vector_remaining, const idx_t block_size) {
+  return irs::ResolveFlags(
+    {source_data.sel->IsSet(), source_data.validity.CannotHaveNull()},
+    [&]<bool HAS_SELECTION, bool ALL_VALID> IRS_FORCE_INLINE {
+      return AnalyzeColumnDataStringAppendInternal<HAS_SELECTION, ALL_VALID>(
+        source_data, offset, vector_remaining, block_size);
+    });
+}
+
+template<>
+void ColumnDataCopy<string_t>(ColumnDataMetaData& meta_data,
+                              const UnifiedVectorFormat& source_data,
+                              Vector& source, idx_t offset, idx_t copy_count) {
+  const auto& allocator_type = meta_data.segment.allocator->GetType();
+  if (allocator_type == ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR ||
+      allocator_type == ColumnDataAllocatorType::HYBRID) {
+    // strings cannot be spilled to disk - use StringHeap
+    TemplatedColumnDataCopy<StringValueCopy>(meta_data, source_data, source,
+                                             offset, copy_count);
+    return;
+  }
+  D_ASSERT(allocator_type == ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR);
+
+  auto& segment = meta_data.segment;
+  auto& append_state = meta_data.state;
+
+  VectorDataIndex child_index;
+  if (meta_data.GetVectorMetaData().child_index.IsValid()) {
+    // find the last child index
+    child_index =
+      segment.GetChildIndex(meta_data.GetVectorMetaData().child_index);
+    auto next_child_index = segment.GetVectorData(child_index).next_data;
+    while (next_child_index.IsValid()) {
+      child_index = next_child_index;
+      next_child_index = segment.GetVectorData(child_index).next_data;
+    }
+  }
+
+  auto current_index = meta_data.vector_data_index;
+  idx_t remaining = copy_count;
+  auto block_size =
+    meta_data.segment.allocator->GetBufferManager().GetBlockSize();
+  while (remaining > 0) {
+    // how many values fit in the current string vector
+    const auto vector_remaining = std::min<idx_t>(
+      STANDARD_VECTOR_SIZE - segment.GetVectorData(current_index).count,
+      remaining);
+
+    idx_t append_count = 0;
+    idx_t heap_size = 0;
+    data_ptr_t base_heap_ptr = nullptr;
+    if (!ColumnDataCopyCompressedStrings(
+          meta_data, current_index, child_index, source_data, source, offset,
+          vector_remaining, append_count, heap_size, base_heap_ptr)) {
+      // 'append_count' is less if we cannot fit that amount of non-inlined
+      // strings on one buffer-managed block
+      const auto append_info = AnalyzeColumnDataStringAppend(
+        source_data, offset, vector_remaining, block_size);
+      append_count = append_info.append_count;
+      heap_size = append_info.heap_size;
+      const auto source_entries =
+        UnifiedVectorFormat::GetData<string_t>(source_data);
+
+      // allocate string heap for the next 'append_count' strings
+      if (heap_size != 0) {
+        child_index = segment.AllocateStringHeap(
+          heap_size, meta_data.chunk_data, append_state, child_index);
+        if (!meta_data.GetVectorMetaData().child_index.IsValid()) {
+          meta_data.GetVectorMetaData().child_index =
+            meta_data.segment.AddChildIndex(child_index);
+        }
+        const auto& child_segment = segment.GetVectorData(child_index);
+        base_heap_ptr = segment.allocator->GetDataPointer(
+          append_state.current_chunk_state, child_segment.block_id,
+          child_segment.offset);
+        if (append_info.source_bytes_are_contiguous) {
+          memcpy(base_heap_ptr, append_info.contiguous_source_ptr, heap_size);
+        }
+      }
+
+      // We get a reference to the "current_segment" only after allocating the
+      // string heap above, because this can resize the vector holding the
+      // segments, moving it somewhere else
+      auto& current_segment = segment.GetVectorData(current_index);
+      auto base_ptr = segment.allocator->GetDataPointer(
+        append_state.current_chunk_state, current_segment.block_id,
+        current_segment.offset);
+      auto validity_data =
+        ColumnDataCollectionSegment::GetValidityPointerForWriting(
+          base_ptr, sizeof(string_t));
+      ValidityMask target_validity(validity_data, STANDARD_VECTOR_SIZE);
+      if (current_segment.count == 0) {
+        // first time appending to this vector
+        // all data here is still uninitialized
+        // initialize the validity mask to set all to valid
+        target_validity.SetAllValid(STANDARD_VECTOR_SIZE);
+      }
+
+      auto target_entries = reinterpret_cast<string_t*>(base_ptr);
+      idx_t heap_offset = 0;
+      for (idx_t i = 0; i < append_count; i++) {
+        auto source_idx = source_data.sel->get_index(offset + i);
+        auto target_idx = current_segment.count + i;
+        if (!source_data.validity.RowIsValid(source_idx)) {
+          target_entries[target_idx] = string_t(uint32_t(0));
+          target_validity.SetInvalid(target_idx);
+          continue;
+        }
+        const auto& source_entry = source_entries[source_idx];
+        auto& target_entry = target_entries[target_idx];
+        if (source_entry.IsInlined()) {
+          target_entry = source_entry;
+        } else {
+          D_ASSERT(base_heap_ptr);
+          auto target_ptr = base_heap_ptr + heap_offset;
+          if (!append_info.source_bytes_are_contiguous) {
+            memcpy(target_ptr, source_entry.GetData(), source_entry.GetSize());
+          }
+          target_entry = source_entry;
+          target_entry.SetPointer(char_ptr_cast(target_ptr));
+          heap_offset += source_entry.GetSize();
+        }
+      }
+    }
+
+    auto& current_segment = segment.GetVectorData(current_index);
+    if (heap_size != 0) {
+#ifdef DEBUG
+      const auto& child_segment = segment.GetVectorData(child_index);
+      D_ASSERT(base_heap_ptr == segment.allocator->GetDataPointer(
+                                  append_state.current_chunk_state,
+                                  child_segment.block_id,
+                                  child_segment.offset));
+#endif
+      current_segment.swizzle_data.emplace_back(
+        child_index, base_heap_ptr, current_segment.count, append_count);
+    }
+
+    current_segment.count += append_count;
+    offset += append_count;
+    remaining -= append_count;
+
+    if (remaining != 0 && vector_remaining - append_count == 0) {
+      // need to append more, check if we need to allocate a new vector or not
+      if (!current_segment.next_data.IsValid()) {
+        segment.AllocateVector(source.GetType(), meta_data.chunk_data,
+                               append_state, current_index);
+      }
+      D_ASSERT(segment.GetVectorData(current_index).next_data.IsValid());
+      current_index = segment.GetVectorData(current_index).next_data;
+    }
+  }
+}
+
+static std::optional<list_entry_t> RepeatedList(const VectorRows& rows,
+                                                const list_entry_t lists[],
+                                                idx_t row, const idx_t end) {
+  std::optional<list_entry_t> repeated;
+  for (; row < end; ++row) {
+    const auto idx = rows.Index(row);
+    if (!rows.Valid(idx)) {
+      continue;
+    }
+    if (repeated && *repeated != lists[idx]) {
+      return {};
+    }
+    repeated = lists[idx];
+  }
+  return repeated;
+}
+
+template<>
+void ColumnDataCopy<list_entry_t>(ColumnDataMetaData& meta_data,
+                                  const UnifiedVectorFormat& source_data,
+                                  Vector& source, idx_t offset,
+                                  idx_t copy_count) {
+  auto& segment = meta_data.segment;
+
+  auto& child_vector = ListVector::GetChildMutable(source);
+  auto& child_type = child_vector.GetType();
+
+  if (!meta_data.GetVectorMetaData().child_index.IsValid()) {
+    auto child_index =
+      segment.AllocateVector(child_type, meta_data.chunk_data, meta_data.state);
+    meta_data.GetVectorMetaData().child_index =
+      meta_data.segment.AddChildIndex(child_index);
+  }
+
+  auto& child_function = meta_data.copy_function.child_functions[0];
+  auto child_index =
+    segment.GetChildIndex(meta_data.GetVectorMetaData().child_index);
+
+  // figure out the current list size by traversing the set of child entries
+  idx_t current_list_size = 0;
+  auto current_child_index = child_index;
+  while (current_child_index.IsValid()) {
+    auto& child_vdata = segment.GetVectorData(current_child_index);
+    current_list_size += child_vdata.count;
+    current_child_index = child_vdata.next_data;
+  }
+
+  // set the child vector
+  UnifiedVectorFormat child_vector_data;
+  ColumnDataMetaData child_meta_data(child_function, meta_data, child_index);
+  const VectorRows rows(source_data);
+  const auto* const lists =
+    UnifiedVectorFormat::GetData<list_entry_t>(source_data);
+  const auto repeated = RepeatedList(rows, lists, offset, offset + copy_count);
+  auto elements = repeated
+                    ? Vector(child_vector, repeated->offset,
+                             repeated->offset + repeated->length)
+                    : ListVector::ElementsOf(child_vector, lists, rows, offset,
+                                             offset + copy_count);
+  if (elements.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
+    elements.Flatten();
+  }
+  elements.ToUnifiedFormat(child_vector_data);
+  child_function.function(child_meta_data, child_vector_data, elements, 0,
+                          elements.size());
+
+  // now copy the list entries
+  meta_data.child_list_size = current_list_size;
+  if (repeated) {
+    TemplatedColumnDataCopy<ConstListValueCopy>(meta_data, source_data, source,
+                                                offset, copy_count);
+  } else {
+    TemplatedColumnDataCopy<ListValueCopy>(meta_data, source_data, source,
+                                           offset, copy_count);
+  }
+}
+
+void ColumnDataCopyStruct(ColumnDataMetaData& meta_data,
+                          const UnifiedVectorFormat& source_data,
+                          Vector& source, idx_t offset, idx_t copy_count) {
+  auto& segment = meta_data.segment;
+
+  // copy the NULL values for the main struct vector
+  TemplatedColumnDataCopy<StructValueCopy>(meta_data, source_data, source,
+                                           offset, copy_count);
+
+  auto& child_types = StructType::GetChildTypes(source.GetType());
+  // now copy all the child vectors
+  D_ASSERT(meta_data.GetVectorMetaData().child_index.IsValid());
+  auto& child_vectors = StructVector::GetEntries(source);
+  for (idx_t child_idx = 0; child_idx < child_types.size(); child_idx++) {
+    auto& child_function = meta_data.copy_function.child_functions[child_idx];
+    auto child_index = segment.GetChildIndex(
+      meta_data.GetVectorMetaData().child_index, child_idx);
+    ColumnDataMetaData child_meta_data(child_function, meta_data, child_index);
+
+    UnifiedVectorFormat child_data;
+    child_vectors[child_idx].ToUnifiedFormat(child_data);
+
+    child_function.function(child_meta_data, child_data,
+                            child_vectors[child_idx], offset, copy_count);
+  }
+}
+
+void ColumnDataCopyArray(ColumnDataMetaData& meta_data,
+                         const UnifiedVectorFormat& source_data, Vector& source,
+                         idx_t offset, idx_t copy_count) {
+  auto& segment = meta_data.segment;
+
+  // copy the NULL values for the main array vector (the same as for a struct
+  // vector)
+  TemplatedColumnDataCopy<StructValueCopy>(meta_data, source_data, source,
+                                           offset, copy_count);
+
+  auto& child_vector = ArrayVector::GetChildMutable(source);
+  auto& child_type = child_vector.GetType();
+  auto array_size = ArrayType::GetSize(source.GetType());
+
+  if (!meta_data.GetVectorMetaData().child_index.IsValid()) {
+    auto child_index =
+      segment.AllocateVector(child_type, meta_data.chunk_data, meta_data.state);
+    meta_data.GetVectorMetaData().child_index =
+      meta_data.segment.AddChildIndex(child_index);
+  }
+
+  auto& child_function = meta_data.copy_function.child_functions[0];
+  auto child_index =
+    segment.GetChildIndex(meta_data.GetVectorMetaData().child_index);
+
+  auto current_child_index = child_index;
+  while (current_child_index.IsValid()) {
+    auto& child_vdata = segment.GetVectorData(current_child_index);
+    current_child_index = child_vdata.next_data;
+  }
+
+  UnifiedVectorFormat child_vector_data;
+  ColumnDataMetaData child_meta_data(child_function, meta_data, child_index);
+  child_vector.ToUnifiedFormat(child_vector_data);
+
+  // Broadcast and sync the validity of the array vector to the child vector
+  // This requires creating a copy of the validity mask: we cannot modify the
+  // input validity
+  child_vector_data.validity = ValidityMask(
+    child_vector_data.validity, child_vector_data.validity.Capacity());
+  if (source_data.validity.IsMaskSet()) {
+    for (idx_t i = 0; i < copy_count; i++) {
+      auto source_idx = source_data.sel->get_index(offset + i);
+      if (!source_data.validity.RowIsValid(source_idx)) {
+        child_vector_data.validity.SetInvalidRange(
+          source_idx * array_size, (source_idx + 1) * array_size);
+      }
+    }
+  }
+
+  auto is_constant = source.GetVectorType() == VectorType::CONSTANT_VECTOR;
+  // If the array is constant, we need to copy the child vector n times
+  if (is_constant) {
+    for (idx_t i = 0; i < copy_count; i++) {
+      child_function.function(child_meta_data, child_vector_data, child_vector,
+                              0, array_size);
+    }
+  } else {
+    child_function.function(child_meta_data, child_vector_data, child_vector,
+                            offset * array_size, copy_count * array_size);
+  }
+}
+
+ColumnDataCopyFunction ColumnDataCollection::GetCopyFunction(
+  const LogicalType& type) {
+  ColumnDataCopyFunction result;
+  column_data_copy_function_t function;
+  irs::ResolveOr<PrimitiveTypes>(
+    type.InternalType(), [&]<typename T> { function = ColumnDataCopy<T>; },
+    [&] {
+      switch (type.InternalType()) {
+        case PhysicalType::STRUCT: {
+          function = ColumnDataCopyStruct;
+          auto& child_types = StructType::GetChildTypes(type);
+          for (auto& kv : child_types) {
+            result.child_functions.push_back(GetCopyFunction(kv.second));
+          }
+          break;
+        }
+        case PhysicalType::LIST: {
+          function = ColumnDataCopy<list_entry_t>;
+          result.child_functions.push_back(
+            GetCopyFunction(ListType::GetChildType(type)));
+          break;
+        }
+        case PhysicalType::ARRAY: {
+          function = ColumnDataCopyArray;
+          result.child_functions.push_back(
+            GetCopyFunction(ArrayType::GetChildType(type)));
+          break;
+        }
+        default:
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Unsupported type ",
+                    magic_enum::enum_name(type.InternalType()),
+                    " for ColumnDataCollection::GetCopyFunction"));
+      }
+    });
+  result.function = function;
+  return result;
+}
+
+static bool IsComplexType(const LogicalType& type) {
+  switch (type.InternalType()) {
+    case PhysicalType::STRUCT:
+    case PhysicalType::LIST:
+    case PhysicalType::ARRAY:
+      return true;
+    default:
+      return false;
+  };
+}
+
+void ColumnDataCollection::Append(ColumnDataAppendState& state,
+                                  DataChunk& input) {
+  D_ASSERT(!finished_append);
+  D_ASSERT(types == input.GetTypes());
+
+  auto& segment = *segments.back();
+  for (idx_t vector_idx = 0; vector_idx < types.size(); vector_idx++) {
+    if (IsComplexType(input.data[vector_idx].GetType())) {
+      input.data[vector_idx].Flatten();
+    }
+    input.data[vector_idx].ToUnifiedFormat(state.vector_data[vector_idx]);
+  }
+
+  idx_t remaining = input.size();
+  while (remaining > 0) {
+    if (segment.chunk_data.empty() ||
+        segment.chunk_data.back().count == STANDARD_VECTOR_SIZE) {
+      segment.AllocateNewChunk(state.current_chunk_state);
+      segment.InitializeChunkState(segment.chunk_data.size() - 1,
+                                   state.current_chunk_state);
+    }
+    auto& chunk_data = segment.chunk_data.back();
+    idx_t append_amount =
+      std::min<idx_t>(remaining, STANDARD_VECTOR_SIZE - chunk_data.count);
+    idx_t offset = input.size() - remaining;
+    for (idx_t vector_idx = 0; vector_idx < types.size(); vector_idx++) {
+      ColumnDataMetaData meta_data(copy_functions[vector_idx], segment, state,
+                                   chunk_data,
+                                   chunk_data.vector_data[vector_idx]);
+      copy_functions[vector_idx].function(
+        meta_data, state.vector_data[vector_idx], input.data[vector_idx],
+        offset, append_amount);
+    }
+    chunk_data.count += append_amount;
+    remaining -= append_amount;
+  }
+  segment.count += input.size();
+  count += input.size();
+}
+
+void ColumnDataCollection::Append(DataChunk& input) {
+  ColumnDataAppendState state;
+  InitializeAppend(state);
+  Append(state, input);
+}
+
+void ColumnDataCollection::Append(const ColumnDataCollection& other) {
+  ColumnDataAppendState state;
+  InitializeAppend(state);
+  for (auto& chunk : other.Chunks()) {
+    Append(state, chunk);
+  }
+}
+
+//===--------------------------------------------------------------------===//
+// Scan
+//===--------------------------------------------------------------------===//
+void ColumnDataCollection::InitializeScan(
+  ColumnDataScanState& state, ColumnDataScanProperties properties) const {
+  InitializeScan(state, irs::Indexes<column_t>(ColumnCount()), properties);
+}
+
+void ColumnDataCollection::InitializeScan(
+  ColumnDataScanState& state, std::vector<column_t> column_ids,
+  ColumnDataScanProperties properties) const {
+  state.chunk_index = 0;
+  state.segment_index = 0;
+  state.current_row_index = 0;
+  state.next_row_index = 0;
+  state.current_chunk_state.handles.clear();
+  state.properties = properties;
+  state.column_ids = std::move(column_ids);
+}
+
+bool ColumnDataCollection::Scan(ColumnDataParallelScanState& state,
+                                ColumnDataLocalScanState& lstate,
+                                DataChunk& result) const {
+  D_ASSERT(result.GetTypes() == types);
+  result.Reset();
+
+  idx_t chunk_index;
+  idx_t segment_index;
+  idx_t row_index;
+  {
+    absl::MutexLock l(state.lock);
+    if (!NextScanIndex(state.scan_state, chunk_index, segment_index,
+                       row_index)) {
+      return false;
+    }
+  }
+  ScanAtIndex(state, lstate, result, chunk_index, segment_index, row_index);
+  return true;
+}
+
+void ColumnDataCollection::InitializeScanChunk(DataChunk& chunk) const {
+  InitializeScanChunk(allocator->GetAllocator(), chunk);
+}
+
+void ColumnDataCollection::InitializeScanChunk(ColumnDataScanState& state,
+                                               DataChunk& chunk) const {
+  chunk.InitializeProjected(allocator->GetAllocator(), types, state.column_ids);
+}
+
+bool ColumnDataCollection::NextScanIndex(ColumnDataScanState& state,
+                                         idx_t& chunk_index,
+                                         idx_t& segment_index,
+                                         idx_t& row_index) const {
+  row_index = state.current_row_index = state.next_row_index;
+  // check if we still have collections to scan
+  if (state.segment_index >= segments.size()) {
+    // no more data left in the scan
+    return false;
+  }
+  // check within the current collection if we still have chunks to scan
+  while (state.chunk_index >=
+         segments[state.segment_index]->chunk_data.size()) {
+    // exhausted all chunks for this internal data structure: move to the next
+    // one
+    state.chunk_index = 0;
+    state.segment_index++;
+    state.current_chunk_state.handles.clear();
+    if (state.segment_index >= segments.size()) {
+      return false;
+    }
+  }
+  state.next_row_index +=
+    segments[state.segment_index]->chunk_data[state.chunk_index].count;
+  segment_index = state.segment_index;
+  chunk_index = state.chunk_index++;
+  return true;
+}
+
+bool ColumnDataCollection::PrevScanIndex(ColumnDataScanState& state,
+                                         idx_t& chunk_index,
+                                         idx_t& segment_index,
+                                         idx_t& row_index) const {
+  // check within the current segment if we still have chunks to scan
+  // Note that state.chunk_index is 1-indexed, with 0 as undefined.
+  while (state.chunk_index <= 1) {
+    if (!state.segment_index) {
+      return false;
+    }
+
+    --state.segment_index;
+    state.chunk_index = segments[state.segment_index]->chunk_data.size() + 1;
+    state.current_chunk_state.handles.clear();
+  }
+
+  --state.chunk_index;
+  segment_index = state.segment_index;
+  chunk_index = state.chunk_index - 1;
+  state.next_row_index = state.current_row_index;
+  state.current_row_index -=
+    segments[state.segment_index]->chunk_data[chunk_index].count;
+  row_index = state.current_row_index;
+  return true;
+}
+
+void ColumnDataCollection::ScanAtIndex(ColumnDataParallelScanState& state,
+                                       ColumnDataLocalScanState& lstate,
+                                       DataChunk& result, idx_t chunk_index,
+                                       idx_t segment_index,
+                                       idx_t row_index) const {
+  if (segment_index != lstate.current_segment_index) {
+    lstate.current_chunk_state.handles.clear();
+    lstate.current_segment_index = segment_index;
+  }
+  auto& segment = *segments[segment_index];
+  lstate.current_chunk_state.properties = state.scan_state.properties;
+  segment.ReadChunk(chunk_index, lstate.current_chunk_state, result,
+                    state.scan_state.column_ids);
+  lstate.current_row_index = row_index;
+  result.Verify();
+}
+
+bool ColumnDataCollection::Scan(ColumnDataScanState& state,
+                                DataChunk& result) const {
+  for (idx_t i = 0; i < state.column_ids.size(); i++) {
+    D_ASSERT(result.data[i].GetType() == types[state.column_ids[i]]);
+  }
+
+  result.Reset();
+
+  idx_t chunk_index;
+  idx_t segment_index;
+  idx_t row_index;
+  if (!NextScanIndex(state, chunk_index, segment_index, row_index)) {
+    return false;
+  }
+
+  // found a chunk to scan -> scan it
+  auto& segment = *segments[segment_index];
+  state.current_chunk_state.properties = state.properties;
+  segment.ReadChunk(chunk_index, state.current_chunk_state, result,
+                    state.column_ids);
+  result.Verify();
+  return true;
+}
+
+bool ColumnDataCollection::Seek(idx_t seek_idx, ColumnDataScanState& state,
+                                DataChunk& result) const {
+  // Idempotency: Don't change anything if the row is already in range
+  if (state.Contains(seek_idx)) {
+    return true;
+  }
+
+  result.Reset();
+
+  // Linear scan for now. We could use a current_row_index => chunk map at some
+  // point but most use cases should be pretty local
+  idx_t chunk_index;
+  idx_t segment_index;
+  idx_t row_index;
+  while (seek_idx < state.current_row_index) {
+    if (!PrevScanIndex(state, chunk_index, segment_index, row_index)) {
+      return false;
+    }
+  }
+  while (state.next_row_index <= seek_idx) {
+    if (!NextScanIndex(state, chunk_index, segment_index, row_index)) {
+      return false;
+    }
+  }
+
+  // found a chunk to scan -> scan it
+  auto& segment = *segments[segment_index];
+  state.current_chunk_state.properties = state.properties;
+  segment.ReadChunk(chunk_index, state.current_chunk_state, result,
+                    state.column_ids);
+  result.Verify();
+  return true;
+}
+
+ColumnDataRowCollection ColumnDataCollection::GetRows() const {
+  return ColumnDataRowCollection(*this);
+}
+
+Value ColumnDataCollection::GetValue(idx_t column, idx_t index) const {
+  ColumnDataScanState state;
+  InitializeScan(state, std::vector<column_t>{column});
+  DataChunk chunk;
+  InitializeScanChunk(state, chunk);
+  if (!Seek(index, state, chunk)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("ColumnDataCollection::GetValue - row ", index,
+                            " is out of range"));
+  }
+  return chunk.GetValue(0, index - state.current_row_index);
+}
+
+//===--------------------------------------------------------------------===//
+// Combine
+//===--------------------------------------------------------------------===//
+void ColumnDataCollection::Combine(ColumnDataCollection& other) {
+  if (other.count == 0) {
+    return;
+  }
+  if (types != other.types) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Attempting to combine ColumnDataCollections with mismatching types"));
+  }
+  this->count += other.count;
+  segments.append_range(std::views::as_rvalue(other.segments));
+  other.Reset();
+  Verify();
+}
+
+void ColumnDataCollection::Swap(ColumnDataCollection& other) {
+  if (types != other.types) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Attempting to swap ColumnDataCollections with mismatching types"));
+  }
+  std::swap(allocator, other.allocator);
+  std::swap(types, other.types);
+  std::swap(count, other.count);
+  std::swap(segments, other.segments);
+  std::swap(copy_functions, other.copy_functions);
+  std::swap(finished_append, other.finished_append);
+  std::swap(partition_index, other.partition_index);
+}
+
+//===--------------------------------------------------------------------===//
+// Fetch
+//===--------------------------------------------------------------------===//
+idx_t ColumnDataCollection::ChunkCount() const {
+  idx_t chunk_count = 0;
+  for (auto& segment : segments) {
+    chunk_count += segment->ChunkCount();
+  }
+  return chunk_count;
+}
+
+void ColumnDataCollection::FetchChunk(idx_t chunk_idx,
+                                      DataChunk& result) const {
+  D_ASSERT(result.GetTypes() == types);
+  D_ASSERT(chunk_idx < ChunkCount());
+  for (auto& segment : segments) {
+    if (chunk_idx >= segment->ChunkCount()) {
+      chunk_idx -= segment->ChunkCount();
+    } else {
+      segment->FetchChunk(chunk_idx, result);
+      return;
+    }
+  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Failed to find chunk in ColumnDataCollection"));
+}
+
+//===--------------------------------------------------------------------===//
+// Helpers
+//===--------------------------------------------------------------------===//
+void ColumnDataCollection::Verify() {
+#ifdef DEBUG
+  DUCKDB_DEBUG_VERIFY_GUARD();
+  // verify counts
+  idx_t total_segment_count = 0;
+  for (auto& segment : segments) {
+    segment->Verify();
+    total_segment_count += segment->count;
+  }
+  D_ASSERT(total_segment_count == this->count);
+#endif
+}
+
+std::string ColumnDataCollection::ToString() const {
+  DataChunk chunk;
+  InitializeScanChunk(chunk);
+
+  ColumnDataScanState scan_state;
+  InitializeScan(scan_state);
+
+  auto result = absl::StrCat("ColumnDataCollection - [", ChunkCount(),
+                             " Chunks, ", Count(), " Rows]\n");
+  idx_t chunk_idx = 0;
+  idx_t row_count = 0;
+  while (Scan(scan_state, chunk)) {
+    absl::StrAppend(&result, "Chunk ", chunk_idx, " - [Rows ", row_count, " - ",
+                    row_count + chunk.size(), "]\n", chunk.ToString());
+    chunk_idx++;
+    row_count += chunk.size();
+  }
+
+  return result;
+}
+
+void ColumnDataCollection::Reset() {
+  count = 0;
+  segments.clear();
+
+  // Refreshes the ColumnDataAllocator to prevent holding on to allocated data
+  // unnecessarily
+  allocator = std::make_shared<ColumnDataAllocator>(*allocator);
+}
+
+void ColumnDataCollection::ResetForReuse() {
+  count = 0;
+  finished_append = false;
+  if (segments.empty()) {
+    allocator->Reset();
+    return;
+  }
+
+  // Combined segments can retain an allocator distinct from the collection
+  // allocator.
+  auto segment_allocator = segments.front()->allocator;
+  for (auto& segment : segments) {
+    segment->Reset();
+  }
+
+  if (segments.size() > 1) {
+    segments.resize(1);
+  }
+  if (segment_allocator.get() != allocator.get()) {
+    segment_allocator->ResetPreserveLastBlock();
+  }
+  allocator->ResetPreserveLastBlock();
+}
+
+bool ColumnDataCollection::ResultEquals(const ColumnDataCollection& left,
+                                        const ColumnDataCollection& right) {
+  if (left.ColumnCount() != right.ColumnCount() ||
+      left.Count() != right.Count()) {
+    return false;
+  }
+  auto left_rows = left.GetRows();
+  auto right_rows = right.GetRows();
+  for (idx_t r = 0; r < left.Count(); r++) {
+    for (idx_t c = 0; c < left.ColumnCount(); c++) {
+      if (!Value::DefaultValuesAreEqual(left_rows.GetValue(c, r),
+                                        right_rows.GetValue(c, r))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+ColumnDataAllocatorType ColumnDataCollection::GetAllocatorType() const {
+  return allocator->GetType();
+}
+
+void ColumnDataCollection::Serialize(Serializer& serializer) const {
+  std::vector<std::vector<Value>> values;
+  values.resize(ColumnCount());
+  for (auto& chunk : Chunks()) {
+    for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
+      for (idx_t r = 0; r < chunk.size(); r++) {
+        values[c].push_back(chunk.GetValue(c, r));
+      }
+    }
+  }
+  serializer.WriteProperty(100, "types", types);
+  serializer.WriteProperty(101, "values", values);
+}
+
+std::unique_ptr<ColumnDataCollection> ColumnDataCollection::Deserialize(
+  Deserializer& deserializer) {
+  if (deserializer.IsText()) {
+    deserializer.ThrowInvalid("A statement can't hold a collection of rows");
+  }
+  auto types =
+    deserializer.ReadProperty<std::vector<LogicalType>>(100, "types");
+  auto values =
+    deserializer.ReadProperty<std::vector<std::vector<Value>>>(101, "values");
+
+  const auto fits = [&](const std::vector<Value>& column,
+                        const LogicalType& type) {
+    return column.size() == values.front().size() &&
+           absl::c_all_of(
+             column, [&](const Value& value) { return value.type() == type; });
+  };
+  if (!values.empty() && !absl::c_equal(values, types, fits)) {
+    deserializer.ThrowInvalid("The values of a collection don't fit its types");
+  }
+
+  auto collection = std::make_unique<ColumnDataCollection>(
+    Allocator::DefaultAllocator(), types);
+  if (values.empty()) {
+    return collection;
+  }
+  RowAppender rows{*collection};
+  for (idx_t r = 0; r < values[0].size(); r++) {
+    for (const auto& column : values) {
+      rows.Append(column[r]);
+    }
+  }
+  rows.Finish();
+  return collection;
+}
+
+}  // namespace duckdb

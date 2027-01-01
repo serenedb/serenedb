@@ -239,6 +239,8 @@ It is possible to refer to multiple attributes from the `LATERAL` subquery. Usin
 
 </div>
 
+A lateral subquery is joined with `CROSS JOIN`, `JOIN` or `LEFT JOIN`. The `ON` condition can hold subqueries too, and they can read both sides of the join.
+
 <DocCallout type="tip">
 SereneDB detects when `LATERAL` joins should be used, making the use of the `LATERAL` keyword optional.
 </DocCallout>
@@ -266,6 +268,8 @@ Connecting them using this ordering is called a _positional join:_
 <SqlLogicTest id="reference/sql/select/joins/example_036" />
 
 </div>
+
+Tables pair their rows in the order of the inserts only with the `preserve_insertion_order` setting on; see [Insertion order](../../postgresql-compatibility/behavior-differences.md#insertion-order).
 
 Positional joins are always `FULL OUTER` joins, i.e., the resulting table has the length of the longer input table and the missing entries are filled with `NULL` values.
 

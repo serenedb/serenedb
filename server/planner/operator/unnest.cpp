@@ -1,0 +1,27 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/planner/operator/unnest.hpp"
+
+namespace duckdb {
+
+void LogicalUnnest::DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {
+  for (auto unnest_col_idx : ProjectionIndex::GetIndexes(expressions.size())) {
+    bindings.emplace_back(unnest_index, unnest_col_idx);
+  }
+}
+
+void LogicalUnnest::ResolveTypes() {
+  types.append_range(children[0]->types);
+  AppendTypesOf(expressions);
+}
+
+}  // namespace duckdb

@@ -1,0 +1,6 @@
+# A literal that isn't a bit string makes || a text, where PostgreSQL refuses it.
+query
+SELECT B'10' || 'abc' AS joined, pg_typeof(B'10' || 'abc') AS type, 'abc' || B'10' AS other, B'1' || 5 AS number;
+----
+joined	type	other	number
+10abc	text	abc10	15

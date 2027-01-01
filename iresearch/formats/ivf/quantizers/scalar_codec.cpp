@@ -20,14 +20,18 @@
 
 #include "iresearch/formats/ivf/quantizers/scalar_codec.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstring>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wpsabi"
@@ -52,6 +56,23 @@ constexpr bool IsNibble(VectorQuantization q) noexcept {
 constexpr bool IsHalf(VectorQuantization q) noexcept {
   return q == FP16 || q == BF16;
 }
+
+constexpr VectorQuantization CodesOf(VectorQuantization q) noexcept {
+  if (IsByte(q)) {
+    return SQ8;
+  }
+  return IsNibble(q) ? SQ4 : q;
+}
+
+using ScalarQuantAxis = ArrayAxis<std::array{SQ8, SQ4, USQ8, USQ4, FP16, BF16}>;
+
+constexpr size_t kJointQueries = 4;
+constexpr size_t kTileCodes = 8;
+constexpr size_t kWeightPad = 16;
+constexpr size_t kRowsAhead = 8;
+constexpr size_t kPrefetchBytes = 128;
+
+using RestAxis = ArrayAxis<std::array<size_t, kJointQueries>{0, 1, 2, 3}>;
 
 uint16_t Load16(const uint8_t* code, size_t i) noexcept {
   uint16_t v;
@@ -78,13 +99,6 @@ float NormalizedComponent(VectorQuantization q, const uint8_t* code,
   return (Nibble(code, i) + 0.5f) / 15.0f;
 }
 
-template<ScalarLevel L>
-inline constexpr size_t kWidth =
-  L == ScalarLevel::Lanes16 ? 16 : (L == ScalarLevel::Lanes8 ? 8 : 1);
-
-template<ScalarLevel L>
-using Lanes = simd::Vec<float, kWidth<L>>;
-
 template<size_t W>
 IRS_FORCE_INLINE simd::Vec<uint8_t, W> UnpackNibbles(
   const uint8_t* packed) noexcept {
@@ -100,329 +114,305 @@ IRS_FORCE_INLINE simd::Vec<uint8_t, W> UnpackNibbles(
   }(std::make_index_sequence<W>{});
 }
 
-template<ScalarLevel L, VectorQuantization K>
-IRS_FORCE_INLINE Lanes<L> DecodeRaw(const uint8_t* code, size_t i) noexcept {
-  constexpr size_t kW = kWidth<L>;
-  using F = Lanes<L>;
-  if constexpr (IsNibble(K)) {
-    const F f = __builtin_convertvector(UnpackNibbles<kW>(code + i / 2), F);
-    if constexpr (L == ScalarLevel::Lanes16) {
-      return __builtin_elementwise_fma(f, F{} + 1.f / 15.f, F{} + 0.5f / 15.f);
-    } else {
-      return (f + 0.5f) * (1.f / 15.f);
+template<VectorQuantization Q, typename F>
+IRS_FORCE_INLINE F LoadCodes(const uint8_t* code, size_t i) noexcept {
+  constexpr size_t kN = simd::kLanes<F>;
+  if constexpr (kN == 4 && !IsHalf(Q)) {
+    constexpr uint8_t kNo = 0xFF;
+    constexpr uint8_t kStep = IsByte(Q) ? 1 : 0;
+    constexpr simd::U8x16 kIndex{
+      0,         kNo, kNo, kNo, kStep,         kNo, kNo, kNo,
+      1 + kStep, kNo, kNo, kNo, 1 + 2 * kStep, kNo, kNo, kNo,
+    };
+    std::conditional_t<IsByte(Q), uint32_t, uint16_t> packed;
+    std::memcpy(&packed, code + (IsByte(Q) ? i : i / 2), sizeof(packed));
+    auto lanes = std::bit_cast<simd::U32x4>(simd::Lookup16(
+      std::bit_cast<simd::U8x16>(simd::U32x4{packed}), Opaque(kIndex)));
+    if constexpr (IsNibble(Q)) {
+      lanes = (lanes >> simd::U32x4{0, 4, 0, 4}) & 0xF;
     }
-  } else if constexpr (K == FP16) {
+    return __builtin_convertvector(lanes, F);
+  } else if constexpr (IsByte(Q)) {
+    return __builtin_convertvector(simd::Load<simd::Vec<uint8_t, kN>>(code + i),
+                                   F);
+  } else if constexpr (IsNibble(Q)) {
+    return __builtin_convertvector(UnpackNibbles<kN>(code + i / 2), F);
+  } else if constexpr (Q == FP16) {
     return __builtin_convertvector(
-      std::bit_cast<simd::Vec<_Float16, kW>>(
-        simd::Load<simd::Vec<uint16_t, kW>>(code + 2 * i)),
+      std::bit_cast<simd::Vec<_Float16, kN>>(
+        simd::Load<simd::Vec<uint16_t, kN>>(code + 2 * i)),
       F);
   } else {
     const auto bits =
-      __builtin_convertvector(simd::Load<simd::Vec<uint16_t, kW>>(code + 2 * i),
-                              simd::Vec<uint32_t, kW>);
+      __builtin_convertvector(simd::Load<simd::Vec<uint16_t, kN>>(code + 2 * i),
+                              simd::Vec<uint32_t, kN>);
     return std::bit_cast<F>(bits << 16);
   }
 }
 
-struct ScalarState {
-  const float* vmin;
-  const float* vdiff;
-  const float* query;
-  const float* adjusted;
-  float scale;
-  float bias;
-  size_t d;
-};
-
-template<ScalarLevel L, VectorQuantization K>
-IRS_FORCE_INLINE Lanes<L> Reconstruct(const ScalarState& s, const uint8_t* code,
-                                      size_t i) noexcept {
-  using F = Lanes<L>;
-  const F raw = DecodeRaw<L, K>(code, i);
-  if constexpr (IsHalf(K)) {
-    return raw;
-  } else if constexpr (IsUniform(K)) {
-    return __builtin_elementwise_fma(raw, F{} + s.vdiff[0], F{} + s.vmin[0]);
-  } else {
-    return __builtin_elementwise_fma(raw, simd::Load<F>(s.vdiff + i),
-                                     simd::Load<F>(s.vmin + i));
-  }
-}
-
-template<ScalarLevel L, bool L2>
-IRS_FORCE_INLINE void Accumulate(Lanes<L>& acc, Lanes<L> y,
-                                 Lanes<L> x) noexcept {
-  constexpr bool kFused = L == ScalarLevel::Lanes8;
-  if constexpr (L2) {
-    const auto t = y - x;
-    if constexpr (kFused) {
-      acc = __builtin_elementwise_fma(t, t, acc);
-    } else {
-      const auto sq = t * t;
-      acc = acc + sq;
+template<VectorQuantization Q, typename F>
+IRS_FORCE_INLINE F LoadTail(const uint8_t* code, size_t i, size_t d) noexcept {
+  const size_t rest = d - i;
+  uint8_t bytes[2 * simd::kLanes<F>] = {};
+  if constexpr (IsByte(Q)) {
+    std::memcpy(bytes, code + i, rest);
+  } else if constexpr (IsNibble(Q)) {
+    std::memcpy(bytes, code + i / 2, (rest + 1) / 2);
+    if (rest % 2 != 0) {
+      bytes[rest / 2] &= 0x0F;
     }
   } else {
-    if constexpr (kFused) {
-      acc = __builtin_elementwise_fma(y, x, acc);
-    } else {
-      const auto p = y * x;
-      acc = acc + p;
-    }
+    std::memcpy(bytes, code + 2 * i, 2 * rest);
   }
-}
-
-template<ScalarLevel L, VectorQuantization K, bool L2>
-IRS_FORCE_INLINE float ScoreOne(const ScalarState& s,
-                                const uint8_t* code) noexcept {
-  constexpr size_t kW = kWidth<L>;
-  using F = Lanes<L>;
-  F acc{};
-  if constexpr (IsUniform(K)) {
-    for (size_t i = 0; i < s.d; i += kW) {
-      Accumulate<L, L2>(acc, simd::Load<F>(s.adjusted + i),
-                        DecodeRaw<L, K>(code, i));
-    }
-    return s.bias + s.scale * simd::ReduceAdd(acc);
-  } else {
-    for (size_t i = 0; i < s.d; i += kW) {
-      Accumulate<L, L2>(acc, simd::Load<F>(s.query + i),
-                        Reconstruct<L, K>(s, code, i));
-    }
-    return simd::ReduceAdd(acc);
-  }
+  return LoadCodes<Q, F>(bytes, 0);
 }
 
 template<bool kGathered>
 struct RowsOf {
-  const uint8_t* base;
-  size_t stride;
-  const uint32_t* ids;
+  ScalarRows rows;
+  size_t n;
 
   IRS_FORCE_INLINE const uint8_t* operator()(size_t i) const noexcept {
-    if constexpr (kGathered) {
-      return base + size_t{ids[i]} * stride;
-    } else {
-      return base + i * stride;
+    return rows.base + (kGathered ? size_t{rows.ids[i]} : i) * rows.stride;
+  }
+
+  IRS_FORCE_INLINE void Prefetch(size_t i) const noexcept {
+    if (i >= n) {
+      return;
+    }
+    const auto* row = (*this)(i);
+    for (size_t off = 0; off < std::min(rows.stride, kPrefetchBytes);
+         off += 64) {
+      __builtin_prefetch(row + off, 0, 1);
     }
   }
 };
 
-template<ScalarLevel L, VectorQuantization K, bool L2, typename Rows>
-IRS_FORCE_INLINE void ScoreFour(const ScalarState& s, Rows rows, size_t row,
-                                float* out) noexcept {
-  constexpr size_t kW = kWidth<L>;
-  using F = Lanes<L>;
-  const uint8_t* codes[4] = {rows(row), rows(row + 1), rows(row + 2),
-                             rows(row + 3)};
-  F acc[4] = {};
-  for (size_t i = 0; i < s.d; i += kW) {
-    F x[4];
-    for (size_t k = 0; k < 4; ++k) {
-      x[k] = Reconstruct<L, K>(s, codes[k], i);
+template<VectorQuantization Q, bool L2, typename F, size_t NQ, size_t NC>
+IRS_FORCE_INLINE void ScoreTile(const ScalarWeights* const* w,
+                                const uint8_t* const* codes, size_t d,
+                                float* out, size_t stride) noexcept {
+  constexpr size_t kN = simd::kLanes<F>;
+  constexpr size_t kSteps = NQ == 1 && kN == 4 ? 4 : 1;
+  constexpr bool kDistance = L2 && IsHalf(Q);
+  constexpr bool kSquares = L2 && IsUniform(Q);
+  constexpr bool kFolded = L2 && !IsHalf(Q) && !IsUniform(Q);
+  const float* b = w[0]->b.data();
+  F acc[NQ][NC] = {};
+  F squares[NC] = {};
+  const auto step = [&](size_t i, const F* c) IRS_FORCE_INLINE {
+    if constexpr (kSquares) {
+      for (size_t k = 0; k < NC; ++k) {
+        squares[k] += c[k] * c[k];
+      }
     }
-    const F y = simd::Load<F>(s.query + i);
-    for (size_t k = 0; k < 4; ++k) {
-      Accumulate<L, L2>(acc[k], y, x[k]);
-    }
-  }
-  for (size_t k = 0; k < 4; ++k) {
-    out[k] = simd::ReduceAdd(acc[k]);
-  }
-}
-
-template<VectorQuantization K, bool L2>
-IRS_FORCE_INLINE float ScoreOneScalar(const ScalarState& s,
-                                      const uint8_t* code) noexcept {
-  float accu = 0;
-  for (size_t i = 0; i < s.d; i++) {
-    float xi;
-    if constexpr (IsHalf(K)) {
-      xi = DecodeHalf(K, Load16(code, i));
-    } else {
-      const float c = NormalizedComponent(K, code, i);
-      const size_t j = IsUniform(K) ? 0 : i;
-      xi = s.vmin[j] + c * s.vdiff[j];
-    }
-    if constexpr (L2) {
-      const float tmp = s.query[i] - xi;
-      accu += tmp * tmp;
-    } else {
-      accu += s.query[i] * xi;
-    }
-  }
-  return accu;
-}
-
-template<ScalarLevel L, VectorQuantization K, bool L2, typename Rows>
-IRS_FORCE_INLINE void ScoreRows(const ScalarState& s, Rows rows, size_t n,
-                                float* out) noexcept {
-  size_t i = 0;
-  if constexpr (L == ScalarLevel::Scalar) {
-    for (; i < n; ++i) {
-      out[i] = ScoreOneScalar<K, L2>(s, rows(i));
-    }
-  } else {
-    for (; i + 4 <= n; i += 4) {
-      ScoreFour<L, K, L2>(s, rows, i, out + i);
-    }
-    for (; i < n; ++i) {
-      out[i] = ScoreOne<L, K, L2>(s, rows(i));
-    }
-  }
-}
-
-template<ScalarLevel L, VectorQuantization K, bool L2>
-IRS_FORCE_INLINE void ScoreRowsFrom(const ScalarState& s,
-                                    const ScalarRows& rows, size_t n,
-                                    float* out) noexcept {
-  if (rows.ids) {
-    ScoreRows<L, K, L2>(s, RowsOf<true>{rows.base, rows.stride, rows.ids}, n,
-                        out);
-  } else {
-    ScoreRows<L, K, L2>(s, RowsOf<false>{rows.base, rows.stride, nullptr}, n,
-                        out);
-  }
-}
-
-template<ScalarLevel L, bool L2>
-IRS_FORCE_INLINE void ScoreRowsOf(VectorQuantization quant,
-                                  const ScalarState& s, const ScalarRows& rows,
-                                  size_t n, float* out) noexcept {
-  switch (quant) {
-    case SQ4:
-      return ScoreRowsFrom<L, SQ4, L2>(s, rows, n, out);
-    case USQ4:
-      return ScoreRowsFrom<L, USQ4, L2>(s, rows, n, out);
-    case FP16:
-      return ScoreRowsFrom<L, FP16, L2>(s, rows, n, out);
-    case BF16:
-      return ScoreRowsFrom<L, BF16, L2>(s, rows, n, out);
-    default:
-      SDB_UNREACHABLE();
-  }
-}
-
-#if defined(__x86_64__)
-IRS_TARGET_AVX512 void ScoreRows512(bool l2, VectorQuantization quant,
-                                    const ScalarState& s,
-                                    const ScalarRows& rows, size_t n,
-                                    float* out) noexcept {
-  if (l2) {
-    ScoreRowsOf<ScalarLevel::Lanes16, true>(quant, s, rows, n, out);
-  } else {
-    ScoreRowsOf<ScalarLevel::Lanes16, false>(quant, s, rows, n, out);
-  }
-}
-#endif
-
-template<size_t W, bool kMaskedTail>
-IRS_FORCE_INLINE void Sq8Four(const Sq8Weights& w, const uint8_t* const* codes,
-                              float* out) noexcept {
-  using F = simd::Vec<float, W>;
-  using I = simd::Vec<int32_t, W>;
-  using B = simd::Vec<uint8_t, W>;
-  F acc[4] = {};
-  F acc2[4] = {};
-  I isq[4] = {};
-  const float* a = w.a.data();
-  const float* b = w.b.data();
-  const size_t d = w.d;
-  const bool l2 = w.l2;
-  const bool uniform_l2 = UniformL2(w);
-  const auto step = [&](F va, F vb, const B* bytes) IRS_FORCE_INLINE {
-    for (size_t k = 0; k < 4; k++) {
-      const I ci = __builtin_convertvector(bytes[k], I);
-      const F c = __builtin_convertvector(ci, F);
-      acc[k] = __builtin_elementwise_fma(va, c, acc[k]);
-      if (uniform_l2) {
-        isq[k] += ci * ci;
-      } else if (l2) {
-        acc2[k] = __builtin_elementwise_fma(vb, c * c, acc2[k]);
+    for (size_t q = 0; q < NQ; ++q) {
+      const F va = simd::Load<F>(w[q]->a.data() + i);
+      for (size_t k = 0; k < NC; ++k) {
+        if constexpr (kDistance) {
+          const F t = va - c[k];
+          acc[q][k] += t * t;
+        } else if constexpr (kFolded) {
+          const F t = va + simd::Load<F>(b + i) * c[k];
+          acc[q][k] += t * c[k];
+        } else {
+          acc[q][k] += va * c[k];
+        }
       }
     }
   };
   size_t i = 0;
-  for (; i + W <= d; i += W) {
-    const F va = simd::Load<F>(a + i);
-    const F vb = (l2 && !uniform_l2) ? simd::Load<F>(b + i) : F{};
-    B bytes[4];
-    for (size_t k = 0; k < 4; ++k) {
-      bytes[k] = simd::Load<B>(codes[k] + i);
-    }
-    step(va, vb, bytes);
-  }
-  float tail[4] = {0, 0, 0, 0};
-  if constexpr (kMaskedTail) {
-    if (i < d) {
-      const size_t live = d - i;
-      F va{};
-      F vb{};
-      B bytes[4] = {};
-      for (size_t j = 0; j < live; ++j) {
-        va[j] = a[i + j];
-        if (l2 && !uniform_l2) {
-          vb[j] = b[i + j];
-        }
-        for (size_t k = 0; k < 4; ++k) {
-          bytes[k][j] = codes[k][i + j];
+  const auto scan = [&]<size_t Steps> IRS_FORCE_INLINE {
+    for (; i + Steps * kN <= d; i += Steps * kN) {
+      F c[Steps][NC];
+      for (size_t k = 0; k < NC; ++k) {
+        for (size_t s = 0; s < Steps; ++s) {
+          c[s][k] = LoadCodes<Q, F>(codes[k], i + s * kN);
         }
       }
-      step(va, vb, bytes);
+      for (size_t s = 0; s < Steps; ++s) {
+        step(i + s * kN, c[s]);
+      }
     }
+  };
+  if constexpr (kSteps != 1) {
+    scan.template operator()<kSteps>();
+  }
+  scan.template operator()<1>();
+  if (i < d) {
+    F c[NC];
+    for (size_t k = 0; k < NC; ++k) {
+      c[k] = LoadTail<Q, F>(codes[k], i, d);
+    }
+    step(i, c);
+  }
+  constexpr size_t kSums = NC % 4 == 0 ? 4 : 1;
+  const auto sum = [](const F* v) IRS_FORCE_INLINE {
+    if constexpr (kSums == 4) {
+      return simd::ReduceAdd4(v[0], v[1], v[2], v[3]);
+    } else {
+      return simd::ReduceAdd(v[0]);
+    }
+  };
+  for (size_t k = 0; k < NC; k += kSums) {
+    decltype(sum(squares)) shared{};
+    if constexpr (kSquares) {
+      shared = sum(squares + k) * w[0]->uniform_sq;
+    }
+    for (size_t q = 0; q < NQ; ++q) {
+      auto score = sum(acc[q] + k) + w[q]->bias;
+      if constexpr (kSquares) {
+        score += shared;
+      }
+      if constexpr (L2) {
+        score = -score;
+      }
+      std::memcpy(out + q * stride + k, &score, sizeof(score));
+    }
+  }
+}
+
+template<typename F, size_t NQ>
+constexpr size_t CodesPerTile() noexcept {
+  if constexpr (simd::kLanes<F> == 8) {
+    return NQ == 1 ? 4 : 2;
   } else {
-    for (; i < d; i++) {
-      for (size_t k = 0; k < 4; k++) {
-        const auto c = static_cast<float>(codes[k][i]);
-        if (uniform_l2) {
-          tail[k] += a[i] * c + w.uniform_sq * c * c;
-        } else {
-          tail[k] += l2 ? a[i] * c + b[i] * c * c : a[i] * c;
+    return NQ == 1 && simd::kLanes<F> == 16 ? 8 : 4;
+  }
+}
+
+template<VectorQuantization Q, bool L2, typename F, size_t NQ>
+IRS_FORCE_INLINE void ScoreQueries(const ScalarWeights* const* w,
+                                   const uint8_t* const* codes, size_t d,
+                                   float* out, size_t stride) noexcept {
+  constexpr size_t kNC = CodesPerTile<F, NQ>();
+  for (size_t k = 0; k < kTileCodes; k += kNC) {
+    ScoreTile<Q, L2, F, NQ, kNC>(w, codes + k, d, out + k, stride);
+  }
+}
+
+template<VectorQuantization Q, bool L2, typename F>
+IRS_FORCE_INLINE void ScoreRest(const ScalarWeights* w,
+                                const uint8_t* const* codes, size_t d, size_t m,
+                                float* out) noexcept {
+  size_t k = 0;
+  const auto score = [&]<size_t NC> IRS_FORCE_INLINE {
+    if (k + NC <= m) {
+      ScoreTile<Q, L2, F, 1, NC>(&w, codes + k, d, out + k, 0);
+      k += NC;
+    }
+  };
+  score.template operator()<4>();
+  score.template operator()<2>();
+  score.template operator()<1>();
+}
+
+template<VectorQuantization Q, bool L2, typename F, bool kGathered>
+IRS_FORCE_INLINE void ScoreRows(std::span<const ScalarWeights* const> queries,
+                                const RowsOf<kGathered>& row, float* out,
+                                size_t stride) noexcept {
+  const size_t n = row.n;
+  const size_t d = queries.front()->d;
+  const size_t joint = queries.size() / kJointQueries * kJointQueries;
+  const size_t tiled = n / kTileCodes * kTileCodes;
+  const uint8_t* codes[kTileCodes];
+  if constexpr (kGathered) {
+    for (size_t i = 0; i < kRowsAhead; ++i) {
+      row.Prefetch(i);
+    }
+  }
+  Resolve<RestAxis>(queries.size() - joint, [&]<size_t Rest> IRS_FORCE_INLINE {
+    for (size_t i = 0; i < tiled; i += kTileCodes) {
+      for (size_t k = 0; k < kTileCodes; ++k) {
+        if constexpr (kGathered) {
+          row.Prefetch(i + kRowsAhead + k);
         }
+        codes[k] = row(i + k);
+      }
+      for (size_t q = 0; q < joint; q += kJointQueries) {
+        ScoreQueries<Q, L2, F, kJointQueries>(queries.data() + q, codes, d,
+                                              out + q * stride + i, stride);
+      }
+      if constexpr (Rest != 0) {
+        ScoreQueries<Q, L2, F, Rest>(queries.data() + joint, codes, d,
+                                     out + joint * stride + i, stride);
       }
     }
+  });
+  if (tiled == n) {
+    return;
   }
-  for (size_t k = 0; k < 4; k++) {
-    F s = acc[k];
-    if (uniform_l2) {
-      s = __builtin_elementwise_fma(F{} + w.uniform_sq,
-                                    __builtin_convertvector(isq[k], F), s);
-    } else if (l2) {
-      s = s + acc2[k];
-    }
-    float r = w.bias + simd::ReduceAdd(s);
-    if constexpr (!kMaskedTail) {
-      r += tail[k];
-    }
-    out[k] = l2 ? -r : r;
+  for (size_t k = 0; k < n - tiled; ++k) {
+    codes[k] = row(tiled + k);
   }
+  for (size_t q = 0; q < queries.size(); ++q) {
+    ScoreRest<Q, L2, F>(queries[q], codes, d, n - tiled,
+                        out + q * stride + tiled);
+  }
+}
+
+template<VectorQuantization Q, bool L2, bool kGathered>
+IRS_NO_INLINE void ScoreRowsBase(std::span<const ScalarWeights* const> queries,
+                                 const RowsOf<kGathered>& row, float* out,
+                                 size_t stride) noexcept {
+#if defined(__x86_64__)
+  ScoreRows<Q, L2, simd::F32x8>(queries, row, out, stride);
+#else
+  ScoreRows<Q, L2, simd::F32x4>(queries, row, out, stride);
+#endif
 }
 
 #if defined(__x86_64__)
-IRS_TARGET_AVX512_VNNI void Sq8FourVnni(const Sq8Weights& w,
-                                        const uint8_t* const* codes,
-                                        float* out) noexcept {
-  const int8_t* uq = w.uq.data();
-  const size_t d = w.d;
-  for (int k = 0; k < 4; k++) {
-    const auto bytes = simd::DotBytes(codes[k], uq, d);
-    size_t i = bytes.end;
-    int64_t idot = bytes.dot;
-    int64_t isum = bytes.sum;
-    for (; i < d; i++) {
-      idot += int64_t{codes[k][i]} * int64_t{uq[i]};
-      isum += int64_t{codes[k][i]};
-    }
-    out[k] = static_cast<float>(idot) * w.int_dot_scale +
-             static_cast<float>(isum) * w.int_sum_scale + w.int_bias;
-  }
+template<VectorQuantization Q, bool L2, bool kGathered>
+IRS_TARGET_AVX512 void ScoreRows512(
+  std::span<const ScalarWeights* const> queries, const RowsOf<kGathered>& row,
+  float* out, size_t stride) noexcept {
+  ScoreRows<Q, L2, simd::F32x16>(queries, row, out, stride);
 }
 
-IRS_TARGET_AVX512 void Sq8Four512(const Sq8Weights& w,
-                                  const uint8_t* const* codes,
-                                  float* out) noexcept {
-  Sq8Four<16, true>(w, codes, out);
+template<bool kGathered>
+IRS_TARGET_AVX512_VNNI void ScoreRowsVnni(const ScalarWeights& w,
+                                          const RowsOf<kGathered>& row,
+                                          float* out) noexcept {
+  const int8_t* uq = w.uq.data();
+  const size_t d = w.d;
+  for (size_t k = 0; k < kRowsAhead; ++k) {
+    row.Prefetch(k);
+  }
+  for (size_t k = 0; k < row.n; ++k) {
+    row.Prefetch(k + kRowsAhead);
+    const uint8_t* code = row(k);
+    const auto bytes = simd::DotBytes(code, uq, d);
+    int64_t idot = bytes.dot;
+    int64_t isum = bytes.sum;
+    for (size_t i = bytes.end; i < d; ++i) {
+      idot += int64_t{code[i]} * int64_t{uq[i]};
+      isum += int64_t{code[i]};
+    }
+    out[k] = static_cast<float>(idot) * w.int_dot_scale +
+             static_cast<float>(isum) * w.int_sum_scale + w.bias;
+  }
 }
 #endif
+
+template<bool kGathered>
+void ScoreFloats(std::span<const ScalarWeights* const> queries,
+                 const RowsOf<kGathered>& row, float* out,
+                 size_t stride) noexcept {
+  const auto& w = *queries.front();
+  Resolve<ScalarQuantAxis>(w.quant, [&]<VectorQuantization Q> {
+    Resolve<BoolAxis>(w.l2, [&]<bool L2> {
+      constexpr auto kQuant = L2 ? Q : CodesOf(Q);
+#if defined(__x86_64__)
+      if (HasAvx512()) {
+        ScoreRows512<kQuant, L2>(queries, row, out, stride);
+        return;
+      }
+#endif
+      ScoreRowsBase<kQuant, L2>(queries, row, out, stride);
+    });
+  });
+}
 
 template<VectorQuantization K>
 IRS_FORCE_INLINE void EncodeRows(const ScalarCodec& sq, const float* x,
@@ -541,106 +531,34 @@ void DecodeScalar(const ScalarCodec& sq, const uint8_t* code, float* x) {
   }
 }
 
-ScalarDistance::ScalarDistance(const ScalarCodec& sq, bool l2)
-  : _sq{sq},
-    _level{[&] {
-#if defined(__x86_64__)
-      if (HasAvx512() && sq.d % 16 == 0) {
-        return ScalarLevel::Lanes16;
-      }
-#endif
-      return sq.d % 8 == 0 ? ScalarLevel::Lanes8 : ScalarLevel::Scalar;
-    }()},
-    _l2{l2} {
-  SDB_ASSERT(!IsByte(sq.quant));
-}
-
-void ScalarDistance::SetQuery(const float* query) {
-  _query = query;
-  if (_level == ScalarLevel::Scalar || !IsUniform(_sq.quant)) {
-    return;
-  }
-  const size_t d = _sq.d;
-  const float vmin = _sq.trained[0];
-  const float vdiff = _sq.trained[1];
-  _query_adjusted.resize(d);
-  if (_l2) {
-    _bias = 0;
-    if (vdiff == 0) {
-      for (size_t i = 0; i < d; i++) {
-        _query_adjusted[i] = 0;
-        _bias += (query[i] - vmin) * (query[i] - vmin);
-      }
-      _scale = 0;
-      return;
-    }
-    const float inv_vdiff = 1.0f / vdiff;
-    for (size_t i = 0; i < d; i++) {
-      _query_adjusted[i] = (query[i] - vmin) * inv_vdiff;
-    }
-    _scale = vdiff * vdiff;
-    return;
-  }
-  float sum_q = 0;
-  for (size_t i = 0; i < d; i++) {
-    _query_adjusted[i] = query[i];
-    sum_q += query[i];
-  }
-  _scale = vdiff;
-  _bias = vmin * sum_q;
-}
-
-void ScalarDistance::Score(const ScalarRows& rows, size_t n, float* out) const {
-  const bool uniform = IsUniform(_sq.quant);
-  const ScalarState s{
-    .vmin = _sq.trained.empty() ? nullptr : _sq.trained.data(),
-    .vdiff = _sq.trained.empty() ? nullptr
-                                 : _sq.trained.data() + (uniform ? 1 : _sq.d),
-    .query = _query,
-    .adjusted = _query_adjusted.data(),
-    .scale = _scale,
-    .bias = _bias,
-    .d = _sq.d,
-  };
-  switch (_level) {
-    case ScalarLevel::Lanes16:
-#if defined(__x86_64__)
-      ScoreRows512(_l2, _sq.quant, s, rows, n, out);
-#endif
-      return;
-    case ScalarLevel::Lanes8:
-      if (_l2) {
-        ScoreRowsOf<ScalarLevel::Lanes8, true>(_sq.quant, s, rows, n, out);
-      } else {
-        ScoreRowsOf<ScalarLevel::Lanes8, false>(_sq.quant, s, rows, n, out);
-      }
-      return;
-    case ScalarLevel::Scalar:
-      if (_l2) {
-        ScoreRowsOf<ScalarLevel::Scalar, true>(_sq.quant, s, rows, n, out);
-      } else {
-        ScoreRowsOf<ScalarLevel::Scalar, false>(_sq.quant, s, rows, n, out);
-      }
-      return;
-  }
-}
-
-void TrainSq8(const ScalarCodec& sq, const float* query, bool l2, bool integer,
-              Sq8Weights& w) {
-  const bool uniform = sq.quant == USQ8;
-  SDB_ASSERT(uniform || sq.quant == SQ8);
-  const float* vmin = sq.trained.data();
-  const float* vdiff = sq.trained.data() + (uniform ? 1 : sq.d);
-  const size_t stride = uniform ? 0 : 1;
-  w.d = sq.d;
+void TrainScalar(const ScalarCodec& sq, const float* query, bool l2,
+                 bool integer, ScalarWeights& w) {
+  const size_t d = sq.d;
+  const size_t padded = (d + kWeightPad - 1) / kWeightPad * kWeightPad;
+  const bool uniform = IsUniform(sq.quant);
+  const bool squares = l2 && !uniform && !IsHalf(sq.quant);
+  w.quant = sq.quant;
   w.l2 = l2;
-  w.a.resize(sq.d);
-  w.b.resize(l2 && !uniform ? sq.d : 0);
+  w.d = d;
+  w.a.resize(d);
+  w.a.resize(padded);
+  w.b.resize(squares ? d : 0);
+  w.b.resize(squares ? padded : 0);
+  w.bias = 0;
   w.uniform_sq = 0;
+  w.uq.clear();
+  if (IsHalf(sq.quant)) {
+    std::copy_n(query, d, w.a.data());
+    return;
+  }
+  const float levels = IsByte(sq.quant) ? 255.f : 15.f;
+  const float* vmin = sq.trained.data();
+  const float* vdiff = sq.trained.data() + (uniform ? 1 : d);
+  const size_t stride = uniform ? 0 : 1;
   double bias = 0;
-  for (size_t i = 0; i < sq.d; i++) {
+  for (size_t i = 0; i < d; i++) {
     const size_t j = i * stride;
-    const float s = vdiff[j] / 255.f;
+    const float s = vdiff[j] / levels;
     if (l2) {
       const float a = query[i] - vmin[j] - 0.5f * s;
       bias += double(a) * a;
@@ -656,53 +574,54 @@ void TrainSq8(const ScalarCodec& sq, const float* query, bool l2, bool integer,
     }
   }
   w.bias = static_cast<float>(bias);
-  w.uq.clear();
-  if (integer && !l2) {
-    const float* src = uniform ? query : w.a.data();
-    const float s0 = uniform ? vdiff[0] / 255.f : 1.f;
-    float qmin = src[0];
-    float qmax = src[0];
-    for (size_t i = 1; i < sq.d; i++) {
-      qmin = std::min(qmin, src[i]);
-      qmax = std::max(qmax, src[i]);
-    }
-    const float qdiff = qmax - qmin;
-    if (qdiff > 0) {
-      const float mid = 0.5f * (qmin + qmax);
-      const float t = qdiff / 254.f;
-      const float inv = 1.f / t;
-      w.uq.resize(sq.d);
-      for (size_t i = 0; i < sq.d; i++) {
-        const float u = std::nearbyint((src[i] - mid) * inv);
-        w.uq[i] = static_cast<int8_t>(std::clamp(u, -127.f, 127.f));
+  if (!integer || l2 || !IsByte(sq.quant)) {
+    return;
+  }
+  const float* src = uniform ? query : w.a.data();
+  const float s0 = uniform ? vdiff[0] / 255.f : 1.f;
+  float qmin = src[0];
+  float qmax = src[0];
+  for (size_t i = 1; i < d; i++) {
+    qmin = std::min(qmin, src[i]);
+    qmax = std::max(qmax, src[i]);
+  }
+  const float qdiff = qmax - qmin;
+  if (!(qdiff > 0)) {
+    return;
+  }
+  const float mid = 0.5f * (qmin + qmax);
+  const float t = qdiff / 254.f;
+  const float inv = 1.f / t;
+  w.uq.resize(d);
+  for (size_t i = 0; i < d; i++) {
+    const float u = std::nearbyint((src[i] - mid) * inv);
+    w.uq[i] = static_cast<int8_t>(std::clamp(u, -127.f, 127.f));
+  }
+  w.int_dot_scale = s0 * t;
+  w.int_sum_scale = s0 * mid;
+}
+
+void ScoreScalar(std::span<const ScalarWeights* const> queries,
+                 const ScalarRows& rows, size_t n, float* out,
+                 size_t stride) noexcept {
+  SDB_ASSERT(!queries.empty());
+  Resolve<BoolAxis>(rows.ids != nullptr, [&]<bool G> {
+    const RowsOf<G> row{rows, n};
+#if defined(__x86_64__)
+    const auto integer = [](const auto* w) { return IntIp(*w); };
+    if (HasAvx512Vnni() && absl::c_any_of(queries, integer)) {
+      for (size_t q = 0; q < queries.size(); ++q) {
+        if (integer(queries[q])) {
+          ScoreRowsVnni(*queries[q], row, out + q * stride);
+        } else {
+          ScoreFloats(queries.subspan(q, 1), row, out + q * stride, stride);
+        }
       }
-      w.int_dot_scale = s0 * t;
-      w.int_sum_scale = s0 * mid;
-      w.int_bias = w.bias;
+      return;
     }
-  }
-}
-
-namespace {
-
-void Sq8FourBase(const Sq8Weights& w, const uint8_t* const* codes,
-                 float* out) noexcept {
-#if defined(__x86_64__)
-  Sq8Four<8, false>(w, codes, out);
-#else
-  Sq8Four<4, false>(w, codes, out);
 #endif
-}
-
-}  // namespace
-
-Sq8FourFn Sq8FourKernel(const Sq8Weights& w) noexcept {
-#if defined(__x86_64__)
-  if (HasAvx512()) {
-    return IntIp(w) && HasAvx512Vnni() ? &Sq8FourVnni : &Sq8Four512;
-  }
-#endif
-  return &Sq8FourBase;
+    ScoreFloats(queries, row, out, stride);
+  });
 }
 
 }  // namespace irs::quantizers

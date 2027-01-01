@@ -6,8 +6,11 @@ a local file reaches the disk.
 from __future__ import annotations
 
 import collections
+import hashlib
 import os
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -189,6 +192,67 @@ def test_a_cold_column_scan_keeps_reading_ahead_of_its_workers(tmp_path: Path) -
     assert _rounds(reads) <= 10, _rounds(reads)
 
 
+def test_copied_texts_outlive_the_blocks_they_came_from(tmp_path: Path) -> None:
+    """One vector of hits holds texts of a dictionary block and of a short uncompressed one, and another session makes
+    both blocks leave memory before the new table is written."""
+    location = f"s3://bucket/outlive-{tmp_path.name}"
+    group, rows, segments = 40960, 40965, 4
+    text = "CASE WHEN i % {rows} < {group} THEN 'string number ' || i % 500 || ' of many' ELSE md5(i::TEXT) END"
+    text = text.format(rows=rows, group=group)
+    stop = threading.Event()
+
+    def evict() -> None:
+        with server.connect() as conn:
+            conn.execute("SET threads = 1")
+            while not stop.is_set():
+                conn.execute("SET GLOBAL enable_external_file_cache = false")
+                conn.execute("SET GLOBAL enable_external_file_cache = true")
+                conn.execute("SELECT count(*), sum(hash(s)), sum(hash(body)) FROM docs WHERE id % 3 = 1").fetchall()
+
+    with FakeS3() as fake:
+        server = _Server(tmp_path / "data")
+        evictor = threading.Thread(target=evict)
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret",
+                                          "bucket"), location)
+            with server.connect() as conn:
+                conn.execute("SET threads = 1")
+                conn.execute("CREATE TEXT SEARCH DICTIONARY words AS "
+                             "split_by_non_alpha(case := 'lower')")
+                conn.execute("CREATE TABLE docs(id BIGINT, s TEXT, cut TEXT, b BYTEA, body TEXT) "
+                             f"WITH (compaction_interval = 0, row_group_size = {group}) TABLESPACE idx")
+                conn.execute("CREATE INDEX docs_body ON docs USING inverted(id, body words)")
+                for first in range(0, segments * rows, rows):
+                    conn.execute(
+                        "INSERT INTO docs SELECT id, s, s, s::BYTEA, body FROM (SELECT i AS id, "
+                        f"{text} AS s, CASE WHEN i % 40 = 7 OR i % {rows} >= {group} THEN 'rare' ELSE 'common' END "
+                        f"AS body FROM range({first}, {first + rows}) t(i)) r")
+                    conn.execute("VACUUM (FLUSH_TABLE) docs")
+                blocks = conn.execute(
+                    "SELECT DISTINCT column_name, compression = 'Uncompressed', count "
+                    "FROM pragma_storage_info('docs') WHERE column_name IN ('s', 'cut', 'b') "
+                    "AND segment_type <> 'VALIDITY' ORDER BY ALL").fetchall()
+                evictor.start()
+                wrong = []
+                for _ in range(4):
+                    conn.execute("CREATE OR REPLACE TABLE copy WITH (compaction_interval = 0) AS "
+                                 "SELECT id, s, left(cut, 21) AS cut, b, "
+                                 f"CASE WHEN id = {segments * rows - 1} THEN length(pg_sleep(0.5)::TEXT) END AS slept "
+                                 "FROM docs_body WHERE body @@ 'rare'")
+                    wrong += conn.execute(
+                        "SELECT c.id, c.b FROM copy c JOIN docs d USING (id) WHERE c.s IS DISTINCT FROM d.s "
+                        "OR c.cut IS DISTINCT FROM left(d.cut, 21) OR c.b IS DISTINCT FROM d.b LIMIT 3").fetchall()
+        finally:
+            stop.set()
+            if evictor.ident is not None:
+                evictor.join()
+            server.stop()
+    assert blocks == [(column, short, rows - group if short else group)
+                      for column in ("b", "cut", "s") for short in (False, True)], blocks
+    assert not wrong, wrong
+
+
 def _fetched_and_stored(fake: FakeS3, log: list[dict]) -> tuple[int, int]:
     with fake.lock:
         stored = [len(obj.data) for (_, key), obj in fake.objects.items()
@@ -262,6 +326,48 @@ def test_a_cold_column_scan_skips_the_row_groups_its_filter_rules_out(tmp_path: 
     assert 0 < fetched * 4 < stored, (fetched, stored)
 
 
+def test_a_cold_scan_of_runs_leaves_the_other_columns_when_its_filter_passes_no_run(
+        tmp_path: Path) -> None:
+    location = f"s3://bucket/runs-{tmp_path.name}"
+    query = "SELECT DISTINCT * FROM runs WHERE k % 1000003 = 5"
+    with FakeS3() as fake:
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret",
+                                          "bucket"), location)
+            with server.connect() as conn:
+                conn.execute("SET threads = 1")
+                conn.execute(
+                    "CREATE TABLE runs WITH (compaction_interval = 0) "
+                    "TABLESPACE idx AS SELECT (hash(i // 4) % 2000000000)::INTEGER AS k, "
+                    "hash(i // 4 + 1) AS a, hash(i // 4 + 2) AS b, hash(i // 4 + 3) AS c "
+                    "FROM range(1500000) t(i)")
+                conn.execute("VACUUM (FLUSH_TABLE) runs")
+                conn.execute("SET GLOBAL enable_external_file_cache = false")
+                conn.execute("SET GLOBAL enable_external_file_cache = true")
+                fake.log = []
+                rows = conn.execute(query).fetchall()
+                log, fake.log = fake.log, None
+        finally:
+            server.stop()
+        fetched, stored = _fetched_and_stored(fake, log)
+    assert rows == []
+    assert 0 < fetched * 3 < stored, (fetched, stored)
+
+
+def _describe_reads(reads: list[dict], others: list[dict]) -> str:
+    def first_byte(entry: dict) -> int:
+        return int(entry["range"].removeprefix("bytes=").partition("-")[0])
+
+    start = min((entry["began"] for entry in reads), default=0)
+    begins = {first_byte(entry) for entry in others}
+    return "\n".join(
+        f"{entry['range']} from {entry['began'] - start:.4f} to {entry['ended'] - start:.4f} s"
+        + ("" if first_byte(entry) in begins else ", only here")
+        for entry in sorted(reads, key=first_byte))
+
+
 def test_a_cold_filtered_scan_asks_for_the_projected_columns_of_a_row_group_together(
         tmp_path: Path) -> None:
     location = f"s3://bucket/projected-{tmp_path.name}"
@@ -299,7 +405,57 @@ def test_a_cold_filtered_scan_asks_for_the_projected_columns_of_a_row_group_toge
     one, four = ([entry for entry in log if entry["key"].endswith(".col")]
                  for log in logs)
     assert len({entry["key"] for entry in four}) == 1, four
-    assert 0 < len(one) == len(four), (one, four)
+    assert 0 < len(one) == len(four), (
+        f"one column:\n{_describe_reads(one, four)}\nfour columns:\n{_describe_reads(four, one)}")
+
+
+def test_sessions_that_run_a_cold_filtered_scan_at_once_send_its_requests_once(
+        tmp_path: Path) -> None:
+    location = f"s3://bucket/sessions-{tmp_path.name}"
+    query = ("SELECT sum(a % 7), sum(b % 7), sum(c % 7), sum(d % 7) FROM cols "
+             "WHERE k > 9223372036854775807")
+    logs = []
+    with FakeS3() as fake:
+        server = _Server(tmp_path / "data")
+
+        def run(start: threading.Barrier) -> list[tuple]:
+            with server.connect() as session:
+                session.execute("SET threads = 2")
+                start.wait()
+                return session.execute(query).fetchall()
+
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret",
+                                          "bucket"), location)
+            with server.connect() as conn:
+                conn.execute("SET threads = 1")
+                conn.execute(
+                    "CREATE TABLE cols WITH (compaction_interval = 0) "
+                    "TABLESPACE idx AS SELECT hash(i) AS k, hash(i + 1) AS a, hash(i + 2) AS b, "
+                    "hash(i + 3) AS c, hash(i + 4) AS d FROM range(1500000) t(i)")
+                conn.execute("VACUUM (FLUSH_TABLE) cols")
+                expected = conn.execute(query).fetchall()
+                fake.latency = 0.02
+                for sessions in [1] + [4] * 10:
+                    conn.execute("SET GLOBAL enable_external_file_cache = false")
+                    conn.execute("SET GLOBAL enable_external_file_cache = true")
+                    fake.log = []
+                    start = threading.Barrier(sessions, timeout=60)
+                    with ThreadPoolExecutor(sessions) as pool:
+                        rows = list(pool.map(run, [start] * sessions))
+                    log, fake.log = fake.log, None
+                    assert rows == [expected] * sessions
+                    logs.append([entry for entry in log if entry["key"].endswith(".col")])
+        finally:
+            server.stop()
+    alone, *together = logs
+    assert alone
+    for reads in together:
+        assert sorted(entry["range"] for entry in reads) == sorted(
+            entry["range"] for entry in alone), (
+                f"one session:\n{_describe_reads(alone, reads)}\n"
+                f"four sessions:\n{_describe_reads(reads, alone)}")
 
 
 def test_a_cold_filtered_scan_asks_ahead_only_for_the_rows_its_filter_leaves(
@@ -585,17 +741,44 @@ def _faults_and_reads(pid: int) -> tuple[int, int]:
     return faults, int(io["read_bytes"])
 
 
-def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(tmp_path: Path) -> None:
-    path = tmp_path / "cold.parquet"
+def _zstd_frame(content: bytes) -> bytes:
+    """A zstd frame that stores [content] in uncompressed blocks."""
+    size = 1 << 17
+    parts = [b"\x28\xb5\x2f\xfd\xa0", len(content).to_bytes(4, "little")]
+    for at in range(0, len(content), size):
+        block = content[at:at + size]
+        is_last = at + size >= len(content)
+        parts += [(len(block) << 3 | is_last).to_bytes(3, "little"), block]
+    return b"".join(parts)
+
+
+def _write_parquet(conn, path: Path, rows: int) -> str:
+    conn.execute(
+        "COPY (SELECT md5(i::TEXT) || md5((-i)::TEXT) AS v "
+        f"FROM range({rows}) t(i)) TO '{path}' "
+        "(FORMAT parquet, COMPRESSION uncompressed)")
+    return f"read_parquet('{path}')"
+
+
+def _write_two_zstd_frames(conn, path: Path, rows: int) -> str:
+    lines = [hashlib.sha256(b"%d" % row).hexdigest() + "\n" for row in range(rows)]
+    path.write_bytes(b"".join(
+        _zstd_frame("".join(half).encode())
+        for half in (lines[:rows // 2], lines[rows // 2:])))
+    return (f"read_csv('{path}', compression = 'zstd', header = false, "
+            "columns = {'v': 'VARCHAR'})")
+
+
+@pytest.mark.parametrize("write", [_write_parquet, _write_two_zstd_frames])
+def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(
+        tmp_path: Path, write) -> None:
+    path = tmp_path / "cold"
     rows = 500000
     server = _Server(tmp_path / "data")
     try:
         assert server.wait_ready(), server.output()
         with server.connect() as conn:
-            conn.execute(
-                "COPY (SELECT md5(i::TEXT) || md5((-i)::TEXT) AS v "
-                f"FROM range({rows}) t(i)) TO '{path}' "
-                "(FORMAT parquet, COMPRESSION uncompressed)")
+            source = write(conn, path, rows)
             fd = os.open(path, os.O_RDONLY)
             try:
                 os.fsync(fd)
@@ -603,8 +786,7 @@ def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(tmp_path: 
             finally:
                 os.close(fd)
             faults, read = _faults_and_reads(server.proc.pid)
-            result = conn.execute(
-                f"SELECT count(*), sum(length(v)) FROM read_parquet('{path}')").fetchone()
+            result = conn.execute(f"SELECT count(*), sum(length(v)) FROM {source}").fetchone()
             after = _faults_and_reads(server.proc.pid)
     finally:
         server.stop()
@@ -613,3 +795,43 @@ def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(tmp_path: 
     assert result == (rows, rows * 64)
     assert read * 10 >= size * 9, (read, size)
     assert faults * PAGE * 4 < size, (faults, size // PAGE)
+
+
+def test_a_cold_distinct_reads_the_values_and_not_which_row_has_which(tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+
+    def cold(query: str) -> tuple[list, int]:
+        server = _Server(datadir)
+        try:
+            assert server.wait_ready(), server.output()
+            for path in (datadir / "segments").iterdir():
+                fd = os.open(path, os.O_RDONLY)
+                try:
+                    os.fsync(fd)
+                    os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+                finally:
+                    os.close(fd)
+            with server.connect() as conn:
+                conn.execute("SET threads = 1")
+                _, before = _faults_and_reads(server.proc.pid)
+                rows = conn.execute(query).fetchall()
+                return rows, _faults_and_reads(server.proc.pid)[1] - before
+        finally:
+            server.stop()
+
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute(
+                "CREATE TABLE visits WITH (compaction_interval = 0) AS "
+                "SELECT hash(i) AS visitor, 'country ' || hash(i, 1) % 200 AS country "
+                "FROM range(4000000) t(i)")
+            conn.execute("VACUUM (FLUSH_TABLE) visits")
+    finally:
+        server.stop()
+    counted, whole = cold("SELECT country, count(*) FROM visits GROUP BY country")
+    countries, needed = cold("SELECT DISTINCT country FROM visits")
+    assert sorted(row[0] for row in counted) == sorted(row[0] for row in countries)
+    assert len(countries) == 200
+    assert 0 < needed * 3 < whole, (needed, whole)

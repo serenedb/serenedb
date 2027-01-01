@@ -1,0 +1,477 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include <algorithm>
+
+#include "iresearch/types/blob.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/executor/ternary.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/function/scalar/string/functions.hpp"
+#include "server/function/scalar/string/regexp.hpp"
+#include "server/function/scalar/string/string_common.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+
+namespace duckdb {
+
+static const int64_t SUPPORTED_UPPER_BOUND =
+  std::numeric_limits<uint32_t>::max();
+constexpr int64_t SUPPORTED_LOWER_BOUND = -SUPPORTED_UPPER_BOUND - 1;
+
+static inline void AssertInSupportedRange(idx_t input_size, int64_t offset,
+                                          int64_t length) {
+  if (input_size > (uint64_t)SUPPORTED_UPPER_BOUND) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+                    ERR_MSG("Substring input size is too large (> ",
+                            SUPPORTED_UPPER_BOUND, ")"));
+  }
+  if (offset < SUPPORTED_LOWER_BOUND) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+                    ERR_MSG("Substring offset outside of supported range (< ",
+                            SUPPORTED_LOWER_BOUND, ")"));
+  }
+  if (offset > SUPPORTED_UPPER_BOUND) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+                    ERR_MSG("Substring offset outside of supported range (> ",
+                            SUPPORTED_UPPER_BOUND, ")"));
+  }
+  if (length < SUPPORTED_LOWER_BOUND) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+                    ERR_MSG("Substring length outside of supported range (< ",
+                            SUPPORTED_LOWER_BOUND, ")"));
+  }
+  if (length > SUPPORTED_UPPER_BOUND) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+                    ERR_MSG("Substring length outside of supported range (> ",
+                            SUPPORTED_UPPER_BOUND, ")"));
+  }
+}
+
+bool SubstringInSupportedRange(int64_t offset, int64_t length) {
+  return offset >= SUPPORTED_LOWER_BOUND && offset <= SUPPORTED_UPPER_BOUND &&
+         length >= SUPPORTED_LOWER_BOUND && length <= SUPPORTED_UPPER_BOUND;
+}
+
+static string_t SubstringEmptyString(Vector& result) {
+  auto result_string = StringVector::EmptyString(result, 0);
+  result_string.Finalize();
+  return result_string;
+}
+
+static string_t SubstringSlice(const char* input_data, int64_t offset,
+                               int64_t length) {
+  return string_t(input_data + offset, UnsafeNumericCast<uint32_t>(length));
+}
+
+// compute start and end characters from the given input size and offset/length
+static bool SubstringStartEnd(int64_t offset, int64_t length, int64_t& start,
+                              int64_t& end) {
+  if (length == 0) {
+    return false;
+  }
+  if (offset > 0) {
+    // positive offset: scan from start
+    start = offset - 1;
+  } else if (offset < 0) {
+    // negative offset: scan from end (i.e. start = end + offset)
+    start = offset;
+  } else {
+    // offset = 0: special case, we start 1 character BEHIND the first character
+    start = 0;
+    length--;
+    if (length <= 0) {
+      return false;
+    }
+  }
+  if (length > 0) {
+    // positive length: go forward (i.e. end = start + offset)
+    end = start + length;
+  } else {
+    // negative length: go backwards (i.e. end = start, start = start + length)
+    end = start;
+    start += length;
+  }
+  return true;
+}
+
+static bool SubstringASCIIBounds(int64_t input_size, int64_t offset,
+                                 int64_t length, int64_t& start, int64_t& end) {
+  if (!SubstringStartEnd(offset, length, start, end)) {
+    return false;
+  }
+  // Clamp start and end to string bounds
+  auto cast_input_size = UnsafeNumericCast<int64_t>(input_size);
+  if (offset < 0) {
+    start += cast_input_size;
+    end += cast_input_size;
+  }
+  start = std::max<int64_t>(0, std::min<int64_t>(cast_input_size, start));
+  end = std::max<int64_t>(0, std::min<int64_t>(cast_input_size, end));
+  return start < end;
+}
+
+string_t SubstringASCII(Vector& result, const string_t& input, int64_t offset,
+                        int64_t length) {
+  auto input_data = input.GetData();
+  auto input_size = input.GetSize();
+
+  AssertInSupportedRange(input_size, offset, length);
+
+  int64_t start, end;
+  if (!SubstringASCIIBounds(UnsafeNumericCast<int64_t>(input_size), offset,
+                            length, start, end)) {
+    return SubstringEmptyString(result);
+  }
+  return SubstringSlice(input_data, start,
+                        UnsafeNumericCast<int64_t>(end - start));
+}
+
+string_t SubstringUnicode(Vector& result, const string_t& input, int64_t offset,
+                          int64_t length) {
+  auto input_data = input.GetData();
+  auto input_size = input.GetSize();
+
+  AssertInSupportedRange(input_size, offset, length);
+
+  if (length == 0) {
+    return SubstringEmptyString(result);
+  }
+  // first figure out which direction we need to scan
+  idx_t start_pos;
+  idx_t end_pos;
+  // negative offset: scan backwards
+  int64_t start, end;
+  if (!SubstringStartEnd(offset, length, start, end)) {
+    return SubstringEmptyString(result);
+  }
+  if (offset < 0) {
+    start_pos = 0;
+    end_pos = DConstants::INVALID_INDEX;
+
+    // we express start and end as unicode codepoints from the back
+    start = -start + 1;
+    end = -end + 1;
+    if (end <= 0) {
+      end_pos = input_size;
+    }
+    int64_t current_character = 0;
+    for (idx_t i = input_size; i > 0; i--) {
+      if (!irs::utf8_utils::IsContinuation(input_data[i - 1])) {
+        current_character++;
+        if (current_character == start) {
+          start_pos = i;
+          break;
+        } else if (current_character == end) {
+          end_pos = i;
+        }
+      }
+    }
+    while (start_pos < input_size &&
+           irs::utf8_utils::IsContinuation(input_data[start_pos])) {
+      start_pos++;
+    }
+    while (end_pos < input_size &&
+           irs::utf8_utils::IsContinuation(input_data[end_pos])) {
+      end_pos++;
+    }
+
+    if (end_pos == DConstants::INVALID_INDEX) {
+      return SubstringEmptyString(result);
+    }
+  } else {
+    // we express start and end as unicode codepoints from the front
+    start = std::max<int64_t>(0, start);
+    if (end <= start) {
+      return SubstringEmptyString(result);
+    }
+    return string_t(SubstringCodePoints(input.AsView(),
+                                        UnsafeNumericCast<idx_t>(start),
+                                        UnsafeNumericCast<idx_t>(end - start)));
+  }
+  D_ASSERT(end_pos >= start_pos);
+  // after we have found these, we can slice the substring
+  return SubstringSlice(input_data, UnsafeNumericCast<int64_t>(start_pos),
+                        UnsafeNumericCast<int64_t>(end_pos - start_pos));
+}
+
+string_t SubstringGrapheme(Vector& result, const string_t& input,
+                           int64_t offset, int64_t length) {
+  auto input_data = input.GetData();
+  auto input_size = input.GetSize();
+
+  AssertInSupportedRange(input_size, offset, length);
+
+  // we don't know yet if the substring is ascii, but we assume it is (for now)
+  // first get the start and end as if this was an ascii string
+  int64_t start, end;
+  if (!SubstringASCIIBounds(UnsafeNumericCast<int64_t>(input_size), offset,
+                            length, start, end)) {
+    return SubstringEmptyString(result);
+  }
+
+  const auto text = input.AsView();
+  if (offset < 0) {
+    if (EveryByteIsGrapheme(text.substr(
+          UnsafeNumericCast<idx_t>(std::max<int64_t>(start - 1, 0))))) {
+      return SubstringSlice(input_data, start, end - start);
+    }
+    // negative offset, this case is more difficult
+    // we first need to count the number of characters in the string
+    idx_t num_characters =
+      irs::utf8_utils::CountGraphemes(input_data, input_size);
+    // now call substring start and end again, but with the number of unicode
+    // characters this time
+    if (!SubstringASCIIBounds(UnsafeNumericCast<int64_t>(num_characters),
+                              offset, length, start, end)) {
+      return SubstringEmptyString(result);
+    }
+  } else if (EveryByteIsGrapheme(
+               text.substr(0, UnsafeNumericCast<idx_t>(end + 1)))) {
+    return SubstringSlice(input_data, start, end - start);
+  }
+
+  // now scan the graphemes of the string to find the positions of the start and
+  // end characters
+  int64_t current_character = 0;
+  idx_t start_pos = DConstants::INVALID_INDEX, end_pos = input_size;
+  irs::utf8_utils::ForEachGrapheme(input_data, input_size,
+                                   [&](size_t begin, size_t) {
+                                     if (current_character == start) {
+                                       start_pos = begin;
+                                     } else if (current_character == end) {
+                                       end_pos = begin;
+                                       return false;
+                                     }
+                                     current_character++;
+                                     return true;
+                                   });
+  if (start_pos == DConstants::INVALID_INDEX) {
+    return SubstringEmptyString(result);
+  }
+  // after we have found these, we can slice the substring
+  return SubstringSlice(input_data, UnsafeNumericCast<int64_t>(start_pos),
+                        UnsafeNumericCast<int64_t>(end_pos - start_pos));
+}
+
+namespace {
+
+template<auto SUBSTRING>
+void SubstringFunction(DataChunk& args, ExpressionState& state,
+                       Vector& result) {
+  const auto& input_vector = args.data[0];
+  const auto& offset_vector = args.data[1];
+  if (args.ColumnCount() == 3) {
+    const auto& length_vector = args.data[2];
+
+    TernaryExecutor::Execute<string_t, int64_t, int64_t, string_t>(
+      input_vector, offset_vector, length_vector, result,
+      [&](const string_t& input_string, int64_t offset, int64_t length) {
+        return SUBSTRING(result, input_string, offset, length);
+      });
+  } else {
+    BinaryExecutor::Execute<string_t, int64_t, string_t>(
+      input_vector, offset_vector, result,
+      [&](const string_t& input_string, int64_t offset) {
+        return SUBSTRING(result, input_string, offset,
+                         std::numeric_limits<uint32_t>::max());
+      });
+  }
+  StringVector::AddHeapReference(result, input_vector);
+}
+
+struct SubstringStatsParameters {
+  // 0-based index of the first character of the substring.
+  idx_t start_character_index = 0;
+  optional_idx character_count;
+};
+
+void PropagateStrictFunctionValidity(
+  BaseStatistics& result, std::span<const BaseStatistics> child_stats) {
+  D_ASSERT(!child_stats.empty());
+  result.CopyValidity(child_stats[0]);
+  for (idx_t child_idx = 1; child_idx < child_stats.size(); child_idx++) {
+    if (child_stats[child_idx].CanHaveNull()) {
+      result.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+    }
+    if (!child_stats[child_idx].CanHaveNoNull()) {
+      result.Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
+    }
+  }
+}
+
+std::unique_ptr<FunctionData> SubstringBind(BindScalarFunctionInput& input) {
+  auto offset = input.TryGetConstant(1);
+  if (!offset || offset->IsNull()) {
+    return nullptr;
+  }
+  auto offset_value =
+    offset->DefaultCastAs(LogicalType::BIGINT).GetValue<int64_t>();
+  int64_t length_value = std::numeric_limits<uint32_t>::max();
+  if (input.GetArguments().size() == 3) {
+    auto length = input.TryGetConstant(2);
+    if (!length || length->IsNull()) {
+      return nullptr;
+    }
+    length_value =
+      length->DefaultCastAs(LogicalType::BIGINT).GetValue<int64_t>();
+  }
+  if (SubstringInSupportedRange(offset_value, length_value)) {
+    input.GetBoundFunction().SetErrorMode(FunctionErrors::CANNOT_ERROR);
+  }
+  return nullptr;
+}
+
+bool TryGetSubstringStatsParameters(BoundFunctionExpression& expr,
+                                    SubstringStatsParameters& result) {
+  auto& children = expr.GetChildren();
+  if (children.size() != 2 && children.size() != 3) {
+    return false;
+  }
+
+  auto offset = BoundConstantExpression::TryGetInt64(*children[1]);
+  if (!offset) {
+    return false;
+  }
+  if (children.size() == 3) {
+    const auto length = BoundConstantExpression::TryGetInt64(*children[2]);
+    if (!length || *length <= 0 ||
+        *length > std::numeric_limits<uint32_t>::max()) {
+      return false;
+    }
+    result.character_count = NumericCast<idx_t>(*length);
+  }
+  // Normalize start offset to 1-based index.
+  if (*offset == 0) {
+    if (!result.character_count.IsValid() ||
+        result.character_count.GetIndex() <= 1) {
+      return false;
+    }
+    offset = 1;
+    result.character_count = result.character_count.GetIndex() - 1;
+  }
+  // Reject negative offset.
+  if (*offset < 1) {
+    return false;
+  }
+  result.start_character_index = NumericCast<idx_t>(*offset - 1);
+  return true;
+}
+
+std::unique_ptr<BaseStatistics> SubstringStatsFromSharedPrefix(
+  FunctionStatisticsInput& input) {
+  auto& expr = input.expr;
+  SubstringStatsParameters parameters;
+  auto has_parameters = TryGetSubstringStatsParameters(expr, parameters);
+  std::unique_ptr<BaseStatistics> result;
+  if (has_parameters) {
+    result = PropagateStringSliceStats(input, parameters.start_character_index,
+                                       parameters.character_count);
+  }
+
+  optional_idx max_output_length;
+  if (has_parameters && parameters.character_count.IsValid()) {
+    auto bytes_per_character =
+      StringStats::CanContainUnicode(input.child_stats[0]) ? 4 : 1;
+    auto character_count = parameters.character_count.GetIndex();
+    if (character_count <=
+        std::numeric_limits<uint32_t>::max() / bytes_per_character) {
+      max_output_length = character_count * bytes_per_character;
+    }
+  }
+  if (StringStats::HasMaxStringLength(input.child_stats[0])) {
+    auto input_max = StringStats::MaxStringLength(input.child_stats[0]);
+    max_output_length =
+      max_output_length.IsValid()
+        ? std::min<idx_t>(max_output_length.GetIndex(), input_max)
+        : optional_idx(input_max);
+  }
+  if (!result && max_output_length.IsValid()) {
+    result = StringStats::CreateUnknown(input.expr.GetReturnType()).ToUnique();
+  }
+  if (max_output_length.IsValid()) {
+    StringStats::SetMaxStringLength(
+      *result, NumericCast<uint32_t>(max_output_length.GetIndex()));
+  }
+  if (result) {
+    PropagateStrictFunctionValidity(*result, input.child_stats);
+  }
+  return result;
+}
+
+std::unique_ptr<BaseStatistics> SubstringPropagateStats(
+  ClientContext& context, FunctionStatisticsInput& input) {
+  auto& child_stats = input.child_stats;
+  auto& expr = input.expr;
+  // can only propagate stats if the children have stats
+  // we only care about the stats of the first child (i.e. the string)
+  if (!StringStats::CanContainUnicode(child_stats[0])) {
+    expr.FunctionMutable().SetFunctionCallback(
+      SubstringFunction<SubstringASCII>);
+  }
+  return SubstringStatsFromSharedPrefix(input);
+}
+
+std::unique_ptr<BaseStatistics> SubstringGraphemePropagateStats(
+  ClientContext& context, FunctionStatisticsInput& input) {
+  if (!StringStats::HasMaxStringLength(input.child_stats[0])) {
+    return nullptr;
+  }
+  auto result = StringStats::CreateUnknown(input.expr.GetReturnType());
+  StringStats::SetMaxStringLength(
+    result, StringStats::MaxStringLength(input.child_stats[0]));
+  PropagateStrictFunctionValidity(result, input.child_stats);
+  return result.ToUnique();
+}
+
+ScalarFunctionSet PositionalSubstring(const char* name,
+                                      scalar_function_t function,
+                                      function_statistics_t statistics) {
+  const FunctionParameter string("string", LogicalType::VARCHAR);
+  const FunctionParameter start("start", LogicalType::BIGINT);
+  const FunctionParameter length("length", LogicalType::BIGINT);
+  ScalarFunctionSet substr(name);
+  substr.AddFunction(ScalarFunction({string, start, length},
+                                    LogicalType::VARCHAR, function,
+                                    SubstringBind, statistics));
+  substr.AddFunction(ScalarFunction({string, start}, LogicalType::VARCHAR,
+                                    std::move(function), SubstringBind,
+                                    statistics));
+  // throws if the offset or length are out of the supported range
+  substr.SetFallible();
+  return substr;
+}
+
+}  // namespace
+
+ScalarFunctionSet SubstringFun::GetFunctions() {
+  auto substr = PositionalSubstring(Name, SubstringFunction<SubstringUnicode>,
+                                    SubstringPropagateStats);
+  auto regexp = RegexpSubstring::GetFunction();
+  regexp.SetFallible();
+  substr.AddFunction(std::move(regexp));
+  return substr;
+}
+
+ScalarFunctionSet SubstrFun::GetFunctions() {
+  return PositionalSubstring(Name, SubstringFunction<SubstringUnicode>,
+                             SubstringPropagateStats);
+}
+
+ScalarFunctionSet SubstringGraphemeFun::GetFunctions() {
+  return PositionalSubstring(Name, SubstringFunction<SubstringGrapheme>,
+                             SubstringGraphemePropagateStats);
+}
+
+}  // namespace duckdb

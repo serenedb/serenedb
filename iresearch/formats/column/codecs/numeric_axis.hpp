@@ -20,98 +20,12 @@
 
 #pragma once
 
-#include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/hugeint.hpp>
-#include <iresearch/common/types/uhugeint.hpp>
-#include <utility>
-
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::codecs {
 
-template<duckdb::PhysicalType K>
-struct NumericOf;
-
-template<>
-struct NumericOf<duckdb::PhysicalType::INT8> {
-  using Type = int8_t;
-};
-
-template<>
-struct NumericOf<duckdb::PhysicalType::INT16> {
-  using Type = int16_t;
-};
-
-template<>
-struct NumericOf<duckdb::PhysicalType::INT32> {
-  using Type = int32_t;
-};
-
-template<>
-struct NumericOf<duckdb::PhysicalType::INT64> {
-  using Type = int64_t;
-};
-
-template<>
-struct NumericOf<duckdb::PhysicalType::UINT8> {
-  using Type = uint8_t;
-};
-
-template<>
-struct NumericOf<duckdb::PhysicalType::UINT16> {
-  using Type = uint16_t;
-};
-
-template<>
-struct NumericOf<duckdb::PhysicalType::UINT32> {
-  using Type = uint32_t;
-};
-
-template<>
-struct NumericOf<duckdb::PhysicalType::UINT64> {
-  using Type = uint64_t;
-};
-
-template<>
-struct NumericOf<duckdb::PhysicalType::INT128> {
-  using Type = duckdb::hugeint_t;
-};
-
-template<>
-struct NumericOf<duckdb::PhysicalType::UINT128> {
-  using Type = duckdb::uhugeint_t;
-};
-
-template<>
-struct NumericOf<duckdb::PhysicalType::FLOAT> {
-  using Type = float;
-};
-
-template<>
-struct NumericOf<duckdb::PhysicalType::DOUBLE> {
-  using Type = double;
-};
-
-struct NumericAxis
-  : Axis<duckdb::PhysicalType::INT8, duckdb::PhysicalType::INT16,
-         duckdb::PhysicalType::INT32, duckdb::PhysicalType::INT64,
-         duckdb::PhysicalType::UINT8, duckdb::PhysicalType::UINT16,
-         duckdb::PhysicalType::UINT32, duckdb::PhysicalType::UINT64,
-         duckdb::PhysicalType::INT128, duckdb::PhysicalType::UINT128,
-         duckdb::PhysicalType::FLOAT, duckdb::PhysicalType::DOUBLE> {
-  static constexpr duckdb::PhysicalType Of(
-    duckdb::PhysicalType physical) noexcept {
-    return physical;
-  }
-
-  template<duckdb::PhysicalType K, typename F>
-  IRS_FORCE_INLINE static decltype(auto) Call(F&& f) {
-    return std::forward<F>(f)
-      .template operator()<typename NumericOf<K>::Type>();
-  }
-
+struct NumericAxis : duckdb::NumericTypes {
   template<typename F>
   IRS_FORCE_INLINE static auto Dispatch(duckdb::PhysicalType physical, F&& f)
     -> decltype(f.template operator()<duckdb::PhysicalType::INT8>()) {

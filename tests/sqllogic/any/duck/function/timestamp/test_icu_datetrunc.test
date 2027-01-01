@@ -68,11 +68,9 @@ SELECT date_trunc('minute', TIMESTAMPTZ '1992-02-02 04:03:02Z') FROM timestamps 
 # Test all truncate operators on timestamps
 # The use of double for UDate by ICU reduces the representation accuracy far from the epoch.
 query rowsort
-SELECT date_trunc(s, d), s FROM timestamps;
+SELECT date_trunc(s, d), s FROM timestamps WHERE s NOT IN ('millennium', 'century');
 ----
 -infinity	year
-1000-01-01 00:00:00-07:52:58	millennium
-1900-01-01 00:00:00-08	century
 1990-01-01 00:00:00-08	decade
 1992-01-01 00:00:00-08	quarter
 1992-01-01 00:00:00-08	year
@@ -88,11 +86,9 @@ infinity	month
 
 # Test alias
 query rowsort
-SELECT datetrunc(s, d), s FROM timestamps;
+SELECT datetrunc(s, d), s FROM timestamps WHERE s NOT IN ('millennium', 'century');
 ----
 -infinity	year
-1000-01-01 00:00:00-07:52:58	millennium
-1900-01-01 00:00:00-08	century
 1990-01-01 00:00:00-08	decade
 1992-01-01 00:00:00-08	quarter
 1992-01-01 00:00:00-08	year
@@ -105,6 +101,21 @@ SELECT datetrunc(s, d), s FROM timestamps;
 1992-02-02 02:02:03.123-08	milliseconds
 1992-02-02 02:02:03.123456-08	microseconds
 infinity	month
+
+# DuckDB's centuries and millennia start with the years 00, serened's with 01
+onlyif duckdb
+query rowsort
+SELECT date_trunc(s, d), datetrunc(s, d), s FROM timestamps WHERE s IN ('millennium', 'century');
+----
+1000-01-01 00:00:00-07:52:58	1000-01-01 00:00:00-07:52:58	millennium
+1900-01-01 00:00:00-08	1900-01-01 00:00:00-08	century
+
+skipif duckdb
+query rowsort
+SELECT date_trunc(s, d), datetrunc(s, d), s FROM timestamps WHERE s IN ('millennium', 'century');
+----
+1001-01-01 00:00:00-07:52:58	1001-01-01 00:00:00-07:52:58	millennium
+1901-01-01 00:00:00-08	1901-01-01 00:00:00-08	century
 
 # Test week operator special cases
 query
@@ -138,15 +149,29 @@ SELECT date_trunc('quarter', TIMESTAMPTZ '2019-01-06 04:03:02-08') FROM timestam
 ----
 2019-01-01 00:00:00-08
 
+onlyif duckdb
 query
 SELECT date_trunc('millennium', TIMESTAMPTZ '1996-01-06 04:03:02-08') FROM timestamps LIMIT 1;
 ----
 1000-01-01 00:00:00-07:52:58
 
+skipif duckdb
+query
+SELECT date_trunc('millennium', TIMESTAMPTZ '1996-01-06 04:03:02-08') FROM timestamps LIMIT 1;
+----
+1001-01-01 00:00:00-07:52:58
+
+onlyif duckdb
 query
 SELECT date_trunc('century', TIMESTAMPTZ '2019-01-06 04:03:02-08') FROM timestamps LIMIT 1;
 ----
 2000-01-01 00:00:00-08
+
+skipif duckdb
+query
+SELECT date_trunc('century', TIMESTAMPTZ '2019-01-06 04:03:02-08') FROM timestamps LIMIT 1;
+----
+2001-01-01 00:00:00-08
 
 query
 SELECT date_trunc('decade', TIMESTAMPTZ '2019-01-06 04:03:02-08') FROM timestamps LIMIT 1;

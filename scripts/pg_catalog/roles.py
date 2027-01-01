@@ -1,9 +1,8 @@
 import os
 
-from .common import DUCKDB_OUTPUT, camel, cpp_str
+from .common import PG_CATALOG_DIR, camel, cpp_str
 
-ROLE_CAPABILITY = os.path.join(DUCKDB_OUTPUT, 'common', 'enums',
-                               'role_capability.hpp')
+ROLE_CAPABILITY = os.path.join(PG_CATALOG_DIR, 'role_capability.hpp')
 
 OPTIONS = {
     'rolsuper': 'Superuser',
@@ -63,7 +62,7 @@ def capabilities(gen, roles):
     lines = [
         '#pragma once',
         '',
-        '#include "iresearch/common/constants.hpp"',
+        '#include "iresearch/utils/constants.hpp"',
         '',
         'namespace duckdb {',
         '',

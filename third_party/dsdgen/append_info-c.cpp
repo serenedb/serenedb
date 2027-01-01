@@ -3,10 +3,11 @@
 #include "append_info.h"
 #include "config.h"
 #include "dsdgen_helpers.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/io/buffer/block_size.hpp"
 #include "porting.h"
 
 #include <memory>
@@ -55,11 +56,11 @@ tpcds_append_information::tpcds_append_information(duckdb::ClientContext &contex
 				append_types.push_back(TPCDSAppendType::DECIMAL128);
 				break;
 			default:
-				throw duckdb::InternalException("Unexpected TPC-DS decimal column type");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TPC-DS decimal column type"));
 			}
 			break;
 		default:
-			throw duckdb::InternalException("Unexpected TPC-DS column type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TPC-DS column type"));
 		}
 	}
 	chunk.Initialize(context, types);
@@ -165,7 +166,7 @@ void tpcds_append_information::AppendKey(int64_t value) {
 		break;
 	}
 	default:
-		throw duckdb::InternalException("Unexpected TPC-DS key column type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TPC-DS key column type"));
 	}
 }
 
@@ -186,7 +187,7 @@ void tpcds_append_information::AppendInteger(int32_t value) {
 		break;
 	}
 	default:
-		throw duckdb::InternalException("Unexpected TPC-DS integer column type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TPC-DS integer column type"));
 	}
 }
 
@@ -217,7 +218,7 @@ void tpcds_append_information::AppendDecimal(int64_t value) {
 		duckdb::FlatVector::GetDataMutable<duckdb::hugeint_t>(vector)[active_row] = value;
 		break;
 	default:
-		throw duckdb::InternalException("Unexpected TPC-DS decimal column type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TPC-DS decimal column type"));
 	}
 }
 

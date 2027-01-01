@@ -22,7 +22,12 @@ statement ok
 SET allowed_configs=['TimeZone']
 
 statement ok
-SET allowed_configs=['pivot_limit', 'EXPLAIN_output', 'memory_limit']
+SET allowed_configs=['pivot_limit', 'EXPLAIN_output', 'memory_limit', 'statement_timeout']
+
+query
+SELECT current_setting('allowed_configs')
+----
+[explain_output, memory_limit, pivot_limit, statement_timeout]
 
 statement ok
 SET lock_configuration=true
@@ -38,6 +43,45 @@ SET "Memory_Limit"='2GB'
 
 statement ok
 RESET memory_limit
+
+# a setting that sets another one is allowed under its own name
+statement ok
+SET statement_timeout='5s'
+
+query
+SELECT current_setting('statement_timeout')
+----
+5s
+
+statement ok
+RESET statement_timeout
+
+statement ok
+SET max_execution_time=5
+
+query
+SELECT current_setting('statement_timeout')
+----
+5ms
+
+statement ok
+RESET ALL
+
+query
+SELECT current_setting('statement_timeout')
+----
+0
+
+statement ok
+SET statement_timeout='5s'
+
+statement ok
+DISCARD ALL
+
+query
+SELECT current_setting('statement_timeout')
+----
+0
 
 # other settings are still locked
 statement error configuration has been locked

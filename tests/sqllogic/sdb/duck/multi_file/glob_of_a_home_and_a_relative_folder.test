@@ -1,0 +1,50 @@
+# Patterns that begin with the home folder or without a folder, and `**` at the end.
+
+control substitution on
+
+system ok
+mkdir -p $__TEST_DIR__/home/a/b $__TEST_DIR__/home/c && cd $__TEST_DIR__/home && touch 4.txt a/1.txt a/b/2.txt c/3.txt
+
+
+statement ok
+SET home_directory = '${__TEST_DIR__}/home';
+
+
+query rowsort
+SELECT parse_filename(file) AS name FROM glob('~/*/*.txt');
+----
+name
+1.txt
+3.txt
+
+
+query
+SELECT parse_filename(file) AS name FROM glob('~/4.txt');
+----
+name
+4.txt
+
+
+query rowsort
+SELECT parse_filename(file) AS name FROM glob('${__TEST_DIR__}/home/**');
+----
+name
+1.txt
+2.txt
+3.txt
+4.txt
+
+
+query rowsort
+SELECT parse_filename(file) AS name FROM glob('~/a/**');
+----
+name
+1.txt
+2.txt
+
+
+query
+SELECT count(*) AS n FROM glob('a_folder_that_is_not_there/*/1.txt');
+----
+n
+0

@@ -1,0 +1,232 @@
+# Plans of correlated subqueries with a limit, and of row numbers with a bound.
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+statement ok
+CREATE TABLE slp_outer AS SELECT i AS id, i % 500 AS k FROM range(1000) r(i);
+
+statement ok
+CREATE TABLE slp_events AS SELECT i AS id, i % 500 AS k, i % 97 AS a, i % 89 AS b, 'text of event ' || i AS body FROM range(20000) r(i);
+
+
+# The value is computed for the returned row only when that row carries no more than the value itself.
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT upper(e.body) FROM slp_events e WHERE e.k = o.k ORDER BY e.id DESC LIMIT 1) AS v FROM slp_outer o;
+----
+QUERY PLAN
+HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+  IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+  PROJECTION (est=4000) Projections: upper(body), k
+    HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max(#1, #2)
+      IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, body, id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT coalesce(lower(e.body) || '!', 'none') FROM slp_events e WHERE e.k = o.k ORDER BY e.id DESC LIMIT 1) AS v FROM slp_outer o;
+----
+QUERY PLAN
+HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+  IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+  PROJECTION (est=4000) Projections: COALESCE((lower(body) || '!'), 'none'), k
+    HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max(#1, #2)
+      IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, body, id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT upper(substring(e.body, 1, 4)) FROM slp_events e WHERE e.k = o.k ORDER BY e.id DESC LIMIT 1) AS v FROM slp_outer o;
+----
+QUERY PLAN
+HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+  IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+  PROJECTION (est=4000) Projections: #1, #0
+    HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max(#1, #2)
+      PROJECTION (est=20000) Projections: k, #[8.0], #1
+        PROJECTION (est=20000) Projections: "upper(\\"substring\\"(body, 1, 4)), id, k"
+          IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: "k, \\"substring\\"(body, 1, 4), id"
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT e.body LIKE '%7%' FROM slp_events e WHERE e.k = o.k ORDER BY e.id DESC LIMIT 1) AS v FROM slp_outer o;
+----
+QUERY PLAN
+HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+  IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+  PROJECTION (est=4000) Projections: #1, #0
+    HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max_nulls_last(#1, #2)
+      PROJECTION (est=20000) Projections: k, #[8.0], #1
+        PROJECTION (est=20000) Projections: contains(body, '7'), id, k
+          IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, body, id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT upper(e.body) FROM slp_events e WHERE e.k = o.k ORDER BY e.id DESC LIMIT 1 OFFSET 1) AS v FROM slp_outer o;
+----
+QUERY PLAN
+HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+  IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+  PROJECTION (est=4000) Projections: #0, #1
+    FILTER (est=4000) Expression: (limit_rownum > 1)
+      PROJECTION (est=20000) Projections: #1, #0, #2
+        PROJECTION (est=20000) Projections: #0, #[8.0], row_number
+          UNNEST
+            HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max(#1, #2, #3)
+              PROJECTION (est=20000) Projections: k, struct_pack(#[8.0], #[8.1]), #1, 2
+                PROJECTION (est=20000) Projections: upper(body), id, k
+                  IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, body, id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT coalesce(e.a, e.b) FROM slp_events e WHERE e.k = o.k ORDER BY e.id DESC LIMIT 1) AS v FROM slp_outer o;
+----
+QUERY PLAN
+HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+  IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+  PROJECTION (est=4000) Projections: #1, #0
+    PERFECT_HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max(#1, #2)
+      PROJECTION (est=20000) Projections: k, #[8.0], #1
+        IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: a, id, k
+
+
+# The column that sorts the rows counts as well: the value reads two and returns one.
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT CASE WHEN e.a > 50 THEN e.a ELSE e.b END FROM slp_events e WHERE e.k = o.k ORDER BY e.a LIMIT 1) AS v FROM slp_outer o;
+----
+QUERY PLAN
+HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+  IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+  PROJECTION (est=4000) Projections: #1, #0
+    PERFECT_HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_min(#1, #2)
+      PROJECTION (est=20000) Projections: k, #[8.0], #1
+        PROJECTION (est=20000) Projections: CASE  WHEN ((a > 50)) THEN (a) ELSE b END, a, k
+          IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, a, b
+
+
+query
+SELECT count(v), sum(v) FROM (SELECT (SELECT CASE WHEN e.a > 50 THEN e.a ELSE e.b END FROM slp_events e WHERE e.k = o.k ORDER BY e.a LIMIT 1) AS v FROM slp_outer o) q;
+----
+count	sum
+1000	43920
+
+
+# A limit that reads nothing of the outer row runs once.
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT e.body || o.k FROM slp_events e ORDER BY e.id DESC LIMIT 1 OFFSET 2) AS v FROM slp_outer o;
+----
+QUERY PLAN
+CTE (est=1000) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+  HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+    CTE_SCAN (est=1000) CTE Index: 17
+    PROJECTION (est=500) Projections: (body || CAST(k AS VARCHAR)), k
+      CROSS_PRODUCT
+        PERFECT_HASH_GROUP_BY (est=500) Groups: #0
+          PROJECTION (est=1000) Projections: #[0.1]
+            CTE_SCAN (est=1000) CTE Index: 17
+        LOOKUP_JOIN (est=1) Key: rowid
+          TOP_N (est=1) Top: 1; Offset: 2; Order By: id DESC
+            IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: id, rowid; Column Filter: optional: Dynamic Filter (id > ?)
+          IRESEARCH_SCAN (est=1) Index: slp_events; Projections: body
+
+
+# A window function below the limit becomes a join, and the tables around the subquery are still joined by their keys.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM slp_outer x, slp_events y, slp_outer z WHERE x.id = z.id AND z.k = y.k AND x.k = (SELECT coalesce(max(e.a) OVER (PARTITION BY e.b), 0) FROM slp_events e WHERE e.k = z.k ORDER BY e.id LIMIT 1);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=6400000) Join Type: INNER; Conditions: SUBQUERY = k, k IS NOT DISTINCT FROM k
+    PROJECTION (est=80000) Projections: #1, k
+      PERFECT_HASH_GROUP_BY (est=400000) Groups: #0; Aggregates: arg_min(#1, #2)
+        PROJECTION (est=400000) Projections: k, #[21.0], id
+          HASH_JOIN (est=400000) Join Type: INNER; Conditions: b IS NOT DISTINCT FROM #0, #0 IS NOT DISTINCT FROM #1
+            IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, b, id
+            PERFECT_HASH_GROUP_BY (est=10000) Groups: #0, #1; Aggregates: max(#2)
+              PROJECTION (est=20000) Projections: b, #0, a
+                IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, a, b
+    HASH_JOIN (est=40000) Join Type: INNER; Conditions: k = k
+      IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k
+      HASH_JOIN (est=1000) Join Type: INNER; Conditions: id = id
+        IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k; Column Filter: (k <= 96)
+        IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+
+
+# A bound of a row number becomes min or max also beside another condition.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(id) FROM (SELECT k, id, row_number() OVER (PARTITION BY k ORDER BY id) AS n FROM slp_events) q WHERE n <= 1 AND k % 7 = 1;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
+  PROJECTION (est=40) Projections: #1
+    PERFECT_HASH_GROUP_BY (est=40) Groups: #0; Aggregates: min(#1)
+      IRESEARCH_SCAN (est=40) Table: slp_events; Projections: k, id; Column Filter: ((k % 7) = 1)
+
+
+query
+SELECT count(*), sum(id) FROM (SELECT k, id, row_number() OVER (PARTITION BY k ORDER BY id) AS n FROM slp_events) q WHERE n <= 1 AND k % 7 = 1;
+----
+count	sum
+72	17964
+
+
+query
+SELECT count(*), sum(id), sum(n) FROM (SELECT k, id, row_number() OVER (PARTITION BY k ORDER BY id DESC) AS n FROM slp_events) q WHERE n <= 3 AND id % 2 = 0 AND k < 9;
+----
+count	sum	sum
+15	285060	30
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(q.id) FROM (SELECT k, id, row_number() OVER (PARTITION BY k ORDER BY id) AS n FROM slp_events) q JOIN slp_outer o ON o.id = q.k WHERE q.n <= 1 AND q.k % 7 = 1;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
+  PROJECTION (est=0) Projections: id
+    HASH_JOIN (est=0) Join Type: INNER; Conditions: k = id
+      PERFECT_HASH_GROUP_BY (est=40) Groups: #0; Aggregates: min(#1)
+        IRESEARCH_SCAN (est=40) Table: slp_events; Projections: k, id; Column Filter: ((k % 7) = 1)
+      FILTER (est=1) Expression: (id <= 499)
+        IRESEARCH_SCAN (est=1) Table: slp_outer; Projections: id; Column Filter: ((id % 7) = 1)
+
+
+# A join with nothing on one side is empty, also when that side is sorted.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT a, max(id) AS n FROM slp_events GROUP BY a) x JOIN (SELECT DISTINCT ON (k) k, id FROM slp_outer ORDER BY k, id) y ON x.n = y.k WHERE x.n >= 900;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  EMPTY_RESULT
+
+
+statement ok
+DROP TABLE slp_outer, slp_events;
+
+
+# The pass that replaces the row number doesn't rely on another one to know the types.
+
+statement ok
+CREATE TABLE slp_types AS SELECT i AS id, i % 16 AS k, i % 9 AS v, i % 4 AS g FROM range(60) r(i);
+
+
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+
+query
+SELECT count(a) AS a, count(b) AS b, sum(b) AS total FROM (
+  SELECT (SELECT max(i.v) FROM (SELECT x.* FROM slp_types x JOIN slp_types y ON y.id = x.id AND y.id < 10) i WHERE i.k = o.k AND o.g = 2) AS a,
+         (SELECT i.v FROM (SELECT x.* FROM slp_types x JOIN slp_types y ON y.id = x.id AND y.id < 10) i WHERE i.v <> o.v AND i.k = o.k ORDER BY i.id LIMIT 1) AS b FROM slp_types o) q;
+----
+a	b	total
+8	30	108
+
+
+statement ok
+RESET disabled_optimizers;

@@ -63,3 +63,21 @@ SELECT * FROM t WHERE NOT (a = 1) ORDER BY a
 ----
 2
 3
+
+query
+EXPLAIN SELECT * FROM t WHERE NOT (a IS NULL);
+----
+logical_opt	<REGEX>:.*a IS NOT NULL.*
+
+query
+EXPLAIN SELECT * FROM t WHERE NOT (a IS NOT NULL);
+----
+logical_opt	<REGEX>:.*a IS NULL.*
+
+query
+SELECT a, NOT (a IS NULL), NOT (a IS NOT NULL) FROM t ORDER BY a NULLS LAST;
+----
+1	t	f
+2	t	f
+3	t	f
+NULL	f	t

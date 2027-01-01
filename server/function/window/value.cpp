@@ -1,0 +1,1801 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <numeric>
+#include <optional>
+#include <span>
+#include <type_traits>
+#include <vector>
+
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/function/binder.hpp"
+#include "server/function/scalar/operator/interpolate.hpp"
+#include "server/function/window/aggregator/aggregator.hpp"
+#include "server/function/window/collection.hpp"
+#include "server/function/window/executor.hpp"
+#include "server/function/window/functions.hpp"
+#include "server/function/window/order_index.hpp"
+#include "server/function/window/shared_expressions.hpp"
+#include "server/planner/expression/window.hpp"
+#include "server/session/settings/settings.hpp"
+
+namespace duckdb {
+
+static bool SkipsNulls(const BoundWindowExpression& wexpr) {
+  return wexpr.IgnoreNulls() ||
+         wexpr.GetExpressionType() == ExpressionType::WINDOW_FILL;
+}
+
+//===--------------------------------------------------------------------===//
+// WindowValueGlobalState
+//===--------------------------------------------------------------------===//
+class WindowValueGlobalState : public WindowExecutorGlobalState {
+ public:
+  WindowValueGlobalState(
+    ClientContext& client, const WindowExecutor& executor,
+    const idx_t payload_count, const ValidityMask& partition_mask,
+    const ValidityMask& order_mask,
+    const WindowOrderIndex::Use use = WindowOrderIndex::Use::SELECT_ROWS)
+    : WindowExecutorGlobalState(client, executor, payload_count, partition_mask,
+                                order_mask),
+      value_idx(executor.child_idx[0]) {
+    if (!executor.arg_order_idx.empty()) {
+      arg_order = std::make_unique<WindowOrderIndex>(
+        client, executor.wexpr.ArgOrders(), executor.arg_order_idx,
+        payload_count, use, SkipsNulls(executor.wexpr));
+    }
+  }
+
+  //! The index of the value collection
+  const column_t value_idx;
+
+  //! The rows in the order of the ORDER BY arguments
+  std::unique_ptr<WindowOrderIndex> arg_order;
+};
+
+//===--------------------------------------------------------------------===//
+// WindowValueLocalState
+//===--------------------------------------------------------------------===//
+
+//! A class representing the state of the first_value, last_value and nth_value
+//! functions
+class WindowValueLocalState : public WindowExecutorLocalState {
+ public:
+  WindowValueLocalState(ExecutionContext& context,
+                        const WindowValueGlobalState& gvstate)
+    : WindowExecutorLocalState(context, gvstate),
+      gvstate(gvstate),
+      ignore_nulls(&all_valid) {
+    WindowAggregatorLocalState::InitSubFrames(
+      frames, gvstate.executor.wexpr.WindowExclude());
+
+    if (gvstate.arg_order) {
+      local_order.emplace(context, *gvstate.arg_order);
+    }
+  }
+
+  //! Accumulate the secondary sort values
+  static void Sinker(ExecutionContext& context, DataChunk& sink_chunk,
+                     DataChunk& coll_chunk, idx_t input_idx,
+                     OperatorSinkInput& sink);
+  //! Finish the sinking and prepare to scan
+  static void Finalizer(ExecutionContext& context, CollectionPtr collection,
+                        OperatorSinkInput& sink);
+
+  //! The corresponding global value state
+  const WindowValueGlobalState& gvstate;
+  //! The optional sorting state for secondary sorts
+  std::optional<WindowOrderIndex::Local> local_order;
+  //! The frame boundaries, used for EXCLUDE
+  SubFrames frames;
+
+  //! The state used for reading the collection
+  std::unique_ptr<WindowCursor> cursor;
+  std::array<idx_t, STANDARD_VECTOR_SIZE> rows;
+
+  // IGNORE NULLS
+  ValidityMask all_valid;
+  optional_ptr<ValidityMask> ignore_nulls;
+};
+
+void WindowValueLocalState::Sinker(ExecutionContext& context,
+                                   DataChunk& sink_chunk, DataChunk& coll_chunk,
+                                   idx_t input_idx, OperatorSinkInput& sink) {
+  auto& local_order =
+    downCast<WindowValueLocalState>(sink.local_state).local_order;
+  if (local_order) {
+    const auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
+    local_order->SinkValues(context, sink_chunk,
+                            coll_chunk.data[gvstate.value_idx], input_idx,
+                            sink.interrupt_state);
+  }
+}
+
+void WindowValueLocalState::Finalizer(ExecutionContext& context,
+                                      CollectionPtr collection,
+                                      OperatorSinkInput& sink) {
+  auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
+  auto& executor = gvstate.executor;
+  const auto& value_idx = gvstate.value_idx;
+
+  auto& lvstate = downCast<WindowValueLocalState>(sink.local_state);
+  if (value_idx != DConstants::INVALID_INDEX && SkipsNulls(executor.wexpr)) {
+    lvstate.ignore_nulls = &collection->validities[value_idx];
+  }
+
+  if (gvstate.arg_order) {
+    gvstate.arg_order->Build(context, sink.interrupt_state);
+  }
+
+  // Prepare to scan
+  if (!lvstate.cursor && gvstate.value_idx != DConstants::INVALID_INDEX) {
+    lvstate.cursor =
+      std::make_unique<WindowCursor>(*collection, gvstate.value_idx);
+  }
+}
+
+//===--------------------------------------------------------------------===//
+// WindowValueStreamingState
+//===--------------------------------------------------------------------===//
+class WindowValueStreamingState : public WindowExecutorStreamingState {
+ public:
+  static Value GetFirstValue(ClientContext& client, DataChunk& input,
+                             const BoundWindowExpression& wexpr) {
+    // Just execute the expression once
+    ExpressionExecutor executor(client);
+    executor.AddExpression(*wexpr.GetChildren()[0]);
+    DataChunk result;
+    result.Initialize(client, {wexpr.GetChildren()[0]->GetReturnType()});
+    executor.Execute(input, result);
+
+    return result.GetValue(0, 0);
+  }
+
+  WindowValueStreamingState(ClientContext& client, DataChunk& input,
+                            const BoundWindowExpression& wexpr)
+    : wexpr(wexpr),
+      vec(GetFirstValue(client, input, wexpr), count_t(STANDARD_VECTOR_SIZE)),
+      sel(STANDARD_VECTOR_SIZE),
+      eval(client) {
+    eval.AddExpression(*wexpr.GetChildren()[0]);
+    arg_chunk.Initialize(client, {wexpr.GetChildren()[0]->GetReturnType()});
+  }
+
+  Vector& EvalArg(DataChunk& input) {
+    arg_chunk.Reset();
+    eval.Execute(input, arg_chunk);
+    return arg_chunk.data[0];
+  }
+
+  const BoundWindowExpression& wexpr;
+  //! A constant vector holding the repeated value
+  Vector vec;
+  //! A reusable selection vector
+  SelectionVector sel;
+  //! An executor for computing the argument
+  ExpressionExecutor eval;
+  //! A reusable argument chunk
+  DataChunk arg_chunk;
+};
+
+//===--------------------------------------------------------------------===//
+// WindowValueExecutor
+//===--------------------------------------------------------------------===//
+struct WindowValueExecutor {
+  //! Blocking APIs
+  static std::unique_ptr<FunctionData> Bind(BindWindowFunctionInput& input);
+  static void GetBounds(WindowBoundsSet& required,
+                        const BoundWindowExpression& wexpr);
+  static void GetSharing(WindowExecutor& executor,
+                         WindowSharedExpressions& shared);
+
+  static std::unique_ptr<GlobalSinkState> GetGlobal(
+    ClientContext& client, const WindowExecutor& executor,
+    const idx_t payload_count, const ValidityMask& partition_mask,
+    const ValidityMask& order_mask);
+  static std::unique_ptr<LocalSinkState> GetLocal(
+    ExecutionContext& context, const GlobalSinkState& gstate);
+
+  template<bool FROM_END>
+  IRS_FORCE_INLINE static idx_t FindNthRow(const ValidityMask& ignore_nulls,
+                                           std::span<const FrameBounds> frames,
+                                           idx_t n) {
+    for (idx_t f = 0; f < frames.size(); ++f) {
+      const auto& frame = frames[FROM_END ? frames.size() - 1 - f : f];
+      if (frame.start >= frame.end) {
+        continue;
+      }
+
+      // Decrement as we go along.
+      const auto row = FROM_END ? WindowBoundariesState::FindPrevStart(
+                                    ignore_nulls, frame.start, frame.end, n)
+                                : WindowBoundariesState::FindNextStart(
+                                    ignore_nulls, frame.start, frame.end, n);
+      if (!n) {
+        return row;
+      }
+    }
+
+    // Didn't find one
+    return DConstants::INVALID_INDEX;
+  }
+
+  template<bool FROM_END, typename NTH>
+  static void GetNthRows(DataChunk& bounds, Vector& result, idx_t row_idx,
+                         OperatorSinkInput& sink, NTH nth) {
+    const auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
+    auto& lvstate = downCast<WindowValueLocalState>(sink.local_state);
+    auto& cursor = *lvstate.cursor;
+    D_ASSERT(cursor.chunk.ColumnCount() == 1);
+    const auto count = bounds.size();
+    auto& frames = lvstate.frames;
+    const auto& ignore_nulls = *lvstate.ignore_nulls;
+    auto& rows = lvstate.rows;
+    const auto exclude_mode = gvstate.executor.wexpr.WindowExclude();
+    const auto* const arg_order = gvstate.arg_order.get();
+    WindowAggregator::EvaluateSubFrames(
+      bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) {
+        const idx_t n = nth(i);
+        const auto row = n == 0 ? DConstants::INVALID_INDEX
+                         : arg_order
+                           ? arg_order->SelectNth(frames, n, FROM_END)
+                           : FindNthRow<FROM_END>(ignore_nulls, frames, n);
+        D_ASSERT(row == DConstants::INVALID_INDEX || row < cursor.Count());
+        rows[i] = row;
+        if (row == DConstants::INVALID_INDEX) {
+          FlatVector::SetNull(result, i, true);
+        }
+      });
+    cursor.CopyRows(0, rows.data(), count, result);
+  }
+
+  //! Streaming APIs
+  static bool ArgumentIsStreamable(const BoundWindowExpression& wexpr) {
+    return !wexpr.IsVolatile();
+  }
+  static std::unique_ptr<WindowExecutorStreamingState> GetStreamingState(
+    ClientContext& client, DataChunk& input,
+    const BoundWindowExpression& wexpr) {
+    return std::make_unique<WindowValueStreamingState>(client, input, wexpr);
+  }
+};
+
+std::unique_ptr<FunctionData> WindowValueExecutor::Bind(
+  BindWindowFunctionInput& input) {
+  auto& function = input.GetBoundFunction();
+  auto& arguments = input.GetArguments();
+
+  function.SetReturnType(arguments[0]->GetReturnType());
+
+  return nullptr;
+}
+
+void WindowValueExecutor::GetBounds(WindowBoundsSet& required,
+                                    const BoundWindowExpression& wexpr) {
+  required.insert(FRAME_BEGIN);
+  required.insert(FRAME_END);
+}
+
+void WindowValueExecutor::GetSharing(WindowExecutor& executor,
+                                     WindowSharedExpressions& shared) {
+  // The children have to be handled separately because only the first one is
+  // global
+  const auto& wexpr = executor.wexpr;
+  D_ASSERT(!wexpr.GetChildren().empty());
+
+  auto& child_idx = executor.child_idx;
+  child_idx.emplace_back(
+    shared.RegisterCollection(wexpr.GetChildren()[0], wexpr.IgnoreNulls()));
+
+  if (wexpr.GetChildren().size() > 1) {
+    child_idx.emplace_back(shared.RegisterEvaluate(wexpr.GetChildren()[1]));
+  }
+  if (wexpr.GetChildren().size() > 2) {
+    child_idx.emplace_back(shared.RegisterEvaluate(wexpr.GetChildren()[2]));
+  }
+  auto& arg_order_idx = executor.arg_order_idx;
+  for (const auto& order : wexpr.ArgOrders()) {
+    arg_order_idx.emplace_back(shared.RegisterSink(order.expression));
+  }
+}
+
+std::unique_ptr<GlobalSinkState> WindowValueExecutor::GetGlobal(
+  ClientContext& client, const WindowExecutor& executor,
+  const idx_t payload_count, const ValidityMask& partition_mask,
+  const ValidityMask& order_mask) {
+  return std::make_unique<WindowValueGlobalState>(
+    client, executor, payload_count, partition_mask, order_mask);
+}
+
+std::unique_ptr<LocalSinkState> WindowValueExecutor::GetLocal(
+  ExecutionContext& context, const GlobalSinkState& gstate) {
+  const auto& gvstate = downCast<WindowValueGlobalState>(gstate);
+  return std::make_unique<WindowValueLocalState>(context, gvstate);
+}
+
+//===--------------------------------------------------------------------===//
+// WindowLeadLagGlobalState
+//===--------------------------------------------------------------------===//
+// The functions LEAD and LAG can be extended to a windowed version with
+// two independent ORDER BY clauses just like first_value and other value
+// functions.
+// To evaluate a windowed LEAD/LAG, one has to (1) compute the ROW_NUMBER
+// of the own row, (2) adjust the row number by adding or subtracting an
+// offset, (3) find the row at that offset, and (4) evaluate the expression
+// provided to LEAD/LAG on this row. One can use the algorithm from Section
+// 4.4 to determine the row number of the own row (step 1) and the
+// algorithm from Section 4.5 to find the row with the adjusted position
+// (step 3). Both algorithms are in O(𝑛 log𝑛), so the overall algorithm
+// for LEAD/LAG is also O(𝑛 log𝑛).
+//
+// 4.4 and 4.5: WindowOrderIndex
+
+class WindowLeadLagGlobalState : public WindowValueGlobalState {
+ public:
+  WindowLeadLagGlobalState(ClientContext& client,
+                           const WindowExecutor& executor,
+                           const idx_t payload_count,
+                           const ValidityMask& partition_mask,
+                           const ValidityMask& order_mask)
+    : WindowValueGlobalState(client, executor, payload_count, partition_mask,
+                             order_mask,
+                             WindowOrderIndex::Use::RANK_AND_SELECT_ROWS) {
+    if (arg_order) {
+      use_framing = true;
+
+      // If the argument order is prefix of the partition ordering,
+      // then we can just use the partition ordering.
+      auto& wexpr = executor.wexpr;
+      auto& arg_orders = executor.wexpr.ArgOrders();
+      const auto optimize = Settings::Get<EnableOptimizerSetting>(client);
+      if (optimize && BoundWindowExpression::GetSharedOrders(
+                        wexpr.OrderBy(), arg_orders) == arg_orders.size()) {
+        arg_order.reset();
+      }
+    }
+  }
+
+  //! Flag that we are using framing, even if we don't need the index
+  bool use_framing = false;
+};
+
+//===--------------------------------------------------------------------===//
+// WindowLeadLagLocalState
+//===--------------------------------------------------------------------===//
+class WindowLeadLagLocalState : public WindowValueLocalState {
+ public:
+  WindowLeadLagLocalState(ExecutionContext& context,
+                          const WindowLeadLagGlobalState& gstate)
+    : WindowValueLocalState(context, gstate) {}
+
+  static void GetBounds(WindowBoundsSet& required,
+                        const BoundWindowExpression& wexpr) {
+    if (wexpr.ArgOrders().empty()) {
+      required.insert(PARTITION_BEGIN);
+      required.insert(PARTITION_END);
+    } else {
+      // Secondary orders need to know where the frame is
+      required.insert(FRAME_BEGIN);
+      required.insert(FRAME_END);
+    }
+  }
+};
+
+//===--------------------------------------------------------------------===//
+// WindowLeadLagStreamingState
+//===--------------------------------------------------------------------===//
+class WindowLeadLagStreamingState : public WindowExecutorStreamingState {
+ public:
+  static bool ComputeOffset(ClientContext& client,
+                            const BoundWindowExpression& wexpr,
+                            int64_t& offset) {
+    offset = 1;
+    if (wexpr.GetChildren().size() > 1) {
+      auto& offset_expr = wexpr.GetChildren()[1];
+      if (offset_expr->HasParameter() || !offset_expr->IsFoldable()) {
+        return false;
+      }
+      Value offset_value;
+      if (!ExpressionExecutor::TryEvaluateFoldable(client, *offset_expr,
+                                                   offset_value) ||
+          offset_value.IsNull()) {
+        return false;
+      }
+      auto bigint_value = offset_value.DefaultTryCastAs(LogicalType::BIGINT);
+      if (!bigint_value) {
+        return false;
+      }
+      offset = bigint_value->GetValue<int64_t>();
+      if (offset == std::numeric_limits<int64_t>::min()) {
+        return false;
+      }
+    }
+
+    // We can only support LEAD and LAG values within one standard vector
+    if (wexpr.GetExpressionType() == ExpressionType::WINDOW_LEAD) {
+      offset = -offset;
+    }
+    return true;
+  }
+
+  static bool ComputeDefault(ClientContext& client,
+                             const BoundWindowExpression& wexpr,
+                             Value& result) {
+    if (wexpr.GetChildren().size() < 3) {
+      result = Value(wexpr.GetReturnType());
+      return true;
+    }
+
+    auto& default_expr = wexpr.GetChildren()[2];
+    if (default_expr &&
+        (default_expr->HasParameter() || !default_expr->IsFoldable())) {
+      return false;
+    }
+    Value dflt_value;
+    if (!ExpressionExecutor::TryEvaluateFoldable(client, *default_expr,
+                                                 dflt_value)) {
+      return false;
+    }
+    auto cast_value = dflt_value.DefaultTryCastAs(wexpr.GetReturnType());
+    if (!cast_value) {
+      return false;
+    }
+    result = std::move(*cast_value);
+    return true;
+  }
+
+  WindowLeadLagStreamingState(ClientContext& context,
+                              const BoundWindowExpression& wexpr)
+    : wexpr(wexpr),
+      executor(context, *wexpr.GetChildren()[0]),
+      prev(wexpr.GetReturnType()),
+      temp(wexpr.GetReturnType()),
+      sel(STANDARD_VECTOR_SIZE) {
+    ComputeOffset(context, wexpr, offset);
+    ComputeDefault(context, wexpr, dflt);
+
+    buffered = idx_t(std::abs(offset));
+    prev.Reference(dflt, count_t(buffered));
+    prev.Flatten();
+    temp.Initialize(VectorDataInitialization::UNINITIALIZED, buffered);
+  }
+
+  void Execute(ExecutionContext& context, DataChunk& input, DataChunk& delayed,
+               Vector& result) {
+    if (!curr_chunk.ColumnCount()) {
+      curr_chunk.Initialize(context.client, {result.GetType()});
+    }
+
+    if (offset >= 0) {
+      ExecuteLag(context, input, result);
+    } else {
+      ExecuteLead(context, input, delayed, result);
+    }
+  }
+
+  void ExecuteLag(ExecutionContext& context, DataChunk& input, Vector& result) {
+    D_ASSERT(offset >= 0);
+    const auto& curr = curr_chunk.data[0];
+    curr_chunk.Reset();
+    executor.Execute(input, curr_chunk);
+    const idx_t count = input.size();
+    // Copy prev[0, buffered] => result[0, buffered]
+    idx_t source_count = std::min<idx_t>(buffered, count);
+    VectorOperations::Copy(prev, result, source_count, 0, 0);
+    // Special case when we have buffered enough values for the output
+    if (count < buffered) {
+      // Shift down incomplete buffers
+      // Copy prev[count, buffered] => temp[0, buffered-count]
+      source_count = buffered - count;
+      FlatVector::ValidityMutable(temp).Reset();
+      VectorOperations::Copy(prev, temp, buffered, count, 0);
+
+      // Copy temp[0, buffered-count] => prev[0, buffered-count]
+      FlatVector::ValidityMutable(prev).Reset();
+      VectorOperations::Copy(temp, prev, source_count, 0, 0);
+      // Copy curr[0, count] => prev[buffered-count, buffered]
+      VectorOperations::Copy(curr, prev, count, 0, source_count);
+    } else {
+      // Copy input values beyond what we have buffered
+      source_count = count - buffered;
+      // Copy curr[0, count-buffered] => result[buffered, count]
+      VectorOperations::Copy(curr, result, source_count, 0, buffered);
+      // Copy curr[count-buffered, count] => prev[0, buffered]
+      FlatVector::ValidityMutable(prev).Reset();
+      VectorOperations::Copy(curr, prev, count, source_count, 0);
+    }
+  }
+
+  void ExecuteLead(ExecutionContext& context, DataChunk& input,
+                   DataChunk& delayed, Vector& result) {
+    // We treat input || delayed as a logical unified buffer
+    D_ASSERT(offset < 0);
+    // Input has been set up with the number of rows we CAN produce.
+    const idx_t count = input.size();
+    const auto& curr = curr_chunk.data[0];
+    // Copy unified[buffered:count] => result[pos:]
+    idx_t pos = 0;
+    idx_t unified_offset = buffered;
+    if (unified_offset < count) {
+      curr_chunk.Reset();
+      executor.Execute(input, curr_chunk);
+      VectorOperations::Copy(curr, result, count, unified_offset, pos);
+      pos += count - unified_offset;
+      unified_offset = count;
+    }
+    // Copy unified[unified_offset:] => result[pos:]
+    idx_t unified_count = count + delayed.size();
+    if (unified_offset < unified_count) {
+      const idx_t delayed_offset = unified_offset - count;
+      const idx_t delayed_end =
+        std::min<idx_t>(delayed.size(), delayed_offset + (count - pos));
+      if (!needed.ColumnCount()) {
+        needed.InitializeEmpty(delayed);
+      }
+      needed.Slice(delayed, delayed_offset, delayed_end);
+      curr_chunk.Reset();
+      executor.Execute(needed, curr_chunk);
+      VectorOperations::Copy(curr, result, needed.size(), 0, pos);
+      pos += needed.size();
+    }
+    // Copy default[:count-pos] => result[pos:]
+    if (pos < count) {
+      const idx_t defaulted = count - pos;
+      VectorOperations::Copy(prev, result, defaulted, 0, pos);
+    }
+  }
+
+  //! The aggregate expression
+  const BoundWindowExpression& wexpr;
+  //! Cache the executor to cut down on memory allocation
+  ExpressionExecutor executor;
+  //! The number of rows we have buffered
+  idx_t buffered;
+  //! The constant default value
+  Value dflt;
+  //! The current set of values
+  DataChunk curr_chunk;
+  DataChunk needed;
+  //! The previous set of values
+  Vector prev;
+  //! The copy buffer
+  Vector temp;
+  //! A temporary selection vector
+  SelectionVector sel;
+};
+
+//===--------------------------------------------------------------------===//
+// WindowLeadLagExecutor
+//===--------------------------------------------------------------------===//
+struct WindowLeadLagExecutor : public WindowValueExecutor {
+ public:
+  //! Blocking APIs
+  static std::unique_ptr<FunctionData> Bind(BindWindowFunctionInput& input);
+
+  static std::unique_ptr<GlobalSinkState> GetGlobal(
+    ClientContext& client, const WindowExecutor& executor,
+    const idx_t payload_count, const ValidityMask& partition_mask,
+    const ValidityMask& order_mask);
+  static std::unique_ptr<LocalSinkState> GetLocal(
+    ExecutionContext& context, const GlobalSinkState& gstate);
+
+  static void GetData(ExecutionContext& context, DataChunk& eval_chunk,
+                      DataChunk& bounds, Vector& result, idx_t row_idx,
+                      OperatorSinkInput& sink);
+
+  //! Streaming APIs
+  static bool CanStream(ClientContext& client,
+                        const BoundWindowExpression& wexpr, idx_t max_delta) {
+    // We can stream LEAD/LAG if the arguments are constant and the delta is
+    // less than a block behind
+    if (!wexpr.IgnoreNulls()) {
+      Value dflt;
+      if (!WindowLeadLagStreamingState::ComputeDefault(client, wexpr, dflt)) {
+        return false;
+      }
+      int64_t offset;
+      if (!WindowLeadLagStreamingState::ComputeOffset(client, wexpr, offset)) {
+        return false;
+      }
+      if (offset < 0 && !ArgumentIsStreamable(wexpr)) {
+        return false;
+      }
+
+      return UnsafeNumericCast<idx_t>(std::abs(offset)) < max_delta;
+    }
+    return false;
+  }
+  static std::unique_ptr<WindowExecutorStreamingState> GetStreamingState(
+    ClientContext& client, DataChunk& input,
+    const BoundWindowExpression& wexpr) {
+    return std::make_unique<WindowLeadLagStreamingState>(client, wexpr);
+  }
+  static void StreamData(ExecutionContext& context, DataChunk& input,
+                         DataChunk& delayed, Vector& result,
+                         WindowExecutorStreamingState& state) {
+    downCast<WindowLeadLagStreamingState>(state).Execute(context, input,
+                                                         delayed, result);
+  }
+};
+
+std::unique_ptr<FunctionData> WindowLeadLagExecutor::Bind(
+  BindWindowFunctionInput& input) {
+  auto& function = input.GetBoundFunction();
+  auto& arguments = input.GetArguments();
+
+  if (arguments.size() > 2) {
+    const auto& type = arguments[0]->GetReturnType();
+    const auto& default_type = arguments[2]->GetReturnType();
+    if (type.IsDomain() && type != default_type &&
+        default_type.id() != LogicalTypeId::SQLNULL) {
+      FunctionBinder::DropDomain(input.GetClientContext(), arguments[0]);
+      function.GetArguments()[0] = arguments[0]->GetReturnType();
+    }
+  }
+  WindowValueExecutor::Bind(input);
+
+  if (arguments.size() > 2) {
+    function.GetArguments()[2] = function.GetReturnType();
+  }
+
+  return nullptr;
+}
+
+static WindowFunction GetLeadLagFunction(const char* name,
+                                         const ExpressionType& type) {
+  const auto bind = WindowLeadLagExecutor::Bind;
+  const auto bounds = WindowLeadLagLocalState::GetBounds;
+  const auto sharing = WindowLeadLagExecutor::GetSharing;
+  const auto global = WindowLeadLagExecutor::GetGlobal;
+  const auto local = WindowLeadLagExecutor::GetLocal;
+  const auto sink = WindowLeadLagLocalState::Sinker;
+  const auto finalize = WindowLeadLagLocalState::Finalizer;
+  const auto evaluate = WindowLeadLagExecutor::GetData;
+
+  WindowFunction func(name, {}, LogicalType::ANY, type, bind, bounds, sharing,
+                      global, local, sink, finalize, evaluate);
+  auto& sig = func.GetSignature();
+
+  // Type of the default value is not actually T, as it is force-cast to the
+  // return type - not unified.
+  sig.AddParameter("col", LogicalType::TEMPLATE("T"));
+  sig.AddParameter("offset", LogicalType::BIGINT, Value::BIGINT(1));
+  sig.AddParameter("default", LogicalTypeId::ANY,
+                   Value(LogicalTypeId::SQLNULL));
+  sig.SetReturnType(LogicalType::TEMPLATE("T"));
+
+  func.SetCanStreamCallback(WindowLeadLagExecutor::CanStream);
+  func.SetStreamingStateCallback(WindowLeadLagExecutor::GetStreamingState);
+  func.SetStreamingDataCallback(WindowLeadLagExecutor::StreamData);
+
+  return func;
+}
+
+WindowFunction LeadFun::GetFunction() {
+  return GetLeadLagFunction(Name, ExpressionType::WINDOW_LEAD);
+}
+
+WindowFunction LeadFun::GetTypedFunction(const LogicalType& type, idx_t nargs) {
+  auto func = GetLeadLagFunction(Name, ExpressionType::WINDOW_LEAD);
+  func.GetSignature().GetParameter(0).SetType(type);
+  if (nargs > 2) {
+    func.GetSignature().GetParameter(2).SetType(type);
+  }
+  return func;
+}
+
+WindowFunction LagFun::GetFunction() {
+  return GetLeadLagFunction(Name, ExpressionType::WINDOW_LAG);
+}
+
+std::unique_ptr<GlobalSinkState> WindowLeadLagExecutor::GetGlobal(
+  ClientContext& client, const WindowExecutor& executor,
+  const idx_t payload_count, const ValidityMask& partition_mask,
+  const ValidityMask& order_mask) {
+  return std::make_unique<WindowLeadLagGlobalState>(
+    client, executor, payload_count, partition_mask, order_mask);
+}
+
+std::unique_ptr<LocalSinkState> WindowLeadLagExecutor::GetLocal(
+  ExecutionContext& context, const GlobalSinkState& gstate) {
+  const auto& glstate = downCast<WindowLeadLagGlobalState>(gstate);
+  return std::make_unique<WindowLeadLagLocalState>(context, glstate);
+}
+
+void WindowLeadLagExecutor::GetData(ExecutionContext& context,
+                                    DataChunk& eval_chunk, DataChunk& bounds,
+                                    Vector& result, idx_t row_idx,
+                                    OperatorSinkInput& sink) {
+  auto& glstate = downCast<WindowLeadLagGlobalState>(sink.global_state);
+  auto& llstate = downCast<WindowLeadLagLocalState>(sink.local_state);
+  const auto count = bounds.size();
+  auto& cursor = *llstate.cursor;
+  auto& rows = llstate.rows;
+
+  auto& wexpr = glstate.executor.wexpr;
+  auto& child_idx = glstate.executor.child_idx;
+  const bool has_offset = (child_idx.size() > 1);
+  const bool has_default = (child_idx.size() > 2);
+
+  const idx_t offset_idx =
+    has_offset ? child_idx[1] : DConstants::INVALID_INDEX;
+  const idx_t default_idx =
+    has_default ? child_idx[2] : DConstants::INVALID_INDEX;
+
+  WindowInputExpression leadlag_offset(eval_chunk, offset_idx);
+  WindowInputExpression leadlag_default(eval_chunk, default_idx);
+
+  auto frame_begin = FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
+  auto frame_end = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);
+
+  if (glstate.arg_order) {
+    // TODO: Handle subframes
+    const auto& arg_order = *glstate.arg_order;
+    const bool is_lead =
+      wexpr.GetExpressionType() == ExpressionType::WINDOW_LEAD;
+    for (idx_t i = 0; i < count; ++i, ++row_idx) {
+      rows[i] = DConstants::INVALID_INDEX;
+      int64_t offset = 1;
+      if (has_offset) {
+        if (leadlag_offset.CellIsNull(i)) {
+          FlatVector::SetNull(result, i, true);
+          continue;
+        }
+        offset = leadlag_offset.GetCell<int64_t>(i);
+        if (offset == 0) {
+          rows[i] = row_idx;
+          continue;
+        }
+      }
+
+      if (!is_lead) {
+        offset =
+          SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
+            0, offset);
+      }
+      const auto found = arg_order.SelectFrom(
+        FrameBounds(frame_begin[i], frame_end[i]), row_idx, offset);
+      if (found) {
+        rows[i] = *found;
+      } else if (has_default) {
+        leadlag_default.CopyCell(result, i);
+      } else {
+        FlatVector::SetNull(result, i, true);
+      }
+    }
+    cursor.CopyRows(0, rows.data(), count, result);
+    return;
+  }
+
+  auto partition_begin =
+    FlatVector::GetData<const idx_t>(bounds.data[PARTITION_BEGIN]);
+  auto partition_end =
+    FlatVector::GetData<const idx_t>(bounds.data[PARTITION_END]);
+
+  // Only shift within the frame if we are using a shared ordering clause.
+  if (glstate.use_framing) {
+    partition_begin = frame_begin;
+    partition_end = frame_end;
+  }
+
+  // We can't shift if we are ignoring NULLs (the rows may not be contiguous)
+  // or if we are using framing (the frame may change on each row)
+  auto& ignore_nulls = llstate.ignore_nulls;
+  bool can_shift = ignore_nulls->CannotHaveNull() && !glstate.use_framing;
+  if (has_offset) {
+    can_shift = can_shift && wexpr.GetChildren()[1]->IsFoldable();
+  }
+  if (has_default) {
+    can_shift = can_shift && wexpr.GetChildren()[2]->IsFoldable();
+  }
+
+  const auto row_end = row_idx + count;
+  for (idx_t i = 0; i < count;) {
+    rows[i] = DConstants::INVALID_INDEX;
+    int64_t offset = 1;
+    if (offset_idx != DConstants::INVALID_INDEX) {
+      if (leadlag_offset.CellIsNull(i)) {
+        FlatVector::SetNull(result, i, true);
+        ++i;
+        ++row_idx;
+        continue;
+      }
+      offset = leadlag_offset.GetCell<int64_t>(i);
+    }
+    int64_t val_idx = (int64_t)row_idx;
+    if (wexpr.GetExpressionType() == ExpressionType::WINDOW_LEAD) {
+      val_idx = AddOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
+        val_idx, offset);
+    } else {
+      val_idx =
+        SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
+          val_idx, offset);
+    }
+
+    idx_t delta = 0;
+    if (val_idx < (int64_t)row_idx) {
+      // Count backwards
+      delta = idx_t(row_idx - idx_t(val_idx));
+      const auto end =
+        std::max(partition_begin[i], std::min(row_idx, partition_end[i]));
+      val_idx = int64_t(WindowBoundariesState::FindPrevStart(
+        *ignore_nulls, partition_begin[i], end, delta));
+    } else if (val_idx > (int64_t)row_idx) {
+      delta = idx_t(idx_t(val_idx) - row_idx);
+      const auto begin =
+        std::min(std::max(row_idx + 1, partition_begin[i]), partition_end[i]);
+      val_idx = int64_t(WindowBoundariesState::FindNextStart(
+        *ignore_nulls, begin, partition_end[i], delta));
+    }
+    // else offset is zero, so don't move.
+
+    if (can_shift) {
+      const auto target_limit = std::min(partition_end[i], row_end) - row_idx;
+      if (!delta) {
+        // Copy source[index:index+width] => result[i:]
+        auto index = NumericCast<idx_t>(val_idx);
+        const auto source_limit = partition_end[i] - index;
+        auto width = std::min(source_limit, target_limit);
+        // We may have to scan multiple blocks here, so loop until we have
+        // copied everything
+        const idx_t col_idx = 0;
+        while (width) {
+          const auto source_offset = cursor.Seek(index);
+          const auto& source = cursor.chunk.data[col_idx];
+          const auto copied =
+            std::min<idx_t>(cursor.chunk.size() - source_offset, width);
+          VectorOperations::Copy(source, result, source_offset + copied,
+                                 source_offset, i);
+          i += copied;
+          row_idx += copied;
+          index += copied;
+          width -= copied;
+        }
+      } else if (has_default) {
+        const auto width = std::min(delta, target_limit);
+        leadlag_default.CopyCell(result, i, width);
+        i += width;
+        row_idx += width;
+      } else {
+        const auto width = std::min(delta, target_limit);
+        FlatVector::SetNulls(result, i, i + width);
+        i += width;
+        row_idx += width;
+      }
+    } else {
+      if (!delta) {
+        rows[i] = NumericCast<idx_t>(val_idx);
+      } else if (has_default) {
+        leadlag_default.CopyCell(result, i);
+      } else {
+        FlatVector::SetNull(result, i, true);
+      }
+      ++i;
+      ++row_idx;
+    }
+  }
+  if (!can_shift) {
+    cursor.CopyRows(0, rows.data(), count, result);
+  }
+}
+
+//===--------------------------------------------------------------------===//
+// WindowFirstValueExecutor
+//===--------------------------------------------------------------------===//
+struct WindowFirstValueExecutor : public WindowValueExecutor {
+  //! Blocking APIs
+  static void GetData(ExecutionContext& context, DataChunk& eval_chunk,
+                      DataChunk& bounds, Vector& result, idx_t row_idx,
+                      OperatorSinkInput& sink) {
+    // Same as NTH_VALUE(..., 1)
+    GetNthRows<false>(bounds, result, row_idx, sink,
+                      [](idx_t) { return idx_t{1}; });
+  }
+
+  //! Streaming APIs
+  static bool CanStream(ClientContext& client,
+                        const BoundWindowExpression& wexpr, idx_t max_delta) {
+    if (!ArgumentIsStreamable(wexpr)) {
+      return false;
+    }
+    if (wexpr.IgnoreNulls()) {
+      // We can stream first values ignoring NULLs if they are "running totals"
+      return wexpr.WindowStart() == WindowBoundary::UNBOUNDED_PRECEDING &&
+             wexpr.WindowEnd() == WindowBoundary::CURRENT_ROW_ROWS;
+    }
+    // We can stream first values if the frame start is fixed at the partition
+    // start
+    return wexpr.WindowStart() == WindowBoundary::UNBOUNDED_PRECEDING &&
+           (wexpr.WindowEnd() == WindowBoundary::CURRENT_ROW_ROWS ||
+            wexpr.WindowEnd() == WindowBoundary::CURRENT_ROW_RANGE ||
+            wexpr.WindowEnd() == WindowBoundary::CURRENT_ROW_GROUPS ||
+            wexpr.WindowEnd() == WindowBoundary::UNBOUNDED_FOLLOWING);
+  }
+  static void StreamData(ExecutionContext& context, DataChunk& input,
+                         DataChunk& delayed, Vector& result,
+                         WindowExecutorStreamingState& state);
+};
+
+void WindowFirstValueExecutor::StreamData(ExecutionContext& context,
+                                          DataChunk& input, DataChunk& delayed,
+                                          Vector& result,
+                                          WindowExecutorStreamingState& state) {
+  auto& sstate = downCast<WindowValueStreamingState>(state);
+  auto& wexpr = sstate.wexpr;
+  const auto count = input.size();
+
+  // If we are ignoring NULLs and we started with a NULL,
+  // then look for a non-NULL value and update it
+  if (wexpr.IgnoreNulls() && ConstantVector::IsNull(sstate.vec)) {
+    // Find the first non-NULL value
+    auto& arg = sstate.EvalArg(input);
+    UnifiedVectorFormat unified;
+    arg.ToUnifiedFormat(unified);
+    const auto& validity = unified.validity;
+    auto& prev = sstate.vec;
+    if (validity.CannotHaveNull()) {
+      prev.Reference(arg.GetValue(0), count_t(count));
+      result.Reference(prev);
+    } else {
+      auto& sel = sstate.sel;
+      Vector split(wexpr.GetChildren()[0]->GetReturnType());
+      split.SetValue(0, prev.GetValue(0));
+      sel_t s = 0;
+      for (sel_t i = 0; i < count; ++i) {
+        if (!s && validity.RowIsValidUnsafe(unified.sel->get_index(i))) {
+          auto v = arg.GetValue(i);
+          prev.Reference(v, count_t(count));
+          s = 1;
+          split.SetValue(s, v);
+        }
+        sel.set_index(i, s);
+      }
+      result.Slice(split, sel, count);
+    }
+  } else {
+    // Reference constant vector
+    result.Reference(sstate.vec);
+  }
+}
+
+WindowFunction FirstValueFun::GetFunction() {
+  WindowFunction fun(
+    Name, {}, LogicalType::ANY, ExpressionType::WINDOW_FIRST_VALUE,
+    WindowFirstValueExecutor::Bind, WindowFirstValueExecutor::GetBounds,
+    WindowFirstValueExecutor::GetSharing, WindowFirstValueExecutor::GetGlobal,
+    WindowFirstValueExecutor::GetLocal, WindowValueLocalState::Sinker,
+    WindowValueLocalState::Finalizer, WindowFirstValueExecutor::GetData);
+  fun.GetSignature().AddParameter("expr", LogicalTypeId::ANY);
+  fun.SetCanStreamCallback(WindowFirstValueExecutor::CanStream);
+  fun.SetStreamingStateCallback(WindowFirstValueExecutor::GetStreamingState);
+  fun.SetStreamingDataCallback(WindowFirstValueExecutor::StreamData);
+  fun.SetCanExclude(true);
+  return fun;
+}
+
+//===--------------------------------------------------------------------===//
+// WindowLastValueExecutor
+//===--------------------------------------------------------------------===//
+struct WindowLastValueExecutor : public WindowValueExecutor {
+  //! Blocking APIs
+  static void GetData(ExecutionContext& context, DataChunk& eval_chunk,
+                      DataChunk& bounds, Vector& result, idx_t row_idx,
+                      OperatorSinkInput& sink) {
+    GetNthRows<true>(bounds, result, row_idx, sink,
+                     [](idx_t) { return idx_t{1}; });
+  }
+
+  //! Streaming APIs
+  static bool CanStream(ClientContext& client,
+                        const BoundWindowExpression& wexpr, idx_t max_delta) {
+    if (!ArgumentIsStreamable(wexpr)) {
+      return false;
+    }
+    // We can stream last values if they are "running totals"
+    return wexpr.WindowStart() == WindowBoundary::UNBOUNDED_PRECEDING &&
+           wexpr.WindowEnd() == WindowBoundary::CURRENT_ROW_ROWS;
+  }
+  static void StreamData(ExecutionContext& context, DataChunk& input,
+                         DataChunk& delayed, Vector& result,
+                         WindowExecutorStreamingState& state);
+};
+
+void WindowLastValueExecutor::StreamData(ExecutionContext& context,
+                                         DataChunk& input, DataChunk& delayed,
+                                         Vector& result,
+                                         WindowExecutorStreamingState& state) {
+  // Evaluate the argument and copy the values
+  auto& sstate = downCast<WindowValueStreamingState>(state);
+  auto& wexpr = sstate.wexpr;
+  const auto count = input.size();
+  auto& executor = sstate.eval;
+  if (wexpr.IgnoreNulls()) {
+    auto& prev = sstate.vec;
+    auto& arg = sstate.EvalArg(input);
+    UnifiedVectorFormat unified;
+    arg.ToUnifiedFormat(unified);
+    const auto& validity = unified.validity;
+    if (validity.CannotHaveNull()) {
+      VectorOperations::Copy(arg, result, count, 0, 0);
+    } else {
+      // Copy the data as it may be a reference to the argument
+      Vector copy(wexpr.GetChildren()[0]->GetReturnType());
+      VectorOperations::Copy(arg, copy, count, 0, 0);
+      // Overwrite the previous non-NULL value if the first one is NULL
+      if (!validity.RowIsValidUnsafe(unified.sel->get_index(0))) {
+        VectorOperations::Copy(prev, copy, 1, 0, 0);
+      }
+      // Select appropriate the non-NULL values to copy over
+      auto& sel = sstate.sel;
+      sel_t non_null = 0;
+      for (sel_t i = 0; i < count; ++i) {
+        if (validity.RowIsValidUnsafe(unified.sel->get_index(i))) {
+          non_null = i;
+        }
+        sel.set_index(i, non_null);
+      }
+      result.Slice(copy, sel, count);
+    }
+    // Remember the last non-NULL value for the next iteration
+    prev.Reference(result.GetValue(count - 1), count_t(count));
+  } else {
+    executor.ExecuteExpression(input, result);
+  }
+}
+
+WindowFunction LastValueFun::GetFunction() {
+  WindowFunction fun(
+    Name, {}, LogicalType::ANY, ExpressionType::WINDOW_LAST_VALUE,
+    WindowLastValueExecutor::Bind, WindowLastValueExecutor::GetBounds,
+    WindowLastValueExecutor::GetSharing, WindowLastValueExecutor::GetGlobal,
+    WindowLastValueExecutor::GetLocal, WindowValueLocalState::Sinker,
+    WindowValueLocalState::Finalizer, WindowLastValueExecutor::GetData);
+  fun.GetSignature().AddParameter("expr", LogicalTypeId::ANY);
+  fun.SetCanStreamCallback(WindowLastValueExecutor::CanStream);
+  fun.SetStreamingStateCallback(WindowLastValueExecutor::GetStreamingState);
+  fun.SetStreamingDataCallback(WindowLastValueExecutor::StreamData);
+  fun.SetCanExclude(true);
+  return fun;
+}
+
+//===--------------------------------------------------------------------===//
+// WindowNthValueExecutor
+//===--------------------------------------------------------------------===//
+class WindowNthValueStreamingState : public WindowValueStreamingState {
+ public:
+  static bool ComputeNthIndex(ClientContext& client,
+                              const BoundWindowExpression& wexpr,
+                              idx_t& nth_index) {
+    auto& nth_expr = wexpr.GetChildren()[1];
+    if (nth_expr && (nth_expr->HasParameter() || !nth_expr->IsFoldable())) {
+      return false;
+    }
+    Value nth_value;
+    if (!ExpressionExecutor::TryEvaluateFoldable(client, *nth_expr,
+                                                 nth_value) ||
+        nth_value.IsNull()) {
+      return false;
+    }
+    auto bigint_value = nth_value.DefaultTryCastAs(LogicalType::BIGINT);
+    if (!bigint_value) {
+      return false;
+    }
+    // Unlike PG we are currently accepting negative indices and mapping them to
+    // 0. Streaming this will have the same behaviour if we use a 0 index.
+    const auto bigint = bigint_value->GetValue<int64_t>();
+    nth_index = bigint > 0 ? UnsafeNumericCast<idx_t>(bigint) : 0;
+    return true;
+  }
+  WindowNthValueStreamingState(ClientContext& client, DataChunk& input,
+                               const BoundWindowExpression& wexpr)
+    : WindowValueStreamingState(client, input, wexpr) {
+    vec.SetValue(0, Value(wexpr.GetReturnType()));
+    ComputeNthIndex(client, wexpr, nth_index);
+  }
+
+  void StreamData(ExecutionContext& context, DataChunk& input, Vector& result);
+
+  //! The target N
+  idx_t nth_index = DConstants::INVALID_INDEX;
+  //! The current N
+  idx_t nth_count = 0;
+};
+
+struct WindowNthValueExecutor : public WindowValueExecutor {
+  //! Blocking APIs
+  static void GetData(ExecutionContext& context, DataChunk& eval_chunk,
+                      DataChunk& bounds, Vector& result, idx_t row_idx,
+                      OperatorSinkInput& sink);
+
+  //! Streaming APIs
+  static bool CanStream(ClientContext& client,
+                        const BoundWindowExpression& wexpr, idx_t max_delta) {
+    if (!ArgumentIsStreamable(wexpr)) {
+      return false;
+    }
+    // We can only stream Nth Value if N is positive constant.
+    idx_t nth_index;
+    if (!WindowNthValueStreamingState::ComputeNthIndex(client, wexpr,
+                                                       nth_index)) {
+      return false;
+    }
+
+    // We can stream Nth values if they are "running totals"
+    return wexpr.WindowStart() == WindowBoundary::UNBOUNDED_PRECEDING &&
+           wexpr.WindowEnd() == WindowBoundary::CURRENT_ROW_ROWS;
+  }
+  static std::unique_ptr<WindowExecutorStreamingState> GetStreamingState(
+    ClientContext& client, DataChunk& input,
+    const BoundWindowExpression& wexpr) {
+    return std::make_unique<WindowNthValueStreamingState>(client, input, wexpr);
+  }
+  static void StreamData(ExecutionContext& context, DataChunk& input,
+                         DataChunk& delayed, Vector& result,
+                         WindowExecutorStreamingState& state) {
+    downCast<WindowNthValueStreamingState>(state).StreamData(context, input,
+                                                             result);
+  }
+};
+
+void WindowNthValueStreamingState::StreamData(ExecutionContext& context,
+                                              DataChunk& input,
+                                              Vector& result) {
+  // If we haven't reached the chunk with the value yet, reference the current
+  // value
+  const auto count = input.size();
+  if (!wexpr.IgnoreNulls() && nth_count + count < nth_index) {
+    result.Reference(vec);
+    nth_count += count;
+    return;
+  }
+  // If we have found the Nth value already, reference the current value.
+  if (nth_index <= nth_count) {
+    result.Reference(vec);
+    return;
+  }
+
+  auto& arg = EvalArg(input);
+
+  UnifiedVectorFormat unified;
+  arg.ToUnifiedFormat(unified);
+  const auto& validity = unified.validity;
+
+  // Split the result between NULLs and the Nth Value
+  Vector split(wexpr.GetChildren()[0]->GetReturnType(), 2);
+  sel_t s = 0;
+  split.SetValue(s, vec.GetValue(0));
+
+  // If we are ignoring NULLS and there are NULLS, search for a non-NULL value.
+  const bool any_value = wexpr.IgnoreNulls() && !validity.CannotHaveNull();
+  for (idx_t i = 0; i < count; ++i) {
+    if (!any_value || validity.RowIsValidUnsafe(unified.sel->get_index(i))) {
+      ++nth_count;
+      // One-based comparison.
+      if (nth_count == nth_index) {
+        auto v = arg.GetValue(i);
+        vec.Reference(v, count_t(count));
+        s = 1;
+        split.SetValue(s, v);
+      }
+    }
+    sel.set_index(i, s);
+  }
+  result.Slice(split, sel, count);
+}
+
+WindowFunction NthValueFun::GetFunction() {
+  WindowFunction fun(
+    Name, {}, LogicalType::ANY, ExpressionType::WINDOW_NTH_VALUE,
+    WindowNthValueExecutor::Bind, WindowNthValueExecutor::GetBounds,
+    WindowNthValueExecutor::GetSharing, WindowNthValueExecutor::GetGlobal,
+    WindowNthValueExecutor::GetLocal, WindowValueLocalState::Sinker,
+    WindowValueLocalState::Finalizer, WindowNthValueExecutor::GetData);
+  fun.GetSignature()
+    .AddParameter("expr", LogicalTypeId::ANY)
+    .AddParameter("n", LogicalType::BIGINT);
+  fun.SetCanStreamCallback(WindowNthValueExecutor::CanStream);
+  fun.SetStreamingStateCallback(WindowNthValueExecutor::GetStreamingState);
+  fun.SetStreamingDataCallback(WindowNthValueExecutor::StreamData);
+  fun.SetCanExclude(true);
+  return fun;
+}
+
+void WindowNthValueExecutor::GetData(ExecutionContext& context,
+                                     DataChunk& eval_chunk, DataChunk& bounds,
+                                     Vector& result, idx_t row_idx,
+                                     OperatorSinkInput& sink) {
+  const auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
+  WindowInputExpression nth_col(eval_chunk, gvstate.executor.child_idx[1]);
+  GetNthRows<false>(bounds, result, row_idx, sink, [&](idx_t i) -> idx_t {
+    // Returns value evaluated at the row that is the n'th row of the window
+    // frame (counting from 1); returns NULL if there is no such row.
+    if (nth_col.CellIsNull(i)) {
+      return 0;
+    }
+    return std::max<int64_t>(nth_col.GetCell<int64_t>(i), 0);
+  });
+}
+
+//===--------------------------------------------------------------------===//
+// WindowFillExecutor
+//===--------------------------------------------------------------------===//
+struct WindowFillExecutor : public WindowValueExecutor {
+  static std::unique_ptr<FunctionData> Bind(BindWindowFunctionInput& input);
+  static void GetSharing(WindowExecutor& executor,
+                         WindowSharedExpressions& shared);
+
+  static std::unique_ptr<GlobalSinkState> GetGlobal(
+    ClientContext& client, const WindowExecutor& executor,
+    const idx_t payload_count, const ValidityMask& partition_mask,
+    const ValidityMask& order_mask);
+  static std::unique_ptr<LocalSinkState> GetLocal(
+    ExecutionContext& context, const GlobalSinkState& gstate);
+
+  static void GetData(ExecutionContext& context, DataChunk& eval_chunk,
+                      DataChunk& bounds, Vector& result, idx_t row_idx,
+                      OperatorSinkInput& sink);
+};
+
+using FillWide = unsigned __int128;
+
+struct FillSlope {
+  double value = 0;
+  uint64_t numerator = 0;
+  FillWide denominator = 1;
+  bool exact = true;
+};
+
+template<typename T>
+static FillWide ToFillWide(const T value) {
+  if constexpr (std::is_integral_v<T>) {
+    return static_cast<__int128>(value);
+  } else {
+    return static_cast<FillWide>(value.ToUint128());
+  }
+}
+
+template<typename T>
+static T FromFillWide(const FillWide value) {
+  if constexpr (std::is_integral_v<T>) {
+    return static_cast<T>(value);
+  } else {
+    return T::FromUint128(value);
+  }
+}
+
+template<typename T>
+static auto FillDistance(const T lhs, const T rhs) {
+  using Distance =
+    std::conditional_t<std::is_integral_v<T>, uint64_t, FillWide>;
+  return static_cast<Distance>(lhs < rhs ? ToFillWide(rhs) - ToFillWide(lhs)
+                                         : ToFillWide(lhs) - ToFillWide(rhs));
+}
+
+static FillSlope GetFillSlope(const double num, const double den) {
+  FillSlope slope{num / den};
+  const auto is_whole = [](double value) {
+    return std::trunc(value) == value && std::abs(value) < 0x1p64;
+  };
+  if (is_whole(num) && is_whole(den)) {
+    slope.numerator = static_cast<uint64_t>(std::abs(num));
+    slope.denominator = static_cast<uint64_t>(std::abs(den));
+    return slope;
+  }
+  slope.exact = false;
+  const auto magnitude = std::abs(slope.value);
+  if (!(magnitude < 0x1p64)) {
+    slope.numerator = 1;
+    slope.denominator = 0;
+  } else if (magnitude > 0x1p-65) {
+    constexpr int DIGITS = std::numeric_limits<double>::digits;
+    int exponent;
+    const auto mantissa = std::ldexp(std::frexp(magnitude, &exponent), DIGITS);
+    slope.numerator = static_cast<uint64_t>(mantissa)
+                      << std::max(0, exponent - DIGITS);
+    slope.denominator = FillWide(1) << std::max(0, DIGITS - exponent);
+  }
+  return slope;
+}
+
+template<typename T>
+static FillSlope GetFillSlope(const T x, const T x0, const T x1) {
+  if (x0 == x1) {
+    // Duplicate X values, so pick the first.
+    return {};
+  }
+  if constexpr (std::is_floating_point_v<T>) {
+    const double start = x0, end = x1;
+    if (std::isfinite(end - start)) {
+      return GetFillSlope(x - start, end - start);
+    }
+    const auto scale = std::max(std::abs(end), std::abs(start));
+    return GetFillSlope(x / scale - start / scale, end / scale - start / scale);
+  } else {
+    const auto fits = [](const auto distance) {
+      return static_cast<uint64_t>(distance) == distance;
+    };
+    auto part = FillDistance(x, x0), whole = FillDistance(x1, x0);
+    if (!fits(part) || !fits(whole)) {
+      const auto divisor = std::gcd(part, whole);
+      part /= divisor;
+      whole /= divisor;
+    }
+    const auto rounded = static_cast<double>(part);
+    const auto num = (x < x0) == (x1 < x0) ? rounded : -rounded;
+    const auto den = static_cast<double>(whole);
+    if (fits(part) && fits(whole)) {
+      return {num / den, static_cast<uint64_t>(part), whole};
+    }
+    return GetFillSlope(num, den);
+  }
+}
+
+struct FillGap {
+  idx_t row_idx;
+  idx_t count;
+  idx_t prev_valid;
+  idx_t next_valid;
+};
+
+using fill_slope_t = void (*)(WindowCursor& cursor, const FillGap& gap,
+                              FillSlope* slopes);
+
+template<typename T>
+static void FillSlopeFunc(WindowCursor& cursor, const FillGap& gap,
+                          FillSlope* slopes) {
+  const auto x0 = cursor.GetCell<T>(0, gap.prev_valid);
+  const auto x1 = cursor.GetCell<T>(0, gap.next_valid);
+  for (idx_t i = 0; i < gap.count; ++i) {
+    slopes[i] = GetFillSlope<T>(cursor.GetCell<T>(0, gap.row_idx + i), x0, x1);
+  }
+}
+
+static fill_slope_t GetFillSlopeFunction(const LogicalType& type) {
+  return irs::Resolve<NumericTypes>(
+    type.InternalType(), [&]<typename T> { return FillSlopeFunc<T>; });
+}
+
+template<typename T>
+static bool TryFill(const T y0, const T y1, const FillSlope& slope,
+                    const Value& least, const Value& greatest, T& result) {
+  if (y0 == y1) {
+    result = y0;
+    return std::isfinite(slope.value);
+  }
+  constexpr bool IS_NATIVE = std::is_integral_v<T>;
+  const bool falls = y1 < y0;
+  const bool negative = slope.value < 0;
+  const bool beyond = negative || slope.numerator > slope.denominator;
+  if constexpr (IS_NATIVE) {
+    if (!slope.exact && !beyond) {
+      result = InterpolateOperator::Operation<T>(y0, slope.value, y1);
+      return true;
+    }
+    if (slope.denominator == 0) {
+      return false;
+    }
+  }
+  const FillWide delta = FillDistance(y0, y1);
+  FillWide whole;
+  bool has_rest;
+  if (IS_NATIVE || slope.exact) {
+    FillWide left = delta, times = 0;
+    if (static_cast<uint64_t>(delta) != delta) {
+      times = delta / slope.denominator;
+      left = delta - times * slope.denominator;
+      if (__builtin_mul_overflow(times, slope.numerator, &times)) {
+        return false;
+      }
+    }
+    const auto product = left * slope.numerator;
+    whole = product / slope.denominator;
+    const auto rest = product - whole * slope.denominator;
+    has_rest = rest != 0;
+    if (__builtin_add_overflow(whole, times, &whole)) {
+      return false;
+    }
+    if (IS_NATIVE && beyond) {
+      const auto missing = slope.denominator - rest;
+      const bool is_odd = (whole ^ (falls ? delta : 0)) & 1;
+      whole += rest > missing || (rest == missing && is_odd);
+    }
+  } else {
+    const auto offset = static_cast<double>(delta) * std::abs(slope.value);
+    if (!(offset < 0x1p128)) {
+      return false;
+    }
+    whole = static_cast<FillWide>(offset);
+    has_rest = std::trunc(offset) != offset;
+    if (!beyond) {
+      whole = std::min(whole, delta);
+    }
+  }
+  const bool up = falls == negative;
+  const auto start = ToFillWide(y0);
+  if (beyond) {
+    const auto end = ToFillWide((up ? greatest : least).GetValueUnsafe<T>());
+    if (whole > (up ? end - start : start - end)) {
+      return false;
+    }
+  }
+  result = FromFillWide<T>(up ? start + whole : start - whole);
+  if (IS_NATIVE != beyond && has_rest && (up ? result < T(0) : result > T(0))) {
+    result = up ? result + T(1) : result - T(1);
+  }
+  return true;
+}
+
+using fill_interpolate_t = void (*)(Vector& result, idx_t offset,
+                                    WindowCursor& cursor, const FillGap& gap,
+                                    const FillSlope* slopes, const Value& least,
+                                    const Value& greatest);
+
+template<typename T>
+static void FillInterpolateFunc(Vector& result, idx_t offset,
+                                WindowCursor& cursor, const FillGap& gap,
+                                const FillSlope* slopes, const Value& least,
+                                const Value& greatest) {
+  const auto y0 = cursor.GetCell<T>(0, gap.prev_valid);
+  const auto y1 = cursor.GetCell<T>(0, gap.next_valid);
+  const auto filled = FlatVector::GetDataMutable<T>(result) + offset;
+  auto& validity = FlatVector::ValidityMutable(result);
+  for (idx_t i = 0; i < gap.count; ++i) {
+    if constexpr (std::is_floating_point_v<T>) {
+      filled[i] = InterpolateOperator::Operation<T>(y0, slopes[i].value, y1);
+    } else if (!TryFill(y0, y1, slopes[i], least, greatest, filled[i])) {
+      continue;
+    }
+    validity.SetValid(offset + i);
+  }
+}
+
+static fill_interpolate_t GetFillInterpolateFunction(const LogicalType& type) {
+  return irs::Resolve<NumericTypes>(
+    type.InternalType(), [&]<typename T> { return FillInterpolateFunc<T>; });
+}
+
+using fill_value_t = bool (*)(idx_t i, WindowCursor& cursor);
+
+template<typename T>
+static bool FillValueFunction(idx_t row_idx, WindowCursor& cursor) {
+  return !cursor.CellIsNull(0, row_idx) &&
+         Value::IsFinite(cursor.GetCell<T>(0, row_idx));
+}
+
+static fill_value_t GetFillValueFunction(const LogicalType& type) {
+  // Special cases temporal values because they can have infinities
+  if (type.id() == LogicalTypeId::DATE) {
+    return FillValueFunction<date_t>;
+  }
+  if (type.IsTimestamp()) {
+    return FillValueFunction<timestamp_t>;
+  }
+  return irs::Resolve<NumericTypes>(
+    type.InternalType(), [&]<typename T> { return FillValueFunction<T>; });
+}
+
+static bool IsFillType(const LogicalType& type) {
+  return type.IsNumeric() ||
+         (type.IsTemporal() && type.id() != LogicalTypeId::TIME_TZ);
+}
+
+std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
+  BindWindowFunctionInput& input) {
+  FunctionBinder::DropDomain(input.GetClientContext(), input.GetArguments()[0]);
+  WindowValueExecutor::Bind(input);
+
+  const auto& arguments = input.GetArguments();
+
+  // Check FILL arguments support subtraction
+  if (!IsFillType(arguments[0]->GetReturnType())) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("FILL argument must support subtraction"));
+  }
+
+  auto& order_types = input.GetOrderTypes();
+  auto& arg_order_types = input.GetArgumentOrderTypes();
+
+  if (arg_order_types.size() > 1 ||
+      (arg_order_types.empty() && order_types.size() != 1)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WINDOWING_ERROR),
+      ERR_MSG("FILL functions must have only one ORDER BY expression"));
+  }
+
+  LogicalType order_type;
+  if (arg_order_types.empty()) {
+    D_ASSERT(!order_types.empty());
+    order_type = order_types[0];
+  } else {
+    order_type = arg_order_types[0];
+  }
+  if (!IsFillType(order_type)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("FILL ordering must support subtraction"));
+  }
+
+  return nullptr;
+}
+
+void WindowFillExecutor::GetSharing(WindowExecutor& executor,
+                                    WindowSharedExpressions& shared) {
+  const auto& wexpr = executor.wexpr;
+  D_ASSERT(!wexpr.GetChildren().empty());
+
+  auto& child_idx = executor.child_idx;
+  child_idx.emplace_back(
+    shared.RegisterCollection(wexpr.GetChildren()[0], true));
+
+  // If the argument order is prefix of the partition ordering,
+  // then we can just use the partition ordering.
+  auto& arg_orders = wexpr.ArgOrders();
+  auto& arg_order_idx = executor.arg_order_idx;
+  if (BoundWindowExpression::GetSharedOrders(wexpr.OrderBy(), arg_orders) !=
+      arg_orders.size()) {
+    for (const auto& order : wexpr.ArgOrders()) {
+      arg_order_idx.emplace_back(shared.RegisterSink(order.expression));
+    }
+  }
+
+  // We need the sort values for interpolation, so either use the range or the
+  // secondary ordering expression
+  if (arg_order_idx.empty()) {
+    // We use the range ordering, even if it has not been defined
+    if (executor.range_idx == DConstants::INVALID_INDEX) {
+      D_ASSERT(!wexpr.OrderBy().empty());
+      // We don't need the validity mask because we have also requested the
+      // valid range for the ordering.
+      executor.range_idx =
+        shared.RegisterCollection(wexpr.OrderBy()[0].expression, false);
+    }
+    executor.aux_idx.emplace_back(executor.range_idx);
+  } else {
+    // For secondary sorts, we need the entire collection so we can interpolate
+    // using the values
+    D_ASSERT(arg_order_idx.size() == 1);
+    executor.aux_idx.emplace_back(
+      shared.RegisterCollection(wexpr.ArgOrders()[0].expression, false));
+  }
+}
+
+static void WindowFillCopy(WindowCursor& cursor, Vector& result, idx_t count,
+                           idx_t row_idx, column_t col_idx = 0) {
+  for (idx_t target_offset = 0; target_offset < count;) {
+    const auto source_offset = cursor.Seek(row_idx);
+    const auto& source = cursor.chunk.data[col_idx];
+    const auto copied = std::min<idx_t>(cursor.chunk.size() - source_offset,
+                                        count - target_offset);
+    VectorOperations::Copy(source, result, source_offset + copied,
+                           source_offset, target_offset);
+    target_offset += copied;
+    row_idx += copied;
+  }
+}
+
+class WindowFillGlobalState : public WindowLeadLagGlobalState {
+ public:
+  WindowFillGlobalState(ClientContext& client, const WindowExecutor& executor,
+                        const idx_t payload_count,
+                        const ValidityMask& partition_mask,
+                        const ValidityMask& order_mask)
+    : WindowLeadLagGlobalState(client, executor, payload_count, partition_mask,
+                               order_mask),
+      order_idx(executor.aux_idx.empty() ? DConstants::INVALID_INDEX
+                                         : executor.aux_idx[0]) {}
+
+  //! Collection index of the secondary sort values
+  const idx_t order_idx;
+};
+
+class WindowFillLocalState : public WindowLeadLagLocalState {
+ public:
+  WindowFillLocalState(ExecutionContext& context,
+                       const WindowLeadLagGlobalState& gvstate)
+    : WindowLeadLagLocalState(context, gvstate) {}
+
+  static void GetBounds(WindowBoundsSet& required,
+                        const BoundWindowExpression& wexpr) {
+    required.insert(FRAME_BEGIN);
+    required.insert(FRAME_END);
+
+    auto& arg_orders = wexpr.ArgOrders();
+    const auto shared = BoundWindowExpression::GetSharedOrders(
+                          wexpr.OrderBy(), arg_orders) == arg_orders.size();
+    if (wexpr.ArgOrders().empty() || shared) {
+      // FILL uses the validity ranges to quickly eliminate indexes that can't
+      // be interpolated. This only works for non-secondary orderings
+      required.insert(VALID_BEGIN);
+      required.insert(VALID_END);
+    }
+  }
+
+  //! Finish the sinking and prepare to scan
+  static void Finalizer(ExecutionContext& context, CollectionPtr collection,
+                        OperatorSinkInput& sink);
+
+  std::optional<idx_t> FindValue(const FrameBounds& range, const idx_t row_idx,
+                                 const bool behind) const {
+    if (gvstate.arg_order) {
+      return gvstate.arg_order->SelectFrom(range, row_idx, behind ? 1 : -1);
+    }
+    idx_t missing = 1;
+    const auto found = behind
+                         ? WindowBoundariesState::FindNextStart(
+                             *ignore_nulls, row_idx + 1, range.end, missing)
+                         : WindowBoundariesState::FindPrevStart(
+                             *ignore_nulls, range.start, row_idx, missing);
+    return missing ? std::nullopt : std::optional(found);
+  }
+
+  //! Cursor for the secondary sort values
+  std::unique_ptr<WindowCursor> order_cursor;
+  std::vector<FillSlope> slopes;
+};
+
+void WindowFillLocalState::Finalizer(ExecutionContext& context,
+                                     CollectionPtr collection,
+                                     OperatorSinkInput& sink) {
+  WindowLeadLagLocalState::Finalizer(context, collection, sink);
+
+  // Prepare to scan
+  auto& gfstate = downCast<WindowFillGlobalState>(sink.global_state);
+  auto& lfstate = downCast<WindowFillLocalState>(sink.local_state);
+  if (!lfstate.order_cursor && gfstate.order_idx != DConstants::INVALID_INDEX) {
+    lfstate.order_cursor =
+      std::make_unique<WindowCursor>(*collection, gfstate.order_idx);
+  }
+}
+
+WindowFunction FillFun::GetFunction() {
+  WindowFunction fun(
+    Name, {}, LogicalType::ANY, ExpressionType::WINDOW_FILL,
+    WindowFillExecutor::Bind, WindowFillLocalState::GetBounds,
+    WindowFillExecutor::GetSharing, WindowFillExecutor::GetGlobal,
+    WindowFillExecutor::GetLocal, WindowFillLocalState::Sinker,
+    WindowFillLocalState::Finalizer, WindowFillExecutor::GetData);
+  fun.GetSignature().AddParameter("expr", LogicalTypeId::ANY);
+
+  //! Never ignore nulls (that's the point!)
+  fun.SetCanIgnoreNulls(false);
+
+  return fun;
+}
+
+std::unique_ptr<GlobalSinkState> WindowFillExecutor::GetGlobal(
+  ClientContext& client, const WindowExecutor& executor,
+  const idx_t payload_count, const ValidityMask& partition_mask,
+  const ValidityMask& order_mask) {
+  return std::make_unique<WindowFillGlobalState>(
+    client, executor, payload_count, partition_mask, order_mask);
+}
+
+std::unique_ptr<LocalSinkState> WindowFillExecutor::GetLocal(
+  ExecutionContext& context, const GlobalSinkState& gstate) {
+  const auto& gfstate = downCast<WindowFillGlobalState>(gstate);
+  return std::make_unique<WindowFillLocalState>(context, gfstate);
+}
+
+void WindowFillExecutor::GetData(ExecutionContext& context,
+                                 DataChunk& eval_chunk, DataChunk& bounds,
+                                 Vector& result, idx_t row_idx,
+                                 OperatorSinkInput& sink) {
+  auto& lfstate = downCast<WindowFillLocalState>(sink.local_state);
+  const auto count = bounds.size();
+  auto& cursor = *lfstate.cursor;
+  auto& order_cursor = *lfstate.order_cursor;
+
+  // Assume the best and just batch copy all the values
+  WindowFillCopy(cursor, result, count, row_idx, 0);
+
+  // If all are valid, we are done
+  auto validity = result.Validity();
+  if (!validity.CanHaveNull()) {
+    return;
+  }
+
+  // Missing values - linear interpolation
+  auto& gfstate = downCast<WindowFillGlobalState>(sink.global_state);
+  const bool arg_order = gfstate.arg_order != nullptr;
+  const auto range_begin = FlatVector::GetData<const idx_t>(
+    bounds.data[arg_order ? PARTITION_BEGIN : VALID_BEGIN]);
+  const auto range_end = FlatVector::GetData<const idx_t>(
+    bounds.data[arg_order ? PARTITION_END : VALID_END]);
+
+  const auto& wexpr = gfstate.executor.wexpr;
+  const auto& fill_type = wexpr.GetChildren()[0]->GetReturnType();
+  const auto& order_type = (arg_order ? wexpr.ArgOrders() : wexpr.OrderBy())[0]
+                             .expression->GetReturnType();
+  const auto interpolate_func = GetFillInterpolateFunction(fill_type);
+  const auto value_func = GetFillValueFunction(fill_type);
+  const auto slope_func = GetFillSlopeFunction(order_type);
+  const auto order_value_func = GetFillValueFunction(order_type);
+  const auto least = Value::MinimumValue(fill_type);
+  const auto greatest = Value::MaximumValue(fill_type);
+
+  const auto find = [&](const FrameBounds& range, idx_t row,
+                        const bool behind) -> std::optional<idx_t> {
+    while (const auto found = lfstate.FindValue(range, row, behind)) {
+      row = *found;
+      if (!order_value_func(row, order_cursor)) {
+        break;
+      }
+      if (value_func(row, cursor)) {
+        return row;
+      }
+    }
+    return std::nullopt;
+  };
+
+  auto& slopes = lfstate.slopes;
+  std::optional<idx_t> prev, next;
+  for (idx_t i = 0; i < count;) {
+    // If we are outside the validity range of the sort column, we can't fix
+    // this value.
+    const FrameBounds range(range_begin[i], range_end[i]);
+    const auto is_missing = [&](const idx_t offset) {
+      const auto row = row_idx + offset;
+      return !validity.IsValid(offset) && range.start <= row &&
+             row < range.end && order_value_func(row, order_cursor);
+    };
+    if (!is_missing(i)) {
+      ++i;
+      continue;
+    }
+    const auto offset = i++;
+    while (!arg_order && i < count && is_missing(i)) {
+      ++i;
+    }
+
+    const auto row = row_idx + offset;
+    const bool follows_gap =
+      !arg_order && next && *next + 1 == row && range.start <= *next;
+    prev = follows_gap ? next : find(range, row, false);
+    next = find(range, row, true);
+    if (prev && !next) {
+      if (const auto earlier = find(range, *prev, false)) {
+        next = prev;
+        prev = earlier;
+      }
+    } else if (next && !prev) {
+      prev = next;
+      next = find(range, *prev, true);
+    }
+    if (!prev) {
+      continue;
+    }
+
+    // If we only have one value, then just copy it
+    if (!next) {
+      for (auto j = offset; j < i; ++j) {
+        cursor.CopyCell(0, *prev, result, j);
+      }
+      continue;
+    }
+
+    // Two values, so interpolate
+    // y = y0 + (y1 - y0) / (x1 - x0) * (x - x0)
+    const FillGap gap{row, i - offset, *prev, *next};
+    slopes.resize(std::max<idx_t>(slopes.size(), gap.count));
+    slope_func(order_cursor, gap, slopes.data());
+    interpolate_func(result, offset, cursor, gap, slopes.data(), least,
+                     greatest);
+  }
+}
+
+}  // namespace duckdb

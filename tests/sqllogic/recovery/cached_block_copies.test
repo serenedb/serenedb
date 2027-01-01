@@ -1,0 +1,223 @@
+# An evicted block of a file on an object store leaves a copy in the temporary directory when one can be written, and goes without one otherwise.
+
+control substitution on
+
+statement ok
+COPY (SELECT i AS id, concat_ws(' ', md5(i::VARCHAR), md5((i + 1000000)::VARCHAR)) AS body FROM range(1000000) t(i)) TO '${__TEST_DIR__}/copies.parquet' (FORMAT parquet);
+
+system async ok
+cd '$__TEST_DIR__' && python3 - <<'PY'
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from os import environ
+from pathlib import Path
+from time import monotonic
+data = Path("copies.parquet").read_bytes()
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def _head(self, code, length, extra=()):
+        self.send_response(code)
+        self.send_header("Content-Length", str(length))
+        self.send_header("ETag", '"copies-v1"')
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Last-Modified", "Mon, 01 Jan 2024 00:00:00 GMT")
+        for key, value in extra:
+            self.send_header(key, value)
+        self.end_headers()
+    def do_HEAD(self):
+        self._head(200, len(data))
+    def do_GET(self):
+        ranged = self.headers.get("Range")
+        with Path("copies.gets").open("a") as log:
+            print(ranged, file=log)
+        if ranged:
+            first, last = ranged.split("=")[1].split("-")
+            first = int(first)
+            last = min(int(last) if last else len(data) - 1, len(data) - 1)
+            body = data[first:last + 1]
+            self._head(206, len(body), [("Content-Range", f"bytes {first}-{last}/{len(data)}")])
+        else:
+            body = data
+            self._head(200, len(body))
+        self.wfile.write(body)
+    def log_message(self, *args):
+        pass
+Path("copies.gets").touch()
+with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    url = Path("copies.url")
+    url.write_text(f"http://127.0.0.1:{server.server_port}/copies.parquet")
+    server.timeout = 0.1
+    deadline = monotonic() + 120 * float(environ["SDB_SLOWDOWN"])
+    while url.exists() and monotonic() < deadline:
+        server.handle_request()
+PY
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/copies.url'
+
+statement ok
+SET VARIABLE url = (SELECT content FROM read_text('${__TEST_DIR__}/copies.url'));
+
+statement ok
+SET VARIABLE copies = current_setting('temp_directory') || '/external_file_cache';
+
+statement ok
+COPY (SELECT current_setting('temp_directory')) TO '${__TEST_DIR__}/copies.temp' (FORMAT csv, HEADER false);
+
+# a file in the place of their directory: no copy can be written
+system ok
+temp=$(cat '$__TEST_DIR__/copies.temp') && mkdir -p "$temp" && touch "$temp/external_file_cache"
+
+query
+SELECT sum(length(body)) FROM read_parquet(getvariable('url'));
+----
+sum
+65000000
+
+statement ok
+SET GLOBAL memory_limit = '16MiB';
+
+statement ok
+RESET GLOBAL memory_limit;
+
+query
+SELECT count(*) FILTER (WHERE spilled) AS spilled, count(*) < 284 AS evicted FROM sdb_external_file_cache() WHERE path LIKE 'http%';
+----
+spilled	evicted
+0	t
+
+query
+SELECT sum(length(body)) FROM read_parquet(getvariable('url'));
+----
+sum
+65000000
+
+# a reader fetches a block while its copy is about to fail
+system ok
+wc -l < '$__TEST_DIR__/copies.gets' > '$__TEST_DIR__/copies.before'
+
+statement ok
+SET GLOBAL sdb_faults = 'block_unload_before_temporary_write';
+
+connection evictor
+statement async error
+SET GLOBAL memory_limit = '1KiB';
+----
+<REGEX>:.*[Mm]emory.*
+
+
+statement ok retry 40 backoff 250ms
+SET GLOBAL sdb_faults = '-block_unload_before_temporary_write:parked';
+
+connection reader
+statement ok
+SET VARIABLE url = (SELECT content FROM read_text('${__TEST_DIR__}/copies.url'));
+
+connection reader
+query async
+SELECT sum(length(body)) FROM read_parquet(getvariable('url'));
+----
+sum
+65000000
+
+system ok retry 40 backoff 250ms
+test $(wc -l < '$__TEST_DIR__/copies.gets') -gt $(cat '$__TEST_DIR__/copies.before')
+
+statement ok
+SET GLOBAL sdb_faults = 'block_unload_before_temporary_write:release';
+
+connection evictor
+statement ok
+SELECT 1;
+
+connection reader
+statement ok
+SELECT 1;
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+statement ok
+RESET GLOBAL memory_limit;
+
+# copies can be written again
+system ok
+rm "$(cat '$__TEST_DIR__/copies.temp')/external_file_cache"
+
+query
+SELECT sum(length(body)) FROM read_parquet(getvariable('url'));
+----
+sum
+65000000
+
+statement ok
+SET GLOBAL memory_limit = '16MiB';
+
+statement ok
+RESET GLOBAL memory_limit;
+
+query
+SELECT count(*) > 8 AS copies, count(*) = (SELECT count(*) FROM sdb_external_file_cache() WHERE spilled) AS listed FROM glob(getvariable('copies') || '/*');
+----
+copies	listed
+t	t
+
+statement ok
+SET GLOBAL max_temp_directory_size = '1MiB';
+
+query
+SELECT count(*) BETWEEN 1 AND 8 AS copies, count(*) = (SELECT count(*) FROM sdb_external_file_cache() WHERE spilled) AS listed FROM glob(getvariable('copies') || '/*');
+----
+copies	listed
+t	t
+
+statement ok
+RESET GLOBAL max_temp_directory_size;
+
+# a copy fails, and its file can't be removed either
+query
+SELECT sum(length(body)) FROM read_parquet(getvariable('url'));
+----
+sum
+65000000
+
+statement ok
+SET GLOBAL sdb_faults = 'local_file_system_disabled';
+
+statement ok
+SET GLOBAL memory_limit = '16MiB';
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+statement ok
+RESET GLOBAL memory_limit;
+
+query
+SELECT sum(length(body)) FROM read_parquet(getvariable('url'));
+----
+sum
+65000000
+
+# and can't again, beside copies that are there
+system ok
+temp=$(cat '$__TEST_DIR__/copies.temp') && mv "$temp/external_file_cache" "$temp/moved" && touch "$temp/external_file_cache"
+
+statement error
+SET GLOBAL memory_limit = '1KiB';
+----
+<REGEX>:.*[Mm]emory.*
+
+
+statement ok
+RESET GLOBAL memory_limit;
+
+query
+SELECT sum(length(body)) FROM read_parquet(getvariable('url'));
+----
+sum
+65000000
+
+system ok
+rm -f '$__TEST_DIR__/copies.url'
+
+wait

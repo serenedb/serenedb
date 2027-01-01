@@ -3,26 +3,26 @@
 
 Emits checked-in headers, one table per property:
 
-  iresearch/analysis/text/words/tables.hpp
+  third_party/icu-cmake/iresearch/utils/icu/segment/word_tables.hpp
     WbProp enum (19 classes), Extended_Pictographic flag, and a shift-8
     two-level lookup table (kWbStage1 u16 block ids over cp>>8, kWbStage2
     deduplicated 256-byte blocks). WbLookup(cp) is two dependent loads.
 
-  iresearch/utils/utf8_case_tables.hpp
+  third_party/icu-cmake/iresearch/utils/icu/utf8_case_tables.hpp
     Sorted {cp, to} pairs for simple (1:1, context-free) lower/upper case
     mappings from UnicodeData.txt fields 13/12, plus the generator-verified
     kSimpleCaseMaxUtf8Growth bound (UTF-8 byte growth per mapped codepoint).
 
-  iresearch/utils/utf8_character_tables.hpp
+  third_party/icu-cmake/iresearch/utils/icu/utf8_character_tables.hpp
     White_Space code points and the General_Category of every code point.
 
-  iresearch/utils/utf8_grapheme_tables.hpp
+  third_party/icu-cmake/iresearch/utils/icu/utf8_grapheme_tables.hpp
     The UAX#29 grapheme cluster class of every code point (Grapheme_Cluster_
     Break refined by Extended_Pictographic and Indic_Conjunct_Break), its
     render width (East_Asian_Width and General_Category), and the UTF-8 lead
     bytes of the code points the fast path cannot pass over.
 
-  iresearch/analysis/text/segment/sentence_tables.hpp
+  third_party/icu-cmake/iresearch/utils/icu/segment/sentence_tables.hpp
     The UAX#29 Sentence_Break property of every code point and the UTF-8
     lead bytes of the code points that can end a sentence.
 
@@ -33,8 +33,8 @@ Inputs are UCD data files (not vendored; fetch or point at a checkout):
   emoji/emoji-data.txt
 
 Usage:
-  python3 scripts/generate_unicode_tables.py --ucd-dir <dir> [--repo-root <dir>]
-  python3 scripts/generate_unicode_tables.py --download [--repo-root <dir>]
+  python3 scripts/generate_unicode_tables.py --ucd-dir <dir>
+  python3 scripts/generate_unicode_tables.py --download
 
 The class/DFA design is derived from turbopuffer/alyze (MIT) and the table
 compression recipe follows StringZilla's utf8_wordbreaks generator (Apache-2.0);
@@ -47,6 +47,9 @@ import re
 import sys
 import urllib.request
 
+import generated_from
+
+ROOT = generated_from.ROOT
 UCD_VERSION_FALLBACK = "17.0.0"
 UCD_BASE = "https://www.unicode.org/Public/{v}/ucd"
 
@@ -333,8 +336,8 @@ def table_header(namespace, ucd_version):
         f"{ucd_version}. DO NOT EDIT.\n",
         "#include <absl/base/optimization.h>\n",
         "#include <array>\n#include <cstddef>\n#include <cstdint>\n",
-        '#include "iresearch/utils/assert.hpp"\n'
-        '#include "iresearch/utils/shared.hpp"\n',
+        '#include "iresearch/utils/debug/assert.hpp"\n'
+        '#include "iresearch/utils/compiler.hpp"\n',
         f"namespace {namespace} {{\n",
     ]
 
@@ -511,8 +514,8 @@ def emit_word_break_tables(path, stage1, stage2, ucd_version):
     out.append(provenance(ucd_version))
     out.append("#include <absl/base/optimization.h>\n")
     out.append("#include <array>\n#include <cstdint>\n")
-    out.append('#include "iresearch/utils/assert.hpp"\n'
-               '#include "iresearch/utils/shared.hpp"\n')
+    out.append('#include "iresearch/utils/debug/assert.hpp"\n'
+               '#include "iresearch/utils/compiler.hpp"\n')
     out.append("namespace irs::analysis::words {\n")
     out.append(f"enum WbProp : uint8_t {{\n{enum_body}\n}};\n")
     out.append(f"inline constexpr uint8_t kWbPropMask = 0x1F;\n"
@@ -550,7 +553,7 @@ def emit_case_tables(path, lower, upper, growth, ucd_version):
     out.append(provenance(ucd_version))
     out.append("#include <absl/base/optimization.h>\n")
     out.append("#include <array>\n#include <cstdint>\n")
-    out.append('#include "iresearch/utils/shared.hpp"\n')
+    out.append('#include "iresearch/utils/compiler.hpp"\n')
     out.append("namespace irs::utf8_utils {\n")
     out.append(
         "struct CaseMap {\n"
@@ -602,59 +605,55 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ucd-dir")
     parser.add_argument("--download", action="store_true")
-    parser.add_argument(
-        "--repo-root",
-        default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     args = parser.parse_args()
 
     if not args.ucd_dir and not args.download:
         parser.error("pass --ucd-dir or --download")
     ucd_dir = args.ucd_dir or download_ucd(
-        os.path.join(args.repo_root, "build", "ucd"))
+        os.path.join(ROOT, "build", "ucd"))
 
     ucd_version = parse_ucd_version(
         os.path.join(ucd_dir, "WordBreakProperty.txt"))
-    utils_dir = os.path.join(args.repo_root, "iresearch", "utils")
+    tables_dir = os.path.join(ROOT, "third_party", "icu-cmake", "iresearch",
+                              "utils", "icu")
+    segment_dir = os.path.join(tables_dir, "segment")
+    os.makedirs(segment_dir, exist_ok=True)
 
     props = build_wb_props(ucd_dir)
     stage1, stage2 = dedup_blocks(props)
-    words_dir = os.path.join(args.repo_root, "iresearch", "analysis", "text",
-                             "words")
-    os.makedirs(words_dir, exist_ok=True)
     wb_bytes = emit_word_break_tables(
-        os.path.join(words_dir, "tables.hpp"), stage1, stage2, ucd_version)
-    print(f"words/tables.hpp: stage1 {len(stage1)} x u16 + "
+        os.path.join(segment_dir, "word_tables.hpp"), stage1, stage2,
+        ucd_version)
+    print(f"segment/word_tables.hpp: stage1 {len(stage1)} x u16 + "
           f"stage2 {len(stage2)} blocks = {wb_bytes} bytes total")
 
     lower, upper = parse_simple_case(ucd_dir)
     growth = max_growth(lower, upper)
     assert growth <= 1, f"unexpected UTF-8 case growth {growth}"
     emit_case_tables(
-        os.path.join(utils_dir, "utf8_case_tables.hpp"), lower, upper, growth,
+        os.path.join(tables_dir, "utf8_case_tables.hpp"), lower, upper, growth,
         ucd_version)
     print(f"utf8_case_tables.hpp: lower {len(lower)} + upper {len(upper)} "
           f"entries, max utf8 growth {growth}")
 
     categories, category_names = build_general_category(ucd_dir)
     size = emit_character_tables(
-        os.path.join(utils_dir, "utf8_character_tables.hpp"), categories,
+        os.path.join(tables_dir, "utf8_character_tables.hpp"), categories,
         build_white_space(ucd_dir), ucd_version)
     print(f"utf8_character_tables.hpp: {size} bytes")
 
     props, simple = build_grapheme_props(ucd_dir, category_names)
     size = emit_grapheme_tables(
-        os.path.join(utils_dir, "utf8_grapheme_tables.hpp"), props, simple,
+        os.path.join(tables_dir, "utf8_grapheme_tables.hpp"), props, simple,
         ucd_version)
     print(f"utf8_grapheme_tables.hpp: {size} bytes")
 
     props, ends = build_sentence_props(ucd_dir)
-    segment_dir = os.path.join(args.repo_root, "iresearch", "analysis", "text",
-                               "segment")
-    os.makedirs(segment_dir, exist_ok=True)
     size = emit_sentence_tables(
         os.path.join(segment_dir, "sentence_tables.hpp"), props, ends,
         ucd_version)
     print(f"segment/sentence_tables.hpp: {size} bytes")
+    generated_from.record(__file__)
 
 
 if __name__ == "__main__":

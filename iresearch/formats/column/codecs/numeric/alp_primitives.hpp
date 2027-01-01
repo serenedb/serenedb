@@ -25,16 +25,16 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/numeric_utils.hpp>
-#include <iresearch/common/typedefs.hpp>
-#include <iresearch/common/vector_size.hpp>
-#include <iresearch/storage/storage_info.hpp>
 #include <type_traits>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/io/buffer/block_size.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/vector/size.hpp"
 
 namespace irs::codecs {
 
@@ -75,7 +75,7 @@ inline constexpr uint32_t kWordReach = sizeof(uint64_t) - 1;
 inline constexpr uint32_t kRowGroupSamples = 8;
 inline constexpr uint16_t kSamplesPerVector = 32;
 inline constexpr uint32_t kRowGroupSamplesJump =
-  (DEFAULT_ROW_GROUP_SIZE / kRowGroupSamples) / STANDARD_VECTOR_SIZE;
+  (duckdb::DEFAULT_ROW_GROUP_SIZE / kRowGroupSamples) / STANDARD_VECTOR_SIZE;
 inline constexpr double kCompactBlockThreshold = 0.80;
 
 template<typename T>

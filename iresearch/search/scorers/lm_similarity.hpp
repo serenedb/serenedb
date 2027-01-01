@@ -29,16 +29,15 @@
 #include <cstring>
 #include <limits>
 #include <span>
-#include <utility>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/search/detail/collectors.hpp"
-#include "iresearch/search/detail/stats_arena.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/scorers/freq_score.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/score_inputs.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/search/scorers/stats_arena.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs {
 
@@ -60,8 +59,6 @@ struct ShareStats {
   score_t share;
   uint32_t terms;
 };
-
-using LMStats = ShareStats;
 
 inline std::span<const score_t> SharesOf(const ShareStats& stats) noexcept {
   return {stats.shares ? stats.shares : &stats.share, stats.terms};
@@ -86,6 +83,19 @@ inline void CollectShare(ShareStats& stats, const FieldCollector* field,
   stats.shares[stats.terms++] = share;
 }
 
+template<typename Impl>
+class ShareScorer : public ScorerBase<Impl, ShareStats> {
+ public:
+  void collect(byte_type* stats, const FieldCollector* field,
+               const TermCollector* term, StatsArena& arena) const final {
+    CollectShare(*this->stats_cast(stats), field, term, arena);
+  }
+
+  IndexFeatures GetIndexFeatures() const noexcept final {
+    return IndexFeatures::Freq | IndexFeatures::Norm;
+  }
+};
+
 double LogOfProductInChunks(size_t n,
                             absl::FunctionRef<double(size_t)> factor) noexcept;
 
@@ -100,42 +110,6 @@ IRS_FORCE_INLINE double LogOfProduct(size_t n, Factor factor) noexcept {
     return std::log(product);
   }
   return LogOfProductInChunks(n, factor);
-}
-
-template<bool HasScale, typename Formula>
-struct FreqScore : public ScoreOperatorOf<FreqScore<HasScale, Formula>> {
-  FreqScore(Formula formula, const FreqBlockAttr* freq, const uint32_t* norm,
-            const score_t* scale) noexcept
-    : freq{freq}, norm{norm}, scale{scale}, formula{std::move(formula)} {}
-
-  template<ScoreMergeType MergeType = ScoreMergeType::Noop>
-  IRS_FORCE_INLINE void ScoreImpl(score_t* res,
-                                  scores_size_t n) const noexcept {
-    if constexpr (requires {
-                    formula.template ScoreBlock<MergeType, HasScale>(
-                      res, n, freq->value, norm, TryGetValue(scale));
-                  }) {
-      formula.template ScoreBlock<MergeType, HasScale>(
-        res, n, freq->value, norm, TryGetValue(scale));
-    } else {
-      ScoreFreqs<MergeType, HasScale>(res, n, freq->value, norm,
-                                      TryGetValue(scale), formula);
-    }
-  }
-
-  const FreqBlockAttr* freq;
-  const uint32_t* norm;
-  [[no_unique_address]] utils::Need<HasScale, const score_t*> scale;
-  Formula formula;
-};
-
-template<typename Formula>
-ScoreFunction MakeFreqScore(Formula formula, const FreqBlockAttr* freq,
-                            const uint32_t* norm, const score_t* scale) {
-  return Resolve(scale != nullptr, [&]<bool HasScale>() {
-    return ScoreFunction::Make<FreqScore<HasScale, Formula>>(std::move(formula),
-                                                             freq, norm, scale);
-  });
 }
 
 template<typename MakeTerm, typename MakeTerms>

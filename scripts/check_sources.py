@@ -14,6 +14,7 @@ import check_api_keys
 import check_banned_calls
 import check_disclaimer
 import check_file_names
+import check_library_includes
 import check_llm_symbols
 import check_no_anon_namespace_in_headers
 import check_no_raw_throw
@@ -40,8 +41,9 @@ CHECKS = (
     ("check-disclaimer", CPP, check_disclaimer.check),
     ("check-banned-calls", r"^(server|iresearch)/.*" + CPP, check_banned_calls.check),
     ("check-server-file-checks", r"^(server|iresearch)/.*" + CPP, check_server_file_checks.check),
+    ("check-library-includes", r"^(tests/)?iresearch/.*" + CPP, check_library_includes.check),
     ("check-no-anon-namespace-in-headers", r"\.(hpp|hh|h)$", check_no_anon_namespace_in_headers.check),
-    ("check-no-raw-throw", r"^server/.*" + CPP, check_no_raw_throw.check),
+    ("check-no-raw-throw", r"^(server|iresearch)/.*(" + CPP + r"|\.[ly]$)", check_no_raw_throw.check),
     ("check-snake-case-filenames", CPP, check_file_names.check_snake_case),
     ("check-cpp-extensions", CPP + r"|\.[ch]\+\+$", check_file_names.check_extension),
     ("check-no-tmp-in-sqllogic", SQLLOGIC, check_no_tmp_in_sqllogic.check),

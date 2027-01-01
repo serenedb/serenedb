@@ -35,11 +35,10 @@ i
 9999998
 9999999
 
-mode skip https://github.com/serenedb/serenedb/issues/2105
-
 query rowsort
 SELECT * FROM integers LIMIT 5
 ----
+i
 0
 1
 2
@@ -49,6 +48,7 @@ SELECT * FROM integers LIMIT 5
 query rowsort
 SELECT * FROM integers WHERE i>5978321 OR i=334 LIMIT 5
 ----
+i
 334
 5978322
 5978323
@@ -58,6 +58,7 @@ SELECT * FROM integers WHERE i>5978321 OR i=334 LIMIT 5
 query rowsort
 SELECT * FROM integers WHERE i>5978321 LIMIT 5
 ----
+i
 5978322
 5978323
 5978324
@@ -67,13 +68,12 @@ SELECT * FROM integers WHERE i>5978321 LIMIT 5
 query rowsort
 SELECT * FROM integers WHERE i>8978321 LIMIT 5
 ----
+i
 8978322
 8978323
 8978324
 8978325
 8978326
-
-mode unskip
 
 # IN-clause (semi join)
 query rowsort
@@ -84,6 +84,21 @@ i
 337
 8779793
 948247
+
+query rowsort
+(SELECT * FROM integers WHERE i>1978321 LIMIT 5) UNION ALL (SELECT * FROM integers WHERE i>8978321 LIMIT 5)
+----
+i
+1978322
+1978323
+1978324
+1978325
+1978326
+8978322
+8978323
+8978324
+8978325
+8978326
 
 statement ok
 DROP TABLE integers

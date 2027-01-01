@@ -74,6 +74,13 @@ SELECT 'a' GLOB '[0-9]'
 ----
 f
 
+# trailing hyphen in a bracket is a literal character
+skipif duckdb
+query
+SELECT 'a' GLOB '[a-]', '-' GLOB '[a-]', 'b' GLOB '[a-]'
+----
+t	t	f
+
 # multiple brackets in a row
 query
 SELECT '012' GLOB '[0-9][0-9][0-9]'

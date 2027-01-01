@@ -1,0 +1,57 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/planner/expression/reference.hpp"
+
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+
+namespace duckdb {
+
+BoundReferenceExpression::BoundReferenceExpression(Identifier alias,
+                                                   LogicalType type,
+                                                   idx_t index)
+  : Expression(ExpressionType::BOUND_REF, ExpressionClass::BOUND_REF,
+               std::move(type)),
+    index(index) {
+  this->alias = std::move(alias);
+}
+BoundReferenceExpression::BoundReferenceExpression(LogicalType type,
+                                                   storage_t index)
+  : BoundReferenceExpression(Identifier(), std::move(type), index) {}
+
+std::string BoundReferenceExpression::ToString() const {
+  if (!alias.empty()) {
+    return alias.GetIdentifierName();
+  }
+  return absl::StrCat("#", index);
+}
+
+bool BoundReferenceExpression::Equals(const BaseExpression& other_p) const {
+  if (!Expression::Equals(other_p)) {
+    return false;
+  }
+  auto& other = downCast<BoundReferenceExpression>(other_p);
+  return other.index == index;
+}
+
+void BoundReferenceExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(index);
+}
+
+std::unique_ptr<Expression> BoundReferenceExpression::Copy() const {
+  return std::make_unique<BoundReferenceExpression>(alias, return_type, index);
+}
+
+}  // namespace duckdb

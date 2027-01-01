@@ -213,11 +213,9 @@ class SharedMap final {
     Own(node.children[left]);
     auto& to = *node.children[left];
     const auto& from = *node.children[left + 1];
-    to.entries.insert(to.entries.end(), from.entries.begin(),
-                      from.entries.end());
-    to.keys.insert(to.keys.end(), from.keys.begin(), from.keys.end());
-    to.children.insert(to.children.end(), from.children.begin(),
-                       from.children.end());
+    to.entries.append_range(from.entries);
+    to.keys.append_range(from.keys);
+    to.children.append_range(from.children);
     node.keys.erase(node.keys.begin() + left + 1);
     node.children.erase(node.children.begin() + left + 1);
   }

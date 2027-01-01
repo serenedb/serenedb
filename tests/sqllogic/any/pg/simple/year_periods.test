@@ -1,0 +1,365 @@
+control sortmode rowsort
+
+statement ok
+SET TimeZone = 'UTC';
+
+
+statement ok
+CREATE TABLE year_ends (d date);
+
+
+statement ok
+INSERT INTO year_ends VALUES
+    ('2020-08-11 BC'), ('1001-12-31 BC'), ('1000-01-01 BC'), ('0101-12-31 BC'), ('0100-01-01 BC'), ('0012-12-31 BC'),
+    ('0011-01-01 BC'), ('0002-12-31 BC'), ('0001-01-01 BC'), ('0001-12-31 BC'), ('0001-01-01'), ('0009-12-31'),
+    ('0010-01-01'), ('0100-12-31'), ('0101-01-01'), ('1000-12-31'), ('1001-01-01'), ('1899-12-31'), ('1900-01-01'),
+    ('1900-12-31'), ('1901-01-01'), ('2000-12-31'), ('2001-01-01'), ('2100-12-31'), ('2101-01-01'), ('2299-12-31'),
+    ('2300-12-31'), ('2301-01-01'), (NULL);
+
+
+query
+SELECT d, extract(year FROM d) AS year, extract(isoyear FROM d) AS isoyear, extract(decade FROM d) AS decade, extract(century FROM d) AS century, extract(millennium FROM d) AS millennium, extract(quarter FROM d) AS quarter, extract(week FROM d) AS week FROM year_ends;
+----
+d	year	isoyear	decade	century	millennium	quarter	week
+0001-01-01	1	1	0	1	1	1	1
+0001-01-01 BC	-1	-2	0	-1	-1	1	52
+0001-12-31 BC	-1	-1	0	-1	-1	4	52
+0002-12-31 BC	-2	-2	-1	-1	-1	4	52
+0009-12-31	9	9	0	1	1	4	53
+0010-01-01	10	9	1	1	1	1	53
+0011-01-01 BC	-11	-11	-1	-1	-1	1	1
+0012-12-31 BC	-12	-12	-2	-1	-1	4	52
+0100-01-01 BC	-100	-100	-10	-1	-1	1	1
+0100-12-31	100	100	10	1	1	4	52
+0101-01-01	101	100	10	2	1	1	52
+0101-12-31 BC	-101	-100	-10	-2	-1	4	1
+1000-01-01 BC	-1000	-1000	-100	-10	-1	1	1
+1000-12-31	1000	1001	100	10	1	4	1
+1001-01-01	1001	1001	100	11	2	1	1
+1001-12-31 BC	-1001	-1000	-100	-11	-2	4	1
+1899-12-31	1899	1899	189	19	2	4	52
+1900-01-01	1900	1900	190	19	2	1	1
+1900-12-31	1900	1901	190	19	2	4	1
+1901-01-01	1901	1901	190	20	2	1	1
+2000-12-31	2000	2000	200	20	2	4	52
+2001-01-01	2001	2001	200	21	3	1	1
+2020-08-11 BC	-2020	-2020	-202	-21	-3	3	33
+2100-12-31	2100	2100	210	21	3	4	52
+2101-01-01	2101	2100	210	22	3	1	52
+2299-12-31	2299	2299	229	23	3	4	52
+2300-12-31	2300	2301	230	23	3	4	1
+2301-01-01	2301	2301	230	24	3	1	1
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT count(*) AS n FROM year_ends WHERE extract(year FROM d) = extract(year FROM d::timestamp) AND extract(year FROM d) = extract(year FROM d::timestamptz) AND extract(isoyear FROM d) = extract(isoyear FROM d::timestamptz) AND extract(decade FROM d) = extract(decade FROM d::timestamptz);
+----
+n
+28
+
+
+query
+SELECT d, make_date(extract(year FROM d)::int, extract(month FROM d)::int, extract(day FROM d)::int) = d AS made, make_timestamp(extract(year FROM d)::int, extract(month FROM d)::int, extract(day FROM d)::int, 0, 0, 0) = d AS stamped FROM year_ends;
+----
+d	made	stamped
+0001-01-01	t	t
+0001-01-01 BC	t	t
+0001-12-31 BC	t	t
+0002-12-31 BC	t	t
+0009-12-31	t	t
+0010-01-01	t	t
+0011-01-01 BC	t	t
+0012-12-31 BC	t	t
+0100-01-01 BC	t	t
+0100-12-31	t	t
+0101-01-01	t	t
+0101-12-31 BC	t	t
+1000-01-01 BC	t	t
+1000-12-31	t	t
+1001-01-01	t	t
+1001-12-31 BC	t	t
+1899-12-31	t	t
+1900-01-01	t	t
+1900-12-31	t	t
+1901-01-01	t	t
+2000-12-31	t	t
+2001-01-01	t	t
+2020-08-11 BC	t	t
+2100-12-31	t	t
+2101-01-01	t	t
+2299-12-31	t	t
+2300-12-31	t	t
+2301-01-01	t	t
+NULL	NULL	NULL
+
+
+query
+SELECT make_date(-44, 3, 15) AS d, make_timestamp(-44, 3, 15, 12, 0, 0) AS ts, make_timestamptz(-44, 3, 15, 12, 0, 0) AS tstz;
+----
+d	ts	tstz
+0044-03-15 BC	0044-03-15 12:00:00 BC	0044-03-15 12:00:00+00 BC
+
+
+onlyif postgres
+statement error
+SELECT make_date(-44, 2, 30);
+----
+db error: ERROR: date field value out of range: -43-02-30
+
+
+skipif postgres
+statement error
+SELECT make_date(-44, 2, 30);
+----
+db error: ERROR: date field value out of range: -44-02-30
+
+
+statement error
+SELECT make_date(-2147483648, 1, 1);
+----
+db error: ERROR: date field value out of range: -2147483648-01-01
+
+
+statement error
+SELECT make_date(2147483647, 12, 31);
+----
+<slt:ignore>out of range: 2147483647-12-31
+
+
+onlyif postgres
+statement error
+SELECT make_date(0, 3, 15);
+----
+db error: ERROR: date field value out of range: 0-03-15
+
+
+skipif postgres
+query
+SELECT make_date(0, 3, 15) AS d;
+----
+d
+0001-03-15 BC
+
+
+query
+SELECT d, date_trunc('decade', d::timestamp) AS decade, date_trunc('century', d::timestamp) AS century, date_trunc('millennium', d::timestamp) AS millennium FROM year_ends;
+----
+d	decade	century	millennium
+0001-01-01	0001-01-01 00:00:00 BC	0001-01-01 00:00:00	0001-01-01 00:00:00
+0001-01-01 BC	0001-01-01 00:00:00 BC	0100-01-01 00:00:00 BC	1000-01-01 00:00:00 BC
+0001-12-31 BC	0001-01-01 00:00:00 BC	0100-01-01 00:00:00 BC	1000-01-01 00:00:00 BC
+0002-12-31 BC	0011-01-01 00:00:00 BC	0100-01-01 00:00:00 BC	1000-01-01 00:00:00 BC
+0009-12-31	0001-01-01 00:00:00 BC	0001-01-01 00:00:00	0001-01-01 00:00:00
+0010-01-01	0010-01-01 00:00:00	0001-01-01 00:00:00	0001-01-01 00:00:00
+0011-01-01 BC	0011-01-01 00:00:00 BC	0100-01-01 00:00:00 BC	1000-01-01 00:00:00 BC
+0012-12-31 BC	0021-01-01 00:00:00 BC	0100-01-01 00:00:00 BC	1000-01-01 00:00:00 BC
+0100-01-01 BC	0101-01-01 00:00:00 BC	0100-01-01 00:00:00 BC	1000-01-01 00:00:00 BC
+0100-12-31	0100-01-01 00:00:00	0001-01-01 00:00:00	0001-01-01 00:00:00
+0101-01-01	0100-01-01 00:00:00	0101-01-01 00:00:00	0001-01-01 00:00:00
+0101-12-31 BC	0101-01-01 00:00:00 BC	0200-01-01 00:00:00 BC	1000-01-01 00:00:00 BC
+1000-01-01 BC	1001-01-01 00:00:00 BC	1000-01-01 00:00:00 BC	1000-01-01 00:00:00 BC
+1000-12-31	1000-01-01 00:00:00	0901-01-01 00:00:00	0001-01-01 00:00:00
+1001-01-01	1000-01-01 00:00:00	1001-01-01 00:00:00	1001-01-01 00:00:00
+1001-12-31 BC	1001-01-01 00:00:00 BC	1100-01-01 00:00:00 BC	2000-01-01 00:00:00 BC
+1899-12-31	1890-01-01 00:00:00	1801-01-01 00:00:00	1001-01-01 00:00:00
+1900-01-01	1900-01-01 00:00:00	1801-01-01 00:00:00	1001-01-01 00:00:00
+1900-12-31	1900-01-01 00:00:00	1801-01-01 00:00:00	1001-01-01 00:00:00
+1901-01-01	1900-01-01 00:00:00	1901-01-01 00:00:00	1001-01-01 00:00:00
+2000-12-31	2000-01-01 00:00:00	1901-01-01 00:00:00	1001-01-01 00:00:00
+2001-01-01	2000-01-01 00:00:00	2001-01-01 00:00:00	2001-01-01 00:00:00
+2020-08-11 BC	2021-01-01 00:00:00 BC	2100-01-01 00:00:00 BC	3000-01-01 00:00:00 BC
+2100-12-31	2100-01-01 00:00:00	2001-01-01 00:00:00	2001-01-01 00:00:00
+2101-01-01	2100-01-01 00:00:00	2101-01-01 00:00:00	2001-01-01 00:00:00
+2299-12-31	2290-01-01 00:00:00	2201-01-01 00:00:00	2001-01-01 00:00:00
+2300-12-31	2300-01-01 00:00:00	2201-01-01 00:00:00	2001-01-01 00:00:00
+2301-01-01	2300-01-01 00:00:00	2301-01-01 00:00:00	2001-01-01 00:00:00
+NULL	NULL	NULL	NULL
+
+
+query
+SELECT count(*) AS n FROM year_ends WHERE date_trunc('decade', d::timestamp) = date_trunc('decade', d::timestamptz) AND date_trunc('century', d::timestamp) = date_trunc('century', d::timestamptz) AND date_trunc('millennium', d::timestamp) = date_trunc('millennium', d::timestamptz);
+----
+n
+28
+
+
+statement ok
+CREATE TABLE steps AS SELECT ts, ts::timestamptz AS tstz FROM (SELECT generate_series(timestamp '0230-01-01 BC', timestamp '0230-01-01', interval '7 months') AS ts UNION ALL SELECT generate_series(timestamp '1780-01-01', timestamp '2320-01-01', interval '7 months')) AS s;
+
+
+query
+SELECT date_trunc('century', ts) AS century, count(*) AS n, min(ts) AS first, max(ts) AS last FROM steps GROUP BY 1;
+----
+century	n	first	last
+0001-01-01 00:00:00	171	0001-06-01 00:00:00	0100-08-01 00:00:00
+0100-01-01 00:00:00 BC	172	0100-02-01 00:00:00 BC	0001-11-01 00:00:00 BC
+0101-01-01 00:00:00	172	0101-03-01 00:00:00	0200-12-01 00:00:00
+0200-01-01 00:00:00 BC	171	0200-05-01 00:00:00 BC	0101-07-01 00:00:00 BC
+0201-01-01 00:00:00	49	0201-07-01 00:00:00	0229-07-01 00:00:00
+0300-01-01 00:00:00 BC	52	0230-01-01 00:00:00 BC	0201-10-01 00:00:00 BC
+1701-01-01 00:00:00	36	1780-01-01 00:00:00	1800-06-01 00:00:00
+1801-01-01 00:00:00	172	1801-01-01 00:00:00	1900-10-01 00:00:00
+1901-01-01 00:00:00	171	1901-05-01 00:00:00	2000-07-01 00:00:00
+2001-01-01 00:00:00	172	2001-02-01 00:00:00	2100-11-01 00:00:00
+2101-01-01 00:00:00	171	2101-06-01 00:00:00	2200-08-01 00:00:00
+2201-01-01 00:00:00	172	2201-03-01 00:00:00	2300-12-01 00:00:00
+2301-01-01 00:00:00	32	2301-07-01 00:00:00	2319-08-01 00:00:00
+
+
+query
+SELECT date_trunc('century', tstz) AS century, count(*) AS n FROM steps GROUP BY 1;
+----
+century	n
+0001-01-01 00:00:00+00	171
+0100-01-01 00:00:00+00 BC	172
+0101-01-01 00:00:00+00	172
+0200-01-01 00:00:00+00 BC	171
+0201-01-01 00:00:00+00	49
+0300-01-01 00:00:00+00 BC	52
+1701-01-01 00:00:00+00	36
+1801-01-01 00:00:00+00	172
+1901-01-01 00:00:00+00	171
+2001-01-01 00:00:00+00	172
+2101-01-01 00:00:00+00	171
+2201-01-01 00:00:00+00	172
+2301-01-01 00:00:00+00	32
+
+
+query
+SELECT date_trunc('millennium', ts) AS millennium, count(*) AS n FROM steps GROUP BY 1;
+----
+millennium	n
+0001-01-01 00:00:00	392
+1000-01-01 00:00:00 BC	395
+1001-01-01 00:00:00	379
+2001-01-01 00:00:00	547
+
+
+query
+SELECT date_trunc('century', ts) AS century, date_trunc('decade', ts) AS decade, count(*) AS n FROM steps WHERE ts >= '1880-01-01' AND ts < '1920-01-01' GROUP BY 1, 2;
+----
+century	decade	n
+1801-01-01 00:00:00	1880-01-01 00:00:00	17
+1801-01-01 00:00:00	1890-01-01 00:00:00	17
+1801-01-01 00:00:00	1900-01-01 00:00:00	2
+1901-01-01 00:00:00	1900-01-01 00:00:00	15
+1901-01-01 00:00:00	1910-01-01 00:00:00	17
+
+
+query
+SELECT date_trunc('century', date_trunc('decade', ts)) AS century, count(*) AS n FROM steps GROUP BY 1;
+----
+century	n
+0001-01-01 00:00:00	172
+0100-01-01 00:00:00 BC	171
+0101-01-01 00:00:00	171
+0200-01-01 00:00:00 BC	172
+0201-01-01 00:00:00	34
+0300-01-01 00:00:00 BC	67
+1701-01-01 00:00:00	52
+1801-01-01 00:00:00	171
+1901-01-01 00:00:00	172
+2001-01-01 00:00:00	171
+2101-01-01 00:00:00	172
+2201-01-01 00:00:00	171
+2301-01-01 00:00:00	17
+
+
+query
+SELECT count(*) AS n FROM steps WHERE date_trunc('century', ts) = timestamp '1901-01-01';
+----
+n
+171
+
+
+query
+SELECT count(*) AS n FROM steps WHERE date_trunc('century', ts) = timestamp '1900-01-01';
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM steps WHERE date_trunc('century', tstz) >= timestamptz '0100-01-01 BC' AND date_trunc('century', tstz) < timestamptz '1801-01-01';
+----
+n
+600
+
+
+query
+SELECT extract(year FROM ts) AS year, count(*) AS n FROM steps WHERE extract(year FROM ts) BETWEEN -3 AND 2 GROUP BY 1;
+----
+year	n
+-1	2
+-2	2
+-3	1
+1	1
+2	2
+
+
+query
+SELECT extract(decade FROM ts) AS decade, count(*) AS n FROM steps WHERE extract(decade FROM ts) BETWEEN -2 AND 1 GROUP BY 1;
+----
+decade	n
+-1	17
+-2	17
+0	17
+1	17
+
+
+query
+SELECT extract(century FROM ts) AS century, count(*) AS n, count(DISTINCT date_trunc('century', ts)) AS starts FROM steps GROUP BY 1;
+----
+century	n	starts
+-1	172	1
+-2	171	1
+-3	52	1
+1	171	1
+18	36	1
+19	172	1
+2	172	1
+20	171	1
+21	172	1
+22	171	1
+23	172	1
+24	32	1
+3	49	1
+
+
+query
+SELECT count(*) AS n FROM steps WHERE extract(isoyear FROM tstz) = -1 OR extract(year FROM tstz) = -44;
+----
+n
+4
+
+
+query
+SELECT date_trunc('century', interval '250 years') AS a, date_trunc('decade', interval '-25 years') AS b, extract(century FROM interval '-250 years') AS c, extract(year FROM interval '-5 years -3 months') AS d;
+----
+a	b	c	d
+200 years	-20 years	-2	-5
+
+
+statement ok
+RESET TimeZone;
+
+
+query
+SELECT d, date_trunc('century', d::timestamp) AS century FROM (VALUES (date '2400-12-31'), ('2401-01-01'), ('1600-12-31'), ('1601-01-01'), ('0401-12-31 BC'), ('0400-01-01 BC')) t(d);
+----
+d	century
+0400-01-01 BC	0400-01-01 00:00:00 BC
+0401-12-31 BC	0500-01-01 00:00:00 BC
+1600-12-31	1501-01-01 00:00:00
+1601-01-01	1601-01-01 00:00:00
+2400-12-31	2301-01-01 00:00:00
+2401-01-01	2401-01-01 00:00:00
+
+
+statement ok
+DROP TABLE steps;
+
+
+statement ok
+DROP TABLE year_ends;

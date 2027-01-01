@@ -1,5 +1,4 @@
 set(SDB_CODEGEN ${CMAKE_SOURCE_DIR}/scripts/codegen)
-set(SDB_GENERATED ${CMAKE_BINARY_DIR}/iresearch)
 
 function(sdb_codegen script)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "OUTPUT;DEPENDS;ARGS")
@@ -18,118 +17,196 @@ function(sdb_codegen script)
     set(SDB_CODEGEN_OUTPUTS ${SDB_CODEGEN_OUTPUTS} ${arg_OUTPUT} PARENT_SCOPE)
 endfunction()
 
-function(sdb_add_codegen)
-    set(SDB_CODEGEN_OUTPUTS)
-    set(irs ${CMAKE_SOURCE_DIR}/iresearch)
-
-    sdb_codegen(
-        generate_html_template.py
-        OUTPUT ${SDB_GENERATED}/common/tree_renderer/html_template.hpp
-        DEPENDS ${irs}/common/tree_renderer/html_template.html
+function(sdb_grammar tool input output)
+    cmake_path(GET output PARENT_PATH directory)
+    file(MAKE_DIRECTORY ${directory})
+    cmake_path(
+        RELATIVE_PATH output
+        BASE_DIRECTORY ${CMAKE_BINARY_DIR}
+        OUTPUT_VARIABLE relative
     )
-
-    sdb_codegen(
-        generate_metrics.py
-        OUTPUT
-            ${SDB_GENERATED}/main/profiler/metrics.hpp
-            ${SDB_GENERATED}/main/profiler/metrics_manager.gen.inc
-        DEPENDS ${irs}/common/metrics.json
-    )
-
-    set(module_settings ${irs}/icu/settings.json)
-    if(NOT IRESEARCH_BENCH)
-        list(
-            APPEND module_settings
-            ${irs}/clickhouse/settings.json
-            ${irs}/httpfs/azure/settings.json
-            ${irs}/httpfs/settings.json
-            ${irs}/iceberg/settings.json
-            ${irs}/json/settings.json
-            ${irs}/parquet/settings.json
-            ${irs}/postgres/settings.json
-            ${irs}/spatial/settings.json
+    set(outputs ${output})
+    set(options -L)
+    if(tool STREQUAL "BISON")
+        cmake_path(
+            REPLACE_EXTENSION output
+            LAST_ONLY
+            hpp
+            OUTPUT_VARIABLE header
+        )
+        list(APPEND outputs ${header})
+        set(options
+            --header
+            --warnings=deprecated,other,error=conflicts-sr,error=conflicts-rr
+            --file-prefix-map=${CMAKE_SOURCE_DIR}/=
         )
     endif()
+    add_custom_command(
+        OUTPUT ${outputs}
+        COMMAND ${${tool}_EXECUTABLE} ${options} -o ${relative} ${input}
+        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+        DEPENDS ${input}
+        COMMENT "Generating ${relative}"
+        VERBATIM
+    )
+    set(SDB_CODEGEN_OUTPUTS ${SDB_CODEGEN_OUTPUTS} ${outputs} PARENT_SCOPE)
+endfunction()
+
+function(sdb_serialization_codegen target)
+    file(
+        GLOB specs
+        CONFIGURE_DEPENDS
+        ${SDB_CODEGEN}/serialization/${target}/*.json
+    )
+    set(generated ${CMAKE_BINARY_DIR}/${target}/serialization)
+    set(sources)
+    foreach(spec IN LISTS specs)
+        cmake_path(GET spec STEM name)
+        list(APPEND sources ${generated}/${name}.cpp)
+    endforeach()
+    set(included ${ARGN})
+    list(TRANSFORM included PREPEND ${generated}/)
+    sdb_codegen(
+        generate_serialization.py
+        OUTPUT ${sources} ${included}
+        DEPENDS ${specs}
+        ARGS --target ${target}
+    )
+    set(SDB_SERIALIZATION_SOURCES ${sources} PARENT_SCOPE)
+    set(SDB_CODEGEN_OUTPUTS ${SDB_CODEGEN_OUTPUTS} PARENT_SCOPE)
+endfunction()
+
+function(sdb_iresearch_codegen)
+    set(SDB_CODEGEN_OUTPUTS)
+    set(source ${CMAKE_SOURCE_DIR}/iresearch)
+    set(generated ${CMAKE_BINARY_DIR}/iresearch)
+
+    sdb_codegen(
+        generate_storage_versions.py
+        OUTPUT ${generated}/utils/serializer/storage_version.hpp
+        DEPENDS ${source}/utils/serializer/version_map.json
+    )
+    file(GLOB keywords CONFIGURE_DEPENDS ${source}/types/name/keywords/*.list)
+    sdb_codegen(
+        generate_keywords.py
+        OUTPUT ${generated}/types/name/keywords.gen.inc
+        DEPENDS ${keywords}
+    )
+    sdb_codegen(
+        generate_html_entities.py
+        OUTPUT ${generated}/utils/string/html_entities.gen.inc
+    )
+
+    set(settings ${source}/runtime/settings.json)
     sdb_codegen(
         generate_settings.py
         OUTPUT
-            ${SDB_GENERATED}/main/settings.gen.inc
-            ${SDB_GENERATED}/main/config_options.gen.inc
-        DEPENDS ${irs}/common/settings.json ${module_settings}
-        ARGS --settings ${module_settings}
+            ${generated}/runtime/config_options.gen.inc
+            ${generated}/runtime/settings.gen.inc
+        DEPENDS ${settings}
+        ARGS
+            --target iresearch/runtime
+            --settings ${settings}
     )
 
-    set(function_lists)
-    set(function_headers)
-    set(function_jsons)
-    foreach(
-        group_types
-        IN
-        ITEMS
-            "core_functions:scalar;aggregate"
-            "function:scalar;aggregate;window"
+    sdb_serialization_codegen(iresearch)
+
+    find_package(FLEX REQUIRED)
+    find_package(BISON 3.8 REQUIRED)
+    set(parser ${generated}/search/parser)
+    sdb_grammar(FLEX ${source}/search/parser/lucene_lexer.l ${parser}/lucene_lexer.cpp)
+    sdb_grammar(BISON ${source}/search/parser/lucene_parser.y ${parser}/lucene_parser.cpp)
+
+    target_sources(
+        iresearch
+        PRIVATE ${parser}/lucene_lexer.cpp ${parser}/lucene_parser.cpp
     )
-        string(REPLACE ":" ";" group_types "${group_types}")
-        list(POP_FRONT group_types group)
-        list(
-            APPEND function_lists
-            ${SDB_GENERATED}/${group}/function_list.gen.inc
-        )
-        foreach(type IN LISTS group_types)
-            file(
-                GLOB jsons
-                CONFIGURE_DEPENDS
-                ${irs}/${group}/${type}/*/functions.json
-            )
-            list(APPEND function_jsons ${jsons})
-            foreach(json IN LISTS jsons)
-                cmake_path(GET json PARENT_PATH dir)
-                cmake_path(GET dir FILENAME name)
-                list(
-                    APPEND function_headers
-                    ${SDB_GENERATED}/${group}/${type}/${name}_functions.hpp
-                )
-            endforeach()
-        endforeach()
-    endforeach()
+    sdb_unity_sources(
+        iresearch
+        serialization
+        ${SDB_SERIALIZATION_SOURCES}
+    )
+    add_custom_target(iresearch_codegen DEPENDS ${SDB_CODEGEN_OUTPUTS})
+    add_dependencies(iresearch iresearch_codegen)
+endfunction()
+
+function(sdb_server_codegen)
+    set(SDB_CODEGEN_OUTPUTS)
+    set(source ${CMAKE_SOURCE_DIR}/server)
+    set(generated ${CMAKE_BINARY_DIR}/server)
+
+    set(renderer execution/explain/tree_renderer)
     sdb_codegen(
-        generate_functions.py
-        OUTPUT ${function_lists} ${function_headers}
-        DEPENDS ${function_jsons}
+        generate_html_template.py
+        OUTPUT ${generated}/${renderer}/html_template.hpp
+        DEPENDS ${source}/${renderer}/html_template.html
+    )
+    sdb_codegen(
+        generate_metrics.py
+        OUTPUT
+            ${generated}/session/profiler/metrics.gen.inc
+            ${generated}/session/profiler/metrics.hpp
+        DEPENDS ${source}/session/profiler/metrics.json
     )
 
     file(
-        GLOB serialization_jsons
+        GLOB settings
         CONFIGURE_DEPENDS
-        ${irs}/storage/serialization/*.json
+        ${source}/session/settings/specs/*.json
     )
-    set(serialization_sources)
-    foreach(json IN LISTS serialization_jsons)
-        cmake_path(GET json STEM name)
-        list(
-            APPEND serialization_sources
-            ${SDB_GENERATED}/storage/serialization/serialize_${name}.cpp
-        )
-    endforeach()
+    set(library_settings ${CMAKE_SOURCE_DIR}/iresearch/runtime/settings.json)
     sdb_codegen(
-        generate_serialization.py
-        OUTPUT ${serialization_sources}
-        DEPENDS ${serialization_jsons}
-    )
-    set(SDB_STORAGE_SERIALIZATION_SOURCES ${serialization_sources} PARENT_SCOPE)
-
-    sdb_codegen(
-        generate_util.py
-        OUTPUT ${SDB_GENERATED}/common/util/util_parsed_expression.cpp
-        DEPENDS ${irs}/storage/serialization/parsed_expression.json
+        generate_settings.py
+        OUTPUT
+            ${generated}/session/settings/config_options.gen.inc
+            ${generated}/session/settings/settings.gen.inc
+        DEPENDS ${settings} ${library_settings}
+        ARGS
+            --target server/session/settings
+            --settings ${settings}
+            --after ${library_settings}
     )
 
-    set(peg ${irs}/parser/peg)
+    file(
+        GLOB_RECURSE function_specs
+        CONFIGURE_DEPENDS
+        ${source}/function/functions.json
+    )
+    set(function_headers ${function_specs})
+    list(TRANSFORM function_headers REPLACE "^${source}/" "${generated}/")
+    list(TRANSFORM function_headers REPLACE "\\.json$" ".hpp")
+    sdb_codegen(
+        generate_functions.py
+        OUTPUT ${generated}/function/builtin/list.gen.inc ${function_headers}
+        DEPENDS ${function_specs}
+    )
+
+    file(
+        GLOB catalog_sources
+        CONFIGURE_DEPENDS
+        ${source}/catalog/information_schema/*/*.cpp
+        ${source}/catalog/pg_catalog/*/*.cpp
+        ${source}/catalog/sdb/*/*.cpp
+    )
+    sdb_codegen(
+        generate_catalog_registry.py
+        OUTPUT
+            ${generated}/catalog/system/generated/registry.gen.inc
+            ${generated}/catalog/system/generated/table_declarations.gen.inc
+            ${generated}/catalog/system/generated/view_declarations.gen.inc
+        DEPENDS
+            ${CMAKE_SOURCE_DIR}/scripts/pg_catalog/registry.py
+            ${catalog_sources}
+    )
+
+    sdb_serialization_codegen(server children.gen.inc)
+
+    set(peg ${source}/parser/peg)
     file(
         GLOB grammar
         CONFIGURE_DEPENDS
-        ${peg}/grammar/statements/*.gram
-        ${peg}/grammar/keywords/*.list
+        ${CMAKE_SOURCE_DIR}/iresearch/types/name/keywords/*.list
+        ${peg}/grammar/*.gram
     )
     file(
         GLOB parser_scripts
@@ -137,23 +214,49 @@ function(sdb_add_codegen)
         ${SDB_CODEGEN}/parser/*.py
         ${SDB_CODEGEN}/parser/*.yml
     )
-    file(GLOB transforms CONFIGURE_DEPENDS ${peg}/transformer/transform_*.cpp)
+    file(GLOB transforms CONFIGURE_DEPENDS ${peg}/transformer/*.cpp)
     sdb_codegen(
         parser/inline_grammar.py
         OUTPUT
-            ${SDB_GENERATED}/parser/peg/inlined_grammar.hpp
-            ${SDB_GENERATED}/parser/peg/inlined_grammar.gram
+            ${generated}/parser/peg/inlined_grammar.gram
+            ${generated}/parser/peg/inlined_grammar.hpp
         DEPENDS ${grammar}
     )
     sdb_codegen(
         parser/generate_transformer.py
         OUTPUT
-            ${SDB_GENERATED}/parser/peg/transformer/peg_transformer_declarations.gen.inc
-            ${SDB_GENERATED}/parser/peg/transformer/transform_generated.cpp
-            ${SDB_GENERATED}/parser/peg/compiled_grammar_overrides.gen.inc
-            ${SDB_GENERATED}/parser/peg/matcher_factory_packrat.gen.inc
+            ${generated}/parser/peg/compiled_grammar_overrides.gen.inc
+            ${generated}/parser/peg/matcher/factory_packrat.gen.inc
+            ${generated}/parser/peg/transformer/declarations.gen.inc
+            ${generated}/parser/peg/transformer/generated.cpp
         DEPENDS ${grammar} ${parser_scripts} ${transforms}
     )
+
+    set(parquet_types ${CMAKE_BINARY_DIR}/third_party/parquet/parquet_types)
+    sdb_codegen(
+        generate_parquet_types.py
+        OUTPUT ${parquet_types}.cpp ${parquet_types}.h
+        DEPENDS ${CMAKE_SOURCE_DIR}/third_party/parquet/parquet.thrift
+    )
+    target_sources(sereneserver PRIVATE ${parquet_types}.cpp)
+    target_include_directories(
+        sereneserver
+        PUBLIC ${CMAKE_BINARY_DIR}/third_party/parquet
+    )
+
+    set(otel_schema ${CMAKE_SOURCE_DIR}/scripts/otel/schema.py)
+    set(otel_header ${generated}/formats/otlp/schema_sql.hpp)
+    file(MAKE_DIRECTORY ${generated}/formats/otlp)
+    add_custom_command(
+        OUTPUT ${otel_header}
+        COMMAND ${Python3_EXECUTABLE} ${otel_schema} embed ${otel_header}
+        DEPENDS
+            ${CMAKE_SOURCE_DIR}/resources/otel/otel_schema.sql
+            ${otel_schema}
+        COMMENT "Generating the OpenTelemetry schema"
+        VERBATIM
+    )
+    list(APPEND SDB_CODEGEN_OUTPUTS ${otel_header})
 
     if(SDB_TPC_EXTENSIONS)
         file(
@@ -190,7 +293,7 @@ function(sdb_add_codegen)
         ${SDB_CODEGEN}/iceberg/generate_cpp_code.py
         ${SDB_CODEGEN}/iceberg/parse_openapi_spec.py
     )
-    set(iceberg_api ${irs}/iceberg/rest_catalog/api.yaml)
+    set(iceberg_api ${source}/remote/iceberg/rest/api.yaml)
     set_property(
         DIRECTORY
         APPEND
@@ -216,7 +319,7 @@ function(sdb_add_codegen)
     endif()
     string(STRIP "${iceberg_sources}" iceberg_sources)
     string(REPLACE "\n" ";" iceberg_sources "${iceberg_sources}")
-    set(iceberg_objects ${SDB_GENERATED}/iceberg/rest_catalog/objects)
+    set(iceberg_objects ${generated}/remote/iceberg/rest)
     list(TRANSFORM iceberg_sources PREPEND ${iceberg_objects}/)
     set(iceberg_headers ${iceberg_sources})
     list(TRANSFORM iceberg_headers REPLACE "\\.cpp$" ".hpp")
@@ -229,6 +332,13 @@ function(sdb_add_codegen)
             ${iceberg_objects}/list.hpp
         DEPENDS ${iceberg_api} ${iceberg_generator}
     )
-    set(SDB_ICEBERG_OBJECTS ${iceberg_sources} PARENT_SCOPE)
-    add_custom_target(sdb_codegen DEPENDS ${SDB_CODEGEN_OUTPUTS})
+
+    target_sources(sereneserver PRIVATE ${iceberg_sources})
+    sdb_unity_sources(
+        sereneserver
+        serialization
+        ${SDB_SERIALIZATION_SOURCES}
+    )
+    add_custom_target(server_codegen DEPENDS ${SDB_CODEGEN_OUTPUTS})
+    add_dependencies(sereneserver server_codegen)
 endfunction()

@@ -22,20 +22,21 @@ sys.path[:0] = [str(AWS)]
 import runners  # noqa: E402
 
 CONFIG = runners.load_config()
-MANAGED = {"build", "test", "test-s3"}
-BUILD, TEST, ARM = {"linux-amd64", "build"}, {"linux-amd64", "test-s3"}, {"linux-arm64", "build"}
+MANAGED = {"build"}
+BUILD, TEST = {"linux-amd64", "build"}, {"linux-amd64", "test-s3"}
+ARM, ARM_TEST = {"linux-arm64", "build"}, {"linux-arm64", "test"}
 BOX_BENCH = {"linux-amd64", "build", "lan"}
 T0 = 1_800_000_000.0
 
 
-def box(name, *labels, online=True, busy=False, first=False):
-    custom = {name, *labels} | (MANAGED if first else set())
+def box(name, *labels, online=True, busy=False):
+    custom = {name, *labels}
     return {"id": abs(hash(name)) % 10**6, "name": f"{name}-1", "online": online, "busy": busy, "custom": frozenset(custom),
             "labels": frozenset(custom | {"self-hosted", "linux", "arm64" if "linux-arm64" in custom else "x64"})}
 
 
 def boxes(**state):
-    found = [box("bulavka", "linux-arm64", "lan", first=True), box("stiralka", "linux-amd64", first=True),
+    found = [box("bulavka", "linux-arm64", "lan"), box("stiralka", "linux-amd64"),
              box("ranetka", "linux-amd64", "lan"), box("sushilka", "linux-amd64", "lan"), box("parilka", "linux-amd64", "lan", online=False)]
     for name, change in state.items():
         next(b for b in found if b["name"] == f"{name}-1").update(change)
@@ -43,7 +44,6 @@ def boxes(**state):
 
 
 BUSY = {"busy": True}
-ALL_BUSY = {"bulavka": BUSY, "stiralka": BUSY, "ranetka": BUSY, "sushilka": BUSY}
 
 
 class FakeCloud:
@@ -51,7 +51,7 @@ class FakeCloud:
         self.waiting = [{"labels": frozenset(labels), "since": since} for labels, since in waiting]
         self.machines, self.alive = dict(machines or boxes()), list(vms)
         self.room, self.no_capacity = {"spot": spot, "on-demand": on_demand}, no_capacity
-        self.started, self.terminated, self.forgotten, self.relabelled = [], [], [], {}
+        self.started, self.terminated, self.forgotten, self.relabelled, self.retired = [], [], [], {}, []
         self.settled, self.looks = False, 0
 
     def calls_left(self):
@@ -61,10 +61,10 @@ class FakeCloud:
         return list(self.waiting)
 
     def runners(self):
-        self.looks += 1
         return dict(self.machines)
 
     def vms(self):
+        self.looks += 1
         return list(self.alive)
 
     def start(self, kind, count, market):
@@ -76,6 +76,10 @@ class FakeCloud:
 
     def terminate(self, ids):
         self.terminated += ids
+
+    def retire(self, vm, runner):
+        assert runner["name"] == vm["runner"]
+        self.retired.append(vm["id"])
 
     def label(self, machine, labels):
         self.relabelled[machine["name"]] = labels - machine["custom"] or machine["custom"] - labels
@@ -94,56 +98,93 @@ def runner_of(machine, online=False, busy=False):
 
 
 def test_jobs_nobody_took_get_a_vm_each_and_the_next_look_starts_no_more():
-    cloud = FakeCloud([(TEST, T0)] * 4, boxes(**ALL_BUSY))
+    cloud = FakeCloud([(TEST, T0)] * 4)
     assert runners.serve(CONFIG, cloud, T0 + 1) == 0
     assert cloud.started == [("test", "spot")] * 4
     machines = [vm("test", f"i-{n}") for n in range(4)]
-    again = FakeCloud([(TEST, T0)] * 4, boxes(**ALL_BUSY) | {k: v for m in machines for k, v in runner_of(m).items()}, machines)
+    again = FakeCloud([(TEST, T0)] * 4, boxes() | {k: v for m in machines for k, v in runner_of(m).items()}, machines)
     assert runners.serve(CONFIG, again, T0 + 5) == 0 and again.started == []
+
+
+@pytest.mark.parametrize("age, state, waiting, retired", [
+    (181, {"online": True}, 0, ["i-0", "i-1"]), (181, {"online": True}, 1, ["i-0"]), (181, {"online": True}, 2, []),
+    (180, {"online": True}, 0, []), (3600, {"online": True, "busy": True}, 0, []), (181, {}, 0, [])])
+def test_a_vm_no_job_needs_is_retired_after_three_minutes(age, state, waiting, retired):
+    machines = [vm("test", f"i-{n}", since=T0 - age) for n in range(2)]
+    cloud = FakeCloud([(TEST, T0)] * waiting, boxes() | {k: v for m in machines for k, v in runner_of(m, **state).items()}, machines)
+    assert runners.serve(CONFIG, cloud, T0) == 0
+    assert cloud.retired == retired and cloud.started == [] and cloud.terminated == []
+
+
+def test_it_keeps_looking_while_a_vm_waits_for_a_job():
+    machine = vm("test", since=T0)
+    cloud = FakeCloud([], boxes() | runner_of(machine, online=True), [machine])
+    runners.serve(CONFIG, cloud, T0 + 60)
+    assert not cloud.settled and cloud.retired == []
+    runners.serve(CONFIG, cloud, T0 + 200)
+    assert cloud.settled and cloud.retired == ["i-1"]
 
 
 def test_a_job_whose_vm_took_another_job_gets_a_new_one():
     machines = [vm("test", f"i-{n}") for n in range(3)]
     states = [runner_of(machines[0], online=True, busy=True), runner_of(machines[1]), runner_of(machines[2])]
-    cloud = FakeCloud([(TEST, T0)] * 3, boxes(**ALL_BUSY) | {k: v for state in states for k, v in state.items()}, machines)
+    cloud = FakeCloud([(TEST, T0)] * 3, boxes() | {k: v for state in states for k, v in state.items()}, machines)
     assert runners.serve(CONFIG, cloud, T0 + 60) == 0
     assert cloud.started == [("test", "spot")]
 
 
-@pytest.mark.parametrize("labels, name", [(BUILD, "stiralka"), (TEST, "stiralka"), (ARM, "bulavka"), ({"linux-arm64", "test"}, "bulavka")])
-def test_an_idle_first_box_gets_a_moment_to_take_the_job_and_then_a_vm_starts(labels, name):
+def test_a_job_that_gets_its_vm_during_the_look_gets_no_second_one():
+    machine = vm("test")
+    cloud = FakeCloud([(TEST, T0)], boxes() | runner_of(machine, online=True), [machine])
+
+    def then_taken(read):
+        def look(*args):
+            found = read(*args)
+            cloud.waiting, cloud.machines = [], boxes() | runner_of(machine, online=True, busy=True)
+            return found
+        return look
+    cloud.jobs, cloud.runners = then_taken(cloud.jobs), then_taken(cloud.runners)
+    assert runners.serve(CONFIG, cloud, T0 + 60) == 0 and cloud.started == []
+
+
+@pytest.mark.parametrize("labels, kind", [(BUILD, "build-x64"), (ARM, "build-arm64"), (TEST, "test"), (ARM_TEST, "build-arm64")])
+def test_a_job_goes_to_spot_first_even_when_every_box_is_idle(labels, kind):
     cloud = FakeCloud([(labels, T0)])
-    assert runners.serve(CONFIG, cloud, T0 + 2) == 1 and cloud.started == []
-    late = FakeCloud([(labels, T0)])
-    assert runners.serve(CONFIG, late, T0 + runners.HANDOVER) == 0 and len(late.started) == 1
-    busy = FakeCloud([(labels, T0)], boxes(**{name: BUSY}))
-    assert runners.serve(CONFIG, busy, T0 + 2) == 0 and len(busy.started) == 1
+    assert runners.serve(CONFIG, cloud, T0) == 0
+    assert cloud.started == [(kind, "spot")] and cloud.relabelled == {}
 
 
-def test_one_idle_first_box_covers_one_job_only():
-    cloud = FakeCloud([(BUILD, T0), (TEST, T0 + 1), (ARM, T0)])
-    assert runners.serve(CONFIG, cloud, T0 + 2) == 2
-    assert cloud.started == [("test", "spot")]
-
-
-def test_the_developers_boxes_come_after_spot_and_on_demand_comes_last():
-    cloud = FakeCloud([(BUILD, T0 + n) for n in range(10)], boxes(stiralka=BUSY), spot=64)
-    left = runners.serve(CONFIG, cloud, T0 + 60)
+def test_a_build_gets_a_box_once_spot_is_full_and_an_on_demand_vm_last():
+    cloud = FakeCloud([(BUILD, T0 + n) for n in range(11)], spot=64)
+    assert runners.serve(CONFIG, cloud, T0 + 60) == 1
     assert cloud.started == [("build-x64", "spot")] * 2 + [("build-x64", "on-demand")] * 5
-    assert cloud.relabelled == {"ranetka-1": MANAGED, "sushilka-1": MANAGED}
-    assert left == 1
+    assert cloud.relabelled == {"stiralka-1": MANAGED, "ranetka-1": MANAGED, "sushilka-1": MANAGED}
 
 
-def test_arm_builds_never_go_to_an_amd64_box():
-    cloud = FakeCloud([(ARM, T0)], boxes(bulavka=BUSY), spot=0)
+def test_an_arm_build_gets_bulavka_and_never_an_amd64_box():
+    cloud = FakeCloud([(ARM, T0)] * 2, spot=0)
     assert runners.serve(CONFIG, cloud, T0 + 60) == 0
-    assert cloud.started == [("build-arm64", "on-demand")] and cloud.relabelled == {}
+    assert cloud.started == [("build-arm64", "on-demand")] and cloud.relabelled == {"bulavka-1": MANAGED}
+
+
+@pytest.mark.parametrize("labels, kind", [(TEST, "test"), (ARM_TEST, "build-arm64")])
+def test_a_test_job_never_gets_a_box(labels, kind):
+    cloud = FakeCloud([(labels, T0)] * 6, spot=0)
+    assert runners.serve(CONFIG, cloud, T0 + 60) == 1
+    assert cloud.started == [(kind, "on-demand")] * 5 and cloud.relabelled == {}
+
+
+def test_a_box_loses_the_labels_of_test_jobs():
+    tests = {"test", "test-s3"}
+    cloud = FakeCloud([], {name: machine | {"custom": machine["custom"] | tests} for name, machine in boxes().items()})
+    runners.serve(CONFIG, cloud, T0)
+    assert cloud.relabelled == {name: tests for name in boxes()}
 
 
 def test_running_on_demand_vms_count_against_the_limit_but_benchmark_ones_do_not():
     machines = [vm("test", f"i-{n}", on_demand=True) for n in range(4)] + [vm("bench-c6a.metal", "i-9", on_demand=True)]
     busy = {k: v for m in machines for k, v in runner_of(m, online=True, busy=True).items()}
-    cloud = FakeCloud([(TEST, T0)] * 3, boxes(**ALL_BUSY) | busy, machines, spot=0)
+    cloud = FakeCloud([(TEST, T0)] * 3, boxes() | busy, machines, spot=0)
     assert runners.serve(CONFIG, cloud, T0 + 60) == 2
     assert cloud.started == [("test", "on-demand")]
 
@@ -159,11 +200,10 @@ def test_a_lent_box_gives_the_labels_back_once_it_is_busy_or_spot_has_room():
     assert runners.serve(CONFIG, full, T0 + 60) == 0 and full.relabelled == {} and full.started == []
 
 
-def test_an_offline_box_loses_the_labels_too_and_a_first_box_always_has_them():
-    cloud = FakeCloud([], boxes(parilka={"custom": frozenset({"parilka", "linux-amd64", "lan"} | MANAGED)},
-                                stiralka={"custom": frozenset({"stiralka", "linux-amd64", "build"})}))
+def test_an_offline_box_loses_the_label_too():
+    cloud = FakeCloud([], boxes(parilka={"custom": frozenset({"parilka", "linux-amd64", "lan"} | MANAGED)}))
     runners.serve(CONFIG, cloud, T0)
-    assert cloud.relabelled == {"parilka-1": MANAGED, "stiralka-1": {"test", "test-s3"}}
+    assert cloud.relabelled == {"parilka-1": MANAGED}
 
 
 def test_with_nothing_waiting_it_asks_no_more_than_it_must():
@@ -189,32 +229,39 @@ def test_a_box_benchmark_gets_a_box_and_one_of_an_older_branch_borrows_it():
     cloud = FakeCloud([(BOX_BENCH, T0)])
     assert runners.serve(CONFIG, cloud, T0 + 2) == 0
     assert cloud.relabelled == {"ranetka-1": MANAGED} and cloud.started == []
-    direct = FakeCloud([({"linux-amd64", "lan"}, T0)])
+    direct = FakeCloud([({"linux-amd64", "lan"}, T0), ({"linux-arm64", "lan"}, T0)])
     assert runners.serve(CONFIG, direct, T0 + 2) == 0 and direct.relabelled == {}
     full = FakeCloud([(BOX_BENCH, T0)], boxes(ranetka=BUSY, sushilka=BUSY))
     assert runners.serve(CONFIG, full, T0 + 2) == 1
 
 
 def test_a_benchmark_vm_is_on_demand_only_when_aws_has_no_spot_and_two_of_a_type_run_at_once():
-    job = ({"bench", "c6a.metal"}, T0)
+    job = ({"bench", "c6a.4xlarge"}, T0)
     cloud = FakeCloud([job] * 3)
-    assert runners.serve(CONFIG, cloud, T0) == 1 and cloud.started == [("bench-c6a.metal", "spot")] * 2
+    assert runners.serve(CONFIG, cloud, T0) == 1 and cloud.started == [("bench-c6a.4xlarge", "spot")] * 2
     over_quota = FakeCloud([job], spot=0)
     assert runners.serve(CONFIG, over_quota, T0) == 1 and over_quota.started == []
     none = FakeCloud([job], no_capacity=True)
-    assert runners.serve(CONFIG, none, T0) == 0 and none.started == [("bench-c6a.metal", "on-demand")]
-    running = vm("bench-c6a.metal")
+    assert runners.serve(CONFIG, none, T0) == 0 and none.started == [("bench-c6a.4xlarge", "on-demand")]
+    running = vm("bench-c6a.4xlarge")
     second = FakeCloud([job] * 2, boxes() | runner_of(running, online=True, busy=True), [running])
     assert runners.serve(CONFIG, second, T0) == 1 and len(second.started) == 1
 
 
-@pytest.mark.parametrize("kind, boot", [("test", runners.BOOT), ("bench-c6a.metal", runners.BENCH_BOOT)])
+@pytest.mark.parametrize("machine", ["c6a.metal", "c7a.metal-48xl", "c8g.metal-48xl"])
+def test_a_bare_metal_benchmark_vm_leaves_spot_to_the_other_jobs(machine):
+    cloud = FakeCloud([({"bench", machine}, T0)] * 3 + [(TEST, T0)])
+    assert runners.serve(CONFIG, cloud, T0) == 1
+    assert sorted(cloud.started) == [(f"bench-{machine}", "on-demand")] * 2 + [("test", "spot")]
+
+
+@pytest.mark.parametrize("kind, boot", [("test", runners.BOOT), ("bench-c6a.4xlarge", runners.BENCH_BOOT)])
 def test_a_vm_that_never_comes_up_is_replaced(kind, boot):
     machine = vm(kind)
     job = [(CONFIG["vms"][kind]["labels"] - {"self-hosted", "linux", "x64"}, T0)]
-    booting = FakeCloud(job, boxes(**ALL_BUSY) | runner_of(machine), [machine])
+    booting = FakeCloud(job, boxes() | runner_of(machine), [machine])
     assert runners.serve(CONFIG, booting, T0 + boot) == 0 and booting.started == booting.terminated == []
-    broken = FakeCloud(job, boxes(**ALL_BUSY) | runner_of(machine), [machine])
+    broken = FakeCloud(job, boxes() | runner_of(machine), [machine])
     assert runners.serve(CONFIG, broken, T0 + boot + 1) == 0
     assert broken.terminated == ["i-1"] and broken.started == [(kind, "spot")] and broken.forgotten == [machine["runner"]]
 
@@ -236,11 +283,7 @@ def test_a_machine_is_coming_for_every_waiting_job_whichever_job_a_machine_takes
                 since, labels = arrivals.pop(0)
                 jobs.append((labels, since))
             for name in [name for name, end in ends.items() if end <= now]:
-                del ends[name]
-                if name in alive:
-                    del alive[name], machines[name]
-                else:
-                    machines[name] = machines[name] | {"busy": False}
+                del ends[name], alive[name], machines[name]
             for name in rng.sample(sorted(machines), len(machines)):
                 machine = machines[name]
                 if name in alive and rng.random() < 0.01 and not machine["busy"]:
@@ -263,7 +306,7 @@ def test_a_machine_is_coming_for_every_waiting_job_whichever_job_a_machine_takes
                 alive[fresh["runner"]] = fresh
                 machines |= {name: state | {"labels": CONFIG["vms"][kind]["labels"]} for name, state in runner_of(fresh).items()}
             coming = collections.Counter(v["kind"] for name, v in alive.items() if not machines[name]["busy"])
-            waiting = collections.Counter(runners.kind_of(CONFIG, labels) for labels, since in jobs if now - since >= runners.HANDOVER)
+            waiting = collections.Counter(runners.kind_of(CONFIG, labels) for labels, _ in jobs)
             assert all(coming[kind] >= count for kind, count in waiting.items()), (seed, now - T0)
             now += 5
         assert done == 60, seed
@@ -480,7 +523,7 @@ def test_a_vm_is_started_registered_and_told_how_to_run_its_one_job(cloud):
     assert asked["name"].startswith("aws-build-i-1") and {"self-hosted", "linux", "x64", *BUILD} == set(asked["labels"])
     told = cloud.ssm.put[0]
     assert told["Name"].startswith("/ci/runners/i-1") and told["Tags"] == [{"Key": "InstanceId", "Value": told["Name"].rsplit("/", 1)[-1]}]
-    assert json.loads(told["Value"]) == {"jit": "jit", "setup": "sysctl -w kernel.randomize_va_space=0", "runner": {"url": "https://x/x64", "sha256": "x64x64"}}
+    assert json.loads(told["Value"]) == {"jit": "jit", "setup": "sysctl -w kernel.randomize_va_space=0", "pull": "image", "runner": {"url": "https://x/x64", "sha256": "x64x64"}}
     assert json.loads(told["Policies"])[0]["Type"] == "Expiration"
     assert [(v["kind"], v["on_demand"]) for v in cloud.vms()] == [("build-x64", False)] * 2
 
@@ -530,6 +573,26 @@ def test_vms_are_the_running_ones_and_the_ones_aws_does_not_list_yet(cloud):
                            instance(first, "terminated")]
     assert {v["id"]: v["on_demand"] for v in cloud.vms()} == {"i-a": False, "i-b": True, second: False}
     assert cloud.vms()[0]["runner"] == "aws-test-i-a"
+
+
+@pytest.mark.parametrize("answer, terminated", [(None, ["i-1"]), (422, []), (404, []), (500, None)])
+def test_a_vm_is_retired_only_when_github_lets_its_runner_go(cloud, capsys, answer, terminated):
+    send = cloud.web.urlopen
+
+    def urlopen(request, timeout):
+        if request.method == "DELETE" and answer:
+            raise urllib.error.HTTPError(request.full_url, answer, "", {}, io.BytesIO(b"Runner is currently running a job and cannot be deleted."))
+        return send(request, timeout)
+    cloud.github.urlopen = urlopen
+    machine = vm("test")
+    if terminated is None:
+        with pytest.raises(RuntimeError, match="HTTP 500"):
+            cloud.retire(machine, {"id": 5})
+    else:
+        cloud.retire(machine, {"id": 5})
+    assert cloud.ec2.terminated == (terminated or [])
+    assert ('"kept": "i-1"' in capsys.readouterr().out) == (terminated == [])
+    assert answer or cloud.web.calls[-1][:2] == ("DELETE", "orgs/serenedb/actions/runners/5")
 
 
 def test_a_registration_is_deleted_only_after_its_vm_was_gone_for_a_while(cloud):
@@ -585,6 +648,7 @@ def note(action, labels, event="workflow_job", secret="secret", encode=False, **
     (note("queued", ["ubuntu-latest"]), 202, []),
     (note("in_progress", ["linux-amd64", "build"]), 202, []),
     (note("completed", ["linux-amd64", "build"], runner_name="ranetka-1"), 202, ["9-1-completed"]),
+    (note("completed", ["linux-arm64", "build"], runner_name="bulavka-1"), 202, ["9-1-completed"]),
     (note("completed", ["linux-amd64", "build"], runner_name="aws-build-i-1"), 202, []),
     (note("queued", ["linux-amd64", "build"], event="ping"), 202, []),
     (note("queued", ["linux-amd64", "build"], secret="wrong"), 401, []),
@@ -620,6 +684,61 @@ def test_a_wake_up_looks_until_every_job_has_a_machine(service, monkeypatch):
     records = [{"body": json.dumps(body)} for body in ({"source": "aws.events"}, {"waits": {"id": 5, "run": "x"}}, {})]
     assert service.handle({"Records": records}, Clock(120)) == {"without a machine": 0} and seen == [120]
     assert service.cloud.told == {5: {"id": 5, "run": "x"}}
+
+
+NIGHTLY = "repos/serenedb/serenedb/actions/workflows/jobs-schedule.yml"
+NIGHTLY_CALLS = [("GET", f"{NIGHTLY}/runs?event=workflow_dispatch&branch=main&created=%3E%3D2026-12-29T03%3A00%3A00Z", None),
+                 ("POST", f"{NIGHTLY}/dispatches", {"ref": "main", "inputs": {"PUBLISH": "true"}})]
+
+
+def nightly_calls(cloud, running, *times):
+    cloud.web.answer = lambda path, full: {"id": 7, "token": "installation", "total_count": running}
+    for hour, minute in times:
+        runners.start_nightly(CONFIG, cloud.github, datetime(2026, 12, 29, hour, minute, 7, tzinfo=timezone.utc).timestamp())
+    return [call[:3] for call in cloud.web.calls if NIGHTLY in call[1]]
+
+
+@pytest.mark.parametrize("times", [[(3, 0), (3, 1), (3, 2)], [(2, 58), (2, 59), (3, 0), (3, 1)], [(5, 59), (6, 0), (6, 1)]])
+def test_the_nightly_starts_once_at_its_hour_or_as_soon_after_as_it_can(cloud, times):
+    assert nightly_calls(cloud, 0, *times) == NIGHTLY_CALLS
+
+
+@pytest.mark.parametrize("time", [(0, 0), (2, 59), (6, 1), (16, 0), (23, 59)])
+def test_the_nightly_does_not_start_at_another_time_of_the_day(cloud, time):
+    assert nightly_calls(cloud, 0, time) == []
+
+
+def test_a_nightly_another_lambda_started_is_not_started_again(cloud):
+    assert nightly_calls(cloud, 1, (3, 1), (3, 2)) == NIGHTLY_CALLS[:1]
+
+
+def test_a_nightly_that_failed_to_start_is_started_by_the_next_look(cloud):
+    post = cloud.web.urlopen
+
+    def refuse(request, timeout):
+        if request.method == "POST" and "dispatches" in request.full_url:
+            raise urllib.error.HTTPError(request.full_url, 403, "", {}, io.BytesIO(b"Resource not accessible by integration"))
+        return post(request, timeout)
+    cloud.github.urlopen = refuse
+    with pytest.raises(RuntimeError, match="HTTP 403"):
+        nightly_calls(cloud, 0, (3, 0))
+    cloud.github.urlopen = post
+    assert nightly_calls(cloud, 0, (3, 1)) == [NIGHTLY_CALLS[0], *NIGHTLY_CALLS]
+
+
+def test_a_nightly_that_cannot_start_does_not_stop_the_pass(service, monkeypatch, capsys):
+    def fail(config, github, now):
+        raise RuntimeError("HTTP 403")
+    monkeypatch.setattr(runners, "start_nightly", fail)
+    monkeypatch.setattr(runners, "keep_serving", lambda config, cloud, remaining: 0)
+    assert service.handle({"Records": [{"body": "{}"}]}, Clock(120)) == {"without a machine": 0}
+    assert "HTTP 403" in capsys.readouterr().err
+
+
+def test_the_nightly_of_the_config_is_a_workflow_with_these_inputs():
+    text = (ROOT / ".github" / "workflows" / CONFIG["nightly"]["workflow"]).read_text()
+    assert "\n  workflow_dispatch:\n" in text and "schedule:" not in text
+    assert all(f"\n      {name}:\n" in text for name in CONFIG["nightly"]["inputs"])
 
 
 def test_it_looks_again_while_a_job_waits_and_after_an_error(monkeypatch, capsys):
@@ -662,11 +781,12 @@ case "$*" in *api/token*) echo token ;; *instance-id*) echo i-7 ;; *placement/re
     "unzip": 'mkdir -p "${@: -1}/aws"; printf "#!/bin/bash\\n" >"${@: -1}/aws/install"; chmod +x "${@: -1}/aws/install"',
     "sudo": 'shift 3; exec "$@"', "sha256sum": "cat >/dev/null", "seq": "/usr/bin/seq 3", "sleep": "exec /bin/sleep 0.2",
     "fuser": "exit 1", "tar": "true", "logger": "cat", "tee": "cat", "dpkg": "echo amd64", "pgrep": '[[ -e "$RAN" ]]',
-    **{name: "true" for name in ("systemctl", "apt-get", "usermod", "install", "chown", "amazon-cloudwatch-agent-ctl", "shutdown", "rm")},
+    "git": '[[ $1 != clone ]] || touch "$CLONED"', "python3": 'printf "one\\ntwo\\n"',
+    **{name: "true" for name in ("systemctl", "apt-get", "usermod", "install", "chown", "amazon-cloudwatch-agent-ctl", "shutdown", "rm", "docker")},
 }
 
 
-def run_vm(tmp_path, job_comes=True, **env):
+def run_vm(tmp_path, job_comes=True, runner_starts=True, pull="images", **env):
     if not shutil.which("jq"):
         pytest.skip("jq is missing")
     stubs, home, log = tmp_path / "bin", tmp_path / "runner", tmp_path / "log"
@@ -675,15 +795,16 @@ def run_vm(tmp_path, job_comes=True, **env):
     for name, body in VM_STUBS.items():
         (stubs / name).write_text(f'#!/bin/bash\necho "{name} $*" >>"{log}"\n{body}\n')
         (stubs / name).chmod(0o755)
-    (home / "bin" / "installdependencies.sh").write_text("#!/bin/bash\n")
+    (home / "bin" / "installdependencies.sh").write_text(f'#!/bin/bash\necho installdependencies >>"{log}"\n')
+    (home / "bin" / "Runner.Listener").write_text("#!/bin/bash\n" + ("" if runner_starts else "exit 1\n"))
     (home / "run.sh").write_text(f'#!/bin/bash\necho "run.sh $*" >>"{log}"\n' + (f'touch "{tmp_path}/ran"\n' if job_comes else "exec /bin/sleep 2\n"))
-    for script in (home / "bin" / "installdependencies.sh", home / "run.sh"):
+    for script in (home / "bin" / "installdependencies.sh", home / "bin" / "Runner.Listener", home / "run.sh"):
         script.chmod(0o755)
-    (tmp_path / "config").write_text(json.dumps({"jit": "secret-jit", "setup": f"echo setup >>{log}", "runner": {"url": "https://x/r", "sha256": "abc"}}))
+    (tmp_path / "config").write_text(json.dumps({"jit": "secret-jit", "setup": f"echo setup >>{log}", "pull": pull, "runner": {"url": "https://x/r", "sha256": "abc"}}))
     script = (AWS / "vm.sh").read_text().replace("@NAME@", "ci").replace("/opt/actions-runner", str(home)).replace(">/var/log", f">{tmp_path}")
     script = script.replace("exec > >(tee /var/log/vm.log | logger -t vm -s 2>/dev/console) 2>&1\n", "")
     done = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30, env={
-        "PATH": f"{stubs}:/usr/bin:/bin", "CONFIG": str(tmp_path / "config"), "RAN": str(tmp_path / "ran"), **env})
+        "PATH": f"{stubs}:/usr/bin:/bin", "CONFIG": str(tmp_path / "config"), "RAN": str(tmp_path / "ran"), "CLONED": str(tmp_path / "cloned"), **env})
     return done, log.read_text().splitlines()
 
 
@@ -695,9 +816,23 @@ def test_a_vm_runs_its_one_job_and_shuts_down(tmp_path):
     assert "aws ssm delete-parameter --name /ci/runners/i-7" in log
 
 
+def test_a_vm_pulls_the_images_of_main_while_its_runner_starts(tmp_path):
+    _, log = run_vm(tmp_path / "test")
+    assert log.index("setup") < next(i for i, line in enumerate(log) if line.startswith("git clone ") and "serenedb/serenedb" in line)
+    assert any(line.startswith("python3 ") and line.endswith("/scripts/ci/ci.py images") for line in log)
+    assert {"docker pull -q one", "docker pull -q two"} <= set(log)
+    _, log = run_vm(tmp_path / "bench", pull="")
+    assert not any(line.startswith(("git clone", "docker pull")) for line in log)
+
+
+def test_a_vm_installs_what_the_runner_lacks_only_when_it_does_not_start(tmp_path):
+    assert "installdependencies" not in run_vm(tmp_path / "fine")[1]
+    assert "installdependencies" in run_vm(tmp_path / "broken", runner_starts=False)[1]
+
+
 def test_a_vm_without_a_job_or_without_its_registration_shuts_down_too(tmp_path):
     done, log = run_vm(tmp_path / "idle", job_comes=False)
-    assert "no job came in 2 minutes" in done.stdout and log[-1] == "shutdown -h now"
+    assert "no job came in 15 minutes" in done.stdout and log[-1] == "shutdown -h now"
     done, log = run_vm(tmp_path / "unknown", NO_CONFIG="1")
     assert done.returncode != 0 and log[-1] == "shutdown -h now" and not any("run.sh" in line for line in log)
 

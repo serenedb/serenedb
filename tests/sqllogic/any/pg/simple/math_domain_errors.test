@@ -1,0 +1,87 @@
+# an argument outside the domain of a function
+control substitution on
+
+foreach call acosh(0.5::FLOAT8) acosh('-Infinity'::FLOAT8) asin(2::FLOAT8) asin('Infinity'::FLOAT8) acos(-2::FLOAT8) acos('-Infinity'::FLOAT8) atanh(1.5::FLOAT8) sin('Infinity'::FLOAT8) cos('-Infinity'::FLOAT8) tan('Infinity'::FLOAT8) cot('Infinity'::FLOAT8)
+
+statement error
+SELECT ${call};
+----
+db error: ERROR: input is out of range
+
+
+endloop
+
+foreach call gamma(-1::FLOAT8) gamma(0::FLOAT8) gamma('-0'::FLOAT8) gamma('-Infinity'::FLOAT8) gamma(200::FLOAT8) lgamma(-1::FLOAT8) lgamma(0::FLOAT8) lgamma(1e306::FLOAT8) power(1e200::FLOAT8,2::FLOAT8)
+
+statement error
+SELECT ${call};
+----
+db error: ERROR: value out of range: overflow
+
+
+endloop
+
+foreach call gamma(-200.5::FLOAT8) power(1e-200::FLOAT8,2::FLOAT8)
+
+statement error
+SELECT ${call};
+----
+db error: ERROR: value out of range: underflow
+
+
+endloop
+
+foreach call power(-8::FLOAT8,0.5::FLOAT8) power('-Infinity'::FLOAT8,0.5::FLOAT8) (-8::FLOAT8)^(-0.5::FLOAT8) (-8::NUMERIC)^0.5
+
+statement error
+SELECT ${call};
+----
+db error: ERROR: a negative number raised to a non-integer power yields a complex result
+
+
+endloop
+
+foreach call power(0::FLOAT8,-1::FLOAT8) power(-8::FLOAT8,0.5::FLOAT8) sqrt(-1::FLOAT8)
+
+statement error (2201F)
+SELECT ${call};
+
+endloop
+
+foreach call ln(0::FLOAT8) ln(-1::FLOAT8) log(0::FLOAT8) log(-1::FLOAT8)
+
+statement error (2201E)
+SELECT ${call};
+
+endloop
+
+foreach call asin(2::FLOAT8) acosh(0.5::FLOAT8) sin('Infinity'::FLOAT8) gamma(0::FLOAT8) lgamma(0::FLOAT8) exp(1000::FLOAT8)
+
+statement error (22003)
+SELECT ${call};
+
+endloop
+
+query
+SELECT acosh('NaN'::FLOAT8) AS acosh, asin('NaN'::FLOAT8) AS asin, atanh('NaN'::FLOAT8) AS atanh, cot('NaN'::FLOAT8) AS cot, gamma('NaN'::FLOAT8) AS gamma, lgamma('NaN'::FLOAT8) AS lgamma, power(-8::FLOAT8, 'NaN'::FLOAT8) AS power;
+----
+acosh	asin	atanh	cot	gamma	lgamma	power
+NaN	NaN	NaN	NaN	NaN	NaN	NaN
+
+query
+SELECT acosh(1::FLOAT8) AS acosh_1, acosh('Infinity'::FLOAT8) AS acosh_inf, atanh(1::FLOAT8) AS atanh_1, atanh(-1::FLOAT8) AS atanh_minus_1, cot(0::FLOAT8) AS cot_0, cot('-0'::FLOAT8) AS cot_minus_0;
+----
+acosh_1	acosh_inf	atanh_1	atanh_minus_1	cot_0	cot_minus_0
+0	Infinity	Infinity	-Infinity	Infinity	-Infinity
+
+query
+SELECT gamma('Infinity'::FLOAT8) AS gamma_inf, gamma(5::FLOAT8) AS gamma_5, round(gamma(-1.5::FLOAT8)::NUMERIC, 6) AS gamma_minus, lgamma('Infinity'::FLOAT8) AS lgamma_inf, lgamma('-Infinity'::FLOAT8) AS lgamma_minus_inf, lgamma(1::FLOAT8) AS lgamma_1;
+----
+gamma_inf	gamma_5	gamma_minus	lgamma_inf	lgamma_minus_inf	lgamma_1
+Infinity	24	2.363272	Infinity	Infinity	0
+
+query
+SELECT power(-8::FLOAT8, 3::FLOAT8) AS cube, power(-8::FLOAT8, 'Infinity'::FLOAT8) AS inf, power(-0.5::FLOAT8, 'Infinity'::FLOAT8) AS zero, power('-Infinity'::FLOAT8, 3::FLOAT8) AS minus_inf, power('-Infinity'::FLOAT8, -3::FLOAT8) AS minus_zero, power('NaN'::FLOAT8, 0::FLOAT8) AS one, power(1::FLOAT8, 'NaN'::FLOAT8) AS one_nan;
+----
+cube	inf	zero	minus_inf	minus_zero	one	one_nan
+-512	Infinity	0	-Infinity	-0	1	1

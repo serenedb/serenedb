@@ -30,13 +30,16 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/main/query_result_stream.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
 #include <memory>
 #include <string>
+
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "server/function/builtin/loader.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
 
 namespace {
 
@@ -80,7 +83,7 @@ struct DrainStats {
   int64_t rows = 0;
 };
 
-DrainStats DrainOnce(duckdb::ClientContext& ctx, const std::string& sql) {
+DrainStats DrainOnce(sdb::ConnectionContext& ctx, const std::string& sql) {
   auto result = ctx.Submit(sql, duckdb::QueryParameters{});
   if (result->HasError()) {
     std::fprintf(stderr, "submit error: %s\n", result->GetError().c_str());
@@ -180,8 +183,7 @@ void RunCase(benchmark::State& state, Mode mode, Order order) {
     static_cast<double>(total_rows), benchmark::Counter::kIsRate);
   state.counters["MB_per_s"] = benchmark::Counter(
     EstimateBytes(total_rows) / 1e6, benchmark::Counter::kIsRate);
-  state.counters["threads"] =
-    duckdb::TaskScheduler::GetScheduler(*con.context).NumberOfThreads();
+  state.counters["threads"] = irs::Runtime::Get().Scheduler().NumberOfThreads();
   // CPU cores ~ process CPU-seconds / wall-seconds across the drain region.
   state.counters["cpu_cores"] = wall_total > 0 ? cpu_total / wall_total : 0.0;
 }

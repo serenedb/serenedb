@@ -1,0 +1,219 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/formats/parquet/column_schema.hpp"
+
+#include <utility>
+
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "server/formats/parquet/reader.hpp"
+#include "server/formats/parquet/statistics.hpp"
+
+namespace duckdb {
+
+optional_idx ParquetColumnSchema::GetChildIndexByName(
+  const std::string& name) const {
+  for (idx_t i = 0; i < children.size(); i++) {
+    auto& child = children[i];
+    if (name == child.name) {
+      return i;
+    }
+  }
+  return optional_idx();
+}
+
+const ParquetColumnSchema& ParquetColumnSchema::GetChildByIndex(
+  idx_t index) const {
+  if (index >= children.size()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("ParquetColumnSchema::GetChildByIndex: index (", index,
+              ") out of range (size: ", children.size(), ")"));
+  }
+  return children[index];
+}
+
+void ParquetColumnSchema::SetSchemaIndex(idx_t schema_idx) {
+  D_ASSERT(!schema_index.IsValid());
+  schema_index = schema_idx;
+}
+
+void ParquetColumnSchema::ValidateColumnMetadata(const ColumnChunk& column,
+                                                 int64_t row_group_num_rows,
+                                                 bool validate_row_count,
+                                                 const char* file_name) const {
+  if (!column.__isset.meta_data) {
+    return;
+  }
+  auto& metadata = column.meta_data;
+  if (metadata.num_values < 0) {
+    if (file_name) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG(
+          "Failed to read file \"", file_name,
+          "\": metadata is corrupt. Column has invalid number of values (",
+          metadata.num_values, ")"));
+    }
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG(
+        "Parquet metadata is corrupt. Column has invalid number of values (",
+        metadata.num_values, ")"));
+  }
+  if (validate_row_count && !type.IsNested() && max_repeat == 0 &&
+      metadata.num_values != row_group_num_rows) {
+    if (file_name) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Failed to read file \"", file_name,
+                "\": metadata is corrupt. Column has ", metadata.num_values,
+                " values but row group has ", row_group_num_rows, " rows"));
+    }
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Parquet metadata is corrupt. Column has ", metadata.num_values,
+              " values but row group has ", row_group_num_rows, " rows"));
+  }
+}
+
+//! Writer constructors
+
+ParquetColumnSchema ParquetColumnSchema::FromLogicalType(
+  const Identifier& name, const LogicalType& type, idx_t max_define,
+  idx_t max_repeat, idx_t column_index,
+  duckdb_parquet::FieldRepetitionType::type repetition_type,
+  bool allow_geometry, ParquetColumnSchemaType schema_type) {
+  ParquetColumnSchema res;
+  res.name = name.GetIdentifierName();
+  res.max_define = max_define;
+  res.max_repeat = max_repeat;
+  res.column_index = column_index;
+  res.repetition_type = repetition_type;
+  res.schema_type = schema_type;
+  res.type = type;
+  res.allow_geometry = allow_geometry;
+  return res;
+}
+
+//! Reader constructors
+
+ParquetColumnSchema ParquetColumnSchema::FromSchemaElement(
+  const duckdb_parquet::SchemaElement& element, idx_t max_define,
+  idx_t max_repeat, idx_t schema_index, idx_t column_index,
+  ParquetColumnSchemaType schema_type, const ParquetOptions& options) {
+  ParquetColumnSchema res;
+  res.name = element.name;
+  res.max_define = max_define;
+  res.max_repeat = max_repeat;
+  res.schema_index = schema_index;
+  res.column_index = column_index;
+  res.schema_type = schema_type;
+  res.type = ParquetReader::DeriveLogicalType(element, options, res);
+  res.unrecognized_logical_type =
+    element.__isset.logicalType &&
+    element.logicalType.__isset == duckdb_parquet::LogicalType::Isset{};
+  if (res.type.id() == LogicalTypeId::VARCHAR &&
+      options.utf8_validation_option != Utf8Validation::STRICT_UTF8) {
+    res.schema_type = ParquetColumnSchemaType::REPAIRED_TEXT;
+  }
+  return res;
+}
+
+ParquetColumnSchema ParquetColumnSchema::FromParentSchema(
+  ParquetColumnSchema parent, LogicalType result_type,
+  ParquetColumnSchemaType schema_type) {
+  ParquetColumnSchema res;
+  res.name = parent.name;
+  res.max_define = parent.max_define;
+  res.max_repeat = parent.max_repeat;
+  D_ASSERT(parent.schema_index.IsValid());
+  res.schema_index = parent.schema_index;
+  res.column_index = parent.column_index;
+  res.schema_type = schema_type;
+  res.type = std::move(result_type);
+  res.children.push_back(std::move(parent));
+  return res;
+}
+
+ParquetColumnSchema ParquetColumnSchema::FromChildSchemas(
+  std::string_view name, const LogicalType& type, idx_t max_define,
+  idx_t max_repeat, idx_t schema_index, idx_t column_index,
+  std::vector<ParquetColumnSchema>&& children,
+  ParquetColumnSchemaType schema_type) {
+  ParquetColumnSchema res;
+  res.name = name;
+  res.max_define = max_define;
+  res.max_repeat = max_repeat;
+  res.schema_index = schema_index;
+  res.column_index = column_index;
+  res.schema_type = schema_type;
+  res.type = type;
+  res.children = std::move(children);
+  return res;
+}
+
+ParquetColumnSchema ParquetColumnSchema::FileRowNumber() {
+  return FromChildSchemas("file_row_number", LogicalType::BIGINT, 0, 0, 0, 0,
+                          {}, ParquetColumnSchemaType::FILE_ROW_NUMBER);
+}
+
+ParquetColumnSchema ParquetColumnSchema::FileRowGroupNumber() {
+  return FromChildSchemas("file_row_group_number", LogicalType::UBIGINT, 0, 0,
+                          0, 0, {},
+                          ParquetColumnSchemaType::FILE_ROW_GROUP_NUMBER);
+}
+
+std::unique_ptr<BaseStatistics> ParquetColumnSchema::Stats(
+  const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx,
+  const ParquetOptions& parquet_options) const {
+  if (schema_type == ParquetColumnSchemaType::EXPRESSION) {
+    return nullptr;
+  }
+  if (schema_type == ParquetColumnSchemaType::COLUMN &&
+      column_index < row_group.columns.size()) {
+    ValidateColumnMetadata(row_group.columns[column_index], row_group.num_rows,
+                           true);
+  }
+  if (schema_type == ParquetColumnSchemaType::FILE_ROW_GROUP_NUMBER) {
+    // the row group number is constant within a row group - set min and max to
+    // the row group index
+    auto stats = NumericStats::CreateUnknown(type);
+    NumericStats::SetMin(
+      stats, Value::UBIGINT(UnsafeNumericCast<uint64_t>(row_group_idx)));
+    NumericStats::SetMax(
+      stats, Value::UBIGINT(UnsafeNumericCast<uint64_t>(row_group_idx)));
+    stats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
+    return stats.ToUnique();
+  }
+  if (schema_type == ParquetColumnSchemaType::FILE_ROW_NUMBER) {
+    if (row_group.num_rows == 0) {
+      return NumericStats::CreateEmpty(type).ToUnique();
+    }
+    const auto first_row = UnsafeNumericCast<int64_t>(row_group.first_row);
+    auto stats = NumericStats::CreateUnknown(type);
+    NumericStats::SetMin(stats, Value::BIGINT(first_row));
+    NumericStats::SetMax(stats,
+                         Value::BIGINT(first_row + row_group.num_rows - 1));
+    stats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
+    return stats.ToUnique();
+  }
+  return ParquetStatisticsUtils::TransformColumnStatistics(
+    *this, row_group.columns, parquet_options.can_have_nan);
+}
+
+}  // namespace duckdb

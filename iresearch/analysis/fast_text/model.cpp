@@ -24,15 +24,20 @@
 #include <absl/strings/str_cat.h>
 
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <new>
-#include <stdexcept>
+#include <numeric>
+#include <system_error>
 
-#include "iresearch/index/vector_kernels.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs::fast_text {
 namespace {
@@ -47,26 +52,20 @@ constexpr uint32_t kFnvPrime = 16777619u;
 constexpr uint64_t kNgramPrime = 116049371;
 constexpr std::string_view kLabelPrefix = "__label__";
 constexpr std::align_val_t kAlignment{64};
+constexpr int32_t kMaxId = std::numeric_limits<int32_t>::max();
+constexpr size_t kMinEntrySize = 1 + sizeof(int64_t) + sizeof(int8_t);
 
 [[noreturn]] void Invalid(std::string_view reason) {
-  throw std::invalid_argument(absl::StrCat("invalid fastText model: ", reason));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                  ERR_MSG("invalid fastText model: ", reason));
 }
 
-void ReadInto(std::istream& in, void* data, size_t bytes) {
-  in.read(static_cast<char*>(data), static_cast<std::streamsize>(bytes));
-  if (!in) {
-    Invalid("the file ends early");
+void PushOffset(std::vector<uint32_t>& offsets, size_t offset) {
+  if (offset > std::numeric_limits<uint32_t>::max()) {
+    Invalid("the dictionary is too large");
   }
+  offsets.push_back(static_cast<uint32_t>(offset));
 }
-
-template<typename T>
-T Read(std::istream& in) {
-  T value;
-  ReadInto(in, &value, sizeof(value));
-  return value;
-}
-
-bool ReadFlag(std::istream& in) { return Read<uint8_t>(in) != 0; }
 
 size_t Elements(int64_t rows, int64_t cols) {
   if (rows < 0 || cols < 0 ||
@@ -91,8 +90,6 @@ uint32_t Hash(std::string_view word) noexcept {
   return hash;
 }
 
-bool IsContinuation(char c) noexcept { return (c & 0xC0) == 0x80; }
-
 float StdLog(float x) noexcept {
   return static_cast<float>(std::log(static_cast<double>(x) + 1e-5));
 }
@@ -113,6 +110,66 @@ void Scale(float* x, int64_t size, float scale) noexcept {
 
 }  // namespace
 
+class ModelFile {
+ public:
+  explicit ModelFile(const std::string& location)
+    : _in{location, std::ios::binary} {
+    if (!_in.is_open()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                      ERR_MSG(location, " cannot be opened for loading!"));
+    }
+    std::error_code error;
+    const auto size = std::filesystem::file_size(location, error);
+    if (!error) {
+      _left = size;
+    }
+  }
+
+  void Expect(size_t count, size_t size) const {
+    if (count > _left / size) {
+      Invalid("the file ends early");
+    }
+  }
+
+  void ReadInto(void* data, size_t bytes) {
+    Expect(bytes, 1);
+    _in.read(static_cast<char*>(data), static_cast<std::streamsize>(bytes));
+    if (!_in) {
+      Invalid("the file ends early");
+    }
+    _left -= bytes;
+  }
+
+  template<typename T>
+  void ReadInto(std::vector<T>& values, size_t count) {
+    Expect(count, sizeof(T));
+    values.resize(count);
+    ReadInto(values.data(), count * sizeof(T));
+  }
+
+  template<typename T>
+  T Read() {
+    T value;
+    ReadInto(&value, sizeof(value));
+    return value;
+  }
+
+  bool ReadFlag() { return Read<uint8_t>() != 0; }
+
+  char ReadChar() {
+    const auto c = _in.get();
+    if (_left == 0 || c == std::char_traits<char>::eof()) {
+      Invalid("the file ends early");
+    }
+    --_left;
+    return static_cast<char>(c);
+  }
+
+ private:
+  std::ifstream _in;
+  uint64_t _left = std::numeric_limits<uint64_t>::max();
+};
+
 Floats::Floats(size_t size)
   : _data{size == 0 ? nullptr
                     : static_cast<float*>(::operator new[](
@@ -123,17 +180,16 @@ void Floats::Free::operator()(float* data) const noexcept {
   ::operator delete[](data, kAlignment);
 }
 
-void ProductQuantizer::Load(std::istream& in) {
-  _dim = Read<int32_t>(in);
-  _nsubq = Read<int32_t>(in);
-  _dsub = Read<int32_t>(in);
-  _lastdsub = Read<int32_t>(in);
-  if (_dim <= 0 || _nsubq <= 0 || _dsub <= 0 || _lastdsub <= 0 ||
+void ProductQuantizer::Load(ModelFile& in, int64_t dim) {
+  _dim = in.Read<int32_t>();
+  _nsubq = in.Read<int32_t>();
+  _dsub = in.Read<int32_t>();
+  _lastdsub = in.Read<int32_t>();
+  if (_dim != dim || _dim <= 0 || _nsubq <= 0 || _dsub <= 0 || _lastdsub <= 0 ||
       int64_t{_dsub} * (_nsubq - 1) + _lastdsub != _dim) {
     Invalid("a product quantizer has inconsistent sizes");
   }
-  _centroids.resize(size_t{static_cast<uint32_t>(_dim)} * kCentroids);
-  ReadInto(in, _centroids.data(), _centroids.size() * sizeof(float));
+  in.ReadInto(_centroids, size_t{static_cast<uint32_t>(_dim)} * kCentroids);
 }
 
 const float* ProductQuantizer::Centroids(int32_t m,
@@ -171,35 +227,32 @@ void ProductQuantizer::AddCode(float* x, const uint8_t* codes, int64_t row,
   }
 }
 
-void Matrix::Load(std::istream& in, bool quantized) {
+void Matrix::Load(ModelFile& in, bool quantized) {
   _quantized = quantized;
   if (!quantized) {
-    _rows = Read<int64_t>(in);
-    _cols = Read<int64_t>(in);
-    _data = Floats{Elements(_rows, _cols)};
-    ReadInto(in, _data.data(), _data.size() * sizeof(float));
+    _rows = in.Read<int64_t>();
+    _cols = in.Read<int64_t>();
+    const auto elements = Elements(_rows, _cols);
+    in.Expect(elements, sizeof(float));
+    _data = Floats{elements};
+    in.ReadInto(_data.data(), elements * sizeof(float));
     return;
   }
-  _qnorm = ReadFlag(in);
-  _rows = Read<int64_t>(in);
-  _cols = Read<int64_t>(in);
-  const auto codes = Read<int32_t>(in);
+  _qnorm = in.ReadFlag();
+  _rows = in.Read<int64_t>();
+  _cols = in.Read<int64_t>();
+  const auto codes = in.Read<int32_t>();
   if (codes < 0) {
     Invalid("a quantized matrix has a negative code size");
   }
-  _codes.resize(static_cast<size_t>(codes));
-  ReadInto(in, _codes.data(), _codes.size());
-  _pq.Load(in);
+  in.ReadInto(_codes, static_cast<size_t>(codes));
+  _pq.Load(in, _cols);
   if (Elements(_rows, _pq.Subquantizers()) != _codes.size()) {
     Invalid("a quantized matrix has the wrong number of codes");
   }
   if (_qnorm) {
-    _norm_codes.resize(Elements(_rows, 1));
-    ReadInto(in, _norm_codes.data(), _norm_codes.size());
-    _npq.Load(in);
-    if (_npq.Subquantizers() != 1) {
-      Invalid("a norm quantizer has more than one subquantizer");
-    }
+    in.ReadInto(_norm_codes, Elements(_rows, 1));
+    _npq.Load(in, 1);
   }
 }
 
@@ -238,49 +291,44 @@ void Matrix::DotRows(const float* x, float* out) const noexcept {
 }
 
 Model::Model(const std::string& location) {
-  std::ifstream in{location, std::ios::binary};
-  if (!in.is_open()) {
-    throw std::invalid_argument(
-      absl::StrCat(location, " cannot be opened for loading!"));
+  ModelFile in{location};
+  const auto magic = in.Read<int32_t>();
+  const auto version = in.Read<int32_t>();
+  if (magic != kMagic || version > kVersion) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                    ERR_MSG(location, " has wrong file format!"));
   }
-  int32_t magic = 0;
-  int32_t version = 0;
-  in.read(reinterpret_cast<char*>(&magic), sizeof(magic));
-  in.read(reinterpret_cast<char*>(&version), sizeof(version));
-  if (!in || magic != kMagic || version > kVersion) {
-    throw std::invalid_argument(
-      absl::StrCat(location, " has wrong file format!"));
-  }
-  _dim = Read<int32_t>(in);
-  Read<int32_t>(in);
-  Read<int32_t>(in);
-  Read<int32_t>(in);
-  Read<int32_t>(in);
-  _word_ngrams = Read<int32_t>(in);
-  _loss = static_cast<Loss>(Read<int32_t>(in));
-  _kind = static_cast<Kind>(Read<int32_t>(in));
-  _bucket = Read<int32_t>(in);
-  _minn = Read<int32_t>(in);
-  _maxn = Read<int32_t>(in);
-  Read<int32_t>(in);
-  Read<double>(in);
-  if (_dim <= 0 || _loss < Loss::kHs || _loss > Loss::kOva ||
-      _kind < Kind::kCbow || _kind > Kind::kSupervised || _bucket < 0) {
-    Invalid("the arguments are out of range");
-  }
+  _dim = in.Read<int32_t>();
+  in.Read<int32_t>();
+  in.Read<int32_t>();
+  in.Read<int32_t>();
+  in.Read<int32_t>();
+  _word_ngrams = in.Read<int32_t>();
+  _loss = static_cast<Loss>(in.Read<int32_t>());
+  _kind = static_cast<Kind>(in.Read<int32_t>());
+  _bucket = in.Read<int32_t>();
+  _minn = in.Read<int32_t>();
+  _maxn = in.Read<int32_t>();
+  in.Read<int32_t>();
+  in.Read<double>();
   if (version == 11 && _kind == Kind::kSupervised) {
     _maxn = 0;
+  }
+  if (_dim <= 0 || _loss < Loss::kHs || _loss > Loss::kOva ||
+      _kind < Kind::kCbow || _kind > Kind::kSupervised || _bucket < 0 ||
+      _maxn < 0) {
+    Invalid("the arguments are out of range");
   }
   if (_bucket == 0 && (_maxn > 0 || _word_ngrams > 1)) {
     Invalid("subwords or word n-grams need buckets");
   }
   LoadDictionary(in);
-  const bool quantized = ReadFlag(in);
+  const bool quantized = in.ReadFlag();
   _input.Load(in, quantized);
   if (!quantized && _pruned >= 0) {
     Invalid("a pruned dictionary needs a quantized input matrix");
   }
-  const bool quantized_output = ReadFlag(in);
+  const bool quantized_output = in.ReadFlag();
   _output.Load(in, quantized && quantized_output);
 
   int64_t max_row = _nwords - 1;
@@ -309,44 +357,41 @@ Model::Model(const std::string& location) {
   ComputeWordVectors();
 }
 
-void Model::LoadDictionary(std::istream& in) {
-  const auto size = Read<int32_t>(in);
-  _nwords = Read<int32_t>(in);
-  _nlabels = Read<int32_t>(in);
-  Read<int64_t>(in);
-  _pruned = Read<int64_t>(in);
+void Model::LoadDictionary(ModelFile& in) {
+  const auto size = in.Read<int32_t>();
+  _nwords = in.Read<int32_t>();
+  _nlabels = in.Read<int32_t>();
+  in.Read<int64_t>();
+  _pruned = in.Read<int64_t>();
   if (size < 0 || _nwords < 0 || _nlabels < 0 ||
       int64_t{_nwords} + _nlabels != size) {
     Invalid("the dictionary sizes are inconsistent");
   }
+  if (_bucket > kMaxId - _nwords || _nlabels > kMaxId / 2) {
+    Invalid("the dictionary is too large");
+  }
+  in.Expect(static_cast<size_t>(size), kMinEntrySize);
   _offsets.reserve(static_cast<size_t>(size) + 1);
   _offsets.push_back(0);
   _label_counts.reserve(static_cast<size_t>(_nlabels));
   for (int32_t i = 0; i < size; ++i) {
-    for (;;) {
-      const auto c = in.get();
-      if (c == std::char_traits<char>::eof()) {
-        Invalid("the file ends early");
-      }
-      if (c == 0) {
-        break;
-      }
-      _strings.push_back(static_cast<char>(c));
+    for (char c; (c = in.ReadChar()) != '\0';) {
+      _strings.push_back(c);
     }
-    const auto count = Read<int64_t>(in);
-    const auto type = Read<int8_t>(in);
+    const auto count = in.Read<int64_t>();
+    const auto type = in.Read<int8_t>();
     if (type != (i < _nwords ? 0 : 1)) {
       Invalid("the dictionary entries are out of order");
     }
     if (type == 1) {
       _label_counts.push_back(count);
     }
-    _offsets.push_back(static_cast<uint32_t>(_strings.size()));
+    PushOffset(_offsets, _strings.size());
   }
   for (int64_t i = 0; i < _pruned; ++i) {
-    const auto from = Read<int32_t>(in);
-    const auto to = Read<int32_t>(in);
-    if (to < 0) {
+    const auto from = in.Read<int32_t>();
+    const auto to = in.Read<int32_t>();
+    if (to < 0 || to > kMaxId - _nwords) {
       Invalid("the pruned buckets are out of range");
     }
     _pruneidx[from] = to;
@@ -366,31 +411,28 @@ void Model::LoadDictionary(std::istream& in) {
       word.assign("<").append(entry).append(">");
       AddSubwords(word, _subwords);
     }
-    _subword_offsets.push_back(static_cast<uint32_t>(_subwords.size()));
+    PushOffset(_subword_offsets, _subwords.size());
   }
 }
 
 void Model::BuildTree() {
-  const int32_t osz = _nlabels;
-  const size_t nodes = 2 * static_cast<size_t>(osz) - 1;
-  std::vector<int64_t> counts(nodes, int64_t{1000000000000000});
-  _tree.assign(nodes, Node{.left = -1, .right = -1});
-  for (int32_t i = 0; i < osz; ++i) {
-    counts[i] = _label_counts[i];
-  }
-  int32_t leaf = osz - 1;
-  int32_t node = osz;
-  for (size_t i = osz; i < nodes; ++i) {
+  const int32_t nodes = 2 * _nlabels - 1;
+  auto counts = _label_counts;
+  counts.reserve(static_cast<size_t>(nodes));
+  _tree.assign(static_cast<size_t>(nodes), Node{.left = -1, .right = -1});
+  int32_t leaf = _nlabels - 1;
+  int32_t node = _nlabels;
+  for (int32_t i = _nlabels; i < nodes; ++i) {
     int32_t mini[2];
     for (auto& m : mini) {
-      if (leaf >= 0 && counts[leaf] < counts[node]) {
+      if (leaf >= 0 && (node == i || counts[leaf] < counts[node])) {
         m = leaf--;
       } else {
         m = node++;
       }
     }
     _tree[i] = {.left = mini[0], .right = mini[1]};
-    counts[i] = counts[mini[0]] + counts[mini[1]];
+    counts.push_back(std::saturating_add(counts[mini[0]], counts[mini[1]]));
   }
 }
 
@@ -446,14 +488,14 @@ void Model::AddSubwords(std::string_view word,
                         std::vector<int32_t>& ids) const {
   const auto bucket = static_cast<uint32_t>(_bucket);
   for (size_t i = 0; i < word.size(); ++i) {
-    if (IsContinuation(word[i])) {
+    if (utf8_utils::IsContinuation(word[i])) {
       continue;
     }
     uint32_t hash = kFnvBasis;
     for (size_t j = i, n = 1;
          j < word.size() && n <= static_cast<size_t>(_maxn); ++n) {
       hash = HashStep(hash, word[j++]);
-      while (j < word.size() && IsContinuation(word[j])) {
+      while (j < word.size() && utf8_utils::IsContinuation(word[j])) {
         hash = HashStep(hash, word[j++]);
       }
       if (n >= static_cast<size_t>(_minn) &&
@@ -497,7 +539,7 @@ void Model::AddWordNgrams(Scratch& scratch) const {
   const auto count = static_cast<int32_t>(hashes.size());
   for (int32_t i = 0; i < count; ++i) {
     auto hash = static_cast<uint64_t>(hashes[i]);
-    for (int32_t j = i + 1; j < count && j < i + _word_ngrams; ++j) {
+    for (int32_t j = i + 1; j < count && j - i < _word_ngrams; ++j) {
       hash = hash * kNgramPrime + static_cast<uint64_t>(hashes[j]);
       PushHash(scratch.ids,
                static_cast<int32_t>(hash % static_cast<uint64_t>(_bucket)));
@@ -564,27 +606,31 @@ float Model::Sigmoid(float x) const noexcept {
     (x + kMaxSigmoid) * kSigmoidTableSize / kMaxSigmoid / 2))];
 }
 
-void Model::Dfs(float threshold, int32_t node, float score, const float* hidden,
-                Best& best) const {
-  if (score < StdLog(threshold)) {
-    return;
+void Model::SearchTree(float threshold, Scratch& scratch) const {
+  auto& best = scratch.best;
+  auto& pending = scratch.pending;
+  const float lowest = StdLog(threshold);
+  pending.assign(1, {0.0f, 2 * _nlabels - 2});
+  while (!pending.empty()) {
+    const auto [score, node] = pending.back();
+    pending.pop_back();
+    if (score < lowest || (best.Full() && score < best.Worst().score)) {
+      continue;
+    }
+    const auto& [left, right] = _tree[static_cast<size_t>(node)];
+    if (left == -1 && right == -1) {
+      best.Push({score, node});
+      continue;
+    }
+    float f = _output.DotRow(scratch.hidden.data(), node - _nlabels);
+    if (!_output.Quantized() && std::isnan(f)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                      ERR_MSG("Encountered NaN."));
+    }
+    f = static_cast<float>(1. / (1 + std::exp(-f)));
+    pending.push_back({score + StdLog(f), right});
+    pending.push_back({score + StdLog(static_cast<float>(1.0 - f)), left});
   }
-  if (best.Full() && score < best.Worst().score) {
-    return;
-  }
-  const auto& [left, right] = _tree[static_cast<size_t>(node)];
-  if (left == -1 && right == -1) {
-    best.Push({score, node});
-    return;
-  }
-  float f = _output.DotRow(hidden, node - _nlabels);
-  if (!_output.Quantized() && std::isnan(f)) {
-    throw std::runtime_error("Encountered NaN.");
-  }
-  f = static_cast<float>(1. / (1 + std::exp(-f)));
-  Dfs(threshold, left, score + StdLog(static_cast<float>(1.0 - f)), hidden,
-      best);
-  Dfs(threshold, right, score + StdLog(f), hidden, best);
 }
 
 void Model::Predict(std::string_view text, int32_t k, float threshold,
@@ -604,14 +650,15 @@ void Model::Predict(std::string_view text, int32_t k, float threshold,
   auto& best = scratch.best;
   best.Restart(static_cast<size_t>(k));
   if (_loss == Loss::kHs) {
-    Dfs(threshold, 2 * _nlabels - 2, 0.0f, scratch.hidden.data(), best);
+    SearchTree(threshold, scratch);
   } else {
     auto& output = scratch.output;
     output.resize(static_cast<size_t>(_nlabels));
     _output.DotRows(scratch.hidden.data(), output.data());
     if (!_output.Quantized() &&
         absl::c_any_of(output, [](float x) { return std::isnan(x); })) {
-      throw std::runtime_error("Encountered NaN.");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                      ERR_MSG("Encountered NaN."));
     }
     if (_loss == Loss::kSoftmax) {
       float max = output[0];
@@ -690,13 +737,10 @@ std::shared_ptr<const Model> GetOrBuildModel(duckdb::SharedObjectCache& cache,
   try {
     return cache.GetOrBuild<Model>(
       location, [&] { return std::make_unique<Model>(location); });
-  } catch (const std::exception& e) {
+  } catch (const SqlError& error) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                     ERR_MSG("failed to load fasttext model from: ", location,
-                            ", error: ", e.what()));
-  } catch (...) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
-                    ERR_MSG("failed to load fasttext model from: ", location));
+                            ", error: ", error.Message()));
   }
 }
 

@@ -28,33 +28,34 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/common/vector/vector_writer.hpp>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
+#include "iresearch/formats/column/codecs/bytes/codec.hpp"
 #include "iresearch/formats/column/codecs/bytes/segment_dictionary.hpp"
-#include "iresearch/formats/column/codecs/codec_type.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
+#include "iresearch/formats/column/codecs/text/function.hpp"
 #include "iresearch/formats/column/codecs/text/segment_rows.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
-#include "iresearch/formats/column/codecs/text/text_function.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/writer.hpp"
 
 namespace irs::codecs::text::blob {
 
@@ -149,10 +150,7 @@ class FrameSpans {
     }
     size_t last = 0;
     for (size_t j = 0; j < count; ++j) {
-      const auto i =
-        1 + static_cast<size_t>((static_cast<double>(j) + offset(j)) *
-                                static_cast<double>(rest) /
-                                static_cast<double>(count));
+      const auto i = 1 + (j * rest + offset(j, rest)) / count;
       if (i != last) {
         last = i;
         visit(i);
@@ -232,8 +230,8 @@ class CompressionState {
     });
   }
 
-  IRS_FORCE_INLINE void Compress(
-    uint32_t code, std::span<const duckdb::string_t* const> values) {
+  IRS_FORCE_INLINE void Compress(uint32_t code,
+                                 std::span<const duckdb::string_t> values) {
     if constexpr (kShape == Shape::Dictionary) {
       _rows.AddCode(code, values, [](const duckdb::string_t&, uint32_t) {});
     } else {
@@ -277,8 +275,8 @@ class CompressionState {
                       [](const duckdb::string_t& e) { return e.GetSize(); });
     EncodedFrames encoded{
       .codec = kCodec,
-      .frames = _frames,
       .max_length = rows.max_len,
+      .frames = _frames,
     };
     if constexpr (!kBatchFrames) {
       encoded.flags = Flags();
@@ -449,7 +447,7 @@ class CompressionState {
     uint64_t sampled_trained = 0;
     uint64_t sampled_first = 0;
     _spans.Sample(
-      1, [](size_t) { return 0.5; },
+      1, [](size_t, size_t rest) { return rest / 2; },
       [&](size_t i) {
         const auto raw = Slice(i);
         sampled_raw += raw.size();
@@ -541,7 +539,8 @@ class SizeEstimator {
       uint64_t sampled_raw = 0;
       uint64_t sampled = 0;
       spans.Sample(
-        kSampleFrames, [](size_t j) { return Jitter(j); },
+        kSampleFrames,
+        [](size_t j, size_t rest) { return ScatteredPlace(j + 1, rest); },
         [&](size_t i) {
           const auto raw = frame(i);
           sampled_raw += raw.size();
@@ -562,14 +561,6 @@ class SizeEstimator {
   }
 
  private:
-  static double Jitter(uint64_t stratum) noexcept {
-    uint64_t z = stratum + 1;
-    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-    z ^= z >> 31;
-    return static_cast<double>(z >> 11) * 0x1.0p-53;
-  }
-
   std::string_view Assemble(const Profile& p, size_t first, size_t end) {
     _frame.clear();
     ConcatEntries(p, first, end, _frame);
@@ -684,7 +675,7 @@ class TrialSizes final : public State {
     const auto& distinct = _values.distinct;
     p.values = distinct;
     const auto add = [&](uint32_t code) {
-      const auto size = static_cast<uint32_t>(distinct[code - 1]->GetSize());
+      const auto size = static_cast<uint32_t>(distinct[code - 1].GetSize());
       p.raw += size;
       p.max_len = std::max(p.max_len, size);
     };
@@ -727,7 +718,7 @@ class TrialSizes final : public State {
     std::vector<duckdb::string_t> entries;
     entries.reserve(arrival.codes.size());
     for (const auto code : arrival.codes) {
-      entries.emplace_back(*_values.distinct[code - 1]);
+      entries.emplace_back(_values.distinct[code - 1]);
     }
     SortScratch scratch;
     SortEntries(entries, scratch);
@@ -1067,6 +1058,8 @@ inline constexpr uint64_t kInlineHitCost = 32;
 template<typename Codec>
 struct Scan {
   static constexpr ByteCodec kCodec = Codec::kCodec;
+  static constexpr bool kStoredSizes = true;
+  static constexpr bool kPrefixedEntries = false;
   using Fetch = blob::Fetch<Codec>;
 
   template<typename Frames>
@@ -1172,22 +1165,21 @@ struct Scan {
     }
   }
 
-  template<typename Frames, typename Entry>
+  template<typename Frames>
   void Select(Frames& s, duckdb::Vector& result, duckdb::idx_t result_offset,
-              duckdb::idx_t count, Entry entry_at, uint32_t window_first,
-              uint32_t window_end) {
+              duckdb::idx_t count, SelectedEntries entry_at) {
     auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(result, count,
                                                                result_offset);
     auto& arena = duckdb::StringVector::GetStringAllocator(result);
     bool referenced = false;
     for (duckdb::idx_t i = 0; i < count;) {
-      auto e = static_cast<uint32_t>(entry_at(i));
+      auto e = entry_at(i);
       const auto f = s.FrameOf(e);
       const auto first = s.frames[f].first_entry;
       const auto end = s.FrameEnd(f);
       auto j = i + 1;
       for (; j < count; ++j) {
-        const auto next = static_cast<uint32_t>(entry_at(j));
+        const auto next = entry_at(j);
         SDB_ASSERT(e < next);
         if (next >= end) {
           break;
@@ -1207,8 +1199,8 @@ struct Scan {
                                     ? kInlineHitCost
                                     : kHitCost;
         const bool done =
-          end <= window_end ||
-          count * uint64_t{end - window_end} < window_end - window_first;
+          end <= entry_at.end ||
+          count * uint64_t{end - entry_at.end} < entry_at.end - entry_at.first;
         if (done &&
             inflated * entry_bytes * kInflateByteCost +
                 prefix * kPrefixEntryCost +
@@ -1231,12 +1223,29 @@ struct Scan {
     }
   }
 
-  template<typename Frames, typename Entry, typename Writer>
-  void EmitRows(Frames& s, uint32_t f, duckdb::idx_t i, duckdb::idx_t j,
-                Entry entry_at, duckdb::ArenaAllocator& arena, Writer& writer) {
+  template<ColumnOutput O, typename Frames, typename Entry, typename Visit>
+  void FrameLengths(Frames& s, uint32_t f, duckdb::idx_t i, duckdb::idx_t end,
+                    Entry entry_at, Visit&& visit) {
+    const auto value_at = InflateThrough(s, f, entry_at(end - 1));
+    for (; i < end; ++i) {
+      visit(i, OutputOf<O>(value_at(entry_at(i))));
+    }
+  }
+
+  template<typename Frames, typename Entry>
+  void FrameHeads(Frames& s, uint32_t f, duckdb::idx_t i, duckdb::idx_t end,
+                  Entry entry_at, SliceWriter& slices) {
+    const auto value_at = InflateThrough(s, f, entry_at(end - 1));
+    for (; i < end; ++i) {
+      slices.Write(i, value_at(entry_at(i)));
+    }
+  }
+
+  template<typename Frames>
+  auto InflateThrough(Frames& s, uint32_t f, uint32_t last) {
     const auto& m = s.frames[f];
     const auto first = m.first_entry;
-    const auto prefix = static_cast<uint32_t>(entry_at(j - 1)) - first + 1;
+    const auto prefix = last - first + 1;
     if (ends.size() < prefix) {
       ends.resize(prefix);
     }
@@ -1256,20 +1265,28 @@ struct Scan {
     if (got.size() < end) [[unlikely]] {
       ThrowCorrupted("text", "frame is inconsistent");
     }
-    const auto span = [&](duckdb::idx_t k) {
-      const auto at = static_cast<uint32_t>(entry_at(k)) - first;
-      const auto begin = at == 0 ? 0 : ends[at - 1];
-      return std::string_view{got.data() + begin, ends[at] - begin};
-    };
+    return [data = got.data(), ends = ends.data(), first](uint32_t entry)
+             IRS_FORCE_INLINE {
+               const auto at = entry - first;
+               const auto begin = at == 0 ? 0 : ends[at - 1];
+               return std::string_view{data + begin, ends[at] - begin};
+             };
+  }
+
+  template<typename Frames, typename Writer>
+  void EmitRows(Frames& s, uint32_t f, duckdb::idx_t i, duckdb::idx_t j,
+                SelectedEntries entry_at, duckdb::ArenaAllocator& arena,
+                Writer& writer) {
+    const auto value_at = InflateThrough(s, f, entry_at(j - 1));
     uint64_t bytes = 0;
     for (auto k = i; k < j; ++k) {
-      const auto len = span(k).size();
+      const auto len = value_at(entry_at(k)).size();
       bytes += len > duckdb::string_t::INLINE_LENGTH ? len : 0;
     }
     auto* out =
       bytes != 0 ? duckdb::char_ptr_cast(arena.Allocate(bytes)) : nullptr;
     for (auto k = i; k < j; ++k) {
-      const auto value = span(k);
+      const auto value = value_at(entry_at(k));
       const auto len = static_cast<uint32_t>(value.size());
       if (len <= duckdb::string_t::INLINE_LENGTH) {
         writer.WriteStringRef(duckdb::string_t{value.data(), len});

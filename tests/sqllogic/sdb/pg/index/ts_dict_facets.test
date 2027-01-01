@@ -1234,8 +1234,7 @@ query
 EXPLAIN (FORMAT compact) SELECT cat, count(*) AS n FROM fconst_idx WHERE false GROUP BY cat
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star()
-  EMPTY_RESULT
+EMPTY_RESULT
 
 # The same folding applies on the GROUPING SETS path (multiple singleton
 # keyword keys): a constant-true WHERE is transparent and the multi-field term
@@ -1407,3 +1406,191 @@ DROP TABLE fhv_plain
 
 statement ok
 DROP TABLE fhv
+
+# A DISTINCT reads the terms instead of the rows when they are few and no search selects rows.
+
+statement ok
+CREATE TABLE fdt AS SELECT i::INT AS id, 'key' || i AS uniq, 'u' || i % 1000 AS usr, 'c' || i % 20 AS cat, CASE WHEN i % 5000 = 7 THEN 'rare' ELSE 'most' END AS body FROM range(20000) r(i)
+
+statement ok
+CREATE INDEX fdt_idx ON fdt USING inverted(uniq fct_kw, usr fct_kw, cat fct_kw, body fct_kw) INCLUDE (uniq, usr, cat)
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT uniq FROM fdt_idx WHERE body @@ 'rare';
+----
+QUERY PLAN
+PROJECTION (est=4000) Projections: __internal_decompress_string(#0)
+  HASH_GROUP_BY (est=4000) Groups: #0
+    PROJECTION (est=4000) Projections: __internal_compress_string_uhugeint(uniq)
+      IRESEARCH_SCAN (est=4000) Index: fdt_idx; Lookup: search; Projections: uniq
+        Index Filter:
+          Term {Field: body(string); Value: rare}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT usr FROM fdt_idx WHERE body @@ 'rare';
+----
+QUERY PLAN
+PROJECTION (est=4000) Projections: __internal_decompress_string(#0)
+  HASH_GROUP_BY (est=4000) Groups: #0
+    PROJECTION (est=4000) Projections: __internal_compress_string_ubigint(usr)
+      IRESEARCH_SCAN (est=4000) Index: fdt_idx; Lookup: search; Projections: usr
+        Index Filter:
+          Term {Field: body(string); Value: rare}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT cat FROM fdt_idx WHERE body @@ 'rare';
+----
+QUERY PLAN
+PROJECTION (est=4000) Projections: __internal_decompress_string(#0)
+  HASH_GROUP_BY (est=4000) Groups: #0
+    PROJECTION (est=4000) Projections: __internal_compress_string_uinteger(cat)
+      IRESEARCH_SCAN (est=4000) Index: fdt_idx; Lookup: search; Projections: cat
+        Index Filter:
+          Term {Field: body(string); Value: rare}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT uniq FROM fdt_idx;
+----
+QUERY PLAN
+PROJECTION (est=20000) Projections: __internal_decompress_string(#0)
+  HASH_GROUP_BY (est=20000) Groups: #0
+    PROJECTION (est=20000) Projections: __internal_compress_string_uhugeint(uniq)
+      IRESEARCH_SCAN (est=20000) Index: fdt_idx; Lookup: search; Projections: uniq
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT usr FROM fdt_idx;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=1000) Groups: #0
+  IRESEARCH_SCAN (est=1000) Index: fdt_idx; Lookup: search; TsDict: usr; Projections: sdb_inverted_index_term$usr
+
+
+query
+SELECT DISTINCT uniq FROM fdt_idx WHERE body @@ 'rare' ORDER BY uniq;
+----
+uniq
+key10007
+key15007
+key5007
+key7
+
+
+statement ok
+DROP TABLE fdt
+
+# With a deleted row or a search the terms are counted for each row group before the first one comes out.
+
+statement ok
+CREATE TABLE fdd WITH (compaction_interval = 0) AS SELECT i::INT AS id, 'u' || i % 1000 AS usr, 'c' || i % 20 AS cat FROM range(20000) r(i)
+
+statement ok
+CREATE INDEX fdd_idx ON fdd USING inverted(usr fct_kw, cat fct_kw) INCLUDE (usr, cat)
+
+statement ok
+DELETE FROM fdd WHERE cat = 'c3'
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT cat FROM fdd_idx;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=20) Groups: #0
+  IRESEARCH_SCAN (est=20) Index: fdd_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT cat FROM fdd_idx LIMIT 5;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=5) Limit: 5
+  PROJECTION (est=19000) Projections: __internal_decompress_string(#0)
+    HASH_GROUP_BY (est=19000) Groups: #0; Group Limit: 5
+      PROJECTION (est=19000) Projections: __internal_compress_string_uinteger(cat)
+        IRESEARCH_SCAN (est=19000) Index: fdd_idx; Lookup: search; Projections: cat
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT usr FROM fdd_idx;
+----
+QUERY PLAN
+PROJECTION (est=19000) Projections: __internal_decompress_string(#0)
+  HASH_GROUP_BY (est=19000) Groups: #0
+    PROJECTION (est=19000) Projections: __internal_compress_string_ubigint(usr)
+      IRESEARCH_SCAN (est=19000) Index: fdd_idx; Lookup: search; Projections: usr
+
+
+query
+EXPLAIN (FORMAT compact) SELECT usr FROM fdd_idx GROUP BY usr;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=632) Groups: #0
+  IRESEARCH_SCAN (est=1000) Index: fdd_idx; Lookup: search; TsDict: usr; Projections: sdb_inverted_index_term$usr
+
+
+query
+SELECT count(*), count(*) FILTER (WHERE cat = 'c3') AS deleted FROM (SELECT DISTINCT cat FROM fdd_idx) q;
+----
+count	deleted
+19	0
+
+
+query
+SELECT count(*) FROM (SELECT DISTINCT cat FROM fdd_idx LIMIT 5) q;
+----
+count
+5
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT DISTINCT usr FROM fdd_idx) a) AS by_rows, (SELECT count(*) FROM (SELECT usr FROM fdd_idx GROUP BY usr) b) AS by_terms;
+----
+by_rows	by_terms
+950	950
+
+
+statement ok
+DROP TABLE fdd
+
+# A GROUP BY then reads the rows when it has more terms than a row group has rows.
+
+statement ok
+CREATE TABLE fdg WITH (row_group_size = 2048) AS SELECT i::INT AS id, 'key' || i AS uniq, CASE WHEN i % 5000 = 7 THEN 'rare' ELSE 'most' END AS body FROM range(20000) r(i)
+
+statement ok
+CREATE INDEX fdg_idx ON fdg USING inverted(uniq fct_kw, body fct_kw) INCLUDE (uniq)
+
+query
+EXPLAIN (FORMAT compact) SELECT uniq FROM fdg_idx GROUP BY uniq;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=12642) Groups: #0
+  IRESEARCH_SCAN (est=20000) Index: fdg_idx; Lookup: search; TsDict: uniq; Projections: sdb_inverted_index_term$uniq
+
+
+query
+EXPLAIN (FORMAT compact) SELECT uniq FROM fdg_idx WHERE body @@ 'rare' GROUP BY uniq;
+----
+QUERY PLAN
+PROJECTION (est=3625) Projections: __internal_decompress_string(#0)
+  HASH_GROUP_BY (est=3625) Groups: #0
+    PROJECTION (est=4000) Projections: __internal_compress_string_uhugeint(uniq)
+      IRESEARCH_SCAN (est=4000) Index: fdg_idx; Lookup: search; Projections: uniq
+        Index Filter:
+          Term {Field: body(string); Value: rare}
+
+
+query
+SELECT uniq FROM fdg_idx WHERE body @@ 'rare' GROUP BY uniq ORDER BY uniq;
+----
+uniq
+key10007
+key15007
+key5007
+key7
+
+
+statement ok
+DROP TABLE fdg

@@ -1,0 +1,36 @@
+control substitution on
+
+# Reading a field of a record or an element of a list that is built in the same expression keeps the collation given to it.
+
+statement ok
+CREATE TABLE c(s VARCHAR);
+
+statement ok
+INSERT INTO c VALUES ('a');
+
+foreach element ({'b':s}).b ([s,'x'])[1]
+
+query
+SELECT s FROM c WHERE ${element} COLLATE nocase = 'A';
+----
+s
+a
+
+query
+SELECT s FROM c WHERE ${element} = 'A';
+----
+s
+
+query
+SELECT s FROM c WHERE ${element} COLLATE nocase = 'A' COLLATE nocase;
+----
+s
+a
+
+query
+SELECT count(*) AS n FROM c GROUP BY ${element} COLLATE nocase;
+----
+n
+1
+
+endloop

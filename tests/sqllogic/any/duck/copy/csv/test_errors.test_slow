@@ -21,5 +21,16 @@ COPY (
   FROM lineitem) TO '${__TEST_DIR__}/lineitem_malformed.csv' (HEADER);
 
 # Should return 1234567 + 1 (Header)
+onlyif duckdb
 statement error CSV Error on Line: 1234568
 COPY lineitem FROM '${__TEST_DIR__}/lineitem_malformed.csv';
+
+skipif duckdb
+statement error
+COPY lineitem FROM '${__TEST_DIR__}/lineitem_malformed.csv';
+----
+db error: ERROR: invalid input syntax for type bigint: "thisisnotanumber"
+
+
+statement error CSV Error on Line: 1234568
+SELECT sum(l_orderkey) FROM read_csv('${__TEST_DIR__}/lineitem_malformed.csv');

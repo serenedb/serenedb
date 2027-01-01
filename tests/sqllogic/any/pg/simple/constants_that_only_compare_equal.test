@@ -1,0 +1,76 @@
+# Intervals and floats can be equal and still give different results, so expressions with them are not the same.
+query
+SELECT d + INTERVAL '30 days' AS days, d + INTERVAL '1 month' AS month, d + INTERVAL '1 day' AS day, d + INTERVAL '24 hours' AS hours
+FROM (VALUES (TIMESTAMP '2008-05-17 00:00:00')) t(d);
+----
+days	month	day	hours
+2008-06-16 00:00:00	2008-06-17 00:00:00	2008-05-18 00:00:00	2008-05-18 00:00:00
+
+
+query
+SELECT max(d + INTERVAL '1 month') AS month, max(d + INTERVAL '30 days') AS days, max(d + INTERVAL '1 year') AS year, max(d + INTERVAL '360 days') AS days360
+FROM (VALUES (TIMESTAMP '2008-05-17 00:00:00')) t(d);
+----
+month	days	year	days360
+2008-06-17 00:00:00	2008-06-16 00:00:00	2009-05-17 00:00:00	2009-05-12 00:00:00
+
+
+query
+SELECT d + INTERVAL '30 days' AS shifted, count(*) AS n FROM (VALUES (TIMESTAMP '2008-05-17 00:00:00'), (TIMESTAMP '2008-05-17 00:00:00')) t(d) GROUP BY d + INTERVAL '30 days';
+----
+shifted	n
+2008-06-16 00:00:00	2
+
+
+statement ok
+CREATE TABLE cce_t (d TIMESTAMP, a TIMESTAMP, b TIMESTAMP, x float8);
+
+
+statement ok
+INSERT INTO cce_t (d, x) VALUES ('2008-05-17', 1), ('2024-01-31', -2);
+
+
+statement ok
+UPDATE cce_t SET a = d + INTERVAL '30 days', b = d + INTERVAL '1 month';
+
+
+query
+SELECT a, b FROM cce_t ORDER BY d;
+----
+a	b
+2008-06-16 00:00:00	2008-06-17 00:00:00
+2024-03-01 00:00:00	2024-02-29 00:00:00
+
+
+query
+SELECT x * '0'::float8 AS plus, x * '-0'::float8 AS minus FROM cce_t ORDER BY d;
+----
+plus	minus
+0	-0
+-0	0
+
+
+query
+SELECT count(*) FILTER (WHERE (x * '0'::float8)::text = '0') AS plus, count(*) FILTER (WHERE (x * '-0'::float8)::text = '0') AS minus FROM cce_t WHERE x > 0;
+----
+plus	minus
+1	0
+
+
+# In an array, too.
+query
+SELECT d + (CASE WHEN x > 0 THEN ARRAY[INTERVAL '1 month'] END)[1] AS month, d + (CASE WHEN x > 0 THEN ARRAY[INTERVAL '30 days'] END)[1] AS days FROM cce_t WHERE x > 0;
+----
+month	days
+2008-06-17 00:00:00	2008-06-16 00:00:00
+
+
+query
+SELECT INTERVAL '30 days' = INTERVAL '1 month' AS equal, '0'::float8 = '-0'::float8 AS zeros;
+----
+equal	zeros
+t	t
+
+
+statement ok
+DROP TABLE cce_t;

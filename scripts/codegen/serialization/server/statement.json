@@ -1,0 +1,227 @@
+[
+  {
+    "class": "SelectStatement",
+    "includes": [
+      "server/parser/statement/select.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "node",
+        "type": "QueryNode*"
+      },
+      {
+        "id": 101,
+        "name": "named_param_map",
+        "type": "identifier_map_t<idx_t>"
+      }
+    ]
+  },
+  {
+    "class": "UpdateSetInfo",
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
+    "includes": [
+      "server/parser/statement/update.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "condition",
+        "type": "ParsedExpression*",
+        "nullable": true
+      },
+      {
+        "id": 101,
+        "name": "columns",
+        "type": "std::vector<Identifier>"
+      },
+      {
+        "id": 102,
+        "name": "expressions",
+        "type": "std::vector<ParsedExpression*>"
+      }
+    ],
+    "children": [
+      "expressions",
+      "condition"
+    ]
+  },
+  {
+    "class": "OnConflictInfo",
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
+    "includes": [
+      "server/parser/statement/insert.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "action_type",
+        "type": "OnConflictAction"
+      },
+      {
+        "id": 102,
+        "name": "set_info",
+        "type": "UpdateSetInfo*",
+        "nullable": true
+      },
+      {
+        "id": 103,
+        "name": "condition",
+        "type": "ParsedExpression*",
+        "nullable": true
+      },
+      {
+        "id": 104,
+        "name": "target",
+        "type": "std::vector<ParsedExpression*>"
+      }
+    ],
+    "children": [
+      "target",
+      "condition",
+      "set_info"
+    ]
+  },
+  {
+    "class": "MergeIntoAction",
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
+    "includes": [
+      "server/parser/statement/merge_into.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "action_type",
+        "type": "MergeActionType"
+      },
+      {
+        "id": 101,
+        "name": "condition",
+        "type": "ParsedExpression*",
+        "nullable": true
+      },
+      {
+        "id": 102,
+        "name": "update_info",
+        "type": "UpdateSetInfo*",
+        "nullable": true
+      },
+      {
+        "id": 103,
+        "name": "insert_columns",
+        "type": "std::vector<Identifier>"
+      },
+      {
+        "id": 104,
+        "name": "expressions",
+        "type": "std::vector<ParsedExpression*>"
+      },
+      {
+        "id": 105,
+        "name": "column_order",
+        "type": "InsertColumnOrder",
+        "default": "InsertColumnOrder::INSERT_BY_POSITION"
+      },
+      {
+        "id": 106,
+        "name": "default_values",
+        "type": "bool",
+        "default": "false"
+      },
+      {
+        "id": 107,
+        "name": "exclude_columns",
+        "type": "identifier_set_t"
+      },
+      {
+        "id": 108,
+        "name": "overriding",
+        "type": "InsertOverriding",
+        "default": "InsertOverriding::NONE"
+      },
+      {
+        "id": 16492,
+        "name": "on_conflict_update",
+        "type": "bool",
+        "default": "false"
+      }
+    ]
+  },
+  {
+    "class": "CopyInfo",
+    "custom_implementation": true,
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
+    "includes": [
+      "server/parser/info/copy.hpp"
+    ],
+    "members": [
+      {
+        "name": "table",
+        "type": "QualifiedName",
+        "serialize_skip": true
+      },
+      {
+        "name": "select_list",
+        "type": "std::vector<Identifier>",
+        "serialize_skip": true
+      },
+      {
+        "name": "format",
+        "type": "std::string",
+        "serialize_skip": true
+      },
+      {
+        "name": "file_path",
+        "type": "std::string",
+        "serialize_skip": true
+      },
+      {
+        "name": "options",
+        "type": "identifier_map_t<std::vector<Value>>",
+        "serialize_skip": true
+      },
+      {
+        "name": "is_from",
+        "type": "bool",
+        "serialize_skip": true
+      },
+      {
+        "name": "is_format_auto_detected",
+        "type": "bool",
+        "serialize_skip": true
+      },
+      {
+        "name": "select_statement",
+        "type": "QueryNode*",
+        "serialize_skip": true
+      },
+      {
+        "name": "file_path_expression",
+        "type": "ParsedExpression*",
+        "serialize_skip": true
+      },
+      {
+        "name": "where_clause",
+        "type": "ParsedExpression*",
+        "serialize_skip": true
+      },
+      {
+        "name": "parsed_options",
+        "type": "identifier_map_t<ParsedExpression*>",
+        "serialize_skip": true
+      }
+    ]
+  }
+]

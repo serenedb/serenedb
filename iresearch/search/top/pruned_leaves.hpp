@@ -31,15 +31,16 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/search/detail/clause_rank.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/detail/score_filter.hpp"
+#include "iresearch/search/boolean/clause_rank.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/search/top/pruned_clause.hpp"
+#include "iresearch/search/top/score_filter.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::top {
 
@@ -68,7 +69,7 @@ class PrunedLeaves {
     : _fetcher{fetcher},
       _leaves{size, std::forward<Init>(init)},
       _scorers{size, [this](ScoreFunction& scorer,
-                            size_t i) { scorer = Scorer(_leaves[i]); }},
+                            size_t i) { scorer = ClauseScore(_leaves[i]); }},
       _order{size},
       _suffix{size} {}
 
@@ -78,7 +79,7 @@ class PrunedLeaves {
     : _fetcher{fetcher},
       _leaves{size, std::piecewise_construct, std::forward<Args>(args)},
       _scorers{size, [this](ScoreFunction& scorer,
-                            size_t i) { scorer = Scorer(_leaves[i]); }},
+                            size_t i) { scorer = ClauseScore(_leaves[i]); }},
       _order{size},
       _suffix{size} {}
 
@@ -343,14 +344,6 @@ class PrunedLeaves {
         out += static_cast<uint32_t>(hit);
       }
       return out;
-    }
-  }
-
-  static ScoreFunction Scorer(Leaf& leaf) {
-    if constexpr (requires { leaf.PrepareScore(); }) {
-      return leaf.PrepareScore();
-    } else {
-      return leaf.PrepareScore(ScoreMergeType::Sum, score_t{0});
     }
   }
 

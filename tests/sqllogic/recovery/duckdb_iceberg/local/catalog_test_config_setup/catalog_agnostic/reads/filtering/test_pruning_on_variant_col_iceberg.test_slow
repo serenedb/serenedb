@@ -37,17 +37,16 @@ call enable_logging('Iceberg', storage='memory');
 # A VARIANT reaches the client as JSON. The cast prints it as DuckDB does.
 # A plain name in ORDER BY would be the cast column, as in PostgreSQL.
 query
-select variant_col::VARCHAR from my_datalake.default_${__DATABASE__}.variant_bounds_tbl where variant_col.age > 60 order by variant_bounds_tbl.variant_col;
+select variant_col::VARCHAR from my_datalake.default_${__DATABASE__}.variant_bounds_tbl where variant_col.age <= 60 order by variant_bounds_tbl.variant_col;
 ----
 variant_col
-{'age': 70, 'name': Frank}
-{'age': 80, 'name': George}
-{'age': 90, 'name': Howard}
-{'age': 100, 'name': Ian}
-{'age': 110, 'name': Jill}
+{'age': 20, 'name': Alice}
+{'age': 30, 'name': Bob}
+{'age': 40, 'name': Chad}
+{'age': 50, 'name': Dylan}
+{'age': 60, 'name': Eric}
 
-# FIXME: not being skipped currently
-# skipped the first file.
+# The second file is skipped using its lower bound.
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----

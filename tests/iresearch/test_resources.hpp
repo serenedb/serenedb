@@ -21,17 +21,29 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/object_cache.hpp>
-#include <iresearch/storage/shared_object_cache.hpp>
+#include <memory>
 #include <string_view>
+#include <utility>
+#include <vector>
+
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/tokenizers/pipeline.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/config.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/runtime/settings.hpp"
+#include "iresearch/types/value.hpp"
 
 namespace tests {
+
+inline void DropCachedBlocks(duckdb::ExternalFileCache& cache) {
+  cache.SetEnabled(false);
+  cache.SetEnabled(true);
+}
 
 inline duckdb::SharedObjectCache& Cache() {
   return irs::Runtime::Get().SharedObjects();
@@ -40,6 +52,19 @@ inline duckdb::SharedObjectCache& Cache() {
 inline irs::analysis::MakeContext MakeCtx(
   duckdb::LogicalTypeId input = duckdb::LogicalTypeId::VARCHAR) {
   return {.input = input, .cache = Cache()};
+}
+
+template<typename Options>
+irs::analysis::Tokenizer::ptr Make(const Options& options) {
+  return Options::Owner::Make(options, MakeCtx());
+}
+
+inline irs::analysis::Tokenizer::ptr MakeChain(
+  std::vector<irs::analysis::Tokenizer::ptr> stages) {
+  if (stages.size() == 1) {
+    return std::move(stages.front());
+  }
+  return std::make_unique<irs::analysis::PipelineTokenizer>(std::move(stages));
 }
 
 void EvictFor(uint64_t bytes,
@@ -63,12 +88,6 @@ class [[nodiscard]] MemoryLimit {
   const uint64_t _before = _pool.GetMaxMemory();
 };
 
-duckdb::ClientContext& EngineContext();
-
-void CloseEngineContext();
-
-void BeginStatement(duckdb::ClientContext& context);
-
 class [[nodiscard]] ScopedSetting {
  public:
   explicit ScopedSetting(std::string_view name)
@@ -84,6 +103,40 @@ class [[nodiscard]] ScopedSetting {
 
  private:
   const duckdb::ConfigurationOption& _option;
+};
+
+class [[nodiscard]] DisabledCodecs {
+ public:
+  explicit DisabledCodecs(std::vector<duckdb::CompressionType> codecs) {
+    irs::Runtime::Get().Config().SetDisabledCompressionMethods(
+      std::move(codecs));
+  }
+  ~DisabledCodecs() {
+    irs::Runtime::Get().Config().SetDisabledCompressionMethods({});
+  }
+
+  DisabledCodecs(const DisabledCodecs&) = delete;
+  DisabledCodecs& operator=(const DisabledCodecs&) = delete;
+};
+
+class [[nodiscard]] WorkerThreads {
+ public:
+  explicit WorkerThreads(duckdb::idx_t total) { Set(total); }
+  ~WorkerThreads() { Set(_before); }
+
+  WorkerThreads(const WorkerThreads&) = delete;
+  WorkerThreads& operator=(const WorkerThreads&) = delete;
+
+ private:
+  static void Set(duckdb::idx_t total) {
+    auto& config = irs::Runtime::Get().Config();
+    irs::Runtime::SetThreads(
+      total, duckdb::Settings::Get<duckdb::ExternalThreadsSetting>(config));
+    config.options.maximum_threads = total;
+  }
+
+  const duckdb::idx_t _before =
+    irs::Runtime::Get().Config().options.maximum_threads;
 };
 
 }  // namespace tests

@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: GROUP BY on a subquery under a default collation, which holds for the whole server
+
+statement ok
+SET default_collation='nocase'
+
+query
+SELECT (SELECT 'MiXeD') AS g
+FROM range(2)
+GROUP BY (SELECT 'MiXeD');
+----
+MiXeD

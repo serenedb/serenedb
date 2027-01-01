@@ -1,0 +1,72 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/strings/match.h>
+
+#include <string>
+#include <string_view>
+
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/string/util.hpp"
+
+namespace duckdb {
+
+struct CaseInsensitiveStringHashFunction {
+  using is_transparent = void;
+
+  uint64_t operator()(std::string_view str) const {
+    return StringUtil::CIHash(str);
+  }
+};
+
+struct CaseInsensitiveStringEquality {
+  using is_transparent = void;
+
+  bool operator()(std::string_view a, std::string_view b) const {
+    return absl::EqualsIgnoreCase(a, b);
+  }
+};
+
+template<typename T>
+using case_insensitive_map_t =
+  irs::containers::FlatHashMap<std::string, T,
+                               CaseInsensitiveStringHashFunction,
+                               CaseInsensitiveStringEquality>;
+
+using case_insensitive_set_t =
+  irs::containers::FlatHashSet<std::string, CaseInsensitiveStringHashFunction,
+                               CaseInsensitiveStringEquality>;
+
+struct CaseInsensitiveStringCompare {
+  using is_transparent = void;
+
+  bool operator()(std::string_view s1, std::string_view s2) const {
+    return StringUtil::CILessThan(s1, s2);
+  }
+};
+
+// The texts must live as long as the set
+using case_insensitive_set_view_t =
+  irs::containers::FlatHashSet<std::string_view,
+                               CaseInsensitiveStringHashFunction,
+                               CaseInsensitiveStringEquality>;
+
+template<typename T>
+using case_insensitive_map_view_t =
+  irs::containers::FlatHashMap<std::string_view, T,
+                               CaseInsensitiveStringHashFunction,
+                               CaseInsensitiveStringEquality>;
+
+}  // namespace duckdb

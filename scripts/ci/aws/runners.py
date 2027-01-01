@@ -8,6 +8,7 @@ import os
 import time
 import traceback
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -17,13 +18,16 @@ HERE = Path(__file__).resolve().parent
 API = "https://api.github.com"
 TAG = "ci-vm"
 QUOTA_ERRORS = {"MaxSpotInstanceCountExceeded", "VcpuLimitExceeded"}
-HANDOVER = 20
+JOB_LABELS = {"build", "test", "test-s3"}
 PAUSE = 15
 LONGEST_PASS = 40
 NEWS = 120
 BOOT = 300
 BENCH_BOOT = 900
+IDLE = 180
 LONGEST_JOB = 12 * 3600
+DAY = 24 * 3600
+LATEST_NIGHTLY = 3 * 3600
 SHA256_PREFIX = bytes.fromhex("3031300d060960864801650304020105000420")
 
 
@@ -64,22 +68,18 @@ def served(config, labels):
 
 def serve(config, cloud, now, everywhere=False):
     boxes = config["boxes"]
+    runners = cloud.runners()
     jobs = sorted(cloud.jobs(everywhere), key=lambda job: job["since"])
     if not jobs and not everywhere and cloud.settled:
         return 0
-    runners = cloud.runners()
     vms = cloud.vms()
     dead = {vm["id"] for vm in vms if now - vm["since"] > LONGEST_JOB or never_came_up(runners, vm, now)}
     if dead:
         cloud.terminate(sorted(dead))
     vms = [vm for vm in vms if vm["id"] not in dead]
-
-    def idle(names):
-        found = [runners[name] for name in names if name in runners]
-        return [box for box in found if box["online"] and not box["busy"]]
-
     coming = collections.Counter(vm["kind"] for vm in vms if not runners.get(vm["runner"], {"busy": True})["busy"])
-    first, spare = idle(boxes["before_spot"]), idle(boxes["after_spot"])
+    ours = [runners[name] for name in boxes["names"] if name in runners]
+    spare = [box for box in ours if box["online"] and not box["busy"]]
     lent, need, left = set(), collections.defaultdict(list), 0
 
     def lend(job):
@@ -92,22 +92,27 @@ def serve(config, cloud, now, everywhere=False):
 
     for job in jobs:
         kind = kind_of(config, job["labels"])
-        box = next((box for box in first if job["labels"] <= box["labels"]), None)
-        if box and now - job["since"] < HANDOVER:
-            first.remove(box)
-            left += 1
-        elif kind and coming[kind]:
+        if kind and coming[kind]:
             coming[kind] -= 1
         elif kind:
             need[kind].append(job)
         elif "lan" not in job["labels"] or not lend(job):
             left += 1
+    for vm in vms:
+        runner = runners.get(vm["runner"])
+        if coming[vm["kind"]] and now - vm["since"] > IDLE and runner and runner["online"] and not runner["busy"]:
+            coming[vm["kind"]] -= 1
+            cloud.retire(vm, runner)
 
     on_demand = config["on_demand_vms"] - sum(vm["on_demand"] and not is_bench(vm["kind"]) for vm in vms)
     wanted = {kind: max(0, min(len(waiting), config["vms"][kind].get("max", len(waiting))
                                - sum(vm["kind"] == kind for vm in vms if is_bench(kind)))) for kind, waiting in need.items()}
+
+    def start_on_spot(kind):
+        return (0, False) if config["vms"][kind].get("on_demand") else cloud.start(kind, wanted[kind], "spot")
+
     with ThreadPoolExecutor(8) as pool:
-        spot = dict(zip(wanted, pool.map(lambda kind: cloud.start(kind, wanted[kind], "spot"), wanted)))
+        spot = dict(zip(wanted, pool.map(start_on_spot, wanted)))
     for kind, waiting in need.items():
         count, over_quota = spot[kind]
         if is_bench(kind):
@@ -121,16 +126,13 @@ def serve(config, cloud, now, everywhere=False):
         on_demand -= count
         left += len(waiting) - count
 
-    for name in [*boxes["before_spot"], *boxes["after_spot"]]:
-        if name in runners:
-            box = runners[name]
-            wanted = name in boxes["before_spot"] or name in lent
-            labels = box["custom"] | boxes["labels"] if wanted else box["custom"] - boxes["labels"]
-            if labels != box["custom"]:
-                cloud.label(box, labels)
+    for box in ours:
+        labels = box["custom"] - JOB_LABELS | (boxes["labels"] if box["name"] in lent else frozenset())
+        if labels != box["custom"]:
+            cloud.label(box, labels)
     cloud.forget([r for r in runners.values() if r["name"].startswith("aws-") and not r["online"] and not r["busy"]],
                  {vm["runner"] for vm in vms}, now)
-    cloud.settled = not lent
+    cloud.settled = not lent and not any(coming.values())
     print(json.dumps({"waiting": len(jobs), "vms": len(vms), "lent": sorted(lent), "without a machine": left,
                       "GitHub calls left": cloud.calls_left()}))
     return left
@@ -341,7 +343,7 @@ class Cloud:
                 Name=f"/{self.name}/runners/{instance}", Type="SecureString", Tier="Advanced",
                 Tags=[{"Key": "InstanceId", "Value": instance}],
                 Policies=json.dumps([{"Type": "Expiration", "Version": "1.0", "Attributes": {"Timestamp": until}}]),
-                Value=json.dumps({"jit": jit, "setup": vm.get("setup", ""), "runner": self.github.downloads()[vm["arch"]]}))
+                Value=json.dumps({"jit": jit, "setup": vm.get("setup", ""), "pull": vm.get("pull", ""), "runner": self.github.downloads()[vm["arch"]]}))
         except Exception:
             traceback.print_exc()
             self.terminate([instance])
@@ -354,6 +356,16 @@ class Cloud:
         self.ec2.terminate_instances(InstanceIds=instances)
         for instance in instances:
             self.recent.pop(instance, None)
+
+    def retire(self, vm, runner):
+        try:
+            self.github.call("DELETE", f"{self.org}/{runner['id']}")
+        except RuntimeError as e:
+            if ": HTTP 4" not in str(e):
+                raise
+            print(json.dumps({"kept": vm["id"], "why": str(e)}))
+        else:
+            self.terminate([vm["id"]])
 
     def label(self, box, labels):
         print(json.dumps({"box": box["name"], "labels": sorted(labels)}))
@@ -375,7 +387,7 @@ def webhook(config, event, secret, wake):
     if headers.get("x-github-event") == "workflow_job":
         note = json.loads(body)
         job = note["workflow_job"]
-        freed = note["action"] == "completed" and job.get("runner_name") in config["boxes"]["after_spot"]
+        freed = note["action"] == "completed" and job.get("runner_name") in config["boxes"]["names"]
         waits = note["action"] == "queued" and served(config, frozenset(label.lower() for label in job["labels"]))
         if freed or waits:
             told = {"id": job["id"], "labels": job["labels"], "created_at": job["created_at"],
@@ -395,6 +407,23 @@ def keep_serving(config, cloud, remaining, clock=time.time, sleep=time.sleep):
         if not left or remaining() < LONGEST_PASS + PAUSE:
             return left
         sleep(PAUSE)
+
+
+def start_nightly(config, github, now):
+    nightly = config["nightly"]
+    late = (int(now) - nightly["hour"] * 3600) % DAY
+    if late > LATEST_NIGHTLY:
+        return
+    since = datetime.fromtimestamp(int(now) - late, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def start():
+        workflow = f"repos/{nightly['repository']}/actions/workflows/{nightly['workflow']}"
+        tonight = urllib.parse.urlencode({"event": "workflow_dispatch", "branch": "main", "created": f">={since}"})
+        if github.call("GET", f"{workflow}/runs?{tonight}")["total_count"] == 0:
+            github.call("POST", f"{workflow}/dispatches", {"ref": "main", "inputs": nightly["inputs"]})
+        return True
+
+    github.keep(f"nightly of {since}", DAY, start)
 
 
 class App:
@@ -419,6 +448,10 @@ class App:
         if "Records" in event:
             news = [json.loads(record["body"]).get("waits") for record in event["Records"]]
             self.cloud.told |= {job["id"]: job for job in news if job}
+            try:
+                start_nightly(self.config, self.github, time.time())
+            except Exception:
+                traceback.print_exc()
             return {"without a machine": keep_serving(self.config, self.cloud, lambda: context.get_remaining_time_in_millis() / 1000)}
         return webhook(self.config, event, self.secret, self.wake)
 

@@ -28,7 +28,7 @@
 #include <type_traits>
 
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
 
 namespace irs {
 

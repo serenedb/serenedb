@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
 
 namespace tests {
 

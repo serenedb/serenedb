@@ -28,19 +28,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/numeric_utils.hpp>
-#include <iresearch/common/operator/comparison_operators.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/planner/filter/zonemap_checker.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
-#include <iresearch/storage/statistics/numeric_stats.hpp>
-#include <iresearch/storage/statistics/stats_writer.hpp>
-#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -52,10 +39,24 @@
 #include "iresearch/formats/column/codecs/numeric/alp_primitives.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_scan.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/formats/column/filter/state.hpp"
+#include "iresearch/formats/column/filter/zonemap_checker.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/statistics/writer.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
 
 namespace irs::codecs {
 namespace {
@@ -80,28 +81,6 @@ constexpr double kEncodingUpperLimit = 9223372036854774784.0;
 constexpr double kEncodingLowerLimit = -9223372036854774784.0;
 constexpr auto kEncodedUpperLimit = static_cast<int64_t>(kEncodingUpperLimit);
 constexpr size_t kMaxCombinations = 5;
-
-constexpr int64_t kFactArr[] = {
-  1,
-  10,
-  100,
-  1000,
-  10000,
-  100000,
-  1000000,
-  10000000,
-  100000000,
-  1000000000,
-  10000000000,
-  100000000000,
-  1000000000000,
-  10000000000000,
-  100000000000000,
-  1000000000000000,
-  10000000000000000,
-  100000000000000000,
-  1000000000000000000,
-};
 
 template<typename T>
 struct AlpTypedConstants;
@@ -292,7 +271,8 @@ int64_t EncodeValue(T value, AlpEncodingIndices encoding_indices) {
 template<typename T>
 T DecodeValue(int64_t encoded_value, AlpEncodingIndices encoding_indices) {
   return static_cast<T>(encoded_value) *
-         static_cast<T>(kFactArr[encoding_indices.factor]) *
+         static_cast<T>(
+           duckdb::kPowersOfTen<int64_t>[encoding_indices.factor]) *
          AlpTypedConstants<T>::kFracArr[encoding_indices.exponent];
 }
 
@@ -522,8 +502,7 @@ void Compress(const T* input_vector, idx_t n_values,
   }
 
   const auto bit_width =
-    duckdb::BitpackingPrimitives::MinimumBitWidth<uint64_t, false>(
-      min_max_diff);
+    duckdb::BitpackingPrimitives::MinimumBitWidth(min_max_diff);
   const auto bp_size =
     duckdb::BitpackingPrimitives::GetRequiredSize(n_values, bit_width);
   if constexpr (!kEmpty) {
@@ -562,7 +541,8 @@ void Decompress(duckdb::const_data_ptr_t for_encoded, T* output, idx_t count,
       reinterpret_cast<duckdb::data_ptr_t>(narrow), for_encoded, count,
       bit_width);
     const auto first = static_cast<uint32_t>(base);
-    const auto factor = static_cast<T>(kFactArr[vector_factor]);
+    const auto factor =
+      static_cast<T>(duckdb::kPowersOfTen<int64_t>[vector_factor]);
     const auto fraction = AlpTypedConstants<T>::kFracArr[vector_exponent];
 #pragma clang loop vectorize_width(2)
     for (idx_t i = 0; i < count; ++i) {
@@ -892,11 +872,11 @@ class AlpCompressionState {
   ColumnDataCheckpointData& _checkpoint_data;
   CompressedSegment _segment;
   duckdb::StatsWriter<T> _stats_writer;
+  uint32_t _next_vector_byte_index_start = kMetadataPointerSize;
   idx_t _vector_idx = 0;
   idx_t _nulls_idx = 0;
   idx_t _data_bytes_used = 0;
   idx_t _metadata_offset = kBlockSize;
-  uint32_t _next_vector_byte_index_start = kMetadataPointerSize;
   T _input_vector[kVectorSize] = {};
   uint16_t _vector_null_positions[kVectorSize] = {};
   AlpCompressionData<T> _compression_data;
@@ -1076,12 +1056,9 @@ template<typename T>
 void AlpFilter(const ColumnSegment& segment, ColumnScanState& state,
                idx_t vector_count, duckdb::Vector& result,
                duckdb::SelectionVector& sel, idx_t& sel_count,
-               const duckdb::TableFilter&,
                duckdb::TableFilterState& filter_state) {
   auto& scan_state = utils::downCast<AlpScanState<T>>(*state.scan_state);
-  const auto& checker =
-    *utils::downCast<duckdb::ExpressionFilterState>(filter_state)
-       .zonemap_checker;
+  const auto& checker = *filter_state.zonemap_checker;
   auto verdict = duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
   if (checker.IsFullyCompiled()) {
     if (!scan_state.filter_group_stats) {
@@ -1125,6 +1102,11 @@ void AlpFilter(const ColumnSegment& segment, ColumnScanState& state,
       verdict == duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL) {
     alp::SkipValues(scan_state, vector_count);
     sel_count = 0;
+    return;
+  }
+  if (verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE &&
+      state.filter_only) {
+    alp::SkipValues(scan_state, vector_count);
     return;
   }
   alp::Scan<AlpScanState<T>>(segment, state, vector_count, result, 0,
@@ -1184,7 +1166,7 @@ constexpr Codec kCodec{
 }  // namespace
 
 const Codec* AlpCodec(duckdb::PhysicalType physical) {
-  return Resolve<NumericAxis>(physical, [&]<typename T>() -> const Codec* {
+  return Resolve<NumericAxis>(physical, [&]<typename T> -> const Codec* {
     if constexpr (std::is_floating_point_v<T>) {
       return &kCodec<T>;
     } else {

@@ -1,0 +1,41 @@
+control substitution on
+
+# ClickHouse keeps rows with equal primary keys, so a scalar subquery by that key can still find a second row.
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default compression=lz4' AS chdup (TYPE clickhouse);
+
+
+query
+SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'DROP TABLE IF EXISTS default.dup_keys');
+----
+n
+1
+
+
+statement ok
+CREATE TABLE chdup.default.dup_keys (k BIGINT, v BIGINT, PRIMARY KEY (k));
+
+
+statement ok
+INSERT INTO chdup.default.dup_keys VALUES (1, 10), (1, 11), (2, 20);
+
+
+query
+SELECT o.k, (SELECT d.v FROM chdup.default.dup_keys d WHERE d.k = o.k) AS v FROM (VALUES (2::BIGINT), (3)) o(k) ORDER BY o.k;
+----
+k	v
+2	20
+3	NULL
+
+
+statement error More than one row returned by a subquery used as an expression
+SELECT o.k, (SELECT d.v FROM chdup.default.dup_keys d WHERE d.k = o.k) AS v FROM (VALUES (1::BIGINT), (2)) o(k);
+
+
+statement ok
+DROP TABLE chdup.default.dup_keys;
+
+
+statement ok
+DETACH chdup;

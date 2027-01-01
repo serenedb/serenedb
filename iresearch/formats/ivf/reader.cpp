@@ -1,0 +1,151 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/formats/ivf/reader.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <memory>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/vector_batches.hpp"
+#include "iresearch/search/filters/vector_util.hpp"
+#include "iresearch/search/queries/vector_similarity.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/vector/array.hpp"
+
+namespace irs {
+
+uint32_t IvfAutoNprobe(uint64_t rows, uint32_t posting_size, uint32_t top_k,
+                       uint64_t leaves) noexcept {
+  const uint64_t posting = std::max<uint32_t>(posting_size, 1);
+  const uint64_t lists =
+    leaves != 0 ? leaves
+                : std::max<uint64_t>((rows + posting - 1) / posting, 1);
+  const double k = std::max<uint32_t>(top_k, 10);
+  const double n =
+    std::ceil(1.3 * std::log10(k) * std::sqrt(static_cast<double>(lists)));
+  return static_cast<uint32_t>(std::clamp(n, 1.0, static_cast<double>(lists)));
+}
+
+uint32_t IvfSearchBeam(uint32_t nprobe, uint32_t min_fanout,
+                       uint32_t max_fanout) noexcept {
+  const auto beam = std::max(nprobe, min_fanout);
+  return max_fanout != 0 ? std::min(beam, max_fanout) : beam;
+}
+
+VectorDistanceFn ResolveScoringDistance(VectorMetric metric) {
+  VectorDistanceFn fn = nullptr;
+  Resolve(metric, [&]<VectorMetric Metric> { fn = &ComputeDistance<Metric>; });
+  return fn;
+}
+
+bool VectorMetricIsAngular(VectorMetric metric) noexcept {
+  return metric == VectorMetric::InnerProduct || metric == VectorMetric::Cosine;
+}
+
+score_t RadiusThreshold(VectorMetric metric, float radius) noexcept {
+  return VectorMetricIsAngular(metric) ? radius : -radius;
+}
+
+IvfVectorReader::IvfVectorReader(const ColumnReader& vector_column,
+                                 ReadContext& ctx)
+  : _d{static_cast<uint32_t>(vector_column.ArraySize())},
+    _reader{&vector_column},
+    _ctx{&ctx},
+    _scan{vector_column.InitScan(ctx)} {
+  SDB_ASSERT(vector_column.Child());
+}
+
+const float* IvfVectorReader::ReadDocBatch(doc_id_t first, size_t count) {
+  SDB_ASSERT(count >= 1);
+  if (count > _cap) {
+    _cap = count;
+    _cache =
+      duckdb::VectorCache(duckdb::Allocator::DefaultAllocator(),
+                          _reader->Type(), static_cast<duckdb::idx_t>(_cap));
+  }
+  duckdb::Vector out{_cache};
+  SeekVectors(*_reader, *_ctx, _scan, first);
+  _reader->Scan(_scan, out, static_cast<duckdb::idx_t>(count));
+  return duckdb::FlatVector::GetData<float>(
+    duckdb::ArrayVector::GetChildMutable(out));
+}
+
+QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
+                                const SegmentView& segment,
+                                const PrepareContext& ctx,
+                                const VectorFilterOptions& opts,
+                                uint32_t effort) {
+  VectorState state;
+  QueryBuilder::ptr inner;
+  const auto nprobe =
+    effort != 0 ? effort
+                : IvfAutoNprobe(segment.Docs(), opts.posting_size, opts.top_k,
+                                tree.Levels() == 1 ? tree.Root().size : 0);
+  if (!PrepareVectorState(tree, segment, ctx, opts, nprobe, state, inner,
+                          CodebookUse::Search,
+                          IvfSearchBeam(nprobe, opts.min_search_fanout,
+                                        opts.max_search_fanout))) {
+    return QueryBuilder::Empty();
+  }
+  state.top_k = opts.top_k;
+  state.rescore_width = opts.rescore_width;
+
+  auto query = std::make_unique<KnnVectorQuery>(
+    segment, std::move(state), std::span<const float>{opts.query}, opts.metric,
+    ctx.boost,
+    PrefilterOf(std::move(inner), opts.index_part, opts.has_column_part,
+                segment, ctx));
+  query->SetStats(ctx.Record());
+  return query;
+}
+
+QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
+                                  const SegmentView& segment,
+                                  const PrepareContext& ctx,
+                                  const VectorFilterOptions& opts, float radius,
+                                  bool inclusive) {
+  VectorState state;
+  QueryBuilder::ptr inner;
+  if (!PrepareVectorState(tree, segment, ctx, opts,
+                          std::numeric_limits<uint32_t>::max(), state, inner,
+                          CodebookUse::Range)) {
+    return QueryBuilder::Empty();
+  }
+
+  auto query = std::make_unique<RangeVectorQuery>(
+    segment, std::move(state), std::span<const float>{opts.query}, opts.metric,
+    radius, inclusive, ctx.boost,
+    PrefilterOf(std::move(inner), opts.index_part, opts.has_column_part,
+                segment, ctx));
+  query->SetStats(ctx.Record());
+  return query;
+}
+
+}  // namespace irs

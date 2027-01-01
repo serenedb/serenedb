@@ -62,3 +62,77 @@ setconfig
 
 statement ok
 DROP ROLE arsv_r;
+
+
+# ALTER ROLE ... SET refuses the values that SET refuses.
+statement ok
+CREATE ROLE arcv_role;
+
+
+statement error
+ALTER ROLE arcv_role SET TimeZone = 'Mars/Phobos';
+----
+db error: ERROR: invalid value for parameter "TimeZone": "Mars/Phobos"
+
+
+statement error
+ALTER ROLE arcv_role SET statement_timeout = 'banana';
+----
+db error: ERROR: invalid value for parameter "statement_timeout": "banana"
+
+
+statement error
+ALTER ROLE arcv_role SET default_transaction_isolation = 'banana';
+----
+<REGEX>:db error: ERROR: invalid value for parameter "default_transaction_isolation": "banana"(?s).*
+
+
+statement error
+ALTER ROLE arcv_role SET client_min_messages = 'banana';
+----
+<REGEX>:db error: ERROR: invalid value for parameter "client_min_messages": "banana"(?s).*
+
+
+statement error
+ALTER ROLE arcv_role SET DateStyle = 'banana';
+----
+<REGEX>:db error: ERROR: invalid value for parameter "DateStyle": "banana"(?s).*
+
+
+statement ok
+ALTER ROLE arcv_role SET TimeZone = 'Europe/Berlin';
+
+
+statement ok
+ALTER ROLE arcv_role SET statement_timeout = '5s';
+
+
+# These name objects that can still be created.
+statement ok
+ALTER ROLE arcv_role SET role = 'arcv_later';
+
+
+statement ok
+ALTER ROLE arcv_role SET default_tablespace = 'arcv_later';
+
+
+query
+SELECT unnest(rolconfig) AS setting FROM pg_roles WHERE rolname = 'arcv_role' ORDER BY setting;
+----
+setting
+TimeZone=Europe/Berlin
+default_tablespace=arcv_later
+role=arcv_later
+statement_timeout=5s
+
+
+# The session that checks the values keeps its own.
+query
+SELECT current_user = session_user AS same_role, current_setting('statement_timeout') AS timeout;
+----
+same_role	timeout
+t	0
+
+
+statement ok
+DROP ROLE arcv_role;

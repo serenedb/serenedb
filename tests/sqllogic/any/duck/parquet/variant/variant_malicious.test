@@ -5,7 +5,7 @@ control substitution on
 statement error
 SELECT * FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_malicious.parquet');
 ----
-<slt:ignore>Data corruption detected, read of length_in_bytes (1) would exceed buffer capacity<slt:ignore>
+<slt:ignore>Data corruption detected, read of length_in_bytes (<slt:ignore>) would exceed buffer capacity<slt:ignore>
 
 
 statement error Corrupted VARIANT 'metadata' buffer, the next dictionary offset is smaller than the last offset

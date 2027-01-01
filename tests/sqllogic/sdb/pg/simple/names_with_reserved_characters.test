@@ -23,3 +23,22 @@ SELECT '￿a' = chr(65535) || 'a' AS text, 1 AS "a￿"
 ----
 text	a￿
 t	1
+
+
+statement error
+SELECT 1 AS U&"\FFFFa"
+----
+db error: ERROR: a name can't start with U+FFFE or U+FFFF
+
+
+statement error
+CREATE TABLE nrc (U&"!FFFEa" UESCAPE '!' INT)
+----
+db error: ERROR: a name can't start with U+FFFE or U+FFFF
+
+
+query
+SELECT 1 AS U&"a\FFFF", 2 AS b￿
+----
+a￿	b￿
+1	2

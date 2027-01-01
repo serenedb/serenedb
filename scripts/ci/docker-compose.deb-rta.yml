@@ -21,6 +21,9 @@ services:
     privileged: true
     cgroup: host
     stop_signal: SIGRTMIN+3
+    sysctls:
+      - net.ipv4.ip_local_port_range=1024 65535
+      - net.ipv4.tcp_tw_reuse=1
     tmpfs:
       - /run
       - /run/lock
@@ -31,6 +34,8 @@ services:
       - "sdb-test-tmp:/test-tmp"
     environment:
       - DEB_PACKAGE
+      - DOCKER_UID
+      - DOCKER_GID
     networks:
       - rta-network
     command: /lib/systemd/systemd
@@ -41,9 +46,7 @@ services:
     user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
     depends_on:
       - serenedb
-    sysctls:
-      - net.ipv4.ip_local_port_range=1024 65535
-      - net.ipv4.tcp_tw_reuse=1
+    network_mode: "service:serenedb"
     volumes:
       - "${WORKSPACE}:/workspace"
       - "sdb-test-tmp:/test-tmp"
@@ -52,15 +55,13 @@ services:
     environment:
       - HOME=/tmp
       - SDB_TEST_TMP_ROOT=/test-tmp
-      - SLT_TEST_DIR_SHARED=1
       - CARGO_HOME=/cargo-home
       - CARGO_TARGET_DIR=/cargo-target
-    networks:
-      - rta-network
     command: >
       sh -c '
-        exec python3 /workspace/scripts/ci/test.py --server serenedb:7890 --suite sqllogic --fast \
-          --exclude "sqllogic:*text_tokenizer*" --exclude "sqllogic:*log_level*" \
+        dpkg-deb -x /workspace/$DEB_PACKAGE /tmp/serenedb &&
+        exec python3 /workspace/scripts/ci/test.py --server 127.0.0.1:7890 \
+          --build-dir /tmp/serenedb/usr --suite sqllogic --fast \
           --out /workspace/out/test-deb-rta
       '
 

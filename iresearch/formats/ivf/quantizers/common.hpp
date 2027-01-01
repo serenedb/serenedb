@@ -35,11 +35,13 @@
 #endif
 
 #include "iresearch/formats/ivf/quantizer.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 
 namespace irs::quantizers {
 
@@ -49,6 +51,7 @@ inline std::span<const byte_type> FloatSpan(std::span<const float> v) noexcept {
 }
 
 inline constexpr size_t kFastScanBbs = 32;
+inline constexpr size_t kFastScanQueries = 2;
 
 inline constexpr size_t kFastScanBits = 4;
 
@@ -131,11 +134,62 @@ std::unique_ptr<QuantizerReader> MakeReaderT(const Codebook* self) {
     std::static_pointer_cast<const Codebook>(self->shared_from_this()));
 }
 
-template<typename Stats, typename Codebook>
+template<typename Stats, typename Codebook, typename... Args>
 std::shared_ptr<const QuantizerCodebook> MakeCodebookT(
-  const Stats* self, std::span<const float> query) {
+  const Stats* self, std::span<const float> query, Args... args) {
   return std::make_shared<const Codebook>(
-    std::static_pointer_cast<const Stats>(self->shared_from_this()), query);
+    std::static_pointer_cast<const Stats>(self->shared_from_this()), query,
+    args...);
+}
+
+template<typename Codebook, typename... Args>
+const Codebook* KeyOwnCodebook(std::unique_ptr<Codebook>& own,
+                               const Codebook& shared,
+                               std::span<const float> query, Args... args) {
+  if (own) {
+    own->Rekey(query);
+  } else {
+    own = std::make_unique<Codebook>(shared.StatsPtr(), query, args...);
+  }
+  return own.get();
+}
+
+struct BlockRows {
+  const byte_type* base;
+  size_t stride;
+
+  IRS_FORCE_INLINE const byte_type* operator()(size_t i) const noexcept {
+    return base + i * stride;
+  }
+
+  BlockRows From(size_t first) const noexcept {
+    return {base + first * stride, stride};
+  }
+};
+
+struct GatheredRows {
+  const byte_type* base;
+  size_t stride;
+  const uint32_t* ids;
+
+  IRS_FORCE_INLINE const byte_type* operator()(size_t i) const noexcept {
+    return base + size_t{ids[i]} * stride;
+  }
+
+  GatheredRows From(size_t first) const noexcept {
+    return {base, stride, ids + first};
+  }
+};
+
+template<typename Score>
+IRS_FORCE_INLINE void ScoreBlockRows(std::span<const byte_type> block,
+                                     size_t record_size, score_t* out,
+                                     Score&& score) {
+  SDB_ASSERT(block.size() % record_size == 0);
+  const size_t n = block.size() / record_size;
+  for (size_t i = 0; i < n; ++i) {
+    out[i] = score(block.data() + i * record_size);
+  }
 }
 
 struct FastScanChunk {
@@ -197,6 +251,43 @@ void SetPackedNibble(uint8_t* data, uint8_t code, size_t vector_id,
 void AccumulateFastScan(const uint8_t* codes, const uint8_t* lut, size_t nsq,
                         uint16_t* accu) noexcept;
 
+void AccumulateFastScan(const uint8_t* codes,
+                        std::span<const uint8_t* const> luts, size_t nsq,
+                        uint16_t* accu) noexcept;
+
+class JointFastScan {
+ public:
+  template<typename LutOf>
+  void Start(std::span<QuantizerReader* const> readers, LutOf lut_of) {
+    _luts.clear();
+    for (const auto* reader : readers) {
+      _luts.push_back(lut_of(*reader).Packed());
+    }
+  }
+
+  template<typename Finish>
+  void Score(std::span<const byte_type> block, size_t group_bytes, size_t nsq,
+             Finish finish) {
+    SDB_ASSERT(block.size() % group_bytes == 0);
+    std::array<uint16_t, kFastScanQueries * kFastScanBbs> accu;
+    for (size_t first = 0; first < _luts.size(); first += kFastScanQueries) {
+      const auto luts = std::span{_luts}.subspan(
+        first, std::min(kFastScanQueries, _luts.size() - first));
+      for (size_t off = 0, row = 0; off < block.size();
+           off += group_bytes, row += kFastScanBbs) {
+        const byte_type* codes = block.data() + off;
+        AccumulateFastScan(codes, luts, nsq, accu.data());
+        for (size_t q = 0; q < luts.size(); ++q) {
+          finish(first + q, codes, accu.data() + q * kFastScanBbs, row);
+        }
+      }
+    }
+  }
+
+ private:
+  std::vector<const uint8_t*> _luts;
+};
+
 inline constexpr size_t kGatherAhead = 4;
 inline constexpr uintptr_t kCacheLine = 64;
 inline constexpr size_t kGatherLines = 36;
@@ -209,9 +300,7 @@ void ScoreGatheredRows(const byte_type* base, uint32_t record_size,
   const size_t ahead = std::clamp<size_t>(
     kGatherLines * kCacheLine / std::max<size_t>(record_size, 1), 1,
     kGatherAhead);
-  const auto row = [&](size_t i) {
-    return base + static_cast<size_t>(ids[i]) * record_size;
-  };
+  const GatheredRows row{base, record_size, ids.data()};
   for (size_t i = 0; i < n; ++i) {
     __builtin_prefetch(row(i), 0, 3);
     __builtin_prefetch(row(i) + record_size - 1, 0, 3);
@@ -291,20 +380,8 @@ inline uint32_t BqXorPopcount(const uint8_t* a, const uint8_t* b,
     return BqXorPopcount512(a, b, bytes);
   }
 #endif
-  uint32_t count = 0;
-  uint32_t p = 0;
-  for (; p + 8 <= bytes; p += 8) {
-    uint64_t x = 0;
-    uint64_t y = 0;
-    std::memcpy(&x, a + p, sizeof(x));
-    std::memcpy(&y, b + p, sizeof(y));
-    count += static_cast<uint32_t>(std::popcount(x ^ y));
-  }
-  for (; p < bytes; ++p) {
-    count +=
-      static_cast<uint32_t>(std::popcount(static_cast<uint32_t>(a[p] ^ b[p])));
-  }
-  return count;
+  return static_cast<uint32_t>(
+    CountSetBits(bytes, [](uint64_t x, uint64_t y) { return x ^ y; }, a, b));
 }
 
 template<typename Dots>

@@ -1,0 +1,121 @@
+statement ok
+DROP TABLE IF EXISTS ieed_items;
+
+
+statement ok
+DROP FUNCTION IF EXISTS ieed_double(INTEGER);
+
+
+statement ok
+DROP ROLE IF EXISTS ieed_vedernikoff;
+
+
+statement ok
+CREATE ROLE ieed_vedernikoff;
+
+
+statement ok
+CREATE FUNCTION ieed_double(x INTEGER) RETURNS INTEGER AS $$ SELECT x * 2 $$ LANGUAGE sql IMMUTABLE SECURITY DEFINER;
+
+
+statement ok
+CREATE TABLE ieed_items (x INTEGER, a INTEGER, y INTEGER, b INTEGER, c INTEGER);
+
+
+statement ok
+CREATE INDEX ieed_items_double ON ieed_items (ieed_double(a));
+
+
+statement ok
+CREATE INDEX ieed_items_double_b ON ieed_items (ieed_double(b));
+
+
+statement ok
+INSERT INTO ieed_items VALUES (0, 1, 0, 1, 1);
+
+
+statement ok
+GRANT SELECT, UPDATE ON ieed_items TO ieed_vedernikoff;
+
+
+statement ok
+REVOKE EXECUTE ON FUNCTION ieed_double(INTEGER) FROM PUBLIC;
+
+
+statement ok
+ALTER TABLE ieed_items DROP COLUMN x;
+
+
+statement ok
+SET ROLE ieed_vedernikoff;
+
+
+statement error
+UPDATE ieed_items SET a = 3;
+----
+db error: ERROR: permission denied for function ieed_double
+
+
+statement ok
+UPDATE ieed_items SET y = 3;
+
+
+statement error
+UPDATE ieed_items SET b = 3;
+----
+db error: ERROR: permission denied for function ieed_double
+
+
+statement ok
+UPDATE ieed_items SET c = 3;
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+ALTER TABLE ieed_items DROP COLUMN y;
+
+
+statement ok
+SET ROLE ieed_vedernikoff;
+
+
+statement error
+UPDATE ieed_items SET a = 4;
+----
+db error: ERROR: permission denied for function ieed_double
+
+
+statement error
+UPDATE ieed_items SET b = 4;
+----
+db error: ERROR: permission denied for function ieed_double
+
+
+statement ok
+UPDATE ieed_items SET c = 4;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT a, b, c FROM ieed_items WHERE ieed_double(a) = 2;
+----
+a	b	c
+1	1	4
+
+
+statement ok
+DROP TABLE ieed_items;
+
+
+statement ok
+DROP FUNCTION ieed_double(INTEGER);
+
+
+statement ok
+DROP ROLE ieed_vedernikoff;

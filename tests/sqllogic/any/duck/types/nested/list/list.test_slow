@@ -2,11 +2,14 @@ show-column-names false
 
 # description: Test big list
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE test AS (SELECT range i, 0 as j FROM range(70000));
 
-# serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105): the list is in the order of its values
 query
-SELECT list(i ORDER BY i)[70000] FROM test GROUP BY j;
+SELECT list(i)[70000] FROM test GROUP BY j;
 ----
 69999

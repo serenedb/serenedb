@@ -1,0 +1,37 @@
+# Rows of another branch can give the bound before the scan of a table begins
+
+
+statement ok
+SET GLOBAL threads = 1;
+
+
+statement ok
+CREATE TABLE unordered WITH (row_group_size = 2048, compaction_interval = 0) AS SELECT (hash(i) >> 1)::BIGINT AS k, i AS id FROM range(131072) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) unordered;
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT k, count(*) FROM (SELECT -i::BIGINT AS k FROM range(5) t(i) UNION ALL SELECT u.k FROM unordered u JOIN (SELECT i AS x FROM range(1000) r(i)) s ON u.id % 1000 = s.x) q GROUP BY k LIMIT 5;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=5, rows=5) Limit: 5
+      HASH_GROUP_BY (est=5, rows=5) Groups: #0; Aggregates: count_star(); Group Limit: 5
+        UNION (rows=0)
+          PROJECTION (est=5, rows=5) Projections: k
+            TABLE_SCAN (est=5, rows=5) Function: RANGE
+          PROJECTION (est=1000, rows=1) Projections: k
+            HASH_JOIN (est=1000, rows=1) Join Type: INNER; Conditions: (id % 1000) = x
+              TABLE_SCAN (est=131072, rows=1) Table: unordered; Projections: id, k
+                Index Filter Prepare: Segments: 1 of 1
+                Column Filter:
+                  Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
+              TABLE_SCAN (est=1000, rows=1000) Function: RANGE
+
+
+statement ok
+RESET GLOBAL threads;

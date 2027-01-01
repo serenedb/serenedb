@@ -8,10 +8,8 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-# views keep the order of range and of the written files: serened's tables keep no insertion order
-# (https://github.com/serenedb/serenedb/issues/2105)
 statement ok
-CREATE VIEW integers AS SELECT i, i // 5 AS j FROM range(1000000) t(i) ;
+CREATE TABLE integers AS SELECT i, i // 5 AS j FROM range(1000000) t(i) ;
 
 foreach src_size 777 9999 83838 143431 333333
 

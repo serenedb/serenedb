@@ -27,12 +27,13 @@
 #include <cstring>
 
 #include "iresearch/formats/ivf/kmeans.hpp"
-#include "iresearch/index/vector_kernels.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/blas.hpp"
-#include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/math/blas.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -161,10 +162,7 @@ void PairwiseL2(int d, int nq, const float* xq, int nb, const float* xb,
   for (int j = 0; j < nb; j++) {
     dis[j] += q_norm;
   }
-  const float one = 1.0f;
-  const float minus_2 = -2.0f;
-  sgemm_("Transposed", "Not transposed", &nb, &nq, &d, &minus_2, xb, &ldb, xq,
-         &ldq, &one, dis, &ldd);
+  Gemm("T", "N", nb, nq, d, -2.f, xb, ldb, xq, ldq, 1.f, dis, ldd);
 }
 
 }  // namespace
@@ -181,22 +179,26 @@ PqCodebook::PqCodebook(uint32_t d, uint32_t m, uint32_t nbits)
   centroids.resize(size_t{d} * ksub);
 }
 
-void TransposePqCentroids(PqCodebook& pq) {
-  pq.transposed.clear();
-  if (!Transposed(pq.dsub)) {
-    return;
-  }
-  pq.transposed.resize(pq.centroids.size());
+void TransposeCentroids(const PqCodebook& pq, float* out) {
   const size_t stride = size_t{pq.ksub} * pq.dsub;
   for (uint32_t sub = 0; sub < pq.m; ++sub) {
     const float* src = pq.centroids.data() + sub * stride;
-    float* dst = pq.transposed.data() + sub * stride;
+    float* dst = out + sub * stride;
     for (uint32_t r = 0; r < pq.ksub; ++r) {
       for (uint32_t k = 0; k < pq.dsub; ++k) {
         dst[size_t{k} * pq.ksub + r] = src[size_t{r} * pq.dsub + k];
       }
     }
   }
+}
+
+void TransposePqCentroids(PqCodebook& pq) {
+  pq.transposed.clear();
+  if (!Transposed(pq.dsub)) {
+    return;
+  }
+  pq.transposed.resize(pq.centroids.size());
+  TransposeCentroids(pq, pq.transposed.data());
 }
 
 void TrainPq(PqCodebook& pq, const float* x, size_t n, uint32_t niter) {

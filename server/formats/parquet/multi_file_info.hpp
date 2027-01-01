@@ -1,0 +1,117 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <stdint.h>
+
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "iresearch/io/files/glob_options.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "server/catalog/table_column.hpp"
+#include "server/formats/multi_file/base_file_reader.hpp"
+#include "server/formats/multi_file/lookup_tasks.hpp"
+#include "server/formats/multi_file/reader.hpp"
+#include "server/formats/parquet/reader.hpp"
+#include "server/function/function.hpp"
+#include "server/function/set.hpp"
+#include "server/function/table_function.hpp"
+#include "server/planner/node_statistics.hpp"
+
+namespace duckdb {
+
+struct TableFunctionMultiFileSettings;
+class ClientContext;
+struct LogicalType;
+
+struct ParquetReadGlobalState : public GlobalTableFunctionState {
+  explicit ParquetReadGlobalState(optional_ptr<const PhysicalOperator> op_p)
+    : op(op_p) {}
+  //! Index of row group within file currently up for scanning - into
+  //! row_group_order when the file has one
+  idx_t row_group_index{0};
+  //! (Optional) The only row groups of the file that are read, in this order
+  std::unique_ptr<std::vector<idx_t>> row_group_order;
+  //! (Optional) pointer to physical operator performing the scan
+  optional_ptr<const PhysicalOperator> op;
+  //! Row groups read but not yet reported to the profiler
+  std::atomic<idx_t> row_groups_scanned_unreported{0};
+  //! Total considered, across all scan states
+  std::atomic<idx_t> total_row_groups_to_scan{0};
+};
+
+struct ParquetReadLocalState : public LocalTableFunctionState {
+  ParquetReaderScanState scan_state;
+  idx_t group_index;
+};
+
+struct ParquetLookupCursor : LookupTaskOutput {
+  ParquetLookupCursor(ClientContext& context,
+                      const std::vector<LogicalType>& scan_types,
+                      std::vector<idx_t> output_to_scan_col);
+
+  std::vector<LogicalType> scan_types;
+  std::vector<idx_t> output_to_scan_col;
+  DataChunk scan_chunk;
+  SelectionVector scatter_sel;
+  std::vector<sel_t> selection;
+  ParquetReadLocalState reader_lstate;
+  idx_t cur_group = DConstants::INVALID_INDEX;
+  bool can_prefetch = false;
+
+  std::vector<std::unique_ptr<ParquetLookupCursor>> workers;
+};
+
+void ParquetLookupRows(ClientContext& context, ParquetReader& reader,
+                       ParquetReadGlobalState& reader_gstate,
+                       ParquetLookupCursor& cursor,
+                       std::span<const int64_t> rows,
+                       std::span<idx_t> survivors, DataChunk& output);
+
+class ParquetScanFunction {
+ public:
+  static constexpr BlockCodec BLOCK_CODECS[] = {
+    BlockCodec::SNAPPY, BlockCodec::GZIP, BlockCodec::ZSTD,
+    BlockCodec::BROTLI, BlockCodec::LZ4,
+  };
+
+  //! The single-file parquet reader that the multi-file reader is built on
+  static TableFunction GetSingleFileFunction();
+  //! How the single-file parquet reader is wrapped into the multi-file reader
+  static TableFunctionMultiFileSettings GetMultiFileSettings();
+  //! The named parameters that both of the above accept
+  static void AddNamedParameters(TableFunction& table_function);
+  static void ParseOption(ClientContext& context, const Identifier& key,
+                          const Value& val, ParquetOptions& options);
+  static virtual_column_map_t VirtualColumns(
+    ClientContext& context, optional_ptr<FunctionData> bind_data);
+  //! The multi-file parquet reader, built by wrapping the single-file reader
+  //! above
+  static TableFunction GetMultiFileFunction(Identifier name);
+  static bool ProjectionExpressionPushdown(
+    ClientContext& context,
+    const TableFunctionProjectionExpressionInput& input);
+  //! The options a file is read with, given the bind data of the single-file
+  //! reader for it
+  static const ParquetOptions& GetFileOptions(
+    const FunctionData& file_bind_data);
+};
+
+}  // namespace duckdb

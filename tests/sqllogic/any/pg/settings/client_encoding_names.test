@@ -1,0 +1,56 @@
+# client_encoding is shown as UTF8, whatever spelling of the name set it
+statement ok
+SET client_encoding = 'utf_8';
+
+
+query
+SHOW client_encoding;
+----
+client_encoding
+UTF8
+
+
+statement ok
+SET client_encoding = 'Unicode';
+
+
+query
+SELECT current_setting('client_encoding') AS name;
+----
+name
+UTF8
+
+
+query
+SELECT set_config('client_encoding', ' utf-8 ', false) AS name;
+----
+name
+UTF8
+
+
+statement ok
+SET client_encoding = "UTF8";
+
+
+query
+SHOW client_encoding;
+----
+client_encoding
+UTF8
+
+
+statement error
+SET client_encoding = 'utf88';
+----
+<REGEX>:.*client_encoding.*utf88.*
+
+
+query
+SHOW client_encoding;
+----
+client_encoding
+UTF8
+
+
+statement ok
+RESET client_encoding;

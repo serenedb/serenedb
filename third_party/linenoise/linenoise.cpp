@@ -19,11 +19,11 @@
 #include "history.hpp"
 #include "highlighting.hpp"
 #include "terminal.hpp"
-#include "iresearch/utils/utf8_grapheme.hpp"
+#include "iresearch/utils/icu/utf8_grapheme.hpp"
 #include <vector>
 #include <string>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/shell/shell_state.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/shell/state.hpp"
 #ifdef __MVS__
 #include <strings.h>
 #include <sys/time.h>
@@ -1925,7 +1925,7 @@ int Linenoise::Edit() {
 }
 
 #ifdef LINENOISE_LOGGING
-void Linenoise::LogMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values) {
+void Linenoise::LogMessage(std::string_view message) {
 	static FILE *lndebug_fp = NULL;
 	if (!lndebug_fp) {
 		std::string path;
@@ -1936,8 +1936,7 @@ void Linenoise::LogMessageRecursive(std::string_view msg, std::vector<ExceptionF
 #endif
 		lndebug_fp = fopen(path.c_str(), "a");
 	}
-	auto log_message = Exception::FormatMessage(msg, values);
-	fwrite(log_message.data(), 1, log_message.size(), lndebug_fp);
+	fwrite(message.data(), 1, message.size(), lndebug_fp);
 	fflush(lndebug_fp);
 }
 #endif

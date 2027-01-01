@@ -20,9 +20,10 @@
 
 #pragma once
 
-#include "iresearch/search/detail/posting_leaf.hpp"
-#include "iresearch/search/detail/score_filter.hpp"
+#include "iresearch/search/leaf/posting_leaf.hpp"
 #include "iresearch/search/top/pruned_leaf.hpp"
+#include "iresearch/search/top/score_filter.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::top {
 

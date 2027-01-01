@@ -1,0 +1,233 @@
+target_sources(
+    sereneserver
+    PRIVATE
+        arrow/ipc/array_stream.cpp
+        arrow/ipc/codecs.cpp
+        arrow/ipc/file_stream_reader.cpp
+        arrow/ipc/stream_factory.cpp
+        arrow/register.cpp
+        arrow/scanner/file_scan.cpp
+        arrow/scanner/kv_metadata.cpp
+        arrow/scanner/multi_file_info.cpp
+        arrow/scanner/read_arrow.cpp
+        arrow/writer/column_data_collection_serializer.cpp
+        arrow/writer/stream_writer.cpp
+        arrow/writer/to_arrow_ipc.cpp
+        arrow/writer/write_arrow_stream.cpp
+        avro/binary.cpp
+        avro/copy.cpp
+        avro/metadata.cpp
+        avro/read_avro.cpp
+        avro/reader.cpp
+        avro/register.cpp
+        avro/schema.cpp
+        binary/copy.cpp
+        binary/decoder.cpp
+        copy/batch_builder.cpp
+        copy/bind_options.cpp
+        copy/blob.cpp
+        copy/file_system.cpp
+        copy/from_batches.cpp
+        copy/in_batches.cpp
+        copy/in_stream.cpp
+        copy/to_file.cpp
+        csv/copy.cpp
+        encoding/decode.cpp
+        encoding/names.cpp
+        file_readers.cpp
+        json/copy.cpp
+        json/direct.cpp
+        json/engine.cpp
+        json/read_json.cpp
+        json/read_single_file.cpp
+        json/scan.cpp
+        json/structure_sample.cpp
+        markdown/copy.cpp
+        markdown/document.cpp
+        markdown/reader_files.cpp
+        markdown/reader_functions.cpp
+        markdown/register.cpp
+        markdown/types.cpp
+        otlp/mapper.cpp
+        otlp/protobuf.cpp
+        otlp/protojson.cpp
+        parquet/column_reader.cpp
+        parquet/column_schema.cpp
+        parquet/column_writer.cpp
+        parquet/crypto.cpp
+        parquet/file_metadata_cache.cpp
+        parquet/float16.cpp
+        parquet/geometry.cpp
+        parquet/metadata.cpp
+        parquet/multi_file_info.cpp
+        parquet/prefetch_cost_model.cpp
+        parquet/read_single_file.cpp
+        parquet/reader.cpp
+        parquet/register.cpp
+        parquet/shredding.cpp
+        parquet/statistics.cpp
+        parquet/timestamp.cpp
+        parquet/writer.cpp
+        rows/lexer_avx512.cpp
+        values/deserialize.cpp
+        values/input_error.cpp
+        values/postgres_decoder.cpp
+        values/serialize.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    formats
+    arrow/ipc/metadata.cpp
+    copy/async_file_writer.cpp
+    copy/file_writer.cpp
+    copy/from.cpp
+    copy/options.cpp
+    copy/rows_writer.cpp
+    csv/fields.cpp
+    csv/grammar.cpp
+    csv/scan.cpp
+    csv/sniffer/scanner.cpp
+    encoding/encode.cpp
+    field_ids.cpp
+    pushed_filters.cpp
+    raw_predicates.cpp
+    rows/input.cpp
+    rows/lexer.cpp
+    rows/range_lines.cpp
+    rows/ranges.cpp
+    rows/remote.cpp
+    rows/writer.cpp
+    shapefile.cpp
+    values/codecs.cpp
+    values/nested_text.cpp
+    values/parsers.cpp
+    values/text.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    formats_arrow
+    arrow/appender.cpp
+    arrow/array_scan_state.cpp
+    arrow/extension.cpp
+    arrow/format.cpp
+    arrow/from_arrow.cpp
+    arrow/geoarrow.cpp
+    arrow/scan.cpp
+    arrow/schema_util.cpp
+    arrow/table_schema.cpp
+    arrow/to_arrow_schema.cpp
+    arrow/type_info.cpp
+    arrow/variant.cpp
+    arrow/wrapper.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    formats_arrow_appender
+    arrow/appender/append_data.cpp
+    arrow/appender/bool_data.cpp
+    arrow/appender/fixed_size_list_data.cpp
+    arrow/appender/null_data.cpp
+    arrow/appender/struct_data.cpp
+    arrow/appender/union_data.cpp
+    arrow/appender/variant_data.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    formats_csv
+    csv/read_csv.cpp
+    csv/rejects_table.cpp
+    csv/sniff_csv.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    formats_csv_reader
+    csv/reader/buffer.cpp
+    csv/reader/buffer_manager.cpp
+    csv/reader/error.cpp
+    csv/reader/file_handle.cpp
+    csv/reader/file_scanner.cpp
+    csv/reader/options.cpp
+    csv/reader/random_access_buffer_manager.cpp
+    csv/reader/read_single_file.cpp
+    csv/reader/schema.cpp
+    csv/reader/sequential_buffer_manager.cpp
+    csv/reader/set_columns.cpp
+    csv/reader/state_machine.cpp
+    csv/sniffer/dialect.cpp
+    csv/sniffer/header.cpp
+    csv/sniffer/schema_discovery.cpp
+    csv/sniffer/sniffer.cpp
+    csv/sniffer/type_detection.cpp
+    csv/sniffer/type_refinement.cpp
+    csv/sniffer/type_replacement.cpp
+    encoding/file_decoder.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    formats_multi_file
+    multi_file/adaptive_filter_cache.cpp
+    multi_file/base_file_reader.cpp
+    multi_file/column_mapper.cpp
+    multi_file/file_columns.cpp
+    multi_file/filename_pattern.cpp
+    multi_file/function.cpp
+    multi_file/glob_list.cpp
+    multi_file/hive_partitioning.cpp
+    multi_file/lookup_tasks.cpp
+    multi_file/pushdown.cpp
+    multi_file/reader.cpp
+    multi_file/scan_read_ahead.cpp
+    multi_file/table_function.cpp
+    multi_file/union_by_name.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    formats_parquet_decoder
+    parquet/decoder/delta_byte_array.cpp
+    parquet/decoder/delta_length_byte_array.cpp
+    parquet/decoder/dictionary.cpp
+    parquet/decoder/rle.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    formats_parquet_reader
+    parquet/reader/byte_array_length.cpp
+    parquet/reader/decimal.cpp
+    parquet/reader/expression.cpp
+    parquet/reader/group.cpp
+    parquet/reader/list.cpp
+    parquet/reader/row_number.cpp
+    parquet/reader/string.cpp
+    parquet/reader/struct.cpp
+    parquet/reader/variant.cpp
+    parquet/reader/variant_shredding.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    formats_parquet_writer
+    parquet/writer/analyze_variant.cpp
+    parquet/writer/array.cpp
+    parquet/writer/boolean.cpp
+    parquet/writer/convert_variant.cpp
+    parquet/writer/enum.cpp
+    parquet/writer/list.cpp
+    parquet/writer/primitive.cpp
+    parquet/writer/struct.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    formats_parquet_variant
+    parquet/variant_decoder.cpp
+    parquet/variant_encoding.cpp
+    parquet/variant_iterator.cpp
+)

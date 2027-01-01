@@ -1,0 +1,120 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: NULL-safe comparisons use null counts without confusing missing bounds with all-NULL files
+
+statement ok
+SET threads=1;
+
+statement ok
+CALL enable_logging('Iceberg', storage='memory');
+
+statement ok
+SET VARIABLE null_integer = NULL::INTEGER;
+
+foreach metrics none counts full
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.distinct_null_counts (id INTEGER, v INTEGER)
+WITH ('write.metadata.metrics.default'='${metrics}');
+
+# Three separate data files: all NULL, no NULL, and mixed NULL/non-NULL.
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.distinct_null_counts VALUES (1, NULL);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.distinct_null_counts VALUES (2, 1);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.distinct_null_counts VALUES (3, NULL), (4, 1);
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.distinct_null_counts
+WHERE v IS DISTINCT FROM 1;
+----
+{1,3}
+
+query
+SELECT count(*) FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%data_file%';
+----
+0
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.distinct_null_counts
+WHERE v IS NOT DISTINCT FROM 1;
+----
+{2,4}
+
+# Counts alone prove the all-NULL file cannot match a non-NULL constant.
+query
+SELECT count(*) = CASE WHEN '${metrics}' = 'none' THEN 0 ELSE 1 END
+FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%data_file%';
+----
+t
+
+foreach optimizer '' 'expression_rewriter'
+
+statement ok
+SET disabled_optimizers=${optimizer};
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.distinct_null_counts
+WHERE v IS NOT DISTINCT FROM getvariable('null_integer');
+----
+{1,3}
+
+query
+SELECT count(*) = CASE WHEN '${metrics}' = 'none' THEN 0 ELSE 1 END
+FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%data_file%';
+----
+t
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.distinct_null_counts
+WHERE getvariable('null_integer') IS DISTINCT FROM v;
+----
+{2,4}
+
+query
+SELECT count(*) = CASE WHEN '${metrics}' = 'none' THEN 0 ELSE 1 END
+FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%data_file%';
+----
+t
+
+endloop
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.distinct_null_counts;
+
+endloop
+
+statement ok
+CALL disable_logging();
+
+statement ok
+RESET threads;

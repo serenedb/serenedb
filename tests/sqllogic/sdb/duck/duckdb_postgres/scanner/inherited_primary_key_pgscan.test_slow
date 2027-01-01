@@ -1,0 +1,51 @@
+control substitution on
+
+# description: the primary key of a table does not cover the rows of the tables that inherit from it
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS inherit_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('inherit_${__DATABASE__}', 'CREATE TABLE parent(id INT PRIMARY KEY, v INT)');
+
+statement ok
+CALL postgres_execute('inherit_${__DATABASE__}', 'CREATE TABLE child() INHERITS (parent)');
+
+statement ok
+CALL postgres_execute('inherit_${__DATABASE__}', 'INSERT INTO parent VALUES (1, 10), (2, 20)');
+
+statement ok
+CALL postgres_execute('inherit_${__DATABASE__}', 'INSERT INTO child VALUES (1, 11)');
+
+statement ok
+CREATE TABLE ids AS SELECT i::INTEGER AS id FROM range(1, 4) t(i);
+
+query
+SELECT id, v FROM inherit_${__DATABASE__}.public.parent ORDER BY id, v DESC;
+----
+id	v
+1	11
+1	10
+2	20
+
+query
+SELECT i.id, (SELECT p.v FROM inherit_${__DATABASE__}.public.parent p WHERE p.id = i.id) AS v FROM ids i WHERE i.id > 1 ORDER BY i.id;
+----
+id	v
+2	20
+3	NULL
+
+statement error More than one row returned by a subquery
+SELECT i.id, (SELECT p.v FROM inherit_${__DATABASE__}.public.parent p WHERE p.id = i.id) AS v FROM ids i;
+
+statement ok
+DETACH inherit_${__DATABASE__};

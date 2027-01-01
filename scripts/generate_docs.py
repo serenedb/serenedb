@@ -14,7 +14,7 @@ import sqllogic_snippets
 DELIMITER = "sdbdoc"
 EXTENSIONS = {".md", ".mdx"}
 # Where the site serves the docs, as kDocsSite in
-# server/docs/docs_shell_backend.cpp. The site's static files (images and
+# server/app/docs/shell_backend.cpp. The site's static files (images and
 # downloads) are served under it too: that is what useBaseUrl() resolves to.
 DOCS_SITE = "https://serenedb.com/docs"
 DOCS_PATH = urlsplit(DOCS_SITE).path + "/"
@@ -513,7 +513,7 @@ def human_size(size: int) -> str:
 
 
 def render(units: list[Unit]) -> str:
-    out = ['#include "docs/builder/docs_data.hpp"', "", "namespace sdb::docs {"]
+    out = ['#include "server/app/docs/builder/data.hpp"', "", "namespace sdb::docs {"]
     if units:
         out += ["namespace {", "", "constexpr Doc kDocs[] = {"]
         for u in units:
@@ -532,7 +532,7 @@ def render(units: list[Unit]) -> str:
 
 
 def render_redirects(redirects: dict[str, str]) -> str:
-    out = ['#include "docs/docs_index_data.hpp"', "", "namespace sdb::docs {"]
+    out = ['#include "server/app/docs/index_data.hpp"', "", "namespace sdb::docs {"]
     if redirects:
         out += ["namespace {", "", "constexpr Redirect kRedirects[] = {"]
         for route, page in sorted(redirects.items()):

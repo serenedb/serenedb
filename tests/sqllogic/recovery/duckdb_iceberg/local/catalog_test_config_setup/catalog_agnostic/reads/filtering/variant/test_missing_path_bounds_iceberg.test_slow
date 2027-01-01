@@ -1,0 +1,74 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: a VARIANT path without bounds is unknown, so filters on it keep the file
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.variant_missing_path_bounds;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.variant_missing_path_bounds (id INT, v VARIANT) WITH ('format-version'='3');
+
+# 'b' holds an INT in every row but one, so the file gets bounds for 'a' and none for 'b'
+statement ok
+insert into my_datalake.default_${__DATABASE__}.variant_missing_path_bounds
+select range, CASE WHEN range = 501 THEN {'a': 3, 'b': 'str'}::VARIANT
+                   ELSE {'a': (range % 10)::INT, 'b': (range % 10)::INT}::VARIANT END
+from range(1000);
+
+query
+select id from my_datalake.default_${__DATABASE__}.variant_missing_path_bounds where v.b = 'str';
+----
+501
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.variant_missing_path_bounds where TRY_CAST(v.b AS INT) = 7;
+----
+100
+
+# 'a' has bounds [0, 9], so a value outside them still prunes the file
+query
+select count(*) from my_datalake.default_${__DATABASE__}.variant_missing_path_bounds where v.a = 42;
+----
+0
+
+statement ok
+CALL enable_logging('Iceberg', storage='memory');
+
+statement ok
+set logging_level = 'debug';
+
+# 'a' has INT bounds: a filter on a string value of 'a' can't use them, so the file is kept
+query
+select count(*) from my_datalake.default_${__DATABASE__}.variant_missing_path_bounds where v.a = 'x';
+----
+0
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+0
+
+statement ok
+CALL truncate_sdb_logs();
+
+# a filter of the same type does use them
+query
+select count(*) from my_datalake.default_${__DATABASE__}.variant_missing_path_bounds where v.a = 42;
+----
+0
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1

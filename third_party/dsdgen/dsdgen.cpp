@@ -3,14 +3,13 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "append_info-c.hpp"
 #include "dsdgen_helpers.hpp"
-#include "catalog/definition.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/main/client_context.hpp"
+#include "server/catalog/definition.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/parallel/task_executor.hpp"
-#include "iresearch/storage/storage_info.hpp"
-#include "iresearch/utils/pg/errcodes.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/io/buffer/block_size.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "tpcds_constants.hpp"
 #include "dsdgen_schema.hpp"
 #include "dsdgen-c/constants.h"
@@ -26,7 +25,6 @@
 #include <climits>
 #include <cmath>
 #include <optional>
-#include <thread>
 
 using namespace duckdb;
 
@@ -162,7 +160,7 @@ static idx_t GetDSDGenTableColumnCount(int table_id) {
 	case WEB_SITE:
 		return WebSiteInfo::ColumnCount;
 	default:
-		throw InternalException("Unexpected TPC-DS table id");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TPC-DS table id"));
 	}
 }
 
@@ -184,7 +182,7 @@ static idx_t GetDSDGenTableOrder(int table_id) {
 			return i;
 		}
 	}
-	throw InternalException("Unexpected TPC-DS table id");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TPC-DS table id"));
 }
 
 static idx_t GetDSDGenReturnPercent(int table_id) {
@@ -271,7 +269,7 @@ static void CreateTPCDSTable(ClientContext &context, const TpcOptions &options, 
 		    .columns = {T::PrimaryKeyColumns, T::PrimaryKeyColumns + T::PrimaryKeyCount},
 		});
 	}
-	CreateTpcTable(context, std::move(table));
+	CreateTpcTable(context, "TPC-DS", std::move(table));
 }
 
 static void CreateTPCDSSchema(ClientContext &context, const TpcOptions &options) {
@@ -349,7 +347,7 @@ public:
 		for (idx_t row_idx = 0; row_idx < work_item.count; row_idx++) {
 			auto row_number = static_cast<ds_key_t>(work_item.offset + row_idx + 1);
 			if (builder_func((void *)&append_info, row_number)) {
-				throw InternalException("Table generation failed");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Table generation failed"));
 			}
 			row_stop(work_item.table_id);
 			if (row_idx % 1000 == 0) {
@@ -491,7 +489,7 @@ public:
 		InitializeWork();
 		tables.emplace(context, options);
 
-		auto thread_count = TaskScheduler::QueryThreads(context);
+		auto thread_count = ThreadsForRowsOf(context, tables->tables);
 		parallel_thread_count = thread_count;
 		// the step of a partial generation is planned as work items, also on one thread
 		if (step || (thread_count > 1 && HasParallelWork())) {
@@ -558,7 +556,7 @@ private:
 			}
 
 			if (builder_func((void *)&append_info, current_row)) {
-				throw InternalException("Table generation failed");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Table generation failed"));
 			}
 			row_stop(table_id);
 
@@ -574,11 +572,10 @@ private:
 	}
 
 	void EnsureSequentialThreadState() {
-		auto current_thread_id = std::this_thread::get_id();
-		if (sequential_thread_initialized && sequential_thread_id == current_thread_id) {
+		if (sequential_state != 0 && sequential_state == StateOfThread()) {
 			return;
 		}
-		InitializeDSDgen(scale);
+		sequential_state = InitializeDSDgen(scale);
 		RefreshSequentialAppendTableDefinitions();
 		if (table_started && current_row > 1) {
 			auto skip_count = current_row - 1;
@@ -588,8 +585,6 @@ private:
 				SkipTableRows(child_table, skip_count);
 			}
 		}
-		sequential_thread_id = current_thread_id;
-		sequential_thread_initialized = true;
 	}
 
 	bool GenerateParallel() {
@@ -730,7 +725,7 @@ private:
 			current_table_remaining = GetRowCount(table_id);
 			current_table_progress_units_per_row = GetDSDGenTableProgressUnitsPerRow(table_id);
 			current_table_type_2 = table_def.fl_type_2;
-			InitializeDSDgen(scale);
+			sequential_state = InitializeDSDgen(scale);
 			RefreshSequentialAppendTableDefinitions();
 			builder_func = GetTDefFunctionByNumber(table_id);
 			D_ASSERT(builder_func);
@@ -762,7 +757,8 @@ private:
 		while (FlushNextFinishedAppender()) {
 		}
 		if (!finished_appenders.empty()) {
-			throw InternalException("Failed to flush TPC-DS dsdgen appenders in deterministic order");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Failed to flush TPC-DS dsdgen appenders in deterministic order"));
 		}
 	}
 
@@ -813,8 +809,7 @@ private:
 	ds_key_t current_table_remaining = 0;
 	idx_t current_table_progress_units_per_row = 1;
 	tpcds_builder_func builder_func = nullptr;
-	bool sequential_thread_initialized = false;
-	std::thread::id sequential_thread_id;
+	uint64_t sequential_state = 0;
 };
 
 //! Q9 compares store_sales counts against thresholds that qgen draws from a range proportional to the store_sales

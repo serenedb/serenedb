@@ -1,0 +1,88 @@
+control substitution on
+
+
+# A constant without a type is first taken for the type of the other operand, then for one that keeps the other operand as it is.
+statement ok
+CREATE TABLE cbt (d date, t time, i interval, ts timestamp, n int, f float8);
+
+
+statement ok
+INSERT INTO cbt VALUES ('2024-01-10', '10:00', '1 hour', '2024-01-10 10:00', 5, 8.5);
+
+
+query
+SELECT d - '20240101' AS days, '20240101' - d AS back, d - '2024-01-01' AS written, d - '20240101' + 1 AS more FROM cbt;
+----
+days	back	written	more
+9	-9	9	10
+
+
+query
+SELECT ts - '20240101' AS since, '20240101' - ts AS until, i - '10:00' AS less, n + '5' AS sum, f / '2' AS half FROM cbt;
+----
+since	until	less	sum	half
+9 days 10:00:00	-9 days -10:00:00	-09:00:00	10	4.25
+
+
+# PostgreSQL reads no other type here than the one of the other operand.
+skipif postgres
+query
+SELECT ts - '1 day' AS before, d - '1' AS yesterday FROM cbt;
+----
+before	yesterday
+2024-01-09 10:00:00	2024-01-09
+
+
+# An interval and a time that is one are multiplied by a number of any form.
+query
+SELECT i * '2' AS twice, '2' * i AS also_twice, i * '2.5' AS more, t * '2' AS time_twice, '0.5' * t AS half FROM cbt;
+----
+twice	also_twice	more	time_twice	half
+02:00:00	02:00:00	02:30:00	20:00:00	05:00:00
+
+
+# NULL has no type either.
+query
+SELECT t + NULL AS a, NULL + t AS b, t - NULL AS c, NULL - t AS d, i * NULL AS e, ts - NULL AS f FROM cbt;
+----
+a	b	c	d	e	f
+NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT pg_typeof(t + NULL) AS a, pg_typeof(NULL + t) AS b, pg_typeof(t - NULL) AS c, pg_typeof(i * NULL) AS d, pg_typeof(ts - NULL) AS e, pg_typeof(ts + NULL) AS f FROM cbt;
+----
+a	b	c	d	e	f
+time without time zone	time without time zone	interval	interval	interval	timestamp without time zone
+
+
+# Without any typed operand a function of numbers takes a double precision.
+query
+SELECT abs('-5.5') AS abs, ceil('2.3') AS ceil, sign('-3') AS sign, @ '-5' AS at, sqrt('4') AS sqrt;
+----
+abs	ceil	sign	at	sqrt
+5.5	3	-1	5	2
+
+
+# Where its versions take dates, intervals or addresses too, constants alone don't say which one is meant.
+foreach expression '1'+'2' '3'-'2' '6'/'2' '2024-01-02'-'2024-01-01' '10.1.0.0/16'<<'10.0.0.0/8'
+
+statement error
+SELECT ${expression};
+----
+<REGEX>:(?s).*(is not unique|Could not choose a best candidate function).*
+
+
+endloop
+
+
+statement ok
+DROP TABLE cbt;
+
+
+# Overloads with fewer parameters than the call has arguments
+query
+SELECT btrim(t, 'x') AS trimmed, string_to_array(t, ',', 'b') AS pieces, regexp_split_to_array(t, 'A', 'i') AS split, lpad(t, 8, '.') AS padded FROM (SELECT 'xa,b,cx'::text AS t) q;
+----
+trimmed	pieces	split	padded
+a,b,c	{xa,NULL,cx}	{x,",b,cx"}	.xa,b,cx

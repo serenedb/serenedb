@@ -23,17 +23,17 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <iresearch/common/enums/compression_type.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/main/client_context.hpp>
 #include <string>
 #include <string_view>
 
-#include "catalog/definition.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/statement/change.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/compression/type.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/statement/change.hpp"
 
 namespace sdb::catalog {
 
@@ -74,7 +74,7 @@ void NameConstraints(const Change& change, const Header& header,
                      TableDefinition& table);
 
 void RenameColumn(Change& change, const Object& table, const Column& column,
-                  std::string new_name);
+                  const std::string& new_name);
 void RenameConstraint(Change& change, const Object& table,
                       const Constraint& constraint, std::string new_name);
 [[noreturn]] void ThrowCannotTruncate(const Object& table,

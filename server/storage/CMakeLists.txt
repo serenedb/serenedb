@@ -1,1 +1,37 @@
-target_sources(sereneserver PRIVATE storage.cpp)
+target_sources(
+    sereneserver
+    PRIVATE
+        backup/commit_gate.cpp
+        backup/label.cpp
+        backup/pg_control.cpp
+        backup/pins.cpp
+        backup/restore.cpp
+        backup/session.cpp
+        engine.cpp
+        file_manifest.cpp
+        full_scanner.cpp
+        index_form.cpp
+        inet_terms.cpp
+        keys/constraint_keys.cpp
+        keys/hot_keys.cpp
+        keys/row_rules.cpp
+        keys/table_keys.cpp
+        layout.cpp
+        log/frame_stream.cpp
+        log/log_entry.cpp
+        log/store_replay.cpp
+        log/wal_recovery.cpp
+        maintenance/compaction_claims.cpp
+        maintenance/loop.cpp
+        maintenance/merge_executor.cpp
+        merge_registry.cpp
+        row_batches.cpp
+        row_position_deduplicator.cpp
+        segment_info.cpp
+        storage.cpp
+        store.cpp
+        store_commit.cpp
+        store_stats.cpp
+        store_version.cpp
+        writes.cpp
+)

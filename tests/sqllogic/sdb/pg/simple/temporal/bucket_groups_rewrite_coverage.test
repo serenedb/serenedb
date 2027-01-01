@@ -145,7 +145,7 @@ date_trunc second wide: over budget	t	f	f
 date_trunc week	t	t	t
 dayname zoned	t	t	t
 distinct aggregate: declines	t	f	t
-distinct on	t	f	t
+distinct on	t	t	t
 epoch bin	t	f	t
 epoch of a truncation	t	t	t
 filtered	t	t	t
@@ -162,11 +162,11 @@ nested day and hour	t	t	t
 numeric bin	t	f	f
 ordered by the key	t	t	t
 rollup	t	t	t
-select distinct	t	t	f
+select distinct	t	t	t
 select distinct over budget: declines	t	f	f
-select distinct two keys	t	t	f
+select distinct two keys	t	t	t
 select distinct with a plain key: declines	t	f	f
-select distinct with a ranged key	t	t	f
+select distinct with a ranged key	t	t	t
 select distinct with a varchar key: declines	t	f	f
 strftime 12 hour with am pm	t	t	t
 strftime 12 hour without am pm: declines	t	f	f

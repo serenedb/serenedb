@@ -50,6 +50,54 @@ ORDER BY i
 8	4	9	7
 9	4	NULL	8
 
+statement ok
+CREATE TABLE outside_frame (id INT, v INT);
+
+statement ok
+INSERT INTO outside_frame VALUES (1, 10), (2, 30), (3, 20), (4, 50), (5, 40);
+
+query
+SELECT
+	id,
+	v,
+	lead(v ORDER BY v) OVER w AS next,
+	lead(v, 0 ORDER BY v) OVER w AS own,
+	lag(v ORDER BY v) OVER w AS prev,
+	lag(v, -1 ORDER BY v) OVER w AS next_by_lag,
+FROM outside_frame
+WINDOW w AS (
+	ORDER BY id
+	ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+)
+ORDER BY id
+----
+1	10	NULL	10	NULL	NULL
+2	30	NULL	30	10	NULL
+3	20	30	20	10	30
+4	50	NULL	50	30	NULL
+5	40	50	40	30	50
+
+query
+SELECT
+	id,
+	v,
+	lead(v ORDER BY v) OVER w AS next,
+	lead(v, 0 ORDER BY v) OVER w AS own,
+	lag(v ORDER BY v) OVER w AS prev,
+	lead(v, 2 ORDER BY v) OVER w AS second,
+FROM outside_frame
+WINDOW w AS (
+	ORDER BY id
+	ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING
+)
+ORDER BY id
+----
+1	10	20	10	NULL	30
+2	30	40	30	20	50
+3	20	40	20	NULL	50
+4	50	NULL	50	40	NULL
+5	40	NULL	40	NULL	NULL
+
 # test lag and lead when offset is null
 statement ok
 CREATE TABLE issue17266(c1 INT, c2 SMALLINT, c3 BITSTRING);

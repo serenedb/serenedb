@@ -1,0 +1,497 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <limits>
+#include <optional>
+
+#include "iresearch/types/civil.hpp"
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+
+namespace duckdb {
+
+struct DateTruncTable {
+  static constexpr int32_t FIRST_YEAR = 1900;
+  static constexpr int32_t FIRST_DAY = -25567;
+  static constexpr int32_t YEAR_COUNT = CIVIL_CYCLE_YEARS;
+  static constexpr int32_t DAY_COUNT = CIVIL_CYCLE_DAYS;
+  static constexpr int32_t MONTH_COUNT = YEAR_COUNT * Interval::MONTHS_PER_YEAR;
+
+  DateTruncTable();
+
+  static bool Contains(int64_t days) {
+    return uint64_t(days - FIRST_DAY) < uint64_t(DAY_COUNT);
+  }
+  int32_t Month(int64_t days) const { return day_month[days - FIRST_DAY]; }
+  int64_t MonthStart(int32_t month) const { return month_start[month]; }
+
+  uint16_t day_month[DAY_COUNT];
+  int32_t month_start[MONTH_COUNT + 1];
+
+  static const DateTruncTable INSTANCE;
+};
+
+struct DateTruncUnit {
+  enum class Unit : uint8_t {
+    MICROS,
+    DAYS,
+    MONTHS,
+  };
+
+  constexpr DateTruncUnit InMicros() const {
+    if (unit != Unit::DAYS) {
+      return *this;
+    }
+    return {Unit::MICROS, width * Interval::MICROS_PER_DAY,
+            anchor * Interval::MICROS_PER_DAY};
+  }
+
+  Unit unit = Unit::MICROS;
+  int64_t width = 1;
+  int64_t anchor = 0;
+};
+
+struct DateTrunc {
+  static constexpr int64_t EPOCH_MONDAY = -3;
+  static constexpr int64_t EPOCH_MONTH =
+    int64_t(Date::EPOCH_YEAR) * Interval::MONTHS_PER_YEAR;
+  // Use 2000-01-03 00:00:00 (Monday) as origin when bucket_width is days,
+  // hours, ... for TimescaleDB compatibility There are 10959 days between
+  // 1970-01-01 and 2000-01-03
+  static constexpr int64_t BUCKET_ORIGIN_MICROS =
+    10959 * Interval::MICROS_PER_DAY;
+  // Use 2000-01-01 as origin when bucket_width is months, years, ... for
+  // TimescaleDB compatibility There are 360 months between 1970-01-01 and
+  // 2000-01-01
+  static constexpr int64_t BUCKET_ORIGIN_MONTHS = 360;
+  static constexpr int64_t MAX_BUCKET_SHIFT = int64_t(1) << 60;
+
+  static constexpr std::optional<DateTruncUnit> UnitOf(DatePartSpecifier part) {
+    using enum DateTruncUnit::Unit;
+    switch (part) {
+      case DatePartSpecifier::MICROSECONDS:
+        return DateTruncUnit{MICROS, 1};
+      case DatePartSpecifier::MILLISECONDS:
+        return DateTruncUnit{MICROS, Interval::MICROS_PER_MSEC};
+      case DatePartSpecifier::SECOND:
+      case DatePartSpecifier::EPOCH:
+        return DateTruncUnit{MICROS, Interval::MICROS_PER_SEC};
+      case DatePartSpecifier::MINUTE:
+        return DateTruncUnit{MICROS, Interval::MICROS_PER_MINUTE};
+      case DatePartSpecifier::HOUR:
+        return DateTruncUnit{MICROS, Interval::MICROS_PER_HOUR};
+      case DatePartSpecifier::DAY:
+      case DatePartSpecifier::DOW:
+      case DatePartSpecifier::ISODOW:
+      case DatePartSpecifier::DOY:
+      case DatePartSpecifier::JULIAN_DAY:
+        return DateTruncUnit{DAYS, 1};
+      case DatePartSpecifier::WEEK:
+      case DatePartSpecifier::YEARWEEK:
+        return DateTruncUnit{DAYS, Interval::DAYS_PER_WEEK, EPOCH_MONDAY};
+      case DatePartSpecifier::MONTH:
+        return DateTruncUnit{MONTHS, 1};
+      case DatePartSpecifier::QUARTER:
+        return DateTruncUnit{MONTHS, Interval::MONTHS_PER_QUARTER};
+      case DatePartSpecifier::YEAR:
+        return DateTruncUnit{MONTHS, Interval::MONTHS_PER_YEAR};
+      case DatePartSpecifier::DECADE:
+        return DateTruncUnit{MONTHS, Interval::MONTHS_PER_DECADE};
+      case DatePartSpecifier::CENTURY:
+        return DateTruncUnit{MONTHS, Interval::MONTHS_PER_CENTURY,
+                             Interval::MONTHS_PER_YEAR};
+      case DatePartSpecifier::MILLENNIUM:
+        return DateTruncUnit{MONTHS, Interval::MONTHS_PER_MILLENIUM,
+                             Interval::MONTHS_PER_YEAR};
+      default:
+        return std::nullopt;
+    }
+  }
+
+  static std::optional<DateTruncUnit> BucketUnit(interval_t width) {
+    int64_t micros = 0;
+    if (width.months == 0 && Interval::TryGetMicro(width, micros) &&
+        micros > 0) {
+      return DateTruncUnit{DateTruncUnit::Unit::MICROS, micros,
+                           BUCKET_ORIGIN_MICROS % micros};
+    }
+    if (width.months > 0 && width.days == 0 && width.micros == 0) {
+      return DateTruncUnit{DateTruncUnit::Unit::MONTHS, width.months,
+                           EPOCH_MONTH + BUCKET_ORIGIN_MONTHS % width.months};
+    }
+    return std::nullopt;
+  }
+
+  static bool TryShift(DateTruncUnit& unit, interval_t offset) {
+    int64_t shift = 0;
+    if (unit.unit == DateTruncUnit::Unit::MONTHS || offset.months != 0 ||
+        !Interval::TryGetMicro(offset, shift) || shift < -MAX_BUCKET_SHIFT ||
+        shift > MAX_BUCKET_SHIFT) {
+      return false;
+    }
+    unit.anchor += shift;
+    return true;
+  }
+
+  static void SetOrigin(DateTruncUnit& unit, timestamp_t origin) {
+    unit.anchor =
+      unit.unit == DateTruncUnit::Unit::MONTHS
+        ? EPOCH_MONTH + (MonthIndex(origin) - EPOCH_MONTH) % unit.width
+        : origin.value % unit.width;
+  }
+
+  static bool CoversMinutes(DatePartSpecifier part) {
+    const auto unit = UnitOf(part);
+    return part == DatePartSpecifier::ISOYEAR ||
+           (unit && (unit->unit != DateTruncUnit::Unit::MICROS ||
+                     unit->width >= Interval::MICROS_PER_MINUTE));
+  }
+
+  template<typename T>
+  static T FloorDiv(T value, T divisor) {
+    return value / divisor - (value % divisor < 0);
+  }
+
+  template<typename T>
+  static T FloorMod(T value, T divisor) {
+    const T rest = value % divisor;
+    return rest < 0 ? rest + divisor : rest;
+  }
+
+  //! The microsecond that a timestamp is in
+  template<int64_t PRECISION, bool TIMEZONED>
+  static timestamp_base_t<Interval::MICROS_PER_SEC, TIMEZONED> ToMicros(
+    timestamp_base_t<PRECISION, TIMEZONED> input) {
+    static_assert(PRECISION >= Interval::MICROS_PER_SEC);
+    return timestamp_base_t<Interval::MICROS_PER_SEC, TIMEZONED>(
+      FloorDiv(input.value, PRECISION / Interval::MICROS_PER_SEC));
+  }
+
+  static int32_t ToDays(date_t input) { return input.days; }
+
+  static int32_t ToDays(timestamp_t input) {
+    return UnsafeNumericCast<int32_t>(
+      FloorDiv(input.value, Interval::MICROS_PER_DAY));
+  }
+
+  [[noreturn]] static void ThrowOutOfRange() {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Date and time not in timestamp range"));
+  }
+
+  static inline timestamp_t BucketStart(int64_t micros, int64_t width,
+                                        int64_t anchor) {
+    auto past = FloorMod(micros, width) - anchor;
+    if (past < 0) {
+      past += width;
+    }
+    timestamp_t result;
+    if (__builtin_sub_overflow(micros, past, &result.value) ||
+        !result.IsFinite()) [[unlikely]] {
+      ThrowOutOfRange();
+    }
+    return result;
+  }
+
+  static bool TryFromDays(int64_t days, timestamp_t& result) {
+    return !__builtin_mul_overflow(days, Interval::MICROS_PER_DAY,
+                                   &result.value);
+  }
+
+  static inline timestamp_t FromDays(int64_t days) {
+    timestamp_t result;
+    if (!TryFromDays(days, result)) [[unlikely]] {
+      ThrowOutOfRange();
+    }
+    return result;
+  }
+
+  static bool TryTruncFixed(timestamp_t input, int64_t interval_us,
+                            timestamp_t& result) {
+    return !__builtin_mul_overflow(FloorDiv(input.value, interval_us),
+                                   interval_us, &result.value);
+  }
+
+  static bool TryTruncFixed(date_t input, int64_t, timestamp_t& result) {
+    return TryFromDays(input.days, result);
+  }
+
+  template<typename T>
+  static inline timestamp_t TruncFixed(T input, int64_t interval_us) {
+    timestamp_t result;
+    if (!TryTruncFixed(input, interval_us, result)) [[unlikely]] {
+      ThrowOutOfRange();
+    }
+    return result;
+  }
+
+  template<typename OP, typename T>
+  static inline bool TryTruncate(T input, timestamp_t& result) {
+    if constexpr (requires { OP::MICROS; }) {
+      return TryTruncFixed(input, OP::MICROS, result);
+    } else {
+      return TryFromDays(OP::Days(ToDays(input)), result);
+    }
+  }
+
+  static inline bool TryTableMonthStart(int32_t days, int64_t months,
+                                        int64_t& start) {
+    if (!DateTruncTable::Contains(days)) {
+      return false;
+    }
+    auto& table = DateTruncTable::INSTANCE;
+    const int64_t month = table.Month(days);
+    start =
+      table.MonthStart(UnsafeNumericCast<int32_t>(month - month % months));
+    return true;
+  }
+
+  static int64_t YearsStart(int32_t days, int64_t years, int64_t first_year) {
+    const auto year = AnyDayToYearDay(days).year - first_year;
+    return AnyCivilToDay(FloorDiv(year, years) * years + first_year, 1);
+  }
+
+  static inline int64_t MonthIndex(int64_t days) {
+    if (DateTruncTable::Contains(days)) {
+      return int64_t(DateTruncTable::FIRST_YEAR) * Interval::MONTHS_PER_YEAR +
+             DateTruncTable::INSTANCE.Month(days);
+    }
+    const auto date = AnyDayToCivil(days);
+    return int64_t{date.year} * Interval::MONTHS_PER_YEAR + date.month - 1;
+  }
+  static int64_t MonthIndex(timestamp_t input) {
+    return MonthIndex(int64_t(ToDays(input)));
+  }
+  static inline int64_t MonthIndexStartDays(int64_t months) {
+    const auto year = FloorDiv(months, int64_t(Interval::MONTHS_PER_YEAR));
+    const auto month = months - year * Interval::MONTHS_PER_YEAR;
+    if (year < std::numeric_limits<int32_t>::min() ||
+        year > std::numeric_limits<int32_t>::max()) [[unlikely]] {
+      ThrowOutOfRange();
+    }
+    return AnyCivilToDay(year, month + 1);
+  }
+  static timestamp_t MonthIndexStart(int64_t months) {
+    return FromDays(MonthIndexStartDays(months));
+  }
+
+  //! The start of a date's or a timestamp's part is the day that 'OP::Days'
+  //! returns, an interval keeps a multiple of 'OP::MONTHS'
+  template<typename OP>
+  struct MonthsOperator {
+    template<typename TA, typename TR>
+    static inline TR Operation(TA input) {
+      if constexpr (std::is_same_v<TA, interval_t>) {
+        input.months = input.months / OP::MONTHS * OP::MONTHS;
+        input.days = 0;
+        input.micros = 0;
+        return input;
+      } else {
+        return FromDays(OP::Days(ToDays(input)));
+      }
+    }
+  };
+
+  template<int64_t MICROS_PER_PART>
+  struct FixedOperator {
+    static constexpr int64_t MICROS = MICROS_PER_PART;
+
+    template<typename TA, typename TR>
+    static inline TR Operation(TA input) {
+      if constexpr (std::is_same_v<TA, interval_t>) {
+        input.micros = input.micros / MICROS * MICROS;
+        return input;
+      } else {
+        return TruncFixed(input, MICROS);
+      }
+    }
+  };
+
+  struct MillenniumOperator : MonthsOperator<MillenniumOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_MILLENIUM;
+
+    static int64_t Days(int32_t days) { return YearsStart(days, 1000, 1); }
+  };
+
+  struct CenturyOperator : MonthsOperator<CenturyOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_CENTURY;
+
+    static inline int64_t Days(int32_t days) {
+      constexpr int32_t year_1901 = DateTruncTable::FIRST_DAY + 365;
+      constexpr int32_t year_2001 = year_1901 + 36525;
+      constexpr int32_t year_2101 = year_2001 + 36524;
+      if (days >= year_1901 && days < year_2101) [[likely]] {
+        return days < year_2001 ? year_1901 : year_2001;
+      }
+      const int64_t offset = int64_t(days) - year_2001;
+      const int64_t cycle_start =
+        FloorDiv(offset, int64_t(CIVIL_CYCLE_DAYS)) * CIVIL_CYCLE_DAYS;
+      const int64_t century =
+        std::min<int64_t>((offset - cycle_start) / 36524, 3);
+      return year_2001 + cycle_start + century * 36524;
+    }
+  };
+
+  struct DecadeOperator : MonthsOperator<DecadeOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_DECADE;
+
+    static inline int64_t Days(int32_t days) {
+      int64_t start = 0;
+      if (TryTableMonthStart(days, Interval::MONTHS_PER_DECADE, start)) {
+        return start;
+      }
+      return YearsStart(days, 10, 0);
+    }
+  };
+
+  struct YearOperator : MonthsOperator<YearOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_YEAR;
+
+    static inline int64_t Days(int32_t days) {
+      int64_t start = 0;
+      if (TryTableMonthStart(days, Interval::MONTHS_PER_YEAR, start)) {
+        return start;
+      }
+      return int64_t{days} + 1 - AnyDayToYearDay(days).day;
+    }
+  };
+
+  struct QuarterOperator : MonthsOperator<QuarterOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_QUARTER;
+
+    static inline int64_t Days(int32_t days) {
+      int64_t start = 0;
+      if (TryTableMonthStart(days, Interval::MONTHS_PER_QUARTER, start)) {
+        return start;
+      }
+      const auto date = AnyDayToCivil(days);
+      return AnyCivilToDay(date.year, (date.month - 1) / 3 * 3 + 1);
+    }
+  };
+
+  struct MonthOperator : MonthsOperator<MonthOperator> {
+    static constexpr auto MONTHS = 1;
+
+    static inline int64_t Days(int32_t days) {
+      int64_t start = 0;
+      if (TryTableMonthStart(days, 1, start)) {
+        return start;
+      }
+      return int64_t{days} + 1 - AnyDayToCivil(days).day;
+    }
+  };
+
+  struct WeekOperator {
+    static int64_t Days(int64_t days) {
+      return EPOCH_MONDAY +
+             FloorDiv(days - EPOCH_MONDAY, int64_t(Interval::DAYS_PER_WEEK)) *
+               Interval::DAYS_PER_WEEK;
+    }
+
+    template<typename TA, typename TR>
+    static inline TR Operation(TA input) {
+      if constexpr (std::is_same_v<TA, interval_t>) {
+        input.days =
+          input.days / Interval::DAYS_PER_WEEK * Interval::DAYS_PER_WEEK;
+        input.micros = 0;
+        return input;
+      } else {
+        return FromDays(Days(ToDays(input)));
+      }
+    }
+  };
+
+  struct ISOYearOperator : MonthsOperator<ISOYearOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_YEAR;
+
+    static int64_t Days(int32_t days) {
+      const auto thursday = WeekOperator::Days(days) + 3;
+      return WeekOperator::Days(thursday + 4 - AnyDayToYearDay(thursday).day);
+    }
+  };
+
+  struct DayOperator {
+    static int64_t Days(int32_t days) { return days; }
+
+    template<typename TA, typename TR>
+    static inline TR Operation(TA input) {
+      if constexpr (std::is_same_v<TA, interval_t>) {
+        input.micros = 0;
+        return input;
+      } else {
+        return TruncFixed(input, Interval::MICROS_PER_DAY);
+      }
+    }
+  };
+
+  template<typename FUNC>
+  static inline auto Dispatch(DatePartSpecifier type, FUNC&& func)
+    -> decltype(func(DayOperator())) {
+    switch (type) {
+      case DatePartSpecifier::MILLENNIUM:
+        return func(MillenniumOperator());
+      case DatePartSpecifier::CENTURY:
+        return func(CenturyOperator());
+      case DatePartSpecifier::DECADE:
+        return func(DecadeOperator());
+      case DatePartSpecifier::YEAR:
+        return func(YearOperator());
+      case DatePartSpecifier::QUARTER:
+        return func(QuarterOperator());
+      case DatePartSpecifier::MONTH:
+        return func(MonthOperator());
+      case DatePartSpecifier::WEEK:
+      case DatePartSpecifier::YEARWEEK:
+        return func(WeekOperator());
+      case DatePartSpecifier::ISOYEAR:
+        return func(ISOYearOperator());
+      case DatePartSpecifier::DAY:
+      case DatePartSpecifier::DOW:
+      case DatePartSpecifier::ISODOW:
+      case DatePartSpecifier::DOY:
+      case DatePartSpecifier::JULIAN_DAY:
+        return func(DayOperator());
+      case DatePartSpecifier::HOUR:
+        return func(FixedOperator<Interval::MICROS_PER_HOUR>());
+      case DatePartSpecifier::MINUTE:
+        return func(FixedOperator<Interval::MICROS_PER_MINUTE>());
+      case DatePartSpecifier::SECOND:
+      case DatePartSpecifier::EPOCH:
+        return func(FixedOperator<Interval::MICROS_PER_SEC>());
+      case DatePartSpecifier::MILLISECONDS:
+        return func(FixedOperator<Interval::MICROS_PER_MSEC>());
+      case DatePartSpecifier::MICROSECONDS:
+        return func(FixedOperator<1>());
+      default:
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("Specifier type not implemented for DATETRUNC"));
+    }
+  }
+};
+
+}  // namespace duckdb

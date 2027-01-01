@@ -8,10 +8,10 @@ statement ok
 SET threads=4;
 
 statement ok
-CREATE VIEW cte_parallel_left AS SELECT i FROM range(600000) tbl(i);
+CREATE TABLE cte_parallel_left AS SELECT i FROM range(600000) tbl(i);
 
 statement ok
-CREATE VIEW cte_parallel_right AS SELECT i + 600000 AS i FROM range(600000) tbl(i);
+CREATE TABLE cte_parallel_right AS SELECT i + 600000 AS i FROM range(600000) tbl(i);
 
 # Fewer produced batches than scan tasks must not leave idle tasks pinned to an older batch.
 query
@@ -21,11 +21,11 @@ WITH t AS MATERIALIZED (
 	UNION ALL
 	SELECT i + 1000 AS i FROM range(1000) tbl(i)
 )
-SELECT i, row_number() OVER () - 1 AS pos FROM (SELECT i FROM t LIMIT 2001) limited;
+SELECT i FROM t;
 ----
 
 query
-SELECT count(*) AS count FROM cte_parallel_short WHERE i != pos;
+SELECT count(*) AS count FROM cte_parallel_short WHERE i != rowid;
 ----
 count
 0
@@ -76,7 +76,7 @@ WITH first AS MATERIALIZED (
 ), second AS MATERIALIZED (
 	SELECT i FROM first
 )
-SELECT i, row_number() OVER () - 1 AS pos FROM (SELECT i FROM second LIMIT 750000) limited;
+SELECT i FROM second LIMIT 750000;
 ----
 
 query
@@ -88,7 +88,7 @@ count	min	max
 query
 SELECT count(*) AS count
 FROM cte_parallel_nested
-WHERE i != pos;
+WHERE i != rowid;
 ----
 count
 0
@@ -118,14 +118,14 @@ WITH t AS MATERIALIZED (
 	UNION ALL
 	SELECT i FROM cte_parallel_right WHERE i % 11 != 0
 )
-SELECT i, row_number() OVER () AS pos FROM t;
+SELECT i FROM t;
 ----
 
 query
 SELECT count(*) AS count
 FROM cte_parallel_sparse current_row
 JOIN cte_parallel_sparse previous_row
-	ON current_row.pos = previous_row.pos + 1
+	ON current_row.rowid = previous_row.rowid + 1
 WHERE current_row.i <= previous_row.i;
 ----
 count

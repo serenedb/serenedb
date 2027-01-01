@@ -114,6 +114,52 @@ x	y
 
 
 statement ok
+CREATE TABLE jcs_e (k INTEGER, z INTEGER, v INTEGER);
+
+
+statement ok
+INSERT INTO jcs_e SELECT i, i % 10, i * 7 FROM generate_series(1, 100) AS g(i);
+
+
+statement ok
+CREATE TABLE jcs_f (z INTEGER, w INTEGER);
+
+
+statement ok
+INSERT INTO jcs_f SELECT i % 10, 1 FROM generate_series(1, 50) AS g(i);
+
+
+statement ok
+CREATE TABLE jcs_g (k INTEGER);
+
+
+statement ok
+INSERT INTO jcs_g SELECT 1 + i % 50 FROM generate_series(1, 200) AS g(i);
+
+
+query
+SELECT count(*) AS n, sum(q1.v) AS s
+FROM jcs_e AS q1 JOIN jcs_g AS q2 ON q2.k = q1.k
+WHERE NOT EXISTS (SELECT 1 FROM jcs_f AS q3 WHERE q3.z = q1.z AND q3.w = 1000);
+----
+n	s
+200	35700
+
+
+query
+SELECT DISTINCT q1.v
+FROM jcs_e AS q1 JOIN jcs_g AS q2 ON q2.k = q1.k
+WHERE NOT EXISTS (SELECT 1 FROM jcs_f AS q3 WHERE q3.z = q1.z AND q3.w = 1000)
+ORDER BY q1.v
+LIMIT 3;
+----
+v
+7
+14
+21
+
+
+statement ok
 DROP TABLE jcs_a;
 
 
@@ -127,3 +173,15 @@ DROP TABLE jcs_c;
 
 statement ok
 DROP TABLE jcs_d;
+
+
+statement ok
+DROP TABLE jcs_e;
+
+
+statement ok
+DROP TABLE jcs_f;
+
+
+statement ok
+DROP TABLE jcs_g;

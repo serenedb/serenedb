@@ -1,0 +1,30 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/parser/tableref/subquery.hpp"
+
+#include <absl/strings/str_cat.h>
+
+namespace duckdb {
+
+std::string SubqueryRef::ToString() const {
+  return BaseToString(
+    absl::StrCat(lateral ? "LATERAL (" : "(", subquery->ToString(), ")"),
+    column_name_alias);
+}
+
+SubqueryRef::SubqueryRef(std::unique_ptr<SelectStatement> subquery_p,
+                         Identifier alias_p)
+  : TableRef(TableReferenceType::SUBQUERY), subquery(std::move(subquery_p)) {
+  this->alias = std::move(alias_p);
+}
+
+}  // namespace duckdb

@@ -1,0 +1,370 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2019 ArangoDB GmbH, Cologne, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is ArangoDB GmbH, Cologne, Germany
+///
+/// @author Andrey Abramov
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+
+#include <iterator>
+#include <memory>
+#include <random>
+#include <utility>
+#include <vector>
+
+#include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/icu/utf8_count.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+
+TEST(utf8_utils_test, test) {
+  // ascii sequence
+  {
+    const irs::bytes_view str =
+      irs::ViewCast<irs::byte_type>(std::string_view("abcd"));
+    const std::vector<uint32_t> expected = {0x0061, 0x0062, 0x0063, 0x0064};
+
+    {
+      auto expected_begin = expected.data();
+      auto begin = str.data();
+      auto end = (str.data() + str.size());
+      for (; begin != (str.data() + str.size());) {
+        auto next = irs::utf8_utils::Next(begin, end);
+        ASSERT_EQ(1, std::distance(begin, next));
+        ASSERT_EQ(*expected_begin, irs::utf8_utils::ToChar32(begin));
+        ASSERT_EQ(begin, next);
+        ++expected_begin;
+        if (expected_begin == expected.data() + expected.size()) {
+          ASSERT_EQ(end, next);
+        } else {
+          ASSERT_NE(end, next);
+        }
+      }
+      ASSERT_EQ(expected.data() + expected.size(), expected_begin);
+    }
+
+    {
+      auto expected_begin = expected.data();
+      for (auto begin = str.data(), end = (str.data() + str.size());
+           begin != end; ++expected_begin) {
+        ASSERT_EQ(*expected_begin, irs::utf8_utils::ToChar32(begin));
+      }
+      ASSERT_EQ(expected.data() + expected.size(), expected_begin);
+    }
+
+    {
+      auto expected_begin = expected.data();
+      for (auto begin = str.data(), end = (str.data() + str.size());
+           begin != end; ++expected_begin) {
+        const auto cp = irs::utf8_utils::ToChar32(begin, end);
+        ASSERT_EQ(*expected_begin, cp);
+      }
+      ASSERT_EQ(expected.data() + expected.size(), expected_begin);
+    }
+
+    {
+      std::vector<uint32_t> actual;
+      irs::utf8_utils::ToUTF32<false>(str, std::back_inserter(actual));
+      ASSERT_EQ(expected, actual);
+    }
+
+    {
+      std::vector<uint32_t> actual;
+      ASSERT_TRUE(
+        irs::utf8_utils::ToUTF32<true>(str, std::back_inserter(actual)));
+      ASSERT_EQ(expected, actual);
+    }
+  }
+
+  // 2-bytes sequence
+  {
+    const irs::bytes_view str = irs::ViewCast<irs::byte_type>(
+      std::string_view("\xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82"));
+    const std::vector<uint32_t> expected = {0x043F, 0x0440, 0x0438,
+                                            0x0432, 0x0435, 0x0442};
+
+    {
+      auto expected_begin = expected.data();
+      auto begin = str.data();
+      auto end = str.data() + str.size();
+      for (; begin != str.data() + str.size();) {
+        auto next = irs::utf8_utils::Next(begin, end);
+        ASSERT_EQ(2, std::distance(begin, next));
+        ASSERT_EQ(*expected_begin, irs::utf8_utils::ToChar32(begin));
+        ASSERT_EQ(begin, next);
+        ++expected_begin;
+        if (expected_begin == expected.data() + expected.size()) {
+          ASSERT_EQ(end, next);
+        } else {
+          ASSERT_NE(end, next);
+        }
+      }
+      ASSERT_EQ(expected.data() + expected.size(), expected_begin);
+    }
+
+    {
+      auto expected_begin = expected.data();
+      for (auto begin = str.data(), end = (str.data() + str.size());
+           begin != end; ++expected_begin) {
+        ASSERT_EQ(*expected_begin, irs::utf8_utils::ToChar32(begin));
+      }
+      ASSERT_EQ(expected.data() + expected.size(), expected_begin);
+    }
+
+    {
+      auto expected_begin = expected.data();
+      for (auto begin = str.data(), end = (str.data() + str.size());
+           begin != end; ++expected_begin) {
+        const auto cp = irs::utf8_utils::ToChar32(begin, end);
+        ASSERT_EQ(*expected_begin, cp);
+      }
+      ASSERT_EQ(expected.data() + expected.size(), expected_begin);
+    }
+
+    {
+      std::vector<uint32_t> actual;
+      irs::utf8_utils::ToUTF32<false>(str, std::back_inserter(actual));
+      ASSERT_EQ(expected, actual);
+    }
+
+    {
+      std::vector<uint32_t> actual;
+      ASSERT_TRUE(
+        irs::utf8_utils::ToUTF32<true>(str, std::back_inserter(actual)));
+      ASSERT_EQ(expected, actual);
+    }
+
+    {
+      auto begin = str.data();
+      for ([[maybe_unused]] auto expected_value : expected) {
+        irs::utf8_utils::ToChar32(begin);
+      }
+    }
+  }
+
+  // 3-bytes sequence
+  {
+    const irs::bytes_view str = irs::ViewCast<irs::byte_type>(
+      std::string_view("\xE2\x9E\x96\xE2\x9D\xA4"));
+    const std::vector<uint32_t> expected = {
+      0x2796,  // heavy minus sign
+      0x2764   // heavy black heart
+    };
+
+    {
+      auto expected_begin = expected.data();
+      auto begin = str.data();
+      auto end = (str.data() + str.size());
+      for (; begin != (str.data() + str.size());) {
+        auto next = irs::utf8_utils::Next(begin, end);
+        ASSERT_EQ(3, std::distance(begin, next));
+        ASSERT_EQ(*expected_begin, irs::utf8_utils::ToChar32(begin));
+        ASSERT_EQ(begin, next);
+        ++expected_begin;
+        if (expected_begin == expected.data() + expected.size()) {
+          ASSERT_EQ(end, next);
+        } else {
+          ASSERT_NE(end, next);
+        }
+      }
+      ASSERT_EQ(expected.data() + expected.size(), expected_begin);
+    }
+
+    {
+      auto expected_begin = expected.data();
+      for (auto begin = str.data(), end = (str.data() + str.size());
+           begin != end; ++expected_begin) {
+        ASSERT_EQ(*expected_begin, irs::utf8_utils::ToChar32(begin));
+      }
+      ASSERT_EQ(expected.data() + expected.size(), expected_begin);
+    }
+
+    {
+      auto expected_begin = expected.data();
+      for (auto begin = str.data(), end = (str.data() + str.size());
+           begin != end; ++expected_begin) {
+        const auto cp = irs::utf8_utils::ToChar32(begin, end);
+        ASSERT_EQ(*expected_begin, cp);
+      }
+      ASSERT_EQ(expected.data() + expected.size(), expected_begin);
+    }
+
+    {
+      std::vector<uint32_t> actual;
+      irs::utf8_utils::ToUTF32<false>(str, std::back_inserter(actual));
+      ASSERT_EQ(expected, actual);
+    }
+
+    {
+      std::vector<uint32_t> actual;
+      ASSERT_TRUE(
+        irs::utf8_utils::ToUTF32<true>(str, std::back_inserter(actual)));
+      ASSERT_EQ(expected, actual);
+    }
+  }
+
+  // 4-bytes sequence
+  {
+    const irs::bytes_view str = irs::ViewCast<irs::byte_type>(
+      std::string_view("\xF0\x9F\x98\x81\xF0\x9F\x98\x82"));
+    const std::vector<uint32_t> expected = {
+      0x1F601,  // grinning face with smiling eyes
+      0x1F602,  // face with tears of joy
+    };
+
+    {
+      auto expected_begin = expected.data();
+      auto begin = str.data();
+      auto end = (str.data() + str.size());
+      for (; begin != (str.data() + str.size());) {
+        auto next = irs::utf8_utils::Next(begin, end);
+        ASSERT_EQ(4, std::distance(begin, next));
+        ASSERT_EQ(*expected_begin, irs::utf8_utils::ToChar32(begin));
+        ASSERT_EQ(begin, next);
+        ++expected_begin;
+        if (expected_begin == expected.data() + expected.size()) {
+          ASSERT_EQ(end, next);
+        } else {
+          ASSERT_NE(end, next);
+        }
+      }
+      ASSERT_EQ(expected.data() + expected.size(), expected_begin);
+    }
+
+    {
+      auto expected_begin = expected.data();
+      for (auto begin = str.data(), end = (str.data() + str.size());
+           begin != end; ++expected_begin) {
+        ASSERT_EQ(*expected_begin, irs::utf8_utils::ToChar32(begin));
+      }
+      ASSERT_EQ(expected.data() + expected.size(), expected_begin);
+    }
+
+    {
+      auto expected_begin = expected.data();
+      for (auto begin = str.data(), end = (str.data() + str.size());
+           begin != end; ++expected_begin) {
+        const auto cp = irs::utf8_utils::ToChar32(begin, end);
+        ASSERT_EQ(*expected_begin, cp);
+      }
+      ASSERT_EQ(expected.data() + expected.size(), expected_begin);
+    }
+
+    {
+      std::vector<uint32_t> actual;
+      irs::utf8_utils::ToUTF32<false>(str, std::back_inserter(actual));
+      ASSERT_EQ(expected, actual);
+    }
+
+    {
+      std::vector<uint32_t> actual;
+      ASSERT_TRUE(
+        irs::utf8_utils::ToUTF32<true>(str, std::back_inserter(actual)));
+      ASSERT_EQ(expected, actual);
+    }
+  }
+}
+
+TEST(utf8_utils_test, general_category_of_the_last_code_points) {
+  static_assert(irs::utf8_utils::CharGeneralCategory(0xFFFE) == 0x436e);
+  static_assert(irs::utf8_utils::CharGeneralCategory(0xFFFF) == 0x436e);
+  static_assert(irs::utf8_utils::CharGeneralCategory(0x10FFFE) == 0x436e);
+  static_assert(irs::utf8_utils::CharGeneralCategory(0x10FFFF) == 0x436e);
+  static_assert(irs::utf8_utils::kInvalidChar32 > 0x1FFFFF);
+  static_assert(irs::utf8_utils::CharGeneralCategory(
+                  irs::utf8_utils::kInvalidChar32) == 0x436e);
+  for (const uint32_t c : {0xFFFFu, 0x10FFFFu}) {
+    EXPECT_EQ('C', irs::utf8_utils::CharPrimaryCategory(c)) << c;
+  }
+}
+
+TEST(utf8_utils_test, ascii_every_length_and_position) {
+  for (size_t size = 0; size <= irs::utf8_utils::kSimdAsciiBytes + 64; ++size) {
+    std::vector<char> text(size);
+    for (size_t i = 0; i < size; ++i) {
+      text[i] = static_cast<char>(1 + i % 127);
+    }
+    ASSERT_TRUE(irs::utf8_utils::IsAscii(text.data(), size)) << size;
+    ASSERT_EQ(size, irs::utf8_utils::AsciiPrefix(text.data(), size));
+    for (size_t at = 0; at < size; ++at) {
+      for (const char high : {'\x80', '\xFF'}) {
+        const char saved = std::exchange(text[at], high);
+        ASSERT_FALSE(irs::utf8_utils::IsAscii(text.data(), size))
+          << size << ' ' << at;
+        ASSERT_EQ(at, irs::utf8_utils::AsciiPrefix(text.data(), size))
+          << size << ' ' << at;
+        text[at] = saved;
+      }
+    }
+  }
+}
+
+TEST(utf8_utils_test, LengthFromChar32) {
+  ASSERT_EQ(1, irs::utf8_utils::LengthFromChar32(0x7F));
+  ASSERT_EQ(2, irs::utf8_utils::LengthFromChar32(0x7FF));
+  ASSERT_EQ(3, irs::utf8_utils::LengthFromChar32(0xFFFF));
+  ASSERT_EQ(4, irs::utf8_utils::LengthFromChar32(0x10000));
+
+  // Intentionally don't handle this in `cp_length`
+  ASSERT_EQ(4,
+            irs::utf8_utils::LengthFromChar32(irs::utf8_utils::kInvalidChar32));
+}
+
+TEST(utf8_utils_test, SimpleCaseStagesMatchTables) {
+  const auto lookup = [](const auto& table, uint32_t c) {
+    const auto it = absl::c_lower_bound(table, irs::utf8_utils::CaseMap{c, 0});
+    return it != table.end() && it->cp == c ? it->to : c;
+  };
+  for (uint32_t c = 0; c <= 0x110000; ++c) {
+    ASSERT_EQ(lookup(irs::utf8_utils::kSimpleLowerTable, c),
+              irs::utf8_utils::CharToLowerSimple(c))
+      << c;
+    ASSERT_EQ(lookup(irs::utf8_utils::kSimpleUpperTable, c),
+              irs::utf8_utils::CharToUpperSimple(c))
+      << c;
+  }
+}
+
+TEST(utf8_utils_test, characters_of_every_length) {
+  std::mt19937 random{42};
+  std::uniform_int_distribution<int> byte{0, 255};
+  for (size_t size = 0; size <= 100; ++size) {
+    for (size_t round = 0; round < 50; ++round) {
+      const auto text = std::make_unique<char[]>(size);
+      std::vector<size_t> starts;
+      for (size_t i = 0; i < size; ++i) {
+        text[i] = static_cast<char>(byte(random));
+        if (!irs::utf8_utils::IsContinuation(text[i])) {
+          starts.push_back(i);
+        }
+      }
+      ASSERT_EQ(starts.size(), duckdb::Utf8CharacterCount(text.get(), size))
+        << size;
+      for (size_t character = 0; character < starts.size(); ++character) {
+        ASSERT_EQ(starts[character],
+                  duckdb::Utf8CharacterStart(text.get(), size, character))
+          << size << ' ' << character;
+      }
+      ASSERT_EQ(size,
+                duckdb::Utf8CharacterStart(text.get(), size, starts.size()))
+        << size;
+    }
+  }
+}

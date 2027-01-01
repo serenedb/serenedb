@@ -31,13 +31,11 @@ CREATE TABLE src AS SELECT
     [i, i + 1] AS l
 FROM range(40000) t(i);
 
-# serened's tables keep no insertion order (https://github.com/serenedb/serenedb/issues/2105): the files are written in id order, as the checks of their row numbers expect
 statement ok
-COPY (FROM src ORDER BY id) TO '${__TEST_DIR__}/lookup.arrow' (FORMAT ARROW, ROW_GROUP_SIZE 5000);
+COPY src TO '${__TEST_DIR__}/lookup.arrow' (FORMAT ARROW, ROW_GROUP_SIZE 5000);
 
-# serened's tables keep no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 statement ok
-COPY (FROM src WHERE id < 10000 ORDER BY id) TO '${__TEST_DIR__}/lookup.arrows' (FORMAT ARROWS, ROW_GROUP_SIZE 5000);
+COPY (FROM src WHERE id < 10000) TO '${__TEST_DIR__}/lookup.arrows' (FORMAT ARROWS, ROW_GROUP_SIZE 5000);
 
 query
 SELECT count(*), min(file_row_number), max(file_row_number) FROM read_arrow('${__TEST_DIR__}/lookup.arrow')

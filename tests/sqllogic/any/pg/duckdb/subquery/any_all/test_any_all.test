@@ -88,15 +88,19 @@ SELECT NULL > ALL(SELECT * FROM integers)
 NULL
 
 # unsupported comparisons
-# serened words this error as DuckDB does
 statement error
 SELECT 2 ^ ANY(SELECT * FROM integers)
 ----
-<REGEX>:.*(row comparison operator must yield type boolean, not type double precision|ANY and ALL operators require one of =,<>,>,<,>=,<= comparisons!).*
+db error: ERROR: row comparison operator must yield type boolean, not type double precision
 
 
-# as above
+statement error
+SELECT 2 ^ ANY(ARRAY[1, 2, 3])
+----
+db error: ERROR: op ANY/ALL (array) requires operator to yield boolean
+
+
 statement error
 SELECT 2 ^ ANY([1, 2, 3])
 ----
-<REGEX>:.*db error: ERROR: (sy|Unsupported comparison "\^" for ANY/ALL subquery).*
+<REGEX>:.*db error: ERROR: (sy|op ANY/ALL \(array\) requires operator to yield boolean).*

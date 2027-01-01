@@ -20,17 +20,17 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
 #include <map>
 #include <span>
 #include <string>
 #include <tuple>
 #include <vector>
 
-#include "catalog/names.hpp"
-#include "every_kind.hpp"
-#include "objects.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "server/catalog/names.hpp"
+#include "tests/server/catalog/every_kind.hpp"
+#include "tests/server/catalog/objects.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -159,8 +159,8 @@ class NewNamesTest : public ::testing::Test {
       CheckNewNames(_view, *object);
       EXPECT_EQ(code, 0) << text;
     } catch (const irs::SqlException& error) {
-      EXPECT_EQ(error.error().errcode, code) << error.message();
-      EXPECT_EQ(error.message(), text);
+      EXPECT_EQ(error.Code(), code) << error.Message();
+      EXPECT_EQ(error.Message(), text);
     }
   }
 

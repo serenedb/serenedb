@@ -70,6 +70,14 @@ j
 
 
 query
+SELECT json_agg(x ORDER BY i) AS numbers, json_agg(s ORDER BY i) AS texts, json_object_agg(s, x::float4 ORDER BY i) AS members
+FROM (VALUES (1, 'NaN'::float8, 'NaN'), (2, 'Infinity', 'Infinity'), (3, '-Infinity', '-Infinity'), (4, 1.5, '1.5')) t(i, x, s);
+----
+numbers	texts	members
+["NaN", "Infinity", "-Infinity", 1.5]	["NaN", "Infinity", "-Infinity", "1.5"]	{ "NaN" : "NaN", "Infinity" : "Infinity", "-Infinity" : "-Infinity", "1.5" : 1.5 }
+
+
+query
 SELECT json_agg_strict(x ORDER BY x) AS j FROM (VALUES (1), (NULL), (2)) t(x);
 ----
 j

@@ -15,20 +15,18 @@ IDENTITY = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
 SQLLOGIC = Path("tests/sqllogic")
 
 
-SETTINGS = [
-    {"name": "default_null_order", "type": "VARCHAR", "default_scope": "global"},
-    {"name": "explain_output", "type": "VARCHAR", "default_scope": "local"},
+LIBRARY_SETTINGS = [
     {"name": "threads", "type": "BIGINT", "scope": "global_local"},
     {"name": "memory_limit", "type": "VARCHAR", "scope": "global"},
 ]
-CORE_EXTENSION = """config.AddExtensionOption("demo_global", "a description (with a paren", LogicalType::BOOLEAN,
-                          Value::BOOLEAN(false), SetDemo, SetScope::GLOBAL);
-config.AddExtensionOption("demo_session", "x", LogicalType::BOOLEAN, Value::BOOLEAN(false),
-                          [](ClientContext &context, SetScope scope, Value &value) { Apply(context); });
-"""
-FORK_EXTENSION = """config.AddExtensionOption("fork_global", "y", LogicalType::BOOLEAN, Value::BOOLEAN(true), nullptr,
-                          SetScope::GLOBAL);
-"""
+CORE_SETTINGS = [
+    {"name": "default_null_order", "type": "VARCHAR", "default_scope": "global"},
+    {"name": "explain_output", "type": "VARCHAR", "default_scope": "local"},
+]
+MODULE_SETTINGS = [
+    {"name": "demo_global", "type": "BOOLEAN", "scope": "global"},
+    {"name": "demo_session", "type": "BOOLEAN", "default_scope": "local"},
+]
 EXTENSION_ENTRIES = """static constexpr const char *AUTOLOADABLE_EXTENSIONS[] = {
     "json", "parquet", "tpch"}; // END_OF_AUTOLOADABLE_EXTENSIONS
 """
@@ -40,24 +38,25 @@ def conv(tmp_path_factory):
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
-    duckdb = tmp_path_factory.mktemp("serened") / "iresearch"
+    serened = tmp_path_factory.mktemp("serened")
+    specs = serened / "server" / "session" / "settings" / "specs"
     core = tmp_path_factory.mktemp("duckdb")
-    for path, text in ((duckdb / "common" / "settings.json", json.dumps(SETTINGS)),
-                       (core / "src" / "include" / "duckdb" / "main" / "extension_entries.hpp", EXTENSION_ENTRIES),
-                       (duckdb / "demo" / "demo_extension.cpp", CORE_EXTENSION),
-                       (duckdb / "fork" / "s3" / "fork_extension.cpp", FORK_EXTENSION)):
-        path.parent.mkdir(parents=True)
+    for path, text in ((serened / "iresearch" / "runtime" / "settings.json", json.dumps(LIBRARY_SETTINGS)),
+                       (specs / "core.json", json.dumps(CORE_SETTINGS)),
+                       (specs / "demo.json", json.dumps(MODULE_SETTINGS)),
+                       (core / "src" / "include" / "duckdb" / "main" / "extension_entries.hpp", EXTENSION_ENTRIES)):
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-    module.SERENED_DUCKDB = duckdb
+    module.SERENED = serened
     module.DUCKDB_CORE = core
     return module
 
 
 @pytest.fixture(autouse=True)
 def sources(conv):
-    serened, core = conv.SERENED_DUCKDB, conv.DUCKDB_CORE
+    serened, core = conv.SERENED, conv.DUCKDB_CORE
     yield
-    conv.SERENED_DUCKDB, conv.DUCKDB_CORE = serened, core
+    conv.SERENED, conv.DUCKDB_CORE = serened, core
 
 
 def files(root):
@@ -815,7 +814,7 @@ SELECT * FROM db1.t
 def test_a_database_detached_and_attached_again_survives_a_restart(conv, tmp_path):
     out = convert_text(conv, tmp_path, REATTACH)
     assert sql_of(conv, out) == ["CREATE DATABASE db1;", "CREATE TABLE db1.public.t AS SELECT 42 AS i",
-                                 "SET sdb_faults = 'shutdown_on_packet';", "SELECT 1;", "SELECT 1;",
+                                 "SET GLOBAL sdb_faults = 'shutdown_on_packet';", "SELECT 1;", "SELECT 1;",
                                  "SELECT * FROM db1.public.t"]
     assert sql_of(conv, out, duck=True) == ["ATTACH '${__TEST_DIR__}/f.db' AS db1",
                                             "CREATE TABLE db1.main.t AS SELECT 42 AS i", "DETACH db1",
@@ -837,7 +836,7 @@ def test_after_a_restart_our_database_is_still_there(conv, tmp_path):
     out = convert_text(conv, tmp_path, "load __TEST_DIR__/main.db\n\nstatement ok\nATTACH '__TEST_DIR__/f.db' AS db1\n\n"
                                        "restart\n\nstatement ok\nATTACH '__TEST_DIR__/f.db' AS db1\n\nquery I\n"
                                        "SELECT 1\n----\n1\n")
-    assert sql_of(conv, out) == ["CREATE DATABASE db1;", "SET sdb_faults = 'shutdown_on_packet';", "SELECT 1;",
+    assert sql_of(conv, out) == ["CREATE DATABASE db1;", "SET GLOBAL sdb_faults = 'shutdown_on_packet';", "SELECT 1;",
                                  "SELECT 1;", "SELECT 1"]
     assert sql_of(conv, out, duck=True) == ["ATTACH '${__TEST_DIR__}/f.db' AS db1",
                                             "ATTACH '${__TEST_DIR__}/f.db' AS db1", "SELECT 1"]
@@ -1160,12 +1159,12 @@ def test_a_thread_count_the_test_sets_is_kept_and_a_verification_mode_dropped(co
 
 
 @pytest.mark.parametrize("sql,converted", [
-    ("SET debug_force_external=true", "SET sdb_faults = 'force_external'"),
-    ("PRAGMA debug_force_external='true';", "SET sdb_faults = 'force_external';"),
-    ("SET debug_force_external TO false", "SET sdb_faults = '-force_external'"),
-    ("RESET debug_force_external;", "SET sdb_faults = '-force_external';"),
-    ("SET debug_force_commit_failure=true;", "SET sdb_faults = 'catalog_append_fails';"),
-    ("SET debug_force_commit_failure=false;", "SET sdb_faults = '-catalog_append_fails';"),
+    ("SET debug_force_external=true", "SET GLOBAL sdb_faults = 'force_external'"),
+    ("PRAGMA debug_force_external='true';", "SET GLOBAL sdb_faults = 'force_external';"),
+    ("SET debug_force_external TO false", "SET GLOBAL sdb_faults = '-force_external'"),
+    ("RESET debug_force_external;", "SET GLOBAL sdb_faults = '-force_external';"),
+    ("SET debug_force_commit_failure=true;", "SET GLOBAL sdb_faults = 'catalog_append_fails';"),
+    ("SET debug_force_commit_failure=false;", "SET GLOBAL sdb_faults = '-catalog_append_fails';"),
 ])
 def test_a_forced_spill_or_failure_arms_the_fault_point_on_a_server_of_its_own(conv, tmp_path, sql, converted):
     out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
@@ -1267,15 +1266,14 @@ def test_a_reference_keeps_no_piece_of_the_machine_s_paths_either(conv, text, cu
     assert conv.cut_machine_paths(text, ["/home/someone/interim/tmp", "/home/someone"]) == cut
 
 
-def test_server_wide_settings_are_the_global_ones_of_serened_duckdb(conv):
-    assert conv.server_wide(conv.SERENED_DUCKDB) == {"all", "default_null_order", "memory_limit",
-                                                     "demo_global", "fork_global"}
+def test_server_wide_settings_are_the_global_ones_of_every_module(conv):
+    assert conv.server_wide(conv.SERENED) == {"all", "default_null_order", "memory_limit", "demo_global"}
 
 
 @pytest.mark.parametrize("sql, isolated", [
     ("SET default_null_order='nulls_first'", True),
     ("SET memory_limit = '1GB'", True),
-    ("PRAGMA fork_global=true", True),
+    ("PRAGMA demo_global=true", True),
     ("SET GLOBAL explain_output='all'", True),
     ("RESET ALL", True),
     ("SET SESSION default_null_order='nulls_first'", False),

@@ -169,6 +169,24 @@ SELECT overlay('Txxxxas' placing 'hom' from 2 for 4);
 overlay
 Thomas
 
+query
+SELECT
+    overlay('33333rce' PLACING 'resou' FROM 1 FOR -1) AS negative,
+    overlay('abcdef' PLACING 'XX' FROM 3 FOR -1) AS repeated,
+    overlay('日本語テスト' PLACING 'XX' FROM 3 FOR 2) AS characters,
+    overlay('日本語テスト' PLACING 'é' FROM 6) AS last_character,
+    overlay('abc' PLACING 'X' FROM 10) AS past_the_end,
+    overlay('ä' || repeat('x', 100) || 'ö' PLACING '--' FROM 2 FOR 100) AS long_text;
+----
+negative	repeated	characters	last_character	past_the_end	long_text
+resou33333rce	abXXbcdef	日本XXスト	日本語テスé	abcX	ä--ö
+
+statement error negative substring length not allowed
+SELECT overlay('abcdef' PLACING 'XY' FROM 0 FOR 2);
+
+statement error negative substring length not allowed
+SELECT overlay('abcdef' PLACING 'XY' FROM -1);
+
 
 # md5
 
@@ -647,6 +665,30 @@ t	f	f	t	t	NULL
 
 
 query
+SELECT s IS NORMALIZED AS nfc, s IS NOT NORMALIZED AS not_nfc, s IS NFD NORMALIZED AS nfd, s IS NOT nfkd normalized AS not_nfkd, s || 'x' IS NFKC NORMALIZED AS longer, NOT s IS NORMALIZED IS TRUE AS nested
+FROM (VALUES (1, chr(233)), (2, 'e' || chr(769)), (3, 'plain'), (4, NULL)) v(i, s) ORDER BY i;
+----
+nfc	not_nfc	nfd	not_nfkd	longer	nested
+t	f	f	t	t	f
+f	t	t	f	f	t
+t	f	t	f	t	f
+NULL	NULL	NULL	NULL	NULL	t
+
+
+query
+SELECT normalized, nfc FROM (SELECT 1 AS normalized, 2 nfc) q;
+----
+normalized	nfc
+1	2
+
+
+statement error
+SELECT 'a' IS foo NORMALIZED;
+----
+db error: ERROR: syntax error at or near "foo"
+
+
+query
 SELECT form, count(*), sum(octet_length("normalize"(s, form))), count(*) FILTER (WHERE is_normalized(s, form)) AS already
 FROM (SELECT concat(i, chr(233), 'a part longer than twelve bytes', CASE WHEN i % 3 = 0 THEN chr(769) END) AS s, CASE i % 2 WHEN 0 THEN 'NFC' ELSE 'NFD' END AS form FROM generate_series(1, 6000) t(i)) v
 GROUP BY form ORDER BY form;
@@ -857,6 +899,17 @@ quote_ident
 "has space"
 
 
+query
+SELECT bool_and(quote_literal(l) = 'E''' || replace(replace(l, '\', '\\'), '''', '''''') || '''') AS literal,
+       bool_and(quote_nullable(n) = '''' || replace(n, '''', '''''') || '''') AS nullable,
+       bool_and(quote_ident(i) = '"' || replace(i, '"', '""') || '"') AS ident
+FROM (SELECT repeat('x', p) || '\''' || repeat('y', 130 - p) AS l, repeat('x', p) || '''' AS n, repeat('X', p) || '"' AS i
+      FROM generate_series(0, 130) g(p)) t;
+----
+literal	nullable	ident
+t	t	t
+
+
 # format
 
 query
@@ -1003,6 +1056,12 @@ SELECT format('%I', 'with"quote');
 ----
 format
 "with""quote"
+
+
+statement error
+SELECT format('%s %I', 'a', s) FROM (VALUES ('b'), (NULL)) v(s);
+----
+db error: ERROR: null values cannot be formatted as an SQL identifier
 
 
 query

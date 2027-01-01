@@ -1,0 +1,92 @@
+[
+    {
+        "name": "current_connection_id",
+        "description": "Get the current connection_id",
+        "example": "current_connection_id()",
+        "type": "scalar_function",
+        "struct": "CurrentConnectionId"
+    },
+    {
+        "name": "current_database",
+        "parameters": "",
+        "description": "Returns the name of the currently active database",
+        "example": "current_database()",
+        "type": "scalar_function"
+    },
+    {
+        "name": "current_query",
+        "parameters": "",
+        "description": "Returns the current query as a string",
+        "example": "current_query()",
+        "type": "scalar_function"
+    },
+    {
+        "name": "current_query_id",
+        "description": "Get the current query_id",
+        "example": "current_query_id()",
+        "type": "scalar_function",
+        "struct": "CurrentQueryId"
+    },
+    {
+        "name": "current_schema",
+        "parameters": "",
+        "description": "Returns the name of the first schema on the search path, which is where new objects go",
+        "example": "current_schema()",
+        "type": "scalar_function"
+    },
+    {
+        "name": "current_schemas",
+        "parameters": "include_implicit",
+        "description": "Returns list of schemas. Pass a parameter of True to include implicit schemas",
+        "example": "current_schemas(true)",
+        "type": "scalar_function"
+    },
+    {
+        "name": "current_setting",
+        "parameters": "setting_name",
+        "description": "Returns the current value of the configuration setting",
+        "example": "current_setting('search_path')",
+        "type": "scalar_function"
+    },
+    {
+        "name": "getvariable",
+        "parameters": "variable_name",
+        "description": "",
+        "example": "",
+        "type": "scalar_function",
+        "struct": "GetVariableFun"
+    },
+    {
+        "name": "in_search_path",
+        "parameters": "database_name,schema_name",
+        "description": "Returns whether or not the database/schema are in the search path",
+        "example": "in_search_path('postgres', 'public')",
+        "type": "scalar_function"
+    },
+    {
+        "name": "parse_sdb_log_message",
+        "parameters": "type,message",
+        "description": "Parse the message into the expected logical type",
+        "example": "parse_sdb_log_message('FileSystem', log_message)",
+        "type": "scalar_function",
+        "struct": "ParseLogMessageFun"
+    },
+    {
+        "name": "txid_current",
+        "parameters": "",
+        "description": "Returns the number of the current transaction",
+        "example": "txid_current()",
+        "type": "scalar_function",
+        "aliases": [
+            "current_transaction_id"
+        ]
+    },
+    {
+        "name": "write_log",
+        "parameters": "string",
+        "description": "Writes to the logger",
+        "example": "write_log('Hello')",
+        "type": "scalar_function_set",
+        "struct": "WriteLogFun"
+    }
+]

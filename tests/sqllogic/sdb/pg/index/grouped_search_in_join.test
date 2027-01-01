@@ -1,0 +1,65 @@
+# A search condition stays with the scan of its index when the grouped rows are joined.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY gsj_kw AS keyword() WITH (frequency);
+
+statement ok
+CREATE TABLE gsj(id INT PRIMARY KEY, body VARCHAR NOT NULL);
+
+statement ok
+CREATE INDEX gsj_idx ON gsj USING inverted(id, body gsj_kw, (lower(body)) gsj_kw);
+
+statement ok
+INSERT INTO gsj VALUES (1, 'Error'), (2, 'error'), (3, 'ERROR'), (4, 'fine'), (5, 'Error');
+
+statement ok
+VACUUM (FLUSH_TABLE) gsj;
+
+statement ok
+CREATE TABLE gsj_labels(body VARCHAR, label VARCHAR);
+
+statement ok
+INSERT INTO gsj_labels VALUES ('Error', 'one'), ('error', 'two'), ('fine', 'three');
+
+
+query
+SELECT a.body, a.n, m.label FROM (SELECT body, count(*) AS n FROM gsj_idx WHERE lower(body) @@ 'error' GROUP BY body) a JOIN gsj_labels m ON m.body = a.body ORDER BY a.body;
+----
+body	n	label
+Error	2	one
+error	1	two
+
+
+query
+SELECT a.body, m.label FROM (SELECT DISTINCT body FROM gsj_idx WHERE lower(body) @@ 'error') a JOIN gsj_labels m ON m.body = a.body ORDER BY a.body;
+----
+body	label
+Error	one
+error	two
+
+
+query
+SELECT a.b, a.n FROM (SELECT b, count(*) AS n FROM (SELECT body AS b FROM gsj_idx WHERE lower(body) @@ 'error') q GROUP BY b) a JOIN gsj_labels m ON m.body = a.b ORDER BY a.b;
+----
+b	n
+Error	2
+error	1
+
+
+query
+SELECT a.body, a.n, m.label FROM (SELECT body, count(*) AS n FROM gsj_idx WHERE body @@ ts_any(['error', 'Error', 'fine'], 1) GROUP BY body) a JOIN gsj_labels m ON m.body = a.body ORDER BY a.body;
+----
+body	n	label
+Error	2	one
+error	1	two
+fine	1	three
+
+
+statement ok
+DROP TABLE gsj_labels;
+
+statement ok
+DROP TABLE gsj;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY gsj_kw;

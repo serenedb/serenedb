@@ -1,0 +1,61 @@
+# A NULL key gives NULL, however often the same expression stands in the query.
+statement ok
+CREATE TABLE jnk_t (id INT, j JSON);
+
+
+statement ok
+INSERT INTO jnk_t VALUES (1, '{"a": "x"}'), (2, '{"b": "y"}'), (3, NULL);
+
+
+query
+SELECT id, j->>(NULL::text) AS a, j->>(NULL::text) AS b, j->(NULL::int) AS c, j->(NULL::int) AS d FROM jnk_t ORDER BY id;
+----
+id	a	b	c	d
+1	NULL	NULL	NULL	NULL
+2	NULL	NULL	NULL	NULL
+3	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id FROM jnk_t WHERE j->>(NULL::text) = 'x' EXCEPT SELECT id FROM jnk_t WHERE j->>(NULL::text) = 'x';
+----
+id
+
+
+query
+SELECT id FROM jnk_t WHERE j->>(NULL::text) IS NULL INTERSECT SELECT id FROM jnk_t WHERE j->>(NULL::text) IS NULL ORDER BY id;
+----
+id
+1
+2
+3
+
+
+statement ok
+PREPARE jnk_by_key(text) AS SELECT id FROM jnk_t WHERE j->>$1 = 'x' OR (j->>$1) IS NULL ORDER BY id;
+
+
+query
+EXECUTE jnk_by_key(NULL);
+----
+id
+1
+2
+3
+
+
+query
+EXECUTE jnk_by_key('a');
+----
+id
+1
+2
+3
+
+
+statement ok
+DEALLOCATE jnk_by_key;
+
+
+statement ok
+DROP TABLE jnk_t;

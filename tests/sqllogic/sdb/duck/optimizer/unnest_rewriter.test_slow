@@ -22,18 +22,18 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN SELECT * FROM (VALUES ([1, 2, 3]), ([4, 5])) t(i), (SELECT UNNEST(i)) t2(j) ORDER BY 1, 2;
 ----
-logical_opt	<!REGEX>:(.*DELIM_JOIN.*)|(.*CTE Name:.*__duckdb_delim.*)
+logical_opt	<!REGEX>:.*CTE Name:.*__correlated.*
 
 # additional LHS columns
 query
 EXPLAIN SELECT * FROM (VALUES (3, [1, 2, 3], 'hi'), (8, [4, 5], 'hi')) t(a, i, k), (SELECT UNNEST(i)) t2(j) ORDER BY 1, 2, 3, 4;
 ----
-logical_opt	<!REGEX>:(.*DELIM_JOIN.*)|(.*CTE Name:.*__duckdb_delim.*)
+logical_opt	<!REGEX>:.*CTE Name:.*__correlated.*
 
 query
 EXPLAIN SELECT UNNEST(j) FROM (VALUES ([[1, 2, 3]]), ([[4, 5]])) t(i), (SELECT UNNEST(i)) t2(j);
 ----
-logical_opt	<!REGEX>:(.*DELIM_JOIN.*)|(.*CTE Name:.*__duckdb_delim.*)
+logical_opt	<!REGEX>:.*CTE Name:.*__correlated.*
 
 # nested DELIM JOINs
 query
@@ -45,7 +45,7 @@ FROM (SELECT GEN_RANDOM_UUID() as __distinct_key, * FROM '${TEST_RESOURCES}/duck
 (SELECT GEN_RANDOM_UUID() as __row_id, x.access FROM (SELECT UNNEST(hits_0.access.product)) as x(access)) as product_0
 GROUP BY 1 LIMIT 2;
 ----
-logical_opt	<!REGEX>:(.*DELIM_JOIN.*)|(.*CTE Name:.*__duckdb_delim.*)
+logical_opt	<!REGEX>:.*CTE Name:.*__correlated.*
 
 query
 EXPLAIN with stage1 as (
@@ -64,19 +64,19 @@ FROM stage3,
   (SELECT UNNEST(stage3.sub) sub) as s1(sub),
   (SELECT UNNEST(s1.sub.sub) sub) as s2(sub);
 ----
-logical_opt	<!REGEX>:(.*DELIM_JOIN.*)|(.*CTE Name:.*__duckdb_delim.*)
+logical_opt	<!REGEX>:.*CTE Name:.*__correlated.*
 
 # make sure that these plans are not rewritten
 
 query
 EXPLAIN SELECT (SELECT UNNEST(i)) FROM (VALUES ([])) tbl(i);
 ----
-logical_opt	<REGEX>:(.*DELIM_JOIN.*SINGLE.*)|(.*CTE Name:.*__duckdb_delim.*SINGLE.*)
+logical_opt	<REGEX>:.*CTE Name:.*__correlated.*SINGLE.*
 
 query
 EXPLAIN select * from (select [42, 43, 44]) t(a), (select unnest(t.a)) t2(b);
 ----
-logical_opt	<!REGEX>:(.*DELIM_JOIN.*)|(.*CTE Name:.*__duckdb_delim.*)
+logical_opt	<!REGEX>:.*CTE Name:.*__correlated.*
 
 # test issue #7444
 
@@ -118,7 +118,7 @@ query
 explain select foo, value from with_array
 cross join unnest(arr) as values(value);
 ----
-logical_opt	<!REGEX>:(.*DELIM_JOIN.*)|(.*CTE Name:.*__duckdb_delim.*)
+logical_opt	<!REGEX>:.*CTE Name:.*__correlated.*
 
 query rowsort
 select foo, value from with_array
@@ -135,7 +135,7 @@ query
 explain select foo, value,ord from with_array
  cross join unnest(arr) with ORDINALITY as values(value,ord);
 ----
-logical_opt	<REGEX>:(.*DELIM_JOIN.*)|(.*CTE Name:.*__duckdb_delim.*)
+logical_opt	<REGEX>:.*CTE Name:.*__correlated.*
 
 query rowsort
 select foo, value,ord from with_array

@@ -1,0 +1,51 @@
+show-column-names false
+
+# description: Ordered aggregates under a default collation, which holds for the whole server
+
+statement ok
+SET default_collation = 'nocase';
+
+query
+SELECT list(s ORDER BY s COLLATE "binary") FROM (VALUES ('b'), ('B'), ('a'), ('A')) t(s);
+----
+{A,B,a,b}
+
+query
+SELECT list({'a': s} ORDER BY {'a': s COLLATE "binary"}) FROM (VALUES ('b'), ('B'), ('a'), ('A')) t(s);
+----
+{(A),(B),(a),(b)}
+
+query
+SELECT list([s] ORDER BY [s COLLATE "binary"]) FROM (VALUES ('b'), ('B'), ('a'), ('A')) t(s);
+----
+{{A},{B},{a},{b}}
+
+# list with a key of the same collation as its argument becomes list_sort
+query
+EXPLAIN (FORMAT compact) SELECT list(s COLLATE C ORDER BY s COLLATE C) FROM (VALUES ('a'), ('B')) t(s);
+----
+PROJECTION (est=1) Projections: list_sort(#0)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+    COLUMN_DATA_SCAN (est=2)
+
+query
+EXPLAIN (FORMAT compact) SELECT list({'a': s COLLATE C} ORDER BY {'a': s COLLATE C}) FROM (VALUES ('a'), ('B')) t(s);
+----
+PROJECTION (est=1) Projections: list_sort(#0)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+    PROJECTION (est=2) Projections: struct_pack(a)
+      COLUMN_DATA_SCAN (est=2)
+
+query
+SELECT list(s COLLATE C ORDER BY s COLLATE C), list({'a': s COLLATE C} ORDER BY {'a': s COLLATE C}) FROM (VALUES ('a'), ('B')) t(s);
+----
+{B,a}	{(B),(a)}
+
+# an explicit binary ORDER BY key of an ordered aggregate is kept under an ICU default collation
+statement ok
+SET default_collation = 'de';
+
+query
+SELECT list(s ORDER BY s COLLATE "binary") FROM (VALUES ('b'), ('B'), ('a'), ('A')) t(s);
+----
+{A,B,a,b}

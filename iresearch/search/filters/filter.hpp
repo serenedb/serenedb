@@ -30,30 +30,36 @@
 #include <span>
 
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/search/ann/root.hpp"
 #include "iresearch/search/count/root.hpp"
-#include "iresearch/search/detail/collectors.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
-#include "iresearch/search/detail/term_iterator.hpp"
-#include "iresearch/search/detail/term_predicate.hpp"
 #include "iresearch/search/docs/root.hpp"
 #include "iresearch/search/explain/names.hpp"
 #include "iresearch/search/explain/stats.hpp"
 #include "iresearch/search/fill/node.hpp"
 #include "iresearch/search/hits/root.hpp"
 #include "iresearch/search/lead/node.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/probe/node.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/scorers/unscored.hpp"
+#include "iresearch/search/terms/iterator.hpp"
+#include "iresearch/search/terms/predicate.hpp"
 #include "iresearch/search/top/root.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/parallel_for.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/string.hpp"
 
+namespace duckdb {
+
+class ClientContext;
+
+}  // namespace duckdb
 namespace irs {
 
 struct PreparedStateVisitor;
@@ -65,17 +71,16 @@ struct PrepareContext {
   score_t boost = kNoBoost;
   uint32_t thread = 0;
   bool needs_terms = false;
+  bool counts_only = false;
   QueryProfile* profile = nullptr;
-  Parallel parallel = Serial;
+  duckdb::ClientContext* client = nullptr;
 
   void Boost(score_t b) noexcept { boost *= b; }
 
-  bool KeepsTerms() const noexcept {
-    return collector != nullptr || needs_terms;
-  }
+  bool KeepsTerms() const noexcept { return collector || needs_terms; }
 
   detail::StatsRecord Record() const noexcept {
-    return collector != nullptr ? collector->Record() : detail::StatsRecord{};
+    return collector ? collector->Record() : detail::StatsRecord{};
   }
 };
 
@@ -143,12 +148,12 @@ class QueryBuilder {
   detail::StatsRecord Stats(const detail::ScoredCtx& ctx) const noexcept {
     return {
       _stats.stats,
-      _stats.scorer != nullptr ? _stats.scorer : ctx.scorer,
+      _stats.scorer ? _stats.scorer : ctx.scorer,
     };
   }
 
   bool Scores() const noexcept {
-    return _stats.scorer != nullptr && !IsUnscored(*_stats.scorer);
+    return _stats.scorer && !IsUnscored(*_stats.scorer);
   }
 
   void SetProfile(QueryProfile& profile, uint32_t node) const noexcept {
@@ -162,7 +167,9 @@ class QueryBuilder {
 
   static QueryBuilder::ptr Empty();
 
-  static bool IsEmpty(const QueryBuilder& query) noexcept;
+  static bool IsEmpty(const QueryBuilder& query) noexcept {
+    return query.Kind() == QueryKind::Empty;
+  }
 
   virtual void Visit(PreparedStateVisitor&, score_t boost) const = 0;
 
@@ -193,14 +200,14 @@ class QueryBuilder {
   uint32_t _estimate_min = 0;
   uint32_t _estimate_max = 0;
   uint32_t _estimate_matches = 0;
-  uint64_t _postings = 0;
   uint32_t _leaves = 1;
+  uint64_t _postings = 0;
   QueryKind _kind = QueryKind::Other;
 
  private:
+  mutable uint32_t _profile_node = 0;
   detail::StatsRecord _stats;
   mutable QueryProfile* _profile = nullptr;
-  mutable uint32_t _profile_node = 0;
 };
 
 class Filter {
@@ -209,9 +216,11 @@ class Filter {
 
   virtual ~Filter() = default;
 
-  IRS_FORCE_INLINE bool operator==(const Filter& rhs) const noexcept {
-    return equals(rhs);
+  bool operator==(const Filter& rhs) const noexcept {
+    return _boost == rhs._boost && _scorer == rhs._scorer && equals(rhs);
   }
+
+  bool SameClause(const Filter& rhs) const noexcept { return equals(rhs); }
 
   virtual QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const = 0;
@@ -249,14 +258,19 @@ class Filter {
 
   virtual TermPredicate::ptr CompileTermPredicate() const { return nullptr; }
 
+  virtual TermPredicate::ptr CompileTermPredicateOver(const TermReader&) const {
+    return CompileTermPredicate();
+  }
+
   virtual TermIterator::ptr CompileTermIterator(const TermReader& reader) const;
 
   static Filter::ptr empty();
 
  protected:
-  virtual PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
-                                                  StatsArena& stats,
-                                                  uint32_t threads) const;
+  virtual PrepareCollector::ptr MakeCollectorImpl(const Scorer*, StatsArena&,
+                                                  uint32_t) const {
+    return nullptr;
+  }
 
   virtual bool equals(const Filter& rhs) const noexcept {
     return type() == rhs.type();
@@ -276,11 +290,11 @@ class PreparedCollector {
   PrepareCollector* Get() const noexcept { return _root.get(); }
 
   const Scorer* GetScorer() const noexcept {
-    return _root != nullptr ? _root->GetScorer() : nullptr;
+    return _root ? _root->GetScorer() : nullptr;
   }
 
   void Finish() {
-    if (_root != nullptr) {
+    if (_root) {
       _root->Finish(_stats);
     }
   }
@@ -304,7 +318,7 @@ template<typename Options>
 class FilterWithOptions : public FilterWithType<typename Options::FilterType> {
  public:
   using options_type = Options;
-  using FilterType = typename options_type::FilterType;
+  using FilterType = options_type::FilterType;
 
   const options_type& options() const noexcept { return _options; }
   options_type* mutable_options() noexcept { return &_options; }
@@ -322,8 +336,8 @@ class FilterWithOptions : public FilterWithType<typename Options::FilterType> {
 template<typename Options>
 class FilterWithField : public FilterWithOptions<Options> {
  public:
-  using options_type = typename FilterWithOptions<Options>::options_type;
-  using FilterType = typename options_type::FilterType;
+  using options_type = FilterWithOptions<Options>::options_type;
+  using FilterType = options_type::FilterType;
 
   irs::field_id field_id() const noexcept { return _field_id; }
   irs::field_id* mutable_field_id() noexcept { return &_field_id; }
@@ -369,8 +383,10 @@ class Empty final : public FilterWithType<Empty> {
   }
 
  public:
-  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
-                                   const PrepareContext& ctx) const final;
+  QueryBuilder::ptr PrepareSegment(const SegmentView&,
+                                   const PrepareContext&) const final {
+    return QueryBuilder::Empty();
+  }
 };
 
 struct FilterVisitor;

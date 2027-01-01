@@ -1,0 +1,242 @@
+statement ok
+CREATE TABLE rjs_n (id INTEGER NOT NULL);
+
+
+statement ok
+INSERT INTO rjs_n VALUES (1), (2);
+
+
+statement ok
+CREATE TABLE rjs_u (id INTEGER);
+
+
+statement ok
+INSERT INTO rjs_u VALUES (1), (2);
+
+
+statement ok
+CREATE TABLE rjs_p (x INTEGER);
+
+
+statement ok
+INSERT INTO rjs_p VALUES (5), (6), (5);
+
+
+statement ok
+CREATE TABLE rjs_s (x INTEGER);
+
+
+statement ok
+INSERT INTO rjs_s VALUES (5);
+
+
+query
+SELECT n.id, u.id AS u, l.a, l.b, r.c
+FROM rjs_n AS n RIGHT JOIN rjs_u AS u
+RIGHT JOIN (SELECT x AS a, x AS b FROM rjs_p) AS l ON u.id IS NULL
+RIGHT JOIN (SELECT x AS c FROM rjs_s) AS r ON (SELECT x FROM rjs_s) IS NULL
+ON (SELECT x FROM rjs_s) IS NULL
+WHERE n.id IS NULL;
+----
+id	u	a	b	c
+NULL	NULL	NULL	NULL	5
+
+
+query
+SELECT n.id, u.id AS u, l.a, l.b, r.c
+FROM rjs_n AS n RIGHT JOIN rjs_u AS u
+RIGHT JOIN (SELECT x AS a, x AS b FROM rjs_p) AS l ON u.id < 2
+RIGHT JOIN (SELECT x AS c FROM rjs_s) AS r ON (SELECT x FROM rjs_s) IS NOT NULL
+ON (SELECT x FROM rjs_s) IS NULL
+WHERE n.id IS NULL
+ORDER BY l.a, l.b;
+----
+id	u	a	b	c
+NULL	1	5	5	5
+NULL	1	5	5	5
+NULL	1	6	6	5
+
+
+statement ok
+DROP TABLE rjs_n, rjs_u, rjs_p, rjs_s;
+
+
+statement ok
+CREATE TABLE rjs_a (id INTEGER, x INTEGER);
+
+
+statement ok
+INSERT INTO rjs_a VALUES (1, 1), (2, NULL), (3, 4);
+
+
+statement ok
+CREATE TABLE rjs_b (id INTEGER, y INTEGER);
+
+
+statement ok
+INSERT INTO rjs_b VALUES (1, 2), (2, 3), (4, 1), (5, NULL);
+
+
+statement ok
+CREATE TABLE rjs_c (z INTEGER);
+
+
+statement ok
+INSERT INTO rjs_c VALUES (1), (3);
+
+
+# The operand of the subquery reads both sides of the join.
+query
+SELECT a.id, b.id AS other FROM rjs_a a RIGHT JOIN rjs_b b ON coalesce(a.x, b.y) IN (SELECT z FROM rjs_c) ORDER BY 1, 2;
+----
+id	other
+1	1
+1	2
+1	4
+1	5
+2	2
+2	4
+
+
+query
+SELECT a.id, b.id AS other FROM rjs_a a RIGHT JOIN rjs_b b ON a.id = b.id AND coalesce(a.x, b.y) NOT IN (SELECT z FROM rjs_c) ORDER BY 1, 2;
+----
+id	other
+NULL	1
+NULL	2
+NULL	4
+NULL	5
+
+
+query
+SELECT a.id, b.id AS other FROM rjs_a a RIGHT JOIN rjs_b b ON a.x + b.y >= ALL (SELECT z FROM rjs_c) ORDER BY 1, 2;
+----
+id	other
+1	1
+1	2
+3	1
+3	2
+3	4
+NULL	5
+
+
+query
+SELECT a.id, b.id AS other FROM rjs_a a RIGHT JOIN rjs_b b ON a.x + b.y = ANY (SELECT z FROM rjs_c WHERE z > b.y) ORDER BY 1, 2;
+----
+id	other
+1	1
+NULL	2
+NULL	4
+NULL	5
+
+
+query
+SELECT a.id, b.id AS other, d.z FROM rjs_a a RIGHT JOIN rjs_b b ON a.id = b.id AND coalesce(a.x, b.y) IN (SELECT z FROM rjs_c) CROSS JOIN rjs_c d ORDER BY 1, 2, 3;
+----
+id	other	z
+1	1	1
+1	1	3
+2	2	1
+2	2	3
+NULL	4	1
+NULL	4	3
+NULL	5	1
+NULL	5	3
+
+
+query
+SELECT a.id, b.id AS other, d.id AS third FROM rjs_a a RIGHT JOIN rjs_b b ON a.x + b.y > ALL (SELECT z FROM rjs_c) RIGHT JOIN rjs_a d ON coalesce(d.x, b.y) IN (SELECT z FROM rjs_c) ORDER BY 1, 2, 3;
+----
+id	other	third
+1	2	1
+1	2	2
+3	1	1
+3	2	1
+3	2	2
+3	4	1
+3	4	2
+NULL	5	1
+NULL	NULL	3
+
+
+query
+SELECT a.id, b.id AS other FROM rjs_a a FULL JOIN rjs_b b ON a.id = b.id AND coalesce(a.x, b.y) IN (SELECT z FROM rjs_c) ORDER BY 1, 2;
+----
+id	other
+1	1
+2	2
+3	NULL
+NULL	4
+NULL	5
+
+
+# The subquery reads one side, and its operand is a subquery that reads none.
+query
+SELECT a.id, b.id AS other FROM rjs_a a RIGHT JOIN rjs_b b ON a.id = b.id AND (SELECT max(z) FROM rjs_c) IN (SELECT z FROM rjs_c WHERE b.y IS NOT NULL) ORDER BY 1, 2;
+----
+id	other
+1	1
+2	2
+NULL	4
+NULL	5
+
+
+query
+SELECT a.id, b.id AS other FROM rjs_a a FULL JOIN rjs_b b ON a.id = b.id AND (SELECT max(z) FROM rjs_c) IN (SELECT z FROM rjs_c WHERE z > b.y) ORDER BY 1, 2;
+----
+id	other
+1	1
+2	NULL
+3	NULL
+NULL	2
+NULL	4
+NULL	5
+
+
+query
+SELECT a.id, b.id AS other FROM rjs_a a FULL JOIN rjs_b b ON a.id = b.id AND (SELECT min(z) FROM rjs_c) >= ALL (SELECT z FROM rjs_c WHERE z <= a.x) ORDER BY 1, 2;
+----
+id	other
+1	1
+2	2
+3	NULL
+NULL	4
+NULL	5
+
+
+# MERGE joins the same way.
+statement count 4
+MERGE INTO rjs_a t USING rjs_b s ON t.id = s.id AND coalesce(t.x, s.y) IN (SELECT z FROM rjs_c)
+WHEN MATCHED THEN UPDATE SET x = 10 + s.y
+WHEN NOT MATCHED THEN INSERT VALUES (s.id + 10, s.y);
+
+
+query
+SELECT id, x FROM rjs_a ORDER BY id;
+----
+id	x
+1	12
+2	13
+3	4
+14	1
+15	NULL
+
+
+statement count 5
+MERGE INTO rjs_a t USING rjs_b s ON t.id = s.id AND (SELECT max(z) FROM rjs_c) IN (SELECT z FROM rjs_c WHERE z > s.y)
+WHEN MATCHED THEN DELETE
+WHEN NOT MATCHED BY SOURCE THEN UPDATE SET x = -t.x;
+
+
+query
+SELECT id, x FROM rjs_a ORDER BY id;
+----
+id	x
+2	-13
+3	-4
+14	-1
+15	NULL
+
+
+statement ok
+DROP TABLE rjs_a, rjs_b, rjs_c;

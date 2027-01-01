@@ -1,0 +1,37 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/planner/operator/unconditional_join.hpp"
+
+namespace duckdb {
+
+LogicalUnconditionalJoin::LogicalUnconditionalJoin(
+  LogicalOperatorType logical_type, std::unique_ptr<LogicalOperator> left,
+  std::unique_ptr<LogicalOperator> right)
+  : LogicalOperator(logical_type) {
+  D_ASSERT(left);
+  D_ASSERT(right);
+  children.push_back(std::move(left));
+  children.push_back(std::move(right));
+}
+
+void LogicalUnconditionalJoin::DeriveColumnBindings(
+  std::vector<ColumnBinding>& bindings) {
+  auto right_bindings = children[1]->GetColumnBindings();
+  bindings.append_range(right_bindings);
+}
+
+void LogicalUnconditionalJoin::ResolveTypes() {
+  types.append_range(children[0]->types);
+  types.append_range(children[1]->types);
+}
+
+}  // namespace duckdb

@@ -24,11 +24,12 @@
 #include <memory>
 #include <vector>
 
+#include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/count/term_counts.hpp"
-#include "iresearch/search/detail/lazy_bitset.hpp"
-#include "iresearch/search/detail/posting_fill.hpp"
-#include "iresearch/search/detail/posting_probe.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/leaf/posting_fill.hpp"
+#include "iresearch/search/leaf/posting_probe.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::count {
 

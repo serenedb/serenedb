@@ -1,0 +1,64 @@
+statement ok
+CREATE TABLE tdgs_docs (id INT PRIMARY KEY, s VARCHAR NOT NULL, t VARCHAR, w INT)
+WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+CREATE INDEX tdgs_docs_idx ON tdgs_docs USING inverted(s, t, w);
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+INSERT INTO tdgs_docs SELECT i, 'k' || (i % 3), NULL, i % 10 FROM generate_series(1, 10000) g(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) tdgs_docs;
+
+
+query
+SELECT t, s, count(*) FROM tdgs_docs WHERE w < 5
+GROUP BY GROUPING SETS ((t), (s)) ORDER BY ALL;
+----
+t	s	count
+NULL	k0	1666
+NULL	k1	1668
+NULL	k2	1666
+NULL	NULL	5000
+
+
+query
+SELECT t, s, count(*) FROM tdgs_docs WHERE w < 5
+GROUP BY GROUPING SETS ((s), (t)) ORDER BY ALL;
+----
+t	s	count
+NULL	k0	1666
+NULL	k1	1668
+NULL	k2	1666
+NULL	NULL	5000
+
+
+statement ok
+DELETE FROM tdgs_docs WHERE id % 7 = 0;
+
+
+query
+SELECT t, s, count(*) FROM tdgs_docs
+GROUP BY GROUPING SETS ((t), (s)) ORDER BY ALL;
+----
+t	s	count
+NULL	k0	2857
+NULL	k1	2858
+NULL	k2	2857
+NULL	NULL	8572
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+DROP TABLE tdgs_docs;

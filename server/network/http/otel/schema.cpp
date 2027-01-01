@@ -18,31 +18,46 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/otel/schema.hpp"
+#include "server/network/http/otel/schema.hpp"
 
 #include <absl/status/status.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/static_strings.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "catalog/transactions.hpp"
-#include "connector/functions/otel.hpp"
-#include "network/http/common.hpp"
-#include "otel/schema_sql.hpp"
-#include "pg/connection_context.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/catalog/rights/rights.hpp"
+#include "server/catalog/static_strings.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/catalog/view.hpp"
+#include "server/formats/otlp/schema_sql.hpp"
+#include "server/function/table/otel.hpp"
+#include "server/network/http/common.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/result/query_result.hpp"
 
 namespace sdb::otel {
 namespace {
+
+catalog::ObjectPtr FindTable(const catalog::CatalogVersion& stored,
+                             catalog::Oid database, std::string_view schema,
+                             std::string_view table) {
+  const auto place = stored.Find({database, catalog::NameSet::Schemas, schema});
+  if (place == 0) {
+    return nullptr;
+  }
+  const auto& found =
+    stored.Find(stored.Find({place, catalog::NameSet::Relations, table}));
+  return found && found->header.kind == catalog::Kind::Table ? found : nullptr;
+}
 
 class Creator {
  public:
@@ -56,12 +71,8 @@ class Creator {
       _schema{schema} {}
 
   bool Exists(std::string_view name) const {
-    const auto stored = catalog::Transactions::Get().Published();
-    const auto schema =
-      stored->Find({_database, catalog::NameSet::Schemas, _schema});
-    const auto& table =
-      stored->Find(stored->Find({schema, catalog::NameSet::Relations, name}));
-    return schema != 0 && table && table->header.kind == catalog::Kind::Table;
+    return FindTable(*catalog::Transactions::Get().Published(), _database,
+                     _schema, name) != nullptr;
   }
 
   absl::Status Run(std::string_view sql) {
@@ -85,7 +96,7 @@ class Creator {
     if (missing.empty()) {
       return absl::OkStatus();
     }
-    const auto schema = network::http::SqlIdentifier(_schema);
+    const auto schema = duckdb::SQLQuotedIdentifier::ToString(_schema);
     if (auto status = Run(absl::StrCat("CREATE SCHEMA IF NOT EXISTS ", schema));
         !status.ok()) {
       return status;
@@ -129,8 +140,7 @@ class Creator {
     for (const auto& insert : inserts) {
       auto prepared = _system.Prepare(insert);
       if (prepared->HasError()) {
-        return absl::FailedPreconditionError(
-          prepared->GetErrorObject().RawMessage());
+        return absl::FailedPreconditionError(prepared->GetErrorObject().errmsg);
       }
     }
     return absl::OkStatus();
@@ -151,9 +161,10 @@ catalog::Oid Find(std::string_view database) {
 
 std::string InsertSql(std::string_view schema, std::string_view table,
                       std::string_view source) {
-  return absl::StrCat("INSERT INTO ", network::http::SqlIdentifier(schema), ".",
-                      network::http::SqlIdentifier(table), " SELECT * FROM ",
-                      source, "(", network::http::SqlLiteral(schema), ")");
+  return absl::StrCat(
+    "INSERT INTO ", duckdb::SQLQuotedIdentifier::ToString(schema), ".",
+    duckdb::SQLQuotedIdentifier::ToString(table), " SELECT * FROM ", source,
+    "(", duckdb::SQLString::ToString(schema), ")");
 }
 
 absl::Status EnsureSchema(std::string_view database, std::string_view schema) {
@@ -164,7 +175,7 @@ absl::Status EnsureSchema(std::string_view database, std::string_view schema) {
       return absl::NotFoundError("default database not found");
     }
     if (const auto status = Creator{kFrom, from}.Run(absl::StrCat(
-          "CREATE DATABASE ", network::http::SqlIdentifier(database)));
+          "CREATE DATABASE ", duckdb::SQLQuotedIdentifier::ToString(database)));
         !status.ok()) {
       return absl::InternalError(absl::StrCat(
         "cannot create database '", database, "': ", status.message()));
@@ -203,6 +214,19 @@ absl::Status CheckSchema(std::string_view database, std::string_view schema) {
                    "' does not match the built-in schema: ", status.message()));
   }
   return absl::OkStatus();
+}
+
+bool IsHidden(const catalog::Session& session, std::string_view schema,
+              std::string_view table) {
+  const auto stored = catalog::Transactions::Get().Published();
+  const auto database = session.LoggedIn().database;
+  const auto found = FindTable(*stored, database, schema, table);
+  if (!found) {
+    return false;
+  }
+  const catalog::CatalogView view{stored, stored, stored};
+  const auto* role = view.Role(session.CurrentRole(), database);
+  return role && !catalog::Sees(view, *role, *found);
 }
 
 }  // namespace sdb::otel

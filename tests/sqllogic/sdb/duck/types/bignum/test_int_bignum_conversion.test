@@ -23,19 +23,16 @@ t
 
 endloop
 
-# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
 query
 select (-1)::bignum::TEXT
 ----
 -1
 
-# as above
 query
 select 0::bignum::TEXT
 ----
 0
 
-# as above
 query
 select 1::bignum::TEXT
 ----
@@ -47,7 +44,6 @@ CREATE TABLE integers(a bignum);
 statement ok
 insert into integers values (0), (1), (-1);
 
-# as above
 query rowsort
 SELECT a::TEXT FROM integers;
 ----
@@ -55,14 +51,12 @@ SELECT a::TEXT FROM integers;
 0
 1
 
-# as above
 query rowsort
 select a::TEXT from integers where a >= 0::BIGNUM
 ----
 0
 1
 
-# as above
 query
 select a::TEXT from integers where a < 0::BIGNUM
 ----
@@ -71,19 +65,16 @@ select a::TEXT from integers where a < 0::BIGNUM
 statement ok
 insert into integers values (300), (-300), (-10);
 
-# as above
 query
 select (300)::BIGNUM::TEXT
 ----
 300
 
-# as above
 query
 select (-300)::BIGNUM::TEXT
 ----
 -300
 
-# as above
 query rowsort
 SELECT a::TEXT FROM integers;
 ----
@@ -94,7 +85,6 @@ SELECT a::TEXT FROM integers;
 1
 300
 
-# as above
 query rowsort
 select a::TEXT from integers where a >= 0::BIGNUM
 ----
@@ -102,7 +92,6 @@ select a::TEXT from integers where a >= 0::BIGNUM
 1
 300
 
-# as above
 query rowsort
 select a::TEXT from integers where a < 0::BIGNUM
 ----
@@ -110,7 +99,6 @@ select a::TEXT from integers where a < 0::BIGNUM
 -10
 -300
 
-# as above
 query rowsort
 select a::TEXT from integers where a >= (-10)::BIGNUM
 ----
@@ -120,7 +108,6 @@ select a::TEXT from integers where a >= (-10)::BIGNUM
 1
 300
 
-# as above
 query
 select a::TEXT from integers where a = 1::BIGNUM
 ----

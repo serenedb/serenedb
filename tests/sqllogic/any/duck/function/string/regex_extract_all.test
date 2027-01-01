@@ -680,6 +680,14 @@ NULL
 {aaaaaaa}
 {}
 
+query
+SELECT regexp_extract_all(s, '(\d+)([a-z])', 2) FROM (VALUES (1, '1a 22b'), (2, NULL), (3, 'none'), (4, '333c')) t(i, s) ORDER BY i;
+----
+{a,b}
+NULL
+{}
+{c}
+
 # With regex options
 
 query

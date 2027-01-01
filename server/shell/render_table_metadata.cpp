@@ -1,0 +1,746 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <algorithm>
+#include <map>
+#include <span>
+#include <vector>
+
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/function/builtin/loader.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/tableref/base_table.hpp"
+#include "server/parser/tableref/show.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/box_renderer.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
+#include "server/shell/highlight.hpp"
+#include "server/shell/state.hpp"
+
+namespace duckdb_shell {
+
+bool ShellState::UseDescribeRenderMode(const duckdb::SQLStatement& statement,
+                                       std::string& describe_table_name) {
+  // identify if this is a DESCRIBE {table} or DESCRIBE {query} statement
+  // if it is we use the special DESCRIBE render mode
+  if (statement.type != duckdb::StatementType::SELECT_STATEMENT) {
+    return false;
+  }
+  auto& select = irs::utils::downCast<duckdb::SelectStatement>(statement);
+  if (select.node->type != duckdb::QueryNodeType::SELECT_NODE) {
+    return false;
+  }
+  auto& select_node = irs::utils::downCast<duckdb::SelectNode>(*select.node);
+  if (select_node.select_list.size() != 1 ||
+      select_node.select_list[0]->GetExpressionType() !=
+        duckdb::ExpressionType::STAR) {
+    return false;
+  }
+  if (select_node.from_table->type != duckdb::TableReferenceType::SHOW_REF) {
+    return false;
+  }
+  auto& showref =
+    irs::utils::downCast<duckdb::ShowRef>(*select_node.from_table);
+  // DESCRIBE always uses the compact describe rendering. Note that a bareword
+  // "SHOW name" may instead resolve to a setting value at execution time; that
+  // is a regular (non-describe) result, which ExecuteStatement detects from the
+  // result shape and renders with the default mode.
+  bool is_show =
+    showref.show_type == duckdb::ShowType::SHOW && !showref.name.empty();
+  if (showref.show_type != duckdb::ShowType::DESCRIBE && !is_show) {
+    return false;
+  }
+  describe_table_name = "Describe";
+  if (!showref.name.empty()) {
+    describe_table_name = showref.name.name.GetIdentifierName();
+  } else if (showref.query &&
+             showref.query->type == duckdb::QueryNodeType::SELECT_NODE) {
+    auto& show_select =
+      irs::utils::downCast<duckdb::SelectNode>(*showref.query);
+    if (show_select.from_table->type ==
+        duckdb::TableReferenceType::BASE_TABLE) {
+      auto& base_table =
+        irs::utils::downCast<duckdb::BaseTableRef>(*show_select.from_table);
+      describe_table_name = base_table.Table().GetIdentifierName();
+    }
+  }
+  return true;
+}
+
+struct RenderComponent {
+  RenderComponent(std::string text_p, HighlightElementType type)
+    : text(std::move(text_p)), type(type) {
+    render_width = ShellState::RenderLength(text);
+  }
+
+  std::string text;
+  idx_t render_width;
+  HighlightElementType type;
+};
+
+struct ShellColumnRenderInfo {
+  std::vector<RenderComponent> components;
+};
+
+struct ColumnRenderRow {
+  std::vector<ShellColumnRenderInfo> columns;
+};
+
+namespace {
+
+idx_t PerColumnWidth(std::span<const idx_t> max_component_widths) {
+  idx_t width = 4;
+  for (const auto component_width : max_component_widths) {
+    width += component_width;
+  }
+  return width + max_component_widths.size() - 1;
+}
+
+}  // namespace
+
+struct ShellTableRenderInfo {
+  ShellTableRenderInfo(ShellTableInfo table, char decimal_sep);
+
+  ShellTableInfo table;
+  idx_t table_name_length;
+  idx_t render_width;
+  std::vector<idx_t> max_component_widths;
+  std::string estimated_size_text;
+  optional_idx estimated_size_length;
+  std::vector<ColumnRenderRow> column_renders;
+
+  idx_t LineCount() const {
+    idx_t constant_count = 4;
+    if (estimated_size_length.IsValid()) {
+      constant_count += 2;
+    }
+    return ColumnLines() + constant_count;
+  }
+
+  idx_t ColumnLines() const { return column_renders[0].columns.size(); }
+
+  void Truncate(idx_t max_render_width);
+  static void TruncateValueIfRequired(std::string& value, idx_t& render_length,
+                                      idx_t max_render_width);
+};
+
+struct TableMetadataLine {
+  idx_t render_height = 0;
+  idx_t render_width = 0;
+  std::vector<idx_t> max_component_widths;
+  std::vector<idx_t> tables;
+
+  void RenderLine(ShellHighlight& highlight,
+                  std::span<const ShellTableRenderInfo> tables, idx_t line_idx,
+                  bool last_line);
+};
+
+struct TableMetadataDisplayInfo {
+  std::string database_name;
+  std::string schema_name;
+  idx_t render_height = 0;
+  idx_t render_width = 0;
+  std::vector<TableMetadataLine> display_lines;
+};
+
+void TableMetadataLine::RenderLine(
+  ShellHighlight& highlight, std::span<const ShellTableRenderInfo> table_list,
+  idx_t line_idx, bool last_line) {
+  // figure out the table to render
+  idx_t table_idx = 0;
+  for (; table_idx < tables.size(); table_idx++) {
+    idx_t line_count = table_list[tables[table_idx]].LineCount();
+    if (line_idx < line_count) {
+      // line belongs to this table - render it
+      break;
+    }
+    // line belongs to a subsequent table - subtract line count and move to next
+    // table
+    line_idx -= line_count;
+  }
+  if (table_idx == tables.size()) {
+    // we didn't render any table - break
+    if (!last_line) {
+      // we need to add spaces if this is not the last line
+      highlight.PrintText(std::string(render_width, ' '), PrintOutput::STDOUT,
+                          HighlightElementType::LAYOUT);
+    }
+    return;
+  }
+  auto& render_table = table_list[tables[table_idx]];
+  auto& table = render_table.table;
+  auto layout_type = table.is_view ? HighlightElementType::VIEW_LAYOUT
+                                   : HighlightElementType::TABLE_LAYOUT;
+  duckdb::BoxRendererConfig config;
+  const auto print_rule = [&](const char* left_corner,
+                              const char* right_corner) {
+    highlight.PrintText(
+      absl::StrCat(left_corner,
+                   StringUtil::Repeat(config.HORIZONTAL, render_width - 2),
+                   right_corner),
+      PrintOutput::STDOUT, layout_type);
+  };
+  const auto print_centered = [&](std::string_view text, idx_t text_width,
+                                  HighlightElementType type) {
+    idx_t space_count = render_width - text_width - 2;
+    idx_t lspace = space_count / 2;
+    idx_t rspace = space_count - lspace;
+    std::string line = config.VERTICAL;
+    line.append(lspace, ' ');
+    highlight.PrintText(line, PrintOutput::STDOUT, layout_type);
+    highlight.PrintText(text, PrintOutput::STDOUT, type);
+    line.assign(rspace, ' ');
+    line += config.VERTICAL;
+    highlight.PrintText(line, PrintOutput::STDOUT, layout_type);
+  };
+  if (line_idx == 0) {
+    // first line - render layout
+    print_rule(config.LTCORNER, config.RTCORNER);
+    return;
+  }
+  if (line_idx == 1) {
+    // table name
+    print_centered(table.table_name, render_table.table_name_length,
+                   HighlightElementType::TABLE_NAME);
+    return;
+  }
+  if (line_idx > 2 && line_idx < render_table.ColumnLines() + 3) {
+    idx_t column_idx = line_idx - 3;
+    // column line
+
+    // if we have a long table name the table name might have stretched out the
+    // box in that case we need to add padding here compute the required padding
+    idx_t total_render_width = render_width;
+    idx_t per_column_render_width = PerColumnWidth(max_component_widths);
+    idx_t column_render_width =
+      render_table.column_renders.size() * per_column_render_width;
+    idx_t extra_render_width = total_render_width - column_render_width;
+    idx_t render_width_per_column =
+      extra_render_width / render_table.column_renders.size();
+
+    for (idx_t render_idx = 0; render_idx < render_table.column_renders.size();
+         render_idx++) {
+      auto& column_render = render_table.column_renders[render_idx];
+      std::string column_line = render_idx == 0 ? config.VERTICAL : " ";
+      bool is_last = render_idx + 1 == render_table.column_renders.size();
+      if (column_idx < column_render.columns.size()) {
+        auto& col = column_render.columns[column_idx];
+        column_line += ' ';
+        highlight.PrintText(column_line, PrintOutput::STDOUT, layout_type);
+        // render each of the components
+        for (idx_t component_idx = 0; component_idx < col.components.size();
+             component_idx++) {
+          auto& component = col.components[component_idx];
+          highlight.PrintText(component.text, PrintOutput::STDOUT,
+                              component.type);
+
+          // render space padding between components
+          column_line.assign(
+            max_component_widths[component_idx] - component.render_width + 1,
+            ' ');
+          if (extra_render_width > 0) {
+            // if we need extra spacing add it
+            idx_t render_count =
+              is_last ? extra_render_width : render_width_per_column;
+            column_line.append(render_count, ' ');
+            extra_render_width -= render_count;
+          }
+          highlight.PrintText(column_line, PrintOutput::STDOUT, layout_type);
+        }
+      } else {
+        // we have already rendered all columns for this line - pad with spaces
+        column_line.assign(per_column_render_width - 1, ' ');
+        highlight.PrintText(column_line, PrintOutput::STDOUT, layout_type);
+      }
+      column_line = is_last ? config.VERTICAL : " ";
+      highlight.PrintText(column_line, PrintOutput::STDOUT, layout_type);
+    }
+    return;
+  }
+  if (line_idx == 2 || (table.estimated_size.IsValid() &&
+                        line_idx == render_table.ColumnLines() + 3)) {
+    // blank line after table name
+    highlight.PrintText(
+      absl::StrCat(config.VERTICAL, std::string(render_width - 2, ' '),
+                   config.VERTICAL),
+      PrintOutput::STDOUT, layout_type);
+    return;
+  }
+  if (table.estimated_size.IsValid() &&
+      line_idx == render_table.ColumnLines() + 4) {
+    print_centered(render_table.estimated_size_text,
+                   render_table.estimated_size_length.GetIndex(),
+                   HighlightElementType::COMMENT);
+    return;
+  }
+  // bottom line
+  print_rule(config.LDCORNER, config.RDCORNER);
+}
+
+std::string FormatTableMetadataType(const std::string& type) {
+  auto result = absl::AsciiStrToLower(type);
+  if (absl::StartsWith(result, "decimal")) {
+    return "decimal";
+  }
+  return result;
+}
+
+ShellTableRenderInfo::ShellTableRenderInfo(ShellTableInfo table_p,
+                                           char decimal_sep)
+  : table(std::move(table_p)) {
+  table_name_length = ShellState::RenderLength(table.table_name);
+  ColumnRenderRow render_row;
+  // figure out if we need an extra line to render constraint info
+  bool has_constraint_component = false;
+  for (auto& col : table.columns) {
+    if (col.is_not_null || col.is_unique || !col.default_value.empty()) {
+      has_constraint_component = true;
+      break;
+    }
+  }
+
+  idx_t component_count = 2 + has_constraint_component;
+  irs::containers::ReserveMore(render_row.columns, table.columns.size());
+  for (auto& col_p : table.columns) {
+    ShellColumnRenderInfo col_display;
+    HighlightElementType column_name_type =
+      col_p.is_primary_key ? HighlightElementType::PRIMARY_KEY_COLUMN
+                           : HighlightElementType::COLUMN_NAME;
+    col_display.components.emplace_back(std::move(col_p.column_name),
+                                        column_name_type);
+    col_display.components.emplace_back(
+      FormatTableMetadataType(col_p.column_type),
+      HighlightElementType::COLUMN_TYPE);
+    if (has_constraint_component) {
+      std::string constraint_text;
+      auto add_constraint = [&](std::string_view text, std::string_view value) {
+        absl::StrAppend(&constraint_text, constraint_text.empty() ? "" : " ",
+                        text, value);
+      };
+      if (col_p.is_not_null) {
+        add_constraint("not null", {});
+      }
+      if (col_p.is_unique) {
+        add_constraint("unique", {});
+      }
+      if (!col_p.default_value.empty()) {
+        add_constraint("default ", col_p.default_value);
+      }
+
+      col_display.components.emplace_back(constraint_text,
+                                          HighlightElementType::COLUMN_TYPE);
+    }
+    render_row.columns.push_back(std::move(col_display));
+  }
+  table.columns.clear();
+
+  // iterate over the components to find the max length
+  max_component_widths.resize(component_count);
+  for (auto& row : render_row.columns) {
+    if (row.components.size() != component_count) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Component count is misaligned"));
+    }
+    for (idx_t component_idx = 0; component_idx < row.components.size();
+         component_idx++) {
+      max_component_widths[component_idx] =
+        std::max<idx_t>(max_component_widths[component_idx],
+                        row.components[component_idx].render_width);
+    }
+  }
+  column_renders.push_back(std::move(render_row));
+
+  render_width = table_name_length + 4;
+  render_width = std::max(render_width, PerColumnWidth(max_component_widths));
+  if (table.estimated_size.IsValid()) {
+    const auto estimated_size = absl::StrCat(table.estimated_size.GetIndex());
+    const auto formatted =
+      duckdb::BoxRenderer::TryFormatLargeNumber(estimated_size, decimal_sep);
+    estimated_size_text =
+      absl::StrCat(formatted.empty() ? estimated_size : formatted, " rows");
+    estimated_size_length = ShellState::RenderLength(estimated_size_text);
+    render_width = std::max(render_width, estimated_size_length.GetIndex() + 4);
+  }
+}
+
+void ShellTableRenderInfo::TruncateValueIfRequired(std::string& value,
+                                                   idx_t& render_length,
+                                                   idx_t max_render_width) {
+  if (render_length > max_render_width) {
+    value =
+      duckdb::BoxRenderer::ShortenValue(value, max_render_width, render_length);
+  }
+}
+
+void ShellTableRenderInfo::Truncate(idx_t max_render_width) {
+  if (render_width <= max_render_width) {
+    return;
+  }
+
+  // we exceeded the render width - we need to truncate
+  TruncateValueIfRequired(table.table_name, table_name_length,
+                          max_render_width - 4);
+  // figure out what we need to truncate
+  idx_t total_column_length = PerColumnWidth(max_component_widths);
+  if (total_column_length > max_render_width) {
+    // we need to truncate either column names or column types
+    // prefer to keep the name as long as possible - only truncate it if it by
+    // itself almost exceeds the width
+    static constexpr const idx_t MIN_COMPONENT_SIZE = 5;
+    std::vector<idx_t> narrowest(max_component_widths.size(),
+                                 MIN_COMPONENT_SIZE);
+    narrowest[0] = 0;
+    const idx_t min_leftover_size = PerColumnWidth(narrowest);
+    if (max_component_widths[0] + min_leftover_size > max_render_width) {
+      max_component_widths[0] = max_render_width - min_leftover_size;
+    }
+    total_column_length = PerColumnWidth(max_component_widths);
+    if (total_column_length > max_render_width) {
+      // truncate other components if required
+      for (idx_t i = 1; i < max_component_widths.size(); i++) {
+        if (max_component_widths[i] <= MIN_COMPONENT_SIZE) {
+          // cannot truncate below the min component size
+          continue;
+        }
+        idx_t truncate_amount =
+          std::min<idx_t>(total_column_length - max_render_width,
+                          max_component_widths[i] - MIN_COMPONENT_SIZE);
+        max_component_widths[i] -= truncate_amount;
+        total_column_length -= truncate_amount;
+        if (total_column_length <= max_render_width) {
+          break;
+        }
+      }
+    }
+    // truncate all column components that we need to truncate
+    for (auto& column_render : column_renders) {
+      for (auto& col : column_render.columns) {
+        for (idx_t component_idx = 0; component_idx < col.components.size();
+             component_idx++) {
+          auto& component = col.components[component_idx];
+          TruncateValueIfRequired(component.text, component.render_width,
+                                  max_component_widths[component_idx]);
+        }
+      }
+    }
+  }
+  render_width = max_render_width;
+}
+
+void RenderLineDisplay(ShellHighlight& highlight, std::string text,
+                       idx_t total_render_width,
+                       HighlightElementType element_type) {
+  auto render_size = ShellState::RenderLength(text);
+  ShellTableRenderInfo::TruncateValueIfRequired(text, render_size,
+                                                total_render_width - 4);
+
+  duckdb::BoxRendererConfig config;
+  idx_t total_lines = total_render_width - render_size - 4;
+  idx_t lline = total_lines / 2;
+  idx_t rline = total_lines - lline;
+
+  highlight.PrintText(
+    absl::StrCat(" ", StringUtil::Repeat(config.HORIZONTAL, lline), " ", text,
+                 " ", StringUtil::Repeat(config.HORIZONTAL, rline), " \n"),
+    PrintOutput::STDOUT, element_type);
+}
+
+idx_t ShellState::GetMaxRenderWidth() const {
+  idx_t max_render_width =
+    max_width == 0 ? duckdb::Printer::TerminalWidth() : max_width;
+  max_render_width = std::max<idx_t>(max_render_width, 80);
+  return max_render_width;
+}
+
+//! One line per table, for a reader that cannot use the box layout:
+//! "db.schema.name (table, ~N rows): col TYPE, ..."
+static void RenderTableMetadataCompact(ShellState& state,
+                                       std::span<ShellTableInfo> tables) {
+  for (auto& table : tables) {
+    const bool has_size = table.estimated_size.IsValid();
+    const auto columns = absl::StrJoin(
+      table.columns, ", ", [](std::string* out, const auto& column) {
+        absl::StrAppend(out, column.column_name, " ", column.column_type,
+                        column.is_primary_key ? " PK" : "");
+      });
+    state.Print(absl::StrCat(
+      table.database_name, table.database_name.empty() ? "" : ".",
+      table.schema_name, ".", table.table_name,
+      table.is_view ? " (view" : " (table", has_size ? ", ~" : "",
+      has_size ? absl::StrCat(table.estimated_size.GetIndex()) : "",
+      has_size ? " rows):" : "):", table.columns.empty() ? "" : " ", columns,
+      "\n"));
+  }
+}
+
+void ShellState::RenderTableMetadata(std::span<ShellTableInfo> tables) {
+  if (agent_mode_active) {
+    RenderTableMetadataCompact(*this, tables);
+    return;
+  }
+  idx_t max_render_width = GetMaxRenderWidth();
+  duckdb::BoxRendererConfig config;
+  // figure out the render width of each table
+  std::vector<ShellTableRenderInfo> table_list;
+  table_list.reserve(tables.size());
+  for (auto& table : tables) {
+    table_list.emplace_back(table, config.decimal_separator);
+  }
+  for (auto& table : table_list) {
+    // optionally truncate each table if we exceed the max render width
+    table.Truncate(max_render_width);
+  }
+  // try to split up large tables
+  for (auto& table : table_list) {
+    static constexpr const idx_t SPLIT_THRESHOLD = 20;
+    D_ASSERT(table.column_renders.size() == 1);
+    if (table.column_renders[0].columns.size() <= SPLIT_THRESHOLD) {
+      // not that many columns - keep it as-is
+      continue;
+    }
+    // try to split up columns if possible
+    idx_t max_split_count =
+      (table.column_renders[0].columns.size() + SPLIT_THRESHOLD - 1) /
+      SPLIT_THRESHOLD;
+    idx_t width_per_split = PerColumnWidth(table.max_component_widths);
+    idx_t max_splits = max_render_width / width_per_split;
+    D_ASSERT(max_split_count > 1);
+    if (max_splits <= 1) {
+      // too wide - cannot split
+      continue;
+    }
+    idx_t split_count = std::min<idx_t>(max_split_count, max_splits);
+
+    std::vector<ColumnRenderRow> new_renders;
+    new_renders.resize(split_count);
+    const auto per_split =
+      (table.column_renders[0].columns.size() + split_count - 1) / split_count;
+    for (auto& render : new_renders) {
+      render.columns.reserve(per_split);
+    }
+    idx_t split_idx = 0;
+    for (auto& col : table.column_renders[0].columns) {
+      new_renders[split_idx % split_count].columns.push_back(std::move(col));
+      split_idx++;
+    }
+    table.column_renders = std::move(new_renders);
+    table.render_width =
+      std::max<idx_t>(table.render_width, split_count * width_per_split);
+  }
+
+  // group tables by db + schema
+  std::map<std::string,
+           std::map<std::string, std::vector<ShellTableRenderInfo>>>
+    grouped_tables;
+  for (auto& entry : table_list) {
+    grouped_tables[entry.table.database_name][entry.table.schema_name]
+      .push_back(std::move(entry));
+  }
+
+  std::vector<TableMetadataDisplayInfo> metadata_displays;
+  // for each set of table groups - make a list of displays
+  for (auto& db_entry : grouped_tables) {
+    for (auto& schema_entry : db_entry.second) {
+      auto& result = schema_entry.second;
+      // sort from biggest to smallest table
+      absl::c_sort(result, [](const ShellTableRenderInfo& a,
+                              const ShellTableRenderInfo& b) {
+        return a.LineCount() > b.LineCount();
+      });
+
+      // try to colocate different tables on the same lines in a greedy manner
+      std::vector<bool> is_displayed(result.size());
+      for (idx_t table_idx = 0; table_idx < result.size(); table_idx++) {
+        if (is_displayed[table_idx]) {
+          continue;
+        }
+        auto& initial_table = result[table_idx];
+        TableMetadataDisplayInfo metadata_display;
+        // the first line always has only one table (this table)
+        metadata_display.database_name = initial_table.table.database_name;
+        metadata_display.schema_name = initial_table.table.schema_name;
+        TableMetadataLine initial_line;
+        initial_line.tables.push_back(table_idx);
+        metadata_display.render_width = initial_line.render_width =
+          initial_table.render_width;
+        metadata_display.render_height = initial_line.render_height =
+          initial_table.LineCount();
+        initial_line.max_component_widths = initial_table.max_component_widths;
+        metadata_display.display_lines.push_back(std::move(initial_line));
+
+        // now for each table, check if we can co-locate it
+        for (idx_t next_idx = table_idx + 1; next_idx < result.size();
+             next_idx++) {
+          if (is_displayed[next_idx]) {
+            continue;
+          }
+          auto& current_table = result[next_idx];
+          auto render_width = current_table.render_width;
+          auto render_height = current_table.LineCount();
+          // we have two choices with co-locating
+          // we can EITHER add a new line
+          // OR add it to an existing line
+          // we prefer to add it to an existing line if possible
+          if (render_height > metadata_display.render_height) {
+            // if this table is bigger than the current render height we can
+            // never add it - so just skip it
+            continue;
+          }
+          bool added = false;
+          for (auto& existing_line : metadata_display.display_lines) {
+            if (existing_line.render_height + render_height >
+                metadata_display.render_height) {
+              // does not fit!
+              continue;
+            }
+            // adding the table here works out height wise - we could
+            // potentially add it here however, we do need to "stretch" the line
+            // to fit the current unit get the maximum render width
+            std::vector<idx_t> new_max_component_widths;
+            new_max_component_widths.reserve(
+              existing_line.max_component_widths.size());
+            for (idx_t component_idx = 0;
+                 component_idx < existing_line.max_component_widths.size();
+                 component_idx++) {
+              new_max_component_widths.push_back(std::max<idx_t>(
+                existing_line.max_component_widths[component_idx],
+                current_table.max_component_widths[component_idx]));
+            }
+            idx_t new_rendering_width =
+              std::max<idx_t>(render_width, existing_line.render_width);
+            new_rendering_width = std::max<idx_t>(
+              new_rendering_width, PerColumnWidth(new_max_component_widths));
+
+            D_ASSERT(new_rendering_width >= existing_line.render_width);
+            idx_t extra_width =
+              new_rendering_width - existing_line.render_width;
+
+            if (metadata_display.render_width + extra_width >
+                max_render_width) {
+              // the extra width makes us exceed the rendering width limit - we
+              // cannot add it here
+              continue;
+            }
+            // we can add it here! extend the line and add the table
+            existing_line.max_component_widths =
+              std::move(new_max_component_widths);
+            existing_line.render_width += extra_width;
+            existing_line.render_height += render_height;
+            existing_line.tables.push_back(next_idx);
+            added = true;
+            break;
+          }
+          if (!added) {
+            // if we couldn't add it to an existing line we might still be able
+            // to add a new line but only if that fits width wise
+            if (metadata_display.render_width + render_width <=
+                max_render_width) {
+              // it does! add an extra line
+              TableMetadataLine new_line;
+              new_line.tables.push_back(next_idx);
+              new_line.render_width = render_width;
+              new_line.render_height = render_height;
+              new_line.max_component_widths =
+                current_table.max_component_widths;
+              metadata_display.render_width += render_width;
+              metadata_display.display_lines.push_back(std::move(new_line));
+              added = true;
+            }
+          }
+          if (added) {
+            is_displayed[next_idx] = true;
+          }
+        }
+        absl::c_sort(metadata_display.display_lines,
+                     [](TableMetadataLine& a, TableMetadataLine& b) {
+                       return a.render_height > b.render_height;
+                     });
+        metadata_displays.push_back(std::move(metadata_display));
+      }
+    }
+  }
+
+  idx_t line_count = 0;
+  for (auto& display_line : metadata_displays) {
+    line_count += display_line.render_height;
+  }
+  std::unique_ptr<PagerState> pager_setup;
+  if (ShouldUsePager(line_count)) {
+    // we should use a pager
+    pager_setup = SetupPager();
+  }
+  // compute the metadata render width
+  idx_t metadata_render_width = 0;
+  for (auto& metadata_display : metadata_displays) {
+    auto metadata_render_size =
+      ShellState::RenderLength(metadata_display.database_name);
+    metadata_render_size =
+      std::max<idx_t>(metadata_render_size,
+                      ShellState::RenderLength(metadata_display.schema_name));
+    metadata_render_size =
+      std::min<idx_t>(max_render_width, metadata_render_size + 6);
+    metadata_render_width =
+      std::max<idx_t>(metadata_render_width, metadata_render_size);
+    metadata_render_width =
+      std::max<idx_t>(metadata_render_width, metadata_display.render_width);
+  }
+  // render the metadata
+  ShellHighlight highlight(*this);
+  std::string last_displayed_database;
+  std::string last_displayed_schema;
+  for (auto& metadata_display : metadata_displays) {
+    // check if we should render the database and/or schema name for this batch
+    // of tables
+    if (!metadata_display.database_name.empty() &&
+        last_displayed_database != metadata_display.database_name) {
+      RenderLineDisplay(highlight, metadata_display.database_name,
+                        metadata_render_width,
+                        HighlightElementType::DATABASE_NAME);
+      last_displayed_database = metadata_display.database_name;
+      last_displayed_schema.clear();
+    }
+    if (!metadata_display.schema_name.empty() &&
+        last_displayed_schema != metadata_display.schema_name) {
+      RenderLineDisplay(highlight, metadata_display.schema_name,
+                        metadata_render_width,
+                        HighlightElementType::SCHEMA_NAME);
+      last_displayed_schema = metadata_display.schema_name;
+    }
+    for (idx_t line_idx = 0; line_idx < metadata_display.render_height;
+         line_idx++) {
+      // construct the line
+      for (idx_t table_line_idx = 0;
+           table_line_idx < metadata_display.display_lines.size();
+           table_line_idx++) {
+        bool is_last =
+          table_line_idx + 1 == metadata_display.display_lines.size();
+        auto& group_table_list = grouped_tables[metadata_display.database_name]
+                                               [metadata_display.schema_name];
+        metadata_display.display_lines[table_line_idx].RenderLine(
+          highlight, group_table_list, line_idx, is_last);
+      }
+      highlight.PrintText("\n", PrintOutput::STDOUT,
+                          HighlightElementType::LAYOUT);
+    }
+  }
+}
+
+}  // namespace duckdb_shell

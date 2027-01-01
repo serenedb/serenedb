@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <algorithm>
 #include <bit>
 #include <cstdint>
@@ -29,16 +31,16 @@
 
 #include "iresearch/index/docs_mask/base.hpp"
 #include "iresearch/index/docs_mask/chunks.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/index/docs_mask/kernels.hpp"
-#include "iresearch/index/document_mask.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/window.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 
@@ -49,7 +51,7 @@ struct DocsMaskOf {
 
 struct DocsMaskAxis : EnumAxis<MaskKind> {
   static MaskKind Of(const DocsMaskOf& of) noexcept {
-    if (of.mask == nullptr || of.mask->Empty()) {
+    if (!of.mask || of.mask->Empty()) {
       return MaskKind::Runs;
     }
     return of.single ? of.mask->Kind() : docs_mask::Plural(of.mask->Kind());
@@ -150,7 +152,7 @@ class DocsMask final : public docs_mask::Chunked<DocsMask<K>, K> {
 
 namespace docs_mask {
 
-alignas(64) inline constexpr uint64_t kNoWords[kChunkWords] = {};
+ABSL_CACHELINE_ALIGNED inline constexpr uint64_t kNoWords[kChunkWords] = {};
 
 }  // namespace docs_mask
 
@@ -338,7 +340,7 @@ using GenericDocsMask = DocsMask<MaskKind::Mixed>;
 template<typename P, typename Make>
 decltype(auto) ResolveDocsMask(const DocumentMask* mask, Make&& make,
                                bool single) {
-  const auto* live = mask == nullptr || mask->Empty() ? nullptr : mask;
+  const auto* live = !mask || mask->Empty() ? nullptr : mask;
   return ResolveKey<DocsMaskAxis, P>(
     DocsMaskOf{mask, single},
     [&]<MaskKind K> -> decltype(auto) { return make(DocsMask<K>{live}); });

@@ -1,0 +1,25 @@
+show-column-names false
+
+control substitution on
+
+# a file without any of the fields that are read gives NULL, and the others aren't cast
+
+statement ok
+COPY (SELECT {'x': 'not-an-integer', 'z': 7} AS a) TO '${__TEST_DIR__}/issue30624_missing_only.json' (FORMAT JSON);
+
+query
+SELECT a.y FROM read_json('${__TEST_DIR__}/issue30624_missing_only.json', schema = MAP {
+	'a': {name: 'a', type: 'STRUCT(x BIGINT, y BIGINT)', default_value: NULL}
+});
+----
+NULL
+
+statement ok
+COPY (SELECT {'c': 1, 'b': {'x': 'oops', 'z': 7}} AS a) TO '${__TEST_DIR__}/issue30624_nested_missing.json' (FORMAT JSON);
+
+query
+SELECT a.b.y, a.c FROM read_json('${__TEST_DIR__}/issue30624_nested_missing.json', schema = MAP {
+	'a': {name: 'a', type: 'STRUCT(b STRUCT(x BIGINT, y BIGINT), c BIGINT)', default_value: NULL}
+});
+----
+NULL	1

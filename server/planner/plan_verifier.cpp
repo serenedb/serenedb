@@ -1,0 +1,365 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/planner/plan_verifier.hpp"
+
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reference_map.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/iterator.hpp"
+
+namespace duckdb {
+
+struct LogicalPlanVerificationState {
+  using Construct = LogicalPlanVerificationConstructIdentity;
+  using Facts = std::vector<std::pair<std::string, Value>>;
+
+  explicit LogicalPlanVerificationState(LogicalOperator& root) {
+    LogicalPlanVerificationPath root_path;
+    IndexOperator(root, root_path);
+  }
+
+  reference_map_t<LogicalOperator, LogicalPlanVerificationPath> operator_paths;
+  reference_map_t<Expression, LogicalPlanVerificationPath> expression_paths;
+  reference_set_t<LogicalOperator> resolved_outputs;
+  std::vector<LogicalPlanVerificationIssue> issues;
+
+  const LogicalPlanVerificationPath& GetPath(LogicalOperator& op) const {
+    auto entry =
+      operator_paths.find(std::reference_wrapper<LogicalOperator>(op));
+    if (entry == operator_paths.end()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Logical operator is missing from the logical "
+                              "plan verification path index"));
+    }
+    return entry->second;
+  }
+
+  const LogicalPlanVerificationPath& GetPath(Expression& expr) const {
+    auto entry =
+      expression_paths.find(std::reference_wrapper<Expression>(expr));
+    if (entry == expression_paths.end()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Expression is missing from the logical plan "
+                              "verification path index"));
+    }
+    return entry->second;
+  }
+
+  void AddInvalidBinding(BoundColumnRefExpression& expr,
+                         const std::vector<ColumnBinding>& bindings) {
+    AddFailedBinding(expr, LogicalPlanVerificationIssueCode::INVALID_BINDING,
+                     std::nullopt, {},
+                     absl::StrCat(" against ", bindings.size(), " bindings"));
+  }
+
+  void AddTypeMismatch(BoundColumnRefExpression& expr,
+                       const LogicalType& expected_type) {
+    AddFailedBinding(
+      expr, LogicalPlanVerificationIssueCode::TYPE_MISMATCH,
+      Construct::BindingTypeMismatch(expected_type, expr.GetReturnType()), {},
+      absl::StrCat(": inequal types (", expr.GetReturnType().ToString(),
+                   " != ", expected_type.ToString(), ")"));
+  }
+
+  void AddIncompleteBindingType(BoundColumnRefExpression& expr,
+                                const LogicalType& expected_type) {
+    AddFailedBinding(
+      expr, LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT,
+      Construct::Expression(expr.GetExpressionClass()),
+      {
+        {"invariant", Value("incomplete_binding_type")},
+        {"expected_type_complete", Value::BOOLEAN(expected_type.IsComplete())},
+        {"actual_type_complete",
+         Value::BOOLEAN(expr.GetReturnType().IsComplete())},
+      },
+      ": expected and actual types must be complete");
+  }
+
+  void AddBindingTypeArityMismatch(BoundColumnRefExpression& expr,
+                                   idx_t binding_count, idx_t type_count) {
+    AddFailedBinding(expr, LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT,
+                     Construct::Expression(expr.GetExpressionClass()),
+                     {
+                       {"invariant", Value("binding_type_arity")},
+                       {"binding_count", Value::UBIGINT(binding_count)},
+                       {"type_count", Value::UBIGINT(type_count)},
+                     },
+                     absl::StrCat(": inequal num bindings/types (",
+                                  binding_count, " != ", type_count, ")"));
+  }
+
+  void AddDuplicateTableIndex(LogicalOperator& op, TableIndex table_index) {
+    AddBrokenInvariant(
+      GetPath(op), Construct::LogicalOperator(op.type),
+      {{"invariant", Value("duplicate_table_index")},
+       {"table_index", Value::UBIGINT(table_index.index)}},
+      absl::StrCat("Duplicate table index \"", table_index.index, "\" found"));
+  }
+
+  void AddInvalidTableIndex(LogicalOperator& op, idx_t table_index_ordinal,
+                            TableIndex table_index) {
+    AddBrokenInvariant(
+      GetPath(op), Construct::LogicalOperator(op.type),
+      {
+        {"invariant", Value("invalid_table_index")},
+        {"table_index_ordinal", Value::UBIGINT(table_index_ordinal)},
+        {"table_index", Value::UBIGINT(table_index.index)},
+        {"table_index_valid", Value::BOOLEAN(false)},
+      },
+      absl::StrCat("Invalid table index at ownership ordinal ",
+                   table_index_ordinal));
+  }
+
+  void AddNullSlot(LogicalOperator& op, const LogicalPlanVerificationPath& path,
+                   std::string_view slot, idx_t index) {
+    AddBrokenInvariant(
+      path, Construct::LogicalOperator(op.type),
+      {{"invariant", Value(absl::StrCat("null_operator_", slot))},
+       {absl::StrCat(slot, "_index"), Value::UBIGINT(index)}},
+      absl::StrCat("Logical operator ", slot, " ", index, " is null"));
+  }
+
+  bool HasResolvedOutputs(LogicalOperator& op) const {
+    return resolved_outputs.contains(op);
+  }
+
+  bool HasNullSlots(LogicalOperator& op) const {
+    for (auto& child : op.children) {
+      if (!child) {
+        return true;
+      }
+    }
+    bool has_null = false;
+    LogicalOperatorVisitor::EnumerateExpressions(
+      op, [&](std::unique_ptr<Expression>* expression) {
+        has_null |= !expression || !*expression;
+      });
+    return has_null;
+  }
+
+ private:
+  static std::string BindingText(const ColumnBinding& binding) {
+    return absl::StrCat("[table=", binding.table_index.index,
+                        ", column=", binding.column_index.GetIndexUnsafe(),
+                        "]");
+  }
+
+  void AddFailedBinding(BoundColumnRefExpression& expr,
+                        LogicalPlanVerificationIssueCode code,
+                        std::optional<Construct> construct, Facts facts,
+                        std::string_view reason) {
+    const auto& binding = expr.Binding();
+    facts.emplace_back("table_index",
+                       Value::UBIGINT(binding.table_index.index));
+    facts.emplace_back("column_index",
+                       Value::UBIGINT(binding.column_index.GetIndexUnsafe()));
+    facts.emplace_back("table_index_valid",
+                       Value::BOOLEAN(binding.table_index.IsValid()));
+    facts.emplace_back("column_index_valid",
+                       Value::BOOLEAN(binding.column_index.IsValid()));
+    issues.push_back({
+      .code = code,
+      .path = GetPath(expr),
+      .construct = std::move(construct),
+      .facts = std::move(facts),
+      .message = absl::StrCat("Failed to bind column reference ",
+                              SQLQuotedIdentifier::ToString(expr.GetAlias()),
+                              " ", BindingText(binding), reason),
+    });
+  }
+
+  void AddBrokenInvariant(const LogicalPlanVerificationPath& path,
+                          Construct construct, Facts facts,
+                          std::string message) {
+    issues.push_back({
+      .code = LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT,
+      .path = path,
+      .construct = std::move(construct),
+      .facts = std::move(facts),
+      .message = std::move(message),
+    });
+  }
+
+  void IndexExpression(Expression& expr,
+                       const LogicalPlanVerificationPath& path) {
+    expression_paths.emplace(std::reference_wrapper<Expression>(expr), path);
+    idx_t child_index = 0;
+    ExpressionIterator::EnumerateChildren(expr, [&](Expression& child) {
+      auto child_path = path;
+      child_path.components.push_back(
+        {LogicalPlanVerificationPathComponentType::EXPRESSION_CHILD,
+         child_index++});
+      IndexExpression(child, child_path);
+    });
+  }
+
+  void IndexOperator(LogicalOperator& op,
+                     const LogicalPlanVerificationPath& path) {
+    operator_paths.emplace(std::reference_wrapper<LogicalOperator>(op), path);
+    idx_t expression_index = 0;
+    LogicalOperatorVisitor::EnumerateExpressions(
+      op, [&](std::unique_ptr<Expression>* expression) {
+        auto expression_path = path;
+        expression_path.components.push_back(
+          {LogicalPlanVerificationPathComponentType::OPERATOR_EXPRESSION,
+           expression_index++});
+        if (!expression || !*expression) {
+          AddNullSlot(op, expression_path, "expression", expression_index - 1);
+          return;
+        }
+        IndexExpression(**expression, expression_path);
+      });
+    for (idx_t child_index = 0; child_index < op.children.size();
+         child_index++) {
+      auto child_path = path;
+      child_path.components.push_back(
+        {LogicalPlanVerificationPathComponentType::OPERATOR_CHILD,
+         child_index});
+      if (!op.children[child_index]) {
+        AddNullSlot(op, child_path, "child", child_index);
+        continue;
+      }
+      IndexOperator(*op.children[child_index], child_path);
+    }
+  }
+};
+
+std::unique_ptr<Expression> LogicalPlanVerifier::VisitReplace(
+  BoundColumnRefExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
+  D_ASSERT(expr.Depth() == 0);
+  auto& bindings = Bindings();
+  auto& types = Types();
+  auto position = FindBinding(expr.Binding());
+  if (!position.IsValid()) {
+    verification_state.AddInvalidBinding(expr, bindings);
+    return nullptr;
+  }
+  auto binding_index = position.GetIndex();
+  if (types.empty()) {
+    return nullptr;
+  }
+  if (bindings.size() != types.size()) {
+    verification_state.AddBindingTypeArityMismatch(expr, bindings.size(),
+                                                   types.size());
+    return nullptr;
+  }
+  if (!types[binding_index].IsComplete() ||
+      !expr.GetReturnType().IsComplete()) {
+    verification_state.AddIncompleteBindingType(expr, types[binding_index]);
+    return nullptr;
+  }
+  if (expr.GetReturnType() != types[binding_index]) {
+    verification_state.AddTypeMismatch(expr, types[binding_index]);
+  }
+  return nullptr;
+}
+
+void LogicalPlanVerifier::Verify(LogicalOperator& op) {
+  if (!SDB_FAILURE_ARMED("verify_column_bindings")) {
+    return;
+  }
+  std::string first_error;
+  auto result = VerifyAlwaysInternal(op, first_error);
+  if (result.HasError()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(first_error));
+  }
+}
+
+bool LogicalPlanVerifier::ResolveOperatorTypes(
+  LogicalOperator& op, LogicalPlanVerificationState& verification_state) {
+  op.types.clear();
+  bool children_resolved = true;
+  for (auto& child : op.children) {
+    if (!child) {
+      children_resolved = false;
+      continue;
+    }
+    if (!ResolveOperatorTypes(*child, verification_state)) {
+      children_resolved = false;
+    }
+  }
+  if (!children_resolved || verification_state.HasNullSlots(op)) {
+    return false;
+  }
+  op.ResolveTypes();
+  D_ASSERT(op.types.size() == op.GetColumnBindings().size());
+  verification_state.resolved_outputs.insert(
+    std::reference_wrapper<LogicalOperator>(op));
+  return true;
+}
+
+void LogicalPlanVerifier::VerifyColumnBindings(
+  LogicalOperator& op, LogicalPlanVerificationState& verification_state) {
+  if (verification_state.HasResolvedOutputs(op)) {
+    LogicalPlanVerifier verifier(verification_state);
+    verifier.VisitOperator(op);
+    return;
+  }
+  for (auto& child : op.children) {
+    if (child) {
+      VerifyColumnBindings(*child, verification_state);
+    }
+  }
+}
+
+static void VerifyTableIndexes(
+  LogicalOperator& op, LogicalPlanVerificationState& verification_state,
+  irs::containers::FlatHashSet<TableIndex>& seen_indexes) {
+  for (auto& child : op.children) {
+    if (child) {
+      VerifyTableIndexes(*child, verification_state, seen_indexes);
+    }
+  }
+  if (verification_state.HasNullSlots(op)) {
+    return;
+  }
+  auto table_indexes = op.GetTableIndex();
+  for (idx_t table_index_ordinal = 0;
+       table_index_ordinal < table_indexes.size(); table_index_ordinal++) {
+    auto index = table_indexes[table_index_ordinal];
+    if (!index.IsValid()) {
+      verification_state.AddInvalidTableIndex(op, table_index_ordinal, index);
+      continue;
+    }
+    if (!seen_indexes.insert(index).second) {
+      verification_state.AddDuplicateTableIndex(op, index);
+    }
+  }
+}
+
+LogicalPlanVerificationResult<LogicalPlanVerificationSuccess>
+LogicalPlanVerifier::VerifyAlwaysInternal(
+  LogicalOperator& op, optional_ptr<std::string> first_error) {
+  LogicalPlanVerificationState verification_state(op);
+  ResolveOperatorTypes(op, verification_state);
+  VerifyColumnBindings(op, verification_state);
+
+  irs::containers::FlatHashSet<TableIndex> seen_indexes;
+  VerifyTableIndexes(op, verification_state, seen_indexes);
+  if (!verification_state.issues.empty()) {
+    if (first_error) {
+      *first_error = verification_state.issues[0].message;
+    }
+    return LogicalPlanVerificationResult<LogicalPlanVerificationSuccess>::
+      Failure(std::move(verification_state.issues));
+  }
+  return LogicalPlanVerificationResult<LogicalPlanVerificationSuccess>::Success(
+    LogicalPlanVerificationSuccess());
+}
+
+}  // namespace duckdb

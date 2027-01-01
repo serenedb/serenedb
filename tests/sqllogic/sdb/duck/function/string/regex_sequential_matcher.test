@@ -1,0 +1,56 @@
+show-column-names false
+control comparemode duckdb
+
+# description: constant patterns matched over sorted values agree with the per-row matching of the same patterns
+
+statement ok
+CREATE TABLE seq_urls AS
+SELECT CASE WHEN i % 13 = 0 THEN NULL
+            WHEN i % 7 = 0 THEN 'x' || (i % 5)
+            WHEN i % 5 = 0 THEN 'https://e' || (i % 3) || '/'
+            ELSE 'https://www.example' || (i % 50) || '.org/path' || (i % 9) || '/' || i END AS u
+FROM range(3000) t(i) ORDER BY u
+
+statement ok
+CREATE TABLE seq_patterns AS
+SELECT '^https?://(?:www\.)?([^/]+)/([a-z]*)([0-9]?)/' AS p, '\2-\1' AS r, '([a-z]+)([0-9])/' AS s
+
+query
+SELECT count(*) FROM seq_urls, seq_patterns
+WHERE regexp_extract(u, '^https?://(?:www\.)?([^/]+)/([a-z]*)([0-9]?)/', 1) IS DISTINCT FROM regexp_extract(u, p, 1)
+   OR regexp_extract(u, '^https?://(?:www\.)?([^/]+)/([a-z]*)([0-9]?)/', 3) IS DISTINCT FROM regexp_extract(u, p, 3)
+   OR regexp_replace(u, '^https?://(?:www\.)?([^/]+)/([a-z]*)([0-9]?)/', '\2-\1') IS DISTINCT FROM regexp_replace(u, p, r)
+   OR substring(u, '([a-z]+)([0-9])/') IS DISTINCT FROM substring(u, s)
+----
+0
+
+query
+SELECT count(*) FROM seq_urls, seq_patterns
+WHERE u IS NOT NULL
+  AND regexp_extract(u, '^https?://(?:www\.)?([^/]+)/([a-z]*)([0-9]?)/', ['host', 'dir', 'digit']) IS DISTINCT FROM
+      {'host': regexp_extract(u, p, 1), 'dir': regexp_extract(u, p, 2), 'digit': regexp_extract(u, p, 3)}
+----
+0
+
+query
+SELECT count(*) FROM seq_urls
+WHERE regexp_extract(u, '^https?://(?:www\.)?([^/]+)/', 1) <> ''
+----
+2373
+
+query
+SELECT regexp_extract('abcdefghijklmnop', '^ab\A(.*)', 1)
+----
+(empty)
+
+query
+SELECT regexp_extract(s, 'aab(.*)', 1) FROM (VALUES (1, 'aaabX'), (2, 'aabY')) t(i, s) ORDER BY i
+----
+X
+Y
+
+query
+SELECT regexp_extract(s, '\.\./(\w+)', 1) FROM (VALUES (1, '.../a'), (2, '../b')) t(i, s) ORDER BY i
+----
+a
+b

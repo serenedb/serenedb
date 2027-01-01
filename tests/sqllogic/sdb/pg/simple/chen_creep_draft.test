@@ -1,0 +1,42 @@
+statement ok
+CREATE TABLE creep_draft (captain VARCHAR, camp VARCHAR, bounty INT);
+
+statement count 3
+INSERT INTO creep_draft VALUES ('Chen', 'wolf', 17), ('Chen', 'troll', 322), ('Enchantress', 'wolf', 42);
+
+query
+SELECT captain, wolf, troll
+FROM query('PIVOT creep_draft ON camp USING sum(bounty)') ORDER BY captain;
+----
+captain	wolf	troll
+Chen	17	322
+Enchantress	42	NULL
+
+query
+SELECT captain, wolf, troll
+FROM query($$ PIVOT creep_draft ON camp IN ('wolf', 'troll') USING sum(bounty) $$)
+ORDER BY captain;
+----
+captain	wolf	troll
+Chen	17	322
+Enchantress	42	NULL
+
+statement error
+SELECT * FROM query_table(['creep_draft', NULL]::VARCHAR[]);
+----
+db error: ERROR: Cannot use NULL as function argument
+
+
+statement ok
+CREATE VIEW "mid/jungle" AS SELECT 'Doom' AS captain, 42 AS bounty;
+
+query
+SELECT captain, camp, bounty
+FROM query_table(['creep_draft', '"mid/jungle"'], true)
+ORDER BY captain, camp;
+----
+captain	camp	bounty
+Chen	troll	322
+Chen	wolf	17
+Doom	NULL	42
+Enchantress	wolf	42

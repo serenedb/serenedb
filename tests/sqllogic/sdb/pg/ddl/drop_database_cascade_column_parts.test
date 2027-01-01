@@ -1,0 +1,40 @@
+statement ok
+CREATE DATABASE drop_db_cascade_parts;
+
+
+statement ok
+CREATE TYPE drop_db_cascade_parts.public.mood AS ENUM ('sad', 'ok');
+
+
+statement ok
+CREATE TABLE drop_db_cascade_parts_t (
+  a INT,
+  "M" drop_db_cascade_parts.public.mood DEFAULT 'ok',
+  m drop_db_cascade_parts.public.mood DEFAULT 'sad',
+  c drop_db_cascade_parts.public.mood DEFAULT 'ok'::drop_db_cascade_parts.public.mood CHECK (c <> 'sad'::drop_db_cascade_parts.public.mood),
+  t TEXT DEFAULT 'sad'::drop_db_cascade_parts.public.mood::TEXT
+);
+
+
+statement ok
+INSERT INTO drop_db_cascade_parts_t (a) VALUES (1);
+
+
+statement ok
+DROP DATABASE drop_db_cascade_parts CASCADE;
+
+
+statement ok
+INSERT INTO drop_db_cascade_parts_t (a) VALUES (2);
+
+
+query
+SELECT * FROM drop_db_cascade_parts_t ORDER BY a;
+----
+a	t
+1	sad
+2	NULL
+
+
+statement ok
+DROP TABLE drop_db_cascade_parts_t;

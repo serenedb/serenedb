@@ -57,4 +57,58 @@ endloop
 query
 SELECT sdec4.min, sdec4.max, sdec9.min, sdec9.max, sdec18.min, sdec18.max, sdec38.min, sdec38.max FROM (SELECT stats(dec4) sdec4, stats(dec9) sdec9, stats(dec18) sdec18, stats(dec38) sdec38 FROM '${__TEST_DIR__}/decimals.parquet' LIMIT 1)
 ----
--42.0	42.0	-42.0	42.0	-42.000	42.000	-42.0000	42.0000
+-42.0	42.0	-42.00	42.00	-42.000	42.000	-42.0000	42.0000
+
+statement ok
+COPY (
+	SELECT CASE WHEN i % 7 = 3 THEN NULL ELSE ((i % 50 - 25) * 2)::DECIMAL(38,4) END AS wide
+	FROM range(20000) t(i)
+) TO '${__TEST_DIR__}/wide_decimals.parquet' (ROW_GROUP_SIZE 4096);
+
+query
+SELECT DISTINCT encodings, bloom_filter_offset IS NOT NULL, stats_min_value, stats_max_value
+FROM parquet_metadata('${__TEST_DIR__}/wide_decimals.parquet')
+----
+PLAIN_DICTIONARY	t	-50.0000	48.0000
+
+query
+SELECT count(*), count(wide), min(wide), max(wide), sum(wide) FROM '${__TEST_DIR__}/wide_decimals.parquet'
+----
+20000	17143	-50.0000	48.0000	-17136.0000
+
+query
+SELECT wide, count(*) FROM '${__TEST_DIR__}/wide_decimals.parquet' WHERE wide IN (-50, -49, 48) GROUP BY wide ORDER BY wide
+----
+-50.0000	343
+48.0000	343
+
+query
+SELECT bool_or(bloom_filter_excludes) FROM parquet_bloom_probe('${__TEST_DIR__}/wide_decimals.parquet', 'wide', -50::DECIMAL(38,4))
+----
+f
+
+query
+SELECT bool_and(bloom_filter_excludes) FROM parquet_bloom_probe('${__TEST_DIR__}/wide_decimals.parquet', 'wide', -49::DECIMAL(38,4))
+----
+t
+
+foreach version V1 V2
+
+statement ok
+COPY (
+	SELECT ((i - 10000)::DECIMAL(38,0) * 100000000000000000000)::DECIMAL(38,0) AS wide
+	FROM range(20000) t(i)
+) TO '${__TEST_DIR__}/unique_decimals.parquet' (PARQUET_VERSION ${version});
+
+query
+SELECT encodings, bloom_filter_offset IS NOT NULL, stats_min_value, stats_max_value
+FROM parquet_metadata('${__TEST_DIR__}/unique_decimals.parquet')
+----
+PLAIN	f	-1000000000000000000000000	999900000000000000000000
+
+query
+SELECT count(DISTINCT wide), sum(wide) FROM '${__TEST_DIR__}/unique_decimals.parquet'
+----
+20000	-1000000000000000000000000
+
+endloop

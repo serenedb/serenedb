@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/tls_context.hpp"
+#include "server/network/tls_context.hpp"
 
 #include <absl/base/no_destructor.h>
 #include <absl/strings/str_cat.h>
@@ -27,12 +27,14 @@
 
 #include <array>
 #include <exception>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string_view>
 #include <utility>
+
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 
 namespace sdb::network {
 namespace {
@@ -46,13 +48,6 @@ struct Listeners {
     return *listeners;
   }
 };
-
-std::string LastSslError() {
-  char reason[256];
-  ERR_error_string_n(ERR_get_error(), reason, sizeof(reason));
-  ERR_clear_error();
-  return reason;
-}
 
 constexpr std::array<std::string_view, 2> kAlpnProtocols{
   "\x08http/1.1",
@@ -81,8 +76,9 @@ int AlpnSelect(SSL* /*ssl*/, const unsigned char** out, unsigned char* outlen,
 SslContext BuildServerTlsContext(const TlsOptions& options) {
   SslContext context{SSL_CTX_new(TLS_server_method())};
   if (!context) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
-                    ERR_MSG("could not create SSL context: ", LastSslError()));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+      ERR_MSG("could not create SSL context: ", irs::LastOpenSslError()));
   }
   auto* native = context.get();
   SSL_CTX_set_session_id_context(
@@ -111,22 +107,24 @@ SslContext BuildServerTlsContext(const TlsOptions& options) {
 
   if (SSL_CTX_use_certificate_chain_file(native, options.cert_file.c_str()) !=
       1) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
-                    ERR_MSG("could not load server certificate file \"",
-                            options.cert_file, "\": ", LastSslError()));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+      ERR_MSG("could not load server certificate file \"", options.cert_file,
+              "\": ", irs::LastOpenSslError()));
   }
   if (SSL_CTX_use_PrivateKey_file(native, options.key_file.c_str(),
                                   SSL_FILETYPE_PEM) != 1) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                     ERR_MSG("could not load private key file \"",
-                            options.key_file, "\": ", LastSslError()));
+                            options.key_file, "\": ", irs::LastOpenSslError()));
   }
   if (!options.ca_file.empty()) {
     if (SSL_CTX_load_verify_locations(native, options.ca_file.c_str(),
                                       nullptr) != 1) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
-                      ERR_MSG("could not load root certificate file \"",
-                              options.ca_file, "\": ", LastSslError()));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+        ERR_MSG("could not load root certificate file \"", options.ca_file,
+                "\": ", irs::LastOpenSslError()));
     }
     SSL_CTX_set_verify(
       native,

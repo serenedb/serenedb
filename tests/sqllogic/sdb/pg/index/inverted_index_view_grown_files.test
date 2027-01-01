@@ -1,0 +1,106 @@
+control substitution on
+
+# A local file that only grows, such as a log, keeps its old rows where they were.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY grown_words AS split_text(case := 'lower') WITH (frequency, position);
+
+
+system ok
+(echo 'id,body'; echo '1,red fox'; echo '2,blue owl') > $__TEST_DIR__/grown.csv
+
+
+system ok
+(echo '{"id": 1, "body": "red fox"}'; echo '{"id": 2, "body": "blue owl"}') > $__TEST_DIR__/grown.json
+
+
+statement ok
+CREATE VIEW grown_csv AS SELECT id, body FROM read_csv('${__TEST_DIR__}/grown*.csv');
+
+
+statement ok
+CREATE INDEX grown_csv_i ON grown_csv USING inverted(body grown_words);
+
+
+statement ok
+CREATE VIEW grown_json AS SELECT id, body FROM read_json('${__TEST_DIR__}/grown.json');
+
+
+statement ok
+CREATE INDEX grown_json_i ON grown_json USING inverted(body grown_words);
+
+
+system ok
+echo '3,red owl' >> $__TEST_DIR__/grown.csv
+
+
+system ok
+echo '{"id": 3, "body": "red owl"}' >> $__TEST_DIR__/grown.json
+
+
+query
+SELECT id, body FROM grown_csv_i WHERE body @@ 'red' ORDER BY id;
+----
+id	body
+1	red fox
+
+
+query
+SELECT id, body FROM grown_json_i WHERE body @@ 'red' ORDER BY id;
+----
+id	body
+1	red fox
+
+
+statement ok
+REINDEX INDEX grown_csv_i;
+
+
+statement ok
+REINDEX INDEX grown_json_i;
+
+
+query
+SELECT id, body FROM grown_csv_i WHERE body @@ 'red' ORDER BY id;
+----
+id	body
+1	red fox
+3	red owl
+
+
+query
+SELECT id, body FROM grown_json_i WHERE body @@ 'red' ORDER BY id;
+----
+id	body
+1	red fox
+3	red owl
+
+
+system ok
+(echo 'id,body'; echo '7,grey cat'; echo '8,green dog'; echo '9,red hen'; echo '10,black pig') > $__TEST_DIR__/grown.csv
+
+
+statement error
+SELECT id, body FROM grown_csv_i WHERE body @@ 'red' ORDER BY id;
+----
+db error: ERROR: index "grown_csv_i" is out of date: file "<slt:ignore>/grown.csv" changed
+HINT: Run REINDEX INDEX "grown_csv_i".
+
+
+statement ok
+REINDEX INDEX grown_csv_i;
+
+
+query
+SELECT id, body FROM grown_csv_i WHERE body @@ 'red' ORDER BY id;
+----
+id	body
+9	red hen
+
+
+statement ok
+DROP VIEW grown_csv, grown_json CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY grown_words;

@@ -20,11 +20,10 @@ SELECT count(*), sum(i), min(i), max(i) FROM test
 count	sum	min	max
 3336192	16674766359552	0	9996287
 
-mode skip https://github.com/serenedb/serenedb/issues/2105
-
 query rowsort
 SELECT * FROM test LIMIT 5 OFFSET 500000
 ----
+i
 1495328
 1495329
 1495330
@@ -34,8 +33,7 @@ SELECT * FROM test LIMIT 5 OFFSET 500000
 query
 SELECT * FROM test QUALIFY i <= lag(i) over ()
 ----
-
-mode unskip
+i
 
 statement ok
 DROP TABLE test

@@ -24,35 +24,27 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/root_family.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/hits/boolean_window.hpp"
 #include "iresearch/search/hits/make.hpp"
 #include "iresearch/search/hits/posting.hpp"
 #include "iresearch/search/hits/walk.hpp"
 #include "iresearch/search/lead/boolean_sparse.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/plan/root_family.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_policy.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::hits {
 
-struct Family : irs::detail::ScoredRootFamily<Context> {
-  using Result = Root::ptr;
-  using ScoredContext = Context;
-
+struct Family : irs::detail::ScoredRootFamily<Context, Walk> {
   template<typename Node, typename... Args>
   static Result Constant(const Context& ctx, score_t value, Args&&... args) {
     return MakeShape<ConstantWalk, Node>(ctx, value,
                                          std::forward<Args>(args)...);
-  }
-
-  template<typename Node, typename... Args>
-  static Result Scored(const Context& ctx, Args&&... args) {
-    return MakeShape<Walk, Node>(ctx, ctx.fetcher, std::forward<Args>(args)...);
   }
 
   static constexpr bool kBoostArity = false;
@@ -71,16 +63,6 @@ struct Family : irs::detail::ScoredRootFamily<Context> {
       ctx, std::piecewise_construct, std::forward<LeadArgs>(lead),
       std::forward<OptionalArgs>(optional),
       std::forward<ExcludesArgs>(excludes), score.absorbed);
-  }
-
-  template<typename Lead, typename Probes, typename Optional, typename Excludes,
-           typename... Args>
-  static Result MakeSparse(const Context& ctx, ScoreMergeType,
-                           irs::detail::Scored score, Args&&... args) {
-    return MakeShape<Walk, lead::BooleanSparse<Lead, Probes, Optional, Excludes,
-                                               irs::detail::Scored>>(
-      ctx, ctx.fetcher, std::piecewise_construct, std::forward<Args>(args)...,
-      score);
   }
 
   template<typename Input, typename Exclude, typename ExcludeArgs>

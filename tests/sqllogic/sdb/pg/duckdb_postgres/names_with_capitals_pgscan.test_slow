@@ -1,0 +1,86 @@
+control substitution on
+
+
+statement ok
+CREATE SERVER nwc_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '${PGHOST}', port '${PGPORT}', dbname 'postgres', user '${PGUSER}');
+
+
+statement ok
+CREATE SCHEMA nwc_${__DATABASE__}."nwc_${__DATABASE__}_Shop";
+
+
+statement ok
+CALL postgres_execute('nwc_${__DATABASE__}', 'CREATE TABLE "nwc_${__DATABASE__}_Shop"."Acc" (id int, "Mail" text, mail text)');
+
+
+statement ok
+CALL postgres_execute('nwc_${__DATABASE__}', 'INSERT INTO "nwc_${__DATABASE__}_Shop"."Acc" VALUES (1, ''Big'', ''small'')');
+
+
+statement ok
+CREATE UNIQUE INDEX "Acc_Mail" ON nwc_${__DATABASE__}."nwc_${__DATABASE__}_Shop"."Acc" ("Mail");
+
+
+statement ok
+CREATE VIEW nwc_${__DATABASE__}."nwc_${__DATABASE__}_Shop"."Mails" AS SELECT "Mail" AS "M" FROM nwc_${__DATABASE__}."nwc_${__DATABASE__}_Shop"."Acc" WHERE id > 0;
+
+
+statement ok
+CREATE TABLE nwc_${__DATABASE__}."nwc_${__DATABASE__}_Shop"."Par" ("Id" int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE nwc_${__DATABASE__}."nwc_${__DATABASE__}_Shop"."Kid" ("Name" text, "Up" text GENERATED ALWAYS AS (upper("Name")) STORED, "Par" int, CHECK ("Name" <> 'none'), FOREIGN KEY ("Par") REFERENCES nwc_${__DATABASE__}."nwc_${__DATABASE__}_Shop"."Par" ("Id"));
+
+
+query
+SELECT replace(def, '"nwc_${__DATABASE__}_Shop".', '') AS def FROM postgres_query('nwc_${__DATABASE__}', 'SELECT indexname, indexdef AS def FROM pg_indexes WHERE schemaname = ''nwc_${__DATABASE__}_Shop''') ORDER BY indexname;
+----
+def
+CREATE UNIQUE INDEX "Acc_Mail" ON "Acc" USING btree ("Mail")
+CREATE UNIQUE INDEX "Par_pkey" ON "Par" USING btree ("Id")
+
+
+query
+SELECT replace(def, '"nwc_${__DATABASE__}_Shop".', '') AS def FROM postgres_query('nwc_${__DATABASE__}', 'SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = ''"nwc_${__DATABASE__}_Shop"."Kid"''::regclass') ORDER BY 1;
+----
+def
+CHECK ((("Name")::text <> 'none'::text))
+FOREIGN KEY ("Par") REFERENCES "Par"("Id")
+
+
+query
+SELECT def FROM postgres_query('nwc_${__DATABASE__}', 'SELECT pg_get_expr(adbin, adrelid) AS def FROM pg_attrdef WHERE adrelid = ''"nwc_${__DATABASE__}_Shop"."Kid"''::regclass');
+----
+def
+upper(("Name")::text)
+
+
+query
+SELECT "M" FROM nwc_${__DATABASE__}."nwc_${__DATABASE__}_Shop"."Mails";
+----
+M
+Big
+
+
+statement count 1
+INSERT INTO nwc_${__DATABASE__}."nwc_${__DATABASE__}_Shop"."Par" ("Id") VALUES (7);
+
+
+statement count 1
+INSERT INTO nwc_${__DATABASE__}."nwc_${__DATABASE__}_Shop"."Kid" ("Name", "Par") VALUES ('Tim', 7);
+
+
+query
+SELECT "Up" FROM nwc_${__DATABASE__}."nwc_${__DATABASE__}_Shop"."Kid" WHERE "Name" = 'Tim';
+----
+Up
+TIM
+
+
+statement ok
+DROP SCHEMA nwc_${__DATABASE__}."nwc_${__DATABASE__}_Shop" CASCADE;
+
+
+statement ok
+DROP SERVER nwc_${__DATABASE__};

@@ -1,0 +1,118 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/execution/filter/streaming_limit.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/filter/limit.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+
+namespace duckdb {
+
+//===--------------------------------------------------------------------===//
+// Operator
+//===--------------------------------------------------------------------===//
+class StreamingLimitOperatorState : public OperatorState {
+ public:
+  explicit StreamingLimitOperatorState(const PhysicalStreamingLimit& op)
+    : op(op) {
+    PhysicalLimit::SetInitialLimits(op.limit_val, op.offset_val, limit, offset);
+  }
+
+  bool SupportsReuse() const override { return true; }
+
+  void Reset() override {
+    limit = optional_idx();
+    offset = optional_idx();
+    PhysicalLimit::SetInitialLimits(op.limit_val, op.offset_val, limit, offset);
+  }
+
+  const PhysicalStreamingLimit& op;
+  optional_idx limit;
+  optional_idx offset;
+};
+
+class StreamingLimitGlobalState : public GlobalOperatorState {
+ public:
+  explicit StreamingLimitGlobalState(ClientContext& context,
+                                     const PhysicalStreamingLimit& op)
+    : current_offset(0) {
+    PhysicalLimit::SetInitialLimits(op.limit_val, op.offset_val, limit, offset);
+    if (!offset.IsValid() && op.offset_val.GetValueExpression().IsScalar()) {
+      auto val = ExpressionExecutor::EvaluateScalar(
+        context, op.offset_val.GetValueExpression(), true);
+      offset = PhysicalLimit::GetLimitValue(val, 0);
+    }
+    if (!limit.IsValid() && op.limit_val.GetValueExpression().IsScalar()) {
+      auto val = ExpressionExecutor::EvaluateScalar(
+        context, op.limit_val.GetValueExpression(), true);
+      limit = PhysicalLimit::GetLimitValue(val, PhysicalLimit::MAX_LIMIT_VALUE);
+    }
+  }
+
+  std::atomic<idx_t> current_offset;
+  optional_idx limit;
+  optional_idx offset;
+};
+
+std::unique_ptr<OperatorState> PhysicalStreamingLimit::GetOperatorState(
+  ExecutionContext& context) const {
+  return std::make_unique<StreamingLimitOperatorState>(*this);
+}
+
+std::unique_ptr<GlobalOperatorState>
+PhysicalStreamingLimit::GetGlobalOperatorState(ClientContext& context) const {
+  return std::make_unique<StreamingLimitGlobalState>(context, *this);
+}
+
+OperatorResultType PhysicalStreamingLimit::Execute(
+  ExecutionContext& context, DataChunk& input, DataChunk& chunk,
+  GlobalOperatorState& gstate_p, OperatorState& state_p) const {
+  auto& gstate = downCast<StreamingLimitGlobalState>(gstate_p);
+  auto& state = downCast<StreamingLimitOperatorState>(state_p);
+  auto& limit = state.limit;
+  auto& offset = state.offset;
+  if (!limit.IsValid() || !offset.IsValid()) {
+    limit = gstate.limit;
+    offset = gstate.offset;
+  }
+  idx_t current_offset = gstate.current_offset.fetch_add(input.size());
+  idx_t max_element;
+  if (!PhysicalLimit::ComputeOffset(context, input, limit, offset,
+                                    current_offset, max_element, limit_val,
+                                    offset_val)) {
+    return OperatorResultType::FINISHED;
+  }
+  if (PhysicalLimit::HandleOffset(input, current_offset, offset.GetIndex(),
+                                  limit.GetIndex())) {
+    chunk.Reference(input);
+  }
+  if (current_offset >= limit.GetIndex() + offset.GetIndex()) {
+    context.pipeline->StopClaiming();
+    return chunk.size() == 0 ? OperatorResultType::FINISHED
+                             : OperatorResultType::HAVE_MORE_OUTPUT;
+  }
+  return OperatorResultType::NEED_MORE_INPUT;
+}
+
+InsertionOrderPreservingMap<std::string>
+PhysicalStreamingLimit::ParamsToString() const {
+  InsertionOrderPreservingMap<std::string> result;
+  PhysicalLimit::AddLimitParams(result, limit_val, offset_val);
+  SetEstimatedCardinality(result, estimated_cardinality);
+  return result;
+}
+
+}  // namespace duckdb

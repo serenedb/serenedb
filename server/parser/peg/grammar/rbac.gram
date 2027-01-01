@@ -1,0 +1,103 @@
+CreateRoleStmt <- RoleOrUser OwnerRoleSpec 'WITH'? CreateRoleClause*
+CreateRoleClause <- RoleOptionClause / InRoleClause / RoleMembersClause / AdminClause
+RoleOptionClause <- RoleOption
+InRoleClause <- 'IN' RoleOrUser List(OwnerRoleSpec)
+RoleMembersClause <- RoleOrUser List(OwnerRoleSpec)
+AdminClause <- 'ADMIN' List(OwnerRoleSpec)
+RoleOrUser <- 'ROLE' / 'USER' / 'GROUP'
+
+RoleOption <- RoleFlag / ConnLimitOption / ValidUntilOption / SysIdOption / PasswordNullOption / PasswordOption
+RoleFlag <-
+	'LOGIN' / 'NOLOGIN' /
+	'SUPERUSER' / 'NOSUPERUSER' /
+	'CREATEDB' / 'NOCREATEDB' /
+	'CREATEROLE' / 'NOCREATEROLE' /
+	'INHERIT' / 'NOINHERIT' /
+	'REPLICATION' / 'NOREPLICATION' /
+	'BYPASSRLS' / 'NOBYPASSRLS'
+ConnLimitOption <- 'CONNECTION' 'LIMIT' ConnectionLimit
+ValidUntilOption <- 'VALID' 'UNTIL' StringLiteral
+SysIdOption <- 'SYSID' NumberLiteral
+PasswordNullOption <- 'PASSWORD' 'NULL'
+PasswordOption <- PasswordEncryption? 'PASSWORD' StringLiteral
+PasswordEncryption <- 'ENCRYPTED' / 'UNENCRYPTED'
+
+OwnerRoleSpec <- SpecialRole / PlainRole
+SpecialRole <- 'CURRENT_USER' / 'SESSION_USER' / 'CURRENT_ROLE'
+PlainRole <- ColId
+
+AlterRoleStmt <- AlterRoleRename / AlterRoleSettings / AlterRoleAttributes
+AlterRoleRename <- RoleOrUser OwnerRoleSpec 'RENAME' 'TO' OwnerRoleSpec
+AlterRoleSettings <- RoleOrUser AlterRoleTarget InDatabase? SettingsClause
+AlterRoleTarget <- AllRoles / OwnerRoleSpec
+AllRoles <- 'ALL'
+InDatabase <- 'IN' 'DATABASE' PlaceName
+AlterRoleAttributes <- RoleOrUser OwnerRoleSpec 'WITH'? RoleOption+
+AlterGroupStmt <- 'GROUP' OwnerRoleSpec AlterGroupAction 'USER' List(OwnerRoleSpec)
+AlterGroupAction <- 'ADD' / 'DROP'
+
+SettingsClause <- SetFromCurrentClause / SetClause / ResetAllClause / ResetClause
+SetFromCurrentClause <- 'SET' SettingPath 'FROM' 'CURRENT'
+SetClause <- 'SET' SettingPath SetAssignment
+ResetAllClause <- 'RESET' 'ALL'
+ResetClause <- 'RESET' SettingPath
+
+AlterDefaultPrivilegesStmt <- 'DEFAULT' 'PRIVILEGES' DefaultPrivForRole? DefaultPrivInSchema? DefaultPrivAction
+DefaultPrivForRole <- 'FOR' RoleOrUser List(OwnerRoleSpec)
+DefaultPrivInSchema <- 'IN' 'SCHEMA' List(QualifiedName)
+DefaultPrivAction <- DefaultPrivGrant / DefaultPrivRevoke
+DefaultPrivGrant <- 'GRANT' PrivilegeList 'ON' DefaultPrivObjType 'TO' List(Grantee) WithGrantOption?
+DefaultPrivRevoke <- 'REVOKE' GrantOptionFor? PrivilegeList 'ON' DefaultPrivObjType 'FROM' List(Grantee) DropBehavior?
+DefaultPrivObjType <- 'TABLES' / 'SEQUENCES' / 'FUNCTIONS' / 'ROUTINES' / 'TYPES' / 'SCHEMAS'
+
+GrantStatement <- 'GRANT' GrantForm
+GrantForm <- GrantPrivileges / GrantMembership
+GrantPrivileges <- PrivilegeList 'ON' GrantTarget 'TO' List(Grantee) WithGrantOption? GrantedBy?
+GrantMembership <- List(ColId) 'TO' MemberList MemberOptionList? GrantedBy?
+
+RevokeStatement <- 'REVOKE' RevokeForm
+RevokeForm <- RevokePrivileges / RevokeMemberOption / RevokeMembership
+RevokePrivileges <- GrantOptionFor? PrivilegeList 'ON' GrantTarget 'FROM' List(Grantee) GrantedBy? DropBehavior?
+RevokeMemberOption <- MemberOptionName 'OPTION' 'FOR' RevokeMembership
+RevokeMembership <- List(ColId) 'FROM' MemberList GrantedBy? DropBehavior?
+MemberList <- List(OwnerRoleSpec)
+GrantOptionFor <- 'GRANT' 'OPTION' 'FOR'
+WithGrantOption <- 'WITH' 'GRANT' 'OPTION'
+GrantedBy <- 'GRANTED' 'BY' OwnerRoleSpec
+
+GrantTarget <- GrantAllInSchema / GrantRoutines / GrantPlaces / GrantNamed
+GrantAllInSchema <- 'ALL' GrantObjTypePlural 'IN' 'SCHEMA' List(QualifiedName)
+GrantObjTypePlural <- 'TABLES' / 'SEQUENCES' / 'FUNCTIONS' / 'ROUTINES' / 'PROCEDURES'
+GrantRoutines <- RoutineKind List(RoutineSignature)
+GrantPlaces <- GrantPlaceType List(PlaceName)
+GrantPlaceType <- ('FOREIGN' 'SERVER') / ('FOREIGN' 'DATA' 'WRAPPER') / 'DATABASE' / 'TABLESPACE' / 'SECRET'
+GrantNamed <- GrantNamedType? List(QualifiedName)
+GrantNamedType <- 'TABLE' / 'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'DOMAIN'
+
+MemberOptionList <- 'WITH' List(MemberOption)
+MemberOption <- MemberOptionName OptionBool? 'OPTION'?
+MemberOptionName <- 'ADMIN' / 'INHERIT' / 'SET'
+OptionBool <- 'TRUE' / 'FALSE'
+
+Grantee <- PublicGrantee / GroupGrantee / OwnerRoleSpec
+PublicGrantee <- 'PUBLIC'
+GroupGrantee <- 'GROUP' OwnerRoleSpec
+
+PrivilegeList <- AllPrivileges / SomePrivileges
+AllPrivileges <- 'ALL' 'PRIVILEGES'? ColumnIdList?
+SomePrivileges <- List(Privilege)
+Privilege <- PrivilegeKeyword ColumnIdList?
+PrivilegeKeyword <- 'SELECT' / 'INSERT' / 'UPDATE' / 'DELETE' / 'TRUNCATE' / 'REFERENCES' / 'TRIGGER' / 'MAINTAIN' / 'USAGE' / 'EXECUTE' / 'CONNECT' / 'TEMPORARY' / 'TEMP' / 'CREATE'
+
+CreatePolicyStmt <- 'POLICY' ColId 'ON' QualifiedName PolicyPermissive? PolicyForCmd? PolicyToRoles? PolicyUsing? PolicyCheck?
+AlterPolicyStmt <- 'POLICY' ColId 'ON' QualifiedName PolicyChange
+AlterRowSecurityStmt <- 'TABLE' IfExists? QualifiedName RowSecurityVerb 'ROW' 'LEVEL' 'SECURITY'
+PolicyChange <- PolicyRename / PolicyAlterClauses
+PolicyRename <- 'RENAME' 'TO' ColId
+PolicyAlterClauses <- PolicyToRoles? PolicyUsing? PolicyCheck?
+PolicyPermissive <- 'AS' ('PERMISSIVE' / 'RESTRICTIVE')
+PolicyForCmd <- 'FOR' ('ALL' / 'SELECT' / 'INSERT' / 'UPDATE' / 'DELETE')
+PolicyToRoles <- 'TO' List(Grantee)
+PolicyUsing <- 'USING' Parens(Expression)
+PolicyCheck <- 'WITH' 'CHECK' Parens(Expression)
+RowSecurityVerb <- 'ENABLE' / 'DISABLE' / ('NO' 'FORCE') / 'FORCE'

@@ -1,0 +1,26 @@
+CreateIndexStmt <- UniqueIndex? 'INDEX' IndexConcurrently? IfNotExists? Identifier? 'ON' BaseTableName IndexType? IndexColumns WithList? TablespaceClause? WhereClause?
+
+IndexColumns <- IndexKeyColumns / IncludeClause
+IndexKeyColumns <- Parens(List(IndexElement)) IncludeClause?
+IncludeClause <- 'INCLUDE' Parens(List(IncludedColumn))
+IncludedColumn <- ColId IndexOpclass?
+
+WithList <- 'WITH' RelOptionOrOids
+RelOptionOrOids <- RelOptionList / Oids
+RelOptionList <- Parens(List(RelOption))
+Oids <- WithOrWithout 'OIDS'
+IndexElement <- Expression IndexOpclass? DescOrAsc? NullsFirstOrLast?
+IndexOpclass <- DottedIdentifier IndexOpclassOptions?
+IndexOpclassOptions <- Parens(List(IndexOpclassOption)?)
+IndexOpclassOption <- ColLabel ('=' DefArg)?
+UniqueIndex <- 'UNIQUE'
+IndexConcurrently <- 'CONCURRENTLY'
+IndexType <- 'USING' Identifier
+RelOption <- RelOptionName RelOptionArgumentOpt?
+RelOptionName <- DottedColLabel / StringLiteral
+DottedColLabel <- ColLabel DotColLabel*
+RelOptionArgumentOpt <- '=' DefArg
+DefArg <- DefArgNull / StringConstant / NumberLiteral / NoneLiteral / Expression / DefArgKeyword
+DefArgNull <- NullLiteral
+DefArgKeyword <- ReservedKeyword
+NoneLiteral <- 'NONE'

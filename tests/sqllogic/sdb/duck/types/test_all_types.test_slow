@@ -3,7 +3,7 @@ control comparemode duckdb
 
 # description: Test all types function
 
-# read as text: a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), and the extended protocol's binary formats can't hold the extreme dates; the NUL byte of varchar is written as \0
+# read as text: the extended protocol's binary formats can't hold the extreme dates; the NUL byte of varchar is written as \0
 # serened writes a BLOB in PostgreSQL's hex format, and an interval and the DOUBLE values of a list as PostgreSQL writes them
 query rowsort
 SELECT replace(COLUMNS(*)::VARCHAR, chr(0), '\0') FROM test_all_types();
@@ -15,7 +15,7 @@ true	127	32767	2147483647	9223372036854775807	1701411834604692317316873037158841
 statement ok
 CREATE TABLE all_types AS SELECT * FROM test_all_types();
 
-# read as text: a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), and the extended protocol's binary formats can't hold the extreme dates
+# read as text: the extended protocol's binary formats can't hold the extreme dates
 query rowsort r1
 SELECT COLUMNS(*)::VARCHAR FROM test_all_types();
 ----

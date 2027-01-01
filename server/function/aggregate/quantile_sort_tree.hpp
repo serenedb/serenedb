@@ -1,0 +1,369 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <stdlib.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <bit>
+#include <memory>
+#include <numeric>
+#include <tuple>
+#include <type_traits>
+
+#include "iresearch/parallel/shared_steps.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/sort/select.hpp"
+#include "iresearch/vector/list.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/function/aggregate/quantile_helpers.hpp"
+#include "server/function/scalar/operator/interpolate.hpp"
+#include "server/function/window/collection.hpp"
+#include "server/function/window/column_cursor.hpp"
+#include "server/function/window/counted_rows.hpp"
+#include "server/function/window/index_sort.hpp"
+#include "server/function/window/wavelet.hpp"
+#include "server/planner/expression/constant.hpp"
+
+namespace duckdb {
+
+// Direct access
+template<typename T>
+struct QuantileDirect {
+  using INPUT_TYPE = T;
+  using RESULT_TYPE = T;
+
+  const INPUT_TYPE& operator()(const INPUT_TYPE& x) const {
+    return x;  // NOLINT
+  }
+};
+
+// Accessed comparison
+template<typename ACCESSOR>
+struct QuantileCompare {
+  using INPUT_TYPE = ACCESSOR::INPUT_TYPE;
+  const ACCESSOR& accessor;
+  const bool desc;
+
+  QuantileCompare(const ACCESSOR& accessor, bool desc)
+    : accessor(accessor), desc(desc) {}
+
+  inline bool operator()(const INPUT_TYPE& lhs, const INPUT_TYPE& rhs) const {
+    const auto lval = accessor(lhs);
+    const auto rval = accessor(rhs);
+
+    return desc ? LessThan::Operation(rval, lval)
+                : LessThan::Operation(lval, rval);
+  }
+};
+
+struct QuantileCast {
+  template<typename INPUT_TYPE, typename TARGET_TYPE>
+  static inline TARGET_TYPE Operation(const INPUT_TYPE& src, Vector& result) {
+    return Cast::Operation<INPUT_TYPE, TARGET_TYPE>(src);
+  }
+};
+
+template<>
+interval_t QuantileCast::Operation(const dtime_t& src, Vector& result);
+template<>
+inline dtime_t QuantileCast::Operation(const dtime_tz_t& src, Vector&) {
+  return dtime_t(src.utc_micros());
+}
+template<>
+string_t QuantileCast::Operation(const string_t& src, Vector& result);
+
+// Continuous interpolation
+template<bool DISCRETE>
+struct QuantileInterpolator {
+  QuantileInterpolator(const QuantileValue& q, const idx_t n)
+    : RN((double)(n - 1) * q.dbl),
+      FRN(ExactNumericCast<idx_t>(floor(RN))),
+      CRN(ExactNumericCast<idx_t>(ceil(RN))) {}
+
+  template<typename INPUT_TYPE, typename TARGET_TYPE>
+  TARGET_TYPE Extract(const INPUT_TYPE* dest, Vector& result) const {
+    if (CRN == FRN) {
+      return QuantileCast::Operation<INPUT_TYPE, TARGET_TYPE>(dest[0], result);
+    } else {
+      auto lo =
+        QuantileCast::Operation<INPUT_TYPE, TARGET_TYPE>(dest[0], result);
+      auto hi =
+        QuantileCast::Operation<INPUT_TYPE, TARGET_TYPE>(dest[1], result);
+      return InterpolateOperator::Operation<TARGET_TYPE>(lo, RN - FRN, hi);
+    }
+  }
+
+  const double RN;
+  const idx_t FRN;
+  const idx_t CRN;
+};
+
+// Discrete "interpolation"
+template<>
+struct QuantileInterpolator<true> {
+  static inline idx_t Index(const QuantileValue& q, const idx_t n) {
+    const auto floored = [&] -> idx_t {
+      switch (q.val.type().id()) {
+        case LogicalTypeId::DECIMAL: {
+          // Integer arithmetic for accuracy
+          const auto integral = q.integral;
+          const auto scaling = q.scaling;
+          const auto scaled_q =
+            DecimalMultiplyOverflowCheck::Operation<hugeint_t, hugeint_t,
+                                                    hugeint_t>(
+              Hugeint::Convert(n), integral);
+          const auto scaled_n =
+            DecimalMultiplyOverflowCheck::Operation<hugeint_t, hugeint_t,
+                                                    hugeint_t>(
+              Hugeint::Convert(n), scaling);
+          return Cast::Operation<hugeint_t, idx_t>((scaled_n - scaled_q) /
+                                                   scaling);
+        }
+        default:
+          const auto scaled_q = double(n) * q.dbl;
+          return LossyNumericCast<idx_t>(floor(double(n) - scaled_q));
+      }
+    }();
+
+    return std::max<idx_t>(1, n - floored) - 1;
+  }
+
+  QuantileInterpolator(const QuantileValue& q, const idx_t n)
+    : FRN(Index(q, n)), CRN(FRN) {}
+
+  template<typename INPUT_TYPE, typename TARGET_TYPE>
+  TARGET_TYPE Extract(const INPUT_TYPE* dest, Vector& result) const {
+    return QuantileCast::Operation<INPUT_TYPE, TARGET_TYPE>(dest[0], result);
+  }
+
+  const idx_t FRN;
+  const idx_t CRN;
+};
+
+template<typename INTERPOLATOR, typename INPUT_TYPE,
+         typename ACCESSOR = QuantileDirect<INPUT_TYPE>>
+const INPUT_TYPE* SelectInPlace(INPUT_TYPE* values, const idx_t begin,
+                                const idx_t count, const INTERPOLATOR& interp,
+                                const bool desc,
+                                const ACCESSOR& accessor = ACCESSOR()) {
+  const QuantileCompare<ACCESSOR> comp(accessor, desc);
+  irs::ordering::Select(values + begin, count - begin, interp.FRN - begin,
+                        comp);
+  if (interp.CRN != interp.FRN) {
+    std::iter_swap(values + interp.CRN,
+                   std::min_element(values + interp.CRN, values + count, comp));
+  }
+  return values + interp.FRN;
+}
+
+template<typename T>
+class QuantileSortTree final : public WindowIndexSort {
+ public:
+  using Ranges = WindowWavelet::Ranges;
+
+  QuantileSortTree(const AggregateInputData& aggr_input_data,
+                   const WindowPartitionInput& partition)
+    : WindowIndexSort(partition.context.client,
+                      Orders(aggr_input_data, partition), {0}, partition.count),
+      inputs(*partition.inputs),
+      input_ids{partition.column_ids[0]},
+      filter_mask(partition.filter_mask),
+      filtered(partition.filter_mask.CanHaveNull() || !partition.all_valid[0]),
+      sink_tasks(std::min(
+        threads, std::max<idx_t>(inputs.ChunkCount() / kSinkChunks, 1))),
+      wavelet(partition.count) {
+    if (filtered) {
+      wavelet.included = irs::RankBitVector(partition.count);
+    }
+  }
+
+  void Build(ExecutionContext& context, InterruptState& interrupt) {
+    if (built.load(std::memory_order_acquire)) {
+      return;
+    }
+    build_steps.Run(SINK, sink_tasks,
+                    [&](const idx_t task) { Sink(context, interrupt, task); });
+    build_steps.Run(INCLUDE, 1, [&](idx_t) { wavelet.FinishIncluded(); });
+    Finalize(context, interrupt);
+    ResolveIndex([&]<typename E> {
+      BuildWavelet(context.client, std::get<Ranks<E>>(ranks));
+    });
+  }
+
+  idx_t FrameRanges(std::span<const FrameBounds> frames, Ranges& ranges) const {
+    return wavelet.FrameRanges(frames, ranges);
+  }
+
+  template<size_t M>
+  std::array<T, M> SelectValues(WindowColumnCursor<T>& data,
+                                const Ranges& ranges, const idx_t count,
+                                const std::array<idx_t, M>& order) const {
+    const auto positions = wavelet.matrix.Select(ranges, count, order);
+    std::array<T, M> selected;
+    for (idx_t m = 0; m < M; ++m) {
+      if constexpr (kKeepsValues) {
+        selected[m] = values[positions[m]];
+      } else {
+        selected[m] = data[RowAt(positions[m])];
+      }
+    }
+    return selected;
+  }
+
+ private:
+  static constexpr bool kKeepsValues = !std::is_same_v<T, string_t>;
+  static constexpr idx_t kSinkChunks = 16;
+
+  enum BuildStep : uint8_t {
+    SINK,
+    INCLUDE,
+    SCATTER,
+    STEPS,
+  };
+
+  template<typename E>
+  struct Ranks {
+    const E* AtLevel(const idx_t level) const {
+      return (level % 2 ? Scratch() : ranks).get();
+    }
+    E* AfterLevel(const idx_t level) {
+      return (level % 2 ? ranks : Scratch()).get();
+    }
+
+    auto& Scratch(this auto& self) {
+      if constexpr (kKeepsValues) {
+        return self.rows;
+      } else {
+        return self.scratch;
+      }
+    }
+
+    std::unique_ptr<E[]> rows;
+    std::unique_ptr<E[]> ranks;
+    std::unique_ptr<E[]> scratch;
+  };
+
+  static std::vector<BoundOrderByNode> Orders(
+    const AggregateInputData& aggr_input_data,
+    const WindowPartitionInput& partition) {
+    // only the leading input column is sorted on - see WindowColumnCursor
+    D_ASSERT(!partition.column_ids.empty());
+    const auto& type = partition.inputs->Types()[partition.column_ids[0]];
+    const auto& bind_data =
+      downCast<QuantileBindData>(*aggr_input_data.bind_data);
+    std::vector<BoundOrderByNode> orders;
+    orders.emplace_back(
+      bind_data.desc ? OrderType::DESCENDING : OrderType::ASCENDING,
+      OrderByNullType::NULLS_LAST,
+      std::make_unique<BoundConstantExpression>(Value(type)));
+    return orders;
+  }
+
+  idx_t RowAt(const idx_t rank) const {
+    return ResolveIndex([&]<typename E> -> idx_t {
+      return std::get<Ranks<E>>(ranks).rows[rank];
+    });
+  }
+
+  void Sink(ExecutionContext& context, InterruptState& interrupt,
+            const idx_t task) {
+    Local local(context, *this);
+    const auto chunks = inputs.ChunkCount();
+    const auto begin = task * chunks / sink_tasks;
+    const auto end = (task + 1) * chunks / sink_tasks;
+    WindowCollectionChunkScanner scanner(inputs, input_ids, begin);
+    SelectionVector included_sel(STANDARD_VECTOR_SIZE);
+    for (auto chunk = begin; chunk < end && scanner.Scan(); ++chunk) {
+      context.client.InterruptCheck();
+      auto& input = scanner.chunk;
+      const auto row_idx = scanner.state.current_row_index;
+      if (!filtered) {
+        local.Sink(context, input, row_idx, nullptr, 0, interrupt);
+        continue;
+      }
+      WindowCountedRows counted(input.size());
+      counted.KeepValid(filter_mask, row_idx);
+      counted.KeepValid(input.data[0]);
+      counted.AddTo(wavelet.included, row_idx);
+      const auto selected = counted.Select(included_sel);
+      local.Sink(context, input, row_idx, included_sel, selected, interrupt);
+    }
+  }
+
+  void Allocate(const idx_t count) final {
+    wavelet.Allocate(count, count - (count != 0));
+    ResolveIndex([&]<typename E> {
+      auto& data = std::get<Ranks<E>>(ranks);
+      data.rows = std::make_unique_for_overwrite<E[]>(count);
+      data.ranks = std::make_unique_for_overwrite<E[]>(count);
+      if constexpr (kKeepsValues) {
+        values = std::make_unique_for_overwrite<T[]>(count);
+      } else {
+        data.scratch = std::make_unique_for_overwrite<E[]>(count);
+      }
+    });
+  }
+
+  void BuildBlocks(const Blocks& blocks) final {
+    ResolveIndex([&]<typename E> {
+      CopyColumn<E>(IndexColumn(), blocks,
+                    std::get<Ranks<E>>(ranks).rows.get());
+    });
+    if constexpr (kKeepsValues) {
+      CopyColumn<T>(0, blocks, values.get());
+    }
+  }
+
+  template<typename E>
+  void BuildWavelet(ClientContext& client, Ranks<E>& data) {
+    build_steps.RunRows(
+      SCATTER, wavelet.matrix.Size(), WindowWavelet::kBuildChunk,
+      [&](const idx_t begin, const idx_t end) {
+        client.InterruptCheck();
+        const auto& included = wavelet.included;
+        irs::Resolve(included.Size() != 0, [&]<bool INCLUDED> {
+          const auto rows = data.rows.get();
+          const auto by_row = data.ranks.get();
+          for (auto rank = begin; rank < end; ++rank) {
+            const idx_t row = rows[rank];
+            by_row[INCLUDED ? included.Rank1(row) : row] = static_cast<E>(rank);
+          }
+        });
+      });
+    wavelet.Build(client, data, [&] {
+      data.ranks.reset();
+      data.Scratch().reset();
+      built.store(true, std::memory_order_release);
+    });
+  }
+
+  const ColumnDataCollection& inputs;
+  const std::vector<column_t> input_ids;
+  const ValidityMask& filter_mask;
+  const bool filtered;
+  const idx_t sink_tasks;
+  SharedSteps build_steps{STEPS};
+  std::atomic<bool> built{false};
+  WindowWavelet wavelet;
+  std::unique_ptr<T[]> values;
+  std::tuple<Ranks<uint32_t>, Ranks<uint64_t>> ranks;
+};
+
+}  // namespace duckdb

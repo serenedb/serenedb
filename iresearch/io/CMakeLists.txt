@@ -1,0 +1,63 @@
+sdb_unity_sources(
+    iresearch
+    io_buffer
+    buffer/block.cpp
+    buffer/block_allocator.cpp
+    buffer/block_copy_store.cpp
+    buffer/block_handle.cpp
+    buffer/block_manager.cpp
+    buffer/block_size.cpp
+    buffer/file_buffer.cpp
+    buffer/handle.cpp
+    buffer/manager.cpp
+    buffer/memory_budget.cpp
+    buffer/pool.cpp
+    buffer/pool_reservation.cpp
+    buffer/standard_manager.cpp
+    buffer/temporary_compression.cpp
+    buffer/temporary_file_manager.cpp
+    buffer/temporary_memory_manager.cpp
+)
+
+sdb_unity_sources(
+    iresearch
+    io_cache
+    cache/cached_file.cpp
+    cache/caching_file_system.cpp
+    cache/external_file_cache.cpp
+    cache/external_file_cache_util.cpp
+    cache/file_buffer_handle_group.cpp
+    cache/input_file_reader.cpp
+    cache/object_cache.cpp
+    cache/read_ahead.cpp
+    cache/shared_object_cache.cpp
+    cache/validation.cpp
+)
+
+sdb_unity_sources(
+    iresearch
+    io_files
+    files/async_memory_governor.cpp
+    files/async_write_queue.cpp
+    files/buffered_file_reader.cpp
+    files/buffered_file_writer.cpp
+    files/compressed_file_system.cpp
+    files/compression_type.cpp
+    files/concurrent_read.cpp
+    files/file_list.cpp
+    files/file_range.cpp
+    files/file_system.cpp
+    files/gzip_file_system.cpp
+    files/handle_file_writer.cpp
+    files/local_file_system.cpp
+    files/map_for_reading.cpp
+    files/memory_file_system.cpp
+    files/memory_mapped_file.cpp
+    files/open_file_info.cpp
+    files/opener_file_system.cpp
+    files/page_residency.cpp
+    files/path.cpp
+    files/pipe_file_system.cpp
+    files/virtual_file_system.cpp
+    files/zstd_file_system.cpp
+)

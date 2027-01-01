@@ -1,0 +1,91 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/formats/copy/from.hpp"
+
+#include <absl/strings/str_join.h>
+
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "server/formats/csv/read_csv.hpp"
+#include "server/formats/multi_file/table_function.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/relation/plan.hpp"
+
+namespace duckdb {
+namespace {
+
+std::vector<std::unique_ptr<Expression>> BindDefaults(
+  ClientContext& context, const CopyFromFunctionBindInput& input,
+  std::span<const Identifier> names) {
+  const auto columns = sdb::connector::ColumnsOf(context, input.relation);
+  irs::containers::FlatHashMap<std::string_view, uint32_t> positions;
+  positions.reserve(columns.size());
+  for (uint32_t position = 0; position < columns.size(); position++) {
+    positions.try_emplace(columns[position].name, position);
+  }
+  std::vector<std::unique_ptr<Expression>> defaults;
+  defaults.reserve(names.size());
+  for (auto& name : names) {
+    defaults.push_back(input.binder.BindDefault(
+      input.relation, positions.at(name.GetIdentifierName())));
+  }
+  return defaults;
+}
+
+}  // namespace
+
+std::unique_ptr<FunctionData> PostgresCopyFromBind(
+  ClientContext& context, CopyFromFunctionBindInput& input,
+  std::vector<Identifier>& expected_names,
+  std::vector<LogicalType>& expected_types, CopyFormat format,
+  bool end_marker_stripped) {
+  auto options = ParseCopyFormatOptions(
+    format, true, input.info.options,
+    format == CopyFormat::CSV && input.info.is_format_auto_detected);
+  CheckCopyFormatOptions(options, true);
+  auto rules = std::make_shared<CopyFromRules>();
+  rules->table = sdb::connector::NameOf(input.relation);
+  rules->names.reserve(expected_names.size());
+  for (auto& name : expected_names) {
+    rules->names.push_back(name.GetIdentifierName());
+  }
+  CopyColumnMask(options.force_not_null, expected_names, "FORCE_NOT_NULL",
+                 CopyDialectKind::PG_COPY);
+  CopyColumnMask(options.force_null, expected_names, "FORCE_NULL",
+                 CopyDialectKind::PG_COPY);
+  if (options.has_default) {
+    rules->defaults = BindDefaults(context, input, expected_names);
+  }
+  rules->options = std::move(options);
+  for (const auto& [name, values] : input.info.options) {
+    rules->arguments.emplace(
+      name,
+      values.empty()
+        ? "true"
+        : absl::StrJoin(values, ", ", [](std::string* out, const Value& value) {
+            out->append(value.ToSQLString());
+          }));
+  }
+  rules->end_marker_stripped = end_marker_stripped;
+  return TableFunctionMultiFileWrapper::MultiFileBindCopyRules(
+    context, input, expected_names, expected_types, std::move(rules));
+}
+
+}  // namespace duckdb

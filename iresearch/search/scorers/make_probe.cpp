@@ -26,10 +26,10 @@
 #include <bit>
 
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::detail {
 namespace {
@@ -48,7 +48,7 @@ class ProbeScore : public ScoreOperatorOf<ProbeScore<Inner, HasConst>, false> {
               }},
       _held{held},
       _constant{constant} {
-    SDB_ASSERT(_probed.empty() || _held != nullptr);
+    SDB_ASSERT(_probed.empty() || _held);
   }
 
   score_t ScoreOne() const noexcept {

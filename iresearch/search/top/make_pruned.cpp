@@ -26,9 +26,9 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/make_query.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/plan/make_query.hpp"
+#include "iresearch/search/queries/boolean.hpp"
 #include "iresearch/search/top/family.hpp"
 #include "iresearch/search/top/make.hpp"
 #include "iresearch/search/top/seeded.hpp"

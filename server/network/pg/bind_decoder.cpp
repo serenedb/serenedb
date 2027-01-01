@@ -18,32 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/bind_decoder.hpp"
-
-#include <absl/base/internal/endian.h>
+#include "server/network/pg/bind_decoder.hpp"
 
 #include <cstdint>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace sdb::network::pg {
 
-std::vector<irs::pg::VarFormat> ParseBindFormats(std::string_view& cursor) {
-  if (cursor.size() < sizeof(uint16_t)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                    ERR_MSG("malformed Bind message"));
-  }
-  const auto count = absl::big_endian::Load16(cursor.data());
-  cursor.remove_prefix(sizeof(uint16_t));
-  if (cursor.size() < count * sizeof(uint16_t)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                    ERR_MSG("malformed Bind message"));
-  }
+std::vector<irs::pg::VarFormat> ParseBindFormats(irs::pg::WireReader& message) {
+  const auto codes = message.Take(message.Read<uint16_t>() * sizeof(uint16_t));
+  irs::pg::RequireRead(message, "Bind");
   std::vector<irs::pg::VarFormat> formats;
-  formats.reserve(count);
-  for (uint16_t i = 0; i < count; ++i) {
-    const auto code = absl::big_endian::Load16(cursor.data());
-    cursor.remove_prefix(sizeof(uint16_t));
+  formats.reserve(codes.size() / sizeof(uint16_t));
+  for (size_t at = 0; at != codes.size(); at += sizeof(uint16_t)) {
+    const auto code = absl::big_endian::Load16(codes.data() + at);
     if (code != 0 && code != 1) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                       ERR_MSG("invalid format code: ", code));

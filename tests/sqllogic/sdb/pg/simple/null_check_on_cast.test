@@ -1,0 +1,37 @@
+# a cast can return NULL for a value, or fail, on rows in memory and on flushed ones
+statement ok
+CREATE TABLE ncc_t (id INT, j JSON NOT NULL, tz TIMESTAMPTZ NOT NULL, s TEXT, n INT) WITH (compaction_interval=0);
+
+statement ok
+INSERT INTO ncc_t VALUES (1, 'null', 'infinity', 'abc', 10), (2, '7', '2024-01-01 00:00:00+00', '5', NULL), (3, '8', '2024-01-01 00:00:00+00', NULL, 30);
+
+foreach round memory flushed
+
+query
+SELECT (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM ncc_t WHERE j::INT IS NULL) AS json_null, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM ncc_t WHERE j::INT IS NOT NULL) AS json_value, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM ncc_t WHERE tz::TIMETZ IS NULL) AS infinite, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM ncc_t WHERE TRY_CAST(s AS INT) IS NULL) AS no_number, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM ncc_t WHERE n::BIGINT::TEXT IS NOT NULL) AS widened;
+----
+json_null	json_value	infinite	no_number	widened
+1	2,3	1	1,3	1,3
+
+statement error
+SELECT id FROM ncc_t WHERE s::INT IS NULL;
+----
+db error: ERROR: Could not convert string 'abc' to INT32 when casting from source column s
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ncc_t;
+
+endloop
+
+statement ok
+CREATE INDEX ncc_i ON ncc_t USING inverted(id, j, tz, s);
+
+query
+SELECT (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM ncc_i WHERE j::INT IS NULL) AS json_null, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM ncc_i WHERE j::INT IS NOT NULL) AS json_value, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM ncc_i WHERE tz::TIMETZ IS NULL) AS infinite, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM ncc_i WHERE TRY_CAST(s AS INT) IS NULL) AS no_number;
+----
+json_null	json_value	infinite	no_number
+1	2,3	1	1,3
+
+statement ok
+DROP TABLE ncc_t;

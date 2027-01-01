@@ -23,26 +23,26 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <iresearch/common/fault_points.hpp>
 #include <limits>
 #include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/bitset_build.hpp"
-#include "iresearch/search/detail/bitset_of.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/exclusion_of.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/window_set.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/build.hpp"
+#include "iresearch/search/bitset/of.hpp"
+#include "iresearch/search/bitset/window_set.hpp"
+#include "iresearch/search/boolean/exclusion_of.hpp"
+#include "iresearch/search/plan/collect.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/queries/boolean.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/top/make.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace irs::top {
 namespace {
@@ -87,7 +87,7 @@ bool ConstantTerms(const QueryBuilder& child, const SegmentView& segment,
   const auto* const field = state.Reader();
   const auto* const scorer = query.Stats(ScoredOf(ctx)).scorer;
   const auto merge = query.MergeType();
-  if (merge == ScoreMergeType::Noop || field == nullptr || scorer == nullptr ||
+  if (merge == ScoreMergeType::Noop || !field || !scorer ||
       irs::detail::UniformityOf(*field, scorer) !=
         irs::detail::Terms::Constant) {
     return false;
@@ -95,7 +95,7 @@ bool ConstantTerms(const QueryBuilder& child, const SegmentView& segment,
   const auto boost = query.Boost();
   score_t bound = 0;
   for (const auto& entry : state.Terms()) {
-    if (entry.stats == nullptr) {
+    if (!entry.stats) {
       return false;
     }
     const auto score = irs::detail::ConstantTermOf(
@@ -148,10 +148,9 @@ std::optional<NestedPlan> PlanNested(
         })) {
     return std::nullopt;
   }
-  const auto lead = std::find_if(
-    clauses.begin(), clauses.end(), [](const NestedClause& clause) {
-      return clause.constant == nullptr && clause.phrase == nullptr;
-    });
+  const auto lead = absl::c_find_if(clauses, [](const NestedClause& clause) {
+    return !clause.constant && !clause.phrase;
+  });
   if (lead == clauses.end() ||
       std::any_of(clauses.begin(), lead, [](const NestedClause& clause) {
         return clause.phrase != nullptr;
@@ -170,8 +169,8 @@ std::optional<NestedPlan> PlanNested(
   for (size_t i = 1; i != clauses.size(); ++i) {
     share *= static_cast<double>(clauses[i].docs) / docs;
     others += clauses[i].docs;
-    constants = constants || clauses[i].constant != nullptr;
-    phrases = phrases || clauses[i].phrase != nullptr;
+    constants = constants || clauses[i].constant;
+    phrases = phrases || clauses[i].phrase;
   }
   if (clauses.size() != 2 &&
       others < kNestedOthersOverLead * clauses.front().docs) {
@@ -194,12 +193,12 @@ std::optional<NestedPlan> PlanNested(
   plan.fills.resize(clauses.size());
   plan.phrases.resize(clauses.size());
   for (size_t i = 1; i != clauses.size(); ++i) {
-    if (clauses[i].phrase != nullptr) {
+    if (clauses[i].phrase) {
       plan.phrases[i] = MakeConjunctionClause(*clauses[i].phrase, ctx);
       if (!plan.phrases[i]) {
         return std::nullopt;
       }
-    } else if (clauses[i].constant != nullptr) {
+    } else if (clauses[i].constant) {
       plan.fills[i] =
         clauses[i].constant->PlanFill(ScoredOf(ctx), ScoreMergeType::Sum);
       if (!plan.fills[i]) {

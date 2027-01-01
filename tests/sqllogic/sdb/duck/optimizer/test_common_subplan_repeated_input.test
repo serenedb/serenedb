@@ -182,8 +182,14 @@ SELECT count(*), sum(x11.a) FROM u x0, u x1, t x2, t x3, u x4, u x5, t x6, u x7,
 ----
 9	8
 
+# such a join on both sides of an outer join, where the order of the other joins doesn't matter
 query
-EXPLAIN SELECT count(*), sum(x11.a) FROM u x0, u x1, t x2, t x3, u x4, u x5, t x6, u x7, u x8, t x9, u x10, t x11 WHERE x1.a = x0.b AND x2.b = x0.b AND x3.b = x0.b AND x4.a = x0.b AND x5.a = x0.b AND x6.a = x0.b AND x7.b = x0.b AND x8.a = x0.b AND x9.b = x0.b AND x10.b = x0.b AND x11.a = x0.a;
+SELECT count(*), sum(p.a), sum(q.a) FROM (SELECT x.b AS xb, z.a FROM u x JOIN u y ON x.b = y.a JOIN t z ON z.b = y.a) p FULL JOIN (SELECT x.b AS xb, z.a FROM u x JOIN u y ON x.b = y.a JOIN t z ON z.b = y.a) q ON p.xb = q.a;
+----
+4	3	3
+
+query
+EXPLAIN SELECT count(*), sum(p.a), sum(q.a) FROM (SELECT x.b AS xb, z.a FROM u x JOIN u y ON x.b = y.a JOIN t z ON z.b = y.a) p FULL JOIN (SELECT x.b AS xb, z.a FROM u x JOIN u y ON x.b = y.a JOIN t z ON z.b = y.a) q ON p.xb = q.a;
 ----
 logical_opt	<REGEX>:(?:.*CTE_SCAN){2}.*
 

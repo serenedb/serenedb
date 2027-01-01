@@ -1,0 +1,27 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/planner/operator/window.hpp"
+
+namespace duckdb {
+
+void LogicalWindow::DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {
+  for (auto window_col_idx : ProjectionIndex::GetIndexes(expressions.size())) {
+    bindings.emplace_back(window_index, window_col_idx);
+  }
+}
+
+void LogicalWindow::ResolveTypes() {
+  types.append_range(children[0]->types);
+  AppendTypesOf(expressions);
+}
+
+}  // namespace duckdb

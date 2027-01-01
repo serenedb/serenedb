@@ -1,0 +1,334 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
+#include <magic_enum/magic_enum.hpp>
+
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/datetime/timezone.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/formats/values/input_error.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/set_constraints.hpp"
+#include "server/session/settings/settings.hpp"
+
+namespace duckdb {
+namespace {
+
+std::unique_ptr<SetStatement> SetOrReset(
+  Identifier name, std::unique_ptr<ParsedExpression> value, SetScope scope) {
+  if (value->GetExpressionClass() == ExpressionClass::DEFAULT) {
+    return std::make_unique<ResetVariableStatement>(std::move(name), scope,
+                                                    SetType::TO_DEFAULT);
+  }
+  return std::make_unique<SetVariableStatement>(std::move(name),
+                                                std::move(value), scope);
+}
+
+// PG-compat for serenedb: SET search_path = a, "b,c", cat.s  -> normalize to
+// one comma-joined PG-quoted string so ParseList(...) treats each entry as one
+// atomic name. Mirrors the original libpg_query path.
+std::unique_ptr<SetStatement> TransformSetSearchPath(
+  const Identifier& name, SetScope scope,
+  std::vector<std::unique_ptr<ParsedExpression>> values) {
+  auto make_set = [&](std::string value) {
+    return std::make_unique<SetVariableStatement>(
+      name, ConstantExpression::String(std::move(value)), scope);
+  };
+  auto serialize = [&](ParsedExpression& expr) -> std::string {
+    if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
+      // ColumnRefExpression::ToString applies PG quoting so names with
+      // commas/dots survive ParseList as one atomic entry.
+      return expr.ToString();
+    }
+    if (expr.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
+      auto& literal = downCast<ConstantExpression>(expr).GetLiteral();
+      if (literal.kind == LiteralKind::STRING && !literal.text.empty()) {
+        return SQLQuotedIdentifier::ToString(literal.text);
+      }
+      return literal.ToValue().ToString();
+    }
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("SET search_path: expected identifier or string literal"));
+  };
+  if (values.empty()) {
+    return make_set("");
+  }
+  if (values.size() == 1) {
+    auto& expr = *values[0];
+    if (expr.GetExpressionType() == ExpressionType::VALUE_CONSTANT &&
+        downCast<ConstantExpression>(expr).GetLiteral().kind ==
+          LiteralKind::STRING) {
+      return make_set(serialize(expr));
+    }
+    if (expr.GetExpressionType() != ExpressionType::COLUMN_REF) {
+      // on top of PG's grammar, DuckDB allows any expression here and evaluates
+      // it: pass it on, it produces the same comma-joined form
+      // current_setting('search_path') renders
+      return SetOrReset(name, std::move(values[0]), scope);
+    }
+    return make_set(serialize(expr));
+  }
+  // Multi-arg: comma-join each PG-quoted element.
+  std::string joined;
+  for (auto& value : values) {
+    absl::StrAppend(&joined, joined.empty() ? "" : ",", serialize(*value));
+  }
+  return make_set(std::move(joined));
+}
+
+}  // namespace
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformResetStatement(
+  PEGTransformer& transformer, const SettingInfo& reset_target) {
+  return std::make_unique<ResetVariableStatement>(
+    reset_target.name, reset_target.scope, SetType::RESET);
+}
+
+std::string_view PEGTransformerFactory::AliasedSetting(ParseResult& alias) {
+  const auto keywords = KeywordsOf(alias);
+  return keywords.starts_with("TRANSACTION") ? "transaction_isolation"
+         : keywords.starts_with("SESSION")   ? "session_authorization"
+                                             : "TimeZone";
+}
+
+SettingInfo PEGTransformerFactory::TransformResetAliasedSetting(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return {.name = Identifier{AliasedSetting(parse_result)}};
+}
+
+SettingInfo PEGTransformerFactory::TransformResetAll(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  SettingInfo result;
+  if (parse_result.type == ParseResultType::LIST) {
+    result.scope = SetScope::LOCAL;
+  }
+  return result;
+}
+
+std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetTransaction(
+  PEGTransformer&, const std::optional<SetScope>&,
+  const TransactionInfo& modes) {
+  return std::make_unique<SetTransactionStatement>(modes, SetScope::LOCAL);
+}
+
+std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetNames(
+  PEGTransformer&, const std::optional<SetScope>& role_scope,
+  std::optional<std::unique_ptr<ParsedExpression>> set_names_value) {
+  const auto scope = role_scope.value_or(SetScope::AUTOMATIC);
+  if (!set_names_value) {
+    return std::make_unique<ResetVariableStatement>("client_encoding", scope,
+                                                    SetType::TO_DEFAULT);
+  }
+  return SetOrReset("client_encoding", std::move(*set_names_value), scope);
+}
+
+std::unique_ptr<SetStatement>
+PEGTransformerFactory::TransformSetSessionCharacteristics(
+  PEGTransformer&, const TransactionInfo& modes) {
+  return std::make_unique<SetTransactionStatement>(modes, SetScope::SESSION);
+}
+
+Identifier PEGTransformerFactory::TransformSettingPath(
+  PEGTransformer& transformer, const Identifier& setting_name,
+  const std::optional<std::vector<Identifier>>& dot_identifier) {
+  if (!dot_identifier) {
+    return setting_name;
+  }
+  std::vector<Identifier> path{setting_name};
+  path.append_range(*dot_identifier);
+  return sdb::SessionSettings::PathName(path);
+}
+
+// SetSetting <- SettingScope? SettingName
+SettingInfo PEGTransformerFactory::TransformSetSetting(
+  PEGTransformer& transformer, const std::optional<SetScope>& setting_scope,
+  const Identifier& setting_name) {
+  SettingInfo result;
+  result.name = setting_name;
+  if (setting_scope) {
+    result.scope = *setting_scope;
+  }
+  return result;
+}
+
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformSetConstraintsStatement(
+  PEGTransformer& transformer, const std::vector<QualifiedName>& names,
+  const ConstraintCheckMode& time) {
+  auto statement = std::make_unique<SetConstraintsStatement>();
+  statement->names = names;
+  statement->deferred = time == ConstraintCheckMode::DEFERRED;
+  return statement;
+}
+
+// SetStatement <- 'SET' SetAssignmentOrTimeZone
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformSetStatement(
+  PEGTransformer& transformer,
+  std::unique_ptr<SetStatement> set_assignment_or_time_zone) {
+  return std::move(set_assignment_or_time_zone);
+}
+
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformVariableAssignment(
+  PEGTransformer& transformer, const Identifier& identifier,
+  std::unique_ptr<ParsedExpression> expression) {
+  return std::make_unique<SetVariableStatement>(
+    identifier, std::move(expression), SetScope::VARIABLE);
+}
+
+std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetSchema(
+  PEGTransformer& transformer, const std::optional<SetScope>& setting_scope,
+  const std::string& string_literal) {
+  auto value = ConstantExpression::String(string_literal);
+  return std::make_unique<SetVariableStatement>(
+    "schema", std::move(value), setting_scope.value_or(SetScope::AUTOMATIC));
+}
+
+std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetTimeZone(
+  PEGTransformer& transformer, const std::optional<SetScope>& setting_scope,
+  std::unique_ptr<ParsedExpression> zone_value) {
+  return SetOrReset("timezone", std::move(zone_value),
+                    setting_scope.value_or(SetScope::AUTOMATIC));
+}
+
+std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetRole(
+  PEGTransformer& transformer, const std::optional<SetScope>& role_scope,
+  std::unique_ptr<ParsedExpression> role_spec) {
+  return SetOrReset("role", std::move(role_spec),
+                    role_scope.value_or(SetScope::AUTOMATIC));
+}
+
+// SetSessionAuthorization <- 'SESSION' 'AUTHORIZATION' RoleSpec
+// Routes to the `session_authorization` setting.
+std::unique_ptr<SetStatement>
+PEGTransformerFactory::TransformSetSessionAuthorization(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> role_spec) {
+  return TransformSetScopedSessionAuthorization(
+    transformer, SetScope::AUTOMATIC, std::move(role_spec));
+}
+
+std::unique_ptr<SetStatement>
+PEGTransformerFactory::TransformSetScopedSessionAuthorization(
+  PEGTransformer& transformer, const SetScope& role_scope,
+  std::unique_ptr<ParsedExpression> role_spec) {
+  return SetOrReset("session_authorization", std::move(role_spec), role_scope);
+}
+
+// SetVariable <- VariableScope Identifier
+SettingInfo PEGTransformerFactory::TransformSetVariable(
+  PEGTransformer& transformer, const SetScope& variable_scope,
+  const Identifier& identifier) {
+  SettingInfo result;
+  result.name = identifier;
+  result.scope = variable_scope;
+  return result;
+}
+
+// StandardAssignment <- SetVariableOrSetting SetAssignment
+std::unique_ptr<SetStatement>
+PEGTransformerFactory::TransformStandardAssignment(
+  PEGTransformer& transformer, const SettingInfo& set_variable_or_setting,
+  std::vector<std::unique_ptr<ParsedExpression>> set_assignment) {
+  if (absl::EqualsIgnoreCase(set_variable_or_setting.name, "search_path")) {
+    return TransformSetSearchPath(set_variable_or_setting.name,
+                                  set_variable_or_setting.scope,
+                                  std::move(set_assignment));
+  }
+  if (set_assignment.size() > 1) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("SET ", set_variable_or_setting.name.GetIdentifierName(),
+              " takes only one argument"));
+  }
+  // SET value cannot be a column reference
+  return SetOrReset(set_variable_or_setting.name,
+                    NameAsText(std::move(set_assignment[0])),
+                    set_variable_or_setting.scope);
+}
+
+// SetValueOn <- 'ON'
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformSetValueOn(
+  PEGTransformer& transformer) {
+  return ConstantExpression::String("on");
+}
+
+// SetValueOff <- 'OFF'
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformSetValueOff(
+  PEGTransformer& transformer) {
+  return ConstantExpression::String("off");
+}
+
+static std::unique_ptr<ParsedExpression> TimeZoneFromInterval(
+  const std::string& literal) {
+  interval_t offset;
+  if (!Interval::FromString(literal, offset)) {
+    irs::ThrowSqlError(irs::pg::InvalidSyntax("interval", literal,
+                                              ERRCODE_INVALID_DATETIME_FORMAT));
+  }
+  if (offset.months != 0 || offset.days != 0) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid interval value for time zone: ",
+              offset.months != 0 ? "month" : "day", " not allowed"));
+  }
+  const auto minutes = offset.micros / Interval::MICROS_PER_MINUTE;
+  if (minutes <= -Interval::HOURS_PER_DAY * Interval::MINS_PER_HOUR ||
+      minutes >= Interval::HOURS_PER_DAY * Interval::MINS_PER_HOUR) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("invalid interval value for time zone: UTC "
+                            "timezone offset is out of range"));
+  }
+  return ConstantExpression::String(datetime::TimeZone::FixedOffsetId(
+    static_cast<int32_t>(minutes * Interval::SECS_PER_MINUTE)));
+}
+
+// ZoneIntervalWithInterval <- 'INTERVAL' StringLiteral ZoneIntervalField?
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformZoneIntervalWithInterval(
+  PEGTransformer& transformer, const std::string& string_literal,
+  const std::optional<DatePartSpecifier>& zone_interval_field) {
+  if (zone_interval_field &&
+      *zone_interval_field != DatePartSpecifier::INVALID) {
+    return TimeZoneFromInterval(absl::StrCat(
+      string_literal, " ", magic_enum::enum_name(*zone_interval_field)));
+  }
+  return TimeZoneFromInterval(string_literal);
+}
+
+// ZoneIntervalWithPrecision <- 'INTERVAL' Parens(NumberLiteral) StringLiteral
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformZoneIntervalWithPrecision(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> number_literal,
+  const std::string& string_literal) {
+  return TimeZoneFromInterval(string_literal);
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformZoneNumber(
+  PEGTransformer& transformer, const std::optional<std::string>& zone_sign,
+  std::unique_ptr<ParsedExpression> number_literal) {
+  if (!zone_sign || *zone_sign == "+") {
+    return number_literal;
+  }
+  return std::make_unique<ConstantExpression>(
+    downCast<ConstantExpression>(*number_literal).GetLiteral().Negate());
+}
+
+}  // namespace duckdb

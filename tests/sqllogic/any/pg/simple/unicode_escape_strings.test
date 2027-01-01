@@ -1,0 +1,174 @@
+# U&'...' is a string and U&"..." a name with Unicode escapes, and UESCAPE changes the escape character
+query
+SELECT U&'d\0061t\+000061' AS U&"d\0061t\+000061";
+----
+data
+data
+
+
+query
+SELECT U&'d!0061t\+000061' UESCAPE '!' AS U&"d*0061t\+000061" UESCAPE '*';
+----
+dat\\+000061
+dat\\+000061
+
+
+query
+SELECT U&' \' UESCAPE '!' AS "tricky";
+----
+tricky
+ \\
+
+
+query
+SELECT 'tricky' AS U&"\" UESCAPE '!';
+----
+\\
+tricky
+
+
+query
+SELECT u&'\0441\043B\043E\043D' AS word, U&'\+01F418' AS elephant, U&'\D83D\DC18' AS pair, U&'\D83D\+00DC18' AS mixed, U&'a\\b''c' AS plain, U&'' = '' AS empty, U&'é\00E9' AS both;
+----
+word	elephant	pair	mixed	plain	empty	both
+слон	🐘	🐘	🐘	a\\b'c	t	éé
+
+
+query
+SELECT U&'a\0062'
+  'c\0064' AS joined, U&'!0061!!' uescape '!' AS lower_keyword, U&'$0061'
+  UESCAPE
+  '$' AS over_lines;
+----
+joined	lower_keyword	over_lines
+abcd	a!	a
+
+
+# a name keeps its case, can hold a quote, and is never a keyword
+statement ok
+CREATE TABLE U&"ues_\0442" (U&"Select" INT, U&"a""\0062" TEXT, u INT);
+
+
+statement ok
+INSERT INTO "ues_т" (U&"S\0065lect", "a""b", u) VALUES (1, U&'\0078', 6);
+
+
+query
+SELECT "Select", U&"a""b", u & 3 AS masked, u&3 AS close FROM U&"ues_!0442" UESCAPE '!' WHERE U&"a""b" = 'x';
+----
+Select	a"b	masked	close
+1	x	2	2
+
+
+statement ok
+DROP TABLE U&"ues_\0442";
+
+
+statement error
+SELECT U&'wrong: \061';
+----
+db error: ERROR: invalid Unicode escape
+HINT: Unicode escapes must be \XXXX or \+XXXXXX.
+
+
+statement error
+SELECT U&'wrong: \+0061';
+----
+db error: ERROR: invalid Unicode escape
+HINT: Unicode escapes must be \XXXX or \+XXXXXX.
+
+
+statement error
+SELECT U&'wrong: +0061' UESCAPE '+';
+----
+db error: ERROR: invalid Unicode escape character at or near "'+'"
+
+
+statement error
+SELECT U&'\D83D';
+----
+db error: ERROR: invalid Unicode surrogate pair<slt:ignore>
+
+
+statement error
+SELECT U&'\DC18\D83D';
+----
+db error: ERROR: invalid Unicode surrogate pair<slt:ignore>
+
+
+statement error
+SELECT 1 AS U&"\D83Dx";
+----
+db error: ERROR: invalid Unicode surrogate pair<slt:ignore>
+
+
+statement error
+SELECT U&'\0000';
+----
+db error: ERROR: invalid Unicode escape value<slt:ignore>
+
+
+statement error
+SELECT E'\u00g1';
+----
+db error: ERROR: invalid Unicode escape
+HINT: Unicode escapes must be \uXXXX or \UXXXXXXXX.
+
+
+statement error (22025)
+SELECT E'\u12';
+
+
+statement error (42601)
+SELECT U&'unfinished
+
+
+statement error
+SELECT 1 AS U&"";
+----
+db error: ERROR: zero-length delimited identifier<slt:ignore>
+
+
+statement error
+CREATE TABLE ues_empty (U&"" UESCAPE '!' INT);
+----
+db error: ERROR: zero-length delimited identifier<slt:ignore>
+
+
+# a string that goes on in the next line is one string: its escapes and UESCAPE apply to all of it
+query
+SELECT U&'d!0061'
+  '!0062' UESCAPE '!' AS escape_after_both, U&'\D83D'
+  '\DE00' AS pair, U&'\00'
+  '61\0062' AS split_escape, U&'it'''
+  '''s \0061' AS quotes, U&'a' -- comment
+  '\0062'
+  'c' AS three;
+----
+escape_after_both	pair	split_escape	quotes	three
+dab	😀	ab	it''s a	abc
+
+
+statement error
+SELECT U&'a' UESCAPE '!'
+  'b';
+----
+<REGEX>:.*(invalid Unicode escape character|syntax error).*
+
+
+# a quoted name is never a function
+statement ok
+CREATE TABLE ues_words ("current_date" DATE, "session_user" TEXT, "current_schema" TEXT, "user" TEXT);
+
+statement ok
+INSERT INTO ues_words VALUES ('2000-01-01', 'alice', 'elsewhere', 'bob');
+
+query
+SELECT U&"current_date" AS d, U&"session_user" AS s, U&"current\005Fschema" AS c, U&"!0075ser" UESCAPE '!' AS u FROM ues_words;
+----
+d	s	c	u
+2000-01-01	alice	elsewhere	bob
+
+
+statement ok
+DROP TABLE ues_words;

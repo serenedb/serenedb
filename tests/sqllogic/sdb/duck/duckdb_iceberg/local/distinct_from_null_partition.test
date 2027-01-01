@@ -1,0 +1,29 @@
+control substitution on
+
+# IS DISTINCT FROM a constant is true for a NULL, so it reads the file of the NULL partition
+query
+SELECT count(*) AS rows FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths = true) WHERE partition_col IS DISTINCT FROM TIMESTAMP '2020-05-15 14:30:45';
+----
+rows
+5
+
+
+query
+SELECT count(*) AS rows FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths = true) WHERE partition_col IS NOT DISTINCT FROM TIMESTAMP '2020-05-15 14:30:45';
+----
+rows
+1
+
+
+query
+SELECT count(*) AS rows FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths = true) WHERE partition_col IS DISTINCT FROM NULL;
+----
+rows
+5
+
+
+query
+SELECT count(*) AS rows FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/day_timestamp', allow_moved_paths = true) WHERE partition_col IS NOT DISTINCT FROM NULL;
+----
+rows
+1

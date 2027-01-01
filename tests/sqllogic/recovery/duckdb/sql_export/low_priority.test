@@ -1,0 +1,45 @@
+statement ok
+CREATE TABLE bans(hero TEXT, reports INTEGER);
+
+statement ok
+INSERT INTO bans VALUES ('Pudge', 14), ('Pudge', 2), ('Chinchopa', 1), ('Riki', 42), ('Riki', NULL);
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT hero, finalize(cast_to_type(reports::BIGINT, (SELECT count(*) EXPORT_STATE FROM bans))) AS reported
+FROM bans ORDER BY hero, reported NULLS LAST;
+----
+hero	reported
+Chinchopa	1
+Pudge	2
+Pudge	14
+Riki	42
+Riki	NULL
+
+query
+SELECT hero, finalize(combine_aggr(cast_to_type(reports::HUGEINT, (SELECT sum(reports) EXPORT_STATE FROM bans)))) AS total
+FROM bans GROUP BY hero ORDER BY hero;
+----
+hero	total
+Chinchopa	1
+Pudge	16
+Riki	42
+
+query
+SELECT finalize(combine_aggr(cast_to_type(hero, (SELECT min(hero) EXPORT_STATE FROM bans)))) AS first_pick
+FROM bans;
+----
+first_pick
+Chinchopa
+
+statement error
+SELECT finalize(cast_to_type(reports::DOUBLE, (SELECT min(hero) EXPORT_STATE FROM bans))) AS reported
+FROM bans;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: Aggregate state TRY_CAST or custom casts require a SQL representation
+
+
+statement ok
+SET GLOBAL sdb_faults = '-verify_statement_explain_sql_strict';

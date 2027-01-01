@@ -1,0 +1,218 @@
+# x IN (SELECT ... WHERE its key = the key of the row): every thread collects the keys of the rows it reads, and all of them look keys up.
+# Each answer is compared with the one that joins and counts give: true for a match, NULL when the row or the group has a NULL, false otherwise and for a key without rows.
+
+
+statement ok
+SET threads = 8
+
+
+statement ok
+CREATE TABLE inside (key BIGINT, part INTEGER, value INTEGER) WITH (compaction_interval = 0, row_group_size = 2048)
+
+
+statement ok
+INSERT INTO inside
+SELECT CASE WHEN i % 101 = 0 THEN NULL ELSE i % 30000 END, i % 3, CASE WHEN i % 7 = 0 AND i % 30000 < 9000 THEN NULL ELSE i % 11 END
+FROM range(120000) s(i)
+
+
+statement ok
+CREATE TABLE outside (i BIGINT, key BIGINT, part INTEGER, value INTEGER) WITH (compaction_interval = 0, row_group_size = 2048)
+
+
+statement ok
+INSERT INTO outside
+SELECT i, CASE WHEN i % 103 = 0 THEN NULL ELSE i % 40000 END, i % 4, CASE WHEN i % 13 = 0 THEN NULL ELSE i % 17 END
+FROM range(200000) s(i)
+
+
+statement ok
+CREATE VIEW by_hand AS
+SELECT o.i, CASE WHEN p.key IS NOT NULL THEN true WHEN g.key IS NULL THEN false WHEN o.value IS NULL OR g.nulls > 0 THEN NULL ELSE false END AS verdict
+FROM outside AS o
+LEFT JOIN (SELECT key, count(*) FILTER (WHERE value IS NULL) AS nulls FROM inside WHERE key IS NOT NULL GROUP BY key) AS g ON g.key = o.key
+LEFT JOIN (SELECT DISTINCT key, value FROM inside) AS p ON p.key = o.key AND p.value = o.value
+
+
+query
+SELECT verdict, count(*) FROM by_hand GROUP BY verdict ORDER BY verdict
+----
+verdict	count
+f	138796
+t	30572
+NULL	30632
+
+
+query
+SELECT asked.verdict, count(*), count(*) FILTER (WHERE asked.verdict IS DISTINCT FROM by_hand.verdict) AS wrong
+FROM (SELECT o.i, o.value IN (SELECT s.value FROM inside AS s WHERE s.key = o.key) AS verdict FROM outside AS o) AS asked
+JOIN by_hand USING (i) GROUP BY asked.verdict ORDER BY asked.verdict
+----
+verdict	count	wrong
+f	138796	0
+t	30572	0
+NULL	30632	0
+
+
+query
+SELECT count(*), sum(i) FROM outside AS o WHERE o.value NOT IN (SELECT s.value FROM inside AS s WHERE s.key = o.key)
+----
+count	sum
+138796	14373465629
+
+
+query
+SELECT count(*), sum(i) FROM by_hand WHERE NOT verdict
+----
+count	sum
+138796	14373465629
+
+
+# NULLs only among the outer values, and only in the subquery
+query
+SELECT asked.verdict, count(*), count(*) FILTER (WHERE asked.verdict IS DISTINCT FROM counted.verdict) AS wrong
+FROM (SELECT o.i, o.value IN (SELECT s.part FROM inside AS s WHERE s.key = o.key) AS verdict FROM outside AS o) AS asked
+JOIN (SELECT o.i, CASE WHEN p.key IS NOT NULL THEN true WHEN o.value IS NULL AND g.key IS NOT NULL THEN NULL ELSE false END AS verdict
+      FROM outside AS o
+      LEFT JOIN (SELECT DISTINCT key FROM inside) AS g ON g.key = o.key
+      LEFT JOIN (SELECT DISTINCT key, part FROM inside) AS p ON p.key = o.key AND p.part = o.value) AS counted
+USING (i) GROUP BY asked.verdict ORDER BY asked.verdict
+----
+verdict	count	wrong
+f	180505	0
+t	8069	0
+NULL	11426	0
+
+
+query
+SELECT asked.verdict, count(*), count(*) FILTER (WHERE asked.verdict IS DISTINCT FROM counted.verdict) AS wrong
+FROM (SELECT o.i, o.part IN (SELECT s.value FROM inside AS s WHERE s.key = o.key) AS verdict FROM outside AS o) AS asked
+JOIN (SELECT o.i, CASE WHEN p.key IS NOT NULL THEN true WHEN g.nulls > 0 THEN NULL ELSE false END AS verdict
+      FROM outside AS o
+      LEFT JOIN (SELECT key, count(*) FILTER (WHERE value IS NULL) AS nulls FROM inside GROUP BY key) AS g ON g.key = o.key
+      LEFT JOIN (SELECT DISTINCT key, value FROM inside) AS p ON p.key = o.key AND p.value = o.part) AS counted
+USING (i) GROUP BY asked.verdict ORDER BY asked.verdict
+----
+verdict	count	wrong
+f	130427	0
+t	51204	0
+NULL	18369	0
+
+
+# no NULL anywhere: nothing has to be looked up
+query
+SELECT verdict, count(*), sum(i)
+FROM (SELECT o.i, o.part IN (SELECT s.part FROM inside AS s WHERE s.key = o.key) AS verdict FROM outside AS o) AS asked
+GROUP BY verdict ORDER BY verdict
+----
+verdict	count	sum
+f	162866	16472287170
+t	37134	3527612830
+
+
+query
+SELECT matched, count(*), sum(i)
+FROM (SELECT o.i, p.key IS NOT NULL AS matched FROM outside AS o LEFT JOIN (SELECT DISTINCT key, part FROM inside) AS p ON p.key = o.key AND p.part = o.part) AS joined
+GROUP BY matched ORDER BY matched
+----
+matched	count	sum
+f	162866	16472287170
+t	37134	3527612830
+
+
+# two keys, and a value that must differ: true when one of the values is another one
+query
+SELECT asked.verdict, count(*), count(*) FILTER (WHERE asked.verdict IS DISTINCT FROM counted.verdict) AS wrong
+FROM (SELECT o.i, o.value <> ANY (SELECT s.value FROM inside AS s WHERE s.key = o.key AND s.part = o.part) AS verdict FROM outside AS o) AS asked
+JOIN (SELECT o.i, CASE WHEN g.low <> o.value OR g.high <> o.value THEN true WHEN g.key IS NULL THEN false WHEN o.value IS NULL OR g.nulls > 0 THEN NULL ELSE false END AS verdict
+      FROM outside AS o
+      LEFT JOIN (SELECT key, part, min(value) AS low, max(value) AS high, count(*) FILTER (WHERE value IS NULL) AS nulls FROM inside WHERE key IS NOT NULL GROUP BY key, part) AS g
+        ON g.key = o.key AND g.part = o.part) AS counted
+USING (i) GROUP BY asked.verdict ORDER BY asked.verdict
+----
+verdict	count	wrong
+f	162866	0
+t	34277	0
+NULL	2857	0
+
+
+# one key, and a value that must be the only one of its key
+query
+SELECT asked.verdict, count(*), count(*) FILTER (WHERE asked.verdict IS DISTINCT FROM counted.verdict) AS wrong
+FROM (SELECT o.i, o.value = ALL (SELECT s.value FROM inside AS s WHERE s.key = o.key) AS verdict FROM outside AS o) AS asked
+JOIN (SELECT o.i, CASE WHEN g.key IS NULL THEN true WHEN g.low <> o.value OR g.high <> o.value THEN false WHEN o.value IS NULL OR g.nulls > 0 THEN NULL ELSE true END AS verdict
+      FROM outside AS o
+      LEFT JOIN (SELECT key, min(value) AS low, max(value) AS high, count(*) FILTER (WHERE value IS NULL) AS nulls FROM inside WHERE key IS NOT NULL GROUP BY key) AS g
+        ON g.key = o.key) AS counted
+USING (i) GROUP BY asked.verdict ORDER BY asked.verdict
+----
+verdict	count	wrong
+f	137118	0
+t	51456	0
+NULL	11426	0
+
+
+# one row in the subquery, and none
+query
+SELECT verdict, count(*) FROM (SELECT o.value IN (SELECT s.value FROM inside AS s WHERE s.key = o.key AND s.key = 7 AND s.value IS NULL) AS verdict FROM outside AS o) AS asked GROUP BY verdict ORDER BY verdict
+----
+verdict	count
+f	199995
+NULL	5
+
+
+query
+SELECT verdict, count(*) FROM (SELECT o.value IN (SELECT s.value FROM inside AS s WHERE s.key = o.key AND s.value > 100) AS verdict FROM outside AS o) AS asked GROUP BY verdict ORDER BY verdict
+----
+verdict	count
+f	200000
+
+
+# without rows in the subquery the answer is false, and nobody asks what the left side is
+query
+SELECT o.name::INTEGER IN (SELECT s.value FROM inside AS s WHERE s.key = o.key AND s.value > 100) AS verdict
+FROM (VALUES (7::BIGINT, 'not a number'), (8, 'nor this')) AS o(key, name)
+----
+verdict
+f
+f
+
+
+# the hash table is built anew in every round
+query
+WITH RECURSIVE rounds(n, yes, unknown) AS (
+  SELECT 0::BIGINT, 0::BIGINT, 0::BIGINT
+  UNION ALL
+  SELECT max(n) + 1, count(*) FILTER (WHERE verdict), count(*) FILTER (WHERE verdict IS NULL)
+  FROM (SELECT n, value IN (SELECT s.value FROM inside AS s WHERE s.key = todo.key AND s.part <> todo.n) AS verdict
+        FROM (SELECT rounds.n, o.key, o.value FROM rounds JOIN outside AS o ON o.part > rounds.n) AS todo) AS asked
+  HAVING max(n) < 3
+)
+SELECT n, yes, unknown FROM rounds ORDER BY n
+----
+n	yes	unknown
+0	0	0
+1	15283	15313
+2	10191	10217
+3	5088	5101
+
+
+# a row with a NULL matches nothing, so many of them under one key cost nothing: every pair of them was compared once
+statement ok
+CREATE TABLE mostly_null AS SELECT 1::BIGINT AS key, CASE WHEN i = 5 THEN i END AS value FROM range(1500000) s(i)
+
+
+statement ok
+SET statement_timeout = '60s'
+
+
+query
+SELECT o.key, o.value, o.value IN (SELECT s.value FROM mostly_null AS s WHERE s.key = o.key) AS verdict
+FROM (VALUES (1, 5), (1, 6), (1, NULL), (2, 5), (2, NULL)) AS o(key, value) ORDER BY o.key, o.value
+----
+key	value	verdict
+1	5	t
+1	6	NULL
+1	NULL	NULL
+2	5	f
+2	NULL	f

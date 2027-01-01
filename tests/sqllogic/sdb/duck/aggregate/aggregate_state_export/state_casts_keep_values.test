@@ -1,0 +1,182 @@
+# description: a state becomes a state over other types only where no value is lost, and UNION ALL takes the wider state whatever the order of its branches
+
+statement ok
+CREATE TABLE whole AS SELECT i::INTEGER AS i FROM (VALUES (1), (2)) t(i);
+
+statement ok
+CREATE TABLE fine AS SELECT d::DECIMAL(18,2) AS d, d::DOUBLE AS f FROM (VALUES (0.25), (1.45)) t(d);
+
+query
+SELECT finalize(combine_aggr(a)) AS total, finalize(combine_aggr(b)) AS mean, finalize(combine_aggr(c)) AS middle, finalize(combine_aggr(d)) AS near_middle, finalize(combine_aggr(e)) AS least FROM (
+  SELECT sum(i) EXPORT_STATE AS a, avg(i) EXPORT_STATE AS b, quantile_cont(i, 0.5) EXPORT_STATE AS c, approx_quantile(i, 0.5) EXPORT_STATE AS d, min(i) EXPORT_STATE AS e FROM whole
+  UNION ALL
+  SELECT sum(f) EXPORT_STATE, avg(f) EXPORT_STATE, quantile_cont(f, 0.5) EXPORT_STATE, approx_quantile(f, 0.5) EXPORT_STATE, min(f) EXPORT_STATE FROM fine) q;
+----
+total	mean	middle	near_middle	least
+4.7	1.175	1.225	1.225	0.25
+
+query
+SELECT finalize(combine_aggr(a)) AS total, finalize(combine_aggr(b)) AS mean, finalize(combine_aggr(c)) AS middle, finalize(combine_aggr(d)) AS near_middle, finalize(combine_aggr(e)) AS least FROM (
+  SELECT sum(f) EXPORT_STATE AS a, avg(f) EXPORT_STATE AS b, quantile_cont(f, 0.5) EXPORT_STATE AS c, approx_quantile(f, 0.5) EXPORT_STATE AS d, min(f) EXPORT_STATE AS e FROM fine
+  UNION ALL
+  SELECT sum(i) EXPORT_STATE, avg(i) EXPORT_STATE, quantile_cont(i, 0.5) EXPORT_STATE, approx_quantile(i, 0.5) EXPORT_STATE, min(i) EXPORT_STATE FROM whole) q;
+----
+total	mean	middle	near_middle	least
+4.7	1.175	1.225	1.225	0.25
+
+query
+SELECT finalize(combine_aggr(a)) AS sorted, finalize(combine_aggr(b)) AS most, finalize(combine_aggr(c)) AS total, finalize(combine_aggr(d)) AS trues FROM (
+  SELECT list(i ORDER BY i) EXPORT_STATE AS a, max(i) EXPORT_STATE AS b, sum(i ORDER BY i) EXPORT_STATE AS c, sum(i > 0) EXPORT_STATE AS d FROM whole
+  UNION ALL
+  SELECT list(d ORDER BY d) EXPORT_STATE, max(d) EXPORT_STATE, sum(d ORDER BY d) EXPORT_STATE, sum(3) EXPORT_STATE FROM fine) q;
+----
+sorted	most	total	trues
+{0.25,1.00,1.45,2.00}	2.00	4.70	8
+
+query
+SELECT
+  (SELECT finalize(combine_aggr(s)) FROM (SELECT arg_max('small', 0::INTEGER) EXPORT_STATE AS s UNION ALL SELECT arg_max('large', 0.4::DOUBLE) EXPORT_STATE) q) AS numbers,
+  (SELECT finalize(combine_aggr(s)) FROM (SELECT arg_max('small', 0.2::DECIMAL(4,1)) EXPORT_STATE AS s UNION ALL SELECT arg_max('large', 0.24::DECIMAL(18,2)) EXPORT_STATE) q) AS decimals,
+  (SELECT finalize(combine_aggr(s)) FROM (SELECT arg_max('small', DATE '2020-01-02') EXPORT_STATE AS s UNION ALL SELECT arg_max('large', TIMESTAMP '2020-01-02 12:00:00') EXPORT_STATE) q) AS days,
+  (SELECT finalize(combine_aggr(s)) FROM (SELECT arg_max('small', TIMESTAMP '2020-01-02 12:00:00') EXPORT_STATE AS s UNION ALL SELECT arg_max('large', TIMESTAMP_NS '2020-01-02 12:00:00.000000001') EXPORT_STATE) q) AS moments,
+  (SELECT finalize(combine_aggr(s)) FROM (SELECT arg_max('small', [1]::INTEGER[]) EXPORT_STATE AS s UNION ALL SELECT arg_max('large', [1.5]::DOUBLE[]) EXPORT_STATE) q) AS arrays;
+----
+numbers	decimals	days	moments	arrays
+large	large	large	large	large
+
+query
+SELECT
+  (SELECT finalize(combine_aggr(s)) FROM (SELECT arg_min('large', 0.4::DOUBLE) EXPORT_STATE AS s UNION ALL SELECT arg_min('small', 0::INTEGER) EXPORT_STATE) q) AS numbers,
+  (SELECT finalize(combine_aggr(s)) FROM (SELECT arg_min('large', 0.24::DECIMAL(18,2)) EXPORT_STATE AS s UNION ALL SELECT arg_min('small', 0.2::DECIMAL(4,1)) EXPORT_STATE) q) AS decimals,
+  (SELECT finalize(combine_aggr(s)) FROM (SELECT arg_min('large', TIMESTAMP '2020-01-02 12:00:00') EXPORT_STATE AS s UNION ALL SELECT arg_min('small', DATE '2020-01-02') EXPORT_STATE) q) AS days;
+----
+numbers	decimals	days
+small	small	small
+
+query
+SELECT finalize(combine_aggr(a)) AS most, finalize(combine_aggr(b)) AS best, finalize(combine_aggr(c)) AS sorted FROM (
+  SELECT max(i) EXPORT_STATE AS a, arg_max('whole', i) EXPORT_STATE AS b, list(i ORDER BY i) EXPORT_STATE AS c FROM (VALUES (70000)) t(i)
+  UNION ALL
+  SELECT max(d) EXPORT_STATE, arg_max('fine', d) EXPORT_STATE, list(d ORDER BY d) EXPORT_STATE FROM (VALUES (0.5::DECIMAL(4,1))) t(d)) q;
+----
+most	best	sorted
+70000.0	whole	{0.5,70000.0}
+
+query
+SELECT finalize(combine_aggr(a)) AS best, finalize(combine_aggr(b)) AS most FROM (
+  SELECT arg_max(1::INTEGER, 0.25::DOUBLE) EXPORT_STATE AS a, max(5::UINTEGER) EXPORT_STATE AS b
+  UNION ALL
+  SELECT arg_max(1.5::DOUBLE, 0::INTEGER) EXPORT_STATE, max(-1::INTEGER) EXPORT_STATE) q;
+----
+best	most
+1	5
+
+statement ok
+SET TimeZone = 'Asia/Tokyo';
+
+query
+SELECT finalize(combine_aggr(a)) AS earliest, finalize(combine_aggr(b)) AS latest FROM (
+  SELECT min(DATE '2020-01-02') EXPORT_STATE AS a, max(TIMESTAMP '2020-01-02 12:00:00') EXPORT_STATE AS b
+  UNION ALL
+  SELECT min(TIMESTAMPTZ '2020-01-01 16:00:00+00') EXPORT_STATE, max(TIMESTAMPTZ '2020-01-02 02:00:00+00') EXPORT_STATE) q;
+----
+earliest	latest
+2020-01-02 00:00:00+09	2020-01-02 12:00:00+09
+
+statement ok
+RESET TimeZone;
+
+query
+SELECT list_sort(finalize(combine_aggr(a))) AS texts, finalize(combine_aggr(b)) AS best, finalize(combine_aggr(c)) AS some_text, finalize(combine_aggr(d)) AS joined FROM (
+  SELECT list('b') EXPORT_STATE AS a, arg_max(1, 5) EXPORT_STATE AS b, any_value(NULL::VARCHAR) EXPORT_STATE AS c, string_agg(NULL::VARCHAR) EXPORT_STATE AS d
+  UNION ALL
+  SELECT list(7) EXPORT_STATE, arg_max('A' COLLATE nocase, 6) EXPORT_STATE, any_value('Y' COLLATE nocase) EXPORT_STATE, string_agg('Y' COLLATE nocase, ',') EXPORT_STATE) q;
+----
+texts	best	some_text	joined
+{7,b}	A	Y	Y
+
+query
+SELECT finalize(combine_aggr(a)) AS middle, finalize(combine_aggr(b)) AS sorted, list_sort(finalize(combine_aggr(c))) AS frequent FROM (
+  SELECT quantile_disc(i, 0.5) EXPORT_STATE AS a, list(i ORDER BY i) EXPORT_STATE AS b, approx_top_k(i, 9) EXPORT_STATE AS c FROM (VALUES (9), (10)) v(i)
+  UNION ALL
+  SELECT quantile_disc(t, 0.5) EXPORT_STATE, list(t ORDER BY t) EXPORT_STATE, approx_top_k(t, 9) EXPORT_STATE FROM (VALUES ('2'), ('a')) v(t)) q;
+----
+middle	sorted	frequent
+2	{10,2,9,a}	{10,2,9,a}
+
+query
+SELECT finalize(combine_aggr(a)) AS mean, finalize(combine_aggr(b)) AS every_value, finalize(combine_aggr(c)) AS best, finalize(combine_aggr(d)) AS spread, finalize(combine_aggr(e)) AS joined FROM (
+  SELECT avg(i) EXPORT_STATE AS a, list(i ORDER BY i DESC) EXPORT_STATE AS b, arg_max(i, i) EXPORT_STATE AS c, stddev_samp(i) EXPORT_STATE AS d, string_agg(i::VARCHAR, '-' ORDER BY i) EXPORT_STATE AS e FROM whole
+  UNION ALL
+  SELECT mean(v) EXPORT_STATE, array_agg(v ORDER BY v DESC) EXPORT_STATE, max_by(v, v) EXPORT_STATE, stddev(v) EXPORT_STATE, listagg(v::VARCHAR, '-' ORDER BY v) EXPORT_STATE FROM (VALUES (0), (5)) t(v)) q;
+----
+mean	every_value	best	spread	joined
+2	{5,2,1,0}	5	2.160246899469287	0-1-2-5
+
+query
+SELECT finalize(combine_aggr(a)) AS middle, finalize(combine_aggr(b)) AS near_middle FROM (
+  SELECT quantile_disc(i, 0.5) EXPORT_STATE AS a, approx_quantile(i, 0.5) EXPORT_STATE AS b FROM whole
+  UNION ALL
+  SELECT quantile_disc(v, [0.1, 0.9]) EXPORT_STATE, approx_quantile(v, 0.9) EXPORT_STATE FROM (VALUES (3), (4), (5)) t(v)) q;
+----
+middle	near_middle
+3	3
+
+statement error
+SELECT finalize(combine_aggr(s)) FROM (SELECT string_agg('a', ',') EXPORT_STATE AS s UNION ALL SELECT string_agg('b', ';') EXPORT_STATE) q;
+----
+db error: ERROR: cannot cast the state of string_agg(varchar, ';') to the state of string_agg(varchar, ',')
+
+
+statement error
+SELECT finalize(combine_aggr(s)) FROM (SELECT list(i ORDER BY i) EXPORT_STATE AS s FROM whole UNION ALL SELECT list(i ORDER BY i DESC NULLS FIRST) EXPORT_STATE FROM whole) q;
+----
+db error: ERROR: cannot cast the state of list(integer ORDER BY integer DESC NULLS FIRST) to the state of list(integer ORDER BY integer NULLS LAST)
+
+
+statement error
+SELECT finalize(combine_aggr(s)) FROM (SELECT list(i ORDER BY i) EXPORT_STATE AS s FROM whole UNION ALL SELECT list(i) EXPORT_STATE FROM whole) q;
+----
+db error: ERROR: cannot cast the state of list(integer) to the state of list(integer ORDER BY integer NULLS LAST)
+
+
+statement error
+SELECT finalize(combine_aggr(s)) FROM (SELECT max(i) EXPORT_STATE AS s FROM whole UNION ALL SELECT max(i::VARCHAR) EXPORT_STATE FROM whole) q;
+----
+db error: ERROR: cannot cast the state of max(varchar) to the state of max(integer)
+
+
+statement error
+SELECT finalize(combine_aggr(s)) FROM (SELECT list(i ORDER BY t) EXPORT_STATE AS s FROM (VALUES (1, 'a'), (2, 'B')) v(i, t) UNION ALL SELECT list(i ORDER BY t COLLATE nocase) EXPORT_STATE FROM (VALUES (3, 'a'), (4, 'B')) v(i, t)) q;
+----
+db error: ERROR: cannot cast the state of list(integer ORDER BY varchar COLLATE nocase NULLS LAST) to the state of list(integer ORDER BY varchar NULLS LAST)
+
+
+statement ok
+CREATE TABLE kept AS SELECT sum(i) EXPORT_STATE AS total, max(i) EXPORT_STATE AS most FROM whole;
+
+statement error
+INSERT INTO kept (total) SELECT sum(f) EXPORT_STATE FROM fine;
+----
+db error: ERROR: cannot cast the state of sum(double) to the state of sum(integer)
+
+
+statement error
+INSERT INTO kept (most) SELECT max(d) EXPORT_STATE FROM fine;
+----
+db error: ERROR: cannot cast the state of max(decimal(18, 2)) to the state of max(integer)
+
+
+statement ok
+INSERT INTO kept SELECT sum(b) EXPORT_STATE, max(b) EXPORT_STATE FROM (VALUES (3::BIGINT), (4)) t(b);
+
+query
+SELECT finalize(combine_aggr(total)) AS total, finalize(combine_aggr(most)) AS most FROM kept;
+----
+total	most
+10	4
+
+statement error
+INSERT INTO kept (most) SELECT max(3000000000) EXPORT_STATE;
+----
+db error: ERROR: Type INT64 with value 3000000000 can't be cast because the value is out of range for the destination type INT32 when casting from source column max(CAST(3000000000 AS BIGINT)) EXPORT_STATE

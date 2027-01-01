@@ -20,16 +20,22 @@
 
 #include <gtest/gtest.h>
 
-#include <cstdlib>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/utils/command.hpp>
+#include <algorithm>
 #include <memory>
+#include <span>
+#include <string_view>
 
-#include "app/embedded.hpp"
-#include "catalog/test_source.hpp"
-#include "engine_context.hpp"
-#include "gtest_command.hpp"
-#include "test_functions.hpp"
+#include "server/app/command_registry.hpp"
+#include "server/app/embedded.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/parser/info/transaction.hpp"
+#include "server/session/connection.hpp"
+#include "tests/gtest_command.hpp"
+#include "tests/iresearch/tests_config.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/server/engine_context.hpp"
+#include "tests/server/remote/test_source.hpp"
+#include "tests/server/test_functions.hpp"
 
 namespace sdb::test {
 namespace {
@@ -37,20 +43,19 @@ namespace {
 constinit duckdb::Connection* gEngineConnection = nullptr;
 
 int RunTests(int argc, char** argv) {
-  auto args = CommandArgv(argc, argv, "test");
-  int count = static_cast<int>(args.size()) - 1;
-  ::testing::InitGoogleTest(&count, args.data());
-  if (!SelectTests([](std::string_view file) {
-        return file.find("tests/server/") != std::string_view::npos;
-      })) {
-    return EXIT_FAILURE;
+  const auto mine = [](std::string_view file) {
+    return file.find("tests/server/") != std::string_view::npos;
+  };
+  if (std::ranges::contains(std::span{argv, static_cast<size_t>(argc)},
+                            std::string_view{"--gtest_list_tests"})) {
+    return RunGoogleTests(argc, argv, mine);
   }
   catalog::test::AddTestSource();
   AddTestFunctions();
   app::StartEmbedded(true);
   auto connection = std::make_unique<duckdb::Connection>();
   gEngineConnection = connection.get();
-  const int rc = RUN_ALL_TESTS();
+  const int rc = TestEnv::Run(argc, argv, "test", IRS_TEST_RESOURCE_DIR, mine);
   gEngineConnection = nullptr;
   connection.reset();
   app::StopEmbedded();
@@ -61,6 +66,13 @@ SDB_COMMAND kTest{"test", &RunTests};
 
 }  // namespace
 
-duckdb::ClientContext& EngineContext() { return *gEngineConnection->context; }
+ConnectionContext& EngineContext() { return *gEngineConnection->context; }
+
+void BeginStatement(ConnectionContext& context) {
+  context.RunTransaction(duckdb::TransactionInfo{
+    .type = duckdb::TransactionType::BEGIN_TRANSACTION,
+  });
+  context.Transaction().BeginStatement();
+}
 
 }  // namespace sdb::test

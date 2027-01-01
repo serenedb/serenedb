@@ -1,0 +1,156 @@
+[
+    {
+        "name": "allocator_background_threads",
+        "description": "Whether to enable the allocator background threads.",
+        "type": "BOOLEAN",
+        "default_scope": "global",
+        "default_value": "false",
+        "on_callbacks": [
+            "set"
+        ]
+    },
+    {
+        "name": "allocator_flush_threshold",
+        "description": "Peak allocation threshold at which to flush the allocator after completing a task.",
+        "type": "VARCHAR",
+        "reads_as": "idx_t",
+        "default_scope": "global",
+        "default_value": "134217728B"
+    },
+    {
+        "name": "async_threads",
+        "description": "The number of async tasks, such as I/O, a query runs at once. -1 = automatic, four times the number of CPU cores, at most 256; 0 runs the I/O on the threads that run the query.",
+        "type": "BIGINT",
+        "default_scope": "local",
+        "default_value": "-1",
+        "on_callbacks": [
+            "set"
+        ]
+    },
+    {
+        "name": "cache_local_files",
+        "description": "Whether the external file cache also caches local files. Remote files are always cached.",
+        "type": "BOOLEAN",
+        "scope": "global",
+        "default_value": "false"
+    },
+    {
+        "name": "enable_external_access",
+        "description": "Allow the database to access external state, e.g. through loading/installing modules, COPY TO/FROM, CSV readers, pandas replacement scans, etc.",
+        "type": "BOOLEAN",
+        "scope": "global",
+        "default_value": "true",
+        "on_callbacks": [
+            "set"
+        ]
+    },
+    {
+        "name": "enable_external_file_cache",
+        "description": "Allow the database to cache external files like Parquet in memory.",
+        "type": "BOOLEAN",
+        "scope": "global",
+        "default_value": "true",
+        "on_callbacks": [
+            "set"
+        ]
+    },
+    {
+        "name": "external_file_cache_local_max_block_size",
+        "description": "Size in bytes of the pieces a long read of a local file the external file cache caches (cache_local_files) is split into, which are fetched in parallel.",
+        "type": "UBIGINT",
+        "default_scope": "global",
+        "default_value": "4194304",
+        "check": "CheckBlockSize"
+    },
+    {
+        "name": "external_file_cache_remote_max_block_size",
+        "description": "Size in bytes of the pieces a long read of a remote file (e.g. HTTP/S3) is split into, which are fetched in parallel.",
+        "type": "UBIGINT",
+        "default_scope": "global",
+        "default_value": "4194304",
+        "check": "CheckBlockSize"
+    },
+    {
+        "name": "external_file_cache_remote_min_block_size",
+        "description": "Size in bytes of the blocks the external file cache keeps of the files it starts caching (32KB to 256KB): reads are rounded out to aligned blocks of this size, so tiny reads do not each cost a request.",
+        "type": "UBIGINT",
+        "default_scope": "global",
+        "default_value": "131072",
+        "on_callbacks": [
+            "set"
+        ]
+    },
+    {
+        "name": "external_file_cache_spill",
+        "description": "Whether evicted external file cache blocks of remote files keep a copy in the temporary directory, up to external_file_cache_spill_size, so that they are re-read from there rather than re-fetched from the source.",
+        "type": "BOOLEAN",
+        "scope": "global",
+        "default_value": "true"
+    },
+    {
+        "name": "external_threads",
+        "description": "The number of external threads that work on the database's tasks.",
+        "type": "UBIGINT",
+        "scope": "global",
+        "default_value": "0",
+        "on_callbacks": [
+            "set"
+        ],
+        "context": "internal"
+    },
+    {
+        "name": "force_compression",
+        "description": "Forces the usage of a specific compression method.",
+        "type": "ENUM<CompressionType>",
+        "scope": "global",
+        "default_value": "auto",
+        "on_callbacks": [
+            "set"
+        ]
+    },
+    {
+        "name": "fsync_mode",
+        "description": "How to synchronize database file changes to stable storage (STANDARD, NONE or FULL). NONE may cause database corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.",
+        "type": "ENUM<FileSyncMode>",
+        "scope": "global",
+        "default_value": "STANDARD"
+    },
+    {
+        "name": "pin_threads",
+        "description": "Whether to pin threads to cores. Linux only, and the default is AUTO. AUTO means the setting is on when there are more than 64 cores.",
+        "type": "ENUM<ThreadPinMode>",
+        "scope": "global",
+        "default_value": "auto"
+    },
+    {
+        "name": "storage_block_prefetch",
+        "description": "Configures the scenario in which to use storage block prefetching.",
+        "type": "ENUM<StorageBlockPrefetch>",
+        "scope": "global",
+        "default_value": "REMOTE_ONLY"
+    },
+    {
+        "name": "validate_external_file_cache",
+        "description": "The cache validation mode. VALIDATE_ALL is the default, it validates all cache entries., VALIDATE_REMOTE only validates remote cache entries. NO_VALIDATION disables cache validation.",
+        "type": "ENUM<CacheValidationMode>",
+        "default_scope": "global",
+        "default_value": "VALIDATE_ALL"
+    },
+    {
+        "name": "variant_minimum_shredding_size",
+        "description": "Minimum size of a row group to have VARIANT shredding enabled. Set to -1 to disable shredding entirely. Defaults to 1/4th of the row group size.",
+        "type": "BIGINT",
+        "scope": "global",
+        "default_value": "30000"
+    },
+    {
+        "name": "warnings_as_errors",
+        "description": "Makes a statement fail when it logs a warning; the server's own warnings are only recorded.",
+        "type": "BOOLEAN",
+        "scope": "global",
+        "default_value": "false",
+        "on_callbacks": [
+            "set"
+        ]
+    }
+]

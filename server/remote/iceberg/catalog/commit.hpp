@@ -1,0 +1,59 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/functional/function_ref.h>
+
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "iresearch/runtime/client_context.hpp"
+#include "server/remote/iceberg/catalog/change.hpp"
+#include "server/remote/iceberg/catalog/rest.hpp"
+#include "server/remote/iceberg/catalog/table.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/source.hpp"
+
+namespace sdb::remote {
+
+bool CommitsMany(const IcebergRest& rest);
+IcebergOutcome CommitTables(
+  catalog::RemoteCall& call, IcebergRest& rest,
+  std::span<IcebergChange* const> changes,
+  absl::FunctionRef<std::unique_ptr<IcebergTable>(const catalog::RemotePath&)>
+    load);
+void WriteFirstSnapshot(
+  duckdb::ClientContext& context,
+  const std::shared_ptr<duckdb::IcebergTableMetadata>& metadata,
+  std::vector<duckdb::IcebergManifestEntry> files,
+  std::vector<std::string>& written);
+
+void RemoveFiles(
+  duckdb::ClientContext& context, std::string_view what,
+  absl::FunctionRef<void(std::vector<std::string>&)> collect) noexcept;
+void RemoveFilesOf(duckdb::ClientContext& context,
+                   const IcebergChange& change) noexcept;
+
+}  // namespace sdb::remote

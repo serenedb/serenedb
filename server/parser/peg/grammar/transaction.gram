@@ -1,0 +1,28 @@
+TransactionStatement <- BeginTransaction / RollbackTransaction / CommitTransaction
+
+BeginTransaction <- StartOrBegin Transaction? TransactionModes?
+RollbackTransaction <- AbortOrRollback Transaction? ChainClause?
+CommitTransaction <- CommitOrEnd Transaction? ChainClause?
+
+StartOrBegin <- 'START' / 'BEGIN'
+Transaction <- 'WORK' / 'TRANSACTION'
+TransactionModes <- TransactionMode NextTransactionMode*
+NextTransactionMode <- ','? TransactionMode
+TransactionMode <- IsolationLevelClause / ReadOrWrite / DeferrableClause
+ReadOrWrite <- 'READ' ReadOnlyOrReadWrite
+ReadOnlyOrReadWrite <- ReadOnly / ReadWrite
+ReadOnly <- 'ONLY'
+ReadWrite <- 'WRITE'
+IsolationLevelClause <- 'ISOLATION' 'LEVEL' IsolationLevel
+IsolationLevel <- ReadCommitted / ReadUncommitted / RepeatableRead / Serializable
+ReadCommitted <- 'READ' 'COMMITTED'
+ReadUncommitted <- 'READ' 'UNCOMMITTED'
+RepeatableRead <- 'REPEATABLE' 'READ'
+Serializable <- 'SERIALIZABLE'
+AbortOrRollback <- 'ABORT' / 'ROLLBACK'
+CommitOrEnd <- 'COMMIT' / 'END'
+ChainClause <- 'AND' NoChain? 'CHAIN'
+NoChain <- 'NO'
+DeferrableClause <- NotDeferrable / Deferrable
+Deferrable <- 'DEFERRABLE'
+NotDeferrable <- 'NOT' 'DEFERRABLE'

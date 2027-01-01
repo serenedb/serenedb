@@ -396,3 +396,35 @@ select json_list_value::varchar = string_value, json_list_value = string_value::
 from cte1, cte2
 ----
 t	t
+
+# a list of JSON becomes valid JSON, with null for a NULL, and keeps its form as text
+skipif duckdb
+query
+SELECT ['1'::JSON, NULL]::JSON, ['1'::JSON, NULL]::VARCHAR, json_array_length(x::JSON)
+FROM (VALUES (['1'::JSON, NULL])) t(x);
+----
+[1,null]	[1, NULL]	2
+
+skipif duckdb
+query
+SELECT [NULL::JSON]::JSON, []::JSON[]::JSON, NULL::JSON[]::JSON;
+----
+[null]	[]	NULL
+
+skipif duckdb
+query
+SELECT ['"a"'::JSON, NULL, '{"k":[1,2]}'::JSON]::JSON, json_array_length(json_extract('{"a":1}', ['$.a', '$.b']));
+----
+["a",null,{"k":[1,2]}]	2
+
+statement ok
+CREATE TABLE jnc_stored (j JSON);
+
+statement ok
+INSERT INTO jnc_stored SELECT ['1'::JSON, NULL];
+
+skipif duckdb
+query
+SELECT j, json_valid(j::VARCHAR), j -> 1 FROM jnc_stored;
+----
+[1,null]	t	null

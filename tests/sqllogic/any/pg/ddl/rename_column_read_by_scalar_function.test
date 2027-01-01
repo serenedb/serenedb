@@ -1,0 +1,65 @@
+statement ok
+CREATE TABLE rcsf (id int, x int, unread int);
+
+
+statement ok
+INSERT INTO rcsf VALUES (1, 10, 0), (2, 20, 0);
+
+
+statement ok
+CREATE FUNCTION rcsf_top() RETURNS int LANGUAGE sql RETURN (SELECT max(x) FROM rcsf);
+
+
+statement ok
+CREATE FUNCTION rcsf_of(id int) RETURNS int LANGUAGE sql RETURN (SELECT rcsf.x FROM rcsf WHERE rcsf.id = rcsf_of.id);
+
+
+statement ok
+CREATE VIEW rcsf_view AS SELECT rcsf_top() AS top, rcsf_of(1) AS one;
+
+
+statement ok
+ALTER TABLE rcsf RENAME COLUMN x TO amount;
+
+
+query
+SELECT rcsf_top() AS top, rcsf_of(2) AS two;
+----
+top	two
+20	20
+
+
+query
+SELECT top, one FROM rcsf_view;
+----
+top	one
+20	10
+
+
+statement error cannot drop column amount of table rcsf because other objects depend on it
+ALTER TABLE rcsf DROP COLUMN amount;
+
+
+statement ok
+ALTER TABLE rcsf DROP COLUMN unread;
+
+
+query
+SELECT rcsf_top() AS top;
+----
+top
+20
+
+
+statement ok
+ALTER TABLE rcsf DROP COLUMN amount CASCADE;
+
+
+statement error
+SELECT rcsf_top();
+----
+<REGEX>:.*function "?rcsf_top"?(\(\))? does not exist.*
+
+
+statement ok
+DROP TABLE rcsf;

@@ -13,7 +13,6 @@ SELECT '12ä34'::BIGNUM
 statement error
 SELECT '€'::BIGNUM
 
-# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
 query
 SELECT '12345'::BIGNUM::TEXT
 ----

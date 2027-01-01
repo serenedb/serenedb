@@ -1,0 +1,76 @@
+target_sources(iresearch PRIVATE cast/vector_operations.cpp name/lookup.cpp)
+
+sdb_unity_sources(
+    iresearch
+    types_cast
+    cast/array.cpp
+    cast/bignum.cpp
+    cast/bit.cpp
+    cast/blob.cpp
+    cast/combine_types.cpp
+    cast/decimal.cpp
+    cast/default.cpp
+    cast/enum.cpp
+    cast/fidelity.cpp
+    cast/function_set.cpp
+    cast/geo.cpp
+    cast/list.cpp
+    cast/map.cpp
+    cast/nested_to_varchar.cpp
+    cast/numeric.cpp
+    cast/pointer.cpp
+    cast/rules.cpp
+    cast/statistics.cpp
+    cast/string.cpp
+    cast/struct.cpp
+    cast/time.cpp
+    cast/type.cpp
+    cast/union.cpp
+    cast/union_from_struct.cpp
+    cast/uuid.cpp
+    cast/variant/from_variant.cpp
+    cast/variant/to_json.cpp
+    cast/variant/to_variant.cpp
+    cast/vector_helpers.cpp
+)
+
+sdb_unity_sources(
+    iresearch
+    types_operator
+    operator/add.cpp
+    operator/cast.cpp
+    operator/convert_to_string.cpp
+    operator/date_trunc_table.cpp
+    operator/multiply.cpp
+    operator/string_cast.cpp
+    operator/subtract.cpp
+)
+
+sdb_unity_sources(
+    iresearch
+    types_statistics
+    statistics/array.cpp
+    statistics/base.cpp
+    statistics/distinct.cpp
+    statistics/geometry.cpp
+    statistics/hyperloglog.cpp
+    statistics/list.cpp
+    statistics/numeric.cpp
+    statistics/string.cpp
+    statistics/struct.cpp
+    statistics/variant.cpp
+)
+
+sdb_unity_sources(
+    iresearch
+    types_variant
+    variant/column_shredding.cpp
+    variant/comparison.cpp
+    variant/extract.cpp
+    variant/iterator.cpp
+    variant/normalize.cpp
+    variant/shredding.cpp
+    variant/shredding_stats.cpp
+    variant/unshredding.cpp
+    variant/utils.cpp
+)

@@ -1,0 +1,147 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/function/search/minhash.hpp"
+
+#include <absl/base/internal/endian.h>
+#include <absl/hash/stable_hash.h>
+
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/function/search/minhash_utils.hpp"
+#include "server/function/set.hpp"
+#include "server/planner/expression/function.hpp"
+
+namespace sdb::connector {
+namespace {
+
+struct MinHashBindData final : public duckdb::FunctionData {
+  uint32_t num_hashes = 1;
+
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<MinHashBindData>(*this);
+  }
+  bool Equals(const duckdb::FunctionData& other) const final {
+    return num_hashes ==
+           irs::utils::downCast<MinHashBindData>(other).num_hashes;
+  }
+};
+
+struct MinHashLocalState final : public duckdb::FunctionLocalState {
+  explicit MinHashLocalState(uint32_t num_hashes) : sketch{num_hashes} {}
+
+  irs::MinHash sketch;
+};
+
+std::unique_ptr<duckdb::FunctionData> MinHashBind(
+  duckdb::BindScalarFunctionInput& input) {
+  const auto num_hashes =
+    duckdb::IntegerValue::Get(input.GetNonNullConstant(1));
+  if (num_hashes < 1) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("minhash: num_hashes must be >= 1, got ", num_hashes));
+  }
+  auto bind = std::make_unique<MinHashBindData>();
+  bind->num_hashes = static_cast<uint32_t>(num_hashes);
+  return bind;
+}
+
+std::unique_ptr<duckdb::FunctionLocalState> InitMinHashLocalState(
+  duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
+  duckdb::FunctionData* bind_data) {
+  return std::make_unique<MinHashLocalState>(
+    irs::utils::downCast<MinHashBindData>(*bind_data).num_hashes);
+}
+
+void MinHashFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                     duckdb::Vector& result) {
+  const auto count = args.size();
+  auto& sketch = irs::utils::downCast<MinHashLocalState>(
+                   *duckdb::ExecuteFunctionState::GetFunctionState(state))
+                   .sketch;
+
+  auto lists = args.data[0].Values<duckdb::VectorListType<duckdb::string_t>>();
+
+  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+  duckdb::ListVector::SetListSize(result, 0);
+  auto out_entries =
+    duckdb::FlatVector::Writer<duckdb::list_entry_t>(result, count);
+  auto& signatures = duckdb::ListVector::GetChildMutable(result);
+  duckdb::idx_t offset = 0;
+
+  for (duckdb::idx_t row = 0; row < count; ++row) {
+    auto list = lists[row];
+    if (!list.IsValid()) {
+      out_entries.WriteNull({offset, 0});
+      continue;
+    }
+    sketch.Clear();
+    for (auto element : list.GetChildValues()) {
+      if (!element.IsValid()) {
+        continue;
+      }
+      const auto& token = element.GetValue();
+      sketch.Insert(absl::StableHash(token));
+    }
+    const auto row_offset = offset;
+    const auto signature = sketch.Signature();
+    duckdb::ListVector::SetListSize(result, offset);
+    duckdb::ListVector::Reserve(result, offset + signature.size());
+    auto* data =
+      duckdb::FlatVector::GetDataMutable<duckdb::string_t>(signatures);
+    for (const auto hash : signature) {
+      const auto value = absl::little_endian::FromHost(hash);
+      data[offset++] = duckdb::StringVector::AddStringOrBlob(
+        signatures, reinterpret_cast<const char*>(&value), sizeof value);
+    }
+    out_entries.WriteValue({row_offset, offset - row_offset});
+  }
+  duckdb::ListVector::SetListSize(result, offset);
+}
+
+}  // namespace
+
+void RegisterMinHash(duckdb::BuiltinFunctions& loader) {
+  duckdb::ScalarFunctionSet set{"minhash"};
+  for (const auto& element :
+       {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BLOB}) {
+    duckdb::ScalarFunction f{
+      {duckdb::LogicalType::LIST(element), duckdb::LogicalType::INTEGER},
+      duckdb::LogicalType::LIST(duckdb::LogicalType::BLOB),
+      MinHashFunction,
+      MinHashBind,
+      nullptr,
+      InitMinHashLocalState,
+    };
+    f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
+    set.AddFunction(std::move(f));
+  }
+  loader.AddFunction(std::move(set));
+}
+
+}  // namespace sdb::connector

@@ -28,8 +28,8 @@
 #include "iresearch/search/queries/phrase_state.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/queries/term_state.hpp"
-#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 namespace {
@@ -99,7 +99,7 @@ class PostingHeads final : public PreparedStateVisitor {
 
   void Add(const TermReader* reader, const PostingMeta& meta,
            const PostingPositions* positions) {
-    if (reader == nullptr) {
+    if (!reader) {
       return;
     }
     const auto handles = reader->Handles();

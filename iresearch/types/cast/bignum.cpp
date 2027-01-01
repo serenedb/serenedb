@@ -1,0 +1,183 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/types/bignum.hpp"
+
+#include <absl/numeric/int128.h>
+
+#include <array>
+#include <bit>
+#include <cmath>
+#include <span>
+
+#include "iresearch/types/bignum_t.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/logical_type_axis.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+
+namespace duckdb {
+
+// Varchar to Bignum
+template<>
+bool TryCastToBignum::Operation(string_t input_value, bignum_t& result_value,
+                                Vector& result, CastParameters& parameters) {
+  string_t encoded;
+  if (!Bignum::TryVarcharToBignum(input_value, result, encoded)) {
+    return false;
+  }
+  result_value = bignum_t(encoded);
+  return true;
+}
+
+template<typename T>
+static bool DoubleToBignum(T double_value, bignum_t& result_value,
+                           Vector& result) {
+  // Check if we can cast it
+  if (!std::isfinite(double_value)) {
+    // We can't cast inf -inf nan
+    return false;
+  }
+  double_value = std::nearbyint(double_value);
+  const double magnitude = std::abs(double_value);
+  const auto make = [&](std::span<const uint64_t> lowest_first) {
+    result_value = bignum_t(Bignum::MakeBlob(
+      lowest_first, double_value < 0,
+      [&](idx_t size) { return StringVector::EmptyString(result, size); }));
+    return true;
+  };
+  if (magnitude < 0x1p64) {
+    const auto word = static_cast<uint64_t>(magnitude);
+    return make(std::span(&word, 1));
+  }
+  constexpr uint64_t kLeadingBit = uint64_t{1} << 52;
+  const auto bits = std::bit_cast<uint64_t>(magnitude);
+  const auto shift = (bits >> 52) - 1075;
+  const auto digits = absl::uint128((bits & (kLeadingBit - 1)) | kLeadingBit)
+                      << (shift % 64);
+  const auto upper = absl::Uint128High64(digits);
+  std::array<uint64_t, 17> words{};
+  words[shift / 64] = absl::Uint128Low64(digits);
+  words[shift / 64 + 1] = upper;
+  return make(std::span(words).first(shift / 64 + (upper != 0 ? 2 : 1)));
+}
+
+template<>
+bool TryCastToBignum::Operation(double double_value, bignum_t& result_value,
+                                Vector& result, CastParameters& parameters) {
+  return DoubleToBignum(double_value, result_value, result);
+}
+
+template<>
+bool TryCastToBignum::Operation(float double_value, bignum_t& result_value,
+                                Vector& result, CastParameters& parameters) {
+  return DoubleToBignum(double_value, result_value, result);
+}
+
+namespace {
+
+struct IntCastToBignum {
+  template<typename SRC>
+  static bignum_t Operation(SRC input, StringHeap& heap) {
+    const bool is_negative = input < SRC(0);
+    const auto allocate = [&](idx_t size) { return heap.EmptyString(size); };
+    if constexpr (Int128<SRC>) {
+      const auto value = input.ToUint128();
+      const auto magnitude = is_negative ? -value : value;
+      const uint64_t words[] = {absl::Uint128Low64(magnitude),
+                                absl::Uint128High64(magnitude)};
+      return bignum_t(Bignum::MakeBlob(
+        std::span(words).first(words[1] != 0 ? 2 : 1), is_negative, allocate));
+    } else {
+      const auto value = static_cast<uint64_t>(input);
+      const auto magnitude = is_negative ? -value : value;
+      return bignum_t(
+        Bignum::MakeBlob(std::span(&magnitude, 1), is_negative, allocate));
+    }
+  }
+};
+
+bool DecimalToBignum(Vector& source, Vector& result, idx_t count,
+                     CastParameters& parameters) {
+  Vector rounded(LogicalType::HUGEINT, count);
+  VectorOperations::DefaultCast(source, rounded, count);
+  return VectorCastHelpers::StringCast<hugeint_t, IntCastToBignum, bignum_t>(
+    rounded, result, count, parameters);
+}
+
+struct BignumToDecimalCast {
+  template<typename SRC, typename DST>
+  static bool Operation(const SRC& input, DST& result,
+                        CastParameters& parameters, uint8_t width,
+                        uint8_t scale) {
+    hugeint_t value;
+    if (Bignum::BignumToInt(input, value)) {
+      return TryCastToDecimal::Operation(value, result, parameters, width,
+                                         scale);
+    }
+    HandleCastError::AssignError(
+      absl::StrCat("Could not cast value ", Bignum::BignumToVarchar(input),
+                   " to DECIMAL(", width, ",", scale, ")"),
+      parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
+    return false;
+  }
+};
+
+}  // namespace
+
+BoundCastInfo Bignum::NumericToBignumCastSwitch(const LogicalType& source) {
+  return irs::ResolveOr<LogicalNumericTypes>(
+    source.id(),
+    []<typename T> {
+      if constexpr (std::is_floating_point_v<T>) {
+        return BoundCastInfo(
+          &VectorCastHelpers::TryCastStringLoop<T, bignum_t, TryCastToBignum>);
+      } else {
+        return BoundCastInfo(
+          &VectorCastHelpers::StringCast<T, IntCastToBignum, bignum_t>);
+      }
+    },
+    [&] {
+      return source.id() == LogicalTypeId::DECIMAL
+               ? BoundCastInfo(&DecimalToBignum)
+               : BoundCastInfo(&DefaultCasts::TryVectorNullCast);
+    });
+}
+
+BoundCastInfo DefaultCasts::BignumCastSwitch(BindCastInput& input,
+                                             const LogicalType& source,
+                                             const LogicalType& target) {
+  D_ASSERT(source.id() == LogicalTypeId::BIGNUM);
+  return irs::ResolveOr<LogicalNumericTypes>(
+    target.id(),
+    []<typename T> {
+      using Convert = std::conditional_t<std::is_floating_point_v<T>,
+                                         BignumToFloatingCast, BignumToIntCast>;
+      return BoundCastInfo(
+        &VectorCastHelpers::TryCastLoop<bignum_t, T, Convert>);
+    },
+    [&] {
+      switch (target.id()) {
+        case LogicalTypeId::VARCHAR:
+          return BoundCastInfo(
+            &VectorCastHelpers::StringCast<bignum_t, BignumCastToVarchar>);
+        case LogicalTypeId::DECIMAL:
+          return BoundCastInfo(
+            &VectorCastHelpers::ToDecimalCast<bignum_t, BignumToDecimalCast>);
+        default:
+          return BoundCastInfo(&TryVectorNullCast);
+      }
+    });
+}
+
+}  // namespace duckdb

@@ -1,0 +1,63 @@
+control substitution on
+
+
+# A DATE, a TIME and a TIMESTAMP are Gregorian whatever Calendar is, so converting a TIMESTAMPTZ to one of them and back keeps its value.
+statement ok
+SET TimeZone = 'Asia/Tokyo';
+
+
+statement ok
+CREATE TABLE icd_t AS SELECT ts::TIMESTAMPTZ AS ts FROM (VALUES ('2024-02-29 12:00:00+00'), ('1912-07-30 20:30:00+00'), ('0645-06-30 00:00:00+00')) v(ts);
+
+
+foreach calendar gregorian japanese buddhist coptic hebrew islamic roc
+
+
+statement ok
+SET Calendar = '${calendar}';
+
+
+query
+SELECT ts::DATE AS day, ts::TIMESTAMP AS local, ts::TIME AS time_of_day, ts AT TIME ZONE 'UTC' AS utc, timezone('Asia/Tokyo', ts::TIMESTAMP) = ts AS back, ts::TIMESTAMP::TIMESTAMPTZ = ts AS cast_back FROM icd_t ORDER BY day;
+----
+day	local	time_of_day	utc	back	cast_back
+0645-06-30	0645-06-30 09:18:59	09:18:59	0645-06-30 00:00:00	t	t
+1912-07-31	1912-07-31 05:30:00	05:30:00	1912-07-30 20:30:00	t	t
+2024-02-29	2024-02-29 21:00:00	21:00:00	2024-02-29 12:00:00	t	t
+
+
+query
+SELECT count(*) FROM icd_t WHERE ts::DATE = DATE '2024-02-29' AND ts > DATE '2024-02-29' AND ts < TIMESTAMP '2024-03-01 00:00:00';
+----
+count
+1
+
+
+query
+SELECT current_date = (now() AT TIME ZONE 'Asia/Tokyo')::DATE AS same_day, current_date BETWEEN DATE '2026-01-01' AND DATE '2100-01-01' AS this_century, localtimestamp::DATE = current_date AS local_day, current_time::TIME = localtime AS same_time;
+----
+same_day	this_century	local_day	same_time
+t	t	t	t
+
+
+# to_timestamp reads and to_char writes Gregorian dates
+query
+SELECT to_timestamp('2024-02-29 21:00', 'YYYY-MM-DD HH24:MI') = min(ts) AS read, to_char(min(ts), 'YYYY-MM-DD HH24:MI') AS written FROM icd_t WHERE ts > DATE '2000-01-01';
+----
+read	written
+t	2024-02-29 21:00
+
+
+endloop
+
+
+statement ok
+RESET Calendar;
+
+
+statement ok
+RESET TimeZone;
+
+
+statement ok
+DROP TABLE icd_t;

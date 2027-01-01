@@ -1,0 +1,53 @@
+# A scan that the file cache can serve opens the file only to check that it's unchanged.
+
+control substitution on
+
+
+statement ok
+COPY (SELECT i AS v, i % 7 AS w FROM range(300000) r(i)) TO '${__TEST_DIR__}/cached_scan.parquet' (FORMAT parquet, ROW_GROUP_SIZE 50000);
+
+
+statement ok
+SET GLOBAL cache_local_files = true;
+
+
+query
+SELECT sum(v) AS total FROM read_parquet('${__TEST_DIR__}/cached_scan.parquet');
+----
+total
+44999850000
+
+
+statement ok
+CALL enable_logging('FileSystem', storage='memory', level='trace');
+
+
+foreach validate false true
+
+query
+SELECT sum(v) AS total FROM read_parquet([{'filename': '${__TEST_DIR__}/cached_scan.parquet', 'validate_external_file_cache': ${validate}}]);
+----
+total
+44999850000
+
+
+query
+SELECT (count(*) > 0) = ${validate} AS opened_to_validate FROM sdb_logs_parsed('FileSystem') WHERE op = 'OPEN' AND path LIKE '%cached_scan.parquet';
+----
+opened_to_validate
+t
+
+
+statement ok
+CALL truncate_sdb_logs();
+
+
+endloop
+
+
+statement ok
+CALL disable_logging();
+
+
+statement ok
+RESET GLOBAL cache_local_files;

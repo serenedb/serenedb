@@ -1,0 +1,166 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/formats/values/input_error.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
+#include <string>
+
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/pg_catalog/functions/regproc.hpp"
+#include "server/catalog/session.hpp"
+#include "server/catalog/system/session.hpp"
+#include "server/catalog/types/builtin.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "server/formats/csv/fields.hpp"
+#include "server/formats/values/deserialize.hpp"
+#include "server/function/types/bytea.hpp"
+#include "server/session/connection_context.hpp"
+
+namespace irs::pg {
+namespace {
+
+std::exception_ptr DecimalOverflow(const duckdb::LogicalType& type) {
+  const auto width = duckdb::DecimalType::GetWidth(type);
+  const auto scale = duckdb::DecimalType::GetScale(type);
+  const auto digits = width - scale;
+  return irs::MakeSqlError(SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    ERR_MSG("numeric field overflow"),
+    ERR_DETAIL("A field with precision ", width, ", scale ", scale,
+               " must round to an absolute value less than ",
+               digits != 0 ? absl::StrCat("10^", digits) : "1", ".")));
+}
+
+std::string_view DateTimeTypeName(duckdb::LogicalTypeId type) {
+  switch (type) {
+    case duckdb::LogicalTypeId::DATE:
+      return "date";
+    case duckdb::LogicalTypeId::TIMESTAMP:
+    case duckdb::LogicalTypeId::TIMESTAMP_SEC:
+    case duckdb::LogicalTypeId::TIMESTAMP_MS:
+    case duckdb::LogicalTypeId::TIMESTAMP_NS:
+      return "timestamp";
+    case duckdb::LogicalTypeId::TIMESTAMP_TZ:
+      return "timestamp with time zone";
+    case duckdb::LogicalTypeId::TIME:
+      return "time";
+    case duckdb::LogicalTypeId::TIME_TZ:
+      return "time with time zone";
+    case duckdb::LogicalTypeId::INTERVAL:
+      return "interval";
+    default:
+      return {};
+  }
+}
+
+}  // namespace
+
+SqlErrorData InvalidSyntax(std::string_view type, std::string_view text,
+                           int errcode) {
+  return SQL_ERROR_DATA(
+    ERR_CODE(errcode),
+    ERR_MSG("invalid input syntax for type ", type, ": \"", text, "\""));
+}
+
+SqlErrorData OutOfRange(std::string_view type, std::string_view text) {
+  return SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    ERR_MSG("value \"", text, "\" is out of range for type ", type));
+}
+
+std::exception_ptr InvalidUtf8Error(std::string_view field) {
+  return irs::MakeSqlError(
+    SQL_ERROR_DATA(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                   ERR_MSG(duckdb::CopyInvalidUtf8(field))));
+}
+
+std::string TypeName(duckdb::ClientContext& context,
+                     const duckdb::LogicalType& type) {
+  const auto oid = Type2Oid(type);
+  if (const auto* builtin = FindBaseType(oid)) {
+    if (BuiltinLogicalType(*builtin).id() != type.id()) {
+      return absl::AsciiStrToLower(type.ToString());
+    }
+    if (const auto name = SqlTypeName(static_cast<int32_t>(oid));
+        !name.empty()) {
+      return std::string{name};
+    }
+  }
+  std::string name;
+  const auto format = [&] {
+    name = sdb::pg::AsView(sdb::pg::FormatTypeOut(
+      sdb::pg::MakeSession(&context), oid, std::nullopt));
+  };
+  if (sdb::ConnectionContext::Get(context).Session().HasTransaction()) {
+    format();
+  } else {
+    sdb::ConnectionContext::Get(context).RunFunctionInTransaction(format);
+  }
+  return name;
+}
+
+std::exception_ptr InputError(duckdb::ClientContext& context,
+                              const duckdb::LogicalType& type,
+                              std::string_view value,
+                              const InputFailure& failure) {
+  const auto& parsed = failure.parsed;
+  if (const auto datetime = DateTimeTypeName(type.id()); !datetime.empty()) {
+    if (parsed.failure == duckdb::TextFailure::MONTH) {
+      return irs::MakeSqlError(SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+        ERR_MSG("date/time field value out of range: \"", value, "\""),
+        ERR_HINT("Perhaps you need a different \"DateStyle\" setting.")));
+    }
+    if (parsed.failure == duckdb::TextFailure::RANGE) {
+      return irs::MakeSqlError(SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+        ERR_MSG("date/time field value out of range: \"", value, "\"")));
+    }
+    return irs::MakeSqlError(
+      InvalidSyntax(datetime, value, ERRCODE_INVALID_DATETIME_FORMAT));
+  }
+  if (type.id() == duckdb::LogicalTypeId::BLOB && !parsed.Ok()) {
+    return irs::MakeSqlError(ByteaInputError(value, parsed));
+  }
+  const auto decimal = type.id() == duckdb::LogicalTypeId::DECIMAL;
+  const auto money = decimal && IsMoney(type);
+  if (decimal && !money && parsed.OutOfRange()) {
+    return DecimalOverflow(type);
+  }
+  const auto name = TypeName(context, type);
+  if ((money || type.IsIntegral()) && parsed.OutOfRange()) {
+    return irs::MakeSqlError(OutOfRange(name, value));
+  }
+  return irs::MakeSqlError(InvalidSyntax(name, value));
+}
+
+void ThrowInContext(const std::exception_ptr& error, std::string context) {
+  auto data = ToSqlError(error);
+  data.context = std::move(context);
+  irs::ThrowSqlError(std::move(data));
+}
+
+}  // namespace irs::pg

@@ -1,0 +1,147 @@
+control substitution on
+
+
+# A type made of a table's rows changes with the table. After a restart the type and
+# what uses it are as they were, read from the log first and from a snapshot then.
+
+statement ok
+CREATE TABLE tmr_t (a INT);
+
+
+statement ok
+CREATE TYPE tmr_wrap AS (r tmr_t);
+
+
+statement ok
+CREATE FUNCTION tmr_rows() RETURNS SETOF tmr_wrap LANGUAGE sql AS 'SELECT ROW(t)::tmr_wrap FROM tmr_t t';
+
+
+# The new column's type is younger than the type that holds it now.
+statement ok
+CREATE TYPE tmr_mood AS ENUM ('sad', 'happy');
+
+
+statement ok
+ALTER TABLE tmr_t ADD COLUMN m tmr_mood;
+
+
+# The type changes in the transaction that also makes its new users.
+statement ok
+BEGIN;
+
+
+statement ok
+ALTER TABLE tmr_t ADD COLUMN b INT;
+
+
+statement ok
+CREATE TYPE tmr_outer AS (w tmr_wrap);
+
+
+statement ok
+CREATE FUNCTION tmr_outer_rows() RETURNS SETOF tmr_outer LANGUAGE sql AS 'SELECT ROW(w)::tmr_outer FROM tmr_rows() w';
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+INSERT INTO tmr_t VALUES (1, 'happy', 7);
+
+
+query
+SELECT (r).a, (r).m, (r).b FROM tmr_rows();
+----
+a	m	b
+1	happy	7
+
+
+query
+SELECT (((o.w).r).m)::text AS mood, ((o.w).r).b FROM tmr_outer_rows() o;
+----
+mood	b
+happy	7
+
+
+statement ok
+SET GLOBAL sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_log
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_log
+query
+SELECT (r).a, (r).m, (r).b FROM tmr_rows();
+----
+a	m	b
+1	happy	7
+
+
+connection after_log
+query
+SELECT (((o.w).r).m)::text AS mood, ((o.w).r).b FROM tmr_outer_rows() o;
+----
+mood	b
+happy	7
+
+
+connection after_log
+statement ok
+CHECKPOINT;
+
+
+connection after_log
+statement ok
+SET GLOBAL sdb_faults = 'crash_on_packet';
+
+
+connection after_log
+statement error connection closed
+SELECT 1;
+
+
+connection after_snapshot
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_snapshot
+query
+SELECT (r).a, (r).m, (r).b FROM tmr_rows();
+----
+a	m	b
+1	happy	7
+
+
+connection after_snapshot
+query
+SELECT (((o.w).r).m)::text AS mood, ((o.w).r).b FROM tmr_outer_rows() o;
+----
+mood	b
+happy	7
+
+
+connection after_snapshot
+statement ok
+ALTER TABLE tmr_t DROP COLUMN m;
+
+
+connection after_snapshot
+query
+SELECT (r).a, (r).b FROM tmr_rows();
+----
+a	b
+1	7
+
+
+connection after_snapshot
+statement ok
+DROP TYPE tmr_mood;

@@ -12,35 +12,41 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 create table all_types as select * exclude(small_enum, medium_enum, large_enum, "union", bit, empty_struct) from test_all_types();
 
-# serened's CSV writer uses the PostgreSQL text form of each value, and BIGNUM has none yet:
-# https://github.com/serenedb/serenedb/issues/2960
-statement error
+statement ok
 copy all_types to '${__TEST_DIR__}/sample_all_types.csv' (FORMAT CSV);
-----
-db error: ERROR: Type 'BIGNUM' is not supported
 
-
-# so the CSV file does not exist
-statement error
+statement ok
 Create table all_types_csv_1 as select * from read_csv_auto('${__TEST_DIR__}/sample_all_types.csv');
-----
-db error: ERROR: No files found that match the pattern "<slt:ignore>/sample_all_types.csv"
 
-
-# as above
-statement error
+statement ok
 Create table all_types_csv_2 as select * from read_csv_auto('${__TEST_DIR__}/sample_all_types.csv');
-----
-db error: ERROR: No files found that match the pattern "<slt:ignore>/sample_all_types.csv"
 
-
-# nor the tables read from it
-statement error relation "all_types_csv_1" does not exist
+# the binary protocol can't hold the smallest DATE of test_all_types()
+skipif pg-wire-extended
+query rowsort result_1
 select * from all_types_csv_1;
+----
 
-# as above
-statement error relation "all_types_csv_2" does not exist
+
+onlyif pg-wire-extended
+statement error
+select * from all_types_csv_1;
+----
+db error: ERROR: date out of range
+
+
+skipif pg-wire-extended
+query rowsort result_1
 select * from all_types_csv_2;
+----
+
+
+onlyif pg-wire-extended
+statement error
+select * from all_types_csv_2;
+----
+db error: ERROR: date out of range
+
 
 statement ok
 copy (SELECT * from all_types) to '${__TEST_DIR__}/sample_all_types.parquet' (FORMAT PARQUET);

@@ -352,6 +352,20 @@ SELECT time_bucket(INTERVAL '7 days', ts) FROM range_edge WHERE k = 2;
 db error: ERROR: Date and time not in timestamp range
 
 
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+
+statement error
+SELECT time_bucket(INTERVAL '1 month', TIMESTAMPTZ '-290308-12-22 00:00:00+00');
+----
+db error: ERROR: timestamp out of range
+
+
+statement ok
+SET TimeZone = 'UTC';
+
+
 query
 SELECT strftime(time_bucket(INTERVAL '7 days', d::TIMESTAMP), '%Y-%m-%d %H:%M:%S') AS week, strftime(time_bucket(INTERVAL '7 days', d::TIMESTAMPTZ), '%Y-%m-%d %H:%M:%S%z') AS zoned_week, strftime(time_bucket(INTERVAL '1 hour', ts), '%Y-%m-%d %H:%M:%S') AS hour, strftime(time_bucket(INTERVAL '1 hour', tz), '%Y-%m-%d %H:%M:%S%z') AS zoned_hour, strftime(time_bucket(INTERVAL '7 hours', ts, TIMESTAMP '2000-01-01 05:00:00'), '%Y-%m-%d %H:%M:%S') AS origin, strftime(time_bucket(INTERVAL '7 hours', tz, TIMESTAMPTZ '2000-01-01 05:00:00+00'), '%Y-%m-%d %H:%M:%S%z') AS zoned_origin FROM range_edge WHERE k = 2;
 ----

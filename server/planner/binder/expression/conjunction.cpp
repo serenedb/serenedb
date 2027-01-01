@@ -1,0 +1,44 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/parser/expression/conjunction.hpp"
+
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression_binder.hpp"
+
+namespace duckdb {
+
+BindResult ExpressionBinder::BindExpression(ConjunctionExpression& expr,
+                                            idx_t depth) {
+  // first try to bind the children of the case expression
+  std::unique_ptr<irs::pg::SqlErrorData> error;
+  std::vector<std::unique_ptr<Expression>> children;
+  for (auto& child : expr.GetChildrenMutable()) {
+    children.push_back(BindChild(child, depth, error));
+  }
+  if (error) {
+    return BindResult(std::move(error));
+  }
+  // the children have been successfully resolved
+  // cast the input types to boolean (if necessary)
+  // and construct the bound conjunction expression
+  auto result =
+    std::make_unique<BoundConjunctionExpression>(expr.GetExpressionType());
+  for (auto& child : children) {
+    result->GetChildrenMutable().push_back(BoundCastExpression::AddCastToType(
+      binder, std::move(child), LogicalType::BOOLEAN));
+  }
+  // now create the bound conjunction expression
+  return BindResult(std::move(result));
+}
+
+}  // namespace duckdb

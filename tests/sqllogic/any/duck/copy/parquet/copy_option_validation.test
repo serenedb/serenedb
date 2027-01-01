@@ -1,0 +1,35 @@
+show-column-names false
+
+control substitution on
+
+# description: Validation of the BLOOM_FILTER_FALSE_POSITIVE_RATIO COPY option
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement error bloom_filter_false_positive_ratio must be greater than 0 and at most 1
+COPY (SELECT i % 7 p FROM range(100) r(i)) TO '${__TEST_DIR__}/bf.parquet' (BLOOM_FILTER_FALSE_POSITIVE_RATIO 2)
+
+statement error bloom_filter_false_positive_ratio must be greater than 0 and at most 1
+COPY (SELECT i % 7 p FROM range(100) r(i)) TO '${__TEST_DIR__}/bf.parquet' (BLOOM_FILTER_FALSE_POSITIVE_RATIO 'nan')
+
+statement error bloom_filter_false_positive_ratio must be greater than 0 and at most 1
+COPY (SELECT i % 7 p FROM range(100) r(i)) TO '${__TEST_DIR__}/bf.parquet' (BLOOM_FILTER_FALSE_POSITIVE_RATIO 'inf')
+
+statement ok
+COPY (SELECT i % 7 p FROM range(100) r(i)) TO '${__TEST_DIR__}/bf.parquet' (BLOOM_FILTER_FALSE_POSITIVE_RATIO 1)
+
+statement ok
+COPY (SELECT i % 7 p FROM range(100) r(i)) TO '${__TEST_DIR__}/bf.parquet' (BLOOM_FILTER_FALSE_POSITIVE_RATIO 0.01)
+
+query
+SELECT sum(p) FROM '${__TEST_DIR__}/bf.parquet'
+----
+295
+
+# the database is still usable
+query
+SELECT 42
+----
+42

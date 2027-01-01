@@ -23,7 +23,7 @@
 #include <cstdint>
 #include <memory>
 
-#include "network/http/handler.hpp"
+#include "server/network/http/handler.hpp"
 
 namespace sdb::otel {
 

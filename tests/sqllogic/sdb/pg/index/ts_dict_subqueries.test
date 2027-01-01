@@ -1,0 +1,297 @@
+# DISTINCT, GROUP BY and ts_dict_* find their index through any number of subqueries, and read rows when the terms are not enough.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tds_txt AS split_text() | normalize_tokens('en_US.UTF-8', accent := false) WITH (frequency, position);
+
+statement ok
+CREATE TABLE tds(id INT PRIMARY KEY, author INT, cat VARCHAR NOT NULL, ncat VARCHAR, title VARCHAR, body VARCHAR);
+
+statement ok
+INSERT INTO tds SELECT i, i % 3, chr(97 + (i % 4)::INT), CASE WHEN i % 5 = 4 THEN NULL ELSE chr(97 + (i % 5)::INT) END, 'T' || (i % 2), 'B' || (i % 3) || CASE WHEN i % 2 = 0 THEN ' quick fox' ELSE ' slow dog' END FROM generate_series(1, 400) x(i);
+
+statement ok
+CREATE INDEX tds_idx ON tds USING inverted(id, cat, ncat, body tds_txt, (lower(title)), (lower(body)));
+
+statement ok
+VACUUM (FLUSH_TABLE) tds;
+
+
+# Stacked subqueries read the dictionary too.
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT cat FROM (SELECT cat FROM (SELECT author, cat FROM tds_idx) a) b;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=4) Groups: #0
+  IRESEARCH_SCAN (est=4) Index: tds_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+
+
+query
+SELECT DISTINCT cat FROM (SELECT cat FROM tds_idx) a ORDER BY 1;
+----
+cat
+a
+b
+c
+d
+
+
+query
+SELECT DISTINCT cat FROM (SELECT cat FROM (SELECT author, cat FROM tds_idx) a) b ORDER BY 1;
+----
+cat
+a
+b
+c
+d
+
+
+query
+SELECT DISTINCT cat FROM (SELECT cat FROM (SELECT author, cat FROM tds_idx WHERE cat @@ ts_any(ARRAY['a', 'b'], 1)) a) b ORDER BY 1;
+----
+cat
+a
+b
+
+
+query
+EXPLAIN (FORMAT compact) SELECT cat, count(*) FROM (SELECT cat FROM (SELECT author, cat FROM tds_idx) a) b GROUP BY cat;
+----
+QUERY PLAN
+PROJECTION (est=2) Projections: cat, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=2) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=4) Index: tds_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
+
+
+query
+SELECT cat, count(*) FROM (SELECT cat FROM (SELECT author, cat FROM tds_idx) a) b GROUP BY cat ORDER BY 1;
+----
+cat	count
+a	100
+b	100
+c	100
+d	100
+
+
+query
+SELECT cat, count(*) FROM (SELECT cat FROM (SELECT author, cat FROM tds_idx) a WHERE a.cat @@ ts_any(ARRAY['a', 'b'], 1)) b GROUP BY cat ORDER BY 1;
+----
+cat	count
+a	100
+b	100
+
+
+query
+SELECT ncat, count(*) FROM (SELECT ncat FROM (SELECT author, ncat FROM tds_idx) a) b GROUP BY ncat ORDER BY 1;
+----
+ncat	count
+a	80
+b	80
+c	80
+d	80
+NULL	80
+
+
+query
+SELECT count(DISTINCT cat), min(cat), max(cat) FROM (SELECT cat FROM (SELECT author, cat FROM tds_idx) a) b;
+----
+count	min	max
+4	a	d
+
+
+query
+SELECT max(cat) FROM (SELECT cat FROM (SELECT author, cat FROM tds_idx) a) b;
+----
+max
+d
+
+
+query
+SELECT list_sort(ts_dict_agg(cat)), list_sort(ts_dict_count(cat)) FROM (SELECT cat FROM (SELECT author, cat FROM tds_idx) a) b;
+----
+list_sort	list_sort
+{a,b,c,d}	{100,100,100,100}
+
+
+query
+SELECT ts_dict_count(cat) FROM (SELECT cat FROM (SELECT author, cat FROM tds_idx) a) b;
+----
+ts_dict_count
+{100,100,100,100}
+
+
+query
+SELECT ts_dict_count(cat) FROM (SELECT cat FROM tds_idx) b WHERE cat @@ ts_any(ARRAY['a', 'b'], 1);
+----
+ts_dict_count
+{100,100}
+
+
+
+# An indexed expression is matched by its columns, not by their positions in a subquery.
+
+query
+SELECT DISTINCT lower(q.title) FROM (SELECT 1 AS one, title, body FROM tds_idx) q ORDER BY 1;
+----
+lower
+t0
+t1
+
+
+query
+SELECT lower(q.title), count(*) FROM (SELECT 1 AS one, title, body FROM tds_idx) q GROUP BY 1 ORDER BY 1;
+----
+lower	count
+t0	200
+t1	200
+
+
+query
+SELECT lower(q.title), count(*) FROM (SELECT body AS title, title AS body FROM tds_idx) q GROUP BY 1 ORDER BY 1;
+----
+lower	count
+b0 quick fox	66
+b0 slow dog	67
+b1 quick fox	67
+b1 slow dog	67
+b2 quick fox	67
+b2 slow dog	66
+
+
+query
+SELECT DISTINCT q.l FROM (SELECT id, lower(title) AS l FROM tds_idx) q ORDER BY 1;
+----
+l
+t0
+t1
+
+
+query
+SELECT DISTINCT b.l FROM (SELECT a.l FROM (SELECT id, lower(title) AS l FROM tds_idx) a) b ORDER BY 1;
+----
+l
+t0
+t1
+
+
+query
+SELECT * FROM (SELECT DISTINCT lower(title) AS l FROM tds_idx) q WHERE q.l @@ 't1';
+----
+l
+t1
+
+
+
+# A condition above that no single term answers reads rows.
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (SELECT DISTINCT cat FROM tds_idx) q WHERE q.cat @@ ts_any(ARRAY['a', 'b', 'c'], 2) OR q.cat = 'd';
+----
+QUERY PLAN
+HASH_GROUP_BY (est=80) Groups: #0
+  IRESEARCH_SCAN (est=80) Index: tds_idx; Lookup: search; Projections: cat
+    Index Filter:
+      Or
+        Terms {Field: cat(string); Values: 'd'}
+        Bool
+          Should {Min Match: 2}
+            Terms {Field: cat(string); Values: 'a', 'b', 'c'}
+
+
+query
+SELECT * FROM (SELECT DISTINCT cat FROM tds_idx) q WHERE q.cat @@ ts_any(ARRAY['a', 'b', 'c'], 2) OR q.cat = 'd';
+----
+cat
+d
+
+
+query
+SELECT * FROM (SELECT cat, count(*) FROM tds_idx GROUP BY cat) q WHERE q.cat @@ ts_any(ARRAY['a', 'b', 'c'], 2) OR q.cat = 'd';
+----
+cat	count
+d	100
+
+
+query
+SELECT * FROM (SELECT DISTINCT ncat FROM tds_idx) q WHERE q.ncat @@ ts_any(ARRAY['a', 'b'], 1) OR q.ncat IS NULL ORDER BY 1;
+----
+ncat
+a
+b
+NULL
+
+
+query
+SELECT * FROM (SELECT ncat, count(*) FROM tds_idx GROUP BY ncat) q WHERE q.ncat @@ 'a' OR q.ncat IS NULL ORDER BY 1;
+----
+ncat	count
+a	80
+NULL	80
+
+
+query
+SELECT * FROM (SELECT DISTINCT lower(title) AS l FROM tds_idx) q WHERE q.l @@ ts_any(ARRAY['t0', 't1', 't2'], 2) OR q.l = 't1';
+----
+l
+t1
+
+
+query
+SELECT * FROM (SELECT DISTINCT cat FROM tds_idx) q WHERE q.cat @@ ts_any(ARRAY['a', 'b'], 1) AND length(q.cat) = 1 ORDER BY 1;
+----
+cat
+a
+b
+
+
+query
+SELECT * FROM (SELECT DISTINCT ncat FROM tds_idx) q WHERE NOT q.ncat @@ ts_any(ARRAY['a', 'b'], 1) ORDER BY 1;
+----
+ncat
+c
+d
+
+
+
+# So does a highlight above or below.
+
+query
+SELECT ts_highlight(q.cat) FROM (SELECT DISTINCT cat FROM tds_idx WHERE cat @@ 'a') q;
+----
+ts_highlight
+a
+
+
+query
+SELECT ts_offsets(q.cat) FROM (SELECT DISTINCT cat FROM tds_idx WHERE cat @@ 'a') q;
+----
+ts_offsets
+{}
+
+
+query
+SELECT DISTINCT cat FROM (SELECT cat, ts_highlight(body) AS h FROM tds_idx WHERE cat @@ 'a') q;
+----
+cat
+a
+
+
+query
+SELECT cat, count(*) FROM (SELECT cat, ts_highlight(body) AS h FROM tds_idx WHERE cat @@ 'a') q GROUP BY cat;
+----
+cat	count
+a	100
+
+
+query
+SELECT DISTINCT cat FROM (SELECT cat, BM25(tableoid) AS s FROM tds_idx WHERE cat @@ 'a') q;
+----
+cat
+a
+
+
+statement ok
+DROP TABLE tds;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY tds_txt;

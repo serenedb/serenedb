@@ -28,9 +28,10 @@
 #include <utility>
 #include <variant>
 
-#include "iresearch/analysis/text/term_view.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/string/term_view.hpp"
 
 namespace irs {
 namespace {

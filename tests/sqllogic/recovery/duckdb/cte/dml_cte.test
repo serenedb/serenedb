@@ -15,15 +15,17 @@ CREATE TABLE t (i INTEGER, j INTEGER);
 statement ok
 CREATE TABLE dml_exchange_t (i INTEGER);
 
-# serened's RETURNING rows keep no insertion order (https://github.com/serenedb/serenedb/issues/2105): the first five were
-# 0 to 4, 2048 to 2052 or 4096 to 4100, so the record counts the rows the LIMIT keeps
 query
 WITH ins AS MATERIALIZED (
     INSERT INTO dml_exchange_t SELECT i::INTEGER FROM range(10000) tbl(i) RETURNING i
 )
-SELECT count(*) FROM (SELECT * FROM ins LIMIT 5);
+SELECT * FROM ins LIMIT 5;
 ----
-5
+0
+1
+2
+3
+4
 
 query
 SELECT count(*) FROM dml_exchange_t;
@@ -833,7 +835,7 @@ TRUNCATE t1;
 statement ok
 INSERT INTO t1 VALUES (1, 10), (2, 20), (3, 30), (4, 40);
 
-# both UPDATEs read the rows as they were before the statement and the second one's values stay, where PostgreSQL skips a row the WITH clause already changed: https://github.com/serenedb/serenedb/issues/3643
+# upd2 skips the rows that upd1 changed, as in PostgreSQL
 query rowsort
 WITH upd1 AS (UPDATE t1 SET j = j + 1  WHERE i <= 2 RETURNING i, j),
      upd2 AS (UPDATE t1 SET j = j * 2  WHERE i <= 2 RETURNING i, j)
@@ -843,15 +845,12 @@ SELECT 'upd2', i, j FROM upd2;
 ----
 upd1	1	11
 upd1	2	21
-upd2	1	20
-upd2	2	40
 
-# as above
 query rowsort
 SELECT * FROM t1;
 ----
-1	20
-2	40
+1	11
+2	21
 3	30
 4	40
 
@@ -864,7 +863,6 @@ TRUNCATE t1;
 statement ok
 INSERT INTO t1 VALUES (1, 10), (2, 20), (3, 30), (4, 40);
 
-# both DELETEs return the rows, where PostgreSQL's second DELETE skips the rows the first one deleted: https://github.com/serenedb/serenedb/issues/3643
 query rowsort
 WITH del1 AS (DELETE FROM t1 WHERE i <= 2 RETURNING i, j),
      del2 AS (DELETE FROM t1 WHERE i <= 2 RETURNING i, j)
@@ -874,8 +872,6 @@ SELECT 'del2', i, j FROM del2;
 ----
 del1	1	10
 del1	2	20
-del2	1	10
-del2	2	20
 
 query rowsort
 SELECT * FROM t1;
@@ -947,8 +943,7 @@ SELECT * FROM ins;
 2	20
 
 # serened runs a WITH clause's statements on one snapshot, as PostgreSQL does: the UPDATE and the DELETE don't see the rows the INSERT wrote
-# the rows compare sorted, since serened keeps no insertion order: https://github.com/serenedb/serenedb/issues/2105
-query rowsort
+query
 SELECT * FROM t1;
 ----
 1	10
@@ -1338,7 +1333,7 @@ FROM persist_v;
 30
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

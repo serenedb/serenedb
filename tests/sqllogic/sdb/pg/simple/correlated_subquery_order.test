@@ -1,0 +1,21 @@
+# The rows of a sorted derived table keep their order when a correlated subquery is computed for them.
+
+statement ok
+CREATE TABLE cso_rows AS SELECT i AS id, (i * 7919) % 100003 AS ts, i % 50 AS k FROM range(60000) r(i);
+
+
+statement ok
+CREATE TABLE cso_items AS SELECT i AS v, i % 40 AS k FROM range(400) r(i);
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE ts < before) AS out_of_order, sum(items) AS items
+FROM (SELECT ts, items, lag(ts) OVER () AS before
+      FROM (SELECT t.ts, (SELECT count(*) FROM cso_items i WHERE i.k = t.k) AS items FROM (SELECT * FROM cso_rows ORDER BY ts LIMIT 50000) t) s) q;
+----
+n	out_of_order	items
+50000	0	399960
+
+
+statement ok
+DROP TABLE cso_rows, cso_items;

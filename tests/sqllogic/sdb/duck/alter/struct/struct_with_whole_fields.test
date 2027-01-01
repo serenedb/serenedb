@@ -1,0 +1,127 @@
+control substitution on
+
+statement ok
+CREATE TABLE whole_fields (id INTEGER, s STRUCT(a INTEGER[2], u UNION(n INTEGER, t VARCHAR), v VARIANT, b INTEGER));
+
+
+statement ok
+INSERT INTO whole_fields VALUES (1, {'a': [1, 2], 'u': 7, 'v': 'x'::VARIANT, 'b': 3}), (2, {'a': NULL, 'u': 'seven', 'v': [1]::VARIANT, 'b': NULL}), (3, NULL);
+
+
+statement ok
+ALTER TABLE whole_fields ADD COLUMN s.c INTEGER DEFAULT 9;
+
+
+statement ok
+ALTER TABLE whole_fields RENAME COLUMN s.b TO renamed;
+
+
+query
+SELECT id, s.a AS a, s.u AS u, s.v::VARCHAR AS v, s.renamed AS renamed, s.c AS c FROM whole_fields ORDER BY id;
+----
+id	a	u	v	renamed	c
+1	{1,2}	7	x	3	9
+2	NULL	seven	[1]	NULL	9
+3	NULL	NULL	NULL	NULL	NULL
+
+
+statement ok
+ALTER TABLE whole_fields DROP COLUMN s.renamed;
+
+
+statement ok
+ALTER TABLE whole_fields RENAME COLUMN s.a TO pair;
+
+
+statement ok
+ALTER TABLE whole_fields DROP COLUMN s.u;
+
+
+query
+SELECT id, s.pair AS pair, s.v::VARCHAR AS v, s.c AS c, typeof(s) AS type FROM whole_fields ORDER BY id;
+----
+id	pair	v	c	type
+1	{1,2}	x	9	STRUCT(pair INTEGER[2], v VARIANT, c INTEGER)
+2	NULL	[1]	9	STRUCT(pair INTEGER[2], v VARIANT, c INTEGER)
+3	NULL	NULL	NULL	STRUCT(pair INTEGER[2], v VARIANT, c INTEGER)
+
+
+statement error
+ALTER TABLE whole_fields ADD COLUMN s.pair.x INTEGER;
+----
+<REGEX>:.*Column "pair" is not a nested type.*
+
+
+statement ok
+CREATE TABLE whole_nested (l STRUCT(e INTEGER[2], k INTEGER)[], m MAP(VARCHAR, STRUCT(e INTEGER[2], k INTEGER)));
+
+
+statement ok
+INSERT INTO whole_nested VALUES ([{'e': [1, 2], 'k': 3}, NULL], MAP {'x': {'e': [4, 5], 'k': 6}});
+
+
+statement ok
+ALTER TABLE whole_nested ADD COLUMN l.element.z INTEGER;
+
+
+statement ok
+ALTER TABLE whole_nested DROP COLUMN m.value.k;
+
+
+query
+SELECT l, m FROM whole_nested;
+----
+l	m
+{"(\\"{1,2}\\",3,)",NULL}	{"(x,\\"(\\"\\"{4,5}\\"\\")\\")"}
+
+
+statement ok
+CREATE TABLE whole_source (id INTEGER, s STRUCT(a INTEGER[2], u UNION(n INTEGER, t VARCHAR), b INTEGER));
+
+
+statement ok
+INSERT INTO whole_source VALUES (1, {'a': [1, 2], 'u': 7, 'b': 3}), (2, {'a': NULL, 'u': NULL, 'b': NULL}), (3, NULL);
+
+
+statement ok
+COPY whole_source TO '${__TEST_DIR__}/whole_fields.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE TABLE whole_target (id INTEGER, s STRUCT(a INTEGER[2], u UNION(n INTEGER, t VARCHAR), b INTEGER));
+
+
+statement ok
+COPY whole_target FROM '${__TEST_DIR__}/whole_fields.parquet' (FORMAT parquet);
+
+
+query
+SELECT * FROM whole_target ORDER BY id;
+----
+id	s
+1	("{1,2}",7,3)
+2	(,,)
+3	NULL
+
+
+query
+SELECT count(*) AS different FROM (SELECT * FROM whole_source EXCEPT SELECT * FROM whole_target) d;
+----
+different
+0
+
+
+statement ok
+DROP TABLE whole_fields;
+
+
+statement ok
+DROP TABLE whole_nested;
+
+
+statement ok
+DROP TABLE whole_source;
+
+
+statement ok
+DROP TABLE whole_target;

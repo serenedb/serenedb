@@ -30,7 +30,7 @@ Wraps the tokens of `text` located at `offsets` in markup. `offsets` is an `INTE
 | Parameter | Type | Description |
 | :--- | :--- | :--- |
 | `text` | `VARCHAR` | The document text to render. `NULL` text yields `NULL`. |
-| `offsets` | `INTEGER[]` | Interleaved `start, end` byte pairs, sorted ascending by `start`. Must have an even length; `NULL` yields `NULL`. |
+| `offsets` | `INTEGER[]` | Interleaved `start, end` byte pairs, sorted ascending by `start`. Must have an even length; `NULL` yields `NULL`. An offset inside a character stands for the whole character. |
 | `options` | `VARCHAR` | Optional comma-separated `key = value` string. Must be a constant — per-row option expressions are rejected at bind time. |
 
 <SqlLogicTest id="sql/functions/full_text_search/ts_highlight" />
@@ -61,7 +61,7 @@ By default (`HighlightAll = false`) SereneDB picks the best-scoring passage arou
 
   <SqlLogicTest id="sql/functions/full_text_search/ts_highlight_fragments" />
 
-- **Validation.** `offsets` must have an even length and be sorted ascending by `start`, and each `start` must be `≤ end` and within the document — malformed pairs are rejected. Unknown option keys raise an error with a "did you mean" suggestion, and `options` must be a constant expression.
+- **Validation.** `offsets` must have an even length and be sorted ascending by `start`, and each `start` must be `≤ end` and within the document — malformed pairs are rejected. Unknown option keys raise an error with a "did you mean" suggestion, and `options` must be a constant expression or a query parameter.
 
 #### `ts_highlight(column [, options])` — virtual-column form {#virtual-column}
 
@@ -70,6 +70,12 @@ In the common case — highlighting the same column you searched — pass the in
 <SqlLogicTest id="sql/functions/full_text_search/ts_highlight_pipeline" />
 
 The sugar form takes the same `options` string. It requires an inverted-index scan with an FTS predicate on the column (`WHERE body @@ ...`); calling it on a plain scan or on a literal raises an error.
+
+The column may also come from a subquery, a `WITH` query, `DISTINCT` or a join, also next to correlated subqueries, as long as it is passed on unchanged:
+
+<SqlLogicTest id="sql/functions/full_text_search/ts_highlight_subquery" />
+
+An expression over the column, such as `lower(body)`, is not the indexed column, and the rows of `GROUP BY` or a set operation are not rows of the index. For those, call `ts_highlight` in the query below and pass on its result.
 
 #### `ts_offsets(column [, limit])` {#ts_offsets}
 

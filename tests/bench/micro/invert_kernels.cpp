@@ -20,30 +20,32 @@
 
 #include <absl/container/flat_hash_map.h>
 #include <absl/container/flat_hash_set.h>
+#include <absl/hash/stable_hash.h>
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <deque>
-#include <iresearch/analysis/numeric_terms.hpp>
-#include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/index/inverter/columnar_flush.hpp>
-#include <iresearch/index/inverter/columnar_readers.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <map>
 #include <memory>
 #include <random>
 #include <string>
 #include <vector>
 
-#include "bound_config.hpp"
-#include "test_resources.hpp"
-#include "token_sink_utils.hpp"
+#include "iresearch/analysis/numeric_terms.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/tokenizers/text.hpp"
+#include "iresearch/index/inverter/columnar_flush.hpp"
+#include "iresearch/index/inverter/columnar_readers.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/catalog/tokenizer/config.hpp"
+#include "server/session/connection.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/token_sink_utils.hpp"
+#include "tests/server/catalog/tokenizer/bound_config.hpp"
 
 namespace {
 
@@ -793,16 +795,6 @@ struct DirectDictEq {
   }
 };
 
-size_t BenchTermHash(duckdb::string_t term) noexcept {
-  if (term.GetSize() <= duckdb::string_t::INLINE_LENGTH) {
-    __uint128_t v;
-    std::memcpy(&v, &term, sizeof v);
-    return absl::HashOf(v);
-  }
-  return absl::Hash<bytes_view>{}(
-    {reinterpret_cast<const byte_type*>(term.GetData()), term.GetSize()});
-}
-
 template<typename C>
 void RunDictRef(benchmark::State& state, const C& corpus, size_t reserve = 0) {
   duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
@@ -834,7 +826,7 @@ void RunDictDirect(benchmark::State& state, const C& corpus) {
       const auto t = corpus.Term(i);
       duckdb::string_t term{reinterpret_cast<const char*>(t.data()),
                             static_cast<uint32_t>(t.size())};
-      const auto hash = BenchTermHash(term);
+      const auto hash = absl::StableHash(term);
       const auto it =
         set.lazy_emplace(DirectDictKey{term, hash}, [&](const auto& ctor) {
           const auto* data = t.data();
@@ -1198,7 +1190,7 @@ void RunDictPairMap(benchmark::State& state, const C& corpus) {
       const auto t = corpus.Term(i);
       duckdb::string_t term{reinterpret_cast<const char*>(t.data()),
                             static_cast<uint32_t>(t.size())};
-      const auto hash = BenchTermHash(term);
+      const auto hash = absl::StableHash(term);
       const auto it =
         map.lazy_emplace(PairKey{term, hash}, [&](const auto& ctor) {
           const auto* data = t.data();
@@ -1549,7 +1541,7 @@ void RunTextDictionary(benchmark::State& state, bool by_entry) {
       ok &= by_entry ? field->AppendEntries(batch, runs)
                      : field->InvertBlock(batch, runs);
     };
-    ::tests::FnTokenSink sink{layout, invert};
+    tests::FnTokenSink sink{layout, invert};
     doc_id_t doc = doc_limits::kMin;
     for (const auto& chunk : input.chunks) {
       chunk.ToUnifiedFormat(fmt);
@@ -1907,7 +1899,7 @@ void BM_PipelineLegacy(benchmark::State& state) {
   const auto& corpus = GetPipelineCorpus();
   const auto features = IndexFeatures::Freq | IndexFeatures::Pos;
 
-  analysis::PipelineTokenizer::Options popts;
+  analysis::PipelineConfig::Options popts;
   auto add = [&](analysis::TokenizerOptions cfg) {
     popts.children.push_back(
       std::make_unique<analysis::TokenizerOptions>(std::move(cfg)));
@@ -1943,7 +1935,7 @@ void BM_PipelineLegacy(benchmark::State& state) {
   const auto consume = [&](TokenBatch& batch, DocRuns runs) {
     benchmark::DoNotOptimize(field->InvertBlock(batch, runs));
   };
-  ::tests::FnTokenSink sink{TokenLayout::TermsPos, consume};
+  tests::FnTokenSink sink{TokenLayout::TermsPos, consume};
   for (auto _ : state) {
     FieldsInverter inv{mem};
     field = inv.Emplace(1, StringLayout::kStrings, features);

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 import argparse
 import json
-import math
 import os
 import re
 import subprocess
@@ -16,15 +15,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "harness")]
 
 import bench_cloud  # noqa: E402
-from testlib import store  # noqa: E402
-from testlib.bench.compare import OURS as THIS_RUN, row, rows  # noqa: E402
 
 WORST = 5
 OURS = "this run"
-HISTORY_DAYS = 60
 SLOWER = 1.15
 SLOWER_ROWS = 40
 SLOWER_MIN_ROWS = 10
+PART_MARKS = {"hot": "\N{FIRE}", "cold": "\N{SNOWFLAKE}\N{VARIATION SELECTOR-16}"}
 RUN = {"id": "SDB_RUN_ID", "sha": "SDB_SHA", "pr": "SDB_PR", "branch": "SDB_BRANCH"}
 IMDS = "http://169.254.169.254/latest"
 UPTIME = Path("/proc/uptime")
@@ -33,6 +30,7 @@ MONTH_HOURS = 730
 GP3_FREE_IOPS = 3000
 GP3_FREE_MIBPS = 125
 BURSTABLE = re.compile(r"t\d+[a-z]*")
+NUMBERED = re.compile(r"Q\d+")
 GITHUB = "https://github.com"
 TITLE_CHARS = 200
 
@@ -82,13 +80,20 @@ def md_row(*cells):
     return "|" + "|".join(f" {x} " if x else " " for x in cells) + "|"
 
 
-def query_cell(q):
+def query_names(comparisons):
+    names = {q["query"] for c in comparisons for q in c.get("queries", [])}
+    width = max((len(name) - 1 for name in names if NUMBERED.fullmatch(name)), default=0)
+    return {name: f"Q{name[1:]:0>{width}}" if NUMBERED.fullmatch(name) else name for name in names}
+
+
+def query_cell(q, names):
+    name = names[q["query"]]
     if not q.get("url"):
-        return q["query"]
+        return name
     sql = " ".join(q.get("sql", "").split())
     sql = sql if len(sql) <= TITLE_CHARS else sql[:TITLE_CHARS] + "..."
     title = sql.replace("\\", "\\\\").replace('"', '\\"')
-    return f'[{q["query"]}]({q["url"]} "{title}")'
+    return f'[{name}]({q["url"]} "{title}")'
 
 
 def links(repo, commit, sources):
@@ -107,14 +112,11 @@ def place(p):
 
 def markdown(c):
     head = f"#### {c['benchmark']} {c['label']} on {c['machine']}\n\n"
-    if c.get("previous"):
-        lines = [head + f"**{number(c['ours'], 'x')}** {c['score']}, {c['previous']}.\n"]
-    elif not c.get("place"):
+    if not c.get("place"):
         return head + f"{c.get('note') or 'Nothing to compare with.'}\n"
-    else:
-        rival = "next" if c["place"] == 1 else "leader"
-        lines = [head + f"**{place(c)}** by {c['score']}: {OURS} {number(c['ours'], c['unit'])}, {rival} "
-                 f"{c['leader']} {number(c['leader_score'], c['unit'])}. Published results: {c['source']}.\n"]
+    rival = "next" if c["place"] == 1 else "leader"
+    lines = [head + f"**{place(c)}** by {c['score']}: {OURS} {number(c['ours'], c['unit'])}, {rival} "
+             f"{c['leader']} {number(c['leader_score'], c['unit'])}. Published results: {c['source']}.\n"]
     if c.get("note"):
         lines.append(f"{c['note']}\n")
     if c.get("parts"):
@@ -126,10 +128,10 @@ def markdown(c):
     worst = [q for part in dict.fromkeys(q["part"] for q in slower)
              for q in sorted((q for q in slower if q["part"] == part), key=lambda q: -q["ratio"])[:WORST]]
     if worst:
-        other = "the previous run" if c.get("previous") else "the best other system"
-        lines += [f"Slowest against {other}:\n", f"| query | | {OURS} | {other} | x |",
+        names = query_names([c])
+        lines += ["Slowest against the best other system:\n", f"| query | | {OURS} | the best other system | x |",
                   "| --- | --- | ---: | --- | ---: |"]
-        lines += [md_row(query_cell(q), q["part"], number(q["ours"], q.get("unit", "s")),
+        lines += [md_row(query_cell(q, names), q["part"], number(q["ours"], q.get("unit", "s")),
                          f"{q['best_system']} {number(q['best'], q.get('unit', 's'))}", number(q["ratio"], "x"))
                   for q in worst]
     return "\n".join(lines) + "\n"
@@ -164,46 +166,6 @@ def compare(args):
             f"No published results of other systems to compare {args.label} on {args.machine} with.")
     write({"benchmark": args.benchmark, "label": args.label, "machine": args.machine, **(found or {"note": note})},
           args.out, data)
-
-
-def times(cases):
-    return {(r["case"], r["metric"]): r["head"] for r in cases if r.get("kind") == "time" and r.get("head")}
-
-
-def previous(benchmark, label, machine, run, work):
-    keys = [k for k in store.recent(f"bench/cloud/{benchmark}", HISTORY_DAYS)
-            if k.endswith("-cases.parquet") and f"-{label}-{machine}-main-" in k.rsplit("/", 1)[1]
-            and not k.rsplit("/", 1)[1].startswith(f"{run}-")]
-    if not keys:
-        return None, []
-    key = max(keys, key=lambda k: (k.split("/")[-2], k.rsplit("/", 1)[1]))
-    files = store.fetch_all([key], work)
-    found = store.shell(f'SELECT "case", metric, kind, head, sha FROM read_parquet([{store.quoted(files)}])', work)
-    return key, found
-
-
-def history(args):
-    cases = [json.loads(line) for line in Path(args.cases).read_text().splitlines() if line.strip()]
-    now = times(cases)
-    Path(args.work).mkdir(parents=True, exist_ok=True)
-    key, earlier = previous(args.benchmark, args.label, args.machine, args.run, args.work)
-    before = times(earlier)
-    common = [k for k in now if k in before]
-    c = {"benchmark": args.benchmark, "label": args.label, "machine": args.machine}
-    if not common:
-        c["note"] = "No earlier run of main on this machine and scale in the store to compare with."
-    else:
-        ratios = [now[k] / before[k] for k in common]
-        c.update(score="of the time of the previous run of main on this machine and scale",
-                 previous=f"{(earlier[0].get('sha') or '')[:10]} of {key.split('/')[-2]}", unit="x",
-                 ours=math.exp(sum(map(math.log, ratios)) / len(ratios)),
-                 queries=[{"query": k[0], "part": k[1], "ours": now[k], "best": before[k], "best_system": "previous",
-                           "ratio": now[k] / before[k]} for k in common])
-        bench = bench_cloud.benchmarks()[args.benchmark]
-        attach(c, links("serenedb/serenedb", git("-C", ROOT, "rev-parse", "HEAD"), bench.query_sources(ROOT)))
-    ours = [row(r["case"], r["metric"], r["head"], "s" if r["kind"] == "time" else "B") for r in cases
-            if r.get("kind") in ("time", "size") and r.get("head") is not None]
-    write(c, args.out, {"systems": {THIS_RUN: {"system": THIS_RUN}}, "rows": rows(THIS_RUN, ours)})
 
 
 def metadata():
@@ -337,9 +299,7 @@ def table(args):
         lines += [f"#### {name}\n", f"| on | place | {OURS} | best other | cost |", "| --- | ---: | ---: | --- | ---: |"]
         for machine, job in machines.items():
             c = job.get("comparison", {})
-            if c.get("previous"):
-                cells = ("", number(c["ours"], "x"), f"previous run {c['previous']}")
-            elif c.get("place"):
+            if c.get("place"):
                 cells = (place(c), number(c["ours"], c["unit"]),
                          f"{c['leader']} {number(c['leader_score'], c['unit'])}")
             else:
@@ -360,23 +320,20 @@ def slower(args):
         for machine, c in compared.items():
             for q in c.get("queries", []):
                 if q["ratio"] >= args.threshold:
-                    winner = "" if c.get("previous") else f" {q['best_system']}"
-                    cells.setdefault((q["query"], q["part"]), {})[machine] = (q["ratio"], winner)
+                    cells.setdefault((q["query"], q["part"]), {})[machine] = (q["ratio"], q["best_system"])
                     named.setdefault(q["query"], q)
         if cells:
-            other = ("the previous run of main" if any(c.get("previous") for c in compared.values())
-                     else "the fastest other system")
-            blocks.append((name, sorted(compared), cells, named, other))
+            blocks.append((name, sorted(compared), cells, named, query_names(compared.values())))
     rows = max(SLOWER_MIN_ROWS, SLOWER_ROWS // max(1, len(blocks)))
     lines = []
-    for name, machines, cells, named, other in blocks:
+    for name, machines, cells, named, names in blocks:
         shown = f", the {rows} slowest below" if len(cells) > rows else ""
         count = f"{len(cells)} {'query' if len(cells) == 1 else 'queries'}"
-        lines += [f"<details><summary>{name}: {count} slower than {bar} against {other}{shown}</summary>\n",
-                  "| query | | " + " | ".join(machines) + " |", "| --- | --- |" + " ---: |" * len(machines)]
+        lines += [f"<details><summary>{name}: {count} slower than {bar} against the fastest other system{shown}"
+                  "</summary>\n", "| query | " + " | ".join(machines) + " |", "| --- |" + " ---: |" * len(machines)]
         for (q, part), by in sorted(cells.items(), key=lambda kv: -max(r for r, _ in kv[1].values()))[:rows]:
-            lines.append(md_row(query_cell(named[q]), part,
-                                *(f"{number(by[m][0], 'x')}{by[m][1]}" if m in by else "" for m in machines)))
+            lines.append(md_row(f"{query_cell(named[q], names)} {PART_MARKS.get(part, part)}",
+                                *(f"{number(by[m][0], 'x')} {by[m][1]}" if m in by else "" for m in machines)))
         lines += ["", "</details>", ""]
     if lines:
         print("\n".join(lines).rstrip("\n"))
@@ -394,16 +351,6 @@ def main(argv=None):
     p.add_argument("--work", required=True, help="where to check out the published results")
     p.add_argument("--out", required=True)
     p.set_defaults(func=compare)
-    p = sub.add_parser("history", help="write comparison.json and comparison.md of a run of cases against the "
-                                       "previous run of main on the same machine and scale")
-    p.add_argument("--benchmark", required=True)
-    p.add_argument("--cases", required=True)
-    p.add_argument("--run", required=True, help="the run id the cases were stored under")
-    p.add_argument("--machine", required=True)
-    p.add_argument("--label", required=True)
-    p.add_argument("--work", required=True)
-    p.add_argument("--out", required=True)
-    p.set_defaults(func=history)
     p = sub.add_parser("cost", help="on an AWS VM, write cost.json and cost.md: what the VM cost from its boot until "
                                     "now, at AWS's prices")
     p.add_argument("--benchmark", required=True)

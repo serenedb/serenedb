@@ -7,7 +7,7 @@ org and add it as a submodule. Our changes live on `vYYYY.MM.DD` branches on top
 of an upstream commit, never on `main`, so what we changed stays visible and a
 newer upstream can be rebased instead of hand-merged. The gitlink must be
 reachable from such a branch and not older than the one on `main`;
-`scripts/check_submodule_pointers.py` enforces it. `cmocka`, `postgres` and
+`scripts/check_submodule_pointers.py` enforces it. `postgres` and
 `yaclib` are the exceptions -- they track their upstream remotes and carry no
 serenedb branches.
 
@@ -39,12 +39,10 @@ CPUs, one commit of its version branch leaves them out, and its message has the
 
 # Layout
 
-29 submodules, all serenedb forks except `cmocka`, `postgres` and `yaclib`.
+28 submodules, all serenedb forks except `postgres` and `yaclib`.
 
-5 wrappers: `jemalloc-cmake`, `libstemmer_c-cmake`, `libxml2-cmake`,
-`openssl-cmake`, `postgres-cmake`. Three of them carry generated per-arch
-config headers: `jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`;
-`postgres-cmake` carries the code generated from PostgreSQL.
+7 wrappers: `dbgen-cmake`, `icu-cmake`, `jemalloc-cmake`, `libstemmer_c-cmake`,
+`libxml2-cmake`, `openssl-cmake`, `postgres-cmake`.
 
 2 directories in-tree rather than submodules -- historical, to be fixed:
 `llhttp`, `magic_enum`.
@@ -60,7 +58,21 @@ spellings and formatting, so that DuckDB's newer changes diff cleanly: `dbgen`
 
 Anything non-obvious about a specific library is commented where it happens in
 `CMakeLists.txt` -- the OpenSSL pre-seeding and its drift guard, the header-only
-ICU target that avoids a `re2 -> ICU::uc -> duckdb_static -> re2` cycle.
+ICU target that avoids a `re2 -> ICU::uc -> iresearch -> re2` cycle.
+
+# Generated code
+
+What the build can generate in a moment, from nothing but the checkout, it
+generates into the build directory, and nobody commits it: `cmake/Codegen.cmake`.
+
+The rest is committed, in a directory `<name>-cmake` of its own: what takes a
+download (`icu-cmake`, `postgres-cmake`), a dependency's own configure on every
+platform (`jemalloc-cmake`, `openssl-cmake`) or long (`dbgen-cmake`, 20 seconds).
+[generated_from.txt](generated_from.txt) says what it was made from: for every
+generator the upstream's commit, a hash of its scripts and one of its files. A
+generator writes its entry when it has run (`scripts/generated_from.py`, which also
+lists the generators and their files). pre-commit compares the entries with the
+tree, and fails until the generator ran again when one of the three changed.
 
 # Updating
 
@@ -93,17 +105,17 @@ and so do we.
 
 ## PostgreSQL
 
-Nothing builds from `third_party/postgres`: it is upstream PostgreSQL at a release tag, the source `scripts/generate_pg_catalog.py` generates the system catalogs from and `tests/pg_regress` takes PostgreSQL's regression suite from. A plain checkout leaves it out (`update = none`); `git submodule update --init --checkout third_party/postgres` fetches it. After moving the gitlink to a newer tag, run `scripts/generate_pg_catalog.py`: it regenerates the catalogs and records the commit they come from, and pre-commit fails while that record and the gitlink disagree, without fetching the submodule.
+Nothing builds from `third_party/postgres`: it is upstream PostgreSQL at a release tag, the source `scripts/generate_pg_catalog.py` generates the system catalogs from and `tests/pg_regress` takes PostgreSQL's regression suite from. A plain checkout leaves it out (`update = none`); `git submodule update --init --checkout third_party/postgres` fetches it. After moving the gitlink to a newer tag, run `scripts/generate_pg_catalog.py`, which regenerates the catalogs.
 
-`postgres-cmake` holds what that script generates from PostgreSQL, laid out at the paths the code including it spells (`server/pg/catalog/generated/keywords.gen.inc` is included as `pg/catalog/generated/keywords.gen.inc`, `iresearch/catalog/privileges.hpp` as itself), and the build puts it on the include path beside `server/` and the repository root. The three outputs generated from this repository alone stay in `server/pg/catalog/generated/`.
+`postgres-cmake` holds what that script generates from PostgreSQL, and `icu-cmake` what `scripts/icu/` generates from the Unicode Consortium's data, both laid out at the paths the code including it spells (`server/catalog/system/generated/acl_defaults.gen.inc`), and the build puts them on the include path beside the repository root.
 
 ## OpenSSL
 
-`openssl-cmake` carries what OpenSSL's build generates: the public headers and provider sources `Configure` makes, each platform's build information and the assembly. Run `scripts/update_openssl.py` after every bump of `third_party/openssl`: it regenerates all of them from the submodule's tree, the way the checked-in ones were made (`Configure <platform> no-zlib no-ktls`, no FIPS provider), and lists the sources `openssl-cmake/CMakeLists.txt` lacks or has beyond what OpenSSL itself builds there. Fix those lists until it reports nothing: only then does it record the commit it generated from, and pre-commit fails while that record and the submodule disagree. Engines and SRP stay out: `openssl-cmake` compiles them out for every consumer too.
+`openssl-cmake` carries what OpenSSL's build generates: the public headers and provider sources `Configure` makes, each platform's build information and the assembly. Run `scripts/update_openssl.py` after every bump of `third_party/openssl`: it regenerates all of them from the submodule's tree, the way the checked-in ones were made (`Configure <platform> no-zlib no-ktls`, no FIPS provider), and lists the sources `openssl-cmake/CMakeLists.txt` lacks or has beyond what OpenSSL itself builds there. Fix those lists until it reports nothing: only then does it record what it generated from, which pre-commit waits for. Engines and SRP stay out: `openssl-cmake` compiles them out for every consumer too.
 
 ppc64le, s390x, riscv64 and loongarch64 build part of OpenSSL's assembly, so the script checks only the sources they share with the other platforms.
 
-The generated `x86_64cpuid.s` and `s390xcpuid.S` lose their `.init` call of `OPENSSL_cpuid_setup`: musl runs `.init` before `.init_array`, where a sanitizer runtime initializes, so the instrumented call would crash every sanitizer build of a static musl binary at startup, and OpenSSL's initialization makes that call anyway. Low-level calls such as `SHA256_Init` never initialize OpenSSL, so until something else has, they run without the CPU's SHA and AVX instructions: hash through `iresearch/utils/crypto_hash.hpp`, whose classes initialize it.
+The generated `x86_64cpuid.s` and `s390xcpuid.S` lose their `.init` call of `OPENSSL_cpuid_setup`: musl runs `.init` before `.init_array`, where a sanitizer runtime initializes, so the instrumented call would crash every sanitizer build of a static musl binary at startup, and OpenSSL's initialization makes that call anyway. Low-level calls such as `SHA256_Init` never initialize OpenSSL, so until something else has, they run without the CPU's SHA and AVX instructions: hash through `iresearch/utils/hash/crypto.hpp`, whose classes initialize it.
 
 ## llvm-project
 

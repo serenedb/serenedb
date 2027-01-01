@@ -1,0 +1,47 @@
+# Large on both sides: the distinct outer keys are searched instead, with NULL on either side and keys without a match.
+
+statement ok
+CREATE TABLE xo_large(k INT, v INT, t TEXT);
+
+
+statement ok
+INSERT INTO xo_large SELECT CASE WHEN i % 50 = 0 THEN NULL ELSE i % 40000 END, CASE WHEN i % 7 = 0 THEN NULL ELSE i % 9 END, 's' || (i % 9) FROM generate_series(1, 120000) AS r(i);
+
+
+statement ok
+CREATE TABLE xi_large(k INT, v INT, t TEXT);
+
+
+statement ok
+INSERT INTO xi_large SELECT CASE WHEN i % 60 = 0 THEN NULL ELSE i % 30000 END, CASE WHEN i % 11 = 0 THEN NULL WHEN i % 30000 < 10000 THEN (i % 30000) % 9 ELSE i % 13 END, 's' || (i % 9) FROM generate_series(1, 150000) AS r(i);
+
+
+query
+SELECT count(*) AS n, count(ne) AS ne_known, count(*) FILTER (WHERE ne) AS ne, count(*) FILTER (WHERE lt) AS lt, count(*) FILTER (WHERE df) AS df, count(*) FILTER (WHERE te) AS te
+FROM (SELECT EXISTS (SELECT 1 FROM xi_large i WHERE i.k = o.k AND i.v <> o.v) AS ne,
+             EXISTS (SELECT 1 FROM xi_large i WHERE i.k = o.k AND i.v < o.v) AS lt,
+             EXISTS (SELECT 1 FROM xi_large i WHERE i.k = o.k AND i.v IS DISTINCT FROM o.v) AS df,
+             NOT EXISTS (SELECT 1 FROM xi_large i WHERE i.k = o.k AND i.t <> o.t) AS te
+      FROM xo_large o) s;
+----
+n	ne_known	ne	lt	df	te
+120000	120000	66285	42148	82480	33000
+
+
+query
+SELECT count(*) FILTER (WHERE k IS NOT DISTINCT FROM 77 AND found) AS one_key, sum(v) FILTER (WHERE found) AS total, count(*) FILTER (WHERE found = (v > 4)) AS same
+FROM (SELECT o.*, EXISTS (SELECT 1 FROM xi_large i WHERE i.k = o.k AND i.v >= o.v + 3) AS found FROM xo_large o) s;
+----
+one_key	total	same
+1	175348	44222
+
+
+query
+SELECT count(*) AS n FROM xo_large o WHERE EXISTS (SELECT 1 FROM xi_large i WHERE i.k = o.k AND i.v <> o.v) OR o.v = 3;
+----
+n
+70322
+
+
+statement ok
+DROP TABLE xo_large, xi_large;

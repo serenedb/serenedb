@@ -1,0 +1,35 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/session/result/box_renderer_context.hpp"
+
+namespace duckdb {
+
+bool ClientBoxRendererContext::IsInterrupted() const {
+  return context.IsInterrupted();
+}
+
+void ClientBoxRendererContext::CastToVarchar(DataChunk& source,
+                                             DataChunk& result, idx_t count) {
+  for (idx_t c = 0; c < source.ColumnCount(); c++) {
+    VectorOperations::TryCast(context, source.data[c], result.data[c], count,
+                              nullptr, false);
+  }
+}
+
+Allocator& ClientBoxRendererContext::GetAllocator() {
+  return Allocator::Get(context);
+}
+
+}  // namespace duckdb

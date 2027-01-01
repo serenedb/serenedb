@@ -6,17 +6,20 @@ single and batched deletes, and copies of an object within the store.
 Requests are not authenticated. It counts requests by kind, accepted
 connections and the most part uploads in flight at once, in all and in one upload, a part
 counting until its reply starts; `latency` delays every request, `trickle`
-sends the bodies of reads at that many bytes a second, `hold_read` holds a ranged read in the
+sends the bodies of reads at that many bytes a second, `hold_read` holds a read in the
 middle of its body, the part numbers in `failing_parts` are refused with a 500, and while
 `put_error` is set a single-request upload is refused with 403 and that error code. The next `throttle` requests are refused with 503 SlowDown, only
 completions of multipart uploads while `throttle_kind` is COMPLETE_UPLOAD, and `throttled` is set when one is; the next
 `drop[kind]` requests of a kind (PUT, COMPLETE_UPLOAD) take effect but get no response: the
 connection closes, and their keys are listed in `dropped`. `stall(kind, key)` holds the next
-request of a kind (PUT, PUT_PART, DELETE) whose key contains `key` before it takes effect, sets
+request of a kind (PUT, PUT_PART, DELETE, POST) whose key contains `key` before it takes effect, sets
 `stalled`, and after `release` is set closes the connection without applying it: a test kills the
-server while the request is held. While `session_tokens` is set, a request whose
+server while the request is held. POST is any request with a body that is not S3's: that body is
+appended to `posts`, and the answer is the object at its path, or 400. `missing` replaces the body
+of the answer for an object that does not exist. While `session_tokens` is set, a request whose
 X-Amz-Security-Token is not one of them is refused with 400 ExpiredToken, as a store refuses a
-request signed with an expired session token.
+request signed with an expired session token. `signers` counts the requests by the access key ID
+that signed them, an unsigned one as "".
 
 A CRC32C checksum sent with an upload is checked as S3 checks it: the body of
 a PUT or a part up to 1 MiB against its own checksum, and a
@@ -48,6 +51,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import collections
 import hashlib
 import json
 import threading
@@ -167,10 +171,15 @@ class FakeS3(FakeStore):
         self.throttle_kind: str | None = None
         self.throttled = threading.Event()
         self.session_tokens: set[str] | None = None
+        self.signers: collections.Counter[str] = collections.Counter()
         self.put_error: str | None = None
+        self.missing: bytes | None = None
+        self.posts: list[bytes] = []
+        self.asks_part_checksums = False
         self.stalling: tuple[str, str] | None = None
         self.stalled = threading.Event()
         self.release = threading.Event()
+        self.answers_stalled = False
         self.log: list[dict] | None = None
         self.trace: list[dict] | None = None
         self.keep_alive = True
@@ -200,19 +209,21 @@ class FakeS3(FakeStore):
             return sorted(key for b, key in self.objects
                           if b == bucket and key.startswith(prefix))
 
-    def replace(self, bucket: str, key: str, data: bytes) -> None:
+    def replace(self, bucket: str, key: str, data: bytes,
+                metadata: dict[str, str] | None = None) -> None:
         with self.lock:
-            self.objects[(bucket, key)] = _Object(data, weak=self.weak_etags)
+            self.objects[(bucket, key)] = _Object(data, metadata, weak=self.weak_etags)
 
     def delete(self, bucket: str, key: str) -> None:
         with self.lock:
             del self.objects[(bucket, key)]
 
-    def stall(self, kind: str, key: str) -> None:
+    def stall(self, kind: str, key: str, answer: bool = False) -> None:
         self.stalled.clear()
         self.release.clear()
         with self.lock:
             self.stalling = (kind, key)
+            self.answers_stalled = answer
 
     def stats(self) -> dict:
         with self.lock:
@@ -232,6 +243,14 @@ class _Handler(Handler):
     def setup(self) -> None:
         super().setup()
         self.fake.count("CONNECTION")
+
+    def parse_request(self) -> bool:
+        if not super().parse_request():
+            return False
+        signature = self.headers.get("Authorization", "").partition("Credential=")[2]
+        with self.fake.lock:
+            self.fake.signers[signature.partition("/")[0]] += 1
+        return True
 
     def _reply(self, status: int, body: bytes = b"",
                headers: dict[str, str] | None = None,
@@ -255,6 +274,8 @@ class _Handler(Handler):
     def _missing(self, key: str) -> None:
         if self.command == "HEAD":
             self._reply(404)
+        elif self.fake.missing:
+            self._reply(404, self.fake.missing)
         else:
             self._xml(404, f"<Error><Code>NoSuchKey</Code><Key>{escape(key)}</Key></Error>")
 
@@ -326,8 +347,11 @@ class _Handler(Handler):
             if stalling is None or stalling[0] != kind or stalling[1] not in key:
                 return False
             self.fake.stalling = None
+            answer = self.fake.answers_stalled
         self.fake.stalled.set()
         self.fake.release.wait(120)
+        if answer:
+            return False
         self.close_connection = True
         return True
 
@@ -417,7 +441,7 @@ class _Handler(Handler):
             del headers["ETag"]
         ranged = self.headers.get("Range")
         if not ranged:
-            self._reply(200, obj.data, headers, trickle=True)
+            self._reply(200, obj.data, headers, trickle=True, held=key)
             return
         part = byte_range(ranged, obj.data)
         if part is None:
@@ -589,7 +613,15 @@ class _Handler(Handler):
             deleted = "".join(f"<Deleted><Key>{escape(name)}</Key></Deleted>" for name in names)
             self._xml(200, f'<DeleteResult xmlns="{NS}">{deleted}</DeleteResult>')
             return
-        self._xml(400, "<Error><Code>InvalidRequest</Code></Error>")
+        with self.fake.lock:
+            self.fake.posts.append(body)
+        if self._stalled("POST", key):
+            return
+        answer = self._find(bucket, key)
+        if answer is None:
+            self._xml(400, "<Error><Code>InvalidRequest</Code></Error>")
+            return
+        self._reply(200, answer.data, answer.metadata)
 
     def _complete(self, bucket: str, key: str, upload_id: str, body: bytes) -> None:
         root = ET.fromstring(body)
@@ -600,9 +632,16 @@ class _Handler(Handler):
                            "or did not validate against our published schema.</Message></Error>")
             return
         numbers = [int(element.text or "0") for element in root.iter() if element.tag.endswith("PartNumber")]
+        checksums = [_decode_crc32c(element.text or "") for element in root.iter()
+                     if element.tag.endswith("ChecksumCRC32C")]
         with self.fake.lock:
-            upload = self.fake.uploads.pop(upload_id, None)
-        if upload is None or any(number not in upload.parts for number in numbers):
+            upload = self.fake.uploads.get(upload_id)
+            refused = upload is None or any(number not in upload.parts for number in numbers) or (
+                self.fake.asks_part_checksums and upload.full_object_crc32c and
+                checksums != [upload.parts[number][1] for number in numbers])
+            if not refused:
+                del self.fake.uploads[upload_id]
+        if refused:
             self._xml(400, "<Error><Code>InvalidPart</Code></Error>")
             return
         parts = [upload.parts[number] for number in numbers]

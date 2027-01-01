@@ -54,18 +54,23 @@
 #include <cstdint>
 #include <exception>
 #include <fstream>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/parser/expression/constant_expression.hpp>
-#include <iresearch/parser/parser.hpp>
-#include <iresearch/parser/peg/compiled_grammar.hpp>
-#include <iresearch/parser/query_node/select_node.hpp>
-#include <iresearch/parser/statement/select_statement.hpp>
-#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/function/builtin/loader.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/peg/compiled_grammar.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/statement/select.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
 
 namespace {
 
@@ -236,7 +241,7 @@ void ParseMalformed(benchmark::State& state) {
     duckdb::Parser parser{options};
     try {
       parser.ParseQuery(query);
-    } catch (const duckdb::ParserException&) {
+    } catch (const irs::SyntaxError&) {
       continue;
     }
     state.SkipWithError("the malformed query parsed");

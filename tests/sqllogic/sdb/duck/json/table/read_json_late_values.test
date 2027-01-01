@@ -1,0 +1,120 @@
+# description: A key that is null in every sampled record keeps the values that come later
+
+control substitution on
+
+statement ok
+COPY (SELECT i AS id, CASE WHEN i > 20480 THEN 'late' END AS note, CASE WHEN i > 20480 THEN {'k': [i]} END AS nested FROM range(1, 20483) t(i) ORDER BY i) TO '${__TEST_DIR__}/late.json';
+
+query
+SELECT count(*) AS records, count(note) AS notes, count(nested) AS nested, any_value(typeof(note)) AS note_type, any_value(typeof(nested)) AS nested_type FROM read_json('${__TEST_DIR__}/late.json');
+----
+records	notes	nested	note_type	nested_type
+20482	2	2	JSON	JSON
+
+query
+SELECT id, note, note #>> '{}' AS text, nested, nested->'k'->0 AS inside FROM read_json('${__TEST_DIR__}/late.json') WHERE note IS NOT NULL ORDER BY id;
+----
+id	note	text	nested	inside
+20481	"late"	late	{"k":[20481]}	20481
+20482	"late"	late	{"k":[20482]}	20482
+
+statement ok
+CREATE TABLE late_notes AS SELECT * FROM read_json('${__TEST_DIR__}/late.json');
+
+statement ok
+INSERT INTO late_notes VALUES (20483, '"x"', NULL);
+
+query
+SELECT count(note) AS notes, count(*) FILTER (WHERE note IS NULL) AS missing FROM late_notes;
+----
+notes	missing
+3	20480
+
+statement ok
+COPY (SELECT * FROM (VALUES ('{"id": 1, "o": {"a": 1, "b": null}, "l": [null], "e": []}'), ('{"id": 2, "o": {"a": 2, "b": null}, "l": [null, null], "e": []}'), ('{"id": 3, "o": {"a": 3, "b": "x"}, "l": ["y", 5], "e": [{"z": 1}]}')) t(record)) TO '${__TEST_DIR__}/nested_late.json' (FORMAT csv, QUOTE '', HEADER false);
+
+query
+SELECT id, o.a AS a, o.b AS b, l, e, typeof(o.b) AS b_type, typeof(l) AS l_type FROM read_json('${__TEST_DIR__}/nested_late.json', sample_size = 2) ORDER BY id;
+----
+id	a	b	l	e	b_type	l_type
+1	1	NULL	{NULL}	{}	JSON	JSON[]
+2	2	NULL	{NULL,NULL}	{}	JSON	JSON[]
+3	3	"x"	{"\\"y\\"",5}	{"{\\"z\\":1}"}	JSON	JSON[]
+
+query
+SELECT id, o.b AS b, l, typeof(o.b) AS b_type, typeof(l) AS l_type FROM read_json('${__TEST_DIR__}/nested_late.json', sample_size = -1) ORDER BY id;
+----
+id	b	l	b_type	l_type
+1	NULL	{NULL}	VARCHAR	JSON[]
+2	NULL	{NULL,NULL}	VARCHAR	JSON[]
+3	x	{"\\"y\\"",5}	VARCHAR	JSON[]
+
+statement ok
+COPY (SELECT 1 AS id, NULL::BIGINT AS v) TO '${__TEST_DIR__}/part_1.json';
+
+statement ok
+COPY (SELECT 2 AS id, 5 AS v) TO '${__TEST_DIR__}/part_2.json';
+
+query
+SELECT id, v, typeof(v) AS type FROM read_json(['${__TEST_DIR__}/part_1.json', '${__TEST_DIR__}/part_2.json']) ORDER BY id;
+----
+id	v	type
+1	NULL	BIGINT
+2	5	BIGINT
+
+query
+SELECT id, v, typeof(v) AS type FROM read_json(['${__TEST_DIR__}/part_1.json', '${__TEST_DIR__}/part_2.json'], union_by_name = true) ORDER BY id;
+----
+id	v	type
+1	NULL	BIGINT
+2	5	BIGINT
+
+query
+SELECT id, v, typeof(v) AS type FROM read_json(['${__TEST_DIR__}/part_1.json', '${__TEST_DIR__}/part_2.json'], maximum_sample_files = 1) ORDER BY id;
+----
+id	v	type
+1	NULL	JSON
+2	5	JSON
+
+query
+SELECT id, v, typeof(v) AS type FROM read_json(['${__TEST_DIR__}/part_1.json', '${__TEST_DIR__}/part_1.json']) ORDER BY id;
+----
+id	v	type
+1	NULL	"NULL"
+1	NULL	"NULL"
+
+query
+SELECT id, v, typeof(v) AS type FROM read_json(['${__TEST_DIR__}/part_1.json', '${__TEST_DIR__}/part_1.json'], maximum_sample_files = 2) ORDER BY id;
+----
+id	v	type
+1	NULL	JSON
+1	NULL	JSON
+
+query
+SELECT id, v, typeof(v) AS type FROM read_json(['${__TEST_DIR__}/part_1.json', '${__TEST_DIR__}/part_1.json', '${__TEST_DIR__}/part_2.json'], maximum_sample_files = 2) ORDER BY id;
+----
+id	v	type
+1	NULL	JSON
+1	NULL	JSON
+2	5	JSON
+
+query
+SELECT id, v, typeof(v) AS type FROM read_json('${__TEST_DIR__}/part_1.json');
+----
+id	v	type
+1	NULL	"NULL"
+
+query
+SELECT id, v, typeof(v) AS type FROM read_json('${__TEST_DIR__}/part_1.json', sample_size = 1);
+----
+id	v	type
+1	NULL	JSON
+
+query
+SELECT m, typeof(m) AS type FROM read_json('${__TEST_DIR__}/part_1.json', records = false, map_inference_threshold = 1) t(m);
+----
+m	type
+{"(id,1)","(v,)"}	MAP(VARCHAR, BIGINT)
+
+statement ok
+DROP TABLE late_notes;

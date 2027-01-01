@@ -1,0 +1,166 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Bounds of a VARIANT field do not describe the field after a cast
+
+statement ok
+SET iceberg_use_server_side_scan_planning=false;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.variant_cast_field;
+
+# One data file; the bounds of 'age' are the integers 9 and 100.
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.variant_cast_field WITH ('format-version'='3') AS
+SELECT {'age': i}::VARIANT AS v FROM (VALUES (9), (50), (100)) t(i);
+
+query
+SELECT lower_bound, upper_bound, value_count
+FROM iceberg_column_stats('my_datalake.default_${__DATABASE__}.variant_cast_field');
+----
+{'$[\\'age\\']': 9}	{'$[\\'age\\']': 100}	3
+
+statement ok
+CREATE TEMP TABLE reference AS FROM my_datalake.default_${__DATABASE__}.variant_cast_field;
+
+statement ok
+CALL enable_logging('Iceberg', storage='memory');
+
+# As strings the values order '100' < '50' < '9', so the integer bounds do not bound the cast values.
+foreach TBL reference my_datalake.default_${__DATABASE__}.variant_cast_field
+
+query
+SELECT count(*) FROM ${TBL} WHERE v.age::VARCHAR = '50';
+----
+1
+
+query
+SELECT count(*) FROM ${TBL} WHERE v.age::VARCHAR < '5';
+----
+1
+
+query
+SELECT count(*) FROM ${TBL} WHERE v.age::VARCHAR > '5';
+----
+2
+
+# Each branch of an OR is a comparison on the cast value as well.
+query
+SELECT count(*) FROM ${TBL} WHERE v.age::VARCHAR = '50' OR v.age::VARCHAR = '7';
+----
+1
+
+endloop
+
+query
+SELECT count(*) FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%';
+----
+0
+
+# The uncast field is still compared against its bounds.
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.variant_cast_field WHERE v.age < 5;
+----
+0
+
+query
+SELECT count(*) FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.variant_cast_field;
+
+# An array has the bounds of its elements, which say nothing about the array cast to VARCHAR.
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.variant_cast_field WITH ('format-version'='3') AS
+SELECT {'tags': ['action', 'drama']}::VARIANT AS v;
+
+query
+SELECT lower_bound, upper_bound, value_count
+FROM iceberg_column_stats('my_datalake.default_${__DATABASE__}.variant_cast_field');
+----
+{'$[\\'tags\\']': action}	{'$[\\'tags\\']': drama}	1
+
+statement ok
+CREATE OR REPLACE TEMP TABLE reference AS FROM my_datalake.default_${__DATABASE__}.variant_cast_field;
+
+foreach TBL reference my_datalake.default_${__DATABASE__}.variant_cast_field
+
+query
+SELECT count(*) FROM ${TBL} WHERE v.tags::VARCHAR = '[action, drama]';
+----
+1
+
+query
+SELECT count(*) FROM ${TBL} WHERE v.tags::VARCHAR < 'a';
+----
+1
+
+endloop
+
+query
+SELECT count(*) FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%';
+----
+0
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.variant_cast_field;
+
+# A cast on a nested field is not compared against the bounds of that field either.
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.variant_cast_field WITH ('format-version'='3') AS
+SELECT {'a': {'b': i}, 'id': i}::VARIANT AS v FROM (VALUES (9), (50), (100)) t(i);
+
+statement ok
+CREATE OR REPLACE TEMP TABLE reference AS FROM my_datalake.default_${__DATABASE__}.variant_cast_field;
+
+foreach TBL reference my_datalake.default_${__DATABASE__}.variant_cast_field
+
+query
+SELECT count(*) FROM ${TBL} WHERE v.a.b::VARCHAR = '50';
+----
+1
+
+endloop
+
+query
+SELECT count(*) FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%';
+----
+0
+
+# The cast filter is left out; the filter on the uncast field still rules the file out, whichever is checked first.
+foreach TBL reference my_datalake.default_${__DATABASE__}.variant_cast_field
+
+query
+SELECT count(*) FROM ${TBL} WHERE v.a.b::VARCHAR = '50' AND v.id = 7;
+----
+0
+
+query
+SELECT count(*) FROM ${TBL} WHERE v.id = 7 AND v.a.b::VARCHAR = '50';
+----
+0
+
+endloop
+
+query
+SELECT count(*) FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%';
+----
+2
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.variant_cast_field;

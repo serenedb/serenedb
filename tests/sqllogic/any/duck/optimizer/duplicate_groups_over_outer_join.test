@@ -1,0 +1,34 @@
+show-column-names false
+
+statement ok
+CREATE TABLE l (a INT, b INT);
+
+statement ok
+INSERT INTO l VALUES (1, 2), (2, 3), (NULL, 1);
+
+statement ok
+CREATE TABLE r (b INT, c INT);
+
+statement ok
+INSERT INTO r VALUES (1, 1), (2, 2), (3, NULL);
+
+query
+SELECT l.a, count(*) FROM l LEFT JOIN r ON l.a = r.b WHERE l.b > r.c OR r.c IS NULL GROUP BY l.a, a ORDER BY 1;
+----
+1	1
+2	1
+NULL	1
+
+query
+SELECT l.a, l.a + 1, count(*) FROM l LEFT JOIN r ON l.a = r.b WHERE l.b > r.c OR r.c IS NULL GROUP BY l.a, l.a + 1 ORDER BY 1;
+----
+1	2	1
+2	3	1
+NULL	NULL	1
+
+query
+SELECT a + 1, count(*) FROM (SELECT l.a, l.a AS z FROM l FULL JOIN r ON l.a = r.b WHERE l.b > r.c OR r.c IS NULL) q GROUP BY a, z, a + 1 ORDER BY 1;
+----
+2	1
+3	1
+NULL	2

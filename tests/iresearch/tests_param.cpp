@@ -21,15 +21,15 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "tests_param.hpp"
+#include "tests/iresearch/tests_param.hpp"
 
 #include <absl/strings/str_cat.h>
 
 #include <atomic>
 #include <filesystem>
-#include <iresearch/runtime/runtime.hpp>
 
-#include "scripted_file_system.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "tests/iresearch/scripted_file_system.hpp"
 
 namespace tests {
 namespace {

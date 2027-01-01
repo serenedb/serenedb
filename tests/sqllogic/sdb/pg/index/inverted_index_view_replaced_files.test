@@ -1,0 +1,371 @@
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY replaced_words AS split_text(case := 'lower') WITH (frequency, position);
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'red fox', 'one'), (2, 'blue dog', 'two')) AS t(id, body, extra)) TO '${__TEST_DIR__}/replaced_one.parquet' (FORMAT parquet, COMPRESSION uncompressed);
+
+
+statement ok
+CREATE VIEW replaced_one AS SELECT * FROM read_parquet('${__TEST_DIR__}/replaced_one.parquet');
+
+
+statement ok
+CREATE INDEX replaced_one_i ON replaced_one USING inverted(body replaced_words) INCLUDE (id);
+
+
+statement ok
+CREATE INDEX replaced_one_too_i ON replaced_one USING inverted(body replaced_words);
+
+
+query
+SELECT id, body, extra FROM replaced_one_i WHERE body @@ 'fox';
+----
+id	body	extra
+1	red fox	one
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (3, 'red owl', 'six'), (4, 'blue fox', 'ten')) AS t(id, body, extra)) TO '${__TEST_DIR__}/replaced_one.parquet' (FORMAT parquet, COMPRESSION uncompressed);
+
+
+statement error
+SELECT id, body, extra FROM replaced_one_i WHERE body @@ 'fox';
+----
+db error: ERROR: index "replaced_one_i" is out of date: file "<slt:ignore>/replaced_one.parquet" changed
+HINT: Run REINDEX INDEX "replaced_one_i".
+
+
+query
+SELECT id FROM replaced_one_i WHERE body @@ 'fox';
+----
+id
+1
+
+
+query
+SELECT count(*) FROM replaced_one_i WHERE body @@ 'fox';
+----
+count
+1
+
+
+query
+SELECT id, extra FROM replaced_one_i WHERE body @@ 'cat';
+----
+id	extra
+
+
+statement ok
+REINDEX INDEX replaced_one_i;
+
+
+query
+SELECT id, body, extra FROM replaced_one_i WHERE body @@ 'fox';
+----
+id	body	extra
+4	blue fox	ten
+
+
+statement error
+SELECT id, body, extra FROM replaced_one_too_i WHERE body @@ 'fox';
+----
+db error: ERROR: index "replaced_one_too_i" is out of date: file "<slt:ignore>/replaced_one.parquet" changed
+HINT: Run REINDEX INDEX "replaced_one_too_i".
+
+
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS body, 10 AS n) TO '${__TEST_DIR__}/replaced_csv_a.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+COPY (SELECT 2 AS id, 'red owl' AS body, 20 AS n) TO '${__TEST_DIR__}/replaced_csv_b.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+COPY (SELECT 3 AS id, 'red cat' AS body, 30 AS n) TO '${__TEST_DIR__}/replaced_csv_c.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+CREATE VIEW replaced_csv AS SELECT * FROM read_csv('${__TEST_DIR__}/replaced_csv_*.csv');
+
+
+statement ok
+CREATE INDEX replaced_csv_i ON replaced_csv USING inverted(body replaced_words);
+
+
+statement ok
+COPY (SELECT 'red' AS colour, 1 AS id) TO '${__TEST_DIR__}/replaced_csv_a.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+COPY (SELECT 4 AS id, 'red hen' AS body, 40 AS n) TO '${__TEST_DIR__}/replaced_csv_0.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT id, body, n FROM replaced_csv_i WHERE body @@ 'owl' OR body @@ 'cat' OR body @@ 'hen' ORDER BY id;
+----
+id	body	n
+2	red owl	20
+3	red cat	30
+
+
+statement error
+SELECT id, body, n FROM replaced_csv_i WHERE body @@ 'red';
+----
+db error: ERROR: index "replaced_csv_i" is out of date: file "<slt:ignore>/replaced_csv_a.csv" changed
+HINT: Run REINDEX INDEX "replaced_csv_i".
+
+
+statement ok
+COPY (SELECT 1 AS id, 'blue fox' AS body, 11 AS n) TO '${__TEST_DIR__}/replaced_csv_a.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+REINDEX INDEX replaced_csv_i;
+
+
+query
+SELECT id, body, n FROM replaced_csv_i WHERE body @@ 'red' OR body @@ 'blue' ORDER BY id;
+----
+id	body	n
+1	blue fox	11
+2	red owl	20
+3	red cat	30
+4	red hen	40
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (3, 'red cat', 30), (5, 'red elk', 50)) AS t(id, body, n)) TO '${__TEST_DIR__}/replaced_csv_c.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT id, body, n FROM replaced_csv_i WHERE body @@ 'owl';
+----
+id	body	n
+2	red owl	20
+
+
+query
+SELECT id, body, n FROM replaced_csv_i WHERE body @@ 'cat';
+----
+id	body	n
+3	red cat	30
+
+
+statement ok
+REINDEX INDEX replaced_csv_i;
+
+
+query
+SELECT id, body, n FROM replaced_csv_i WHERE body @@ 'cat' OR body @@ 'elk' ORDER BY id;
+----
+id	body	n
+3	red cat	30
+5	red elk	50
+
+
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS body, 10 AS n) TO '${__TEST_DIR__}/replaced_json_a.json' (FORMAT json);
+
+
+statement ok
+COPY (SELECT 2 AS id, 'red owl' AS body, 20 AS n) TO '${__TEST_DIR__}/replaced_json_b.json' (FORMAT json);
+
+
+statement ok
+CREATE VIEW replaced_json AS SELECT * FROM read_json('${__TEST_DIR__}/replaced_json_*.json');
+
+
+statement ok
+CREATE INDEX replaced_json_i ON replaced_json USING inverted(body replaced_words);
+
+
+statement ok
+COPY (SELECT 'red' AS colour, 1 AS id) TO '${__TEST_DIR__}/replaced_json_a.json' (FORMAT json);
+
+
+query
+SELECT id, body, n FROM replaced_json_i WHERE body @@ 'owl';
+----
+id	body	n
+2	red owl	20
+
+
+statement error
+SELECT id, body, n FROM replaced_json_i WHERE body @@ 'fox';
+----
+db error: ERROR: index "replaced_json_i" is out of date: file "<slt:ignore>/replaced_json_a.json" changed
+HINT: Run REINDEX INDEX "replaced_json_i".
+
+
+statement ok
+COPY (SELECT 'red fox'::BLOB) TO '${__TEST_DIR__}/replaced_one.txt' (FORMAT blob);
+
+
+statement ok
+CREATE VIEW replaced_text AS SELECT size, content FROM read_text('${__TEST_DIR__}/replaced_one.txt');
+
+
+statement ok
+CREATE INDEX replaced_text_i ON replaced_text USING inverted(content replaced_words);
+
+
+statement ok
+CREATE VIEW replaced_blob AS SELECT filename, content FROM read_blob('${__TEST_DIR__}/replaced_one.txt');
+
+
+statement ok
+CREATE INDEX replaced_blob_i ON replaced_blob USING inverted(filename replaced_words);
+
+
+query
+SELECT size, content FROM replaced_text_i WHERE content @@ 'fox';
+----
+size	content
+7	red fox
+
+
+query
+SELECT encode(content, 'escape') AS content FROM replaced_blob_i WHERE filename @@ ts_phrase('replaced_one.txt');
+----
+content
+red fox
+
+
+statement ok
+COPY (SELECT 'red owl'::BLOB) TO '${__TEST_DIR__}/replaced_one.txt' (FORMAT blob);
+
+
+statement error
+SELECT size, content FROM replaced_text_i WHERE content @@ 'fox';
+----
+db error: ERROR: index "replaced_text_i" is out of date: file "<slt:ignore>/replaced_one.txt" changed
+HINT: Run REINDEX INDEX "replaced_text_i".
+
+
+statement error
+SELECT encode(content, 'escape') AS content FROM replaced_blob_i WHERE filename @@ ts_phrase('replaced_one.txt');
+----
+db error: ERROR: index "replaced_blob_i" is out of date: file "<slt:ignore>/replaced_one.txt" changed
+HINT: Run REINDEX INDEX "replaced_blob_i".
+
+
+statement ok
+COPY (SELECT concat_ws(chr(10), '# Intro', 'red fox', '# Install', 'blue fox', '')::BLOB) TO '${__TEST_DIR__}/replaced_notes_a.md' (FORMAT blob);
+
+
+statement ok
+CREATE VIEW replaced_notes AS SELECT title, content FROM read_markdown_sections('${__TEST_DIR__}/replaced_notes_*.md');
+
+
+statement ok
+CREATE INDEX replaced_notes_i ON replaced_notes USING inverted(content replaced_words);
+
+
+query
+SELECT title FROM replaced_notes_i WHERE content @@ 'fox' ORDER BY title;
+----
+title
+Install
+Intro
+
+
+statement ok
+COPY (SELECT concat_ws(chr(10), '# Remove', 'red owl', '')::BLOB) TO '${__TEST_DIR__}/replaced_notes_a.md' (FORMAT blob);
+
+
+statement error
+SELECT title FROM replaced_notes_i WHERE content @@ 'fox';
+----
+db error: ERROR: Error reading Markdown file <slt:ignore>/replaced_notes_a.md: index "replaced_notes_i" is out of date: file "<slt:ignore>/replaced_notes_a.md" changed
+HINT: Run REINDEX INDEX "replaced_notes_i".
+
+
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS body, 10 AS n) TO '${__TEST_DIR__}/replaced_one.arrow' (FORMAT arrow);
+
+
+statement ok
+CREATE VIEW replaced_arrow AS SELECT * FROM read_arrow('${__TEST_DIR__}/replaced_one.arrow');
+
+
+statement ok
+CREATE INDEX replaced_arrow_i ON replaced_arrow USING inverted(body replaced_words);
+
+
+query
+SELECT id, body, n FROM replaced_arrow_i WHERE body @@ 'fox';
+----
+id	body	n
+1	red fox	10
+
+
+statement ok
+COPY (SELECT 2 AS id, 'red owl' AS body, 20 AS n) TO '${__TEST_DIR__}/replaced_one.arrow' (FORMAT arrow);
+
+
+statement error
+SELECT id, body, n FROM replaced_arrow_i WHERE body @@ 'fox';
+----
+db error: ERROR: index "replaced_arrow_i" is out of date: file "<slt:ignore>/replaced_one.arrow" changed
+HINT: Run REINDEX INDEX "replaced_arrow_i".
+
+
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS body, 10 AS n) TO '${__TEST_DIR__}/replaced_inner_a.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW replaced_inner AS SELECT * FROM read_parquet('${__TEST_DIR__}/replaced_inner_*.parquet');
+
+
+statement ok
+CREATE INDEX replaced_inner_i ON replaced_inner USING inverted(body replaced_words);
+
+
+statement ok
+CREATE VIEW replaced_outer AS SELECT id, body, n FROM replaced_inner_i;
+
+
+statement ok
+CREATE INDEX replaced_outer_i ON replaced_outer USING inverted(body replaced_words) INCLUDE (n);
+
+
+statement ok
+COPY (SELECT 2 AS id, 'red owl' AS body, 20 AS n) TO '${__TEST_DIR__}/replaced_inner_a.parquet' (FORMAT parquet);
+
+
+query
+SELECT n FROM replaced_outer_i WHERE body @@ 'fox';
+----
+n
+10
+
+
+statement ok
+SET statement_timeout = '30s';
+
+
+statement error
+REINDEX INDEX replaced_outer_i;
+----
+db error: ERROR: index "replaced_inner_i" is out of date: file "<slt:ignore>/replaced_inner_a.parquet" changed
+HINT: Run REINDEX INDEX "replaced_inner_i".
+
+
+statement ok
+REINDEX INDEX replaced_inner_i;
+
+
+statement ok
+REINDEX INDEX replaced_outer_i;
+
+
+query
+SELECT n FROM replaced_outer_i WHERE body @@ 'owl';
+----
+n
+20

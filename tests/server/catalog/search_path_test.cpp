@@ -20,11 +20,11 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
 #include <vector>
 
-#include "catalog/search_path.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "server/catalog/search_path.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -66,8 +66,8 @@ TEST(SearchPathTest, RefusesWhatIsNoList) {
       ParseSearchPath(text);
       ADD_FAILURE() << text;
     } catch (const irs::SqlException& error) {
-      EXPECT_EQ(error.error().errcode, ERRCODE_INVALID_PARAMETER_VALUE);
-      EXPECT_EQ(error.error().errdetail, "List syntax is invalid.");
+      EXPECT_EQ(error.Code(), ERRCODE_INVALID_PARAMETER_VALUE);
+      EXPECT_EQ(error.Error().errdetail, "List syntax is invalid.");
     }
   }
 }

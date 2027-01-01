@@ -5,12 +5,14 @@
 #include "linenoise.h"
 #include "highlighting.hpp"
 
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/peg/compiled_grammar.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/peg/compiled_grammar.hpp"
 #include <span>
 #include <string>
-#include "iresearch/shell/shell_highlight.hpp"
-#include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
+#include "server/shell/highlight.hpp"
+#include "server/parser/peg/tokenizer/highlight.hpp"
 
 namespace duckdb {
 
@@ -39,7 +41,7 @@ static tokenType convertToken(TokenType token_type) {
 	case TokenType::END_OF_INPUT_AUTOCOMPLETE:
 		return tokenType::TOKEN_OPERATOR;
 	default:
-		throw duckdb::InternalException("Unrecognized token type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized token type"));
 	}
 }
 
@@ -195,8 +197,8 @@ std::string Highlighting::HighlightText(char *buf, size_t len, size_t start_pos,
 		}
 		if (prev_pos > start) {
 #ifdef DEBUG
-			throw InternalException("ERROR - Rendering at position %llu after rendering at position %llu\n", start,
-			                        prev_pos);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("ERROR - Rendering at position ", start, " after rendering at position ", prev_pos));
 #endif
 			Linenoise::Log("ERROR - Rendering at position %llu after rendering at position %llu\n", start, prev_pos);
 			continue;

@@ -258,7 +258,9 @@ The function `icu_calendar_names()` lists the calendars, such as `buddhist`, `he
 
 <SqlLogicTest id="reference/sql/types/date-and-time/calendar_names" />
 
+- A `DATE`, a `TIME` and a `TIMESTAMP` are Gregorian under every calendar. So are the results of casting a `TIMESTAMPTZ` to one of them, of `AT TIME ZONE` and of `current_date`.
 - If the months of a calendar differ from the Gregorian months, a `TIMESTAMPTZ` also prints in that calendar. With `islamic`, July 15, 2024 is `1446-01-10`.
+- `strftime` writes a `TIMESTAMPTZ` with the year, month, day, day of the year and week of the calendar. Months have the English name of the Gregorian month with the same number, as `monthname` gives it, and a 13th month is `Undecimber`.
 - In a calendar with 13 months, such as `hebrew`, adding an interval fails with `INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.`
 
 If a query returns an unexpected day, hour or year, check the two settings:
@@ -269,7 +271,7 @@ If a query returns an unexpected day, hour or year, check the two settings:
 
 An `INTERVAL` is a length of time. Add it to a `DATE`, `TIMESTAMP`, `TIMESTAMPTZ` or `TIME`, or subtract it from one.
 
-An interval keeps three separate counts: months, days and microseconds. Write an amount and a unit, either as a keyword after a number or inside the text. Each unit is turned into the next smaller of the three counts: a year into 12 months, a week into 7 days, an hour into microseconds. An amount that is an expression goes in parentheses. The keyword form takes one unit, so `INTERVAL 1 MONTH 1 DAY` is a syntax error. Text can hold several units, as in `INTERVAL '1 month 1 day'`, a time as `hh:mm:ss`, and years and months as `1-2`. An `ago` at the end turns the sign around. The two forms of ISO 8601 work as well, as in `INTERVAL 'P1Y2M3DT4H5M6S'` and `INTERVAL 'P0001-02-03T04:05:06'`:
+An interval keeps three separate counts: months, days and microseconds. Write an amount and a unit, either as a keyword after a number or inside the text. Each unit is turned into the next smaller of the three counts: a year into 12 months, a week into 7 days, an hour into microseconds. An amount that is an expression goes in parentheses. The keyword form takes one unit, so `INTERVAL 1 MONTH 1 DAY` is a syntax error. Text can hold several units, as in `INTERVAL '1 month 1 day'`, a time as `hh:mm:ss` or `hh:mm`, or as `mm:ss.f` with decimals behind the second number, and years and months as `1-2`. An `ago` at the end turns the sign around. The two forms of ISO 8601 work as well, as in `INTERVAL 'P1Y2M3DT4H5M6S'` and `INTERVAL 'P0001-02-03T04:05:06'`:
 
 <SqlLogicTest id="reference/sql/types/date-and-time/interval_example_001" />
 
@@ -332,7 +334,7 @@ The operators `+` and `-` add an interval to a `TIMESTAMP`, `TIMESTAMPTZ`, `DATE
 A `DATE` plus an `INTERVAL` is a `TIMESTAMP`, also when the interval has no microseconds. The date counts as midnight of that day, as if it was cast to `TIMESTAMP` first.
 </DocCallout>
 
-The difference of two `TIMESTAMP`s, or of two `TIMESTAMPTZ`s, is an `INTERVAL` with days and microseconds and no months. The difference of two `DATE`s is the number of days between them, as an integer:
+The difference of two `TIMESTAMP`s, or of two `TIMESTAMPTZ`s, is an `INTERVAL` with days and microseconds and no months. The difference of two `TIME`s is an `INTERVAL` as well. The difference of two `DATE`s is the number of days between them, as an integer:
 
 <SqlLogicTest id="reference/sql/types/date-and-time/interval_example_007" />
 

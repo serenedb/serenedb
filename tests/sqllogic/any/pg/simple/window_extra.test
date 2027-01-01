@@ -118,6 +118,37 @@ id	val	lv
 5	e	e
 
 
+statement ok
+CREATE SEQUENCE win_seq
+
+
+query
+SELECT id, sum(grp) OVER w AS total,
+  nth_value(val, nextval('win_seq')::int) OVER w AS nth
+FROM win_data
+WINDOW w AS (ORDER BY id
+  ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+ORDER BY id
+----
+id	total	nth
+1	8	a
+2	8	b
+3	8	c
+4	8	d
+5	8	e
+
+
+query
+SELECT currval('win_seq') AS calls
+----
+calls
+5
+
+
+statement ok
+DROP SEQUENCE win_seq
+
+
 # Cleanup
 
 statement ok

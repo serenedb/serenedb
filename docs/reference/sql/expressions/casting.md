@@ -73,6 +73,7 @@ A cast has one of these forms:
 - `value::type`, a shorter form, as in PostgreSQL
 - `TRY_CAST(value AS type)`, which returns `NULL` where the other forms fail
 - `type 'text'`, a type name before a string constant, which converts the constant
+- `type(value)`, for a built-in type whose name is one plain word, such as `int4('42')` or `float8(price)`. A function of the same name comes first when it takes the value, but a quoted string without a type is always cast, as in `box('(1,1),(0,0)')`
 
 `type` is a [data type](../types/index.md) with its parameters, such as `INTEGER`, `DECIMAL(10, 2)` or `TEXT[]`. When the conversion succeeds, `CAST`, `::` and `TRY_CAST` give the same value:
 
@@ -333,11 +334,11 @@ A string constant, such as `'2024-03-16'`, takes the type that its place in the 
 
 <SqlLogicTest id="reference/sql/expressions/casting/literals" />
 
-A function or an operator with versions for several types takes one whose type can read the constant, and among several of them the one for the type of the other argument. So a timestamp minus `'2024-03-15'` is the time between the two, and a time plus `'1 hour'` is an hour later:
+A function or an operator with versions for several types takes one whose type can read the constant, and among several of them the one for the type of the other argument. So a timestamp minus `'2024-03-15'` is the time between the two, and a time plus `'1 hour'` is an hour later. In a [set operation](../select/set-operations.md), the constant takes the type of its column:
 
 <SqlLogicTest id="reference/sql/expressions/casting/literal_places" />
 
-When every argument is a string constant, nothing decides between the versions, and the call fails. Put the type name before the constant:
+When several versions are left and all of them take numbers there, it is the one for `DOUBLE PRECISION`, as in `INTERVAL '1 hour' * '2.5'` or `abs('-5')`. When every argument is a string constant and the versions take other types, nothing decides between them, and the call fails. Put the type name before the constant:
 
 <SqlLogicTest id="reference/sql/expressions/casting/literal_overloads" />
 

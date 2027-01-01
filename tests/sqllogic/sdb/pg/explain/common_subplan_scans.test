@@ -102,3 +102,36 @@ SELECT json_serialize_plan('SELECT sum(id) FROM css_a.t WHERE d = 1.0000001', op
 ----
 pushed_search_refused	plain_scan_refused
 t	f
+
+statement ok
+CREATE TABLE css_b.texts (s TEXT);
+
+statement ok
+INSERT INTO css_b.texts VALUES ('значение'), ('value'), (NULL);
+
+# these pairs of plans differ only in what the scan makes of the column
+query
+SELECT x.n AS bytes, y.n AS characters
+FROM (SELECT sum(octet_length(s)) AS n FROM css_b.texts) x, (SELECT sum(length(s)) AS n FROM css_b.texts) y;
+----
+bytes	characters
+21	13
+
+query
+SELECT x.n AS two, y.n AS three
+FROM (SELECT max(left(s, 2)) AS n FROM css_b.texts) x, (SELECT max(left(s, 3)) AS n FROM css_b.texts) y;
+----
+two	three
+зн	зна
+
+query
+EXPLAIN (FORMAT compact) SELECT x.n AS a, y.n AS b
+FROM (SELECT sum(octet_length(s)) AS n FROM css_b.texts) x, (SELECT sum(octet_length(s)) AS n FROM css_b.texts) y;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: __common_subplan_1; Table Index: 20; Execution Mode: PIPELINE_DEPENDENT
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
+    IRESEARCH_SCAN (est=3) Table: texts; Projections: octet_length(s)
+  CROSS_PRODUCT
+    CTE_SCAN (est=1) CTE Index: 20
+    CTE_SCAN (est=1) CTE Index: 20

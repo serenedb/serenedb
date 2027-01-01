@@ -4,34 +4,112 @@ target_sources(
         builtin.cpp
         builtin_text.cpp
         commit.cpp
-        current_names.cpp
-        definition_io.cpp
-        dependents.cpp
+        definition/current_names.cpp
+        definition/dependents.cpp
+        definition/place_script.cpp
+        definition/print.cpp
+        definition/references.cpp
+        definition/tree.cpp
         directory.cpp
+        drain_gate.cpp
+        information_schema/functions/macros.cpp
+        information_schema/functions/misc.cpp
+        information_schema/tables/columns.cpp
+        information_schema/tables/sql_features.cpp
+        information_schema/tables/sql_implementation_info.cpp
+        information_schema/tables/sql_parts.cpp
+        information_schema/tables/sql_sizing.cpp
+        information_schema/views/foreign_server_options.cpp
+        information_schema/views/triggers.cpp
         instance_directory.cpp
         instance_oids.cpp
-        log.cpp
+        log/definition_io.cpp
+        log/log.cpp
+        log/record.cpp
         lookup.cpp
         names.cpp
-        pins.cpp
-        place_script.cpp
+        pg_catalog/functions/acl.cpp
+        pg_catalog/functions/backup.cpp
+        pg_catalog/functions/column_size.cpp
+        pg_catalog/functions/dbsize.cpp
+        pg_catalog/functions/description.cpp
+        pg_catalog/functions/format_type.cpp
+        pg_catalog/functions/input_check.cpp
+        pg_catalog/functions/macros.cpp
+        pg_catalog/functions/misc.cpp
+        pg_catalog/functions/objectaddress.cpp
+        pg_catalog/functions/pg_config.cpp
+        pg_catalog/functions/pg_hba_file_rules.cpp
+        pg_catalog/functions/pg_ident_file_mappings.cpp
+        pg_catalog/functions/pg_cursor.cpp
+        pg_catalog/functions/pg_prepared_statement.cpp
+        pg_catalog/functions/pg_show_all_settings.cpp
+        pg_catalog/functions/regproc.cpp
+        pg_catalog/functions/replication.cpp
+        pg_catalog/functions/ruleutils.cpp
+        pg_catalog/functions/sequence.cpp
+        pg_catalog/functions/session.cpp
+        pg_catalog/functions/statistics.cpp
+        pg_catalog/functions/subscription.cpp
+        pg_catalog/functions/width_bucket.cpp
+        pg_catalog/tables/pg_aggregate.cpp
+        pg_catalog/tables/pg_am.cpp
+        pg_catalog/tables/pg_attrdef.cpp
+        pg_catalog/tables/pg_attribute.cpp
+        pg_catalog/tables/pg_auth_members.cpp
+        pg_catalog/tables/pg_authid.cpp
+        pg_catalog/tables/pg_class.cpp
+        pg_catalog/tables/pg_collation.cpp
+        pg_catalog/tables/pg_constraint.cpp
+        pg_catalog/tables/pg_database.cpp
+        pg_catalog/tables/pg_db_role_setting.cpp
+        pg_catalog/tables/pg_default_acl.cpp
+        pg_catalog/tables/pg_depend.cpp
+        pg_catalog/tables/pg_description.cpp
+        pg_catalog/tables/pg_enum.cpp
+        pg_catalog/tables/pg_foreign_data_wrapper.cpp
+        pg_catalog/tables/pg_foreign_server.cpp
+        pg_catalog/tables/pg_index.cpp
+        pg_catalog/tables/pg_init_privs.cpp
+        pg_catalog/tables/pg_language.cpp
+        pg_catalog/tables/pg_namespace.cpp
+        pg_catalog/tables/pg_opclass.cpp
+        pg_catalog/tables/pg_opfamily.cpp
+        pg_catalog/tables/pg_proc.cpp
+        pg_catalog/tables/pg_range.cpp
+        pg_catalog/tables/pg_replication_origin.cpp
+        pg_catalog/tables/pg_rewrite.cpp
+        pg_catalog/tables/pg_sequence.cpp
+        pg_catalog/tables/pg_shdepend.cpp
+        pg_catalog/tables/pg_shdescription.cpp
+        pg_catalog/tables/pg_subscription.cpp
+        pg_catalog/tables/pg_subscription_rel.cpp
+        pg_catalog/tables/pg_tablespace.cpp
+        pg_catalog/tables/pg_trigger.cpp
+        pg_catalog/tables/pg_ts_dict.cpp
+        pg_catalog/tables/pg_type.cpp
+        pg_catalog/views/pg_stat_progress_basebackup.cpp
+        pg_catalog/views/pg_stat_progress_create_index.cpp
         plan_uses.cpp
-        print.cpp
-        progress.cpp
-        record.cpp
-        references.cpp
-        register_sources.cpp
-        remote_files.cpp
-        remote_scan.cpp
-        remote_write.cpp
-        rights.cpp
-        role_graph.cpp
+        rights/rights.cpp
+        rights/role_graph.cpp
         running.cpp
+        sdb/functions/dependencies.cpp
+        sdb/functions/docs.cpp
+        sdb/functions/jobs.cpp
+        sdb/functions/stack_trace.cpp
+        sdb/tables/contributors.cpp
+        sdb/tables/flags.cpp
+        sdb/tables/licenses.cpp
+        sdb/tables/merges.cpp
+        sdb/tables/merges_history.cpp
+        sdb/tables/metrics.cpp
+        sdb/tables/progress.cpp
+        sdb/views/pg_stat_progress_create_table_as.cpp
         search_path.cpp
-        secret.cpp
+        secret/secret.cpp
         sequence.cpp
         session.cpp
-        source.cpp
         start.cpp
         statement/alter.cpp
         statement/change.cpp
@@ -43,9 +121,60 @@ target_sources(
         statement/role.cpp
         statement/sequence.cpp
         statement/table.cpp
+        subscription_progress.cpp
+        system/acl.cpp
+        system/builtin.cpp
+        system/builtin_functions.cpp
+        system/columns.cpp
+        system/comments.cpp
+        system/filter.cpp
+        system/function_registry.cpp
+        system/listing.cpp
+        system/lookup.cpp
+        system/registry.cpp
+        system/scan_function.cpp
+        system/sizes.cpp
+        system/source.cpp
+        system/table.cpp
+        system/types.cpp
+        tokenizer/composites.cpp
+        tokenizer/config.cpp
+        tokenizer/features.cpp
+        tokenizer/filter_tokens_tokenizer.cpp
+        tokenizer/geo_options.cpp
+        tokenizer/option_help.cpp
+        tokenizer/options.cpp
+        tokenizer/pool.cpp
+        tokenizer/sql.cpp
+        tokenizer/tsdictionary.cpp
         transaction.cpp
         transactions.cpp
-        tree.cpp
+        types/builtin.cpp
+        types/mapping.cpp
         version.cpp
         view.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    catalog
+    secret/default_secrets.cpp
+    secret/key_value_secret.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    catalog_sdb_functions
+    sdb/functions/columns.cpp
+    sdb/functions/databases.cpp
+    sdb/functions/instance.cpp
+    sdb/functions/logs.cpp
+    sdb/functions/profiling.cpp
+    sdb/functions/relations.cpp
+    sdb/functions/routines.cpp
+    sdb/functions/session.cpp
+    sdb/functions/storage.cpp
+    sdb/functions/system_functions.cpp
+    sdb/functions/test_all_types.cpp
+    sdb/functions/test_vector_types.cpp
 )

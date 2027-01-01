@@ -28,14 +28,14 @@
 #include <cstring>
 #include <limits>
 
-#include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/formats/ivf/kmeans.hpp"
 #include "iresearch/formats/ivf/knn.hpp"
 #include "iresearch/formats/ivf/random.hpp"
-#include "iresearch/index/vector_kernels.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/blas.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/formats/ivf/reader.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/math/blas.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs {
 namespace {
@@ -63,12 +63,6 @@ bool SuperKMeansGate(uint32_t d, uint32_t k, uint32_t min_k) {
 
 float& MatAt(float* a, int lda, int i, int j) noexcept {
   return a[i + static_cast<size_t>(j) * lda];
-}
-
-void Gemm(const char* ta, const char* tb, int m, int n, int k, float alpha,
-          const float* a, int lda, const float* b, int ldb, float beta,
-          float* c, int ldc) {
-  sgemm_(ta, tb, &m, &n, &k, &alpha, a, &lda, b, &ldb, &beta, c, &ldc);
 }
 
 }  // namespace
@@ -180,28 +174,21 @@ void MatrixQr(int m, int n, float* a) {
 
 void ApplyRotation(const float* rotation, size_t d, size_t n, const float* in,
                    float* out) {
-  const float one = 1.f;
-  const float zero = 0.f;
-  const auto di = static_cast<int>(d);
-  const auto ni = static_cast<int>(n);
   if (n == 1) {
+    const float one = 1.f;
+    const float zero = 0.f;
+    const auto di = static_cast<int>(d);
     const int inc = 1;
     sgemv_("Transposed", &di, &di, &one, rotation, &di, in, &inc, &zero, out,
            &inc);
     return;
   }
-  sgemm_("Transposed", "Not transposed", &di, &ni, &di, &one, rotation, &di, in,
-         &di, &zero, out, &di);
+  Gemm("T", "N", d, n, d, 1.f, rotation, d, in, d, 0.f, out, d);
 }
 
 void ApplyRotationTransposed(const float* rotation, size_t d, size_t n,
                              const float* in, float* out) {
-  const float one = 1.f;
-  const float zero = 0.f;
-  const auto di = static_cast<int>(d);
-  const auto ni = static_cast<int>(n);
-  sgemm_("Not", "Not", &di, &ni, &di, &one, rotation, &di, in, &di, &zero, out,
-         &di);
+  Gemm("N", "N", d, n, d, 1.f, rotation, d, in, d, 0.f, out, d);
 }
 
 bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,
@@ -318,7 +305,7 @@ std::span<const float> TrainableRows(std::span<const float> rows, size_t d,
   return kept;
 }
 
-void KeepTrainableRows(std::vector<float>& rows, size_t d) {
+void KeepTrainableRows(ScratchVector<float>& rows, size_t d) {
   const auto trainable = TrainablePredicate(d);
   const size_t n = rows.size() / d;
   size_t kept = 0;
@@ -409,7 +396,7 @@ void AssignNearestT(const float* data, size_t n, const float* centroids,
 void AssignNearest(VectorMetric metric, const float* data, size_t n,
                    const float* centroids, uint32_t k, uint32_t d,
                    std::vector<uint32_t>& out) {
-  Resolve(metric, [&]<VectorMetric Metric>() {
+  Resolve(metric, [&]<VectorMetric Metric> {
     AssignNearestT<Metric>(data, n, centroids, k, d, out);
   });
 }

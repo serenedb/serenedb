@@ -25,8 +25,8 @@
 #include <string_view>
 #include <utility>
 
-#include "connector/duckdb_copy_filesystem.hpp"
-#include "network/http/response_writer.hpp"
+#include "server/formats/copy/file_system.hpp"
+#include "server/network/http/response_writer.hpp"
 
 namespace sdb::network::http {
 

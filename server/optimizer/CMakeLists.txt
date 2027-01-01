@@ -1,0 +1,215 @@
+target_sources(
+    sereneserver
+    PRIVATE
+        search/ann_join_plan.cpp
+        search/filter_builder.cpp
+        search/filter_printer.cpp
+        search/geo_filter_builder.cpp
+        search/inet_filter_builder.cpp
+        search/partial_index_scan.cpp
+        search/plan.cpp
+        search/plan_index.cpp
+        search/scorer_options.cpp
+        search/ts_dict_plan.cpp
+        spatial_join.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    optimizer
+    aggregate_function_rewriter.cpp
+    aggregate_reuse.cpp
+    aggregate_reuse/materialized.cpp
+    aggregate_rewrite.cpp
+    aggregate_rewrite_helper.cpp
+    build_probe_side.cpp
+    column_binding_replacer.cpp
+    column_lifetime_analyzer.cpp
+    common_aggregate.cpp
+    common_subplan.cpp
+    compressed_materialization.cpp
+    constant_or_null_simplification.cpp
+    cse.cpp
+    cte_filter_pusher.cpp
+    cte_filter_pusher/join_filter_collector.cpp
+    cte_filter_pusher/join_filter_pusher.cpp
+    cte_inlining.cpp
+    distinct_pushdown.cpp
+    empty_result_pullup.cpp
+    execution_rewrites.cpp
+    expression_heuristics.cpp
+    expression_pattern.cpp
+    expression_rewriter.cpp
+    filter_pullup.cpp
+    filter_pushdown.cpp
+    filter_pushdown/combiner.cpp
+    filter_statistics.cpp
+    grouping_sets.cpp
+    in_clause_rewriter.cpp
+    join_elimination.cpp
+    join_filter_pushdown.cpp
+    join_filter_pushdown/cte.cpp
+    late_materialization.cpp
+    late_materialization_helper.cpp
+    limit_pushdown.cpp
+    multi_stage_aggregate_rewriter.cpp
+    optimizer.cpp
+    outer_join_simplification.cpp
+    partial_aggregate_pushdown.cpp
+    partitioned_execution.cpp
+    projection_placement.cpp
+    projection_pullup.cpp
+    regex_range_filter.cpp
+    remove_duplicate_groups.cpp
+    remove_redundant_order_keys.cpp
+    remove_unused_columns.cpp
+    row_group_pruner.cpp
+    row_number_rewriter.cpp
+    runtime_filter_cast.cpp
+    sampling_pushdown.cpp
+    scalar_fn_pushdown.cpp
+    statistics_propagator.cpp
+    topn.cpp
+    topn_window_elimination.cpp
+    type.cpp
+    type_pushdown.cpp
+    unnest_rewriter.cpp
+    window_self_join.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    optimizer_compressed_materialization
+    compressed_materialization/bucket_composition.cpp
+    compressed_materialization/bucket_date_trunc.cpp
+    compressed_materialization/compress_aggregate.cpp
+    compressed_materialization/compress_comparison_join.cpp
+    compressed_materialization/compress_order.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    optimizer_join_order
+    join_order/cardinality_estimator.cpp
+    join_order/cost_model.cpp
+    join_order/join_predicate.cpp
+    join_order/join_relation_set.cpp
+    join_order/operator.cpp
+    join_order/optimizer.cpp
+    join_order/plan_enumerator.cpp
+    join_order/query_graph.cpp
+    join_order/query_graph_manager.cpp
+    join_order/relation_manager.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    optimizer_pullup
+    filter_pullup/aggregate.cpp
+    filter_pullup/both_side.cpp
+    filter_pullup/filter.cpp
+    filter_pullup/from_left.cpp
+    filter_pullup/projection.cpp
+    filter_pullup/set_operation.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    optimizer_pushdown
+    filter_pushdown/aggregate.cpp
+    filter_pushdown/cross_product.cpp
+    filter_pushdown/filter.cpp
+    filter_pushdown/get.cpp
+    filter_pushdown/inner_join.cpp
+    filter_pushdown/left_join.cpp
+    filter_pushdown/limit.cpp
+    filter_pushdown/mark_join.cpp
+    filter_pushdown/outer_join.cpp
+    filter_pushdown/projection.cpp
+    filter_pushdown/recursive_cte.cpp
+    filter_pushdown/secure_view.cpp
+    filter_pushdown/semi_anti_join.cpp
+    filter_pushdown/set_operation.cpp
+    filter_pushdown/single_join.cpp
+    filter_pushdown/unnest.cpp
+    filter_pushdown/window.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    optimizer_relation_statistics
+    relation_statistics/extractor.cpp
+    relation_statistics/helper.cpp
+    relation_statistics/operator.cpp
+    relation_statistics/relation_statistics.cpp
+    relation_statistics/scan.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    optimizer_rule
+    rule/arithmetic_simplification.cpp
+    rule/case_simplification.cpp
+    rule/comparison_simplification.cpp
+    rule/concat_flattening.cpp
+    rule/conjunction_simplification.cpp
+    rule/constant_folding.cpp
+    rule/contains_to_in_clause.cpp
+    rule/date_part_simplification.cpp
+    rule/distinct_aggregate.cpp
+    rule/distributivity.cpp
+    rule/empty_needle_removal.cpp
+    rule/enum_comparison.cpp
+    rule/equal_or_null_simplification.cpp
+    rule/in_clause_simplification.cpp
+    rule/invoke_inlining.cpp
+    rule/join_dependent_filter.cpp
+    rule/least_greatest_simplification.cpp
+    rule/like_optimizations.cpp
+    rule/list_comprehension_rewrite.cpp
+    rule/list_extract_list_value_folding.cpp
+    rule/list_transform_unrolling.cpp
+    rule/monotone_predicate.cpp
+    rule/monotone_preimage.cpp
+    rule/move_constants.cpp
+    rule/not_comparison_simplification.cpp
+    rule/not_conjunction_simplification.cpp
+    rule/ordered_aggregate.cpp
+    rule/predicate_factoring.cpp
+    rule/regex_optimizations.cpp
+    rule/string_prefix.cpp
+    rule/struct_extract_struct_pack_folding.cpp
+    rule/timestamp_comparison.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    optimizer_statistics_expression
+    statistics/expression/aggregate.cpp
+    statistics/expression/between.cpp
+    statistics/expression/case.cpp
+    statistics/expression/columnref.cpp
+    statistics/expression/comparison.cpp
+    statistics/expression/conjunction.cpp
+    statistics/expression/constant.cpp
+    statistics/expression/derived.cpp
+    statistics/expression/function.cpp
+    statistics/expression/operator.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    optimizer_statistics_operator
+    statistics/operator/aggregate.cpp
+    statistics/operator/cross_product.cpp
+    statistics/operator/cte.cpp
+    statistics/operator/filter.cpp
+    statistics/operator/get.cpp
+    statistics/operator/join.cpp
+    statistics/operator/limit.cpp
+    statistics/operator/order.cpp
+    statistics/operator/projection.cpp
+    statistics/operator/secure_view.cpp
+    statistics/operator/set_operation.cpp
+    statistics/operator/window.cpp
+)

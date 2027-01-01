@@ -23,41 +23,19 @@
 
 #include <absl/container/flat_hash_set.h>
 
+#include "iresearch/utils/containers/equal_for.hpp"
+#include "iresearch/utils/containers/slot_size.hpp"
+
 namespace irs::containers {
-namespace detail {
 
-template<typename T>
-char IsCompleteHelper(char (*)[sizeof(T)]);
-
-template<typename T>
-int IsCompleteHelper(...);
-
-template<size_t Sizeof, typename T>
-constexpr bool SetSizeofChecker() noexcept {
-  if constexpr (sizeof(IsCompleteHelper<T>(nullptr)) == sizeof(char)) {
-    static_assert(sizeof(T) <= Sizeof,
-                  "For large T better to use NodeHashSet. "
-                  "If you really sure what do you do,"
-                  " please use absl::flat_hash_set directly.");
-  }
-  return true;
-}
-
-}  // namespace detail
-
-template<typename T,
-         typename Hash =
-           typename absl::container_internal::FlatHashSetPolicy<T>::DefaultHash,
-         typename Eq =
-           typename absl::container_internal::FlatHashSetPolicy<T>::DefaultEq,
-         typename Allocator =
-           typename absl::container_internal::FlatHashSetPolicy<T>::DefaultAlloc
-#if !defined(ABSL_HAVE_ADDRESS_SANITIZER) && \
-  !defined(ABSL_HAVE_MEMORY_SANITIZER)
-         ,  // TODO(mbkkt) After additional benchmarks change Sizeof
-         typename = std::enable_if_t<detail::SetSizeofChecker<32, T>()>
-#endif
-         >
+template<
+  typename T,
+  typename Hash = absl::container_internal::FlatHashSetPolicy<T>::DefaultHash,
+  typename Eq = EqualFor<
+    Hash, typename absl::container_internal::FlatHashSetPolicy<T>::DefaultEq>,
+  typename Allocator =
+    absl::container_internal::FlatHashSetPolicy<T>::DefaultAlloc>
+  requires(FitsSlot<T>())
 using FlatHashSet = absl::flat_hash_set<T, Hash, Eq, Allocator>;
 
 }  // namespace irs::containers

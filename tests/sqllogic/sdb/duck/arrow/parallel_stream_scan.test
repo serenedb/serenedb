@@ -20,10 +20,10 @@ statement ok
 SET threads = 4;
 
 statement ok
-CREATE TABLE t AS SELECT *, row_number() OVER () - 1 AS scan_pos FROM read_arrow('${__TEST_DIR__}/claims.arrows');
+CREATE TABLE t AS FROM read_arrow('${__TEST_DIR__}/claims.arrows');
 
 query
-SELECT count(*), count(*) FILTER (WHERE i != scan_pos), sum(i) FROM t;
+SELECT count(*), count(*) FILTER (WHERE i != rowid), sum(i) FROM t;
 ----
 count	count	sum
 300000	0	44999850000

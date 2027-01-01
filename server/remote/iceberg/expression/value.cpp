@@ -1,0 +1,275 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/remote/iceberg/expression/value.hpp"
+
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/vector/vector.hpp"
+
+namespace duckdb {
+
+static DeserializeResult DeserializeError(const string_t& blob,
+                                          const LogicalType& type) {
+  return DeserializeResult(absl::StrCat(
+    "Failed to deserialize blob '", blob.AsView(), "' of size ", blob.GetSize(),
+    ", attempting to produce value of type '", type.ToString(), "'"));
+}
+
+static DeserializeResult DeserializeDecimal(const string_t& blob,
+                                            const LogicalType& type) {
+  D_ASSERT(type.id() == LogicalTypeId::DECIMAL);
+
+  uint8_t width;
+  uint8_t scale;
+  if (!type.GetDecimalProperties(width, scale)) {
+    return DeserializeError(blob, type);
+  }
+
+  auto physical_type = type.InternalType();
+  if (blob.GetSize() == 0 || blob.GetSize() > GetTypeIdSize(physical_type)) {
+    return DeserializeError(blob, type);
+  }
+  return irs::Resolve<DecimalTypes>(physical_type, [&]<typename T> {
+    T value;
+    Decimal::TryDecodeBigEndian(const_data_ptr_cast(blob.GetData()),
+                                blob.GetSize(), value);
+    return Value::DECIMAL(value, width, scale);
+  });
+}
+
+static DeserializeResult DeserializeUUID(const string_t& blob,
+                                         const LogicalType& type) {
+  D_ASSERT(type.id() == LogicalTypeId::UUID);
+
+  if (blob.GetSize() != sizeof(uhugeint_t)) {
+    return DeserializeError(blob, type);
+  }
+
+  return Value::UUID(UUID::FromBlob(const_data_ptr_cast(blob.GetData())));
+}
+
+template<typename T, typename... PROMOTED>
+static DeserializeResult ReadBytes(const string_t& blob,
+                                   const LogicalType& type) {
+  if (blob.GetSize() == sizeof(T)) {
+    return Value::CreateValue(Load<T>(const_data_ptr_cast(blob.GetData())));
+  }
+  if constexpr (sizeof...(PROMOTED) != 0) {
+    return ReadBytes<PROMOTED...>(blob, type);
+  } else {
+    return DeserializeError(blob, type);
+  }
+}
+
+//! FIXME: because of schema evolution, there are rules for inferring the
+//! correct type that we need to apply: See
+//! https://iceberg.apache.org/spec/#schema-evolution
+DeserializeResult IcebergValue::DeserializeValue(
+  const string_t& blob, const LogicalType& type,
+  std::optional<SerializeBound> bound) {
+  switch (type.id()) {
+    case LogicalTypeId::INTEGER:
+      return ReadBytes<int32_t>(blob, type);
+    case LogicalTypeId::BIGINT:
+      return ReadBytes<int64_t, int32_t>(blob, type);
+    case LogicalTypeId::DATE:
+      return ReadBytes<date_t>(blob, type);
+    case LogicalTypeId::TIME:
+      return ReadBytes<dtime_t>(blob, type);
+    case LogicalTypeId::TIMESTAMP:
+      return ReadBytes<timestamp_t, date_t>(blob, type);
+    case LogicalTypeId::TIMESTAMP_TZ:
+      return ReadBytes<timestamp_tz_t>(blob, type);
+    case LogicalTypeId::TIMESTAMP_NS:
+      return ReadBytes<timestamp_ns_t, date_t>(blob, type);
+    case LogicalTypeId::TIMESTAMP_TZ_NS:
+      return ReadBytes<timestamp_tz_ns_t>(blob, type);
+    case LogicalTypeId::FLOAT:
+      return ReadBytes<float>(blob, type);
+    case LogicalTypeId::DOUBLE:
+      return ReadBytes<double, float>(blob, type);
+    case LogicalTypeId::BLOB: {
+      return Value::BLOB((data_ptr_t)blob.GetData(), blob.GetSize());
+    }
+    case LogicalTypeId::VARCHAR: {
+      auto data = blob.GetData();
+      auto size = blob.GetSize();
+      if (irs::utf8_utils::IsValid(data, size)) {
+        return Value(std::string_view{data, size});
+      }
+      if (!bound) {
+        return DeserializeError(blob, type);
+      }
+      // Previous versions of DuckDB-Iceberg truncated string metrics to N
+      // bytes, which could split a multi-byte character and produce invalid
+      // UTF-8. Repair the bound from its longest valid UTF-8 prefix.
+      const idx_t len = irs::utf8_utils::ValidPrefixLength(data, size);
+      if (len == 0) {
+        return DeserializeError(blob, type);
+      }
+      if (*bound == SerializeBound::LOWER_BOUND) {
+        return Value(std::string_view{data, len});
+      }
+      // The stored bytes continue past the prefix, so the prefix itself is too
+      // small.
+      std::string rounded;
+      if (!TruncateAndIncrementString(std::string_view{data, size}, rounded,
+                                      len)) {
+        return DeserializeError(blob, type);
+      }
+      return Value(std::move(rounded));
+    }
+    case LogicalTypeId::DECIMAL: {
+      return DeserializeDecimal(blob, type);
+    }
+    case LogicalTypeId::BOOLEAN: {
+      if (blob.GetSize() != 1) {
+        return DeserializeError(blob, type);
+      }
+      const bool val = blob.GetData()[0] != '\0';
+      return Value::BOOLEAN(val);
+    }
+    case LogicalTypeId::UUID:
+      return DeserializeUUID(blob, type);
+    default:
+      break;
+  }
+  return DeserializeError(blob, type);
+}
+
+std::string_view IcebergValue::TruncateString(std::string_view input,
+                                              idx_t max_length) {
+  // A prefix truncated on a code-point boundary is a valid lower bound (<=
+  // input).
+  return input.substr(0, irs::utf8_utils::CharacterStart(input, max_length));
+}
+
+bool IcebergValue::TruncateAndIncrementString(std::string_view input,
+                                              std::string& result,
+                                              idx_t max_length) {
+  // If the whole value fits within the bound length it is itself a valid
+  // (exact) upper bound; nothing to truncate or increment.
+  if (input.size() <= max_length) {
+    result = input;
+    return true;
+  }
+
+  // Truncate to a code-point boundary, then round up to a valid upper bound by
+  // incrementing the last code point. If every code point is the maximum, no
+  // representable upper bound exists and the caller should omit it (it is
+  // optional).
+  result = TruncateString(input, max_length);
+  return irs::utf8_utils::FindNextLegalUtf8(result);
+}
+
+template<typename T>
+static Value WriteBytes(const LogicalType& type, const Value& input) {
+  const auto value = input.GetValue<T>();
+  if constexpr (requires { T::infinity(); }) {
+    if (!Value::IsFinite(value)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Cannot write infinity/-infinity for type ", type.ToString()));
+    }
+  }
+  return Value::BLOB(const_data_ptr_cast(&value), sizeof(value));
+}
+
+Value IcebergValue::SerializeValue(const Value& input_value,
+                                   const LogicalType& column_type,
+                                   SerializeBound bound_type,
+                                   const IcebergMetricsConfig& metrics_config) {
+  switch (column_type.id()) {
+    case LogicalTypeId::INTEGER:
+      return WriteBytes<int32_t>(column_type, input_value);
+    case LogicalTypeId::BIGINT:
+      return WriteBytes<int64_t>(column_type, input_value);
+    case LogicalTypeId::FLOAT:
+      return WriteBytes<float>(column_type, input_value);
+    case LogicalTypeId::DOUBLE:
+      return WriteBytes<double>(column_type, input_value);
+    case LogicalTypeId::DATE:
+      return WriteBytes<date_t>(column_type, input_value);
+    case LogicalTypeId::TIMESTAMP:
+      return WriteBytes<timestamp_t>(column_type, input_value);
+    case LogicalTypeId::TIMESTAMP_TZ:
+      return WriteBytes<timestamp_tz_t>(column_type, input_value);
+    case LogicalTypeId::TIMESTAMP_NS:
+      return WriteBytes<timestamp_ns_t>(column_type, input_value);
+    case LogicalTypeId::TIMESTAMP_TZ_NS:
+      return WriteBytes<timestamp_tz_ns_t>(column_type, input_value);
+    case LogicalTypeId::VARCHAR: {
+      const auto& input = StringValue::Get(input_value);
+      std::string incremented;
+      std::string_view val;
+      if (bound_type == SerializeBound::UPPER_BOUND) {
+        // an upper bound must be truncated and rounded up to stay >= every
+        // value
+        if (!TruncateAndIncrementString(input, incremented,
+                                        metrics_config.truncate_length)) {
+          // No representable upper bound could be produced; omit it (optional
+          // per spec).
+          return Value(LogicalType::BLOB);
+        }
+        val = incremented;
+      } else {
+        // a truncated prefix is already a valid lower bound (<= every value)
+        val = TruncateString(input, metrics_config.truncate_length);
+      }
+      return Value::BLOB_RAW(val);
+    }
+    case LogicalTypeId::DECIMAL: {
+      const auto decimal = input_value.DefaultCastAs(column_type);
+      return irs::Resolve<DecimalTypes>(
+        column_type.InternalType(), [&]<typename T> {
+          data_t bytes[sizeof(hugeint_t)];
+          const auto size =
+            Decimal::EncodeShortest(decimal.GetValueUnsafe<T>(), bytes);
+          return Value::BLOB(bytes, size);
+        });
+    }
+    case LogicalTypeId::BLOB:
+      D_ASSERT(input_value.type() == LogicalType::BLOB);
+      return input_value;
+    case LogicalTypeId::BOOLEAN: {
+      //! Iceberg serializes boolean bounds as a single byte: 0x00 = false, 0x01
+      //! = true. The statistics of a Parquet column have it as a TINYINT, a
+      //! partition has it as a BOOLEAN; the BOOLEAN cast accepts both.
+      const uint8_t val =
+        input_value.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>() ? 1
+                                                                         : 0;
+      return Value::BLOB(const_data_ptr_cast(&val), sizeof(uint8_t));
+    }
+      // GEOMETRY and VARIANT bounds are not produced via this path; they
+      // require multi-double / variant-binary encodings built inline at the
+      // stats-collection site (see IcebergDataFileStats::Populate).
+    case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::VARIANT:
+    default:
+      break;
+  }
+  // return no serialized value, also no error.
+  return Value(LogicalType::BLOB);
+}
+
+}  // namespace duckdb

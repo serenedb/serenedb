@@ -1,0 +1,74 @@
+# The planner knows only an estimate of the rows of a series in months or in a time zone, so it can't drop a LIMIT or rely on a sum.
+query
+SELECT count(*) AS n FROM (SELECT * FROM generate_series(TIMESTAMPTZ '2024-02-01 00:00:00+00', TIMESTAMPTZ '2024-03-01 00:00:00+00', INTERVAL '1 month') LIMIT 1) s;
+----
+n
+1
+
+
+query
+SELECT count(*) AS n FROM (SELECT * FROM generate_series(TIMESTAMPTZ '2024-01-01 00:00:00+00', TIMESTAMPTZ '2024-01-06 00:00:00+00', INTERVAL '1 day') LIMIT 5) s;
+----
+n
+5
+
+
+query
+SELECT count(*) AS n FROM (SELECT * FROM generate_series(TIMESTAMP '2024-02-01 00:00:00', TIMESTAMP '2024-05-01 00:00:00', INTERVAL '1 month') LIMIT 3) s;
+----
+n
+3
+
+
+query
+SELECT count(*) AS n FROM (SELECT * FROM generate_series(TIMESTAMP '2024-01-01 00:00:00', TIMESTAMP '2024-01-06 00:00:00', INTERVAL '1 day') LIMIT 6) s;
+----
+n
+6
+
+
+statement ok
+CREATE TABLE gstr_t (v BIGINT, a TIMESTAMPTZ, b TIMESTAMPTZ);
+
+
+statement ok
+INSERT INTO gstr_t VALUES (1700000000000000000, '2024-01-01 00:00:00+00', '2024-01-06 00:00:00+00');
+
+
+query
+SELECT sum(v) AS total, count(*) AS n FROM gstr_t, generate_series(TIMESTAMPTZ '2024-01-01 00:00:00+00', TIMESTAMPTZ '2024-01-06 00:00:00+00', INTERVAL '1 day');
+----
+total	n
+10200000000000000000	6
+
+
+query
+SELECT sum(v) AS total, count(*) AS n FROM gstr_t, generate_series(a, b, INTERVAL '1 day');
+----
+total	n
+10200000000000000000	6
+
+
+query
+SELECT count(*) AS n FROM (SELECT s FROM gstr_t, generate_series(a, b, INTERVAL '1 day') s LIMIT 2) l;
+----
+n
+2
+
+
+query
+SELECT total FROM (SELECT sum(1::BIGINT) AS total FROM generate_series(TIMESTAMPTZ '2024-01-01 00:00:00+00', TIMESTAMPTZ '2024-01-08 00:00:00+00', INTERVAL '1 day')) t WHERE total >= 8;
+----
+total
+8
+
+
+query
+SELECT count(*) AS n FROM generate_series(TIMESTAMPTZ '2024-02-01 00:00:00+00', TIMESTAMPTZ '2024-01-01 00:00:00+00', INTERVAL '1 day');
+----
+n
+0
+
+
+statement ok
+DROP TABLE gstr_t;

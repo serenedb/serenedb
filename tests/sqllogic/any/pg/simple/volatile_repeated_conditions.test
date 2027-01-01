@@ -285,6 +285,7 @@ statement ok
 CREATE SEQUENCE vrc_or_select;
 
 
+skipif serenedb
 query
 SELECT count(*) FILTER (WHERE o) AS n FROM (SELECT nextval('vrc_or_select') % 2 = 0 OR nextval('vrc_or_select') % 2 = 0 AS o FROM vrc_x) q;
 ----
@@ -292,11 +293,28 @@ n
 3
 
 
+onlyif serenedb
+query
+SELECT count(*) FILTER (WHERE o) AS n FROM (SELECT nextval('vrc_or_select') % 2 = 0 OR nextval('vrc_or_select') % 2 = 0 AS o FROM vrc_x) q;
+----
+n
+2
+
+
+skipif serenedb
 query
 SELECT currval('vrc_or_select') AS calls;
 ----
 calls
 6
+
+
+onlyif serenedb
+query
+SELECT currval('vrc_or_select') AS calls;
+----
+calls
+5
 
 
 statement ok

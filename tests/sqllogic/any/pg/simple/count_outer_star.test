@@ -80,6 +80,74 @@ n
 1
 
 
+# A column of the subquery with the name of the outer table doesn't hide it
+query
+SELECT (SELECT count(o.*) FROM (SELECT 5 AS o) s) AS n FROM cos_a o;
+----
+n
+3
+
+
+query
+SELECT (SELECT count(o.*) FROM (SELECT ROW(5, 6) AS o) s) AS n FROM cos_a o;
+----
+n
+3
+
+
+# An outer table without columns, which an outer join can leave out
+statement ok
+CREATE TABLE cos_z (a int);
+
+
+statement ok
+INSERT INTO cos_z VALUES (1), (2);
+
+
+statement ok
+ALTER TABLE cos_z DROP COLUMN a;
+
+
+query
+SELECT (SELECT count(z.*)) AS n FROM cos_z z;
+----
+n
+2
+
+
+query
+SELECT (SELECT count(z.*) FILTER (WHERE true)) AS n FROM cos_z z;
+----
+n
+2
+
+
+query
+SELECT (SELECT count(z.*) FILTER (WHERE s.i > 1) FROM (VALUES (1), (2), (3)) s(i)) AS n FROM cos_z z;
+----
+n
+2
+2
+
+
+query
+SELECT (SELECT count(z.*)) AS n FROM (VALUES (1), (2), (3)) s(i) LEFT JOIN cos_z z ON s.i = 1;
+----
+n
+2
+
+
+query
+SELECT (SELECT count(z.*)) AS n FROM (VALUES (1), (2), (3)) s(i) LEFT JOIN cos_z z ON false;
+----
+n
+0
+
+
+statement ok
+DROP TABLE cos_z;
+
+
 statement ok
 CREATE VIEW cos_v AS SELECT (SELECT count(a.*)) AS n FROM cos_a a;
 

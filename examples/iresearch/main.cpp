@@ -21,10 +21,10 @@
 #include <absl/strings/str_format.h>
 
 #include <cstdio>
-#include <iresearch/utils/command.hpp>
 #include <string_view>
 
 #include "examples.hpp"
+#include "server/app/command_registry.hpp"
 
 namespace {
 

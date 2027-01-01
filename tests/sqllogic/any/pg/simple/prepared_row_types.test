@@ -1,0 +1,209 @@
+# A row type of a parameter or a result column is the one the table has when the statement runs.
+
+statement ok
+CREATE TABLE prt (a INTEGER);
+
+statement ok
+INSERT INTO prt VALUES (1);
+
+statement ok
+CREATE FUNCTION prt_a(prt) RETURNS INTEGER LANGUAGE sql AS 'SELECT ($1).a';
+
+statement ok
+PREPARE prt_declared(prt) AS SELECT ($1).a;
+
+statement ok
+PREPARE prt_unused(prt, INTEGER) AS SELECT $2;
+
+statement ok
+PREPARE prt_array(prt[]) AS SELECT ($1)[2].a;
+
+statement ok
+PREPARE prt_inferred AS SELECT prt_a($1) AS a;
+
+statement ok
+PREPARE prt_whole(prt) AS SELECT $1 AS r;
+
+statement ok
+PREPARE prt_filter(prt) AS SELECT count(*) FROM prt WHERE prt = $1;
+
+statement ok
+PREPARE prt_row AS SELECT prt FROM prt;
+
+statement ok
+PREPARE prt_rows AS SELECT array_agg(prt) AS r, count(*) FROM prt;
+
+statement ok
+PREPARE prt_with_column AS SELECT prt, a FROM prt;
+
+query
+SELECT name, array_to_string(parameter_types, ',') AS parameter_types,
+       array_to_string(result_types, ',') AS result_types
+FROM pg_prepared_statements
+WHERE name IN ('prt_declared', 'prt_array', 'prt_inferred', 'prt_whole')
+ORDER BY name;
+----
+name	parameter_types	result_types
+prt_array	prt[]	integer
+prt_declared	prt	integer
+prt_inferred	prt	integer
+prt_whole	prt	prt
+
+query
+EXECUTE prt_declared(ROW(2));
+----
+a
+2
+
+query
+EXECUTE prt_row;
+----
+prt
+(1)
+
+statement ok
+ALTER TABLE prt ADD COLUMN b INTEGER DEFAULT 7;
+
+query
+EXECUTE prt_declared(ROW(2, 3));
+----
+a
+2
+
+query
+EXECUTE prt_unused(ROW(2, 3), 5);
+----
+?column?
+5
+
+query
+EXECUTE prt_array(ARRAY[ROW(1, 2), ROW(3, 4)]::prt[]);
+----
+a
+3
+
+query
+EXECUTE prt_inferred(ROW(4, 5));
+----
+a
+4
+
+query
+EXECUTE prt_whole(ROW(6, 7));
+----
+r
+(6,7)
+
+query
+EXECUTE prt_filter(ROW(1, 7));
+----
+count
+1
+
+query
+EXECUTE prt_row;
+----
+prt
+(1,7)
+
+query
+EXECUTE prt_rows;
+----
+r	count
+{"(1,7)"}	1
+
+query
+EXECUTE prt_with_column;
+----
+prt	a
+(1,7)	1
+
+onlyif postgres
+statement error
+EXECUTE prt_declared(ROW(2));
+----
+<REGEX>:.*cannot cast type record to prt.*
+
+
+skipif postgres
+statement error
+EXECUTE prt_declared(ROW(2));
+----
+<REGEX>:.*does not match with prt.*
+
+
+statement ok
+ALTER TABLE prt RENAME COLUMN b TO c;
+
+query
+SELECT to_json(prt) AS r FROM prt;
+----
+r
+{"a":1,"c":7}
+
+query
+EXECUTE prt_row;
+----
+prt
+(1,7)
+
+statement ok
+ALTER TABLE prt ALTER COLUMN c TYPE TEXT;
+
+query
+EXECUTE prt_whole(ROW(6, 'x y'));
+----
+r
+(6,"x y")
+
+query
+EXECUTE prt_row;
+----
+prt
+(1,7)
+
+statement ok
+ALTER TABLE prt DROP COLUMN c;
+
+query
+EXECUTE prt_whole(ROW(6));
+----
+r
+(6)
+
+query
+EXECUTE prt_with_column;
+----
+prt	a
+(1)	1
+
+statement ok
+ALTER TABLE prt ALTER COLUMN a TYPE BIGINT;
+
+query
+EXECUTE prt_row;
+----
+prt
+(1)
+
+statement error
+EXECUTE prt_with_column;
+----
+db error: ERROR: cached plan must not change result type
+
+
+statement ok
+DROP TABLE prt CASCADE;
+
+onlyif postgres
+statement error
+EXECUTE prt_whole(ROW(6));
+----
+<REGEX>:.*cache lookup failed for type.*
+
+
+skipif postgres
+statement error
+EXECUTE prt_whole(ROW(6));
+----
+<REGEX>:.*type "prt" of a parameter was dropped or replaced after the statement was prepared.*

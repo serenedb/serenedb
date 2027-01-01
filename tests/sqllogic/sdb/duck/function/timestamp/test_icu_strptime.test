@@ -605,3 +605,52 @@ query
 select try_strptime('2015-01-05 00:00:00 FNORD', '%Y-%m-%d %H:%M:%S %Z');
 ----
 NULL
+
+# an offset in the text fixes the moment, whether or not the session's zone is in summer time now: one of the two always is
+foreach zone Australia/Sydney Europe/Berlin
+
+statement ok
+SET TimeZone = '${zone}';
+
+query
+SELECT strptime('2024-07-01 12:00:00 +00:00', ['%Y-%m-%d %H:%M:%S %z']) = TIMESTAMPTZ '2024-07-01 12:00:00+00',
+	strptime('2024-01-01 12:00:00 -0330', ['%Y-%m-%d', '%Y-%m-%d %H:%M:%S %z']) = TIMESTAMPTZ '2024-01-01 15:30:00+00',
+	try_strptime('2024-07-01 12:00:00 +00:00', ['%Y-%m-%d %H:%M:%S %z', '%Y-%m-%d %H:%M:%S']) = TIMESTAMPTZ '2024-07-01 12:00:00+00',
+	strptime('2024-07-01 12:00:00 Asia/Tokyo +01:00', '%Y-%m-%d %H:%M:%S %Z %z') = TIMESTAMPTZ '2024-07-01 11:00:00+00';
+----
+t	t	t	t
+
+query
+SELECT bool_and(strptime(text, ['%Y-%m-%d %H:%M:%S %z', '%Y-%m-%d %H:%M:%S']) = instant)
+FROM (VALUES ('2024-07-01 12:00:00 +00:00', TIMESTAMPTZ '2024-07-01 12:00:00+00'),
+	('2024-07-01 12:00:00', '2024-07-01 12:00:00'::TIMESTAMPTZ),
+	('2024-01-01 12:00:00 +02:00', TIMESTAMPTZ '2024-01-01 10:00:00+00'),
+	('2024-01-01 12:00:00', '2024-01-01 12:00:00'::TIMESTAMPTZ)) texts(text, instant);
+----
+t
+
+query
+SELECT count(*) FROM (SELECT strftime(TIMESTAMP '1969-12-31 22:00:00.123456' + i * INTERVAL '977 hours 13 minutes 7 seconds', '%Y-%m-%d %H:%M:%S.%f') || zone AS text
+	FROM range(700) r(i), (VALUES ('+00:00'), ('+05:30'), ('-11:15'), ('+14')) zones(zone))
+WHERE strptime(text, ['%d.%m.%Y %z', '%Y-%m-%d %H:%M:%S.%f%z']) IS DISTINCT FROM text::TIMESTAMPTZ;
+----
+0
+
+query
+SELECT strptime('2024-02-30 10:00 +01:00', ['%Y-%m-%d %H:%M %z']) = TIMESTAMPTZ '2024-03-01 09:00:00+00',
+	epoch_ns(strptime('2024-07-04 10:00:00.123456789 +01:00', ['%d.%m.%Y %z', '%Y-%m-%d %H:%M:%S.%n %z']));
+----
+t	1720083600123456789
+
+endloop
+
+statement ok
+SET Calendar = 'hebrew';
+
+query
+SELECT epoch(strptime('5784-03-01 00:00 +02:00', ['%Y-%m-%d %H:%M %z']));
+----
+1699912800
+
+statement ok
+RESET Calendar;

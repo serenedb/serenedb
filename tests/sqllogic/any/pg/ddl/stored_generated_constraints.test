@@ -1,0 +1,133 @@
+statement ok
+CREATE TABLE sgc_t (a INT, v INT GENERATED ALWAYS AS (a + 1) VIRTUAL, b INT GENERATED ALWAYS AS (a * 2) STORED NOT NULL, c TEXT, UNIQUE (b));
+
+
+statement count 1
+INSERT INTO sgc_t (a) VALUES (1);
+
+
+statement error (null value in column "b" of relation "sgc_t" violates not-null constraint|NOT NULL constraint failed: sgc_t.b)
+INSERT INTO sgc_t (a) VALUES (NULL);
+
+
+statement error (duplicate key value violates unique constraint "sgc_t_b_key")
+INSERT INTO sgc_t (a) VALUES (1);
+
+
+statement count 0
+INSERT INTO sgc_t (a) VALUES (1) ON CONFLICT (b) DO NOTHING;
+
+
+statement count 1
+INSERT INTO sgc_t (a, c) VALUES (1, 'again') ON CONFLICT (b) DO UPDATE SET c = excluded.c;
+
+
+statement count 1
+INSERT INTO sgc_t (a, c) VALUES (2, 'new') ON CONFLICT (b) DO UPDATE SET c = excluded.c;
+
+
+query
+SELECT * FROM sgc_t ORDER BY a;
+----
+a	v	b	c
+1	2	2	again
+2	3	4	new
+
+
+statement error (duplicate key value violates unique constraint "sgc_t_b_key")
+UPDATE sgc_t SET a = 1 WHERE a = 2;
+
+
+statement ok
+CREATE TABLE sgc_ref (a INT, b INT GENERATED ALWAYS AS (a * 2) STORED REFERENCES sgc_t (b));
+
+
+statement count 1
+INSERT INTO sgc_ref (a) VALUES (1);
+
+
+statement error (insert or update on table "sgc_ref" violates foreign key constraint "sgc_ref_b_fkey")
+INSERT INTO sgc_ref (a) VALUES (7);
+
+
+statement error (insert or update on table "sgc_ref" violates foreign key constraint "sgc_ref_b_fkey")
+UPDATE sgc_ref SET a = 7;
+
+
+statement error (update or delete on table "sgc_t" violates (foreign key constraint|RESTRICT setting of foreign key constraint) "sgc_ref_b_fkey")
+UPDATE sgc_t SET a = 5 WHERE a = 1;
+
+
+statement ok
+CREATE TABLE sgc_alter (a INT, b INT GENERATED ALWAYS AS (a * 2) STORED, v INT GENERATED ALWAYS AS (a * 3) VIRTUAL, c INT, d INT);
+
+
+statement count 1
+INSERT INTO sgc_alter (a, c, d) VALUES (1, 5, 5);
+
+
+statement ok
+ALTER TABLE sgc_alter ALTER COLUMN b SET NOT NULL;
+
+
+statement error (null value in column "b" of relation "sgc_alter" violates not-null constraint|NOT NULL constraint failed: sgc_alter.b)
+INSERT INTO sgc_alter (a) VALUES (NULL);
+
+
+statement ok
+ALTER TABLE sgc_alter ALTER COLUMN b DROP NOT NULL;
+
+
+statement ok
+ALTER TABLE sgc_alter ADD CONSTRAINT sgc_alter_u UNIQUE (b);
+
+
+statement error (duplicate key value violates unique constraint "sgc_alter_u")
+INSERT INTO sgc_alter (a) VALUES (1);
+
+
+statement ok
+ALTER TABLE sgc_alter ALTER COLUMN c TYPE TEXT USING ('b' || b::TEXT);
+
+
+statement ok
+ALTER TABLE sgc_alter ALTER COLUMN d TYPE TEXT USING ('v' || v::TEXT);
+
+
+query
+SELECT * FROM sgc_alter;
+----
+a	b	v	c	d
+1	2	3	b2	v3
+
+
+statement ok
+ANALYZE sgc_t;
+
+
+statement ok
+VACUUM sgc_t;
+
+
+statement ok
+VACUUM ANALYZE sgc_t;
+
+
+statement ok
+ANALYZE sgc_t (b);
+
+
+statement ok
+CREATE TABLE sgc_key (a INT, b INT GENERATED ALWAYS AS (a * 2) STORED, PRIMARY KEY (b));
+
+
+statement count 1
+INSERT INTO sgc_key (a) VALUES (1);
+
+
+statement error (duplicate key value violates unique constraint "sgc_key_pkey")
+INSERT INTO sgc_key (a) VALUES (1);
+
+
+statement ok
+DROP TABLE sgc_ref, sgc_t, sgc_alter, sgc_key;

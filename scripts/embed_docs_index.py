@@ -126,7 +126,7 @@ def grow_section(file: BinaryIO, image: bytes) -> None:
     if not last:
         raise EmbedError(f"{SECTION.decode()} must be alone in the last "
                          f"loadable segment; link with "
-                         f"server/docs/docs_index.ld")
+                         f"server/app/docs/index.ld")
 
     content = (TAG + struct.pack("<QQ", len(image), len(image))).ljust(
         PAYLOAD_OFFSET, b"\0") + image
@@ -166,7 +166,7 @@ def fill_region(file: BinaryIO, image: bytes) -> None:
         if len(image) > capacity:
             raise EmbedError(f"the docs index takes {len(image)} bytes, more "
                              f"than the {capacity}-byte region; raise "
-                             f"kCapacity in server/docs/docs_index_image.cpp")
+                             f"kCapacity in server/app/docs/index_image.cpp")
         payload = at + PAYLOAD_OFFSET
         mapped[at + SIZE_OFFSET:at + SIZE_OFFSET + 8] = struct.pack(
             "<Q", len(image))
@@ -179,7 +179,7 @@ def main() -> int:
         description="Write the documentation index into the binary: an ELF "
                     "binary's .sdb_docs section grows to fit it exactly, a "
                     "Mach-O binary's fixed region "
-                    "(server/docs/docs_index_image.cpp) is filled in place.")
+                    "(server/app/docs/index_image.cpp) is filled in place.")
     parser.add_argument("binary", type=pathlib.Path)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--corpus", type=pathlib.Path,

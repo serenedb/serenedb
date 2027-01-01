@@ -48,6 +48,42 @@ SELECT n, total FROM chv.default.cv_agg;
 n	total
 3	60
 
+statement ok
+CREATE VIEW chv.default.cv_calls AS SELECT id, trim(val) AS t, trim(BOTH 'c' FROM val) AS b, nullif(qty, 10) AS nu, greatest(qty, 15) AS g, count(*) OVER () AS n FROM chv.default.cv_src;
+
+query
+SELECT id, t, b, nu, g, n FROM chv.default.cv_calls ORDER BY id;
+----
+id	t	b	nu	g	n
+1	a	a	NULL	15	3
+2	b	b	20	20	3
+3	c	(empty)	30	30	3
+
+statement ok
+DROP VIEW chv.default.cv_calls;
+
+statement error
+CREATE VIEW chv.default.cv_half AS SELECT id, qty / 2 AS half FROM chv.default.cv_src;
+----
+db error: ERROR: cannot use "/" on server "chv"
+DETAIL: It has no operator that drops the remainder of a division of integers.
+HINT: Call one of its functions, such as "intDiv" or divide.
+
+
+statement ok
+CREATE VIEW chv.default.cv_half AS SELECT id, "intDiv"(qty, 3) AS third, divide(qty, 4) AS quarter FROM chv.default.cv_src;
+
+query
+SELECT id, third, quarter FROM chv.default.cv_half ORDER BY id;
+----
+id	third	quarter
+1	3	2.5
+2	6	5
+3	10	7.5
+
+statement ok
+DROP VIEW chv.default.cv_half;
+
 # 3) subquery-predicate view (the nested SELECT's refs are catalog-stripped too)
 statement ok
 CREATE VIEW chv.default.cv_sub AS SELECT id, val FROM chv.default.cv_src WHERE id IN (SELECT id FROM chv.default.cv_src WHERE qty >= 20);

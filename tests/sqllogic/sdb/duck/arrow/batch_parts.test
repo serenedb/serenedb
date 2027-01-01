@@ -24,10 +24,10 @@ statement ok
 SET threads = 8;
 
 statement ok
-CREATE TABLE t AS SELECT *, row_number() OVER () - 1 AS scan_pos FROM read_arrow('${__TEST_DIR__}/one_batch.arrow');
+CREATE TABLE t AS FROM read_arrow('${__TEST_DIR__}/one_batch.arrow');
 
 query
-SELECT count(*), count(*) FILTER (WHERE i != scan_pos), sum(i), count(s), count(*) FILTER (WHERE s != md5(i::VARCHAR)),
+SELECT count(*), count(*) FILTER (WHERE i != rowid), sum(i), count(s), count(*) FILTER (WHERE s != md5(i::VARCHAR)),
        sum(l[2]), count(*) FILTER (WHERE st.a != i OR st.b != i::VARCHAR)
 FROM t;
 ----

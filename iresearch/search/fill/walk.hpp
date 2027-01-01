@@ -23,19 +23,25 @@
 #include <span>
 #include <utility>
 
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/detail/erasure.hpp"
-#include "iresearch/search/detail/window.hpp"
+#include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/fill/impl.hpp"
 #include "iresearch/search/lead/concept.hpp"
 #include "iresearch/search/lead/constant_scored.hpp"
+#include "iresearch/search/plan/erasure.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::fill {
+
+template<typename Leaf>
+IRS_FORCE_INLINE doc_id_t SeekFrom(Leaf& leaf, doc_id_t doc, doc_id_t min) {
+  SDB_ASSERT(doc_limits::valid(min));
+  return doc < min ? leaf.Seek(min) : doc;
+}
 
 template<lead::Type Leaf>
 class WalkDocs {
@@ -46,34 +52,23 @@ class WalkDocs {
   explicit WalkDocs(Args&&... args) : _leaf{std::forward<Args>(args)...} {}
 
   doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
-    auto doc = From(min);
-    while (doc < max) {
-      const uint32_t offset = doc - min;
-      SetBit(mask[offset / detail::kWindowBits], offset % detail::kWindowBits);
-      doc = _leaf.Next();
-    }
-    return _doc = doc;
+    return Apply<false>(min, max, mask);
   }
 
   doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
-    auto doc = From(min);
-    while (doc < max) {
-      const uint32_t offset = doc - min;
-      UnsetBit(mask[offset / detail::kWindowBits],
-               offset % detail::kWindowBits);
-      doc = _leaf.Next();
-    }
-    return _doc = doc;
+    return Apply<true>(min, max, mask);
   }
 
  private:
-  doc_id_t From(doc_id_t min) {
-    SDB_ASSERT(doc_limits::valid(min));
-    auto doc = _doc;
-    if (doc < min) {
-      doc = _leaf.Seek(min);
+  template<bool kAndNot>
+  IRS_FORCE_INLINE doc_id_t Apply(doc_id_t min, doc_id_t max,
+                                  uint64_t* IRS_RESTRICT mask) {
+    auto doc = SeekFrom(_leaf, _doc, min);
+    while (doc < max) {
+      detail::ApplyBit<kAndNot>(mask, doc - min);
+      doc = _leaf.Next();
     }
-    return doc;
+    return _doc = doc;
   }
 
   Leaf _leaf;
@@ -100,7 +95,7 @@ class WalkScored {
                 score_t* IRS_RESTRICT scores) {
     ABSL_CACHELINE_ALIGNED doc_id_t docs[kScoreBlock];
     ABSL_CACHELINE_ALIGNED score_t batch[kScoreBlock];
-    auto doc = From(min);
+    auto doc = SeekFrom(_leaf, _doc, min);
     scores_size_t n = 0;
     while (doc < max) {
       const uint32_t offset = doc - min;
@@ -122,15 +117,6 @@ class WalkScored {
   }
 
  private:
-  doc_id_t From(doc_id_t min) {
-    SDB_ASSERT(doc_limits::valid(min));
-    auto doc = _doc;
-    if (doc < min) {
-      doc = _leaf.Seek(min);
-    }
-    return doc;
-  }
-
   void Settle(doc_id_t min, const doc_id_t* IRS_RESTRICT docs,
               const score_t* IRS_RESTRICT batch, scores_size_t n,
               score_t* IRS_RESTRICT scores) const {

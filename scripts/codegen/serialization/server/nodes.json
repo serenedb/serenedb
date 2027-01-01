@@ -1,0 +1,883 @@
+[
+  {
+    "class": "CommonTableExpressionInfo",
+    "includes": [
+      "server/parser/common_table_expression_info.hpp",
+      "server/parser/statement/select.hpp"
+    ],
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "aliases",
+        "type": "std::vector<Identifier>"
+      },
+      {
+        "id": 102,
+        "name": "materialized",
+        "type": "CTEMaterialize"
+      },
+      {
+        "id": 105,
+        "name": "query_node",
+        "type": "QueryNode*"
+      },
+      {
+        "name": "is_trigger_generated",
+        "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true
+      },
+      {
+        "name": "is_at_top_of_body",
+        "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true
+      },
+      {
+        "name": "is_recursive",
+        "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true
+      },
+      {
+        "name": "rows_of",
+        "type": "uint32_t",
+        "serialize_skip": true,
+        "equals_skip": true
+      },
+      {
+        "name": "trigger",
+        "type": "optional_ptr<const sdb::catalog::Object>",
+        "serialize_skip": true,
+        "equals_skip": true
+      }
+    ]
+  },
+  {
+    "class": "CommonTableExpressionMap",
+    "includes": [
+      "server/parser/query_node.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "map",
+        "type": "InsertionOrderPreservingMap<CommonTableExpressionInfo*, Identifier>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "OrderByNode",
+    "includes": [
+      "server/parser/result_modifier.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "type",
+        "type": "OrderType"
+      },
+      {
+        "id": 101,
+        "name": "null_order",
+        "type": "OrderByNullType"
+      },
+      {
+        "id": 102,
+        "name": "expression",
+        "type": "ParsedExpression*"
+      }
+    ],
+    "pointer_type": "none",
+    "constructor": [
+      "type",
+      "null_order",
+      "expression"
+    ]
+  },
+  {
+    "class": "BoundAtClause",
+    "write_only": true,
+    "includes": [
+      "server/planner/tableref/at_clause.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "unit",
+        "type": "Identifier"
+      },
+      {
+        "id": 101,
+        "name": "value",
+        "type": "Value",
+        "property": "val"
+      }
+    ]
+  },
+  {
+    "class": "BoundOrderByNode",
+    "includes": [
+      "server/planner/result_modifier.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "type",
+        "type": "OrderType"
+      },
+      {
+        "id": 101,
+        "name": "null_order",
+        "type": "OrderByNullType"
+      },
+      {
+        "id": 102,
+        "name": "expression",
+        "type": "Expression*"
+      }
+    ],
+    "pointer_type": "none",
+    "constructor": [
+      "type",
+      "null_order",
+      "expression"
+    ]
+  },
+  {
+    "class": "BoundLimitNode",
+    "write_only": true,
+    "members": [
+      {
+        "id": 100,
+        "name": "type",
+        "type": "LimitNodeType"
+      },
+      {
+        "id": 101,
+        "name": "constant_integer",
+        "type": "idx_t"
+      },
+      {
+        "id": 102,
+        "name": "constant_percentage",
+        "type": "double"
+      },
+      {
+        "id": 103,
+        "name": "expression",
+        "type": "Expression*"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "CaseCheck",
+    "includes": [
+      "server/parser/expression/case.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "when_expr",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 101,
+        "name": "then_expr",
+        "type": "ParsedExpression*"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "BoundCaseCheck",
+    "includes": [
+      "server/planner/expression/case.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "when_expr",
+        "type": "Expression*"
+      },
+      {
+        "id": 101,
+        "name": "then_expr",
+        "type": "Expression*"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "FunctionArgument",
+    "includes": [
+      "server/parser/expression/function.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "name",
+        "type": "Identifier"
+      },
+      {
+        "id": 101,
+        "name": "expression",
+        "type": "std::unique_ptr<ParsedExpression>",
+        "accessor_mut": "GetExpressionMutable()",
+        "accessor": "GetExpression()"
+      }
+    ],
+    "constructor": [
+      "name",
+      "expression"
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "SampleOptions",
+    "includes": [
+      "server/parser/info/sample_options.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "sample_size",
+        "type": "Value"
+      },
+      {
+        "id": 101,
+        "name": "is_percentage",
+        "type": "bool"
+      },
+      {
+        "id": 102,
+        "name": "method",
+        "type": "SampleMethod"
+      },
+      {
+        "id": 103,
+        "name": "seed",
+        "type": "int64_t",
+        "serialize_property": "GetSeed()"
+      },
+      {
+        "id": 104,
+        "name": "repeatable",
+        "type": "bool"
+      },
+      {
+        "id": 105,
+        "name": "sample_rate",
+        "type": "double",
+        "default": -1.0
+      }
+    ],
+    "constructor": [
+      "seed"
+    ],
+    "verify": "VerifySize"
+  },
+  {
+    "class": "MatchRecognizeSubset",
+    "includes": [
+      "server/parser/tableref/match_recognize.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "name",
+        "type": "std::string"
+      },
+      {
+        "id": 101,
+        "name": "members",
+        "type": "std::vector<std::string>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "MatchRecognizeConfig",
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
+    "includes": [
+      "server/parser/tableref/match_recognize.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "partition_expressions",
+        "type": "std::vector<ParsedExpression*>"
+      },
+      {
+        "id": 101,
+        "name": "order_by_expressions",
+        "type": "std::vector<OrderByNode>"
+      },
+      {
+        "id": 102,
+        "name": "measures_expression_list",
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
+      },
+      {
+        "id": 103,
+        "name": "defines_expression_list",
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
+      },
+      {
+        "id": 104,
+        "name": "rows_per_match",
+        "type": "MatchRecognizeRows"
+      },
+      {
+        "id": 105,
+        "name": "after_match",
+        "type": "MatchRecognizeAfterMatch"
+      },
+      {
+        "id": 106,
+        "name": "after_match_variable",
+        "type": "std::string"
+      },
+      {
+        "id": 107,
+        "name": "pattern",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 108,
+        "name": "subsets",
+        "type": "std::vector<MatchRecognizeSubset>"
+      },
+      {
+        "id": 109,
+        "name": "define_auto",
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "class": "PivotColumn",
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
+    "includes": [
+      "server/parser/tableref/pivot.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "pivot_expressions",
+        "type": "std::vector<ParsedExpression*>"
+      },
+      {
+        "id": 101,
+        "name": "unpivot_names",
+        "type": "std::vector<Identifier>"
+      },
+      {
+        "id": 102,
+        "name": "entries",
+        "type": "std::vector<PivotColumnEntry>"
+      },
+      {
+        "id": 103,
+        "name": "pivot_enum",
+        "type": "Identifier"
+      },
+      {
+        "id": 104,
+        "name": "subquery",
+        "type": "QueryNode*",
+        "nullable": true
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "PivotColumnEntry",
+    "functions": [
+      "Copy"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "values",
+        "type": "std::vector<Value>"
+      },
+      {
+        "id": 101,
+        "name": "star_expr",
+        "type": "ParsedExpression*",
+        "property": "expr",
+        "nullable": true
+      },
+      {
+        "id": 102,
+        "name": "alias",
+        "type": "Identifier"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "BoundPivotInfo",
+    "write_only": true,
+    "includes": [
+      "server/planner/tableref/pivot.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "group_count",
+        "type": "idx_t"
+      },
+      {
+        "id": 101,
+        "name": "types",
+        "type": "std::vector<LogicalType>"
+      },
+      {
+        "id": 102,
+        "name": "aggregates",
+        "type": "std::vector<Expression*>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "ColumnBinding",
+    "includes": [
+      "server/planner/column_binding.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "table_index",
+        "type": "TableIndex"
+      },
+      {
+        "id": 101,
+        "name": "column_index",
+        "type": "ProjectionIndex"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "BoundParameterData",
+    "write_only": true,
+    "includes": [
+      "server/planner/bound_parameter_data.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "value",
+        "type": "Value"
+      },
+      {
+        "id": 101,
+        "name": "return_type",
+        "type": "LogicalType"
+      }
+    ]
+  },
+  {
+    "class": "JoinCondition",
+    "write_only": true,
+    "includes": [
+      "server/planner/operator/join_side.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "left",
+        "type": "Expression*"
+      },
+      {
+        "id": 101,
+        "name": "right",
+        "type": "Expression*"
+      },
+      {
+        "id": 102,
+        "name": "comparison",
+        "type": "ExpressionType"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "TableFilterSet",
+    "write_only": true,
+    "includes": [
+      "server/planner/filter/table_filter.hpp",
+      "server/planner/expression/expression.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "filters",
+        "type": "std::map<ProjectionIndex, TableFilter*>"
+      },
+      {
+        "id": 101,
+        "name": "multi_column_filters",
+        "type": "std::vector<TableFilter*>",
+        "default": "std::vector<std::unique_ptr<TableFilter>>()"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "Literal",
+    "includes": [
+      "server/parser/literal.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "kind",
+        "type": "LiteralKind"
+      },
+      {
+        "id": 101,
+        "name": "text",
+        "type": "std::string"
+      }
+    ],
+    "pointer_type": "none",
+    "custom_implementation": true
+  },
+  {
+    "class": "QualifiedName",
+    "includes": [
+      "server/parser/qualified_name.hpp",
+      "server/parser/text_form.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "temporary",
+        "type": "bool"
+      },
+      {
+        "id": 101,
+        "name": "place",
+        "type": "Identifier"
+      },
+      {
+        "id": 102,
+        "name": "schema",
+        "type": "Identifier"
+      },
+      {
+        "id": 103,
+        "name": "name",
+        "type": "Identifier"
+      }
+    ],
+    "text": [
+      {
+        "name": "path",
+        "type": "std::vector<Identifier>",
+        "serialize_property": "Parts()",
+        "setter": "SetParts"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "QualifiedColumnName",
+    "includes": [
+      "server/parser/qualified_name.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "table",
+        "type": "QualifiedName",
+        "default": "QualifiedName()"
+      },
+      {
+        "id": 101,
+        "name": "column",
+        "type": "Identifier"
+      }
+    ],
+    "text": [
+      {
+        "name": "catalog",
+        "type": "Identifier",
+        "property": "table.place"
+      },
+      {
+        "name": "schema",
+        "type": "Identifier",
+        "property": "table.schema"
+      },
+      {
+        "name": "table",
+        "type": "Identifier",
+        "property": "table.name"
+      },
+      "column"
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "ObjectMark",
+    "includes": [
+      "server/parser/reference.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "oid",
+        "type": "sdb::catalog::Oid",
+        "default": "0"
+      },
+      {
+        "id": 101,
+        "name": "builtin",
+        "type": "sdb::catalog::Kind",
+        "default": "sdb::catalog::Kind::None"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "Reference",
+    "includes": [
+      "server/parser/reference.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "oid",
+        "type": "sdb::catalog::Oid",
+        "default": "0"
+      },
+      {
+        "id": 101,
+        "name": "builtin",
+        "type": "sdb::catalog::Kind",
+        "default": "sdb::catalog::Kind::None"
+      },
+      {
+        "id": 102,
+        "name": "remote",
+        "type": "std::vector<std::string>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "SeenColumn",
+    "includes": [
+      "server/parser/reference.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "name",
+        "type": "std::string"
+      },
+      {
+        "id": 101,
+        "name": "column",
+        "type": "sdb::catalog::Oid",
+        "default": "0"
+      },
+      {
+        "id": 102,
+        "name": "type",
+        "type": "LogicalType",
+        "default": "LogicalType()"
+      },
+      {
+        "id": 103,
+        "name": "is_virtual",
+        "type": "bool"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "SeenRelation",
+    "includes": [
+      "server/parser/reference.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "place",
+        "type": "std::string"
+      },
+      {
+        "id": 101,
+        "name": "schema",
+        "type": "std::string"
+      },
+      {
+        "id": 102,
+        "name": "name",
+        "type": "std::string"
+      },
+      {
+        "id": 103,
+        "name": "columns",
+        "type": "std::vector<SeenColumn>"
+      },
+      {
+        "id": 104,
+        "name": "complete",
+        "type": "bool"
+      },
+      {
+        "id": 105,
+        "name": "grouped_key",
+        "type": "sdb::catalog::Oid"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "MultiFileColumnDefinition",
+    "includes": [
+      "server/formats/multi_file/data.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "name",
+        "type": "Identifier"
+      },
+      {
+        "id": 101,
+        "name": "type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 102,
+        "name": "children",
+        "type": "std::vector<MultiFileColumnDefinition>"
+      },
+      {
+        "id": 103,
+        "name": "default_expression",
+        "type": "std::unique_ptr<ParsedExpression>",
+        "nullable": true
+      },
+      {
+        "id": 104,
+        "name": "identifier",
+        "type": "Value"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "ExtraOperatorInfo",
+    "write_only": true,
+    "includes": [
+      "server/planner/operator/extra_operator_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "file_filters",
+        "type": "std::string"
+      },
+      {
+        "id": 101,
+        "name": "total_files",
+        "type": "optional_idx"
+      },
+      {
+        "id": 102,
+        "name": "filtered_files",
+        "type": "optional_idx"
+      },
+      {
+        "id": 103,
+        "name": "sample_options",
+        "type": "std::unique_ptr<SampleOptions>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "RowGroupOrderOptions",
+    "write_only": true,
+    "includes": [
+      "server/execution/scan/row_group_order_options.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "column_idx",
+        "type": "StorageIndex"
+      },
+      {
+        "id": 101,
+        "name": "order_by",
+        "type": "OrderByStatistics"
+      },
+      {
+        "id": 102,
+        "name": "order_type",
+        "type": "OrderType"
+      },
+      {
+        "id": 103,
+        "name": "null_order",
+        "type": "OrderByNullType"
+      },
+      {
+        "id": 104,
+        "name": "column_type",
+        "type": "OrderByColumnType"
+      },
+      {
+        "id": 105,
+        "name": "row_limit",
+        "type": "optional_idx"
+      },
+      {
+        "id": 106,
+        "name": "row_group_offset",
+        "type": "idx_t"
+      },
+      {
+        "id": 107,
+        "name": "leading_null_group_offset",
+        "type": "idx_t"
+      },
+      {
+        "id": 16484,
+        "name": "single_order_key",
+        "type": "bool",
+        "default": "true"
+      },
+      {
+        "id": 16485,
+        "name": "group_limit",
+        "type": "optional_idx",
+        "default": "optional_idx()"
+      }
+    ]
+  }
+]

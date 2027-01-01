@@ -67,7 +67,7 @@ def plan(reg, benchmark, machines, scales, storages=""):
         if bad:
             raise SystemExit(f"a scale of {benchmark} is {published.datasets_text(own)}, not {' '.join(bad)}")
         scales = " ".join(published.dataset(own, s) for s in scales.split())
-    elif own and own.published:
+    elif own and own.published and not own.factor_scale:
         scales = "full"
     else:
         bad = [s for s in scales.split() if s not in NAMED_SCALES and scale_factor(s) is None]

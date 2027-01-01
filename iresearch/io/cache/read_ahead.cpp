@@ -1,0 +1,151 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/io/cache/read_ahead.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <utility>
+
+#include "iresearch/io/cache/cached_file.hpp"
+#include "iresearch/io/files/concurrent_read.hpp"
+
+namespace duckdb {
+
+ReadAheadFile::ReadAheadFile(FileHandle& handle_p, idx_t size_p,
+                             Allocator& allocator_p, TaskScheduler& scheduler_p,
+                             QueryContext context_p)
+  : handle(handle_p),
+    size(size_p),
+    allocator(allocator_p),
+    scheduler(scheduler_p),
+    context(context_p),
+    cached(CachedFile::HandleOf(handle_p)) {
+  if (cached && !cached->CacheAllowed()) {
+    cached = nullptr;
+  }
+}
+
+ReadAhead::~ReadAhead() {
+  Discard(current);
+  Discard(next);
+}
+
+void ReadAhead::Launch(Batch& batch, idx_t begin, idx_t wanted_end) {
+  if (begin >= window.Stop()) {
+    window.Until(std::min(begin + FIRST_BATCH_BYTES, file.size));
+  }
+  window.Restart(begin, MAX_BATCH_BYTES);
+  batch.begin = begin;
+  batch.end =
+    std::max(begin + window.Extend(begin, MAX_BATCH_BYTES).size, wanted_end);
+  const auto size = batch.end - batch.begin;
+  if (file.cached) {
+    const auto needed =
+      wanted_end > begin ? std::max(wanted_end - begin, FIRST_BATCH_BYTES) : 0;
+    if (const auto asked =
+          file.cached.get_mutable()->ReadAhead(size, begin, needed);
+        asked.IsValid()) {
+      batch.end = std::max(begin, asked.GetIndex());
+      batch.cached = true;
+      launched_batches++;
+      return;
+    }
+  }
+  batch.data = file.allocator.Allocate(size);
+  batch.executor = std::make_unique<TaskExecutor>(
+    file.scheduler, TaskScheduler::CurrentAccount(), TaskSchedulerType::ASYNC);
+  SplitRead({batch.data.get(), size, batch.begin}, CHUNK_BYTES,
+            [&](const FileRead& chunk) {
+              ScheduleFileReads(*batch.executor, file.handle, {&chunk, 1},
+                                file.context);
+            });
+  launched_batches++;
+}
+
+void ReadAhead::Await(Batch& batch) {
+  if (batch.executor) {
+    auto executor = std::move(batch.executor);
+    executor->WorkOnTasks();
+  }
+}
+
+void ReadAhead::Discard(Batch& batch) {
+  if (batch.executor) {
+    auto executor = std::move(batch.executor);
+    executor->CancelAndDrain();
+  }
+  batch = Batch();
+}
+
+void ReadAhead::Advance(idx_t position, idx_t wanted_end) {
+  if (Contains(next, position)) {
+    Await(next);
+    std::swap(current, next);
+    Discard(next);
+  } else {
+    Discard(current);
+    Discard(next);
+    Launch(current, position, wanted_end);
+    Await(current);
+  }
+  if (current.end < window.Stop() && launched_batches > 1) {
+    Launch(next, current.end, 0);
+  }
+}
+
+void ReadAhead::Expect(idx_t begin, idx_t end) {
+  const auto stop = std::min(std::max(end, begin), file.size);
+  window.Until(stop);
+  if (next.end > next.begin && (next.end <= begin || next.begin >= stop)) {
+    Discard(next);
+  }
+  if (current.end > current.begin &&
+      (current.end <= begin || current.begin >= stop)) {
+    Discard(current);
+  }
+}
+
+idx_t ReadAhead::Read(char* out, idx_t count, idx_t offset) {
+  if (offset >= file.size) {
+    return 0;
+  }
+  count = std::min(count, file.size - offset);
+  idx_t done = 0;
+  while (done < count) {
+    const idx_t position = offset + done;
+    if (!Contains(current, position)) {
+      Advance(position, offset + count);
+    }
+    const idx_t available = std::min(current.end - position, count - done);
+    if (current.cached) {
+      file.cached.get_mutable()
+        ->Read(available, position)
+        .CopyTo(data_ptr_cast(out + done), available);
+    } else {
+      memcpy(out + done, current.data.get() + (position - current.begin),
+             available);
+    }
+    done += available;
+  }
+  return count;
+}
+
+}  // namespace duckdb

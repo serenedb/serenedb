@@ -1,0 +1,228 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/remote/iceberg/expression/hash.hpp"
+
+#include <absl/base/internal/endian.h>
+
+#include <bit>
+
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/icu/utf8_count.hpp"
+
+namespace duckdb {
+
+//! MurmurHash3 32-bit implementation
+//! This is the standard implementation matching Apache Iceberg specification
+int32_t IcebergHash::Murmur3Hash32(const uint8_t* data, idx_t len,
+                                   uint32_t seed) {
+  uint32_t h1 = seed;
+  const idx_t nblocks = len / 4;
+
+  for (idx_t i = 0; i < nblocks; i++) {
+    uint32_t k1 = absl::little_endian::Load32(data + i * sizeof(uint32_t));
+
+    k1 *= C1;
+    k1 = std::rotl(k1, 15);
+    k1 *= C2;
+
+    h1 ^= k1;
+    h1 = std::rotl(h1, 13);
+    h1 = h1 * 5 + 0xe6546b64;
+  }
+
+  const uint8_t* tail = data + nblocks * 4;
+  uint32_t k1 = 0;
+
+  switch (len & 3) {
+    case 3:
+      k1 ^= tail[2] << 16;
+      [[fallthrough]];
+    case 2:
+      k1 ^= tail[1] << 8;
+      [[fallthrough]];
+    case 1:
+      k1 ^= tail[0];
+      k1 *= C1;
+      k1 = std::rotl(k1, 15);
+      k1 *= C2;
+      h1 ^= k1;
+  }
+
+  h1 ^= len;
+  h1 = FMix32(h1);
+
+  return static_cast<int32_t>(h1);
+}
+
+//! Hash int64 value as 8 bytes (little-endian), matching Java's
+//! ByteBuffer.putLong behavior
+int32_t IcebergHash::HashInt64(int64_t value) {
+  uint8_t bytes[8];
+  absl::little_endian::Store64(bytes, static_cast<uint64_t>(value));
+  return Murmur3Hash32(bytes, 8, SEED);
+}
+
+//! Hash string value (Iceberg spec: hash UTF-8 bytes)
+int32_t IcebergHash::HashString(const string_t& value) {
+  return Murmur3Hash32(reinterpret_cast<const uint8_t*>(value.GetData()),
+                       value.GetSize(), SEED);
+}
+
+//! Hash timestamp_ns bucket values as microseconds from epoch.
+int32_t IcebergHash::HashTimestampNs(timestamp_ns_t t) {
+  return HashInt64(DateTrunc::ToMicros(t).value);
+}
+
+//! Hash timestamptz_ns bucket values as microseconds from epoch.
+int32_t IcebergHash::HashTimestampTzNs(timestamp_tz_ns_t t) {
+  return HashInt64(DateTrunc::ToMicros(t).value);
+}
+
+//! Hash UUID value (Iceberg spec: 16 big-endian bytes, MSB first)
+int32_t IcebergHash::HashUUID(hugeint_t uuid) {
+  uint8_t bytes[16];
+  // BaseUUID::ToBlob converts DuckDB's internal representation (MSB flipped for
+  // hugeint_t ordering) back to the RFC 4122 big-endian byte layout required by
+  // the Iceberg spec.
+  BaseUUID::ToBlob(uuid, bytes);
+  return Murmur3Hash32(bytes, 16, SEED);
+}
+
+//! Hash a DuckDB Value based on its type
+//! Supports Iceberg bucket transform types: integer, long, decimal, date,
+//! timestamp, timestamptz, string, binary
+int32_t IcebergHash::HashValue(const Value& value) {
+  D_ASSERT(!value.IsNull());
+  switch (value.type().id()) {
+    // integer: sign-extended to int64 before hashing, matching
+    // BucketUtil.hash(int)
+    case LogicalTypeId::INTEGER:
+      return HashInt32(value.GetValue<int32_t>());
+    // date: days-since-epoch (int32), sign-extended to int64 before hashing
+    case LogicalTypeId::DATE:
+      return HashDate(value.GetValue<date_t>());
+    // long: hashed directly as int64
+    case LogicalTypeId::BIGINT:
+      return HashInt64(value.GetValue<int64_t>());
+    // string: hashed as UTF-8 bytes
+    // binary: hashed as raw bytes (same algorithm as string)
+    case LogicalTypeId::VARCHAR:
+    case LogicalTypeId::BLOB:
+      return HashString(value.GetValueUnsafe<string_t>());
+    // decimal: hash minimum big-endian two's complement bytes of unscaled value
+    case LogicalTypeId::DECIMAL:
+      return irs::Resolve<DecimalTypes>(
+        value.type().InternalType(),
+        [&]<typename T> { return HashDecimal(value.GetValueUnsafe<T>()); });
+    // timestamp / timestamptz: microseconds since epoch, hashed as int64
+    case LogicalTypeId::TIMESTAMP:
+      return HashInt64(value.GetValue<timestamp_t>().value);
+    case LogicalTypeId::TIMESTAMP_TZ:
+      return HashInt64(value.GetValue<timestamp_tz_t>().value);
+    // time: microseconds from midnight, hashed as int64
+    case LogicalTypeId::TIME:
+      return HashTime(value.GetValue<dtime_t>());
+    // timestamp_ns: Iceberg buckets nanos as micros first (BucketTimestampNano
+    // in Java)
+    case LogicalTypeId::TIMESTAMP_NS:
+      return HashTimestampNs(value.GetValue<timestamp_ns_t>());
+    case LogicalTypeId::TIMESTAMP_TZ_NS:
+      return HashTimestampTzNs(value.GetValue<timestamp_tz_ns_t>());
+    // uuid: 16 big-endian bytes
+    case LogicalTypeId::UUID:
+      return HashUUID(value.GetValueUnsafe<hugeint_t>());
+    default:
+      return 0;
+  }
+}
+
+//! Canonical bucket computation for predicate pruning.
+//! Returns Value::INTEGER(bucket_id) for supported types, or a null INTEGER
+//! Value for null/unsupported input (null signals the caller to be conservative
+//! and not filter the file).
+Value IcebergHash::BucketValue(const Value& v, int32_t num_buckets) {
+  if (v.IsNull()) {
+    return Value(LogicalType::INTEGER);
+  }
+  switch (v.type().id()) {
+    case LogicalTypeId::INTEGER:
+    case LogicalTypeId::BIGINT:
+    case LogicalTypeId::DECIMAL:
+    case LogicalTypeId::DATE:
+    case LogicalTypeId::TIME:
+    case LogicalTypeId::TIMESTAMP:
+    case LogicalTypeId::TIMESTAMP_TZ:
+    case LogicalTypeId::TIMESTAMP_NS:
+    case LogicalTypeId::TIMESTAMP_TZ_NS:
+    case LogicalTypeId::UUID:
+    case LogicalTypeId::VARCHAR:
+    case LogicalTypeId::BLOB:
+      break;
+    default:
+      // Unsupported type: return null so predicate pushdown is conservative
+      return Value(LogicalType::INTEGER);
+  }
+  int32_t h = HashValue(v);
+  return Value::INTEGER((h & 0x7FFFFFFF) % num_buckets);
+}
+
+//! Canonical truncate computation shared by TruncateTransform::ApplyTransform
+//! and the scalar function. Input must not be null; throws for unsupported
+//! types.
+Value IcebergHash::TruncateValue(const Value& v, idx_t width) {
+  auto W = TruncateWidth(static_cast<int64_t>(width));
+  switch (v.type().id()) {
+    case LogicalTypeId::INTEGER:
+      return Value::INTEGER(TruncateInteger(W, v.GetValue<int32_t>()));
+    case LogicalTypeId::BIGINT:
+      return Value::BIGINT(TruncateInteger(W, v.GetValue<int64_t>()));
+    case LogicalTypeId::DECIMAL: {
+      // Truncate the unscaled integer value, preserving type (scale/precision)
+      auto decimal_width = DecimalType::GetWidth(v.type());
+      auto scale = DecimalType::GetScale(v.type());
+      return irs::Resolve<DecimalTypes>(
+        v.type().InternalType(), [&]<typename T> {
+          return Value::DECIMAL(TruncateDecimal(W, v.GetValueUnsafe<T>()),
+                                decimal_width, scale);
+        });
+    }
+    case LogicalTypeId::BLOB: {
+      auto bytes = StringValue::Get(v);
+      auto truncated = bytes.size() < static_cast<size_t>(width)
+                         ? bytes.size()
+                         : static_cast<size_t>(width);
+      return Value::BLOB(reinterpret_cast<const uint8_t*>(bytes.data()),
+                         truncated);
+    }
+    case LogicalTypeId::VARCHAR: {
+      auto s = v.GetValue<std::string>();
+      auto length = Utf8CharacterOffset(s.data(), s.size(), width);
+      if (length == s.size()) {
+        return v;
+      }
+      return Value(s.substr(0, length));
+    }
+    default:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("iceberg_truncate: unsupported type ", v.type().ToString()));
+  }
+}
+
+}  // namespace duckdb

@@ -12,11 +12,16 @@ statement ok
 CREATE TABLE argminmax_state AS SELECT g, arg_min(d, d % 7) EXPORT_STATE mn, arg_max(d, d % 7) EXPORT_STATE mx FROM dummy GROUP BY g;
 
 # stress test - arg_min export/import roundtrips for all types
-# test_all_types() has a BIGNUM column, and a BIGNUM can't be sent to a client yet: https://github.com/serenedb/serenedb/issues/2960
+# the binary protocol can't hold the smallest DATE of test_all_types()
+skipif pg-wire-extended
+statement ok
+SELECT arg_min(COLUMNS(*), COLUMNS(*)) EXPORT_STATE FROM test_all_types();
+
+onlyif pg-wire-extended
 statement error
 SELECT arg_min(COLUMNS(*), COLUMNS(*)) EXPORT_STATE FROM test_all_types();
 ----
-db error: ERROR: Type 'BIGNUM' is not supported
+db error: ERROR: date out of range
 
 
 query

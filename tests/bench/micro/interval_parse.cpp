@@ -23,7 +23,7 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/common/types/interval.hpp"
+#include "iresearch/types/interval.hpp"
 
 namespace {
 

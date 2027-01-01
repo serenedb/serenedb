@@ -23,10 +23,10 @@
 #include <memory>
 #include <variant>
 
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/source.hpp"
-#include "catalog/version.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/version.hpp"
+#include "server/remote/source.hpp"
 
 namespace sdb::catalog {
 

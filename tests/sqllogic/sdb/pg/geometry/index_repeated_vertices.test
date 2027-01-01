@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE geo_dup (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'));
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY geo_dup_dict AS encode_geojson();
+
+
+statement ok
+CREATE INDEX geo_dup_idx ON geo_dup USING inverted(id, geo geo_dup_dict);
+
+
+statement ok
+INSERT INTO geo_dup VALUES
+  (1, 'LINESTRING(0 0, 1 1, 2 2)'),
+  (2, 'LINESTRING(0 0, 1 1, 1 1, 2 2)'),
+  (3, 'POLYGON((0 0, 2 0, 2 0, 2 2, 0 2, 0 0))'),
+  (4, 'POLYGON((0 0, 2 0, 2 2, 0 2, 0 0, 0 0))'),
+  (5, 'MULTILINESTRING((0 0, 0 0, 2 2), (3 3, 4 4, 4 4))'),
+  (6, 'LINESTRING(5 5, 6 6, 6 6)');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) geo_dup;
+
+
+query
+SELECT id FROM geo_dup_idx WHERE ST_Intersects(geo, 'POLYGON((0.5 0.5, 1.5 0.5, 1.5 1.5, 0.5 1.5, 0.5 0.5))'::GEOMETRY('OGC:CRS84')) ORDER BY id;
+----
+id
+1
+2
+3
+4
+5
+
+
+query
+SELECT id FROM geo_dup_idx WHERE ST_Intersects(geo, 'POLYGON((0.5 0.5, 1.5 0.5, 1.5 0.5, 1.5 1.5, 0.5 1.5, 0.5 0.5))'::GEOMETRY('OGC:CRS84')) ORDER BY id;
+----
+id
+1
+2
+3
+4
+5

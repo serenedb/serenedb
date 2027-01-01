@@ -1,0 +1,114 @@
+statement ok
+CREATE TABLE docs (id INTEGER PRIMARY KEY, cat INTEGER, emb FLOAT[2], toks FLOAT[2][]) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX docs_ivf ON docs USING inverted (id, cat, emb ivf (metric = 'l2', quant = 'none'), toks ivf (metric = 'ip', quant = 'none'));
+
+statement ok
+CREATE INDEX docs_hnsw ON docs USING inverted (id, cat, emb hnsw (metric = 'l2', quant = 'none'), toks hnsw (metric = 'ip', quant = 'none'));
+
+statement ok
+INSERT INTO docs SELECT i, 0, [i::FLOAT, 0]::FLOAT[2], [[cos(i * 0.1) * 0.5, sin(i * 0.1) * 0.5]]::FLOAT[2][] FROM range(300) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) docs;
+
+statement ok
+CREATE TABLE probes AS SELECT * FROM (VALUES
+  (1, [10.4, 0]::FLOAT[2], [[1, 0]]::FLOAT[2][]),
+  (2, [150.6, 0]::FLOAT[2], [[0, 1]]::FLOAT[2][])) t(qid, emb, toks);
+
+statement ok
+INSERT INTO docs VALUES (1000, 1, [10.4, 0], [[1, 0], [0, -1]]), (1001, 1, [150.6, 0], [[0, 1]]),
+  (1002, 1, NULL, NULL), (1003, 1, NULL, []::FLOAT[2][]);
+
+query
+SELECT q.qid, d.id FROM probes q JOIN docs_ivf d NEAREST 1 BY DISTANCE q.emb <-> d.emb ORDER BY q.qid;
+----
+qid	id
+1	1000
+2	1001
+
+query
+SELECT q.qid, d.id FROM probes q, LATERAL (SELECT id FROM docs_hnsw ORDER BY emb <-> q.emb LIMIT 1) d ORDER BY q.qid;
+----
+qid	id
+1	1000
+2	1001
+
+query
+SELECT id, maxsim(toks, [[1, 0]]) AS score FROM docs_ivf ORDER BY score DESC LIMIT 1;
+----
+id	score
+1000	1
+
+query
+SELECT id, maxsim(toks, [[0, 1]]) AS score FROM docs_hnsw ORDER BY score DESC LIMIT 1;
+----
+id	score
+1001	1
+
+query
+SELECT q.qid, d.id FROM probes q JOIN docs_ivf d NEAREST 1 BY SIMILARITY maxsim(d.toks, q.toks) ORDER BY q.qid;
+----
+qid	id
+1	1000
+2	1001
+
+query
+SELECT q.qid, d.id FROM probes q JOIN docs_hnsw d EXACT NEAREST 1 BY SIMILARITY maxsim(d.toks, q.toks) ORDER BY q.qid;
+----
+qid	id
+1	1000
+2	1001
+
+query
+SELECT id, maxsim(toks, [[1, 0], [0, 1]]) AS score FROM docs_ivf WHERE cat = 1 ORDER BY id;
+----
+id	score
+1000	1
+1001	1
+1002	NULL
+1003	NULL
+
+statement ok
+SET sdb_ann_force_exact = true;
+
+query
+SELECT id, maxsim(toks, [[1, 0]]) AS score FROM docs_hnsw WHERE cat = 1 ORDER BY score DESC LIMIT 3;
+----
+id	score
+1000	1
+1001	0
+
+statement ok
+RESET sdb_ann_force_exact;
+
+statement ok
+DELETE FROM docs WHERE id = 1000;
+
+query
+SELECT q.qid, d.id FROM probes q LEFT JOIN LATERAL
+  (SELECT id FROM docs_ivf WHERE cat = 1 ORDER BY maxsim(toks, q.toks) DESC LIMIT 1) d ON TRUE ORDER BY q.qid;
+----
+qid	id
+1	1001
+2	1001
+
+statement ok
+SET threads = 1;
+
+statement ok
+INSERT INTO docs SELECT i, 2, NULL, [[0, 0], [i::FLOAT, -1]]::FLOAT[2][] FROM range(2000, 4100) t(i);
+
+query
+SELECT id, maxsim(toks, [[1, 0]]) AS score FROM docs_ivf ORDER BY score DESC LIMIT 1;
+----
+id	score
+4099	4099
+
+query
+SELECT count(*) FROM docs_hnsw WHERE cat = 2 AND maxsim(toks, [[1, 0]]) = id;
+----
+count
+2100

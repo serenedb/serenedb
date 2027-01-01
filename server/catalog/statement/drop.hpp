@@ -23,9 +23,9 @@
 #include <span>
 #include <string>
 
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/statement/change.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/statement/change.hpp"
 
 namespace sdb::catalog {
 

@@ -5,7 +5,7 @@ control substitution on
 # description: A partition that begins with the first row of a vector keeps its rows apart when row groups are cut by their size in bytes
 
 statement ok
-SET preserve_insertion_order = false;
+SET SESSION preserve_insertion_order = false;
 
 
 statement ok

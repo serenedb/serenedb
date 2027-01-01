@@ -359,8 +359,8 @@ query
 EXPLAIN (FORMAT compact) SELECT i, v FROM (SELECT i, nextval('vsf_s') AS v FROM vsf_t LIMIT 10) sub WHERE i > 100;
 ----
 QUERY PLAN
-FILTER (est=3) Expression: false
-  PROJECTION (est=0) Projections: i, v
+FILTER (est=1) Expression: false
+  PROJECTION (est=3) Projections: i, v
     IRESEARCH_SCAN (est=3) Table: vsf_t; Projections: i
 
 

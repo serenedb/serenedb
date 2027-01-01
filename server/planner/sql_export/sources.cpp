@@ -1,0 +1,260 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include <limits>
+
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/parser/expression/conjunction.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/tableref/at_clause.hpp"
+#include "server/parser/tableref/base_table.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/secure_view.hpp"
+#include "server/planner/operator/top_n.hpp"
+#include "server/planner/sql_export/expression_exporter.hpp"
+#include "server/planner/sql_export/helpers.hpp"
+#include "server/planner/sql_export/plan_exporter.hpp"
+#include "server/planner/sql_export/plan_exporter_internal.hpp"
+
+namespace duckdb {
+
+LogicalPlanSQLExportResult LogicalGet::ExportSQLSource(
+  LogicalPlanSQLExportContext& export_context,
+  const LogicalPlanVerificationPath& path,
+  optional_ptr<const LogicalPlanSQLExportField> ordinality) {
+  auto& get = *this;
+  D_ASSERT(get.children.size() <= 1);
+  D_ASSERT(!get.has_pushed_projection);
+  auto fields = LogicalPlanSQLExportHelpers::CreateFields(get, path);
+  if (fields.HasError()) {
+    return LogicalPlanSQLExportResult::Failure(fields);
+  }
+
+  std::vector<LogicalPlanSQLExportField> scan_fields;
+  for (idx_t i = 0; i < get.GetColumnIds().size(); i++) {
+    auto& type = get.GetColumnType(get.GetColumnIds()[i]);
+    if (!SQLExportHelpers::IsSQLValueType(type)) {
+      return LogicalPlanSQLExportResult::Failure(
+        {LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
+          path, "scan_type", "Scan type cannot be represented in SQL")});
+    }
+    scan_fields.push_back(
+      {ColumnBinding(get.table_index, ProjectionIndex(i)), type});
+  }
+  std::unique_ptr<TableRef> input;
+  if (!get.children.empty()) {
+    auto child = export_context.ExportChild(
+      *get.children[0], LogicalPlanSQLExportHelpers::PlanChildPath(path, 0));
+    if (child.HasError()) {
+      return LogicalPlanSQLExportResult::Failure(child);
+    }
+    for (auto index : get.projected_input) {
+      scan_fields.push_back(child.GetValue().relation.fields[index]);
+    }
+    input =
+      LogicalPlanSQLExportHelpers::CreateSubquery(std::move(child.GetValue()));
+  }
+  if (ordinality) {
+    fields.GetValue().push_back(*ordinality);
+    scan_fields.push_back(*ordinality);
+  }
+  auto relation_alias = export_context.NextRelationAlias();
+  auto source_sql = LogicalPlanSQLExportHelpers::ReconstructSQLSource(
+    export_context.GetClientContext(), get, std::move(input), relation_alias,
+    bool(ordinality));
+  if (!source_sql.query) {
+    auto guard = source_sql.unsupported_reason.empty()
+                   ? "to_sql_callback_declined"
+                   : source_sql.unsupported_reason;
+    return LogicalPlanSQLExportResult::Failure(
+      {LogicalPlanSQLExportHelpers::UnsupportedSource(
+        path, LogicalPlanSQLExportHelpers::LogicalSourceIdentity(get),
+        std::move(guard))});
+  }
+  auto query = std::move(source_sql.query);
+  if (get.extra_info.sample_options) {
+    auto sampling = get.extra_info.sample_options->Copy();
+    if (!sampling->repeatable && sampling->seed.IsValid()) {
+      sampling->seed = optional_idx::Invalid();
+    }
+    if (sampling->repeatable && !sampling->seed.IsValid()) {
+      return LogicalPlanSQLExportResult::Failure(
+        {LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
+          path, "sample_repeatability",
+          "SQL sampling seeds imply repeatable sampling")});
+    }
+    if (sampling->seed.IsValid() &&
+        sampling->seed.GetIndex() >
+          idx_t(std::numeric_limits<int64_t>::max())) {
+      return LogicalPlanSQLExportResult::Failure(
+        {LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
+          path, "sample_seed", "The sampling seed has no SQL spelling")});
+    }
+    sampling->sample_rate = -1.0;
+    LogicalPlanSQLExportedChild unsampled{{std::move(query), scan_fields},
+                                          export_context.NextRelationAlias()};
+    auto sampled = export_context.ForwardFields(unsampled, scan_fields);
+    sampled->sample = std::move(sampling);
+    sampled->from_table =
+      LogicalPlanSQLExportHelpers::CreateSubquery(std::move(unsampled));
+    query = std::move(sampled);
+  }
+  LogicalPlanSQLExportedChild source{{std::move(query), std::move(scan_fields)},
+                                     std::move(relation_alias)};
+  auto plain = LogicalPlanSQLExportHelpers::PlainScope(*source.relation.query);
+  if (plain && (plain->where_clause ||
+                plain->select_list.size() != source.relation.fields.size())) {
+    plain = nullptr;
+  }
+  auto binding_context =
+    LogicalPlanSQLExportHelpers::CreateBindingContext({source}, {plain});
+  auto select = export_context.ForwardFields(source, fields.GetValue(), plain);
+  std::vector<std::unique_ptr<Expression>> predicates;
+  for (auto& entry : get.table_filters) {
+    if (ExpressionFilter::IsOptionalFilter(entry.Filter())) {
+      continue;
+    }
+    auto& field = source.relation.fields[entry.GetIndex().GetIndex()];
+    BoundColumnRefExpression column(field.type, field.source_binding);
+    predicates.push_back(entry.Filter().ToExpression(column));
+  }
+  auto ordinal = LogicalPlanSQLExportHelpers::CollectExpressions(get).size();
+  for (auto& predicate : predicates) {
+    auto exported = BoundExpressionSQLExporter::ExportAtPath(
+      *predicate, binding_context,
+      LogicalPlanSQLExportHelpers::PlanExpressionPath(path, ordinal++));
+    if (exported.HasError()) {
+      return LogicalPlanSQLExportResult::Failure(exported);
+    }
+    select->where_clause = ConjunctionExpression::Conjoin(
+      std::move(select->where_clause), std::move(exported.GetValue()));
+  }
+  LogicalPlanSQLExportHelpers::SetChildScope(*select, std::move(source), plain);
+  return LogicalPlanSQLExportResult::Success(
+    {std::move(select), std::move(fields.GetValue())});
+}
+
+LogicalPlanSQLExportResult LogicalSecureView::ToSQL(
+  LogicalPlanSQLExportContext& export_context,
+  const LogicalPlanVerificationPath& path) {
+  auto& view = *this;
+  auto fields = LogicalPlanSQLExportHelpers::CreateFields(view, path);
+  if (fields.HasError()) {
+    return LogicalPlanSQLExportResult::Failure(fields);
+  }
+  if (!view.has_source || view.source_types.empty()) {
+    return LogicalPlanSQLExportResult::Failure(
+      {LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
+        path, "secure_view_source",
+        "The secure view does not retain its qualified source metadata")});
+  }
+  if (view.output_bindings.size() != fields.GetValue().size() ||
+      view.output_expressions.size() != fields.GetValue().size()) {
+    return LogicalPlanSQLExportResult::Failure(
+      {LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
+        path, "secure_view_output",
+        "The secure view output mapping is incomplete")});
+  }
+  for (auto& type : view.source_types) {
+    if (!SQLExportHelpers::IsSQLRepresentableType(type)) {
+      return LogicalPlanSQLExportResult::Failure(
+        {LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
+          path, "secure_view_source",
+          "A secure view source type cannot be represented in SQL")});
+    }
+  }
+
+  if (view.source_filters.size() != view.pushed_filters.size()) {
+    return LogicalPlanSQLExportResult::Failure(
+      {LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
+        path, "secure_view_filter",
+        "The secure view does not retain every caller predicate")});
+  }
+
+  auto source_alias = export_context.NextRelationAlias();
+  auto table = std::make_unique<BaseTableRef>(view.source_name);
+  table->alias = source_alias;
+  table->column_name_alias =
+    LogicalPlanSQLExportHelpers::FieldIdentifiers(view.source_types.size());
+  if (view.has_at_clause) {
+    table->at_clause = std::make_unique<AtClause>(
+      view.at_unit, ConstantExpression::FromValue(view.at_value));
+  }
+
+  BoundExpressionSQLExportContext expression_context;
+  expression_context.resolve_binding =
+    [source_alias,
+     source_types = view.source_types](const ColumnBinding& binding)
+    -> std::optional<ResolvedSQLColumnReference> {
+    if (binding.table_index != TableIndex(0) ||
+        binding.column_index.GetIndex() >= source_types.size()) {
+      return {};
+    }
+    auto index = binding.column_index.GetIndex();
+    return ResolvedSQLColumnReference{
+      {source_alias, LogicalPlanSQLExportHelpers::FieldIdentifier(index)},
+      source_types[index]};
+  };
+
+  auto select = std::make_unique<SelectNode>();
+  select->from_table = std::move(table);
+  for (idx_t i = 0; i < fields.GetValue().size(); i++) {
+    if (view.output_bindings[i] != fields.GetValue()[i].source_binding ||
+        !view.output_expressions[i]->GetReturnType().EqualsIncludingCollation(
+          fields.GetValue()[i].type)) {
+      return LogicalPlanSQLExportResult::Failure(
+        {LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
+          path, "secure_view_output",
+          "The secure view output mapping does not match its current schema")});
+    }
+    auto expression = BoundExpressionSQLExporter::ExportAtPath(
+      *view.output_expressions[i], expression_context,
+      LogicalPlanSQLExportHelpers::PlanExpressionPath(path, i));
+    if (expression.HasError()) {
+      return LogicalPlanSQLExportResult::Failure(expression);
+    }
+    expression.GetValue()->SetAlias(
+      LogicalPlanSQLExportHelpers::FieldIdentifier(i));
+    select->select_list.push_back(std::move(expression.GetValue()));
+  }
+  for (idx_t i = 0; i < view.source_filters.size(); i++) {
+    if (!view.source_filters[i]) {
+      return LogicalPlanSQLExportResult::Failure(
+        {LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
+          path, "secure_view_filter",
+          "The secure view caller predicate has no complete source mapping")});
+    }
+    auto predicate = BoundExpressionSQLExporter::ExportAtPath(
+      *view.source_filters[i], expression_context,
+      LogicalPlanSQLExportHelpers::PlanExpressionPath(
+        path, fields.GetValue().size() + i));
+    if (predicate.HasError()) {
+      return LogicalPlanSQLExportResult::Failure(predicate);
+    }
+    select->where_clause = ConjunctionExpression::Conjoin(
+      std::move(select->where_clause), std::move(predicate.GetValue()));
+  }
+
+  return LogicalPlanSQLExportResult::Success(
+    {std::move(select), std::move(fields.GetValue())});
+}
+
+LogicalPlanVerificationResult<LogicalPlanSQLExportRelation> LogicalGet::ToSQL(
+  LogicalPlanSQLExportContext& context,
+  const LogicalPlanVerificationPath& path) {
+  return ExportSQLSource(context, path);
+}
+
+}  // namespace duckdb

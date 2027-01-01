@@ -155,10 +155,7 @@ add_library(Boost::headers ALIAS boost_boost)
 
 add_library(sdb_icu INTERFACE)
 set_property(TARGET sdb_icu PROPERTY SYSTEM OFF)
-target_include_directories(
-    sdb_icu
-    INTERFACE ${CMAKE_SOURCE_DIR}/iresearch/icu/properties
-)
+target_include_directories(sdb_icu INTERFACE ${CMAKE_SOURCE_DIR})
 
 add_library(icu ALIAS sdb_icu)
 add_library(ICU::uc ALIAS sdb_icu)
@@ -206,10 +203,7 @@ if(SDB_GTEST)
     add_library(re2-test-objects OBJECT ${re2_test_sources})
     get_target_property(re2_test_features re2_tests COMPILE_FEATURES)
     target_compile_features(re2-test-objects PUBLIC ${re2_test_features})
-    target_link_libraries(
-        re2-test-objects
-        PUBLIC re2 testing icu_extension gtest
-    )
+    target_link_libraries(re2-test-objects PUBLIC re2 testing iresearch gtest)
 endif()
 
 ################################################################################
@@ -371,54 +365,18 @@ sdb_add_module(ada)
 ## croaring
 ################################################################################
 
-if(SDB_GTEST AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/cmocka/CMakeLists.txt)
-    set(ENABLE_ROARING_TESTS ON CACHE BOOL "" FORCE)
-    set(ROARING_UNSAFE_FROZEN_TESTS ON CACHE BOOL "" FORCE)
-    set(WITH_EXAMPLES OFF)
-    sdb_add_module(cmocka EXCLUDE_FROM_ALL NO_WARNINGS)
-    unset(WITH_EXAMPLES)
-    get_directory_property(
-        cmocka_version
-        DIRECTORY cmocka
-        DEFINITION cmocka_VERSION
-    )
-    include(CMakePackageConfigHelpers)
-    file(WRITE ${CMAKE_FIND_PACKAGE_REDIRECTS_DIR}/cmocka-config.cmake "")
-    write_basic_package_version_file(
-        ${CMAKE_FIND_PACKAGE_REDIRECTS_DIR}/cmocka-config-version.cmake
-        VERSION ${cmocka_version}
-        COMPATIBILITY SameMajorVersion
-    )
-else()
-    set(ENABLE_ROARING_TESTS OFF CACHE BOOL "" FORCE)
-endif()
+set(ENABLE_ROARING_TESTS ${SDB_GTEST} CACHE BOOL "" FORCE)
+set(ROARING_UNSAFE_FROZEN_TESTS ${SDB_GTEST} CACHE BOOL "" FORCE)
+set(ENABLE_ROARING_BENCHMARKS OFF CACHE BOOL "" FORCE)
 set(ROARING_USE_CPM OFF CACHE BOOL "" FORCE)
 set(TEST_DATA_DIR tests/testdata/)
 set(BENCHMARK_DATA_DIR ../../tests/resources/croaring/realdata/)
 sdb_add_module(croaring COVERAGE)
 unset(TEST_DATA_DIR)
 unset(BENCHMARK_DATA_DIR)
-if(ENABLE_ROARING_TESTS)
-    get_directory_property(
-        croaring_targets
-        DIRECTORY croaring/tests
-        BUILDSYSTEM_TARGETS
-    )
-    set(croaring_tests)
-    foreach(target IN LISTS croaring_targets)
-        get_target_property(type ${target} TYPE)
-        if(type STREQUAL "EXECUTABLE")
-            list(APPEND croaring_tests ${target})
-            target_compile_options(${target} PRIVATE -Wno-error)
-        endif()
-    endforeach()
-    set_target_properties(
-        ${croaring_tests}
-        PROPERTIES
-            C_STANDARD 23
-            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/croaring-tests
-    )
-    add_custom_target(croaring-tests DEPENDS ${croaring_tests})
+if(SDB_GTEST)
+    target_compile_options(croaring-test-objects PRIVATE -Wno-error)
+    set_target_properties(croaring-test-objects PROPERTIES C_STANDARD 23)
 endif()
 
 ################################################################################

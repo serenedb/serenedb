@@ -19,36 +19,36 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "app/server.hpp"
+#include "server/app/server.hpp"
 
 #include <absl/flags/flag.h>
 
 #include <cstddef>
 #include <cstdlib>
 #include <exception>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/main/builtins.hpp>
-#include <iresearch/runtime/async_runtime.hpp>
-#include <iresearch/utils/crash_handler.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/number_of_cores.hpp>
-#include <iresearch/utils/remap_executable.hpp>
 #include <memory>
 #include <utility>
 
-#include "app/command.hpp"
-#include "app/process.hpp"
-#include "connector/duckdb_copy_filesystem.hpp"
-#include "jobs/scheduler.hpp"
-#include "network/cancel_registry.hpp"
-#include "network/server.hpp"
-#include "query/server_engine.hpp"
-#include "replication/subscription_engine.hpp"
-#include "server/utils/build.hpp"
-#include "server/utils/init.hpp"
-#include "server/utils/signals.hpp"
-#include "storage/storage.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/system/crash_handler.hpp"
+#include "iresearch/utils/system/number_of_cores.hpp"
+#include "iresearch/utils/system/remap_executable.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/app/build.hpp"
+#include "server/app/command.hpp"
+#include "server/app/engine.hpp"
+#include "server/app/init.hpp"
+#include "server/app/job_scheduler.hpp"
+#include "server/app/process.hpp"
+#include "server/app/signals.hpp"
+#include "server/formats/copy/file_system.hpp"
+#include "server/function/builtin/modules.hpp"
+#include "server/network/cancel_registry.hpp"
+#include "server/network/server.hpp"
+#include "server/replication/subscription_engine.hpp"
+#include "server/session/settings/config.hpp"
+#include "server/storage/storage.hpp"
 
 ABSL_FLAG(bool, remap_executable, SDB_REMAP_EXECUTABLE,
           "Copy the server's machine code into anonymous huge-page memory at "
@@ -94,7 +94,7 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
     irs::RemapExecutable(absl::GetFlag(FLAGS_remap_executable),
                          static_cast<size_t>(irs::CountLogicalCores()));
   duckdb::RegisterBuiltins(false);
-  irs::AsyncRuntime runtime{&server::query::ConfigureServer};
+  irs::AsyncRuntime runtime{ServerSettings(), &server::query::ConfigureServer};
   SDB_INFO(STARTUP, "starting SereneDB ", SERENEDB_VERSION);
   duckdb::SetupModules();
   runtime.Files().RegisterSubSystem(
@@ -113,8 +113,8 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
     irs::CrashHandler::SetState("starting");
     rc = body();
   } catch (const std::exception& ex) {
-    SDB_ERROR(GENERAL, "serened terminated because of an exception: ",
-              duckdb::ErrorData{ex}.RawMessage());
+    SDB_ERROR(GENERAL,
+              "serened terminated because of an exception: ", ex.what());
   } catch (...) {
     SDB_ERROR(GENERAL,
               "serened terminated because of an exception of unknown type");

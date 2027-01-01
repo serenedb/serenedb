@@ -1,0 +1,86 @@
+[
+  {
+    "class": "ResultModifier",
+    "class_type": "type",
+    "includes": [
+      "server/parser/result_modifier.hpp"
+    ],
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "type",
+        "type": "ResultModifierType"
+      }
+    ]
+  },
+  {
+    "class": "LimitModifier",
+    "base": "ResultModifier",
+    "enum": "LIMIT_MODIFIER",
+    "members": [
+      {
+        "id": 200,
+        "name": "limit",
+        "type": "ParsedExpression*",
+        "nullable": true
+      },
+      {
+        "id": 201,
+        "name": "offset",
+        "type": "ParsedExpression*",
+        "nullable": true
+      },
+      {
+        "id": 202,
+        "name": "limit_type",
+        "type": "LimitValueType",
+        "default": "LimitValueType::ROW_COUNT"
+      }
+    ]
+  },
+  {
+    "class": "DistinctModifier",
+    "base": "ResultModifier",
+    "enum": "DISTINCT_MODIFIER",
+    "members": [
+      {
+        "id": 200,
+        "name": "distinct_on_targets",
+        "type": "std::vector<ParsedExpression*>"
+      }
+    ]
+  },
+  {
+    "class": "OrderModifier",
+    "base": "ResultModifier",
+    "enum": "ORDER_MODIFIER",
+    "members": [
+      {
+        "id": 200,
+        "name": "orders",
+        "type": "std::vector<OrderByNode>"
+      }
+    ]
+  },
+  {
+    "class": "BoundOrderModifier",
+    "includes": [
+      "server/planner/result_modifier.hpp"
+    ],
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "orders",
+        "type": "std::vector<BoundOrderByNode>"
+      }
+    ]
+  }
+]

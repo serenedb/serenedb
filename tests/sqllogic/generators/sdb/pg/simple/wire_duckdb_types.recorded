@@ -325,6 +325,9 @@ e08ac1f20b208d17
 5d0917cbbd9b802e
 	e	n	m
 	({{}})	({NULL})	("{{""a b""},NULL}")
+0565669d40e44a8f
+	a	t	r
+	{1,NULL}	{INTEGER}	({1})
 793193aba617a5a7
 	l
 	1\t1\t{1,NULL}\t{{1,NULL},{NULL,-128}}

@@ -1,0 +1,44 @@
+statement ok
+CREATE TABLE scn_p (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE scn_t (
+    a INT CONSTRAINT scn_a_pos CHECK (a > 0),
+    b INT CONSTRAINT scn_b_key UNIQUE,
+    c INT REFERENCES scn_p (id));
+
+
+statement ok
+ALTER TABLE scn_t ADD UNIQUE (c);
+
+
+statement ok
+ALTER TABLE scn_t ADD UNIQUE (c);
+
+
+query
+SELECT constraint_name FROM sdb_constraints() WHERE table_name IN ('scn_p', 'scn_t') ORDER BY constraint_name;
+----
+constraint_name
+scn_a_pos
+scn_b_key
+scn_p_id_not_null
+scn_p_pkey
+scn_t_c_fkey
+scn_t_c_key
+scn_t_c_key1
+
+
+query
+SELECT count(*) AS only_in_one FROM (
+    (SELECT constraint_name::TEXT AS name FROM sdb_constraints() WHERE table_name IN ('scn_p', 'scn_t'))
+    EXCEPT ALL
+    (SELECT conname::TEXT FROM pg_constraint WHERE conrelid IN ('scn_p'::REGCLASS, 'scn_t'::REGCLASS))) d;
+----
+only_in_one
+0
+
+
+statement ok
+ALTER TABLE scn_t DROP CONSTRAINT scn_t_c_fkey;

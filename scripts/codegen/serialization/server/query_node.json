@@ -1,0 +1,436 @@
+[
+  {
+    "class": "QueryNode",
+    "class_type": "type",
+    "includes": [
+      "server/parser/query_node/copy.hpp",
+      "server/parser/query_node/delete.hpp",
+      "server/parser/query_node/insert.hpp",
+      "server/parser/query_node/merge.hpp",
+      "server/parser/query_node/recursive_cte.hpp",
+      "server/parser/query_node/select.hpp",
+      "server/parser/query_node/set_operation.hpp",
+      "server/parser/query_node/update.hpp"
+    ],
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "type",
+        "type": "QueryNodeType"
+      },
+      {
+        "id": 101,
+        "name": "modifiers",
+        "type": "std::vector<ResultModifier*>"
+      },
+      {
+        "id": 102,
+        "name": "cte_map",
+        "type": "CommonTableExpressionMap"
+      }
+    ]
+  },
+  {
+    "class": "SelectNode",
+    "base": "QueryNode",
+    "enum": "SELECT_NODE",
+    "members": [
+      {
+        "id": 200,
+        "name": "select_list",
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
+      },
+      {
+        "id": 201,
+        "name": "from_table",
+        "type": "TableRef*",
+        "nullable": true
+      },
+      {
+        "id": 202,
+        "name": "where_clause",
+        "type": "ParsedExpression*",
+        "nullable": true
+      },
+      {
+        "id": 203,
+        "name": "group_expressions",
+        "type": "std::vector<ParsedExpression*>",
+        "property": "groups.group_expressions"
+      },
+      {
+        "id": 204,
+        "name": "group_sets",
+        "type": "std::vector<GroupingSet>",
+        "property": "groups.grouping_sets"
+      },
+      {
+        "id": 205,
+        "name": "aggregate_handling",
+        "type": "AggregateHandling"
+      },
+      {
+        "id": 206,
+        "name": "having",
+        "type": "ParsedExpression*",
+        "nullable": true
+      },
+      {
+        "id": 207,
+        "name": "sample",
+        "type": "SampleOptions*"
+      },
+      {
+        "id": 208,
+        "name": "qualify",
+        "type": "ParsedExpression*",
+        "nullable": true
+      }
+    ],
+    "children": [
+      "select_list",
+      "group_expressions",
+      "where_clause",
+      "having",
+      "qualify",
+      "from_table"
+    ],
+    "scoped_children": [
+      "from_table",
+      "select_list",
+      "where_clause",
+      "group_expressions",
+      "having",
+      "qualify"
+    ],
+    "verify": "FinishDeserialize"
+  },
+  {
+    "class": "SetOperationNode",
+    "base": "QueryNode",
+    "enum": "SET_OPERATION_NODE",
+    "members": [
+      {
+        "id": 200,
+        "name": "setop_type",
+        "type": "SetOperationType"
+      },
+      {
+        "id": 203,
+        "name": "setop_all",
+        "type": "bool",
+        "default": "true"
+      },
+      {
+        "id": 204,
+        "name": "children",
+        "type": "std::vector<QueryNode*>",
+        "nullable": true
+      }
+    ],
+    "verify": "VerifyChildren"
+  },
+  {
+    "class": "RecursiveCTENode",
+    "base": "QueryNode",
+    "enum": "RECURSIVE_CTE_NODE",
+    "members": [
+      {
+        "id": 200,
+        "name": "cte_name",
+        "type": "Identifier",
+        "property": "ctename"
+      },
+      {
+        "id": 201,
+        "name": "union_all",
+        "type": "bool",
+        "default": "false"
+      },
+      {
+        "id": 202,
+        "name": "left",
+        "type": "QueryNode*"
+      },
+      {
+        "id": 203,
+        "name": "right",
+        "type": "QueryNode*"
+      },
+      {
+        "id": 204,
+        "name": "aliases",
+        "type": "std::vector<Identifier>"
+      },
+      {
+        "id": 205,
+        "name": "key_targets",
+        "type": "std::vector<ParsedExpression*>"
+      }
+    ]
+  },
+  {
+    "class": "UpdateQueryNode",
+    "base": "QueryNode",
+    "enum": "UPDATE_QUERY_NODE",
+    "includes": [
+      "server/parser/query_node/update.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "table",
+        "type": "TableRef*"
+      },
+      {
+        "id": 201,
+        "name": "from_table",
+        "type": "TableRef*",
+        "nullable": true
+      },
+      {
+        "id": 202,
+        "name": "returning_list",
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
+      },
+      {
+        "id": 203,
+        "name": "set_info",
+        "type": "UpdateSetInfo*"
+      }
+    ],
+    "children": [
+      "table",
+      "from_table",
+      "set_info",
+      "returning_list"
+    ]
+  },
+  {
+    "class": "DeleteQueryNode",
+    "base": "QueryNode",
+    "enum": "DELETE_QUERY_NODE",
+    "includes": [
+      "server/parser/query_node/delete.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "condition",
+        "type": "ParsedExpression*",
+        "nullable": true
+      },
+      {
+        "id": 201,
+        "name": "table",
+        "type": "TableRef*"
+      },
+      {
+        "id": 202,
+        "name": "using_clauses",
+        "type": "std::vector<TableRef*>"
+      },
+      {
+        "id": 203,
+        "name": "returning_list",
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
+      }
+    ],
+    "children": [
+      "table",
+      "using_clauses",
+      "condition",
+      "returning_list"
+    ]
+  },
+  {
+    "class": "InsertQueryNode",
+    "base": "QueryNode",
+    "enum": "INSERT_QUERY_NODE",
+    "includes": [
+      "server/parser/query_node/insert.hpp",
+      "server/parser/statement/insert.hpp",
+      "server/parser/statement/select.hpp",
+      "server/parser/text_form.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "select_statement",
+        "type": "SelectStatement*",
+        "nullable": true
+      },
+      {
+        "id": 201,
+        "name": "columns",
+        "type": "std::vector<Identifier>"
+      },
+      {
+        "id": 202,
+        "name": "qualified_name",
+        "type": "QualifiedName"
+      },
+      {
+        "id": 203,
+        "name": "reference",
+        "type": "Reference",
+        "default": "Reference()",
+        "equals_skip": true
+      },
+      {
+        "id": 204,
+        "name": "seen",
+        "type": "SeenRelation",
+        "default": "SeenRelation()",
+        "equals_skip": true
+      },
+      {
+        "name": "node",
+        "type": "uint32_t",
+        "serialize_skip": true,
+        "equals_skip": true
+      },
+      {
+        "id": 205,
+        "name": "returning_list",
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
+      },
+      {
+        "id": 206,
+        "name": "on_conflict_info",
+        "type": "OnConflictInfo*"
+      },
+      {
+        "id": 207,
+        "name": "alias",
+        "type": "Identifier"
+      },
+      {
+        "id": 208,
+        "name": "default_values",
+        "type": "bool",
+        "default": "false"
+      },
+      {
+        "id": 209,
+        "name": "column_order",
+        "type": "InsertColumnOrder",
+        "default": "InsertColumnOrder::INSERT_BY_POSITION"
+      },
+      {
+        "id": 210,
+        "name": "overriding",
+        "type": "InsertOverriding",
+        "default": "InsertOverriding::NONE"
+      }
+    ],
+    "scoped_children": [
+      "select_statement",
+      "on_conflict_info",
+      "returning_list"
+    ],
+    "text": [
+      "select_statement",
+      "columns",
+      {
+        "name": "table",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.name"
+      },
+      {
+        "name": "schema",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(qualified_name)"
+      },
+      {
+        "name": "catalog",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.place"
+      },
+      "returning_list",
+      "on_conflict_info",
+      "alias",
+      "default_values",
+      "column_order",
+      "overriding",
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "property": "qualified_name",
+        "parts": [
+          "catalog",
+          "schema",
+          "table"
+        ]
+      }
+    ]
+  },
+  {
+    "class": "MergeQueryNode",
+    "base": "QueryNode",
+    "enum": "MERGE_QUERY_NODE",
+    "includes": [
+      "server/parser/query_node/merge.hpp",
+      "server/parser/statement/merge_into.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "target",
+        "type": "TableRef*"
+      },
+      {
+        "id": 201,
+        "name": "source",
+        "type": "TableRef*"
+      },
+      {
+        "id": 202,
+        "name": "join_condition",
+        "type": "ParsedExpression*",
+        "nullable": true
+      },
+      {
+        "id": 203,
+        "name": "using_columns",
+        "type": "std::vector<Identifier>"
+      },
+      {
+        "id": 204,
+        "name": "actions",
+        "type": "std::map<MergeActionCondition, std::vector<std::unique_ptr<MergeIntoAction>>>"
+      },
+      {
+        "id": 205,
+        "name": "returning_list",
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
+      }
+    ]
+  },
+  {
+    "class": "CopyQueryNode",
+    "base": "QueryNode",
+    "enum": "COPY_QUERY_NODE",
+    "custom_implementation": true,
+    "write_only": true,
+    "members": [
+      {
+        "name": "info",
+        "type": "CopyInfo*",
+        "serialize_skip": true
+      }
+    ],
+    "constructor": [
+      "info"
+    ]
+  }
+]

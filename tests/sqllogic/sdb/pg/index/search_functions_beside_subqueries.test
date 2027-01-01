@@ -1,0 +1,450 @@
+# Scores, offsets and highlights find their index beside correlated subqueries and through CTEs.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sbs_txt AS split_text() | normalize_tokens('en_US.UTF-8', accent := false) WITH (frequency, position, offset);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sbs_no AS split_text() | normalize_tokens('en_US.UTF-8', accent := false) WITH (frequency, position);
+
+statement ok
+CREATE TABLE sbs(id INT PRIMARY KEY, author INT, cat VARCHAR NOT NULL, body VARCHAR NOT NULL, note VARCHAR NOT NULL);
+
+statement ok
+INSERT INTO sbs SELECT i, i % 5, chr(97 + (i % 4)::INT), CASE i % 4 WHEN 0 THEN 'the quick fox number ' WHEN 1 THEN 'a slow dog and one fox jumped ' WHEN 2 THEN 'quick fox and a dog and quick again ' ELSE 'nothing here ' END || i, CASE i % 3 WHEN 0 THEN 'red fox ' WHEN 1 THEN 'blue dog ' ELSE 'green quick ' END || i FROM generate_series(1, 60) x(i);
+
+statement ok
+CREATE INDEX sbs_idx ON sbs USING inverted(id, author, cat, body sbs_txt, note sbs_no);
+
+statement ok
+VACUUM (FLUSH_TABLE) sbs;
+
+statement ok
+CREATE TABLE sbs_t(id INT, author INT, cat VARCHAR);
+
+statement ok
+INSERT INTO sbs_t SELECT i * 3, i % 5, chr(97 + (i % 5)::INT) FROM generate_series(1, 12) x(i);
+
+
+query
+SELECT count(ts_highlight(q.note)), min(ts_highlight(q.note)) FROM sbs_idx q WHERE q.note @@ ts_phrase('fox');
+----
+count	min
+20	red <b>fox</b> 12
+
+
+query
+SELECT count(ts_highlight(q.note)), min(ts_highlight(q.note)) FROM sbs_idx q WHERE q.note @@ ts_phrase('fox') AND q.cat IN (SELECT t1.cat FROM sbs_t t1 WHERE t1.author = q.author);
+----
+count	min
+4	red <b>fox</b> 21
+
+
+query
+SELECT count(ts_highlight(q.note)), min(ts_highlight(q.note)) FROM sbs_idx q WHERE q.note @@ ts_phrase('fox') AND NOT EXISTS (SELECT 1 FROM sbs_t t3 WHERE t3.id = q.id);
+----
+count	min
+8	red <b>fox</b> 39
+
+
+query
+SELECT count(ts_highlight(q.note)), min(ts_highlight(q.note)) FROM sbs_idx q WHERE q.note @@ ts_phrase('fox') AND q.cat IN (SELECT t1.cat FROM sbs_t t1 WHERE t1.author = q.author) AND NOT EXISTS (SELECT 1 FROM sbs_t t3 WHERE t3.id = q.id);
+----
+count	min
+2	red <b>fox</b> 42
+
+
+query
+SELECT count(ts_highlight(q.note)) FROM (SELECT q.note, q.id FROM sbs_idx q WHERE q.note @@ ts_phrase('fox') AND q.cat IN (SELECT t1.cat FROM sbs_t t1 WHERE t1.author = q.author)) q WHERE NOT EXISTS (SELECT 1 FROM sbs_t t3 WHERE t3.id = q.id);
+----
+count
+2
+
+
+query
+SELECT count(ts_highlight(q.note)) FROM (SELECT DISTINCT author, cat, note FROM sbs_idx) q WHERE q.note @@ ts_phrase('fox') AND q.cat IN (SELECT t1.cat FROM sbs_t t1 WHERE t1.author = q.author);
+----
+count
+4
+
+
+query
+SELECT count(ts_highlight(q.note)) FROM sbs_idx q WHERE q.note @@ ts_phrase('fox') AND q.id > (SELECT min(t1.id) FROM sbs_t t1 WHERE t1.author = q.author);
+----
+count
+17
+
+
+query
+SELECT count(h), sum(n) FROM (SELECT ts_highlight(q.note) AS h, (SELECT count(*) FROM sbs_t t1 WHERE t1.id < q.id) AS n FROM sbs_idx q WHERE q.note @@ ts_phrase('fox')) z;
+----
+count	sum
+20	162
+
+
+query
+SELECT count(s), sum(n) FROM (SELECT BM25(q.tableoid) AS s, (SELECT count(*) FROM sbs_t t1 WHERE t1.id < q.id) AS n FROM sbs_idx q WHERE q.body @@ ts_phrase('fox')) z;
+----
+count	sum
+45	363
+
+
+query
+SELECT count(h), sum(n) FROM (SELECT ts_highlight(q.body) AS h, (SELECT count(*) FROM sbs_t t1 WHERE t1.id < q.id) AS n FROM sbs_idx q WHERE q.body @@ ts_phrase('fox')) z;
+----
+count	sum
+45	363
+
+
+query
+SELECT q.id, (SELECT count(*) FROM sbs_t t1 WHERE t1.id < q.id) AS n FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') ORDER BY BM25(q.tableoid) DESC, q.id LIMIT 3;
+----
+id	n
+2	0
+6	1
+10	3
+
+
+query
+SELECT count(h), sum(l.m) FROM (SELECT ts_highlight(q.body) AS h, q.author FROM sbs_idx q WHERE q.body @@ ts_phrase('fox')) z, LATERAL (SELECT max(t.id) AS m FROM sbs_t t WHERE t.author = z.author) l;
+----
+count	sum
+45	1350
+
+
+query
+SELECT count(ts_highlight(q.body)), sum(l.m) FROM sbs_idx q, LATERAL (SELECT max(t.id) AS m FROM sbs_t t WHERE t.author = q.author) l WHERE q.body @@ ts_phrase('fox');
+----
+count	sum
+45	1350
+
+
+query
+SELECT count(ts_highlight(q.body)), count(BM25(q.tableoid)), count(ts_highlight(q.note)) FROM sbs_idx q WHERE q.body @@ ts_phrase('fox') AND q.note @@ ts_phrase('dog') AND q.id > (SELECT min(t1.id) FROM sbs_t t1 WHERE t1.author = q.author) AND q.id < (SELECT max(t1.id) + 40 FROM sbs_t t1 WHERE t1.author = q.author);
+----
+count	count	count
+12	12	12
+
+
+query
+WITH q AS MATERIALIZED (SELECT id, body, tableoid AS toid FROM sbs_idx WHERE body @@ ts_phrase('fox')) SELECT count(*), count(DISTINCT round(BM25(a.toid)::numeric, 3)) FROM q a JOIN q b ON a.id = b.id + 1;
+----
+count	count
+29	1
+
+
+query
+WITH q AS MATERIALIZED (SELECT id, body, tableoid AS toid FROM sbs_idx WHERE body @@ ts_phrase('fox')) SELECT count(*), min(ts_highlight(b.body)), max(BM25(a.toid)) > 0 FROM q a JOIN q b ON a.id = b.id + 1;
+----
+count	min	?column?
+29	a slow dog and one <b>fox</b> jumped 1	t
+
+
+query
+SELECT count(*) FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND BM25(q.tableoid) > 0.5 AND q.id > (SELECT min(t1.id) FROM sbs_t t1 WHERE t1.author = q.author);
+----
+count
+13
+
+
+query
+SELECT count(ts_explain(q.tableoid)), count(BM25(q.tableoid)) FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id > (SELECT min(t1.id) FROM sbs_t t1 WHERE t1.author = q.author);
+----
+count	count
+26	26
+
+
+query
+SELECT count(*) FROM (SELECT q.id, BM25(q.tableoid) AS s FROM sbs_idx q WHERE ((q.body @@ ts_phrase('fox') AND q.body @@ ts_phrase('quick')) OR (q.body @@ ts_phrase('fox') AND q.body @@ ts_phrase('dog'))) AND q.id > (SELECT min(t1.id) - 100 FROM sbs_t t1 WHERE t1.author = q.author)) a JOIN (SELECT q.id, BM25(q.tableoid) AS s FROM sbs_idx q WHERE (q.body @@ ts_phrase('fox') AND q.body @@ ts_phrase('quick')) OR (q.body @@ ts_phrase('fox') AND q.body @@ ts_phrase('dog'))) b ON a.id = b.id AND a.s = b.s;
+----
+count
+45
+
+
+query
+SELECT count(*) FROM sbs_idx q WHERE (q.body @@ ts_phrase('fox') AND q.body @@ ts_phrase('quick')) OR (q.body @@ ts_phrase('fox') AND q.body @@ ts_phrase('dog'));
+----
+count
+45
+
+
+
+# A CTE that is read several times is scored once.
+
+query
+WITH q AS MATERIALIZED (SELECT id, tableoid AS toid FROM sbs_idx WHERE body @@ ts_phrase('fox')) SELECT count(BM25(a.toid)) FROM q a;
+----
+count
+45
+
+
+query
+WITH q AS MATERIALIZED (SELECT id, tableoid AS toid FROM sbs_idx WHERE id > 3) SELECT count(BM25(a.toid)) FROM q a;
+----
+count
+57
+
+
+query
+EXPLAIN (FORMAT compact) WITH q AS MATERIALIZED (SELECT id, tableoid AS toid FROM sbs_idx WHERE body @@ ts_phrase('fox')) SELECT count(BM25(a.toid)), count(BM25(b.toid)) FROM q a JOIN q b ON a.id = b.id + 1;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: q; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=12) Index: sbs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+    Index Filter:
+      Term {Field: body(string); Value: fox}
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), count(#1)
+    HASH_JOIN (est=12) Join Type: INNER; Conditions: id = (id + 1)
+      CTE_SCAN (est=12) CTE Index: 0
+      CTE_SCAN (est=12) CTE Index: 0
+
+
+query
+WITH q AS MATERIALIZED (SELECT id, tableoid AS toid FROM sbs_idx WHERE body @@ ts_phrase('fox')) SELECT count(BM25(a.toid)), count(BM25(b.toid)) FROM q a JOIN q b ON a.id = b.id + 1;
+----
+count	count
+29	29
+
+
+query
+WITH RECURSIVE q AS MATERIALIZED (SELECT id, tableoid AS toid FROM sbs_idx WHERE body @@ ts_phrase('fox')), r AS (SELECT id, BM25(toid) AS s, 0 AS d FROM q WHERE id < 5 UNION ALL SELECT q.id, r.s, d + 1 FROM r JOIN q ON q.id = r.id * 2 WHERE d < 3) SELECT count(*), min(s) > 0 FROM r;
+----
+count	?column?
+12	t
+
+
+query
+WITH q AS MATERIALIZED (SELECT id, BM25(tableoid) AS s FROM sbs_idx WHERE body @@ ts_phrase('quick')) SELECT s > 0 AS scored, id FROM q ORDER BY id LIMIT 2;
+----
+scored	id
+t	2
+t	4
+
+
+
+# Rows that stand for several rows of the index have no score or matches of their own.
+
+query error
+SELECT q.id, BM25(q.toid) FROM (SELECT id, tableoid AS toid FROM sbs_idx WHERE body @@ ts_phrase('fox') GROUP BY id, tableoid) q;
+----
+db error: ERROR: bm25() requires an inverted index scan in the same sub-query
+
+
+query error
+SELECT q.id, BM25(q.toid) FROM (SELECT id, tableoid AS toid FROM sbs_idx WHERE body @@ ts_phrase('fox') UNION SELECT id, tableoid FROM sbs_idx WHERE body @@ ts_phrase('dog')) q;
+----
+db error: ERROR: bm25() requires an inverted index scan in the same sub-query
+
+
+query error
+WITH RECURSIVE r AS (SELECT id, tableoid AS toid FROM sbs_idx WHERE body @@ ts_phrase('fox') UNION SELECT id, toid FROM r) SELECT BM25(toid) FROM r;
+----
+db error: ERROR: bm25() requires an inverted index scan in the same sub-query
+
+
+query error
+SELECT ts_highlight(q.body) FROM (SELECT lower(body) AS body FROM sbs_idx WHERE body @@ ts_phrase('fox')) q;
+----
+db error: ERROR: ts_offsets(): column 'body' not found in table
+
+
+
+# Writes, views and prepared statements.
+
+statement ok
+CREATE TABLE sbs_w(id INT PRIMARY KEY, note TEXT, s FLOAT4);
+
+
+query
+WITH w AS (INSERT INTO sbs_w SELECT q.id, ts_highlight(q.note), BM25(q.tableoid) FROM sbs_idx q WHERE q.note @@ ts_phrase('fox') AND EXISTS (SELECT 1 FROM sbs_t t WHERE t.author = q.author AND t.id < q.id) AND NOT EXISTS (SELECT 1 FROM sbs_t t WHERE t.id = q.id) RETURNING id, note, s > 0 AS scored) SELECT * FROM w ORDER BY id;
+----
+id	note	scored
+39	red <b>fox</b> 39	t
+42	red <b>fox</b> 42	t
+45	red <b>fox</b> 45	t
+48	red <b>fox</b> 48	t
+51	red <b>fox</b> 51	t
+54	red <b>fox</b> 54	t
+57	red <b>fox</b> 57	t
+60	red <b>fox</b> 60	t
+
+
+query
+DELETE FROM sbs_w WHERE EXISTS (SELECT 1 FROM sbs_idx q WHERE q.note @@ ts_phrase('fox') AND BM25(q.tableoid) > 0 AND q.id = sbs_w.id AND q.author = 1) AND EXISTS (SELECT 1 FROM sbs_t t WHERE t.id < sbs_w.id) RETURNING id;
+----
+id
+51
+
+
+# A correlated subquery whose branches have a limit has no more columns than without a search function beside it.
+
+statement ok
+CREATE TABLE sbs_a(k INT, x INT);
+
+statement ok
+INSERT INTO sbs_a VALUES (2, 1), (2, 2), (2, 3), (2, 4), (6, 7);
+
+statement ok
+CREATE TABLE sbs_b(k INT, x INT);
+
+statement ok
+INSERT INTO sbs_b VALUES (2, 10), (6, 20), (6, 30);
+
+
+query
+SELECT o.id, (SELECT sum(s.x) FROM ((SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x LIMIT 2) UNION ALL (SELECT x FROM sbs_b b WHERE b.k = o.id)) s) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	13
+4	NULL
+6	57
+
+
+query
+SELECT o.id, (SELECT sum(s.x) FROM ((SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x LIMIT 3) INTERSECT (SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x DESC LIMIT 3)) s) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	5
+4	NULL
+6	7
+
+
+query
+SELECT o.id, (SELECT sum(s.x) FROM ((SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x LIMIT 3) EXCEPT ALL (SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x DESC LIMIT 1)) s) AS total FROM (SELECT q.id, ts_highlight(q.body) AS h FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	6
+4	NULL
+6	NULL
+
+
+query
+SELECT o.id, l.x FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o, LATERAL ((SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x LIMIT 2) UNION (SELECT x FROM sbs_b b WHERE b.k = o.id ORDER BY x LIMIT 1)) l ORDER BY 1, 2;
+----
+id	x
+2	1
+2	2
+2	10
+6	7
+6	20
+
+
+query
+SELECT o.id, (WITH RECURSIVE r(x) AS ((SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x LIMIT 1) UNION ALL SELECT x + 1 FROM r WHERE x < 5) SELECT sum(x) FROM r) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	15
+4	NULL
+6	7
+
+
+query
+SELECT o.id, (WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL (SELECT a.x + 1 FROM r JOIN sbs_a a ON a.x = r.x AND a.k = o.id ORDER BY a.x LIMIT 1)) SELECT sum(x) FROM r) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	15
+4	1
+6	1
+
+
+query
+SELECT o.id, (SELECT sum(s.x) FROM ((WITH c AS (SELECT k, x FROM sbs_a) SELECT c.x FROM c WHERE c.k = o.id ORDER BY c.x LIMIT 2) UNION ALL (SELECT x FROM sbs_b b WHERE b.k = o.id)) s) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	13
+4	NULL
+6	57
+
+
+query
+SELECT o.id, (SELECT sum(s.x) FROM ((WITH c AS (SELECT k, x FROM sbs_a) SELECT c.x FROM c WHERE c.k = o.id ORDER BY c.x LIMIT 3) INTERSECT (WITH c AS (SELECT k, x FROM sbs_a) SELECT c.x FROM c WHERE c.k = o.id ORDER BY c.x DESC LIMIT 3)) s) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	5
+4	NULL
+6	7
+
+
+query
+SELECT o.id, (WITH RECURSIVE r(x) AS ((WITH c AS (SELECT k, x FROM sbs_a) SELECT c.x FROM c WHERE c.k = o.id ORDER BY c.x LIMIT 1) UNION ALL SELECT x + 1 FROM r WHERE x < 5) SELECT sum(x) FROM r) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	15
+4	NULL
+6	7
+
+
+query
+SELECT o.id, (SELECT string_agg(summary, ';' ORDER BY summary) FROM summary((SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x LIMIT 2))) AS s FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	s
+2	[1];[2]
+4	NULL
+6	[7]
+
+
+query
+SELECT o.id, (WITH c AS MATERIALIZED (SELECT x FROM sbs_a a WHERE a.k = o.id ORDER BY x LIMIT 2) SELECT sum(c.x * d.x) FROM c, c d) AS total FROM (SELECT q.id, BM25(q.tableoid) AS score FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id < 8) o ORDER BY o.id;
+----
+id	total
+2	9
+4	NULL
+6	49
+
+
+query
+SELECT t.author, (WITH c AS MATERIALIZED (SELECT q.id, q.tableoid FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.author = t.author ORDER BY q.id LIMIT 2) SELECT string_agg(c.id::TEXT || (BM25(c.tableoid) > 0)::TEXT || (SELECT count(*) FROM c d WHERE d.id <= c.id)::TEXT, ' ' ORDER BY c.id) FROM c) AS found FROM sbs_t t WHERE t.author < 3 GROUP BY t.author ORDER BY t.author;
+----
+author	found
+0	10true1 20true2
+1	6true1 16true2
+2	2true1 12true2
+
+
+statement ok
+DROP TABLE sbs_a, sbs_b;
+
+statement ok
+CREATE VIEW sbs_v AS SELECT q.id, ts_highlight(q.body) AS h, (SELECT count(*) FROM sbs_t t WHERE t.id < q.id) AS n FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND EXISTS (SELECT 1 FROM sbs_t t WHERE t.author = q.author);
+
+
+query
+SELECT count(*), min(h), sum(n) FROM sbs_v WHERE id > 10;
+----
+count	min	sum
+25	<b>quick</b> fox and a dog and <b>quick</b> again 14	239
+
+
+statement ok
+PREPARE sbs_p(int) AS SELECT q.id, ts_highlight(q.body) AS h, (SELECT count(*) FROM sbs_t t WHERE t.id < q.id) AS n FROM sbs_idx q WHERE q.body @@ ts_phrase('quick') AND q.id > $1 ORDER BY BM25(q.tableoid) DESC, q.id LIMIT 2;
+
+
+query
+EXECUTE sbs_p(10);
+----
+id	h	n
+14	<b>quick</b> fox and a dog and <b>quick</b> again 14	4
+18	<b>quick</b> fox and a dog and <b>quick</b> again 18	5
+
+
+query
+EXECUTE sbs_p(40);
+----
+id	h	n
+42	<b>quick</b> fox and a dog and <b>quick</b> again 42	12
+46	<b>quick</b> fox and a dog and <b>quick</b> again 46	12
+
+
+statement ok
+DEALLOCATE sbs_p;
+
+statement ok
+DROP VIEW sbs_v;
+
+statement ok
+DROP TABLE sbs, sbs_t, sbs_w;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY sbs_txt;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY sbs_no;

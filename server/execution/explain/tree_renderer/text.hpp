@@ -1,0 +1,75 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <vector>
+
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "server/execution/explain/render_tree.hpp"
+#include "server/execution/explain/tree_renderer/tree_renderer.hpp"
+
+namespace duckdb {
+
+class Pipeline;
+
+struct TextTreeRendererConfig {
+  idx_t maximum_render_width = 240;
+  idx_t node_render_width = 29;
+  idx_t minimum_render_width = 15;
+  idx_t max_extra_lines = 30;
+
+  // Formatting options
+  char thousand_separator = ',';
+  char decimal_separator = '.';
+
+  //! When set, render every operator as a full box (disable the timing-based
+  //! folding/merging of operators). Defaults to the full plan; only the
+  //! interactive CLI opts into folding (where ".last" can re-expand it).
+  bool expand_all = true;
+  //! When set, operator names are rendered raw/upper-case (e.g. HASH_JOIN)
+  //! instead of title-cased (Hash Join)
+  bool upper_case_operators = true;
+};
+
+class TextTreeRenderer : public TreeRenderer {
+ public:
+  explicit TextTreeRenderer(
+    TextTreeRendererConfig config_p = TextTreeRendererConfig())
+    : config(config_p) {}
+  ~TextTreeRenderer() override = default;
+
+ public:
+  bool RendersLines() override { return true; }
+  std::string ToString(const Pipeline& op);
+
+  void Render(const ProfilingNode& op, BaseTreeRenderer& ss) override;
+  void Render(const Pipeline& op, BaseTreeRenderer& ss);
+
+  void ToStreamInternal(RenderTree& root, BaseTreeRenderer& ss) override;
+
+  //! Profiler text output: the framed query tree (with phase timings, total
+  //! time, etc.)
+  void RenderProfiler(const QueryProfiler& profiler,
+                      BaseTreeRenderer& ss) override;
+
+  void Configure(
+    const irs::containers::FlatHashMap<std::string, Value>& settings) override;
+
+  bool UsesRawKeyNames() override { return true; }
+
+ private:
+  //! The configuration used for rendering
+  TextTreeRendererConfig config;
+};
+
+}  // namespace duckdb

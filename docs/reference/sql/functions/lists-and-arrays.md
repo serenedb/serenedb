@@ -35,7 +35,7 @@ Positions in a list start at 1.
 | [`array_aggregate(list, function_name, ...)`](#list_aggregatelist-function_name-) | Same as `list_aggregate`. |
 | [`array_append(list, element)`](#list_appendlist-element) | Same as `list_append`. |
 | [`array_apply(list, lambda(x))`](#list_transformlist-lambdax) | Same as `list_transform`. |
-| [`array_cat(list_1, ..., list_n)`](#list_concatlist_1--list_n) | Same as `list_concat`. |
+| [`array_cat(list_1, ..., list_n)`](#list_concatlist_1--list_n) | Same as `list_concat`, but `NULL` when every argument is `NULL`. |
 | [`array_concat(list_1, ..., list_n)`](#list_concatlist_1--list_n) | Same as `list_concat`. |
 | [`array_contains(list, element)`](#list_containslist-element) | Same as `list_contains`. |
 | [`array_cosine_distance(array1, array2)`](#array_cosine_distancearray1-array2) | Cosine distance of two arrays. |
@@ -333,7 +333,7 @@ Returns the result of the aggregate [`bool_or`](aggregates.md#general-aggregate-
 
 ### `list_concat(list_1, ..., list_n)`
 
-Joins any number of lists into one. `NULL` arguments are skipped. The operator <a href="#arg1--arg2"><code>&#124;&#124;</code></a> joins two lists. Aliases: `list_cat`, `array_concat`, `array_cat`.
+Joins any number of lists into one. `NULL` arguments are skipped. Beside a list of lists, a plain list is added as one more element: `list_concat([[1, 2]], [3, 4])` is `[[1, 2], [3, 4]]`. The operator <a href="#arg1--arg2"><code>&#124;&#124;</code></a> joins two lists. Aliases: `list_cat`, `array_concat` and `array_cat`, which returns `NULL` instead of an empty list when every argument is `NULL`.
 
 <SqlLogicTest id="reference/sql/functions/lists-and-arrays/list_concat" />
 
@@ -369,7 +369,7 @@ Takes two lists of the same length as the coordinates of two points and returns 
 
 ### `list_distinct(list)`
 
-Returns the list with duplicates and `NULL` values removed. The order of the elements is not kept. Alias: `array_distinct`.
+Returns the list with duplicates and `NULL` values removed. The first of equal elements stays, and the elements keep their order. Alias: `array_distinct`.
 
 <SqlLogicTest id="reference/sql/functions/lists-and-arrays/list_distinct" />
 
@@ -999,7 +999,7 @@ For a list that is not nested and holds at least one non-`NULL` element, `string
 
 Without extra arguments, the order is `ASC NULLS LAST`: smallest value first, `NULL` values at the end. The settings `default_order` and `default_null_order` change these defaults, as described under [`NULL` order modifier](../select/index.md#null-order-modifier).
 
-`list_sort` takes two optional arguments after the list. The first is the direction, `'ASC'` or `'DESC'`. The second is the place of `NULL` values, `'NULLS FIRST'` or `'NULLS LAST'`.
+`list_sort` takes two optional arguments after the list. The first is the direction, `'ASC'` or `'DESC'`. The second is the place of `NULL` values, `'NULLS FIRST'` or `'NULLS LAST'`. Both can be `BOOLEAN` constants instead, as in PostgreSQL: `array_sort(list, true)` sorts from largest to smallest, and `array_sort(list, true, false)` puts `NULL` values last.
 
 With no optional arguments, both defaults apply:
 

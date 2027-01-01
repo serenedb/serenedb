@@ -1,0 +1,56 @@
+# EXISTS, IN and ANY with an equality and one other comparison, as a value and as a condition, over many rows per key and
+# NULLs on both sides.
+
+statement ok
+CREATE TABLE ein_i AS SELECT i AS id, CASE WHEN i % 11 = 0 THEN NULL ELSE i % 7 END AS k, CASE WHEN i % 7 IN (0, 1) AND i % 3 = 0 THEN NULL WHEN i % 7 = 2 THEN NULL WHEN i % 7 < 5 THEN 5 ELSE i % 13 END AS v FROM generate_series(0, 4999) g(i);
+
+
+statement ok
+CREATE TABLE ein_o AS SELECT i AS id, CASE WHEN i % 10 = 9 THEN NULL ELSE i % 10 END AS k, CASE WHEN i % 5 = 4 THEN NULL ELSE i % 13 END AS v FROM generate_series(0, 129) g(i);
+
+
+query
+SELECT count(*) FILTER (WHERE ne) AS ne, count(*) FILTER (WHERE lt) AS lt, count(*) FILTER (WHERE ge) AS ge, count(*) FILTER (WHERE d) AS d,
+  count(*) FILTER (WHERE ne IS NULL OR lt IS NULL OR ge IS NULL OR d IS NULL) AS unknown
+FROM (SELECT EXISTS (SELECT 1 FROM ein_i i WHERE i.k = o.k AND i.v <> o.v) AS ne, EXISTS (SELECT 1 FROM ein_i i WHERE i.k = o.k AND i.v < o.v) AS lt,
+  EXISTS (SELECT 1 FROM ein_i i WHERE i.k = o.k AND i.v >= o.v) AS ge, EXISTS (SELECT 1 FROM ein_i i WHERE i.k = o.k AND i.v IS DISTINCT FROM o.v) AS d FROM ein_o o) s;
+----
+ne	lt	ge	d	unknown
+62	45	44	90	0
+
+
+query
+SELECT a, l, n, count(*) AS rows FROM (SELECT o.v <> ANY (SELECT i.v FROM ein_i i WHERE i.k = o.k) AS a, o.v < ANY (SELECT i.v FROM ein_i i WHERE i.k = o.k) AS l,
+  o.v = ALL (SELECT i.v FROM ein_i i WHERE i.k = o.k) AS n FROM ein_o o) s GROUP BY a, l, n ORDER BY a, l, n;
+----
+a	l	n	rows
+f	f	t	40
+t	f	f	9
+t	t	f	39
+t	NULL	f	14
+NULL	NULL	NULL	28
+
+
+query
+SELECT count(*) AS d, sum(o.id) AS ids FROM ein_o o WHERE EXISTS (SELECT 1 FROM ein_i i WHERE i.k = o.k AND i.v IS DISTINCT FROM o.v);
+----
+d	ids
+90	5650
+
+
+query
+SELECT count(*) AS d, sum(o.id) AS ids FROM ein_o o WHERE NOT EXISTS (SELECT 1 FROM ein_i i WHERE i.k IS NOT DISTINCT FROM o.k AND i.v IS DISTINCT FROM o.v);
+----
+d	ids
+27	1838
+
+
+query
+SELECT count(*) AS n, sum(o.id) AS ids FROM ein_o o WHERE o.id < 3 OR NOT EXISTS (SELECT 1 FROM ein_i i WHERE i.k = o.k AND i.v <> o.v);
+----
+n	ids
+70	4475
+
+
+statement ok
+DROP TABLE ein_i, ein_o;

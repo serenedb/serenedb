@@ -22,7 +22,8 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
 
 namespace irs {
 
@@ -68,6 +69,14 @@ struct LeafRecipe {
 struct ScoreInputs : AttributeProvider {
   LeafRecipe recipe;
 };
+
+template<typename Inputs>
+ScoreFunction PrepareScore(const Inputs& inputs) {
+  const auto& recipe = inputs.recipe;
+  SDB_ASSERT(recipe.segment && recipe.field);
+  return PrepareScore(recipe.args, *recipe.segment, recipe.field->meta(),
+                      inputs);
+}
 
 }  // namespace detail
 }  // namespace irs

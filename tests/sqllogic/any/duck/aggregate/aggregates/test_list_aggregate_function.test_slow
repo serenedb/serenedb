@@ -115,9 +115,8 @@ CREATE TABLE structs AS SELECT 1 AS g, {'x': 3, 'b': 2} AS s
 statement ok
 INSERT INTO structs VALUES (1, {'x': 5, 'b': 4}), (2, {'x': 50, 'b': 40})
 
-# serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105): here and below the list is in the order of its values
 query
-SELECT LIST(s ORDER BY s) FROM structs GROUP BY g ORDER BY g
+SELECT LIST(s) FROM structs GROUP BY g ORDER BY g
 ----
 {"(3,2)","(5,4)"}
 {"(50,40)"}
@@ -129,9 +128,9 @@ statement ok
 INSERT INTO structs_list_strings VALUES (1, {'a': ['str1', 'str2']}), (1, {'a': ['str3', 'str4']}), (2, {'a': ['str1', 'str2']})
 
 query
-SELECT LIST(s ORDER BY s) FROM structs_list_strings GROUP BY g ORDER BY g
+SELECT LIST(s) FROM structs_list_strings GROUP BY g ORDER BY g
 ----
-{"(\\"{str1,str2}\\")","(\\"{str3,str4}\\")","(\\"{strr,strrr}\\")"}
+{"(\\"{strr,strrr}\\")","(\\"{str1,str2}\\")","(\\"{str3,str4}\\")"}
 {"(\\"{str1,str2}\\")"}
 
 statement ok
@@ -141,7 +140,7 @@ statement ok
 INSERT INTO structs_ints VALUES (1, {'a': [3, 4]}), (1, {'a': [5, 6]}), (2, {'a': [1, 2]})
 
 query
-SELECT LIST(s ORDER BY s) FROM structs_ints GROUP BY g ORDER BY g
+SELECT LIST(s) FROM structs_ints GROUP BY g ORDER BY g
 ----
 {"(\\"{1,2}\\")","(\\"{3,4}\\")","(\\"{5,6}\\")"}
 {"(\\"{1,2}\\")"}
@@ -153,9 +152,9 @@ statement ok
 INSERT INTO structs_strings VALUES (1, {'n': 'nm0005690'})
 
 query
-SELECT LIST(s ORDER BY s) FROM structs_strings GROUP BY g ORDER BY g
+SELECT LIST(s) FROM structs_strings GROUP BY g ORDER BY g
 ----
-{(nm0005690),(nm1588970)}
+{(nm1588970),(nm0005690)}
 
 # ISSUE 3734
 

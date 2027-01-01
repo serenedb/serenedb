@@ -237,7 +237,7 @@ The rows of one storage segment get consecutive identifiers (0, 1, ...) as long 
 
 <SqlLogicTest id="reference/sql/select/index/example_011" />
 
-On a table of a SereneDB database, the `rowid` is the row's position in the snapshot the statement reads: the upper 32 bits number the storage segment that holds the row and the lower 32 bits the row within it. Every row has a distinct `rowid` within a snapshot, but a later snapshot can give the same value to another row: an `UPDATE` moves the rows it changes, and a commit, a [compaction](../../../search/visibility-and-maintenance.md#background-compaction) or an index build can renumber the others. A `rowid` is therefore valid only within the statement that read it, and across statements only in a `REPEATABLE READ` transaction, until that transaction writes to the table: the rows it has written itself move when it writes more. A `rowid` carried from an earlier snapshot, or from before such a write, can update or delete a different row.
+On a table of a SereneDB database, the `rowid` is the row's position in the snapshot the statement reads. On a table that keeps its [insertion order](../../postgresql-compatibility/behavior-differences.md#insertion-order), it counts the rows in that order. On any other table, the upper 32 bits number the storage segment that holds the row and the lower 32 bits the row within it. Every row has a distinct `rowid` within a snapshot, but a later snapshot can give the same value to another row: an `UPDATE` moves the rows it changes, and a commit, a [compaction](../../../search/visibility-and-maintenance.md#background-compaction) or an index build can renumber the others. A `rowid` is therefore valid only within the statement that read it, and across statements only in a `REPEATABLE READ` transaction, until that transaction writes to the table: the rows it has written itself move when it writes more. A `rowid` carried from an earlier snapshot, or from before such a write, can update or delete a different row.
 
 <DocCallout type="bestPractice">
 Don't use `rowid` values as identifiers of rows.
@@ -301,6 +301,16 @@ Average the income of each street in each city:
 
 <SqlLogicTest id="reference/sql/select/index/groupby_002" />
 
+<a id="exploiting-functional-dependencies-for-group-by"></a>
+
+### `GROUP BY` and Primary Keys
+
+The primary key of a table picks one of its rows, so a query grouped by it can read every other column of that table without an aggregate:
+
+<SqlLogicTest id="reference/sql/select/index/groupby_primary_key" />
+
+This needs all columns of the primary key in the `GROUP BY` clause, or in every one of its [grouping sets](grouping-sets.md), and the table itself in the `FROM` clause: a unique constraint, a view or a subquery doesn't count. A view or function with such a query depends on the primary key, which can't be dropped before it.
+
 <a id="group-by-all-examples"></a>
 
 ### `GROUP BY ALL`
@@ -353,7 +363,7 @@ The [`QUALIFY` clause](./window-and-qualify.md) filters rows by the results of [
 
 `ORDER BY` applies just before `LIMIT` and `OFFSET`, if the query has them. It sorts the rows by its expressions, each in ascending or descending order, and each expression can also say whether `NULL` values go first or last.
 
-`ORDER BY` takes one or more expressions, separated by commas. An `ORDER BY` with no expression is a syntax error; leave the clause out instead. Each item is a scalar expression, such as a column name, a column position counted from 1, or the keyword `ALL`. An item can be followed by a direction, `ASC` or `DESC` (`ASC` by default), and by `NULLS FIRST` or `NULLS LAST` (`NULLS LAST` by default).
+`ORDER BY` takes one or more expressions, separated by commas. An `ORDER BY` with no expression is a syntax error; leave the clause out instead. Each item is a scalar expression, such as a column name, a column position counted from 1, or the keyword `ALL`. An item can be followed by a direction, `ASC` or `DESC` (`ASC` by default), and by `NULLS FIRST` or `NULLS LAST` (`NULLS LAST` by default). `USING <` and `USING >` are PostgreSQL's other spelling of `ASC` and `DESC`.
 
 The examples below use this table:
 
@@ -409,9 +419,9 @@ Region- and language-specific collations, such as German, are available, so a qu
 
 `LIMIT` sets the most rows the query returns, and `OFFSET` the number of rows to skip before the first one returned. Both apply last, after the rows are sorted.
 
-Without `ORDER BY`, the rows that `LIMIT` keeps can differ from one run to the next. That is still handy for a quick look at some of the data.
+Without `ORDER BY`, the rows that `LIMIT` keeps can differ from one run to the next. That is still handy for a quick look at some of the data. With the `preserve_insertion_order` setting on, a query that only filters a table keeps the same first rows in every run; see [Row order without ORDER BY](../../postgresql-compatibility/behavior-differences.md#row-order-without-order-by).
 
-A query without `ORDER BY` whose rows come in no guaranteed [order](../../postgresql-compatibility/behavior-differences.md), such as one that reads a table or has a `GROUP BY` or a join, sends the client a `WARNING` notice when it has an `OFFSET`: the rows it skips may differ between runs.
+A query without `ORDER BY` whose rows come in no guaranteed [order](../../postgresql-compatibility/behavior-differences.md), such as one that has a `GROUP BY` or a join, or that reads a table while `preserve_insertion_order` is off, sends the client a `WARNING` notice when it has an `OFFSET`: the rows it skips may differ between runs.
 
 Return the first five rows of `addresses`:
 

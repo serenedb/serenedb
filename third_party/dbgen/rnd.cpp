@@ -21,7 +21,7 @@
 
 #include "dbgen/config.h"
 
-#include "iresearch/common/assert.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 
 #include <limits>
 

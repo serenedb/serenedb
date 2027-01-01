@@ -1,0 +1,172 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/optimizer/aggregate_rewrite.hpp"
+
+#include "server/function/aggregate/distributive/functions.hpp"
+#include "server/function/binder.hpp"
+#include "server/function/builtin/lookup.hpp"
+#include "server/optimizer/optimizer.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/operator/aggregate.hpp"
+
+namespace duckdb {
+
+AggregateRewriteSource AggregateRewriteSource::Input() {
+  return {AggregateRewriteSourceType::INPUT, DConstants::INVALID_INDEX};
+}
+
+AggregateRewriteSource AggregateRewriteSource::Stage(idx_t stage_index) {
+  return {AggregateRewriteSourceType::STAGE, stage_index};
+}
+
+AggregateRewriteInput::AggregateRewriteInput(
+  Optimizer& optimizer_p, const LogicalAggregate& op_p,
+  const BoundAggregateExpression& aggregate_p)
+  : context(optimizer_p.context),
+    optimizer(optimizer_p),
+    op(op_p),
+    aggregate(aggregate_p) {}
+
+std::unique_ptr<Expression> TryDirectAggregateRewrite(
+  AggregateRewriteInput& input) {
+  if (!input.aggregate.Function().HasDirectRewriteCallback() ||
+      input.aggregate.StateExportMode() ==
+        AggregateStateExportMode::STATE_EXPORT) {
+    return nullptr;
+  }
+  auto rewrite = input.aggregate.Function().GetDirectRewriteCallback()(input);
+  if (!rewrite) {
+    return nullptr;
+  }
+  D_ASSERT(rewrite->GetReturnType() == input.aggregate.GetReturnType());
+  return rewrite;
+}
+
+static std::unique_ptr<BoundAggregateExpression> BindMinAggregate(
+  ClientContext& context, std::unique_ptr<Expression> child) {
+  auto function = GetBuiltinAggregateFunction(context, MinFun::Name,
+                                              {child->GetReturnType()});
+  FunctionBinder function_binder(context);
+  std::vector<std::unique_ptr<Expression>> children;
+  children.push_back(std::move(child));
+  return function_binder.BindAggregateFunction(std::move(function),
+                                               std::move(children));
+}
+
+static std::unique_ptr<Expression> CreateAggregateSortKey(
+  ClientContext& context, const BoundOrderModifier& order_bys) {
+  std::vector<std::unique_ptr<Expression>> sort_children;
+  for (auto& order : order_bys.orders) {
+    sort_children.push_back(order.expression->Copy());
+    sort_children.push_back(std::make_unique<BoundConstantExpression>(
+      Value(order.GetOrderModifier())));
+  }
+  return BindBuiltinScalarExpression(context, "create_sort_key",
+                                     std::move(sort_children));
+}
+
+std::unique_ptr<AggregateRewritePlan> FrequencyAggregateRewrite::Create(
+  AggregateRewriteInput& input, bool retain_order,
+  frequency_aggregate_finalize_t finalize) {
+  if (!input.optimizer || !input.op ||
+      input.aggregate.GetChildren().size() != 1) {
+    return nullptr;
+  }
+  auto& optimizer = *input.optimizer;
+  auto& op = *input.op;
+
+  auto plan = std::make_unique<AggregateRewritePlan>();
+  const auto group_count = op.groups.size();
+  std::vector<std::unique_ptr<Expression>> frequency_groups;
+  frequency_groups.reserve(group_count + 1);
+  for (auto& group : op.groups) {
+    frequency_groups.push_back(group->Copy());
+  }
+  frequency_groups.push_back(input.aggregate.GetChildren()[0]->Copy());
+
+  std::vector<std::unique_ptr<Expression>> frequency_aggregates;
+  optional_idx count_column;
+  if (!input.aggregate.IsDistinct()) {
+    count_column = frequency_aggregates.size();
+    FunctionBinder function_binder(input.context);
+    auto count_star =
+      GetBuiltinAggregateFunction(input.context, CountStarFun::Name, {});
+    frequency_aggregates.push_back(
+      function_binder.BindAggregateFunction(std::move(count_star), {}));
+  }
+
+  optional_idx order_column;
+  LogicalType order_type = LogicalType::SQLNULL;
+  if (retain_order && input.aggregate.GetOrderBys()) {
+    order_column = frequency_aggregates.size();
+    auto sort_key =
+      CreateAggregateSortKey(input.context, *input.aggregate.GetOrderBys());
+    auto min_sort_key = BindMinAggregate(input.context, std::move(sort_key));
+    order_type = min_sort_key->GetReturnType();
+    frequency_aggregates.push_back(std::move(min_sort_key));
+  }
+
+  auto frequency_group_index = optimizer.binder.GenerateTableIndex();
+  auto frequency_aggregate_index = optimizer.binder.GenerateTableIndex();
+  plan->stages.emplace_back(
+    frequency_group_index, frequency_aggregate_index,
+    std::vector<AggregateRewriteSource>{AggregateRewriteSource::Input()},
+    std::move(frequency_groups), std::move(frequency_aggregates));
+
+  std::vector<std::unique_ptr<Expression>> final_groups;
+  AppendColumnRefs(final_groups, frequency_group_index, op.groups);
+
+  auto value = std::make_unique<BoundColumnRefExpression>(
+    input.aggregate.GetChildren()[0]->GetReturnType(),
+    ColumnBinding(frequency_group_index, ProjectionIndex(group_count)));
+  std::unique_ptr<Expression> frequency;
+  if (count_column.IsValid()) {
+    frequency = std::make_unique<BoundColumnRefExpression>(
+      LogicalType::BIGINT,
+      ColumnBinding(frequency_aggregate_index,
+                    ProjectionIndex(count_column.GetIndex())));
+  } else {
+    frequency = std::make_unique<BoundConstantExpression>(Value::BIGINT(1));
+  }
+
+  auto filter = std::make_unique<BoundOperatorExpression>(
+    ExpressionType::OPERATOR_IS_NOT_NULL, value->Copy());
+
+  std::unique_ptr<Expression> order_key;
+  if (order_column.IsValid()) {
+    order_key = std::make_unique<BoundColumnRefExpression>(
+      order_type, ColumnBinding(frequency_aggregate_index,
+                                ProjectionIndex(order_column.GetIndex())));
+  }
+
+  auto final_group_index = optimizer.binder.GenerateTableIndex();
+  auto final_aggregate_index = optimizer.binder.GenerateTableIndex();
+  FrequencyAggregateFinalizeInput finalize_input(
+    input, final_aggregate_index, std::move(value), std::move(frequency),
+    std::move(filter), std::move(order_key));
+  auto final_result = finalize(finalize_input);
+  D_ASSERT(final_result.result);
+  plan->stages.emplace_back(
+    final_group_index, final_aggregate_index,
+    std::vector<AggregateRewriteSource>{AggregateRewriteSource::Stage(0)},
+    std::move(final_groups), std::move(final_result.aggregates));
+  plan->result_stage = 1;
+  plan->result = std::move(final_result.result);
+  return plan;
+}
+
+}  // namespace duckdb

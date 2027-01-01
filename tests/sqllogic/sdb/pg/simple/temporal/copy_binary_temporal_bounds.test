@@ -90,7 +90,7 @@ query
 SELECT year(ts) AS y_ts FROM tbnd_dst WHERE id = 3;
 ----
 y_ts
--4712
+-4713
 
 query
 SELECT count(*) AS neg FROM tbnd_dst

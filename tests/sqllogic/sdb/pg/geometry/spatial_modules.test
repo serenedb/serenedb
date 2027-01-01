@@ -1,7 +1,6 @@
-# Pins the *shape* of the compiled-in spatial extension: geometry operations run
-# on Boost.Geometry (SPATIAL_USE_BOOST in iresearch/spatial/CMakeLists.txt). GEOS,
-# PROJ and GDAL are not vendored at all, so the extension has no dependency
-# outside the repository and every geometry function is its own code.
+# Pins the *shape* of the compiled-in spatial functions: geometry operations run
+# on Boost.Geometry. GEOS, PROJ and GDAL are not vendored at all, so the functions
+# have no dependency outside the repository and every one is its own code.
 #
 # One liveness assert per module, so a module silently dropping out of the build
 # fails here rather than surfacing at the call site as a confusing "not in the

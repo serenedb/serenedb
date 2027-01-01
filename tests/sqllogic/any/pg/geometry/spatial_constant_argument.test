@@ -1,0 +1,134 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+statement ok
+CREATE TABLE shapes (id INT, geom GEOMETRY);
+
+statement ok
+INSERT INTO shapes VALUES
+(1, 'POINT(3 5)'), (2, 'POINT(1500 40)'), (3, 'POINT EMPTY'), (4, NULL),
+(5, 'LINESTRING(-7 3, -4 8, -4 8, -9 9)'), (6, 'LINESTRING(700 40, 900 25, 1100 60)'),
+(7, 'LINESTRING(12 -5, 12 -5)'), (8, 'LINESTRING EMPTY'),
+(9, 'POLYGON((-20 -20, -10 -20, -10 -10, -20 -10, -20 -20))'),
+(10, 'POLYGON((-900 -900, 3000 -900, 3000 900, -900 900, -900 -900), (-800 -800, -800 800, 2900 800, 2900 -800, -800 -800))'),
+(11, 'MULTIPOINT((2050 3), (15 15), (2100 0))'), (12, 'MULTILINESTRING((0 90, 9 90), (22 45, 22 60))'),
+(13, 'POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'), (14, 'POINT(17 0)');
+
+statement ok
+CREATE TABLE routes AS
+SELECT ST_GeomFromText('LINESTRING(' || string_agg(i || ' ' || i * 7 % 11, ',' ORDER BY i) || ')') AS geom FROM generate_series(0, 1999) i;
+
+statement ok
+CREATE TABLE yards AS
+SELECT ST_GeomFromText('POLYGON((' || string_agg(CASE WHEN i <= 30 THEN i || ' 0' WHEN i <= 60 THEN '30 ' || i - 30 WHEN i <= 90 THEN 90 - i || ' 30' ELSE '0 ' || 120 - i END, ',' ORDER BY i) || '),(5 5,5 25,25 25,25 5,5 5))') AS geom FROM generate_series(0, 120) i;
+
+statement ok
+CREATE TABLE fences AS
+SELECT 1 AS id, ST_GeomFromText('LINESTRING(' || string_agg('5 ' || i, ',' ORDER BY i) || ')') AS geom FROM generate_series(-60, 60) i
+UNION ALL
+SELECT 2, ST_GeomFromText('LINESTRING(' || string_agg('9 ' || i, ',' ORDER BY i) || ')') FROM generate_series(9, 129) i
+UNION ALL
+SELECT 3, ST_GeomFromText('LINESTRING(' || string_agg(i || ' 20', ',' ORDER BY i) || ')') FROM generate_series(-60, 60) i;
+
+query
+SELECT s.id, (ST_Distance(s.geom, r.geom) * 1000000)::bigint AS there, (ST_Distance(r.geom, s.geom) * 1000000)::bigint AS back, ST_DWithin(s.geom, r.geom, 25) AS near FROM shapes s, routes r WHERE s.id NOT IN (3, 8) ORDER BY s.id;
+----
+id	there	back	near
+1	707107	707107	t
+2	30016662	30016662	f
+4	NULL	NULL	NULL
+5	5099020	5099020	t
+6	15406729	15406729	t
+7	5099020	5099020	t
+9	14142136	14142136	t
+10	790000000	790000000	f
+11	5099020	5099020	t
+12	35128336	35128336	f
+13	0	0	t
+14	2236068	2236068	t
+
+query
+SELECT s.id, (ST_Distance(s.geom, y.geom) * 1000000)::bigint AS there, (ST_Distance(y.geom, s.geom) * 1000000)::bigint AS back, ST_DWithin(s.geom, y.geom, 25) AS near FROM shapes s, yards y WHERE s.id NOT IN (3, 8) ORDER BY s.id;
+----
+id	there	back	near
+1	0	0	t
+2	1470034013	1470034013	f
+4	NULL	NULL	NULL
+5	4000000	4000000	t
+6	670074623	670074623	f
+7	5000000	5000000	t
+9	14142136	14142136	t
+10	770000000	770000000	f
+11	10000000	10000000	t
+12	15000000	15000000	t
+13	5000000	5000000	t
+14	0	0	t
+
+query
+SELECT id, ST_Distance(geom, ('LINESTRING(' || repeat('0 0,9 9,', 20) || '20 0)')::geometry) AS there, ST_Distance(('LINESTRING(' || repeat('0 0,9 9,', 20) || '20 0)')::geometry, geom) AS back, ST_DWithin(geom, ('LINESTRING(' || repeat('0 0,9 9,', 20) || '20 0)')::geometry, 0) AS meets FROM fences ORDER BY id;
+----
+id	there	back	meets
+1	0	0	t
+2	0	0	t
+3	11	11	f
+
+query
+SELECT id, (ST_Distance(geom, ('LINESTRING(' || repeat('0 0,9 9,', 20) || '20 0)')::geometry) * 1000000)::bigint AS retraced, (ST_Distance(geom, ('LINESTRING(' || repeat('5 5,', 49) || '5 5)')::geometry) * 1000000)::bigint AS one_place, (ST_Distance(geom, ('MULTILINESTRING((8 0,9 0),(' || repeat('0 0,9 9,', 20) || '20 0))')::geometry) * 1000000)::bigint AS parts FROM shapes WHERE id NOT IN (3, 8) ORDER BY id;
+----
+id	retraced	one_place	parts
+1	1414214	2000000	1414214
+2	1480540442	1495409643	1480540442
+4	NULL	NULL	NULL
+5	7545938	9486833	7545938
+6	681175455	695880737	681175455
+7	8935689	12206556	5830952
+9	14142136	21213203	14142136
+10	791000000	795000000	791000000
+11	8443171	14142136	8443171
+12	38275318	43462628	38275318
+13	1407195	7071068	1407195
+14	1899713	13000000	1899713
+
+query
+SELECT id, ST_Intersects(geom, 'LINESTRING EMPTY'::geometry) AS empty, ST_Intersects(geom, 'POINT(17 0)'::geometry) AS point, ST_Intersects(geom, 'POLYGON((0 0, 20 0, 20 20, 0 20, 0 0))'::geometry) AS square, ST_Within(geom, 'POLYGON((0 0, 20 0, 20 20, 0 20, 0 0))'::geometry) AS inside FROM shapes ORDER BY id;
+----
+id	empty	point	square	inside
+1	f	f	t	t
+2	f	f	f	f
+3	f	f	f	f
+4	NULL	NULL	NULL	NULL
+5	f	f	f	f
+6	f	f	f	f
+7	f	f	f	f
+8	f	f	f	f
+9	f	f	f	f
+10	f	f	f	f
+11	f	f	t	f
+12	f	f	f	f
+13	f	f	t	t
+14	f	t	t	f
+
+query
+SELECT string_agg(a.id || '-' || b.id, ' ' ORDER BY a.id, b.id) FILTER (WHERE ST_Intersects(a.geom, b.geom)) AS intersect FROM shapes a, shapes b;
+----
+intersect
+1-1 2-2 5-5 6-6 7-7 9-9 10-10 11-11 11-13 12-12 13-11 13-13 14-14
+
+query
+SELECT string_agg(a.id || '-' || b.id, ' ' ORDER BY a.id, b.id) FILTER (WHERE ST_Contains(a.geom, b.geom)) AS contain FROM shapes a, shapes b;
+----
+contain
+1-1 2-2 5-5 6-6 7-7 9-9 10-10 11-11 12-12 13-13 14-14
+
+query
+SELECT string_agg(a.id || '-' || b.id, ' ' ORDER BY a.id, b.id) FILTER (WHERE ST_Disjoint(a.geom, b.geom)) AS disjoint FROM shapes a, shapes b WHERE a.id IN (3, 5, 8, 13);
+----
+disjoint
+3-1 3-2 3-3 3-5 3-6 3-7 3-8 3-9 3-10 3-11 3-12 3-13 3-14 5-1 5-2 5-3 5-6 5-7 5-8 5-9 5-10 5-11 5-12 5-13 5-14 8-1 8-2 8-3 8-5 8-6 8-7 8-8 8-9 8-10 8-11 8-12 8-13 8-14 13-1 13-2 13-3 13-5 13-6 13-7 13-8 13-9 13-10 13-12 13-14
+
+query
+SELECT string_agg(a.id || '-' || b.id || '=' || ST_Area(ST_Intersection(a.geom, b.geom))::bigint, ' ' ORDER BY a.id, b.id) AS overlap FROM shapes a, shapes b WHERE a.id IN (9, 10, 13) AND b.id IN (9, 10, 13);
+----
+overlap
+9-9=100 9-10=0 9-13=0 10-9=0 10-10=1100000 10-13=0 13-9=0 13-10=0 13-13=100

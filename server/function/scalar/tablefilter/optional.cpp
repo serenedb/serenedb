@@ -1,0 +1,76 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/function/scalar/tablefilter/filters.hpp"
+#include "server/function/scalar/tablefilter/helpers.hpp"
+#include "server/planner/expression/expression.hpp"
+
+namespace duckdb {
+
+std::unique_ptr<FunctionData> OptionalFilterFunctionData::Copy() const {
+  return std::make_unique<OptionalFilterFunctionData>(
+    child_filter_expr ? child_filter_expr->Copy() : nullptr);
+}
+
+bool OptionalFilterFunctionData::Equals(const FunctionData& other_p) const {
+  auto& other = downCast<OptionalFilterFunctionData>(other_p);
+  return Expression::Equals(child_filter_expr, other.child_filter_expr);
+}
+
+void OptionalFilterSerialize(Serializer& serializer,
+                             const optional_ptr<FunctionData> bind_data,
+                             const BoundScalarFunction& function) {
+  if (!bind_data) {
+    return;
+  }
+  auto& data = downCast<OptionalFilterFunctionData>(*bind_data);
+  serializer.WritePropertyWithDefault<std::unique_ptr<Expression>>(
+    200, "child_filter_expr", data.child_filter_expr);
+}
+
+static void OptionalFilterFunction(DataChunk& args, ExpressionState& state,
+                                   Vector& result) {
+  result.SetVectorType(VectorType::CONSTANT_VECTOR);
+  ConstantVector::GetData<bool>(result)[0] = true;
+}
+
+static idx_t OptionalFilterSelect(DataChunk& args, ExpressionState& state,
+                                  optional_ptr<const SelectionVector> sel,
+                                  optional_ptr<SelectionVector> true_sel,
+                                  optional_ptr<SelectionVector> false_sel) {
+  return SetAllTrueSelection(args.size(), sel, true_sel, false_sel);
+}
+
+ScalarFunction OptionalFilterScalarFun::GetFunction(
+  const LogicalType& input_type) {
+  auto func =
+    MakeTableFilterFunction(NAME, input_type, nullptr, OptionalFilterSelect,
+                            nullptr, OptionalFilterSerialize);
+  func.SetFunctionCallback(OptionalFilterFunction);
+  return func;
+}
+
+std::string OptionalFilterScalarFun::ToString(
+  std::string_view child_filter_string) {
+  if (child_filter_string.empty()) {
+    return "optional";
+  }
+  return absl::StrCat("optional: ", child_filter_string);
+}
+
+ScalarFunction TableFilterOptionalFun::GetFunction() {
+  return OptionalFilterScalarFun::GetFunction(LogicalType::ANY);
+}
+
+}  // namespace duckdb

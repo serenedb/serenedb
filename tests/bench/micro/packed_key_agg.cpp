@@ -18,17 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/hash/stable_hash.h>
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/types/hash.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/execution/aggregate_hashtable.hpp>
-#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include "iresearch/runtime/client_context.hpp"
+#include "server/execution/aggregate/hashtable.hpp"
+#include "server/function/builtin/loader.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
 
 namespace {
 
@@ -75,7 +79,6 @@ void DuckDBTable(benchmark::State& state, const Dataset& data) {
   duckdb::DataChunk groups;
   groups.Initialize(allocator, {duckdb::LogicalType::BIGINT});
   duckdb::DataChunk payload;
-  const std::vector<duckdb::idx_t> filter;
   size_t total = 0;
   for (auto _ : state) {
     duckdb::GroupedAggregateHashTable ht(context, allocator,
@@ -86,7 +89,7 @@ void DuckDBTable(benchmark::State& state, const Dataset& data) {
       std::memcpy(duckdb::FlatVector::GetDataMutable<int64_t>(groups.data[0]),
                   data.keys.data() + row, count * sizeof(int64_t));
       groups.SetChildCardinality(count);
-      ht.AddChunk(groups, payload, filter);
+      ht.AddChunk(groups, payload);
     }
     total = ht.Count();
     benchmark::DoNotOptimize(total);
@@ -103,7 +106,6 @@ void DuckDBSplitTable(benchmark::State& state, const Dataset& data,
   duckdb::DataChunk groups;
   groups.Initialize(allocator, {duckdb::LogicalType::BIGINT});
   duckdb::DataChunk payload;
-  const std::vector<duckdb::idx_t> filter;
   const size_t splits = size_t{1} << split_bits;
   std::vector<std::vector<int64_t>> slices(splits);
   size_t total = 0;
@@ -112,7 +114,7 @@ void DuckDBSplitTable(benchmark::State& state, const Dataset& data,
       slice.clear();
     }
     for (const int64_t key : data.keys) {
-      slices[(duckdb::Hash(key) >> 40) & (splits - 1)].push_back(key);
+      slices[(absl::StableHash(key) >> 40) & (splits - 1)].push_back(key);
     }
     total = 0;
     for (const auto& slice : slices) {
@@ -125,7 +127,7 @@ void DuckDBSplitTable(benchmark::State& state, const Dataset& data,
         std::memcpy(duckdb::FlatVector::GetDataMutable<int64_t>(groups.data[0]),
                     slice.data() + row, count * sizeof(int64_t));
         groups.SetChildCardinality(count);
-        ht.AddChunk(groups, payload, filter);
+        ht.AddChunk(groups, payload);
       }
       total += ht.Count();
     }
@@ -142,7 +144,7 @@ class PackedTable {
   void AddChunk(const int64_t* keys, size_t count) {
     uint64_t hashes[STANDARD_VECTOR_SIZE];
     for (size_t i = 0; i < count; i++) {
-      hashes[i] = duckdb::Hash(keys[i]);
+      hashes[i] = absl::StableHash(keys[i]);
     }
     for (size_t i = 0; i < count; i++) {
       if (2 * (size_ + 1) > slots_.size()) {
@@ -183,7 +185,7 @@ class PackedTable {
       if (slot.count == 0) {
         continue;
       }
-      size_t at = duckdb::Hash(static_cast<int64_t>(slot.key)) & mask_;
+      size_t at = absl::StableHash(static_cast<int64_t>(slot.key)) & mask_;
       while (slots_[at].count != 0) {
         at = (at + 1) & mask_;
       }
@@ -230,7 +232,7 @@ class PackedRowTable {
     }
     uint64_t hashes[STANDARD_VECTOR_SIZE];
     for (size_t r = 0; r < runs; r++) {
-      hashes[r] = duckdb::Hash(keys[starts[r]]);
+      hashes[r] = absl::StableHash(keys[starts[r]]);
     }
     for (size_t r = 0; r < runs; r++) {
       if (2 * (rows_.size() + 1) > keys_.size()) {
@@ -268,7 +270,7 @@ class PackedRowTable {
     row_of_.assign(capacity, 0);
     mask_ = capacity - 1;
     for (size_t i = 0; i < rows_.size(); i++) {
-      size_t at = duckdb::Hash(static_cast<int64_t>(rows_[i].key)) & mask_;
+      size_t at = absl::StableHash(static_cast<int64_t>(rows_[i].key)) & mask_;
       while (row_of_[at] != 0) {
         at = (at + 1) & mask_;
       }

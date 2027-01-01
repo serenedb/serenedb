@@ -1,0 +1,44 @@
+# A struct whose tag names no member, or whose value is another member's, is no value of the UNION.
+query
+SELECT i, TRY_CAST(s AS UNION(a INT, b TEXT))::TEXT AS v
+FROM (VALUES
+  (1, {'tag': 0::UTINYINT, 'a': '1', 'b': NULL::TEXT}),
+  (2, {'tag': 7::UTINYINT, 'a': '2', 'b': NULL}),
+  (3, {'tag': 1::UTINYINT, 'a': NULL, 'b': 'x'}),
+  (4, {'tag': 0::UTINYINT, 'a': '3', 'b': 'y'}),
+  (5, {'tag': 0::UTINYINT, 'a': 'z', 'b': NULL})) t(i, s)
+ORDER BY i;
+----
+i	v
+1	1
+2	NULL
+3	x
+4	NULL
+5	NULL
+
+
+statement error
+SELECT {'tag': 5::UTINYINT, 'a': 1, 'b': NULL::TEXT}::UNION(a INT, b TEXT);
+----
+db error: ERROR: One or more of the tags do not point to a valid union member
+
+
+statement ok
+CREATE TABLE sut_rows AS SELECT * FROM (VALUES (1, {'tag': 7::UTINYINT, 'a': '2', 'b': NULL::TEXT}), (2, {'tag': 0::UTINYINT, 'a': '3', 'b': 'y'})) t(i, s);
+
+
+query
+SELECT i, TRY_CAST(s AS UNION(a INT, b TEXT)) IS NULL AS is_null, (s).tag AS tag, (s).a AS a, (s).b AS b FROM sut_rows ORDER BY i;
+----
+i	is_null	tag	a	b
+1	t	7	2	NULL
+2	t	0	3	y
+
+
+query
+SELECT TRY_CAST({'tag': 5::UTINYINT, 'a': 1, 'b': NULL::TEXT} AS UNION(a INT, b TEXT)) IS NULL AS no_member,
+       NULL::STRUCT(tag UTINYINT, a INT, b TEXT)::UNION(a INT, b TEXT) IS NULL AS no_struct,
+       {'tag': 1::UTINYINT, 'a': NULL::INT, 'b': 'x'}::UNION(a INT, b TEXT)::TEXT AS member;
+----
+no_member	no_struct	member
+t	t	x

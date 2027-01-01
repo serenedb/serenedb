@@ -18,9 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/search/filters/filter_optimizer.hpp>
-
 #include "commands.hpp"
+#include "iresearch/search/filters/rules/optimizer.hpp"
 
 int main(int argc, const char* argv[]) {
   irs::InitOptimizeRules();

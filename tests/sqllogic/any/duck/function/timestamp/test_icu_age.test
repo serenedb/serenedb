@@ -93,11 +93,24 @@ NULL
 NULL
 NULL
 
+onlyif duckdb
 query rowsort
 SELECT t1 - t2 FROM timestamps;
 ----
 00:00:00
 114 days
+16007 days
+8 days
+NULL
+NULL
+NULL
+
+skipif duckdb
+query rowsort
+SELECT t1 - t2 FROM timestamps;
+----
+00:00:00
+113 days 23:00:00
 16007 days
 8 days
 NULL

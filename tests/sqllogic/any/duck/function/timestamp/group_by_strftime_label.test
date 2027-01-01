@@ -1,0 +1,65 @@
+show-column-names false
+control substitution on
+
+statement ok
+CREATE TABLE strftime_label (d DATE, ts TIMESTAMP);
+
+statement ok
+INSERT INTO strftime_label VALUES ('2024-01-11', '2024-01-11 01:11:00'), ('2024-11-01', '2024-11-01 11:01:00'), ('2024-02-03', '2024-02-03 02:03:00');
+
+foreach column d ts
+
+query
+SELECT strftime(${column}, '%Y%-m%-d') AS k, count(*) FROM strftime_label GROUP BY k ORDER BY k;
+----
+2024111	2
+202423	1
+
+query
+SELECT strftime(${column}, '%Y-%-m1%-d') AS k, count(*) FROM strftime_label GROUP BY k ORDER BY k;
+----
+2024-1111	2
+2024-213	1
+
+query
+SELECT DISTINCT strftime(${column}, '%-d%-m') AS k FROM strftime_label ORDER BY k;
+----
+111
+32
+
+query
+SELECT strftime(${column}, '%Y%m%d') AS k, count(*) FROM strftime_label GROUP BY k ORDER BY k;
+----
+20240111	1
+20240203	1
+20241101	1
+
+endloop
+
+query
+SELECT strftime(ts, '%-H%-M') AS k, count(*) FROM strftime_label GROUP BY k ORDER BY k;
+----
+111	2
+23	1
+
+query
+SELECT strftime(ts, '%-H:%-M') AS k, count(*) FROM strftime_label GROUP BY k ORDER BY k;
+----
+11:1	1
+1:11	1
+2:3	1
+
+query
+SELECT year(ts) || '-' || strftime(ts, '%-m') || strftime(ts, '%-d') AS k, count(*) FROM strftime_label GROUP BY k ORDER BY k;
+----
+2024-111	2
+2024-23	1
+
+query
+SELECT strftime(ts, '%-d') || '1' || month(ts) AS k, count(*) FROM strftime_label GROUP BY k ORDER BY k;
+----
+1111	2
+312	1
+
+statement ok
+DROP TABLE strftime_label;

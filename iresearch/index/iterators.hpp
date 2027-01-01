@@ -35,20 +35,20 @@
 #include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_features.hpp"
+#include "iresearch/index/features.hpp"
 #include "iresearch/search/lead/node.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/iterator.hpp"
-#include "iresearch/utils/ordering/loser_tree.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/system_compiler.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/iterator.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/sort/loser_tree.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 
@@ -103,7 +103,7 @@ class LoserScoreCollector {
 
   void Restart(score_t seed) noexcept {
     _size = 0;
-    *_score_threshold = seed;
+    _score_threshold->store(seed, std::memory_order_relaxed);
   }
 
   void Seed(score_t threshold) noexcept {
@@ -364,7 +364,7 @@ struct PostingRows {
  private:
   template<bool WithPositions, typename OnDoc, typename OnPositions>
   void Visit(OnDoc&& on_doc, OnPositions&& on_positions) const {
-    if (span.docs != nullptr) {
+    if (span.docs) {
       size_t i = 0;
       while (i < span.count) {
         const doc_id_t doc = span.docs[i];

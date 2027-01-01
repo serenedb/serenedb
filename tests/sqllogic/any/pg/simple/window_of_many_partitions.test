@@ -1,0 +1,24 @@
+# An ordered aggregate over more than 65,535 partitions gives each partition its own value.
+query
+SELECT count(*) AS partitions, count(*) FILTER (WHERE total <> x OR n <> 1) AS wrong
+FROM (
+  SELECT x, row_number() OVER w AS n, sum(x) OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS total
+  FROM (SELECT i AS id, (i % 1000)::REAL AS x, i AS y FROM generate_series(1, 100000) AS t(i)) d
+  WINDOW w AS (PARTITION BY id ORDER BY y)
+) s;
+----
+partitions	wrong
+100000	0
+
+
+skipif postgres
+query
+SELECT count(*) AS partitions, count(*) FILTER (WHERE texts <> x::TEXT OR numbers[1] <> x OR n <> 1) AS wrong
+FROM (
+  SELECT x, row_number() OVER w AS n, string_agg(x::TEXT, ',' ORDER BY y) OVER w AS texts, array_agg(x ORDER BY y) OVER w AS numbers
+  FROM (SELECT i AS id, i % 1000 AS x, i AS y FROM generate_series(1, 100000) AS t(i)) d
+  WINDOW w AS (PARTITION BY id)
+) s;
+----
+partitions	wrong
+100000	0

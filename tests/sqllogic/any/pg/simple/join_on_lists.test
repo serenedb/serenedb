@@ -1,0 +1,71 @@
+# a list as a join key beside other keys, with NULLs in the list and equal keys in all rows
+query
+SELECT (SELECT count(*) FROM (SELECT unnest(l) AS x) a JOIN (SELECT unnest(l) AS x) b ON a.x = b.x) AS pairs FROM (VALUES (1, ARRAY[1, NULL, 1]), (2, ARRAY[1, 1]), (3, ARRAY[NULL::int]), (4, ARRAY[1, 2, 2])) t(id, l) ORDER BY id;
+----
+pairs
+4
+4
+0
+5
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT unnest(l) AS x) a JOIN (SELECT unnest(l) AS x) b ON a.x = b.x) AS pairs FROM (SELECT ARRAY[1, NULL, 1] AS l) t;
+----
+pairs
+4
+
+
+query
+SELECT (SELECT count(*) FROM unnest(l) a(x) JOIN unnest(l) b(x) ON a.x = b.x) AS pairs FROM (SELECT ARRAY[1, NULL, 1] AS l) t;
+----
+pairs
+4
+
+
+query
+SELECT count(*) AS pairs FROM (SELECT unnest(l) AS x, l FROM (SELECT ARRAY[1, NULL, 1] AS l) t) a JOIN (SELECT unnest(l) AS x, l FROM (SELECT ARRAY[1, NULL, 1] AS l) t) b ON a.l = b.l AND a.x = b.x;
+----
+pairs
+4
+
+
+query
+SELECT count(*) AS pairs FROM (SELECT unnest(l) AS x, l FROM (VALUES (ARRAY[1, 1]), (ARRAY[2, 2])) t(l)) a JOIN (SELECT unnest(l) AS x, l FROM (VALUES (ARRAY[1, 1]), (ARRAY[2, 2])) t(l)) b ON a.l = b.l AND a.x = b.x;
+----
+pairs
+8
+
+
+statement ok
+CREATE TABLE jol (i int, l int[], x int);
+
+
+statement ok
+INSERT INTO jol VALUES (1, ARRAY[1, 1], 1), (1, ARRAY[1, 1], 1), (2, ARRAY[2], 2), (3, ARRAY[3, NULL], 3), (3, NULL, 3);
+
+
+query
+SELECT count(*) AS three_keys FROM jol p JOIN jol q ON p.i = q.i AND p.l = q.l AND p.x = q.x;
+----
+three_keys
+6
+
+
+query
+SELECT count(*) AS one_key FROM jol p JOIN jol q ON p.l = q.l;
+----
+one_key
+6
+
+
+query
+SELECT p.i, count(q.i) AS found FROM jol p LEFT JOIN jol q ON p.x = q.x AND p.l = q.l WHERE p.i = 3 GROUP BY p.i, p.l ORDER BY found;
+----
+i	found
+3	0
+3	1
+
+
+statement ok
+DROP TABLE jol;

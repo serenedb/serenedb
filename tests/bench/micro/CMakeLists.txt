@@ -7,13 +7,8 @@ target_link_libraries(
         benchmark
         search-benchmark-common
         iresearch-test-writer
-        iresearch-test-engine
         simdutf
         simdjson
-)
-target_include_directories(
-    serenedb-bench-micro
-    PRIVATE ${CMAKE_SOURCE_DIR}/tests/iresearch
 )
 
 function(add_bench name)
@@ -33,6 +28,7 @@ function(add_bench name)
     )
 endfunction()
 
+add_bench(ann_batch)
 add_bench(bm25_byte_norm)
 add_bench(col_codecs)
 add_bench(col_codecs_real)
@@ -47,7 +43,6 @@ add_bench(docs_mask_kinds)
 add_bench(function)
 add_bench(hash_map)
 add_bench(insertion_order_map)
-add_bench(tokenizer_pool)
 add_bench(invert_kernels)
 add_bench(lower_bound)
 add_bench(bits)

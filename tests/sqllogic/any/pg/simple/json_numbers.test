@@ -1,0 +1,30 @@
+# JSON has no NaN and no infinity, so they are strings, and a numeric keeps its scale.
+query
+SELECT to_json('NaN'::float8) AS nan, to_json('Infinity'::real) AS inf, to_json('-Infinity'::float8) AS negative, to_json(-0.5::float8) AS finite, to_json(ARRAY['NaN'::float8, 1.5, '-Infinity']) AS elements;
+----
+nan	inf	negative	finite	elements
+"NaN"	"Infinity"	"-Infinity"	-0.5	["NaN",1.5,"-Infinity"]
+
+query
+SELECT row_to_json(r) AS json FROM (SELECT 'NaN'::float8 AS f, 1.5::numeric(10,2) AS n, 100::numeric(10,2) AS whole, 5::numeric(10,0) AS no_scale, 0.00001::numeric(10,5) AS small, -0.5::numeric(16,2) AS wide, NULL::float8 AS missing) r;
+----
+json
+{"f":"NaN","n":1.50,"whole":100.00,"no_scale":5,"small":0.00001,"wide":-0.50,"missing":null}
+
+query
+SELECT json_agg(v) AS floats FROM (VALUES ('NaN'::float8), (0.25), ('Infinity')) t(v);
+----
+floats
+["NaN", 0.25, "Infinity"]
+
+query
+SELECT json_agg(n) AS numerics FROM (VALUES (1.50::numeric(10,2)), (100::numeric(10,2)), (-0.01::numeric(10,2))) t(n);
+----
+numerics
+[1.50, 100.00, -0.01]
+
+query
+SELECT (to_json('NaN'::float8) #>> '{}')::float8 AS nan, (row_to_json(r)->>'x')::float8 AS inf FROM (SELECT '-Infinity'::float8 AS x) r;
+----
+nan	inf
+NaN	-Infinity

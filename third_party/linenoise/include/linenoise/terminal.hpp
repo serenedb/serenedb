@@ -7,9 +7,10 @@
 //===----------------------------------------------------------------------===//
 
 #pragma once
-
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/windows.hpp"
+#include <vector>
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/system/windows.hpp"
 
 namespace duckdb {
 

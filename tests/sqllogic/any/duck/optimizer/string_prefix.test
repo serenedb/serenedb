@@ -50,9 +50,12 @@ SELECT (left(s, NULL) = 'abc') FROM (VALUES ('abc')) t(s);
 ----
 NULL
 
-# left rejects substring lengths above the supported range, so don't rewrite those
-statement error Substring length outside of supported range
+# a count above the supported character range covers any string and compares the entire string
+skipif duckdb
+query
 SELECT * FROM (VALUES ('a')) t(s) WHERE left(s, 4294967296) = 'a';
+----
+a
 
 # ---- substring ----
 

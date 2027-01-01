@@ -28,12 +28,12 @@
 #include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/ordering/rearrange.hpp"
-#include "iresearch/utils/ordering/unstable_sort.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/sort/rearrange.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs {
 

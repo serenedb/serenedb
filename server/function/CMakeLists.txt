@@ -1,0 +1,504 @@
+target_sources(
+    sereneserver
+    PRIVATE
+        aggregate/algebraic/decimal_avg.cpp
+        aggregate/algebraic/kurtosis.cpp
+        aggregate/algebraic/pair_moments.cpp
+        aggregate/algebraic/skew.cpp
+        aggregate/distributive/approx_count.cpp
+        aggregate/distributive/arg_min_max.cpp
+        aggregate/distributive/bitagg.cpp
+        aggregate/distributive/bitstring_agg.cpp
+        aggregate/distributive/bool.cpp
+        aggregate/distributive/count.cpp
+        aggregate/distributive/first_last_any.cpp
+        aggregate/distributive/minmax.cpp
+        aggregate/distributive/product.cpp
+        aggregate/distributive/string_agg.cpp
+        aggregate/distributive/sum.cpp
+        ai/aggregate_functions.cpp
+        ai/ai.cpp
+        ai/chat.cpp
+        ai/common.cpp
+        ai/embedding.cpp
+        ai/system_one.cpp
+        ai/text_functions.cpp
+        builtin/modules.cpp
+        lambda_functions.cpp
+        builtin/register.cpp
+        scalar/generic/encode_key.cpp
+        scalar/generic/hash_city64.cpp
+        scalar/generic/of_row.cpp
+        scalar/json/array_length.cpp
+        scalar/json/contains.cpp
+        scalar/json/create.cpp
+        scalar/json/exists.cpp
+        scalar/json/extract.cpp
+        scalar/json/functions.cpp
+        scalar/json/geojson.cpp
+        scalar/json/keys.cpp
+        scalar/json/merge_patch.cpp
+        scalar/json/merge_patch_diff.cpp
+        scalar/json/modify.cpp
+        scalar/json/normalize.cpp
+        scalar/json/pg_json.cpp
+        scalar/json/pretty.cpp
+        scalar/json/register.cpp
+        scalar/json/serialize_sql.cpp
+        scalar/json/strip_nulls.cpp
+        scalar/json/structure.cpp
+        scalar/json/table_in_out.cpp
+        scalar/json/transform.cpp
+        scalar/json/type.cpp
+        scalar/json/valid.cpp
+        scalar/json/value.cpp
+        scalar/list/list_concat.cpp
+        scalar/list/list_distinct.cpp
+        scalar/list/pg_array.cpp
+        scalar/markdown/block_functions.cpp
+        scalar/markdown/extraction_functions.cpp
+        scalar/markdown/render.cpp
+        scalar/markdown/scalar_functions.cpp
+        scalar/math/pg_math.cpp
+        aggregate/otel.cpp
+        scalar/string/pg_formatting.cpp
+        scalar/string/pg_string.cpp
+        scalar/string/string_format.cpp
+        scalar/timestamptz/bucket.cpp
+        scalar/timestamptz/current.cpp
+        scalar/timestamptz/date_add.cpp
+        scalar/timestamptz/date_func.cpp
+        scalar/timestamptz/date_part.cpp
+        scalar/timestamptz/date_sub.cpp
+        scalar/timestamptz/date_trunc.cpp
+        scalar/timestamptz/make_date.cpp
+        scalar/timestamptz/register.cpp
+        scalar/timestamptz/strptime.cpp
+        scalar/timestamptz/time_bucket.cpp
+        scalar/timestamptz/time_zone.cpp
+        search/highlight/memory_index.cpp
+        search/highlight/options.cpp
+        search/minhash.cpp
+        search/search.cpp
+        search/tokenizer_functions.cpp
+        search/ts_anyall.cpp
+        search/ts_between.cpp
+        search/ts_compound.cpp
+        search/ts_highlight.cpp
+        search/ts_levenshtein.cpp
+        search/ts_lexize.cpp
+        search/ts_like.cpp
+        search/ts_ngram.cpp
+        search/ts_offsets.cpp
+        search/ts_phrase.cpp
+        search/ts_prefix.cpp
+        search/ts_query.cpp
+        search/ts_query_codec.cpp
+        search/ts_regexp.cpp
+        search/ts_term.cpp
+        search/ts_to_tsquery.cpp
+        search/ts_tokenize.cpp
+        spatial/boost/geometry.cpp
+        spatial/boost/module.cpp
+        spatial/boost/ops.cpp
+        spatial/boost/serde.cpp
+        spatial/aggregate_functions.cpp
+        spatial/cast_functions.cpp
+        spatial/scalar_functions.cpp
+        spatial/table_functions.cpp
+        spatial/geodesic.cpp
+        spatial/geometry/local_state.cpp
+        spatial/geometry/serialization.cpp
+        spatial/geometry/sgl.cpp
+        spatial/mvt.cpp
+        spatial/osm.cpp
+        spatial/register.cpp
+        spatial/settings.cpp
+        spatial/shapefile.cpp
+        spatial/types.cpp
+        spatial/util/function_builder.cpp
+        spatial/util/math.cpp
+        spatial/wkb.cpp
+        table/autocomplete.cpp
+        table/es.cpp
+        table/otel.cpp
+        types/aclitem.cpp
+        types/bytea.cpp
+        types/cast.cpp
+        types/char.cpp
+        types/domain.cpp
+        types/float.cpp
+        types/function.cpp
+        types/geometric.cpp
+        types/inet_functions.cpp
+        types/ip_address.cpp
+        types/json.cpp
+        types/mac.cpp
+        types/money.cpp
+        types/multirange.cpp
+        types/pg_lsn.cpp
+        types/range.cpp
+        types/reg.cpp
+        types/register.cpp
+        types/tid.cpp
+        types/time_zone.cpp
+        types/vector.cpp
+        types/xml.cpp
+        window/order_index.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function
+    aggregate_function.cpp
+    aggregate_state_serialization.cpp
+    binder.cpp
+    builtin/list.cpp
+    builtin/loader.cpp
+    builtin/lookup.cpp
+    builtin/macros.cpp
+    builtin/types.cpp
+    copy_function.cpp
+    function.cpp
+    overloads.cpp
+    pragma/functions.cpp
+    pragma/show_queries.cpp
+    pragma_function.cpp
+    scalar_function.cpp
+    serialization.cpp
+    set.cpp
+    spatial/coordinate_systems.cpp
+    spatial/geometry_type.cpp
+    table_function.cpp
+    type_constructor.cpp
+    window_function.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_aggregate
+    aggregate/aggregate_runs.cpp
+    aggregate/list_segment.cpp
+    aggregate/nested/binned_histogram.cpp
+    aggregate/nested/histogram.cpp
+    aggregate/nested/list.cpp
+    aggregate/sorted_aggregate_function.cpp
+    aggregate/variant/variant_group_object.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_aggregate_algebraic
+    aggregate/algebraic/avg.cpp
+    aggregate/algebraic/corr.cpp
+    aggregate/algebraic/covar.cpp
+    aggregate/algebraic/stddev.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_aggregate_holistic
+    aggregate/holistic/approx_top_k.cpp
+    aggregate/holistic/approximate_quantile.cpp
+    aggregate/holistic/lttb.cpp
+    aggregate/holistic/mad.cpp
+    aggregate/holistic/mode.cpp
+    aggregate/holistic/quantile.cpp
+    aggregate/holistic/reservoir_quantile.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_aggregate_regression
+    aggregate/regression/regr_avg.cpp
+    aggregate/regression/regr_count.cpp
+    aggregate/regression/regr_intercept.cpp
+    aggregate/regression/regr_r2.cpp
+    aggregate/regression/regr_slope.cpp
+    aggregate/regression/regr_sxx_syy.cpp
+    aggregate/regression/regr_sxy.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_scalar
+    scalar/array/array_value.cpp
+    scalar/array/vector_distance.cpp
+    scalar/bit/bitstring.cpp
+    scalar/blob/base64.cpp
+    scalar/blob/encode.cpp
+    scalar/comparison/between.cpp
+    scalar/comparison/comparison.cpp
+    scalar/comparison/row_comparison.cpp
+    scalar/debug/sleep.cpp
+    scalar/debug/vector_type.cpp
+    scalar/enum/enum_functions.cpp
+    scalar/math/numeric.cpp
+    scalar/nested_functions.cpp
+    scalar/random/random.cpp
+    scalar/random/setseed.cpp
+    scalar/sequence/sequences.cpp
+    scalar/union/union_extract.cpp
+    scalar/union/union_tag.cpp
+    scalar/union/union_value.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_scalar_compressed_materialization
+    scalar/compressed_materialization/compress_geometry.cpp
+    scalar/compressed_materialization/compress_integral.cpp
+    scalar/compressed_materialization/compress_string.cpp
+    scalar/compressed_materialization/utils.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_scalar_date
+    scalar/date/age.cpp
+    scalar/date/civil_read.cpp
+    scalar/date/civil_write.cpp
+    scalar/date/current.cpp
+    scalar/date/date_diff.cpp
+    scalar/date/date_part.cpp
+    scalar/date/date_trunc.cpp
+    scalar/date/date_trunc_bucket.cpp
+    scalar/date/epoch.cpp
+    scalar/date/make_date.cpp
+    scalar/date/strftime.cpp
+    scalar/date/strftime_format.cpp
+    scalar/date/time_bucket.cpp
+    scalar/date/to_interval.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_scalar_generic
+    scalar/generic/alias.cpp
+    scalar/generic/barrier.cpp
+    scalar/generic/binning.cpp
+    scalar/generic/can_implicitly_cast.cpp
+    scalar/generic/cast_to_type.cpp
+    scalar/generic/constant_or_null.cpp
+    scalar/generic/create_sort_key.cpp
+    scalar/generic/error.cpp
+    scalar/generic/hash.cpp
+    scalar/generic/invoke.cpp
+    scalar/generic/least.cpp
+    scalar/generic/nullif.cpp
+    scalar/generic/replace_type.cpp
+    scalar/generic/stats.cpp
+    scalar/generic/type_functions.cpp
+    scalar/system/current_setting.cpp
+    scalar/system/getvariable.cpp
+    scalar/system/session.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_scalar_list
+    scalar/list/array_slice.cpp
+    scalar/list/contains_or_position.cpp
+    scalar/list/flatten.cpp
+    scalar/list/list_aggregates.cpp
+    scalar/list/list_extract.cpp
+    scalar/list/list_filter.cpp
+    scalar/list/list_has_any_or_all.cpp
+    scalar/list/list_intersect.cpp
+    scalar/list/list_quantifier.cpp
+    scalar/list/list_reduce.cpp
+    scalar/list/list_resize.cpp
+    scalar/list/list_select.cpp
+    scalar/list/list_sort.cpp
+    scalar/list/list_transform.cpp
+    scalar/list/list_value.cpp
+    scalar/list/list_zip.cpp
+    scalar/list/range.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_scalar_map
+    scalar/map/cardinality.cpp
+    scalar/map/map.cpp
+    scalar/map/map_concat.cpp
+    scalar/map/map_contains.cpp
+    scalar/map/map_entries.cpp
+    scalar/map/map_extract.cpp
+    scalar/map/map_from_entries.cpp
+    scalar/map/map_keys_values.cpp
+    scalar/map/switch.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_scalar_operator
+    scalar/operator/arithmetic.cpp
+    scalar/operator/bitwise.cpp
+    scalar/operator/cast.cpp
+    scalar/operator/decimal_division.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_scalar_string
+    scalar/string/bar.cpp
+    scalar/string/caseconvert.cpp
+    scalar/string/chr.cpp
+    scalar/string/concat.cpp
+    scalar/string/concat_ws.cpp
+    scalar/string/contains.cpp
+    scalar/string/fast_reverse.cpp
+    scalar/string/format_bytes.cpp
+    scalar/string/hex.cpp
+    scalar/string/hive_partition_component.cpp
+    scalar/string/instr.cpp
+    scalar/string/left_right.cpp
+    scalar/string/length.cpp
+    scalar/string/like.cpp
+    scalar/string/md5.cpp
+    scalar/string/nfc_normalize.cpp
+    scalar/string/overlay.cpp
+    scalar/string/pad.cpp
+    scalar/string/parse_formatted_bytes.cpp
+    scalar/string/parse_path.cpp
+    scalar/string/path_join.cpp
+    scalar/string/prefix.cpp
+    scalar/string/printf.cpp
+    scalar/string/regexp.cpp
+    scalar/string/regexp/regexp_extract_all.cpp
+    scalar/string/regexp/regexp_util.cpp
+    scalar/string/regexp_escape.cpp
+    scalar/string/repeat.cpp
+    scalar/string/replace.cpp
+    scalar/string/reverse.cpp
+    scalar/string/sha1.cpp
+    scalar/string/sha256.cpp
+    scalar/string/simple_printf.cpp
+    scalar/string/starts_with.cpp
+    scalar/string/string_common.cpp
+    scalar/string/string_distance.cpp
+    scalar/string/string_slice.cpp
+    scalar/string/string_split.cpp
+    scalar/string/strip_accents.cpp
+    scalar/string/substring.cpp
+    scalar/string/suffix.cpp
+    scalar/string/to_base.cpp
+    scalar/string/to_hex.cpp
+    scalar/string/translate.cpp
+    scalar/string/trim.cpp
+    scalar/string/unicode.cpp
+    scalar/string/url_encode.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_scalar_struct
+    scalar/struct/remap_struct.cpp
+    scalar/struct/struct_concat.cpp
+    scalar/struct/struct_contains.cpp
+    scalar/struct/struct_extract.cpp
+    scalar/struct/struct_insert.cpp
+    scalar/struct/struct_keys.cpp
+    scalar/struct/struct_pack.cpp
+    scalar/struct/struct_update.cpp
+    scalar/struct/struct_values.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_scalar_system
+    scalar/generic/aggregate_state.cpp
+    scalar/system/parse_log_message.cpp
+    scalar/system/session_numbers.cpp
+    scalar/system/write_log.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_scalar_variant
+    scalar/variant/path_function.cpp
+    scalar/variant/variant_array_length.cpp
+    scalar/variant/variant_bind_utils.cpp
+    scalar/variant/variant_comparator.cpp
+    scalar/variant/variant_contains.cpp
+    scalar/variant/variant_exists.cpp
+    scalar/variant/variant_extract.cpp
+    scalar/variant/variant_extract_string.cpp
+    scalar/variant/variant_keys.cpp
+    scalar/variant/variant_normalize.cpp
+    scalar/variant/variant_type.cpp
+    scalar/variant/variant_typeof.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_table
+    table/glob.cpp
+    table/query_function.cpp
+    table/range.cpp
+    table/read_file.cpp
+    table/repeat.cpp
+    table/summary.cpp
+    table/unnest.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    function_window
+    window/aggregate.cpp
+    window/aggregator/aggregate_states.cpp
+    window/aggregator/aggregator.cpp
+    window/aggregator/constant.cpp
+    window/aggregator/count.cpp
+    window/aggregator/custom.cpp
+    window/aggregator/distinct.cpp
+    window/aggregator/distinct_count.cpp
+    window/aggregator/naive.cpp
+    window/aggregator/segment_tree.cpp
+    window/aggregator/sliding.cpp
+    window/aggregator/tree_states.cpp
+    window/boundaries_state.cpp
+    window/collection.cpp
+    window/equal_rows.cpp
+    window/executor.cpp
+    window/index_sort.cpp
+    window/match_recognize.cpp
+    window/match_recognize_matcher.cpp
+    window/rank.cpp
+    window/ranking.cpp
+    window/row_number.cpp
+    window/scalar.cpp
+    window/shared_expressions.cpp
+    window/value.cpp
+)
+
+if(SDB_TPC_EXTENSIONS)
+    set_source_files_properties(
+        builtin/modules.cpp
+        TARGET_DIRECTORY sereneserver
+        PROPERTIES COMPILE_DEFINITIONS SDB_TPC_EXTENSIONS
+    )
+    foreach(generator dbgen dsdgen)
+        add_subdirectory(
+            ${CMAKE_SOURCE_DIR}/third_party/${generator}
+            ${CMAKE_CURRENT_BINARY_DIR}/${generator}
+        )
+    endforeach()
+    target_sources(
+        sereneserver
+        PRIVATE
+            table/tpc_tables.cpp
+            table/tpcds.cpp
+            table/tpch.cpp
+            ${DBGEN_OBJECT_FILES}
+            ${DSDGEN_OBJECT_FILES}
+    )
+    target_include_directories(
+        sereneserver
+        PRIVATE
+            ${CMAKE_SOURCE_DIR}/third_party/dbgen/include
+            ${CMAKE_SOURCE_DIR}/third_party/dbgen-cmake/include
+            ${CMAKE_SOURCE_DIR}/third_party/dsdgen/include
+    )
+endif()

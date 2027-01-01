@@ -47,6 +47,7 @@ ROLES = {
     "drv_login_samehost": f"LOGIN PASSWORD '{PASSWORD}'",
     "drv_login_recreated": f"LOGIN PASSWORD '{PASSWORD}'",
     "drv_login_raced": f"LOGIN PASSWORD '{PASSWORD}'",
+    "drv_login_limited": f"LOGIN PASSWORD '{PASSWORD}'",
 }
 
 RULES = """
@@ -66,6 +67,7 @@ host all drv_login_ldap 127.0.0.1/32 ldap ldapserver=nope ldapbasedn=dc=x
 host all drv_login_samehost samehost scram-sha-256
 host all drv_login_recreated 127.0.0.1/32 scram-sha-256
 host all drv_login_raced 127.0.0.1/32 scram-sha-256
+host all drv_login_limited 127.0.0.1/32 scram-sha-256
 """
 
 
@@ -77,6 +79,7 @@ def server(tmp_path_factory):
     serened.start()
     try:
         with psycopg.connect(serened.dsn(), autocommit=True) as conn:
+            conn.execute("CREATE DATABASE drv_login_other")
             for role, options in ROLES.items():
                 conn.execute(f"CREATE ROLE {role} {options}")
                 conn.execute(f"GRANT CONNECT ON DATABASE postgres TO {role}")
@@ -233,7 +236,7 @@ def _wait_parked(conn: psycopg.Connection, point: str) -> None:
     deadline = time.monotonic() + 30
     while True:
         try:
-            conn.execute(f"SET sdb_faults = '-{point}:parked'")
+            conn.execute(f"SET GLOBAL sdb_faults = '-{point}:parked'")
             return
         except psycopg.Error:
             assert time.monotonic() < deadline, f"nothing parked at {point}"
@@ -245,7 +248,7 @@ def test_a_request_refuses_a_role_recreated_after_its_login(server):
     conn = http.client.HTTPConnection("127.0.0.1", server.http_port, timeout=30)
     with psycopg.connect(server.dsn(), autocommit=True) as admin, \
             concurrent.futures.ThreadPoolExecutor(1) as pool:
-        admin.execute("SET sdb_faults = 'pause_http_connection'")
+        admin.execute("SET GLOBAL sdb_faults = 'pause_http_connection'")
         try:
             request = pool.submit(_get, conn, "/test/session_user",
                                   "drv_login_raced", PASSWORD)
@@ -257,7 +260,7 @@ def test_a_request_refuses_a_role_recreated_after_its_login(server):
             admin.execute(
                 "GRANT CONNECT ON DATABASE postgres TO drv_login_raced")
         finally:
-            admin.execute("RESET sdb_faults")
+            admin.execute("RESET GLOBAL sdb_faults")
         assert request.result(timeout=30)[0] == 500
     conn.close()
 
@@ -268,6 +271,37 @@ def _wait_alone(conn: psycopg.Connection) -> None:
                        "WHERE pid <> pg_backend_pid()").fetchone() != (0,):
         assert time.monotonic() < deadline, "other sessions stay"
         time.sleep(0.05)
+
+
+@pytest.mark.parametrize("limited, role", [
+    ("ROLE drv_login_limited", "drv_login_limited"),
+    ("DATABASE postgres", "drv_login_scram"),
+])
+def test_a_refused_request_leaves_the_connection_limit(server, limited, role):
+    first, refused, second = (
+        http.client.HTTPConnection("127.0.0.1", server.http_port, timeout=30)
+        for _ in range(3))
+
+    def get(conn: http.client.HTTPConnection) -> tuple[int, str]:
+        return _get(conn, "/test/session_user", role, PASSWORD)
+
+    with psycopg.connect(server.dsn("drv_login_other"),
+                         autocommit=True) as admin:
+        _wait_alone(admin)
+        try:
+            admin.execute(f"ALTER {limited} CONNECTION LIMIT 1")
+            assert get(first) == (200, role)
+            assert get(refused)[0] == 500
+            open_socket = refused.sock
+            admin.execute(f"ALTER {limited} CONNECTION LIMIT 2")
+            assert get(second) == (200, role)
+            admin.execute(f"ALTER {limited} CONNECTION LIMIT 3")
+            assert get(refused) == (200, role)
+            assert refused.sock is open_socket
+        finally:
+            admin.execute(f"ALTER {limited} CONNECTION LIMIT -1")
+            for conn in (first, refused, second):
+                conn.close()
 
 
 def _run_over_postgres(server: Serened, sql: str) -> None:
@@ -294,7 +328,7 @@ def test_a_session_terminated_between_two_statements_does_not_begin_the_second(
         server, run):
     with psycopg.connect(server.dsn(), autocommit=True) as admin, \
             concurrent.futures.ThreadPoolExecutor(1) as pool:
-        admin.execute("SET sdb_faults = 'pause_between_statements'")
+        admin.execute("SET GLOBAL sdb_faults = 'pause_between_statements'")
         try:
             batch = pool.submit(run, server,
                                 "SELECT 1; CREATE TABLE drv_login_ended(a INT)")
@@ -302,7 +336,7 @@ def test_a_session_terminated_between_two_statements_does_not_begin_the_second(
             admin.execute("SELECT pg_terminate_backend(pid) "
                           "FROM pg_stat_activity WHERE pid <> pg_backend_pid()")
         finally:
-            admin.execute("RESET sdb_faults")
+            admin.execute("RESET GLOBAL sdb_faults")
         with pytest.raises((psycopg.OperationalError, ConnectionError)):
             batch.result(timeout=30)
         _wait_alone(admin)

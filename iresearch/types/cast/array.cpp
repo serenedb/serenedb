@@ -1,0 +1,142 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/vector/array.hpp"
+
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/types/cast/bound_data.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+
+namespace duckdb {
+
+bool ChildCastData::CastElements(const BoundCastInfo& element_cast,
+                                 Vector& source, Vector& array, idx_t count,
+                                 CastParameters& parameters) {
+  auto& elements = ArrayVector::GetChildMutable(array);
+  CastParameters element_parameters(parameters, element_cast.GetCastData(),
+                                    parameters.local_state);
+  const bool all_ok =
+    element_cast.Cast(source, elements, count, element_parameters);
+  elements.Flatten();
+  return all_ok;
+}
+
+//------------------------------------------------------------------------------
+// ARRAY -> ARRAY
+//------------------------------------------------------------------------------
+static bool ArrayToArrayCast(Vector& source, Vector& result, idx_t count,
+                             CastParameters& parameters) {
+  auto source_array_size = ArrayType::GetSize(source.GetType());
+  auto target_array_size = ArrayType::GetSize(result.GetType());
+  if (source_array_size != target_array_size) {
+    // Cant cast between arrays of different sizes
+    auto msg = absl::StrCat("Cannot cast array of size ", source_array_size,
+                            " to array of size ", target_array_size);
+    HandleCastError::AssignError(msg, parameters,
+                                 ERRCODE_ARRAY_SUBSCRIPT_ERROR);
+    // every row fails, so just return null
+    ConstantVector::SetNull(result, count_t(count));
+    return false;
+  }
+
+  auto& cast_data = downCast<ChildCastData>(*parameters.cast_data);
+  if (source.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    result.SetVectorType(VectorType::CONSTANT_VECTOR);
+
+    if (ConstantVector::IsNull(source)) {
+      ConstantVector::SetNull(result, true);
+      return true;
+    }
+
+    const bool all_ok = ChildCastData::CastElements(
+      cast_data.child_cast_info, ArrayVector::GetChildMutable(source), result,
+      source_array_size, parameters);
+    FlatVector::SetSize(result, count_t(count));
+    return all_ok;
+  }
+  source.Flatten();
+  FlatVector::CopyValidity(result, source, count);
+  return ChildCastData::CastElements(
+    cast_data.child_cast_info, ArrayVector::GetChildMutable(source), result,
+    count * source_array_size, parameters);
+}
+
+//------------------------------------------------------------------------------
+// ARRAY -> LIST
+//------------------------------------------------------------------------------
+static bool ArrayToListCast(Vector& source, Vector& result, idx_t count,
+                            CastParameters& parameters) {
+  auto& cast_data = downCast<ChildCastData>(*parameters.cast_data);
+
+  // FIXME: dont flatten
+  source.Flatten();
+
+  auto array_size = ArrayType::GetSize(source.GetType());
+  auto child_count = count * array_size;
+
+  ListVector::Reserve(result, child_count);
+
+  auto& source_child = ArrayVector::GetChildMutable(source);
+  auto& result_child = ListVector::GetChildMutable(result);
+
+  CastParameters child_parameters(parameters,
+                                  cast_data.child_cast_info.GetCastData(),
+                                  parameters.local_state);
+  bool all_ok = cast_data.child_cast_info.Cast(source_child, result_child,
+                                               child_count, child_parameters);
+  // set the list size after the child cast, since the cast may have replaced
+  // the child buffer
+  ListVector::SetListSize(result, child_count);
+
+  auto list_data = FlatVector::Writer<list_entry_t>(result, count);
+  for (idx_t i = 0; i < count; i++) {
+    if (FlatVector::IsNull(source, i)) {
+      list_data.WriteNull();
+      continue;
+    }
+
+    list_data.WriteValue(list_entry_t(i * array_size, array_size));
+  }
+  return all_ok;
+}
+
+BoundCastInfo DefaultCasts::ArrayCastSwitch(BindCastInput& input,
+                                            const LogicalType& source,
+                                            const LogicalType& target) {
+  switch (target.id()) {
+    case LogicalTypeId::VARCHAR:
+      return BoundCastInfo(ListCast::ToVarcharCast<ArrayToListCast>,
+                           ChildCastData::BindText(input, source),
+                           ChildCastData::InitLocalState);
+    case LogicalTypeId::ARRAY:
+      return BoundCastInfo(ArrayToArrayCast,
+                           ChildCastData::Bind(input, source, target),
+                           ChildCastData::InitLocalState);
+    case LogicalTypeId::LIST:
+      return BoundCastInfo(ArrayToListCast,
+                           ChildCastData::Bind(input, source, target),
+                           ChildCastData::InitLocalState);
+    default:
+      return DefaultCasts::TryVectorNullCast;
+  };
+}
+
+}  // namespace duckdb

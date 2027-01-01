@@ -1,0 +1,17 @@
+show-column-names false
+
+# A BLOB or a number cast to BIT and back is the same, for short values and long ones
+query
+SELECT count(*), count(*) FILTER (WHERE (b::BIT)::BLOB = b), count(*) FILTER (WHERE length(b::BIT) = 8 * octet_length(b)) FROM (SELECT (chr(97 + (i % 26)::INTEGER) || repeat('b', (i % 40)::INTEGER))::BLOB AS b FROM range(5000) r(i));
+----
+5000	5000	5000
+
+query
+SELECT count(*), count(*) FILTER (WHERE (i::BIGINT::BIT)::BIGINT = i), count(*) FILTER (WHERE (i::HUGEINT::BIT)::HUGEINT = i), count(*) FILTER (WHERE (i::DOUBLE::BIT)::DOUBLE = i), count(*) FILTER (WHERE length(i::HUGEINT::BIT) = 128) FROM range(-3000, 3000) r(i);
+----
+6000	6000	6000	6000	6000
+
+query
+SELECT 'abcdefghijkl'::BLOB::BIT = ('abcdefghijkl'::BLOB::BIT::VARCHAR)::BIT, 'a'::BLOB::BIT, 'abcdefghijkl'::BLOB::BIT::BLOB = 'abcdefghijkl'::BLOB;
+----
+t	01100001	t

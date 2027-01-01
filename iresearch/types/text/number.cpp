@@ -1,0 +1,130 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/types/text/number.hpp"
+
+#include <absl/strings/numbers.h>
+
+#include <bit>
+#include <charconv>
+#include <cmath>
+#include <cstring>
+#include <string_view>
+
+#include "iresearch/types/text/number_float.hpp"
+#include "iresearch/types/text/to_string.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+
+namespace duckdb {
+
+#if defined(__x86_64__)
+DUCKDB_IFMA_TARGET static char* WriteUnsignedIfma(NumberText::Wide value,
+                                                  char* out) {
+  return NumberText::WriteUnsignedWith<NumberText::IfmaMixed>(value, out);
+}
+
+DUCKDB_IFMA_TARGET static char* WriteSignedIfma(hugeint_t value, char* out) {
+  return NumberText::WriteSignedWith<NumberText::IfmaMixed>(value, out);
+}
+#endif
+
+char* NumberText::WriteUnsigned(uhugeint_t value, char* out) {
+#if defined(__x86_64__)
+  if (irs::HasAvx512Ifma()) {
+    return WriteUnsignedIfma({value.upper, value.lower}, out);
+  }
+#endif
+  return WriteUnsignedWith<NumberText::Mixed>({value.upper, value.lower}, out);
+}
+
+char* NumberText::WriteSigned(hugeint_t value, char* out) {
+#if defined(__x86_64__)
+  if (irs::HasAvx512Ifma()) {
+    return WriteSignedIfma(value, out);
+  }
+#endif
+  return WriteSignedWith<NumberText::Mixed>(value, out);
+}
+
+#if defined(__x86_64__)
+template<typename FORM, typename T>
+DUCKDB_IFMA_TARGET static char* WriteFloatIfma(T value, char* out) {
+  return number_text_float::WriteFloat<FORM, NumberText::Ifma>(value, out);
+}
+#endif
+
+template<typename FORM, typename T>
+static char* WriteFloatOf(T value, char* out) {
+#if defined(__x86_64__)
+  if (irs::HasAvx512Ifma()) {
+    return WriteFloatIfma<FORM>(value, out);
+  }
+#endif
+  return number_text_float::WriteFloat<FORM, NumberText::Default>(value, out);
+}
+
+template<>
+char* NumberText::WriteFloat<NumberText::Postgres, double>(double value,
+                                                           char* out) {
+  return WriteFloatOf<Postgres>(value, out);
+}
+
+template<>
+char* NumberText::WriteFloat<NumberText::Postgres, float>(float value,
+                                                          char* out) {
+  return WriteFloatOf<Postgres>(value, out);
+}
+
+template<>
+char* NumberText::WriteFloat<NumberText::DuckDB, double>(double value,
+                                                         char* out) {
+  return WriteFloatOf<DuckDB>(value, out);
+}
+
+template<>
+char* NumberText::WriteFloat<NumberText::DuckDB, float>(float value,
+                                                        char* out) {
+  return WriteFloatOf<DuckDB>(value, out);
+}
+
+template<>
+char* NumberText::WriteFloat<NumberText::Json, double>(double value,
+                                                       char* out) {
+  return WriteFloatOf<Json>(value, out);
+}
+
+template<>
+char* NumberText::WriteFloat<NumberText::Json, float>(float value, char* out) {
+  return WriteFloatOf<Json>(value, out);
+}
+
+#if defined(__x86_64__)
+DUCKDB_IFMA_TARGET char* NumberText::Ifma::WriteUnsignedOutOfLine(
+  uint64_t value, char* out) {
+  return WriteUnsigned(value, out);
+}
+
+DUCKDB_IFMA_TARGET char* NumberText::Ifma::WriteSignedOutOfLine(int64_t value,
+                                                                char* out) {
+  return WriteSigned(value, out);
+}
+#endif
+
+}  // namespace duckdb

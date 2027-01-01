@@ -124,9 +124,20 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 ## Memory limit
 
-The server's `memory_limit` caps the memory that queries reserve across the server, including memory for parsing SQL and for the rows they work on. Only a superuser can change it, with `SET GLOBAL memory_limit`. Set a size such as `10GB` or a share of the memory available to the server such as `50%`. The default is `80%`. Planning and the results of queries can use memory beyond the limit.
+The server's `memory_limit` caps the memory that queries reserve across the server, including memory for parsing SQL and for the rows they work on. Only a superuser can change it, with `SET GLOBAL memory_limit`. Set a size such as `10GB` or a share of the memory available to the server such as `50%`. Planning and the results of queries can use memory beyond the limit.
 
 Available memory is the machine's memory or the memory limit of the server's container or `systemd` unit, whichever is lower. On Linux, `SLURM_MEM_PER_NODE` overrides both. If only `SLURM_MEM_PER_CPU` is set, the server uses that value times the number of logical cores.
+
+The default is 80% of the available memory, or less where that would leave too little for everything else. A machine keeps at least 1200 MiB for the server's own needs, the files it reads, the operating system and other programs. A container, a `systemd` unit with a memory limit or a SLURM allocation keeps at least 400 MiB for the server's own needs and the files it reads. The default never falls below half of the available memory:
+
+| Memory | Default on a machine | Default in a container |
+|---|---|---|
+| 1 GiB | 512 MiB | 624 MiB |
+| 2 GiB | 1 GiB | 1.6 GiB |
+| 4 GiB | 2.8 GiB | 3.2 GiB |
+| 6 GiB or more | 80% | 80% |
+
+`SET GLOBAL memory_limit = '80%'` sets 80% on a machine of any size.
 
 <SqlLogicTest id="reference/settings/memory_limit" />
 
@@ -283,7 +294,7 @@ Where `NULL` values sort can also depend on the direction. With `nulls_last_on_a
 
 `enable_logging` turns the [logger](../operate/logging.md) on, `logging_level` sets the lowest level it records, and `logging_storage` sets where it keeps the messages. `CALL enable_logging(...)` sets them in one call. With the storage `memory`, `sdb_logs` returns the messages.
 
-`write_log(message, level := ..., scope := ...)` adds a message to the log and returns `NULL`. Its `log_type` parameter gives the message a type:
+`write_log(message, level := ..., scope := ...)` adds a message to the log and returns `NULL`. A `NULL` message adds nothing. Its `log_type` parameter gives the message a type:
 
 <SqlLogicTest id="reference/settings/write_log" />
 
@@ -301,14 +312,14 @@ At the `DEBUG` level, the logger keeps the text of each query as a message of th
 
 ## Error messages
 
-`errors_as_json` makes [`serenedb shell`](./cli/serenedb-shell.md) print each error as one JSON object, which a script can parse. It has the [SQLSTATE](./error-codes.md) of the error and, where there is one, the position in the query, counted from 0, a detail and a hint:
+`errors_as_json` makes [`serenedb shell`](./cli/serenedb-shell.md) print each error as one JSON object, which a script can parse. It has the [SQLSTATE](./error-codes.md) of the error, its message and, where there is one, a detail, a hint, the context, and the place in the query that is wrong, as its `position`, counted from 0, and its `length`:
 
 ```bash
 serenedb shell -c "SET errors_as_json = true; CREATE TABLE items (id INTEGER); SELECT * FROM item;"
 ```
 
 ```json
-{"exception_type":"Invalid Input","exception_message":"relation \"item\" does not exist","sqlstate":"42P01","position":"74","hint":"Did you mean \"items\"?"}
+{"sqlstate":"42P01","message":"relation \"item\" does not exist","hint":"Did you mean \"items\"?","position":74,"length":4}
 ```
 
 Clients over the PostgreSQL protocol get the usual error messages either way.
@@ -489,6 +500,7 @@ Background maintenance of tables and of inverted indexes on views, and the setti
 | --- | --- | --- | --- | --- | --- |
 | `compaction_floor_segment_bytes` | Segments smaller than this many bytes count as the same size when background compaction picks segments to merge. A table's or index's `WITH (compaction_floor_segment_bytes = ...)` overrides it. | `UBIGINT` | `SESSION` | `user` | `2097152` |
 | `compaction_interval` | How often background compaction runs, in milliseconds, for tables and inverted indexes on views created afterwards. `0` turns background compaction off, and `VACUUM (COMPACT_*)` still merges on request. `WITH (compaction_interval = ...)` overrides it, and `ALTER TABLE` or `ALTER INDEX ... SET` changes it later. | `UINTEGER` | `SESSION` | `user` | `1000` |
+| `compaction_max_merges` | Limits how much background compaction of tables and of inverted indexes on views adds to a busy server: while this many merges run at once, in any database, background compaction checks no further table. Every merge counts, but only background compaction waits: merges that `VACUUM` runs, the rewrite of the segment with the most deletes, and writes and merges of a table's in-memory rows start at once. Rows a write or an index build puts on disk as segments of their own are not merges and do not count. `0` sets no limit. | `UINTEGER` | `GLOBAL` | `superuser` | `0` |
 | `compaction_max_segments` | The most segments one background compaction merges. `WITH (compaction_max_segments = ...)` overrides it. | `UINTEGER` | `SESSION` | `user` | `10` |
 | `compaction_max_segments_bytes` | The most bytes one background compaction merges. `WITH (compaction_max_segments_bytes = ...)` overrides it. | `UBIGINT` | `SESSION` | `user` | `5368709120` |
 | `compaction_threads` | The most threads each background merge of a table or of an inverted index on a view runs on: background compaction and the writes of rows held in memory to disk, their vector index builds included, and the snapshots of background checkpoints. `0` uses half of `threads`, at least 1. A higher value finishes a merge sooner, and a lower one leaves more of the machine to queries. `VACUUM` runs on the `threads` of its session. At most 1024. | `UINTEGER` | `GLOBAL` | `superuser` | `0` |
@@ -508,8 +520,9 @@ Background maintenance of tables and of inverted indexes on views, and the setti
 | `sdb_ivf_sample_factor` | The share of rows used to train the centroids of an IVF index when it is created, above 0 and at most 1. | `DOUBLE` | `SESSION` | `user` | `0.2` |
 | `sdb_ivf_search_nprobe` | How many lists of an IVF index each segment scans per vector search. A higher value raises recall and latency. `-1` picks a number per segment from the `LIMIT` and the segment's size, which kept recall between 0.91 and 0.96 in the [measurements](../search/vector-tuning.md#ivf-nprobe). | `INTEGER` | `SESSION` | `user` | `-1` |
 | `sdb_levenshtein_max_terms` | The most dictionary terms a fuzzy search with `ts_levenshtein` expands to in each index segment. The terms closest to the query are kept, and the others neither match nor count for scoring. A higher limit finds more matches on a wide expansion, and costs more work per query. `0` sets no limit. | `INTEGER` | `SESSION` | `user` | `50` |
+| `sdb_maxsim_overfetch` | How many index entries each query vector keeps in a [MaxSim search](../search/vector-search.md#maxsim), as a multiple of the `LIMIT`. A higher value raises recall and latency. Must be positive. | `UINTEGER` | `SESSION` | `user` | `10` |
 | `sdb_object_cache_size` | Total bytes all databases share for decompressed column data and other reusable objects. Once it is full, column data read afterwards is not kept. Objects leave, least recently used first, when memory runs short, when the limit is lowered, or when a compaction or another object needs the room. Objects still in use count toward the server's `memory_limit` until the last reader releases them. A smaller cache saves memory and makes repeated reads slower. `0` uses an eighth of the server's `memory_limit`, at least 256 MB. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
-| `sdb_pattern_cache_size` | Memory in bytes for compiled search patterns kept between queries, such as those of `ts_regexp` and `ts_like`, of `LIKE` over an inverted index, and of alternations fused into one pattern. The least recently used patterns are dropped first, and a pattern that a running query uses stays until the query ends. `0` keeps none, so each query compiles its own. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
+| `sdb_pattern_cache_size` | Memory in bytes for compiled search patterns kept between queries, such as those of `ts_regexp` and `ts_like`, of `LIKE` over an inverted index, and of alternations fused into one pattern. The least recently used patterns are dropped first, and a pattern that a running query uses stays until the query ends. `0` keeps none, so a pattern is compiled again once no running query uses it. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
 | `search_backfill_group_bytes` | How many bytes of existing segments `CREATE INDEX`, and the forms of `ALTER TABLE` that rewrite rows, process before they swap them in and go on to the next group. A group holds whole segments, at least one, so it can be larger than this value. A group needs about twice its size in extra disk space, also when the statement runs in a transaction that stays open after it. `0`, or a value above the table's size, rewrites the table in one step. | `UBIGINT` | `SESSION` | `user` | `1073741824` |
 | `segment_docs_max` | The number of rows at which an inverted index on a view starts another segment on disk. `0` sets no row limit. `WITH (segment_docs_max = ...)` overrides it. | `UINTEGER` | `SESSION` | `user` | `0` |
 | `segment_memory_max` | Bytes of committed changes a table keeps in memory before it writes them to disk, and the size at which a parallel write, or an inverted index on a view, starts another segment. Below 4 GiB. `WITH (segment_memory_max = ...)` overrides it. See [Write memory](../search/visibility-and-maintenance.md#write-memory). | `UBIGINT` | `SESSION` | `user` | `268435456` |
@@ -546,7 +559,7 @@ How much memory and how many threads the server uses.
 | `async_threads` | How many asynchronous tasks, such as reads, one query runs at once. `-1` uses four times the number of CPU cores, at most 256. `0` runs them on the query's own threads. See [`SET`](./sql/statements/set.md#async-threads). | `BIGINT` | `SESSION` | `superuser` | `-1` |
 | `block_allocator_memory` | Memory set aside for the block allocator, such as `1GB`. The server never returns it to the system, and the value cannot be lowered. | `VARCHAR` | `GLOBAL` | `superuser` | `0 bytes` |
 | `max_temp_directory_size` | The most disk space the files in `temp_directory` may take, such as `100GB`. | `VARCHAR` | `GLOBAL` | `superuser` | `90% of available disk space` |
-| `memory_limit` | The most memory the queries of a session may use, such as `10GB`, or a share of the [memory available to the server](#memory-limit), such as `50%`. `SET LOCAL` limits the transaction, `SET GLOBAL memory_limit` the server. | `VARCHAR` | `SESSION` | `user` | `80% of available memory` |
+| `memory_limit` | The most memory the queries of a session may use, such as `10GB`, or a share of the [memory available to the server](#memory-limit), such as `50%`. `SET LOCAL` limits the transaction, `SET GLOBAL memory_limit` the server. | `VARCHAR` | `SESSION` | `user` | `80% of available memory, less on small machines` |
 | `operator_memory_limit` | The most memory the sorts and hash tables of one query in the session may use, such as `256MB`. The default, `NULL`, sets no limit, and so does `none`. | `VARCHAR` | `SESSION` | `user` | `NULL` |
 | `threads` | The most threads the queries of the session run on; with `SET LOCAL`, of the transaction. `SET GLOBAL threads` sets the size of the server's thread pool. See [`SET`](./sql/statements/set.md#threads). | `BIGINT` | `SESSION` | `user` | the number of CPU cores |
 
@@ -589,7 +602,7 @@ Planning, join methods and the order of query results.
 | `partitioned_write_flush_threshold` | How many rows a thread of a write with `PARTITION_BY` collects before it writes them out. | `UBIGINT` | `SESSION` | `user` | `524288` |
 | `partitioned_write_max_open_files` | The most files a write with `PARTITION_BY` keeps open before it writes data out. | `UBIGINT` | `SESSION` | `user` | `100` |
 | `prefer_range_joins` | Uses range joins for join conditions that mix equality and range comparisons. | `BOOLEAN` | `SESSION` | `user` | `off` |
-| `preserve_insertion_order` | Whether the results of queries without `ORDER BY` keep the order of their input. Off, rows may come back in any order. A table returns its rows in the order it stores them either way; see [Order preservation](./postgresql-compatibility/behavior-differences.md#insertion-order). | `BOOLEAN` | `GLOBAL` | `user` | `off` |
+| `preserve_insertion_order` | Whether the results of queries without `ORDER BY` keep the order of their input, and whether a table stores the rows written to it in the order of their source. Off, rows may come back and be stored in any order; see [Order preservation](./postgresql-compatibility/behavior-differences.md#insertion-order). | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `read_ahead_depth` | How many scan jobs are prepared ahead of decoding. `-1` picks the number within a memory budget, and `0` turns read-ahead off. | `BIGINT` | `GLOBAL` | `superuser` | `-1` |
 | `sdb_job_max_depth` | The most job runs one chain of `EXECUTE JOB` calls may hold, where a job's body runs another job. A run that would go deeper fails. | `UINTEGER` | `GLOBAL` | `superuser` | `16` |
 | `standard_vector_size` | The number of rows the engine processes as one vector, fixed when the server is built. | `UBIGINT` | read-only | `superuser` | `2048` |
@@ -623,7 +636,7 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `integer_datetimes` | Kept for PostgreSQL clients that read it: `on`. Setting it gives a warning that it is not enforced. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `IntervalStyle` | Accepted for PostgreSQL clients. Intervals print in the `postgres` style, such as `1 day 02:00:00`, whatever the value. | `VARCHAR` | `SESSION` | `user` | `postgres` |
 | `is_superuser` | Whether the user of the session is a superuser. | `BOOLEAN` | read-only | `internal` | depends on the user |
-| `lock_configuration` | When on, settings cannot be changed, except the ones `allowed_configs` lists. A login still brings its own: the parameters of the client and the values that `ALTER ROLE` and `ALTER DATABASE` store. `RESET ALL` and `DISCARD ALL` work in a session that has changed none. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
+| `lock_configuration` | When on, settings cannot be changed, except the ones `allowed_configs` lists. A login still brings its own: the parameters of the client and the values that `ALTER ROLE` and `ALTER DATABASE` store. `RESET ALL` and `DISCARD ALL` work in a session that has changed only those. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
 | `lock_timeout` | Accepted for PostgreSQL compatibility. A value other than `0` gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `0` |
 | `max_execution_time` | The longest a statement may run, in milliseconds. `0` sets no limit. `statement_timeout` sets it too. | `BIGINT` | `SESSION` | `user` | `0` |
 | `max_identifier_length` | Kept for PostgreSQL clients that read it. SereneDB keeps longer names in full. | `INTEGER` | read-only | `internal` | `63` |
@@ -640,7 +653,7 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `session_authorization` | The user of the session, as `SET SESSION AUTHORIZATION` sets it. | `VARCHAR` | `SESSION` | `user` | the user who connected |
 | `session_replication_role` | Which triggers fire. `origin` and `local` fire the triggers enabled with `ENABLE TRIGGER`. `replica` fires only those enabled with `ENABLE REPLICA TRIGGER` and skips foreign key checks. Triggers enabled with `ENABLE ALWAYS` fire in every role, and the apply worker of a subscription runs as `replica`. | `VARCHAR` | `SESSION` | `superuser` | `origin` |
 | `standard_conforming_strings` | Accepted for PostgreSQL compatibility. Backslashes in `'...'` strings are ordinary characters, and `off` gives a warning that it is not enforced. | `BOOLEAN` | `SESSION` | `user` | `on` |
-| `statement_timeout` | Cancels a statement that runs longer than this, with SQLSTATE `57014`, as in PostgreSQL. A number without a unit is milliseconds; units are `us`, `ms`, `s`, `min`, `h` and `d`. A fraction is rounded to whole units of the next smaller one: `1.51h` is `91min`. `0` turns the timeout off. It also sets `max_execution_time` at the same scope. | `VARCHAR` | `SESSION` | `user` | `0` |
+| `statement_timeout` | Cancels a statement that runs longer than this, with SQLSTATE `57014`, as in PostgreSQL, also while it waits for an object store, an Iceberg catalog, an AI provider or an attached database. `COMMIT` has no limit. A number without a unit is milliseconds; units are `us`, `ms`, `s`, `min`, `h` and `d`. A fraction is rounded to whole units of the next smaller one: `1.51h` is `91min`. `0` turns the timeout off. It also sets `max_execution_time` at the same scope. | `VARCHAR` | `SESSION` | `user` | `0` |
 | `synchronize_seqscans` | Accepted for PostgreSQL compatibility. It has no effect. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `TimeZone` | The time zone used to show and read timestamps with time zone. | `VARCHAR` | `SESSION` | `user` | `Etc/UTC` |
 | `transaction_deferrable` | Whether the current transaction is `DEFERRABLE`, which has no effect. | `BOOLEAN` | `SESSION` | `user` | `off` |
@@ -698,6 +711,7 @@ What the server records about its queries and about itself. [Logging](../operate
 | `profiling_renderer_settings` | Options for the renderer of the profile, as a map such as `{'max_extra_lines': 100}`. Options the renderer does not know are ignored. | `MAP(VARCHAR, VARCHAR)` | `SESSION` | `user` | `{}` |
 | `progress_bar_time` | How long a query runs, in milliseconds, before its progress bar is printed. | `BIGINT` | `SESSION` | `user` | `2000` |
 | `sdb_job_history_size` | How many recent job runs, over all jobs, `sdb_job_runs()` returns; the oldest run is dropped first. `0` keeps none. | `UBIGINT` | `GLOBAL` | `superuser` | `1024` |
+| `sdb_merges_history_size` | How many recent merges, over all tables and inverted indexes on views of every database, [`sdb_merges_history`](../search/visibility-and-maintenance.md#sdb-merges) returns; the oldest merge is dropped first. `0` keeps none. | `UBIGINT` | `GLOBAL` | `superuser` | `256` |
 | `sdb_reindex_history_size` | How many recent `REINDEX` passes, over all indexes, `sdb_reindex_runs()` returns; the oldest pass is dropped first. `0` keeps none. | `UBIGINT` | `GLOBAL` | `superuser` | `1024` |
 | `sdb_stack_trace_timeout` | How long `sdb_stack_trace()` waits for each thread to report its stack, in milliseconds, from 1 to 10000. A thread that does not report in time is returned without frames. | `UINTEGER` | `SESSION` | `user` | `100` |
 | `tracked_metrics` | The metrics the profiler collects, as glob patterns such as `['query.*', 'optimizer.*']`. | `VARCHAR[]` | `SESSION` | `user` | `[*]` |
@@ -711,7 +725,6 @@ Requests to an object store go through `http_proxy`, `azure_http_proxy` for Azur
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
 | `azure_account_name` | The Azure storage account name. When it is set, credentials are detected automatically. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
-| `azure_context_caching` | Has no effect. | `BOOLEAN` | `SESSION` | `superuser` | `1` |
 | `azure_credential_chain` | Azure credential providers to try in order, separated by `;`, such as `'cli;workload_identity;managed_identity;env'`. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
 | `azure_endpoint` | The Azure endpoint used with the Azure credential providers. | `VARCHAR` | `SESSION` | `superuser` | `blob.core.windows.net` |
 | `azure_http_proxy` | The proxy for Azure requests, login included. Without a value, the `HTTP_PROXY` environment variable of the server applies, if it is set. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
@@ -795,7 +808,7 @@ Defaults for reading and writing files, such as CSV, Parquet and Iceberg files.
 
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
-| `arrow_large_buffer_size` | Exports strings and blobs to Arrow with large buffers, which have 64-bit offsets. UUIDs and bit strings get them too. | `BOOLEAN` | `GLOBAL` | `user` | `off` |
+| `arrow_large_buffer_size` | Uses 64-bit offsets for strings, blobs, UUIDs, bit strings and lists exported to Arrow. Maps always use 32-bit offsets. | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `arrow_lossless_conversion` | Exports a type that has no matching Arrow type with an Arrow extension type that names it. | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `arrow_output_list_view` | Exports `LIST` columns to Arrow in the `ListView` layout. | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `arrow_output_version` | The Arrow format version of exports, from `1.0` to `1.5`. | `VARCHAR` | `GLOBAL` | `user` | `1.0` |
@@ -826,7 +839,7 @@ For tests and diagnosis only. Several of them can corrupt data.
 | `force_download_threshold` | Downloads files smaller than this many bytes in full before reading them. | `UBIGINT` | `SESSION` | `superuser` | `0` |
 | `iceberg_test_force_token_expiry` | For testing: makes the OAuth2 tokens of Iceberg catalogs expire, to exercise their automatic refresh. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `iceberg_unsafe_skip_puffin_verification` | Skips the structure check of Puffin deletion vector files, to read the invalid files some other Iceberg writers produce. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
-| `unsafe_disable_etag_checks` | Turns off the check that the ETag of a remote file stays the same while it is read. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
+| `unsafe_disable_etag_checks` | Turns off the check that the ETag of a remote file stays the same while it is read, and since it was [indexed](../search/views.md#materializing-real-columns). | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 
 ### Other
 
@@ -835,7 +848,7 @@ Settings that fit none of the groups above.
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
 | `allowed_configs` | Settings that can still be changed while `lock_configuration` is on. | `VARCHAR[]` | `GLOBAL` | `superuser` | `[]` |
-| `allowed_directories` | Directories, or path prefixes, that queries may access while `enable_external_access` is off. It cannot change once `enable_external_access` is off. | `VARCHAR[]` | `GLOBAL` | `superuser` | `[]` |
+| `allowed_directories` | Directories, or path prefixes, that queries may access while `enable_external_access` is off. A path counts as the file it leads to, with its symbolic links and `..` followed. It cannot change once `enable_external_access` is off. | `VARCHAR[]` | `GLOBAL` | `superuser` | `[]` |
 | `allowed_paths` | Files that queries may access while `enable_external_access` is off. It cannot change once `enable_external_access` is off. | `VARCHAR[]` | `GLOBAL` | `superuser` | `[]` |
 | `auto_fallback_to_full_download` | Lets a remote read fall back to downloading the whole file where it can. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `catalog_error_max_schemas` | The most schemas searched for "did you mean" suggestions in an error about a missing object. | `UBIGINT` | `GLOBAL` | `user` | `100` |

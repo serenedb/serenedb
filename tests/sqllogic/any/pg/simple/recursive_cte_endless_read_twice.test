@@ -1,0 +1,46 @@
+# A recursion that never ends stops when a LIMIT has its rows, also when it is read more than once.
+
+statement ok
+SET statement_timeout = '20s';
+
+
+query
+SELECT count(*) AS n, min(v) >= 1 AS positive FROM (WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t) SELECT * FROM t UNION ALL SELECT * FROM t LIMIT 10) s(v);
+----
+n	positive
+10	t
+
+
+query
+SELECT count(*) AS n, min(v) >= 1 AS positive FROM (WITH RECURSIVE t(n) AS (SELECT 1 UNION SELECT n + 1 FROM t), x AS (SELECT n * 2 AS m FROM t) SELECT * FROM x UNION ALL SELECT * FROM x LIMIT 10) s(v);
+----
+n	positive
+10	t
+
+
+query
+WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t), x AS (SELECT n FROM t LIMIT 5) SELECT count(*) AS n, sum(n) AS total FROM (SELECT * FROM x UNION ALL SELECT * FROM x) q;
+----
+n	total
+10	30
+
+
+# A lookup in a large table for each row doesn't read the whole recursion first.
+
+statement ok
+CREATE TABLE endless_lookup AS SELECT i AS k, i % 1000 AS v FROM generate_series(0, 299999) r(i);
+
+
+query
+SELECT count(*) AS n FROM (WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t) SELECT n, EXISTS (SELECT 1 FROM endless_lookup e WHERE e.k = t.n) AS found FROM t LIMIT 3) s;
+----
+n
+3
+
+
+statement ok
+DROP TABLE endless_lookup;
+
+
+statement ok
+RESET statement_timeout;

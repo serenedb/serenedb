@@ -1,0 +1,335 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/parser/statement/copy.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/io/files/compression_type.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/star.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/query_node/query_outputs.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/statement/copy_database.hpp"
+#include "server/parser/statement/visit_query.hpp"
+#include "server/parser/tableref/file_ref.hpp"
+
+namespace duckdb {
+namespace {
+
+void SetFormat(CopyInfo& info) {
+  if (const auto it = info.options.find("format"); it != info.options.end()) {
+    if (it->second.empty()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Unsupported parameter type for FORMAT: expected "
+                              "e.g. FORMAT 'csv', 'parquet'"));
+    }
+    info.format = absl::AsciiStrToLower(it->second[0].GetValue<std::string>());
+    info.is_format_auto_detected = false;
+    info.options.erase(it);
+  }
+  if (info.format.empty()) {
+    info.format = FormatOfPath(info.file_path);
+  }
+  if (info.format.empty()) {
+    info.format = "text";
+  }
+}
+
+void SetOption(CopyInfo& info, const GenericCopyOption& option) {
+  const auto name =
+    option.name == "partitioned_by" ? Identifier{"partition_by"} : option.name;
+  const auto add = [&](auto& options, const auto& other_options, auto value) {
+    if (other_options.contains(name) ||
+        !options.try_emplace(name, std::move(value)).second) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Unexpected duplicate option \"",
+                              name.GetIdentifierName(), "\""));
+    }
+  };
+  const auto add_expression = [&](std::unique_ptr<ParsedExpression> value) {
+    add(info.parsed_options, info.options, std::move(value));
+  };
+  if (option.expression) {
+    add_expression(option.expression->Copy());
+  } else if (name == "partition_by" || name == "force_quote" ||
+             name == "force_not_null" || name == "force_null") {
+    if (option.children.empty()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("\"", name.GetIdentifierName(),
+                              "\" expects a column list or * as parameter"));
+    }
+    std::vector<std::unique_ptr<ParsedExpression>> columns;
+    columns.reserve(option.children.size());
+    for (const auto& column : option.children) {
+      columns.push_back(std::make_unique<ColumnRefExpression>(
+        Identifier{column.GetValue<std::string>()}));
+    }
+    add_expression(
+      std::make_unique<FunctionExpression>("row", std::move(columns)));
+  } else if (name == "header" || name == "escape" || name == "null" ||
+             name == "nullstr") {
+    add_expression(option.children.empty()
+                     ? nullptr
+                     : ConstantExpression::FromValue(option.children[0]));
+  } else {
+    add(info.options, info.parsed_options, option.children);
+  }
+}
+
+void SetFile(CopyInfo& info, std::unique_ptr<ParsedExpression> path,
+             const std::optional<std::vector<GenericCopyOption>>& options) {
+  if (path->GetExpressionClass() == ExpressionClass::CONSTANT) {
+    info.file_path = downCast<ConstantExpression>(*path)
+                       .GetLiteral()
+                       .ToValue()
+                       .GetValue<std::string>();
+  } else {
+    info.file_path_expression = std::move(path);
+  }
+  if (options) {
+    for (const auto& option : *options) {
+      SetOption(info, option);
+    }
+  }
+  SetFormat(info);
+}
+
+}  // namespace
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopySelect(
+  PEGTransformer& transformer, std::unique_ptr<SelectStatement> query,
+  std::unique_ptr<ParsedExpression> path,
+  const std::optional<std::vector<GenericCopyOption>>& options) {
+  if (transformer.TakeInto(*query->node)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("COPY (SELECT INTO) is not supported"));
+  }
+  auto statement = std::make_unique<CopyStatement>();
+  auto& info = *statement->info;
+  info.select_statement = std::move(query->node);
+  SetFile(info, std::move(path), options);
+  return statement;
+}
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyChanges(
+  PEGTransformer& transformer, std::unique_ptr<SQLStatement> changes,
+  std::unique_ptr<ParsedExpression> path,
+  const std::optional<std::vector<GenericCopyOption>>& options) {
+  auto statement = std::make_unique<CopyStatement>();
+  auto& info = *statement->info;
+  VisitQuery(*changes,
+             [&](auto& node) { info.select_statement = std::move(node); });
+  if (!info.select_statement) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("COPY takes a SELECT, INSERT, UPDATE, DELETE or "
+                            "MERGE statement"));
+  }
+  if (const auto* rows = OutputsOf(*info.select_statement);
+      rows && rows->empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("COPY query must have a RETURNING clause"));
+  }
+  SetFile(info, std::move(path), options);
+  return statement;
+}
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyFile(
+  PEGTransformer& transformer, std::string source,
+  std::optional<std::vector<Identifier>> columns,
+  std::unique_ptr<ParsedExpression> path,
+  const std::optional<std::vector<GenericCopyOption>>& options) {
+  auto rows = std::make_unique<SelectNode>();
+  rows->from_table = std::make_unique<FileRef>(std::move(source));
+  if (columns) {
+    rows->select_list.reserve(columns->size());
+    for (auto& column : *columns) {
+      rows->select_list.push_back(
+        std::make_unique<ColumnRefExpression>(std::move(column)));
+    }
+  } else {
+    rows->select_list.push_back(std::make_unique<StarExpression>());
+  }
+  auto statement = std::make_unique<CopyStatement>();
+  statement->info->select_statement = std::move(rows);
+  SetFile(*statement->info, std::move(path), options);
+  return statement;
+}
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyFromDatabase(
+  PEGTransformer& transformer, const QualifiedName& from,
+  const QualifiedName& to, const std::optional<bool>& only_objects) {
+  auto statement = std::make_unique<CopyDatabaseStatement>();
+  statement->from = from;
+  statement->to = to;
+  if (only_objects) {
+    statement->objects = *only_objects;
+    statement->rows = !*only_objects;
+  }
+  return statement;
+}
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyTable(
+  PEGTransformer& transformer, std::unique_ptr<BaseTableRef> table,
+  std::optional<std::vector<Identifier>> columns, const bool& from,
+  std::unique_ptr<ParsedExpression> path,
+  const std::optional<std::vector<GenericCopyOption>>& options,
+  std::optional<std::unique_ptr<ParsedExpression>> condition) {
+  auto statement = std::make_unique<CopyStatement>();
+  auto& info = *statement->info;
+  info.table = table->GetQualifiedName();
+  if (columns) {
+    info.select_list = std::move(*columns);
+  }
+  info.is_from = from;
+  SetFile(info, std::move(path), options);
+  if (condition) {
+    if (!from) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("WHERE clause not allowed with COPY TO"));
+    }
+    info.where_clause = std::move(*condition);
+  }
+  return statement;
+}
+
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformCopyFileNameIdentifier(
+  PEGTransformer& transformer, const Identifier& identifier) {
+  std::string file_name;
+  if (identifier == "stdin") {
+    file_name = "/dev/stdin";
+  } else if (identifier == "stdout") {
+    file_name = "/dev/stdout";
+  } else {
+    file_name = identifier.GetIdentifierName();
+  }
+  return ConstantExpression::String(std::move(file_name));
+}
+
+Identifier PEGTransformerFactory::TransformIdentifierColId(
+  PEGTransformer& transformer, const Identifier& identifier,
+  const std::vector<Identifier>& copy_file_name_suffix) {
+  auto result = identifier.GetIdentifierName();
+  for (const auto& suffix : copy_file_name_suffix) {
+    absl::StrAppend(&result, ".", suffix.GetIdentifierName());
+  }
+  return Identifier(std::move(result));
+}
+
+std::vector<GenericCopyOption> PEGTransformerFactory::TransformCopyOptions(
+  PEGTransformer& transformer, const bool& has_result,
+  const std::vector<GenericCopyOption>& copy_option_list) {
+  return copy_option_list;
+}
+
+std::vector<GenericCopyOption>
+PEGTransformerFactory::TransformSpecializedOptionList(
+  PEGTransformer& transformer, const GenericCopyOption& specialized_option,
+  const std::optional<std::vector<GenericCopyOption>>&
+    specialized_option_tail) {
+  std::vector<GenericCopyOption> result{specialized_option};
+  if (specialized_option_tail) {
+    result.append_range(*specialized_option_tail);
+  }
+  return result;
+}
+
+GenericCopyOption PEGTransformerFactory::TransformSpecializedOptionTail(
+  PEGTransformer& transformer, const bool& has_result,
+  const GenericCopyOption& specialized_option) {
+  return specialized_option;
+}
+
+GenericCopyOption PEGTransformerFactory::TransformEncodingOption(
+  PEGTransformer& transformer, const std::string& string_literal) {
+  return GenericCopyOption("encoding", string_literal);
+}
+
+GenericCopyOption PEGTransformerFactory::TransformForceQuoteOption(
+  PEGTransformer& transformer, const std::optional<bool>& force_quote,
+  const std::vector<Identifier>& star_symbol_column_list) {
+  std::string func_name = force_quote ? "force_quote" : "quote";
+  auto result = GenericCopyOption();
+  result.name = Identifier(func_name);
+  if (star_symbol_column_list.empty()) {
+    result.expression = std::make_unique<StarExpression>();
+    return result;
+  }
+  for (auto& col : star_symbol_column_list) {
+    result.children.emplace_back(col);
+  }
+  return result;
+}
+
+GenericCopyOption PEGTransformerFactory::TransformQuoteAsOption(
+  PEGTransformer& transformer, const bool& has_result,
+  const std::string& string_literal) {
+  return GenericCopyOption("quote", string_literal);
+}
+
+GenericCopyOption PEGTransformerFactory::TransformForceNullOption(
+  PEGTransformer& transformer, const std::optional<bool>& force_not_null,
+  const std::vector<Identifier>& column_list) {
+  auto result = GenericCopyOption();
+  result.name = force_not_null ? "force_not_null" : "force_null";
+  for (auto& col : column_list) {
+    result.children.emplace_back(col);
+  }
+  return result;
+}
+
+GenericCopyOption PEGTransformerFactory::TransformPartitionByOption(
+  PEGTransformer& transformer,
+  const std::vector<Identifier>& partition_by_column_list) {
+  auto result = GenericCopyOption();
+  result.name = "partition_by";
+  if (partition_by_column_list.empty()) {
+    result.expression = std::make_unique<StarExpression>();
+    return result;
+  }
+  for (auto& col : partition_by_column_list) {
+    result.children.emplace_back(col);
+  }
+  return result;
+}
+
+std::vector<Identifier> PEGTransformerFactory::TransformSingleName(
+  PEGTransformer& transformer, Identifier name) {
+  return {std::move(name)};
+}
+
+GenericCopyOption PEGTransformerFactory::TransformNullAsOption(
+  PEGTransformer& transformer, const bool& has_result,
+  const std::string& string_literal) {
+  return GenericCopyOption("null", string_literal);
+}
+
+GenericCopyOption PEGTransformerFactory::TransformDelimiterAsOption(
+  PEGTransformer& transformer, const bool& has_result,
+  const std::string& string_literal) {
+  return GenericCopyOption("delimiter", string_literal);
+}
+
+GenericCopyOption PEGTransformerFactory::TransformEscapeAsOption(
+  PEGTransformer& transformer, const bool& has_result,
+  const std::string& string_literal) {
+  return GenericCopyOption("escape", string_literal);
+}
+
+}  // namespace duckdb

@@ -20,17 +20,17 @@
 
 #pragma once
 
-#include <iresearch/utils/assert.hpp>
 #include <memory>
 #include <span>
 
-#include "catalog/builtin.hpp"
-#include "catalog/kind.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/operation.hpp"
-#include "catalog/role_graph.hpp"
-#include "catalog/version.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "server/catalog/builtin.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/operation.hpp"
+#include "server/catalog/rights/role_graph.hpp"
+#include "server/catalog/version.hpp"
 
 namespace sdb::catalog {
 

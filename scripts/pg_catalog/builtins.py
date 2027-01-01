@@ -3,7 +3,7 @@ import os
 import re
 
 from . import config, source
-from .common import (PG_CATALOG, REPO_ROOT, camel, cpp_bool, cpp_char,
+from .common import (CATALOG_DIR, PG_CATALOG, camel, cpp_bool, cpp_char,
                      cpp_str, oid)
 
 TypeRow = collections.namedtuple('TypeRow', (
@@ -23,13 +23,11 @@ RANGE_COLUMNS = ('rngtypid', 'rngsubtype', 'rngmultitypid', 'rngcollation',
                  'rngsubopc', 'rngcanonical', 'rngsubdiff')
 RANGE_PROCS = ('rngcanonical', 'rngsubdiff')
 
-TYPE_MAPPINGS = os.path.join(REPO_ROOT, 'iresearch', 'pg', 'types',
-                             'mapping.cpp')
+TYPE_MAPPINGS = os.path.join(CATALOG_DIR, 'types', 'mapping.cpp')
 MAPPINGS_TABLE = re.compile(r'kMappings\[\] = \{\n(.*?)\n\};', re.S)
 MAPPED_TYPE = re.compile(r'^\s*\{k(\w+),', re.M)
 
-SDB_TYPES = os.path.join(REPO_ROOT, 'iresearch', 'pg', 'catalog',
-                         'builtin_types.hpp')
+SDB_TYPES = os.path.join(CATALOG_DIR, 'types', 'builtin.hpp')
 SDB_TYPE = re.compile(r'Sdb(?:Type|Array)\(\s*k\w+,\s*"(\w+)"')
 
 

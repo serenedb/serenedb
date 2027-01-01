@@ -18,20 +18,53 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/common.hpp"
+#include "server/network/http/es/common.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
 #include <utility>
 
-#include "network/pg/wire_frames.hpp"
-#include "utils/json_builder.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/json/builder.hpp"
 
 namespace sdb::network::http::es {
+namespace {
+
+std::string_view ExceptionOf(int errcode, HttpStatus status) noexcept {
+  switch (errcode) {
+    case ERRCODE_UNDEFINED_TABLE:
+      return "index_not_found_exception";
+    case ERRCODE_DUPLICATE_TABLE:
+      return "resource_already_exists_exception";
+    case ERRCODE_INVALID_NAME:
+      return "invalid_index_name_exception";
+    case ERRCODE_INVALID_PARAMETER_VALUE:
+      return "illegal_argument_exception";
+    case ERRCODE_UNIQUE_VIOLATION:
+      return "version_conflict_engine_exception";
+    case ERRCODE_TOO_MANY_CONNECTIONS:
+      return "es_rejected_execution_exception";
+    default:
+      break;
+  }
+  if (status == HttpStatus::Forbidden) {
+    return "security_exception";
+  }
+  if (status != HttpStatus::BadRequest) {
+    return "exception";
+  }
+  switch (ERRCODE_TO_CATEGORY(errcode)) {
+    case ERRCODE_DATA_EXCEPTION:
+      return "mapper_parsing_exception";
+    case ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION:
+      return "query_shard_exception";
+    default:
+      return "illegal_argument_exception";
+  }
+}
+
+}  // namespace
 
 void WriteError(HttpResponseWriter& writer, HttpStatus status,
                 std::string_view type, std::string_view reason) {
@@ -51,56 +84,14 @@ void WriteIndexNotFound(HttpResponseWriter& writer, std::string_view index) {
              absl::StrCat("no such index [", index, "]"));
 }
 
-void WriteSqlError(HttpResponseWriter& writer, const duckdb::ErrorData& error,
-                   std::string_view index) {
-  auto data = irs::pg::ToSqlError(error);
-  switch (data.errcode) {
-    case ERRCODE_UNDEFINED_TABLE:
-      if (!index.empty()) {
-        WriteIndexNotFound(writer, index);
-      } else {
-        WriteError(writer, HttpStatus::NotFound, "index_not_found_exception",
-                   data.errmsg);
-      }
-      return;
-    case ERRCODE_DUPLICATE_TABLE:
-      WriteError(writer, HttpStatus::BadRequest,
-                 "resource_already_exists_exception", data.errmsg);
-      return;
-    case ERRCODE_INVALID_NAME:
-      WriteError(writer, HttpStatus::BadRequest, "invalid_index_name_exception",
-                 data.errmsg);
-      return;
-    case ERRCODE_INVALID_PARAMETER_VALUE:
-      WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
-                 data.errmsg);
-      return;
-    case ERRCODE_INVALID_TEXT_REPRESENTATION:
-      WriteError(writer, HttpStatus::BadRequest, "mapper_parsing_exception",
-                 data.errmsg);
-      return;
-    case ERRCODE_UNIQUE_VIOLATION:
-      WriteError(writer, HttpStatus::Conflict,
-                 "version_conflict_engine_exception", data.errmsg);
-      return;
-    case ERRCODE_UNDEFINED_COLUMN:
-      // Unknown field in a query/sort (BINDER errors land here too).
-      WriteError(writer, HttpStatus::BadRequest, "query_shard_exception",
-                 data.errmsg);
-      return;
-    case ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION:
-    case ERRCODE_INSUFFICIENT_PRIVILEGE:
-      WriteError(writer, HttpStatus::Forbidden, "security_exception",
-                 data.errmsg);
-      return;
-    case ERRCODE_TOO_MANY_CONNECTIONS:
-      WriteError(writer, HttpStatus::TooManyRequests,
-                 "es_rejected_execution_exception", data.errmsg);
-      return;
-    default:
-      WriteError(writer, HttpStatus::InternalError, "exception", data.errmsg);
-      return;
+void WriteSqlError(HttpResponseWriter& writer,
+                   const irs::pg::SqlErrorData& error, std::string_view index) {
+  if (error.errcode == ERRCODE_UNDEFINED_TABLE && !index.empty()) {
+    WriteIndexNotFound(writer, index);
+    return;
   }
+  const auto status = StatusOf(error.errcode);
+  WriteError(writer, status, ExceptionOf(error.errcode, status), error.errmsg);
 }
 
 }  // namespace sdb::network::http::es

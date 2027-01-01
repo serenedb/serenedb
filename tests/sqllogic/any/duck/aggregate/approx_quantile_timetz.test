@@ -20,3 +20,14 @@ query
 SELECT approx_quantile(t, 0.5) FROM (VALUES ('00:00:00+15:59:59'::TIMETZ)) v(t);
 ----
 08:00:01+00
+
+# The times rank as in ORDER BY, by their moment, also when that is on the day before or after in UTC
+query
+SELECT approx_quantile(t, [0.0, 0.5, 1.0]) FROM (VALUES ('23:00:00-05'::TIMETZ), ('03:00:00+00'::TIMETZ), ('05:00:00+00'::TIMETZ)) v(t);
+----
+{03:00:00+00,05:00:00+00,04:00:00+00}
+
+query
+SELECT approx_quantile(t, [0.0, 0.5, 1.0]) FROM (VALUES ('01:00:00+02'::TIMETZ), ('03:00:00+00'::TIMETZ), ('05:00:00+00'::TIMETZ)) v(t);
+----
+{23:00:00+00,03:00:00+00,05:00:00+00}

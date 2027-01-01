@@ -1,0 +1,59 @@
+# A text is read as a BIGNUM in every spelling the other integer types take
+
+query
+SELECT text, text::BIGNUM AS number FROM (VALUES ('1e3'), ('1E+3'), ('-0.5e1'), ('.5e1'), ('1.e2'), ('12.5e-1'), ('15e-1'), ('-15e-1'), ('-4e-1'), ('0e5'), ('1e-32767'), (' 12 '), ('1_000'), ('+7'), ('1.25E+42')) v(text);
+----
+text	number
+1e3	1000
+1E+3	1000
+-0.5e1	-5
+.5e1	5
+1.e2	100
+12.5e-1	1
+15e-1	2
+-15e-1	-2
+-4e-1	0
+0e5	0
+1e-32767	0
+ 12 	12
+1_000	1000
++7	7
+1.25E+42	1250000000000000000000000000000000000000000
+
+
+query
+SELECT count(*) AS spellings, count(number) AS numbers, count(*) FILTER (WHERE number::HUGEINT IS DISTINCT FROM other) AS different
+FROM (
+    SELECT TRY_CAST(text AS BIGNUM) AS number, TRY_CAST(text AS HUGEINT) AS other
+    FROM (
+        SELECT sign || integral || point || fraction || exponent || rest AS text
+        FROM (VALUES (''), ('-'), ('+'), (' ')) s(sign),
+            (VALUES (''), ('0'), ('7'), ('12'), ('1_2'), ('_1')) i(integral),
+            (VALUES (''), ('.')) p(point),
+            (VALUES (''), ('5'), ('49'), ('05')) f(fraction),
+            (VALUES (''), ('e'), ('e1'), ('e-1'), ('E+3'), ('e-2'), ('e 1'), ('e1.5')) e(exponent),
+            (VALUES (''), (' '), ('x')) r(rest)
+    )
+);
+----
+spellings	numbers	different
+4608	1520	0
+
+
+query
+SELECT length('1e32767'::BIGNUM::TEXT) AS digits, '1e40'::JSON::BIGNUM = 10::BIGNUM ** 40 AS json;
+----
+digits	json
+32768	t
+
+
+statement error
+SELECT '1e40000'::BIGNUM;
+----
+db error: ERROR: Could not convert string '1e40000' to BIGNUM
+
+
+statement error
+SELECT '1e'::BIGNUM;
+----
+db error: ERROR: Could not convert string '1e' to BIGNUM

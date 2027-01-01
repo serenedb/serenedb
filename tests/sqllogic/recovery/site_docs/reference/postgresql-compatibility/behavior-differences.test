@@ -16,16 +16,6 @@ x
 A
 B
 
-# DOCS_TEST: array_distinct
-
-# DOCS_TEST_BODY
-
-query
-SELECT array_distinct(['A', 'A', 'B', NULL, NULL]) AS arr;
-----
-arr
-<slt:ignore>
-
 # DOCS_TEST: threads
 
 # DOCS_TEST_RAW

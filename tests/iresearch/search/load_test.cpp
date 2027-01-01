@@ -39,36 +39,36 @@
 #include <cstdio>
 #include <fstream>
 #include <functional>
-#include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/search/count/root.hpp>
-#include <iresearch/search/docs/root.hpp>
-#include <iresearch/search/fill/node.hpp>
-#include <iresearch/search/filters/filter.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/search/hits/root.hpp>
-#include <iresearch/search/lead/node.hpp>
-#include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/search/top/root.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/bit_utils.hpp>
-#include <iresearch/utils/serializer.hpp>
 #include <memory>
 #include <random>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "executor.hpp"
-#include "formats/column/test_cs_helpers.hpp"
-#include "index_builder.hpp"
-#include "insert_field.hpp"
-#include "search/filter_test_case_base.hpp"
-#include "search/search_fields.hpp"
-#include "server/utils/simdjson_sink.hpp"
-#include "tests_shared.hpp"
+#include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/runtime/query_context.hpp"
+#include "iresearch/search/count/root.hpp"
+#include "iresearch/search/docs/root.hpp"
+#include "iresearch/search/fill/node.hpp"
+#include "iresearch/search/filters/filter.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/hits/root.hpp"
+#include "iresearch/search/lead/node.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
+#include "iresearch/search/top/root.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
+#include "tests/bench/search-benchmark-game/executor.hpp"
+#include "tests/bench/search-benchmark-game/index_builder.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/insert_field.hpp"
+#include "tests/iresearch/search/filters/test_case_base.hpp"
+#include "tests/iresearch/search/search_fields.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 
@@ -573,15 +573,10 @@ void HashResults(std::vector<QueryResult>& results) {
 }
 
 std::string SerializeResults(const std::vector<QueryResult>& results) {
-  // Drive the templated reflection-based writer through `sdb::utils::JsonSink`
-  // (sdb::utils::JsonBuilder), emitting JSON text directly without an
-  // intermediate builder + slice round-trip.
-  sdb::utils::JsonBuilder sb(1024);
-  {
-    sdb::utils::JsonSink sink{sb};
-    irs::utils::WriteObject(sink, results);
-  }
-  return std::string{sb.View()};
+  // Drive the templated reflection-based writer through `sdb::utils::JsonSink`,
+  // emitting JSON text directly without an intermediate builder + slice
+  // round-trip.
+  return sdb::utils::ToJson(results);
 }
 
 std::vector<QueryResult> DeserializeResults(std::string_view json_str) {
@@ -629,21 +624,20 @@ std::vector<ParsedQuery> LoadQueries(const std::filesystem::path& path) {
 struct StoredIdBatchHandler : bench::IBatchHandler {
   bench::Document doc;
   std::string token;
-  irs::tests::StringField bucket{.field_name = "bucket", .id = kBucketId};
+  tests::KeywordField bucket{.field_name = "bucket", .id = kBucketId};
 
   void operator()(const bench::Batch& batch,
                   irs::SegmentSession& ctx) override {
     for (const auto& item : batch.Docs()) {
       doc.Fill(item);
       auto trx = ctx.Insert();
-      ::tests::InsertField(trx, doc.fields[0]);
-      irs::tests::StoreFieldAt(*trx.Columns(), kIdId, trx.DocId(),
-                               doc.fields[0]);
-      ::tests::InsertField(trx, doc.fields[1]);
+      tests::InsertField(trx, doc.fields[0]);
+      tests::StoreFieldAt(*trx.Columns(), kIdId, trx.DocId(), doc.fields[0]);
+      tests::InsertField(trx, doc.fields[1]);
       if (gBucketField) {
         token = BucketToken(BucketAt(doc.fields[0].text, gDocPosition++));
         bucket.value = token;
-        ::tests::InsertField(trx, bucket);
+        tests::InsertField(trx, bucket);
       }
     }
   }
@@ -683,7 +677,7 @@ std::vector<std::string> BuildDocIdMap(const tests::Reader& reader) {
       return {};
     }
 
-    irs::tests::VisitBlobColumn(
+    tests::VisitBlobColumn(
       segment.Base().Reader(), *column,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         auto idx = base + doc;

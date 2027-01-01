@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/directory.hpp"
+#include "server/catalog/directory.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -30,28 +30,27 @@
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/common/path.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/async_runtime.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <optional>
 #include <system_error>
 #include <utility>
 
-#include "backup/pg_control.hpp"
-#include "catalog/record.hpp"
-#include "catalog/transactions.hpp"
-#include "server/utils/lifecycle.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/query_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/app/lifecycle.hpp"
+#include "server/catalog/log/record.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/storage/backup/pg_control.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -168,9 +167,7 @@ void ClaimLocation(Ownership& owners, Oid tablespace)
   }
   if (duckdb::Path::IsRemote(path)) {
     if (!named) {
-      irs::CreateWhole(fs, file, [&](duckdb::FileHandle& handle) {
-        handle.Write(duckdb::QueryContext{}, content.data(), content.size(), 0);
-      });
+      irs::CreateWhole(fs, file, content);
     } else if (*named != content) {
       irs::WriteWhole(fs, file, content, true);
     }
@@ -213,7 +210,7 @@ bool RemoveOwner(const Ownership& owners, const std::string& path) noexcept
     return true;
   } catch (const std::exception& e) {
     SDB_WARN(GENERAL, "could not release tablespace location '", path,
-             "': ", duckdb::ErrorData{e}.RawMessage());
+             "': ", e.what());
     return false;
   }
 }
@@ -263,7 +260,7 @@ void ReleaseLocation(Oid tablespace) noexcept {
   } catch (const std::exception& e) {
     SDB_WARN(GENERAL,
              "could not log the release of the location of tablespace ",
-             tablespace, ": ", duckdb::ErrorData{e}.RawMessage());
+             tablespace, ": ", e.what());
   }
 }
 
@@ -281,10 +278,6 @@ std::string ServerDirectory::DefaultWal(std::string_view directory) {
 
 std::string ServerDirectory::DefaultTemp(std::string_view directory) {
   return duckdb::FileSystem::JoinPath(directory, kTempDir);
-}
-
-bool ServerDirectory::Remote() const {
-  return !InMemory() && duckdb::Path::IsRemote(directory);
 }
 
 std::string ServerDirectory::SnapshotPath() const {
@@ -346,8 +339,7 @@ bool RemoveTree(const std::string& path) noexcept {
     }
     SDB_WARN(GENERAL, "could not remove '", path, "': it is still there");
   } catch (const std::exception& e) {
-    SDB_WARN(GENERAL, "could not remove '", path,
-             "': ", duckdb::ErrorData{e}.RawMessage());
+    SDB_WARN(GENERAL, "could not remove '", path, "': ", e.what());
   }
   return false;
 }
@@ -408,7 +400,7 @@ void RemoveStorage(absl::AnyInvocable<bool()> remove) {
     return;
   }
   irs::AsyncRuntime::Get()
-    .Run([remove = std::move(remove)]() mutable { EndStorageWork(remove()); })
+    .Run([remove = std::move(remove)] mutable { EndStorageWork(remove()); })
     .Detach();
 }
 
@@ -591,9 +583,8 @@ bool AddDroppedStores(std::vector<std::string>& stores) {
         stores.push_back(std::move(store));
       }
     } catch (const std::exception& e) {
-      SDB_WARN(
-        STARTUP, "could not read the owner of the location '", path,
-        "' of a dropped tablespace: ", duckdb::ErrorData{e}.RawMessage());
+      SDB_WARN(STARTUP, "could not read the owner of the location '", path,
+               "' of a dropped tablespace: ", e.what());
     }
     return false;
   });

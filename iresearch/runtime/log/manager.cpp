@@ -1,0 +1,215 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/runtime/log/manager.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
+#include <utility>
+
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/system/printer.hpp"
+
+namespace duckdb {
+namespace {
+
+constinit const LogConfig kOff;
+constinit const std::atomic<const LogConfig*> kAlwaysOff{&kOff};
+
+}  // namespace
+
+LogManager::LogManager()
+  : _config{&kOff},
+    _global{*this, _config, {.scope = LogContextScope::DATABASE}},
+    _silent{*this, kAlwaysOff, {.scope = LogContextScope::CONNECTION}},
+    _storage{MakeLogStorage(kOff.storage, {})} {
+  RegisterLogType<DefaultLogType>();
+  RegisterLogType<FileSystemLogType>();
+}
+
+std::shared_ptr<Logger> LogManager::CreateLogger(
+  const LoggingContext& context) {
+  if (!GetConfig().enabled) {
+    return {std::shared_ptr<Logger>{}, &_silent};
+  }
+  return std::make_shared<Logger>(*this, _config, context);
+}
+
+void LogManager::Publish(LogConfig config) {
+  auto known = absl::c_find_if(
+    _configs, [&](const auto& other) { return *other == config; });
+  if (known == _configs.end()) {
+    known = _configs.insert(
+      known, std::make_unique<const LogConfig>(std::move(config)));
+  }
+  _config.store(known->get(), std::memory_order_release);
+}
+
+void LogManager::UseStorage(std::string& name,
+                            const LogStorageOptions& change) {
+  absl::AsciiStrToLower(&name);
+  const bool same = name == GetConfig().storage;
+  auto options = same ? Merged(_options, change) : change;
+  if (same && options == _options) {
+    return;
+  }
+  auto storage =
+    _custom && name == _custom_name ? _custom : MakeLogStorage(name, options);
+  FlushStorage();
+  _storage = std::move(storage);
+  _options = std::move(options);
+  _flush_failed = false;
+  ++_storage_number;
+}
+
+void LogManager::FlushStorage() {
+  try {
+    _storage->Flush();
+    _flush_failed = false;
+  } catch (const std::exception& ex) {
+    ++_storage_number;
+    if (!std::exchange(_flush_failed, true)) {
+      Printer::Print(OutputStream::STREAM_STDERR,
+                     absl::StrCat("could not write the log, its entries are "
+                                  "dropped until a write succeeds: ",
+                                  ex.what()));
+    }
+  }
+}
+
+void LogManager::SetConfig(LogConfig config, const LogStorageOptions& options) {
+  absl::MutexLock lock{_lock};
+  UseStorage(config.storage, options);
+  Publish(std::move(config));
+}
+
+void LogManager::SetLogStorage(std::string_view name) {
+  absl::MutexLock lock{_lock};
+  auto config = GetConfig();
+  if (absl::EqualsIgnoreCase(name, LogConfig::FILE_STORAGE_NAME) &&
+      config.storage != LogConfig::FILE_STORAGE_NAME) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Cannot select 'file' log storage via 'SET logging_storage' "
+              "because it requires a path. Use CALL "
+              "enable_logging(storage='file', storage_path='...') instead."));
+  }
+  config.storage = name;
+  UseStorage(config.storage, {});
+  Publish(std::move(config));
+}
+
+void LogManager::SetLogStorage(std::string_view name,
+                               std::shared_ptr<LogStorage> storage) {
+  {
+    absl::MutexLock lock{_lock};
+    _custom_name = absl::AsciiStrToLower(name);
+    _custom = std::move(storage);
+  }
+  SetLogStorage(name);
+}
+
+const LogType* LogManager::LookupLogType(std::string_view name) const {
+  absl::MutexLock lock{_lock};
+  return irs::FindIf(_types, [&](const LogType& each) {
+    return absl::EqualsIgnoreCase(each.name, name);
+  });
+}
+
+void LogManager::Write(LogOrigin& origin, std::string_view type, LogLevel level,
+                       std::string_view message) {
+  if (level == LogLevel::LOG_WARNING &&
+      origin.context.scope != LogContextScope::DATABASE &&
+      Settings::Get<WarningsAsErrorsSetting>(irs::Runtime::Get().Config())) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(message));
+  }
+  const auto now = Timestamp::GetCurrentTimestamp();
+  absl::MutexLock lock{_lock};
+  const bool first = origin.written_to != _storage_number;
+  if (first) {
+    origin.id = ++_last_origin;
+    origin.written_to = _storage_number;
+  }
+  _storage->Write({
+    .timestamp = now,
+    .level = level,
+    .first_of_origin = first,
+    .type = type,
+    .message = message,
+    .origin = origin,
+  });
+  const bool full = _storage->IsFull();
+  _unflushed.store(!full, std::memory_order_relaxed);
+  if (full) {
+    FlushStorage();
+  }
+}
+
+void LogManager::Flush() {
+  if (!_unflushed.load(std::memory_order_relaxed)) {
+    return;
+  }
+  absl::MutexLock lock{_lock};
+  _unflushed.store(false, std::memory_order_relaxed);
+  if (!_options.only_flush_on_full_buffer.value_or(false)) {
+    FlushStorage();
+  }
+}
+
+void LogManager::TruncateLogStorage() {
+  absl::MutexLock lock{_lock};
+  _storage->Truncate();
+  ++_storage_number;
+}
+
+std::optional<LogFile> LogManager::FlushToFile(LogTable table) {
+  absl::MutexLock lock{_lock};
+  if (GetConfig().storage != LogConfig::FILE_STORAGE_NAME) {
+    return std::nullopt;
+  }
+  FlushStorage();
+  return downCast<CsvLogStorage>(*_storage).FileOf(table);
+}
+
+LogScan LogManager::BeginScan(LogTable table) const {
+  LogScan scan{.table = table};
+  absl::MutexLock lock{_lock};
+  if (GetConfig().storage == LogConfig::IN_MEMORY_STORAGE_NAME) {
+    scan.log = std::static_pointer_cast<const MemoryLogStorage>(_storage);
+    scan.rows = scan.log->Rows(table);
+  }
+  return scan;
+}
+
+void LogManager::Scan(LogScan& scan, DataChunk& output) const {
+  absl::MutexLock lock{_lock};
+  scan.log->Read(scan.table, scan.next, scan.rows, output);
+}
+
+}  // namespace duckdb

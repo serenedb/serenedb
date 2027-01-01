@@ -1,0 +1,280 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/function.hpp"
+#include "server/planner/expression/function.hpp"
+
+namespace duckdb {
+
+static constexpr idx_t LIST_SEARCH_HASH_THRESHOLD = 64;
+static constexpr idx_t LIST_SEARCH_MAP_ROWS = 64;
+
+struct ListSearchState : public FunctionLocalState {
+  explicit ListSearchState(bool constant_list) : constant_list(constant_list) {}
+
+  static std::unique_ptr<FunctionLocalState> Init(
+    ExpressionState&, const BoundFunctionExpression& expr, FunctionData*) {
+    return std::make_unique<ListSearchState>(
+      expr.GetChildren()[0]->IsFoldable());
+  }
+
+  static ListSearchState& Get(ExpressionState& state) {
+    return downCast<ListSearchState>(
+      *ExecuteFunctionState::GetFunctionState(state));
+  }
+
+  bool UseMap(const Vector& list_vec, const PhysicalType type,
+              const idx_t rows) {
+    if (list_vec.GetVectorType() != VectorType::CONSTANT_VECTOR) {
+      return false;
+    }
+    if (built || type == PhysicalType::STRUCT || type == PhysicalType::LIST ||
+        type == PhysicalType::ARRAY || ConstantVector::IsNull(list_vec)) {
+      return true;
+    }
+    if (ConstantVector::GetData<list_entry_t>(list_vec)[0].length <
+        LIST_SEARCH_HASH_THRESHOLD) {
+      return false;
+    }
+    const auto searched = constant_list ? scanned_rows + rows : rows;
+    if (searched >= LIST_SEARCH_MAP_ROWS) {
+      return true;
+    }
+    if (constant_list) {
+      scanned_rows = searched;
+    }
+    return false;
+  }
+
+  void Build(const Vector& list_vec, const Vector& source_vec) {
+    const auto list = ConstantVector::GetData<list_entry_t>(list_vec)[0];
+    Vector elements(source_vec, list.offset, list.offset + list.length);
+    const OrderModifiers order_modifiers;
+    positions.clear();
+    keys = std::make_unique<Vector>(LogicalType::BLOB, list.length);
+    CreateSortKeyHelpers::CreateSortKey(elements, list.length, order_modifiers,
+                                        *keys);
+    positions.reserve(list.length);
+    null_position = 0;
+    const auto element_validity = elements.Validity();
+    const auto element_data = keys->Values<string_t>();
+    for (idx_t i = 0; i < list.length; i++) {
+      const auto position = UnsafeNumericCast<int32_t>(i + 1);
+      if (element_validity.IsValid(i)) {
+        positions.try_emplace(element_data[i].GetValue(), position);
+      } else if (null_position == 0) {
+        null_position = position;
+      }
+    }
+    built = constant_list;
+  }
+
+  const bool constant_list;
+  bool built = false;
+  int32_t null_position = 0;
+  idx_t scanned_rows = 0;
+  std::unique_ptr<Vector> keys;
+  irs::containers::FlatHashMap<string_t, int32_t> positions;
+};
+
+template<typename RETURN_TYPE>
+IRS_FORCE_INLINE void WriteSearchResult(VectorWriter<RETURN_TYPE>& writer,
+                                        const idx_t position) {
+  if constexpr (std::is_same_v<RETURN_TYPE, int32_t>) {
+    if (position == 0) {
+      writer.WriteNull();
+    } else {
+      writer.WriteValue(UnsafeNumericCast<int32_t>(position));
+    }
+  } else {
+    writer.WriteValue(RETURN_TYPE(position != 0));
+  }
+}
+
+template<typename Simple, typename Nested>
+auto ResolveSearchedType(const PhysicalType type, const Simple& simple,
+                         const Nested& nested) {
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(type, simple, [&] {
+    switch (type) {
+      case PhysicalType::STRUCT:
+      case PhysicalType::LIST:
+      case PhysicalType::ARRAY:
+        return nested();
+      default:
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("This function has not been implemented for logical type ",
+                  magic_enum::enum_name(type)));
+    }
+  });
+}
+
+template<typename RETURN_TYPE, bool FIND_NULLS>
+idx_t ListSearchMapOp(const Vector& list_vec, const Vector& source_vec,
+                      const Vector& target_vec, Vector& result_vec,
+                      const idx_t target_count, ListSearchState& state) {
+  result_vec.SetVectorType(VectorType::FLAT_VECTOR);
+  auto result_data = FlatVector::Writer<RETURN_TYPE>(result_vec, target_count);
+  if (ConstantVector::IsNull(list_vec)) {
+    for (idx_t row_idx = 0; row_idx < target_count; row_idx++) {
+      result_data.WriteNull();
+    }
+    return 0;
+  }
+  if (!state.built) {
+    state.Build(list_vec, source_vec);
+  }
+
+  const OrderModifiers order_modifiers;
+  Vector target_keys(LogicalType::BLOB, target_count);
+  CreateSortKeyHelpers::CreateSortKey(target_vec, target_count, order_modifiers,
+                                      target_keys);
+
+  idx_t total_matches = 0;
+  const auto target_validity = target_vec.Validity();
+  const auto target_data = target_keys.Values<string_t>();
+  for (idx_t row_idx = 0; row_idx < target_count; row_idx++) {
+    int32_t position = 0;
+    if (target_validity.IsValid(row_idx)) {
+      auto entry = state.positions.find(target_data[row_idx].GetValue());
+      if (entry != state.positions.end()) {
+        position = entry->second;
+      }
+    } else if constexpr (!FIND_NULLS) {
+      result_data.WriteNull();
+      continue;
+    } else {
+      position = state.null_position;
+    }
+    total_matches += position != 0;
+    WriteSearchResult(result_data, position);
+  }
+  return total_matches;
+}
+
+template<typename T, typename RETURN_TYPE, bool FIND_NULLS>
+idx_t ListSearchSimpleOp(const Vector& input_list, const Vector& list_child,
+                         const Vector& target, Vector& result,
+                         const idx_t count) {
+  const auto list_entries = input_list.Values<list_entry_t>();
+  const auto child_data = list_child.Values<T>();
+  const auto target_data = target.Values<T>();
+
+  result.SetVectorType(VectorType::FLAT_VECTOR);
+  auto result_data = FlatVector::Writer<RETURN_TYPE>(result, count);
+
+  idx_t total_matches = 0;
+
+  for (idx_t row_idx = 0; row_idx < count; ++row_idx) {
+    auto list_entry = list_entries[row_idx];
+
+    // The entire list is NULL, the result is also NULL.
+    if (!list_entry.IsValid()) {
+      result_data.WriteNull();
+      continue;
+    }
+    auto list = list_entry.GetValue();
+    auto target_entry = target_data[row_idx];
+
+    const bool target_valid = target_entry.IsValid();
+
+    // We are finished, if we are not looking for NULL, and the target is NULL.
+    if (!FIND_NULLS && !target_valid) {
+      result_data.WriteNull();
+      continue;
+    }
+
+    idx_t position = 0;
+    for (idx_t i = 0; i < list.length; ++i) {
+      auto child_entry = child_data[list.offset + i];
+      const bool child_valid = child_entry.IsValid();
+
+      if ((FIND_NULLS && !child_valid && !target_valid) ||
+          (child_valid && target_valid &&
+           Equals::Operation<T>(child_entry.GetValue(),
+                                target_entry.GetValue()))) {
+        position = i + 1;
+        total_matches++;
+        break;
+      }
+    }
+    WriteSearchResult(result_data, position);
+  }
+
+  return total_matches;
+}
+
+template<typename RETURN_TYPE, bool FIND_NULLS>
+idx_t ListSearchNestedOp(const Vector& list_vec, const Vector& source_vec,
+                         const Vector& target_vec, Vector& result_vec,
+                         const idx_t target_count) {
+  // Set up sort keys for nested types.
+  auto source_count = ListVector::GetListSize(list_vec);
+  Vector source_sort_key_vec(LogicalType::BLOB, source_count);
+  Vector target_sort_key_vec(LogicalType::BLOB, target_count);
+
+  const OrderModifiers order_modifiers;
+  // Pass explicit counts: source_vec and target_vec may have different sizes
+  // than source_count/target_count when called via dictionary expression
+  // optimization (TryExecuteDictionaryExpression uses the dictionary size as
+  // the chunk count, while the non-key arguments retain their original size).
+  CreateSortKeyHelpers::CreateSortKeyWithValidity(
+    source_vec, source_sort_key_vec, order_modifiers, source_count);
+  CreateSortKeyHelpers::CreateSortKeyWithValidity(
+    target_vec, target_sort_key_vec, order_modifiers, target_count);
+
+  return ListSearchSimpleOp<string_t, RETURN_TYPE, FIND_NULLS>(
+    list_vec, source_sort_key_vec, target_sort_key_vec, result_vec,
+    target_count);
+}
+
+//! "Search" each list in the list vector for the corresponding value in the
+//! target vector, returning either true/false or the position of the value in
+//! the list. The result vector is populated with the result of the search.
+//! usually the "source" vector is the list child vector, but it is passed
+//! separately to enable searching nested children, for example when searching
+//! the keys of a MAP vectors.
+template<typename RETURN_TYPE, bool FIND_NULLS = false>
+idx_t ListSearchOp(const Vector& list_v, const Vector& source_v,
+                   const Vector& target_v, Vector& result_v, idx_t target_count,
+                   ListSearchState& state) {
+  const auto type = target_v.GetType().InternalType();
+  if (state.UseMap(list_v, type, target_count)) {
+    return ListSearchMapOp<RETURN_TYPE, FIND_NULLS>(
+      list_v, source_v, target_v, result_v, target_count, state);
+  }
+  return ResolveSearchedType(
+    type,
+    [&]<typename T> IRS_FORCE_INLINE {
+      return ListSearchSimpleOp<T, RETURN_TYPE, FIND_NULLS>(
+        list_v, source_v, target_v, result_v, target_count);
+    },
+    [&] {
+      return ListSearchNestedOp<RETURN_TYPE, FIND_NULLS>(
+        list_v, source_v, target_v, result_v, target_count);
+    });
+}
+
+}  // namespace duckdb

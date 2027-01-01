@@ -1,0 +1,42 @@
+show-column-names false
+
+# description: Join ordering sees every column of an input that hides one, after it reordered the join below
+
+statement ok
+CREATE TABLE jh_u(id INTEGER);
+
+statement ok
+INSERT INTO jh_u VALUES (1), (2);
+
+statement ok
+CREATE TABLE jh_p(x INTEGER);
+
+statement ok
+INSERT INTO jh_p VALUES (5), (6), (5);
+
+statement ok
+CREATE TABLE jh_s(x INTEGER);
+
+statement ok
+INSERT INTO jh_s VALUES (5);
+
+statement ok
+CREATE TABLE jh_n(id INTEGER NOT NULL);
+
+statement ok
+INSERT INTO jh_n VALUES (1), (2);
+
+query
+SELECT l.b, r.d, jh_n.id FROM (((jh_u u CROSS JOIN (SELECT x a, x b FROM jh_p) l)
+RIGHT JOIN jh_n ON u.id < (SELECT x FROM jh_s))
+RIGHT JOIN (SELECT x c, x d FROM jh_s) r ON jh_n.id IS NOT NULL)
+WHERE l.b = r.c ORDER BY ALL
+----
+5	5	1
+5	5	1
+5	5	1
+5	5	1
+5	5	2
+5	5	2
+5	5	2
+5	5	2

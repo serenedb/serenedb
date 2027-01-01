@@ -24,8 +24,9 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/plan/node_family.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/probe/constant_scored.hpp"
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/make.hpp"
@@ -35,8 +36,7 @@
 
 namespace irs::probe {
 
-struct Family {
-  using Result = Node::ptr;
+struct Family : detail::NodeFamily<Node, Impl, ConstantScoredImpl> {
   template<typename Slots>
   using TwoPhaseDocs = probe::TwoPhaseDocs<Slots>;
   template<typename Slots>
@@ -51,11 +51,8 @@ struct Family {
     uint64_t interrogations = 0;
   };
 
-  static uint64_t Interrogations(const DocsContext& ctx) noexcept {
-    return ctx.interrogations;
-  }
-
-  static uint64_t Interrogations(const ScoredContext& ctx) noexcept {
+  template<typename Context>
+  static uint64_t Interrogations(const Context& ctx) noexcept {
     return ctx.interrogations;
   }
 
@@ -70,22 +67,6 @@ struct Family {
   static Result PlanChild(const QueryBuilder& child, const DocsContext& ctx,
                           ScoreMergeType) {
     return child.PlanProbe({}, ctx.interrogations);
-  }
-
-  template<typename Node, typename... Args>
-  static Result Docs(const DocsContext&, Args&&... args) {
-    return std::make_unique<Impl<Node>>(std::forward<Args>(args)...);
-  }
-
-  template<typename Node, typename... Args>
-  static Result Constant(const ScoredContext&, score_t value, Args&&... args) {
-    return std::make_unique<ConstantScoredImpl<Node>>(
-      value, std::forward<Args>(args)...);
-  }
-
-  template<typename Node, typename... Args>
-  static Result Scored(const ScoredContext&, Args&&... args) {
-    return std::make_unique<Impl<Node>>(std::forward<Args>(args)...);
   }
 
   static Result MakeAll(const SegmentView& segment, const DocsContext&,

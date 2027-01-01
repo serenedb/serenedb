@@ -1,0 +1,83 @@
+control substitution on
+
+# REINDEX SCHEMA and REINDEX DATABASE refresh the indexes of views too, and leave other schemas alone.
+statement ok
+CREATE SCHEMA rsv_a;
+
+statement ok
+CREATE SCHEMA rsv_b;
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY rsv_words AS split_text() WITH (frequency, position);
+
+foreach schema rsv_a rsv_b
+
+statement ok
+COPY (SELECT 1 AS id, 'red shoes' AS body) TO '${__TEST_DIR__}/${schema}.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW ${schema}.docs AS SELECT * FROM read_parquet('${__TEST_DIR__}/${schema}.parquet');
+
+statement ok
+CREATE INDEX docs_idx ON ${schema}.docs USING inverted (id, body rsv_words);
+
+statement ok
+CREATE INDEX docs_ids ON ${schema}.docs USING inverted (id);
+
+statement ok
+CREATE TABLE ${schema}.items (id INTEGER, body TEXT);
+
+statement ok
+CREATE INDEX items_idx ON ${schema}.items USING inverted (body rsv_words);
+
+statement ok
+INSERT INTO ${schema}.items VALUES (1, 'red shoes');
+
+statement ok
+COPY (SELECT 1 AS id, 'red shoes' AS body UNION ALL SELECT 2, 'red hat') TO '${__TEST_DIR__}/${schema}.parquet' (FORMAT parquet);
+
+endloop
+
+statement ok
+REINDEX SCHEMA rsv_a;
+
+query
+SELECT (SELECT count(*) FROM rsv_a.docs_idx WHERE body @@ 'red') AS a, (SELECT count(*) FROM rsv_a.docs_ids WHERE id = 2) AS a_ids, (SELECT count(*) FROM rsv_b.docs_idx WHERE body @@ 'red') AS b, (SELECT count(*) FROM rsv_a.items_idx WHERE body @@ 'red') AS items;
+----
+a	a_ids	b	items
+2	1	1	1
+
+statement ok
+REINDEX DATABASE CONCURRENTLY;
+
+query
+SELECT count(*) AS b FROM rsv_b.docs_idx WHERE body @@ 'red';
+----
+b
+2
+
+statement ok
+REINDEX SYSTEM;
+
+statement error
+REINDEX (TABLESPACE pg_default) TABLE rsv_a.items;
+----
+db error: ERROR: REINDEX (TABLESPACE) is not yet implemented
+
+
+# A table keeps no order by an index.
+statement error
+CLUSTER rsv_a.items USING items_idx;
+----
+db error: ERROR: CLUSTER is not supported
+DETAIL: A table keeps no order by an index.
+
+
+statement error (0A000)
+CLUSTER;
+
+statement error (0A000)
+CLUSTER VERBOSE rsv_a.items;
+
+statement error (0A000)
+CLUSTER (VERBOSE) rsv_a.items;

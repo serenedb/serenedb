@@ -1,0 +1,292 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/function/search/search.hpp"
+#include "server/function/search/ts_common.hpp"
+#include "server/function/search/ts_query_codec.hpp"
+#include "server/planner/expression/cast.hpp"
+
+namespace sdb::connector {
+namespace {
+
+uint32_t GetMinMatchArg(const duckdb::Expression& arg,
+                        std::string_view syntax_hint) {
+  int64_t m;
+  GetIntArg(arg, m, {"ts_any min_match", syntax_hint});
+  if (m < 1) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("ts_any min_match must be >= 1, got ", m),
+                    ERR_HINT(syntax_hint));
+  }
+  return static_cast<uint32_t>(m);
+}
+
+bool IsTokenizeListCall(const duckdb::Expression& expr) {
+  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
+    return false;
+  }
+  const auto& f = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
+  if (f.Function().GetName().GetIdentifierName() != kTSQTokenize) {
+    return false;
+  }
+  return f.GetReturnType().id() == duckdb::LogicalTypeId::LIST &&
+         irs::pg::IsTsquery(duckdb::ListType::GetChildType(f.GetReturnType()));
+}
+
+void FromTokenizeListInAnyAllOf(
+  BoolTarget parent, const FilterContext& ctx,
+  const SearchColumnInfo& column_info,
+  const duckdb::BoundFunctionExpression& outer,
+  const duckdb::BoundFunctionExpression& tokenize_call, bool is_any) {
+  static constexpr std::string_view kSyntaxHint =
+    "Example: ts_any(ts_tokenize(['quick', 'brown'])). Tokenises each list "
+    "element through the column analyzer.";
+  SDB_ASSERT(is_any || outer.GetChildren().size() == 1);
+  uint32_t min_match = 0;
+  if (is_any && outer.GetChildren().size() == 2) {
+    min_match = GetMinMatchArg(*outer.GetChildren()[1], kSyntaxHint);
+  }
+  if (const auto value_min_match = is_any ? TakeMinMatch(ctx) : 0) {
+    min_match = value_min_match;
+  }
+
+  SDB_ASSERT(!tokenize_call.GetChildren().empty() &&
+             tokenize_call.GetChildren().size() <= 2);
+  const auto* list_const = TryGetConstant(*tokenize_call.GetChildren()[0]);
+  if (!list_const) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("ts_tokenize array form requires a constant text "
+                            "array"),
+                    ERR_HINT(kSyntaxHint));
+  }
+  if (list_const->IsNull()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("ts_tokenize text array must not be NULL"),
+                    ERR_HINT(kSyntaxHint));
+  }
+  const auto list_const_id = list_const->type().id();
+  if (list_const_id != duckdb::LogicalTypeId::LIST &&
+      list_const_id != duckdb::LogicalTypeId::ARRAY) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("ts_tokenize array form: first arg must be a list or array, "
+              "got ",
+              list_const->type().ToString()),
+      ERR_HINT(kSyntaxHint));
+  }
+  bool use_identity = false;
+  irs::analysis::TokenizerPool::Lease override_wrapper;
+  if (tokenize_call.GetChildren().size() == 2) {
+    std::string analyzer_name;
+    GetVarcharArg(*tokenize_call.GetChildren()[1], analyzer_name,
+                  {"ts_tokenize analyzer name", kSyntaxHint});
+    if (analyzer_name == irs::KeywordTokenizer::type_name()) {
+      use_identity = true;
+    } else {
+      override_wrapper = ResolveTokenizerOrThrow(
+        ctx, analyzer_name, column_info, "ts_tokenize(text_array, ");
+    }
+  }
+
+  auto* analyzer = override_wrapper ? override_wrapper.get() : &ctx.tokenizer;
+  if (!use_identity && !IsText(column_info.logical_type.id())) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("ts_tokenize array form requires a VARCHAR-indexed "
+                            "column"),
+                    ERR_HINT(kSyntaxHint));
+  }
+  TokenGroups groups;
+  irs::ValueAnalyzer value_analyzer;
+  irs::ValueTokens<irs::TokenLayout::TermsPos> value_tokens{analyzer->Traits()};
+  const auto& elems = ListOrArrayChildren(*list_const);
+  for (const auto& elem : elems) {
+    if (elem.IsNull()) {
+      continue;
+    }
+    if (!IsText(elem.type().id())) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ts_tokenize text array elements must be VARCHAR or BLOB, got ",
+                elem.type().ToString()),
+        ERR_HINT(kSyntaxHint));
+    }
+    const auto& raw = duckdb::StringValue::Get(elem);
+    if (use_identity) {
+      auto bytes = irs::ViewCast<irs::byte_type>(std::string_view{raw});
+      groups.emplace_back().emplace_back(bytes.begin(), bytes.end());
+      continue;
+    }
+    if (!value_analyzer.Analyze(*analyzer, raw, value_tokens)) {
+      ThrowRejectedText(
+        raw, {{}, "The selected analyzer rejected this list element."});
+    }
+    AppendTokenGroups(value_tokens.terms(), value_tokens.pos(), groups);
+  }
+
+  if (groups.empty()) {
+    AddMaybeNegated<irs::Empty>(parent, ctx, column_info);
+    return;
+  }
+
+  const size_t min_match_value =
+    is_any ? std::max<size_t>(min_match, 1) : groups.size();
+  AddTokenGroups(MaybeNegated(parent, ctx, column_info), column_info.field_id,
+                 TextOf(column_info), groups, min_match_value, ctx.boost,
+                 LeafScorer(column_info));
+}
+
+}  // namespace
+
+bool AppendListItems(
+  const duckdb::Expression& list, ArgError err,
+  std::vector<const duckdb::Expression*>& items,
+  std::vector<std::unique_ptr<duckdb::Expression>>& synthesised) {
+  if (const auto* value = duckdb::BoundConstantExpression::TryGet(list)) {
+    if (value->IsNull()) {
+      return false;
+    }
+    const auto& children = ListOrArrayChildren(*value);
+    irs::containers::ReserveMore(items, children.size());
+    irs::containers::ReserveMore(synthesised, children.size());
+    for (const auto& child : children) {
+      synthesised.push_back(
+        std::make_unique<duckdb::BoundConstantExpression>(child));
+      items.push_back(synthesised.back().get());
+    }
+    return true;
+  }
+  const auto* call =
+    list.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION
+      ? &irs::utils::downCast<duckdb::BoundFunctionExpression>(list)
+      : nullptr;
+  if (!call || !MakesList(*call)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        err.label, " must be a literal list or array",
+        call ? absl::StrCat(" (got: ", call->Function().GetName(), ")") : ""),
+      ERR_HINT(err.hint));
+  }
+  irs::containers::ReserveMore(items, call->GetChildren().size());
+  for (const auto& item : call->GetChildren()) {
+    items.push_back(item.get());
+  }
+  return true;
+}
+
+void ExtractAnyAllOfArgs(
+  const duckdb::BoundFunctionExpression& func, bool is_any,
+  std::vector<const duckdb::Expression*>& args,
+  std::vector<std::unique_ptr<duckdb::Expression>>& synthesised,
+  uint32_t& min_match) {
+  static constexpr std::string_view kSyntaxHint =
+    "Example: ts_any(['a', 'b'], 1) (OR), ts_all(['a', 'b']) (AND).";
+  SDB_ASSERT(!func.GetChildren().empty() && func.GetChildren().size() <= 2);
+  SDB_ASSERT(is_any || func.GetChildren().size() == 1);
+
+  const auto& list_expr = *func.GetChildren()[0];
+  const auto list_type_id = list_expr.GetReturnType().id();
+  if (list_type_id != duckdb::LogicalTypeId::LIST &&
+      list_type_id != duckdb::LogicalTypeId::ARRAY) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("ts_any/ts_all first argument must be a list or array"),
+      ERR_HINT(kSyntaxHint));
+  }
+  if (!AppendListItems(list_expr, {"list arg", kSyntaxHint}, args,
+                       synthesised)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("list arg must not be NULL"),
+                    ERR_HINT(kSyntaxHint));
+  }
+
+  if (func.GetChildren().size() == 2) {
+    min_match = GetMinMatchArg(*func.GetChildren()[1], kSyntaxHint);
+  }
+
+  if (args.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(is_any ? "ts_any requires at least one argument"
+                                   : "ts_all requires at least one argument"),
+                    ERR_HINT(kSyntaxHint));
+  }
+  if (min_match > args.size()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("ts_any min_match (", min_match,
+              ") exceeds number of arguments (", args.size(), ")"),
+      ERR_HINT(kSyntaxHint));
+  }
+}
+
+void FromAnyAllOf(BoolTarget parent, const FilterContext& ctx,
+                  const SearchColumnInfo& column_info,
+                  const duckdb::BoundFunctionExpression& func, bool is_any) {
+  // Special case: ts_any/ts_all wrapping a ts_tokenize(text_array[, name])
+  // call. Tokenise every element into one optional bucket at the appropriate
+  // threshold. Bypasses the per-arg BuildTSQuery loop so we can emit one
+  // aggregated filter rather than N individual leaves.
+  if (!func.GetChildren().empty() &&
+      IsTokenizeListCall(*func.GetChildren()[0])) {
+    FromTokenizeListInAnyAllOf(
+      parent, ctx, column_info, func,
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(
+        *func.GetChildren()[0]),
+      is_any);
+    return;
+  }
+  std::vector<const duckdb::Expression*> args;
+  std::vector<std::unique_ptr<duckdb::Expression>> synthesised;
+  uint32_t min_match = 0;
+  ExtractAnyAllOfArgs(func, is_any, args, synthesised, min_match);
+  if (const auto value_min_match = is_any ? TakeMinMatch(ctx) : 0) {
+    min_match = value_min_match;
+    if (min_match > args.size()) {
+      ThrowMinMatchAboveBranches(
+        min_match, args.size(),
+        "K must be between 1 and the number of ts_any elements.");
+    }
+  }
+
+  auto sub_ctx = ctx.WithoutMinMatch();
+  sub_ctx.boost = irs::kNoBoost;
+  sub_ctx.negated = false;
+
+  const auto group = AddGroup(MaybeNegated(parent, ctx, column_info),
+                              is_any ? irs::Occur::Should : irs::Occur::Must);
+  group.node->SetBoost(ctx.boost);
+  for (const auto* arg : args) {
+    BuildTSQuery(group, sub_ctx, column_info, *arg);
+  }
+  if (is_any) {
+    SetMinMatch(*group.node, std::max(min_match, uint32_t{1}));
+  }
+}
+
+}  // namespace sdb::connector

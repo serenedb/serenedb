@@ -197,9 +197,9 @@ These patterns write the offset of the session time zone from UTC. For a `TIMEST
 | `OF` | `+00` or `+05:30` | `+05` or `+05:30` |
 | `TZH` | Hours with a sign, such as `+05` | The same |
 | `TZM` | Minutes, such as `30` | The same |
-| `TZ`, `tz` | `UTC` or `GMT` when the session time zone is one of these, and an offset such as `+0530` in other zones | `UTC`, `GMT`, `UT`, `UCT`, `Z`, `ZULU`, or an offset such as `+05:30` |
+| `TZ`, `tz` | `UTC` or `GMT` when the session time zone is one of these, and an offset such as `+0530` in other zones | An abbreviation such as `EST`, `CEST` or `UTC` in any letter case, or an offset such as `+05:30` |
 
-In PostgreSQL, `TZ` writes the abbreviation of the zone, such as `IST` or `CET`, and reads such abbreviations too. In SereneDB, `to_timestamp` rejects them with the error `invalid value "PST" for "TZ"`. [`strptime`](#strptime-examples) with `%Z` reads them.
+`TZ` reads the same [abbreviations](../types/date-and-time.md#abbreviations) as a cast from text, each with its own offset: `CET` is an hour ahead of UTC in July too. In PostgreSQL, `TZ` also writes the abbreviation of the zone, such as `IST` or `CET`.
 
 ### Text in a template
 

@@ -204,19 +204,19 @@ db error: ERROR: invalid timestamp field format: "83 years 3 months 999 days 00:
 statement error
 select count(*) from t1, t2 where t1.timestamp_s = t2.b;
 ----
-db error: ERROR: Could not convert string '83 years 3 months 999 days 00:16:39.999999' to INT64
+db error: ERROR: timestamp out of range
 
 
 statement error
 select count(*) from t1, t2 where t1.timestamp_ms = t2.b;
 ----
-db error: ERROR: Could not convert string '83 years 3 months 999 days 00:16:39.999999' to INT64
+db error: ERROR: timestamp out of range
 
 
 statement error
 select count(*) from t1, t2 where t1.timestamp_ns = t2.b;
 ----
-db error: ERROR: Could not convert string '294247-01-10 04:00:54.775806' to INT64
+db error: ERROR: timestamp out of range
 
 
 statement ok

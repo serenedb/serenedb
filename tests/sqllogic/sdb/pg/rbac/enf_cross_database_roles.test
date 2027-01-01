@@ -413,7 +413,7 @@ GRANT CREATE ON DATABASE ${__DATABASE__} TO PUBLIC;
 
 # Not to PUBLIC: a wrapper belongs to the whole server, and other files check at
 # the same time that their roles have no right on it.
-statement ok
+statement ok retry 20 backoff 50ms
 GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO pg_database_owner;
 
 
@@ -525,7 +525,7 @@ statement ok
 DROP TABLESPACE ecdr_ts;
 
 
-statement ok
+statement ok retry 20 backoff 50ms
 REVOKE USAGE ON FOREIGN DATA WRAPPER postgres_fdw FROM pg_database_owner;
 
 

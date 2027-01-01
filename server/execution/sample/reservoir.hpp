@@ -1,0 +1,277 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <queue>
+#include <span>
+#include <vector>
+
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+
+namespace duckdb {
+
+// Originally intended to be the vector size, but in order to run on
+// vector size = 2, we had to change it.
+inline constexpr idx_t FIXED_SAMPLE_SIZE = 2048;
+
+enum class SampleType : uint8_t {
+  BLOCKING_SAMPLE = 0,
+  RESERVOIR_SAMPLE = 1,
+  RESERVOIR_PERCENTAGE_SAMPLE = 2,
+};
+
+enum class SamplingState : uint8_t {
+  RANDOM = 0,
+  RESERVOIR = 1,
+};
+
+class ReservoirRNG : public RandomEngine {
+ public:
+  // return type must be called result type to be a valid URNG
+  using result_type = uint32_t;
+
+  explicit ReservoirRNG(int64_t seed) : RandomEngine(seed) {}
+
+  result_type operator()() { return NextRandomInteger(); }
+
+  static constexpr result_type min() {
+    return NumericLimits<result_type>::Minimum();
+  }
+  static constexpr result_type max() {
+    return NumericLimits<result_type>::Maximum();
+  }
+};
+
+//! Reservoir sampling is based on the 2005 paper "Weighted Random Sampling" by
+//! Efraimidis and Spirakis
+class BaseReservoirSampling {
+ public:
+  explicit BaseReservoirSampling(int64_t seed);
+  BaseReservoirSampling() : BaseReservoirSampling(1) {}
+
+  void SetNextEntry();
+
+  void ReplaceElementWithIndex(idx_t entry_index, double with_weight,
+                               bool pop = true);
+  void ReplaceElement(double with_weight = -1);
+
+  void UpdateMinWeightThreshold();
+
+  //! Go from the naive sampling, which collects no weights, to the reservoir
+  //! sampling
+  void FillWeights(SelectionVector& sel, idx_t& sel_size);
+
+  std::unique_ptr<BaseReservoirSampling> Copy();
+
+  //! The random generator
+  ReservoirRNG random;
+
+  //! The next element to sample
+  idx_t next_index_to_sample;
+  //! The reservoir threshold of the current min entry
+  double min_weight_threshold;
+  //! The reservoir index of the current min entry
+  idx_t min_weighted_entry_index;
+  //! The current count towards next index (i.e. we will replace an entry in
+  //! next_index - current_count tuples) The number of entries "seen" before
+  //! choosing one that will go in our reservoir sample.
+  idx_t num_entries_to_skip_b4_next_sample;
+  //! when collecting a sample in parallel, we want to know how many values each
+  //! thread has seen so we can collect the samples from the thread local states
+  //! in a uniform manner
+  idx_t num_entries_seen_total;
+  //! Priority queue of [random element, index] for each of the elements in the
+  //! sample
+  std::priority_queue<std::pair<double, idx_t>> reservoir_weights;
+
+  // static unordered_map<idx_t, double> tuples_to_min_weight_map;
+  // Blocking sample is a virtual class. It should be allowed to see the weights
+  // and of tuples in the sample. The blocking sample can then easily maintain
+  // statistical properties from the sample point of view.
+  friend class BlockingSample;
+};
+
+class BlockingSample {
+ public:
+  static constexpr const SampleType TYPE = SampleType::BLOCKING_SAMPLE;
+
+  std::unique_ptr<BaseReservoirSampling> base_reservoir_sample;
+  //! The sample type
+  SampleType type{SampleType::BLOCKING_SAMPLE};
+
+ public:
+  explicit BlockingSample(int64_t seed = -1)
+    : base_reservoir_sample(std::make_unique<BaseReservoirSampling>(seed)) {}
+  virtual ~BlockingSample() = default;
+
+  //! Add a chunk of data to the sample
+  virtual void AddToReservoir(DataChunk& input) = 0;
+  virtual void Finalize() = 0;
+  virtual std::unique_ptr<DataChunk> GetChunk() = 0;
+
+  //! Helper functions needed to merge two reservoirs while respecting weights
+  //! of sampled rows
+  std::pair<double, idx_t> PopFromWeightQueue();
+  idx_t GetPriorityQueueSize() {
+    return base_reservoir_sample->reservoir_weights.size();
+  }
+
+ public:
+  template<typename T>
+  bool AllowsDownCast() const {
+    return T::TYPE == SampleType::BLOCKING_SAMPLE || type == T::TYPE;
+  }
+};
+
+struct SelectionVectorHelper {
+  SelectionVector sel;
+  uint32_t size;
+};
+
+class ReservoirSample : public BlockingSample {
+ public:
+  static constexpr const SampleType TYPE = SampleType::RESERVOIR_SAMPLE;
+
+  static constexpr idx_t FIXED_SAMPLE_SIZE_MULTIPLIER = 10;
+  static constexpr idx_t SPARE_ROWS_DIVISOR = 8;
+  // size is small enough, then the threshold to switch
+  // The smaller of the std vec size and the fixed sample size.
+  // During 'fast' sampling, we want every new vector to have the potential
+  // to add to the sample. If the threshold is too far below the standard vector
+  // size, then samples in the sample have a higher weight than new samples
+  // coming in. i.e during vector_size=2, 2 new samples will not be significant
+  // compared 2048 samples from 204800 tuples.
+  static constexpr idx_t FAST_TO_SLOW_THRESHOLD =
+    std::min<idx_t>(STANDARD_VECTOR_SIZE, 60);
+
+  ReservoirSample(Allocator& allocator, idx_t sample_count, int64_t seed = 1);
+
+  SamplingState GetSamplingState() const;
+
+  //! Vacuum the Reservoir Sample so it throws away tuples that are not in the
+  //! reservoir weights or in the selection vector
+  void Vacuum();
+
+  //! Transform To sample based on reservoir sampling paper
+  void ConvertToReservoirSample();
+
+  //! Get the capactiy of the data chunk reserved for storing samples
+  idx_t GetReservoirChunkCapacity() const;
+
+  //! create the first chunk called by AddToReservoir()
+  idx_t FillReservoir(DataChunk& chunk);
+  //! Add a chunk of data to the sample
+  void AddToReservoir(DataChunk& input) override;
+  void LimitTo(idx_t count);
+
+  //! Update the sample by pushing new sample rows to the end of the
+  //! sample_chunk. The new sample rows are the tuples rows resulting from
+  //! applying sel to other
+  void UpdateSampleAppend(DataChunk& this_, DataChunk& other,
+                          SelectionVector& other_sel, idx_t append_count) const;
+
+  idx_t GetTuplesSeen() const {
+    return base_reservoir_sample->num_entries_seen_total;
+  }
+  idx_t NumSamplesCollected() const;
+  idx_t GetActiveSampleCount() const;
+
+  //! Fetches a chunk from the sample. Note that this method is destructive and
+  //! should only be used after the sample is completely built.
+  std::unique_ptr<DataChunk> GetChunk() override;
+  void Finalize() override {}
+  void Verify();
+
+  // map is [index in input chunk] -> [index in sample chunk]. Both are
+  // zero-based [index in sample chunk] is incremented by 1 index in input chunk
+  // have random values, however, they are increasing. The
+  // base_reservoir_sampling gets updated however, so the indexes point to
+  // (sample_chunk_offset + index_in_sample_chunk) this data is used to make a
+  // selection vector to copy samples from the input chunk to the sample chunk
+  //! Get indexes from current sample that can be replaced.
+  SelectionVectorHelper GetReplacementIndexes(idx_t sample_chunk_offset,
+                                              idx_t theoretical_chunk_length);
+
+ private:
+  SelectionVectorHelper GetReplacementIndexesSlow(
+    const idx_t sample_chunk_offset, const idx_t chunk_length);
+  SelectionVectorHelper GetReplacementIndexesFast(
+    const idx_t sample_chunk_offset, const idx_t chunk_length);
+
+  // Helper methods for Shrink().
+  // Shrink has different logic depending on if the Reservoir sample is still in
+  // "Random" mode or in "reservoir" mode. This function creates a new sample
+  // chunk to copy the old sample chunk into
+  std::unique_ptr<DataChunk> CreateNewSampleChunk(
+    std::span<const LogicalType> types) const;
+
+  // Get a vector where each index is a random int in the range 0, size.
+  // This is used to shuffle selection vector indexes
+  std::vector<uint32_t> GetRandomizedVector(uint32_t range,
+                                            uint32_t size) const;
+
+  idx_t sample_count;
+  Allocator& allocator;
+  std::unique_ptr<DataChunk> reservoir_chunk;
+  SelectionVector sel;
+  idx_t sel_size;
+};
+
+//! The reservoir sample sample_size class maintains a streaming sample of
+//! variable size
+class ReservoirSamplePercentage : public BlockingSample {
+  static constexpr idx_t RESERVOIR_THRESHOLD = 100000;
+  static constexpr idx_t SPARE_ROWS = 2;
+
+ public:
+  static constexpr const SampleType TYPE =
+    SampleType::RESERVOIR_PERCENTAGE_SAMPLE;
+
+  ReservoirSamplePercentage(Allocator& allocator, double percentage,
+                            int64_t seed = -1);
+  explicit ReservoirSamplePercentage(double percentage, int64_t seed = -1);
+
+  //! Add a chunk of data to the sample
+  void AddToReservoir(DataChunk& input) override;
+
+  //! Fetches a chunk from the sample. If destroy = true this method is
+  //! descructive
+  std::unique_ptr<DataChunk> GetChunk() override;
+  void Finalize() override;
+  idx_t GetActiveSampleCount() const;
+
+ private:
+  //! Whether or not the stream is finalized. The stream is automatically
+  //! finalized on the first call to GetChunkAndShrink();
+  bool is_finalized;
+  Allocator& allocator;
+  //! The sample_size to sample
+  double sample_percentage;
+  //! The fixed sample size of the sub-reservoirs
+  idx_t reservoir_sample_size;
+
+  //! The current sample
+  std::unique_ptr<ReservoirSample> current_sample;
+
+  //! The set of finished samples of the reservoir sample
+  std::vector<std::unique_ptr<ReservoirSample>> finished_samples;
+
+  //! The amount of tuples that have been processed so far (not put in the
+  //! reservoir, just processed)
+  idx_t current_count = 0;
+};
+
+}  // namespace duckdb

@@ -1,0 +1,44 @@
+statement ok
+CREATE TABLE deaths (id INTEGER, hero TEXT, gold INTEGER);
+
+statement ok
+CREATE TABLE buybacks (id INTEGER PRIMARY KEY, hero TEXT, gold INTEGER, secret TEXT);
+
+statement ok
+CREATE TRIGGER missed_hook AFTER INSERT ON deaths REFERENCING NEW TABLE AS draft FOR EACH STATEMENT
+INSERT INTO buybacks SELECT id, hero, gold, 'pord weather' FROM draft
+ON CONFLICT (id) DO UPDATE SET gold = buybacks.gold + excluded.gold WHERE excluded.gold > 0
+RETURNING * EXCLUDE (secret) REPLACE (gold - 100 AS gold) RENAME (hero AS carry);
+
+statement count 1
+INSERT INTO deaths VALUES (1, 'Pudge', 322);
+
+statement ok
+ALTER TABLE buybacks RENAME COLUMN gold TO stash;
+
+statement ok
+ALTER TABLE buybacks RENAME COLUMN hero TO player;
+
+statement ok
+ALTER TABLE buybacks RENAME COLUMN secret TO excuse;
+
+query
+SELECT contains(sql, 'SET stash = (buybacks.stash + excluded.stash)') AS credit,
+       contains(sql, 'EXCLUDE (excuse) REPLACE ((stash - 100) AS stash) RENAME (player AS carry)') AS receipt
+FROM sdb_triggers() WHERE trigger_name = 'missed_hook';
+----
+credit	receipt
+t	t
+
+statement count 2
+INSERT INTO deaths VALUES (1, 'Pudge', 100), (2, 'Chinchopa', 900);
+
+statement count 1
+INSERT INTO deaths VALUES (2, 'Chinchopa', -500);
+
+query
+SELECT * FROM buybacks ORDER BY id;
+----
+id	player	stash	excuse
+1	Pudge	422	pord weather
+2	Chinchopa	900	pord weather

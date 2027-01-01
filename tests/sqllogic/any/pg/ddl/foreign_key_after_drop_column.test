@@ -1,0 +1,84 @@
+statement ok
+CREATE TABLE fkdc_p (z INT, id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE fkdc_c (x INT, y INT REFERENCES fkdc_p, w INT);
+
+
+statement ok
+CREATE TABLE fkdc_last (x INT, y INT REFERENCES fkdc_p (id));
+
+
+statement ok
+CREATE TABLE fkdc_self (x INT, id INT PRIMARY KEY, up INT REFERENCES fkdc_self (id));
+
+
+statement ok
+ALTER TABLE fkdc_c DROP COLUMN x;
+
+
+statement ok
+ALTER TABLE fkdc_last DROP COLUMN x;
+
+
+statement ok
+ALTER TABLE fkdc_self DROP COLUMN x;
+
+
+statement ok
+ALTER TABLE fkdc_p DROP COLUMN z;
+
+
+query
+SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname LIKE 'fkdc%' AND contype = 'f' ORDER BY conname;
+----
+conname	def
+fkdc_c_y_fkey	FOREIGN KEY (y) REFERENCES fkdc_p(id)
+fkdc_last_y_fkey	FOREIGN KEY (y) REFERENCES fkdc_p(id)
+fkdc_self_up_fkey	FOREIGN KEY (up) REFERENCES fkdc_self(id)
+
+
+query
+SELECT c.conname, a.attname, f.attname AS referenced
+FROM pg_constraint c
+JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+JOIN pg_attribute f ON f.attrelid = c.confrelid AND f.attnum = c.confkey[1]
+WHERE c.conname LIKE 'fkdc%' AND c.contype = 'f' ORDER BY c.conname;
+----
+conname	attname	referenced
+fkdc_c_y_fkey	y	id
+fkdc_last_y_fkey	y	id
+fkdc_self_up_fkey	up	id
+
+
+query
+SELECT constraint_name, column_name FROM information_schema.key_column_usage WHERE constraint_name LIKE 'fkdc%fkey' ORDER BY constraint_name;
+----
+constraint_name	column_name
+fkdc_c_y_fkey	y
+fkdc_last_y_fkey	y
+fkdc_self_up_fkey	up
+
+
+query
+SELECT count(*) AS n FROM pg_depend d JOIN pg_constraint c ON d.objid = c.oid AND d.classid = 'pg_constraint'::regclass WHERE c.conname = 'fkdc_last_y_fkey' AND d.refobjid = 'fkdc_p'::regclass;
+----
+n
+1
+
+
+statement ok
+DROP TABLE fkdc_self;
+
+
+statement ok
+DROP TABLE fkdc_last;
+
+
+statement ok
+DROP TABLE fkdc_c;
+
+
+statement ok
+DROP TABLE fkdc_p;

@@ -3,6 +3,10 @@
 control substitution on
 
 
+system ok
+mkdir -p $__TEST_DIR__/taken $__TEST_DIR__/errors_only $__TEST_DIR__/silent $__TEST_DIR__/removed
+
+
 statement ok
 SET logging_storage = 'memory';
 
@@ -16,7 +20,7 @@ SET warnings_as_errors = true;
 
 
 statement ok
-SET sdb_faults = 'iceberg_cleanup_delete_fails';
+SET GLOBAL sdb_faults = 'iceberg_cleanup_delete_fails';
 
 
 system ok
@@ -78,7 +82,7 @@ count
 
 
 statement ok
-SET sdb_faults = '-iceberg_cleanup_delete_fails';
+SET GLOBAL sdb_faults = '-iceberg_cleanup_delete_fails';
 
 
 statement error an Iceberg table already exists at this location

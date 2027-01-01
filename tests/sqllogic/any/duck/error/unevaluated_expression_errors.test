@@ -52,13 +52,32 @@ SELECT * FROM (VALUES (1)) a(i) LEFT JOIN (VALUES (1)) b(j) ON a.i = b.j WHERE C
 statement error Division by zero
 SELECT * FROM (VALUES (1)) a(i) LEFT JOIN (VALUES (2)) b(j) ON a.i = b.j WHERE COALESCE(b.j, 1 // 0) > 0
 
+onlyif duckdb
 query
 SELECT TRY(i < 0 AND 1 // 0 = 1) FROM (VALUES (1)) t(i)
 ----
 NULL
 
+skipif duckdb
+query
+SELECT TRY(i < 0 AND 1 // 0 = 1) FROM (VALUES (1)) t(i)
+----
+f
+
+onlyif duckdb
 query
 SELECT TRY(i > 0 OR 1 // 0 = 1) FROM (VALUES (1)) t(i)
+----
+NULL
+
+skipif duckdb
+query
+SELECT TRY(i > 0 OR 1 // 0 = 1) FROM (VALUES (1)) t(i)
+----
+t
+
+query
+SELECT TRY(i > 0 AND 1 // 0 = 1) FROM (VALUES (1)) t(i)
 ----
 NULL
 

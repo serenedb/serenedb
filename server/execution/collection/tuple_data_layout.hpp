@@ -1,0 +1,152 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <algorithm>
+#include <memory>
+#include <vector>
+
+#include "iresearch/vector/validity_mask.hpp"
+#include "server/execution/aggregate/object.hpp"
+#include "server/execution/collection/tuple_data_layout_enums.hpp"
+
+namespace duckdb {
+
+class TupleDataLayout {
+ public:
+  using Aggregates = std::vector<AggregateObject>;
+  using ValidityBytes = TemplatedValidityMask<uint8_t>;
+
+  //! Creates an empty TupleDataLayout
+  TupleDataLayout() {}
+  //! Create a copy of this TupleDataLayout
+  TupleDataLayout Copy() const;
+
+ public:
+  //! Initializes the TupleDataLayout with the specified types and aggregates to
+  //! an empty TupleDataLayout. An optional trailing region reserves
+  //! owner-managed bytes at the end of every row, after the aggregate states.
+  //! The region is opaque to the layout: hashing, comparison, column and
+  //! aggregate offsets never reach it, and whole-row moves carry it along with
+  //! the row.
+  void Initialize(std::vector<LogicalType> types_p, Aggregates aggregates_p,
+                  TupleDataValidityType validity_type,
+                  TupleDataNestednessType nestedness_type =
+                    TupleDataNestednessType::TOP_LEVEL_LAYOUT,
+                  idx_t trailing_region_width = 0);
+  //! Initializes the TupleDataLayout with the specified types to an empty
+  //! TupleDataLayout
+  void Initialize(std::vector<LogicalType> types,
+                  TupleDataValidityType validity_type,
+                  TupleDataNestednessType nestedness_type =
+                    TupleDataNestednessType::TOP_LEVEL_LAYOUT);
+  //! Initializes the TupleDataLayout with the specified aggregates to an empty
+  //! TupleDataLayout
+  void Initialize(Aggregates aggregates_p);
+
+  //! Returns the number of data columns
+  idx_t ColumnCount() const { return types.size(); }
+  //! Returns a list of the column types for this data chunk
+  const std::vector<LogicalType>& GetTypes() const { return types; }
+  //! Returns the number of aggregates
+  idx_t AggregateCount() const { return aggregates.size(); }
+  //! Returns a list of the aggregates for this data chunk
+  Aggregates& GetAggregates() { return aggregates; }
+  const Aggregates& GetAggregates() const { return aggregates; }
+  //! Returns the TupleDataLayout of a struct column
+  const TupleDataLayout& GetStructLayout(idx_t col_idx) const {
+    D_ASSERT(col_idx < struct_layouts.size() && struct_layouts[col_idx]);
+    return *struct_layouts[col_idx];
+  }
+  //! Returns the total width required for each row, including padding
+  idx_t GetRowWidth() const { return row_width; }
+  idx_t BlocksFor(idx_t rows, idx_t block_size) const {
+    D_ASSERT(row_width > 0);
+    return rows / std::max<idx_t>(block_size / row_width, 1) + 1;
+  }
+  //! Returns the total width required for the data, including padding
+  idx_t GetDataWidth() const { return data_width; }
+  //! Returns the offset to the start of the aggregates
+  idx_t GetAggrOffset() const { return flag_width + data_width; }
+  //! Returns the total width required for the aggregates, including padding
+  idx_t GetAggrWidth() const { return aggr_width; }
+  //! Returns the column offsets into each row
+  const std::vector<idx_t>& GetOffsets() const { return offsets; }
+  //! Returns whether all columns in this layout are constant size
+  bool AllConstant() const { return all_constant; }
+  const std::vector<idx_t>& GetVariableColumns() const {
+    return variable_columns;
+  }
+  //! Gets offset to where heap size is stored
+  idx_t GetHeapSizeOffset() const { return heap_size_offset; }
+  //! Returns the width of the owner-managed trailing region (0 unless requested
+  //! at initialization)
+  idx_t GetTrailingRegionWidth() const { return trailing_region_width; }
+  //! Returns the offset of the owner-managed trailing region within each row
+  idx_t GetTrailingRegionOffset() const {
+    D_ASSERT(trailing_region_width > 0);
+    return trailing_region_offset;
+  }
+  //! Returns whether any of the aggregates have a destructor
+  bool HasDestructor() const { return !aggr_destructor_idxs.empty(); }
+  inline void ClearDestructorStates(const data_ptr_t row) const {
+    for (const auto aggr_idx : aggr_destructor_idxs) {
+      memset(row + offsets[ColumnCount() + aggr_idx], 0,
+             aggregates[aggr_idx].payload_size);
+    }
+  }
+  //! Returns whether none of the columns have NULLs
+  bool CannotHaveNull() const {
+    return validity_type == TupleDataValidityType::CANNOT_HAVE_NULL_VALUES;
+  }
+  bool CanHaveNull() const {
+    return validity_type != TupleDataValidityType::CANNOT_HAVE_NULL_VALUES;
+  }
+  //! Returns whether any of the columns are nested (they can compare equal even
+  //! if there are no explicit NULLs)
+  bool HasNestedTypes() const;
+
+ private:
+  //! The types of the data columns
+  std::vector<LogicalType> types;
+  //! The aggregate functions
+  Aggregates aggregates;
+  //! Whether all columns in this layout are constant size
+  bool all_constant{true};
+  //! Whether none of the columns have NULLs
+  TupleDataValidityType validity_type{
+    TupleDataValidityType::CAN_HAVE_NULL_VALUES};
+  //! Structs are a recursive TupleDataLayout, at the index of their column;
+  //! empty without structs
+  std::vector<std::unique_ptr<TupleDataLayout>> struct_layouts;
+  //! The width of the validity header
+  idx_t flag_width{0};
+  //! The width of the data portion
+  idx_t data_width{0};
+  //! The width of the aggregate state portion
+  idx_t aggr_width{0};
+  //! The width of the entire row
+  idx_t row_width{0};
+  //! The width and offset of the owner-managed trailing region
+  idx_t trailing_region_width{0};
+  idx_t trailing_region_offset{0};
+  //! The offsets to the columns and aggregate data in each row
+  std::vector<idx_t> offsets;
+  //! Indices of the variable columns
+  std::vector<idx_t> variable_columns;
+  //! Offset to the heap size of every row
+  idx_t heap_size_offset{0};
+  //! Indices of aggregate functions that have a destructor
+  std::vector<idx_t> aggr_destructor_idxs;
+};
+
+}  // namespace duckdb

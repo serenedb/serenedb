@@ -1,0 +1,5 @@
+AnalyzeStatement <- AnalyzeKeyword AnalyzeOptions? AnalyzeTargets?
+AnalyzeOptions <- ExplainOptionList / AnalyzeVerbose
+AnalyzeTargets <- List(AnalyzeTarget)
+AnalyzeTarget <- BaseTableName ParenthesizedNameList?
+AnalyzeVerbose <- 'VERBOSE'

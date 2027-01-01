@@ -27,14 +27,15 @@
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/search/detail/boolean_groups.hpp"
-#include "iresearch/search/detail/boolean_window_base.hpp"
-#include "iresearch/search/detail/window.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/search/boolean/groups.hpp"
+#include "iresearch/search/boolean/window_base.hpp"
 #include "iresearch/search/hits/root.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::hits {
 
@@ -94,9 +95,7 @@ class BooleanWindow
         }
       }
     }
-    if (_next < begin) {
-      _next = begin;
-    }
+    _next = std::max(_next, begin);
     uint32_t n = 0;
     for (;;) {
       const score_t* IRS_RESTRICT const window = _window;
@@ -237,22 +236,23 @@ class BooleanWindow
         _window[offset] = _constant;
       });
       return;
-    }
-    if (std::popcount(word) < kSparseWord) {
-      ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
-        const auto offset = base + bit;
-        out[n] = min + offset;
-        scores[n] = _window[offset];
-        if constexpr (kResets) {
-          _window[offset] = _constant;
-        }
-        ++n;
-      });
-      return;
-    }
-    n = EmitDense(out, scores, n, window, min, base, word);
-    if constexpr (kResets) {
-      std::fill_n(_window + base, BitsRequired<uint64_t>(), _constant);
+    } else {
+      if (std::popcount(word) < kSparseWord) {
+        ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
+          const auto offset = base + bit;
+          out[n] = min + offset;
+          scores[n] = _window[offset];
+          if constexpr (kResets) {
+            _window[offset] = _constant;
+          }
+          ++n;
+        });
+        return;
+      }
+      n = EmitDense(out, scores, n, window, min, base, word);
+      if constexpr (kResets) {
+        std::fill_n(_window + base, BitsRequired<uint64_t>(), _constant);
+      }
     }
   }
 

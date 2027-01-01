@@ -1,0 +1,100 @@
+statement ok
+CREATE TABLE rbst_t (id INT, ts TIMESTAMP, tz TIMESTAMPTZ);
+
+
+statement ok
+CREATE INDEX rbst_t_idx ON rbst_t USING inverted (ts, tz);
+
+
+statement ok
+INSERT INTO rbst_t VALUES
+  (1, '2024-01-01 00:30:00', '2024-01-01 00:30:00+00'),
+  (2, '2024-01-01 00:00:00', '2024-01-01 00:00:00+00'),
+  (3, '2023-12-31 22:00:00', '2023-12-31 22:00:00+00');
+
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+
+query
+SELECT id FROM rbst_t WHERE tz < TIMESTAMP '2024-01-01 01:00:00' ORDER BY id;
+----
+id
+3
+
+
+query
+SELECT id FROM rbst_t WHERE tz @@ ts_lt(TIMESTAMP '2024-01-01 01:00:00') ORDER BY id;
+----
+id
+3
+
+
+query
+SELECT id FROM rbst_t WHERE tz @@ ts_le(TIMESTAMP '2024-01-01 01:00:00') ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT id FROM rbst_t WHERE tz @@ ts_gt(TIMESTAMP '2024-01-01 01:00:00') ORDER BY id;
+----
+id
+1
+
+
+query
+SELECT id FROM rbst_t WHERE tz @@ ts_ge(TIMESTAMP '2024-01-01 01:00:00') ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM rbst_t WHERE tz @@ ts_between(TIMESTAMP '2024-01-01 01:00:00', TIMESTAMP '2024-01-01 01:30:00', true, true) ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM rbst_t WHERE ts @@ ts_lt(TIMESTAMPTZ '2023-12-31 23:00:00+00') ORDER BY id;
+----
+id
+3
+
+
+query
+SELECT id FROM rbst_t WHERE ts @@ ts_le(TIMESTAMPTZ '2023-12-31 23:00:00+00') ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT id FROM rbst_t WHERE ts @@ ts_gt(TIMESTAMPTZ '2023-12-31 23:00:00+00') ORDER BY id;
+----
+id
+1
+
+
+query
+SELECT id FROM rbst_t WHERE ts @@ ts_ge(TIMESTAMPTZ '2023-12-31 23:00:00+00') ORDER BY id;
+----
+id
+1
+2
+
+
+statement ok
+RESET TimeZone;
+
+
+statement ok
+DROP TABLE rbst_t;

@@ -23,11 +23,11 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <iresearch/utils/assert.hpp>
 #include <memory>
 #include <utility>
 
-#include "catalog/oid.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "server/catalog/oid.hpp"
 
 namespace sdb::catalog {
 

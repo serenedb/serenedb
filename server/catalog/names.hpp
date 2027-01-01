@@ -22,18 +22,19 @@
 
 #include <absl/container/inlined_vector.h>
 
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "catalog/definition.hpp"
-#include "catalog/kind.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/version.hpp"
-#include "catalog/view.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/version.hpp"
+#include "server/catalog/view.hpp"
 
 namespace sdb::catalog {
 
@@ -77,7 +78,11 @@ struct OwnTypes {
 };
 
 OwnTypes OwnTypesOf(const Object& object);
-std::string ArrayTypeName(const CatalogVersion& version, const Object& element);
+
+using ArrayNames = irs::containers::NodeHashMap<Oid, std::string>;
+
+std::string ArrayTypeName(const CatalogVersion& version, const Object& element,
+                          ArrayNames& known);
 absl::InlinedVector<std::string_view, 4> ElementNamesOf(std::string_view array);
 
 struct NamedType {

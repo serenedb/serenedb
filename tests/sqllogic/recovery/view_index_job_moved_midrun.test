@@ -1,0 +1,123 @@
+# A run of an index's job that has started goes on when the view moves to another
+# schema and another owner, and the first owner is dropped.
+
+control substitution on
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+
+system ok
+mkdir -p $__TEST_DIR__/vjm
+
+
+statement count 1
+COPY (SELECT 1 AS id, 'first file' AS body) TO '${__TEST_DIR__}/vjm/f1.parquet' (FORMAT PARQUET);
+
+
+statement ok
+CREATE ROLE vjm_first;
+
+
+statement ok
+CREATE ROLE vjm_second;
+
+
+statement ok
+GRANT pg_read_server_files TO vjm_first, vjm_second;
+
+
+statement ok
+CREATE SCHEMA vjm_s1;
+
+
+statement ok
+CREATE SCHEMA vjm_s2;
+
+
+statement ok
+CREATE VIEW vjm_s1.v AS SELECT * FROM read_parquet('${__TEST_DIR__}/vjm/f*.parquet');
+
+
+statement ok
+GRANT USAGE ON SCHEMA vjm_s1 TO vjm_first;
+
+
+statement ok
+ALTER VIEW vjm_s1.v OWNER TO vjm_first;
+
+
+statement ok
+CREATE INDEX vjm_i ON vjm_s1.v USING inverted (id, body) WITH (reindex_interval = 100);
+
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_job_started';
+
+
+statement ok retry 40 backoff 250ms
+SET GLOBAL sdb_faults = '-pause_job_started:parked';
+
+
+statement count 1
+COPY (SELECT 2 AS id, 'second file' AS body) TO '${__TEST_DIR__}/vjm/f2.parquet' (FORMAT PARQUET);
+
+
+statement ok
+ALTER VIEW vjm_s1.v SET SCHEMA vjm_s2;
+
+
+statement ok
+ALTER VIEW vjm_s2.v OWNER TO vjm_second;
+
+
+statement ok
+DROP SCHEMA vjm_s1;
+
+
+statement ok
+DROP ROLE vjm_first;
+
+
+query
+SELECT running, failure_count FROM sdb_jobs() WHERE job_name = 'vjm_i';
+----
+running	failure_count
+t	0
+
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_job_started:release';
+
+
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n FROM vjm_s2.vjm_i;
+----
+n
+2
+
+
+query
+SELECT failure_count, last_error FROM sdb_jobs() WHERE job_name = 'vjm_i';
+----
+failure_count	last_error
+0	NULL
+
+
+query
+SELECT DISTINCT schema_name, action FROM sdb_reindex_runs() WHERE index_name = 'vjm_i' AND files_added > 0;
+----
+schema_name	action
+vjm_s2	delta
+
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+
+statement ok
+DROP SCHEMA vjm_s2 CASCADE;
+
+
+statement ok
+DROP ROLE vjm_second;

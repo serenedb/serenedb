@@ -1,0 +1,46 @@
+control substitution on
+
+statement ok
+CREATE TABLE cities (city VARCHAR, year INTEGER, population INTEGER);
+
+
+statement ok
+INSERT INTO cities VALUES ('Berlin', 2020, 3), ('Berlin', 2021, 4), ('Paris', 2020, 2), ('Paris', 2021, 1);
+
+
+foreach optimizer disable_optimizer enable_optimizer
+
+statement ok
+PRAGMA ${optimizer};
+
+
+query
+PIVOT cities ON year USING sum(population) GROUP BY city ORDER BY city;
+----
+city	2020	2021
+Berlin	3	4
+Paris	2	1
+
+
+query
+PIVOT (SELECT city, year, sum(population) AS population FROM cities GROUP BY ROLLUP (city, year))
+ON year USING sum(population) GROUP BY city ORDER BY city NULLS LAST;
+----
+city	2020	2021
+Berlin	3	4
+Paris	2	1
+NULL	NULL	NULL
+
+
+query
+PIVOT (SELECT city, year, count(DISTINCT population) AS sizes, sum(DISTINCT population) AS total
+       FROM cities GROUP BY GROUPING SETS ((city), (year), ()))
+ON sizes USING sum(total) GROUP BY year ORDER BY year NULLS FIRST;
+----
+year	2	4
+NULL	10	10
+2020	5	NULL
+2021	5	NULL
+
+
+endloop

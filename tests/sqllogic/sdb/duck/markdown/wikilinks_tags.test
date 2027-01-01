@@ -202,7 +202,7 @@ X
 # Tags — boundary / negative cases
 #===================================================================
 
-# Numeric-first is NOT a tag (the scanner requires [A-Za-z_] as the first char)
+# Numeric-first is NOT a tag (the first character is a letter or _)
 query
 SELECT len(md_extract_tags('#123 #1abc'));
 ----
@@ -392,12 +392,12 @@ SELECT len(md_extract_tags(repeat('#', 200000)));
 
 # A fence is indented by spaces only, the same for tags and md_stats:
 # a form feed before ``` does not open a code block for either
-# serened finds the tag, as DuckDB's own test expects; DuckDB 2.0.1 opens a code block for tags there
+# The two ``` are a code span over three lines, so its #tag is none
 query
 SELECT len(md_extract_tags(chr(12) || '```' || chr(10) || '#tag' || chr(10) || chr(12) || '```')),
        md_stats(chr(12) || '```' || chr(10) || '# H' || chr(10) || chr(12) || '```').heading_count;
 ----
-1	1
+0	1
 
 # A tab makes the line an indented code block that ends before the next line, for tags and md_extract_code_blocks;
 # md_stats approximates and takes it for a fence.

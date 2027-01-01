@@ -96,3 +96,38 @@ DROP TABLE cb_src;
 
 statement ok
 DROP TABLE cb_dst;
+
+# A column of fewer digits rounds binary data as it rounds text.
+
+statement ok
+CREATE TABLE cb_fine (id INTEGER, s TIMESTAMP, m TIMESTAMP);
+
+statement count 5
+INSERT INTO cb_fine VALUES
+    (1, '2020-01-01 00:00:00.7', '2020-01-01 00:00:00.0007'),
+    (2, '1999-12-31 23:59:58.3', '1999-12-31 23:59:58.0003'),
+    (3, '1999-12-31 23:59:58.7', '1999-12-31 23:59:58.0007'),
+    (4, '1960-01-01 00:00:00.4', '1960-01-01 00:00:00.0004'),
+    (5, 'infinity', '-infinity');
+
+statement count 5
+COPY cb_fine TO '${__TEST_DIR__}/copy_binary_fine.bin' (FORMAT binary);
+
+statement ok
+CREATE TABLE cb_coarse (id INTEGER, s TIMESTAMP(0), m TIMESTAMP(3));
+
+statement count 5
+COPY cb_coarse FROM '${__TEST_DIR__}/copy_binary_fine.bin' (FORMAT binary);
+
+query
+SELECT * FROM cb_coarse ORDER BY id;
+----
+id	s	m
+1	2020-01-01 00:00:01	2020-01-01 00:00:00.001
+2	1999-12-31 23:59:58	1999-12-31 23:59:58
+3	1999-12-31 23:59:59	1999-12-31 23:59:58.001
+4	1960-01-01 00:00:00	1960-01-01 00:00:00
+5	infinity	-infinity
+
+statement ok
+DROP TABLE cb_fine, cb_coarse;

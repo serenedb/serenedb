@@ -26,13 +26,13 @@
 #include <type_traits>
 #include <utility>
 
+#include "iresearch/search/bitset/exclude_block.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/search/boolean/window_base.hpp"
 #include "iresearch/search/count/root.hpp"
-#include "iresearch/search/detail/boolean_window_base.hpp"
-#include "iresearch/search/detail/exclude_block.hpp"
-#include "iresearch/search/detail/table_filter.hpp"
-#include "iresearch/search/detail/window.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::count {
 
@@ -109,17 +109,18 @@ class BooleanWindow : public Root,
     auto* const out = _found.data();
     if constexpr (detail::Narrowing<Table>::kTable) {
       return _table.Run(out, nullptr, KeepBatch(in, n, out));
-    }
-    if constexpr (kOthers) {
-      n = _others.Keep(in, n, out);
-      in = out;
-    }
-    if constexpr (!kExcludes) {
-      return n;
-    } else if constexpr (requires { _excludes.Drop(in, n, out); }) {
-      return _excludes.Drop(in, n, out);
     } else {
-      return n - detail::CountExcluded(_excludes, in, n);
+      if constexpr (kOthers) {
+        n = _others.Keep(in, n, out);
+        in = out;
+      }
+      if constexpr (!kExcludes) {
+        return n;
+      } else if constexpr (requires { _excludes.Drop(in, n, out); }) {
+        return _excludes.Drop(in, n, out);
+      } else {
+        return n - detail::CountExcluded(_excludes, in, n);
+      }
     }
   }
 

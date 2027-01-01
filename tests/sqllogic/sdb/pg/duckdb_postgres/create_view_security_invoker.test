@@ -1,0 +1,89 @@
+control substitution on
+
+statement ok
+CREATE TABLE pgvsi_secret (x INTEGER);
+
+
+statement ok
+INSERT INTO pgvsi_secret VALUES (42);
+
+
+statement ok
+CREATE ROLE pgvsi_owner_${__DATABASE__} LOGIN PASSWORD 'pgvsi_pw';
+
+
+statement ok
+CREATE ROLE pgvsi_reader_${__DATABASE__};
+
+
+statement ok
+GRANT CREATE ON SCHEMA public TO pgvsi_owner_${__DATABASE__};
+
+
+statement ok
+GRANT SELECT ON pgvsi_secret TO pgvsi_owner_${__DATABASE__};
+
+
+statement ok
+ATTACH 'host=' || host(inet_server_addr()) || ' port=' || inet_server_port() || ' user=pgvsi_owner_${__DATABASE__} password=pgvsi_pw dbname=' || current_database() AS pgvsi_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE VIEW pgvsi_${__DATABASE__}.public.pgvsi_invoker WITH (security_invoker = true) AS SELECT x FROM pgvsi_${__DATABASE__}.public.pgvsi_secret;
+
+
+statement ok
+CREATE VIEW pgvsi_${__DATABASE__}.public.pgvsi_definer AS SELECT x FROM pgvsi_${__DATABASE__}.public.pgvsi_secret;
+
+
+statement ok
+DETACH pgvsi_${__DATABASE__};
+
+
+statement ok
+GRANT SELECT ON pgvsi_invoker, pgvsi_definer TO pgvsi_reader_${__DATABASE__};
+
+
+statement ok
+SET ROLE pgvsi_reader_${__DATABASE__};
+
+
+query
+SELECT x FROM pgvsi_definer;
+----
+x
+42
+
+
+statement error
+SELECT x FROM pgvsi_invoker;
+----
+db error: ERROR: permission denied for table pgvsi_secret
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP VIEW pgvsi_invoker;
+
+
+statement ok
+DROP VIEW pgvsi_definer;
+
+
+statement ok
+DROP TABLE pgvsi_secret;
+
+
+statement ok
+DROP OWNED BY pgvsi_owner_${__DATABASE__};
+
+
+statement ok
+DROP ROLE pgvsi_owner_${__DATABASE__};
+
+
+statement ok
+DROP ROLE pgvsi_reader_${__DATABASE__};

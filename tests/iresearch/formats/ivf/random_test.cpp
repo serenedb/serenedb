@@ -21,10 +21,12 @@
 #include <absl/algorithm/container.h>
 
 #include <cmath>
-#include <iresearch/formats/ivf/random.hpp>
+#include <span>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "iresearch/formats/ivf/random.hpp"
+#include "iresearch/formats/ivf/reservoir.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 
@@ -102,6 +104,46 @@ TEST(vector_random_test, generator_stays_in_range) {
     sum += g;
   }
   EXPECT_NEAR(sum / 10000.0, 0.5, 0.02);
+}
+
+TEST(vector_random_test, reservoir_keeps_every_row_while_there_is_room) {
+  irs::VectorReservoir reservoir{4, 2, 42};
+  for (int i = 0; i < 3; ++i) {
+    float* slot = reservoir.Next();
+    ASSERT_NE(slot, nullptr);
+    slot[0] = static_cast<float>(i);
+    slot[1] = static_cast<float>(10 * i);
+  }
+  EXPECT_EQ(reservoir.Seen(), 3);
+  const auto rows = reservoir.Take();
+  EXPECT_EQ(std::vector<float>(rows.begin(), rows.end()),
+            (std::vector<float>{0, 0, 1, 10, 2, 20}));
+  EXPECT_EQ(reservoir.Seen(), 0);
+  *reservoir.Next() = 7;
+  EXPECT_EQ(reservoir.Take().front(), 7);
+}
+
+TEST(vector_random_test, reservoir_keeps_every_row_equally_often) {
+  constexpr size_t kRows = 1000;
+  constexpr size_t kKept = 100;
+  constexpr int kSeeds = 200;
+  std::vector<int> taken(kRows);
+  for (int seed = 0; seed < kSeeds; ++seed) {
+    irs::VectorReservoir reservoir{kKept, 1, static_cast<uint64_t>(seed)};
+    for (size_t i = 0; i < kRows; ++i) {
+      if (float* slot = reservoir.Next()) {
+        *slot = static_cast<float>(i);
+      }
+    }
+    const auto rows = reservoir.Take();
+    ASSERT_EQ(rows.size(), kKept);
+    for (const float row : rows) {
+      ++taken[static_cast<size_t>(row)];
+    }
+  }
+  const int first_half =
+    absl::c_accumulate(std::span{taken}.first(kRows / 2), 0);
+  EXPECT_NEAR(first_half, kSeeds * int{kKept} / 2, 500);
 }
 
 }  // namespace

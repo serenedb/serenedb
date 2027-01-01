@@ -1,0 +1,148 @@
+# description: Filters on functions of a nanosecond timestamp, whose smallest finite value lies below -infinity
+
+statement ok
+CREATE TABLE t(id INTEGER, c TIMESTAMP_NS);
+
+
+statement ok
+INSERT INTO t VALUES (1, make_timestamp_ns(-9223372036854775807 - 1)), (2, '-infinity'), (3, make_timestamp_ns(-9223372036854775806)), (4, make_timestamp_ns(-9223300000000000000)), (5, '1970-01-01'), (6, make_timestamp_ns(9223300000000000000)), (7, make_timestamp_ns(9223372036854775806)), (8, 'infinity');
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE c::TIMESTAMP = '-infinity'::TIMESTAMP;
+----
+ids
+2
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE c::TIMESTAMP <> '-infinity'::TIMESTAMP;
+----
+ids
+1,3,4,5,6,7,8
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE c::TIMESTAMP > '-infinity'::TIMESTAMP;
+----
+ids
+1,3,4,5,6,7,8
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE c::TIMESTAMP >= '-infinity'::TIMESTAMP;
+----
+ids
+1,2,3,4,5,6,7,8
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE c::TIMESTAMP < '-infinity'::TIMESTAMP;
+----
+ids
+NULL
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE c::TIMESTAMP <= '-infinity'::TIMESTAMP;
+----
+ids
+2
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE c::TIMESTAMP > '1600-01-01'::TIMESTAMP;
+----
+ids
+1,3,4,5,6,7,8
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE c::TIMESTAMP <= '1600-01-01'::TIMESTAMP;
+----
+ids
+2
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE c::TIMESTAMP BETWEEN '1600-01-01'::TIMESTAMP AND '1700-01-01'::TIMESTAMP;
+----
+ids
+1,3,4
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE c::TIMESTAMP >= '1677-09-21 10:00'::TIMESTAMP;
+----
+ids
+4,5,6,7,8
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE c::TIMESTAMP < '1677-09-21 10:00'::TIMESTAMP;
+----
+ids
+1,2,3
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE c::DATE = '1677-09-21'::DATE;
+----
+ids
+1,3,4
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE c::DATE <> '1677-09-21'::DATE;
+----
+ids
+2,5,6,7,8
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE c::DATE IN ('1677-09-21'::DATE, '1970-01-01'::DATE);
+----
+ids
+1,3,4,5
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE year(c) = 1677;
+----
+ids
+1,3,4
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE year(c) <> 1677;
+----
+ids
+5,6,7
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE year(c) < 1700;
+----
+ids
+1,3,4
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE year(c) > 1600;
+----
+ids
+1,3,4,5,6,7
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE c::TIMESTAMP = 'infinity'::TIMESTAMP;
+----
+ids
+8
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM t WHERE c::TIMESTAMP < 'infinity'::TIMESTAMP;
+----
+ids
+1,2,3,4,5,6,7

@@ -21,14 +21,14 @@
 #include <absl/synchronization/notification.h>
 
 #include <atomic>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/parallel/shared_steps.hpp>
 #include <numeric>
 #include <thread>
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "iresearch/parallel/shared_steps.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace {
 
@@ -93,10 +93,11 @@ TEST(shared_steps_test, a_failed_unit_fails_the_threads_that_finished_theirs) {
             return;
           }
           finished.WaitForNotification();
-          throw duckdb::IOException("the first unit fails");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                          ERR_MSG("the first unit fails"));
         });
       } catch (const std::exception& e) {
-        EXPECT_EQ(duckdb::ErrorData(e).RawMessage(), "the first unit fails");
+        EXPECT_STREQ(e.what(), "the first unit fails");
         ++failed;
       }
     });

@@ -1,0 +1,624 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/types/geometry_crs.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
+#include <array>
+#include <limits>
+#include <vector>
+
+#include "fast_float/fast_float.h"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/string/util.hpp"
+
+namespace duckdb {
+
+//----------------------------------------------------------------------------------------------------------------------
+// WKT2:2019 Parsing
+//----------------------------------------------------------------------------------------------------------------------
+namespace {
+
+class WKTKeyword;
+class WKTNumber;
+class WKTString;
+
+class WKTValue {
+ public:
+  enum class Type {
+    KEYWORD,
+    NUMBER,
+    STRING,
+  } type;
+  virtual ~WKTValue() = default;
+
+  template<typename T>
+  T& As() {
+    D_ASSERT(T::TYPE == type);
+    return static_cast<T&>(*this);
+  }
+
+  template<typename T>
+  const T& As() const {
+    D_ASSERT(T::TYPE == type);
+    return static_cast<const T&>(*this);
+  }
+
+  bool IsKeyword() const { return type == Type::KEYWORD; }
+  bool IsNumber() const { return type == Type::NUMBER; }
+  bool IsString() const { return type == Type::STRING; }
+
+ protected:
+  explicit WKTValue(Type type_p) : type(type_p) {}
+};
+
+class WKTKeyword final : public WKTValue {
+ public:
+  static constexpr auto TYPE = Type::KEYWORD;
+
+  const std::string& GetName() const { return name; }
+
+  const std::vector<std::unique_ptr<WKTValue>>& GetChildren() const {
+    return children;
+  }
+
+  bool Match(const char* keyword) const {
+    return absl::EqualsIgnoreCase(name, keyword);
+  }
+
+  explicit WKTKeyword(std::string name,
+                      std::vector<std::unique_ptr<WKTValue>> children_p)
+    : WKTValue(TYPE), name(std::move(name)), children(std::move(children_p)) {}
+
+ private:
+  std::string name;
+  std::vector<std::unique_ptr<WKTValue>> children;
+};
+
+class WKTNumber final : public WKTValue {
+ public:
+  static constexpr auto TYPE = Type::NUMBER;
+
+  double GetValue() const { return value; }
+
+  explicit WKTNumber(double value_p) : WKTValue(TYPE), value(value_p) {}
+
+ private:
+  double value;
+};
+
+class WKTString final : public WKTValue {
+ public:
+  static constexpr auto TYPE = Type::STRING;
+
+  const std::string& GetValue() const { return value; }
+
+  explicit WKTString(std::string value)
+    : WKTValue(TYPE), value(std::move(value)) {}
+
+ private:
+  std::string value;
+};
+
+class WKTParser {
+ public:
+  static std::unique_ptr<WKTValue> Parse(std::string_view wkt) {
+    WKTParser parser(wkt.data(), wkt.size());
+
+    // Skip initial whitespace
+    parser.SkipWhitespace();
+
+    // Parse the root node
+    auto node = parser.ParseNode();
+
+    return node;
+  }
+
+ private:
+  const char* beg;
+  const char* end;
+  const char* pos;
+  uint32_t depth{0};
+
+ private:
+  WKTParser(const char* text, size_t size)
+    : beg(text), end(text + size), pos(text) {}
+
+  bool TryMatch(char c) {
+    if (pos < end && *pos == c) {
+      pos++;
+      SkipWhitespace();  // remove trailing whitespace
+      return true;
+    }
+    return false;  // not matched
+  }
+
+  void Match(char c) {
+    if (!TryMatch(c)) {
+      if (pos == end) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_MSG("Expected '", std::string_view(&c, 1),
+                  "' but got end of input at position ", pos - beg));
+      }
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_MSG("Expected '", std::string_view(&c, 1), "' but got '",
+                std::string_view(pos, 1), "' at position ", pos - beg));
+    }
+  }
+
+  bool TryMatchText(std::string& result) {
+    const auto start = pos;
+    // First character must be alphabetic or underscore
+    if (pos < end && (absl::ascii_isalpha(*pos) || *pos == '_')) {
+      pos++;
+      // Subsequent characters can also include digits
+      while (pos < end && (absl::ascii_isalnum(*pos) || *pos == '_')) {
+        pos++;
+      }
+    }
+    if (pos == start) {
+      // Didnt match any text
+      return false;
+    }
+    result.assign(start, UnsafeNumericCast<size_t>(pos - start));
+
+    SkipWhitespace();
+    return true;
+  }
+
+  std::unique_ptr<WKTValue> ParseStringNode() {
+    if (!TryMatch('"')) {
+      return nullptr;
+    }
+    const char* start = pos;
+    std::string result;
+    while (pos < end) {
+      if (*pos == '"') {
+        // Check for escaped quote (doubled quote)
+        if (pos + 1 < end && *(pos + 1) == '"') {
+          // Append everything up to and including one quote
+          result.append(start, UnsafeNumericCast<size_t>(pos - start + 1));
+          pos += 2;  // Skip both quotes
+          start = pos;
+        } else {
+          // End of string
+          break;
+        }
+      } else {
+        pos++;
+      }
+    }
+    if (pos == end) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_MSG("Unterminated string starting at position ", start - beg));
+    }
+    // Append any remaining content before the closing quote
+    result.append(start, UnsafeNumericCast<size_t>(pos - start));
+
+    Match('"');
+    SkipWhitespace();
+
+    return std::make_unique<WKTString>(std::move(result));
+  }
+
+  std::unique_ptr<WKTValue> ParseKeywordNode() {
+    std::string name;
+    std::vector<std::unique_ptr<WKTValue>> children;
+
+    if (!TryMatchText(name)) {
+      return nullptr;
+    }
+
+    if (TryMatch('[')) {
+      do {
+        auto child = ParseNode();
+        if (!child) {
+          break;
+        }
+        children.push_back(std::move(child));
+      } while (TryMatch(','));
+
+      Match(']');
+      return std::make_unique<WKTKeyword>(std::move(name), std::move(children));
+    }
+
+    if (TryMatch('(')) {
+      do {
+        auto child = ParseNode();
+        if (!child) {
+          break;
+        }
+        children.push_back(std::move(child));
+      } while (TryMatch(','));
+      Match(')');
+      return std::make_unique<WKTKeyword>(std::move(name), std::move(children));
+    }
+
+    // Nodes don't have to have children
+    return std::make_unique<WKTKeyword>(std::move(name), std::move(children));
+  }
+
+  std::unique_ptr<WKTValue> ParseNumberNode() {
+    if (pos != end) {
+      double num;
+      const auto res = fast_float::from_chars(pos, end, num);
+      if (res.ec != std::errc()) {
+        return nullptr;
+      }
+      pos = res.ptr;     // update position to the end of the parsed number
+      SkipWhitespace();  // remove trailing whitespace
+      return std::make_unique<WKTNumber>(num);
+    }
+
+    return nullptr;
+  }
+
+  std::unique_ptr<WKTValue> ParseNode() {
+    // Increment depth to avoid stack overflow on malicious input
+    if (depth++ > 1000) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                      ERR_MSG("WKT input is too deeply nested to parse"));
+    }
+
+    std::unique_ptr<WKTValue> node = nullptr;
+
+    node = ParseStringNode();
+    if (node) {
+      return node;
+    }
+
+    node = ParseKeywordNode();
+    if (node) {
+      return node;
+    }
+
+    node = ParseNumberNode();
+    if (node) {
+      return node;
+    }
+
+    return nullptr;
+  }
+
+  void SkipWhitespace() {
+    while (pos < end && absl::ascii_isspace(*pos)) {
+      pos++;
+    }
+  }
+};
+
+std::string TryExtractIDFromWKTNode(const WKTKeyword& keyword) {
+  auto& children = keyword.GetChildren();
+  for (const auto& child : children) {
+    if (!child->IsKeyword()) {
+      continue;
+    }
+
+    const auto& child_keyword = child->As<WKTKeyword>();
+    if (!child_keyword.Match("ID")) {
+      continue;
+    }
+
+    auto& id_children = child_keyword.GetChildren();
+    if (id_children.size() < 2) {
+      continue;
+    }
+
+    const auto& first = id_children[0];
+    const auto& second = id_children[1];
+
+    if (!first->IsString()) {
+      continue;
+    }
+
+    const auto& code_auth = first->As<WKTString>().GetValue();
+    if (second->IsNumber()) {
+      const auto number = second->As<WKTNumber>().GetValue();
+      if (number < 0 ||
+          number > static_cast<double>(std::numeric_limits<idx_t>::max())) {
+        continue;
+      }
+      return absl::StrCat(code_auth, ":", static_cast<idx_t>(number));
+    }
+    if (second->IsString()) {
+      return absl::StrCat(code_auth, ":", second->As<WKTString>().GetValue());
+    }
+    return std::string();
+  }
+
+  return std::string();
+}
+
+}  // namespace
+
+bool CoordinateReferenceSystem::TryParseWKT2(
+  std::string_view text, CoordinateReferenceSystem& result) {
+  const auto node = WKTParser::Parse(text);
+
+  if (!node) {
+    // Not a valid WKT2 string
+    return false;
+  }
+
+  if (!node->IsKeyword()) {
+    return false;
+  }
+
+  const auto& keyword = node->As<WKTKeyword>();
+
+  // Check that this is a valid CRS keyword
+  auto found = false;
+
+  const auto crs_keywords = {
+    // WKT2019 keywords
+    "BOUNDCRS",     "COMPOUNDCRS", "ENGCRS",        "ENGINEERINGCRS", "GEODCRS",
+    "GEODETICCRS",  "GEOGCRS",     "GEOGRAPHICCRS", "PARAMETRICCRS",  "PROJCRS",
+    "PROJECTEDCRS", "TIMECRS",     "VERTCRS",       "VERTICALCRS"
+    // Older WKT1 keywords (we dont support these for now)
+    // "COMPDCS",
+    // "FITTED_CS",
+    // "GEOCCS",
+    // "GEOGCS",
+    // "LOCAL_CS",
+    // "PROJCS",
+    // "VERT_CS",
+  };
+
+  // Check if we match any of the CRS keywords
+  for (auto& kw : crs_keywords) {
+    if (keyword.Match(kw)) {
+      found = true;
+      break;
+    }
+  }
+
+  if (!found) {
+    // Not a valid CRS keyword
+    return false;
+  }
+
+  auto& children = keyword.GetChildren();
+  if (children.empty()) {
+    // Needs a name
+    return false;
+  }
+
+  // Special case for BOUNDCRS, use the name of the transform instead
+  if (keyword.Match("BOUNDCRS")) {
+    if (children.size() < 3) {
+      // Needs at least source CRS, target CRS and transform
+      return false;
+    }
+
+    const auto& transform_node = children[2];
+    if (!transform_node->IsKeyword()) {
+      // Transform needs to be a keyword
+      return false;
+    }
+
+    const auto& transform_keyword = transform_node->As<WKTKeyword>();
+    auto& transform_children = transform_keyword.GetChildren();
+    if (transform_children.empty()) {
+      // Transform needs a name
+      return false;
+    }
+
+    const auto& first_transform_child = transform_children[0];
+    if (!first_transform_child->IsString()) {
+      // First child of transform needs to be a string (the name)
+      return false;
+    }
+
+    // TODO: Parse "ID" subnode to get the code
+    auto name = TryExtractIDFromWKTNode(transform_keyword);
+    if (name.empty()) {
+      // Pick name as fallback instead of code
+      name = first_transform_child->As<WKTString>().GetValue();
+    }
+
+    result.type = CoordinateReferenceSystemType::WKT2_2019;
+    result.identifier = name;
+    result.definition = text;
+
+    // Also trim text
+    // TODO: Normalize WKT Input
+    absl::StripAsciiWhitespace(&result.definition);
+
+    return true;
+  }
+
+  // Otherwise, the name is the first child
+  const auto& first = children[0];
+  if (!first->IsString()) {
+    // Pick name as fallback instead of code
+    return false;
+  }
+
+  auto name = TryExtractIDFromWKTNode(keyword);
+  if (name.empty()) {
+    // Pick name as fallback
+    name = first->As<WKTString>().GetValue();
+  }
+
+  result.type = CoordinateReferenceSystemType::WKT2_2019;
+  result.identifier = name;
+  result.definition = text;
+
+  // Also trim text
+  // TODO: Normalize WKT Input
+  absl::StripAsciiWhitespace(&result.definition);
+
+  return true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// PROJJSON Parsing
+//----------------------------------------------------------------------------------------------------------------------
+bool CoordinateReferenceSystem::TryParsePROJJSON(
+  std::string_view text, CoordinateReferenceSystem& result) {
+  JSONParseError error;
+  auto doc = JSONDocument::TryParse(text.data(), text.size(), error);
+  if (!doc) {
+    // Not a valid JSON
+    return false;
+  }
+
+  const auto& root = doc->GetRoot();
+  if (root.type != JSONValueType::OBJECT) {
+    // The root is not an object
+    return false;
+  }
+
+  // Get the "type" field from the root object
+  const auto* type_val = root.Get("type");
+  if (!type_val || type_val->type != JSONValueType::STRING) {
+    return false;
+  }
+
+  // Check that the type is one of the PROJJSON CRS types
+  // There are other (derived CRS) types, but they can not be used as root CRS
+  // definitions
+  const auto type_str = type_val->GetString();
+  static const case_insensitive_set_view_t projjson_crs_types{
+    "GeographicCRS",  "GeodeticCRS", "ProjectedCRS",
+    "CompoundCRS",    "BoundCRS",    "VerticalCRS",
+    "EngineeringCRS", "TemporalCRS", "ParametricCRS",
+  };
+
+  if (!projjson_crs_types.contains(type_str)) {
+    return false;
+  }
+
+  // Start out with the root object
+  const auto* target_val = &root;
+
+  // Special case for BoundCRS, use the name of the transformation instead
+  if (absl::EqualsIgnoreCase(type_str, "BoundCRS")) {
+    // Switch to the transformation object
+    target_val = root.Get("transformation");
+    if (!target_val || target_val->type != JSONValueType::OBJECT) {
+      return false;
+    }
+  }
+
+  // Try to get the "name" field from the target object
+  const auto* name_val = target_val->Get("name");
+  if (name_val && name_val->type == JSONValueType::STRING) {
+    result.identifier = name_val->GetString();
+  }
+
+  // Try to get the "id" field from the target object
+  if (const auto* id_val = target_val->Get("id")) {
+    const auto* auth_val = id_val->Get("authority");
+    if (auth_val && auth_val->type == JSONValueType::STRING) {
+      result.identifier = auth_val->GetString();
+
+      const auto* code_val = id_val->Get("code");
+      if (code_val && code_val->IsInteger()) {
+        absl::StrAppend(&result.identifier, ":", code_val->GetInteger());
+      }
+      if (code_val && code_val->type == JSONValueType::STRING) {
+        absl::StrAppend(&result.identifier, ":", code_val->GetString());
+      }
+    }
+  }
+
+  result.type = CoordinateReferenceSystemType::PROJJSON;
+
+  // Print the PROJJSON back to a string to normalize it
+  // TODO: We should actually normalize the PROJJSON here (e.g. sort fields) to
+  // ensure consistent equality checks
+  result.definition = root.ToString();
+
+  return true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// AUTH:CODE Parsing
+//----------------------------------------------------------------------------------------------------------------------
+bool CoordinateReferenceSystem::TryParseAuthCode(
+  std::string_view text, CoordinateReferenceSystem& result) {
+  text = absl::StripAsciiWhitespace(text);
+  const auto colon = text.find(':');
+  if (colon == std::string_view::npos ||
+      !absl::c_all_of(text.substr(0, colon), absl::ascii_isalpha) ||
+      !absl::c_all_of(text.substr(colon + 1), absl::ascii_isalnum)) {
+    return false;
+  }
+  result.type = CoordinateReferenceSystemType::AUTH_CODE;
+  result.definition = text;
+  return true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// Coordinate Reference System Parsing
+//----------------------------------------------------------------------------------------------------------------------
+void CoordinateReferenceSystem::ParseDefinition(
+  std::string_view definition, CoordinateReferenceSystem& result) {
+  if (absl::StripAsciiWhitespace(definition).empty()) {
+    result.type = CoordinateReferenceSystemType::INVALID;
+    return;
+  }
+
+  if (TryParsePROJJSON(definition, result)) {
+    return;
+  }
+
+  if (TryParseAuthCode(definition, result)) {
+    return;
+  }
+
+  // TODO: Also strip formatting
+  if (TryParseWKT2(definition, result)) {
+    return;
+  }
+
+  // Otherwise, treat this as an opaque identifier, and don't set an explicit id
+  result.type = CoordinateReferenceSystemType::SRID;
+  result.definition = definition;
+}
+
+void CoordinateReferenceSystem::Serialize(Serializer& serializer) const {
+  serializer.WritePropertyWithDefault<std::string>(100, "definition",
+                                                   definition, std::string());
+}
+
+CoordinateReferenceSystem CoordinateReferenceSystem::Deserialize(
+  Deserializer& deserializer) {
+  std::string definition;
+  deserializer.ReadPropertyWithExplicitDefault<std::string>(
+    100, "definition", definition, std::string());
+
+  CoordinateReferenceSystem result;
+  try {
+    ParseDefinition(definition, result);
+  } catch (const irs::SqlError&) {
+    result.definition = "";
+    result.type = CoordinateReferenceSystemType::INVALID;
+  }
+  return result;
+}
+
+}  // namespace duckdb

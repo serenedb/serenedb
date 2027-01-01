@@ -137,7 +137,7 @@ def test_bail_off_continues_after_error(shell):
     )
 
     result = test.run()
-    result.check_stderr("Parser Error: syntax error at or near")
+    result.check_stderr("Error: syntax error at or near")
     assert "reached here" in str(result.stdout)
 
 def test_bail_on_missing_init(shell):
@@ -214,6 +214,21 @@ def test_system_shell_gets_the_line_as_it_is(shell, command):
     result = test.run()
     assert result.stdout == "QUACK QUACK\nmallard\na  b"
     assert result.stderr == ""
+
+@pytest.mark.skipif(os.name == 'nt', reason="Skipped on windows")
+def test_a_prepared_query_reads_the_file_as_it_is_when_it_runs(shell, tmp_path):
+    source = tmp_path / "rows.csv"
+    source.write_text("id\n1\n")
+    test = (
+        ShellTest(shell)
+        .statement(".mode csv")
+        .statement("BEGIN")
+        .statement(f"PREPARE total AS SELECT sum(id) AS total FROM read_csv('{source}')")
+        .statement(f".shell printf 'id\\n20\\n22\\n' > '{source}'")
+        .statement("EXECUTE total")
+    )
+    result = test.run()
+    result.check_stdout("total\r\n42")
 
 @pytest.mark.parametrize("command", [".shell exit 3", "!exit 3"])
 def test_system_shell_exit_code(shell, command):
@@ -300,7 +315,7 @@ def test_invalid_sql(shell):
     test = ShellTest(shell).statement("invalid command;")
     result = test.run()
     assert result.status_code == 1
-    result.check_stderr("Parser Error: syntax error at or near")
+    result.check_stderr("Error: syntax error at or near")
 
 @pytest.mark.parametrize("alias", ["exit", "quit"])
 def test_exit(shell, alias):
@@ -626,6 +641,17 @@ def test_indexes(shell):
     result = test.run()
     result.check_stdout("a_idx")
 
+def test_indexes_align_names_beyond_ascii(shell):
+    test = (
+        ShellTest(shell)
+        .statement("CREATE TABLE a (i INTEGER);")
+        .statement("CREATE INDEX a_idx ON a(i);")
+        .statement('CREATE INDEX "\u00e4_idx" ON a(i);')
+        .statement(".indexes")
+    )
+    result = test.run()
+    result.check_stdout("a_idx  \u00e4_idx")
+
 def test_schema_pattern_no_result(shell):
     test = (
         ShellTest(shell)
@@ -916,7 +942,7 @@ def test_mode_json_infinity(shell, dot_command):
         .statement("SELECT 'inf'::DOUBLE AS inf, '-inf'::DOUBLE AS ninf, 'nan'::DOUBLE AS nan, '-nan'::DOUBLE AS nnan;")
     )
     result = test.run()
-    result.check_stdout('[{"inf":Infinity,"ninf":-Infinity,"nan":NaN,"nnan":NaN}]')
+    result.check_stdout('[{"inf":"Infinity","ninf":"-Infinity","nan":"NaN","nnan":"NaN"}]')
 
 def test_mode_insert(shell):
     test = (
@@ -955,6 +981,15 @@ def test_mode_line(shell, dot_command):
     )
     result = test.run()
     result.check_stdout('x = fourty-two')
+
+def test_mode_line_aligns_names_beyond_ascii(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".mode line")
+        .statement('SELECT 1 AS "gr\u00f6\u00dfe", 2 AS a, 3 AS "\u82f1\u96c4";')
+    )
+    result = test.run()
+    result.check_stdout('gr\u00f6\u00dfe = 1\n    a = 2\n \u82f1\u96c4 = 3')
 
 @pytest.mark.parametrize("dot_command", [
     ".mode list",
@@ -1178,6 +1213,21 @@ def test_an_error_shows_its_place_and_its_hint(shell):
     result.check_stderr("LINE 1: SELECT * FROM event;")
     result.check_stderr("^")
     result.check_stderr('HINT: Did you mean "events"?')
+
+@pytest.mark.parametrize(("statement", "marked"), [
+    ("SELECT * FROM missing", "missing"),
+    ("SELECT missing(1)", "missing(1)"),
+    ("SELECT 1::missing", "missing"),
+    ("SELECT 1 = ANY(2)", "1 = ANY(2)"),
+    ("SELECT CASE WHEN true THEN 1 ELSE DATE '2020-01-01' END", "CASE WHEN true THEN 1 ELSE DATE '2020-01-01' END"),
+    ("SELECT 1 IN (SELECT DATE '2020-01-01')", "(SELECT DATE '2020-01-01')"),
+    ("SELECT named, count(*) FROM (VALUES (1)) t(named)", "named"),
+])
+def test_an_error_marks_all_of_what_it_is_about(shell, statement, marked):
+    result = ShellTest(shell).statement(statement).run()
+    assert result.status_code == 1
+    place = " " * (len("LINE 1: ") + statement.index(marked))
+    result.check_stderr(f"LINE 1: {statement};\n{place}{'^' * len(marked)}\n")
 
 def test_what_the_shell_creates_is_temporary(shell):
     test = (
@@ -1441,6 +1491,16 @@ def test_thousand_sep(shell):
     result.check_stdout("10,000")
     result.check_stdout("10000")
     result.check_stdout("current thousand separator")
+
+def test_thousand_sep_of_negative_numbers(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".thousand_sep ,")
+        .statement("SELECT -1234567 AS a, -123 AS b, -1234.5::DOUBLE AS c, '-inf'::DOUBLE AS d, -1234567.25 AS e")
+    )
+
+    result = test.run()
+    result.check_stdout("\u2502 -1,234,567 \u2502  -123 \u2502 -1,234.5 \u2502 -Infinity \u2502 -1,234,567.25 \u2502")
 
 def test_decimal_sep(shell):
     test = (

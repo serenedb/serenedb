@@ -144,7 +144,19 @@ query
 EXPLAIN (FORMAT compact) SELECT k FROM dtfd WHERE date_trunc('hour', d) IS NOT DISTINCT FROM TIMESTAMP '2020-01-15 00:00:00'
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: dtfd; Projections: k; Column Filter: ((d >= '2020-01-15'::DATE) AND (d < '2020-01-16'::DATE) AND (d IS NOT NULL))
+IRESEARCH_SCAN (est=1) Table: dtfd; Projections: k; Column Filter: (d = '2020-01-15'::DATE)
+
+query
+SELECT count(*) FROM dtfd WHERE date_trunc(CASE WHEN true THEN NULL ELSE k::TEXT END, d) IS NOT DISTINCT FROM NULL::TIMESTAMP
+----
+count
+8
+
+query
+SELECT count(*) FROM dtfd WHERE date_trunc(CASE WHEN true THEN NULL ELSE k::TEXT END, d) IS DISTINCT FROM TIMESTAMP '2020-01-01'
+----
+count
+8
 
 statement ok
 INSERT INTO dtfd VALUES (9, '300000-01-01', NULL)
@@ -170,5 +182,34 @@ k
 8
 9
 
+onlyif serenedb
+query
+SELECT k FROM dtfd WHERE date_trunc('month', d) > TIMESTAMP '294247-01-01' ORDER BY k
+----
+k
+7
+9
+
 statement ok
 DROP TABLE dtfd
+
+statement ok
+CREATE TABLE dtfi (k INTEGER, i INTERVAL)
+
+statement ok
+INSERT INTO dtfi VALUES (1, '1 month'), (2, '30 days')
+
+query
+SELECT k FROM dtfi WHERE date_trunc('month', i) = INTERVAL '1 month'
+----
+k
+1
+
+query
+SELECT k FROM dtfi WHERE date_trunc('month', i) IS DISTINCT FROM INTERVAL '1 month'
+----
+k
+2
+
+statement ok
+DROP TABLE dtfi

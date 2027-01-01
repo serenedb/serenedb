@@ -1,0 +1,168 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/formats/parquet/writer/struct.hpp"
+
+#include <stdint.h>
+
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "parquet_types.h"
+#include "server/formats/parquet/column_schema.hpp"
+#include "server/formats/parquet/column_writer.hpp"
+#include "server/formats/parquet/writer.hpp"
+
+namespace duckdb {
+
+using namespace duckdb_parquet;  // NOLINT
+
+class StructColumnWriterState : public ColumnWriterState {
+ public:
+  StructColumnWriterState(duckdb_parquet::RowGroup& row_group, idx_t col_idx)
+    : row_group(row_group), col_idx(col_idx) {}
+  ~StructColumnWriterState() override = default;
+
+  duckdb_parquet::RowGroup& row_group;
+  idx_t col_idx;
+  std::vector<std::unique_ptr<ColumnWriterState>> child_states;
+};
+
+std::unique_ptr<ColumnWriterState> StructColumnWriter::InitializeWriteState(
+  duckdb_parquet::RowGroup& row_group) {
+  auto result = std::make_unique<StructColumnWriterState>(
+    row_group, row_group.columns.size());
+
+  result->child_states.reserve(child_writers.size());
+  for (auto& child_writer : child_writers) {
+    result->child_states.push_back(
+      child_writer->InitializeWriteState(row_group));
+  }
+  return std::move(result);
+}
+
+bool StructColumnWriter::HasAnalyze() {
+  for (auto& child_writer : child_writers) {
+    if (child_writer->HasAnalyze()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void StructColumnWriter::Analyze(ColumnWriterState& state_p,
+                                 ColumnWriterState* parent, Vector& vector,
+                                 idx_t count) {
+  auto& state = downCast<StructColumnWriterState>(state_p);
+  auto& child_vectors = StructVector::GetEntries(vector);
+  for (idx_t child_idx = 0; child_idx < child_writers.size(); child_idx++) {
+    // Need to check again. It might be that just one child needs it but the
+    // rest not
+    if (child_writers[child_idx]->HasAnalyze()) {
+      child_writers[child_idx]->Analyze(*state.child_states[child_idx],
+                                        &state_p, child_vectors[child_idx],
+                                        count);
+    }
+  }
+}
+
+void StructColumnWriter::FinalizeAnalyze(ColumnWriterState& state_p) {
+  auto& state = downCast<StructColumnWriterState>(state_p);
+  for (idx_t child_idx = 0; child_idx < child_writers.size(); child_idx++) {
+    // Need to check again. It might be that just one child needs it but the
+    // rest not
+    if (child_writers[child_idx]->HasAnalyze()) {
+      child_writers[child_idx]->FinalizeAnalyze(*state.child_states[child_idx]);
+    }
+  }
+}
+
+void StructColumnWriter::Prepare(ColumnWriterState& state_p,
+                                 ColumnWriterState* parent, Vector& vector,
+                                 idx_t count,
+                                 bool vector_can_span_multiple_pages) {
+  auto& state = downCast<StructColumnWriterState>(state_p);
+
+  auto& validity = FlatVector::ValidityMutable(vector);
+  if (parent) {
+    // propagate empty entries from the parent
+    if (state.is_empty.size() < parent->is_empty.size()) {
+      state.is_empty.insert(state.is_empty.end(),
+                            parent->is_empty.begin() +
+                              NumericCast<std::vector<bool>::difference_type>(
+                                state.is_empty.size()),
+                            parent->is_empty.end());
+    }
+  }
+  HandleRepeatLevels(state_p, parent, count);
+  HandleDefineLevels(state_p, parent, validity, count, PARQUET_DEFINE_VALID,
+                     MaxDefine() - 1);
+  auto& child_vectors = StructVector::GetEntries(vector);
+  for (idx_t child_idx = 0; child_idx < child_writers.size(); child_idx++) {
+    child_writers[child_idx]->Prepare(*state.child_states[child_idx], &state_p,
+                                      child_vectors[child_idx], count,
+                                      vector_can_span_multiple_pages);
+  }
+}
+
+void StructColumnWriter::BeginWrite(ColumnWriterState& state_p) {
+  auto& state = downCast<StructColumnWriterState>(state_p);
+  for (idx_t child_idx = 0; child_idx < child_writers.size(); child_idx++) {
+    child_writers[child_idx]->BeginWrite(*state.child_states[child_idx]);
+  }
+}
+
+void StructColumnWriter::Write(ColumnWriterState& state_p, Vector& vector,
+                               idx_t count) {
+  auto& state = downCast<StructColumnWriterState>(state_p);
+  auto& child_vectors = StructVector::GetEntries(vector);
+  for (idx_t child_idx = 0; child_idx < child_writers.size(); child_idx++) {
+    child_writers[child_idx]->Write(*state.child_states[child_idx],
+                                    child_vectors[child_idx], count);
+  }
+}
+
+void StructColumnWriter::PrepareWrite(ColumnWriterState& state_p) {
+  auto& state = downCast<StructColumnWriterState>(state_p);
+  for (idx_t child_idx = 0; child_idx < child_writers.size(); child_idx++) {
+    child_writers[child_idx]->PrepareWrite(*state.child_states[child_idx]);
+  }
+}
+
+void StructColumnWriter::FinalizeWrite(ColumnWriterState& state_p) {
+  auto& state = downCast<StructColumnWriterState>(state_p);
+  auto num_values = state.definition_levels.size() - state.parent_null_count;
+  writer.FlushNestedColumnStats(SchemaIndex(), state.null_count, num_values);
+  for (idx_t child_idx = 0; child_idx < child_writers.size(); child_idx++) {
+    child_writers[child_idx]->FinalizeWrite(*state.child_states[child_idx]);
+  }
+}
+
+idx_t StructColumnWriter::FinalizeSchema(
+  std::vector<duckdb_parquet::SchemaElement>& schemas) {
+  AddSchemaElement(schemas);
+  idx_t unique_columns = 0;
+  for (auto& child_writer : child_writers) {
+    unique_columns += child_writer->FinalizeSchema(schemas);
+  }
+  return unique_columns;
+}
+
+}  // namespace duckdb

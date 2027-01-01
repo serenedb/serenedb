@@ -18,43 +18,39 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/router.hpp"
+#include "server/network/http/router.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
 #include <string>
 #include <string_view>
 #include <utility>
+
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
+#include "iresearch/utils/string/url.hpp"
 
 namespace sdb::network {
 namespace {
 
 std::string_view Decode(std::string_view raw, bool plus_is_space,
                         std::string& decoded) {
-  const size_t percent = raw.find('%');
-  const bool plus = plus_is_space && raw.contains('+');
-  if (percent == std::string_view::npos && !plus) {
+  if (!raw.contains('%') && !(plus_is_space && raw.contains('+'))) {
     return raw;
   }
-  std::string value{raw};
-  if (plus) {
-    absl::c_replace(value, '+', ' ');
-  }
-  if (percent != std::string_view::npos) {
-    value = ada::unicode::percent_decode(value, percent);
-  }
-  const size_t begin = decoded.size();
-  decoded.append(value);
+  std::string value;
+  irs::url::AppendDecoded(value, raw, plus_is_space);
+  const auto begin = decoded.size();
+  duckdb::RepairUtf8(value.data(), value.size(), "\uFFFD", decoded);
   return std::string_view{decoded}.substr(begin);
 }
 
 }  // namespace
 
-void HttpRouter::Add(HttpMethod method, std::string_view pattern,
+void HttpRouter::Add(irs::http::Method method, std::string_view pattern,
                      std::unique_ptr<HttpHandler> handler,
                      SessionScope session) {
   SDB_ASSERT(pattern.starts_with('/') &&
@@ -97,15 +93,12 @@ RouteTarget HttpRouter::Match(HttpRequest& request,
   if (cut != std::string_view::npos && target[cut] == '?') {
     auto raw = target.substr(cut + 1);
     raw = raw.substr(0, raw.find('#'));
-    for (const std::string_view pair :
-         absl::StrSplit(raw, '&', absl::SkipEmpty())) {
-      const size_t eq = pair.find('=');
-      scratch.query.push_back(
-        {.name = Decode(pair.substr(0, eq), true, scratch.decoded),
-         .value = eq == std::string_view::npos
-                    ? std::string_view{""}
-                    : Decode(pair.substr(eq + 1), true, scratch.decoded)});
-    }
+    irs::url::ForEachParameter(
+      raw, [&](std::string_view name, std::optional<std::string_view> value) {
+        scratch.query.push_back(
+          {.name = Decode(name, true, scratch.decoded),
+           .value = Decode(value.value_or(""), true, scratch.decoded)});
+      });
   }
   request.query = scratch.query;
   request.params = {};

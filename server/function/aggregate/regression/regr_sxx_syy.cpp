@@ -1,0 +1,73 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+// REGR_SXX(y, x)
+// Returns REGR_COUNT(y, x) * VAR_POP(x) for non-null pairs.
+// REGR_SYY(y, x)
+// Returns REGR_COUNT(y, x) * VAR_POP(y) for non-null pairs.
+
+#include "server/function/aggregate/algebraic/functions.hpp"
+#include "server/function/aggregate/regression/functions.hpp"
+#include "server/function/aggregate/regression/regr_count.hpp"
+
+namespace duckdb {
+namespace {
+
+struct RegrSState {
+  static constexpr const char* STATE_NAMES[] = {"count", "var_pop"};
+  using STATE_TYPE = StructStateType<uint64_t, StddevState>;
+
+  uint64_t count;
+  StddevState var_pop;
+};
+
+template<double PairMoments::* MEAN, double PairMoments::* SQUARES>
+struct RegrSOperation : public PairAggregate<RegrSOperation<MEAN, SQUARES>> {
+  static PairMoments Moments(const RegrSState& state) {
+    PairMoments moments{.count = state.count};
+    moments.*MEAN = state.var_pop.mean;
+    moments.*SQUARES = state.var_pop.dsquared;
+    return moments;
+  }
+
+  static void SetMoments(RegrSState& state, const PairMoments& moments) {
+    state = {moments.count, {moments.count, moments.*MEAN, moments.*SQUARES}};
+  }
+
+  template<typename T, typename STATE>
+  static void Finalize(STATE& state, T& target,
+                       AggregateFinalizeData& finalize_data) {
+    if (state.var_pop.count == 0) {
+      finalize_data.ReturnNull();
+      return;
+    }
+    RegrCountFunction::Finalize<T, uint64_t>(state.count, target,
+                                             finalize_data);
+    target *= state.var_pop.dsquared / state.var_pop.count;
+  }
+};
+
+using RegrSXXOperation =
+  RegrSOperation<&PairMoments::mean_x, &PairMoments::squares_x>;
+using RegrSYYOperation =
+  RegrSOperation<&PairMoments::mean_y, &PairMoments::squares_y>;
+
+}  // namespace
+
+AggregateFunction RegrSXXFun::GetFunction() {
+  return MakePairAggregate<RegrSState, RegrSXXOperation>();
+}
+
+AggregateFunction RegrSYYFun::GetFunction() {
+  return MakePairAggregate<RegrSState, RegrSYYOperation>();
+}
+
+}  // namespace duckdb

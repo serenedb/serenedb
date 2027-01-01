@@ -23,14 +23,15 @@
 #include <absl/algorithm/container.h>
 
 #include <functional>
-#include <iresearch/formats/hnsw/hnsw_bases.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/merge_writer.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/store/storage.hpp>
 #include <string>
 #include <utility>
+
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/index/merge/writer.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 namespace examples {
 
@@ -44,7 +45,7 @@ Segments::Segments(std::string_view root)
       [next = std::make_shared<std::atomic<irs::field_id>>(0)](irs::field_id) {
         return next->fetch_add(1, std::memory_order_relaxed);
       },
-      DEFAULT_ROW_GROUP_SIZE, irs::AnnFieldsByColumn{})},
+      duckdb::DEFAULT_ROW_GROUP_SIZE, irs::AnnFieldsByColumn{})},
     _ids{std::make_unique<std::atomic_uint64_t>(0)} {}
 
 irs::SegmentSession Segments::Session() const {
@@ -101,8 +102,8 @@ size_t Segments::Merge(const irs::CompactionPolicy& policy) {
   }
   irs::MergeWriter merger{_directory, {.field_options = _fields.get()}};
   merger.Reset(sources);
-  duckdb::Connection connection;
-  auto segment = merger.Flush(*connection.context, irs::NextSegmentId(*_ids));
+  duckdb::ClientContext context;
+  auto segment = merger.Flush(context, irs::NextSegmentId(*_ids));
   if (!segment) {
     return 0;
   }

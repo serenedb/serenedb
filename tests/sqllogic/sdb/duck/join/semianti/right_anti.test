@@ -55,7 +55,7 @@ CREATE TABLE other (a INTEGER, b INTEGER);
 ----
 
 statement ok
-INSERT INTO other VALUES (42, 1), (43, 1);
+INSERT INTO other VALUES (41, 1), (43, 1);
 
 # Still flip on intermediate table that is joined
 query

@@ -219,7 +219,7 @@ jobs:
   coverage:
     name: coverage dev (linux-amd64)
     needs: dev
-    if: ${{ !cancelled() && needs.dev.outputs.remote == 'true' }}
+    if: ${{ !cancelled() && needs.dev.outputs.runs != '' }}
     runs-on:
       - linux-amd64
       - test-s3
@@ -239,7 +239,8 @@ jobs:
           mask-aws-account-id: true
 
       - name: Remove the test output left on this runner
-        run: docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
+        run: |
+          [ ! -d out ] || docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
 
       - name: Checkout
         uses: actions/checkout@v7
@@ -253,7 +254,7 @@ jobs:
           git config --global --add safe.directory '*'
           git clean -ffdxq
           git submodule foreach --quiet --recursive 'git clean -ffdxq'
-          git fetch -q --no-tags --no-recurse-submodules --depth=1000 origin main "$(git rev-parse HEAD)"
+          git fetch -q --no-tags --no-recurse-submodules --depth=1000 ${{ startsWith(runner.name, 'aws-') && '--filter=blob:none' || '' }} origin main "$(git rev-parse HEAD)"
 
       - name: Coverage of the change
         env:
@@ -314,7 +315,7 @@ jobs:
           docker network ls --filter "$filter" --format '{{.Name}}' | xargs -r docker network rm || true
           docker volume ls --filter "$filter" --format '{{.Name}}' | xargs -r docker volume rm || true
           [ ! -d .git ] || find .git -name '*.lock' -type f -delete
-          docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
+          [ ! -d out ] || docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git config --global --add safe.directory '*'
       - name: Checkout
         uses: actions/checkout@v7

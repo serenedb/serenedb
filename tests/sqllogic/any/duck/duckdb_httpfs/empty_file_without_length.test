@@ -4,9 +4,10 @@ control substitution on
 # A server that sends no Content-Length ends a body by closing the connection.
 system async ok
 cd '$__TEST_DIR__' && python3 - <<'PY'
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from os import environ
 from pathlib import Path
+from socketserver import ThreadingTCPServer
 from time import monotonic
 files = {'/abc.txt': b'abc', '/empty.txt': b'', '/header.csv': b'a,b\n', '/two%20words.txt': b'words'}
 class Handler(BaseHTTPRequestHandler):
@@ -17,9 +18,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == 'GET' and data:
             self.wfile.write(data)
     do_HEAD = do_GET
-with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+with ThreadingTCPServer(('127.0.0.1', 0), Handler) as server:
     url = Path('fixture.url')
-    url.write_text(f'http://127.0.0.1:{server.server_port}')
+    url.write_text(f'http://127.0.0.1:{server.server_address[1]}')
     server.timeout = 0.1
     deadline = monotonic() + 30 * float(environ.get('SDB_SLOWDOWN', '1'))
     while url.exists() and monotonic() < deadline:

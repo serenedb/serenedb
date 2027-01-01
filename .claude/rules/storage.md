@@ -1,7 +1,11 @@
 ---
 paths:
   - "iresearch/formats/**"
-  - "iresearch/storage/**"
+  - "iresearch/index/**"
+  - "iresearch/utils/serializer/**"
+  - "server/storage/**"
+  - "server/catalog/**"
+  - "scripts/codegen/serialization/**"
 ---
 
 # Storage compatibility
@@ -20,9 +24,9 @@ Older releases refuse what they don't know, so most changes need no new version:
 - **New enum value, variant or codec:** appended.
 - **Never** reuse a field id or reorder struct members (positional serialization numbers them by position). A changed default, type or meaning is a new field or a new version.
 
-A new storage version only for a change older releases would misread instead of refusing, or to stop reading old data: add `sdb_vN` to `iresearch/storage/versions/version_map.json` and run `iresearch/storage/versions/generate.py`; to stop reading older data, also raise its `sdb_readable_from`. It gets its own PR and a line in the release notes, and a value is never reused.
+A new storage version only for a change older releases would misread instead of refusing, or to stop reading old data: add `sdb_vN` to `iresearch/utils/serializer/version_map.json`; to stop reading older data, also raise its `sdb_readable_from`. It gets its own PR and a line in the release notes, and a value is never reused.
 
 Test a format change the way a release meets old data: a fault point makes the writer produce the old shape, the test restarts and reads it back.
 
 - Search index files: an object's fields, in the segment file (`.seg`) and the metadata it holds, are numbered from 0 through named constants, and every field written is read.
-- Database files: checkpoint and log entries take their field ids from `iresearch/storage/serialization/*.json`; replay refuses an entry it can't read instead of dropping it, and drops only a torn tail.
+- Database files: checkpoint and log entries take their field ids from `scripts/codegen/serialization/`; replay refuses an entry it can't read instead of dropping it, and drops only a torn tail.

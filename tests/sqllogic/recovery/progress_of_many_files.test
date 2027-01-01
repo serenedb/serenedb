@@ -1,0 +1,118 @@
+# The progress of a scan counts the files that are expected, also while folders are still listed.
+
+control substitution on
+
+statement ok
+SET threads = 1;
+
+
+system ok
+for d in a b c; do mkdir -p $__TEST_DIR__/pomf/even/$d && (cd $__TEST_DIR__/pomf/even/$d && seq 520 | split -l 1 -a 3 --additional-suffix=.csv - f); done
+
+
+system ok
+for d in $(seq 100 759); do mkdir -p $__TEST_DIR__/pomf/deep/$d/x && echo $d > $__TEST_DIR__/pomf/deep/$d/x/f.csv; done
+
+
+system ok
+mkdir -p $__TEST_DIR__/pomf/first && cd $__TEST_DIR__/pomf/first && mkdir -p a/x && for d in $(seq 100 1098); do echo b$d/x; done | xargs mkdir -p && cd a/x && seq 30000 | split -l 50 -a 3 --additional-suffix=.csv - f
+
+
+# Each file is one row of read_text. Planning lists 500 files or more and expects at most as many again.
+
+query
+EXPLAIN (FORMAT compact) SELECT filename FROM read_text('${__TEST_DIR__}/pomf/even/*/*.csv');
+----
+QUERY PLAN
+READ_TEXT (est=1040) Function: READ_TEXT; Projections: filename
+
+
+query
+EXPLAIN (FORMAT compact) SELECT filename FROM read_text('${__TEST_DIR__}/pomf/deep/**/*.csv');
+----
+QUERY PLAN
+READ_TEXT (est=660) Function: READ_TEXT; Projections: filename
+
+
+query
+EXPLAIN (FORMAT compact) SELECT filename FROM read_text(['${__TEST_DIR__}/pomf/even/a/*.csv', '${__TEST_DIR__}/pomf/even/b/*.csv', '${__TEST_DIR__}/pomf/even/c/*.csv']);
+----
+QUERY PLAN
+READ_TEXT (est=1040) Function: READ_TEXT; Projections: filename
+
+
+query
+EXPLAIN (FORMAT compact) SELECT filename FROM read_text('${__TEST_DIR__}/pomf/first/**/*.csv');
+----
+QUERY PLAN
+READ_TEXT (est=1200) Function: READ_TEXT; Projections: filename
+
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_progress';
+
+
+query
+SELECT count(*) AS n FROM read_csv('${__TEST_DIR__}/pomf/even/*/*.csv', header = false);
+----
+n
+1560
+
+
+query
+SELECT count(*) AS n FROM read_csv('${__TEST_DIR__}/pomf/deep/**/*.csv', header = false);
+----
+n
+660
+
+
+query
+SELECT count(*) AS n FROM read_text(['${__TEST_DIR__}/pomf/even/a/*.csv', '${__TEST_DIR__}/pomf/even/b/*.csv', '${__TEST_DIR__}/pomf/even/c/*.csv']);
+----
+n
+1560
+
+
+query
+SELECT count(*) AS n FROM glob('${__TEST_DIR__}/pomf/even/*/*.csv');
+----
+n
+1560
+
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_progress_log';
+
+
+statement ok
+CALL enable_logging('ProgressVerification', storage = 'memory');
+
+
+# 999 empty folders behind the full one are listed while its files are read.
+
+query
+SELECT count(*) AS n FROM read_csv('${__TEST_DIR__}/pomf/first/*/x/*.csv', header = false);
+----
+n
+30000
+
+
+query
+SELECT count(*) AS n FROM read_csv('${__TEST_DIR__}/pomf/first/**/*.csv', header = false);
+----
+n
+30000
+
+
+query
+SELECT invariant, operator, detail FROM sdb_logs_parsed('ProgressVerification');
+----
+invariant	operator	detail
+
+
+statement ok
+CALL disable_logging();
+
+
+statement ok
+RESET GLOBAL sdb_faults;

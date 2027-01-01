@@ -357,7 +357,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id, BM25(docs_idx.tableoid) as score FROM docs_idx WHERE body @@ ts_phrase('fox') LIMIT 3;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=0) Limit: 3
+STREAMING_LIMIT (est=3) Limit: 3
   IRESEARCH_SCAN (est=7) Index: docs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
     Index Filter:
       Term {Field: body(string); Value: fox}
@@ -2510,11 +2510,11 @@ IRESEARCH_SCAN (est=1) Index: score_idx; Lookup: search; Projections: id
 
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM score_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(score_idx.tableoid) AS score FROM score_idx
 WHERE (body @@ 'fox' OR body @@ 'cat')::boost(2.0)::merge('max');
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: score_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
   Index Filter:
     Or {Merge: max; Boost: 2}
       Terms {Field: body(string); Values: 'cat', 'fox'}

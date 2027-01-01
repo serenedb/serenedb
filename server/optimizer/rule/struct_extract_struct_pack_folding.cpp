@@ -1,0 +1,45 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/optimizer/rule/struct_extract_struct_pack_folding.hpp"
+
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/function/scalar/struct/utils.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/function.hpp"
+
+namespace duckdb {
+
+std::unique_ptr<Expression> StructExtractStructPackFoldingRule::Apply(
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
+  auto& extract = downCast<BoundFunctionExpression>(bindings[0].get());
+  auto& packed = downCast<BoundFunctionExpression>(bindings[1].get());
+  auto& bind_info = extract.BindInfo();
+  if (!bind_info) {
+    return nullptr;
+  }
+  auto& extract_data = downCast<StructExtractBindData>(*bind_info);
+  auto& packed_children = packed.GetChildrenMutable();
+  if (extract_data.index >= packed_children.size()) {
+    return nullptr;
+  }
+  // struct_extract(struct_pack(e0, .., en), ki) is equivalent to ei
+  const auto& return_type = extract.GetReturnType();
+  return Expression::PreserveReturnType(
+    return_type,
+    BoundCastExpression::AddCastToType(
+      rewriter.context, std::move(packed_children[extract_data.index]),
+      return_type));
+}
+
+}  // namespace duckdb

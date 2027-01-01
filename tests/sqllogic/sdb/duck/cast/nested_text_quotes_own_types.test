@@ -1,0 +1,28 @@
+query
+SELECT [int4range(1, 3)]::VARCHAR AS range, [union_value(r := int4range(1, 3))]::VARCHAR AS range_in_union, ROW(union_value(s := 'a, b'), 'c')::VARCHAR AS union_in_row, ROW('a, b'::VARIANT, 5)::VARCHAR AS variant_in_row;
+----
+range	range_in_union	union_in_row	variant_in_row
+['[1,3)']	['[1,3)']	('a, b', c)	('a, b', 5)
+
+
+query
+SELECT ['\x5c61'::BYTEA]::VARCHAR AS bytes, ['\x5c61'::BYTEA]::VARCHAR::BYTEA[] = ['\x5c61'::BYTEA] AS reads_back;
+----
+bytes	reads_back
+['\\\\x5c61']	t
+
+
+query
+SELECT [union_value(v := 'a, b'::VARIANT)]::VARCHAR AS variant, len([union_value(v := 'a, b'::VARIANT)]::VARCHAR::UNION(v VARIANT)[]) AS elements, [union_value(u := union_value(t := 'c, d'))]::VARCHAR AS in_two_unions, {'k': union_value(v := 'x: 1'::VARIANT)}::VARCHAR AS field, [union_value(v := [1, 2]::VARIANT), union_value(v := NULL::VARIANT)]::VARCHAR AS as_is;
+----
+variant	elements	in_two_unions	field	as_is
+['a, b']	1	['c, d']	{'k': 'x: 1'}	[[1, 2], NULL]
+
+
+query
+SELECT [union_value(v := x)]::VARCHAR AS in_union, [x]::VARCHAR AS alone FROM (SELECT unnest(('[null, "a b", "a, b"]'::JSON::VARIANT)::VARIANT[]) AS x) t;
+----
+in_union	alone
+[NULL]	[NULL]
+[a b]	[a b]
+['a, b']	['a, b']

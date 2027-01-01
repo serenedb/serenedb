@@ -47,13 +47,10 @@ SELECT * FROM (select i, lag(i) over () from v1) t(i, lag) WHERE i <= lag
 ----
 i	lag
 
-mode skip https://github.com/serenedb/serenedb/issues/2105
-
 query
 SELECT * FROM (select i, lag(i) over () from integers) t(i, lag) WHERE i <= lag
 ----
-
-mode unskip
+i	lag
 
 query rowsort
 SELECT * FROM v1 LIMIT 5 OFFSET 99998
@@ -65,18 +62,15 @@ i
 99998
 99999
 
-mode skip https://github.com/serenedb/serenedb/issues/2105
-
 query rowsort
 SELECT * FROM integers LIMIT 5 OFFSET 99998
 ----
+i
 100000
 100001
 100002
 99998
 99999
-
-mode unskip
 
 # now do the same, but filter out half of the values
 query
@@ -100,13 +94,10 @@ SELECT * FROM (select i, lag(i) over () from v2) t(i, lag) WHERE i <= lag
 ----
 i	lag
 
-mode skip https://github.com/serenedb/serenedb/issues/2105
-
 query
 SELECT * FROM (select i, lag(i) over () from integers2) t(i, lag) WHERE i <= lag
 ----
-
-mode unskip
+i	lag
 
 query rowsort
 SELECT * FROM v2 LIMIT 5 OFFSET 99998
@@ -118,18 +109,15 @@ i
 200001
 200002
 
-mode skip https://github.com/serenedb/serenedb/issues/2105
-
 query rowsort
 SELECT * FROM integers2 LIMIT 5 OFFSET 99998
 ----
+i
 189998
 189999
 200000
 200001
 200002
-
-mode unskip
 
 # do it again, but this time only filter out SOME small batches
 query
@@ -154,18 +142,15 @@ i
 20003
 9999
 
-mode skip https://github.com/serenedb/serenedb/issues/2105
-
 query rowsort
 SELECT * FROM integers3 LIMIT 5 OFFSET 9999
 ----
+i
 20000
 20001
 20002
 20003
 9999
-
-mode unskip
 
 statement ok
 DROP VIEW v2

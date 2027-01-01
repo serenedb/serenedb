@@ -26,15 +26,16 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
-#include <iresearch/common/serializer/write_stream.hpp>
 #include <memory>
 #include <vector>
 
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
 
 namespace irs {
 
@@ -146,9 +147,7 @@ class BlockIndex {
   }
 
   uint64_t PosGroup(uint32_t k) const noexcept {
-    const auto* p = Landing(k) + _group_at;
-    return _wide_group ? absl::little_endian::Load64(p)
-                       : absl::little_endian::Load32(p);
+    return GroupAt(Landing(k) + _group_at);
   }
 
   uint32_t PosIndex(uint32_t k) const noexcept {
@@ -156,9 +155,7 @@ class BlockIndex {
   }
 
   uint64_t PayGroup(uint32_t k) const noexcept {
-    const auto* p = Landing(k) + _pay_at;
-    return _wide_group ? absl::little_endian::Load64(p)
-                       : absl::little_endian::Load32(p);
+    return GroupAt(Landing(k) + _pay_at);
   }
 
   BoundPair Bound(uint32_t k) const noexcept { return PairAt(_bound, k); }
@@ -190,6 +187,11 @@ class BlockIndex {
 
   const byte_type* Landing(uint32_t k) const noexcept {
     return _landing + size_t{_landing_bytes} * k;
+  }
+
+  uint64_t GroupAt(const byte_type* p) const noexcept {
+    return _wide_group ? absl::little_endian::Load64(p)
+                       : absl::little_endian::Load32(p);
   }
 
   BoundPair PairAt(const byte_type* base, uint32_t k) const noexcept {

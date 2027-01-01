@@ -24,10 +24,10 @@
 #include <array>
 #include <span>
 
-#include "iresearch/analysis/text/term_view.hpp"
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/index/inverter/columnar_flush.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/utils/string/term_view.hpp"
 
 namespace irs {
 

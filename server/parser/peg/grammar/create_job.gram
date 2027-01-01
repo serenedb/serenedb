@@ -1,0 +1,16 @@
+CreateJobStmt <- 'JOB' IfNotExists? QualifiedName JobSchedule JobSuspended? 'AS' JobBody
+
+JobBody <- JobScript / JobStatement
+JobScript <- StringLiteral
+JobStatement <- Statement
+
+JobSchedule <- JobEvery / JobAfter
+JobEvery <- 'EVERY' JobInterval JobOffset? JobRandomize? JobConcurrent?
+JobAfter <- 'AFTER' JobInterval JobRandomize?
+JobOffset <- 'OFFSET' JobInterval
+JobRandomize <- 'RANDOMIZE' 'FOR' JobInterval
+JobInterval <- IntervalLiteral / JobIntervalShort / ParensExpression
+JobIntervalShort <- JobIntervalUnit+
+JobIntervalUnit <- NumberLiteral Interval
+JobConcurrent <- 'CONCURRENT'
+JobSuspended <- 'SUSPENDED'

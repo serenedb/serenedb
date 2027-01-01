@@ -1,5 +1,10 @@
 control substitution on
 
+
+statement ok
+RESET GLOBAL fsync_mode;
+
+
 query
 SHOW ALL;
 ----
@@ -25,7 +30,6 @@ asof_loop_join_threshold	64	The maximum number of rows we need on the left side 
 async_threads	<slt:ignore>	The number of async tasks, such as I/O, a query runs at once. -1 = automatic, four times the number of CPU cores, at most 256; 0 runs the I/O on the threads that run the query.
 auto_fallback_to_full_download	on	Allows automatically falling back to full file downloads when possible.
 azure_account_name	(empty)	Azure account name, when set, the extension will attempt to automatically detect credentials
-azure_context_caching	on	Has no effect.
 azure_credential_chain	(empty)	Ordered list of Azure credential providers, in string format separated by ';'. E.g. 'cli;workload_identity;managed_identity;env'
 azure_endpoint	blob.core.windows.net	Override the azure endpoint for when the Azure credential providers are used.
 azure_http_proxy	(empty)	Proxy to use when login & performing request to azure. By default it will use the HTTP_PROXY environment variable if set.
@@ -53,6 +57,7 @@ client_encoding	UTF8	Sets the client's character set encoding.
 client_min_messages	notice	Sets the message levels that are sent to the client.
 compaction_floor_segment_bytes	2097152	Segments of a table or of an inverted index over a view below this size count as equal-sized for compaction candidate selection. Their WITH (compaction_floor_segment_bytes = ...) overrides it. Default 2097152 (2MB).
 compaction_interval	1000	Background compaction interval (ms) for newly created tables and inverted indexes over views. Their WITH (compaction_interval = ...) overrides it, ALTER TABLE / ALTER INDEX ... SET changes it later. 0 disables background compaction; VACUUM (COMPACT_*) still merges on demand. Default: 1000.
+compaction_max_merges	0	Limits how much background compaction of tables and of inverted indexes over views adds to a busy server: while this many merges run at once, in any database, background compaction checks no further table. Every merge counts, but only background compaction waits: merges that VACUUM runs, the rewrite of the segment with the most deletes, and writes and merges of a table's in-memory rows start at once. Rows a write or an index build puts on disk as segments of their own are not merges and do not count. 0 = no limit. Default 0. Server-global.
 compaction_max_segments	10	Maximum segments of a table or of an inverted index over a view merged by one background compaction. Their WITH (compaction_max_segments = ...) overrides it. Default 10.
 compaction_max_segments_bytes	5368709120	Byte budget of one background compaction of a table or of an inverted index over a view (the tier target size). Their WITH (compaction_max_segments_bytes = ...) overrides it. Default 5368709120 (5GB).
 compaction_threads	0	Caps the threads each background merge of a table or of an inverted index over a view runs on: background compaction and the writes of rows held in memory to disk, vector index builds included, and the snapshots of background checkpoints. More threads finish a merge sooner, fewer leave more CPU to queries. VACUUM runs on the threads of its session. 0 = half of threads, at least 1. At most 1024. Default 0. Server-global.
@@ -246,8 +251,10 @@ sdb_job_history_size	1024	Number of recent job runs, across all jobs, that sdb_j
 sdb_job_max_depth	16	Maximum number of job runs in one chain of EXECUTE JOB calls, where a job's body executes another job; a run that would go deeper fails. Default 16. Server-global.
 sdb_levenshtein_max_terms	50	The maximum number of dictionary terms a fuzzy predicate (`ts_levenshtein`) expands to per index segment. Terms closest to the query survive; the rest neither match nor contribute to scoring. Higher values improve recall on wide expansions at the cost of per-query work. 0 removes the cap, so every term within the edit distance matches. Default 50.
 sdb_lookup_join_source_hop	off	When true, a LOOKUP_JOIN over an inverted index that returns only source columns reads the row keys from the index in one LOOKUP_JOIN and the source columns in a second one. Default: false.
+sdb_maxsim_overfetch	10	How many index entries each query vector of a maxsim() search keeps, as a multiple of the LIMIT. Rows reached by no kept entry are not candidates, so a larger value raises recall at the cost of latency.
+sdb_merges_history_size	256	Number of recent merges, across all tables and inverted indexes over views, that sdb_merges_history returns; the oldest merge is dropped first. 0 keeps none. Default 256. Server-global.
 sdb_object_cache_size	0	Bytes all databases share for cached objects such as decoded columnstore dictionaries and idle tokenizers. The least recently used objects leave first. The default 0 uses an eighth of memory_limit, at least 256 MB. Only a superuser may change it.
-sdb_pattern_cache_size	0	Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and fused alternations over an inverted index) kept across queries, so a pattern is compiled once per server rather than once per query. The least recently used patterns are dropped first; a pattern in use by a running query stays alive until it finishes. 0, the default, keeps nothing: each query compiles its own patterns. Server-global.
+sdb_pattern_cache_size	0	Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and fused alternations over an inverted index) kept across queries, so a pattern is compiled once per server rather than once per query. The least recently used patterns are dropped first; a pattern in use by a running query stays alive until it finishes. 0, the default, keeps nothing: a pattern is compiled again once no running query uses it. Server-global.
 sdb_reindex_history_size	1024	Number of recent REINDEX passes, across all indexes, that sdb_reindex_runs() returns; the oldest pass is dropped first. 0 keeps none. Default 1024. Server-global.
 sdb_rendering	postgres	The text form of the values in query results sent as text: 'postgres' writes them as PostgreSQL does (arrays as {1,2}, booleans as t and f), 'duckdb' as DuckDB's casts to VARCHAR do ([1, 2], true and false). COPY takes its RENDERING option instead. Default 'postgres'.
 sdb_stack_trace_timeout	100	How long sdb_stack_trace() waits for each thread to report its stack, in milliseconds, from 1 to 10000; a thread that does not report in time is returned with no frames. Default: 100.
@@ -314,7 +321,6 @@ asof_loop_join_threshold	64	The maximum number of rows we need on the left side 
 async_threads	<slt:ignore>	The number of async tasks, such as I/O, a query runs at once. -1 = automatic, four times the number of CPU cores, at most 256; 0 runs the I/O on the threads that run the query.
 auto_fallback_to_full_download	on	Allows automatically falling back to full file downloads when possible.
 azure_account_name	(empty)	Azure account name, when set, the extension will attempt to automatically detect credentials
-azure_context_caching	on	Has no effect.
 azure_credential_chain	(empty)	Ordered list of Azure credential providers, in string format separated by ';'. E.g. 'cli;workload_identity;managed_identity;env'
 azure_endpoint	blob.core.windows.net	Override the azure endpoint for when the Azure credential providers are used.
 azure_http_proxy	(empty)	Proxy to use when login & performing request to azure. By default it will use the HTTP_PROXY environment variable if set.
@@ -342,6 +348,7 @@ client_encoding	UTF8	Sets the client's character set encoding.
 client_min_messages	notice	Sets the message levels that are sent to the client.
 compaction_floor_segment_bytes	2097152	Segments of a table or of an inverted index over a view below this size count as equal-sized for compaction candidate selection. Their WITH (compaction_floor_segment_bytes = ...) overrides it. Default 2097152 (2MB).
 compaction_interval	1000	Background compaction interval (ms) for newly created tables and inverted indexes over views. Their WITH (compaction_interval = ...) overrides it, ALTER TABLE / ALTER INDEX ... SET changes it later. 0 disables background compaction; VACUUM (COMPACT_*) still merges on demand. Default: 1000.
+compaction_max_merges	0	Limits how much background compaction of tables and of inverted indexes over views adds to a busy server: while this many merges run at once, in any database, background compaction checks no further table. Every merge counts, but only background compaction waits: merges that VACUUM runs, the rewrite of the segment with the most deletes, and writes and merges of a table's in-memory rows start at once. Rows a write or an index build puts on disk as segments of their own are not merges and do not count. 0 = no limit. Default 0. Server-global.
 compaction_max_segments	10	Maximum segments of a table or of an inverted index over a view merged by one background compaction. Their WITH (compaction_max_segments = ...) overrides it. Default 10.
 compaction_max_segments_bytes	5368709120	Byte budget of one background compaction of a table or of an inverted index over a view (the tier target size). Their WITH (compaction_max_segments_bytes = ...) overrides it. Default 5368709120 (5GB).
 compaction_threads	0	Caps the threads each background merge of a table or of an inverted index over a view runs on: background compaction and the writes of rows held in memory to disk, vector index builds included, and the snapshots of background checkpoints. More threads finish a merge sooner, fewer leave more CPU to queries. VACUUM runs on the threads of its session. 0 = half of threads, at least 1. At most 1024. Default 0. Server-global.
@@ -535,8 +542,10 @@ sdb_job_history_size	1024	Number of recent job runs, across all jobs, that sdb_j
 sdb_job_max_depth	16	Maximum number of job runs in one chain of EXECUTE JOB calls, where a job's body executes another job; a run that would go deeper fails. Default 16. Server-global.
 sdb_levenshtein_max_terms	50	The maximum number of dictionary terms a fuzzy predicate (`ts_levenshtein`) expands to per index segment. Terms closest to the query survive; the rest neither match nor contribute to scoring. Higher values improve recall on wide expansions at the cost of per-query work. 0 removes the cap, so every term within the edit distance matches. Default 50.
 sdb_lookup_join_source_hop	off	When true, a LOOKUP_JOIN over an inverted index that returns only source columns reads the row keys from the index in one LOOKUP_JOIN and the source columns in a second one. Default: false.
+sdb_maxsim_overfetch	10	How many index entries each query vector of a maxsim() search keeps, as a multiple of the LIMIT. Rows reached by no kept entry are not candidates, so a larger value raises recall at the cost of latency.
+sdb_merges_history_size	256	Number of recent merges, across all tables and inverted indexes over views, that sdb_merges_history returns; the oldest merge is dropped first. 0 keeps none. Default 256. Server-global.
 sdb_object_cache_size	0	Bytes all databases share for cached objects such as decoded columnstore dictionaries and idle tokenizers. The least recently used objects leave first. The default 0 uses an eighth of memory_limit, at least 256 MB. Only a superuser may change it.
-sdb_pattern_cache_size	0	Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and fused alternations over an inverted index) kept across queries, so a pattern is compiled once per server rather than once per query. The least recently used patterns are dropped first; a pattern in use by a running query stays alive until it finishes. 0, the default, keeps nothing: each query compiles its own patterns. Server-global.
+sdb_pattern_cache_size	0	Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and fused alternations over an inverted index) kept across queries, so a pattern is compiled once per server rather than once per query. The least recently used patterns are dropped first; a pattern in use by a running query stays alive until it finishes. 0, the default, keeps nothing: a pattern is compiled again once no running query uses it. Server-global.
 sdb_reindex_history_size	1024	Number of recent REINDEX passes, across all indexes, that sdb_reindex_runs() returns; the oldest pass is dropped first. 0 keeps none. Default 1024. Server-global.
 sdb_rendering	postgres	The text form of the values in query results sent as text: 'postgres' writes them as PostgreSQL does (arrays as {1,2}, booleans as t and f), 'duckdb' as DuckDB's casts to VARCHAR do ([1, 2], true and false). COPY takes its RENDERING option instead. Default 'postgres'.
 sdb_stack_trace_timeout	100	How long sdb_stack_trace() waits for each thread to report its stack, in milliseconds, from 1 to 10000; a thread that does not report in time is returned with no frames. Default: 100.

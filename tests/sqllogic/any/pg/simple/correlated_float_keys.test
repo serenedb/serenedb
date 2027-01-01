@@ -1,0 +1,76 @@
+# Subqueries correlated on floating-point columns: -0.0 equals 0.0, NaN equals NaN, and each row shows its own value.
+
+statement ok
+CREATE TABLE cfo(id INT, p FLOAT8);
+
+
+statement ok
+INSERT INTO cfo VALUES (1, '0'), (2, '-0'), (3, 'NaN'), (4, 1.5), (5, NULL), (6, 1.5), (7, 'Infinity');
+
+
+statement ok
+CREATE TABLE cfi(id INT, p FLOAT8, v INT);
+
+
+statement ok
+INSERT INTO cfi VALUES (1, '-0', 10), (2, '0', 20), (3, 'NaN', 30), (4, 1.5, 40), (5, NULL, 50), (6, 2.5, 60);
+
+
+query
+SELECT o.id, (SELECT max(i.v) FROM cfi i WHERE i.p = o.p) AS m, (SELECT count(*) FROM cfi i WHERE i.p = o.p) AS n FROM cfo o ORDER BY o.id;
+----
+id	m	n
+1	20	2
+2	20	2
+3	30	1
+4	40	1
+5	NULL	0
+6	40	1
+7	NULL	0
+
+
+query
+SELECT o.id, x.id AS inner_id, x.v FROM cfo o LEFT JOIN LATERAL (SELECT i.id, i.v FROM cfi i WHERE i.p = o.p) x ON true ORDER BY o.id, x.id;
+----
+id	inner_id	v
+1	1	10
+1	2	20
+2	1	10
+2	2	20
+3	3	30
+4	4	40
+5	NULL	NULL
+6	4	40
+7	NULL	NULL
+
+
+query
+SELECT o.id, o.p::TEXT AS outer_p, x.shown FROM cfo o, LATERAL (SELECT i.p::TEXT || ' ' || o.p::TEXT AS shown FROM cfi i WHERE i.p = o.p) x WHERE o.id > 2 ORDER BY o.id, x.shown;
+----
+id	outer_p	shown
+3	NaN	NaN NaN
+4	1.5	1.5 1.5
+6	1.5	1.5 1.5
+
+
+query
+SELECT o.id, (SELECT string_agg(o.p::TEXT || ' ' || i.p::TEXT, ', ' ORDER BY i.id) FROM cfi i WHERE i.p = o.p) AS pairs FROM cfo o WHERE o.id > 2 ORDER BY o.id;
+----
+id	pairs
+3	NaN NaN
+4	1.5 1.5
+5	NULL
+6	1.5 1.5
+7	NULL
+
+
+query
+SELECT o.id FROM cfo o WHERE EXISTS (SELECT 1 FROM cfi i WHERE i.p = o.p GROUP BY i.p HAVING count(*) > 1) ORDER BY o.id;
+----
+id
+1
+2
+
+
+statement ok
+DROP TABLE cfo, cfi;

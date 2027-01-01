@@ -1,0 +1,73 @@
+# With step dsdgen appends to the tables that exist, and refuses one whose columns aren't those of TPC-DS.
+
+control substitution on
+
+statement ok
+CREATE SCHEMA dex;
+
+foreach storage VIRTUAL STORED
+
+statement ok
+CREATE TABLE dex.income_band (ib_income_band_sk BIGINT, ib_lower_bound BIGINT, ib_upper_bound INTEGER GENERATED ALWAYS AS ((ib_lower_bound + 1)::INTEGER) ${storage});
+
+statement error
+CALL dsdgen(sf=0.01, schema='dex', step=0);
+----
+db error: ERROR: TPC-DS table "income_band" has an incompatible schema: column "ib_upper_bound" is a generated column
+
+
+statement ok
+DROP TABLE dex.income_band;
+
+endloop
+
+statement ok
+CREATE TABLE dex.income_band (ib_income_band_sk BIGINT, ib_lower_bound BIGINT);
+
+statement error
+CALL dsdgen(sf=0.01, schema='dex', step=0);
+----
+db error: ERROR: TPC-DS table "income_band" has an incompatible schema: expected 3 columns but found 2
+
+
+statement ok
+ALTER TABLE dex.income_band ADD COLUMN ib_upper_bound BIGINT;
+
+statement error
+CALL dsdgen(sf=0.01, schema='dex', step=0);
+----
+db error: ERROR: TPC-DS table "income_band" has an incompatible schema: column "ib_upper_bound" has type BIGINT but expected INTEGER
+
+
+statement ok
+DROP TABLE dex.income_band;
+
+statement ok
+CREATE TABLE dex.income_band (ib_income_band_sk BIGINT, ib_upper_bound BIGINT, ib_lower_bound INTEGER);
+
+statement error
+CALL dsdgen(sf=0.01, schema='dex', step=0);
+----
+db error: ERROR: TPC-DS table "income_band" has an incompatible schema: expected column "ib_lower_bound" at position 1 but found "ib_upper_bound"
+
+
+statement ok
+DROP TABLE dex.income_band;
+
+statement ok
+CREATE TABLE dex.income_band (ib_income_band_sk BIGINT, ib_lower_bound BIGINT, ib_upper_bound INTEGER);
+
+statement ok
+INSERT INTO dex.income_band VALUES (0, 0, 0);
+
+statement ok
+CALL dsdgen(sf=0.01, schema='dex', step=0);
+
+query
+SELECT count(*) AS rows, min(ib_income_band_sk) AS first, max(ib_income_band_sk) AS last FROM dex.income_band;
+----
+rows	first	last
+21	0	20
+
+statement ok
+DROP SCHEMA dex CASCADE;

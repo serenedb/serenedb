@@ -1,0 +1,80 @@
+control substitution on
+
+system ok
+mkdir -p $__TEST_DIR__/view_directory/notes $__TEST_DIR__/view_directory/records
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY view_directory_words AS split_text(case := 'lower') WITH (frequency, position);
+
+
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS body) TO '${__TEST_DIR__}/view_directory/records/a.json';
+
+
+statement ok
+CREATE VIEW view_directory_records AS SELECT id, body FROM read_json('${__TEST_DIR__}/view_directory/records');
+
+
+statement ok
+CREATE INDEX view_directory_records_i ON view_directory_records USING inverted(body view_directory_words);
+
+
+query
+SELECT id, body FROM view_directory_records_i WHERE body @@ 'fox';
+----
+id	body
+1	red fox
+
+
+statement ok
+COPY (SELECT 2 AS id, 'blue fox' AS body) TO '${__TEST_DIR__}/view_directory/records/b.json';
+
+
+statement error
+REINDEX INDEX view_directory_records_i;
+----
+db error: ERROR: view "view_directory_records" reads several files through "<slt:ignore>/view_directory/records", which is not a glob
+HINT: Name the files in the view with a glob, such as "<slt:ignore>/view_directory/records/*".
+
+
+query
+SELECT id, body FROM view_directory_records_i WHERE body @@ 'fox' ORDER BY id;
+----
+id	body
+1	red fox
+
+
+system ok
+(echo '# Install'; echo 'red fox') > $__TEST_DIR__/view_directory/notes/a.md
+
+
+system ok
+(echo '# Remove'; echo 'blue fox') > $__TEST_DIR__/view_directory/notes/b.md
+
+
+statement ok
+CREATE VIEW view_directory_notes AS SELECT title, content FROM read_markdown_sections('${__TEST_DIR__}/view_directory/notes');
+
+
+statement error
+CREATE INDEX view_directory_notes_i ON view_directory_notes USING inverted(title, content::VARCHAR view_directory_words);
+----
+db error: ERROR: view "view_directory_notes" reads several files through "<slt:ignore>/view_directory/notes", which is not a glob
+HINT: Name the files in the view with a glob, such as "<slt:ignore>/view_directory/notes/*".
+
+
+statement ok
+CREATE VIEW view_directory_glob AS SELECT title, content FROM read_markdown_sections('${__TEST_DIR__}/view_directory/notes/*');
+
+
+statement ok
+CREATE INDEX view_directory_glob_i ON view_directory_glob USING inverted(title, content::VARCHAR view_directory_words);
+
+
+query
+SELECT title, rtrim(content::VARCHAR, chr(10)) AS content FROM view_directory_glob_i WHERE content::VARCHAR @@ 'fox' ORDER BY title;
+----
+title	content
+Install	red fox
+Remove	blue fox

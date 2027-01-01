@@ -25,11 +25,12 @@
 #include <limits>
 #include <memory>
 
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/noncopyable.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/noncopyable.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 
@@ -150,7 +151,7 @@ struct ScoreOperatorOf : ScoreOperator {
 };
 
 struct DefaultScore final : public ScoreOperator {
-  score_t Score() const noexcept final;
+  score_t Score() const noexcept final { return 0; }
 
   void Score(score_t* res, scores_size_t n) const noexcept final;
   void ScoreSum(score_t* res, scores_size_t n) const noexcept final;

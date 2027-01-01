@@ -20,13 +20,9 @@
 
 #pragma once
 
-#include <algorithm>
-
-#include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/posting_batch.hpp"
-#include "iresearch/search/scorers/score_args.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/leaf/posting_batch.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::top {
 
@@ -42,15 +38,6 @@ class TermBlock : public irs::detail::PostingBatch<InputType, true> {
 
  public:
   static constexpr uint32_t kFill = doc_limits::kBlockSize;
-
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
-               const SegmentView& segment, const TermReader& field,
-               const irs::detail::ScoreArgs& args, IndexFeatures layout,
-               bool bounds) {
-    SDB_ASSERT(!IsInline(meta));
-    this->OpenList(meta, doc_in, layout, bounds);
-    this->MakeScore(segment, field, args);
-  }
 
   uint32_t Fill(doc_id_t* IRS_RESTRICT docs, score_t* IRS_RESTRICT scores) {
     const auto left = _left_in_list;

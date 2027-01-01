@@ -1,0 +1,444 @@
+control substitution on
+
+# Threads that split a segment by its row groups plan a condition over many
+# terms as one thread does: checking each candidate against every term's list
+# would make the split slower than no split at all. So does a scan in the order
+# of a column, which plans each row group for itself. The answers are the
+# table's, with one thread and with several, before and after deletions.
+
+statement ok
+CREATE TABLE isb_t (id INTEGER PRIMARY KEY, kind INTEGER, tag VARCHAR, other VARCHAR)
+  WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+CREATE INDEX isb_idx ON isb_t USING inverted (id, kind, tag, other);
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+INSERT INTO isb_t
+SELECT i, i % 2, 't' || (i % 1000), 'o' || (i % 700)
+FROM generate_series(1, 65536) g(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) isb_t;
+
+
+statement ok
+CREATE VIEW isb_forms AS
+SELECT DISTINCT unnest(regexp_extract_all(content, 'probe::Impl<[A-Za-z:]+>')) AS form
+FROM read_text('${__TEST_DIR__}/isb_profile.json');
+
+
+statement ok
+CREATE VIEW isb_expected AS
+SELECT
+  count(*) FILTER (tag ~ '^t[1-4]' OR other ~ '^o[1-3]') AS any_of_two,
+  sum(id) FILTER (tag ~ '^t[1-4]' OR other ~ '^o[1-3]') AS any_of_two_ids,
+  count(*) FILTER (tag ~ '^t[1-7]') AS one,
+  sum(id) FILTER (tag ~ '^t[1-7]') AS one_ids,
+  count(*) FILTER (tag !~ '^t[1-4]' AND other !~ '^o[1-3]') AS none_of_two,
+  sum(id) FILTER (tag !~ '^t[1-4]' AND other !~ '^o[1-3]') AS none_of_two_ids
+FROM isb_t
+WHERE kind = 1;
+
+
+statement ok
+CREATE VIEW isb_found AS
+SELECT *
+FROM (
+  SELECT count(*) AS any_of_two, sum(id) AS any_of_two_ids
+  FROM (
+    SELECT id, BM25(isb_idx.tableoid) AS score FROM isb_idx
+    WHERE (kind = 1)::score(NULL)
+      AND (tag @@ ts_regexp('t[1-4].*') OR other @@ ts_regexp('o[1-3].*'))::score(NULL)
+  ) t WHERE score = 0
+), (
+  SELECT count(*) AS one, sum(id) AS one_ids
+  FROM (
+    SELECT id, BM25(isb_idx.tableoid) AS score FROM isb_idx
+    WHERE (kind = 1)::score(NULL) AND (tag @@ ts_regexp('t[1-7].*'))::score(NULL)
+  ) t WHERE score = 0
+), (
+  SELECT count(*) AS none_of_two, sum(id) AS none_of_two_ids
+  FROM (
+    SELECT id, BM25(isb_idx.tableoid) AS score FROM isb_idx
+    WHERE (kind = 1)::score(NULL)
+      AND NOT (tag @@ ts_regexp('t[1-4].*') OR other @@ ts_regexp('o[1-3].*'))
+  ) t WHERE score = 0
+);
+
+
+statement ok
+CREATE VIEW isb_scored AS
+SELECT *
+FROM (
+  SELECT score AS one_score, count(*) AS one, sum(id) AS one_ids
+  FROM (
+    SELECT id, BM25(isb_idx.tableoid) AS score FROM isb_idx
+    WHERE (kind = 1)::score(NULL)
+      AND (tag @@ ts_regexp('t[1-7].*'))::score('constant(2)')
+  ) t GROUP BY score
+), (
+  SELECT sum(score) AS two_scores, count(*) AS two, sum(id) AS two_ids
+  FROM (
+    SELECT id, BM25(isb_idx.tableoid) AS score FROM isb_idx
+    WHERE (kind = 1)::score(NULL)
+      AND ((tag @@ ts_regexp('t[1-4].*'))::score('constant(2)')
+           OR (other @@ ts_regexp('o[1-3].*'))::score('constant(3)'))
+  ) t
+);
+
+
+statement ok
+CREATE VIEW isb_nested AS
+SELECT *
+FROM (
+  SELECT count(*) AS both_or, sum(id) AS both_or_ids
+  FROM (
+    SELECT id, BM25(isb_idx.tableoid) AS score FROM isb_idx
+    WHERE (kind = 1)::score(NULL)
+      AND ((tag @@ ts_regexp('t[1-4].*') AND other @@ ts_regexp('o[1-3].*')) OR tag @@ 't999')::score(NULL)
+  ) t WHERE score = 0
+), (
+  SELECT count(*) AS any_but_or, sum(id) AS any_but_or_ids
+  FROM (
+    SELECT id, BM25(isb_idx.tableoid) AS score FROM isb_idx
+    WHERE (kind = 1)::score(NULL)
+      AND (((tag @@ ts_regexp('t[1-4].*') OR other @@ ts_regexp('o[1-3].*')) AND NOT other @@ 'o35')
+           OR tag @@ 't999')::score(NULL)
+  ) t WHERE score = 0
+);
+
+
+statement ok
+CREATE VIEW isb_ordered AS
+SELECT *
+FROM (
+  SELECT count(*) AS one, sum(id) AS one_ids
+  FROM (
+    SELECT id, BM25(isb_idx.tableoid) AS score FROM isb_idx
+    WHERE (kind = 1)::score(NULL) AND (tag @@ ts_regexp('t[1-7].*'))::score(NULL)
+    ORDER BY id LIMIT 50000
+  ) t WHERE score = 0
+), (
+  SELECT count(*) AS first_of_two, sum(id) AS first_of_two_ids
+  FROM (
+    SELECT id, BM25(isb_idx.tableoid) AS score FROM isb_idx
+    WHERE (kind = 1)::score(NULL)
+      AND (tag @@ ts_regexp('t[1-4].*') OR other @@ ts_regexp('o[1-3].*'))::score(NULL)
+    ORDER BY id LIMIT 5
+  ) t WHERE score = 0
+);
+
+
+query
+SELECT * FROM isb_expected;
+----
+any_of_two	any_of_two_ids	one	one_ids	none_of_two	none_of_two_ids
+23218	761068786	25542	836236830	9550	312673038
+
+
+query
+SELECT count(*) AS first_of_two, sum(id) AS first_of_two_ids
+FROM (
+  SELECT id FROM isb_t
+  WHERE kind = 1 AND (tag ~ '^t[1-4]' OR other ~ '^o[1-3]')
+  ORDER BY id LIMIT 5
+);
+----
+first_of_two	first_of_two_ids
+5	43
+
+
+query
+SELECT * FROM isb_found;
+----
+any_of_two	any_of_two_ids	one	one_ids	none_of_two	none_of_two_ids
+23218	761068786	25542	836236830	9550	312673038
+
+
+query
+SELECT * FROM isb_scored;
+----
+one_score	one	one_ids	two_scores	two	two_ids
+2	25542	836236830	76398	23218	761068786
+
+
+query
+SELECT * FROM isb_nested;
+----
+both_or	both_or_ids	any_but_or	any_but_or_ids
+7197	235796539	23161	759240759
+
+
+query
+SELECT * FROM isb_ordered;
+----
+one	one_ids	first_of_two	first_of_two_ids
+25542	836236830	5	43
+
+
+statement ok
+SET sdb_index_profile_nodes = true;
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/isb_profile.json';
+
+
+statement ok
+SELECT * FROM isb_found, isb_scored;
+
+
+statement ok
+RESET enable_profiling;
+
+
+statement ok
+RESET profiling_output;
+
+
+query
+SELECT form FROM isb_forms ORDER BY form;
+----
+form
+probe::Impl<probe::BitsetDocs>
+probe::Impl<probe::BooleanWindow>
+probe::Impl<probe::ConstantScored>
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/isb_profile.json';
+
+
+statement ok
+SELECT * FROM isb_ordered;
+
+
+statement ok
+RESET enable_profiling;
+
+
+statement ok
+RESET profiling_output;
+
+
+query
+SELECT form FROM isb_forms ORDER BY form;
+----
+form
+probe::Impl<probe::BitsetDocs>
+
+
+statement ok
+SET threads = 8;
+
+
+query
+SELECT * FROM isb_found;
+----
+any_of_two	any_of_two_ids	one	one_ids	none_of_two	none_of_two_ids
+23218	761068786	25542	836236830	9550	312673038
+
+
+query
+SELECT * FROM isb_scored;
+----
+one_score	one	one_ids	two_scores	two	two_ids
+2	25542	836236830	76398	23218	761068786
+
+
+query
+SELECT * FROM isb_nested;
+----
+both_or	both_or_ids	any_but_or	any_but_or_ids
+7197	235796539	23161	759240759
+
+
+query
+SELECT * FROM isb_ordered;
+----
+one	one_ids	first_of_two	first_of_two_ids
+25542	836236830	5	43
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/isb_profile.json';
+
+
+statement ok
+SELECT * FROM isb_found, isb_scored;
+
+
+statement ok
+RESET enable_profiling;
+
+
+statement ok
+RESET profiling_output;
+
+
+query
+SELECT form FROM isb_forms ORDER BY form;
+----
+form
+probe::Impl<probe::BitsetDocs>
+probe::Impl<probe::BooleanSparse>
+probe::Impl<probe::ConstantScored>
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/isb_profile.json';
+
+
+statement ok
+SELECT * FROM isb_ordered;
+
+
+statement ok
+RESET enable_profiling;
+
+
+statement ok
+RESET profiling_output;
+
+
+query
+SELECT form FROM isb_forms ORDER BY form;
+----
+form
+probe::Impl<probe::BitsetDocs>
+
+
+statement ok
+RESET sdb_index_profile_nodes;
+
+
+# Deleted rows are excluded with the terms.
+statement ok
+DELETE FROM isb_t WHERE id % 97 = 0;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) isb_t;
+
+
+query
+SELECT * FROM isb_expected;
+----
+any_of_two	any_of_two_ids	one	one_ids	none_of_two	none_of_two_ids
+22978	753154750	25277	827551159	9452	309505406
+
+
+query
+SELECT * FROM isb_found;
+----
+any_of_two	any_of_two_ids	one	one_ids	none_of_two	none_of_two_ids
+22978	753154750	25277	827551159	9452	309505406
+
+
+query
+SELECT * FROM isb_scored;
+----
+one_score	one	one_ids	two_scores	two	two_ids
+2	25277	827551159	75606	22978	753154750
+
+
+query
+SELECT * FROM isb_nested;
+----
+both_or	both_or_ids	any_but_or	any_but_or_ids
+7121	233187433	22922	751370858
+
+
+query
+SELECT * FROM isb_ordered;
+----
+one	one_ids	first_of_two	first_of_two_ids
+25277	827551159	5	43
+
+
+statement ok
+SET threads = 1;
+
+
+query
+SELECT * FROM isb_found;
+----
+any_of_two	any_of_two_ids	one	one_ids	none_of_two	none_of_two_ids
+22978	753154750	25277	827551159	9452	309505406
+
+
+query
+SELECT * FROM isb_scored;
+----
+one_score	one	one_ids	two_scores	two	two_ids
+2	25277	827551159	75606	22978	753154750
+
+
+query
+SELECT * FROM isb_nested;
+----
+both_or	both_or_ids	any_but_or	any_but_or_ids
+7121	233187433	22922	751370858
+
+
+query
+SELECT * FROM isb_ordered;
+----
+one	one_ids	first_of_two	first_of_two_ids
+25277	827551159	5	43
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+DROP VIEW isb_ordered;
+
+
+statement ok
+DROP VIEW isb_nested;
+
+
+statement ok
+DROP VIEW isb_scored;
+
+
+statement ok
+DROP VIEW isb_found;
+
+
+statement ok
+DROP VIEW isb_expected;
+
+
+statement ok
+DROP VIEW isb_forms;
+
+
+statement ok
+DROP TABLE isb_t;

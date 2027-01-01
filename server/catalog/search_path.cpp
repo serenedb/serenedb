@@ -18,20 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/search_path.hpp"
+#include "server/catalog/search_path.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <iresearch/common/sql_identifier.hpp>
-#include <iresearch/parser/qualified_name.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <span>
 
-#include "pg/sql_utils.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "server/parser/sql_utils.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -39,7 +39,7 @@ namespace {
 PathEntry EntryOf(std::span<const duckdb::Identifier> parts) {
   PathEntry entry{.schema = std::string{parts.back()}};
   if (parts.size() == 2) {
-    entry.place = std::string{parts.front()};
+    entry.place = parts.front();
   } else if (entry.schema == kUserSchema) {
     entry.type = PathEntry::Type::User;
   } else if (entry.schema == kTemporarySchema) {

@@ -36,3 +36,19 @@ SELECT l_partkey, l_orderkey FROM read_single_parquet_file('${TEST_RESOURCES}/du
 ----
 155190	1
 67310	1
+
+# a prepared statement binds the file again at each execution, so it sees a rewritten file
+statement ok
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/rewritten.parquet'
+
+statement ok
+PREPARE read_rewritten AS SELECT * FROM read_single_parquet_file('${__TEST_DIR__}/rewritten.parquet')
+
+statement ok
+COPY (SELECT 2 AS b, 3 AS c) TO '${__TEST_DIR__}/rewritten.parquet'
+
+skipif duckdb
+query error
+EXECUTE read_rewritten
+----
+db error: ERROR: cached plan must not change result type

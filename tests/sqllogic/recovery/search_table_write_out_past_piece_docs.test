@@ -1,0 +1,101 @@
+# VACUUM (FLUSH_TABLE) writes out the in-memory rows of a table in segments of
+# at most as many rows as one piece holds: each write-out takes the pieces that
+# fit, the next one the rest. The background settle of an idle table writes
+# them out the same way. A transaction that writes more rows than that leaves
+# them in a segment of its own, not in a piece. The fault point lowers the limit
+# to 100 rows.
+
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE wpd (k INTEGER, v VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+SET GLOBAL sdb_faults = 'piece_100_docs_max';
+
+statement ok
+INSERT INTO wpd SELECT 1000 + n, 'small' FROM range(3) t(n);
+
+loop s 0 5
+
+statement ok
+INSERT INTO wpd SELECT ${s} * 40 + n, 'v' || ${s} FROM range(40) t(n);
+
+endloop
+
+statement ok
+INSERT INTO wpd SELECT 2000 + n, 'large' FROM range(150) t(n);
+
+query
+SELECT count(DISTINCT rowid >> 32) AS units FROM wpd;
+----
+units
+7
+
+statement ok
+VACUUM (FLUSH_TABLE) wpd;
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+query
+SELECT origin, cardinality(inputs) AS inputs, input_docs
+FROM sdb_merges_history
+WHERE relation_id = 'wpd'::regclass
+ORDER BY merge_id;
+----
+origin	inputs	input_docs
+write_out	3	83
+write_out	2	80
+write_out	1	40
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments, count(*) AS rows, sum(k) AS keys FROM wpd;
+----
+segments	rows	keys
+4	353	334078
+
+statement ok
+CREATE TABLE spd (k INTEGER, v VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+SET GLOBAL sdb_faults = 'piece_100_docs_max';
+
+statement ok
+INSERT INTO spd SELECT 1000 + n, 'small' FROM range(3) t(n);
+
+loop s 0 5
+
+statement ok
+INSERT INTO spd SELECT ${s} * 40 + n, 'v' || ${s} FROM range(40) t(n);
+
+endloop
+
+statement ok
+INSERT INTO spd SELECT 2000 + n, 'large' FROM range(150) t(n);
+
+statement ok
+ALTER TABLE spd SET (compaction_interval = 10);
+
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT origin, cardinality(inputs) AS inputs, input_docs
+FROM sdb_merges_history
+WHERE relation_id = 'spd'::regclass AND origin = 'write_out'
+ORDER BY merge_id;
+----
+origin	inputs	input_docs
+write_out	3	83
+write_out	2	80
+write_out	1	40
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+query
+SELECT count(*) AS rows, sum(k) AS keys FROM spd;
+----
+rows	keys
+353	334078

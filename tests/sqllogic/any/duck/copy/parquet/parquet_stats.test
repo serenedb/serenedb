@@ -62,11 +62,19 @@ select * from '${TEST_RESOURCES}/duckdb/data/parquet-testing/date_stats.parquet'
 2030-12-31	23:59:59+00	2030-12-31 23:59:59	2030-12-31 23:59:59	2030-12-31 23:59:59	2030-12-31 23:59:59
 
 # varchar/blob stats
+onlyif duckdb
 query rowsort
 select stats_min, stats_max, stats_min_value, stats_max_value from parquet_metadata('${TEST_RESOURCES}/duckdb/data/parquet-testing/varchar_stats.parquet');
 ----
 NULL	NULL	hello world	world hello
 NULL	NULL	hello\\x00world	world\\x00hello
+
+skipif duckdb
+query rowsort
+select stats_min, stats_max, stats_min_value, stats_max_value from parquet_metadata('${TEST_RESOURCES}/duckdb/data/parquet-testing/varchar_stats.parquet');
+----
+NULL	NULL	\\x68656c6c6f00776f726c64	\\x776f726c640068656c6c6f
+NULL	NULL	hello world	world hello
 
 # should be the same as computing min/max over these columns
 query
@@ -164,6 +172,7 @@ SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/int64_decimal
 9.00
 
 # data-types stats
+onlyif duckdb
 query rowsort
 SELECT stats_min, stats_max, stats_min_value, stats_max_value FROM parquet_metadata('${TEST_RESOURCES}/duckdb/data/parquet-testing/data-types.parquet')
 ----
@@ -178,6 +187,23 @@ SELECT stats_min, stats_max, stats_min_value, stats_max_value FROM parquet_metad
 4.80	4.80	4.80	4.80
 49	49	49	49
 50	50	50	50
+false	true	false	true
+
+skipif duckdb
+query rowsort
+SELECT stats_min, stats_max, stats_min_value, stats_max_value FROM parquet_metadata('${TEST_RESOURCES}/duckdb/data/parquet-testing/data-types.parquet')
+----
+-127	127	-127	127
+-2147483647	2147483647	-2147483647	2147483647
+-32767	32767	-32767	32767
+-4.6	4.6	-4.6	4.6
+-4.7	4.7	-4.7	4.7
+-9223372036854775807	9223372036854775807	-9223372036854775807	9223372036854775807
+2019-11-26 20:11:42.501	2019-11-26 20:11:42.501	2019-11-26 20:11:42.501	2019-11-26 20:11:42.501
+2020-01-10	2020-01-10	2020-01-10	2020-01-10
+4.80	4.80	4.80	4.80
+49	49	49	49
+\\x3530	\\x3530	\\x3530	\\x3530
 false	true	false	true
 
 query rowsort

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/response_writer.hpp"
+#include "server/network/http/response_writer.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/escaping.h>
@@ -26,76 +26,13 @@
 
 #include <array>
 #include <cstring>
-#include <iresearch/common/number_text.hpp>
-#include <iresearch/utils/assert.hpp>
 #include <string>
 #include <utility>
 
+#include "iresearch/types/text/number.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+
 namespace sdb::network::http {
-namespace {
-
-std::string_view StatusLine(HttpStatus status) noexcept {
-  switch (std::to_underlying(status)) {
-    case 100:
-      return "HTTP/1.1 100 Continue\r\n";
-    case 200:
-      return "HTTP/1.1 200 OK\r\n";
-    case 201:
-      return "HTTP/1.1 201 Created\r\n";
-    case 202:
-      return "HTTP/1.1 202 Accepted\r\n";
-    case 204:
-      return "HTTP/1.1 204 No Content\r\n";
-    case 301:
-      return "HTTP/1.1 301 Moved Permanently\r\n";
-    case 304:
-      return "HTTP/1.1 304 Not Modified\r\n";
-    case 400:
-      return "HTTP/1.1 400 Bad Request\r\n";
-    case 401:
-      return "HTTP/1.1 401 Unauthorized\r\n";
-    case 403:
-      return "HTTP/1.1 403 Forbidden\r\n";
-    case 404:
-      return "HTTP/1.1 404 Not Found\r\n";
-    case 405:
-      return "HTTP/1.1 405 Method Not Allowed\r\n";
-    case 406:
-      return "HTTP/1.1 406 Not Acceptable\r\n";
-    case 408:
-      return "HTTP/1.1 408 Request Timeout\r\n";
-    case 409:
-      return "HTTP/1.1 409 Conflict\r\n";
-    case 413:
-      return "HTTP/1.1 413 Content Too Large\r\n";
-    case 415:
-      return "HTTP/1.1 415 Unsupported Media Type\r\n";
-    case 417:
-      return "HTTP/1.1 417 Expectation Failed\r\n";
-    case 429:
-      return "HTTP/1.1 429 Too Many Requests\r\n";
-    case 431:
-      return "HTTP/1.1 431 Request Header Fields Too Large\r\n";
-    case 500:
-      return "HTTP/1.1 500 Internal Server Error\r\n";
-    case 501:
-      return "HTTP/1.1 501 Not Implemented\r\n";
-    case 503:
-      return "HTTP/1.1 503 Service Unavailable\r\n";
-    default:
-      return {};
-  }
-}
-
-}  // namespace
-
-void HttpResponseWriter::Json(HttpStatus status, std::string_view body) {
-  Fixed(status, kJsonContentType, body);
-}
-
-void HttpResponseWriter::Text(HttpStatus status, std::string_view body) {
-  Fixed(status, "text/plain", body);
-}
 
 void HttpResponseWriter::Error(HttpStatus status,
                                std::string_view error_label) {
@@ -214,13 +151,6 @@ void HttpResponseWriter::WriteHeadChunked(HttpStatus status,
   writer.Commit(false);
   _state = State::kChunkedBody;
 }
-
-void HttpResponseWriter::BeginChunk() {
-  SDB_ASSERT(!_encoder);
-  BeginRawChunk();
-}
-
-void HttpResponseWriter::EndChunk() { EndRawChunk(); }
 
 void HttpResponseWriter::Finish() {
   switch (_state) {

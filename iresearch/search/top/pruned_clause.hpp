@@ -24,10 +24,19 @@
 #include <utility>
 
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::top {
+
+template<typename Leaf>
+ScoreFunction ClauseScore(Leaf& leaf) {
+  if constexpr (requires { leaf.PrepareScore(); }) {
+    return leaf.PrepareScore();
+  } else {
+    return leaf.PrepareScore(ScoreMergeType::Sum, score_t{0});
+  }
+}
 
 struct PrunedClause {
   using ptr = std::unique_ptr<PrunedClause>;
@@ -59,13 +68,7 @@ class PrunedClauseImpl : public PrunedClause {
 
   void FetchScoreArgs(uint32_t slot) final { _leaf.FetchScoreArgs(slot); }
 
-  ScoreFunction PrepareScore() final {
-    if constexpr (requires { _leaf.PrepareScore(); }) {
-      return _leaf.PrepareScore();
-    } else {
-      return _leaf.PrepareScore(ScoreMergeType::Sum, score_t{0});
-    }
-  }
+  ScoreFunction PrepareScore() final { return ClauseScore(_leaf); }
 
   uint32_t TakeReads() final {
     if constexpr (requires { _leaf.TakeReads(); }) {

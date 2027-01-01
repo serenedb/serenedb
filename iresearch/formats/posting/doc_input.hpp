@@ -27,8 +27,8 @@
 
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 

@@ -19,12 +19,9 @@ SET preserve_insertion_order=true;
 statement ok
 CREATE TABLE t AS SELECT range i FROM range(100);
 
-# a table keeps no insertion order, also with preserve_insertion_order=true
-statement error
+# with preserve_insertion_order=true a table keeps its insertion order
+statement ok
 SELECT i FROM t OFFSET 5;
-----
-db error: ERROR: OFFSET is applied to a query whose row order is not guaranteed<slt:ignore>
-
 
 # LIMIT without OFFSET does not warn, even if the order is not guaranteed
 statement ok
@@ -49,7 +46,7 @@ statement ok
 SELECT i % 3, COUNT(*) FROM t GROUP BY 1 ORDER BY 1 OFFSET 1;
 
 statement ok
-SET preserve_insertion_order=false;
+SET SESSION preserve_insertion_order=false;
 
 # and without it
 statement error

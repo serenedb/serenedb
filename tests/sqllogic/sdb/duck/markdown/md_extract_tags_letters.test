@@ -1,0 +1,20 @@
+# A tag ends where its word ends, in any script.
+query
+SELECT md_extract_tags('#café and #été and #ok') AS tags;
+----
+tags
+{"(café,1)","(été,1)","(ok,1)"}
+
+
+query
+SELECT t.line_number, t.tag FROM (SELECT unnest(md_extract_tags(E'#проект/задача-1 #東京、#ok\n#हिन्दी #straße! #e\u0301t\u0301 #日本2024 #_été #\u0663 #2024 #éß…')) AS t) ORDER BY t.line_number, t.tag;
+----
+line_number	tag
+1	проект/задача-1
+1	東京
+2	_été
+2	ét́
+2	straße
+2	éß
+2	हिन्दी
+2	日本2024

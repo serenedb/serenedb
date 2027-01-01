@@ -537,6 +537,7 @@ sdb_ivf_sample_factor
 sdb_ivf_search_nprobe
 sdb_levenshtein_max_terms
 sdb_lookup_join_source_hop
+sdb_maxsim_overfetch
 sdb_rendering
 sdb_stack_trace_timeout
 search_backfill_group_bytes

@@ -44,6 +44,37 @@ x	y
 statement ok
 DROP TABLE tbl;
 
+# DOCS_TEST: insertion_order_of_a_table
+
+# DOCS_TEST_BODY
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE measurements AS
+    SELECT i AS id, sqrt(i) AS root
+    FROM range(1_000_000) t(i);
+
+query
+SELECT id
+FROM measurements
+LIMIT 3
+OFFSET 500_000;
+----
+id
+500000
+500001
+500002
+
+# DOCS_TEST_END
+
+statement ok
+DROP TABLE measurements;
+
+statement ok
+RESET SESSION preserve_insertion_order;
+
 # DOCS_TEST: float_aggregates
 
 # DOCS_TEST_RAW

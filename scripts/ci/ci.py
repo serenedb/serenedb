@@ -44,7 +44,7 @@ NOT_BUILD_INPUTS = (
 BUILD_INPUT_EXCEPTIONS = ("docs/*", "tests/sqllogic/sdb/pg/site_docs/*", "tests/sqllogic/recovery/site_docs/*")
 SQLLOGIC_TEST_DIR = "tests/sqllogic/"
 BUNDLE_PATHS = (
-    "bin/serenedb", "bin/serened", "bin/croaring-tests", "CMakeCache.txt",
+    "bin/serenedb", "bin/serened", "CMakeCache.txt",
     "bin/search-benchmark-game-build", "bin/search-benchmark-game-query",
 )
 BENCH_LATEST = "bench/main-latest.json"
@@ -274,7 +274,11 @@ def checkout_images():
     fixtures = ROOT / "tests" / "sqllogic" / "fixtures"
     return {image_name(), services.KEV_IMAGE,
             *(f"{FIXTURE_IMAGE_REPO}{d.parent.name}:{services.fixture_image_tag(d.parent.name)}"
-              for d in fixtures.glob("*/Dockerfile"))}
+              for d in fixtures.glob("*/Dockerfile") if d.parent.name != "kev")}
+
+
+def cmd_images(args):
+    print(*sorted(checkout_images() | set(services.PUBLIC_IMAGES)), sep="\n")
 
 
 def stale_images(rows, wanted, arch):
@@ -386,20 +390,10 @@ def cmd_shards(args):
     print(f"{total:.0f}s of work, biggest unit {biggest:.0f}s, {count} shard(s)", file=sys.stderr)
 
 
-def plan_runs(main, *extra, remote=False):
-    runs = [*main, *(r for shards in extra for r in shards)]
-    return {"inline": not remote and len(main) <= 1, "names": [r["name"] for r in runs],
-            "runs": {r["name"]: {k: v for k, v in r.items() if k != "name"} for r in runs}}
-
-
 def cmd_runs(args):
-    planned = plan_runs(*(json.loads(s) for s in args.shards), remote=args.remote)
-    if args.tsv:
-        Path(args.tsv).write_text("".join(
-            f"{name}\t{r['spec']}\t{r['plan']}\t{r['check']}\n" for name, r in planned["runs"].items()))
-    print(f"remote={str(not planned['inline']).lower()}")
-    print(f"shards={json.dumps(planned['names'])}")
-    print(f"runs={json.dumps(planned['runs'])}")
+    runs = {r.pop("name"): r for shards in args.shards for r in json.loads(shards)}
+    print(f"shards={json.dumps(list(runs))}")
+    print(f"runs={json.dumps(runs)}")
 
 
 def timing_key(config, arch):
@@ -726,6 +720,8 @@ def main(argv):
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("image", help="the build image, tagged with a hash of the files its Dockerfile reads")
     p.set_defaults(fn=cmd_image)
+    p = sub.add_parser("images", help="every image the jobs of this checkout use, one per line")
+    p.set_defaults(fn=cmd_images)
     p = sub.add_parser("digest", help="hash of everything a config's build reads")
     p.add_argument("--config", required=True)
     p.add_argument("--flags", default="")
@@ -786,12 +782,8 @@ def main(argv):
     p.add_argument("test_args", nargs=argparse.REMAINDER,
                    help="test.py selection arguments after --")
     p.set_defaults(fn=cmd_shards)
-    p = sub.add_parser("runs", help="join a build's shard lists (main first) into the runs of its "
-                                    "tests, and say whether the build job runs them itself")
+    p = sub.add_parser("runs", help="join a build's shard lists into the runs of its test jobs")
     p.add_argument("shards", nargs="+", help="shard lists `shards` printed")
-    p.add_argument("--tsv", default="", help="also write the runs here, one per line")
-    p.add_argument("--remote", action="store_true",
-                   help="test jobs run even a single shard: the build's machine runs no tests")
     p.set_defaults(fn=cmd_runs)
     p = sub.add_parser("timing", help="write the store's timing snapshot for a config as JSON")
     p.add_argument("--config", required=True)

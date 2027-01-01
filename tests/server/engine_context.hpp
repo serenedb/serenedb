@@ -20,10 +20,12 @@
 
 #pragma once
 
-#include <iresearch/main/client_context.hpp>
+#include "server/session/connection_context.hpp"
 
 namespace sdb::test {
 
-duckdb::ClientContext& EngineContext();
+ConnectionContext& EngineContext();
+
+void BeginStatement(ConnectionContext& context);
 
 }  // namespace sdb::test

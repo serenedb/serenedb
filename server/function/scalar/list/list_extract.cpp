@@ -1,0 +1,234 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include <utility>
+
+#include "iresearch/types/statistics/list.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/executor/binary.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/function/scalar/list/functions.hpp"
+#include "server/function/scalar/list/take_rows.hpp"
+#include "server/function/scalar/nested_functions.hpp"
+#include "server/function/scalar/string/string_common.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/function.hpp"
+
+namespace duckdb {
+
+static optional_idx TryGetVectorOffset(const list_entry_t& entry,
+                                       const int64_t offset) {
+  const auto place = static_cast<uint64_t>(offset);
+  return place < entry.length ? optional_idx{entry.offset + place}
+                              : optional_idx{};
+}
+
+static optional_idx TryGetChildOffset(const list_entry_t& list_entry,
+                                      const int64_t offset) {
+  // 1-based indexing
+  if (offset == 0) {
+    return optional_idx::Invalid();
+  }
+
+  const auto index_offset = (offset > 0) ? offset - 1 : offset;
+  if (index_offset < 0) {
+    const auto signed_list_length =
+      UnsafeNumericCast<int64_t>(list_entry.length);
+    if (signed_list_length + index_offset < 0) {
+      return optional_idx::Invalid();
+    }
+    return optional_idx(
+      list_entry.offset +
+      UnsafeNumericCast<idx_t>(signed_list_length + index_offset));
+  }
+
+  const auto unsigned_offset = UnsafeNumericCast<idx_t>(index_offset);
+
+  // Check that the offset is within the list
+  if (unsigned_offset >= list_entry.length) {
+    return optional_idx::Invalid();
+  }
+
+  return optional_idx(list_entry.offset + unsigned_offset);
+}
+
+static bool IsFirstOfSingleElementLists(const Vector& list,
+                                        const Vector& offsets,
+                                        const idx_t count,
+                                        const int64_t first) {
+  if (count == 0 || offsets.GetVectorType() != VectorType::CONSTANT_VECTOR ||
+      ConstantVector::IsNull(offsets) ||
+      ConstantVector::GetData<int64_t>(offsets)[0] != first ||
+      list.GetVectorType() != VectorType::FLAT_VECTOR ||
+      !FlatVector::Validity(list).CannotHaveNull() ||
+      ListVector::GetListSize(list) != count ||
+      ListVector::GetChild(list).GetVectorType() != VectorType::FLAT_VECTOR) {
+    return false;
+  }
+  auto entries = FlatVector::GetData<list_entry_t>(list);
+  bool single = true;
+  for (idx_t i = 0; i < count; i++) {
+    single &= entries[i].length == 1 && entries[i].offset == i;
+  }
+  return single;
+}
+
+template<bool FromZero>
+static void ExecuteListExtract(Vector& result, const Vector& list,
+                               const Vector& offsets) {
+  D_ASSERT(list.GetType().id() == LogicalTypeId::LIST);
+  const auto count = list.size();
+  if (IsFirstOfSingleElementLists(list, offsets, count, FromZero ? 0 : 1)) {
+    result.Reference(ListVector::GetChild(list));
+    return;
+  }
+
+  const auto list_entries = list.Values<list_entry_t>();
+  const auto offsets_entries = offsets.Values<int64_t>();
+  TakeRowsOrNull(
+    result, ListVector::GetChild(list), count, [&](idx_t row) -> optional_idx {
+      const auto entry = list_entries[row];
+      const auto offset = offsets_entries[row];
+      if (!entry.IsValid() || !offset.IsValid()) {
+        return optional_idx::Invalid();
+      }
+      return FromZero ? TryGetVectorOffset(entry.GetValue(), offset.GetValue())
+                      : TryGetChildOffset(entry.GetValue(), offset.GetValue());
+    });
+}
+
+static void ExecuteStringExtract(Vector& result, const Vector& input_vector,
+                                 const Vector& subscript_vector) {
+  BinaryExecutor::Execute<string_t, int64_t, string_t>(
+    input_vector, subscript_vector, result,
+    [&](string_t input_string, int64_t subscript) {
+      return SubstringUnicode(result, input_string, subscript, 1);
+    });
+  StringVector::AddHeapReference(result, input_vector);
+}
+
+static void ListExtractFunction(DataChunk& args, ExpressionState& state,
+                                Vector& result) {
+  D_ASSERT(args.ColumnCount() == 2);
+  const auto count = args.size();
+
+  const Vector& base = args.data[0];
+  const Vector& subscript = args.data[1];
+
+  switch (base.GetType().id()) {
+    case LogicalTypeId::LIST:
+      ExecuteListExtract<false>(result, base, subscript);
+      break;
+    case LogicalTypeId::VARCHAR:
+      ExecuteStringExtract(result, base, subscript);
+      break;
+    case LogicalTypeId::SQLNULL:
+      ConstantVector::SetNull(result, count_t(count));
+      break;
+    default:
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Specifier type not implemented"));
+  }
+}
+
+static void VectorExtractFunction(DataChunk& args, ExpressionState& state,
+                                  Vector& result) {
+  ExecuteListExtract<true>(result, args.data[0], args.data[1]);
+}
+
+static std::unique_ptr<FunctionData> ListExtractBind(
+  BindScalarFunctionInput& input) {
+  auto& context = input.GetClientContext();
+  auto& arguments = input.GetArguments();
+  auto& function = input.GetBoundFunction();
+  D_ASSERT(function.GetArguments().size() == 2);
+  if (const auto& type = arguments[0]->GetReturnType();
+      irs::pg::IsCatalogVector(type)) {
+    function.GetArguments()[0] = type;
+    function.SetFunctionCallback(VectorExtractFunction);
+    return nullptr;
+  }
+  arguments[0] =
+    BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));
+  return nullptr;
+}
+
+//! Extracting from a string throws if the index is outside of the range
+//! supported by substring - if the index is a constant within that range the
+//! extract cannot throw Extracting from a list returns NULL for indexes that
+//! are out of range instead
+static std::unique_ptr<FunctionData> StringExtractBind(
+  BindScalarFunctionInput& input) {
+  auto& bound_function = input.GetBoundFunction();
+  auto index = input.TryGetConstant(1);
+  if (!index) {
+    bound_function.SetFallible();
+    return nullptr;
+  }
+  std::string error;
+  auto index_value = index->DefaultTryCastAs(LogicalType::BIGINT, &error);
+  if (!index_value) {
+    // the index is a constant that cannot be converted to an integer at all -
+    // report that directly
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG(error));
+  }
+  if (index_value->IsNull() ||
+      !SubstringInSupportedRange(BigIntValue::Get(*index_value), 1)) {
+    bound_function.SetFallible();
+  }
+  return nullptr;
+}
+
+static std::unique_ptr<BaseStatistics> ListExtractStats(
+  ClientContext& context, FunctionStatisticsInput& input) {
+  auto& child_stats = input.child_stats;
+  auto& list_child_stats = ListStats::GetChildStats(child_stats[0]);
+  auto child_copy = list_child_stats.Copy();
+  // list_extract always pushes a NULL, since if the offset is out of range for
+  // a list it inserts a null
+  child_copy.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+  if (!child_stats[0].CanHaveNoNull() || !child_stats[1].CanHaveNoNull()) {
+    child_copy.Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
+  }
+  return child_copy.ToUnique();
+}
+
+ScalarFunctionSet ListExtractFun::GetFunctions() {
+  ScalarFunctionSet functions;
+  const auto element = LogicalType::TEMPLATE("T");
+  ScalarFunction list({}, element, ListExtractFunction, ListExtractBind,
+                      ListExtractStats);
+  list.GetSignature()
+    .AddParameter("list", LogicalType::LIST(element))
+    .AddParameter("index", LogicalType::BIGINT);
+  functions.AddFunction(std::move(list));
+  ScalarFunction string({}, LogicalType::VARCHAR, ListExtractFunction,
+                        StringExtractBind);
+  string.GetSignature()
+    .AddParameter("string", LogicalType::VARCHAR)
+    .AddParameter("index", LogicalType::BIGINT);
+  functions.AddFunction(std::move(string));
+  return functions;
+}
+
+ScalarFunctionSet ArrayExtractFun::GetFunctions() {
+  auto functions = ListExtractFun::GetFunctions();
+  functions.AddFunction(GetKeyExtractFunction());
+  functions.AddFunction(GetIndexExtractFunction());
+  return functions;
+}
+
+}  // namespace duckdb

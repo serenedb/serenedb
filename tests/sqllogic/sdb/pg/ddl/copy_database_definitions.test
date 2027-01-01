@@ -1,0 +1,216 @@
+control substitution on
+
+
+statement ok
+DROP ROLE IF EXISTS cdd_app;
+
+
+statement ok
+CREATE ROLE cdd_app;
+
+
+foreach session cdd_src cdd_dst third
+
+
+statement ok
+CREATE DATABASE cdd_src_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE cdd_dst_${__DATABASE__};
+
+
+statement ok
+USE cdd_src_${__DATABASE__};
+
+
+statement ok
+CREATE SEQUENCE s;
+
+
+statement ok
+CREATE FUNCTION f(x int) RETURNS int LANGUAGE sql AS 'SELECT x + 1';
+
+
+statement ok
+CREATE FUNCTION norm(x text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower(x)';
+
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok');
+
+
+statement ok
+CREATE TABLE t (id serial, v int);
+
+
+statement ok
+INSERT INTO t (v) VALUES (10), (20);
+
+
+statement ok
+CREATE VIEW numbers AS SELECT nextval('cdd_src_${__DATABASE__}.public.s') AS n;
+
+
+statement ok
+CREATE FUNCTION better(m mood) RETURNS cdd_src_${__DATABASE__}.public.mood LANGUAGE sql AS 'SELECT ''ok''::cdd_src_${__DATABASE__}.public.mood';
+
+
+statement ok
+CREATE DOMAIN positive AS int DEFAULT cdd_src_${__DATABASE__}.public.f(5) CHECK (f(VALUE) > 1);
+
+
+statement ok
+CREATE DOMAIN counted AS bigint DEFAULT nextval('s');
+
+
+statement ok
+CREATE DOMAIN bare AS positive;
+
+
+statement ok
+ALTER DOMAIN bare DROP DEFAULT;
+
+
+statement ok
+ALTER DOMAIN counted ADD CONSTRAINT small CHECK (f(VALUE::int) < 1000) NOT VALID;
+
+
+statement ok
+CREATE TABLE d (a int DEFAULT cdd_src_${__DATABASE__}.public.f(1), b text, c text GENERATED ALWAYS AS (cdd_src_${__DATABASE__}.public.norm(b)) STORED, e positive, k counted, o bare, CHECK (cdd_src_${__DATABASE__}.public.f(a) > 0));
+
+
+statement ok
+CREATE UNIQUE INDEX d_norm ON d (norm(b));
+
+
+statement ok
+CREATE INDEX d_part ON d (a) WHERE cdd_src_${__DATABASE__}.public.f(a) > 0;
+
+
+statement ok
+COMMENT ON INDEX d_norm IS 'one row per name';
+
+
+statement ok
+CREATE SCHEMA app AUTHORIZATION cdd_app;
+
+
+statement ok
+SET ROLE cdd_app;
+
+
+statement ok
+CREATE TABLE app.orders (id serial, v int);
+
+
+statement ok
+CREATE TYPE app.state AS ENUM ('new', 'paid');
+
+
+statement ok
+CREATE VIEW app.all_orders AS SELECT id FROM app.orders;
+
+
+statement ok
+RESET ROLE;
+
+
+skipif session=third
+statement ok
+USE ${session}_${__DATABASE__};
+
+
+onlyif session=third
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE cdd_src_${__DATABASE__} TO cdd_dst_${__DATABASE__};
+
+
+statement ok
+USE cdd_dst_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE cdd_src_${__DATABASE__};
+
+
+query
+SELECT c.relname, r.rolname FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.relnamespace = 'app'::regnamespace ORDER BY c.relname;
+----
+relname	rolname
+all_orders	cdd_app
+orders	cdd_app
+orders_id_seq	cdd_app
+
+
+query
+SELECT t.typname, r.rolname FROM pg_type t JOIN pg_roles r ON r.oid = t.typowner WHERE t.typname = 'state';
+----
+typname	rolname
+state	cdd_app
+
+
+query
+SELECT n FROM numbers;
+----
+n
+1
+
+
+query
+SELECT split_part(pg_get_functiondef(oid), E'\n', 1) AS head, trim(split_part(pg_get_functiondef(oid), E'\n', 2)) AS result FROM pg_proc WHERE proname = 'better';
+----
+head	result
+CREATE OR REPLACE FUNCTION public.better(m mood)	RETURNS mood
+
+
+statement count 1
+INSERT INTO d (b) VALUES ('Ann');
+
+
+query
+SELECT a, b, c, e, k, o FROM d;
+----
+a	b	c	e	k	o
+2	Ann	ann	6	2	NULL
+
+
+statement error d_norm
+INSERT INTO d (b) VALUES ('ANN');
+
+
+query
+SELECT obj_description('d_norm'::regclass) AS comment;
+----
+comment
+one row per name
+
+
+query
+SELECT conname, convalidated FROM pg_constraint WHERE conname = 'small';
+----
+conname	convalidated
+small	f
+
+
+statement error constraint "small"
+INSERT INTO d (b, k) VALUES ('Bob', 5000);
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE cdd_dst_${__DATABASE__};
+
+
+endloop
+
+
+statement ok
+DROP ROLE cdd_app;

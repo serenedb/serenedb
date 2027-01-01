@@ -1,0 +1,1339 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/function/scalar/math/pg_math.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/numeric/int128.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <numbers>
+#include <optional>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/operator/greatest_common_divisor.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/executor/generic.hpp"
+#include "iresearch/vector/executor/ternary.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/vector/writer.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/binder.hpp"
+#include "server/function/builtin/loader.hpp"
+#include "server/function/scalar/date/date_bucket_rewrite.hpp"
+#include "server/function/scalar/date/date_part_reader.hpp"
+#include "server/function/scalar/random/random_state.hpp"
+#include "server/function/scalar/timestamptz/date_func.hpp"
+#include "server/function/scalar_function.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression_binder.hpp"
+
+namespace sdb::connector {
+namespace {
+
+constexpr uint8_t kNumericWidth = 18;
+constexpr uint8_t kNumericScale = 3;
+
+void ErfFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                 duckdb::Vector& result) {
+  duckdb::UnaryExecutor::Execute<double, double>(
+    args.data[0], result, args.size(),
+    [](double x) -> double { return std::erf(x); });
+}
+
+void ErfcFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                  duckdb::Vector& result) {
+  duckdb::UnaryExecutor::Execute<double, double>(
+    args.data[0], result, args.size(),
+    [](double x) -> double { return std::erfc(x); });
+}
+
+void DroundFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                    duckdb::Vector& result) {
+  duckdb::UnaryExecutor::Execute<double, double>(
+    args.data[0], result, args.size(),
+    [](double x) -> double { return std::rint(x); });
+}
+
+double NextNormal(duckdb::RandomEngine& random, double mean, double stddev) {
+  const double u1 = 1.0 - random.NextRandom();
+  const double u2 = random.NextRandom();
+  return stddev * std::sqrt(-2.0 * std::log(u1)) *
+           std::sin(2.0 * std::numbers::pi * u2) +
+         mean;
+}
+
+void RandomNormalFunction(duckdb::DataChunk& args,
+                          duckdb::ExpressionState& state,
+                          duckdb::Vector& result) {
+  auto& random = irs::utils::downCast<RandomState>(
+                   *duckdb::ExecuteFunctionState::GetFunctionState(state))
+                   .random;
+  const auto count = args.size();
+  std::array<duckdb::UnifiedVectorFormat, 2> params;
+  for (duckdb::idx_t p = 0; p < args.ColumnCount(); ++p) {
+    args.data[p].ToUnifiedFormat(params[p]);
+  }
+  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+  auto out = duckdb::FlatVector::Writer<double>(result, count);
+  for (duckdb::idx_t i = 0; i < count; ++i) {
+    std::array<double, 2> value{0.0, 1.0};
+    bool valid = true;
+    for (duckdb::idx_t p = 0; p < args.ColumnCount(); ++p) {
+      const auto idx = params[p].sel->get_index(i);
+      if (!params[p].validity.RowIsValid(idx)) {
+        valid = false;
+        break;
+      }
+      value[p] = duckdb::UnifiedVectorFormat::GetData<double>(params[p])[idx];
+    }
+    if (valid) {
+      out.WriteValue(NextNormal(random, value[0], value[1]));
+    } else {
+      out.WriteNull();
+    }
+  }
+}
+
+std::unique_ptr<duckdb::FunctionData> BindDivInt(
+  duckdb::BindScalarFunctionInput& input) {
+  const auto divisor = input.TryGetConstant(1);
+  if (!divisor ||
+      (!divisor->IsNull() && (divisor->GetValue<int64_t>() == 0 ||
+                              divisor->GetValue<int64_t>() == -1))) {
+    input.GetBoundFunction().SetFallible();
+  }
+  return nullptr;
+}
+
+// div(y, x) -> bigint -- PG-compatible, ported from Velox PgDiv
+void DivIntFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                    duckdb::Vector& result) {
+  duckdb::BinaryExecutor::Execute<int64_t, int64_t, int64_t>(
+    args.data[0], args.data[1], result, args.size(),
+    [](int64_t y, int64_t x) -> int64_t {
+      if (x == 0) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
+                        ERR_MSG("division by zero"));
+      }
+      if (y == std::numeric_limits<int64_t>::min() && x == -1) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("bigint out of range"));
+      }
+      return y / x;
+    });
+}
+
+void DivDoubleFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                       duckdb::Vector& result) {
+  duckdb::BinaryExecutor::Execute<double, double, int64_t>(
+    args.data[0], args.data[1], result, args.size(),
+    [](double y, double x) -> int64_t {
+      if (x == 0.0) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
+                        ERR_MSG("division by zero"));
+      }
+      double truncated = std::trunc(y / x);
+      if (!(truncated >= -0x1p63 && truncated < 0x1p63)) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("bigint out of range"));
+      }
+      return static_cast<int64_t>(truncated);
+    });
+}
+
+duckdb::hugeint_t DecimalLcm(duckdb::hugeint_t a, duckdb::hugeint_t b) {
+  if (a == 0 || b == 0) {
+    return 0;
+  }
+  duckdb::hugeint_t lcm;
+  if (!duckdb::Hugeint::TryMultiply(
+        duckdb::Hugeint::Abs(a) / duckdb::GreatestCommonDivisor(a, b),
+        duckdb::Hugeint::Abs(b), lcm) ||
+      lcm >= duckdb::kPowersOfTen<
+               duckdb::hugeint_t>[duckdb::Decimal::MAX_WIDTH_DECIMAL]) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("numeric field overflow"));
+  }
+  return lcm;
+}
+
+template<auto Apply>
+void DecimalGcdFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                        duckdb::Vector& result) {
+  duckdb::BinaryExecutor::Execute<duckdb::hugeint_t, duckdb::hugeint_t,
+                                  duckdb::hugeint_t>(
+    args.data[0], args.data[1], result, args.size(),
+    [](duckdb::hugeint_t a, duckdb::hugeint_t b) { return Apply(a, b); });
+}
+
+[[noreturn]] void ThrowInputOutOfRange() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("input is out of range"));
+}
+
+constexpr double kRadiansPerDegree = std::numbers::pi / 180;
+constexpr double kDegreesPerRadian = 180 / std::numbers::pi;
+
+struct FoldedAngle {
+  double angle;
+  double periods;
+};
+
+template<int Period>
+FoldedAngle FoldAngle(double x) {
+  const auto periods = std::rint(x * (1.0 / Period));
+  const auto angle = std::fma(periods, -Period, x);
+  if (std::abs(angle) <= Period / 2) [[likely]] {
+    return {.angle = angle, .periods = periods};
+  }
+  if (std::isnan(x)) {
+    return {.angle = x, .periods = 0};
+  }
+  if (std::isinf(x)) {
+    ThrowInputOutOfRange();
+  }
+  const auto turn = std::remainder(x, 360);
+  return {.angle = std::remainder(turn, Period),
+          .periods = std::rint(turn / Period)};
+}
+
+double SineOf(double angle) {
+  return std::abs(angle) == 30 ? std::copysign(0.5, angle)
+                               : std::sin(angle * kRadiansPerDegree);
+}
+
+double SinDegrees(double x) {
+  const auto [angle, half_turns] = FoldAngle<180>(x);
+  if (angle == 0) [[unlikely]] {
+    return std::copysign(0.0, x);
+  }
+  const auto sine = SineOf(angle);
+  const bool is_turned = static_cast<int64_t>(half_turns) & 1;
+  return is_turned ? -sine : sine;
+}
+
+double CosDegrees(double x) {
+  return SineOf(90 - std::abs(FoldAngle<360>(x).angle));
+}
+
+double InfiniteCotangent(double x) {
+  const auto turned = std::fmod(x, 360);
+  return std::copysign(std::numeric_limits<double>::infinity(),
+                       turned * (90 - std::abs(turned)));
+}
+
+template<bool Cotangent>
+double TangentDegrees(double x) {
+  const auto angle = FoldAngle<180>(x).angle;
+  const auto size = std::abs(angle);
+  if (Cotangent && size == 0) [[unlikely]] {
+    return InfiniteCotangent(x);
+  }
+  const auto tangent =
+    size == 45 ? 1 : std::tan(std::min(size, 90 - size) * kRadiansPerDegree);
+  const auto inverse = 1 / tangent;
+  const bool is_result = (size <= 45) != Cotangent;
+  const auto value = std::copysign(is_result ? tangent : inverse, angle);
+  return Cotangent ? value + 0.0 : value;
+}
+
+double AsinDegrees(double x) {
+  const auto size = std::abs(x);
+  if (size > 1) [[unlikely]] {
+    ThrowInputOutOfRange();
+  }
+  return size == 0.5 ? std::copysign(30, x) : std::asin(x) * kDegreesPerRadian;
+}
+
+double AcosDegrees(double x) {
+  return x > 0.5 && x <= 1 ? std::acos(x) * kDegreesPerRadian
+                           : 90 - AsinDegrees(x);
+}
+
+double AtanDegrees(double x) { return std::atan(x) * kDegreesPerRadian; }
+
+double Atan2Degrees(double y, double x) {
+  return std::atan2(y, x) * kDegreesPerRadian;
+}
+
+template<double (*F)(double)>
+void DegreesFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                     duckdb::Vector& result) {
+  duckdb::UnaryExecutor::Execute<double, double>(
+    args.data[0], result, args.size(), [](double x) { return F(x); });
+}
+
+void Atan2DegreesFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                          duckdb::Vector& result) {
+  duckdb::BinaryExecutor::Execute<double, double, double>(
+    args.data[0], args.data[1], result, args.size(),
+    [](double y, double x) { return Atan2Degrees(y, x); });
+}
+
+bool TryStrideMicros(duckdb::interval_t stride, int64_t& micros) {
+  return duckdb::TryMultiplyOperator::Operation(
+           static_cast<int64_t>(stride.days), duckdb::Interval::MICROS_PER_DAY,
+           micros) &&
+         duckdb::TryAddOperator::Operation(micros, stride.micros, micros);
+}
+
+template<int64_t kSign>
+void ShiftByZoneFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                         duckdb::Vector& result) {
+  duckdb::BinaryExecutor::Execute<duckdb::interval_t, duckdb::timestamp_t,
+                                  duckdb::timestamp_t>(
+    args.data[0], args.data[1], result, args.size(),
+    [](duckdb::interval_t zone,
+       duckdb::timestamp_t moment) -> duckdb::timestamp_t {
+      if (!moment.IsFinite()) {
+        return moment;
+      }
+      if (zone.months != 0 || zone.days != 0) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("interval time zone \"", duckdb::Interval::ToString(zone),
+                  "\" must not include months or days"));
+      }
+      const auto seconds = zone.micros / duckdb::Interval::MICROS_PER_SEC;
+      duckdb::timestamp_t shifted;
+      if (!duckdb::TryAddOperator::Operation(
+            moment.value, kSign * seconds * duckdb::Interval::MICROS_PER_SEC,
+            shifted.value) ||
+          !shifted.IsFinite()) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("timestamp out of range"));
+      }
+      return shifted;
+    });
+}
+
+std::unique_ptr<duckdb::FunctionData> BindDateBin(
+  duckdb::BindScalarFunctionInput& input) {
+  const auto stride = input.TryGetConstant(0);
+  const auto origin = input.TryGetConstant(2);
+  const auto valid_stride = [&] {
+    if (stride->IsNull()) {
+      return true;
+    }
+    const auto value = stride->GetValue<duckdb::interval_t>();
+    int64_t micros = 0;
+    return value.months == 0 && TryStrideMicros(value, micros) && micros > 0;
+  };
+  const auto valid_origin = [&] {
+    return origin->IsNull() ||
+           duckdb::Value::IsFinite(origin->GetValue<duckdb::timestamp_t>());
+  };
+  if (!stride || !origin || !valid_stride() || !valid_origin()) {
+    input.GetBoundFunction().SetFallible();
+  }
+  return nullptr;
+}
+
+// date_bin(stride, source, origin) -> timestamp
+void DateBinFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                     duckdb::Vector& result) {
+  duckdb::TernaryExecutor::Execute<duckdb::interval_t, duckdb::timestamp_t,
+                                   duckdb::timestamp_t, duckdb::timestamp_t>(
+    args.data[0], args.data[1], args.data[2], result,
+    [](duckdb::interval_t stride, duckdb::timestamp_t source,
+       duckdb::timestamp_t origin) -> duckdb::timestamp_t {
+      if (!source.IsFinite()) {
+        return source;
+      }
+      if (!origin.IsFinite()) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("origin out of range"));
+      }
+      if (stride.months != 0) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("timestamps cannot be binned into intervals "
+                                "containing months or years"));
+      }
+      int64_t stride_us = 0;
+      if (!TryStrideMicros(stride, stride_us)) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("interval out of range"));
+      }
+      if (stride_us <= 0) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("stride must be greater than zero"));
+      }
+      int64_t diff = 0;
+      if (!duckdb::TrySubtractOperator::Operation(source.value, origin.value,
+                                                  diff)) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("interval out of range"));
+      }
+      const auto modulo = diff % stride_us;
+      duckdb::timestamp_t bin{origin.value + (diff - modulo)};
+      if (modulo < 0 && (!duckdb::TrySubtractOperator::Operation(
+                           bin.value, stride_us, bin.value) ||
+                         bin <= duckdb::timestamp_t::ninfinity())) {
+        duckdb::Timestamp::ThrowOutOfRange();
+      }
+      return bin;
+    });
+}
+
+constexpr int32_t kDaysPerMonth = 30;
+
+int32_t AddIntervalField(int32_t field, int64_t delta) {
+  const auto sum = static_cast<int64_t>(field) + delta;
+  if (sum < std::numeric_limits<int32_t>::min() ||
+      sum > std::numeric_limits<int32_t>::max()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("interval out of range"));
+  }
+  return static_cast<int32_t>(sum);
+}
+
+void MonthsFromDays(duckdb::interval_t& span) {
+  const auto months = span.days / kDaysPerMonth;
+  span.days -= months * kDaysPerMonth;
+  span.months = AddIntervalField(span.months, months);
+}
+
+void DaysFromMicros(duckdb::interval_t& span) {
+  const auto days = span.micros / duckdb::Interval::MICROS_PER_DAY;
+  span.micros -= days * duckdb::Interval::MICROS_PER_DAY;
+  span.days = AddIntervalField(span.days, days);
+}
+
+void AlignDaysToMicros(duckdb::interval_t& span) {
+  if (span.days > 0 && span.micros < 0) {
+    span.micros += duckdb::Interval::MICROS_PER_DAY;
+    --span.days;
+  } else if (span.days < 0 && span.micros > 0) {
+    span.micros -= duckdb::Interval::MICROS_PER_DAY;
+    ++span.days;
+  }
+}
+
+duckdb::interval_t JustifyDays(duckdb::interval_t span) {
+  MonthsFromDays(span);
+  if (span.months > 0 && span.days < 0) {
+    span.days += kDaysPerMonth;
+    --span.months;
+  } else if (span.months < 0 && span.days > 0) {
+    span.days -= kDaysPerMonth;
+    ++span.months;
+  }
+  return span;
+}
+
+duckdb::interval_t JustifyHours(duckdb::interval_t span) {
+  DaysFromMicros(span);
+  AlignDaysToMicros(span);
+  return span;
+}
+
+duckdb::interval_t JustifyInterval(duckdb::interval_t span) {
+  if ((span.days > 0 && span.micros > 0) ||
+      (span.days < 0 && span.micros < 0)) {
+    MonthsFromDays(span);
+  }
+  DaysFromMicros(span);
+  MonthsFromDays(span);
+  if (span.months > 0 &&
+      (span.days < 0 || (span.days == 0 && span.micros < 0))) {
+    span.days += kDaysPerMonth;
+    --span.months;
+  } else if (span.months < 0 &&
+             (span.days > 0 || (span.days == 0 && span.micros > 0))) {
+    span.days -= kDaysPerMonth;
+    ++span.months;
+  }
+  AlignDaysToMicros(span);
+  return span;
+}
+
+template<duckdb::interval_t (*Justify)(duckdb::interval_t)>
+void JustifyFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                     duckdb::Vector& result) {
+  duckdb::UnaryExecutor::Execute<duckdb::interval_t, duckdb::interval_t>(
+    args.data[0], result, args.size(),
+    [](duckdb::interval_t span) { return Justify(span); });
+}
+
+duckdb::LogicalType DecimalArgument(duckdb::BindScalarFunctionInput& input,
+                                    duckdb::idx_t index) {
+  uint8_t width = 0;
+  uint8_t scale = 0;
+  if (!input.GetArguments()[index]->GetReturnType().GetDecimalProperties(
+        width, scale)) {
+    width = kNumericWidth;
+    scale = kNumericScale;
+  }
+  const auto type = duckdb::LogicalType::DECIMAL(width, scale);
+  input.GetBoundFunction().GetArguments()[index] = type;
+  return type;
+}
+
+std::unique_ptr<duckdb::FunctionData> BindScale(
+  duckdb::BindScalarFunctionInput& input) {
+  DecimalArgument(input, 0);
+  return nullptr;
+}
+
+std::unique_ptr<duckdb::FunctionData> BindDecimalGcd(
+  duckdb::BindScalarFunctionInput& input) {
+  const auto type = duckdb::LogicalType::DECIMAL(
+    duckdb::Decimal::MAX_WIDTH_DECIMAL,
+    std::max(duckdb::DecimalType::GetScale(DecimalArgument(input, 0)),
+             duckdb::DecimalType::GetScale(DecimalArgument(input, 1))));
+  auto& function = input.GetBoundFunction();
+  function.GetArguments()[0] = type;
+  function.GetArguments()[1] = type;
+  function.SetReturnType(type);
+  return nullptr;
+}
+
+std::unique_ptr<duckdb::Expression> ScaleExpression(
+  duckdb::FunctionBindExpressionInput& input) {
+  const auto scale =
+    duckdb::DecimalType::GetScale(input.children[0]->GetReturnType());
+  return duckdb::ExpressionRewriter::ConstantOrNull(
+    input.context, std::move(input.children), duckdb::Value::INTEGER(scale));
+}
+
+template<typename T>
+int32_t MinScale(T value, int32_t scale) {
+  for (; scale > 0 && value % T(10) == T(0); --scale) {
+    value /= T(10);
+  }
+  return scale;
+}
+
+template<typename T>
+void MinScaleFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                      duckdb::Vector& result) {
+  const int32_t scale = duckdb::DecimalType::GetScale(args.data[0].GetType());
+  duckdb::UnaryExecutor::Execute<T, int32_t>(
+    args.data[0], result, args.size(),
+    [&](T value) { return MinScale(value, scale); });
+}
+
+std::unique_ptr<duckdb::FunctionData> BindTrimScale(
+  duckdb::BindScalarFunctionInput& input) {
+  input.GetBoundFunction().SetReturnType(DecimalArgument(input, 0));
+  return nullptr;
+}
+
+std::unique_ptr<duckdb::Expression> TrimScaleExpression(
+  duckdb::FunctionBindExpressionInput& input) {
+  auto& child = input.children[0];
+  if (!child->IsFoldable()) {
+    return std::move(child);
+  }
+  const auto value =
+    duckdb::ExpressionExecutor::EvaluateScalar(input.context, *child);
+  const auto width = duckdb::DecimalType::GetWidth(value.type());
+  const auto scale = duckdb::DecimalType::GetScale(value.type());
+  const auto trimmed =
+    static_cast<uint8_t>(MinScale(duckdb::IntegralValue::Get(value), scale));
+  const auto type = duckdb::LogicalType::DECIMAL(
+    std::max<uint8_t>(width - scale + trimmed, 1), trimmed);
+  return std::make_unique<duckdb::BoundConstantExpression>(
+    value.DefaultCastAs(type));
+}
+
+[[noreturn]] IRS_NO_INLINE void ThrowDivisionByZero() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
+                  ERR_MSG("division by zero"));
+}
+
+[[noreturn]] IRS_NO_INLINE void ThrowNumericOverflow() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("value overflows numeric format"));
+}
+
+absl::uint128 Magnitude(duckdb::hugeint_t value) {
+  return (value < duckdb::hugeint_t{0} ? -value : value).ToUint128();
+}
+
+absl::uint128 TruncatedQuotient(absl::uint128 dividend, absl::uint128 divisor,
+                                int32_t shift) {
+  const auto& powers = duckdb::kPowersOfTen<duckdb::hugeint_t>;
+  if (shift <= 0) {
+    const auto scale = powers[-shift].ToUint128();
+    return divisor > absl::Uint128Max() / scale ? 0
+                                                : dividend / (divisor * scale);
+  }
+  const auto tenth_of_limit =
+    powers[duckdb::Decimal::MAX_WIDTH_DECIMAL - 1].ToUint128();
+  auto quotient = dividend / divisor;
+  auto remainder = dividend % divisor;
+  for (; shift > 0; --shift) {
+    if (quotient >= tenth_of_limit) {
+      ThrowNumericOverflow();
+    }
+    uint32_t digit = 0;
+    absl::uint128 tenfold = 0;
+    for (int32_t i = 0; i < 10; ++i) {
+      tenfold += remainder;
+      if (tenfold >= divisor) {
+        tenfold -= divisor;
+        ++digit;
+      }
+    }
+    remainder = tenfold;
+    quotient = quotient * 10 + digit;
+  }
+  return quotient;
+}
+
+void DivTruncFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                      duckdb::Vector& result) {
+  const auto shift =
+    int32_t{duckdb::DecimalType::GetScale(args.data[1].GetType())} -
+    int32_t{duckdb::DecimalType::GetScale(args.data[0].GetType())};
+  duckdb::BinaryExecutor::Execute<duckdb::hugeint_t, duckdb::hugeint_t,
+                                  duckdb::hugeint_t>(
+    args.data[0], args.data[1], result, args.size(),
+    [&](duckdb::hugeint_t dividend, duckdb::hugeint_t divisor) {
+      if (divisor == duckdb::hugeint_t{0}) {
+        ThrowDivisionByZero();
+      }
+      const auto quotient = duckdb::hugeint_t::FromUint128(
+        TruncatedQuotient(Magnitude(dividend), Magnitude(divisor), shift));
+      return (dividend < duckdb::hugeint_t{0}) !=
+                 (divisor < duckdb::hugeint_t{0})
+               ? -quotient
+               : quotient;
+    });
+}
+
+std::unique_ptr<duckdb::FunctionData> BindDivTrunc(
+  duckdb::BindScalarFunctionInput& input) {
+  auto& function = input.GetBoundFunction();
+  for (duckdb::idx_t i = 0; i < 2; ++i) {
+    function.GetArguments()[i] = duckdb::LogicalType::DECIMAL(
+      duckdb::Decimal::MAX_WIDTH_DECIMAL,
+      duckdb::DecimalType::GetScale(DecimalArgument(input, i)));
+  }
+  return nullptr;
+}
+
+std::unique_ptr<duckdb::FunctionData> BindMinScale(
+  duckdb::BindScalarFunctionInput& input) {
+  const auto physical = DecimalArgument(input, 0).InternalType();
+  auto& function = input.GetBoundFunction();
+  if (physical == duckdb::PhysicalType::INT16) {
+    function.SetFunctionCallback(MinScaleFunction<int16_t>);
+  } else if (physical == duckdb::PhysicalType::INT32) {
+    function.SetFunctionCallback(MinScaleFunction<int32_t>);
+  } else if (physical == duckdb::PhysicalType::INT64) {
+    function.SetFunctionCallback(MinScaleFunction<int64_t>);
+  } else {
+    function.SetFunctionCallback(MinScaleFunction<duckdb::hugeint_t>);
+  }
+  return nullptr;
+}
+
+std::unique_ptr<duckdb::Expression> BindDateSubtract(
+  duckdb::FunctionBindExpressionInput& input) {
+  return duckdb::FunctionBinder{input.context}.BindScalarFunction(
+    "-", std::move(input.children), true);
+}
+
+duckdb::TZCalendar SessionCalendar(duckdb::ExpressionState& state) {
+  const auto& info = irs::utils::downCast<duckdb::ICUDateFunc::BindData>(
+    *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+       .BindInfo());
+  return {*info.calendar, info.cal_setting};
+}
+
+void DateSubtractInZoneFunction(duckdb::DataChunk& args,
+                                duckdb::ExpressionState& state,
+                                duckdb::Vector& result) {
+  auto& zones = irs::utils::downCast<duckdb::ICUDateFunc::CalendarCacheState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
+  auto& zone = args.data[2];
+  if (zone.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR) {
+    auto& calendar = zones.GetTZCalendar(
+      *duckdb::ConstantVector::GetData<duckdb::string_t>(zone));
+    duckdb::BinaryExecutor::Execute<duckdb::timestamp_tz_t, duckdb::interval_t,
+                                    duckdb::timestamp_tz_t>(
+      args.data[0], args.data[1], result, args.size(),
+      [&](duckdb::timestamp_tz_t instant, duckdb::interval_t span) {
+        return duckdb::ICUDateFunc::Sub(calendar, instant, span);
+      });
+    return;
+  }
+  duckdb::TernaryExecutor::Execute<duckdb::timestamp_tz_t, duckdb::interval_t,
+                                   duckdb::string_t, duckdb::timestamp_tz_t>(
+    args.data[0], args.data[1], zone, result,
+    [&](duckdb::timestamp_tz_t instant, duckdb::interval_t span,
+        duckdb::string_t name) {
+      return duckdb::ICUDateFunc::Sub(zones.GetTZCalendar(name), instant, span);
+    });
+}
+
+void DateTruncInZoneFunction(duckdb::DataChunk& args,
+                             duckdb::ExpressionState& state,
+                             duckdb::Vector& result) {
+  auto& zones = irs::utils::downCast<duckdb::ICUDateFunc::CalendarCacheState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
+  duckdb::DatePartReader parts;
+  duckdb::TernaryExecutor::Execute<duckdb::string_t, duckdb::timestamp_tz_t,
+                                   duckdb::string_t, duckdb::timestamp_tz_t>(
+    args.data[0], args.data[1], args.data[2], result,
+    [&](duckdb::string_t name, duckdb::timestamp_tz_t instant,
+        duckdb::string_t zone) {
+      if (!instant.IsFinite()) {
+        return instant;
+      }
+      const auto part = parts.Read(name);
+      return duckdb::ICUDateFunc::Truncate(
+        zones.GetZone(zone), zones.GetCalendar(zone), part, instant);
+    });
+}
+
+template<typename T>
+std::optional<bool> Overlaps(std::optional<T> start1, std::optional<T> end1,
+                             std::optional<T> start2, std::optional<T> end2) {
+  if (!start1 || (end1 && *start1 > *end1)) {
+    std::swap(start1, end1);
+  }
+  if (!start2 || (end2 && *start2 > *end2)) {
+    std::swap(start2, end2);
+  }
+  if (!start1 || !start2) {
+    return std::nullopt;
+  }
+  if (*start1 > *start2) {
+    if (!end2) {
+      return std::nullopt;
+    }
+    if (*start1 < *end2) {
+      return true;
+    }
+    if (!end1) {
+      return std::nullopt;
+    }
+    return false;
+  }
+  if (*start1 < *start2) {
+    if (!end1) {
+      return std::nullopt;
+    }
+    if (*start2 < *end1) {
+      return true;
+    }
+    if (!end2) {
+      return std::nullopt;
+    }
+    return false;
+  }
+  if (!end1 || !end2) {
+    return std::nullopt;
+  }
+  return true;
+}
+
+template<typename T>
+std::optional<T> PeriodStart(const auto& start) {
+  if (!start.IsValid()) {
+    return std::nullopt;
+  }
+  return start.GetValue();
+}
+
+template<typename T, typename End>
+std::optional<T> PeriodEnd(const auto& start, const auto& end,
+                           const auto& add) {
+  if (!end.IsValid()) {
+    return std::nullopt;
+  }
+  if constexpr (std::is_same_v<End, duckdb::interval_t>) {
+    if (!start.IsValid()) {
+      return std::nullopt;
+    }
+    return add(start.GetValue(), end.GetValue());
+  } else {
+    return end.GetValue();
+  }
+}
+
+template<typename T, typename End1, typename End2>
+void ExecuteOverlaps(duckdb::DataChunk& args, duckdb::Vector& result,
+                     const auto& add) {
+  const auto start1 = args.data[0].Values<T>();
+  const auto end1 = args.data[1].Values<End1>();
+  const auto start2 = args.data[2].Values<T>();
+  const auto end2 = args.data[3].Values<End2>();
+  auto out = duckdb::FlatVector::Writer<bool>(result, args.size());
+  for (duckdb::idx_t row = 0; row < args.size(); ++row) {
+    const auto overlaps =
+      Overlaps<T>(PeriodStart<T>(start1[row]),
+                  PeriodEnd<T, End1>(start1[row], end1[row], add),
+                  PeriodStart<T>(start2[row]),
+                  PeriodEnd<T, End2>(start2[row], end2[row], add));
+    if (overlaps) {
+      out.WriteValue(*overlaps);
+    } else {
+      out.WriteNull();
+    }
+  }
+}
+
+template<typename T, typename End1, typename End2>
+void OverlapsFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                      duckdb::Vector& result) {
+  ExecuteOverlaps<T, End1, End2>(
+    args, result, [](auto start, duckdb::interval_t length) {
+      if constexpr (std::is_same_v<decltype(start), duckdb::dtime_t>) {
+        return duckdb::AddTimeOperator::Operation<
+          duckdb::dtime_t, duckdb::interval_t, duckdb::dtime_t>(start, length);
+      } else {
+        return duckdb::AddOperator::Operation<
+          duckdb::timestamp_t, duckdb::interval_t, duckdb::timestamp_t>(start,
+                                                                        length);
+      }
+    });
+}
+
+template<typename End1, typename End2>
+void OverlapsInSessionZoneFunction(duckdb::DataChunk& args,
+                                   duckdb::ExpressionState& state,
+                                   duckdb::Vector& result) {
+  auto calendar = SessionCalendar(state);
+  ExecuteOverlaps<duckdb::timestamp_tz_t, End1, End2>(
+    args, result, [&](duckdb::timestamp_tz_t start, duckdb::interval_t length) {
+      return duckdb::ICUDateFunc::Add(calendar, start, length);
+    });
+}
+
+template<typename T>
+bool ClampGreater(T left, T right) {
+  if constexpr (std::is_floating_point_v<T>) {
+    return ((left > right) | (left != left)) & (right == right);
+  } else {
+    return duckdb::GreaterThan::Operation(left, right);
+  }
+}
+
+template<typename T>
+T ClampBetween(T value, T min, T max) {
+  const auto lower = ClampGreater(min, value) ? min : value;
+  return ClampGreater(lower, max) ? max : lower;
+}
+
+[[noreturn]] void ThrowClampBounds() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("clamp minimum cannot be greater than maximum"));
+}
+
+template<typename T>
+bool TryClampConstantBounds(duckdb::DataChunk& args, duckdb::Vector& result) {
+  auto& value = args.data[0];
+  auto& min = args.data[1];
+  auto& max = args.data[2];
+  if (value.GetVectorType() != duckdb::VectorType::FLAT_VECTOR ||
+      min.GetVectorType() != duckdb::VectorType::CONSTANT_VECTOR ||
+      max.GetVectorType() != duckdb::VectorType::CONSTANT_VECTOR ||
+      duckdb::ConstantVector::IsNull(min) ||
+      duckdb::ConstantVector::IsNull(max)) {
+    return false;
+  }
+  const auto min_value = duckdb::ConstantVector::GetData<T>(min)[0];
+  const auto max_value = duckdb::ConstantVector::GetData<T>(max)[0];
+  if (ClampGreater(min_value, max_value)) {
+    return false;
+  }
+  const auto count = args.size();
+  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+  if (result.size() != count) {
+    duckdb::FlatVector::SetSize(result, count);
+  }
+  auto& mask = duckdb::FlatVector::ValidityMutable(result);
+  mask.Reset(count);
+  mask.Combine(duckdb::FlatVector::Validity(value), count);
+  const auto* value_data = duckdb::FlatVector::GetData<T>(value);
+  auto* result_data = duckdb::FlatVector::GetDataMutable<T>(result);
+  for (duckdb::idx_t i = 0; i < count; ++i) {
+    result_data[i] = ClampBetween(value_data[i], min_value, max_value);
+  }
+  return true;
+}
+
+template<typename T>
+void ClampFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                   duckdb::Vector& result) {
+  if constexpr (!std::is_same_v<T, duckdb::string_t>) {
+    if (TryClampConstantBounds<T>(args, result)) {
+      return;
+    }
+  }
+  duckdb::TernaryExecutor::Execute<T, T, T, T>(
+    args.data[0], args.data[1], args.data[2], result,
+    [](T value, T min, T max) {
+      if (ClampGreater(min, max)) {
+        ThrowClampBounds();
+      }
+      return ClampBetween(value, min, max);
+    });
+  if constexpr (std::is_same_v<T, duckdb::string_t>) {
+    for (auto& input : args.data) {
+      duckdb::StringVector::AddHeapReference(result, input);
+    }
+  }
+}
+
+struct ClampSortKeyState final : duckdb::FunctionLocalState {
+  ClampSortKeyState() {
+    keys.Initialize(duckdb::Allocator::DefaultAllocator(),
+                    {duckdb::LogicalType::BLOB, duckdb::LogicalType::BLOB,
+                     duckdb::LogicalType::BLOB});
+  }
+
+  duckdb::DataChunk keys;
+  duckdb::OrderModifiers modifiers{duckdb::OrderType::ASCENDING,
+                                   duckdb::OrderByNullType::NULLS_LAST};
+};
+
+std::unique_ptr<duckdb::FunctionLocalState> ClampSortKeyInit(
+  duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
+  duckdb::FunctionData*) {
+  return std::make_unique<ClampSortKeyState>();
+}
+
+void ClampSortKeyFunction(duckdb::DataChunk& args,
+                          duckdb::ExpressionState& state,
+                          duckdb::Vector& result) {
+  auto& local = irs::utils::downCast<ClampSortKeyState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
+  local.keys.Reset();
+  auto result_type = duckdb::VectorType::CONSTANT_VECTOR;
+  std::array<duckdb::UnifiedVectorFormat, 3> formats;
+  for (duckdb::idx_t c = 0; c < formats.size(); ++c) {
+    if (args.data[c].GetVectorType() != duckdb::VectorType::CONSTANT_VECTOR) {
+      result_type = duckdb::VectorType::FLAT_VECTOR;
+    }
+    args.data[c].ToUnifiedFormat(formats[c]);
+    duckdb::CreateSortKeyHelpers::CreateExactSortKey(
+      args.data[c], args.size(), local.modifiers, local.keys.data[c]);
+  }
+  auto value_keys = local.keys.data[0].Values<duckdb::string_t>();
+  auto min_keys = local.keys.data[1].Values<duckdb::string_t>();
+  auto max_keys = local.keys.data[2].Values<duckdb::string_t>();
+  auto& result_mask = duckdb::FlatVector::ValidityMutable(result);
+  for (duckdb::idx_t row = 0; row < args.size(); ++row) {
+    const auto valid = absl::c_all_of(formats, [&](const auto& format) {
+      return format.validity.RowIsValid(format.sel->get_index(row));
+    });
+    if (!valid) {
+      result_mask.SetInvalid(row);
+      continue;
+    }
+    const auto min = min_keys[row].GetValue();
+    const auto max = max_keys[row].GetValue();
+    if (ClampGreater(min, max)) {
+      ThrowClampBounds();
+    }
+    duckdb::CreateSortKeyHelpers::DecodeSortKey(
+      ClampBetween(value_keys[row].GetValue(), min, max), result, row,
+      local.modifiers);
+  }
+  result.SetVectorType(result_type);
+}
+
+std::unique_ptr<duckdb::FunctionData> ClampBind(
+  duckdb::BindScalarFunctionInput& input) {
+  auto& context = input.GetClientContext();
+  auto& arguments = input.GetArguments();
+  auto type = duckdb::ExpressionBinder::GetExpressionReturnType(*arguments[0]);
+  for (duckdb::idx_t i = 1; i < arguments.size(); ++i) {
+    const auto arg_type =
+      duckdb::ExpressionBinder::GetExpressionReturnType(*arguments[i]);
+    if (!duckdb::LogicalType::TryGetMaxLogicalType(context, type, arg_type,
+                                                   type)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                      ERR_MSG("clamp types ", type.ToString(), " and ",
+                              arg_type.ToString(), " cannot be matched"));
+    }
+  }
+  switch (type.id()) {
+    case duckdb::LogicalTypeId::UNKNOWN:
+      throw irs::ParameterNotResolved{};
+    case duckdb::LogicalTypeId::INTEGER_LITERAL:
+      type = duckdb::IntegerLiteral::GetType(type);
+      break;
+    case duckdb::LogicalTypeId::STRING_LITERAL:
+      type = duckdb::LogicalType::VARCHAR;
+      break;
+    default:
+      break;
+  }
+  auto& function = input.GetBoundFunction();
+  for (auto& arg : function.GetArguments()) {
+    arg = type;
+  }
+  function.SetReturnType(type);
+  const auto physical_type = type.id() == duckdb::LogicalTypeId::TIME_TZ
+                               ? duckdb::PhysicalType::INVALID
+                               : type.InternalType();
+  irs::ResolveOr<
+    duckdb::NumericTypes::With<bool, duckdb::string_t>::BoolAsByte>(
+    physical_type,
+    [&]<typename T> { function.SetFunctionCallback(ClampFunction<T>); },
+    [&] {
+      function.SetFunctionCallback(ClampSortKeyFunction);
+      function.SetInitStateCallback(ClampSortKeyInit);
+    });
+  return nullptr;
+}
+
+}  // namespace
+
+void RegisterPgMathFunctions(duckdb::BuiltinFunctions& loader) {
+  loader.AddAlias("#", "xor");
+  loader.AddAlias("|/", "sqrt");
+  loader.AddAlias("||/", "cbrt");
+  loader.AddAlias("dexp", "exp");
+  loader.AddAlias("dlog1", "ln");
+  loader.AddAlias("dlog10", "log10");
+  loader.AddAlias("dsqrt", "sqrt");
+
+  {
+    duckdb::ScalarFunctionSet dtrunc{"dtrunc"};
+    for (const auto& function :
+         loader.GetFunction("trunc").functions.functions) {
+      const auto& parameters = function->GetSignature().GetParameters();
+      if (parameters.size() == 1 &&
+          parameters[0].GetType() == duckdb::LogicalType::DOUBLE) {
+        dtrunc.AddFunction(function);
+      }
+    }
+    loader.AddFunction(dtrunc);
+  }
+
+  loader.AddFunction(duckdb::ScalarFunction{"dround",
+                                            {duckdb::LogicalType::DOUBLE},
+                                            duckdb::LogicalType::DOUBLE,
+                                            DroundFunction});
+
+  loader.AddFunction(duckdb::ScalarFunction{"erf",
+                                            {duckdb::LogicalType::DOUBLE},
+                                            duckdb::LogicalType::DOUBLE,
+                                            ErfFunction});
+
+  loader.AddFunction(duckdb::ScalarFunction{"erfc",
+                                            {duckdb::LogicalType::DOUBLE},
+                                            duckdb::LogicalType::DOUBLE,
+                                            ErfcFunction});
+
+  // div(y, x) -> bigint
+  {
+    duckdb::ScalarFunctionSet div_set("div");
+    div_set.AddFunction(duckdb::ScalarFunction{
+      "div",
+      {duckdb::LogicalType::BIGINT, duckdb::LogicalType::BIGINT},
+      duckdb::LogicalType::BIGINT,
+      DivIntFunction,
+      BindDivInt});
+    duckdb::ScalarFunction div_double{
+      "div",
+      {duckdb::LogicalType::DOUBLE, duckdb::LogicalType::DOUBLE},
+      duckdb::LogicalType::BIGINT,
+      DivDoubleFunction};
+    div_double.SetFallible();
+    div_set.AddFunction(std::move(div_double));
+    loader.AddFunction(div_set);
+  }
+
+  loader.AddFunction(duckdb::ScalarFunction{
+    "gcd",
+    {duckdb::LogicalTypeId::DECIMAL, duckdb::LogicalTypeId::DECIMAL},
+    duckdb::LogicalType::DECIMAL(duckdb::Decimal::MAX_WIDTH_DECIMAL, 0),
+    DecimalGcdFunction<&duckdb::GreatestCommonDivisor>,
+    BindDecimalGcd});
+  duckdb::ScalarFunction lcm{
+    "lcm",
+    {duckdb::LogicalTypeId::DECIMAL, duckdb::LogicalTypeId::DECIMAL},
+    duckdb::LogicalType::DECIMAL(duckdb::Decimal::MAX_WIDTH_DECIMAL, 0),
+    DecimalGcdFunction<&DecimalLcm>,
+    BindDecimalGcd};
+  lcm.SetFallible();
+  loader.AddFunction(std::move(lcm));
+
+  struct InDegrees {
+    std::string_view name;
+    duckdb::scalar_function_t function;
+  };
+  for (const auto& [name, function] : {
+         InDegrees{"sind", DegreesFunction<SinDegrees>},
+         InDegrees{"cosd", DegreesFunction<CosDegrees>},
+         InDegrees{"tand", DegreesFunction<TangentDegrees<false>>},
+         InDegrees{"cotd", DegreesFunction<TangentDegrees<true>>},
+         InDegrees{"asind", DegreesFunction<AsinDegrees>},
+         InDegrees{"acosd", DegreesFunction<AcosDegrees>},
+         InDegrees{"atand", DegreesFunction<AtanDegrees>},
+       }) {
+    duckdb::ScalarFunction in_degrees{duckdb::Identifier{name},
+                                      {duckdb::LogicalType::DOUBLE},
+                                      duckdb::LogicalType::DOUBLE,
+                                      function};
+    in_degrees.SetFallible();
+    loader.AddFunction(std::move(in_degrees));
+  }
+  loader.AddFunction(duckdb::ScalarFunction{
+    "atan2d",
+    {duckdb::LogicalType::DOUBLE, duckdb::LogicalType::DOUBLE},
+    duckdb::LogicalType::DOUBLE,
+    Atan2DegreesFunction});
+
+  // date_bin(stride interval, source timestamp, origin timestamp) -> timestamp
+  {
+    duckdb::ScalarFunctionSet set{"date_bin"};
+    for (const duckdb::LogicalType type :
+         {duckdb::LogicalType::TIMESTAMP, duckdb::LogicalType::TIMESTAMP_TZ}) {
+      duckdb::ScalarFunction func{"date_bin",
+                                  {duckdb::LogicalType::INTERVAL, type, type},
+                                  type,
+                                  DateBinFunction,
+                                  BindDateBin};
+      if (type == duckdb::LogicalType::TIMESTAMP) {
+        func.SetBucketRewriteCallback(duckdb::DateBinBucketRewrite);
+      }
+      func.SetFallible();
+      set.AddFunction(std::move(func));
+    }
+    loader.AddFunction(std::move(set));
+  }
+
+  for (const auto& [from, to, function] :
+       {std::tuple{duckdb::LogicalType::TIMESTAMP,
+                   duckdb::LogicalType::TIMESTAMP_TZ, ShiftByZoneFunction<-1>},
+        std::tuple{duckdb::LogicalType::TIMESTAMP_TZ,
+                   duckdb::LogicalType::TIMESTAMP, ShiftByZoneFunction<1>}}) {
+    duckdb::ScalarFunction shift{
+      "timezone", {duckdb::LogicalType::INTERVAL, from}, to, function};
+    shift.SetFallible();
+    loader.AddFunction(std::move(shift));
+  }
+
+  struct Justify {
+    std::string_view name;
+    duckdb::scalar_function_t function;
+  };
+  for (const auto& [name, function] : {
+         Justify{"justify_days", JustifyFunction<JustifyDays>},
+         Justify{"justify_hours", JustifyFunction<JustifyHours>},
+         Justify{"justify_interval", JustifyFunction<JustifyInterval>},
+       }) {
+    duckdb::ScalarFunction justify{duckdb::Identifier{name},
+                                   {duckdb::LogicalType::INTERVAL},
+                                   duckdb::LogicalType::INTERVAL,
+                                   function};
+    justify.SetFallible();
+    loader.AddFunction(std::move(justify));
+  }
+
+  {
+    duckdb::ScalarFunction in_session_zone{
+      "date_subtract",
+      {duckdb::LogicalType::TIMESTAMP_TZ, duckdb::LogicalType::INTERVAL},
+      duckdb::LogicalType::TIMESTAMP_TZ,
+      nullptr};
+    in_session_zone.SetBindExpressionCallback(BindDateSubtract);
+    in_session_zone.SetStability(
+      duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY);
+    duckdb::ScalarFunction in_zone{
+      "date_subtract",
+      {duckdb::LogicalType::TIMESTAMP_TZ, duckdb::LogicalType::INTERVAL,
+       duckdb::LogicalType::VARCHAR},
+      duckdb::LogicalType::TIMESTAMP_TZ,
+      DateSubtractInZoneFunction,
+      duckdb::ICUDateFunc::Bind,
+      nullptr,
+      duckdb::ICUDateFunc::InitCalendarCache};
+    in_zone.SetFallible();
+    duckdb::ScalarFunctionSet set{"date_subtract"};
+    set.AddFunction(std::move(in_session_zone));
+    set.AddFunction(std::move(in_zone));
+    loader.AddFunction(std::move(set));
+  }
+
+  {
+    duckdb::ScalarFunction in_zone{
+      "date_trunc",
+      {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::TIMESTAMP_TZ,
+       duckdb::LogicalType::VARCHAR},
+      duckdb::LogicalType::TIMESTAMP_TZ,
+      DateTruncInZoneFunction,
+      duckdb::ICUDateFunc::Bind,
+      nullptr,
+      duckdb::ICUDateFunc::InitCalendarCache};
+    in_zone.SetFallible();
+    loader.AddFunction(std::move(in_zone));
+  }
+
+  {
+    using duckdb::dtime_t;
+    using duckdb::dtime_tz_t;
+    using duckdb::interval_t;
+    using duckdb::timestamp_t;
+    using duckdb::timestamp_tz_t;
+    const auto time = duckdb::LogicalType::TIME;
+    const auto timetz = duckdb::LogicalType::TIME_TZ;
+    const auto timestamp = duckdb::LogicalType::TIMESTAMP;
+    const auto timestamptz = duckdb::LogicalType::TIMESTAMP_TZ;
+    const auto interval = duckdb::LogicalType::INTERVAL;
+    duckdb::ScalarFunctionSet set{"overlaps"};
+    const auto add = [&](const duckdb::LogicalType& bound,
+                         const duckdb::LogicalType& end1,
+                         const duckdb::LogicalType& end2,
+                         duckdb::scalar_function_t function,
+                         duckdb::bind_scalar_function_t bind) {
+      duckdb::ScalarFunction overload{"overlaps",
+                                      {bound, end1, bound, end2},
+                                      duckdb::LogicalType::BOOLEAN,
+                                      std::move(function),
+                                      bind};
+      overload.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
+      if (bind) {
+        overload.SetStability(
+          duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY);
+      }
+      if (end1 == interval || end2 == interval) {
+        overload.SetFallible();
+      }
+      set.AddFunction(std::move(overload));
+    };
+    add(timetz, timetz, timetz,
+        OverlapsFunction<dtime_tz_t, dtime_tz_t, dtime_tz_t>, nullptr);
+    add(time, time, time, OverlapsFunction<dtime_t, dtime_t, dtime_t>, nullptr);
+    add(time, interval, interval,
+        OverlapsFunction<dtime_t, interval_t, interval_t>, nullptr);
+    add(time, time, interval, OverlapsFunction<dtime_t, dtime_t, interval_t>,
+        nullptr);
+    add(time, interval, time, OverlapsFunction<dtime_t, interval_t, dtime_t>,
+        nullptr);
+    add(timestamp, timestamp, timestamp,
+        OverlapsFunction<timestamp_t, timestamp_t, timestamp_t>, nullptr);
+    add(timestamp, interval, interval,
+        OverlapsFunction<timestamp_t, interval_t, interval_t>, nullptr);
+    add(timestamp, timestamp, interval,
+        OverlapsFunction<timestamp_t, timestamp_t, interval_t>, nullptr);
+    add(timestamp, interval, timestamp,
+        OverlapsFunction<timestamp_t, interval_t, timestamp_t>, nullptr);
+    add(timestamptz, timestamptz, timestamptz,
+        OverlapsFunction<timestamp_tz_t, timestamp_tz_t, timestamp_tz_t>,
+        nullptr);
+    add(timestamptz, interval, interval,
+        OverlapsInSessionZoneFunction<interval_t, interval_t>,
+        duckdb::ICUDateFunc::Bind);
+    add(timestamptz, timestamptz, interval,
+        OverlapsInSessionZoneFunction<timestamp_tz_t, interval_t>,
+        duckdb::ICUDateFunc::Bind);
+    add(timestamptz, interval, timestamptz,
+        OverlapsInSessionZoneFunction<interval_t, timestamp_tz_t>,
+        duckdb::ICUDateFunc::Bind);
+    loader.AddFunction(std::move(set));
+  }
+
+  {
+    duckdb::ScalarFunctionSet random_normal_set("random_normal");
+    for (duckdb::idx_t arity = 0; arity <= 2; ++arity) {
+      duckdb::ScalarFunction func{
+        "random_normal",
+        std::vector<duckdb::LogicalType>(arity, duckdb::LogicalType::DOUBLE),
+        duckdb::LogicalType::DOUBLE, RandomNormalFunction};
+      func.SetInitStateCallback(InitRandomState);
+      func.SetVolatile();
+      random_normal_set.AddFunction(func);
+    }
+    loader.AddFunction(random_normal_set);
+  }
+
+  {
+    duckdb::ScalarFunction scale{"scale",
+                                 {duckdb::LogicalTypeId::DECIMAL},
+                                 duckdb::LogicalType::INTEGER,
+                                 nullptr,
+                                 BindScale};
+    scale.SetBindExpressionCallback(ScaleExpression);
+    loader.AddFunction(scale);
+  }
+  loader.AddFunction(duckdb::ScalarFunction{"min_scale",
+                                            {duckdb::LogicalTypeId::DECIMAL},
+                                            duckdb::LogicalType::INTEGER,
+                                            nullptr,
+                                            BindMinScale});
+  {
+    duckdb::ScalarFunction trim_scale{"trim_scale",
+                                      {duckdb::LogicalTypeId::DECIMAL},
+                                      duckdb::LogicalTypeId::DECIMAL,
+                                      nullptr,
+                                      BindTrimScale};
+    trim_scale.SetBindExpressionCallback(TrimScaleExpression);
+    loader.AddFunction(trim_scale);
+  }
+  {
+    duckdb::ScalarFunction div_trunc{
+      "numeric_div_trunc",
+      {duckdb::LogicalTypeId::DECIMAL, duckdb::LogicalTypeId::DECIMAL},
+      duckdb::LogicalType::DECIMAL(duckdb::Decimal::MAX_WIDTH_DECIMAL, 0),
+      DivTruncFunction,
+      BindDivTrunc};
+    div_trunc.SetFallible();
+    loader.AddFunction(std::move(div_trunc));
+  }
+
+  {
+    duckdb::ScalarFunction func{
+      "clamp",
+      {duckdb::LogicalType::ANY, duckdb::LogicalType::ANY,
+       duckdb::LogicalType::ANY},
+      duckdb::LogicalType::ANY,
+      nullptr,
+      ClampBind};
+    func.SetFallible();
+    loader.AddFunction(func);
+  }
+}
+
+}  // namespace sdb::connector

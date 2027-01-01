@@ -1,0 +1,40 @@
+statement ok
+CREATE JOB jsc_create AFTER 1 HOUR SUSPENDED AS CREATE TABLE jsc_t (id SERIAL, "Big" BIGSERIAL PRIMARY KEY, s SMALLSERIAL, v INT);
+
+
+query
+SELECT body FROM sdb_jobs() WHERE job_name = 'jsc_create';
+----
+body
+CREATE TABLE jsc_t (id SERIAL, "Big" BIGSERIAL PRIMARY KEY, s SMALLSERIAL, v INT)
+
+
+statement ok
+EXECUTE JOB jsc_create;
+
+
+statement ok retry 40 backoff 250ms
+INSERT INTO jsc_t (v) VALUES (10), (20);
+
+
+query
+SELECT * FROM jsc_t ORDER BY id;
+----
+id	Big	s	v
+1	1	1	10
+2	2	2	20
+
+
+query
+SELECT pg_get_serial_sequence('jsc_t', 'id') AS id, pg_typeof(id) AS id_type, pg_typeof("Big") AS big_type, pg_typeof(s) AS s_type FROM jsc_t LIMIT 1;
+----
+id	id_type	big_type	s_type
+public.jsc_t_id_seq	integer	bigint	smallint
+
+
+statement ok
+DROP JOB jsc_create;
+
+
+statement ok
+DROP TABLE jsc_t;

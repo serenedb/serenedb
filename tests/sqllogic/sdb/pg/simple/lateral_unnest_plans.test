@@ -1,0 +1,421 @@
+# Plans of lateral unnests.
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+statement ok
+CREATE TABLE lup AS SELECT i AS id, i % 10 AS few, 'a,b,' || i % 10 AS tags, [i, 3] AS l FROM range(5000) r(i);
+
+
+# A list that costs much is computed once per distinct outer value when these repeat.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM lup t, unnest(range(t.few)) u(x);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=5000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=5000) Table: lup; Projections: few
+    PROJECTION (est=5000) Projections: 42
+      HASH_JOIN (est=5000) Join Type: INNER; Conditions: few IS NOT DISTINCT FROM few
+        CTE_SCAN (est=5000) CTE Index: 18
+        INOUT_FUNCTION (est=2500) Name: unnest
+          PROJECTION (est=2500) Projections: range(few), few
+            HASH_GROUP_BY (est=2500) Groups: #0
+              CTE_SCAN (est=5000) CTE Index: 18
+
+
+query
+SELECT count(*) FROM lup t, unnest(range(t.few)) u(x);
+----
+count
+22500
+
+
+# Without a condition on the values the unnest of a lateral subquery runs over the outer rows themselves.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM lup t, LATERAL (SELECT unnest(range(t.few)) AS x) u;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=5000) Projections: 42
+    PROJECTION (est=2500) Projections: 42
+      UNNEST
+        IRESEARCH_SCAN (est=5000) Table: lup; Projections: few
+
+
+query
+SELECT count(*) FROM lup t, LATERAL (SELECT unnest(range(t.few)) AS x) u;
+----
+count
+22500
+
+
+# A condition that can fail stays above the unnest, which runs over the outer rows themselves.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM lup t, unnest(t.l) u(x) WHERE regexp_matches(x::text, '^4.*2$');
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=5000) Projections: 42
+    FILTER (est=5000) Expression: regexp_matches(CAST(x AS VARCHAR), '^4.*2$')
+      PROJECTION (est=2500) Projections: l
+        UNNEST
+          IRESEARCH_SCAN (est=5000) Table: lup; Projections: l
+
+
+query
+SELECT count(*) FROM lup t, unnest(t.l) u(x) WHERE regexp_matches(x::text, '^4.*2$');
+----
+count
+111
+
+
+query
+EXPLAIN (FORMAT compact) SELECT t.tags, u.x, t.id FROM lup t, unnest(t.l) u(x) WHERE regexp_matches(x::text, '^4[1-3]$') AND t.few < 3 ORDER BY t.id;
+----
+QUERY PLAN
+ORDER_BY (est=1000) Order By: id ASC
+  PROJECTION (est=1000) Projections: tags, x, id
+    FILTER (est=1000) Expression: regexp_matches(CAST(x AS VARCHAR), '^4[1-3]$')
+      PROJECTION (est=500) Projections: #1, #2, l
+        UNNEST
+          PROJECTION (est=1000) Projections: #0, #2, #3
+            FILTER (est=1000) Expression: (few < 3)
+              IRESEARCH_SCAN (est=5000) Table: lup; Projections: l, few, tags, id
+
+
+query
+SELECT t.tags, u.x, t.id FROM lup t, unnest(t.l) u(x) WHERE regexp_matches(x::text, '^4[1-3]$') AND t.few < 3 ORDER BY t.id;
+----
+tags	x	id
+a,b,1	41	41
+a,b,2	42	42
+
+
+# A condition on the values reaches the lists, also from outside of a CTE or a DISTINCT.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM lup t, unnest(range(t.few)) u(x) WHERE x = 3;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=5000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=5000) Table: lup; Projections: few
+    PROJECTION (est=5000) Projections: 42
+      HASH_JOIN (est=5000) Join Type: INNER; Conditions: few IS NOT DISTINCT FROM few
+        CTE_SCAN (est=5000) CTE Index: 18
+        PROJECTION (est=500) Projections: #1
+          FILTER (est=500) Expression: (x = 3)
+            INOUT_FUNCTION (est=0) Name: unnest
+              PROJECTION (est=2500) Projections: range(few), few
+                HASH_GROUP_BY (est=2500) Groups: #0
+                  CTE_SCAN (est=5000) CTE Index: 18
+
+
+query
+SELECT count(*) FROM lup t, unnest(range(t.few)) u(x) WHERE x = 3;
+----
+count
+3000
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM lup t JOIN LATERAL unnest(range(t.few)) u(x) ON x = 3;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=250000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=5000) Table: lup; Projections: few
+    PROJECTION (est=250000) Projections: 42
+      HASH_JOIN (est=250000) Join Type: INNER; Conditions: few IS NOT DISTINCT FROM few
+        CTE_SCAN (est=5000) CTE Index: 18
+        PROJECTION (est=500) Projections: #1
+          FILTER (est=500) Expression: (x = 3)
+            INOUT_FUNCTION (est=0) Name: unnest
+              PROJECTION (est=2500) Projections: range(few), few
+                HASH_GROUP_BY (est=2500) Groups: #0
+                  CTE_SCAN (est=5000) CTE Index: 18
+
+
+query
+SELECT count(*) FROM lup t JOIN LATERAL unnest(range(t.few)) u(x) ON x = 3;
+----
+count
+3000
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT u.x + 1 AS y FROM lup t, unnest(range(t.few)) u(x)) q WHERE y = 4;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=5000) Projections: 42
+    CTE (est=5000) CTE Name: __correlated_rows_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
+      IRESEARCH_SCAN (est=5000) Table: lup; Projections: few
+      PROJECTION (est=5000) Projections: 42
+        HASH_JOIN (est=5000) Join Type: INNER; Conditions: few IS NOT DISTINCT FROM few
+          CTE_SCAN (est=5000) CTE Index: 24
+          PROJECTION (est=500) Projections: #1
+            FILTER (est=500) Expression: (x = 3)
+              INOUT_FUNCTION (est=0) Name: unnest
+                PROJECTION (est=2500) Projections: range(few), few
+                  HASH_GROUP_BY (est=2500) Groups: #0
+                    CTE_SCAN (est=5000) CTE Index: 24
+
+
+query
+SELECT count(*) FROM (SELECT u.x + 1 AS y FROM lup t, unnest(range(t.few)) u(x)) q WHERE y = 4;
+----
+count
+3000
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM lup t, LATERAL (SELECT unnest(range(t.few)) AS x) u WHERE x = 3;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=250000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=5000) Table: lup; Projections: few
+    PROJECTION (est=250000) Projections: 42
+      HASH_JOIN (est=250000) Join Type: INNER; Conditions: few IS NOT DISTINCT FROM few
+        CTE_SCAN (est=5000) CTE Index: 18
+        PROJECTION (est=500) Projections: #0
+          FILTER (est=500) Expression: (x = 3)
+            UNNEST
+              PERFECT_HASH_GROUP_BY (est=2500) Groups: #0
+                CTE_SCAN (est=5000) CTE Index: 18
+
+
+query
+SELECT count(*) FROM lup t, LATERAL (SELECT unnest(range(t.few)) AS x) u WHERE x = 3;
+----
+count
+3000
+
+
+query
+EXPLAIN (FORMAT compact) WITH q AS (SELECT t.id, u.x FROM lup t, unnest(range(t.few)) u(x)) SELECT count(*) FROM q WHERE x = 3;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=5000) Projections: 42
+    PROJECTION (est=5000) Projections: 42
+      CTE (est=5000) CTE Name: __correlated_rows_26; Table Index: 26; Execution Mode: PIPELINE_DEPENDENT
+        IRESEARCH_SCAN (est=5000) Table: lup; Projections: few
+        PROJECTION (est=5000) Projections: 42
+          HASH_JOIN (est=5000) Join Type: INNER; Conditions: few IS NOT DISTINCT FROM few
+            CTE_SCAN (est=5000) CTE Index: 26
+            PROJECTION (est=500) Projections: #1
+              FILTER (est=500) Expression: (x = 3)
+                INOUT_FUNCTION (est=0) Name: unnest
+                  PROJECTION (est=2500) Projections: range(few), few
+                    HASH_GROUP_BY (est=2500) Groups: #0
+                      CTE_SCAN (est=5000) CTE Index: 26
+
+
+query
+WITH q AS (SELECT t.id, u.x FROM lup t, unnest(range(t.few)) u(x)) SELECT count(*) FROM q WHERE x = 3;
+----
+count
+3000
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT t.few, u.x FROM lup t, unnest(range(t.few)) u(x)) q WHERE x = 3;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=4508) Projections: 42
+    HASH_GROUP_BY (est=4508) Groups: #0, #1; Unread Groups: #0, #1
+      CTE (est=5000) CTE Name: __correlated_rows_27; Table Index: 27; Execution Mode: PIPELINE_DEPENDENT
+        IRESEARCH_SCAN (est=5000) Table: lup; Projections: few
+        HASH_JOIN (est=5000) Join Type: INNER; Conditions: few IS NOT DISTINCT FROM few
+          CTE_SCAN (est=5000) CTE Index: 27
+          FILTER (est=500) Expression: (x = 3)
+            INOUT_FUNCTION (est=0) Name: unnest
+              PROJECTION (est=2500) Projections: range(few), few
+                HASH_GROUP_BY (est=2500) Groups: #0
+                  CTE_SCAN (est=5000) CTE Index: 27
+
+
+query
+SELECT count(*) FROM (SELECT DISTINCT t.few, u.x FROM lup t, unnest(range(t.few)) u(x)) q WHERE x = 3;
+----
+count
+6
+
+
+# So is one of two columns.
+
+statement ok
+CREATE TABLE lup_pairs AS SELECT i AS id, i % 50 AS a, i % 50 * 2 AS b FROM range(5000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(x) FROM lup_pairs t, unnest(ARRAY[md5((t.a + t.b)::TEXT)]) u(x);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+  CTE (est=5000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=5000) Table: lup_pairs; Projections: a, b
+    PROJECTION (est=5000) Projections: #1
+      HASH_JOIN (est=5000) Join Type: INNER; Conditions: a IS NOT DISTINCT FROM a, b IS NOT DISTINCT FROM b
+        CTE_SCAN (est=5000) CTE Index: 18
+        INOUT_FUNCTION (est=2500) Name: unnest
+          PROJECTION (est=2500) Projections: list_value(md5(CAST((a + b) AS VARCHAR))), a, b
+            HASH_GROUP_BY (est=2500) Groups: #0, #1
+              CTE_SCAN (est=5000) CTE Index: 18
+
+
+query
+SELECT count(x), count(DISTINCT x) FROM lup_pairs t, unnest(ARRAY[md5((t.a + t.b)::TEXT)]) u(x);
+----
+count	count
+5000	50
+
+
+# And one of a text.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM lup t, unnest(string_to_array(t.tags, ',')) u(x) WHERE x = '3';
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=5000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=5000) Table: lup; Projections: tags
+    PROJECTION (est=5000) Projections: 42
+      HASH_JOIN (est=5000) Join Type: INNER; Conditions: tags IS NOT DISTINCT FROM tags
+        CTE_SCAN (est=5000) CTE Index: 18
+        PROJECTION (est=500) Projections: #1
+          FILTER (est=500) Expression: (x = '3')
+            INOUT_FUNCTION (est=0) Name: unnest
+              PROJECTION (est=2500) Projections: string_to_array(tags, ','), tags
+                HASH_GROUP_BY (est=2500) Groups: #0
+                  CTE_SCAN (est=5000) CTE Index: 18
+
+
+query
+SELECT count(*) FROM lup t, unnest(string_to_array(t.tags, ',')) u(x) WHERE x = '3';
+----
+count
+500
+
+
+# Values that a key says are distinct, and lists that cost nothing, are not worth it.
+
+statement ok
+CREATE TABLE lup_keyed(id BIGINT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO lup_keyed SELECT i FROM range(5000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM lup_keyed t, unnest(range(t.id % 7, t.id % 7 + 3)) u(x) WHERE x = 3;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  FILTER (est=1000) Expression: (x = 3)
+    UNNEST
+      IRESEARCH_SCAN (est=5000) Table: lup_keyed; Projections: id
+
+
+query
+SELECT count(*) FROM lup_keyed t, unnest(range(t.id % 7, t.id % 7 + 3)) u(x) WHERE x = 3;
+----
+count
+2143
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM lup t, unnest(ARRAY[t.few, 3]) u(x) WHERE x = 3;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  FILTER (est=1000) Expression: (x = 3)
+    UNNEST
+      IRESEARCH_SCAN (est=5000) Table: lup; Projections: few
+
+
+query
+SELECT count(*) FROM lup t, unnest(ARRAY[t.few, 3]) u(x) WHERE x = 3;
+----
+count
+5500
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM lup t, unnest(t.l) u(x) WHERE x = 3;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  FILTER (est=1000) Expression: (x = 3)
+    UNNEST
+      IRESEARCH_SCAN (est=5000) Table: lup; Projections: l
+
+
+query
+SELECT count(*) FROM lup t, unnest(t.l) u(x) WHERE x = 3;
+----
+count
+5001
+
+
+# A condition on the elements that was pushed below the join doesn't keep that join.
+
+statement ok
+CREATE TABLE lup_guarded AS SELECT i AS id, CASE WHEN i % 2 = 0 THEN 5 ELSE 0 END AS z, CASE WHEN i % 2 = 0 THEN [i % 4, 3] ELSE [] END AS l FROM range(5000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(u.x) FROM lup_guarded t, unnest(t.l) u(x) WHERE u.x > 1;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0)
+  PROJECTION (est=1000) Projections: #1
+    FILTER (est=1000) Expression: (x > 1)
+      UNNEST
+        IRESEARCH_SCAN (est=5000) Table: lup_guarded; Projections: l
+
+
+query
+SELECT count(*), sum(u.x) FROM lup_guarded t, unnest(t.l) u(x) WHERE u.x > 1;
+----
+count	sum
+3750	10000
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(q.y::INT) FROM (SELECT t.id, t.z, u.x::TEXT AS y FROM lup_guarded t, unnest(t.l) u(x)) q WHERE q.y > '2' AND 10 / q.z > 1;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0)
+  PROJECTION (est=1000) Projections: CAST(y AS INTEGER)
+    PROJECTION (est=1000) Projections: y
+      PROJECTION (est=1000) Projections: #1
+        FILTER (est=1000) Expression: ((10 // z) > 1)
+          PROJECTION (est=5000) Projections: #1, #2
+            FILTER (est=5000) Expression: (CAST(x AS VARCHAR) > '2')
+              UNNEST
+                IRESEARCH_SCAN (est=5000) Table: lup_guarded; Projections: l, z
+
+
+query
+SELECT count(*), sum(q.y::INT) FROM (SELECT t.id, t.z, u.x::TEXT AS y FROM lup_guarded t, unnest(t.l) u(x)) q WHERE q.y > '2' AND 10 / q.z > 1;
+----
+count	sum
+2500	7500
+
+
+query
+SELECT count(*), sum(q.x), sum(q.b) FROM (SELECT t.z, u.x, b.id AS b FROM lup_guarded t CROSS JOIN LATERAL unnest(t.l) u(x) LEFT JOIN lup b ON b.id = u.x AND 10 / t.z > 1
+  AND (SELECT count(*) FROM lup e WHERE e.id = t.id) >= 0) q WHERE q.x > 1;
+----
+count	sum	sum
+3750	10000	10000

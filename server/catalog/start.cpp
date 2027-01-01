@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/start.hpp"
+#include "server/catalog/start.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -26,43 +26,42 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/path.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/storage/temporary_file_manager.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/parallel_for.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
 #include <memory>
 #include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "backup/pg_control.hpp"
-#include "backup/restore.hpp"
-#include "catalog/definition.hpp"
-#include "catalog/log.hpp"
-#include "catalog/names.hpp"
-#include "catalog/pins.hpp"
-#include "catalog/record.hpp"
-#include "catalog/role_graph.hpp"
-#include "catalog/running.hpp"
-#include "catalog/search_path.hpp"
-#include "catalog/transactions.hpp"
-#include "network/credentials.hpp"
-#include "search/store.hpp"
-#include "search/wal_recovery.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/io/buffer/temporary_file_manager.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/runtime/query_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/log/log.hpp"
+#include "server/catalog/log/record.hpp"
+#include "server/catalog/names.hpp"
+#include "server/catalog/rights/role_graph.hpp"
+#include "server/catalog/running.hpp"
+#include "server/catalog/search_path.hpp"
+#include "server/catalog/static_strings.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/network/auth/credentials.hpp"
+#include "server/session/connection.hpp"
+#include "server/storage/backup/pg_control.hpp"
+#include "server/storage/backup/pins.hpp"
+#include "server/storage/backup/restore.hpp"
+#include "server/storage/log/wal_recovery.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -87,19 +86,17 @@ std::optional<UniqueId> ReadServerOwner(duckdb::FileSystem& fs,
 void TakeServerOwner(duckdb::FileSystem& fs, const ServerDirectory& layout,
                      const UniqueId& wal_id, bool replace) {
   const auto path = fs.JoinPath(layout.directory, kOwnerFile);
-  auto bytes = wal_id.Bytes();
+  const auto bytes = wal_id.Bytes();
   try {
     if (replace) {
       irs::WriteWhole(fs, path, bytes, true);
     } else {
-      irs::CreateWhole(fs, path, [&](duckdb::FileHandle& file) {
-        file.Write(duckdb::QueryContext{}, bytes.data(), bytes.size(), 0);
-      });
+      irs::CreateWhole(fs, path, bytes);
     }
   } catch (const std::exception& e) {
     SDB_FATAL(STARTUP, "could not take the server directory '",
               layout.directory, "' for the WAL directory ", wal_id.Hex(), ": ",
-              duckdb::ErrorData{e}.RawMessage());
+              e.what());
   }
 }
 
@@ -198,7 +195,7 @@ void RequireNothingPast(duckdb::FileSystem& fs, const CatalogStart& start,
   } catch (const std::exception& e) {
     SDB_FATAL(STARTUP, "the server directory '", layout.directory, "' has no ",
               kOwnerFile, ", and its WAL directory '", layout.wal,
-              "' can't be read: ", duckdb::ErrorData{e}.RawMessage(),
+              "' can't be read: ", e.what(),
               "; to drop what it holds, start with --abandon_wal=", wal_id);
   }
   if (past) {
@@ -455,7 +452,7 @@ std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
         nullptr, {.strict = true});
     } catch (const std::exception& e) {
       SDB_FATAL(STARTUP, "cannot list directory '", listing.directory,
-                "': ", duckdb::ErrorData{e}.RawMessage());
+                "': ", e.what());
     }
   });
   for (const auto& listing : listings) {
@@ -548,7 +545,7 @@ void ClaimLocation(const ServerDirectory& directory, const Location& location,
   try {
     location.Claim();
   } catch (const std::exception& e) {
-    SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+    SDB_FATAL(STARTUP, e.what());
   }
   if (!remote && !fs.DirectoryExists(StoreDirOf(path))) {
     SDB_WARN(STARTUP, "the tablespace location '", path, "' has no directory '",
@@ -594,7 +591,7 @@ void StartCatalog(const CatalogStart& start) {
     try {
       return OpenServer(fs, start);
     } catch (const std::exception& e) {
-      SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+      SDB_FATAL(STARTUP, e.what());
     }
   }();
 
@@ -631,7 +628,7 @@ void StartCatalog(const CatalogStart& start) {
     Pins::Get().Load(fs, directory.BackupsDir());
   } catch (const std::exception& e) {
     SDB_FATAL(STARTUP, "cannot read the backups of '", directory.directory,
-              "': ", duckdb::ErrorData{e}.RawMessage());
+              "': ", e.what());
   }
 
   const auto version = VersionOf(contents);

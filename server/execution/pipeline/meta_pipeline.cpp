@@ -1,0 +1,247 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/execution/pipeline/meta_pipeline.hpp"
+
+#include "iresearch/utils/containers/find.hpp"
+#include "server/execution/pipeline/executor.hpp"
+
+namespace duckdb {
+
+MetaPipeline::MetaPipeline(Executor& executor_p, PipelineBuildState& state_p,
+                           optional_ptr<PhysicalOperator> sink_p,
+                           MetaPipelineType type_p)
+  : executor(executor_p), state(state_p), sink(sink_p), type(type_p) {
+  CreatePipeline();
+}
+
+void MetaPipeline::GetPipelines(std::vector<std::shared_ptr<Pipeline>>& result,
+                                bool recursive) {
+  result.append_range(pipelines);
+  if (recursive) {
+    for (auto& child : children) {
+      child->GetPipelines(result, true);
+    }
+  }
+}
+
+void MetaPipeline::GetMetaPipelines(
+  std::vector<std::shared_ptr<MetaPipeline>>& result, bool recursive,
+  bool skip) {
+  if (!skip) {
+    result.push_back(shared_from_this());
+  }
+  for (auto& child : children) {
+    result.push_back(child);
+    if (recursive) {
+      child->GetMetaPipelines(result, true, true);
+    }
+  }
+}
+
+void MetaPipeline::AddOptionalDependency(Pipeline& pipeline,
+                                         Pipeline& dependency) {
+  AddPipelineDependency(pipeline, dependency,
+                        PipelineDependencyType::OPTIONAL_DEPENDENCY);
+}
+
+void MetaPipeline::AssignNextBatchIndex(Pipeline& pipeline) {
+  pipeline.base_batch_index =
+    next_batch_index++ * PipelineBuildState::BATCH_INCREMENT;
+}
+
+void MetaPipeline::Build(PhysicalOperator& op) {
+  D_ASSERT(pipelines.size() == 1);
+  D_ASSERT(children.empty());
+  op.BuildPipelines(*pipelines.back(), *this);
+}
+
+void MetaPipeline::Ready() const {
+  for (auto& pipeline : pipelines) {
+    pipeline->Ready();
+  }
+  for (auto& child : children) {
+    child->Ready();
+  }
+}
+
+MetaPipeline& MetaPipeline::CreateChildMetaPipeline(
+  Pipeline& current, PhysicalOperator& op, MetaPipelineType type,
+  MetaPipelineDependencyMode dependency_mode) {
+  children.push_back(
+    std::make_shared<MetaPipeline>(executor, state, &op, type));
+  auto& child_meta_pipeline = *children.back();
+  // store the parent
+  child_meta_pipeline.parent = &current;
+  if (dependency_mode == MetaPipelineDependencyMode::ADD_DEPENDENCY) {
+    // child MetaPipeline must finish completely before this MetaPipeline can
+    // start
+    current.AddDependency(child_meta_pipeline.GetBasePipeline());
+  }
+  // child meta pipeline is part of the recursive CTE too
+  child_meta_pipeline.recursive_cte = recursive_cte;
+  return child_meta_pipeline;
+}
+
+Pipeline& MetaPipeline::CreatePipeline() {
+  pipelines.emplace_back(std::make_shared<Pipeline>(executor));
+  state.SetPipelineSink(*pipelines.back(), sink, next_batch_index++);
+  return *pipelines.back();
+}
+
+std::vector<std::shared_ptr<Pipeline>> MetaPipeline::AddDependenciesFrom(
+  Pipeline& dependant, optional_idx previous_idx, idx_t begin,
+  PipelineDependencyType dependency_type) {
+  std::vector<std::shared_ptr<Pipeline>> dependencies;
+  if (previous_idx.IsValid()) {
+    dependencies.push_back(pipelines[previous_idx.GetIndex()]);
+  }
+  for (idx_t pipeline_idx = begin; pipeline_idx < pipelines.size();
+       pipeline_idx++) {
+    if (!RefersToSameObject(*pipelines[pipeline_idx], dependant)) {
+      dependencies.push_back(pipelines[pipeline_idx]);
+    }
+  }
+  for (auto& dependency : dependencies) {
+    AddPipelineDependency(dependant, *dependency, dependency_type);
+  }
+  return dependencies;
+}
+
+static bool PipelineExceedsThreadCount(Pipeline& pipeline,
+                                       const idx_t thread_count) {
+#ifdef DEBUG
+  // we always add the dependency in debug mode so that this is well-tested
+  return true;
+#else
+  return pipeline.GetSource()->EstimatedThreadCount() > thread_count;
+#endif
+}
+
+void MetaPipeline::AddRecursiveDependencies(
+  std::span<const std::shared_ptr<Pipeline>> new_dependencies,
+  const idx_t first_child, RecursiveDependencyMode dependency_mode,
+  DataflowDependencyMode dataflow_mode) {
+  if (recursive_cte) {
+    return;  // let's not burn our fingers on this for now
+  }
+
+  std::vector<std::shared_ptr<MetaPipeline>> child_meta_pipelines;
+  for (idx_t i = first_child; i < children.size(); i++) {
+    children[i]->GetMetaPipelines(child_meta_pipelines, true, false);
+  }
+
+  // we try to limit the performance impact of these dependencies on smaller
+  // workloads, by only adding the dependencies if the source operator can
+  // likely keep all threads busy. when dependencies are forced (e.g. for DML
+  // CTEs), we always add them regardless, because the ordering is required for
+  // correctness, not just performance.
+  const auto thread_count = TaskScheduler::QueryThreads(executor.context);
+  for (auto& child : child_meta_pipelines) {
+    for (auto& pipeline : child->pipelines) {
+      if (dependency_mode == RecursiveDependencyMode::RESPECT_PARALLELISM &&
+          !PipelineExceedsThreadCount(*pipeline, thread_count)) {
+        continue;
+      }
+      auto dependency_type = dependency_mode == RecursiveDependencyMode::FORCE
+                               ? PipelineDependencyType::REQUIRED
+                               : PipelineDependencyType::OPTIONAL_DEPENDENCY;
+      for (auto& new_dependency : new_dependencies) {
+        if (dataflow_mode == DataflowDependencyMode::SKIP_CONFLICTING) {
+          bool conflicts_with_dataflow =
+            pipeline->HasExternalInputProducer(*new_dependency);
+          for (auto& dataflow_dependency :
+               pipeline->GetDataflowDependencies()) {
+            auto dependency = dataflow_dependency.lock();
+            D_ASSERT(dependency);
+            if (RefersToSameObject(*dependency, *new_dependency)) {
+              conflicts_with_dataflow = true;
+              break;
+            }
+          }
+          if (conflicts_with_dataflow) {
+            continue;
+          }
+        }
+        if (dependency_mode == RecursiveDependencyMode::RESPECT_PARALLELISM &&
+            !PipelineExceedsThreadCount(*new_dependency, thread_count)) {
+          continue;
+        }
+        AddPipelineDependency(*pipeline, *new_dependency, dependency_type);
+      }
+    }
+  }
+}
+
+void MetaPipeline::AddFinishEvent(Pipeline& pipeline) {
+  D_ASSERT(finish_pipelines.find(pipeline) == finish_pipelines.end());
+  finish_pipelines.insert(pipeline);
+
+  // add all pipelines that were added since 'pipeline' was added (including
+  // 'pipeline') to the finish group
+  auto it = pipelines.begin();
+  for (; !RefersToSameObject(**it, pipeline); it++) {
+  }
+  it++;
+  for (; it != pipelines.end(); it++) {
+    finish_map.emplace(**it, &pipeline);
+  }
+}
+
+optional_ptr<Pipeline> MetaPipeline::GetFinishGroup(Pipeline& pipeline) const {
+  return irs::FindIn(finish_map, pipeline);
+}
+
+Pipeline& MetaPipeline::CreateUnionPipeline(Pipeline& current,
+                                            bool order_matters) {
+  // create the union pipeline (batch index 0, should be set correctly
+  // afterwards)
+  auto& union_pipeline = CreatePipeline();
+  state.SetPipelineOperators(union_pipeline,
+                             state.GetPipelineOperators(current));
+  state.SetPipelineSink(union_pipeline, sink, 0);
+
+  // 'union_pipeline' inherits ALL dependencies of 'current' (within this
+  // MetaPipeline, and across MetaPipelines)
+  union_pipeline.InheritDependencies(current);
+  union_pipeline.dataflow_dependencies = current.dataflow_dependencies;
+  union_pipeline.input_mode = current.input_mode;
+  union_pipeline.external_input_producers = current.external_input_producers;
+  if (order_matters) {
+    // if we need to preserve order, or if the sink is not parallel, we set a
+    // dependency
+    AddPipelineDependency(union_pipeline, current);
+  }
+
+  return union_pipeline;
+}
+
+void MetaPipeline::CreateChildPipeline(Pipeline& current, PhysicalOperator& op,
+                                       const idx_t begin) {
+  // rule 2: 'current' must be fully built (down to the source) before creating
+  // the child pipeline
+  D_ASSERT(current.source);
+
+  // create the child pipeline (same batch index)
+  pipelines.emplace_back(state.CreateChildPipeline(executor, current, op));
+  auto& child_pipeline = *pipelines.back();
+  child_pipeline.base_batch_index = current.base_batch_index;
+
+  // child pipeline has a dependency (within this MetaPipeline on all pipelines
+  // that were scheduled between 'current' and now (including 'current') - set
+  // them up
+  AddPipelineDependency(child_pipeline, current);
+  AddDependenciesFrom(child_pipeline, optional_idx(), begin,
+                      PipelineDependencyType::REQUIRED);
+  D_ASSERT(!child_pipeline.GetIntraDependencies().empty());
+}
+
+}  // namespace duckdb

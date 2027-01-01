@@ -1,0 +1,52 @@
+# A function with an overload for JSON and one for numbers or times is called with the one its argument is closer to.
+
+statement ok
+CREATE FUNCTION joc_f(x JSON) RETURNS TEXT LANGUAGE sql AS $$SELECT 'json'$$;
+
+statement ok
+CREATE FUNCTION joc_f(x DOUBLE PRECISION) RETURNS TEXT LANGUAGE sql AS $$SELECT 'double precision'$$;
+
+statement ok
+CREATE FUNCTION joc_n(x JSON) RETURNS TEXT LANGUAGE sql AS $$SELECT 'json'$$;
+
+statement ok
+CREATE FUNCTION joc_n(x NUMERIC) RETURNS TEXT LANGUAGE sql AS $$SELECT 'numeric'$$;
+
+statement ok
+CREATE FUNCTION joc_t(x JSON) RETURNS TEXT LANGUAGE sql AS $$SELECT 'json'$$;
+
+statement ok
+CREATE FUNCTION joc_t(x TIMESTAMPTZ) RETURNS TEXT LANGUAGE sql AS $$SELECT 'timestamptz'$$;
+
+statement ok
+CREATE FUNCTION joc_a(x JSON) RETURNS TEXT LANGUAGE sql AS $$SELECT 'json'$$;
+
+statement ok
+CREATE FUNCTION joc_a(x BIGINT[]) RETURNS TEXT LANGUAGE sql AS $$SELECT 'bigint[]'$$;
+
+query
+SELECT joc_f(1::INT) AS i, joc_f(1.5::NUMERIC) AS n, joc_f(1::REAL) AS r, joc_f(1::FLOAT8) AS d, joc_f(1) AS literal, joc_f('1'::JSON) AS j;
+----
+i	n	r	d	literal	j
+double precision	double precision	double precision	double precision	double precision	json
+
+query
+SELECT joc_n(1::SMALLINT) AS s, joc_n(1::BIGINT) AS b, joc_n(1.5::NUMERIC) AS n, joc_n(1.5) AS literal, joc_n('1'::JSON) AS j;
+----
+s	b	n	literal	j
+numeric	numeric	numeric	numeric	json
+
+query
+SELECT joc_t(DATE '2020-01-01') AS d, joc_t(TIMESTAMP '2020-01-01') AS t, joc_t(now()) AS tz, joc_t('1'::JSON) AS j;
+----
+d	t	tz	j
+timestamptz	timestamptz	timestamptz	json
+
+query
+SELECT joc_a(ARRAY[1::BIGINT]) AS a, joc_a('[1]'::JSON) AS j;
+----
+a	j
+bigint[]	json
+
+statement ok
+DROP FUNCTION joc_f(JSON), joc_f(DOUBLE PRECISION), joc_n(JSON), joc_n(NUMERIC), joc_t(JSON), joc_t(TIMESTAMPTZ), joc_a(JSON), joc_a(BIGINT[]);

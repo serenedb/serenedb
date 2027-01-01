@@ -288,6 +288,41 @@ SELECT count(*) FROM ((SELECT * FROM ivfc_proj_v EXCEPT SELECT * FROM ivfc_proj_
 count
 0
 
+# ---- A view that takes the file name and the row number without asking the
+# reader for them.
+
+statement ok
+CREATE VIEW ivfc_virtual_v AS
+  SELECT id, body, filename, file_row_number
+  FROM read_parquet('${__TEST_DIR__}/ivfc/*.parquet');
+
+statement ok
+CREATE INDEX ivfc_virtual_idx ON ivfc_virtual_v USING inverted(id, body ivfc_en);
+
+query
+SELECT id, body FROM ivfc_virtual_idx WHERE id = 7;
+----
+id	body
+7	pudge buys blink
+
+statement error
+SELECT id, filename FROM ivfc_virtual_idx WHERE id = 7;
+----
+db error: ERROR: column "filename" of the indexed view is not a column of its source
+
+
+statement error
+SELECT id, file_row_number FROM ivfc_virtual_idx WHERE id = 7;
+----
+db error: ERROR: column "file_row_number" of the indexed view is not a column of its source
+
+
+statement ok
+DROP INDEX ivfc_virtual_idx;
+
+statement ok
+DROP VIEW ivfc_virtual_v;
+
 # ---- The added columns indexed: filters run in the index, values come back
 # the same.
 

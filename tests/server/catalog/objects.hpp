@@ -20,24 +20,24 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/expression/constant_expression.hpp>
-#include <iresearch/parser/expression/function_expression.hpp>
-#include <iresearch/parser/query_node/select_node.hpp>
-#include <iresearch/parser/tableref/basetableref.hpp>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/operation.hpp"
-#include "catalog/search_path.hpp"
-#include "catalog/version.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/operation.hpp"
+#include "server/catalog/search_path.hpp"
+#include "server/catalog/version.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/tableref/base_table.hpp"
 
 namespace sdb::catalog::test {
 

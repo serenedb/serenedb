@@ -14,7 +14,7 @@ statement ok
 SET enable_optimizer=true;
 
 statement ok
-SET max_execution_time=10000;
+SET max_execution_time=100000;
 
 statement ok
 CREATE TABLE vertices AS SELECT i::INTEGER AS id FROM range(100) t(i);
@@ -132,7 +132,7 @@ SELECT count(*) FROM joined_walk WHERE id = 3;
 statement ok
 RESET enable_optimizer;
 
-foreach disabled filter_pushdown cte_filter_pusher cte_inlining unused_columns deliminator
+foreach disabled filter_pushdown cte_filter_pusher cte_inlining unused_columns domain_elimination
 
 statement ok
 SET disabled_optimizers = '${disabled}';

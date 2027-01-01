@@ -1,0 +1,37 @@
+show-column-names false
+
+# description: Functions of a text column with many repeated values under a filter that keeps some rows of each chunk
+
+statement ok
+SET threads = 1;
+
+# several row groups, each with a dictionary of its own; the numbers of the rows with v = 99 can't be cast
+statement ok
+CREATE TABLE words AS SELECT i AS id, 'word ' || i % 5000 AS word, CASE WHEN i % 100 = 99 THEN 'none' ELSE (i % 5000)::TEXT END AS number, i % 100 AS v FROM range(300000) r(i);
+
+query
+SELECT count(*), count(DISTINCT u), sum(length(u)), min(u), max(u) FROM (SELECT upper(word) AS u FROM words WHERE v < 20) q;
+----
+60000	1000	526200	WORD 0	WORD 919
+
+query
+SELECT count(*), sum(n), min(n), max(n) FROM (SELECT number::INTEGER AS n FROM words WHERE v < 20) q;
+----
+60000	147570000	0	4919
+
+query
+SELECT count(*), sum(n) FROM (SELECT number::INTEGER AS n FROM words WHERE v = 3 AND id < 3000) q;
+----
+30	43590
+
+query
+SELECT word, count(*), sum(id) FROM words WHERE v BETWEEN 30 AND 50 GROUP BY word ORDER BY word LIMIT 3;
+----
+word 1030	60	8911800
+word 1031	60	8911860
+word 1032	60	8911920
+
+statement error
+SELECT sum(number::INTEGER) FROM words WHERE v > 90;
+----
+db error: ERROR: Could not convert string 'none' to INT32 when casting from source column number

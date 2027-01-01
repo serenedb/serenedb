@@ -18,16 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/api.hpp"
+#include "server/network/http/api.hpp"
 
 #include <array>
 #include <memory>
 
-#include "network/http/common.hpp"
-#include "network/http/mcp/handlers.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/mcp/handlers.hpp"
 
 namespace sdb::network::http::mcp {
 namespace {
+
+using irs::http::Method;
 
 template<Endpoint E>
 std::unique_ptr<HttpHandler> Handler() {
@@ -35,11 +37,11 @@ std::unique_ptr<HttpHandler> Handler() {
 }
 
 constexpr auto kRoutes = std::to_array<Route>({
-  {HttpMethod::Post, "/mcp", Handler<Endpoint::Rpc>},
-  {HttpMethod::Get, "/mcp", Handler<Endpoint::MethodNotAllowed>},
-  {HttpMethod::Delete, "/mcp", Handler<Endpoint::MethodNotAllowed>},
-  {HttpMethod::Put, "/mcp", Handler<Endpoint::MethodNotAllowed>},
-  {HttpMethod::Head, "/mcp", Handler<Endpoint::MethodNotAllowed>},
+  {Method::Post, "/mcp", Handler<Endpoint::Rpc>},
+  {Method::Get, "/mcp", Handler<Endpoint::MethodNotAllowed>},
+  {Method::Delete, "/mcp", Handler<Endpoint::MethodNotAllowed>},
+  {Method::Put, "/mcp", Handler<Endpoint::MethodNotAllowed>},
+  {Method::Head, "/mcp", Handler<Endpoint::MethodNotAllowed>},
 });
 
 SDB_HTTP_API kMcp{"mcp", kRoutes, kMcpMaxBodyBytes};

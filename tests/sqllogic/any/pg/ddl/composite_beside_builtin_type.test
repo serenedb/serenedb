@@ -1,0 +1,36 @@
+# A type of the user is never combined with a built-in type, also not with one
+# that has several parts.
+
+statement ok
+CREATE TYPE cbb_pair AS (x int, y int);
+
+statement error
+SELECT ROW(1, 2)::cbb_pair UNION ALL SELECT '1.2.3.4'::inet;
+
+statement error
+SELECT '1.2.3.4'::inet UNION ALL SELECT ROW(1, 2)::cbb_pair;
+
+statement error
+SELECT CASE WHEN true THEN ROW(1, 2)::cbb_pair ELSE NULL::inet END;
+
+statement error
+SELECT COALESCE(NULL::point, ROW(1, 2)::cbb_pair);
+
+statement error
+SELECT ARRAY[ROW(1, 2)::cbb_pair, '1.2.3.4'::inet];
+
+query
+SELECT v FROM (SELECT ROW(1, 2)::cbb_pair AS v UNION ALL SELECT ROW(3, 4)::cbb_pair UNION ALL SELECT NULL) t ORDER BY v;
+----
+v
+(1,2)
+(3,4)
+NULL
+
+query
+SELECT v FROM (SELECT '1.2.3.4'::inet AS v UNION ALL SELECT '10.0.0.0/8'::inet UNION ALL SELECT NULL) t ORDER BY v;
+----
+v
+1.2.3.4
+10.0.0.0/8
+NULL

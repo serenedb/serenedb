@@ -1,0 +1,692 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/functional/function_ref.h>
+
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "iresearch/io/buffer/file_buffer.hpp"
+#include "iresearch/io/files/compression_type.hpp"
+#include "iresearch/io/files/glob_options.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/io/files/open_flags.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/io/files/write_mode.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+
+#undef CreateDirectory
+#undef MoveFile
+#undef RemoveDirectory
+
+namespace duckdb {
+
+class FileOpener;
+class FileSystem;
+class Logger;
+class ClientContext;
+class CompressedFileSystem;
+class QueryContext;
+class InputFile;
+class MultiFileList;
+
+enum class CreateDirectoryMode : uint8_t {
+  //! Create the target directory only; its parent directory must already exist.
+  SINGLE,
+  //! Create the target directory and any missing parent directories.
+  RECURSIVE,
+};
+
+enum class RemoveDirectoryMode : uint8_t {
+  //! Remove the target only; return false if it is missing or non-empty and
+  //! never remove its contents.
+  SINGLE,
+  //! Remove the target directory and all files and directories contained in it.
+  RECURSIVE,
+};
+
+struct CreateDirectoryOptions {
+  CreateDirectoryMode mode = CreateDirectoryMode::SINGLE;
+  bool sync = false;
+  bool owner_only = false;
+};
+
+struct RemoveDirectoryOptions {
+  RemoveDirectoryMode mode = RemoveDirectoryMode::SINGLE;
+  //! Fails with the reason when something of the directory cannot be removed,
+  //! instead of leaving it; a directory that does not exist is still no failure
+  bool strict = false;
+};
+
+struct ListFilesOptions {
+  bool recursive = false;
+  //! Fails with the reason when a directory cannot be read or one of its
+  //! entries cannot be examined, instead of listing less; a directory that does
+  //! not exist still lists nothing
+  bool strict = false;
+};
+
+enum class FileType {
+  //! Regular file
+  FILE_TYPE_REGULAR,
+  //! Directory
+  FILE_TYPE_DIR,
+  //! FIFO named pipe
+  FILE_TYPE_FIFO,
+  //! Socket
+  FILE_TYPE_SOCKET,
+  //! Symbolic link
+  FILE_TYPE_LINK,
+  //! Block device
+  FILE_TYPE_BLOCKDEV,
+  //! Character device
+  FILE_TYPE_CHARDEV,
+  //! Unknown or invalid file handle
+  FILE_TYPE_INVALID,
+};
+
+enum class FileExistence : uint8_t {
+  EXISTS,
+  MISSING,
+  FORBIDDEN,
+  UNKNOWN,
+};
+
+struct FileMetadata {
+  int64_t file_size = -1;
+  timestamp_t last_modification_time = timestamp_t::ninfinity();
+  FileType file_type = FileType::FILE_TYPE_INVALID;
+  optional_idx device_id;
+  optional_idx file_id;
+  //! Optional: tag that uniquely identifies the version of the file (e.g., HTTP
+  //! ETag). Empty if the storage backend does not provide one.
+  std::string version_tag;
+  //! Time until which (inclusive) cached data may be served without
+  //! revalidation. Unset means the backend provides no freshness information;
+  //! infinities mean always valid/invalid.
+  std::optional<timestamp_t> cache_valid_until;
+
+  // A key-value pair of the extended file metadata, which could store any
+  // attributes.
+  irs::containers::FlatHashMap<std::string, Value> extended_file_info;
+};
+
+//! What the writer of a file knows of it once it is closed: a reader told this
+//! opens the file without asking its filesystem for it
+struct WrittenFile {
+  idx_t size = 0;
+  std::string_view version_tag;
+  //! The version was read back from a record of the write instead of being told
+  //! by the file's filesystem: the file may have been stored again since, with
+  //! the same bytes, so the first read of it is what confirms the tag
+  bool recorded = false;
+};
+
+//! Bytes after the end of a file written from start to end, which its writer
+//! fills in place
+struct FileWriteWindow {
+  data_ptr_t data = nullptr;
+  idx_t size = 0;
+};
+
+//! Writes a new file from start to end in place: the bytes of the file are
+//! written straight into the windows it gives. A writer destroyed before it
+//! closes aborts
+class FileWriter {
+ public:
+  virtual ~FileWriter();
+
+  //! The memory the next bytes of the file go to, at least one byte
+  virtual FileWriteWindow Window() = 0;
+  //! Appends the first [nr_bytes] bytes of the last window, whose CRC32C is
+  //! [crc32c], to the file
+  virtual void Commit(idx_t nr_bytes, uint32_t crc32c) = 0;
+  //! Appends [nr_bytes] bytes of the caller's, after a commit, when the writer
+  //! takes them that way at least as cheaply as through its windows. Returns
+  //! false, having written nothing, when they have to go through a window
+  virtual bool Append(const_data_ptr_t data, idx_t nr_bytes) = 0;
+  //! Finishes the file at the bytes committed. Returns the version tag its
+  //! filesystem gave the file, empty when it gave none
+  virtual std::string Close() = 0;
+  //! Drops the file and the bytes committed
+  virtual void Abort() noexcept = 0;
+};
+
+class FileWriteHold {
+ public:
+  virtual ~FileWriteHold();
+};
+
+//! A buffer one piece of a scattered read fills, or the bytes it skips when it
+//! has no data
+struct FileReadTarget {
+  data_ptr_t data = nullptr;
+  idx_t size = 0;
+
+  //! The bytes a scattered read into [targets] reads
+  static idx_t TotalSize(std::span<const FileReadTarget> targets) {
+    idx_t size = 0;
+    for (auto& target : targets) {
+      size += target.size;
+    }
+    return size;
+  }
+};
+
+//! Told, while a scattered read goes on, how many of its targets hold their
+//! bytes for good: a reader of the first bytes of a long read does not wait for
+//! its last ones
+class FileReadProgress {
+ public:
+  virtual ~FileReadProgress() = default;
+  //! The first [count] targets are filled
+  virtual void Filled(idx_t count) = 0;
+};
+
+class FileReadTargetWriter {
+ public:
+  explicit FileReadTargetWriter(
+    std::span<const FileReadTarget> targets_p,
+    optional_ptr<FileReadProgress> progress_p = nullptr)
+    : targets(targets_p),
+      capacity(FileReadTarget::TotalSize(targets_p)),
+      progress(progress_p) {}
+
+  idx_t Capacity() const { return capacity; }
+  idx_t Written() const { return written; }
+
+  bool Write(const_data_ptr_t data, idx_t size) {
+    if (size > capacity - written) {
+      return false;
+    }
+    written += size;
+    while (size > 0) {
+      auto& target = targets[index];
+      const auto chunk = std::min(size, target.size - offset);
+      if (target.data && index >= told) {
+        memcpy(target.data + offset, data, chunk);
+      }
+      data += chunk;
+      size -= chunk;
+      offset += chunk;
+      if (offset == target.size) {
+        index++;
+        offset = 0;
+        if (publishing && index > told) {
+          told = index;
+          progress->Filled(index);
+        }
+      }
+    }
+    return true;
+  }
+
+  //! The bytes written from here on are final: the progress is told of every
+  //! target they fill
+  void Publish() { publishing = bool(progress); }
+
+  //! Starts over, unpublished. The targets the progress was told of keep their
+  //! bytes: they may be read already
+  void Reset() {
+    index = 0;
+    offset = 0;
+    written = 0;
+    publishing = false;
+  }
+
+ private:
+  std::span<const FileReadTarget> targets;
+  idx_t capacity;
+  optional_ptr<FileReadProgress> progress;
+  idx_t index = 0;
+  idx_t offset = 0;
+  idx_t written = 0;
+  //! The targets the progress was told of
+  idx_t told = 0;
+  bool publishing = false;
+};
+
+//! Measured network throughput for a (remote) file handle. Used to size
+//! prefetch coalescing gaps.
+struct NetworkThroughputEstimate {
+  //! Round-trip latency + request setup, in seconds
+  double latency_seconds = 0;
+  //! Single-stream throughput, in bytes per second
+  double bandwidth_bytes_per_s = 0;
+};
+
+struct FileHandle {
+ public:
+  FileHandle(FileSystem& file_system, std::string path_p, FileOpenFlags flags_p)
+    : file_system(file_system),
+      path(std::move(path_p)),
+      flags(std::move(flags_p)) {}
+  FileHandle(const FileHandle&) = delete;
+  virtual ~FileHandle() = default;
+
+  // Read at [nr_bytes] bytes into [buffer], and return the bytes actually read.
+  // File offset will be changed, which advances for number of bytes read.
+  int64_t Read(void* buffer, idx_t nr_bytes);
+  int64_t Read(QueryContext context, void* buffer, idx_t nr_bytes);
+  int64_t Write(void* buffer, idx_t nr_bytes);
+  int64_t Write(QueryContext context, void* buffer, idx_t nr_bytes);
+  // Read at [nr_bytes] bytes into [buffer].
+  // File offset will not be changed.
+  void Read(void* buffer, idx_t nr_bytes, idx_t location);
+  void Read(QueryContext context, void* buffer, idx_t nr_bytes, idx_t location);
+  bool TryReadWithoutWaiting(QueryContext context, void* buffer, idx_t nr_bytes,
+                             idx_t location);
+  void ReadInPlace(QueryContext context, idx_t nr_bytes, idx_t location);
+  void Write(QueryContext context, void* buffer, idx_t nr_bytes,
+             idx_t location);
+  void Seek(idx_t location);
+  void Reset();
+  idx_t SeekPosition();
+  void Sync();
+  //! Starts writing back [location, location + nr_bytes), already written, so a
+  //! later Sync waits less
+  void HintWriteback(idx_t location, idx_t nr_bytes);
+  void HintRead(idx_t location, idx_t nr_bytes);
+  void Truncate(int64_t new_size);
+  //! Abandon an incomplete write without publishing any buffered or staged
+  //! data.
+  void AbortWrite();
+  void AbortWriteQuietly() noexcept;
+  virtual idx_t GetProgress();
+  virtual FileCompressionType GetFileCompressionType() {
+    return FileCompressionType::UNCOMPRESSED;
+  }
+
+  virtual bool CanSeek();
+  FileWriteMode GetWriteMode();
+  bool WritesMayBlock();
+  virtual bool IsPipe();
+  bool OnDiskFile();
+  //! Try to obtain a network throughput estimate (Local files return false).
+  bool TryGetNetworkThroughput(NetworkThroughputEstimate& result);
+  idx_t GetFileSize();
+  FileType GetType();
+  FileMetadata Stats();
+
+  void TryAddLogger(FileOpener& opener);
+
+  //! Closes the file handle.
+  virtual void Close() = 0;
+
+  std::string GetPath() const { return path; }
+
+  FileOpenFlags GetFlags() const { return flags; }
+
+ public:
+  FileSystem& file_system;
+  std::string path;
+  FileOpenFlags flags;
+
+  std::shared_ptr<Logger> logger;
+  //! Whether reads/writes through this handle are counted in the query's I/O
+  //! metrics. Set to false for wrapper handles (e.g. compressed files) that
+  //! delegate the real on-disk I/O to a child handle, so that the bytes are
+  //! attributed to the child handle (the actual disk I/O) and not
+  //! double-counted.
+  bool track_io = true;
+};
+
+class FileSystem {
+ public:
+  virtual ~FileSystem() = default;
+
+ public:
+  static FileSystem& GetFileSystem(ClientContext& context);
+
+  virtual std::unique_ptr<FileHandle> OpenFile(
+    const std::string& path, FileOpenFlags flags,
+    optional_ptr<FileOpener> opener = nullptr);
+  std::unique_ptr<FileHandle> OpenFile(
+    const OpenFileInfo& path, const FileOpenFlags& flags,
+    optional_ptr<FileOpener> opener = nullptr);
+
+  //! Open a memory-mapped view of [path]. Throws if not supported by this
+  //! filesystem.
+  virtual std::unique_ptr<MemoryMappedFile> MemoryMapFile(
+    const OpenFileInfo& path, FileOpenFlags flags, const MMapOptions& options,
+    optional_ptr<FileOpener> opener = nullptr);
+  //! [path] as a file of cache blocks, which a reader pins, when this
+  //! filesystem reads the file through the external file cache; null for a file
+  //! it reads any other way, such as by mapping it. [written] is what the
+  //! file's writer knew of it
+  virtual std::shared_ptr<InputFile> OpenBlockFile(
+    const std::string& path, optional_ptr<const WrittenFile> written = nullptr);
+  //! Opens [path] to be read from memory: in cache blocks when this filesystem
+  //! reads it through the external file cache, mapped otherwise, with [access]
+  //! as the way the mapping is read
+  std::shared_ptr<InputFile> OpenInputFile(
+    const std::string& path, MappedFileAccess access = MappedFileAccess::NORMAL,
+    optional_ptr<const WrittenFile> written = nullptr);
+  //! A writer of a new file at [path], replacing any file there, that fills the
+  //! file in place. A filesystem that reads [path] through the external file
+  //! cache keeps the blocks written there for the file's readers
+  virtual std::unique_ptr<FileWriter> OpenFileWriter(
+    const std::string& path, optional_ptr<FileOpener> opener = nullptr);
+  //! Copies each closed file at [paths] this filesystem keeps in cache blocks
+  //! into one buffer-managed allocation, which spills only while nothing maps
+  //! it; readers that pinned its blocks keep them until they close. Either all
+  //! of these files are copied or, when one fails, none. Any other file stays
+  //! as it is
+  virtual void Compact(std::span<const std::string> paths);
+
+  //! Read exactly nr_bytes from the specified location in the file. Fails if
+  //! nr_bytes could not be read. This is equivalent to calling
+  //! SetFilePointer(location) followed by calling Read().
+  virtual void Read(FileHandle& handle, void* buffer, int64_t nr_bytes,
+                    idx_t location);
+  virtual bool TryReadWithoutWaiting(FileHandle& handle, void* buffer,
+                                     idx_t nr_bytes, idx_t location);
+  virtual void ReadInPlace(FileHandle& handle, idx_t nr_bytes, idx_t location);
+  //! Reads the consecutive bytes at [location] into [targets] in order, as one
+  //! read, skipping the bytes of a target without data. Fails if they could not
+  //! all be read.
+  virtual void ReadScattered(FileHandle& handle,
+                             std::span<const FileReadTarget> targets,
+                             idx_t location);
+  //! ReadScattered that tells [progress] of each target as it fills, when the
+  //! file system reads the bytes in order from a response it has checked; one
+  //! that cannot tells nothing. The last target may be left to the return, so
+  //! that who waits for it finds the read ended and logged
+  virtual void ReadStreamed(FileHandle& handle,
+                            std::span<const FileReadTarget> targets,
+                            idx_t location, FileReadProgress& progress);
+  //! Write exactly nr_bytes to the specified location in the file. Fails if
+  //! nr_bytes could not be written. This is equivalent to calling
+  //! SetFilePointer(location) followed by calling Write().
+  virtual void Write(FileHandle& handle, void* buffer, int64_t nr_bytes,
+                     idx_t location);
+  virtual void WriteHeld(FileHandle& handle, data_ptr_t buffer, idx_t nr_bytes,
+                         idx_t location, uint32_t crc32c,
+                         std::unique_ptr<FileWriteHold> hold);
+  //! Read nr_bytes from the specified file into the buffer, moving the file
+  //! pointer forward by nr_bytes. Returns the amount of bytes read.
+  virtual int64_t Read(FileHandle& handle, void* buffer, int64_t nr_bytes);
+  //! Write nr_bytes from the buffer into the file, moving the file pointer
+  //! forward by nr_bytes.
+  virtual int64_t Write(FileHandle& handle, void* buffer, int64_t nr_bytes);
+  //! Excise a range of the file. The OS can drop pages from the page-cache, and
+  //! the file-system is free to deallocate this range (sparse file support).
+  //! Reads to the range will succeed but will return undefined data.
+  virtual bool Trim(FileHandle& handle, idx_t offset_bytes, idx_t length_bytes);
+
+  //! Returns the file size of a file handle, returns -1 on error
+  virtual int64_t GetFileSize(FileHandle& handle);
+  //! Returns the file last modified time of a file handle, returns timespec
+  //! with zero on all attributes on error
+  virtual timestamp_t GetLastModifiedTime(FileHandle& handle);
+  //! Returns a tag that uniquely identifies the version of the file,
+  //! used for checking cache invalidation for CachingFileSystem httpfs files
+  virtual std::string GetVersionTag(FileHandle& handle);
+  //! Returns the current cache freshness deadline, if provided by the file
+  //! system
+  virtual std::optional<timestamp_t> GetCacheValidUntil(FileHandle& handle);
+  //! Returns the file type of the attached handle
+  virtual FileType GetFileType(FileHandle& handle);
+  //! Returns the file stats of the attached handle.
+  virtual FileMetadata Stats(FileHandle& handle);
+  //! Returns the stats of a file, or nullopt if the file does not exist.
+  virtual std::optional<FileMetadata> GetStatsIfExists(
+    const OpenFileInfo& file, optional_ptr<FileOpener> opener = nullptr);
+  //! Truncate a file to a maximum size of new_size, new_size should be smaller
+  //! than or equal to the current size of the file
+  virtual void Truncate(FileHandle& handle, int64_t new_size);
+
+  //! Check if a directory exists
+  virtual FileExistence TryDirectoryExists(
+    const std::string& directory, optional_ptr<FileOpener> opener = nullptr,
+    optional_ptr<irs::pg::SqlErrorData> error = nullptr);
+  bool DirectoryExists(const std::string& directory,
+                       optional_ptr<FileOpener> opener = nullptr);
+  //! Create a directory if it does not exist
+  virtual void CreateDirectory(const std::string& directory,
+                               optional_ptr<FileOpener> opener = nullptr);
+  //! Create one directory or a directory tree. Returns whether this call is
+  //! known to have created the target.
+  virtual bool CreateDirectoryExtended(
+    const std::string& directory, const CreateDirectoryOptions& options,
+    optional_ptr<FileOpener> opener = nullptr);
+  //! Helper function that uses DirectoryExists and CreateDirectory to ensure
+  //! all directories in path are created
+  virtual void CreateDirectoriesRecursive(
+    const std::string& path, optional_ptr<FileOpener> opener = nullptr);
+  //! Recursively remove a directory and all files in it
+  virtual void RemoveDirectory(const std::string& directory,
+                               optional_ptr<FileOpener> opener = nullptr);
+  //! Remove an empty directory or a directory tree. Returns whether the target
+  //! was removed.
+  virtual bool RemoveDirectoryExtended(
+    const std::string& directory, const RemoveDirectoryOptions& options,
+    optional_ptr<FileOpener> opener = nullptr);
+
+  //! List files in a directory, invoking the callback method for each one with
+  //! (filename, is_dir)
+  virtual bool ListFiles(
+    const std::string& directory,
+    absl::FunctionRef<void(const std::string&, bool)> callback,
+    FileOpener* opener = nullptr);
+  bool ListFiles(const std::string& directory,
+                 absl::FunctionRef<void(OpenFileInfo& info)> callback,
+                 optional_ptr<FileOpener> opener = nullptr,
+                 const ListFilesOptions& options = ListFilesOptions());
+
+  //! Move a file from source path to the target, as an atomic action
+  virtual void MoveFile(const std::string& source, const std::string& target,
+                        optional_ptr<FileOpener> opener = nullptr);
+  virtual void CopyFile(const std::string& source, const std::string& target,
+                        optional_ptr<FileOpener> opener = nullptr);
+  //! Check if a file exists
+  virtual FileExistence TryFileExists(
+    const std::string& filename, optional_ptr<FileOpener> opener = nullptr,
+    optional_ptr<irs::pg::SqlErrorData> error = nullptr);
+  bool FileExists(const std::string& filename,
+                  optional_ptr<FileOpener> opener = nullptr);
+  static FileExistence ClassifyExistenceFailure(
+    const std::exception& ex, optional_ptr<irs::pg::SqlErrorData> error);
+  //! Check if path is a pipe or character device
+  virtual bool IsPipe(const std::string& filename,
+                      optional_ptr<FileOpener> opener = nullptr);
+  //! Remove a file from disk
+  virtual void RemoveFile(const std::string& filename,
+                          optional_ptr<FileOpener> opener = nullptr);
+  //! Remove a file from disk if it exists - if it does not exist, return false
+  virtual bool TryRemoveFile(const std::string& filename,
+                             optional_ptr<FileOpener> opener = nullptr);
+  //! Remove multiple files from disk - does not error if any file does not
+  //! exist. A file that cannot be removed does not keep the others: its failure
+  //! is thrown once all were tried
+  virtual void RemoveFiles(std::span<const std::string> filenames,
+                           optional_ptr<FileOpener> opener = nullptr);
+  //! Sync a file handle to disk
+  virtual void FileSync(FileHandle& handle);
+  //! Starts writing back [location, location + nr_bytes) of a file being
+  //! written; does nothing by default
+  virtual void HintWriteback(FileHandle& handle, idx_t location,
+                             idx_t nr_bytes);
+  virtual void HintRead(FileHandle& handle, idx_t location, idx_t nr_bytes);
+  //! Makes the names of the files created, moved or removed in [directory]
+  //! durable; a filesystem without directory entries has nothing to sync
+  virtual void SyncDirectory(const std::string& directory,
+                             optional_ptr<FileOpener> opener = nullptr);
+  //! Abandon an incomplete write represented by this file handle.
+  virtual void AbortFileWrite(FileHandle& handle);
+  //! Gets the working directory
+  static std::string GetWorkingDirectory();
+  //! Gets the users home directory
+  static std::string GetHomeDirectory(optional_ptr<FileOpener> opener);
+  //! Gets the users home directory
+  virtual std::string GetHomeDirectory() { return GetHomeDirectory(nullptr); }
+  //! Expands a given path, including e.g. expanding the home directory of the
+  //! user
+  static std::string ExpandPath(const std::string& path,
+                                optional_ptr<FileOpener> opener);
+  //! Expands a given path, including e.g. expanding the home directory of the
+  //! user
+  virtual std::string ExpandPath(const std::string& path) {
+    return FileSystem::ExpandPath(path, nullptr);
+  }
+  //! Returns the system-available memory in bytes. Returns
+  //! DConstants::INVALID_INDEX if the system function fails.
+  static optional_idx GetAvailableMemory();
+  //! Returns the space available on the disk. Returns DConstants::INVALID_INDEX
+  //! if the information was not available.
+  static optional_idx GetAvailableDiskSpace(const std::string& path);
+  //! Path separator for path
+  virtual std::string PathSeparator(const std::string& path);
+  //! Checks if path is is an absolute path
+  virtual bool IsPathAbsolute(const std::string& path);
+  //! Join two paths together. A name joined onto a path that is normalized
+  //! already is not parsed
+  static std::string JoinPath(std::string_view a, std::string_view path);
+  // Join N paths together
+  template<typename... ARGS>
+  static std::string JoinPath(std::string_view a, std::string_view b,
+                              ARGS... args) {
+    return JoinPath(JoinPath(a, b), args...);
+  }
+  //! Convert separators in a path to the local separators (e.g. convert "/"
+  //! into \\ on windows)
+  std::string ConvertSeparators(const std::string& path);
+  //! Extract the base name of a file (e.g. if the input is lib/example.dll the
+  //! base name is 'example')
+  std::string ExtractBaseName(const std::string& path);
+  //! Extract the extension of a file (e.g. if the input is lib/example.dll the
+  //! extension is 'dll')
+  std::string ExtractExtension(const std::string& path);
+  //! Extract the name of a file (e.g if the input is lib/example.dll the name
+  //! is 'example.dll')
+  std::string ExtractName(const std::string& path);
+
+  //! Returns the value of an environment variable - or the empty string if it
+  //! is not set
+  static std::string GetEnvVariable(const std::string& name);
+
+  //! Whether there is a glob in the string
+  static bool HasGlob(std::string_view path);
+  //! Runs a glob on the file system, returning a list of matching files
+  virtual std::vector<OpenFileInfo> Glob(const std::string& path,
+                                         FileOpener* opener = nullptr);
+  std::unique_ptr<MultiFileList> Glob(const std::string& path,
+                                      const FileGlobInput& input,
+                                      optional_ptr<FileOpener> opener);
+  std::unique_ptr<MultiFileList> GlobFileList(
+    const std::string& path,
+    const FileGlobInput& input = FileGlobOptions::DISALLOW_EMPTY);
+  std::vector<OpenFileInfo> GlobFiles(
+    const std::string& pattern,
+    const FileGlobInput& input = FileGlobOptions::DISALLOW_EMPTY);
+
+  //! registers a sub-file system to handle certain file name prefixes, e.g.
+  //! http:// etc.
+  virtual void RegisterSubSystem(std::unique_ptr<FileSystem> sub_fs);
+  //! Register a compression filesystem (both built-in and provided by
+  //! extensions), keyed by its compression type
+  virtual void RegisterCompressionFilesystem(
+    std::unique_ptr<CompressedFileSystem> fs);
+
+  //! Unregister a sub-filesystem by name
+  virtual void UnregisterSubSystem(const std::string& name);
+
+  // !Extract a sub-filesystem by name, with ownership transferred, return
+  // nullptr if not registered or the subsystem has been disabled.
+  virtual std::unique_ptr<FileSystem> ExtractSubSystem(const std::string& name);
+
+  //! List registered sub-filesystems, including builtin ones
+  virtual std::vector<std::string> ListSubSystems();
+
+  //! Whether or not a sub-system can handle a specific file path
+  virtual bool CanHandleFile(const std::string& fpath);
+
+  //! Set the file pointer of a file handle to a specified location. Reads and
+  //! writes will happen from this location
+  virtual void Seek(FileHandle& handle, idx_t location);
+  //! Reset a file to the beginning (equivalent to Seek(handle, 0) for simple
+  //! files)
+  virtual void Reset(FileHandle& handle);
+  virtual idx_t SeekPosition(FileHandle& handle);
+
+  //! If FS was manually set by the user
+  virtual bool IsManuallySet();
+  //! Return the write ordering contract for this handle.
+  virtual FileWriteMode GetWriteMode(FileHandle& handle);
+  virtual bool WritesMayBlock(FileHandle& handle);
+  //! Whether or not we can seek into the file
+  virtual bool CanSeek();
+  //! Whether or not the FS handles plain files on disk. This is relevant for
+  //! certain optimizations, as random reads in a file on-disk are much cheaper
+  //! than e.g. random reads in a file over the network
+  virtual bool OnDiskFile(FileHandle& handle);
+  //! Try to obtain a measured network throughput estimate. Default: not
+  //! supported (returns false). Used for file systems
+  virtual bool TryGetNetworkThroughput(FileHandle& handle,
+                                       NetworkThroughputEstimate& result) {
+    return false;
+  }
+
+  virtual optional_ptr<CompressedFileSystem> GetCompressedFileSystem(
+    const FileCompressionType& compression, const std::string& path);
+
+  //! Create a LocalFileSystem.
+  static std::unique_ptr<FileSystem> CreateLocal();
+
+  //! Whether this is a LocalFileSystem instance.
+  virtual bool IsLocalFileSystem() const;
+
+  //! Return the name of the filesystem. Used for forming diagnosis messages.
+  virtual std::string GetName() const = 0;
+
+  //! Whether or not a file is remote or local, based only on file path
+  static bool IsRemoteFile(std::string_view path);
+
+  static bool IsDirectory(const OpenFileInfo& info);
+
+  //! Canonicalize a path
+  virtual std::string CanonicalizePath(
+    const std::string& path, optional_ptr<FileOpener> opener = nullptr);
+
+ protected:
+  virtual std::unique_ptr<FileHandle> OpenFileExtended(
+    const OpenFileInfo& path, FileOpenFlags flags,
+    optional_ptr<FileOpener> opener);
+  virtual bool SupportsOpenFileExtended() const;
+
+  virtual bool ListFilesExtended(
+    const std::string& directory,
+    absl::FunctionRef<void(OpenFileInfo& info)> callback,
+    optional_ptr<FileOpener> opener, const ListFilesOptions& options);
+  virtual bool SupportsListFilesExtended() const;
+  bool WalkFiles(const std::string& directory,
+                 absl::FunctionRef<void(OpenFileInfo& info)> callback,
+                 optional_ptr<FileOpener> opener,
+                 const ListFilesOptions& options);
+
+  virtual std::unique_ptr<MultiFileList> GlobFilesExtended(
+    const std::string& path, const FileGlobInput& input,
+    optional_ptr<FileOpener> opener = nullptr);
+  virtual bool SupportsGlobExtended() const;
+};
+
+}  // namespace duckdb

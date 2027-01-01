@@ -77,7 +77,7 @@ BEGIN;
 statement ok
 INSERT INTO n VALUES (5);
 
-# serened keeps IS NOT DISTINCT FROM though the statistics show k holds no NULL: https://github.com/serenedb/serenedb/issues/3642
+# serened's statistics don't cover the transaction's uncommitted rows, so k keeps IS NOT DISTINCT FROM
 query
 EXPLAIN SELECT count(*) FROM n n1 WHERE EXISTS (SELECT 1 FROM n n2 WHERE n1.k IS NOT DISTINCT FROM n2.k);
 ----

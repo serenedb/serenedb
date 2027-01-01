@@ -20,12 +20,6 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "norm.hpp"
+#include "iresearch/index/norm.hpp"
 
-#include "iresearch/utils/attributes.hpp"
-
-namespace irs {
-
-REGISTER_ATTRIBUTE(Norm);
-
-}  // namespace irs
+namespace irs {}  // namespace irs

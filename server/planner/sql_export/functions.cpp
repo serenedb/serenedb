@@ -1,0 +1,412 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/function/scalar/tablefilter/filters.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/lambda.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/lambda.hpp"
+#include "server/planner/sql_export/expression_exporter.hpp"
+#include "server/planner/sql_export/expression_exporter_internal.hpp"
+#include "server/planner/sql_export/helpers.hpp"
+
+namespace duckdb {
+
+BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportLambda(
+  const BoundLambdaExpression& lambda, const BoundFunctionExpression& function,
+  idx_t logical_argument_count, const LogicalPlanVerificationPath& path) {
+  const bool has_lambda_body =
+    lambda.GetExpressionType() == ExpressionType::LAMBDA &&
+    lambda.GetReturnType() == LogicalType::LAMBDA && lambda.LambdaExpr();
+  const bool has_parameter_names =
+    lambda.ParameterCount() > 0 &&
+    lambda.ParameterNames().size() == lambda.ParameterCount();
+  if (!has_lambda_body || !lambda.Captures().empty() || !has_parameter_names) {
+    return BoundExpressionSQLExportResult::Failure(
+      {BoundExpressionSQLExportState::UnsupportedFeature(
+        path, "lambda_binding",
+        "The bound lambda does not retain its SQL parameter binding")});
+  }
+
+  std::vector<std::unique_ptr<ParsedExpression>> references;
+  for (idx_t index = 0; index < lambda.ParameterCount(); index++) {
+    auto& parameter =
+      lambda.ParameterNames()[lambda.ParameterCount() - index - 1];
+    references.push_back(std::make_unique<ColumnRefExpression>(parameter));
+  }
+  for (idx_t index = logical_argument_count;
+       index < function.GetChildren().size(); index++) {
+    auto reference = Export(*function.GetChildren()[index],
+                            SQLExportHelpers::ChildPath(path, index));
+    if (reference.HasError()) {
+      return reference;
+    }
+    references.push_back(std::move(reference.GetValue()));
+  }
+
+  lambda_reference_scopes.push_back(std::move(references));
+  try {
+    auto body =
+      Export(*lambda.LambdaExpr(), SQLExportHelpers::ChildPath(path, 0));
+    lambda_reference_scopes.pop_back();
+    if (body.HasError()) {
+      return body;
+    }
+    std::vector<std::string> parameter_names;
+    for (auto& parameter : lambda.ParameterNames()) {
+      parameter_names.push_back(parameter.GetIdentifierName());
+    }
+    return BoundExpressionSQLExportResult::Success(
+      std::make_unique<LambdaExpression>(std::move(parameter_names),
+                                         std::move(body.GetValue())));
+  } catch (...) {
+    lambda_reference_scopes.pop_back();
+    throw;
+  }
+}
+
+BoundExpressionSQLExportResult
+BoundExpressionSQLExportState::ExportScalarFunction(
+  const BoundFunctionExpression& expression,
+  const LogicalPlanVerificationPath& path) {
+  auto& function = expression.Function();
+  auto& definition = function.GetDefinition();
+  D_ASSERT(definition);
+  if (function.GetBindCallback() == TableFilterFunctions::Bind &&
+      TableFilterFunctions::IsTableFilterFunction(function.GetName())) {
+    auto identity = BoundExpressionSQLExportState::DefinitionFunctionIdentity(
+      *definition, function.GetLogicalArguments(),
+      function.GetLogicalReturnType());
+    if (!context.discard_optimizer_metadata) {
+      return BoundExpressionSQLExportResult::Failure(
+        {BoundExpressionSQLExportState::UnsupportedFunction(
+          path, std::move(identity),
+          "Internal table filters require their complete logical plan")});
+    }
+    D_ASSERT(expression.GetReturnType() == LogicalType::BOOLEAN &&
+             expression.GetChildren().size() == 1);
+    return BoundExpressionSQLExportResult::Success(
+      ConstantExpression::FromValue(Value::BOOLEAN(true)));
+  }
+  auto identity = BoundExpressionSQLExportState::DefinitionFunctionIdentity(
+    *definition, function.GetLogicalArguments(),
+    function.GetLogicalReturnType());
+  if (!identity.IsValid()) {
+    identity.arguments.clear();
+    for (auto& child : expression.GetChildren()) {
+      identity.arguments.push_back(child->GetReturnType());
+    }
+    identity.return_type = expression.GetReturnType();
+    if (!identity.IsValid()) {
+      return BoundExpressionSQLExportResult::Failure(
+        {BoundExpressionSQLExportState::InternalExpressionInvariant(
+          path, expression, "Bound scalar function identity is incomplete")});
+    }
+  }
+  optional_idx lambda_index;
+  for (idx_t index = 0; index < std::min(expression.GetChildren().size(),
+                                         function.GetLogicalArguments().size());
+       index++) {
+    if (expression.GetChildren()[index]->GetExpressionClass() ==
+        ExpressionClass::BOUND_LAMBDA) {
+      if (lambda_index.IsValid()) {
+        return BoundExpressionSQLExportResult::Failure(
+          {BoundExpressionSQLExportState::UnsupportedFunction(
+            path, std::move(identity),
+            "The scalar function retains multiple SQL lambda arguments")});
+      }
+      lambda_index = index;
+    }
+  }
+  if (function.HasBindLambdaCallback() != lambda_index.IsValid()) {
+    return BoundExpressionSQLExportResult::Failure(
+      {BoundExpressionSQLExportState::UnsupportedFunction(
+        path, std::move(identity),
+        "The scalar function does not retain its SQL lambda argument")});
+  }
+  const auto logical_argument_count = function.GetLogicalArguments().size();
+  const auto child_count = expression.GetChildren().size();
+  const bool retained_variadic_arguments =
+    definition->GetSignature().GetArgs() &&
+    child_count >= logical_argument_count;
+  const bool has_scalar_arguments = child_count == logical_argument_count ||
+                                    retained_variadic_arguments ||
+                                    definition->HasUnbindCallback();
+  const bool has_expected_arguments = lambda_index.IsValid()
+                                        ? child_count >= logical_argument_count
+                                        : has_scalar_arguments;
+  if (!has_expected_arguments) {
+    return BoundExpressionSQLExportResult::Failure(
+      {BoundExpressionSQLExportState::UnsupportedFunction(
+        path, std::move(identity),
+        "The scalar function does not retain every SQL argument")});
+  }
+  if (!SQLExportHelpers::IsSQLValueType(expression.GetReturnType())) {
+    return BoundExpressionSQLExportResult::Failure(
+      {BoundExpressionSQLExportState::UnsupportedFunction(
+        path, std::move(identity),
+        "The retained scalar function definition is not representable as "
+        "SQL")});
+  }
+  const bool can_reconstruct_argument_names = definition->HasUnbindCallback();
+  if (definition->GetProperties().GetCaptureArgumentAliases() &&
+      !can_reconstruct_argument_names) {
+    return BoundExpressionSQLExportResult::Failure(
+      {BoundExpressionSQLExportState::UnsupportedFunction(
+        path, std::move(identity),
+        "The bound scalar function does not expose its SQL argument names")});
+  }
+  if (definition->GetProperties().RequiresExpressionNames() &&
+      !can_reconstruct_argument_names) {
+    return BoundExpressionSQLExportResult::Failure(
+      {BoundExpressionSQLExportState::UnsupportedFunction(
+        path, std::move(identity),
+        "The bound scalar function requires expression names that are not "
+        "retained")});
+  }
+  std::vector<Identifier> argument_names;
+  if (!definition->HasUnbindCallback() &&
+      !function.GetNamedArguments().empty()) {
+    auto positional_count = function.GetPositionalArgumentCount();
+    if (positional_count + function.GetNamedArguments().size() !=
+        expression.GetChildren().size()) {
+      return BoundExpressionSQLExportResult::Failure(
+        {BoundExpressionSQLExportState::UnsupportedFunction(
+          path, std::move(identity),
+          "The named SQL arguments are incomplete")});
+    }
+    argument_names.resize(expression.GetChildren().size());
+    for (idx_t i = 0; i < function.GetNamedArguments().size(); i++) {
+      argument_names[positional_count + i] = function.GetNamedArguments()[i];
+    }
+  }
+  std::vector<std::unique_ptr<ParsedExpression>> children;
+  auto sql_argument_count = lambda_index.IsValid()
+                              ? function.GetLogicalArguments().size()
+                              : expression.GetChildren().size();
+  for (idx_t child_index = 0; child_index < sql_argument_count; child_index++) {
+    auto child =
+      lambda_index == child_index
+        ? ExportLambda(downCast<BoundLambdaExpression>(
+                         *expression.GetChildren()[child_index]),
+                       expression, sql_argument_count,
+                       SQLExportHelpers::ChildPath(path, child_index))
+        : Export(*expression.GetChildren()[child_index],
+                 SQLExportHelpers::ChildPath(path, child_index));
+    if (child.HasError()) {
+      return child;
+    }
+    children.push_back(std::move(child.GetValue()));
+  }
+  std::unique_ptr<ParsedExpression> result;
+  if (definition->HasUnbindCallback()) {
+    FunctionUnbindInput input(expression, std::move(children));
+    result = definition->GetUnbindCallback()(input);
+    if (!result) {
+      return BoundExpressionSQLExportResult::Failure(
+        {BoundExpressionSQLExportState::UnsupportedFunction(
+          path, std::move(identity),
+          "The function cannot reconstruct its bound invocation")});
+    }
+  } else if (!argument_names.empty()) {
+    std::vector<FunctionArgument> arguments;
+    for (idx_t argument_index = 0; argument_index < children.size();
+         argument_index++) {
+      arguments.emplace_back(argument_names[argument_index],
+                             std::move(children[argument_index]));
+    }
+    result =
+      FunctionExpression::Builtin(definition->GetName(), std::move(arguments));
+  } else {
+    result =
+      FunctionExpression::Builtin(definition->GetName(), std::move(children));
+  }
+  return RestoreResultType(*definition, expression.GetReturnType(),
+                           std::move(result), path);
+}
+
+std::optional<std::vector<FunctionArgument>>
+BoundExpressionSQLExportState::CallArguments(
+  const BoundSimpleFunction& function,
+  std::span<std::unique_ptr<ParsedExpression>> children) {
+  const auto& names = function.GetNamedArguments();
+  const auto positional =
+    names.empty() ? children.size() : function.GetPositionalArgumentCount();
+  if (positional + names.size() != children.size()) {
+    return std::nullopt;
+  }
+  std::vector<FunctionArgument> arguments;
+  arguments.reserve(children.size());
+  for (idx_t i = 0; i < children.size(); i++) {
+    arguments.emplace_back(
+      i < positional ? Identifier() : names[i - positional],
+      std::move(children[i]));
+  }
+  return arguments;
+}
+
+BoundAggregateSQLExportResult BoundExpressionSQLExportState::BuildAggregateCall(
+  const BoundAggregateExpression& expression,
+  const LogicalPlanVerificationPath& path) {
+  D_ASSERT(expression.GetExpressionType() == ExpressionType::BOUND_AGGREGATE);
+  auto& function = expression.Function();
+  auto& definition = function.GetDefinition();
+  D_ASSERT(definition);
+  auto identity = BoundExpressionSQLExportState::DefinitionFunctionIdentity(
+    *definition, function.GetLogicalArguments(),
+    function.GetLogicalReturnType());
+  if (!identity.IsValid()) {
+    return BoundAggregateSQLExportResult::Failure(
+      {BoundExpressionSQLExportState::InternalExpressionInvariant(
+        path, expression, "Bound aggregate function identity is incomplete")});
+  }
+  if (!definition->HasUnbindCallback() &&
+      expression.GetChildren().size() !=
+        function.GetLogicalArguments().size()) {
+    return BoundAggregateSQLExportResult::Failure(
+      {BoundExpressionSQLExportState::UnsupportedFunction(
+        path, std::move(identity),
+        "The aggregate does not retain every SQL argument")});
+  }
+  if (!SQLExportHelpers::IsSQLValueType(expression.GetReturnType())) {
+    return BoundAggregateSQLExportResult::Failure(
+      {BoundExpressionSQLExportState::UnsupportedFunction(
+        path, std::move(identity),
+        "The retained aggregate function definition is not representable as "
+        "SQL")});
+  }
+  D_ASSERT(expression.GetAggregateType() == AggregateType::NON_DISTINCT ||
+           expression.GetAggregateType() == AggregateType::DISTINCT);
+  D_ASSERT(expression.StateExportMode() == AggregateStateExportMode::NONE ||
+           expression.StateExportMode() ==
+             AggregateStateExportMode::STATE_EXPORT);
+  if (!definition->HasUnbindCallback() &&
+      (definition->GetProperties().GetCaptureArgumentAliases() ||
+       definition->GetProperties().RequiresExpressionNames())) {
+    return BoundAggregateSQLExportResult::Failure(
+      {BoundExpressionSQLExportState::UnsupportedFunction(
+        path, std::move(identity),
+        "The bound aggregate requires argument aliases that are not "
+        "retained")});
+  }
+  std::vector<ChildExpression> source_children;
+  for (const auto& child : expression.GetChildren()) {
+    source_children.emplace_back(child.get());
+  }
+  if (expression.GetFilter()) {
+    source_children.emplace_back(expression.GetFilter().get(),
+                                 LogicalType::BOOLEAN);
+  }
+  if (expression.GetOrderBys()) {
+    for (auto& order : expression.GetOrderBys()->orders) {
+      D_ASSERT(order.type == OrderType::ASCENDING ||
+               order.type == OrderType::DESCENDING);
+      D_ASSERT(order.null_order == OrderByNullType::NULLS_FIRST ||
+               order.null_order == OrderByNullType::NULLS_LAST);
+      source_children.emplace_back(order.expression.get());
+    }
+  }
+
+  std::vector<std::unique_ptr<ParsedExpression>> children;
+  std::vector<LogicalPlanVerificationIssue> issues;
+  ExportChildren(source_children, path, children, issues);
+  if (!issues.empty()) {
+    return BoundAggregateSQLExportResult::Failure(std::move(issues));
+  }
+  std::unique_ptr<FunctionExpression> result;
+  if (definition->HasUnbindCallback()) {
+    std::vector<std::unique_ptr<ParsedExpression>> arguments;
+    for (idx_t i = 0; i < expression.GetChildren().size(); i++) {
+      arguments.push_back(std::move(children[i]));
+    }
+    AggregateFunctionUnbindInput input(expression, std::move(arguments));
+    result = definition->GetUnbindCallback()(input);
+    if (!result) {
+      return BoundAggregateSQLExportResult::Failure(
+        {BoundExpressionSQLExportState::UnsupportedFunction(
+          path, std::move(identity),
+          "The aggregate cannot reconstruct its bound invocation")});
+    }
+  } else {
+    auto arguments = CallArguments(
+      function, std::span{children}.first(expression.GetChildren().size()));
+    if (!arguments) {
+      return BoundAggregateSQLExportResult::Failure(
+        {BoundExpressionSQLExportState::UnsupportedFunction(
+          path, std::move(identity),
+          "The named SQL arguments are incomplete")});
+    }
+    result =
+      FunctionExpression::Builtin(definition->GetName(), std::move(*arguments),
+                                  sdb::catalog::Kind::Aggregate);
+  }
+  idx_t child_index = expression.GetChildren().size();
+  std::unique_ptr<ParsedExpression> filter;
+  if (expression.GetFilter()) {
+    filter = std::move(children[child_index++]);
+  }
+  auto order_bys = std::make_unique<OrderModifier>();
+  if (expression.GetOrderBys()) {
+    for (auto& order : expression.GetOrderBys()->orders) {
+      order_bys->orders.emplace_back(
+        order.type, order.null_order,
+        SQLExportHelpers::OrderExpression(order.expression->GetReturnType(),
+                                          std::move(children[child_index++])));
+    }
+  }
+  result->FilterMutable() = std::move(filter);
+  result->OrderByMutable() = std::move(order_bys);
+  result->DistinctMutable() = expression.IsDistinct();
+  result->ExportStateMutable() =
+    expression.StateExportMode() == AggregateStateExportMode::STATE_EXPORT;
+  return BoundAggregateSQLExportResult::Success(std::move(result));
+}
+
+BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportAggregate(
+  const BoundAggregateExpression& expression,
+  const LogicalPlanVerificationPath& path) {
+  auto call = BuildAggregateCall(expression, path);
+  if (call.HasError()) {
+    return BoundExpressionSQLExportResult::Failure(call);
+  }
+  if (expression.StateExportMode() != AggregateStateExportMode::NONE) {
+    return BoundExpressionSQLExportResult::Success(std::move(call.GetValue()));
+  }
+  return RestoreResultType(*expression.Function().GetDefinition(),
+                           expression.GetReturnType(),
+                           std::move(call.GetValue()), path);
+}
+
+BoundAggregateSQLExportResult
+BoundExpressionSQLExportState::ExportAggregateCall(
+  const BoundAggregateExpression& expression,
+  const LogicalPlanVerificationPath& path) {
+  auto call = BuildAggregateCall(expression, path);
+  if (call.HasError()) {
+    return call;
+  }
+  if (!expression.GetReturnType().EqualsIncludingCollation(
+        expression.Function().GetLogicalReturnType())) {
+    return BoundAggregateSQLExportResult::Failure(
+      {BoundExpressionSQLExportState::UnsupportedFeature(
+        path, "aggregate_call_result_type",
+        "A bare aggregate call cannot preserve the bound expression's logical "
+        "result type")});
+  }
+  return call;
+}
+
+}  // namespace duckdb

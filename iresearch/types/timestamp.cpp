@@ -1,0 +1,414 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/types/timestamp.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
+#include <chrono>
+#include <ctime>
+
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/text/civil_date.hpp"
+#include "iresearch/types/text/to_string.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/types/time_zone_names.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/system/windows.hpp"
+
+namespace duckdb {
+
+static_assert(sizeof(timestamp_t) == sizeof(int64_t), "timestamp_t was padded");
+
+std::atomic<TimeZoneNames::known_t> TimeZoneNames::known{nullptr};
+std::atomic<TimeZoneNames::abbreviation_t> TimeZoneNames::abbreviations{
+  nullptr};
+
+static bool CanStartTimestampSuffix(char c, bool zone_names) {
+  return c == 'Z' || c == '+' || c == '-' || absl::ascii_isspace(c) ||
+         (zone_names && absl::ascii_isalpha(c));
+}
+
+static bool DateTookEra(const char* str, idx_t pos) {
+  bool bc = false;
+  return pos >= 3 &&
+         (str[pos - 1] == ')' || (absl::ascii_isspace(str[pos - 3]) &&
+                                  Date::TryParseEra(str + pos - 2, 2, bc)));
+}
+
+// timestamp/datetime uses 64 bits, high 32 bits for date and low 32 bits for
+// time string format is YYYY-MM-DDThh:mm:ssZ T may be a space Z is optional ISO
+// 8601
+
+TimestampCastResult Timestamp::TryConvertTimestampTZ(
+  const char* str, idx_t len, timestamp_t& result, bool use_offset,
+  bool& has_offset, string_t& tz, optional_ptr<int32_t> nanos, bool strict,
+  optional_ptr<bool> month_range, optional_ptr<dtime_t> time_of_day) {
+  idx_t pos;
+  date_t date;
+  dtime_t time;
+  has_offset = false;
+  if (nanos) {
+    *nanos = 0;
+  }
+  if (time_of_day) {
+    *time_of_day = dtime_t(0);
+  }
+  bool bc = false;
+  const bool cut_era = Date::TryCutEra(str, len, bc);
+  bool special = false;
+  switch (Date::TryConvertDate(str, len, pos, date, special, false, strict,
+                               month_range, bc)) {
+    case DateCastResult::ERROR_INCORRECT_FORMAT:
+      return TimestampCastResult::ERROR_INCORRECT_FORMAT;
+    case DateCastResult::ERROR_RANGE:
+      return TimestampCastResult::ERROR_RANGE;
+    default:
+      break;
+  }
+  if (cut_era && DateTookEra(str, pos)) {
+    return TimestampCastResult::ERROR_INCORRECT_FORMAT;
+  }
+  has_offset = special;
+  if (pos == len) {
+    // no time: only a date or special
+    if (date == date_t::infinity()) {
+      result = timestamp_t::infinity();
+      return TimestampCastResult::SUCCESS;
+    } else if (date == date_t::ninfinity()) {
+      result = timestamp_t::ninfinity();
+      return TimestampCastResult::SUCCESS;
+    }
+    return Timestamp::TryFromDatetime(date, dtime_t(0), result)
+             ? TimestampCastResult::SUCCESS
+             : TimestampCastResult::ERROR_RANGE;
+  }
+  // try to parse a time field
+  if (str[pos] == ' ' || str[pos] == 'T') {
+    pos++;
+  }
+  const auto zone_check = TimeZoneNames::Check();
+  auto time_len = Time::FieldsEnd(str + pos, len - pos);
+  if (time_len == 0 && pos < len &&
+      (str[pos] == '+' || str[pos] == '-' ||
+       (zone_check && absl::ascii_isalpha(str[pos])))) {
+    time = dtime_t(0);
+  } else {
+    idx_t time_pos = 0;
+    // TryConvertTime may recursively call us, so we use TryConvertClock.
+    // Note that we can't pass strict== true here because we want to process any
+    // suffix.
+    if (!Time::TryConvertClock(str + pos, time_len, time_pos, time, false,
+                               nanos) ||
+        time_pos != time_len) {
+      return TimestampCastResult::ERROR_INCORRECT_FORMAT;
+    }
+    // The clock can be past the end of the day.
+    if (time.value > Interval::MICROS_PER_DAY) {
+      return TimestampCastResult::ERROR_RANGE;
+    }
+    pos += time_pos;
+    if (!Time::TryParseMeridiem(str, len, pos, time)) {
+      return TimestampCastResult::ERROR_RANGE;
+    }
+    if (pos < len &&
+        !CanStartTimestampSuffix(str[pos], zone_check != nullptr)) {
+      return TimestampCastResult::ERROR_INCORRECT_FORMAT;
+    }
+  }
+  if (!Timestamp::TryFromDatetime(date, time, result)) {
+    return TimestampCastResult::ERROR_RANGE;
+  }
+  if (time_of_day) {
+    *time_of_day = time;
+  }
+  if (pos < len) {
+    int32_t offset;
+    auto zone_pos = pos;
+    while (zone_pos < len && str[zone_pos] == ' ') {
+      zone_pos++;
+    }
+    const bool spaced = zone_pos > pos;
+    const bool sign =
+      zone_pos < len && (str[zone_pos] == '+' || str[zone_pos] == '-');
+    const bool name_after_z = zone_check && zone_pos + 1 < len &&
+                              absl::ascii_isalpha(str[zone_pos + 1]);
+    if (zone_pos < len && str[zone_pos] == 'Z' &&
+        ((!spaced && !name_after_z) || zone_pos + 1 == len ||
+         absl::ascii_isspace(str[zone_pos + 1]))) {
+      // skip a "Z" at the end (as per the ISO8601 specs)
+      pos = zone_pos + 1;
+      has_offset = true;
+    } else if ((!spaced || sign) &&
+               Timestamp::TryParseUTCOffset(str, zone_pos, len, offset)) {
+      pos = zone_pos;
+      const int64_t delta = offset * Interval::MICROS_PER_SEC;
+      if (use_offset &&
+          !TrySubtractOperator::Operation(result.value, delta, result.value)) {
+        return TimestampCastResult::ERROR_RANGE;
+      }
+      has_offset = true;
+    } else if (sign) {
+      return TimestampCastResult::ERROR_INCORRECT_FORMAT;
+    } else {
+      // Parse a time zone: / [A-Za-z0-9/_]+/
+      if (zone_check) {
+        pos = zone_pos;
+      } else if (str[pos++] != ' ') {
+        return TimestampCastResult::ERROR_NON_UTC_TIMEZONE;
+      }
+      auto tz_name = str + pos;
+      for (; pos < len && CharacterIsTimeZone(str[pos]); ++pos) {
+      }
+      auto tz_len = str + pos - tz_name;
+      if (tz_len) {
+        tz = string_t(tz_name, UnsafeNumericCast<uint32_t>(tz_len));
+      }
+      // Note that the caller must reinterpret the instant we return to the
+      // given time zone
+    }
+
+    // skip any spaces at the end
+    while (pos < len && absl::ascii_isspace(str[pos])) {
+      pos++;
+    }
+    if (pos < len) {
+      return TimestampCastResult::ERROR_INCORRECT_FORMAT;
+    }
+  }
+  return TimestampCastResult::SUCCESS;
+}
+
+TimestampCastResult Timestamp::TryConvertTimestamp(
+  const char* str, idx_t len, timestamp_t& result, bool use_offset,
+  optional_ptr<int32_t> nanos, bool strict, optional_ptr<bool> month_range) {
+  string_t tz(nullptr, 0);
+  bool has_offset = false;
+  auto success = TryConvertTimestampTZ(str, len, result, use_offset, has_offset,
+                                       tz, nanos, strict, month_range);
+  if (success != TimestampCastResult::SUCCESS) {
+    return success;
+  }
+  if (tz.GetSize() == 0) {
+    // no timezone provided - success!
+    if (strict && has_offset && !Date::IsSpecialText(str, len)) {
+      return TimestampCastResult::STRICT_UTC;
+    }
+    return TimestampCastResult::SUCCESS;
+  }
+  if (tz.GetSize() == 3) {
+    // we can ONLY handle UTC without ICU being loaded
+    auto tz_ptr = tz.GetData();
+    if ((tz_ptr[0] == 'u' || tz_ptr[0] == 'U') &&
+        (tz_ptr[1] == 't' || tz_ptr[1] == 'T') &&
+        (tz_ptr[2] == 'c' || tz_ptr[2] == 'C')) {
+      if (strict && has_offset) {
+        return TimestampCastResult::STRICT_UTC;
+      }
+      return TimestampCastResult::SUCCESS;
+    }
+  }
+  // We don't understand TZ without an extension, so fail if one was provided
+  // AND we were supposed to use it.
+  if (use_offset) {
+    return TimestampCastResult::ERROR_NON_UTC_TIMEZONE;
+  }
+  const auto zone_check = TimeZoneNames::Check();
+  if (zone_check && !zone_check(std::string_view(tz.GetData(), tz.GetSize()))) {
+    return TimestampCastResult::ERROR_INCORRECT_FORMAT;
+  }
+  return strict ? TimestampCastResult::STRICT_UTC
+                : TimestampCastResult::SUCCESS;
+}
+
+std::string Timestamp::FormatError(std::string_view str) {
+  return absl::StrCat(
+    "invalid timestamp field format: \"", str,
+    "\", expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])");
+}
+
+std::string Timestamp::UnsupportedTimezoneError(std::string_view str) {
+  return absl::StrCat("timestamp field value \"", str,
+                      "\" has a timestamp that is not UTC.\nUse the "
+                      "TIMESTAMPTZ type with the ICU extension loaded "
+                      "to handle non-UTC timestamps.");
+}
+
+bool Timestamp::TryParseUTCOffset(const char* str, idx_t& pos, idx_t len,
+                                  int32_t& offset_secs) {
+  idx_t curpos = pos;
+  if (curpos >= len || (str[curpos] != '+' && str[curpos] != '-')) {
+    return false;
+  }
+  const int sign = str[curpos++] == '-' ? -1 : 1;
+  const auto read_digits = [&](idx_t limit, int& value) {
+    const auto start = curpos;
+    value = 0;
+    while (curpos < len && curpos - start < limit &&
+           absl::ascii_isdigit(str[curpos])) {
+      value = value * 10 + (str[curpos++] - '0');
+    }
+    return curpos - start;
+  };
+  int number;
+  const auto digits = read_digits(4, number);
+  if (digits == 0) {
+    return false;
+  }
+  int hours = number;
+  int minutes = 0;
+  int seconds = 0;
+  if (digits > 2) {
+    hours = number / 100;
+    minutes = number % 100;
+  } else if (curpos < len && str[curpos] == ':') {
+    curpos++;
+    if (read_digits(2, minutes) == 0) {
+      return false;
+    }
+    if (curpos < len && str[curpos] == ':') {
+      curpos++;
+      if (read_digits(2, seconds) == 0) {
+        return false;
+      }
+    }
+  }
+  if (hours > 15 || minutes >= 60 || seconds >= 60) {
+    return false;
+  }
+  offset_secs = sign * ((hours * Interval::MINS_PER_HOUR + minutes) *
+                          Interval::SECS_PER_MINUTE +
+                        seconds);
+  pos = curpos;
+  return true;
+}
+
+std::string Timestamp::ToString(timestamp_t timestamp) {
+  char buffer[TimestampToStringCast::MAX_LENGTH];
+  return std::string(buffer, TimestampToStringCast::Write(timestamp, buffer));
+}
+
+[[noreturn, gnu::noinline]] void Timestamp::ThrowOutOfRange() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("timestamp out of range"));
+}
+
+[[noreturn, gnu::noinline]] void Timestamp::ThrowInfiniteTime(
+  const char* type) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("Can't get ", type, " of infinite TIMESTAMP"));
+}
+
+bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz,
+                                timestamp_t& result) {
+  if (!TryFromDatetime(date, timetz.time(), result)) {
+    return false;
+  }
+  // Offset is in seconds
+  const auto offset = int64_t(timetz.offset() * Interval::MICROS_PER_SEC);
+  if (!TryAddOperator::Operation(result.value, -offset, result.value)) {
+    return false;
+  }
+  return result.IsFinite();
+}
+
+[[noreturn, gnu::noinline]] void Timestamp::ThrowDatetimeRange() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("Date and time not in timestamp range"));
+}
+
+void Timestamp::Convert(timestamp_t timestamp, date_t& out_date,
+                        dtime_t& out_time) {
+  if (!timestamp.IsFinite()) [[unlikely]] {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Date out of range in timestamp conversion"));
+  }
+  int64_t days = 0;
+  SplitCivilDays<CIVIL_MICROS_PER_DAY>(timestamp.value, days, out_time.value);
+  out_date = date_t(static_cast<int32_t>(days));
+}
+
+void Timestamp::Convert(timestamp_ns_t input, date_t& out_date,
+                        dtime_t& out_time, int32_t& out_nanos) {
+  if (!input.IsFinite()) [[unlikely]] {
+    ThrowInfiniteTime("TIME_NS");
+  }
+  int64_t days;
+  int64_t nanos;
+  SplitCivilDays<CIVIL_NANOS_PER_DAY>(input.value, days, nanos);
+  out_date = date_t(static_cast<int32_t>(days));
+  out_time = dtime_t(nanos / Interval::NANOS_PER_MICRO);
+  out_nanos = static_cast<int32_t>(nanos % Interval::NANOS_PER_MICRO);
+}
+
+timestamp_t Timestamp::GetCurrentTimestamp() {
+  auto now = std::chrono::system_clock::now();
+  auto epoch_micros = std::chrono::duration_cast<std::chrono::microseconds>(
+                        now.time_since_epoch())
+                        .count();
+  return FromEpochMicroSeconds(epoch_micros);
+}
+
+[[noreturn, gnu::noinline]] void Timestamp::ThrowEpochRange(const char* unit) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+    ERR_MSG("Could not convert Timestamp(", unit, ") to Timestamp(US)"));
+}
+
+int64_t Timestamp::GetEpochMs(timestamp_t timestamp) {
+  D_ASSERT(timestamp.IsFinite());
+  return timestamp.value / Interval::MICROS_PER_MSEC;
+}
+
+bool Timestamp::TryGetEpochNanoSeconds(timestamp_t timestamp, int64_t& result) {
+  D_ASSERT(timestamp.IsFinite());
+  if (!TryMultiplyOperator::Operation(timestamp.value,
+                                      Interval::NANOS_PER_MICRO, result)) {
+    return false;
+  }
+  return true;
+}
+
+int64_t Timestamp::GetEpochNanoSeconds(timestamp_ns_t timestamp) {
+  D_ASSERT(timestamp.IsFinite());
+  return timestamp.value;
+}
+
+double Timestamp::GetJulianDay(timestamp_t timestamp) {
+  double result = double(Timestamp::GetTime(timestamp).value);
+  result /= Interval::MICROS_PER_DAY;
+  result += double(Date::ExtractJulianDay(Timestamp::GetDate(timestamp)));
+  return result;
+}
+
+TimestampComponents Timestamp::GetComponents(timestamp_t timestamp) {
+  date_t date;
+  dtime_t time;
+
+  Convert(timestamp, date, time);
+
+  TimestampComponents result;
+  Date::Convert(date, result.year, result.month, result.day);
+  Time::Convert(time, result.hour, result.minute, result.second,
+                result.microsecond);
+  result.nanosecond = 0;
+  return result;
+}
+
+}  // namespace duckdb

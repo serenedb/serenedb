@@ -24,10 +24,7 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/lead/boolean_sparse.hpp"
 #include "iresearch/search/lead/boolean_window.hpp"
@@ -36,14 +33,17 @@
 #include "iresearch/search/lead/make.hpp"
 #include "iresearch/search/lead/node.hpp"
 #include "iresearch/search/lead/two_phase.hpp"
+#include "iresearch/search/plan/collect.hpp"
+#include "iresearch/search/plan/node_family.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_policy.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::lead {
 
-struct Family {
-  using Result = Node::ptr;
+struct Family : detail::NodeFamily<Node, Impl, ConstantScoredImpl> {
   template<typename Slots>
   using TwoPhaseDocs = lead::TwoPhaseDocs<Slots>;
   template<typename Slots>
@@ -51,30 +51,15 @@ struct Family {
   using DocsContext = utils::Empty;
   using ScoredContext = detail::ScoredCtx;
 
-  static uint64_t Interrogations(const DocsContext&) noexcept { return 0; }
-
-  static uint64_t Interrogations(const ScoredContext&) noexcept { return 0; }
+  template<typename Context>
+  static uint64_t Interrogations(const Context&) noexcept {
+    return 0;
+  }
 
   static DocsContext DocsOf(const ScoredContext&) noexcept { return {}; }
 
   static const detail::ScoredCtx& Scoring(const ScoredContext& ctx) noexcept {
     return ctx;
-  }
-
-  template<typename Node, typename... Args>
-  static Result Docs(const DocsContext&, Args&&... args) {
-    return std::make_unique<Impl<Node>>(std::forward<Args>(args)...);
-  }
-
-  template<typename Node, typename... Args>
-  static Result Constant(const ScoredContext&, score_t value, Args&&... args) {
-    return std::make_unique<ConstantScoredImpl<Node>>(
-      value, std::forward<Args>(args)...);
-  }
-
-  template<typename Node, typename... Args>
-  static Result Scored(const ScoredContext&, Args&&... args) {
-    return std::make_unique<Impl<Node>>(std::forward<Args>(args)...);
   }
 
   static constexpr bool kRoot = false;
@@ -144,10 +129,6 @@ struct Family {
 
   static detail::TableFilter* BitsetTable(const DocsContext&) noexcept {
     return nullptr;
-  }
-
-  static doc_id_t BitsetSpan(const DocsContext&, doc_id_t docs_count) noexcept {
-    return docs_count;
   }
 
   static Result Make(const HnswQuery& query, const ScoredContext& ctx);

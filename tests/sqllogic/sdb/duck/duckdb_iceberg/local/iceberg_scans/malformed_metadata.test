@@ -26,7 +26,11 @@ edit decimal 's/"type" : "long"/"type" : "decimal"/' &&
 edit open_decimal 's/"type" : "long"/"type" : "decimal(4, 2"/' &&
 edit text_decimal 's/"type" : "long"/"type" : "decimal(a, b)"/' &&
 edit scale 's/"type" : "long"/"type" : "decimal(2, 5)"/' &&
-edit precision 's/"type" : "long"/"type" : "decimal(50, 2)"/'
+edit precision 's/"type" : "long"/"type" : "decimal(50, 2)"/' &&
+edit huge_int 's/"type" : "long"/"type" : "int", "initial-default" : 18446744073709551611/' &&
+edit huge_long 's/"type" : "long"/"type" : "long", "initial-default" : 18446744073709551615/' &&
+edit new_double 's/"type" : "long"/"type" : "long" }, { "id" : 9, "name" : "extra", "required" : false, "type" : "double", "initial-default" : 10000000000000000000/' &&
+edit no_last_column_id '/"last-column-id" :/d'
 
 statement error
 SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'no_location');
@@ -152,3 +156,42 @@ statement error
 SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'precision');
 ----
 db error: ERROR: Invalid decimal type "decimal(50, 2)" - precision must be between 1 and 38 and scale between 0 and the precision
+
+
+# An integer that its type can't hold is refused instead of cut to its low bits.
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'huge_int');
+----
+db error: ERROR: Invalid JSON value for field 'user_id' of type INTEGER
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'huge_long');
+----
+db error: ERROR: Invalid JSON value for field 'user_id' of type BIGINT
+
+
+query
+SELECT DISTINCT extra FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'new_double');
+----
+extra
+1e+19
+
+
+# Without last-column-id the table can be read, and so can its scan plan.
+query
+SELECT count(*) AS n FROM iceberg_scan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'no_last_column_id');
+----
+n
+6
+
+
+statement ok
+SET VARIABLE malformed_tasks = (SELECT list(task) FROM (SELECT * FROM iceberg_scan_plan('${__TEST_DIR__}/events', allow_moved_paths => true, version => 'no_last_column_id')) task);
+
+
+query
+SELECT count(*) AS n FROM iceberg_scan_tasks(getvariable('malformed_tasks'));
+----
+n
+6

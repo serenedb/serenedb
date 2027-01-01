@@ -22,28 +22,14 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/storage/arena_allocator.hpp>
 
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
 namespace irs::analysis {
-
-IRS_FORCE_INLINE inline duckdb::string_t ReplaceTerm(
-  duckdb::string_t term, std::string_view bytes,
-  duckdb::ArenaAllocator& arena) {
-  const auto size = static_cast<uint32_t>(bytes.size());
-  if (size <= duckdb::string_t::INLINE_LENGTH) {
-    return MakeTermView(bytes);
-  }
-  if (bytes.data() == term.GetData() && size == term.GetSize()) {
-    return term;
-  }
-  auto* mem = arena.Allocate(std::max<size_t>(size, kTermViewSlack));
-  std::memcpy(mem, bytes.data(), size);
-  return MakeTermViewPadded(mem, size);
-}
 
 struct TokenStage {
   virtual bool ProcessTokens(TokenBatch& batch, BatchCtx& ctx) = 0;
@@ -76,20 +62,22 @@ struct TypedTokenStage : TokenStage {
     template<TokenLayout L, EmitTag... Rest>
     IRS_FORCE_INLINE void Emit(const duckdb::string_t& value, const char* data,
                                uint32_t size, Rest...) {
-      *_slot = ReplaceTerm(value, {data, size}, *_arena);
+      if (size <= duckdb::string_t::INLINE_LENGTH) {
+        *_slot = MakeTermView(data, size, data + size);
+      } else if (data == value.GetData() && size == value.GetSize()) {
+        *_slot = value;
+      } else {
+        *_slot = CopyTerm(*_arena, data, size);
+      }
       _emitted = true;
     }
 
     template<TokenLayout L, EmitTag... Rest>
     IRS_FORCE_INLINE void Emit(const char* data, uint32_t size,
                                const char* limit, Rest...) {
-      if (size <= duckdb::string_t::INLINE_LENGTH) {
-        *_slot = MakeTermView(data, size, limit);
-      } else {
-        auto* mem = _arena->Allocate(std::max<size_t>(size, kTermViewSlack));
-        std::memcpy(mem, data, size);
-        *_slot = MakeTermViewPadded(mem, size);
-      }
+      *_slot = size <= duckdb::string_t::INLINE_LENGTH
+                 ? MakeTermView(data, size, limit)
+                 : CopyTerm(*_arena, data, size);
       _emitted = true;
     }
 
@@ -114,7 +102,7 @@ struct TypedTokenStage : TokenStage {
         std::memcpy(tmp, &n, sizeof n);
         *_slot = std::bit_cast<duckdb::string_t>(tmp);
       } else {
-        auto* mem = _arena->Allocate(std::max(size, kTermViewSlack));
+        auto* mem = AllocateTerm(*_arena, size);
         const auto n = static_cast<uint32_t>(build(mem));
         SDB_ASSERT(n <= size);
         *_slot = MakeTermViewPadded(mem, n);

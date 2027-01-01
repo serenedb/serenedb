@@ -1,0 +1,56 @@
+control substitution on
+
+# When states are merged, a value that only one of them tracks gets what the filter of the other has counted, so the most frequent value stays on top.
+query
+SELECT finalize(combine_aggr(s ORDER BY g)) AS top FROM (
+  SELECT g, approx_top_k(v, 1) EXPORT_STATE s
+  FROM (VALUES (0, 'a', 5), (0, 'b', 5), (0, 'c', 5), (1, 'x', 6), (1, 'y', 5), (1, 'z', 5)) t(g, v, n), range(n)
+  GROUP BY g
+);
+----
+top
+{x}
+
+
+# The tree of a window merges two full states of 16 rows and goes on with single rows, which the merged filter doesn't let in too early.
+query
+SELECT approx_top_k(v, 1) OVER (ORDER BY i ROWS UNBOUNDED PRECEDING) AS top FROM (
+  SELECT i, substr('aaaaaabbbbbcccccxxxxxxyyyyzzzzcaaabbcc', i, 1) AS v FROM range(1, 39) r(i)
+) QUALIFY i = 38;
+----
+top
+{a}
+
+
+# Values that occur once each never win over one that occurs five times, however the rows of a group are spread over the threads.
+foreach threads 1 4 8
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) AS wrong FROM (
+  SELECT g, approx_top_k(v, 1) AS top
+  FROM (SELECT i % 1000 AS g, CASE WHEN i // 1000 < 5 THEN 0 ELSE i // 1000 END AS v FROM range(16000) r(i))
+  GROUP BY g
+) WHERE top <> [0];
+----
+wrong
+0
+
+
+query
+SELECT count(*) AS wrong FROM (
+  SELECT g, approx_top_k(v, 1) AS top
+  FROM (SELECT i % 100000 AS g, CASE WHEN i // 100000 < 5 THEN 0 ELSE i // 100000 END AS v FROM range(1600000) r(i))
+  GROUP BY g
+) WHERE top <> [0];
+----
+wrong
+0
+
+
+endloop
+
+statement ok
+RESET threads;

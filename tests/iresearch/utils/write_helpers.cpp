@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "utils/write_helpers.hpp"
+#include "tests/iresearch/utils/write_helpers.hpp"
 
 #include <bit>
 

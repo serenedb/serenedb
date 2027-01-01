@@ -11,8 +11,8 @@ CAUSES = {
     "index_am": "SereneDB indexes use access methods of their own",
     "index_desc": "CREATE INDEX drops DESC",
     "numeric": "A bare numeric is DECIMAL(38,10)",
-    "pgonly": "Identity columns, referential actions, PL/pgSQL and DDL ORMs emit are not supported, a jsonb column "
-              "is json, and a column of a domain over a built-in type has the base type",
+    "pgonly": "Referential actions, PL/pgSQL and DDL ORMs emit are not supported, a jsonb column is json, and a "
+              "column of a domain over a built-in type has the base type",
     "ri_triggers": "SereneDB checks foreign keys without internal triggers",
     "serial_sequence": "serial creates a bigint sequence where PostgreSQL creates an integer one",
     "server_credentials": "pg_foreign_server shows options that carry credentials, so only a superuser reads it",
@@ -194,7 +194,8 @@ t.statement("GRANT SELECT, INSERT ON orders TO conf_reader")
 t.statement("GRANT SELECT ON app.order_totals TO conf_reader")
 
 UNMATCHED = ("('sdb_progress', 'sdb_metrics', 'sdb_flags', 'sdb_contributors', "
-             "'sdb_licenses', 'sdb_columns', 'sdb_constraints', 'sdb_databases', "
+             "'sdb_licenses', 'sdb_merges', 'sdb_merges_history', "
+             "'sdb_columns', 'sdb_constraints', 'sdb_databases', "
              "'sdb_indexes', 'sdb_logs', 'sdb_schemas', 'sdb_tables', 'sdb_types', "
              "'sdb_views', 'pg_stat_progress_create_table_as')")
 
@@ -1849,11 +1850,11 @@ t.statement("CREATE TABLE pgonly.domain_tab (id int4 PRIMARY KEY, qty pgonly.pos
 t.statement("CREATE TABLE pgonly.parent (id int4 PRIMARY KEY)")
 pgonly("CREATE TABLE pgonly.cascade_child (id int4 PRIMARY KEY, parent_id int4 REFERENCES pgonly.parent (id) ON DELETE CASCADE)",
        "FOREIGN KEY constraints cannot use CASCADE, SET NULL or SET DEFAULT")
-pgonly("""CREATE TABLE pgonly.identity_tab (
+t.statement("""CREATE TABLE pgonly.identity_tab (
   id int8 GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   code varchar(10) UNIQUE,
   qty int4 CHECK (qty BETWEEN 1 AND 100)
-)""", 'syntax error at or near "IDENTITY"')
+)""")
 pgonly("CREATE FUNCTION pgonly.touch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$",
        'language "plpgsql" is not supported')
 pgonly("CREATE TRIGGER parent_touch BEFORE UPDATE ON pgonly.parent FOR EACH ROW EXECUTE FUNCTION pgonly.touch()",
@@ -1862,8 +1863,7 @@ pgonly("ALTER TABLE pgonly.parent ENABLE ROW LEVEL SECURITY", "row-level securit
 pgonly("CREATE POLICY parent_reader ON pgonly.parent FOR SELECT TO conf_reader USING (id > 0)",
        "row-level security is not supported")
 t.statement("COMMENT ON SCHEMA pgonly IS 'Objects SereneDB cannot create yet'")
-pgonly("COMMENT ON CONSTRAINT identity_tab_qty_check ON pgonly.identity_tab IS 'Allowed quantities'",
-       'relation "pgonly.identity_tab" does not exist')
+t.statement("COMMENT ON CONSTRAINT identity_tab_qty_check ON pgonly.identity_tab IS 'Allowed quantities'")
 pgonly("COMMENT ON FUNCTION pgonly.touch() IS 'Trigger function'", r"function pgonly\.touch\(\) does not exist")
 pgonly("CREATE FOREIGN DATA WRAPPER conf_fdw", 'syntax error at or near "FOREIGN"')
 pgonly("CREATE SERVER conf_srv FOREIGN DATA WRAPPER conf_fdw", 'foreign-data wrapper "conf_fdw" does not exist')
@@ -1937,14 +1937,16 @@ for sql in (
         "'pgonly.json_tab'::regclass AND a.attname = 'doc') AS jsonb_column",
         "SELECT (SELECT pg_catalog.pg_get_constraintdef(c.oid) FROM pg_catalog.pg_constraint c WHERE c.conrelid = "
         "'pgonly.cascade_child'::regclass AND c.contype = 'f') AS cascade_fk",
+        "SELECT " + spaced("pg_catalog.pg_get_functiondef('pgonly.touch()'::regprocedure)", "functiondef"),
+        "SELECT pg_catalog.obj_description('pgonly.touch()'::regprocedure, 'pg_proc') AS function_description"):
+    check(sql, "pgonly")
+for sql in (
         "SELECT pg_catalog.pg_get_serial_sequence('pgonly.identity_tab', 'id') AS identity_sequence",
         "SELECT (SELECT a.attidentity FROM pg_catalog.pg_attribute a WHERE a.attrelid = 'pgonly.identity_tab'::regclass "
         "AND a.attname = 'id') AS identity_column",
         "SELECT (SELECT pg_catalog.obj_description(c.oid, 'pg_constraint') FROM pg_catalog.pg_constraint c WHERE c.conrelid "
-        "= 'pgonly.identity_tab'::regclass AND c.conname = 'identity_tab_qty_check') AS constraint_description",
-        "SELECT " + spaced("pg_catalog.pg_get_functiondef('pgonly.touch()'::regprocedure)", "functiondef"),
-        "SELECT pg_catalog.obj_description('pgonly.touch()'::regprocedure, 'pg_proc') AS function_description"):
-    check(sql, "pgonly")
+        "= 'pgonly.identity_tab'::regclass AND c.conname = 'identity_tab_qty_check') AS constraint_description"):
+    check(sql)
 check(f'''SELECT q."name", q.format_type, q."default", q.not_null, q.table_name, q.comment, q.generated, q.identity_options FROM (
 {sqlalchemy_columns("pg_catalog.pg_namespace.nspname = 'pgonly'", ("identity_tab",))}
 ) q

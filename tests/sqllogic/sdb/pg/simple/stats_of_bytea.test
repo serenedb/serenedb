@@ -1,0 +1,69 @@
+# The bounds of a BYTEA column are BYTEA values, in stats() and in the metadata of a Parquet file.
+control substitution on
+
+
+statement ok
+CREATE TABLE sob_t AS SELECT x FROM (VALUES ('\xaabb'::BYTEA), ('\x00'), ('\x41')) v(x);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sob_t;
+
+
+query
+SELECT s.min AS min, s.max AS max, variant_typeof(s.min) AS type, s.min::BYTEA = '\x00' AS same FROM (SELECT stats(x) AS s FROM sob_t LIMIT 1);
+----
+min	max	type	same
+"\\\\x00"	"\\\\xaabb"	BLOB	t
+
+
+query
+SELECT s.min::TEXT AS min, s.max::TEXT AS max, (SELECT min(x)::TEXT FROM sob_t) AS smallest, (SELECT max(x)::TEXT FROM sob_t) AS largest FROM (SELECT stats(x) AS s FROM sob_t LIMIT 1);
+----
+min	max	smallest	largest
+\\x00	\\xaabb	\\x00	\\xaabb
+
+
+statement ok
+COPY sob_t TO '${__TEST_DIR__}/stats_of_bytea.parquet' (FORMAT parquet);
+
+
+query
+SELECT stats_min_value, stats_max_value FROM parquet_metadata('${__TEST_DIR__}/stats_of_bytea.parquet');
+----
+stats_min_value	stats_max_value
+\\x00	\\xaabb
+
+
+statement ok
+SET bytea_output = 'escape';
+
+
+query
+SELECT s.min::TEXT AS min, s.max::TEXT AS max, b.stats_min_value, b.stats_max_value FROM (SELECT stats(x) AS s FROM sob_t LIMIT 1), parquet_metadata('${__TEST_DIR__}/stats_of_bytea.parquet') b;
+----
+min	max	stats_min_value	stats_max_value
+\\000	\\252\\273	\\000	\\252\\273
+
+
+statement ok
+RESET bytea_output;
+
+
+query
+SELECT count(*) AS found FROM read_parquet('${__TEST_DIR__}/stats_of_bytea.parquet') WHERE x = '\xaabb';
+----
+found
+1
+
+
+# a BYTEA in a VARIANT has the same text as in to_json()
+query
+SELECT '\xaabb'::BYTEA::VARIANT AS variant, '\xaabb'::BYTEA::VARIANT::JSON AS json, to_json('\xaabb'::BYTEA) AS to_json, {'b': '\xaabb'::BYTEA}::VARIANT AS field;
+----
+variant	json	to_json	field
+"\\\\xaabb"	"\\\\xaabb"	"\\\\xaabb"	{"b":"\\\\xaabb"}
+
+
+statement ok
+DROP TABLE sob_t;

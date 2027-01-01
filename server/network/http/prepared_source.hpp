@@ -21,40 +21,45 @@
 #pragma once
 
 #include <exception>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/prepared_statement.hpp>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "network/http/handler.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "server/network/http/handler.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/prepared_statement.hpp"
 
 namespace sdb::network {
 
 struct CachedStatement {
+  duckdb::Connection* connection = nullptr;
   duckdb::PreparedStatement* statement = nullptr;
-  std::optional<duckdb::ErrorData> error;
+  irs::pg::SqlErrorData error;
 };
 
 inline CachedStatement PrepareCached(RequestContext& ctx, PreparedSlotId slot,
                                      std::string_view sql) {
+  CachedStatement result;
   try {
-    auto& connection = ctx.Connection();
+    result.connection = &ctx.Connection();
     auto& cache = ctx.PreparedSlot(slot);
-    if (auto* statement = cache.Find(sql)) {
-      return {.statement = statement};
+    result.statement = cache.Find(sql);
+    if (result.statement) {
+      return result;
     }
-    auto statement = connection.Prepare(sql);
+    auto statement = result.connection->Prepare(sql);
     if (statement->HasError()) {
-      return {.error = statement->GetErrorObject()};
+      result.error = statement->GetErrorObject();
+    } else {
+      result.statement = &cache.Insert(std::string{sql}, std::move(statement),
+                                       PreparedSlotCapacity(slot));
     }
-    return {.statement = &cache.Insert(std::string{sql}, std::move(statement),
-                                       PreparedSlotCapacity(slot))};
   } catch (const std::exception& error) {
-    return {.error = duckdb::ErrorData{error}};
+    result.error = irs::pg::ToSqlError(error);
   }
+  return result;
 }
 
 }  // namespace sdb::network

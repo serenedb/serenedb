@@ -24,10 +24,13 @@
 
 #include <cstdint>
 #include <cstdlib>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/main/query_result.hpp>
 #include <string>
 #include <string_view>
+
+#include "server/function/builtin/loader.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
 
 namespace {
 

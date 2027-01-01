@@ -1,0 +1,29 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/formats/arrow/appender/null_data.hpp"
+
+#include "server/formats/arrow/appender.hpp"
+
+namespace duckdb {
+
+void ArrowNullData::Initialize(ArrowAppendData& result, const LogicalType& type,
+                               idx_t capacity) {
+  // nop
+}
+
+void ArrowNullData::Append(ArrowAppendData& append_data, const Vector& input,
+                           idx_t from, idx_t to) {
+  idx_t size = to - from;
+  append_data.row_count += size;
+}
+
+}  // namespace duckdb

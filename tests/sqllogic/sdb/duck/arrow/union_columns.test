@@ -1,0 +1,94 @@
+control substitution on
+
+# description: UNION columns keep their members, NULLs and nested values through an Arrow file
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement ok
+CREATE TYPE arrow_mood AS ENUM ('sad', 'ok', 'happy');
+
+statement ok
+CREATE TABLE unions (i BIGINT, u UNION(num BIGINT, str VARCHAR, mood arrow_mood, nested STRUCT(a BIGINT, b VARCHAR[])));
+
+statement ok
+INSERT INTO unions SELECT i, i::BIGINT FROM range(0, 6000, 6) r(i);
+
+statement ok
+INSERT INTO unions SELECT i, 'longer than the twelve bytes a string_t inlines ' || i FROM range(1, 6000, 6) r(i);
+
+statement ok
+INSERT INTO unions SELECT i, (['sad', 'ok', 'happy'])[i % 9 // 3 + 1]::arrow_mood FROM range(2, 6000, 6) r(i);
+
+statement ok
+INSERT INTO unions SELECT i, {'a': i, 'b': ['x', NULL, i::VARCHAR]} FROM range(3, 6000, 6) r(i);
+
+statement ok
+INSERT INTO unions SELECT i, NULL FROM range(4, 6000, 6) r(i);
+
+statement ok
+INSERT INTO unions SELECT i, NULL::BIGINT FROM range(5, 6000, 6) r(i);
+
+statement ok
+COPY (FROM unions ORDER BY i) TO '${__TEST_DIR__}/unions.arrow' (FORMAT ARROW, ROW_GROUP_SIZE 5000);
+
+query
+SELECT union_tag(u)::VARCHAR AS tag, count(*) AS n, count(u) AS filled, count(u.num) AS num, count(u.str) AS str, count(u.mood) AS mood, count(u.nested) AS nested
+FROM read_arrow('${__TEST_DIR__}/unions.arrow') GROUP BY ALL ORDER BY tag NULLS LAST;
+----
+tag	n	filled	num	str	mood	nested
+mood	1000	1000	0	0	1000	0
+nested	1000	1000	0	0	0	1000
+num	1000	1000	1000	0	0	0
+str	1000	1000	0	1000	0	0
+NULL	2000	0	0	0	0	0
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE a.u.num IS DISTINCT FROM b.u.num OR a.u.str IS DISTINCT FROM b.u.str
+                                          OR a.u.mood::VARCHAR IS DISTINCT FROM b.u.mood::VARCHAR
+                                          OR a.u.nested IS DISTINCT FROM b.u.nested) AS different
+FROM read_arrow('${__TEST_DIR__}/unions.arrow') a JOIN unions b USING (i);
+----
+n	different
+6000	0
+
+# A NULL struct or list around a union, and several unions in one list
+statement ok
+COPY (SELECT i, CASE WHEN i % 5 != 0 THEN {'u': u} END AS s, CASE WHEN i % 7 != 0 THEN [u, NULL, u] END AS l FROM unions ORDER BY i)
+TO '${__TEST_DIR__}/nested_unions.arrow' (FORMAT ARROW, ROW_GROUP_SIZE 5000);
+
+query
+SELECT count(*) AS n, count(s) AS s, count(l) AS l,
+       count(*) FILTER (WHERE a.s.u.str IS DISTINCT FROM CASE WHEN i % 5 != 0 THEN b.u.str END
+                           OR a.s.u.nested IS DISTINCT FROM CASE WHEN i % 5 != 0 THEN b.u.nested END) AS different_s,
+       count(*) FILTER (WHERE a.l[1].num IS DISTINCT FROM CASE WHEN i % 7 != 0 THEN b.u.num END
+                           OR a.l[3].nested IS DISTINCT FROM CASE WHEN i % 7 != 0 THEN b.u.nested END
+                           OR a.l[2] IS NOT NULL) AS different_l
+FROM read_arrow('${__TEST_DIR__}/nested_unions.arrow') a JOIN unions b USING (i);
+----
+n	s	l	different_s	different_l
+6000	4800	5142	0	0
+
+# The same union in every row
+statement ok
+COPY (SELECT i, union_value(k := 42) AS u FROM range(3000) r(i)) TO '${__TEST_DIR__}/constant_union.arrow' (FORMAT ARROW);
+
+query
+SELECT count(*) AS n, sum(u.k) AS total, min(union_tag(u)::VARCHAR) AS tag FROM read_arrow('${__TEST_DIR__}/constant_union.arrow');
+----
+n	total	tag
+3000	126000	k
+
+# Run-end encoded values in a NULL struct and in the rows of another member, written by pyarrow: serened reads this encoding but doesn't write it
+statement ok
+COPY (SELECT from_base64('/////0gCAAAQAAAAAAAKAAwABgAFAAgACgAAAAABBAAEAAAAwP///wQAAAADAAAA6AEAAAgBAAAEAAAANP7//wAAAQ4YAAAAJAAAAAQAAAACAAAAWAAAACgAAAABAAAAdQAAAAgACAAAAAQACAAAAAQAAAACAAAAAAAAAAEAAAB4/v//AAABAhAAAAAUAAAABAAAAAAAAAABAAAAbgAAAGj+//8AAAABIAAAAKT+//8AAAEWGAAAABwAAAAEAAAAAgAAAEQAAAAQAAAAAQAAAHIAAABI////0P7//wAAAQIQAAAAGAAAAAQAAAAAAAAABgAAAHZhbHVlcwAAxP7//wAAAAEgAAAARP///wAAAAIQAAAAHAAAAAQAAAAAAAAACAAAAHJ1bl9lbmRzAAAAAPj+//8AAAABIAAAADT///8AAAENFAAAABgAAAAEAAAAAQAAABAAAAABAAAAcwAAANT///9c////AAABFhgAAAAgAAAABAAAAAIAAABYAAAAFAAAAAEAAAByAAAABAAEAAQAAACM////AAABAhAAAAAYAAAABAAAAAAAAAAGAAAAdmFsdWVzAACA////AAAAASAAAAAQABQACAAAAAcADAAAABAAEAAAAAAAAAIQAAAAHAAAAAQAAAAAAAAACAAAAHJ1bl9lbmRzAAAAAMT///8AAAABIAAAABAAFAAIAAYABwAMAAAAEAAQAAAAAAABAhAAAAAcAAAABAAAAAAAAAACAAAAaWQAAAgADAAIAAcACAAAAAAAAAEgAAAAAAAAAP/////YAQAAFAAAAAAAAAAMABYABgAFAAgADAAMAAAAAAMEABgAAACAAAAAAAAAAAAACgAYAAwABAAIAAoAAAD8AAAAEAAAAAQAAAAAAAAAAAAAAA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAQAAAAAAAAAYAAAAAAAAAAAAAAAAAAAAGAAAAAAAAAAMAAAAAAAAACgAAAAAAAAAAQAAAAAAAAAwAAAAAAAAAAwAAAAAAAAAQAAAAAAAAAAEAAAAAAAAAEgAAAAAAAAAAAAAAAAAAABIAAAAAAAAAAwAAAAAAAAAWAAAAAAAAAABAAAAAAAAAGAAAAAAAAAADAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAcAAAAAAAAAAQAAAAAAAAAAAAAAAKAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAgAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAQAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAADAAAAAAAAAAEAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAgAAAAMAAAAFAAAAAAAAAAIAAAADAAAABAAAAAAAAAAFAAAAAAAAAAcAAAAAAAAACAAAAAAAAAAAAQAAAAAAAAIAAAADAAAABAAAAAAAAAAFAAAAAAAAAAcAAAAAAAAACAAAAAAAAAAKAAAACwAAAAwAAAANAAAA/////wAAAAA=') AS b) TO '${__TEST_DIR__}/run_ends.arrows' (FORMAT BLOB);
+
+query
+SELECT id, s IS NULL AS s_is_null, s.r AS s_r, union_tag(u)::VARCHAR AS tag, u.r AS u_r, u.n AS u_n FROM read_arrow('${__TEST_DIR__}/run_ends.arrows') ORDER BY id;
+----
+id	s_is_null	s_r	tag	u_r	u_n
+0	f	7	r	7	NULL
+1	t	NULL	n	NULL	11
+2	f	NULL	NULL	NULL	NULL
+3	t	NULL	r	8	NULL

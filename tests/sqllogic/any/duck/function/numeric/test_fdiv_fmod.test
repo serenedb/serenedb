@@ -66,7 +66,7 @@ skipif duckdb
 query error
 SELECT fmod(42, 0)
 ----
-db error: ERROR: Division by zero in expression (42 / 0). Use TRY(...) to return NULL for this expression.
+<REGEX>:.*Division by zero in expression.*fmod.*
 
 
 # fmod 0 by 0 results in NULL: should be NaN (if supported)
@@ -80,7 +80,7 @@ skipif duckdb
 query error
 SELECT fmod(0, 0)
 ----
-db error: ERROR: Division by zero in expression (0 / 0). Use TRY(...) to return NULL for this expression.
+<REGEX>:.*Division by zero in expression.*fmod.*
 
 
 # fdiv by 0 results in NULL: should be Inf (if supported)

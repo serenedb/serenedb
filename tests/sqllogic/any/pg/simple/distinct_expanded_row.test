@@ -1,0 +1,96 @@
+statement ok
+CREATE TYPE dxr_pair AS (a int, b text);
+
+
+statement ok
+CREATE TABLE dxr_rows (id int, s dxr_pair);
+
+
+statement ok
+INSERT INTO dxr_rows VALUES (1, ROW(1, 'x')), (2, ROW(1, 'y')), (3, ROW(1, 'y')), (4, ROW(2, NULL)), (5, ROW(2, NULL)), (6, NULL);
+
+
+query
+SELECT DISTINCT (s).* FROM dxr_rows ORDER BY 1, 2;
+----
+a	b
+1	x
+1	y
+2	NULL
+NULL	NULL
+
+
+query
+SELECT DISTINCT id > 2 AS late, (s).* FROM dxr_rows ORDER BY 1, 2, 3;
+----
+late	a	b
+f	1	x
+f	1	y
+t	1	y
+t	2	NULL
+t	NULL	NULL
+
+
+query
+SELECT DISTINCT (s).*, id > 2 AS late FROM dxr_rows ORDER BY 1, 2, 3;
+----
+a	b	late
+1	x	f
+1	y	f
+1	y	t
+2	NULL	t
+NULL	NULL	t
+
+
+query
+SELECT DISTINCT (s).*, (s).* FROM dxr_rows ORDER BY 1, 2, 3, 4;
+----
+a	b	a	b
+1	x	1	x
+1	y	1	y
+2	NULL	2	NULL
+NULL	NULL	NULL	NULL
+
+
+query
+SELECT DISTINCT (s).* FROM dxr_rows ORDER BY 2 DESC NULLS LAST, 1 LIMIT 3;
+----
+a	b
+1	y
+1	x
+2	NULL
+
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT (s).* FROM dxr_rows) AS d;
+----
+n
+4
+
+
+query
+SELECT (s).* FROM dxr_rows UNION SELECT (s).* FROM dxr_rows ORDER BY 1, 2;
+----
+a	b
+1	x
+1	y
+2	NULL
+NULL	NULL
+
+
+query
+SELECT DISTINCT (s).*, count(*) AS n FROM dxr_rows GROUP BY s ORDER BY 1, 2, 3;
+----
+a	b	n
+1	x	1
+1	y	2
+2	NULL	2
+NULL	NULL	1
+
+
+statement ok
+DROP TABLE dxr_rows;
+
+
+statement ok
+DROP TYPE dxr_pair;

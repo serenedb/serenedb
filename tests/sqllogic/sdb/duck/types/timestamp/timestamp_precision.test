@@ -72,7 +72,7 @@ CREATE TABLE ts_precision(sec TIMESTAMP(1, 1));
 statement error
 SELECT TIMESTAMP_NS '2262-04-11 23:47:16.854775807';
 ----
-<slt:ignore>Could not convert string '2262-04-11 23:47:16.854775807' to INT64<slt:ignore>
+<slt:ignore>timestamp out of range<slt:ignore>
 
 
 statement error TIMESTAMP precision cannot be NULL

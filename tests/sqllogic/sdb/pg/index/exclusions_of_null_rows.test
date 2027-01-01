@@ -1,0 +1,45 @@
+# a search that only excludes words finds no row whose column is NULL
+statement ok
+CREATE TEXT SEARCH DICTIONARY eon_words AS split_text(case := 'lower') | remove_stopwords(['the']) WITH (frequency, position);
+
+
+statement ok
+CREATE TABLE eon (id INTEGER PRIMARY KEY, body TEXT, tags TEXT[], title TEXT NOT NULL);
+
+
+statement ok
+CREATE INDEX eon_idx ON eon USING inverted (id, body eon_words, tags eon_words, title eon_words);
+
+
+statement ok
+INSERT INTO eon VALUES (1, 'a database', ['red', 'blue'], 'one'), (2, 'nothing', ['green'], 'two'), (3, NULL, NULL, 'three'), (4, '', [], 'nothing');
+
+
+query
+SELECT (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM eon_idx WHERE body @@ to_tsquery('-nothing')) AS minus, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM eon_idx WHERE body @@ to_tsquery('NOT nothing')) AS word, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM eon_idx WHERE body @@ to_tsquery('NOT nothing AND NOT other')) AS two, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM eon_idx WHERE body @@ to_tsquery('(NOT nothing) OR (NOT database)')) AS either, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM eon_idx WHERE body @@ to_tsquery('the -nothing')) AS stop_word, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM eon_idx WHERE body @@ to_tsquery('*:*')) AS everything;
+----
+minus	word	two	either	stop_word	everything
+1,4	1,4	1,4	1,2,4	1,4	1,2,4
+
+
+query
+SELECT (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM eon_idx WHERE body @@ websearch_to_tsquery('-nothing')) AS web, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM eon_idx WHERE NOT body @@ to_tsquery('nothing')) AS negated, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM eon_idx WHERE NOT body @@ to_tsquery('NOT nothing')) AS twice, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM eon_idx WHERE body @@ to_tsquery('database AND NOT nothing')) AS with_a_word, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM eon_idx WHERE tags @@ to_tsquery('NOT red')) AS list, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM eon_idx WHERE title @@ to_tsquery('NOT nothing')) AS not_null;
+----
+web	negated	twice	with_a_word	list	not_null
+1,4	1,4	2	1	2,4	1,2,3
+
+
+# the fields of a whole index are those of a document, which may lack one
+query
+SELECT string_agg(id::TEXT, ',' ORDER BY id) AS without_the_word FROM eon_idx WHERE tableoid @@ to_tsquery('NOT body:nothing');
+----
+without_the_word
+1,3,4
+
+
+statement ok
+DROP TABLE eon;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY eon_words;

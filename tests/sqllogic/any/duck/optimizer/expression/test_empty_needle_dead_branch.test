@@ -1,0 +1,54 @@
+show-column-names false
+
+# description: Conversion errors in constant arguments of || and contains are deferred until execution
+
+statement ok
+CREATE TABLE t(s VARCHAR);
+
+query
+SELECT CASE WHEN false THEN 'x' || ''::DOUBLE END;
+----
+NULL
+
+query
+SELECT s || ''::DOUBLE FROM t;
+----
+
+query
+SELECT CASE WHEN false THEN contains('x', ''::DOUBLE::VARCHAR) END;
+----
+NULL
+
+query
+SELECT CASE WHEN false THEN prefix('x', ''::DOUBLE::VARCHAR) END;
+----
+NULL
+
+statement error
+SELECT 'x' || ''::DOUBLE;
+
+# issue #28562: contains(list_column, '') should not be folded to TRUE by EmptyNeedleRemovalRule
+query
+SELECT contains(['a', 'b'], '');
+----
+f
+
+query
+SELECT contains(['a', '', 'b'], '');
+----
+t
+
+statement ok
+CREATE TABLE list_empty_needle_t(l VARCHAR[]);
+
+statement ok
+INSERT INTO list_empty_needle_t VALUES (['a', 'b']), (['a', '']), (['']), ([]), (NULL);
+
+query rowsort
+SELECT contains(l, '') FROM list_empty_needle_t;
+----
+NULL
+f
+f
+t
+t

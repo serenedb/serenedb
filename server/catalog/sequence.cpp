@@ -18,21 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/sequence.hpp"
+#include "server/catalog/sequence.hpp"
 
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <bit>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string_view>
 #include <utility>
 
-#include "catalog/record.hpp"
-#include "catalog/transaction.hpp"
-#include "catalog/transactions.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/log/record.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -257,7 +258,8 @@ void SequenceCache::Next(duckdb::ClientContext& context, const Object& sequence,
     run = {.first = after(run, take), .count = run.count - take};
   }
   _last_used = sequence.header.oid;
-  context.Transaction().Took(sequence, cached.taken.place);
+  ConnectionContext::Get(context).Transaction().Took(sequence,
+                                                     cached.taken.place);
 }
 
 int64_t SequenceCache::Current(const Object& sequence) const {
@@ -274,7 +276,7 @@ int64_t SequenceCache::Last(duckdb::ClientContext& context) const {
   absl::MutexLock lock{&_mutex};
   const auto it = _cached.find(_last_used);
   if (it == _cached.end() || !it->second.last ||
-      !context.View().Find(_last_used)) {
+      !ConnectionContext::Get(context).View().Find(_last_used)) {
     ThrowNotDefined("lastval");
   }
   return *it->second.last;
@@ -284,7 +286,7 @@ void SequenceCache::Set(duckdb::ClientContext& context, const Object& sequence,
                         int64_t value, bool called) {
   auto& counter = sequence.RunningAs<Counter>();
   absl::MutexLock lock{&_mutex};
-  context.Transaction().Took(
+  ConnectionContext::Get(context).Transaction().Took(
     sequence, counter.Set(sequence, {.last = value, .called = called}));
   auto& cached = CachedOf(sequence, counter);
   cached.taken = {};

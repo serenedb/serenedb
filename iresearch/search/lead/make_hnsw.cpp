@@ -24,7 +24,7 @@
 
 #include "iresearch/search/lead/family.hpp"
 #include "iresearch/search/lead/make.hpp"
-#include "iresearch/search/queries/hnsw_query.hpp"
+#include "iresearch/search/queries/hnsw.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
@@ -84,11 +84,7 @@ class HnswHits : public Node {
 }  // namespace
 
 Node::ptr Family::Make(const HnswQuery& query, const detail::ScoredCtx& ctx) {
-  const auto record = query.Stats(ctx);
-  const detail::ScoreArgs args{.scorer = record.scorer,
-                               .stats = record.stats,
-                               .fetcher = ctx.fetcher,
-                               .boost = query.Boost()};
+  const auto args = detail::ArgsOf(query, ctx);
   return std::make_unique<HnswHits>(query.RunSearch(), query.Segment(), args);
 }
 

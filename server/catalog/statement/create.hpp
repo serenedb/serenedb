@@ -20,15 +20,15 @@
 
 #pragma once
 
-#include <iresearch/common/enums/on_create_conflict.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/statement/change.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/on_create_conflict.hpp"
+#include "server/catalog/statement/change.hpp"
 
 namespace sdb::catalog {
 

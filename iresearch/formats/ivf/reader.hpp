@@ -1,0 +1,94 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/base/internal/endian.h>
+
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/ivf/centroids.hpp"
+#include "iresearch/formats/ivf/quantizer.hpp"
+#include "iresearch/index/column_info.hpp"
+#include "iresearch/search/filters/vector_options.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "iresearch/vector/vector.hpp"
+
+namespace irs {
+
+class ReadContext;
+
+inline constexpr size_t kCentroidTermWidth = 4;
+
+inline void EncodeCentroidTerm(uint32_t id, byte_type* out) noexcept {
+  absl::big_endian::Store32(out, id);
+}
+
+using VectorDistanceFn = float (*)(const byte_type*, const byte_type*, size_t);
+
+VectorDistanceFn ResolveScoringDistance(VectorMetric metric);
+
+uint32_t IvfAutoNprobe(uint64_t rows, uint32_t posting_size, uint32_t top_k,
+                       uint64_t leaves = 0) noexcept;
+
+uint32_t IvfSearchBeam(uint32_t nprobe, uint32_t min_fanout,
+                       uint32_t max_fanout) noexcept;
+
+bool VectorMetricIsAngular(VectorMetric metric) noexcept;
+
+score_t RadiusThreshold(VectorMetric metric, float radius) noexcept;
+
+class IvfVectorReader {
+ public:
+  IvfVectorReader(const ColumnReader& vector_column, ReadContext& ctx);
+
+  uint32_t Dimension() const noexcept { return _d; }
+
+  const float* ReadDocBatch(doc_id_t first, size_t count);
+
+ private:
+  uint32_t _d;
+  const ColumnReader* _reader;
+  ReadContext* _ctx;
+  ColumnReader::ScanState _scan;
+  duckdb::VectorCache _cache;
+  size_t _cap = 0;
+};
+
+QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
+                                const SegmentView& segment,
+                                const PrepareContext& ctx,
+                                const VectorFilterOptions& opts,
+                                uint32_t effort);
+
+QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
+                                  const SegmentView& segment,
+                                  const PrepareContext& ctx,
+                                  const VectorFilterOptions& opts, float radius,
+                                  bool inclusive);
+
+}  // namespace irs

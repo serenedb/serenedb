@@ -9,8 +9,8 @@
 #include <string_view>
 #include <type_traits>
 
-#include "catalog/kind.hpp"
-#include "catalog/oid.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/oid.hpp"
 
 namespace sdb::catalog {
 
@@ -137,6 +137,8 @@ constexpr KindRights MakeKindRights(Kind kind) {
       return {AclMode::Usage, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, "foreign-data wrapper", 2328, Kind::Wrapper, Level::Instance, false, false};
     case Kind::WrapperGrants:
       return {AclMode::Usage, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, "foreign-data wrapper", 2328, Kind::Wrapper, Level::Instance, false, false};
+    case Kind::Secret:
+      return {AclMode::Usage, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, "secret", 0, Kind::Secret, Level::Instance, false, false};
     case Kind::Job:
       return {AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, "", 0, Kind::Job, Level::Schema, false, false};
     case Kind::ScalarFunction:
@@ -153,7 +155,6 @@ constexpr KindRights MakeKindRights(Kind kind) {
     case Kind::Membership:
     case Kind::Setting:
     case Kind::DefaultPrivileges:
-    case Kind::Secret:
     case Kind::Origin:
     case Kind::Trigger:
     case Kind::CopyFormat:

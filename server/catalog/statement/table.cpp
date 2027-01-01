@@ -18,24 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/statement/table.hpp"
+#include "server/catalog/statement/table.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/common/identifier.hpp>
-#include <iresearch/common/type_visitor.hpp>
-#include <iresearch/formats/column/codecs/codec_type.hpp>
-#include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <ranges>
@@ -43,14 +31,29 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/names.hpp"
-#include "catalog/references.hpp"
-#include "catalog/statement/describe.hpp"
-#include "catalog/statement/drop.hpp"
-#include "catalog/tree.hpp"
-#include "query/config.hpp"
-#include "query/config_variable_names.hpp"
-#include "search/scorer_options.hpp"
+#include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
+#include "iresearch/runtime/config.hpp"
+#include "iresearch/types/name/identifier.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/definition/references.hpp"
+#include "server/catalog/definition/tree.hpp"
+#include "server/catalog/names.hpp"
+#include "server/catalog/statement/describe.hpp"
+#include "server/catalog/statement/drop.hpp"
+#include "server/optimizer/search/scorer_options.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/planner/binder.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/config.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/storage/store_options.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -62,21 +65,18 @@ struct TableOption {
 };
 
 constexpr auto kTableOptions = std::to_array<TableOption>({
-  {.name = kCompactionIntervalSetting, .alterable = true},
-  {.name = kCompactionMaxSegmentsSetting, .alterable = true},
-  {.name = kCompactionMaxSegmentsBytesSetting, .alterable = true},
-  {.name = kCompactionFloorSegmentBytesSetting, .alterable = true},
-  {.name = kSegmentMemoryMaxSetting},
-  {.name = kRowGroupSizeSetting, .of_database = true},
-  {.name = kBlockSizeSetting, .of_database = true},
-  {.name = kOptimizeTopKSetting},
+  {.name = duckdb::CompactionIntervalSetting::Name, .alterable = true},
+  {.name = duckdb::CompactionMaxSegmentsSetting::Name, .alterable = true},
+  {.name = duckdb::CompactionMaxSegmentsBytesSetting::Name, .alterable = true},
+  {.name = duckdb::CompactionFloorSegmentBytesSetting::Name, .alterable = true},
+  {.name = duckdb::SegmentMemoryMaxSetting::Name},
+  {.name = duckdb::RowGroupSizeSetting::Name, .of_database = true},
+  {.name = search::kBlockSizeOption, .of_database = true},
+  {.name = search::kOptimizeTopKOption},
 });
 
 const TableOption* FindOption(std::string_view name) noexcept {
-  const auto it = absl::c_find_if(
-    kTableOptions,
-    [&](const TableOption& option) { return option.name == name; });
-  return it == kTableOptions.end() ? nullptr : &*it;
+  return irs::FindBy(kTableOptions, &TableOption::name, name);
 }
 
 const TableOption& RequireOption(std::string_view name) {
@@ -98,7 +98,7 @@ void RequireAlterable(const TableOption& option) {
 
 duckdb::Value CheckedOption(duckdb::ClientContext& context,
                             std::string_view name, const duckdb::Value& value) {
-  if (name == kOptimizeTopKSetting) {
+  if (name == search::kOptimizeTopKOption) {
     auto scorer = value.CastAs(context, duckdb::LogicalType::VARCHAR);
     search::ParseScorerExpression(nullptr, scorer.GetValue<std::string>());
     return scorer;
@@ -164,9 +164,7 @@ void RenameIn(StoredExpression& tree, Oid column, std::string_view name) {
 
 const Column* ColumnNamed(const TableDefinition& table,
                           std::string_view name) noexcept {
-  const auto it = absl::c_find_if(
-    table.columns, [&](const Column& column) { return column.name == name; });
-  return it == table.columns.end() ? nullptr : &*it;
+  return irs::FindBy(table.columns, &Column::name, name);
 }
 
 const Column& RequireColumn(const Object& table, std::string_view name) {
@@ -201,10 +199,7 @@ Oid RequireColumnOf(duckdb::ClientContext& context, const Object& relation,
 
 const Constraint* ConstraintNamed(const TableDefinition& table,
                                   std::string_view name) noexcept {
-  const auto it = absl::c_find_if(
-    table.constraints,
-    [&](const Constraint& constraint) { return constraint.name == name; });
-  return it == table.constraints.end() ? nullptr : &*it;
+  return irs::FindBy(table.constraints, &Constraint::name, name);
 }
 
 const Constraint& RequireConstraint(const Object& table, std::string_view name,
@@ -302,8 +297,8 @@ void NameConstraints(const Change& change, const Header& header,
     }
     const auto stem = DefaultConstraintName(header, columns, constraint);
     constraint.name =
-      FirstFree(stem, suffixes[stem], [&](std::string_view name) {
-        if (names.contains(name)) {
+      FirstFree(stem, suffixes[stem], [&](const std::string& name) {
+        if (!names.insert(name).second) {
           return true;
         }
         const auto holder =
@@ -312,12 +307,11 @@ void NameConstraints(const Change& change, const Header& header,
             : 0;
         return holder != 0 && version.ObjectOfPart(holder) != header.oid;
       });
-    names.insert(constraint.name);
   }
 }
 
 void RenameColumn(Change& change, const Object& table, const Column& column,
-                  std::string new_name) {
+                  const std::string& new_name) {
   CheckColumnIsNew(table, new_name);
   auto definition =
     std::make_shared<TableDefinition>(table.As<TableDefinition>());
@@ -356,18 +350,20 @@ void RenameConstraint(Change& change, const Object& table,
 
 void TakeSessionValue(duckdb::ClientContext& context, Options& options,
                       std::string_view name) {
-  const auto setting = name == kBlockSizeSetting ? "default_block_size" : name;
+  const auto setting = name == search::kBlockSizeOption
+                         ? duckdb::DefaultBlockSizeSetting::Name
+                         : name;
   const auto* option = duckdb::RuntimeConfig::GetOptionByName(setting);
   duckdb::Value value;
-  if (option && name != kOptimizeTopKSetting &&
-      context.TryGetCurrentSetting(setting, value) &&
+  if (option && name != search::kOptimizeTopKOption &&
+      ConnectionContext::Get(context).TryGetCurrentSetting(setting, value) &&
       value != option->initial.value) {
     options.insert_or_assign(name, CheckedOption(context, name, value));
   }
 }
 
 void RefuseOptionOfTable(std::string_view name) {
-  if (name == kSegmentDocsMaxSetting) {
+  if (name == duckdb::SegmentDocsMaxSetting::Name) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG(name, " does not apply to an index on a table"));
   }
@@ -419,15 +415,13 @@ Options NewTableOptions(duckdb::ClientContext& context,
     options.insert_or_assign(name, CheckedOption(context, name, value));
   }
   for (const auto& option : kTableOptions) {
-    if (options.contains(option.name)) {
-      continue;
+    const auto it =
+      option.of_database ? of_database.find(option.name) : of_database.end();
+    if (it != of_database.end()) {
+      options.try_emplace(option.name, it->second);
+    } else if (!options.contains(option.name)) {
+      TakeSessionValue(context, options, option.name);
     }
-    if (const auto it = of_database.find(option.name);
-        option.of_database && it != of_database.end()) {
-      options.insert_or_assign(option.name, it->second);
-      continue;
-    }
-    TakeSessionValue(context, options, option.name);
   }
   return options;
 }

@@ -1,0 +1,91 @@
+statement ok
+CREATE TABLE minimap (id INT PRIMARY KEY, spot JSON, camp JSON, radius DOUBLE, visible BOOLEAN);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ward_scan AS encode_geojson();
+
+statement ok
+CREATE INDEX sentries ON minimap USING inverted(id, spot ward_scan, camp ward_scan, radius, visible);
+
+statement count 1
+INSERT INTO minimap VALUES (1, '{"type":"Point","coordinates":[0,0]}', '{"type":"Point","coordinates":[0,1]}', 1000, true);
+
+statement ok
+VACUUM (FLUSH_TABLE) minimap;
+
+statement error
+SELECT id FROM sentries
+WHERE ST_Distance_Centroid(spot, camp) < 1000;
+----
+db error: ERROR: Geo distance: centroid argument must be a constant
+
+
+statement error
+SELECT id FROM sentries
+WHERE ST_Distance_Centroid(spot, 'null') < 1000;
+----
+db error: ERROR: Geo argument is not valid JSON
+
+
+statement error
+SELECT id FROM sentries
+WHERE ST_Distance_Centroid(spot, '{"type":"Point","coordinates":[0,0]}') < radius;
+----
+db error: ERROR: Geo distance: comparison value must be a constant DOUBLE
+
+
+statement error
+SELECT id FROM sentries
+WHERE ST_Distance_Between('{"type":"Point","coordinates":[0,0]}', spot, 0, 1000);
+----
+db error: ERROR: ST_Distance_Between first input must be an indexed column
+
+
+statement error
+SELECT id FROM sentries
+WHERE ST_Distance_Between(spot, camp, 0, 1000);
+----
+db error: ERROR: ST_Distance_Between centroid must be a constant
+
+
+statement error
+SELECT id FROM sentries
+WHERE ST_Distance_Between(spot, '{"type":"Point","coordinates":[0,0]}', radius, 1000);
+----
+db error: ERROR: ST_Distance_Between min_distance must be a constant DOUBLE
+
+
+statement error
+SELECT id FROM sentries
+WHERE ST_Distance_Between(spot, '{"type":"Point","coordinates":[0,0]}', 0, radius);
+----
+db error: ERROR: ST_Distance_Between max_distance must be a constant DOUBLE
+
+
+statement error
+SELECT id FROM sentries
+WHERE ST_Distance_Between(spot, '{"type":"Point","coordinates":[0,0]}', 0, 1000, visible);
+----
+db error: ERROR: ST_Distance_Between include_min must be a constant BOOLEAN
+
+
+statement error
+SELECT id FROM sentries
+WHERE ST_Distance_Between(spot, '{"type":"Point","coordinates":[0,0]}', 0, 1000, true, visible);
+----
+db error: ERROR: ST_Distance_Between include_max must be a constant BOOLEAN
+
+
+query
+SELECT id FROM sentries
+WHERE ST_Distance_Between(spot, '{"type":"Point","coordinates":[0,0]}', 0, 1000, true, false);
+----
+id
+1
+
+query
+SELECT count(*) AS beyond_sentry FROM sentries
+WHERE ST_Distance_Between(spot, '{"type":"Point","coordinates":[0,0]}', 1, 1000, false, true);
+----
+beyond_sentry
+0

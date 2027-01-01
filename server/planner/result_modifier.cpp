@@ -1,0 +1,136 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/planner/result_modifier.hpp"
+
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/parser/expression_map.hpp"
+
+namespace duckdb {
+
+BoundOrderByNode BoundOrderByNode::Copy() const {
+  if (stats) {
+    return BoundOrderByNode(type, null_order, expression->Copy(),
+                            stats->ToUnique());
+  } else {
+    return BoundOrderByNode(type, null_order, expression->Copy());
+  }
+}
+
+bool BoundOrderByNode::operator==(const BoundOrderByNode& other) const {
+  return type == other.type && null_order == other.null_order &&
+         expression->Equals(*other.expression);
+}
+
+void BoundOrderByNode::HashModifiers(
+  absl::Hasher& hasher, const std::vector<BoundOrderByNode>& orders) {
+  for (const auto& order : orders) {
+    hasher.Add(order.type, order.null_order);
+  }
+  hasher.Add(orders.size());
+}
+
+std::string BoundOrderByNode::GetOrderModifier() const {
+  return absl::StrCat(
+    type == OrderType::ASCENDING ? "ASC" : "DESC", " NULLS",
+    null_order == OrderByNullType::NULLS_FIRST ? " FIRST" : " LAST");
+}
+
+std::string BoundOrderByNode::ToString() const {
+  return absl::StrCat(expression->ToString(), OrderSuffix(type),
+                      OrderSuffix(null_order));
+}
+
+bool BoundOrderModifier::Simplify(
+  std::vector<BoundOrderByNode>& orders,
+  std::span<const std::unique_ptr<Expression>> groups,
+  optional_ptr<std::vector<GroupingSet>> grouping_sets) {
+  // for each ORDER BY - check if it is actually necessary
+  // expressions that are in the groups do not need to be ORDERED BY
+  // `ORDER BY` on a group has no effect, because for each aggregate, the group
+  // is unique similarly, we only need to ORDER BY each aggregate once
+  expression_map_t<ProjectionIndex> group_expressions;
+  expression_set_t seen_expressions;
+  ProjectionIndex group_idx(0);
+  for (auto& target : groups) {
+    group_expressions.try_emplace(ExpressionKey(*target), group_idx++);
+  }
+  std::vector<BoundOrderByNode> new_order_nodes;
+  for (auto& order_node : orders) {
+    const ExpressionKey key(*order_node.expression);
+    if (!seen_expressions.insert(key).second) {
+      // we do not need to order by this node
+      continue;
+    }
+    auto it = group_expressions.find(key);
+    bool add_to_new_order = it == group_expressions.end();
+    if (!add_to_new_order && grouping_sets) {
+      auto group_idx = it->second;
+      for (auto& grouping_set : *grouping_sets) {
+        if (!grouping_set.contains(group_idx)) {
+          add_to_new_order = true;
+          break;
+        }
+      }
+    }
+    if (add_to_new_order) {
+      new_order_nodes.push_back(std::move(order_node));
+    }
+  }
+  orders.swap(new_order_nodes);
+
+  return orders.empty();  // NOLINT
+}
+
+BoundLimitNode::BoundLimitNode(int64_t constant_value)
+  : type(LimitNodeType::CONSTANT_VALUE),
+    constant_integer(NumericCast<idx_t>(constant_value)) {}
+
+idx_t BoundLimitNode::GetConstantValue() const {
+  if (Type() != LimitNodeType::CONSTANT_VALUE) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("BoundLimitNode::GetConstantValue called but limit "
+                            "is not a constant value"));
+  }
+  return constant_integer;
+}
+
+double BoundLimitNode::GetConstantPercentage() const {
+  if (Type() != LimitNodeType::CONSTANT_PERCENTAGE) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("BoundLimitNode::GetConstantPercentage called but "
+                            "limit is not a constant percentage"));
+  }
+  return constant_percentage;
+}
+
+const Expression& BoundLimitNode::GetValueExpression() const {
+  if (Type() != LimitNodeType::EXPRESSION_VALUE) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("BoundLimitNode::GetValueExpression called but "
+                            "limit is not an expression value"));
+  }
+  return *expression;
+}
+
+const Expression& BoundLimitNode::GetPercentageExpression() const {
+  if (Type() != LimitNodeType::EXPRESSION_PERCENTAGE) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("BoundLimitNode::GetPercentageExpression called "
+                            "but limit is not an expression percentage"));
+  }
+  return *expression;
+}
+
+}  // namespace duckdb

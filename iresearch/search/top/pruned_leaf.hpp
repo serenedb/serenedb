@@ -35,22 +35,23 @@
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/detail/enc_buf.hpp"
-#include "iresearch/search/detail/landings.hpp"
-#include "iresearch/search/detail/masked_leaf.hpp"
-#include "iresearch/search/detail/posting_leaf.hpp"
-#include "iresearch/search/detail/score_filter.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/leaf/enc_buf.hpp"
+#include "iresearch/search/leaf/landings.hpp"
+#include "iresearch/search/leaf/masked.hpp"
+#include "iresearch/search/leaf/posting_leaf.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/top/score_filter.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/memory/prefetch.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::top {
 
@@ -89,6 +90,28 @@ uint32_t CompetitiveBlocks(const BlockIndex& index, uint32_t b,
   }
   return count;
 }
+
+template<uint32_t N>
+class ScoreCache {
+ public:
+  void Clear() noexcept { _keys.fill(kNoKey); }
+
+  template<typename Score>
+  IRS_FORCE_INLINE score_t Get(uint32_t key, Score&& score) {
+    const auto slot = key % N;
+    if (_keys[slot] != key) {
+      _keys[slot] = key;
+      _scores[slot] = score();
+    }
+    return _scores[slot];
+  }
+
+ private:
+  static constexpr uint32_t kNoKey = std::numeric_limits<uint32_t>::max();
+
+  std::array<uint32_t, N> _keys;
+  std::array<score_t, N> _scores;
+};
 
 inline constexpr detail::LeafShape kPrunedShape{
   .scored = true,
@@ -143,8 +166,8 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
                      IndexFeatures layout, const SegmentView& segment,
                      const TermReader& field, const detail::ScoreArgs& args) {
     SDB_ASSERT(meta.docs_count != 0);
-    SDB_ASSERT(args.scorer != nullptr);
-    SDB_ASSERT(args.fetcher != nullptr);
+    SDB_ASSERT(args.scorer);
+    SDB_ASSERT(args.fetcher);
     SDB_ASSERT(FeaturesHaveFreq(layout));
     this->SetRecipe(segment, field, args);
     _cost = meta.docs_count;
@@ -163,8 +186,8 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     this->MakeScore(segment, field, args);
 
     _walk.Disarm();
-    _cached.fill(kNoBlock);
-    _cached_runs.fill(kNoBlock);
+    _block_scores.Clear();
+    _run_scores.Clear();
     _root_score = std::numeric_limits<score_t>::max();
     _threshold = std::numeric_limits<score_t>::lowest();
     if (meta.best_freq != 0) {
@@ -280,7 +303,6 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
   }
 
  protected:
-  static constexpr uint32_t kNoBlock = std::numeric_limits<uint32_t>::max();
   static constexpr uint32_t kCachedBlocks = BlockIndex::kRun;
   static constexpr uint32_t kCachedRuns = 8;
 
@@ -290,21 +312,14 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
   }
 
   score_t BlockScore(uint32_t k) {
-    const auto slot = k % kCachedBlocks;
-    if (_cached[slot] != k) {
-      _cached[slot] = k;
-      _cached_scores[slot] = BoundScore(_walk.Index().Bound(k));
-    }
-    return _cached_scores[slot];
+    return _block_scores.Get(
+      k, [&] IRS_FORCE_INLINE { return BoundScore(_walk.Index().Bound(k)); });
   }
 
   score_t RunScore(uint32_t r) {
-    const auto slot = r % kCachedRuns;
-    if (_cached_runs[slot] != r) {
-      _cached_runs[slot] = r;
-      _run_scores[slot] = BoundScore(_walk.Index().RunBound(r));
-    }
-    return _run_scores[slot];
+    return _run_scores.Get(r, [&] IRS_FORCE_INLINE {
+      return BoundScore(_walk.Index().RunBound(r));
+    });
   }
 
   uint32_t SeekCursor(doc_id_t target) {
@@ -449,10 +464,8 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
 
   ScoreFunction _bound_func;
   ScoreBoundSource::ptr _bound_source;
-  std::array<uint32_t, kCachedBlocks> _cached;
-  std::array<score_t, kCachedBlocks> _cached_scores;
-  std::array<uint32_t, kCachedRuns> _cached_runs;
-  std::array<score_t, kCachedRuns> _run_scores;
+  ScoreCache<kCachedBlocks> _block_scores;
+  ScoreCache<kCachedRuns> _run_scores;
   score_t _root_score = std::numeric_limits<score_t>::max();
   score_t _threshold = std::numeric_limits<score_t>::lowest();
   uint32_t _len = 0;
@@ -556,7 +569,7 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
 
   IRS_FORCE_INLINE void DecodeLazyFreqs(bool needed = true) noexcept {
     if constexpr (InputType::CONTIGUOUS) {
-      if (_lazy != nullptr) [[unlikely]] {
+      if (_lazy) [[unlikely]] {
         if (needed) {
           DecodeFreqs();
         }
@@ -581,16 +594,10 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
        .cap = n},
       in, n, blocks, [&](uint32_t landed) IRS_FORCE_INLINE {
         if constexpr (InputType::CONTIGUOUS) {
-          const auto begin =
-            reinterpret_cast<uintptr_t>(In().Data() + _walk.BlockStart(landed));
-          const auto end = landed + 1 != size
-                             ? reinterpret_cast<uintptr_t>(
-                                 In().Data() + _walk.BlockStart(landed + 1))
-                             : begin + 1;
-          for (auto line = begin & ~uintptr_t{ABSL_CACHELINE_SIZE - 1};
-               line < end; line += ABSL_CACHELINE_SIZE) {
-            __builtin_prefetch(reinterpret_cast<const void*>(line), 0, 2);
-          }
+          const auto begin = _walk.BlockStart(landed);
+          PrefetchLines<0, 2>(
+            In().Data() + begin,
+            landed + 1 != size ? _walk.BlockStart(landed + 1) - begin : 1);
         }
       });
     if (landings != 0 && !this->InMemory(blocks[landings - 1])) {

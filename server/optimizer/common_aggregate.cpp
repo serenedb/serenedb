@@ -1,0 +1,80 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/optimizer/common_aggregate.hpp"
+
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/parser/expression_map.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/operator/aggregate.hpp"
+
+namespace duckdb {
+
+void CommonAggregateOptimizer::StandardVisitOperator(LogicalOperator& op) {
+  VisitOperatorChildren(op);
+  RebindColumns(op, aggregate_map);
+}
+
+void CommonAggregateOptimizer::VisitOperator(LogicalOperator& op) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_UNION:
+    case LogicalOperatorType::LOGICAL_EXCEPT:
+    case LogicalOperatorType::LOGICAL_INTERSECT:
+    case LogicalOperatorType::LOGICAL_PROJECTION: {
+      CommonAggregateOptimizer common_aggregate;
+      common_aggregate.StandardVisitOperator(op);
+      return;
+    }
+    default:
+      break;
+  }
+
+  StandardVisitOperator(op);
+  if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+    ExtractCommonAggregates(downCast<LogicalAggregate>(op));
+  }
+}
+
+void CommonAggregateOptimizer::ExtractCommonAggregates(LogicalAggregate& aggr) {
+  expression_map_t<ProjectionIndex> aggregate_remap;
+  std::vector<std::unique_ptr<Expression>> kept_expressions;
+  kept_expressions.reserve(aggr.expressions.size());
+  for (idx_t i = 0; i < aggr.expressions.size(); i++) {
+    auto& expr = aggr.expressions[i];
+    ProjectionIndex original_index(i);
+    ProjectionIndex new_index(kept_expressions.size());
+    // volatile aggregates must not be deduplicated: each call is independent
+    if (!expr->IsVolatile()) {
+      const auto [entry, inserted] =
+        aggregate_remap.try_emplace(ExpressionKey(*expr), new_index);
+      if (!inserted) {
+        // aggregate already exists! we can remove this entry
+        // we need to remap any references to this aggregate so they point to
+        // the other aggregate
+        ColumnBinding original_binding(aggr.aggregate_index, original_index);
+        ColumnBinding new_binding(aggr.aggregate_index, entry->second);
+        aggregate_map[original_binding] = new_binding;
+        continue;
+      }
+    }
+    if (new_index != original_index) {
+      // this aggregate is not erased, however an aggregate BEFORE it has been
+      // erased so we need to remap this aggregate
+      ColumnBinding original_binding(aggr.aggregate_index, original_index);
+      ColumnBinding new_binding(aggr.aggregate_index, new_index);
+      aggregate_map[original_binding] = new_binding;
+    }
+    kept_expressions.push_back(std::move(expr));
+  }
+  aggr.expressions = std::move(kept_expressions);
+}
+
+}  // namespace duckdb

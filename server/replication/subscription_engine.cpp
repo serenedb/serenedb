@@ -18,31 +18,30 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/subscription_engine.hpp"
+#include "server/replication/subscription_engine.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/time/time.h>
 
 #include <algorithm>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/async_runtime.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 #include <vector>
 
-#include "catalog/kind.hpp"
-#include "catalog/transaction.hpp"
-#include "catalog/transactions.hpp"
-#include "catalog/view.hpp"
-#include "pg/connection_context.hpp"
-#include "replication/settings.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/catalog/view.hpp"
+#include "server/replication/settings.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::replication {
 namespace {
@@ -116,14 +115,14 @@ ReplicationTarget SubscriptionState::TargetOf(
     .publications = definition.publications,
     .slot_name = definition.slot,
     .origin = definition.origin,
-    .start_lsn = current.progress.position,
-    .skip_lsn = configuration.skip,
     .binary = definition.binary,
     .streaming =
       definition.streaming != catalog::SubscriptionDefinition::Streaming::Off,
     .disable_on_error = definition.disable_on_error,
     .run_as_owner = definition.run_as_owner,
     .require_password = publisher.require_password,
+    .start_lsn = current.progress.position,
+    .skip_lsn = configuration.skip,
   };
   target.tables.reserve(definition.tables.size());
   for (const auto& table : definition.tables) {
@@ -141,7 +140,7 @@ std::optional<WorkerStatus> SubscriptionState::Worker() const {
   }
   return WorkerStatus{
     .received_lsn = _client->ReceivedLsn(),
-    .flushed_lsn = _client->FlushedLsn(),
+    .confirmed_lsn = _client->ConfirmedLsn(),
     .last_send_time = _client->LastSendTime(),
     .last_receipt_time = _client->LastReceiptTime(),
     .latest_end_time = _client->LatestEndTime(),
@@ -300,7 +299,7 @@ void SubscriptionState::Serve() {
       _configuration = std::move(configuration);
     } catch (const std::exception& ex) {
       SDB_WARN(REPLICATION, "subscription '", name,
-               "' cannot start: ", duckdb::ErrorData{ex}.RawMessage());
+               "' cannot start: ", ex.what());
       client.reset();
     }
     if (!client) {
@@ -313,15 +312,14 @@ void SubscriptionState::Serve() {
     try {
       client->RunClient();
     } catch (const std::exception& ex) {
-      SDB_WARN(REPLICATION, "subscription '", name,
-               "' failed: ", duckdb::ErrorData{ex}.RawMessage());
+      SDB_WARN(REPLICATION, "subscription '", name, "' failed: ", ex.what());
     }
     const auto disable = [&] {
       try {
         Disable(name);
       } catch (const std::exception& ex) {
         SDB_WARN(REPLICATION, "subscription '", name,
-                 "' disable failed: ", duckdb::ErrorData{ex}.RawMessage());
+                 "' disable failed: ", ex.what());
       }
     };
     bool restart = false;

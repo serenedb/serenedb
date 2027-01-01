@@ -30,11 +30,11 @@
 #include <unistd.h>
 #endif
 
-#include "iresearch/common/enums/thread_pin_mode.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/io/buffer/block_allocator.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/parallel/thread_pin_mode.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/storage/block_allocator.hpp"
+#include "iresearch/runtime/settings.hpp"
 #include "lightweightsemaphore.h"
 
 namespace duckdb {

@@ -1,0 +1,2131 @@
+[
+    {
+        "name": "!~~",
+        "parameters": "string,pattern",
+        "description": "",
+        "example": "",
+        "type": "scalar_function_set",
+        "struct": "NotLikeFun"
+    },
+    {
+        "name": "!~~*",
+        "parameters": "string,pattern",
+        "description": "",
+        "example": "",
+        "type": "scalar_function",
+        "struct": "NotILikeFun"
+    },
+    {
+        "name": "^@",
+        "parameters": "string,search_string",
+        "description": "Returns `true` if `string` begins with `search_string`.",
+        "example": "starts_with('abc', 'a')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function",
+        "struct": "StartsWithOperatorFun",
+        "aliases": [
+            "starts_with"
+        ]
+    },
+    {
+        "name": "__internal_distance_check",
+        "parameters": "args",
+        "description": "",
+        "example": "",
+        "type": "scalar_function",
+        "struct": "DistanceCheckFun"
+    },
+    {
+        "name": "array_length",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "list",
+                        "type": "ANY[]"
+                    }
+                ],
+                "description": "Returns the length of the `list`.",
+                "example": "array_length([1, 2, 3])",
+                "categories": [
+                    "list"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "list",
+                        "type": "ANY[]"
+                    },
+                    {
+                        "name": "dimension",
+                        "type": "ANY"
+                    }
+                ],
+                "description": "`array_length` for lists with dimensions other than 1 not implemented",
+                "example": "",
+                "categories": []
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "ascii",
+        "parameters": "string",
+        "description": "Returns an integer that represents the Unicode code point of the first character of the `string`.",
+        "example": "ascii('Ω')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function",
+        "struct": "ASCIIFun"
+    },
+    {
+        "name": "bar",
+        "parameters": "x,min,max,width",
+        "description": "Draws a band whose width is proportional to (`x - min`) and equal to `width` characters when `x` = `max`. `width` defaults to 80.",
+        "example": "bar(5, 0, 20, 10)",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "bin",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Converts the `string` to binary representation.",
+                "example": "bin('Aa')",
+                "categories": [
+                    "string"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "value",
+                        "type": "ANY"
+                    }
+                ],
+                "description": "Converts the `value` to binary representation.",
+                "example": "bin(42)",
+                "categories": [
+                    "numeric"
+                ]
+            }
+        ],
+        "type": "scalar_function_set",
+        "aliases": [
+            "to_binary"
+        ]
+    },
+    {
+        "name": "bit_length",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Number of bits in a `string`.",
+                "example": "bit_length('abc')",
+                "categories": [
+                    "string"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "bit",
+                        "type": "BIT"
+                    }
+                ],
+                "description": "Returns the bit-length of the `bit` argument.",
+                "example": "bit_length(42::TINYINT::BIT)",
+                "categories": [
+                    "numeric"
+                ]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "chr",
+        "parameters": "code_point",
+        "description": "Returns a character which is corresponding the ASCII code value or Unicode code point.",
+        "example": "chr(65)",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "concat",
+        "parameters": "value,...",
+        "description": "Concatenates multiple strings or lists. `NULL` inputs are skipped. See also operator `||`.",
+        "examples": [
+            "concat('Hello', ' ', 'World')",
+            "concat([1, 2, 3], NULL, [4, 5, 6])"
+        ],
+        "categories": [
+            "string",
+            "list"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "concat_ws",
+        "parameters": "separator,string,...",
+        "description": "Concatenates many strings, separated by `separator`. `NULL` inputs are skipped.",
+        "example": "concat_ws(', ', 'Banana', 'Apple', 'Melon')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "contains",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "search_string",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Returns `true` if `search_string` is found within `string`.",
+                "example": "contains('abc', 'a')",
+                "categories": [
+                    "string"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "list",
+                        "type": "ANY[]"
+                    },
+                    {
+                        "name": "element",
+                        "type": "ANY"
+                    }
+                ],
+                "description": "Returns `true` if the `list` contains the `element`.",
+                "example": "contains([1, 2, NULL], 1)",
+                "categories": [
+                    "list"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "map",
+                        "type": "MAP(ANY,ANY)"
+                    },
+                    {
+                        "name": "key",
+                        "type": "ANY"
+                    }
+                ],
+                "description": "Checks if a `map` contains a given `key`.",
+                "example": "contains(MAP {'key1': 10, 'key2': 20, 'key3': 30}, 'key2')",
+                "categories": [
+                    "map"
+                ]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "damerau_levenshtein",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "s1",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "s2",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Extension of Levenshtein distance to also include transposition of adjacent characters as an allowed edit operation. In other words, the minimum number of edit operations (insertions, deletions, substitutions or transpositions) required to change one string to another. Characters of different cases (e.g., `a` and `A`) are considered different.",
+                "example": "damerau_levenshtein('hello', 'ehllo')",
+                "categories": [
+                    "text_similarity"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "s1",
+                        "type": "BLOB"
+                    },
+                    {
+                        "name": "s2",
+                        "type": "BLOB"
+                    }
+                ],
+                "description": "The Damerau-Levenshtein distance between two blobs, where every edit operation changes one byte.",
+                "example": "damerau_levenshtein('\\xAABB'::BLOB, '\\xBBAA'::BLOB)",
+                "categories": [
+                    "text_similarity",
+                    "blob"
+                ]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "damerau_levenshtein_distance",
+        "parameters": "s1,s2,max",
+        "description": "The minimum number of inserted, deleted or replaced characters and swapped pairs of adjacent characters that turn `s1` into `s2`. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes.",
+        "example": "damerau_levenshtein_distance('hello', 'ehllo')",
+        "categories": [
+            "text_similarity"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "damerau_levenshtein_similarity",
+        "parameters": "s1,s2,min",
+        "description": "1 - `damerau_levenshtein_distance` / length of the longer string: a number between 0 and 1. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "damerau_levenshtein_similarity('hello', 'ehllo')",
+        "categories": [
+            "text_similarity"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "edit_distance",
+        "parameters": "s1,s2,max,ins_cost,del_cost,sub_cost,swap_cost",
+        "description": "The lowest total cost of turning `s1` into `s2`, where an inserted, deleted or replaced character costs `ins_cost`, `del_cost` or `sub_cost`, 1 by default, and a swapped pair of adjacent characters costs `swap_cost`. An edit whose cost is `NULL` is not allowed, as swaps are by default. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes.",
+        "example": "edit_distance('hello', 'ehllo', swap_cost := 1)",
+        "categories": [
+            "text_similarity"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "edit_similarity",
+        "parameters": "s1,s2,min,ins_cost,del_cost,sub_cost,swap_cost",
+        "description": "1 - `edit_distance` / the largest distance that strings of these lengths can have with these costs: a number between 0 and 1. An edit whose cost is `NULL` is not allowed, as swaps are by default. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "edit_similarity('hello', 'ehllo', swap_cost := 1)",
+        "categories": [
+            "text_similarity"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "format_bytes",
+        "parameters": "integer",
+        "description": "Converts `integer` to a human-readable representation using units based on powers of 2 (KiB, MiB, GiB, etc.).",
+        "example": "format_bytes(16_000)",
+        "categories": [
+            "string",
+            "numeric"
+        ],
+        "type": "scalar_function",
+        "aliases": [
+            "formatreadablesize"
+        ]
+    },
+    {
+        "name": "formatreadabledecimalsize",
+        "parameters": "integer",
+        "description": "Converts `integer` to a human-readable representation using units based on powers of 10 (KB, MB, GB, etc.).",
+        "example": "formatReadableDecimalSize(16_000)",
+        "categories": [
+            "string",
+            "numeric"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "hamming",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "s1",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "s2",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "The Hamming distance between two strings, i.e., the number of positions with different characters for two strings of equal length. Strings must be of equal length. Characters of different cases (e.g., `a` and `A`) are considered different.",
+                "example": "hamming('duck', 'luck')",
+                "categories": [
+                    "text_similarity"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "s1",
+                        "type": "BLOB"
+                    },
+                    {
+                        "name": "s2",
+                        "type": "BLOB"
+                    }
+                ],
+                "description": "The number of positions with different bytes in two blobs of equal length.",
+                "example": "hamming('\\xAABB'::BLOB, '\\xAACC'::BLOB)",
+                "categories": [
+                    "text_similarity",
+                    "blob"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "s1",
+                        "type": "BIT"
+                    },
+                    {
+                        "name": "s2",
+                        "type": "BIT"
+                    }
+                ],
+                "description": "The number of positions with different bits in two bit strings of equal length.",
+                "example": "hamming('1010'::BIT, '1001'::BIT)",
+                "categories": [
+                    "text_similarity"
+                ]
+            }
+        ],
+        "type": "scalar_function_set",
+        "aliases": [
+            "mismatches"
+        ]
+    },
+    {
+        "name": "hamming_distance",
+        "parameters": "s1,s2,max",
+        "description": "The number of positions with different characters in two strings of equal length; strings of different lengths are an error. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes and bit strings by bits.",
+        "example": "hamming_distance('duck', 'luck')",
+        "categories": [
+            "text_similarity"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "hamming_similarity",
+        "parameters": "s1,s2,min",
+        "description": "The share of positions with the same character in two strings of equal length: a number between 0 and 1. Strings of different lengths are an error. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "hamming_similarity('duck', 'luck')",
+        "categories": [
+            "text_similarity"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "hex",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Converts the `string` to hexadecimal representation.",
+                "example": "hex('Hello')",
+                "categories": [
+                    "string"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "blob",
+                        "type": "BLOB"
+                    }
+                ],
+                "description": "Converts `blob` to `VARCHAR` using hexadecimal encoding.",
+                "example": "hex('\\xAABB'::BLOB)",
+                "categories": [
+                    "blob"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "value",
+                        "type": "ANY"
+                    }
+                ],
+                "description": "Converts the `value` to `VARCHAR` using hexadecimal representation.",
+                "example": "hex(42)",
+                "categories": [
+                    "numeric"
+                ]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "hive_partition_component",
+        "parameters": "name,value",
+        "description": "Returns the hive partition directory for a partition column and its value, e.g. name=value. The name and the value are escaped like url_encode does, a NULL value becomes __HIVE_DEFAULT_PARTITION__, and a NULL name returns NULL.",
+        "example": "hive_partition_component('year', 2024)",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function",
+        "struct": "HivePartitionComponentFun"
+    },
+    {
+        "name": "ilike_escape",
+        "parameters": "string,like_specifier,escape_character",
+        "description": "Returns `true` if the `string` matches the `like_specifier` (see Pattern Matching) using case-insensitive matching. `escape_character` is used to search for wildcard characters in the `string`.",
+        "example": "ilike_escape('A%c', 'a$%C', '$')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "initcap",
+        "parameters": "string",
+        "description": "Converts the first letter of each word in `string` to upper case and the other letters to lower case. A word is a run of letters and digits.",
+        "example": "initcap('hello WORLD')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "instr",
+        "parameters": "string,search_string",
+        "description": "Returns location of first occurrence of `search_string` in `string`, counting from 1. Returns 0 if no match found.",
+        "examples": [
+            "instr('test test', 'es')",
+            "position('b' IN 'abc')"
+        ],
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function",
+        "aliases": [
+            "strpos",
+            "position"
+        ]
+    },
+    {
+        "name": "is_normalized",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Returns `true` if `string` is in the Unicode normalization form NFC.",
+                "example": "is_normalized('é')",
+                "categories": [
+                    "string"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "form",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Returns `true` if `string` is in the Unicode normalization form `form`: NFC, NFD, NFKC or NFKD.",
+                "example": "is_normalized('ﬁ', 'NFKC')",
+                "categories": [
+                    "string"
+                ]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "jaccard",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "s1",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "s2",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "The Jaccard similarity between two strings: the number of distinct characters they share, divided by the number of distinct characters in either. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1.",
+                "example": "jaccard('duck', 'luck')",
+                "categories": [
+                    "text_similarity"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "s1",
+                        "type": "BLOB"
+                    },
+                    {
+                        "name": "s2",
+                        "type": "BLOB"
+                    }
+                ],
+                "description": "The Jaccard similarity between the sets of bytes of two blobs. Returns a number between 0 and 1.",
+                "example": "jaccard('\\xAABB'::BLOB, '\\xBBCC'::BLOB)",
+                "categories": [
+                    "text_similarity",
+                    "blob"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "s1",
+                        "type": "BIT"
+                    },
+                    {
+                        "name": "s2",
+                        "type": "BIT"
+                    }
+                ],
+                "description": "The number of bits set in both of two bit strings of equal length, divided by the number of bits set in either. Returns a number between 0 and 1, and 0 if no bit is set.",
+                "example": "jaccard('1010'::BIT, '1000'::BIT)",
+                "categories": [
+                    "text_similarity"
+                ]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "jaccard_similarity",
+        "parameters": "s1,s2,min",
+        "description": "The number of distinct characters two strings share, divided by the number of distinct characters in either: a number between 0 and 1. A similarity below `min` is returned as 0. Blobs are compared by bytes and bit strings by the bits that are set.",
+        "example": "jaccard_similarity('duck', 'luck')",
+        "categories": [
+            "text_similarity"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "jaro_similarity",
+        "parameters": "s1,s2,min",
+        "description": "The Jaro similarity between two strings: a number between 0 and 1. Characters of different cases (e.g., `a` and `A`) are considered different. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "jaro_similarity('fox', 'foxes')",
+        "categories": [
+            "text_similarity"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "jaro_winkler_similarity",
+        "parameters": "s1,s2,min",
+        "description": "The Jaro-Winkler similarity between two strings: a number between 0 and 1. Characters of different cases (e.g., `a` and `A`) are considered different. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "jaro_winkler_similarity('fox', 'foxes')",
+        "categories": [
+            "text_similarity"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "lcs_distance",
+        "parameters": "s1,s2,max",
+        "description": "The minimum number of inserted or deleted characters that turn `s1` into `s2`: the sum of their lengths - 2 * length of their longest common subsequence. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes.",
+        "example": "lcs_distance('kitten', 'sitting')",
+        "categories": [
+            "text_similarity"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "lcs_similarity",
+        "parameters": "s1,s2,min",
+        "description": "The share of characters two strings have in common in the same order: 2 * length of their longest common subsequence / the sum of their lengths, a number between 0 and 1. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "lcs_similarity('kitten', 'sitting')",
+        "categories": [
+            "text_similarity"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "left",
+        "parameters": "string,count",
+        "description": "Extracts the left-most count characters.",
+        "example": "left('Hello🦆', 2)",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "left_grapheme",
+        "parameters": "string,count",
+        "description": "Extracts the left-most count grapheme clusters.",
+        "example": "left_grapheme('🤦🏼‍♂️🤦🏽‍♀️', 1)",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "length",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Number of characters in `string`.",
+                "example": "length('Hello🦆')",
+                "categories": [
+                    "string"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "bit",
+                        "type": "BIT"
+                    }
+                ],
+                "description": "Returns the bit-length of the `bit` argument.",
+                "example": "length(42::TINYINT::BIT)",
+                "categories": [
+                    "numeric"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "list",
+                        "type": "ANY[]"
+                    }
+                ],
+                "description": "Returns the length of the `list`.",
+                "example": "length([1,2,3])",
+                "categories": [
+                    "list"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "blob",
+                        "type": "BLOB"
+                    }
+                ],
+                "description": "Number of bytes in `blob`.",
+                "example": "length('\\xAABB'::BLOB)",
+                "categories": [
+                    "blob"
+                ]
+            }
+        ],
+        "type": "scalar_function_set",
+        "aliases": [
+            "len",
+            "char_length",
+            "character_length"
+        ]
+    },
+    {
+        "name": "length_grapheme",
+        "parameters": "string",
+        "description": "Number of grapheme clusters in `string`.",
+        "example": "length_grapheme('🤦🏼‍♂️🤦🏽‍♀️')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "levenshtein",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "s1",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "s2",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "The minimum number of single-character edits (insertions, deletions or substitutions) required to change one string to the other. Characters of different cases (e.g., `a` and `A`) are considered different.",
+                "example": "levenshtein('duck', 'db')",
+                "categories": [
+                    "text_similarity"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "s1",
+                        "type": "BLOB"
+                    },
+                    {
+                        "name": "s2",
+                        "type": "BLOB"
+                    }
+                ],
+                "description": "The minimum number of single-byte edits (insertions, deletions or substitutions) required to change one blob to the other.",
+                "example": "levenshtein('\\xAABB'::BLOB, '\\xAA'::BLOB)",
+                "categories": [
+                    "text_similarity",
+                    "blob"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "s1",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "s2",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "ins_cost",
+                        "type": "BIGINT"
+                    },
+                    {
+                        "name": "del_cost",
+                        "type": "BIGINT"
+                    },
+                    {
+                        "name": "sub_cost",
+                        "type": "BIGINT"
+                    }
+                ],
+                "description": "The lowest total cost of turning `s1` into `s2`, where an inserted, deleted or substituted character costs `ins_cost`, `del_cost` or `sub_cost`.",
+                "example": "levenshtein('duck', 'db', 1, 2, 1)",
+                "categories": [
+                    "text_similarity"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "s1",
+                        "type": "BLOB"
+                    },
+                    {
+                        "name": "s2",
+                        "type": "BLOB"
+                    },
+                    {
+                        "name": "ins_cost",
+                        "type": "BIGINT"
+                    },
+                    {
+                        "name": "del_cost",
+                        "type": "BIGINT"
+                    },
+                    {
+                        "name": "sub_cost",
+                        "type": "BIGINT"
+                    }
+                ],
+                "description": "The lowest total cost of turning one blob into the other, where an inserted, deleted or substituted byte costs `ins_cost`, `del_cost` or `sub_cost`.",
+                "example": "levenshtein('\\xAABB'::BLOB, '\\xAA'::BLOB, 1, 2, 1)",
+                "categories": [
+                    "text_similarity",
+                    "blob"
+                ]
+            }
+        ],
+        "type": "scalar_function_set",
+        "aliases": [
+            "editdist3"
+        ]
+    },
+    {
+        "name": "levenshtein_distance",
+        "parameters": "s1,s2,max",
+        "description": "The minimum number of inserted, deleted or replaced characters that turn `s1` into `s2`. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes.",
+        "example": "levenshtein_distance('duck', 'db')",
+        "categories": [
+            "text_similarity"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "levenshtein_less_equal",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "s1",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "s2",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "max_d",
+                        "type": "BIGINT"
+                    }
+                ],
+                "description": "The Levenshtein distance between two strings if it is at most `max_d`, and `max_d + 1` otherwise. A negative `max_d` sets no limit.",
+                "example": "levenshtein_less_equal('extensive', 'exhaustive', 2)",
+                "categories": [
+                    "text_similarity"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "s1",
+                        "type": "BLOB"
+                    },
+                    {
+                        "name": "s2",
+                        "type": "BLOB"
+                    },
+                    {
+                        "name": "max_d",
+                        "type": "BIGINT"
+                    }
+                ],
+                "description": "The Levenshtein distance between the bytes of two blobs if it is at most `max_d`, and `max_d + 1` otherwise. A negative `max_d` sets no limit.",
+                "example": "levenshtein_less_equal('\\xAABB'::BLOB, '\\xCCDD'::BLOB, 1)",
+                "categories": [
+                    "text_similarity",
+                    "blob"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "s1",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "s2",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "ins_cost",
+                        "type": "BIGINT"
+                    },
+                    {
+                        "name": "del_cost",
+                        "type": "BIGINT"
+                    },
+                    {
+                        "name": "sub_cost",
+                        "type": "BIGINT"
+                    },
+                    {
+                        "name": "max_d",
+                        "type": "BIGINT"
+                    }
+                ],
+                "description": "The lowest total cost of turning `s1` into `s2` if it is at most `max_d`, and `max_d + 1` otherwise. A negative `max_d` sets no limit.",
+                "example": "levenshtein_less_equal('extensive', 'exhaustive', 2, 1, 1, 4)",
+                "categories": [
+                    "text_similarity"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "s1",
+                        "type": "BLOB"
+                    },
+                    {
+                        "name": "s2",
+                        "type": "BLOB"
+                    },
+                    {
+                        "name": "ins_cost",
+                        "type": "BIGINT"
+                    },
+                    {
+                        "name": "del_cost",
+                        "type": "BIGINT"
+                    },
+                    {
+                        "name": "sub_cost",
+                        "type": "BIGINT"
+                    },
+                    {
+                        "name": "max_d",
+                        "type": "BIGINT"
+                    }
+                ],
+                "description": "The lowest total cost of turning one blob into the other if it is at most `max_d`, and `max_d + 1` otherwise. A negative `max_d` sets no limit.",
+                "example": "levenshtein_less_equal('\\xAABB'::BLOB, '\\xCCDD'::BLOB, 2, 1, 1, 1)",
+                "categories": [
+                    "text_similarity",
+                    "blob"
+                ]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "levenshtein_similarity",
+        "parameters": "s1,s2,min",
+        "description": "1 - `levenshtein_distance` / length of the longer string: a number between 0 and 1. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "levenshtein_similarity('duck', 'db')",
+        "categories": [
+            "text_similarity"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "like_escape",
+        "parameters": "string,like_specifier,escape_character",
+        "description": "Returns `true` if the `string` matches the `like_specifier` (see Pattern Matching) using case-sensitive matching. `escape_character` is used to search for wildcard characters in the `string`.",
+        "example": "like_escape('a%c', 'a$%c', '$')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "list_concat",
+        "parameters": "list,...",
+        "description": "Concatenates lists. `NULL` inputs are skipped. See also operator `||`.",
+        "example": "list_concat([2, 3], [4, 5, 6], [7])",
+        "categories": [
+            "list"
+        ],
+        "type": "scalar_function",
+        "aliases": [
+            "list_cat",
+            "array_concat",
+            "array_cat"
+        ]
+    },
+    {
+        "name": "lower",
+        "parameters": "string",
+        "description": "Converts `string` to lower case.",
+        "example": "lower('Hello')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function",
+        "struct": "LowerFun",
+        "aliases": [
+            "lcase"
+        ]
+    },
+    {
+        "name": "lpad",
+        "parameters": "string,count,character",
+        "description": "Pads the `string` with the `character` on the left until it has `count` characters. `character` defaults to a space. Truncates the `string` on the right if it has more than `count` characters.",
+        "example": "lpad('hello', 8, '>')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "ltrim",
+        "parameters": "string,characters",
+        "description": "Removes any occurrences of any of the `characters` from the left side of the `string`. `characters` defaults to `space`.",
+        "examples": [
+            "ltrim('    test  ')",
+            "ltrim('>>>>test<<', '><')"
+        ],
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "md5",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Returns the MD5 hash of the `string` as a `VARCHAR`.",
+                "example": "md5('abc')",
+                "categories": [
+                    "string"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "blob",
+                        "type": "BLOB"
+                    }
+                ],
+                "description": "Returns the MD5 hash of the `blob` as a `VARCHAR`.",
+                "example": "md5('\\xAABB'::BLOB)",
+                "categories": [
+                    "blob"
+                ]
+            }
+        ],
+        "type": "scalar_function_set",
+        "struct": "MD5Fun"
+    },
+    {
+        "name": "md5_number",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Returns the MD5 hash of the `string` as a `HUGEINT`.",
+                "example": "md5_number('abc')",
+                "categories": [
+                    "string"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "blob",
+                        "type": "BLOB"
+                    }
+                ],
+                "description": "Returns the MD5 hash of the `blob` as a `HUGEINT`.",
+                "example": "md5_number('\\xAABB'::BLOB)",
+                "categories": [
+                    "blob"
+                ]
+            }
+        ],
+        "type": "scalar_function_set",
+        "struct": "MD5NumberFun"
+    },
+    {
+        "name": "nfc_normalize",
+        "parameters": "string",
+        "description": "Converts `string` to Unicode NFC normalized string. Useful for comparisons and ordering if text data is mixed between NFC normalized and not.",
+        "example": "nfc_normalize('ardèch')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function",
+        "struct": "NFCNormalizeFun"
+    },
+    {
+        "name": "normalize",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Converts `string` to the Unicode normalization form NFC.",
+                "example": "normalize('é')",
+                "categories": [
+                    "string"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "form",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Converts `string` to the Unicode normalization form `form`: NFC, NFD, NFKC or NFKD.",
+                "example": "normalize('ﬁ', NFKC)",
+                "categories": [
+                    "string"
+                ]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "not_ilike_escape",
+        "parameters": "string,like_specifier,escape_character",
+        "description": "Returns `false` if the `string` matches the `like_specifier` (see Pattern Matching) using case-insensitive matching. `escape_character` is used to search for wildcard characters in the `string`.",
+        "example": "not_ilike_escape('A%c', 'a$%C', '$')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "not_like_escape",
+        "parameters": "string,like_specifier,escape_character",
+        "description": "Returns `false` if the `string` matches the `like_specifier` (see Pattern Matching) using case-sensitive matching. `escape_character` is used to search for wildcard characters in the `string`.",
+        "example": "not_like_escape('a%c', 'a$%c', '$')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "octet_length",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Number of bytes in `string`.",
+                "example": "octet_length('🦆')",
+                "categories": [
+                    "string"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "blob",
+                        "type": "BLOB"
+                    }
+                ],
+                "description": "Number of bytes in `blob`.",
+                "example": "octet_length('\\xAABB'::BLOB)",
+                "categories": [
+                    "blob"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "bitstring",
+                        "type": "BIT"
+                    }
+                ],
+                "description": "Returns the number of bytes in the `bitstring`.",
+                "example": "octet_length('1101011'::BITSTRING)",
+                "categories": [
+                    "bitstring"
+                ]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "osa_distance",
+        "parameters": "s1,s2,max",
+        "description": "The optimal string alignment distance: as `damerau_levenshtein_distance`, but the characters of a swapped pair are not edited again. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes.",
+        "example": "osa_distance('ca', 'abc')",
+        "categories": [
+            "text_similarity"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "osa_similarity",
+        "parameters": "s1,s2,min",
+        "description": "1 - `osa_distance` / length of the longer string: a number between 0 and 1. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "osa_similarity('ca', 'abc')",
+        "categories": [
+            "text_similarity"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "overlay",
+        "parameters": "string,replacement,start,count",
+        "description": "Replaces a substring of `string` starting at character `start` with `replacement`. If `count` is not specified, it defaults to the length of `replacement`. Note that a `start` value of `1` refers to the first character of the `string`.",
+        "examples": [
+            "overlay('hello' placing 'xyz' from 2 for 3)",
+            "overlay('hello' placing 'xyz' from 2)"
+        ],
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "parse_dirname",
+        "parameters": "path,separator",
+        "description": "Returns the top-level directory name from the given `path`. `separator` options: `system`, `both_slash` (default), `forward_slash`, `backslash`.",
+        "example": "parse_dirname('path/to/file.csv', 'system')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set",
+        "struct": "ParseDirnameFun"
+    },
+    {
+        "name": "parse_dirpath",
+        "parameters": "path,separator",
+        "description": "Returns the head of the `path` (the pathname until the last slash) similarly to Python's `os.path.dirname`. `separator` options: `system`, `both_slash` (default), `forward_slash`, `backslash`.",
+        "example": "parse_dirpath('path/to/file.csv', 'forward_slash')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set",
+        "struct": "ParseDirpathFun"
+    },
+    {
+        "name": "parse_filename",
+        "parameters": "string,trim_extension,separator",
+        "description": "Returns the last component of the `path` similarly to Python's `os.path.basename` function. If `trim_extension` is `true`, the file extension will be removed (defaults to `false`). `separator` options: `system`, `both_slash` (default), `forward_slash`, `backslash`.",
+        "example": "parse_filename('path/to/file.csv', true, 'forward_slash')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set",
+        "struct": "ParseFilenameFun"
+    },
+    {
+        "name": "parse_formatted_bytes",
+        "parameters": "string",
+        "description": "Parses a human-readable representation of a size in bytes into an integer.",
+        "example": "parse_formatted_bytes('16 KiB')",
+        "categories": [
+            "string",
+            "numeric"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "parse_path",
+        "parameters": "path,separator",
+        "description": "Returns a list of the components (directories and filename) in the `path` similarly to Python's `pathlib.parts` function. `separator` options: `system`, `both_slash` (default), `forward_slash`, `backslash`.",
+        "example": "parse_path('path/to/file.csv', 'system')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set",
+        "struct": "ParsePathFun"
+    },
+    {
+        "name": "path_join",
+        "parameters": "path,...",
+        "description": "Joins path components using the platform separator, normalizing duplicate separators and dot segments. Absolute RHS components must be compatible (same scheme/parent) or raise an error.",
+        "example": "path_join('dir', 'subdir', 'file')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function",
+        "struct": "PathJoinFun"
+    },
+    {
+        "name": "prefix",
+        "parameters": "string,search_string",
+        "description": "Returns `true` if `string` starts with `search_string`.",
+        "example": "prefix('abc', 'ab')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "printf",
+        "parameters": "format,...",
+        "description": "Formats a `string` using printf syntax.",
+        "example": "printf('Benchmark \"%s\" took %d seconds', 'CSV', 42)",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "regexp_escape",
+        "parameters": "string",
+        "description": "Escapes special patterns to turn `string` into a regular expression similarly to Python's `re.escape` function.",
+        "example": "regexp_escape('https://example.com')",
+        "categories": [
+            "regex"
+        ],
+        "type": "scalar_function",
+        "struct": "RegexpEscapeFun"
+    },
+    {
+        "name": "regexp_extract",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "regex",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "If `string` contains the `regex` pattern, returns the capturing group specified by optional parameter `group`; otherwise, returns the empty string. The `group` must be a constant value. If no `group` is given, it defaults to 0. A set of optional regex `options` can be set.",
+                "example": "regexp_extract('abcde', '[a-z]{3}')",
+                "categories": [
+                    "regex"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "regex",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "group",
+                        "type": "INTEGER"
+                    }
+                ],
+                "description": "If `string` contains the `regex` pattern, returns the capturing group specified by optional parameter `group`; otherwise, returns the empty string. The `group` must be a constant value. If no `group` is given, it defaults to 0. A set of optional regex `options` can be set.",
+                "example": "regexp_extract('abc', '([a-z])(b)', 1)",
+                "categories": [
+                    "regex"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "regex",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "options",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "If `string` contains the `regex` pattern, returns the capturing group specified by optional parameter `group`; otherwise, returns the empty string. The `group` must be a constant value. If no `group` is given, it defaults to 0. A set of optional regex `options` can be set.",
+                "example": "regexp_extract('aaaBBBCC', '[A-Z][A-Z]', 'i')",
+                "categories": [
+                    "regex"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "regex",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "group",
+                        "type": "INTEGER"
+                    },
+                    {
+                        "name": "options",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "If `string` contains the `regex` pattern, returns the capturing group specified by optional parameter `group`; otherwise, returns the empty string. The `group` must be a constant value. If no `group` is given, it defaults to 0. A set of optional regex `options` can be set.",
+                "example": "regexp_extract('ABC', '([a-z])(b)', 1, 'i')",
+                "categories": [
+                    "regex"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "regex",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "name_list",
+                        "type": "VARCHAR[]"
+                    }
+                ],
+                "description": "If `string` contains the `regex` pattern, returns the capturing groups as a struct with corresponding names from `name_list`; otherwise, returns a struct with the same keys and empty strings as values. A set of optional regex `options` can be set.",
+                "example": "regexp_extract('2023-04-15', '(\\d+)-(\\d+)-(\\d+)', ['y', 'm', 'd'])",
+                "categories": [
+                    "regex"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "regex",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "name_list",
+                        "type": "VARCHAR[]"
+                    },
+                    {
+                        "name": "options",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "If `string` contains the `regex` pattern, returns the capturing groups as a struct with corresponding names from `name_list`; otherwise, returns a struct with the same keys and empty strings as values. A set of optional regex `options` can be set.",
+                "example": "regexp_extract('John Doe', '([a-z]+) ([a-z]+)', ['first_name', 'last_name'], 'i')",
+                "categories": [
+                    "regex"
+                ]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "regexp_extract_all",
+        "parameters": "string,regex,group,options",
+        "description": "Finds non-overlapping occurrences of the `regex` in the `string` and returns the corresponding values of the capturing `group`. A set of optional regex `options` can be set.",
+        "example": "regexp_extract_all('Peter: 33, Paul:14', '(\\w+):\\s*(\\d+)', 2)",
+        "categories": [
+            "regex"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "regexp_full_match",
+        "parameters": "string,regex,options",
+        "description": "Returns `true` if the entire `string` matches the `regex`. A set of optional regex `options` can be set.",
+        "example": "regexp_full_match('anabanana', '(an)*')",
+        "categories": [
+            "regex"
+        ],
+        "type": "scalar_function_set",
+        "struct": "RegexpFun"
+    },
+    {
+        "name": "regexp_matches",
+        "parameters": "string,regex,options",
+        "description": "Returns `true` if `string` contains the `regex`, `false` otherwise. A set of optional regex `options` can be set.",
+        "example": "regexp_matches('anabanana', '(an)*')",
+        "categories": [
+            "regex"
+        ],
+        "type": "scalar_function_set",
+        "aliases": [
+            "regexp_like"
+        ]
+    },
+    {
+        "name": "regexp_replace",
+        "parameters": "string,regex,replacement,options",
+        "description": "If `string` contains the `regex`, replaces the matching part with `replacement`. A set of optional regex `options` can be set.",
+        "example": "regexp_replace('hello', '[lo]', '-')",
+        "categories": [
+            "regex"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "repeat",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "count",
+                        "type": "BIGINT"
+                    }
+                ],
+                "description": "Repeats the `string` `count` number of times.",
+                "example": "repeat('A', 5)",
+                "categories": [
+                    "string"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "list",
+                        "type": "ANY[]"
+                    },
+                    {
+                        "name": "count",
+                        "type": "BIGINT"
+                    }
+                ],
+                "description": "Repeats the `list` `count` number of times.",
+                "example": "repeat([1, 2, 3], 5)",
+                "categories": [
+                    "list"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "blob",
+                        "type": "BLOB"
+                    },
+                    {
+                        "name": "count",
+                        "type": "BIGINT"
+                    }
+                ],
+                "description": "Repeats the `blob` `count` number of times.",
+                "example": "repeat('\\xAABB'::BLOB, 5)",
+                "categories": [
+                    "blob"
+                ]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "replace",
+        "parameters": "string,source,target",
+        "description": "Replaces any occurrences of the `source` with `target` in `string`.",
+        "example": "replace('hello', 'l', '-')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "reverse",
+        "parameters": "string",
+        "description": "Reverses the `string`.",
+        "example": "reverse('hello')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "right",
+        "parameters": "string,count",
+        "description": "Extract the right-most `count` characters.",
+        "example": "right('Hello🦆', 3)",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "right_grapheme",
+        "parameters": "string,count",
+        "description": "Extracts the right-most `count` grapheme clusters.",
+        "example": "right_grapheme('🤦🏼‍♂️🤦🏽‍♀️', 1)",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "rpad",
+        "parameters": "string,count,character",
+        "description": "Pads the `string` with the `character` on the right until it has `count` characters. `character` defaults to a space. Truncates the `string` on the right if it has more than `count` characters.",
+        "example": "rpad('hello', 10, '<')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "rtrim",
+        "parameters": "string,characters",
+        "description": "Removes any occurrences of any of the `characters` from the right side of the `string`. `characters` defaults to `space`.",
+        "examples": [
+            "rtrim('    test  ')",
+            "rtrim('>>>>test<<', '><')"
+        ],
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "sha1",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "value",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Returns a `VARCHAR` with the SHA-1 hash of the `value`.",
+                "example": "sha1('🦆')",
+                "categories": [
+                    "string"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "blob",
+                        "type": "BLOB"
+                    }
+                ],
+                "description": "Returns a `VARCHAR` with the SHA-1 hash of the `blob`.",
+                "example": "sha1('\\xAABB'::BLOB)",
+                "categories": [
+                    "blob"
+                ]
+            }
+        ],
+        "type": "scalar_function_set",
+        "struct": "SHA1Fun"
+    },
+    {
+        "name": "sha256",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "value",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Returns a `VARCHAR` with the SHA-256 hash of the `value`",
+                "example": "sha256('🦆')",
+                "categories": [
+                    "string"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "blob",
+                        "type": "BLOB"
+                    }
+                ],
+                "description": "Returns the SHA-256 hash of the `blob` as a `BLOB` of 32 bytes.",
+                "example": "sha256('\\xAABB'::BLOB)",
+                "categories": [
+                    "blob"
+                ]
+            }
+        ],
+        "type": "scalar_function_set",
+        "struct": "SHA256Fun"
+    },
+    {
+        "name": "similar_to_escape",
+        "parameters": "pattern,escape_character,shortest_prefix",
+        "description": "Translates a SQL `SIMILAR TO` pattern into the equivalent regular expression, so that `string SIMILAR TO pattern` can be evaluated as `regexp_full_match(string, similar_to_escape(pattern))`. `escape_character` defaults to a backslash. With `shortest_prefix`, the part before the first escaped double quote matches as little text as possible, which `substring(string SIMILAR pattern ESCAPE escape_character)` uses.",
+        "example": "similar_to_escape('a%c')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "split_part",
+        "parameters": "string,delimiter,position",
+        "description": "Splits the `string` along the `delimiter` and returns the part at `position`, counted from 1, or from the end when `position` is negative. Returns an empty string when there is no such part.",
+        "example": "split_part('a;b;c', ';', 2)",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "string_split",
+        "parameters": "string,separator",
+        "description": "Splits the `string` along the `separator`.",
+        "example": "string_split('hello-world', '-')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function",
+        "aliases": [
+            "str_split",
+            "split"
+        ]
+    },
+    {
+        "name": "string_split_regex",
+        "parameters": "string,regex,options",
+        "description": "Splits the `string` along the `regex`. A set of optional regex `options` can be set.",
+        "example": "string_split_regex('hello world; 42', ';? ')",
+        "categories": [
+            "regex"
+        ],
+        "type": "scalar_function_set",
+        "aliases": [
+            "str_split_regex",
+            "regexp_split_to_array"
+        ]
+    },
+    {
+        "name": "string_to_array",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "separator",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Splits the `string` along the `separator`.",
+                "example": "string_to_array('hello-world', '-')",
+                "categories": [
+                    "string"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "separator",
+                        "type": "VARCHAR"
+                    },
+                    {
+                        "name": "null_string",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Splits the `string` along the `separator` and returns NULL for each part that equals `null_string`.",
+                "example": "string_to_array('a,,c', ',', '')",
+                "categories": [
+                    "string"
+                ]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "strip_accents",
+        "parameters": "string",
+        "description": "Strips accents from `string`.",
+        "example": "strip_accents('mühleisen')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "strlen",
+        "parameters": "string",
+        "description": "Number of bytes in `string`.",
+        "categories": [
+            "string"
+        ],
+        "example": "strlen('🦆')",
+        "type": "scalar_function"
+    },
+    {
+        "name": "substr",
+        "parameters": "string,start,length",
+        "description": "Extracts substring starting from character `start` up to the end of the string. If optional argument `length` is set, extracts a substring of `length` characters instead. Note that a `start` value of `1` refers to the first character of the `string`.",
+        "examples": [
+            "substr('Hello', 2)",
+            "substr('Hello', 2, 2)"
+        ],
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "substring",
+        "parameters": "string,start,length",
+        "description": "Extracts substring starting from character `start` up to the end of the string. If optional argument `length` is set, extracts a substring of `length` characters instead. Note that a `start` value of `1` refers to the first character of the `string`. Given a text `pattern` instead of `start`, returns the part of `string` that the first capturing group of the regular expression matches, or the whole match when it has no capturing group; `NULL` when nothing matches.",
+        "examples": [
+            "substring('Hello', 2)",
+            "substring('Hello', 2, 2)",
+            "substring('Hello', 'l+')"
+        ],
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "substring_grapheme",
+        "parameters": "string,start,length",
+        "description": "Extracts substring starting from grapheme clusters `start` up to the end of the string. If optional argument `length` is set, extracts a substring of `length` grapheme clusters instead. Note that a `start` value of `1` refers to the `first` character of the `string`.",
+        "examples": [
+            "substring_grapheme('🦆🤦🏼‍♂️🤦🏽‍♀️🦆', 3)",
+            "substring_grapheme('🦆🤦🏼‍♂️🤦🏽‍♀️🦆', 3, 2)"
+        ],
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "suffix",
+        "parameters": "string,search_string",
+        "description": "Returns `true` if `string` ends with `search_string`.",
+        "example": "suffix('abc', 'bc')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function",
+        "aliases": [
+            "ends_with"
+        ]
+    },
+    {
+        "name": "to_base",
+        "parameters": "number,radix,min_length",
+        "description": "Converts `number` to a string in the given base `radix`, optionally padding with leading zeros to `min_length`.",
+        "example": "to_base(42, 16, 5)",
+        "categories": [
+            "string",
+            "numeric"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "to_hex",
+        "variants": [
+            {
+                "parameters": [
+                    {
+                        "name": "value",
+                        "type": "INTEGER"
+                    }
+                ],
+                "description": "Converts the `value` to lowercase hexadecimal, as PostgreSQL does: a negative value is shown in 32-bit two's complement.",
+                "example": "to_hex(255)",
+                "categories": [
+                    "numeric"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "value",
+                        "type": "BIGINT"
+                    }
+                ],
+                "description": "Converts the `value` to lowercase hexadecimal, as PostgreSQL does: a negative value is shown in 64-bit two's complement.",
+                "example": "to_hex(-1::BIGINT)",
+                "categories": [
+                    "numeric"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "string",
+                        "type": "VARCHAR"
+                    }
+                ],
+                "description": "Converts the `string` to hexadecimal representation.",
+                "example": "to_hex('Hello')",
+                "categories": [
+                    "string"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "blob",
+                        "type": "BLOB"
+                    }
+                ],
+                "description": "Converts `blob` to `VARCHAR` using hexadecimal encoding.",
+                "example": "to_hex('\\xAABB'::BLOB)",
+                "categories": [
+                    "blob"
+                ]
+            },
+            {
+                "parameters": [
+                    {
+                        "name": "value",
+                        "type": "ANY"
+                    }
+                ],
+                "description": "Converts the `value` to `VARCHAR` using hexadecimal representation.",
+                "example": "to_hex(42::UBIGINT)",
+                "categories": [
+                    "numeric"
+                ]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "translate",
+        "parameters": "string,from,to",
+        "description": "Replaces each character in `string` that matches a character in the `from` set with the corresponding character in the `to` set. If `from` is longer than `to`, occurrences of the extra characters in `from` are deleted.",
+        "example": "translate('12345', '143', 'ax')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "trim",
+        "parameters": "string,characters",
+        "description": "Removes any occurrences of any of the `characters` from either side of the `string`. `characters` defaults to `space`.",
+        "examples": [
+            "trim('    test  ')",
+            "trim('>>>>test<<', '><')"
+        ],
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "unbin",
+        "parameters": "value",
+        "description": "Converts a `value` from binary representation to a blob.",
+        "example": "unbin('0110')",
+        "categories": [
+            "string",
+            "blob"
+        ],
+        "type": "scalar_function",
+        "aliases": [
+            "from_binary"
+        ]
+    },
+    {
+        "name": "unhex",
+        "parameters": "value",
+        "description": "Converts a `value` from hexadecimal representation to a blob.",
+        "example": "unhex('2A')",
+        "categories": [
+            "string",
+            "blob"
+        ],
+        "type": "scalar_function",
+        "aliases": [
+            "from_hex"
+        ]
+    },
+    {
+        "name": "unicode",
+        "parameters": "string",
+        "description": "Returns an `INTEGER` representing the `unicode` codepoint of the first character in the `string`.",
+        "example": "[unicode('âbcd'), unicode('â'), unicode(''), unicode(NULL)]",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function",
+        "aliases": [
+            "ord"
+        ]
+    },
+    {
+        "name": "upper",
+        "parameters": "string",
+        "description": "Converts `string` to upper case.",
+        "example": "upper('Hello')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function",
+        "struct": "UpperFun",
+        "aliases": [
+            "ucase"
+        ]
+    },
+    {
+        "name": "url_decode",
+        "parameters": "string",
+        "description": "Decodes a URL from a representation using Percent-Encoding.",
+        "example": "url_decode('https%3A%2F%2Fexample.com%2Fdocs%23intro')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "url_encode",
+        "parameters": "string",
+        "description": "Encodes a URL to a representation using Percent-Encoding.",
+        "example": "url_encode('this string has/ special+ characters>')",
+        "categories": [
+            "string"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "||",
+        "parameters": "arg1,arg2",
+        "description": "Concatenates two strings, lists, or blobs. Any `NULL` input results in `NULL`. See also `concat(arg1, arg2, ...)` and `list_concat(list1, list2, ...)`.",
+        "examples": [
+            "'Duck' || 'DB'",
+            "[1, 2, 3] || [4, 5, 6]",
+            "'\\xAA'::BLOB || '\\xBB'::BLOB"
+        ],
+        "type": "scalar_function",
+        "categories": [
+            "string",
+            "list",
+            "blob"
+        ],
+        "struct": "ConcatOperatorFun"
+    },
+    {
+        "name": "~~",
+        "parameters": "string,pattern",
+        "description": "",
+        "example": "",
+        "type": "scalar_function_set",
+        "struct": "LikeFun"
+    },
+    {
+        "name": "~~*",
+        "parameters": "string,pattern",
+        "description": "",
+        "example": "",
+        "type": "scalar_function",
+        "struct": "ILikeFun"
+    },
+    {
+        "name": "~~~",
+        "parameters": "string,pattern",
+        "description": "",
+        "example": "",
+        "type": "scalar_function",
+        "struct": "GlobPatternFun"
+    }
+]

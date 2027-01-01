@@ -306,59 +306,49 @@ FROM (
 scored
 3
 
-# DOCS_TEST: setting
+# DOCS_TEST: parameter
 
 # DOCS_TEST_RAW
-#| BEGIN;
-#|
-#| SELECT set_config('app.search', 'how do I restore a backup', true);
-#|
+#| PREPARE search_articles(TEXT) AS
 #| SELECT id, title
 #| FROM (
 #|     SELECT id, title, body
 #|     FROM articles
-#|     WHERE body @@ 'how do I restore a backup'
+#|     WHERE body @@ $1
 #|     ORDER BY BM25(articles.tableoid) DESC
 #|     LIMIT 20
 #| ) AS candidates
-#| ORDER BY ai_rerank(current_setting('app.search'), body, secret_name := 'local_chat') DESC
+#| ORDER BY ai_rerank($1, body, secret_name := 'local_chat') DESC
 #| LIMIT 3;
 #|
-#| COMMIT;
+#| EXECUTE search_articles('how do I restore a backup');
 
 # DOCS_TEST_BODY
 
 statement ok
-BEGIN;
-
-statement ok
-SELECT set_config('app.search', 'how do I restore a backup', true);
-
-query
+PREPARE search_articles(TEXT) AS
 SELECT count(*) AS results
 FROM (
     SELECT id, title
     FROM (
         SELECT id, title, body
         FROM articles
-        WHERE body @@ 'how do I restore a backup'
+        WHERE body @@ $1
         ORDER BY BM25(articles.tableoid) DESC
         LIMIT 20
     ) AS candidates
-    ORDER BY ai_rerank(current_setting('app.search'), body, secret_name := 'local_chat_${__DATABASE__}') DESC
+    ORDER BY ai_rerank($1, body, secret_name := 'local_chat_${__DATABASE__}') DESC
     LIMIT 3
 ) AS top;
+
+query
+EXECUTE search_articles('how do I restore a backup');
 ----
 results
 3
 
 statement ok
-COMMIT;
-
-statement error
-PREPARE bound(TEXT) AS SELECT ai_rerank($1, 'a document', secret_name := 'local_chat_${__DATABASE__}');
-----
-db error: ERROR: ai_rerank: "query" parameter must be a constant value
+DEALLOCATE search_articles;
 
 
 # DOCS_TEST: fallback

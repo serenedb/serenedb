@@ -62,7 +62,7 @@ EXPLAIN (FORMAT compact) SELECT n, body FROM early_idx WHERE body @@ ts_phrase('
 QUERY PLAN
 LOOKUP_JOIN (est=5) Key: n
   LOOKUP_JOIN (est=5) Key: iresearch_pk
-    STREAMING_LIMIT (est=0) Limit: 5
+    STREAMING_LIMIT (est=5) Limit: 5
       IRESEARCH_SCAN (est=10) Index: early_idx; Projections: iresearch_pk
         Index Filter:
           Term {Field: body(string); Value: fox}
@@ -85,7 +85,7 @@ EXPLAIN (FORMAT compact) SELECT n, body FROM again_idx WHERE body @@ ts_phrase('
 QUERY PLAN
 LOOKUP_JOIN (est=5) Key: ctid
   LOOKUP_JOIN (est=5) Key: iresearch_pk
-    STREAMING_LIMIT (est=0) Limit: 5
+    STREAMING_LIMIT (est=5) Limit: 5
       IRESEARCH_SCAN (est=10) Index: again_idx; Projections: iresearch_pk
         Index Filter:
           Term {Field: body(string); Value: fox}
@@ -103,7 +103,7 @@ EXPLAIN (FORMAT compact) SELECT n, body FROM again_idx WHERE body @@ ts_phrase('
 QUERY PLAN
 LOOKUP_JOIN (est=5) Key: n
   LOOKUP_JOIN (est=5) Key: iresearch_pk
-    STREAMING_LIMIT (est=0) Limit: 5
+    STREAMING_LIMIT (est=5) Limit: 5
       IRESEARCH_SCAN (est=10) Index: again_idx; Projections: iresearch_pk
         Index Filter:
           Term {Field: body(string); Value: fox}
@@ -126,7 +126,7 @@ EXPLAIN (FORMAT compact) SELECT n, body FROM added_idx WHERE body @@ ts_phrase('
 QUERY PLAN
 LOOKUP_JOIN (est=5) Key: id
   LOOKUP_JOIN (est=5) Key: iresearch_pk
-    STREAMING_LIMIT (est=0) Limit: 5
+    STREAMING_LIMIT (est=5) Limit: 5
       IRESEARCH_SCAN (est=10) Index: added_idx; Projections: iresearch_pk
         Index Filter:
           Term {Field: body(string); Value: fox}
@@ -197,7 +197,7 @@ EXPLAIN (FORMAT compact) SELECT n, body FROM late_idx WHERE body @@ ts_phrase('f
 QUERY PLAN
 LOOKUP_JOIN (est=5) Key: ctid
   LOOKUP_JOIN (est=5) Key: iresearch_pk
-    STREAMING_LIMIT (est=0) Limit: 5
+    STREAMING_LIMIT (est=5) Limit: 5
       IRESEARCH_SCAN (est=10) Index: late_idx; Projections: iresearch_pk
         Index Filter:
           Term {Field: body(string); Value: fox}
@@ -215,7 +215,7 @@ CREATE VIEW old AS SELECT n, body FROM pg.s${__DATABASE__}_ik.old;
 
 
 statement ok
-SET sdb_faults = 'index_without_remote_key';
+SET GLOBAL sdb_faults = 'index_without_remote_key';
 
 
 statement ok
@@ -223,7 +223,7 @@ CREATE INDEX old_idx ON old USING inverted(body words) INCLUDE (n);
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query
@@ -268,7 +268,7 @@ SELECT n, body FROM parts_idx WHERE body @@ ts_phrase('fox');
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -332,7 +332,7 @@ EXPLAIN (FORMAT compact) SELECT n, body FROM old_idx WHERE body @@ ts_phrase('fo
 QUERY PLAN
 LOOKUP_JOIN (est=5) Key: n
   LOOKUP_JOIN (est=5) Key: iresearch_pk
-    STREAMING_LIMIT (est=0) Limit: 5
+    STREAMING_LIMIT (est=5) Limit: 5
       IRESEARCH_SCAN (est=10) Index: old_idx; Projections: iresearch_pk
         Index Filter:
           Term {Field: body(string); Value: fox}
@@ -416,7 +416,7 @@ EXPLAIN (FORMAT compact) SELECT n, body FROM late_idx WHERE body @@ ts_phrase('f
 QUERY PLAN
 LOOKUP_JOIN (est=5) Key: n
   LOOKUP_JOIN (est=5) Key: iresearch_pk
-    STREAMING_LIMIT (est=0) Limit: 5
+    STREAMING_LIMIT (est=5) Limit: 5
       IRESEARCH_SCAN (est=10) Index: late_idx; Projections: iresearch_pk
         Index Filter:
           Term {Field: body(string); Value: fox}
@@ -431,7 +431,7 @@ EXPLAIN (FORMAT compact) SELECT n, body FROM added_idx WHERE body @@ ts_phrase('
 QUERY PLAN
 LOOKUP_JOIN (est=5) Key: id
   LOOKUP_JOIN (est=5) Key: iresearch_pk
-    STREAMING_LIMIT (est=0) Limit: 5
+    STREAMING_LIMIT (est=5) Limit: 5
       IRESEARCH_SCAN (est=10) Index: added_idx; Projections: iresearch_pk
         Index Filter:
           Term {Field: body(string); Value: fox}

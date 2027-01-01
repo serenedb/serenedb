@@ -120,7 +120,7 @@ def _wait_parked(conn: psycopg.Connection, point: str) -> None:
     deadline = time.monotonic() + 30
     while True:
         try:
-            conn.execute(f"SET sdb_faults = '-{point}:parked'")
+            conn.execute(f"SET GLOBAL sdb_faults = '-{point}:parked'")
             return
         except psycopg.Error:
             assert time.monotonic() < deadline, f"nothing parked at {point}"
@@ -148,7 +148,7 @@ def test_a_server_moves_between_wal_directories_after_a_handover_stop(
                 conn.execute("CHECKPOINT")
                 conn.execute("INSERT INTO t VALUES (-1)")
                 issued = conn.execute("SELECT nextval('s')").fetchone()[0]
-                conn.execute("SET sdb_faults = 'handover_at_stop'")
+                conn.execute("SET GLOBAL sdb_faults = 'handover_at_stop'")
         finally:
             assert first.stop() == 0, first.output()
         assert f"{prefix}/OWNER" not in fake.keys("bucket", prefix)
@@ -198,7 +198,7 @@ def test_an_idle_server_hands_over_without_a_new_snapshot(
             with first.connect() as conn:
                 conn.execute("CREATE TABLE t (a INT)")
                 conn.execute("INSERT INTO t VALUES (1)")
-                conn.execute("SET sdb_faults = 'handover_at_stop'")
+                conn.execute("SET GLOBAL sdb_faults = 'handover_at_stop'")
         finally:
             assert first.stop() == 0, first.output()
         snapshot = fake.objects[("bucket", f"{prefix}/snapshot")]
@@ -207,7 +207,7 @@ def test_an_idle_server_hands_over_without_a_new_snapshot(
         try:
             assert idle.wait_ready(), idle.output()
             with idle.connect() as conn:
-                conn.execute("SET sdb_faults = 'handover_at_stop'")
+                conn.execute("SET GLOBAL sdb_faults = 'handover_at_stop'")
         finally:
             assert idle.stop() == 0, idle.output()
         assert f"{prefix}/OWNER" not in fake.keys("bucket", prefix)
@@ -236,7 +236,7 @@ def test_a_failed_handover_stop_exits_with_failure_and_keeps_the_owner(
             with first.connect() as conn:
                 conn.execute("CREATE TABLE t (a INT)")
                 conn.execute("INSERT INTO t SELECT i FROM range(1000) r(i)")
-                conn.execute("SET sdb_faults = 'handover_at_stop'")
+                conn.execute("SET GLOBAL sdb_faults = 'handover_at_stop'")
             fake.put_error = "AccessDenied"
         finally:
             code = first.stop()
@@ -272,11 +272,11 @@ def test_an_untidy_handover_stop_exits_with_failure_and_keeps_the_owner(
                 conn.execute("INSERT INTO dropped SELECT i FROM range(1000) r(i)")
                 conn.execute("VACUUM (FLUSH_ALL)")
                 conn.execute("CHECKPOINT")
-                conn.execute("SET sdb_faults = 'storage_removal_fails'")
-                conn.execute("SET sdb_faults = 'pause_failed_removal'")
+                conn.execute("SET GLOBAL sdb_faults = 'storage_removal_fails'")
+                conn.execute("SET GLOBAL sdb_faults = 'pause_failed_removal'")
                 conn.execute("DROP TABLE dropped")
                 _wait_parked(conn, "pause_failed_removal")
-                conn.execute("SET sdb_faults = 'handover_at_stop'")
+                conn.execute("SET GLOBAL sdb_faults = 'handover_at_stop'")
         finally:
             code = first.stop()
         assert code != 0, first.output()
@@ -627,7 +627,7 @@ def test_commits_past_a_clean_snapshot_are_refused_without_the_owner(
             with first.connect() as conn:
                 conn.execute("CREATE TABLE t (a INT)")
                 conn.execute("INSERT INTO t VALUES (1)")
-                conn.execute("SET sdb_faults = 'handover_at_stop'")
+                conn.execute("SET GLOBAL sdb_faults = 'handover_at_stop'")
         finally:
             assert first.stop() == 0, first.output()
 
@@ -710,6 +710,78 @@ def test_commits_past_a_clean_snapshot_are_refused_without_the_owner(
         assert fake.objects[("bucket", f"{prefix}/OWNER")].data == second_wal
         assert ("is cleared, with any commits it holds past the snapshot" in
                 again.output()) != keep
+
+
+def _wait_no_pins(fake: FakeS3, prefix: str) -> None:
+    deadline = time.monotonic() + 30
+    while pins := fake.keys("bucket", f"{prefix}/backups/p"):
+        assert time.monotonic() < deadline, pins
+        time.sleep(0.05)
+
+
+@pytest.mark.faults
+def test_a_canceled_backup_start_on_an_object_store_leaves_the_server_running(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        prefix = f"canceled-{tmp_path.name}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        server = _Server(f"s3://bucket/{prefix}", tmp_path / "a", env)
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn, server.connect() as writer, \
+                    server.connect() as backup:
+                conn.execute("CREATE TABLE docs (id INT PRIMARY KEY)")
+                conn.execute("SET GLOBAL sdb_faults = 'pause_search_commit_before_irs'")
+                insert = threading.Thread(target=writer.execute,
+                                          args=("INSERT INTO docs VALUES (1)",))
+                insert.start()
+                _wait_parked(conn, "pause_search_commit_before_irs")
+
+                def cancel() -> None:
+                    deadline = time.monotonic() + 30
+                    while not conn.execute(
+                            "SELECT pg_cancel_backend(pid) FROM pg_stat_progress_basebackup "
+                            "WHERE phase = 'waiting for in-flight commits'").fetchall():
+                        assert time.monotonic() < deadline
+                        time.sleep(0.05)
+
+                canceller = threading.Thread(target=cancel)
+                canceller.start()
+                with pytest.raises(psycopg.errors.QueryCanceled):
+                    backup.execute("SELECT pg_backup_start('canceled')")
+                canceller.join()
+                conn.execute("SET GLOBAL sdb_faults = 'pause_search_commit_before_irs:release'")
+                insert.join()
+                conn.execute("RESET GLOBAL sdb_faults")
+                _wait_no_pins(fake, prefix)
+                backup.execute("SELECT pg_backup_start('again')")
+                backup.execute("SELECT * FROM pg_backup_stop()")
+        finally:
+            assert server.stop() == 0, server.output()
+
+
+@pytest.mark.parametrize("terminated", [False, True], ids=["closed", "terminated"])
+def test_a_backup_on_an_object_store_ends_with_its_session(
+        tmp_path: Path, terminated: bool) -> None:
+    with FakeS3() as fake:
+        prefix = f"ended-{tmp_path.name}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        server = _Server(f"s3://bucket/{prefix}", tmp_path / "a", env)
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn, server.connect() as backup:
+                backup.execute("SELECT pg_backup_start('ended')")
+                assert len(fake.keys("bucket", f"{prefix}/backups/p")) == 1
+                if terminated:
+                    conn.execute("SELECT pg_terminate_backend(%s)",
+                                 (backup.info.backend_pid,))
+                else:
+                    backup.close()
+                _wait_no_pins(fake, prefix)
+        finally:
+            assert server.stop() == 0, server.output()
 
 
 @pytest.mark.parametrize("with_owner", [True, False])

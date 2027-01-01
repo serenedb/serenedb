@@ -117,3 +117,16 @@ RESET search_path;
 
 statement ok
 DROP SCHEMA poa CASCADE;
+
+# A procedure is named by its input types or by all of them, never by others.
+statement ok
+CREATE PROCEDURE poa_drop(a int, OUT b text) LANGUAGE sql AS 'SELECT ''x''::text';
+
+statement error procedure poa_drop\(integer, integer\) does not exist
+DROP PROCEDURE poa_drop(int, int);
+
+statement error lower\(text\) is not a procedure
+DROP PROCEDURE lower(text);
+
+statement ok
+DROP PROCEDURE poa_drop(int, text);

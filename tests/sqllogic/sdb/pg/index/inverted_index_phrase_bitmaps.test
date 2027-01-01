@@ -1,0 +1,145 @@
+control substitution on
+
+# A phrase matches fewer rows than its rarest word. When several threads read a
+# segment, a condition over many terms that is asked only about the phrase's rows
+# reads their lists: one bitmap of all terms would cost more than the few
+# questions. Rows of a plain word that is as frequent as the rarest word are
+# enough for the bitmap.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ipb_words AS split_text(case := 'lower') WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TABLE ipb_t (id INTEGER PRIMARY KEY, body VARCHAR, tag VARCHAR)
+  WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+CREATE INDEX ipb_idx ON ipb_t USING inverted (id, body ipb_words, tag);
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+INSERT INTO ipb_t
+SELECT i,
+       CASE WHEN i % 48 <> 0 THEN 'x' WHEN i % 3072 = 0 THEN 'red fox' ELSE 'fox red' END,
+       't' || (100 + (i // 7) % 360)
+FROM generate_series(1, 65536) g(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ipb_t;
+
+
+statement ok
+SET threads = 8;
+
+
+query
+SELECT count(*) FILTER (body = 'red fox') AS phrase, sum(id) FILTER (body = 'red fox') AS phrase_ids,
+       count(*) FILTER (body <> 'x') AS word, sum(id) FILTER (body <> 'x') AS word_ids
+FROM ipb_t
+WHERE tag ~ '^t1';
+----
+phrase	phrase_ids	word	word_ids
+5	150528	390	12486240
+
+
+query
+SELECT count(*) AS phrase, sum(id) AS phrase_ids
+FROM ipb_idx
+WHERE body @@ ts_phrase('red fox') AND tag @@ ts_regexp('t1.*');
+----
+phrase	phrase_ids
+5	150528
+
+
+query
+SELECT count(*) AS word, sum(id) AS word_ids
+FROM ipb_idx
+WHERE body @@ 'red' AND tag @@ ts_regexp('t1.*');
+----
+word	word_ids
+390	12486240
+
+
+statement ok
+CREATE VIEW ipb_forms AS
+SELECT DISTINCT unnest(regexp_extract_all(content, 'probe::Impl<[A-Za-z:]+>')) AS form
+FROM read_text('${__TEST_DIR__}/ipb_profile.json');
+
+
+statement ok
+SET sdb_index_profile_nodes = true;
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/ipb_profile.json';
+
+
+statement ok
+SELECT sum(id) FROM ipb_idx
+WHERE body @@ ts_phrase('red fox') AND tag @@ ts_regexp('t1.*');
+
+
+statement ok
+RESET enable_profiling;
+
+
+query
+SELECT * FROM ipb_forms;
+----
+form
+probe::Impl<probe::BooleanSparse>
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+statement ok
+SELECT sum(id) FROM ipb_idx
+WHERE body @@ 'red' AND tag @@ ts_regexp('t1.*');
+
+
+statement ok
+RESET enable_profiling;
+
+
+query
+SELECT * FROM ipb_forms;
+----
+form
+probe::Impl<probe::BitsetDocs>
+
+
+statement ok
+RESET profiling_output;
+
+
+statement ok
+RESET sdb_index_profile_nodes;
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+DROP VIEW ipb_forms;
+
+
+statement ok
+DROP TABLE ipb_t;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY ipb_words;

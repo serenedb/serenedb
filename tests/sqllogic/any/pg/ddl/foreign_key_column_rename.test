@@ -1,0 +1,159 @@
+statement ok
+CREATE TABLE fk_rename_p (a INT, b INT, note TEXT, PRIMARY KEY (a, b));
+
+
+statement ok
+CREATE TABLE fk_rename_c (id INT PRIMARY KEY, pa INT, pb INT, FOREIGN KEY (pa, pb) REFERENCES fk_rename_p (a, b));
+
+
+statement ok
+INSERT INTO fk_rename_p VALUES (1, 10, 'x'), (2, 20, 'y');
+
+
+statement ok
+INSERT INTO fk_rename_c VALUES (1, 1, 10);
+
+
+statement ok
+ALTER TABLE fk_rename_c RENAME COLUMN pb TO parent_b;
+
+
+query
+SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'fk_rename_c'::regclass AND contype = 'f';
+----
+conname	def
+fk_rename_c_pa_pb_fkey	FOREIGN KEY (pa, parent_b) REFERENCES fk_rename_p(a, b)
+
+
+query
+SELECT column_name, ordinal_position::INT AS pos, position_in_unique_constraint::INT AS referenced
+FROM information_schema.key_column_usage WHERE table_name = 'fk_rename_c' AND constraint_name = 'fk_rename_c_pa_pb_fkey'
+ORDER BY pos;
+----
+column_name	pos	referenced
+pa	1	1
+parent_b	2	2
+
+
+statement ok
+INSERT INTO fk_rename_c VALUES (2, 2, 20);
+
+
+statement error insert or update on table "fk_rename_c" violates foreign key constraint "fk_rename_c_pa_pb_fkey"
+INSERT INTO fk_rename_c VALUES (3, 1, 20);
+
+
+statement error insert or update on table "fk_rename_c" violates foreign key constraint "fk_rename_c_pa_pb_fkey"
+UPDATE fk_rename_c SET parent_b = 20 WHERE id = 1;
+
+
+statement error update or delete on table "fk_rename_p" violates foreign key constraint "fk_rename_c_pa_pb_fkey"
+DELETE FROM fk_rename_p WHERE a = 2;
+
+
+statement ok
+ALTER TABLE fk_rename_p RENAME COLUMN b TO bb;
+
+
+statement ok
+ALTER TABLE fk_rename_c RENAME COLUMN pa TO swap;
+
+
+statement ok
+ALTER TABLE fk_rename_c RENAME COLUMN parent_b TO pa;
+
+
+statement ok
+ALTER TABLE fk_rename_c RENAME COLUMN swap TO parent_b;
+
+
+query
+SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'fk_rename_c'::regclass AND contype = 'f';
+----
+def
+FOREIGN KEY (parent_b, pa) REFERENCES fk_rename_p(a, bb)
+
+
+statement error insert or update on table "fk_rename_c" violates foreign key constraint "fk_rename_c_pa_pb_fkey"
+INSERT INTO fk_rename_c (id, pa, parent_b) VALUES (3, 1, 10);
+
+
+statement ok
+INSERT INTO fk_rename_c (id, pa, parent_b) VALUES (3, 10, 1);
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+ALTER TABLE fk_rename_c RENAME COLUMN pa TO undone;
+
+
+query
+SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'fk_rename_c'::regclass AND contype = 'f';
+----
+def
+FOREIGN KEY (parent_b, undone) REFERENCES fk_rename_p(a, bb)
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'fk_rename_c'::regclass AND contype = 'f';
+----
+def
+FOREIGN KEY (parent_b, pa) REFERENCES fk_rename_p(a, bb)
+
+
+statement ok
+CREATE TABLE fk_rename_emp (id INT PRIMARY KEY, manager INT REFERENCES fk_rename_emp (id), CHECK (manager <> id));
+
+
+statement ok
+INSERT INTO fk_rename_emp VALUES (1, NULL), (2, 1);
+
+
+statement ok
+ALTER TABLE fk_rename_emp RENAME COLUMN id TO emp_id;
+
+
+query
+SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'fk_rename_emp'::regclass AND contype = 'f';
+----
+def
+FOREIGN KEY (manager) REFERENCES fk_rename_emp(emp_id)
+
+
+statement ok
+ALTER TABLE fk_rename_emp RENAME COLUMN manager TO boss;
+
+
+query
+SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'fk_rename_emp'::regclass AND contype = 'f';
+----
+def
+FOREIGN KEY (boss) REFERENCES fk_rename_emp(emp_id)
+
+
+statement ok
+INSERT INTO fk_rename_emp VALUES (3, 2);
+
+
+statement error insert or update on table "fk_rename_emp" violates foreign key constraint "fk_rename_emp_manager_fkey"
+INSERT INTO fk_rename_emp VALUES (4, 7);
+
+
+statement error update or delete on table "fk_rename_emp" violates foreign key constraint "fk_rename_emp_manager_fkey"
+DELETE FROM fk_rename_emp WHERE emp_id = 2;
+
+
+query
+SELECT e.emp_id, b.emp_id AS boss_id FROM fk_rename_emp e LEFT JOIN fk_rename_emp b ON e.boss = b.emp_id ORDER BY e.emp_id;
+----
+emp_id	boss_id
+1	NULL
+2	1
+3	2

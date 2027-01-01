@@ -57,3 +57,33 @@ SELECT stats_null_count FROM parquet_metadata('${__TEST_DIR__}/stats.parquet')
 ----
 1
 2
+
+statement ok
+CREATE TABLE sparse AS
+SELECT i AS id,
+       CASE WHEN i % 64 <> 0 THEN i END AS word_begin,
+       CASE WHEN i % 64 <> 63 THEN i END AS word_end,
+       CASE WHEN i NOT BETWEEN 2048 AND 4095 THEN i END AS whole_batch,
+       CASE WHEN i % 3 = 0 THEN i END AS mostly
+FROM range(5000) t(i);
+
+statement ok
+COPY sparse TO '${__TEST_DIR__}/sparse.parquet' (FORMAT PARQUET);
+
+query rowsort
+SELECT path_in_schema, stats_null_count FROM parquet_metadata('${__TEST_DIR__}/sparse.parquet')
+----
+id	0
+mostly	3333
+whole_batch	2048
+word_begin	79
+word_end	78
+
+query
+SELECT count(*) FROM (
+    (SELECT * FROM read_parquet('${__TEST_DIR__}/sparse.parquet') EXCEPT ALL TABLE sparse)
+    UNION ALL
+    (TABLE sparse EXCEPT ALL SELECT * FROM read_parquet('${__TEST_DIR__}/sparse.parquet'))
+);
+----
+0

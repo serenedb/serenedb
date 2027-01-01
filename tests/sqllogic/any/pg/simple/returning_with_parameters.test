@@ -1,0 +1,153 @@
+statement ok
+CREATE TABLE rwp (a INT, b INT);
+
+
+statement ok
+CREATE FUNCTION rwp_plus(x INT) RETURNS INT AS $$ SELECT x + 100 $$ LANGUAGE sql;
+
+
+statement ok
+CREATE FUNCTION rwp_insert(p INT) RETURNS INT AS $$ INSERT INTO rwp VALUES (p, 2) RETURNING rwp_plus(a) + p $$ LANGUAGE sql;
+
+
+statement ok
+CREATE FUNCTION rwp_update(p INT, a INT) RETURNS INT AS $$ UPDATE rwp SET b = p WHERE rwp.a = 7 RETURNING b * 10 + p $$ LANGUAGE sql;
+
+
+statement ok
+CREATE FUNCTION rwp_delete(p INT) RETURNS INT AS $$ DELETE FROM rwp WHERE a = p RETURNING b - p $$ LANGUAGE sql;
+
+
+query
+SELECT rwp_insert(7);
+----
+rwp_insert
+114
+
+
+query
+SELECT rwp_update(5, 1);
+----
+rwp_update
+55
+
+
+query
+SELECT rwp_delete(7);
+----
+rwp_delete
+-2
+
+
+query
+SELECT count(*) FROM rwp;
+----
+count
+0
+
+
+statement ok
+PREPARE rwp_insert_row (INT, INT) AS INSERT INTO rwp VALUES ($1, 1) RETURNING a + $2 AS sum, $2 AS second;
+
+
+query
+EXECUTE rwp_insert_row(1, 10);
+----
+sum	second
+11	10
+
+
+query
+EXECUTE rwp_insert_row(2, 20);
+----
+sum	second
+22	20
+
+
+statement ok
+PREPARE rwp_update_row (INT, INT) AS UPDATE rwp SET b = b + $1 WHERE a = 1 RETURNING *, b * $2 AS times;
+
+
+query
+EXECUTE rwp_update_row(1, 10);
+----
+a	b	times
+1	2	20
+
+
+statement ok
+PREPARE rwp_delete_row (INT) AS DELETE FROM rwp WHERE a = 2 RETURNING b - $1 AS rest;
+
+
+query
+EXECUTE rwp_delete_row(4);
+----
+rest
+-3
+
+
+statement ok
+CREATE SCHEMA rwp_path;
+
+
+statement ok
+CREATE FUNCTION rwp_path.rwp_twice(x INT) RETURNS INT AS $$ SELECT x * 2 $$ LANGUAGE sql;
+
+
+statement ok
+CREATE FUNCTION rwp_with_path(p INT) RETURNS INT AS $$ INSERT INTO public.rwp VALUES (p, 3) RETURNING rwp_twice(a) $$ LANGUAGE sql SET search_path = rwp_path;
+
+
+query
+SELECT rwp_with_path(4);
+----
+rwp_with_path
+8
+
+
+query
+SELECT a, b FROM rwp ORDER BY a;
+----
+a	b
+1	2
+4	3
+
+
+statement ok
+DROP FUNCTION rwp_with_path(INT);
+
+
+statement ok
+DROP SCHEMA rwp_path CASCADE;
+
+
+statement ok
+DROP FUNCTION rwp_insert(INT);
+
+
+statement ok
+DROP FUNCTION rwp_update(INT, INT);
+
+
+statement ok
+DROP FUNCTION rwp_delete(INT);
+
+
+statement ok
+DROP FUNCTION rwp_plus(INT);
+
+
+statement ok
+DEALLOCATE rwp_insert_row;
+
+
+statement ok
+DEALLOCATE rwp_update_row;
+
+
+statement ok
+DEALLOCATE rwp_delete_row;
+
+
+statement ok
+DROP TABLE rwp;

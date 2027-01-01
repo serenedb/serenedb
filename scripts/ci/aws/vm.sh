@@ -7,10 +7,19 @@ trap 'echo "the VM is done, exit code $?"; sleep 5; shutdown -h now' EXIT
 
 name="@NAME@"
 user=ubuntu
-idle_minutes=2
+idle_minutes=15
 
 imds() {
 	curl -fsS --retry 5 --retry-connrefused -H "X-aws-ec2-metadata-token: $token" "http://169.254.169.254/latest/meta-data/$1"
+}
+
+pull_images() {
+	local checkout
+	checkout=$(mktemp -d)
+	git clone -q --depth 1 --filter=blob:none --sparse https://github.com/serenedb/serenedb "$checkout"
+	git -C "$checkout" sparse-checkout set scripts/ci tests/drivers tests/sqllogic/fixtures
+	python3 "$checkout/scripts/ci/ci.py" "$1" | xargs -P 8 -n 1 docker pull -q
+	rm -rf "$checkout"
 }
 
 token=$(curl -fsS --retry 5 --retry-connrefused -X PUT -H "X-aws-ec2-metadata-token-ttl-seconds: 600" \
@@ -33,9 +42,11 @@ curl -fsSL --retry 5 -o "$downloads/agent.deb" \
 agent_download=$!
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=5 -q update
-apt-get -o Acquire::Retries=5 install -q -y ca-certificates curl docker-buildx docker.io git jq unzip zstd
+apt-get -o Acquire::Retries=5 install -q -y ca-certificates curl docker-buildx docker.io git jq \
+	libicu74 libkrb5-3 liblttng-ust1t64 unzip zstd
 systemctl enable --now docker
 usermod -a -G docker "$user"
+git config --system submodule.fetchJobs 16
 install -d -o "$user" -g "$user" /mnt/data /mnt/data/sdb-ci /mnt/data/.ccache /opt/hostedtoolcache /opt/actions-runner
 
 wait "$agent_download"
@@ -61,15 +72,19 @@ if [[ -z "$config" ]]; then
 	exit 1
 fi
 aws ssm delete-parameter --name "/$name/runners/$instance"
+bash -c "$(jq -r .setup <<<"$config")"
+pull=$(jq -r '.pull // empty' <<<"$config")
+if [[ -n "$pull" ]]; then
+	pull_images "$pull" &
+fi
 
 cd /opt/actions-runner
 curl -fsSL --retry 5 -o "$downloads/runner.tar.gz" "$(jq -r .runner.url <<<"$config")"
 echo "$(jq -r .runner.sha256 <<<"$config")  $downloads/runner.tar.gz" | sha256sum -c -
 tar xzf "$downloads/runner.tar.gz"
-./bin/installdependencies.sh
+./bin/Runner.Listener --version || ./bin/installdependencies.sh
 chown -R "$user:$user" /opt/actions-runner
 rm -rf "$downloads"
-bash -c "$(jq -r .setup <<<"$config")"
 
 sudo -u "$user" -- ./run.sh --jitconfig "$(jq -r .jit <<<"$config")" &
 runner=$!

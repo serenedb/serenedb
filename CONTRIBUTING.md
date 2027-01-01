@@ -33,9 +33,10 @@ git submodule update --init --depth 1 --jobs=$(nproc)
 - Compiler: the official LLVM 23.1.8 release, the same binary as CI's. On Ubuntu, `sudo scripts/setup_dev_toolchain.sh --yes` installs it under `/opt`, points `clang`, `clang++`, `lld`, `clangd` and the other LLVM tools at it, with and without `-23`, takes `lldb` from apt.llvm.org, gives the machine one compiler cache for all its users ([below](#debug-info-and-disk-use)), and removes every other LLVM and every user's own ccache. Without `--yes` it prints what it would do.
 - Build system: Ninja
 - CMake >= 3.28
-- Python 3 with PyYAML (`pip install pyyaml`, or Ubuntu's `python3-yaml`): the build generates code from the specs under `iresearch/` with `scripts/codegen/`.
+- Python 3 with PyYAML (`pip install pyyaml`, or Ubuntu's `python3-yaml`): the build generates code from specs with `scripts/codegen/`.
+- Bison >= 3.8 and Flex: they generate the parser of the Lucene query syntax
 
-The toolchain only moves forward.
+The toolchain only moves forward. An update of the compiler checks whether arm64 Linux builds still need `-enable-shrink-wrap=false`: without it, clang 23.1.8 writes unwind data that loses the return address in some functions, and an exception that crosses one of them ends the server (llvm/llvm-project issue 250323).
 
 ### Build
 
@@ -83,15 +84,25 @@ Every binary links most of the server statically, so debug info dominates its si
 
 The build makes one binary, `serenedb`, and everything else is one of its commands, `serenedb <command> [args...]`; `serenedb --help` lists them. A link named after a command runs it, as `serened` runs `serenedb server`.
 
-- With `SDB_GTEST` (the `lldb`, `clangd` and sanitizer presets), `serenedb test`, `serenedb iresearch-test`, `serenedb iresearch-load-test` and `serenedb re2-test` run the gtest suites of `tests/server/`, `tests/iresearch/`, its load test and the re2 fork, and `serenedb iresearch-examples <example>` runs one of the iresearch examples. CRoaring's own test programs stay separate binaries under `bin/croaring-tests/`.
+- With `SDB_GTEST` (the `lldb`, `clangd` and sanitizer presets), `serenedb test`, `serenedb iresearch-test`, `serenedb iresearch-load-test`, `serenedb re2-test` and `serenedb croaring-test` run the gtest suites of `tests/server/`, `tests/iresearch/`, its load test, RE2 and CRoaring. The target `iresearch-test` is a program of only the library and its tests, which needs nothing of the server to build. `serenedb iresearch-examples <example>` runs one of the iresearch examples.
 - With `SDB_BENCH_MICRO`, off by default (`cmake --preset perf -DSDB_BENCH_MICRO=ON`), `serenedb bench-micro <bench> [args...]` runs one micro benchmark (see [Performance](.claude/rules/cpp.md#performance)), and `search-benchmark-game-build` and `search-benchmark-game-query`, links to `serenedb`, are the search benchmark game's tools.
 - The `bench` and `perf` presets link none of them: their `serenedb` holds no test or benchmark code, and its credits list only what it links.
 
 `serenedb bench-micro` and the search benchmark game's tools copy their machine code into huge pages at startup (optimized x86-64 and arm64 Linux builds without sanitizers or coverage), so a benchmark doesn't measure where the linker placed the hot code. `IRS_PERF_MAP=1` writes the `/tmp/perf-<pid>.map` that `perf report` needs to name the copied code, and `IRS_REMAP_EXECUTABLE=0` keeps the code in place for `perf annotate`; both work for serened too. `IRS_SIMD_LEVEL=baseline` turns off the instruction set extensions iresearch picks at runtime (AVX-512; dotprod, i8mm and SVE on arm64), to measure the baseline code on a machine that has them. `IRS_SEEDING` sets how `search-benchmark-game-query` starts a top-k query: `on`, its default, first finds a score threshold to start from; `off` starts without one, as SQL always does; `write` also appends each TOP_k query's k-th score to `IRS_SEEDING_FILE`; `read` starts each query from the score recorded there.
 
+### Precompiled headers
+
+`server/`, the `iresearch` library and its tests each parse the headers many of their files include only once, into a precompiled header, and the tests of `server/` use the server's. That halves the compile work of a full build. The lists are in `server/CMakeLists.txt`, `iresearch/CMakeLists.txt` and `tests/iresearch/CMakeLists.txt` (`sdb_precompile_headers`).
+
+- A file still includes everything it uses. A coverage build, such as CI's `dev`, has no precompiled headers, because coverage misses their functions that nobody calls, and a missing include fails there. `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` turns them off in any other build.
+- Changing a header on a list, or one it includes, recompiles that whole part. So a list holds what at least a third of the part's compile time includes anyway: a longer one saves nothing more, a shorter one less.
+- The nightly compares the lists with what the files of its `dev` build include. Its report and its Telegram message name the headers to add or remove when another list would cover clearly more, or when hardly any file includes a listed header. `scripts/precompiled_headers.py <build folder>` does the same for any build without precompiled headers.
+- A PR that changes a list needs the full CI run, since `dev` compiles without them.
+- clangd can't use a precompiled header and would parse the whole list for every file it opens, so `.clangd` takes it out of the commands clangd reads.
+
 ### The search-benchmark-game build
 
-`-DIRESEARCH_BENCH=ON` configures a tree for `search-benchmark-game` alone: its two tools are then standalone executables, linking an `iresearch` that leaves out vector search, geo, fastText, every tokenizer but `split_text`, every scorer but BM25, and match offsets, over DuckDB with only its `core_functions` and `icu` extensions, and no `serenedb` is built. Such a tree compiles about a sixth of what the full one does, and it has no server, tests or micro benchmarks; `SDB_GTEST` and `SDB_BENCH_MICRO` are refused there.
+`-DIRESEARCH_BENCH=ON` configures a tree for `search-benchmark-game` alone: its two tools are then standalone executables, linking an `iresearch` that leaves out vector search, geo, fastText, every tokenizer but `split_text`, every scorer but BM25, and match offsets, and nothing of `server/` is built. Such a tree compiles about a sixth of what the full one does, and it has no server, tests or micro benchmarks; `SDB_GTEST` and `SDB_BENCH_MICRO` are refused there.
 
 ```bash
 cmake --preset perf -B build_sbg -DIRESEARCH_BENCH=ON
@@ -104,7 +115,7 @@ cmake --build build_sbg -t search-benchmark-game
 
 - To skip it, configure with `-DSDB_EMBEDDED_DOCS=OFF`; that build has no documentation to read.
 - The build indexes the docs in memory with the freshly linked `serenedb`, `serenedb docs-index <corpus> <image>`, and `scripts/embed_docs_index.py` embeds the image into `serenedb`; no index files or data directory are written.
-- On macOS the index gets a fixed 4 MiB region. When the build fails because the index outgrew it, raise `kCapacity` in `server/docs/docs_index_image.cpp`.
+- On macOS the index gets a fixed 8 MiB region. When the build fails because the index outgrew it, raise `kCapacity` in `server/app/docs/index_image.cpp`.
 
 ### The TPC data generators
 
@@ -120,7 +131,7 @@ Code plugs into `serenedb` by registering itself in its own file, one line per e
 
 ### Commands
 
-`serenedb <command>` runs one of the registered commands, such as `server` in `server/app/server.cpp` and `shell` and `psql` in `server/app/cli.cpp`; `serenedb` alone lists them. `serened`, a link to `serenedb` next to it, always runs `server`. A command that needs the server between steps of its own, such as filling the data directory before it starts or reading it after a clean stop, runs `app::Serve()` inside `app::RunWithEngine()` (`server/app/server.h`), as `server` does.
+`serenedb <command>` runs one of the registered commands, such as `server` in `server/app/server.cpp` and `shell` and `psql` in `server/app/shell_commands.cpp`; `serenedb` alone lists them. `serened`, a link to `serenedb` next to it, always runs `server`. A command that needs the server between steps of its own, such as filling the data directory before it starts or reading it after a clean stop, runs `app::Serve()` inside `app::RunWithEngine()` (`server/app/server.h`), as `server` does.
 
 ### Launch
 

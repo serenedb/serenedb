@@ -31,8 +31,8 @@
 
 #include "dbgen/config.h"
 #include "dbgen/shared.h"
-#include "text_pool_checkpoints.h"
-#include "iresearch/utils/blocking_once.hpp"
+#include "dbgen/text_pool_checkpoints.h"
+#include "iresearch/utils/sync/blocking_once.hpp"
 
 #include <memory>
 #include <stdio.h>

@@ -1,0 +1,256 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/formats/parquet/reader/variant.hpp"
+
+#include <stdint.h>
+
+#include <algorithm>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "server/formats/parquet/column_schema.hpp"
+#include "server/formats/parquet/variant_iterator.hpp"
+
+namespace duckdb_parquet {
+
+struct ColumnChunk;
+
+}  // namespace duckdb_parquet
+namespace duckdb {
+
+class ClientContext;
+class ParquetReader;
+class ThriftFileTransport;
+
+static std::vector<VariantPathComponent> GetVariantExtractPath(
+  const ColumnIndex& index) {
+  std::vector<VariantPathComponent> result;
+  if (!index.IsPushdownExtract()) {
+    return result;
+  }
+  std::reference_wrapper<const ColumnIndex> current(index.GetChildIndex(0));
+  while (true) {
+    if (current.get().HasPrimaryIndex()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("VARIANT pushdown extract expected a field name path"));
+    }
+    result.emplace_back(current.get().GetFieldName());
+    if (!current.get().HasChildren()) {
+      break;
+    }
+    current = current.get().GetChildIndex(0);
+  }
+  return result;
+}
+
+//===--------------------------------------------------------------------===//
+// Variant Column Reader
+//===--------------------------------------------------------------------===//
+VariantColumnReader::VariantColumnReader(
+  ClientContext& context, const ParquetReader& reader,
+  const ParquetColumnSchema& schema,
+  std::vector<std::unique_ptr<ColumnReader>> child_readers_p,
+  const struct ColumnIndex& index)
+  : GroupColumnReader(reader, schema, std::move(child_readers_p)),
+    context(context),
+    index(index),
+    extract_path(GetVariantExtractPath(index)) {
+  D_ASSERT(Type().InternalType() == PhysicalType::STRUCT);
+
+  if (child_readers[0]->Schema().name == "metadata" &&
+      child_readers[1]->Schema().name == "value") {
+    metadata_reader_idx = 0;
+    value_reader_idx = 1;
+  } else if (child_readers[1]->Schema().name == "metadata" &&
+             child_readers[0]->Schema().name == "value") {
+    metadata_reader_idx = 1;
+    value_reader_idx = 0;
+  } else {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("The Variant column must have 'metadata' and "
+                            "'value' as the first two columns"));
+  }
+}
+
+std::unique_ptr<BaseStatistics> VariantColumnReader::Stats(
+  const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx) {
+  auto result = ColumnReader::Stats(row_group, row_group_idx);
+  if (result && index.IsPushdownExtract()) {
+    auto storage_index = StorageIndex::FromColumnIndex(index);
+    return result->PushdownExtract(storage_index.GetChildIndexes()[0]);
+  }
+  return result;
+}
+
+static LogicalType GetIntermediateGroupType(
+  optional_ptr<ColumnReader> typed_value) {
+  child_list_t<LogicalType> children;
+  children.emplace_back("value", LogicalType::BLOB);
+  if (typed_value) {
+    children.emplace_back("typed_value", typed_value->Type());
+  }
+  return LogicalType::STRUCT(std::move(children));
+}
+
+void VariantColumnReader::PrepareChunk(DataChunk& chunk, idx_t& capacity,
+                                       std::span<const LogicalType> types,
+                                       idx_t count) {
+  bool needs_init = chunk.ColumnCount() != types.size() || count > capacity;
+  for (idx_t i = 0; !needs_init && i < types.size(); i++) {
+    needs_init = chunk.data[i].GetType() != types[i];
+  }
+  if (needs_init) {
+    chunk.Destroy();
+    chunk.Initialize(context, types, count);
+    capacity = count;
+  } else {
+    chunk.Reset();
+  }
+}
+
+idx_t VariantColumnReader::Read(ColumnReaderInput& input, Vector& result) {
+  if (pending_skips > 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("VariantColumnReader cannot have pending skips"));
+  }
+  optional_ptr<ColumnReader> typed_value_reader =
+    child_readers.size() == 3 ? child_readers[2].get() : nullptr;
+
+  auto& num_values = input.num_values;
+  auto& define_out = input.define_out;
+  auto& repeat_out = input.repeat_out;
+
+  // If the child reader values are all valid, "define_out" may not be
+  // initialized at all So, we just initialize them to all be valid beforehand
+  std::fill_n(define_out, num_values, MaxDefine());
+
+  auto group_type = GetIntermediateGroupType(typed_value_reader);
+  PrepareChunk(intermediate_chunk, intermediate_capacity,
+               {LogicalType::BLOB, group_type}, num_values);
+  auto& metadata_intermediate = intermediate_chunk.data[0];
+  auto& intermediate_group = intermediate_chunk.data[1];
+  auto& group_entries = StructVector::GetEntries(intermediate_group);
+  auto& value_intermediate = group_entries[0];
+
+  ColumnReaderInput metadata_reader_input(num_values, define_out, repeat_out);
+  auto metadata_values = child_readers[metadata_reader_idx]->Read(
+    metadata_reader_input, metadata_intermediate);
+
+  ColumnReaderInput value_reader_input(num_values, define_out, repeat_out);
+  auto value_values = child_readers[value_reader_idx]->Read(value_reader_input,
+                                                            value_intermediate);
+
+  D_ASSERT(child_readers[metadata_reader_idx]->Schema().name == "metadata");
+  D_ASSERT(child_readers[value_reader_idx]->Schema().name == "value");
+
+  if (metadata_values != value_values) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("The Variant column did not contain the same "
+                            "amount of values for 'metadata' and 'value'"));
+  }
+
+  if (typed_value_reader) {
+    ColumnReaderInput child_input(num_values, define_out, repeat_out);
+    auto typed_values = typed_value_reader->Read(child_input, group_entries[1]);
+    if (typed_values != value_values) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("The shredded Variant column did not contain the same amount "
+                "of values for 'typed_value' and 'value'"));
+    }
+  }
+  // convert the actual columns
+  Convert(metadata_intermediate, intermediate_group, result, num_values);
+  if (index.IsPushdownExtract()) {
+    D_ASSERT(!extract_path.empty());
+    Vector extract_result(LogicalType::VARIANT(), num_values);
+    VariantUtils::VariantExtract(result, extract_path, extract_result,
+                                 num_values);
+    result.Reference(extract_result);
+  }
+
+  return value_values;
+}
+
+//! group: {
+//! value: BLOB,
+//! typed_value: <type>
+//! }
+static bool GroupLayoutToType(const LogicalType& group, LogicalType& output) {
+  for (const auto& [name, type] : StructType::GetChildTypes(group)) {
+    if (name == "typed_value") {
+      return VariantColumnReader::TypedValueLayoutToType(type, output);
+    }
+  }
+  return false;
+}
+
+bool VariantColumnReader::TypedValueLayoutToType(const LogicalType& typed_value,
+                                                 LogicalType& output) {
+  if (!typed_value.IsNested()) {
+    output = typed_value;
+    return true;
+  }
+  auto type_id = typed_value.id();
+  if (StructType::IsStruct(type_id)) {
+    //! OBJECT (...)
+    auto& object_fields = StructType::GetChildTypes(typed_value);
+    child_list_t<LogicalType> children;
+    for (const auto& [name, field] : object_fields) {
+      if (name.empty()) {
+        //! An empty key can't be a STRUCT member name
+        return false;
+      }
+      LogicalType child_type;
+      if (!GroupLayoutToType(field, child_type)) {
+        //! FIXME: we might be able to just omit this field from the OBJECT,
+        //! instead of flat-out failing the conversion No 'typed_value' field,
+        //! so we can't assign a structured type to this field at all
+        return false;
+      }
+      children.emplace_back(name, child_type);
+    }
+    output = LogicalType::STRUCT(std::move(children));
+    return true;
+  }
+  if (type_id == LogicalTypeId::LIST) {
+    //! ARRAY
+    LogicalType child_type;
+    if (!GroupLayoutToType(ListType::GetChildType(typed_value), child_type)) {
+      //! No 'typed_value' *might* be allowed by the spec, it's hard to reason
+      //! about..
+      return false;
+    }
+    output = LogicalType::LIST(child_type);
+    return true;
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+    ERR_MSG("VARIANT typed value has to be a primitive/struct/list, not ",
+            typed_value.ToString()));
+}
+
+}  // namespace duckdb

@@ -18,28 +18,29 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/plan_uses.hpp"
+#include "server/catalog/plan_uses.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
 #include <bit>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/sort_unique.hpp>
 #include <tuple>
 #include <utility>
 
-#include "catalog/relation.hpp"
-#include "catalog/rights.hpp"
-#include "catalog/session.hpp"
-#include "catalog/source.hpp"
-#include "catalog/transaction.hpp"
-#include "connector/relation_plan.hpp"
-#include "search/store.hpp"
-#include "search/writes.hpp"
+#include "iresearch/runtime/config.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "server/catalog/relation.hpp"
+#include "server/catalog/rights/rights.hpp"
+#include "server/catalog/session.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/planner/relation/plan.hpp"
+#include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/storage/store.hpp"
+#include "server/storage/writes.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -92,19 +93,20 @@ bool Finds(std::span<const Oid> expected, Walk&& walk) {
 }  // namespace
 
 PlanUses::Numbers::Numbers(duckdb::ClientContext& context)
-  : stored{context.View().Stored().Number()},
-    newest{context.View().Newest().Number()},
-    session{context.View().Session().Number()},
-    settings{context.Session().SettingsNumber()},
+  : stored{ConnectionContext::Get(context).View().Stored().Number()},
+    newest{ConnectionContext::Get(context).View().Newest().Number()},
+    session{ConnectionContext::Get(context).View().Session().Number()},
+    settings{ConnectionContext::Get(context).Session().SettingsNumber()},
     global_settings{irs::Runtime::Get().Config().user_settings.Version()},
-    current{context.Session().Place(), context.Session().Path()},
-    session_role{context.Session().SessionRole()},
-    current_role{context.Session().CurrentRole()} {}
+    current{ConnectionContext::Get(context).Session().Place(),
+            ConnectionContext::Get(context).Session().Path()},
+    session_role{ConnectionContext::Get(context).Session().SessionRole()},
+    current_role{ConnectionContext::Get(context).Session().CurrentRole()} {}
 
 PlanUses::PlanUses(duckdb::ClientContext& context)
   : _numbers{context},
-    _stored{&context.View().Stored()},
-    _session{&context.View().Session()} {}
+    _stored{&ConnectionContext::Get(context).View().Stored()},
+    _session{&ConnectionContext::Get(context).View().Session()} {}
 
 void PlanUses::NoteObject(const Object& object) {
   const auto oid = object.header.oid;
@@ -156,7 +158,12 @@ void PlanUses::NoteList(const CatalogView& view, Oid referenced, Kind kind) {
 void PlanUses::NoteRight(const RoleAccess& role, const Object& object,
                          AclMode use) {
   if (!role.IsSystem()) {
-    _rights.emplace_back(role.role, role.database, object.header.oid, use);
+    _rights.push_back({
+      .role = role.role,
+      .role_database = role.database,
+      .object = object.header.oid,
+      .use = use,
+    });
   }
 }
 
@@ -164,21 +171,28 @@ void PlanUses::NoteMissing(const RoleAccess& role, const Object& object,
                            AclMode use) {
   const auto oid = object.header.oid;
   if (Known(oid) == &object) {
-    _rights.emplace_back(role.role, role.database, oid, use, true);
+    _rights.push_back({
+      .role = role.role,
+      .role_database = role.database,
+      .object = oid,
+      .is_missing = true,
+      .use = use,
+    });
   }
 }
 
 void PlanUses::NoteRight(const RoleAccess& role, const Object& relation,
                          std::span<const Oid> columns, AclMode use) {
   if (!role.IsSystem()) {
-    _rights.emplace_back(role.role, role.database, relation.header.oid, use,
-                         false, true,
-                         std::vector<Oid>{columns.begin(), columns.end()});
+    _rights.push_back({
+      .role = role.role,
+      .role_database = role.database,
+      .object = relation.header.oid,
+      .of_columns = true,
+      .use = use,
+      .columns = {columns.begin(), columns.end()},
+    });
   }
-}
-
-void PlanUses::NoteRemote(Oid server, uint64_t number) {
-  _remotes.emplace_back(server, number);
 }
 
 void PlanUses::NoteWrittenInPlace(
@@ -191,17 +205,16 @@ void PlanUses::NoteWrittenInPlace(
 void PlanUses::NoteData(duckdb::ClientContext& context, const Object& relation,
                         duckdb::TableIndex scan) {
   const auto& holder =
-    relation.running ? relation : context.View().Get(relation.header.parent);
+    relation.running
+      ? relation
+      : ConnectionContext::Get(context).View().Get(relation.header.parent);
   auto& used = _data.emplace_back(holder.header.oid, scan);
-  if (const auto* version = context.Transaction().Writes().CommittedVersion(
-        holder.RunningAs<search::Store>())) {
+  if (const auto* version =
+        ConnectionContext::Get(context).Transaction().Writes().CommittedVersion(
+          holder.RunningAs<search::Store>())) {
     used.written = version->written;
     used.arranged = version->arranged;
   }
-}
-
-void PlanUses::NoteSetting(uint32_t index) noexcept {
-  _read_settings[index / kBits] |= uint64_t{1} << (index % kBits);
 }
 
 void PlanUses::NoteSetting(std::string_view name, const duckdb::Value& value) {
@@ -224,18 +237,20 @@ void PlanUses::Finish(duckdb::ClientContext& context) {
   irs::containers::SortUnique(_remotes);
   _definitions.reserve(_objects.size());
   for (const auto& used : _objects) {
-    _definitions.push_back(context.View().Get(used.oid).definition);
+    _definitions.push_back(
+      ConnectionContext::Get(context).View().Get(used.oid).definition);
   }
-  for (size_t i = 0; i != _read_settings.size(); ++i) {
-    for (auto word = _read_settings[i]; word != 0; word &= word - 1) {
+  for (size_t i = 0; i != settings.size(); ++i) {
+    for (auto word = settings[i]; word != 0; word &= word - 1) {
       const auto index =
         static_cast<uint32_t>(i * kBits + std::countr_zero(word));
       _settings.emplace_back(index,
                              duckdb::Settings::Find(context, index).value);
     }
   }
-  _outdated = irs::Runtime::Get().Config().user_settings.Version() !=
-              _numbers.global_settings;
+  _outdated.store(irs::Runtime::Get().Config().user_settings.Version() !=
+                    _numbers.global_settings,
+                  std::memory_order_relaxed);
 }
 
 bool PlanUses::SameSession(const Numbers& now) const noexcept {
@@ -288,7 +303,8 @@ bool PlanUses::SameSettings(duckdb::ClientContext& context) const {
                         }) &&
          absl::c_all_of(_named_settings, [&](const NamedSetting& used) {
            duckdb::Value value;
-           return context.TryGetCurrentSetting(used.name, value) &&
+           return ConnectionContext::Get(context).TryGetCurrentSetting(
+                    used.name, value) &&
                   duckdb::Value::NotDistinctFrom(value, used.value);
          });
 }
@@ -307,14 +323,15 @@ bool PlanUses::SameRights(const CatalogView& view) const {
 
 bool PlanUses::SameRemotes(duckdb::ClientContext& context) const {
   return absl::c_all_of(_remotes, [&](const UsedRemote& used) {
-    const auto& server = context.View().Find(used.server);
+    const auto& server =
+      ConnectionContext::Get(context).View().Find(used.server);
     return server && HoldsRemote(context, *server, used.number);
   });
 }
 
 bool PlanUses::SameData(duckdb::ClientContext& context) const {
-  const auto& view = context.View();
-  auto& writes = context.Transaction().Writes();
+  const auto& view = ConnectionContext::Get(context).View();
+  auto& writes = ConnectionContext::Get(context).Transaction().Writes();
   const bool any_data = _points_only && !_depends_on_data;
   const auto same = [&](const UsedData& used) {
     const auto* now = writes.CommittedVersion(
@@ -333,13 +350,13 @@ bool PlanUses::SameData(duckdb::ClientContext& context) const {
 }
 
 bool PlanUses::Holds(duckdb::ClientContext& context) {
-  if (_outdated) {
+  if (_outdated.load(std::memory_order_relaxed)) {
     return false;
   }
   Numbers now{context};
   if (now != _numbers) {
-    const auto& view = context.View();
-    if (_reads_elsewhere || !SameSession(now) || !SameObjects(view) ||
+    const auto& view = ConnectionContext::Get(context).View();
+    if (elsewhere || !SameSession(now) || !SameObjects(view) ||
         !SameNames(view) || !SameSettings(context) || !SameRights(view)) {
       return false;
     }

@@ -166,10 +166,9 @@ query
 EXPLAIN (FORMAT compact) SELECT ts_dict_agg(tags) FROM ldl_idx WHERE len(tags) = 2
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=0) Projections: sdb_inverted_index_term$tags, (sdb_inverted_index_term$tags IS NOT NULL)
-    HASH_GROUP_BY (est=0) Groups: #0
-      IRESEARCH_SCAN (est=1) Index: ldl_idx; Lookup: search; TsDict: tags; Projections: sdb_inverted_index_term$tags; Column Filter: (len(tags) = 2)
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+  HASH_GROUP_BY (est=0) Groups: #0
+    IRESEARCH_SCAN (est=1) Index: ldl_idx; Lookup: search; TsDict: tags; Projections: sdb_inverted_index_term$tags; Column Filter: (len(tags) = 2)
 
 
 query

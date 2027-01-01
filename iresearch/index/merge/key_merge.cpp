@@ -21,36 +21,37 @@
 #include "iresearch/index/merge/key_merge.hpp"
 
 #include <algorithm>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/sorting/key_columns.hpp>
-#include <iresearch/common/sorting/sorted_runs.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/function/create_sort_key.hpp>
 #include <memory>
 #include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/merge/merge_item.hpp"
+#include "iresearch/index/merge/item.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/math_utils.hpp"
-#include "iresearch/utils/pg/errcodes.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/sort/key_columns.hpp"
+#include "iresearch/utils/sort/sorted_runs.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs {
 namespace {
@@ -120,9 +121,7 @@ class SegmentKeyReader final : public PresortedMergeReader {
       duckdb::Vector padded{column.type, count};
       duckdb::VectorOperations::Copy(batch, padded, stored, 0, 0);
       duckdb::FlatVector::SetSize(padded, count);
-      for (auto row = stored; row != count; ++row) {
-        duckdb::FlatVector::SetNull(padded, row, true);
-      }
+      duckdb::FlatVector::SetNulls(padded, stored, count);
       out.Reference(padded);
     }
     keys.SetCardinalityUnsafe(count);
@@ -201,6 +200,31 @@ class SegmentKeys final : public PresortedMergeInput {
   std::span<const KeyColumn> _keys;
   const duckdb::GlobalObjectCache::Scope* _cache;
 };
+
+template<typename NextRow>
+bool NumberLiveRows(MergeDocMap& doc_map, MergeOrder& order, size_t& input,
+                    uint32_t& first, NextRow&& next_row) {
+  const auto source = input;
+  const auto& reader = *doc_map[source].reader;
+  auto* const id_map = doc_map[source].remap.id_map.data();
+  auto mask = MakeGenericDocsMask(reader);
+  const uint32_t end =
+    std::min<uint64_t>(reader.Docs(), first + kMergeStepRows);
+  VisitLive(mask, first, end,
+            [&](uint32_t window, std::span<const uint32_t> live) {
+              for (const auto doc : live) {
+                const auto row = next_row();
+                order.Set(row, source);
+                id_map[window + doc] = row;
+              }
+            });
+  first = end;
+  if (first != reader.Docs()) {
+    return true;
+  }
+  first = 0;
+  return ++input != doc_map.size();
+}
 
 class SortedRunsItem final : public MergeItem {
  public:
@@ -311,25 +335,8 @@ class SortedRunsItem final : public MergeItem {
   }
 
   bool Assign() {
-    const auto& reader = *_doc_map[_input].reader;
-    auto* const id_map = _doc_map[_input].remap.id_map.data();
-    auto mask = MakeGenericDocsMask(reader);
-    const uint32_t end =
-      std::min<uint64_t>(reader.Docs(), _first + kMergeStepRows);
-    VisitLive(mask, _first, end,
-              [&](uint32_t window, std::span<const uint32_t> live) {
-                for (const auto doc : live) {
-                  const auto row = _rank_rows[_rank++];
-                  _order.Set(row, _input);
-                  id_map[window + doc] = row;
-                }
-              });
-    _first = end;
-    if (_first != reader.Docs()) {
-      return true;
-    }
-    _first = 0;
-    if (++_input != _doc_map.size()) {
+    if (NumberLiveRows(_doc_map, _order, _input, _first,
+                       [&] IRS_FORCE_INLINE { return _rank_rows[_rank++]; })) {
       return true;
     }
     SDB_ASSERT(_rank == _rows);
@@ -352,8 +359,8 @@ class SortedRunsItem final : public MergeItem {
   std::vector<uint32_t> _permutation;
   std::vector<uint32_t> _rank_rows;
   Phase _phase = Phase::Read;
-  size_t _input = 0;
   uint32_t _first = 0;
+  size_t _input = 0;
   uint64_t _appended = 0;
   uint64_t _sorted = 0;
   uint64_t _merged = 0;
@@ -380,27 +387,11 @@ class KeyOrder::ConcatItem final : public MergeItem {
     if (_input == _order._doc_map.size()) {
       return false;
     }
-    const auto& reader = _order.Reader(_input);
     if (_first == 0) {
       _order._isolated[_input] = _next;
     }
-    auto* const id_map = _order._doc_map[_input].remap.id_map.data();
-    auto mask = MakeGenericDocsMask(reader);
-    const uint32_t end =
-      std::min<uint64_t>(reader.Docs(), _first + kMergeStepRows);
-    VisitLive(mask, _first, end,
-              [&](uint32_t window, std::span<const uint32_t> live) {
-                for (const auto doc : live) {
-                  _order._order->Set(_next, _input);
-                  id_map[window + doc] = _next++;
-                }
-              });
-    _first = end;
-    if (_first != reader.Docs()) {
-      return true;
-    }
-    _first = 0;
-    return ++_input != _order._doc_map.size();
+    return NumberLiveRows(_order._doc_map, *_order._order, _input, _first,
+                          [&] IRS_FORCE_INLINE { return _next++; });
   }
 
  private:
@@ -578,7 +569,7 @@ void KeyOrder::Begin(size_t partitions) {
 std::unique_ptr<MergeItem> KeyOrder::StartItem(size_t phase, size_t index) {
   const auto call = [](auto&& work) {
     return MakeFunctionItem(
-      [work = std::forward<decltype(work)>(work)]() mutable {
+      [work = std::forward<decltype(work)>(work)] mutable {
         work();
         return false;
       });
@@ -720,7 +711,7 @@ SortFootprint InputSortFootprint(const SegmentView& input,
   for (const auto* column : columns.Columns()) {
     footprint.widest_column =
       std::max(footprint.widest_column, columns.DecodedBytes(column->Id()));
-    null_row = std::max(null_row, NullRowBytes(column->Type()));
+    null_row = std::max(null_row, duckdb::VectorRowBytes(column->Type()));
   }
   footprint.widest_column =
     std::max(footprint.widest_column, footprint.rows * null_row);

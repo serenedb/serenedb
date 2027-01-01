@@ -20,8 +20,9 @@
 
 #pragma once
 
-#include "catalog/oid.hpp"
-#include "catalog/search_path.hpp"
+#include "iresearch/types/cast/default.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/search_path.hpp"
 
 namespace sdb::catalog {
 
@@ -32,7 +33,7 @@ struct NameScope {
   bool session_objects = true;
 };
 
-struct RunScope {
+struct RunScope : duckdb::CastScope {
   NameScope names;
   Oid role = 0;
   Oid role_database = 0;

@@ -1,0 +1,102 @@
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+
+statement ok
+CREATE SCHEMA "rnc_Shop";
+
+
+statement ok
+CREATE SEQUENCE "rnc_Shop"."Seq";
+
+
+statement ok
+CREATE TYPE "rnc_Shop"."Size" AS ("Wide" int, high int);
+
+
+statement ok
+CREATE TABLE "rnc_Shop"."Item" ("Id" int PRIMARY KEY DEFAULT nextval('"rnc_Shop"."Seq"'), "Label" text, note text, "Size" "rnc_Shop"."Size", CONSTRAINT "Long" CHECK (length("Label") > 1));
+
+
+statement ok
+CREATE TABLE "rnc_Shop"."Line" ("Item" int REFERENCES "rnc_Shop"."Item" ("Id"), "Count" int);
+
+
+statement ok
+CREATE UNIQUE INDEX "ByLabel" ON "rnc_Shop"."Item" ("Label");
+
+
+statement count 2
+INSERT INTO "rnc_Shop"."Item" ("Label", note, "Size") VALUES ('ab', 'x', ROW(1, 2)), ('cd', 'y', ROW(3, 4));
+
+
+statement count 1
+INSERT INTO "rnc_Shop"."Item" ("Id", "Label", note) VALUES (2, 'ef', 'z') ON CONFLICT ("Id") DO UPDATE SET "Label" = excluded."Label", note = upper(excluded.note);
+
+
+statement count 1
+MERGE INTO "rnc_Shop"."Line" AS t USING (SELECT 1 AS "Item", 5 AS "New") AS s USING ("Item") WHEN MATCHED THEN UPDATE SET "Count" = s."New" WHEN NOT MATCHED THEN INSERT ("Item", "Count") VALUES (s."Item", s."New");
+
+
+statement count 1
+UPDATE "rnc_Shop"."Line" SET "Count" = "Count" + 1 WHERE "Item" = 1;
+
+
+query
+WITH "Big" ("N", m) AS (SELECT "Label", note FROM "rnc_Shop"."Item" WHERE "Id" > 1) SELECT "N", m, ("i"."Size")."Wide" FROM "Big" JOIN "rnc_Shop"."Item" AS "i" ON "i"."Label" = "N";
+----
+N	m	Wide
+ef	Z	3
+
+
+query
+SELECT "Id", "Count", sum("Count") OVER "Win" AS "Sum" FROM "rnc_Shop"."Item" LEFT JOIN "rnc_Shop"."Line" ON "Item" = "Id" WINDOW "Win" AS (ORDER BY "Id") ORDER BY "Id";
+----
+Id	Count	Sum
+1	6	6
+2	NULL	6
+
+
+statement ok
+CREATE VIEW "rnc_Shop"."Labels" AS SELECT "Label" AS "L" FROM "rnc_Shop"."Item";
+
+
+statement ok
+ALTER TABLE "rnc_Shop"."Item" RENAME COLUMN "Label" TO "Name";
+
+
+query
+SELECT "L" FROM "rnc_Shop"."Labels" ORDER BY "L";
+----
+L
+ab
+ef
+
+
+statement ok
+ALTER SEQUENCE "rnc_Shop"."Seq" RENAME TO "Numbers";
+
+
+query
+INSERT INTO "rnc_Shop"."Item" ("Name") VALUES ('gh') RETURNING "Id", "Name";
+----
+Id	Name
+3	gh
+
+
+statement error
+INSERT INTO "rnc_Shop"."Item" ("Name") VALUES ('i');
+----
+<REGEX>:(?s).*violates check constraint "Long".*
+
+
+statement ok
+COMMENT ON COLUMN "rnc_Shop"."Item"."Name" IS 'named';
+
+
+statement ok
+DROP SCHEMA "rnc_Shop" CASCADE;
+
+
+statement ok
+SET sdb_faults = '-verify_statement_reparse';

@@ -1,0 +1,94 @@
+statement ok
+CREATE TABLE unnest_on_t(a INT, l INT[]);
+
+statement ok
+INSERT INTO unnest_on_t VALUES (1, ARRAY[1, 2]), (2, ARRAY[3]);
+
+statement ok
+CREATE TABLE unnest_on_r(b INT);
+
+statement ok
+INSERT INTO unnest_on_r VALUES (1), (2), (3);
+
+statement ok
+CREATE TABLE unnest_on_s(k INT, c INT);
+
+statement ok
+INSERT INTO unnest_on_s VALUES (1, 3);
+
+statement ok
+CREATE TABLE unnest_on_s2(k INT);
+
+statement ok
+INSERT INTO unnest_on_s2 VALUES (1), (4);
+
+
+query
+SELECT l.a, l.x, r.b
+FROM (SELECT t.a, u.x FROM unnest_on_t t, unnest(t.l) AS u(x)) l
+LEFT JOIN unnest_on_r r ON l.a + r.b =
+  (SELECT s.c FROM unnest_on_s s LEFT JOIN unnest_on_s2 s2 ON s.k + s2.k = (SELECT max(b) - 1 FROM unnest_on_r))
+ORDER BY l.a, l.x, r.b;
+----
+a	x	b
+1	1	2
+1	2	2
+2	3	1
+
+
+query
+SELECT l.a, l.x, l.y, r.b
+FROM (SELECT t.a, u.x, w.y FROM unnest_on_t t, unnest(t.l) AS u(x), unnest(t.l) AS w(y)) l
+LEFT JOIN unnest_on_r r ON l.a + r.b =
+  (SELECT max(s.c) FROM unnest_on_s s LEFT JOIN unnest_on_s2 s2 ON s.k + s2.k = (SELECT max(b) + 2 FROM unnest_on_r))
+ORDER BY l.a, l.x, l.y, r.b;
+----
+a	x	y	b
+1	1	1	2
+1	1	2	2
+1	2	1	2
+1	2	2	2
+2	3	3	1
+
+
+# A join of a CTE with its own unnested arrays keeps its condition.
+
+statement ok
+CREATE TABLE unnest_self(k INT, l INT[]);
+
+statement ok
+INSERT INTO unnest_self VALUES (1, ARRAY[1, 2]), (2, ARRAY[3]);
+
+
+query
+WITH c AS (SELECT k, l FROM unnest_self) SELECT c.k, u.x FROM c JOIN (SELECT unnest(d.l) AS x, d.l FROM (SELECT l FROM c GROUP BY l) d) u ON c.k = u.x ORDER BY 1, 2;
+----
+k	x
+1	1
+2	2
+
+
+query
+WITH c AS (SELECT k, l FROM unnest_self) SELECT c.k, u.x FROM c JOIN (SELECT unnest(d.l) AS x, d.l FROM (SELECT l FROM c GROUP BY l) d) u ON c.l = u.l ORDER BY 1, 2;
+----
+k	x
+1	1
+1	2
+2	3
+
+
+query
+WITH c AS (SELECT k, l FROM unnest_self UNION ALL SELECT 1, ARRAY[9]) SELECT c.k, u.x FROM c JOIN (SELECT unnest(d.l) AS x, d.k FROM (SELECT k, l FROM c GROUP BY k, l) d) u ON c.k IS NOT DISTINCT FROM u.k ORDER BY 1, 2;
+----
+k	x
+1	1
+1	1
+1	2
+1	2
+1	9
+1	9
+2	3
+
+
+statement ok
+DROP TABLE unnest_self;

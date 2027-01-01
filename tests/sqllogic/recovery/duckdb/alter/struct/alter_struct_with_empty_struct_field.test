@@ -1,0 +1,119 @@
+show-column-names false
+
+control substitution on
+
+# description: Altering the fields of a struct keeps its empty struct fields and their NULLs, also in stored expressions
+
+statement ok
+CREATE TABLE tbl AS
+SELECT * FROM (VALUES
+	(1, {e: {}, a: 1, l: [{}, NULL]}),
+	(2, {e: NULL, a: 2, l: NULL}),
+	(3, NULL),
+	(4, {e: {}, a: NULL, l: []})
+) t(id, s);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+ALTER TABLE tbl ADD COLUMN s.b INT DEFAULT 7;
+
+statement ok
+ALTER TABLE tbl RENAME COLUMN s.a TO c;
+
+query
+SELECT id, s FROM tbl ORDER BY id;
+----
+1	("()",1,"{(),NULL}",7)
+2	(,2,,7)
+3	NULL
+4	("()",,{},7)
+
+statement ok
+ALTER TABLE tbl DROP COLUMN s.c;
+
+# a field added to the empty struct and to the element of the list
+statement ok
+ALTER TABLE tbl ADD COLUMN s.e.x INT DEFAULT 3;
+
+statement ok
+ALTER TABLE tbl ADD COLUMN s.l.element.y INT DEFAULT 4;
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
+
+statement error
+SELECT 1;
+----
+<REGEX>:(?s).*connection closed.*
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT id, s FROM tbl ORDER BY id;
+----
+1	("(3)","{(4),NULL}",7)
+2	(,,7)
+3	NULL
+4	("(3)",{},7)
+
+statement ok
+INSERT INTO tbl VALUES (5, {e: NULL, l: [NULL, {y: 1}], b: 5});
+
+query
+SELECT id, s FROM tbl WHERE id = 5;
+----
+5	(,"{NULL,(1)}",5)
+
+# a column default: the rename rewrites it into a remap_struct call that maps the empty structs with an empty
+# child mapping. The call is stored as an expression and bound again after a restart
+statement ok
+CREATE TABLE dflt AS SELECT 1 AS id, {e: {}, z: NULL::STRUCT, a: 1} AS s;
+
+statement ok
+ALTER TABLE dflt ALTER s SET DEFAULT {e: {}, z: NULL::STRUCT, a: 1};
+
+statement ok
+ALTER TABLE dflt RENAME COLUMN s.a TO c;
+
+# a view that maps a struct with a field onto an empty struct
+statement ok
+CREATE VIEW empty_mapping AS
+SELECT remap_struct(x, {s: {}}, {s: ('s', {})}, NULL) AS r FROM (VALUES ({s: {a: 1}}), ({s: NULL})) t(x);
+
+statement ok
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
+
+statement error
+SELECT 1;
+----
+<REGEX>:(?s).*connection closed.*
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO dflt (id) VALUES (2);
+
+statement ok
+INSERT INTO dflt DEFAULT VALUES;
+
+query
+SELECT id, s FROM dflt ORDER BY id;
+----
+1	("()",,1)
+2	("()",,1)
+NULL	("()",,1)
+
+query rowsort
+SELECT r FROM empty_mapping;
+----
+("()")
+()

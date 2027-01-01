@@ -67,6 +67,25 @@ The `explain_output` setting chooses which plans `EXPLAIN` prints.
 
 <SqlLogicTest id="analytics/performance/query-plans/example_005" />
 
+### Options
+
+`EXPLAIN` takes the options of PostgreSQL in parentheses, each with a Boolean value that can be left out: `true`, `false`, `on`, `off`, `1` or `0`.
+
+| Option | Effect |
+| --- | --- |
+| `ANALYZE` | Runs the query, as [`EXPLAIN ANALYZE`](#explain-analyze) does. |
+| `COSTS` | `COSTS OFF` leaves out the estimated rows. |
+| `TIMING` | `TIMING OFF` leaves the times of the operators out of an `EXPLAIN ANALYZE`. |
+| `SUMMARY` | `SUMMARY OFF` leaves out its total time and the bytes read and written. |
+| `FORMAT` | The [output format](#output-formats). |
+| `VERBOSE`, `BUFFERS`, `SETTINGS`, `MEMORY`, `WAL`, `SERIALIZE`, `GENERIC_PLAN` | Accepted, so that the statements of tools run. They add nothing to the plan. |
+
+Without the estimates the plan of a query looks the same while its tables grow:
+
+<SqlLogicTest id="analytics/performance/query-plans/options_001" />
+
+The plan has the shape of SereneDB's operators in every format, so a tool that draws the `FORMAT JSON` plans of PostgreSQL can't draw it.
+
 <a id="the-explain-analyze-statement"></a>
 
 ## `EXPLAIN ANALYZE`
@@ -83,7 +102,7 @@ The time of each operator is its **cumulative** wall-clock time. When several th
 
 The text output leaves out the time of each optimizer and planner step. `EXPLAIN (ANALYZE, FORMAT json)` gives them in its `optimizer`, `planner` and `physical_planner` fields.
 
-In parentheses, `ANALYZE` takes a Boolean value, `true`, `false`, `on`, `off`, `1` or `0`, and without one it is `true`: `EXPLAIN (ANALYZE false)` shows the plan without running the query, as `EXPLAIN` does.
+`EXPLAIN (ANALYZE false)` shows the plan without running the query, as `EXPLAIN` does.
 
 For reads of several files, such as a set of Parquet files, the output includes the names of the files.
 
@@ -91,7 +110,7 @@ Here is `EXPLAIN ANALYZE` on a join. The output starts with the `Total Time` of 
 
 <SqlLogicTest id="analytics/performance/query-plans/analyze_002" />
 
-The `deterministic` key of `profiling_renderer_settings` prints every timing as zero and leaves out the bytes read and written, in the `text` and `compact` formats, so the output of a query stays the same from run to run.
+With `EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF)` the output of a query stays the same from run to run.
 
 <a id="the-format-option"></a>
 <a id="see-also"></a>
@@ -117,7 +136,9 @@ The `html` format:
 
 Over the PostgreSQL protocol, `EXPLAIN` returns a single column, `QUERY PLAN`, as PostgreSQL does. A `text` or `compact` plan comes back as one row per line. The other formats come back as one row per plan holding the whole document, so a client can parse a `json` plan as it arrives.
 
-`EXPLAIN (SQL)` returns the optimized logical plan as a SQL query, or fails with `EXPLAIN (SQL) cannot render ...` when the plan holds something it can't write. A built-in table function keeps its schema there, as in `pg_catalog.range(...)`, so a table macro of the same name earlier on the search path doesn't replace it.
+`EXPLAIN (SQL)` returns the optimized logical plan as a SQL query with the same result, or fails with `EXPLAIN (SQL) cannot render ...` when the plan holds something it can't write. Optimizations without a SQL form don't show in it: a condition that an index answers stays a condition. A built-in table function keeps its schema there, as in `pg_catalog.range(...)`, so a table macro of the same name earlier on the search path doesn't replace it.
+
+For a cast to an aggregate state such as `count(*) EXPORT_STATE`, `EXPLAIN (SQL)` can write the cast as a call to `to_aggregate_state`. The resulting query can still combine or finalize the state.
 
 <a id="pragmas"></a>
 
@@ -203,7 +224,7 @@ In `EXPLAIN ANALYZE` and in the profiling output, a scan over an inverted index 
 | `Segments` | How many index segments the query reads, of how many the index has: a segment none of whose rows can pass the scan's column filters is skipped |
 | `Stats` | Gathering the statistics a ranking function needs |
 
-Below these lines is the filter the index ran, drawn as `EXPLAIN` draws the scan's `Index Filter`, with the numbers of each filter: how many posting lists it opened (`Posting Lists`) and how many documents they hold (`Postings`), the index's estimate of the documents it matches (`Estimated Matches`) and the time spent preparing it, such as looking up its terms or expanding a pattern (`Time`; `Total` adds the filters below it). Filters over n-grams, geo shapes or vectors, and filters that match every row, leave `Posting Lists` and `Postings` out. In a vector search, the tree starts with the vector search, with the scan's other index filters below it.
+Below these lines is the filter the index ran, drawn as `EXPLAIN` draws the scan's `Index Filter`, with the numbers of each filter: how many posting lists it opened (`Posting Lists`) and how many documents they hold (`Postings`), the index's estimate of the documents it matches (`Estimated Matches`) and the time spent preparing it, such as looking up its terms or expanding a pattern (`Time`; `Total` adds the filters below it). Filters over n-grams, geo shapes or vectors, and filters that match every row, leave `Posting Lists` and `Postings` out. In an `AND`, a filter is prepared only in the segments where the filters before it leave something to match. In the other segments a ranking function still looks up the terms and phrases it scores, because its statistics cover the whole index, but no prefix, range or pattern, which score as a constant. In a vector search, the tree starts with the vector search, with the scan's other index filters below it.
 
 `Index Filter Execute` is the time spent choosing and running the index's execution plans (`Total`) and the documents they produced (`Rows`). Below these lines is one tree per kind of execution plan that ran. Each plan shows how many times the scan chose it (`Plans`) and the time that took (`Plan`), how many times the scan called it (`Calls`), the time spent running it (`Time`; `Total` adds the parts below it) and how many documents it produced (`Rows`). Both counts depend on how the scan's threads split the work. In a query that orders by a ranking function with a `LIMIT`, `Rows` counts the documents offered to the top results. The plans do not follow the shape of the filter: one filter can run as several kinds of plan, and one plan can run several filters. The plan names identify the plans the index chose and can change between releases.
 
@@ -267,3 +288,19 @@ A `HASH_GROUP_BY` under an `ORDER BY ... LIMIT` or a plain `LIMIT` keeps only th
 The `TOP_N` or the `LIMIT` stays above a `PERFECT_HASH_GROUP_BY`, which the plan picks for integer or date keys with a small range, and above a `PARTITIONED_AGGREGATE`. A `PERFECT_HASH_GROUP_BY` shows `Group Limit` under a plain `LIMIT` and under an `ORDER BY` that starts with a group key, when the group key is a column, a struct field or an integer cast of one (not another expression, such as `hour(ts)`), the input has more rows than the keys have possible values, and the limit is small enough against the estimated groups: about a sixth of them when each has two rows, up to seven eighths when they have many. Without aggregate functions, under a plain `LIMIT`, any limit below the number of possible values does. A query such as `GROUP BY day ORDER BY day DESC LIMIT 7` over a table stored in the order of `day` then reads only the last seven days. A `HASH_GROUP_BY` shows neither `Top` nor `Group Limit` with `ROLLUP`, `CUBE` or more than one grouping set, with `GROUPING()`, with a `HAVING` on an aggregate, with an `ORDER BY` term that is an expression over aggregates, with an operator other than a projection, such as a window or a join, between the aggregate and the `ORDER BY` or `LIMIT`, and when the plan computes `DISTINCT` aggregates of different arguments, or a `DISTINCT` aggregate, `mode`, `histogram` or `entropy` next to other aggregates, in branches it joins on the group keys.
 
 When the plan computes a `DISTINCT` aggregate, `mode`, `histogram` or `entropy` without such branches, it turns `GROUPING()` into a constant, and the aggregate shows `Top` or `Group Limit`. A group key that is or holds an `INTERVAL`, `TIME WITH TIME ZONE`, `BIT` or `VARIANT` shows neither under an `ORDER BY` of it.
+
+A `count(DISTINCT x)` runs as a `HASH_GROUP_BY` on `x` and an aggregate above it that counts the groups. When the aggregate above needs only a part of what a `HASH_GROUP_BY` computes, its plan shows which part it leaves out:
+
+- `Unread Groups`: the group keys nothing above reads. The `HASH_GROUP_BY` groups by them, but returns `NULL` in their place.
+- `Counted Groups`: only the number of groups is read, and the key is a boolean, an enum, or a number, a date or a time of at most 8 bytes. The `HASH_GROUP_BY` counts the different values and returns one row for each of them, without the value.
+
+In `EXPLAIN ANALYZE` a scan can return fewer rows than the table has, even without a filter: when nothing above it depends on how often a row repeats, it leaves out rows that repeat earlier ones in all the columns it reads. This happens
+
+- under a `SELECT DISTINCT`, a `GROUP BY` without aggregates, a `UNION`, `EXCEPT` or `INTERSECT` without `ALL`, and aggregates that are all `DISTINCT` or ignore repeated values by themselves: `min`, `max`, `bool_and`, `bool_or`, `bit_and`, `bit_or`, `bitstring_agg` and `approx_count_distinct`;
+- in the subquery of an `IN`, `NOT IN`, `EXISTS` or `NOT EXISTS`.
+
+Filters, projections, unions, joins and cross products can sit in between when they call no volatile function such as `random()`, and a CTE when none of its readers depends on how often a row repeats. A `DISTINCT` aggregate beside other aggregates puts such a CTE into the plan, so a `count(*)` among them makes the scan return every row. With a `LIMIT`, sorted or not, or a join such a query skips rows it doesn't need while it runs. An expression in between or a filter of the scan that can fail, such as a division, then usually makes the scan return every row.
+
+How the columns are [stored](../../data/compression.md) decides which repeated rows the scan can find. Where equal rows follow each other and every column it returns is stored as runs (`rle`) or holds one value in the row group, it returns one of them, as long as that is cheaper than returning them all. From a column stored with a dictionary it returns each value once per row group if every other column it returns holds one value there and no row of the row group was updated. It finds no repeats in a row group with deleted rows, unless all the columns hold one value there, and none where a filter keeps only some of the rows, unless that is the only filter and tests the only column the scan returns. With a `TABLESAMPLE` it returns every sampled row.
+
+Where a scan leaves repeated rows out, `rows_scanned` in the JSON output counts every row it covered, also the rows that a filter of the scan rejects.

@@ -22,7 +22,7 @@ connection c_ved user=edov_vedernikoff password=edov_pw
 statement error
 CREATE TEXT SEARCH DICTIONARY edov_ngrams AS generate_ngrams(min_gram := nextval('edov_counter')::INTEGER, max_gram := 3);
 ----
-db error: ERROR: generate_ngrams(): option "min_gram" must be a constant
+db error: ERROR: The "min_gram" argument in function "generate_ngrams" must be a constant expression
 
 
 connection c_ved user=edov_vedernikoff password=edov_pw

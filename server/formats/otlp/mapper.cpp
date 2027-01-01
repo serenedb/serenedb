@@ -1,0 +1,239 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/formats/otlp/mapper.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
+#include <absl/time/time.h>
+#include <simdjson.h>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <variant>
+
+#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
+
+// Enum members:  https://github.com/open-telemetry/opentelemetry-proto
+// Attribute keys (service.name, event.name) are semantic conventions:
+// https://opentelemetry.io/docs/specs/semconv/
+namespace sdb::otel {
+namespace {
+
+template<typename Context>
+concept JsonWriteContext = requires(Context ctx) { ctx.io().WriteNull(); };
+
+struct SortedAttributes {
+  const KeyValueList* attributes;
+};
+
+struct NullableText {
+  std::string_view text;
+};
+
+struct NullableNumber {
+  std::optional<double> number;
+};
+
+template<JsonWriteContext Context>
+void SerdeWrite(Context ctx, SortedAttributes attributes) {
+  absl::InlinedVector<const KeyValue*, 8> sorted;
+  sorted.reserve(attributes.attributes->size());
+  for (const auto& kv : *attributes.attributes) {
+    sorted.push_back(&kv);
+  }
+  const auto by_key = [](const KeyValue* lhs, const KeyValue* rhs) {
+    return lhs->key < rhs->key;
+  };
+  if (!absl::c_is_sorted(sorted, by_key)) {
+    absl::c_stable_sort(sorted, by_key);
+  }
+  auto& sink = ctx.io();
+  sink.OnObjectBegin();
+  for (const auto* kv : sorted) {
+    sink.OnPropertyBegin(kv->key);
+    irs::utils::WriteObject(sink, kv->value);
+  }
+  sink.OnObjectEnd();
+}
+
+template<JsonWriteContext Context>
+void SerdeWrite(Context ctx, NullableText text) {
+  if (text.text.empty()) {
+    ctx.io().WriteNull();
+  } else {
+    ctx.io().WriteValue(text.text);
+  }
+}
+
+template<JsonWriteContext Context>
+void SerdeWrite(Context ctx, NullableNumber number) {
+  if (number.number) {
+    ctx.io().WriteValue(*number.number);
+  } else {
+    ctx.io().WriteNull();
+  }
+}
+
+std::string FormatTimestampNs(uint64_t unix_nano) {
+  const auto seconds = static_cast<int64_t>(unix_nano / 1000000000ULL);
+  const auto nanos = static_cast<uint32_t>(unix_nano % 1000000000ULL);
+  const auto time = absl::FromUnixSeconds(seconds) + absl::Nanoseconds(nanos);
+  return absl::FormatTime("%Y-%m-%dT%H:%M:%E9SZ", time, absl::UTCTimeZone());
+}
+
+NullableNumber ExemplarNumber(const Exemplar& exemplar) {
+  if (const auto* number = std::get_if<int64_t>(&exemplar.value)) {
+    return {.number = static_cast<double>(*number)};
+  }
+  if (const auto* real = std::get_if<double>(&exemplar.value)) {
+    return {.number = *real};
+  }
+  return {};
+}
+
+struct EventJson {
+  SortedAttributes attributes;
+  uint32_t dropped_attributes_count;
+  std::string_view name;
+  std::string timestamp;
+};
+
+struct LinkJson {
+  SortedAttributes attributes;
+  NullableText span_id;
+  NullableText trace_id;
+  NullableText trace_state;
+};
+
+struct ExemplarJson {
+  SortedAttributes filtered_attributes;
+  NullableText span_id;
+  std::string timestamp;
+  NullableText trace_id;
+  NullableNumber value;
+};
+
+}  // namespace
+
+template<JsonWriteContext Context>
+void SerdeWrite(Context ctx, const AnyValue* value) {
+  auto& sink = ctx.io();
+  if (!value) {
+    sink.WriteNull();
+    return;
+  }
+  std::visit(
+    [&]<typename Held>(const Held& held) {
+      if constexpr (std::is_same_v<Held, std::monostate>) {
+        sink.WriteNull();
+      } else if constexpr (std::is_same_v<Held, std::string_view>) {
+        sink.WriteValue(std::string_view{held});
+      } else if constexpr (std::is_same_v<Held, BytesValue>) {
+        sink.WriteValue(std::string_view{held.data});
+      } else if constexpr (std::is_same_v<Held, ArrayValue>) {
+        irs::utils::WriteObject(sink, held.values);
+      } else if constexpr (std::is_same_v<Held, KvlistValue>) {
+        irs::utils::WriteObject(sink, SortedAttributes{&held.values});
+      } else {
+        sink.WriteValue(held);
+      }
+    },
+    value->value);
+}
+
+void WriteAttributes(duckdb::JSONStringWriter& json,
+                     const KeyValueList& attributes) {
+  utils::WriteJson(json, SortedAttributes{&attributes});
+}
+
+std::string_view BodyText(const AnyValue* body,
+                          duckdb::JSONStringWriter& json) {
+  if (!body) {
+    return {};
+  }
+  if (const auto* text = std::get_if<std::string_view>(&body->value)) {
+    return *text;
+  }
+  if (const auto* bytes = std::get_if<BytesValue>(&body->value)) {
+    return bytes->data;
+  }
+  if (std::holds_alternative<std::monostate>(body->value)) {
+    return {};
+  }
+  json.Clear();
+  utils::WriteJson(json, body);
+  return json.View();
+}
+
+const AnyValue* FindAttribute(const KeyValueList& attributes,
+                              std::string_view key) {
+  for (const auto& kv : attributes) {
+    if (kv.key == key) {
+      return kv.value;
+    }
+  }
+  return nullptr;
+}
+
+void WriteEvents(duckdb::JSONStringWriter& json,
+                 const duckdb::ArenaSpan<SpanEvent>& events) {
+  json.StartArray();
+  for (const auto& event : events) {
+    utils::WriteJson(
+      json,
+      EventJson{.attributes = {&event.attributes},
+                .dropped_attributes_count = event.dropped_attributes_count,
+                .name = event.name,
+                .timestamp = FormatTimestampNs(event.time_unix_nano)});
+  }
+  json.EndArray();
+}
+
+void WriteLinks(duckdb::JSONStringWriter& json,
+                const duckdb::ArenaSpan<SpanLink>& links) {
+  json.StartArray();
+  for (const auto& link : links) {
+    utils::WriteJson(json, LinkJson{.attributes = {&link.attributes},
+                                    .span_id = {link.span_id.hex},
+                                    .trace_id = {link.trace_id.hex},
+                                    .trace_state = {link.trace_state}});
+  }
+  json.EndArray();
+}
+
+void WriteExemplars(duckdb::JSONStringWriter& json,
+                    const duckdb::ArenaSpan<Exemplar>& exemplars) {
+  json.StartArray();
+  for (const auto& exemplar : exemplars) {
+    utils::WriteJson(
+      json,
+      ExemplarJson{.filtered_attributes = {&exemplar.filtered_attributes},
+                   .span_id = {exemplar.span_id.hex},
+                   .timestamp = FormatTimestampNs(exemplar.time_unix_nano),
+                   .trace_id = {exemplar.trace_id.hex},
+                   .value = ExemplarNumber(exemplar)});
+  }
+  json.EndArray();
+}
+
+}  // namespace sdb::otel

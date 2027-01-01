@@ -1,0 +1,44 @@
+control substitution on
+
+# Values that JSON has no number for are written as strings, and read back into a column of their type.
+statement ok
+CREATE TABLE special AS SELECT * FROM (VALUES (1, 'NaN'::DOUBLE, 'Infinity'::REAL, 1.5::DECIMAL(10,2)), (2, '-Infinity', 'NaN', 100), (3, 0.1, -2, -0.25)) t(i, d, r, n);
+
+statement ok
+COPY special TO '${__TEST_DIR__}/special.json';
+
+query
+SELECT unnest(string_split(rtrim(content, chr(10)), chr(10))) AS line FROM read_text('${__TEST_DIR__}/special.json');
+----
+line
+{"i":1,"d":"NaN","r":"Infinity","n":1.50}
+{"i":2,"d":"-Infinity","r":"NaN","n":100.00}
+{"i":3,"d":0.1,"r":-2.0,"n":-0.25}
+
+query
+SELECT * FROM read_json('${__TEST_DIR__}/special.json', columns = {'i': 'INTEGER', 'd': 'DOUBLE', 'r': 'REAL', 'n': 'DECIMAL(10,2)'}, strict = true) EXCEPT SELECT * FROM special;
+----
+i	d	r	n
+
+query
+SELECT json_object('x', 'NaN'::DOUBLE) AS object, json_array('Infinity'::REAL, 1) AS list, json_group_array(d ORDER BY i) AS aggregated, to_json({'l': ['NaN'::DOUBLE, 2]}) AS nested FROM special;
+----
+object	list	aggregated	nested
+{"x":"NaN"}	["Infinity",1]	["NaN","-Infinity",0.1]	{"l":["NaN",2.0]}
+
+# A VARIANT is sent as JSON.
+query
+SELECT {'m': 'NaN'::DOUBLE}::VARIANT AS v, 'Infinity'::DOUBLE::VARIANT AS w, to_json('-Infinity'::REAL::VARIANT) AS x, 1.50::DECIMAL(4,2)::VARIANT AS n;
+----
+v	w	x	n
+{"m":"NaN"}	"Infinity"	"-Infinity"	1.50
+
+# A document keeps the words it was written with.
+query
+SELECT '{"a": NaN, "b": -Infinity}'::JSON AS document, json_strip_nulls('{"a": NaN, "b": null}') AS stripped, json_object('k', '{"a": NaN}'::JSON) AS inside;
+----
+document	stripped	inside
+{"a": NaN, "b": -Infinity}	{"a":NaN}	{"k":{"a":NaN}}
+
+statement ok
+DROP TABLE special;

@@ -21,19 +21,19 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
-#include <iresearch/common/fault_points.hpp>
 #include <limits>
 #include <memory>
 #include <vector>
 
 #include "iresearch/formats/ivf/quantizer.hpp"
+#include "iresearch/search/ann/exact_scan.hpp"
 #include "iresearch/search/ann/family.hpp"
 #include "iresearch/search/ann/route.hpp"
-#include "iresearch/search/detail/exact_scan.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
-#include "iresearch/utils/ordering/top_k.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/sort/top_k.hpp"
 
 namespace irs::ann {
 namespace {
@@ -197,11 +197,7 @@ class ExactChain : public Root {
 namespace irs {
 
 ann::Root::ptr ExactVectorQuery::PlanAnn(const ann::Context& ctx) const {
-  const auto record = Stats(ann::ScoredOf(ctx));
-  const detail::ScoreArgs score{.scorer = record.scorer,
-                                .stats = record.stats,
-                                .fetcher = &ctx.fetcher,
-                                .boost = Boost()};
+  const auto score = detail::ArgsOf(*this, ann::ScoredOf(ctx));
   return std::make_unique<ann::ExactChain>(*this, score,
                                            ann::ExactRouteOf(*this, ctx));
 }

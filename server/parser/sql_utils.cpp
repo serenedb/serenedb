@@ -1,0 +1,100 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2025 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/parser/sql_utils.hpp"
+
+#include <cstring>
+
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
+#include "server/parser/keyword_helper.hpp"
+
+namespace sdb::pg {
+namespace {
+
+bool ReservedKeyword(std::string_view ident) {
+  return duckdb::IsTakenByPostgres(ident) ||
+         !duckdb::KeywordHelper::NamesColumns(ident);
+}
+
+}  // namespace
+
+bool RequiresQuotes(std::string_view ident) {
+  return !duckdb::IsPlainWord(ident) || ReservedKeyword(ident);
+}
+
+void AppendIdentifier(std::string& out, std::string_view ident) {
+  if (RequiresQuotes(ident)) {
+    duckdb::AppendQuoted(&out, ident, '"');
+  } else {
+    out += ident;
+  }
+}
+
+std::string QuoteIdentifier(std::string_view ident) {
+  std::string out;
+  AppendIdentifier(out, ident);
+  return out;
+}
+
+size_t QuotedLiteralSize(std::string_view value) {
+  const auto doubled =
+    duckdb::CountSpecials(value, duckdb::MatchAny('\'', '\\'));
+  return value.size() + doubled + (doubled && value.contains('\\')) + 2;
+}
+
+void WriteQuotedLiteral(std::span<char> out, std::string_view value) {
+  auto* cursor = out.data();
+  if (out.size() == value.size() + 2) {
+    *cursor++ = '\'';
+    memcpy(cursor, value.data(), value.size());
+    cursor += value.size();
+  } else {
+    if (value.contains('\\')) {
+      *cursor++ = 'E';
+    }
+    *cursor++ = '\'';
+    cursor = duckdb::WriteEscaped(cursor, value, duckdb::MatchAny('\'', '\\'),
+                                  [](char* to, char c) {
+                                    to[0] = c;
+                                    to[1] = c;
+                                    return to + 2;
+                                  });
+  }
+  *cursor++ = '\'';
+  SDB_ASSERT(cursor == out.data() + out.size());
+}
+
+void AppendLiteral(std::string& out, std::string_view value) {
+  const auto start = out.size();
+  out.resize_and_overwrite(
+    start + QuotedLiteralSize(value), [&](char* data, size_t size) {
+      WriteQuotedLiteral({data + start, data + size}, value);
+      return size;
+    });
+}
+
+std::string QuoteLiteral(std::string_view value) {
+  std::string out;
+  AppendLiteral(out, value);
+  return out;
+}
+
+}  // namespace sdb::pg

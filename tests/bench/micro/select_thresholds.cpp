@@ -42,24 +42,28 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <iresearch/common/enum_util.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/formats/column/codecs/compression_function.hpp>
-#include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/col_writer.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/format_utils.hpp>
-#include <iresearch/index/segment_meta.hpp>
-#include <iresearch/index/segment_reader.hpp>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "iresearch/formats/column/codecs/compression_function.hpp"
+#include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/columns_writer.hpp"
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/writer.hpp"
+#include "iresearch/formats/segment_file.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/utils/meta/enum_util.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "server/function/builtin/loader.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
 
 namespace {
 

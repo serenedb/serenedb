@@ -1,0 +1,93 @@
+control substitution on
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET GLOBAL sdb_faults;
+
+
+statement ok
+CREATE TABLESPACE sea_space LOCATION '${__TEST_DIR__}/sea_space';
+
+
+statement ok
+CREATE TABLE sea_dropped (id BIGINT, body TEXT) WITH (compaction_interval = 0) TABLESPACE sea_space;
+
+
+statement ok
+INSERT INTO sea_dropped SELECT i, repeat('x', 100) FROM range(100000) t(i);
+
+
+statement ok
+INSERT INTO sea_dropped SELECT i, repeat('x', 100) FROM range(100000) t(i);
+
+
+statement ok
+CREATE TABLE sea_first (id BIGINT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE TABLE sea_kept (id BIGINT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_segment_sync';
+
+
+connection first
+statement async ok
+INSERT INTO sea_first SELECT i, repeat('x', 100) FROM range(100000) t(i);
+
+
+statement ok retry 40 backoff 250ms
+SET GLOBAL sdb_faults = '-pause_segment_sync:parked';
+
+
+system ok
+touch $__TEST_DIR__/before_merge
+
+
+statement ok
+ALTER TABLE sea_dropped SET (compaction_interval = 10);
+
+
+system ok retry 40 backoff 250ms
+find $__TEST_DIR__/sea_space/segments -name '*.seg' -newer $__TEST_DIR__/before_merge | grep -q .
+
+
+connection kept
+statement async ok
+INSERT INTO sea_kept SELECT i, repeat('x', 100) FROM range(100000) t(i);
+
+
+statement ok
+DROP TABLE sea_dropped;
+
+
+statement ok
+DROP TABLESPACE sea_space;
+
+
+system ok
+sleep 1 && rm -rf $__TEST_DIR__/sea_space
+
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_segment_sync:release';
+
+
+wait
+
+
+query
+SELECT (SELECT count(*) FROM sea_first) AS first, (SELECT count(*) FROM sea_kept) AS kept;
+----
+first	kept
+100000	100000
+
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+
+statement ok
+DROP TABLE sea_first, sea_kept;

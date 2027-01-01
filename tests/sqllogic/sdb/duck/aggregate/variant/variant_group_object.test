@@ -43,3 +43,8 @@ select variant_group_object(k, v) filter (where false)
 from (values ('filtered', 1::VARIANT)) t(k, v);
 ----
 NULL
+
+query
+SELECT finalize(to_aggregate_state([{'key': 'k', 'value': 1::VARIANT}], 'variant_group_object', ['VARCHAR', 'VARIANT']));
+----
+{"k":1}

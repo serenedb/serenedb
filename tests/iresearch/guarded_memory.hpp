@@ -25,8 +25,8 @@
 
 #include <cstddef>
 
-#include "iresearch/types.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace tests {
 

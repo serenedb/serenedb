@@ -1,0 +1,234 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/utils/compiler.hpp"
+#include "server/execution/aggregate/clustered.hpp"
+#include "server/function/aggregate/distributive/functions.hpp"
+#include "server/function/aggregate/distributive_function_utils.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
+#include "server/planner/expression/aggregate.hpp"
+
+namespace duckdb {
+namespace {
+
+struct CountStarFunction : public BaseCountOperation {
+  template<typename STATE, typename OP>
+  static void Operation(STATE& state, AggregateInputData&, idx_t idx) {
+    state += 1;
+  }
+
+  template<typename STATE, typename OP>
+  static void ConstantOperation(STATE& state, AggregateInputData&,
+                                idx_t count) {
+    state += count;
+  }
+};
+
+struct CountFunction : public BaseCountOperation {
+  using STATE = int64_t;
+
+  static void Operation(STATE& state) { state += 1; }
+
+  static void ConstantOperation(STATE& state, idx_t count) {
+    state += UnsafeNumericCast<STATE>(count);
+  }
+
+  static bool IgnoreNull() { return true; }
+
+  static inline void CountFlatLoop(STATE** IRS_RESTRICT states,
+                                   const ValidityMask& mask, idx_t count) {
+    if (mask.CanHaveNull()) {
+      mask.ForEachValidRow(0, count, [&](idx_t row) IRS_FORCE_INLINE {
+        CountFunction::Operation(*states[row]);
+      });
+    } else {
+      for (idx_t i = 0; i < count; i++) {
+        CountFunction::Operation(*states[i]);
+      }
+    }
+  }
+  using STATE_PTR = STATE* const*;
+
+  static inline void CountScatterLoop(STATE_PTR IRS_RESTRICT states,
+                                      const SelectionVector& isel,
+                                      const SelectionVector& ssel,
+                                      ValidityMask& mask, idx_t count) {
+    if (mask.CanHaveNull()) {
+      // potential NULL values
+      for (idx_t i = 0; i < count; i++) {
+        auto idx = isel.get_index(i);
+        auto sidx = ssel.get_index(i);
+        if (mask.RowIsValid(idx)) {
+          CountFunction::Operation(*states[sidx]);
+        }
+      }
+    } else {
+      // quick path: no NULL values
+      for (idx_t i = 0; i < count; i++) {
+        auto sidx = ssel.get_index(i);
+        CountFunction::Operation(*states[sidx]);
+      }
+    }
+  }
+
+  template<typename INDEXER>
+  static void CountClusteredRuns(const ClusteredAggr& cs,
+                                 const ValidityMask& validity,
+                                 INDEXER indexer) {
+    const bool all_valid = !validity.CanHaveNull();
+    idx_t pos = 0;
+    for (auto& run : cs.runs()) {
+      auto& state = *reinterpret_cast<STATE*>(run.state);
+      const auto* run_sel = run.sel;
+      const auto run_count = run.count;
+      if (all_valid) {
+        state += UnsafeNumericCast<STATE>(run_count);
+      } else {
+        for (idx_t k = 0; k < run_count; k++) {
+          state += validity.RowIsValidUnsafe(indexer(run_sel, pos, k));
+        }
+      }
+      pos += run_count;
+    }
+  }
+
+  static void CountScatterClusteredGeneric(Vector& input,
+                                           const ClusteredAggr& cs) {
+    if (input.GetVectorType() == VectorType::FLAT_VECTOR) {
+      auto& validity = FlatVector::Validity(input);
+      CountClusteredRuns(cs, validity,
+                         [&](const sel_t* run_sel, idx_t, idx_t k) {
+                           return run_sel ? run_sel[k] : k;
+                         });
+      return;
+    }
+    UnifiedVectorFormat idata;
+    input.ToUnifiedFormat(idata);
+    CountClusteredRuns(cs, idata.validity,
+                       [&](const sel_t* run_sel, idx_t, idx_t k) {
+                         return idata.sel->get_index(run_sel ? run_sel[k] : k);
+                       });
+  }
+
+  static void CountClusteredDict(Vector& input, const ClusteredAggr& clustered,
+                                 const sel_t* cluster_iter) {
+    UnifiedVectorFormat idata;
+    input.ToUnifiedFormat(idata);
+    CountClusteredRuns(
+      clustered, idata.validity,
+      [&](const sel_t*, idx_t pos, idx_t k) { return cluster_iter[pos + k]; });
+  }
+
+  static void CountClusterUpdate(Vector inputs[], AggregateInputData&,
+                                 idx_t input_count,
+                                 const ClusteredAggr& clustered, idx_t count) {
+    // COUNT(col) clustered fast path: add run counts when the input is
+    // all-valid, otherwise count validity bits over each run. For simple DICT
+    // input, ClusterIter pre-composes the dict sel once for the whole chunk.
+    D_ASSERT(input_count == 1);
+    if (inputs[0].GetVectorType() == VectorType::CONSTANT_VECTOR) {
+      if (ConstantVector::IsNull(inputs[0])) {
+        return;
+      }
+      for (auto& run : clustered.runs()) {
+        auto& state = *reinterpret_cast<STATE*>(run.state);
+        state += UnsafeNumericCast<STATE>(run.count);
+      }
+      return;
+    }
+    auto* cluster_iter = clustered.ClusterIter(inputs[0]);
+    if (cluster_iter) {
+      CountClusteredDict(inputs[0], clustered, cluster_iter);
+      return;
+    }
+    CountScatterClusteredGeneric(inputs[0], clustered);
+  }
+
+  static void CountScatter(Vector inputs[], AggregateInputData&,
+                           idx_t input_count, Vector& states, idx_t count) {
+    auto& input = inputs[0];
+    if (input.GetVectorType() == VectorType::FLAT_VECTOR &&
+        states.GetVectorType() == VectorType::FLAT_VECTOR) {
+      auto sdata = FlatVector::GetDataMutable<STATE*>(states);
+      CountFlatLoop(sdata, FlatVector::ValidityMutable(input), count);
+    } else {
+      UnifiedVectorFormat idata, sdata;
+      input.ToUnifiedFormat(idata);
+      states.ToUnifiedFormat(sdata);
+      CountScatterLoop(UnifiedVectorFormat::GetData<STATE*>(sdata), *idata.sel,
+                       *sdata.sel, idata.validity, count);
+    }
+  }
+};
+
+AggregateStateLayout GetCountStateType(AggregateLayoutInput& input) {
+  auto& function = input.function;
+  AggregateStateInput state_input(function, input.bind_data.get());
+  return AggregateStateLayout(
+    LogicalType::BIGINT,
+    AlignValue(function.GetStateSizeCallback()(state_input)));
+}
+
+std::unique_ptr<BaseStatistics> CountPropagateStats(
+  ClientContext& context, BoundAggregateExpression& expr,
+  AggregateStatisticsInput& input) {
+  if (!expr.IsDistinct() && !input.child_stats[0].CanHaveNull()) {
+    // count on a column without null values: use count star
+    expr.FunctionMutable() =
+      BoundAggregateFunction(CountStarFun::GetFunction());
+    expr.GetChildrenMutable().clear();
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+AggregateFunction CountFunctionBase::GetFunction() {
+  AggregateFunction fun(
+    {}, LogicalType::BIGINT, AggregateFunction::StateSize<int64_t>,
+    AggregateFunction::StateInitialize<int64_t, CountFunction>,
+    CountFunction::CountScatter,
+    AggregateFunction::StateCombine<int64_t, CountFunction>,
+    AggregateFunction::StateFinalize<int64_t, int64_t, CountFunction>,
+    FunctionNullHandling::SPECIAL_HANDLING, CountFunction::CountClusterUpdate);
+  fun.SetPlainStateValue<int64_t>();
+  fun.GetSignature().AddParameter("arg", LogicalTypeId::ANY);
+  fun.SetName("count");
+  fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+  fun.SetCollationHandling(
+    FunctionCollationHandling::COMPARE_DISTINCT_ARGUMENTS);
+  fun.SetStructStateExport(GetCountStateType);
+  fun.SetStatisticsCallback(CountPropagateStats);
+  return fun;
+}
+
+AggregateFunction CountStarFun::GetFunction() {
+  auto fun =
+    AggregateFunction::NullaryAggregate<int64_t, int64_t, CountStarFunction>(
+      LogicalType::BIGINT);
+  fun.SetPlainStateValue<int64_t>();
+  fun.SetName("count_star");
+  fun.SetGathersRows(false);
+  fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+  return fun;
+}
+
+AggregateFunctionSet CountFun::GetFunctions() {
+  AggregateFunction count_function = CountFunctionBase::GetFunction();
+  AggregateFunctionSet count("count");
+  count.AddFunction(count_function);
+  // the count function can also be called without arguments
+  count.AddFunction(CountStarFun::GetFunction());
+  return count;
+}
+
+}  // namespace duckdb

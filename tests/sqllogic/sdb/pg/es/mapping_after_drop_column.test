@@ -1,0 +1,17 @@
+statement ok
+SELECT * FROM es_create_index('emad_docs', '{"mappings":{"properties":{"a":{"type":"keyword"},"b":{"type":"text"},"c":{"type":"keyword"}}}}');
+
+
+statement ok
+ALTER TABLE es.emad_docs DROP COLUMN a;
+
+
+query
+CALL es_mapping('emad_docs');
+----
+mappings
+{"properties":{"b":{"type":"text"},"c":{"type":"keyword"}}}
+
+
+statement ok
+SELECT * FROM es_drop_index('emad_docs');

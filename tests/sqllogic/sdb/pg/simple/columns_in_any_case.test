@@ -251,6 +251,28 @@ NULL	3
 
 
 query
+SELECT 1 AS n, 2 AS "CustomerRegistrationNumber", 3 AS "TaxId"
+UNION ALL BY NAME
+SELECT 4 AS n, 5 AS "CUSTOMERREGISTRATIONNUMBER", 6 AS taxid, 7 AS "TaxId"
+ORDER BY n;
+----
+n	CustomerRegistrationNumber	TaxId	taxid
+1	2	3	NULL
+4	5	7	6
+
+
+query
+SELECT 1 AS n, 2 AS "UserId", 3 AS "OrderId"
+UNION ALL BY NAME
+SELECT 4 AS n, 5 AS "USERID", 6 AS "userID", 7 AS "ORDERID", 8 AS orderid
+ORDER BY n;
+----
+n	UserId	OrderId	USERID	userID	ORDERID
+1	2	3	NULL	NULL	NULL
+4	NULL	8	5	6	7
+
+
+query
 SELECT [{'CityName': 1}, {'cityname': 2}] AS list, {'CityName': 1, 'b': 2}::STRUCT(b INT, cityname INT) AS cast;
 ----
 list	cast
@@ -299,6 +321,13 @@ SELECT s.* EXCLUDE (cityname), struct_update(s, cityname := 'Bonn') AS updated F
 ----
 b	updated
 2	(Bonn,2)
+
+
+statement error
+SELECT struct_update({'id': 1, 'Id': 2}, "ID" := 3);
+----
+db error: ERROR: column reference "ID" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
 
 
 statement error Could not find key "cityname" in struct
@@ -520,6 +549,13 @@ SELECT trim(content, chr(10)) AS content FROM read_text('${__TEST_DIR__}/quoted.
 ----
 content
 "1",a
+
+
+statement error
+COPY (SELECT 1 AS "UserId", 2 AS "UserID") TO '${__TEST_DIR__}/ambiguous.csv' (FORMAT csv, FORCE_QUOTE (userid));
+----
+db error: ERROR: column reference "userid" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
 
 
 statement ok
@@ -768,3 +804,19 @@ SELECT * FROM ciac_logs;
 ----
 timestamp	traceid	severitynumber
 1	x	2
+
+# Two aliases that differ only in case are ambiguous without quotes.
+statement error column reference "caa_two" is ambiguous
+SELECT 1 AS "Caa_Two", 2 AS "CAA_two" ORDER BY caa_two;
+
+statement error column reference "caa_two" is ambiguous
+SELECT 1 AS "Caa_Two", 2 AS "CAA_two" GROUP BY caa_two;
+
+statement error column reference "caa_two" is ambiguous
+SELECT i AS "Caa_Two", i + 1 AS "CAA_two" FROM generate_series(1, 2) t(i) WHERE caa_two = 1;
+
+query
+SELECT 1 AS "Caa_Two", 2 AS "CAA_two" ORDER BY "CAA_two";
+----
+Caa_Two	CAA_two
+1	2

@@ -1,0 +1,527 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include <algorithm>
+#include <cmath>
+#include <concepts>
+#include <limits>
+#include <type_traits>
+
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/list.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/function/aggregate/holistic/functions.hpp"
+#include "server/function/aggregate/quantile_helpers.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "t_digest.hpp"
+
+namespace duckdb {
+namespace {
+
+struct ApproxQuantileState {
+  duckdb_tdigest::TDigest* h;
+  idx_t pos;
+};
+
+struct ApproxQuantileCoding {
+  template<typename INPUT_TYPE, typename SAVE_TYPE>
+  static SAVE_TYPE Encode(const INPUT_TYPE& input) {
+    return Cast::template Operation<INPUT_TYPE, SAVE_TYPE>(input);
+  }
+
+  template<typename SAVE_TYPE, typename TARGET_TYPE>
+  static bool Decode(const SAVE_TYPE& source, TARGET_TYPE& target) {
+    // The result is approximate, so clamp instead of overflowing.
+    if (TryCast::Operation(source, target, false)) {
+      return true;
+    } else if (source < 0) {
+      target = NumericLimits<TARGET_TYPE>::Minimum();
+    } else {
+      target = NumericLimits<TARGET_TYPE>::Maximum();
+    }
+    return false;
+  }
+
+  template<typename TARGET_TYPE>
+  static void DecodeAs(const LogicalType& type, double source,
+                       TARGET_TYPE& target) {
+    Decode(source, target);
+    if constexpr (std::is_same_v<TARGET_TYPE, hugeint_t> ||
+                  std::signed_integral<TARGET_TYPE>) {
+      if (type.id() == LogicalTypeId::DECIMAL) {
+        const auto largest = static_cast<TARGET_TYPE>(
+          kPowersOfTen<TARGET_TYPE>[DecimalType::GetWidth(type)] -
+          TARGET_TYPE{1});
+        target =
+          std::clamp(target, static_cast<TARGET_TYPE>(-largest), largest);
+      }
+    }
+  }
+};
+
+template<>
+double ApproxQuantileCoding::Encode(const dtime_tz_t& input) {
+  return Encode<int64_t, double>(input.utc_micros());
+}
+
+template<>
+bool ApproxQuantileCoding::Decode(const double& source, dtime_tz_t& target) {
+  int64_t micros;
+  const auto decoded = Decode<double, int64_t>(source, micros);
+  target = Time::FromUTCMicros(micros);
+  return decoded;
+}
+
+template<>
+double ApproxQuantileCoding::Encode(const timestamp_t& input) {
+  return Encode<int64_t, double>(input.value);
+}
+
+template<>
+bool ApproxQuantileCoding::Decode(const double& source, timestamp_t& target) {
+  const auto decoded = Decode<double, int64_t>(source, target.value);
+  target.value = std::clamp(target.value, timestamp_t::ninfinity().value,
+                            timestamp_t::infinity().value);
+  return decoded;
+}
+
+struct ApproximateQuantileBindData : public FunctionData {
+  ApproximateQuantileBindData() {}
+  explicit ApproximateQuantileBindData(std::vector<float> quantiles_p)
+    : quantiles(std::move(quantiles_p)) {}
+
+  std::unique_ptr<FunctionData> Copy() const override {
+    return std::make_unique<ApproximateQuantileBindData>(quantiles);
+  }
+
+  bool Equals(const FunctionData& other_p) const override {
+    auto& other = downCast<ApproximateQuantileBindData>(other_p);
+    //   return quantiles == other.quantiles;
+    if (quantiles != other.quantiles) {
+      return false;
+    }
+    return true;
+  }
+
+  static void Serialize(Serializer& serializer,
+                        const optional_ptr<FunctionData> bind_data_p,
+                        const BoundAggregateFunction& function) {
+    auto& bind_data = downCast<ApproximateQuantileBindData>(*bind_data_p);
+    serializer.WriteProperty(100, "quantiles", bind_data.quantiles);
+  }
+
+  static std::unique_ptr<FunctionData> Deserialize(
+    Deserializer& deserializer, BoundAggregateFunction& function) {
+    auto result = std::make_unique<ApproximateQuantileBindData>();
+    deserializer.ReadProperty(100, "quantiles", result->quantiles);
+    return std::move(result);
+  }
+
+  std::vector<float> quantiles;
+};
+
+struct ApproxQuantileOperation {
+  // the digest and its buffers live in the aggregate's arena, so an aborted
+  // query does not leak them
+  static duckdb_tdigest::TDigest& Digest(ApproxQuantileState& state,
+                                         ArenaAllocator& arena) {
+    if (!state.h) {
+      state.h = arena.Make<duckdb_tdigest::TDigest>(arena);
+    }
+    return *state.h;
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
+                                AggregateUnaryInput& unary_input, idx_t count) {
+    const auto value = ApproxQuantileCoding::Encode<INPUT_TYPE, double>(input);
+    state.pos += Digest(state, unary_input.input.allocator)
+                   .AddFinite(count, [value](idx_t) { return value; });
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void Operation(STATE& state, const INPUT_TYPE& input,
+                        AggregateUnaryInput& unary_input) {
+    const auto value = ApproxQuantileCoding::Encode<INPUT_TYPE, double>(input);
+    if (!std::isfinite(value)) {
+      return;
+    }
+    Digest(state, unary_input.input.allocator).Add(value);
+    state.pos++;
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void ClusteredOp(STATE& state, const INPUT_TYPE* inputs,
+                          AggregateUnaryInput& unary_input, const sel_t* rows,
+                          const SelectionVector& selection,
+                          const ValidityMask& validity, idx_t begin,
+                          idx_t end) {
+    auto& arena = unary_input.input.allocator;
+    const auto row_of = [&](idx_t i) {
+      return selection.get_index(rows ? rows[i] : i);
+    };
+    const auto value_at = [&](idx_t row) {
+      return ApproxQuantileCoding::Encode<INPUT_TYPE, double>(inputs[row]);
+    };
+    if (validity.CannotHaveNull()) {
+      auto& digest = Digest(state, arena);
+      if (!rows && !selection.IsSet()) {
+        state.pos += digest.AddFinite(
+          end - begin, [&](idx_t i) { return value_at(begin + i); });
+      } else {
+        state.pos += digest.AddFinite(
+          end - begin, [&](idx_t i) { return value_at(row_of(begin + i)); });
+      }
+      return;
+    }
+    std::array<sel_t, 256> valid;
+    for (idx_t block = begin; block < end; block += valid.size()) {
+      const auto block_end = std::min<idx_t>(end, block + valid.size());
+      idx_t count = 0;
+      for (idx_t i = block; i < block_end; ++i) {
+        const auto row = row_of(i);
+        valid[count] = UnsafeNumericCast<sel_t>(row);
+        count += validity.RowIsValidUnsafe(row);
+      }
+      if (count != 0) {
+        state.pos += Digest(state, arena).AddFinite(count, [&](idx_t i) {
+          return value_at(valid[i]);
+        });
+      }
+    }
+  }
+
+  template<typename STATE, typename OP>
+  static void Combine(const STATE& source, STATE& target,
+                      AggregateInputData& aggr_input_data) {
+    if (source.pos == 0) {
+      return;
+    }
+    D_ASSERT(source.h);
+    auto& allocator = aggr_input_data.allocator;
+    if (target.h && &target.h->Arena() != &allocator) {
+      // Copied states can share a sink arena across partitions being combined
+      // in parallel.
+      target.h = allocator.Make<duckdb_tdigest::TDigest>(allocator, *target.h);
+    }
+    Digest(target, allocator).Merge(*source.h);
+    target.pos += source.pos;
+  }
+
+  static bool IgnoreNull() { return true; }
+};
+
+template<typename T, bool LIST>
+struct ApproxPercentileOperation : public ApproxQuantileOperation {
+  template<typename RESULT_TYPE, typename STATE>
+  static void Finalize(STATE& state, RESULT_TYPE& target,
+                       AggregateFinalizeData& finalize_data) {
+    if (state.pos == 0) {
+      finalize_data.ReturnNull();
+      return;
+    }
+    D_ASSERT(state.h);
+    D_ASSERT(finalize_data.input.bind_data);
+    state.h->Compress();
+    const auto& quantiles =
+      downCast<ApproximateQuantileBindData>(*finalize_data.input.bind_data)
+        .quantiles;
+    D_ASSERT(LIST || quantiles.size() == 1);
+    const idx_t count = LIST ? quantiles.size() : 1;
+    WritePercentiles<T, LIST>(
+      finalize_data.result, target, count, [&](Vector& result, T* values) {
+        const auto& type = result.GetType();
+        duckdb_tdigest::TDigest::QuantileReader quantile{*state.h};
+        for (idx_t q = 0; q < count; ++q) {
+          ApproxQuantileCoding::DecodeAs(type, quantile(quantiles[q]),
+                                         values[q]);
+        }
+      });
+  }
+};
+
+//===--------------------------------------------------------------------===//
+// State Export
+//===--------------------------------------------------------------------===//
+//! Exported state: STRUCT(count, min, max, centroids) - the value count, exact
+//! min/max and the t-digest centroids.
+LogicalType ApproxQuantileExportType() {
+  child_list_t<LogicalType> centroid_children;
+  centroid_children.emplace_back("mean", LogicalType::DOUBLE);
+  centroid_children.emplace_back("weight", LogicalType::DOUBLE);
+
+  child_list_t<LogicalType> children;
+  children.emplace_back("count", LogicalType::UBIGINT);
+  children.emplace_back("min", LogicalType::DOUBLE);
+  children.emplace_back("max", LogicalType::DOUBLE);
+  children.emplace_back(
+    "centroids",
+    LogicalType::LIST(LogicalType::STRUCT(std::move(centroid_children))));
+  return LogicalType::STRUCT(std::move(children));
+}
+
+//! Rebuilds the quantile parameter (e.g. 0.5 or [0.25, 0.75]) from the bind
+//! data so re-binding can supply it. param_type is the declared type of the
+//! quantile argument.
+Value ApproxQuantileParameterValue(const ApproximateQuantileBindData& bind_data,
+                                   const LogicalType& param_type) {
+  std::vector<Value> quantiles;
+  for (auto& q : bind_data.quantiles) {
+    quantiles.push_back(Value::FLOAT(q));
+  }
+  if (param_type.id() != LogicalTypeId::LIST &&
+      param_type.id() != LogicalTypeId::ARRAY) {
+    D_ASSERT(quantiles.size() == 1);
+    return quantiles[0];
+  }
+  return Value::LIST(LogicalType::FLOAT, std::move(quantiles));
+}
+
+AggregateStateLayout ApproxQuantileGetStateType(AggregateLayoutInput& input) {
+  auto& function = input.function;
+  AggregateStateLayout layout;
+  layout.type = ApproxQuantileExportType();
+  layout.total_state_size = AlignValue<idx_t>(sizeof(ApproxQuantileState));
+  if (input.bind_data && function.GetArguments().size() == 2) {
+    // the quantile parameter must be a constant at bind time
+    // (ApproxQuantileFunction::Bind folds it into the bind data) - record its
+    // value so that re-binding the exported state can supply it and reconstruct
+    // the bind data
+    auto& bind_data = downCast<ApproximateQuantileBindData>(*input.bind_data);
+    layout.constant_parameters.emplace(
+      1, ApproxQuantileParameterValue(bind_data, function.GetArguments()[1]));
+  }
+  return layout;
+}
+
+//! The shape of the exported state: STRUCT(count, min, max, centroids
+//! LIST(STRUCT(mean, weight)))
+using APPROX_QUANTILE_EXPORT_TYPE =
+  VectorStructType<uint64_t, double, double,
+                   VectorListType<VectorStructType<double, double>>>;
+
+void ApproxQuantileExportState(Vector& state_vector,
+                               AggregateFinalizeInputData& aggr_input_data,
+                               Vector& result, idx_t count, idx_t offset) {
+  auto states = state_vector.Values<ApproxQuantileState*>();
+  auto writer =
+    FlatVector::Writer<APPROX_QUANTILE_EXPORT_TYPE>(result, count, offset);
+  for (idx_t i = 0; i < count; i++) {
+    auto& state = *states[i].GetValue();
+    if (!state.h || state.pos == 0) {
+      // no values have been added to this state - export NULL
+      writer.WriteNull();
+      continue;
+    }
+    // fold any unprocessed values into the centroids
+    state.h->Compress();
+    writer.WriteValue([&](auto& count_writer, auto& min_writer,
+                          auto& max_writer, auto& centroids_writer) {
+      count_writer.WriteValue(state.pos);
+      min_writer.WriteValue(state.h->Min());
+      max_writer.WriteValue(state.h->Max());
+      const auto centroids = state.h->Centroids();
+      idx_t centroid_idx = 0;
+      for (auto& centroid_writer :
+           centroids_writer.WriteList(centroids.size())) {
+        auto& centroid = centroids[centroid_idx++];
+        centroid_writer.WriteValue([&](auto& mean_writer, auto& weight_writer) {
+          mean_writer.WriteValue(centroid.mean);
+          weight_writer.WriteValue(centroid.weight);
+        });
+      }
+    });
+  }
+}
+
+void ApproxQuantileImportState(AggregateImportInputData& input) {
+  const auto& layout = input.layout;
+  const auto& input_vec = input.input_vec;
+  const auto count = input_vec.size();
+  const auto dest_buffer = input.dest_buffer;
+  auto entries = input_vec.Values<APPROX_QUANTILE_EXPORT_TYPE>();
+  for (idx_t i = 0; i < count; i++) {
+    auto& state = *reinterpret_cast<ApproxQuantileState*>(
+      dest_buffer + i * layout.total_state_size);
+    state.h = nullptr;
+    state.pos = 0;
+    const auto entry = entries[i];
+    if (!entry.IsValid()) {
+      // NULL input - leave the state empty
+      continue;
+    }
+    const auto count_entry = entry.template GetChildValue<0>();
+    const auto min_entry = entry.template GetChildValue<1>();
+    const auto max_entry = entry.template GetChildValue<2>();
+    const auto centroid_list = entry.template GetChildValue<3>();
+    if (!count_entry.IsValid() || !min_entry.IsValid() ||
+        !max_entry.IsValid() || !centroid_list.IsValid()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG(
+          "Invalid approx_quantile state - the state fields cannot be NULL"));
+    }
+    if (std::isnan(min_entry.GetValue()) || std::isnan(max_entry.GetValue())) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Invalid approx_quantile state - min and max cannot be NaN"));
+    }
+    if (count_entry.GetValue() != 0 && centroid_list.GetListLength() == 0) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid approx_quantile state - non-zero count "
+                              "requires at least one centroid"));
+    }
+    std::vector<duckdb_tdigest::Centroid> centroids;
+    centroids.reserve(centroid_list.GetListLength());
+    double total_weight = 0;
+    for (const auto centroid_entry : centroid_list.GetChildValues()) {
+      const auto mean_entry = centroid_entry.template GetChildValue<0>();
+      const auto weight_entry = centroid_entry.template GetChildValue<1>();
+      if (!centroid_entry.IsValid() || !mean_entry.IsValid() ||
+          !weight_entry.IsValid()) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+          ERR_MSG(
+            "Invalid approx_quantile state - the centroids cannot be NULL"));
+      }
+      const auto mean = mean_entry.GetValue();
+      const auto weight = weight_entry.GetValue();
+      if (std::isnan(mean) || !(weight > 0) || !std::isfinite(weight)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Invalid approx_quantile state - centroids must have a mean "
+                  "and a positive finite weight"));
+      }
+      if (!centroids.empty() && mean < centroids.back().mean) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Invalid approx_quantile state - centroids "
+                                "must be sorted by their mean"));
+      }
+      total_weight += weight;
+      centroids.emplace_back(mean, weight);
+    }
+    if (!std::isfinite(total_weight)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid approx_quantile state - the total "
+                              "centroid weight must be finite"));
+    }
+    state.pos = count_entry.GetValue();
+    state.h = input.allocator.Make<duckdb_tdigest::TDigest>(
+      input.allocator, centroids, min_entry.GetValue(), max_entry.GetValue());
+  }
+}
+
+constexpr PercentileErrors kApproxQuantileErrors{
+  .null = "APPROXIMATE QUANTILE parameter cannot be NULL",
+  .nan = "APPROXIMATE QUANTILE parameter cannot be NaN",
+  .range = "APPROXIMATE QUANTILE can only take parameters in range [0, 1]",
+};
+
+template<bool LIST>
+struct ApproxQuantileFunction {
+  static AggregateFunction Get(const LogicalType& type) {
+    auto function = GetImplementation(type);
+    function.SetName("approx_quantile");
+    function.GetSignature().AddParameter(
+      "pos", PercentileType<LIST>(LogicalType::FLOAT));
+    function.SetBindCallback(Bind);
+    function.SetSerializeCallback(ApproximateQuantileBindData::Serialize);
+    function.SetDeserializeCallback(Deserialize);
+    function.SetStateExportCallbacks(ApproxQuantileGetStateType,
+                                     ApproxQuantileExportState,
+                                     ApproxQuantileImportState);
+    return function;
+  }
+
+  static AggregateFunction GetImplementation(const LogicalType& type) {
+    const auto result_type = PercentileType<LIST>(type);
+    if (type.id() == LogicalTypeId::DECIMAL && !type.HasParameters()) {
+      return QuantileStub(type, result_type, FunctionParameterKind::STANDARD);
+    }
+    const auto make = [&]<typename T> {
+      return AggregateFunction::UnaryAggregate<
+        ApproxQuantileState, T, PercentileResult<T, LIST>,
+        ApproxPercentileOperation<T, LIST>>(type, result_type, "x");
+    };
+    // Not binary comparable
+    if (type == LogicalType::TIME_TZ) {
+      return make.template operator()<dtime_tz_t>();
+    }
+    if (type.IsTimestamp()) {
+      return make.template operator()<timestamp_t>();
+    }
+    return irs::Resolve<DecimalTypes::With<int8_t, float, double>>(
+      type.InternalType(), make);
+  }
+
+  //! Binds the quantile parameter into the bind data. It stays part of the
+  //! expression tree, and the aggregate is handed it along with the input - the
+  //! update callbacks only consume the leading input argument
+  static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
+    auto bind_data =
+      std::make_unique<ApproximateQuantileBindData>(std::vector<float>{
+        std::from_range, ReadPercentiles(input, 0, kApproxQuantileErrors)});
+    auto& function = input.GetBoundFunction();
+    if (function.GetArguments()[0].id() == LogicalTypeId::DECIMAL) {
+      function.ReplaceImplementation(
+        Get(input.GetArguments()[0]->GetReturnType()));
+    }
+    return bind_data;
+  }
+
+  static std::unique_ptr<FunctionData> Deserialize(
+    Deserializer& deserializer, BoundAggregateFunction& function) {
+    auto bind_data =
+      ApproximateQuantileBindData::Deserialize(deserializer, function);
+    const auto& type = function.GetArguments()[0];
+    if (type.id() == LogicalTypeId::DECIMAL) {
+      function.ReplaceImplementation(Get(type));
+    }
+    return bind_data;
+  }
+};
+
+template<bool LIST>
+void AddApproxQuantileFunctions(AggregateFunctionSet& set) {
+  for (const LogicalTypeId type :
+       {LogicalTypeId::DECIMAL, LogicalTypeId::TINYINT, LogicalTypeId::SMALLINT,
+        LogicalTypeId::INTEGER, LogicalTypeId::BIGINT, LogicalTypeId::HUGEINT,
+        LogicalTypeId::FLOAT, LogicalTypeId::DOUBLE, LogicalTypeId::DATE,
+        LogicalTypeId::TIME, LogicalTypeId::TIME_NS, LogicalTypeId::TIME_TZ,
+        LogicalTypeId::TIMESTAMP, LogicalTypeId::TIMESTAMP_SEC,
+        LogicalTypeId::TIMESTAMP_MS, LogicalTypeId::TIMESTAMP_NS,
+        LogicalTypeId::TIMESTAMP_TZ, LogicalTypeId::TIMESTAMP_TZ_NS}) {
+    set.AddFunction(ApproxQuantileFunction<LIST>::Get(type));
+  }
+}
+
+}  // namespace
+
+AggregateFunctionSet ApproxQuantileFun::GetFunctions() {
+  AggregateFunctionSet approx_quantile;
+  AddApproxQuantileFunctions<false>(approx_quantile);
+  AddApproxQuantileFunctions<true>(approx_quantile);
+  return approx_quantile;
+}
+
+}  // namespace duckdb

@@ -1,0 +1,72 @@
+# An ASOF join over Hive-partitioned files with several partition keys finds the matches that a join of the tables finds.
+
+control substitution on
+
+statement ok
+SET asof_loop_join_threshold = 0;
+
+statement ok
+CREATE TABLE table_q AS SELECT i % 3 AS a, nullif(i % 5, 4) AS b, 'k' || (i % 2) AS c, i * 10 AS ts, i AS qv FROM range(6000) t(i);
+
+statement ok
+CREATE TABLE table_r AS SELECT i % 3 AS a, nullif(i % 5, 4) AS b, 'k' || (i % 2) AS c, i * 10 + 3 AS ts, i AS rv FROM range(6000) t(i) WHERE i % 7 <> 0;
+
+statement ok
+COPY table_q TO '${__TEST_DIR__}/asof_q' (FORMAT parquet, PARTITION_BY (a, b, c));
+
+statement ok
+COPY table_r TO '${__TEST_DIR__}/asof_r' (FORMAT parquet, PARTITION_BY (a, b, c));
+
+statement ok
+CREATE VIEW files_q AS FROM read_parquet('${__TEST_DIR__}/asof_q/**/*.parquet', hive_partitioning = true);
+
+statement ok
+CREATE VIEW files_r AS FROM read_parquet('${__TEST_DIR__}/asof_r/**/*.parquet', hive_partitioning = true);
+
+foreach source table files
+
+query
+SELECT count(*) AS rows, sum(qv) AS lefts, sum(rv) AS rights FROM ${source}_q q ASOF JOIN ${source}_r r ON q.a = r.a AND q.ts >= r.ts;
+----
+rows	lefts	rights
+5996	17996994	17976438
+
+query
+SELECT count(*) AS rows, sum(qv) AS lefts, sum(rv) AS rights FROM ${source}_q q ASOF JOIN ${source}_r r ON q.a = r.a AND q.b = r.b AND q.ts >= r.ts;
+----
+rows	lefts	rights
+4786	14395085	14313065
+
+query
+SELECT count(*) AS rows, sum(qv) AS lefts, sum(rv) AS rights FROM ${source}_q q ASOF LEFT JOIN ${source}_r r ON q.a = r.a AND q.b IS NOT DISTINCT FROM r.b AND q.c = r.c AND q.ts < r.ts;
+----
+rows	lefts	rights
+6000	17997000	17992665
+
+query
+SELECT count(*) AS rows, sum(qv) AS lefts, sum(rv) AS rights FROM ${source}_q q ASOF FULL JOIN ${source}_r r ON q.a = r.a AND q.c = r.c AND q.b = r.b AND q.ts > r.ts;
+----
+rows	lefts	rights
+7048	17997000	17435560
+
+query
+SELECT count(*) AS rows, sum(qv) AS lefts FROM ${source}_q q WHERE EXISTS (SELECT 1 FROM ${source}_r r WHERE q.a = r.a AND q.b = r.b AND q.ts >= r.ts);
+----
+rows	lefts
+4786	14395085
+
+endloop
+
+query
+SELECT count(*) AS rows, sum(qv) AS lefts, sum(rv) AS rights
+FROM files_q q ASOF LEFT JOIN table_r r
+  ON q.ts < r.ts AND q.b IS NOT DISTINCT FROM r.b AND q.c = r.c AND q.a = r.a;
+----
+rows	lefts	rights
+6000	17997000	17992665
+
+statement ok
+DROP VIEW files_q, files_r;
+
+statement ok
+DROP TABLE table_q, table_r;

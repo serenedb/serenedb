@@ -64,6 +64,76 @@ def _copy_error(conn: psycopg.Connection, sql: str, data: bytes,
     return info.value
 
 
+def _copy_file(conn: psycopg.Connection, table: str, shared_path: Path,
+               data: bytes, options: str) -> int:
+    path = shared_path / f"{uuid.uuid4().hex}.dat"
+    path.write_bytes(data)
+    return conn.execute(f"""COPY public."{table}" FROM '{path}' ({options})""").rowcount
+
+
+@pytest.mark.parametrize("columns, data, options, rows", [
+    ("a INT DEFAULT 7, b VARCHAR", b"D\tx\n5\ty\n12\tz\n",
+     "FORMAT text, DEFAULT 'D', RENDERING duckdb", [(7, "x"), (5, "y"), (12, "z")]),
+    ("a VARCHAR, b VARCHAR", b"a,b\n1,2\n",
+     "FORMAT csv, HEADER MATCH, DEFAULT 'a'", [("1", "2")]),
+    ("a VARCHAR", b"a\\b\n", r"FORMAT csv, ESCAPE '\'", [("a\\b",)]),
+])
+def test_file_copy_command_tag_and_rows(conn, table, shared_path, columns, data, options, rows):
+    _create(conn, table, columns)
+    assert _copy_file(conn, table, shared_path, data, options) == len(rows)
+    assert conn.execute(f'SELECT * FROM public."{table}" ORDER BY ALL').fetchall() == sorted(rows)
+
+
+@pytest.mark.parametrize("columns, data, options, message, context", [
+    ("a VARCHAR, b VARCHAR", b"", "FORMAT csv, HEADER MATCH",
+     "wrong number of fields in header line: got 1, expected 2", 'line 1: ""'),
+    ("a VARCHAR", b'"abc', "FORMAT csv",
+     "unterminated CSV quoted field", 'line 1: ""abc"'),
+    ("a VARCHAR, b VARCHAR", b"1\t2\n\n3\t4\n", "FORMAT text",
+     'missing data for column "b"', 'line 2: ""'),
+    ("a VARCHAR, b VARCHAR", b"1\t2\n\\.\tx\n", "FORMAT text",
+     "end-of-copy marker is not alone on its line", r'line 2, column a: "\."'),
+])
+def test_file_copy_error_fields(conn, table, shared_path, columns, data, options, message, context):
+    _create(conn, table, columns)
+    with pytest.raises(psycopg.errors.BadCopyFileFormat) as info:
+        _copy_file(conn, table, shared_path, data, options)
+    assert info.value.sqlstate == "22P04"
+    assert info.value.diag.message_primary == message
+    assert info.value.diag.context == f"COPY {table}, {context}"
+
+
+def test_file_copy_first_end_marker_wins(conn, table, shared_path):
+    _create(conn, table, "a VARCHAR")
+    conn.execute("SET threads = 1")
+    rows = 400_000
+    data = b"a\n" * rows + b"\\.\n" + b"\n" * rows + b"\\.\n"
+    assert _copy_file(conn, table, shared_path, data, "FORMAT text") == rows
+    assert conn.execute(f'SELECT count(*) FROM public."{table}"').fetchone() == (rows,)
+
+
+def test_file_copy_notices_only_for_skipped_rows(conn, table, shared_path):
+    _create(conn, table, "a INT")
+    options = "FORMAT text, ON_ERROR IGNORE, RENDERING duckdb"
+    assert _copy_file(conn, table, shared_path, b"1\n2\n", options) == 2
+    assert conn.notices == []
+    assert _copy_file(conn, table, shared_path, b"3\nx\n4\n", options) == 2
+    assert conn.notices == ["1 row was skipped due to data type incompatibility"]
+    assert conn.execute(f'SELECT sum(a), count(*) FROM public."{table}"').fetchall() == [(10, 4)]
+
+
+def test_file_copy_validates_utf8_before_unescaping(conn, table, shared_path):
+    _create(conn, table, "a INT, b VARCHAR")
+    options = "FORMAT text, RENDERING duckdb"
+    for data in (b"1\t\xc3\\\xa9\n", b"1\xc3\\\xa9\tx\n"):
+        with pytest.raises(psycopg.errors.CharacterNotInRepertoire) as info:
+            _copy_file(conn, table, shared_path, data, options)
+        assert info.value.sqlstate == "22021"
+        assert info.value.diag.message_primary == 'invalid byte sequence for encoding "UTF8": 0xc3 0x5c'
+    assert _copy_file(conn, table, shared_path, b"2\t\\xc3\\xa9\n", options) == 1
+    assert conn.execute(f'SELECT b FROM public."{table}"').fetchall() == [("é",)]
+
+
 def _good_rows(count: int, start: int = 0) -> bytes:
     return b"".join(b'%d,"q, %d"\n' % (i, i) for i in range(start, start + count))
 
@@ -529,8 +599,10 @@ def test_read_binary_index_lookup_names_the_byte_offset(
             cur.execute(f'CREATE INDEX "{table}_idx" ON public."{table}" '
                         f'USING inverted (id, body "{table}_en")')
             start = offset + at
+            written = path.stat()
             path.write_bytes(data[:start] + corrupt +
                              data[start + len(corrupt):])
+            os.utime(path, ns=(written.st_atime_ns, written.st_mtime_ns))
             with pytest.raises(psycopg.Error) as scan:
                 cur.execute(f'SELECT max(body) FROM public."{table}"')
             assert scan.value.diag.message_primary == message

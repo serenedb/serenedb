@@ -17,8 +17,6 @@ foreach table_type TABLE VIEW
 statement ok
 CREATE ${table_type} integers AS SELECT i, [i, i + 1, i + 2] AS k, {'i': i} AS l FROM range(1000000) tbl(i);
 
-# SereneDB's tables don't keep the insertion order yet (https://github.com/serenedb/serenedb/issues/2105)
-skipif table_type=TABLE
 query rowsort
 SELECT k, l FROM integers LIMIT 5
 ----
@@ -29,7 +27,6 @@ k	l
 {3,4,5}	(3)
 {4,5,6}	(4)
 
-skipif table_type=TABLE
 query rowsort
 SELECT k, l FROM integers WHERE i>197832 OR i=334 LIMIT 5
 ----
@@ -40,7 +37,6 @@ k	l
 {197836,197837,197838}	(197836)
 {334,335,336}	(334)
 
-skipif table_type=TABLE
 query rowsort
 SELECT k, l FROM integers WHERE i>197832 LIMIT 5
 ----
@@ -51,7 +47,6 @@ k	l
 {197836,197837,197838}	(197836)
 {197837,197838,197839}	(197837)
 
-skipif table_type=TABLE
 query rowsort
 SELECT k, l FROM integers WHERE i>497832 LIMIT 5
 ----
@@ -63,7 +58,6 @@ k	l
 {497837,497838,497839}	(497837)
 
 # large offset
-skipif table_type=TABLE
 query rowsort
 SELECT k, l FROM integers WHERE i>497832 LIMIT 5 OFFSET 100000;
 ----
@@ -89,7 +83,6 @@ k	l
 {477979,477980,477981}	(477979)
 {94824,94825,94826}	(94824)
 
-skipif table_type=TABLE
 query rowsort
 (SELECT k, l FROM integers WHERE i>197832 LIMIT 5) UNION ALL (SELECT k, l FROM integers WHERE i>497832 LIMIT 5)
 ----

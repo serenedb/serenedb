@@ -1,0 +1,71 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include "server/planner/column_binding.hpp"
+#include "server/planner/expression/expression.hpp"
+
+namespace duckdb {
+
+//! A BoundColumnRef expression represents a ColumnRef expression that was bound
+//! to an actual table and column index. It is not yet executable, however. The
+//! ColumnBindingResolver transforms the BoundColumnRefExpressions into
+//! BoundReferenceExpressions, which refer to indexes into the physical chunks
+//! that pass through the executor.
+class BoundColumnRefExpression : public Expression {
+ public:
+  static constexpr const ExpressionClass TYPE =
+    ExpressionClass::BOUND_COLUMN_REF;
+
+ public:
+  BoundColumnRefExpression(LogicalType type, ColumnBinding binding,
+                           idx_t depth = 0);
+  BoundColumnRefExpression(Identifier alias, LogicalType type,
+                           ColumnBinding binding, idx_t depth = 0);
+
+ public:
+  bool IsScalar() const override { return false; }
+
+  const ColumnBinding& Binding() const { return binding; }
+  ColumnBinding& BindingMutable() { return binding; }
+  idx_t Depth() const { return depth; }
+  idx_t& DepthMutable() { return depth; }
+
+  std::string ToString() const override;
+
+  bool Equals(const BaseExpression& other) const override;
+  void HashNode(absl::Hasher& hasher) const override;
+  std::unique_ptr<Expression> Copy() const override;
+
+  void Serialize(Serializer& serializer) const override;
+  static std::unique_ptr<Expression> Deserialize(Deserializer& deserializer);
+
+ private:
+  //! Column index set by the binder, used to generate the final
+  //! BoundReferenceExpression
+  ColumnBinding binding;
+  //! The subquery depth (i.e. depth 0 = current query, depth 1 = parent query,
+  //! depth 2 = parent of parent, etc...). This is only non-zero for correlated
+  //! expressions inside subqueries.
+  idx_t depth;
+};
+
+void AppendColumnRefs(std::vector<std::unique_ptr<Expression>>& to,
+                      TableIndex index, std::span<const LogicalType> types);
+void AppendColumnRefs(std::vector<std::unique_ptr<Expression>>& to,
+                      TableIndex index,
+                      std::span<const std::unique_ptr<Expression>> sources);
+void AppendColumnRefs(std::vector<std::unique_ptr<Expression>>& to,
+                      std::span<const ColumnBinding> bindings,
+                      std::span<const LogicalType> types);
+
+}  // namespace duckdb

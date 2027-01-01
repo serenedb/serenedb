@@ -1,0 +1,1204 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/algorithm/container.h>
+#include <absl/base/optimization.h>
+#include <absl/random/internal/pcg_engine.h>
+
+#include <algorithm>
+#include <atomic>
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <mutex>
+#include <new>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "iresearch/formats/index_meta.hpp"
+#include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/distance/score_by_levels.hpp"
+#include "iresearch/utils/hash/probe.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
+#include "iresearch/utils/memory/huge_page_allocator.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/utils/sort/select.hpp"
+#include "iresearch/utils/sort/top_k.hpp"
+
+namespace irs {
+
+inline constexpr uint32_t kHnswInvalidNode =
+  std::numeric_limits<uint32_t>::max();
+inline constexpr uint32_t kHnswDefaultM = 32;
+inline constexpr uint32_t kHnswDefaultEfConstruction = 200;
+inline constexpr uint32_t kHnswMaxM = 512;
+inline constexpr uint32_t kHnswMaxEfConstruction = 3200;
+inline constexpr uint32_t kHnswDefaultEfSearch = 64;
+inline constexpr uint32_t kHnswSerialWarmup = 256;
+inline constexpr size_t kHnswMinRowsPerWorker = 1024;
+inline constexpr size_t kHnswInsertGranule = 256;
+inline constexpr uint64_t kHnswTrainSample = 262144;
+inline constexpr uint32_t kHnswMaxLevel = std::numeric_limits<uint8_t>::max();
+inline constexpr size_t kHnswLinksPerLine = 64 / sizeof(uint32_t);
+inline constexpr uint64_t kHnswBuildSeed = 0x9E3779B97F4A7C15ULL;
+
+inline constexpr size_t kHnswVisitedSlots = 1024;
+
+inline size_t HnswWalkVisits(uint32_t ef, uint32_t m0) noexcept {
+  return size_t{ef} * m0;
+}
+
+enum class HnswWalks : uint8_t {
+  One,
+  Many,
+};
+
+class HnswVisited {
+ public:
+  void Reset(size_t n, size_t visits, HnswWalks walks) {
+    _n = n;
+    Clear();
+    const auto bitset = Words() * sizeof(uint64_t);
+    const auto slots = std::bit_ceil(std::max(kHnswVisitedSlots, 2 * visits));
+    _table = slots * sizeof(uint32_t) < bitset &&
+             (walks == HnswWalks::One ||
+              visits * std::hardware_constructive_interference_size < bitset);
+    _dense = !_table;
+    if (_dense) {
+      if (_words.size() < Words()) {
+        _words.assign(Words(), 0);
+      }
+    } else if (_slots.size() < slots) {
+      _slots.assign(slots, 0);
+      _shift = ScatterShift(slots);
+    }
+  }
+
+  void Next() noexcept {
+    Clear();
+    _dense = !_table;
+  }
+
+  bool TestAndSet(uint32_t id) {
+    SDB_ASSERT(id < _n);
+    if (_dense) {
+      return SetWord(id);
+    }
+    const auto slot = SlotOf(id);
+    if (_slots[slot] != 0) {
+      return true;
+    }
+    _slots[slot] = id + 1;
+    _used.push_back(static_cast<uint32_t>(slot));
+    if (_used.size() * 2 > _slots.size()) {
+      Grow();
+    }
+    return false;
+  }
+
+  bool Test(uint32_t id) const noexcept {
+    SDB_ASSERT(id < _n);
+    if (_dense) {
+      return ((_words[id / 64] >> (id % 64)) & 1) != 0;
+    }
+    return !_used.empty() && _slots[SlotOf(id)] != 0;
+  }
+
+  void Set(uint32_t id) { TestAndSet(id); }
+
+ private:
+  size_t Words() const noexcept { return (_n + 63) / 64; }
+
+  void Clear() noexcept {
+    for (const auto w : _dirty) {
+      _words[w] = 0;
+    }
+    _dirty.clear();
+    for (const auto i : _used) {
+      _slots[i] = 0;
+    }
+    _used.clear();
+  }
+
+  bool SetWord(uint32_t id) {
+    auto& word = _words[id / 64];
+    const auto bit = uint64_t{1} << (id % 64);
+    if ((word & bit) != 0) {
+      return true;
+    }
+    if (word == 0) {
+      _dirty.push_back(id / 64);
+    }
+    word |= bit;
+    return false;
+  }
+
+  void Grow() {
+    const auto size = _slots.size() * 2;
+    if (size * sizeof(uint32_t) >= Words() * sizeof(uint64_t)) {
+      if (_words.size() < Words()) {
+        _words.assign(Words(), 0);
+      }
+      for (const auto i : _used) {
+        SetWord(_slots[i] - 1);
+        _slots[i] = 0;
+      }
+      _used.clear();
+      _dense = true;
+      return;
+    }
+    const auto old_slots = std::exchange(_slots, std::vector<uint32_t>(size));
+    _shift = ScatterShift(size);
+    for (auto& used : _used) {
+      const auto key = old_slots[used];
+      const auto slot = SlotOf(key - 1);
+      _slots[slot] = key;
+      used = static_cast<uint32_t>(slot);
+    }
+  }
+
+  IRS_FORCE_INLINE size_t SlotOf(uint32_t id) const noexcept {
+    return ProbeSlots(_slots.size(), ScatteredSlot(id, _shift), [&](size_t at) {
+      return _slots[at] == id + 1 || _slots[at] == 0;
+    });
+  }
+
+  std::vector<uint64_t> _words;
+  std::vector<uint32_t> _dirty;
+  std::vector<uint32_t> _slots;
+  std::vector<uint32_t> _used;
+  size_t _n = 0;
+  int _shift = 0;
+  bool _table = false;
+  bool _dense = true;
+};
+
+struct HnswCandidate {
+  score_t score;
+  uint32_t node;
+};
+
+struct HnswNearestOrder {
+  bool operator()(const HnswCandidate& l,
+                  const HnswCandidate& r) const noexcept {
+    return l.score > r.score;
+  }
+};
+
+struct HnswFrontierOrder {
+  bool operator()(const HnswCandidate& l,
+                  const HnswCandidate& r) const noexcept {
+    return l.score < r.score;
+  }
+};
+
+struct HnswSearchScratch {
+  HnswVisited visited;
+  HnswVisited visited_hop2;
+  std::vector<HnswCandidate> nearest;
+  std::vector<HnswCandidate> frontier;
+  std::vector<uint32_t> batch;
+  std::vector<uint32_t> hop;
+  std::vector<uint32_t> bridges;
+  std::vector<uint32_t> hop2;
+  std::vector<score_t> scores;
+  uint64_t scored = 0;
+  double admit_share = 1.0;
+  uint64_t admitted = 0;
+  bool two_hop = false;
+};
+
+struct HnswAcceptAll {
+  static constexpr bool kAll = true;
+  bool operator()(uint32_t) const noexcept { return true; }
+};
+
+enum class HnswWalk : uint8_t {
+  Through,
+  Prune,
+  TwoHop,
+  Bridge,
+  Adaptive,
+};
+
+inline constexpr uint64_t kHnswAdaptiveProbe = 32;
+inline constexpr uint64_t kHnswAdaptiveScarcity = 2;
+
+inline bool HnswScarce(uint64_t admitted, uint64_t seen,
+                       double admit_share) noexcept {
+  return static_cast<double>(admitted * kHnswAdaptiveScarcity) <
+         static_cast<double>(seen) * admit_share;
+}
+
+template<HnswWalk Walk>
+inline constexpr bool kHnswHops =
+  Walk == HnswWalk::TwoHop || Walk == HnswWalk::Adaptive;
+
+inline constexpr uint64_t kHnswNoBudget = std::numeric_limits<uint64_t>::max();
+
+class HnswGraph {
+ public:
+  HnswGraph() = default;
+
+  size_t Size() const noexcept { return _levels.size(); }
+  uint32_t M() const noexcept { return _m; }
+  uint32_t M0() const noexcept { return _m0; }
+  uint32_t EntryPoint() const noexcept { return _entry; }
+  bool Empty() const noexcept { return EntryPoint() == kHnswInvalidNode; }
+
+  uint32_t LevelOf(uint32_t node) const noexcept { return _levels[node]; }
+
+  std::span<const uint8_t> Levels() const noexcept { return _levels; }
+
+  std::span<const uint32_t> Neighbors(uint32_t node,
+                                      uint32_t level) const noexcept {
+    if (level == 0) {
+      return {_base.data() + size_t{node} * _m0, _m0};
+    }
+    return {_upper.data() + Upper(node, level), _m};
+  }
+
+  void Serialize(duckdb::WriteStream& out) const;
+  HnswGraphFrames SerializePacked(duckdb::WriteStream& out,
+                                  Parallel parallel) const;
+  static HnswGraph Deserialize(duckdb::InputFileReader& in);
+  static HnswGraph DeserializePacked(duckdb::InputFileReader& in,
+                                     const HnswGraphFrames& frames,
+                                     Parallel parallel);
+
+ private:
+  friend class HnswGraphWriter;
+
+  uint64_t ComputeOffsets();
+
+  uint64_t Upper(uint32_t node, uint32_t level) const noexcept {
+    SDB_ASSERT(level != 0);
+    SDB_ASSERT(level < _levels[node]);
+    return _offsets[node] + uint64_t{level - 1} * _m;
+  }
+
+  HugePageVector<uint8_t> _levels;
+  HugePageVector<uint64_t> _offsets;
+  HugePageVector<uint32_t> _base;
+  HugePageVector<uint32_t> _upper;
+  uint32_t _entry = kHnswInvalidNode;
+  uint32_t _max_level = 0;
+  uint32_t _m = kHnswDefaultM;
+  uint32_t _m0 = 2 * kHnswDefaultM;
+};
+
+class HnswGraphWriter {
+ public:
+  HnswGraphWriter() = default;
+
+  void Reset(size_t nodes, uint32_t m);
+
+  void AllocateLinks();
+
+  const HnswGraph& Graph() const noexcept { return _graph; }
+
+  size_t Size() const noexcept { return _graph.Size(); }
+  uint32_t M() const noexcept { return _graph.M(); }
+  uint32_t M0() const noexcept { return _graph.M0(); }
+  uint32_t EntryPoint() const noexcept { return _graph.EntryPoint(); }
+  bool Empty() const noexcept { return _graph.Empty(); }
+  uint32_t LevelOf(uint32_t node) const noexcept {
+    return _graph.LevelOf(node);
+  }
+
+  void SetLevel(uint32_t node, uint32_t level) noexcept {
+    SDB_ASSERT(level != 0);
+    SDB_ASSERT(level <= kHnswMaxLevel);
+    _graph._levels[node] = static_cast<uint8_t>(level);
+    _graph._max_level = std::max(_graph._max_level, level);
+  }
+
+  uint32_t Processed(uint32_t node, uint32_t level) const noexcept {
+    if (_processed.empty()) {
+      return 0;
+    }
+    return _processed[_proc_offsets[node] + level];
+  }
+
+  void SetProcessed(uint32_t node, uint32_t level, uint32_t n) noexcept {
+    if (_processed.empty()) {
+      return;
+    }
+    _processed[_proc_offsets[node] + level] = static_cast<uint8_t>(n);
+  }
+
+  void SetEntryPoint(uint32_t node) noexcept { _graph._entry = node; }
+
+  std::span<uint32_t> Neighbors(uint32_t node, uint32_t level) noexcept {
+    if (level == 0) {
+      return {_graph._base.data() + size_t{node} * _graph._m0, _graph._m0};
+    }
+    return {_graph._upper.data() + _graph.Upper(node, level), _graph._m};
+  }
+
+  std::span<const uint32_t> Neighbors(uint32_t node,
+                                      uint32_t level) const noexcept {
+    return _graph.Neighbors(node, level);
+  }
+
+  void Serialize(duckdb::WriteStream& out) const { _graph.Serialize(out); }
+  HnswGraphFrames SerializePacked(duckdb::WriteStream& out,
+                                  Parallel parallel) const {
+    return _graph.SerializePacked(out, parallel);
+  }
+
+ private:
+  HnswGraph _graph;
+  std::vector<uint32_t> _proc_offsets;
+  std::vector<uint8_t> _processed;
+};
+
+uint32_t HnswRandomLevel(absl::random_internal::pcg32_oneseq_engine& rng,
+                         uint32_t m) noexcept;
+
+template<VectorMetric M>
+void HnswComputeDistances(const float* q, const float* base, uint32_t d,
+                          std::span<const uint32_t> ids,
+                          score_t* out) noexcept {
+  constexpr auto kKernel = EffectiveQuantMetric(M);
+  constexpr float kSign = kKernel == VectorMetric::L2Sqr ? -1.f : 1.f;
+  const auto row = [base, d](uint32_t id) noexcept {
+    return base + static_cast<size_t>(id) * d;
+  };
+
+  size_t i = 0;
+  if constexpr (M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct) {
+    for (; i + 4 <= ids.size(); i += 4) {
+      const float* rows[4] = {row(ids[i]), row(ids[i + 1]), row(ids[i + 2]),
+                              row(ids[i + 3])};
+      const auto dist = kKernel == VectorMetric::L2Sqr
+                          ? L2Sqr4(q, rows, d)
+                          : InnerProduct4(q, rows, d);
+      simd::Store(out + i, kSign * dist);
+    }
+  }
+
+  for (; i < ids.size(); ++i) {
+    if constexpr (kKernel == VectorMetric::L2Sqr) {
+      out[i] = kSign * L2Sqr(q, row(ids[i]), d);
+    } else if constexpr (kKernel == VectorMetric::InnerProduct) {
+      out[i] = InnerProduct(q, row(ids[i]), d);
+    } else {
+      out[i] = ComputeDistance<kKernel>(q, row(ids[i]), d);
+    }
+  }
+}
+
+inline constexpr score_t kHnswNoThreshold =
+  std::numeric_limits<score_t>::lowest();
+
+inline constexpr uint32_t kHnswPanoramaLevel = 64;
+inline constexpr uint32_t kHnswPanoramaMinDim = 4 * kHnswPanoramaLevel;
+inline constexpr uint32_t kHnswPanoramaMaxDim = 64 * kHnswPanoramaLevel;
+inline constexpr float kHnswPanoramaSlack = 1e-4f;
+inline constexpr float kHnswPanoramaMargin = 1e-5f;
+
+inline constexpr uint32_t kHnswCodeLevel = 2 * kHnswPanoramaLevel;
+
+inline uint32_t HnswPanoramaLevels(uint32_t d) noexcept {
+  return (d + kHnswPanoramaLevel - 1) / kHnswPanoramaLevel;
+}
+
+inline uint32_t HnswCodeTails(uint32_t d) noexcept {
+  return (d + kHnswCodeLevel - 1) / kHnswCodeLevel - 1;
+}
+
+inline score_t HnswPanoramaBar(score_t threshold) noexcept {
+  return threshold - kHnswPanoramaMargin * (1.f + std::abs(threshold));
+}
+
+void HnswPanoramaTails(const float* q, uint32_t d, float* tails) noexcept;
+
+template<VectorMetric Kernel, bool Wide>
+struct HnswPanoramaRows {
+  using Head = float;
+  static constexpr size_t kAhead = 4;
+
+  const float* base;
+  const uint32_t* ids;
+  const float* q;
+  const float* tails;
+  const float* norms;
+  uint32_t d;
+
+  const float* Row(size_t i) const noexcept {
+    return base + static_cast<size_t>(ids[i]) * d;
+  }
+
+  void FetchNorms(size_t i) const noexcept {
+    __builtin_prefetch(norms + ids[i], 0, 3);
+  }
+
+  IRS_FORCE_INLINE float Add(float& sum, const float* x,
+                             const ScoreLevel& level) const noexcept {
+    const float* a = q + level.begin;
+    const float* b = x + level.begin;
+    if constexpr (Kernel == VectorMetric::L2Sqr) {
+      sum += Wide ? vector_kernels::L2SqrWide(a, b, level.width)
+                  : vector_kernels::L2SqrOf(a, b, level.width);
+    } else {
+      sum += Wide ? vector_kernels::InnerProductWide(a, b, level.width)
+                  : vector_kernels::InnerProductOf(a, b, level.width);
+    }
+    return sum;
+  }
+
+  static score_t Score(float sum) noexcept {
+    if constexpr (Kernel == VectorMetric::L2Sqr) {
+      return -sum;
+    } else {
+      return sum;
+    }
+  }
+
+  IRS_FORCE_INLINE score_t Bound(size_t i, const float* x,
+                                 const ScoreLevel& level, float sum,
+                                 float& head) const noexcept {
+    head += Wide ? vector_kernels::NormL2SqrWide(x + level.begin, level.width)
+                 : vector_kernels::NormL2SqrOf(x + level.begin, level.width);
+    const float x_norm2 = norms[ids[i]];
+    const float slack = kHnswPanoramaSlack * x_norm2;
+    const float rest = x_norm2 - head;
+    const float qt = tails[level.index + 1];
+    if constexpr (Kernel == VectorMetric::L2Sqr) {
+      const float lo = std::sqrt(std::max(0.f, rest - slack));
+      const float hi = std::sqrt(std::max(0.f, rest + slack));
+      const float gap = qt < lo ? lo - qt : (qt > hi ? qt - hi : 0.f);
+      return -(sum + gap * gap);
+    } else {
+      return sum + qt * std::sqrt(std::max(0.f, rest + slack));
+    }
+  }
+};
+
+template<VectorMetric M>
+struct HnswPanoramaDist {
+  static constexpr auto kKernel = EffectiveQuantMetric(M);
+
+  const float* base;
+  uint32_t d;
+  const float* q;
+  const float* tails;
+  const float* norms;
+
+  const float* Row(uint32_t id) const noexcept {
+    return base + static_cast<size_t>(id) * d;
+  }
+
+  void Batch(std::span<const uint32_t> ids, score_t* out,
+             score_t threshold = kHnswNoThreshold) const noexcept {
+    if (threshold == kHnswNoThreshold) {
+      HnswComputeDistances<M>(q, base, d, ids, out);
+      return;
+    }
+    const score_t bar = HnswPanoramaBar(threshold);
+    for (size_t first = 0; first < ids.size(); first += kLevelRows) {
+      Bounded(ids.subspan(first, std::min(kLevelRows, ids.size() - first)), bar,
+              out + first);
+    }
+  }
+
+  score_t One(uint32_t id) const noexcept {
+    score_t s{};
+    Batch({&id, 1}, &s);
+    return s;
+  }
+
+  void Prefetch(uint32_t id) const noexcept {
+    __builtin_prefetch(Row(id), 0, 3);
+    __builtin_prefetch(norms + id, 0, 3);
+  }
+
+  void Bounded(std::span<const uint32_t> ids, score_t bar,
+               score_t* out) const noexcept {
+    Resolve(vector_kernels::HasWide(), [&]<bool Wide> IRS_FORCE_INLINE {
+      const HnswPanoramaRows<kKernel, Wide> rows{.base = base,
+                                                 .ids = ids.data(),
+                                                 .q = q,
+                                                 .tails = tails,
+                                                 .norms = norms,
+                                                 .d = d};
+      ScoreByLevels<float>(rows, ids.size(), kHnswPanoramaLevel, bar, out);
+    });
+  }
+};
+
+inline uint32_t HnswLoadLink(const uint32_t& slot) noexcept {
+  return std::atomic_ref<uint32_t>{const_cast<uint32_t&>(slot)}.load(
+    std::memory_order_acquire);
+}
+
+inline void HnswStoreLink(uint32_t& slot, uint32_t id) noexcept {
+  std::atomic_ref<uint32_t>{slot}.store(id, std::memory_order_release);
+}
+
+template<typename Fn>
+IRS_FORCE_INLINE void HnswForEachUnvisited(std::span<const uint32_t> links,
+                                           HnswVisited& visited, Fn&& fn) {
+  for (const auto& link : links) {
+    const auto id = HnswLoadLink(link);
+    if (id == kHnswInvalidNode) {
+      break;
+    }
+    if (!visited.TestAndSet(id)) {
+      fn(id);
+    }
+  }
+}
+
+template<typename Dist>
+IRS_FORCE_INLINE void HnswBatchUnvisited(std::span<const uint32_t> links,
+                                         Dist& dist, HnswSearchScratch& s) {
+  HnswForEachUnvisited(links, s.visited, [&](uint32_t id) {
+    s.batch.push_back(id);
+    dist.Prefetch(id);
+  });
+}
+
+inline IRS_FORCE_INLINE void HnswKeepNearest(
+  std::vector<HnswCandidate>& nearest, HnswCandidate cand, uint32_t ef) {
+  constexpr HnswNearestOrder kNearer;
+  if (nearest.size() < ef) {
+    nearest.push_back(cand);
+    absl::c_push_heap(nearest, kNearer);
+  } else if (kNearer(cand, nearest.front())) {
+    ordering::ReplaceWorst<ordering::AmongEqual::Last>(std::span{nearest}, cand,
+                                                       kNearer);
+  }
+}
+
+inline void HnswResetSearch(HnswSearchScratch& s) noexcept {
+  s.nearest.clear();
+  s.frontier.clear();
+  s.scored = 0;
+  s.admitted = 0;
+  s.two_hop = false;
+}
+
+template<HnswWalk Walk, typename Dist, typename Accept>
+void HnswCollectAsked(const HnswGraph& graph, Dist& dist, uint32_t level,
+                      std::span<const uint32_t> neighbors, HnswSearchScratch& s,
+                      const Accept& accept) {
+  auto& hop = s.hop;
+  hop.clear();
+  HnswForEachUnvisited(neighbors, s.visited,
+                       [&](uint32_t id) { hop.push_back(id); });
+  accept.Prepare(std::span<const uint32_t>{hop});
+  auto& bridges = s.bridges;
+  bridges.clear();
+  for (const auto id : hop) {
+    if (accept(id)) {
+      s.batch.push_back(id);
+      dist.Prefetch(id);
+    } else if constexpr (kHnswHops<Walk>) {
+      bridges.push_back(id);
+    }
+  }
+  if constexpr (kHnswHops<Walk>) {
+    auto& hop2 = s.hop2;
+    hop2.clear();
+    for (const auto id : bridges) {
+      for (const auto& link : graph.Neighbors(id, level)) {
+        const auto w = HnswLoadLink(link);
+        if (w == kHnswInvalidNode) {
+          break;
+        }
+        if (!s.visited.Test(w) && !s.visited_hop2.TestAndSet(w)) {
+          hop2.push_back(w);
+        }
+      }
+    }
+    accept.Prepare(std::span<const uint32_t>{hop2});
+    for (const auto w : hop2) {
+      if (accept(w)) {
+        s.visited.Set(w);
+        s.batch.push_back(w);
+        dist.Prefetch(w);
+      }
+    }
+  }
+}
+
+template<HnswWalk Walk = HnswWalk::Through, typename Dist, typename Accept>
+bool HnswExpandLevel(const HnswGraph& graph, Dist& dist, uint32_t level,
+                     uint32_t ef, HnswSearchScratch& s, const Accept& accept,
+                     uint64_t budget = kHnswNoBudget) {
+  auto& nearest = s.nearest;
+  auto& frontier = s.frontier;
+
+  while (!frontier.empty()) {
+    absl::c_pop_heap(frontier, HnswFrontierOrder{});
+    const auto cur = frontier.back();
+    frontier.pop_back();
+
+    if (nearest.size() >= ef && cur.score < nearest.front().score) {
+      break;
+    }
+    if (!frontier.empty()) {
+      const auto* next = graph.Neighbors(frontier.front().node, level).data();
+      __builtin_prefetch(next, 0, 3);
+      __builtin_prefetch(next + kHnswLinksPerLine, 0, 3);
+    }
+
+    s.batch.clear();
+    const auto neighbors = graph.Neighbors(cur.node, level);
+    const bool through = Walk == HnswWalk::Through ||
+                         (Walk == HnswWalk::Adaptive && !s.two_hop) ||
+                         (Walk == HnswWalk::Bridge && accept(cur.node));
+    if (through) {
+      HnswBatchUnvisited(neighbors, dist, s);
+    } else if constexpr (Walk != HnswWalk::Through && requires {
+                           accept.Prepare(std::span<const uint32_t>{});
+                         }) {
+      HnswCollectAsked<Walk>(graph, dist, level, neighbors, s, accept);
+    } else {
+      HnswForEachUnvisited(neighbors, s.visited, [&](uint32_t id) {
+        if (accept(id)) {
+          s.batch.push_back(id);
+          dist.Prefetch(id);
+          return;
+        }
+        if constexpr (kHnswHops<Walk>) {
+          const auto limit = s.batch.size() + neighbors.size();
+          const auto hop = graph.Neighbors(id, level);
+          for (size_t j = 0; j < hop.size() && s.batch.size() < limit; ++j) {
+            const auto w = HnswLoadLink(hop[j]);
+            if (w == kHnswInvalidNode) {
+              break;
+            }
+            if (s.visited.Test(w) || s.visited_hop2.TestAndSet(w)) {
+              continue;
+            }
+            if (accept(w)) {
+              s.visited.Set(w);
+              s.batch.push_back(w);
+              dist.Prefetch(w);
+            }
+          }
+        }
+      });
+    }
+    if (s.batch.empty()) {
+      continue;
+    }
+
+    s.scores.resize(s.batch.size());
+    dist.Batch(s.batch, s.scores.data(),
+               nearest.size() >= ef ? nearest.front().score : kHnswNoThreshold);
+    s.scored += s.batch.size();
+
+    if constexpr (requires { accept.Prepare(std::span<const uint32_t>{}); }) {
+      accept.Prepare(std::span<const uint32_t>{s.batch});
+    }
+    if constexpr (Walk == HnswWalk::Adaptive) {
+      if (!s.two_hop) {
+        for (const auto id : s.batch) {
+          s.admitted += accept(id) ? 1 : 0;
+        }
+        s.two_hop = s.scored >= kHnswAdaptiveProbe &&
+                    HnswScarce(s.admitted, s.scored, s.admit_share);
+      }
+    }
+
+    for (size_t i = 0; i < s.batch.size(); ++i) {
+      const HnswCandidate cand{s.scores[i], s.batch[i]};
+      if (nearest.size() >= ef && cand.score <= nearest.front().score) {
+        continue;
+      }
+      if ((Walk != HnswWalk::Through && Walk != HnswWalk::Bridge &&
+           Walk != HnswWalk::Adaptive) ||
+          accept(cand.node)) {
+        HnswKeepNearest(nearest, cand, ef);
+      }
+      __builtin_prefetch(graph.Neighbors(cand.node, level).data(), 0, 1);
+      frontier.push_back(cand);
+      absl::c_push_heap(frontier, HnswFrontierOrder{});
+    }
+    if (s.scored > budget) {
+      return false;
+    }
+    if constexpr (requires { accept.Stalled(); }) {
+      if (accept.Stalled()) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+template<typename Dist>
+void HnswSearchLevel(const HnswGraph& graph, Dist& dist, uint32_t level,
+                     uint32_t ef, HnswSearchScratch& s) {
+  auto& nearest = s.nearest;
+  auto& frontier = s.frontier;
+  frontier.assign(nearest.begin(), nearest.end());
+  absl::c_make_heap(frontier, HnswFrontierOrder{});
+  absl::c_make_heap(nearest, HnswNearestOrder{});
+  HnswExpandLevel(graph, dist, level, ef, s, HnswAcceptAll{});
+}
+
+template<typename Dist>
+HnswCandidate HnswGreedyDescent(const HnswGraph& graph, Dist& dist,
+                                HnswCandidate cur, uint32_t from_level,
+                                uint32_t to_level, HnswSearchScratch& s) {
+  for (uint32_t level = from_level; level > to_level; --level) {
+    for (bool improved = true; improved;) {
+      improved = false;
+      s.batch.clear();
+      HnswBatchUnvisited(graph.Neighbors(cur.node, level), dist, s);
+      if (s.batch.empty()) {
+        break;
+      }
+      s.scores.resize(s.batch.size());
+      dist.Batch(s.batch, s.scores.data(), cur.score);
+      for (size_t i = 0; i < s.batch.size(); ++i) {
+        if (s.scores[i] > cur.score) {
+          cur = {s.scores[i], s.batch[i]};
+          improved = true;
+        }
+      }
+    }
+  }
+  return cur;
+}
+
+template<typename Dist>
+HnswCandidate HnswDescendToBase(const HnswGraph& graph, Dist& dist, uint32_t ef,
+                                HnswSearchScratch& s) {
+  const uint32_t entry = graph.EntryPoint();
+  const uint32_t entry_top = graph.LevelOf(entry) - 1;
+  s.visited.Reset(graph.Size(), HnswWalkVisits(ef, graph.M0()), HnswWalks::One);
+  HnswCandidate cur{dist.One(entry), entry};
+  if (entry_top > 0) {
+    cur = HnswGreedyDescent(graph, dist, cur, entry_top, 0, s);
+  }
+  s.visited.Next();
+  s.visited.TestAndSet(cur.node);
+  return cur;
+}
+
+struct HnswPendingLink {
+  uint32_t peer;
+  uint32_t level;
+};
+
+struct HnswReverseItem {
+  score_t score;
+  uint32_t node;
+  bool processed;
+};
+
+struct HnswBuildScratch {
+  HnswSearchScratch search;
+  std::vector<uint32_t> selected;
+  std::vector<HnswCandidate> peer_candidates;
+  std::vector<uint32_t> link_ids;
+  std::vector<score_t> peer_scores;
+  std::vector<score_t> node_scores;
+  std::vector<HnswPendingLink> pending;
+  std::vector<uint8_t> select_blocked;
+  std::vector<uint32_t> select_ids;
+  std::vector<score_t> select_scores;
+  std::vector<HnswReverseItem> rev_items;
+  std::vector<uint32_t> rev_kept;
+  std::vector<score_t> rev_kept_scores;
+  std::vector<uint8_t> rev_kept_processed;
+};
+
+inline bool HnswRedundant(score_t to_selected, score_t candidate,
+                          score_t selected) noexcept {
+  return candidate == selected ? to_selected >= candidate
+                               : to_selected > candidate;
+}
+
+template<typename Dist>
+void HnswSelectNeighbors(Dist& dist, std::span<const HnswCandidate> sorted,
+                         uint32_t limit, HnswBuildScratch& s) {
+  auto& out = s.selected;
+  out.clear();
+  SDB_ASSERT(!sorted.empty() && limit != 0);
+  if (dist.CheapPair()) {
+    auto& out_scores = s.select_scores;
+    out_scores.clear();
+    for (const auto& cand : sorted) {
+      bool keep = true;
+      for (size_t w = 0; w < out.size(); ++w) {
+        if (HnswRedundant(dist.Pair(cand.node, out[w]), cand.score,
+                          out_scores[w])) {
+          keep = false;
+          break;
+        }
+      }
+      if (!keep) {
+        continue;
+      }
+      out.push_back(cand.node);
+      out_scores.push_back(cand.score);
+      if (out.size() >= limit) {
+        break;
+      }
+    }
+    return;
+  }
+  auto& blocked = s.select_blocked;
+  blocked.assign(sorted.size(), 0);
+  auto& rest = s.select_ids;
+  auto& scores = s.node_scores;
+  for (size_t i = 0; i < sorted.size(); ++i) {
+    if (blocked[i] != 0) {
+      continue;
+    }
+    out.push_back(sorted[i].node);
+    if (out.size() >= limit || i + 1 == sorted.size()) {
+      break;
+    }
+    rest.clear();
+    for (size_t j = i + 1; j < sorted.size(); ++j) {
+      if (blocked[j] == 0) {
+        rest.push_back(sorted[j].node);
+      }
+    }
+    if (rest.empty()) {
+      break;
+    }
+    scores.resize(rest.size());
+    dist.PairBatch(sorted[i].node, rest, scores.data());
+    size_t k = 0;
+    for (size_t j = i + 1; j < sorted.size(); ++j) {
+      if (blocked[j] != 0) {
+        continue;
+      }
+      if (HnswRedundant(scores[k], sorted[j].score, sorted[i].score)) {
+        blocked[j] = 1;
+      }
+      ++k;
+    }
+  }
+}
+
+struct HnswNoSync {
+  struct Guard {};
+  static Guard Lock(uint32_t /*node*/) noexcept { return {}; }
+};
+
+class HnswStripeSync {
+ public:
+  explicit HnswStripeSync(size_t stripes)
+    : _stripes(std::bit_ceil(std::clamp<size_t>(4 * stripes, 256, 4096))),
+      _shift{ScatterShift(_stripes.size())} {}
+
+  using Guard = std::unique_lock<absl::Mutex>;
+
+  Guard Lock(uint32_t node) noexcept {
+    return Guard{_stripes[ScatteredSlot(node, _shift)].lock};
+  }
+
+ private:
+  struct ABSL_CACHELINE_ALIGNED Stripe {
+    absl::Mutex lock;
+  };
+
+  std::vector<Stripe> _stripes;
+  int _shift;
+};
+
+template<typename Dist, typename Sync = HnswNoSync>
+void HnswLinkReverse(HnswGraphWriter& graph, Dist& dist, uint32_t peer,
+                     uint32_t node, uint32_t level, HnswBuildScratch& s,
+                     Sync&& sync = {}) {
+  [[maybe_unused]] auto guard = sync.Lock(peer);
+  auto links = graph.Neighbors(peer, level);
+  auto& ids = s.link_ids;
+  ids.clear();
+  for (const auto id : links) {
+    if (id == kHnswInvalidNode) {
+      break;
+    }
+    if (id == node) {
+      return;
+    }
+    ids.push_back(id);
+  }
+
+  if (ids.size() < links.size()) {
+    HnswStoreLink(links[ids.size()], node);
+    return;
+  }
+
+  const uint32_t processed = graph.Processed(peer, level);
+  s.peer_scores.resize(ids.size());
+  dist.PairBatch(peer, ids, s.peer_scores.data());
+
+  auto& items = s.rev_items;
+  items.clear();
+  items.reserve(ids.size() + 1);
+  for (size_t i = 0; i < ids.size(); ++i) {
+    items.push_back(
+      {.score = s.peer_scores[i], .node = ids[i], .processed = i < processed});
+  }
+  items.push_back(
+    {.score = dist.Pair(peer, node), .node = node, .processed = false});
+  absl::c_stable_sort(items,
+                      [](const HnswReverseItem& l, const HnswReverseItem& r) {
+                        return l.score > r.score;
+                      });
+
+  auto& kept = s.rev_kept;
+  auto& kept_scores = s.rev_kept_scores;
+  auto& kept_processed = s.rev_kept_processed;
+  kept.clear();
+  kept_scores.clear();
+  kept_processed.clear();
+  for (const auto& cand : items) {
+    bool keep = true;
+    for (size_t w = 0; w < kept.size(); ++w) {
+      if (cand.processed && kept_processed[w] != 0) {
+        continue;
+      }
+      if (HnswRedundant(dist.Pair(cand.node, kept[w]), cand.score,
+                        kept_scores[w])) {
+        keep = false;
+        break;
+      }
+    }
+    if (!keep) {
+      continue;
+    }
+    kept.push_back(cand.node);
+    kept_scores.push_back(cand.score);
+    kept_processed.push_back(cand.processed ? uint8_t{1} : uint8_t{0});
+    if (kept.size() >= links.size()) {
+      break;
+    }
+  }
+
+  for (size_t i = 0; i < links.size(); ++i) {
+    HnswStoreLink(links[i], i < kept.size() ? kept[i] : kHnswInvalidNode);
+  }
+  graph.SetProcessed(peer, level, static_cast<uint32_t>(kept.size()));
+}
+
+template<typename Dist, typename Sync = HnswNoSync>
+void HnswInsert(HnswGraphWriter& graph, uint32_t node, Dist& dist,
+                uint32_t ef_construction, HnswBuildScratch& s,
+                Sync&& sync = {}) {
+  const uint32_t top = graph.LevelOf(node) - 1;
+
+  SDB_ASSERT(!graph.Empty());
+  const uint32_t entry = graph.EntryPoint();
+  const uint32_t entry_top = graph.LevelOf(entry) - 1;
+
+  HnswCandidate cur{dist.One(entry), entry};
+  if (entry_top > top) {
+    s.search.visited.Next();
+    cur = HnswGreedyDescent(graph.Graph(), dist, cur, entry_top, top, s.search);
+  }
+
+  s.pending.clear();
+  const uint32_t start = std::min(top, entry_top);
+  s.search.nearest.assign(1, cur);
+  for (uint32_t level = start + 1; level-- > 0;) {
+    s.search.visited.Next();
+    for (const auto& seed : s.search.nearest) {
+      s.search.visited.TestAndSet(seed.node);
+    }
+    HnswSearchLevel(graph.Graph(), dist, level, ef_construction, s.search);
+
+    auto& found = s.search.nearest;
+    absl::c_sort(found, [](const HnswCandidate& l, const HnswCandidate& r) {
+      return l.score > r.score;
+    });
+
+    const uint32_t width = level == 0 ? graph.M0() : graph.M();
+    HnswSelectNeighbors(dist, found, width, s);
+
+    {
+      [[maybe_unused]] auto guard = sync.Lock(node);
+      auto links = graph.Neighbors(node, level);
+      for (size_t i = 0; i < links.size(); ++i) {
+        HnswStoreLink(links[i],
+                      i < s.selected.size() ? s.selected[i] : kHnswInvalidNode);
+      }
+      graph.SetProcessed(node, level, static_cast<uint32_t>(s.selected.size()));
+    }
+    irs::containers::ReserveMore(s.pending, s.selected.size());
+    for (const auto peer : s.selected) {
+      s.pending.push_back({.peer = peer, .level = level});
+    }
+  }
+
+  for (const auto& [peer, level] : s.pending) {
+    HnswLinkReverse(graph, dist, peer, node, level, s, sync);
+  }
+}
+
+template<HnswWalk Walk = HnswWalk::Through, typename Dist,
+         typename Accept = HnswAcceptAll>
+bool HnswSearchTopK(const HnswGraph& graph, Dist& dist, uint32_t ef,
+                    HnswSearchScratch& s, const Accept& accept = {},
+                    uint64_t budget = kHnswNoBudget) {
+  HnswResetSearch(s);
+  if (graph.Empty()) {
+    return true;
+  }
+  if constexpr (kHnswHops<Walk>) {
+    s.visited_hop2.Reset(graph.Size(), HnswWalkVisits(ef, graph.M0()),
+                         HnswWalks::One);
+  }
+  const auto cur = HnswDescendToBase(graph, dist, ef, s);
+  s.frontier.assign(1, cur);
+  if (accept(cur.node)) {
+    s.nearest.assign(1, cur);
+  }
+  if constexpr (Walk == HnswWalk::Adaptive) {
+    uint64_t seen = 0;
+    uint64_t admitted = 0;
+    for (const auto& link : graph.Neighbors(cur.node, 0)) {
+      const auto id = HnswLoadLink(link);
+      if (id == kHnswInvalidNode) {
+        break;
+      }
+      ++seen;
+      admitted += accept(id) ? 1 : 0;
+    }
+    s.two_hop = HnswScarce(admitted, seen, s.admit_share);
+  }
+  return HnswExpandLevel<Walk>(graph, dist, 0, ef, s, accept, budget);
+}
+
+template<HnswWalk Walk, typename Dist, typename Accept>
+bool HnswSearchTopKFrom(const HnswGraph& graph, Dist& dist, uint32_t ef,
+                        HnswSearchScratch& s, std::span<const uint32_t> seeds,
+                        const Accept& accept, uint64_t budget) {
+  HnswResetSearch(s);
+  s.visited.Reset(graph.Size(), HnswWalkVisits(ef, graph.M0()), HnswWalks::One);
+  if constexpr (kHnswHops<Walk>) {
+    s.visited_hop2.Reset(graph.Size(), HnswWalkVisits(ef, graph.M0()),
+                         HnswWalks::One);
+  }
+  s.batch.clear();
+  for (const auto node : seeds) {
+    if (!s.visited.TestAndSet(node)) {
+      s.batch.push_back(node);
+      dist.Prefetch(node);
+    }
+  }
+  if (s.batch.empty()) {
+    return true;
+  }
+  s.scores.resize(s.batch.size());
+  dist.Batch(s.batch, s.scores.data(), kHnswNoThreshold);
+  s.scored += s.batch.size();
+  irs::containers::ReserveMore(s.frontier, s.batch.size());
+  for (size_t i = 0; i < s.batch.size(); ++i) {
+    const HnswCandidate cand{s.scores[i], s.batch[i]};
+    s.frontier.push_back(cand);
+    if (accept(cand.node)) {
+      s.nearest.push_back(cand);
+    }
+  }
+  absl::c_make_heap(s.frontier, HnswFrontierOrder{});
+  if (s.nearest.size() > ef) {
+    ordering::Select(s.nearest.data(), s.nearest.size(), ef - 1,
+                     HnswNearestOrder{});
+    s.nearest.resize(ef);
+  }
+  absl::c_make_heap(s.nearest, HnswNearestOrder{});
+  return HnswExpandLevel<Walk>(graph, dist, 0, ef, s, accept, budget);
+}
+
+template<bool Inclusive, typename Dist, typename Accept = HnswAcceptAll>
+void HnswSearchRadius(const HnswGraph& graph, Dist& dist, score_t threshold,
+                      size_t max_results, HnswSearchScratch& s,
+                      const Accept& admit = {}) {
+  const auto accept = [threshold](score_t score) {
+    if constexpr (Inclusive) {
+      return score >= threshold;
+    } else {
+      return score > threshold;
+    }
+  };
+  auto& found = s.nearest;
+  auto& frontier = s.frontier;
+  if (graph.Empty()) {
+    found.clear();
+    return;
+  }
+  found.assign(1, HnswDescendToBase(graph, dist, kHnswDefaultEfSearch, s));
+  HnswSearchLevel(graph, dist, 0, kHnswDefaultEfSearch, s);
+
+  frontier.assign(found.begin(), found.end());
+  absl::c_make_heap(frontier, HnswFrontierOrder{});
+  found.clear();
+  s.visited.Next();
+  for (const auto& seed : frontier) {
+    s.visited.Set(seed.node);
+    if (accept(seed.score) && admit(seed.node)) {
+      found.push_back(seed);
+    }
+  }
+
+  while (!frontier.empty() && found.size() < max_results) {
+    absl::c_pop_heap(frontier, HnswFrontierOrder{});
+    const auto node = frontier.back();
+    frontier.pop_back();
+    if (node.score < threshold) {
+      break;
+    }
+
+    s.batch.clear();
+    HnswBatchUnvisited(graph.Neighbors(node.node, 0), dist, s);
+    if (s.batch.empty()) {
+      continue;
+    }
+
+    s.scores.resize(s.batch.size());
+    dist.Batch(s.batch, s.scores.data(), kHnswNoThreshold);
+    for (size_t i = 0; i < s.batch.size(); ++i) {
+      if (s.scores[i] < threshold) {
+        continue;
+      }
+      const HnswCandidate cand{s.scores[i], s.batch[i]};
+      if (accept(s.scores[i]) && admit(cand.node)) {
+        found.push_back(cand);
+      }
+      frontier.push_back(cand);
+      absl::c_push_heap(frontier, HnswFrontierOrder{});
+    }
+  }
+}
+
+}  // namespace irs

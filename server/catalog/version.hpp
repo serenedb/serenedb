@@ -22,7 +22,6 @@
 
 #include <compare>
 #include <cstdint>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -30,13 +29,14 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/kind.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/operation.hpp"
-#include "catalog/role_graph.hpp"
-#include "catalog/shared_array.hpp"
-#include "catalog/shared_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/operation.hpp"
+#include "server/catalog/rights/role_graph.hpp"
+#include "server/catalog/shared_array.hpp"
+#include "server/catalog/shared_map.hpp"
 
 namespace sdb::catalog {
 
@@ -187,7 +187,9 @@ class CatalogVersion final {
   }
 
   std::shared_ptr<CatalogVersion> With(
-    std::span<const Operation> operations) const;
+    std::span<const Operation> operations) const {
+    return Changed(LastOf(operations));
+  }
   std::shared_ptr<const CatalogVersion> WithHashedNames() const;
   std::shared_ptr<const CatalogVersion> With(
     std::span<const Operation> operations, const CatalogVersion& base) const;

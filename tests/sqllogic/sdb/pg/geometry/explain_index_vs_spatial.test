@@ -10,7 +10,7 @@ hash-threshold 100
 #     above the scan instead of failing the query.
 #
 # The plans below cover both axes. A regression in
-# server/connector/geo_filter_builder.cpp shows up as a leaf moving between
+# server/optimizer/search/geo_filter_builder.cpp shows up as a leaf moving between
 # `Index Filter` and `FILTER`.
 
 statement ok

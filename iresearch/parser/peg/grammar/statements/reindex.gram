@@ -1,3 +1,0 @@
-ReindexStatement <- 'REINDEX' ReindexKind ReindexConcurrently? BaseTableName
-ReindexKind <- 'INDEX' / 'TABLE'
-ReindexConcurrently <- 'CONCURRENTLY'

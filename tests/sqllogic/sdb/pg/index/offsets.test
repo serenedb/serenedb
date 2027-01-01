@@ -1,3 +1,4 @@
+
 statement ok
 CREATE TABLE offsets_test (id INTEGER PRIMARY KEY, title VARCHAR, body VARCHAR, wordcount INTEGER);
 
@@ -899,7 +900,7 @@ statement error
 SELECT ts_offsets(name, 'body', ts_phrase('x'))
 FROM (VALUES ('standalone_dict')) t(name)
 ----
-db error: ERROR: ts_offsets(): dict must be a constant expression
+db error: ERROR: Argument #1 in function "ts_offsets" must be a constant expression
 
 
 # Unknown dict resolves to an error at bind.
@@ -1186,3 +1187,26 @@ DROP TABLE ngram_docs;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY ngram_offs;
+
+
+# Without an index, too, every term of the query counts by itself, also under an AND of two ranges or of a prefix and a similar word.
+statement ok
+CREATE TEXT SEARCH DICTIONARY offsets_words AS split_text(case := 'lower') WITH (frequency, position, offset);
+
+
+query
+SELECT ts_offsets('offsets_words', 'abc xyz', ts_gt('m') && ts_lt('b')) AS ranges, ts_offsets('offsets_words', 'abc xyz', ts_gt('a') && ts_lt('ac')) AS overlapping, ts_offsets('offsets_words', 'abc xyz', to_tsquery('{m TO *] AND [* TO b}')) AS parsed;
+----
+ranges	overlapping	parsed
+{0,3,4,7}	{0,3,4,7}	{0,3,4,7}
+
+
+query
+SELECT ts_offsets('offsets_words', 'abc xbd', ts_starts_with('ab') && ts_levenshtein('abd', 1)) AS prefix_and_similar, ts_highlight('abc xyz', ts_offsets('offsets_words', 'abc xyz', ts_gt('m') && ts_lt('b'))) AS highlighted;
+----
+prefix_and_similar	highlighted
+{0,3,4,7}	<b>abc xyz</b>
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY offsets_words;

@@ -1,0 +1,59 @@
+query
+SELECT avg(d) AS average, avg(d) FILTER (WHERE d < '2001-01-01') AS some, typeof(avg(d)) AS type FROM (VALUES ('2000-01-01'::DATE), ('2000-01-02'), ('2001-01-01'), (NULL)) v(d);
+----
+average	some	type
+2000-05-02 08:00:00	2000-01-01 12:00:00	TIMESTAMP
+
+
+query
+SELECT avg(d) AS before_1677, avg(d) FILTER (WHERE d IS NULL) AS none FROM (VALUES ('1000-01-01'::DATE), ('1002-01-01')) v(d);
+----
+before_1677	none
+1001-01-01 00:00:00	NULL
+
+
+query
+SELECT avg(d) AS before_1970 FROM (VALUES ('1969-12-31'::DATE), ('1969-12-30'), ('1970-01-01')) v(d);
+----
+before_1970
+1969-12-31 00:00:00
+
+
+query
+SELECT avg(d) AS infinite, avg(d) FILTER (WHERE d < 'infinity') AS finite, avg(d) FILTER (WHERE d <> 'infinity') AS negative, avg(e) AS both
+FROM (VALUES ('2000-01-01'::DATE, '-infinity'::DATE), ('infinity', 'infinity')) v(d, e);
+----
+infinite	finite	negative	both
+infinity	2000-01-01 00:00:00	2000-01-01 00:00:00	NULL
+
+
+query
+SELECT d, avg(d) OVER (ORDER BY d) AS running FROM (VALUES ('2000-01-01'::DATE), ('2000-01-02'), ('2000-01-04')) v(d) ORDER BY d;
+----
+d	running
+2000-01-01	2000-01-01 00:00:00
+2000-01-02	2000-01-01 12:00:00
+2000-01-04	2000-01-02 08:00:00
+
+
+statement ok
+CREATE TABLE aod AS SELECT i % 3 AS g, '2020-01-01'::DATE + i::INTEGER AS d FROM generate_series(0, 9999) t(i);
+
+
+query
+SELECT g, avg(d) AS average, count(*) FROM aod GROUP BY g ORDER BY g;
+----
+g	average	count
+0	2033-09-08 12:00:00	3334
+1	2033-09-08 00:00:00	3333
+2	2033-09-09 00:00:00	3333
+
+
+statement error
+SELECT avg(d) FROM (VALUES ('5877642-06-25 (BC)'::DATE)) v(d);
+----
+db error: ERROR: Average out of range
+
+
+statement ok
+DROP TABLE aod;

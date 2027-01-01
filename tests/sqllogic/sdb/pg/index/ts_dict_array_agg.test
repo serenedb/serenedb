@@ -49,10 +49,9 @@ query
 EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT cat) FROM aa_idx
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=3) Projections: sdb_inverted_index_term$cat, (sdb_inverted_index_term$cat IS NOT NULL)
-    HASH_GROUP_BY (est=3) Groups: #0
-      IRESEARCH_SCAN (est=6) Index: aa_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+  HASH_GROUP_BY (est=3) Groups: #0
+    IRESEARCH_SCAN (est=6) Index: aa_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 query
 SELECT list_sort(array_agg(DISTINCT cat)) FROM aa_idx
@@ -72,10 +71,9 @@ query
 EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT plain) FROM aa_idx
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=3) Projections: sdb_inverted_index_term$plain, (sdb_inverted_index_term$plain IS NOT NULL)
-    HASH_GROUP_BY (est=3) Groups: #0
-      IRESEARCH_SCAN (est=6) Index: aa_idx; Lookup: search; TsDict: plain; Projections: sdb_inverted_index_term$plain
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+  HASH_GROUP_BY (est=3) Groups: #0
+    IRESEARCH_SCAN (est=6) Index: aa_idx; Lookup: search; TsDict: plain; Projections: sdb_inverted_index_term$plain
 
 query
 SELECT list_sort(array_agg(DISTINCT plain)) FROM aa_idx
@@ -124,8 +122,9 @@ query
 EXPLAIN (FORMAT compact) SELECT array_agg(cat ORDER BY cat) FROM aa_idx
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
-  IRESEARCH_SCAN (est=7) Index: aa_idx; Lookup: search; Projections: cat
+PROJECTION (est=1) Projections: list_sort(#0)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
+    IRESEARCH_SCAN (est=7) Index: aa_idx; Lookup: search; Projections: cat
 
 # --- mixed with another aggregate: NOT rewritten (count needs doc rows).
 query
@@ -147,7 +146,7 @@ EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT cat) FROM aa_idx GROUP BY id
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: #1
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: array_agg(#1)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: array_agg(#1); Unread Groups: #0
     HASH_GROUP_BY (est=3) Groups: #0, #1
       IRESEARCH_SCAN (est=7) Index: aa_idx; Lookup: search; Projections: id, cat
 
@@ -156,12 +155,11 @@ query
 EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT cat) FROM aa_idx WHERE cat LIKE 'r%'
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=0) Projections: sdb_inverted_index_term$cat, (sdb_inverted_index_term$cat IS NOT NULL)
-    HASH_GROUP_BY (est=0) Groups: #0
-      IRESEARCH_SCAN (est=1) Index: aa_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
-        Index Filter:
-          Starts With {Field: cat(string); Prefix: r}
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+  HASH_GROUP_BY (est=0) Groups: #0
+    IRESEARCH_SCAN (est=1) Index: aa_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+      Index Filter:
+        Starts With {Field: cat(string); Prefix: r}
 
 query
 SELECT list_sort(array_agg(DISTINCT cat)) FROM aa_idx WHERE cat LIKE 'r%'
@@ -240,6 +238,72 @@ SELECT unnest(array_agg(DISTINCT cat)) AS t FROM aa_idx WHERE cat LIKE 'r%'
 ----
 t
 red
+
+# --- A list of the terms collapses under both of its names, but not when it
+# leaves some of them out.
+query
+EXPLAIN (FORMAT compact) SELECT unnest(list(u)) AS t FROM (SELECT unnest(ts_dict_agg(cat)) AS u FROM aa_idx) q
+----
+QUERY PLAN
+HASH_GROUP_BY (est=3) Groups: #0
+  IRESEARCH_SCAN (est=6) Index: aa_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+
+query
+EXPLAIN (FORMAT compact) SELECT unnest(array_agg(u)) AS t FROM (SELECT unnest(ts_dict_agg(cat)) AS u FROM aa_idx) q
+----
+QUERY PLAN
+HASH_GROUP_BY (est=3) Groups: #0
+  IRESEARCH_SCAN (est=6) Index: aa_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+
+query
+SELECT unnest(array_agg(u)) AS t FROM (SELECT unnest(ts_dict_agg(cat)) AS u FROM aa_idx) q ORDER BY t
+----
+t
+amber
+blue
+green
+red
+
+query
+SELECT unnest(list(u) FILTER (WHERE u LIKE '%r%')) AS t FROM (SELECT unnest(ts_dict_agg(cat)) AS u FROM aa_idx) q ORDER BY t
+----
+t
+amber
+green
+red
+
+query
+SELECT unnest(array_agg(u) FILTER (WHERE u LIKE '%r%')) AS t FROM (SELECT unnest(ts_dict_agg(cat)) AS u FROM aa_idx) q ORDER BY t
+----
+t
+amber
+green
+red
+
+query
+SELECT unnest(list(DISTINCT n)) AS n FROM (SELECT length(u) AS n FROM (SELECT unnest(ts_dict_agg(cat)) AS u FROM aa_idx) q) r ORDER BY n
+----
+n
+3
+4
+5
+
+query
+SELECT unnest(array_agg(DISTINCT n)) AS n FROM (SELECT length(u) AS n FROM (SELECT unnest(ts_dict_agg(cat)) AS u FROM aa_idx) q) r ORDER BY n
+----
+n
+3
+4
+5
+
+query
+SELECT unnest(list(u ORDER BY u DESC)) AS t FROM (SELECT unnest(ts_dict_agg(cat)) AS u FROM aa_idx) q
+----
+t
+red
+green
+blue
+amber
 
 statement ok
 DROP TABLE aa

@@ -29,7 +29,7 @@ This page starts with a checklist for a slow workload, then covers the settings 
 If a workload runs slower than you expect, go through these checks. Each links to more detail.
 
 1. Is there enough memory? SereneDB works best with [1 to 4 GB of memory per thread](./memory.md#memory).
-1. Does the system overcommit memory, so that the operating system swaps? Try _lowering_ the memory SereneDB may use from its default of 80% of the [memory available to it](../../reference/settings.md#memory-limit) with `SET GLOBAL memory_limit = '...';`. It sounds backwards, but it can make queries faster, especially when other processes take more than 20% of the machine's memory.
+1. Does the system overcommit memory, so that the operating system swaps? Try _lowering_ the memory SereneDB may use from its [default](../../reference/settings.md#memory-limit) with `SET GLOBAL memory_limit = '...';`. It sounds backwards, but it can make queries faster, especially when other processes take more of the machine's memory than the default leaves them.
 1. Is the disk fast? On network disks, such as cloud block storage, write-heavy workloads and [queries larger than memory](#spilling-to-disk) slow down. In the cloud, use disks attached to the instance (NVMe SSDs) for such workloads.
 1. Do the tables have keys (primary keys, unique constraints and the like) or indexes? If the data doesn't need them, [leave them out](./schema-and-indexes.md#constraints): loads and updates get faster.
 1. Do the columns have the right types? For example, [store date and time values as `TIMESTAMP`](./schema-and-indexes.md#types).
@@ -45,14 +45,14 @@ If you know of another common problem, click the _Report content issue_ link bel
 An import or export of Parquet or CSV data much larger than the available memory can fail with an out-of-memory error:
 
 ```console
-Out of Memory Error: failed to allocate data of size ... (.../... used)
+Error: failed to allocate data of size ... (.../... used)
 ```
 
 If it does, check that the [`preserve_insertion_order` setting](../../reference/settings.md) is `false`, its default:
 
 <SqlLogicTest id="analytics/performance/index/example_001" />
 
-With `false`, SereneDB may return the rows of a query without `ORDER BY` in any order, which can lower the memory it needs.
+With `false`, SereneDB may return the rows of a query without `ORDER BY` in any order, which can lower the memory it needs. With `true`, such a query can also take longer when it returns hundreds of megabytes.
 
 ## Filter conditions that can fail
 
@@ -79,7 +79,7 @@ The setting applies to the current session, like other `SET` options.
 
 ### The effect of row groups on parallelism
 
-SereneDB splits the work of a query by _row groups_, the groups of rows that are stored together. A row group holds 122,880 rows by default. Each thread works on whole row groups, so a query runs on _k_ threads only when it scans at least _k_ \* 122,880 rows.
+SereneDB splits the work of a query by _row groups_, the groups of rows that are stored together. A row group holds 122,880 rows by default. Each thread works on whole row groups, so a query runs on _k_ threads only when it scans at least _k_ \* 122,880 rows. A plain `LIMIT` over a table without a filter starts only the threads its rows need, one per 2,048 rows: `SELECT * FROM t LIMIT 10` runs on one thread. A scan that [leaves out repeated rows](./query-plans.md#explain-analyze) starts one thread per 2,048 rows it returns, or one per 60 row groups if that is more. It learns how many rows it returns when it reads the table for the first time after a start; that run still uses a thread per row group. So do a scan of a table with deleted rows, and a scan with a filter unless it returns only the column of the filter.
 
 The [`row_group_size` option](../../reference/sql/statements/create-table.md#table-options) of a table, or the `ROW_GROUP_SIZE` of its database, sets its row group size.
 

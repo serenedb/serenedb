@@ -82,21 +82,19 @@ Read two files with different columns, matching the columns by name:
 | `KV_METADATA`                    | Key-value metadata of the schema, as a struct: `KV_METADATA {'source': 'sensors'}`.                                                                                     | `STRUCT`              | (none)              |
 | `FIELD_METADATA`                 | Key-value metadata of columns, as a struct from column names to structs: `FIELD_METADATA {'weight': {'unit': 'g'}}`.                                                    | `STRUCT`              | (none)              |
 
+`BATCH_SIZE`, `BATCH_SIZE_BYTES` and `BATCHES_PER_FILE` are other names of `ROW_GROUP_SIZE`, `ROW_GROUP_SIZE_BYTES` and `ROW_GROUPS_PER_FILE`.
+
 A metadata value must not be `NULL`, and must be valid UTF-8 without NUL bytes.
 
 Write a query result as a directory of Arrow IPC files with two record batches each, and read them back with a glob:
 
 <SqlLogicTest id="data/formats/arrow/row_groups_per_file" />
 
-An `ENUM` column cannot be written to Arrow:
-
-<SqlLogicTest id="data/formats/arrow/enum_error" />
-
-Cast it to `TEXT` instead:
+An `ENUM` column is written as the text of its values:
 
 <SqlLogicTest id="data/formats/arrow/enum_text" />
 
-A column of a PostgreSQL type that Arrow has no type for, such as `macaddr`, `int4range` or `point`, is written as its text, and loads back into the same type: [PostgreSQL Types](./parquet.md#postgresql-types) applies to Arrow as it does to Parquet.
+A column of a PostgreSQL type that Arrow has no type for, such as `macaddr`, `int4range` or `point`, is written as its text too, and loads back into the same type: [PostgreSQL Types](./parquet.md#postgresql-types) applies to Arrow as it does to Parquet, except that a `timetz` is written as its text, with its offset. A `uhugeint` column is written as `decimal(38,0)`, and a value with more digits fails the `COPY`. With the [setting](../../reference/settings.md) `arrow_lossless_conversion` on, `bit`, `timetz` and `uhugeint` columns are written as Arrow extension types that name them, and SereneDB reads them back as the same types.
 
 ## Loading Arrow Files into Tables
 

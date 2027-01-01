@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/document_mask.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
 
 #include <absl/container/flat_hash_set.h>
 #include <benchmark/benchmark.h>
@@ -28,7 +28,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/serializer/memory_stream.hpp>
 #include <map>
 #include <memory>
 #include <random>
@@ -41,11 +40,13 @@
 #include <vector>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/search/detail/bitset_storage.hpp"
-#include "iresearch/search/detail/window.hpp"
+#include "iresearch/search/bitset/storage.hpp"
+#include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/probe/bitset_docs.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace {
 
@@ -249,7 +250,7 @@ class BitsetProbeMask {
  public:
   explicit BitsetProbeMask(std::span<const doc_id_t> deleted)
     : _bytes{size_t{(kDocs + kBits - 1) / kBits} * sizeof(uint64_t)},
-      _docs{MakeStorage(deleted)} {}
+      _docs{irs::detail::BitsetStorage::Share(MakeStorage(deleted), false)} {}
 
   class Cursor {
    public:

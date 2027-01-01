@@ -1,0 +1,404 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/remote/iceberg/planning/predicate.hpp"
+
+#include <absl/algorithm/container.h>
+
+#include "iresearch/types/statistics/geometry.hpp"
+#include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/function/scalar/tablefilter/filters.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/compile_zonemap.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/operator/visitor.hpp"
+#include "server/remote/iceberg/expression/value.hpp"
+
+namespace duckdb {
+namespace {
+
+struct BoundExpressionReplacer : public LogicalOperatorVisitor {
+ public:
+  BoundExpressionReplacer(const Value& val) : val(val) {}
+
+ public:
+  std::unique_ptr<Expression> VisitReplace(
+    BoundReferenceExpression& expr,
+    std::unique_ptr<Expression>* expr_ptr) override {
+    if (expr.Index() != 0) {
+      return nullptr;
+    }
+    auto& return_type = expr.GetReturnType();
+    return std::make_unique<BoundConstantExpression>(
+      val.DefaultCastAs(return_type, true));
+  }
+
+ public:
+  const Value& val;
+};
+
+}  // namespace
+
+static bool NaNMayMatch(const Value& constant, ExpressionType comparison_type,
+                        const IcebergPredicateStats& stats) {
+  auto type_id = constant.type().id();
+  if ((stats.has_nan && !*stats.has_nan) ||
+      (type_id != LogicalTypeId::FLOAT && type_id != LogicalTypeId::DOUBLE)) {
+    return false;
+  }
+  switch (comparison_type) {
+    case ExpressionType::COMPARE_GREATERTHAN:
+    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+      return true;
+    case ExpressionType::COMPARE_EQUAL:
+      return IcebergValue::IsNaN(constant);
+    default:
+      return false;
+  }
+}
+
+template<typename TRANSFORM>
+static bool MatchBoundsConstantTemplated(const Value& constant,
+                                         ExpressionType comparison_type,
+                                         const IcebergPredicateStats& stats,
+                                         const IcebergTransform& transform) {
+  const bool has_not_null = stats.has_not_null && !stats.BoundsAreNull();
+  if (constant.IsNull()) {
+    switch (comparison_type) {
+      case ExpressionType::COMPARE_DISTINCT_FROM:
+        return has_not_null;
+      case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+        return stats.has_null;
+      default:
+        return false;
+    }
+  }
+
+  const Value& constant_value = TRANSFORM::ApplyTransform(constant, transform);
+  if (constant_value.IsNull()) {
+    //! Comparison with NULL is never true here
+    return false;
+  }
+
+  if (!has_not_null) {
+    return comparison_type == ExpressionType::COMPARE_DISTINCT_FROM;
+  }
+
+  if (!stats.upper_bound || !stats.lower_bound) {
+    // we do not have upper or lower bounds, assume the file matches.
+    return true;
+  }
+
+  if (NaNMayMatch(constant_value, comparison_type, stats)) {
+    // bounds exclude NaN, but the file may hold NaN rows that match the
+    // comparison.
+    return true;
+  }
+
+  switch (comparison_type) {
+    case ExpressionType::COMPARE_EQUAL:
+      return TRANSFORM::CompareEqual(constant_value, stats);
+    case ExpressionType::COMPARE_GREATERTHAN:
+      return TRANSFORM::CompareGreaterThan(constant_value, stats);
+    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+      return TRANSFORM::CompareGreaterThanOrEqual(constant_value, stats);
+    case ExpressionType::COMPARE_LESSTHAN:
+      return TRANSFORM::CompareLessThan(constant_value, stats);
+    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+      return TRANSFORM::CompareLessThanOrEqual(constant_value, stats);
+    default:
+      //! Conservative approach: we don't know, so we just say it's not filtered
+      //! out
+      return true;
+  }
+}
+
+static bool MatchBoundsConstant(const Value& constant,
+                                ExpressionType comparison_type,
+                                const IcebergPredicateStats& stats,
+                                const IcebergTransform& transform) {
+  switch (transform.Type()) {
+    case IcebergTransformType::IDENTITY:
+      return MatchBoundsConstantTemplated<IdentityTransform>(
+        constant, comparison_type, stats, transform);
+    case IcebergTransformType::BUCKET:
+      return MatchBoundsConstantTemplated<BucketTransform>(
+        constant, comparison_type, stats, transform);
+    case IcebergTransformType::TRUNCATE:
+      return MatchBoundsConstantTemplated<TruncateTransform>(
+        constant, comparison_type, stats, transform);
+    case IcebergTransformType::YEAR:
+      return MatchBoundsConstantTemplated<YearTransform>(
+        constant, comparison_type, stats, transform);
+    case IcebergTransformType::MONTH:
+      return MatchBoundsConstantTemplated<MonthTransform>(
+        constant, comparison_type, stats, transform);
+    case IcebergTransformType::DAY:
+      return MatchBoundsConstantTemplated<DayTransform>(
+        constant, comparison_type, stats, transform);
+    case IcebergTransformType::HOUR:
+      return MatchBoundsConstantTemplated<HourTransform>(
+        constant, comparison_type, stats, transform);
+    case IcebergTransformType::VOID:
+      return true;
+    default:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Transform '", transform.RawType(), "' not implemented"));
+  }
+}
+
+static bool MatchBoundsIsNullFilter(const IcebergPredicateStats& stats) {
+  return stats.has_null == true;
+}
+
+static bool MatchBoundsIsNotNullFilter(const IcebergPredicateStats& stats) {
+  return stats.has_not_null == true;
+}
+
+static bool HasSameTypeRank(const Value& key, const Value& other) {
+  const auto& a = StringValue::Get(key);
+  const auto& b = StringValue::Get(other);
+  return !a.empty() && !b.empty() && a[0] == b[0];
+}
+
+static bool TryEvaluateVariantScalarBound(ClientContext& context,
+                                          const Expression& expr,
+                                          Value& result) {
+  auto& comparator = downCast<BoundFunctionExpression>(expr);
+  D_ASSERT(comparator.Function().GetName() == "variant_comparator");
+  D_ASSERT(comparator.GetChildren().size() == 1);
+
+  Value bound;
+  if (!ExpressionExecutor::TryEvaluateFoldable(
+        context, *comparator.GetChildren()[0], bound) ||
+      bound.IsNull()) {
+    return false;
+  }
+  D_ASSERT(bound.type().id() == LogicalTypeId::VARIANT);
+  Vector bound_vector(bound, count_t(1));
+  VariantIterator iterator(bound_vector);
+  switch (iterator.Root(0).GetTypeId()) {
+    case VariantLogicalType::VARIANT_NULL:
+    case VariantLogicalType::OBJECT:
+    case VariantLogicalType::ARRAY:
+      // Missing fields and reconstructed containers are not scalar bounds.
+      return false;
+    default:
+      return ExpressionExecutor::TryEvaluateFoldable(context, expr, result);
+  }
+}
+
+bool MatchVariantBounds(ClientContext& context, ExpressionType comparison_type,
+                        const Expression& left, const Expression& right,
+                        const IcebergPredicateStats& stats,
+                        const IcebergTransform& transform) {
+  if (comparison_type == ExpressionType::COMPARE_GREATERTHAN ||
+      comparison_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO) {
+    return true;
+  }
+  if (!stats.lower_bound || !stats.upper_bound) {
+    return true;
+  }
+  BoundExpressionReplacer lower_replacer(*stats.lower_bound);
+  BoundExpressionReplacer upper_replacer(*stats.upper_bound);
+  auto lower_copy = left.Copy();
+  auto upper_copy = left.Copy();
+  lower_replacer.VisitExpression(&lower_copy);
+  upper_replacer.VisitExpression(&upper_copy);
+
+  Value right_constant;
+  if (!ExpressionExecutor::TryEvaluateFoldable(context, right,
+                                               right_constant) ||
+      right_constant.IsNull()) {
+    return true;
+  }
+
+  Value transformed_lower_bound;
+  Value transformed_upper_bound;
+  if (!TryEvaluateVariantScalarBound(context, *lower_copy,
+                                     transformed_lower_bound)) {
+    return true;
+  }
+  if (!TryEvaluateVariantScalarBound(context, *upper_copy,
+                                     transformed_upper_bound)) {
+    return true;
+  }
+  if (!HasSameTypeRank(transformed_lower_bound, right_constant) ||
+      !HasSameTypeRank(transformed_upper_bound, right_constant)) {
+    return true;
+  }
+  IcebergPredicateStats transformed_stats(stats);
+  transformed_stats.lower_bound = transformed_lower_bound;
+  transformed_stats.upper_bound = transformed_upper_bound;
+
+  return MatchBoundsConstant(right_constant, comparison_type, transformed_stats,
+                             transform);
+}
+
+static bool IsDirectReference(const Expression& expr) {
+  switch (expr.GetExpressionClass()) {
+    case ExpressionClass::BOUND_REF:
+    case ExpressionClass::BOUND_COLUMN_REF:
+      return true;
+    default: {
+      return false;
+    }
+  }
+}
+
+static bool IsVariantExtract(const Expression& expr) {
+  if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+    return false;
+  }
+  auto& variant_extract = downCast<BoundFunctionExpression>(expr);
+  if (variant_extract.Function().GetName() != "variant_extract") {
+    return false;
+  }
+  if (variant_extract.GetChildren().empty()) {
+    return false;
+  }
+  return true;
+}
+
+static bool IsVariantReference(const Expression& expr) {
+  if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+    return false;
+  }
+  auto& variant_comparator_func = downCast<BoundFunctionExpression>(expr);
+  if (variant_comparator_func.Function().GetName() != "variant_comparator") {
+    return false;
+  }
+  if (variant_comparator_func.GetChildren().size() != 1) {
+    return false;
+  }
+
+  std::reference_wrapper<const Expression> current_expr(
+    *variant_comparator_func.GetChildren()[0]);
+  while (IsVariantExtract(current_expr)) {
+    auto& func = downCast<BoundFunctionExpression>(current_expr.get());
+    current_expr = *func.GetChildren()[0];
+  }
+  return IsDirectReference(current_expr);
+}
+
+static bool MatchBoundsExpression(ClientContext& context,
+                                  const Expression& expr,
+                                  const IcebergPredicateStats& stats,
+                                  const IcebergTransform& transform) {
+  if (BoundComparisonExpression::IsComparison(expr)) {
+    const auto [input, constant, comparison_type] =
+      BoundComparisonExpression::ConstantOnTheRight(
+        downCast<BoundFunctionExpression>(expr));
+    const auto* value = BoundConstantExpression::TryGet(constant);
+    if (!value) {
+      return true;
+    }
+    if (IsDirectReference(input)) {
+      return MatchBoundsConstant(*value, comparison_type, stats, transform);
+    }
+    return transform.Type() != IcebergTransformType::IDENTITY ||
+           !IsVariantReference(input) ||
+           MatchVariantBounds(context, comparison_type, input, constant, stats,
+                              transform);
+  }
+
+  switch (expr.GetExpressionClass()) {
+    case ExpressionClass::BOUND_CONJUNCTION: {
+      const auto& children =
+        downCast<BoundConjunctionExpression>(expr).GetChildren();
+      const auto matches = [&](const std::unique_ptr<Expression>& child) {
+        return MatchBoundsExpression(context, *child, stats, transform);
+      };
+      return expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND
+               ? absl::c_all_of(children, matches)
+               : absl::c_any_of(children, matches);
+    }
+    case ExpressionClass::BOUND_OPERATOR: {
+      auto& bound_operator_expr = downCast<BoundOperatorExpression>(expr);
+      switch (expr.GetExpressionType()) {
+        case ExpressionType::OPERATOR_IS_NULL:
+        case ExpressionType::OPERATOR_IS_NOT_NULL: {
+          //! Expressions can be arbitrarily complex, and we currently only
+          //! support IS NULL/IS NOT NULL checks against the column itself, i.e.
+          //! where the expression is a BOUND_OPERATOR with type
+          //! OPERATOR_IS_NULL/_IS_NOT_NULL with a single child expression of
+          //! type BOUND_REF.
+          //!
+          //! See duckdb/duckdb-iceberg#464
+          if (bound_operator_expr.GetChildren().size() != 1 ||
+              !IsDirectReference(*bound_operator_expr.GetChildren()[0])) {
+            //! We can't evaluate expressions that aren't direct column
+            //! references
+            return true;
+          }
+          if (expr.GetExpressionType() == ExpressionType::OPERATOR_IS_NULL) {
+            return MatchBoundsIsNullFilter(stats);
+          }
+          D_ASSERT(expr.GetExpressionType() ==
+                   ExpressionType::OPERATOR_IS_NOT_NULL);
+          return MatchBoundsIsNotNullFilter(stats);
+        }
+        case ExpressionType::COMPARE_IN: {
+          if (bound_operator_expr.GetChildren().empty() ||
+              !IsDirectReference(*bound_operator_expr.GetChildren()[0])) {
+            return true;
+          }
+          for (idx_t i = 1; i < bound_operator_expr.GetChildren().size(); i++) {
+            const auto* value = BoundConstantExpression::TryGet(
+              *bound_operator_expr.GetChildren()[i]);
+            if (!value ||
+                MatchBoundsConstant(*value, ExpressionType::COMPARE_EQUAL,
+                                    stats, transform)) {
+              return true;
+            }
+          }
+          return false;
+        }
+        default:
+          return true;
+      }
+    }
+    case ExpressionClass::BOUND_FUNCTION: {
+      if (stats.geometry_stats) {
+        const auto result =
+          CompileZonemapChecker(expr)->Check(*stats.geometry_stats, nullptr);
+        return result != FilterPropagateResult::FILTER_ALWAYS_FALSE;
+      }
+
+      //! without the filter behind an optional one, just be conservative
+      const auto child = ExpressionFilter::GetOptionalFilterChild(expr);
+      return !child || MatchBoundsExpression(context, *child, stats, transform);
+    }
+    default:
+      //! Conservative approach: we don't know what this is, just say it doesn't
+      //! filter anything
+      return true;
+  }
+}
+
+bool IcebergPredicate::MatchBounds(ClientContext& context,
+                                   const ExpressionFilter& filter,
+                                   const IcebergPredicateStats& stats,
+                                   const IcebergTransform& transform) {
+  return MatchBoundsExpression(context, *filter.expr, stats, transform);
+}
+
+}  // namespace duckdb

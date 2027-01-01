@@ -18,16 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/mcp/handlers.hpp"
+#include "server/network/http/mcp/handlers.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 
 #include <cstdint>
 #include <exception>
-#include <iresearch/common/json_document.hpp>
-#include <iresearch/utils/serializer.hpp>
-#include <iresearch/utils/system_compiler.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -37,12 +34,16 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "network/http/common.hpp"
-#include "network/http/handler.hpp"
-#include "network/http/mcp/tools.hpp"
-#include "network/http/mcp/wire.hpp"
-#include "server/utils/build.hpp"
-#include "server/utils/simdjson_sink.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/parser.hpp"
+#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
+#include "server/app/build.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/handler.hpp"
+#include "server/network/http/mcp/tools.hpp"
+#include "server/network/http/mcp/wire.hpp"
 
 namespace sdb::network::http::mcp {
 namespace {
@@ -150,13 +151,14 @@ struct RpcRequest {
 // --- JSON-RPC envelopes ------------------------------------------------------
 
 std::string Error(const RpcId& id, RpcCode code, std::string message) {
-  return ToJson(ErrorResponse{
+  return utils::ToJson(ErrorResponse{
     .id = id, .error = {std::to_underlying(code), std::move(message)}});
 }
 
 template<typename R>
 std::string Result(const RpcId& id, R result) {
-  return ToJson(ResultResponse<R>{.id = id, .result = std::move(result)});
+  return utils::ToJson(
+    ResultResponse<R>{.id = id, .result = std::move(result)});
 }
 
 // --- initialize --------------------------------------------------------------
@@ -237,10 +239,10 @@ class McpHandler final : public HttpHandler {
       irs::utils::ReadObject(source, envelope);
       rpc.id = std::move(envelope.id);
       rpc.method = std::move(envelope.method);
-    } catch (const std::exception& e) {
+    } catch (const irs::SqlError& e) {
       writer.Json(HttpStatus::BadRequest,
                   Error({}, RpcCode::InvalidRequest,
-                        absl::StrCat("Invalid Request: ", e.what())));
+                        absl::StrCat("Invalid Request: ", e.Message())));
       co_return {};
     }
     if (!rpc.id.present) {
@@ -253,10 +255,10 @@ class McpHandler final : public HttpHandler {
       utils::JsonSource source{doc};
       irs::utils::ReadObject(source, params);
       rpc.params = std::move(params.params);
-    } catch (const std::exception& e) {
+    } catch (const irs::SqlError& e) {
       writer.Json(HttpStatus::Ok,
                   Error(rpc.id, RpcCode::InvalidParams,
-                        absl::StrCat("Invalid params: ", e.what())));
+                        absl::StrCat("Invalid params: ", e.Message())));
       co_return {};
     }
     writer.Json(HttpStatus::Ok, co_await Dispatch(ctx, rpc));

@@ -24,14 +24,15 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
-#include <iresearch/utils/json_leaf.hpp>
 #include <random>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "iresearch/utils/json/leaf.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
 namespace {
 

@@ -1,0 +1,411 @@
+# A correlated column and the column it is compared with may have different types.
+
+statement ok
+CREATE TABLE mt_big AS SELECT i::BIGINT AS id, (CASE WHEN i % 7 = 6 THEN NULL ELSE i % 10 END)::BIGINT AS k, (i % 5)::BIGINT AS v FROM generate_series(0, 59) r(i);
+
+
+statement ok
+CREATE TABLE mt_int AS SELECT i::INT AS id, (CASE WHEN i % 11 = 0 THEN NULL ELSE i % 9 END)::INT AS k, (i % 7)::INT AS v FROM generate_series(0, 89) r(i);
+
+
+statement ok
+CREATE TABLE mt_small AS SELECT i::SMALLINT AS id, (i % 6)::SMALLINT AS k, (i % 3)::SMALLINT AS v FROM generate_series(0, 19) r(i);
+
+
+statement ok
+CREATE TABLE mt_num AS SELECT i::NUMERIC(12, 2) AS id, (i % 6)::NUMERIC(12, 2) AS k, (i % 4) + 0.5 AS v FROM generate_series(0, 19) r(i);
+
+
+query
+SELECT count(*) AS n, sum(o.id) AS ids FROM mt_big o WHERE EXISTS (SELECT 1 FROM mt_int i WHERE i.k = o.k);
+----
+n	ids
+46	1322
+
+
+query
+SELECT count(*) AS n, sum(o.id) AS ids FROM mt_big o WHERE NOT EXISTS (SELECT 1 FROM mt_int i WHERE i.k = o.k);
+----
+n	ids
+14	448
+
+
+query
+SELECT count(*) AS n, sum(o.id) AS ids FROM mt_int o WHERE EXISTS (SELECT 1 FROM mt_big i WHERE i.k = o.k AND i.v < o.v);
+----
+n	ids
+48	2237
+
+
+query
+SELECT count(*) AS n, sum(o.id) AS ids FROM mt_big o WHERE NOT EXISTS (SELECT 1 FROM mt_small i WHERE i.k = o.k AND i.v <> o.v);
+----
+n	ids
+45	1350
+
+
+query
+SELECT count(*) AS n, sum(o.id) AS ids FROM mt_big o WHERE EXISTS (SELECT 1 FROM mt_small i WHERE i.v > o.v);
+----
+n	ids
+24	672
+
+
+query
+SELECT count(*) AS n, sum(o.id) AS ids FROM mt_small o WHERE NOT EXISTS (SELECT 1 FROM mt_big i WHERE i.v <> o.v);
+----
+n	ids
+0	NULL
+
+
+query
+SELECT o.id, EXISTS (SELECT 1 FROM mt_small i WHERE i.k = o.k AND i.v < o.v) AS less, EXISTS (SELECT 1 FROM mt_int i WHERE i.v > o.k) AS greater FROM mt_big o ORDER BY o.id;
+----
+id	less	greater
+0	f	t
+1	f	t
+2	f	t
+3	t	t
+4	t	t
+5	f	t
+6	f	f
+7	f	f
+8	f	f
+9	f	f
+10	f	t
+11	f	t
+12	f	t
+13	f	f
+14	t	t
+15	f	t
+16	f	f
+17	f	f
+18	f	f
+19	f	f
+20	f	f
+21	f	t
+22	f	t
+23	t	t
+24	t	t
+25	f	t
+26	f	f
+27	f	f
+28	f	f
+29	f	f
+30	f	t
+31	f	t
+32	f	t
+33	t	t
+34	f	f
+35	f	t
+36	f	f
+37	f	f
+38	f	f
+39	f	f
+40	f	t
+41	f	f
+42	f	t
+43	t	t
+44	t	t
+45	f	t
+46	f	f
+47	f	f
+48	f	f
+49	f	f
+50	f	t
+51	f	t
+52	f	t
+53	t	t
+54	t	t
+55	f	f
+56	f	f
+57	f	f
+58	f	f
+59	f	f
+
+
+query
+SELECT o.id, (SELECT sum(i.v) FROM mt_int i WHERE i.k = o.k) AS total, (SELECT count(*) FROM mt_small i WHERE i.k = o.k AND i.v >= o.v) AS n FROM mt_big o ORDER BY o.id;
+----
+id	total	n
+0	27	4
+1	24	4
+2	29	3
+3	26	0
+4	31	0
+5	28	3
+6	NULL	0
+7	23	0
+8	28	0
+9	NULL	0
+10	27	4
+11	24	4
+12	29	3
+13	NULL	0
+14	31	0
+15	28	3
+16	26	0
+17	23	0
+18	28	0
+19	NULL	0
+20	NULL	0
+21	24	4
+22	29	3
+23	26	0
+24	31	0
+25	28	3
+26	26	0
+27	NULL	0
+28	28	0
+29	NULL	0
+30	27	4
+31	24	4
+32	29	3
+33	26	0
+34	NULL	0
+35	28	3
+36	26	0
+37	23	0
+38	28	0
+39	NULL	0
+40	27	4
+41	NULL	0
+42	29	3
+43	26	0
+44	31	0
+45	28	3
+46	26	0
+47	23	0
+48	NULL	0
+49	NULL	0
+50	27	4
+51	24	4
+52	29	3
+53	26	0
+54	31	0
+55	NULL	0
+56	26	0
+57	23	0
+58	28	0
+59	NULL	0
+
+
+query
+SELECT o.id, (SELECT i.v + o.v FROM mt_int i WHERE i.id = o.id) AS both_sides FROM mt_big o ORDER BY o.id;
+----
+id	both_sides
+0	0
+1	2
+2	4
+3	6
+4	8
+5	5
+6	7
+7	2
+8	4
+9	6
+10	3
+11	5
+12	7
+13	9
+14	4
+15	1
+16	3
+17	5
+18	7
+19	9
+20	6
+21	1
+22	3
+23	5
+24	7
+25	4
+26	6
+27	8
+28	3
+29	5
+30	2
+31	4
+32	6
+33	8
+34	10
+35	0
+36	2
+37	4
+38	6
+39	8
+40	5
+41	7
+42	2
+43	4
+44	6
+45	3
+46	5
+47	7
+48	9
+49	4
+50	1
+51	3
+52	5
+53	7
+54	9
+55	6
+56	1
+57	3
+58	5
+59	7
+
+
+query
+SELECT o.id, o.k IN (SELECT i.k FROM mt_int i WHERE i.v = o.v) AS found, o.k NOT IN (SELECT i.k FROM mt_small i WHERE i.v = o.v) AS missing FROM mt_big o ORDER BY o.id;
+----
+id	found	missing
+0	t	f
+1	t	f
+2	t	f
+3	t	t
+4	t	t
+5	t	t
+6	NULL	NULL
+7	t	t
+8	t	t
+9	NULL	t
+10	t	f
+11	t	f
+12	t	f
+13	NULL	t
+14	t	t
+15	t	t
+16	t	t
+17	t	t
+18	t	t
+19	NULL	t
+20	NULL	NULL
+21	t	f
+22	t	f
+23	t	t
+24	t	t
+25	t	t
+26	t	t
+27	NULL	NULL
+28	t	t
+29	NULL	t
+30	t	f
+31	t	f
+32	t	f
+33	t	t
+34	NULL	t
+35	t	t
+36	t	t
+37	t	t
+38	t	t
+39	NULL	t
+40	t	f
+41	NULL	NULL
+42	t	f
+43	t	t
+44	t	t
+45	t	t
+46	t	t
+47	t	t
+48	NULL	t
+49	NULL	t
+50	t	f
+51	t	f
+52	t	f
+53	t	t
+54	t	t
+55	NULL	NULL
+56	t	t
+57	t	t
+58	t	t
+59	NULL	t
+
+
+query
+SELECT count(*) AS n, sum(o.id) AS ids FROM mt_num o WHERE EXISTS (SELECT 1 FROM mt_small i WHERE i.k = o.k AND i.v < o.v);
+----
+n	ids
+15	140.00
+
+
+query
+SELECT o.id, (SELECT max(i.id) FROM mt_big i WHERE i.k = o.k AND i.v > o.v) AS last FROM mt_num o ORDER BY o.id;
+----
+id	last
+0.00	NULL
+1.00	NULL
+2.00	NULL
+3.00	NULL
+4.00	54
+5.00	NULL
+6.00	NULL
+7.00	NULL
+8.00	52
+9.00	53
+10.00	54
+11.00	NULL
+12.00	NULL
+13.00	NULL
+14.00	NULL
+15.00	NULL
+16.00	54
+17.00	NULL
+18.00	NULL
+19.00	NULL
+
+
+query
+SELECT count(*) AS n FROM mt_big o WHERE EXISTS (SELECT 1 FROM mt_int i WHERE i.k IS NOT DISTINCT FROM o.k AND i.v IS DISTINCT FROM o.v);
+----
+n
+54
+
+
+query
+SELECT count(*) AS n FROM mt_big o WHERE EXISTS (SELECT 1 FROM mt_int i WHERE i.k + 1 = o.k AND i.v * 2 > o.v);
+----
+n
+47
+
+
+query
+SELECT o.id, l.id AS lid FROM mt_small o LEFT JOIN LATERAL (SELECT i.id FROM mt_big i WHERE i.k = o.k AND i.v <= o.v ORDER BY i.id DESC LIMIT 1) l ON true ORDER BY o.id;
+----
+id	lid
+0	50
+1	51
+2	52
+3	NULL
+4	NULL
+5	45
+6	50
+7	51
+8	52
+9	NULL
+10	NULL
+11	45
+12	50
+13	51
+14	52
+15	NULL
+16	NULL
+17	45
+18	50
+19	51
+
+
+statement ok
+DROP TABLE mt_big;
+
+
+statement ok
+DROP TABLE mt_int;
+
+
+statement ok
+DROP TABLE mt_small;
+
+
+statement ok
+DROP TABLE mt_num;

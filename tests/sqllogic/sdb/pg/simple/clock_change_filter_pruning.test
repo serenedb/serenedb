@@ -1,0 +1,199 @@
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+
+statement ok
+CREATE TABLE ccfp_berlin (ts TIMESTAMPTZ) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ccfp_berlin VALUES ('2025-10-26 00:30:00+00');
+
+
+statement ok
+INSERT INTO ccfp_berlin VALUES ('2025-10-26 01:30:00+00');
+
+
+query
+SELECT count(*) AS n FROM ccfp_berlin WHERE ts::timestamp(0) = '2025-10-26 02:30:00';
+----
+n
+2
+
+
+query
+SELECT count(*) AS n FROM ccfp_berlin WHERE ts::timestamp(3) = '2025-10-26 02:30:00';
+----
+n
+2
+
+
+query
+SELECT count(*) AS n FROM ccfp_berlin WHERE ts::timestamp(0) >= '2025-10-26 02:30:00';
+----
+n
+2
+
+
+statement ok
+CREATE TABLE ccfp_berlin_ns (ts TIMESTAMPTZ_NS) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ccfp_berlin_ns VALUES ('2025-10-26 00:30:00+00');
+
+
+statement ok
+INSERT INTO ccfp_berlin_ns VALUES ('2025-10-26 01:30:00+00');
+
+
+query
+SELECT count(*) AS n FROM ccfp_berlin_ns WHERE ts::timestamp = '2025-10-26 02:30:00';
+----
+n
+2
+
+
+query
+SELECT count(*) AS n FROM ccfp_berlin_ns WHERE ts::timestamp(0) = '2025-10-26 02:30:00';
+----
+n
+2
+
+
+statement ok
+SET TimeZone = 'Antarctica/Casey';
+
+
+statement ok
+CREATE TABLE ccfp_casey (ts TIMESTAMPTZ) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ccfp_casey VALUES ('2012-02-21 15:30:00+00');
+
+
+statement ok
+INSERT INTO ccfp_casey VALUES ('2012-02-21 18:30:00+00');
+
+
+query
+SELECT count(*) AS n FROM ccfp_casey WHERE ts::timestamp = '2012-02-22 02:30:00';
+----
+n
+2
+
+
+statement ok
+CREATE TABLE ccfp_casey_ns (ts TIMESTAMPTZ_NS) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ccfp_casey_ns VALUES ('2012-02-22 15:30:00+00');
+
+
+statement ok
+INSERT INTO ccfp_casey_ns VALUES ('2012-02-10 12:00:00+00');
+
+
+query
+SELECT count(*) AS n FROM ccfp_casey_ns WHERE ts::date = '2012-02-22';
+----
+n
+1
+
+
+statement ok
+CREATE TABLE ccfp_casey_local (ts TIMESTAMP) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ccfp_casey_local VALUES ('2012-02-22 02:30:00');
+
+
+statement ok
+INSERT INTO ccfp_casey_local VALUES ('2012-02-22 12:00:00');
+
+
+query
+SELECT (SELECT count(*) FROM ccfp_casey_local WHERE ts::timestamptz <= '2012-02-21 16:00:00+00')
+     + (SELECT count(*) FROM ccfp_casey_local WHERE ts::timestamptz > '2012-02-21 16:00:00+00') AS n;
+----
+n
+2
+
+
+statement ok
+SET TimeZone = 'Pacific/Kwajalein';
+
+
+statement ok
+CREATE TABLE ccfp_kwajalein (ts TIMESTAMPTZ) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ccfp_kwajalein VALUES ('1969-09-30 12:30:00+00');
+
+
+statement ok
+INSERT INTO ccfp_kwajalein VALUES ('1969-10-01 11:30:00+00');
+
+
+query
+SELECT ts::timestamp AS local_time, count(*) AS n FROM (SELECT ts FROM ccfp_kwajalein LIMIT 10) GROUP BY ALL;
+----
+local_time	n
+1969-09-30 23:30:00	2
+
+
+query
+SELECT count(*) AS n FROM ccfp_kwajalein WHERE ts::timestamp = '1969-09-30 23:30:00';
+----
+n
+2
+
+
+statement ok
+SET TimeZone = 'America/St_Johns';
+
+
+statement ok
+CREATE TABLE ccfp_st_johns (ts TIMESTAMPTZ_NS) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ccfp_st_johns VALUES ('2010-11-07 03:25:00+00');
+
+
+statement ok
+INSERT INTO ccfp_st_johns VALUES ('2010-11-07 02:30:30+00');
+
+
+query
+SELECT ts::date AS local_date, count(*) AS n FROM (SELECT ts FROM ccfp_st_johns LIMIT 10) GROUP BY ALL ORDER BY ALL;
+----
+local_date	n
+2010-11-06	1
+2010-11-07	1
+
+
+query
+SELECT count(*) AS n FROM ccfp_st_johns WHERE ts::date = '2010-11-07';
+----
+n
+1
+
+
+query
+SELECT count(*) AS n FROM ccfp_st_johns WHERE ts::date = '2010-11-06';
+----
+n
+1
+
+
+statement ok
+RESET TimeZone;
+
+
+statement ok
+DROP TABLE ccfp_berlin, ccfp_berlin_ns, ccfp_casey, ccfp_casey_ns, ccfp_casey_local, ccfp_kwajalein, ccfp_st_johns;

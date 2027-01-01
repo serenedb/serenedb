@@ -63,6 +63,22 @@ SELECT DATE '1970-01-01' - 2147472691;
 db error: ERROR: date out of range
 
 
+onlyif pg-wire-extended
+statement error
+SELECT i, CASE WHEN i = 3 THEN make_timestamp(-9222425352054775808::BIGINT) ELSE make_timestamp(i) END AS ts FROM range(5) t(i);
+----
+db error: ERROR: timestamp out of range
+
+
+onlyif pg-wire-extended
+statement error
+SELECT DATE '1970-01-01' - CASE WHEN i = 3 THEN 2147472691 ELSE 1 END AS d,
+  CASE WHEN i = 1 THEN make_timestamp(-9222425352054775808::BIGINT) ELSE make_timestamp(i) END AS ts
+FROM range(5) t(i);
+----
+db error: ERROR: date out of range
+
+
 query
 SELECT timestamp, timestamp_tz, timestamp_s, timestamp_ms, date FROM test_all_types() OFFSET 1 LIMIT 1;
 ----

@@ -1,0 +1,63 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/column_index.hpp"
+#include "iresearch/utils/json/path.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/formats/values/codecs.hpp"
+#include "server/function/scalar/date/strftime_format.hpp"
+
+namespace duckdb {
+
+struct DateFormatMap;
+
+//! Options for error handling while transforming JSON
+struct JSONTransformOptions {
+  //! Throws an error if the cast doesn't work (instead of NULL-ing it)
+  bool strict_cast = false;
+  //! Throws an error if there is a duplicate key (instead of ignoring it)
+  bool error_duplicate_key = false;
+  //! Throws an error if a key is missing (instead of NULL-ing it)
+  bool error_missing_key = false;
+  //! Throws an error if an object has a key we didn't know about
+  bool error_unknown_key = false;
+
+  //! Whether to delay the error when transforming (e.g., when non-strict
+  //! casting or reading from file)
+  bool delay_error = false;
+  ValueRendering rendering = ValueRendering::NATIVE;
+  //! Date format used for parsing (can be NULL)
+  optional_ptr<const DateFormatMap> date_format_map = nullptr;
+  optional_ptr<ClientContext> context;
+  //! String to store errors in
+  std::string error_message;
+  //! Index of the object where the error occurred
+  idx_t object_index = DConstants::INVALID_INDEX;
+};
+
+struct JSONTransform {
+  static bool TransformStrings(Vector& string_vector, Vector& result,
+                               const idx_t count, uint32_t fitting_formats,
+                               JSONTransformOptions& options);
+  static bool CastValues(Vector& source, Vector& result, const idx_t count,
+                         JSONTransformOptions& options, bool success);
+  static bool ParsesFromString(const LogicalType& type);
+  static bool ReadsRawNumbers(const LogicalType& type);
+  static bool UsesDateFormats(
+    const LogicalType& type, optional_ptr<const DateFormatMap> date_format_map);
+};
+
+}  // namespace duckdb

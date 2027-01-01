@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
 #include <absl/base/thread_annotations.h>
 #include <absl/functional/function_ref.h>
 #include <absl/status/status.h>
@@ -29,21 +30,21 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <iresearch/main/client_context.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
 #include <vector>
 
-#include "catalog/directory.hpp"
-#include "catalog/log.hpp"
-#include "catalog/login.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/version.hpp"
-#include "catalog/walk.hpp"
-#include "search/version_chain.hpp"
-#include "utils/drain_gate.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "server/catalog/directory.hpp"
+#include "server/catalog/drain_gate.hpp"
+#include "server/catalog/log/log.hpp"
+#include "server/catalog/login.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/version.hpp"
+#include "server/storage/version_chain.hpp"
+#include "server/storage/walk_guard.hpp"
 
 namespace sdb::catalog {
 
@@ -71,7 +72,7 @@ struct SessionObjects {
   std::vector<Oid> oid_blocks ABSL_GUARDED_BY(commit_mutex);
 };
 
-struct alignas(64) SessionSlot {
+struct ABSL_CACHELINE_ALIGNED SessionSlot {
   std::atomic<Tick> snapshot{kNoSnapshot};
   std::atomic<Tick> held{kNoSnapshot};
   WalkCounters walks;
@@ -83,7 +84,6 @@ struct alignas(64) SessionSlot {
   bool client = false;
   int32_t process = 0;
   uint64_t session = 0;
-  std::weak_ptr<duckdb::ClientContext> context;
   std::shared_ptr<SessionObjects> objects;
   SessionSlot* next = nullptr;
 };
@@ -92,7 +92,6 @@ struct SessionInfo {
   uint64_t number = 0;
   Oid login = 0;
   Oid place = 0;
-  std::weak_ptr<duckdb::ClientContext> context;
   std::shared_ptr<SessionObjects> objects;
 };
 
@@ -191,17 +190,12 @@ class Transactions final {
   std::optional<Checkpoint> CaptureFinalCheckpoint();
   bool WriteFinalCheckpoint(Checkpoint final, bool tidy);
 
-  SessionSlot& Join();
+  SessionSlot& Join() { return Link(std::make_unique<SessionSlot>()); }
   SessionSlot& JoinSession(const Login& login);
   void Leave(SessionSlot& slot) noexcept ABSL_LOCKS_EXCLUDED(_walk_mutex);
-  void SetContext(SessionSlot& slot, duckdb::ClientContext& context)
-    ABSL_LOCKS_EXCLUDED(_walk_mutex);
   void SetObjects(SessionSlot& slot, std::shared_ptr<SessionObjects> objects)
     ABSL_LOCKS_EXCLUDED(_walk_mutex);
   std::vector<SessionInfo> Sessions() ABSL_LOCKS_EXCLUDED(_walk_mutex);
-  uint64_t SessionCount() const noexcept {
-    return _open_sessions.load(std::memory_order_relaxed);
-  }
 
   bool IsMarked(Oid place) ABSL_LOCKS_EXCLUDED(_walk_mutex);
   bool Mark(Oid place, Tick transaction) ABSL_LOCKS_EXCLUDED(_walk_mutex);
@@ -265,7 +259,6 @@ class Transactions final {
   static constexpr int64_t kMinDeadSlots = 64;
 
   Transactions();
-  ~Transactions();
 
   SessionSlot& Link(std::unique_ptr<SessionSlot> slot) noexcept;
   absl::Status Truncate(duckdb::ClientContext* context, const Pinned* pinned);
@@ -286,7 +279,6 @@ class Transactions final {
   std::atomic<int64_t> _live_slots{0};
   std::atomic<int64_t> _dead_slots{0};
   std::atomic<uint64_t> _last_session{0};
-  std::atomic<uint64_t> _open_sessions{0};
   absl::Mutex _walk_mutex;
   std::vector<Released> _released ABSL_GUARDED_BY(_walk_mutex);
   std::vector<PlaceMark> _marks ABSL_GUARDED_BY(_walk_mutex);

@@ -17,3 +17,10 @@ query
 SELECT reservoir_quantile(d, [0.1, 0.5, 0.9]), typeof(reservoir_quantile(d, [0.1, 0.5, 0.9])) FROM decimals;
 ----
 {1.10,5.50,9.90}	DECIMAL(10,2)[]
+
+
+skipif duckdb
+query
+SELECT reservoir_quantile(d, array_value(0.1, 0.5, 0.9)), typeof(reservoir_quantile(d, array_value(0.1, 0.5, 0.9))) FROM decimals;
+----
+{1.10,5.50,9.90}	DECIMAL(10,2)[]

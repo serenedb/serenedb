@@ -23,13 +23,13 @@
 #include <absl/strings/str_cat.h>
 #include <benchmark/benchmark.h>
 
-#include <iresearch/common/json_document.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "connector/functions/json.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "server/function/scalar/json/pg_json.hpp"
 
 namespace {
 

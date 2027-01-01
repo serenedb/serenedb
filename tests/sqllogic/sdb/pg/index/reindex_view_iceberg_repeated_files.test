@@ -1,0 +1,171 @@
+control substitution on
+
+# An Iceberg table can name one data file several times, for example after a second add of the same files, and can add a file
+# again under the path that it had before. Each snapshot below is one such change, and after a REINDEX the indexes have to answer
+# what the view answers. The second index stores the ids: with them a delete by equality needs no look into the files.
+#   1  a twice, b            4  b added a second time, c added      7  the type of the partition column is wider
+#   2  a delete by position  5  one of the two a is gone
+#   3  a delete by equality  6  a is removed and added again: the old deletes are not for it
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY repeated_en AS split_text(case := 'lower') WITH (frequency, position);
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'red fox'), (2, 'old fox'), (3, 'blue fox')) t(id, body)) TO '${__TEST_DIR__}/a.parquet' (FORMAT parquet, FIELD_IDS {id: 1, body: 2});
+
+statement ok
+COPY (SELECT 4 AS id, 'green fox' AS body) TO '${__TEST_DIR__}/b.parquet' (FORMAT parquet, FIELD_IDS {id: 1, body: 2});
+
+statement ok
+COPY (SELECT 5 AS id, 'new fox' AS body) TO '${__TEST_DIR__}/c.parquet' (FORMAT parquet, FIELD_IDS {id: 1, body: 2});
+
+statement ok
+COPY (SELECT '${__TEST_DIR__}/a.parquet' AS file_path, 1::BIGINT AS pos) TO '${__TEST_DIR__}/position.parquet' (FORMAT parquet, FIELD_IDS {file_path: 2147483546, pos: 2147483545});
+
+statement ok
+COPY (SELECT 3 AS id) TO '${__TEST_DIR__}/equality.parquet' (FORMAT parquet, FIELD_IDS {id: 1});
+
+foreach manifest,kind,content,sequence,files twice,data,0,1,a+a rest,data,0,1,b position,deletes,1,2,position equality,deletes,2,3,equality more,data,0,4,b+c once,data,0,1,a again,data,0,6,a
+
+statement ok
+COPY (
+  SELECT 1::INTEGER AS status, ${sequence}::BIGINT AS snapshot_id, ${sequence}::BIGINT AS sequence_number,
+         ${sequence}::BIGINT AS file_sequence_number,
+         {content: ${content}::INTEGER, file_path: filename, file_format: 'PARQUET', partition: {part: 7::INTEGER},
+          record_count: 1::BIGINT, file_size_in_bytes: size::BIGINT,
+          equality_ids: CASE WHEN ${content} = 2 THEN [1::INTEGER] END} AS data_file
+  FROM (SELECT unnest(string_split('${files}', '+')) AS name)
+  JOIN read_blob('${__TEST_DIR__}/*.parquet') ON filename = '${__TEST_DIR__}/' || name || '.parquet'
+  ORDER BY name
+) TO '${__TEST_DIR__}/${manifest}.avro' (
+  FORMAT avro,
+  METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '2', 'content': '${kind}'},
+  FIELD_IDS {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4,
+             data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101,
+                         partition: {__duckdb_field_id: 102, part: 1000}, record_count: 103, file_size_in_bytes: 104,
+                         equality_ids: {__duckdb_field_id: 135, list: 136}}}
+);
+
+endloop
+
+system ok
+mkdir "$__TEST_DIR__/metadata"
+
+foreach version,part_type,manifests 1,int,twice+rest 2,int,twice+rest+position 3,int,twice+rest+position+equality 4,int,twice+rest+position+equality+more 5,int,once+rest+position+equality+more 6,int,again+rest+position+equality+more 7,long,again+rest+position+equality+more
+
+statement ok
+COPY (
+  SELECT '${__TEST_DIR__}/' || name || '.avro' AS manifest_path, 1000::BIGINT AS manifest_length, 0::INTEGER AS partition_spec_id,
+         content::INTEGER AS content, sequence::BIGINT AS sequence_number, sequence::BIGINT AS min_sequence_number,
+         sequence::BIGINT AS added_snapshot_id
+  FROM (VALUES ('twice', 0, 1), ('rest', 0, 1), ('position', 1, 2), ('equality', 1, 3), ('more', 0, 4), ('once', 0, 1),
+               ('again', 0, 6)) t(name, content, sequence)
+  WHERE name IN (SELECT unnest(string_split('${manifests}', '+')))
+) TO '${__TEST_DIR__}/list_${version}.avro' (
+  FORMAT avro,
+  FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517, sequence_number: 515,
+             min_sequence_number: 516, added_snapshot_id: 503}
+);
+
+statement ok
+COPY (
+  SELECT to_json({
+    'format-version': 2, 'table-uuid': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'location': '${__TEST_DIR__}',
+    'last-sequence-number': ${version}, 'last-updated-ms': 1700000000000, 'last-column-id': 3, 'current-schema-id': 0,
+    'schemas': [{'type': 'struct', 'schema-id': 0, 'fields': [
+      {'id': 1, 'name': 'id', 'required': false, 'type': 'int'},
+      {'id': 2, 'name': 'body', 'required': false, 'type': 'string'},
+      {'id': 3, 'name': 'part', 'required': false, 'type': '${part_type}'}]}],
+    'default-spec-id': 0,
+    'partition-specs': [{'spec-id': 0, 'fields': [{'source-id': 3, 'field-id': 1000, 'name': 'part', 'transform': 'identity'}]}],
+    'last-partition-id': 1000, 'default-sort-order-id': 0, 'sort-orders': [{'order-id': 0, 'fields': []}],
+    'current-snapshot-id': ${version},
+    'snapshots': [{'snapshot-id': id, 'parent-snapshot-id': id - 1, 'sequence-number': id, 'timestamp-ms': 1700000000000 + id,
+                   'schema-id': 0, 'manifest-list': '${__TEST_DIR__}/list_' || id || '.avro', 'summary': {'operation': 'overwrite'}}
+                  for id in range(1, ${version} + 1)]
+  })::TEXT::BLOB
+) TO '${__TEST_DIR__}/metadata/v${version}.metadata.json' (FORMAT blob);
+
+endloop
+
+statement ok
+COPY (SELECT '1'::BLOB) TO '${__TEST_DIR__}/metadata/version-hint.text' (FORMAT blob);
+
+statement ok
+CREATE VIEW repeated AS SELECT * FROM iceberg_scan('${__TEST_DIR__}');
+
+statement ok
+CREATE INDEX repeated_i ON repeated USING inverted(body repeated_en);
+
+statement ok
+CREATE INDEX repeated_ids_i ON repeated USING inverted(body repeated_en) INCLUDE (id);
+
+foreach version,ids 1,{1:1:2:2:3:3:4} 2,{1:1:3:3:4} 3,{1:1:4} 4,{1:1:4:4:5} 5,{1:4:4:5} 6,{1:2:3:4:4:5} 7,{1:2:3:4:4:5}
+
+statement ok
+COPY (SELECT '${version}'::BLOB) TO '${__TEST_DIR__}/metadata/version-hint.text' (FORMAT blob);
+
+statement ok
+REINDEX INDEX repeated_i;
+
+statement ok
+REINDEX INDEX repeated_ids_i;
+
+query
+SELECT source, ids FROM (
+  SELECT 'view' AS source, list(id ORDER BY id) AS ids FROM repeated
+  UNION ALL SELECT 'index', list(id ORDER BY id) FROM repeated_i WHERE body @@ 'fox'
+  UNION ALL SELECT 'index with ids', list(id ORDER BY id) FROM repeated_ids_i WHERE body @@ 'fox'
+) WHERE ids <> replace('${ids}', ':', ',')::INTEGER[] ORDER BY source;
+----
+source	ids
+
+statement ok
+REINDEX INDEX repeated_i;
+
+statement ok
+REINDEX INDEX repeated_ids_i;
+
+endloop
+
+query
+SELECT id, body, part, pg_typeof(part) FROM repeated_i WHERE body @@ 'red' OR body @@ 'green' ORDER BY id;
+----
+id	body	part	pg_typeof
+1	red fox	7	integer
+4	green fox	7	integer
+4	green fox	7	integer
+
+query
+SELECT index_name, action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs()
+WHERE database_name = current_database() AND index_name LIKE 'repeated%' ORDER BY index_name, finish_time;
+----
+index_name	action	files_added	files_changed	files_removed	files_rescanned
+repeated_i	up_to_date	0	0	0	0
+repeated_i	up_to_date	0	0	0	0
+repeated_i	delta	0	3	0	2
+repeated_i	up_to_date	0	0	0	0
+repeated_i	delta	0	3	0	2
+repeated_i	up_to_date	0	0	0	0
+repeated_i	delta	1	2	0	2
+repeated_i	up_to_date	0	0	0	0
+repeated_i	delta	0	1	0	1
+repeated_i	up_to_date	0	0	0	0
+repeated_i	delta	0	1	0	1
+repeated_i	up_to_date	0	0	0	0
+repeated_i	up_to_date	0	0	0	0
+repeated_i	up_to_date	0	0	0	0
+repeated_ids_i	up_to_date	0	0	0	0
+repeated_ids_i	up_to_date	0	0	0	0
+repeated_ids_i	delta	0	3	0	2
+repeated_ids_i	up_to_date	0	0	0	0
+repeated_ids_i	delta	0	3	0	2
+repeated_ids_i	up_to_date	0	0	0	0
+repeated_ids_i	delta	1	2	0	2
+repeated_ids_i	up_to_date	0	0	0	0
+repeated_ids_i	delta	0	1	0	1
+repeated_ids_i	up_to_date	0	0	0	0
+repeated_ids_i	delta	0	1	0	1
+repeated_ids_i	up_to_date	0	0	0	0
+repeated_ids_i	up_to_date	0	0	0	0
+repeated_ids_i	up_to_date	0	0	0	0

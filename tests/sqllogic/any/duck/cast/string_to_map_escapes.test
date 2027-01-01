@@ -161,3 +161,8 @@ SELECT
 	TRY_CAST('{1=x}' AS MAP(INTEGER, INTEGER));
 ----
 NULL	{"(1,)"}
+
+query
+SELECT TRY_CAST(MAP {'k\': ''}::VARCHAR AS MAP(VARCHAR, VARCHAR)) = MAP {'k\': ''}, TRY_CAST(MAP {'k\': 'a, b', 'l\': '{'}::VARCHAR AS MAP(VARCHAR, VARCHAR)) = MAP {'k\': 'a, b', 'l\': '{'};
+----
+t	t

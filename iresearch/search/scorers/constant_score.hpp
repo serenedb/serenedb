@@ -23,6 +23,7 @@
 #include <string>
 
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/search/scorers/unscored.hpp"
 
 namespace irs {
 
@@ -56,9 +57,11 @@ class ConstantScore final : public irs::ScorerBase<ConstantScore, void> {
 
   bool ScoresPerDoc() const noexcept final { return false; }
 
-  bool equals(const Scorer& other) const noexcept final;
+  std::string ToString() const final {
+    return absl::StrCat("constant(value=", _value, ")");
+  }
 
-  std::string ToString() const final;
+  Options GetOptions() const noexcept { return {.value = _value}; }
 
  private:
   score_t _value;
@@ -82,11 +85,10 @@ inline bool NeedsTermStats(const Scorer& scorer) {
 }
 
 inline const Scorer* ResolveScorer(const Scorer* own, const Scorer* parent) {
-  if (own == nullptr) {
+  if (!own || (parent && IsUnscored(*parent))) {
     return parent;
   }
-  if (parent != nullptr && IsConstScoreSingleton(own) &&
-      !NeedsTermStats(*parent)) {
+  if (parent && IsConstScoreSingleton(own) && !NeedsTermStats(*parent)) {
     return parent;
   }
   return own;

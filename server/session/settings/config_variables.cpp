@@ -1,0 +1,752 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2025 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
+#include <absl/strings/str_split.h>
+#include <fast_float/fast_float.h>
+
+#include <array>
+#include <bit>
+#include <cmath>
+#include <iterator>
+#include <limits>
+#include <magic_enum/magic_enum.hpp>
+#include <ranges>
+#include <string>
+#include <string_view>
+
+#include "iresearch/io/buffer/block_size.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/config.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/search/terms/pattern_cache.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/datetime/helpers.hpp"
+#include "iresearch/utils/icu/datetime/timezone.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/meta/enum_util.hpp"
+#include "server/app/run_history.hpp"
+#include "server/app/version.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/lookup.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/rights/rights.hpp"
+#include "server/catalog/secret/secret.hpp"
+#include "server/catalog/session.hpp"
+#include "server/catalog/static_strings.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/network/auth/hba.hpp"
+#include "server/network/auth/ident_map.hpp"
+#include "server/network/http/client.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "server/replication/settings.hpp"
+#include "server/replication/worker_slots.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/config.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/storage/store_options.hpp"
+
+namespace sdb {
+namespace {
+
+constexpr std::pair<std::string_view, double> kTimeUnits[] = {
+  {"us", 0.001},  {"ms", 1},      {"s", 1000},
+  {"min", 60000}, {"h", 3600000}, {"d", 86400000},
+};
+
+}  // namespace
+
+int64_t ParseDurationMillis(std::string_view name, std::string_view text,
+                            double unitless_ms) {
+  auto trimmed = absl::StripAsciiWhitespace(text);
+  const bool negative = trimmed.starts_with('-');
+  if (negative || trimmed.starts_with('+')) {
+    trimmed.remove_prefix(1);
+  }
+  const char* const begin = trimmed.data();
+  const char* const end = begin + trimmed.size();
+  const bool hex = trimmed.size() > 2 &&
+                   absl::StartsWithIgnoreCase(trimmed, "0x") &&
+                   absl::IsHexDigit(trimmed[2]);
+  const auto octal_digits =
+    std::min(trimmed.find_first_not_of("01234567"), trimmed.size());
+  const bool octal =
+    octal_digits > 1 && trimmed[0] == '0' &&
+    trimmed.find_first_of("89.eE", octal_digits) != octal_digits;
+  double number = 0;
+  const auto [ptr, ec] = [&] -> fast_float::from_chars_result {
+    if (!hex && !octal) {
+      return fast_float::from_chars(begin, end, number);
+    }
+    uint64_t integer = 0;
+    const auto result =
+      fast_float::from_chars(begin + (hex ? 2 : 1), end, integer, hex ? 16 : 8);
+    number = static_cast<double>(integer);
+    return result;
+  }();
+  if (ec != std::errc{} || !std::isfinite(number) || trimmed.starts_with('-')) {
+    duckdb::Settings::ThrowInvalidValue(name, text);
+  }
+  const auto unit = absl::StripLeadingAsciiWhitespace(
+    trimmed.substr(static_cast<size_t>(ptr - trimmed.data())));
+  double ms = negative ? -number : number;
+  if (unit.empty()) {
+    ms *= unitless_ms;
+  } else {
+    const auto it = absl::c_find_if(
+      kTimeUnits, [&](const std::pair<std::string_view, double>& time_unit) {
+        return time_unit.first == unit;
+      });
+    if (it == std::end(kTimeUnits)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""),
+        ERR_HINT("Valid units for this parameter are \"us\", "
+                 "\"ms\", \"s\", \"min\", \"h\", and \"d\"."));
+    }
+    ms *= it->second;
+    if (it != std::begin(kTimeUnits)) {
+      const auto smaller = std::prev(it)->second;
+      ms = std::rint(ms / smaller) * smaller;
+    }
+  }
+  ms = std::rint(ms);
+  if (ms < 0 || ms > std::numeric_limits<int32_t>::max()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(absl::StrFormat("%g", ms),
+                            " ms is outside the valid range for parameter \"",
+                            name, "\" (0 ms .. 2147483647 ms)"));
+  }
+  return static_cast<int64_t>(ms);
+}
+
+std::string FormatDuration(int64_t ms) {
+  if (ms == 0) {
+    return "0";
+  }
+  for (const auto& [unit, scale] : std::views::reverse(kTimeUnits)) {
+    const auto factor = static_cast<int64_t>(scale);
+    if (factor != 0 && ms % factor == 0) {
+      return absl::StrCat(ms / factor, unit);
+    }
+  }
+  return absl::StrCat(ms, "ms");
+}
+
+namespace {
+
+CreateroleSelfGrant ParseCreateroleSelfGrant(std::string_view text) {
+  CreateroleSelfGrant result;
+  if (text.empty()) {
+    return result;
+  }
+  for (const auto option : absl::StrSplit(text, ',')) {
+    const auto keyword =
+      absl::AsciiStrToLower(absl::StripAsciiWhitespace(option));
+    if (keyword == "set") {
+      result.set = true;
+    } else if (keyword == "inherit") {
+      result.inherit = true;
+    } else {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("invalid value for parameter \"createrole_self_grant\": \"",
+                text, "\""),
+        ERR_DETAIL(keyword.empty() ? std::string{"List syntax is invalid."}
+                                   : absl::StrCat("Unrecognized key word: \"",
+                                                  keyword, "\".")));
+    }
+  }
+  return result;
+}
+
+}  // namespace
+
+CreateroleSelfGrant GetCreateroleSelfGrant(duckdb::ClientContext& context) {
+  return ParseCreateroleSelfGrant(
+    duckdb::Settings::Get<duckdb::CreateroleSelfGrantSetting>(context));
+}
+
+}  // namespace sdb
+namespace duckdb {
+namespace {
+
+void RejectZero(SettingCallbackInfo& info, Value& input) {
+  if (input.GetValue<uint64_t>() == 0) {
+    Settings::ThrowInvalidValue(info.option.name, input.ToString());
+  }
+}
+
+void AtLeastOne(SettingCallbackInfo& info, Value& input) {
+  if (UBigIntValue::Get(input) == 0) {
+    Settings::ThrowInvalid(info.option.name, " must be at least 1");
+  }
+}
+
+template<int32_t Least, int32_t Most = std::numeric_limits<int32_t>::max()>
+void InRange(SettingCallbackInfo& info, Value& input) {
+  const auto number = input.GetValue<int32_t>();
+  if (number < Least || number > Most) {
+    Settings::ThrowInvalidValue(info.option.name, input.ToString());
+  }
+}
+
+void PositiveOrMinusOne(SettingCallbackInfo& info, Value& input) {
+  const auto number = input.GetValue<int32_t>();
+  if (number == 0 || number < -1) {
+    Settings::ThrowInvalidValue(info.option.name, input.ToString());
+  }
+}
+
+template<typename E>
+void OneOfEnum(SettingCallbackInfo& info, Value& input) {
+  const auto value = SettingEnum<E>(info.option.name, input.ToString());
+  input = Value{absl::AsciiStrToLower(magic_enum::enum_name(value))};
+}
+
+void WarnNotEnforced(SettingCallbackInfo& info, Value& input) {
+  auto& context = *info.context;
+  const auto& option = info.option;
+  Value current;
+  if (!sdb::SessionSettings::Read(context, option, current)) {
+    return;
+  }
+  const auto is = [&](const Value& known) {
+    return known.type().id() == LogicalTypeId::VARCHAR &&
+               input.type().id() == LogicalTypeId::VARCHAR && !known.IsNull() &&
+               !input.IsNull()
+             ? absl::EqualsIgnoreCase(StringValue::Get(known),
+                                      StringValue::Get(input))
+             : Value::NotDistinctFrom(known, input);
+  };
+  if (is(current) || is(option.initial.value)) {
+    return;
+  }
+  sdb::ConnectionContext::Get(context).AddNotice(SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_WARNING),
+    ERR_MSG(
+      "parameter \"", option.name,
+      "\" is accepted for compatibility but is not enforced by serened")));
+}
+
+template<int64_t UnitlessMs>
+void ServerDuration(SettingCallbackInfo& info, Value& input) {
+  input = Value{sdb::FormatDuration(sdb::ParseDurationMillis(
+    info.option.name, input.ToString(), static_cast<double>(UnitlessMs)))};
+}
+
+uint64_t DurationNumber(std::string_view name, const Value& value) {
+  return static_cast<uint64_t>(
+    sdb::ParseDurationMillis(name, StringValue::Get(value), 1));
+}
+
+void CheckDefaultSecret(SettingCallbackInfo& info, Value& input) {
+  const auto& name = StringValue::Get(input);
+  if (info.scope == SetScope::GLOBAL && !name.empty()) {
+    sdb::catalog::GetSecretByName(*info.context,
+                                  sdb::catalog::SecretsOf::InstanceOnly, name);
+  }
+}
+
+void SetAuthText(const SettingCallbackInfo& info, const Value& input,
+                 std::string_view what,
+                 std::string (*set)(std::string_view text)) {
+  if (!info.context) {
+    return;
+  }
+  const auto error = set(input.ToString());
+  if (error.empty()) {
+    return;
+  }
+  if (info.is_reset) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(error));
+  }
+  Settings::ThrowInvalid("invalid ", what, ": ", error);
+}
+
+const sdb::catalog::Object& RoleNamed(ClientContext& context,
+                                      std::string_view name) {
+  const QualifiedName written{Identifier{name}};
+  return sdb::catalog::SessionLookup(context).Get(sdb::catalog::NameSet::Roles,
+                                                  {.name = written});
+}
+
+std::vector<ConfigurationOption> GeneratedSettings() {
+  return {
+#include "server/session/settings/config_options.gen.inc"
+  };
+}
+
+}  // namespace
+
+void SdbAnnRescoreWidthSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  const auto width = input.GetValue<double>();
+  if (!std::isfinite(width) || (width < 0.0 && width != -1.0)) {
+    Settings::ThrowInvalidValue(Name, input.ToString());
+  }
+}
+
+void SdbIvfSampleFactorSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  const auto factor = input.GetValue<double>();
+  if (factor <= 0.0 || factor > 1.0) {
+    Settings::ThrowInvalidValue(Name, input.ToString());
+  }
+}
+
+Value SdbPatternCacheSizeSetting::GetDefault() {
+  return Value::UBIGINT(irs::PatternCache::kDefaultCapacity);
+}
+
+void SdbPatternCacheSizeSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  irs::PatternCache::Instance().SetCapacity(input.GetValue<uint64_t>());
+}
+
+Value CompactionFloorSegmentBytesSetting::GetDefault() {
+  return Value::UBIGINT(
+    sdb::search::StoreOptions{}.compaction_floor_segment_bytes);
+}
+
+Value CompactionMaxSegmentsSetting::GetDefault() {
+  return Value::UINTEGER(sdb::search::StoreOptions{}.compaction_max_segments);
+}
+
+Value CompactionMaxSegmentsBytesSetting::GetDefault() {
+  return Value::UBIGINT(
+    sdb::search::StoreOptions{}.compaction_max_segments_bytes);
+}
+
+void CompactionThreadsSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  constexpr uint32_t kMost = 1024;
+  const auto threads = input.GetValue<uint32_t>();
+  if (threads > kMost) {
+    Settings::ThrowInvalid(threads,
+                           " is outside the valid range for parameter \"", Name,
+                           "\" (0 .. ", kMost, ")");
+  }
+}
+
+void DefaultTablespaceSetting::OnSet(SettingCallbackInfo& info, Value& input) {
+  // The tablespace can still be created before the value is set
+  if (info.only_checks) {
+    return;
+  }
+  const auto name = input.ToString();
+  if (name.empty()) {
+    return;
+  }
+  const QualifiedName written{Identifier{name}};
+  if (!sdb::catalog::SessionLookup(*info.context)
+         .Find(sdb::catalog::NameSet::Tablespaces, {.name = written})) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid value for parameter \"", Name, "\": \"", name, "\""),
+      ERR_DETAIL("Tablespace \"", name, "\" does not exist."));
+  }
+}
+
+void MaxWalSizeSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  const auto text = input.ToString();
+  uint64_t bytes = 0;
+  try {
+    bytes = RuntimeConfig::ParseMemoryLimit(text);
+  } catch (const irs::SqlError&) {
+  }
+  if (bytes == 0) {
+    Settings::ThrowInvalidValue(Name, text);
+  }
+  sdb::catalog::Transactions::Get().SetMaxLogBytes(bytes);
+}
+
+Value RowGroupSizeSetting::GetDefault() {
+  return Value::UINTEGER(DEFAULT_ROW_GROUP_SIZE);
+}
+
+void RowGroupSizeSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  const auto rows = input.GetValue<uint32_t>();
+  if (rows == 0 || rows % STANDARD_VECTOR_SIZE != 0) {
+    Settings::ThrowInvalid(
+      "invalid value for parameter \"", Name, "\": \"", input.ToString(),
+      "\" (must be a positive multiple of the vector size ",
+      STANDARD_VECTOR_SIZE, ")");
+  }
+}
+
+void SdbObjectCacheSizeSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  auto& cache = GlobalObjectCache::Get();
+  if (const auto bytes = input.GetValue<uint64_t>(); bytes != 0) {
+    cache.SetMaxMemory(bytes);
+  } else {
+    cache.SetAutomaticMaxMemory(BufferPool::Get().GetMaxMemory());
+  }
+}
+
+Value SegmentMemoryMaxSetting::GetDefault() {
+  return Value::UBIGINT(sdb::search::StoreOptions{}.segment_memory_max);
+}
+
+void SegmentMemoryMaxSetting::OnSet(SettingCallbackInfo& info, Value& input) {
+  RejectZero(info, input);
+  if (input.GetValue<uint64_t>() > std::numeric_limits<uint32_t>::max()) {
+    Settings::ThrowInvalid("invalid value for parameter \"", Name, "\": \"",
+                           input.ToString(), "\": it must be below 4294967296");
+  }
+}
+
+void ApplicationNameSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  const auto raw = input.ToString();
+  std::string clean;
+  clean.reserve(raw.size());
+  bool dirty = false;
+  for (const unsigned char c : raw) {
+    if (c < 32 || c > 126) {
+      absl::StrAppend(&clean, "\\x", absl::Hex(c, absl::kZeroPad2));
+      dirty = true;
+    } else {
+      clean.push_back(static_cast<char>(c));
+    }
+  }
+  if (dirty) {
+    input = Value{std::move(clean)};
+  }
+}
+
+void ClientEncodingSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  const auto given = input.ToString();
+  std::string name;
+  absl::c_copy_if(given, std::back_inserter(name), absl::ascii_isalnum);
+  if (!absl::EqualsIgnoreCase(name, "utf8") &&
+      !absl::EqualsIgnoreCase(name, "unicode")) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+      ERR_MSG("parameter \"", Name, "\" cannot be changed from \"UTF8\" to \"",
+              given, "\""));
+  }
+  input = Value{"UTF8"};
+}
+
+void ClientMinMessagesSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  static constexpr auto kListed = [] {
+    constexpr auto kLevels = magic_enum::enum_names<sdb::MessageLevel>();
+    std::array<std::string_view, kLevels.size() - 1> listed;
+    absl::c_copy_if(kLevels, listed.begin(),
+                    [](std::string_view level) { return level != "Info"; });
+    return listed;
+  }();
+  const auto text = input.ToString();
+  if (absl::EqualsIgnoreCase(text, "debug")) {
+    input = Value{"debug2"};
+    return;
+  }
+  const auto level = TryEnumFromString<sdb::MessageLevel>(text);
+  if (!level) {
+    Settings::ThrowNotOneOf(Name, text, kListed);
+  }
+  input = Value{absl::AsciiStrToLower(magic_enum::enum_name(*level))};
+}
+
+void DateStyleSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  const auto raw = input.ToString();
+  for (std::string_view field : absl::StrSplit(raw, ',', absl::SkipEmpty())) {
+    const auto token = absl::AsciiStrToUpper(absl::StripAsciiWhitespace(field));
+    static constexpr std::string_view kKnown[] = {
+      "ISO", "SQL", "POSTGRES", "GERMAN", "YMD", "DMY", "MDY", "US", "DEFAULT"};
+    const bool ok =
+      absl::StartsWith(token, "EURO") || absl::StartsWith(token, "NONEURO") ||
+      absl::c_any_of(kKnown, [&](std::string_view k) { return k == token; });
+    if (!ok) {
+      Settings::ThrowInvalidValue(Name, raw);
+    }
+  }
+}
+
+void IntervalStyleSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  const auto raw = input.ToString();
+  const auto token = absl::AsciiStrToUpper(raw);
+  if (token != "POSTGRES" && token != "POSTGRES_VERBOSE" &&
+      token != "SQL_STANDARD" && token != "ISO_8601") {
+    Settings::ThrowInvalidValue(Name, raw);
+  }
+}
+
+Value MaxIdentifierLengthSetting::GetDefault() {
+  return Value::INTEGER(irs::pg::kNameDataLen - 1);
+}
+
+Value ServerVersionSetting::GetDefault() {
+  return Value{sdb::pg::kPgServerVersion};
+}
+
+Value ServerVersionNumSetting::GetDefault() {
+  return Value::INTEGER(sdb::pg::kPgServerVersionNum);
+}
+
+void TimeZoneSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  const auto& raw = StringValue::Get(input);
+  const auto text = absl::StripAsciiWhitespace(raw);
+  double hours = 0;
+  const auto parsed = fast_float::from_chars_advanced(
+    text.data(), text.data() + text.size(), hours,
+    fast_float::parse_options{fast_float::chars_format::general |
+                              fast_float::chars_format::allow_leading_plus});
+  std::string zone;
+  if (!text.empty() && parsed.ec == std::errc{} &&
+      parsed.ptr == text.data() + text.size()) {
+    constexpr double kDay = Interval::HOURS_PER_DAY * Interval::MINS_PER_HOUR;
+    const double exact = hours * Interval::MINS_PER_HOUR;
+    if (!(exact > -kDay && exact < kDay)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("invalid value for parameter \"", Name, "\": \"", raw, "\""),
+        ERR_DETAIL("UTC timezone offset is out of range."));
+    }
+    const auto minutes = std::lround(exact);
+    zone = datetime::TimeZone::FixedOffsetId(
+      static_cast<int32_t>(minutes * Interval::SECS_PER_MINUTE));
+  } else {
+    zone = raw;
+  }
+  std::string error;
+  if (!ICUHelpers::GetTimeZone(zone, &error)) {
+    Settings::ThrowInvalidValue(Name, raw);
+  }
+  input = Value{std::move(zone)};
+}
+
+Value MaxLogicalReplicationWorkersSetting::GetDefault() {
+  return Value::UINTEGER(
+    sdb::replication::DefaultMaxLogicalReplicationWorkers());
+}
+
+void MaxLogicalReplicationWorkersSetting::OnSet(SettingCallbackInfo&,
+                                                Value& input) {
+  sdb::replication::WorkerSlots::Get().SetLimit(input.GetValue<uint32_t>());
+}
+
+void CreateroleSelfGrantSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  sdb::ParseCreateroleSelfGrant(input.ToString());
+}
+
+void HbaSetting::OnSet(SettingCallbackInfo& info, Value& input) {
+  SetAuthText(info, input, "hba ruleset",
+              sdb::network::pg::hba::SetHbaFromTextString);
+}
+
+void SdbIdentSetting::OnSet(SettingCallbackInfo& info, Value& input) {
+  SetAuthText(info, input, "ident map",
+              sdb::network::pg::hba::SetIdentFromTextString);
+}
+
+void RequestJwtClaimsSetting::OnSet(SettingCallbackInfo& info, Value& input) {
+  if (info.only_checks) {
+    return;
+  }
+  const auto claims = sdb::ConnectionContext::Get(*info.context).LoginClaims();
+  if (!claims.empty() && input.ToString() != claims) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+                    ERR_MSG("parameter \"", Name, "\" cannot be changed"));
+  }
+}
+
+void RoleSetting::OnSet(SettingCallbackInfo& info, Value& input) {
+  if (info.only_checks) {
+    return;
+  }
+  const auto name = input.ToString();
+  auto& conn = sdb::ConnectionContext::Get(*info.context);
+  if (name.empty() || name == "none") {
+    conn.ChooseRole(0);
+    input = Value{"none"};
+    return;
+  }
+  const auto& role = RoleNamed(*info.context, name);
+  if (!sdb::catalog::Check(conn.View(), conn.Role(conn.Session().SessionRole()),
+                           role, sdb::catalog::AclMode::SetRole)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+                    ERR_MSG("permission denied to set role \"", name, "\""));
+  }
+  SDB_PARK_ONCE_ON_FAILURE("pause_set_role");
+  conn.ChooseRole(role.header.oid);
+}
+
+Value SessionAuthorizationSetting::GetDefault() {
+  return Value{irs::StaticStrings::kDefaultUser};
+}
+
+void SessionAuthorizationSetting::OnSet(SettingCallbackInfo& info,
+                                        Value& input) {
+  if (info.only_checks) {
+    return;
+  }
+  auto& conn = sdb::ConnectionContext::Get(*info.context);
+  const auto login = conn.Session().LoggedIn().role;
+  if (info.is_reset) {
+    conn.SetSessionRole(login);
+    sdb::SessionSettings::Reset(*info.context, RoleSetting::Name, info.scope);
+    return;
+  }
+  const auto name = input.ToString();
+  const auto role = RoleNamed(*info.context, name).header.oid;
+  if (role != login) {
+    sdb::catalog::Check(conn.Role(login),
+                        sdb::catalog::StatementRule::SetSessionAuthorization)
+      .Require(name);
+  }
+  conn.SetSessionRole(role);
+  conn.SetSetting(RoleSetting::Name, "none");
+}
+
+#ifdef DEBUG
+void DebugVerificationSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  g_debug_verify_enabled.store(input.GetValue<bool>(),
+                               std::memory_order_relaxed);
+}
+#endif
+
+#ifdef SDB_FAULT_INJECTION
+void SdbFaultsSetting::OnSet(SettingCallbackInfo& info, Value& input) {
+  if (info.is_reset) {
+    FaultPoints::Clear();
+    return;
+  }
+  // SESSION scope, though the registry behind it is process-global: it
+  // is the only scope that works. GLOBAL is refused inside a
+  // transaction, and every crash-recovery test arms its fault inside an
+  // uncommitted txn; LOCAL would promise a rollback the registry cannot
+  // give. PG's PGC_SUSET developer knobs are declared the same way --
+  // session-scoped and superuser-gated -- and the gate is what makes the
+  // mismatch safe: only a superuser can reach the global registry.
+  if (info.scope == SetScope::LOCAL) {
+    Settings::ThrowInvalid("parameter \"", Name, "\" cannot be set locally");
+  }
+  if (info.only_checks) {
+    return;
+  }
+  const auto text = input.ToString();
+  if (text.starts_with('-')) {
+    if (!FaultPoints::Disarm(std::string_view{text}.substr(1))) {
+      Settings::ThrowInvalid("failure point '", text, "' not set");
+    }
+  } else {
+    if (!FaultPoints::Arm(text)) {
+      Settings::ThrowInvalid("failure point '", text, "' already set");
+    }
+    SDB_WARN(GENERAL, "activating intentional failure point '", text,
+             "'. the server will misbehave!");
+  }
+  input = Value{absl::StrJoin(FaultPoints::List(), ",")};
+}
+#endif
+
+Value SdbJobHistorySizeSetting::GetDefault() {
+  return Value::UBIGINT(sdb::utils::kDefaultRunHistorySize);
+}
+
+Value SdbReindexHistorySizeSetting::GetDefault() {
+  return Value::UBIGINT(sdb::utils::kDefaultRunHistorySize);
+}
+
+void SdbStackTraceTimeoutSetting::OnSet(SettingCallbackInfo& info,
+                                        Value& input) {
+  constexpr uint32_t kMost = 10000;
+  RejectZero(info, input);
+  if (input.GetValue<uint32_t>() > kMost) {
+    Settings::ThrowInvalid("invalid value for parameter \"", Name, "\": \"",
+                           input.ToString(), "\": it must be at most ", kMost);
+  }
+}
+
+}  // namespace duckdb
+namespace sdb {
+namespace {
+
+void SetAsyncThreads(duckdb::SettingCallbackInfo& info, duckdb::Value& input) {
+  duckdb::AsyncThreadsSetting::OnSet(info, input);
+  if (info.scope == duckdb::SetScope::GLOBAL && irs::Runtime::Find()) {
+    irs::http::FitPoolCapacity(duckdb::BigIntValue::Get(input));
+  }
+}
+
+}  // namespace
+
+std::vector<duckdb::ConfigurationOption> ServerSettings() {
+  auto settings = duckdb::LibrarySettings();
+  settings[duckdb::AsyncThreadsSetting::SettingIndex].set_callback =
+    SetAsyncThreads;
+  settings.append_range(std::views::as_rvalue(duckdb::GeneratedSettings()));
+  return settings;
+}
+
+namespace connector {
+
+duckdb::Value ValidateSetting(duckdb::ClientContext& context,
+                              std::string_view name,
+                              const duckdb::Value& value) {
+  if (value.IsNull()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(name, " setting cannot be NULL"));
+  }
+  if (name == search::kBlockSizeOption) {
+    auto result = sdb::SessionSettings::ValueOf(
+      context, name, duckdb::LogicalType::UINTEGER, value);
+    const auto n = result.GetValue<uint32_t>();
+    if (!std::has_single_bit(n) || n < duckdb::Storage::MIN_BLOCK_ALLOC_SIZE ||
+        n > duckdb::Storage::MAX_BLOCK_ALLOC_SIZE) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("invalid value for parameter \"block_size\": \"",
+                result.ToString(), "\" (must be a power of two from ",
+                duckdb::Storage::MIN_BLOCK_ALLOC_SIZE, " to ",
+                duckdb::Storage::MAX_BLOCK_ALLOC_SIZE, ")"));
+    }
+    return result;
+  }
+  const auto* option = duckdb::RuntimeConfig::GetOptionByName(name);
+  SDB_ASSERT(option);
+  auto result =
+    sdb::SessionSettings::ValueOf(context, name, option->type, value);
+  if (option->set_callback) {
+    duckdb::SettingCallbackInfo info{
+      .config = irs::Runtime::Get().Config(),
+      .option = *option,
+      .context = &context,
+      .scope = duckdb::SetScope::AUTOMATIC,
+    };
+    option->set_callback(info, result);
+  }
+  return result;
+}
+
+}  // namespace connector
+}  // namespace sdb

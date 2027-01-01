@@ -1,0 +1,34 @@
+control substitution on
+
+# description: A LIMIT that is satisfied in the middle of a batch ends the materialized CTEs below it
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads = 4;
+
+statement ok
+COPY (SELECT i FROM range(600000) t(i)) TO '${__TEST_DIR__}/left.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT i + 600000 AS i FROM range(600000) t(i)) TO '${__TEST_DIR__}/right.parquet' (FORMAT parquet);
+
+loop run 0 5
+
+query
+WITH first AS MATERIALIZED (
+	SELECT i FROM '${__TEST_DIR__}/left.parquet'
+	UNION ALL
+	SELECT i FROM '${__TEST_DIR__}/right.parquet'
+), second AS MATERIALIZED (
+	SELECT i FROM first
+)
+SELECT count(*) AS n, min(i) AS lowest, max(i) AS highest
+FROM (SELECT i FROM second LIMIT 750000);
+----
+n	lowest	highest
+750000	0	749999
+
+endloop

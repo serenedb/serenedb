@@ -1,0 +1,63 @@
+# cleanup_pending counts the replaced files that wait for a running statement
+# that may still read them, and drops once that statement ends.
+
+statement ok
+CREATE TABLE cpend (id INTEGER, body VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO cpend SELECT i, 'w' || (i % 13) FROM range(0, 2000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) cpend;
+
+statement ok
+INSERT INTO cpend SELECT i, 'w' || (i % 13) FROM range(2000, 4000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) cpend;
+
+query ok retry 40 backoff 250ms
+SELECT value AS pending FROM sdb_metrics
+WHERE relation_id IS NULL AND metric = 'cleanup_pending';
+----
+pending
+0
+
+connection reader
+statement ok
+BEGIN;
+
+connection reader
+query
+SELECT count(*) AS rows FROM cpend;
+----
+rows
+4000
+
+statement ok
+VACUUM (COMPACT_TABLE) cpend;
+
+query
+SELECT value > 0 AS waiting FROM sdb_metrics
+WHERE relation_id IS NULL AND metric = 'cleanup_pending';
+----
+waiting
+t
+
+connection reader
+query
+SELECT count(*) AS rows FROM cpend;
+----
+rows
+4000
+
+connection reader
+statement ok
+COMMIT;
+
+query ok retry 40 backoff 250ms
+SELECT value AS pending FROM sdb_metrics
+WHERE relation_id IS NULL AND metric = 'cleanup_pending';
+----
+pending
+0

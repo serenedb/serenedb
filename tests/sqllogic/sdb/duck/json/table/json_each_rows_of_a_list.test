@@ -1,0 +1,23 @@
+# json_each and json_tree over a list of documents walk every document of the list.
+
+query
+SELECT q.fullkey FROM (VALUES (1)) o(k), LATERAL json_tree(unnest(CASE WHEN o.k = 1 THEN ['[1]', '{"a":2}'] END)::JSON) q ORDER BY ALL;
+----
+fullkey
+$
+$
+$.a
+$[0]
+
+query
+SELECT q.value::TEXT AS value, q.json::TEXT AS document FROM (VALUES (1)) o(k), LATERAL json_each(unnest(CASE WHEN o.k = 1 THEN ['{"a":[1]}', NULL, '{"a":[2, 3]}'] END)::JSON, '$.a') q ORDER BY ALL;
+----
+value	document
+1	{"a":[1]}
+2	{"a":[2, 3]}
+3	{"a":[2, 3]}
+
+query
+SELECT o.i, count(*) AS n FROM range(3000) o(i), LATERAL json_each(unnest(CASE WHEN o.i >= 0 THEN ['[1]', '[2, 3]', '[]'] END)::JSON) q GROUP BY o.i HAVING count(*) <> 3;
+----
+i	n

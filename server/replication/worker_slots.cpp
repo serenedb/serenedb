@@ -18,15 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/worker_slots.hpp"
+#include "server/replication/worker_slots.hpp"
 
 #include <absl/time/time.h>
 
 #include <algorithm>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/log.hpp>
 
-#include "replication/settings.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/replication/settings.hpp"
 
 namespace sdb::replication {
 namespace {
@@ -58,7 +58,7 @@ bool WorkerSlots::Ready(const std::atomic<bool>& cancelled) const {
 bool WorkerSlots::Acquire(const std::atomic<bool>& cancelled) {
   duckdb::TaskScheduler::BlockingScope blocking;
   absl::MutexLock lock{&_mutex};
-  const auto ready = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
+  const auto ready = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
     return Ready(cancelled);
   };
   while (!cancelled.load(std::memory_order_acquire)) {

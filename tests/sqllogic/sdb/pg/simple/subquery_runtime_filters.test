@@ -1,0 +1,1066 @@
+# Runtime filters and ranges of joins that come from subqueries over a large table.
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+statement ok
+CREATE TABLE srf_big AS SELECT i AS id, i % 1000 AS k, i % 97 AS v, 'k' || (i % 1000) AS name FROM range(50000) r(i);
+
+
+statement ok
+CREATE TABLE srf_outer AS SELECT i AS id, i % 300 AS k, i % 97 AS v, 'k' || (i % 300) AS name FROM range(700) r(i);
+
+
+# Few outer rows filter the rows that are grouped for them.
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(x), sum(x) FROM (SELECT (SELECT sum(b.v) FROM srf_big b WHERE b.k = o.k) AS x FROM srf_outer o) q;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0), sum(#0)
+      PROJECTION (est=17500, rows=700) Projections: x
+        HASH_JOIN (est=17500, rows=700) Join Type: RIGHT; Conditions: k IS NOT DISTINCT FROM k
+          PERFECT_HASH_GROUP_BY (est=25000, rows=300) Groups: #0; Aggregates: sum_no_overflow(#1)
+            TABLE_SCAN (est=50000, rows=15000) Table: srf_big; Projections: k, v
+              Index Filter Prepare: Segments: 1 of 1
+              Column Filter:
+                Column {Field: k; Check: (k <= 299) AND optional: k IN PRF(k)}
+          TABLE_SCAN (est=700, rows=700) Table: srf_outer; Projections: k
+            Index Filter Prepare: Segments: 1 of 1
+
+
+query
+SELECT count(x), sum(x) FROM (SELECT (SELECT sum(b.v) FROM srf_big b WHERE b.k = o.k) AS x FROM srf_outer o) q;
+----
+count	sum
+700	1679734
+
+
+# With more outer rows the groups are built on.
+
+statement ok
+CREATE TABLE srf_many AS SELECT i AS id, i % 400 AS few_k, i % 900 AS most_k, i % 3 AS low, 94 + i % 3 AS high FROM range(4000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(x), sum(x) FROM (SELECT (SELECT sum(b.v) FROM srf_big b WHERE b.k = m.few_k) AS x FROM srf_many m) q;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum(#0)
+  PROJECTION (est=100000) Projections: x
+    HASH_JOIN (est=100000) Join Type: RIGHT; Conditions: few_k IS NOT DISTINCT FROM few_k
+      PERFECT_HASH_GROUP_BY (est=25000) Groups: #0; Aggregates: sum_no_overflow(#1)
+        IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v
+      IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(x), sum(x) FROM (SELECT (SELECT sum(b.v) FROM srf_big b WHERE b.k = m.most_k) AS x FROM srf_many m) q;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum(#0)
+  PROJECTION (est=100000) Projections: x
+    HASH_JOIN (est=100000) Join Type: RIGHT; Conditions: most_k IS NOT DISTINCT FROM most_k
+      PERFECT_HASH_GROUP_BY (est=25000) Groups: #0; Aggregates: sum_no_overflow(#1)
+        IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v
+      IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: most_k
+
+
+query
+SELECT count(x), sum(x) FROM (SELECT (SELECT sum(b.v) FROM srf_big b WHERE b.k = m.few_k) AS x FROM srf_many m) q;
+----
+count	sum
+4000	9597580
+
+
+query
+SELECT count(x), sum(x) FROM (SELECT (SELECT sum(b.v) FROM srf_big b WHERE b.k = m.most_k) AS x FROM srf_many m) q;
+----
+count	sum
+4000	9595206
+
+
+# EXISTS with an equality and a comparison looks up the distinct outer rows, and their values bound the rows it reads.
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(*) FROM srf_many m WHERE EXISTS (SELECT 1 FROM srf_big b WHERE b.k = m.few_k AND b.v < m.low);
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      CTE (est=800, rows=0) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: HYBRID_FANOUT; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED; Materialized Consumers: 1
+        TABLE_SCAN (est=4000, rows=4000) Table: srf_many; Projections: few_k, low
+          Index Filter Prepare: Segments: 1 of 1
+        PROJECTION (est=800, rows=1956) Projections: 42
+          HASH_JOIN (est=800, rows=1956) Join Type: SEMI; Conditions: low IS NOT DISTINCT FROM low, few_k IS NOT DISTINCT FROM few_k
+            CTE_SCAN (est=4000, rows=4000) CTE Index: 18
+            PROJECTION (est=100000, rows=621) Projections: low, few_k
+              HASH_JOIN (est=100000, rows=621) Join Type: INNER; Conditions: k = few_k, v < low
+                FILTER (est=50000, rows=621) Expression: (k <= 399)
+                  TABLE_SCAN (est=50000, rows=621) Table: srf_big; Projections: k, v
+                    Index Filter Prepare: Segments: 1 of 1
+                    Column Filter:
+                      And
+                        Column {Field: k; Check: optional: k IN PRF(few_k)}
+                        Column {Field: v; Check: (v <= 2) AND optional: (v <= 2)}
+                PERFECT_HASH_GROUP_BY (est=2000, rows=1200) Groups: #0, #1
+                  PROJECTION (est=4000, rows=4000) Projections: #[0.1], #[0.0]
+                    CTE_SCAN (est=4000, rows=4000) CTE Index: 18; CTE Mode: DIRECT; Consumer: 1
+
+
+query
+SELECT count(*) FROM srf_many m WHERE EXISTS (SELECT 1 FROM srf_big b WHERE b.k = m.few_k AND b.v < m.low);
+----
+count
+1956
+
+
+query
+SELECT count(*) FROM srf_many m WHERE NOT EXISTS (SELECT 1 FROM srf_big b WHERE b.k = m.few_k AND b.v > m.high);
+----
+count
+2043
+
+
+query
+SELECT count(*) FROM srf_many m WHERE EXISTS (SELECT 1 FROM srf_big b WHERE b.k = m.few_k AND b.v <= m.low);
+----
+count
+3291
+
+
+query
+SELECT count(*) FROM srf_many m WHERE EXISTS (SELECT 1 FROM srf_big b WHERE b.k = m.few_k AND b.v >= m.high);
+----
+count
+3288
+
+
+# So does the same comparison in the select list.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FILTER (WHERE found) FROM (SELECT EXISTS (SELECT 1 FROM srf_big b WHERE b.k = m.few_k AND b.v < m.low) AS found FROM srf_many m) q;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=800) Projections: 42
+    CTE (est=800) CTE Name: __correlated_rows_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
+      IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k, low
+      PROJECTION (est=800) Projections: 42
+        FILTER (est=800) Expression: found
+          HASH_JOIN (est=4000) Join Type: MARK; Conditions: low IS NOT DISTINCT FROM low, few_k IS NOT DISTINCT FROM few_k
+            CTE_SCAN (est=4000) CTE Index: 24
+            PROJECTION (est=100000) Projections: low, few_k
+              HASH_JOIN (est=100000) Join Type: INNER; Conditions: k = few_k, v < low
+                FILTER (est=50000) Expression: (k <= 399)
+                  IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v; Column Filter: (v <= 2)
+                PERFECT_HASH_GROUP_BY (est=2000) Groups: #0, #1
+                  PROJECTION (est=4000) Projections: #[0.1], #[0.0]
+                    CTE_SCAN (est=4000) CTE Index: 24
+
+
+query
+SELECT count(*) FILTER (WHERE found) FROM (SELECT EXISTS (SELECT 1 FROM srf_big b WHERE b.k = m.few_k AND b.v < m.low) AS found FROM srf_many m) q;
+----
+count
+1956
+
+
+# An inequality finds a different row at once, so its inner side is joined as it is.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FILTER (WHERE found) FROM (SELECT EXISTS (SELECT 1 FROM srf_big b WHERE b.k = m.few_k AND b.v <> m.low) AS found FROM srf_many m) q;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=800) Projections: 42
+    FILTER (est=800) Expression: found
+      HASH_JOIN (est=4000) Join Type: MARK; Conditions: few_k IS NOT DISTINCT FROM few_k, low IS DISTINCT FROM low
+        IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k, low
+        IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: v, k; Column Filter: (k <= 399)
+
+
+query
+SELECT count(*) FILTER (WHERE found) FROM (SELECT EXISTS (SELECT 1 FROM srf_big b WHERE b.k = m.few_k AND b.v <> m.low) AS found FROM srf_many m) q;
+----
+count
+4000
+
+
+# The bounds of a column don't say how many rows lie in a part of its range, so a filtered table counts as a fifth of its rows.
+
+statement ok
+CREATE TABLE srf_long AS SELECT i AS id, i % 5 AS k, i % 97 AS v FROM range(100000) r(i);
+
+
+statement ok
+CREATE TABLE srf_short AS SELECT i AS id, i % 5 AS k, i % 97 AS v FROM range(5000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(l.id) FROM srf_long l WHERE l.id < 1000 AND NOT EXISTS (SELECT 1 FROM srf_short s WHERE s.id = l.id);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
+  CTE (est=4000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=20000) Table: srf_long; Projections: id; Column Filter: (id < 1000)
+    HASH_JOIN (est=4000) Join Type: ANTI; Conditions: id IS NOT DISTINCT FROM id
+      CTE_SCAN (est=20000) CTE Index: 18
+      HASH_JOIN (est=1000) Join Type: RIGHT_SEMI; Conditions: id = id
+        PERFECT_HASH_GROUP_BY (est=10000) Groups: #0
+          CTE_SCAN (est=20000) CTE Index: 18
+        IRESEARCH_SCAN (est=5000) Table: srf_short; Projections: id; Column Filter: (id <= 1000)
+
+
+query
+SELECT count(*), sum(l.id) FROM srf_long l WHERE l.id < 1000 AND NOT EXISTS (SELECT 1 FROM srf_short s WHERE s.id = l.id);
+----
+count	sum
+0	NULL
+
+
+# The known bounds of the outer values narrow the inner side of every join that only looks for matches.
+
+statement ok
+CREATE TABLE srf_bounds AS SELECT i AS id, (i % 50)::INT AS k, (i % 5)::INT AS low FROM range(60000) r(i);
+
+
+statement ok
+CREATE TABLE srf_wide AS SELECT i AS id, (i % 1000)::INT AS k, (i % 97)::INT AS v FROM range(50000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_bounds o LEFT JOIN srf_wide w ON w.k = o.k AND w.id = o.id;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=60000) Join Type: LEFT; Conditions: k = k, id = id
+    IRESEARCH_SCAN (est=60000) Table: srf_bounds; Projections: k, id
+    IRESEARCH_SCAN (est=50000) Table: srf_wide; Projections: k, id; Column Filter: (k <= 49)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_bounds o ANTI JOIN srf_wide w ON w.k = o.k AND w.id = o.id;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=12000) Join Type: ANTI; Conditions: k = k, id = id
+    IRESEARCH_SCAN (est=60000) Table: srf_bounds; Projections: k, id
+    IRESEARCH_SCAN (est=50000) Table: srf_wide; Projections: k, id; Column Filter: (k <= 49)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, o.k IN (SELECT w.k FROM srf_wide w) AS found FROM srf_bounds o;
+----
+QUERY PLAN
+HASH_JOIN (est=60000) Join Type: MARK; Conditions: k = #0
+  IRESEARCH_SCAN (est=60000) Table: srf_bounds; Projections: id, k
+  IRESEARCH_SCAN (est=50000) Table: srf_wide; Projections: k; Column Filter: (k <= 49)
+
+
+query
+SELECT count(*), count(w.id) FROM srf_bounds o LEFT JOIN srf_wide w ON w.k = o.k AND w.id = o.id;
+----
+count	count
+60000	2500
+
+
+query
+SELECT count(*) FROM srf_bounds o ANTI JOIN srf_wide w ON w.k = o.k AND w.id = o.id;
+----
+count
+57500
+
+
+query
+SELECT count(*), count(*) FILTER (WHERE found) FROM (SELECT o.k IN (SELECT w.k FROM srf_wide w) AS found FROM srf_bounds o) q;
+----
+count	count
+60000	60000
+
+
+# A NULL on either side of IN decides between false and NULL, so nothing is filtered then.
+
+statement ok
+CREATE TABLE srf_nulls AS SELECT CASE WHEN i = 7 THEN NULL ELSE i END AS k FROM range(900) r(i);
+
+
+query
+SELECT count(*) FILTER (WHERE found), count(*) FILTER (WHERE NOT found), count(*) FILTER (WHERE found IS NULL) FROM (SELECT o.id IN (SELECT n.k + 500 FROM srf_nulls n) AS found FROM srf_outer o) q;
+----
+count	count	count
+199	0	501
+
+
+query
+SELECT count(*) FILTER (WHERE found), count(*) FILTER (WHERE NOT found), count(*) FILTER (WHERE found IS NULL) FROM (SELECT n.k IN (SELECT o.id + 500 FROM srf_outer o) AS found FROM srf_nulls n) q;
+----
+count	count	count
+400	499	1
+
+
+# Without outer rows nothing of the large table is read, whatever the type of the key.
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(x), sum(x) FROM (SELECT (SELECT sum(b.v) FROM srf_big b WHERE b.k = o.k) AS x FROM srf_outer o WHERE o.name LIKE '%x%') q;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0), sum(#0)
+      CTE (est=700, rows=0) CTE Name: __correlated_rows_24; Table Index: 24; Execution Mode: HYBRID_FANOUT; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED; Materialized Consumers: 1
+        TABLE_SCAN (est=140, rows=0) Table: srf_outer; Projections: k
+          Index Filter Prepare: Segments: 1 of 1
+          Column Filter:
+            Column {Field: name; Check: contains(name, 'x')}
+        PROJECTION (est=700, rows=0) Projections: #0
+          HASH_JOIN (est=700, rows=0) Join Type: RIGHT; Conditions: k IS NOT DISTINCT FROM k
+            PERFECT_HASH_GROUP_BY (est=5000, rows=0) Groups: #0; Aggregates: sum_no_overflow(#1)
+              HASH_JOIN (est=10000, rows=0) Join Type: SEMI; Conditions: k = k
+                TABLE_SCAN (est=50000, rows=0) Table: srf_big; Projections: k, v
+                  Index Filter Prepare: Segments: 0 of 1
+                  Column Filter:
+                    Column {Field: k; Check: (k <= 299) AND (k IN (NULL::BIGINT)) AND (k IN (NULL::BIGINT))}
+                PERFECT_HASH_GROUP_BY (est=70, rows=0) Groups: #0
+                  CTE_SCAN (est=140, rows=0) CTE Index: 24
+            CTE_SCAN (est=140, rows=0) CTE Index: 24
+
+
+query
+SELECT count(x), sum(x) FROM (SELECT (SELECT sum(b.v) FROM srf_big b WHERE b.k = o.k) AS x FROM srf_outer o WHERE o.name LIKE '%x%') q;
+----
+count	sum
+0	NULL
+
+
+statement ok
+CREATE TABLE srf_types AS SELECT i::INT AS i4, i::INT8 AS i8, i::INT2 AS i2, i::FLOAT4 AS f4, i::FLOAT8 AS f8, i::NUMERIC(12, 2) AS num, i % 2 = 0 AS flag, 't' || i AS txt, DATE '2020-01-01' + i::INT AS day, TIMESTAMP '2020-01-01' + to_seconds(i) AS at, md5(i::TEXT)::UUID AS uid, i::INT AS v FROM range(3000) r(i);
+
+
+query
+SELECT 'i4' AS key, count(x) FROM (SELECT (SELECT max(b.v) FROM srf_types b WHERE b.i4 = o.i4) AS x FROM srf_types o WHERE o.txt LIKE '%x%') q
+UNION ALL SELECT 'i8', count(x) FROM (SELECT (SELECT max(b.v) FROM srf_types b WHERE b.i8 = o.i8) AS x FROM srf_types o WHERE o.txt LIKE '%x%') q
+UNION ALL SELECT 'i2', count(x) FROM (SELECT (SELECT max(b.v) FROM srf_types b WHERE b.i2 = o.i2) AS x FROM srf_types o WHERE o.txt LIKE '%x%') q
+UNION ALL SELECT 'f4', count(x) FROM (SELECT (SELECT max(b.v) FROM srf_types b WHERE b.f4 = o.f4) AS x FROM srf_types o WHERE o.txt LIKE '%x%') q
+UNION ALL SELECT 'f8', count(x) FROM (SELECT (SELECT max(b.v) FROM srf_types b WHERE b.f8 = o.f8) AS x FROM srf_types o WHERE o.txt LIKE '%x%') q
+UNION ALL SELECT 'num', count(x) FROM (SELECT (SELECT max(b.v) FROM srf_types b WHERE b.num = o.num) AS x FROM srf_types o WHERE o.txt LIKE '%x%') q
+UNION ALL SELECT 'flag', count(x) FROM (SELECT (SELECT max(b.v) FROM srf_types b WHERE b.flag = o.flag) AS x FROM srf_types o WHERE o.txt LIKE '%x%') q
+UNION ALL SELECT 'txt', count(x) FROM (SELECT (SELECT max(b.v) FROM srf_types b WHERE b.txt = o.txt) AS x FROM srf_types o WHERE o.txt LIKE '%x%') q
+UNION ALL SELECT 'day', count(x) FROM (SELECT (SELECT max(b.v) FROM srf_types b WHERE b.day = o.day) AS x FROM srf_types o WHERE o.txt LIKE '%x%') q
+UNION ALL SELECT 'at', count(x) FROM (SELECT (SELECT max(b.v) FROM srf_types b WHERE b.at = o.at) AS x FROM srf_types o WHERE o.txt LIKE '%x%') q
+UNION ALL SELECT 'uid', count(x) FROM (SELECT (SELECT max(b.v) FROM srf_types b WHERE b.uid = o.uid) AS x FROM srf_types o WHERE o.txt LIKE '%x%') q;
+----
+key	count
+i4	0
+i8	0
+i2	0
+f4	0
+f8	0
+num	0
+flag	0
+txt	0
+day	0
+at	0
+uid	0
+
+
+# An empty side of any join that needs a match reads nothing either.
+
+query
+SELECT count(*) FROM srf_types b JOIN srf_types o ON o.txt = b.txt WHERE o.txt LIKE '%x%';
+----
+count
+0
+
+
+query
+SELECT count(*) FROM srf_types b WHERE b.day IN (SELECT o.day FROM srf_types o WHERE o.txt LIKE '%x%');
+----
+count
+0
+
+
+query
+SELECT count(*) FROM srf_types b RIGHT JOIN (SELECT * FROM srf_types WHERE txt LIKE '%x%') o ON o.uid = b.uid;
+----
+count
+0
+
+
+# The outer rows hold keys up to 399, and no key is NULL, so nothing above is read. NULLs on one side only change nothing.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(x), sum(x) FROM (SELECT (SELECT sum(b.v) FROM srf_big b WHERE b.k = m.few_k) AS x FROM srf_many m WHERE m.id % 3 > 0) q;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum(#0)
+  CTE (est=4000) CTE Name: __correlated_rows_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=800) Table: srf_many; Projections: few_k; Column Filter: ((id % 3) > 0)
+    PROJECTION (est=4000) Projections: #0
+      HASH_JOIN (est=4000) Join Type: RIGHT; Conditions: few_k IS NOT DISTINCT FROM few_k
+        PERFECT_HASH_GROUP_BY (est=5000) Groups: #0; Aggregates: sum_no_overflow(#1)
+          HASH_JOIN (est=10000) Join Type: SEMI; Conditions: k = few_k
+            IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v; Column Filter: (k <= 399)
+            PERFECT_HASH_GROUP_BY (est=400) Groups: #0
+              CTE_SCAN (est=800) CTE Index: 24
+        CTE_SCAN (est=800) CTE Index: 24
+
+
+statement ok
+CREATE TABLE srf_null_outer AS SELECT i AS id, CASE WHEN i % 10 = 0 THEN NULL ELSE i % 400 END AS k FROM range(4000) r(i);
+
+
+statement ok
+CREATE TABLE srf_null_big AS SELECT i AS id, CASE WHEN i % 100 = 0 THEN NULL ELSE i % 1000 END AS k, i % 97 AS v FROM range(50000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(g.x), sum(g.x) FROM srf_null_outer o LEFT JOIN (SELECT k, sum(v) AS x FROM srf_big GROUP BY k) g ON g.k IS NOT DISTINCT FROM o.k;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum(#0)
+  PROJECTION (est=4000) Projections: x
+    HASH_JOIN (est=4000) Join Type: LEFT; Conditions: k IS NOT DISTINCT FROM k
+      IRESEARCH_SCAN (est=4000) Table: srf_null_outer; Projections: k
+      PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: sum_no_overflow(#1)
+        IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v
+
+
+query
+SELECT count(g.x), sum(g.x) FROM srf_null_outer o LEFT JOIN (SELECT k, sum(v) AS x FROM srf_big GROUP BY k) g ON g.k IS NOT DISTINCT FROM o.k;
+----
+count	sum
+3600	8634120
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(g.x), sum(g.x) FROM srf_many o LEFT JOIN (SELECT k, sum(v) AS x FROM srf_null_big GROUP BY k) g ON g.k IS NOT DISTINCT FROM o.few_k;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum(#0)
+  PROJECTION (est=4000) Projections: x
+    HASH_JOIN (est=4000) Join Type: LEFT; Conditions: few_k IS NOT DISTINCT FROM k
+      IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k
+      PERFECT_HASH_GROUP_BY (est=999) Groups: #0; Aggregates: sum_no_overflow(#1)
+        IRESEARCH_SCAN (est=50000) Table: srf_null_big; Projections: k, v
+
+
+query
+SELECT count(g.x), sum(g.x) FROM srf_many o LEFT JOIN (SELECT k, sum(v) AS x FROM srf_null_big GROUP BY k) g ON g.k IS NOT DISTINCT FROM o.few_k;
+----
+count	sum
+3960	9501800
+
+
+# With NULLs on both sides they are equal, so the range of the other values says nothing about them.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(g.x), sum(g.x) FROM srf_null_outer o LEFT JOIN (SELECT k, sum(v) AS x FROM srf_null_big GROUP BY k) g ON g.k IS NOT DISTINCT FROM o.k;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum(#0)
+  PROJECTION (est=4000) Projections: x
+    HASH_JOIN (est=4000) Join Type: LEFT; Conditions: k IS NOT DISTINCT FROM k
+      IRESEARCH_SCAN (est=4000) Table: srf_null_outer; Projections: k
+      PERFECT_HASH_GROUP_BY (est=999) Groups: #0; Aggregates: sum_no_overflow(#1)
+        IRESEARCH_SCAN (est=50000) Table: srf_null_big; Projections: k, v
+
+
+query
+SELECT count(g.x), sum(g.x), count(g.x) FILTER (WHERE o.k IS NULL) FROM srf_null_outer o LEFT JOIN (SELECT k, sum(v) AS x FROM srf_null_big GROUP BY k) g ON g.k IS NOT DISTINCT FROM o.k;
+----
+count	sum	count
+4000	18072120	400
+
+
+# A single key beside a NULL filters the scan as well, and both find their rows.
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(*) FROM srf_null_big b JOIN (SELECT k FROM srf_null_outer WHERE id IN (7, 10)) o ON o.k IS NOT DISTINCT FROM b.k;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      HASH_JOIN (est=40040, rows=550) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k
+        TABLE_SCAN (est=50000, rows=550) Table: srf_null_big; Projections: k
+          Index Filter Prepare: Segments: 1 of 1
+          Column Filter:
+            Column {Field: k; Check: (k IS NULL) OR (k = 7)}
+        TABLE_SCAN (est=800, rows=2) Table: srf_null_outer; Projections: k
+          Index Filter Prepare: Segments: 1 of 1
+          Column Filter:
+            Column {Field: id; Check: id IN (7, 10)}
+
+
+query
+SELECT b.k, count(*) AS n FROM srf_null_big b JOIN (SELECT k FROM srf_null_outer WHERE id IN (7, 10)) o ON o.k IS NOT DISTINCT FROM b.k GROUP BY b.k ORDER BY b.k NULLS FIRST;
+----
+k	n
+NULL	500
+7	50
+
+
+query
+SELECT b.k, count(*) AS n FROM srf_null_big b JOIN (SELECT k FROM srf_null_outer WHERE id = 7) o ON o.k IS NOT DISTINCT FROM b.k GROUP BY b.k;
+----
+k	n
+7	50
+
+
+# A range that is known only above a join built on its kept side reaches the scan below it.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_outer o WHERE EXISTS (SELECT 1 FROM srf_big b WHERE b.k = o.k AND b.v <> o.v) AND EXISTS (SELECT 1 FROM srf_big b JOIN srf_outer c ON c.id = b.k WHERE b.k = o.k AND b.k BETWEEN 100 AND 180);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=28) Join Type: RIGHT_SEMI; Conditions: k = k, v != v
+    IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: v, k; Column Filter: ((k >= 100) AND (k <= 180))
+    HASH_JOIN (est=140) Join Type: RIGHT_SEMI; Conditions: k = k
+      PROJECTION (est=1400) Projections: k
+        HASH_JOIN (est=1400) Join Type: INNER; Conditions: k = id
+          IRESEARCH_SCAN (est=10000) Table: srf_big; Projections: k; Column Filter: ((k >= 100) AND (k <= 180))
+          IRESEARCH_SCAN (est=140) Table: srf_outer; Projections: id; Column Filter: ((id >= 100) AND (id <= 180))
+      IRESEARCH_SCAN (est=700) Table: srf_outer; Projections: k, v; Column Filter: ((k >= 100) AND (k <= 180))
+
+
+query
+SELECT count(*) FROM srf_outer o WHERE EXISTS (SELECT 1 FROM srf_big b WHERE b.k = o.k AND b.v <> o.v) AND EXISTS (SELECT 1 FROM srf_big b JOIN srf_outer c ON c.id = b.k WHERE b.k = o.k AND b.k BETWEEN 100 AND 180);
+----
+count
+162
+
+
+# A large table joined on the key of the subquery doesn't make the join with the groups look smaller than it is.
+
+statement ok
+CREATE TABLE srf_dim AS SELECT i AS id FROM range(20000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_big o JOIN srf_dim d ON d.id = o.k WHERE o.v >= (SELECT avg(i.v) FROM srf_big i WHERE i.k = o.k);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=62500) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, CAST(v AS DOUBLE) >= SUBQUERY
+    HASH_JOIN (est=50000) Join Type: INNER; Conditions: k = id
+      IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v
+      IRESEARCH_SCAN (est=20000) Table: srf_dim; Projections: id; Column Filter: (id <= 999)
+    PROJECTION (est=25000) Projections: "\\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE)), k"
+      PERFECT_HASH_GROUP_BY (est=25000) Groups: #0; Aggregates: sum_no_overflow(#1), count_star()
+        IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v
+
+
+query
+SELECT count(*) FROM srf_big o JOIN srf_dim d ON d.id = o.k WHERE o.v >= (SELECT avg(i.v) FROM srf_big i WHERE i.k = o.k);
+----
+count
+24991
+
+
+# The outer keys are not looked up in the inner table before they are joined with it: they filter its scan.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_big o WHERE o.id < 50 AND EXISTS (SELECT 1 FROM srf_big i WHERE i.name = o.name AND i.k IS NOT DISTINCT FROM o.k AND i.k < 250 AND i.v < o.v GROUP BY i.k HAVING count(*) > 5);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=2000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=10000) Table: srf_big; Projections: name, k, v; Column Filter: (id < 50)
+    PROJECTION (est=2000) Projections: 42
+      HASH_JOIN (est=2000) Join Type: SEMI; Conditions: v IS NOT DISTINCT FROM v, k IS NOT DISTINCT FROM k, name IS NOT DISTINCT FROM name
+        FILTER (est=10000) Expression: (k <= 250)
+          CTE_SCAN (est=10000) CTE Index: 18
+        PROJECTION (est=999) Projections: #1, #2, #3
+          FILTER (est=999) Expression: (count_star() > 5)
+            HASH_GROUP_BY (est=4999) Groups: #0, #1, #2, #3; Aggregates: count_star(); Unread Groups: #0; Having: count_star() > 5
+              PROJECTION (est=5000) Projections: k, v, k, name
+                HASH_JOIN (est=5000) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, name = name, v < v
+                  IRESEARCH_SCAN (est=10000) Table: srf_big; Projections: name, k, v; Column Filter: (k < 250)
+                  HASH_GROUP_BY (est=5000) Groups: #0, #1, #2
+                    PROJECTION (est=10000) Projections: #[0.3], #[0.2], #[0.1]
+                      FILTER (est=10000) Expression: (#[0.2] <= 250)
+                        CTE_SCAN (est=10000) CTE Index: 18
+
+
+query
+SELECT count(*) FROM srf_big o WHERE o.id < 50 AND EXISTS (SELECT 1 FROM srf_big i WHERE i.name = o.name AND i.k IS NOT DISTINCT FROM o.k AND i.k < 250 AND i.v < o.v GROUP BY i.k HAVING count(*) > 5);
+----
+count
+40
+
+
+# A join reduces the outer rows to a few, without a filter in any scan of them.
+
+statement ok
+CREATE TABLE srf_clustered AS SELECT i AS id, i / 50 AS k FROM range(50000) r(i);
+
+
+statement ok
+CREATE TABLE srf_picked AS SELECT i * 5 AS id FROM range(1500) r(i);
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(x), sum(x) FROM (SELECT (SELECT max(b.v) FROM srf_big b WHERE b.k = c.k) AS x FROM srf_clustered c JOIN srf_picked p ON p.id = c.id) q;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0), sum_no_overflow(#0)
+      PROJECTION (est=37500, rows=1500) Projections: x
+        HASH_JOIN (est=37500, rows=1500) Join Type: RIGHT; Conditions: k IS NOT DISTINCT FROM k
+          PERFECT_HASH_GROUP_BY (est=25000, rows=150) Groups: #0; Aggregates: max(#1)
+            TABLE_SCAN (est=50000, rows=7500) Table: srf_big; Projections: k, v
+              Index Filter Prepare: Segments: 1 of 1
+              Column Filter:
+                Column {Field: k; Check: optional: k IN PRF(k)}
+          HASH_JOIN (est=1500, rows=1500) Join Type: INNER; Conditions: id = id
+            TABLE_SCAN (est=50000, rows=1500) Table: srf_clustered; Projections: id, k
+              Index Filter Prepare: Segments: 1 of 1
+              Column Filter:
+                Column {Field: id; Check: (id <= 7495) AND optional: id IN PRF(id)}
+            TABLE_SCAN (est=1500, rows=1500) Table: srf_picked; Projections: id
+              Index Filter Prepare: Segments: 1 of 1
+
+
+query
+SELECT count(x), sum(x) FROM (SELECT (SELECT max(b.v) FROM srf_big b WHERE b.k = c.k) AS x FROM srf_clustered c JOIN srf_picked p ON p.id = c.id) q;
+----
+count	sum
+1500	143190
+
+
+# The outer keys start at 1, and that alone would leave nearly all rows of the scan: it still waits for the keys of the join above.
+
+statement ok
+CREATE TABLE srf_events AS SELECT i AS id, CASE WHEN i % 20 = 0 THEN 0 ELSE 1 + i % 5000 END AS user_id FROM range(200000) r(i);
+
+
+statement ok
+CREATE TABLE srf_users AS SELECT i AS id, i % 50 AS country FROM range(1, 5001) r(i);
+
+
+statement ok
+CREATE TABLE srf_countries AS SELECT i AS id, 'region ' || i % 25 AS region FROM range(50) r(i);
+
+
+statement ok
+SET threads = 4;
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(*), sum(e.n) FROM srf_users u JOIN srf_countries c ON c.id = u.country LEFT JOIN (SELECT user_id, count(*) AS n FROM srf_events GROUP BY user_id) e ON e.user_id = u.id WHERE c.region = 'region 3';
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star(), sum(#0)
+      PROJECTION (est=1000, rows=200) Projections: n
+        HASH_JOIN (est=1000, rows=200) Join Type: RIGHT; Conditions: user_id = id
+          PERFECT_HASH_GROUP_BY (est=5001, rows=200) Groups: #0; Aggregates: count_star()
+            TABLE_SCAN (est=200000, rows=8000) Table: srf_events; Projections: user_id
+              Index Filter Prepare: Segments: 1 of 1
+              Column Filter:
+                Column {Field: user_id; Check: optional: user_id IN PRF(id)}
+          HASH_JOIN (est=1000, rows=200) Join Type: INNER; Conditions: country = id
+            TABLE_SCAN (est=5000, rows=200) Table: srf_users; Projections: country, id
+              Index Filter Prepare: Segments: 1 of 1
+              Column Filter:
+                Column {Field: country; Check: optional: (country IN (3, 28)) AND optional: country IN PRF(id)}
+            TABLE_SCAN (est=10, rows=2) Table: srf_countries; Projections: id
+              Index Filter Prepare: Segments: 1 of 1
+              Column Filter:
+                Column {Field: region; Check: region = 'region 3'}
+
+
+query
+SELECT count(*), sum(e.n) FROM srf_users u JOIN srf_countries c ON c.id = u.country LEFT JOIN (SELECT user_id, count(*) AS n FROM srf_events GROUP BY user_id) e ON e.user_id = u.id WHERE c.region = 'region 3';
+----
+count	sum
+200	8000
+
+
+statement ok
+SET threads = 1;
+
+
+# Outer rows that hold most keys can't filter the groups, so the few groups are built on and not the many rows.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(b.v) FROM srf_big b JOIN (SELECT k, avg(v) AS mean FROM srf_big GROUP BY k) g ON g.k = b.k AND b.v > g.mean WHERE b.id >= 30000;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
+  PROJECTION (est=10000) Projections: v
+    HASH_JOIN (est=10000) Join Type: INNER; Conditions: k = k, CAST(v AS DOUBLE) > mean
+      IRESEARCH_SCAN (est=10000) Table: srf_big; Projections: k, v; Column Filter: (id >= 30000)
+      PROJECTION (est=1000) Projections: "k, \\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE))"
+        PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: sum_no_overflow(#1), count_star()
+          IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v
+
+
+query
+SELECT count(*), sum(b.v) FROM srf_big b JOIN (SELECT k, avg(v) AS mean FROM srf_big GROUP BY k) g ON g.k = b.k AND b.v > g.mean WHERE b.id >= 30000;
+----
+count	sum
+9968	720554
+
+
+# The scan below groups gets the range of the keys beside the filter for single keys, which turns itself off when it lets most rows pass.
+
+statement ok
+CREATE TABLE srf_dense AS SELECT i AS id, i % 600 AS k FROM range(1100) r(i);
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(*), sum(g.s) FROM srf_dense o LEFT JOIN (SELECT k, sum(v) AS s FROM srf_big GROUP BY k) g ON g.k = o.k;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star(), sum(#0)
+      PROJECTION (est=1100, rows=1100) Projections: s
+        HASH_JOIN (est=1100, rows=1100) Join Type: RIGHT; Conditions: k = k
+          PERFECT_HASH_GROUP_BY (est=1000, rows=600) Groups: #0; Aggregates: sum_no_overflow(#1)
+            TABLE_SCAN (est=50000, rows=30000) Table: srf_big; Projections: k, v
+              Index Filter Prepare: Segments: 1 of 1
+              Column Filter:
+                Column {Field: k; Check: optional: (k >= 0) AND optional: (k <= 599) AND optional: k IN PRF(k)}
+          TABLE_SCAN (est=1100, rows=1100) Table: srf_dense; Projections: k
+            Index Filter Prepare: Segments: 1 of 1
+
+
+query
+SELECT count(*), sum(g.s) FROM srf_dense o LEFT JOIN (SELECT k, sum(v) AS s FROM srf_big GROUP BY k) g ON g.k = o.k;
+----
+count	sum
+1100	2638940
+
+
+statement ok
+DROP TABLE srf_dense;
+
+
+# The outer side holds all three groups of k3.
+
+statement ok
+CREATE TABLE srf_two_keys AS SELECT i AS id, i % 3 AS k3, i % 500 AS k500 FROM range(50000) r(i);
+
+
+statement ok
+CREATE TABLE srf_all_k3 AS SELECT i AS id, i % 3 AS k3, i % 100 AS v FROM range(5000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_all_k3 o WHERE o.v IN (SELECT count(*) FROM srf_two_keys b WHERE b.k3 = o.k3 GROUP BY b.k500);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=1000) Join Type: SEMI; Conditions: k3 = k3, v = #0
+    IRESEARCH_SCAN (est=5000) Table: srf_all_k3; Projections: k3, v
+    PROJECTION (est=1424) Projections: count_star(), k3
+      PERFECT_HASH_GROUP_BY (est=1424) Groups: #0, #1; Aggregates: count_star()
+        PROJECTION (est=50000) Projections: k500, k3
+          IRESEARCH_SCAN (est=50000) Table: srf_two_keys; Projections: k3, k500
+
+
+query
+SELECT count(*) FROM srf_all_k3 o WHERE o.v IN (SELECT count(*) FROM srf_two_keys b WHERE b.k3 = o.k3 GROUP BY b.k500);
+----
+count
+100
+
+
+# Nothing says how often a text repeats, so with <> the inner rows are compared as they are.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_outer o WHERE NOT EXISTS (SELECT 1 FROM srf_big b WHERE b.name = o.name AND b.v <> o.v);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=140) Join Type: RIGHT_ANTI; Conditions: name = name, v != v
+    IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: v, name
+    IRESEARCH_SCAN (est=700) Table: srf_outer; Projections: name, v
+
+
+query
+SELECT count(*) FROM srf_outer o WHERE NOT EXISTS (SELECT 1 FROM srf_big b WHERE b.name = o.name AND b.v <> o.v);
+----
+count
+0
+
+
+# With unique inner keys every outer row is compared with one row at most, so the few outer rows are built on.
+
+statement ok
+CREATE TABLE srf_customers(id INT PRIMARY KEY, country INT NOT NULL);
+
+
+statement ok
+INSERT INTO srf_customers SELECT i, i % 200 FROM range(50000) r(i);
+
+
+statement ok
+CREATE TABLE srf_orders AS SELECT i AS id, (i % 200)::INT AS customer, (i % 150)::INT AS country FROM range(1000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_orders o WHERE EXISTS (SELECT 1 FROM srf_customers c WHERE c.id = o.customer AND c.country <> o.country);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=200) Join Type: RIGHT_SEMI; Conditions: customer = customer, country != country
+    IRESEARCH_SCAN (est=50000) Table: srf_customers; Projections: country, id
+      Index Filter:
+        Granular Range {Field: id(numeric); Range: <=199}
+    IRESEARCH_SCAN (est=1000) Table: srf_orders; Projections: customer, country
+
+
+query
+SELECT count(*) FROM srf_orders o WHERE EXISTS (SELECT 1 FROM srf_customers c WHERE c.id = o.customer AND c.country <> o.country);
+----
+count
+700
+
+
+# Two of the 400 values that a status could have may still be most of the rows.
+
+statement ok
+CREATE TABLE srf_requests AS SELECT i AS id, CASE WHEN i % 100 = 0 THEN 599 ELSE 200 END AS status FROM range(50000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_requests WHERE status IN (200, 304);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=10000) Table: srf_requests; Output: row-count only; Column Filter: (status IN (200, 304))
+
+
+# Both sides of a join are groups.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(a.n + a.s + a.lo + a.hi + a.first_id + a.last_id + b.m) FROM (SELECT k, count(*) AS n, sum(v) AS s, min(v) AS lo, max(v) AS hi, min(id) AS first_id, max(id) AS last_id FROM srf_big GROUP BY k) a JOIN (SELECT few_k, max(id) AS m FROM srf_many WHERE low = 1 GROUP BY few_k) b ON a.k = b.few_k WHERE a.n >= 10;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0)
+  PROJECTION (est=77) Projections: ((((((CAST(n AS HUGEINT) + s) + CAST(lo AS HUGEINT)) + CAST(hi AS HUGEINT)) + CAST(first_id AS HUGEINT)) + CAST(last_id AS HUGEINT)) + CAST(m AS HUGEINT))
+    HASH_JOIN (est=77) Join Type: INNER; Conditions: k = few_k
+      FILTER (est=1000) Expression: (n >= 10)
+        PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1), min(#1), max(#1), min(#2), max(#2)
+          IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v, id; Column Filter: (k <= 399)
+      PERFECT_HASH_GROUP_BY (est=385) Groups: #0; Aggregates: max(#1)
+        IRESEARCH_SCAN (est=1334) Table: srf_many; Projections: few_k, id; Column Filter: (low = 1)
+
+
+query
+SELECT count(*), sum(a.n + a.s + a.lo + a.hi + a.first_id + a.last_id + b.m) FROM (SELECT k, count(*) AS n, sum(v) AS s, min(v) AS lo, max(v) AS hi, min(id) AS first_id, max(id) AS last_id FROM srf_big GROUP BY k) a JOIN (SELECT few_k, max(id) AS m FROM srf_many WHERE low = 1 GROUP BY few_k) b ON a.k = b.few_k WHERE a.n >= 10;
+----
+count	sum
+400	22137158
+
+
+# Few rows of a side say nothing about its keys when it groups them.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT k, count(*) AS n FROM srf_big GROUP BY k) a JOIN (SELECT most_k, max(id) AS m FROM srf_many GROUP BY most_k) b ON a.k = b.most_k;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=889) Join Type: INNER; Conditions: k = most_k
+    PERFECT_HASH_GROUP_BY (est=1000) Groups: #0
+      IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k; Column Filter: (k <= 899)
+    PERFECT_HASH_GROUP_BY (est=889) Groups: #0
+      IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: most_k
+
+
+# The groups can have lost rows to another subquery before the join.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(t.v) FROM (SELECT DISTINCT ON (k) k, v, id FROM srf_big ORDER BY k, v DESC, id) t WHERE NOT EXISTS (SELECT 1 FROM srf_countries c WHERE c.id = t.v) AND t.k IN (SELECT m.most_k FROM srf_many m WHERE m.id % 30 = 7) AND t.id >= 3000;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
+  HASH_JOIN (est=2000) Join Type: ANTI; Conditions: v = v
+    HASH_JOIN (est=10000) Join Type: SEMI; Conditions: k = #0
+      ORDER_BY (est=50000) Order By: k ASC
+        FILTER (est=50000) Expression: (k <= 899)
+          PROJECTION (est=50000) Projections: #0, #1
+            FILTER (est=50000) Expression: (id >= 3000)
+              HASH_GROUP_BY (est=50000) Groups: #0; Aggregates: arg_min_null(#1, #2), arg_min_null(#3, #2)
+                PROJECTION (est=50000) Projections: k, #1, create_sort_key(v, 'DESC NULLS LAST', id, 'ASC NULLS LAST'), #2
+                  IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v, id
+      IRESEARCH_SCAN (est=1) Table: srf_many; Projections: most_k; Column Filter: ((id % 30) = 7)
+    IRESEARCH_SCAN (est=50) Table: srf_countries; Projections: id
+
+
+query
+SELECT count(*), sum(t.v) FROM (SELECT DISTINCT ON (k) k, v, id FROM srf_big ORDER BY k, v DESC, id) t WHERE NOT EXISTS (SELECT 1 FROM srf_countries c WHERE c.id = t.v) AND t.k IN (SELECT m.most_k FROM srf_many m WHERE m.id % 30 = 7) AND t.id >= 3000;
+----
+count	sum
+30	2880
+
+
+# A range that keeps most rows of the side that is searched for matches is no filter there.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_outer o WHERE o.id + 10 NOT IN (SELECT b.id FROM srf_big b);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  FILTER (est=140) Expression: (NOT SUBQUERY)
+    HASH_JOIN (est=700) Join Type: MARK; Conditions: (id + 10) = #0
+      IRESEARCH_SCAN (est=700) Table: srf_outer; Projections: id
+      IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: id; Column Filter: ((id >= 10) AND (id <= 709))
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT id + 10 AS id FROM srf_dim) o LEFT JOIN srf_picked p ON p.id = o.id;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=20000) Join Type: LEFT; Conditions: id = id
+    PROJECTION (est=20000) Projections: id
+      IRESEARCH_SCAN (est=20000) Table: srf_dim; Projections: id
+    IRESEARCH_SCAN (est=1500) Table: srf_picked; Projections: id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT id + 5000 AS id FROM srf_dim) o LEFT JOIN srf_picked p ON p.id = o.id;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=20000) Join Type: LEFT; Conditions: id = id
+    PROJECTION (est=20000) Projections: id
+      IRESEARCH_SCAN (est=20000) Table: srf_dim; Projections: id
+    IRESEARCH_SCAN (est=1500) Table: srf_picked; Projections: id; Column Filter: (id >= 5000)
+
+
+# When no outer row has a key, nothing of the large table is read.
+
+statement ok
+CREATE TABLE srf_open AS SELECT i AS id, CASE WHEN i % 10 = 0 THEN NULL ELSE i END AS big_id, i % 97 AS v, CASE WHEN i % 10 = 0 THEN 'new' ELSE 'done' END AS status FROM range(700) r(i);
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT o.id FROM srf_open o WHERE o.status = 'new' AND NOT EXISTS (SELECT 1 FROM srf_big b WHERE b.id = o.big_id);
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    HASH_JOIN (est=28, rows=70) Join Type: RIGHT_ANTI; Conditions: big_id = big_id
+      TABLE_SCAN (est=50000, rows=0) Table: srf_big; Projections: id
+        Index Filter Prepare: Segments: 0 of 1
+        Column Filter:
+          Column {Field: id; Check: (id >= 1) AND (id <= 699) AND (id IN (NULL::BIGINT))}
+      TABLE_SCAN (est=140, rows=70) Table: srf_open; Projections: big_id, id
+        Index Filter Prepare: Segments: 1 of 1
+        Column Filter:
+          Column {Field: status; Check: status = 'new'}
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(*) FROM srf_open o WHERE o.status = 'new' AND NOT EXISTS (SELECT 1 FROM srf_big b WHERE b.id = o.big_id AND b.v > o.v);
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      CTE (est=28, rows=0) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: HYBRID_FANOUT; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED; Materialized Consumers: 1
+        TABLE_SCAN (est=140, rows=70) Table: srf_open; Projections: big_id, v
+          Index Filter Prepare: Segments: 1 of 1
+          Column Filter:
+            Column {Field: status; Check: status = 'new'}
+        PROJECTION (est=28, rows=70) Projections: 42
+          HASH_JOIN (est=28, rows=70) Join Type: ANTI; Conditions: v IS NOT DISTINCT FROM v, big_id IS NOT DISTINCT FROM big_id
+            CTE_SCAN (est=140, rows=70) CTE Index: 18
+            PROJECTION (est=70, rows=0) Projections: v, big_id
+              HASH_JOIN (est=70, rows=0) Join Type: INNER; Conditions: id = big_id, v > v
+                TABLE_SCAN (est=50000, rows=0) Table: srf_big; Projections: id, v
+                  Index Filter Prepare: Segments: 0 of 1
+                  Column Filter:
+                    Column {Field: id; Check: (id >= 1) AND (id <= 699) AND (id IN (NULL::BIGINT))}
+                PERFECT_HASH_GROUP_BY (est=70, rows=70) Groups: #0, #1
+                  PROJECTION (est=140, rows=70) Projections: #[0.2], #[0.1]
+                    CTE_SCAN (est=140, rows=70) CTE Index: 18; CTE Mode: DIRECT; Consumer: 1
+
+
+# An anti join compares with = where one side is never NULL, so its runtime filter has the range of the keys.
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT o.id FROM srf_open o WHERE o.id < 50 AND NOT EXISTS (SELECT 1 FROM srf_big b WHERE b.id = o.big_id);
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    HASH_JOIN (est=28, rows=5) Join Type: RIGHT_ANTI; Conditions: big_id = big_id
+      TABLE_SCAN (est=50000, rows=45) Table: srf_big; Projections: id
+        Index Filter Prepare: Segments: 1 of 1
+        Column Filter:
+          Column {Field: id; Check: (id >= 1) AND (id <= 699) AND optional: id IN PRF(big_id)}
+      TABLE_SCAN (est=140, rows=50) Table: srf_open; Projections: id, big_id
+        Index Filter Prepare: Segments: 1 of 1
+        Column Filter:
+          Column {Field: id; Check: id < 50}
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT o.v FROM (SELECT v, count(*) AS n FROM srf_open WHERE id < 97 GROUP BY v) o WHERE NOT EXISTS (SELECT 1 FROM srf_big b WHERE b.id = o.n);
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    HASH_JOIN (est=14, rows=0) Join Type: RIGHT_ANTI; Conditions: n = n
+      TABLE_SCAN (est=50000, rows=1) Table: srf_big; Projections: id
+        Index Filter Prepare: Segments: 1 of 1
+        Column Filter:
+          Column {Field: id; Check: id = 1}
+      PERFECT_HASH_GROUP_BY (est=74, rows=97) Groups: #0; Aggregates: count_star()
+        TABLE_SCAN (est=140, rows=97) Table: srf_open; Projections: v
+          Index Filter Prepare: Segments: 1 of 1
+          Column Filter:
+            Column {Field: id; Check: id < 97}
+
+
+# The outer rows filter the inner ones also when the subquery reads the CTE they come from.
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) WITH c AS (SELECT k, v FROM srf_outer WHERE id < 5) SELECT sum(x) FROM (SELECT (SELECT sum(b.v) FROM srf_big b WHERE b.k = c.k AND b.v > (SELECT min(d.v) FROM c d)) AS x FROM c) q;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    CTE (est=1, rows=0) CTE Name: c; Table Index: 0; Execution Mode: HYBRID_FANOUT; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED; Materialized Consumers: 1
+      TABLE_SCAN (est=140, rows=5) Table: srf_outer; Projections: k, v
+        Index Filter Prepare: Segments: 1 of 1
+        Column Filter:
+          Column {Field: id; Check: id < 5}
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: sum(#0)
+        PROJECTION (est=165, rows=5) Projections: x
+          HASH_JOIN (est=165, rows=5) Join Type: RIGHT; Conditions: k IS NOT DISTINCT FROM k
+            PERFECT_HASH_GROUP_BY (est=1184, rows=5) Groups: #0; Aggregates: sum_no_overflow(#1)
+              PROJECTION (est=2368, rows=247) Projections: k, v
+                NESTED_LOOP_JOIN (est=2368, rows=247) Join Type: INNER; Conditions: v > SUBQUERY
+                  TABLE_SCAN (est=50000, rows=247) Table: srf_big; Projections: k, v
+                    Index Filter Prepare: Segments: 1 of 1
+                    Column Filter:
+                      And
+                        Column {Field: k; Check: (k <= 299) AND optional: k IN PRF(k)}
+                        Column {Field: v; Check: v > 0}
+                  UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: min(#0)
+                    PROJECTION (est=140, rows=5) Projections: v
+                      CTE_SCAN (est=140, rows=5) CTE Index: 0; CTE Mode: DIRECT; Consumer: 0
+            CTE_SCAN (est=140, rows=5) CTE Index: 0
+
+
+statement ok
+DROP TABLE srf_open;

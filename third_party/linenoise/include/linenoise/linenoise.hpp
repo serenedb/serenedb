@@ -7,11 +7,12 @@
 //===----------------------------------------------------------------------===//
 
 #pragma once
-
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/optional_idx.hpp"
+#include <vector>
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include <absl/base/no_destructor.h>
+#include <absl/strings/str_format.h>
 #include <queue>
 #include "terminal.hpp"
 #include "linenoise.h"
@@ -192,19 +193,11 @@ public:
 #ifdef LINENOISE_LOGGING
 	// Logging
 	template <typename... Args>
-	static void Log(std::string_view msg, Args... params) {
-		std::vector<ExceptionFormatValue> values;
-		LogMessageRecursive(msg, values, params...);
+	static void Log(const absl::FormatSpec<Args...> &format, const Args &...args) {
+		LogMessage(absl::StrFormat(format, args...));
 	}
 
-	static void LogMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values);
-
-	template <class T, typename... Args>
-	static void LogMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values, T param,
-	                                Args... params) {
-		values.push_back(ExceptionFormatValue::CreateFormatValue<T>(param));
-		LogMessageRecursive(msg, values, params...);
-	}
+	static void LogMessage(std::string_view message);
 #else
 	template <typename... Args>
 	static void Log(std::string_view msg, Args... params) {

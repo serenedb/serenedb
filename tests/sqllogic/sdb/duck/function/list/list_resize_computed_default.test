@@ -1,0 +1,21 @@
+query
+SELECT list_resize([7::BIGINT], 5, i) FROM range(3) t(i)
+----
+list_resize
+{7,0,0,0,0}
+{7,1,1,1,1}
+{7,2,2,2,2}
+
+query
+SELECT list_resize([1::VARIANT], 5, i::VARIANT) FROM range(3) t(i)
+----
+list_resize
+{1,0,0,0,0}
+{1,1,1,1,1}
+{1,2,2,2,2}
+
+query
+SELECT count(*) FROM (SELECT i, list_resize([i], 2, i) AS l FROM range(5000) t(i)) WHERE l = [i, i]
+----
+count
+5000

@@ -76,4 +76,4 @@ With a secret in place, `az://` and `abfss://` paths just work:
 
 <SqlLogicTest id="data/object-storage/azure/example_query" />
 
-Secrets can be scoped to specific containers via `SCOPE`, longest prefix first — see the [Secrets manager](./credentials.md). For the AWS and Google Cloud equivalents of this page, see [AWS credentials](./credentials.md) and [Google Cloud credentials](./google-cloud-storage.md).
+Secrets can be scoped to specific containers via `SCOPE`, longest prefix first — see the [Secrets manager](./credentials.md). A scope of only a container, such as `abfss://data`, serves paths that name no account. For `abfss://data@account.dfs.core.windows.net/…`, name the account in the scope too. For the AWS and Google Cloud equivalents of this page, see [AWS credentials](./credentials.md) and [Google Cloud credentials](./google-cloud-storage.md).

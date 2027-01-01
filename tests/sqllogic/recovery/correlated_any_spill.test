@@ -1,0 +1,48 @@
+# The join of a correlated IN spills and is done partition by partition, and a row whose value is NULL still finds out whether its key has rows
+statement ok
+SET threads = 2;
+
+
+statement ok
+SET GLOBAL sdb_faults = 'force_external';
+
+
+statement ok
+CREATE TABLE inside AS SELECT i AS key, i % 10 AS value FROM range(600000) s(i);
+
+
+# one row in five has a NULL, half of the others match, and the last 20000 keys have no rows inside
+statement ok
+CREATE TABLE outside AS
+SELECT i AS key, CASE WHEN i % 5 = 0 THEN NULL WHEN i % 2 = 0 THEN i % 10 ELSE 10 END AS value
+FROM range(620000) s(i);
+
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+
+query
+SELECT verdict, count(*)
+FROM (SELECT o.value IN (SELECT s.value FROM inside AS s WHERE s.key = o.key) AS verdict FROM outside AS o) AS asked
+GROUP BY verdict ORDER BY verdict;
+----
+verdict	count
+f	260000
+t	240000
+NULL	120000
+
+
+statement ok
+CALL disable_logging();
+
+
+query
+SELECT DISTINCT info.external AS spilled FROM sdb_logs_parsed('PhysicalOperator') WHERE class = 'PhysicalHashJoin' AND event = 'Finalize';
+----
+spilled
+1
+
+
+statement ok
+DROP TABLE inside, outside;

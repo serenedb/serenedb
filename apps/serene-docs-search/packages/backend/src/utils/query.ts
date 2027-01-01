@@ -10,7 +10,7 @@ export const MAX_PHRASE_TOKENS = 32;
  * index" while the literal sentence still ranks first. Query side only —
  * the index keeps them, because docs are full of keywords that look like
  * stopwords (NOT NULL, GROUP BY, ON CONFLICT). Same list as serened's
- * embedded docs search (server/docs/docs_search.cpp, kStopwords).
+ * embedded docs search (server/app/docs/search.cpp, kStopwords).
  */
 export const QUERY_STOPWORDS: ReadonlySet<string> = new Set(
     (

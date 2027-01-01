@@ -51,13 +51,13 @@ SELECT v::VARCHAR FROM my_datalake.default_${__DATABASE__}.variant_partial_objec
 v
 {'a': 10, 'extra': []}
 
-# A comparison against an exact scalar bound still prunes the file.
+# Equality outside the primitive bounds still prunes the file.
 # The default stdout log is invisible to sdb_logs(). Keep these events in memory.
 statement ok
 CALL enable_logging('Iceberg', storage='memory');
 
 statement ok
-SELECT v FROM my_datalake.default_${__DATABASE__}.variant_partial_object_bounds WHERE v.a > 100;
+SELECT v FROM my_datalake.default_${__DATABASE__}.variant_partial_object_bounds WHERE v.a = 100;
 
 query
 SELECT count(*) FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%';

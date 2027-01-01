@@ -26,6 +26,34 @@ ROLLBACK;
 statement ok
 ABORT;
 
+# DOCS_TEST: chain
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE stock (item VARCHAR, amount BIGINT);
+
+statement ok
+BEGIN ISOLATION LEVEL READ COMMITTED;
+
+statement ok
+INSERT INTO stock VALUES ('bolts', 100);
+
+statement ok
+COMMIT AND CHAIN;
+
+statement ok
+DELETE FROM stock;
+
+statement ok
+ROLLBACK;
+
+query
+SELECT * FROM stock;
+----
+item	amount
+bolts	100
+
 # DOCS_TEST: example_005
 
 # DOCS_TEST_BODY
@@ -71,6 +99,63 @@ statement error
 DELETE FROM person;
 ----
 db error: ERROR: cannot execute DELETE in a read-only transaction
+
+
+# DOCS_TEST_END
+
+statement ok
+ROLLBACK;
+
+# DOCS_TEST: set_constraints
+
+statement ok
+CREATE TABLE seats (id INTEGER PRIMARY KEY, place INTEGER CONSTRAINT one_place UNIQUE DEFERRABLE);
+
+statement ok
+INSERT INTO seats VALUES (1, 100), (2, 200);
+
+# DOCS_TEST_BODY
+
+statement ok
+BEGIN;
+
+statement ok
+SET CONSTRAINTS one_place DEFERRED;
+
+statement ok
+UPDATE seats SET place = 200 WHERE id = 1;
+
+statement ok
+UPDATE seats SET place = 100 WHERE id = 2;
+
+statement ok
+COMMIT;
+
+query
+SELECT * FROM seats ORDER BY id;
+----
+id	place
+1	200
+2	100
+
+# DOCS_TEST: set_constraints_immediate
+
+# DOCS_TEST_BODY
+
+statement ok
+BEGIN;
+
+statement ok
+SET CONSTRAINTS ALL DEFERRED;
+
+statement ok
+UPDATE seats SET place = 100 WHERE id = 1;
+
+statement error
+SET CONSTRAINTS ALL IMMEDIATE;
+----
+db error: ERROR: duplicate key value violates unique constraint "one_place"
+DETAIL: Key (place)=(100) already exists.
 
 
 # DOCS_TEST_END

@@ -21,9 +21,11 @@
 #pragma once
 
 #include <array>
+#include <vector>
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/common.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
 

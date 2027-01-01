@@ -165,7 +165,7 @@ COPY (SELECT TIMESTAMP '3000-01-01 00:00:00' AS a) TO '${__TEST_DIR__}/oor_ts_ns
 statement error
 COPY oor_ts_ns FROM '${__TEST_DIR__}/oor_ts_ns_high.bin' (FORMAT binary);
 ----
-db error: ERROR: incorrect binary data format
+db error: ERROR: timestamp out of range
 
 
 statement ok
@@ -174,7 +174,7 @@ COPY (SELECT TIMESTAMP '1600-01-01 00:00:00' AS a) TO '${__TEST_DIR__}/oor_ts_ns
 statement error
 COPY oor_ts_ns FROM '${__TEST_DIR__}/oor_ts_ns_low.bin' (FORMAT binary);
 ----
-db error: ERROR: incorrect binary data format
+db error: ERROR: timestamp out of range
 
 
 statement ok
@@ -183,7 +183,7 @@ COPY (SELECT TIMESTAMPTZ '3000-01-01 00:00:00+00' AS a) TO '${__TEST_DIR__}/oor_
 statement error
 COPY oor_tz_ns FROM '${__TEST_DIR__}/oor_tz_ns_high.bin' (FORMAT binary);
 ----
-db error: ERROR: incorrect binary data format
+db error: ERROR: timestamp out of range
 
 
 statement ok

@@ -1,0 +1,84 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/planner/operator/any_join.hpp"
+
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/join_side.hpp"
+
+namespace duckdb {
+
+void LogicalAnyJoin::TrySpecialize(std::unique_ptr<LogicalOperator>& op) {
+  if (op->type != LogicalOperatorType::LOGICAL_ANY_JOIN) {
+    return;
+  }
+  auto& any_join = downCast<LogicalAnyJoin>(*op);
+  D_ASSERT(any_join.condition);
+  if (any_join.condition->IsVolatile()) {
+    return;
+  }
+
+  const JoinTables tables{*any_join.children[0], *any_join.children[1]};
+
+  std::vector<std::unique_ptr<Expression>> expressions;
+  expressions.push_back(std::move(any_join.condition));
+  LogicalFilter::SplitPredicates(expressions);
+  std::vector<JoinCondition> conditions;
+  conditions.reserve(expressions.size());
+  idx_t comparison_count = 0;
+  for (auto& expression : expressions) {
+    if (BoundComparisonExpression::IsComparison(*expression)) {
+      auto& comparison = downCast<BoundFunctionExpression>(*expression);
+      auto left_side = JoinSide::GetCurrentJoinSide(
+        BoundComparisonExpression::Left(comparison), tables.left, tables.right);
+      auto right_side = JoinSide::GetCurrentJoinSide(
+        BoundComparisonExpression::Right(comparison), tables.left,
+        tables.right);
+      if ((left_side == JoinSide::LEFT && right_side == JoinSide::RIGHT) ||
+          (left_side == JoinSide::RIGHT && right_side == JoinSide::LEFT)) {
+        auto& condition =
+          conditions.emplace_back(JoinCondition::FromComparison(*expression));
+        if (left_side == JoinSide::RIGHT) {
+          condition.Swap();
+        }
+        comparison_count++;
+        continue;
+      }
+    }
+    conditions.emplace_back(std::move(expression));
+  }
+
+  if (comparison_count == 0) {
+    any_join.condition = JoinCondition::CreateExpression(std::move(conditions));
+    return;
+  }
+
+  auto specialized = LogicalComparisonJoin::CreateJoin(
+    any_join.join_type, JoinRefType::REGULAR, std::move(any_join.children[0]),
+    std::move(any_join.children[1]), std::move(conditions));
+  D_ASSERT(specialized->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN);
+  LogicalJoin::MoveJoinState(any_join, downCast<LogicalJoin>(*specialized));
+  op = std::move(specialized);
+}
+
+InsertionOrderPreservingMap<std::string> LogicalAnyJoin::ParamsToString()
+  const {
+  InsertionOrderPreservingMap<std::string> result;
+  result["Condition"] = condition->ToString();
+  SetParamsEstimatedCardinality(result);
+  return result;
+}
+
+}  // namespace duckdb

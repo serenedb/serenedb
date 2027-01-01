@@ -16,11 +16,17 @@ FROM path
 ----
 "test"
 
-# TODO at some point we should escape supplied JSON paths automatically so that this works
+onlyif duckdb
 query
 SELECT '{"\"Status / SubStatus\"": "test"}' -> '"Status / SubStatus"';
 ----
 NULL
+
+skipif duckdb
+query
+SELECT '{"\"Status / SubStatus\"": "test"}' -> '"Status / SubStatus"';
+----
+"test"
 
 query
 WITH path AS (

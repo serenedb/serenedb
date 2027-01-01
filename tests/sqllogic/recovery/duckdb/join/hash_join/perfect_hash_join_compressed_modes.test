@@ -7,7 +7,7 @@ statement ok
 SET threads=1;
 
 statement ok
-SET sdb_faults = 'disable_caching_operators';
+SET GLOBAL sdb_faults = 'disable_caching_operators';
 
 statement ok
 SET disabled_optimizers='join_order,join_filter_pushdown,statistics_propagation,compressed_materialization';
@@ -125,7 +125,7 @@ statement ok
 SET disabled_optimizers='join_order,join_filter_pushdown,statistics_propagation,compressed_materialization,build_side_probe_side';
 
 statement ok
-SET sdb_faults = '-disable_caching_operators';
+SET GLOBAL sdb_faults = '-disable_caching_operators';
 
 statement ok
 CALL truncate_sdb_logs();

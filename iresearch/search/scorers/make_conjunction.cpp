@@ -21,8 +21,8 @@
 #include "iresearch/search/scorers/make_conjunction.hpp"
 
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::detail {
 namespace {

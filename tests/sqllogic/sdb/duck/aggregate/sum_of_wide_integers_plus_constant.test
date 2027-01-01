@@ -1,0 +1,13 @@
+# sum(x + constant) gives the same for every width of x.
+
+statement ok
+CREATE TABLE swi (h HUGEINT, u UHUGEINT, b BIGINT, s SMALLINT);
+
+statement ok
+INSERT INTO swi VALUES (1, 1, 1, 1), (2, 2, 2, 2), (NULL, NULL, NULL, NULL);
+
+query
+SELECT sum(h + 5) AS huge, sum(u + 5::UHUGEINT) AS unsigned_huge, sum(b + 5) AS big, sum(s + 5) AS small, sum(5 + b) AS turned FROM swi;
+----
+huge	unsigned_huge	big	small	turned
+13	13	13	13	13

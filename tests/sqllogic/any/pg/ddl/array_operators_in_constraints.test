@@ -1,0 +1,67 @@
+statement ok
+CREATE TABLE aoc_orders (
+  id int PRIMARY KEY,
+  status character varying(10),
+  level int CHECK (level <> ALL (ARRAY[0, 13])),
+  is_open boolean GENERATED ALWAYS AS ((status)::text = ANY ((ARRAY['new'::character varying, 'paid'::character varying])::text[])) STORED,
+  CONSTRAINT aoc_orders_status_check CHECK (((status)::text = ANY ((ARRAY['new'::character varying, 'paid'::character varying, 'sent'::character varying])::text[])))
+);
+
+
+statement ok
+INSERT INTO aoc_orders (id, status, level) VALUES (1, 'new', 1), (2, 'sent', NULL), (3, NULL, 5);
+
+
+query
+SELECT id, is_open FROM aoc_orders ORDER BY id;
+----
+id	is_open
+1	t
+2	f
+3	NULL
+
+
+statement error (?i)check constraint
+INSERT INTO aoc_orders (id, status) VALUES (4, 'lost');
+
+
+statement error (?i)check constraint
+UPDATE aoc_orders SET level = 13 WHERE id = 1;
+
+
+statement ok
+CREATE INDEX aoc_orders_open ON aoc_orders (id) WHERE status = ANY (ARRAY['new', 'paid']);
+
+
+statement ok
+CREATE INDEX aoc_orders_special ON aoc_orders ((level = ANY (ARRAY[5, 7])));
+
+
+query
+SELECT id FROM aoc_orders WHERE level = ANY (ARRAY[5, 7]);
+----
+id
+3
+
+
+statement ok
+CREATE DOMAIN aoc_side AS text CHECK (VALUE ~~ ANY (ARRAY['left%', 'right%']));
+
+
+query
+SELECT 'left'::aoc_side AS side;
+----
+side
+left
+
+
+statement error (?i)check constraint
+SELECT 'up'::aoc_side;
+
+
+statement ok
+DROP DOMAIN aoc_side;
+
+
+statement ok
+DROP TABLE aoc_orders;

@@ -1,0 +1,249 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/variant/blob_writer.hpp"
+#include "iresearch/types/variant/utils.hpp"
+#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/owning_string_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/vector.hpp"
+
+namespace duckdb::variant {
+
+void InitializeOffsets(DataChunk& offsets, idx_t count);
+
+struct OffsetData {
+ public:
+  static uint32_t* GetKeys(DataChunk& offsets) {
+    return FlatVector::GetDataMutable<uint32_t>(offsets.data[0]);
+  }
+  static uint32_t* GetChildren(DataChunk& offsets) {
+    return FlatVector::GetDataMutable<uint32_t>(offsets.data[1]);
+  }
+  static uint32_t* GetValues(DataChunk& offsets) {
+    return FlatVector::GetDataMutable<uint32_t>(offsets.data[2]);
+  }
+  static idx_t* GetBlob(DataChunk& offsets) {
+    return FlatVector::GetDataMutable<idx_t>(offsets.data[3]);
+  }
+};
+
+class JSONVariantInputs {
+ public:
+  JSONVariantInputs(JSONReadFlags flags, Allocator& allocator)
+    : parser(flags, allocator) {}
+
+  void Start() {
+    parser.Clear();
+    parsed.clear();
+    next = 0;
+  }
+  void Rewind() { next = 0; }
+  const JSONNode* Parse(const string_t& input, JSONParseError& error) {
+    const auto root =
+      parser.ParseAppendBorrowed(input.GetData(), input.GetSize(), error);
+    parsed.push_back({input.GetData(), root});
+    return root.IsValid() ? parser.Node(root.GetIndex()) : nullptr;
+  }
+  const JSONNode* Parsed(const string_t& input, JSONParseError& error) {
+    if (next < parsed.size() && parsed[next].data == input.GetData()) {
+      const auto root = parsed[next++].root;
+      return root.IsValid() ? parser.Node(root.GetIndex()) : nullptr;
+    }
+    const auto root =
+      parser.ParseAppendBorrowed(input.GetData(), input.GetSize(), error);
+    return root.IsValid() ? parser.Node(root.GetIndex()) : nullptr;
+  }
+
+ private:
+  struct Input {
+    const char* data;
+    optional_idx root;
+  };
+
+  JSONTreeParser parser;
+  std::vector<Input> parsed;
+  idx_t next = 0;
+};
+
+struct ToVariantGlobalResultData {
+ public:
+  ToVariantGlobalResultData(VariantVectorData& variant, DataChunk& offsets,
+                            OrderedOwningStringMap<uint32_t>& dictionary,
+                            SelectionVector& keys_selvec,
+                            JSONVariantInputs& json_inputs)
+    : variant(variant),
+      offsets(offsets),
+      dictionary(dictionary),
+      keys_selvec(keys_selvec),
+      json_inputs(json_inputs) {}
+
+ public:
+  VariantVectorData& variant;
+  DataChunk& offsets;
+  //! The dictionary to populate with the (unique and sorted) keys
+  OrderedOwningStringMap<uint32_t>& dictionary;
+  //! The selection vector to populate with mapping from keys index ->
+  //! dictionary index
+  SelectionVector& keys_selvec;
+  JSONVariantInputs& json_inputs;
+};
+
+struct ToVariantSourceData {
+ public:
+  explicit ToVariantSourceData(
+    Vector& source, optional_ptr<const SelectionVector> sel = nullptr)
+    : vec(source), source_sel(sel) {
+    vec.ToUnifiedFormat(source_format);
+  }
+
+ public:
+  uint32_t operator[](idx_t i) const {
+    return static_cast<uint32_t>(
+      source_format.sel->get_index(source_sel ? source_sel->get_index(i) : i));
+  }
+  uint32_t GetMappedIndex(idx_t i) const {
+    return static_cast<uint32_t>(source_sel ? source_sel->get_index(i) : i);
+  }
+
+ public:
+  Vector& vec;
+  UnifiedVectorFormat source_format;
+  optional_ptr<const SelectionVector> source_sel;
+};
+
+template<bool WRITE_DATA>
+bool ConvertToVariant(ToVariantSourceData& source,
+                      ToVariantGlobalResultData& result, idx_t count,
+                      optional_ptr<const SelectionVector> selvec,
+                      optional_ptr<const SelectionVector> values_index_selvec,
+                      const bool is_root);
+
+struct ContainerSelectionVectors {
+ public:
+  explicit ContainerSelectionVectors(idx_t max_size)
+    : new_selection(SelectionVector::Incremental(max_size)),
+      non_null_selection(SelectionVector::Incremental(max_size)),
+      children_selection(SelectionVector::Incremental(max_size)) {}
+
+ public:
+  idx_t count = 0;
+  //! Create a selection vector that maps to the right row in the 'result' for
+  //! the child vector
+  SelectionVector new_selection;
+  //! Create a selection vector that maps to a subset (the rows where the parent
+  //! isn't null) of rows of the child vector
+  SelectionVector non_null_selection;
+  //! Create a selection vector that maps to the children.values_index entry of
+  //! the parent
+  SelectionVector children_selection;
+
+  template<bool WRITE_DATA>
+  bool Convert(Vector& child, ToVariantGlobalResultData& result) const {
+    ToVariantSourceData source(child, non_null_selection);
+    return ConvertToVariant<WRITE_DATA>(source, result, count, new_selection,
+                                        children_selection, false);
+  }
+};
+
+template<bool WRITE_DATA>
+void WriteArrayChildren(VariantVectorData& result,
+                        const list_entry_t& children_list_entry,
+                        uint32_t& children_offset_data,
+                        const list_entry_t source_entry, idx_t result_index,
+                        ContainerSelectionVectors& sel) {
+  for (idx_t child_idx = 0; child_idx < source_entry.length; child_idx++) {
+    //! Set up the selection vector for the child of the list vector
+    sel.new_selection.set_index(child_idx + sel.count, result_index);
+    if constexpr (WRITE_DATA) {
+      idx_t children_index = children_list_entry.offset + children_offset_data;
+      sel.children_selection.set_index(child_idx + sel.count,
+                                       children_index + child_idx);
+      result.keys_index_validity.SetInvalid(children_index + child_idx);
+    }
+    sel.non_null_selection.set_index(sel.count + child_idx,
+                                     source_entry.offset + child_idx);
+  }
+  children_offset_data += source_entry.length;
+  sel.count += source_entry.length;
+}
+
+template<bool WRITE_DATA>
+void WriteVariantMetadata(
+  ToVariantGlobalResultData& result, idx_t result_index,
+  uint32_t* values_offsets, idx_t blob_offset,
+  optional_ptr<const SelectionVector> value_index_selvec, idx_t i,
+  VariantLogicalType type_id) {
+  auto& values_offset_data = values_offsets[result_index];
+  if constexpr (WRITE_DATA) {
+    auto& variant = result.variant;
+    auto& values_list_entry = variant.values_data[result_index];
+    auto values_offset = values_list_entry.offset;
+
+    values_offset = values_list_entry.offset + values_offset_data;
+    variant.type_ids_data[values_offset] = static_cast<uint8_t>(type_id);
+    variant.byte_offset_data[values_offset] =
+      UnsafeNumericCast<uint32_t>(blob_offset);
+    if (value_index_selvec) {
+      variant.values_index_data[value_index_selvec->get_index(i)] =
+        values_offset_data;
+    }
+  }
+  values_offset_data++;
+}
+
+template<bool WRITE_DATA, typename T, typename PAYLOAD = PlainPayload>
+IRS_FORCE_INLINE void WriteValue(
+  ToVariantGlobalResultData& result, idx_t result_index,
+  uint32_t* values_offsets, idx_t& blob_offset,
+  optional_ptr<const SelectionVector> value_index_selvec, idx_t i,
+  VariantLogicalType type_id, const T& value, const PAYLOAD& payload = {}) {
+  WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offsets,
+                                   blob_offset, value_index_selvec, i, type_id);
+  if constexpr (WRITE_DATA) {
+    auto* const begin =
+      data_ptr_cast(result.variant.blob_data[result_index].GetDataWriteable()) +
+      blob_offset;
+    const auto* const end = WriteVariantValue(begin, value, payload);
+    blob_offset += end - begin;
+  } else {
+    blob_offset += VariantValueSize(value, payload);
+  }
+}
+
+template<bool WRITE_DATA>
+void HandleVariantNull(ToVariantGlobalResultData& result, idx_t result_index,
+                       uint32_t* values_offsets, idx_t blob_offset,
+                       optional_ptr<const SelectionVector> value_index_selvec,
+                       idx_t i, const bool is_root) {
+  if (is_root) {
+    if constexpr (WRITE_DATA) {
+      FlatVector::SetNull(result.variant.variant, result_index, true);
+    }
+    return;
+  }
+  WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offsets,
+                                   blob_offset, value_index_selvec, i,
+                                   VariantLogicalType::VARIANT_NULL);
+}
+
+}  // namespace duckdb::variant

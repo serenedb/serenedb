@@ -360,7 +360,7 @@ SELECT
     {id: 7, customer: 'Ana'}::JSON AS customer;
 ----
 amount	ordered_on	tags	customer
-19.9	"2026-01-09"	["new","vip"]	{"id":7,"customer":"Ana"}
+19.90	"2026-01-09"	["new","vip"]	{"id":7,"customer":"Ana"}
 
 # DOCS_TEST_END
 

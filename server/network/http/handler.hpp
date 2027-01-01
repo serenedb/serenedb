@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <iresearch/main/query_result.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <string>
@@ -31,9 +30,10 @@
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
 
-#include "network/http/request.hpp"
-#include "network/http/response_writer.hpp"
-#include "query/prepared_cache.hpp"
+#include "server/network/http/request.hpp"
+#include "server/network/http/response_writer.hpp"
+#include "server/session/prepared_cache.hpp"
+#include "server/session/result/query_result.hpp"
 
 namespace duckdb {
 

@@ -1,0 +1,140 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+
+#include "iresearch/utils/system/stack_depth.hpp"
+
+#ifdef DEBUG
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#endif
+
+namespace duckdb {
+
+void BinarySerializer::OnPropertyBegin(const field_id_t field_id,
+                                       const char* tag) {
+  // Just write the field id straight up
+  Write<field_id_t>(field_id);
+#ifdef DEBUG
+  // First of check that we are inside an object
+  if (debug_stack.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("OnPropertyBegin called outside of object"));
+  }
+
+  // Check that the tag is unique
+  auto& state = debug_stack.back();
+  auto& seen_fields = state.seen_fields;
+
+  if (!state.seen_field_ids.insert(field_id).second ||
+      !state.seen_field_tags.insert(tag).second) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Duplicate field id/tag in field: \"", tag, "\":", field_id,
+        ", other fields: ",
+        absl::StrJoin(seen_fields, "",
+                      [](std::string* out,
+                         const std::pair<const char*, field_id_t>& field) {
+                        absl::StrAppend(out, "\"", field.first,
+                                        "\":", field.second, " ");
+                      })));
+  }
+
+  seen_fields.emplace_back(tag, field_id);
+#endif
+}
+
+void BinarySerializer::OnPropertyEnd() {
+  // Nothing to do here
+}
+
+void BinarySerializer::OnOptionalPropertyBegin(const field_id_t field_id,
+                                               const char* tag, bool present) {
+  // Dont write anything at all if the property is not present
+  if (present) {
+    OnPropertyBegin(field_id, tag);
+  }
+}
+
+void BinarySerializer::OnOptionalPropertyEnd(bool present) {
+  // Nothing to do here
+}
+
+//-------------------------------------------------------------------------
+// Nested Type Hooks
+//-------------------------------------------------------------------------
+void BinarySerializer::OnObjectBegin() {
+  StackDepth::Check();
+#ifdef DEBUG
+  debug_stack.emplace_back();
+#endif
+}
+
+void BinarySerializer::OnObjectEnd() {
+#ifdef DEBUG
+  debug_stack.pop_back();
+#endif
+  // Write object terminator
+  Write<field_id_t>(MESSAGE_TERMINATOR_FIELD_ID);
+}
+
+//-------------------------------------------------------------------------
+// Primitive Types
+//-------------------------------------------------------------------------
+void BinarySerializer::WriteNull() {
+  // This should never be called, optional writes should be handled by
+  // OnOptionalBegin
+}
+
+void BinarySerializer::WriteValue(hugeint_t value) {
+  VarIntEncode(value.upper);
+  VarIntEncode(value.lower);
+}
+
+void BinarySerializer::WriteValue(uhugeint_t value) {
+  VarIntEncode(value.upper);
+  VarIntEncode(value.lower);
+}
+
+void BinarySerializer::WriteValue(const std::string& value) {
+  auto len = NumericCast<uint32_t>(value.length());
+  VarIntEncode(len);
+  WriteData(value.c_str(), len);
+}
+
+void BinarySerializer::WriteValue(const string_t value) {
+  auto len = NumericCast<uint32_t>(value.GetSize());
+  VarIntEncode(len);
+  WriteData(value.GetDataUnsafe(), len);
+}
+
+void BinarySerializer::WriteValue(const char* value) {
+  auto len = NumericCast<uint32_t>(strlen(value));
+  VarIntEncode(len);
+  WriteData(value, len);
+}
+
+void BinarySerializer::WriteDataPtr(const_data_ptr_t ptr, idx_t count) {
+  VarIntEncode(static_cast<uint64_t>(count));
+  WriteData(ptr, count);
+}
+
+optional_ptr<WriteStream> BinarySerializer::BeginDataParts(idx_t size) {
+  VarIntEncode(static_cast<uint64_t>(size));
+  return &stream;
+}
+
+}  // namespace duckdb

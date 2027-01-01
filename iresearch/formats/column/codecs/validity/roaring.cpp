@@ -26,15 +26,6 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/numeric_utils.hpp>
-#include <iresearch/common/types/validity_mask.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/storage/statistics/stats_writer.hpp>
-#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -43,9 +34,19 @@
 #include <vector>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/types/statistics/writer.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 
 namespace irs::codecs {
 namespace {
@@ -94,45 +95,6 @@ constexpr validity_t LowerMask(idx_t bits) noexcept {
 constexpr validity_t UpperMask(idx_t bits) noexcept {
   return bits == 0 ? 0 : kAllValid << (ValidityMask::BITS_PER_VALUE - bits);
 }
-
-}  // namespace
-
-void SetInvalidRange(ValidityMask& result, idx_t start, idx_t end) {
-  SDB_ASSERT(end > start);
-  SDB_ASSERT(result.Capacity() >= end);
-  result.EnsureWritable();
-  auto* result_data = result.GetData();
-  idx_t index = start;
-  if (index % ValidityMask::BITS_PER_VALUE != 0) {
-    const idx_t right_bits = index % ValidityMask::BITS_PER_VALUE;
-    idx_t bits_to_set = ValidityMask::BITS_PER_VALUE - right_bits;
-    idx_t left_bits = 0;
-    if (index + bits_to_set > end) {
-      left_bits = (index + bits_to_set) - end;
-      bits_to_set = end - index;
-    }
-    validity_t mask = LowerMask(right_bits);
-    if (left_bits) {
-      mask |= UpperMask(left_bits);
-    }
-    const idx_t entry_idx = index / ValidityMask::BITS_PER_VALUE;
-    index += bits_to_set;
-    result_data[entry_idx] &= mask;
-  }
-  const idx_t remaining_bits = end - index;
-  const idx_t full_entries = remaining_bits / ValidityMask::BITS_PER_VALUE;
-  const idx_t entry_idx = index / ValidityMask::BITS_PER_VALUE;
-  for (idx_t i = 0; i < full_entries; ++i) {
-    result_data[entry_idx + i] = 0;
-  }
-  if (remaining_bits % ValidityMask::BITS_PER_VALUE != 0) {
-    const idx_t bits_to_set = end % ValidityMask::BITS_PER_VALUE;
-    result_data[end / ValidityMask::BITS_PER_VALUE] &=
-      UpperMask(ValidityMask::BITS_PER_VALUE - bits_to_set);
-  }
-}
-
-namespace {
 
 struct RunContainerRLEPair {
   uint16_t start = 0;
@@ -334,7 +296,7 @@ void Deserialize(ContainerMetadataCollection& collection, const_data_ptr_t src,
   take(types_size);
   BitpackingPrimitives::UnPackBuffer<uint8_t>(collection.container_type.data(),
                                               src, container_count,
-                                              kContainerTypeWidth, true);
+                                              kContainerTypeWidth);
   src += types_size;
 
   idx_t runs_count = 0;
@@ -353,8 +315,8 @@ void Deserialize(ContainerMetadataCollection& collection, const_data_ptr_t src,
       BitpackingPrimitives::GetRequiredSize(runs_count, kRunContainerSizeWidth);
     take(runs_size);
     BitpackingPrimitives::UnPackBuffer<uint8_t>(
-      collection.number_of_runs.data(), src, runs_count, kRunContainerSizeWidth,
-      true);
+      collection.number_of_runs.data(), src, runs_count,
+      kRunContainerSizeWidth);
     src += runs_size;
   }
 
@@ -386,35 +348,6 @@ ContainerMetadata GetNext(ContainerMetadataCollectionScanner& scanner) {
   }
   return ArrayContainer(amount, (type & kIsInvertedFlag) != 0);
 }
-
-struct BitmaskTableEntry {
-  bool first_bit_set = false;
-  bool last_bit_set = false;
-  uint8_t valid_count = 0;
-  uint8_t run_count = 0;
-};
-
-constexpr auto kBitmaskTable = [] {
-  std::array<BitmaskTableEntry, std::numeric_limits<uint8_t>::max() + 1> table;
-  for (size_t val = 0; val < table.size(); ++val) {
-    bool previous_bit = false;
-    auto& entry = table[val];
-    for (uint8_t i = 0; i < 8; ++i) {
-      const bool bit_set = (val & (size_t{1} << i)) != 0;
-      if (i == 0) {
-        entry.first_bit_set = bit_set;
-      } else if (i == 7) {
-        entry.last_bit_set = bit_set;
-      }
-      entry.valid_count += bit_set;
-      if (!bit_set && previous_bit) {
-        ++entry.run_count;
-      }
-      previous_bit = bit_set;
-    }
-  }
-  return table;
-}();
 
 template<bool kAllValid>
 void BitPackBooleans(data_ptr_t dst, const duckdb::UnifiedVectorFormat& input,
@@ -461,7 +394,7 @@ void PackBooleans(ValidityMask& packed,
   packed.EnsureWritable();
   auto* dst = reinterpret_cast<data_ptr_t>(packed.GetData());
   Resolve<BoolAxis>(input.validity.CannotHaveNull(),
-                    [&]<bool AllValid>() IRS_FORCE_INLINE {
+                    [&]<bool AllValid> IRS_FORCE_INLINE {
                       BitPackBooleans<AllValid>(dst, input, count);
                     });
 }
@@ -531,34 +464,16 @@ void FlushContainer(RoaringAnalyzeState& state) {
   state.count = 0;
 }
 
-void HandleByte(RoaringAnalyzeState& state, uint8_t array_index) {
-  const auto& bit_info = kBitmaskTable[array_index];
-  state.run_count +=
-    bit_info.run_count +
-    (!bit_info.first_bit_set && (!state.count || state.last_bit_set));
-  state.one_count += bit_info.valid_count;
-  SDB_ASSERT(bit_info.valid_count <= 8);
-  state.zero_count += 8 - bit_info.valid_count;
-  state.last_bit_set = bit_info.last_bit_set;
-  state.count += 8;
-}
-
-void HandleBit(RoaringAnalyzeState& state, bool bit_set) {
-  if (!bit_set && (state.count == 0 || state.last_bit_set)) {
-    ++state.run_count;
-  }
-  state.one_count += bit_set;
-  state.zero_count += !bit_set;
-  state.last_bit_set = bit_set;
-  ++state.count;
-}
-
-void HandleRaggedByte(RoaringAnalyzeState& state, uint8_t array_index,
-                      idx_t relevant_bits) {
-  SDB_ASSERT(relevant_bits <= 8);
-  for (idx_t i = 0; i < relevant_bits; ++i) {
-    HandleBit(state, (array_index & (1U << i)) != 0);
-  }
+void HandleMixed(RoaringAnalyzeState& state, validity_t entry, idx_t bits) {
+  const auto nulls =
+    ~entry & (kAllValid >> (ValidityMask::BITS_PER_VALUE - bits));
+  const validity_t starts_run = !state.count || state.last_bit_set;
+  const auto null_count = std::popcount(nulls);
+  state.run_count += std::popcount(nulls & ((entry << 1) | starts_run));
+  state.one_count += bits - null_count;
+  state.zero_count += null_count;
+  state.last_bit_set = ((entry >> (bits - 1)) & 1) != 0;
+  state.count += bits;
 }
 
 void HandleAllValid(RoaringAnalyzeState& state, idx_t amount) {
@@ -590,9 +505,9 @@ struct ContainerCompressionState {
 
   uint16_t length = 0;
   bool last_bit_set = false;
+  bool last_is_null = false;
   uint16_t appended_count = 0;
   uint16_t null_count = 0;
-  bool last_is_null = false;
 
   RunContainerRLEPair base_runs[kCompressedRunThreshold] = {};
   uint16_t base_arrays[2][kCompressedArrayThreshold] = {};
@@ -610,11 +525,11 @@ struct ContainerCompressionState {
   uint8_t* run_counts = base_run_counts;
 
   uint16_t run_idx = 0;
+  bool finalized = false;
   uint16_t array_idx[2] = {};
 
   validity_t* uncompressed = nullptr;
   idx_t uncompressed_size = 0;
-  bool finalized = false;
   AppendFunction append_function = nullptr;
 };
 
@@ -623,7 +538,7 @@ void AppendBitset(ContainerCompressionState& state, bool null,
   SDB_ASSERT(state.uncompressed);
   if (null) {
     ValidityMask mask{state.uncompressed, state.uncompressed_size};
-    SetInvalidRange(mask, state.appended_count, state.appended_count + amount);
+    mask.SetInvalidRange(state.appended_count, state.appended_count + amount);
   }
 }
 
@@ -968,24 +883,6 @@ RoaringCompressState::RoaringCompressState(
   InitializeContainer(*this);
 }
 
-void HandleBit(RoaringCompressState& state, bool bit_set) {
-  auto& container = state.container_state;
-  if (container.length && container.last_bit_set != bit_set) {
-    Append(container, !container.last_bit_set, container.length);
-    container.length = 0;
-  }
-  ++container.length;
-  container.last_bit_set = bit_set;
-}
-
-void HandleRaggedByte(RoaringCompressState& state, uint8_t array_index,
-                      idx_t relevant_bits) {
-  SDB_ASSERT(relevant_bits <= 8);
-  for (idx_t i = 0; i < relevant_bits; ++i) {
-    HandleBit(state, (array_index & (1U << i)) != 0);
-  }
-}
-
 void HandleAllValid(RoaringCompressState& state, idx_t amount) {
   auto& container = state.container_state;
   if (container.length && !container.last_bit_set) {
@@ -1006,13 +903,18 @@ void HandleNoneValid(RoaringCompressState& state, idx_t amount) {
   container.last_bit_set = false;
 }
 
-void HandleByte(RoaringCompressState& state, uint8_t array_index) {
-  if (array_index == std::numeric_limits<uint8_t>::max()) {
-    HandleAllValid(state, 8);
-  } else if (array_index == 0) {
-    HandleNoneValid(state, 8);
-  } else {
-    HandleRaggedByte(state, array_index, 8);
+void HandleMixed(RoaringCompressState& state, validity_t entry, idx_t bits) {
+  while (bits != 0) {
+    const bool valid = (entry & 1) != 0;
+    const auto run =
+      std::min<idx_t>(std::countr_zero(valid ? ~entry : entry), bits);
+    if (valid) {
+      HandleAllValid(state, run);
+    } else {
+      HandleNoneValid(state, run);
+    }
+    entry >>= run;
+    bits -= run;
   }
 }
 
@@ -1021,20 +923,6 @@ idx_t Count(const RoaringCompressState& state) {
 }
 
 void Flush(RoaringCompressState& state) { NextContainer(state); }
-
-template<typename State>
-void AppendBytes(State& state, validity_t entry, idx_t bits) {
-  SDB_ASSERT(bits <= ValidityMask::BITS_PER_VALUE);
-  const idx_t full_bytes = bits / 8;
-  const idx_t last_bits = bits % 8;
-  for (idx_t i = 0; i < full_bytes; ++i) {
-    HandleByte(state, static_cast<uint8_t>(entry >> (i * 8)));
-  }
-  if (last_bits != 0) [[unlikely]] {
-    HandleRaggedByte(state, static_cast<uint8_t>(entry >> (full_bytes * 8)),
-                     last_bits);
-  }
-}
 
 template<typename State, typename OnRows>
 void AppendValidity(State& state, const ValidityMask& validity,
@@ -1079,7 +967,7 @@ void AppendValidity(State& state, const ValidityMask& validity,
       } else if (masked_entry == 0) {
         HandleNoneValid(state, to_process);
       } else {
-        AppendBytes(state, masked_entry, to_process);
+        HandleMixed(state, masked_entry, to_process);
       }
       to_append -= to_process;
       appended += to_process;
@@ -1095,7 +983,7 @@ void AppendValidity(State& state, const ValidityMask& validity,
       } else if (ValidityMask::NoneValid(validity_entry)) {
         HandleNoneValid(state, ValidityMask::BITS_PER_VALUE);
       } else {
-        AppendBytes(state, validity_entry, ValidityMask::BITS_PER_VALUE);
+        HandleMixed(state, validity_entry, ValidityMask::BITS_PER_VALUE);
       }
     }
 
@@ -1109,7 +997,7 @@ void AppendValidity(State& state, const ValidityMask& validity,
       } else if (masked == 0) {
         HandleNoneValid(state, remainder);
       } else {
-        AppendBytes(state, validity_entry, remainder);
+        HandleMixed(state, validity_entry, remainder);
       }
     }
 
@@ -1144,70 +1032,21 @@ class ContainerSegmentScan {
 
 }  // namespace
 
-void UnalignedScan(const validity_t* input, idx_t input_size, idx_t input_start,
-                   ValidityMask& result_mask, idx_t result_offset,
-                   idx_t scan_count) {
-  SDB_ASSERT(input_start < input_size);
-  SDB_ASSERT(scan_count <= input_size - input_start);
-  auto* result_data = result_mask.GetData();
-  idx_t result_entry = result_offset / ValidityMask::BITS_PER_VALUE;
-  idx_t result_idx =
-    result_offset - result_entry * ValidityMask::BITS_PER_VALUE;
-  idx_t input_entry = input_start / ValidityMask::BITS_PER_VALUE;
-  idx_t input_idx = input_start - input_entry * ValidityMask::BITS_PER_VALUE;
-  idx_t pos = 0;
-  while (pos < scan_count) {
-    validity_t input_mask = input[input_entry];
-    const idx_t bits_left = scan_count - pos;
-    const idx_t input_window_size =
-      std::min(bits_left, ValidityMask::BITS_PER_VALUE - input_idx);
-    const idx_t result_window_size =
-      std::min(bits_left, ValidityMask::BITS_PER_VALUE - result_idx);
-    const idx_t window_size = std::min(input_window_size, result_window_size);
-    if (result_idx < input_idx) {
-      input_mask >>= input_idx - result_idx;
-    } else {
-      const idx_t shift_amount = result_idx - input_idx;
-      input_mask = (input_mask & ~UpperMask(shift_amount)) << shift_amount;
+void SelectedScan(const validity_t* input, idx_t input_start,
+                  const duckdb::SelectionVector& sel, idx_t count,
+                  ValidityMask& result_mask, idx_t result_offset) {
+  constexpr auto kBits = ValidityMask::BITS_PER_VALUE;
+  const auto* rows = sel.data();
+  for (idx_t from = 0; from < count; from += kBits) {
+    const auto n = std::min<idx_t>(count - from, kBits);
+    validity_t nulls = 0;
+    for (idx_t i = 0; i < n; ++i) {
+      const idx_t row = input_start + rows[from + i];
+      nulls |= (~input[row / kBits] >> row % kBits & 1) << i;
     }
-    input_mask |=
-      UpperMask(ValidityMask::BITS_PER_VALUE - result_idx - window_size);
-    input_mask |= LowerMask(result_idx);
-    if (input_mask != kAllValid) {
-      if (!result_data) {
-        result_mask.Initialize();
-        result_data = result_mask.GetData();
-      }
-      result_data[result_entry] &= input_mask;
+    for (; nulls != 0; nulls &= nulls - 1) {
+      result_mask.SetInvalid(result_offset + from + std::countr_zero(nulls));
     }
-    pos += window_size;
-    input_idx = (input_idx + window_size) % ValidityMask::BITS_PER_VALUE;
-    result_idx = (result_idx + window_size) % ValidityMask::BITS_PER_VALUE;
-    if (input_idx == 0) {
-      ++input_entry;
-    }
-    if (result_idx == 0) {
-      ++result_entry;
-    }
-  }
-}
-
-void AlignedScan(const validity_t* input, idx_t input_start,
-                 ValidityMask& result_mask, idx_t scan_count) {
-  SDB_ASSERT(input_start % ValidityMask::BITS_PER_VALUE == 0);
-  auto* result_data = result_mask.GetData();
-  const idx_t start_offset = input_start / ValidityMask::BITS_PER_VALUE;
-  const idx_t entry_scan_count = ValidityMask::EntryCount(scan_count);
-  for (idx_t i = 0; i < entry_scan_count; ++i) {
-    const auto input_entry = input[start_offset + i];
-    if (!result_data && input_entry == kAllValid) {
-      continue;
-    }
-    if (!result_data) {
-      result_mask.Initialize();
-      result_data = result_mask.GetData();
-    }
-    result_data[i] = input_entry;
   }
 }
 
@@ -1252,7 +1091,7 @@ struct RunContainerScanState : ContainerScanState {
       if (run_or_scan_end > start_of_run) {
         const idx_t amount = run_or_scan_end - start_of_run;
         const idx_t start = result_offset + result_idx;
-        SetInvalidRange(result_mask, start, start + amount);
+        result_mask.SetInvalidRange(start, start + amount);
       }
 
       result_idx += run_or_scan_end - start_of_run;
@@ -1340,7 +1179,7 @@ struct ArrayContainerScanState : ContainerScanState {
   void ScanPartial(ValidityMask& result_mask, idx_t result_offset,
                    idx_t to_scan) {
     if constexpr (!kInverted) {
-      SetInvalidRange(result_mask, result_offset, result_offset + to_scan);
+      result_mask.SetInvalidRange(result_offset, result_offset + to_scan);
     }
     if (!array_index) {
       LoadNextValue();
@@ -1376,8 +1215,8 @@ struct ArrayContainerScanState : ContainerScanState {
   }
 
   uint16_t value = 0;
-  const_data_ptr_t data;
   bool finished = false;
+  const_data_ptr_t data;
   idx_t count;
   idx_t array_index = 0;
   ContainerSegmentScan segment;
@@ -1390,13 +1229,10 @@ struct BitsetContainerScanState : ContainerScanState {
 
   void ScanPartial(ValidityMask& result_mask, idx_t result_offset,
                    idx_t to_scan) {
-    if (!result_offset && to_scan % ValidityMask::BITS_PER_VALUE == 0 &&
-        scanned_count % ValidityMask::BITS_PER_VALUE == 0) {
-      AlignedScan(bitset, scanned_count, result_mask, to_scan);
-    } else {
-      UnalignedScan(bitset, container_size, scanned_count, result_mask,
-                    result_offset, to_scan);
-    }
+    SDB_ASSERT(to_scan <= container_size - scanned_count);
+    result_mask.SliceInPlace(
+      ValidityMask{const_cast<validity_t*>(bitset), container_size},
+      result_offset, scanned_count, to_scan);
     scanned_count += to_scan;
   }
 
@@ -1479,7 +1315,7 @@ struct RoaringScanState final : SegmentScanState {
   std::vector<idx_t> data_start_position;
   idx_t lookup_container = duckdb::DConstants::INVALID_INDEX;
   std::array<idx_t, kCompressedSegmentCount + 1> lookup_starts = {};
-  validity_t boolean_words[STANDARD_VECTOR_SIZE / ValidityMask::BITS_PER_VALUE];
+  validity_t window_words[STANDARD_VECTOR_SIZE / ValidityMask::BITS_PER_VALUE];
 };
 
 struct Container {
@@ -1668,7 +1504,7 @@ IRS_FORCE_INLINE bool ContainerRowIsValid(RoaringScanState& scan,
 bool RowIsValid(RoaringScanState& scan, idx_t row) {
   const auto container = ContainerAt(scan, row / kContainerSize);
   return Resolve(LookupOf(container.metadata),
-                 [&]<ContainerLookup kLookup>() IRS_FORCE_INLINE {
+                 [&]<ContainerLookup kLookup> IRS_FORCE_INLINE {
                    return ContainerRowIsValid<kLookup>(scan, container,
                                                        row % kContainerSize);
                  });
@@ -1806,16 +1642,36 @@ void ScanValidity(const ColumnSegment&, ColumnScanState& state,
               result_offset, scan_count);
 }
 
+ValidityMask DecodeWindow(RoaringScanState& scan, idx_t start, idx_t count) {
+  SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
+  std::fill_n(scan.window_words, ValidityMask::EntryCount(count), kAllValid);
+  ValidityMask mask{scan.window_words, count};
+  ScanPartial(scan, start, mask, 0, count);
+  return mask;
+}
+
+void SelectValidity(const ColumnSegment&, ColumnScanState& state,
+                    idx_t vector_count, duckdb::Vector& result,
+                    idx_t result_offset, const duckdb::SelectionVector& sel,
+                    idx_t sel_count, duckdb::ScanVectorType) {
+  auto& scan = utils::downCast<RoaringScanState>(*state.scan_state);
+  const auto start = state.GetPositionInSegment();
+  if (!ContainersHaveNulls(scan, start, vector_count)) {
+    return;
+  }
+  result.Flatten();
+  const auto window = DecodeWindow(scan, start, vector_count);
+  SelectedScan(window.GetData(), 0, sel, sel_count,
+               duckdb::FlatVector::ValidityMutable(result), result_offset);
+}
+
 void ScanBoolean(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
                  duckdb::Vector& result, idx_t result_offset,
                  duckdb::ScanVectorType) {
-  auto& scan = utils::downCast<RoaringScanState>(*state.scan_state);
-  SDB_ASSERT(scan_count <= STANDARD_VECTOR_SIZE);
-  std::fill_n(scan.boolean_words, ValidityMask::EntryCount(scan_count),
-              kAllValid);
-  ValidityMask mask{scan.boolean_words, scan_count};
-  ScanPartial(scan, state.GetPositionInSegment(), mask, 0, scan_count);
-  ExtractValidityMaskToData(mask, result, result_offset, scan_count);
+  ExtractValidityMaskToData(
+    DecodeWindow(utils::downCast<RoaringScanState>(*state.scan_state),
+                 state.GetPositionInSegment(), scan_count),
+    result, result_offset, scan_count);
 }
 
 RoaringScanState& FetchScanState(const ColumnSegment& segment,
@@ -1860,7 +1716,7 @@ IRS_NO_INLINE void FetchGrouped(RoaringScanState& scan,
                         rows.size() - i >= least && rows[i + least - 1] < last;
     if (!decode) {
       Resolve(LookupOf(container.metadata),
-              [&]<ContainerLookup kLookup>() IRS_FORCE_INLINE {
+              [&]<ContainerLookup kLookup> IRS_FORCE_INLINE {
                 each_row([&](idx_t offset) IRS_FORCE_INLINE {
                   return ContainerRowIsValid<kLookup>(scan, container, offset);
                 });
@@ -1912,6 +1768,7 @@ void FetchRowsBoolean(const ColumnSegment& segment, ColumnFetchState& state,
 constexpr DecompressionFunction kValidityDecompression{
   .init_scan = InitScan,
   .scan = ScanValidity,
+  .select = SelectValidity,
   .fetch_rows = FetchRowsValidity,
 };
 

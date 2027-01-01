@@ -22,21 +22,13 @@
 
 #include <cstdint>
 
+#include "iresearch/types/oid.hpp"
+
 namespace sdb::catalog {
 
-using Oid = uint32_t;
 using Tick = uint64_t;
 
 inline constexpr Oid kPublic = 0;
-inline constexpr Oid kBootstrapRole = 10;
-inline constexpr Oid kFirstStoredOid = 262'144;
-inline constexpr Oid kFirstSessionOid = Oid{1} << 31;
 inline constexpr Oid kSessionOidBlock = 4'096;
-
-constexpr bool IsBuiltin(Oid oid) noexcept {
-  return oid < kFirstStoredOid && oid != kBootstrapRole;
-}
-
-constexpr bool IsSession(Oid oid) noexcept { return oid >= kFirstSessionOid; }
 
 }  // namespace sdb::catalog

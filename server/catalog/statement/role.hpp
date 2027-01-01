@@ -20,16 +20,16 @@
 
 #pragma once
 
-#include <iresearch/parser/parsed_data/create_role_info.hpp>
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "catalog/definition.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/statement/change.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/statement/change.hpp"
+#include "server/parser/info/create_role.hpp"
 
 namespace sdb::catalog {
 

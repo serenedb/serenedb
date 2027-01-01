@@ -20,7 +20,7 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "bm25.hpp"
+#include "iresearch/search/scorers/bm25.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
@@ -35,20 +35,19 @@
 #include "iresearch/formats/posting/score_bound_writer.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/norm.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collectors.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/detail/scale_score.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/explain/factors.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
+#include "iresearch/search/scorers/options.hpp"
+#include "iresearch/search/scorers/scale_score.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/score_inputs.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/search/scorers/scorer_options.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {
 namespace {
@@ -169,7 +168,7 @@ ScoreFunction BM25::PrepareScorer(const ScoreContext& ctx) const {
   auto* stats = stats_cast(ctx.stats);
   const auto* scale = ScaleOf(ctx);
 
-  return Resolve(scale != nullptr, [&]<bool HasScale>() {
+  return Resolve(scale != nullptr, [&]<bool HasScale> {
     if (IsBM15()) {
       return ScoreFunction::Make<Bm15Score<HasScale>>(ctx.boost, *stats, freq,
                                                       scale);
@@ -220,60 +219,22 @@ void BM25::Explain(const ScoreContext& ctx, const explain::SlotStats* stats,
 }
 
 ScoreBoundWriter::ptr BM25::PrepareScoreBoundWriter() const {
-  if (IsBM1()) {
-    SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::None);
-    return {};
+  if (BoundType() != ScoreBoundType::MinNorm) {
+    return Scorer::PrepareScoreBoundWriter();
   }
-  if (IsBM15()) {
-    SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::MaxFreq);
-    return std::make_unique<FreqNormWriter<kScoreBoundMaxFreq>>();
-  }
-  if (IsBM11()) {
-    SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::DivNorm);
-    return std::make_unique<FreqNormWriter<kScoreBoundDivNorm>>();
-  }
-  SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::MinNorm);
   if (_approximate) {
     return std::make_unique<FreqNormWriter<kScoreBoundAvgDL>>(_b);
   }
   return std::make_unique<FreqNormWriter<kScoreBoundBM25>>(_b);
 }
 
-ScoreBoundSource::ptr BM25::PrepareScoreBoundSource() const {
-  if (IsBM1()) {
-    SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::None);
-    return {};
-  }
-  if (IsBM15()) {
-    SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::MaxFreq);
-    return std::make_unique<FreqNormSource<kScoreBoundFreq>>();
-  }
-  SDB_ASSERT(BoundTypeOf(GetOptions()) != ScoreBoundType::None);
-  return std::make_unique<FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>();
-}
-
 bool BM25::Compatible(const ScorerOptions& persisted) const noexcept {
-  const auto type = BoundTypeOf(GetOptions());
-  if (type == ScoreBoundType::None || type != irs::BoundTypeOf(persisted)) {
-    return false;
-  }
-  if (type != ScoreBoundType::MinNorm) {
-    return true;
+  if (BoundType() != ScoreBoundType::MinNorm) {
+    return Scorer::Compatible(persisted);
   }
   const auto* other = std::get_if<Options>(&persisted.params);
-  return other && other->b == _b && other->approximate == _approximate;
-}
-
-std::string BM25::ToString() const {
-  return absl::StrCat("bm25(k1=", _k, ", b=", _b, ")");
-}
-
-bool BM25::equals(const Scorer& other) const noexcept {
-  if (!Scorer::equals(other)) {
-    return false;
-  }
-  const auto& p = irs::utils::downCast<BM25>(other);
-  return p._k == _k && p._b == _b;
+  return other && BoundTypeOf(*other) == ScoreBoundType::MinNorm &&
+         other->b == _b && other->approximate == _approximate;
 }
 
 }  // namespace irs

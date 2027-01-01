@@ -27,13 +27,13 @@
 #include <utility>
 
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/index/term_dict_format.hpp"
-#include "iresearch/index/merge/merge_item.hpp"
+#include "iresearch/formats/term_dict/format.hpp"
+#include "iresearch/index/merge/item.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/index/merge/merged_terms_impl.hpp"
-#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/free_memory.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs {
 namespace {
@@ -227,12 +227,11 @@ void SplitDict::SampleTerms(
 }
 
 std::unique_ptr<BasicTermReader> SplitDict::MakeTerms(size_t part) const {
-  return Resolve(
-    _target.order,
-    [&]<MergedDocOrder Order>() -> std::unique_ptr<BasicTermReader> {
-      return std::make_unique<PartTerms<MergedPostingsOf<Order>>>(*this, part,
-                                                                  _progress);
-    });
+  return Resolve(_target.order,
+                 [&]<MergedDocOrder Order> -> std::unique_ptr<BasicTermReader> {
+                   return std::make_unique<PartTerms<MergedPostingsOf<Order>>>(
+                     *this, part, _progress);
+                 });
 }
 
 std::unique_ptr<MergeItem> SplitDict::StartPart(size_t index,

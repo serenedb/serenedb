@@ -24,16 +24,16 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/common/bitpacking.hpp>
-#include <iresearch/common/helper.hpp>
 #include <limits>
 #include <span>
 #include <string_view>
 
-#include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/sort/key_columns.hpp"
 
 namespace irs::codecs::text {
 namespace {
@@ -88,10 +88,6 @@ void RecordRatio(RatioHistory& hist, uint64_t raw, uint64_t comp,
   }
   hist.raw += raw;
   hist.comp += comp;
-}
-
-uint64_t PlainRows::Estimate() const noexcept {
-  return kHeaderSize + Packed(EntryCount(), _max_len);
 }
 
 uint64_t DictionaryRows::Estimate() const noexcept {

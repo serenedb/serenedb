@@ -1,0 +1,67 @@
+show-column-names false
+
+# description: The IN-to-mark-join rewrite must not move a probe out of TRY or a guarded arm
+
+statement ok
+CREATE TABLE t AS SELECT * FROM (VALUES (0::BIGINT, true), (100::BIGINT, false)) v(b, ok);
+
+# the probe of a large IN below TRY stays inside the capture
+query
+SELECT b, TRY((100 // b) IN (1, 3, 7, 11, 13)) FROM t ORDER BY b;
+----
+0	NULL
+100	t
+
+query
+SELECT b, TRY((100 // b) NOT IN (1, 3, 7, 11, 13)) FROM t ORDER BY b;
+----
+0	NULL
+100	f
+
+# below the threshold the IN stays an expression anyway
+query
+SELECT b, TRY((100 // b) IN (1, 3)) FROM t ORDER BY b;
+----
+0	NULL
+100	t
+
+# a large IN inside a short-circuited CASE arm keeps its guard
+query
+SELECT b, CASE WHEN b = 0 THEN false ELSE (100 // b) IN (1, 3, 7, 11, 13) END FROM t ORDER BY b;
+----
+0	f
+100	t
+
+# and inside a later COALESCE operand, which evaluates on remaining rows only
+query
+SELECT b, COALESCE(ok, (100 // b) IN (1, 3, 7, 11, 13)) FROM (VALUES (0::BIGINT, true), (100::BIGINT, NULL::BOOLEAN)) v(b, ok) ORDER BY b;
+----
+0	t
+100	t
+
+# a short-circuited conjunction inside a CASE condition keeps its guard
+query
+SELECT b, CASE WHEN b <> 0 AND (100 // b) IN (1, 3, 7, 11, 13) THEN 1 ELSE 0 END FROM t ORDER BY b;
+----
+0	0
+100	1
+
+query
+SELECT b, CASE WHEN b = 0 OR (100 // b) IN (1, 3, 7, 11, 13) THEN 1 ELSE 0 END FROM t ORDER BY b;
+----
+0	1
+100	1
+
+# the list_contains spelling reaches the same rewrite through the IN conversion rule
+query
+SELECT b, TRY(list_contains([1, 3, 7, 11, 13], 100 // b)) FROM t ORDER BY b;
+----
+0	NULL
+100	t
+
+# and an unguarded probe that raises still raises
+statement error (?i)Division by zero
+SELECT (100 // b) IN (1, 3, 7, 11, 13) FROM t ORDER BY b;
+
+statement ok
+DROP TABLE t;

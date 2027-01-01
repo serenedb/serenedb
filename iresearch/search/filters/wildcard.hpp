@@ -1,0 +1,88 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2019 ArangoDB GmbH, Cologne, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is ArangoDB GmbH, Cologne, Germany
+///
+/// @author Andrey Abramov
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <memory>
+
+#include "iresearch/search/filters/filter.hpp"
+#include "iresearch/utils/automaton/wildcard_pattern.hpp"
+#include "iresearch/utils/string/string.hpp"
+
+namespace irs {
+
+class ByWildcard;
+
+struct ByWildcardFilterOptions {
+  bstring term;
+  bool bytes{false};
+
+  ByWildcardFilterOptions() = default;
+  explicit ByWildcardFilterOptions(bytes_view pattern, bool bytes = false)
+    : term{pattern}, bytes{bytes} {}
+
+  bool operator==(const ByWildcardFilterOptions& rhs) const noexcept = default;
+};
+
+template<typename Term, typename Prefix, typename WildCard>
+auto ExecutePattern(bstring& buf, const ByWildcardFilterOptions& options,
+                    Term&& t, Prefix&& p, WildCard&& w) {
+  bytes_view term = options.term;
+  switch (ComputeWildcardType(term, options.bytes)) {
+    case WildcardType::TermEscaped:
+      term = Unescape(term, buf);
+      [[fallthrough]];
+    case WildcardType::Term:
+      return t(term);
+    case WildcardType::PrefixEscaped:
+      return p(Unescape(ExtractWildcardPrefix(term), buf));
+    case WildcardType::Prefix:
+      return p(ExtractWildcardPrefix(term));
+    case WildcardType::Wildcard:
+      return w(term);
+  }
+}
+
+struct ByWildcardOptions : ByWildcardFilterOptions {
+  using FilterType = ByWildcard;
+  using filter_options = ByWildcardFilterOptions;
+  using ByWildcardFilterOptions::ByWildcardFilterOptions;
+
+  ScoreMergeType merge{ScoreMergeType::Max};
+
+  bool operator==(const ByWildcardOptions& rhs) const noexcept = default;
+};
+
+Filter::ptr CreateByWildcard(irs::field_id id, DictRef dict, bytes_view term,
+                             score_t boost = kNoBoost, bool bytes = false);
+
+class ByWildcard final : public FilterWithField<ByWildcardOptions> {
+ public:
+  ByWildcard() noexcept { SetScorer(&DefaultConstScore()); }
+
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
+                                   const PrepareContext& ctx) const final;
+
+  TermPredicate::ptr CompileTermPredicate() const final;
+};
+
+}  // namespace irs

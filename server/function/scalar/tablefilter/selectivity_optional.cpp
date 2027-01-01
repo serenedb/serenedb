@@ -1,0 +1,166 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include <algorithm>
+
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/expression/state.hpp"
+#include "server/function/scalar/tablefilter/filters.hpp"
+#include "server/function/scalar/tablefilter/helpers.hpp"
+#include "server/planner/expression/function.hpp"
+
+namespace duckdb {
+
+void SelectivityStats::Update(idx_t accepted, idx_t processed) {
+  vectors_processed++;
+  tuples_accepted += accepted;
+  tuples_processed += processed;
+
+  static constexpr idx_t VECTOR_PAUSE = 10;
+  D_ASSERT(n_vectors_to_check < VECTOR_PAUSE);
+  if (vectors_processed ==
+      std::max<idx_t>(pause_multiplier, 1) * VECTOR_PAUSE) {
+    vectors_processed = 0;
+    tuples_accepted = 0;
+    tuples_processed = 0;
+    status = FilterStatus::ACTIVE;
+  } else if (status == FilterStatus::ACTIVE &&
+             vectors_processed >= n_vectors_to_check) {
+    // pause the filter if we processed enough vectors and the selectivity is
+    // too high
+    if (GetSelectivity() >= selectivity_threshold) {
+      status = FilterStatus::PAUSED_DUE_TO_HIGH_SELECTIVITY;
+      pause_multiplier++;  // increase the pause duration
+    } else {
+      pause_multiplier = 0;  // selective enough, reset the pause duration
+    }
+  }
+}
+
+void SelectivityStats::FilterChanged() {
+  static constexpr idx_t FREE_TRIALS = 4;
+  static constexpr idx_t MAXIMUM_WAIT = 4;
+  const auto trials = std::clamp<idx_t>(pause_multiplier, FREE_TRIALS,
+                                        FREE_TRIALS + MAXIMUM_WAIT);
+  if (vectors_processed < n_vectors_to_check + trials - FREE_TRIALS) {
+    return;
+  }
+  pause_multiplier = std::min(pause_multiplier, trials);
+  vectors_processed = n_vectors_to_check - 1;
+  tuples_accepted = 0;
+  tuples_processed = 0;
+  status = FilterStatus::ACTIVE;
+}
+
+double SelectivityStats::GetSelectivity() const {
+  if (tuples_processed == 0) {
+    return 0.0;
+  }
+  return static_cast<double>(tuples_accepted) /
+         static_cast<double>(tuples_processed);
+}
+
+std::unique_ptr<FunctionData> SelectivityOptionalFilterFunctionData::Copy()
+  const {
+  return std::make_unique<SelectivityOptionalFilterFunctionData>(
+    child_filter_expr ? child_filter_expr->Copy() : nullptr,
+    selectivity_threshold, n_vectors_to_check);
+}
+
+bool SelectivityOptionalFilterFunctionData::Equals(
+  const FunctionData& other_p) const {
+  auto& other = downCast<SelectivityOptionalFilterFunctionData>(other_p);
+  return selectivity_threshold == other.selectivity_threshold &&
+         n_vectors_to_check == other.n_vectors_to_check &&
+         OptionalFilterFunctionData::Equals(other);
+}
+
+static void SelectivityOptionalFilterSerialize(
+  Serializer& serializer, const optional_ptr<FunctionData> bind_data,
+  const BoundScalarFunction& function) {
+  if (!bind_data) {
+    return;
+  }
+  OptionalFilterSerialize(serializer, bind_data, function);
+  auto& data = downCast<SelectivityOptionalFilterFunctionData>(*bind_data);
+  serializer.WritePropertyWithDefault<float>(201, "selectivity_threshold",
+                                             data.selectivity_threshold);
+  serializer.WritePropertyWithDefault<idx_t>(202, "n_vectors_to_check",
+                                             data.n_vectors_to_check);
+}
+
+struct SelectivityOptionalFilterLocalState : public FunctionLocalState {
+  SelectivityOptionalFilterLocalState(ClientContext& context,
+                                      const Expression& child_filter_expr,
+                                      idx_t n_vectors_to_check,
+                                      float selectivity_threshold)
+    : stats(n_vectors_to_check, selectivity_threshold),
+      executor(context, child_filter_expr) {}
+
+  SelectivityStats stats;
+  ExpressionExecutor executor;
+  SelectionVector result_sel;
+};
+
+static std::unique_ptr<FunctionLocalState>
+SelectivityOptionalFilterInitLocalState(ExpressionState& state,
+                                        const BoundFunctionExpression& expr,
+                                        FunctionData* bind_data) {
+  auto& data = downCast<SelectivityOptionalFilterFunctionData>(*bind_data);
+  if (!data.child_filter_expr) {
+    return nullptr;
+  }
+  return std::make_unique<SelectivityOptionalFilterLocalState>(
+    state.GetContext(), *data.child_filter_expr, data.n_vectors_to_check,
+    data.selectivity_threshold);
+}
+
+static idx_t SelectivityOptionalFilterSelect(
+  DataChunk& args, ExpressionState& state,
+  optional_ptr<const SelectionVector> sel,
+  optional_ptr<SelectionVector> true_sel,
+  optional_ptr<SelectionVector> false_sel) {
+  const auto count = args.size();
+  auto local_state_ptr = ExecuteFunctionState::GetFunctionState(state);
+  if (!local_state_ptr) {
+    return SetAllTrueSelection(count, sel, true_sel, false_sel);
+  }
+  auto& local_state =
+    downCast<SelectivityOptionalFilterLocalState>(*local_state_ptr);
+  if (local_state.stats.SkipIfPaused()) {
+    return SetAllTrueSelection(count, sel, true_sel, false_sel);
+  }
+  return SelectFilteredRows(
+    count, sel, true_sel, false_sel, local_state.result_sel,
+    [&](SelectionVector& positions) {
+      const auto found = local_state.executor.SelectExpression(args, positions);
+      local_state.stats.Update(found, count);
+      return found;
+    });
+}
+
+ScalarFunction SelectivityOptionalFilterScalarFun::GetFunction(
+  const LogicalType& input_type) {
+  auto func = MakeTableFilterFunction(NAME, input_type,
+                                      SelectivityOptionalFilterInitLocalState,
+                                      SelectivityOptionalFilterSelect, nullptr,
+                                      SelectivityOptionalFilterSerialize);
+  // Construction refines this from the private row predicate.
+  func.SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
+  return func;
+}
+
+ScalarFunction TableFilterSelectivityOptionalFun::GetFunction() {
+  return SelectivityOptionalFilterScalarFun::GetFunction(LogicalType::ANY);
+}
+
+}  // namespace duckdb

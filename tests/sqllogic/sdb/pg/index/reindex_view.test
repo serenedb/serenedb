@@ -27,9 +27,8 @@ count
 2
 
 # Rewrite the source file wholesale: the index is static, so counts stay at
-# the indexed state. (Materialisation through stale positional keys against
-# rewritten bytes is undefined by design until the manifest read path lands
-# -- only the count staleness is asserted here.)
+# the indexed state, and a search that reads the file says that the index is
+# out of date.
 statement count 5
 COPY (SELECT 10 AS id, 'pudge goes mid' AS body
       UNION ALL SELECT 11, 'pudge farms jungle'
@@ -43,6 +42,13 @@ SELECT count(*) FROM reindex_idx WHERE body @@ ts_phrase('pudge');
 ----
 count
 2
+
+statement error
+SELECT body FROM reindex_idx WHERE body @@ ts_phrase('pudge');
+----
+db error: ERROR: index "reindex_idx" is out of date: file "<slt:ignore>/reindex_single.parquet" changed
+HINT: Run REINDEX INDEX "reindex_idx".
+
 
 statement ok
 REINDEX INDEX reindex_idx;

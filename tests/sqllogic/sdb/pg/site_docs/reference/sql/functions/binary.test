@@ -76,6 +76,22 @@ SELECT
 eight_bits	nine_bits
 1	2
 
+# DOCS_TEST: overlay
+# DOCS_TEST_BODY
+query
+SELECT overlay('010101'::BITSTRING PLACING '11'::BITSTRING FROM 2 FOR 3) AS overlay;
+----
+overlay
+01101
+
+# DOCS_TEST: position
+# DOCS_TEST_BODY
+query
+SELECT position('11'::BITSTRING IN '00101100'::BITSTRING) AS position;
+----
+position
+5
+
 # DOCS_TEST: set_bit
 # DOCS_TEST_BODY
 query
@@ -83,6 +99,14 @@ SELECT set_bit('10011101'::BITSTRING, 0, 0) AS set_bit;
 ----
 set_bit
 00011101
+
+# DOCS_TEST: substring
+# DOCS_TEST_BODY
+query
+SELECT substring('101101'::BITSTRING FROM 2 FOR 3) AS substring;
+----
+substring
+011
 
 # DOCS_TEST: bit_and
 # DOCS_TEST_BODY

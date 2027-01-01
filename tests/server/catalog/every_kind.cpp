@@ -18,15 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "every_kind.hpp"
+#include "tests/server/catalog/every_kind.hpp"
 
-#include <iresearch/common/types/value.hpp>
 #include <memory>
 #include <string>
 #include <utility>
 
-#include "objects.hpp"
-#include "search/index_form.hpp"
+#include "iresearch/types/value.hpp"
+#include "server/storage/index_form.hpp"
+#include "tests/server/catalog/objects.hpp"
 
 namespace sdb::catalog::test {
 namespace {
@@ -211,8 +211,8 @@ ViewDefinition View(const Object& table) {
                      },
                      {
                        .name = "rowid",
-                       .type = duckdb::LogicalType::BIGINT,
                        .is_virtual = true,
+                       .type = duckdb::LogicalType::BIGINT,
                      },
                    }));
   view.names = {"id", "twice"};
@@ -249,9 +249,9 @@ TypeDefinition Type() {
   type.domain->default_value = duckdb::ConstantExpression::Integer(1);
   type.domain->checks = {{
     .oid = Stored(120),
+    .validated = false,
     .name = "mood_check",
     .expression = Call("is_positive", kFunction, Listed(ColumnRef({"value"}))),
-    .validated = false,
   }};
   type.domain->not_null = true;
   type.array_type = Stored(130);

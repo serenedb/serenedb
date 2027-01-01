@@ -31,7 +31,7 @@ struct AnalyzeState {
 struct WriteState {
  public:
   WriteState(uint32_t& keys_offset, uint32_t& children_offset,
-             uint32_t& blob_offset, data_ptr_t blob_data, uint32_t& blob_size)
+             idx_t& blob_offset, data_ptr_t blob_data, idx_t& blob_size)
     : keys_offset(keys_offset),
       children_offset(children_offset),
       blob_offset(blob_offset),
@@ -44,9 +44,9 @@ struct WriteState {
  public:
   uint32_t& keys_offset;
   uint32_t& children_offset;
-  uint32_t& blob_offset;
+  idx_t& blob_offset;
   data_ptr_t blob_data;
-  uint32_t& blob_size;
+  idx_t& blob_size;
 };
 
 struct VariantToVariantSizeAnalyzer {
@@ -143,7 +143,7 @@ bool ConvertVariantToVariant(
     auto& blob_offset = blob_offset_data[result_index];
 
     uint32_t keys_count = 0;
-    uint32_t blob_size = 0;
+    idx_t blob_size = 0;
     if (!source.RowIsValid(scan_index)) {
       if constexpr (!IGNORE_NULLS) {
         HandleVariantNull<WRITE_DATA>(
@@ -224,16 +224,14 @@ bool ConvertVariantToVariant(
            source_value_index < source_values_list_entry.length;
            source_value_index++) {
         values_offset_data[result_index]++;
-        OffsetData::AddBlobOffset(
-          blob_size,
-          VariantVisitor<VariantToVariantSizeAnalyzer>::Visit(
-            source, scan_index, source_value_index, 0, analyze_state));
+        blob_size += VariantVisitor<VariantToVariantSizeAnalyzer>::Visit(
+          source, scan_index, source_value_index, 0, analyze_state);
       }
     }
 
     keys_offset += keys_count;
     children_offset += source_children_list_entry.length;
-    OffsetData::AddBlobOffset(blob_offset, blob_size);
+    blob_offset += blob_size;
   }
   return true;
 }

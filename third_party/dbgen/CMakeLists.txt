@@ -1,4 +1,8 @@
-include_directories(include ${CMAKE_BINARY_DIR}/third_party/dbgen/include)
+include_directories(
+  include
+  ${CMAKE_SOURCE_DIR}/third_party/dbgen-cmake/include
+  ${CMAKE_BINARY_DIR}/third_party/dbgen/include
+)
 
 add_library(dbgen OBJECT
   dbgen.cpp

@@ -88,8 +88,10 @@ class Uhugeint {
       return uhugeint_t(static_cast<uint64_t>(high.upper), high.lower) -
              uhugeint_t(static_cast<uint64_t>(low.upper), low.lower);
     } else {
-      return uhugeint_t(
-        0, static_cast<uint64_t>(high) - static_cast<uint64_t>(low));
+      using Unsigned = std::make_unsigned_t<
+        std::conditional_t<std::is_same_v<T, bool>, uint8_t, T>>;
+      return uhugeint_t(0, static_cast<Unsigned>(static_cast<Unsigned>(high) -
+                                                 static_cast<Unsigned>(low)));
     }
   }
 

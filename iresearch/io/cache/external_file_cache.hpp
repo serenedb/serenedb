@@ -347,6 +347,7 @@ class InputFile : public std::enable_shared_from_this<InputFile> {
   //! Starts reading the ones of [ranges] that are not in memory, all of which
   //! the reader is going to read; sorts and merges them in place
   void Prefetch(std::span<FileRange> ranges) const noexcept;
+  void Await(idx_t offset, idx_t nr_bytes) const noexcept;
   //! Hints the [nr_bytes] at [offset] that a reader reads in order: the first
   //! [needed] of them, which it reads next, are asked for whatever the bytes in
   //! flight, and the rest only within the budget of a hint. When [needed] is

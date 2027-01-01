@@ -397,7 +397,7 @@ LogicalType LambdaFunctions::DetermineListChildType(
 
 static LogicalType BindElementAndPosition(
   ClientContext&, std::span<const LogicalType> function_child_types,
-  idx_t parameter_idx, optional_ptr<BindLambdaContext>) {
+  idx_t parameter_idx) {
   auto list_type =
     LambdaFunctions::DetermineListChildType(function_child_types[0]);
 

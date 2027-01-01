@@ -311,13 +311,61 @@ TEST(centroids_builder_test, readers_share_the_quantizer_statistics) {
   const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
   const CentroidsTree tree{meta, 0, *input};
   duckdb::InputFileReader first{*input};
-  const auto* stats = tree.Stats(first, kQuant);
+  const auto stats = tree.Stats(first, kQuant);
   ASSERT_NE(nullptr, stats);
   EXPECT_EQ(kQuant, stats->Kind());
   EXPECT_EQ(file.Position(), first.Position());
   duckdb::InputFileReader second{*input};
   EXPECT_EQ(stats, tree.Stats(second, kQuant));
   EXPECT_EQ(0U, second.Position());
+}
+
+TEST(centroids_builder_test,
+     a_rotation_stays_in_the_cache_only_while_it_is_used) {
+  constexpr auto kQuant = VectorQuantization::None;
+  constexpr uint32_t kDim = 192;
+  constexpr size_t kRotation = size_t{kDim} * kDim * sizeof(float);
+  const auto points = MakeDirClusters(kDim, kDim, 2);
+  duckdb::MemoryStream bytes;
+  auto meta = CentroidsBuilder::CreateFromSample(
+                points, kDim, VectorMetric::L2Sqr, DeepParams())
+                .Serialize(bytes);
+  meta.stats = bytes.Position();
+  auto writer = MakeQuantizerWriter({.kind = kQuant}, kDim, meta.metric);
+  writer->Train(points.data(), points.size() / kDim);
+  writer->Serialize(bytes);
+  ASSERT_GT(bytes.Position() - meta.stats, kRotation);
+
+  const auto mapped = tests::OpenBytes({bytes.GetData(), bytes.GetPosition()});
+  const CentroidsTree mapped_tree{meta, 0, *mapped};
+  duckdb::InputFileReader mapped_in{*mapped};
+  EXPECT_EQ(mapped_tree.Stats(mapped_in, kQuant),
+            mapped_tree.Stats(mapped_in, kQuant));
+
+  duckdb::ExternalFileCache cache;
+  const auto before = cache.GetStatistics().used;
+  const auto file = cache.CreateUnbackedFile("memory://ivf/tree");
+  ASSERT_GT(kRotation, file->BlockSize());
+  duckdb::ExternalFileCacheAppender appender{file};
+  appender.Append(bytes.GetData(), bytes.GetPosition());
+  appender.Finish();
+  const CentroidsTree tree{meta, 0, *file};
+  {
+    const auto read = [&] {
+      duckdb::InputFileReader in{*file};
+      return tree.Stats(in, kQuant);
+    };
+    const auto first = read();
+    const auto second = read();
+    ASSERT_NE(nullptr, first);
+    ASSERT_NE(nullptr, second);
+    EXPECT_NE(first, second);
+    cache.ForbidReuse(*file);
+    const auto held = cache.GetStatistics().used - before;
+    EXPECT_GE(held, kRotation);
+    EXPECT_LT(held, 2 * kRotation);
+  }
+  EXPECT_EQ(before, cache.GetStatistics().used);
 }
 
 TEST(centroids_meta_test, an_unknown_metric_is_refused) {

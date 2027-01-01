@@ -36,6 +36,7 @@
 
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"

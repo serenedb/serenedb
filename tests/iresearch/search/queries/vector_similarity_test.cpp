@@ -167,7 +167,7 @@ void AssertQuantizedPath(const irs::SegmentView& segment) {
   ASSERT_NE(nullptr, tree);
   ASSERT_FALSE(tree->Empty());
   duckdb::InputFileReader idx_in{tree->File()};
-  const auto* stats = tree->Stats(idx_in, irs::VectorQuantization::SQ8);
+  const auto stats = tree->Stats(idx_in, irs::VectorQuantization::SQ8);
   ASSERT_NE(nullptr, stats);
   constexpr std::array<float, kDim> kQuery{};
   ASSERT_NE(nullptr, stats->MakeCodebook(kQuery));

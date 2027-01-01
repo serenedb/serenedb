@@ -109,8 +109,8 @@ class CentroidsTree {
   CentroidsTree& operator=(const CentroidsTree&) = delete;
 
   const CentroidsNode& Root() const;
-  const QuantizerStats* Stats(duckdb::InputFileReader& in,
-                              VectorQuantization quant) const;
+  std::shared_ptr<const QuantizerStats> Stats(duckdb::InputFileReader& in,
+                                              VectorQuantization quant) const;
 
   void Search(std::span<const float> query, duckdb::InputFileReader& in,
               uint32_t nprobe, std::vector<uint32_t>& out_ids,

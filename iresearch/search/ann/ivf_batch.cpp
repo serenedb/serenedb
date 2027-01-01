@@ -216,7 +216,7 @@ void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
   const auto beam =
     IvfSearchBeam(nprobe, opts.min_search_fanout, opts.max_search_fanout);
 
-  const auto* stats = tree.Stats(idx_in, opts.quant);
+  const auto stats = tree.Stats(idx_in, opts.quant);
   if (!stats) {
     return;
   }

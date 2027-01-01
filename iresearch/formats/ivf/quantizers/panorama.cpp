@@ -26,6 +26,7 @@
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/vector_distance.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 

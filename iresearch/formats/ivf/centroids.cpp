@@ -459,15 +459,21 @@ const CentroidsNode& CentroidsTree::Root() const {
   });
 }
 
-const QuantizerStats* CentroidsTree::Stats(duckdb::InputFileReader& in,
-                                           VectorQuantization quant) const {
+std::shared_ptr<const QuantizerStats> CentroidsTree::Stats(
+  duckdb::InputFileReader& in, VectorQuantization quant) const {
   SDB_ASSERT(in.File().get() == &_file);
-  const auto& stats = _stats.Get([&] {
+  const auto read = [&] {
     in.Seek(_meta.stats);
     return ReadQuantizerStats(in, quant, _meta.d, _meta.metric);
-  });
+  };
+  const bool pins_cache =
+    quant == VectorQuantization::None && !_file.IsMapped();
+  if (pins_cache) {
+    return read();
+  }
+  const auto& stats = _stats.Get(read);
   SDB_ASSERT(!stats || stats->Kind() == quant);
-  return stats.get();
+  return stats;
 }
 
 void CentroidsTree::Search(std::span<const float> query,

@@ -78,7 +78,7 @@ inline bool PrepareVectorState(const CentroidsTree& ivf,
     query = normalized_query;
   }
 
-  const auto* stats = ivf.Stats(idx_in, opts.quant);
+  const auto stats = ivf.Stats(idx_in, opts.quant);
   if (!stats) {
     return false;
   }

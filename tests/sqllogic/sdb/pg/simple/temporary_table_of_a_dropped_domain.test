@@ -1,0 +1,72 @@
+statement ok
+CREATE DOMAIN ttd_number AS INT DEFAULT 7;
+
+statement ok
+CREATE DOMAIN ttd_small AS ttd_number CHECK (value < 10);
+
+connection ttd_other
+statement ok
+CREATE TEMP TABLE ttd_mine (x INT, number ttd_number, small ttd_small);
+
+connection ttd_other
+query
+INSERT INTO ttd_mine (x) VALUES (1) RETURNING *;
+----
+x	number	small
+1	7	NULL
+
+statement ok
+DROP DOMAIN ttd_number, ttd_small;
+
+# the rows stay, and a write fails
+
+connection ttd_other
+query
+SELECT * FROM ttd_mine;
+----
+x	number	small
+1	7	NULL
+
+connection ttd_other
+statement error
+INSERT INTO ttd_mine (x) VALUES (2);
+----
+db error: ERROR: type "ttd_number" does not exist
+
+
+connection ttd_other
+statement error
+INSERT INTO ttd_mine DEFAULT VALUES;
+----
+db error: ERROR: type "ttd_number" does not exist
+
+
+connection ttd_other
+statement error
+UPDATE ttd_mine SET small = 3;
+----
+db error: ERROR: type "ttd_small" does not exist
+
+
+connection ttd_other
+statement error
+ALTER TABLE ttd_mine ADD COLUMN more ttd_number;
+----
+db error: ERROR: type "ttd_number" does not exist
+<slt:ignore>
+
+
+connection ttd_other
+statement ok
+ALTER TABLE ttd_mine DROP COLUMN number;
+
+connection ttd_other
+statement ok
+ALTER TABLE ttd_mine DROP COLUMN small;
+
+connection ttd_other
+query
+INSERT INTO ttd_mine (x) VALUES (2) RETURNING *;
+----
+x
+2

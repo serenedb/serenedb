@@ -15,11 +15,12 @@
 
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/formats/parquet/column_reader.hpp"
+#include "server/formats/parquet/reader/group.hpp"
 #include "server/formats/parquet/reader/templated.hpp"
 
 namespace duckdb {
 
-class VariantColumnReader : public ColumnReader {
+class VariantColumnReader : public GroupColumnReader {
  public:
   static constexpr const PhysicalType TYPE = PhysicalType::STRUCT;
 
@@ -41,27 +42,16 @@ class VariantColumnReader : public ColumnReader {
   const struct ColumnIndex index;
   //! Optional: Extract path distilled from 'index' (if set)
   const std::vector<VariantPathComponent> extract_path;
-  std::vector<std::unique_ptr<ColumnReader>> child_readers;
 
  public:
-  void InitializeRead(idx_t row_group_idx_p, idx_t row_group_num_rows,
-                      const ArenaSpan<ColumnChunk>& columns,
-                      ThriftFileTransport& transport_p) override;
-
   idx_t Read(ColumnReaderInput& input, Vector& result) override;
 
   std::unique_ptr<BaseStatistics> Stats(
     const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx) override;
 
-  void Skip(idx_t num_values) override;
-  idx_t GroupRowsAvailable() override;
   void Convert(Vector& metadata, Vector& group, Vector& result, idx_t count);
   void PrepareChunk(DataChunk& chunk, idx_t& capacity,
                     std::span<const LogicalType> types, idx_t count);
-  void GatherColumnChunks(
-    irs::containers::FlatHashSet<idx_t>& column_chunks) const override;
-  void RegisterPrefetch(ThriftFileTransport& transport,
-                        bool allow_merge) override;
   static bool TypedValueLayoutToType(const LogicalType& typed_value,
                                      LogicalType& logical_type);
 

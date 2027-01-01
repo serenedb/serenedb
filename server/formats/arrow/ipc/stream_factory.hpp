@@ -15,7 +15,6 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/ipc/array_stream.hpp"
 #include "server/formats/arrow/scan.hpp"
-#include "server/formats/arrow/scanner/scan_arrow_ipc.hpp"
 #include "server/formats/arrow/wrapper.hpp"
 
 namespace duckdb {
@@ -40,14 +39,7 @@ class ArrowIPCStreamFactory : public ArrowScanFactory {
   //! Called once when initializing Scan States, moves the reader into the
   //! stream
   std::unique_ptr<ArrowArrayStreamWrapper> ProduceStream(
-    ArrowStreamParameters& parameters) override;
-  //! The projected top level columns in output order, empty when nothing is
-  //! projected
-  static std::vector<idx_t> ProjectedColumnIndexes(
-    const ArrowStreamParameters& parameters);
-
-  //! Get the schema of the arrow object
-  void GetFileSchema(ArrowSchemaWrapper& schema) const;
+    std::span<const idx_t> columns) override;
 
   //! Opens the file, wraps it in the ArrowIpcInputStream, and wraps it in
   //! the ArrowArrayStream reader.
@@ -59,15 +51,6 @@ class ArrowIPCStreamFactory : public ArrowScanFactory {
 
   Allocator& allocator;
   std::unique_ptr<IPCStreamReader> reader;
-};
-
-class BufferIPCStreamFactory final : public ArrowIPCStreamFactory {
- public:
-  explicit BufferIPCStreamFactory(ClientContext& context,
-                                  const std::vector<ArrowIPCBuffer>& buffers);
-  void InitReader() override;
-
-  std::vector<ArrowIPCBuffer> buffers;
 };
 
 class FileIPCStreamFactory final : public ArrowIPCStreamFactory {

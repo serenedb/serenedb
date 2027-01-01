@@ -108,81 +108,52 @@ void DuckDBVariantShredding::AnalyzeVariantValues(
   optional_ptr<const SelectionVector> value_index_sel,
   optional_ptr<const SelectionVector> result_sel,
   VariantShreddingState& shredding_state, idx_t count) {
-  //
-  // auto &validity = FlatVector::ValidityMutable(value);
   uint32_t* untyped_data = nullptr;
   if (untyped_values) {
     untyped_data = FlatVector::GetDataMutable<uint32_t>(*untyped_values);
   }
 
-  for (uint32_t i = 0; i < static_cast<uint32_t>(count); i++) {
-    uint32_t value_index = 0;
-    if (value_index_sel) {
-      value_index = static_cast<uint32_t>(value_index_sel->get_index(i));
+  const auto keep = [&](uint32_t row, uint32_t value_index,
+                        uint32_t result_index, auto&&... children) {
+    if (!untyped_data) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Failed to shred variant value - untyped_value was not set but "
+                "inconsistent values were found"));
     }
+    unshredded_values[row].emplace_back(value_index, untyped_data[result_index],
+                                        std::move(children)...);
+  };
+  const bool is_object = shredding_state.type.id() == LogicalTypeId::STRUCT;
+  for (idx_t i = 0; i < count; i++) {
+    const auto value_index =
+      value_index_sel ? static_cast<uint32_t>(value_index_sel->get_index(i))
+                      : 0;
+    const auto row = static_cast<uint32_t>(sel ? sel->get_index(i) : i);
+    const auto result_index =
+      static_cast<uint32_t>(result_sel ? result_sel->get_index(i) : i);
 
-    uint32_t row = i;
-    if (sel) {
-      row = static_cast<uint32_t>(sel->get_index(i));
-    }
-
-    uint32_t result_index = i;
-    if (result_sel) {
-      result_index = static_cast<uint32_t>(result_sel->get_index(i));
-    }
-
-    if (variant.RowIsValid(row) &&
-        shredding_state.ValueIsShredded(variant, row, value_index)) {
-      shredding_state.SetShredded(row, value_index, result_index);
-      if (shredding_state.type.id() != LogicalTypeId::STRUCT) {
-        //! Value is shredded, directly write a `NULL` to the 'value' if the
-        //! type is not an OBJECT
-        if (untyped_values) {
-          FlatVector::ValidityMutable(*untyped_values).SetInvalid(result_index);
+    if (variant.RowIsValid(row)) {
+      if (shredding_state.ValueIsShredded(variant, row, value_index)) {
+        shredding_state.SetShredded(row, value_index, result_index);
+        if (is_object) {
+          //! When the type is OBJECT, all excess fields would still need to be
+          //! written to the 'value'
+          auto children = UnshreddedObjectChildren(variant, row, value_index,
+                                                   shredding_state);
+          if (!children.empty()) {
+            keep(row, value_index, result_index, std::move(children));
+            continue;
+          }
         }
+      } else if (variant.GetTypeId(row, value_index) !=
+                 VariantLogicalType::VARIANT_NULL) {
+        keep(row, value_index, result_index);
         continue;
       }
-
-      //! When the type is OBJECT, all excess fields would still need to be
-      //! written to the 'value'
-      auto unshredded_children =
-        UnshreddedObjectChildren(variant, row, value_index, shredding_state);
-      if (unshredded_children.empty()) {
-        //! Fully shredded object
-        if (untyped_values) {
-          FlatVector::ValidityMutable(*untyped_values).SetInvalid(result_index);
-        }
-      } else {
-        //! Deal with partially shredded objects
-        if (!untyped_data) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INTERNAL_ERROR),
-            ERR_MSG("Failed to shred variant value - untyped_value was not set "
-                    "but inconsistent values were found"));
-        }
-        unshredded_values[row].emplace_back(value_index,
-                                            untyped_data[result_index],
-                                            std::move(unshredded_children));
-      }
-      continue;
     }
-
-    //! Deal with unshredded values
-    if (!variant.RowIsValid(row) || variant.GetTypeId(row, value_index) ==
-                                      VariantLogicalType::VARIANT_NULL) {
-      //! NULL is reserved for NULL Variant values
-      if (untyped_values) {
-        FlatVector::ValidityMutable(*untyped_values).SetInvalid(result_index);
-      }
-    } else {
-      if (!untyped_data) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
-          ERR_MSG("Failed to shred variant value - untyped_value was not set "
-                  "but inconsistent values were found"));
-      }
-      unshredded_values[row].emplace_back(value_index,
-                                          untyped_data[result_index]);
+    if (untyped_values) {
+      FlatVector::ValidityMutable(*untyped_values).SetInvalid(result_index);
     }
   }
 }
@@ -217,29 +188,7 @@ void DuckDBVariantShredding::WriteVariantValues(
   AnalyzeVariantValues(variant, untyped_value_index, sel, value_index_sel,
                        result_sel, shredding_state, count);
 
-  SelectionVector null_values;
-  if (shredding_state.count) {
-    WriteTypedValues(variant, typed_value, shredding_state.shredded_sel,
-                     shredding_state.values_index_sel,
-                     shredding_state.result_sel, shredding_state.count);
-    //! Set the rows that aren't shredded to NULL
-    idx_t sel_idx = 0;
-    for (idx_t i = 0; i < count; i++) {
-      auto original_index = result_sel ? result_sel->get_index(i) : i;
-      if (sel_idx < shredding_state.count &&
-          shredding_state.result_sel[sel_idx] == original_index) {
-        sel_idx++;
-        continue;
-      }
-      FlatVector::SetNull(typed_value, original_index, true);
-    }
-  } else {
-    //! Set all rows of the typed_value to NULL, nothing is shredded on
-    for (idx_t i = 0; i < count; i++) {
-      FlatVector::SetNull(typed_value,
-                          result_sel ? result_sel->get_index(i) : i, true);
-    }
-  }
+  WriteTypedOrNull(variant, typed_value, shredding_state, result_sel, count);
 }
 
 void DuckDBVariantShredding::WriteVariantValues(

@@ -138,6 +138,8 @@ Over the PostgreSQL protocol, `EXPLAIN` returns a single column, `QUERY PLAN`, a
 
 `EXPLAIN (SQL)` returns the optimized logical plan as a SQL query with the same result, or fails with `EXPLAIN (SQL) cannot render ...` when the plan holds something it can't write. Optimizations without a SQL form don't show in it: a condition that an index answers stays a condition. A built-in table function keeps its schema there, as in `pg_catalog.range(...)`, so a table macro of the same name earlier on the search path doesn't replace it.
 
+For a cast to an aggregate state such as `count(*) EXPORT_STATE`, `EXPLAIN (SQL)` can write the cast as a call to `to_aggregate_state`. The resulting query can still combine or finalize the state.
+
 <a id="pragmas"></a>
 
 ## Profiling settings

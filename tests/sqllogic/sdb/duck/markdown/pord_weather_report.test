@@ -1,0 +1,45 @@
+control substitution on
+
+statement count 2
+COPY (
+    SELECT * FROM (VALUES (1, 1, 'Pord weather', 'Mid is missing.'),
+                          (2, 2, 'Forecast', 'A chance of hooks.')) t(pos, depth, subject, report)
+    ORDER BY pos
+) TO '${__TEST_DIR__}/forecast.md' (FORMAT markdown, MARKDOWN_MODE 'document',
+    TITLE_COLUMN 'subject', CONTENT_COLUMN 'report', LEVEL_COLUMN 'depth', BLANK_LINES 2);
+
+query
+SELECT content = E'# Pord weather\n\nMid is missing.\n\n\n## Forecast\n\nA chance of hooks.\n\n\n' AS spaced
+FROM read_text('${__TEST_DIR__}/forecast.md');
+----
+spaced
+t
+
+statement count 3
+COPY (
+    SELECT * FROM (VALUES
+        (1, 'block', 'frontmatter', 0, 'yaml', 'hero: Pudge', MAP {}),
+        (2, 'block', 'heading', 1, 'text', 'Pord weather', MAP {}),
+        (3, 'block', 'code', 1, 'text', 'SELECT 322;', MAP {'language': 'sql'})
+    ) t(pos, category, element, depth, codec, report, tags)
+    ORDER BY pos
+) TO '${__TEST_DIR__}/report.md' (FORMAT markdown, MARKDOWN_MODE 'md_block',
+    KIND_COLUMN 'category', ELEMENT_TYPE_COLUMN 'element', LEVEL_COLUMN 'depth',
+    ENCODING_COLUMN 'codec', CONTENT_COLUMN 'report', ATTRIBUTES_COLUMN 'tags');
+
+query
+SELECT content = E'---\nhero: Pudge\n---\n\n# Pord weather\n\n```sql\nSELECT 322;\n```\n\n' AS tagged
+FROM read_text('${__TEST_DIR__}/report.md');
+----
+tagged
+t
+
+statement count 1
+COPY (SELECT ['Pudge', 'Chinchopa'] AS duo, MAP {'wards': 0} AS inventory, {'lane': 'mid|feed'} AS plan)
+TO '${__TEST_DIR__}/lineup.md' (FORMAT markdown, HEADER false);
+
+query
+SELECT trim(content, chr(10)) AS lineup FROM read_text('${__TEST_DIR__}/lineup.md');
+----
+lineup
+| [Pudge, Chinchopa] | {wards=0} | {'lane': mid\\|feed} |

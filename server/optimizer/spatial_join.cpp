@@ -201,6 +201,27 @@ static void SetupFilterPushdown(LogicalSpatialJoin& join) {
   }
 }
 
+static std::unique_ptr<LogicalSpatialJoin> MakeSpatialJoin(
+  LogicalJoin& join, std::unique_ptr<Expression> predicate) {
+  auto result = std::make_unique<LogicalSpatialJoin>(join.join_type);
+  LogicalJoin::MoveJoinState(join, *result);
+  result->children = std::move(join.children);
+  result->types = std::move(join.types);
+
+  // If this is ST_DWithin, try to extract the constant distance value
+  const auto& pred_func = downCast<BoundFunctionExpression>(*predicate);
+  if (pred_func.Function().GetName() == "st_dwithin") {
+    // Try to get the constant distance value from the bind data;
+    result->has_const_distance = ST_DWithinHelper::TryGetConstDistance(
+      pred_func.BindInfo(), result->const_distance);
+  }
+  result->spatial_predicate = std::move(predicate);
+
+  // Try to set up bounding-box filter pushdown into the probe-side scan(s)
+  SetupFilterPushdown(*result);
+  return result;
+}
+
 static bool TrySwapComparisonJoin(OptimizerPassInput& input,
                                   std::unique_ptr<LogicalOperator>& plan) {
   auto& op = *plan;
@@ -256,28 +277,7 @@ static bool TrySwapComparisonJoin(OptimizerPassInput& input,
 
   // Cool. Now pull up the join condition into a filter, and create a spatial
   // join
-  auto spatial_join = std::make_unique<LogicalSpatialJoin>(cmp_join.join_type);
-  spatial_join->spatial_predicate = std::move(expr);
-  spatial_join->children = std::move(cmp_join.children);
-  spatial_join->expressions = std::move(cmp_join.expressions);
-  spatial_join->types = std::move(cmp_join.types);
-  spatial_join->left_projection_map = std::move(cmp_join.left_projection_map);
-  spatial_join->right_projection_map = std::move(cmp_join.right_projection_map);
-  spatial_join->mark_index = cmp_join.mark_index;
-  spatial_join->has_estimated_cardinality = cmp_join.has_estimated_cardinality;
-  spatial_join->estimated_cardinality = cmp_join.estimated_cardinality;
-
-  // If this is ST_DWithin, try to extract the constant distance value
-  const auto& pred_func =
-    downCast<BoundFunctionExpression>(*spatial_join->spatial_predicate);
-  if (pred_func.Function().GetName() == "st_dwithin") {
-    // Try to get the constant distance value from the bind data;
-    spatial_join->has_const_distance = ST_DWithinHelper::TryGetConstDistance(
-      pred_func.BindInfo(), spatial_join->const_distance);
-  }
-
-  // Try to set up bounding-box filter pushdown into the probe-side scan(s)
-  SetupFilterPushdown(*spatial_join);
+  auto spatial_join = MakeSpatialJoin(cmp_join, std::move(expr));
 
   // Also take all the conditions from the comparison join and add them as
   // filters
@@ -370,31 +370,7 @@ static void TrySwapAnyJoin(OptimizerPassInput& input,
 
   // Cool, now we have spatial join conditions. Proceed to create a new
   // LogicalSpatialJoin operator
-  auto spatial_join = std::make_unique<LogicalSpatialJoin>(any_join.join_type);
-
-  // Steal the properties from the any-join
-  spatial_join->spatial_predicate = std::move(spatial_pred_expr);
-  // spatial_join->extra_conditions = std::move(extra_predicates);
-  spatial_join->children = std::move(any_join.children);
-  spatial_join->expressions = std::move(any_join.expressions);
-  spatial_join->types = std::move(any_join.types);
-  spatial_join->left_projection_map = std::move(any_join.left_projection_map);
-  spatial_join->right_projection_map = std::move(any_join.right_projection_map);
-  spatial_join->mark_index = any_join.mark_index;
-  spatial_join->has_estimated_cardinality = any_join.has_estimated_cardinality;
-  spatial_join->estimated_cardinality = any_join.estimated_cardinality;
-
-  // If this is ST_DWithin, try to extract the constant distance value
-  const auto& pred_func =
-    downCast<BoundFunctionExpression>(*spatial_join->spatial_predicate);
-  if (pred_func.Function().GetName() == "st_dwithin") {
-    // Try to get the constant distance value from the bind data;
-    spatial_join->has_const_distance = ST_DWithinHelper::TryGetConstDistance(
-      pred_func.BindInfo(), spatial_join->const_distance);
-  }
-
-  // Try to set up bounding-box filter pushdown into the probe-side scan(s)
-  SetupFilterPushdown(*spatial_join);
+  auto spatial_join = MakeSpatialJoin(any_join, std::move(spatial_pred_expr));
 
   if (spatial_join->join_type == JoinType::INNER && !extra_predicates.empty()) {
     // Create a filter on top of the spatial join for the extra predicates

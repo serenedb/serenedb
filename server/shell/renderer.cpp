@@ -403,15 +403,6 @@ void ColumnRenderer::Analyze(RenderingQueryResult& result) {
   for (auto& column_name : result.metadata.column_names) {
     column_name = ConvertValue(column_name.c_str(), column_name.size());
   }
-  // materialize the query result
-  while (result.TryConvertChunk()) {
-    if (state.seenInterrupt) {
-      state.Print("Interrupt\n");
-      return;
-    }
-  }
-
-  // compute the column widths
   irs::containers::ReserveMore(column_width, result.ColumnCount());
   for (idx_t c = 0; c < result.ColumnCount(); c++) {
     int w = c < state.colWidth.size() ? state.colWidth[c] : 0;
@@ -427,19 +418,24 @@ void ColumnRenderer::Analyze(RenderingQueryResult& result) {
     render_width = std::max(render_width, column_name_width);
     column_width.push_back(render_width);
   }
-  for (idx_t column_idx = 0; column_idx < result.ColumnCount(); column_idx++) {
-    for (auto& chunk : result.chunks) {
-      auto& vector = chunk->data[column_idx];
-      auto string_data = duckdb::FlatVector::GetData<duckdb::string_t>(vector);
-      for (idx_t r = 0; r < chunk->size(); r++) {
-        idx_t width;
-        if (duckdb::FlatVector::IsNull(vector, r)) {
-          width = state.RenderLength(state.nullValue);
-        } else {
-          width = state.RenderLength(string_data[r]);
-        }
-        column_width[column_idx] = std::max(column_width[column_idx], width);
+  const auto null_width = state.RenderLength(state.nullValue);
+  while (result.TryConvertChunk()) {
+    if (state.seenInterrupt) {
+      state.Print("Interrupt\n");
+      return;
+    }
+    const auto& chunk = *result.chunks.back();
+    for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
+      const auto& vector = chunk.data[c];
+      const auto* const strings =
+        duckdb::FlatVector::GetData<duckdb::string_t>(vector);
+      auto width = column_width[c];
+      for (idx_t r = 0; r < chunk.size(); r++) {
+        width = std::max<idx_t>(width, duckdb::FlatVector::IsNull(vector, r)
+                                         ? null_width
+                                         : state.RenderLength(strings[r]));
       }
+      column_width[c] = width;
     }
   }
 }

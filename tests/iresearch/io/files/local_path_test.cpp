@@ -168,6 +168,35 @@ TEST_F(LocalPathTest, DistinguishesMissingFilesFromSymlinkLoops) {
   EXPECT_FALSE(_fs->DirectoryExists(dir));
 }
 
+TEST_F(LocalPathTest, CanonicalizesAPathAsTheSystemOpensIt) {
+  const auto root = _fs->CanonicalizePath(Directory("canonicalize_links"));
+  const std::filesystem::path allowed{root + "/allowed"};
+  std::filesystem::create_directories(allowed / "a\\b");
+  std::filesystem::create_directories(root + "/other/dir");
+  std::filesystem::create_directory_symlink(root + "/other/dir",
+                                            allowed / "link");
+  CreateDummyFile(root + "/other/file");
+  struct Case {
+    std::string_view input;
+    std::string_view expected;
+  };
+  constexpr Case kCases[]{
+    {"/allowed/link/file", "/other/dir/file"},
+    {"/allowed/link/../file", "/other/file"},
+    {"/allowed/link/../missing", "/other/missing"},
+    {"/allowed/link/../../missing", "/missing"},
+    {"/allowed/link/missing/../file", "/other/dir/file"},
+    {"/allowed/a\\b/../file", "/allowed/file"},
+    {"/allowed/a\\b/../../file", "/file"},
+    {"/allowed/missing/../file", "/allowed/file"},
+  };
+  for (const auto& test : kCases) {
+    EXPECT_EQ(_fs->CanonicalizePath(absl::StrCat(root, test.input)),
+              absl::StrCat(root, test.expected));
+  }
+  _fs->RemoveDirectory(root);
+}
+
 TEST_F(LocalPathTest, TryRemoveFileReportsWhetherItRemovedAFile) {
   const auto dir = Directory("try_remove_file");
   const auto file = _fs->JoinPath(dir, "file");

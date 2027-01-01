@@ -14,7 +14,9 @@
 #include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
+#include <algorithm>
 #include <optional>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/io/buffer/manager.hpp"
@@ -26,6 +28,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/collection/row_operations.hpp"
 #include "server/execution/join/ie_join_union.hpp"
 #include "server/execution/pipeline/event.hpp"
@@ -109,10 +112,7 @@ class IEJoinGlobalState : public GlobalSinkState {
       context, std::span(op.rhs_orders).first(1), rhs.GetTypes(), op,
       rhs.estimated_cardinality);
 
-    if (op.filter_pushdown) {
-      skip_filter_pushdown = op.filter_pushdown->probe_info.empty();
-      global_filter_state = op.filter_pushdown->GetGlobalState(context, op);
-    }
+    global_filter_state = op.GlobalFilterState(context);
   }
 
   void Sink(ExecutionContext& context, DataChunk& input,
@@ -129,11 +129,9 @@ class IEJoinGlobalState : public GlobalSinkState {
     D_ASSERT(child < tables.size());
     tables[child]->Materialize(pipeline, event);
     child = child ? 0 : 2;
-    skip_filter_pushdown = true;
+    global_filter_state.reset();
   }
 
-  //! Should we not bother pushing down filters?
-  bool skip_filter_pushdown = false;
   //! The two input tables (IEJoin materialises both sides)
   std::vector<std::unique_ptr<GlobalSortedTable>> tables;
   //! The child that is being materialised (right/1 then left/0)
@@ -149,10 +147,7 @@ class IEJoinLocalState : public LocalSinkState {
   IEJoinLocalState(ExecutionContext& context, const PhysicalRangeJoin& op,
                    IEJoinGlobalState& gstate)
     : table(context, *gstate.tables[gstate.child], gstate.child) {
-    if (op.filter_pushdown) {
-      local_filter_state =
-        op.filter_pushdown->GetLocalState(*gstate.global_filter_state);
-    }
+    local_filter_state = op.LocalFilterState(gstate.global_filter_state.get());
   }
 
   //! The local sort state
@@ -191,7 +186,7 @@ SinkResultType PhysicalIEJoin::Sink(ExecutionContext& context, DataChunk& chunk,
 
   gstate.Sink(context, chunk, lstate);
 
-  if (filter_pushdown && !gstate.skip_filter_pushdown && gstate.child == 1) {
+  if (lstate.local_filter_state) {
     filter_pushdown->Sink(lstate.table.join_keys.keys,
                           *lstate.local_filter_state);
   }
@@ -204,12 +199,10 @@ SinkCombineResultType PhysicalIEJoin::Combine(
   auto& gstate = downCast<IEJoinGlobalState>(input.global_state);
   auto& lstate = downCast<IEJoinLocalState>(input.local_state);
   gstate.tables[gstate.child]->Combine(context, lstate.table);
-  auto& client_profiler = QueryProfiler::Get(context.client);
 
-  context.thread.profiler.Flush(*this);
-  client_profiler.Flush(context.thread.profiler);
+  QueryProfiler::FlushOperator(context, *this);
 
-  if (filter_pushdown && !gstate.skip_filter_pushdown && gstate.child == 1) {
+  if (lstate.local_filter_state) {
     filter_pushdown->Combine(*gstate.global_filter_state,
                              *lstate.local_filter_state);
   }
@@ -224,7 +217,7 @@ SinkFinalizeType PhysicalIEJoin::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& client,
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = downCast<IEJoinGlobalState>(input.global_state);
-  if (filter_pushdown && !gstate.skip_filter_pushdown && gstate.child == 1) {
+  if (gstate.global_filter_state) {
     filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
   }
   auto& table = *gstate.tables[gstate.child];
@@ -520,6 +513,16 @@ class IEJoinLocalSourceState : public LocalSourceState {
     return outer_sel.size();
   }
 
+  idx_t SelectRemainingRows() {
+    D_ASSERT(outer_idx <= outer_count);
+    const auto begin = outer_idx;
+    outer_idx = std::min<idx_t>(begin + STANDARD_VECTOR_SIZE, outer_count);
+    outer_sel.reserve(STANDARD_VECTOR_SIZE);
+    outer_sel.clear();
+    outer_sel.append_range(std::views::iota(begin, outer_idx));
+    return outer_sel.size();
+  }
+
   // Are we executing a task?
   bool TaskFinished() const {
     return !joiner && !left_matches && !right_matches;
@@ -596,10 +599,8 @@ class IEJoinLocalSourceState : public LocalSourceState {
   // resolve joins that can potentially output N*M elements (INNER, LEFT, RIGHT,
   // FULL)
   void ResolveComplexJoin(ExecutionContext& context, DataChunk& result);
-  // Resolve left join results
-  void ExecuteLeftTask(ExecutionContext& context, DataChunk& result);
-  // Resolve right join results
-  void ExecuteRightTask(ExecutionContext& context, DataChunk& result);
+  // Resolve left and right join results
+  void ExecuteOuterTask(DataChunk& result);
   // Resolve ANTI join results from NULL columns.
   void ExecuteAntiTask(ExecutionContext& context, DataChunk& result);
   // Resolve MARK join results from NULL columns.
@@ -892,10 +893,8 @@ void IEJoinLocalSourceState::ExecuteTask(ExecutionContext& context,
       ResolveInnerJoin(context, result);
       break;
     case IEJoinSourceStage::OUTER:
-      if (left_matches) {
-        ExecuteLeftTask(context, result);
-      } else if (right_matches) {
-        ExecuteRightTask(context, result);
+      if (left_matches || right_matches) {
+        ExecuteOuterTask(result);
       }
       break;
     case IEJoinSourceStage::ANTI:
@@ -970,8 +969,9 @@ const SelectionVector* IEJoinLocalSourceState::ApplyTailConditions() {
       left.Slice(*sel, tail_count);
       right.Slice(*sel, tail_count);
     }
-    tail_count = op.SelectJoinTail(conditions[cmp_idx + 2].GetComparisonType(),
-                                   left, right, sel, tail_count, match_sel);
+    tail_count = VectorOperations::Select(
+      conditions[cmp_idx + 2].GetComparisonType(), left, right, sel, tail_count,
+      match_sel, nullptr);
     sel = match_sel;
   }
 
@@ -1615,55 +1615,32 @@ SourceResultType PhysicalIEJoin::GetDataInternal(
                             : SourceResultType::HAVE_MORE_OUTPUT;
 }
 
-void IEJoinLocalSourceState::ExecuteLeftTask(ExecutionContext& context,
-                                             DataChunk& result) {
+void IEJoinLocalSourceState::ExecuteOuterTask(DataChunk& result) {
   auto& op = gsource.op;
+  const bool is_left = left_matches;
+  auto& matches = is_left ? left_matches : right_matches;
 
-  const auto left_cols = op.children[0].get().GetTypes().size();
-  auto& chunk = unprojected;
-
-  const idx_t count = SelectOuterRows(left_matches);
+  const idx_t count = SelectOuterRows(matches);
   if (!count) {
-    left_matches = nullptr;
+    matches = nullptr;
     return;
   }
 
-  GatherLeft(outer_sel, lpayload);
+  if (is_left) {
+    GatherLeft(outer_sel, lpayload);
+  } else {
+    GatherRight(outer_sel, rpayload);
+  }
 
-  // Fill in NULLs to the right
+  // Fill in NULLs on the other side
+  const auto left_cols = op.children[0].get().GetTypes().size();
+  auto& chunk = unprojected;
   chunk.Reset();
   for (column_t col_idx = 0; col_idx < chunk.ColumnCount(); ++col_idx) {
-    if (col_idx < left_cols) {
+    if ((col_idx < left_cols) != is_left) {
+      ConstantVector::SetNull(chunk.data[col_idx], count_t(count));
+    } else if (is_left) {
       chunk.data[col_idx].Reference(lpayload.data[col_idx]);
-    } else {
-      ConstantVector::SetNull(chunk.data[col_idx], count_t(count));
-    }
-  }
-
-  op.ProjectResult(chunk, result);
-  result.Verify();
-}
-
-void IEJoinLocalSourceState::ExecuteRightTask(ExecutionContext& context,
-                                              DataChunk& result) {
-  auto& op = gsource.op;
-  const auto left_cols = op.children[0].get().GetTypes().size();
-
-  auto& chunk = unprojected;
-
-  const idx_t count = SelectOuterRows(right_matches);
-  if (!count) {
-    right_matches = nullptr;
-    return;
-  }
-
-  GatherRight(outer_sel, rpayload);
-
-  // Fill in NULLs to the left
-  chunk.Reset();
-  for (column_t col_idx = 0; col_idx < chunk.ColumnCount(); ++col_idx) {
-    if (col_idx < left_cols) {
-      ConstantVector::SetNull(chunk.data[col_idx], count_t(count));
     } else {
       chunk.data[col_idx].Reference(rpayload.data[col_idx - left_cols]);
     }
@@ -1675,16 +1652,7 @@ void IEJoinLocalSourceState::ExecuteRightTask(ExecutionContext& context,
 
 void IEJoinLocalSourceState::ExecuteAntiTask(ExecutionContext& context,
                                              DataChunk& result) {
-  outer_sel.reserve(STANDARD_VECTOR_SIZE);
-  outer_sel.resize(0);
-  while (outer_idx < outer_count) {
-    outer_sel.emplace_back(outer_idx++);
-    if (outer_sel.size() >= STANDARD_VECTOR_SIZE) {
-      break;
-    }
-  }
-  const idx_t count = outer_sel.size();
-  if (!count) {
+  if (!SelectRemainingRows()) {
     return;
   }
 
@@ -1694,15 +1662,7 @@ void IEJoinLocalSourceState::ExecuteAntiTask(ExecutionContext& context,
 
 void IEJoinLocalSourceState::ExecuteMarkTask(ExecutionContext& context,
                                              DataChunk& result) {
-  outer_sel.reserve(STANDARD_VECTOR_SIZE);
-  outer_sel.resize(0);
-  while (outer_idx < outer_count) {
-    outer_sel.emplace_back(outer_idx++);
-    if (outer_sel.size() >= STANDARD_VECTOR_SIZE) {
-      break;
-    }
-  }
-  const idx_t count = outer_sel.size();
+  const idx_t count = SelectRemainingRows();
   if (!count) {
     return;
   }
@@ -1722,39 +1682,6 @@ void IEJoinLocalSourceState::ExecuteMarkTask(ExecutionContext& context,
   mask.SetAllInvalid(count);
 
   result.Verify();
-}
-
-//===--------------------------------------------------------------------===//
-// Pipeline Construction
-//===--------------------------------------------------------------------===//
-void PhysicalIEJoin::BuildPipelines(Pipeline& current,
-                                    MetaPipeline& meta_pipeline) {
-  D_ASSERT(children.size() == 2);
-  if (meta_pipeline.HasRecursiveCTE()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("IEJoins are not supported in recursive CTEs yet"));
-  }
-  op_state.reset();
-  sink_state.reset();
-
-  // becomes a source after both children fully sink their data
-  meta_pipeline.GetState().SetPipelineSource(current, *this);
-
-  // Create one child meta pipeline that will hold the LHS and RHS pipelines
-  auto& child_meta_pipeline =
-    meta_pipeline.CreateChildMetaPipeline(current, *this);
-
-  // Build out RHS first because that is the order the join planner expects.
-  auto rhs_pipeline = child_meta_pipeline.GetBasePipeline();
-  children[1].get().BuildPipelines(*rhs_pipeline, child_meta_pipeline);
-
-  // Build out LHS
-  auto& lhs_pipeline = child_meta_pipeline.CreatePipeline();
-  children[0].get().BuildPipelines(lhs_pipeline, child_meta_pipeline);
-
-  // Despite having the same sink, LHS and everything created after it need
-  // their own (same) PipelineFinishEvent
-  child_meta_pipeline.AddFinishEvent(lhs_pipeline);
 }
 
 }  // namespace duckdb

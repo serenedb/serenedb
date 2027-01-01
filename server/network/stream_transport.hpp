@@ -325,8 +325,6 @@ class StreamTransport : public TransportBase {
     co_return {};
   }
 
-  yaclib::Task<> DrainSendOnTask() { return Flush(); }
-
   yaclib::Task<> AwaitSendBelowHighWater() {
     Poll();
     while (OverSendHighWater() && !SendBroken()) {

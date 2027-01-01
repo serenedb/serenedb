@@ -299,7 +299,7 @@ BoundStatement BindAlterDomain(Binder& binder, AlterDomainInfo& info) {
             : absl::c_find_if(domain.checks, [&](const DomainCheck& check) {
                 return check.oid == part;
               })->name;
-        name = std::string{rename.new_name};
+        name = rename.new_name;
         return std::nullopt;
       },
     },

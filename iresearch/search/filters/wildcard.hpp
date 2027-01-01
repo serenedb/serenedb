@@ -32,20 +32,6 @@ namespace irs {
 
 class ByWildcard;
 
-inline bytes_view Unescape(bytes_view in, bstring& out) {
-  out.reserve(in.size());
-
-  bool copy = true;
-  for (byte_type c : in) {
-    copy = c == WildcardMatch::kEscape ? !copy : true;
-    if (copy) {
-      out.push_back(c);
-    }
-  }
-
-  return out;
-}
-
 struct ByWildcardFilterOptions {
   bstring term;
   bool bytes{false};

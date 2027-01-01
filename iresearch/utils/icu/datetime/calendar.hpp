@@ -322,10 +322,12 @@ class FieldCalendar : public Calendar {
   //! Moves a month outside of a year of twelve months into range, adjusting the
   //! year with it. Fails if that year cannot be represented.
   bool MoveMonthIntoYear(int32_t& eyear, int32_t& month) const {
-    if ((month < 0 || month > 11) &&
-        !TryAdd(eyear, FloorDiv::Divide(month, 12, month), eyear)) {
-      Fail();
-      return false;
+    if (month < 0 || month > 11) {
+      if (!TryAdd(eyear, DateTrunc::FloorDiv(month, 12), eyear)) {
+        Fail();
+        return false;
+      }
+      month = DateTrunc::FloorMod(month, 12);
     }
     return true;
   }

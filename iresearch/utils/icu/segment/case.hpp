@@ -679,7 +679,7 @@ IRS_FORCE_INLINE inline duckdb::string_t CaseConvertTermAscii(
     return CaseConvertTermViewAscii<ToLower>(term);
   }
   const auto size = static_cast<uint32_t>(term.GetSize());
-  auto* mem = arena.Allocate(std::max<size_t>(size, kTermViewSlack));
+  auto* mem = AllocateTerm(arena, size);
   CaseConvertAsciiTerm<ToLower>(reinterpret_cast<char*>(mem), term.GetData(),
                                 size);
   return MakeTermViewPadded(mem, size);

@@ -1087,8 +1087,8 @@ void ComputeCodeTails(const QuantizerStats& stats, const byte_type* codes,
                 const size_t last = std::min(rows, first + kPanoramaApplyRows);
                 for (size_t r = first; r < last; ++r) {
                   reader->Decode(codes + r * record_size, row.data());
-                  HnswSuffixNorms(row.data(), d, kHnswCodeLevel, 1,
-                                  tails.data() + r * stride);
+                  SuffixNorms(row.data(), d, kHnswCodeLevel, 1, 1,
+                              tails.data() + r * stride);
                 }
               });
 }

@@ -435,9 +435,7 @@ SinkCombineResultType PhysicalUngroupedAggregate::Combine(
 
   gstate.state.Combine(*lstate.state);
 
-  auto& client_profiler = QueryProfiler::Get(context.client);
-  context.thread.profiler.Flush(*this);
-  client_profiler.Flush(context.thread.profiler);
+  QueryProfiler::FlushOperator(context, *this);
 
   return SinkCombineResultType::FINISHED;
 }

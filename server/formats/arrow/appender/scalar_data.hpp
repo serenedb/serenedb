@@ -13,7 +13,9 @@
 
 #include <absl/base/internal/endian.h>
 
+#include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/appender/append_data.hpp"
@@ -59,12 +61,9 @@ struct ArrowTimeTzConverter {
 struct ArrowUUIDBlobConverter {
   template<typename TGT, typename SRC>
   static TGT Operation(hugeint_t input) {
-    // Turn into big-end
-    auto upper = absl::big_endian::FromHost64(input.lower);
-    // flip Upper MSD
-    auto lower = absl::big_endian::FromHost64(
-      static_cast<uint64_t>(input.upper) ^ (static_cast<uint64_t>(1) << 63));
-    return {static_cast<int64_t>(upper), lower};
+    TGT bytes;
+    BaseUUID::ToBlob(input, data_ptr_cast(&bytes));
+    return bytes;
   }
 };
 

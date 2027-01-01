@@ -1,0 +1,59 @@
+query
+SELECT ST_Intersects_Extent(
+           'POINT (3 4)'::GEOMETRY('GEOGCRS("Pudge ""The Butcher""",ID("DOTA",322))'),
+           'POINT (3 4)'::GEOMETRY('{"type":"GeographicCRS","name":"Chinchopa","id":{"authority":"DOTA","code":"322"}}')
+       ) AS same_map,
+       ST_Intersects_Extent(
+           'POINT (3 4)'::GEOMETRY('BOUNDCRS[SOURCECRS[GEOGCRS["Radiant"]],TARGETCRS[GEOGCRS["Dire"]],ABRIDGEDTRANSFORMATION["Hook",ID["DOTA",322]]]'),
+           'POINT (3 4)'::GEOMETRY('{"type":"BoundCRS","transformation":{"name":"Blink","id":{"authority":"DOTA","code":322}}}')
+       ) AS same_transform,
+       ST_Intersects_Extent(
+           'POINT (3 4)'::GEOMETRY('BOUNDCRS(SOURCECRS(GEOGCRS("Radiant")),TARGETCRS(GEOGCRS("Dire")),ABRIDGEDTRANSFORMATION("Pord weather"))'),
+           'POINT (3 4)'::GEOMETRY('{"type":"BoundCRS","transformation":{"name":"Pord weather"}}')
+       ) AS same_name;
+----
+same_map	same_transform	same_name
+t	t	t
+
+query
+SELECT ST_CRS('POINT (0 0)'::GEOMETRY('  GEOGCRS("Pudge ""The Butcher""")  ')) AS ward,
+       ST_CRS('POINT (0 0)'::GEOMETRY('GEOGCRS["Dire",ID["DOTA"],ID[322,1],ID["DOTA",-1],ID["OGC","CRS84"]]')) AS chart;
+----
+ward	chart
+GEOGCRS("Pudge ""The Butcher""")	OGC:CRS84
+
+statement ok
+SET SESSION ignore_unknown_crs = true;
+
+query
+SELECT ST_CRS('POINT (0 0)'::GEOMETRY('BOUNDCRS[SOURCECRS["Dire"],TARGETCRS["Radiant"]]')) AS no_transform,
+       ST_CRS('POINT (0 0)'::GEOMETRY('BOUNDCRS[SOURCECRS["Dire"],TARGETCRS["Radiant"],"Blink"]')) AS no_keyword,
+       ST_CRS('POINT (0 0)'::GEOMETRY('BOUNDCRS[SOURCECRS["Dire"],TARGETCRS["Radiant"],ABRIDGEDTRANSFORMATION()]')) AS no_name,
+       ST_CRS('POINT (0 0)'::GEOMETRY('BOUNDCRS[SOURCECRS["Dire"],TARGETCRS["Radiant"],ABRIDGEDTRANSFORMATION[322]]')) AS bad_name;
+----
+no_transform	no_keyword	no_name	bad_name
+NULL	NULL	NULL	NULL
+
+query
+SELECT ST_CRS('POINT (0 0)'::GEOMETRY('{"type":"BoundCRS","transformation":"Blink"}')) AS bad_transform,
+       ST_CRS('POINT (0 0)'::GEOMETRY('{"name":"Pudge"}')) AS no_type,
+       ST_CRS('POINT (0 0)'::GEOMETRY('{"type":"Fountain"}')) AS unknown_type,
+       ST_CRS('POINT (0 0)'::GEOMETRY('GEOGCRS(322)')) AS bad_name,
+       ST_CRS('POINT (0 0)'::GEOMETRY('322')) AS bare_code;
+----
+bad_transform	no_type	unknown_type	bad_name	bare_code
+NULL	NULL	NULL	NULL	NULL
+
+statement ok
+RESET ignore_unknown_crs;
+
+statement error
+SELECT ST_CRS('POINT (0 0)'::GEOMETRY('GEOGCRS["Pudge)'));
+----
+db error: ERROR: Unterminated string starting at position 9
+
+
+statement error
+SELECT ST_CRS('POINT (0 0)'::GEOMETRY('GEOGCRS("Pudge"]'));
+----
+db error: ERROR: Expected ')' but got ']' at position 15

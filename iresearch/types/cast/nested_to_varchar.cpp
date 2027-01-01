@@ -34,8 +34,8 @@ namespace {
 constexpr NestedChildText AS_IS{VectorCastHelpers::CalculateStringLength,
                                 VectorCastHelpers::WriteString};
 constexpr NestedChildText QUOTED{
-  VectorCastHelpers::CalculateEscapedStringLength<false>,
-  VectorCastHelpers::WriteEscapedString<false>};
+  VectorCastHelpers::CalculateEscapedStringLength,
+  VectorCastHelpers::WriteEscapedString};
 
 struct ChildTextRule {
   LogicalTypeId type = LogicalTypeId::VARCHAR;
@@ -118,14 +118,8 @@ struct QuotedChildCastData : public BoundCastData {
 
 std::unique_ptr<FunctionLocalState> InitQuotedChildLocalState(
   CastLocalStateParameters& parameters) {
-  auto& child_cast =
-    downCast<QuotedChildCastData>(*parameters.cast_data).child_cast;
-  if (!child_cast.HasInitLocalState()) {
-    return nullptr;
-  }
-  CastLocalStateParameters child_parameters(parameters,
-                                            child_cast.GetCastData());
-  return child_cast.InitLocalState(child_parameters);
+  return downCast<QuotedChildCastData>(*parameters.cast_data)
+    .child_cast.InitChildState(parameters);
 }
 
 bool QuotedChildCast(Vector& source, Vector& result, idx_t count,
@@ -137,20 +131,18 @@ bool QuotedChildCast(Vector& source, Vector& result, idx_t count,
   CastParameters child_parameters(parameters, child_cast.GetCastData(),
                                   parameters.local_state);
   const bool all_ok = child_cast.Cast(source, texts, count, child_parameters);
-  auto values = texts.Values<string_t>();
-  auto writer = FlatVector::Writer<string_t>(result, count);
+  const auto values = texts.Values<string_t>();
+  NestedTextRows rows(result, count);
   for (idx_t row = 0; row < count; row++) {
-    auto value = values[row];
+    const auto value = values[row];
     if (!value.IsValid()) {
-      writer.WriteNull();
+      rows.WriteNull();
       continue;
     }
-    const auto text = child_texts.Of(row);
-    const auto& string = value.GetValue();
-    bool needs_quotes;
-    auto& written = writer.WriteEmptyString(text.length(string, needs_quotes));
-    text.write(written.GetDataWriteable(), string, needs_quotes);
-    written.Finalize();
+    const auto child_text = child_texts.Of(row);
+    rows.Write(1, [&](auto& text) IRS_FORCE_INLINE {
+      text.Value(0, child_text, true, value.GetValue());
+    });
   }
   return all_ok;
 }

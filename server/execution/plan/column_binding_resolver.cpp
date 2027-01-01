@@ -21,15 +21,15 @@
 #include "server/planner/expression/subquery_value.hpp"
 #include "server/planner/operator/any_join.hpp"
 #include "server/planner/operator/comparison_join.hpp"
-#include "server/planner/operator/extension_operator.hpp"
 #include "server/planner/operator/merge_into.hpp"
+#include "server/planner/operator/spatial_join.hpp"
 
 namespace duckdb {
 
 //! Combine the types of both join sides for resolving expressions against the
 //! combined bindings. An empty type vector for a non-empty binding set means
-//! type verification was skipped for that side (e.g., legacy extension
-//! operators), in which case we skip it for the combined set too.
+//! that the types of that side were not resolved, in which case we skip type
+//! verification for the combined set too.
 static std::vector<LogicalType> CombineJoinTypes(
   std::span<const ColumnBinding> left_bindings,
   const std::vector<LogicalType>& left_types,
@@ -93,6 +93,16 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       SetBindings(op.GetColumnBindings(), op.types);
       return;
     }
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN: {
+      auto& predicate = downCast<BoundFunctionExpression>(
+        *downCast<LogicalSpatialJoin>(op).spatial_predicate);
+      for (idx_t side = 0; side < op.children.size(); side++) {
+        VisitOperator(*op.children[side]);
+        VisitExpression(&predicate.GetChildrenMutable()[side]);
+      }
+      SetBindings(op.GetColumnBindings(), op.types);
+      return;
+    }
     case LogicalOperatorType::LOGICAL_ANY_JOIN: {
       // ANY join, this join is different because we evaluate the expression on
       // the bindings of BOTH join sides at once i.e. we set the bindings first
@@ -132,19 +142,6 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       //! operator expressions
       SetBindings(op.GetColumnBindings(), op.types);
       VisitOperatorExpressions(op);
-      return;
-    }
-    case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR: {
-      auto& ext_op = downCast<LogicalExtensionOperator>(op);
-      // Just to be very sure, we clear before and after resolving extension
-      // operator column bindings This skips checks, but makes sure we don't
-      // break any extension operators with type verification
-      types.clear();
-      external_binding_updates++;
-      ext_op.ResolveColumnBindings(*this, bindings);
-      external_binding_updates--;
-      binding_positions_valid = false;
-      types.clear();
       return;
     }
     case LogicalOperatorType::LOGICAL_MERGE_INTO: {
@@ -213,7 +210,7 @@ void ColumnBindingResolver::SetBindings(std::vector<ColumnBinding> new_bindings,
 
 optional_idx ColumnBindingResolver::FindBinding(ColumnBinding binding) {
   static constexpr idx_t LINEAR_SCAN_BINDINGS = 16;
-  if (bindings.size() <= LINEAR_SCAN_BINDINGS || external_binding_updates > 0) {
+  if (bindings.size() <= LINEAR_SCAN_BINDINGS) {
     for (idx_t i = 0; i < bindings.size(); i++) {
       if (bindings[i] == binding) {
         return i;

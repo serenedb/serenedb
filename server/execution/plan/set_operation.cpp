@@ -80,8 +80,8 @@ static std::vector<LogicalType> GetComparisonTypes(
 }
 
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSetOperation& op) {
-  ArenaLinkedList<std::reference_wrapper<PhysicalOperator>> children(
-    physical_plan->ArenaRef());
+  std::vector<std::reference_wrapper<PhysicalOperator>> children;
+  children.reserve(op.children.size());
   for (auto& child : op.children) {
     children.push_back(CreatePlan(*child));
   }
@@ -97,9 +97,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSetOperation& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_UNION:
       // UNION
-      result =
-        Make<PhysicalUnion>(op.types, std::move(children),
-                            op.estimated_cardinality, op.allow_out_of_order);
+      result = Make<PhysicalUnion>(op.types, children, op.estimated_cardinality,
+                                   op.allow_out_of_order);
       break;
     case LogicalOperatorType::LOGICAL_EXCEPT:
     case LogicalOperatorType::LOGICAL_INTERSECT: {

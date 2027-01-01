@@ -22,12 +22,9 @@ bool VectorOperations::TryCast(CastFunctionSet& set,
                                const bool nullify_parent) {
   auto cast_function =
     set.GetCastFunction(source.GetType(), result.GetType(), input);
-  std::unique_ptr<FunctionLocalState> local_state;
-  if (cast_function.HasInitLocalState()) {
-    CastLocalStateParameters lparameters(input.context,
-                                         cast_function.GetCastData());
-    local_state = cast_function.InitLocalState(lparameters);
-  }
+  CastLocalStateParameters state_parameters(input.context,
+                                            cast_function.GetCastData());
+  const auto local_state = cast_function.InitLocalState(state_parameters);
   CastParameters parameters(cast_function.GetCastData().get(), strict,
                             error_message, local_state.get(), nullify_parent);
   return cast_function.Cast(source, result, count, parameters);

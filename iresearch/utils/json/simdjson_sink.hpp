@@ -35,37 +35,10 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/builder.hpp"
+#include "iresearch/utils/json/parser.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
 
 namespace sdb::utils {
-
-class JsonParser {
- public:
-  JsonParser() = default;
-  JsonParser(const JsonParser&) = delete;
-  JsonParser& operator=(const JsonParser&) = delete;
-
-  simdjson::error_code Parse(std::string_view text) {
-    _copy.resize_and_overwrite(
-      text.size() + simdjson::SIMDJSON_PADDING, [&](char* data, size_t size) {
-        std::memcpy(data, text.data(), text.size());
-        std::memset(data + text.size(), ' ', simdjson::SIMDJSON_PADDING);
-        return size;
-      });
-    return Parse(std::string_view{_copy.data(), text.size()}, _copy.size());
-  }
-
-  simdjson::error_code Parse(std::string_view text, size_t capacity) {
-    SDB_ASSERT(capacity >= text.size() + simdjson::SIMDJSON_PADDING);
-    return _parser.iterate(text, capacity).get(_doc);
-  }
-
-  simdjson::ondemand::document& Document() noexcept { return _doc; }
-
- private:
-  simdjson::ondemand::parser _parser;
-  std::string _copy;
-  simdjson::ondemand::document _doc;
-};
 
 class JsonSink {
   using StringBuilder = sdb::utils::JsonBuilder;
@@ -214,5 +187,27 @@ class JsonSource {
   Value _curr;
   absl::InlinedVector<ArrayRange, 4> _frames;
 };
+
+template<typename T>
+std::string ToJson(const T& value) {
+  JsonBuilder builder;
+  JsonSink sink{builder};
+  irs::utils::WriteObject(sink, value);
+  return std::string{builder.View()};
+}
+
+template<typename T>
+bool ReadJson(JsonParser& json, std::string_view text, T& value) {
+  if (json.Parse(text) != simdjson::SUCCESS) {
+    return false;
+  }
+  try {
+    JsonSource source{json.Document()};
+    irs::utils::ReadObject(source, value);
+    return true;
+  } catch (const irs::SqlError&) {
+    return false;
+  }
+}
 
 }  // namespace sdb::utils

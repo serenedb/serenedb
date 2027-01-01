@@ -244,29 +244,14 @@ inline hugeint_t DecimalSubtractOverflowCheck::Operation(hugeint_t left,
 
 struct SubtractTimeOperator {
   template<typename TA, typename TB, typename TR>
-  static TR Operation(TA left, TB right);
+  static TR Operation(TA left, TB right) {
+    if (right.micros == std::numeric_limits<int64_t>::min()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Interval micros value out of range"));
+    }
+    right.micros = -right.micros;
+    return AddTimeOperator::Operation<TA, TB, TR>(left, right);
+  }
 };
-
-template<>
-inline dtime_t SubtractTimeOperator::Operation(dtime_t left, interval_t right) {
-  if (right.micros == std::numeric_limits<int64_t>::min()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Interval micros value out of range"));
-  }
-  right.micros = -right.micros;
-  return AddTimeOperator::Operation<dtime_t, interval_t, dtime_t>(left, right);
-}
-
-template<>
-inline dtime_tz_t SubtractTimeOperator::Operation(dtime_tz_t left,
-                                                  interval_t right) {
-  if (right.micros == std::numeric_limits<int64_t>::min()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Interval micros value out of range"));
-  }
-  right.micros = -right.micros;
-  return AddTimeOperator::Operation<dtime_tz_t, interval_t, dtime_tz_t>(left,
-                                                                        right);
-}
 
 }  // namespace duckdb

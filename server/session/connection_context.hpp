@@ -49,6 +49,7 @@
 #include "iresearch/utils/sync/lazy.hpp"
 #include "iresearch/utils/system/profiler.hpp"
 #include "server/catalog/login.hpp"
+#include "server/catalog/object.hpp"
 #include "server/catalog/oid.hpp"
 #include "server/catalog/rights/role_graph.hpp"
 #include "server/catalog/role_capability.hpp"
@@ -230,6 +231,7 @@ class ConnectionContext final
     bool catalog = false;
     bool during_execution = false;
     mutable std::atomic<bool> uses_files = false;
+    mutable std::atomic<bool> looks_at_files = false;
     duckdb::optional_ptr<duckdb::StatementProperties> properties;
     mutable std::vector<std::string> storage_locations;
     mutable absl::Mutex recording;
@@ -281,6 +283,8 @@ class ConnectionContext final
   void CheckFileAccess(const std::string& path,
                        duckdb::RoleCapability sufficient);
   catalog::SecretsOf SecretsFor(std::string_view path) const;
+  bool MayUse(const catalog::Object& secret) const;
+  bool OpensAnyFile() const;
 
   void NameTimeout(irs::pg::SqlErrorData& error) const;
   void ProcessError(irs::pg::SqlErrorData& error, std::string_view query) const;
@@ -531,6 +535,8 @@ class ConnectionContext final
 
   ConnectionLock LockContext() { return ConnectionLock{_context_lock}; }
   bool HidesSecrets() const;
+  bool EachFileRole(
+    absl::FunctionRef<bool(const catalog::RoleAccess&)> matches) const;
 
   const duckdb::SQLStatement& ExecutedBy(
     const duckdb::SQLStatement& statement) const;

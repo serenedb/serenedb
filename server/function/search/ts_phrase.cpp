@@ -769,7 +769,7 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
                             duckdb::ExpressionClass::BOUND_FUNCTION) {
           part = &UnwrapTSQueryCast(*structured);
         } else {
-          bare_text = std::move(parts->text);
+          bare_text = parts->text;
         }
       } else if (!val->IsNull() &&
                  (val->type().id() == duckdb::LogicalTypeId::VARCHAR ||

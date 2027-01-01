@@ -506,23 +506,21 @@ void ClickHouseResult::ReadExactly(std::span<char> into) {
 }
 
 ArrowIpcMessageType ClickHouseResult::ReadMessage() {
-  std::array<char, 2 * sizeof(uint32_t)> prefix;
-  const auto read = _exchange.ReadUpTo(prefix);
+  duckdb::ArrowIpcMessagePrefix prefix;
+  const std::span bytes{reinterpret_cast<char*>(&prefix), sizeof(prefix)};
+  const auto read = _exchange.ReadUpTo(bytes);
   if (read == 0) {
     return ArrowIpcMessageType::NONE;
   }
-  uint32_t token = 0;
-  int32_t size = 0;
-  std::memcpy(&token, prefix.data(), sizeof(token));
-  std::memcpy(&size, prefix.data() + sizeof(token), sizeof(size));
-  if (read != prefix.size() || token != duckdb::ARROW_IPC_CONTINUATION ||
-      size < 0) {
-    _exchange.ThrowFrom({prefix.data(), read});
+  if (read != sizeof(prefix) ||
+      prefix.continuation_token != duckdb::ARROW_IPC_CONTINUATION ||
+      prefix.metadata_size < 0) {
+    _exchange.ThrowFrom({bytes.data(), read});
   }
-  if (size == 0) {
+  if (prefix.metadata_size == 0) {
     return ArrowIpcMessageType::NONE;
   }
-  _metadata.resize_and_overwrite(static_cast<size_t>(size),
+  _metadata.resize_and_overwrite(static_cast<size_t>(prefix.metadata_size),
                                  [](char*, size_t length) { return length; });
   ReadExactly(_metadata);
   _message = duckdb::ArrowIpcMessage::Parse(

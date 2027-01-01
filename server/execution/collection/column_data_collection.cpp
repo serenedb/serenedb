@@ -36,6 +36,7 @@
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/execution/collection/column_data_collection_segment.hpp"
+#include "server/execution/collection/row_appender.hpp"
 
 namespace duckdb {
 
@@ -1207,7 +1208,7 @@ bool ColumnDataCollection::Scan(ColumnDataScanState& state,
 bool ColumnDataCollection::Seek(idx_t seek_idx, ColumnDataScanState& state,
                                 DataChunk& result) const {
   // Idempotency: Don't change anything if the row is already in range
-  if (state.current_row_index <= seek_idx && seek_idx < state.next_row_index) {
+  if (state.Contains(seek_idx)) {
     return true;
   }
 
@@ -1451,23 +1452,13 @@ std::unique_ptr<ColumnDataCollection> ColumnDataCollection::Deserialize(
   if (values.empty()) {
     return collection;
   }
-  DataChunk chunk;
-  chunk.Initialize(Allocator::DefaultAllocator(), types);
-
+  RowAppender rows{*collection};
   for (idx_t r = 0; r < values[0].size(); r++) {
-    for (idx_t c = 0; c < types.size(); c++) {
-      chunk.data[c].Append(values[c][r]);
-    }
-    // the appends above already grow the child vectors, so chunk.size()
-    // reflects the new cardinality
-    if (chunk.size() == STANDARD_VECTOR_SIZE) {
-      collection->Append(chunk);
-      chunk.Reset();
+    for (const auto& column : values) {
+      rows.Append(column[r]);
     }
   }
-  if (chunk.size() > 0) {
-    collection->Append(chunk);
-  }
+  rows.Finish();
   return collection;
 }
 

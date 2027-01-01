@@ -63,7 +63,6 @@ struct RuntimeOptions {
     kBulkDeallocationFlushThreshold;
   irs::containers::FlatHashMap<uint32_t, uint32_t> allowed_configs;
 
-  inline static bool debug_print_bindings = false;
   inline static DebugVerificationMode global_verification_mode =
     DebugVerificationMode::NONE;
 };

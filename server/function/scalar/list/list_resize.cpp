@@ -94,8 +94,6 @@ static void ListResizeFunction(DataChunk& args, ExpressionState& state,
   }
 
   ListVector::SetListSize(result, total_child_size);
-  auto* const nulls =
-    !defaults && !nested ? &FlatVector::ValidityMutable(target) : nullptr;
   absl::FixedArray<sel_t, kScalarBatch> rows(
     std::min(max_padding, LIST_RESIZE_BATCH));
   const SelectionVector sel{select_default ? rows.data() : nullptr,
@@ -145,13 +143,7 @@ static void ListResizeFunction(DataChunk& args, ExpressionState& state,
       });
     } else {
       pad([&](idx_t start, idx_t count) {
-        for (idx_t i = 0; i < count; ++i) {
-          if (nulls) {
-            nulls->SetInvalid(start + i);
-          } else {
-            FlatVector::SetNull(target, start + i, true);
-          }
-        }
+        FlatVector::SetNulls(target, start, start + count);
       });
     }
   }

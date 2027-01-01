@@ -23,6 +23,7 @@
 
 #include <absl/container/flat_hash_set.h>
 
+#include "iresearch/utils/containers/equal_for.hpp"
 #include "iresearch/utils/containers/slot_size.hpp"
 
 namespace irs::containers {
@@ -30,7 +31,8 @@ namespace irs::containers {
 template<
   typename T,
   typename Hash = absl::container_internal::FlatHashSetPolicy<T>::DefaultHash,
-  typename Eq = absl::container_internal::FlatHashSetPolicy<T>::DefaultEq,
+  typename Eq = EqualFor<
+    Hash, typename absl::container_internal::FlatHashSetPolicy<T>::DefaultEq>,
   typename Allocator =
     absl::container_internal::FlatHashSetPolicy<T>::DefaultAlloc>
   requires(FitsSlot<T>())

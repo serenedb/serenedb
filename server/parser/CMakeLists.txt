@@ -58,6 +58,7 @@ sdb_unity_sources(
     info/drop.cpp
     info/object_name.cpp
     info/pragma.cpp
+    info/sample_options.cpp
     info/transaction.cpp
     info/vacuum.cpp
     info/write.cpp
@@ -105,6 +106,7 @@ sdb_unity_sources(
     peg/transformer/create_trigger.cpp
     peg/transformer/create_type.cpp
     peg/transformer/create_view.cpp
+    peg/transformer/cursor.cpp
     peg/transformer/deallocate.cpp
     peg/transformer/delete.cpp
     peg/transformer/describe.cpp
@@ -115,6 +117,7 @@ sdb_unity_sources(
     peg/transformer/factory.cpp
     peg/transformer/generic_copy_option.cpp
     peg/transformer/insert.cpp
+    peg/transformer/lock.cpp
     peg/transformer/match_recognize.cpp
     peg/transformer/merge_into.cpp
     peg/transformer/notify.cpp

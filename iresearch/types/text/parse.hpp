@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/base/internal/endian.h>
+#include <absl/base/optimization.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 
@@ -229,7 +230,7 @@ struct SplitNumber {
 struct DigitPlaces {
   static constexpr idx_t kChars = 16;
 
-  alignas(64) static constexpr auto kSources = [] {
+  ABSL_CACHELINE_ALIGNED static constexpr auto kSources = [] {
     using Sources = std::array<uint8_t, kChars>;
     constexpr uint8_t kNoChar = 0x80;
     std::array<std::array<Sources, 2 * kChars>, kChars + 1> table{};

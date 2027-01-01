@@ -17,6 +17,9 @@
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_replace.h>
 
+#include <span>
+#include <utility>
+
 #include "server/execution/aggregate/hash_aggregate.hpp"
 #include "server/execution/scan/positional_scan.hpp"
 #include "server/planner/operator/operator.hpp"
@@ -241,6 +244,58 @@ std::string RenderTree::DisplayKey(const std::string& key) {
   return key.starts_with("__") ? StringUtil::Title(absl::StrReplaceAll(
                                    key, {{"__", ""}, {"_", " "}}))
                                : key;
+}
+
+static ExplainNode WithoutTimings(const ExplainNode& node);
+
+static ExplainValue WithoutTimings(const ExplainValue& value) {
+  if (!value.IsStructured()) {
+    return value;
+  }
+  auto node = WithoutTimings(value.Structured());
+  return value.IsSection() ? ExplainValue::Section(std::move(node))
+                           : ExplainValue{std::move(node)};
+}
+
+static InsertionOrderPreservingMap<ExplainValue> WithoutTimings(
+  const InsertionOrderPreservingMap<ExplainValue>& values) {
+  InsertionOrderPreservingMap<ExplainValue> result;
+  for (const auto& [key, value] : values) {
+    if (!value.IsTiming()) {
+      result[key] = WithoutTimings(value);
+    }
+  }
+  return result;
+}
+
+static ExplainNode WithoutTimings(const ExplainNode& node) {
+  ExplainNode result{node.label};
+  result.attributes = WithoutTimings(node.attributes);
+  result.children.reserve(node.children.size());
+  for (const auto& child : node.children) {
+    result.children.push_back(WithoutTimings(child));
+  }
+  return result;
+}
+
+void RenderTreeNode::LeaveOut(
+  InsertionOrderPreservingMap<ExplainValue>& extra_text,
+  const ExplainParts& parts) {
+  if (!parts.costs) {
+    extra_text.erase(ESTIMATED_CARDINALITY);
+  }
+  if (!parts.timing) {
+    extra_text.erase(TIMING);
+    extra_text = WithoutTimings(extra_text);
+  }
+}
+
+void RenderTree::LeaveOut(const ExplainParts& parts) {
+  for (const auto& node : std::span{nodes.get(), width * height}) {
+    if (node) {
+      RenderTreeNode::LeaveOut(node->extra_text, parts);
+    }
+  }
 }
 
 void RenderTree::SanitizeKeyNames() {

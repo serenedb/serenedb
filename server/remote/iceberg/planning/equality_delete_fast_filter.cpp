@@ -156,17 +156,14 @@ IcebergEqualityDeleteFastFilterCache::GetOrCreate(
       field_ids.push_back(field.field_id);
       types.push_back(target_types[field.target_index]);
     }
-    auto layout_entry = layout_indexes.find(columns);
-    idx_t layout_idx;
-    if (layout_entry == layout_indexes.end()) {
-      layout_idx = layout_groups.size();
-      layout_indexes.emplace(columns, layout_idx);
+    const auto [layout, is_new] =
+      layout_indexes.try_emplace(columns, layout_groups.size());
+    if (is_new) {
       layout_groups.push_back(
         {std::move(columns), std::move(field_ids), std::move(types), {}});
-    } else {
-      layout_idx = layout_entry->second;
     }
-    layout_groups[layout_idx].files.push_back({file_idx, std::move(sources)});
+    layout_groups[layout->second].files.push_back(
+      {file_idx, std::move(sources)});
   }
 
   for (auto& group : layout_groups) {

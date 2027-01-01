@@ -25,14 +25,13 @@
 #include "iresearch/vector/vector.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
-#include "server/execution/collection/column_data_consumer.hpp"
-#include "server/execution/collection/partitioned_column_data.hpp"
 #include "server/execution/collection/partitioned_tuple_data.hpp"
 #include "server/execution/collection/tuple_data_iterator.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/join/chain_rule.hpp"
 #include "server/execution/join/perfect_hash_join_table.hpp"
+#include "server/execution/join/probe_spill.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/planner/operator/join_side.hpp"
 #include "server/planner/operator/join_type.hpp"
@@ -404,7 +403,6 @@ class JoinHashTable {
     std::unique_ptr<bool[]> is_match;
     std::unique_ptr<bool[]> needs_next;
     DataChunk spill_hashes;
-    SelectionVector spill_false_sel;
     SelectionVector probe_filter_sel;
     std::unique_ptr<SelectivityStats> probe_filter_stats;
     //! Allocated only when the operator gates the compressed-probe paths on;
@@ -685,10 +683,10 @@ class JoinHashTable {
     optional_ptr<const SelectionVector>& current_sel);
   void Hash(DataChunk& keys, const SelectionVector& sel, idx_t count,
             Vector& hashes) const;
-  //! Combine the hashes of all equality keys after the first into the hashes of
-  //! the first
-  void CombineKeyHashes(DataChunk& keys, const SelectionVector& sel,
-                        idx_t count, Vector& hashes) const;
+  //! Hashes the keys into the first column of `hashes` and inserts each key
+  //! that has a Bloom filter into it
+  void HashForFilters(DataChunk& keys, const SelectionVector& sel, idx_t count,
+                      DataChunk& hashes) const;
 
   bool TryProbePerfectHashTable(ScanStructure& scan_structure, DataChunk& keys);
   bool CanUsePerfectDictionaryLookup() const;
@@ -835,56 +833,6 @@ class JoinHashTable {
   //===--------------------------------------------------------------------===//
   // External Join
   //===--------------------------------------------------------------------===//
-  struct ProbeSpillLocalAppendState {
-    ProbeSpillLocalAppendState() {}
-    //! Local partition and append state (if partitioned)
-    optional_ptr<PartitionedColumnData> local_partition;
-    optional_ptr<PartitionedColumnDataAppendState> local_partition_append_state;
-  };
-  //! ProbeSpill represents materialized probe-side data that could not be
-  //! probed during PhysicalHashJoin::Execute because the HashTable did not fit
-  //! in memory. The ProbeSpill is not partitioned if the remaining data can be
-  //! dealt with in just 1 more round of probing, otherwise it is radix
-  //! partitioned in the same way as the HashTable
-  struct ProbeSpill {
-   public:
-    ProbeSpill(JoinHashTable& ht, ClientContext& context,
-               const std::vector<LogicalType>& probe_types);
-
-   public:
-    //! Create a state for a new thread
-    ProbeSpillLocalAppendState RegisterThread();
-    //! Append a chunk to this ProbeSpill
-    void Append(DataChunk& chunk, ProbeSpillLocalAppendState& local_state);
-    //! Finalize by merging the thread-local accumulated data
-    void Finalize();
-
-   public:
-    //! Prepare the next probe round
-    void PrepareNextProbe();
-    //! Scans and consumes the ColumnDataCollection
-    std::unique_ptr<ColumnDataConsumer> consumer;
-
-   private:
-    JoinHashTable& ht;
-    absl::Mutex lock;
-    ClientContext& context;
-
-    //! The types of the probe DataChunks
-    const std::vector<LogicalType>& probe_types;
-    //! The column ids
-    std::vector<column_t> column_ids;
-
-    //! The partitioned probe data and append states
-    std::unique_ptr<PartitionedColumnData> global_partitions;
-    std::vector<std::unique_ptr<PartitionedColumnData>> local_partitions;
-    std::vector<std::unique_ptr<PartitionedColumnDataAppendState>>
-      local_partition_append_states;
-
-    //! The active probe data
-    std::unique_ptr<ColumnDataCollection> global_spill_collection;
-  };
-
   idx_t GetRadixBits() const { return radix_bits; }
 
   //! For a LOAD_FACTOR of 2.0, the HT is between 25% and 50% full
@@ -1043,9 +991,8 @@ class JoinHashTable {
   //! Probe whatever we can, sink the rest into a thread-local HT
   void ProbeAndSpill(ScanStructure& scan_structure, DataChunk& probe_keys,
                      TupleDataChunkState& key_state, ProbeState& probe_state,
-                     DataChunk& probe_chunk, ProbeSpill& probe_spill,
-                     ProbeSpillLocalAppendState& spill_state,
-                     DataChunk& spill_chunk);
+                     DataChunk& probe_chunk, const ProbeSpill& probe_spill,
+                     ProbeSpill::Local& spill_local);
 
  private:
   //! Buffers reused across chunks to fill the per-key-column filters

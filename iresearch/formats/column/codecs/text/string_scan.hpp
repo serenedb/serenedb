@@ -223,7 +223,7 @@ struct PackedReader {
   duckdb::data_ptr_t src;
   uint8_t width;
   duckdb::idx_t loaded = std::numeric_limits<duckdb::idx_t>::max();
-  alignas(ABSL_CACHELINE_SIZE) uint32_t values[kGroup + kChainRestart];
+  ABSL_CACHELINE_ALIGNED uint32_t values[kGroup + kChainRestart];
 };
 
 inline FrameMeta FrameAt(duckdb::const_data_ptr_t table, uint32_t f) noexcept {

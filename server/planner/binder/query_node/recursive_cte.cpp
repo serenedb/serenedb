@@ -176,11 +176,10 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
                   "clause.\nTry using an alias for the aggregation."),
           CURSOR_POS(*expr));
       }
-      if (key_references.find(column_index) != key_references.end()) {
+      if (!key_references.insert(column_index).second) {
         continue;
       }
 
-      key_references.insert(column_index);
       key_targets.push_back(std::move(bound_expr));
     } else if (expr->GetExpressionType() == ExpressionType::FUNCTION) {
       auto& func_expr = downCast<FunctionExpression>(*expr);
@@ -296,7 +295,9 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
         best_function, std::move(bound_children), nullptr,
         AggregateType::NON_DISTINCT);
 
-      if (payload_references.find(aggregate_idx) != payload_references.end()) {
+      const auto [payload, is_new] =
+        payload_references.try_emplace(aggregate_idx, std::move(aggregate));
+      if (!is_new) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
           ERR_MSG("Column ",
@@ -306,7 +307,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
           CURSOR_POS(func_expr));
       }
 
-      if (key_references.find(aggregate_idx) != key_references.end()) {
+      if (key_references.contains(aggregate_idx)) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
           ERR_MSG("Column ",
@@ -316,8 +317,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
           CURSOR_POS(func_expr));
       }
 
-      return_types[aggregate_idx] = aggregate->GetReturnType();
-      payload_references[aggregate_idx] = std::move(aggregate);
+      return_types[aggregate_idx] = payload->second->GetReturnType();
     } else {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),

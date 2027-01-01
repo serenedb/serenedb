@@ -13,16 +13,10 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
-
-hash_t BoundUnnestExpression::NodeHash() const {
-  hash_t result = Expression::NodeHash();
-  return CombineHash(result, duckdb::Hash("unnest"));
-}
 
 bool BoundUnnestExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {

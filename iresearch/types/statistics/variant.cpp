@@ -618,11 +618,14 @@ std::unique_ptr<BaseStatistics> VariantStats::WrapExtractedFieldAsVariant(
   D_ASSERT(base_variant.type.id() == LogicalTypeId::VARIANT);
   AssertShreddedStats(extracted_field);
 
-  BaseStatistics copy = BaseStatistics::CreateUnknown(base_variant.GetType());
-  copy.Copy(base_variant);
-  copy.child_stats[1] =
+  auto result = std::unique_ptr<BaseStatistics>(
+    new BaseStatistics(BaseStatistics::CreateUnknown(base_variant.GetType())));
+  result->CopyBase(base_variant);
+  result->stats_union = base_variant.stats_union;
+  result->child_stats[0].Copy(base_variant.child_stats[0]);
+  result->child_stats[1] =
     BaseStatistics::CreateUnknown(extracted_field.GetType());
-  copy.child_stats[1].Copy(extracted_field);
+  result->child_stats[1].Copy(extracted_field);
   // The extraction can produce NULL when the field's typed value is NULL, even
   // if the input variant is not - descend through the shredding STRUCTs to the
   // typed value.
@@ -636,9 +639,9 @@ std::unique_ptr<BaseStatistics> VariantStats::WrapExtractedFieldAsVariant(
     effective = &VariantStats::GetTypedStats(*effective);
   }
   if (can_have_null) {
-    copy.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+    result->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
   }
-  return copy.ToUnique();
+  return result;
 }
 
 bool VariantStats::MergeShredding(const BaseStatistics& stats,

@@ -595,14 +595,13 @@ void CSVReaderOptions::ParseOption(ClientContext& context,
           ERR_MSG("read_csv ", SQLQuotedIdentifier::ToString(key),
                   " cannot have empty (or all whitespace) value"));
       }
-      if (column_names.find(name) != column_names.end()) {
+      if (!column_names.insert(name).second) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
           ERR_MSG("read_csv ", SQLQuotedIdentifier::ToString(key),
                   " must have unique values. ",
                   SQLQuotedIdentifier::ToString(name), " is repeated."));
       }
-      column_names.insert(name);
     }
   } else if (key == "column_types" || key == "types" || key == "dtypes") {
     auto& child_type = val.type();

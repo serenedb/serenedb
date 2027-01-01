@@ -370,7 +370,7 @@ void OlsonTimeZone::GetHistoricalOffset(int64_t millis, bool local,
   const auto transition_count = int32_t(data.transition_count);
   int32_t transition_index = -1;
   if (transition_count > 0) {
-    const auto sec = FloorDiv::Divide(millis, MILLIS_PER_SECOND);
+    const auto sec = DateTrunc::FloorDiv(millis, MILLIS_PER_SECOND);
     if (local || sec >= data.transitions[0]) {
       // searching backwards is the fastest approach, since most lookups are at
       // or near the end

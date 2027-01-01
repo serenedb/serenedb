@@ -59,6 +59,8 @@ struct AggregateObject {  // NOLINT: work-around bug in clang-tidy
     std::span<const std::unique_ptr<Expression>> aggregates);
   static OperatorPartitionInfo RequiredPartitionInfo(
     std::span<const std::unique_ptr<Expression>> aggregates);
+  static std::vector<column_t> BindPayload(
+    std::span<const std::unique_ptr<Expression>> aggregates);
 };
 
 struct AggregateFilterData {

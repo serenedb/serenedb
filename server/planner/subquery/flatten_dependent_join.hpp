@@ -122,7 +122,7 @@ class FlattenDependentJoins {
   bool per_outer_row = false;
   aggregate_set_t unseen_empty_rows;
   optional_ptr<FlattenDependentJoins> parent;
-  mutable reference_map_t<LogicalOperator, SubtreeAccess> access_cache;
+  mutable reference_memo_t<LogicalOperator, SubtreeAccess> access_cache;
   void AppendCorrelatedColumns(
     std::vector<std::unique_ptr<Expression>>& expressions,
     const std::vector<ColumnBinding>& state, bool include_names) const;

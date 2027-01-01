@@ -114,15 +114,6 @@ struct AggOperation {
     state.values->emplace_back(input.GetData(), input.GetSize());
   }
 
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                duckdb::AggregateUnaryInput& unary,
-                                duckdb::idx_t count) {
-    for (duckdb::idx_t i = 0; i < count; i++) {
-      Operation<INPUT_TYPE, STATE, OP>(state, input, unary);
-    }
-  }
-
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target,
                       duckdb::AggregateInputData& input) {
@@ -203,20 +194,8 @@ std::unique_ptr<duckdb::FunctionLocalState> AggInitLocal(
 using Part = std::vector<std::string_view>;
 
 size_t Utf8Cut(std::string_view text, size_t limit) {
-  auto continues = [&](size_t i) {
-    return irs::utf8_utils::IsContinuation(text[i]);
-  };
-  auto end = limit;
-  while (end > 0 && continues(end)) {
-    --end;
-  }
-  if (end == 0) {
-    end = limit;
-    while (end < text.size() && continues(end)) {
-      ++end;
-    }
-  }
-  return end;
+  const auto start = irs::utf8_utils::CharacterStart(text, limit);
+  return start != 0 ? start : irs::utf8_utils::CharacterEnd(text, 0);
 }
 
 std::vector<Part> Pack(std::span<const std::string_view> values,

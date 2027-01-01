@@ -1,0 +1,103 @@
+control substitution on
+
+
+statement ok
+ATTACH ':memory:' AS draft_lobby;
+
+
+statement ok
+CREATE TEMP TABLE team_chat (excuse text);
+
+
+statement ok
+CREATE VIEW draft_lobby.public.leaked_strats AS SELECT excuse FROM pg_temp.team_chat;
+
+
+statement error
+COPY FROM DATABASE draft_lobby TO ${__DATABASE__} (SCHEMA);
+----
+db error: ERROR: cannot copy view "leaked_strats" because it uses an object outside of "draft_lobby" that "<slt:ignore>" cannot use
+
+
+statement ok
+DROP VIEW draft_lobby.public.leaked_strats;
+
+
+statement ok
+CREATE TABLE draft_lobby.public.free_mmr (rating int GENERATED ALWAYS AS (322) VIRTUAL);
+
+
+statement ok
+CREATE TABLE draft_lobby.public.picks (hero text PRIMARY KEY);
+
+
+statement ok
+INSERT INTO draft_lobby.public.picks VALUES ('Pudge'), ('Chinchopa'), ('Techies');
+
+
+statement ok
+CREATE TABLE draft_lobby.public.shop (hero text, slots MAP(text, text));
+
+
+statement ok
+INSERT INTO draft_lobby.public.shop VALUES
+    ('Pudge', MAP {'1': '9001', '01': '322'}),
+    ('Chinchopa', MAP {'1': '322', '2': 'pord weather'}),
+    ('Techies', NULL);
+
+
+statement ok
+ALTER TABLE draft_lobby.public.shop ADD CONSTRAINT drafted
+FOREIGN KEY (hero) REFERENCES draft_lobby.public.picks (hero) NOT VALID;
+
+
+statement ok
+ALTER TABLE draft_lobby.public.shop ADD CONSTRAINT ban_pudge CHECK (hero <> 'Pudge') NOT VALID;
+
+
+statement ok
+COPY FROM DATABASE draft_lobby TO ${__DATABASE__};
+
+
+statement ok
+DETACH draft_lobby;
+
+
+query
+SELECT hero, slots IS NULL AS empty_bag, TRY_CAST(slots AS MAP(int, int))::text AS prices
+FROM shop ORDER BY hero;
+----
+hero	empty_bag	prices
+Chinchopa	f	{1=322, 2=NULL}
+Pudge	f	NULL
+Techies	t	NULL
+
+
+query
+SELECT conname, convalidated FROM pg_constraint WHERE conrelid = 'shop'::regclass ORDER BY conname;
+----
+conname	convalidated
+ban_pudge	f
+drafted	f
+
+
+statement error
+INSERT INTO shop (hero) VALUES ('Pudge');
+----
+db error: ERROR: new row for relation "shop" violates check constraint "ban_pudge"
+DETAIL: Failing row contains (Pudge, null).
+
+
+statement ok
+ALTER TABLE free_mmr ADD COLUMN hero text;
+
+
+statement ok
+INSERT INTO free_mmr (hero) VALUES ('Chinchopa');
+
+
+query
+SELECT hero, rating FROM free_mmr;
+----
+hero	rating
+Chinchopa	322

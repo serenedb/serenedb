@@ -20,8 +20,10 @@
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "server/execution/collection/column_data_collection_segment.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
 
@@ -143,30 +145,26 @@ void ColumnDataAllocator::AllocateBuffer(idx_t size, uint32_t& block_id,
                                          uint32_t& offset,
                                          ChunkManagementState* chunk_state) {
   D_ASSERT(allocated_data.empty());
+  BufferHandle pinned;
   if (blocks.empty() || blocks.back().Capacity() < size) {
-    auto pinned_block = AllocateBlock(size);
-    if (chunk_state) {
-      D_ASSERT(!blocks.empty());
-      auto new_block_id = blocks.size() - 1;
-      chunk_state->handles[new_block_id] = std::move(pinned_block);
-    }
+    pinned = AllocateBlock(size);
   }
   auto& block = blocks.back();
   D_ASSERT(size <= block.capacity - block.size);
   block_id = NumericCast<uint32_t>(blocks.size() - 1);
-  if (chunk_state &&
-      chunk_state->handles.find(block_id) == chunk_state->handles.end()) {
-    // not guaranteed to be pinned already by this thread (if shared allocator)
-    auto handle = blocks[block_id].handle;
-    chunk_state->handles[block_id] = alloc.buffer_manager->Pin(handle);
+  if (chunk_state) {
+    auto& handle = chunk_state->handles[block_id];
+    if (pinned.IsValid()) {
+      handle = std::move(pinned);
+    } else if (!handle.IsValid()) {
+      // not guaranteed to be pinned already by this thread (if shared
+      // allocator)
+      handle = alloc.buffer_manager->Pin(block.handle);
+    }
   }
   offset = block.size;
   block.size += size;
-  if (chunk_state) {
-    chunk_state->handles[block_id].GetMemory().SetUsedSize(block.size);
-  } else {
-    block.handle->GetMemory().SetUsedSize(block.size);
-  }
+  block.handle->GetMemory().SetUsedSize(block.size);
 }
 
 void ColumnDataAllocator::AllocateMemory(idx_t size, uint32_t& block_id,
@@ -329,8 +327,9 @@ void ColumnDataAllocator::PinOnly(ChunkManagementState& state,
     return !contains(NumericCast<uint32_t>(entry.first));
   });
   for (const auto block_id : block_ids) {
-    if (state.handles.find(block_id) == state.handles.end()) {
-      state.handles[block_id] = Pin(block_id);
+    auto& handle = state.handles[block_id];
+    if (!handle.IsValid()) {
+      handle = Pin(block_id);
     }
   }
 }

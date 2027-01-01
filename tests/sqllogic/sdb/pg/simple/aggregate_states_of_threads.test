@@ -1,5 +1,7 @@
 # Aggregates without GROUP BY whose states own memory: put together from several threads, and dropped when a recursion fails or is cancelled.
 
+control substitution on
+
 statement ok
 CREATE TABLE spread AS
 SELECT i::BIGINT AS i, md5(i::TEXT) AS label,
@@ -83,7 +85,7 @@ statement ok
 RESET disabled_optimizers;
 
 statement ok
-SET statement_timeout = '300ms';
+SET statement_timeout = 300 * ${SDB_SLOWDOWN};
 
 query error
 WITH RECURSIVE rounds(n, kinds, low) AS (

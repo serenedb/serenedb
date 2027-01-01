@@ -402,9 +402,9 @@ bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
   if (!clustered_state.all_clustered) {
     runs.Expand<data_ptr_t>(addresses);
   }
-  RowOperations::UpdateStatesClustered(
-    row_state, layout_ptr->GetAggregates(), &filter_set, nullptr, addresses,
-    payload, clustered, clustered_state.all_clustered);
+  RowOperations::UpdateAggregates(row_state, layout_ptr->GetAggregates(),
+                                  &filter_set, nullptr, addresses, payload,
+                                  clustered, clustered_state.all_clustered);
   return true;
 }
 
@@ -440,28 +440,10 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
   }
   ClusteredAggr clustered;
   const bool by_runs = FindStates(groups, clustered);
-  auto& aggregates = layout_ptr->GetAggregates();
-  if (by_runs) {
-    RowOperations::UpdateStatesClustered(row_state, aggregates, &filter_set,
-                                         nullptr, addresses, payload, clustered,
-                                         clustered_state.all_clustered);
-    return;
-  }
-  idx_t payload_idx = 0;
-  for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
-    auto& aggregate = aggregates[aggr_idx];
-    if (aggregate.filter) {
-      RowOperations::UpdateFilteredStates(
-        row_state, filter_set.GetFilterData(aggr_idx), aggregate, addresses,
-        payload, payload_idx);
-    } else {
-      RowOperations::UpdateStates(row_state, aggregate, addresses, payload,
-                                  payload_idx);
-    }
-    payload_idx += aggregate.child_count;
-    VectorOperations::AddInPlace(
-      addresses, UnsafeNumericCast<int64_t>(aggregate.payload_size));
-  }
+  RowOperations::UpdateAggregates(row_state, layout_ptr->GetAggregates(),
+                                  &filter_set, nullptr, addresses, payload,
+                                  by_runs ? &clustered : nullptr,
+                                  by_runs && clustered_state.all_clustered);
 }
 
 void PerfectAggregateHashTable::CombineGroups(

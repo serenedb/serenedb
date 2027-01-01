@@ -65,7 +65,7 @@ class BuildProbeSideOptimizer : LogicalOperatorVisitor {
   ClientContext& context;
   std::vector<ColumnBinding> preferred_on_probe_side;
   irs::containers::FlatHashSet<TableIndex> active_recursive_cte_indexes;
-  reference_map_t<const LogicalOperator, bool> filtering;
+  reference_memo_t<const LogicalOperator, bool> filtering;
 };
 
 }  // namespace duckdb

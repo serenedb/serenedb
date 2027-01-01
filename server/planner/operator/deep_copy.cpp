@@ -526,10 +526,10 @@ void LogicalOperatorDeepCopy::VisitOperator(LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_EMPTY_RESULT: {
       auto& empty_result = downCast<LogicalEmptyResult>(op);
       for (auto& binding : empty_result.bindings) {
-        if (table_idx_replacements.find(binding.table_index) ==
-            table_idx_replacements.end()) {
-          table_idx_replacements[binding.table_index] =
-            binder.GenerateTableIndex();
+        const auto [replacement, is_new] =
+          table_idx_replacements.try_emplace(binding.table_index);
+        if (is_new) {
+          replacement->second = binder.GenerateTableIndex();
         }
       }
       break;

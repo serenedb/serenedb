@@ -858,8 +858,7 @@ static void ParseMarkdownFilename(ClientContext& context,
                             "\"filename\": FILENAME takes a boolean"));
   }
   named_parameters.erase(it);
-  named_parameters[Identifier("include_filepath")] =
-    Value::BOOLEAN(file_options.filename);
+  named_parameters["include_filepath"] = Value::BOOLEAN(file_options.filename);
 }
 
 template<MarkdownReadKind KIND>
@@ -900,7 +899,7 @@ static std::unique_ptr<FunctionData> MarkdownBind(
       }
     }
     if (options.section_filter.empty() && !fragment.empty()) {
-      named_parameters[Identifier("section_filter")] = Value(fragment);
+      named_parameters["section_filter"] = Value(fragment);
     }
   }
 

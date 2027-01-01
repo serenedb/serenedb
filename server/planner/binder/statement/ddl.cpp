@@ -203,10 +203,14 @@ FoundTarget FindRelationTarget(Binder& binder, const SoughtTarget& sought) {
     return {.server = remote->server, .path = object.path};
   }
   if (const auto* system = std::get_if<sdb::catalog::SystemRelation>(&*found)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-      ERR_MSG("permission denied: \"", system->object->header.name,
-              "\" is a system catalog"));
+    if (sought.use != AclMode::Select) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+        ERR_MSG("permission denied: \"", system->object->header.name,
+                "\" is a system catalog"));
+    }
+    Require(binder, *system->object, sought.use);
+    return {.object = system->object};
   }
   const auto& local = std::get<sdb::catalog::LocalRelation>(*found);
   if (local.directory) {

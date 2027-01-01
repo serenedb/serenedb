@@ -98,9 +98,11 @@ class FilterCombiner {
     std::optional<ExpressionValueInformation> upper;
     value_set_t not_equal;
   };
-  struct WrittenConstants {
-    std::vector<ExpressionValueInformation> constants;
-    ConstantComparisonIndex index;
+  struct StoredExpression {
+    std::unique_ptr<Expression> expr;
+    optional_idx equivalence_set;
+    std::vector<ExpressionValueInformation> written_constants;
+    ConstantComparisonIndex written_index;
   };
 
   FilterResult AddFilter(Expression& expr);
@@ -108,18 +110,16 @@ class FilterCombiner {
   FilterResult AddTransitiveFilters(BoundFunctionExpression& comparison,
                                     bool is_root = true);
   std::unique_ptr<Expression> FindTransitiveFilter(const Expression& expr);
-  Expression& GetNode(Expression& expr);
-  idx_t GetEquivalenceSet(Expression& expr);
+  StoredExpression& GetNode(const Expression& expr);
+  idx_t GetEquivalenceSet(StoredExpression& node);
   FilterResult AddConstantComparison(idx_t equivalence_set,
                                      ExpressionValueInformation info);
   static FilterResult AddConstantComparison(
     std::vector<ExpressionValueInformation>& info_list,
     ConstantComparisonIndex& index, ExpressionValueInformation info);
-  void AddWrittenConstant(Expression& node,
-                          const ExpressionValueInformation& info);
   void GenerateConstantFilters(
-    Expression& node, const std::vector<ExpressionValueInformation>& constants,
-    bool derived,
+    const Expression& node,
+    const std::vector<ExpressionValueInformation>& constants, bool derived,
     absl::FunctionRef<void(std::unique_ptr<Expression> filter)> callback);
 
   FilterPushdownResult TryPushdownConstantFilter(
@@ -148,14 +148,10 @@ class FilterCombiner {
  private:
   std::vector<std::unique_ptr<Expression>> remaining_filters;
 
-  expression_map_t<std::unique_ptr<Expression>> stored_expressions;
-  irs::containers::NodeHashMap<
-    std::reference_wrapper<const Expression>, WrittenConstants,
-    ExpressionHashFunction<Expression>, ExpressionEquality<Expression>>
-    written_constants;
-  expression_map_t<idx_t> equivalence_set_map;
+  irs::containers::NodeHashMap<ExpressionKey<Expression>, StoredExpression>
+    stored_expressions;
   std::map<idx_t, std::vector<ExpressionValueInformation>> constant_values;
-  std::map<idx_t, std::vector<std::reference_wrapper<Expression>>>
+  std::map<idx_t, std::vector<std::reference_wrapper<StoredExpression>>>
     equivalence_map;
   idx_t set_index = 0;
 

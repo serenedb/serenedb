@@ -154,10 +154,9 @@ AdaptiveSnifferResult CSVSniffer::MinimalSniff() {
   }
 
   // Gather Types
-  for (idx_t i = 0; i < state_machine->dialect_options.num_cols; i++) {
-    best_sql_types_candidates_per_column_idx[i] =
-      state_machine->options.auto_type_candidates;
-  }
+  best_sql_types_candidates_per_column_idx.assign(
+    state_machine->dialect_options.num_cols,
+    state_machine->options.auto_type_candidates);
   SniffTypes(data_chunk, *state_machine,
              best_sql_types_candidates_per_column_idx, start_row);
 

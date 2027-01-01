@@ -13,8 +13,9 @@
 
 #include <optional>
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/row_keys.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -45,6 +46,25 @@ struct MapVector {
   static void MapConversionVerify(const Vector& vector, idx_t count);
 };
 
+class MapKeyTexts {
+ public:
+  explicit MapKeyTexts(const Vector& keys) : _keys{keys} {}
+
+  IRS_FORCE_INLINE const VectorIterator<string_t>& Get() {
+    if (!_texts) [[unlikely]] {
+      Make();
+    }
+    return *_texts;
+  }
+
+ private:
+  IRS_NO_INLINE void Make();
+
+  const Vector& _keys;
+  std::optional<Vector> _sort_keys;
+  std::optional<VectorIterator<string_t>> _texts;
+};
+
 class MapValidityChecker {
  public:
   MapValidityChecker(const Vector& lists, const Vector& keys);
@@ -52,16 +72,10 @@ class MapValidityChecker {
   MapInvalidReason CheckRow(idx_t row);
 
  private:
-  static constexpr idx_t SMALL_MAP = 8;
-
-  const VectorIterator<string_t>& KeyTexts();
-
   VectorIterator<list_entry_t> entries;
-  const Vector& keys;
   VectorValidityIterator key_validity;
-  std::optional<Vector> sort_keys;
-  std::optional<VectorIterator<string_t>> key_texts;
-  irs::containers::FlatHashSet<string_t, StringHash> seen;
+  MapKeyTexts key_texts;
+  irs::containers::RowKeys<string_t> row_keys;
 };
 
 }  // namespace duckdb

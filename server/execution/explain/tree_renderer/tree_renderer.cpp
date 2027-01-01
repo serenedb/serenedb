@@ -123,7 +123,11 @@ std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(
 
 std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(
   ClientContext& context, const ProfilerPrintFormat& format) {
-  return CreateRenderer(context, format.ToString());
+  auto renderer = CreateRenderer(context, format.ToString());
+  if (renderer) {
+    renderer->parts = format.parts;
+  }
+  return renderer;
 }
 
 }  // namespace duckdb

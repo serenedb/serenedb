@@ -110,7 +110,7 @@ class PrimitiveColumnWriter : public ColumnWriter {
     std::vector<duckdb_parquet::SchemaElement>& schemas) override;
 
  protected:
-  static void WriteLevels(Allocator& allocator, WriteStream& temp_writer,
+  static void WriteLevels(MemoryStream& temp_writer,
                           std::span<const uint16_t> levels, idx_t max_value,
                           idx_t start_offset, idx_t count,
                           optional_idx null_count = optional_idx());

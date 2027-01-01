@@ -1275,10 +1275,8 @@ static bool CanSubstituteKeys(
         }
         if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
           auto& aggregate = downCast<LogicalAggregate>(op);
-          if (!only_floating || !aggregate.grouping_functions.empty() ||
-              aggregate.grouping_sets.size() > 1 ||
-              (aggregate.grouping_sets.size() == 1 &&
-               aggregate.grouping_sets[0].size() != aggregate.groups.size())) {
+          if (!only_floating || !aggregate.HasOneGrouping() ||
+              !aggregate.GroupsByAll()) {
             return false;
           }
           for (auto& expression : aggregate.expressions) {
@@ -2904,12 +2902,13 @@ class OuterRowsInPlaceOfKeys {
     join.children[0]->ResolveOperatorTypes();
     const auto outer_types = join.children[0]->types;
 
+    const auto keys = (*keys_slot)->GetColumnBindings();
+    const auto key_sources = KeySources();
     ColumnBindingReplacer key_replacer;
-    key_replacer.AddReplacements((*keys_slot)->GetColumnBindings(),
-                                 KeySources());
+    key_replacer.AddReplacements(keys, key_sources);
     column_binding_map_t<ColumnBinding> current;
     for (idx_t i = 0; i < key_columns.size(); i++) {
-      current.emplace((*keys_slot)->GetColumnBindings()[i], KeySources()[i]);
+      current.emplace(keys[i], key_sources[i]);
     }
     for (auto& column : outer_columns) {
       current.emplace(column, column);
@@ -2925,10 +2924,10 @@ class OuterRowsInPlaceOfKeys {
         const ColumnBinding output(
           projection.table_index,
           ProjectionIndex(projection.expressions.size()));
+        auto& source = current[outer_columns[i]];
         projection.expressions.push_back(
-          std::make_unique<BoundColumnRefExpression>(
-            outer_types[i], current[outer_columns[i]]));
-        current[outer_columns[i]] = output;
+          std::make_unique<BoundColumnRefExpression>(outer_types[i], source));
+        source = output;
       }
       key_replacer = ColumnBindingReplacer();
     }

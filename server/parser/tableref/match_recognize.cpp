@@ -56,8 +56,7 @@ bool MatchRecognizeConfig::Equals(const MatchRecognizeConfig& other) const {
                                          other.measures_expression_list) ||
       !ParsedExpression::NamedListEquals(defines_expression_list,
                                          other.defines_expression_list) ||
-      !OrderByNode::ListEquals(order_by_expressions,
-                               other.order_by_expressions)) {
+      order_by_expressions != other.order_by_expressions) {
     return false;
   }
   if (subsets.size() != other.subsets.size()) {

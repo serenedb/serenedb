@@ -1,0 +1,13 @@
+query
+WITH samples AS (
+    SELECT i, CASE WHEN i >= 47 THEN 2 END AS k FROM range(96) t(i)
+)
+SELECT DISTINCT k,
+       max(nullif(i, 95), coalesce(k, 1)) FILTER (WHERE i % 7 <> 0) OVER w AS largest
+FROM samples
+WINDOW w AS (ORDER BY k NULLS FIRST GROUPS CURRENT ROW)
+ORDER BY k NULLS FIRST;
+----
+k	largest
+NULL	{46}
+2	{94,93}

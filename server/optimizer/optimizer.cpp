@@ -271,7 +271,6 @@ void Optimizer::RunBuiltInOptimizers() {
     case LogicalOperatorType::LOGICAL_COMMAND:
     case LogicalOperatorType::LOGICAL_PRAGMA:
     case LogicalOperatorType::LOGICAL_SET:
-    case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR:
       // skip optimizing simple & often-occurring plans unaffected by rewrites
       if (plan->children.empty()) {
         return;
@@ -313,7 +312,7 @@ void Optimizer::RunBuiltInOptimizers() {
 
   // perform filter pullup
   RunOptimizer(OptimizerType::FILTER_PULLUP, [&] {
-    FilterPullup filter_pullup;
+    FilterPullup filter_pullup(context);
     plan = filter_pullup.Rewrite(std::move(plan));
   });
 

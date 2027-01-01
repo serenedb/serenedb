@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/enum_type_info.hpp"
+#include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"

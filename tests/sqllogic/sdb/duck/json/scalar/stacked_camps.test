@@ -1,0 +1,33 @@
+control substitution on
+
+foreach strict false true
+
+statement ok
+SET SESSION json_strict_paths = ${strict};
+
+query
+WITH camps AS (
+    SELECT '{"team":[{"hero":"Pudge"}],"empty":[],"wards":[1],"stacks":' ||
+           repeat('[', 257) || '42' || repeat(']', 257) || '}' AS match_log
+)
+SELECT to_json(json_extract(match_log, [
+    '$.team', '$.team[#-1]', '$.team[#-1].hero', '$.empty[#-1]', '$.wards[9]',
+    '$.stacks' || repeat('[0]', 257)
+])) AS picks FROM camps;
+----
+picks
+[[{"hero":"Pudge"}],{"hero":"Pudge"},"Pudge",null,null,42]
+
+query
+SELECT to_json(json_extract('{"team":["Pudge","Rubick"],"wards":[],"fans":["Chinchopa"]}', '$..[#-1]')) AS last_picks;
+----
+last_picks
+["Rubick","Chinchopa"]
+
+query
+SELECT to_json(json_type('[null,-42,9223372036854775808,18446744073709551616,0.5]', '$[*]')) AS bounties;
+----
+bounties
+["NULL","BIGINT","UBIGINT","DOUBLE","DOUBLE"]
+
+endloop

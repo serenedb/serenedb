@@ -29,6 +29,7 @@
 
 #include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/bitset/lazy.hpp"
+#include "iresearch/utils/containers/empty_for.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
@@ -78,7 +79,7 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
   size_t group = 0;
   uint32_t first = 0;
   for (const auto end : group_ends) {
-    _excess.clear();
+    containers::EmptyFor(_excess, _excess.size());
     score_t base = 0;
     for (auto v = first; v < end; ++v) {
       auto& collector = collectors[v];
@@ -95,7 +96,7 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
         hits = hits.first(collector.K());
       }
       score_t lowest = std::numeric_limits<score_t>::max();
-      _best.clear();
+      containers::EmptyFor(_best, hits.size());
       for (const auto& hit : hits) {
         lowest = std::min(lowest, hit.score);
         for (const auto doc : entries->RowsOf(hit.doc)) {

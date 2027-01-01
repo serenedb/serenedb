@@ -30,23 +30,20 @@ Vector& MapVector::GetValues(Vector& vector) {
   return entries[1];
 }
 
+void MapKeyTexts::Make() {
+  if (_keys.GetType().InternalType() == PhysicalType::VARCHAR) {
+    _texts.emplace(_keys);
+    return;
+  }
+  _sort_keys.emplace(LogicalType::BLOB, _keys.size());
+  CreateSortKeyHelpers::CreateSortKey(_keys, OrderModifiers(), *_sort_keys);
+  _texts.emplace(*_sort_keys);
+}
+
 MapValidityChecker::MapValidityChecker(const Vector& lists, const Vector& keys)
   : entries(lists.Values<list_entry_t>()),
-    keys(keys),
-    key_validity(keys.Validity()) {}
-
-const VectorIterator<string_t>& MapValidityChecker::KeyTexts() {
-  if (!key_texts) {
-    if (keys.GetType().InternalType() == PhysicalType::VARCHAR) {
-      key_texts.emplace(keys);
-    } else {
-      sort_keys.emplace(LogicalType::BLOB, keys.size());
-      CreateSortKeyHelpers::CreateSortKey(keys, OrderModifiers(), *sort_keys);
-      key_texts.emplace(*sort_keys);
-    }
-  }
-  return *key_texts;
-}
+    key_validity(keys.Validity()),
+    key_texts(keys) {}
 
 MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
   const auto entry = entries[row];
@@ -58,30 +55,15 @@ MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
   while (valid < length && key_validity.IsValid(offset + valid)) {
     valid++;
   }
-  const auto unless_duplicate =
-    valid == length ? MapInvalidReason::VALID : MapInvalidReason::NULL_KEY;
-  if (valid < 2) {
-    return unless_duplicate;
-  }
-  const auto& texts = KeyTexts();
-  if (valid <= SMALL_MAP) {
-    for (idx_t i = 1; i < valid; i++) {
-      const string_t key = texts[offset + i].GetValue();
-      for (idx_t j = 0; j < i; j++) {
-        if (texts[offset + j].GetValue() == key) {
-          return MapInvalidReason::DUPLICATE_KEY;
-        }
-      }
-    }
-    return unless_duplicate;
-  }
-  seen.clear();
-  for (idx_t i = 0; i < valid; i++) {
-    if (!seen.insert(texts[offset + i].GetValue()).second) {
+  if (valid > 1) {
+    const auto& texts = key_texts.Get();
+    if (!row_keys.AreDifferent(valid, [&](idx_t i) -> const string_t& {
+          return texts[offset + i].GetValue();
+        })) {
       return MapInvalidReason::DUPLICATE_KEY;
     }
   }
-  return unless_duplicate;
+  return valid == length ? MapInvalidReason::VALID : MapInvalidReason::NULL_KEY;
 }
 
 MapInvalidReason MapVector::CheckMapValidity(const Vector& map, idx_t count,

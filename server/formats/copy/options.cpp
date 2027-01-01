@@ -25,10 +25,10 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 
-#include "fast_float/fast_float.h"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -36,6 +36,7 @@
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/formats/values/parse_integer.hpp"
 #include "server/function/binder.hpp"
 #include "server/parser/sql_utils.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -151,16 +152,7 @@ int64_t ParseBigint(std::span<const Value> values, std::string_view option) {
     ThrowCopyError(ERRCODE_SYNTAX_ERROR,
                    absl::StrCat(option, " requires a numeric value"));
   }
-  const auto text = OptionText(values);
-  int64_t result = 0;
-  const auto end = text.data() + text.size();
-  const auto parsed = fast_float::from_chars(text.data(), end, result);
-  if (parsed.ec != std::errc() || parsed.ptr != end) {
-    ThrowCopyError(
-      ERRCODE_INVALID_TEXT_REPRESENTATION,
-      absl::StrCat("invalid input syntax for type bigint: \"", text, "\""));
-  }
-  return result;
+  return irs::pg::ParseInteger<int64_t>("bigint", OptionText(values));
 }
 
 void CheckRejectLimit(int64_t limit) {
@@ -990,7 +982,7 @@ void CheckCopyCompression(const FileCompressionType& compression,
 
 CopyCompression ParseCompressionOptions(
   optional_ptr<const Value> compression, optional_ptr<const Value> level,
-  std::initializer_list<BlockCodec> block_codecs,
+  std::span<const BlockCodec> block_codecs,
   std::optional<BlockCodec> default_block, std::string_view format) {
   CopyCompression result;
   if (level) {
@@ -1028,7 +1020,7 @@ static optional_ptr<const Value> SingleCompressionOption(
 
 CopyCompression ParseCompressionOptions(
   const identifier_map_t<std::vector<Value>>& options,
-  std::initializer_list<BlockCodec> block_codecs,
+  std::span<const BlockCodec> block_codecs,
   std::optional<BlockCodec> default_block, std::string_view format) {
   const auto compression = SingleCompressionOption(options, "compression");
   const auto codec =
@@ -1050,7 +1042,7 @@ CopyCompression ParseCompressionOptions(
 }
 
 void TakeBlockCompressionOptions(identifier_map_t<std::vector<Value>>& options,
-                                 std::initializer_list<BlockCodec> block_codecs,
+                                 std::span<const BlockCodec> block_codecs,
                                  std::string_view format) {
   ParseCompressionOptions(options, block_codecs, std::nullopt, format);
   options.erase("compression");

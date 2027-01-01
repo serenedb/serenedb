@@ -157,19 +157,9 @@ ExpressionFilter::GetColumnFunction(const Expression& expr) {
 
 std::optional<ExpressionFilter::LengthComparison>
 ExpressionFilter::GetLengthComparison(const Expression& expr) {
-  if (!BoundComparisonExpression::IsComparison(expr)) {
+  if (!BoundComparisonExpression::IsComparison(expr) ||
+      !IsPlainComparison(expr.GetExpressionType())) {
     return std::nullopt;
-  }
-  switch (expr.GetExpressionType()) {
-    case ExpressionType::COMPARE_EQUAL:
-    case ExpressionType::COMPARE_NOTEQUAL:
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      break;
-    default:
-      return std::nullopt;
   }
   auto [input, right, comparison] =
     BoundComparisonExpression::ConstantOnTheRight(
@@ -600,16 +590,8 @@ static bool CanDeriveExpressionStatistics(const Expression& expr) {
 
 static bool CanPropagateExpressionStatisticsInternal(const Expression& expr) {
   if (BoundComparisonExpression::IsComparison(expr)) {
-    switch (expr.GetExpressionType()) {
-      case ExpressionType::COMPARE_EQUAL:
-      case ExpressionType::COMPARE_NOTEQUAL:
-      case ExpressionType::COMPARE_GREATERTHAN:
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      case ExpressionType::COMPARE_LESSTHAN:
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-        break;
-      default:
-        return false;
+    if (!IsPlainComparison(expr.GetExpressionType())) {
+      return false;
     }
     const auto& comparison = downCast<BoundFunctionExpression>(expr);
     return CanDeriveExpressionStatistics(
@@ -1120,18 +1102,11 @@ optional_ptr<const Expression> ExpressionFilter::GetOptionalFilterChild(
     return nullptr;
   }
   auto& func = downCast<BoundFunctionExpression>(expr);
-  if (!func.BindInfo()) {
+  if (!func.BindInfo() || !IsOptionalInternalFunction(func)) {
     return nullptr;
   }
-  if (func.Function().GetName() == OptionalFilterScalarFun::NAME) {
-    return downCast<OptionalFilterFunctionData>(*func.BindInfo())
-      .child_filter_expr.get();
-  }
-  if (func.Function().GetName() == SelectivityOptionalFilterScalarFun::NAME) {
-    return downCast<SelectivityOptionalFilterFunctionData>(*func.BindInfo())
-      .child_filter_expr.get();
-  }
-  return nullptr;
+  return downCast<OptionalFilterFunctionData>(*func.BindInfo())
+    .child_filter_expr.get();
 }
 
 bool ExpressionFilter::IsOptionalFilter(const TableFilter& filter) {
@@ -1211,7 +1186,8 @@ std::string ExpressionFilter::InternalFunctionToString(
         downCast<DynamicFilterFunctionData>(*bind_data).filter_data.get();
     }
     return DynamicFilterScalarFun::ToString(column_name, filter_data);
-  } else if (func_name == OptionalFilterScalarFun::NAME) {
+  } else if (func_name == OptionalFilterScalarFun::NAME ||
+             func_name == SelectivityOptionalFilterScalarFun::NAME) {
     std::string child_filter_string;
     if (bind_data) {
       auto& data = downCast<OptionalFilterFunctionData>(*bind_data);
@@ -1221,16 +1197,6 @@ std::string ExpressionFilter::InternalFunctionToString(
       }
     }
     return OptionalFilterScalarFun::ToString(child_filter_string);
-  } else if (func_name == SelectivityOptionalFilterScalarFun::NAME) {
-    std::string child_filter_string;
-    if (bind_data) {
-      auto& data = downCast<SelectivityOptionalFilterFunctionData>(*bind_data);
-      if (data.child_filter_expr) {
-        child_filter_string =
-          ExpressionToFriendlyString(*data.child_filter_expr, column_name);
-      }
-    }
-    return SelectivityOptionalFilterScalarFun::ToString(child_filter_string);
   }
   return std::string();
 }

@@ -28,7 +28,10 @@
 #include <array>
 #include <atomic>
 #include <bitset>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -44,10 +47,11 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/size.hpp"
+#include "iresearch/vector/vector.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/object.hpp"
@@ -61,6 +65,7 @@
 #include "server/storage/keys/key_spec.hpp"
 #include "server/storage/keys/table_keys.hpp"
 #include "server/storage/layout.hpp"
+#include "server/storage/row_position_deduplicator.hpp"
 #include "server/storage/store.hpp"
 #include "server/storage/store_commit.hpp"
 #include "server/storage/store_version.hpp"
@@ -73,6 +78,12 @@ class Transaction;
 
 }  // namespace sdb::catalog
 namespace sdb::search {
+
+enum class KeyConflict : uint8_t {
+  Unique,
+  Upsert,
+  UpsertUpdate,
+};
 
 struct StoreWrites {
   mutable absl::Mutex mutex;
@@ -99,6 +110,8 @@ struct StoreWrites {
   };
   std::optional<Pin> pin;
   std::atomic<const Pin*> pinned{nullptr};
+  std::unique_ptr<connector::RowPositionDeduplicator> rows_of_statement;
+  std::vector<std::shared_ptr<const irs::DocRemoval>> removed_by_statement;
   StoreWrites* listed = nullptr;
   HeldSegment piece;
   uint64_t piece_id = 0;
@@ -129,6 +142,8 @@ struct StoreWrites {
   size_t checked_segments = 0;
   std::optional<LiveSegments> checked;
   bool merge_inserted = false;
+  bool checks_keys_at_end = false;
+  std::optional<KeyConflict> keys_to_check;
   struct VerifiedKey {
     KeySpec spec;
     std::shared_ptr<const StoreVersion> state;
@@ -167,6 +182,7 @@ struct StoreWrites {
     missing_references;
   duckdb::StringHeap statement_heap;
   std::optional<catalog::Oid> writer;
+  irs::containers::FlatHashSet<irs::field_id> postponed;
   using CheckedByForeignKey =
     irs::containers::FlatHashMap<irs::field_id,
                                  std::shared_ptr<const StoreVersion>>;
@@ -174,33 +190,47 @@ struct StoreWrites {
   CheckedByForeignKey referencing_checked;
 };
 
-enum class KeyConflict : uint8_t {
-  Unique,
-  Upsert,
-  UpsertUpdate,
+class RowsRemovedByStatement {
+ public:
+  RowsRemovedByStatement(
+    std::span<const std::shared_ptr<const irs::DocRemoval>> removals,
+    std::span<const irs::SegmentView> segments);
+
+  bool Contains(uint64_t segment, irs::doc_id_t doc) const {
+    const auto& docs = _of_segment[segment];
+    return docs && docs->Contains(doc);
+  }
+  bool Contains(int64_t row_id) const {
+    const auto position = static_cast<uint64_t>(row_id);
+    return Contains(connector::RowPositionIndex(position),
+                    connector::RowPositionDoc(position));
+  }
+
+ private:
+  std::vector<std::optional<irs::DocumentMask>> _of_segment;
 };
 
 class ProposedKeys {
  public:
-  static constexpr unsigned kShardBits = 6;
-  static constexpr size_t kShards = size_t{1} << kShardBits;
+  static constexpr size_t kShards = 64;
+
+  using Keys = irs::containers::FlatHashSet<HashedKey>;
 
   struct Shard {
     mutable absl::Mutex mutex;
-    irs::containers::FlatHashSet<HashedKey, HashedKeyHash, HashedKeyEq> keys
-      ABSL_GUARDED_BY(mutex);
+    Keys keys ABSL_GUARDED_BY(mutex);
     duckdb::StringHeap heap ABSL_GUARDED_BY(mutex);
 
-    bool Insert(std::string_view key, size_t hash)
-      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex);
+    bool Insert(const HashedKey& key) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex);
   };
 
-  static constexpr size_t ShardIndex(size_t hash) noexcept {
-    return hash >> (64 - kShardBits);
+  static size_t ShardIndex(const HashedKey& key) noexcept {
+    constexpr unsigned kBetweenSlotAndTag = 40;
+    return (key.hash >> kBetweenSlotAndTag) % kShards;
   }
 
   Shard& At(size_t index) noexcept { return _shards[index]; }
-  Shard& Of(size_t hash) noexcept { return At(ShardIndex(hash)); }
+  Shard& Of(const HashedKey& key) noexcept { return At(ShardIndex(key)); }
   bool Contains(const HashedKey& key) const;
 
  private:
@@ -210,9 +240,13 @@ class ProposedKeys {
 class ConflictArbiter {
  public:
   struct Scratch {
+    static constexpr auto kNone = std::numeric_limits<size_t>::max();
+
     std::vector<connector::ConstraintKeyEncoder> encoders;
-    std::vector<std::string_view> keys;
-    std::vector<size_t> hashes;
+    std::optional<duckdb::Vector> hashes;
+    std::vector<std::optional<HashedKey>> keys;
+    // The arbiter that kept the last row out is asked first about the next one
+    size_t rejecting = kNone;
     std::vector<std::pair<std::string_view, duckdb::idx_t>> rows;
     std::vector<std::string_view> sorted;
     std::vector<uint32_t> rest;
@@ -258,7 +292,7 @@ class ConflictArbiter {
     Scratch& scratch, duckdb::idx_t count,
     absl::FunctionRef<void(duckdb::idx_t row, const KeyHolder& holder)> visit)
     const;
-  bool Propose(const Scratch& scratch,
+  bool Propose(Scratch& scratch,
                duckdb::idx_t row) ABSL_NO_THREAD_SAFETY_ANALYSIS;
   void ProposeByShard(
     Scratch& scratch, size_t arbiter,
@@ -267,6 +301,8 @@ class ConflictArbiter {
 
   duckdb::ClientContext& _context;
   const StoreWrites& _w;
+  const std::span<const irs::SegmentView> _segments;
+  irs::Lazy<std::unique_ptr<const RowsRemovedByStatement>> _removed;
   std::vector<Arbiter> _arbiters;
   irs::containers::FlatHashSet<uint64_t> _probed;
   std::optional<OwnRows> _own;
@@ -354,6 +390,10 @@ class Writes {
   const StoreVersion* CommittedVersion(const Store& store);
   const StoreVersion& PinnedVersion(duckdb::ClientContext& context,
                                     Store& store);
+  connector::RowPositionDeduplicator& RowsOfStatement(
+    duckdb::ClientContext& context, Store& store);
+  std::unique_ptr<const RowsRemovedByStatement> RemovedByStatement(
+    duckdb::ClientContext& context, Store& store);
   void ResetPins(bool all) noexcept;
   StoreRead LatestView(duckdb::ClientContext& context, Store& store);
 
@@ -366,12 +406,17 @@ class Writes {
   void CheckKeys(duckdb::ClientContext& context, const Store& store,
                  KeyConflict conflict,
                  const ConflictArbiter* arbiter = nullptr);
+  void CheckKeysAtEnd(catalog::Oid table);
 
   std::unique_ptr<ConflictArbiter> ArbitrateConflicts(
     duckdb::ClientContext& context, const std::shared_ptr<Store>& store,
     std::span<const irs::field_id> fields);
 
   void CheckStatement(duckdb::ClientContext& context);
+
+  void SetConstraints(duckdb::ClientContext& context,
+                      std::span<const catalog::Oid> constraints, bool deferred);
+  void SetAllConstraints(duckdb::ClientContext& context, bool deferred);
 
   // Refuses the rows of `table`, the whole table, whose reference key `spec`
   // the referenced table does not hold; the commit checks them again if the
@@ -407,6 +452,8 @@ class Writes {
 
  private:
   StoreWrites& EnsureStoreWrites(const std::shared_ptr<Store>& store);
+  void CheckKeys(duckdb::ClientContext& context, StoreWrites& w,
+                 KeyConflict conflict, const ConflictArbiter* arbiter);
   StoreWrites* FindStoreWrites(catalog::Oid store_id) const;
   bool HasOwnWrites(const Store& store);
   const StoreWrites::Pin& EnsurePin(duckdb::ClientContext& context,
@@ -437,6 +484,17 @@ class Writes {
                        const KeySpec& spec,
                        std::span<const duckdb::string_t> keys,
                        KeepsMissing keeps);
+  bool Defers(catalog::Oid constraint,
+              duckdb::ConstraintCheckMode mode) const noexcept;
+  void CheckOwnUnique(duckdb::ClientContext& context,
+                      const catalog::RoleAccess& role, StoreWrites& w,
+                      const KeySpec& spec,
+                      std::span<const KeyProbe::Segment> segments,
+                      const LiveSegments& live);
+  void CheckOwnReferences(duckdb::ClientContext& context,
+                          const catalog::RoleAccess& role, StoreWrites& w,
+                          const KeySpec& spec, const LiveSegments& live);
+  void CheckPostponed(duckdb::ClientContext& context);
   void CheckRemovedKeys(duckdb::ClientContext& context,
                         const catalog::RoleAccess& role, StoreWrites& w,
                         bool commit);
@@ -458,10 +516,9 @@ class Writes {
   std::atomic<StoreWrites*> _listed{nullptr};
   std::atomic<bool> _statement_checks{false};
   std::atomic<Tick> _conflict{0};
-  // Node-based: the entry is well past FlatHashMap's size cut-off, and the
-  // buffer is held by reference across a statement, so the nodes must not
-  // move.
-  irs::containers::NodeHashMap<catalog::Oid, StoreWrites> _writes;
+  std::optional<bool> _all_deferred;
+  irs::containers::FlatHashMap<catalog::Oid, bool> _own_deferred;
+  std::map<catalog::Oid, StoreWrites> _writes;
 };
 
 }  // namespace sdb::search

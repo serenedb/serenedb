@@ -332,16 +332,20 @@ class KeptRows {
  public:
   KeptRows(duckdb::ClientContext& context, WireSinkContext& wire);
 
-  duckdb::idx_t Write(duckdb::ClientContext& context, message::Buffer& out,
-                      duckdb::idx_t limit);
+  uint64_t End() const noexcept { return _begin + _rows->Count(); }
+
+  void SetFormats(duckdb::ClientContext& context, const WireSinkContext& wire);
+
+  uint64_t Write(duckdb::ClientContext& context, message::Buffer& out,
+                 uint64_t row, uint64_t limit, bool backward);
 
  private:
   std::unique_ptr<duckdb::ColumnDataCollection> _rows;
   duckdb::ColumnDataScanState _scan;
   duckdb::DataChunk _chunk;
   duckdb::DataChunk* _page = nullptr;
-  duckdb::idx_t _offset = 0;
-  RowEncoder _encoder;
+  uint64_t _begin = 0;
+  std::optional<RowEncoder> _encoder;
 };
 
 // get_result_collector hook: returns the wire collector when a WireSinkContext

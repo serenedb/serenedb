@@ -289,6 +289,46 @@ static bool FastDates(const Vector& string_vector, Vector& result,
   return true;
 }
 
+static bool ParseTimestamps(Vector& string_vector, Vector& result,
+                            const idx_t count, JSONTransformOptions& options) {
+  static const StrpTimeFormat NO_FORMAT;
+  const auto& type = result.GetType();
+  TimestampTzReader zoned(*options.parameters.context);
+  const ValueParseContext context{
+    .date_format = &NO_FORMAT,
+    .timestamp_format =
+      &options.date_format_map->GetFormats(type.id()).front().format,
+    .limit = nullptr,
+    .separator = '.',
+    .zoned = &zoned,
+  };
+  idx_t failed = count;
+  WithValueParser<TextForm::DuckDB>(
+    type, context, [&](auto parsed, auto parse) {
+      using T = typename decltype(parsed)::type;
+      const auto strings = FlatVector::GetData<string_t>(string_vector);
+      const auto& string_validity = FlatVector::Validity(string_vector);
+      auto values = FlatVector::GetDataMutable<T>(result);
+      auto& validity = FlatVector::ValidityMutable(result);
+      for (idx_t i = count; i-- > 0;) {
+        if (!string_validity.RowIsValid(i)) {
+          validity.SetInvalid(i);
+        } else if (!parse(strings[i].GetData(), strings[i].GetSize(),
+                          values[i])) {
+          validity.SetInvalid(i);
+          failed = i;
+        }
+      }
+      return true;
+    });
+  if (failed == count) {
+    return true;
+  }
+  Vector string(string_vector, failed, failed + 1);
+  Vector value(type, 1);
+  return JSONTransform::CastValues(string, value, 1, options, true);
+}
+
 bool JSONTransform::TransformStrings(Vector& string_vector, Vector& result,
                                      const idx_t count,
                                      const uint32_t fitting_formats,
@@ -303,6 +343,11 @@ bool JSONTransform::TransformStrings(Vector& string_vector, Vector& result,
   if (result.GetType() == LogicalType::DATE &&
       FastDates(string_vector, result, count)) {
     return true;
+  }
+  if (options.date_format_map && options.parameters.context &&
+      options.rendering == ValueRendering::NATIVE &&
+      options.date_format_map->HasFormats(result.GetType().id())) {
+    return ParseTimestamps(string_vector, result, count, options);
   }
   return CastValues(string_vector, result, count, options, true);
 }
@@ -549,44 +594,31 @@ static void TransformFunction(DataChunk& args, ExpressionState& state,
   }
 }
 
-static void GetTransformFunctionInternal(ScalarFunctionSet& set,
-                                         const LogicalType& input_type) {
-  ScalarFunction fun({}, LogicalType::ANY, TransformFunction<false>,
-                     JSONTransformBind, nullptr, JSONTransformLocalState::Init);
-  fun.SetSerializeCallback(VariableReturnBindData::Serialize);
-  fun.SetDeserializeCallback(JSONTransformDeserialize);
-  fun.GetSignature()
-    .AddParameter("json", input_type)
-    .AddParameter("structure", LogicalType::VARCHAR);
-  set.AddFunction(fun);
+template<bool strict>
+static ScalarFunctionSet TransformFunctions(const char* name) {
+  ScalarFunctionSet set(name);
+  for (const auto& input :
+       {LogicalType(LogicalType::VARCHAR), LogicalType::JSON()}) {
+    ScalarFunction fun({}, LogicalType::ANY, TransformFunction<strict>,
+                       JSONTransformBind, nullptr,
+                       JSONTransformLocalState::Init);
+    fun.SetSerializeCallback(VariableReturnBindData::Serialize);
+    fun.SetDeserializeCallback(JSONTransformDeserialize);
+    fun.GetSignature()
+      .AddParameter("json", input)
+      .AddParameter("structure", LogicalType::VARCHAR);
+    set.AddFunction(std::move(fun));
+  }
+  set.SetFallible();
+  return set;
 }
 
 ScalarFunctionSet JSONFunctions::GetTransformFunction() {
-  ScalarFunctionSet set("json_transform");
-  GetTransformFunctionInternal(set, LogicalType::VARCHAR);
-  GetTransformFunctionInternal(set, LogicalType::JSON());
-  set.SetFallible();
-  return set;
-}
-
-static void GetTransformStrictFunctionInternal(ScalarFunctionSet& set,
-                                               const LogicalType& input_type) {
-  ScalarFunction fun({}, LogicalType::ANY, TransformFunction<true>,
-                     JSONTransformBind, nullptr, JSONTransformLocalState::Init);
-  fun.SetSerializeCallback(VariableReturnBindData::Serialize);
-  fun.SetDeserializeCallback(JSONTransformDeserialize);
-  fun.GetSignature()
-    .AddParameter("json", input_type)
-    .AddParameter("structure", LogicalType::VARCHAR);
-  set.AddFunction(fun);
+  return TransformFunctions<false>("json_transform");
 }
 
 ScalarFunctionSet JSONFunctions::GetTransformStrictFunction() {
-  ScalarFunctionSet set("json_transform_strict");
-  GetTransformStrictFunctionInternal(set, LogicalType::VARCHAR);
-  GetTransformStrictFunctionInternal(set, LogicalType::JSON());
-  set.SetFallible();
-  return set;
+  return TransformFunctions<true>("json_transform_strict");
 }
 
 static bool JSONToAnyCast(Vector& source, Vector& result, idx_t count,

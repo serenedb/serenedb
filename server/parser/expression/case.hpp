@@ -25,6 +25,15 @@ struct CaseCheck {
   std::unique_ptr<ParsedExpression> when_expr;
   std::unique_ptr<ParsedExpression> then_expr;
 
+  bool operator==(const CaseCheck& other) const {
+    return when_expr->Equals(*other.when_expr) &&
+           then_expr->Equals(*other.then_expr);
+  }
+  template<typename H>
+  friend H AbslHashValue(H state, const CaseCheck& check) {
+    return H::combine(std::move(state), check.when_expr, check.then_expr);
+  }
+
   void Serialize(Serializer& serializer) const;
   static CaseCheck Deserialize(Deserializer& deserializer);
 };
@@ -52,6 +61,7 @@ class CaseExpression : public ParsedExpression {
   }
 
   bool Equals(const ParsedExpression& other) const override;
+  absl::HashState HashTo(absl::HashState state) const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;
 

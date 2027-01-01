@@ -51,7 +51,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformPrepareStatement(
     for (idx_t i = 0; i < type_list->size(); i++) {
       auto number = absl::StrCat(i + 1);
       if (!named) {
-        statement->named_param_map.emplace(Identifier(number), i + 1);
+        statement->named_param_map.try_emplace(number, i + 1);
       }
       result->parameter_type_hints.emplace(std::move(number), (*type_list)[i]);
     }

@@ -153,6 +153,7 @@ add_library(
     io/cache/versioned_cache_spill_test.cpp
     io/files/async_write_queue_test.cpp
     io/files/file_io_test.cpp
+    io/files/file_range_test.cpp
     io/files/file_system_test.cpp
     io/files/gzip_file_system_test.cpp
     io/files/local_path_test.cpp
@@ -240,6 +241,7 @@ add_library(
     types/blob_test.cpp
     types/cast/registered_cast_test.cpp
     types/cast/variant_test.cpp
+    types/comparison_axis_test.cpp
     types/hugeint_test.cpp
     types/logical_type_test.cpp
     types/operator/cast_test.cpp
@@ -279,10 +281,14 @@ add_library(
     utils/compression/fsst_test.cpp
     utils/containers/bit_tree_test.cpp
     utils/containers/bitset_test.cpp
+    utils/containers/entries_by_key_test.cpp
+    utils/containers/find_or_make_test.cpp
     utils/containers/insertion_order_preserving_map_test.cpp
     utils/containers/lru_admission_test.cpp
     utils/containers/lru_cache_test.cpp
+    utils/containers/primitive_dictionary_test.cpp
     utils/containers/ranked_multiset_test.cpp
+    utils/containers/row_keys_test.cpp
     utils/containers/wavelet_matrix_test.cpp
     utils/debug/assert_test.cpp
     utils/distance/string_distance_test.cpp
@@ -291,6 +297,8 @@ add_library(
     utils/geo/s2_headers_test.cpp
     utils/geo/wkb_test.cpp
     utils/hash/crypto_test.cpp
+    utils/hash/probe_test.cpp
+    utils/hash/scatter_test.cpp
     utils/icu/collator_test.cpp
     utils/icu/normalize_test.cpp
     utils/icu/segment/case_test.cpp
@@ -325,6 +333,7 @@ add_library(
     utils/sort/ordered_bytes_test.cpp
     utils/sort/ordering_test.cpp
     utils/sort/pairwise_merge_test.cpp
+    utils/standard_library_test.cpp
     utils/string/byte_escaper_test.cpp
     utils/string/parse_number_test.cpp
     utils/string/string_test.cpp
@@ -345,6 +354,8 @@ add_library(
     utils/write_helpers.cpp
     vector/executor/scalar_test.cpp
     vector/immutable_strings_test.cpp
+    vector/operations/compare_test.cpp
+    vector/operations/hash_test.cpp
     vector/validity_mask_test.cpp
     vector/vector_test.cpp
 )

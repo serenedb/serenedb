@@ -88,6 +88,11 @@ void StarExpression::SetNamesInLists(std::span<const SpelledColumn> listed) {
   }
 }
 
+bool StarExpression::IsIn(const ParsedExpression& a) {
+  return a.GetExpressionClass() == ExpressionClass::STAR ||
+         absl::c_any_of(a.Children(), IsIn);
+}
+
 bool StarExpression::IsStar(const ParsedExpression& a) {
   if (a.GetExpressionClass() != ExpressionClass::STAR) {
     return false;

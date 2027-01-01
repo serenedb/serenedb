@@ -15,7 +15,6 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "server/formats/csv/reader/schema.hpp"
 #include "server/formats/csv/reader/state_machine.hpp"
@@ -82,6 +81,9 @@ struct HasType {
   bool date = false;
   bool timestamp = false;
 };
+
+//! The types every column can still have, the most specific one last
+using TypeCandidates = std::vector<std::vector<LogicalType>>;
 
 //! Sniffer that detects Header, Dialect and Types of CSV Files
 class CSVSniffer {
@@ -223,8 +225,7 @@ class CSVSniffer {
                                      const string_t& dummy_val);
   //! Sniffs the types from a data chunk
   void SniffTypes(DataChunk& data_chunk, CSVStateMachine& state_machine,
-                  irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>&
-                    info_sql_types_candidates,
+                  TypeCandidates& info_sql_types_candidates,
                   idx_t start_idx_detection);
 
   //! Variables for Type Detection
@@ -239,8 +240,7 @@ class CSVSniffer {
         "%d-%m-%Y %H:%M:%S", "%d-%m-%y %H:%M:%S", "%Y-%m-%d %H:%M:%S",
         "%y-%m-%d %H:%M:%S"}},
   };
-  irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>
-    best_sql_types_candidates_per_column_idx;
+  TypeCandidates best_sql_types_candidates_per_column_idx;
   std::map<LogicalTypeId, std::vector<std::string>> best_format_candidates;
   std::unique_ptr<CsvSniffScanner> best_candidate;
   std::vector<HeaderValue> best_header_row;
@@ -266,8 +266,7 @@ class CSVSniffer {
   static std::vector<Identifier> DetectHeaderInternal(
     ClientContext& context, std::span<HeaderValue> best_header_row,
     CSVStateMachine& state_machine, const SetColumns& set_columns,
-    irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>&
-      best_sql_types_candidates_per_column_idx,
+    TypeCandidates& best_sql_types_candidates_per_column_idx,
     CSVReaderOptions& options, const MultiFileOptions& file_options,
     CSVErrorHandler& error_handler);
   std::vector<Identifier> names;

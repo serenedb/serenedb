@@ -55,6 +55,7 @@ class ConjunctionExpression : public ParsedExpression {
   }
 
   bool Equals(const ParsedExpression& other) const override;
+  absl::HashState HashTo(absl::HashState state) const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;
 

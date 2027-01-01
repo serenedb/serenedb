@@ -201,6 +201,8 @@ class Stage final {
     if (metadata.iceberg_version >= duckdb::kIcebergV3) {
       metadata.next_row_id = _next_row_id;
     }
+    metadata.snapshot_log.emplace_back(*_latest->snapshot_id,
+                                       _latest->timestamp_ms);
     metadata.snapshots.emplace(*_latest->snapshot_id, std::move(*_latest));
   }
 

@@ -327,18 +327,16 @@ QUERY PLAN
 CREATE_INDEX
 
 
-statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX donsimon_idx ON biksalen_memes USING inverted(b test_english, c test_english);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX donsimon_idx ON biksalen_memes USING inverted(b test_english, c test_english);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
-# EXPLAIN ANALYZE must actually create the index
+# EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF) must actually create the index
 query
 SELECT a, b FROM donsimon_idx WHERE b @@ ts_phrase('every game') ORDER BY a;
 ----

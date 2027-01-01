@@ -30,6 +30,7 @@
 #include "server/parser/expression/star.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/column_qualifier.hpp"
+#include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -170,19 +171,14 @@ static void AddUnnestExpression(Binder& binder, BoundUnnestMap& unnests,
                                 std::unique_ptr<BoundUnnestExpression> result,
                                 TableIndex& unnest_table_index,
                                 ProjectionIndex& unnest_column_index) {
-  auto entry = unnests.find(current_level);
-  if (entry == unnests.end()) {
-    BoundUnnestNode unnest_node;
+  const auto [entry, is_new] = unnests.try_emplace(current_level);
+  auto& unnest_node = entry->second;
+  if (is_new) {
     unnest_node.index = binder.GenerateTableIndex();
-    unnest_table_index = unnest_node.index;
-    unnest_column_index =
-      ColumnBinding::PushExpression(unnest_node.expressions, std::move(result));
-    unnests.emplace(current_level, std::move(unnest_node));
-  } else {
-    unnest_table_index = entry->second.index;
-    unnest_column_index = ColumnBinding::PushExpression(
-      entry->second.expressions, std::move(result));
   }
+  unnest_table_index = unnest_node.index;
+  unnest_column_index =
+    ColumnBinding::PushExpression(unnest_node.expressions, std::move(result));
 }
 
 enum class StructUnnestHandling : uint8_t {
@@ -563,6 +559,9 @@ BindResult SelectBinder::BindSet(FunctionExpression& call, idx_t depth) {
       depth == 0 && bound != unnests.end()) {
     for (const auto& known : bound->second.calls) {
       if (!(is_item && known.is_volatile) && known.written->Equals(call)) {
+        if (auto recorder = binder.GetRecorder()) {
+          recorder->SameAs(call, *known.written);
+        }
         auto result = known.value->Copy();
         if (!call.GetAlias().empty()) {
           result->SetAlias(call.GetAlias());

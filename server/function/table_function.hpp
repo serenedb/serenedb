@@ -33,6 +33,7 @@
 #include "iresearch/parallel/operator_result_type.hpp"
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/projection_index.hpp"
+#include "iresearch/types/table_index.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/catalog/object.hpp"
 #include "server/catalog/scope.hpp"
@@ -310,6 +311,7 @@ using table_function_get_virtual_columns_t = virtual_column_map_t (*)(
   ClientContext& context, optional_ptr<FunctionData> bind_data);
 using table_function_get_row_id_columns = std::vector<column_t> (*)(
   ClientContext& context, optional_ptr<FunctionData> bind_data);
+//! Without order_options the scan goes back to no order
 using table_function_set_scan_order = void (*)(
   ClientContext& context, std::unique_ptr<RowGroupOrderOptions> order_options,
   optional_ptr<FunctionData> bind_data);

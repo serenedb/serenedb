@@ -1,0 +1,49 @@
+control substitution on
+
+statement ok
+COPY (VALUES ('missed'), ('report toxic'), ('missed'))
+TO '${__TEST_DIR__}/mute.txt' (FORMAT CSV, HEADER false);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY calm_chat AS
+    split_text(case := 'lower') |
+    remove_stopwords(stopwords := ['6767'], stopwords_path := '${__TEST_DIR__}/mute.txt', hex := true)
+    WITH (frequency, position);
+
+query
+SELECT ts_lexize('calm_chat', 'GG report Pudge missed hook toxic') AS squad,
+       remove_stopwords(split_text('GG report Pudge missed hook toxic', case := 'lower'),
+                        stopwords_path := '${__TEST_DIR__}/mute.txt') AS file_only;
+----
+squad	file_only
+{pudge,hook,toxic}	{gg,pudge,hook,toxic}
+
+statement ok
+CREATE TABLE team_chat(id INTEGER PRIMARY KEY, message TEXT);
+
+statement count 3
+INSERT INTO team_chat VALUES
+    (1, 'GG report Pudge missed hook'),
+    (2, 'report Chinchopa'),
+    (3, 'Pord weather');
+
+statement ok
+CREATE INDEX all_chat ON team_chat USING inverted (message calm_chat) INCLUDE(id);
+
+query
+SELECT id FROM all_chat WHERE message @@ ts_any(['report', 'gg', 'hook']) ORDER BY id;
+----
+id
+1
+
+statement error
+SELECT filter_tokens(['Pudge', 'GG'], lambda who, pos: pos > 0) AS kept;
+----
+db error: ERROR: the lambda of a token filter takes exactly one parameter
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_chat AS
+    split_text() | remove_stopwords(stopwords := ['gg'], hex := true);
+----
+db error: ERROR: invalid hex stopword

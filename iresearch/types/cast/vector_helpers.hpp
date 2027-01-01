@@ -22,6 +22,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -358,7 +359,6 @@ struct VectorCastHelpers {
       });
   }
 
-  template<bool STRUCT_KEY>
   static idx_t CalculateEscapedStringLength(const string_t& string,
                                             bool& needs_quotes) {
     auto base_length = string.GetSize();
@@ -371,9 +371,7 @@ struct VectorCastHelpers {
       return 2;
     }
 
-    if constexpr (STRUCT_KEY) {
-      needs_quotes = true;
-    } else if (absl::ascii_isspace(string_data[0])) {
+    if (absl::ascii_isspace(string_data[0])) {
       needs_quotes = true;
     } else if (base_length >= 2 &&
                absl::ascii_isspace(string_data[base_length - 1])) {
@@ -420,7 +418,6 @@ struct VectorCastHelpers {
   static NestedChildText BindChildText(BindCastInput& input,
                                        const LogicalType& type);
 
-  template<bool STRUCT_KEY>
   static idx_t WriteEscapedString(void* dest, const string_t& string,
                                   bool needs_quotes) {
     auto base_length = string.GetSize();
@@ -435,12 +432,22 @@ struct VectorCastHelpers {
       memcpy(destination, string.GetData(), base_length);
       return base_length;
     }
+    return WriteQuotedText(destination, string.AsView());
+  }
 
-    *destination = '\'';
-    char* end = WritePrefixed(destination + 1, string.AsView(),
-                              MatchAny('\'', '\\'), '\\');
+  static idx_t WriteQuotedText(char* out, std::string_view text) {
+    *out = '\'';
+    char* end = WritePrefixed(out + 1, text, MatchAny('\'', '\\'), '\\');
     *end++ = '\'';
-    return NumericCast<idx_t>(end - destination);
+    return NumericCast<idx_t>(end - out);
+  }
+
+  static std::string QuotedText(std::string_view text) {
+    std::string quoted;
+    quoted.resize_and_overwrite(QuotedLength(text), [&](char* out, size_t) {
+      return WriteQuotedText(out, text);
+    });
+    return quoted;
   }
 
   static idx_t WriteString(void* dest, const string_t& string,
@@ -452,47 +459,53 @@ struct VectorCastHelpers {
   }
 };
 
-struct VectorStringToList {
-  static bool SplitStringList(const string_t& input, idx_t& child_end,
-                              Vector& child, const CastParameters& parameters);
-  static bool SplitStringList(const string_t& input, char array_delimiter,
-                              idx_t& child_end, Vector& child,
-                              const CastParameters& parameters);
-  static bool StringToNestedTypeCastLoop(
-    const Vector& source, const string_t* source_data,
-    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
-    idx_t count, CastParameters& parameters, const SelectionVector* sel);
+class NestedTextParts {
+ public:
+  explicit NestedTextParts(Vector& vector) : _vector(vector) { Update(); }
+
+  void Reserve(idx_t capacity) {
+    if (capacity > _capacity) [[unlikely]] {
+      _vector.Reserve(capacity);
+      Update();
+    }
+  }
+
+  bool Set(idx_t idx, std::string_view text);
+  void SetNull(idx_t idx) { _validity->SetInvalid(idx); }
+  void SetValid(idx_t idx) { _validity->SetValid(idx); }
+
+ private:
+  void Update() {
+    _data = FlatVector::GetDataMutable<string_t>(_vector);
+    _validity = &FlatVector::ValidityMutable(_vector);
+    _capacity = _vector.Buffer().Capacity();
+  }
+
+  Vector& _vector;
+  string_t* _data;
+  ValidityMask* _validity;
+  idx_t _capacity;
 };
 
-struct VectorStringToArray {
-  static bool SplitStringArray(const string_t& input, idx_t child_begin,
-                               idx_t array_size, idx_t& elements, Vector& child,
-                               const CastParameters& parameters);
-  static bool StringToNestedTypeCastLoop(
-    const Vector& source, const string_t* source_data,
-    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
-    idx_t count, CastParameters& parameters, const SelectionVector* sel);
+struct StructFieldNames {
+  optional_idx Find(const string_t& key);
+
+  string_map_t<idx_t> exact;
+  case_insensitive_map_t<idx_t> in_any_case;
 };
 
-struct VectorStringToStruct {
-  static bool SplitStruct(
-    const string_t& input, std::span<Vector> varchar_vectors, idx_t& row_idx,
-    string_map_t<idx_t>& child_names, Vector& key_strings,
-    std::span<const std::reference_wrapper<ValidityMask>> child_masks);
-  static bool StringToNestedTypeCastLoop(
-    const Vector& source, const string_t* source_data,
-    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
-    idx_t count, CastParameters& parameters, const SelectionVector* sel);
-};
+bool SplitListText(const string_t& input, char delimiter, idx_t& end,
+                   NestedTextParts& parts, const CastParameters& parameters);
+bool SplitArrayText(const string_t& input, idx_t begin, idx_t array_size,
+                    idx_t& elements, NestedTextParts& parts,
+                    const CastParameters& parameters);
+bool SplitMapText(const string_t& input, idx_t& end, NestedTextParts& keys,
+                  NestedTextParts& values, const CastParameters& parameters);
+bool SplitStructText(const string_t& input, idx_t row,
+                     StructFieldNames& child_names, Vector& key_strings,
+                     std::span<NestedTextParts> children);
 
-struct VectorStringToMap {
-  static bool SplitStringMap(const string_t& input, idx_t& child_end,
-                             Vector& varchar_key, Vector& varchar_val,
-                             const CastParameters& parameters);
-  static bool StringToNestedTypeCastLoop(
-    const Vector& source, const string_t* source_data,
-    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
-    idx_t count, CastParameters& parameters, const SelectionVector* sel);
-};
+std::string MalformedNestedText(const string_t& text,
+                                const LogicalType& target);
 
 }  // namespace duckdb

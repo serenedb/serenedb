@@ -12,6 +12,7 @@
 #include "server/optimizer/common_subplan.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 
 #include <ranges>
@@ -182,17 +183,14 @@ class PlanSignatureTableIndexMap {
       for (const auto& child_op : op.children) {
         for (const auto& child_cb : GetExpandedColumnBindings(*child_op)) {
           const auto& original = child_cb.table_index;
-          auto it = to_canonical_table_index.find(original);
-          if (it != to_canonical_table_index.end()) {
+          const TableIndex canonical(CANONICAL_TABLE_INDEX_OFFSET +
+                                     to_canonical_table_index.size());
+          if (!to_canonical_table_index.try_emplace(original, canonical)
+                 .second) {
             continue;  // We've seen this table index before
           }
-          TableIndex canonical(CANONICAL_TABLE_INDEX_OFFSET +
-                               to_canonical_table_index.size());
-          D_ASSERT(to_canonical_table_index.find(original) ==
-                   to_canonical_table_index.end());
           D_ASSERT(restore_original_table_index.find(canonical) ==
                    restore_original_table_index.end());
-          to_canonical_table_index.emplace(original, canonical);
           restore_original_table_index.emplace(canonical, original);
         }
       }
@@ -644,10 +642,9 @@ class PlanSignature {
     : stream(stream_p),
       offset(offset_p),
       length(length_p),
-      signature_hash(CombineChildHashes(
-        Hash(stream_p.GetData() + offset, length), child_signatures_p)),
       child_signatures(std::move(child_signatures_p)),
-      operator_count(operator_count_p) {}
+      operator_count(operator_count_p),
+      hash(absl::HashOf(GetSignature(), child_signatures)) {}
 
  public:
   static arena_ptr<PlanSignature> Create(
@@ -691,39 +688,17 @@ class PlanSignature {
 
   idx_t OperatorCount() const { return operator_count; }
 
-  hash_t HashSignature() const { return signature_hash; }
-
-  bool Equals(const PlanSignature& other) const {
-    if (this == &other) {
-      return true;
-    }
-    if (this->signature_hash != other.signature_hash ||
-        this->GetSignature() != other.GetSignature()) {
-      return false;
-    }
-    if (this->child_signatures.size() != other.child_signatures.size()) {
-      return false;
-    }
-    for (idx_t child_idx = 0; child_idx < this->child_signatures.size();
-         ++child_idx) {
-      if (!this->child_signatures[child_idx].get().Equals(
-            other.child_signatures[child_idx].get())) {
-        return false;
-      }
-    }
-    return true;
+  friend bool operator==(const PlanSignature& lhs, const PlanSignature& rhs) {
+    return &lhs == &rhs ||
+           (lhs.hash == rhs.hash && lhs.GetSignature() == rhs.GetSignature() &&
+            lhs.child_signatures == rhs.child_signatures);
+  }
+  template<typename H>
+  friend H AbslHashValue(H state, const PlanSignature& signature) {
+    return H::combine(std::move(state), signature.hash);
   }
 
  private:
-  static hash_t CombineChildHashes(
-    hash_t hash, const std::vector<std::reference_wrapper<PlanSignature>>&
-                   child_signatures) {
-    for (auto& child : child_signatures) {
-      hash += duckdb::Hash<hash_t>(child.get().HashSignature());
-    }
-    return hash;
-  }
-
   std::string_view GetSignature() const {
     return {const_char_ptr_cast(stream.GetData() + offset), length};
   }
@@ -781,7 +756,6 @@ class PlanSignature {
         // - case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
         // - case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
         // - case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
-        // - case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR
         return false;
     }
   }
@@ -791,22 +765,10 @@ class PlanSignature {
   const idx_t offset;
   const idx_t length;
 
-  const hash_t signature_hash;
-
   const std::vector<std::reference_wrapper<PlanSignature>> child_signatures;
   const idx_t operator_count;
-};
 
-struct PlanSignatureHash {
-  std::size_t operator()(const PlanSignature& k) const {
-    return k.HashSignature();
-  }
-};
-
-struct PlanSignatureEquality {
-  bool operator()(const PlanSignature& a, const PlanSignature& b) const {
-    return a.Equals(b);
-  }
+  const hash_t hash;
 };
 
 using occurrence_map_t = arena_unordered_map<TableIndex, TableIndex>;
@@ -819,15 +781,11 @@ struct Subplan {
 
 struct SubplanInfo {
   SubplanInfo(ArenaAllocator& allocator, std::unique_ptr<LogicalOperator>& op,
-              arena_vector<idx_t>&& canonical_table_indices_p,
-              arena_vector<ColumnBinding>&& canonical_bindings,
               idx_t discovery_order_p)
-    : canonical_table_indices(std::move(canonical_table_indices_p)),
+    : canonical_table_indices(allocator),
       subplans(allocator),
       lowest_common_ancestor(op),
-      discovery_order(discovery_order_p) {
-    subplans.push_back({op, std::move(canonical_bindings), nullptr});
-  }
+      discovery_order(discovery_order_p) {}
   arena_vector<idx_t> canonical_table_indices;
   arena_vector<Subplan> subplans;
   std::reference_wrapper<std::unique_ptr<LogicalOperator>>
@@ -837,8 +795,7 @@ struct SubplanInfo {
 
 using subplan_map_t =
   irs::containers::FlatHashMap<std::reference_wrapper<PlanSignature>,
-                               SubplanInfo, PlanSignatureHash,
-                               PlanSignatureEquality>;
+                               SubplanInfo>;
 
 //===--------------------------------------------------------------------===//
 // CommonSubplanFinder
@@ -921,28 +878,21 @@ class CommonSubplanFinder {
         // Add to subplans (if we got actually got a signature)
         if (signature) {
           const auto current_op_table_index = current.op->GetTableIndex();
-          auto it = subplans.find(*signature);
-          if (it == subplans.end()) {
+          const auto [entry, is_new] = subplans.try_emplace(
+            *signature, state.allocator, current.op, subplans.size());
+          auto& info = entry->second;
+          if (is_new) {
             // New subplan, map table indices
-            arena_vector<idx_t> canonical_table_indices(state.allocator);
             for (auto& table_index : current_op_table_index) {
               const auto next_canonical_table_index =
                 to_canonical_table_index.size();
-              canonical_table_indices.push_back(next_canonical_table_index);
-              D_ASSERT(to_canonical_table_index.find(table_index) ==
-                       to_canonical_table_index.end());
+              info.canonical_table_indices.push_back(
+                next_canonical_table_index);
+              D_ASSERT(!to_canonical_table_index.contains(table_index));
               to_canonical_table_index.emplace(table_index,
                                                next_canonical_table_index);
             }
-
-            // Add new subplan
-            SubplanInfo subplan_info(
-              state.allocator, current.op, std::move(canonical_table_indices),
-              GetCanonicalBindings(current.op->GetColumnBindings(), nullptr),
-              subplans.size());
-            subplans.emplace(*signature, std::move(subplan_info));
           } else {
-            auto& info = it->second;
             // Matches existing subplan, map already existing table indices
             D_ASSERT(current_op_table_index.size() ==
                      info.canonical_table_indices.size());
@@ -950,15 +900,13 @@ class CommonSubplanFinder {
               to_canonical_table_index.emplace(current_op_table_index[i],
                                                info.canonical_table_indices[i]);
             }
-
-            // Add subplan to existing
-            info.subplans.push_back(
-              {current.op,
-               GetCanonicalBindings(current.op->GetColumnBindings(), nullptr),
-               nullptr});
             info.lowest_common_ancestor =
               LowestCommonAncestor(stack, info.lowest_common_ancestor);
           }
+          info.subplans.push_back(
+            {current.op,
+             GetCanonicalBindings(current.op->GetColumnBindings(), nullptr),
+             nullptr});
         }
       }
 
@@ -1057,12 +1005,9 @@ class CommonSubplanFinder {
         old_bindings[subplan_idx] = subplan.op.get()->GetColumnBindings();
         old_types[subplan_idx] = subplan.op.get()->types;
         for (auto& cb : subplan.canonical_bindings) {
-          if (required_canonical_binding_set.find(cb) !=
-              required_canonical_binding_set.end()) {
-            continue;
+          if (required_canonical_binding_set.insert(cb).second) {
+            required_canonical_bindings.push_back(cb);
           }
-          required_canonical_binding_set.insert(cb);
-          required_canonical_bindings.push_back(cb);
         }
       }
 
@@ -1378,14 +1323,11 @@ class CommonSubplanFinder {
       const auto expanded_bindings =
         GetCanonicalBindings(GetExpandedColumnBindings(*subplan.op.get()),
                              subplan.occurrences.get());
-      bool contains_required_bindings = true;
-      for (auto& cb : required_bindings) {
-        if (!absl::c_linear_search(expanded_bindings, cb)) {
-          contains_required_bindings = false;
-          break;
-        }
-      }
-      if (!contains_required_bindings) {
+      const column_binding_set_t exposed(expanded_bindings.begin(),
+                                         expanded_bindings.end());
+      if (!absl::c_all_of(required_bindings, [&](const ColumnBinding& binding) {
+            return exposed.contains(binding);
+          })) {
         continue;
       }
       if (!primary_subplan_idx.IsValid() ||

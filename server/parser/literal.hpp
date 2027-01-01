@@ -15,7 +15,6 @@
 #include <memory>
 #include <vector>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/helper.hpp"
@@ -100,7 +99,13 @@ struct Literal {
   //! Renders the literal as SQL text that parses back to the same literal
   std::string ToString() const;
 
-  hash_t Hash() const;
+  template<typename H>
+  friend H AbslHashValue(H state, const Literal& literal) {
+    state = H::combine(std::move(state), literal.kind, literal.holds_magnitude);
+    return literal.holds_magnitude
+             ? H::combine(std::move(state), literal.negative, literal.magnitude)
+             : H::combine(std::move(state), literal.text);
+  }
   bool operator==(const Literal& other) const;
 
   void Serialize(Serializer& serializer) const;

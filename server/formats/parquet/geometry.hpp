@@ -108,6 +108,9 @@ struct GeoParquetColumnMetadata {
 
 class GeoParquetFileMetadata {
  public:
+  using GeometryColumns =
+    irs::containers::NodeHashMap<std::string, GeoParquetColumnMetadata>;
+
   explicit GeoParquetFileMetadata(GeoParquetVersion geo_parquet_version)
     : version(geo_parquet_version) {}
   void AddGeoParquetStats(const std::string& column_name,
@@ -121,10 +124,7 @@ class GeoParquetFileMetadata {
   // the required spatial extension is not available.
   static std::unique_ptr<GeoParquetFileMetadata> TryRead(
     const duckdb_parquet::FileMetaData& file_meta_data, ClientContext& context);
-  const irs::containers::NodeHashMap<std::string, GeoParquetColumnMetadata>&
-  GetColumnMeta() const {
-    return geometry_columns;
-  }
+  const GeometryColumns& GetColumnMeta() const { return geometry_columns; }
   optional_ptr<const GeoParquetColumnMetadata> GetColumnMeta(
     std::string_view column_name) const;
 
@@ -136,8 +136,7 @@ class GeoParquetFileMetadata {
 
  private:
   absl::Mutex write_lock;
-  irs::containers::NodeHashMap<std::string, GeoParquetColumnMetadata>
-    geometry_columns;
+  GeometryColumns geometry_columns;
   GeoParquetVersion version;
 };
 

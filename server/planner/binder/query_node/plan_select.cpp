@@ -176,22 +176,6 @@ std::vector<LateralReference> CollectReferences(const Expression& expr) {
   return references;
 }
 
-void RebindColumns(std::unique_ptr<Expression>& expr,
-                   const column_binding_map_t<ColumnBinding>& bindings) {
-  ExpressionIterator::VisitExpressionClassMutable(
-    expr, ExpressionClass::BOUND_COLUMN_REF,
-    [&](std::unique_ptr<Expression>& child) {
-      auto& column_ref = downCast<BoundColumnRefExpression>(*child);
-      if (column_ref.Depth() != 0) {
-        return;
-      }
-      auto entry = bindings.find(column_ref.Binding());
-      if (entry != bindings.end()) {
-        column_ref.BindingMutable() = entry->second;
-      }
-    });
-}
-
 }  // namespace
 
 std::unique_ptr<LogicalOperator> Binder::PlanLateralAliases(
@@ -237,16 +221,17 @@ std::unique_ptr<LogicalOperator> Binder::PlanLateralAliases(
     }
     for (auto& item_references : references) {
       for (auto& reference : item_references) {
-        if (next.find(reference.binding) != next.end()) {
-          continue;
-        }
-        auto input = current.find(reference.binding);
+        const auto input = current.find(reference.binding);
         if (reference.binding.table_index == lateral &&
             input == current.end()) {
           continue;
         }
-        next[reference.binding] =
-          ColumnBinding(index, ProjectionIndex(expressions.size()));
+        if (!next
+               .try_emplace(reference.binding, index,
+                            ProjectionIndex(expressions.size()))
+               .second) {
+          continue;
+        }
         expressions.push_back(std::make_unique<BoundColumnRefExpression>(
           reference.type,
           input == current.end() ? reference.binding : input->second));

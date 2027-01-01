@@ -16,16 +16,11 @@
 
 #include "iresearch/io/cache/read_ahead.hpp"
 #include "iresearch/io/files/concurrent_read.hpp"
+#include "iresearch/io/files/file_range.hpp"
 #include "server/formats/arrow/ipc/base_stream_reader.hpp"
 #include "server/formats/rows/input.hpp"
 
 namespace duckdb::ext_arrow {
-
-//! A half open byte range inside a record batch body
-struct BodyRange {
-  idx_t begin;
-  idx_t end;
-};
 
 //! IPC File
 class IPCFileStreamReader final : public IPCStreamReader {
@@ -193,8 +188,7 @@ class IPCFileStreamReader final : public IPCStreamReader {
   bool TryReadProjectedBody(data_ptr_t body, idx_t body_start, idx_t body_size);
   //! The merged body ranges the projection needs, false when the whole body is
   //! cheaper
-  bool ProjectedRanges(const_data_ptr_t base, idx_t body_size,
-                       std::vector<BodyRange>& merged);
+  bool ProjectedRanges(idx_t body_size, std::vector<FileRange>& ranges);
   //! Ranges closer than this are read together
   idx_t CoalesceGap() const;
   //! Verifies and decodes a footer window into the decoder

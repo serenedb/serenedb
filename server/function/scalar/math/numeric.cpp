@@ -12,6 +12,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <numbers>
 #include <numeric>
 #include <type_traits>
@@ -47,6 +48,8 @@ static std::unique_ptr<FunctionData> BindIEEEFloatingUnary(
   if (Settings::Get<IeeeFloatingPointOpsSetting>(input.GetClientContext())) {
     bound_function.SetFunctionCallback(
       ScalarFunction::UnaryFunction<double, double, IEEE_OP>);
+    // a NaN outside of the domain is greater than every value inside
+    bound_function.DropArgProperties();
   } else {
     bound_function.SetFunctionCallback(
       ScalarFunction::UnaryFunction<double, double, ERROR_OP>);
@@ -702,9 +705,15 @@ std::unique_ptr<FunctionData> BindDecimalRoundPrecision(
     }
   } else {
     if (round_value >= (int32_t)scale) {
-      // if round_value is bigger than or equal to scale we do nothing
       bound_function.SetFunctionCallback(ScalarFunction::NopFunction);
       target_scale = scale;
+      const auto digits = width - scale;
+      if (round_value <= Decimal::MAX_WIDTH_INT64 &&
+          digits + round_value <= Decimal::MAX_WIDTH_DECIMAL) {
+        target_scale = UnsafeNumericCast<uint8_t>(round_value);
+        result_width = UnsafeNumericCast<uint8_t>(digits + round_value);
+        argument_type = LogicalType::DECIMAL(result_width, target_scale);
+      }
     } else {
       target_scale = NumericCast<uint8_t>(round_value);
       irs::Resolve<DecimalTypes>(decimal_type.InternalType(), [&]<typename T> {
@@ -1068,8 +1077,45 @@ struct PositiveInputWrapper {
   }
 };
 
-using CbrtOperator =
-  MathOperator<[](double input) { return std::cbrt(input); }>;
+double RoughCubeRoot(double x) {
+  constexpr uint32_t kTwoThirdsOfTheBias = 715094000;
+  const auto high = static_cast<uint32_t>(std::bit_cast<uint64_t>(x) >> 32);
+  return std::bit_cast<double>(
+    static_cast<uint64_t>(high / 3 + kTwoThirdsOfTheBias) << 32);
+}
+
+double InverseCubeRootNearOne(double x) {
+  return 1.872832129662107 +
+         x * (-1.8726451049980797 +
+              x * (1.6031669229310235 +
+                   x * (-0.7463968388343367 + x * 0.14304288164928303)));
+}
+
+double CubeRootOfPositive(double x) {
+  const double inverse = 1 / x;
+  double y = RoughCubeRoot(x);
+  y *= InverseCubeRootNearOne(y * y * y * inverse);
+  const double square = y * y;
+  const double cube = square * y;
+  const double excess =
+    (cube - x) + std::fma(square, y, -cube) + std::fma(y, y, -square) * y;
+  const double error = excess * inverse;
+  return y + y * error * (error * (2.0 / 9) - 1.0 / 3);
+}
+
+double CubeRoot(double x) {
+  constexpr double kSmall = 0x1p-700;
+  constexpr double kLarge = 0x1p700;
+  const double size = std::fabs(x);
+  const double up = size < kSmall ? 0x1p300 : size > kLarge ? 0x1p-300 : 1;
+  const double down = size < kSmall ? 0x1p-100 : size > kLarge ? 0x1p100 : 1;
+  const double root = CubeRootOfPositive(size * up) * down;
+  return size > 0 && size <= std::numeric_limits<double>::max()
+           ? std::copysign(root, x)
+           : x;
+}
+
+using CbrtOperator = MathOperator<CubeRoot>;
 using LnOperator = MathOperator<[](double input) { return std::log(input); }>;
 using Log2Operator =
   MathOperator<[](double input) { return std::log2(input); }>;

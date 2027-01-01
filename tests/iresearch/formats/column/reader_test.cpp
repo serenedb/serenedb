@@ -19,7 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 #include <absl/strings/str_cat.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -3155,7 +3155,7 @@ TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
   constexpr uint64_t kRun = 256 * duckdb::PageResidency::kPageSize;
   constexpr irs::field_id kWide = 1;
   const auto value = [](uint64_t row) {
-    return static_cast<int64_t>(absl::HashOf(row));
+    return static_cast<int64_t>(absl::StableHash(row));
   };
   tests::IndexDir mem{TestEnv::MemoryRoot()};
   {
@@ -4634,7 +4634,9 @@ TEST_F(ColumnReaderTest, ListDictionariesKeepTheirValuesAcrossAppends) {
   }
 }
 
-TEST_F(ColumnReaderTest, EqualListsShareACodeInEveryElementVectorForm) {
+template<typename T, typename F>
+void ExpectEqualListsShareACode(const duckdb::LogicalType& element_type,
+                                F&& value_of) {
   constexpr duckdb::idx_t kLists = 8;
   constexpr duckdb::idx_t kShortest = 60;
   constexpr duckdb::idx_t kRows = 64;
@@ -4645,7 +4647,7 @@ TEST_F(ColumnReaderTest, EqualListsShareACodeInEveryElementVectorForm) {
     Selected,
     Nullable,
   };
-  const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::BIGINT);
+  const auto type = duckdb::LogicalType::LIST(element_type);
   irs::ListIngest ingest{type, /*borrow=*/false};
   const auto add = [&](Form form) {
     const bool reversed = form == Form::Selected;
@@ -4655,7 +4657,7 @@ TEST_F(ColumnReaderTest, EqualListsShareACodeInEveryElementVectorForm) {
     auto* entries =
       duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(lists);
     auto& child = duckdb::ListVector::GetChildMutable(lists);
-    auto* values = duckdb::FlatVector::GetDataMutable<int64_t>(child);
+    auto* values = duckdb::FlatVector::GetDataMutable<T>(child);
     duckdb::idx_t element = 0;
     for (duckdb::idx_t row = 0; row < kRows; ++row) {
       const auto list = row % kLists;
@@ -4663,13 +4665,13 @@ TEST_F(ColumnReaderTest, EqualListsShareACodeInEveryElementVectorForm) {
       entries[row] = duckdb::list_entry_t{element, length};
       for (duckdb::idx_t j = 0; j < length; ++j, ++element) {
         values[reversed ? kElements - 1 - element : element] =
-          static_cast<int64_t>(list * 1000 + j);
+          value_of(child, list, j);
       }
     }
     ASSERT_EQ(element, kElements);
     if (form == Form::Nullable) {
       entries[kRows] = duckdb::list_entry_t{kElements, 1};
-      values[kElements] = 0;
+      values[kElements] = T{};
       auto& validity = duckdb::FlatVector::ValidityMutable(child);
       validity.Reset(kElements + 1);
       validity.SetInvalid(kElements);
@@ -4698,6 +4700,125 @@ TEST_F(ColumnReaderTest, EqualListsShareACodeInEveryElementVectorForm) {
   EXPECT_EQ(parts.codes.back(), kLists);
   EXPECT_EQ(parts.elem_count,
             kLists * kShortest + kLists * (kLists - 1) / 2 + 1);
+}
+
+TEST_F(ColumnReaderTest, EqualListsShareACodeInEveryElementVectorForm) {
+  ExpectEqualListsShareACode<int64_t>(
+    duckdb::LogicalType::BIGINT,
+    [](duckdb::Vector&, uint64_t list, uint64_t element) {
+      return static_cast<int64_t>(list * 1000 + element);
+    });
+}
+
+TEST_F(ColumnReaderTest, EqualTextListsShareACodeInEveryElementVectorForm) {
+  ExpectEqualListsShareACode<duckdb::string_t>(
+    duckdb::LogicalType::VARCHAR,
+    [](duckdb::Vector& texts, uint64_t list, uint64_t element) {
+      const std::string text =
+        absl::StrCat(element % 2 == 0 ? "" : "a text kept outside of its row ",
+                     list, "-", element);
+      return duckdb::StringVector::AddString(texts, text);
+    });
+}
+
+TEST_F(ColumnReaderTest, ListsAddedTogetherGetTheCodesOfListsAddedOneByOne) {
+  constexpr duckdb::idx_t kRows = STANDARD_VECTOR_SIZE;
+  constexpr std::array<duckdb::idx_t, 6> kLengths{
+    0, 1, 1, 2, 7, STANDARD_VECTOR_SIZE + 1};
+  constexpr size_t kLongList = kLengths.size() - 1;
+  constexpr size_t kNullList = kLengths.size();
+  constexpr std::array<size_t, 7> kRuns{1, 2, 3, 100, 511, 512, 513};
+  const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::BIGINT);
+  const auto first_of = [](size_t list) {
+    return static_cast<int64_t>(list * 10'000);
+  };
+
+  duckdb::Vector lists{type, 2 * kLengths.size() + 1};
+  auto* entries =
+    duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(lists);
+  duckdb::idx_t elements = 0;
+  for (size_t i = 0; i < 2 * kLengths.size(); ++i) {
+    const auto list = i % kLengths.size();
+    const auto length = kLengths[list];
+    duckdb::ListVector::Reserve(lists, elements + length);
+    auto* values = duckdb::FlatVector::GetDataMutable<int64_t>(
+      duckdb::ListVector::GetChildMutable(lists));
+    std::iota(values + elements, values + elements + length, first_of(list));
+    entries[i] = duckdb::list_entry_t{elements, length};
+    elements += length;
+    duckdb::ListVector::SetListSize(lists, elements);
+  }
+  duckdb::FlatVector::SetNull(lists, 2 * kLengths.size(), true);
+  duckdb::FlatVector::SetSize(lists, 2 * kLengths.size() + 1);
+
+  for (uint32_t seed = 0; seed < 40; ++seed) {
+    const bool flat = seed % 2 == 0;
+    SCOPED_TRACE(seed);
+    std::mt19937_64 rng{seed};
+    const auto pick = [&](size_t n) { return static_cast<size_t>(rng() % n); };
+    irs::ListIngest together{type, /*borrow=*/false};
+    irs::ListIngest one_by_one{type, /*borrow=*/false};
+    std::vector<size_t> rows;
+    for (size_t round = 1; round <= 3; ++round) {
+      while (rows.size() < round * kRows) {
+        const auto kind = pick(3);
+        const auto list = pick(kLongList);
+        const auto run = std::min<size_t>(kRuns[pick(kRuns.size())],
+                                          round * kRows - rows.size());
+        for (size_t i = 0; i < run; ++i) {
+          rows.push_back(kind == 0   ? kNullList
+                         : kind == 1 ? list
+                                     : (list + i) % kLongList);
+        }
+      }
+      if (pick(2) == 0) {
+        rows[(round - 1) * kRows + pick(kRows)] = kLongList;
+      }
+      duckdb::SelectionVector sel{kRows};
+      for (duckdb::idx_t i = 0; i < kRows; ++i) {
+        const auto list = rows[(round - 1) * kRows + i];
+        sel.set_index(i, list == kNullList ? 2 * kLengths.size()
+                                           : list + i % 2 * kLengths.size());
+      }
+      duckdb::Vector selected{type};
+      selected.Slice(lists, sel, kRows);
+      if (flat) {
+        selected.Flatten();
+      }
+      together.Add(selected, 0, kRows);
+      for (duckdb::idx_t i = 0; i < kRows; ++i) {
+        one_by_one.Add(selected, i, 1);
+      }
+    }
+
+    const auto parts = together.Take();
+    const auto expected = one_by_one.Take();
+    EXPECT_EQ(parts.codes, expected.codes);
+    EXPECT_EQ(parts.ends, expected.ends);
+    EXPECT_EQ(parts.distinct, expected.distinct);
+    EXPECT_EQ(parts.next_code, expected.next_code);
+    EXPECT_EQ(parts.running, expected.running);
+
+    std::vector<int64_t> values;
+    for (const auto& chunk : parts.elems) {
+      for (duckdb::idx_t i = 0; i < chunk.count; ++i) {
+        values.push_back(chunk.data.GetValue(i).GetValue<int64_t>());
+      }
+    }
+    ASSERT_EQ(values.size(), parts.elem_count);
+    ASSERT_EQ(parts.codes.size(), rows.size());
+    for (size_t row = 0; row < rows.size(); ++row) {
+      if (rows[row] == kNullList) {
+        continue;
+      }
+      const auto code = parts.codes[row];
+      const auto begin = code == 0 ? 0 : parts.ends[code - 1];
+      ASSERT_EQ(parts.ends[code] - begin, kLengths[rows[row]]) << row;
+      if (parts.ends[code] != begin) {
+        ASSERT_EQ(values[begin], first_of(rows[row])) << row;
+      }
+    }
+  }
 }
 
 void OpenWithCorruptedFooter(const char* error, auto corrupt) {

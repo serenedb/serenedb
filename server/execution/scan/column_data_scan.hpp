@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/types/table_index.hpp"
 #include "iresearch/utils/memory/optionally_owned_ptr.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/operator.hpp"

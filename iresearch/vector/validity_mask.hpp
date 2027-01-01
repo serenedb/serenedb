@@ -11,12 +11,16 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <bit>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -220,6 +224,30 @@ struct TemplatedValidityMask {
       return true;
     }
     return RowIsValidUnsafe(row_idx);
+  }
+
+  template<typename FUNC>
+  IRS_FORCE_INLINE void ForEachValidRow(idx_t begin, idx_t end,
+                                        FUNC&& func) const {
+    D_ASSERT(begin % BITS_PER_VALUE == 0);
+    for (auto row = begin; row < end;) {
+      const auto entry = GetValidityEntry(row / BITS_PER_VALUE);
+      const auto start = row;
+      const auto next = std::min<idx_t>(start + BITS_PER_VALUE, end);
+      if (AllValid(entry)) {
+        for (; row < next; row++) {
+          func(row);
+        }
+      } else if (NoneValid(entry)) {
+        row = next;
+      } else {
+        for (; row < next; row++) {
+          if (RowIsValid(entry, row - start)) {
+            func(row);
+          }
+        }
+      }
+    }
   }
 
   //! Same as SetValid, but skips a null check on validity_mask
@@ -433,11 +461,14 @@ struct ValidityArray {
   bool CannotHaveNull() const { return !validity_mask; }
   bool CanHaveNull() const { return validity_mask; }
 
-  inline void Initialize(idx_t count, bool initial = true) {
+  std::span<bool> Allocate(idx_t count) {
     capacity = count;
-    validity_data = std::make_unique<bool[]>(count);
+    validity_data = std::make_unique_for_overwrite<bool[]>(count);
     validity_mask = validity_data.get();
-    memset(validity_mask, initial, sizeof(bool) * count);
+    return {validity_mask, count};
+  }
+  inline void Initialize(idx_t count, bool initial = true) {
+    absl::c_fill(Allocate(count), initial);
   }
   void InitializeEmpty(idx_t count) { capacity = count; }
 
@@ -497,28 +528,24 @@ struct ValidityArray {
       return;
     }
     mask.Initialize(count);
+    VisitWords(
+      0, count,
+      [bits = mask.GetData()](const idx_t word_idx, const validity_t word) {
+        bits[word_idx] = word;
+      });
+  }
 
-    const auto entire_entries = count / ValidityMask::BITS_PER_VALUE;
-    const auto ragged = count % ValidityMask::BITS_PER_VALUE;
-    auto bits = mask.GetData();
-    idx_t row_idx = 0;
-    for (idx_t i = 0; i < entire_entries; ++i) {
-      validity_t entry = 0;
-      for (idx_t j = 0; j < ValidityMask::BITS_PER_VALUE; ++j) {
-        if (RowIsValidUnsafe(row_idx++)) {
-          entry |= validity_t(1) << j;
-        }
+  template<typename OP>
+  void VisitWords(const idx_t begin, const idx_t end, OP&& operation) const {
+    static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+    D_ASSERT(begin % BITS == 0);
+    for (idx_t row = begin; row < end; row += BITS) {
+      const auto bits = std::min(BITS, end - row);
+      validity_t word = 0;
+      for (idx_t bit = 0; bit < bits; ++bit) {
+        word |= validity_t{validity_mask[row + bit]} << bit;
       }
-      *bits++ = entry;
-    }
-    if (ragged) {
-      validity_t entry = 0;
-      for (idx_t j = 0; j < ragged; ++j) {
-        if (RowIsValidUnsafe(row_idx++)) {
-          entry |= validity_t(1) << j;
-        }
-      }
-      *bits++ = entry;
+      operation(row / BITS, word);
     }
   }
 

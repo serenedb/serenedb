@@ -29,6 +29,19 @@
 
 namespace irs {
 
+bytes_view Unescape(bytes_view in, bstring& out) {
+  out.clear();
+  out.reserve(in.size());
+  bool escaped = false;
+  for (const auto c : in) {
+    escaped = c == WildcardMatch::kEscape && !escaped;
+    if (!escaped) {
+      out.push_back(c);
+    }
+  }
+  return out;
+}
+
 WildcardType ComputeWildcardType(bytes_view pattern, bool bytes) noexcept {
   if (pattern.empty()) {
     return WildcardType::Term;

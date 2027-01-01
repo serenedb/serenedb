@@ -39,7 +39,6 @@
 #include <vector>
 
 #include "iresearch/parallel/shared_steps.hpp"
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"

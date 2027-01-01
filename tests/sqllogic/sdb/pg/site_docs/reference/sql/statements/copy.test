@@ -460,6 +460,22 @@ COPY (SELECT 42 AS a, 'hello' AS b) TO '${__TEST_DIR__}/sql_statements_copy_inde
 statement ok
 COPY (SELECT 42 AS a, 'hello' AS b) TO '${__TEST_DIR__}/sql_statements_copy_index_example_031_1_query_json.json' (FORMAT json, ARRAY true);
 
+# DOCS_TEST: returning_001
+
+statement ok
+CREATE TABLE copied_orders (id INTEGER, shipped DATE);
+
+statement ok
+INSERT INTO copied_orders VALUES (1, '2024-11-02'), (2, '2024-12-30'), (3, '2025-02-11');
+
+# DOCS_TEST_RAW
+#| COPY (DELETE FROM copied_orders WHERE shipped < '2025-01-01' RETURNING *) TO 'shipped_2024.parquet';
+
+# DOCS_TEST_BODY
+
+statement count 2
+COPY (DELETE FROM copied_orders WHERE shipped < '2025-01-01' RETURNING *) TO '${__TEST_DIR__}/sql_statements_copy_returning_001_shipped_2024.parquet';
+
 # DOCS_TEST: example_032
 
 # DOCS_TEST_RAW

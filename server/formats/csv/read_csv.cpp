@@ -125,7 +125,7 @@ static std::unique_ptr<FunctionData> ReadCSVBind(
   ClientContext& context, TableFunctionBindInput& input,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   for (auto option : {"store_rejects", "rejects_table", "rejects_scan"}) {
-    if (input.named_parameters.contains(Identifier(option))) {
+    if (input.named_parameters.contains(option)) {
       input.table_function.stability.reset();
     }
   }

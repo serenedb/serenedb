@@ -50,6 +50,7 @@ struct CreateSecretInput {
   Identifier name;
   std::vector<std::string> scope;
   sdb::catalog::Options options;
+  bool creating = false;
 };
 
 enum class SecretDisplayType : uint8_t {
@@ -74,8 +75,8 @@ class KeyValueSecret final {
   std::string ToString(
     SecretDisplayType display = SecretDisplayType::REDACTED) const;
 
-  Value TryGetValue(const Identifier& key) const;
-  bool TryGetValue(const Identifier& key, Value& result) const;
+  Value TryGetValue(std::string_view key) const;
+  bool TryGetValue(std::string_view key, Value& result) const;
   bool TrySetValue(const Identifier& key, const CreateSecretInput& input);
   absl::Time Expiration() const;
   bool ClaimRenewal() const;
@@ -93,6 +94,7 @@ class KeyValueSecret final {
 
   identifier_tree_t<Value> secret_map;
   identifier_set_t redact_keys;
+  bool pending = false;
 
  private:
   struct ProxiedTokens {
@@ -118,14 +120,14 @@ class KeyValueSecretReader {
 
   const KeyValueSecret* Secret() const noexcept { return secret.get(); }
 
-  SettingLookupResult TryGetSecretKey(const Identifier& secret_key,
+  SettingLookupResult TryGetSecretKey(std::string_view secret_key,
                                       Value& result) const;
-  SettingLookupResult TryGetSecretKeyOrSetting(const Identifier& secret_key,
+  SettingLookupResult TryGetSecretKeyOrSetting(std::string_view secret_key,
                                                const Identifier& setting_name,
                                                Value& result) const;
 
   template<typename T>
-  SettingLookupResult TryGetSecretKey(const Identifier& secret_key,
+  SettingLookupResult TryGetSecretKey(std::string_view secret_key,
                                       T& value_out) const {
     Value result;
     auto found = TryGetSecretKey(secret_key, result);

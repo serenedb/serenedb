@@ -425,6 +425,23 @@ struct ICUStrptime : public ICUDateFunc {
     return timestamp_tz_t(us);
   }
 
+  static std::optional<timestamp_tz_ns_t> VarcharToTimestampTZNS(
+    CalendarCacheState& cache, string_t input, CastParameters& parameters) {
+    int32_t nanos = 0;
+    const auto us = VarcharToTimestampTZUS(cache, input, parameters, &nanos);
+    if (!us) {
+      return std::nullopt;
+    }
+    timestamp_ns_t result;
+    if (!Timestamp::TryFromTimestampNanos(timestamp_t(us->value), nanos,
+                                          result)) {
+      HandleCastError::AssignError(Timestamp::RangeError(input.AsView()),
+                                   parameters, ERRCODE_DATETIME_FIELD_OVERFLOW);
+      return std::nullopt;
+    }
+    return timestamp_tz_ns_t(result);
+  }
+
   static bool VarcharToTimestampTZ(Vector& source, Vector& result, idx_t count,
                                    CastParameters& parameters) {
     auto& cache = downCast<CalendarCacheState>(*parameters.local_state);
@@ -445,26 +462,10 @@ struct ICUStrptime : public ICUDateFunc {
 
     bool all_converted = true;
     UnaryExecutor::Execute<string_t, timestamp_tz_ns_t>(
-      source, result, count,
-      [&](string_t input) -> std::optional<timestamp_tz_ns_t> {
-        int32_t nanos = 0;
-        auto ts_us = VarcharToTimestampTZUS(cache, input, parameters, &nanos);
-        if (!ts_us) {
-          all_converted = false;
-          return std::nullopt;
-        }
-
-        timestamp_t us(ts_us->value);
-        timestamp_ns_t result;
-        if (!Timestamp::TryFromTimestampNanos(us, nanos, result)) {
-          HandleCastError::AssignError(Timestamp::RangeError(input.AsView()),
-                                       parameters,
-                                       ERRCODE_DATETIME_FIELD_OVERFLOW);
-          all_converted = false;
-          return std::nullopt;
-        }
-
-        return timestamp_tz_ns_t(result);
+      source, result, count, [&](string_t input) {
+        auto converted = VarcharToTimestampTZNS(cache, input, parameters);
+        all_converted = all_converted && converted;
+        return converted;
       });
     return all_converted;
   }
@@ -560,6 +561,49 @@ struct ICUStrptime : public ICUDateFunc {
 };
 
 bind_scalar_function_t ICUStrptime::bind_strptime = nullptr;  // NOLINT
+
+TimestampTzReader::TimestampTzReader(ClientContext& context)
+  : TimestampTzReader(ICUDateFunc::BindData(context)) {}
+
+namespace {
+
+template<typename T, typename Read>
+bool TryReadText(ICUDateFunc::CalendarCacheState& calendars, string_t text,
+                 const StrpTimeFormat& format, bool gregorian,
+                 CastParameters& parameters, T& result, Read&& read) {
+  std::optional<T> value;
+  if (!format.Empty()) {
+    value =
+      ICUStrptime::TryParseOne<T>(calendars, text, {&format, 1}, gregorian);
+  }
+  if (!value) {
+    value = read(calendars, text, parameters);
+  }
+  if (value) {
+    result = *value;
+  }
+  return value.has_value();
+}
+
+}  // namespace
+
+bool TimestampTzReader::TryRead(string_t text, const StrpTimeFormat& format,
+                                timestamp_tz_t& result) {
+  return TryReadText(
+    _calendars, text, format, _gregorian, _parameters, result,
+    [](auto& calendars, string_t input, CastParameters& parameters) {
+      return ICUStrptime::VarcharToTimestampTZUS(calendars, input, parameters);
+    });
+}
+
+bool TimestampTzReader::TryRead(string_t text, const StrpTimeFormat& format,
+                                timestamp_tz_ns_t& result) {
+  return TryReadText(
+    _calendars, text, format, _gregorian, _parameters, result,
+    [](auto& calendars, string_t input, CastParameters& parameters) {
+      return ICUStrptime::VarcharToTimestampTZNS(calendars, input, parameters);
+    });
+}
 
 struct ICUStrftime : public ICUDateFunc {
   static void ParseFormatSpecifier(const string_t& format_str,

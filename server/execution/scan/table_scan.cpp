@@ -450,21 +450,24 @@ std::string PhysicalTableScan::GetFilterInfo(
 
 template<typename MAP>
 void PhysicalTableScan::AddScanParams(MAP& result) const {
-  if (function.projection_pushdown && !result.contains("Projections")) {
-    std::string projections;
-    idx_t projected_column_count =
-      function.filter_prune ? projection_ids.size() : column_ids.size();
-    for (idx_t i = 0; i < projected_column_count; i++) {
-      auto base_index = function.filter_prune ? projection_ids[i] : i;
-      auto& column_index = column_ids[base_index];
-      auto column_id = column_index.GetPrimaryIndex();
-      if (column_id >= names.size()) {
-        continue;
+  if (function.projection_pushdown) {
+    const auto [entry, is_new] = result.try_emplace("Projections");
+    if (is_new) {
+      std::string projections;
+      idx_t projected_column_count =
+        function.filter_prune ? projection_ids.size() : column_ids.size();
+      for (idx_t i = 0; i < projected_column_count; i++) {
+        auto base_index = function.filter_prune ? projection_ids[i] : i;
+        auto& column_index = column_ids[base_index];
+        auto column_id = column_index.GetPrimaryIndex();
+        if (column_id >= names.size()) {
+          continue;
+        }
+        AddProjectionNames(column_index, names[column_id],
+                           returned_types[column_id], projections);
       }
-      AddProjectionNames(column_index, names[column_id],
-                         returned_types[column_id], projections);
+      entry->second = std::move(projections);
     }
-    result["Projections"] = std::move(projections);
   }
   std::string column_filter;
   std::string dynamic_column_filter;

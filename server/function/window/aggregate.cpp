@@ -11,6 +11,9 @@
 
 #include "server/function/window/aggregate.hpp"
 
+#include <optional>
+#include <span>
+
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -21,12 +24,15 @@
 #include "server/function/window/aggregator/count.hpp"
 #include "server/function/window/aggregator/custom.hpp"
 #include "server/function/window/aggregator/distinct.hpp"
+#include "server/function/window/aggregator/distinct_count.hpp"
 #include "server/function/window/aggregator/naive.hpp"
 #include "server/function/window/aggregator/segment_tree.hpp"
 #include "server/function/window/aggregator/sliding.hpp"
+#include "server/function/window/counted_rows.hpp"
+#include "server/function/window/equal_rows.hpp"
 #include "server/function/window/shared_expressions.hpp"
 #include "server/planner/expression/reference.hpp"
-#include "server/planner/expression/window.hpp"
+#include "server/planner/expression/window_bounds.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
@@ -44,6 +50,9 @@ class WindowAggregateExecutorGlobalState : public WindowExecutorGlobalState {
 
   // aggregate global state
   std::unique_ptr<GlobalSinkState> gsink;
+
+  std::optional<WindowEqualRows> equal_rows;
+  std::span<bool> first_rows;
 
   // the filter reference expression.
   const Expression* filter_ref;
@@ -76,6 +85,27 @@ static BoundWindowExpression& SimplifyWindowedAggregate(
   return wexpr;
 }
 
+static std::unique_ptr<BoundWindowExpression> WithoutDistinct(
+  const BoundWindowExpression& wexpr, const WindowAggregationMode mode,
+  ClientContext& client) {
+  const auto& arg_orders = wexpr.ArgOrders();
+  if (!wexpr.AggregateFunction() || !wexpr.Distinct() ||
+      !wexpr.AggregateFunction()->CanAggregate() ||
+      !wexpr.FramesStartWithPartitions() ||
+      !Settings::Get<EnableOptimizerSetting>(client) ||
+      mode == WindowAggregationMode::SEPARATE ||
+      (!wexpr.ArgumentsDecide(arg_orders) &&
+       BoundWindowExpression::GetSharedOrders(wexpr.OrderBy(), arg_orders) !=
+         arg_orders.size())) {
+    return nullptr;
+  }
+  auto result = downCast<BoundWindowExpression>(wexpr.Copy());
+  result->DistinctMutable() = false;
+  result->FilterMutable().reset();
+  SimplifyWindowedAggregate(*result, client);
+  return result;
+}
+
 WindowAggregateExecutor::WindowAggregateExecutor(
   BoundWindowExpression& wexpr, ClientContext& client,
   WindowSharedExpressions& shared)
@@ -84,37 +114,42 @@ WindowAggregateExecutor::WindowAggregateExecutor(
            ? WindowAggregationMode::SEPARATE
          : SDB_FAILURE_ARMED("window_mode_combine")
            ? WindowAggregationMode::COMBINE
-           : WindowAggregationMode::WINDOW) {
+           : WindowAggregationMode::WINDOW),
+    without_distinct(WithoutDistinct(wexpr, mode, client)) {
+  auto& framed = without_distinct ? *without_distinct : wexpr;
   // Force naive for SEPARATE mode or for (currently!) unsupported functionality
   if (!Settings::Get<EnableOptimizerSetting>(client) ||
       mode == WindowAggregationMode::SEPARATE) {
-    if (!WindowNaiveAggregator::CanAggregate(wexpr)) {
+    if (!WindowNaiveAggregator::CanAggregate(framed)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("Cannot use non-aggregate window function with "
                               "naive window executor!"));
     }
-    aggregator = std::make_unique<WindowNaiveAggregator>(*this, shared);
-  } else if (WindowCountAggregator::CanAggregate(wexpr, mode)) {
-    aggregator = std::make_unique<WindowCountAggregator>(wexpr, shared);
-  } else if (WindowDistinctAggregator::CanAggregate(wexpr)) {
+    aggregator = std::make_unique<WindowNaiveAggregator>(framed, shared);
+  } else if (WindowCountAggregator::CanAggregate(framed, mode)) {
+    aggregator = std::make_unique<WindowCountAggregator>(framed, shared);
+  } else if (WindowDistinctCountAggregator::CanAggregate(framed)) {
+    aggregator =
+      std::make_unique<WindowDistinctCountAggregator>(framed, shared);
+  } else if (WindowDistinctAggregator::CanAggregate(framed)) {
     // build a merge sort tree
     // see https://dl.acm.org/doi/pdf/10.1145/3514221.3526184
+    aggregator = std::make_unique<WindowDistinctAggregator>(framed, shared);
+  } else if (!without_distinct &&
+             WindowConstantAggregator::CanAggregate(framed)) {
     aggregator =
-      std::make_unique<WindowDistinctAggregator>(wexpr, shared, client);
-  } else if (WindowConstantAggregator::CanAggregate(wexpr)) {
-    aggregator =
-      std::make_unique<WindowConstantAggregator>(wexpr, shared, client);
-  } else if (WindowCustomAggregator::CanAggregate(wexpr, mode)) {
-    aggregator = std::make_unique<WindowCustomAggregator>(wexpr, shared);
-  } else if (WindowSlidingAggregator::CanAggregate(wexpr, mode)) {
-    aggregator = std::make_unique<WindowSlidingAggregator>(wexpr, shared);
-  } else if (WindowSegmentTree::CanAggregate(wexpr)) {
+      std::make_unique<WindowConstantAggregator>(framed, shared, client);
+  } else if (WindowCustomAggregator::CanAggregate(framed, mode)) {
+    aggregator = std::make_unique<WindowCustomAggregator>(framed, shared);
+  } else if (WindowSlidingAggregator::CanAggregate(framed, mode)) {
+    aggregator = std::make_unique<WindowSlidingAggregator>(framed, shared);
+  } else if (WindowSegmentTree::CanAggregate(framed)) {
     // build a segment tree for frame-adhering aggregates
     // see http://www.vldb.org/pvldb/vol8/p1058-leis.pdf
-    aggregator = std::make_unique<WindowSegmentTree>(wexpr, shared);
-  } else if (WindowNaiveAggregator::CanAggregate(wexpr)) {
+    aggregator = std::make_unique<WindowSegmentTree>(framed, shared);
+  } else if (WindowNaiveAggregator::CanAggregate(framed)) {
     // No accelerator can handle this combination, so fall back to naïve.
-    aggregator = std::make_unique<WindowNaiveAggregator>(*this, shared);
+    aggregator = std::make_unique<WindowNaiveAggregator>(framed, shared);
   } else {
     // This shouldn't happen, if we get here, the binder messed up
     // Non-aggregate window functions that can't be handled by the
@@ -142,8 +177,17 @@ WindowAggregateExecutorGlobalState::WindowAggregateExecutorGlobalState(
   : WindowExecutorGlobalState(client, executor, group_count, partition_mask,
                               order_mask),
     filter_ref(executor.filter_ref.get()) {
-  gsink =
-    executor.aggregator->GetGlobalState(client, group_count, partition_mask);
+  const auto& aggregator = *executor.aggregator;
+  const auto& group_starts =
+    HasPeerBounds(executor.wexpr) ? order_mask : partition_mask;
+  gsink = aggregator.GetGlobalState(client, group_count, group_starts);
+  if (executor.without_distinct) {
+    equal_rows.emplace(client, aggregator.arg_types, aggregator.child_idx,
+                       group_count, &partition_mask, false);
+    first_rows =
+      downCast<WindowAggregatorGlobalState>(*gsink).filter_mask.Allocate(
+        group_count);
+  }
 }
 
 std::unique_ptr<GlobalSinkState> WindowAggregateExecutor::GetGlobalState(
@@ -163,6 +207,9 @@ class WindowAggregateExecutorLocalState : public WindowExecutorLocalState {
       filter_executor(context.client) {
     auto& gastate = downCast<WindowAggregateExecutorGlobalState>(gstate);
     aggregator_state = aggregator.GetLocalState(context, *gastate.gsink);
+    if (gastate.equal_rows) {
+      equal_rows.emplace(context, *gastate.equal_rows);
+    }
 
     // evaluate the FILTER clause and stuff it into a large mask for compactness
     // and reuse
@@ -176,6 +223,7 @@ class WindowAggregateExecutorLocalState : public WindowExecutorLocalState {
  public:
   // state of aggregator
   std::unique_ptr<LocalSinkState> aggregator_state;
+  std::optional<WindowEqualRows::Local> equal_rows;
   //! Executor for any filter clause
   ExpressionExecutor filter_executor;
   //! Result of filtering
@@ -206,6 +254,15 @@ void WindowAggregateExecutor::Sink(ExecutionContext& context,
   }
 
   D_ASSERT(aggregator);
+  if (lastate.equal_rows) {
+    lastate.equal_rows->Sink(
+      context, *gastate.equal_rows,
+      aggregator->Arguments(sink_chunk, coll_chunk), input_idx,
+      WindowCountedRows(sink_chunk.size(), filtering, filtered),
+      sink.interrupt_state);
+    filtering = nullptr;
+    filtered = 0;
+  }
   OperatorSinkInput asink{*gastate.gsink, *lastate.aggregator_state,
                           sink.interrupt_state};
   aggregator->Sink(context, sink_chunk, coll_chunk, input_idx, filtering,
@@ -308,6 +365,13 @@ void WindowAggregateExecutor::Finalize(ExecutionContext& context,
   base = wexpr.ExprStats().empty() ? nullptr : wexpr.ExprStats()[1].get();
   ApplyWindowStats(wexpr.WindowEnd(), stats[1], base, false);
 
+  if (gastate.equal_rows) {
+    gastate.equal_rows->Finalize(context, sink.interrupt_state);
+    gastate.equal_rows->KeepFirst(gastate.first_rows,
+                                  [&](const idx_t begin, const idx_t end) {
+                                    aggregator->KeepMasked(*gsink, begin, end);
+                                  });
+  }
   auto& lastate = downCast<WindowAggregateExecutorLocalState>(sink.local_state);
   OperatorSinkInput asink{*gsink, *lastate.aggregator_state,
                           sink.interrupt_state};

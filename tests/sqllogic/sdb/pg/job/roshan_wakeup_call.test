@@ -1,0 +1,56 @@
+statement ok
+CREATE TABLE pit_visits(hero TEXT);
+
+statement ok
+CREATE JOB roshan_alarm EVERY 1 HOUR OFFSET 3 MINUTES 22 SECONDS SUSPENDED
+AS INSERT INTO pit_visits VALUES ('Pudge');
+
+query
+SELECT schedule_offset, suspended, run_count, last_start, last_finish
+FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'roshan_alarm';
+----
+schedule_offset	suspended	run_count	last_start	last_finish
+00:03:22	t	0	NULL	NULL
+
+statement ok
+EXECUTE JOB roshan_alarm;
+
+query
+SELECT hero FROM pit_visits;
+----
+hero
+Pudge
+
+query
+SELECT j.run_count, j.last_status, r.trigger, r.success,
+       j.last_start = r.start_time AS same_start, j.last_finish = r.finish_time AS same_finish,
+       j.next_run IS NULL AS still_suspended
+FROM sdb_jobs() AS j JOIN sdb_job_runs() AS r USING (database_name, schema_name, job_name)
+WHERE database_name = current_database() AND job_name = 'roshan_alarm';
+----
+run_count	last_status	trigger	success	same_start	same_finish	still_suspended
+1	success	manual	t	t	t	t
+
+statement ok
+CREATE ROLE ra_enemy_scout;
+
+statement ok
+SET ROLE ra_enemy_scout;
+
+query
+SELECT (SELECT count(*) FROM sdb_jobs()
+        WHERE database_name = current_database() AND job_name = 'roshan_alarm') AS alarms,
+       (SELECT count(*) FROM sdb_job_runs()
+        WHERE database_name = current_database() AND job_name = 'roshan_alarm') AS visits;
+----
+alarms	visits
+0	0
+
+statement ok
+RESET ROLE;
+
+statement ok
+DROP ROLE ra_enemy_scout;
+
+statement ok
+DROP JOB roshan_alarm;

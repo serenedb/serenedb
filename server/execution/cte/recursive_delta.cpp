@@ -11,10 +11,12 @@
 
 #include "server/execution/cte/recursive_delta.hpp"
 
+#include <absl/hash/hash.h>
+
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/hash/probe.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/cte/recursive_keyed_state.hpp"
@@ -121,30 +123,15 @@ bool RecursiveCTEGroupAddressSet::Insert(data_ptr_t address) {
   if (entries.empty() || occupied_slots.size() + 1 > entries.size() / 2) {
     Resize(entries.empty() ? 8 : entries.size() * 2);
   }
-  auto entry = Hash(CastPointerToValue(address)) & (entries.size() - 1);
-  while (entries[entry]) {
-    if (entries[entry] == address) {
-      return false;
-    }
-    entry = (entry + 1) & (entries.size() - 1);
-  }
-  entries[entry] = address;
-  occupied_slots.push_back(entry);
-  return true;
-}
-
-bool RecursiveCTEGroupAddressSet::Contains(data_ptr_t address) const {
-  if (occupied_slots.empty()) {
+  const auto slot = irs::ProbeSlots(
+    entries.size(), absl::HashOf(address),
+    [&](size_t at) { return !entries[at] || entries[at] == address; });
+  if (entries[slot]) {
     return false;
   }
-  auto entry = Hash(CastPointerToValue(address)) & (entries.size() - 1);
-  while (entries[entry]) {
-    if (entries[entry] == address) {
-      return true;
-    }
-    entry = (entry + 1) & (entries.size() - 1);
-  }
-  return false;
+  entries[slot] = address;
+  occupied_slots.push_back(slot);
+  return true;
 }
 
 RecursiveCTEKeyDeltaState::RecursiveCTEKeyDeltaState(
@@ -191,8 +178,7 @@ RecursiveCTEKeyDeltaState::RecursiveCTEKeyDeltaState(
 void RecursiveCTEKeyDeltaState::Reset() {
   touched_addresses.Reset();
   new_group_addresses.clear();
-  new_group_address_set.Reset();
-  new_group_address_set_built = false;
+  touches_new_groups = false;
   collections_initialized = false;
   deferred_previous_rows = false;
   deferred_candidate_reuse = false;
@@ -374,7 +360,7 @@ void RecursiveCTEKeyedState::SnapshotUsingKeyDelta(
     update_partial_indexes
       ? FlatVector::GetDataMutable<data_ptr_t>(new_group_addresses)
       : nullptr;
-  if (!update_partial_indexes && !delta.HasNewGroupAddressSet() &&
+  if (!update_partial_indexes && !delta.TouchesNewGroups() &&
       new_group_count == row_count) {
     if (scatter_new_group_candidates) {
       finalized.ScatterCandidates(group_addresses,
@@ -416,15 +402,13 @@ void RecursiveCTEKeyedState::SnapshotUsingKeyDelta(
     D_ASSERT(row_count == 1);
     matched_addresses[matched_count++] = source_addresses[0];
   } else {
-    delta.EnsureNewGroupAddressSet();
+    delta.TouchNewGroups();
     delta.touched_addresses.Reserve(delta.touched_count + row_count);
     for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
       const auto address = source_addresses[row_idx];
-      if (!delta.touched_addresses.Insert(address) ||
-          delta.ContainsNewGroupAddress(address)) {
-        continue;
+      if (delta.touched_addresses.Insert(address)) {
+        matched_addresses[matched_count++] = address;
       }
-      matched_addresses[matched_count++] = address;
     }
   }
   delta.touched_count += matched_count;
@@ -503,7 +487,7 @@ void RecursiveCTEKeyedState::SnapshotPreaggregatedUsingKeyDeltaGroups(
   delta.touched_count += missing_count;
 
   if (found_count > 0) {
-    delta.EnsureNewGroupAddressSet();
+    delta.TouchNewGroups();
     delta.lookup_state.addresses.Flatten();
     auto source_addresses =
       FlatVector::GetData<data_ptr_t>(delta.lookup_state.addresses);
@@ -514,11 +498,9 @@ void RecursiveCTEKeyedState::SnapshotPreaggregatedUsingKeyDeltaGroups(
     for (idx_t match_idx = 0; match_idx < found_count; match_idx++) {
       const auto input_idx = delta.found_groups.get_index_unsafe(match_idx);
       const auto address = source_addresses[input_idx];
-      if (delta.ContainsNewGroupAddress(address) ||
-          !delta.touched_addresses.Insert(address)) {
-        continue;
+      if (delta.touched_addresses.Insert(address)) {
+        matched_addresses[matched_count++] = address;
       }
-      matched_addresses[matched_count++] = address;
     }
     delta.touched_count += matched_count;
     FlatVector::SetSize(delta.matched_addresses, matched_count);

@@ -34,6 +34,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/rights/rights.hpp"
 #include "server/catalog/search_path.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/info/alter_role.hpp"
@@ -257,10 +258,8 @@ RoleAttributes PEGTransformerFactory::TransformValidUntilOption(
   timestamp_t until;
   if (Timestamp::TryConvertTimestamp(text.data(), text.size(), until, true) !=
       TimestampCastResult::SUCCESS) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-      ERR_MSG("invalid input syntax for type timestamp with time zone: \"",
-              text, "\""));
+    irs::ThrowSqlError(irs::pg::InvalidSyntax("timestamp with time zone", text,
+                                              ERRCODE_INVALID_DATETIME_FORMAT));
   }
   return {.valid_until = timestamp_tz_t{until.value}};
 }

@@ -160,17 +160,13 @@ struct OverlayOut<2> {
   using type = BoostMultiPolygon;
 };
 
-template<int OUT_DIM>
-OverlayOut<OUT_DIM>::type RunIntersection(const BoostSingle& lhs,
-                                          const BoostSingle& rhs) {
+template<int OUT_DIM, typename RUN>
+OverlayOut<OUT_DIM>::type RunPair(const BoostSingle& lhs,
+                                  const BoostSingle& rhs, RUN&& run) {
   typename OverlayOut<OUT_DIM>::type out;
   boost::variant2::visit(
-    [&](const auto& a, const auto& b) {
-      using A = std::decay_t<decltype(a)>;
-      using B = std::decay_t<decltype(b)>;
-      if constexpr (std::min(DimOfType<A>(), DimOfType<B>()) >= OUT_DIM) {
-        bg::intersection(a, b, out);
-      }
+    [&]<typename A, typename B>(const A& a, const B& b) {
+      run.template operator()<DimOfType<A>(), DimOfType<B>()>(a, b, out);
     },
     lhs, rhs);
   Prune(out);
@@ -178,42 +174,41 @@ OverlayOut<OUT_DIM>::type RunIntersection(const BoostSingle& lhs,
 }
 
 template<int OUT_DIM>
-OverlayOut<OUT_DIM>::type RunSameDim(const BoostOverlay op,
-                                     const BoostSingle& lhs,
-                                     const BoostSingle& rhs) {
-  typename OverlayOut<OUT_DIM>::type out;
-  boost::variant2::visit(
-    [&](const auto& a, const auto& b) {
-      using A = std::decay_t<decltype(a)>;
-      using B = std::decay_t<decltype(b)>;
-      if constexpr (DimOfType<A>() == OUT_DIM && DimOfType<B>() == OUT_DIM) {
+auto RunIntersection(const BoostSingle& lhs, const BoostSingle& rhs) {
+  return RunPair<OUT_DIM>(
+    lhs, rhs,
+    []<int A_DIM, int B_DIM>(const auto& a, const auto& b, auto& out) {
+      if constexpr (std::min(A_DIM, B_DIM) >= OUT_DIM) {
+        bg::intersection(a, b, out);
+      }
+    });
+}
+
+template<int OUT_DIM>
+auto RunSameDim(const BoostOverlay op, const BoostSingle& lhs,
+                const BoostSingle& rhs) {
+  return RunPair<OUT_DIM>(
+    lhs, rhs,
+    [op]<int A_DIM, int B_DIM>(const auto& a, const auto& b, auto& out) {
+      if constexpr (A_DIM == OUT_DIM && B_DIM == OUT_DIM) {
         if (op == BoostOverlay::UNION) {
           bg::union_(a, b, out);
         } else {
           bg::sym_difference(a, b, out);
         }
       }
-    },
-    lhs, rhs);
-  Prune(out);
-  return out;
+    });
 }
 
 template<int OUT_DIM>
-OverlayOut<OUT_DIM>::type RunDifference(const BoostSingle& lhs,
-                                        const BoostSingle& rhs) {
-  typename OverlayOut<OUT_DIM>::type out;
-  boost::variant2::visit(
-    [&](const auto& a, const auto& b) {
-      using A = std::decay_t<decltype(a)>;
-      using B = std::decay_t<decltype(b)>;
-      if constexpr (DimOfType<A>() == OUT_DIM && DimOfType<B>() >= OUT_DIM) {
+auto RunDifference(const BoostSingle& lhs, const BoostSingle& rhs) {
+  return RunPair<OUT_DIM>(
+    lhs, rhs,
+    []<int A_DIM, int B_DIM>(const auto& a, const auto& b, auto& out) {
+      if constexpr (A_DIM == OUT_DIM && B_DIM >= OUT_DIM) {
         bg::difference(a, b, out);
       }
-    },
-    lhs, rhs);
-  Prune(out);
-  return out;
+    });
 }
 
 BoostLinestring AsLine(const BoostPolygon::ring_type& ring) {

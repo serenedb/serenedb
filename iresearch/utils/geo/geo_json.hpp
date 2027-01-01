@@ -25,6 +25,8 @@
 #include <simdjson.h>
 
 #include <cstdint>
+#include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -94,6 +96,10 @@ Type ParseType(simdjson::ondemand::object& object) noexcept;
 ///   "type": "Point",
 ///   "coordinates": [lon, lat]
 void ParsePoint(simdjson::ondemand::value json, S2LatLng& region);
+
+bool ParseLatLng(simdjson::ondemand::value json,
+                 std::span<const std::string> latitude,
+                 std::span<const std::string> longitude, S2LatLng& point);
 
 template<bool Valid = true>
 void ParseRegion(simdjson::ondemand::value json, ShapeContainer& region,

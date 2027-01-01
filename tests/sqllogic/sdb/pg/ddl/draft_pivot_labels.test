@@ -1,0 +1,40 @@
+statement ok
+CREATE TYPE draft_lanes AS ENUM ('safe', 'mid', 'pord weather');
+
+statement ok
+CREATE TABLE calls (hero TEXT, lane TEXT, hooks INTEGER);
+
+statement ok
+INSERT INTO calls VALUES ('Pudge', 'mid', 0), ('Chinchopa', 'safe', 3), ('Pudge', 'mid', 1);
+
+statement ok
+CREATE VIEW captain_report AS
+SELECT * FROM calls PIVOT (sum(hooks) FOR lane IN draft_lanes GROUP BY hero);
+
+statement ok
+ALTER TYPE draft_lanes RENAME TO old_lanes;
+
+statement ok
+CREATE TYPE draft_lanes AS ENUM ('jungle', 'off');
+
+statement count 1
+INSERT INTO calls VALUES ('Pudge', 'pord weather', 2);
+
+query
+SELECT * FROM captain_report ORDER BY hero;
+----
+hero	safe	mid	pord weather
+Chinchopa	3	NULL	NULL
+Pudge	NULL	1	2
+
+query
+PIVOT calls AS c ON lane USING count(c.*) GROUP BY hero ORDER BY hero;
+----
+hero	mid	pord weather	safe
+Chinchopa	0	0	1
+Pudge	2	1	0
+
+statement error
+PIVOT calls ON lane IN (SELECT hero, lane FROM calls) USING sum(hooks);
+----
+db error: ERROR: subquery has too many columns

@@ -231,6 +231,8 @@ struct StrpTimeFormat
                 std::string* error_message = nullptr) const;
   bool TryParse(std::string_view text, timestamp_t& result,
                 std::string* error_message = nullptr) const;
+  bool TryParse(std::string_view text, timestamp_ns_t& result,
+                std::string* error_message = nullptr) const;
 
   const irs::civil::PlansBySize& Plans() const { return plans; }
 

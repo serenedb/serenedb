@@ -718,8 +718,9 @@ void Store::MergePiecesLocked(
   if (docs < layout->Options().row_group_size) {
     written = merger.FlushPiece(id);
   } else {
+    const auto live = Store::PieceView(pieces, /*keep_deleted=*/false);
     written = RunMerge(
-      merger, DescribeMerge(id, _serial, MergeOrigin::Pieces, views), nullptr);
+      merger, DescribeMerge(id, _serial, MergeOrigin::Pieces, live), nullptr);
     irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
                           irs::SegmentFileNames(written.segment->Files()));
   }
@@ -1127,12 +1128,14 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
     {
       const auto snapshot = ColdView();
       const auto segments = snapshot->Segments();
-      if (segments.size() <= target) {
+      if (segments.size() <= target &&
+          absl::c_none_of(segments, &irs::SegmentView::HasChanges)) {
         break;
       }
-      std::vector<std::vector<uint64_t>> buckets(target);
+      std::vector<std::vector<uint64_t>> buckets(
+        std::min<size_t>(target, segments.size()));
       for (size_t i = 0; i < segments.size(); ++i) {
-        buckets[i % target].push_back(segments[i].Id());
+        buckets[i % buckets.size()].push_back(segments[i].Id());
       }
       for (auto& bucket : buckets) {
         const auto parts = 1 + (bucket.size() - 1) / inputs_max;

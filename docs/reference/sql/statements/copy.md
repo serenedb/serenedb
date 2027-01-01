@@ -209,6 +209,10 @@ Copy the result of a query to the JSON file `query.json`:
 
 <SqlLogicTest id="reference/sql/statements/copy/example_031" />
 
+An `INSERT`, `UPDATE`, `DELETE` or `MERGE` with a `RETURNING` clause can stand in place of the query. It makes its changes, and the rows it returns are written. Move the orders of a year from a table to a file:
+
+<SqlLogicTest id="reference/sql/statements/copy/returning_001" />
+
 The `RETURN_STATS` option makes `COPY ... TO` return one row per written file, including the filename, row `count`, the file and footer sizes in bytes, per-column statistics (min, max, null count and size) and any partition keys:
 
 <SqlLogicTest id="reference/sql/statements/copy/example_032" />
@@ -436,7 +440,7 @@ The `COPY FROM DATABASE ... TO` statement copies the entire content from one dat
 
 Copied objects keep their owners, and a sequence owned by a column, such as the one behind a `SERIAL` column, stays owned by that column in the copy. In a temporary database the copied objects belong to the role that runs the statement.
 
-An index over a [view of files](../../../search/files-and-data-lakes.md) is filled from the files, also with `SCHEMA`, and with the rights of the view's owner in the copy: the statement fails, and copies nothing, when that owner may not [read them](../../../operate/security/privileges.md#server-files-and-urls).
+An index over a view is filled with the rows that the view returns in the copy. With `SCHEMA`, one over copied tables is therefore empty, and one over a [view of files](../../../search/files-and-data-lakes.md) is not. The view is read with the rights of its owner in the copy: the statement fails, and copies nothing, when that owner may not [read the files](../../../operate/security/privileges.md#server-files-and-urls), or when the view fails on one of its rows.
 
 The copy uses its own objects: a view, function, default or domain that used a table, function or sequence of the source uses the copied one, however its name was written. A macro, and a function whose body is a string, are copied as they were written, so a name with a database in it still means that database. An object that uses a third database keeps using it. The statement fails, and copies nothing, when the target can't use what an object needs, such as an attached database of the session.
 
@@ -467,6 +471,8 @@ The below options are applicable when writing Parquet files.
 | `ROW_GROUP_SIZE`       | The target size, i.e., number of rows, of each row group.                                                                                                                                                                                                                                                                                                                                                | `BIGINT`  | 122880                                                          |
 | `ROW_GROUPS_PER_FILE`  | Create a new Parquet file if the current one has a specified number of row groups. Each file holds at most that many row groups, also while several threads write. | `BIGINT`  | (empty)                                                         |
 | `PARQUET_VERSION`      | The Parquet version to use (`V1`, `V2`).                                                                                                                                                                                                                                                                                                                                                                 | `VARCHAR` | `V1`                                                            |
+
+`BATCH_SIZE`, `BATCH_SIZE_BYTES` and `BATCHES_PER_FILE` are other names of `ROW_GROUP_SIZE`, `ROW_GROUP_SIZE_BYTES` and `ROW_GROUPS_PER_FILE`.
 
 Some examples of `FIELD_IDS` are as follows.
 

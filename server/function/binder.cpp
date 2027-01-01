@@ -43,6 +43,8 @@
 #include "server/catalog/types/mapping.hpp"
 #include "server/catalog/view.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/aggregate/distributive/functions.hpp"
+#include "server/function/builtin/lookup.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/expression/aggregate.hpp"
@@ -1006,6 +1008,8 @@ ResolvedFunction<BoundScalarFunction> Resolve(
     binder->GetStatementProperties().parallel_unsafe = true;
   }
   switch (bound.GetCollationHandling()) {
+    case FunctionCollationHandling::COMPARE_DISTINCT_ARGUMENTS:
+    case FunctionCollationHandling::COMPARE_ARGUMENTS:
     case FunctionCollationHandling::IGNORE_COLLATIONS:
       break;
     case FunctionCollationHandling::PROPAGATE_COLLATIONS:
@@ -1077,10 +1081,19 @@ std::unique_ptr<BoundWindowExpression> BindWindow(
   return window;
 }
 
+bool ReturnsItsArgument(const BoundScalarFunction& function) {
+  const auto* callback = function.GetFunctionCallback()
+                           .target<decltype(&ScalarFunction::NopFunction)>();
+  return callback && *callback == &ScalarFunction::NopFunction;
+}
+
 std::unique_ptr<Expression> BindScalar(
   ClientContext& context, optional_ptr<Binder> binder,
   std::shared_ptr<const ScalarFunction> function, Call call, bool is_operator) {
   auto resolved = Resolve(context, binder, std::move(function), call);
+  if (ReturnsItsArgument(resolved.function)) {
+    return std::move(call.positional.front());
+  }
   auto bound = std::make_unique<BoundFunctionExpression>(
     std::move(resolved.function), std::move(call.positional),
     std::move(resolved.bind_data), is_operator);
@@ -1183,6 +1196,16 @@ std::unique_ptr<BoundAggregateExpression> BindAggregate(
   ClientContext& context, optional_ptr<Binder> binder,
   std::shared_ptr<const AggregateFunction> function, Call call,
   std::unique_ptr<Expression> filter, AggregateType type) {
+  const auto handling = function->GetCollationHandling();
+  if (handling == FunctionCollationHandling::COMPARE_ARGUMENTS ||
+      (handling == FunctionCollationHandling::COMPARE_DISTINCT_ARGUMENTS &&
+       type == AggregateType::DISTINCT)) {
+    for (auto& argument : call.positional) {
+      ExpressionBinder::PushCollation(context, argument,
+                                      argument->GetReturnType(),
+                                      CollationType::EQUALITY_COLLATIONS);
+    }
+  }
   auto resolved = Resolve(context, binder, std::move(function), call);
   return std::make_unique<BoundAggregateExpression>(
     std::move(resolved.function), std::move(call.positional), std::move(filter),
@@ -1418,6 +1441,15 @@ std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindAggregateFunction(
   return std::make_unique<BoundAggregateExpression>(
     std::move(unresolved), std::vector<std::unique_ptr<Expression>>{}, nullptr,
     nullptr, type);
+}
+
+std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindFirst(
+  std::unique_ptr<Expression> value) const {
+  auto first = GetBuiltinAggregateFunction(_context, FirstFun::Name,
+                                           {value->GetReturnType()});
+  std::vector<std::unique_ptr<Expression>> children;
+  children.push_back(std::move(value));
+  return BindAggregateFunction(std::move(first), std::move(children));
 }
 
 std::unique_ptr<BoundWindowExpression> FunctionBinder::BindWindowFunction(

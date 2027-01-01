@@ -53,6 +53,7 @@ enum class LogicalOperatorType : uint8_t {
   LOGICAL_ASOF_JOIN = 56,
   LOGICAL_DEPENDENT_JOIN = 57,
   LOGICAL_LOOKUP_JOIN = 58,
+  LOGICAL_SPATIAL_JOIN = 59,
   // -----------------------------
   // SetOps
   // -----------------------------
@@ -70,6 +71,8 @@ enum class LogicalOperatorType : uint8_t {
   LOGICAL_UPDATE = 102,
   LOGICAL_MERGE_INTO = 103,
   LOGICAL_TRIGGER = 104,
+  LOGICAL_ICEBERG_FILES = 105,
+  LOGICAL_MERGE_WORK = 106,
 
   // -----------------------------
   // Schema
@@ -91,8 +94,6 @@ enum class LogicalOperatorType : uint8_t {
   LOGICAL_EXECUTE = 176,
   LOGICAL_SET = 179,
   LOGICAL_RESET = 181,
-
-  LOGICAL_EXTENSION_OPERATOR = 255,
 };
 
 std::string_view LogicalOperatorToString(LogicalOperatorType type);

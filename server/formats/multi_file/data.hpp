@@ -17,6 +17,7 @@
 #include <span>
 
 #include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/types/projection_index.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -253,6 +254,10 @@ struct MultiFileGlobalIndex {
   }
 
   auto operator<=>(const MultiFileGlobalIndex& rhs) const = default;
+  template<typename H>
+  friend H AbslHashValue(H state, const MultiFileGlobalIndex& value) {
+    return H::combine(std::move(state), value.index);
+  }
 
  private:
   idx_t index;
@@ -360,13 +365,3 @@ struct MultiFileConstantMap {
 };
 
 }  // namespace duckdb
-namespace std {
-
-template<>
-struct hash<duckdb::MultiFileGlobalIndex> {
-  size_t operator()(const duckdb::MultiFileGlobalIndex& global_idx) const {
-    return std::hash<uint64_t>{}(global_idx.GetIndex());
-  }
-};
-
-}  // namespace std

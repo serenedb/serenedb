@@ -377,14 +377,12 @@ struct QuantileWindowLess {
 
 template<>
 struct QuantileWindowLess<interval_t> {
-  inline bool operator()(const interval_t& lhs, const interval_t& rhs) const {
-    int64_t lhs_months, lhs_days, lhs_micros;
-    int64_t rhs_months, rhs_days, rhs_micros;
-    lhs.Normalize(lhs_months, lhs_days, lhs_micros);
-    rhs.Normalize(rhs_months, rhs_days, rhs_micros);
-    return std::tie(lhs_months, lhs_days, lhs_micros, lhs.months, lhs.days,
-                    lhs.micros) < std::tie(rhs_months, rhs_days, rhs_micros,
-                                           rhs.months, rhs.days, rhs.micros);
+  bool operator()(const interval_t& lhs, const interval_t& rhs) const {
+    const auto key = [](const interval_t& value) {
+      return std::tuple{value.TotalMicros(), value.months, value.days,
+                        value.micros};
+    };
+    return key(lhs) < key(rhs);
   }
 };
 
@@ -550,8 +548,8 @@ using QuantileWindowValues = QuantileWindowValuesOf<T>::Type;
 
 template<typename INPUT_TYPE>
 struct WindowQuantileState {
-  using IncludedType = QuantileIncluded<INPUT_TYPE>;
-  using CursorType = QuantileCursor<INPUT_TYPE>;
+  using IncludedType = WindowIncludedRows<INPUT_TYPE>;
+  using CursorType = WindowColumnCursor<INPUT_TYPE>;
 
   SubFrames prevs;
   QuantileWindowValues<INPUT_TYPE> values;
@@ -601,7 +599,7 @@ struct WindowQuantileState {
       if (!leaving) {
         leaving = std::make_unique<CursorType>(partition);
       }
-      IncludedType leaving_included(partition.filter_mask, *leaving);
+      IncludedType leaving_included{partition.filter_mask, *leaving};
       FrameUpdater updater{values, *leaving, leaving_included, data, included};
       AggregateExecutor::IntersectFrames(prevs, frames, updater);
     }
@@ -649,7 +647,7 @@ void WriteQuantileList(Vector& list, const idx_t lidx,
 template<typename INPUT_TYPE>
 struct QuantileState : ListAggState {
   using InputType = INPUT_TYPE;
-  using CursorType = QuantileCursor<INPUT_TYPE>;
+  using CursorType = WindowColumnCursor<INPUT_TYPE>;
 
   // Window Quantile State (only used for window execution)
   std::unique_ptr<QuantileWindowTree<INPUT_TYPE>> window_tree;

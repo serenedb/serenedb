@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/add.hpp"
@@ -160,6 +162,83 @@ struct ICUScalarFast {
     out = t + micros;
     return true;
   }
+
+  class Moment final {
+   public:
+    static std::optional<Moment> Of(const ZoneLUT& lut, int64_t micros) {
+      const auto period = lut.PeriodAround(micros);
+      if (!period) {
+        return std::nullopt;
+      }
+      Moment moment;
+      moment._micros = micros;
+      moment._period = *period;
+      int64_t days = 0;
+      SplitCivilDays<CIVIL_MICROS_PER_DAY>(micros + period->offset, days,
+                                           moment._time);
+      int32_t year = 0;
+      int32_t month = 0;
+      Date::Convert(date_t(static_cast<int32_t>(days)), year, month,
+                    moment._day);
+      moment._month = int64_t{year} * 12 + month - 1;
+      return moment;
+    }
+
+    [[gnu::always_inline]] bool TryAddWithinPeriod(interval_t interval,
+                                                   int64_t& result) const {
+      if (interval.months != 0 || !AddsFewDays(interval)) {
+        return false;
+      }
+      const auto after = [&](int64_t micros) {
+        return static_cast<int64_t>(static_cast<uint64_t>(micros) +
+                                    static_cast<uint64_t>(interval.micros));
+      };
+      const auto by_days =
+        _micros + int64_t{interval.days} * Interval::MICROS_PER_DAY;
+      result = after(by_days);
+      return _period.Contains(by_days) && _period.Contains(after(_micros)) &&
+             _period.Contains(result);
+    }
+
+    bool TryAdd(const ZoneLUT& lut, interval_t interval,
+                int64_t& result) const {
+      const bool adds_time_last =
+        interval.micros == 0 ||
+        (interval.months >= 0 && interval.days >= 0 && interval.micros > 0);
+      if (!adds_time_last || !AddsFewDays(interval) ||
+          (interval.months != 0 && interval.days != 0)) {
+        return TryAddInterval(lut, timestamp_tz_t{_micros}, interval, result);
+      }
+      if (interval.months == 0) {
+        return ICUTimeBucketFast::TryCalendarAddDays(
+                 lut, _micros, _period.offset, _time, interval.days, result) &&
+               TryAddOperator::Operation(result, interval.micros, result);
+      }
+      const int64_t index = _month + interval.months;
+      const auto year = DateTrunc::FloorDiv<int64_t>(index, 12);
+      if (year < 1 || year > 9999) {
+        return false;
+      }
+      const auto month = static_cast<int32_t>(index - year * 12) + 1;
+      const auto day =
+        std::min(_day, Date::MonthDays(static_cast<int32_t>(year), month));
+      const auto date = Date::FromDate(static_cast<int32_t>(year), month, day);
+      return lut.TryResolve(
+               int64_t{date.days} * Interval::MICROS_PER_DAY + _time, result) &&
+             TryAddOperator::Operation(result, interval.micros, result);
+    }
+
+   private:
+    static bool AddsFewDays(interval_t interval) noexcept {
+      return interval.days >= -MAX_DAYS && interval.days <= MAX_DAYS;
+    }
+
+    int64_t _micros = 0;
+    int64_t _time = 0;
+    int64_t _month = 0;
+    int32_t _day = 0;
+    ZonePeriod _period;
+  };
 
   enum class Operation : uint8_t {
     ADD,

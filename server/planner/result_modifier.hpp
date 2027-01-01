@@ -60,7 +60,9 @@ struct BoundOrderByNode {
 
  public:
   BoundOrderByNode Copy() const;
-  bool Equals(const BoundOrderByNode& other) const;
+  bool operator==(const BoundOrderByNode& other) const;
+  static void HashModifiers(absl::Hasher& hasher,
+                            const std::vector<BoundOrderByNode>& orders);
   std::string GetOrderModifier() const;
   std::string ToString() const;
 

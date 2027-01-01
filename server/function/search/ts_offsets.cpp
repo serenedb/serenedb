@@ -341,7 +341,8 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   }
   irs::Filter::ptr filter = std::move(root);
   EnsureIncludeSides(*filter);
-  irs::Optimize(filter);
+  irs::Optimize(filter,
+                {.analyzed_fields = {static_cast<irs::field_id>(column_id)}});
   return filter;
 }
 

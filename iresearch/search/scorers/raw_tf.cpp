@@ -21,15 +21,12 @@
 #include "iresearch/search/scorers/raw_tf.hpp"
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/posting/score_bound_writer.hpp"
 #include "iresearch/search/explain/factors.hpp"
-#include "iresearch/search/scorers/options.hpp"
+#include "iresearch/search/scorers/freq_score.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/score_inputs.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/meta/dispatch.hpp"
-#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {
 namespace {
@@ -40,26 +37,6 @@ struct RawTfFormula {
   }
 
   score_t boost;
-};
-
-template<bool HasScale>
-struct RawTfScore : public ScoreOperatorOf<RawTfScore<HasScale>> {
-  RawTfScore(score_t boost, const FreqBlockAttr* freq,
-             const score_t* scale) noexcept
-    : freq{freq}, scale{scale}, formula{boost} {
-    SDB_ASSERT(this->freq);
-  }
-
-  template<ScoreMergeType MergeType = ScoreMergeType::Noop>
-  IRS_FORCE_INLINE void ScoreImpl(score_t* IRS_RESTRICT res,
-                                  scores_size_t n) const noexcept {
-    ScoreFreqs<MergeType, HasScale>(res, n, freq->value, nullptr,
-                                    TryGetValue(scale), formula);
-  }
-
-  const FreqBlockAttr* freq;
-  [[no_unique_address]] utils::Need<HasScale, const score_t*> scale;
-  RawTfFormula formula;
 };
 
 }  // namespace
@@ -81,23 +58,7 @@ ScoreFunction RawTF::PrepareScorer(const ScoreContext& ctx) const {
     return ScoreFunction::Default();
   }
 
-  const auto* scale = ScaleOf(ctx);
-
-  return Resolve(scale != nullptr, [&]<bool HasScale> {
-    return ScoreFunction::Make<RawTfScore<HasScale>>(ctx.boost, freq, scale);
-  });
-}
-
-ScoreBoundWriter::ptr RawTF::PrepareScoreBoundWriter() const {
-  return std::make_unique<FreqNormWriter<kScoreBoundMaxFreq>>();
-}
-
-ScoreBoundSource::ptr RawTF::PrepareScoreBoundSource() const {
-  return std::make_unique<FreqNormSource<kScoreBoundFreq>>();
-}
-
-bool RawTF::Compatible(const ScorerOptions& persisted) const noexcept {
-  return irs::BoundTypeOf(persisted) == BoundTypeOf(Options{});
+  return MakeFreqScore(RawTfFormula{ctx.boost}, freq, nullptr, ScaleOf(ctx));
 }
 
 }  // namespace irs

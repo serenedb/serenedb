@@ -1,0 +1,220 @@
+# A constant pattern runs as contains, prefix, suffix, = or LIKE when its groups, optional parts at an end and repeated
+# anchors don't change which strings match.
+
+statement ok
+SET explain_output_format = 'CLI';
+
+
+statement ok
+CREATE TABLE rop (s TEXT);
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '(abc)';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: contains\(s, 'abc'\) .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ 'a(b)c';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: contains\(s, 'abc'\) .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ 'x?abc';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: contains\(s, 'abc'\) .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ 'z{0,2}abcz*';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: contains\(s, 'abc'\) .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '(?:x|yy)?a_c(?:q+)?';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: contains\(s, 'a_c'\) .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '^(abc)';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*\(s >= 'abc'\) AND \(s < 'abd'\) .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '^^abc';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*\(s >= 'abc'\) AND \(s < 'abd'\) .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '(?s).*^abc';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*\(s >= 'abc'\) AND \(s < 'abd'\) .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '^abcx?';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*\(s >= 'abc'\) AND \(s < 'abd'\) .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '(abc)$';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: suffix\(s, 'abc'\) .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ 'abc$$';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: suffix\(s, 'abc'\) .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ 'abc$.*';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: suffix\(s, 'abc'\) .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ 'x?abc$';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: suffix\(s, 'abc'\) .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '^(abc)$';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: s = 'abc' .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '(?s)a(.*)x?b';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: "~~"\(s, '%a%b%'\) .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '^x?abc';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: s ~ '\^x\?abc' .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ 'abcx?$';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: s ~ 'abcx\?\$' .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ 'ax?bc';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: s ~ 'ax\?bc' .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '(?i)(abc)';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: s ~ '\(\?i\)\(abc\)' .*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '(a|b)bc';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: s ~ '\(a\|b\)bc' .*
+
+
+# These match every string
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '$$';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: constant_or_null\(.*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '$.*';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: constant_or_null\(.*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '(?:)(?:)';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: constant_or_null\(.*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '^(?:)';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: constant_or_null\(.*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '(?:)$';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: constant_or_null\(.*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: constant_or_null\(.*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '^';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: constant_or_null\(.*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '$';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: constant_or_null\(.*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ 'x*';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: constant_or_null\(.*
+
+
+query
+EXPLAIN SELECT s FROM rop WHERE s ~ '(x?)';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Column Filter: constant_or_null\(.*

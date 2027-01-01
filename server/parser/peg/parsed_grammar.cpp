@@ -147,12 +147,11 @@ void ParsedGrammar::AddTerminalRuleOverride(
                     ERR_MSG("Cannot add an empty terminal rule override for '",
                             rule_name, "'"));
   }
-  if (overrides.count(rule_name)) {
+  if (!overrides.try_emplace(rule_name, std::move(matcher)).second) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Terminal rule override for '", rule_name, "' already exists"));
   }
-  overrides.emplace(rule_name, std::move(matcher));
 }
 
 }  // namespace duckdb

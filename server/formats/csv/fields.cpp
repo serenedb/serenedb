@@ -22,13 +22,13 @@
 
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 
 #include <bit>
 #include <cstring>
 
 #include "iresearch/types/blob.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 
@@ -311,12 +311,9 @@ std::string CopyPrintout(std::string_view value) {
   if (value.size() <= PRINTOUT_BYTES) {
     return std::string(value);
   }
-  idx_t size = PRINTOUT_BYTES;
-  while (size != 0 &&
-         irs::utf8_utils::IsContinuation(static_cast<uint8_t>(value[size]))) {
-    size--;
-  }
-  return absl::StrCat(value.substr(0, size), "...");
+  return absl::StrCat(
+    value.substr(0, irs::utf8_utils::CharacterStart(value, PRINTOUT_BYTES)),
+    "...");
 }
 
 std::string CopyInvalidUtf8(std::string_view bytes) {
@@ -330,14 +327,9 @@ std::string CopyInvalidUtf8(std::string_view bytes) {
     length = irs::utf8_utils::ClassifyLead(static_cast<uint8_t>(bytes[offset]))
                .claimed;
   }
-  const auto invalid = bytes.substr(
-    offset, std::min<idx_t>(offset + length, bytes.size()) - offset);
   return absl::StrCat(
-    "invalid byte sequence for encoding \"UTF8\":",
-    absl::StrJoin(invalid, "", [](std::string* out, char byte) {
-      absl::StrAppend(out, " 0x",
-                      absl::Hex(static_cast<uint8_t>(byte), absl::kZeroPad2));
-    }));
+    "invalid byte sequence for encoding \"UTF8\": ",
+    irs::utf8_utils::ByteSequence(bytes.substr(offset, length)));
 }
 
 std::string CopyContext(std::string_view source, idx_t line,

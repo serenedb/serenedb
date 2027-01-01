@@ -197,18 +197,18 @@ struct CopyCompression {
 
 CopyCompression ParseCompressionOptions(
   optional_ptr<const Value> compression, optional_ptr<const Value> level,
-  std::initializer_list<BlockCodec> block_codecs = {},
+  std::span<const BlockCodec> block_codecs = {},
   std::optional<BlockCodec> default_block = std::nullopt,
   std::string_view format = {});
 CopyCompression ParseCompressionOptions(
   const identifier_map_t<std::vector<Value>>& options,
-  std::initializer_list<BlockCodec> block_codecs = {},
+  std::span<const BlockCodec> block_codecs = {},
   std::optional<BlockCodec> default_block = std::nullopt,
   std::string_view format = {});
 void CheckCopyCompression(const FileCompressionType& compression,
                           std::optional<int64_t> level);
 void TakeBlockCompressionOptions(identifier_map_t<std::vector<Value>>& options,
-                                 std::initializer_list<BlockCodec> block_codecs,
+                                 std::span<const BlockCodec> block_codecs,
                                  std::string_view format);
 std::vector<std::pair<std::string, std::string>> CopyOptionKeyValues(
   const Value& kv_struct, std::string_view what, bool text);
@@ -227,19 +227,6 @@ void CheckCopyFormatOptions(const CopyFormatOptions& options, bool from);
 
 void NormalizeCopyErrorOptions(const Identifier& format,
                                identifier_map_t<std::vector<Value>>& options);
-
-template<typename Options>
-auto CopyOptionsByName(Options& options) {
-  std::vector<decltype(&*options.begin())> sorted;
-  sorted.reserve(options.size());
-  for (auto& option : options) {
-    sorted.push_back(&option);
-  }
-  absl::c_sort(sorted, [](const auto* lhs, const auto* rhs) {
-    return lhs->first < rhs->first;
-  });
-  return sorted;
-}
 
 std::vector<bool> CopyColumnMask(const CopyColumns& columns,
                                  std::span<const Identifier> names,

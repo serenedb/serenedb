@@ -280,6 +280,12 @@
         "name": "column_order",
         "type": "InsertColumnOrder",
         "default": "InsertColumnOrder::INSERT_BY_POSITION"
+      },
+      {
+        "id": 210,
+        "name": "overriding",
+        "type": "InsertOverriding",
+        "default": "InsertOverriding::NONE"
       }
     ],
     "text": [
@@ -305,6 +311,7 @@
       "alias",
       "default_values",
       "column_order",
+      "overriding",
       {
         "name": "qualified_name",
         "type": "QualifiedName",

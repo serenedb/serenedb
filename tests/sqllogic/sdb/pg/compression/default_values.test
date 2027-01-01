@@ -1,0 +1,130 @@
+# A column whose rows all hold its default takes no space in the data files: added to rows that were there before,
+# left out of an insert, and after a merge. It reads back as if every row had been written.
+control substitution on
+
+foreach compression default compact
+
+statement ok
+CREATE TABLE dv (i INT) WITH (compression = '${compression}', compaction_interval = 0);
+
+statement ok
+INSERT INTO dv SELECT i FROM range(400000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) dv;
+
+statement ok
+CREATE TABLE dv_size AS SELECT pg_total_relation_size('dv') AS bytes;
+
+statement ok
+ALTER TABLE dv ADD COLUMN n INT DEFAULT 7;
+
+statement ok
+ALTER TABLE dv ADD COLUMN d DOUBLE PRECISION DEFAULT 0.1;
+
+statement ok
+ALTER TABLE dv ADD COLUMN m NUMERIC(38, 4) DEFAULT 12345678901234567890.1234;
+
+statement ok
+ALTER TABLE dv ADD COLUMN b BOOLEAN DEFAULT true;
+
+statement ok
+ALTER TABLE dv ADD COLUMN s TEXT DEFAULT 'short';
+
+statement ok
+ALTER TABLE dv ADD COLUMN l TEXT DEFAULT repeat('a default of more than a thousand letters ', 30);
+
+statement ok
+ALTER TABLE dv ADD COLUMN u UUID DEFAULT '11111111-2222-3333-4444-555555555555';
+
+statement ok
+ALTER TABLE dv ADD COLUMN v INTERVAL DEFAULT '1 month 2 days';
+
+statement ok
+ALTER TABLE dv ADD COLUMN a INT[] DEFAULT '{1,2,3}';
+
+statement ok
+ALTER TABLE dv ADD COLUMN nothing TEXT;
+
+query
+SELECT pg_total_relation_size('dv') - bytes < 100000 AS no_data FROM dv_size;
+----
+no_data
+t
+
+statement ok
+INSERT INTO dv (i) SELECT i FROM range(400000, 800000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) dv;
+
+query
+SELECT pg_total_relation_size('dv') < 2 * bytes + 200000 AS no_data FROM dv_size;
+----
+no_data
+t
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',') AS compression FROM pragma_storage_info('dv')
+WHERE column_name NOT IN ('v', 'a') GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression
+b	Constant
+d	Constant
+i	Numbers
+l	Constant
+m	Constant
+n	Constant
+nothing	Constant
+s	Constant
+u	Constant
+
+foreach step merge update
+
+statement ok
+VACUUM (COMPACT_TABLE) dv;
+
+query
+SELECT pg_total_relation_size('dv') < 2 * bytes + 200000 AS no_data FROM dv_size;
+----
+no_data
+t
+
+query
+SELECT count(*) AS rows, count(DISTINCT i) AS ids,
+       count(*) FILTER (WHERE n = 7) AS n, count(*) FILTER (WHERE d = 0.1) AS d, count(*) FILTER (WHERE m = 12345678901234567890.1234) AS m,
+       count(*) FILTER (WHERE b) AS b, count(*) FILTER (WHERE s = 'short') AS s, count(*) FILTER (WHERE octet_length(l) = 1260) AS l,
+       count(*) FILTER (WHERE u = '11111111-2222-3333-4444-555555555555') AS u, count(*) FILTER (WHERE v = INTERVAL '1 month 2 days') AS v,
+       count(*) FILTER (WHERE a = ARRAY[1, 2, 3]) AS a, count(*) FILTER (WHERE nothing IS NULL) AS nothing
+FROM dv WHERE i % 1000 <> 999;
+----
+rows	ids	n	d	m	b	s	l	u	v	a	nothing
+799200	799200	799200	799200	799200	799200	799200	799200	799200	799200	799200	799200
+
+query
+SELECT i, n, d, m, b, s, left(l, 9) AS l, u, v, a, nothing FROM dv WHERE i IN (0, 399998, 400000, 799998) ORDER BY i;
+----
+i	n	d	m	b	s	l	u	v	a	nothing
+0	7	0.1	12345678901234567890.1234	t	short	a default	11111111-2222-3333-4444-555555555555	1 mon 2 days	{1,2,3}	NULL
+399998	7	0.1	12345678901234567890.1234	t	short	a default	11111111-2222-3333-4444-555555555555	1 mon 2 days	{1,2,3}	NULL
+400000	7	0.1	12345678901234567890.1234	t	short	a default	11111111-2222-3333-4444-555555555555	1 mon 2 days	{1,2,3}	NULL
+799998	7	0.1	12345678901234567890.1234	t	short	a default	11111111-2222-3333-4444-555555555555	1 mon 2 days	{1,2,3}	NULL
+
+statement ok
+UPDATE dv SET n = i, d = i, m = i, b = false, s = 'other', l = 'other', u = '99999999-2222-3333-4444-555555555555', v = '3 days', a = ARRAY[i], nothing = 'something' WHERE i % 1000 = 999;
+
+query
+SELECT count(*) FILTER (WHERE n = i) AS n, count(*) FILTER (WHERE d = i) AS d, count(*) FILTER (WHERE m = i) AS m, count(*) FILTER (WHERE NOT b) AS b,
+       count(*) FILTER (WHERE s = 'other') AS s, count(*) FILTER (WHERE l = 'other') AS l, count(*) FILTER (WHERE u = '99999999-2222-3333-4444-555555555555') AS u, count(*) FILTER (WHERE v = '3 days') AS v,
+       count(*) FILTER (WHERE a = ARRAY[i]) AS a, count(nothing) AS nothing
+FROM dv;
+----
+n	d	m	b	s	l	u	v	a	nothing
+801	800	800	800	800	800	800	800	800	800
+
+endloop
+
+statement ok
+DROP TABLE dv, dv_size;
+
+endloop

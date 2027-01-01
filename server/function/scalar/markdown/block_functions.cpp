@@ -30,6 +30,7 @@
 #include "server/formats/markdown/vector_writer.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/markdown/block_vocabulary.hpp"
+#include "server/function/scalar/string/roman.hpp"
 
 namespace duckdb {
 
@@ -1212,23 +1213,6 @@ static std::string_view GetAttributeOf(const MdBlockView& block
 
 // Ordered-list markers. Pandoc carries the style and delimiter separately from
 // the number, so a list starting at iii) round-trips as iii) rather than 3.
-static std::string RomanNumeral(int n, bool upper) {
-  static constexpr int values[] = {1000, 900, 500, 400, 100, 90, 50,
-                                   40,   10,  9,   5,   4,   1};
-  static const char* lower[] = {"m",  "cm", "d",  "cd", "c",  "xc", "l",
-                                "xl", "x",  "ix", "v",  "iv", "i"};
-  static const char* upper_s[] = {"M",  "CM", "D",  "CD", "C",  "XC", "L",
-                                  "XL", "X",  "IX", "V",  "IV", "I"};
-  std::string out;
-  for (size_t i = 0; i < 13 && n > 0; i++) {
-    while (n >= values[i]) {
-      out += upper ? upper_s[i] : lower[i];
-      n -= values[i];
-    }
-  }
-  return out;
-}
-
 static std::string AlphaNumeral(int n, bool upper) {
   std::string out;
   while (n > 0) {
@@ -1244,9 +1228,10 @@ static std::string FormatListMarker(int number, std::string_view style,
   const std::string_view suffix = delimiter == ')' ? ") " : ". ";
   const int counted = std::max(number, 1);
   if (style == "LowerRoman") {
-    return absl::StrCat(RomanNumeral(counted, false), suffix);
+    return absl::StrCat(absl::AsciiStrToLower(irs::RomanNumeral(counted)),
+                        suffix);
   } else if (style == "UpperRoman") {
-    return absl::StrCat(RomanNumeral(counted, true), suffix);
+    return absl::StrCat(irs::RomanNumeral(counted), suffix);
   } else if (style == "LowerAlpha") {
     return absl::StrCat(AlphaNumeral(counted, false), suffix);
   } else if (style == "UpperAlpha") {
@@ -2243,8 +2228,7 @@ static void RegisterParseMarkdownToMdBlocks(BuiltinFunctions& loader) {
           continue;
         }
         const auto blocks = markdown_utils::ParseBlocks(texts[idx].AsView());
-        const auto offset =
-          markdown_writer::WriteList(result, i, blocks.size());
+        const auto offset = ListVector::AppendList(result, i, blocks.size());
         auto& fields =
           StructVector::GetEntries(ListVector::GetChildMutable(result));
         for (idx_t b = 0; b < blocks.size(); b++) {

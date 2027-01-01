@@ -668,13 +668,13 @@ bool RightsInVersion::SeesByGrants(const RoleAccess& role,
   const auto& kind = RightsOf(header.kind);
   switch (header.kind) {
     case Kind::Subscription:
-    case Kind::Secret:
       return role.Uses(owner);
     case Kind::Schema:
     case Kind::Sequence:
     case Kind::Type:
     case Kind::Job:
     case Kind::Server:
+    case Kind::Secret:
     case Kind::Function:
     case Kind::Table:
     case Kind::View:

@@ -1281,11 +1281,7 @@ static JSONTexts EncodeValues(JSONEncodeContext& ctx, Vector& value_v,
 }
 
 static string_t TextString(const JSONTexts& texts, idx_t row) {
-  const auto size = texts.Length(row);
-  if (size > string_t::MAX_STRING_SIZE) {
-    string_t::ThrowTooLarge(size);
-  }
-  return string_t(texts.Begin(row), UnsafeNumericCast<uint32_t>(size));
+  return string_t(texts.Begin(row), string_t::CheckedSize(texts.Length(row)));
 }
 
 static void WriteTexts(const JSONTexts& texts, idx_t count, Vector& result) {
@@ -1835,14 +1831,9 @@ static std::unique_ptr<FunctionLocalState> InitNestedToJSONLocalState(
     parameters.context
       ? std::make_unique<NestedToJSONLocalState>(*parameters.context)
       : std::make_unique<NestedToJSONLocalState>(Allocator::DefaultAllocator());
-  auto& json_type_cast =
-    downCast<NestedToJSONCastData>(*parameters.cast_data).json_type_cast;
-  if (json_type_cast.HasFunction() && json_type_cast.HasInitLocalState()) {
-    CastLocalStateParameters json_type_parameters(parameters,
-                                                  json_type_cast.GetCastData());
-    result->json_type_cast_state =
-      json_type_cast.InitLocalState(json_type_parameters);
-  }
+  result->json_type_cast_state =
+    downCast<NestedToJSONCastData>(*parameters.cast_data)
+      .json_type_cast.InitChildState(parameters);
   return std::move(result);
 }
 

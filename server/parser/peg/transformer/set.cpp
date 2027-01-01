@@ -22,6 +22,7 @@
 #include "iresearch/utils/icu/datetime/timezone.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/default.hpp"
@@ -375,9 +376,8 @@ static std::unique_ptr<ParsedExpression> TimeZoneFromInterval(
   const std::string& literal) {
   interval_t offset;
   if (!Interval::FromString(literal, offset)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-      ERR_MSG("invalid input syntax for type interval: \"", literal, "\""));
+    irs::ThrowSqlError(irs::pg::InvalidSyntax("interval", literal,
+                                              ERRCODE_INVALID_DATETIME_FORMAT));
   }
   if (offset.months != 0 || offset.days != 0) {
     THROW_SQL_ERROR(

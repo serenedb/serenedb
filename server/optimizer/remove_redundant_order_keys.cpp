@@ -70,8 +70,7 @@ void ApplyFunctionalDependencies::VisitLogicalAggregate(
   // TODO: use child FDs to simplify groupings.
   result.clear();
 
-  if (aggr.groups.empty() || aggr.grouping_sets.size() > 1 ||
-      !aggr.grouping_functions.empty()) {
+  if (aggr.groups.empty() || !aggr.HasOneGrouping()) {
     return;
   }
   column_binding_set_t key;

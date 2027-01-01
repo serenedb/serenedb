@@ -273,6 +273,32 @@ TEST(SharedBudgetTest, ConcurrentChargesStayWithinTheLimit) {
   EXPECT_EQ(0, budget.Used());
 }
 
+TEST(SharedBudgetTest, ARefusedLimitRefusesNoCharge) {
+  constexpr size_t kRounds = 200'000;
+  SharedBudget budget{8 * kMiB};
+  ASSERT_FALSE(budget.TryCharge(kMiB));
+  std::atomic_bool done = false;
+  size_t refused = 0;
+  {
+    const std::jthread charges{[&] {
+      for (size_t round = 0; round != kRounds; ++round) {
+        if (budget.TryCharge(kMiB)) {
+          ++refused;
+        } else {
+          budget.Free(kMiB);
+        }
+      }
+      done = true;
+    }};
+    while (!done) {
+      ASSERT_NE(0, budget.TrySetLimit(kKiB));
+    }
+  }
+  EXPECT_EQ(0, refused);
+  EXPECT_EQ(8 * kMiB, budget.Limit());
+  budget.Free(kMiB);
+}
+
 TEST(LocalBudgetTest, GrowsItsReserveByWhatItHoldsUpToAStep) {
   constexpr auto kTag = MemoryTag::EXTENSION;
   auto& pool = BufferPool::Get();

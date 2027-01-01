@@ -1,7 +1,8 @@
 control substitution on
 
 # CREATE INDEX keeps every whole segment's column file and writes only its
-# index files; ALTER keeps the index files and writes only the column file.
+# index files, unless it changes a column's codec; ALTER keeps the index files
+# and writes only the column file.
 # Deletes and patches made before and after stay, through a log replay and a
 # snapshot.
 
@@ -54,7 +55,21 @@ CREATE TEXT SEARCH DICTIONARY prr_words AS split_text(case := 'lower');
 
 
 statement ok
-CREATE INDEX prr_body ON prr USING inverted(body prr_words);
+CREATE TEMP TABLE prr_columns AS SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col');
+
+
+statement ok
+CREATE INDEX prr_body ON prr USING inverted(body prr_words) INCLUDE (id);
+
+
+query
+SELECT count(*) AS new_columns FROM (
+    SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col')
+    EXCEPT SELECT file FROM prr_columns
+);
+----
+new_columns
+0
 
 
 query
@@ -96,6 +111,221 @@ rows	n
 
 
 statement ok
+CREATE TABLE prv (id INT PRIMARY KEY, emb FLOAT[3], n INT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO prv VALUES (1, [1, 0, 0]::FLOAT[3], 10);
+
+statement ok
+VACUUM (FLUSH_TABLE) prv;
+
+statement ok
+INSERT INTO prv VALUES (2, [0, 1, 0]::FLOAT[3], 20);
+
+statement ok
+VACUUM (FLUSH_TABLE) prv;
+
+statement count 2
+UPDATE prv SET n = -n;
+
+query
+SELECT metric, value FROM sdb_metrics
+WHERE relation_id = 'prv'::regclass::oid AND metric IN ('num_files', 'num_segments') ORDER BY metric;
+----
+metric	value
+num_files	4
+num_segments	2
+
+statement ok
+CREATE TEMP TABLE prv_columns AS SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col');
+
+statement ok
+CREATE INDEX prv_ann ON prv USING inverted(emb hnsw (metric = 'l2', quant = 'none'));
+
+query
+SELECT count(*) AS new_columns FROM (
+    SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col')
+    EXCEPT SELECT file FROM prv_columns
+);
+----
+new_columns
+0
+
+query
+SELECT metric, value FROM sdb_metrics
+WHERE relation_id = 'prv'::regclass::oid AND metric IN ('num_files', 'num_segments') ORDER BY metric;
+----
+metric	value
+num_files	6
+num_segments	2
+
+# A codec or a level that a column doesn't have yet reaches the rows on disk, so
+# the build writes them anew. Naming the ones that the column has keeps its files.
+
+statement ok
+CREATE TABLE prc_sizes (codec TEXT, level INT, new_columns INT, bytes BIGINT);
+
+foreach declared,codec,level,new_columns zstd(compression_level=2),zstd,2,0 zstd(compression_level=2),zstd,19,1 zstd(compression_level=2),dict_zstd,2,1 lz4,zstd,2,1
+
+statement ok
+CREATE TABLE prc (id INT PRIMARY KEY, body TEXT USING COMPRESSION ${declared}, n INT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO prc SELECT i, 'row ' || i || ' of ' || repeat(md5((i % 97)::TEXT), 3), i FROM range(0, 1000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) prc;
+
+statement ok
+INSERT INTO prc SELECT i, 'row ' || i || ' of ' || repeat(md5((i % 97)::TEXT), 3), i FROM range(1000, 2000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) prc;
+
+statement ok
+CREATE TEMP TABLE prc_columns AS SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col');
+
+statement ok
+CREATE INDEX prc_n ON prc USING inverted(n) INCLUDE (body included (compression = '${codec}', compression_level = ${level}));
+
+query
+SELECT count(*) = ${new_columns} AS writes_only_what_changes FROM (
+    SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col')
+    EXCEPT SELECT file FROM prc_columns
+);
+----
+writes_only_what_changes
+t
+
+query
+SELECT lower(compression) = '${codec}' AS in_codec, sum(count) AS rows FROM pragma_storage_info('prc')
+WHERE column_name = 'body' AND segment_type <> 'VALIDITY' GROUP BY in_codec;
+----
+in_codec	rows
+t	2000
+
+statement ok
+INSERT INTO prc_sizes SELECT '${codec}', ${level}, ${new_columns}, sum(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT)
+FROM pragma_storage_info('prc', include_segment_info = true) WHERE column_name = 'body' AND segment_type <> 'VALIDITY';
+
+query
+SELECT count(*) AS rows FROM prc WHERE n BETWEEN 990 AND 1009 AND body = 'row ' || id || ' of ' || repeat(md5((id % 97)::TEXT), 3);
+----
+rows
+20
+
+statement ok
+DROP TABLE prc;
+
+statement ok
+DROP TABLE prc_columns;
+
+endloop
+
+query
+SELECT (SELECT bytes FROM prc_sizes WHERE codec = 'zstd' AND level = 19) <
+       (SELECT bytes FROM prc_sizes WHERE codec = 'zstd' AND level = 2 AND new_columns = 1) AS level_19_is_smaller;
+----
+level_19_is_smaller
+t
+
+# The second build of a transaction finds the codec that the first one named. A
+# column that comes with a codec in the same statement as a key has no rows yet.
+
+statement ok
+CREATE TABLE prt (id INT PRIMARY KEY, body TEXT, n INT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO prt SELECT i, 'row ' || i, i FROM range(1000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) prt;
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE INDEX prt_body ON prt USING inverted(n) INCLUDE (body included (compression = 'zstd'));
+
+statement ok
+CREATE TEMP TABLE prt_columns AS SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col');
+
+statement ok
+CREATE INDEX prt_id ON prt USING inverted(id);
+
+query
+SELECT count(*) AS new_columns FROM (
+    SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col')
+    EXCEPT SELECT file FROM prt_columns
+);
+----
+new_columns
+0
+
+statement ok
+COMMIT;
+
+statement ok
+ALTER TABLE prt ADD COLUMN note TEXT USING COMPRESSION zstd, ADD UNIQUE (n);
+
+query
+SELECT count(*) AS new_columns FROM (
+    SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col')
+    EXCEPT SELECT file FROM prt_columns
+);
+----
+new_columns
+0
+
+query
+SELECT compression, sum(count) AS rows FROM pragma_storage_info('prt')
+WHERE column_name = 'body' AND segment_type <> 'VALIDITY' GROUP BY compression;
+----
+compression	rows
+ZSTD	1000
+
+statement ok
+CREATE TABLE prx (id INT PRIMARY KEY, emb FLOAT[3]) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO prx SELECT i, [i, i + 1, i + 2]::FLOAT[3] FROM range(1000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) prx;
+
+statement ok
+CREATE TEMP TABLE prx_columns AS SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col');
+
+foreach compression,new_columns true,0 false,1
+
+statement ok
+CREATE OR REPLACE INDEX prx_ann ON prx USING inverted(emb hnsw (metric = 'l2', quant = 'none', compression = ${compression}));
+
+query
+SELECT count(*) = ${new_columns} AS writes_only_what_changes FROM (
+    SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col')
+    EXCEPT SELECT file FROM prx_columns
+);
+----
+writes_only_what_changes
+t
+
+query
+SELECT bool_or(compression = 'Uncompressed') = NOT ${compression} AS in_codec FROM pragma_storage_info('prx')
+WHERE column_name = 'emb' AND segment_type = 'FLOAT';
+----
+in_codec
+t
+
+query
+SELECT id FROM prx_ann ORDER BY emb <-> [500, 501, 502]::FLOAT[3] LIMIT 1;
+----
+id
+500
+
+endloop
+
+statement ok
 SET sdb_faults = 'crash_on_packet';
 
 
@@ -110,6 +340,13 @@ SELECT count(*) AS rows, sum(n) AS n FROM prr WHERE body @@ 'word3';
 rows	n
 171	1140804
 
+
+connection after_log
+query
+SELECT id, n FROM prv_ann ORDER BY emb <-> [0, 1, 0]::FLOAT[3] LIMIT 1;
+----
+id	n
+2	-20
 
 connection after_log
 statement ok
@@ -220,7 +457,7 @@ SET sdb_faults = 'search_backfill_rewrites_all';
 
 connection after_snapshot
 statement ok
-CREATE INDEX prw_body ON prw USING inverted(body prr_words);
+CREATE INDEX prw_body ON prw USING inverted(body prr_words) INCLUDE (id);
 
 
 connection after_snapshot

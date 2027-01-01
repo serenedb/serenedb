@@ -85,15 +85,11 @@ void StoreValue(duckdb::Vector& result, duckdb::idx_t row, const T& value) {
 template<typename T>
 void StoreList(duckdb::Vector& list, duckdb::idx_t row,
                std::span<const T> values) {
-  const auto offset = duckdb::ListVector::GetListSize(list);
-  duckdb::ListVector::Reserve(list, offset + values.size());
+  const auto offset = duckdb::ListVector::AppendList(list, row, values.size());
   auto& child = duckdb::ListVector::GetChildMutable(list);
   for (size_t i = 0; i < values.size(); ++i) {
     StoreValue(child, offset + i, values[i]);
   }
-  duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(list)[row] = {
-    offset, values.size()};
-  duckdb::ListVector::SetListSize(list, offset + values.size());
 }
 
 template<typename T>

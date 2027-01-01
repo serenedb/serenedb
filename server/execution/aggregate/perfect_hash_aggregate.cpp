@@ -24,7 +24,6 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/containers/reference_map.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/pairwise_merge.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -80,25 +79,7 @@ PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(
   }
   payload_types.append_range(payload_types_filters);
   aggregate_objects = AggregateObject::CreateAggregateObjects(bindings);
-
-  // filter_indexes must be pre-built, not lazily instantiated in parallel...
-  idx_t aggregate_input_idx = 0;
-  for (auto& aggregate : aggregates) {
-    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-    aggregate_input_idx += aggr.GetChildren().size();
-  }
-  for (auto& aggregate : aggregates) {
-    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-    if (aggr.GetFilter()) {
-      auto& filter_ref = *aggr.GetFilter();
-      auto& bound_ref_expr = downCast<BoundReferenceExpression>(filter_ref);
-      if (filter_indexes.try_emplace(filter_ref, bound_ref_expr.Index())
-            .second) {
-        bound_ref_expr.IndexMutable() = aggregate_input_idx;
-      }
-      ++aggregate_input_idx;
-    }
-  }
+  payload_columns = AggregateObject::BindPayload(aggregates);
 }
 
 std::unique_ptr<PerfectAggregateHashTable>
@@ -246,25 +227,7 @@ SinkResultType PhysicalPerfectHashAggregate::Sink(
     auto& bound_ref_expr = downCast<BoundReferenceExpression>(*group);
     group_chunk.data[group_idx].Reference(chunk.data[bound_ref_expr.Index()]);
   }
-  idx_t aggregate_input_idx = 0;
-  for (auto& aggregate : aggregates) {
-    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-    for (auto& child_expr : aggr.GetChildren()) {
-      D_ASSERT(child_expr->GetExpressionType() == ExpressionType::BOUND_REF);
-      auto& bound_ref_expr = downCast<BoundReferenceExpression>(*child_expr);
-      aggregate_input_chunk.data[aggregate_input_idx++].Reference(
-        chunk.data[bound_ref_expr.Index()]);
-    }
-  }
-  for (auto& aggregate : aggregates) {
-    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-    if (aggr.GetFilter()) {
-      auto it = filter_indexes.find(*aggr.GetFilter());
-      D_ASSERT(it != filter_indexes.end());
-      aggregate_input_chunk.data[aggregate_input_idx++].Reference(
-        chunk.data[it->second]);
-    }
-  }
+  aggregate_input_chunk.ReferenceColumns(chunk, payload_columns);
 
   group_chunk.Verify();
   aggregate_input_chunk.Verify();

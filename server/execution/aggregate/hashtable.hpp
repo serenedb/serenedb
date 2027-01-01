@@ -199,13 +199,21 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   idx_t AddChunk(DataChunk& groups, GroupRuns& runs, Vector& run_hashes,
                  DataChunk& payload, const std::vector<idx_t>& filter);
   idx_t AddChunk(DataChunk& groups, DataChunk& payload, AggregateType filter);
-  using before_update_callback_t = std::function<void(
-    const Vector& group_addresses, const SelectionVector& new_groups,
-    idx_t new_group_count)>;
   //! Adds a chunk and invokes a callback with stable row-start addresses before
   //! updating the aggregate states.
+  template<typename BEFORE_UPDATE>
   idx_t AddChunk(DataChunk& groups, DataChunk& payload, AggregateType filter,
-                 const before_update_callback_t& before_update);
+                 const BEFORE_UPDATE& before_update) {
+    if (groups.size() == 0) {
+      return 0;
+    }
+    sink_count += groups.size();
+    const auto new_group_count =
+      FindOrCreateGroups(groups, state.addresses, state.new_groups);
+    before_update(state.addresses, state.new_groups, new_group_count);
+    UpdateFoundGroups(payload, AggregatesOf(filter), groups.size());
+    return new_group_count;
+  }
   //! Adds a chunk and returns the stable row-start addresses and input indexes
   //! of newly created groups.
   idx_t AddChunkAndGetNewGroups(DataChunk& groups, DataChunk& payload,
@@ -569,6 +577,9 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
                                    const SelectionVector& offsets,
                                    const SLICE& slice);
 
+  std::vector<idx_t> AggregatesOf(AggregateType type) const;
+  void UpdateFoundGroups(DataChunk& payload, const std::vector<idx_t>& filter,
+                         idx_t count);
   void UpdateAggregates(DataChunk& payload, const std::vector<idx_t>& filter,
                         idx_t count, bool ht_offsets_valid = true);
   bool UpdateAggregatesClustered(DataChunk& payload,

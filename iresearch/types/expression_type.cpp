@@ -72,6 +72,12 @@ std::string_view ExpressionTypeToOperator(ExpressionType type) {
   }
 }
 
+void ThrowUnsupportedComparison(ExpressionType type) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Unsupported comparison type ", magic_enum::enum_name(type)));
+}
+
 ExpressionType NegateComparisonExpression(ExpressionType type) {
   ExpressionType negated_type = ExpressionType::INVALID;
   switch (type) {

@@ -395,6 +395,50 @@ count	sum
 500	10243500
 
 
+# 100 rows are asked about nine of them: no phrase is skipped
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
+SELECT count(*), sum(id)
+FROM long_idx
+WHERE body @@ 'rare'
+  AND NOT (body @@ ts_any([
+    ts_phrase('p0 q0'), ts_phrase('p2 q2'), ts_phrase('p4 q4'), ts_phrase('p6 q6'), ts_phrase('p8 q8'),
+    ts_phrase('p10 q10'), ts_phrase('p12 q12'), ts_phrase('p14 q14'), ts_phrase('p16 q16')
+  ]));
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star(), sum(#0)
+      TABLE_SCAN (est=8000, rows=73) Index: long_idx; Lookup: search; Projections: id
+        Index Filter Prepare: Segments: 1 of 1
+          Bool {Posting Lists: 1; Estimated Matches: 96; Postings: 100}
+            Must
+              Terms {Field: body(string); Values: 'rare'}
+            Must Not
+              Phrase {Field: body(string); Parts: "Term:p0(0, 0); Term:q0(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p2(0, 0); Term:q2(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p4(0, 0); Term:q4(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p6(0, 0); Term:q6(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p8(0, 0); Term:q8(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p10(0, 0); Term:q10(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p12(0, 0); Term:q12(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p14(0, 0); Term:q14(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p16(0, 0); Term:q16(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+        Index Filter Execute: Rows: 73
+          docs::Walk<lead::BooleanSparse> {Plans: 1; Calls: 38; Rows: 73}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 3}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 97; Timed: 3; Rows: 3}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 94; Timed: 3; Rows: 3}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 91; Timed: 3; Rows: 3}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 88; Timed: 3; Rows: 3}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 85; Timed: 3; Rows: 3}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 82; Timed: 3; Rows: 3}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 79; Timed: 3; Rows: 3}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 76; Timed: 3; Rows: 3}
+
+
 # 20 phrases only add to the score
 
 query
@@ -586,3 +630,20 @@ RESULT_COLLECTOR (rows=0)
                   Granular Range {Field: id(numeric); Range: >=0; Score: unscored; Estimated Matches: 40,000}
             Index Filter Execute: Rows: 100
               hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 38; Rows: 100}
+
+
+# 100 rows are asked about words with scorers of their own
+
+query
+SELECT count(*), sum(score)::DECIMAL(20, 1)
+FROM (
+    SELECT BM25(long_idx.tableoid) AS score
+    FROM long_idx
+    WHERE body @@ 'rare'
+      AND ((body @@ 'r0')::score('raw_tf()')
+        OR (body @@ 'r1')::score('constant(2)')
+        OR (id >= 0)::score(NULL))
+);
+----
+count	sum
+100	253.9

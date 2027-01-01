@@ -34,12 +34,7 @@ JoinCondition JoinCondition::Copy() const {
     return copy;
   }
 
-  JoinCondition copy(left->Copy());
-  const auto& expr_stats = GetExpressionStats();
-  if (expr_stats) {
-    copy.SetExpressionStats(expr_stats->ToUnique());
-  }
-  return copy;
+  return JoinCondition(left->Copy());
 }
 
 std::unique_ptr<Expression> JoinCondition::CreateExpression(

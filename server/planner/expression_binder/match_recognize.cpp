@@ -64,7 +64,8 @@ std::unique_ptr<ParsedExpression> MatchRecognizeStateField(
   return CreateStructExtract(state, field);
 }
 
-//! read. The row the match is reported on is not one of them.
+//! An empty match covers no rows, so nothing of it can be read. The row the
+//! match is reported on is not one of them.
 static std::unique_ptr<ParsedExpression> OnlyWhenMatched(
   const std::string& state, std::unique_ptr<ParsedExpression> value) {
   auto in_match = std::make_unique<OperatorExpression>(

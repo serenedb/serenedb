@@ -97,6 +97,9 @@ static void InitializeVariants(DataChunk& offsets, Vector& result,
     values_offset += values_entry.length;
 
     //! value
+    if (blob_sizes[i] > string_t::MAX_STRING_SIZE) [[unlikely]] {
+      VariantUtils::ThrowRowTooLarge();
+    }
     blob_data[i] = StringVector::EmptyString(blob, blob_sizes[i]);
   }
 
@@ -237,7 +240,7 @@ static bool CastToVARIANT(Vector& source, Vector& result, idx_t count,
   DataChunk offsets;
   offsets.Initialize(Allocator::DefaultAllocator(),
                      {LogicalType::UINTEGER, LogicalType::UINTEGER,
-                      LogicalType::UINTEGER, LogicalType::UINTEGER},
+                      LogicalType::UINTEGER, LogicalType::UBIGINT},
                      count);
   offsets.SetChildCardinality(count);
   auto& keys = VariantVector::GetKeys(result);

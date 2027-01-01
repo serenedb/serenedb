@@ -11,6 +11,8 @@
 
 #include "iresearch/types/variant/utils.hpp"
 
+#include <limits>
+
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/type_visitor.hpp"
@@ -19,6 +21,8 @@
 #include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/types/variant/value_convert.hpp"
 #include "iresearch/types/variant/visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"

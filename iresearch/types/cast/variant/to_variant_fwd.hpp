@@ -199,7 +199,7 @@ void WriteArrayChildren(VariantVectorData& result,
 template<bool WRITE_DATA>
 void WriteVariantMetadata(
   ToVariantGlobalResultData& result, idx_t result_index,
-  uint32_t* values_offsets, uint32_t blob_offset,
+  uint32_t* values_offsets, idx_t blob_offset,
   optional_ptr<const SelectionVector> value_index_selvec, idx_t i,
   VariantLogicalType type_id) {
   auto& values_offset_data = values_offsets[result_index];
@@ -210,7 +210,8 @@ void WriteVariantMetadata(
 
     values_offset = values_list_entry.offset + values_offset_data;
     variant.type_ids_data[values_offset] = static_cast<uint8_t>(type_id);
-    variant.byte_offset_data[values_offset] = blob_offset;
+    variant.byte_offset_data[values_offset] =
+      UnsafeNumericCast<uint32_t>(blob_offset);
     if (value_index_selvec) {
       variant.values_index_data[value_index_selvec->get_index(i)] =
         values_offset_data;
@@ -240,7 +241,7 @@ IRS_FORCE_INLINE void WriteValue(
 
 template<bool WRITE_DATA>
 void HandleVariantNull(ToVariantGlobalResultData& result, idx_t result_index,
-                       uint32_t* values_offsets, uint32_t blob_offset,
+                       uint32_t* values_offsets, idx_t blob_offset,
                        optional_ptr<const SelectionVector> value_index_selvec,
                        idx_t i, const bool is_root) {
   if (is_root) {

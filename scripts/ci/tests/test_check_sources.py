@@ -96,7 +96,8 @@ def test_a_check_names_the_place(check, name, path, text, line, words):
 @pytest.mark.parametrize("path, text", [
     ("server/a.hpp", LICENSE + "\n#pragma once\n\n// std::stoi(s) throw X{}\nauto s = R\"(throw std::ranges::sort(v))\";\n"),
     ("server/a.cpp", LICENSE + "\nvoid f() {\n  try {\n  } catch (...) {\n    throw;\n  }\n"
-                               "  throw irs::ParameterNotResolved{};\n  throw std::bad_alloc{};\n}\n"),
+                               "  throw irs::ParameterNotResolved{};\n  throw std::bad_alloc{};\n"
+                               "  throw cuda::CudaException{\"x\"};\n}\n"),
     ("server/a.cpp", LICENSE + "\nint a = 10'000;\nauto f = [&] mutable { return 'x'; };\nenum class E { X, };\n"),
     ("tests/drivers/c/client.h", LICENSE + "\n#pragma once\n\nint x;\n"),
     ("tests/sqllogic/a.test", "query I\nSELECT $${a}$$, $${'a'=1}$$\n----\n"),

@@ -401,7 +401,8 @@ int AdaptDPrime(int d, int d_prime, PairCounts counts) {
 }  // namespace
 
 std::vector<float> TrainLloyd(const float* x, size_t n, size_t d, size_t k,
-                              const KMeansParams& params) {
+                              const KMeansParams& params,
+                              KMeansAssigner* assigner) {
   SDB_ASSERT(n >= k);
   std::vector<float> sampled;
   if (n > k * params.max_points_per_centroid) {
@@ -412,6 +413,9 @@ std::vector<float> TrainLloyd(const float* x, size_t n, size_t d, size_t k,
   }
   if (n == k) {
     return {x, x + d * k};
+  }
+  if (assigner) {
+    assigner->Load(x, n);
   }
   std::vector<int64_t> assign(n);
   std::vector<float> dis(n);
@@ -436,7 +440,9 @@ std::vector<float> TrainLloyd(const float* x, size_t n, size_t d, size_t k,
     float obj = 0;
     float prev_obj = 0;
     for (uint32_t i = 0; i < params.niter; i++) {
-      if (params.inner_product) {
+      if (assigner) {
+        assigner->Assign(centroids.data(), k, dis.data(), assign.data());
+      } else if (params.inner_product) {
         NearestIP(x, n, centroids.data(), k, d, dis.data(), assign.data());
       } else {
         NearestL2(x, n, centroids.data(), k, d, dis.data(), assign.data());

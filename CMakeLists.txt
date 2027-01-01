@@ -107,6 +107,11 @@ option(
 )
 
 option(SDB_EMBEDDED_DOCS "embed the documentation from docs/ into serenedb" ON)
+option(
+    SDB_IVF_BUILD_CUDA
+    "use CUDA to build uncompressed inner-product IVF indexes"
+    OFF
+)
 
 option(
     SDB_TPC_EXTENSIONS
@@ -646,6 +651,10 @@ link_libraries(
     $<BUILD_LOCAL_INTERFACE:cxxabi_static>
     $<BUILD_LOCAL_INTERFACE:cxx_static>
 )
+
+if(SDB_IVF_BUILD_CUDA)
+    include(IvfCuda)
+endif()
 
 ################################################################################
 ## 3RD PARTY

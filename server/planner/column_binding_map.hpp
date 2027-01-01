@@ -11,8 +11,11 @@
 
 #pragma once
 
+#include <memory>
+
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "server/parser/tree_delete.hpp"
 #include "server/planner/column_binding.hpp"
 
 namespace duckdb {
@@ -21,5 +24,10 @@ template<typename T>
 using column_binding_map_t = irs::containers::FlatHashMap<ColumnBinding, T>;
 
 using column_binding_set_t = irs::containers::FlatHashSet<ColumnBinding>;
+
+void RebindColumns(std::unique_ptr<Expression>& expr,
+                   const column_binding_map_t<ColumnBinding>& bindings);
+void RebindColumns(LogicalOperator& op,
+                   const column_binding_map_t<ColumnBinding>& bindings);
 
 }  // namespace duckdb

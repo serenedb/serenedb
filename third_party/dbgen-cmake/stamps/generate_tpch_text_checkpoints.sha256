@@ -1,3 +1,0 @@
-ba8e68107c3a77898763d3acd48174473cebadcbe7bb5910f0a032fffefe52c6  scripts/generate_tpch_text_checkpoints.py
-940e04761d1932904e6aa8bcbb55f44cd4d2a254dd9aedb0d5bb448eb01dd518  third_party/dbgen-cmake/include/dbgen/text_pool_checkpoints.h
-8096f459bc742aa82679e5c1bafb79e467ee2193ed830e961fe823add0aebde7  third_party/dbgen/include/dbgen/dists_dss.h

@@ -39,15 +39,19 @@ struct string_t {
   static constexpr idx_t INLINE_BYTES = 12 * sizeof(char);
   static constexpr idx_t HEADER_SIZE = sizeof(uint32_t) + PREFIX_BYTES;
   static constexpr idx_t MAX_STRING_SIZE = std::numeric_limits<uint32_t>::max();
-  [[noreturn]] static void ThrowTooLarge(idx_t size);
+  [[noreturn]] static void ThrowTooLarge(idx_t size,
+                                         std::string_view function = {});
+  static uint32_t CheckedSize(idx_t size, std::string_view function = {}) {
+    if (size > MAX_STRING_SIZE) [[unlikely]] {
+      ThrowTooLarge(size, function);
+    }
+    return static_cast<uint32_t>(size);
+  }
   static string_t Unsafe(std::string_view data) {
     return string_t(data.data(), UnsafeNumericCast<uint32_t>(data.size()));
   }
   static string_t Safe(std::string_view data) {
-    if (data.size() > MAX_STRING_SIZE) {
-      ThrowTooLarge(data.size());
-    }
-    return Unsafe(data);
+    return string_t(data.data(), CheckedSize(data.size()));
   }
   static constexpr idx_t PREFIX_LENGTH = PREFIX_BYTES;
   static constexpr idx_t INLINE_LENGTH = INLINE_BYTES;

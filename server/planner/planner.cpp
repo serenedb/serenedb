@@ -44,7 +44,6 @@
 #include "server/session/connection_context.hpp"
 #include "server/session/prepared_statement_data.hpp"
 #include "server/session/profiler/query_profiler.hpp"
-#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -71,16 +70,11 @@ void Planner::Optimize() {
 #ifdef DEBUG
   plan->Verify(context);
 #endif
-  const bool optimize = Settings::Get<EnableOptimizerSetting>(context);
   if (plan->RequireOptimizer()) {
     {
       auto optimizer_timer = profiler.StartTimer<MetricOptimizerTotalTime>();
       Optimizer optimizer(*binder, context);
-      if (optimize) {
-        plan = optimizer.Optimize(std::move(plan));
-      } else {
-        plan = optimizer.LowerMandatoryAggregateRewrites(std::move(plan));
-      }
+      plan = optimizer.Optimize(std::move(plan));
       D_ASSERT(plan);
     }
 #ifdef DEBUG

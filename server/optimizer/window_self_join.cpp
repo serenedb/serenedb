@@ -192,6 +192,7 @@ std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(
     return op;
   }
   auto& partitions = w_expr0.Partitions();
+  changed = true;
 
   // --- Transformation ---
   auto input = std::move(window.children[0]);

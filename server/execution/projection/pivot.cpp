@@ -34,20 +34,8 @@ PhysicalPivot::PhysicalPivot(PhysicalPlan& physical_plan,
   children.push_back(child);
   // extract the empty aggregate expressions
   for (auto& aggr_expr : bound_pivot.aggregates) {
-    auto& aggr = downCast<BoundAggregateExpression>(*aggr_expr);
-    // for each aggregate, initialize an empty aggregate state and finalize it
-    // immediately
-    const auto state_size = aggr.Function().GetStateSize(aggr.BindInfo().get());
-    auto state = std::make_unique_for_overwrite<data_t[]>(state_size);
-    Vector state_vector(LogicalType::POINTER, 1);
-    SetStateAddresses(state_vector, state.get(), state_size, 1);
-    const AggregateStates states(aggr.Function(), aggr.BindInfo().get(),
-                                 state_vector, 1, physical_plan.ArenaRef());
-    Vector result_vector(aggr_expr->GetReturnType(), 1);
-    AggregateFinalizeInputData aggr_input_data(aggr, physical_plan.ArenaRef());
-    aggr.Function().GetStateFinalizeCallback()(state_vector, aggr_input_data,
-                                               result_vector, 1, 0);
-    empty_aggregates.push_back(result_vector.GetValue(0));
+    empty_aggregates.push_back(downCast<BoundAggregateExpression>(*aggr_expr)
+                                 .ValueWithoutRows(physical_plan.ArenaRef()));
   }
 }
 

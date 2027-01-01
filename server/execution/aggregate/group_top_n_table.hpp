@@ -59,8 +59,7 @@ class GroupTopNTable final : public GroupingSetTable {
 
   SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
                       OperatorSinkInput& input,
-                      DataChunk& aggregate_input_chunk,
-                      const std::vector<idx_t>& filter) const;
+                      DataChunk& aggregate_input_chunk) const;
   void Combine(ExecutionContext& context, GlobalSinkState& gstate,
                LocalSinkState& lstate) const;
   void Finalize(ClientContext& context, GlobalSinkState& gstate) const;

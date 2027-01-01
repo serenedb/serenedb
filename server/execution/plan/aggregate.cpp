@@ -37,7 +37,7 @@ static bool OnlyCounts(PhysicalOperator& input, const Expression& expression) {
   const auto& aggregate = downCast<BoundAggregateExpression>(expression);
   const auto& name = aggregate.Function().GetName();
   return (name == CountFun::Name || name == CountStarFun::Name) &&
-         !aggregate.IsDistinct() && !aggregate.GetFilter() &&
+         !aggregate.GetFilter() &&
          absl::c_all_of(aggregate.GetChildren(), [&](const auto& column) {
            return PhysicalHashAggregate::AggregateColumn(
                     input, downCast<BoundReferenceExpression>(*column).Index())
@@ -51,14 +51,6 @@ static bool CanUsePartitionedAggregate(
   if (!op.HasOneGrouping()) {
     return false;
   }
-  for (auto& expression : op.expressions) {
-    auto& aggregate = downCast<BoundAggregateExpression>(*expression);
-    if (aggregate.IsDistinct()) {
-      // distinct aggregates are not supported in partitioned hash aggregates
-      return false;
-    }
-  }
-
   return PhysicalPlanGenerator::HasSingleValuePartitions(
     context, op.groups, child, partition_columns);
 }
@@ -203,11 +195,8 @@ static bool CanUsePerfectHashAggregate(ClientContext& context,
   for (auto& expression : op.expressions) {
     auto& aggregate = downCast<BoundAggregateExpression>(*expression);
     const auto& function = aggregate.Function();
-    if (aggregate.IsDistinct() || !function.HasStateCombineCallback()) {
-      // distinct aggregates are not supported in perfect hash aggregates
-      return false;
-    }
-    if (!function.HasGetStateTypeCallback() ||
+    if (!function.HasStateCombineCallback() ||
+        !function.HasGetStateTypeCallback() ||
         function.HasStateDestructorCallback()) {
       return false;
     }
@@ -268,8 +257,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   if (op.groups.empty()) {
     // no groups: use the dedicated ungrouped aggregate path
     auto& group_by = Make<PhysicalUngroupedAggregate>(
-      op.types, std::move(op.expressions), op.estimated_cardinality,
-      op.distinct_validity);
+      op.types, std::move(op.expressions), op.estimated_cardinality);
     group_by.children.push_back(plan);
     return group_by;
   }
@@ -299,8 +287,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   auto& group_by = Make<PhysicalHashAggregate>(
     context, op.types, std::move(op.expressions), std::move(op.groups),
     std::move(op.grouping_sets), std::move(op.grouping_functions),
-    op.estimated_cardinality, group_validity, op.distinct_validity,
-    std::move(op.group_limit));
+    op.estimated_cardinality, group_validity, std::move(op.group_limit));
   auto& data = downCast<PhysicalHashAggregate>(group_by).grouped_aggregate_data;
   data.unread_groups = std::move(op.unread_groups);
   data.group_stats = std::move(op.group_stats);

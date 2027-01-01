@@ -80,7 +80,6 @@ sdb_unity_sources(
     execution_aggregate
     aggregate/base_hashtable.cpp
     aggregate/clustered.cpp
-    aggregate/distinct_aggregate_data.cpp
     aggregate/group_limits.cpp
     aggregate/group_pruning.cpp
     aggregate/group_top_n_table.cpp

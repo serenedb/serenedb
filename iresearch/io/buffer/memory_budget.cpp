@@ -124,11 +124,15 @@ idx_t SharedBudget::Take(idx_t bytes, idx_t slot) noexcept {
   }
 }
 
+extern thread_local SharedBudget* probe_payer;
+thread_local SharedBudget* probe_payer = nullptr;
+
 SharedBudget::Failure SharedBudget::TryCharge(idx_t bytes,
                                               idx_t slot) noexcept {
   for (auto* budget = this; budget; budget = budget->_parent) {
     if (const auto missing = budget->Take(bytes, slot)) [[unlikely]] {
       Release(bytes, slot, budget);
+      probe_payer = this;
       return {budget, missing};
     }
   }

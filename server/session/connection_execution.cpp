@@ -75,6 +75,12 @@
 #include "server/session/result/simple_buffered_data.hpp"
 #include "server/session/settings/settings.hpp"
 
+namespace duckdb {
+
+void ProbeReset();
+
+}  // namespace duckdb
+
 namespace sdb {
 namespace {
 
@@ -380,6 +386,7 @@ void ConnectionContext::StartQuery(std::string_view query,
   InterruptCheck();
   logger->Flush();
   _active_query->number = catalog::Transactions::Get().NextQuery();
+  duckdb::ProbeReset();
   logger = irs::Runtime::Get().Logs().CreateLogger({
     .scope = duckdb::LogContextScope::CONNECTION,
     .connection_id = _session->Number(),

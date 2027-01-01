@@ -20,6 +20,11 @@
 
 #include "iresearch/io/cache/object_cache.hpp"
 
+#include <cstdio>
+#include <cstdlib>
+
+#include "iresearch/formats/column/codecs/dictionary_cache.hpp"
+
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
 
@@ -37,8 +42,41 @@
 
 namespace duckdb {
 
+static constexpr int64_t kProbeNotShort = std::numeric_limits<int64_t>::max();
+static std::atomic<int64_t> probe_left{kProbeNotShort};
+extern thread_local const SharedBudget* probe_decoded;
+thread_local const SharedBudget* probe_decoded = nullptr;
+static std::atomic<int64_t> probe_calls{0}, probe_dry{0}, probe_taken{0},
+  probe_budget{0};
+
+static int ProbeForm() {
+  static const int form = [] {
+    const char* x = std::getenv("BOTH");
+    return x ? std::atoi(x) : 0;
+  }();
+  return form;
+}
+
+void ProbeReset();
+
+void ProbeReset() {
+  if (const char* path = std::getenv("BOTH_LOG"); path && probe_calls) {
+    if (auto* file = std::fopen(path, "a")) {
+      std::fprintf(file, "budget %ld calls %ld dry %ld taken %ld left %ld\n",
+                   probe_budget.load(), probe_calls.load(), probe_dry.load(),
+                   probe_taken.load(), probe_left.load());
+      std::fclose(file);
+    }
+  }
+  probe_calls = probe_dry = probe_taken = probe_budget = 0;
+  probe_left = kProbeNotShort;
+}
+
 ObjectCacheEntry::~ObjectCacheEntry() {
   if (auto bytes = reserved.load(std::memory_order_relaxed)) {
+    if (ProbeForm()) {
+      BlockAllocator::Get().AddDeallocated(bytes);
+    }
     auto& pool = BufferPool::Get();
     pool.Free(pool.Root(), MemoryTag::OBJECT_CACHE, bytes);
   }
@@ -125,7 +163,7 @@ class ObjectCache final {
   }
   void Clear();
   bool Evict(std::optional<idx_t> target_bytes, bool wait, idx_t& freed,
-             size_t keep = 0);
+             size_t keep = 0, bool only_decoded = false);
 
  private:
   using Lru = SharedLruCache<Key, ObjectCacheEntry, KeyView>;
@@ -197,7 +235,7 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
 }
 
 bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait,
-                        idx_t& freed, size_t keep) {
+                        idx_t& freed, size_t keep, bool only_decoded) {
   Lru::Entries removed;
   std::unique_lock<absl::Mutex> lock(mutex, std::defer_lock);
   if (wait) {
@@ -208,8 +246,12 @@ bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait,
   D_ASSERT(!target_bytes || *target_bytes > freed);
   const auto bytes =
     target_bytes ? *target_bytes - freed : GlobalObjectCache::Get().Excess();
-  if (const auto evicted = lru.EvictOldest(bytes, removed, keep,
-                                           static_cast<bool>(target_bytes))) {
+  const auto skip = [&](const std::shared_ptr<ObjectCacheEntry>& value) {
+    return (target_bytes && value.use_count() > 1) ||
+           (only_decoded && !dynamic_cast<const CachedTexts*>(value.get()) &&
+            !dynamic_cast<const irs::codecs::DecodedFrame*>(value.get()));
+  };
+  if (const auto evicted = lru.EvictOldest(bytes, removed, keep, skip)) {
     BufferPool::EvictionProgress::Scope scope(
       BufferPool::Get().GetCacheProgress());
     scope.reclaimed = true;
@@ -343,7 +385,9 @@ bool GlobalObjectCache::CanAdmit(const Handle& target, idx_t bytes,
                                  bool scan) const {
   const auto limit = GetMaxMemory();
   const auto room = scan ? limit / 2 : limit;
-  return bytes && bytes <= room && target &&
+  const auto is_short =
+    ProbeForm() && probe_left.load(std::memory_order_relaxed) != kProbeNotShort;
+  return bytes && bytes <= room && target && !is_short &&
          target.cache->Occupancy() <= room - bytes;
 }
 
@@ -387,6 +431,30 @@ idx_t GlobalObjectCache::Excess() const {
 
 idx_t GlobalObjectCache::EvictToReduceMemory(idx_t target_bytes,
                                              const Handle& requester) {
+  if (const auto* payer = probe_decoded) {
+    if (!ProbeForm() || payer->Estimate() <= GetMaxMemory()) {
+      return 0;
+    }
+    const auto occupancy = static_cast<int64_t>(requester.cache->Occupancy());
+    auto now = kProbeNotShort;
+    if (probe_left.compare_exchange_strong(now, occupancy)) {
+      now = occupancy;
+      probe_budget = occupancy;
+    }
+    if (now <= 0) {
+      return 0;
+    }
+    const auto wanted = std::min(target_bytes, static_cast<idx_t>(now));
+    idx_t freed = 0;
+    requester.cache->Evict(wanted, true, freed, 0, true);
+    ++probe_calls;
+    probe_taken += freed;
+    probe_dry += freed < wanted;
+    probe_left.fetch_sub(freed < wanted && ProbeForm() == 1
+                           ? now
+                           : static_cast<int64_t>(freed));
+    return freed;
+  }
   if (!GetCurrentMemory()) {
     return 0;
   }

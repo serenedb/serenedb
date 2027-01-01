@@ -476,6 +476,8 @@ bool BufferPool::TryEvict(EvictionRequest& request,
           cache_progress.Await(seen.cache));
 }
 
+extern thread_local SharedBudget* probe_payer;
+
 idx_t BufferPool::MissingFor(const QueryContext context, const idx_t bytes) {
   static constexpr idx_t UNCOUNTED =
     SharedCounter::kSlots * SharedCounter::kBatch;
@@ -499,6 +501,7 @@ idx_t BufferPool::MissingFor(const QueryContext context, const idx_t bytes) {
     return {};
   };
   EvictionRequest request{context, 0, nullptr, {}};
+  probe_payer = client ? &client->memory->budget : &root;
   const auto failure = EvictUntil(
     fits, [&](SharedBudget::Failure step, const EvictionGenerations seen) {
       step.missing = std::min(step.missing, BYTES_AT_ONCE);
@@ -506,6 +509,8 @@ idx_t BufferPool::MissingFor(const QueryContext context, const idx_t bytes) {
     });
   return failure.missing;
 }
+
+extern thread_local const SharedBudget* probe_decoded;
 
 idx_t BufferPool::EvictQueues(EvictionRequest& request, idx_t bytes) {
   auto& remote_files = *queues[kRemoteFiles.first];
@@ -515,6 +520,16 @@ idx_t BufferPool::EvictQueues(EvictionRequest& request, idx_t bytes) {
   for (auto& queue :
        request.owner ? all.subspan(kManagedBuffers.first, kManagedBuffers.count)
                      : all) {
+    if (probe_payer && probe_payer != &root && !request.owner &&
+        queue == queues[kManagedBuffers.first]) {
+      probe_decoded = probe_payer;
+      freed += GlobalObjectCache::Get().EvictToReduceMemory(
+        bytes - freed, irs::Runtime::Get().Objects());
+      probe_decoded = nullptr;
+      if (freed >= bytes) {
+        return freed;
+      }
+    }
     const auto keep = queue.get() == &remote_files ? remote_floor : 0;
     freed += EvictQueue(request, *queue, bytes - freed, keep);
     if (freed >= bytes || (request.buffer && *request.buffer)) {

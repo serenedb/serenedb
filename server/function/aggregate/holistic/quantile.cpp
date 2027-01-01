@@ -512,8 +512,12 @@ std::unique_ptr<FunctionData> DeserializeQuantile(
 
 struct MedianFunction {
   static AggregateFunction Get(const LogicalType& type) {
-    return Describe(CanInterpolate(type) ? GetContinuousQuantile<false>(type)
-                                         : GetDiscreteQuantile<false>(type));
+    if (!CanInterpolate(type)) {
+      return Describe(GetDiscreteQuantile<false>(type));
+    }
+    auto fun = Describe(GetContinuousQuantile<false>(type));
+    fun.SetIsHolistic(true);
+    return fun;
   }
 
   static AggregateFunction Describe(AggregateFunction fun) {
@@ -522,7 +526,6 @@ struct MedianFunction {
     fun.SetSerializeCallback(QuantileBindData::Serialize);
     fun.SetDeserializeCallback(DeserializeQuantile<MedianFunction>);
     fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-    fun.SetIsHolistic(true);
     fun.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
     return fun;
   }
@@ -596,9 +599,11 @@ AggregateFunction ContinuousQuantileStub(const LogicalType& type) {
 
 AggregateFunctionSet MedianFun::GetFunctions() {
   AggregateFunctionSet set("median");
-  set.AddFunction(MedianFunction::Describe(
+  auto median = MedianFunction::Describe(
     QuantileStub(LogicalType::ANY, LogicalType::ANY,
-                 FunctionParameterKind::POSITIONAL_ONLY)));
+                 FunctionParameterKind::POSITIONAL_ONLY));
+  median.SetIsHolistic(true);
+  set.AddFunction(std::move(median));
   return set;
 }
 

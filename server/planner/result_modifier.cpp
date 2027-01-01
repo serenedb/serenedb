@@ -48,52 +48,8 @@ std::string BoundOrderByNode::GetOrderModifier() const {
 }
 
 std::string BoundOrderByNode::ToString() const {
-  const auto order = [&] -> std::string_view {
-    switch (type) {
-      case OrderType::ASCENDING:
-        return " ASC";
-      case OrderType::DESCENDING:
-        return " DESC";
-      default:
-        return {};
-    }
-  }();
-  const auto nulls = [&] -> std::string_view {
-    switch (null_order) {
-      case OrderByNullType::NULLS_FIRST:
-        return " NULLS FIRST";
-      case OrderByNullType::NULLS_LAST:
-        return " NULLS LAST";
-      default:
-        return {};
-    }
-  }();
-  return absl::StrCat(expression->ToString(), order, nulls);
-}
-
-std::unique_ptr<BoundOrderModifier> BoundOrderModifier::Copy() const {
-  auto result = std::make_unique<BoundOrderModifier>();
-  for (auto& order : orders) {
-    result->orders.push_back(order.Copy());
-  }
-  return result;
-}
-
-bool BoundOrderModifier::Equals(const BoundOrderModifier& left,
-                                const BoundOrderModifier& right) {
-  return left.orders == right.orders;
-}
-
-bool BoundOrderModifier::Equals(
-  const std::unique_ptr<BoundOrderModifier>& left,
-  const std::unique_ptr<BoundOrderModifier>& right) {
-  if (left.get() == right.get()) {
-    return true;
-  }
-  if (!left || !right) {
-    return false;
-  }
-  return BoundOrderModifier::Equals(*left, *right);
+  return absl::StrCat(expression->ToString(), OrderSuffix(type),
+                      OrderSuffix(null_order));
 }
 
 bool BoundOrderModifier::Simplify(

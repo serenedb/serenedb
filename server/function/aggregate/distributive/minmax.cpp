@@ -16,7 +16,6 @@
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -24,6 +23,7 @@
 #include "server/function/aggregate/minmax_n_helpers.hpp"
 #include "server/function/aggregate/operators.hpp"
 #include "server/function/aggregate/sort_key_helpers.hpp"
+#include "server/function/aggregate/value_access.hpp"
 #include "server/function/aggregate_state_layout.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
@@ -321,9 +321,7 @@ std::unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput& input) {
     return std::make_unique<ArgMinMaxFunctionData>();
   }
 
-  if (input_type.id() == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
+  RequireKnown(input_type);
   auto name = function.GetName();
 
   auto state_export_type = function.GetStateTypeCallback();
@@ -440,14 +438,9 @@ void SpecializeMinMaxNFunction(PhysicalType arg_type,
   irs::ResolveOr<NumericTypes::With<bool, string_t>>(
     arg_type,
     [&]<typename T> {
-      SpecializeMinMaxNFunction<
-        std::conditional_t<std::is_same_v<T, string_t>, MinMaxStringValue,
-                           MinMaxFixedValue<T>>,
-        COMPARATOR>(function);
+      SpecializeMinMaxNFunction<PlainValue<T>, COMPARATOR>(function);
     },
-    [&] {
-      SpecializeMinMaxNFunction<MinMaxFallbackValue, COMPARATOR>(function);
-    });
+    [&] { SpecializeMinMaxNFunction<SortKeyValue, COMPARATOR>(function); });
 }
 
 template<typename COMPARATOR>
@@ -455,11 +448,7 @@ std::unique_ptr<FunctionData> MinMaxNBind(BindAggregateFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
-  for (const auto& arg : arguments) {
-    if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw irs::ParameterNotResolved{};
-    }
-  }
+  input.RequireKnownTypes();
   FunctionBinder::DropDomain(context, arguments[0]);
   const auto arg_type = arguments[0]->GetReturnType();
   std::unique_ptr<Expression> collation_probe =

@@ -17,7 +17,7 @@ ARTIFACT = "coverage-nightly"
 IGNORE = "-ignore-filename-regex=(^|/)(tests|build[^/]*|_deps)/|^third_party/.*/(test|testing)/"
 SOURCE = re.compile(r"\.(c|cc|cpp|cxx)$")
 OWN = ("server", "iresearch")
-CATEGORIES = ("server", "iresearch", "re2", "other")
+CATEGORIES = (*OWN, "other")
 KINDS = ("lines", "functions", "branches")
 COUNTS = {"LH": ("lines", 0), "LF": ("lines", 1), "FNH": ("functions", 0), "FNF": ("functions", 1),
           "BRH": ("branches", 0), "BRF": ("branches", 1)}
@@ -36,50 +36,60 @@ def unwrap(rest):
     return rest[1:] if rest[:1] == ["include"] else rest
 
 
+def reported(path, root):
+    path = diff.normalize(path)
+    written = path.split("/")[0] not in OWN or (root / path).is_file()
+    return path if written else f"generated/{path}"
+
+
 def place(path):
     parts = path.split("/")
-    if parts[0] in ("server", "iresearch"):
-        return parts[0], parts[0], parts[1:]
+    if parts[0] in (*OWN, "generated"):
+        return parts[0], parts[1:]
     if parts[0] != "third_party" or len(parts) < 3 or "third_party" in parts[2:]:
         return None
-    project, rest = parts[1], parts[2:]
-    return "re2" if project == "re2" else "other", project, unwrap(rest)
+    return parts[1], unwrap(parts[2:])
 
 
 def locate(path):
     found = place(path)
     if not found:
         return None
-    category, project, rest = found
+    project, rest = found
     component = project
     if project in OWN and len(rest) > 1:
         component, rest = f"{project}/{rest[0]}", rest[1:]
-    return category, project, component, rest[0] if len(rest) > 1 else ""
+    return project, component, rest[0] if len(rest) > 1 else ""
 
 
-def instrumented(lines):
+def category_of(component):
+    project = component.split("/")[0]
+    return project if project in OWN else "other"
+
+
+def instrumented(lines, root):
     projects = set()
     for line in lines:
         if line.startswith("SF:"):
-            path = diff.normalize(line[3:].strip())
+            path = reported(line[3:].strip(), root)
             found = place(path)
             if found and SOURCE.search(path):
-                projects.add(found[1])
+                projects.add(found[0])
     return projects
 
 
-def collect(text, write):
-    projects = instrumented(io.StringIO(text))
+def collect(text, write, root=ROOT):
+    projects = instrumented(io.StringIO(text), root)
     components = {}
     targets = None
     for line in io.StringIO(text):
         if line.startswith("SF:"):
-            path = diff.normalize(line[3:].strip())
+            path = reported(line[3:].strip(), root)
             where = locate(path)
             targets = None
-            if where and where[1] in projects:
-                category, _, component, subdir = where
-                entry = components.setdefault(component, {"category": category, "subdirs": {}})
+            if where and where[0] in projects:
+                _, component, subdir = where
+                entry = components.setdefault(component, {"subdirs": {}})
                 targets = (entry, entry["subdirs"].setdefault(subdir, {}))
                 line = f"SF:{path}\n"
         if targets is None:
@@ -107,7 +117,7 @@ def rows(meta):
     components = meta["components"]
     out = [("*", "all", summed(components.values()), "total")]
     for category in CATEGORIES:
-        names = sorted(n for n, c in components.items() if c["category"] == category)
+        names = sorted(n for n in components if category_of(n) == category)
         if not names:
             continue
         out.append((f"[{category}]", category, summed(components[n] for n in names), "category"))
@@ -263,7 +273,7 @@ def matches(path, what):
     if path == what or path.startswith(what.rstrip("/") + "/"):
         return True
     where = locate(path)
-    return bool(where) and what in (where[2], f"{where[2]}/{where[3]}")
+    return bool(where) and what in (where[1], f"{where[1]}/{where[2]}")
 
 
 def gaps(lines, what):
@@ -309,7 +319,7 @@ def cmd_show(args):
           f"{uncovered(total)} uncovered, in {len(files)} files")
     groups = defaultdict(lambda: [0, 0])
     for path, f in files.items():
-        _, _, component, subdir = locate(path) or (None, None, path.rsplit("/", 1)[0], "")
+        _, component, subdir = locate(path) or (None, path.rsplit("/", 1)[0], "")
         group = groups[f"{component}/{subdir}" if subdir else f"{component} (files)"]
         group[0] += f["lines"][0]
         group[1] += f["lines"][1]

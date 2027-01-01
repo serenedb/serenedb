@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -29,10 +31,8 @@ class VectorListBuffer : public StandardVectorBuffer {
     capacity_t child_capacity = capacity_t(STANDARD_VECTOR_SIZE));
   explicit VectorListBuffer(data_ptr_t data, count_t count,
                             const Vector& vector);
-  explicit VectorListBuffer(data_ptr_t data, count_t count,
-                            const VectorListBuffer& parent);
   explicit VectorListBuffer(AllocatedData allocated_data, count_t count,
-                            const VectorListBuffer& parent);
+                            const Vector& vector);
 
  public:
   Vector& GetChild() { return *child; }
@@ -58,11 +58,8 @@ class VectorListBuffer : public StandardVectorBuffer {
  public:
   idx_t GetDataSize(const LogicalType& type, idx_t count) const override;
   idx_t GetAllocationSize() const override;
-  void ToUnifiedFormat(UnifiedVectorFormat& format) const override;
   std::shared_ptr<VectorBuffer> Flatten(const LogicalType& type) const override;
   Value GetValue(const LogicalType& type, idx_t index) const override;
-  void SetValue(const LogicalType& type, idx_t index,
-                const Value& val) override;
 
  protected:
   std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType& type,
@@ -74,6 +71,8 @@ class VectorListBuffer : public StandardVectorBuffer {
   void CopyInternal(const Vector& source, const SelectionVector& source_sel,
                     idx_t source_offset, idx_t target_offset,
                     idx_t copy_count) override;
+  void SetValueInternal(const LogicalType& type, idx_t index,
+                        const Value& val) override;
   std::shared_ptr<VectorBuffer> FlattenSliceInternal(
     const LogicalType& type, const SelectionVector& sel,
     idx_t count) const override;
@@ -101,6 +100,7 @@ struct ListVector {
   static void Append(Vector& target, const Vector& source, idx_t source_size);
   static void Append(Vector& target, const Vector& source,
                      const SelectionVector& sel, idx_t source_size);
+  static list_entry_t Extend(Vector& vector, idx_t count);
   static idx_t AppendList(Vector& vector, idx_t row, idx_t count);
   //! Returns information to only copy a section of a list child vector
   static ConsecutiveChildListInfo GetConsecutiveChildListInfo(
@@ -112,6 +112,13 @@ struct ListVector {
                                            idx_t count);
   //! Returns the total number of entries in the list
   static idx_t GetTotalEntryCount(const Vector& list);
+  static std::optional<Vector> SelectUsedElements(const Vector& vector,
+                                                  idx_t begin, idx_t end);
+  static void DropUnusedElements(Vector& vector, idx_t count) {
+    if (const auto selected = SelectUsedElements(vector, 0, count)) {
+      vector.Reference(*selected);
+    }
+  }
 
  private:
   template<typename T>

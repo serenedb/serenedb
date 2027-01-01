@@ -40,6 +40,15 @@ BufferedFileWriter::BufferedFileWriter(FileSystem& fs,
   OpenWindow();
 }
 
+BufferedFileWriter::BufferedFileWriter(FileHandle& handle_p)
+  : fs(handle_p.file_system),
+    path(handle_p.path),
+    handle(handle_p),
+    writer(std::make_unique<HandleFileWriter>(handle_p)),
+    checksummed(false) {
+  OpenWindow();
+}
+
 BufferedFileWriter::BufferedFileWriter(FileSystem& fs, std::string path_p,
                                        std::unique_ptr<FileWriter> writer_p)
   : fs(fs),

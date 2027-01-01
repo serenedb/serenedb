@@ -156,14 +156,33 @@ AggregateFunctionSet BitAggregates() {
   return result;
 }
 
+AggregateFunctionSet IgnoreRepeats(AggregateFunctionSet functions) {
+  functions.ApplyToFunctions([](AggregateFunction& function) {
+    function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+    function.SetDistinctDependent(
+      AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
+  });
+  return functions;
+}
+
 }  // namespace
 
 AggregateFunctionSet BitAndFun::GetFunctions() {
+<<<<<<< HEAD
   return BitAggregates<BitAndOperation, BitStringAndOperation>();
 }
 
 AggregateFunctionSet BitOrFun::GetFunctions() {
   return BitAggregates<BitOrOperation, BitStringOrOperation>();
+=======
+  return IgnoreRepeats(
+    BitAggregates<ReduceAggregate<BitAnd>, BitStringAndOperation>());
+}
+
+AggregateFunctionSet BitOrFun::GetFunctions() {
+  return IgnoreRepeats(
+    BitAggregates<ReduceAggregate<BitOr>, BitStringOrOperation>());
+>>>>>>> origin/main
 }
 
 AggregateFunctionSet BitXorFun::GetFunctions() {

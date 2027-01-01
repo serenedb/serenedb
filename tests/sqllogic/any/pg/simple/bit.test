@@ -110,6 +110,42 @@ n	right_one	right_nine	left_one
 97	t	t	t
 
 
+query
+SELECT b, bit_count(b) AS ones
+FROM (VALUES (1, NULL::varbit), (2, repeat('01101001', 12)::varbit),
+             (3, (repeat('01101001', 12) || '011')::varbit)) AS t(id, b)
+ORDER BY id;
+----
+b	ones
+NULL	NULL
+011010010110100101101001011010010110100101101001011010010110100101101001011010010110100101101001	48
+011010010110100101101001011010010110100101101001011010010110100101101001011010010110100101101001011	50
+
+
+query
+SELECT bool_and((s::varbit << k::int)::text = right(s, n - k) || repeat('0', k)) AS shifted_left,
+       bool_and((s::varbit >> k::int)::text = repeat('0', k) || left(s, n - k)) AS shifted_right
+FROM (SELECT n, left(repeat('0100111', 20), n) AS s FROM generate_series(1, 135) t(n)) widths
+JOIN generate_series(0, 135) AS shifts(k) ON k <= n;
+----
+shifted_left	shifted_right
+t	t
+
+
+query
+SELECT count(*) AS n,
+       bool_and(substring(s::varbit FROM k + 1 FOR c)::text = substring(s FROM k + 1 FOR c)) AS taken,
+       bool_and(overlay(s::varbit PLACING r::varbit FROM k + 1 FOR c)::text = overlay(s PLACING r FROM k + 1 FOR c)) AS replaced
+FROM (SELECT n, left(repeat('0100111', 30), n) AS s
+      FROM (VALUES (1), (7), (8), (9), (63), (64), (65), (71), (72), (73), (128), (137), (200)) widths(n)) bits
+JOIN generate_series(0, 199) AS starts(k) ON k < n
+CROSS JOIN (VALUES (0), (1), (8), (55), (56), (57), (64), (65), (130)) counts(c)
+CROSS JOIN (VALUES ('1'), (repeat('110', 19)), (repeat('110', 50))) pieces(r);
+----
+n	taken	replaced
+24246	t	t
+
+
 statement error
 SELECT get_bit(B'', 0);
 ----

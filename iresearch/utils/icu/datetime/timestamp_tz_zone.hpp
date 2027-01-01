@@ -22,6 +22,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
 
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/icu/datetime/calendar.hpp"
@@ -55,9 +57,21 @@ class TimestampTzZone {
     return OffsetMicros(instant);
   }
 
+<<<<<<< HEAD
   bool TryLocal(const timestamp_tz_t* instants, idx_t count,
                 timestamp_t* local) const {
     return lut && lut->TryLocal(&instants->value, count, &local->value);
+=======
+  bool ToLocal(std::span<int64_t> instants, int64_t* offsets) const;
+  void ToInstants(std::span<int64_t> walls) const;
+
+  static bool TryResolveIn(const datetime::TimeZone& zone, int64_t wall,
+                           int64_t& instant);
+
+  bool TryResolve(int64_t wall, int64_t& instant) const {
+    return (lut && lut->TryResolve(wall, instant)) ||
+           TryResolveIn(*time_zone, wall, instant);
+>>>>>>> origin/main
   }
 
   bool TryDayStart(int64_t local_day, int64_t& instant) const {
@@ -66,6 +80,7 @@ class TimestampTzZone {
   }
 
  private:
+  std::optional<int64_t> CommonOffset(std::span<const int64_t> values) const;
   int64_t OffsetMicros(int64_t instant) const;
   bool TryResolveMidnight(int64_t local_day, int64_t& instant) const;
 

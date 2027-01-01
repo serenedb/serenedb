@@ -56,7 +56,7 @@ enum class DatePartSpecifier : uint8_t {
   BEGIN_DOUBLE = EPOCH,
 };
 
-inline bool IsBigintDatepart(DatePartSpecifier part_code) {
+constexpr bool IsBigintDatepart(DatePartSpecifier part_code) {
   return size_t(part_code) < size_t(DatePartSpecifier::BEGIN_DOUBLE);
 }
 

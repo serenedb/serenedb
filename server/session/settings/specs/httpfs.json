@@ -214,9 +214,7 @@
     "type": "UBIGINT",
     "default_scope": "local",
     "default_function": true,
-    "on_callbacks": [
-      "set"
-    ],
+    "check": "AtLeastOne",
     "superuser_read": true
   },
   {
@@ -281,9 +279,7 @@
     "type": "UBIGINT",
     "default_scope": "local",
     "default_function": true,
-    "on_callbacks": [
-      "set"
-    ],
+    "check": "AtLeastOne",
     "superuser_read": true
   },
   {

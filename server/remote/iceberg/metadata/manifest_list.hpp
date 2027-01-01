@@ -11,23 +11,28 @@
 
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "server/execution/context.hpp"
 #include "server/execution/thread_context.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/remote/iceberg/metadata/manifest.hpp"
+#include "server/remote/iceberg/metadata/partition_spec.hpp"
 #include "server/remote/iceberg/metadata/record_columns.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
 
 namespace duckdb {
-
-struct IcebergPartitionSpec;
 
 using sequence_number_t = int64_t;
 
@@ -54,6 +59,7 @@ struct FieldSummary {
 struct IcebergManifestCounts {
  public:
   static IcebergManifestCounts Zero() { return {0, 0, 0, 0, 0, 0}; }
+  void Add(const IcebergManifestEntry& entry);
 
   bool FilesComplete() const {
     return added_files_count && existing_files_count && deleted_files_count;
@@ -178,6 +184,16 @@ struct IcebergManifestFile {
   std::vector<FieldSummary> partitions;
 
  public:
+  const IcebergPartitionSpec& GetPartitionSpec(
+    const IcebergTableMetadata& metadata) const {
+    const auto* spec = irs::FindIn(metadata.partition_specs, partition_spec_id);
+    if (!spec) [[unlikely]] {
+      ThrowUnknownPartitionSpec();
+    }
+    return *spec;
+  }
+  [[noreturn]] void ThrowUnknownPartitionSpec() const;
+  void CheckPartitions(const IcebergPartitionSpec& partition_spec) const;
   void SetCountsFromEntries(std::span<const IcebergManifestEntry> entries);
   void SetPartitionsFromEntries(const IcebergTableMetadata& metadata,
                                 const IcebergTableSchema& target_schema,
@@ -185,42 +201,34 @@ struct IcebergManifestFile {
                                 std::span<const IcebergManifestEntry> entries);
 };
 
+struct IcebergFileMetrics {
+ public:
+  void Add(const IcebergDataFile& file);
+
+ public:
+  int64_t files_size = 0;
+  int64_t data_files = 0;
+  int64_t records = 0;
+  int64_t delete_files = 0;
+  int64_t position_delete_files = 0;
+  int64_t deletion_vectors = 0;
+  int64_t position_deletes = 0;
+  int64_t equality_delete_files = 0;
+  int64_t equality_deletes = 0;
+};
+
 //! Snapshot metrics gathered for a manifest
 struct IcebergManifestMetrics {
- public:
-  //! DELETE metrics
-  int64_t added_position_deletes = 0;  // added-position-deletes
-  int64_t added_deletion_vectors = 0;  // added-dvs
-  int64_t added_equality_deletes = 0;  // added-equality-deletes
-
-  int64_t removed_position_deletes = 0;  // removed-position-deletes
-  int64_t removed_deletion_vectors = 0;  // removed-dvs
-  int64_t removed_equality_deletes = 0;  // removed-equality-deletes
-
-  int64_t added_position_delete_files = 0;  // added-position-delete-files
-  int64_t added_equality_delete_files = 0;  // added-equality-delete-files
-  int64_t added_delete_files = 0;           // added-delete-files
-
-  int64_t removed_position_delete_files = 0;  // removed-position-delete-files
-  int64_t removed_equality_delete_files = 0;  // removed-equality-delete-files
-  int64_t removed_delete_files = 0;           // removed-delete-files
-
- public:
-  //! DATA metrics
-  int64_t added_data_files = 0;  // added-data-files
-  int64_t added_records = 0;     // added-records
-
-  int64_t deleted_data_files = 0;  // deleted-data-files
-  int64_t deleted_records = 0;     // deleted-records
-
- public:
-  //! Shared metrics
-  int64_t added_files_size = 0;
-  int64_t removed_files_size = 0;
+  IcebergFileMetrics added;
+  IcebergFileMetrics removed;
 };
 
 struct IcebergManifestListEntry {
  public:
+  using Entries = std::vector<IcebergManifestEntry>;
+  using EntryStorage = std::variant<std::monostate, Entries,
+                                    std::reference_wrapper<const Entries>>;
+
   IcebergManifestListEntry() = default;
   IcebergManifestListEntry(IcebergManifestFile file) : file(std::move(file)) {}
   IcebergManifestListEntry(IcebergManifestFile file,
@@ -232,27 +240,31 @@ struct IcebergManifestListEntry {
     FileSystem& fs, sequence_number_t sequence_number,
     const IcebergTableMetadata& table_metadata,
     const IcebergManifestMetadata& manifest_metadata,
-    std::vector<IcebergManifestEntry>&& manifest_entries, int64_t& next_row_id);
-  bool HasManifestEntries() const { return manifest_entries.has_value(); }
-  std::vector<IcebergManifestEntry>& GetManifestEntries() {
-    D_ASSERT(manifest_entries);
-    return *manifest_entries;
+    EntryStorage&& manifest_entries, int64_t& next_row_id);
+  bool HasManifestEntries() const {
+    return !std::holds_alternative<std::monostate>(manifest_entries);
   }
-  const std::vector<IcebergManifestEntry>& GetManifestEntries() const {
-    D_ASSERT(manifest_entries);
-    return *manifest_entries;
-  }
-  std::vector<IcebergManifestEntry>& GetOrCreateManifestEntries() {
-    if (!manifest_entries) {
-      manifest_entries.emplace();
+  const Entries& GetManifestEntries() const {
+    D_ASSERT(HasManifestEntries());
+    if (const auto* entries = std::get_if<Entries>(&manifest_entries)) {
+      return *entries;
     }
-    return *manifest_entries;
+    return std::get<std::reference_wrapper<const Entries>>(manifest_entries);
+  }
+  Entries& GetOrCreateManifestEntries() {
+    if (auto* entries = std::get_if<Entries>(&manifest_entries)) {
+      return *entries;
+    }
+    if (HasManifestEntries()) {
+      return manifest_entries.emplace<Entries>(GetManifestEntries());
+    }
+    return manifest_entries.emplace<Entries>();
   }
 
  public:
   IcebergManifestFile file;
   std::optional<IcebergManifestMetadata> manifest_metadata;
-  std::optional<std::vector<IcebergManifestEntry>> manifest_entries;
+  EntryStorage manifest_entries;
   //! Metrics gathered during 'CreateFromEntries'
   std::optional<IcebergManifestMetrics> metrics;
 };
@@ -290,9 +302,11 @@ struct IcebergManifestList {
   }
 
  public:
-  static void LoadManifestFiles(const IcebergSnapshotScanInfo& snapshot_info,
+  static void LoadManifestFiles(std::string_view iceberg_path,
                                 const IcebergTableMetadata& metadata,
+                                const IcebergSnapshotScanInfo& snapshot_info,
                                 ClientContext& context,
+                                const IcebergOptions& options,
                                 std::vector<IcebergManifestListEntry>& result);
   static std::unique_ptr<IcebergManifestList> Load(
     const std::string& iceberg_path, const IcebergTableMetadata& metadata,

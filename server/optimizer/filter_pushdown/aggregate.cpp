@@ -20,6 +20,7 @@
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
@@ -55,14 +56,6 @@ static std::unique_ptr<Expression> ReplaceOutputs(
     });
   CMUtils::RemoveCompression(root_expr);
   return root_expr;
-}
-
-void FilterPushdown::ExtractFilterBindings(
-  const Expression& expr, std::vector<ColumnBinding>& bindings) {
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    expr, [&](const BoundColumnRefExpression& colref) {
-      bindings.push_back(colref.Binding());
-    });
 }
 
 static bool ReadsAggregates(const LogicalAggregate& aggr,
@@ -184,7 +177,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(
     }
 
     std::vector<ColumnBinding> bindings;
-    ExtractFilterBindings(*f.filter, bindings);
+    CollectColumns(*f.filter, bindings);
     if (bindings.empty() &&
         (f.filter->IsVolatile() || f.filter->CanThrow() ||
          absl::c_any_of(aggr.grouping_sets,

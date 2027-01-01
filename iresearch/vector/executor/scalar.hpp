@@ -141,6 +141,7 @@ struct ScalarExecutor {
   template<typename ADAPTER>
   static constexpr bool TAKES_BATCHES = requires { &ADAPTER::Batch; };
 
+<<<<<<< HEAD
   template<typename T>
   static constexpr bool HAS_UNUSUAL_VALUES =
     std::is_same_v<T, date_t> || std::is_same_v<T, timestamp_t> ||
@@ -373,6 +374,71 @@ struct ScalarExecutor {
       }
       execute_valid_rows(begin, count);
       return;
+=======
+  template<typename INPUT_TYPE>
+  IRS_NO_INLINE static bool GatherBatch(const INPUT_TYPE* input_data,
+                                        const SelectionVector& sel,
+                                        const ValidityMask& validity,
+                                        idx_t begin, idx_t end,
+                                        INPUT_TYPE* values) {
+    static constexpr idx_t FEW_VALUES = BATCH_SIZE / 16;
+    if (validity.CountValid(begin, end) <= FEW_VALUES) {
+      return false;
+    }
+    auto first = begin;
+    while (!validity.RowIsValid(first)) {
+      first++;
+    }
+    const auto filler = input_data[sel.get_index(first)];
+    for (auto row = begin; row < end; row++) {
+      values[row - begin] = input_data[sel.get_index(row)];
+    }
+    for (auto word = begin; word < end; word += ValidityMask::BITS_PER_VALUE) {
+      const auto entry =
+        validity.GetValidityEntry(word / ValidityMask::BITS_PER_VALUE);
+      const auto size =
+        std::min<idx_t>(ValidityMask::BITS_PER_VALUE, end - word);
+      for (idx_t i = 0; i < size; i++) {
+        auto& value = values[word - begin + i];
+        value = ValidityMask::RowIsValid(entry, i) ? value : filler;
+      }
+    }
+    return true;
+  }
+
+  template<typename RESULT_TYPE, typename INPUT_TYPE, typename ADAPTER>
+  static void ExecuteBatches(const INPUT_TYPE* input_data,
+                             const SelectionVector& sel,
+                             RESULT_TYPE* result_data, idx_t count,
+                             ValidityMask& result_validity, ADAPTER& adapter) {
+    static_assert(BATCH_SIZE % ValidityMask::BITS_PER_VALUE == 0);
+    static constexpr idx_t MAX_REFUSALS = 2;
+    std::array<INPUT_TYPE, BATCH_SIZE> gathered;
+    idx_t refusals = 0;
+    for (idx_t begin = 0; begin < count; begin += BATCH_SIZE) {
+      const auto end = std::min<idx_t>(begin + BATCH_SIZE, count);
+      if (refusals < MAX_REFUSALS) {
+        auto values = input_data + begin;
+        if (sel.IsSet() || !result_validity.CheckAllValid(end, begin)) {
+          values = GatherBatch(input_data, sel, result_validity, begin, end,
+                               gathered.data())
+                     ? gathered.data()
+                     : nullptr;
+        }
+        if (values) {
+          if (adapter.Batch(values, end - begin, result_data + begin)) {
+            refusals = 0;
+            continue;
+          }
+          refusals++;
+        }
+      }
+      result_validity.ForEachValidRow(
+        begin, end, [&](idx_t row) IRS_FORCE_INLINE {
+          result_data[row] = adapter.Operation(result_validity, row,
+                                               input_data[sel.get_index(row)]);
+        });
+>>>>>>> origin/main
     }
   }
 

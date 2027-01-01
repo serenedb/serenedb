@@ -34,6 +34,7 @@ sdb_unity_sources(
     cte_filter_pusher/join_filter_collector.cpp
     cte_filter_pusher/join_filter_pusher.cpp
     cte_inlining.cpp
+    distinct_pushdown.cpp
     empty_result_pullup.cpp
     execution_rewrites.cpp
     expression_heuristics.cpp
@@ -192,6 +193,7 @@ sdb_unity_sources(
     statistics/expression/comparison.cpp
     statistics/expression/conjunction.cpp
     statistics/expression/constant.cpp
+    statistics/expression/derived.cpp
     statistics/expression/function.cpp
     statistics/expression/operator.cpp
 )

@@ -77,8 +77,6 @@ struct ZonedTimestamp : LocalTimestamp {
       instant(instant_p),
       offset(offset_p) {}
 
-  operator date_t() const { return date; }
-
   int64_t PastUnitStart(int64_t micros) const {
     int64_t local = 0;
     if (!TryAddOperator::Operation(instant.value, offset, local)) [[unlikely]] {

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "iresearch/types/statistics/base.hpp"
@@ -59,13 +60,13 @@ class StatisticsPropagator {
   //! statistics.
   static std::unique_ptr<BaseStatistics> PropagateConstantInputs(
     ClientContext& context, const BoundFunctionExpression& func,
-    const std::vector<BaseStatistics>& child_stats);
+    std::span<const BaseStatistics> child_stats);
   //! Derive output statistics of a monotone function by evaluating it at the
   //! corners of its argument ranges (see ArgProperties). Returns nullptr when
   //! the bounds cannot be derived.
   static std::unique_ptr<BaseStatistics> PropagateMonotoneBounds(
     ClientContext& context, const BoundFunctionExpression& func,
-    const std::vector<BaseStatistics>& child_stats);
+    std::span<const BaseStatistics> child_stats);
   //! Compare two sets of statistics and return whether the comparison is always
   //! true or false
   static FilterPropagateResult PropagateComparison(const BaseStatistics& left,
@@ -185,6 +186,8 @@ class StatisticsPropagator {
                                  const BaseStatistics& stats_after,
                                  double max_kept_share);
 
+  std::vector<BaseStatistics> PropagateArguments(
+    std::span<std::unique_ptr<Expression>> arguments);
   std::unique_ptr<BaseStatistics> PropagateExpression(
     std::unique_ptr<Expression>& expr);
   std::unique_ptr<BaseStatistics> PropagateExpression(
@@ -208,7 +211,7 @@ class StatisticsPropagator {
   std::unique_ptr<BaseStatistics> PropagateExpression(
     BoundOperatorExpression& expr, std::unique_ptr<Expression>& expr_ptr);
   std::unique_ptr<BaseStatistics> PropagateInvoke(
-    BoundFunctionExpression& invoke, const std::vector<BaseStatistics>& stats);
+    BoundFunctionExpression& invoke);
 
   std::unique_ptr<BaseStatistics> PropagateComparison(
     BoundFunctionExpression& expr, std::unique_ptr<Expression>& expr_ptr);

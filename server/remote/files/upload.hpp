@@ -92,8 +92,6 @@ class Upload {
   std::string Finalize();
   bool Abort();
 
-  static std::string EncodeChecksum(absl::crc32c_t crc);
-
  private:
   enum class Lifecycle : uint8_t {
     Active,
@@ -143,14 +141,12 @@ class Upload {
 
   class PartTask;
 
-  void BeginWrite();
-  std::unique_ptr<Buffered> BeginFinalize(bool& done);
+  bool Begin(Lifecycle next);
   void Release();
-  void Latch(std::exception_ptr error, bool ambiguous)
-    ABSL_LOCKS_EXCLUDED(_mutex);
-  void LatchLocked(std::exception_ptr error, bool ambiguous)
+  void Latch(std::exception_ptr error) ABSL_LOCKS_EXCLUDED(_mutex);
+  void LatchLocked(std::exception_ptr error)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  [[noreturn]] void Fail(std::exception_ptr error, bool ambiguous);
+  [[noreturn]] void Fail(std::exception_ptr error);
   std::string ClaimCleanup() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   std::exception_ptr SendAbort(const std::string& upload) noexcept;
   void RunCleanup(const std::string& upload) noexcept;
@@ -162,9 +158,7 @@ class Upload {
   std::unique_ptr<Buffered> Allocate(uint64_t capacity);
   uint64_t Append(Buffered& buffered, duckdb::const_data_ptr_t data,
                   uint64_t size) const;
-  void Reserve(std::vector<Part>& parts, duckdb::const_data_ptr_t data,
-               uint64_t size) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  void Reserve(std::vector<Part>& parts, std::unique_ptr<Buffered> buffered)
+  void Reserve(std::vector<Part>& parts, Part part)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   std::string EnsureStarted();
   void Send(Part& part);
@@ -186,7 +180,6 @@ class Upload {
   Lifecycle _lifecycle ABSL_GUARDED_BY(_mutex) = Lifecycle::Active;
   Start _start ABSL_GUARDED_BY(_mutex) = Start::NotStarted;
   Cleanup _cleanup ABSL_GUARDED_BY(_mutex) = Cleanup::None;
-  bool _ambiguous ABSL_GUARDED_BY(_mutex) = false;
   bool _abort_suppressed ABSL_GUARDED_BY(_mutex) = false;
   uint32_t _operations ABSL_GUARDED_BY(_mutex) = 0;
   uint32_t _in_flight ABSL_GUARDED_BY(_mutex) = 0;

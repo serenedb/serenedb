@@ -41,6 +41,7 @@
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/list_aggregate.hpp"
+#include "server/function/aggregate/value_access.hpp"
 #include "server/function/aggregate_function.hpp"
 
 namespace duckdb {
@@ -193,95 +194,11 @@ struct ArgMinMaxFunctionData : FunctionData {
   bool nulls_last;
 };
 
-//------------------------------------------------------------------------------
-// Specializations for fixed size types, strings, and anything else (using
-// sortkey)
-//------------------------------------------------------------------------------
-template<typename T>
-struct MinMaxFixedValue {
-  using TYPE = T;
-  using EXTRA_STATE = bool;
-
-  static TYPE Create(const UnifiedVectorFormat& format, const idx_t idx) {
-    return UnifiedVectorFormat::GetData<T>(format)[idx];
-  }
-
-  static void Assign(Vector& vector, const idx_t idx, const TYPE& value,
-                     const bool nulls_last) {
-    FlatVector::GetDataMutable<T>(vector)[idx] = value;
-  }
-
-  // Nothing to do here
-  static EXTRA_STATE CreateExtraState() { return false; }
-
-  static void PrepareData(const Vector& input, EXTRA_STATE&,
-                          UnifiedVectorFormat& format, const bool nulls_last) {
-    input.ToUnifiedFormat(format);
-  }
-};
-
-struct MinMaxStringValue {
-  using TYPE = string_t;
-  using EXTRA_STATE = bool;
-
-  static TYPE Create(const UnifiedVectorFormat& format, const idx_t idx) {
-    return UnifiedVectorFormat::GetData<string_t>(format)[idx];
-  }
-
-  static void Assign(Vector& vector, const idx_t idx, const TYPE& value,
-                     const bool nulls_last) {
-    FlatVector::GetDataMutable<string_t>(vector)[idx] =
-      StringVector::CopyBlob(vector, value);
-  }
-
-  // Nothing to do here
-  static EXTRA_STATE CreateExtraState() { return false; }
-
-  static void PrepareData(const Vector& input, EXTRA_STATE&,
-                          UnifiedVectorFormat& format, const bool nulls_last) {
-    input.ToUnifiedFormat(format);
-  }
-};
-
-struct MinMaxSortKey {
-  using TYPE = string_t;
-  using EXTRA_STATE = Vector;
-
-  static OrderModifiers Modifiers(const bool nulls_last) {
-    return OrderModifiers(
-      OrderType::ASCENDING,
-      nulls_last ? OrderByNullType::NULLS_LAST : OrderByNullType::NULLS_FIRST);
-  }
-
-  static TYPE Create(const UnifiedVectorFormat& format, const idx_t idx) {
-    return UnifiedVectorFormat::GetData<string_t>(format)[idx];
-  }
-
-  static EXTRA_STATE CreateExtraState() { return Vector(LogicalTypeId::BLOB); }
-
+struct MinMaxSortKey : SortKeyValue {
   static void PrepareData(const Vector& input, EXTRA_STATE& extra_state,
                           UnifiedVectorFormat& format, const bool nulls_last) {
     CreateSortKeyHelpers::CreateSortKeyWithValidity(
       input, extra_state, Modifiers(nulls_last), input.size());
-    input.Flatten();
-    extra_state.ToUnifiedFormat(format);
-  }
-};
-
-// Use sort key to serialize/deserialize values
-struct MinMaxFallbackValue : MinMaxSortKey {
-  static void Assign(Vector& vector, const idx_t idx, const TYPE& value,
-                     const bool nulls_last) {
-    CreateSortKeyHelpers::DecodeSortKey(value, vector, idx,
-                                        Modifiers(nulls_last));
-  }
-
-  static void PrepareData(const Vector& input, EXTRA_STATE& extra_state,
-                          UnifiedVectorFormat& format, const bool nulls_last) {
-    CreateSortKeyHelpers::CreateExactSortKey(
-      input, input.size(), Modifiers(nulls_last), extra_state);
-    CreateSortKeyHelpers::CopyValidity(input, input.size(), extra_state);
-    input.Flatten();
     extra_state.ToUnifiedFormat(format);
   }
 };
@@ -308,9 +225,8 @@ struct ValueOrNull {
 };
 
 template<typename T, bool NULLS_LAST>
-struct MinMaxFixedValueOrNull {
+struct MinMaxFixedValueOrNull : PlainValue<T> {
   using TYPE = ValueOrNull<T, NULLS_LAST>;
-  using EXTRA_STATE = bool;
 
   static TYPE Create(const UnifiedVectorFormat& format, const idx_t idx) {
     return TYPE{UnifiedVectorFormat::GetData<T>(format)[idx],
@@ -321,13 +237,6 @@ struct MinMaxFixedValueOrNull {
                      const bool nulls_last) {
     FlatVector::ValidityMutable(vector).Set(idx, value.is_valid);
     FlatVector::GetDataMutable<T>(vector)[idx] = value.value;
-  }
-
-  static EXTRA_STATE CreateExtraState() { return false; }
-
-  static void PrepareData(const Vector& input, EXTRA_STATE& extra_state,
-                          UnifiedVectorFormat& format, const bool nulls_last) {
-    input.ToUnifiedFormat(format);
   }
 };
 

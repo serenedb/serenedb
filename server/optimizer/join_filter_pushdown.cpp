@@ -35,7 +35,6 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/window.hpp"
-#include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/any_join.hpp"
 #include "server/planner/operator/comparison_join.hpp"
@@ -87,14 +86,6 @@ struct JoinFilterExpressionPath {
   bool passes_compression = false;
   std::unique_ptr<Expression> input_expression;
 };
-
-static void CopyJoinFilterExpression(const Expression& expr,
-                                     JoinFilterExpressionPath& path) {
-  auto result = expr.Copy();
-  downCast<BoundFunctionExpression>(*result).GetChildrenMutable()[0] =
-    std::move(path.input_expression);
-  path.input_expression = std::move(result);
-}
 
 static bool PushdownJoinFilterExpressionInternal(const Expression& expr,
                                                  JoinFilterExpressionPath& path,
@@ -158,7 +149,14 @@ static bool PushdownJoinFilterExpressionInternal(const Expression& expr,
           path.mode = JoinFilterPushdownMode::STORAGE_ONLY;
         }
       }
-      CopyJoinFilterExpression(expr, path);
+      const auto& children = function.GetChildren();
+      std::vector<std::unique_ptr<Expression>> inputs;
+      inputs.reserve(children.size());
+      inputs.push_back(std::move(path.input_expression));
+      for (size_t i = 1; i < children.size(); ++i) {
+        inputs.push_back(children[i]->Copy());
+      }
+      path.input_expression = function.CopyWithChildren(std::move(inputs));
       return true;
     }
     default:
@@ -224,11 +222,13 @@ bool JoinFilterPushdownUtil::PushdownJoinFilterExpression(
     return true;
   }
   if (filter.input_expression) {
-    auto combined = filter.input_expression->Copy();
-    ExpressionFilter::ReplaceExpressionRecursive(combined,
-                                                 *path.input_expression);
-    CMUtils::RemoveCompression(combined);
-    filter.input_expression = std::move(combined);
+    ExpressionIterator::VisitExpressionClassMutable(
+      filter.input_expression, ExpressionClass::BOUND_REF,
+      [&](std::unique_ptr<Expression>& input) {
+        D_ASSERT(path.input_expression);
+        input = std::move(path.input_expression);
+      });
+    CMUtils::RemoveCompression(filter.input_expression);
   } else {
     filter.input_expression = std::move(path.input_expression);
   }

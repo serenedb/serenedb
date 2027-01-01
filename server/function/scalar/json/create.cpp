@@ -13,6 +13,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
@@ -26,6 +27,7 @@
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -40,11 +42,16 @@
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/formats/copy/options.hpp"
+#include "server/formats/rows/writer.hpp"
 #include "server/formats/values/text.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/scalar/json/functions.hpp"
 #include "server/function/scalar/json/geojson.hpp"
 #include "server/planner/expression/cast.hpp"
+<<<<<<< HEAD
+=======
+#include "server/planner/expression/function.hpp"
+>>>>>>> origin/main
 #include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/session/settings/settings.hpp"
@@ -92,6 +99,11 @@ struct JSONCopyToJSONFunctionData : public TableFunctionData {
 
 struct JSONCopyFormatOptions {
   JSONGeometryFormat geometry_format = JSONGeometryFormat::WKT;
+<<<<<<< HEAD
+=======
+  optional_ptr<const StrfTimeFormat> date_format;
+  optional_ptr<const StrfTimeFormat> timestamp_format;
+>>>>>>> origin/main
   optional_ptr<ClientContext> context;
   optional_ptr<const JSONCopyToJSONFunctionData> formats;
 };
@@ -129,6 +141,33 @@ static JSONCopyFormatOptions ClientFormatOptions(
   };
 }
 
+<<<<<<< HEAD
+=======
+struct JSONCopyToJSONFunctionData : public TableFunctionData {
+ public:
+  JSONCopyFormatOptions GetFormatOptions(ClientContext& context) const {
+    auto result = ClientFormatOptions(context);
+    if (!date_format.Empty()) {
+      result.date_format = date_format;
+    }
+    if (!timestamp_format.Empty()) {
+      result.timestamp_format = timestamp_format;
+      result.timestamptz_format_expression =
+        timestamptz_format_expression.get();
+      result.timestamptz_ns_format_expression =
+        timestamptz_ns_format_expression.get();
+    }
+    return result;
+  }
+
+ public:
+  StrfTimeFormat date_format;
+  StrfTimeFormat timestamp_format;
+  std::unique_ptr<Expression> timestamptz_format_expression;
+  std::unique_ptr<Expression> timestamptz_ns_format_expression;
+};
+
+>>>>>>> origin/main
 //! Bind data for the GeoJSON Feature writer: which payload child is the
 //! geometry, which are properties, plus the regular date/timestamp formatting
 //! options used for the property values
@@ -352,6 +391,42 @@ static std::unique_ptr<FunctionData> RowToJSONBind(
   return JSONCreateBindParams(input, false);
 }
 
+<<<<<<< HEAD
+=======
+static std::unique_ptr<Expression> BindJSONCopyTimestampTZFormatter(
+  ClientContext& context, std::string_view format, const LogicalType& type) {
+  std::unique_ptr<Expression> expr =
+    std::make_unique<BoundReferenceExpression>(type, 0);
+  return BindCopyTimeFormat(context, expr, {}, format);
+}
+
+static std::unique_ptr<JSONCopyToJSONFunctionData> CreateJSONCopyFormats(
+  ClientContext& context, std::string_view date_format,
+  std::string_view timestamp_format) {
+  auto result = std::make_unique<JSONCopyToJSONFunctionData>();
+  if (!date_format.empty()) {
+    StrTimeFormat::ParseOrThrow(date_format, result->date_format);
+    result->date_format.KeepPlan();
+  }
+  if (!timestamp_format.empty()) {
+    StrTimeFormat::ParseOrThrow(timestamp_format, result->timestamp_format);
+    result->timestamp_format.KeepPlan();
+    result->timestamptz_format_expression = BindJSONCopyTimestampTZFormatter(
+      context, timestamp_format, LogicalType::TIMESTAMP_TZ);
+    result->timestamptz_ns_format_expression = BindJSONCopyTimestampTZFormatter(
+      context, timestamp_format, LogicalType::TIMESTAMP_TZ_NS);
+  }
+  return result;
+}
+
+static std::unique_ptr<FunctionData> JSONCopyToJSONBind(
+  BindScalarFunctionInput&) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG(JSON_COPY_TO_JSON_INTERNAL_NAME, " is for internal use only"));
+}
+
+>>>>>>> origin/main
 static constexpr auto JSON_CREATE_FLAGS = JSONCommon::WRITE_FLAG;
 static constexpr char JSON_COMMA[] = ",";
 
@@ -426,6 +501,7 @@ struct JSONEncodeContext {
 
 struct JSONMember {
   std::string_view key;
+  std::string_view constant;
   JSONTexts texts;
   optional_ptr<Vector> scalar;
   optional_ptr<Vector> scalar_list;
@@ -504,11 +580,7 @@ static JSONTexts EncodeValueTexts(JSONEncodeContext& ctx, Vector& value_v,
   JSONTextsWriter texts(ctx.arena, text_arena, count, total);
   auto cursors = reinterpret_cast<char**>(
     ctx.arena.AllocateAligned(sizeof(char*) * std::max<idx_t>(count, 1)));
-  char* out = texts.Reserve(total);
-  for (idx_t i = 0; i < count; i++) {
-    cursors[i] = out;
-    out += sizes[i];
-  }
+  PlaceTexts(sizes, count, texts.Reserve(total), cursors);
   column.write(column, 0, count, cursors);
   for (idx_t i = 0; i < count; i++) {
     texts.EndRow(i, cursors[i]);
@@ -597,6 +669,7 @@ static JSONTexts EncodeCastStrings(JSONEncodeContext& ctx, Vector& value_v,
   return EncodeValueTexts(ctx, string_vector, count, text_arena);
 }
 
+<<<<<<< HEAD
 static optional_ptr<const Expression> TimeFormatterOf(
   const JSONEncodeContext& ctx, const LogicalType& type) {
   if (!ctx.options.formats) {
@@ -633,6 +706,58 @@ static JSONTexts EncodeTimes(JSONEncodeContext& ctx, Vector& value_v,
     VectorOperations::Copy(part, texts, end - begin, 0, begin);
   }
   return EncodeValueTexts(ctx, texts, count, text_arena);
+=======
+static void WriteFormatted(const JSONCopyFormatOptions& options,
+                           Vector& value_v, idx_t count, Vector& texts) {
+  switch (value_v.GetType().id()) {
+    case LogicalTypeId::DATE:
+      options.date_format->ConvertDateVector(value_v, texts);
+      return;
+    case LogicalTypeId::TIMESTAMP:
+      options.timestamp_format->ConvertTimestampVector(value_v, texts);
+      return;
+    case LogicalTypeId::TIMESTAMP_NS:
+      options.timestamp_format->ConvertTimestampNSVector(value_v, texts);
+      return;
+    case LogicalTypeId::TIMESTAMP_TZ:
+    case LogicalTypeId::TIMESTAMP_TZ_NS: {
+      auto format_expression =
+        value_v.GetType().id() == LogicalTypeId::TIMESTAMP_TZ_NS
+          ? options.timestamptz_ns_format_expression
+          : options.timestamptz_format_expression;
+      if (!options.context || !format_expression) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Missing bound TIMESTAMPTZ formatter for JSON COPY"));
+      }
+      DataChunk input;
+      input.InitializeEmpty({value_v.GetType()});
+      input.data[0].Reference(value_v);
+      input.CheckCardinality(count);
+      ExpressionExecutor executor(*options.context.get_mutable(),
+                                  *format_expression);
+      executor.ExecuteExpression(input, texts);
+      return;
+    }
+    case LogicalTypeId::TIMESTAMP_MS:
+    case LogicalTypeId::TIMESTAMP_SEC: {
+      Vector timestamp_vector(LogicalType::TIMESTAMP, count);
+      VectorOperations::DefaultCast(value_v, timestamp_vector, count);
+      options.timestamp_format->ConvertTimestampVector(timestamp_vector, texts);
+      return;
+    }
+    default:
+      SDB_UNREACHABLE();
+  }
+}
+
+static JSONTexts EncodeFormatted(JSONEncodeContext& ctx, Vector& value_v,
+                                 idx_t count, ArenaAllocator& text_arena) {
+  Vector string_vector(LogicalType::VARCHAR, count);
+  WriteFormatted(ctx.options, value_v, count, string_vector);
+  FlatVector::SetSize(string_vector, count);
+  return EncodeValueTexts(ctx, string_vector, count, text_arena);
+>>>>>>> origin/main
 }
 
 static bool EncodesAsValueText(const JSONEncodeContext& ctx,
@@ -650,6 +775,12 @@ static bool EncodesAsValueText(const JSONEncodeContext& ctx,
 
 static void EncodeMember(JSONEncodeContext& ctx, Vector& value_v, idx_t count,
                          JSONMember& member) {
+  if (count > 1 && value_v.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    Vector value(value_v, 0, 1);
+    const auto texts = EncodeValues(ctx, value, 1, ctx.arena);
+    member.constant = std::string_view(texts.Begin(0), texts.Length(0));
+    return;
+  }
   if (EncodesAsValueText(ctx, value_v.GetType())) {
     member.scalar = &value_v;
     return;
@@ -690,7 +821,7 @@ static void SizeMemberTexts(const TextColumn& column, idx_t begin, idx_t count,
                             uint32_t* sizes) {
   const auto& texts = *static_cast<const JSONTexts*>(column.state);
   for (idx_t i = 0; i < count; i++) {
-    sizes[i] = NumericCast<uint32_t>(texts.Length(begin + i));
+    sizes[i] = string_t::CheckedSize(texts.Length(begin + i));
   }
 }
 
@@ -701,6 +832,21 @@ static void WriteMemberTexts(const TextColumn& column, idx_t begin, idx_t count,
     const auto length = texts.Length(begin + i);
     memcpy(cursors[i], texts.Begin(begin + i), length);
     cursors[i] += length;
+  }
+}
+
+static void SizeConstant(const TextColumn& column, idx_t, idx_t count,
+                         uint32_t* sizes) {
+  const auto& text = *static_cast<const std::string_view*>(column.state);
+  std::fill_n(sizes, count, string_t::CheckedSize(text.size()));
+}
+
+static void WriteConstant(const TextColumn& column, idx_t, idx_t count,
+                          char** cursors) {
+  const auto& text = *static_cast<const std::string_view*>(column.state);
+  for (idx_t i = 0; i < count; i++) {
+    memcpy(cursors[i], text.data(), text.size());
+    cursors[i] += text.size();
   }
 }
 
@@ -719,7 +865,11 @@ struct JSONMemberColumns {
     framing.zone = ctx.zone;
     for (idx_t m = 0; m < members.size(); m++) {
       const auto& member = members[m];
-      if (member.scalar) {
+      if (!member.constant.empty()) {
+        columns[m].size = SizeConstant;
+        columns[m].write = WriteConstant;
+        columns[m].state = &member.constant;
+      } else if (member.scalar) {
         member.scalar->ToUnifiedFormat(data[m]);
         columns[m] = BindJSONText(values[m], member.scalar->GetType(), data[m],
                                   framing, ctx.arena);
@@ -792,10 +942,7 @@ static JSONTexts AssembleMembers(JSONEncodeContext& ctx,
   }
   TextRows rows;
   rows.Measure(columns, 0, count, shape);
-  idx_t total = 0;
-  for (idx_t i = 0; i < count; i++) {
-    total += rows.RowSize(i);
-  }
+  const auto total = rows.TotalSize();
   JSONTextsWriter texts(ctx.arena, text_arena, count, total);
   char* base = texts.Reserve(total);
   rows.Write(columns, shape, 0, count, base);
@@ -828,17 +975,24 @@ static JSONTexts EncodeStructs(JSONEncodeContext& ctx, Vector& value_v,
                          text_arena);
 }
 
+static JSONTexts EncodeElements(JSONEncodeContext& ctx,
+                                std::span<Vector> values, idx_t count,
+                                optional_ptr<const UnifiedVectorFormat> parent,
+                                ArenaAllocator& text_arena) {
+  std::vector<JSONMember> members(values.size());
+  for (idx_t m = 0; m < values.size(); m++) {
+    EncodeMember(ctx, values[m], count, members[m]);
+    members[m].key = std::string_view(JSON_COMMA, m == 0 ? 0 : 1);
+  }
+  return AssembleMembers(ctx, members, count, '[', ']', parent, text_arena);
+}
+
 static JSONTexts EncodeTuples(JSONEncodeContext& ctx, Vector& value_v,
                               idx_t count, ArenaAllocator& text_arena) {
   auto& entries = StructVector::GetEntries(value_v);
-  std::vector<JSONMember> members(entries.size());
-  for (idx_t m = 0; m < entries.size(); m++) {
-    EncodeMember(ctx, entries[m], count, members[m]);
-    members[m].key = std::string_view(JSON_COMMA, m == 0 ? 0 : 1);
-  }
   UnifiedVectorFormat tuple_data;
   value_v.ToUnifiedFormat(tuple_data);
-  return AssembleMembers(ctx, members, count, '[', ']', tuple_data, text_arena);
+  return EncodeElements(ctx, entries, count, tuple_data, text_arena);
 }
 
 template<typename ENTRY>
@@ -898,6 +1052,7 @@ static JSONTexts EncodeArrays(JSONEncodeContext& ctx, Vector& value_v,
 
 static JSONTexts EncodeMapKeys(JSONEncodeContext& ctx, Vector& value_v,
                                idx_t count) {
+<<<<<<< HEAD
   switch (value_v.GetType().id()) {
     case LogicalTypeId::DATE:
     case LogicalTypeId::TIMESTAMP:
@@ -909,7 +1064,16 @@ static JSONTexts EncodeMapKeys(JSONEncodeContext& ctx, Vector& value_v,
       return EncodeTimes(ctx, value_v, count, ctx.arena);
     default:
       return EncodeCastStrings(ctx, value_v, count, ctx.arena);
+=======
+  const auto& type = value_v.GetType();
+  if (type.id() != LogicalTypeId::DATE && !type.IsTimestamp()) {
+    return EncodeCastStrings(ctx, value_v, count, ctx.arena);
+>>>>>>> origin/main
   }
+  if (EncodesAsValueText(ctx, type)) {
+    return EncodeValueTexts(ctx, value_v, count, ctx.arena);
+  }
+  return EncodeFormatted(ctx, value_v, count, ctx.arena);
 }
 
 static JSONTexts EncodeMaps(JSONEncodeContext& ctx, Vector& value_v,
@@ -1022,7 +1186,11 @@ static JSONTexts EncodeValues(JSONEncodeContext& ctx, Vector& value_v,
     case LogicalTypeId::TIMESTAMP_NS:
     case LogicalTypeId::TIMESTAMP_TZ:
     case LogicalTypeId::TIMESTAMP_TZ_NS:
+<<<<<<< HEAD
       return EncodeTimes(ctx, value_v, count, text_arena);
+=======
+      return EncodeFormatted(ctx, value_v, count, text_arena);
+>>>>>>> origin/main
     case LogicalTypeId::BIT:
     case LogicalTypeId::BLOB:
     case LogicalTypeId::ENUM:
@@ -1098,65 +1266,32 @@ static void ObjectFunction(DataChunk& args, ExpressionState& state,
   JSONEncodeContext ctx(lstate, options);
 
   const idx_t count = args.size();
-  const idx_t pair_count = args.data.size() / 2;
-  std::vector<UnifiedVectorFormat> keys(pair_count);
-  std::vector<std::string_view> constant_keys(pair_count);
-  std::vector<JSONTexts> values(pair_count);
-  for (idx_t p = 0; p < pair_count; p++) {
-    auto& key_vector = args.data[p * 2];
-    key_vector.ToUnifiedFormat(keys[p]);
-    if (count != 0 &&
-        key_vector.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-      if (ConstantVector::IsNull(key_vector)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                        ERR_MSG("JSON key cannot be NULL"));
-      }
-      const auto& key = ConstantVector::GetData<string_t>(key_vector)[0];
-      constant_keys[p] =
-        EncodeKey(ctx, std::string_view(key.GetData(), key.GetSize()), p == 0);
+  std::vector<JSONMember> members;
+  members.reserve(args.data.size());
+  for (idx_t a = 0; a < args.data.size(); a += 2) {
+    auto& keys = args.data[a];
+    if (VectorOperations::HasNull(keys)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("JSON key cannot be NULL"));
     }
-    values[p] = EncodeValues(ctx, args.data[p * 2 + 1], count, ctx.arena);
+    std::string_view before_value = ":";
+    if (count != 0 && keys.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+      const auto& key = ConstantVector::GetData<string_t>(keys)[0];
+      before_value = EncodeKey(ctx, key.AsView(), a == 0);
+    } else {
+      members.push_back({
+        .key = std::string_view(JSON_COMMA, a == 0 ? 0 : 1),
+        .scalar = &keys,
+      });
+    }
+    auto& value = members.emplace_back();
+    value.key = before_value;
+    ListVector::DropUnusedElements(args.data[a + 1], count);
+    EncodeMember(ctx, args.data[a + 1], count, value);
   }
-  JSONTextsWriter texts(ctx.arena, StringVector::GetStringAllocator(result),
-                        count, count * 2);
-  for (idx_t i = 0; i < count; i++) {
-    idx_t size = 2;
-    for (idx_t p = 0; p < pair_count; p++) {
-      size += values[p].Length(i);
-      if (!constant_keys[p].empty()) {
-        size += constant_keys[p].size();
-        continue;
-      }
-      const auto key_idx = keys[p].sel->get_index(i);
-      if (!keys[p].validity.RowIsValid(key_idx)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                        ERR_MSG("JSON key cannot be NULL"));
-      }
-      const auto key_size =
-        UnifiedVectorFormat::GetData<string_t>(keys[p])[key_idx].GetSize();
-      size += JSONStringWriter::MaxStringLength(key_size) + 2;
-    }
-    auto out = texts.Reserve(size);
-    *out++ = '{';
-    for (idx_t p = 0; p < pair_count; p++) {
-      if (!constant_keys[p].empty()) {
-        out = CopyText(out, constant_keys[p].data(), constant_keys[p].size());
-        out = CopyText(out, values[p].Begin(i), values[p].Length(i));
-        continue;
-      }
-      if (p > 0) {
-        *out++ = ',';
-      }
-      const auto& key = UnifiedVectorFormat::GetData<string_t>(
-        keys[p])[keys[p].sel->get_index(i)];
-      out = JSONStringWriter::WriteCheckedKey(
-        out, std::string_view(key.GetData(), key.GetSize()), JSON_CREATE_FLAGS);
-      out = CopyText(out, values[p].Begin(i), values[p].Length(i));
-    }
-    *out++ = '}';
-    texts.EndRow(i, out);
-  }
-  WriteTexts(texts.Texts(), count, result);
+  const auto texts = AssembleMembers(ctx, members, count, '{', '}', nullptr,
+                                     StringVector::GetStringAllocator(result));
+  WriteTexts(texts, count, result);
 }
 
 static void ArrayFunction(DataChunk& args, ExpressionState& state,
@@ -1166,13 +1301,11 @@ static void ArrayFunction(DataChunk& args, ExpressionState& state,
   JSONEncodeContext ctx(lstate, options);
 
   const idx_t count = args.size();
-  std::vector<JSONMember> members(args.data.size());
-  for (idx_t m = 0; m < members.size(); m++) {
-    members[m].texts = EncodeValues(ctx, args.data[m], count, ctx.arena);
-    members[m].key = std::string_view(JSON_COMMA, m == 0 ? 0 : 1);
+  for (auto& value : args.data) {
+    ListVector::DropUnusedElements(value, count);
   }
-  const auto texts = AssembleMembers(ctx, members, count, '[', ']', nullptr,
-                                     StringVector::GetStringAllocator(result));
+  const auto texts = EncodeElements(ctx, args.data, count, nullptr,
+                                    StringVector::GetStringAllocator(result));
   WriteTexts(texts, count, result);
 }
 
@@ -1183,6 +1316,7 @@ static void ToJSONFunctionInternal(Vector& input, const idx_t count,
   const bool constant = input.GetVectorType() == VectorType::CONSTANT_VECTOR;
   const auto rows = constant ? std::min<idx_t>(count, 1) : count;
   JSONEncodeContext ctx(lstate, options);
+  ListVector::DropUnusedElements(input, rows);
   const auto texts =
     EncodeValues(ctx, input, rows, StringVector::GetStringAllocator(result));
 
@@ -1478,17 +1612,7 @@ void JSONFunctions::WriteJSONCopyRows(ClientContext& context,
   shape.before = before;
   shape.after = "}";
   TextRows rows;
-  rows.Measure(member_columns.columns, 0, count, shape);
-  idx_t total = 0;
-  for (idx_t i = 0; i < count; i++) {
-    total += rows.RowSize(i);
-  }
-  message::Writer writer(out);
-  writer.Write(total, [&](uint8_t* data) {
-    return rows.Write(member_columns.columns, shape, 0, count,
-                      reinterpret_cast<char*>(data));
-  });
-  writer.Commit(false);
+  rows.Append(member_columns.columns, count, shape, out);
 }
 
 ScalarFunctionSet JSONFunctions::GetObjectFunction() {
@@ -1518,6 +1642,22 @@ ScalarFunctionSet JSONFunctions::GetToJSONFunction() {
   return ScalarFunctionSet(fun);
 }
 
+<<<<<<< HEAD
+=======
+ScalarFunction JSONFunctions::GetJSONCopyToJSONFunction() {
+  ScalarFunction fun(
+    JSON_COPY_TO_JSON_INTERNAL_NAME,
+    {LogicalType::ANY, LogicalType::VARCHAR, LogicalType::VARCHAR},
+    LogicalType::JSON(), nullptr, JSONCopyToJSONBind);
+  fun.GetSignature().GetParameter(0).SetName("value");
+  fun.GetSignature().GetParameter(1).SetName("date_format");
+  fun.GetSignature().GetParameter(2).SetName("timestamp_format");
+  fun.SetFallible();
+  fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  return fun;
+}
+
+>>>>>>> origin/main
 ScalarFunctionSet JSONFunctions::GetArrayToJSONFunction() {
   ScalarFunction fun("array_to_json", {}, LogicalType::JSON(), ToJSONFunction,
                      ArrayToJSONBind, nullptr, JSONFunctionLocalState::Init);

@@ -87,13 +87,7 @@ static void FlipChildren(LogicalOperator& op) {
       join.join_type = InverseJoinType(join.join_type);
       for (auto& cond : join.conditions) {
         if (cond.IsComparison()) {
-          auto left_expr = cond.RightReference()->Copy();
-          auto right_expr = cond.LeftReference()->Copy();
-          auto flipped_comparison =
-            FlipComparisonExpression(cond.GetComparisonType());
-
-          cond = JoinCondition(std::move(left_expr), std::move(right_expr),
-                               flipped_comparison);
+          cond.Swap();
         }
       }
       std::swap(join.left_projection_map, join.right_projection_map);
@@ -534,24 +528,8 @@ static optional_ptr<LogicalOperator> FindCorrelatedDomainAttachment(
   auto current = cte.children[0].get();
   while (current->type == LogicalOperatorType::LOGICAL_PROJECTION) {
     auto& projection = downCast<LogicalProjection>(*current);
-    for (auto& binding : correlated_bindings) {
-      if (binding.table_index != projection.table_index ||
-          binding.column_index.GetIndexUnsafe() >=
-            projection.expressions.size()) {
-        return nullptr;
-      }
-      auto& expression = projection.GetExpression(binding);
-      if (expression.GetExpressionClass() !=
-          ExpressionClass::BOUND_COLUMN_REF) {
-        return nullptr;
-      }
-      auto& column_ref = downCast<BoundColumnRefExpression>(expression);
-      if (column_ref.Depth() != 0) {
-        return nullptr;
-      }
-      binding = column_ref.Binding();
-    }
-    if (projection.children.size() != 1) {
+    if (!projection.RebindToInput(correlated_bindings) ||
+        projection.children.size() != 1) {
       return nullptr;
     }
     current = projection.children[0].get();

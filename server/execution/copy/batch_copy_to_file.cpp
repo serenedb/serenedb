@@ -863,7 +863,8 @@ SourceResultType PhysicalBatchCopyToFile::GetDataInternal(
     }
     case CopyFunctionReturnType::WRITTEN_FILE_STATISTICS: {
       if (g.written_file_info) {
-        PhysicalCopyToFile::ReturnStatistics(chunk, *g.written_file_info);
+        PhysicalCopyToFile::ReturnStatistics(chunk, *g.written_file_info,
+                                             Value());
       }
       break;
     }

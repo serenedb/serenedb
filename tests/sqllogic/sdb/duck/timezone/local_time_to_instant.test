@@ -1,0 +1,221 @@
+control substitution on
+
+# A local time that a clock change skips has the offset from before the change, one that the change repeats is the later of the two. Every way from a local time to an instant has the same answer, and 'shown' is the local time of that instant.
+
+statement ok
+CREATE TABLE local_times (id INTEGER, zone VARCHAR, wall TIMESTAMP, utc TIMESTAMP, shown TIMESTAMP);
+
+statement ok
+INSERT INTO local_times VALUES
+	(1, 'America/New_York', '2024-03-10 01:59:59.999999', '2024-03-10 06:59:59.999999', '2024-03-10 01:59:59.999999'),
+	(2, 'America/New_York', '2024-03-10 02:00:00', '2024-03-10 07:00:00', '2024-03-10 03:00:00'),
+	(3, 'America/New_York', '2024-03-10 02:59:59.999999', '2024-03-10 07:59:59.999999', '2024-03-10 03:59:59.999999'),
+	(4, 'America/New_York', '2024-03-10 03:00:00', '2024-03-10 07:00:00', '2024-03-10 03:00:00'),
+	(5, 'America/New_York', '2024-11-03 00:59:59.999999', '2024-11-03 04:59:59.999999', '2024-11-03 00:59:59.999999'),
+	(6, 'America/New_York', '2024-11-03 01:00:00', '2024-11-03 06:00:00', '2024-11-03 01:00:00'),
+	(7, 'America/New_York', '2024-11-03 01:59:59.999999', '2024-11-03 06:59:59.999999', '2024-11-03 01:59:59.999999'),
+	(8, 'America/New_York', '2024-11-03 02:00:00', '2024-11-03 07:00:00', '2024-11-03 02:00:00'),
+	(9, 'America/New_York', '1883-11-18 12:02:00', '1883-11-18 17:02:00', '1883-11-18 12:02:00'),
+	(10, 'America/New_York', '1883-11-18 11:59:59', '1883-11-18 16:56:01', '1883-11-18 11:59:59'),
+	(11, 'Africa/Monrovia', '1972-01-07 00:20:00', '1972-01-07 01:04:30', '1972-01-07 01:04:30'),
+	(12, 'Africa/Monrovia', '1972-01-07 00:44:30', '1972-01-07 00:44:30', '1972-01-07 00:44:30'),
+	(13, 'Australia/Lord_Howe', '2024-04-07 01:45:00', '2024-04-06 15:15:00', '2024-04-07 01:45:00'),
+	(14, 'Australia/Lord_Howe', '2024-10-06 02:15:00', '2024-10-05 15:45:00', '2024-10-06 02:45:00'),
+	(15, 'Pacific/Apia', '2011-12-30 12:00:00', '2011-12-30 22:00:00', '2011-12-31 12:00:00'),
+	(16, 'Pacific/Apia', '2011-12-31 00:00:00', '2011-12-30 10:00:00', '2011-12-31 00:00:00'),
+	(17, 'Asia/Kolkata', '1969-12-31 23:59:59.999999', '1969-12-31 18:29:59.999999', '1969-12-31 23:59:59.999999'),
+	(18, 'Europe/Berlin', '2400-03-26 02:30:00', '2400-03-26 01:30:00', '2400-03-26 03:30:00'),
+	(19, 'Europe/Berlin', '2400-10-29 02:30:00', '2400-10-29 01:30:00', '2400-10-29 02:30:00'),
+	(20, 'Europe/Berlin', '9999-12-31 23:59:59.999999', '9999-12-31 22:59:59.999999', '9999-12-31 23:59:59.999999'),
+	(21, 'Etc/GMT-14', '2024-02-29 12:00:00', '2024-02-28 22:00:00', '2024-02-29 12:00:00'),
+	(22, 'UTC', '1970-01-01 00:00:00', '1970-01-01 00:00:00', '1970-01-01 00:00:00'),
+	(23, 'Europe/Berlin', '2024-03-31 02:30:00', '2024-03-31 01:30:00', '2024-03-31 03:30:00'),
+	(24, 'Europe/Berlin', '2024-10-27 02:30:00', '2024-10-27 01:30:00', '2024-10-27 02:30:00');
+
+query
+SELECT count(*) AS n,
+       count(*) FILTER (WHERE timezone('UTC', timezone(zone, wall)) = utc) AS instants,
+       count(*) FILTER (WHERE timezone(zone, timezone('UTC', utc)) = shown) AS local_times
+FROM local_times;
+----
+n	instants	local_times
+24	24	24
+
+
+# The Buddhist calendar has the Gregorian one's days and counts the years of a text as it does, but asks its own calendar object.
+
+foreach calendar gregorian buddhist
+
+foreach zone America/New_York Africa/Monrovia Australia/Lord_Howe Pacific/Apia Asia/Kolkata Europe/Berlin Etc/GMT-14 UTC
+
+statement ok
+SET Calendar = '${calendar}';
+
+statement ok
+SET TimeZone = '${zone}';
+
+query
+SELECT count(*) > 0 AS any_rows,
+       bool_and(timezone('UTC', wall::TIMESTAMPTZ) = utc) AS by_cast,
+       bool_and(timezone('UTC', wall::VARCHAR::TIMESTAMPTZ) = utc) AS by_text,
+       bool_and(timezone('UTC', (wall::VARCHAR || ' ${zone}')::TIMESTAMPTZ) = utc) AS by_named_text,
+       bool_and(timezone('UTC', timezone('${zone}', wall)) = utc) AS by_zone,
+       bool_and(timezone('UTC', to_timestamp(strftime(wall, '%Y-%m-%d %H:%M:%S.%f'), 'YYYY-MM-DD HH24:MI:SS.US')) = utc) AS by_to_timestamp,
+       bool_and(timezone('UTC', strptime(strftime(wall, '%Y-%m-%d %H:%M:%S.%f'), ['%Y-%m-%d %H:%M:%S.%f%z', '%Y-%m-%d %H:%M:%S.%f'])) = utc) AS by_strptime,
+       bool_and(timezone('UTC', strptime(strftime(wall, '%Y-%m-%d %H:%M:%S.%f') || ' ${zone}', '%Y-%m-%d %H:%M:%S.%f %Z')) = utc) AS by_named_strptime
+FROM local_times WHERE zone = '${zone}';
+----
+any_rows	by_cast	by_text	by_named_text	by_zone	by_to_timestamp	by_strptime	by_named_strptime
+t	t	t	t	t	t	t	t
+
+
+query
+SELECT bool_and(timezone('UTC', wall::TIMESTAMP_NS::TIMESTAMPTZ_NS) = utc::TIMESTAMP_NS) AS by_cast,
+       bool_and(timezone('UTC', timezone('${zone}', wall::TIMESTAMP_NS)) = utc::TIMESTAMP_NS) AS by_zone,
+       bool_and(timezone('UTC', timezone(zone, wall::TIMESTAMP_NS)) = utc::TIMESTAMP_NS) AS by_zone_of_row,
+       bool_and(timezone('UTC', wall::VARCHAR::TIMESTAMPTZ_NS) = utc::TIMESTAMP_NS) AS by_text
+FROM local_times WHERE zone = '${zone}' AND wall < '2262-01-01';
+----
+by_cast	by_zone	by_zone_of_row	by_text
+t	t	t	t
+
+
+query
+SELECT bool_and(timezone('UTC', utc)::TIMESTAMP = shown) AS by_cast,
+       bool_and(timezone('${zone}', timezone('UTC', utc)) = shown) AS by_zone,
+       bool_and(timezone('UTC', utc)::DATE = shown::DATE) AS dates,
+       bool_and(timezone('UTC', utc)::TIME = shown::TIME) AS times
+FROM local_times WHERE zone = '${zone}';
+----
+by_cast	by_zone	dates	times
+t	t	t	t
+
+
+endloop
+
+endloop
+
+statement ok
+RESET Calendar;
+
+
+# Years before 1 and after 9999.
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+query
+SELECT epoch_us('0044-03-15 (BC) 12:00:00'::TIMESTAMPTZ) AS bc_text,
+       epoch_us(TIMESTAMP '0044-03-15 (BC) 12:00:00'::TIMESTAMPTZ) AS bc_cast,
+       epoch_us(timezone('America/New_York', TIMESTAMP '0044-03-15 (BC) 12:00:00')) AS bc_zone,
+       epoch_us('12345-06-07 08:09:10'::TIMESTAMPTZ) AS late_text,
+       epoch_us(TIMESTAMP '12345-06-07 08:09:10'::TIMESTAMPTZ) AS late_cast,
+       epoch_us(timezone('America/New_York', TIMESTAMP '12345-06-07 08:09:10')) AS late_zone;
+----
+bc_text	bc_cast	bc_zone	late_text	late_cast	late_zone
+-63517763038000000	-63517763038000000	-63517763038000000	327416990950000000	327416990950000000	327416990950000000
+
+
+query
+SELECT id, epoch_us(timezone(zone, wall)) AS instant
+FROM (VALUES (1, 'America/New_York', TIMESTAMP '0044-03-15 (BC) 12:00:00'), (2, 'America/New_York', TIMESTAMP '12345-06-07 08:09:10'),
+             (3, 'America/New_York', TIMESTAMP 'infinity'), (4, NULL, TIMESTAMP '2024-01-01'), (5, 'America/New_York', NULL)) t(id, zone, wall)
+WHERE isfinite(wall) OR wall IS NULL ORDER BY id;
+----
+id	instant
+1	-63517763038000000
+2	327416990950000000
+4	NULL
+5	NULL
+
+
+query
+SELECT timezone(zone, wall)::VARCHAR AS instant
+FROM (VALUES ('America/New_York', TIMESTAMP 'infinity'), ('Asia/Kolkata', TIMESTAMP 'infinity')) t(zone, wall);
+----
+instant
+infinity
+infinity
+
+
+# The first instant is the start of the first day that a timestamp can hold, the last one is a microsecond before infinity.
+
+statement ok
+SET TimeZone = 'Etc/GMT-1';
+
+query
+SELECT epoch_us('290309-12-22 (BC) 01:00:00'::TIMESTAMPTZ) AS first,
+       TRY_CAST('290309-12-22 (BC) 00:59:59.999999' AS TIMESTAMPTZ) AS before;
+----
+first	before
+-9223372022400000000	NULL
+
+
+statement ok
+SET TimeZone = 'Etc/GMT+1';
+
+query
+SELECT epoch_us('294247-01-10 03:00:54.775806'::TIMESTAMPTZ) AS last,
+       TRY_CAST('294247-01-10 03:00:54.775807' AS TIMESTAMPTZ) AS beyond,
+       TRY_CAST(TIMESTAMP '294247-01-10 03:00:54.775807' AS TIMESTAMPTZ) AS cast_beyond;
+----
+last	beyond	cast_beyond
+9223372036854775806	NULL	NULL
+
+
+statement error
+SELECT '294247-01-10 03:00:54.775807'::TIMESTAMPTZ;
+----
+db error: ERROR: ICU date overflows timestamp range
+
+
+statement error
+SELECT timezone(zone, wall) FROM (VALUES ('Etc/GMT+1', TIMESTAMP '294247-01-10 03:00:54.775807'), ('UTC', TIMESTAMP '2024-01-01')) t(zone, wall);
+----
+db error: ERROR: ICU date overflows timestamp range
+
+
+query
+SELECT id, epoch_us(TRY_CAST(s AS TIMESTAMPTZ)) AS instant
+FROM (VALUES (1, '2024-01-01 00:00:00'), (2, '294247-01-10 03:00:54.775807'), (3, '2024-01-01 00:00:00 Asia/Kolkata'), (4, '2024-01-01 00:00:00 Nowhere/Land'), (5, NULL), (6, '1970-01-01 00:00:00')) t(id, s)
+ORDER BY id;
+----
+id	instant
+1	1704070800000000
+2	NULL
+3	1704047400000000
+4	NULL
+5	NULL
+6	3600000000
+
+
+# A text without an offset is in the zone of the session, also after one that a format with an offset has read.
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, '2024-01-01 00:00:00+05'), (2, '2024-01-02 00:00:00')) t(id, s) ORDER BY id) TO '${__TEST_DIR__}/local_time_to_instant.csv' (HEADER false);
+
+foreach calendar gregorian buddhist
+
+statement ok
+SET Calendar = '${calendar}';
+
+query
+SELECT id, epoch_us(ts) AS instant
+FROM read_csv('${__TEST_DIR__}/local_time_to_instant.csv', header = false, columns = {'id': 'INTEGER', 'ts': 'TIMESTAMPTZ'}, timestampformat = '%Y-%m-%d %H:%M:%S%z')
+ORDER BY id;
+----
+id	instant
+1	1704049200000000
+2	1704153600000000
+
+
+endloop
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

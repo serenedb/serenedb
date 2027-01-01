@@ -235,6 +235,20 @@ class Date {
     ExtractISOYearWeek(date, year, week);
     return year;
   }
+<<<<<<< HEAD
+=======
+  //! Extract the week number as Python handles it.
+  //! Either Monday or Sunday is the first day of the week,
+  //! and any date before the first Monday/Sunday returns week 0
+  //! This is a bit more consistent because week numbers in a year are always
+  //! incrementing
+  static constexpr int32_t WeekNumberRegular(int32_t day_of_year,
+                                             int32_t iso_weekday,
+                                             bool monday_first) {
+    const auto since_first = monday_first ? iso_weekday - 1 : iso_weekday % 7;
+    return (day_of_year + 6 - since_first) / 7;
+  }
+>>>>>>> origin/main
   //! Returns the date of the monday of the current week.
   static date_t GetMondayOfCurrentWeek(date_t date);
 

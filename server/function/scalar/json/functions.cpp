@@ -28,7 +28,7 @@
 #include "iresearch/vector/string.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/builtin/loader.hpp"
-#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -194,10 +194,7 @@ const JSONPathTree& JSONFunctionLocalState::RootTree() {
 }
 
 static JSONReadFlags ClientReadFlags(ClientContext& context) {
-  Value strict;
-  if (sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
-        "json_strict_paths", strict) &&
-      !strict.IsNull() && strict.GetValue<bool>()) {
+  if (Settings::Get<JsonStrictPathsSetting>(context)) {
     return JSONCommon::READ_FLAG | JSONReadFlags::VALIDATE_PATHS;
   }
   return JSONCommon::READ_FLAG;
@@ -477,28 +474,13 @@ static bool CastVarcharToJSONList(Vector& source, Vector& result, idx_t count,
         return std::nullopt;
       }
 
-      auto current_size = ListVector::GetListSize(result);
-      const idx_t arr_len = doc->size;
-      const auto new_size = current_size + arr_len;
-
-      // Grow list if needed
-      if (ListVector::GetListCapacity(result) < new_size) {
-        ListVector::Reserve(result, new_size);
-      }
-
-      // Populate list
+      const auto entry = ListVector::Extend(result, doc->size);
       auto& child = ListVector::GetChildMutable(result);
-      const auto result_jsons = FlatVector::GetDataMutable<string_t>(child);
-      idx_t arr_idx = 0;
+      auto* json = FlatVector::GetDataMutable<string_t>(child) + entry.offset;
       for (auto& val : doc->Elements()) {
-        result_jsons[current_size + arr_idx++] =
-          JSONCommon::WriteVal(val, lstate.writer, child);
+        *json++ = JSONCommon::WriteVal(val, lstate.writer, child);
       }
-
-      // Update size
-      ListVector::SetListSize(result, current_size + arr_len);
-
-      return list_entry_t{current_size, arr_len};
+      return entry;
     });
 
   return success;

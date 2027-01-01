@@ -1,2 +1,1 @@
-CheckpointStatement <- CheckpointForce? 'CHECKPOINT' CatalogName?
-CheckpointForce <- 'FORCE'
+CheckpointStatement <- ForceKeyword? 'CHECKPOINT' CatalogName?

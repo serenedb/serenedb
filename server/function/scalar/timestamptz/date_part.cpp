@@ -62,12 +62,6 @@ struct ICUDatePart : public ICUDateFunc {
     return ExtractField(calendar, CAL_ERA) > 0 ? period : -period;
   }
 
-  static int64_t ExtractISOField(Calendar* calendar, CalendarField field) {
-    calendar->SetFirstDayOfWeek(CAL_MONDAY);
-    calendar->SetMinimalDaysInFirstWeek(4);
-    return ExtractField(calendar, field);
-  }
-
   static int64_t ExtractPart(Calendar* calendar, DatePartSpecifier part) {
     switch (part) {
       case DatePartSpecifier::ERA:

@@ -258,6 +258,7 @@ sdb_unity_sources(
     scalar/date/age.cpp
     scalar/date/civil_format.cpp
     scalar/date/civil_read.cpp
+    scalar/date/civil_write.cpp
     scalar/date/current.cpp
     scalar/date/date_diff.cpp
     scalar/date/date_part.cpp
@@ -499,6 +500,7 @@ if(SDB_TPC_EXTENSIONS)
         sereneserver
         PRIVATE
             ${CMAKE_SOURCE_DIR}/third_party/dbgen/include
+            ${CMAKE_SOURCE_DIR}/third_party/dbgen-cmake/include
             ${CMAKE_SOURCE_DIR}/third_party/dsdgen/include
     )
 endif()

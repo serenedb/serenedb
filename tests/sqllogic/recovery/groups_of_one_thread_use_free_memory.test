@@ -12,7 +12,7 @@ statement ok
 SET memory_limit = '200MB';
 
 statement ok
-SET sdb_faults = 'groups_leave_memory';
+SET GLOBAL sdb_faults = 'groups_leave_memory';
 
 loop run 0 3
 
@@ -42,7 +42,7 @@ db error: ERROR: intentional debug error
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT repeat(md5(i::VARCHAR), 4) AS k, count(*) AS c FROM numbers GROUP BY k) q;

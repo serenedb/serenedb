@@ -74,6 +74,7 @@ template<typename REDUCE_OP>
 struct ReduceAggregate : public ClusteredStateCopy {
   static constexpr bool PLAIN_STATE = true;
 
+<<<<<<< HEAD
   template<typename T>
     requires(!std::is_same_v<T, bool> &&
              (std::is_integral_v<T> || std::is_same_v<T, hugeint_t> ||
@@ -89,6 +90,17 @@ struct ReduceAggregate : public ClusteredStateCopy {
     if constexpr (std::is_same_v<T, bool>) {
       state.value = state.is_set
                       ? REDUCE_OP::template Operation<T>(state.value, input)
+=======
+  template<typename INPUT_TYPE, typename STATE>
+  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input) {
+    using T = decltype(local.value);
+    if constexpr (requires { requires REDUCE_OP::ZERO_IS_NEUTRAL; }) {
+      local.value = REDUCE_OP::template Operation<T>(local.value, T(input));
+      local.is_set = true;
+    } else if constexpr (std::is_same_v<T, bool>) {
+      local.value = local.is_set
+                      ? REDUCE_OP::template Operation<T>(local.value, input)
+>>>>>>> origin/main
                       : input;
       state.is_set = true;
     } else if (!state.is_set) {
@@ -147,6 +159,7 @@ struct ReduceAggregate : public ClusteredStateCopy {
   static bool IgnoreNull() { return true; }
 };
 
+<<<<<<< HEAD
 template<auto INIT_VALUE>
 struct ConstantInit {
   template<typename T>
@@ -195,6 +208,8 @@ struct EmptyValAggregate : public ClusteredStateCopy {
   static bool IgnoreNull() { return true; }
 };
 
+=======
+>>>>>>> origin/main
 struct CountFunctionBase {
   static AggregateFunction GetFunction();
 };

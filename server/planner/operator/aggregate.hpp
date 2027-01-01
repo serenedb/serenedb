@@ -41,9 +41,6 @@ class LogicalAggregate : public LogicalOperator {
       group_index(group_index),
       aggregate_index(aggregate_index) {}
 
-  //! Whether the inputs to all expression are non-NULL
-  TupleDataValidityType distinct_validity{
-    TupleDataValidityType::CAN_HAVE_NULL_VALUES};
   //! The table index for the groups of the LogicalAggregate
   TableIndex group_index;
   //! The table index for the aggregates of the LogicalAggregate
@@ -59,6 +56,7 @@ class LogicalAggregate : public LogicalOperator {
   //! Group statistics (optional)
   std::vector<std::unique_ptr<BaseStatistics>> group_stats;
   GroupLimit group_limit;
+  std::vector<bool> unread_groups;
   bool removes_duplicates = false;
 
  public:

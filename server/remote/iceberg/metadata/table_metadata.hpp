@@ -106,10 +106,8 @@ struct IcebergTableMetadata {
   const IcebergTableSchema& GetLatestSchema() const {
     return GetSchemaFromId(current_schema_id);
   }
-  const IcebergPartitionSpec& GetLatestPartitionSpec() const;
-  const irs::containers::FlatHashMap<int32_t, IcebergPartitionSpec>&
-  GetPartitionSpecs() const {
-    return partition_specs;
+  const IcebergPartitionSpec& GetLatestPartitionSpec() const {
+    return GetPartitionSpecById(default_spec_id);
   }
 
   bool HasSortOrder() const { return default_sort_order_id.IsValid(); }
@@ -143,6 +141,7 @@ struct IcebergTableMetadata {
   }
   optional_ptr<const IcebergPartitionSpec> FindPartitionSpecById(
     int32_t spec_id) const;
+  const IcebergPartitionSpec& GetPartitionSpecById(int32_t spec_id) const;
   optional_ptr<const IcebergSortOrder> FindSortOrderById(int32_t sort_id) const;
   IcebergSnapshotScanInfo GetSnapshot(
     const IcebergSnapshotLookup& lookup) const;
@@ -180,9 +179,6 @@ struct IcebergTableMetadata {
 
   std::string PathOf(FileSystem& fs, std::string_view property,
                      std::string_view directory) const;
-  JSONMutableValue SchemasToJSON(JSONWriter& writer) const;
-  JSONMutableValue TablePropertiesToJSON(JSONWriter& writer) const;
-  JSONMutableValue SnapshotLogToJSON(JSONWriter& writer) const;
 
  public:
   std::string table_uuid;

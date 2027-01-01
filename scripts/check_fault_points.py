@@ -38,14 +38,13 @@ SOURCE_EXTS = (".cpp", ".cc", ".hpp", ".hh", ".h", ".ipp", ".tpp")
 # driver tests that drive faults over the wire via `set sdb_faults='...'`.
 TESTNET_EXTS = (".cpp", ".cc", ".hpp", ".hh", ".test", ".test_slow", ".py")
 
-# Activate/deactivate: SET [LOCAL|SESSION] sdb_faults = '[-]NAME'
 # The leading '-' deactivates and is not part of the name. RESET clears all.
 SET_FAULT = re.compile(
-    r"SET\s+(?:(?:LOCAL|SESSION)\s+)?sdb_faults\s*=\s*'(-?)([^']*)'",
+    r"SET\s+(?:(?:GLOBAL|LOCAL|SESSION)\s+)?sdb_faults\s*=\s*'(-?)([^']*)'",
     re.IGNORECASE,
 )
 # Just the `SET ... sdb_faults` head, for the recovery-only location check.
-SET_FAULT_HEAD = re.compile(r"SET\s+(?:(?:LOCAL|SESSION)\s+)?sdb_faults\b", re.IGNORECASE)
+SET_FAULT_HEAD = re.compile(r"SET\s+(?:(?:GLOBAL|LOCAL|SESSION)\s+)?sdb_faults\b", re.IGNORECASE)
 
 # Source-side definitions: SDB_IF_FAILURE("NAME") / SDB_WAIT_ON_FAILURE("NAME")
 # / FaultPoints::WaitWhileArmed("NAME").

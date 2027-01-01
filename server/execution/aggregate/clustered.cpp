@@ -324,6 +324,7 @@ void ClusteredAggr::AdvanceStates(idx_t payload_size) {
   }
 }
 
+<<<<<<< HEAD
 const sel_t* ClusteredAggr::SelectedRows(
   const UnifiedVectorFormat& format) const {
   if (!format.sel->IsSet()) {
@@ -334,6 +335,29 @@ const sel_t* ClusteredAggr::SelectedRows(
   if (consecutive && absl::c_all_of(runs(), [&](const GroupRun& run) {
         return run.begin == std::exchange(covered, covered + run.count);
       })) {
+=======
+static constexpr auto kEachRow = [] {
+  std::array<sel_t, STANDARD_VECTOR_SIZE> rows;
+  absl::c_iota(rows, sel_t(0));
+  return rows;
+}();
+
+const sel_t* ClusteredAggr::ClusterIter(const Vector& input) const {
+  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+    return nullptr;
+  }
+  auto& child = DictionaryVector::Child(input);
+  if (child.GetVectorType() != VectorType::FLAT_VECTOR) {
+    return nullptr;
+  }
+  const sel_t* dict_data = DictionaryVector::SelVector(input).data();
+  if (!dict_data) {
+    return nullptr;
+  }
+  auto run_range = runs();
+  if (run_range.size() != 0 &&
+      (!run_range[0].sel || run_range[0].sel == kEachRow.data())) {
+>>>>>>> origin/main
     return dict_data;
   }
   D_ASSERT(state);
@@ -405,12 +429,18 @@ void ClusteredAggrState::BuildRuns(ClusteredAggr& clustered,
   }
   auto* IRS_RESTRICT const built = group_runs.get();
   for (idx_t run = 0; run < runs; run++) {
+<<<<<<< HEAD
     const idx_t begin = starts[run];
     const idx_t end = starts[run + 1];
     built[run].state = groups[run] + state_offset;
     built[run].begin = begin;
     built[run].count = end - begin;
     built[run].gid = run;
+=======
+    group_runs[run] = {groups[run] + state_offset,
+                       kEachRow.data() + starts[run], run,
+                       idx_t(starts[run + 1] - starts[run])};
+>>>>>>> origin/main
   }
   clustered.consecutive = true;
   clustered.group_runs = group_runs.get();
@@ -420,25 +450,18 @@ void ClusteredAggrState::BuildRuns(ClusteredAggr& clustered,
 
 optional_ptr<const DictProps> ClusteredAggrState::GetDictProps(
   const Vector& input) const {
-  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+  const auto dictionary = DictionaryVector::View(input);
+  if (!dictionary.IsReusable()) {
     return nullptr;
   }
-  const auto& dict_id = DictionaryVector::DictionaryId(input);
-  if (dict_id.empty()) {
-    return nullptr;
-  }
-  const auto [it, is_new] = dict_props.try_emplace(dict_id);
+  const auto [it, is_new] = dict_props.try_emplace(dictionary.id);
   auto& slot = it->second;
   if (!is_new) {
     return &slot;
   }
 
-  const auto dict_size_opt = DictionaryVector::DictionarySize(input);
-  if (!dict_size_opt.IsValid()) {
-    return &slot;
-  }
-  const idx_t dict_size = dict_size_opt.GetIndex();
-  auto& child = DictionaryVector::Child(input);
+  const auto dict_size = dictionary.size;
+  const auto& child = *dictionary.values;
   if (child.GetVectorType() != VectorType::FLAT_VECTOR) {
     return &slot;
   }

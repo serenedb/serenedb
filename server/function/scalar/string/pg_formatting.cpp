@@ -47,6 +47,10 @@
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
+<<<<<<< HEAD
+=======
+#include "iresearch/types/powers_of_ten.hpp"
+>>>>>>> origin/main
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/time_zone_names.hpp"
@@ -54,12 +58,19 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+<<<<<<< HEAD
+=======
+#include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
+>>>>>>> origin/main
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/vector/string.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/dml/insert_limits.hpp"
 #include "server/execution/expression/state.hpp"
@@ -68,7 +79,11 @@
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/date/civil_format.hpp"
 #include "server/function/scalar/date/civil_read.hpp"
+<<<<<<< HEAD
 #include "server/function/scalar/date/civil_rows.hpp"
+=======
+#include "server/function/scalar/date/civil_write.hpp"
+>>>>>>> origin/main
 #include "server/function/scalar/string/roman.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/scalar_function.hpp"
@@ -85,7 +100,6 @@ using civil::WriteNumber;
 using civil::WritePlan;
 
 constexpr size_t kDchMaxItemSize = 32;
-constexpr int32_t kNumMaxItemSize = 8;
 constexpr int32_t kMaxRomanLength = 15;
 constexpr int32_t kHoursPerDay = 24;
 constexpr int32_t kMonthsPerYear = 12;
@@ -1386,7 +1400,12 @@ std::optional<DigitRun> DigitsOf(DchKey key) {
   }
 }
 
+<<<<<<< HEAD
 std::optional<PartValues> ValuesOf(DchKey key) {
+=======
+std::optional<civil::PartValues> ValuesOf(DchKey key) {
+  using civil::PartValues;
+>>>>>>> origin/main
   using enum DchKey;
   using enum civil::Word;
   switch (key) {
@@ -1432,7 +1451,12 @@ std::optional<PartValues> ValuesOf(DchKey key) {
   }
 }
 
+<<<<<<< HEAD
 TmToChar TimestampToTm(int64_t wall) {
+=======
+TmToChar TmWith(const civil::PartValues& values, int32_t value) {
+  constexpr int32_t kDayBeforeMonday = 3;
+>>>>>>> origin/main
   TmToChar tm;
   duckdb::dtime_t time;
   duckdb::Timestamp::Convert(duckdb::timestamp_t{wall}, tm.date, time);
@@ -1456,8 +1480,13 @@ bool IsEraKey(DchKey key) {
          key == kBcPeriodsLower;
 }
 
+<<<<<<< HEAD
 bool AddNode(WritePlan& plan, const DchNode& node, bool is_interval,
              const TmToChar& constants) {
+=======
+bool AddNode(civil::WritePlanner& planner, const DchNode& node,
+             bool is_interval, const TmToChar& constants) {
+>>>>>>> origin/main
   if (node.type == NodeType::kAction) {
     using enum DchKey;
     const auto key = node.key->id;
@@ -1466,30 +1495,37 @@ bool AddNode(WritePlan& plan, const DchNode& node, bool is_interval,
     if (const auto run = DigitsOf(key); run && !ordinal) {
       if (!fill_mode || run->count == 1 ||
           run->word == civil::Word::kFraction) {
-        return AddDigits(plan, *run);
+        return planner.AddDigits(*run);
       }
       if (key == kYyyy) {
-        plan.first = duckdb::Timestamp::FromDatetime(
-                       duckdb::Date::FromDate(1000, 1, 1), duckdb::dtime_t{0})
-                       .value;
-        return AddDigits(plan, *run);
+        planner.StartAt(
+          duckdb::Timestamp::FromDatetime(duckdb::Date::FromDate(1000, 1, 1),
+                                          duckdb::dtime_t{0})
+            .value);
+        return planner.AddDigits(*run);
       }
     }
     if (key == kYCommaYyy && !ordinal && !fill_mode) {
-      if (!AddDigits(plan, {civil::Word::kDate, 0, 1})) {
+      if (!planner.AddDigits({civil::Word::kDate, 0, 1})) {
         return false;
       }
-      AddText(plan, ",");
-      return AddDigits(plan, {civil::Word::kDate, 1, 3});
+      planner.AddText(",");
+      return planner.AddDigits({civil::Word::kDate, 1, 3});
     }
     if (const auto values = ValuesOf(key)) {
       if (is_interval && !(civil::Only(values->word) & civil::kTimeOfDay)) {
         return false;
       }
+<<<<<<< HEAD
       plan.tables.push_back(MakeNames(*values, [&](int64_t micros, char* out) {
         return DchToChar({&node, 1}, is_interval, TimestampToTm(micros), out);
       }));
       AddNames(plan, *values, plan.tables.back());
+=======
+      planner.AddNames(*values, [&](int32_t value, char* out) {
+        return DchToChar({&node, 1}, is_interval, TmWith(*values, value), out);
+      });
+>>>>>>> origin/main
       return true;
     }
     if (key != kFx && (is_interval || (!IsZoneKey(key) && !IsEraKey(key)))) {
@@ -1499,10 +1535,11 @@ bool AddNode(WritePlan& plan, const DchNode& node, bool is_interval,
   std::array<char, kDchMaxItemSize> text;
   const auto* const end =
     DchToChar({&node, 1}, is_interval, constants, text.data());
-  AddText(plan, {text.data(), static_cast<size_t>(end - text.data())});
+  planner.AddText({text.data(), static_cast<size_t>(end - text.data())});
   return true;
 }
 
+<<<<<<< HEAD
 bool PlanWrite(std::span<const DchNode> nodes, bool is_interval,
                const TmToChar& constants, WritePlan& plan) {
   for (const auto& node : nodes) {
@@ -1519,6 +1556,26 @@ bool PlanWrite(std::span<const DchNode> nodes, bool is_interval,
   }
   Finish(plan);
   return true;
+=======
+std::optional<civil::WritePlan> PlanWrite(std::span<const DchNode> nodes,
+                                          bool is_interval,
+                                          const TmToChar& constants) {
+  civil::WritePlanner planner;
+  for (const auto& node : nodes) {
+    if (!AddNode(planner, node, is_interval, constants)) {
+      return std::nullopt;
+    }
+  }
+  auto plan = std::move(planner).Plan();
+  if (plan && is_interval) {
+    if ((plan->words & ~civil::kTimeOfDay) != 0) {
+      return std::nullopt;
+    }
+    plan->first = 0;
+    plan->last = kUsecsPerDay - 1;
+  }
+  return plan;
+>>>>>>> origin/main
 }
 
 enum class Clock : uint8_t {
@@ -2432,7 +2489,7 @@ std::string ScientificDecimal(DecimalNumber number, int32_t scale) {
     number.scale = last;
   }
   RoundDecimal(number, std::max(scale, 0));
-  std::string out = number.negative ? "-" : "";
+  std::string out = number.negative ? "-" : " ";
   AppendUnsignedDecimal(out, number);
   out.push_back('e');
   out.push_back(exponent < 0 ? '-' : '+');
@@ -2561,6 +2618,12 @@ const char* LastRelevantDecimalDigit(const char* number) {
   return result;
 }
 
+constexpr size_t NumberBufferSize(size_t format_length) {
+  constexpr size_t kMaxItemSize = 8;
+  static_assert(2 * kMaxItemSize >= kMaxRomanLength);
+  return format_length * kMaxItemSize + 2;
+}
+
 class NumProcessor {
  public:
   NumProcessor(NumDesc& num, bool is_to_char, char* number, char* inout,
@@ -2577,13 +2640,6 @@ class NumProcessor {
                        int32_t sign) {
     if (_num.zero_start) {
       --_num.zero_start;
-    }
-    if (_num.Has(kNumEeee)) {
-      if (!_is_to_char) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        ERR_MSG("\"EEEE\" not supported for input"));
-      }
-      return _number;
     }
     if (_is_to_char) {
       _sign = sign;
@@ -3036,8 +3092,9 @@ struct NumberText {
   int32_t sign = 0;
 };
 
-void FitDigits(NumberText& text, const NumDesc& num, size_t pre_length) {
-  const auto length = static_cast<int32_t>(pre_length);
+void FitDigits(NumberText& text, const NumDesc& num, int32_t scale) {
+  const auto length =
+    static_cast<int32_t>(text.number.size() - scale - (scale != 0));
   if (length < num.pre) {
     text.out_pre_spaces = num.pre - length;
   } else if (length > num.pre) {
@@ -3046,77 +3103,34 @@ void FitDigits(NumberText& text, const NumDesc& num, size_t pre_length) {
   }
 }
 
-void SetSignedDigits(NumberText& text, std::string digits) {
-  text.sign = '+';
-  if (digits.starts_with('-')) {
-    text.sign = '-';
-    digits.erase(0, 1);
-  }
-  text.number = std::move(digits);
-}
-
 void SetInteger(NumberText& text, int64_t value, int32_t zeros = 0) {
   using Text = duckdb::NumberText;
   const auto magnitude = Text::Magnitude(value);
   const auto digits = Text::Digits(magnitude);
   text.sign = value < 0 ? '-' : '+';
-  text.number.resize(digits + zeros, '0');
-  Text::WriteUnsignedExact(magnitude, digits, text.number.data());
+  text.number.resize_and_overwrite(digits + zeros, [&](char* out, size_t size) {
+    auto* end = Text::WriteUnsignedExact(magnitude, digits, out);
+    std::fill_n(end, zeros, '0');
+    return size;
+  });
 }
 
-enum class FloatStyle : uint8_t {
-  kFixed,
-  kExponent,
-};
-
-std::string FormatFloat(double value, int32_t precision, FloatStyle style) {
-  if (std::isnan(value)) {
-    return "NaN";
-  }
-  std::string out;
-  if (std::signbit(value)) {
-    out.push_back('-');
-    value = -value;
-  } else if (style == FloatStyle::kExponent) {
-    out.push_back(' ');
-  }
-  if (std::isinf(value)) {
-    out.append("Infinity");
-    return out;
-  }
+std::string ScientificFloat(double value, int32_t precision) {
   constexpr int32_t kMaxPrecision = 350;
-  const auto digits = std::min(std::max(precision, 0), kMaxPrecision);
-  switch (style) {
-    case FloatStyle::kFixed: {
-      absl::StrAppendFormat(&out, "%.*f", digits, value);
-      break;
-    }
-    case FloatStyle::kExponent: {
-      absl::StrAppendFormat(&out, "%.*e", digits, value);
-      if (precision > digits) {
-        out.insert(out.rfind('e'), precision - digits, '0');
-      }
-      break;
-    }
+  const auto digits = std::min(precision, kMaxPrecision);
+  auto out = absl::StrFormat("% .*e", digits, value);
+  if (precision > digits) {
+    out.insert(out.rfind('e'), precision - digits, '0');
   }
   return out;
 }
 
-std::string SignedScientific(const DecimalNumber& number, int32_t scale) {
-  auto text = ScientificDecimal(number, scale);
-  if (!text.starts_with('-')) {
-    text.insert(text.begin(), ' ');
-  }
-  return text;
-}
-
 void AppendZeroFraction(NumberText& text, const NumDesc& num) {
-  const auto pre_length = text.number.size();
   if (num.post) {
     text.number.push_back('.');
     text.number.append(num.post, '0');
   }
-  FitDigits(text, num, pre_length);
+  FitDigits(text, num, num.post);
 }
 
 NumberText PrepareDecimal(DecimalNumber number, NumDesc& num) {
@@ -3126,7 +3140,7 @@ NumberText PrepareDecimal(DecimalNumber number, NumDesc& num) {
     return text;
   }
   if (num.Has(kNumEeee)) {
-    text.number = SignedScientific(number, num.post);
+    text.number = ScientificDecimal(std::move(number), num.post);
     return text;
   }
   if (num.Has(kNumMulti)) {
@@ -3136,7 +3150,7 @@ NumberText PrepareDecimal(DecimalNumber number, NumDesc& num) {
   RoundDecimal(number, num.post);
   text.sign = number.negative ? '-' : '+';
   AppendUnsignedDecimal(text.number, number);
-  FitDigits(text, num, std::min(text.number.find('.'), text.number.size()));
+  FitDigits(text, num, number.scale);
   return text;
 }
 
@@ -3147,18 +3161,15 @@ NumberText PrepareInt32(int32_t value, NumDesc& num) {
     return text;
   }
   if (num.Has(kNumEeee)) {
-    text.number =
-      FormatFloat(static_cast<double>(value), num.post, FloatStyle::kExponent);
+    text.number = ScientificFloat(value, num.post);
     return text;
   }
   int64_t shifted = value;
   int32_t zeros = 0;
   if (num.Has(kNumMulti)) {
-    constexpr std::array<int64_t, 10> kPowers = {
-      1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000,
-    };
-    const auto step = std::min<int32_t>(num.multi, kPowers.size() - 1);
-    shifted *= kPowers[step];
+    const auto step =
+      std::min(num.multi, std::numeric_limits<int32_t>::digits10);
+    shifted *= duckdb::kPowersOfTen<int64_t>[step];
     zeros = value == 0 ? 0 : num.multi - step;
     num.pre += num.multi;
   }
@@ -3180,7 +3191,7 @@ NumberText PrepareInt64(int64_t value, NumDesc& num) {
   }
   if (num.Has(kNumEeee)) {
     text.number =
-      SignedScientific(DecimalFromText(absl::StrCat(value)), num.post);
+      ScientificDecimal(DecimalFromText(absl::StrCat(value)), num.post);
     return text;
   }
   if (num.Has(kNumMulti)) {
@@ -3201,7 +3212,6 @@ NumberText PrepareInt64(int64_t value, NumDesc& num) {
 
 template<typename T>
 NumberText PrepareFloat(T value, NumDesc& num) {
-  constexpr int32_t max_digits = std::numeric_limits<T>::digits10;
   NumberText text;
   if (num.Has(kNumRoman)) {
     text.number = ToRoman(std::rint(value));
@@ -3213,7 +3223,7 @@ NumberText PrepareFloat(T value, NumDesc& num) {
       text.number[0] = ' ';
       text.number[num.pre + 1] = '.';
     } else {
-      text.number = FormatFloat(value, num.post, FloatStyle::kExponent);
+      text.number = ScientificFloat(value, num.post);
     }
     return text;
   }
@@ -3222,15 +3232,26 @@ NumberText PrepareFloat(T value, NumDesc& num) {
     scaled = value * static_cast<T>(std::pow(10.0, num.multi));
     num.pre += num.multi;
   }
-  const auto pre_digits = static_cast<int32_t>(
-    FormatFloat(std::fabs(scaled), 0, FloatStyle::kFixed).size());
-  if (pre_digits >= max_digits) {
-    num.post = 0;
-  } else if (pre_digits + num.post > max_digits) {
-    num.post = max_digits - pre_digits;
+  constexpr int32_t kMaxDigits = std::numeric_limits<T>::digits10;
+  const auto limit_precision = [&](int32_t digits) {
+    num.post = std::clamp(kMaxDigits - digits, 0, num.post);
+  };
+  text.sign = std::signbit(scaled) && !std::isnan(scaled) ? '-' : '+';
+  const bool finite = std::isfinite(scaled);
+  if (!finite) {
+    text.number = std::isnan(scaled) ? "NaN" : "Infinity";
+    limit_precision(static_cast<int32_t>(text.number.size()));
+  } else {
+    const auto magnitude = std::fabs(scaled);
+    if (num.post) {
+      constexpr auto kLimit = duckdb::kPowersOfTen<double>[kMaxDigits - 1];
+      const auto rounded = std::rint(std::min<double>(magnitude, kLimit));
+      limit_precision(
+        duckdb::NumberText::Digits(static_cast<uint64_t>(rounded)));
+    }
+    absl::StrAppendFormat(&text.number, "%.*f", num.post, magnitude);
   }
-  SetSignedDigits(text, FormatFloat(scaled, num.post, FloatStyle::kFixed));
-  FitDigits(text, num, std::min(text.number.find('.'), text.number.size()));
+  FitDigits(text, num, finite ? num.post : 0);
   return text;
 }
 
@@ -3241,8 +3262,18 @@ struct WriteTemplate {
         return node.type == NodeType::kAction && IsZoneKey(node.key->id);
       })} {}
 
+<<<<<<< HEAD
   std::vector<DchNode> nodes;
   civil::OffsetPlans plans;
+=======
+  const civil::WritePlan* PlanFor(bool is_interval, const TmToChar& constants) {
+    return plans.Get(has_zone ? constants.tm_gmtoff : 0,
+                     [&] { return PlanWrite(nodes, is_interval, constants); });
+  }
+
+  std::vector<DchNode> nodes;
+  civil::PlansByOffset plans;
+>>>>>>> origin/main
   bool has_zone;
 };
 
@@ -3282,6 +3313,7 @@ int64_t ToWall(int64_t instant, int64_t offset) {
 class SessionZone : public civil::WallClock {
  public:
   explicit SessionZone(const duckdb::ICUDateFunc::BindData& info)
+<<<<<<< HEAD
     : WallClock{info},
       _calendar{info.calendar->Copy()},
       _abbreviation{ClassifyZone(info.calendar->GetTimeZone().GetId())} {}
@@ -3292,10 +3324,22 @@ class SessionZone : public civil::WallClock {
       return instant;
     }
     return duckdb::ICUDateFunc::FromNaive(_calendar.get(),
+=======
+    : _zone{info.zone},
+      _abbreviation{ClassifyZone(info.calendar->GetTimeZone().GetId())} {}
+
+  int64_t Offset(int64_t instant) const {
+    return _zone ? _zone->Offset(instant) : 0;
+  }
+
+  int64_t Resolve(int64_t wall) const {
+    return duckdb::ICUDateFunc::FromNaive(_zone.get(),
+>>>>>>> origin/main
                                           duckdb::timestamp_t{wall})
       .value;
   }
 
+<<<<<<< HEAD
   void ToInstants(std::span<int64_t> walls) {
     if (const auto offset = CommonOffset(walls)) {
       for (auto& wall : walls) {
@@ -3305,6 +3349,15 @@ class SessionZone : public civil::WallClock {
     }
     for (auto& wall : walls) {
       wall = Resolve(wall);
+=======
+  bool ToLocal(std::span<int64_t> instants, int64_t* offsets) const {
+    return !_zone || _zone->ToLocal(instants, offsets);
+  }
+
+  void ToInstants(std::span<int64_t> walls) const {
+    if (_zone) {
+      _zone->ToInstants(walls);
+>>>>>>> origin/main
     }
   }
 
@@ -3331,18 +3384,28 @@ class SessionZone : public civil::WallClock {
   }
 
  private:
+<<<<<<< HEAD
   std::unique_ptr<duckdb::Calendar> _calendar;
+=======
+  std::shared_ptr<const duckdb::TimestampTzZone> _zone;
+>>>>>>> origin/main
   ZoneAbbreviation _abbreviation;
   std::array<char, kDchMaxItemSize> _offset_text;
 };
 
 struct FormattingState final : duckdb::FunctionLocalState {
+<<<<<<< HEAD
   civil::FormatCache<WriteTemplate> write_templates;
   civil::FormatCache<ReadTemplate> read_templates;
   civil::FormatCache<ParsedFormat<NumKeyword>> number_formats;
   std::string output;
+=======
+  FormatCache<WriteTemplate> write_templates;
+  FormatCache<ReadTemplate> read_templates;
+  FormatCache<ParsedFormat<NumKeyword>> number_formats;
+>>>>>>> origin/main
   std::string input;
-  std::string number;
+  irs::ScratchVector<char> number;
   std::optional<SessionZone> zone;
   const duckdb::ICUDateFunc::BindData* bind_data = nullptr;
   std::optional<duckdb::ICUDateFunc::CalendarCacheState> named_zones;
@@ -3351,7 +3414,7 @@ struct FormattingState final : duckdb::FunctionLocalState {
     if (!named_zones) {
       named_zones.emplace(*bind_data);
     }
-    return duckdb::ICUDateFunc::FromNaive(named_zones->GetCalendar(name),
+    return duckdb::ICUDateFunc::FromNaive(named_zones->GetZone(name),
                                           duckdb::timestamp_t{wall})
       .value;
   }
@@ -3398,6 +3461,7 @@ struct ToCharWriter {
   using Value = T;
   using Format = WriteTemplate;
 
+<<<<<<< HEAD
   static constexpr bool kIsInterval =
     std::is_same_v<T, duckdb::interval_t> || std::is_same_v<T, duckdb::dtime_t>;
   static constexpr bool kNanos = false;
@@ -3418,12 +3482,38 @@ struct ToCharWriter {
     } else {
       return value.IsFinite();
     }
+=======
+template<typename T>
+constexpr bool kIsInterval =
+  std::is_same_v<T, duckdb::interval_t> || std::is_same_v<T, duckdb::dtime_t>;
+
+template<typename T>
+int64_t MicrosOf(const T& value) {
+  if constexpr (std::is_same_v<T, duckdb::interval_t>) {
+    return value.micros;
+  } else {
+    return value.value;
+>>>>>>> origin/main
   }
 
+<<<<<<< HEAD
   static std::string_view Infinite(const T&) { return {}; }
 
   static size_t MaxSize(const WriteTemplate& format) {
     return format.nodes.size() * kDchMaxItemSize;
+=======
+template<typename T>
+TmToChar ToTm(const T& value, const TmToChar& zone) {
+  if constexpr (std::is_same_v<T, duckdb::interval_t>) {
+    return IntervalToTm(value);
+  } else if constexpr (std::is_same_v<T, duckdb::dtime_t>) {
+    return IntervalToTm({.months = 0, .days = 0, .micros = value.value});
+  } else {
+    auto tm = TimestampToTm(ToWall(value.value, zone.tm_gmtoff * kUsecsPerSec));
+    tm.tm_gmtoff = zone.tm_gmtoff;
+    tm.tzn = zone.tzn;
+    return tm;
+>>>>>>> origin/main
   }
 
   bool Plan(const WriteTemplate& format, int64_t offset,
@@ -3466,32 +3556,145 @@ template<typename T>
 void ToCharFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                     duckdb::Vector& result) {
   auto& local = GetFormattingState(state);
+<<<<<<< HEAD
   const ToCharWriter<T> writer{
     .formats = local.write_templates,
     .clock = local.zone ? &*local.zone : nullptr,
   };
   civil::VectorFormatter{writer, args.data[0], args.data[1], result}.Run(
     args.size());
+=======
+  auto& templates = local.write_templates;
+  auto& heap = duckdb::StringVector::GetStringAllocator(result);
+  auto* const texts =
+    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+  auto& validity = duckdb::FlatVector::ValidityMutable(result);
+  std::array<duckdb::UnifiedVectorFormat, 2> inputs;
+  args.data[0].ToUnifiedFormat(inputs[0]);
+  args.data[1].ToUnifiedFormat(inputs[1]);
+  const auto* const values = duckdb::UnifiedVectorFormat::GetData<T>(inputs[0]);
+  const auto* const formats =
+    duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(inputs[1]);
+  const bool one_format =
+    args.data[1].GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR &&
+    !formats->Empty();
+  civil::RowWriter writer{heap};
+  auto& micros = writer.micros;
+  std::array<int64_t, civil::kMaxRows> offsets{};
+  for (size_t begin = 0; begin < args.size(); begin += civil::kMaxRows) {
+    const auto count = std::min<size_t>(civil::kMaxRows, args.size() - begin);
+    const auto value_of = [&](size_t row) -> const T& {
+      return values[inputs[0].sel->get_index(begin + row)];
+    };
+    const auto format_of = [&](size_t row) {
+      return formats[inputs[1].sel->get_index(begin + row)].AsView();
+    };
+    for (size_t row = 0; row < count; ++row) {
+      micros[row] = MicrosOf(value_of(row));
+    }
+    auto rows = civil::kAllRows;
+    size_t used = count;
+    if (!one_format || !inputs[0].validity.CannotHaveNull()) {
+      used = 0;
+      for (size_t row = 0; row < count; ++row) {
+        const auto format_row = inputs[1].sel->get_index(begin + row);
+        if (inputs[0].validity.RowIsValid(
+              inputs[0].sel->get_index(begin + row)) &&
+            inputs[1].validity.RowIsValid(format_row) &&
+            !formats[format_row].Empty()) {
+          rows[used++] = static_cast<uint16_t>(row);
+        } else {
+          validity.SetInvalid(begin + row);
+        }
+      }
+      if (used == 0) {
+        continue;
+      }
+      const auto filler = micros[rows.front()];
+      for (size_t row = 0; used != count && row < count; ++row) {
+        micros[row] = validity.RowIsValid(begin + row) ? micros[row] : filler;
+      }
+    }
+    bool one_offset = true;
+    if constexpr (std::is_same_v<T, duckdb::timestamp_tz_t>) {
+      one_offset = local.zone->ToLocal({micros.data(), count}, offsets.data());
+    }
+    const auto write = [&](std::span<const uint16_t> group) {
+      auto& format = templates.Get(format_of(group.front()));
+      TmToChar zone;
+      zone.tm_year = 2000;
+      zone.tm_gmtoff = offsets[group.front()] / kUsecsPerSec;
+      if (local.zone) {
+        zone.tzn = local.zone->Abbreviation(zone.tm_gmtoff);
+      }
+      const auto* const plan = format.PlanFor(kIsInterval<T>, zone);
+      const auto write_row = [&](size_t row) -> duckdb::string_t {
+        if (!validity.RowIsValid(begin + row)) {
+          return {};
+        }
+        if (!duckdb::Value::IsFinite(value_of(row))) {
+          validity.SetInvalid(begin + row);
+          return {};
+        }
+        zone.tm_gmtoff = offsets[row] / kUsecsPerSec;
+        return FormatRow(heap, format.nodes, kIsInterval<T>,
+                         ToTm(value_of(row), zone));
+      };
+      writer.WriteGroup(plan, count, group, texts + begin, write_row);
+    };
+    if (one_format &&
+        (one_offset || !templates.Get(formats->AsView()).has_zone)) {
+      write(std::span{civil::kAllRows}.first(count));
+      continue;
+    }
+    civil::ForEachGroup(
+      std::span{rows}.first(used),
+      [&](size_t a, size_t b) {
+        return offsets[a] == offsets[b] &&
+               (one_format || format_of(a) == format_of(b));
+      },
+      write);
+  }
+>>>>>>> origin/main
 }
 
 template<typename T, typename Prepare>
 void NumberToChar(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                   duckdb::Vector& result, Prepare prepare) {
   auto& local = GetFormattingState(state);
+<<<<<<< HEAD
   local.number_formats.Trim();
   const auto convert = [&](T value, const duckdb::string_t& format,
+=======
+  auto& heap = duckdb::StringVector::GetStringAllocator(result);
+  const auto convert = [&](T value, std::string_view format,
+>>>>>>> origin/main
                            const ParsedFormat<NumKeyword>& parsed) {
     if (format.Empty()) {
       return duckdb::string_t{""};
     }
     auto num = parsed.num;
     auto text = prepare(value, num);
+<<<<<<< HEAD
     local.output.assign(
       format.GetSize() * kNumMaxItemSize + text.number.size() + 2, '\0');
     NumProcessor processor{num, true, text.number.data(), local.output.data(),
                            0};
     return duckdb::StringVector::AddString(
       result, processor.Run(parsed.nodes, text.out_pre_spaces, text.sign));
+=======
+    if (num.Has(kNumEeee)) {
+      return heap.MakeString(text.number);
+    }
+    const auto max_size = NumberBufferSize(format.size());
+    return duckdb::StringVector::WriteToHeap(heap, max_size, [&](char* out) {
+      NumProcessor processor{num, true, text.number.data(), out, 0};
+      const auto size =
+        processor.Run(parsed.nodes, text.out_pre_spaces, text.sign).size();
+      SDB_ASSERT(size <= max_size);
+      return size;
+    });
+>>>>>>> origin/main
   };
   auto& formats = args.data[1];
   if (formats.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR &&
@@ -3553,8 +3756,12 @@ std::unique_ptr<duckdb::FunctionData> BindDecimalToChar(
 DecimalNumber ReadNumber(FormattingState& local,
                          const ParsedFormat<NumKeyword>& parsed, NumDesc& num,
                          std::string_view value, size_t format_length) {
+  if (num.Has(kNumEeee)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("\"EEEE\" not supported for input"));
+  }
   local.input.assign(value);
-  local.number.assign(format_length * kNumMaxItemSize + 2, '\0');
+  local.number.resize(NumberBufferSize(format_length));
   NumProcessor processor{num, false, local.number.data(), local.input.data(),
                          static_cast<int32_t>(value.size())};
   const auto digits = processor.Run(parsed.nodes, 0, 0);
@@ -3613,7 +3820,7 @@ uint8_t ToNumberScale(duckdb::BindScalarFunctionInput& input) {
   const auto value = BindTimeConstant(input, 0);
   if (value && !num.Has(kNumEeee) && !num.Has(kNumRoman)) {
     auto input_text = value->ToString();
-    std::string number(format_text.size() * kNumMaxItemSize + 2, '\0');
+    irs::ScratchVector<char> number(NumberBufferSize(format_text.size()));
     NumProcessor processor{num, false, number.data(), input_text.data(),
                            static_cast<int32_t>(input_text.size())};
     processor.Run(parsed.nodes, 0, 0);

@@ -1005,18 +1005,21 @@ CopyCompression ParseCompressionOptions(
   return result;
 }
 
+const Value& SingleCopyOption(std::span<const Value> values,
+                              const Identifier& key) {
+  if (values.size() != 1) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG(absl::AsciiStrToUpper(key.GetIdentifierName()),
+                            " requires exactly one argument"));
+  }
+  return values.front();
+}
+
 static optional_ptr<const Value> SingleCompressionOption(
   const identifier_map_t<std::vector<Value>>& options, const char* key) {
-  auto it = options.find(key);
-  if (it == options.end()) {
-    return nullptr;
-  }
-  if (it->second.size() != 1) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG(absl::AsciiStrToUpper(key), " requires exactly one argument"));
-  }
-  return it->second.data();
+  const auto it = options.find(key);
+  return it == options.end() ? nullptr
+                             : &SingleCopyOption(it->second, it->first);
 }
 
 CopyCompression ParseCompressionOptions(

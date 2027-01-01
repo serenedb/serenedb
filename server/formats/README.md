@@ -9,7 +9,7 @@ A format only does what is different about it. Everything else exists once, for 
 | `copy` | COPY FROM and TO: options, input from a client, output to files |
 | `encoding` | the encodings of text: their names, reading and writing them |
 | `multi_file` | many files read as one table: patterns, Hive partitions, columns that differ |
-| `rows` | text formats: cutting a file into ranges and ranges into rows, and writing rows |
+| `rows` | text formats: cutting a file into ranges and ranges into rows; writing rows, also those of Avro and of PostgreSQL's binary format |
 | `values` | a field's text or bytes to a value and back, as PostgreSQL writes it |
 
 The formats:

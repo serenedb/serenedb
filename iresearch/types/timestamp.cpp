@@ -181,7 +181,7 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(
     *time_of_day = time;
   }
   if (pos < len) {
-    int hh, mm, ss;
+    int32_t offset;
     auto zone_pos = pos;
     while (zone_pos < len && str[zone_pos] == ' ') {
       zone_pos++;
@@ -197,12 +197,10 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(
       // skip a "Z" at the end (as per the ISO8601 specs)
       pos = zone_pos + 1;
       has_offset = true;
-    } else if ((!spaced || sign) && Timestamp::TryParseUTCOffset(
-                                      str, zone_pos, len, hh, mm, ss, false)) {
+    } else if ((!spaced || sign) &&
+               Timestamp::TryParseUTCOffset(str, zone_pos, len, offset)) {
       pos = zone_pos;
-      const int64_t delta = hh * Interval::MICROS_PER_HOUR +
-                            mm * Interval::MICROS_PER_MINUTE +
-                            ss * Interval::MICROS_PER_SEC;
+      const int64_t delta = offset * Interval::MICROS_PER_SEC;
       if (use_offset &&
           !TrySubtractOperator::Operation(result.value, delta, result.value)) {
         return TimestampCastResult::ERROR_RANGE;
@@ -294,8 +292,8 @@ std::string Timestamp::UnsupportedTimezoneError(std::string_view str) {
                       "to handle non-UTC timestamps.");
 }
 
-static bool TryParsePostgresUTCOffset(const char* str, idx_t& pos, idx_t len,
-                                      int& hh, int& mm, int& ss) {
+bool Timestamp::TryParseUTCOffset(const char* str, idx_t& pos, idx_t len,
+                                  int32_t& offset_secs) {
   idx_t curpos = pos;
   if (curpos >= len || (str[curpos] != '+' && str[curpos] != '-')) {
     return false;
@@ -336,98 +334,10 @@ static bool TryParsePostgresUTCOffset(const char* str, idx_t& pos, idx_t len,
   if (hours > 15 || minutes >= 60 || seconds >= 60) {
     return false;
   }
-  hh = sign * hours;
-  mm = sign * minutes;
-  ss = sign * seconds;
+  offset_secs = sign * ((hours * Interval::MINS_PER_HOUR + minutes) *
+                          Interval::SECS_PER_MINUTE +
+                        seconds);
   pos = curpos;
-  return true;
-}
-
-bool Timestamp::TryParseUTCOffset(const char* str, idx_t& pos, idx_t len,
-                                  int& hh, int& mm, int& ss, bool strict) {
-  hh = 0;
-  mm = 0;
-  ss = 0;
-  if (!strict) {
-    return TryParsePostgresUTCOffset(str, pos, len, hh, mm, ss);
-  }
-  idx_t curpos = pos;
-  // parse the next 3 characters
-  if (curpos + 3 > len) {
-    // no characters left to parse
-    return false;
-  }
-  char sign_char = str[curpos];
-  if (sign_char != '+' && sign_char != '-') {
-    // expected either + or -
-    return false;
-  }
-  curpos++;
-  if (!absl::ascii_isdigit(str[curpos])) {
-    // expected H
-    return false;
-  }
-  hh = (str[curpos++] - '0');
-  if (!absl::ascii_isdigit(str[curpos])) {
-    // expected HH
-    return false;
-  }
-  hh = hh * 10 + +(str[curpos++] - '0');
-  if (sign_char == '-') {
-    hh = -hh;
-  }
-
-  // optional minute specifier: expected either "MM" or ":MM"
-  if (curpos >= len) {
-    // done, nothing left
-    pos = curpos;
-    return true;
-  }
-  const bool colons_used = (str[curpos] == ':');
-  if (colons_used) {
-    curpos++;
-  }
-  if (curpos + 2 > len || !absl::ascii_isdigit(str[curpos])) {
-    // no MM specifier
-    pos = curpos;
-    return colons_used ? false : true;
-  }
-  // we have an MM specifier: parse it
-  mm = (str[curpos++] - '0');
-  if (!absl::ascii_isdigit(str[curpos])) {
-    // expected MM
-    return false;
-  }
-  mm = mm * 10 + +(str[curpos++] - '0');
-  if (sign_char == '-') {
-    mm = -mm;
-  }
-
-  // optional seconds specifier: must be ":SS"
-  if (curpos >= len || !colons_used || (str[curpos] != ':')) {
-    // done, nothing left
-    pos = curpos;
-    return true;
-  }
-  // Skip colon and read seconds
-  curpos++;
-  if (curpos + 2 > len || !absl::ascii_isdigit(str[curpos])) {
-    // no SS specifier
-    pos = curpos;
-    return colons_used ? false : true;
-  }
-  // we have an SS specifier: parse it
-  ss = (str[curpos++] - '0');
-  if (!absl::ascii_isdigit(str[curpos])) {
-    // expected SS
-    return false;
-  }
-  ss = ss * 10 + +(str[curpos++] - '0');
-  if (sign_char == '-') {
-    ss = -ss;
-  }
-  pos = curpos;
-
   return true;
 }
 

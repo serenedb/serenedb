@@ -382,6 +382,67 @@ TEST(HttpfsTest, AsksForTheTokenOfASecretOnce) {
   }
 }
 
+TEST(HttpfsTest, SendsNoTokenWhenTheSecretHasNull) {
+  Objects store;
+  store.Add("/file.txt", "hello");
+  duckdb::Connection connection;
+  const auto created = connection.Query(
+    absl::StrCat("CREATE SECRET httpfs_null (TYPE http, BEARER_TOKEN NULL, "
+                 "HTTP_PROXY NULL, VERIFY_SSL NULL, EXTRA_HTTP_HEADERS NULL, "
+                 "SCOPE '",
+                 store.Url(""), "')"));
+  EXPECT_FALSE(created->HasError()) << created->GetError();
+  EXPECT_EQ(Execute(connection, absl::StrCat("SELECT content FROM read_text('",
+                                             store.Url("/file.txt"), "')")),
+            "hello\t\n");
+  Execute(connection, "DROP SECRET httpfs_null");
+  const auto requests = store.Requests();
+  ASSERT_FALSE(requests.empty());
+  for (const auto& seen : requests) {
+    EXPECT_FALSE(absl::StrContains(seen.head, "\r\nAuthorization: "))
+      << seen.head;
+  }
+}
+
+TEST(HttpfsTest, TakesTheEnvironmentWhenTheSecretHasNull) {
+  tests::Environment env;
+  env.Set("http_proxy_username", "somebody");
+  duckdb::Connection connection;
+  const auto created = connection.Query(
+    "CREATE SECRET httpfs_env (TYPE http, PROVIDER env, "
+    "HTTP_PROXY_USERNAME NULL)");
+  EXPECT_FALSE(created->HasError()) << created->GetError();
+  const auto listed = Execute(
+    connection,
+    "SELECT secret_string FROM sdb_secrets() WHERE name = 'httpfs_env'");
+  Execute(connection, "DROP SECRET httpfs_env");
+  EXPECT_TRUE(absl::StrContains(listed, "http_proxy_username=somebody"))
+    << listed;
+}
+
+TEST(HttpfsTest, TakesTheSettingWhenTheSecretHasNull) {
+  Objects store;
+  store.Add("/bucket/file.txt", "hello");
+  duckdb::Connection connection;
+  const auto created = connection.Query(
+    absl::StrCat("CREATE SECRET httpfs_region (TYPE s3, KEY_ID 'k', "
+                 "SECRET 's', REGION NULL, URL_STYLE 'path', "
+                 "USE_SSL false, ENDPOINT '",
+                 store.Endpoint(), "')"));
+  EXPECT_FALSE(created->HasError()) << created->GetError();
+  Execute(connection, "SET s3_region = 'eu-null-1'");
+  EXPECT_EQ(Execute(connection,
+                    "SELECT content FROM read_text('s3://bucket/file.txt')"),
+            "hello\t\n");
+  Execute(connection, "DROP SECRET httpfs_region");
+  const auto requests = store.Requests();
+  ASSERT_FALSE(requests.empty());
+  for (const auto& seen : requests) {
+    EXPECT_TRUE(absl::StrContains(seen.head, "/eu-null-1/s3/aws4_request"))
+      << seen.head;
+  }
+}
+
 TEST(HttpfsTest, ReopensAGcsObjectAtTheGenerationOfItsVersionTag) {
   Objects store;
   for (const auto* name : {"/bucket/a.bin", "/bucket/b.bin", "/bucket/c.bin"}) {

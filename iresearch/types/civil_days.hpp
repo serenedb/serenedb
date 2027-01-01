@@ -43,6 +43,7 @@ using Words = Column<uint32_t>;
 inline constexpr int64_t kMicrosPerDay = duckdb::CIVIL_MICROS_PER_DAY;
 inline constexpr uint32_t kDaysPer400Years = 146'097;
 inline constexpr uint32_t kDaysPer4Years = 1'461;
+inline constexpr uint32_t kDaysMarchToDecember = 306;
 inline constexpr uint32_t kEpochDay = 719'468;
 inline constexpr uint32_t kDaysMarchToDecember = 306;
 inline constexpr uint32_t kMonthsPerYear = 12;
@@ -76,11 +77,16 @@ IRS_FORCE_INLINE inline uint32_t FloorDivide(uint64_t value, double divisor) {
     static_cast<int32_t>(PlusHalf(value) * (1.0 / divisor)));
 }
 
+IRS_FORCE_INLINE inline float ToFloat(uint32_t value) {
+  return static_cast<float>(static_cast<int32_t>(value));
+}
+
+IRS_FORCE_INLINE inline uint32_t Floor(float value) {
+  return static_cast<uint32_t>(static_cast<int32_t>(value));
+}
+
 IRS_FORCE_INLINE inline uint32_t FloorDivide(uint32_t value, float divisor) {
-  const float plus_half =
-    static_cast<float>(static_cast<int32_t>(value)) + 0.5F;
-  return static_cast<uint32_t>(
-    static_cast<int32_t>(plus_half * (1.0F / divisor)));
+  return Floor((ToFloat(value) + 0.5F) * (1.0F / divisor));
 }
 
 IRS_FORCE_INLINE inline uint32_t Hundreds(uint32_t value) {
@@ -97,6 +103,7 @@ IRS_FORCE_INLINE inline uint32_t DayOfMicros(uint64_t micros) {
   return FloorDivide(micros / kUnit, double{kMicrosPerDay / kUnit});
 }
 
+<<<<<<< HEAD:iresearch/types/civil_days.hpp
 inline bool AreFourDigitYears(const int64_t* micros, size_t rows) {
   bool covered = true;
   for (size_t i = 0; i < rows; ++i) {
@@ -135,6 +142,8 @@ bool LoadDays(const int32_t* IRS_RESTRICT dates, size_t rows,
   return covered;
 }
 
+=======
+>>>>>>> origin/main:server/function/scalar/date/civil_days.hpp
 constexpr bool IsLeap(uint32_t century, uint32_t year) {
   return ((year ? year : century) & 3) == 0;
 }
@@ -147,6 +156,7 @@ struct CivilDay {
 
   uint32_t Month() const { return month_and_day >> 16; }
   uint32_t Day() const { return ((month_and_day & 0xFFFF) * 31'345 >> 26) + 1; }
+<<<<<<< HEAD:iresearch/types/civil_days.hpp
 
   bool IsAfterDecember() const { return day_of_year >= kDaysMarchToDecember; }
   uint32_t CalendarYear() const {
@@ -161,13 +171,17 @@ struct CivilDay {
            (IsAfterDecember() ? -kDaysMarchToDecember
                               : kDaysBeforeMarch + IsLeap(century, year));
   }
+=======
+  uint32_t NextYear() const { return day_of_year >= kDaysMarchToDecember; }
+>>>>>>> origin/main:server/function/scalar/date/civil_days.hpp
 };
 
 IRS_FORCE_INLINE inline CivilDay SplitDay(uint32_t day) {
-  const uint32_t quarters = 4 * day + 3;
-  const uint32_t century = quarters / kDaysPer400Years;
-  const uint32_t rest = (quarters - century * kDaysPer400Years) | 3;
-  const uint32_t year = FloorDivide(rest, float{kDaysPer4Years});
+  static_assert(uint32_t{kLastDay} + kEpochDay < 1 << 22);
+  const uint32_t century =
+    Floor((ToFloat(day) + 0.75F) * (4.0F / kDaysPer400Years));
+  const uint32_t rest = (4 * day + 3 - century * kDaysPer400Years) | 3;
+  const uint32_t year = Floor(ToFloat(rest) * (1.0F / kDaysPer4Years));
   const uint32_t day_of_year = (rest - year * kDaysPer4Years) / 4;
   return {.century = century,
           .year = year,
@@ -175,12 +189,50 @@ IRS_FORCE_INLINE inline CivilDay SplitDay(uint32_t day) {
           .month_and_day = 2'141 * day_of_year + 197'913};
 }
 
+<<<<<<< HEAD:iresearch/types/civil_days.hpp
 IRS_FORCE_INLINE inline uint32_t MonthNumber(uint32_t day) {
   const auto civil = SplitDay(day);
   return (civil.century * 100 + civil.year) * kMonthsPerYear + civil.Month() -
          1;
 }
 
+=======
+IRS_FORCE_INLINE inline uint32_t IsoWeekday(uint32_t day) {
+  return (day + 2) % 7 + 1;
+}
+
+struct FourDigitYearDay {
+  uint32_t year;
+  uint32_t day;
+};
+
+struct FourDigitDay {
+  uint32_t day;
+
+  IRS_FORCE_INLINE FourDigitYearDay YearDay() const {
+    constexpr uint32_t kDaysInJanuaryAndFebruary = 59;
+    const auto civil = SplitDay(day);
+    const uint32_t next_year = civil.NextYear();
+    const uint32_t before_march =
+      kDaysInJanuaryAndFebruary + IsLeap(civil.century, civil.year);
+    return {.year = 100 * civil.century + civil.year + next_year,
+            .day = civil.day_of_year + 1 +
+                   (next_year ? -kDaysMarchToDecember : before_march)};
+  }
+  IRS_FORCE_INLINE uint32_t Month() const {
+    const auto civil = SplitDay(day);
+    return civil.Month() - 12 * civil.NextYear();
+  }
+  IRS_FORCE_INLINE uint32_t Day() const { return SplitDay(day).Day(); }
+  IRS_FORCE_INLINE uint32_t IsoWeekday() const {
+    return civil::IsoWeekday(day);
+  }
+  IRS_FORCE_INLINE FourDigitDay Thursday() const {
+    return {day + 4 - IsoWeekday()};
+  }
+};
+
+>>>>>>> origin/main:server/function/scalar/date/civil_days.hpp
 IRS_FORCE_INLINE inline uint32_t MonthStart(uint32_t century, uint32_t year,
                                             uint32_t month) {
   return kDaysPer4Years * year / 4 - century + century / 4 +

@@ -275,11 +275,11 @@ DateBucketSpec ToSpec(const DateTruncUnit& unit) {
 }
 
 bool TryGetDateTruncSpec(DatePartSpecifier part, DateBucketSpec& spec) {
-  DateTruncUnit unit;
-  if (!DateTrunc::TryGetUnit(part, unit)) {
+  const auto unit = DateTrunc::UnitOf(part);
+  if (!unit) {
     return false;
   }
-  spec = ToSpec(unit);
+  spec = ToSpec(*unit);
   return true;
 }
 

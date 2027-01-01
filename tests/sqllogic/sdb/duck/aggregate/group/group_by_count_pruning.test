@@ -91,17 +91,6 @@ EXPLAIN SELECT k, count(DISTINCT v) FROM skew GROUP BY k HAVING count(DISTINCT v
 ----
 physical_plan	<REGEX>:.*Having: count_star\(\) > 3.*
 
-statement ok
-SET disabled_optimizers TO 'distinct_aggregate_rewrite'
-
-query
-EXPLAIN SELECT k, count(DISTINCT v) FROM skew GROUP BY k HAVING count(DISTINCT v) > 3
-----
-physical_plan	<!REGEX>:.*Having:.*
-
-statement ok
-SET disabled_optimizers TO ''
-
 query
 EXPLAIN SELECT k, count(*) FROM skew GROUP BY GROUPING SETS ((k), ()) HAVING count(*) > 23000
 ----

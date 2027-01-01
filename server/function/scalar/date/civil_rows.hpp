@@ -85,7 +85,11 @@ inline void DateWords(const uint32_t* IRS_RESTRICT days, size_t rows,
                       uint32_t* IRS_RESTRICT words) {
   for (size_t i = 0; i < rows; ++i) {
     const auto civil = SplitDay(days[i]);
+<<<<<<< HEAD
     const uint32_t next_year = civil.IsAfterDecember();
+=======
+    const uint32_t next_year = civil.NextYear();
+>>>>>>> origin/main
     const uint32_t next_century = civil.year + next_year == 100;
     words[i] = PackWord(civil.century + next_century,
                         civil.year + next_year - 100 * next_century,
@@ -130,6 +134,7 @@ IRS_FORCE_INLINE inline uint32_t DayOfYear(uint32_t date) {
   return before + WordPart(date, 3);
 }
 
+<<<<<<< HEAD
 IRS_FORCE_INLINE inline uint32_t IsoWeekday(uint32_t day) {
   return (day + 2) % 7 + 1;
 }
@@ -138,6 +143,8 @@ IRS_FORCE_INLINE inline uint32_t ThursdayOfWeek(uint32_t day) {
   return day + 4 - IsoWeekday(day);
 }
 
+=======
+>>>>>>> origin/main
 inline void DayWords(const uint32_t* IRS_RESTRICT days,
                      const uint32_t* IRS_RESTRICT dates, size_t rows,
                      uint32_t* IRS_RESTRICT words) {

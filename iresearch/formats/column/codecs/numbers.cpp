@@ -1017,6 +1017,7 @@ WrittenPart NumberCollector<T>::Write(const PartTarget& target) {
     .kind = Kind::Numbers,
     .stats = std::move(stats),
     .list = FindList<U>(count, bytes),
+    .runs = CountRuns<U>(values, any),
   };
 }
 

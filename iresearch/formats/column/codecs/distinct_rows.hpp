@@ -24,6 +24,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <utility>
 
@@ -40,13 +41,14 @@
 
 namespace irs::codecs {
 
-template<typename U>
+template<typename T>
 class MarkedRuns {
  public:
-  uint64_t Mark(encoding::Numbers<U>& numbers, uint64_t first, uint32_t rows,
+  template<typename Numbers>
+  uint64_t Mark(Numbers& numbers, uint64_t first, uint32_t rows,
                 uint64_t* changes) {
     if (!_values) {
-      _values = std::make_unique_for_overwrite<U[]>(
+      _values = std::make_unique_for_overwrite<T[]>(
         kWindowRows + encoding::kBlockRows + encoding::kRunsRoom);
     }
     std::fill_n(changes, math::DivCeil64(rows, kBits), uint64_t{0});
@@ -60,14 +62,23 @@ class MarkedRuns {
     return _same_until;
   }
 
-  uint64_t Repeat(const uint64_t* changes, uint32_t count, U* out) noexcept {
-    std::array<uint64_t, STANDARD_VECTOR_SIZE / kBits + 1> starts;
-    uint64_t carry = 0;
-    for (size_t word = 0; word * kBits < count; ++word) {
-      starts[word] = changes[word] << 1 | carry;
-      carry = changes[word] >> (kBits - 1);
+  uint64_t Repeat(const uint64_t* changes, uint32_t count, T* out) noexcept {
+    const auto* const values = _values.get() + _next;
+    if constexpr (sizeof(T) <= sizeof(uint64_t)) {
+      std::array<uint64_t, STANDARD_VECTOR_SIZE / kBits + 1> starts;
+      uint64_t carry = 0;
+      for (size_t word = 0; word * kBits < count; ++word) {
+        starts[word] = changes[word] << 1 | carry;
+        carry = changes[word] >> (kBits - 1);
+      }
+      encoding::ExpandRuns(starts.data(), values, count, out);
+    } else {
+      size_t run = 0;
+      for (uint32_t row = 0; row != count; ++row) {
+        out[row] = values[run];
+        run += changes[row / kBits] >> row % kBits & 1;
+      }
     }
-    encoding::ExpandRuns(starts.data(), _values.get() + _next, count, out);
     const auto ended = CountBitRange(changes, 0, count);
     _next = std::min<size_t>(_next + ended, _size - 1);
     return ended == 0 && _next + 1 == _size ? _same_until : 0;
@@ -76,8 +87,8 @@ class MarkedRuns {
  private:
   static constexpr uint32_t kBits = BitsRequired<uint64_t>();
 
-  void AddBlock(encoding::Numbers<U>& numbers, const Piece& piece,
-                uint64_t* changes) {
+  template<typename Numbers>
+  void AddBlock(Numbers& numbers, const Piece& piece, uint64_t* changes) {
     std::array<uint64_t, encoding::kMaskWords + 1> starts;
     auto* const to = _values.get() + _size;
     numbers.Runs(piece.block, starts.data(), to);
@@ -90,7 +101,8 @@ class MarkedRuns {
     const size_t more =
       rows == 1 ? 0
                 : CountBitRange(starts.data(), first + 1, first + rows);
-    const bool goes_on = _size != 0 && to[-1] == to[run];
+    const bool goes_on =
+      _size != 0 && std::memcmp(to - 1, to + run, sizeof(T)) == 0;
     if (_size != 0 && !goes_on) {
       SetBit(changes[(done - 1) / kBits], (done - 1) % kBits);
     }
@@ -115,7 +127,7 @@ class MarkedRuns {
     }
   }
 
-  std::unique_ptr<U[]> _values;
+  std::unique_ptr<T[]> _values;
   size_t _size = 0;
   size_t _next = 0;
   uint64_t _same_until = 0;

@@ -165,6 +165,7 @@ ColumnBlockMeta ColumnBlockMeta::Copy() const {
     .shared_size = shared_size,
     .source_offset = source_offset,
     .source_size = source_size,
+    .runs = runs,
   };
 }
 
@@ -702,14 +703,6 @@ void ColumnReader::MarkChanges(ScanState& s, RunWindow& window) const {
                                                         changes.values.data());
   window.StopAt(s.window.begin + same_until);
   window.AddChanges(changes.values.data());
-  if (window.Row() == s.window.begin) {
-    const auto runs = 1 + CountBits(changes.values.data(), words);
-    _runs.Get([&] {
-      return std::make_unique<std::atomic<uint32_t>[]>(_segments.size());
-    })[s.window.block]
-      .store(static_cast<uint32_t>(runs * segment.count / rows),
-             std::memory_order_relaxed);
-  }
   changes.has_nulls = segment.stats.CanHaveNull();
   if (changes.has_nulls) {
     auto& valid = changes.valid;
@@ -755,18 +748,12 @@ uint64_t ColumnReader::DifferentRows(bool alone) const noexcept {
     return std::min(_row_count, _patch_base->DifferentRows(false) +
                                   patch.Count() * STANDARD_VECTOR_SIZE);
   }
-  const auto* const runs = _runs.TryGet();
-  uint64_t rows = 0;
-  for (size_t block = 0; block != _segments.size(); ++block) {
-    const auto& m = _segments[block];
-    const uint64_t different =
-      HoldsOneValue(block) ? 1
-      : alone              ? m.list.size
-      : runs               ? runs[block].load(std::memory_order_relaxed)
-                           : 0;
-    rows += different != 0 ? different : m.tuple_count;
-  }
-  return rows;
+  return absl::c_accumulate(
+    _segments, uint64_t{0}, [&](uint64_t rows, const ColumnBlockMeta& m) {
+      const uint64_t different =
+        alone && m.list.size != 0 ? m.list.size : m.runs;
+      return rows + (different != 0 ? different : m.tuple_count);
+    });
 }
 
 duckdb::idx_t ColumnReader::ScanCount(ScanState& s, duckdb::Vector& result,

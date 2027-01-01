@@ -155,6 +155,43 @@ class WideValues {
 
   encoding::Numbers<uint64_t>& First() noexcept { return **_numbers.front(); }
 
+  size_t Size() const noexcept { return (*_numbers.front())->Size(); }
+
+  size_t SameUntil(size_t index) {
+    size_t end = Size();
+    for (const auto& numbers : _numbers) {
+      end = std::min(end, (*numbers)->SameUntil(index));
+    }
+    return end;
+  }
+
+  void Runs(size_t block, uint64_t* starts, T* values) {
+    using encoding::kMaskWords;
+    using Words = std::array<uint64_t, kMaskWords + 1>;
+    std::array<Words, kFields> changes;
+    std::array<std::array<uint64_t, kBlockRows + encoding::kRunsRoom>, kFields>
+      stored;
+    std::array<const uint64_t*, kFields> fields;
+    std::fill_n(starts, kMaskWords, 0);
+    for (size_t field = 0; field != kFields; ++field) {
+      (*_numbers[field])
+        ->Runs(block, changes[field].data(), stored[field].data());
+      fields[field] = stored[field].data();
+      for (size_t word = 0; word != kMaskWords; ++word) {
+        starts[word] |= changes[field][word];
+      }
+    }
+    *values++ = _fields.Join(fields, 0);
+    for (size_t word = 0; word != kMaskWords; ++word) {
+      ForEachSetBit(starts[word], [&](uint32_t row) {
+        for (size_t field = 0; field != kFields; ++field) {
+          fields[field] += changes[field][word] >> row & 1;
+        }
+        *values++ = _fields.Join(fields, 0);
+      });
+    }
+  }
+
   void Copy(uint64_t first, idx_t count, T* out) {
     ForEachPiece(first, count, [&](const Piece& piece) {
       const auto fields = Block(piece.block);
@@ -300,17 +337,21 @@ class WideScan final : public SegmentScanState {
   }
 
   uint64_t MarkChanges(uint64_t first, uint32_t rows, uint64_t* changes) {
-    return _runs.Mark(**_codes, first, rows, changes);
+    return _codes ? _runs_of_codes.Mark(**_codes, first, rows, changes)
+                  : _runs.Mark(*_values, first, rows, changes);
   }
 
   uint64_t RepeatRuns(const uint64_t* changes, idx_t count,
                       duckdb::Vector& result, idx_t offset) {
-    std::array<uint32_t, STANDARD_VECTOR_SIZE> codes;
-    const auto run_end =
-      _runs.Repeat(changes, static_cast<uint32_t>(count), codes.data());
-    const auto* const table = Table();
+    const auto rows = static_cast<uint32_t>(count);
     auto* const out =
       duckdb::FlatVector::GetDataMutableUnsafe<T>(result) + offset;
+    if (!_codes) {
+      return _runs.Repeat(changes, rows, out);
+    }
+    std::array<uint32_t, STANDARD_VECTOR_SIZE> codes;
+    const auto run_end = _runs_of_codes.Repeat(changes, rows, codes.data());
+    const auto* const table = Table();
     for (idx_t i = 0; i != count; ++i) {
       out[i] = table[codes[i]];
     }
@@ -397,7 +438,8 @@ class WideScan final : public SegmentScanState {
   std::vector<T> _table;
   encoding::KeptEntries _kept;
   bool _keeps_null = false;
-  MarkedRuns<uint32_t> _runs;
+  MarkedRuns<uint32_t> _runs_of_codes;
+  MarkedRuns<T> _runs;
 };
 
 template<typename T>
@@ -721,7 +763,12 @@ WrittenPart WideCollector<T>::Write(const PartTarget& target) {
     put_nulls(first);
   }
   bytes.front() = head.Byte();
-  return {.kind = Kind::Numbers, .stats = std::move(stats), .list = list};
+  return {
+    .kind = Kind::Numbers,
+    .stats = std::move(stats),
+    .list = list,
+    .runs = CountRuns<T>(_values, any),
+  };
 }
 
 template<typename T>
@@ -737,7 +784,6 @@ constexpr ReadFunctions kRead{
   .list_values = ListValues<T>,
   .mark_changes = MarkChanges<T>,
   .repeat_runs = RepeatRuns<T>,
-  .repeats_entries = true,
 };
 
 template<typename T>

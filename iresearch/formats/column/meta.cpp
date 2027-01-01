@@ -47,6 +47,7 @@ void SerializeColumnBlockMeta(duckdb::BinarySerializer& s,
   s.WritePropertyWithDefault<uint64_t>(10, "list_size", m.list.size, 0);
   s.WritePropertyWithDefault<uint64_t>(11, "list_begin", m.list.begin, 0);
   s.WritePropertyWithDefault<uint64_t>(12, "list_end", m.list.end, 0);
+  s.WritePropertyWithDefault<uint64_t>(13, "runs", m.runs, 0);
 }
 
 ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
@@ -71,6 +72,7 @@ ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
     .begin = d.ReadPropertyWithExplicitDefault<uint64_t>(11, "list_begin", 0),
     .end = d.ReadPropertyWithExplicitDefault<uint64_t>(12, "list_end", 0),
   };
+  const auto runs = d.ReadPropertyWithExplicitDefault<uint64_t>(13, "runs", 0);
   const auto* codec = codecs::GetCodec(codecs::Kind{kind}, physical);
   if (!codec) [[unlikely]] {
     THROW_SQL_ERROR(
@@ -91,6 +93,7 @@ ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
     .shared_size = shared_size,
     .source_offset = source_offset,
     .source_size = source_size,
+    .runs = runs,
   };
 }
 

@@ -42,7 +42,6 @@
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/string/string.hpp"
-#include "iresearch/utils/sync/lazy.hpp"
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/scan_type.hpp"
@@ -96,6 +95,7 @@ struct ColumnBlockMeta {
   uint64_t shared_size = 0;
   uint64_t source_offset = 0;
   uint64_t source_size = 0;
+  uint64_t runs = 0;
 
   bool ListsSource() const noexcept { return list.end > byte_size; }
 
@@ -294,8 +294,10 @@ class ColumnReader {
     return _segments[block].list.size != 0;
   }
   bool RepeatsRuns(size_t block, const ScanColumn& column) const noexcept {
+    const auto& m = _segments[block];
     const auto& function = Functions(block, column);
-    return function.repeat_runs &&
+    return m.runs != 0 && m.runs * 8 <= m.tuple_count * 5 &&
+           function.repeat_runs &&
            (ListsValues(block) || !function.repeats_entries);
   }
 
@@ -546,7 +548,6 @@ class ColumnReader {
 
   field_id _id;
   std::unique_ptr<std::atomic<bool>[]> _touched;
-  Lazy<std::unique_ptr<std::atomic<uint32_t>[]>> _runs;
   std::span<const ColumnBlockMeta> _segments;
   std::vector<uint64_t> _offsets;
   const ColumnMeta* _meta = nullptr;

@@ -213,6 +213,7 @@ ColumnBlockMeta& ColumnWriter::PutPart(const duckdb::LogicalType& type,
     .statistics = std::move(written.stats),
     .tuple_count = rows,
     .codec = codecs::GetCodec(written.kind, type.InternalType()),
+    .runs = written.kind == codecs::Kind::Constant ? 1 : written.runs,
   });
   SDB_ASSERT(block.codec);
   const size_t front_size =

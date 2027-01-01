@@ -295,6 +295,7 @@ WrittenPart TextCollector::Write(const PartTarget& target) {
   encoder.numbers.Configure(NumberConfigFor(target.compression));
   const auto codes = encoder.Values<uint32_t>(_values.Rows());
   _values.ReadCodes(codes.data());
+  const auto runs = CountRuns<uint32_t>(codes);
   const auto rows = NullRows(codes, _values.Nulls());
   bytes.push_back(byte_type{0});
   const bool dictionary = PaysDictionary(_values, target.compression.ns_per_bit, encoder);
@@ -306,6 +307,7 @@ WrittenPart TextCollector::Write(const PartTarget& target) {
     .kind = Kind::Texts,
     .stats = _values.Stats(),
     .front_size = stored.front_size,
+    .runs = runs,
   };
   if (dictionary) {
     part.list = {

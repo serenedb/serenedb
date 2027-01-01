@@ -21,7 +21,10 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <memory>
+#include <span>
 
 #include "iresearch/formats/column/codecs/codec.hpp"
 #include "iresearch/formats/column/codecs/encoder_pool.hpp"
@@ -29,6 +32,7 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/encoding/part_bytes.hpp"
 #include "iresearch/utils/encoding/piece_pool.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -40,7 +44,27 @@ struct WrittenPart {
   duckdb::BaseStatistics stats;
   size_t front_size = 0;
   encoding::ValueList list;
+  uint64_t runs = 0;
 };
+
+template<typename T>
+uint64_t CountRuns(std::span<const T> values,
+                   std::span<const uint8_t> nulls = {}) noexcept {
+  const auto differs = [&](size_t i) IRS_FORCE_INLINE {
+    return unsigned{std::memcmp(&values[i], &values[i - 1], sizeof(T)) != 0};
+  };
+  uint64_t runs = 1;
+  if (nulls.empty()) {
+    for (size_t i = 1; i < values.size(); ++i) {
+      runs += differs(i);
+    }
+  } else {
+    for (size_t i = 1; i < values.size(); ++i) {
+      runs += differs(i) | unsigned{nulls[i] != nulls[i - 1]};
+    }
+  }
+  return runs;
+}
 
 struct PartTarget {
   Compression compression;

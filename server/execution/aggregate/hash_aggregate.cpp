@@ -11,6 +11,7 @@
 
 #include "server/execution/aggregate/hash_aggregate.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -146,7 +147,7 @@ PhysicalHashAggregate::PhysicalHashAggregate(
   std::vector<GroupingSet> grouping_sets_p,
   std::vector<std::vector<ProjectionIndex>> grouping_functions_p,
   idx_t estimated_cardinality, TupleDataValidityType group_validity,
-  TupleDataValidityType distinct_validity)
+  TupleDataValidityType distinct_validity, GroupLimit group_limit)
   : PhysicalOperator(physical_plan, PhysicalOperatorType::HASH_GROUP_BY,
                      std::move(types), estimated_cardinality),
     grouping_sets(std::move(grouping_sets_p)) {
@@ -164,6 +165,7 @@ PhysicalHashAggregate::PhysicalHashAggregate(
   grouped_aggregate_data.InitializeGroupby(std::move(groups_p),
                                            std::move(expressions),
                                            std::move(grouping_functions_p));
+  grouped_aggregate_data.group_limit = std::move(group_limit);
 
   auto& aggregates = grouped_aggregate_data.aggregates;
   for (idx_t i = 0; i < aggregates.size(); i++) {
@@ -1246,6 +1248,19 @@ InsertionOrderPreservingMap<std::string> PhysicalHashAggregate::ParamsToString()
   result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
   result["Aggregates"] =
     absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
+  const bool counted = absl::c_all_of(groupings, [](const auto& grouping) {
+    return grouping.Table().StoresHashOnly() && !grouping.Table().ReadsValues();
+  });
+  std::vector<const Expression*> not_returned;
+  for (idx_t i = 0; i < groups.size(); i++) {
+    if (counted || !grouped_aggregate_data.ReadsGroup(i)) {
+      not_returned.push_back(groups[i].get());
+    }
+  }
+  if (!not_returned.empty()) {
+    result[counted ? "Counted Groups" : "Unread Groups"] =
+      absl::StrJoin(not_returned, "\n", ExpressionNameFormatter());
+  }
   for (auto& grouping : groupings) {
     grouping.Visit([&](const auto& table) { table.AddParams(result); });
   }

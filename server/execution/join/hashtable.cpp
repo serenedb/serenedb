@@ -940,20 +940,6 @@ void JoinHashTable::HashForFilters(DataChunk& keys, const SelectionVector& sel,
   HashKeys(row_keys, keys.size(), sel, count, row_hashes);
 }
 
-static idx_t FilterNullValues(UnifiedVectorFormat& vdata,
-                              const SelectionVector& sel, idx_t count,
-                              SelectionVector& result) {
-  idx_t result_count = 0;
-  for (idx_t i = 0; i < count; i++) {
-    auto idx = sel.get_index(i);
-    auto key_idx = vdata.sel->get_index(idx);
-    if (vdata.validity.RowIsValid(key_idx)) {
-      result.set_index(result_count++, idx);
-    }
-  }
-  return result_count;
-}
-
 // A dictionary of D slots uses indices 0..D-1, so D slots fit a W-byte index
 // iff D <= 2^(8*W).
 static constexpr idx_t DICT_INDEX_UINT8_CAPACITY = 256;
@@ -1294,8 +1280,7 @@ idx_t JoinHashTable::PrepareKeys(
     if (col_key_data.validity.CannotHaveNull()) {
       continue;
     }
-    added_count =
-      FilterNullValues(col_key_data, *current_sel, added_count, sel);
+    added_count = col_key_data.SelectValid(*current_sel, added_count, sel);
     // null values are NOT equal for this column, filter them out
     current_sel = sel;
   }

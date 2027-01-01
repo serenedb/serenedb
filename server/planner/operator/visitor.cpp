@@ -99,6 +99,9 @@ void LogicalOperatorVisitor::ClearProjectionMaps(LogicalOperator& op) {
         projection_map->clear();
       }
     }
+    if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+      downCast<LogicalAggregate>(op).unread_groups.clear();
+    }
   });
 }
 

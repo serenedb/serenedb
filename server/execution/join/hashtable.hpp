@@ -28,6 +28,7 @@
 #include "server/execution/collection/partitioned_tuple_data.hpp"
 #include "server/execution/collection/tuple_data_iterator.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
+#include "server/execution/dictionary_addresses.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/join/chain_rule.hpp"
 #include "server/execution/join/perfect_hash_join_table.hpp"
@@ -368,22 +369,9 @@ class JoinHashTable {
     SelectionVector keys_no_match_sel;
   };
 
-  //! Mirrors GroupedAggregateHashTable::AggregateDictionaryState for the join
-  //! probe path
   struct ProbeDictionaryState {
-    ProbeDictionaryState() : unique_entries(STANDARD_VECTOR_SIZE) {}
-
-    //! The current dictionary vector id (if any)
-    std::string dictionary_id;
-    //! Row pointers; zero marks a miss.
-    std::unique_ptr<uint64_t[]> dictionary_results;
-    std::unique_ptr<bool[]> found_entry;
-    idx_t capacity = 0;
-    //! Number of dict slots already resolved; the unique-entries walk is
-    //! skipped once it reaches dict_size
-    idx_t resolved_count = 0;
+    DictionaryAddresses dictionary_results;
     DataChunk unique_values;
-    SelectionVector unique_entries;
   };
 
   struct ProbeState : SharedState {
@@ -693,11 +681,11 @@ class JoinHashTable {
   bool UsesDictionaryLookup() const;
   void AllocateHashMap(bool use_radix_layout);
 
-  //! Dictionary-aware variant of Probe. Returns false if the LHS keys are not
-  //! dictionary-eligible.
-  bool TryProbeDictionary(ScanStructure& scan_structure, DataChunk& keys,
-                          TupleDataChunkState& key_state,
-                          ProbeState& probe_state);
+  //! Dictionary-aware variant of Probe.
+  void ProbeDictionaryKeys(ScanStructure& scan_structure, DataChunk& keys,
+                           TupleDataChunkState& key_state,
+                           ProbeState& probe_state,
+                           const DictionaryView& dictionary);
   //! Constant-vector variant of Probe. Returns false if the LHS keys are not a
   //! constant vector.
   bool TryProbeConstant(ScanStructure& scan_structure, DataChunk& keys,

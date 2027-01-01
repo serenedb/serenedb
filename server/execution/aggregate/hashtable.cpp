@@ -30,6 +30,7 @@
 #include "iresearch/utils/memory/prefetch.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/aggregate/group_pruning.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
@@ -131,7 +132,7 @@ void GroupedAggregateHashTable::InitializePartitionedData() {
   partitioned_data->InitializeAppendState(
     partitioned_append, TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
   ForgetNewRows();
-  state.dict_state.dictionary_id.clear();
+  state.dict_state.dictionary_addresses.Forget();
 }
 
 void GroupedAggregateHashTable::AppendGroups(const SelectionVector& sel,
@@ -174,7 +175,7 @@ void GroupedAggregateHashTable::Abandon() {
   new_rows_repeat = !new_rows.empty();
 
   // Resetting the id ensures the dict state is reset properly when needed
-  state.dict_state.dictionary_id.clear();
+  state.dict_state.dictionary_addresses.Forget();
 }
 
 void GroupedAggregateHashTable::Abandon(const idx_t new_capacity) {
@@ -185,7 +186,7 @@ void GroupedAggregateHashTable::Abandon(const idx_t new_capacity) {
   count = 0;
   adopted_rows = false;
   new_rows_repeat = !new_rows.empty();
-  state.dict_state.dictionary_id.clear();
+  state.dict_state.dictionary_addresses.Forget();
   Resize(new_capacity);
 }
 
@@ -592,9 +593,9 @@ idx_t GroupedAggregateHashTable::AddChunkAndGetNewGroups(
 
 namespace {
 
-idx_t SetDictionaryAddresses(const uintptr_t entries[],
+idx_t SetDictionaryAddresses(const uint64_t entries[],
                              const SelectionVector& offsets, idx_t row,
-                             idx_t count, uintptr_t addresses[]) {
+                             idx_t count, uint64_t addresses[]) {
 #pragma clang loop unroll_count(4)
   for (; row < count; row++) {
     const auto address = entries[offsets.get_index(row)];
@@ -609,84 +610,35 @@ idx_t SetDictionaryAddresses(const uintptr_t entries[],
 }  // namespace
 
 template<typename SLICE>
-optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
+idx_t GroupedAggregateHashTable::AddDictionaryGroups(
   DataChunk& groups, DataChunk& payload, const std::vector<idx_t>& filter,
-  idx_t dict_size, const std::string& dictionary_id,
+  idx_t dict_size, std::string_view dictionary_id,
   const SelectionVector& offsets, const SLICE& slice) {
-  static constexpr idx_t DICTIONARY_THRESHOLD = 2;
-  if (dictionary_id.empty()) {
-    // dictionary has no id, we can't cache across vectors
-    // only use dictionary compression if there are fewer entries than groups
-    if (dict_size * DICTIONARY_THRESHOLD >= groups.size()) {
-      // dictionary is too large - use regular aggregation
-      return optional_idx();
-    }
-  } else {
-    // dictionary has an id - we can cache across vectors
-    // use a much larger limit for dictionary
-    if (dict_size >= MAX_DICTIONARY_SIZE_THRESHOLD) {
-      // dictionary is too large - use regular aggregation
-      return optional_idx();
-    }
-  }
   auto& dict_state = state.dict_state;
-  if (dict_state.dictionary_id.empty() ||
-      dict_state.dictionary_id != dictionary_id) {
-    // new dictionary - initialize the index state
-    if (dict_size > dict_state.capacity) {
-      dict_state.dictionary_addresses =
-        std::make_unique<Vector>(LogicalType::POINTER, dict_size);
-      dict_state.found_entry = std::make_unique<bool[]>(dict_size);
-      dict_state.capacity = dict_size;
-    }
-    memset(dict_state.found_entry.get(), 0, dict_size * sizeof(bool));
-    if (dict_size != 0) {
-      memset(
-        FlatVector::GetDataMutable<uintptr_t>(*dict_state.dictionary_addresses),
-        0, dict_size * sizeof(uintptr_t));
-    }
-    dict_state.dictionary_id = dictionary_id;
-    dict_state.resolved_count = 0;
+  auto& dictionary_addresses = dict_state.dictionary_addresses;
+  if (dictionary_addresses.Start(dictionary_id, dict_size)) {
     dict_state.address_high_bits = ~uint64_t(0);
-    dict_state.address_high_bits_uniform =
-      (sizeof(uintptr_t) ==
-       sizeof(uint64_t));  // only relevant on 64-bits systems
-  } else if (dict_size > dict_state.capacity) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("AggregateHT - using cached dictionary data but dictionary has "
-              "changed (dictionary id ",
-              dict_state.dictionary_id, " - dict size ", dict_size,
-              ", current capacity ", dict_state.capacity, ")"));
+    dict_state.address_high_bits_uniform = true;
   }
 
-  auto& found_entry = dict_state.found_entry;
-  auto& unique_entries = dict_state.unique_entries;
-  idx_t unique_count = 0;
   // for each of the dictionary entries - check if we have already done a
   // look-up into the hash table if we have, we can just use the cached group
-  // pointers once every dict slot has been seen the walk would produce no new
-  // entries - skip it
+  // pointers
   auto& aggregates = layout_ptr->GetAggregates();
   const auto count = groups.size();
+  auto* const dict_addresses = dictionary_addresses.Data();
   idx_t addressed = 0;
   const auto set_addresses = [&] {
     addressed = SetDictionaryAddresses(
-      FlatVector::GetData<uintptr_t>(*dict_state.dictionary_addresses), offsets,
-      addressed, count, FlatVector::GetDataMutable<uintptr_t>(state.addresses));
+      dict_addresses, offsets, addressed, count,
+      FlatVector::GetDataMutable<uint64_t>(state.addresses));
   };
   if (!aggregates.empty() && count != 0) {
     set_addresses();
   }
-  if (dict_state.resolved_count < dict_size) {
-    for (idx_t i = addressed; i < count; i++) {
-      auto dict_idx = offsets.get_index(i);
-      unique_entries.set_index(unique_count, dict_idx);
-      unique_count += !found_entry[dict_idx];
-      found_entry[dict_idx] = true;
-    }
-    dict_state.resolved_count += unique_count;
-  }
+  const auto unique_count =
+    dictionary_addresses.CollectNew(offsets, addressed, count);
+  const auto& unique_entries = dictionary_addresses.NewEntries();
   auto& new_dictionary_pointers = dict_state.new_dictionary_pointers;
   idx_t new_group_count = 0;
   if (unique_count > 0) {
@@ -713,20 +665,18 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
   // set the addresses that we found for each of the unique groups in the main
   // addresses vector
   auto new_dict_addresses =
-    FlatVector::GetData<uintptr_t>(new_dictionary_pointers);
+    FlatVector::GetData<uint64_t>(new_dictionary_pointers);
   // for each of the new groups, add them to the global (cached) list of
   // addresses for the dictionary
-  auto& dictionary_addresses = *dict_state.dictionary_addresses;
-  auto dict_addresses =
-    FlatVector::ScatterWriter<uintptr_t>(dictionary_addresses);
+  const auto aggr_offset = layout_ptr->GetAggrOffset();
   for (idx_t i = 0; i < unique_count; i++) {
     auto dict_idx = unique_entries.get_index(i);
-    const uintptr_t addr = new_dict_addresses[i] + layout_ptr->GetAggrOffset();
+    const uint64_t addr = new_dict_addresses[i] + aggr_offset;
     static constexpr uint64_t GID_HIGH_MASK =
       ~(ClusteredAggr::MAX_GID_COUNT - 1);
     if (dict_state.address_high_bits_uniform) {  // for clustered aggregation:
                                                  // check high bit uniformity
-      const uint64_t high_bits = static_cast<uint64_t>(addr) & GID_HIGH_MASK;
+      const uint64_t high_bits = addr & GID_HIGH_MASK;
       if (dict_state.address_high_bits == ~uint64_t(0)) {  // uninitialized
         dict_state.address_high_bits = high_bits;
       } else if (high_bits != dict_state.address_high_bits) {
@@ -752,20 +702,17 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryGroups(
   // dictionary vector - check if this is a duplicate eliminated dictionary from
   // the storage
   const auto& dict_col = groups.data[0];
-  auto opt_dict_size = DictionaryVector::DictionarySize(dict_col);
-  if (!opt_dict_size.IsValid()) {
-    // dict size not known - this is not a dictionary that comes from the
-    // storage
+  const auto dictionary = DictionaryVector::View(dict_col);
+  if (!dictionary.SavesWork(groups.size(), MAX_DICTIONARY_SIZE_THRESHOLD)) {
+    // dictionary is too large - use regular aggregation
     return optional_idx();
   }
-  const auto& dictionary_vector = DictionaryVector::Child(dict_col);
   return AddDictionaryGroups(
-    groups, payload, filter, opt_dict_size.GetIndex(),
-    DictionaryVector::DictionaryId(dict_col),
+    groups, payload, filter, dictionary.size, dictionary.id,
     DictionaryVector::SelVector(dict_col),
     [&](DataChunk& unique_values, const SelectionVector& unique_entries,
         idx_t unique_count) {
-      unique_values.data[0].Slice(dictionary_vector, unique_entries,
+      unique_values.data[0].Slice(*dictionary.values, unique_entries,
                                   unique_count);
     });
 }
@@ -783,19 +730,16 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryCombinationGroups(
   combined_id.clear();
   idx_t dict_size = 1;
   for (idx_t col_idx = 0; col_idx < column_count; col_idx++) {
-    const auto& dict_col = groups.data[col_idx];
-    if (dict_col.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
-      return optional_idx();
-    }
-    auto opt_dict_size = DictionaryVector::DictionarySize(dict_col);
-    const auto& id = DictionaryVector::DictionaryId(dict_col);
-    if (!opt_dict_size.IsValid() || id.empty() ||
-        dict_size > MAX_DICTIONARY_SIZE_THRESHOLD / opt_dict_size.GetIndex()) {
+    const auto dictionary = DictionaryVector::View(groups.data[col_idx]);
+    if (!dictionary.IsReusable(MAX_DICTIONARY_SIZE_THRESHOLD)) {
       return optional_idx();
     }
     strides[col_idx] = dict_size;
-    dict_size *= opt_dict_size.GetIndex();
-    absl::StrAppend(&combined_id, id, "\x1f");
+    dict_size *= dictionary.size;
+    if (dict_size >= MAX_DICTIONARY_SIZE_THRESHOLD) {
+      return optional_idx();
+    }
+    absl::StrAppend(&combined_id, dictionary.id, "\x1f");
   }
   strides[column_count] = dict_size;
   auto& combined_entries = dict_state.combined_entries;
@@ -878,8 +822,7 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(
 bool GroupedAggregateHashTable::MayBeCompressed(const DataChunk& groups) {
   return groups.AllConstant() ||
          absl::c_all_of(groups.data, [](const Vector& column) {
-           return column.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
-                  DictionaryVector::DictionarySize(column).IsValid();
+           return DictionaryVector::View(column).size != 0;
          });
 }
 

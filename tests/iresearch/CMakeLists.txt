@@ -353,6 +353,7 @@ add_library(
     utils/system/stacktrace_test.cpp
     utils/system/static_init_features.cpp
     utils/write_helpers.cpp
+    vector/dictionary_test.cpp
     vector/executor/scalar_test.cpp
     vector/immutable_strings_test.cpp
     vector/operations/compare_test.cpp

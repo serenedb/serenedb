@@ -2037,15 +2037,6 @@ void JoinHashTable::InitializeScanStructure(
   }
 }
 
-//! Per-chunk fast-reject so non-dictionary chunks skip the TryProbeDictionary
-//! call entirely
-static bool LHSChunkIsDictionaryEligible(const Vector& lhs_key) {
-  if (lhs_key.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
-    return false;
-  }
-  return DictionaryVector::DictionarySize(lhs_key).IsValid();
-}
-
 //! Per-chunk fast-reject so non-constant chunks skip the TryProbeConstant call
 //! entirely
 static bool LHSChunkIsConstant(const Vector& lhs_key) {
@@ -2132,13 +2123,16 @@ void JoinHashTable::Probe(ScanStructure& scan_structure, DataChunk& keys,
   // Compressed probes resolve distinct keys instead of using hashes for the
   // full chunk.
   if (probe_state.dict_state && !precomputed_hashes) {
+    static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 20000;
     auto& lhs_key = keys.data[0];
     if (LHSChunkIsConstant(lhs_key) &&
         TryProbeConstant(scan_structure, keys, key_state, probe_state)) {
       return;
     }
-    if (LHSChunkIsDictionaryEligible(lhs_key) &&
-        TryProbeDictionary(scan_structure, keys, key_state, probe_state)) {
+    const auto dictionary = DictionaryVector::View(lhs_key);
+    if (dictionary.SavesWork(keys.size(), MAX_DICTIONARY_SIZE_THRESHOLD)) {
+      ProbeDictionaryKeys(scan_structure, keys, key_state, probe_state,
+                          dictionary);
       return;
     }
   }
@@ -2154,106 +2148,44 @@ void JoinHashTable::Probe(ScanStructure& scan_structure, DataChunk& keys,
                  scan_structure.has_null_value_filter);
 }
 
-bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
-                                       DataChunk& keys,
-                                       TupleDataChunkState& key_state,
-                                       ProbeState& probe_state) {
-  static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 20000;
-  static constexpr idx_t DICTIONARY_THRESHOLD = 2;
-
+void JoinHashTable::ProbeDictionaryKeys(ScanStructure& scan_structure,
+                                        DataChunk& keys,
+                                        TupleDataChunkState& key_state,
+                                        ProbeState& probe_state,
+                                        const DictionaryView& dictionary) {
   D_ASSERT(equality_types.size() == 1);
   D_ASSERT(Count() > 0);
   D_ASSERT(finalized);
 
-  auto& dict_col = keys.data[0];
-  if (dict_col.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
-    return false;
-  }
-  const auto opt_dict_size = DictionaryVector::DictionarySize(dict_col);
-  if (!opt_dict_size.IsValid()) {
-    // dict size not known - this is not a dictionary that comes from the
-    // storage
-    return false;
-  }
-  const idx_t dict_size = opt_dict_size.GetIndex();
-  const auto& dictionary_id = DictionaryVector::DictionaryId(dict_col);
-  if (dictionary_id.empty()) {
-    // no id - can't cache across vectors, only use dict path if it is much
-    // smaller than the chunk
-    if (dict_size * DICTIONARY_THRESHOLD >= keys.size()) {
-      return false;
-    }
-  } else if (dict_size >= MAX_DICTIONARY_SIZE_THRESHOLD) {
-    return false;
-  }
-  if (dict_size == 0) {
-    return false;
-  }
-
-  auto& dictionary_vector = DictionaryVector::Child(dict_col);
-  auto& offsets = DictionaryVector::SelVector(dict_col);
+  const auto& dictionary_vector = *dictionary.values;
+  const auto& offsets = DictionaryVector::SelVector(keys.data[0]);
   D_ASSERT(probe_state.dict_state);
   auto& dict_state = *probe_state.dict_state;
+  auto& dictionary_results = dict_state.dictionary_results;
 
-  if (dict_state.dictionary_id.empty() ||
-      dict_state.dictionary_id != dictionary_id) {
-    // new dictionary - initialize the per-id cache
-    if (dict_size > dict_state.capacity) {
-      dict_state.dictionary_results =
-        std::make_unique_for_overwrite<uint64_t[]>(dict_size);
-      dict_state.found_entry =
-        std::make_unique_for_overwrite<bool[]>(dict_size);
-      dict_state.capacity = dict_size;
-    }
-    memset(dict_state.found_entry.get(), 0, dict_size * sizeof(bool));
-    memset(dict_state.dictionary_results.get(), 0,
-           dict_size * sizeof(uint64_t));
-    dict_state.dictionary_id = dictionary_id;
-    dict_state.resolved_count = 0;
-    // storage dictionaries reserve a NULL sentinel slot that non-NULL probe
-    // rows never reference; pre-mark NULL child slots resolved so
-    // resolved_count can still reach dict_size. Equality joins only:
-    // PrepareKeys drops NULL probe rows, so the NULL slot is never probed.
-    // Under NOT DISTINCT FROM those rows are kept and the walk below must probe
-    // it itself.
-    if (!null_values_are_equal[0] &&
-        dictionary_vector.GetVectorType() == VectorType::FLAT_VECTOR) {
-      const auto& child_validity = FlatVector::Validity(dictionary_vector);
-      if (child_validity.CanHaveNull()) {
-        for (idx_t i = 0; i < dict_size; i++) {
-          if (!child_validity.RowIsValid(i)) {
-            dict_state.found_entry[i] = true;
-            dict_state.resolved_count++;
-          }
+  // storage dictionaries reserve a NULL sentinel slot that non-NULL probe rows
+  // never reference; leave out NULL child slots so that every slot can still
+  // become resolved. Equality joins only: PrepareKeys drops NULL probe rows, so
+  // the NULL slot is never probed. Under NOT DISTINCT FROM those rows are kept
+  // and the walk below must probe it itself.
+  if (dictionary_results.Start(dictionary.id, dictionary.size) &&
+      !null_values_are_equal[0] &&
+      dictionary_vector.GetVectorType() == VectorType::FLAT_VECTOR) {
+    const auto& child_validity = FlatVector::Validity(dictionary_vector);
+    if (child_validity.CanHaveNull()) {
+      for (idx_t i = 0; i < dictionary.size; i++) {
+        if (!child_validity.RowIsValid(i)) {
+          dictionary_results.LeaveOut(i);
         }
       }
     }
-  } else if (dict_size > dict_state.capacity) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("JoinHashTable - using cached dictionary data but dictionary has "
-              "changed (dictionary id ",
-              dict_state.dictionary_id, " - dict size ", dict_size,
-              ", current capacity ", dict_state.capacity, ")"));
   }
 
-  // collect each dict slot once - skip the walk entirely once every slot is
-  // resolved
-  auto& found_entry = dict_state.found_entry;
-  auto& unique_entries = dict_state.unique_entries;
-  idx_t unique_count = 0;
-  if (dict_state.resolved_count < dict_size) {
-    const auto row_count = keys.size();
-    for (idx_t i = 0; i < row_count; i++) {
-      const auto dict_idx = offsets.get_index(i);
-      unique_entries.set_index(unique_count, dict_idx);
-      unique_count += !found_entry[dict_idx];
-      found_entry[dict_idx] = true;
-    }
-    dict_state.resolved_count += unique_count;
-  }
-
+  const std::span results{dictionary_results.Data(), dictionary.size};
+  const auto unique_count =
+    dictionary_results.CollectNew(offsets, 0, keys.size());
   if (unique_count > 0) {
+    const auto& unique_entries = dictionary_results.NewEntries();
     auto& unique_values = dict_state.unique_values;
     if (unique_values.ColumnCount() == 0) {
       unique_values.InitializeEmpty(std::span(equality_types).first(1));
@@ -2262,15 +2194,11 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
                                 unique_count);
     unique_values.CheckCardinality(unique_count);
 
-    ResolveProbeKeys(scan_structure, unique_values, probe_state,
-                     {dict_state.dictionary_results.get(), dict_size},
+    ResolveProbeKeys(scan_structure, unique_values, probe_state, results,
                      unique_entries);
   }
 
-  ExpandProbeResults<false>(scan_structure, keys, key_state,
-                            {dict_state.dictionary_results.get(), dict_size},
-                            offsets);
-  return true;
+  ExpandProbeResults<false>(scan_structure, keys, key_state, results, offsets);
 }
 
 bool JoinHashTable::TryProbeConstant(ScanStructure& scan_structure,

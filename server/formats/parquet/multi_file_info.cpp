@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include <atomic>
+#include <optional>
 #include <utility>
 
 #include "iresearch/io/files/file_list.hpp"
@@ -59,6 +60,7 @@
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
 #include "server/session/log_types.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -113,7 +115,7 @@ static std::vector<ParquetMetadataCacheEntry> LoadMetadataCaches(
   ClientContext& context, MultiFileList& file_list) {
   std::vector<ParquetMetadataCacheEntry> result;
   // if we are reading multiple files - we check if we have caching enabled
-  if (!ParquetReader::MetadataCacheEnabled(context)) {
+  if (!Settings::Get<ParquetMetadataCacheSetting>(context)) {
     // no caching - bail
     return result;
   }
@@ -151,19 +153,11 @@ static std::vector<PartitionStatistics> GetCachedPartitionStats(
     // no cached metadata - bail
     return result;
   }
-  ParquetFileMetadataCache::EncryptionKeyHash encryption_key_hash{};
-  optional_ptr<const ParquetFileMetadataCache::EncryptionKeyHash>
-    encryption_key_hash_ptr;
+  std::optional<ParquetFileMetadataCache::EncryptionKeyHash> key_hash;
   // first check if all caches are valid and there are no deletes
   for (auto& cache : cached_metadata) {
-    if (cache.metadata->IsEncrypted() && encryption_config &&
-        !encryption_key_hash_ptr) {
-      encryption_key_hash =
-        ParquetFileMetadataCache::CreateEncryptionKeyHash(*encryption_config);
-      encryption_key_hash_ptr = encryption_key_hash;
-    }
     if (!cache.metadata->CanUseMetadataStatistics(encryption_config,
-                                                  encryption_key_hash_ptr)) {
+                                                  key_hash)) {
       return result;
     }
     if (cache.has_deletes) {
@@ -422,25 +416,15 @@ void ParquetScanFunction::AddNamedParameters(TableFunction& table_function) {
   }
 }
 
-//! Bind a parquet scan. The wrapped single-file function is resolved here
-//! rather than taken from the function that is being bound - callers that
-//! manage parquet files themselves (e.g. Iceberg) bind this through a
-//! TableFunction they construct, which carries none of our info
-static std::unique_ptr<FunctionData> ParquetMultiFileBind(
-  ClientContext& context, TableFunctionBindInput& input,
-  std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
-  return TableFunctionMultiFileWrapper::MultiFileBindWith(
-    context, input, return_types, names,
-    ParquetScanFunction::GetSingleFileFunction(),
-    ParquetScanFunction::GetMultiFileSettings());
-}
-
 TableFunction ParquetScanFunction::GetMultiFileFunction(Identifier name) {
   // the multi-file parquet reader is the single-file parquet reader wrapped
-  // into a multi-file function
+  // into a multi-file function. The wrapped single-file function is resolved in
+  // the bind rather than taken from the function that is being bound - callers
+  // that manage parquet files themselves (e.g. Iceberg) bind this through a
+  // TableFunction they construct, which carries none of our info
   auto result = TableFunctionMultiFileWrapper::CreateFunction(
     GetSingleFileFunction(), std::move(name), GetMultiFileSettings(),
-    ParquetMultiFileBind);
+    TableFunctionMultiFileWrapper::MultiFileBindFormat<ParquetScanFunction>);
   // the callbacks below describe the scan rather than one of its files, so they
   // are set on the wrapper
   result.get_row_id_columns = ParquetGetRowIdColumns;

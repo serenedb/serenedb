@@ -11,11 +11,16 @@
 
 #include "server/formats/avro/copy.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
+
+#include <memory>
+#include <string_view>
+#include <type_traits>
+#include <variant>
+#include <vector>
 
 #include "iresearch/io/files/compression_type.hpp"
 #include "iresearch/io/files/file_system.hpp"
@@ -26,8 +31,6 @@
 #include "iresearch/types/string_copy.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
-#include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -35,12 +38,14 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/list.hpp"
+#include "iresearch/vector/rows.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/formats/avro/binary.hpp"
@@ -48,28 +53,24 @@
 #include "server/formats/copy/options.hpp"
 #include "server/formats/copy/rows_writer.hpp"
 #include "server/formats/field_ids.hpp"
+#include "server/formats/rows/writer.hpp"
 
 namespace duckdb {
-
-constexpr std::initializer_list<BlockCodec> AVRO_BLOCK_CODECS = {
-  BlockCodec::DEFLATE, BlockCodec::SNAPPY, BlockCodec::ZSTD};
-
 namespace {
 
 constexpr idx_t AVRO_BLOCK_SIZE = 256 * 1024;
 constexpr idx_t AVRO_UUID_SIZE = 16;
-constexpr uint8_t AVRO_NULL_BRANCH = 0;
-constexpr uint8_t AVRO_VALUE_BRANCH = 2;
-constexpr uint8_t AVRO_ARRAY_END = 0;
+constexpr char AVRO_NULL_BRANCH = 0;
+constexpr char AVRO_VALUE_BRANCH = 2;
+constexpr char AVRO_ARRAY_END = 0;
 
 struct AvroWriteSchema;
-class AvroColumnEncoder;
 
 struct AvroTypeInfo {
   const char* type;
   const char* logical_type;
   bool adjust_to_utc;
-  std::unique_ptr<AvroColumnEncoder> (*encoder)(const AvroWriteSchema& schema);
+  TextColumn (*values)(const AvroWriteSchema& schema, bool limited);
 
   bool Named() const {
     const std::string_view name(type);
@@ -536,9 +537,7 @@ struct WriteAvroBindData final : public CopyRowsBindData {
   void WriteHeader(ClientContext&, message::Buffer& out) const final {
     std::string header;
     AvroWriteHeader(metadata, sync, header);
-    message::Writer writer(out);
-    writer.Write(header);
-    writer.Commit(false);
+    message::Append(out, header);
   }
 
  public:
@@ -638,412 +637,333 @@ struct AvroDecimalOp {
   }
 };
 
-class AvroColumnEncoder {
- public:
-  explicit AvroColumnEncoder(const AvroWriteSchema& schema)
-    : type(schema.type), nullable(schema.nullable) {}
-  virtual ~AvroColumnEncoder() = default;
+struct AvroRecord {
+  std::vector<TextColumn> fields;
+  TextNestedColumn column;
+};
 
-  virtual void Measure(const Vector& vector, idx_t count, idx_t* sizes) = 0;
-  virtual void Write(idx_t begin, idx_t end, data_ptr_t* cursors,
-                     const const_data_ptr_t* limits) const = 0;
+struct AvroItems {
+  idx_t count = 0;
+  std::vector<idx_t> offsets;
+  irs::ScratchVector<char*> cursors;
+};
 
-  virtual const LogicalType& RejectedType(idx_t row) const { return type; }
+struct AvroColumn {
+  AvroColumn(const AvroWriteSchema& schema,
+             const irs::ScratchVector<const_data_ptr_t>& limits, bool limited);
+  AvroColumn(AvroColumn&&) = delete;
 
-  bool Rejects(idx_t row) const { return absl::c_binary_search(rejected, row); }
+  void Load(const Vector& vector);
+  bool FoundNull();
+  const LogicalType* Rejected(idx_t row) const;
 
- public:
-  std::vector<idx_t> rejected;
-
- protected:
-  const LogicalType type;
-  const bool nullable;
+  const AvroWriteSchema& schema;
+  const irs::ScratchVector<const_data_ptr_t>& limits;
+  TextColumn column;
   UnifiedVectorFormat format;
+  std::vector<std::unique_ptr<AvroColumn>> children;
+  std::variant<std::monostate, AvroRecord, AvroItems> nested;
+  idx_t decimal_size = 0;
+  bool found_null = false;
 };
 
-std::unique_ptr<AvroColumnEncoder> CreateAvroEncoder(
-  const AvroWriteSchema& schema);
+template<typename OP>
+OP AvroOpOf(const AvroColumn& column) {
+  if constexpr (std::is_empty_v<OP>) {
+    return OP();
+  } else {
+    return OP{column.decimal_size};
+  }
+}
 
-template<typename T, typename OP>
-class AvroValueEncoder final : public AvroColumnEncoder {
- public:
-  explicit AvroValueEncoder(const AvroWriteSchema& schema, OP op_p = OP())
-    : AvroColumnEncoder(schema), op(op_p) {}
-
-  void Measure(const Vector& vector, idx_t count, idx_t* sizes) override {
-    vector.ToUnifiedFormat(format);
-    rejected.clear();
-    if (nullable) {
-      MeasureRows<true>(count, sizes);
+template<typename T, typename OP, bool NULLABLE>
+void AddAvroValues(const TextColumn& column, idx_t begin, idx_t count,
+                   idx_t* sizes) {
+  auto& self = *static_cast<AvroColumn*>(const_cast<void*>(column.state));
+  const VectorRows rows(self.format);
+  const auto values = self.format.GetData<T>();
+  const auto op = AvroOpOf<OP>(self);
+  bool found_null = false;
+  for (idx_t i = 0; i < count; i++) {
+    const auto idx = rows.Index(begin + i);
+    if (rows.Valid(idx)) {
+      sizes[i] += idx_t(NULLABLE) + op.Size(values[idx]);
+    } else if constexpr (NULLABLE) {
+      sizes[i] += 1;
     } else {
-      MeasureRows<false>(count, sizes);
+      found_null = true;
     }
   }
-
-  void Write(idx_t begin, idx_t end, data_ptr_t* cursors,
-             const const_data_ptr_t* limits) const override {
-    const bool has_limits = std::is_same_v<OP, AvroBytesOp> && limits;
-    irs::ResolveFlags(
-      {nullable, has_limits},
-      [&]<bool NULLABLE, bool LIMITED> IRS_FORCE_INLINE {
-        if constexpr (!LIMITED || std::is_same_v<OP, AvroBytesOp>) {
-          WriteRows<NULLABLE, LIMITED>(begin, end, cursors, limits);
-        }
-      });
+  if (found_null) {
+    self.found_null = true;
   }
+}
 
- private:
-  template<bool NULLABLE>
-  void MeasureRows(idx_t count, idx_t* sizes) {
-    const auto values = format.GetData<T>();
-    for (idx_t row = 0; row < count; row++) {
-      const auto idx = format.sel->get_index(row);
-      if (format.validity.RowIsValid(idx)) {
-        sizes[row] += idx_t(NULLABLE) + op.Size(values[idx]);
-      } else if constexpr (NULLABLE) {
-        sizes[row] += 1;
-      } else {
-        rejected.push_back(row);
-      }
-    }
-  }
-
-  template<bool NULLABLE, bool LIMITED>
-  void WriteRows(idx_t begin, idx_t end, data_ptr_t* cursors,
-                 const const_data_ptr_t* limits) const {
-    const auto values = format.GetData<T>();
-    for (idx_t row = begin; row < end; row++) {
-      auto out = cursors[row - begin];
-      const auto idx = format.sel->get_index(row);
-      if (format.validity.RowIsValid(idx)) {
-        if constexpr (NULLABLE) {
-          *out++ = AVRO_VALUE_BRANCH;
-        }
-        if constexpr (LIMITED) {
-          out = op.Write(values[idx], out, limits[row - begin]);
-        } else {
-          out = op.Write(values[idx], out);
-        }
-      } else if constexpr (NULLABLE) {
-        *out++ = AVRO_NULL_BRANCH;
-      }
-      cursors[row - begin] = out;
-    }
-  }
-
-  OP op;
-};
-
-class AvroNullEncoder final : public AvroColumnEncoder {
- public:
-  using AvroColumnEncoder::AvroColumnEncoder;
-
-  void Measure(const Vector&, idx_t, idx_t*) override { rejected.clear(); }
-
-  void Write(idx_t, idx_t, data_ptr_t*,
-             const const_data_ptr_t*) const override {}
-};
-
-class AvroStructEncoder final : public AvroColumnEncoder {
- public:
-  explicit AvroStructEncoder(const AvroWriteSchema& schema)
-    : AvroColumnEncoder(schema) {
-    irs::containers::ReserveMore(children, schema.children.size());
-    irs::containers::ReserveMore(entries, schema.children.size());
-    for (auto& child : schema.children) {
-      entries.push_back(child.entry);
-      children.push_back(CreateAvroEncoder(child));
-    }
-  }
-
-  void Measure(const Vector& vector, idx_t count, idx_t* sizes) override {
-    vector.ToUnifiedFormat(format);
-    rejected.clear();
-    auto& child_vectors = StructVector::GetEntries(vector);
-    child_sizes.assign(count, 0);
-    auto children_rejected = false;
-    for (idx_t i = 0; i < children.size(); i++) {
-      children[i]->Measure(child_vectors[entries[i]], count,
-                           child_sizes.data());
-      children_rejected = children_rejected || !children[i]->rejected.empty();
-    }
-    const idx_t branch = nullable ? 1 : 0;
-    for (idx_t row = 0; row < count; row++) {
-      if (format.validity.RowIsValid(format.sel->get_index(row))) {
-        sizes[row] += branch + child_sizes[row];
-        if (children_rejected && RejectingChild(row)) {
-          rejected.push_back(row);
-        }
-      } else if (nullable) {
-        sizes[row] += 1;
-      } else {
-        rejected.push_back(row);
-      }
-    }
-  }
-
-  void Write(idx_t begin, idx_t end, data_ptr_t* cursors,
-             const const_data_ptr_t*) const override {
-    idx_t skipped = 0;
-    bool all_valid = true;
-    for (idx_t row = begin; row < end; row++) {
-      auto& out = cursors[row - begin];
-      if (format.validity.RowIsValid(format.sel->get_index(row))) {
-        if (nullable) {
-          *out++ = AVRO_VALUE_BRANCH;
-        }
-      } else {
-        if (nullable) {
-          *out++ = AVRO_NULL_BRANCH;
-        }
-        skipped += child_sizes[row];
-        all_valid = false;
-      }
-    }
-    if (all_valid) {
-      for (auto& child : children) {
-        child->Write(begin, end, cursors, nullptr);
-      }
-      return;
-    }
-    discarded.resize(skipped + 1);
-    kept.resize(end - begin);
-    auto at = discarded.data();
-    for (idx_t row = begin; row < end; row++) {
-      if (!format.validity.RowIsValid(format.sel->get_index(row))) {
-        kept[row - begin] = cursors[row - begin];
-        cursors[row - begin] = at;
-        at += child_sizes[row];
-      }
-    }
-    for (auto& child : children) {
-      child->Write(begin, end, cursors, nullptr);
-    }
-    for (idx_t row = begin; row < end; row++) {
-      if (!format.validity.RowIsValid(format.sel->get_index(row))) {
-        cursors[row - begin] = kept[row - begin];
-      }
-    }
-  }
-
-  const LogicalType& RejectedType(idx_t row) const override {
-    if (format.validity.RowIsValid(format.sel->get_index(row))) {
-      auto child = RejectingChild(row);
-      if (child) {
-        return child->RejectedType(row);
-      }
-    }
-    return type;
-  }
-
- private:
-  optional_ptr<const AvroColumnEncoder> RejectingChild(idx_t row) const {
-    return irs::FindIf(children,
-                       [&](const auto& child) { return child->Rejects(row); });
-  }
-
- private:
-  std::vector<idx_t> entries;
-  std::vector<std::unique_ptr<AvroColumnEncoder>> children;
-  std::vector<idx_t> child_sizes;
-  mutable std::vector<data_t> discarded;
-  mutable std::vector<data_ptr_t> kept;
-};
-
-class AvroListEncoder final : public AvroColumnEncoder {
- public:
-  explicit AvroListEncoder(const AvroWriteSchema& schema)
-    : AvroColumnEncoder(schema), items(CreateAvroEncoder(schema.children[0])) {}
-
-  void Measure(const Vector& vector, idx_t count, idx_t* sizes) override {
-    vector.ToUnifiedFormat(format);
-    rejected.clear();
-    const auto item_count = ListVector::GetListSize(vector);
-    item_offsets.assign(item_count + 1, 0);
-    items->Measure(ListVector::GetChild(vector), item_count,
-                   item_offsets.data() + 1);
-    for (idx_t item = 0; item < item_count; item++) {
-      item_offsets[item + 1] += item_offsets[item];
-    }
-    const auto lists = format.GetData<list_entry_t>();
-    const auto items_rejected = !items->rejected.empty();
-    const idx_t branch = nullable ? 1 : 0;
-    for (idx_t row = 0; row < count; row++) {
-      const auto idx = format.sel->get_index(row);
-      if (!format.validity.RowIsValid(idx)) {
-        if (nullable) {
-          sizes[row] += 1;
-        } else {
-          rejected.push_back(row);
-        }
-        continue;
-      }
-      const auto& list = lists[idx];
-      idx_t size = branch + 1;
-      if (list.length) {
-        size += AvroLongSize(UnsafeNumericCast<int64_t>(list.length)) +
-                ItemsSize(list);
-        if (items_rejected && RejectedItem(list).IsValid()) {
-          rejected.push_back(row);
-        }
-      }
-      sizes[row] += size;
-    }
-  }
-
-  void Write(idx_t begin, idx_t end, data_ptr_t* cursors,
-             const const_data_ptr_t*) const override {
-    const auto lists = format.GetData<list_entry_t>();
-    idx_t run_first = 0;
-    idx_t run_end = 0;
-    item_cursors.clear();
-    for (idx_t row = begin; row < end; row++) {
-      auto& out = cursors[row - begin];
-      const auto idx = format.sel->get_index(row);
-      if (!format.validity.RowIsValid(idx)) {
-        if (nullable) {
-          *out++ = AVRO_NULL_BRANCH;
-        }
-        continue;
-      }
-      if (nullable) {
+template<typename T, typename OP, bool NULLABLE, bool LIMITED>
+void WriteAvroValues(const TextColumn& column, idx_t begin, idx_t count,
+                     char** cursors) {
+  const auto& self = *static_cast<const AvroColumn*>(column.state);
+  const VectorRows rows(self.format);
+  const auto values = self.format.GetData<T>();
+  const auto op = AvroOpOf<OP>(self);
+  const auto limits = self.limits.data();
+  for (idx_t i = 0; i < count; i++) {
+    auto out = data_ptr_cast(cursors[i]);
+    const auto idx = rows.Index(begin + i);
+    if (rows.Valid(idx)) {
+      if constexpr (NULLABLE) {
         *out++ = AVRO_VALUE_BRANCH;
       }
-      const auto& list = lists[idx];
-      if (list.length) {
-        out += AvroWriteLong(UnsafeNumericCast<int64_t>(list.length), out);
-        if (list.offset != run_end) {
-          WriteItems(run_first, run_end);
-          run_first = list.offset;
-        }
-        const auto base = item_offsets[list.offset];
-        irs::containers::ReserveMore(item_cursors, list.length);
-        for (idx_t item = list.offset; item < list.offset + list.length;
-             item++) {
-          item_cursors.push_back(out + (item_offsets[item] - base));
-        }
-        run_end = list.offset + list.length;
-        out += ItemsSize(list);
+      if constexpr (LIMITED) {
+        out = op.Write(values[idx], out, limits[i]);
+      } else {
+        out = op.Write(values[idx], out);
       }
-      *out++ = AVRO_ARRAY_END;
+    } else if constexpr (NULLABLE) {
+      *out++ = AVRO_NULL_BRANCH;
     }
-    WriteItems(run_first, run_end);
+    cursors[i] = char_ptr_cast(out);
   }
-
-  const LogicalType& RejectedType(idx_t row) const override {
-    const auto idx = format.sel->get_index(row);
-    if (format.validity.RowIsValid(idx)) {
-      auto item = RejectedItem(format.GetData<list_entry_t>()[idx]);
-      if (item.IsValid()) {
-        return items->RejectedType(item.GetIndex());
-      }
-    }
-    return type;
-  }
-
- private:
-  idx_t ItemsSize(const list_entry_t& list) const {
-    return item_offsets[list.offset + list.length] - item_offsets[list.offset];
-  }
-
-  void WriteItems(idx_t first, idx_t end) const {
-    if (end > first) {
-      items->Write(first, end, item_cursors.data(), nullptr);
-    }
-    item_cursors.clear();
-  }
-
-  optional_idx RejectedItem(const list_entry_t& list) const {
-    auto& item_rows = items->rejected;
-    auto item = absl::c_lower_bound(item_rows, list.offset);
-    if (item == item_rows.end() || *item >= list.offset + list.length) {
-      return optional_idx();
-    }
-    return optional_idx(*item);
-  }
-
- private:
-  std::unique_ptr<AvroColumnEncoder> items;
-  std::vector<idx_t> item_offsets;
-  mutable std::vector<data_ptr_t> item_cursors;
-};
-
-template<typename ENCODER>
-std::unique_ptr<AvroColumnEncoder> MakeAvroEncoder(
-  const AvroWriteSchema& schema) {
-  return std::make_unique<ENCODER>(schema);
 }
 
-template<typename T>
-using AvroLongEncoder = AvroValueEncoder<T, AvroLongOp<T>>;
-
-template<typename T>
-std::unique_ptr<AvroColumnEncoder> CreateAvroDecimalEncoder(
-  const AvroWriteSchema& schema) {
-  AvroDecimalOp<T> op{
-    MinBytesRequiredForDecimal(DecimalType::GetWidth(schema.type))};
-  return std::make_unique<AvroValueEncoder<T, AvroDecimalOp<T>>>(schema, op);
+template<typename T, typename OP>
+TextColumn AvroValues(const AvroWriteSchema& schema, bool limited) {
+  TextColumn column;
+  irs::ResolveFlags(
+    {schema.nullable, limited && std::is_same_v<OP, AvroBytesOp>},
+    [&]<bool NULLABLE, bool LIMITED> {
+      if constexpr (!LIMITED || std::is_same_v<OP, AvroBytesOp>) {
+        column.add = AddAvroValues<T, OP, NULLABLE>;
+        column.write = WriteAvroValues<T, OP, NULLABLE, LIMITED>;
+      }
+    });
+  return column;
 }
 
-std::unique_ptr<AvroColumnEncoder> CreateAvroDecimalEncoder(
-  const AvroWriteSchema& schema) {
+TextColumn AvroDecimalValues(const AvroWriteSchema& schema, bool limited) {
   return irs::ResolveOr<DecimalTypes>(
     schema.type.InternalType(),
-    [&]<typename T> { return CreateAvroDecimalEncoder<T>(schema); },
+    [&]<typename T> {
+      return AvroValues<T, AvroDecimalOp<T>>(schema, limited);
+    },
     [&] {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unsupported decimal physical type"));
     });
 }
 
+TextColumn AvroNullValues(const AvroWriteSchema&, bool) {
+  TextColumn column;
+  column.add = [](const TextColumn&, idx_t, idx_t, idx_t*) {};
+  column.write = [](const TextColumn&, idx_t, idx_t, char**) {};
+  return column;
+}
+
+void AddAvroLists(const TextColumn& column, idx_t begin, idx_t count,
+                  idx_t* sizes) {
+  auto& self = *static_cast<AvroColumn*>(const_cast<void*>(column.state));
+  auto& items = *std::get_if<AvroItems>(&self.nested);
+  auto& offsets = items.offsets;
+  const auto item_count = items.count;
+  offsets.assign(item_count + 1, 0);
+  const auto& child = self.children[0]->column;
+  child.add(child, 0, item_count, offsets.data() + 1);
+  for (idx_t item = 0; item < item_count; item++) {
+    offsets[item + 1] += offsets[item];
+  }
+  const VectorRows rows(self.format);
+  const auto lists = self.format.GetData<list_entry_t>();
+  const bool nullable = self.schema.nullable;
+  const idx_t branch = nullable ? 1 : 0;
+  for (idx_t i = 0; i < count; i++) {
+    const auto idx = rows.Index(begin + i);
+    if (!rows.Valid(idx)) {
+      if (nullable) {
+        sizes[i] += 1;
+      } else {
+        self.found_null = true;
+      }
+      continue;
+    }
+    const auto list = lists[idx];
+    idx_t size = branch + 1;
+    if (list.length) {
+      size += AvroLongSize(UnsafeNumericCast<int64_t>(list.length)) +
+              offsets[list.offset + list.length] - offsets[list.offset];
+    }
+    sizes[i] += size;
+  }
+}
+
+void WriteAvroLists(const TextColumn& column, idx_t begin, idx_t count,
+                    char** cursors) {
+  auto& self = *static_cast<AvroColumn*>(const_cast<void*>(column.state));
+  auto& items = *std::get_if<AvroItems>(&self.nested);
+  const auto offsets = items.offsets.data();
+  items.cursors.resize(items.count);
+  TextListRuns runs(self.children[0]->column, items.cursors.data());
+  const VectorRows rows(self.format);
+  const auto lists = self.format.GetData<list_entry_t>();
+  const bool nullable = self.schema.nullable;
+  for (idx_t i = 0; i < count; i++) {
+    char* out = cursors[i];
+    const auto idx = rows.Index(begin + i);
+    if (!rows.Valid(idx)) {
+      if (nullable) {
+        *out++ = AVRO_NULL_BRANCH;
+      }
+      cursors[i] = out;
+      continue;
+    }
+    if (nullable) {
+      *out++ = AVRO_VALUE_BRANCH;
+    }
+    const auto list = lists[idx];
+    if (list.length) {
+      out += AvroWriteLong(UnsafeNumericCast<int64_t>(list.length),
+                           data_ptr_cast(out));
+      const auto item_cursors = runs.Add(list);
+      const auto item_offsets = offsets + list.offset;
+      const auto base = item_offsets[0];
+      for (idx_t item = 0; item < list.length; item++) {
+        item_cursors[item] = out + (item_offsets[item] - base);
+      }
+      out += item_offsets[list.length] - base;
+    }
+    *out++ = AVRO_ARRAY_END;
+    cursors[i] = out;
+  }
+  runs.Write();
+}
+
+AvroColumn::AvroColumn(const AvroWriteSchema& schema_p,
+                       const irs::ScratchVector<const_data_ptr_t>& limits_p,
+                       bool limited)
+  : schema(schema_p), limits(limits_p) {
+  children.reserve(schema.children.size());
+  for (auto& child : schema.children) {
+    children.push_back(std::make_unique<AvroColumn>(child, limits, false));
+  }
+  switch (schema.type.id()) {
+    case LogicalTypeId::STRUCT: {
+      auto& record = nested.emplace<AvroRecord>();
+      record.fields.reserve(children.size());
+      for (auto& child : children) {
+        record.fields.push_back(child->column);
+      }
+      const idx_t branch = schema.nullable ? 1 : 0;
+      TextRowShape shape;
+      shape.before = std::string_view(&AVRO_VALUE_BRANCH, branch);
+      shape.row_validity = &format;
+      shape.null_row = std::string_view(&AVRO_NULL_BRANCH, branch);
+      shape.found_null = schema.nullable ? nullptr : &found_null;
+      column = record.column.BindAdd(record.fields, shape);
+      break;
+    }
+    case LogicalTypeId::LIST:
+    case LogicalTypeId::MAP:
+      nested.emplace<AvroItems>();
+      column.add = AddAvroLists;
+      column.write = WriteAvroLists;
+      column.state = this;
+      break;
+    case LogicalTypeId::DECIMAL:
+      decimal_size =
+        MinBytesRequiredForDecimal(DecimalType::GetWidth(schema.type));
+      [[fallthrough]];
+    default:
+      column = AvroTypeOf(schema.type).values(schema, limited);
+      column.state = this;
+      break;
+  }
+}
+
+void AvroColumn::Load(const Vector& vector) {
+  found_null = false;
+  vector.ToUnifiedFormat(format);
+  if (std::holds_alternative<AvroRecord>(nested)) {
+    auto& entries = StructVector::GetEntries(vector);
+    for (auto& child : children) {
+      child->Load(entries[child->schema.entry]);
+    }
+  } else if (const auto items = std::get_if<AvroItems>(&nested)) {
+    items->count = ListVector::GetListSize(vector);
+    children[0]->Load(ListVector::GetChild(vector));
+  }
+}
+
+bool AvroColumn::FoundNull() {
+  for (auto& child : children) {
+    found_null |= child->FoundNull();
+  }
+  return found_null;
+}
+
+const LogicalType* AvroColumn::Rejected(idx_t row) const {
+  if (!found_null) {
+    return nullptr;
+  }
+  const VectorRows rows(format);
+  const auto idx = rows.Index(row);
+  if (!rows.Valid(idx)) {
+    return schema.nullable ? nullptr : &schema.type;
+  }
+  if (std::holds_alternative<AvroRecord>(nested)) {
+    for (auto& child : children) {
+      if (const auto type = child->Rejected(row)) {
+        return type;
+      }
+    }
+  } else if (std::holds_alternative<AvroItems>(nested)) {
+    const auto& list = format.GetData<list_entry_t>()[idx];
+    for (idx_t item = 0; item < list.length; item++) {
+      if (const auto type = children[0]->Rejected(list.offset + item)) {
+        return type;
+      }
+    }
+  }
+  return nullptr;
+}
+
 const AvroTypeInfo& AvroTypeOf(const LogicalType& type) {
-  using BytesEncoder = AvroValueEncoder<string_t, AvroBytesOp>;
-  static const AvroTypeInfo BOOLEAN{
-    "boolean", nullptr, false,
-    MakeAvroEncoder<AvroValueEncoder<bool, AvroBooleanOp>>};
+  static const AvroTypeInfo BOOLEAN{"boolean", nullptr, false,
+                                    AvroValues<bool, AvroBooleanOp>};
   static const AvroTypeInfo INTEGER{"int", nullptr, false,
-                                    MakeAvroEncoder<AvroLongEncoder<int32_t>>};
+                                    AvroValues<int32_t, AvroLongOp<int32_t>>};
   static const AvroTypeInfo BIGINT{"long", nullptr, false,
-                                   MakeAvroEncoder<AvroLongEncoder<int64_t>>};
-  static const AvroTypeInfo FLOAT{
-    "float", nullptr, false,
-    MakeAvroEncoder<AvroValueEncoder<float, AvroFloatOp<float>>>};
-  static const AvroTypeInfo DOUBLE{
-    "double", nullptr, false,
-    MakeAvroEncoder<AvroValueEncoder<double, AvroFloatOp<double>>>};
+                                   AvroValues<int64_t, AvroLongOp<int64_t>>};
+  static const AvroTypeInfo FLOAT{"float", nullptr, false,
+                                  AvroValues<float, AvroFloatOp<float>>};
+  static const AvroTypeInfo DOUBLE{"double", nullptr, false,
+                                   AvroValues<double, AvroFloatOp<double>>};
   static const AvroTypeInfo VARCHAR{"string", nullptr, false,
-                                    MakeAvroEncoder<BytesEncoder>};
+                                    AvroValues<string_t, AvroBytesOp>};
   static const AvroTypeInfo BLOB{"bytes", nullptr, false,
-                                 MakeAvroEncoder<BytesEncoder>};
+                                 AvroValues<string_t, AvroBytesOp>};
   static const AvroTypeInfo DATE{"int", "date", false,
-                                 MakeAvroEncoder<AvroLongEncoder<date_t>>};
+                                 AvroValues<date_t, AvroLongOp<date_t>>};
   static const AvroTypeInfo TIME{"long", "time-micros", false,
-                                 MakeAvroEncoder<AvroLongEncoder<dtime_t>>};
+                                 AvroValues<dtime_t, AvroLongOp<dtime_t>>};
   static const AvroTypeInfo TIMESTAMP{
     "long", "timestamp-micros", false,
-    MakeAvroEncoder<AvroLongEncoder<timestamp_t>>};
+    AvroValues<timestamp_t, AvroLongOp<timestamp_t>>};
   static const AvroTypeInfo TIMESTAMP_TZ{
     "long", "timestamp-micros", true,
-    MakeAvroEncoder<AvroLongEncoder<timestamp_tz_t>>};
+    AvroValues<timestamp_tz_t, AvroLongOp<timestamp_tz_t>>};
   static const AvroTypeInfo TIMESTAMP_NS{
     "long", "timestamp-nanos", false,
-    MakeAvroEncoder<AvroLongEncoder<timestamp_ns_t>>};
+    AvroValues<timestamp_ns_t, AvroLongOp<timestamp_ns_t>>};
   static const AvroTypeInfo TIMESTAMP_MS{
     "long", "timestamp-micros", false,
-    MakeAvroEncoder<AvroLongEncoder<timestamp_ms_t>>};
-  static const AvroTypeInfo UUID_TYPE{
-    "fixed", "uuid", false,
-    MakeAvroEncoder<AvroValueEncoder<hugeint_t, AvroUUIDOp>>};
+    AvroValues<timestamp_ms_t, AvroLongOp<timestamp_ms_t>>};
+  static const AvroTypeInfo UUID_TYPE{"fixed", "uuid", false,
+                                      AvroValues<hugeint_t, AvroUUIDOp>};
   static const AvroTypeInfo DECIMAL{"fixed", "decimal", false,
-                                    CreateAvroDecimalEncoder};
-  static const AvroTypeInfo SQLNULL{"null", nullptr, false,
-                                    MakeAvroEncoder<AvroNullEncoder>};
-  static const AvroTypeInfo STRUCT{"record", nullptr, false,
-                                   MakeAvroEncoder<AvroStructEncoder>};
-  static const AvroTypeInfo LIST{"array", nullptr, false,
-                                 MakeAvroEncoder<AvroListEncoder>};
-  static const AvroTypeInfo MAP{"array", "map", false,
-                                MakeAvroEncoder<AvroListEncoder>};
+                                    AvroDecimalValues};
+  static const AvroTypeInfo SQLNULL{"null", nullptr, false, AvroNullValues};
+  static const AvroTypeInfo STRUCT{"record", nullptr, false, nullptr};
+  static const AvroTypeInfo LIST{"array", nullptr, false, nullptr};
+  static const AvroTypeInfo MAP{"array", "map", false, nullptr};
   switch (type.id()) {
     case LogicalTypeId::BOOLEAN:
       return BOOLEAN;
@@ -1090,30 +1010,27 @@ const AvroTypeInfo& AvroTypeOf(const LogicalType& type) {
   }
 }
 
-std::unique_ptr<AvroColumnEncoder> CreateAvroEncoder(
-  const AvroWriteSchema& schema) {
-  return AvroTypeOf(schema.type).encoder(schema);
-}
-
 class AvroCopyEncoder final : public CopyRowsEncoder {
  public:
   AvroCopyEncoder(Allocator& allocator, const WriteAvroBindData& bind_data)
     : bind_data(bind_data),
       block(allocator),
       compressor(bind_data.codec, bind_data.level) {
-    irs::containers::ReserveMore(columns, bind_data.columns.size());
+    columns.reserve(bind_data.columns.size());
+    fields.reserve(bind_data.columns.size());
     for (auto& column : bind_data.columns) {
-      columns.push_back(CreateAvroEncoder(column));
+      columns.push_back(std::make_unique<AvroColumn>(column, limits, true));
+      fields.push_back(columns.back()->column);
     }
   }
 
   void Encode(DataChunk& chunk, message::Buffer& out) final {
     const auto count = chunk.size();
-    sizes.assign(count, 0);
     for (idx_t i = 0; i < columns.size(); i++) {
-      columns[i]->Measure(chunk.data[i], count, sizes.data());
+      columns[i]->Load(chunk.data[i]);
     }
-    ThrowRejected();
+    rows.Measure(fields, 0, count, {});
+    ThrowRejected(count);
     cursors.resize(count);
     limits.resize(count);
     for (idx_t begin = 0; begin < count;) {
@@ -1121,7 +1038,7 @@ class AvroCopyEncoder final : public CopyRowsEncoder {
       idx_t end = begin;
       idx_t total = 0;
       while (end < count) {
-        total += sizes[end++];
+        total += rows.RowSize(end++);
         if (start + total >= AVRO_BLOCK_SIZE) {
           break;
         }
@@ -1129,14 +1046,13 @@ class AvroCopyEncoder final : public CopyRowsEncoder {
       auto data = block.Alloc(total + STRING_COPY_SLACK);
       block.SetPosition(start + total);
       for (idx_t row = begin; row < end; row++) {
-        cursors[row - begin] = data;
-        data += sizes[row];
+        cursors[row - begin] = char_ptr_cast(data);
+        data += rows.RowSize(row);
         limits[row - begin] = data;
       }
       limits[end - begin - 1] = data + STRING_COPY_SLACK;
-      for (auto& column : columns) {
-        column->Write(begin, end, cursors.data(), limits.data());
-      }
+      rows.WriteAt(fields, {}, begin, end, cursors.data());
+      D_ASSERT(data_ptr_cast(cursors[end - begin - 1]) == data);
       block_rows += end - begin;
       if (block.GetPosition() >= AVRO_BLOCK_SIZE) {
         Finish(out);
@@ -1176,30 +1092,34 @@ class AvroCopyEncoder final : public CopyRowsEncoder {
   }
 
  private:
-  void ThrowRejected() const {
-    optional_ptr<const AvroColumnEncoder> column;
-    idx_t row = 0;
-    for (auto& encoder : columns) {
-      if (!encoder->rejected.empty() &&
-          (!column || encoder->rejected[0] < row)) {
-        column = encoder.get();
-        row = encoder->rejected[0];
+  void ThrowRejected(idx_t count) const {
+    const LogicalType* type = nullptr;
+    for (auto& column : columns) {
+      if (!column->FoundNull()) {
+        continue;
+      }
+      for (idx_t row = 0; row < count; row++) {
+        if (const auto rejected = column->Rejected(row)) {
+          type = rejected;
+          count = row;
+        }
       }
     }
-    if (column) {
+    if (type) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
         ERR_MSG("Cannot insert NULL to non-nullable field of type ",
-                magic_enum::enum_name(column->RejectedType(row).id())));
+                magic_enum::enum_name(type->id())));
     }
   }
 
  private:
   const WriteAvroBindData& bind_data;
-  std::vector<std::unique_ptr<AvroColumnEncoder>> columns;
-  std::vector<idx_t> sizes;
-  std::vector<data_ptr_t> cursors;
-  std::vector<const_data_ptr_t> limits;
+  irs::ScratchVector<const_data_ptr_t> limits;
+  std::vector<std::unique_ptr<AvroColumn>> columns;
+  std::vector<TextColumn> fields;
+  TextRows rows;
+  irs::ScratchVector<char*> cursors;
   MemoryStream block;
   idx_t block_rows = 0;
   AvroCompressor compressor;
@@ -1221,8 +1141,8 @@ std::unique_ptr<FunctionData> WriteAvroBind(
   generator.ParseRootName(options);
   generator.ParseSanitizeFieldNames(options);
   auto root = generator.Generate();
-  const auto compression =
-    ParseCompressionOptions(options, AVRO_BLOCK_CODECS, std::nullopt, "Avro");
+  const auto compression = ParseCompressionOptions(
+    options, ReadAvro::BLOCK_CODECS, std::nullopt, "Avro");
   VerifyFieldNames(root);
   auto json_schema = CreateJSONSchema(root);
   const auto codec = compression.block;
@@ -1240,19 +1160,6 @@ std::unique_ptr<FunctionData> WriteAvroBind(
   }
   return std::make_unique<WriteAvroBindData>(std::move(root.children),
                                              std::move(metadata), codec, level);
-}
-
-std::unique_ptr<FunctionData> ReadAvroCopyBind(
-  ClientContext& context, CopyFromFunctionBindInput& input,
-  std::vector<Identifier>& expected_names,
-  std::vector<LogicalType>& expected_types) {
-  auto info = input.info.Copy();
-  TakeBlockCompressionOptions(info->options, AVRO_BLOCK_CODECS, "Avro");
-  CopyFromFunctionBindInput read_input{*info, input.tf, input.relation,
-                                       input.binder};
-  return TableFunctionMultiFileWrapper::MultiFileBindCopyWith(
-    context, read_input, expected_names, expected_types,
-    ReadAvro::GetSingleFileFunction(), ReadAvro::GetMultiFileSettings());
 }
 
 void AvroListCopyOptions(ClientContext& context, CopyOptionsInput& input) {
@@ -1287,7 +1194,8 @@ CopyFunction AvroCopyFunction::Create() {
   function.extension = "avro";
 
   function.copy_options = AvroListCopyOptions;
-  function.copy_from_bind = ReadAvroCopyBind;
+  function.copy_from_bind =
+    TableFunctionMultiFileWrapper::MultiFileBindCopyFormat<ReadAvro>;
   function.copy_from_function = *ReadAvro::GetFunctionSet().functions[0];
 
   function.copy_to_bind = WriteAvroBind;

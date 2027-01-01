@@ -6,9 +6,27 @@
 # Structure:
 #   <CategoryName>:
 #     type: "<C++ return type>"   # exact type as it appears in the declaration
+#     choice_transform: <name>    # optional, the function that all choices here share
 #     rules:                      # grammar rule names that return this type
 #       - RuleName
+#       - RuleName: <constant>    # a rule that always returns the same value
 #       - ...
+#
+# A rule needs a function, PEGTransformerFactory::Transform<RuleName> in
+# server/parser/peg/transformer/, only where nothing else says what it returns:
+#   - a rule with a constant returns it. The constant of a std::string or an
+#     Identifier is the text in quotes, any other is a C++ expression (true, -1,
+#     JoinType::LEFT, "{.cycle = true}") of the types transformer.hpp includes.
+#     A rule that holds a value of another rule can't have one
+#   - a choice in a category with a choice_transform returns
+#     PEGTransformerFactory::<choice_transform>(<the ParseResult of its alternative>)
+#   - any other choice returns what its alternative returns: a literal its text in
+#     lower case, an excluded rule an empty value
+#   - a rule that holds one value of the rule's type returns this value. Literals,
+#     Parens() and excluded rules hold none, List() and + hold a vector. A rule with
+#     an optional part, even if that is only a literal, needs a function
+#   - a std::string rule that is one literal returns it as the grammar spells it
+# The generator names the rules that lack a function.
 #
 # Edge cases:
 #   Rules with unique or complex return types that don't share a category with
@@ -21,14 +39,14 @@
 # parse results a hand-written transform reads itself; matcher-provided rules
 # belong in matcher_rule_overrides instead.
 #
-# matcher_rule_overrides: named grammar rules that matcher.cpp replaces with a
-# specialized Matcher instead of constructing from the grammar rule body. The
-# transformer generator should treat only `identifier` and `reserved_identifier`
-# entries as direct IdentifierParseResult-producing rules.
+# matcher_rule_overrides: named grammar rules that get a specialized Matcher
+# instead of one constructed from the grammar rule body. The transformer
+# generator should treat only `identifier` and `reserved_identifier` entries as
+# direct IdentifierParseResult-producing rules.
 #
 # packrat_memoized_rules: named grammar rules that should use packrat
-# memoization in MatchParseResult. Keep this selective because cache lookup and
-# parse-result sharing are only worthwhile for rules with repeated backtracking.
+# memoization. Keep this selective because cache lookup and parse-result
+# sharing are only worthwhile for rules with repeated backtracking.
 #
 # ---------------------------------------------------------------------------
 # std::unique_ptr<T> categories
@@ -308,20 +326,20 @@ TableActionClause:
     - AlterConstraint
     - RenameConstraint
     - ResetOptions
-    - ResetPartitionedBy
-    - ResetSortedBy
+    - ResetPartitionedBy: "AlterTableInfo::SetPartition{}"
+    - ResetSortedBy: "AlterTableInfo::SetSort{}"
     - SetOptions
     - SetPartitionedBy
     - SetSortedBy
     - SetTablespace
     - AlterColumnAction
     - AlterType
-    - DropDefault
-    - DropNotNull
+    - DropDefault: "AlterTableInfo::SetDefault{}"
+    - DropNotNull: "AlterTableInfo::SetNotNull{.not_null = false}"
     - SetCompressionCodec
-    - SetCompressionDefault
+    - SetCompressionDefault: "AlterTableInfo::SetCompression{}"
     - SetDefault
-    - SetNotNull
+    - SetNotNull: "AlterTableInfo::SetNotNull{.not_null = true}"
     - ValidateTableConstraint
     - AddIdentity
     - DropIdentity
@@ -350,11 +368,11 @@ FunctionClause:
     - FunctionSetting
     - LanguageClause
     - LeakproofClause
-    - NotStrictClause
+    - NotStrictClause: "{.attributes = {.strict = false}}"
     - ParallelClause
     - RowsClause
     - SecurityClause
-    - StrictClause
+    - StrictClause: "{.attributes = {.strict = true}}"
     - VolatilityClause
 
 FunctionResultClause:
@@ -426,10 +444,10 @@ WindowExpression:
 SetScope:
   type: "SetScope"
   rules:
-    - LocalScope
-    - GlobalScope
-    - SessionScope
-    - VariableScope
+    - LocalScope: SetScope::LOCAL
+    - GlobalScope: SetScope::GLOBAL
+    - SessionScope: SetScope::SESSION
+    - VariableScope: SetScope::VARIABLE
     - SettingScope
     - RoleScope
 
@@ -813,7 +831,7 @@ GroupByExpressionInfo:
   rules:
     - GroupByExpression
     - GroupByBaseExpression
-    - EmptyGroupingItem
+    - EmptyGroupingItem: "{.type = GroupByExpressionInfoType::EMPTY}"
     - CubeOrRollupClause
     - GroupingSetsClause
 
@@ -834,23 +852,6 @@ IdentifierVector:
     - IdentifierList
     - PrivilegeColumns
     - ColumnAliases
-
-RoleSpecList:
-  type: "std::vector<RoleSpec>"
-  rules:
-    - DefaultPrivForRole
-    - MemberList
-
-PrivilegeList:
-  type: "std::vector<PrivilegeClause>"
-  rules:
-    - AllPrivileges
-    - PrivilegeList
-    - SomePrivileges
-
-StringList:
-  type: "std::vector<std::string>"
-  rules:
     - ColumnIdList
     - InsertColumnList
     - ColumnList
@@ -867,9 +868,22 @@ StringList:
     - ParenthesizedNameList
     - BareNameList
     - PartitionByColumnList
-    - StarPartitionByColumnList
+    - StarPartitionByColumnList: "{}"
     - ParenthesizedPartitionByColumnList
     - SinglePartitionByColumnList
+
+RoleSpecList:
+  type: "std::vector<RoleSpec>"
+  rules:
+    - DefaultPrivForRole
+    - MemberList
+
+PrivilegeList:
+  type: "std::vector<PrivilegeClause>"
+  rules:
+    - AllPrivileges
+    - PrivilegeList
+    - SomePrivileges
 
 GenericCopyOptionList:
   type: "std::vector<GenericCopyOption>"
@@ -882,7 +896,7 @@ GenericCopyOptionList:
     - SpecializedOptionList
     - ExplainOptionList
     - AnalyzeOptions
-    - AnalyzeVerbose
+    - AnalyzeVerbose: '{GenericCopyOption{"verbose", Value::BOOLEAN(true)}}'
 
 WindowBoundaryExpressionList:
   type: "std::vector<WindowBoundaryExpression>"
@@ -933,6 +947,14 @@ QualifiedName:
     - CatalogReservedSchemaIdentifier
     - SchemaReservedIdentifier
 
+QualifiedNameList:
+  type: "std::vector<QualifiedName>"
+  rules:
+    - AllConstraints: "{}"
+    - ConstraintsToSet
+    - DefaultPrivInSchema
+    - NamedConstraints
+
 GroupByNode:
   type: "GroupByNode"
   rules:
@@ -961,7 +983,7 @@ DistinctClause:
   rules:
     - DistinctClause
     - DistinctOn
-    - DistinctAll
+    - DistinctAll: "{.is_distinct = false}"
 
 TableAlias:
   type: "TableAlias"
@@ -974,9 +996,9 @@ JoinPrefix:
   type: "JoinPrefix"
   rules:
     - JoinPrefix
-    - CrossJoinPrefix
+    - CrossJoinPrefix: "{.ref_type = JoinRefType::CROSS}"
     - NaturalJoinPrefix
-    - PositionalJoinPrefix
+    - PositionalJoinPrefix: "{.ref_type = JoinRefType::POSITIONAL}"
 
 JoinQualifier:
   type: "JoinQualifier"
@@ -990,10 +1012,10 @@ WindowExcludeMode:
   rules:
     - WindowExcludeClause
     - WindowExcludeElement
-    - ExcludeCurrentRow
-    - ExcludeGroup
-    - ExcludeTies
-    - ExcludeNoOthers
+    - ExcludeCurrentRow: WindowExcludeMode::CURRENT_ROW
+    - ExcludeGroup: WindowExcludeMode::GROUP
+    - ExcludeTies: WindowExcludeMode::TIES
+    - ExcludeNoOthers: WindowExcludeMode::NO_OTHER
 
 WindowBoundaryExpression:
   type: "WindowBoundaryExpression"
@@ -1034,11 +1056,11 @@ GenericCopyOption:
     - DelimiterAsOption
     - EscapeAsOption
     - ExplainOption
-    - BinaryOption
-    - FreezeOption
-    - OidsOption
-    - CsvOption
-    - HeaderOption
+    - BinaryOption: '{"format", Value("binary")}'
+    - FreezeOption: '{"freeze", Value()}'
+    - OidsOption: '{"oids", Value()}'
+    - CsvOption: '{"format", Value("csv")}'
+    - HeaderOption: '{"header", Value(true)}'
 
 GenericCopyOptionValue:
   type: "GenericCopyOptionValue"
@@ -1069,9 +1091,9 @@ ParameterMode:
   type: "ParameterMode"
   rules:
     - FuncArgMode
-    - InArgMode
-    - OutArgMode
-    - InoutArgMode
+    - InArgMode: ParameterMode::In
+    - OutArgMode: ParameterMode::Out
+    - InoutArgMode: ParameterMode::InOut
     - VariadicArgMode
 
 ParsedSchedule:
@@ -1085,9 +1107,9 @@ TriggerEventClause:
   type: "TriggerEventClause"
   rules:
     - TriggerEvent
-    - TriggerEventInsert
-    - TriggerEventDelete
-    - TriggerEventUpdate
+    - TriggerEventInsert: "{.event = TriggerEventType::INSERT_EVENT}"
+    - TriggerEventDelete: "{.event = TriggerEventType::DELETE_EVENT}"
+    - TriggerEventUpdate: "{.event = TriggerEventType::UPDATE_EVENT}"
     - TriggerEventUpdateOf
 
 TransitionTables:
@@ -1102,11 +1124,12 @@ TriggerFiring:
   type: "TriggerFiring"
   rules:
     - TriggerFireMode
-    - ReplicaFireMode
-    - AlwaysFireMode
+    - ReplicaFireMode: TriggerFiring::REPLICA
+    - AlwaysFireMode: TriggerFiring::ALWAYS
 
 ObjectType:
   type: "ObjectType"
+  choice_transform: ObjectTypeOf
   rules:
     - CommentNamedType
     - CommentPlaceType
@@ -1129,14 +1152,14 @@ ObjectType:
 RoleSpec:
   type: "RoleSpec"
   rules:
-    - AllRoles
+    - AllRoles: "{}"
     - AlterRoleTarget
     - GrantedBy
     - Grantee
     - GroupGrantee
     - OwnerRoleSpec
     - PlainRole
-    - PublicGrantee
+    - PublicGrantee: 'RoleSpec{Identifier{"public"}}'
     - SchemaAuthorization
     - SpecialRole
     - TablespaceOwner
@@ -1145,7 +1168,7 @@ RoleAttributes:
   type: "RoleAttributes"
   rules:
     - ConnLimitOption
-    - PasswordNullOption
+    - PasswordNullOption: "{.password = std::string{}, .null_password = true}"
     - PasswordOption
     - RoleFlag
     - RoleOption
@@ -1164,7 +1187,7 @@ RoleClause:
 SettingsClause:
   type: "SettingsClause"
   rules:
-    - ResetAllClause
+    - ResetAllClause: "{.reset_all = true}"
     - ResetClause
     - SetClause
     - SetFromCurrentClause
@@ -1211,15 +1234,15 @@ SequenceOptions:
   rules:
     - SeqAsType
     - SeqCache
-    - SeqCycle
+    - SeqCycle: "{.cycle = true}"
     - SeqIncrement
     - SeqMaxValue
     - SeqMinValue
-    - SeqNoCycle
-    - SeqNoMaxValue
-    - SeqNoMinValue
+    - SeqNoCycle: "{.cycle = false}"
+    - SeqNoMaxValue: "{.no_max = true}"
+    - SeqNoMinValue: "{.no_min = true}"
     - SeqOwnedBy
-    - SeqOwnedByNone
+    - SeqOwnedByNone: "{.owned_by = QualifiedColumnName{}}"
     - SeqStartWith
     - SequenceOption
 
@@ -1301,8 +1324,8 @@ ColumnClause:
     - ColumnConstraint
     - NamedColumnConstraint
     - ColumnConstraintElement
-    - NullConstraint
-    - NotNullConstraint
+    - NullConstraint: "NullClause{}"
+    - NotNullConstraint: "ParsedConstraint{.type = sdb::catalog::Constraint::Type::NotNull}"
     - UniqueConstraint
     - PrimaryKeyConstraint
     - DefaultValue
@@ -1320,16 +1343,16 @@ String:
   type: "std::string"
   rules:
     - StringLiteral
-    - BigintType
-    - BooleanType
+    - BigintType: "bigint"
+    - BooleanType: "boolean"
     - CharacterType
-    - DoubleType
-    - FixedCharacterType
-    - IntType
-    - IntegerType
-    - RealType
-    - SmallintType
-    - VaryingCharacterType
+    - DoubleType: "double"
+    - FixedCharacterType: "bpchar"
+    - IntType: "integer"
+    - IntegerType: "integer"
+    - RealType: "real"
+    - SmallintType: "smallint"
+    - VaryingCharacterType: "varchar"
     - AlterGroupAction
     - MacroOrFunction
     - MemberOptionName
@@ -1355,10 +1378,10 @@ String:
     - ReservedKeyword
     - LikeVariations
     - LikeAnyAllToken
-    - LikeToken
-    - ILikeToken
-    - GlobToken
-    - SimilarToToken
+    - LikeToken: "~~"
+    - ILikeToken: "~~*"
+    - GlobToken: "~~~"
+    - SimilarToToken: "SIMILAR TO"
     - RegexMatchToken
     - RegexInsensitiveMatchToken
     - NotILikeOp
@@ -1370,7 +1393,6 @@ String:
     - AnyAllOperatorName
     - QuestionMarkOperator
     - OtherOperator
-    - ColIdDot
     - AnyOperatorLiteral
     - Term
     - ZoneSign
@@ -1381,7 +1403,7 @@ String:
     - MinusPrefixOperator
     - PlusPrefixOperator
     - TildePrefixOperator
-    - QuestionMarkPrefixOperator
+    - QuestionMarkPrefixOperator: "?|"
     - Framing
     - RowsFraming
     - RangeFraming
@@ -1390,19 +1412,18 @@ String:
     - VersionAtUnit
     - TimestampAtUnit
     - TrimDirection
-    - TrimBoth
-    - TrimLeading
-    - TrimTrailing
+    - TrimBoth: "trim"
+    - TrimLeading: "ltrim"
+    - TrimTrailing: "rtrim"
     - CubeOrRollup
     - CubeKeyword
     - RollupKeyword
     - OperatorLiteral
     - CustomPrefixOperator
     - QualifiedPrefixOperator
-    - OptAnalyze
-    - OptFull
-    - OptFreeze
-    - OptVerbose
+    - OptFull: "full"
+    - OptFreeze: "freeze"
+    - OptVerbose: "verbose"
     - UpdateSetColumnTarget
     - ReindexKind
     - ReindexDatabaseKind
@@ -1417,127 +1438,127 @@ Bool:
     - WithOrWithout
     - FromOrTo
     - CastOrTryCast
-    - CastKeyword
-    - TryCastKeyword
+    - CastKeyword: false
+    - TryCastKeyword: true
     - GroupingOrGroupingId
-    - GroupingKeyword
-    - GroupingIdKeyword
-    - SubqueryNot
-    - SubqueryExists
+    - GroupingKeyword: false
+    - GroupingIdKeyword: true
+    - SubqueryNot: true
+    - SubqueryExists: true
     - WithData
-    - WithDataOnly
-    - WithNoData
+    - WithDataOnly: true
+    - WithNoData: false
     - ChainClause
     - CommitAction
     - PreserveOrDelete
     - Generated
-    - GeneratedAlways
+    - GeneratedAlways: true
     - GeneratedByDefault
     - GeneratedColumnType
-    - VirtualGeneratedColumn
-    - StoredGeneratedColumn
+    - VirtualGeneratedColumn: false
+    - StoredGeneratedColumn: true
     - KeyActions
     - UpdateFirstKeyActions
     - DeleteFirstKeyActions
     - UpdateAction
     - DeleteAction
     - KeyAction
-    - SupportedKeyAction
+    - SupportedKeyAction: true
     - UnsupportedKeyAction
     - CreatePersistence
     - LocalTemporary
     - Persistence
-    - PersistentKeyword
-    - TemporaryKeyword
+    - PersistentKeyword: true
+    - TemporaryKeyword: false
     - OptionBool
-    - ForReadOnly
+    - ForReadOnly: true
     - CursorHold
-    - WithHold
-    - WithoutHold
+    - WithHold: true
+    - WithoutHold: false
     - FetchOrMove
-    - FetchKeyword
-    - MoveKeyword
+    - FetchKeyword: false
+    - MoveKeyword: true
     - CopyDatabaseFlag
     - SchemaOrData
-    - CopySchema
-    - CopyData
-    - PreserveRows
+    - CopySchema: true
+    - CopyData: false
+    - PreserveRows: true
     - DeleteRows
     - DistinctOrAll
-    - DistinctKeyword
-    - AllKeyword
-    - NotKeyword
-    - Lateral
-    - WithOrdinality
-    - Asof
+    - DistinctKeyword: true
+    - AllKeyword: false
+    - NotKeyword: true
+    - Lateral: true
+    - WithOrdinality: true
+    - Asof: true
     - ApproxOrExact
-    - NearestApprox
-    - NearestExact
+    - NearestApprox: true
+    - NearestExact: false
     - Materialized
     - BetweenSymmetry
-    - BetweenSymmetric
-    - BetweenAsymmetric
+    - BetweenSymmetric: true
+    - BetweenAsymmetric: false
     - SampleUnit
     - DropBehavior
-    - CascadeDropBehavior
-    - RestrictDropBehavior
-    - TruncateStar
+    - CascadeDropBehavior: true
+    - RestrictDropBehavior: false
+    - TruncateStar: true
     - TruncateIdentityClause
-    - TruncateRestart
-    - TruncateContinue
+    - TruncateRestart: true
+    - TruncateContinue: false
     - AnyOrAll
-    - SubqueryAny
-    - SubqueryAll
+    - SubqueryAny: true
+    - SubqueryAll: false
     - IgnoreOrRespectNulls
-    - IgnoreNulls
-    - RespectNulls
-    - PrecedingFrame
-    - FollowingFrame
-    - IncludeNulls
-    - ExcludeNulls
+    - IgnoreNulls: true
+    - RespectNulls: false
+    - PrecedingFrame: true
+    - FollowingFrame: false
+    - IncludeNulls: true
+    - ExcludeNulls: false
     - PrecedingOrFollowing
-    - JobConcurrent
-    - JobSuspended
-    - IfExists
+    - JobConcurrent: true
+    - JobSuspended: true
+    - IfExists: true
     - IncludeOrExcludeNulls
-    - CheckpointForce
-    - IfNotExists
-    - OrReplace
-    - DeallocatePrepare
-    - CreateRecursive
-    - CreateSecure
+    - CheckpointForce: true
+    - IfNotExists: true
+    - OrReplace: true
+    - DeallocatePrepare: true
+    - CreateRecursive: true
+    - CreateSecure: true
     - WithOrWithoutOids
-    - WithOids
-    - WithoutOids
-    - SamplePercentage
-    - SampleRows
-    - UniqueIndex
-    - CopyFrom
-    - CopyTo
-    - ForceQuote
-    - ForceNotNull
-    - WithRule
-    - WithoutRule
-    - DropDatabaseForce
-    - NotValid
+    - WithOids: true
+    - WithoutOids: false
+    - SamplePercentage: true
+    - SampleRows: false
+    - UniqueIndex: true
+    - CopyFrom: true
+    - CopyTo: false
+    - ForceQuote: true
+    - ForceNotNull: true
+    - WithRule: true
+    - WithoutRule: false
+    - DropDatabaseForce: true
+    - NotValid: true
     - MeasureSemantics
-    - RunningSemantics
-    - FinalSemantics
-    - QuantifierReluctant
+    - RunningSemantics: false
+    - FinalSemantics: true
+    - QuantifierReluctant: true
     - IdentityKind
-    - IdentityAlways
-    - IdentityByDefault
+    - IdentityAlways: true
+    - IdentityByDefault: false
 
 Int64:
   type: "int64_t"
   rules:
     - FetchAmount
-    - FetchAll
+    - FetchAll: FetchTarget::kAll
     - FetchCount
     - ArrayBounds
     - ArrayKeywordWithBounds
     - SquareBracketsArray
-    - ArrayKeyword
+    - ArrayKeyword: -1
     - ConnectionLimit
 
 LogicalType:
@@ -1545,7 +1566,7 @@ LogicalType:
   rules:
     - Type
     - FuncArgType
-    - UntypedFuncArg
+    - UntypedFuncArg: LogicalType::UNKNOWN
 
 LogicalTypeList:
   type: "std::vector<LogicalType>"
@@ -1562,38 +1583,38 @@ TransactionInfo:
     - IsolationLevelClause
     - ReadOrWrite
     - ReadOnlyOrReadWrite
-    - ReadOnly
-    - ReadWrite
+    - ReadOnly: "{.modifier = TransactionModifierType::TRANSACTION_READ_ONLY}"
+    - ReadWrite: "{.modifier = TransactionModifierType::TRANSACTION_READ_WRITE}"
     - DeferrableClause
-    - Deferrable
-    - NotDeferrable
+    - Deferrable: "{.deferrable = true}"
+    - NotDeferrable: "{.deferrable = false}"
 
 TransactionIsolationLevel:
   type: "TransactionIsolationLevel"
   rules:
     - IsolationLevel
-    - ReadCommitted
-    - ReadUncommitted
-    - RepeatableRead
-    - Serializable
+    - ReadCommitted: TransactionIsolationLevel::READ_COMMITTED
+    - ReadUncommitted: TransactionIsolationLevel::READ_UNCOMMITTED
+    - RepeatableRead: TransactionIsolationLevel::REPEATABLE_READ
+    - Serializable: TransactionIsolationLevel::SERIALIZABLE
 
 Value:
   type: "Value"
   rules:
     - CommentValue
     - StringLiteralValue
-    - NullLiteral
-    - UnknownLiteral
-    - TrueLiteral
-    - FalseLiteral
+    - NullLiteral: Value()
+    - UnknownLiteral: Value()
+    - TrueLiteral: Value(true)
+    - FalseLiteral: Value(false)
     - IsLiteralValue
 
 ConstraintCheckMode:
   type: "ConstraintCheckMode"
   rules:
     - ConstraintTiming
-    - ImmediateConstraint
-    - DeferredConstraint
+    - ImmediateConstraint: ConstraintCheckMode::IMMEDIATE
+    - DeferredConstraint: ConstraintCheckMode::DEFERRED
     - ConstraintAttributes
     - ConstraintsTime
 
@@ -1601,24 +1622,24 @@ ConstraintAttribute:
   type: "ConstraintAttribute"
   rules:
     - ConstraintAttribute
-    - DeferrableAttribute
-    - NotDeferrableAttribute
-    - InitiallyDeferred
-    - InitiallyImmediate
+    - DeferrableAttribute: ConstraintAttribute::Deferrable
+    - NotDeferrableAttribute: ConstraintAttribute::NotDeferrable
+    - InitiallyDeferred: ConstraintAttribute::InitiallyDeferred
+    - InitiallyImmediate: ConstraintAttribute::InitiallyImmediate
 
 TriggerTiming:
   type: "TriggerTiming"
   rules:
-    - TriggerBefore
-    - TriggerAfter
-    - TriggerInsteadOf
+    - TriggerBefore: TriggerTiming::BEFORE
+    - TriggerAfter: TriggerTiming::AFTER
+    - TriggerInsteadOf: TriggerTiming::INSTEAD_OF
     - TriggerTiming
 
 TriggerForEach:
   type: "TriggerForEach"
   rules:
-    - ForEachRow
-    - ForEachStatement
+    - ForEachRow: TriggerForEach::ROW
+    - ForEachStatement: TriggerForEach::STATEMENT
     - ForEachClause
 
 DatePartSpecifier:
@@ -1628,19 +1649,19 @@ DatePartSpecifier:
     - IntervalToInterval
     - IntervalToIntervalAsType
     - ZoneIntervalField
-    - YearKeyword
-    - MonthKeyword
-    - DayKeyword
-    - HourKeyword
-    - MinuteKeyword
-    - SecondKeyword
-    - MillisecondKeyword
-    - MicrosecondKeyword
-    - WeekKeyword
-    - QuarterKeyword
-    - DecadeKeyword
-    - CenturyKeyword
-    - MillenniumKeyword
+    - YearKeyword: DatePartSpecifier::YEAR
+    - MonthKeyword: DatePartSpecifier::MONTH
+    - DayKeyword: DatePartSpecifier::DAY
+    - HourKeyword: DatePartSpecifier::HOUR
+    - MinuteKeyword: DatePartSpecifier::MINUTE
+    - SecondKeyword: DatePartSpecifier::SECOND
+    - MillisecondKeyword: DatePartSpecifier::MILLISECONDS
+    - MicrosecondKeyword: DatePartSpecifier::MICROSECONDS
+    - WeekKeyword: DatePartSpecifier::WEEK
+    - QuarterKeyword: DatePartSpecifier::QUARTER
+    - DecadeKeyword: DatePartSpecifier::DECADE
+    - CenturyKeyword: DatePartSpecifier::CENTURY
+    - MillenniumKeyword: DatePartSpecifier::MILLENNIUM
     - ExtractDatePart
     - YearToMonth
     - DayToHour
@@ -1654,8 +1675,8 @@ LogicalTypeId:
   type: "LogicalTypeId"
   rules:
     - TimeOrTimestamp
-    - TimeTypeId
-    - TimestampTypeId
+    - TimeTypeId: LogicalTypeId::TIME
+    - TimestampTypeId: LogicalTypeId::TIMESTAMP
 
 ShowType:
   type: "ShowType"
@@ -1663,38 +1684,38 @@ ShowType:
     - ShowOrDescribe
     - DescribeOrSummarize
     - Summarize
-    - SummarizeRule
-    - ShowRule
+    - SummarizeRule: ShowType::SUMMARY
+    - ShowRule: ShowType::SHOW
     - DescribeRule
-    - DescribeLongRule
-    - DescRule
+    - DescribeLongRule: ShowType::DESCRIBE
+    - DescRule: ShowType::DESCRIBE
 
 SetOperationType:
   type: "SetOperationType"
   rules:
     - SetopType
-    - SetopUnion
-    - SetopExcept
+    - SetopUnion: SetOperationType::UNION
+    - SetopExcept: SetOperationType::EXCEPT
 
 JoinTypeValue:
   type: "JoinType"
   rules:
-    - FullJoin
-    - LeftJoin
-    - RightJoin
-    - SemiJoin
-    - AntiJoin
-    - InnerJoin
+    - FullJoin: JoinType::OUTER
+    - LeftJoin: JoinType::LEFT
+    - RightJoin: JoinType::RIGHT
+    - SemiJoin: JoinType::SEMI
+    - AntiJoin: JoinType::ANTI
+    - InnerJoin: JoinType::INNER
     - JoinType
 
 OrderTypeValue:
   type: "OrderType"
   rules:
-    - DescendingOrder
-    - AscendingOrder
+    - DescendingOrder: OrderType::DESCENDING
+    - AscendingOrder: OrderType::ASCENDING
     - DistanceOrSimilarity
-    - NearestDistance
-    - NearestSimilarity
+    - NearestDistance: OrderType::ASCENDING
+    - NearestSimilarity: OrderType::DESCENDING
     - DescOrAsc
     - OrderDirection
     - OrderUsing
@@ -1702,8 +1723,8 @@ OrderTypeValue:
 OrderByNullTypeValue:
   type: "OrderByNullType"
   rules:
-    - NullsFirst
-    - NullsLast
+    - NullsFirst: OrderByNullType::NULLS_FIRST
+    - NullsLast: OrderByNullType::NULLS_LAST
     - NullsFirstOrLast
 
 ExpressionType:
@@ -1711,29 +1732,29 @@ ExpressionType:
   rules:
     - ComparisonOperator
     - IsDistinctFromOp
-    - OperatorEqual
-    - OperatorNotEqual
-    - OperatorLessThan
-    - OperatorGreaterThan
-    - OperatorLessThanEquals
-    - OperatorGreaterThanEquals
+    - OperatorEqual: ExpressionType::COMPARE_EQUAL
+    - OperatorNotEqual: ExpressionType::COMPARE_NOTEQUAL
+    - OperatorLessThan: ExpressionType::COMPARE_LESSTHAN
+    - OperatorGreaterThan: ExpressionType::COMPARE_GREATERTHAN
+    - OperatorLessThanEquals: ExpressionType::COMPARE_LESSTHANOREQUALTO
+    - OperatorGreaterThanEquals: ExpressionType::COMPARE_GREATERTHANOREQUALTO
 
 DiscardTarget:
   type: "DiscardTarget"
   rules:
     - DiscardTarget
-    - DiscardAll
-    - DiscardPlans
-    - DiscardSequences
-    - DiscardTemp
+    - DiscardAll: DiscardTarget::ALL
+    - DiscardPlans: DiscardTarget::PLANS
+    - DiscardSequences: DiscardTarget::SEQUENCES
+    - DiscardTemp: DiscardTarget::TEMP
 
 InsertOverriding:
   type: "InsertOverriding"
   rules:
     - OverridingClause
     - OverridingKind
-    - OverridingSystem
-    - OverridingUser
+    - OverridingSystem: InsertOverriding::SYSTEM_VALUE
+    - OverridingUser: InsertOverriding::USER_VALUE
 
 InsertColumnOrder:
   type: "InsertColumnOrder"
@@ -1741,22 +1762,22 @@ InsertColumnOrder:
     - ByNameOrPosition
     - InsertByNameOrder
     - InsertByPositionOrder
-    - InsertByName
-    - InsertByPosition
+    - InsertByName: InsertColumnOrder::INSERT_BY_NAME
+    - InsertByPosition: InsertColumnOrder::INSERT_BY_POSITION
 
 OnConflictAction:
   type: "OnConflictAction"
   rules:
     - OrAction
-    - InsertOrReplace
-    - InsertOrIgnore
+    - InsertOrReplace: OnConflictAction::REPLACE
+    - InsertOrIgnore: OnConflictAction::NOTHING
 
 MergeActionCondition:
   type: "MergeActionCondition"
   rules:
     - BySourceOrTarget
-    - BySource
-    - ByTarget
+    - BySource: MergeActionCondition::WHEN_NOT_MATCHED_BY_SOURCE
+    - ByTarget: MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET
 
 SampleIdx:
   type: "optional_idx"
@@ -1799,7 +1820,7 @@ InsertValues:
   rules:
     - InsertValues
     - SelectInsertValues
-    - DefaultValues
+    - DefaultValues: "{.default_values = true}"
 
 SetOperationTail:
   type: "std::pair<std::unique_ptr<SetOperationNode>, std::unique_ptr<SelectStatement>>"
@@ -1851,11 +1872,11 @@ CursorOption:
   type: "CursorOption"
   rules:
     - CursorOption
-    - CursorBinary
-    - CursorInsensitive
-    - CursorAsensitive
-    - CursorNoScroll
-    - CursorScroll
+    - CursorBinary: CursorOption::Binary
+    - CursorInsensitive: CursorOption::Insensitive
+    - CursorAsensitive: CursorOption::Asensitive
+    - CursorNoScroll: CursorOption::NoScroll
+    - CursorScroll: CursorOption::Scroll
 
 FetchArguments:
   type: "FetchArguments"
@@ -1868,10 +1889,10 @@ FetchTarget:
   type: "FetchTarget"
   rules:
     - FetchTarget
-    - FetchNext
-    - FetchPrior
-    - FetchFirst
-    - FetchLast
+    - FetchNext: "{}"
+    - FetchPrior: "{.direction = FetchDirection::Backward}"
+    - FetchFirst: "{.direction = FetchDirection::Absolute}"
+    - FetchLast: "{.direction = FetchDirection::Absolute, .count = -1}"
     - FetchAbsolute
     - FetchRelative
     - FetchForward
@@ -1882,14 +1903,16 @@ IdentifierType:
   type: "Identifier"
   rules:
     - CloseTarget
-    - CloseAll
-    - AnalyzeKeyword
+    - CloseAll: ""
+    - AnalyzeKeyword: "analyze"
+    - OptAnalyze
     - ColId
+    - ColIdDot
     - ColIdOrString
     - TriggerTarget
-    - AllTriggers
+    - AllTriggers: ""
     - DeallocateTarget
-    - DeallocateAll
+    - DeallocateAll: ""
     - UsingColumnName
     - ColLabelOrString
     - ColLabelIdentifier
@@ -1936,27 +1959,27 @@ MatchRecognizeClauseEntry:
     - MRSkip
     - MRPattern
     - MRSubset
-    - MRDefineAuto
+    - MRDefineAuto: "{.kind = MatchRecognizeClauseKind::DEFINE, .define_auto = true}"
     - MRDefine
 
 MatchRecognizeRows:
   type: "MatchRecognizeRows"
   rules:
     - RowsPerMatch
-    - OneRowPerMatch
+    - OneRowPerMatch: MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ONE
     - AllRowsPerMatch
     - AllRowsEmptyMatches
-    - ShowEmptyMatches
-    - OmitEmptyMatches
-    - WithUnmatchedRows
+    - ShowEmptyMatches: MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL
+    - OmitEmptyMatches: MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_OMIT_EMPTY
+    - WithUnmatchedRows: MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_UNMATCHED
 
 MatchRecognizeAfterMatchClause:
   type: "MatchRecognizeAfterMatchClause"
   rules:
     - AfterMatchSkip
     - AfterMatchSkipTarget
-    - SkipToNextRow
-    - SkipPastLastRow
+    - SkipToNextRow: "{.after_match = MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_NEXT_ROW}"
+    - SkipPastLastRow: "{.after_match = MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_LAST_ROW}"
     - SkipToFirstVar
     - SkipToLastVar
     - SkipToVar
@@ -1966,9 +1989,9 @@ MatchRecognizeQuantifier:
   rules:
     - RowPatternQuantifier
     - RowPatternQuantifierKind
-    - QuantifierStar
-    - QuantifierPlus
-    - QuantifierOptional
+    - QuantifierStar: "{.min_count = 0}"
+    - QuantifierPlus: "{.min_count = 1}"
+    - QuantifierOptional: "{.min_count = 0, .max_count = 1}"
     - QuantifierRange
     - QuantifierBounds
     - QuantifierMinMax
@@ -2010,10 +2033,6 @@ overrides:
   MacroParameters: "std::vector<ParameterClause>"
   PartitionOptions: "std::vector<SharedExpression>"
   SortedOptions: "std::vector<ParsedSortKey>"
-  DefaultPrivInSchema: "std::vector<QualifiedName>"
-  ConstraintsToSet: "std::vector<QualifiedName>"
-  AllConstraints: "std::vector<QualifiedName>"
-  NamedConstraints: "std::vector<QualifiedName>"
   MemberOptionList: "std::vector<MemberOptionClause>"
   ServerOptions: "std::vector<ServerOption>"
   OrderByExpression: "OrderByNode"

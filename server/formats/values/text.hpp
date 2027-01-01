@@ -20,14 +20,13 @@
 
 #pragma once
 
-#include <charconv>
-#include <cmath>
-#include <limits>
 #include <string_view>
 
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/text/form.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/text/timestamp.hpp"
+#include "iresearch/types/text/value_text.hpp"
 #include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/rows/writer.hpp"
@@ -47,34 +46,10 @@ struct ValueTextFraming {
   std::string_view wrap;
 };
 
-struct ValueTextState {
+struct ValueTextState : value_text::State {
   const UnifiedVectorFormat* data = nullptr;
   ValueTextFraming framing;
-  uint8_t width = 0;
-  uint8_t scale = 0;
-  NumberText::IntegerChoice choice{false, true};
-  int digits = 0;
 };
-
-inline bool PostgresFloatShortest(int8_t extra_float_digits) {
-  return extra_float_digits > 0;
-}
-
-template<typename T>
-inline int PostgresFloatDigits(int8_t extra_float_digits) {
-  return std::max<int>(0,
-                       std::numeric_limits<T>::digits10 + extra_float_digits);
-}
-
-template<typename T>
-inline char* WritePostgresFloatDigits(T value, int digits, char* out) {
-  if (std::isnan(value) || std::isinf(value)) {
-    return NumberText::WriteFloat<NumberText::Postgres>(value, out);
-  }
-  return std::to_chars(out, out + NumberText::SLACK, value,
-                       std::chars_format::general, digits)
-    .ptr;
-}
 
 enum class ValueTextSource : uint8_t {
   STRING,
@@ -84,10 +59,8 @@ enum class ValueTextSource : uint8_t {
 
 class ValueTextColumn {
  public:
-  template<typename FORM>
-  static std::string_view Alphabet(LogicalTypeId id);
   static bool HasText(LogicalTypeId id) {
-    return !Alphabet<TextForm::DuckDB>(id).empty();
+    return !value_text::Alphabet<TextForm::DuckDB>(id).empty();
   }
   static bool Supports(const LogicalType& type) {
     return !type.Base().IsNamed() && HasText(type.id());

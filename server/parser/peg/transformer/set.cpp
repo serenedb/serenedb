@@ -22,6 +22,7 @@
 #include "iresearch/utils/icu/datetime/timezone.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/default.hpp"
@@ -144,14 +145,6 @@ PEGTransformerFactory::TransformSetSessionCharacteristics(
   return std::make_unique<SetTransactionStatement>(modes, SetScope::SESSION);
 }
 
-// SetAssignment <- VariableAssign VariableList
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformSetAssignment(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> variable_list) {
-  return variable_list;
-}
-
 Identifier PEGTransformerFactory::TransformSettingPath(
   PEGTransformer& transformer, const Identifier& setting_name,
   const std::optional<std::vector<Identifier>>& dot_identifier) {
@@ -183,11 +176,6 @@ PEGTransformerFactory::TransformSetConstraintsStatement(
   statement->names = names;
   statement->deferred = time == ConstraintCheckMode::DEFERRED;
   return statement;
-}
-
-std::vector<QualifiedName> PEGTransformerFactory::TransformAllConstraints(
-  PEGTransformer& transformer) {
-  return {};
 }
 
 // SetStatement <- 'SET' SetAssignmentOrTimeZone
@@ -339,45 +327,12 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformSetValueOff(
   return ConstantExpression::String("off");
 }
 
-// VariableList <- List(SetValue)
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformVariableList(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> set_value) {
-  return set_value;
-}
-
-// VariableScope <- 'VARIABLE'
-SetScope PEGTransformerFactory::TransformVariableScope(
-  PEGTransformer& transformer) {
-  return SetScope::VARIABLE;
-}
-
-// LocalScope <- 'LOCAL'
-SetScope PEGTransformerFactory::TransformLocalScope(
-  PEGTransformer& transformer) {
-  return SetScope::LOCAL;
-}
-
-// SessionScope <- 'SESSION'
-SetScope PEGTransformerFactory::TransformSessionScope(
-  PEGTransformer& transformer) {
-  return SetScope::SESSION;
-}
-
-// GlobalScope <- 'GLOBAL'
-SetScope PEGTransformerFactory::TransformGlobalScope(
-  PEGTransformer& transformer) {
-  return SetScope::GLOBAL;
-}
-
 static std::unique_ptr<ParsedExpression> TimeZoneFromInterval(
   const std::string& literal) {
   interval_t offset;
   if (!Interval::FromString(literal, offset)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-      ERR_MSG("invalid input syntax for type interval: \"", literal, "\""));
+    irs::ThrowSqlError(irs::pg::InvalidSyntax("interval", literal,
+                                              ERRCODE_INVALID_DATETIME_FORMAT));
   }
   if (offset.months != 0 || offset.days != 0) {
     THROW_SQL_ERROR(

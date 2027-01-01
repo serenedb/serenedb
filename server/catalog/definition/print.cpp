@@ -27,10 +27,8 @@
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
-#include <array>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
-#include <ranges>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -84,7 +82,7 @@
 #include "server/planner/sort_order.hpp"
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -188,19 +186,6 @@ std::shared_ptr<const Tree> Current(const Printer& printer,
                 : nullptr;
 }
 
-ObjectType ObjectTypeOf(Kind kind) noexcept {
-  static constexpr auto kTypes = [] {
-    std::array<ObjectType, std::numeric_limits<uint8_t>::max() + 1> types;
-    types.fill(ObjectType::Table);
-    for (const auto type :
-         std::views::reverse(magic_enum::enum_values<ObjectType>())) {
-      types[std::to_underlying(duckdb::KindOf(type))] = type;
-    }
-    return types;
-  }();
-  return kTypes[std::to_underlying(kind)];
-}
-
 ObjectType ObjectTypeOf(const Object& object) noexcept {
   if (const auto* type = object.If<TypeDefinition>()) {
     return type->domain ? ObjectType::Domain : ObjectType::Type;
@@ -218,7 +203,7 @@ ObjectType ObjectTypeOf(const Object& object) noexcept {
         return ObjectType::TableMacro;
     }
   }
-  return ObjectTypeOf(object.header.kind);
+  return duckdb::ObjectTypeOf(object.header.kind);
 }
 
 std::vector<duckdb::LogicalType> ArgumentsOf(const Printer& printer,
@@ -519,7 +504,7 @@ std::string TypeText(const Printer& printer, const Object& object) {
     domain.default_value = duckdb::ConstantExpression::Null();
   }
   if (type.domain->not_null) {
-    domain.constraints.emplace_back();
+    domain.constraints.emplace_back().name = type.domain->not_null_name;
   }
   for (const auto& check : type.domain->checks) {
     if (check.validated) {
@@ -920,7 +905,7 @@ std::string GrantTexts(const CatalogView& view, const Object& object,
                        Kind objects, Info info) {
   const auto known = RightsOf(objects).privileges;
   std::string text;
-  info.type = ObjectTypeOf(objects);
+  info.type = duckdb::ObjectTypeOf(objects);
   const auto add = [&](const Grant& grant, AclMode rights, bool option) {
     if (rights == AclMode::NoRights) {
       return;
@@ -1186,7 +1171,7 @@ duckdb::CreateIndexInfo Printer::Index(const Object& object) const {
   info.options = index.options;
   if (relation.header.kind == Kind::View) {
     info.options.emplace(
-      kReindexIntervalSetting,
+      duckdb::ReindexIntervalSetting::Name,
       duckdb::Value::UINTEGER(RefreshInterval(_view, object.header.oid)));
   }
   info.tablespace = TablespaceOf(_view, index.tablespace);

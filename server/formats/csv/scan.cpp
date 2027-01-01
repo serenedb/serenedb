@@ -880,12 +880,6 @@ CsvScan::CsvScan(CsvScanGlobal& global_p)
   pushed_filters.Initialize(global.context, global.source.filters.get());
 }
 
-CsvScan::~CsvScan() {
-  if (reserved) {
-    global.ranges->FailIntake();
-  }
-}
-
 void CsvScan::Prepare() {
   prepared = true;
   scratch_chunk.Initialize(Allocator::Get(global.context),
@@ -961,7 +955,9 @@ void CsvScan::Start(idx_t range_p) {
   range = range_p;
   done = false;
   started = false;
-  reserved = global.ranges->Intake();
+  if (global.ranges->Intake()) {
+    reader.taken.Reserve(range);
+  }
   counting = false;
   chunk_open = false;
   chunk_rows = 0;
@@ -1332,12 +1328,12 @@ CsvRowError CsvScan::CastFailure(const CsvScanColumn& column, idx_t position,
     .position = position,
   };
   if (global.copy) {
-    error.message = absl::StrCat("invalid input syntax for type ",
-                                 irs::pg::TypeName(global.context, column.type),
-                                 ": \"", value, "\"");
-    error.errcode = column.type.IsTemporal()
-                      ? ERRCODE_INVALID_DATETIME_FORMAT
-                      : ERRCODE_INVALID_TEXT_REPRESENTATION;
+    auto invalid = irs::pg::InvalidSyntax(
+      irs::pg::TypeName(global.context, column.type), value,
+      column.type.IsTemporal() ? ERRCODE_INVALID_DATETIME_FORMAT
+                               : ERRCODE_INVALID_TEXT_REPRESENTATION);
+    error.message = std::move(invalid.errmsg);
+    error.errcode = invalid.errcode;
     error.value = CopyPrintout(value);
     error.has_value = true;
   } else if (!global.ignore_errors) {
@@ -2721,12 +2717,11 @@ bool CsvScan::ScanRange(DataChunk& output, idx_t max_rows,
   D_ASSERT(!done);
   if (!started) {
     started = true;
-    if (!reserved) {
+    if (!global.ranges->Intake()) {
       reader.Start(range, !global.count_only, !source.sniffing,
                    !global.columns.empty() &&
                      options.utf8_validation == Utf8Validation::STRICT_UTF8);
     } else {
-      reserved = false;
       if (!reader.ReadIntake(
             range, !global.count_only, !source.sniffing,
             !global.columns.empty() &&

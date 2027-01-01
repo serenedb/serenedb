@@ -1,0 +1,42 @@
+query
+SELECT strptime('2262-04-11 23:47:16.854775806', '%Y-%m-%d %H:%M:%S.%n')::TEXT AS last,
+       try_strptime('2262-04-11 23:47:16.854775807', '%Y-%m-%d %H:%M:%S.%n')::TEXT AS beyond,
+       strptime('infinity', '%Y-%m-%d %H:%M:%S.%n')::TEXT AS never;
+----
+last	beyond	never
+2262-04-11 23:47:16.854775806	NULL	infinity
+
+
+statement error
+SELECT strptime('2262-04-11 23:47:16.854775807', '%Y-%m-%d %H:%M:%S.%n');
+----
+db error: ERROR: Overflow exception in date/time -> timestamp_ns conversion
+
+
+query
+SELECT strptime('1677-09-21 00:12:43.145224194', '%Y-%m-%d %H:%M:%S.%n')::TEXT AS first,
+       try_strptime('1677-09-21 00:12:43.145224193', '%Y-%m-%d %H:%M:%S.%n')::TEXT AS before,
+       try_strptime('1677-09-20 23:59:59.999999999', '%Y-%m-%d %H:%M:%S.%n')::TEXT AS day_before;
+----
+first	before	day_before
+1677-09-21 00:12:43.145224194	NULL	NULL
+
+
+query
+SELECT epoch_ns(strptime('2262-04-12 00:47:16.854775806+01', '%Y-%m-%d %H:%M:%S.%n%z')) AS last,
+       epoch_ns(try_strptime('2262-04-12 00:47:16.854775807+01', '%Y-%m-%d %H:%M:%S.%n%z')) AS beyond;
+----
+last	beyond
+9223372036854775806	NULL
+
+
+statement error
+SELECT strptime('2262-04-12 00:47:16.854775807+01', '%Y-%m-%d %H:%M:%S.%n%z');
+----
+db error: ERROR: Date out of nanosecond range: 2262-4-12
+
+
+statement error
+SELECT strptime('2262-02-29 00:00:00.000000000', '%Y-%m-%d %H:%M:%S.%n');
+----
+db error: ERROR: Date out of range: 2262-2-29

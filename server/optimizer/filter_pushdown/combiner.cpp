@@ -15,6 +15,8 @@
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 
+#include <algorithm>
+#include <limits>
 #include <span>
 
 #include "iresearch/types/expression_type.hpp"
@@ -51,7 +53,7 @@
 #include "server/planner/filter/table_filter.hpp"
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/get.hpp"
-#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -452,20 +454,6 @@ bool FilterCombiner::IsDenseRange(std::vector<Value>& in_list) {
   return true;
 }
 
-static bool SupportedFilterComparison(ExpressionType expression_type) {
-  switch (expression_type) {
-    case ExpressionType::COMPARE_EQUAL:
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case ExpressionType::COMPARE_NOTEQUAL:
-      return true;
-    default:
-      return false;
-  }
-}
-
 static bool TypeSupportsConstantFilter(const LogicalType& type) {
   if (TypeIsNumeric(type.InternalType())) {
     return true;
@@ -490,7 +478,7 @@ FilterPushdownResult FilterCombiner::TryPushdownConstantFilter(
     // not supported
     return FilterPushdownResult::NO_PUSHDOWN;
   }
-  if (!SupportedFilterComparison(constant_info.comparison_type)) {
+  if (!IsPlainComparison(constant_info.comparison_type)) {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
   //! Here we check if these filters are column references
@@ -1037,14 +1025,8 @@ static int64_t GetTemporalCastMargin(LogicalTypeId source,
 }
 
 static int64_t GetClockChange(ClientContext& context, int64_t instant) {
-  std::shared_ptr<const ZoneLUT> lut;
-  Value time_zone;
-  if (sdb::ConnectionContext::Get(context).TryGetCurrentSetting("TimeZone",
-                                                                time_zone) &&
-      !time_zone.IsNull()) {
-    auto name = time_zone.ToString();
-    lut = ZoneLUT::Get(name);
-  }
+  auto zone = Settings::Get<TimeZoneSetting>(context);
+  const auto lut = ZoneLUT::Get(zone);
   int64_t lowest = NumericLimits<int64_t>::Maximum();
   int64_t highest = NumericLimits<int64_t>::Minimum();
   for (const auto days : {-2, 0, 2}) {
@@ -1062,31 +1044,6 @@ static int64_t GetClockChange(ClientContext& context, int64_t instant) {
   return highest - lowest;
 }
 
-//! Create a temporal Value from a raw int64 (or int32 for DATE) value.
-static Value MakeTemporalValue(LogicalTypeId type_id, int64_t result) {
-  switch (type_id) {
-    case LogicalTypeId::TIMESTAMP:
-      return Value::TIMESTAMP(timestamp_t(result));
-    case LogicalTypeId::TIMESTAMP_TZ:
-      return Value::TIMESTAMPTZ(timestamp_tz_t(result));
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return Value::TIMESTAMPTZNS(timestamp_tz_ns_t(result));
-    case LogicalTypeId::TIMESTAMP_MS:
-      return Value::TIMESTAMPMS(timestamp_ms_t(result));
-    case LogicalTypeId::TIMESTAMP_SEC:
-      return Value::TIMESTAMPSEC(timestamp_sec_t(result));
-    case LogicalTypeId::TIMESTAMP_NS:
-      return Value::TIMESTAMPNS(timestamp_ns_t(result));
-    case LogicalTypeId::DATE:
-      return Value::DATE(date_t(static_cast<int32_t>(std::max<int64_t>(
-        std::min<int64_t>(result, std::numeric_limits<int32_t>::max()),
-        std::numeric_limits<int32_t>::min()))));
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("MakeTemporalValue: unsupported type"));
-  }
-}
-
 //! Adjust a temporal Value by margin (positive = widen upper bound, negative =
 //! widen lower bound). The margin is in native units of the value's type.
 //! Returns false on overflow (filter not useful).
@@ -1094,37 +1051,18 @@ static bool AdjustTemporalValue(Value& val, int64_t margin) {
   if (margin == 0) {
     return true;
   }
-  int64_t raw;
-  switch (val.type().id()) {
-    case LogicalTypeId::TIMESTAMP:
-      raw = val.GetValueUnsafe<timestamp_t>().value;
-      break;
-    case LogicalTypeId::TIMESTAMP_TZ:
-      raw = val.GetValueUnsafe<timestamp_tz_t>().value;
-      break;
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      raw = val.GetValueUnsafe<timestamp_tz_ns_t>().value;
-      break;
-    case LogicalTypeId::TIMESTAMP_MS:
-      raw = val.GetValueUnsafe<timestamp_ms_t>().value;
-      break;
-    case LogicalTypeId::TIMESTAMP_SEC:
-      raw = val.GetValueUnsafe<timestamp_sec_t>().value;
-      break;
-    case LogicalTypeId::TIMESTAMP_NS:
-      raw = val.GetValueUnsafe<timestamp_ns_t>().value;
-      break;
-    case LogicalTypeId::DATE:
-      raw = val.GetValueUnsafe<date_t>().days;
-      break;
-    default:
-      return false;
-  }
+  const bool is_date = val.type().id() == LogicalTypeId::DATE;
+  const int64_t raw =
+    is_date ? val.GetValueUnsafe<int32_t>() : val.GetValueUnsafe<int64_t>();
   int64_t result;
   if (!TryAddOperator::Operation(raw, margin, result)) {
     return false;
   }
-  val = MakeTemporalValue(val.type().id(), result);
+  if (is_date) {
+    result = std::clamp<int64_t>(result, std::numeric_limits<int32_t>::min(),
+                                 std::numeric_limits<int32_t>::max());
+  }
+  val = Value::Numeric(val.type(), result);
   return true;
 }
 
@@ -1135,7 +1073,7 @@ FilterPushdownResult FilterCombiner::TryPushdownTemporalCastFilter(
     return FilterPushdownResult::NO_PUSHDOWN;
   }
   auto& comp = downCast<BoundFunctionExpression>(expr);
-  if (!SupportedFilterComparison(comp.GetExpressionType())) {
+  if (!IsPlainComparison(comp.GetExpressionType())) {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
   if (comp.GetExpressionType() == ExpressionType::COMPARE_NOTEQUAL) {
@@ -1307,7 +1245,7 @@ void FilterCombiner::GenerateTableScanFilters(
 
 FilterResult FilterCombiner::AddBoundComparisonFilter(Expression& expr) {
   auto& comparison = downCast<BoundFunctionExpression>(expr);
-  if (!SupportedFilterComparison(comparison.GetExpressionType())) {
+  if (!IsPlainComparison(comparison.GetExpressionType())) {
     // only support [>, >=, <, <=, ==, !=] expressions
     return FilterResult::UNSUPPORTED;
   }

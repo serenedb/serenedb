@@ -11,8 +11,11 @@
 
 #pragma once
 
-#include "iresearch/types/decimal.hpp"
+#include <functional>
+#include <span>
+
 #include "iresearch/types/limits.hpp"
+#include "iresearch/utils/bits/min_max.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/formats/parquet/column_writer.hpp"
 #include "server/formats/parquet/geometry.hpp"
@@ -26,12 +29,10 @@ class ColumnWriterStatistics {
   virtual ~ColumnWriterStatistics() = default;
 
   virtual bool HasStats() { return false; }
-  virtual std::string GetMin() { return GetMinValue(); }
-  virtual std::string GetMax() { return GetMaxValue(); }
   virtual std::string GetMinValue() { return {}; }
   virtual std::string GetMaxValue() { return {}; }
+  virtual bool HasDeprecatedMinMax() { return true; }
   virtual bool CanHaveNaN() { return false; }
-  virtual bool HasNaN() { return false; }
   virtual idx_t GetNaNCount() { return 0; }
   virtual bool MinIsExact() { return true; }
   virtual bool MaxIsExact() { return true; }
@@ -42,7 +43,7 @@ class ColumnWriterStatistics {
                              duckdb_parquet::GeospatialStatistics& stats);
 };
 
-template<typename T>
+template<typename T, auto ENCODE = std::identity{}>
 class MinMaxStatistics : public ColumnWriterStatistics {
  public:
   explicit MinMaxStatistics(const T& highest = NumericLimits<T>::Maximum(),
@@ -53,13 +54,9 @@ class MinMaxStatistics : public ColumnWriterStatistics {
   T max;
 
  public:
-  void Update(const T& value) {
-    if (value < min) {
-      min = value;
-    }
-    if (max < value) {
-      max = value;
-    }
+  void Update(std::span<const T> values) {
+    irs::ExtendMinMax(min, max, values.size(),
+                      [&](size_t i) -> const T& { return values[i]; });
   }
 
   bool HasStats() override { return !(max < min); }
@@ -73,25 +70,15 @@ class MinMaxStatistics : public ColumnWriterStatistics {
 
  private:
   static std::string Encode(const T& value) {
-    if constexpr (std::is_same_v<T, hugeint_t>) {
-      data_t bytes[sizeof(T)];
-      Decimal::EncodeBigEndian(value, sizeof(T), bytes);
-      return std::string(const_char_ptr_cast(bytes), sizeof(T));
-    } else {
-      return std::string(const_char_ptr_cast(&value), sizeof(T));
-    }
+    const auto encoded = ENCODE(value);
+    return std::string(const_char_ptr_cast(&encoded), sizeof(encoded));
   }
 };
 
 template<typename SRC, typename T>
 class NumericStatisticsState : public MinMaxStatistics<T> {
  public:
-  std::string GetMin() override {
-    return NumericLimits<SRC>::IsSigned() ? this->GetMinValue() : std::string();
-  }
-  std::string GetMax() override {
-    return NumericLimits<SRC>::IsSigned() ? this->GetMaxValue() : std::string();
-  }
+  bool HasDeprecatedMinMax() override { return NumericLimits<SRC>::IsSigned(); }
 };
 
 template<typename SRC, typename T>
@@ -101,7 +88,6 @@ class FloatingPointStatisticsState : public NumericStatisticsState<SRC, T> {
 
  public:
   bool CanHaveNaN() override { return true; }
-  bool HasNaN() override { return nan_count != 0; }
   idx_t GetNaNCount() override { return nan_count; }
 };
 

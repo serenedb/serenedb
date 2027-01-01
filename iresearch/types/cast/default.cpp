@@ -61,6 +61,7 @@ BoundCastInfo BoundCastInfo::Copy() const {
                               init_local_state);
   result.statistics = statistics;
   result.parallel_unsafe = parallel_unsafe;
+  result.SetTextForm(text_form, extra_float_digits);
   return result;
 }
 
@@ -262,9 +263,8 @@ BoundCastInfo DefaultCasts::GetDefaultCastFunction(BindCastInput& input,
     case LogicalTypeId::MAP:
       return MapCastSwitch(input, source, target);
     case LogicalTypeId::STRUCT:
-      return StructCastSwitch(input, source, target);
     case LogicalTypeId::TUPLE:
-      return TupleCastSwitch(input, source, target);
+      return StructCastSwitch(input, source, target);
     case LogicalTypeId::LIST:
       return ListCastSwitch(input, source, target);
     case LogicalTypeId::UNION:

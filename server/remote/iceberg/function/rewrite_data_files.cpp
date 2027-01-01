@@ -36,8 +36,10 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/oid.hpp"
+#include "server/formats/copy/written_file.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/operator/get.hpp"
+#include "server/planner/operator/iceberg_files.hpp"
 #include "server/remote/iceberg/catalog/change.hpp"
 #include "server/remote/iceberg/catalog/layout.hpp"
 #include "server/remote/iceberg/catalog/names.hpp"
@@ -223,7 +225,7 @@ class RewriteSink final : public RemoteSink {
   RewriteSink(ClientContext& context, const Rewrite& rewrite)
     : _context{context}, _rewrite{rewrite} {}
 
-  void Written(DataChunk& written) final {
+  void Written(std::span<const std::unique_ptr<CopyToFileInfo>> written) final {
     const auto& table = *_rewrite.table;
     sdb::remote::AddWrittenFiles(_context,
                                  *sdb::remote::TableOf(table).metadata,
@@ -361,7 +363,7 @@ std::unique_ptr<LogicalOperator> Bind(ClientContext& context,
     rewrite.selected = Select(*manifests, metadata.default_spec_id, options);
   }
   if (rewrite.selected.files.empty()) {
-    return sdb::remote::PlanIcebergFiles(
+    return std::make_unique<LogicalIcebergFiles>(
       index, std::make_shared<RewriteJob>(std::move(rewrite)));
   }
   auto rows = ScanFiles(context, binder, table, rewrite.selected.files);

@@ -34,6 +34,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/rights/rights.hpp"
 #include "server/catalog/search_path.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/info/alter_role.hpp"
@@ -257,10 +258,8 @@ RoleAttributes PEGTransformerFactory::TransformValidUntilOption(
   timestamp_t until;
   if (Timestamp::TryConvertTimestamp(text.data(), text.size(), until, true) !=
       TimestampCastResult::SUCCESS) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-      ERR_MSG("invalid input syntax for type timestamp with time zone: \"",
-              text, "\""));
+    irs::ThrowSqlError(irs::pg::InvalidSyntax("timestamp with time zone", text,
+                                              ERRCODE_INVALID_DATETIME_FORMAT));
   }
   return {.valid_until = timestamp_tz_t{until.value}};
 }
@@ -268,11 +267,6 @@ RoleAttributes PEGTransformerFactory::TransformValidUntilOption(
 RoleAttributes PEGTransformerFactory::TransformSysIdOption(
   PEGTransformer& transformer, std::unique_ptr<ParsedExpression> number) {
   return {};
-}
-
-RoleAttributes PEGTransformerFactory::TransformPasswordNullOption(
-  PEGTransformer& transformer) {
-  return {.password = std::string{}, .null_password = true};
 }
 
 RoleAttributes PEGTransformerFactory::TransformPasswordOption(
@@ -345,10 +339,6 @@ PEGTransformerFactory::TransformAlterDatabaseSettingsStmt(
   return info;
 }
 
-RoleSpec PEGTransformerFactory::TransformAllRoles(PEGTransformer& transformer) {
-  return {};
-}
-
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterRoleAttributes(
   PEGTransformer& transformer, std::string_view kind, const RoleSpec& role,
   const bool& with, const std::vector<RoleAttributes>& options) {
@@ -404,11 +394,6 @@ SettingsClause PEGTransformerFactory::TransformSetClause(
   return {.change = std::move(change)};
 }
 
-SettingsClause PEGTransformerFactory::TransformResetAllClause(
-  PEGTransformer& transformer) {
-  return {.reset_all = true};
-}
-
 SettingsClause PEGTransformerFactory::TransformResetClause(
   PEGTransformer& transformer, const Identifier& name) {
   return {.change = {.name = std::string{name}}};
@@ -461,11 +446,6 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDefaultPrivRevoke(
   info->grant.grant_option = grant_option;
   info->grant.cascade = cascade.value_or(false);
   return info;
-}
-
-ObjectType PEGTransformerFactory::TransformDefaultPrivObjType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformGrantStatement(
@@ -549,11 +529,6 @@ GrantTargetClause PEGTransformerFactory::TransformGrantAllInSchema(
   return target;
 }
 
-ObjectType PEGTransformerFactory::TransformGrantObjTypePlural(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
 GrantTargetClause PEGTransformerFactory::TransformGrantRoutines(
   PEGTransformer& transformer, const ObjectType& type,
   const std::vector<ObjectName>& routines) {
@@ -564,11 +539,6 @@ GrantTargetClause PEGTransformerFactory::TransformGrantPlaces(
   PEGTransformer& transformer, const ObjectType& type,
   const std::vector<QualifiedName>& names) {
   return TransformGrantNamed(transformer, type, names);
-}
-
-ObjectType PEGTransformerFactory::TransformGrantPlaceType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
 }
 
 GrantTargetClause PEGTransformerFactory::TransformGrantNamed(
@@ -582,11 +552,6 @@ GrantTargetClause PEGTransformerFactory::TransformGrantNamed(
   return target;
 }
 
-ObjectType PEGTransformerFactory::TransformGrantNamedType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
 MemberOptionClause PEGTransformerFactory::TransformMemberOption(
   PEGTransformer& transformer, std::string name,
   const std::optional<bool>& value, const bool& option_keyword) {
@@ -596,11 +561,6 @@ MemberOptionClause PEGTransformerFactory::TransformMemberOption(
 bool PEGTransformerFactory::TransformOptionBool(PEGTransformer& transformer,
                                                 ParseResult& parse_result) {
   return KeywordsOf(parse_result) == "TRUE";
-}
-
-RoleSpec PEGTransformerFactory::TransformPublicGrantee(
-  PEGTransformer& transformer) {
-  return RoleSpec{Identifier{"public"}};
 }
 
 std::vector<PrivilegeClause> PEGTransformerFactory::TransformAllPrivileges(

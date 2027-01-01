@@ -383,6 +383,67 @@ inline bool IsBinaryWireFormat(CopyFormat format) {
          format == CopyFormat::Avro;
 }
 
+struct Target {
+  std::string_view name;
+  bool portal = false;
+};
+
+Target ReadTarget(std::string_view payload, std::string_view message) {
+  irs::pg::WireReader reader{payload};
+  const auto kind = reader.Read<char>();
+  const auto name = reader.Text();
+  if (!reader.Ok() || !reader.Rest().empty()) {
+    irs::pg::ThrowMalformed(message);
+  }
+  if (kind != 'S' && kind != 'P') {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("invalid ", message, " target"));
+  }
+  return {.name = name, .portal = kind == 'P'};
+}
+
+[[noreturn]] void ThrowAuthFailed(hba::Method method, std::string_view user) {
+  const auto what = [&] -> std::string_view {
+    switch (method) {
+      case hba::Method::Trust:
+        return "\"trust\" authentication";
+      case hba::Method::Ident:
+        return "Ident authentication";
+      case hba::Method::Peer:
+        return "Peer authentication";
+      case hba::Method::Password:
+      case hba::Method::Md5:
+      case hba::Method::Scram:
+        return "password authentication";
+      case hba::Method::Ldap:
+        return "LDAP authentication";
+      case hba::Method::Cert:
+        return "certificate authentication";
+      case hba::Method::Radius:
+        return "RADIUS authentication";
+      case hba::Method::Oauth:
+        return "OAuth bearer authentication";
+      case hba::Method::Jwt:
+        return "JWT authentication";
+      case hba::Method::ImplicitReject:
+      case hba::Method::Reject:
+      case hba::Method::Gss:
+      case hba::Method::Sspi:
+      case hba::Method::Pam:
+      case hba::Method::Bsd:
+        return "authentication";
+    }
+    SDB_UNREACHABLE();
+  }();
+  const bool password = method == hba::Method::Password ||
+                        method == hba::Method::Md5 ||
+                        method == hba::Method::Scram;
+  THROW_SQL_ERROR(
+    ERR_CODE(password ? ERRCODE_INVALID_PASSWORD
+                      : ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+    ERR_MSG(what, " failed for user \"", user, "\""));
+}
+
 // The GUCs reported to the client via ParameterStatus: once at startup
 // (SendStartupBurst) and again whenever a command changes one
 // (ReportChangedParameters), matching postgres's GUC_REPORT set.
@@ -431,29 +492,22 @@ std::string_view PgWireSession::UserName() const {
   return it->second;
 }
 
-bool PgWireSession::SetupConnection() {
+void PgWireSession::SetupConnection() {
   SDB_IF_FAILURE("setup_connection_throw") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
   if (lifecycle::IsStopping()) {
-    WriteFatalResponse(
-      this->_send,
-      SQL_ERROR_DATA(ERR_CODE(ERRCODE_CANNOT_CONNECT_NOW),
-                     ERR_MSG("the database system is shutting down")));
-    return false;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_CONNECT_NOW),
+                    ERR_MSG("the database system is shutting down"));
   }
   const auto user = UserName();
   auto login = sdb::pg::RequireLoginRole(user, DatabaseName());
   if (login.login.role == 0) {
-    WriteFatalResponse(this->_send, login.error);
-    return false;
+    irs::ThrowSqlError(std::move(login.error));
   }
   std::vector<StartupSetting> settings;
   if (const auto options = _params.find("options"); options != _params.end()) {
-    if (auto error = ParseStartupOptions(options->second, settings)) {
-      WriteFatalResponse(this->_send, *error);
-      return false;
-    }
+    settings = ParseStartupOptions(options->second);
   }
   for (const auto& [name, value] : _params) {
     if (name != "user" && name != "database" && name != "replication" &&
@@ -542,17 +596,12 @@ bool PgWireSession::SetupConnection() {
     });
   }
   _connection_ctx->ReportIdle();
-  return true;
 }
 
 void PgWireSession::SendStartupBurst() {
   static constexpr std::array<char, 9> kAuthOk{
     PQ_MSG_AUTHENTICATION_REQUEST, 0, 0, 0, 8, 0, 0, 0, 0};
-  {
-    message::Writer writer{this->_send};
-    writer.Write({kAuthOk.data(), kAuthOk.size()});
-    writer.Commit(false);
-  }
+  message::Append(this->_send, {kAuthOk.data(), kAuthOk.size()});
 
   for (const auto name : kReportParams) {
     if (const auto value = _connection_ctx->Get(name)) {
@@ -634,7 +683,7 @@ std::shared_ptr<WireSinkContext> PgWireSession::MakeWireContext(
   }
   _wire_ctx->formats.assign(formats.begin(), formats.end());
   _wire_ctx->duckdb_rendering =
-    duckdb::Settings::Get<"sdb_rendering", Rendering>(*_connection_ctx) ==
+    duckdb::Settings::Get<duckdb::SdbRenderingSetting>(*_connection_ctx) ==
     Rendering::Duckdb;
   return _wire_ctx;
 }
@@ -890,78 +939,25 @@ yaclib::Task<bool> PgWireSession::Authenticate() {
         ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
         ERR_MSG("connection requires a valid client certificate"));
     case LoginStatus::kFailed:
-      co_return AuthFailed(result.method);
-    case LoginStatus::kAnswered:
+      ThrowAuthFailed(result.method, UserName());
+    case LoginStatus::kClosed:
       co_return false;
   }
   SDB_UNREACHABLE();
-}
-
-bool PgWireSession::AuthFailed(hba::Method method) {
-  std::string_view what;
-  int code = ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION;
-  switch (method) {
-    case hba::Method::Trust:
-      what = "\"trust\" authentication failed for user \"";
-      break;
-    case hba::Method::Ident:
-      what = "Ident authentication failed for user \"";
-      break;
-    case hba::Method::Peer:
-      what = "Peer authentication failed for user \"";
-      break;
-    case hba::Method::Password:
-    case hba::Method::Md5:
-    case hba::Method::Scram:
-      what = "password authentication failed for user \"";
-      code = ERRCODE_INVALID_PASSWORD;
-      break;
-    case hba::Method::Ldap:
-      what = "LDAP authentication failed for user \"";
-      break;
-    case hba::Method::Cert:
-      what = "certificate authentication failed for user \"";
-      break;
-    case hba::Method::Radius:
-      what = "RADIUS authentication failed for user \"";
-      break;
-    case hba::Method::Oauth:
-      what = "OAuth bearer authentication failed for user \"";
-      break;
-    case hba::Method::Jwt:
-      what = "JWT authentication failed for user \"";
-      break;
-    case hba::Method::ImplicitReject:
-    case hba::Method::Reject:
-    case hba::Method::Gss:
-    case hba::Method::Sspi:
-    case hba::Method::Pam:
-    case hba::Method::Bsd:
-      what = "authentication failed for user \"";
-      break;
-  }
-  WriteFatalResponse(
-    this->_send,
-    SQL_ERROR_DATA(ERR_CODE(code), ERR_MSG(what, UserName(), "\"")));
-  return false;
 }
 
 yaclib::Task<bool> PgWireSession::ReadAuthMessage(uint32_t max_length,
                                                   std::string_view what,
                                                   std::string& out) {
   auto frame = co_await NextFrame(FrameKind::Typed, max_length);
-  if (frame.status != FrameStatus::Ok ||
-      frame.type != PQ_MSG_PASSWORD_MESSAGE) {
-    if (frame.status == FrameStatus::Ok) {
-      WriteFatalResponse(
-        this->_send,
-        SQL_ERROR_DATA(
-          ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-          ERR_MSG("expected ", what, " response, got message type ",
-                  static_cast<int>(static_cast<unsigned char>(frame.type)))));
-    }
-    _frames.Consume(frame);
+  if (frame.status != FrameStatus::Ok) {
     co_return false;
+  }
+  if (frame.type != PQ_MSG_PASSWORD_MESSAGE) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+      ERR_MSG("expected ", what, " response, got message type ",
+              static_cast<int>(static_cast<unsigned char>(frame.type))));
   }
   out.assign(frame.payload);
   _frames.Consume(frame);
@@ -970,17 +966,13 @@ yaclib::Task<bool> PgWireSession::ReadAuthMessage(uint32_t max_length,
 
 yaclib::Task<LoginStatus> PgWireSession::Password(std::string& password) {
   if (!this->_stream.IsTls() && !_allow_cleartext) {
-    WriteFatalResponse(
-      this->_send,
-      SQL_ERROR_DATA(
-        ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
-        ERR_MSG("cleartext password authentication requires TLS")));
-    co_return LoginStatus::kAnswered;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+                    ERR_MSG("cleartext password authentication requires TLS"));
   }
   WriteAuthRequest(this->_send, 3, "");
   co_await this->Flush();
   if (!co_await ReadAuthMessage(kMaxAuthToken, "password", password)) {
-    co_return LoginStatus::kAnswered;
+    co_return LoginStatus::kClosed;
   }
   while (!password.empty() && password.back() == '\0') {
     password.pop_back();
@@ -994,20 +986,17 @@ yaclib::Task<LoginStatus> PgWireSession::Password(std::string& password) {
 
 yaclib::Task<LoginStatus> PgWireSession::Prove(hba::Method method,
                                                bool doomed) {
-  const auto credential = CredentialOf(UserName());
   if (method == hba::Method::Password) {
     std::string password;
     if (const auto status = co_await Password(password);
         status != LoginStatus::kOk) {
       co_return status;
     }
-    const auto verify = [&](const Credential& stored) {
-      return VerifyCleartext(stored, UserName(), password);
-    };
-    const bool ok = credential ? verify(*credential)
-                               : verify({.scram = MockScram(UserName())});
-    co_return ok ? LoginStatus::kOk : LoginStatus::kFailed;
+    co_return PasswordMatches(method, UserName(), password)
+      ? LoginStatus::kOk
+      : LoginStatus::kFailed;
   }
+  const auto credential = CredentialOf(UserName());
   if (method == hba::Method::Md5 && credential && !credential->md5.empty()) {
     co_return co_await AuthenticateMd5(credential->md5);
   }
@@ -1024,7 +1013,7 @@ yaclib::Task<LoginStatus> PgWireSession::Token(std::string& token) {
   co_await this->Flush();
   std::string message;
   if (!co_await ReadAuthMessage(kMaxAuthToken, "SASL", message)) {
-    co_return LoginStatus::kAnswered;
+    co_return LoginStatus::kClosed;
   }
   const auto initial = ParseSaslInitialResponse(message);
   if (initial.mechanism.empty()) {
@@ -1045,7 +1034,7 @@ yaclib::Task<LoginStatus> PgWireSession::RefuseToken(
   co_await this->Flush();
   std::string message;
   if (!co_await ReadAuthMessage(kMaxSaslMessage, "SASL", message)) {
-    co_return LoginStatus::kAnswered;
+    co_return LoginStatus::kClosed;
   }
   if (message != "\x01") {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
@@ -1072,10 +1061,8 @@ yaclib::Task<LoginStatus> PgWireSession::AuthenticateMd5(
   std::string stored_md5) {
   uint8_t salt[4];
   if (!RandomBytes(salt)) {
-    WriteFatalResponse(this->_send,
-                       SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                                      ERR_MSG("could not generate md5 salt")));
-    co_return LoginStatus::kAnswered;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("could not generate md5 salt"));
   }
   WriteAuthRequest(
     this->_send, 5,
@@ -1083,7 +1070,7 @@ yaclib::Task<LoginStatus> PgWireSession::AuthenticateMd5(
   co_await this->Flush();
   std::string given;
   if (!co_await ReadAuthMessage(kMaxAuthToken, "password", given)) {
-    co_return LoginStatus::kAnswered;
+    co_return LoginStatus::kClosed;
   }
   while (!given.empty() && given.back() == '\0') {
     given.pop_back();
@@ -1103,14 +1090,12 @@ yaclib::Task<LoginStatus> PgWireSession::AuthenticateScram(
 
   std::string first;
   if (!co_await ReadAuthMessage(kMaxSaslMessage, "SASL", first)) {
-    co_return LoginStatus::kAnswered;
+    co_return LoginStatus::kClosed;
   }
   const auto initial = ParseSaslInitialResponse(first);
   if (initial.mechanism.empty()) {
-    WriteFatalResponse(
-      this->_send, SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                                  ERR_MSG("malformed SASL initial response")));
-    co_return LoginStatus::kAnswered;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("malformed SASL initial response"));
   }
   const auto server_first =
     scram.ClientFirst(initial.mechanism, initial.data, [&] {
@@ -1118,21 +1103,19 @@ yaclib::Task<LoginStatus> PgWireSession::AuthenticateScram(
         SSL_get_certificate(this->_stream.Tls()));
     });
   if (!server_first) {
-    WriteFatalResponse(this->_send, scram.Error());
-    co_return LoginStatus::kAnswered;
+    irs::ThrowSqlError(scram.Error());
   }
   WriteAuthRequest(this->_send, 11, *server_first);
   co_await this->Flush();
 
   std::string client_final;
   if (!co_await ReadAuthMessage(kMaxSaslMessage, "SASL", client_final)) {
-    co_return LoginStatus::kAnswered;
+    co_return LoginStatus::kClosed;
   }
   std::string server_final;
   switch (scram.ClientFinal(client_final, server_final)) {
     case irs::pg::ScramServer::Proof::Malformed:
-      WriteFatalResponse(this->_send, scram.Error());
-      co_return LoginStatus::kAnswered;
+      irs::ThrowSqlError(scram.Error());
     case irs::pg::ScramServer::Proof::Invalid:
       co_return LoginStatus::kFailed;
     case irs::pg::ScramServer::Proof::Valid:
@@ -1645,33 +1628,15 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
 }
 
 auto PgWireSession::ReadParse(std::string_view payload) -> ParseRequest {
-  const auto name_end = payload.find('\0');
-  const auto query_end = name_end == std::string_view::npos
-                           ? std::string_view::npos
-                           : payload.find('\0', name_end + 1);
-  if (query_end == std::string_view::npos ||
-      payload.size() - query_end - 1 < sizeof(uint16_t)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                    ERR_MSG("malformed Parse message"));
-  }
+  irs::pg::WireReader message{payload};
   ParseRequest request{
-    .name = payload.substr(0, name_end),
-    .query = payload.substr(name_end + 1, query_end - name_end - 1),
+    .name = message.Text(),
+    .query = message.Text(),
   };
+  request.param_oids =
+    message.ReadList<uint32_t, uint64_t>(message.Read<uint16_t>());
+  irs::pg::RequireRead(message, "Parse");
   _command_text = request.query;
-  payload.remove_prefix(query_end + 1);
-  const auto num_params = absl::big_endian::Load16(payload.data());
-  payload.remove_prefix(sizeof(uint16_t));
-  if (payload.size() < num_params * sizeof(int32_t)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                    ERR_MSG("malformed Parse message"));
-  }
-
-  request.param_oids.reserve(num_params);
-  for (uint16_t i = 0; i < num_params; ++i) {
-    request.param_oids.push_back(absl::big_endian::Load32(payload.data()));
-    payload.remove_prefix(sizeof(uint32_t));
-  }
 
   if (request.name.empty()) {
     // PG drops the prior unnamed statement before parsing, so a failed re-Parse
@@ -1765,18 +1730,14 @@ void PgWireSession::HandleParse(ParseRequest request) {
   WriteEmptyFrame(this->_send, PQ_MSG_PARSE_COMPLETE);
 }
 
-BindInfo PgWireSession::ParseBindVars(std::string_view cursor,
+BindInfo PgWireSession::ParseBindVars(irs::pg::WireReader& message,
                                       const Statement& stmt,
                                       std::string_view statement_name,
                                       std::string_view portal_name) {
   const auto* prepared = stmt.Plan().get();
-  const auto input_formats = ParseBindFormats(cursor);
-  if (cursor.size() < sizeof(uint16_t)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                    ERR_MSG("malformed Bind message"));
-  }
-  const auto params = absl::big_endian::Load16(cursor.data());
-  cursor.remove_prefix(sizeof(uint16_t));
+  const auto input_formats = ParseBindFormats(message);
+  const auto params = message.Read<uint16_t>();
+  irs::pg::RequireRead(message, "Bind");
   // PG rejects a Bind whose parameter count differs from the prepared
   // statement's at Bind time (before BindComplete), not later at Execute.
   if (const auto required =
@@ -1798,24 +1759,21 @@ BindInfo PgWireSession::ParseBindVars(std::string_view cursor,
   irs::pg::DeserializeContext dctx;
   irs::pg::FillDeserializeContext(*_connection_ctx, dctx);
   for (uint16_t i = 0; i < params; ++i) {
-    if (cursor.size() < sizeof(int32_t)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                      ERR_MSG("malformed Bind message"));
+    int32_t length = 0;
+    if (!message.Read(length)) [[unlikely]] {
+      irs::pg::ThrowMalformed("Bind");
     }
-    const auto length =
-      static_cast<int32_t>(absl::big_endian::Load32(cursor.data()));
-    cursor.remove_prefix(sizeof(int32_t));
     if (length == -1) {
       values.emplace_back();
       continue;
     }
-    if (length < 0 || cursor.size() < static_cast<size_t>(length)) {
+    const auto field = message.Take(static_cast<size_t>(length));
+    if (!message.Ok()) [[unlikely]] {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                       ERR_MSG("invalid parameter length: ", length));
     }
     const auto format = FormatFor(input_formats, i);
     auto type = ResolveExpectedType(*prepared, stmt.TypeHints(), i);
-    const auto field = cursor.substr(0, length);
     duckdb::Value out;
     bool decoded = false;
     std::exception_ptr error;
@@ -1855,9 +1813,8 @@ BindInfo PgWireSession::ParseBindVars(std::string_view cursor,
                                 i + 1, " = '...'"));
     }
     values.emplace_back(std::move(out));
-    cursor.remove_prefix(length);
   }
-  auto output_formats = ParseBindFormats(cursor);
+  auto output_formats = ParseBindFormats(message);
   if (const auto columns = prepared ? prepared->GetTypes().size() : 0;
       prepared && output_formats.size() > 1 &&
       output_formats.size() != columns) {
@@ -1932,18 +1889,10 @@ StatementPtr& PgWireSession::FindStatement(std::string_view name) {
 }
 
 void PgWireSession::HandleBind(std::string_view payload) {
-  const auto portal_end = payload.find('\0');
-  const auto statement_end = portal_end == std::string_view::npos
-                               ? std::string_view::npos
-                               : payload.find('\0', portal_end + 1);
-  if (statement_end == std::string_view::npos) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                    ERR_MSG("malformed Bind message"));
-  }
-  const std::string_view portal_name = payload.substr(0, portal_end);
-  const std::string_view statement_name =
-    payload.substr(portal_end + 1, statement_end - portal_end - 1);
-  payload.remove_prefix(statement_end + 1);
+  irs::pg::WireReader message{payload};
+  const auto portal_name = message.Text();
+  const auto statement_name = message.Text();
+  irs::pg::RequireRead(message, "Bind");
 
   auto& slot = FindStatement(statement_name);
   auto& statement = *slot;
@@ -1971,10 +1920,10 @@ void PgWireSession::HandleBind(std::string_view payload) {
       Session().OpenImplicitBlock();
       RevalidatePlan(statement);
       portal.bind_info =
-        ParseBindVars(payload, statement, statement_name, portal_name);
+        ParseBindVars(message, statement, statement_name, portal_name);
     } else if (statement.GetKind() == Statement::Kind::Cursor) {
       portal.bind_info =
-        ParseBindVars(payload, statement, statement_name, portal_name);
+        ParseBindVars(message, statement, statement_name, portal_name);
     }
     portal.plan = statement.Plan();
     portal.bound_after_abort = Session().Aborted();
@@ -2125,44 +2074,29 @@ std::unique_ptr<duckdb::PreparedStatement> PgWireSession::PrepareInternal(
 }
 
 void PgWireSession::HandleDescribe(std::string_view payload) {
-  const auto name_end =
-    payload.size() < 2 ? std::string_view::npos : payload.find('\0', 1);
-  if (name_end == std::string_view::npos || name_end + 1 != payload.size()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                    ERR_MSG("malformed Describe message"));
-  }
-  const char what = payload.front();
-  const std::string_view name = payload.substr(1, name_end - 1);
-  if (what == 'S') {
-    auto& statement = *FindStatement(name);
+  const auto target = ReadTarget(payload, "Describe");
+  if (!target.portal) {
+    auto& statement = *FindStatement(target.name);
     _command_statement = &statement;
     DescribeStatement(statement);
-  } else if (what == 'P') {
-    // Find (not FindOrThrow): the anon slot always exists but an unbound anon
-    // portal (no stmt) is "does not exist" too, so both misses share one throw.
-    Portal* portal = _proto.portals.Find(name);
-    if (!portal || !portal->stmt) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_CURSOR_NAME),
-                      ERR_MSG("portal \"", name, "\" does not exist"));
-    }
-    _command_statement = portal->stmt.get();
-    DescribePortal(*portal);
-  } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                    ERR_MSG("invalid Describe target"));
+    return;
   }
+  // Find (not FindOrThrow): the anon slot always exists but an unbound anon
+  // portal (no stmt) is "does not exist" too, so both misses share one throw.
+  Portal* portal = _proto.portals.Find(target.name);
+  if (!portal || !portal->stmt) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_CURSOR_NAME),
+                    ERR_MSG("portal \"", target.name, "\" does not exist"));
+  }
+  _command_statement = portal->stmt.get();
+  DescribePortal(*portal);
 }
 
 yaclib::Task<> PgWireSession::HandleExecute(std::string_view payload) {
-  const auto name_end = payload.find('\0');
-  if (name_end == std::string_view::npos ||
-      payload.size() < name_end + 1 + sizeof(int32_t)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                    ERR_MSG("malformed Execute message"));
-  }
-  const std::string_view portal_name = payload.substr(0, name_end);
-  const auto requested_rows = static_cast<int32_t>(
-    absl::big_endian::Load32(payload.data() + name_end + 1));
+  irs::pg::WireReader message{payload};
+  const auto portal_name = message.Text();
+  const auto requested_rows = message.Read<int32_t>();
+  irs::pg::RequireRead(message, "Execute");
   // Postgres treats max_rows <= 0 as "fetch all" -> the unpaged fast path.
   const uint64_t max_rows =
     requested_rows > 0 ? static_cast<uint64_t>(requested_rows) : 0;
@@ -2381,12 +2315,7 @@ yaclib::Task<> PgWireSession::SendKept(PortalExecution& exec) {
 }
 
 bool PgWireSession::StartsAnother(char type, std::string_view payload) {
-  const auto take = [&] {
-    const auto end = std::min(payload.find('\0'), payload.size());
-    const auto name = payload.substr(0, end);
-    payload.remove_prefix(std::min(end + 1, payload.size()));
-    return name;
-  };
+  irs::pg::WireReader message{payload};
   const auto is_planned = [](const Statement& statement) {
     return statement.GetKind() == Statement::Kind::Prepared &&
            !IsTransaction(statement.Unbound());
@@ -2403,19 +2332,19 @@ bool PgWireSession::StartsAnother(char type, std::string_view payload) {
   };
   switch (type) {
     case PQ_MSG_BIND:
-      take();
-      return names_planned(take());
+      message.Text();
+      return names_planned(message.Text());
     case PQ_MSG_DESCRIBE: {
-      const bool of_portal = payload.starts_with('P');
-      payload.remove_prefix(std::min<size_t>(1, payload.size()));
-      if (!of_portal) {
-        return names_planned(take());
+      const auto kind = message.Read<char>();
+      const auto name = message.Text();
+      if (kind != 'P') {
+        return names_planned(name);
       }
-      const auto* statement = unstarted(take());
+      const auto* statement = unstarted(name);
       return statement && is_planned(*statement);
     }
     case PQ_MSG_EXECUTE: {
-      const auto* statement = unstarted(take());
+      const auto* statement = unstarted(message.Text());
       return statement && statement->GetKind() != Statement::Kind::Empty &&
              statement->GetKind() != Statement::Kind::Cursor &&
              !EndsBlock(statement->Unbound());
@@ -2743,17 +2672,10 @@ yaclib::Task<> PgWireSession::HoldImplicitly() {
 }
 
 void PgWireSession::HandleClose(std::string_view payload) {
-  const auto name_end =
-    payload.size() < 2 ? std::string_view::npos : payload.find('\0', 1);
-  if (name_end == std::string_view::npos || name_end + 1 != payload.size()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                    ERR_MSG("malformed Close message"));
-  }
-  const char what = payload.front();
-  const std::string_view name = payload.substr(1, name_end - 1);
-  if (what == 'P') {
+  const auto [name, portal] = ReadTarget(payload, "Close");
+  if (portal) {
     _proto.portals.Drop(name);
-  } else if (what == 'S') {
+  } else {
     // Closing a prepared statement no longer cascades into bound portals: each
     // portal co-owns its plan via the StatementPtr, so it survives until its
     // own Close or the transaction boundary (PG DEALLOCATE semantics).
@@ -2761,9 +2683,6 @@ void PgWireSession::HandleClose(std::string_view payload) {
     if (!name.empty()) {
       _conn->context->RemovePreparedStatement(name);
     }
-  } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                    ERR_MSG("invalid Close target"));
   }
   WriteEmptyFrame(this->_send, PQ_MSG_CLOSE_COMPLETE);
 }
@@ -2814,42 +2733,26 @@ yaclib::Task<bool> PgWireSession::Negotiate() {
     // PG validates the `replication` value during startup: a value that is
     // neither a bool nor "database" is FATAL, not a silent normal connection.
     if (startup.replication_invalid) {
-      const auto it = _params.find("replication");
-      WriteFatalResponse(
-        this->_send,
-        SQL_ERROR_DATA(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("invalid value for parameter \"replication\": \"",
-                  it != _params.end() ? std::string_view{it->second}
-                                      : std::string_view{},
-                  "\""),
-          ERR_HINT(
-            "Valid values are: \"false\", 0, \"true\", 1, \"database\".")));
-      co_await this->Flush();
-      co_return false;
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("invalid value for parameter \"replication\": \"",
+                _params["replication"], "\""),
+        ERR_HINT("Valid values are: \"false\", 0, \"true\", 1, \"database\"."));
     }
 
     // SereneDB has no WAL/walsender, so refuse replication connections with a
     // clear error instead of mishandling the replication sub-protocol.
     if (startup.replication) {
-      WriteFatalResponse(
-        this->_send,
-        SQL_ERROR_DATA(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("replication connections are not supported by SereneDB")));
-      co_await this->Flush();
-      co_return false;
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("replication connections are not supported by SereneDB"));
     }
 
     const auto user = _params.find("user");
     if (user == _params.end() || user->second.empty()) {
-      WriteFatalResponse(
-        this->_send,
-        SQL_ERROR_DATA(
-          ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
-          ERR_MSG("no PostgreSQL user name specified in startup packet")));
-      co_await this->Flush();
-      co_return false;
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+        ERR_MSG("no PostgreSQL user name specified in startup packet"));
     }
     // PostgreSQL uses the user name as the database when none is given.
     if (auto& database = _params["database"]; database.empty()) {
@@ -2858,35 +2761,23 @@ yaclib::Task<bool> PgWireSession::Negotiate() {
 
     if (_max_conn != 0 && _active &&
         _active->load(std::memory_order_relaxed) > _max_conn) {
-      WriteFatalResponse(this->_send,
-                         SQL_ERROR_DATA(ERR_CODE(ERRCODE_TOO_MANY_CONNECTIONS),
-                                        ERR_MSG("too many connections")));
-      co_await this->Flush();
-      co_return false;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_TOO_MANY_CONNECTIONS),
+                      ERR_MSG("too many connections"));
     }
 
     if (_cancel && _cancel_key == 0) {
-      WriteFatalResponse(
-        this->_send,
-        SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                       ERR_MSG("could not generate random cancel key")));
-      co_await this->Flush();
-      co_return false;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("could not generate random cancel key"));
     }
 
     // Authenticate before establishing the connection / sending
     // AuthenticationOk (which SendStartupBurst does). TLS is already settled
     // (directly or through SSLRequest), so IsTls() is final.
-    if (!co_await Authenticate()) {
-      co_await this->Flush();
-      co_return false;
-    }
+    co_return co_await Authenticate();
   } catch (const std::exception& exception) {
     WriteFatalResponse(this->_send, irs::pg::ToSqlError(exception));
-    this->KickSend();
     co_return false;
   }
-  co_return true;
 }
 
 yaclib::Task<bool> PgWireSession::AcceptDirectTls() {
@@ -2929,12 +2820,8 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
     if (code == NEGOTIATE_SSL_CODE) {
       _frames.Consume(frame);
       if (ssl_done) {
-        WriteFatalResponse(
-          this->_send,
-          SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                         ERR_MSG("received duplicate SSLRequest")));
-        co_await this->Flush();
-        co_return StartupOutcome::Close;
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                        ERR_MSG("received duplicate SSLRequest"));
       }
       ssl_done = true;
       if (_tls && !this->_stream.IsTls()) {
@@ -2944,11 +2831,7 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
         if (this->_recv.Readable()) {
           co_return StartupOutcome::Close;
         }
-        {
-          message::Writer writer{this->_send};
-          writer.Write("S");
-          writer.Commit(false);
-        }
+        message::Append(this->_send, "S");
         co_await this->Flush();
         if (!co_await this->Handshake(_tls->Current().get())) {
           co_return StartupOutcome::Close;
@@ -2957,30 +2840,18 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
         gss_done = true;
         continue;
       }
-      {
-        message::Writer writer{this->_send};
-        writer.Write("N");
-        writer.Commit(false);
-      }
+      message::Append(this->_send, "N");
       co_await this->Flush();
       continue;
     }
     if (code == NEGOTIATE_GSS_CODE) {
       _frames.Consume(frame);
       if (gss_done) {
-        WriteFatalResponse(
-          this->_send,
-          SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                         ERR_MSG("received duplicate GSSENCRequest")));
-        co_await this->Flush();
-        co_return StartupOutcome::Close;
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                        ERR_MSG("received duplicate GSSENCRequest"));
       }
       gss_done = true;
-      {
-        message::Writer writer{this->_send};
-        writer.Write("N");
-        writer.Commit(false);
-      }
+      message::Append(this->_send, "N");
       co_await this->Flush();
       continue;
     }
@@ -2988,36 +2859,34 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
       // CancelRequest payload: code(4) + backend pid(4) + secret(4). Look the
       // (pid,secret) up in the shared registry and interrupt the target's
       // running query cross-thread. No reply -- just close (per protocol).
-      if (_cancel && frame.payload.size() >= 12) {
-        const uint32_t pid = absl::big_endian::Load32(frame.payload.data() + 4);
-        const uint32_t secret =
-          absl::big_endian::Load32(frame.payload.data() + 8);
-        _cancel->Cancel((uint64_t{pid} << 32) | secret);
+      irs::pg::WireReader request{frame.payload};
+      request.Take(irs::pg::kInt32);
+      const auto key = request.Read<uint64_t>();
+      if (_cancel && request.Ok()) {
+        _cancel->Cancel(key);
       }
       co_return StartupOutcome::Close;
     }
     startup = ParseStartup(frame.payload);
     _frames.Consume(frame);
     if (_require_tls && !this->_stream.IsTls()) {
-      WriteFatalResponse(this->_send,
-                         SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                                        ERR_MSG("SSL connection is required")));
-      co_await this->Flush();
-      co_return StartupOutcome::Close;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("SSL connection is required"));
     }
     constexpr auto kLatestMajor =
       static_cast<uint32_t>(PG_PROTOCOL_MAJOR(PG_PROTOCOL_LATEST));
     constexpr auto kLatestMinor =
       static_cast<uint32_t>(PG_PROTOCOL_MINOR(PG_PROTOCOL_LATEST));
     if (startup.major != kLatestMajor) {
-      WriteFatalResponse(
-        this->_send,
-        SQL_ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                       ERR_MSG("unsupported frontend protocol ", startup.major,
-                               ".", startup.minor, ": server supports ",
-                               kLatestMajor, ".", kLatestMinor)));
-      co_await this->Flush();
-      co_return StartupOutcome::Close;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("unsupported frontend protocol ", startup.major,
+                              ".", startup.minor, ": server supports ",
+                              kLatestMajor, ".", kLatestMinor));
+    }
+    if (!startup.terminated) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("invalid startup packet layout: expected "
+                              "terminator as last byte"));
     }
     // A newer minor version or unrecognized _pq_ options are negotiated down to
     // what we support rather than dropping the connection.
@@ -3033,13 +2902,12 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
 yaclib::Task<> PgWireSession::Serve() {
   bool terminated = false;
   try {
-    if (SetupConnection()) {
-      _cancel_token->Enter(*_connection_ctx);
-      SendStartupBurst();
-      this->ReadAhead();
-      this->KickSend();
-      terminated = co_await RunCommandLoop();
-    }
+    SetupConnection();
+    _cancel_token->Enter(*_connection_ctx);
+    SendStartupBurst();
+    this->ReadAhead();
+    this->KickSend();
+    terminated = co_await RunCommandLoop();
   } catch (const std::exception& exception) {
     WriteFatalResponse(this->_send, irs::pg::ToSqlError(exception));
   }
@@ -3056,7 +2924,7 @@ yaclib::Task<> PgWireSession::Serve() {
     _conn->context->Destroy();
     ConnectionContext::Get(*_conn->context).LeaveRegistry();
   }
-  co_await this->DrainSendOnTask();
+  co_await this->Flush();
   SDB_PARK_ONCE_ON_FAILURE("pause_session_end");
   co_return {};
 }
@@ -3073,11 +2941,8 @@ yaclib::Task<bool> PgWireSession::RunCommandLoop() {
       // LOG_SERVER_ONLY) and drops the connection with no wire reply; we
       // deliberately send a FATAL first so the client learns why it was
       // dropped, then close (no desync risk -- we never read the body).
-      WriteFatalResponse(
-        this->_send,
-        SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-                       ERR_MSG("incoming message exceeds maximum size")));
-      co_return false;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                      ERR_MSG("incoming message exceeds maximum size"));
     }
     if (frame.status != FrameStatus::Ok) {
       co_return this->Terminated();

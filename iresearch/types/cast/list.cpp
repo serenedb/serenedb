@@ -27,36 +27,33 @@
 
 namespace duckdb {
 
-std::unique_ptr<BoundCastData> ListBoundCastData::BindListToListCast(
-  BindCastInput& input, const LogicalType& source, const LogicalType& target) {
-  auto& source_child_type = ListType::GetChildType(source);
-  auto& result_child_type = ListType::GetChildType(target);
-  auto child_cast = input.GetCastFunction(source_child_type, result_child_type);
-  return std::make_unique<ListBoundCastData>(std::move(child_cast));
+std::unique_ptr<ChildCastData> ChildCastData::Bind(BindCastInput& input,
+                                                   const LogicalType& source,
+                                                   const LogicalType& target) {
+  return std::make_unique<ChildCastData>(input.GetCastFunction(
+    ListOrArrayChildType(source), ListOrArrayChildType(target)));
 }
 
-static std::unique_ptr<BoundCastData> BindListToArrayCast(
-  BindCastInput& input, const LogicalType& source, const LogicalType& target) {
-  auto& source_child_type = ListType::GetChildType(source);
-  auto& result_child_type = ArrayType::GetChildType(target);
-  auto child_cast = input.GetCastFunction(source_child_type, result_child_type);
-  return std::make_unique<ListBoundCastData>(std::move(child_cast));
+std::unique_ptr<ChildCastData> ChildCastData::BindText(
+  BindCastInput& input, const LogicalType& source) {
+  const auto& element = ListOrArrayChildType(source);
+  auto data = std::make_unique<ChildCastData>(
+    input.GetCastFunction(element, LogicalType::VARCHAR));
+  data->child_texts = {
+    NestedToVarcharCast::BindChildText(input, element, data->child_cast_info)};
+  NestedToVarcharCast::WrapChildCast(input, element, data->child_cast_info);
+  return data;
 }
 
-std::unique_ptr<FunctionLocalState> ListBoundCastData::InitListLocalState(
+std::unique_ptr<FunctionLocalState> ChildCastData::InitLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = downCast<ListBoundCastData>(*parameters.cast_data);
-  if (!cast_data.child_cast_info.HasInitLocalState()) {
-    return nullptr;
-  }
-  CastLocalStateParameters child_parameters(
-    parameters, cast_data.child_cast_info.GetCastData());
-  return cast_data.child_cast_info.InitLocalState(child_parameters);
+  return downCast<ChildCastData>(*parameters.cast_data)
+    .child_cast_info.InitChildState(parameters);
 }
 
 bool ListCast::ListToListCast(Vector& source, Vector& result, idx_t count,
                               CastParameters& parameters) {
-  auto& cast_data = downCast<ListBoundCastData>(*parameters.cast_data);
+  auto& cast_data = downCast<ChildCastData>(*parameters.cast_data);
 
   auto source_data = source.Values<list_entry_t>();
   auto& source_cc = ListVector::GetChildMutable(source);
@@ -145,89 +142,9 @@ bool ListCast::ListToListCast(Vector& source, Vector& result, idx_t count,
   return all_succeeded;
 }
 
-void ListCast::WriteText(const Vector& elements,
-                         const NestedChildText& child_text, Vector& result,
-                         idx_t count) {
-  auto string_length_func = child_text.length;
-  auto write_string_func = child_text.write;
-
-  auto values = elements.Values<VectorListType<string_t>>();
-
-  static constexpr idx_t SEP_LENGTH = 2;
-  static constexpr idx_t NULL_LENGTH = 4;
-  std::unique_ptr<bool[]> needs_quotes;
-  idx_t needs_quotes_length = DConstants::INVALID_INDEX;
-
-  auto result_data = FlatVector::Writer<string_t>(result, count);
-  for (idx_t i = 0; i < count; i++) {
-    auto list_entry = values[i];
-    if (!list_entry.IsValid()) {
-      result_data.WriteNull();
-      continue;
-    }
-    auto list = list_entry.GetValue();
-    // figure out how long the result needs to be
-    if (!needs_quotes || list.length > needs_quotes_length) {
-      needs_quotes = std::make_unique_for_overwrite<bool[]>(list.length);
-      needs_quotes_length = list.length;
-    }
-    idx_t list_length = 2;  // "[" and "]"
-    idx_t list_idx = 0;
-    for (auto child_value : list_entry.GetChildValues()) {
-      if (list_idx > 0) {
-        list_length += SEP_LENGTH;  // ", "
-      }
-      // string length, or "NULL"
-      if (child_value.IsValid()) {
-        list_length +=
-          string_length_func(child_value.GetValue(), needs_quotes[list_idx]);
-      } else {
-        list_length += NULL_LENGTH;
-      }
-      list_idx++;
-    }
-    auto& result_str = result_data.WriteEmptyString(list_length);
-    auto dataptr = result_str.GetDataWriteable();
-    idx_t offset = 0;
-    dataptr[offset++] = '[';
-    list_idx = 0;
-    for (auto child_value : list_entry.GetChildValues()) {
-      if (list_idx > 0) {
-        memcpy(dataptr + offset, ", ", SEP_LENGTH);
-        offset += SEP_LENGTH;
-      }
-      if (child_value.IsValid()) {
-        offset += write_string_func(dataptr + offset, child_value.GetValue(),
-                                    needs_quotes[list_idx]);
-      } else {
-        memcpy(dataptr + offset, "NULL", NULL_LENGTH);
-        offset += NULL_LENGTH;
-      }
-      list_idx++;
-    }
-    dataptr[offset] = ']';
-    result_str.Finalize();
-  }
-}
-
-static bool ListToVarcharCast(Vector& source, Vector& result, idx_t count,
-                              CastParameters& parameters) {
-  // first cast the child vector to varchar[]
-  Vector varchar_list(LogicalType::LIST(LogicalType::VARCHAR), count);
-  FlatVector::SetSize(varchar_list, count);
-  ListCast::ListToListCast(source, varchar_list, count, parameters);
-
-  // now construct the actual varchar vector
-  ListCast::WriteText(
-    varchar_list,
-    downCast<ListBoundCastData>(*parameters.cast_data).child_texts[0], result,
-    count);
-  return true;
-}
-
 static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-  auto& cast_data = downCast<ListBoundCastData>(*parameters.cast_data);
+  auto& cast_data = downCast<ChildCastData>(*parameters.cast_data);
   auto array_size = ArrayType::GetSize(result.GetType());
 
   // only handle constant and flat vectors here for now
@@ -255,8 +172,8 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
       // Fast path: offset is zero, we can just cast `array_size` elements of
       // the child vectors directly Since the list was constant, there can only
       // be one sequence of data in the child vector
-      return ArrayBoundCastData::CastElements(
-        cast_data.child_cast_info, source_cc, result, array_size, parameters);
+      return ChildCastData::CastElements(cast_data.child_cast_info, source_cc,
+                                         result, array_size, parameters);
     }
 
     // Else, we need to copy the range we want to cast to a new vector and cast
@@ -268,9 +185,9 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
     Vector payload_vector(source_cc.GetType(), array_size);
     VectorOperations::Copy(source_cc, payload_vector, ldata.offset + array_size,
                            ldata.offset, 0);
-    return ArrayBoundCastData::CastElements(cast_data.child_cast_info,
-                                            payload_vector, result, array_size,
-                                            parameters);
+    return ChildCastData::CastElements(cast_data.child_cast_info,
+                                       payload_vector, result, array_size,
+                                       parameters);
 
   } else {
     source.Flatten();
@@ -380,33 +297,20 @@ BoundCastInfo DefaultCasts::ListCastSwitch(BindCastInput& input,
                                            const LogicalType& target) {
   switch (target.id()) {
     case LogicalTypeId::LIST:
-      return BoundCastInfo(
-        ListCast::ListToListCast,
-        ListBoundCastData::BindListToListCast(input, source, target),
-        ListBoundCastData::InitListLocalState);
-    case LogicalTypeId::VARCHAR: {
-      auto data = ListBoundCastData::BindListToListCast(
-        input, source, LogicalType::LIST(LogicalType::VARCHAR));
-      auto& list_data = downCast<ListBoundCastData>(*data);
-      auto& child_type = ListType::GetChildType(source);
-      list_data.child_texts = {
-        VectorCastHelpers::BindChildText(input, child_type)};
-      NestedToVarcharCast::WrapChildCast(input, child_type,
-                                         list_data.child_cast_info);
-      return BoundCastInfo(ListToVarcharCast, std::move(data),
-                           ListBoundCastData::InitListLocalState);
-    }
+      return BoundCastInfo(ListCast::ListToListCast,
+                           ChildCastData::Bind(input, source, target),
+                           ChildCastData::InitLocalState);
+    case LogicalTypeId::VARCHAR:
+      return BoundCastInfo(ListCast::ToVarcharCast<ListCast::ListToListCast>,
+                           ChildCastData::BindText(input, source),
+                           ChildCastData::InitLocalState);
     case LogicalTypeId::ARRAY:
       return BoundCastInfo(ListToArrayCast,
-                           BindListToArrayCast(input, source, target),
-                           ListBoundCastData::InitListLocalState);
+                           ChildCastData::Bind(input, source, target),
+                           ChildCastData::InitLocalState);
     default:
       return DefaultCasts::TryVectorNullCast;
   }
 }
-
-/*
-
- */
 
 }  // namespace duckdb

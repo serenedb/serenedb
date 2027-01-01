@@ -27,7 +27,9 @@
 #include <absl/time/time.h>
 #include <simdjson.h>
 
+#include <cstdint>
 #include <optional>
+#include <string>
 #include <variant>
 
 #include "iresearch/utils/json/simdjson_sink.hpp"
@@ -69,11 +71,7 @@ void SerdeWrite(Context ctx, SortedAttributes attributes) {
   }
   auto& sink = ctx.io();
   sink.OnObjectBegin();
-  bool first = true;
   for (const auto* kv : sorted) {
-    if (!std::exchange(first, false)) {
-      sink.OnSeparator();
-    }
     sink.OnPropertyBegin(kv->key);
     irs::utils::WriteObject(sink, kv->value);
   }
@@ -96,14 +94,6 @@ void SerdeWrite(Context ctx, NullableNumber number) {
   } else {
     ctx.io().WriteNull();
   }
-}
-
-template<typename T>
-std::string ToJson(const T& value) {
-  sdb::utils::JsonBuilder sb;
-  utils::JsonSink sink{sb};
-  irs::utils::WriteObject(sink, value);
-  return std::string{sb.View()};
 }
 
 std::string FormatTimestampNs(uint64_t unix_nano) {
@@ -175,24 +165,28 @@ void SerdeWrite(Context ctx, const AnyValue* value) {
     value->value);
 }
 
-std::string AttributesToJson(const KeyValueList& attributes) {
-  return ToJson(SortedAttributes{&attributes});
+void WriteAttributes(duckdb::JSONStringWriter& json,
+                     const KeyValueList& attributes) {
+  utils::WriteJson(json, SortedAttributes{&attributes});
 }
 
-std::string BodyToText(const AnyValue* body) {
+std::string_view BodyText(const AnyValue* body,
+                          duckdb::JSONStringWriter& json) {
   if (!body) {
     return {};
   }
   if (const auto* text = std::get_if<std::string_view>(&body->value)) {
-    return std::string{*text};
+    return *text;
   }
   if (const auto* bytes = std::get_if<BytesValue>(&body->value)) {
-    return std::string{bytes->data};
+    return bytes->data;
   }
   if (std::holds_alternative<std::monostate>(body->value)) {
     return {};
   }
-  return ToJson(body);
+  json.Clear();
+  utils::WriteJson(json, body);
+  return json.View();
 }
 
 const AnyValue* FindAttribute(const KeyValueList& attributes,
@@ -205,41 +199,45 @@ const AnyValue* FindAttribute(const KeyValueList& attributes,
   return nullptr;
 }
 
-std::string EventsToJson(const duckdb::ArenaSpan<SpanEvent>& events) {
-  std::vector<EventJson> items;
-  items.reserve(events.size());
+void WriteEvents(duckdb::JSONStringWriter& json,
+                 const duckdb::ArenaSpan<SpanEvent>& events) {
+  json.StartArray();
   for (const auto& event : events) {
-    items.push_back({.attributes = {&event.attributes},
-                     .dropped_attributes_count = event.dropped_attributes_count,
-                     .name = event.name,
-                     .timestamp = FormatTimestampNs(event.time_unix_nano)});
+    utils::WriteJson(
+      json,
+      EventJson{.attributes = {&event.attributes},
+                .dropped_attributes_count = event.dropped_attributes_count,
+                .name = event.name,
+                .timestamp = FormatTimestampNs(event.time_unix_nano)});
   }
-  return ToJson(items);
+  json.EndArray();
 }
 
-std::string LinksToJson(const duckdb::ArenaSpan<SpanLink>& links) {
-  std::vector<LinkJson> items;
-  items.reserve(links.size());
+void WriteLinks(duckdb::JSONStringWriter& json,
+                const duckdb::ArenaSpan<SpanLink>& links) {
+  json.StartArray();
   for (const auto& link : links) {
-    items.push_back({.attributes = {&link.attributes},
-                     .span_id = {link.span_id.hex},
-                     .trace_id = {link.trace_id.hex},
-                     .trace_state = {link.trace_state}});
+    utils::WriteJson(json, LinkJson{.attributes = {&link.attributes},
+                                    .span_id = {link.span_id.hex},
+                                    .trace_id = {link.trace_id.hex},
+                                    .trace_state = {link.trace_state}});
   }
-  return ToJson(items);
+  json.EndArray();
 }
 
-std::string ExemplarsToJson(const duckdb::ArenaSpan<Exemplar>& exemplars) {
-  std::vector<ExemplarJson> items;
-  items.reserve(exemplars.size());
+void WriteExemplars(duckdb::JSONStringWriter& json,
+                    const duckdb::ArenaSpan<Exemplar>& exemplars) {
+  json.StartArray();
   for (const auto& exemplar : exemplars) {
-    items.push_back({.filtered_attributes = {&exemplar.filtered_attributes},
-                     .span_id = {exemplar.span_id.hex},
-                     .timestamp = FormatTimestampNs(exemplar.time_unix_nano),
-                     .trace_id = {exemplar.trace_id.hex},
-                     .value = ExemplarNumber(exemplar)});
+    utils::WriteJson(
+      json,
+      ExemplarJson{.filtered_attributes = {&exemplar.filtered_attributes},
+                   .span_id = {exemplar.span_id.hex},
+                   .timestamp = FormatTimestampNs(exemplar.time_unix_nano),
+                   .trace_id = {exemplar.trace_id.hex},
+                   .value = ExemplarNumber(exemplar)});
   }
-  return ToJson(items);
+  json.EndArray();
 }
 
 }  // namespace sdb::otel

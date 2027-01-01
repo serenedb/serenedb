@@ -1,9 +1,7 @@
 target_sources(
     sereneserver
     PRIVATE
-        ${CMAKE_SOURCE_DIR}/third_party/parquet/parquet_types.cpp
         arrow/ipc/array_stream.cpp
-        arrow/ipc/base_stream_reader.cpp
         arrow/ipc/codecs.cpp
         arrow/ipc/file_stream_reader.cpp
         arrow/ipc/stream_factory.cpp
@@ -113,6 +111,7 @@ sdb_unity_sources(
     arrow/appender.cpp
     arrow/array_scan_state.cpp
     arrow/extension.cpp
+    arrow/format.cpp
     arrow/from_arrow.cpp
     arrow/geoarrow.cpp
     arrow/scan.cpp
@@ -219,7 +218,6 @@ sdb_unity_sources(
     parquet/writer/array.cpp
     parquet/writer/boolean.cpp
     parquet/writer/convert_variant.cpp
-    parquet/writer/decimal.cpp
     parquet/writer/enum.cpp
     parquet/writer/list.cpp
     parquet/writer/primitive.cpp
@@ -232,9 +230,4 @@ sdb_unity_sources(
     parquet/variant_decoder.cpp
     parquet/variant_encoding.cpp
     parquet/variant_iterator.cpp
-)
-
-target_include_directories(
-    sereneserver
-    PUBLIC ${CMAKE_SOURCE_DIR}/third_party/parquet
 )

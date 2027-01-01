@@ -34,6 +34,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/builtin/modules.hpp"
+#include "server/network/pg/conninfo.hpp"
 #include "server/remote/postgres/dialect.hpp"
 #include "server/remote/postgres/hstore.hpp"
 #include "server/remote/postgres/session.hpp"
@@ -59,75 +60,36 @@ constexpr std::string_view kMaxLifetime = "max_lifetime";
 
 std::vector<catalog::SourceOption> MakeOptions() {
   std::vector<catalog::SourceOption> options;
-  const auto add = [&](catalog::SourceOption option) {
-    options.push_back(std::move(option));
-  };
-  const auto connection = [&](std::string_view name, bool any_owner,
-                              std::string_view alias = {}) {
-    add({
+  const auto connection = [&](std::string_view name, bool password,
+                              bool any_owner) {
+    options.push_back({
       .name = name,
-      .alias = alias,
       .type = duckdb::LogicalType::VARCHAR,
+      .password = password,
       .any_owner = any_owner,
       .in_secret = true,
     });
   };
-  const auto hidden = [&](std::string_view name, bool any_owner) {
-    connection(name, any_owner);
-    options.back().password = true;
-  };
   const auto own = [&](std::string_view name, duckdb::LogicalType type) {
-    add({.name = name, .type = std::move(type), .any_owner = true});
+    options.push_back(
+      {.name = name, .type = std::move(type), .any_owner = true});
   };
-  connection("host", true, "hostname");
-  connection("hostaddr", true);
-  connection("port", true);
-  connection("dbname", true, "database");
-  connection("user", true, "username");
-  hidden("password", true);
-  for (const auto name : {"connect_timeout",
-                          "client_encoding",
-                          "options",
-                          "application_name",
-                          "keepalives",
-                          "keepalives_idle",
-                          "keepalives_interval",
-                          "keepalives_count",
-                          "tcp_user_timeout",
-                          "sslmode",
-                          "sslnegotiation",
-                          "sslcompression",
-                          "sslsni",
-                          "ssl_min_protocol_version",
-                          "ssl_max_protocol_version",
-                          "min_protocol_version",
-                          "max_protocol_version",
-                          "target_session_attrs",
-                          "load_balance_hosts",
-                          "channel_binding"}) {
-    connection(name, true);
+  for (const auto& known : irs::pg::ConnOptions()) {
+    connection(known.name, known.secret, known.any_owner);
+    auto& option = options.back();
+    if (known.name == "host") {
+      option.alias = "hostname";
+    } else if (known.name == "dbname") {
+      option.alias = "database";
+    } else if (known.name == "user") {
+      option.alias = "username";
+    } else if (known.name == "require_auth") {
+      option.forced = "password,md5,scram-sha-256";
+    }
   }
-  connection("require_auth", false);
-  options.back().forced = "password,md5,scram-sha-256";
-  for (const auto name : {"passfile",        "fallback_application_name",
-                          "replication",     "gssencmode",
-                          "requiressl",      "sslcert",
-                          "sslkey",          "sslkeylogfile",
-                          "sslcertmode",     "sslrootcert",
-                          "sslcrl",          "sslcrldir",
-                          "requirepeer",     "krbsrvname",
-                          "gsslib",          "gssdelegation",
-                          "service",         "oauth_issuer",
-                          "oauth_client_id", "oauth_scope"}) {
-    connection(name, false);
-  }
-  for (const auto name :
-       {std::string_view{"sslpassword"}, std::string_view{"scram_client_key"},
-        std::string_view{"scram_server_key"},
-        std::string_view{"oauth_client_secret"}, std::string_view{"uri"},
-        kToken}) {
-    hidden(name, false);
-  }
+  connection("requiressl", false, false);
+  connection("uri", true, false);
+  connection(kToken, true, false);
   own(kSchema, duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR));
   own(kIsolation, duckdb::LogicalType::VARCHAR);
   own(kTextProtocol, duckdb::LogicalType::VARCHAR);

@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -30,7 +30,7 @@ INSERT INTO swr SELECT i, (i * 7919) % 5000, 'v' || i FROM range(4000, 5000) t(i
 
 
 statement ok
-SET sdb_faults = 'pause_search_write_out';
+SET GLOBAL sdb_faults = 'pause_search_write_out';
 
 
 connection flusher
@@ -40,7 +40,7 @@ VACUUM (FLUSH_TABLE) swr;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_write_out:parked';
+SET GLOBAL sdb_faults = '-pause_search_write_out:parked';
 
 
 connection default
@@ -60,7 +60,7 @@ UPDATE swr SET k = k + 5000 WHERE id % 13 = 0;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_write_out:release';
+SET GLOBAL sdb_faults = 'pause_search_write_out:release';
 
 
 wait
@@ -91,7 +91,7 @@ misordered
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection default

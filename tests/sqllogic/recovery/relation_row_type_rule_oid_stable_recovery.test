@@ -31,7 +31,7 @@ type	2	2
 
 
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 statement ok
@@ -39,7 +39,7 @@ ALTER TABLE rtro_t ADD COLUMN w INT;
 
 
 statement ok
-SET sdb_faults = '-compact_inside_ddl';
+SET GLOBAL sdb_faults = '-compact_inside_ddl';
 
 
 statement ok
@@ -62,7 +62,7 @@ type	2
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

@@ -20,13 +20,17 @@
 
 #pragma once
 
-#include <absl/numeric/bits.h>
-
+#include <bit>
 #include <limits>
 #include <span>
 
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "server/function/aggregate_state.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/session/settings/settings.hpp"
@@ -38,7 +42,27 @@ struct PerfectHashBudget {
   static constexpr idx_t MAX_BITS = 18;
   static constexpr idx_t DEFAULT_THRESHOLD_BITS = 12;
 
-  static idx_t RequiredBits(uint32_t n) { return absl::bit_width(n); }
+  static optional_idx RequiredBits(const hugeint_t& min, const hugeint_t& max) {
+    uint64_t range;
+    // bail out on any range bigger than 2^32
+    if (max < min || !Hugeint::TryCast(max - min, range) ||
+        range >= std::numeric_limits<int32_t>::max()) {
+      return {};
+    }
+    // NULL has the number 0 and min the number 1, so max has range + 1
+    return std::bit_width(range + 1);
+  }
+
+  static optional_idx RequiredBits(PhysicalType type,
+                                   const BaseStatistics& stats) {
+    return irs::ResolveOr<IntegerTypes>(
+      type,
+      [&]<typename T> {
+        return RequiredBits(Hugeint::Convert(NumericStats::GetMin<T>(stats)),
+                            Hugeint::Convert(NumericStats::GetMax<T>(stats)));
+      },
+      [] { return optional_idx(); });
+  }
 
   static idx_t StateBytes(
     std::span<const std::unique_ptr<Expression>> aggregates) {

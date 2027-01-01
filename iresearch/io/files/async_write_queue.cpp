@@ -30,6 +30,19 @@
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
+namespace {
+
+void FailRequests(std::deque<AsyncWriteRequest>& requests,
+                  const irs::pg::SqlErrorData& error) noexcept {
+  for (auto& request : requests) {
+    try {
+      request.Complete(error);
+    } catch (...) {
+    }
+  }
+}
+
+}  // namespace
 
 class AsyncWriteQueueTask : public BaseExecutorTask {
  public:
@@ -72,14 +85,7 @@ AsyncWriteQueue::AsyncWriteQueue(ClientContext& client_context_p,
 
 AsyncWriteQueue::~AsyncWriteQueue() {
   absl::MutexLock guard(lock);
-#ifdef DEBUG
-  auto drained = pending_requests.empty() && pending_bytes == 0 &&
-                 in_flight_bytes == 0 && active_tasks == 0 &&
-                 pending_tasks == 0 && scheduled_pending_bytes == 0 &&
-                 pending_task_bytes.empty();
-  D_ASSERT(closed || drained);
-  D_ASSERT(!closed || drained);
-#endif
+  D_ASSERT(Drained());
 }
 
 bool AsyncWriteQueue::HasError() { return executor && executor->HasError(); }
@@ -88,29 +94,27 @@ void AsyncWriteQueue::Submit(AsyncWriteRequest request) {
   if (!request.payload || request.Size() == 0) {
     return;
   }
-  auto request_size = request.Size();
   if (executor && executor->HasError()) {
     auto error = executor->GetError();
-    request.payload.reset();
-    CompleteRequest(request, request_size, error);
+    request.Complete(error);
     irs::ThrowSqlError(std::move(error));
   }
   if (!executor) {
     VerifyOpen();
-    WriteRequest(std::move(request));
+    WriteRequest(request);
     return;
   }
 
   try {
+    const auto request_size = request.Size();
     absl::MutexLock guard(lock);
     VerifyOpen();
-    pending_requests.emplace_back(std::move(request), request_size);
+    pending_requests.push_back(std::move(request));
     pending_bytes += request_size;
   } catch (...) {
     auto error_ptr = std::current_exception();
-    auto error = irs::pg::ToSqlError(error_ptr);
-    request.payload.reset();
-    CompleteRequest(request, request_size, error);
+    const auto error = irs::pg::ToSqlError(error_ptr);
+    request.Complete(error);
     std::rethrow_exception(error_ptr);
   }
   ScheduleTasksInternal();
@@ -193,7 +197,7 @@ void AsyncWriteQueue::ScheduleTasksInternal(bool force) {
   }
 }
 
-idx_t AsyncWriteQueue::TakeRequests(std::deque<PendingRequest>& requests) {
+idx_t AsyncWriteQueue::TakeRequests(std::deque<AsyncWriteRequest>& requests) {
   absl::MutexLock guard(lock);
   D_ASSERT(active_tasks > 0);
   D_ASSERT(pending_tasks > 0);
@@ -247,59 +251,43 @@ void AsyncWriteQueue::CancelScheduledTasks(idx_t task_count) {
 }
 
 void AsyncWriteQueue::DrainRequests() {
-  std::deque<PendingRequest> requests;
+  std::deque<AsyncWriteRequest> requests;
   idx_t task_size = 0;
   absl::Cleanup finish = [&] { FinishTask(task_size); };
   task_size = TakeRequests(requests);
   if (requests.empty()) {
     return;
   }
-  idx_t request_idx = 0;
   try {
-    for (; request_idx < requests.size(); request_idx++) {
-      WriteRequest(std::move(requests[request_idx].request));
+    for (; !requests.empty(); requests.pop_front()) {
+      WriteRequest(requests.front());
     }
   } catch (...) {
     auto error_ptr = std::current_exception();
-    auto error = irs::pg::ToSqlError(error_ptr);
-    request_idx++;
-    for (; request_idx < requests.size(); request_idx++) {
-      auto& request = requests[request_idx].request;
-      auto request_size = requests[request_idx].Size();
-      request.payload.reset();
-      CompleteRequest(request, request_size, error);
-    }
+    const auto error = irs::pg::ToSqlError(error_ptr);
+    requests.pop_front();
+    FailRequests(requests, error);
     std::rethrow_exception(error_ptr);
   }
   std::move(finish).Invoke();
   ScheduleTasksInternal();
 }
 
-void AsyncWriteQueue::CompleteRequest(
-  AsyncWriteRequest& request, idx_t size,
-  optional_ptr<const irs::pg::SqlErrorData> error) {
-  if (request.completion) {
-    request.completion(request.offset, size, error);
-  }
-}
-
-void AsyncWriteQueue::WriteRequest(AsyncWriteRequest request) {
-  auto request_size = request.Size();
+void AsyncWriteQueue::WriteRequest(AsyncWriteRequest& request) {
   std::exception_ptr failure;
   try {
-    WriteBuffer(request.payload->Ptr(), request_size, request.offset);
+    WriteBuffer(request.payload->Ptr(), request.Size(), request.offset);
   } catch (...) {
     failure = std::current_exception();
   }
 
-  request.payload.reset();
   if (failure) {
     const auto error = irs::pg::ToSqlError(failure);
-    CompleteRequest(request, request_size, error);
+    request.Complete(error);
     SDB_PARK_ONCE_ON_FAILURE("async_write_failure_completed");
     std::rethrow_exception(failure);
   }
-  CompleteRequest(request, request_size, nullptr);
+  request.Complete(nullptr);
 }
 
 void AsyncWriteQueue::WriteBuffer(data_ptr_t buffer, idx_t size, idx_t offset) {
@@ -335,21 +323,7 @@ void AsyncWriteQueue::WorkOnPendingTask() {
 }
 
 void AsyncWriteQueue::Flush() {
-  bool already_closed;
-  {
-    absl::MutexLock guard(lock);
-    already_closed = closed;
-  }
-  if (already_closed) {
-    RethrowTaskError();
-    return;
-  }
-  if (!executor) {
-    RethrowTaskError();
-    return;
-  }
-
-  {
+  if (executor && !Closed()) {
     // join before leaving this scope, whether the scheduling succeeds or throws
     TaskExecutor::JoinGuard join(*executor);
     ScheduleTasksInternal(true);
@@ -358,9 +332,7 @@ void AsyncWriteQueue::Flush() {
 }
 
 void AsyncWriteQueue::VerifyDrained() const {
-  if (!pending_requests.empty() || pending_bytes != 0 || in_flight_bytes != 0 ||
-      active_tasks != 0 || pending_tasks != 0 || scheduled_pending_bytes != 0 ||
-      !pending_task_bytes.empty()) {
+  if (!Drained()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("AsyncWriteQueue still owns submitted writes"));
   }
@@ -368,16 +340,11 @@ void AsyncWriteQueue::VerifyDrained() const {
 
 void AsyncWriteQueue::CancelPendingRequestsAfterFailure(
   const irs::pg::SqlErrorData& error) noexcept {
-  std::deque<PendingRequest> requests;
+  std::deque<AsyncWriteRequest> requests;
   {
     absl::MutexLock guard(lock);
-    D_ASSERT(active_tasks == 0);
-    D_ASSERT(pending_tasks == 0);
-    D_ASSERT(in_flight_bytes == 0);
-    D_ASSERT(scheduled_pending_bytes == 0);
-    D_ASSERT(pending_task_bytes.empty());
-    if (active_tasks != 0 || pending_tasks != 0 || in_flight_bytes != 0 ||
-        scheduled_pending_bytes != 0 || !pending_task_bytes.empty()) {
+    D_ASSERT(Idle());
+    if (!Idle()) {
       return;
     }
 
@@ -386,24 +353,11 @@ void AsyncWriteQueue::CancelPendingRequestsAfterFailure(
     closed = true;
   }
 
-  for (auto& pending : requests) {
-    auto request_size = pending.Size();
-    auto& request = pending.request;
-    request.payload.reset();
-    try {
-      CompleteRequest(request, request_size, error);
-    } catch (...) {
-    }
-  }
+  FailRequests(requests, error);
 }
 
 void AsyncWriteQueue::Close() {
-  bool already_closed;
-  {
-    absl::MutexLock guard(lock);
-    already_closed = closed;
-  }
-  if (already_closed) {
+  if (Closed()) {
     RethrowTaskError();
     return;
   }
@@ -440,6 +394,11 @@ void AsyncWriteQueue::AbortWrites() {
   RethrowTaskError();
 }
 
+bool AsyncWriteQueue::Closed() {
+  absl::MutexLock guard(lock);
+  return closed;
+}
+
 void AsyncWriteQueue::VerifyOpen() const {
   if (closed) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -447,21 +406,12 @@ void AsyncWriteQueue::VerifyOpen() const {
   }
 }
 
-ManagedAsyncWriteQueue::PendingWrite::PendingWrite(AsyncWriteRequest request_p,
-                                                   idx_t size_p) noexcept
-  : request(std::move(request_p)), size(size_p) {}
-
-idx_t ManagedAsyncWriteQueue::PendingWrite::Size() const { return size; }
-
 ManagedAsyncWriteQueue::ManagedAsyncWriteQueue(ClientContext& client_context_p,
                                                AsyncWriteTarget& target_p,
                                                bool async, bool concurrent)
   : client_context(client_context_p),
     target(target_p),
     memory_governor(client_context_p) {
-  auto async_threads = TaskScheduler::QueryAsyncThreads(client_context);
-  max_active_drain_tasks = concurrent ? std::max<idx_t>(async_threads, 1) : 1;
-
   AsyncWriteTarget& async_target = *this;
   write_queue = std::make_unique<AsyncWriteQueue>(client_context, async_target,
                                                   async, concurrent);
@@ -469,13 +419,7 @@ ManagedAsyncWriteQueue::ManagedAsyncWriteQueue(ClientContext& client_context_p,
 
 ManagedAsyncWriteQueue::~ManagedAsyncWriteQueue() {
   absl::MutexLock guard(lock);
-#ifdef DEBUG
-  auto drained = pending_writes.empty() && pending_bytes == 0 &&
-                 external_pending_bytes == 0 && submitted_bytes == 0 &&
-                 submitted_requests == 0;
-  D_ASSERT(closed || drained);
-  D_ASSERT(!closed || drained);
-#endif
+  D_ASSERT(Drained());
 }
 
 ManagedAsyncWriteQueue::AccountedWriteAdoption
@@ -497,7 +441,7 @@ ManagedAsyncWriteQueue::TryAdoptAccountedWrite(AsyncWriteRequest& request,
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Accounted async write exceeds externally tracked bytes"));
     }
-    pending_writes.emplace_back(std::move(request), request_size);
+    pending_writes.push_back(std::move(request));
     external_pending_bytes -= request_size;
     pending_bytes += request_size;
     return AccountedWriteAdoption::ACCEPTED;
@@ -561,7 +505,7 @@ void ManagedAsyncWriteQueue::SchedulePendingWritesInternal(
   }
 }
 
-void ManagedAsyncWriteQueue::UpdateMemoryState(MemoryUpdateMode mode) {
+void ManagedAsyncWriteQueue::UpdateMemoryState() {
   if (!memory_governor.IsActive()) {
     return;
   }
@@ -575,15 +519,12 @@ void ManagedAsyncWriteQueue::UpdateMemoryState(MemoryUpdateMode mode) {
 }
 
 idx_t ManagedAsyncWriteQueue::SubmittedByteWindow() const {
-  auto task_budget = DrainTaskByteBudget();
-  if (task_budget == 0) {
+  constexpr auto kTaskBudget = AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET;
+  const auto max_tasks = write_queue->MaxActiveTasks();
+  if (max_tasks > std::numeric_limits<idx_t>::max() / kTaskBudget) {
     return std::numeric_limits<idx_t>::max();
   }
-  auto max_tasks = std::max<idx_t>(max_active_drain_tasks, 1);
-  if (max_tasks > std::numeric_limits<idx_t>::max() / task_budget) {
-    return std::numeric_limits<idx_t>::max();
-  }
-  return max_tasks * task_budget;
+  return max_tasks * kTaskBudget;
 }
 
 bool ManagedAsyncWriteQueue::TakePendingWriteRequest(AsyncWriteRequest& request,
@@ -596,16 +537,17 @@ bool ManagedAsyncWriteQueue::TakePendingWriteRequest(AsyncWriteRequest& request,
     if (submitted_bytes >= SubmittedByteWindow()) {
       return false;
     }
-    if (submitted_requests > 0 && pending_bytes < DrainTaskByteBudget()) {
+    if (submitted_requests > 0 &&
+        pending_bytes < AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET) {
       return false;
     }
   }
 
-  auto request_size = pending_writes.front().Size();
   auto completion =
-    CreateCompletionAccounting(pending_writes.front().request.completion);
-  request = std::move(pending_writes.front().request);
+    CreateCompletionAccounting(pending_writes.front().completion);
+  request = std::move(pending_writes.front());
   pending_writes.pop_front();
+  const auto request_size = request.Size();
   D_ASSERT(pending_bytes >= request_size);
   pending_bytes -= request_size;
   submitted_bytes += request_size;
@@ -648,7 +590,7 @@ void ManagedAsyncWriteQueue::ApplyBackpressure() {
     return;
   }
   RethrowTaskError();
-  UpdateMemoryState(MemoryUpdateMode::FORCE);
+  UpdateMemoryState();
   SchedulePendingWrites();
   while (true) {
     idx_t current_pending_bytes;
@@ -667,31 +609,20 @@ void ManagedAsyncWriteQueue::ApplyBackpressure() {
 }
 
 void ManagedAsyncWriteQueue::WaitAll() {
-  bool already_closed;
-  {
-    absl::MutexLock guard(lock);
-    already_closed = closed;
-  }
-  if (already_closed) {
-    RethrowTaskError();
-    return;
-  }
-  if (!write_queue->IsAsync()) {
+  if (Closed() || !write_queue->IsAsync()) {
     RethrowTaskError();
     return;
   }
 
   try {
-    UpdateMemoryState(MemoryUpdateMode::FORCE);
+    UpdateMemoryState();
     while (true) {
       if (!write_queue->HasError()) {
         SchedulePendingWritesInternal(SchedulePolicy::FORCE);
       }
       write_queue->Flush();
       absl::MutexLock guard(lock);
-      if (pending_writes.empty() && pending_bytes == 0 &&
-          external_pending_bytes == 0 && submitted_bytes == 0 &&
-          submitted_requests == 0) {
+      if (Drained()) {
         break;
       }
       if (pending_writes.empty() && pending_bytes == 0 &&
@@ -714,9 +645,7 @@ void ManagedAsyncWriteQueue::WaitAll() {
 }
 
 void ManagedAsyncWriteQueue::VerifyDrained() const {
-  if (!pending_writes.empty() || pending_bytes != 0 ||
-      external_pending_bytes != 0 || submitted_bytes != 0 ||
-      submitted_requests != 0) {
+  if (!Drained()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("ManagedAsyncWriteQueue still owns registered writes"));
@@ -725,7 +654,7 @@ void ManagedAsyncWriteQueue::VerifyDrained() const {
 
 void ManagedAsyncWriteQueue::CancelPendingWritesAfterFailure(
   const irs::pg::SqlErrorData& error) noexcept {
-  std::deque<PendingWrite> writes;
+  std::deque<AsyncWriteRequest> writes;
   {
     absl::MutexLock guard(lock);
     D_ASSERT(submitted_requests == 0);
@@ -740,28 +669,13 @@ void ManagedAsyncWriteQueue::CancelPendingWritesAfterFailure(
     closed = true;
   }
 
-  for (auto& pending : writes) {
-    auto request_size = pending.Size();
-    auto& request = pending.request;
-    request.payload.reset();
-    // Pending writes were never submitted, so request.completion is still the
-    // raw user callback (if any).
-    if (request.completion) {
-      try {
-        request.completion(request.offset, request_size, error);
-      } catch (...) {
-      }
-    }
-  }
+  // Pending writes were never submitted, so request.completion is still the
+  // raw user callback (if any).
+  FailRequests(writes, error);
 }
 
 void ManagedAsyncWriteQueue::Close() {
-  bool already_closed;
-  {
-    absl::MutexLock guard(lock);
-    already_closed = closed;
-  }
-  if (already_closed) {
+  if (Closed()) {
     RethrowTaskError();
     return;
   }
@@ -791,7 +705,7 @@ void ManagedAsyncWriteQueue::Close() {
 }
 
 void ManagedAsyncWriteQueue::AbortWrites() {
-  std::deque<PendingWrite> writes;
+  std::deque<AsyncWriteRequest> writes;
   {
     absl::MutexLock guard(lock);
     if (closed) {
@@ -805,17 +719,7 @@ void ManagedAsyncWriteQueue::AbortWrites() {
 
   const auto abort_error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                                           ERR_MSG("Async writes aborted"));
-  for (auto& pending : writes) {
-    auto request_size = pending.Size();
-    auto& request = pending.request;
-    request.payload.reset();
-    if (request.completion) {
-      try {
-        request.completion(request.offset, request_size, abort_error);
-      } catch (...) {
-      }
-    }
-  }
+  FailRequests(writes, abort_error);
 
   std::exception_ptr error;
   try {
@@ -837,6 +741,11 @@ void ManagedAsyncWriteQueue::AbortWrites() {
   if (error) {
     std::rethrow_exception(error);
   }
+}
+
+bool ManagedAsyncWriteQueue::Closed() {
+  absl::MutexLock guard(lock);
+  return closed;
 }
 
 void ManagedAsyncWriteQueue::VerifyOpen() const {
@@ -899,32 +808,6 @@ class ManagedAsyncWriteStreamQueue::CoalescedWritePayload
   idx_t size;
 };
 
-class ManagedAsyncWriteStreamQueue::MaterializedWritePayload
-  : public AsyncWritePayload {
- public:
-  MaterializedWritePayload(data_ptr_t data_p, idx_t size_p)
-    : data(data_p), size(size_p) {}
-
-  MaterializedWritePayload(AllocatedData owned_data_p, idx_t size_p)
-    : owned_data(std::move(owned_data_p)),
-      data(owned_data.get()),
-      size(size_p) {}
-
-  void TakeOwnership(std::unique_ptr<AsyncWritePayload> payload_p) {
-    payload = std::move(payload_p);
-  }
-
-  data_ptr_t Ptr() override { return data; }
-
-  idx_t Size() const override { return size; }
-
- private:
-  std::unique_ptr<AsyncWritePayload> payload;
-  AllocatedData owned_data;
-  data_ptr_t data;
-  idx_t size;
-};
-
 ManagedAsyncWriteStreamQueue::ManagedAsyncWriteStreamQueue(
   ClientContext& client_context_p, ManagedAsyncWriteStreamTarget& target_p)
   : client_context(client_context_p), target(target_p) {
@@ -932,11 +815,7 @@ ManagedAsyncWriteStreamQueue::ManagedAsyncWriteStreamQueue(
   coalesce_threshold = local_file ? AsyncWriteConfig::LOCAL_COALESCE_THRESHOLD
                                   : AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD;
   first_task_schedule_threshold = local_file ? 1 : coalesce_threshold;
-  drain_task_byte_budget =
-    std::max(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET, coalesce_threshold);
   limit_coalesced_write_size = local_file;
-
-  auto async_threads = TaskScheduler::QueryAsyncThreads(client_context);
 
   write_mode = target.GetWriteMode();
   // Explicit-offset writes let multiple async requests drain one remote write
@@ -946,9 +825,6 @@ ManagedAsyncWriteStreamQueue::ManagedAsyncWriteStreamQueue(
   // only spin on its lock.
   const auto concurrent =
     write_mode != FileWriteMode::SEQUENTIAL && !local_file;
-  if (concurrent) {
-    max_active_drain_tasks = std::max<idx_t>(async_threads, 1);
-  }
 
   AsyncWriteTarget& async_target = *this;
   write_queue = std::make_unique<ManagedAsyncWriteQueue>(
@@ -957,13 +833,7 @@ ManagedAsyncWriteStreamQueue::ManagedAsyncWriteStreamQueue(
 
 ManagedAsyncWriteStreamQueue::~ManagedAsyncWriteStreamQueue() {
   absl::MutexLock guard(lock);
-#ifdef DEBUG
-  auto drained = batch_depth == 0 && pending_writes.empty() &&
-                 pending_bytes == 0 && submitted_bytes == 0 &&
-                 submitted_requests == 0;
-  D_ASSERT(closed || drained);
-  D_ASSERT(!closed || drained);
-#endif
+  D_ASSERT(batch_depth == 0 && Drained());
 }
 
 void ManagedAsyncWriteStreamQueue::RegisterWrite(
@@ -1009,8 +879,7 @@ void ManagedAsyncWriteStreamQueue::RegisterWrite(
     throw;
   }
   if (update_memory) {
-    write_queue->UpdateMemoryState(
-      ManagedAsyncWriteQueue::MemoryUpdateMode::COARSE);
+    write_queue->UpdateMemoryState();
   }
   if (schedule_mode == ScheduleMode::ALLOW) {
     SchedulePendingWrites();
@@ -1081,8 +950,7 @@ void ManagedAsyncWriteStreamQueue::SchedulePendingWritesInternal(
     }
 
     try {
-      write_queue->SchedulePendingWrites(
-        ManagedAsyncWriteQueue::SchedulePolicy::FORCE);
+      write_queue->SchedulePendingWrites(SchedulePolicy::FORCE);
     } catch (...) {
       FailLocalScheduling(irs::pg::ToSqlError(std::current_exception()));
       RethrowTaskError();
@@ -1093,17 +961,19 @@ void ManagedAsyncWriteStreamQueue::SchedulePendingWritesInternal(
 idx_t ManagedAsyncWriteStreamQueue::SelectPendingWriteEnd(
   idx_t start, idx_t& selected_bytes) const {
   D_ASSERT(start < pending_writes.size());
-  auto byte_budget = DrainTaskByteBudget();
+  constexpr auto kTaskBudget = AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET;
+  static_assert(kTaskBudget >= AsyncWriteConfig::LOCAL_COALESCE_THRESHOLD &&
+                kTaskBudget >= AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD);
   selected_bytes = 0;
   idx_t end = start;
   while (end < pending_writes.size()) {
     auto write_size = pending_writes[end].Size();
-    if (selected_bytes > 0 && selected_bytes + write_size > byte_budget) {
+    if (selected_bytes > 0 && selected_bytes + write_size > kTaskBudget) {
       break;
     }
     selected_bytes += write_size;
     end++;
-    if (selected_bytes >= byte_budget) {
+    if (selected_bytes >= kTaskBudget) {
       break;
     }
   }
@@ -1171,18 +1041,6 @@ idx_t ManagedAsyncWriteStreamQueue::SelectPhysicalWriteEnd(
   return end;
 }
 
-idx_t ManagedAsyncWriteStreamQueue::SubmittedByteWindow() const {
-  auto task_budget = DrainTaskByteBudget();
-  if (task_budget == 0) {
-    return std::numeric_limits<idx_t>::max();
-  }
-  auto max_tasks = std::max<idx_t>(max_active_drain_tasks, 1);
-  if (max_tasks > std::numeric_limits<idx_t>::max() / task_budget) {
-    return std::numeric_limits<idx_t>::max();
-  }
-  return max_tasks * task_budget;
-}
-
 bool ManagedAsyncWriteStreamQueue::TakePendingWriteRequest(
   AsyncWriteRequest& request, SchedulePolicy policy) {
   AsyncWriteCompletionCallback completion =
@@ -1207,10 +1065,11 @@ bool ManagedAsyncWriteStreamQueue::TakePendingWriteRequest(
     if (pending_bytes < first_task_schedule_threshold && submitted_bytes == 0) {
       return false;
     }
-    if (submitted_bytes >= SubmittedByteWindow()) {
+    if (submitted_bytes >= write_queue->SubmittedByteWindow()) {
       return false;
     }
-    if (submitted_requests > 0 && pending_bytes < DrainTaskByteBudget()) {
+    if (submitted_requests > 0 &&
+        pending_bytes < AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET) {
       return false;
     }
   }
@@ -1223,24 +1082,19 @@ bool ManagedAsyncWriteStreamQueue::TakePendingWriteRequest(
   }
 
   auto write_offset = pending_writes.front().offset;
-  std::unique_ptr<AsyncWritePayload> payload;
+  std::deque<PendingWrite> writes;
+  for (idx_t write_idx = 0; write_idx < end; write_idx++) {
+    writes.push_back(std::move(pending_writes.front()));
+    pending_writes.pop_front();
+  }
+  auto payload = CreatePayload(std::move(writes), selected_bytes);
   if (write_mode == FileWriteMode::CONCURRENT_SEQUENTIAL) {
-    payload = CreateMaterializedPayload(end, selected_bytes);
-  } else {
-    std::deque<PendingWrite> writes;
-    for (idx_t write_idx = 0; write_idx < end; write_idx++) {
-      writes.push_back(std::move(pending_writes.front()));
-      pending_writes.pop_front();
-    }
-    payload = CreatePayload(std::move(writes), selected_bytes);
+    // Materialize one pending concurrent-sequential physical request before
+    // publishing it to the lower queue.
+    payload->Ptr();
   }
   auto prepared_request =
     AsyncWriteRequest(std::move(payload), write_offset, std::move(completion));
-  if (write_mode == FileWriteMode::CONCURRENT_SEQUENTIAL) {
-    for (idx_t write_idx = 0; write_idx < end; write_idx++) {
-      pending_writes.pop_front();
-    }
-  }
   D_ASSERT(pending_bytes >= selected_bytes);
   pending_bytes -= selected_bytes;
   submitted_bytes += selected_bytes;
@@ -1252,47 +1106,11 @@ bool ManagedAsyncWriteStreamQueue::TakePendingWriteRequest(
 std::unique_ptr<AsyncWritePayload> ManagedAsyncWriteStreamQueue::CreatePayload(
   std::deque<PendingWrite> writes, idx_t size) {
   D_ASSERT(!writes.empty());
-  auto expected_offset = writes.front().offset;
-  for (auto& write : writes) {
-    VerifyContiguousWrite(write, expected_offset);
-    expected_offset = NextWriteOffset(expected_offset, write.Size());
-  }
   if (writes.size() == 1) {
     return std::move(writes.front().payload);
   }
   return std::make_unique<CoalescedWritePayload>(client_context,
                                                  std::move(writes), size);
-}
-
-std::unique_ptr<AsyncWritePayload>
-ManagedAsyncWriteStreamQueue::CreateMaterializedPayload(idx_t end, idx_t size) {
-  D_ASSERT(end > 0);
-  D_ASSERT(end <= pending_writes.size());
-  auto expected_offset = pending_writes.front().offset;
-  for (idx_t write_idx = 0; write_idx < end; write_idx++) {
-    auto& write = pending_writes[write_idx];
-    VerifyContiguousWrite(write, expected_offset);
-    expected_offset = NextWriteOffset(expected_offset, write.Size());
-  }
-
-  if (end == 1) {
-    auto& write = pending_writes.front();
-    auto data = write.payload->Ptr();
-    auto result = std::make_unique<MaterializedWritePayload>(data, size);
-    result->TakeOwnership(std::move(write.payload));
-    return std::move(result);
-  }
-
-  auto data = BufferAllocator::Get(client_context).Allocate(size);
-  idx_t data_offset = 0;
-  for (idx_t write_idx = 0; write_idx < end; write_idx++) {
-    auto& write = pending_writes[write_idx];
-    auto write_size = write.Size();
-    memcpy(data.get() + data_offset, write.payload->Ptr(), write_size);
-    data_offset += write_size;
-  }
-  D_ASSERT(data_offset == size);
-  return std::make_unique<MaterializedWritePayload>(std::move(data), size);
 }
 
 void ManagedAsyncWriteStreamQueue::CompleteSubmittedWrite(
@@ -1330,15 +1148,17 @@ void ManagedAsyncWriteStreamQueue::CompleteSubmittedWrite(
   }
 }
 
-idx_t ManagedAsyncWriteStreamQueue::LatchError(irs::pg::SqlErrorData error) {
-  D_ASSERT(!local_error.errcode);
-  auto discarded_bytes = pending_bytes;
+idx_t ManagedAsyncWriteStreamQueue::DropPendingWrites() {
   pending_writes.clear();
-  pending_bytes = 0;
   batch_depth = 0;
   force_completion_refill = false;
+  return std::exchange(pending_bytes, 0);
+}
+
+idx_t ManagedAsyncWriteStreamQueue::LatchError(irs::pg::SqlErrorData error) {
+  D_ASSERT(!local_error.errcode);
   local_error = std::move(error);
-  return discarded_bytes;
+  return DropPendingWrites();
 }
 
 void ManagedAsyncWriteStreamQueue::FailLocalScheduling(
@@ -1368,8 +1188,7 @@ void ManagedAsyncWriteStreamQueue::ApplyBackpressure() {
   if (HasOpenBatch()) {
     return;
   }
-  write_queue->UpdateMemoryState(
-    ManagedAsyncWriteQueue::MemoryUpdateMode::FORCE);
+  write_queue->UpdateMemoryState();
   SchedulePendingWrites();
   while (true) {
     idx_t current_pending_bytes;
@@ -1390,16 +1209,7 @@ void ManagedAsyncWriteStreamQueue::ApplyBackpressure() {
 }
 
 void ManagedAsyncWriteStreamQueue::WaitAll(BatchDrainMode batch_drain_mode) {
-  bool already_closed;
-  {
-    absl::MutexLock guard(lock);
-    already_closed = closed;
-  }
-  if (already_closed) {
-    RethrowTaskError();
-    return;
-  }
-  if (!write_queue->IsAsync()) {
+  if (Closed() || !write_queue->IsAsync()) {
     RethrowTaskError();
     return;
   }
@@ -1436,16 +1246,14 @@ void ManagedAsyncWriteStreamQueue::WaitAll(BatchDrainMode batch_drain_mode) {
   try {
     open_batch_for_drain();
     set_force_completion_refill(true);
-    write_queue->UpdateMemoryState(
-      ManagedAsyncWriteQueue::MemoryUpdateMode::FORCE);
+    write_queue->UpdateMemoryState();
     while (true) {
       if (!write_queue->HasError()) {
         SchedulePendingWritesInternal(SchedulePolicy::FORCE);
       }
       write_queue->WaitAll();
       absl::MutexLock guard(lock);
-      if (pending_writes.empty() && pending_bytes == 0 &&
-          submitted_bytes == 0 && submitted_requests == 0) {
+      if (Drained()) {
         break;
       }
     }
@@ -1467,8 +1275,7 @@ void ManagedAsyncWriteStreamQueue::WaitAll(BatchDrainMode batch_drain_mode) {
 }
 
 void ManagedAsyncWriteStreamQueue::VerifyDrained() const {
-  if (batch_depth != 0 || !pending_writes.empty() || pending_bytes != 0 ||
-      submitted_bytes != 0 || submitted_requests != 0) {
+  if (batch_depth != 0 || !Drained()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("ManagedAsyncWriteStreamQueue still owns registered writes"));
@@ -1485,22 +1292,14 @@ void ManagedAsyncWriteStreamQueue::CancelPendingWritesAfterFailure() noexcept {
       return;
     }
 
-    discarded_bytes = pending_bytes;
-    pending_writes.clear();
-    pending_bytes = 0;
-    batch_depth = 0;
+    discarded_bytes = DropPendingWrites();
     closed = true;
   }
   write_queue->DiscardExternalPendingBytes(discarded_bytes);
 }
 
 void ManagedAsyncWriteStreamQueue::Close() {
-  bool already_closed;
-  {
-    absl::MutexLock guard(lock);
-    already_closed = closed;
-  }
-  if (already_closed) {
+  if (Closed()) {
     RethrowTaskError();
     return;
   }
@@ -1538,11 +1337,7 @@ void ManagedAsyncWriteStreamQueue::AbortWrites() {
       return;
     }
     closed = true;
-    discarded_bytes = pending_bytes;
-    pending_writes.clear();
-    pending_bytes = 0;
-    batch_depth = 0;
-    force_completion_refill = false;
+    discarded_bytes = DropPendingWrites();
     failure = local_error;
   }
   write_queue->DiscardExternalPendingBytes(discarded_bytes);
@@ -1596,6 +1391,11 @@ idx_t ManagedAsyncWriteStreamQueue::ValidateRegistrationOffset(
                             next_registration_offset, ", got ", offset));
   }
   return NextWriteOffset(offset, write_size);
+}
+
+bool ManagedAsyncWriteStreamQueue::Closed() {
+  absl::MutexLock guard(lock);
+  return closed;
 }
 
 void ManagedAsyncWriteStreamQueue::VerifyOpen() const {

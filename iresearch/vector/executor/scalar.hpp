@@ -131,45 +131,22 @@ struct ScalarExecutor {
     return result_validity;
   }
 
-  template<typename FUNC>
-  [[gnu::always_inline]] static inline void ForEachValidRow(
-    const ValidityMask& validity, idx_t begin, idx_t end, FUNC&& execute_row) {
-    for (auto row = begin; row < end;) {
-      const auto validity_entry =
-        validity.GetValidityEntry(row / ValidityMask::BITS_PER_VALUE);
-      const auto start = row;
-      const auto next =
-        std::min<idx_t>(start + ValidityMask::BITS_PER_VALUE, end);
-      if (ValidityMask::AllValid(validity_entry)) {
-        for (; row < next; row++) {
-          execute_row(row);
-        }
-      } else if (ValidityMask::NoneValid(validity_entry)) {
-        row = next;
-      } else {
-        for (; row < next; row++) {
-          if (ValidityMask::RowIsValid(validity_entry, row - start)) {
-            execute_row(row);
-          }
-        }
-      }
-    }
-  }
-
   template<typename ADAPTER>
   static constexpr bool TAKES_BATCHES = requires { &ADAPTER::Batch; };
 
   template<typename INPUT_TYPE>
-  static bool GatherBatch(const INPUT_TYPE* input_data,
-                          const SelectionVector& sel,
-                          const ValidityMask& validity, idx_t begin, idx_t end,
-                          INPUT_TYPE* values) {
-    auto first = begin;
-    while (first < end && !validity.RowIsValid(first)) {
-      first++;
-    }
-    if (first == end) {
+  IRS_NO_INLINE static bool GatherBatch(const INPUT_TYPE* input_data,
+                                        const SelectionVector& sel,
+                                        const ValidityMask& validity,
+                                        idx_t begin, idx_t end,
+                                        INPUT_TYPE* values) {
+    static constexpr idx_t FEW_VALUES = BATCH_SIZE / 16;
+    if (validity.CountValid(begin, end) <= FEW_VALUES) {
       return false;
+    }
+    auto first = begin;
+    while (!validity.RowIsValid(first)) {
+      first++;
     }
     const auto filler = input_data[sel.get_index(first)];
     for (auto row = begin; row < end; row++) {
@@ -199,32 +176,27 @@ struct ScalarExecutor {
     idx_t refusals = 0;
     for (idx_t begin = 0; begin < count; begin += BATCH_SIZE) {
       const auto end = std::min<idx_t>(begin + BATCH_SIZE, count);
-      const auto entries = ValidityMask::EntryCount(end);
-      bool has_null = false;
-      for (auto entry_idx = begin / ValidityMask::BITS_PER_VALUE;
-           entry_idx < entries; entry_idx++) {
-        has_null |=
-          !ValidityMask::AllValid(result_validity.GetValidityEntry(entry_idx));
-      }
-      auto values = input_data + begin;
-      if (has_null || sel.IsSet()) {
-        if (!GatherBatch(input_data, sel, result_validity, begin, end,
-                         gathered.data())) {
-          continue;
+      if (refusals < MAX_REFUSALS) {
+        auto values = input_data + begin;
+        if (sel.IsSet() || !result_validity.CheckAllValid(end, begin)) {
+          values = GatherBatch(input_data, sel, result_validity, begin, end,
+                               gathered.data())
+                     ? gathered.data()
+                     : nullptr;
         }
-        values = gathered.data();
+        if (values) {
+          if (adapter.Batch(values, end - begin, result_data + begin)) {
+            refusals = 0;
+            continue;
+          }
+          refusals++;
+        }
       }
-      if (refusals < MAX_REFUSALS &&
-          adapter.Batch(values, end - begin, result_data + begin)) {
-        refusals = 0;
-        continue;
-      }
-      refusals++;
-      ForEachValidRow(result_validity, begin, end,
-                      [&](idx_t row) __attribute__((always_inline)) {
-                        result_data[row] = adapter.Operation(
-                          result_validity, row, values[row - begin]);
-                      });
+      result_validity.ForEachValidRow(
+        begin, end, [&](idx_t row) IRS_FORCE_INLINE {
+          result_data[row] = adapter.Operation(result_validity, row,
+                                               input_data[sel.get_index(row)]);
+        });
     }
   }
 
@@ -297,7 +269,7 @@ struct ScalarExecutor {
           std::get<Is>(input_data)[InputIndex<Is, CONSTANT_MASK>(row)]...);
       };
       if (result_validity.CanHaveNull()) {
-        ForEachValidRow(result_validity, 0, count, execute_row);
+        result_validity.ForEachValidRow(0, count, execute_row);
       } else {
         for (idx_t row = 0; row < count; row++) {
           execute_row(row);
@@ -373,9 +345,13 @@ struct ScalarExecutor {
     }
   }
 
+  struct InputRows {
+    idx_t left;
+    idx_t right;
+  };
+
   template<Selected SELECTED>
-  static std::pair<idx_t, idx_t> InputIndices(const sel_t* left,
-                                              const sel_t* right, idx_t row) {
+  static InputRows RowsAt(const sel_t* left, const sel_t* right, idx_t row) {
     if constexpr (SELECTED == Selected::NEITHER) {
       return {row, row};
     } else if constexpr (SELECTED == Selected::LEFT) {
@@ -413,7 +389,7 @@ struct ScalarExecutor {
     };
     for (idx_t row = 0; row < count; row++) {
       const auto [left, right] =
-        InputIndices<SELECTED>(left_selection, right_selection, row);
+        RowsAt<SELECTED>(left_selection, right_selection, row);
       if (!CAN_HAVE_NULL ||
           (is_valid(left_validity, left) && is_valid(right_validity, right))) {
         result_data[row] = adapter.Operation(

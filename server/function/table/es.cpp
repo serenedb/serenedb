@@ -43,6 +43,7 @@
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -463,9 +464,10 @@ std::string EsMapping(duckdb::ClientContext& context,
                                 data.index, catalog::AclMode::NoRights);
   const auto text_columns = TextColumns(table);
 
-  sdb::utils::JsonBuilder sb;
-  sb.AppendRaw(R"({"properties":{)");
-  bool first = true;
+  duckdb::JSONStringWriter json{duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
+  json.StartObject();
+  json.Key("properties");
+  json.StartObject();
   for (const auto& column :
        table.object->As<catalog::TableDefinition>().columns) {
     if (column.name == kIdColumn || column.name == kSourceColumn) {
@@ -476,17 +478,15 @@ std::string EsMapping(duckdb::ClientContext& context,
     if (es_type.empty()) {
       continue;
     }
-    if (!first) {
-      sb.Comma();
-    }
-    first = false;
-    sb.AppendQuoted(column.name);
-    sb.AppendRaw(R"(:{"type":")");
-    sb.AppendRaw(es_type);
-    sb.AppendRaw(R"("})");
+    json.Key(column.name);
+    json.StartObject();
+    json.Key("type");
+    json.String(es_type);
+    json.EndObject();
   }
-  sb.AppendRaw("}}");
-  return std::string{sb.View()};
+  json.EndObject();
+  json.EndObject();
+  return json.ToString();
 }
 
 bool RefreshEsIndex(duckdb::ClientContext& context,
@@ -609,6 +609,22 @@ std::unique_ptr<EsWriteBindData> BindWriteTarget(
   return BindWriteTarget(context, input.binder,
                          index_arg.GetValue<std::string>(), return_types,
                          names);
+}
+
+void SetBody(EsWriteBindData& data, const duckdb::Value& value,
+             std::string_view missing) {
+  const std::string_view body = duckdb::StringValue::Get(value);
+  if (body.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(missing));
+  }
+  data.body_size = body.size();
+  data.body.resize_and_overwrite(
+    body.size() + simdjson::SIMDJSON_PADDING, [&](char* out, size_t size) {
+      std::memcpy(out, body.data(), body.size());
+      std::memset(out + body.size(), 0, simdjson::SIMDJSON_PADDING);
+      return size;
+    });
 }
 
 [[noreturn]] void ThrowFieldParseError(std::string_view index,
@@ -959,14 +975,8 @@ std::unique_ptr<duckdb::FunctionData> EsDocBind(
                     ERR_MSG("es_doc id and body cannot be NULL"));
   }
   data->id = input.inputs[1].GetValue<std::string>();
-  data->body = input.inputs[2].GetValue<std::string>();
   ValidateDocId(data->id);
-  if (data->body.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("request body is required"));
-  }
-  data->body_size = data->body.size();
-  data->body.resize(data->body_size + simdjson::SIMDJSON_PADDING);
+  SetBody(*data, input.inputs[2], "request body is required");
   return data;
 }
 
@@ -1236,13 +1246,7 @@ std::unique_ptr<duckdb::FunctionData> EsBulkBind(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("es_bulk body cannot be NULL"));
   }
-  data->body = input.inputs[1].GetValue<std::string>();
-  if (data->body.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("no requests added"));
-  }
-  data->body_size = data->body.size();
-  data->body.resize(data->body_size + simdjson::SIMDJSON_PADDING);
+  SetBody(*data, input.inputs[1], "no requests added");
   if (EsBulkIsParallel(data->body_size)) {
     input.table_function.get_partition_data = EsBulkPartitionData;
   }

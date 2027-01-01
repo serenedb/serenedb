@@ -164,28 +164,6 @@ std::string DefaultText(const catalog::Printer& printer,
   return printer.Expression(value);
 }
 
-std::vector<IndexElement> IndexElements(const catalog::IndexDefinition& index) {
-  std::vector<IndexElement> elements;
-  elements.reserve(index.keys.size() + index.included.size());
-  for (const auto& key : index.keys) {
-    elements.emplace_back(key.column, key.expression.get());
-  }
-  for (const auto& column : index.included) {
-    elements.emplace_back(column.column, column.expression.get());
-  }
-  return elements;
-}
-
-std::vector<int16_t> IndexAttnums(const Object& index, const Object& relation) {
-  const auto& definition = index.As<catalog::IndexDefinition>();
-  std::vector<int16_t> attnums;
-  attnums.reserve(definition.keys.size() + definition.included.size());
-  for (const auto& element : IndexElements(definition)) {
-    attnums.push_back(AttnumOf(relation, element.column));
-  }
-  return attnums;
-}
-
 std::vector<std::string> IndexAttributeNames(const catalog::CatalogView& view,
                                              const Object& index) {
   const auto& definition = index.As<catalog::IndexDefinition>();

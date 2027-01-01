@@ -33,6 +33,7 @@
 #include "iresearch/vector/executor/generic.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/builtin/modules.hpp"
 #include "server/function/scalar_function.hpp"
@@ -264,10 +265,9 @@ static bool TextToInet(Vector& text, idx_t count,
     const auto inet = CIDR ? cidr_from_string(input.AsView())
                            : ipaddress_from_string(input.AsView());
     if (!inet) {
-      HandleCastError::AssignError(
-        absl::StrCat("invalid input syntax for type ", CIDR ? "cidr" : "inet",
-                     ": \"", input.AsView(), "\""),
-        parameters, ERRCODE_INVALID_TEXT_REPRESENTATION);
+      const auto error =
+        irs::pg::InvalidSyntax(CIDR ? "cidr" : "inet", input.AsView());
+      HandleCastError::AssignError(error.errmsg, parameters, error.errcode);
       out.SetNull(row);
       success = false;
       continue;
@@ -323,23 +323,13 @@ struct StructToInetLocalState : public FunctionLocalState {
   std::unique_ptr<FunctionLocalState> to_text;
 };
 
-static std::unique_ptr<FunctionLocalState> InitChildCastLocalState(
-  CastLocalStateParameters& parameters, const BoundCastInfo& cast) {
-  if (!cast.HasFunction() || !cast.HasInitLocalState()) {
-    return nullptr;
-  }
-  CastLocalStateParameters child_parameters(parameters, cast.GetCastData());
-  return cast.InitLocalState(child_parameters);
-}
-
 static std::unique_ptr<FunctionLocalState> InitStructToInetLocalState(
   CastLocalStateParameters& parameters) {
   auto& cast_data = downCast<StructToInetCastData>(*parameters.cast_data);
   auto result = std::make_unique<StructToInetLocalState>();
-  result->to_fields = InitChildCastLocalState(parameters, cast_data.to_fields);
-  result->to_variant =
-    InitChildCastLocalState(parameters, cast_data.to_variant);
-  result->to_text = InitChildCastLocalState(parameters, cast_data.to_text);
+  result->to_fields = cast_data.to_fields.InitChildState(parameters);
+  result->to_variant = cast_data.to_variant.InitChildState(parameters);
+  result->to_text = cast_data.to_text.InitChildState(parameters);
   return std::move(result);
 }
 

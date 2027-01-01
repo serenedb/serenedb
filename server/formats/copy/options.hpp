@@ -186,6 +186,8 @@ enum class CopyDialectKind : uint8_t {
 CsvOptionValue ParseReadCsvOption(const Identifier& key, const Value& value);
 
 std::string ParseDateFormatOption(LogicalTypeId type, std::string text);
+const Value& SingleCopyOption(std::span<const Value> values,
+                              const Identifier& key);
 bool CopyOptionBool(const Value& value, const Identifier& key);
 bool CopyOptionBool(std::span<const Value> values, const Identifier& key);
 std::string CopyOptionString(const Value& value, const Identifier& key);
@@ -197,18 +199,18 @@ struct CopyCompression {
 
 CopyCompression ParseCompressionOptions(
   optional_ptr<const Value> compression, optional_ptr<const Value> level,
-  std::initializer_list<BlockCodec> block_codecs = {},
+  std::span<const BlockCodec> block_codecs = {},
   std::optional<BlockCodec> default_block = std::nullopt,
   std::string_view format = {});
 CopyCompression ParseCompressionOptions(
   const identifier_map_t<std::vector<Value>>& options,
-  std::initializer_list<BlockCodec> block_codecs = {},
+  std::span<const BlockCodec> block_codecs = {},
   std::optional<BlockCodec> default_block = std::nullopt,
   std::string_view format = {});
 void CheckCopyCompression(const FileCompressionType& compression,
                           std::optional<int64_t> level);
 void TakeBlockCompressionOptions(identifier_map_t<std::vector<Value>>& options,
-                                 std::initializer_list<BlockCodec> block_codecs,
+                                 std::span<const BlockCodec> block_codecs,
                                  std::string_view format);
 std::vector<std::pair<std::string, std::string>> CopyOptionKeyValues(
   const Value& kv_struct, std::string_view what, bool text);

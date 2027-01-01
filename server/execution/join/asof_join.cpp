@@ -16,6 +16,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/expression_type.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -829,21 +830,6 @@ class AsOfProbeBuffer {
                   AsOfGlobalSourceState& gsource);
 
  public:
-  // Comparison utilities
-  static bool IsStrictComparison(ExpressionType comparison) {
-    switch (comparison) {
-      case ExpressionType::COMPARE_LESSTHAN:
-      case ExpressionType::COMPARE_GREATERTHAN:
-        return true;
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-        return false;
-      default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("Unsupported comparison type for ASOF join"));
-    }
-  }
-
   void ResolveJoin(idx_t* matches);
   bool InSamePartition(const irs::ordering::WordRow& left,
                        const irs::ordering::WordRow& right) const;
@@ -1536,41 +1522,6 @@ void AsOfLocalSourceState::ExecuteRightTask(ExecutionContext& context,
 
   // Exhausted the task data
   reader.reset();
-}
-
-//===--------------------------------------------------------------------===//
-// Pipeline Construction
-//===--------------------------------------------------------------------===//
-void PhysicalAsOfJoin::BuildPipelines(Pipeline& current,
-                                      MetaPipeline& meta_pipeline) {
-  D_ASSERT(children.size() == 2);
-  if (meta_pipeline.HasRecursiveCTE()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("AsOf joins are not supported in recursive CTEs yet"));
-  }
-  op_state.reset();
-  sink_state.reset();
-  child = 1;
-
-  // becomes a source after both children fully sink their data
-  meta_pipeline.GetState().SetPipelineSource(current, *this);
-
-  // Create one child meta pipeline that will hold the LHS and RHS pipelines
-  auto& child_meta_pipeline =
-    meta_pipeline.CreateChildMetaPipeline(current, *this);
-
-  // Build out RHS first because that is the order the join planner expects.
-  auto rhs_pipeline = child_meta_pipeline.GetBasePipeline();
-  children[1].get().BuildPipelines(*rhs_pipeline, child_meta_pipeline);
-
-  // Build out LHS
-  auto& lhs_pipeline = child_meta_pipeline.CreatePipeline();
-  children[0].get().BuildPipelines(lhs_pipeline, child_meta_pipeline);
-
-  // Despite having the same sink, LHS and everything created after it need
-  // their own (same) PipelineFinishEvent
-  child_meta_pipeline.AddFinishEvent(lhs_pipeline);
 }
 
 }  // namespace duckdb

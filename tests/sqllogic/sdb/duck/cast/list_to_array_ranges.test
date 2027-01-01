@@ -96,7 +96,7 @@ statement ok
 CREATE TABLE ranges AS
 SELECT i, [i - 1, i, i + 1, i + 2] AS numbers, ['ignored', 'text ' || i, 'a text that is not inlined ' || i] AS texts,
        [[i, i + 1], [i + 2, NULL]] AS lists, [('{"a": ' || i || '}')::JSON] AS documents,
-       CASE WHEN i % 4 <> 0 THEN [i, i + 1] END AS sparse
+       CASE WHEN i % 4 <> 0 THEN [i, i + 1] END AS sparse, [i, NULL, i + 1] AS holes
 FROM range(5000) t(i);
 
 foreach rows i>=0 i%3=0
@@ -109,11 +109,14 @@ SELECT bool_and(numbers::DOUBLE[4] = [i - 1, i, i + 1, i + 2]::DOUBLE[4]) AS who
        bool_and((lists::BIGINT[2][2])[1] = [i, i + 1]::BIGINT[2] AND (lists::BIGINT[2][2])[2][2] IS NULL) AS nested,
        bool_and(documents::VARCHAR[1] = ['{"a": ' || i || '}']::VARCHAR[1]) AS documents,
        bool_and(CASE WHEN i % 4 = 0 THEN sparse::BIGINT[2] IS NULL AND sparse::DOUBLE[2] IS NULL
-                     ELSE sparse::BIGINT[2] = [i, i + 1]::BIGINT[2] AND sparse::DOUBLE[2] = [i, i + 1]::DOUBLE[2] END) AS sparse
+                     ELSE sparse::BIGINT[2] = [i, i + 1]::BIGINT[2] AND sparse::DOUBLE[2] = [i, i + 1]::DOUBLE[2] END) AS sparse,
+       bool_and(CASE WHEN i % 4 = 0 THEN (sparse[2:2])::BIGINT[1] IS NULL
+                     ELSE (sparse[2:2])::BIGINT[1] = [i + 1]::BIGINT[1] END) AS sparse_part,
+       bool_and(((holes[2:3])::BIGINT[2])[1] IS NULL AND ((holes[2:3])::BIGINT[2])[2] = i + 1) AS holes
 FROM ranges WHERE ${rows};
 ----
-whole	part	converted_part	texts	nested	documents	sparse
-t	t	t	t	t	t	t
+whole	part	converted_part	texts	nested	documents	sparse	sparse_part	holes
+t	t	t	t	t	t	t	t	t
 
 endloop
 

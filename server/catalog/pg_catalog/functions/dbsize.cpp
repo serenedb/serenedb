@@ -77,8 +77,10 @@ std::optional<uint64_t> RelationSize(const Session& session, uint64_t oid) {
     return 0;
   }
   const auto& object = *relation.object;
-  if (Indexes && object.header.kind == Kind::View) {
-    return IndexesBytes(session.View(), object.header.oid);
+  if constexpr (Indexes) {
+    if (object.header.kind == Kind::View) {
+      return IndexesBytes(session.View(), object.header.oid);
+    }
   }
   return Data ? RelationBytes(object) : 0;
 }

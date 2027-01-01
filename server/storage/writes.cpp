@@ -284,9 +284,6 @@ class RowKeyReader {
 
   void Append(const irs::SegmentView& segment, const irs::DocumentMask& docs,
               duckdb::StringHeap& heap, std::vector<duckdb::string_t>& keys) {
-    if (docs.Empty()) {
-      return;
-    }
     ScanRows(_context, segment, &docs, _columns.ids, _columns.types,
              [&](duckdb::DataChunk& chunk) {
                AppendKeys(_encoder.Encode(chunk, _columns.ids), heap, keys,

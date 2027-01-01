@@ -393,27 +393,43 @@ void GroupedAggregateHashTable::Resize(idx_t size) {
   Verify();
 }
 
-IRS_FORCE_INLINE static idx_t NextSlot(const ht_entry_t* const entries,
-                                       const idx_t bitmask, const hash_t hash,
-                                       const idx_t slot) {
-  using Slots = irs::simd::Vec<uint64_t, LINE_SLOTS>;
-  static constexpr idx_t INCREMENT_BITS = 5;
-  const auto lines = hash >> (64 - INCREMENT_BITS) | 1;
-  const auto salt = ht_entry_t::ExtractSalt(hash);
-  const auto home = hash % LINE_SLOTS;
-  auto passed = (slot - home) % LINE_SLOTS + 1;
-  for (auto line = slot - slot % LINE_SLOTS;;
-       line = (line + lines * LINE_SLOTS) & bitmask) {
-    const auto slots = irs::simd::Load<Slots>(entries + line);
-    const auto wanted = irs::simd::MoveMask(
-      (slots == 0) | ((slots | ht_entry_t::POINTER_MASK) == salt));
-    const uint32_t from_home = std::rotr(wanted, home) >> passed << passed;
-    if (from_home != 0) [[likely]] {
-      return line + (home + std::countr_zero(from_home)) % LINE_SLOTS;
+template<typename V>
+IRS_FORCE_INLINE static size_t LabFirstLane(const V& lanes, size_t start,
+                                  size_t skipped) noexcept {
+  constexpr size_t kN = irs::simd::kLanes<V>;
+  static_assert(kN == 8);
+  if constexpr (irs::simd::kNativeMoveMask) {
+    const uint32_t rest =
+      std::rotr(irs::simd::MoveMask(lanes), static_cast<int>(start)) >> skipped;
+    return rest != 0 ? (start + skipped + std::countr_zero(rest)) % kN : kN;
+  } else {
+    const auto bytes =
+      std::bit_cast<uint64_t>(__builtin_convertvector(lanes, irs::simd::Vec<uint8_t, kN>));
+    const auto rest = std::rotr(bytes, static_cast<int>(8 * start)) >>
+                      4 * skipped >> 4 * skipped;
+    return rest != 0 ? (start + skipped + std::countr_zero(rest) / 8) % kN : kN;
+  }
+}
+
+enum LabCompare { LAB_BITS, LAB_HIGH, LAB_ODD };
+template<LabCompare COMPARE>
+IRS_FORCE_INLINE static idx_t NextSlotBy(const ht_entry_t* const entries, const idx_t bitmask, const hash_t hash, const idx_t slot) {
+  using Slots = irs::simd::Vec<uint64_t, LINE_SLOTS>; using Halves = irs::simd::Vec<uint32_t, 2 * LINE_SLOTS>; using Words = irs::simd::Vec<uint16_t, 2 * LINE_SLOTS>;
+  const auto lines = hash >> 59 | 1; const auto salt = ht_entry_t::ExtractSalt(hash); const auto home = hash % LINE_SLOTS; auto passed = (slot - home) % LINE_SLOTS + 1;
+  for (auto line = slot - slot % LINE_SLOTS;; line = (line + lines * LINE_SLOTS) & bitmask) {
+    if constexpr (COMPARE == LAB_BITS) {
+      const auto slots = irs::simd::Load<Slots>(entries + line); const auto wanted = irs::simd::MoveMask((slots == 0) | ((slots | ht_entry_t::POINTER_MASK) == salt)); const uint32_t from_home = std::rotr(wanted, home) >> passed << passed;
+      if (from_home != 0) [[likely]] { return line + (home + std::countr_zero(from_home)) % LINE_SLOTS; }
+    } else {
+      const auto halves = irs::simd::Load<Halves>(entries + line); const auto upper = __builtin_shufflevector(halves, halves, 1, 3, 5, 7, 9, 11, 13, 15); size_t first;
+      if constexpr (COMPARE == LAB_HIGH) { first = LabFirstLane((upper == 0) | ((upper | 0xFFFFU) == static_cast<uint32_t>(salt >> 32)), home, passed); }
+      else { const auto words = std::bit_cast<Words>(upper); const auto tops = __builtin_shufflevector(words, words, 1, 3, 5, 7, 9, 11, 13, 15); first = LabFirstLane((tops == 0) | (tops == static_cast<uint16_t>(hash >> 48)), home, passed); }
+      if (first != LINE_SLOTS) [[likely]] { return line + first; }
     }
     passed = 0;
   }
 }
+IRS_FORCE_INLINE static idx_t NextSlot(const ht_entry_t* const entries, const idx_t bitmask, const hash_t hash, const idx_t slot) { return NextSlotBy<LAB_ODD>(entries, bitmask, hash, slot); }
 
 IRS_FORCE_INLINE void GroupedAggregateHashTable::InsertRow(
   const data_ptr_t row_location) {
@@ -1119,28 +1135,72 @@ static FoundEntries FindSlots(ht_entry_t* const entries, const hash_t bitmask,
     }
     return found;
   }
-  irs::Resolve(hashes.sel->IsSet(), [&]<bool HAS_SEL> IRS_FORCE_INLINE {
-    const auto hash_of = [&](const idx_t row) IRS_FORCE_INLINE {
-      return hash_data[HAS_SEL ? hashes.sel->get_index_unsafe(row) : row];
-    };
-    VisitPrefetched(
-      count, true,
-      [&](const idx_t row)
-        IRS_FORCE_INLINE { return entries + (hash_of(row) & bitmask); },
-      [&](const idx_t row) IRS_FORCE_INLINE {
-        const auto hash = hash_of(row);
-        auto slot = hash & bitmask;
-        auto entry = entries[slot];
-        if (entry.IsOccupied() &&
-            entry.GetSalt() != ht_entry_t::ExtractSalt(hash)) {
-          slot = row != 0 && hash == hash_of(row - 1)
-                   ? ht_offsets[row - 1]
-                   : NextSlot(entries, bitmask, hash, slot);
-          entry = entries[slot];
-        }
-        note(row, hash, slot, entry);
-      });
-  });
+  static const int kForm = std::getenv("LAB_FORM") ? std::atoi(std::getenv("LAB_FORM")) : 0;
+  const bool large = (bitmask + 1) * sizeof(ht_entry_t) > PREFETCH_MIN_BYTES;
+  const auto as_now = [&]<LabCompare COMPARE>(const bool ahead) {
+    irs::Resolve(hashes.sel->IsSet(), [&]<bool HAS_SEL> IRS_FORCE_INLINE {
+      const auto hash_of = [&](const idx_t row) IRS_FORCE_INLINE { return hash_data[HAS_SEL ? hashes.sel->get_index_unsafe(row) : row]; };
+      VisitPrefetched(count, ahead, [&](const idx_t row) IRS_FORCE_INLINE { return entries + (hash_of(row) & bitmask); },
+        [&](const idx_t row) IRS_FORCE_INLINE {
+          const auto hash = hash_of(row);
+          auto slot = hash & bitmask;
+          auto entry = entries[slot];
+          while (entry.IsOccupied() && entry.GetSalt() != ht_entry_t::ExtractSalt(hash)) {
+            slot = row != 0 && hash == hash_of(row - 1) ? ht_offsets[row - 1] : NextSlotBy<COMPARE>(entries, bitmask, hash, slot);
+            entry = entries[slot];
+          }
+          note(row, hash, slot, entry);
+        });
+    });
+  };
+  const auto as_main = [&]<bool PEEK, bool READY>(const bool ahead) {
+    irs::Resolve(hashes.sel->IsSet(), [&]<bool HAS_SEL> IRS_FORCE_INLINE {
+      const auto hash_of = [&](const idx_t row) IRS_FORCE_INLINE { return hash_data[HAS_SEL ? hashes.sel->get_index_unsafe(row) : row]; };
+      VisitPrefetched(count, ahead, [&](const idx_t row) IRS_FORCE_INLINE { return entries + (hash_of(row) & bitmask); },
+        [&](const idx_t row) IRS_FORCE_INLINE {
+          const auto hash = hash_of(row);
+          const auto salt = ht_entry_t::ExtractSalt(hash);
+          auto& ht_offset = ht_offsets[row];
+          if constexpr (!READY) { ht_offset = hash & bitmask; }
+          bool peeked = !PEEK;
+          while (true) {
+            auto& entry = entries[ht_offset];
+            if (!entry.IsOccupied()) {
+              if constexpr (CREATE_MISSING) { entry.SetSalt(salt); }
+              empty_vector.set_index(found.empty++, row);
+              break;
+            }
+            if (entry.GetSalt() == salt) [[likely]] {
+              compare_vector.set_index(found.to_compare++, row);
+              break;
+            }
+            if (row != 0 && hash == hash_of(row - 1)) { ht_offset = ht_offsets[row - 1]; }
+            else if (!peeked) { peeked = true; ht_offset = ht_offset - ht_offset % LINE_SLOTS + (ht_offset + 1) % LINE_SLOTS; }
+            else { ht_offset = NextSlotBy<LAB_ODD>(entries, bitmask, hash, ht_offset); }
+          }
+        });
+    });
+  };
+  switch (kForm) {
+    case 0: as_now.template operator()<LAB_BITS>(true); break;
+    case 1: as_now.template operator()<LAB_ODD>(true); break;
+    case 2: as_now.template operator()<LAB_ODD>(large); break;
+    case 3: as_now.template operator()<LAB_HIGH>(true); break;
+    case 4: {
+      idx_t occupied = 0;
+      for (idx_t row = 0; row < count; row++) {
+        ht_offsets[row] = hash_data[hashes.sel->get_index(row)] & bitmask;
+        if constexpr (CREATE_MISSING) { occupied += entries[ht_offsets[row]].IsOccupied(); }
+      }
+      as_main.template operator()<false, true>(false);
+      D_ASSERT(occupied <= found.empty + found.to_compare);
+      asm volatile("" : : "r"(occupied));
+      break;
+    }
+    case 5: as_main.template operator()<false, false>(true); break;
+    case 6: as_main.template operator()<false, false>(large); break;
+    default: as_main.template operator()<true, false>(large); break;
+  }
   return found;
 }
 

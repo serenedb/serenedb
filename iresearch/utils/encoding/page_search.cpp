@@ -223,7 +223,7 @@ bool PageSearch::Matters(const Page& page, size_t at) noexcept {
   if (Goes(page, at, before & kind.rests, false)) {
     return true;
   }
-  return page.of_nodes != 0 && (in_node || Goes(page, at, kind.rests, true)) &&
+  return page.of_nodes != 0 && Goes(page, at, kind.rests, true) &&
          Goes(page, at, OpenInNodes(page) & kind.rests, true);
 }
 

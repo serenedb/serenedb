@@ -863,6 +863,13 @@ IRS_TARGET_AVX512 IRS_FORCE_INLINE inline void Scatter64(void* base,
   }
 }
 
+IRS_TARGET_AVX512 IRS_FORCE_INLINE inline __m512i LoadApart(
+  const void* from) noexcept {
+  auto lanes = _mm512_loadu_si512(from);
+  asm("" : "+v"(lanes));
+  return lanes;
+}
+
 IRS_TARGET_AVX512 IRS_FORCE_INLINE inline U64x8 ExpandLoad64(
   U64x8 into, uint8_t mask, const uint64_t* from) noexcept {
   return __builtin_bit_cast(

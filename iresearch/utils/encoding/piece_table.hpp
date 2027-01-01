@@ -54,7 +54,8 @@ class PieceTable {
                std::vector<uint16_t>& codes) const;
 
   size_t MemoryUsage() const noexcept {
-    return _rows.capacity() + _ids.capacity() * sizeof(uint32_t) +
+    return _rows.capacity() +
+           (_ids.capacity() + _fences.capacity()) * sizeof(uint32_t) +
            _non_ascii.capacity() * sizeof(uint16_t);
   }
 
@@ -69,7 +70,10 @@ class PieceTable {
   void Fill(const PoolView& pool, std::span<const uint8_t> classes);
 
   Buffer _rows;
+  static constexpr size_t kFence = 64;
+
   std::vector<uint32_t> _ids;
+  std::vector<uint32_t> _fences;
   std::vector<uint16_t> _non_ascii;
   CodeBook _codes;
   size_t _size = 0;

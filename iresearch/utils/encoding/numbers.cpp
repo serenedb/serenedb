@@ -287,6 +287,23 @@ void WidenRuns(const W* IRS_RESTRICT in, size_t rows, U base,
   }
 }
 
+class ReadAhead {
+ public:
+  IRS_FORCE_INLINE void Read(size_t block, const byte_type* next,
+                             size_t bytes) noexcept {
+    constexpr size_t kLine = 64;
+    constexpr size_t kMost = 2048;
+    if (block == std::exchange(_next, block + 1)) {
+      for (size_t at = 0; at < std::min(bytes, kMost); at += kLine) {
+        __builtin_prefetch(next + at);
+      }
+    }
+  }
+
+ private:
+  size_t _next = 0;
+};
+
 class PackedData {
  public:
   void Open(PartCursor& in, size_t blocks) { _offsets.Open(in, blocks + 1); }
@@ -315,9 +332,17 @@ class PackedData {
             static_cast<unsigned>(_offsets[block + 1] - first)};
   }
 
+  IRS_FORCE_INLINE Place Read(size_t block) noexcept {
+    const auto place = Block(block);
+    const size_t bytes = place.bits * kLaneBytes;
+    _ahead.Read(block, place.data + bytes, bytes);
+    return place;
+  }
+
  private:
   PackedLine _offsets;
   const byte_type* _data = nullptr;
+  ReadAhead _ahead;
 };
 
 class Exceptions {
@@ -435,7 +460,7 @@ class PackedNumbers final : public Numbers<U> {
 
   void Read(size_t block, U* out) final {
     const size_t rows = RowsOf(block, this->Size());
-    const auto [data, bits] = _packed.Block(block);
+    const auto [data, bits] = _packed.Read(block);
     const auto base = static_cast<U>(_bases[block] + _bias);
     if constexpr (std::is_same_v<U, W>) {
       bitpack::UnpackBlock<U>(data, rows, bits, base, out);
@@ -519,7 +544,7 @@ class DeltaNumbers final : public Numbers<U> {
 
   void Read(size_t block, U* out) final {
     const size_t rows = RowsOf(block, this->Size());
-    const auto [data, bits] = _packed.Block(block);
+    const auto [data, bits] = _packed.Read(block);
     const auto first = static_cast<U>(_firsts[block] + _bias);
     const auto least = static_cast<W>(_least[block]);
     uint16_t starts[kListRoom];
@@ -619,7 +644,10 @@ class BinNumbers final : public Numbers<U> {
   void Read(size_t block, U* out) final {
     const size_t rows = RowsOf(block, this->Size());
     alignas(64) uint8_t ids[kBlockRows + 64];
-    const auto* in = _data + _offsets[block];
+    const uint64_t offset = _offsets[block];
+    const auto* in = _data + offset;
+    const uint64_t bytes = _offsets[block + 1] - offset;
+    _ahead.Read(block, in + bytes, bytes);
     const size_t bit = ReadIds(in, rows, ids);
     if (_holds_nulls) {
       KeepNulls(block, rows, ids);
@@ -711,6 +739,7 @@ class BinNumbers final : public Numbers<U> {
   PackedLine _bases;
   PackedLine _offsets;
   const byte_type* _data = nullptr;
+  ReadAhead _ahead;
   StepRange<W> _steps;
   uint64_t _rise = 0;
   W _least = 0;

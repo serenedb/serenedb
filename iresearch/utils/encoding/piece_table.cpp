@@ -93,22 +93,31 @@ void PieceTable::Build(const PoolView& pool, std::span<const uint8_t> classes,
   } else {
     Fill<16>(pool, classes);
   }
+  for (size_t code = 0; code < _size; code += kFence) {
+    _fences.push_back(_ids[code]);
+  }
 }
 
 void PieceTable::CodesOf(std::span<const uint32_t> ids,
                          std::vector<uint16_t>& codes) const {
   for (size_t bin = 0; bin != _codes.Bins(); ++bin) {
-    auto at = _ids.begin() + _codes.FirstCode(bin);
-    const auto end = bin + 1 == _codes.Bins()
-                       ? _ids.end()
-                       : _ids.begin() + _codes.FirstCode(bin + 1);
+    const size_t first = _codes.FirstCode(bin);
+    const size_t end =
+      bin + 1 == _codes.Bins() ? _size : _codes.FirstCode(bin + 1);
+    auto fence = _fences.begin() + (first + kFence - 1) / kFence;
+    const auto last = _fences.begin() + (end + kFence - 1) / kFence;
     for (const uint32_t id : ids) {
-      at = std::lower_bound(at, end, id);
-      if (at == end) {
-        break;
+      fence = std::upper_bound(fence, last, id);
+      const size_t to = static_cast<size_t>(fence - _fences.begin()) * kFence;
+      const size_t until = std::min(to, end);
+      size_t code = std::max(first, to - std::min(to, kFence));
+      size_t less = 0;
+      for (size_t i = code; i < until; ++i) {
+        less += _ids[i] < id ? 1 : 0;
       }
-      if (*at == id) {
-        codes.push_back(static_cast<uint16_t>(at - _ids.begin()));
+      code += less;
+      if (code < until && _ids[code] == id) {
+        codes.push_back(static_cast<uint16_t>(code));
       }
     }
   }

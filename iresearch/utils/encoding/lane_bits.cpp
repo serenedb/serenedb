@@ -245,8 +245,8 @@ IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE inline Wide<Word> LoadWide(
 
 template<typename Word>
 IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE inline Wide<Word> SpreadWide(
-  const Wide<Word>& words, auto mask) noexcept {
-  const auto lanes = reinterpret_cast<__m512i>(words);
+  const byte_type* words, auto mask) noexcept {
+  const auto lanes = simd::LoadApart(words);
   if constexpr (sizeof(Word) == sizeof(uint16_t)) {
     return reinterpret_cast<Wide<Word>>(_mm512_maskz_expand_epi16(mask, lanes));
   } else if constexpr (sizeof(Word) == sizeof(uint32_t)) {
@@ -383,7 +383,7 @@ IRS_TARGET_AVX512_VBMI2 void UnpackWide(const byte_type* in, size_t bit,
     const Wide<Word> end = at + width;
     const auto more = end > kLast;
     const auto mask = simd::MoveMask(more);
-    const auto fresh = SpreadWide<Word>(LoadWide<Word>(next), mask);
+    const auto fresh = SpreadWide<Word>(next, mask);
     next += sizeof(Word) * static_cast<size_t>(std::popcount(mask));
     simd::Store(out + i, (word >> 1 >> at | fresh << (kLast - at)) &
                            LowBitsWide<Word>(width));

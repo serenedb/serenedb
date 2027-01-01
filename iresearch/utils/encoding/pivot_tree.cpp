@@ -207,9 +207,9 @@ IRS_TARGET_AVX512_VBMI2 void MergeSidesWide(const byte_type* in, size_t bit,
     const uint64_t word = BitsAt(in, bit + i);
     const auto ones = static_cast<size_t>(std::popcount(word));
     const auto lefts =
-      _mm512_maskz_expand_epi8(~word, _mm512_loadu_si512(left.from));
+      _mm512_maskz_expand_epi8(~word, simd::LoadApart(left.from));
     const auto merged =
-      _mm512_mask_expand_epi8(lefts, word, _mm512_loadu_si512(right.from));
+      _mm512_mask_expand_epi8(lefts, word, simd::LoadApart(right.from));
     _mm512_storeu_si512(out + i, merged);
     left.from += (64 - ones) & left.moves;
     right.from += ones & right.moves;

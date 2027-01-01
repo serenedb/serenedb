@@ -96,7 +96,7 @@ class NeedleMarks {
   size_t _size;
   std::array<byte_type, kMost + kPieceReach> _needle{};
   std::vector<Kind> _kinds{Kind{}};
-  std::vector<Mark> _marks;
+  ScratchVector<Mark> _marks;
   Kind _wanted{.finishes = kWithin};
   std::vector<uint32_t> _wanted_pieces;
   bool _everywhere = false;

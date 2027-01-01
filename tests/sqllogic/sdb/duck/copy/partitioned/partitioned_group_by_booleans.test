@@ -1,0 +1,25 @@
+control substitution on
+
+statement ok
+COPY (SELECT i % 3 AS part, CASE WHEN i % 5 <> 0 THEN i <> 4 END AS all_but_one,
+             CASE WHEN i % 5 <> 0 THEN i = 4 END AS only_one
+      FROM range(6000) AS t(i))
+TO '${__TEST_DIR__}/booleans_by_part' (FORMAT PARQUET, PARTITION_BY (part));
+
+
+query
+EXPLAIN (FORMAT compact) SELECT part, bool_and(all_but_one) AS none_false, bool_or(only_one) AS one_true
+FROM read_parquet('${__TEST_DIR__}/booleans_by_part/*/*.parquet', hive_partitioning = true) GROUP BY part;
+----
+QUERY PLAN
+<slt:ignore>PARTITIONED_AGGREGATE<slt:ignore>bool_and(<slt:ignore>bool_or(<slt:ignore>
+
+
+query
+SELECT part, bool_and(all_but_one) AS none_false, bool_or(only_one) AS one_true, count(*) AS rows
+FROM read_parquet('${__TEST_DIR__}/booleans_by_part/*/*.parquet', hive_partitioning = true) GROUP BY part ORDER BY part;
+----
+part	none_false	one_true	rows
+0	t	f	2000
+1	f	t	2000
+2	t	f	2000

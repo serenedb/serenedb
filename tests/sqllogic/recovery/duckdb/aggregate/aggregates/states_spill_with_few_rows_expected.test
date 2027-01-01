@@ -4,28 +4,28 @@ control substitution on
 # description: a GROUP BY that expects few rows exports large states and then gets many groups
 
 statement ok
-CREATE TABLE one AS SELECT 100000 AS n;
+CREATE TABLE one AS SELECT 200000 AS n;
 
 statement ok
-SET GLOBAL memory_limit = '64MB';
+SET GLOBAL memory_limit = '128MB';
 
 statement ok
 SET temp_directory = '${__TEST_DIR__}/states_spill_with_few_rows_expected';
 
-foreach threads 1 4
+foreach threads 1 2 4
 
 statement ok
 SET threads = ${threads};
 
 query
 SELECT count(*) AS groups, sum(length(text)) AS letters, max(length(text)) AS longest
-FROM (SELECT CASE WHEN x < 60000 THEN x % 20 ELSE x END AS g, string_agg(repeat('x', 1000), '') AS text
+FROM (SELECT CASE WHEN x < 160000 THEN x % 3000 ELSE x END AS g, string_agg(repeat('x', 1000), '') AS text
       FROM (SELECT unnest(range(n)) AS x FROM one) AS numbers
       WHERE x % 2 = 0
       GROUP BY g) AS per_group;
 ----
 groups	letters	longest
-20010	50000000	3000000
+21500	100000000	54000
 
 
 endloop

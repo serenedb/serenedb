@@ -124,26 +124,22 @@ struct VariantPathFunction {
   }
 
   //! Walks the VARIANT using a path, which may be either (partially) shredded
-  //! or unshredded. Returns nullopt if the path is missing in the VARIANT, and
-  //! the present value with VariantNode otherwise.
-  static std::optional<VariantNode> ResolvePath(
-    VariantNode node, std::span<const VariantPathComponent> path) {
-    for (const auto& component : path) {
-      if (component.lookup_mode == VariantChildLookupMode::BY_INDEX) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
-          ERR_MSG("Path indexes are not supported for this function"));
-      }
-      if (node.GetTypeId() != VariantLogicalType::OBJECT) {
-        return {};
-      }
-      node = node.GetField(component.key);
-      if (node.IsMissing()) {
-        return {};
-      }
+  //! or unshredded. The value is missing if the path is missing in the VARIANT.
+  static VariantNode ResolvePath(const VariantNode& node,
+                                 std::span<const VariantPathComponent> path) {
+    if (path.empty()) {
+      return node;
     }
-
-    return node;
+    const auto& component = path.front();
+    if (component.lookup_mode == VariantChildLookupMode::BY_INDEX) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Path indexes are not supported for this function"));
+    }
+    if (path.size() == 1) {
+      return node.GetField(component.key);
+    }
+    return ResolvePath(node.GetField(component.key), path.subspan(1));
   }
 };
 

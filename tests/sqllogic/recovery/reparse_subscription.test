@@ -3,7 +3,7 @@ CREATE SUBSCRIPTION "Dota TV" CONNECTION 'host=127.0.0.1 port=1 dbname=dota'
 PUBLICATION draft WITH (connect = false, slot_name = NONE);
 
 statement ok
-SET sdb_faults = 'verify_statement_reparse';
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
 
 statement ok
 ALTER SUBSCRIPTION "Dota TV" DISABLE;
@@ -39,7 +39,7 @@ db error: ERROR: cannot enable subscription that does not have a slot name
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT subconninfo, subenabled, subbinary, suborigin, subdisableonerr, subskiplsn

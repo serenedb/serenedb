@@ -14,15 +14,15 @@ foreach method copy reparse serialize
 
 onlyif method=copy
 statement ok
-SET sdb_faults = 'verify_statement_copy';
+SET GLOBAL sdb_faults = 'verify_statement_copy';
 
 onlyif method=reparse
 statement ok
-SET sdb_faults = 'verify_statement_reparse';
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
 
 onlyif method=serialize
 statement ok
-SET sdb_faults = 'verify_statement_serialize';
+SET GLOBAL sdb_faults = 'verify_statement_serialize';
 
 query
 SELECT hero, misses, opener, finisher FROM replay MATCH_RECOGNIZE (
@@ -122,6 +122,6 @@ day_id	earlier	later	so_far	warmer
 5	4	NULL	7	NULL
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 endloop

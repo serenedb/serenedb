@@ -32,6 +32,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
+#include "server/network/http/client.hpp"
 
 namespace irs::httpfs {
 namespace {
@@ -285,15 +286,30 @@ std::string Upload::ClaimCleanup() {
   return _upload;
 }
 
-void Upload::RunCleanup(const std::string& upload) noexcept {
-  std::string error;
+std::exception_ptr Upload::SendAbort(const std::string& upload) noexcept {
   try {
+    if (_query->aborts_unanswered.load(std::memory_order_relaxed)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+        ERR_MSG("The store did not answer the abort of another upload"));
+    }
     duckdb::TaskScheduler::InterruptScope held;
     _store->UploadAbort(_key, upload);
+    return nullptr;
   } catch (const std::exception& ex) {
+    if (!http::IsRefusal(pg::ToSqlError(ex))) {
+      _query->aborts_unanswered.store(true, std::memory_order_relaxed);
+    }
+    return std::current_exception();
+  }
+}
+
+void Upload::RunCleanup(const std::string& upload) noexcept {
+  std::string error;
+  if (const auto failure = SendAbort(upload)) {
     error = absl::StrCat("Failed to abort the multipart upload of \"",
-                         _store->Display(_key), "\": ", ex.what());
-  } catch (...) {
+                         _store->Display(_key),
+                         "\": ", pg::ToSqlError(failure).errmsg);
   }
   absl::MutexLock lock{&_mutex};
   if (_failure.abort.empty()) {
@@ -808,12 +824,7 @@ bool Upload::Abort() {
   discarded.reset();
   std::exception_ptr abort_error;
   if (owner) {
-    try {
-      duckdb::TaskScheduler::InterruptScope held;
-      _store->UploadAbort(_key, upload);
-    } catch (const std::exception&) {
-      abort_error = std::current_exception();
-    }
+    abort_error = SendAbort(upload);
     absl::MutexLock lock{&_mutex};
     _cleanup = Cleanup::Done;
     _lifecycle = Lifecycle::Aborted;

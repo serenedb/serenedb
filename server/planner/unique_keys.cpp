@@ -232,6 +232,9 @@ bool JoinedRowsAreUnique(LogicalOperator& op,
       return is_unique(0);
     case JoinType::INNER:
     case JoinType::LEFT:
+      if (op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
+        return is_unique(0);
+      }
       return has_one_partner(0) &&
              (is_unique(0) ||
               (type == JoinType::INNER && has_one_partner(1) && is_unique(1)));
@@ -374,6 +377,7 @@ bool AreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
       }
       case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
         return GroupsAreCovered(downCast<LogicalAggregate>(node), keys);
+      case LogicalOperatorType::LOGICAL_ASOF_JOIN:
       case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
       case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
         return trace_sources &&

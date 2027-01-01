@@ -1144,6 +1144,23 @@ void ReuseExistingScoreColumn(duckdb::Expression& order_expr,
   }
 }
 
+// The column that the rows of a projection are sorted by first
+std::optional<size_t> SortKeyAbove(
+  duckdb::optional_ptr<duckdb::LogicalOperator> parent) {
+  if (!parent ||
+      parent->type != duckdb::LogicalOperatorType::LOGICAL_ORDER_BY) {
+    return std::nullopt;
+  }
+  const auto& key =
+    *irs::utils::downCast<duckdb::LogicalOrder>(*parent).orders[0].expression;
+  if (key.GetExpressionType() != duckdb::ExpressionType::BOUND_COLUMN_REF) {
+    return std::nullopt;
+  }
+  return irs::utils::downCast<duckdb::BoundColumnRefExpression>(key)
+    .Binding()
+    .column_index.GetIndex();
+}
+
 void RewriteSearchCalls(std::unique_ptr<duckdb::LogicalOperator>& plan,
                         duckdb::optional_ptr<duckdb::LogicalOperator> parent,
                         std::unique_ptr<duckdb::LogicalOperator>& root,
@@ -1154,8 +1171,20 @@ void RewriteSearchCalls(std::unique_ptr<duckdb::LogicalOperator>& plan,
 
   const auto& op = *plan;
   switch (plan->type) {
+    case duckdb::LogicalOperatorType::LOGICAL_PROJECTION: {
+      // A scan gives one distance. A LIMIT needs the one that sorts the rows.
+      const auto key = SortKeyAbove(parent);
+      if (key) {
+        RewriteCallInExpr(plan->expressions[*key], op, rewrite);
+      }
+      for (size_t i = 0; i != plan->expressions.size(); ++i) {
+        if (i != key) {
+          RewriteCallInExpr(plan->expressions[i], op, rewrite);
+        }
+      }
+      break;
+    }
     case duckdb::LogicalOperatorType::LOGICAL_FILTER:
-    case duckdb::LogicalOperatorType::LOGICAL_PROJECTION:
     case duckdb::LogicalOperatorType::LOGICAL_WINDOW:
       for (auto& e : plan->expressions) {
         RewriteCallInExpr(e, op, rewrite);

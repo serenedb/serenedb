@@ -1,0 +1,78 @@
+control substitution on
+
+# The distance in ORDER BY takes the scan, so the LIMIT reaches the index, and the other distance is computed for the rows that come out
+
+foreach kind ivf hnsw
+
+statement ok
+CREATE TABLE apart (id INT PRIMARY KEY, body TEXT, v FLOAT[3]);
+
+
+statement ok
+INSERT INTO apart SELECT i, CASE WHEN i % 1000 = 0 THEN 'rare word' ELSE 'word' END, [sin(i), cos(i), sin(i * 0.37)]::FLOAT[3] FROM range(20000) t(i);
+
+
+statement ok
+CREATE INDEX apart_idx ON apart USING inverted (id, body words, v ${kind} (metric = 'cosine')) INCLUDE (id);
+
+
+statement ok
+VACUUM apart;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, v <=> [1, 0, 0]::FLOAT[3] AS d FROM apart_idx ORDER BY v <=> [0, 1, 0]::FLOAT[3] LIMIT 5;
+----
+QUERY PLAN
+
+
+query
+EXPLAIN (FORMAT compact) SELECT v <=> [1, 0, 0]::FLOAT[3] AS d, v <=> [0, 0, 1]::FLOAT[3] AS e FROM apart_idx WHERE id > 100 ORDER BY v <=> [0, 1, 0]::FLOAT[3] LIMIT 5;
+----
+QUERY PLAN
+
+
+statement ok
+PREPARE two_vectors AS SELECT id, round((v <=> $1::FLOAT[3])::NUMERIC, 3) AS d FROM apart_idx ORDER BY v <=> $2::FLOAT[3] LIMIT 5;
+
+
+query
+EXPLAIN (FORMAT compact) EXECUTE two_vectors('[0,1,0]', '[0,1,0]');
+----
+QUERY PLAN
+
+
+query
+SELECT id, round((v <=> [1, 0, 0]::FLOAT[3])::NUMERIC, 3) AS d FROM apart_idx ORDER BY v <=> [0, 1, 0]::FLOAT[3] LIMIT 1;
+----
+id	d
+
+
+query
+EXECUTE two_vectors('[1,0,0]', '[0,1,0]');
+----
+id	d
+
+
+# A text score can only come from the scan, so it takes the scan, wherever it stands
+
+query
+SELECT id, BM25(apart_idx.tableoid) > 0 AS scored FROM apart_idx WHERE body @@ 'rare' ORDER BY v <=> [0, 1, 0]::FLOAT[3] LIMIT 2;
+----
+id	scored
+
+
+query
+SELECT v <=> [1, 0, 0]::FLOAT[3] < 2 AS near, BM25(apart_idx.tableoid) > 0 AS scored FROM apart_idx WHERE body @@ 'rare' ORDER BY v <=> [0, 1, 0]::FLOAT[3], id LIMIT 2;
+----
+near	scored
+
+
+statement ok
+DEALLOCATE two_vectors;
+
+
+statement ok
+DROP TABLE apart;
+
+endloop

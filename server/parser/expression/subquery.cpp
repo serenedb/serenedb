@@ -22,6 +22,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/expression/case.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -44,6 +45,7 @@ std::unique_ptr<SubqueryExpression> SubqueryExpression::Scalar(
 }
 
 std::string SubqueryExpression::ToString() const {
+  StackDepth::Check();
   switch (subquery_type) {
     case SubqueryType::ANY:
       return absl::StrCat("(", child->ToString(), " ",

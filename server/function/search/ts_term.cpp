@@ -55,6 +55,12 @@ void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
     AddMaybeNegated<irs::Empty>(parent, ctx, column_info);
     return;
   }
+  if (EqualsSkippedTime(ctx.client_context, column_info.logical_type, value,
+                        *exact)) {
+    AddNumericRange(MaybeNegated(parent, ctx, column_info), ctx, column_info,
+                    &value, false, &value, false);
+    return;
+  }
   if (auto s = SetupTermClause(clause, column_info, *exact); !s.ok()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(s.message()),

@@ -23,6 +23,7 @@ namespace duckdb {
 class VariantIterator;
 
 struct VariantUtils {
+  [[noreturn]] static void ThrowRowTooLarge();
   static bool IsNestedType(const UnifiedVariantVectorData& variant, idx_t row,
                            uint32_t value_index) {
     const auto type_id = variant.GetTypeId(row, value_index);

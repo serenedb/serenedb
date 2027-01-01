@@ -44,7 +44,7 @@ class GroupedAggregateData {
   std::vector<LogicalType> aggregate_return_types;
   //! Pointers to the aggregates
   std::vector<BoundAggregateExpression*> bindings;
-  idx_t filter_count;
+  idx_t filter_count = 0;
   GroupLimit group_limit;
   optional_idx minimum_aggregate;
   int64_t minimum = 0;

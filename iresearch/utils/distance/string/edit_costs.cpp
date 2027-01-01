@@ -29,6 +29,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/distance/string/edit_kernels.hpp"
 #include "iresearch/utils/distance/string/pattern_index.hpp"

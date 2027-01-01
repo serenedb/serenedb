@@ -9,7 +9,9 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/normalizer.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/function/scalar/string/functions.hpp"
@@ -22,7 +24,8 @@ idx_t DecodeCodepoint(const char* input, idx_t size, int32_t& codepoint) {
   uint32_t decoded;
   const auto bytes = irs::utf8_utils::DecodeWellFormed(input, size, decoded);
   if (bytes == 0) {
-    throw InternalException("Invalid UTF-8 encountered in DecodeCodepoint");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Invalid UTF-8 encountered in DecodeCodepoint"));
   }
   codepoint = static_cast<int32_t>(decoded);
   return bytes;

@@ -22,7 +22,7 @@ CREATE [ OR REPLACE ] [ PERSISTENT | TEMPORARY ] SECRET [ IF NOT EXISTS ] [ name
 )
 ```
 
-- `PERSISTENT` creates a secret for all sessions, which is also there after a restart. Without it, or with `TEMPORARY`, the secret belongs to your session and ends with it: see [Temporary and persistent secrets](../../../data/object-storage/credentials.md#persistent-secrets).
+- `PERSISTENT` creates a secret for all sessions, which is also there after a restart, and which [`GRANT USAGE ON SECRET`](../../../data/object-storage/credentials.md#grant-usage) lets other roles use. Without it, or with `TEMPORARY`, the secret belongs to your session and ends with it: see [Temporary and persistent secrets](../../../data/object-storage/credentials.md#persistent-secrets).
 - A secret without a `name` is called `__default_` and its type, such as `__default_s3`.
 - `TYPE` names the service, and `PROVIDER` where the values come from: see [Secret types](../../../data/object-storage/credentials.md#types-of-secrets) and [Secret providers](../../../data/object-storage/credentials.md#secret-providers).
 - `SCOPE` ties the secret to paths that begin with it, where the name of a bucket or a host counts as a whole: see [Secrets for different paths](../../../data/object-storage/credentials.md#creating-multiple-secrets-for-the-same-service-type).

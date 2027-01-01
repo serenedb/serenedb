@@ -11,6 +11,7 @@
 
 #include "server/parser/statement_type.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/strip.h>
 
 #include <magic_enum/magic_enum.hpp>
@@ -28,6 +29,16 @@ void StatementProperties::Writes(sdb::catalog::Oid server) {
     sdb::catalog::ThrowWritesTwoPlaces();
   }
   writes = server;
+}
+
+void StatementProperties::AddFiles(const StatementProperties& scan) {
+  file_grants.append_range(scan.file_grants);
+  for (const auto role : scan.file_roles) {
+    if (!absl::c_linear_search(file_roles, role)) {
+      file_roles.push_back(role);
+    }
+  }
+  storage_locations.append_range(scan.storage_locations);
 }
 
 }  // namespace duckdb

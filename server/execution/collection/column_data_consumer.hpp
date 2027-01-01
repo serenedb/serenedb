@@ -31,7 +31,8 @@ class ColumnDataConsumer {
   struct ChunkReference {
    public:
     ChunkReference(ColumnDataCollectionSegment* segment_p,
-                   uint32_t chunk_index_p);
+                   uint32_t chunk_index_p)
+      : segment(segment_p), chunk_index_in_segment(chunk_index_p) {}
     uint32_t GetMinimumBlockID() const;
     friend bool operator<(const ChunkReference& lhs,
                           const ChunkReference& rhs) {
@@ -49,8 +50,9 @@ class ColumnDataConsumer {
   };
 
  public:
-  ColumnDataConsumer(ColumnDataCollection& collection,
-                     std::vector<column_t> column_ids);
+  ColumnDataConsumer(ColumnDataCollection& collection_p,
+                     std::vector<column_t> column_ids)
+    : collection(collection_p), column_ids(std::move(column_ids)) {}
 
   idx_t Count() const { return collection.Count(); }
 

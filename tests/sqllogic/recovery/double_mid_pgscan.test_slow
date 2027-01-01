@@ -1,0 +1,78 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS lobby (TYPE postgres);
+
+statement ok
+CALL postgres_execute('lobby', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH lobby;
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS draft (TYPE postgres);
+
+statement ok
+CALL postgres_execute('draft', 'CREATE TABLE radiant (slot INT PRIMARY KEY, pick TEXT)');
+
+statement ok
+CALL postgres_execute('draft', 'CREATE TABLE dire (slot INT PRIMARY KEY, pick TEXT)');
+
+statement ok
+CALL postgres_execute('draft', 'INSERT INTO radiant VALUES (2, ''Pudge'')');
+
+statement ok
+CALL postgres_execute('draft', 'INSERT INTO dire VALUES (2, ''Chinchopa'')');
+
+statement ok
+CALL postgres_execute('draft', 'CREATE PUBLICATION mid_or_feed FOR TABLE radiant, dire');
+
+statement ok
+CREATE TABLE radiant (slot INT PRIMARY KEY);
+
+statement ok
+CREATE TABLE dire (slot INT PRIMARY KEY);
+
+statement ok
+SET sdb_faults = 'subscription_disable_after_failed_start';
+
+statement ok
+CREATE SUBSCRIPTION double_mid CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}'
+PUBLICATION mid_or_feed;
+
+query ok retry 120 backoff 250ms
+SELECT subenabled FROM pg_subscription WHERE subname = 'double_mid';
+----
+subenabled
+f
+
+statement ok
+SET sdb_faults = '-subscription_disable_after_failed_start';
+
+query
+SELECT sync_error_count, apply_error_count, (SELECT count(*) FROM radiant) + (SELECT count(*) FROM dire) AS picks
+FROM pg_stat_subscription_stats WHERE subname = 'double_mid';
+----
+sync_error_count	apply_error_count	picks
+1	0	0
+
+statement ok
+ALTER TABLE radiant ADD COLUMN pick TEXT;
+
+statement ok
+ALTER TABLE dire ADD COLUMN pick TEXT;
+
+statement ok
+ALTER SUBSCRIPTION double_mid ENABLE;
+
+query ok retry 120 backoff 250ms
+SELECT slot, radiant.pick AS good_guys, dire.pick AS bad_guys FROM radiant JOIN dire USING (slot);
+----
+slot	good_guys	bad_guys
+2	Pudge	Chinchopa
+
+statement ok
+DROP SUBSCRIPTION double_mid;
+
+statement ok
+DETACH draft;

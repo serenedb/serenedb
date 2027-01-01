@@ -16,13 +16,7 @@
 #include "server/remote/iceberg/metadata/manifest_list.hpp"
 #include "server/remote/iceberg/metadata/record_columns.hpp"
 
-namespace duckdb {
-namespace manifest_list {
-
-ManifestListReader::ManifestListReader(const AvroScan& scan)
-  : BaseManifestReader(scan) {}
-
-ManifestListReader::~ManifestListReader() = default;
+namespace duckdb::manifest_list {
 
 void ManifestListReader::Read() {
   if (finished) {
@@ -52,5 +46,4 @@ void ManifestListReader::ReadChunk(
   }
 }
 
-}  // namespace manifest_list
-}  // namespace duckdb
+}  // namespace duckdb::manifest_list

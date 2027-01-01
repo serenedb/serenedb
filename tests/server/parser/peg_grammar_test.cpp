@@ -25,7 +25,6 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
 #include "server/parser/peg/tokenizer/parser.hpp"
@@ -74,7 +73,7 @@ std::string ErrorOf(Function&& function) {
   try {
     function();
   } catch (const std::exception& e) {
-    return duckdb::ErrorData{e}.RawMessage();
+    return e.what();
   }
   return {};
 }

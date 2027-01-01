@@ -27,6 +27,7 @@
 #include <utility>
 
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/binary/header.hpp"
 #include "server/formats/copy/batch_builder.hpp"
 #include "server/formats/csv/fields.hpp"
@@ -211,8 +212,9 @@ duckdb::idx_t BinaryCopyDecoder::Decode(duckdb::DataChunk& output,
   }
   FailRow(_lines + first_row,
           first_error ? std::move(first_error)
-                      : pg::SqlError(ERRCODE_INVALID_BINARY_REPRESENTATION,
-                                     "incorrect binary data format"),
+                      : MakeSqlError(SQL_ERROR_DATA(
+                          ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                          ERR_MSG("incorrect binary data format"))),
           first_column);
   return 0;
 }
@@ -270,8 +272,9 @@ duckdb::idx_t BinaryCopyDecoder::DecodeFiltered(duckdb::DataChunk& output,
   }
   FailRow(_lines + first_row,
           first_error ? std::move(first_error)
-                      : pg::SqlError(ERRCODE_INVALID_BINARY_REPRESENTATION,
-                                     "incorrect binary data format"),
+                      : MakeSqlError(SQL_ERROR_DATA(
+                          ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                          ERR_MSG("incorrect binary data format"))),
           first_column);
   return 0;
 }

@@ -11,6 +11,8 @@
 
 #include "iresearch/vector/list.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -60,32 +62,11 @@ VectorListBuffer::VectorListBuffer(AllocatedData allocated_data_p,
   child = std::make_unique<Vector>(Vector::Ref(parent.GetChild()));
 }
 
-void VectorListBuffer::Reserve(idx_t to_reserve) { child->Reserve(to_reserve); }
-
-void VectorListBuffer::AppendToChild(const Vector& to_append,
-                                     idx_t to_append_size) {
-  child->Append(to_append, to_append_size, VectorAppendMode::ALLOW_RESIZE);
-}
-
 void VectorListBuffer::AppendToChild(const Vector& to_append,
                                      const SelectionVector& sel,
                                      idx_t to_append_size) {
   child->Append(to_append, sel, to_append_size, VectorAppendMode::ALLOW_RESIZE);
 }
-
-void VectorListBuffer::PushBack(const Value& insert) {
-  child->Append(insert, VectorAppendMode::ALLOW_RESIZE);
-}
-
-idx_t VectorListBuffer::GetChildCapacity() const {
-  return FlatVector::GetCapacity(*child);
-}
-
-void VectorListBuffer::SetChildSize(idx_t new_size) {
-  FlatVector::SetSize(*child, new_size);
-}
-
-VectorListBuffer::~VectorListBuffer() = default;
 
 idx_t VectorListBuffer::GetDataSize(const LogicalType& type,
                                     idx_t count) const {
@@ -127,10 +108,10 @@ void VectorListBuffer::VerifyInternal(const LogicalType& type,
     auto& le = list_data[idx];
     if (validity.RowIsValid(idx)) {
       if (le.offset + le.length > child->size()) {
-        throw InternalException(
-          "List entry offset + length out of range (offset %d, size %d, child "
-          "size %d)",
-          le.offset, le.length, child->size());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("List entry offset + length out of range (offset ", le.offset,
+                  ", size ", le.length, ", child size ", child->size(), ")"));
       }
       total_size += le.length;
     }
@@ -266,8 +247,8 @@ void VectorListBuffer::SetValue(const LogicalType& type, idx_t index,
     entry.offset = offset;
   } else {
     auto& val_children = ListValue::GetChildren(val);
-    for (idx_t i = 0; i < val_children.size(); i++) {
-      PushBack(val_children[i]);
+    for (const auto& child : val_children) {
+      PushBack(child);
     }
     auto& entry = reinterpret_cast<list_entry_t*>(data_ptr)[index];
     entry.length = val_children.size();
@@ -339,8 +320,9 @@ idx_t ListVector::GetListSize(const Vector& vec) {
 
 idx_t ListVector::GetListCapacity(const Vector& vec) {
   if (vec.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-    throw InternalException(
-      "ListVector::GetListCapacity called on dictionary vector");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("ListVector::GetListCapacity called on dictionary vector"));
   }
   D_ASSERT(vec.GetBufferRef());
   return downCast<VectorListBuffer>(vec.Buffer()).GetChildCapacity();
@@ -348,8 +330,9 @@ idx_t ListVector::GetListCapacity(const Vector& vec) {
 
 void ListVector::SetListSize(Vector& vec, idx_t size) {
   if (vec.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-    throw InternalException(
-      "ListVector::SetListSize called on dictionary vector");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("ListVector::SetListSize called on dictionary vector"));
   }
   auto& list_buffer = downCast<VectorListBuffer>(vec.BufferMutable());
   // ensure the child has enough capacity before setting its size (if the child

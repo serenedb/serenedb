@@ -13,6 +13,7 @@
 
 #include <vector>
 
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
 #include "server/optimizer/join_filter_pushdown.hpp"
@@ -21,12 +22,12 @@
 namespace duckdb {
 
 struct BuildSize {
-  double left_side;
-  double right_side;
+  double left_side{1};
+  double right_side{1};
 
   // Initialize with 1 so the build side is just the cardinality if types aren't
   // known.
-  BuildSize() : left_side(1), right_side(1) {}
+  BuildSize() {}
 };
 
 enum class RecursiveProbeSidePreference : uint8_t {
@@ -63,8 +64,8 @@ class BuildProbeSideOptimizer : LogicalOperatorVisitor {
  private:
   ClientContext& context;
   std::vector<ColumnBinding> preferred_on_probe_side;
-  std::vector<TableIndex> active_recursive_cte_indexes;
-  reference_map_t<const LogicalOperator, bool> filtering;
+  irs::containers::FlatHashSet<TableIndex> active_recursive_cte_indexes;
+  reference_memo_t<const LogicalOperator, bool> filtering;
 };
 
 }  // namespace duckdb

@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
 #include <absl/base/thread_annotations.h>
 #include <absl/functional/function_ref.h>
 #include <absl/status/status.h>
@@ -71,7 +72,7 @@ struct SessionObjects {
   std::vector<Oid> oid_blocks ABSL_GUARDED_BY(commit_mutex);
 };
 
-struct alignas(64) SessionSlot {
+struct ABSL_CACHELINE_ALIGNED SessionSlot {
   std::atomic<Tick> snapshot{kNoSnapshot};
   std::atomic<Tick> held{kNoSnapshot};
   WalkCounters walks;
@@ -189,7 +190,7 @@ class Transactions final {
   std::optional<Checkpoint> CaptureFinalCheckpoint();
   bool WriteFinalCheckpoint(Checkpoint final, bool tidy);
 
-  SessionSlot& Join();
+  SessionSlot& Join() { return Link(std::make_unique<SessionSlot>()); }
   SessionSlot& JoinSession(const Login& login);
   void Leave(SessionSlot& slot) noexcept ABSL_LOCKS_EXCLUDED(_walk_mutex);
   void SetObjects(SessionSlot& slot, std::shared_ptr<SessionObjects> objects)
@@ -258,7 +259,6 @@ class Transactions final {
   static constexpr int64_t kMinDeadSlots = 64;
 
   Transactions();
-  ~Transactions();
 
   SessionSlot& Link(std::unique_ptr<SessionSlot> slot) noexcept;
   absl::Status Truncate(duckdb::ClientContext* context, const Pinned* pinned);

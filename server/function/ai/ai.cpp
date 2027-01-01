@@ -54,7 +54,7 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateSecret(
   auto secret = std::make_unique<duckdb::KeyValueSecret>(
     std::move(scope), input.type, input.provider, input.name);
   for (const auto& [key, value] : input.options) {
-    secret->secret_map[duckdb::Identifier{key}] = value;
+    secret->secret_map.insert_or_assign(key, value);
   }
   secret->redact_keys = {"api_key"};
   return secret;

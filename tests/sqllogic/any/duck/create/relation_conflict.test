@@ -1,0 +1,55 @@
+statement ok
+CREATE TABLE integers AS SELECT * FROM (VALUES (1), (2), (3)) t(i);
+
+statement error (?i)(?:table|relation) .*integers.* already exists
+CREATE TABLE integers AS SELECT 42 AS i;
+
+statement ok
+CREATE TABLE IF NOT EXISTS integers AS SELECT * FROM (VALUES (4), (5)) t(i);
+
+query
+SELECT * FROM integers ORDER BY i;
+----
+i
+1
+2
+3
+
+statement ok
+CREATE OR REPLACE TABLE integers AS SELECT * FROM (VALUES (4), (5)) t(i);
+
+query
+SELECT * FROM integers ORDER BY i;
+----
+i
+4
+5
+
+statement ok
+CREATE TABLE projected AS SELECT i + 1 AS a, i + 2 AS b FROM integers;
+
+statement error (?i)(?:table|relation) .*projected.* already exists
+CREATE TABLE projected AS SELECT * FROM integers;
+
+statement ok
+CREATE TABLE IF NOT EXISTS projected AS SELECT * FROM integers;
+
+query
+SELECT * FROM projected ORDER BY a;
+----
+a	b
+5	6
+6	7
+
+statement ok
+CREATE OR REPLACE TABLE projected AS SELECT i * 10 AS j FROM integers;
+
+query
+SELECT * FROM projected ORDER BY j;
+----
+j
+40
+50
+
+statement error (?i)(zero-length delimited identifier|empty table name)
+CREATE TABLE "" AS SELECT 42 AS i;

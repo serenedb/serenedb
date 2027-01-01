@@ -26,6 +26,7 @@
 #include "iresearch/index/features.hpp"
 #include "iresearch/index/inverter/packed_column.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
 
 namespace irs {
@@ -416,7 +417,7 @@ static_assert(static_cast<size_t>(TokenLayout::Terms) == 0 &&
 
 inline PostingLogVariant MakePostingLog(duckdb::ArenaAllocator& blocks,
                                         TokenLayout layout) {
-  return Resolve(layout, [&]<TokenLayout L>() {
+  return Resolve(layout, [&]<TokenLayout L> {
     return PostingLogVariant{std::in_place_type<PostingLog<L>>, blocks};
   });
 }

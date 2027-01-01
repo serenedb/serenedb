@@ -1,0 +1,43 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# Windows whose partitions have the same keys, in whatever order and however
+# often, are computed by one operator.
+
+statement ok
+SET explain_output_format = 'CLI';
+
+
+statement ok
+CREATE TABLE w AS SELECT i % 7 AS a, i % 3 AS b, i AS x FROM range(100) r(i);
+
+
+foreach keys a+0,a a,a+0 a,a
+
+query
+EXPLAIN SELECT sum(x) OVER (PARTITION BY ${keys} ORDER BY x), count(*) OVER (PARTITION BY a ORDER BY x) FROM w;
+----
+physical_plan	<REGEX>:.*WINDOW.*
+
+
+query
+EXPLAIN SELECT sum(x) OVER (PARTITION BY ${keys} ORDER BY x), count(*) OVER (PARTITION BY a ORDER BY x) FROM w;
+----
+physical_plan	<!REGEX>:.*WINDOW.*WINDOW.*
+
+endloop
+
+
+query
+EXPLAIN SELECT sum(x) OVER (PARTITION BY a, b ORDER BY x), count(*) OVER (PARTITION BY b, a, b ORDER BY x) FROM w;
+----
+physical_plan	<!REGEX>:.*WINDOW.*WINDOW.*
+
+
+query
+SELECT sum(s), sum(c), max(s), max(c)
+FROM (SELECT sum(x) OVER (PARTITION BY a, b ORDER BY x) AS s, count(*) OVER (PARTITION BY b, a + 0, b ORDER BY x) AS c FROM w);
+----
+10470	290	285	5

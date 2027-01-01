@@ -12,6 +12,7 @@
 #pragma once
 
 #include "server/parser/query_node/select.hpp"
+#include "server/planner/sql_export/expression_exporter.hpp"
 #include "server/planner/sql_export/plan_exporter.hpp"
 
 namespace duckdb {
@@ -19,13 +20,20 @@ namespace duckdb {
 class Expression;
 class BoundExpressionSQLExportState;
 class LogicalOperator;
-class LogicalComparisonJoin;
-struct LogicalExtensionOperator;
 class ClientContext;
 
 struct LogicalPlanSQLExportedChild {
   LogicalPlanSQLExportRelation relation;
   Identifier relation_alias;
+};
+
+//! The fields of an operator and its only child, with what the operator's
+//! expressions refer to
+struct LogicalPlanSQLExportedInput {
+  std::vector<LogicalPlanSQLExportField> fields;
+  LogicalPlanSQLExportedChild child;
+  optional_ptr<const SelectNode> plain;
+  BoundExpressionSQLExportContext expression_context;
 };
 
 struct LogicalPlanSQLExportSource {
@@ -36,7 +44,8 @@ struct LogicalPlanSQLExportSource {
 
 class LogicalPlanSQLExportContext {
  public:
-  explicit LogicalPlanSQLExportContext(ClientContext& context_p);
+  explicit LogicalPlanSQLExportContext(ClientContext& context_p)
+    : context(context_p) {}
   LogicalPlanSQLExportResult Export(LogicalOperator& op,
                                     const LogicalPlanVerificationPath& path);
 
@@ -49,6 +58,8 @@ class LogicalPlanSQLExportContext {
   LogicalPlanVerificationResult<LogicalPlanSQLExportedChild> ExportChild(
     LogicalOperator& child, const LogicalPlanVerificationPath& path,
     const std::vector<LogicalPlanSQLExportSource>& sources);
+  LogicalPlanVerificationResult<LogicalPlanSQLExportedInput> ExportInput(
+    LogicalOperator& op, const LogicalPlanVerificationPath& path);
   LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
   ExportExpression(
     const LogicalOperator& op,

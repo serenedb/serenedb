@@ -1,0 +1,43 @@
+statement ok
+CREATE TABLE hook_targets (id INT PRIMARY KEY, spot FLOAT[6]) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX hook_range ON hook_targets
+USING inverted (id, spot hnsw (metric = 'l2', quant = 'pq', pq_m = 2));
+
+statement count 5
+INSERT INTO hook_targets
+SELECT i, [i, 0, 0, 0, 0, 0]::FLOAT[6] FROM (VALUES (0), (30), (32), (34), (63)) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) hook_targets;
+
+query
+EXPLAIN (FORMAT json)
+SELECT id, spot <-> [32,0,0,0,0,0]::FLOAT[6] AS reach
+FROM hook_range WHERE spot <-> [32,0,0,0,0,0]::FLOAT[6] <= 3;
+----
+QUERY PLAN
+<slt:ignore>"Index": "hook_range"<slt:ignore>"name": "Vector Range"<slt:ignore>"Metric": "l2"<slt:ignore>"Radius": "<= 3"<slt:ignore>
+
+query
+SELECT id, spot <-> [32,0,0,0,0,0]::FLOAT[6] AS reach
+FROM hook_range WHERE spot <-> [32,0,0,0,0,0]::FLOAT[6] <= 3
+ORDER BY id;
+----
+id	reach
+30	2
+32	0
+34	2
+
+query
+SELECT pug.hero, creep.id, creep.distance
+FROM (VALUES ('Pudge', 32), ('Chinchopa', 29)) pug(hero, x)
+LEFT JOIN LATERAL (
+  SELECT id, spot <-> [pug.x,0,0,0,0,0]::FLOAT[6] AS distance
+  FROM hook_range WHERE id > 30 ORDER BY distance LIMIT 1
+) creep ON true ORDER BY 1;
+----
+hero	id	distance
+Chinchopa	32	3
+Pudge	32	0

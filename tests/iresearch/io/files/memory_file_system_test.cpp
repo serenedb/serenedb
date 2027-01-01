@@ -23,7 +23,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cerrno>
 #include <compare>
 #include <cstdint>
 #include <exception>
@@ -41,7 +40,7 @@
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/io/files/open_flags.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "tests/iresearch/test_resources.hpp"
@@ -143,14 +142,9 @@ TEST_F(MemoryFileSystemTest, RequiresWritersAndReportsMissingFiles) {
     "memory://other.bin",
     FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE));
   ASSERT_FALSE(fs.FileExists("memory://other.bin"));
-  duckdb::ErrorData missing;
-  try {
-    fs.OpenFile("memory://missing.bin", FileFlags::FILE_FLAGS_READ);
-  } catch (const std::exception& ex) {
-    missing = duckdb::ErrorData(ex);
-  }
-  ASSERT_TRUE(missing.HasError());
-  ASSERT_EQ(missing.ExtraInfo().at("errno"), absl::StrCat(ENOENT));
+  ASSERT_SQL_ERROR(
+    fs.OpenFile("memory://missing.bin", FileFlags::FILE_FLAGS_READ),
+    ERRCODE_UNDEFINED_FILE);
   ASSERT_FALSE(fs.OpenFile(
     "memory://missing.bin",
     FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS));

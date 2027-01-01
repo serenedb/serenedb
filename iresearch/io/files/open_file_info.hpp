@@ -18,9 +18,47 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
+
+template<typename T>
+T OpenOptionAs(const std::string& name, const Value& value) {
+  constexpr bool kText = std::is_same_v<T, std::string>;
+  const auto type = [] {
+    if constexpr (kText) {
+      return LogicalType{LogicalTypeId::VARCHAR};
+    } else {
+      return Value::CreateValue(T{}).type();
+    }
+  }();
+  if constexpr (std::is_same_v<T, idx_t>) {
+    if (value.type().id() == LogicalTypeId::BIGINT && !value.IsNull() &&
+        BigIntValue::Get(value) >= 0) {
+      return UnsafeNumericCast<idx_t>(BigIntValue::Get(value));
+    }
+  }
+  std::string error_message;
+  // VARCHAR and BLOB are read back as-is - casting a BLOB to VARCHAR would
+  // escape the bytes it holds
+  const auto cast =
+    kText && value.type().InternalType() == PhysicalType::VARCHAR
+      ? std::optional{value}
+      : value.DefaultTryCastAs(type, &error_message);
+  if (!cast || cast->IsNull()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Invalid value for file option \"", name,
+                            "\" - expected a ", type.ToString(), ", but \"",
+                            value.ToString(), "\" was provided"));
+  }
+  if constexpr (kText) {
+    return StringValue::Get(*cast);
+  } else {
+    return cast->template GetValueUnsafe<T>();
+  }
+}
 
 struct ExtendedOpenFileInfo {
   irs::containers::FlatHashMap<std::string, Value> options;
@@ -33,30 +71,18 @@ struct ExtendedOpenFileInfo {
 
  public:
   //! Read an option as a T - returns false when the option is not set, throws
-  //! when it is set to a value that cannot be read as a T. Only the types
-  //! specialized below are supported
+  //! when it is set to a value that cannot be read as a T
   template<typename T>
-  bool TryGetOption(const std::string& name, T& result) const;
+  bool TryGetOption(const std::string& name, T& result) const {
+    const auto entry = options.find(name);
+    if (entry == options.end()) {
+      return false;
+    }
+    result = OpenOptionAs<T>(name, entry->second);
+    return true;
+  }
   void SetOption(const std::string& name, const Value& value);
 };
-
-//! A boolean option - anything that casts to BOOLEAN is accepted
-template<>
-bool ExtendedOpenFileInfo::TryGetOption(const std::string& name,
-                                        bool& result) const;
-//! A string option - VARCHAR and BLOB are read back as-is, other values as
-//! their text representation
-template<>
-bool ExtendedOpenFileInfo::TryGetOption(const std::string& name,
-                                        std::string& result) const;
-//! An unsigned integer option - anything that casts to UBIGINT is accepted
-template<>
-bool ExtendedOpenFileInfo::TryGetOption(const std::string& name,
-                                        idx_t& result) const;
-//! A timestamp option - anything that casts to TIMESTAMP is accepted
-template<>
-bool ExtendedOpenFileInfo::TryGetOption(const std::string& name,
-                                        timestamp_t& result) const;
 
 struct OpenFileInfo {
   OpenFileInfo() = default;

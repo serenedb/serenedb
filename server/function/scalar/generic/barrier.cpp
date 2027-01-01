@@ -71,17 +71,7 @@ bool ExpressionBarrier::IsBarrier(const Expression& expr) {
 }
 
 bool ExpressionBarrier::Contains(const Expression& expr) {
-  if (IsBarrier(expr)) {
-    return true;
-  }
-  bool contains = false;
-  ExpressionIterator::EnumerateChildren(
-    expr, [&](const Expression& child) { contains |= Contains(child); });
-  return contains;
-}
-
-bool ExpressionBarrier::Required(const Expression& expr) {
-  return expr.CanThrow() || expr.IsVolatile() || expr.HasSubquery();
+  return ExpressionIterator::AnyNode(expr, IsBarrier);
 }
 
 std::unique_ptr<Expression> ExpressionBarrier::Wrap(

@@ -12,12 +12,13 @@
 #include <array>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
-#include "server/function/scalar/string/ascii_translate.hpp"
 #include "server/function/scalar/string/functions.hpp"
 
 namespace duckdb {
@@ -62,6 +63,7 @@ struct TranslateMap {
   }
 
   void Map(int32_t from, int32_t to) {
+    maps_ascii &= from < 128 && to < 128;
     if (from >= 0 && from < 128) {
       if (ascii[from] == TRANSLATE_UNMAPPED) {
         ascii[from] = to;
@@ -81,7 +83,42 @@ struct TranslateMap {
 
   std::array<int32_t, 128> ascii;
   irs::containers::FlatHashMap<int32_t, int32_t> other;
+  bool maps_ascii = true;
 };
+
+static void TranslateBytes(const Vector& input, const TranslateMap& map,
+                           Vector& result) {
+  std::array<uint8_t, 256> targets;
+  std::array<bool, 256> kept;
+  bool deletes = false;
+  for (idx_t byte = 0; byte < targets.size(); byte++) {
+    const auto target = byte < 128 ? map.ascii[byte] : TRANSLATE_UNMAPPED;
+    targets[byte] = static_cast<uint8_t>(target < 0 ? byte : target);
+    kept[byte] = target != TRANSLATE_DELETE;
+    deletes |= !kept[byte];
+  }
+  irs::Resolve(deletes, [&]<bool DELETES> IRS_FORCE_INLINE {
+    UnaryExecutor::Execute<string_t, string_t>(
+      input, result, [&](const string_t& text) {
+        const auto data = const_data_ptr_cast(text.GetData());
+        const auto size = text.GetSize();
+        auto target = StringVector::EmptyString(result, size);
+        const auto out = data_ptr_cast(target.GetDataWriteable());
+        idx_t length = 0;
+        for (idx_t i = 0; i < size; i++) {
+          out[DELETES ? length : i] = targets[data[i]];
+          length += kept[data[i]];
+        }
+        if constexpr (DELETES) {
+          return string_t(target.GetData(),
+                          UnsafeNumericCast<uint32_t>(length));
+        } else {
+          target.Finalize();
+          return target;
+        }
+      });
+  });
+}
 
 static string_t TranslateScalarFunction(const string_t& haystack,
                                         const TranslateMap& map,
@@ -122,46 +159,46 @@ static string_t TranslateScalarFunction(const string_t& haystack,
   }
 
   if (result.size() > string_t::MAX_STRING_SIZE) {
-    throw ObjectSizeException(
-      "Cannot create a string of size: '%d' in TRANSLATE, the maximum "
-      "supported string size is: '%d'",
-      result.size(), string_t::MAX_STRING_SIZE);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Cannot create a string of size: '", result.size(),
+              "' in TRANSLATE, the maximum supported string size is: '",
+              string_t::MAX_STRING_SIZE, "'"));
   }
   return string_t(result.data(), UnsafeNumericCast<uint32_t>(result.size()));
 }
 
 static void TranslateFunction(DataChunk& args, ExpressionState& state,
                               Vector& result) {
-  const auto& haystack_vector = args.data[0];
-  const auto& needle_vector = args.data[1];
-  const auto& thread_vector = args.data[2];
-
-  if (AsciiTranslate::TryExecute(args, result)) {
-    return;
-  }
+  const auto& haystack = args.data[0];
+  const auto& needle = args.data[1];
+  const auto& thread = args.data[2];
   std::vector<char> buffer;
   auto& heap = StringVector::GetStringHeap(result);
-  if (needle_vector.GetVectorType() == VectorType::CONSTANT_VECTOR &&
-      thread_vector.GetVectorType() == VectorType::CONSTANT_VECTOR &&
-      !ConstantVector::IsNull(needle_vector) &&
-      !ConstantVector::IsNull(thread_vector)) {
-    const TranslateMap map(ConstantVector::GetData<string_t>(needle_vector)[0],
-                           ConstantVector::GetData<string_t>(thread_vector)[0]);
-    UnaryExecutor::Execute<string_t, string_t>(
-      haystack_vector, result, args.size(), [&](const string_t& input_string) {
-        return heap.CopyString(
-          TranslateScalarFunction(input_string, map, buffer, state));
+  const auto translate = [&](const string_t& text, const TranslateMap& map) {
+    return heap.CopyString(TranslateScalarFunction(text, map, buffer, state));
+  };
+  const auto is_constant = [](const Vector& vector) {
+    return vector.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+           !ConstantVector::IsNull(vector);
+  };
+  if (!is_constant(needle) || !is_constant(thread)) {
+    TernaryExecutor::Execute<string_t, string_t, string_t, string_t>(
+      haystack, needle, thread, result,
+      [&](const string_t& text, const string_t& from, const string_t& to) {
+        return translate(text, TranslateMap{from, to});
       });
     return;
   }
-  TernaryExecutor::Execute<string_t, string_t, string_t, string_t>(
-    haystack_vector, needle_vector, thread_vector, result,
-    [&](const string_t& input_string, const string_t& needle_string,
-        const string_t& thread_string) {
-      const TranslateMap map(needle_string, thread_string);
-      return heap.CopyString(
-        TranslateScalarFunction(input_string, map, buffer, state));
-    });
+  const TranslateMap map{*ConstantVector::GetData<string_t>(needle),
+                         *ConstantVector::GetData<string_t>(thread)};
+  if (map.maps_ascii) {
+    TranslateBytes(haystack, map, result);
+    return;
+  }
+  UnaryExecutor::Execute<string_t, string_t>(
+    haystack, result, args.size(),
+    [&](const string_t& text) { return translate(text, map); });
 }
 
 ScalarFunction TranslateFun::GetFunction() {

@@ -159,6 +159,8 @@ class Lookup final {
   Functions GetFunctions(const Asked& asked,
                          const ArgumentNames& arguments) const;
 
+  std::vector<const Constraint*> GetConstraints(const Asked& asked) const;
+
   std::vector<SchemaOnPath> SchemasOnPath(bool implicit) const;
 
   CreateTarget WhereToCreate(const Asked& asked, bool temporary) const;

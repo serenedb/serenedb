@@ -32,29 +32,6 @@
 
 namespace duckdb {
 
-inline bool IsSupportedComparisonType(PhysicalType type) {
-  switch (type) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::UINT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-    case PhysicalType::INTERVAL:
-    case PhysicalType::VARCHAR:
-      return true;
-    default:
-      return false;
-  }
-}
-
 std::unique_ptr<FilterExecutor> MakeComparisonFilter(ExpressionType comparison,
                                                      Value constant);
 std::unique_ptr<FilterExecutor> MakeInFilter(PhysicalType type,

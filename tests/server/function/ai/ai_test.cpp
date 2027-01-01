@@ -41,7 +41,7 @@
 
 #include "gtest/gtest.h"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/network/http/common.hpp"
 #include "server/network/http/handler.hpp"
@@ -262,7 +262,7 @@ class AIFunctionsTest : public ::testing::Test {
   MockHandler& Mock(std::string_view path, MockHandler::Script script) {
     auto handler = std::make_unique<MockHandler>(std::move(script));
     auto& mock = *handler;
-    _router.Add(network::HttpMethod::Post, path, std::move(handler));
+    _router.Add(irs::http::Method::Post, path, std::move(handler));
     return mock;
   }
 

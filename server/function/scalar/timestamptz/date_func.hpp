@@ -12,14 +12,16 @@
 #pragma once
 
 #include <optional>
+#include <string_view>
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/operator/cast.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/function.hpp"
 #include "server/function/scalar_function.hpp"
@@ -43,7 +45,9 @@ struct ICUDateFunc : ICUHelpers {
     std::shared_ptr<const TimestampTzZone> zone;
 
     bool Equals(const FunctionData& other_p) const override;
-    std::unique_ptr<FunctionData> Copy() const override;
+    std::unique_ptr<FunctionData> Copy() const override {
+      return std::make_unique<BindData>(*this);
+    }
 
     void InitCalendar();
     bool IsGregorian() const;
@@ -58,6 +62,49 @@ struct ICUDateFunc : ICUHelpers {
     }
 
     std::unique_ptr<FunctionData> info;
+  };
+
+  static BindData& GetInfo(BoundCastData& cast_data) {
+    return downCast<BindData>(*downCast<CastData>(cast_data).info);
+  }
+  //! Binds the session's time zone for a cast
+  static std::unique_ptr<CastData> BindCastZone(BindCastInput& input);
+  //! The same for a cast that 'disable_timestamptz_casts' forbids
+  static std::unique_ptr<CastData> BindImplicitZone(BindCastInput& input,
+                                                    std::string_view source,
+                                                    std::string_view target);
+
+  //! The rows of a cast that need the calendar. A TRY_CAST makes the ones that
+  //! fail NULL
+  class CalendarRows {
+   public:
+    explicit CalendarRows(CastParameters& parameters)
+      : parameters(parameters), info(GetInfo(*parameters.cast_data)) {}
+
+    const ZoneLUT& GetTable() const {
+      return info.lut ? *info.lut : ZoneLUT::Empty();
+    }
+
+    Calendar* GetCalendar() {
+      if (!calendar) {
+        calendar = info.calendar->Copy();
+      }
+      return calendar.get();
+    }
+
+    void Fail(std::string_view error,
+              int errcode = ERRCODE_DATETIME_VALUE_OUT_OF_RANGE) {
+      all_converted = false;
+      HandleCastError::AssignError(error, parameters, errcode);
+    }
+
+    bool AllConverted() const { return all_converted; }
+
+   private:
+    CastParameters& parameters;
+    const BindData& info;
+    CalendarPtr calendar;
+    bool all_converted = true;
   };
 
   //! Per-thread cache of resolved time zones. Resolving a time zone name looks
@@ -109,16 +156,24 @@ struct ICUDateFunc : ICUHelpers {
   };
 
   //! Binds a default calendar object for use by the function
-  static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input);
+  static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input) {
+    return std::make_unique<BindData>(input.GetClientContext());
+  }
   static std::unique_ptr<FunctionData> BindGregorian(
-    BindScalarFunctionInput& input);
+    BindScalarFunctionInput& input) {
+    return BindData::Gregorian(input.GetClientContext());
+  }
   //! Initializes a CalendarCacheState from the function's BindData
   static std::unique_ptr<FunctionLocalState> InitCalendarCache(
     ExpressionState& state, const BoundFunctionExpression& expr,
-    FunctionData* bind_data);
+    FunctionData* bind_data) {
+    return std::make_unique<CalendarCacheState>(downCast<BindData>(*bind_data));
+  }
   //! Initializes a CalendarCacheState from a cast's CastData
   static std::unique_ptr<FunctionLocalState> InitCastCalendarCache(
-    CastLocalStateParameters& parameters);
+    CastLocalStateParameters& parameters) {
+    return std::make_unique<CalendarCacheState>(GetInfo(*parameters.cast_data));
+  }
 
   //! Gets the timestamp from the calendar, throwing if it is not in range.
   static bool TryGetTime(Calendar* calendar, uint64_t micros,
@@ -128,8 +183,6 @@ struct ICUDateFunc : ICUHelpers {
   //! Gets the timestamp from the calendar, throwing if it is not in range.
   static bool TryGetTimeNS(Calendar* calendar, uint64_t nanos,
                            timestamp_tz_ns_t& result);
-  //! Gets the timestamp from the calendar, throwing if it is not in range.
-  static timestamp_tz_ns_t GetTimeNS(Calendar* calendar, uint64_t micros = 0);
   //! Gets the timestamp from the calendar, assuming it is in range.
   static timestamp_tz_t GetTimeUnsafe(Calendar* calendar, uint64_t micros = 0);
   //! Sets the calendar to the timestamp, returning the unused ns part
@@ -165,7 +218,7 @@ struct ICUDateFunc : ICUHelpers {
                            timestamp_tz_t& result, std::string& error);
 
   //! Truncates the calendar time to the given part precision
-  typedef void (*part_trunc_t)(Calendar* calendar, uint64_t& micros);
+  using part_trunc_t = void (*)(Calendar* calendar, uint64_t& micros);
   static part_trunc_t TruncationFactory(DatePartSpecifier part);
   static bool IsCalendarUnit(const TimestampTzZone* zone,
                              DatePartSpecifier part);
@@ -176,9 +229,8 @@ struct ICUDateFunc : ICUHelpers {
                                         ExpressionState& state);
 
   //! Subtracts the two times at the given part precision
-  typedef int64_t (*part_sub_t)(Calendar* calendar, timestamp_tz_t start_date,
-                                timestamp_tz_t end_date);
-  static part_sub_t SubtractFactory(DatePartSpecifier part);
+  static int64_t Subtract(Calendar* calendar, DatePartSpecifier part,
+                          timestamp_tz_t start_date, timestamp_tz_t end_date);
 };
 
 }  // namespace duckdb

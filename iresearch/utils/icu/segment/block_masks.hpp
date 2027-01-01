@@ -61,8 +61,8 @@ IRS_FORCE_INLINE inline uint32_t ClassifyAnyEqBlock(
   const byte_type* block, std::span<const byte_type> targets) noexcept {
   const auto b = Load(block);
   Cmp acc{};
-  for (size_t i = 0; i < targets.size(); ++i) {
-    acc |= b == targets[i];
+  for (const auto target : targets) {
+    acc |= b == target;
   }
   return MoveMask(acc);
 }
@@ -76,8 +76,8 @@ IRS_FORCE_INLINE inline uint32_t ClassifyAnyInRangeBlock(
   const byte_type* block, std::span<const ByteRange> ranges) noexcept {
   const auto b = Load(block);
   Cmp acc{};
-  for (size_t i = 0; i < ranges.size(); ++i) {
-    acc |= (b - ranges[i].lo) <= ranges[i].span;
+  for (const auto range : ranges) {
+    acc |= (b - range.lo) <= range.span;
   }
   return MoveMask(acc);
 }

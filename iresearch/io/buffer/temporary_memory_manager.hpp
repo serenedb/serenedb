@@ -45,9 +45,15 @@ class TemporaryMemoryState {
   friend class TemporaryMemoryManager;
 
  private:
-  TemporaryMemoryState(TemporaryMemoryManager& temporary_memory_manager,
-                       TemporaryMemoryLevel& session,
-                       idx_t minimum_reservation);
+  TemporaryMemoryState(TemporaryMemoryManager& temporary_memory_manager_p,
+                       TemporaryMemoryLevel& session_p,
+                       idx_t minimum_reservation_p)
+    : temporary_memory_manager(temporary_memory_manager_p),
+      session(session_p),
+      remaining_size(0),
+      minimum_reservation(minimum_reservation_p),
+      reservation(0),
+      materialization_penalty(1) {}
 
  public:
   ~TemporaryMemoryState();
@@ -63,19 +69,21 @@ class TemporaryMemoryState {
   //! Set the remaining size to 0 (NOTE: updates the reservation to 0 as well)
   void SetZero();
   //! Get the remaining size that was set for this state
-  idx_t GetRemainingSize() const;
+  idx_t GetRemainingSize() const { return remaining_size; }
   //! Set the minimum reservation for this state
-  void SetMinimumReservation(idx_t new_minimum_reservation);
+  void SetMinimumReservation(idx_t new_minimum_reservation) {
+    minimum_reservation = new_minimum_reservation;
+  }
   //! Get the minimum reservation for this state
-  idx_t GetMinimumReservation() const;
+  idx_t GetMinimumReservation() const { return minimum_reservation; }
   //! Updates the reservation based on current remaining size
   void UpdateReservation(ClientContext& context);
   //! Get the reservation of this state
-  idx_t GetReservation() const;
+  idx_t GetReservation() const { return reservation; }
   //! Set the materialization penalty for this state
   void SetMaterializationPenalty(idx_t new_materialization_penalty);
   //! Get the materialization penalty for this state
-  idx_t GetMaterializationPenalty() const;
+  idx_t GetMaterializationPenalty() const { return materialization_penalty; }
 
  private:
   //! The TemporaryMemoryManager that owns this state
@@ -101,7 +109,7 @@ class TemporaryMemoryManager {
   friend class TemporaryMemoryState;
 
  public:
-  explicit TemporaryMemoryManager(const SharedBudget& root);
+  explicit TemporaryMemoryManager(const SharedBudget& root) : process(root) {}
 
  private:
   //! TemporaryMemoryState is initialized with a minimum reservation guarantee,

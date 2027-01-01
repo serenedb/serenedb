@@ -24,7 +24,6 @@
 #include <absl/random/distributions.h>
 
 #include <cmath>
-#include <iterator>
 #include <string_view>
 
 #include "iresearch/io/cache/input_file_reader.hpp"
@@ -88,7 +87,8 @@ compression::Frames WritePacked(duckdb::WriteStream& out,
     compression::ForEachStored(packed, slots.data(), [&](bytes_view frame) {
       out.WriteData(frame.data(), frame.size());
     });
-    absl::c_copy(packed.sizes, std::back_inserter(frames.sizes));
+    frames.sizes.insert(frames.sizes.end(), packed.sizes.begin(),
+                        packed.sizes.end());
   }
   return frames;
 }
@@ -251,19 +251,9 @@ uint32_t HnswRandomLevel(absl::random_internal::pcg32_oneseq_engine& rng,
                   kHnswMaxLevel);
 }
 
-void HnswSuffixNorms(const float* v, uint32_t d, uint32_t width, uint32_t first,
-                     float* out) noexcept {
-  float sum = 0.f;
-  for (uint32_t level = (d + width - 1) / width; level-- > first;) {
-    const uint32_t b = level * width;
-    sum += NormL2Sqr(v + b, std::min(width, d - b));
-    out[level - first] = std::sqrt(sum);
-  }
-}
-
 void HnswPanoramaTails(const float* q, uint32_t d, float* tails) noexcept {
   tails[HnswPanoramaLevels(d)] = 0.f;
-  HnswSuffixNorms(q, d, kHnswPanoramaLevel, 0, tails);
+  SuffixNorms(q, d, kHnswPanoramaLevel, 0, 1, tails);
 }
 
 }  // namespace irs

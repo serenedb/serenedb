@@ -68,6 +68,19 @@ struct AlterTableInfo final : AlterInfoOf<AlterTableInfo, AlterType::Table> {
     Path column;
     bool not_null = true;
   };
+  struct AddIdentity {
+    Path column;
+    ParsedIdentity identity;
+  };
+  struct SetIdentity {
+    Path column;
+    std::optional<ParsedIdentity::Kind> kind;
+    SequenceChange change;
+  };
+  struct DropIdentity {
+    Path column;
+    bool if_exists = false;
+  };
   struct SetCompression {
     Identifier column;
     CompressionType compression = CompressionType::COMPRESSION_AUTO;
@@ -83,6 +96,10 @@ struct AlterTableInfo final : AlterInfoOf<AlterTableInfo, AlterType::Table> {
     Identifier name;
     bool if_exists = false;
     bool cascade = false;
+  };
+  struct AlterConstraint {
+    Identifier name;
+    ConstraintCheckMode check_mode = ConstraintCheckMode::DEFAULT;
   };
   struct RenameConstraint {
     Identifier name;
@@ -105,11 +122,11 @@ struct AlterTableInfo final : AlterInfoOf<AlterTableInfo, AlterType::Table> {
     std::vector<std::string> names;
   };
 
-  using Action =
-    std::variant<AddColumn, DropColumn, RenameColumn, SetColumnType, SetDefault,
-                 SetNotNull, SetCompression, AddConstraint, ValidateConstraint,
-                 DropConstraint, RenameConstraint, SetTriggerFiring, SetSort,
-                 SetPartition, SetOptions, ResetOptions>;
+  using Action = std::variant<
+    AddColumn, DropColumn, RenameColumn, SetColumnType, SetDefault, SetNotNull,
+    AddIdentity, SetIdentity, DropIdentity, SetCompression, AddConstraint,
+    ValidateConstraint, DropConstraint, AlterConstraint, RenameConstraint,
+    SetTriggerFiring, SetSort, SetPartition, SetOptions, ResetOptions>;
 
   static std::string ToString(const Action& action);
   std::string ToString() const final;

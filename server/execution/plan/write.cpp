@@ -55,19 +55,24 @@ PhysicalOperator& PlanMergeActionSource(PhysicalPlanGenerator& planner,
     action.action_type, true);
   action.source = downCast<PhysicalMergeActionSource>(source);
   action.source->merge_input = merge_input;
-  if (action.expressions.empty()) {
-    return source;
-  }
-  std::vector<LogicalType> types;
-  types.reserve(action.expressions.size());
-  for (const auto& expression : action.expressions) {
-    types.push_back(expression->GetReturnType());
-  }
-  auto& projection = planner.Make<PhysicalProjection>(
-    std::move(types), std::exchange(action.expressions, {}),
-    merge_input.estimated_cardinality);
-  projection.children.push_back(source);
-  return projection;
+  const auto project =
+    [&](PhysicalOperator& input,
+        std::vector<std::unique_ptr<Expression>>& values) -> PhysicalOperator& {
+    if (values.empty()) {
+      return input;
+    }
+    std::vector<LogicalType> types;
+    types.reserve(values.size());
+    for (const auto& value : values) {
+      types.push_back(value->GetReturnType());
+    }
+    auto& projection = planner.Make<PhysicalProjection>(
+      std::move(types), std::exchange(values, {}),
+      merge_input.estimated_cardinality);
+    projection.children.push_back(input);
+    return projection;
+  };
+  return project(project(source, action.shared), action.expressions);
 }
 
 }  // namespace duckdb

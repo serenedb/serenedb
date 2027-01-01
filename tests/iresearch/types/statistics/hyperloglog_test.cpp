@@ -18,10 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/hash/stable_hash.h>
+
 #include <array>
 #include <cstddef>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/statistics/hyperloglog.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -30,7 +31,6 @@
 
 namespace {
 
-using duckdb::Hash;
 using duckdb::HyperLogLog;
 
 TEST(HyperLogLogTest, CountsDistinctValuesAndMergesPartitions) {
@@ -40,11 +40,11 @@ TEST(HyperLogLogTest, CountsDistinctValuesAndMergesPartitions) {
   std::array<HyperLogLog, 16> partitions;
   std::array<HyperLogLog, 16> distinct_partitions;
   for (int i = 0; i < 1'000'000; ++i) {
-    repeated.InsertElement(Hash(4));
-    const auto unique = Hash(i);
+    repeated.InsertElement(absl::StableHash(4));
+    const auto unique = absl::StableHash(i);
     distinct.InsertElement(unique);
     distinct_partitions[i % distinct_partitions.size()].InsertElement(unique);
-    const auto hash = Hash((2 * i + 3) % (i + 3 / 2));
+    const auto hash = absl::StableHash((2 * i + 3) % (i + 3 / 2));
     whole.InsertElement(hash);
     partitions[i % partitions.size()].InsertElement(hash);
   }
@@ -71,7 +71,7 @@ TEST(HyperLogLogTest, KeepsItsCountThroughSerialization) {
   size_t inserted = 0;
   for (size_t limit = 1; limit <= 100'000'000; limit *= 10) {
     while (inserted < limit) {
-      original.InsertElement(Hash(inserted++));
+      original.InsertElement(absl::StableHash(inserted++));
     }
     const auto count = original.Count();
     stream.Rewind();

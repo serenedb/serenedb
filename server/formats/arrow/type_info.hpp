@@ -34,8 +34,8 @@ struct ArrowTypeInfo {
  public:
   explicit ArrowTypeInfo() : type() {}
 
-  explicit ArrowTypeInfo(ArrowTypeInfoType type);
-  virtual ~ArrowTypeInfo();
+  explicit ArrowTypeInfo(ArrowTypeInfoType type) : type(type) {}
+  virtual ~ArrowTypeInfo() = default;
 
   ArrowTypeInfoType type;
 
@@ -51,11 +51,11 @@ struct ArrowStructInfo : public ArrowTypeInfo {
   static constexpr const ArrowTypeInfoType TYPE = ArrowTypeInfoType::STRUCT;
 
  public:
-  explicit ArrowStructInfo(std::vector<std::shared_ptr<ArrowType>> children);
-  ~ArrowStructInfo() override;
+  explicit ArrowStructInfo(std::vector<std::shared_ptr<ArrowType>> children)
+    : ArrowTypeInfo(ArrowTypeInfoType::STRUCT), children(std::move(children)) {}
 
  public:
-  idx_t ChildCount() const;
+  idx_t ChildCount() const { return children.size(); }
   const ArrowType& GetChild(idx_t index) const;
 
  private:
@@ -67,11 +67,11 @@ struct ArrowDateTimeInfo : public ArrowTypeInfo {
   static constexpr const ArrowTypeInfoType TYPE = ArrowTypeInfoType::DATE_TIME;
 
  public:
-  explicit ArrowDateTimeInfo(ArrowDateTimeType size);
-  ~ArrowDateTimeInfo() override;
+  explicit ArrowDateTimeInfo(ArrowDateTimeType size)
+    : ArrowTypeInfo(ArrowTypeInfoType::DATE_TIME), size_type(size) {}
 
  public:
-  ArrowDateTimeType GetDateTimeType() const;
+  ArrowDateTimeType GetDateTimeType() const { return size_type; }
 
  private:
   ArrowDateTimeType size_type;
@@ -89,11 +89,11 @@ struct ArrowDecimalInfo final : public ArrowTypeInfo {
   static constexpr const ArrowTypeInfoType TYPE = ArrowTypeInfoType::DECIMAL;
 
  public:
-  explicit ArrowDecimalInfo(DecimalBitWidth bit_width);
-  ~ArrowDecimalInfo() override;
+  explicit ArrowDecimalInfo(DecimalBitWidth bit_width)
+    : ArrowTypeInfo(ArrowTypeInfoType::DECIMAL), bit_width(bit_width) {}
 
  public:
-  DecimalBitWidth GetBitWidth() const;
+  DecimalBitWidth GetBitWidth() const { return bit_width; }
 
  private:
   DecimalBitWidth bit_width;
@@ -105,11 +105,13 @@ struct ArrowStringInfo : public ArrowTypeInfo {
 
  public:
   explicit ArrowStringInfo(ArrowVariableSizeType size);
-  explicit ArrowStringInfo(idx_t fixed_size);
-  ~ArrowStringInfo() override;
+  explicit ArrowStringInfo(idx_t fixed_size)
+    : ArrowTypeInfo(ArrowTypeInfoType::STRING),
+      size_type(ArrowVariableSizeType::FIXED_SIZE),
+      fixed_size(fixed_size) {}
 
  public:
-  ArrowVariableSizeType GetSizeType() const;
+  ArrowVariableSizeType GetSizeType() const { return size_type; }
   idx_t FixedSize() const;
 
  private:
@@ -126,16 +128,18 @@ struct ArrowListInfo : public ArrowTypeInfo {
     std::shared_ptr<ArrowType> child, ArrowVariableSizeType size);
   static std::unique_ptr<ArrowListInfo> List(std::shared_ptr<ArrowType> child,
                                              ArrowVariableSizeType size);
-  ~ArrowListInfo() override;
 
  public:
-  ArrowVariableSizeType GetSizeType() const;
-  bool IsView() const;
-  ArrowType& GetChild() const;
+  ArrowVariableSizeType GetSizeType() const { return size_type; }
+  bool IsView() const { return is_view; }
+  ArrowType& GetChild() const { return *child; }
 
  private:
   explicit ArrowListInfo(std::shared_ptr<ArrowType> child,
-                         ArrowVariableSizeType size);
+                         ArrowVariableSizeType size)
+    : ArrowTypeInfo(ArrowTypeInfoType::LIST),
+      size_type(size),
+      child(std::move(child)) {}
 
  private:
   ArrowVariableSizeType size_type;
@@ -149,11 +153,10 @@ struct ArrowArrayInfo : public ArrowTypeInfo {
 
  public:
   explicit ArrowArrayInfo(std::shared_ptr<ArrowType> child, idx_t fixed_size);
-  ~ArrowArrayInfo() override;
 
  public:
-  idx_t FixedSize() const;
-  ArrowType& GetChild() const;
+  idx_t FixedSize() const { return fixed_size; }
+  ArrowType& GetChild() const { return *child; }
 
  private:
   std::shared_ptr<ArrowType> child;

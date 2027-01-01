@@ -31,6 +31,9 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/definition/print.hpp"
+#include "server/parser/expression/star.hpp"
+#include "server/parser/query_node/query_outputs.hpp"
+#include "server/parser/query_node/set_operation.hpp"
 #include "server/planner/bind_context.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
 
@@ -45,26 +48,33 @@ using sdb::catalog::ViewDefinition;
 
 namespace {
 
+bool HasNames(const QueryNode& tree, std::span<const Identifier> names) {
+  const auto* node = &tree;
+  while (node->type == QueryNodeType::SET_OPERATION_NODE) {
+    node = downCast<SetOperationNode>(*node).children.front().get();
+  }
+  const auto* outputs = OutputsOf(*node);
+  return !outputs || outputs->size() != names.size() ||
+         absl::c_equal(*outputs, names,
+                       [](const auto& output, const Identifier& name) {
+                         return StarExpression::IsIn(*output) ||
+                                output->GetColumnName() == name;
+                       });
+}
+
 void RequireReadOnly(const QueryNode& query) {
-  for (const auto& [name, cte] : query.cte_map.map) {
-    if (!cte->query_node) {
-      continue;
-    }
-    switch (cte->query_node->type) {
-      case QueryNodeType::INSERT_QUERY_NODE:
-      case QueryNodeType::UPDATE_QUERY_NODE:
-      case QueryNodeType::DELETE_QUERY_NODE:
-      case QueryNodeType::MERGE_QUERY_NODE:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        ERR_MSG("views must not contain data-modifying "
-                                "statements in WITH"));
-      case QueryNodeType::COPY_QUERY_NODE:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        ERR_MSG("COPY statements are not allowed as CTE "
-                                "bodies inside a VIEW"));
-      default:
-        break;
-    }
+  if (query.WritesInWith()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("views must not contain data-modifying statements "
+                            "in WITH"));
+  }
+  if (absl::c_any_of(query.cte_map.map, [](const auto& entry) {
+        const auto& body = entry.second->query_node;
+        return body && body->type == QueryNodeType::COPY_QUERY_NODE;
+      })) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("COPY statements are not allowed as CTE bodies "
+                            "inside a VIEW"));
   }
 }
 
@@ -138,7 +148,8 @@ NewObject MakeView(Binder& binder, const CreateViewInfo& info,
   }
   CheckColumnNames(info.columns);
   absl::c_copy(info.columns, stored.names.begin());
-  const bool renamed = MakeDistinct(stored.names);
+  const bool renamed =
+    MakeDistinct(stored.names) || !HasNames(*stored.tree, stored.names);
   for (const auto& type : stored.types) {
     RequireUsage(binder, type);
   }

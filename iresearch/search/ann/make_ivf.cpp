@@ -133,17 +133,13 @@ ann::Root::ptr KnnVectorQuery::PlanAnn(const ann::Context& ctx) const {
   if (prefilter) {
     return detail::MakeKnnVector<ann::Family>(*this, routed, prefilter);
   }
-  const auto record = Stats(ann::ScoredOf(routed));
-  const detail::ScoreArgs score{.scorer = record.scorer,
-                                .stats = record.stats,
-                                .fetcher = &routed.fetcher,
-                                .boost = Boost()};
+  const auto score = detail::ArgsOf(*this, ann::ScoredOf(routed));
   return std::make_unique<ann::IvfScanRoot>(*this, score, routed.table);
 }
 
 ann::Root::ptr RangeVectorQuery::PlanAnn(const ann::Context& ctx) const {
   const auto [prefilter, routed] = ann::IvfRouteOf(*this, Segment(), ctx);
-  return Resolve(Inclusive(), [&]<bool Inclusive>() {
+  return Resolve(Inclusive(), [&]<bool Inclusive> {
     return detail::MakeVectorScored<ann::Family, detail::RadiusGate<Inclusive>>(
       *this, routed, Threshold(), prefilter);
   });

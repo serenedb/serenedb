@@ -11,10 +11,13 @@
 
 #pragma once
 
+#include <absl/base/internal/endian.h>
+
 #include <algorithm>
 #include <bit>
 #include <utility>
 
+#include "iresearch/types/statistics/string.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/swar.hpp"
 #include "iresearch/utils/icu/utf8_count.hpp"
@@ -23,14 +26,27 @@
 #include "iresearch/utils/typedefs.hpp"
 #include "re2/literal_finder.h"
 #include "server/function/scalar_function.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 
-//! Decodes one codepoint and returns its length - throws an InternalException
-//! on invalid UTF-8
 idx_t DecodeCodepoint(const char* input, idx_t size, int32_t& codepoint);
+//! Writes a pattern whose wildcards are escaped by 'escape' as one with
+//! backslashes, which takes up to twice its size, and returns the length
+idx_t WithBackslashEscape(std::string_view pattern, std::string_view escape,
+                          char* result);
 void FillRepeated(ExpressionState& state, char* data, idx_t unit_size,
                   idx_t size);
+inline string_t ConcatInlined(const string_t& a, const string_t& b) {
+  D_ASSERT(a.GetSize() + b.GetSize() <= string_t::INLINE_LENGTH);
+  constexpr auto LENGTH_BITS = 8 * (sizeof(string_t) - string_t::INLINE_LENGTH);
+  const auto appended = std::bit_cast<__uint128_t>(b) >>
+                        LENGTH_BITS << (8 * a.GetSize()) << LENGTH_BITS;
+  return std::bit_cast<string_t>(std::bit_cast<__uint128_t>(a) + b.GetSize() +
+                                 appended);
+}
+
 template<typename Write>
 string_t WriteBoundedString(StringHeap& heap, size_t size, size_t bound,
                             Write&& write) {
@@ -105,9 +121,73 @@ bool SubstringInSupportedRange(int64_t offset, int64_t length);
 std::unique_ptr<BaseStatistics> PropagateStringSliceStats(
   FunctionStatisticsInput& input, idx_t start_character_index,
   optional_idx character_count);
+inline bool LongerThanEveryText(const BaseStatistics& stats, idx_t size) {
+  return StringStats::HasMaxStringLength(stats) &&
+         StringStats::MaxStringLength(stats) < size;
+}
+//! Pruning of a filter on a text and a constant pattern: 'prune' decides it
+//! from the statistics of the text and the pattern when neither is always NULL
+template<typename Prune>
+FilterPropagateResult PruneByPattern(const FunctionStatisticsPruneInput& input,
+                                     Prune&& prune) {
+  auto& children = input.function.GetChildren();
+  const auto* pattern = children.size() < 2
+                          ? nullptr
+                          : BoundConstantExpression::TryGet(*children[1]);
+  const auto* stats = input.ChildStats(0);
+  if (!pattern || !stats ||
+      stats->GetStatsType() != StatisticsType::STRING_STATS) {
+    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+  }
+  if (!stats->CanHaveNoNull() || pattern->IsNull()) {
+    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
+  }
+  return prune(*stats, StringValue::Get(*pattern));
+}
 //! Common util zonemap pruning for `prefix(s, constant)`.
 FilterPropagateResult PrefixFilterPrune(
   const FunctionStatisticsPruneInput& input);
+
+inline bool StartsWith(const string_t& str, const string_t& pattern) {
+  const auto size = pattern.GetSize();
+  if (size > str.GetSize()) {
+    return false;
+  }
+  const auto head = absl::little_endian::Load32(str.GetPrefix()) ^
+                    absl::little_endian::Load32(pattern.GetPrefix());
+  if (size <= string_t::PREFIX_LENGTH) {
+    return (head & ((uint64_t{1} << (8 * size)) - 1)) == 0;
+  }
+  if (head) {
+    return false;
+  }
+  const auto differences = [text = str.GetData(),
+                            prefix = pattern.GetData()](idx_t at) {
+    return absl::little_endian::Load64(text + at) ^
+           absl::little_endian::Load64(prefix + at);
+  };
+  const auto next = differences(string_t::PREFIX_LENGTH);
+  if (size <= string_t::INLINE_LENGTH) {
+    return next << (8 * (string_t::INLINE_LENGTH - size)) == 0;
+  }
+  if (next) {
+    return false;
+  }
+  const auto last = size - sizeof(uint64_t);
+  for (auto at = string_t::INLINE_LENGTH; at < last; at += sizeof(uint64_t)) {
+    if (differences(at)) {
+      return false;
+    }
+  }
+  return !differences(last);
+}
+
+struct StartsWithOperator {
+  template<typename TA, typename TB, typename TR>
+  static TR Operation(const TA& left, const TB& right) {
+    return StartsWith(left, right);
+  }
+};
 
 ScalarFunction GetStringContains();
 

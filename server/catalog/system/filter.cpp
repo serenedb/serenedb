@@ -20,10 +20,10 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iterator>
 #include <ranges>
 
 #include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -67,15 +67,8 @@ T Constant(const duckdb::Value& value) {
 
 template<typename T>
 std::optional<T> Constant(const duckdb::Expression& expr) {
-  if (expr.GetExpressionType() != duckdb::ExpressionType::VALUE_CONSTANT) {
-    return std::nullopt;
-  }
-  const auto& value =
-    irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue();
-  if (value.IsNull()) {
-    return std::nullopt;
-  }
-  return Constant<T>(value);
+  const auto* value = duckdb::BoundConstantExpression::TryGetNotNull(expr);
+  return value ? std::optional(Constant<T>(*value)) : std::nullopt;
 }
 
 struct SystemRange {
@@ -95,19 +88,12 @@ std::optional<SystemRange> RangeOf(const duckdb::Expression& expr) {
   }
   const auto& children = function.GetChildren();
   SDB_ASSERT(children.size() == 2);
-  const auto* column = children[0].get();
-  if (duckdb::BoundCastExpression::IsCast(*column)) {
-    const auto& cast =
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*column);
-    SDB_ASSERT(cast.GetReturnType().id() == duckdb::LogicalTypeId::VARCHAR);
-    if (duckdb::BoundCastExpression::SourceType(cast).id() !=
-        duckdb::LogicalTypeId::VARCHAR) {
-      return std::nullopt;
-    }
-    column = &duckdb::BoundCastExpression::Child(cast);
-  }
+  const auto& column = duckdb::BoundCastExpression::BelowCasts(
+    *children[0], [](const auto&, const auto& child) {
+      return child.GetReturnType().id() == duckdb::LogicalTypeId::VARCHAR;
+    });
   auto text = Constant<std::string>(*children[1]);
-  if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*column) || !text ||
+  if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(column) || !text ||
       text->empty()) {
     return std::nullopt;
   }
@@ -173,9 +159,7 @@ void Tighten(std::optional<SystemBound<T>>& bound, SystemBound<T> candidate,
 
 template<typename T>
 void Intersect(std::optional<std::vector<T>>& keys, std::vector<T> set) {
-  absl::c_sort(set);
-  const auto duplicates = std::ranges::unique(set);
-  set.erase(duplicates.begin(), duplicates.end());
+  irs::containers::SortUnique(set);
   if (keys) {
     std::erase_if(set, [&](const T& value) {
       return !absl::c_binary_search(*keys, value);
@@ -223,15 +207,12 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
     }
     std::vector<T> set;
     for (const auto& child : std::span{children}.subspan(1)) {
-      if (child->GetExpressionType() !=
-          duckdb::ExpressionType::VALUE_CONSTANT) {
+      const auto* value = duckdb::BoundConstantExpression::TryGet(*child);
+      if (!value) {
         return false;
       }
-      const auto& value =
-        irs::utils::downCast<duckdb::BoundConstantExpression>(*child)
-          .GetValue();
-      if (!value.IsNull()) {
-        set.emplace_back(Constant<T>(value));
+      if (!value->IsNull()) {
+        set.emplace_back(Constant<T>(*value));
       } else if (type == duckdb::ExpressionType::COMPARE_NOT_IN) {
         return false;
       }
@@ -239,7 +220,7 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
     if (type == duckdb::ExpressionType::COMPARE_IN) {
       Intersect(condition.keys, std::move(set));
     } else {
-      absl::c_move(set, std::back_inserter(condition.excluded));
+      condition.excluded.append_range(std::views::as_rvalue(set));
     }
     return true;
   }
@@ -273,7 +254,7 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
         return false;
       }
       not_null = not_null && branch.not_null;
-      absl::c_move(*branch.keys, std::back_inserter(set));
+      set.append_range(std::views::as_rvalue(*branch.keys));
     }
     condition.not_null = condition.not_null || not_null;
     Intersect(condition.keys, std::move(set));
@@ -309,18 +290,17 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
     const auto& child =
       *irs::utils::downCast<duckdb::BoundOperatorExpression>(expr)
          .GetChildren()[0];
-    bool nulls = false;
-    duckdb::ExpressionIterator::VisitExpression<
+    const bool nulls = duckdb::ExpressionIterator::AnyExpression<
       duckdb::BoundConstantExpression>(
-      child, [&](const duckdb::BoundConstantExpression& constant) {
-        nulls = nulls || constant.GetValue().IsNull();
+      child, [](const duckdb::BoundConstantExpression& constant) {
+        return constant.GetValue().IsNull();
       });
     SystemCondition<T> negated;
     if (nulls || !Capture(child, negated) || !negated.KeysOnly() ||
         negated.not_null) {
       return false;
     }
-    absl::c_move(*negated.keys, std::back_inserter(condition.excluded));
+    condition.excluded.append_range(std::views::as_rvalue(*negated.keys));
     return true;
   }
   return false;

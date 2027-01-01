@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/containers/empty_for.hpp"
 #include "iresearch/utils/interrupt_budget.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/function/scalar/list/functions.hpp"
@@ -37,7 +38,7 @@ void VisitDistinctElements(std::span<const T> elements, ElementSet<T>& seen,
     }
     return;
   }
-  EmptyFor(seen, elements.size());
+  irs::containers::EmptyFor(seen, elements.size());
   for (size_t i = 0; i < elements.size(); ++i) {
     interrupts.Spend(1);
     keep(i, seen.insert(elements[i]).second);

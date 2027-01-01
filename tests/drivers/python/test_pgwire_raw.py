@@ -5733,6 +5733,28 @@ def test_a_portal_is_described_with_its_own_columns(conn):
         _simple(conn, "ROLLBACK")
 
 
+@pytest.mark.parametrize("query", [
+    "SELECT * FROM range($1::int)",
+    "INSERT INTO sp_counted SELECT * FROM range($1::int)",
+])
+def test_describing_a_finished_portal_keeps_a_half_read_one(conn, query):
+    _drop(conn, "sp_counted")
+    conn.run_ok("CREATE TABLE sp_counted(i int8)")
+    try:
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        conn.parse("sp_done", query)
+        conn.bind("sp_done", "sp_done", params=(b"3",))
+        assert not errors(_page(conn, "sp_done"))
+        _suspend(conn, "sp_half", "SELECT i FROM generate_series(1, 5000) g(i)")
+        conn.describe("P", "sp_done")
+        page = _page(conn, "sp_half")
+        assert _numbers(page) == list(range(3, 5001)), errors(page)
+        assert statuses(_simple(conn, "COMMIT")) == ["I"]
+    finally:
+        _simple(conn, "ROLLBACK")
+        _drop(conn, "sp_counted")
+
+
 def test_an_error_in_the_rest_belongs_to_its_portal(conn):
     try:
         assert statuses(_simple(conn, "BEGIN")) == ["T"]

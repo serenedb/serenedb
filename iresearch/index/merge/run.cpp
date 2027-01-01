@@ -138,11 +138,15 @@ bool MergeRun::Rests(Clock::time_point now) const {
   return _works || _rests_until > now + MergeAdmission::kParked;
 }
 
-void MergeRun::Resize(bool computed) {
+void MergeRun::Resize(int64_t computed, int64_t waited) {
   const size_t width = _width;
-  if (!computed) {
+  if (computed < waited) {
     _width = std::max<size_t>(width, 2) - 1;
+    _owed = waited;
+  } else if (_owed > computed) {
+    _owed -= computed;
   } else if (width < _threads) {
+    _owed = 0;
     _width = width + 1;
     _waker->Wake();
   }
@@ -198,8 +202,8 @@ duckdb::SourceResultType MergeRun::Work(
   const auto blocked = duckdb::TaskScheduler::BlockedTicks();
   const bool more = worker.item->Step();
   std::move(failed).Cancel();
-  Resize(2 * (duckdb::TaskScheduler::BlockedTicks() - blocked) <
-         duckdb::TimePoint::Now() - begin);
+  const auto waited = duckdb::TaskScheduler::BlockedTicks() - blocked;
+  Resize(duckdb::TimePoint::Now() - begin - waited, waited);
   if (_plan.Memory().TakeReleased()) {
     _waker->Wake();
     _admission->Wake();

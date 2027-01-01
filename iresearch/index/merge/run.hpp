@@ -70,13 +70,14 @@ class MergeRun {
   duckdb::SourceResultType Work(Worker& worker,
                                 const duckdb::InterruptState& interrupt);
   bool Rests(Clock::time_point now) const;
-  void Resize(bool computed);
+  void Resize(int64_t computed, int64_t waited);
   void Finish(const Worker& worker, bool ok);
 
   MergePlan& _plan;
   duckdb::StateWithBlockableTasks& _blocked;
   size_t _threads;
   std::atomic<size_t> _width = 1;
+  std::atomic<int64_t> _owed = 0;
   MergeStages _stages;
   std::unique_ptr<duckdb::TemporaryMemoryState> _reservation;
   std::shared_ptr<MergeAdmission> _admission;

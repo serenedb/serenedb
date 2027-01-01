@@ -11,6 +11,8 @@
 
 #include "iresearch/vector/flat.hpp"
 
+#include <functional>
+
 #include "iresearch/types/bignum.hpp"
 #include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
@@ -231,6 +233,17 @@ struct CopySizeAxis : irs::Axis<idx_t{1}, idx_t{2}, idx_t{4}, idx_t{8},
   }
 };
 
+template<typename FROM, typename TO>
+void CopyRows(data_ptr_t target, const_data_ptr_t source, idx_t count,
+              idx_t size, FROM from, TO to) {
+  irs::Resolve<CopySizeAxis>(size, [=]<idx_t kSize> IRS_FORCE_INLINE {
+    const auto item = kSize ? kSize : size;
+    for (idx_t i = 0; i < count; i++) {
+      memcpy(target + to(i) * item, source + from(i) * item, item);
+    }
+  });
+}
+
 void CopyFixedSize(data_ptr_t target, const_data_ptr_t source,
                    const SelectionVector& sel, idx_t source_offset,
                    idx_t target_offset, idx_t count, idx_t size) {
@@ -240,12 +253,9 @@ void CopyFixedSize(data_ptr_t target, const_data_ptr_t source,
     return;
   }
   const auto* const rows = sel.data() + source_offset;
-  irs::Resolve<CopySizeAxis>(size, [=]<idx_t kSize> IRS_FORCE_INLINE {
-    const auto item = kSize ? kSize : size;
-    for (idx_t i = 0; i < count; i++) {
-      memcpy(target + i * item, source + rows[i] * item, item);
-    }
-  });
+  CopyRows(
+    target, source, count, size, [=](idx_t i) { return idx_t{rows[i]}; },
+    std::identity{});
 }
 
 }  // namespace
@@ -275,6 +285,17 @@ void StandardVectorBuffer::CopyArrays(const_data_ptr_t source,
                                       idx_t copy_count, idx_t array_size) {
   CopyFixedSize(data_ptr, source, source_sel, source_offset, target_offset,
                 copy_count, array_size * type_size);
+}
+
+void StandardVectorBuffer::ScatterArrays(const_data_ptr_t source,
+                                         const SelectionVector& source_sel,
+                                         const SelectionVector& target_sel,
+                                         idx_t copy_count, idx_t array_size) {
+  const auto row_of = [](const sel_t* rows) {
+    return [=](idx_t i) { return rows ? idx_t{rows[i]} : i; };
+  };
+  CopyRows(data_ptr, source, copy_count, array_size * type_size,
+           row_of(source_sel.data()), row_of(target_sel.data()));
 }
 
 std::shared_ptr<VectorBuffer> StandardVectorBuffer::FlattenSliceInternal(

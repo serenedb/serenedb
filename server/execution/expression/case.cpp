@@ -17,6 +17,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -280,30 +281,38 @@ void ExpressionExecutor::FillNested(const Vector& vector, Vector& result,
       ListFillLoop(vector, result, sel, count);
       break;
     case PhysicalType::ARRAY: {
-      const bool is_constant =
-        vector.GetVectorType() == VectorType::CONSTANT_VECTOR;
-      if (!is_constant) {
-        // below code needs constant or flat arrays
-        vector.Flatten();
+      if (vector.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+          ConstantVector::IsNull(vector)) {
+        result.SetVectorType(VectorType::FLAT_VECTOR);
+        for (idx_t i = 0; i < count; i++) {
+          FlatVector::SetNull(result, sel.get_index(i), true);
+        }
+        break;
       }
       ValidityFillLoop(vector, result, sel, count);
-      auto array_size = ArrayType::GetSize(result.GetType());
-      auto child_count = count * array_size;
-      SelectionVector source_sel(child_count);
-      SelectionVector result_sel(child_count);
-      for (idx_t i = 0; i < count; i++) {
-        auto source_idx = is_constant ? 0 : i;
-        auto result_idx = sel.get_index(i);
-        for (idx_t k = 0; k < array_size; k++) {
-          source_sel.set_index(i * array_size + k, source_idx * array_size + k);
-          result_sel.set_index(i * array_size + k, result_idx * array_size + k);
-        }
+      UnifiedVectorFormat arrays;
+      vector.ToUnifiedFormat(arrays);
+      const auto array_size = ArrayType::GetSize(result.GetType());
+      const auto& elements = ArrayVector::GetChild(vector);
+      auto& target = ArrayVector::GetChildMutable(result);
+      if (ArrayVector::HasOnlyValues(elements.Buffer())) {
+        downCast<StandardVectorBuffer>(target.BufferMutable())
+          .ScatterArrays(FlatVector::GetData(elements), *arrays.sel, sel, count,
+                         array_size);
+        break;
       }
-      Vector source_child(ArrayVector::GetChild(vector), source_sel,
-                          child_count);
-      source_child.Flatten();
-      FillSwitch(source_child, ArrayVector::GetChildMutable(result), result_sel,
-                 NumericCast<sel_t>(child_count));
+      const auto element_count = NumericCast<sel_t>(count * array_size);
+      const auto targets =
+        ArrayVector::SelectElements(sel, 0, count, array_size);
+      if (arrays.sel->IsSet()) {
+        const Vector selected(
+          elements,
+          ArrayVector::SelectElements(*arrays.sel, 0, count, array_size),
+          element_count);
+        FillSwitch(selected, target, targets, element_count);
+      } else {
+        FillSwitch(elements, target, targets, element_count);
+      }
       break;
     }
     default:

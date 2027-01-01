@@ -451,6 +451,8 @@ S1ChordAngle Angle(double radians) {
 }
 
 struct GlobePlace {
+  bool IsEverywhere() const { return !point && shape->IsEverywhere(); }
+
   std::unique_ptr<const S2Region> Within(S1ChordAngle distance) const {
     const auto reach = std::min(distance, S1ChordAngle::Straight());
     if (point) {
@@ -1203,6 +1205,9 @@ void StoredCells::ReadOnGlobe(const GeometryRow& row) {
     _numbers.push_back(CellOf(_shape.At(0)).id());
     return;
   }
+  if (_shape.IsEverywhere()) {
+    return Add(Mark::Anywhere);
+  }
   const bool are_connected =
     _coverer.Cover(_shape, MostFor(row, _shape.VertexCount()), _cells);
   const auto centroid = CentroidOnGlobe(_shape);
@@ -1482,6 +1487,9 @@ CellSearch::ptr CellSearch::OnMapOfGlobe(const GeometryRow& row, Extent extent,
     return nullptr;
   }
   auto place = PlaceOf(row, extent);
+  if (place.IsEverywhere()) {
+    return nullptr;
+  }
   const ReachAround reach{place, wanted};
   std::vector<Mark> marks{Mark::Anywhere, Mark::Wide};
   if (extent == Extent::Centroid) {
@@ -1523,6 +1531,9 @@ CellSearch::ptr CellSearch::OnGlobe(const GeometryRow& row, Extent extent,
     return nullptr;
   }
   auto place = PlaceOf(row, extent);
+  if (place.IsEverywhere()) {
+    return nullptr;
+  }
   const ReachAround reach{place, wanted};
   const Asked asked{.box = *box,
                     .reach = reach.farthest.length2(),

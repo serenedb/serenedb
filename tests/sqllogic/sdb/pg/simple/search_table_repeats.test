@@ -106,7 +106,7 @@ RESULT_COLLECTOR (rows=0)
                 Index Filter Prepare: Segments: 1 of 1
                   All {Estimated Matches: 100,000}
                 Index Filter Execute: Rows: 100,000
-                  count::AllCount {Plans: 1; Calls: 15; Rows: 100,000}
+                  count::AllCount {Plans: 1; Calls: 14; Rows: 100,000}
 
 statement ok
 SET disabled_optimizers = 'distinct_pushdown'

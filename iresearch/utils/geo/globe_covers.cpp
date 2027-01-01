@@ -52,7 +52,7 @@ class Cover {
     if (!Has(from) || !Has(to)) {
       return false;
     }
-    if (from == to) {
+    if (S1ChordAngle{from, to} <= _tolerance) {
       return true;
     }
     S2ClosestEdgeQuery::EdgeTarget target{from, to};
@@ -90,6 +90,28 @@ class Cover {
   std::vector<double> _stops;
 };
 
+bool TurnsBack(const GlobeShape& shape, const Run& ring, uint32_t corner,
+               S1ChordAngle tolerance) {
+  const auto corners = ring.size - 1;
+  const auto& point = shape.At(corner);
+  const auto neighbour = [&](uint32_t step) -> const S2Point& {
+    auto at = corner - ring.first;
+    for (uint32_t tried = 1; tried != corners; ++tried) {
+      at = (at + step) % corners;
+      const auto& other = shape.At(ring.first + at);
+      if (S1ChordAngle{point, other} > tolerance) {
+        return other;
+      }
+    }
+    return point;
+  };
+  const auto& before = neighbour(corners - 1);
+  const auto& after = neighbour(1);
+  const auto limit = tolerance.Successor();
+  return S2::IsDistanceLess(after, point, before, limit) ||
+         S2::IsDistanceLess(before, point, after, limit);
+}
+
 }  // namespace
 
 bool Covers(const GlobeShape& cover, const GlobeShape& covered,
@@ -122,7 +144,8 @@ bool Covers(const GlobeShape& cover, const GlobeShape& covered,
       const auto& point = cover.At(at);
       S2ClosestEdgeQuery::PointTarget target{point};
       if (covered.Contains(point) &&
-          !edges.IsDistanceLessOrEqual(&target, limit)) {
+          !edges.IsDistanceLessOrEqual(&target, limit) &&
+          !TurnsBack(cover, run, at, limit)) {
         return true;
       }
     }

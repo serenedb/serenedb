@@ -1,0 +1,100 @@
+control substitution on
+
+# The index finds shapes of every size anywhere on the globe: areas as large as a continent with a small hole,
+# land around a pole with a seam down to it, lines between opposite points, and questions that reach to the
+# other side of the globe. The answers stay those of the same table without an index, however many cells a
+# shape may have, for a GEOGRAPHY column and for longitudes and latitudes in a GEOMETRY column.
+
+statement ok
+CREATE TABLE plain AS
+WITH centres AS (
+  SELECT i AS id, (hash(i) % 360)::INT - 180 AS x, (hash(i * 7) % 100)::INT - 50 AS y, 20 + (hash(i * 11) % 60)::INT AS size, (hash(i * 13) % 20)::INT - 10 AS aside
+  FROM range(600) r(i)
+),
+rings AS (
+  SELECT
+    id, x, y,
+    (SELECT string_agg(((x + size * cos(radians(45 * k)))::INT + 540) % 360 - 180 || ' ' || least(89, greatest(-89, (y + size * sin(radians(45 * k)))::INT)), ',' ORDER BY k) FROM range(9) c(k)) AS large,
+    (SELECT string_agg(((x + aside + 2 * cos(radians(90 * k)))::INT + 540) % 360 - 180 || ' ' || (y + aside + 2 * sin(radians(90 * k)))::INT, ',' ORDER BY k) FROM range(5) c(k)) AS small
+  FROM centres
+)
+SELECT
+  id,
+  CASE id % 6
+    WHEN 0 THEN 'POLYGON((' || large || '),(' || small || '))'
+    WHEN 1 THEN 'POLYGON((' || large || '))'
+    WHEN 2 THEN 'MULTIPOLYGON(((' || small || ')),((' || (x + 360) % 360 - 180 || ' 0,' || (x + 365) % 360 - 180 || ' 0,' || (x + 365) % 360 - 180 || ' 9,' || (x + 360) % 360 - 180 || ' 0)))'
+    WHEN 3 THEN 'LINESTRING(' || x || ' ' || y || ',' || (x + 530) % 360 - 180 || ' ' || y / 2 || ')'
+    WHEN 4 THEN 'POINT(' || x || ' ' || y || ')'
+    ELSE 'POLYGON((' || small || '))'
+  END::GEOGRAPHY AS place
+FROM rings;
+
+statement ok
+INSERT INTO plain VALUES
+  (1000, 'POLYGON((-180 -90,-180 -70,-135 -72,-90 -70,-45 -73,0 -70,45 -72,90 -70,135 -74,180 -70,180 -90,-180 -90))'),
+  (1001, 'LINESTRING(10 20,-170 -20)'),
+  (1002, 'LINESTRING(0 90,0 -90)'),
+  (1003, 'POLYGON((-180 -90,180 -90,180 90,-180 90,-180 -90))'),
+  (1004, 'POLYGON((-60 -50,60 -50,60 50,-60 50,-60 -50),(20 20,22 20,22 22,20 22,20 20))'),
+  (1005, 'POLYGON((-100 -60,0 -60,100 -60,100 60,0 60,-100 60,-100 -60))'),
+  (1006, 'POINT EMPTY'),
+  (1007, NULL);
+
+statement ok
+CREATE TABLE conditions (n INTEGER, condition TEXT);
+
+statement ok
+INSERT INTO conditions VALUES
+  (1, 'ST_Intersects(PLACE, ''POINT(-30 -32)'')'),
+  (2, 'ST_Intersects(PLACE, ''POLYGON((-7 37,-6 37,-6 38,-7 37))'')'),
+  (3, 'NOT ST_Intersects(PLACE, ''LINESTRING(100 10,101 12)'')'),
+  (4, 'ST_Covers(PLACE, ''POINT(25 40)'')'),
+  (5, 'ST_Covers(PLACE, ''POLYGON((0 -85,90 -85,180 -85,-90 -85,0 -85))'')'),
+  (6, 'ST_CoveredBy(PLACE, ''POLYGON((-60 -50,60 -50,60 50,-60 50,-60 -50),(20 20,22 20,22 22,20 22,20 20))'')'),
+  (7, 'ST_DWithin(PLACE, ''POINT(10 50)'', 12000000)'),
+  (8, 'ST_DWithin(PLACE, ''POINT(10 50)'', 900000, false)'),
+  (9, 'ST_Distance(PLACE, ''POLYGON((170 -80,-170 -80,-170 -85,170 -85,170 -80))'') < 2000000'),
+  (10, 'ST_DWithin(PLACE, ''LINESTRING(10 20,-170 -20)'', 1000)'),
+  (11, 'ST_Intersects(PLACE, ''POLYGON((-180 -90,180 -90,180 90,-180 90,-180 -90))'')'),
+  (12, 'ST_Distance(PLACE, ''POINT(10 50)'') > 15000000');
+
+foreach kind GEOGRAPHY GEOMETRY
+
+foreach most -1 1 20 200
+
+statement ok
+CREATE OR REPLACE TABLE indexed AS SELECT id, place::${kind} AS place FROM plain;
+
+statement ok
+CREATE INDEX ON indexed USING inverted (id, place geo (max_cells = ${most}));
+
+statement ok
+VACUUM (FLUSH_TABLE) indexed;
+
+loop n 1 13
+
+let condition
+SELECT replace(condition, 'PLACE', CASE '${kind}' WHEN 'GEOMETRY' THEN 'place::GEOGRAPHY' ELSE 'place' END) FROM conditions WHERE n = ${n};
+
+query
+SELECT
+  (SELECT array_agg(id ORDER BY id) FROM indexed WHERE ${condition}) IS NOT DISTINCT FROM (SELECT array_agg(id ORDER BY id) FROM plain WHERE ${condition}) AS same_rows,
+  (SELECT count(*) FROM plain WHERE ${condition}) > 0 AS finds_some;
+----
+same_rows	finds_some
+t	t
+
+endloop
+
+query
+SELECT
+  (SELECT array_agg(distance) FROM (SELECT round(ST_Distance(place::GEOGRAPHY, 'POINT(100 -50)')) AS distance FROM indexed ORDER BY place::GEOGRAPHY <-> 'POINT(100 -50)' LIMIT 50))
+    = (SELECT array_agg(distance) FROM (SELECT round(ST_Distance(place, 'POINT(100 -50)')) AS distance FROM plain ORDER BY place <-> 'POINT(100 -50)' LIMIT 50)) AS nearest;
+----
+nearest
+t
+
+endloop
+
+endloop

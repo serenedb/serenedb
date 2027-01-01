@@ -442,7 +442,6 @@ class ColFilterChain {
   duckdb::FilterExecutor* _dense = nullptr;
   irs::doc_id_t _docs_count = 0;
   uint64_t _certain_rows = 0;
-  std::vector<uint64_t> _doubtful_words;
   ScratchVector<doc_id_t> _waiting;
   duckdb::idx_t _waiting_count = 0;
   duckdb::SelectionVector _doubtful{STANDARD_VECTOR_SIZE};

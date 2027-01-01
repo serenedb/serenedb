@@ -261,15 +261,33 @@ void ShapeCoverer::ReadOnFaces(const GlobeShape& shape) {
     }
     auto& sheet = _sheets.back();
     sheet.pieces = static_cast<uint32_t>(_sources.size()) - sheet.first_piece;
-    if (sheet.pieces == 0) {
-      const auto middle = S2::FaceUVtoXYZ(face, 0, 0);
-      if (_has_areas && shape.Contains(middle.Normalize())) {
-        sheet.bounds = {{-1, -1}, {1, 1}};
-      } else {
-        _sheets.pop_back();
-      }
+    if (_has_areas) {
+      AddInsides(sheet);
+    }
+    if (sheet.bounds.IsEmpty()) {
+      _sheets.pop_back();
     }
   }
+}
+
+void ShapeCoverer::AddInsides(Sheet& sheet) {
+  constexpr Box kFace{{-1, -1}, {1, 1}};
+  const auto add = [&](const Box& beside) {
+    const auto& [low, high] = beside;
+    if (low.x < high.x && low.y < high.y &&
+        IsInside(sheet.face, {(low.x + high.x) / 2, (low.y + high.y) / 2})) {
+      sheet.bounds.Add(beside);
+    }
+  };
+  if (sheet.bounds.IsEmpty()) {
+    add(kFace);
+    return;
+  }
+  const auto [low, high] = sheet.bounds;
+  add({kFace.low, {low.x, kFace.high.y}});
+  add({{high.x, kFace.low.y}, kFace.high});
+  add({kFace.low, {kFace.high.x, low.y}});
+  add({{kFace.low.x, high.y}, kFace.high});
 }
 
 bool ShapeCoverer::IsInside(int face, const Point& middle) {

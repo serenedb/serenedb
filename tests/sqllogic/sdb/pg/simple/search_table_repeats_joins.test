@@ -248,7 +248,7 @@ RESULT_COLLECTOR (rows=0)
                   Index Filter Prepare: Segments: 1 of 1
                     All {Estimated Matches: 2,000}
                   Index Filter Execute: Rows: 3
-                    count::Walk<lead::AllDocs> {Plans: 1; Calls: 3; Rows: 3}
+                    count::Walk<lead::AllDocs> {Plans: 1; Calls: 2; Rows: 3}
                   Column Filter: Rows: 2,000; Rows Removed: 1,997
                     Column {Field: w; Check: w < 3}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()

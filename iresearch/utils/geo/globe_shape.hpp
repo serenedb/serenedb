@@ -163,10 +163,6 @@ class GlobeShape {
   uint32_t VertexCount() const noexcept {
     return static_cast<uint32_t>(_degrees.size());
   }
-  uint32_t EdgeCount() const {
-    Settle();
-    return _edges;
-  }
 
   std::span<const S2Point> Points() const noexcept { return _points; }
   const S2Point& At(uint32_t vertex) const noexcept { return _points[vertex]; }

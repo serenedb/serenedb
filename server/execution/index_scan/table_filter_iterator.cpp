@@ -1511,22 +1511,6 @@ duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
   if (_dense && AllWordsSet(in, words)) {
     return DenseMask<true>(base, in, words, out);
   }
-  if (const auto* doubtful = DoubtfulWords(base, in, words)) {
-    _doubtful_words.resize(words);
-    duckdb::idx_t sure = 0;
-    for (duckdb::idx_t w = 0; w != words; ++w) {
-      _doubtful_words[w] = in[w] & doubtful[w];
-      out[w] = in[w] & ~doubtful[w];
-      sure += std::popcount(out[w]);
-    }
-    _certain_rows += sure;
-    auto* const asked = _doubtful_words.data();
-    const auto passed = NarrowMask(base, asked, words, asked);
-    for (duckdb::idx_t w = 0; w != words; ++w) {
-      out[w] |= asked[w];
-    }
-    return sure + passed;
-  }
   return NarrowMask(base, in, words, out);
 }
 

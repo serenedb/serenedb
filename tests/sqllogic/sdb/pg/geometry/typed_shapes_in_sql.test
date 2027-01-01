@@ -129,3 +129,13 @@ statement error
 SELECT 'POINT(1 2)'::geography::variant::integer;
 ----
 db error: ERROR: Can't convert VARIANT(GEOGRAPHY) value 'POINT(1 2)' to 'INTEGER'
+
+
+# What is a GEOGRAPHY on one side of a UNION makes the other side one, too.
+query rowsort
+SELECT pg_typeof(shape) AS type, ST_AsText(shape) AS shape FROM (SELECT 'POINT(1 2)'::geography AS shape UNION ALL SELECT 'POINT(3 4)'::geometry UNION ALL SELECT 'POINT(5 6)'::text) u;
+----
+type	shape
+geography	POINT(1 2)
+geography	POINT(3 4)
+geography	POINT(5 6)

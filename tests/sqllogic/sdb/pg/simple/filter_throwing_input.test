@@ -54,6 +54,35 @@ n
 
 
 statement ok
+CREATE TABLE fti_indexed AS
+SELECT i, i % 5000 AS kind, i % 9 AS part, CASE WHEN i % 9 < 5 THEN i::TEXT ELSE 'hidden_' || i END AS s FROM generate_series(0, 49999) t(i);
+
+
+statement ok
+CREATE INDEX fti_indexed_idx ON fti_indexed USING inverted (i, kind) INCLUDE (part, s);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fti_indexed;
+
+
+statement ok
+CREATE SECURE VIEW fti_few AS SELECT * FROM fti_indexed WHERE kind = 17 AND part < 5;
+
+
+# the same where an index finds the few rows the view starts from
+query
+SELECT count(*) AS n, min(i) AS first, max(i) AS last FROM fti_few WHERE s::INT > 0;
+----
+n	first	last
+5	5017	40017
+
+
+statement error (22P02)
+SELECT count(*) AS n FROM fti_indexed WHERE kind = 17 AND s::INT > 0;
+
+
+statement ok
 CREATE VIEW fti_kept AS SELECT b.id FROM fti_big b WHERE NOT EXISTS (SELECT 1 FROM fti_big g WHERE g.id = b.id AND g.id > 3);
 
 

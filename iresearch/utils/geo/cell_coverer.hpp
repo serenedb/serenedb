@@ -126,6 +126,7 @@ class ShapeCoverer {
   void ReadOnOneFace(const GlobeShape& shape);
   void ReadOnFaces(const GlobeShape& shape);
   void AddClipped(int face, const S2Point& from, const S2Point& to);
+  void AddInsides(Sheet& sheet);
   bool IsInside(int face, const Point& middle);
   void Begin(const Sheet& sheet, uint64_t wanted, std::vector<S2CellId>& cells);
   void Refine(size_t wanted, std::vector<S2CellId>& cells);

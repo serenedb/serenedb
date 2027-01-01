@@ -540,9 +540,11 @@ class BoundScalarFunction : public BaseScalarFunction,
   bool operator==(const BoundScalarFunction& other) const;
   template<typename H>
   friend H AbslHashValue(H state, const BoundScalarFunction& function) {
-    return H::combine(std::move(state),
-                      static_cast<const BoundSimpleFunction&>(function),
-                      function.GetName());
+    state = H::combine(std::move(state),
+                       static_cast<const BoundSimpleFunction&>(function));
+    return function.IsDefinedByCallbacks()
+             ? std::move(state)
+             : H::combine(std::move(state), function.GetName());
   }
 
   const std::shared_ptr<const ScalarFunction>& GetDefinition() const noexcept {

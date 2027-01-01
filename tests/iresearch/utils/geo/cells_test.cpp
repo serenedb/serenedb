@@ -556,6 +556,57 @@ TEST(CellsTest, FewCellsHoldAShape) {
   EXPECT_LT(own_area, 1.05 * area_of_s2);
 }
 
+TEST(CellsTest, WhatLiesAwayFromTheEdgesIsCovered) {
+  Random random{29};
+  const auto aside = [&](const S2Point& center, double angle, double degrees) {
+    const auto reach = S1Angle::Degrees(degrees).radians();
+    return S2::FromFrame(
+      S2::GetFrame(center),
+      S2Point{std::sin(reach) * std::cos(angle),
+              std::sin(reach) * std::sin(angle), std::cos(reach)});
+  };
+  const auto any_angle = [&] {
+    return Uniform(random, 0, 2 * std::numbers::pi);
+  };
+  const auto ring = [&](const S2Point& center, double reach) {
+    std::vector<Point> points;
+    const auto corners = Between(random, 4, 12);
+    for (int at = 0; at != corners; ++at) {
+      const S2LatLng place{aside(center, 2 * std::numbers::pi * at / corners,
+                                 Uniform(random, 0.9 * reach, reach))};
+      points.push_back({place.lng().degrees(), place.lat().degrees()});
+    }
+    points.push_back(points.front());
+    return absl::StrCat("(", Coordinates(points), ")");
+  };
+  const auto anywhere = [&] {
+    return S2LatLng::FromDegrees(
+             S1Angle::Radians(std::asin(Uniform(random, -1, 1))).degrees(),
+             Uniform(random, -180, 180))
+      .ToPoint();
+  };
+  for (int round = 0; round != 300; ++round) {
+    const auto center = anywhere();
+    const auto reach = Uniform(random, 30, 88);
+    const auto hole = aside(center, any_angle(), Uniform(random, 0, reach / 2));
+    const Shapes shapes{{absl::StrCat("POLYGON(", ring(center, reach), ",",
+                                      ring(hole, Uniform(random, 1, 5)), ")")}};
+    irs::geo::GlobeShape shape;
+    shape.Read(shapes.At(0));
+    for (const uint32_t most : {1, 4, 8, 20, 200}) {
+      std::vector<S2CellId> cells;
+      irs::geo::ShapeCoverer coverer;
+      std::ignore = coverer.Cover(shape, most, cells);
+      const S2CellUnion own{cells};
+      for (int at = 0; at != 100; ++at) {
+        const auto point = anywhere();
+        ASSERT_TRUE(!shape.Contains(point) || own.Contains(point))
+          << most << " " << S2LatLng{point} << " " << shapes.Text(0);
+      }
+    }
+  }
+}
+
 TEST(CellsTest, ShapesWithoutCells) {
   const Shapes shapes{{"POINT EMPTY", "POINT(NaN 1)",
                        "LINESTRING(0 0, NaN NaN)", "LINESTRING(0 0, inf 1)",
@@ -590,6 +641,14 @@ TEST(CellsTest, ShapesWithoutCells) {
   Numbers stored{{}, Space::Plane, shapes, 9};
   EXPECT_EQ(stored.Find(*CellSearch::OnPlane(shapes.At(4), Extent::Shape, 0)),
             (std::set<size_t>{1, 2, 3, 4, 5, 7, 8}));
+
+  const Shapes half_around{{"LINESTRING(10 20, -170 -20)"}};
+  StoredCells on_globe{{}, Space::Globe};
+  EXPECT_EQ(NumbersOf(on_globe, half_around.At(0)), marked(Mark::Anywhere));
+  for (const auto search : {CellSearch::OnGlobe, CellSearch::OnMapOfGlobe}) {
+    EXPECT_FALSE(search(half_around.At(0), Extent::Shape, reach));
+    EXPECT_TRUE(search(half_around.At(0), Extent::Centroid, reach));
+  }
 }
 
 TEST(CellsTest, MarksAreNoCells) {

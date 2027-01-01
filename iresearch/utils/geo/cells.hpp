@@ -111,11 +111,6 @@ class StoredCells {
   bool ReadPoints(const duckdb::Vector& rows, duckdb::idx_t count,
                   std::vector<uint64_t>& numbers) const;
 
-  size_t MemoryUsage() const noexcept {
-    return _cells.capacity() * sizeof(S2CellId) +
-           _numbers.capacity() * sizeof(uint64_t);
-  }
-
  private:
   uint32_t MostFor(const GeometryRow& row, size_t vertices) const noexcept;
   void ReadOnPlane(const GeometryRow& row);

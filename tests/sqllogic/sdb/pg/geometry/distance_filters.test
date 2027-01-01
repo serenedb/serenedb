@@ -372,7 +372,7 @@ QUERY PLAN
 PROJECTION (est=3) Projections: id, distance
   LOOKUP_JOIN (est=3) Key: rowid
     TOP_N (est=3) Top: 3; Order By: #0 ASC
-      PROJECTION (est=2000) Projections: (g <-> 'POINT(50.2 10.1)'::GEOMETRY), rowid, g
+      PROJECTION (est=2000) Projections: distance, rowid, g
         IRESEARCH_SCAN (est=2000) Table: measured_once; Projections: g (x, y), rowid
     IRESEARCH_SCAN (est=3) Index: measured_once; Projections: id
 

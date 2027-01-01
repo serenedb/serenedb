@@ -55,7 +55,6 @@ def _parameter_types(conn: psycopg.Connection, sql: str) -> list[str]:
     ("SRID=4326;POINT(1 2)", 4326),
     ("POINT(1 2)", 0),
     (POINT_3857, 3857),
-    (bytes.fromhex(POINT_3857), 3857),
     ('{"type":"Point","coordinates":[1,2],'
      '"crs":{"type":"name","properties":{"name":"EPSG:3857"}}}', 3857),
 ])
@@ -65,6 +64,14 @@ def test_srid_of_a_parameter(conn, shape, srid):
                 "SELECT ST_SRID(%s), ST_AsEWKT(%s)"):
         for _ in range(2):
             assert _run(conn, sql, shape, shape) == [(srid, ewkt)]
+
+
+def test_bytes_say_what_they_are(conn):
+    shape = bytes.fromhex(POINT_3857)
+    assert _run(conn, "SELECT ST_AsEWKT(%s::geometry)", shape) == [
+        ("SRID=3857;POINT(1 2)",)]
+    with pytest.raises(psycopg.errors.AmbiguousFunction):
+        _run(conn, "SELECT ST_AsEWKT(%s)", shape)
 
 
 def test_transform_of_a_parameter(conn):

@@ -235,3 +235,36 @@ EXPLAIN (FORMAT compact) SELECT g FROM places WHERE ST_X(g) > 5
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=600) Table: places; Projections: g; Column Filter: (st_x(g) > 5)
+
+# --- A distance is computed once, written as an operator or as a function.
+
+query
+EXPLAIN (FORMAT compact) SELECT id, ST_Distance(g, ST_Point(1, 2)) AS far FROM places ORDER BY g <-> ST_Point(1, 2) LIMIT 3
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: id, far
+  LOOKUP_JOIN (est=3) Key: rowid
+    TOP_N (est=3) Top: 3; Order By: #0 ASC
+      PROJECTION (est=3000) Projections: far, rowid, g
+        IRESEARCH_SCAN (est=3000) Table: places; Projections: g (x, y), rowid
+    IRESEARCH_SCAN (est=3) Index: places; Projections: id
+
+query
+EXPLAIN (FORMAT compact) SELECT id, ST_Distance(g::GEOGRAPHY, 'POINT(1 2)'::GEOGRAPHY, false) AS far FROM places ORDER BY g::GEOGRAPHY <-> 'POINT(1 2)'::GEOGRAPHY LIMIT 3
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: id, far
+  LOOKUP_JOIN (est=3) Key: rowid
+    TOP_N (est=3) Top: 3; Order By: #0 ASC
+      PROJECTION (est=3000) Projections: (#0 <-> 'POINT(1 2)'::GEOGRAPHY), rowid, g
+        PROJECTION (est=3000) Projections: CAST(g AS GEOGRAPHY), rowid, g
+          IRESEARCH_SCAN (est=3000) Table: places; Projections: g, rowid
+    IRESEARCH_SCAN (est=3) Index: places; Projections: id
+
+query
+SELECT id, round(ST_Distance(g, ST_Point(1, 2)), 3) AS far FROM places ORDER BY g <-> ST_Point(1, 2), id LIMIT 3
+----
+id	far
+1	0
+2	2.236
+3	4.472

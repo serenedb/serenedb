@@ -204,6 +204,14 @@ db error: ERROR: Invalid GeoJSON: Point position must be an array of at least 2 
 
 
 
+skipif postgres
+statement error
+SELECT ST_GeomFromGeoJSON('{"type":"MultiPoint","coordinates":[[1,2],["1",2]]}');
+----
+db error: ERROR: Invalid GeoJSON: MultiPoint position must contain only numbers
+
+
+
 onlyif postgres
 statement error
 SELECT ST_GeomFromGeoJSON('{"type":"Circle","coordinates":[1,2]}');

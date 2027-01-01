@@ -922,19 +922,15 @@ class SystemScan {
   template<duckdb::PhysicalType E, typename R>
   void PutList(const SystemVector& target, R& items) {
     auto& vector = *target.vector;
-    const auto offset = duckdb::ListVector::GetListSize(vector);
-    duckdb::ListVector::Reserve(
-      vector, offset + static_cast<duckdb::idx_t>(std::ranges::size(items)));
+    auto row =
+      duckdb::ListVector::AppendList(vector, _row, std::ranges::size(items));
     auto& child = duckdb::ListVector::GetChildMutable(vector);
     const SystemVector elements{&child,
                                 duckdb::FlatVector::GetDataMutable(child),
                                 &duckdb::FlatVector::ValidityMutable(child)};
-    auto row = offset;
     for (const auto& item : items) {
       Put<E>(elements, row++, item);
     }
-    Cells<duckdb::list_entry_t>(target)[_row] = {offset, row - offset};
-    duckdb::ListVector::SetListSize(vector, row);
   }
 
   template<const SystemSql& Sql, uint32_t C>

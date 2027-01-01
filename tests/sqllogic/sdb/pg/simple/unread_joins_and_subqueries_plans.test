@@ -1,0 +1,189 @@
+control substitution on
+
+# description: a join, subquery or DISTINCT aggregate whose columns nobody reads isn't in the plan, unless it changes the rows
+
+statement ok
+CREATE TABLE facts AS SELECT (g % 7)::INTEGER AS k, g::INTEGER AS v FROM generate_series(1, 5000) AS s (g);
+
+statement ok
+CREATE TABLE keyed (id INTEGER PRIMARY KEY, other INTEGER NOT NULL UNIQUE, parent INTEGER, name TEXT);
+
+statement ok
+INSERT INTO keyed SELECT g, 10 - g, g / 2, 'name ' || g FROM generate_series(1, 5) AS s (g);
+
+statement ok
+CREATE TABLE many AS SELECT (g % 4)::INTEGER AS id, g::INTEGER AS v, g::INTEGER AS at FROM generate_series(1, 30) AS s (g);
+
+statement ok
+CREATE TABLE nullable (id INTEGER UNIQUE, v INTEGER);
+
+statement ok
+INSERT INTO nullable VALUES (1, 1), (NULL, 2), (NULL, 3);
+
+statement ok
+CREATE SEQUENCE numbers;
+
+statement ok
+CREATE VIEW scalar AS SELECT k, v, (SELECT name FROM keyed AS r WHERE r.id = t.k) AS x FROM facts AS t;
+
+statement ok
+CREATE VIEW scalar_many AS SELECT k, v, (SELECT r.v FROM many AS r WHERE r.id = t.k) AS x FROM facts AS t;
+
+statement ok
+CREATE VIEW scalar_max AS SELECT k, v, (SELECT max(r.v) FROM many AS r WHERE r.id = t.k) AS x FROM facts AS t;
+
+statement ok
+CREATE VIEW scalar_count AS SELECT k, v, (SELECT count(*) FROM many AS r WHERE r.id = t.k) + 1 AS x FROM facts AS t;
+
+statement ok
+CREATE VIEW scalar_once AS SELECT k, v, (SELECT r.v FROM many AS r) AS x FROM facts;
+
+statement ok
+CREATE VIEW scalar_once_max AS SELECT k, v, (SELECT max(r.v) FROM many AS r) AS x FROM facts;
+
+statement ok
+CREATE VIEW has_any AS SELECT k, v, EXISTS (SELECT 1 FROM many AS r WHERE r.id = t.k) AS x, NOT EXISTS (SELECT 1 FROM many) AS y FROM facts AS t;
+
+statement ok
+CREATE VIEW in_any AS SELECT k, v, k IN (SELECT id FROM many) AS x, k > ANY (SELECT id FROM many) AS y FROM facts;
+
+statement ok
+CREATE VIEW as_array AS SELECT k, v, ARRAY(SELECT r.v FROM many AS r WHERE r.id = t.k) AS x FROM facts AS t;
+
+statement ok
+CREATE VIEW left_key AS SELECT t.k, t.v, r.name || '!' AS x FROM facts AS t LEFT JOIN keyed AS r ON r.id = t.k;
+
+statement ok
+CREATE VIEW left_unique AS SELECT t.k, t.v, r.name AS x FROM facts AS t LEFT JOIN keyed AS r ON r.other = t.k AND r.parent > t.v;
+
+statement ok
+CREATE VIEW right_key AS SELECT t.k, t.v, r.name AS x FROM keyed AS r RIGHT JOIN facts AS t ON r.id = t.k;
+
+statement ok
+CREATE VIEW left_groups AS SELECT t.k, t.v, r.total AS x FROM facts AS t LEFT JOIN (SELECT id, sum(v) AS total FROM many GROUP BY id) AS r ON r.id = t.k;
+
+statement ok
+CREATE VIEW left_first AS SELECT t.k, t.v, r.v AS x FROM facts AS t
+LEFT JOIN (SELECT * FROM (SELECT id, v, row_number() OVER (PARTITION BY id ORDER BY v) AS n FROM many) AS s WHERE n <= 1) AS r ON r.id = t.k;
+
+statement ok
+CREATE VIEW left_joined AS SELECT t.k, t.v, r.name AS x FROM facts AS t
+LEFT JOIN (SELECT a.id, b.name FROM keyed AS a JOIN keyed AS b ON b.id = a.parent) AS r ON r.id = t.k;
+
+statement ok
+CREATE VIEW left_limited AS SELECT t.k, t.v, r.id AS x FROM facts AS t LEFT JOIN (SELECT DISTINCT id FROM many ORDER BY id LIMIT 2) AS r ON r.id = t.k;
+
+statement ok
+CREATE VIEW left_asof AS SELECT t.k, t.v, r.v AS x FROM facts AS t ASOF LEFT JOIN many AS r ON r.id = t.k AND r.at <= t.v;
+
+statement ok
+CREATE VIEW chain AS SELECT t.k, t.v, a.name AS x, b.name AS y, (SELECT max(v) FROM many) AS z FROM facts AS t
+LEFT JOIN keyed AS a ON a.id = t.k LEFT JOIN keyed AS b ON b.id = a.parent;
+
+statement ok
+CREATE VIEW shared AS WITH c AS MATERIALIZED (SELECT id, v FROM many WHERE v > 3)
+SELECT k, v, (SELECT max(c.v) FROM c WHERE c.id = t.k) AS x, (SELECT count(*) FROM c) AS y FROM facts AS t;
+
+foreach view scalar scalar_many scalar_max scalar_count scalar_once scalar_once_max has_any in_any as_array left_key left_unique right_key left_groups left_first left_joined left_limited left_asof chain shared
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, v FROM ${view};
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=5000) Table: facts; Projections: k, v
+
+
+query
+EXPLAIN (FORMAT compact) SELECT v FROM ${view} WHERE v < 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Table: facts; Projections: v; Column Filter: (v < 3)
+
+
+endloop
+
+
+statement ok
+CREATE VIEW left_many AS SELECT t.k, t.v, r.v AS x FROM facts AS t LEFT JOIN many AS r ON r.id = t.k;
+
+statement ok
+CREATE VIEW left_nullable AS SELECT t.k, t.v, r.v AS x FROM facts AS t LEFT JOIN nullable AS r ON r.id IS NOT DISTINCT FROM t.k;
+
+statement ok
+CREATE VIEW left_range AS SELECT t.k, t.v, r.name AS x FROM facts AS t LEFT JOIN keyed AS r ON r.id >= t.k;
+
+statement ok
+CREATE VIEW inner_key AS SELECT t.k, t.v, r.name AS x FROM facts AS t JOIN keyed AS r ON r.id = t.k;
+
+statement ok
+CREATE VIEW full_key AS SELECT t.k, t.v, r.name AS x FROM facts AS t FULL JOIN keyed AS r ON r.id = t.k;
+
+statement ok
+CREATE VIEW scalar_number AS SELECT k, v, (SELECT nextval('numbers') + r.v FROM many AS r WHERE r.id = t.k) AS x FROM facts AS t;
+
+foreach view left_many left_nullable left_range inner_key full_key scalar_number
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, v FROM ${view};
+----
+<REGEX>:(?s).*_JOIN .*
+
+
+endloop
+
+
+foreach view left_many left_range
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT k FROM ${view} ORDER BY k;
+----
+QUERY PLAN
+ORDER_BY (est=7) Order By: k ASC
+  PROJECTION (est=7) Projections: CAST(#0 AS INTEGER)
+    PERFECT_HASH_GROUP_BY (est=7) Groups: #0
+      PROJECTION (est=5000) Projections: CAST(k AS TINYINT)
+        IRESEARCH_SCAN (est=5000) Table: facts; Projections: k
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, max(v) FROM ${view} GROUP BY k;
+----
+QUERY PLAN
+PROJECTION (est=7) Projections: CAST(#0 AS INTEGER), max(v)
+  PERFECT_HASH_GROUP_BY (est=7) Groups: #0; Aggregates: max(#1)
+    PROJECTION (est=5000) Projections: CAST(k AS TINYINT), v
+      IRESEARCH_SCAN (est=5000) Table: facts; Projections: k, v
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, sum(v) FROM ${view} GROUP BY k;
+----
+<REGEX>:(?s).*_JOIN .*
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT k FROM (SELECT k FROM ${view} ORDER BY v LIMIT 10) AS s;
+----
+<REGEX>:(?s).*_JOIN .*
+
+
+endloop
+
+
+statement ok
+CREATE VIEW counts AS SELECT k, count(DISTINCT v) AS a, count(DISTINCT v + 1) AS b, sum(DISTINCT v) AS c, count(DISTINCT v) FILTER (WHERE v > 9) AS d FROM facts GROUP BY k;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT a FROM counts;
+----
+QUERY PLAN
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k FROM counts;
+----
+QUERY PLAN

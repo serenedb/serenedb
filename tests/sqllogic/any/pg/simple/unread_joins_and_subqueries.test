@@ -1,0 +1,338 @@
+control substitution on
+
+# description: joins and subqueries whose columns nobody reads change neither the rows nor how often a volatile function is called
+
+statement ok
+CREATE TABLE urj_t (k INTEGER, v INTEGER);
+
+statement ok
+INSERT INTO urj_t SELECT CASE WHEN g % 10 = 0 THEN NULL ELSE g % 7 END, g FROM generate_series(1, 100) AS s (g);
+
+statement ok
+CREATE TABLE urj_key (id INTEGER PRIMARY KEY, other INTEGER NOT NULL UNIQUE, parent INTEGER, name TEXT);
+
+statement ok
+INSERT INTO urj_key SELECT g, 10 - g, g / 2, 'name ' || g FROM generate_series(1, 5) AS s (g);
+
+statement ok
+CREATE TABLE urj_many (id INTEGER, v INTEGER);
+
+statement ok
+INSERT INTO urj_many SELECT CASE WHEN g % 9 = 0 THEN NULL ELSE g % 4 END, g FROM generate_series(1, 30) AS s (g);
+
+statement ok
+CREATE TABLE urj_nullable (id INTEGER UNIQUE, v INTEGER);
+
+statement ok
+INSERT INTO urj_nullable VALUES (1, 1), (2, 2), (NULL, 3), (NULL, 4);
+
+statement ok
+CREATE SEQUENCE urj_s;
+
+statement ok
+CREATE VIEW urj_scalar AS SELECT k, v, (SELECT name FROM urj_key AS r WHERE r.id = t.k) AS x FROM urj_t AS t;
+
+statement ok
+CREATE VIEW urj_scalar_max AS SELECT k, v, (SELECT max(r.v) FROM urj_many AS r WHERE r.id = t.k) AS x FROM urj_t AS t;
+
+statement ok
+CREATE VIEW urj_scalar_count AS SELECT k, v, (SELECT count(*) FROM urj_many AS r WHERE r.id = t.k) + 1 AS x FROM urj_t AS t;
+
+statement ok
+CREATE VIEW urj_scalar_once AS SELECT k, v, (SELECT name FROM urj_key WHERE id = 3) AS x FROM urj_t;
+
+statement ok
+CREATE VIEW urj_scalar_once_max AS SELECT k, v, (SELECT max(r.v) FROM urj_many AS r) AS x FROM urj_t;
+
+statement ok
+CREATE VIEW urj_two_rows AS SELECT k, v, (SELECT r.v FROM urj_many AS r WHERE r.id = t.k) AS x FROM urj_t AS t;
+
+statement ok
+CREATE VIEW urj_two_rows_once AS SELECT k, v, (SELECT r.v FROM urj_many AS r) AS x FROM urj_t;
+
+statement ok
+CREATE VIEW urj_exists AS SELECT k, v, EXISTS (SELECT 1 FROM urj_many AS r WHERE r.id = t.k AND r.v > t.v) AS x FROM urj_t AS t;
+
+statement ok
+CREATE VIEW urj_exists_once AS SELECT k, v, NOT EXISTS (SELECT 1 FROM urj_many) AS x FROM urj_t;
+
+statement ok
+CREATE VIEW urj_in AS SELECT k, v, k IN (SELECT id FROM urj_many) AS x, v NOT IN (SELECT id FROM urj_key) AS y FROM urj_t;
+
+statement ok
+CREATE VIEW urj_any AS SELECT k, v, k > ANY (SELECT id FROM urj_many) AS x, k <> ALL (SELECT id FROM urj_key) AS y FROM urj_t;
+
+statement ok
+CREATE VIEW urj_array AS SELECT k, v, ARRAY(SELECT r.v FROM urj_many AS r WHERE r.id = t.k ORDER BY r.v) AS x FROM urj_t AS t;
+
+statement ok
+CREATE VIEW urj_left_key AS SELECT t.k, t.v, r.name || '!' AS x FROM urj_t AS t LEFT JOIN urj_key AS r ON r.id = t.k;
+
+statement ok
+CREATE VIEW urj_left_unique AS SELECT t.k, t.v, r.name AS x FROM urj_t AS t LEFT JOIN urj_key AS r ON r.other = t.k AND r.parent > t.v;
+
+statement ok
+CREATE VIEW urj_right_key AS SELECT t.k, t.v, r.name AS x FROM urj_key AS r RIGHT JOIN urj_t AS t ON r.id = t.k;
+
+statement ok
+CREATE VIEW urj_left_groups AS SELECT t.k, t.v, r.total AS x FROM urj_t AS t LEFT JOIN (SELECT id, sum(v) AS total FROM urj_many GROUP BY id) AS r ON r.id = t.k;
+
+statement ok
+CREATE VIEW urj_left_first AS SELECT t.k, t.v, r.v AS x FROM urj_t AS t
+LEFT JOIN (SELECT * FROM (SELECT id, v, row_number() OVER (PARTITION BY id ORDER BY v) AS n FROM urj_many) AS s WHERE n <= 1) AS r ON r.id = t.k;
+
+statement ok
+CREATE VIEW urj_left_joined AS SELECT t.k, t.v, r.name AS x FROM urj_t AS t
+LEFT JOIN (SELECT a.id, b.name FROM urj_key AS a JOIN urj_key AS b ON b.id = a.parent) AS r ON r.id = t.k;
+
+statement ok
+CREATE VIEW urj_chain AS SELECT t.k, t.v, a.name AS x, b.name AS y, (SELECT max(v) FROM urj_many) AS z FROM urj_t AS t
+LEFT JOIN urj_key AS a ON a.id = t.k LEFT JOIN urj_key AS b ON b.id = a.parent;
+
+statement ok
+CREATE VIEW urj_shared AS WITH c AS MATERIALIZED (SELECT id, v FROM urj_many WHERE v > 3)
+SELECT k, v, (SELECT max(c.v) FROM c WHERE c.id = t.k) AS x, (SELECT count(*) FROM c) AS y FROM urj_t AS t;
+
+statement ok
+CREATE VIEW urj_barrier WITH (security_barrier = true) AS SELECT t.k, t.v, r.name AS x FROM urj_t AS t LEFT JOIN urj_key AS r ON r.id = t.k;
+
+foreach view urj_scalar urj_scalar_max urj_scalar_count urj_scalar_once urj_scalar_once_max urj_two_rows urj_two_rows_once urj_exists urj_exists_once urj_in urj_any urj_array urj_left_key urj_left_unique urj_right_key urj_left_groups urj_left_first urj_left_joined urj_chain urj_shared urj_barrier
+
+
+query
+SELECT count(*) AS rows, count(k) AS keys, sum(k) AS k, sum(v) AS v FROM ${view};
+----
+rows	keys	k	v
+100	90	271	5050
+
+
+query
+SELECT count(*) AS rows FROM ${view};
+----
+rows
+100
+
+
+query
+SELECT DISTINCT k FROM ${view} ORDER BY k;
+----
+k
+0
+1
+2
+3
+4
+5
+6
+NULL
+
+
+query
+SELECT k, count(*) AS n, max(v) AS v FROM ${view} WHERE v > 50 GROUP BY k HAVING count(*) > 6 ORDER BY k LIMIT 3;
+----
+k	n	v
+1	7	99
+2	7	93
+3	7	94
+
+
+query
+SELECT v FROM ${view} WHERE k = 2 ORDER BY v DESC LIMIT 2;
+----
+v
+93
+86
+
+
+query
+SELECT count(*) AS rows FROM (SELECT v FROM ${view} UNION ALL SELECT k FROM ${view}) AS q;
+----
+rows
+200
+
+
+query
+SELECT v FROM ${view} INTERSECT SELECT k FROM ${view} ORDER BY v;
+----
+v
+1
+2
+3
+4
+5
+6
+
+
+endloop
+
+
+query
+SELECT count(*) AS rows, sum(t.v) AS v FROM urj_t AS t LEFT JOIN urj_many AS r ON r.id = t.k;
+----
+rows	v
+312	15620
+
+
+query
+SELECT count(*) AS rows, sum(t.v) AS v FROM urj_many AS r RIGHT JOIN urj_t AS t ON r.id = t.k;
+----
+rows	v
+312	15620
+
+
+query
+SELECT count(*) AS rows, sum(t.v) AS v FROM urj_t AS t LEFT JOIN urj_nullable AS r ON r.id IS NOT DISTINCT FROM t.k;
+----
+rows	v
+110	5600
+
+
+query
+SELECT count(*) AS rows, sum(t.v) AS v FROM urj_t AS t LEFT JOIN urj_key AS r ON r.id >= t.k;
+----
+rows	v
+312	15611
+
+
+query
+SELECT count(*) AS rows, sum(t.v) AS v FROM urj_t AS t FULL JOIN (SELECT id + 3 AS id FROM urj_key) AS r ON r.id = t.k;
+----
+rows	v
+102	5050
+
+
+query
+SELECT count(*) AS rows, sum(t.v) AS v FROM urj_t AS t JOIN urj_key AS r ON r.id = t.k;
+----
+rows	v
+65	3206
+
+
+query
+SELECT count(*) AS rows, sum(t.v) AS v FROM urj_t AS t, (SELECT max(v) AS top FROM urj_many WHERE v > 100) AS r;
+----
+rows	v
+100	5050
+
+
+query
+SELECT count(*) AS rows, sum(t.v) AS v FROM urj_t AS t, (SELECT max(v) AS top FROM urj_many HAVING max(v) > 100) AS r;
+----
+rows	v
+0	NULL
+
+
+query
+SELECT DISTINCT t.k FROM urj_t AS t LEFT JOIN urj_many AS r ON r.id < t.k ORDER BY t.k;
+----
+k
+0
+1
+2
+3
+4
+5
+6
+NULL
+
+
+query
+SELECT max(t.v) AS top, count(DISTINCT t.k) AS keys FROM urj_t AS t LEFT JOIN urj_many AS r ON r.id = t.k;
+----
+top	keys
+100	7
+
+
+query
+SELECT max(s.v) AS top, count(DISTINCT s.k) AS keys FROM (SELECT t.k, t.v FROM urj_t AS t LEFT JOIN urj_many AS r ON r.id = t.k ORDER BY t.v, t.k LIMIT 10) AS s;
+----
+top	keys
+4	4
+
+
+query
+WITH c AS MATERIALIZED (SELECT id, v FROM urj_many WHERE v > 3)
+SELECT count(k) AS keys, sum(k) AS k, (SELECT count(*) FROM c) AS kept FROM (SELECT k, (SELECT max(c.v) FROM c WHERE c.id = t.k) AS x FROM urj_t AS t) AS q;
+----
+keys	k	kept
+90	271	27
+
+
+query
+WITH RECURSIVE r (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM (SELECT i, (SELECT name FROM urj_key WHERE id = r.i) AS x FROM r) AS q WHERE i < 8) SELECT count(*) AS n, sum(i) AS i FROM r;
+----
+n	i
+8	36
+
+
+query
+SELECT nextval('urj_s') AS v;
+----
+v
+1
+
+
+query
+SELECT count(k) AS keys FROM (SELECT k, (SELECT nextval('urj_s')) AS x FROM urj_t WHERE v < 4) AS q;
+----
+keys
+3
+
+
+query
+SELECT nextval('urj_s') AS v;
+----
+v
+3
+
+
+query
+SELECT count(k) AS keys FROM (SELECT k, (SELECT nextval('urj_s') FROM urj_key AS r WHERE r.id = t.k) AS x FROM urj_t AS t WHERE v < 4) AS q;
+----
+keys
+3
+
+
+query
+SELECT nextval('urj_s') AS v;
+----
+v
+7
+
+
+query
+SELECT count(k) AS keys FROM (SELECT t.k, r.x FROM urj_t AS t LEFT JOIN (SELECT id, nextval('urj_s') AS x FROM urj_key) AS r ON r.id = t.k) AS q;
+----
+keys
+90
+
+
+query
+SELECT DISTINCT t.k FROM urj_t AS t LEFT JOIN urj_many AS r ON r.id = t.k AND nextval('urj_s') > 0 WHERE t.v < 3 ORDER BY t.k;
+----
+k
+1
+2
+
+
+statement error
+SELECT x FROM urj_two_rows
+----
+db error: ERROR: more than one row returned by a subquery used as an expression
+
+
+statement error
+SELECT x FROM urj_two_rows_once
+----
+db error: ERROR: more than one row returned by a subquery used as an expression
+
+
+statement ok
+CREATE TABLE urj_copy AS SELECT k, v FROM urj_chain;
+
+
+query
+SELECT count(*) AS rows, sum(k) AS k, sum(v) AS v FROM urj_copy;
+----
+rows	k	v
+100	271	5050

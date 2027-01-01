@@ -543,6 +543,7 @@ void RemoveUnusedColumns::RemoveSide(std::unique_ptr<LogicalOperator>& op_ref,
           return;
         }
         const auto& cte_ref = downCast<LogicalCTERef>(reader);
+        root.removed_cte_readers = true;
         if (auto cte = ctes->find(cte_ref.cte_index); cte != ctes->end()) {
           cte->second.seen_readers.insert(cte_ref.table_index);
         }

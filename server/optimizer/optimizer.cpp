@@ -425,10 +425,15 @@ void Optimizer::RunBuiltInOptimizers() {
   });
 
   // removes unused columns
+  bool removed_cte_readers = false;
   RunOptimizer(OptimizerType::UNUSED_COLUMNS, [&] {
     RemoveUnusedColumns unused(*this);
     unused.VisitOperator(plan);
+    removed_cte_readers = unused.RemovedCTEReaders();
   });
+  if (removed_cte_readers) {
+    RunOptimizer(OptimizerType::CTE_INLINING, inline_ctes);
+  }
   if (has_grouping_sets) {
     GroupingSetsOptimizer(*this, GroupingSetsOptimizer::Expanded::DISTINCT)
       .VisitOperator(plan);

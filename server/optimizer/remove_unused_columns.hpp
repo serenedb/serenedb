@@ -180,6 +180,7 @@ class RemoveUnusedColumns : public BaseColumnPruner {
       root(parent.root) {}
 
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
+  bool RemovedCTEReaders() const { return removed_cte_readers; }
 
  private:
   //! Whether or not all the columns are referenced. This happens in the case of
@@ -188,6 +189,7 @@ class RemoveUnusedColumns : public BaseColumnPruner {
   bool everything_referenced;
   bool allow_missing_cte_references = false;
   bool repeats_matter = true;
+  bool removed_cte_readers = false;
   RemoveUnusedColumnsMode mode = RemoveUnusedColumnsMode::APPLY;
   Optimizer& optimizer;
   Binder& binder;

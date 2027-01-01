@@ -1,0 +1,41 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY river_calls AS split_text_csv(' ') WITH (frequency, position);
+
+statement ok
+CREATE TABLE sentries(id INT PRIMARY KEY, callout TEXT);
+
+statement ok
+INSERT INTO sentries VALUES
+    (1, 'ward ancient top'),
+    (2, 'ward mid top'),
+    (3, 'ward roshan bot'),
+    (4, 'ward river top'),
+    (5, 'ancient ward bot');
+
+statement ok
+CREATE INDEX river_idx ON sentries USING inverted (callout river_calls);
+
+query
+EXPLAIN (FORMAT json)
+SELECT id FROM river_idx
+WHERE callout @@ ('ward' ## ts_between(NULL, 'mid', false, true) ## ts_between('river', NULL, false, false));
+----
+QUERY PLAN
+<slt:ignore>"name": "Phrase"<slt:ignore>"Parts": "Term:ward(0, 0); Range: *..mid](1, 1); Range: (river..*(1, 1); "<slt:ignore>
+
+query
+SELECT id FROM river_idx
+WHERE callout @@ ('ward' ## ts_between(NULL, 'mid', false, true) ## ts_between('river', NULL, false, false))
+ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM river_idx
+WHERE callout @@ ('ward' ## ts_between('river', NULL, true, false) ## ts_between(NULL, 'top', false, false))
+ORDER BY id;
+----
+id
+3

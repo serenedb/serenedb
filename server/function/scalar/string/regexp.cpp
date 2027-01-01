@@ -323,14 +323,7 @@ static bool RegexpGlobalReplace(ExpressionState& state, re2::StringPiece str,
     if (++unchecked == MATCHES_PER_INTERRUPT_CHECK) {
       unchecked = 0;
       state.InterruptCheck();
-      if (out.size() > string_t::MAX_STRING_SIZE) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-          ERR_MSG(
-            "Cannot create a string of size: '", out.size(),
-            "' in REGEXP_REPLACE, the maximum supported string size is: '",
-            string_t::MAX_STRING_SIZE, "'"));
-      }
+      string_t::CheckedSize(out.size(), "REGEXP_REPLACE");
     }
     if (!match(static_cast<idx_t>(p - str.data()), vec)) {
       break;

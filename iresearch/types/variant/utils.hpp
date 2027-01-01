@@ -24,6 +24,7 @@ namespace duckdb {
 class VariantIterator;
 
 struct VariantUtils {
+  [[noreturn]] static void ThrowRowTooLarge();
   static optional_idx FindTypedField(const LogicalType& object,
                                      std::string_view key);
   static void FindChildValues(const UnifiedVariantVectorData& variant,

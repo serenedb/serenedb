@@ -1790,13 +1790,13 @@ class ListColumnReader final : public ColumnReader {
     }
   }
 
-  static std::shared_ptr<duckdb::DictionaryEntry> NewLists(
-    const ScanState& s, const duckdb::LogicalType& type, uint64_t count) {
+  std::shared_ptr<duckdb::DictionaryEntry> NewLists(const ScanState& s,
+                                                    uint64_t count) const {
     const auto n = static_cast<duckdb::idx_t>(count + 1);
     auto dictionary =
       s.ctx->MergeRead()
-        ? duckdb::DictionaryVector::CreateReusableDictionary(type, n)
-        : std::make_shared<duckdb::DictionaryEntry>(duckdb::Vector{type, n});
+        ? duckdb::DictionaryVector::CreateReusableDictionary(_type, n)
+        : std::make_shared<duckdb::DictionaryEntry>(duckdb::Vector{_type, n});
     duckdb::FlatVector::ValidityMutable(dictionary->data).SetInvalid(0);
     duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(
       dictionary->data)[0] = duckdb::list_entry_t{0, 0};
@@ -1985,10 +1985,9 @@ class ListColumnReader final : public ColumnReader {
     return w * 64 + static_cast<uint64_t>(std::countr_zero(word));
   }
 
-  bool ReadRuns(ScanState& s, ListDictionary& d,
-                const duckdb::LogicalType& type, uint64_t base, uint64_t total,
+  bool ReadRuns(ScanState& s, ListDictionary& d, uint64_t base, uint64_t total,
                 uint64_t max_elems) const {
-    auto dictionary = NewLists(s, type, total);
+    auto dictionary = NewLists(s, total);
     auto& lists = dictionary->data;
     const uint64_t end = base + d.runs.back().end;
     if (EndsDecoded(d, base, end)) {
@@ -2018,7 +2017,6 @@ class ListColumnReader final : public ColumnReader {
   }
 
   void ReferencedLists(ScanState& s, ListDictionary& d,
-                       const duckdb::LogicalType& type,
                        std::span<const uint64_t> codes, uint64_t lo,
                        uint64_t hi) const {
     auto& bits = d.decoded;
@@ -2048,17 +2046,17 @@ class ListColumnReader final : public ColumnReader {
       d.ranks[w] = static_cast<uint32_t>(total);
       total += static_cast<uint64_t>(std::popcount(bits[w]));
     }
-    ReadRuns(s, d, type, lo, total, kAnyElems);
+    ReadRuns(s, d, lo, total, kAnyElems);
   }
 
-  void Lists(ScanState& s, ListDictionary& d, const duckdb::LogicalType& type,
-             uint64_t lo, uint64_t hi, duckdb::idx_t rows) const {
+  void Lists(ScanState& s, ListDictionary& d, uint64_t lo, uint64_t hi,
+             duckdb::idx_t rows) const {
     const uint64_t distinct = _children[1]->RowCount();
     SDB_ASSERT(hi < distinct);
     d.decoded.reset(0);
     const auto read = [&](uint64_t first, uint64_t last, uint64_t max_elems) {
       d.runs.assign(1, {.end = last - first + 1});
-      return ReadRuns(s, d, type, first, last - first + 1, max_elems);
+      return ReadRuns(s, d, first, last - first + 1, max_elems);
     };
     uint64_t first = lo;
     uint64_t last = hi;
@@ -2126,9 +2124,9 @@ class ListColumnReader final : public ColumnReader {
     auto& d = state.dictionary;
     if (!Covers(d, codes, lo, hi)) {
       if (Reusable(s) && s.ctx->ReadAhead() && hi - lo < 2 * kReadAheadLists) {
-        Lists(s, d, result.GetType(), lo, hi, scan_count);
+        Lists(s, d, lo, hi, scan_count);
       } else {
-        ReferencedLists(s, d, result.GetType(), codes, lo, hi);
+        ReferencedLists(s, d, codes, lo, hi);
       }
     }
     auto& sel = state.sel;

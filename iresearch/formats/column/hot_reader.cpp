@@ -35,7 +35,6 @@
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/types/statistics/writer.hpp"
-#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -124,15 +123,6 @@ duckdb::BaseStatistics FlatChunkStatistics(const duckdb::LogicalType& type,
     });
   }
   return stats;
-}
-
-// A vector that refers to another one takes over its parts with their types,
-// and there the names of an enum can have changed since.
-bool CanReference(const duckdb::LogicalType& type,
-                  const duckdb::LogicalType& source) {
-  return type == source &&
-         (!type.IsNested() || type.IsSame(source) ||
-          !duckdb::TypeVisitor::Contains(type, duckdb::LogicalTypeId::ENUM));
 }
 
 }  // namespace
@@ -519,7 +509,7 @@ duckdb::idx_t HotColumnReader::GatherFilter(
     const auto& source = _chunks[chunk].data;
     if (in_chunk + span <= _chunks[chunk].count &&
         source.GetVectorType() == duckdb::VectorType::FLAT_VECTOR &&
-        CanReference(scratch.GetType(), source.GetType())) {
+        source.GetType() == scratch.GetType()) {
       scratch.Reference(duckdb::Vector{source, in_chunk, in_chunk + span});
       return codecs::FilterRows(sel, scratch, filter_state, span, sel_count);
     }

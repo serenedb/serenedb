@@ -77,7 +77,6 @@ struct RowFilter {
 struct DeferredCheck {
   const irs::Filter* source;
   irs::field_id column;
-  duckdb::LogicalType type;
   std::shared_ptr<const duckdb::TableFilter> check;
 };
 

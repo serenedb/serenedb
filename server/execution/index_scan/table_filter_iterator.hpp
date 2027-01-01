@@ -108,9 +108,7 @@ struct ColFilterSpec {
   // filter TRUE_OR_NULL; owned by the scan state.
   const duckdb::TableFilter* not_null = nullptr;
   std::span<const std::string_view> extract_path;
-  // The type the filter reads the column with, or the field at the path. The
-  // type in a segment can hold names of an enum that have changed since.
-  const duckdb::LogicalType* type = nullptr;
+  const duckdb::LogicalType* extract_type = nullptr;
   std::span<const irs::field_id> row_fields;
   std::span<const duckdb::LogicalType> row_types;
   std::span<const std::shared_ptr<const Filter>> row_leaves;
@@ -218,7 +216,7 @@ class ColFilterChain {
     uint32_t point_heap_fetches = 0;
     bool point_heap = false;
     std::span<const std::string_view> extract_path;
-    const duckdb::LogicalType* type = nullptr;
+    const duckdb::LogicalType* extract_type = nullptr;
     std::unique_ptr<irs::ExtractBinding> extract;
     duckdb::SelectionVector gathered;
     duckdb::idx_t gathered_count = 0;

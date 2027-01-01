@@ -62,7 +62,7 @@ struct DateTruncUnit {
     MONTHS,
   };
 
-  DateTruncUnit InMicros() const {
+  constexpr DateTruncUnit InMicros() const {
     if (unit != Unit::DAYS) {
       return *this;
     }
@@ -90,64 +90,45 @@ struct DateTrunc {
   static constexpr int64_t BUCKET_ORIGIN_MONTHS = 360;
   static constexpr int64_t MAX_BUCKET_SHIFT = int64_t(1) << 60;
 
-  static bool TryGetUnit(DatePartSpecifier part, DateTruncUnit& unit) {
-    unit = DateTruncUnit();
+  static constexpr std::optional<DateTruncUnit> UnitOf(DatePartSpecifier part) {
+    using enum DateTruncUnit::Unit;
     switch (part) {
       case DatePartSpecifier::MICROSECONDS:
-        return true;
+        return DateTruncUnit{MICROS, 1};
       case DatePartSpecifier::MILLISECONDS:
-        unit.width = Interval::MICROS_PER_MSEC;
-        return true;
+        return DateTruncUnit{MICROS, Interval::MICROS_PER_MSEC};
       case DatePartSpecifier::SECOND:
       case DatePartSpecifier::EPOCH:
-        unit.width = Interval::MICROS_PER_SEC;
-        return true;
+        return DateTruncUnit{MICROS, Interval::MICROS_PER_SEC};
       case DatePartSpecifier::MINUTE:
-        unit.width = Interval::MICROS_PER_MINUTE;
-        return true;
+        return DateTruncUnit{MICROS, Interval::MICROS_PER_MINUTE};
       case DatePartSpecifier::HOUR:
-        unit.width = Interval::MICROS_PER_HOUR;
-        return true;
+        return DateTruncUnit{MICROS, Interval::MICROS_PER_HOUR};
       case DatePartSpecifier::DAY:
       case DatePartSpecifier::DOW:
       case DatePartSpecifier::ISODOW:
       case DatePartSpecifier::DOY:
       case DatePartSpecifier::JULIAN_DAY:
-        unit.unit = DateTruncUnit::Unit::DAYS;
-        return true;
+        return DateTruncUnit{DAYS, 1};
       case DatePartSpecifier::WEEK:
       case DatePartSpecifier::YEARWEEK:
-        unit.unit = DateTruncUnit::Unit::DAYS;
-        unit.width = Interval::DAYS_PER_WEEK;
-        unit.anchor = EPOCH_MONDAY;
-        return true;
+        return DateTruncUnit{DAYS, Interval::DAYS_PER_WEEK, EPOCH_MONDAY};
       case DatePartSpecifier::MONTH:
-        unit.unit = DateTruncUnit::Unit::MONTHS;
-        return true;
+        return DateTruncUnit{MONTHS, 1};
       case DatePartSpecifier::QUARTER:
-        unit.unit = DateTruncUnit::Unit::MONTHS;
-        unit.width = Interval::MONTHS_PER_QUARTER;
-        return true;
+        return DateTruncUnit{MONTHS, Interval::MONTHS_PER_QUARTER};
       case DatePartSpecifier::YEAR:
-        unit.unit = DateTruncUnit::Unit::MONTHS;
-        unit.width = Interval::MONTHS_PER_YEAR;
-        return true;
+        return DateTruncUnit{MONTHS, Interval::MONTHS_PER_YEAR};
       case DatePartSpecifier::DECADE:
-        unit.unit = DateTruncUnit::Unit::MONTHS;
-        unit.width = Interval::MONTHS_PER_DECADE;
-        return true;
+        return DateTruncUnit{MONTHS, Interval::MONTHS_PER_DECADE};
       case DatePartSpecifier::CENTURY:
-        unit.unit = DateTruncUnit::Unit::MONTHS;
-        unit.width = Interval::MONTHS_PER_CENTURY;
-        unit.anchor = Interval::MONTHS_PER_YEAR;
-        return true;
+        return DateTruncUnit{MONTHS, Interval::MONTHS_PER_CENTURY,
+                             Interval::MONTHS_PER_YEAR};
       case DatePartSpecifier::MILLENNIUM:
-        unit.unit = DateTruncUnit::Unit::MONTHS;
-        unit.width = Interval::MONTHS_PER_MILLENIUM;
-        unit.anchor = Interval::MONTHS_PER_YEAR;
-        return true;
+        return DateTruncUnit{MONTHS, Interval::MONTHS_PER_MILLENIUM,
+                             Interval::MONTHS_PER_YEAR};
       default:
-        return false;
+        return std::nullopt;
     }
   }
 
@@ -184,11 +165,10 @@ struct DateTrunc {
   }
 
   static bool CoversMinutes(DatePartSpecifier part) {
-    DateTruncUnit unit;
+    const auto unit = UnitOf(part);
     return part == DatePartSpecifier::ISOYEAR ||
-           (TryGetUnit(part, unit) &&
-            (unit.unit != DateTruncUnit::Unit::MICROS ||
-             unit.width >= Interval::MICROS_PER_MINUTE));
+           (unit && (unit->unit != DateTruncUnit::Unit::MICROS ||
+                     unit->width >= Interval::MICROS_PER_MINUTE));
   }
 
   template<typename T>

@@ -1,0 +1,146 @@
+# strftime writes 256 rows at a time. The digests come from a formatter in Python that shares nothing with ours. Some rows are infinite, NULL, or in years without four digits.
+
+statement ok
+CREATE TABLE moments AS
+SELECT i::INTEGER AS i,
+       CASE WHEN i % 97 = 5
+            THEN (['infinity', '-infinity', NULL, '10000-01-01 00:00:00.5', '12345-06-07 08:09:10.111213', '0001-12-31 (BC) 23:59:59.999999', '0044-03-15 (BC) 09:05:03.04'])[1 + i // 97 % 7]::TIMESTAMP
+            ELSE TIMESTAMP '0001-01-01' + to_microseconds(i * 315667039123457) END AS t
+FROM range(1000) r(i)
+UNION ALL SELECT 1000 + i, TIMESTAMP '2024-02-28 21:59:58.75' + to_microseconds(i * 125000) FROM range(300) r(i);
+
+statement ok
+CREATE TABLE nanos AS
+SELECT i::INTEGER AS i,
+       CASE i % 111 WHEN 7 THEN NULL WHEN 8 THEN 'infinity'::TIMESTAMP_NS WHEN 9 THEN '-infinity'::TIMESTAMP_NS
+            ELSE make_timestamp_ns((i - 500) * 18000000123456789) END AS t
+FROM range(1001) r(i);
+
+statement ok
+CREATE TABLE written AS
+SELECT i, '%-m/%-d/%-y %-H:%-M:%-S' AS format, strftime(t::DATE, '%-m/%-d/%-y %-H:%-M:%-S') AS s_day, strftime(t, '%-m/%-d/%-y %-H:%-M:%-S') AS s FROM moments
+UNION ALL SELECT i, '%A, %-d %B %Y at %-I:%M %p', strftime(t::DATE, '%A, %-d %B %Y at %-I:%M %p'), strftime(t, '%A, %-d %B %Y at %-I:%M %p') FROM moments
+UNION ALL SELECT i, '%G-W%V-%u', strftime(t::DATE, '%G-W%V-%u'), strftime(t, '%G-W%V-%u') FROM moments
+UNION ALL SELECT i, '%H:%M', strftime(t::DATE, '%H:%M'), strftime(t, '%H:%M') FROM moments
+UNION ALL SELECT i, '%Y%m%d%H%M%S', strftime(t::DATE, '%Y%m%d%H%M%S'), strftime(t, '%Y%m%d%H%M%S') FROM moments
+UNION ALL SELECT i, '%Y-%m-%d', strftime(t::DATE, '%Y-%m-%d'), strftime(t, '%Y-%m-%d') FROM moments
+UNION ALL SELECT i, '%Y-%m-%d %H:%M:%S', strftime(t::DATE, '%Y-%m-%d %H:%M:%S'), strftime(t, '%Y-%m-%d %H:%M:%S') FROM moments
+UNION ALL SELECT i, '%Y-%m-%dT%H:%M:%S.%f%z', strftime(t::DATE, '%Y-%m-%dT%H:%M:%S.%f%z'), strftime(t, '%Y-%m-%dT%H:%M:%S.%f%z') FROM moments
+UNION ALL SELECT i, '%Z|%Y %Y %Y', strftime(t::DATE, '%Z|%Y %Y %Y'), strftime(t, '%Z|%Y %Y %Y') FROM moments
+UNION ALL SELECT i, '%a, %d %b %Y', strftime(t::DATE, '%a, %d %b %Y'), strftime(t, '%a, %d %b %Y') FROM moments
+UNION ALL SELECT i, '%c | %x | %X | %T', strftime(t::DATE, '%c | %x | %X | %T'), strftime(t, '%c | %x | %X | %T') FROM moments
+UNION ALL SELECT i, '%d/%m/%y %I:%M:%S.%g %p', strftime(t::DATE, '%d/%m/%y %I:%M:%S.%g %p'), strftime(t, '%d/%m/%y %I:%M:%S.%g %p') FROM moments
+UNION ALL SELECT i, '%f %g %n', strftime(t::DATE, '%f %g %n'), strftime(t, '%f %g %n') FROM moments
+UNION ALL SELECT i, '%j of %Y', strftime(t::DATE, '%j of %Y'), strftime(t, '%j of %Y') FROM moments
+UNION ALL SELECT i, '%w %u %h', strftime(t::DATE, '%w %u %h'), strftime(t, '%w %u %h') FROM moments
+UNION ALL SELECT i, '%y%G%j%I%f', strftime(t::DATE, '%y%G%j%I%f'), strftime(t, '%y%G%j%I%f') FROM moments
+UNION ALL SELECT i, '100%% at %H%%', strftime(t::DATE, '100%% at %H%%'), strftime(t, '100%% at %H%%') FROM moments
+UNION ALL SELECT i, 'The year was %Y and the month was number %m of twelve', strftime(t::DATE, 'The year was %Y and the month was number %m of twelve'), strftime(t, 'The year was %Y and the month was number %m of twelve') FROM moments
+UNION ALL SELECT i, 'no field at all', strftime(t::DATE, 'no field at all'), strftime(t, 'no field at all') FROM moments
+UNION ALL SELECT i, 'week %U or %W, day %-j', strftime(t::DATE, 'week %U or %W, day %-j'), strftime(t, 'week %U or %W, day %-j') FROM moments
+UNION ALL SELECT i, 'é%Yé%mé', strftime(t::DATE, 'é%Yé%mé'), strftime(t, 'é%Yé%mé') FROM moments;
+
+query
+SELECT format, count(*) AS rows, count(s) AS texts, md5(string_agg(s_day, ',' ORDER BY i)) AS dates, md5(string_agg(s, ',' ORDER BY i)) AS timestamps
+FROM written GROUP BY format ORDER BY format COLLATE "C";
+----
+format	rows	texts	dates	timestamps
+%-m/%-d/%-y %-H:%-M:%-S	1300	1298	24f90306346d6f36eacb508cb3718343	412f8d79860831cd326456d1d1677116
+%A, %-d %B %Y at %-I:%M %p	1300	1298	4b6c9071fe5a07656326d784406ae16f	1201c1723cc2738a25a1db3747fc0948
+%G-W%V-%u	1300	1298	d0120dec3b00a0ae7ec73f652f437ea9	d0120dec3b00a0ae7ec73f652f437ea9
+%H:%M	1300	1298	52759af76b05200a2f5179eba8472432	01b1421261cdd82f4f4318d57e32d305
+%Y%m%d%H%M%S	1300	1298	81a2ea6860e67fade12dcadf50a0b6ac	3e37aedd026ac56fd080a50d5561715b
+%Y-%m-%d	1300	1298	20f9249d1df35feeebb8e8fe7fa2d5c6	20f9249d1df35feeebb8e8fe7fa2d5c6
+%Y-%m-%d %H:%M:%S	1300	1298	80ad267cd5b99de16038e36a18240587	162df3f6ec2d0058712c9261a9798208
+%Y-%m-%dT%H:%M:%S.%f%z	1300	1298	fc6ae929da84a22805b489108b50cec1	c78be8e910d10ac23db41811c7f6477a
+%Z|%Y %Y %Y	1300	1298	4055aa7eceb24ab41dc131cb855b23fc	4055aa7eceb24ab41dc131cb855b23fc
+%a, %d %b %Y	1300	1298	76db1141d550e53705fc60b08a815c2b	76db1141d550e53705fc60b08a815c2b
+%c | %x | %X | %T	1300	1298	aaff7cc25b15a89df91f059a4bd06a4e	aad9a42ea04ea8ceeeaec92cadb02c57
+%d/%m/%y %I:%M:%S.%g %p	1300	1298	40cfa3b3cf03093bcf626f20f98e4809	7f643086f5d3f0ed5a6e5732e7fe5e8b
+%f %g %n	1300	1298	1a8b94602365c06f72fd8f6423d8a78e	a4ceb40b86ca1fc89a79f6c43f6efd11
+%j of %Y	1300	1298	a8900c53b6d5cd5b369a968d10a664f2	a8900c53b6d5cd5b369a968d10a664f2
+%w %u %h	1300	1298	245e21208871af263dc113793e4d5395	245e21208871af263dc113793e4d5395
+%y%G%j%I%f	1300	1298	55daacf6515065710bfdb2c93d234f72	20d9a9918b8ad2be96b583b71152ed1c
+100%% at %H%%	1300	1298	e131e86206d4ca75734db10a7770c196	a7093afd7daca413427b319bd6f1fae8
+The year was %Y and the month was number %m of twelve	1300	1298	0baeecb7d83a5f2f9fb0fd1bdbe28a9a	0baeecb7d83a5f2f9fb0fd1bdbe28a9a
+no field at all	1300	1298	0e0a34f1b7b1a8b2c050812ccbf29b71	0e0a34f1b7b1a8b2c050812ccbf29b71
+week %U or %W, day %-j	1300	1298	652e1b447f7aa12dbae7984d2b61e4c4	652e1b447f7aa12dbae7984d2b61e4c4
+é%Yé%mé	1300	1298	95c5740fe8ee470c1fc20607d4bdaa50	95c5740fe8ee470c1fc20607d4bdaa50
+
+
+query
+SELECT i, max(s) FILTER (WHERE format = '%Y-%m-%d %H:%M:%S') AS usual, max(s) FILTER (WHERE format = '%G-W%V-%u') AS week,
+       max(s) FILTER (WHERE format = '%A, %-d %B %Y at %-I:%M %p') AS names
+FROM written WHERE i % 97 = 5 AND i < 600 GROUP BY i ORDER BY i;
+----
+i	usual	week	names
+5	infinity	infinity	infinity
+102	-infinity	-infinity	-infinity
+199	NULL	NULL	NULL
+296	10000-01-01 00:00:00	9999-W52-6	Saturday, 1 January 10000 at 12:00 AM
+393	12345-06-07 08:09:10	12345-W23-4	Thursday, 7 June 12345 at 8:09 AM
+490	0000-12-31 23:59:59	0000-W52-7	Sunday, 31 December 0000 at 11:59 PM
+587	-43-03-15 09:05:03	-43-W11-5	Friday, 15 March -43 at 9:05 AM
+
+
+query
+SELECT count(*) AS rows, count(t) AS valid, md5(string_agg(strftime(t, '%Y-%m-%d %H:%M:%S'), ',' ORDER BY i)) AS usual,
+       md5(string_agg(strftime(t, '%Y-%m-%dT%H:%M:%S.%f%z'), ',' ORDER BY i)) AS micros,
+       md5(string_agg(strftime(t, '%d/%m/%y %I:%M:%S.%g %p'), ',' ORDER BY i)) AS millis,
+       md5(string_agg(strftime(t, '%f %g %n'), ',' ORDER BY i)) AS nanos,
+       md5(string_agg(strftime(t, '%A, %-d %B %Y at %-I:%M %p'), ',' ORDER BY i)) AS names
+FROM nanos;
+----
+rows	valid	usual	micros	millis	nanos	names
+1001	992	a6a86c155ca1927e6d7ecb29db188d2c	5be23508feba120ce5d01b6748edf30b	af8cc98a112668753e53c3d12869cff2	eb3e420b2c1410e91428c512bdb4f7d7	ecbd4acb74861b0efff7d3c5bac6b322
+
+
+query
+SELECT i, strftime(t, '%Y-%m-%d %H:%M:%S.%f') AS micros, strftime(t, '%n') AS nanos FROM nanos WHERE i IN (0, 8, 9, 499, 500, 501, 1000) ORDER BY i;
+----
+i	micros	nanos
+0	1684-10-19 07:58:58.271605	271605500
+8	infinity	infinity
+9	-infinity	-infinity
+499	1969-06-06 15:59:59.876543	876543211
+500	1970-01-01 00:00:00.000000	000000000
+501	1970-07-28 08:00:00.123456	123456789
+1000	2255-03-14 16:01:01.728394	728394500
+
+
+# A few rows between many NULLs, the rows that a filter picks and the other order of the arguments give the same texts.
+
+query
+SELECT count(*) AS rows, count(few) AS few_rows, count(text) AS all_rows,
+       count(*) FILTER (WHERE few IS DISTINCT FROM CASE WHEN valid THEN text END) AS wrong_few,
+       count(*) FILTER (WHERE few_names IS DISTINCT FROM CASE WHEN valid THEN names END) AS wrong_names,
+       count(*) FILTER (WHERE format_first IS DISTINCT FROM text) AS wrong_order
+FROM (SELECT i, i % 97 = 5 OR i BETWEEN 700 AND 702 AS valid, strftime(CASE WHEN i % 97 = 5 OR i BETWEEN 700 AND 702 THEN t END, '%Y-%m-%d %H:%M:%S') AS few,
+             strftime(CASE WHEN i % 97 = 5 OR i BETWEEN 700 AND 702 THEN t END, '%A, %-d %B %Y at %-I:%M %p') AS few_names,
+             strftime('%Y-%m-%d %H:%M:%S', t) AS format_first FROM moments) sparse
+JOIN (SELECT i, max(s) FILTER (WHERE format = '%Y-%m-%d %H:%M:%S') AS text, max(s) FILTER (WHERE format = '%A, %-d %B %Y at %-I:%M %p') AS names FROM written GROUP BY i) texts USING (i);
+----
+rows	few_rows	all_rows	wrong_few	wrong_names	wrong_order
+1300	15	1298	0	0	0
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE picked.s IS DISTINCT FROM written.s) AS wrong
+FROM (SELECT i, strftime(t, '%j of %Y') AS s FROM moments WHERE i % 3 = 1) picked JOIN written USING (i) WHERE format = '%j of %Y';
+----
+rows	wrong
+433	0
+
+
+query
+SELECT strftime(NULL::TIMESTAMP, '%Y') AS no_value, strftime(TIMESTAMP '2024-02-29 13:14:15', NULL) AS no_format, strftime(DATE '2024-02-29', '%d.%m.%Y') AS day,
+       strftime(TIMESTAMP '2024-02-29 13:14:15.678901', 'at %I:%M:%S.%g %p') AS clock;
+----
+no_value	no_format	day	clock
+NULL	NULL	29.02.2024	at 01:14:15.678 PM
+
+
+statement error
+SELECT strftime(t, '%Y-%Q') FROM moments;
+----
+db error: ERROR: Failed to parse format specifier %Y-%Q: Unrecognized format for strftime/strptime: %Q

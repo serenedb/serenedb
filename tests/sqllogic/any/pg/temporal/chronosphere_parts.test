@@ -1,0 +1,21 @@
+statement ok
+CREATE TABLE chronosphere(hero text, part text, frozen time);
+
+statement count 3
+INSERT INTO chronosphere VALUES ('Void', 'minute', '03:22:05'),
+                                ('Pudge', 'julian', '12:00:00'),
+                                ('Riki', 'hour', '23:01:00');
+
+query
+SELECT hero, date_part(part, DATE '2000-01-01' + frozen) AS stamp
+FROM chronosphere ORDER BY hero;
+----
+hero	stamp
+Pudge	2451545.5
+Riki	23
+Void	22
+
+statement error
+SELECT hero, date_part(part, frozen) FROM chronosphere;
+----
+<REGEX>:^db error: ERROR: (unit "julian" not supported for type time without time zone|"time" units "julian" not recognized)\n$

@@ -1,0 +1,172 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY vss_words AS split_text(case := 'lower') WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE vss (id INTEGER PRIMARY KEY, lang TEXT, body TEXT, embedding FLOAT[2]) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX vss_idx ON vss USING inverted (id, lang, body vss_words, embedding hnsw (metric = 'l2'));
+
+statement ok
+INSERT INTO vss SELECT i, CASE WHEN i % 2 = 0 THEN 'en' ELSE 'de' END, CASE WHEN i % 3 = 0 THEN 'restore a backup' ELSE 'write a backup' END, [i, 0]::FLOAT[2] FROM range(1, 1001) t(i);
+
+statement ok
+CREATE VIEW vss_view AS SELECT id, embedding AS place, lang, body FROM vss;
+
+statement ok
+CREATE VIEW vss_view_of_view AS SELECT place AS p, id AS n, lang FROM vss_view;
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM (SELECT id, NULL AS gone, embedding FROM vss) t ORDER BY t.embedding <-> [100.2, 0]::FLOAT[2] LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1000) Table: vss; Score: l2_distance(embedding, FLOAT[2]); Top: 3; Projections: id
+
+query
+SELECT id FROM (SELECT id, NULL AS gone, embedding FROM vss) t ORDER BY t.embedding <-> [100.2, 0]::FLOAT[2] LIMIT 3;
+----
+id
+100
+101
+99
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM vss_view ORDER BY place <-> [100.2, 0]::FLOAT[2] LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1000) Table: vss; Score: l2_distance(embedding, FLOAT[2]); Top: 3; Projections: id
+
+query
+SELECT id FROM vss_view ORDER BY place <-> [100.2, 0]::FLOAT[2] LIMIT 3;
+----
+id
+100
+101
+99
+
+query
+EXPLAIN (FORMAT compact) SELECT n FROM vss_view_of_view WHERE lang = 'en' ORDER BY p <-> [100.2, 0]::FLOAT[2] LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: vss; Index or Column Filter: (lang = 'en'); Score: l2_distance(embedding, FLOAT[2]); Top: 3; Projections: id
+  Index Filter:
+    Term {Field: lang(string); Value: en}
+
+query
+SELECT n FROM vss_view_of_view WHERE lang = 'en' ORDER BY p <-> [100.2, 0]::FLOAT[2] LIMIT 3;
+----
+n
+100
+102
+98
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM vss_view WHERE body @@ websearch_to_tsquery('restore') ORDER BY place <-> [100.2, 0]::FLOAT[2] LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: vss; Score: l2_distance(embedding, FLOAT[2]); Top: 3; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: restore}
+
+query
+SELECT id FROM vss_view WHERE body @@ websearch_to_tsquery('restore') ORDER BY place <-> [100.2, 0]::FLOAT[2] LIMIT 3;
+----
+id
+99
+102
+96
+
+query
+EXPLAIN (FORMAT compact) SELECT n FROM (SELECT id AS n, embedding <-> [100.2, 0]::FLOAT[2] AS d FROM (SELECT * FROM vss) a) b ORDER BY d LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1000) Table: vss; Score: l2_distance(embedding, FLOAT[2]); Top: 3; Projections: id
+
+query
+SELECT n FROM (SELECT id AS n, embedding <-> [100.2, 0]::FLOAT[2] AS d FROM (SELECT * FROM vss) a) b ORDER BY d LIMIT 3;
+----
+n
+100
+101
+99
+
+query
+EXPLAIN (FORMAT compact) SELECT n FROM (SELECT t AS o, id AS n, body AS words FROM (SELECT tableoid AS t, id, body FROM vss) a) b WHERE words @@ websearch_to_tsquery('restore') ORDER BY bm25(b.o) DESC LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: vss; Score: bm25(k1=1.2, b=0.75); Top: 3; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: restore}
+
+query
+SELECT count(*) AS n FROM (SELECT n FROM (SELECT t AS o, id AS n, body AS words FROM (SELECT tableoid AS t, id, body FROM vss) a) b WHERE words @@ websearch_to_tsquery('restore') ORDER BY bm25(b.o) DESC LIMIT 3) c WHERE n % 3 = 0;
+----
+n
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT embedding AS e FROM (SELECT embedding, id FROM vss) a WHERE id < 10) b WHERE e <-> [5, 0]::FLOAT[2] < 1.5;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=200) Projections: 42
+    IRESEARCH_SCAN (est=200) Table: vss; Output: row-count only
+      Index Filter:
+        Vector Range {Field: embedding; Metric: l2; Radius: < 1.5}
+          Granular Range {Field: id(numeric); Range: <10}
+
+query
+SELECT count(*) AS n FROM (SELECT embedding AS e FROM (SELECT embedding, id FROM vss) a WHERE id < 10) b WHERE e <-> [5, 0]::FLOAT[2] < 1.5;
+----
+n
+3
+
+query
+SELECT id FROM (SELECT id, embedding FROM vss ORDER BY id LIMIT 10) t ORDER BY t.embedding <-> [100.2, 0]::FLOAT[2] LIMIT 3;
+----
+id
+10
+9
+8
+
+query
+SELECT lang, id, t.embedding <-> [100, 0]::FLOAT[2] AS distance
+FROM (SELECT DISTINCT ON (lang) lang, id, embedding FROM vss ORDER BY lang, id DESC) t
+ORDER BY distance;
+----
+lang	id	distance
+de	999	899
+en	1000	900
+
+query
+SELECT id, place, t.embedding <-> [100, 0]::FLOAT[2] AS distance
+FROM (SELECT id, embedding, row_number() OVER (ORDER BY id DESC) AS place FROM vss) t
+WHERE t.embedding <-> [100, 0]::FLOAT[2] < 1.5
+ORDER BY id;
+----
+id	place	distance
+99	902	1
+100	901	0
+101	900	1
+
+query
+SELECT i, id, t.embedding <-> [1000, 0]::FLOAT[2] AS distance
+FROM generate_series(999, 1002) s(i) LEFT JOIN (SELECT id, embedding FROM vss) t ON id = i
+ORDER BY i;
+----
+i	id	distance
+999	999	1
+1000	1000	0
+1001	NULL	NULL
+1002	NULL	NULL
+
+query
+WITH places AS MATERIALIZED (SELECT id, embedding AS place FROM vss)
+SELECT a.id, b.id AS other, a.place <-> [100, 0]::FLOAT[2] AS distance, b.place <-> [60, 0]::FLOAT[2] AS other_distance
+FROM places a JOIN places b ON a.id = b.id + 50
+ORDER BY distance, a.id LIMIT 3;
+----
+id	other	distance	other_distance
+100	50	0	10
+99	49	1	11
+101	51	1	9

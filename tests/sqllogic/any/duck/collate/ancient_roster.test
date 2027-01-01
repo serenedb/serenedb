@@ -1,0 +1,25 @@
+query
+SELECT icu_sort_key('Pudge Côte' || chr(65534) || 'Coté', 'fr_ca') <
+       icu_sort_key('Pudge Coté' || chr(65534) || 'Côte', 'fr_ca') AS first_segment,
+       icu_sort_key('Pudge' || chr(65534) || 'Côte', 'fr_ca') <
+       icu_sort_key('Pudge' || chr(65534) || 'Coté', 'fr_ca') AS second_segment;
+----
+first_segment	second_segment
+t	t
+
+query
+SELECT icu_sort_key('Luna' || chr(807) || chr(776), 'sv') =
+       icu_sort_key('Lunä' || chr(807), 'sv') AS swedish,
+       icu_sort_key('Chinchopa' || chr(770) || chr(803), 'vi') =
+       icu_sort_key('Chinchopậ', 'vi') AS vietnamese,
+       icu_sort_key('リキ ルー', 'ja') = icu_sort_key('リキ ルウ', 'ja') AS prolonged;
+----
+swedish	vietnamese	prolonged
+t	t	f
+
+query
+SELECT string_agg(hero, ', ' ORDER BY icu_sort_key(tag, 'fr_ca')) AS draft
+FROM (VALUES ('Pudge', 'coté'), ('Luna', 'cote'), ('Rubick', 'côté'), ('Chinchopa', 'côte')) t(hero, tag);
+----
+draft
+Luna, Chinchopa, Pudge, Rubick

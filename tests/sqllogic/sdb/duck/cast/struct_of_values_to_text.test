@@ -1,0 +1,79 @@
+query
+SELECT bool_and(list_bool_and([*COLUMNS(*)])) AS same FROM (
+	SELECT {'v': COLUMNS(*)}::VARCHAR = {'v': COLUMNS(*)::VARCHAR}::VARCHAR AND ROW(COLUMNS(*), 'x')::VARCHAR = ROW(COLUMNS(*)::VARCHAR, 'x')::VARCHAR FROM (
+		SELECT COLUMNS(lambda c: NOT regexp_matches(c, 'array|struct|map|union|tuple')) FROM test_all_types()));
+----
+same
+t
+
+
+statement ok
+CREATE TABLE struct_rows(id INTEGER, s STRUCT(i INTEGER, "two words" VARCHAR, d DOUBLE, t TIMESTAMP, day DATE));
+
+statement ok
+INSERT INTO struct_rows VALUES (1, {'i': 1, 'two words': 'a', 'd': 0.5::DOUBLE, 't': '2024-01-02 03:04:05'::TIMESTAMP, 'day': '2024-01-02'::DATE});
+
+statement ok
+INSERT INTO struct_rows VALUES (2, {'i': NULL, 'two words': NULL, 'd': NULL, 't': NULL, 'day': NULL});
+
+statement ok
+INSERT INTO struct_rows VALUES (3, NULL);
+
+statement ok
+INSERT INTO struct_rows VALUES (4, {'i': -2147483648, 'two words': 'it''s, "a"', 'd': 'NaN'::DOUBLE, 't': 'infinity'::TIMESTAMP, 'day': '0044-03-15 (BC)'::DATE});
+
+statement ok
+INSERT INTO struct_rows VALUES (5, {'i': 0, 'two words': '', 'd': 1e300::DOUBLE, 't': '1969-12-31 23:59:59.999999'::TIMESTAMP, 'day': '10000-01-01'::DATE});
+
+query
+SELECT id, s::VARCHAR AS s FROM struct_rows ORDER BY id;
+----
+id	s
+1	{'i': 1, 'two words': a, 'd': 0.5, 't': '2024-01-02 03:04:05', 'day': 2024-01-02}
+2	{'i': NULL, 'two words': NULL, 'd': NULL, 't': NULL, 'day': NULL}
+3	NULL
+4	{'i': -2147483648, 'two words': 'it\\'s, "a"', 'd': NaN, 't': infinity, 'day': '0044-03-15 (BC)'}
+5	{'i': 0, 'two words': '', 'd': 1e+300, 't': '1969-12-31 23:59:59.999999', 'day': 10000-01-01}
+
+
+query
+SELECT id, s::VARCHAR AS s FROM struct_rows WHERE id IN (1, 3) ORDER BY id DESC;
+----
+id	s
+3	NULL
+1	{'i': 1, 'two words': a, 'd': 0.5, 't': '2024-01-02 03:04:05', 'day': 2024-01-02}
+
+
+query
+SELECT ROW(1)::VARCHAR AS one, ROW(1, 'b c', NULL, true)::VARCHAR AS four, ROW('', ' d', 1.50::DECIMAL(4, 2))::VARCHAR AS quoted;
+----
+one	four	quoted
+(1,)	(1, b c, NULL, true)	('', ' d', 1.50)
+
+
+query
+SELECT empty_struct::VARCHAR AS s FROM test_all_types() ORDER BY s NULLS LAST;
+----
+s
+{}
+{}
+NULL
+
+
+query
+SELECT i, {'s': {'a': 1, 'b': 'x y'}, 'i': i}::VARCHAR AS s FROM range(3) r(i) ORDER BY i;
+----
+i	s
+0	{'s': {'a': 1, 'b': x y}, 'i': 0}
+1	{'s': {'a': 1, 'b': x y}, 'i': 1}
+2	{'s': {'a': 1, 'b': x y}, 'i': 2}
+
+
+statement ok
+CREATE TABLE many_structs AS SELECT i, CASE WHEN i % 3 = 0 THEN NULL ELSE {'i': i, 'f': i + 0.5::DOUBLE, 's': 'n ' || i} END AS s FROM range(5000) r(i);
+
+query
+SELECT count(*) AS same FROM many_structs WHERE s::VARCHAR IS NOT DISTINCT FROM CASE WHEN i % 3 = 0 THEN NULL ELSE concat('{''i'': ', i, ', ''f'': ', i, '.5, ''s'': n ', i, '}') END;
+----
+same
+5000

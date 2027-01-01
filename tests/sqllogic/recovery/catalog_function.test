@@ -22,7 +22,7 @@ statement ok
 CREATE FUNCTION void_note(x INTEGER) RETURNS void LANGUAGE SQL AS 'SELECT x';
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

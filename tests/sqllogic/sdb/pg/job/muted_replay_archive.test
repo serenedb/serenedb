@@ -1,0 +1,39 @@
+control substitution on
+
+statement ok
+CREATE TABLE all_chat(hero TEXT, message TEXT);
+
+statement count 2
+INSERT INTO all_chat VALUES ('Pudge', 'pord weather'), ('Chinchopa', 'ggwp');
+
+statement ok
+CREATE TEMP TABLE all_chat AS SELECT 'Riki' AS hero, 'invisible' AS message;
+
+statement ok
+CREATE JOB save_replay EVERY 1 HOUR SUSPENDED AS
+CREATE TABLE replay_stats AS
+WITH muted AS (
+    COPY (SELECT hero, message FROM all_chat ORDER BY hero)
+    TO '${__TEST_DIR__}/muted.csv' (FORMAT csv, HEADER true, DELIMITER '|', RETURN_STATS)
+)
+SELECT count AS messages FROM muted;
+
+statement ok
+EXECUTE JOB save_replay;
+
+query
+SELECT hero, message, messages FROM read_csv('${__TEST_DIR__}/muted.csv', delim := '|', header := true)
+CROSS JOIN replay_stats ORDER BY hero;
+----
+hero	message	messages
+Chinchopa	ggwp	2
+Pudge	pord weather	2
+
+query
+SELECT hero, message FROM all_chat;
+----
+hero	message
+Riki	invisible
+
+statement ok
+DROP JOB save_replay;

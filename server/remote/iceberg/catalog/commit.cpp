@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -291,10 +292,9 @@ class Stage final {
       snapshot.added_rows = 0;
     }
     for (const auto& pending : rows.manifests) {
-      auto entries = pending.GetEntries();
       auto manifest = IcebergManifestListEntry::CreateFromEntries(
         _files, sequence_number, _metadata, pending.GetMetadata(),
-        std::move(entries), _next_row_id);
+        std::cref(pending.GetEntries()), _next_row_id);
       snapshot.metrics.AddManifestListEntry(manifest);
       if (lineage &&
           manifest.file.content == IcebergManifestContentType::DATA) {

@@ -11,11 +11,10 @@
 
 #include "iresearch/utils/math/random_engine.hpp"
 
-#include <absl/random/internal/pcg_engine.h>
-
 #include <array>
+#include <chrono>
+#include <cstring>
 
-#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/size.hpp"
 
 #ifdef __linux__
@@ -27,26 +26,7 @@
 
 namespace duckdb {
 
-struct RandomState {
-  RandomState() {}
-
-  absl::random_internal::pcg32_oneseq_engine pcg;
-};
-
-RandomEngine::RandomEngine(int64_t seed) {
-  if (seed >= 0) {
-    random_state = std::make_unique<RandomState>();
-    random_state->pcg.seed(NumericCast<uint64_t>(seed));
-  }
-}
-
-RandomEngine::~RandomEngine() = default;
-
-RandomState& RandomEngine::GetState() {
-  if (random_state) {
-    return *random_state;
-  }
-  random_state = std::make_unique<RandomState>();
+void RandomEngine::SeedFromSystem() {
 #ifdef __linux__
   idx_t random_seed = 0;
   int result = -1;
@@ -59,26 +39,13 @@ RandomState& RandomEngine::GetState() {
     const auto now = std::chrono::high_resolution_clock::now();
     random_seed = now.time_since_epoch().count();
   }
-  random_state->pcg.seed(random_seed);
+  pcg.seed(random_seed);
 #else
   std::random_device device;
   std::seed_seq sequence{device(), device()};
-  random_state->pcg.seed(sequence);
+  pcg.seed(sequence);
 #endif
-  return *random_state;
-}
-
-double RandomEngine::NextRandom(double min, double max) {
-  D_ASSERT(max >= min);
-  return min + (NextRandom() * (max - min));
-}
-
-static double ToUnitInterval(uint64_t bits) {
-  return std::min(static_cast<double>(bits) * 0x1p-64, 0x1.fffffffffffffp-1);
-}
-
-double RandomEngine::NextRandom() {
-  return ToUnitInterval(NextRandomInteger64());
+  seeded = true;
 }
 
 void RandomEngine::NextRandom(double* numbers, idx_t count) {
@@ -95,22 +62,15 @@ void RandomEngine::NextRandom(double* numbers, idx_t count) {
   }
 }
 
-double RandomEngine::NextRandom32(double min, double max) {
-  D_ASSERT(max >= min);
-  return min + (NextRandom32() * (max - min));
-}
-
-uint32_t RandomEngine::NextRandomInteger() { return GetState().pcg(); }
-
 void RandomEngine::NextRandomIntegers(uint32_t* integers, idx_t count) {
   constexpr idx_t kLanes = 16;
-  auto& pcg = GetState().pcg;
+  auto& engine = Engine();
   idx_t done = 0;
   if (count >= kLanes) {
     std::array<absl::random_internal::pcg32_oneseq_engine, kLanes> lanes;
     for (auto& lane : lanes) {
-      lane = pcg;
-      pcg.discard(1);
+      lane = engine;
+      engine.discard(1);
     }
     for (; done + kLanes <= count; done += kLanes) {
       for (idx_t lane = 0; lane < kLanes; lane++) {
@@ -118,36 +78,11 @@ void RandomEngine::NextRandomIntegers(uint32_t* integers, idx_t count) {
         lanes[lane].discard(kLanes - 1);
       }
     }
-    pcg = lanes[0];
+    engine = lanes[0];
   }
   for (; done < count; done++) {
-    integers[done] = pcg();
+    integers[done] = engine();
   }
-}
-
-uint64_t RandomEngine::NextRandomInteger64() {
-  return (static_cast<uint64_t>(NextRandomInteger()) << UINT64_C(32)) |
-         static_cast<uint64_t>(NextRandomInteger());
-}
-
-uint32_t RandomEngine::NextRandomInteger(uint32_t min, uint32_t max) {
-  return min + static_cast<uint32_t>(
-                 (static_cast<unsigned __int128>(NextRandomInteger64()) *
-                  (max - min)) >>
-                 64);
-}
-
-uint32_t RandomEngine::NextRandomInteger32(uint32_t min, uint32_t max) {
-  return min +
-         static_cast<uint32_t>(
-           (static_cast<uint64_t>(NextRandomInteger()) * (max - min)) >> 32);
-}
-
-void RandomEngine::SetSeed(uint64_t seed) {
-  if (!random_state) {
-    random_state = std::make_unique<RandomState>();
-  }
-  random_state->pcg.seed(seed);
 }
 
 void RandomEngine::RandomData(duckdb::data_ptr_t data, duckdb::idx_t len) {

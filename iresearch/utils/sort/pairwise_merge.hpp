@@ -38,12 +38,17 @@ class PairwiseMerge {
 
   template<typename Merge>
   void Add(Run run, const Merge& merge) {
-    auto own = std::make_unique<Run>(std::move(run));
-    while (!TryLeave(own)) {
-      if (const auto other = TakeWaiting()) {
-        merge(*own, *other);
-      }
+    LeaveMerged(std::make_unique<Run>(std::move(run)), merge);
+  }
+
+  template<typename Change, typename Merge>
+  void Update(const Change& change, const Merge& merge) {
+    auto own = TakeWaiting();
+    if (!own) {
+      own = std::make_unique<Run>();
     }
+    change(*own);
+    LeaveMerged(std::move(own), merge);
   }
 
   Run Take() {
@@ -52,6 +57,15 @@ class PairwiseMerge {
   }
 
  private:
+  template<typename Merge>
+  void LeaveMerged(std::unique_ptr<Run> own, const Merge& merge) {
+    while (!TryLeave(own)) {
+      if (const auto other = TakeWaiting()) {
+        merge(*own, *other);
+      }
+    }
+  }
+
   bool TryLeave(std::unique_ptr<Run>& run) {
     Run* nobody = nullptr;
     if (!_waiting.compare_exchange_strong(nobody, run.get(),

@@ -560,7 +560,7 @@ TEST(LogicalPlanVerificationTest, PreservesSettingBindings) {
 #ifdef SDB_FAULT_INJECTION
   Connection connection;
   auto reset = absl::MakeCleanup(
-    [&] { connection.Query("RESET sdb_faults")->ThrowIfError(); });
+    [&] { connection.Query("RESET GLOBAL sdb_faults")->ThrowIfError(); });
 #endif
   auto child_index = TableIndex(80);
   auto invalid_binding = ColumnBinding(TableIndex(800), ProjectionIndex(0));
@@ -569,7 +569,7 @@ TEST(LogicalPlanVerificationTest, PreservesSettingBindings) {
                         std::make_unique<LogicalDummyScan>(child_index));
 
 #ifdef SDB_FAULT_INJECTION
-  connection.Query("RESET sdb_faults")->ThrowIfError();
+  connection.Query("RESET GLOBAL sdb_faults")->ThrowIfError();
 #endif
   invalid_plan->types = {LogicalType::VARCHAR};
   ASSERT_NO_THROW(LogicalPlanVerifier::Verify(*invalid_plan));
@@ -578,7 +578,8 @@ TEST(LogicalPlanVerificationTest, PreservesSettingBindings) {
   ASSERT_TRUE(LogicalPlanVerifier::VerifyAlways(*invalid_plan).HasError());
 
 #ifdef SDB_FAULT_INJECTION
-  connection.Query("SET sdb_faults='verify_column_bindings'")->ThrowIfError();
+  connection.Query("SET GLOBAL sdb_faults='verify_column_bindings'")
+    ->ThrowIfError();
   ASSERT_THROW(LogicalPlanVerifier::Verify(*invalid_plan), irs::InternalError);
 #endif
 
@@ -594,11 +595,12 @@ TEST(LogicalPlanVerificationTest, PreservesSettingBindings) {
     TableIndex(83), std::move(malformed_expressions));
   malformed_plan->children.push_back(nullptr);
 #ifdef SDB_FAULT_INJECTION
-  connection.Query("RESET sdb_faults")->ThrowIfError();
+  connection.Query("RESET GLOBAL sdb_faults")->ThrowIfError();
 #endif
   ASSERT_NO_THROW(LogicalPlanVerifier::Verify(*malformed_plan));
 #ifdef SDB_FAULT_INJECTION
-  connection.Query("SET sdb_faults='verify_column_bindings'")->ThrowIfError();
+  connection.Query("SET GLOBAL sdb_faults='verify_column_bindings'")
+    ->ThrowIfError();
   ASSERT_THROW(LogicalPlanVerifier::Verify(*malformed_plan),
                irs::InternalError);
 

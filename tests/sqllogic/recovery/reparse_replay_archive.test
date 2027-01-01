@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-SET sdb_faults = 'verify_statement_reparse';
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
 
 statement ok
 SET VARIABLE archive_backend = 's3';
@@ -93,4 +93,4 @@ tick	captain	excuse
 2	Chinchopa	Roshan, please stand still
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

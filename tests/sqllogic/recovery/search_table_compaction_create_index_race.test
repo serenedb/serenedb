@@ -21,7 +21,7 @@ VACUUM (FLUSH_TABLE) ccr;
 
 
 statement ok
-SET sdb_faults = 'search_compaction_before_selection';
+SET GLOBAL sdb_faults = 'search_compaction_before_selection';
 
 
 statement ok
@@ -29,7 +29,7 @@ ALTER TABLE ccr SET (compaction_interval = 100);
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_compaction_before_selection:parked';
+SET GLOBAL sdb_faults = '-search_compaction_before_selection:parked';
 
 
 statement ok
@@ -57,7 +57,7 @@ CHECKPOINT;
 
 
 statement ok
-SET sdb_faults = 'search_compaction_before_selection:release';
+SET GLOBAL sdb_faults = 'search_compaction_before_selection:release';
 
 
 statement ok

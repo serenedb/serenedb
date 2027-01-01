@@ -16,6 +16,8 @@
 #include <bit>
 
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
@@ -23,7 +25,6 @@
 #include "server/optimizer/column_binding_replacer.hpp"
 #include "server/optimizer/join_filter_pushdown.hpp"
 #include "server/optimizer/optimizer.hpp"
-#include "server/planner/expression/columnref.hpp"
 #include "server/planner/operator/any_join.hpp"
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/cross_product.hpp"
@@ -45,28 +46,16 @@ struct JoinFilterBuildSideHeuristics {
   static constexpr idx_t SEMI_JOIN_FILTER_TARGET_RATIO = 3;
 };
 
-static void GetRowidBindings(LogicalOperator& op,
+static void GetRowidBindings(LogicalOperator& plan,
                              std::vector<ColumnBinding>& bindings) {
-  if (op.type == LogicalOperatorType::LOGICAL_GET) {
-    auto& get = downCast<LogicalGet>(op);
-    auto get_bindings = get.GetColumnBindings();
-    auto& column_ids = get.GetColumnIds();
-    bool has_row_id = false;
-    for (auto& col_id : column_ids) {
-      if (col_id.IsRowIdColumn()) {
-        has_row_id = true;
-        break;
-      }
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_GET &&
+        absl::c_any_of(
+          downCast<LogicalGet>(op).GetColumnIds(),
+          [](const auto& column) { return column.IsRowIdColumn(); })) {
+      bindings.append_range(op.GetColumnBindings());
     }
-    if (has_row_id) {
-      for (auto& binding : get_bindings) {
-        bindings.push_back(binding);
-      }
-    }
-  }
-  for (auto& child : op.children) {
-    GetRowidBindings(*child, bindings);
-  }
+  });
 }
 
 BuildProbeSideOptimizer::BuildProbeSideOptimizer(ClientContext& context,
@@ -88,16 +77,9 @@ static void FlipChildren(LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
       auto& join = downCast<LogicalComparisonJoin>(op);
       join.join_type = InverseJoinType(join.join_type);
-      for (idx_t i = 0; i < join.conditions.size(); i++) {
-        auto& cond = join.conditions[i];
+      for (auto& cond : join.conditions) {
         if (cond.IsComparison()) {
-          auto left_expr = cond.RightReference()->Copy();
-          auto right_expr = cond.LeftReference()->Copy();
-          auto flipped_comparison =
-            FlipComparisonExpression(cond.GetComparisonType());
-
-          join.conditions[i] = JoinCondition(
-            std::move(left_expr), std::move(right_expr), flipped_comparison);
+          cond.Swap();
         }
       }
       std::swap(join.left_projection_map, join.right_projection_map);
@@ -114,8 +96,9 @@ static void FlipChildren(LogicalOperator& op) {
       return;
     }
     default:
-      throw InternalException(
-        "Flipping children, but children were not flipped");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Flipping children, but children were not flipped"));
   }
 }
 
@@ -165,7 +148,7 @@ static idx_t MaxDynamicFilterTargetCardinality(LogicalComparisonJoin& join,
 static double DynamicFilterBuildBonus(
   LogicalComparisonJoin& join, const idx_t probe_idx, const idx_t build_idx,
   const idx_t build_cardinality,
-  reference_map_t<const LogicalOperator, bool>& filtering) {
+  reference_memo_t<const LogicalOperator, bool>& filtering) {
   if (!JoinFilterPushdownOptimizer::IsFiltering(*join.children[build_idx],
                                                 filtering)) {
     return 1;
@@ -208,7 +191,7 @@ BuildSize BuildProbeSideOptimizer::GetBuildSizes(const LogicalOperator& op,
 double BuildProbeSideOptimizer::GetBuildSize(std::vector<LogicalType> types,
                                              const idx_t cardinality) {
   // Row width in the hash table
-  types.push_back(LogicalType::HASH);
+  types.emplace_back(LogicalType::HASH);
   auto tuple_layout = TupleDataLayout();
   tuple_layout.Initialize(types, TupleDataValidityType::CAN_HAVE_NULL_VALUES);
   auto row_width = tuple_layout.GetRowWidth();
@@ -393,23 +376,13 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
 
 bool BuildProbeSideOptimizer::ContainsActiveRecursiveReference(
   const LogicalOperator& op) const {
-  if (active_recursive_cte_indexes.empty()) {
-    return false;
-  }
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& cte_ref = downCast<LogicalCTERef>(op);
-    for (auto& active_cte_index : active_recursive_cte_indexes) {
-      if (cte_ref.cte_index == active_cte_index) {
-        return true;
-      }
-    }
-  }
-  for (auto& child : op.children) {
-    if (ContainsActiveRecursiveReference(*child)) {
-      return true;
-    }
-  }
-  return false;
+  return !active_recursive_cte_indexes.empty() &&
+         LogicalOperatorVisitor::AnyOperator(
+           op, [&](const LogicalOperator& child) {
+             return child.type == LogicalOperatorType::LOGICAL_CTE_REF &&
+                    active_recursive_cte_indexes.contains(
+                      downCast<LogicalCTERef>(child).cte_index);
+           });
 }
 
 RecursiveProbeSidePreference
@@ -472,24 +445,8 @@ static optional_ptr<LogicalOperator> FindCorrelatedDomainAttachment(
   auto current = cte.children[0].get();
   while (current->type == LogicalOperatorType::LOGICAL_PROJECTION) {
     auto& projection = downCast<LogicalProjection>(*current);
-    for (auto& binding : correlated_bindings) {
-      if (binding.table_index != projection.table_index ||
-          binding.column_index.GetIndexUnsafe() >=
-            projection.expressions.size()) {
-        return nullptr;
-      }
-      auto& expression = projection.GetExpression(binding);
-      if (expression.GetExpressionClass() !=
-          ExpressionClass::BOUND_COLUMN_REF) {
-        return nullptr;
-      }
-      auto& column_ref = downCast<BoundColumnRefExpression>(expression);
-      if (column_ref.Depth() != 0) {
-        return nullptr;
-      }
-      binding = column_ref.Binding();
-    }
-    if (projection.children.size() != 1) {
+    if (!projection.RebindToInput(correlated_bindings) ||
+        projection.children.size() != 1) {
       return nullptr;
     }
     current = projection.children[0].get();
@@ -517,9 +474,9 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
     } else {
       VisitOperator(*op.children[0]);
     }
-    active_recursive_cte_indexes.push_back(cte.table_index);
+    active_recursive_cte_indexes.insert(cte.table_index);
     VisitOperator(*op.children[1]);
-    active_recursive_cte_indexes.pop_back();
+    active_recursive_cte_indexes.erase(cte.table_index);
     return;
   }
 
@@ -580,7 +537,13 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
       break;
     }
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT: {
-      TryFlipJoinChildren(op);
+      const bool left_is_one_row =
+        SourceOfRows(*op.children[0]).ReturnsOneRow();
+      if (left_is_one_row == SourceOfRows(*op.children[1]).ReturnsOneRow()) {
+        TryFlipJoinChildren(op);
+      } else if (left_is_one_row) {
+        FlipChildren(op);
+      }
       break;
     }
     default:

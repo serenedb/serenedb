@@ -9,16 +9,19 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <bit>
+#include <optional>
+#include <type_traits>
 
-#include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/operator/comparison.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/minmax_n_helpers.hpp"
+#include "server/function/aggregate/value_access.hpp"
 #include "server/function/set.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/comparison.hpp"
@@ -37,45 +40,18 @@ struct ArgMinMaxValueAssign {
   }
 };
 
-//! Strings are stored in the arena allocator, re-using the previous allocation
-//! when overwriting the value. The allocation size is kept here - it is not
-//! part of the exported state.
+//! The buffer of a string is kept here - it is not part of the exported state.
 template<>
 struct ArgMinMaxValueAssign<string_t> {
-  //! The size of the arena allocation for a non-inlined string value
-  idx_t alloc_size;
+  ArenaString buffer;
 
-  void Assign(string_t& target, string_t new_value,
+  void Assign(string_t& target, const string_t& new_value,
               AggregateInputData& aggregate_input_data) {
-    if (new_value.IsInlined() || aggregate_input_data.borrow_strings) {
-      target = new_value;
-      alloc_size = 0;
-    } else {
-      auto len = UnsafeNumericCast<idx_t>(new_value.GetSize());
-      char* ptr;
-      if (alloc_size >= len) {
-        ptr = target.GetDataWriteable();
-      } else {
-        alloc_size = std::bit_ceil(len);
-        ptr =
-          char_ptr_cast(aggregate_input_data.allocator.Allocate(alloc_size));
-      }
-      memcpy(ptr, new_value.GetData(), len);
-      target = string_t(ptr, len);
-    }
+    target = aggregate_input_data.borrow_strings
+               ? new_value
+               : buffer.Keep(aggregate_input_data.allocator, new_value);
   }
 };
-
-template<typename T>
-inline void ArgMinMaxReadValue(Vector& result, T& arg, T& target) {
-  target = arg;
-}
-
-template<>
-inline void ArgMinMaxReadValue(Vector& result, string_t& arg,
-                               string_t& target) {
-  target = StringVector::CopyBlob(result, arg);
-}
 
 //! The aggregate state of arg_min/arg_max is nullable on two levels: the state
 //! itself is NULL when no row has been recorded yet (is_set, the outer
@@ -87,6 +63,8 @@ struct ArgMinMaxState {
   using ARG_TYPE = A;
   using BY_TYPE = B;
 
+  static constexpr bool ARG_IS_SORT_KEY = false;
+  static constexpr bool BY_IS_SORT_KEY = false;
   static constexpr const char* STATE_NAMES[] = {"arg", "by"};
   //! Both values are exported with the corresponding runtime types of the bound
   //! function - e.g. the argument can be a DATE or BLOB value instead of the
@@ -108,10 +86,10 @@ struct ArgMinMaxState {
   ArgMinMaxValueAssign<A> arg_assign;
   ArgMinMaxValueAssign<B> value_assign;
 
-  void AssignArg(A input, AggregateInputData& aggregate_input_data) {
+  void AssignArg(const A& input, AggregateInputData& aggregate_input_data) {
     arg_assign.Assign(arg, input, aggregate_input_data);
   }
-  void AssignBy(B input, AggregateInputData& aggregate_input_data) {
+  void AssignBy(const B& input, AggregateInputData& aggregate_input_data) {
     value_assign.Assign(value, input, aggregate_input_data);
   }
 };
@@ -121,6 +99,8 @@ struct ArgMinMaxState {
 //! type and the second argument type of the bound function respectively.
 template<OrderType ORDER, typename B>
 struct ArgMinMaxVectorState : ArgMinMaxState<string_t, B> {
+  static constexpr bool ARG_IS_SORT_KEY = true;
+  static constexpr OrderModifiers MODIFIERS{ORDER, OrderByNullType::NULLS_LAST};
   using STATE_TYPE = OptionalStateType<
     StructStateType<OptionalStateType<StateSortKey<StateReturnType, ORDER>>,
                     OptionalStateType<StateTypedValue<B, StateInputType<1>>>>>;
@@ -129,7 +109,8 @@ struct ArgMinMaxVectorState : ArgMinMaxState<string_t, B> {
 //! State for the generic arg_min/arg_max variants: both the argument and the
 //! "by" value are stored as binary sort keys.
 template<OrderType ORDER>
-struct ArgMinMaxSortKeyState : ArgMinMaxState<string_t, string_t> {
+struct ArgMinMaxSortKeyState : ArgMinMaxVectorState<ORDER, string_t> {
+  static constexpr bool BY_IS_SORT_KEY = true;
   using STATE_TYPE = OptionalStateType<
     StructStateType<OptionalStateType<StateSortKey<StateReturnType, ORDER>>,
                     OptionalStateType<StateSortKey<StateInputType<1>, ORDER>>>>;
@@ -139,576 +120,274 @@ template<typename COMPARATOR>
 struct ArgMinMaxBase {
   static constexpr bool PLAIN_STATE = true;
 
-  template<typename A_TYPE, typename B_TYPE, typename STATE>
-  static void Assign(STATE& state, const A_TYPE& x, const B_TYPE& y,
-                     const bool x_null, const bool y_null,
-                     AggregateInputData& aggregate_input_data) {
-    D_ASSERT(aggregate_input_data.bind_data);
-    const auto& bind_data =
-      downCast<ArgMinMaxFunctionData>(*aggregate_input_data.bind_data);
+  static bool IgnoreNull() { return false; }
 
-    if (bind_data.null_handling == ArgMinMaxNullHandling::IGNORE_ANY_NULL) {
-      state.arg_is_valid = true;
-      state.value_is_valid = true;
-      state.AssignArg(x, aggregate_input_data);
-      state.AssignBy(y, aggregate_input_data);
-    } else {
-      state.arg_is_valid = !x_null;
-      state.value_is_valid = !y_null;
-      if (state.arg_is_valid) {
-        state.AssignArg(x, aggregate_input_data);
-      }
-      if (state.value_is_valid) {
-        state.AssignBy(y, aggregate_input_data);
-      }
+  static ArgMinMaxNullHandling NullHandling(const AggregateInputData& input) {
+    D_ASSERT(input.bind_data);
+    return downCast<ArgMinMaxFunctionData>(*input.bind_data).null_handling;
+  }
+
+  template<typename STATE>
+  IRS_FORCE_INLINE static bool Wins(const STATE& state,
+                                    const STATE::BY_TYPE& by, bool by_valid,
+                                    const AggregateInputData& input) {
+    return by_valid
+             ? !state.value_is_valid || COMPARATOR::Operation(by, state.value)
+             : !state.is_set &&
+                 NullHandling(input) == ArgMinMaxNullHandling::HANDLE_ANY_NULL;
+  }
+
+  template<typename STATE>
+  IRS_FORCE_INLINE static bool Record(STATE& state, const STATE::BY_TYPE& by,
+                                      bool by_valid, bool arg_valid,
+                                      AggregateInputData& input) {
+    if (!arg_valid &&
+        NullHandling(input) == ArgMinMaxNullHandling::IGNORE_ANY_NULL) {
+      return false;
     }
+    state.is_set = true;
+    state.arg_is_valid = arg_valid;
+    state.value_is_valid = by_valid;
+    if (by_valid) {
+      state.AssignBy(by, input);
+    }
+    return arg_valid;
   }
 
   template<typename A_TYPE, typename B_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const A_TYPE& x, const B_TYPE& y,
                         AggregateBinaryInput& binary) {
-    D_ASSERT(binary.input.bind_data);
-    const auto& bind_data =
-      downCast<ArgMinMaxFunctionData>(*binary.input.bind_data);
-    if (!state.is_set) {
-      if (bind_data.null_handling == ArgMinMaxNullHandling::IGNORE_ANY_NULL &&
-          binary.left_mask.RowIsValid(binary.lidx) &&
-          binary.right_mask.RowIsValid(binary.ridx)) {
-        Assign(state, x, y, !binary.left_mask.RowIsValid(binary.lidx),
-               !binary.right_mask.RowIsValid(binary.ridx), binary.input);
-        state.is_set = true;
-        return;
-      }
-      if (bind_data.null_handling == ArgMinMaxNullHandling::HANDLE_ARG_NULL &&
-          binary.right_mask.RowIsValid(binary.ridx)) {
-        Assign(state, x, y, !binary.left_mask.RowIsValid(binary.lidx),
-               !binary.right_mask.RowIsValid(binary.ridx), binary.input);
-        state.is_set = true;
-        return;
-      }
-      if (bind_data.null_handling == ArgMinMaxNullHandling::HANDLE_ANY_NULL) {
-        Assign(state, x, y, !binary.left_mask.RowIsValid(binary.lidx),
-               !binary.right_mask.RowIsValid(binary.ridx), binary.input);
-        state.is_set = true;
-      }
-    } else {
-      OP::template Execute<A_TYPE, B_TYPE, STATE>(state, x, y, binary);
+    const bool by_valid = binary.right_mask.RowIsValid(binary.ridx);
+    if (Wins(state, y, by_valid, binary.input) &&
+        Record(state, y, by_valid, binary.left_mask.RowIsValid(binary.lidx),
+               binary.input)) {
+      state.AssignArg(x, binary.input);
     }
   }
 
-  template<typename A_TYPE, typename B_TYPE, typename STATE>
-  static void Execute(STATE& state, A_TYPE x_data, B_TYPE y_data,
-                      AggregateBinaryInput& binary) {
-    D_ASSERT(binary.input.bind_data);
-    const auto& bind_data =
-      downCast<ArgMinMaxFunctionData>(*binary.input.bind_data);
+  template<typename STATE>
+  static void Update(Vector inputs[], AggregateInputData& input, idx_t,
+                     Vector& state_vector, idx_t count) {
+    using ARG_TYPE = STATE::ARG_TYPE;
+    constexpr bool KEEPS_BYTES = std::is_same_v<ARG_TYPE, string_t>;
+    std::optional<Vector> by_keys;
+    if constexpr (STATE::BY_IS_SORT_KEY) {
+      CreateSortKeyHelpers::CreateSortKeyWithValidity(
+        inputs[1], by_keys.emplace(LogicalType::BLOB), STATE::MODIFIERS,
+        inputs[1].size());
+    }
+    UnifiedVectorFormat arg_format, by_format, state_format;
+    inputs[0].ToUnifiedFormat(arg_format);
+    (by_keys ? *by_keys : inputs[1]).ToUnifiedFormat(by_format);
+    state_vector.ToUnifiedFormat(state_format);
+    const ARG_TYPE* args = nullptr;
+    if constexpr (!STATE::ARG_IS_SORT_KEY) {
+      args = UnifiedVectorFormat::GetData<ARG_TYPE>(arg_format);
+    }
+    const auto* bys =
+      UnifiedVectorFormat::GetData<typename STATE::BY_TYPE>(by_format);
+    const auto* states = UnifiedVectorFormat::GetData<STATE*>(state_format);
 
-    if (binary.right_mask.RowIsValid(binary.ridx) &&
-        (!state.value_is_valid || COMPARATOR::Operation(y_data, state.value))) {
-      if (bind_data.null_handling != ArgMinMaxNullHandling::IGNORE_ANY_NULL ||
-          binary.left_mask.RowIsValid(binary.lidx)) {
-        Assign(state, x_data, y_data, !binary.left_mask.RowIsValid(binary.lidx),
-               false, binary.input);
+    sel_t rows[STANDARD_VECTOR_SIZE];
+    idx_t taken = 0;
+    irs::Resolve(
+      arg_format.validity.CanHaveNull() || by_format.validity.CanHaveNull(),
+      [&]<bool NULLS> {
+        const STATE* last = nullptr;
+        for (idx_t i = 0; i < count; ++i) {
+          auto& state = *states[state_format.sel->get_index(i)];
+          const auto by_row = by_format.sel->get_index(i);
+          const bool by_valid = !NULLS || by_format.validity.RowIsValid(by_row);
+          if (!Wins(state, bys[by_row], by_valid, input)) {
+            continue;
+          }
+          const auto arg_row = arg_format.sel->get_index(i);
+          if (!Record(state, bys[by_row], by_valid,
+                      !NULLS || arg_format.validity.RowIsValid(arg_row),
+                      input)) {
+            continue;
+          }
+          if constexpr (KEEPS_BYTES) {
+            // micro-adaptivity: it is common we overwrite the same state
+            // repeatedly e.g. when running arg_max(val, ts) and ts is sorted in
+            // ascending order this check essentially says: "if we are
+            // overriding the same state as the last row, the last write was
+            // pointless" hence we skip the last write altogether
+            taken -= &state == last;
+            rows[taken++] = static_cast<sel_t>(i);
+            last = &state;
+          } else {
+            state.AssignArg(args[arg_row], input);
+          }
+        }
+      });
+    if (taken == 0) {
+      return;
+    }
+    if constexpr (STATE::ARG_IS_SORT_KEY) {
+      const SelectionVector sel(rows, taken);
+      Vector sliced(inputs[0], sel, taken);
+      Vector keys(LogicalType::BLOB);
+      CreateSortKeyHelpers::CreateExactSortKey(sliced, taken, STATE::MODIFIERS,
+                                               keys);
+      const auto* data = FlatVector::GetData<string_t>(keys);
+      for (idx_t i = 0; i < taken; ++i) {
+        states[state_format.sel->get_index(rows[i])]->AssignArg(data[i], input);
+      }
+    } else if constexpr (KEEPS_BYTES) {
+      for (idx_t i = 0; i < taken; ++i) {
+        states[state_format.sel->get_index(rows[i])]->AssignArg(
+          args[arg_format.sel->get_index(rows[i])], input);
       }
     }
   }
 
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target,
-                      AggregateInputData& aggregate_input_data) {
-    if (!source.is_set) {
-      return;
-    }
-
-    if (!target.is_set ||
-        (source.value_is_valid &&
-         (!target.value_is_valid ||
-          COMPARATOR::Operation(source.value, target.value)))) {
-      Assign(target, source.arg, source.value, !source.arg_is_valid,
-             !source.value_is_valid, aggregate_input_data);
-      target.is_set = true;
+                      AggregateInputData& input) {
+    if (source.is_set &&
+        Wins(target, source.value, source.value_is_valid, input) &&
+        Record(target, source.value, source.value_is_valid, source.arg_is_valid,
+               input)) {
+      target.AssignArg(source.arg, input);
     }
   }
 
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
-    if (!state.is_set || !state.arg_is_valid) {
+    if (!state.arg_is_valid) {
       finalize_data.ReturnNull();
     } else {
-      ArgMinMaxReadValue<T>(finalize_data.result, state.arg, target);
-    }
-  }
-
-  static bool IgnoreNull() { return false; }
-
-  template<ArgMinMaxNullHandling NULL_HANDLING>
-  static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
-    auto& context = input.GetClientContext();
-    auto& function = input.GetBoundFunction();
-    auto& arguments = input.GetArguments();
-    if (arguments[1]->GetReturnType().InternalType() == PhysicalType::VARCHAR) {
-      ExpressionBinder::PushCollation(context, arguments[1],
-                                      arguments[1]->GetReturnType());
-    }
-    function.GetArguments()[0] = arguments[0]->GetReturnType();
-    function.GetArguments()[1] = arguments[1]->GetReturnType();
-    function.SetReturnType(arguments[0]->GetReturnType());
-
-    auto function_data = std::make_unique<ArgMinMaxFunctionData>(NULL_HANDLING);
-    return std::unique_ptr<FunctionData>(std::move(function_data));
-  }
-};
-
-struct SpecializedGenericArgMinMaxState {
-  static bool CreateExtraState() {
-    // nop extra state
-    return false;
-  }
-
-  static void PrepareData(const Vector& by, bool&,
-                          UnifiedVectorFormat& result) {
-    by.ToUnifiedFormat(result);
-  }
-};
-
-template<OrderType ORDER_TYPE>
-struct GenericArgMinMaxState {
-  static Vector CreateExtraState() { return Vector(LogicalType::BLOB); }
-
-  static void PrepareData(const Vector& by, Vector& extra_state,
-                          UnifiedVectorFormat& result) {
-    OrderModifiers modifiers(ORDER_TYPE, OrderByNullType::NULLS_LAST);
-    CreateSortKeyHelpers::CreateSortKeyWithValidity(by, extra_state, modifiers,
-                                                    by.size());
-    extra_state.ToUnifiedFormat(result);
-  }
-};
-
-template<typename COMPARATOR, OrderType ORDER_TYPE,
-         typename UPDATE_TYPE = SpecializedGenericArgMinMaxState>
-struct VectorArgMinMaxBase : ArgMinMaxBase<COMPARATOR> {
-  static constexpr OrderType ORDER = ORDER_TYPE;
-
-  template<typename STATE>
-  static void Update(Vector inputs[], AggregateInputData& aggregate_input_data,
-                     idx_t input_count, Vector& state_vector, idx_t count) {
-    D_ASSERT(aggregate_input_data.bind_data);
-    const auto& bind_data =
-      downCast<ArgMinMaxFunctionData>(*aggregate_input_data.bind_data);
-
-    auto& arg = inputs[0];
-    UnifiedVectorFormat adata;
-    arg.ToUnifiedFormat(adata);
-
-    using BY_TYPE = typename STATE::BY_TYPE;
-    auto& by = inputs[1];
-    UnifiedVectorFormat bdata;
-    auto extra_state = UPDATE_TYPE::CreateExtraState();
-    UPDATE_TYPE::PrepareData(by, extra_state, bdata);
-    const auto bys = UnifiedVectorFormat::GetData<BY_TYPE>(bdata);
-
-    UnifiedVectorFormat sdata;
-    state_vector.ToUnifiedFormat(sdata);
-
-    STATE* last_state = nullptr;
-    sel_t assign_sel[STANDARD_VECTOR_SIZE];
-    idx_t assign_count = 0;
-
-    auto states = UnifiedVectorFormat::GetData<STATE*>(sdata);
-    for (idx_t i = 0; i < count; i++) {
-      const auto sidx = sdata.sel->get_index(i);
-      auto& state = *states[sidx];
-
-      const auto aidx = adata.sel->get_index(i);
-      const auto arg_null = !adata.validity.RowIsValid(aidx);
-
-      if (bind_data.null_handling == ArgMinMaxNullHandling::IGNORE_ANY_NULL &&
-          arg_null) {
-        continue;
-      }
-
-      const auto bidx = bdata.sel->get_index(i);
-
-      if (!bdata.validity.RowIsValid(bidx)) {
-        if (bind_data.null_handling == ArgMinMaxNullHandling::HANDLE_ANY_NULL &&
-            !state.is_set) {
-          state.is_set = true;
-          state.value_is_valid = false;
-          state.arg_is_valid = !arg_null;
-          if (!arg_null) {
-            if (&state == last_state) {
-              assign_count--;
-            }
-            assign_sel[assign_count++] = UnsafeNumericCast<sel_t>(i);
-            last_state = &state;
-          }
-        }
-        continue;
-      }
-
-      const auto bval = bys[bidx];
-
-      if (!state.is_set || !state.value_is_valid ||
-          COMPARATOR::template Operation<BY_TYPE>(bval, state.value)) {
-        state.AssignBy(bval, aggregate_input_data);
-        state.value_is_valid = true;
-        state.arg_is_valid = !arg_null;
-        // micro-adaptivity: it is common we overwrite the same state repeatedly
-        // e.g. when running arg_max(val, ts) and ts is sorted in ascending
-        // order this check essentially says: "if we are overriding the same
-        // state as the last row, the last write was pointless" hence we skip
-        // the last write altogether
-        if (!arg_null) {
-          if (&state == last_state) {
-            assign_count--;
-          }
-          assign_sel[assign_count++] = UnsafeNumericCast<sel_t>(i);
-          last_state = &state;
-        }
-        state.is_set = true;
-      }
-    }
-    if (assign_count == 0) {
-      // no need to assign anything: nothing left to do
-      return;
-    }
-    Vector sort_key(LogicalType::BLOB);
-    auto modifiers = OrderModifiers(ORDER_TYPE, OrderByNullType::NULLS_LAST);
-    // slice with a selection vector and generate sort keys
-    SelectionVector sel(assign_sel, assign_count);
-    Vector sliced_input(arg, sel, assign_count);
-    CreateSortKeyHelpers::CreateExactSortKey(sliced_input, sliced_input.size(),
-                                             modifiers, sort_key);
-    auto sort_key_data = FlatVector::GetData<string_t>(sort_key);
-
-    // now assign sort keys
-    for (idx_t i = 0; i < assign_count; i++) {
-      const auto sidx = sdata.sel->get_index(sel.get_index(i));
-      auto& state = *states[sidx];
-      state.AssignArg(sort_key_data[i], aggregate_input_data);
-    }
-  }
-
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target,
-                      AggregateInputData& aggregate_input_data) {
-    if (!source.is_set) {
-      return;
-    }
-    if (!target.is_set ||
-        (source.value_is_valid &&
-         (!target.value_is_valid ||
-          COMPARATOR::Operation(source.value, target.value)))) {
-      target.value_is_valid = source.value_is_valid;
-      if (target.value_is_valid) {
-        target.AssignBy(source.value, aggregate_input_data);
-      }
-      target.arg_is_valid = source.arg_is_valid;
-      if (target.arg_is_valid) {
-        target.AssignArg(source.arg, aggregate_input_data);
-      }
-      target.is_set = true;
+      target = KeepIn(finalize_data.result, state.arg);
     }
   }
 
   template<typename STATE>
   static void Finalize(STATE& state, AggregateFinalizeData& finalize_data) {
-    if (!state.is_set || !state.arg_is_valid) {
+    if (!state.arg_is_valid) {
       finalize_data.ReturnNull();
     } else {
-      CreateSortKeyHelpers::DecodeSortKey(
-        state.arg, finalize_data.result, finalize_data.result_idx,
-        OrderModifiers(ORDER_TYPE, OrderByNullType::NULLS_LAST));
+      CreateSortKeyHelpers::DecodeSortKey(state.arg, finalize_data.result,
+                                          finalize_data.result_idx,
+                                          STATE::MODIFIERS);
     }
-  }
-
-  template<ArgMinMaxNullHandling NULL_HANDLING>
-  static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
-    auto& context = input.GetClientContext();
-    auto& function = input.GetBoundFunction();
-    auto& arguments = input.GetArguments();
-    ExpressionBinder::PushCollation(context, arguments[1],
-                                    arguments[1]->GetReturnType());
-    function.GetArguments()[0] = arguments[0]->GetReturnType();
-    function.GetArguments()[1] = arguments[1]->GetReturnType();
-    function.SetReturnType(arguments[0]->GetReturnType());
-
-    auto function_data = std::make_unique<ArgMinMaxFunctionData>(NULL_HANDLING);
-    return std::unique_ptr<FunctionData>(std::move(function_data));
   }
 };
 
-template<typename OP>
-bind_aggregate_function_t GetBindFunction(
-  const ArgMinMaxNullHandling null_handling) {
-  switch (null_handling) {
-    case ArgMinMaxNullHandling::HANDLE_ARG_NULL:
-      return OP::template Bind<ArgMinMaxNullHandling::HANDLE_ARG_NULL>;
-    case ArgMinMaxNullHandling::HANDLE_ANY_NULL:
-      return OP::template Bind<ArgMinMaxNullHandling::HANDLE_ANY_NULL>;
-    default:
-      return OP::template Bind<ArgMinMaxNullHandling::IGNORE_ANY_NULL>;
-  }
-}
-
-template<typename OP>
-AggregateFunction GetGenericArgMinMaxFunction(
-  const ArgMinMaxNullHandling null_handling) {
-  using STATE = ArgMinMaxSortKeyState<OP::ORDER>;
-  auto bind = GetBindFunction<OP>(null_handling);
-  auto function = AggregateFunction(
-    {}, LogicalType::ANY, AggregateFunction::StateSize<STATE>,
-    AggregateFunction::StateInitialize<STATE, OP>, OP::template Update<STATE>,
-    AggregateFunction::StateCombine<STATE, OP>,
-    AggregateFunction::StateVoidFinalize<STATE, OP>, nullptr, bind);
-  function.GetSignature()
-    .AddParameter("arg", LogicalType::ANY)
-    .AddParameter("val", LogicalType::ANY);
-  AggregateFunction::WireStructStateType<STATE>(function);
-  function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
-  return function;
-}
-
-template<typename OP, typename ARG_TYPE, typename BY_TYPE>
-AggregateFunction GetVectorArgMinMaxFunctionInternal(
-  const LogicalType& by_type, const LogicalType& type,
-  const ArgMinMaxNullHandling null_handling) {
-  using STATE = ArgMinMaxVectorState<OP::ORDER, BY_TYPE>;
-  auto bind = GetBindFunction<OP>(null_handling);
-  auto function = AggregateFunction(
-    {}, type, AggregateFunction::StateSize<STATE>,
-    AggregateFunction::StateInitialize<STATE, OP>, OP::template Update<STATE>,
-    AggregateFunction::StateCombine<STATE, OP>,
-    AggregateFunction::StateVoidFinalize<STATE, OP>, nullptr, bind);
-  function.GetSignature()
-    .AddParameter("arg", type)
-    .AddParameter("val", by_type);
-  AggregateFunction::WireStructStateType<STATE>(function);
-  function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
-  return function;
-}
-
-template<typename OP, typename ARG_TYPE>
-AggregateFunction GetVectorArgMinMaxFunctionBy(
-  const LogicalType& by_type, const LogicalType& type,
-  const ArgMinMaxNullHandling null_handling) {
-  switch (by_type.InternalType()) {
-    case PhysicalType::INT32:
-      return GetVectorArgMinMaxFunctionInternal<OP, ARG_TYPE, int32_t>(
-        by_type, type, null_handling);
-    case PhysicalType::INT64:
-      return GetVectorArgMinMaxFunctionInternal<OP, ARG_TYPE, int64_t>(
-        by_type, type, null_handling);
-    case PhysicalType::INT128:
-      return GetVectorArgMinMaxFunctionInternal<OP, ARG_TYPE, hugeint_t>(
-        by_type, type, null_handling);
-    case PhysicalType::DOUBLE:
-      return GetVectorArgMinMaxFunctionInternal<OP, ARG_TYPE, double>(
-        by_type, type, null_handling);
-    case PhysicalType::VARCHAR:
-      return GetVectorArgMinMaxFunctionInternal<OP, ARG_TYPE, string_t>(
-        by_type, type, null_handling);
-    default:
-      throw InternalException("Unimplemented arg_min/arg_max aggregate");
-  }
-}
-
-const std::vector<LogicalType> ArgMaxByTypes() {
-  std::vector<LogicalType> types = {
+const std::vector<LogicalType>& ArgMinMaxByLogicalTypes() {
+  static const std::vector<LogicalType> types = {
     LogicalType::INTEGER,   LogicalType::BIGINT,       LogicalType::HUGEINT,
     LogicalType::DOUBLE,    LogicalType::VARCHAR,      LogicalType::DATE,
     LogicalType::TIMESTAMP, LogicalType::TIMESTAMP_TZ, LogicalType::BLOB};
   return types;
 }
 
-template<typename OP, typename ARG_TYPE>
-void AddVectorArgMinMaxFunctionBy(AggregateFunctionSet& fun,
-                                  const LogicalType& type,
-                                  const ArgMinMaxNullHandling null_handling) {
-  auto by_types = ArgMaxByTypes();
-  for (const auto& by_type : by_types) {
-    fun.AddFunction(
-      GetVectorArgMinMaxFunctionBy<OP, ARG_TYPE>(by_type, type, null_handling));
+using ArgMinMaxByTypes =
+  PhysicalTypeAxis<int32_t, int64_t, hugeint_t, double, string_t>;
+using ArgMinMaxArgTypes = PhysicalTypeAxis<int32_t, int64_t, double, string_t>;
+
+template<bool MIN, ArgMinMaxNullHandling NULL_HANDLING>
+struct ArgMinMaxOverloads {
+  using COMPARATOR = std::conditional_t<MIN, LessThan, GreaterThan>;
+  static constexpr auto ORDER =
+    MIN ? OrderType::ASCENDING : OrderType::DESCENDING;
+
+  static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
+    auto& function = input.GetBoundFunction();
+    auto& arguments = input.GetArguments();
+    ExpressionBinder::PushCollation(input.GetClientContext(), arguments[1],
+                                    arguments[1]->GetReturnType());
+    function.GetArguments()[0] = arguments[0]->GetReturnType();
+    function.GetArguments()[1] = arguments[1]->GetReturnType();
+    function.SetReturnType(arguments[0]->GetReturnType());
+    return std::make_unique<ArgMinMaxFunctionData>(NULL_HANDLING);
   }
-}
 
-template<typename OP, typename ARG_TYPE, typename BY_TYPE>
-AggregateFunction GetArgMinMaxFunctionInternal(
-  const LogicalType& by_type, const LogicalType& type,
-  const ArgMinMaxNullHandling null_handling) {
-  using STATE = ArgMinMaxState<ARG_TYPE, BY_TYPE>;
-  auto function =
-    AggregateFunction::BinaryAggregate<STATE, ARG_TYPE, BY_TYPE, ARG_TYPE, OP>(
-      type, by_type, type);
-  function.GetSignature().GetParameter(0).SetName("arg");
-  function.GetSignature().GetParameter(1).SetName("val");
-  function.SetBindCallback(GetBindFunction<OP>(null_handling));
-  function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
-  return function;
-}
-
-template<typename OP, typename ARG_TYPE>
-AggregateFunction GetArgMinMaxFunctionBy(
-  const LogicalType& by_type, const LogicalType& type,
-  const ArgMinMaxNullHandling null_handling) {
-  switch (by_type.InternalType()) {
-    case PhysicalType::INT32:
-      return GetArgMinMaxFunctionInternal<OP, ARG_TYPE, int32_t>(by_type, type,
-                                                                 null_handling);
-    case PhysicalType::INT64:
-      return GetArgMinMaxFunctionInternal<OP, ARG_TYPE, int64_t>(by_type, type,
-                                                                 null_handling);
-    case PhysicalType::INT128:
-      return GetArgMinMaxFunctionInternal<OP, ARG_TYPE, hugeint_t>(
-        by_type, type, null_handling);
-    case PhysicalType::DOUBLE:
-      return GetArgMinMaxFunctionInternal<OP, ARG_TYPE, double>(by_type, type,
-                                                                null_handling);
-    case PhysicalType::VARCHAR:
-      return GetArgMinMaxFunctionInternal<OP, ARG_TYPE, string_t>(
-        by_type, type, null_handling);
-    default:
-      throw InternalException("Unimplemented arg_min/arg_max by aggregate");
+  static std::unique_ptr<FunctionData> BindDecimal(
+    BindAggregateFunctionInput& input) {
+    auto& function = input.GetBoundFunction();
+    const auto type = input.GetArguments()[0]->GetReturnType();
+    const auto by_type = function.GetArguments()[1];
+    auto name = function.GetName();
+    function.ReplaceImplementation(irs::Resolve<DecimalTypes>(
+      type.InternalType(),
+      [&]<typename T> { return Typed<T>(type, by_type); }));
+    function.SetName(std::move(name));
+    return Bind(input);
   }
-}
 
-template<typename OP, typename ARG_TYPE>
-void AddArgMinMaxFunctionBy(AggregateFunctionSet& fun, const LogicalType& type,
-                            ArgMinMaxNullHandling null_handling) {
-  auto by_types = ArgMaxByTypes();
-  for (const auto& by_type : by_types) {
-    fun.AddFunction(
-      GetArgMinMaxFunctionBy<OP, ARG_TYPE>(by_type, type, null_handling));
+  template<typename STATE, typename OP>
+  static AggregateFunction Make(const LogicalType& type,
+                                const LogicalType& by_type,
+                                aggregate_finalize_t finalize) {
+    AggregateFunction function(
+      {}, type, AggregateFunction::StateSize<STATE>,
+      AggregateFunction::StateInitialize<STATE, OP>, OP::template Update<STATE>,
+      AggregateFunction::StateCombine<STATE, OP>, finalize, nullptr, Bind);
+    function.GetSignature()
+      .AddParameter("arg", type)
+      .AddParameter("val", by_type);
+    AggregateFunction::WireStructStateType<STATE>(function);
+    function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
+    return function;
   }
-}
 
-template<typename OP>
-AggregateFunction GetDecimalArgMinMaxFunction(
-  const LogicalType& by_type, const LogicalType& type,
-  ArgMinMaxNullHandling null_handling) {
-  D_ASSERT(type.id() == LogicalTypeId::DECIMAL);
-  switch (type.InternalType()) {
-    case PhysicalType::INT16:
-      return GetArgMinMaxFunctionBy<OP, int16_t>(by_type, type, null_handling);
-    case PhysicalType::INT32:
-      return GetArgMinMaxFunctionBy<OP, int32_t>(by_type, type, null_handling);
-    case PhysicalType::INT64:
-      return GetArgMinMaxFunctionBy<OP, int64_t>(by_type, type, null_handling);
-    default:
-      return GetArgMinMaxFunctionBy<OP, hugeint_t>(by_type, type,
-                                                   null_handling);
+  template<typename A>
+  static AggregateFunction Typed(const LogicalType& type,
+                                 const LogicalType& by_type) {
+    return irs::Resolve<ArgMinMaxByTypes>(
+      by_type.InternalType(), [&]<typename B> {
+        using STATE = ArgMinMaxState<A, B>;
+        using OP = ArgMinMaxBase<COMPARATOR>;
+        auto function = Make<STATE, OP>(
+          type, by_type, AggregateFunction::StateFinalize<STATE, A, OP>);
+        AggregateFunction::WireFrameKernels<
+          AggregateBinaryFrameReader<STATE, A, B, OP>, STATE, A, OP>(function);
+        return function;
+      });
   }
-}
 
-template<typename OP, ArgMinMaxNullHandling NULL_HANDLING>
-std::unique_ptr<FunctionData> BindDecimalArgMinMax(
-  BindAggregateFunctionInput& input) {
-  auto& function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-  auto decimal_type = arguments[0]->GetReturnType();
-  auto by_type = arguments[1]->GetReturnType();
+  template<typename STATE, typename OP>
+  static AggregateFunction SortKeyed(const LogicalType& by_type) {
+    return Make<STATE, OP>(LogicalType::ANY, by_type,
+                           AggregateFunction::StateVoidFinalize<STATE, OP>);
+  }
 
-  // To avoid a combinatorial explosion, cast the ordering argument to one from
-  // the list
-  auto by_types = ArgMaxByTypes();
-  idx_t best_target = DConstants::INVALID_INDEX;
-  int64_t lowest_cost = std::numeric_limits<int64_t>::max();
-  for (idx_t i = 0; i < by_types.size(); ++i) {
-    // Before falling back to casting, check for a physical type match for the
-    // by_type
-    if (by_types[i].InternalType() == by_type.InternalType()) {
-      lowest_cost = 0;
-      best_target = DConstants::INVALID_INDEX;
-      break;
+  static void Add(AggregateFunctionSet& set) {
+    for (const LogicalType type :
+         {LogicalType::INTEGER, LogicalType::BIGINT, LogicalType::DOUBLE,
+          LogicalType::VARCHAR, LogicalType::DATE, LogicalType::TIMESTAMP,
+          LogicalType::TIMESTAMP_TZ, LogicalType::BLOB}) {
+      irs::Resolve<ArgMinMaxArgTypes>(type.InternalType(), [&]<typename T> {
+        for (const auto& by_type : ArgMinMaxByLogicalTypes()) {
+          set.AddFunction(Typed<T>(type, by_type));
+        }
+      });
     }
-
-    const auto cast_cost =
-      CastFunctionSet::Get().ImplicitCastCost(by_type, by_types[i]);
-    if (cast_cost >= 0 && cast_cost < lowest_cost) {
-      lowest_cost = cast_cost;
-      best_target = i;
+    for (const auto& by_type : ArgMinMaxByLogicalTypes()) {
+      AggregateFunction function({}, LogicalTypeId::DECIMAL, nullptr, nullptr,
+                                 nullptr, nullptr, nullptr, nullptr,
+                                 BindDecimal);
+      function.GetSignature()
+        .AddParameter("arg", LogicalTypeId::DECIMAL)
+        .AddParameter("val", by_type);
+      set.AddFunction(function);
     }
+    for (const auto& by_type : ArgMinMaxByLogicalTypes()) {
+      irs::Resolve<ArgMinMaxByTypes>(by_type.InternalType(), [&]<typename B> {
+        set.AddFunction(
+          SortKeyed<ArgMinMaxVectorState<ORDER, B>, ArgMinMaxBase<COMPARATOR>>(
+            by_type));
+      });
+    }
+    // we always use LessThan when using sort keys because the ORDER takes care
+    // of selecting the lowest or highest
+    set.AddFunction(
+      SortKeyed<ArgMinMaxSortKeyState<ORDER>, ArgMinMaxBase<LessThan>>(
+        LogicalType::ANY));
   }
-
-  if (best_target != DConstants::INVALID_INDEX) {
-    by_type = by_types[best_target];
-  }
-
-  auto name = function.GetName();
-  function.ReplaceImplementation(
-    GetDecimalArgMinMaxFunction<OP>(by_type, decimal_type, NULL_HANDLING));
-  function.SetName(std::move(name));
-  function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
-  function.SetReturnType(decimal_type);
-
-  auto function_data = std::make_unique<ArgMinMaxFunctionData>(NULL_HANDLING);
-  return std::unique_ptr<FunctionData>(std::move(function_data));
-}
-
-template<typename OP>
-void AddDecimalArgMinMaxFunctionBy(AggregateFunctionSet& fun,
-                                   const LogicalType& by_type,
-                                   const ArgMinMaxNullHandling null_handling) {
-  bind_aggregate_function_t bind =
-    BindDecimalArgMinMax<OP, ArgMinMaxNullHandling::IGNORE_ANY_NULL>;
-  switch (null_handling) {
-    case ArgMinMaxNullHandling::IGNORE_ANY_NULL:
-      bind = BindDecimalArgMinMax<OP, ArgMinMaxNullHandling::IGNORE_ANY_NULL>;
-      break;
-    case ArgMinMaxNullHandling::HANDLE_ARG_NULL:
-      bind = BindDecimalArgMinMax<OP, ArgMinMaxNullHandling::HANDLE_ARG_NULL>;
-      break;
-    case ArgMinMaxNullHandling::HANDLE_ANY_NULL:
-      bind = BindDecimalArgMinMax<OP, ArgMinMaxNullHandling::HANDLE_ANY_NULL>;
-      break;
-  }
-  AggregateFunction function({}, LogicalTypeId::DECIMAL, nullptr, nullptr,
-                             nullptr, nullptr, nullptr, nullptr, bind);
-  function.GetSignature()
-    .AddParameter("arg", LogicalTypeId::DECIMAL)
-    .AddParameter("val", by_type);
-  fun.AddFunction(function);
-}
-
-template<typename OP>
-void AddGenericArgMinMaxFunction(AggregateFunctionSet& fun,
-                                 const ArgMinMaxNullHandling null_handling) {
-  fun.AddFunction(GetGenericArgMinMaxFunction<OP>(null_handling));
-}
-
-template<typename COMPARATOR, OrderType ORDER_TYPE>
-void AddArgMinMaxFunctions(AggregateFunctionSet& fun,
-                           const ArgMinMaxNullHandling null_handling) {
-  using GENERIC_VECTOR_OP =
-    VectorArgMinMaxBase<LessThan, ORDER_TYPE,
-                        GenericArgMinMaxState<ORDER_TYPE>>;
-  using OP = ArgMinMaxBase<COMPARATOR>;
-  using VECTOR_OP = VectorArgMinMaxBase<COMPARATOR, ORDER_TYPE>;
-  AddArgMinMaxFunctionBy<OP, int32_t>(fun, LogicalType::INTEGER, null_handling);
-  AddArgMinMaxFunctionBy<OP, int64_t>(fun, LogicalType::BIGINT, null_handling);
-  AddArgMinMaxFunctionBy<OP, double>(fun, LogicalType::DOUBLE, null_handling);
-  AddArgMinMaxFunctionBy<OP, string_t>(fun, LogicalType::VARCHAR,
-                                       null_handling);
-  AddArgMinMaxFunctionBy<OP, date_t>(fun, LogicalType::DATE, null_handling);
-  AddArgMinMaxFunctionBy<OP, timestamp_t>(fun, LogicalType::TIMESTAMP,
-                                          null_handling);
-  AddArgMinMaxFunctionBy<OP, timestamp_t>(fun, LogicalType::TIMESTAMP_TZ,
-                                          null_handling);
-  AddArgMinMaxFunctionBy<OP, string_t>(fun, LogicalType::BLOB, null_handling);
-
-  auto by_types = ArgMaxByTypes();
-  for (const auto& by_type : by_types) {
-    AddDecimalArgMinMaxFunctionBy<OP>(fun, by_type, null_handling);
-  }
-
-  AddVectorArgMinMaxFunctionBy<VECTOR_OP, string_t>(fun, LogicalType::ANY,
-                                                    null_handling);
-
-  // we always use LessThan when using sort keys because the ORDER_TYPE takes
-  // care of selecting the lowest or highest
-  AddGenericArgMinMaxFunction<GENERIC_VECTOR_OP>(fun, null_handling);
-}
+};
 
 //------------------------------------------------------------------------------
 // ArgMinMax(N) Function
@@ -764,9 +443,9 @@ struct ArgMinMaxNRows {
 
   ArenaAllocator& allocator;
   bool skips_nulls;
-  typename STATE::VAL_TYPE::EXTRA_STATE val_extra_state =
+  STATE::VAL_TYPE::EXTRA_STATE val_extra_state =
     STATE::VAL_TYPE::CreateExtraState();
-  typename STATE::ARG_TYPE::EXTRA_STATE arg_extra_state =
+  STATE::ARG_TYPE::EXTRA_STATE arg_extra_state =
     STATE::ARG_TYPE::CreateExtraState();
   UnifiedVectorFormat vals;
   UnifiedVectorFormat args;
@@ -776,180 +455,67 @@ struct ArgMinMaxNRows {
 //------------------------------------------------------------------------------
 // Bind
 //------------------------------------------------------------------------------
-template<typename VAL_TYPE, typename ARG_TYPE, typename COMPARATOR>
-void SpecializeArgMinMaxNFunction(BoundAggregateFunction& function) {
-  using STATE = ArgMinMaxNState<VAL_TYPE, ARG_TYPE, COMPARATOR>;
-  MinMaxNOperation::SetCallbacks<STATE, ArgMinMaxNRows<STATE>>(function);
-}
+struct ArgMinMaxNoNulls {
+  template<typename T>
+  using Fixed = PlainValue<T>;
+  using StringValue = PlainValue<string_t>;
+  using StringKey = PlainValue<string_t>;
+  using WidenedKey = MinMaxWidenedValue;
+};
 
-template<typename VAL_TYPE, typename COMPARATOR>
+template<bool NULLS_LAST>
+struct ArgMinMaxNulls {
+  template<typename T>
+  using Fixed = MinMaxFixedValueOrNull<T, NULLS_LAST>;
+  using StringValue = SortKeyValue;
+  using StringKey = MinMaxSortKey;
+  using WidenedKey = MinMaxWidenedValueOrNull<NULLS_LAST>;
+};
+
+template<typename NULLS, typename VAL_TYPE, typename COMPARATOR>
 void SpecializeArgMinMaxNFunction(PhysicalType arg_type,
                                   BoundAggregateFunction& function) {
-  switch (arg_type) {
-    case PhysicalType::VARCHAR:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxStringValue, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::INT32:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValue<int32_t>,
-                                   COMPARATOR>(function);
-      break;
-    case PhysicalType::INT64:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValue<int64_t>,
-                                   COMPARATOR>(function);
-      break;
-    case PhysicalType::FLOAT:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValue<float>,
-                                   COMPARATOR>(function);
-      break;
-    case PhysicalType::DOUBLE:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValue<double>,
-                                   COMPARATOR>(function);
-      break;
-    case PhysicalType::INT128:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValue<hugeint_t>,
-                                   COMPARATOR>(function);
-      break;
-    case PhysicalType::UINT128:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValue<uhugeint_t>,
-                                   COMPARATOR>(function);
-      break;
-    case PhysicalType::INTERVAL:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValue<interval_t>,
-                                   COMPARATOR>(function);
-      break;
-    default:
-      if (MinMaxWidenedValue::CanWiden(arg_type)) {
-        SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxWidenedValue, COMPARATOR>(
-          function);
+  const auto specialize = [&]<typename ARG_TYPE> {
+    using STATE = ArgMinMaxNState<VAL_TYPE, ARG_TYPE, COMPARATOR>;
+    MinMaxNOperation::SetCallbacks<STATE, ArgMinMaxNRows<STATE>>(function);
+  };
+  irs::ResolveOr<PhysicalTypeAxis<int32_t, int64_t, float, double, hugeint_t,
+                                  uhugeint_t, interval_t, string_t>>(
+    arg_type,
+    [&]<typename T> {
+      if constexpr (std::is_same_v<T, string_t>) {
+        specialize.template operator()<typename NULLS::StringKey>();
       } else {
-        SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxSortKey, COMPARATOR>(
-          function);
+        specialize.template operator()<typename NULLS::template Fixed<T>>();
       }
-      break;
-  }
+    },
+    [&] {
+      if (MinMaxWidenedValue::Types::Contains(arg_type)) {
+        specialize.template operator()<typename NULLS::WidenedKey>();
+      } else {
+        specialize.template operator()<MinMaxSortKey>();
+      }
+    });
 }
 
-template<typename COMPARATOR>
+template<typename NULLS, typename COMPARATOR>
 void SpecializeArgMinMaxNFunction(PhysicalType val_type, PhysicalType arg_type,
                                   BoundAggregateFunction& function) {
-  switch (val_type) {
-    case PhysicalType::VARCHAR:
-      SpecializeArgMinMaxNFunction<MinMaxStringValue, COMPARATOR>(arg_type,
-                                                                  function);
-      break;
-    case PhysicalType::INT32:
-      SpecializeArgMinMaxNFunction<MinMaxFixedValue<int32_t>, COMPARATOR>(
-        arg_type, function);
-      break;
-    case PhysicalType::INT64:
-      SpecializeArgMinMaxNFunction<MinMaxFixedValue<int64_t>, COMPARATOR>(
-        arg_type, function);
-      break;
-    case PhysicalType::FLOAT:
-      SpecializeArgMinMaxNFunction<MinMaxFixedValue<float>, COMPARATOR>(
-        arg_type, function);
-      break;
-    case PhysicalType::DOUBLE:
-      SpecializeArgMinMaxNFunction<MinMaxFixedValue<double>, COMPARATOR>(
-        arg_type, function);
-      break;
-    default:
-      SpecializeArgMinMaxNFunction<MinMaxFallbackValue, COMPARATOR>(arg_type,
-                                                                    function);
-      break;
-  }
-}
-
-template<typename VAL_TYPE, bool NULLS_LAST, typename COMPARATOR>
-void SpecializeArgMinMaxNullNFunction(PhysicalType arg_type,
-                                      BoundAggregateFunction& function) {
-  switch (arg_type) {
-    case PhysicalType::VARCHAR:
-      SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxSortKey, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::INT32:
-      SpecializeArgMinMaxNFunction<
-        VAL_TYPE, MinMaxFixedValueOrNull<int32_t, NULLS_LAST>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::INT64:
-      SpecializeArgMinMaxNFunction<
-        VAL_TYPE, MinMaxFixedValueOrNull<int64_t, NULLS_LAST>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::FLOAT:
-      SpecializeArgMinMaxNFunction<
-        VAL_TYPE, MinMaxFixedValueOrNull<float, NULLS_LAST>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::DOUBLE:
-      SpecializeArgMinMaxNFunction<
-        VAL_TYPE, MinMaxFixedValueOrNull<double, NULLS_LAST>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::INT128:
-      SpecializeArgMinMaxNFunction<
-        VAL_TYPE, MinMaxFixedValueOrNull<hugeint_t, NULLS_LAST>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::UINT128:
-      SpecializeArgMinMaxNFunction<
-        VAL_TYPE, MinMaxFixedValueOrNull<uhugeint_t, NULLS_LAST>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::INTERVAL:
-      SpecializeArgMinMaxNFunction<
-        VAL_TYPE, MinMaxFixedValueOrNull<interval_t, NULLS_LAST>, COMPARATOR>(
-        function);
-      break;
-    default:
-      if (MinMaxWidenedValue::CanWiden(arg_type)) {
-        SpecializeArgMinMaxNFunction<
-          VAL_TYPE, MinMaxWidenedValueOrNull<NULLS_LAST>, COMPARATOR>(function);
+  irs::ResolveOr<PhysicalTypeAxis<int32_t, int64_t, float, double, string_t>>(
+    val_type,
+    [&]<typename T> {
+      if constexpr (std::is_same_v<T, string_t>) {
+        SpecializeArgMinMaxNFunction<NULLS, typename NULLS::StringValue,
+                                     COMPARATOR>(arg_type, function);
       } else {
-        SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxSortKey, COMPARATOR>(
-          function);
+        SpecializeArgMinMaxNFunction<NULLS, typename NULLS::template Fixed<T>,
+                                     COMPARATOR>(arg_type, function);
       }
-      break;
-  }
-}
-
-template<bool NULLS_LAST, typename COMPARATOR>
-void SpecializeArgMinMaxNullNFunction(PhysicalType val_type,
-                                      PhysicalType arg_type,
-                                      BoundAggregateFunction& function) {
-  switch (val_type) {
-    case PhysicalType::VARCHAR:
-      SpecializeArgMinMaxNullNFunction<MinMaxFallbackValue, NULLS_LAST,
-                                       COMPARATOR>(arg_type, function);
-      break;
-    case PhysicalType::INT32:
-      SpecializeArgMinMaxNullNFunction<
-        MinMaxFixedValueOrNull<int32_t, NULLS_LAST>, NULLS_LAST, COMPARATOR>(
-        arg_type, function);
-      break;
-    case PhysicalType::INT64:
-      SpecializeArgMinMaxNullNFunction<
-        MinMaxFixedValueOrNull<int64_t, NULLS_LAST>, NULLS_LAST, COMPARATOR>(
-        arg_type, function);
-      break;
-    case PhysicalType::FLOAT:
-      SpecializeArgMinMaxNullNFunction<
-        MinMaxFixedValueOrNull<float, NULLS_LAST>, NULLS_LAST, COMPARATOR>(
-        arg_type, function);
-      break;
-    case PhysicalType::DOUBLE:
-      SpecializeArgMinMaxNullNFunction<
-        MinMaxFixedValueOrNull<double, NULLS_LAST>, NULLS_LAST, COMPARATOR>(
-        arg_type, function);
-      break;
-    default:
-      SpecializeArgMinMaxNullNFunction<MinMaxFallbackValue, NULLS_LAST,
-                                       COMPARATOR>(arg_type, function);
-      break;
-  }
+    },
+    [&] {
+      SpecializeArgMinMaxNFunction<NULLS, SortKeyValue, COMPARATOR>(arg_type,
+                                                                    function);
+    });
 }
 
 template<ArgMinMaxNullHandling NULL_HANDLING, bool NULLS_LAST,
@@ -959,11 +525,7 @@ std::unique_ptr<FunctionData> ArgMinMaxNBind(
   auto& context = input.GetClientContext();
   auto& function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
-  for (auto& arg : arguments) {
-    if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
-    }
-  }
+  input.RequireKnownTypes();
   ExpressionBinder::PushCollation(context, arguments[1],
                                   arguments[1]->GetReturnType());
 
@@ -974,83 +536,63 @@ std::unique_ptr<FunctionData> ArgMinMaxNBind(
   // Specialize the function based on the input types
   auto function_data =
     std::make_unique<ArgMinMaxFunctionData>(NULL_HANDLING, NULLS_LAST);
-  if (NULL_HANDLING != ArgMinMaxNullHandling::IGNORE_ANY_NULL) {
-    SpecializeArgMinMaxNullNFunction<NULLS_LAST, COMPARATOR>(val_type, arg_type,
-                                                             function);
-  } else {
-    SpecializeArgMinMaxNFunction<COMPARATOR>(val_type, arg_type, function);
-  }
+  using NULLS =
+    std::conditional_t<NULL_HANDLING == ArgMinMaxNullHandling::IGNORE_ANY_NULL,
+                       ArgMinMaxNoNulls, ArgMinMaxNulls<NULLS_LAST>>;
+  SpecializeArgMinMaxNFunction<NULLS, COMPARATOR>(val_type, arg_type, function);
 
   return std::unique_ptr<FunctionData>(std::move(function_data));
 }
 
-template<ArgMinMaxNullHandling NULL_HANDLING, bool NULLS_LAST,
-         typename COMPARATOR>
-void AddArgMinMaxNFunction(AggregateFunctionSet& set) {
-  AggregateFunction function(
-    {}, LogicalType::LIST(LogicalType::ANY), nullptr, nullptr, nullptr, nullptr,
-    nullptr, nullptr, ArgMinMaxNBind<NULL_HANDLING, NULLS_LAST, COMPARATOR>);
-  function.GetSignature()
-    .AddParameter("arg", LogicalTypeId::ANY)
-    .AddParameter("val", LogicalTypeId::ANY)
-    .AddParameter("n", LogicalType::BIGINT);
-
-  set.AddFunction(function);
+template<bool MIN, ArgMinMaxNullHandling NULL_HANDLING>
+AggregateFunctionSet ArgMinMaxFunctions() {
+  AggregateFunctionSet set;
+  using OVERLOADS = ArgMinMaxOverloads<MIN, NULL_HANDLING>;
+  OVERLOADS::Add(set);
+  if constexpr (NULL_HANDLING != ArgMinMaxNullHandling::HANDLE_ARG_NULL) {
+    AggregateFunction function(
+      {}, LogicalType::LIST(LogicalType::ANY), nullptr, nullptr, nullptr,
+      nullptr, nullptr, nullptr,
+      ArgMinMaxNBind<NULL_HANDLING, MIN, typename OVERLOADS::COMPARATOR>);
+    function.GetSignature()
+      .AddParameter("arg", LogicalTypeId::ANY)
+      .AddParameter("val", LogicalTypeId::ANY)
+      .AddParameter("n", LogicalType::BIGINT);
+    set.AddFunction(function);
+  }
+  return set;
 }
 
 }  // namespace
 
-//------------------------------------------------------------------------------
-// Function Registration
-//------------------------------------------------------------------------------
-
 AggregateFunctionSet ArgMinFun::GetFunctions() {
-  AggregateFunctionSet fun;
-  AddArgMinMaxFunctions<LessThan, OrderType::ASCENDING>(
-    fun, ArgMinMaxNullHandling::IGNORE_ANY_NULL);
-  AddArgMinMaxNFunction<ArgMinMaxNullHandling::IGNORE_ANY_NULL, true, LessThan>(
-    fun);
-  return fun;
+  return ArgMinMaxFunctions<true, ArgMinMaxNullHandling::IGNORE_ANY_NULL>();
 }
 
 AggregateFunctionSet ArgMaxFun::GetFunctions() {
-  AggregateFunctionSet fun;
-  AddArgMinMaxFunctions<GreaterThan, OrderType::DESCENDING>(
-    fun, ArgMinMaxNullHandling::IGNORE_ANY_NULL);
-  AddArgMinMaxNFunction<ArgMinMaxNullHandling::IGNORE_ANY_NULL, false,
-                        GreaterThan>(fun);
-  return fun;
+  return ArgMinMaxFunctions<false, ArgMinMaxNullHandling::IGNORE_ANY_NULL>();
 }
 
 AggregateFunctionSet ArgMinNullFun::GetFunctions() {
-  AggregateFunctionSet fun;
-  AddArgMinMaxFunctions<LessThan, OrderType::ASCENDING>(
-    fun, ArgMinMaxNullHandling::HANDLE_ARG_NULL);
-  return fun;
+  return ArgMinMaxFunctions<true, ArgMinMaxNullHandling::HANDLE_ARG_NULL>();
 }
 
 AggregateFunctionSet ArgMaxNullFun::GetFunctions() {
-  AggregateFunctionSet fun;
-  AddArgMinMaxFunctions<GreaterThan, OrderType::DESCENDING>(
-    fun, ArgMinMaxNullHandling::HANDLE_ARG_NULL);
-  return fun;
+  return ArgMinMaxFunctions<false, ArgMinMaxNullHandling::HANDLE_ARG_NULL>();
 }
 
 AggregateFunctionSet ArgMinNullsLastFun::GetFunctions() {
-  AggregateFunctionSet fun;
-  AddArgMinMaxFunctions<LessThan, OrderType::ASCENDING>(
-    fun, ArgMinMaxNullHandling::HANDLE_ANY_NULL);
-  AddArgMinMaxNFunction<ArgMinMaxNullHandling::HANDLE_ANY_NULL, true, LessThan>(
-    fun);
+  auto fun = ArgMinMaxFunctions<true, ArgMinMaxNullHandling::HANDLE_ANY_NULL>();
+  fun.ApplyToFunctions(
+    [](AggregateFunction& function) { function.SetKeepsNullRows(true); });
   return fun;
 }
 
 AggregateFunctionSet ArgMaxNullsLastFun::GetFunctions() {
-  AggregateFunctionSet fun;
-  AddArgMinMaxFunctions<GreaterThan, OrderType::DESCENDING>(
-    fun, ArgMinMaxNullHandling::HANDLE_ANY_NULL);
-  AddArgMinMaxNFunction<ArgMinMaxNullHandling::HANDLE_ANY_NULL, false,
-                        GreaterThan>(fun);
+  auto fun =
+    ArgMinMaxFunctions<false, ArgMinMaxNullHandling::HANDLE_ANY_NULL>();
+  fun.ApplyToFunctions(
+    [](AggregateFunction& function) { function.SetKeepsNullRows(true); });
   return fun;
 }
 

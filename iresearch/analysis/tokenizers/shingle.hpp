@@ -29,6 +29,7 @@
 #include "iresearch/analysis/dict/string_table.hpp"
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -97,8 +98,8 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
   template<TokenLayout Layout, bool OutputUnigrams, bool HasFrequent>
   bool DoFill(duckdb::string_t value, TokenSink& sink);
 
-  bool FillTokens(std::span<const duckdb::string_t> tokens, TokenSink& sink,
-                  FillCtx ctx) final;
+  void FillTokens(std::span<const duckdb::string_t> tokens,
+                  TokenSink& sink) final;
 
  private:
   template<TokenLayout Layout, bool OutputUnigrams, bool HasFrequent,

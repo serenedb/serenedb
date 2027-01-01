@@ -3,7 +3,18 @@
     "class": "QueryNode",
     "class_type": "type",
     "includes": [
-      "server/parser/query_node/list.hpp"
+      "server/parser/query_node/copy.hpp",
+      "server/parser/query_node/delete.hpp",
+      "server/parser/query_node/insert.hpp",
+      "server/parser/query_node/merge.hpp",
+      "server/parser/query_node/recursive_cte.hpp",
+      "server/parser/query_node/select.hpp",
+      "server/parser/query_node/set_operation.hpp",
+      "server/parser/query_node/update.hpp"
+    ],
+    "functions": [
+      "Equals",
+      "Copy"
     ],
     "members": [
       {
@@ -31,7 +42,8 @@
       {
         "id": 200,
         "name": "select_list",
-        "type": "std::vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
       },
       {
         "id": 201,
@@ -79,6 +91,22 @@
         "type": "ParsedExpression*",
         "nullable": true
       }
+    ],
+    "children": [
+      "select_list",
+      "group_expressions",
+      "where_clause",
+      "having",
+      "qualify",
+      "from_table"
+    ],
+    "scoped_children": [
+      "from_table",
+      "select_list",
+      "where_clause",
+      "group_expressions",
+      "having",
+      "qualify"
     ],
     "verify": "FinishDeserialize"
   },
@@ -168,13 +196,20 @@
       {
         "id": 202,
         "name": "returning_list",
-        "type": "std::vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
       },
       {
         "id": 203,
         "name": "set_info",
         "type": "UpdateSetInfo*"
       }
+    ],
+    "children": [
+      "table",
+      "from_table",
+      "set_info",
+      "returning_list"
     ]
   },
   {
@@ -204,8 +239,15 @@
       {
         "id": 203,
         "name": "returning_list",
-        "type": "std::vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
       }
+    ],
+    "children": [
+      "table",
+      "using_clauses",
+      "condition",
+      "returning_list"
     ]
   },
   {
@@ -239,18 +281,27 @@
         "id": 203,
         "name": "reference",
         "type": "Reference",
-        "default": "Reference()"
+        "default": "Reference()",
+        "equals_skip": true
       },
       {
         "id": 204,
         "name": "seen",
         "type": "SeenRelation",
-        "default": "SeenRelation()"
+        "default": "SeenRelation()",
+        "equals_skip": true
+      },
+      {
+        "name": "node",
+        "type": "uint32_t",
+        "serialize_skip": true,
+        "equals_skip": true
       },
       {
         "id": 205,
         "name": "returning_list",
-        "type": "std::vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
       },
       {
         "id": 206,
@@ -273,7 +324,18 @@
         "name": "column_order",
         "type": "InsertColumnOrder",
         "default": "InsertColumnOrder::INSERT_BY_POSITION"
+      },
+      {
+        "id": 210,
+        "name": "overriding",
+        "type": "InsertOverriding",
+        "default": "InsertOverriding::NONE"
       }
+    ],
+    "scoped_children": [
+      "select_statement",
+      "on_conflict_info",
+      "returning_list"
     ],
     "text": [
       "select_statement",
@@ -298,6 +360,7 @@
       "alias",
       "default_values",
       "column_order",
+      "overriding",
       {
         "name": "qualified_name",
         "type": "QualifiedName",
@@ -348,8 +411,26 @@
       {
         "id": 205,
         "name": "returning_list",
-        "type": "std::vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
       }
+    ]
+  },
+  {
+    "class": "CopyQueryNode",
+    "base": "QueryNode",
+    "enum": "COPY_QUERY_NODE",
+    "custom_implementation": true,
+    "write_only": true,
+    "members": [
+      {
+        "name": "info",
+        "type": "CopyInfo*",
+        "serialize_skip": true
+      }
+    ],
+    "constructor": [
+      "info"
     ]
   }
 ]

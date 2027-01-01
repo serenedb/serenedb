@@ -19,26 +19,17 @@
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/formats/column/output.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/types/cast/statistics.hpp"
 #include "iresearch/types/statistics/base.hpp"
-#include "iresearch/types/statistics/numeric.hpp"
-#include "iresearch/types/statistics/string.hpp"
-#include "iresearch/types/statistics/struct.hpp"
-#include "iresearch/types/statistics/variant.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/arg_properties.hpp"
-#include "server/function/scalar/generic/functions.hpp"
 #include "server/function/scalar/string/functions.hpp"
-#include "server/function/scalar/struct/utils.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/function/scalar_function.hpp"
-#include "server/optimizer/statistics_propagator.hpp"
-#include "server/planner/expression/barrier.hpp"
-#include "server/planner/expression/between.hpp"
-#include "server/planner/expression/case.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
@@ -46,28 +37,19 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/lambda.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/compile_zonemap.hpp"
 #include "server/planner/filter/state.hpp"
 
 namespace duckdb {
-
-ExpressionFilter::ExpressionFilter(std::unique_ptr<Expression> expr_p)
-  : ExpressionFilter(std::move(expr_p), {}) {}
-
-ExpressionFilter::ExpressionFilter(
-  std::unique_ptr<Expression> expr_p,
-  std::vector<ProjectionIndex> column_indexes_p)
-  : TableFilter(TableFilterType::EXPRESSION_FILTER),
-    expr(std::move(expr_p)),
-    column_indexes(std::move(column_indexes_p)) {}
 
 const ExpressionFilter& ExpressionFilter::GetExpressionFilter(
   const TableFilter& filter, const char* context) {
   D_ASSERT(filter.filter_type == TableFilterType::EXPRESSION_FILTER);
   if (filter.filter_type != TableFilterType::EXPRESSION_FILTER) {
-    throw InternalException("%s expected ExpressionFilter", context);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG(context, " expected ExpressionFilter"));
   }
   return downCast<ExpressionFilter>(filter);
 }
@@ -76,7 +58,8 @@ ExpressionFilter& ExpressionFilter::GetExpressionFilter(TableFilter& filter,
                                                         const char* context) {
   D_ASSERT(filter.filter_type == TableFilterType::EXPRESSION_FILTER);
   if (filter.filter_type != TableFilterType::EXPRESSION_FILTER) {
-    throw InternalException("%s expected ExpressionFilter", context);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG(context, " expected ExpressionFilter"));
   }
   return downCast<ExpressionFilter>(filter);
 }
@@ -90,16 +73,6 @@ std::unique_ptr<Expression> ExpressionFilter::CreateInExpression(
     result->GetChildrenMutable().push_back(
       std::make_unique<BoundConstantExpression>(std::move(value)));
   }
-  return std::move(result);
-}
-
-std::unique_ptr<Expression> ExpressionFilter::CreateNullCheckExpression(
-  std::unique_ptr<Expression> column, ExpressionType expression_type) {
-  D_ASSERT(expression_type == ExpressionType::OPERATOR_IS_NULL ||
-           expression_type == ExpressionType::OPERATOR_IS_NOT_NULL);
-  auto result = std::make_unique<BoundOperatorExpression>(expression_type,
-                                                          LogicalType::BOOLEAN);
-  result->GetChildrenMutable().push_back(std::move(column));
   return std::move(result);
 }
 
@@ -171,41 +144,28 @@ ExpressionFilter::GetColumnFunction(const Expression& expr) {
 
 std::optional<ExpressionFilter::LengthComparison>
 ExpressionFilter::GetLengthComparison(const Expression& expr) {
-  if (!BoundComparisonExpression::IsComparison(expr)) {
+  if (!BoundComparisonExpression::IsComparison(expr) ||
+      !IsPlainComparison(expr.GetExpressionType())) {
     return std::nullopt;
-  }
-  switch (expr.GetExpressionType()) {
-    case ExpressionType::COMPARE_EQUAL:
-    case ExpressionType::COMPARE_NOTEQUAL:
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      break;
-    default:
-      return std::nullopt;
   }
   auto [input, right, comparison] =
     BoundComparisonExpression::ConstantOnTheRight(
       downCast<BoundFunctionExpression>(expr));
-  if (right.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return std::nullopt;
-  }
   auto& type = input.GetReturnType();
-  auto& value = downCast<BoundConstantExpression>(right).GetValue();
-  if (value.IsNull() || value.type() != type) {
+  const auto* value = BoundConstantExpression::TryGetNotNull(right);
+  if (!value || value->type() != type) {
     return std::nullopt;
   }
   std::optional<ColumnFunction> function;
   int64_t constant = 0;
   if (type == LogicalType::VARCHAR || type == LogicalType::BLOB) {
-    if (!StringValue::Get(value).empty()) {
+    if (!StringValue::Get(*value).empty()) {
       return std::nullopt;
     }
     function = ColumnFunction{irs::ColumnOutput::ByteLength, &input};
   } else if (type == LogicalType::BIGINT) {
     function = GetColumnFunction(input);
-    constant = BigIntValue::Get(value);
+    constant = BigIntValue::Get(*value);
   }
   if (!function) {
     return std::nullopt;
@@ -293,13 +253,8 @@ static bool ContainsInternalTableFilterFunction(const Expression& expr) {
       return true;
     }
   }
-  bool found = false;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    if (!found) {
-      found = ContainsInternalTableFilterFunction(child);
-    }
-  });
-  return found;
+  return ExpressionIterator::AnyChild(expr,
+                                      ContainsInternalTableFilterFunction);
 }
 
 static std::unique_ptr<Expression> UnwrapOptionalFiltersForConstantEvaluation(
@@ -341,13 +296,8 @@ bool ExpressionFilter::EvaluateWithConstant(ExpressionExecutor& executor,
 }
 
 FilterPropagateResult ExpressionFilter::CheckStatistics(
-  const BaseStatistics& stats) const {
-  return CheckExpressionStatistics(*expr, stats);
-}
-
-FilterPropagateResult ExpressionFilter::CheckStatistics(
   ClientContext& context, const BaseStatistics& stats) const {
-  return CheckExpressionStatistics(&context, *expr, stats);
+  return CompileZonemapChecker(*expr)->Check(stats, context);
 }
 
 FilterPropagateResult ExpressionFilter::CheckStatistics(
@@ -366,236 +316,6 @@ bool ExpressionFilter::HoldsForAllButNull(const BaseStatistics& stats,
          !EvaluateWithConstant(
            downCast<ExpressionFilterState>(state).Evaluator(),
            Value(stats.GetType()));
-}
-
-static FilterPropagateResult CheckZonemapAgainstConstants(
-  const BaseStatistics& stats, ExpressionType comparison_type,
-  std::span<const Value> values) {
-  D_ASSERT(values.size() > 0);
-  switch (values[0].type().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::UINT128:
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::INT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-    case PhysicalType::INTERVAL:
-      return NumericStats::CheckZonemap(stats, comparison_type, values);
-    case PhysicalType::VARCHAR:
-      if (stats.GetStatsType() == StatisticsType::STRING_STATS) {
-        return StringStats::CheckZonemap(stats, comparison_type, values);
-      }
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    default:
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-}
-
-static optional_ptr<const BaseStatistics> TryGetExpressionStats(
-  optional_ptr<ClientContext> context_p, const Expression& expr,
-  std::span<const BaseStatistics> input_stats,
-  std::vector<std::unique_ptr<BaseStatistics>>& owned_stats) {
-  switch (expr.GetExpressionClass()) {
-    case ExpressionClass::BOUND_REF: {
-      auto index = downCast<BoundReferenceExpression>(expr).Index();
-      if (index >= input_stats.size()) {
-        return nullptr;
-      }
-      return &input_stats[index];
-    }
-    case ExpressionClass::BOUND_CONSTANT: {
-      auto& constant = downCast<BoundConstantExpression>(expr).GetValue();
-      owned_stats.push_back(BaseStatistics::FromConstant(constant).ToUnique());
-      return owned_stats.back().get();
-    }
-    case ExpressionClass::BOUND_FUNCTION: {
-      auto& func = downCast<BoundFunctionExpression>(expr);
-
-      auto& children = func.GetChildren();
-      if (func.Function().GetName() == InvokeFun::Name) {
-        auto& lambda = downCast<BoundLambdaExpression>(*children[0]);
-        const auto parameter_count = lambda.ParameterCount();
-        std::vector<BaseStatistics> body_stats;
-        body_stats.reserve(children.size() - 1);
-        for (idx_t column = 0; column + 1 < children.size(); column++) {
-          auto& child =
-            *children[column < parameter_count ? parameter_count - column
-                                               : column + 1];
-          auto child_stats =
-            TryGetExpressionStats(context_p, child, input_stats, owned_stats);
-          body_stats.push_back(
-            child_stats ? child_stats->Copy()
-                        : BaseStatistics::CreateUnknown(child.GetReturnType()));
-        }
-        auto body = TryGetExpressionStats(context_p, *lambda.LambdaExpr(),
-                                          body_stats, owned_stats);
-        if (!body) {
-          return nullptr;
-        }
-        owned_stats.push_back(body->ToUnique());
-        return owned_stats.back().get();
-      }
-      if (ExpressionBarrier::IsBarrier(func)) {
-        // the barrier returns its argument unchanged
-        return TryGetExpressionStats(context_p, *func.GetChildren()[0],
-                                     input_stats, owned_stats);
-      }
-      if (BoundCastExpression::IsCast(func)) {
-        auto& cast_child = BoundCastExpression::Child(func);
-        auto child_stats = TryGetExpressionStats(context_p, cast_child,
-                                                 input_stats, owned_stats);
-        if (!child_stats) {
-          return nullptr;
-        }
-        auto expr_copy = func.Copy();
-        auto& func_copy = downCast<BoundFunctionExpression>(*expr_copy);
-        auto cast_stats = BoundCastExpression::PropagateStatistics(
-          func_copy, *child_stats, context_p);
-        if (!cast_stats) {
-          return nullptr;
-        }
-        owned_stats.push_back(std::move(cast_stats));
-        return owned_stats.back().get();
-      }
-
-      if (!context_p) {
-        // Since statistics callback need context, so this path is the fallback
-        idx_t child_idx;
-        if (TryGetStructExtractChildIndex(func, child_idx) &&
-            !func.GetChildren().empty()) {
-          auto child_stats = TryGetExpressionStats(
-            context_p, *func.GetChildren()[0], input_stats, owned_stats);
-          if (!child_stats ||
-              child_stats->GetType().id() != LogicalTypeId::STRUCT) {
-            return nullptr;
-          }
-          owned_stats.push_back(
-            StructStats::GetChildStats(*child_stats, child_idx).ToUnique());
-          return owned_stats.back().get();
-        }
-        return nullptr;
-      }
-
-      if (func.Function().HasStatisticsCallback()) {
-        std::vector<BaseStatistics> child_stats;
-        child_stats.reserve(func.GetChildren().size());
-        for (auto& child_expr : func.GetChildren()) {
-          auto child_stat = TryGetExpressionStats(context_p, *child_expr,
-                                                  input_stats, owned_stats);
-          if (!child_stat) {
-            return nullptr;
-          }
-          child_stats.push_back(child_stat->Copy());
-        }
-
-        auto constant_stats = StatisticsPropagator::PropagateConstantInputs(
-          *context_p, func, child_stats);
-        if (constant_stats) {
-          owned_stats.push_back(std::move(constant_stats));
-          return owned_stats.back().get();
-        }
-        // Use copy to avoid expression rewritten
-        auto expr_copy = func.Copy();
-        auto& func_copy = downCast<BoundFunctionExpression>(*expr_copy);
-        FunctionStatisticsInput input(func_copy, func_copy.BindInfo(),
-                                      child_stats, &expr_copy);
-        owned_stats.push_back(
-          func.Function().GetStatisticsCallback()(*context_p, input));
-        return owned_stats.back().get();
-      }
-
-      // No custom callback: fall back to the declared monotonicity
-      // (ArgProperties) and derive output bounds by evaluating the function at
-      // the corners of each argument's range. This lets a f(col) OP const
-      // filter prune row groups via the zonemap of the base column.
-      if (func.Function().GetStability() == FunctionStability::CONSISTENT) {
-        std::vector<BaseStatistics> child_stats;
-        child_stats.reserve(func.GetChildren().size());
-        for (auto& child_expr : func.GetChildren()) {
-          auto child_stat = TryGetExpressionStats(context_p, *child_expr,
-                                                  input_stats, owned_stats);
-          child_stats.push_back(child_stat ? child_stat->Copy()
-                                           : BaseStatistics::CreateUnknown(
-                                               child_expr->GetReturnType()));
-        }
-        auto derived = StatisticsPropagator::PropagateConstantInputs(
-          *context_p, func, child_stats);
-        if (!derived) {
-          derived = StatisticsPropagator::PropagateMonotoneBounds(
-            *context_p, func, child_stats);
-        }
-        if (derived) {
-          owned_stats.push_back(std::move(derived));
-          return owned_stats.back().get();
-        }
-      }
-
-      return nullptr;
-    }
-    case ExpressionClass::BOUND_CASE: {
-      // Output range is the union of the ELSE and every THEN branch.
-      auto& case_expr = downCast<BoundCaseExpression>(expr);
-      auto else_stats = TryGetExpressionStats(context_p, case_expr.Else(),
-                                              input_stats, owned_stats);
-      if (!else_stats) {
-        return nullptr;
-      }
-      auto merged = else_stats->ToUnique();
-      for (auto& check : case_expr.CaseChecks()) {
-        auto then_stats = TryGetExpressionStats(context_p, *check.then_expr,
-                                                input_stats, owned_stats);
-        if (!then_stats) {
-          return nullptr;
-        }
-        merged->Merge(*then_stats);
-      }
-      owned_stats.push_back(std::move(merged));
-      return owned_stats.back().get();
-    }
-    case ExpressionClass::BOUND_OPERATOR: {
-      auto& op = downCast<BoundOperatorExpression>(expr);
-      if (op.GetExpressionType() != ExpressionType::OPERATOR_COALESCE ||
-          op.GetChildren().empty()) {
-        return nullptr;
-      }
-      // COALESCE returns the first non-NULL child: merge the stats of every
-      // reachable child, stopping at the first child that can never be NULL
-      // since later children are unreachable
-      std::unique_ptr<BaseStatistics> merged;
-      bool last_child_can_be_null = true;
-      for (auto& child : op.GetChildren()) {
-        auto child_stats =
-          TryGetExpressionStats(context_p, *child, input_stats, owned_stats);
-        if (!child_stats) {
-          return nullptr;
-        }
-        if (!merged) {
-          merged = child_stats->ToUnique();
-        } else {
-          merged->Merge(*child_stats);
-        }
-        last_child_can_be_null = child_stats->CanHaveNull();
-        if (!last_child_can_be_null) {
-          break;
-        }
-      }
-      if (!last_child_can_be_null) {
-        // the result is NULL only if every considered child is NULL
-        merged->Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
-      }
-      owned_stats.push_back(std::move(merged));
-      return owned_stats.back().get();
-    }
-    default:
-      return nullptr;
-  }
 }
 
 static bool CanDeriveExpressionStatistics(const Expression& expr) {
@@ -647,16 +367,8 @@ static bool CanDeriveExpressionStatistics(const Expression& expr) {
 
 static bool CanPropagateExpressionStatisticsInternal(const Expression& expr) {
   if (BoundComparisonExpression::IsComparison(expr)) {
-    switch (expr.GetExpressionType()) {
-      case ExpressionType::COMPARE_EQUAL:
-      case ExpressionType::COMPARE_NOTEQUAL:
-      case ExpressionType::COMPARE_GREATERTHAN:
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      case ExpressionType::COMPARE_LESSTHAN:
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-        break;
-      default:
-        return false;
+    if (!IsPlainComparison(expr.GetExpressionType())) {
+      return false;
     }
     const auto& comparison = downCast<BoundFunctionExpression>(expr);
     return CanDeriveExpressionStatistics(
@@ -687,486 +399,6 @@ bool ExpressionFilter::CanPropagateExpressionStatistics(
          CanPropagateExpressionStatisticsInternal(expr);
 }
 
-static optional_ptr<const BaseStatistics> TryGetFilterStats(
-  optional_ptr<ClientContext> context_p, const Expression& expr,
-  std::span<const BaseStatistics> input_stats,
-  std::vector<std::unique_ptr<BaseStatistics>>& owned_stats) {
-  return TryGetExpressionStats(context_p, expr, input_stats, owned_stats);
-}
-
-std::unique_ptr<BaseStatistics> ExpressionFilter::TryGetExpressionStatistics(
-  ClientContext& context, const Expression& expr,
-  std::span<const BaseStatistics> input_stats) {
-  std::vector<std::unique_ptr<BaseStatistics>> owned_stats;
-  auto result = TryGetExpressionStats(&context, expr, input_stats, owned_stats);
-  return result ? result->ToUnique() : nullptr;
-}
-
-static bool TryGetVariantComparisonStatsType(const LogicalType& typed_type,
-                                             const LogicalType& constant_type,
-                                             LogicalType& comparison_type) {
-  if (typed_type == constant_type) {
-    comparison_type = typed_type;
-    return true;
-  }
-  if (!typed_type.IsIntegral() || !constant_type.IsIntegral()) {
-    return false;
-  }
-  if (!LogicalType::DefaultTryGetMaxLogicalType(typed_type, constant_type,
-                                                comparison_type)) {
-    return false;
-  }
-  return comparison_type.IsIntegral();
-}
-
-static optional_ptr<const BaseStatistics> TryPrepareVariantComparisonStats(
-  const BaseStatistics& stats, Value& constant,
-  std::vector<std::unique_ptr<BaseStatistics>>& owned_stats) {
-  if (stats.GetType().id() != LogicalTypeId::VARIANT) {
-    return constant.type().id() == LogicalTypeId::VARIANT ? nullptr : &stats;
-  }
-  if (!VariantStats::IsShredded(stats)) {
-    return nullptr;
-  }
-  auto& shredded_stats = VariantStats::GetShreddedStats(stats);
-  if (!VariantShreddedStats::IsFullyShredded(shredded_stats)) {
-    return nullptr;
-  }
-  auto& typed_stats = VariantStats::GetTypedStats(shredded_stats);
-  auto& typed_type = typed_stats.GetType();
-  if (typed_type.IsNested() || typed_type.id() == LogicalTypeId::VARIANT) {
-    return nullptr;
-  }
-
-  if (constant.type().id() == LogicalTypeId::VARIANT) {
-    constant = VariantValue::GetValue(constant);
-  }
-  if (constant.IsNull()) {
-    return nullptr;
-  }
-
-  LogicalType comparison_type;
-  if (!TryGetVariantComparisonStatsType(typed_type, constant.type(),
-                                        comparison_type)) {
-    return nullptr;
-  }
-  auto cast_constant = constant.DefaultTryCastAs(comparison_type);
-  if (!cast_constant) {
-    return nullptr;
-  }
-  constant = std::move(*cast_constant);
-  if (typed_type == comparison_type) {
-    return &typed_stats;
-  }
-
-  auto cast_stats =
-    CastStatistics::TryPropagate(typed_stats, typed_type, comparison_type);
-  if (!cast_stats) {
-    return nullptr;
-  }
-  owned_stats.push_back(std::move(cast_stats));
-  return owned_stats.back().get();
-}
-
-static FilterPropagateResult CheckComparisonStatistics(
-  optional_ptr<ClientContext> context_p,
-  const BoundFunctionExpression& comp_expr,
-  std::span<const BaseStatistics> input_stats) {
-  std::vector<std::unique_ptr<BaseStatistics>> owned_stats;
-  const auto [left, right, comparison_type] =
-    BoundComparisonExpression::ConstantOnTheRight(comp_expr);
-  auto filter_stats =
-    TryGetFilterStats(context_p, left, input_stats, owned_stats);
-  if (!filter_stats) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  if (right.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    const auto right_stats =
-      TryGetFilterStats(context_p, right, input_stats, owned_stats);
-    return right_stats ? StatisticsPropagator::PropagateComparison(
-                           *filter_stats, *right_stats, comparison_type)
-                       : FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto& constant = downCast<BoundConstantExpression>(right).GetValue();
-  if (constant.IsNull()) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto comparison_constant = constant;
-  const bool variant_comparison =
-    filter_stats->GetType().id() == LogicalTypeId::VARIANT ||
-    comparison_constant.type().id() == LogicalTypeId::VARIANT;
-  if (variant_comparison) {
-    filter_stats = TryPrepareVariantComparisonStats(
-      *filter_stats, comparison_constant, owned_stats);
-    if (!filter_stats) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-  }
-  if (!filter_stats->CanHaveNoNull()) {
-    if (variant_comparison) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    return comparison_type == ExpressionType::COMPARE_DISTINCT_FROM
-             ? FilterPropagateResult::FILTER_ALWAYS_TRUE
-             : FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  auto result = CheckZonemapAgainstConstants(*filter_stats, comparison_type,
-                                             {&comparison_constant, 1});
-  if (filter_stats->CanHaveNull()) {
-    if (result == FilterPropagateResult::FILTER_ALWAYS_FALSE &&
-        comparison_type != ExpressionType::COMPARE_DISTINCT_FROM) {
-      return result;
-    }
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  return result;
-}
-
-//! `input BETWEEN lower AND upper` prunes when the input's derived range is
-//! entirely outside [lower, upper] (always-false) or entirely inside it
-//! (always-true). Mirrors the null-handling of CheckComparisonStatistics.
-//! `input` may itself be a monotone function whose stats are derived.
-static FilterPropagateResult CheckBetweenStatistics(
-  optional_ptr<ClientContext> context_p, const BoundFunctionExpression& between,
-  std::span<const BaseStatistics> input_stats) {
-  auto& lower = BoundBetweenExpression::LowerBound(between);
-  auto& upper = BoundBetweenExpression::UpperBound(between);
-  if (lower.GetExpressionType() != ExpressionType::VALUE_CONSTANT ||
-      upper.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto& lower_val = downCast<BoundConstantExpression>(lower).GetValue();
-  auto& upper_val = downCast<BoundConstantExpression>(upper).GetValue();
-  if (lower_val.IsNull() || upper_val.IsNull()) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  std::vector<std::unique_ptr<BaseStatistics>> owned_stats;
-  auto between_stats =
-    TryGetFilterStats(context_p, BoundBetweenExpression::Input(between),
-                      input_stats, owned_stats);
-  if (!between_stats ||
-      between_stats->GetType().id() == LogicalTypeId::VARIANT) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  if (!between_stats->CanHaveNoNull()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  auto lower_res = CheckZonemapAgainstConstants(
-    *between_stats, BoundBetweenExpression::LowerComparisonType(between),
-    {&lower_val, 1});
-  auto upper_res = CheckZonemapAgainstConstants(
-    *between_stats, BoundBetweenExpression::UpperComparisonType(between),
-    {&upper_val, 1});
-  if (between_stats->CanHaveNull()) {
-    if (lower_res == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-        upper_res == FilterPropagateResult::FILTER_ALWAYS_FALSE) {
-      return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-    }
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  if (lower_res == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-      upper_res == FilterPropagateResult::FILTER_ALWAYS_FALSE) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  if (lower_res == FilterPropagateResult::FILTER_ALWAYS_TRUE &&
-      upper_res == FilterPropagateResult::FILTER_ALWAYS_TRUE) {
-    return FilterPropagateResult::FILTER_ALWAYS_TRUE;
-  }
-  return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-}
-
-static FilterPropagateResult CheckBoolStatistics(const BaseStatistics& stats,
-                                                 bool negated) {
-  if (stats.GetType().id() != LogicalTypeId::BOOLEAN) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  if (!stats.CanHaveNoNull()) {
-    return FilterPropagateResult::FILTER_FALSE_OR_NULL;
-  }
-  if (!NumericStats::HasMinMax(stats)) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  const auto min_v = NumericStats::GetMinUnsafe<bool>(stats);
-  const auto max_v = NumericStats::GetMaxUnsafe<bool>(stats);
-  if (min_v != max_v) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  const bool value = negated ? !min_v : min_v;
-  if (!value) {
-    return stats.CanHaveNull() ? FilterPropagateResult::FILTER_FALSE_OR_NULL
-                               : FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  return stats.CanHaveNull() ? FilterPropagateResult::FILTER_TRUE_OR_NULL
-                             : FilterPropagateResult::FILTER_ALWAYS_TRUE;
-}
-
-static FilterPropagateResult CheckFunctionStatistics(
-  optional_ptr<ClientContext> context_p,
-  const BoundFunctionExpression& func_expr,
-  std::span<const BaseStatistics> input_stats) {
-  if (ExpressionBarrier::IsBarrier(func_expr)) {
-    // pruning never evaluates the expression, and only ever removes rows - the
-    // barrier can be seen through
-    return ExpressionFilter::CheckExpressionStatistics(
-      context_p, *func_expr.GetChildren()[0], input_stats);
-  }
-  if (func_expr.GetExpressionType() == ExpressionType::COMPARE_BETWEEN) {
-    return CheckBetweenStatistics(context_p, func_expr, input_stats);
-  }
-  if (BoundComparisonExpression::IsComparison(func_expr.GetExpressionType())) {
-    return CheckComparisonStatistics(context_p, func_expr, input_stats);
-  }
-  if (!func_expr.Function().HasFilterPruneCallback()) {
-    if (func_expr.GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    std::vector<std::unique_ptr<BaseStatistics>> owned_stats;
-    const auto function_stats =
-      TryGetFilterStats(context_p, func_expr, input_stats, owned_stats);
-    if (!function_stats) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    return CheckBoolStatistics(*function_stats, /*negated=*/false);
-  }
-  // Derive the statistics of each argument. This lets a callback prune
-  // regardless of which argument is the column and which is the constant (e.g.
-  // `foo(col, const)` vs `foo(const, col`). Entries are null when an argument's
-  // stats can't be derived.
-  std::vector<std::unique_ptr<BaseStatistics>> owned_stats;
-  std::vector<optional_ptr<const BaseStatistics>> child_stats;
-  child_stats.reserve(func_expr.GetChildren().size());
-  for (auto& child : func_expr.GetChildren()) {
-    child_stats.push_back(
-      TryGetFilterStats(context_p, *child, input_stats, owned_stats));
-  }
-  FunctionStatisticsPruneInput input(func_expr, func_expr.BindInfo().get(),
-                                     child_stats);
-  return func_expr.Function().GetFilterPruneCallback()(input);
-}
-
-static FilterPropagateResult CheckNullOperatorStatistics(
-  optional_ptr<ClientContext> context_p, const BoundOperatorExpression& op_expr,
-  std::span<const BaseStatistics> input_stats, ExpressionType operator_type) {
-  if (op_expr.GetChildren().empty()) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  std::vector<std::unique_ptr<BaseStatistics>> owned_stats;
-  auto filter_stats = TryGetFilterStats(context_p, *op_expr.GetChildren()[0],
-                                        input_stats, owned_stats);
-  if (!filter_stats) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  if (operator_type == ExpressionType::OPERATOR_IS_NULL) {
-    if (!filter_stats->CanHaveNull()) {
-      return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-    }
-    if (!filter_stats->CanHaveNoNull()) {
-      return FilterPropagateResult::FILTER_ALWAYS_TRUE;
-    }
-  } else {
-    if (!filter_stats->CanHaveNoNull()) {
-      return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-    }
-    if (!filter_stats->CanHaveNull()) {
-      return FilterPropagateResult::FILTER_ALWAYS_TRUE;
-    }
-  }
-  return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-}
-
-static FilterPropagateResult CheckInOperatorStatistics(
-  optional_ptr<ClientContext> context_p, const BoundOperatorExpression& op_expr,
-  std::span<const BaseStatistics> input_stats) {
-  if (op_expr.GetChildren().size() <= 1) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  std::vector<std::unique_ptr<BaseStatistics>> owned_stats;
-  auto filter_stats = TryGetFilterStats(context_p, *op_expr.GetChildren()[0],
-                                        input_stats, owned_stats);
-  if (!filter_stats) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  std::vector<Value> values;
-  values.reserve(op_expr.GetChildren().size() - 1);
-  for (idx_t i = 1; i < op_expr.GetChildren().size(); i++) {
-    if (op_expr.GetChildren()[i]->GetExpressionType() !=
-        ExpressionType::VALUE_CONSTANT) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    auto& value =
-      downCast<BoundConstantExpression>(*op_expr.GetChildren()[i]).GetValue();
-    if (!value.IsNull()) {
-      values.push_back(value);
-    }
-  }
-  if (values.empty()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  if (!filter_stats->CanHaveNoNull()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  auto result = CheckZonemapAgainstConstants(
-    *filter_stats, ExpressionType::COMPARE_EQUAL, values);
-  if (result == FilterPropagateResult::NO_PRUNING_POSSIBLE &&
-      NumericStats::ConstantsCoverRange(*filter_stats, values)) {
-    // an integral column whose whole [min, max] range is listed always matches
-    result = FilterPropagateResult::FILTER_ALWAYS_TRUE;
-  }
-  if (result == FilterPropagateResult::FILTER_ALWAYS_TRUE &&
-      filter_stats->CanHaveNull()) {
-    return FilterPropagateResult::FILTER_TRUE_OR_NULL;
-  }
-  return result;
-}
-
-static FilterPropagateResult CheckBoolRefStatistics(
-  const Expression& expr, std::span<const BaseStatistics> input_stats,
-  bool negated) {
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_REF ||
-      expr.GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto index = downCast<BoundReferenceExpression>(expr).Index();
-  if (index >= input_stats.size()) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  return CheckBoolStatistics(input_stats[index], negated);
-}
-
-static FilterPropagateResult CheckNotOperatorStatistics(
-  optional_ptr<ClientContext> context_p, const BoundOperatorExpression& op_expr,
-  std::span<const BaseStatistics> input_stats) {
-  if (op_expr.GetChildren().size() != 1) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto& child = *op_expr.GetChildren()[0];
-  if (child.GetExpressionType() == ExpressionType::COMPARE_IN) {
-    auto& children = downCast<BoundOperatorExpression>(child).GetChildren();
-    const auto is_null = [](const std::unique_ptr<Expression>& value) {
-      return value->GetExpressionType() == ExpressionType::VALUE_CONSTANT &&
-             downCast<BoundConstantExpression>(*value).GetValue().IsNull();
-    };
-    if (!child.CanThrow() &&
-        std::any_of(children.begin() + 1, children.end(), is_null)) {
-      // A match is false and a non-match is NULL after NOT; neither passes a
-      // filter.
-      return FilterPropagateResult::FILTER_FALSE_OR_NULL;
-    }
-  }
-  auto bool_ref = CheckBoolRefStatistics(child, input_stats, true);
-  if (bool_ref != FilterPropagateResult::NO_PRUNING_POSSIBLE) {
-    return bool_ref;
-  }
-  // a child matching every row makes NOT match no row - the converse does not
-  // hold, since a child that matches no row may be NULL rather than false, and
-  // NOT NULL does not match either
-  auto child_result =
-    ExpressionFilter::CheckExpressionStatistics(context_p, child, input_stats);
-  if (child_result == FilterPropagateResult::FILTER_ALWAYS_TRUE) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  if (child_result == FilterPropagateResult::FILTER_TRUE_OR_NULL) {
-    return FilterPropagateResult::FILTER_FALSE_OR_NULL;
-  }
-  return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-}
-
-static FilterPropagateResult CheckOperatorStatistics(
-  optional_ptr<ClientContext> context_p, const BoundOperatorExpression& op_expr,
-  std::span<const BaseStatistics> input_stats) {
-  switch (op_expr.GetExpressionType()) {
-    case ExpressionType::OPERATOR_IS_NULL:
-    case ExpressionType::OPERATOR_IS_NOT_NULL:
-      return CheckNullOperatorStatistics(context_p, op_expr, input_stats,
-                                         op_expr.GetExpressionType());
-    case ExpressionType::COMPARE_IN:
-      return CheckInOperatorStatistics(context_p, op_expr, input_stats);
-    case ExpressionType::OPERATOR_NOT:
-      return CheckNotOperatorStatistics(context_p, op_expr, input_stats);
-    default:
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-}
-
-static FilterPropagateResult CheckConjunctionStatistics(
-  optional_ptr<ClientContext> context_p, const BoundConjunctionExpression& conj,
-  std::span<const BaseStatistics> input_stats) {
-  switch (conj.GetExpressionType()) {
-    case ExpressionType::CONJUNCTION_AND: {
-      auto result = FilterPropagateResult::FILTER_ALWAYS_TRUE;
-      for (auto& child : conj.GetChildren()) {
-        auto prune_result = ExpressionFilter::CheckExpressionStatistics(
-          context_p, *child, input_stats);
-        if (prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE) {
-          return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-        }
-        if (prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {
-          return FilterPropagateResult::FILTER_FALSE_OR_NULL;
-        }
-        if (prune_result != result) {
-          result = FilterPropagateResult::NO_PRUNING_POSSIBLE;
-        }
-      }
-      return result;
-    }
-    case ExpressionType::CONJUNCTION_OR: {
-      D_ASSERT(!conj.GetChildren().empty());
-      auto result = FilterPropagateResult::FILTER_ALWAYS_FALSE;
-      for (auto& child : conj.GetChildren()) {
-        auto prune_result = ExpressionFilter::CheckExpressionStatistics(
-          context_p, *child, input_stats);
-        if (prune_result == FilterPropagateResult::NO_PRUNING_POSSIBLE) {
-          return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-        }
-        if (prune_result == FilterPropagateResult::FILTER_ALWAYS_TRUE) {
-          return FilterPropagateResult::FILTER_ALWAYS_TRUE;
-        }
-        if (prune_result == FilterPropagateResult::FILTER_TRUE_OR_NULL) {
-          result = FilterPropagateResult::FILTER_TRUE_OR_NULL;
-        } else if (prune_result ==
-                     FilterPropagateResult::FILTER_FALSE_OR_NULL &&
-                   result == FilterPropagateResult::FILTER_ALWAYS_FALSE) {
-          result = FilterPropagateResult::FILTER_FALSE_OR_NULL;
-        }
-      }
-      return result;
-    }
-    default:
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-}
-
-FilterPropagateResult ExpressionFilter::CheckExpressionStatistics(
-  const Expression& expr, const BaseStatistics& stats) {
-  return CheckExpressionStatistics(nullptr, expr, std::span(&stats, 1));
-}
-
-FilterPropagateResult ExpressionFilter::CheckExpressionStatistics(
-  optional_ptr<ClientContext> context_p, const Expression& expr,
-  const BaseStatistics& stats) {
-  return CheckExpressionStatistics(context_p, expr, std::span(&stats, 1));
-}
-
-FilterPropagateResult ExpressionFilter::CheckExpressionStatistics(
-  optional_ptr<ClientContext> context_p, const Expression& expr,
-  std::span<const BaseStatistics> input_stats) {
-  switch (expr.GetExpressionClass()) {
-    case ExpressionClass::BOUND_FUNCTION:
-      return CheckFunctionStatistics(
-        context_p, downCast<BoundFunctionExpression>(expr), input_stats);
-    case ExpressionClass::BOUND_OPERATOR:
-      return CheckOperatorStatistics(
-        context_p, downCast<BoundOperatorExpression>(expr), input_stats);
-    case ExpressionClass::BOUND_CONJUNCTION:
-      return CheckConjunctionStatistics(
-        context_p, downCast<BoundConjunctionExpression>(expr), input_stats);
-    case ExpressionClass::BOUND_REF:
-      return CheckBoolRefStatistics(expr, input_stats, false);
-    default:
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-}
-
 bool ExpressionFilter::ContainsInternalFunction(const Expression& expr,
                                                 const std::string& func_name) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
@@ -1180,13 +412,9 @@ bool ExpressionFilter::ContainsInternalFunction(const Expression& expr,
       return true;
     }
   }
-  bool found = false;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    if (!found) {
-      found = ContainsInternalFunction(child, func_name);
-    }
+  return ExpressionIterator::AnyChild(expr, [&](const Expression& child) {
+    return ContainsInternalFunction(child, func_name);
   });
-  return found;
 }
 
 bool ExpressionFilter::IsOptionalExpression(const Expression& expr) {
@@ -1203,18 +431,11 @@ optional_ptr<const Expression> ExpressionFilter::GetOptionalFilterChild(
     return nullptr;
   }
   auto& func = downCast<BoundFunctionExpression>(expr);
-  if (!func.BindInfo()) {
+  if (!func.BindInfo() || !IsOptionalInternalFunction(func)) {
     return nullptr;
   }
-  if (func.Function().GetName() == OptionalFilterScalarFun::NAME) {
-    return downCast<OptionalFilterFunctionData>(*func.BindInfo())
-      .child_filter_expr.get();
-  }
-  if (func.Function().GetName() == SelectivityOptionalFilterScalarFun::NAME) {
-    return downCast<SelectivityOptionalFilterFunctionData>(*func.BindInfo())
-      .child_filter_expr.get();
-  }
-  return nullptr;
+  return downCast<OptionalFilterFunctionData>(*func.BindInfo())
+    .child_filter_expr.get();
 }
 
 bool ExpressionFilter::IsOptionalFilter(const TableFilter& filter) {
@@ -1294,7 +515,8 @@ std::string ExpressionFilter::InternalFunctionToString(
         downCast<DynamicFilterFunctionData>(*bind_data).filter_data.get();
     }
     return DynamicFilterScalarFun::ToString(column_name, filter_data);
-  } else if (func_name == OptionalFilterScalarFun::NAME) {
+  } else if (func_name == OptionalFilterScalarFun::NAME ||
+             func_name == SelectivityOptionalFilterScalarFun::NAME) {
     std::string child_filter_string;
     if (bind_data) {
       auto& data = downCast<OptionalFilterFunctionData>(*bind_data);
@@ -1304,16 +526,6 @@ std::string ExpressionFilter::InternalFunctionToString(
       }
     }
     return OptionalFilterScalarFun::ToString(child_filter_string);
-  } else if (func_name == SelectivityOptionalFilterScalarFun::NAME) {
-    std::string child_filter_string;
-    if (bind_data) {
-      auto& data = downCast<SelectivityOptionalFilterFunctionData>(*bind_data);
-      if (data.child_filter_expr) {
-        child_filter_string =
-          ExpressionToFriendlyString(*data.child_filter_expr, column_name);
-      }
-    }
-    return SelectivityOptionalFilterScalarFun::ToString(child_filter_string);
   }
   return std::string();
 }
@@ -1352,10 +564,6 @@ std::string ExpressionFilter::ExpressionToFriendlyString(
   return expr_copy->ToString();
 }
 
-std::string ExpressionFilter::ToString(const std::string& column_name) const {
-  return ExpressionToFriendlyString(*expr, column_name);
-}
-
 void ExpressionFilter::ReplaceExpressionRecursive(
   std::unique_ptr<Expression>& expr, const Expression& column,
   ExpressionType replace_type) {
@@ -1375,14 +583,6 @@ std::unique_ptr<Expression> ExpressionFilter::ToExpression(
   auto expr_copy = expr->Copy();
   ReplaceExpressionRecursive(expr_copy, column);
   return expr_copy;
-}
-
-bool ExpressionFilter::Equals(const ExpressionFilter& other) const {
-  return column_indexes == other.column_indexes && other.expr->Equals(*expr);
-}
-
-std::unique_ptr<ExpressionFilter> ExpressionFilter::Copy() const {
-  return std::make_unique<ExpressionFilter>(expr->Copy(), column_indexes);
 }
 
 }  // namespace duckdb

@@ -1,0 +1,83 @@
+control substitution on
+
+statement ok
+CREATE SEQUENCE seq;
+
+query
+SELECT nextval('seq') AS seq_value;
+----
+seq_value
+1
+
+statement ok
+CREATE TABLE plain(i INTEGER);
+
+statement ok
+CREATE TABLE triggered(i INTEGER);
+
+statement ok
+CREATE TABLE fired(i INTEGER);
+
+statement ok
+CREATE TRIGGER fire BEFORE INSERT ON triggered FOR EACH STATEMENT
+    INSERT INTO fired VALUES (1);
+
+foreach target plain triggered
+
+statement ok
+SET VARIABLE returned = 1;
+
+statement ok
+PREPARE insert_${target} AS
+INSERT INTO ${target} VALUES (1)
+RETURNING i, currval('seq') AS seq_value, getvariable('returned') AS variable_value;
+
+query
+EXECUTE insert_${target};
+----
+i	seq_value	variable_value
+1	1	1
+
+statement ok
+SET VARIABLE returned = 2;
+
+query
+EXECUTE insert_${target};
+----
+i	seq_value	variable_value
+1	1	2
+
+endloop
+
+query
+SELECT count(*) AS firings FROM fired;
+----
+firings
+2
+
+statement ok
+SET VARIABLE keyed = 1;
+
+statement ok
+PREPARE keyed_values AS
+WITH RECURSIVE t(k, v) USING KEY (k, max(v + currval('seq') + getvariable('keyed')) AS v) AS (
+    SELECT 1, 0
+    UNION
+    SELECT k, v + 1 FROM t WHERE v < 3
+)
+SELECT k, v FROM t;
+
+query
+EXECUTE keyed_values;
+----
+k	v
+1	5
+
+statement ok
+SET VARIABLE keyed = 2;
+
+query
+EXECUTE keyed_values;
+----
+k	v
+1	3

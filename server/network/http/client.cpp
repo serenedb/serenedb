@@ -31,6 +31,7 @@
 #include <absl/strings/str_format.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/time/time.h>
+#include <ada.h>
 #include <llhttp.h>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -46,13 +47,19 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
 #include "iresearch/utils/system/timeout.hpp"
 #include "server/app/async_runtime.hpp"
-#include "server/network/http/status_code.hpp"
+#include "server/network/http/status.hpp"
+#include "server/network/io/asio_ns.hpp"
 #include "server/network/stream.hpp"
 #include "server/session/log_types.hpp"
 
@@ -81,24 +88,8 @@ struct Url {
 constexpr auto kUrlBytes =
   absl::CharSet::AsciiPrintable() & ~absl::CharSet(" \"<>");
 
-bool IsUrlByte(char c) { return kUrlBytes.contains(c); }
-
 bool SplitsRequestLine(char c) {
   return absl::ascii_iscntrl(c) || absl::ascii_isspace(c);
-}
-
-void AppendTarget(std::string& head, std::string_view target) {
-  while (true) {
-    const auto plain = static_cast<size_t>(
-      absl::c_find_if_not(target, IsUrlByte) - target.begin());
-    absl::StrAppend(&head, target.substr(0, plain));
-    if (plain == target.size()) {
-      return;
-    }
-    absl::StrAppendFormat(&head, "%%%02X",
-                          static_cast<unsigned char>(target[plain]));
-    target.remove_prefix(plain + 1);
-  }
 }
 
 bool ParseUrl(std::string_view url, Url& out) {
@@ -152,17 +143,17 @@ bool ParseUrl(std::string_view url, Url& out) {
     out.port = out.tls ? 443 : 80;
     return true;
   }
-  uint32_t value = 0;
-  if (!absl::SimpleAtoi(port, &value) || value == 0 || value > 65535) {
+  const auto parsed = ParsePort(port);
+  if (!parsed) {
     return false;
   }
-  out.port = static_cast<uint16_t>(value);
+  out.port = *parsed;
   return true;
 }
 
 std::string ResolveLocation(std::string_view base, const Url& url,
                             std::string_view location) {
-  if (location.find("://") != std::string_view::npos) {
+  if (location.contains("://")) {
     return std::string{location};
   }
   if (location.starts_with("//")) {
@@ -229,48 +220,9 @@ bool Secret(std::string_view name) noexcept {
     "x-ms-encryption-key",
     "x-goog-encryption-key",
   };
-  return std::any_of(std::begin(kSecrets), std::end(kSecrets),
-                     [&](std::string_view secret) {
-                       return absl::EqualsIgnoreCase(name, secret);
-                     });
-}
-
-std::string RedactUrl(std::string_view url) {
-  static constexpr std::string_view kSecrets[] = {
-    "sig",
-    "X-Amz-Signature",
-    "X-Amz-Credential",
-    "X-Amz-Security-Token",
-    "X-Goog-Signature",
-    "X-Goog-Credential",
-  };
-  const auto question = url.find('?');
-  if (question == std::string_view::npos) {
-    return std::string{url};
-  }
-  std::string result{url.substr(0, question + 1)};
-  auto query = url.substr(question + 1);
-  for (bool first = true; !query.empty(); first = false) {
-    const auto amp = query.find('&');
-    const auto parameter = query.substr(0, amp);
-    query = amp == std::string_view::npos ? std::string_view{}
-                                          : query.substr(amp + 1);
-    if (!first) {
-      result += '&';
-    }
-    const auto equals = parameter.find('=');
-    const auto name = parameter.substr(0, equals);
-    if (equals != std::string_view::npos &&
-        std::any_of(std::begin(kSecrets), std::end(kSecrets),
-                    [&](std::string_view secret) {
-                      return absl::EqualsIgnoreCase(name, secret);
-                    })) {
-      absl::StrAppend(&result, name, "=REDACTED");
-    } else {
-      result += parameter;
-    }
-  }
-  return result;
+  return absl::c_any_of(kSecrets, [&](std::string_view secret) {
+    return absl::EqualsIgnoreCase(name, secret);
+  });
 }
 
 void LogConnection(const Options& options, std::string_view type,
@@ -305,16 +257,82 @@ bool IsRetryable(uint16_t status) noexcept {
   }
 }
 
+std::optional<std::string_view> FindHeader(
+  std::span<const std::pair<std::string, std::string>> headers,
+  std::string_view name) noexcept {
+  for (const auto& [key, value] : headers) {
+    if (absl::EqualsIgnoreCase(key, name)) {
+      return value;
+    }
+  }
+  return std::nullopt;
+}
+
 Clock::duration Limit(std::chrono::milliseconds timeout) noexcept {
   return timeout.count() == 0 ? Clock::duration::max() : timeout;
 }
 
 }  // namespace
 
-std::string_view MethodName(Method method) noexcept {
-  static constexpr std::string_view kNames[kMethods] = {
-    "GET", "HEAD", "PUT", "POST", "DELETE", "OPTIONS", "PATCH"};
-  return kNames[static_cast<size_t>(method)];
+std::string RedactUrl(std::string_view url) {
+  static constexpr std::string_view kSecrets[] = {
+    "sig",
+    "X-Amz-Signature",
+    "X-Amz-Credential",
+    "X-Amz-Security-Token",
+    "X-Goog-Signature",
+    "X-Goog-Credential",
+    "WebIdentityToken",
+  };
+  const auto question = url.find('?');
+  if (question == std::string_view::npos) {
+    return std::string{url};
+  }
+  std::string result{url.substr(0, question + 1)};
+  auto query = url.substr(question + 1);
+  for (bool first = true; !query.empty(); first = false) {
+    const auto amp = query.find('&');
+    const auto parameter = query.substr(0, amp);
+    query = amp == std::string_view::npos ? std::string_view{}
+                                          : query.substr(amp + 1);
+    if (!first) {
+      result += '&';
+    }
+    const auto equals = parameter.find('=');
+    const auto name = parameter.substr(0, equals);
+    if (equals != std::string_view::npos &&
+        absl::c_any_of(kSecrets, [&](std::string_view secret) {
+          return absl::EqualsIgnoreCase(name, secret);
+        })) {
+      absl::StrAppend(&result, name, "=REDACTED");
+    } else {
+      result += parameter;
+    }
+  }
+  return result;
+}
+
+std::string BasicCredentials(std::string_view user, std::string_view password) {
+  return absl::StrCat("Basic ",
+                      absl::Base64Escape(absl::StrCat(user, ":", password)));
+}
+
+bool SecureUrl(std::string_view url) {
+  const auto parsed = ada::parse<ada::url_aggregator>(url);
+  if (!parsed) {
+    return false;
+  }
+  if (parsed->get_protocol() == "https:") {
+    return true;
+  }
+  std::string_view host = parsed->get_hostname();
+  if (host.starts_with('[')) {
+    host = host.substr(1, host.size() - 2);
+  }
+  asio_ns::error_code ec;
+  const auto address = asio_ns::ip::make_address(host, ec);
+  return parsed->get_protocol() == "http:" &&
+         (host == "localhost" || (!ec && address.is_loopback()));
 }
 
 bool RetryBudget::Allows(bool throttled) const noexcept {
@@ -376,12 +394,7 @@ std::optional<std::string_view> Headers::Find(
 
 std::optional<std::string_view> Response::Find(
   std::string_view name) const noexcept {
-  for (const auto& [key, value] : headers) {
-    if (absl::EqualsIgnoreCase(key, name)) {
-      return value;
-    }
-  }
-  return std::nullopt;
+  return FindHeader(headers, name);
 }
 
 void HeaderMap::Insert(std::string_view name, std::string_view value) {
@@ -408,12 +421,7 @@ void HeaderMap::Erase(std::string_view name) noexcept {
 
 std::optional<std::string_view> HeaderMap::Find(
   std::string_view name) const noexcept {
-  for (const auto& [key, value] : _entries) {
-    if (absl::EqualsIgnoreCase(key, name)) {
-      return value;
-    }
-  }
-  return std::nullopt;
+  return FindHeader(_entries, name);
 }
 
 std::span<const Header> HeaderMap::View() {
@@ -566,10 +574,10 @@ bool Connection::Open(const Url& url, const Options& options) {
     absl::StrAppend(&head, "CONNECT ", url.host, ":", url.port,
                     " HTTP/1.1\r\nHost: ", url.host, ":", url.port, "\r\n");
     if (!options.proxy.username.empty()) {
-      absl::StrAppend(&head, "Proxy-Authorization: Basic ",
-                      absl::Base64Escape(absl::StrCat(
-                        options.proxy.username, ":", options.proxy.password)),
-                      "\r\n");
+      absl::StrAppend(
+        &head, "Proxy-Authorization: ",
+        BasicCredentials(options.proxy.username, options.proxy.password),
+        "\r\n");
     }
     head += "\r\n";
     const asio_ns::const_buffer piece{head.data(), head.size()};
@@ -606,7 +614,7 @@ void Connection::WriteHead(const Url& url, Method method,
   if (!url.target.starts_with('/')) {
     head += '/';
   }
-  AppendTarget(head, url.target);
+  irs::url::AppendEncoded(head, url.target, kUrlBytes);
   head += " HTTP/1.1\r\n";
   bool has_host = false;
   bool has_accept = false;
@@ -650,10 +658,9 @@ void Connection::WriteHead(const Url& url, Method method,
     absl::StrAppend(&head, "Content-Length: ", body_size, "\r\n");
   }
   if (absolute && !options.proxy.username.empty()) {
-    absl::StrAppend(&head, "Proxy-Authorization: Basic ",
-                    absl::Base64Escape(absl::StrCat(options.proxy.username, ":",
-                                                    options.proxy.password)),
-                    "\r\n");
+    absl::StrAppend(
+      &head, "Proxy-Authorization: ",
+      BasicCredentials(options.proxy.username, options.proxy.password), "\r\n");
   }
   head += "\r\n";
 }
@@ -914,16 +921,14 @@ class Pool {
   void Link(Connection& connection) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
     connection.older = _newest;
     connection.newer = nullptr;
-    (_newest != nullptr ? _newest->newer : _oldest) = &connection;
+    (_newest ? _newest->newer : _oldest) = &connection;
     _newest = &connection;
     ++_count;
   }
 
   void Unlink(Connection& connection) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
-    (connection.older != nullptr ? connection.older->newer : _oldest) =
-      connection.newer;
-    (connection.newer != nullptr ? connection.newer->older : _newest) =
-      connection.older;
+    (connection.older ? connection.older->newer : _oldest) = connection.newer;
+    (connection.newer ? connection.newer->older : _newest) = connection.older;
     --_count;
   }
 
@@ -964,7 +969,7 @@ Exchange::Exchange(const Request& request, const Options& options)
   : _request{request},
     _options{options},
     _own_budget{options.retries, options.retry_wait, options.retry_backoff},
-    _budget{request.budget != nullptr ? *request.budget : _own_budget},
+    _budget{request.budget ? *request.budget : _own_budget},
     _url{request.url},
     _body_out{request.body},
     _account{duckdb::TaskScheduler::CurrentAccount()},
@@ -995,10 +1000,6 @@ void Exchange::Interrupted() noexcept {
 bool Exchange::Stopped() {
   absl::MutexLock lock{&_mutex};
   return _interrupted;
-}
-
-bool Exchange::Retry(bool throttled, std::string_view retry_after) {
-  return _budget.Wait(throttled, retry_after) && !Stopped();
 }
 
 void Exchange::Adopt(std::unique_ptr<Connection> connection) noexcept {
@@ -1043,7 +1044,7 @@ bool Exchange::Attempt() {
   for (uint32_t redirects = 0;; ++redirects) {
     Url url;
     if (!ParseUrl(_url, url)) {
-      _result.error = absl::StrCat("URL rejected: ", _url);
+      _result.error = absl::StrCat("URL rejected: ", RedactUrl(_url));
       _result.unsent = true;
       return false;
     }
@@ -1059,6 +1060,9 @@ bool Exchange::Attempt() {
     }
     if (reused) {
       LogConnection(_options, "connection_cache_hit", url);
+      SDB_IF_FAILURE("http_reused_connection_closed") {
+        _connection->stream.Close();
+      }
     }
     for (bool fresh = !reused;; fresh = true) {
       if (fresh) {
@@ -1099,13 +1103,15 @@ bool Exchange::Attempt() {
       }
       const bool unsent = connection.stream.BytesSent() == sent_before;
       if (!fresh && connection.stream.BytesReceived() == received_before &&
-          (unsent || !_request.once)) {
+          (unsent || Repeatable())) {
         key = std::move(connection.key);
         Drop(false);
         continue;
       }
-      _result.error = connection.error.empty() ? connection.stream.Error()
-                                               : std::move(connection.error);
+      _result.error = std::move(connection.error);
+      if (_result.error.empty()) {
+        _result.error = connection.stream.Error();
+      }
       _result.unsent = unsent;
       Drop(false);
       return false;
@@ -1219,8 +1225,10 @@ bool Exchange::Done(bool keep) {
 }
 
 void Exchange::Fail() {
-  _result.error = _connection->error.empty() ? _connection->stream.Error()
-                                             : std::move(_connection->error);
+  _result.error = std::move(_connection->error);
+  if (_result.error.empty()) {
+    _result.error = _connection->stream.Error();
+  }
   _result.status = 0;
   Log();
   Drop(false);
@@ -1260,14 +1268,14 @@ void Exchange::Log() {
   if (!Logged()) {
     return;
   }
+  SDB_IF_FAILURE("slow_http_log") { absl::SleepFor(absl::Milliseconds(500)); }
   auto* logger = _options.logger.get();
   auto map = [](auto&& each) {
     std::vector<std::pair<std::string, std::string>> fields;
     each([&](std::string_view name, std::string_view value) {
-      auto it =
-        std::find_if(fields.begin(), fields.end(), [&](const auto& field) {
-          return absl::EqualsIgnoreCase(field.first, name);
-        });
+      auto it = absl::c_find_if(fields, [&](const auto& field) {
+        return absl::EqualsIgnoreCase(field.first, name);
+      });
       if (it == fields.end()) {
         fields.emplace_back(name, value);
       } else {
@@ -1309,17 +1317,20 @@ void Exchange::Log() {
      _body_size != 0 ? duckdb::Value::UBIGINT(_body_size) : duckdb::Value()}};
   duckdb::Value response;
   if (_head) {
-    const auto code = duckdb::ToHTTPStatusCode(_head->status);
-    const auto name = magic_enum::enum_name(code);
+    const auto status = _head->status;
+    const auto name =
+      magic_enum::enum_name(sdb::network::http::HttpStatus{status});
     duckdb::child_list_t<duckdb::Value> fields = {
-      {"status", duckdb::Value(name.empty() ? std::to_string(_head->status)
-                                            : std::string{name})},
-      {"reason", duckdb::Value(duckdb::HTTPStatusMessage(code))},
+      {"status", duckdb::Value(name.empty() ? absl::StrCat(status)
+                                            : absl::StrCat(name, "_", status))},
+      {"reason",
+       duckdb::Value(std::string{sdb::network::http::ReasonPhrase(status)})},
       {"headers", map([&](auto&& add) {
          for (const auto& [name, value] : _head_headers) {
            add(name, value);
          }
-       })}};
+       })},
+    };
     response = duckdb::Value::STRUCT(std::move(fields));
   } else if (!_result.error.empty()) {
     duckdb::child_list_t<duckdb::Value> fields = {
@@ -1441,13 +1452,21 @@ Response Fetch(const Request& request, const Options& options) {
   response.url = request.url;
   Sink sink{response};
   auto result = Send(request, options, sink);
-  if (result.interrupted) {
-    throw duckdb::InterruptException();
+  const bool may_have_acted = request.once && !result.unsent;
+  if (result.interrupted && !may_have_acted) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG(irs::pg::kCanceledByUser));
   }
   response.status = result.status;
   response.unsent = result.unsent;
   response.error = std::move(result.error);
   return response;
+}
+
+Response Fetch(Request request, std::string_view body, const Options& options) {
+  const std::span<const char> piece{body};
+  request.body = {&piece, body.empty() ? size_t{0} : size_t{1}};
+  return Fetch(request, options);
 }
 
 }  // namespace irs::http

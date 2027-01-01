@@ -39,7 +39,6 @@
 #include <vector>
 
 #include "iresearch/parallel/shared_steps.hpp"
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
@@ -212,8 +211,12 @@ class CountedGroups : public LimitedGroups {
   CountedGroups(duckdb::Allocator& allocator, size_t most);
 
   void Prepare() { _words.ClearTogether(); }
-  void Expect(duckdb::hash_t hash) const;
-  void ExpectNew(duckdb::hash_t hash) const;
+  void Expect(duckdb::hash_t hash) const {
+    __builtin_prefetch(&_words.At(hash >> 6));
+  }
+  void ExpectNew(duckdb::hash_t hash) const {
+    __builtin_prefetch(&_words.At(hash >> 6), 1);
+  }
   bool Knows(duckdb::hash_t hash) const;
   Answer Add(duckdb::hash_t hash, bool is_open);
 
@@ -230,8 +233,12 @@ class SharedGroups : public LimitedGroups {
 
   void Prepare() { _tags.ClearTogether(); }
   bool HelpPrepare() { return _tags.HelpClear(); }
-  void Expect(duckdb::hash_t hash) const;
-  void ExpectNew(duckdb::hash_t hash) const;
+  void Expect(duckdb::hash_t hash) const {
+    __builtin_prefetch(&_tags.At(hash));
+  }
+  void ExpectNew(duckdb::hash_t hash) const {
+    __builtin_prefetch(&_tags.At(hash), 1);
+  }
   bool Knows(duckdb::hash_t hash) const;
   Answer Add(duckdb::hash_t hash, bool is_open);
   size_t SelectKnown(std::span<const duckdb::hash_t> hashes,
@@ -328,8 +335,14 @@ class GroupSample {
 
 class KnownRanges {
  public:
-  bool Take(const std::string& first, const std::string& end,
-            const std::optional<std::string>& bound);
+  enum class Answer : uint8_t {
+    Taken,
+    Overlaps,
+    Busy,
+  };
+
+  Answer Take(const std::string& first, const std::string& end,
+              const std::optional<std::string>& bound);
   void Reset();
 
  private:
@@ -499,10 +512,9 @@ class SelectedGroups {
   duckdb::DataChunk& GroupsOfRuns();
   size_t Count() const { return _taken_groups->size(); }
   size_t CountOfRuns() const {
-    return _taken_hashes == nullptr ? Count() : _taken_runs->count;
+    return !_taken_hashes ? Count() : _taken_runs->count;
   }
-  size_t AddTo(duckdb::GroupedAggregateHashTable& table,
-               const std::vector<duckdb::idx_t>& filter);
+  size_t AddTo(duckdb::GroupedAggregateHashTable& table);
 
  private:
   void Hash();
@@ -555,8 +567,7 @@ class GroupsInBound {
   }
   duckdb::DataChunk& KeysOfRuns();
   double PartOfFrequentWithin(const RowSample& sample, double part_of_groups);
-  size_t AddTo(duckdb::GroupedAggregateHashTable& table,
-               const std::vector<duckdb::idx_t>& filter);
+  size_t AddTo(duckdb::GroupedAggregateHashTable& table);
   void AppendTo(duckdb::DataChunk& groups, duckdb::DataChunk& payload) const {
     _selected.AppendTo(groups, payload);
   }
@@ -598,13 +609,12 @@ class BoundedGroups {
   BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound, size_t threads,
                 size_t parts = 1);
 
-  void AddTo(duckdb::GroupedAggregateHashTable& table, GroupsInBound& groups,
-             const std::vector<duckdb::idx_t>& filter) {
-    AddTo(table, groups, filter, groups.Count());
+  void AddTo(duckdb::GroupedAggregateHashTable& table, GroupsInBound& groups) {
+    AddTo(table, groups, groups.Count());
   }
   template<typename Groups>
   size_t AddTo(duckdb::GroupedAggregateHashTable& table, Groups& groups,
-               const std::vector<duckdb::idx_t>& filter, size_t rows_in_bound);
+               size_t rows_in_bound);
   size_t CountAhead(duckdb::GroupedAggregateHashTable& table,
                     GroupsInBound& in_bound, duckdb::DataChunk& groups,
                     duckdb::DataChunk& payload);
@@ -613,6 +623,7 @@ class BoundedGroups {
   void KnowOwnBest(duckdb::GroupedAggregateHashTable& table);
   void KeepAllGroups(duckdb::GroupedAggregateHashTable& table, bool keeps_all);
   void TakeRowsOf(duckdb::GroupedAggregateHashTable& table);
+  void AddPoints();
   void ForgetTable(duckdb::GroupedAggregateHashTable& table);
   std::string Finish(duckdb::GroupedAggregateHashTable& table);
   double KeptPart(duckdb::GroupedAggregateHashTable& table);
@@ -639,7 +650,6 @@ class BoundedGroups {
 
   void StartCounting(Counting counting);
   void StartAlone();
-  void AddPoints();
   void CountNewGroups(duckdb::GroupedAggregateHashTable& table);
   void StartOwn(duckdb::GroupedAggregateHashTable& table);
   void AddToOwn(duckdb::GroupedAggregateHashTable& table);
@@ -735,8 +745,7 @@ class FirstGroups {
   FirstGroups(SharedGroups& first, size_t threads, size_t expected_rows);
 
   bool AddTo(duckdb::GroupedAggregateHashTable& table,
-             duckdb::DataChunk& groups, duckdb::DataChunk& payload,
-             const std::vector<duckdb::idx_t>& filter);
+             duckdb::DataChunk& groups, duckdb::DataChunk& payload);
   void ShareRowsOf(duckdb::GroupedAggregateHashTable& table);
   size_t OfferedRows() const { return _offered; }
   bool Shares() const { return _phase == Phase::Shares; }
@@ -752,8 +761,7 @@ class FirstGroups {
   void Look(size_t created);
   bool StillPays();
   bool AddKnown(duckdb::GroupedAggregateHashTable& table,
-                duckdb::DataChunk& groups, duckdb::DataChunk& payload,
-                const std::vector<duckdb::idx_t>& filter);
+                duckdb::DataChunk& groups, duckdb::DataChunk& payload);
   size_t SpareGroups() const;
 
   SharedGroups& _first;
@@ -788,7 +796,6 @@ class FoundGroups {
   GrowingSteps _steps;
   ChunkPart _groups;
   duckdb::DataChunk _no_payload;
-  const std::vector<duckdb::idx_t> _no_filter;
 };
 
 }  // namespace irs

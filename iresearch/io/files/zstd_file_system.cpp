@@ -13,16 +13,14 @@
 
 #include <absl/base/internal/endian.h>
 
-#include <exception>
 #include <memory>
 #include <string>
-#include <utility>
 
 #include "iresearch/io/files/compression_type.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "zstd.h"
@@ -52,7 +50,7 @@ class ZstdPieceDecompressor : public PieceDecompressor {
     std::string error;
     if (!decompressor.TryDecompress(BlockCodec::ZSTD, piece, span.size, out,
                                     span.output_size, error)) {
-      throw IOException(error);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(error));
     }
   }
   void Begin(const_data_ptr_t piece, const PieceSpan& span) override {
@@ -75,10 +73,12 @@ class ZstdPieceDecompressor : public PieceDecompressor {
         const auto consumed = input_size;
         std::string error;
         if (!decoder->Decode(input, input_size, target, room, error)) {
-          throw IOException(error);
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                          ERR_MSG(error));
         }
         if (room == before && input_size == consumed) {
-          throw IOException("A ZSTD frame ends before its content size");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                          ERR_MSG("A ZSTD frame ends before its content size"));
         }
       }
       count -= step;
@@ -101,41 +101,7 @@ constexpr uint32_t ZSTD_SKIPPABLE_MASK = 0xFFFFFFF0;
 constexpr idx_t ZSTD_SKIPPABLE_HEADER = 8;
 constexpr idx_t ZSTD_PIECE_LIMIT = idx_t(1) << 26;
 
-struct ZStdFileSystemHolder {
-  ZStdFileSystem zstd_fs;
-};
-
-class ZStdFile : private ZStdFileSystemHolder, public CompressedFile {
- public:
-  ZStdFile(QueryContext context, std::unique_ptr<FileHandle> child_handle_p,
-           const std::string& path, bool write)
-    : CompressedFile(zstd_fs, std::move(child_handle_p), path) {
-    Initialize(context, write);
-  }
-
-  FileCompressionType GetFileCompressionType() override {
-    return FileCompressionType::ZSTD;
-  }
-};
-
 }  // namespace
-
-std::unique_ptr<FileHandle> ZStdFileSystem::OpenCompressedFile(
-  QueryContext context, std::unique_ptr<FileHandle> handle, bool write) {
-  try {
-    auto path = handle->path;
-    return std::make_unique<ZStdFile>(context, std::move(handle), path, write);
-  } catch (...) {
-    auto error = std::current_exception();
-    if (handle) {
-      try {
-        handle->AbortWrite();
-      } catch (...) {  // NOLINT
-      }
-    }
-    std::rethrow_exception(error);
-  }
-}
 
 std::unique_ptr<StreamWrapper> ZStdFileSystem::CreateStream() {
   return CreateCodecStream(BlockCodec::ZSTD, "ZSTD", false);
@@ -189,7 +155,5 @@ idx_t ZStdFileSystem::OutBufferSize() { return ZstdStreamOutSize(); }
 int64_t ZStdFileSystem::DefaultCompressionLevel() {
   return ZSTD_defaultCLevel();
 }
-
-int64_t ZStdFileSystem::MaximumCompressionLevel() { return ZSTD_maxCLevel(); }
 
 }  // namespace duckdb

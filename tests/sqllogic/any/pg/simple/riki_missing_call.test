@@ -1,0 +1,22 @@
+statement ok
+CREATE TABLE missing_calls (hero TEXT, missing BOOLEAN);
+
+statement ok
+INSERT INTO missing_calls VALUES ('Riki', TRUE), ('Pudge', FALSE), ('Meepo', NULL);
+
+statement ok
+CREATE TABLE sightings (hero TEXT, revealed BOOLEAN);
+
+statement ok
+INSERT INTO sightings VALUES ('Pudge', TRUE), ('Meepo', NULL);
+
+query
+SELECT c.hero, c.missing = NOT EXISTS (SELECT 1 FROM sightings s WHERE s.hero = c.hero) AS accurate,
+       c.missing IS NOT DISTINCT FROM NOT (SELECT revealed FROM sightings s WHERE s.hero = c.hero) AS confirmed
+FROM missing_calls c
+ORDER BY c.hero;
+----
+hero	accurate	confirmed
+Meepo	NULL	t
+Pudge	t	t
+Riki	t	f

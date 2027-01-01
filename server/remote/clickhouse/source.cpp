@@ -32,6 +32,7 @@
 #include <utility>
 
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/builtin/modules.hpp"
@@ -169,13 +170,11 @@ catalog::Options ParseUri(std::string_view uri) {
     set("database", path.substr(1));
   }
   if (query != std::string_view::npos) {
-    for (const std::string_view pair :
-         absl::StrSplit(tail.substr(query + 1), '&', absl::SkipEmpty())) {
-      const auto equal = pair.find('=');
-      set(pair.substr(0, equal), equal == std::string_view::npos
-                                   ? std::string_view{}
-                                   : pair.substr(equal + 1));
-    }
+    irs::url::ForEachParameter(
+      tail.substr(query + 1),
+      [&](std::string_view name, std::optional<std::string_view> value) {
+        set(name, value.value_or(""));
+      });
   }
   return options;
 }

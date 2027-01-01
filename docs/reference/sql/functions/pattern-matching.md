@@ -343,21 +343,25 @@ Returns the groups of every match as an array of structs:
 
 <SqlLogicTest id="reference/sql/functions/pattern-matching/regexp_extract_all_names" />
 
-#### `regexp_match(string, regex)`
+#### `regexp_match(string, regex[, options])` {#regexp_matchstring-regex}
 
 Returns the groups of the first match as a text array. If the pattern has no groups, the array holds the whole match. If nothing matches, the result is `NULL`:
 
 <SqlLogicTest id="reference/sql/functions/pattern-matching/regexp_match" />
 
-`regexp_match` takes no options. To ignore letter case, start the pattern with `(?i)`.
+The option `'i'` ignores letter case, as in `regexp_match(body, 'ord-\d+', 'i')`. `NULL` as options gives `NULL`.
 
 <a id="regexp_substrstring-regex-start"></a>
 
-#### `regexp_substr(string, regex[, start[, n]])`
+#### `regexp_substr(string, regex[, start[, n[, options[, group]]]])` {#regexp_substrstring-regex-start-n}
 
 Returns the first match, or match number `n`, or `NULL` if there is none. `start` is the position of the character where the search begins, and `^` still matches only at the start of the string. Both count from `1`, and a smaller number is an error. [`substring(string FROM regex)`](text.md#substringstring-pattern) is similar, and returns the first group if the pattern has one:
 
 <SqlLogicTest id="reference/sql/functions/pattern-matching/regexp_substr" />
+
+With a `group`, the result is the text of that group in the match, or `NULL` if the group took no part in it. `0` stands for the whole match. The [options](#options-for-regular-expression-functions) come before it, and can be empty:
+
+<SqlLogicTest id="reference/sql/functions/pattern-matching/regexp_substr_group" />
 
 <a id="using-regexp_replace"></a>
 
@@ -376,6 +380,12 @@ An empty replacement deletes the matches:
 <SqlLogicTest id="reference/sql/functions/pattern-matching/regexp_replace_clean" />
 
 A string without a match is returned as it is.
+
+#### `regexp_replace(string, regex, replacement, start[, n[, options]])`
+
+Looks for matches from the character at position `start` on, and replaces match number `n` of them, or every one if `n` is `0`. Without `n`, it replaces the first:
+
+<SqlLogicTest id="reference/sql/functions/pattern-matching/regexp_replace_nth" />
 
 #### Use groups in the replacement
 
@@ -419,13 +429,15 @@ The [options](#options-for-regular-expression-functions) are those of `regexp_sp
 
 <SqlLogicTest id="reference/sql/functions/pattern-matching/count_and_position" />
 
-#### `regexp_count(string, regex[, start])`
+#### `regexp_count(string, regex[, start[, options]])` {#regexp_countstring-regex-start}
 
 Returns the number of matches, which don't overlap. `start` works as in [`regexp_substr`](#regexp_substrstring-regex-start-n).
 
-#### `regexp_instr(string, regex[, start[, n]])`
+#### `regexp_instr(string, regex[, start[, n[, endoption[, options[, group]]]]])` {#regexp_instrstring-regex-start-n}
 
-Returns the position of the first character of the match, or `0` if nothing matches. The first character of the string has the position `1`. `start` and `n` work as in [`regexp_substr`](#regexp_substrstring-regex-start-n).
+Returns the position of the first character of the match, or `0` if nothing matches. The first character of the string has the position `1`. `start`, `n` and `group` work as in [`regexp_substr`](#regexp_substrstring-regex-start-n). If `endoption` is `1` instead of `0`, the result is the position after the match:
+
+<SqlLogicTest id="reference/sql/functions/pattern-matching/regexp_instr_end" />
 
 ### Regex options {#options-for-regular-expression-functions}
 
@@ -527,7 +539,6 @@ The functions differ in their arguments and results:
 
 - `regexp_matches` returns `true` or `false`. For the matching text, use [`regexp_match`](#regexp_matchstring-regex) or [`regexp_extract_all`](#regexp_extract_allstring-regex-group--0-options).
 - Flags work only in the functions that have an `options` argument on this page. The letters are those of [Regex options](#options-for-regular-expression-functions).
-- `regexp_replace` has no arguments for a start position and a match number.
 
 <a id="using-regexp_matches"></a>
 

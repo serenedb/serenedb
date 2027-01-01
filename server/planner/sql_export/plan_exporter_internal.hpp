@@ -20,22 +20,9 @@ namespace duckdb {
 
 class Expression;
 class LogicalOperator;
-class LogicalMaterializedCTE;
-class LogicalCTERef;
-class LogicalRecursiveCTE;
-class LogicalComparisonJoin;
-class LogicalColumnDataGet;
 class LogicalGet;
-class LogicalExpressionGet;
-class LogicalFilter;
 class LogicalProjection;
-class LogicalSecureView;
-class LogicalSample;
-class LogicalPivot;
-class LogicalLimit;
-class LogicalSetOperation;
 class LogicalAggregate;
-struct LogicalExtensionOperator;
 class ClientContext;
 
 using LogicalPlanSQLFieldResult =
@@ -75,7 +62,10 @@ struct LogicalPlanSQLExportHelpers {
     const LogicalPlanVerificationPath& path,
     LogicalPlanVerificationFunctionIdentity source, std::string guard);
 
-  static Identifier FieldIdentifier(idx_t ordinal);
+  static Identifier FieldIdentifier(idx_t ordinal) {
+    return Identifier(absl::StrCat("c", ordinal));
+  }
+  static std::vector<Identifier> FieldIdentifiers(idx_t count);
 
   static LogicalPlanSQLFieldResult CreateFields(
     LogicalOperator& op, const LogicalPlanVerificationPath& path);
@@ -84,11 +74,6 @@ struct LogicalPlanSQLExportHelpers {
     const std::vector<
       std::reference_wrapper<const LogicalPlanSQLExportedChild>>& children,
     const std::vector<optional_ptr<const SelectNode>>& plain_scopes = {});
-
-  static void PropagateSemanticTypes(
-    std::vector<LogicalPlanSQLExportField>& fields,
-    const std::vector<
-      std::reference_wrapper<const LogicalPlanSQLExportedChild>>& children);
 
   static std::unique_ptr<TableRef> CreateSubquery(
     LogicalPlanSQLExportedChild child);

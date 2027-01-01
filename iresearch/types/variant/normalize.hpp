@@ -11,12 +11,15 @@
 
 #pragma once
 
-#include "iresearch/types/date.hpp"
-#include "iresearch/types/datetime.hpp"
-#include "iresearch/types/interval.hpp"
-#include "iresearch/types/timestamp.hpp"
+#include <span>
+
+#include "iresearch/types/variant/blob_writer.hpp"
+#include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/utils.hpp"
-#include "iresearch/utils/serializer/encoding_util.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/variant.hpp"
 
 namespace duckdb {
 
@@ -24,11 +27,11 @@ struct VariantNormalizerState {
  public:
   VariantNormalizerState(idx_t result_row, VariantVectorData& source,
                          OrderedOwningStringMap<uint32_t>& dictionary,
-                         SelectionVector& keys_selvec);
+                         SelectionVector& keys_selvec,
+                         VariantKeySorter& key_sorter);
 
  public:
-  data_ptr_t GetDestination();
-  uint32_t GetOrCreateIndex(const string_t& key);
+  data_ptr_t GetDestination() { return blob_data + blob_size; }
 
  public:
   uint32_t keys_size = 0;
@@ -39,6 +42,7 @@ struct VariantNormalizerState {
   VariantVectorData& source;
   OrderedOwningStringMap<uint32_t>& dictionary;
   SelectionVector& keys_selvec;
+  VariantKeySorter& key_sorter;
 
   uint64_t keys_offset;
   uint64_t children_offset;
@@ -51,71 +55,87 @@ struct VariantNormalizerState {
   uint32_t* keys_indexes;
 };
 
-struct VariantNormalizer {
-  using result_type = void;
-
-  static void VisitNull(VariantNormalizerState& state);
-  static void VisitBoolean(bool val, VariantNormalizerState& state);
+struct VariantNormalizer : VariantBlobWriter<VariantNormalizerState> {
   static void VisitMetadata(VariantLogicalType type_id,
                             VariantNormalizerState& state);
-
-  template<typename T>
-  static void VisitInteger(T val, VariantNormalizerState& state) {
-    Store<T>(val, state.GetDestination());
-    state.blob_size += sizeof(T);
-  }
-  static void VisitFloat(float val, VariantNormalizerState& state);
-  static void VisitDouble(double val, VariantNormalizerState& state);
-  static void VisitUUID(hugeint_t val, VariantNormalizerState& state);
-  static void VisitDate(date_t val, VariantNormalizerState& state);
-  static void VisitInterval(interval_t val, VariantNormalizerState& state);
-  static void VisitTime(dtime_t val, VariantNormalizerState& state);
-  static void VisitTimeNanos(dtime_ns_t val, VariantNormalizerState& state);
-  static void VisitTimeTZ(dtime_tz_t val, VariantNormalizerState& state);
-  static void VisitTimestampSec(timestamp_sec_t val,
-                                VariantNormalizerState& state);
-  static void VisitTimestampMs(timestamp_ms_t val,
-                               VariantNormalizerState& state);
-  static void VisitTimestamp(timestamp_t val, VariantNormalizerState& state);
-  static void VisitTimestampNanos(timestamp_ns_t val,
-                                  VariantNormalizerState& state);
-  static void VisitTimestampTZ(timestamp_tz_t val,
-                               VariantNormalizerState& state);
-  static void VisitTimestampTZNanos(timestamp_tz_ns_t val,
-                                    VariantNormalizerState& state);
-
-  static void VisitString(const string_t& str, VariantNormalizerState& state);
-  static void VisitBlob(const string_t& blob, VariantNormalizerState& state);
-  static void VisitBignum(const string_t& bignum,
-                          VariantNormalizerState& state);
-  static void VisitGeometry(const string_t& geom,
-                            VariantNormalizerState& state);
-  static void VisitBitstring(const string_t& bits,
-                             VariantNormalizerState& state);
-
-  template<typename T>
-  static void VisitDecimal(T val, uint32_t width, uint32_t scale,
-                           VariantNormalizerState& state) {
-    state.blob_size +=
-      EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), width);
-    state.blob_size +=
-      EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), scale);
-    Store<T>(val, state.GetDestination());
-    state.blob_size += sizeof(T);
-  }
-
-  static void VisitArray(const UnifiedVariantVectorData& variant, idx_t row,
-                         const VariantNestedData& nested_data, idx_t depth,
+  static void VisitArray(PlainVariantNode array, idx_t depth,
                          VariantNormalizerState& state);
-  static void VisitObject(const UnifiedVariantVectorData& variant, idx_t row,
-                          const VariantNestedData& nested_data, idx_t depth,
+  static void VisitObject(PlainVariantNode object, idx_t depth,
                           VariantNormalizerState& state);
-  static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t,
-                           VariantNormalizerState& state);
+  static void WriteFields(PlainVariantNode object,
+                          std::span<const uint32_t> fields,
+                          VariantNormalizerState& state);
 
  public:
-  static idx_t MaxBlobSize(const UnifiedVariantVectorData& variant, idx_t row);
   static void Normalize(const Vector& input, Vector& output);
+  template<typename HasValues, typename Write>
+  static void WriteRows(const Vector& input,
+                        const UnifiedVariantVectorData& variant, idx_t count,
+                        HasValues&& has_values, Write&& write, Vector& output);
+
+ private:
+  static idx_t MaxBlobSize(const UnifiedVariantVectorData& variant, idx_t row);
 };
+
+template<typename HasValues, typename Write>
+void VariantNormalizer::WriteRows(const Vector& input,
+                                  const UnifiedVariantVectorData& variant,
+                                  idx_t count, HasValues&& has_values,
+                                  Write&& write, Vector& output) {
+  //! Take the original sizes of the lists, the result will be similar size,
+  //! never bigger
+  const auto prepare = [](const Vector& source, Vector& target) {
+    const auto size = ListVector::GetTotalEntryCount(source);
+    ListVector::Reserve(target, size);
+    ListVector::SetListSize(target, 0);
+    return size;
+  };
+  auto& keys = VariantVector::GetKeys(output);
+  auto& children = VariantVector::GetChildren(output);
+  auto& values = VariantVector::GetValues(output);
+  auto& data = VariantVector::GetData(output);
+  SelectionVector keys_selvec(prepare(VariantVector::GetKeys(input), keys));
+  prepare(VariantVector::GetChildren(input), children);
+  prepare(VariantVector::GetValues(input), values);
+
+  auto& keys_entry = ListVector::GetChildMutable(keys);
+  OrderedOwningStringMap<uint32_t> dictionary(
+    StringVector::GetStringAllocator(keys_entry));
+  VariantKeySorter key_sorter;
+
+  const auto grow = [](Vector& list, list_entry_t& entry, uint32_t size) {
+    entry.length = size;
+    ListVector::SetListSize(list, entry.offset + size);
+  };
+  VariantVectorData variant_data(output);
+  for (idx_t row = 0; row < count; row++) {
+    if (!has_values(row)) {
+      FlatVector::SetNull(output, row, true);
+      continue;
+    }
+    auto& blob = variant_data.blob_data[row];
+    const auto max_size = MaxBlobSize(variant, row);
+    blob = StringVector::EmptyString(data, max_size);
+    auto& keys_entry = variant_data.keys_data[row];
+    auto& children_entry = variant_data.children_data[row];
+    auto& values_entry = variant_data.values_data[row];
+    keys_entry.offset = ListVector::GetListSize(keys);
+    children_entry.offset = ListVector::GetListSize(children);
+    values_entry.offset = ListVector::GetListSize(values);
+
+    VariantNormalizerState state(row, variant_data, dictionary, keys_selvec,
+                                 key_sorter);
+    write(row, state);
+
+    blob.SetSizeAndFinalize(state.blob_size, max_size);
+    grow(keys, keys_entry, state.keys_size);
+    grow(children, children_entry, state.children_size);
+    grow(values, values_entry, state.values_size);
+  }
+
+  VariantUtils::FinalizeVariantKeys(output, dictionary, keys_selvec,
+                                    ListVector::GetListSize(keys));
+  keys_entry.Slice(keys_selvec, ListVector::GetListSize(keys));
+}
 
 }  // namespace duckdb

@@ -53,7 +53,7 @@ WHERE body @@ 'failed' AND (attrs).region LIKE 'u%s' GROUP BY sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: sff_idx; Lookup: search; Column Filter: ((attrs.region >= 'u') AND (attrs.region < 'v') AND (attrs.region ~~ 'u%s')); TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev
+    IRESEARCH_SCAN (est=1) Index: sff_idx; Lookup: search; Column Filter: ((attrs.region >= 'u') AND (attrs.region ~~ 'u%s')); TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev
       Index Filter:
         Term {Field: body(string); Value: failed}
 

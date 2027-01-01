@@ -20,9 +20,6 @@
 
 #include "iresearch/formats/ivf/writer.hpp"
 
-#include <absl/random/internal/pcg_engine.h>
-#include <absl/random/random.h>
-
 #include <algorithm>
 #include <cstring>
 #include <span>
@@ -38,6 +35,8 @@
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/ivf/reader.hpp"
+#include "iresearch/formats/ivf/reservoir.hpp"
+#include "iresearch/formats/vector_batches.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/features.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -85,9 +84,7 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
     });
   const size_t n_clusters = centroids.NumClusters();
 
-  std::vector<float> train;
-  size_t train_seen = 0;
-  absl::random_internal::pcg32_oneseq_engine train_rng{kTrainSeed};
+  VectorReservoir train{train_cap, d, kTrainSeed};
 
   std::vector<uint32_t> doc_cluster;
   doc_cluster.reserve(rows);
@@ -100,16 +97,6 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
     std::vector<std::span<const float>> cents(
       needs_centroid ? STANDARD_VECTOR_SIZE : 0);
     size_t gathered = 0;
-    const auto reservoir = [&] -> float* {
-      size_t slot = train_seen;
-      if (train_seen >= train_cap) {
-        slot = absl::Uniform<size_t>(train_rng, 0, train_seen + 1);
-      } else {
-        train.insert(train.end(), d, 0.f);
-      }
-      ++train_seen;
-      return slot < train_cap ? train.data() + slot * d : nullptr;
-    };
     const auto flush = [&] {
       if (gathered == 0) {
         return;
@@ -132,7 +119,7 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
           result.cluster_centroids.try_emplace(cluster, cents[j]);
         }
         if (sample_train) {
-          if (float* dst = reservoir()) {
+          if (float* dst = train.Next()) {
             const float* v = gather.data() + j * d;
             if (train_residuals) {
               const auto c = cents[j];
@@ -151,21 +138,23 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
       gather.clear();
       gathered = 0;
     };
-    StreamRowBatches(vector_column, rows, ctx,
-                     [&](uint64_t first, duckdb::idx_t n, const float* p,
-                         const duckdb::ValidityMask& mask) {
-                       for (duckdb::idx_t k = 0; k < n; ++k) {
-                         if (!mask.RowIsValid(k)) {
-                           continue;
-                         }
-                         valid_rows.push_back(first + k);
-                         const float* v = p + static_cast<size_t>(k) * d;
-                         gather.insert(gather.end(), v, v + d);
-                         if (++gathered >= STANDARD_VECTOR_SIZE) {
-                           flush();
-                         }
-                       }
-                     });
+    VectorBatches{vector_column, ctx}.Read(
+      0, rows,
+      [&](uint64_t first, duckdb::idx_t n, const float* p,
+          const duckdb::ValidityMask& mask) {
+        for (duckdb::idx_t k = 0; k < n; ++k) {
+          if (!mask.RowIsValid(k)) {
+            continue;
+          }
+          valid_rows.push_back(first + k);
+          const float* v = p + static_cast<size_t>(k) * d;
+          gather.insert(gather.end(), v, v + d);
+          if (++gathered >= STANDARD_VECTOR_SIZE) {
+            flush();
+          }
+        }
+        return true;
+      });
     flush();
     SDB_ASSERT(doc_cluster.size() == valid_rows.size());
   }
@@ -173,8 +162,9 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
     return result;
   }
 
-  if (sample_train && train_seen != 0) {
-    qw->Train(train.data(), train.size() / d);
+  if (train.Seen() != 0) {
+    const auto sample = train.Take();
+    qw->Train(sample.data(), sample.size() / d);
   }
 
   result.cluster_offsets.assign(n_clusters + 1, 0);
@@ -313,7 +303,7 @@ void IvfTermReader::WriteTermPayload(duckdb::WriteStream& out,
                                      std::span<const doc_id_t> docs) {
   SDB_ASSERT(_qw && _vectors && _vectors->Child() && _ctx);
   const size_t cluster = _term_idx++;
-  if (_cluster_centroids != nullptr) {
+  if (_cluster_centroids) {
     const auto it = _cluster_centroids->find(static_cast<uint32_t>(cluster));
     if (it != _cluster_centroids->end()) {
       SDB_ASSERT(it->second.size() == _d);
@@ -392,8 +382,6 @@ const BasicTermReader* IvfWriter::ClusterReader(
   return _reader.get();
 }
 
-IvfWriter::IvfWriter(AnnInfo info) : _info{std::move(info)} {}
-
-IvfWriter::~IvfWriter() = default;
+IvfWriter::IvfWriter(AnnInfo info) : _info{info} {}
 
 }  // namespace irs

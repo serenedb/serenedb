@@ -76,7 +76,7 @@ class AsyncFileWriter : public WriteStream,
   void WriteData(std::unique_ptr<AsyncWriteBuffer> buffer);
 
   //! Delay async task scheduling while the returned guard is alive.
-  BatchGuard StartBatch();
+  BatchGuard StartBatch() { return BatchGuard(*this); }
   //! Wait until all registered writes have reached the file handle, and rethrow
   //! any async write error.
   void WaitAll();
@@ -96,19 +96,7 @@ class AsyncFileWriter : public WriteStream,
   idx_t GetPhysicalFileSize();
 
  private:
-  enum class FileWritePublicationState : uint8_t {
-    //! The underlying file handle has not completed a close attempt.
-    NOT_ATTEMPTED,
-    //! The underlying file handle closed successfully.
-    PUBLISHED,
-    //! The underlying file handle threw while closing, so publication is
-    //! unknown.
-    UNKNOWN,
-  };
-
-  using BatchDrainMode = ManagedAsyncWriteStreamQueue::BatchDrainMode;
   using ScheduleMode = ManagedAsyncWriteStreamQueue::ScheduleMode;
-  using SchedulePolicy = ManagedAsyncWriteStreamQueue::SchedulePolicy;
 
   //! Copy the provided bytes into owned storage and register them for
   //! asynchronous writing.
@@ -116,17 +104,7 @@ class AsyncFileWriter : public WriteStream,
 
   //! Register an owned buffer for writing, using the configured
   //! synchronous/asynchronous mode.
-  void RegisterWrite(std::unique_ptr<AsyncWriteBuffer> buffer,
-                     ScheduleMode schedule_mode = ScheduleMode::ALLOW);
-  //! Register an owned buffer whose bytes were already counted in
-  //! total_written.
-  void RegisterStagedWrite(std::unique_ptr<AsyncWriteBuffer> buffer,
-                           idx_t offset,
-                           ScheduleMode schedule_mode = ScheduleMode::ALLOW);
-  //! Add a buffer with its assigned file offset to the configured sync/async
-  //! write path.
-  void RegisterWriteInternal(std::unique_ptr<AsyncWriteBuffer> buffer,
-                             idx_t offset, ScheduleMode schedule_mode);
+  void RegisterWrite(std::unique_ptr<AsyncWriteBuffer> buffer);
   //! Write caller-owned bytes through the local staging buffer when async
   //! draining is disabled.
   void WriteDataSynchronously(data_ptr_t buffer, idx_t write_size);
@@ -135,21 +113,25 @@ class AsyncFileWriter : public WriteStream,
   void WriteDataInternal(const_data_ptr_t buffer, idx_t write_size);
   //! Adopt an owned write buffer after public error handling has run.
   void WriteDataInternal(std::unique_ptr<AsyncWriteBuffer> buffer);
+  void Stage(const_data_ptr_t buffer, idx_t write_size);
   //! Move any staged copied bytes into the pending write queue.
   void SealCopiedBuffer(ScheduleMode schedule_mode = ScheduleMode::ALLOW);
   //! Enter a registration batch, delaying async draining until the batch is
   //! left.
-  void BeginBatch();
+  void BeginBatch() { write_queue->BeginBatch(); }
   //! Leave a registration batch without scheduling, blocking, or throwing.
-  void LeaveBatch() noexcept;
+  void LeaveBatch() noexcept { write_queue->LeaveBatch(); }
   //! Rethrow the first terminal stream error.
   void RethrowError() const;
+  void VerifyOpen();
 
   //! Return the file handle's write ordering contract.
-  FileWriteMode GetWriteMode() override;
+  FileWriteMode GetWriteMode() override { return handle->GetWriteMode(); }
   //! Return whether this writer targets a local file-like handle.
   bool IsLocalFile() override;
-  bool WritesMayBlock() override;
+  bool WritesMayBlock() override {
+    return !(local_in_place && IsLocalFile()) && handle->WritesMayBlock();
+  }
   //! Write bytes to the underlying file handle at the assigned logical stream
   //! offset.
   void Write(data_ptr_t buffer, idx_t size, idx_t offset) override;
@@ -157,9 +139,6 @@ class AsyncFileWriter : public WriteStream,
   void Write(data_ptr_t buffer, idx_t size) override;
   //! Surface an error thrown by an async drain task.
   void RethrowTaskError();
-  //! Wait for scheduled writes, optionally restoring an active registration
-  //! batch afterwards.
-  void WaitAllInternal(BatchDrainMode batch_drain_mode);
 
  private:
   QueryContext context;
@@ -169,9 +148,6 @@ class AsyncFileWriter : public WriteStream,
   bool local_in_place;
   //! Set once the handle has been closed or detached.
   bool finished = false;
-  //! Result of the underlying file handle's close attempt.
-  FileWritePublicationState publication_state =
-    FileWritePublicationState::NOT_ATTEMPTED;
   std::unique_ptr<FileHandle> handle;
   //! Managed queue that owns stream scheduling, backpressure, and write
   //! coalescing.

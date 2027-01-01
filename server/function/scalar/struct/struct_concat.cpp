@@ -55,9 +55,7 @@ static std::unique_ptr<FunctionData> StructConcatBind(
   for (idx_t arg_idx = 0; arg_idx < arguments.size(); arg_idx++) {
     const auto& arg = arguments[arg_idx];
 
-    if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
-    }
+    RequireKnown(arg->GetReturnType());
 
     if (!StructType::IsStruct(arg->GetReturnType())) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),

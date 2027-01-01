@@ -1,0 +1,35 @@
+control substitution on
+
+statement ok
+CREATE TABLE draft AS SELECT * FROM (VALUES (7, 'Pudge'), (24, 'Chinchopa')) d(tick, hero);
+
+statement count 3
+COPY (SELECT * FROM (VALUES (1, 'miss'), (9, 'double kill'), (23, 'pord weather')) h(tick, event))
+TO '${__TEST_DIR__}/hooks.parquet' (FORMAT parquet);
+
+query
+SELECT d.hero, h.event, h.tick - d.tick AS lag
+FROM draft d JOIN h : '${__TEST_DIR__}/hooks.parquet'
+EXACT NEAREST 1 BY DISTANCE abs(d.tick - h.tick)
+ORDER BY d.tick;
+----
+hero	event	lag
+Pudge	double kill	2
+Chinchopa	pord weather	-1
+
+statement error
+SELECT hero FROM draft EXCEPT BY NAME SELECT 'Chinchopa' AS hero;
+----
+db error: ERROR: Invalid combination of EXCEPT and BY NAME
+
+
+statement error
+PREPARE sampled AS SELECT * FROM draft USING SAMPLE $1 ROWS;
+----
+db error: ERROR: Only constants are supported in sample clause currently
+
+
+statement error
+SELECT * FROM draft AT (VERSION => 1) AS d AT (VERSION => 2);
+----
+db error: ERROR: Table reference draft AS d AT (VERSION => 1) cannot have two AT clauses

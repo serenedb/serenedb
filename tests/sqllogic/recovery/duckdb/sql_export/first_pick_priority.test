@@ -1,0 +1,93 @@
+statement ok
+SET threads = 1;
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+statement ok
+CREATE SEQUENCE hooks;
+
+statement ok
+SET VARIABLE gear = {
+    'lane': 'mid', 'gold': 3.22, 'draft': DATE '2026-03-22',
+    'start': TIME '03:22', 'picked': TIMESTAMP '2026-03-22 03:22:00',
+    'support': MAP {'wards': 0}, 'items': ['blink', 'dust'], 'stats': [3, 2, 2]::INT[3]
+};
+
+statement ok
+CREATE MACRO picks() AS TABLE
+SELECT 'Pudge' AS hero, nextval('hooks') IS NOT NULL AS ready
+UNION ALL SELECT 'Chinchopa', nextval('hooks') IS NOT NULL;
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT wave, Pudge, Chinchopa, build.gold, build.lane
+FROM (
+    SELECT *, getvariable('gear') AS build
+    FROM (PIVOT picks() ON hero USING first(ready)) AS draft
+    CROSS JOIN (VALUES (1), (2)) rotations(wave)
+    ORDER BY ALL LIMIT 1
+) AS picks_by_wave;
+----
+wave	Pudge	Chinchopa	gold	lane
+1	t	t	3.22	mid
+
+statement error
+SELECT * FROM (PIVOT picks() ON hero USING first(ready)) AS draft
+CROSS JOIN (VALUES (1), (2)) rotations(wave)
+LIMIT 1;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: SQL cannot retain source chunks for an effectful consumer
+
+
+statement error
+SELECT *, 3.22::DOUBLE AS odds
+FROM (PIVOT picks() ON hero USING first(ready)) AS draft
+CROSS JOIN (VALUES (1), (2)) rotations(wave)
+ORDER BY ALL LIMIT 1;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: SQL cannot retain source chunks for an effectful consumer
+
+
+statement error
+SELECT *, 'mid' COLLATE nocase AS lane
+FROM (PIVOT picks() ON hero USING first(ready)) AS draft
+CROSS JOIN (VALUES (1), (2)) rotations(wave)
+ORDER BY ALL LIMIT 1;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: SQL cannot retain source chunks for an effectful consumer
+
+
+query
+SELECT wave, list_transform([Pudge, Chinchopa], lambda hero : hero IS TRUE) AS connected
+FROM (PIVOT picks() ON hero USING first(ready)) AS draft
+CROSS JOIN (VALUES (1), (2)) rotations(wave)
+ORDER BY ALL LIMIT 1;
+----
+wave	connected
+1	{t,t}
+
+query
+SELECT Pudge, Chinchopa, wave
+FROM (PIVOT picks() ON hero USING first(ready)) AS draft
+JOIN (VALUES (1, true), (2, true)) AS rotations(wave, online)
+    ON draft.Pudge = online
+ORDER BY ALL LIMIT 1;
+----
+Pudge	Chinchopa	wave
+t	t	1
+
+statement error
+SELECT Pudge, Chinchopa, wave
+FROM (PIVOT picks() ON hero USING first(ready)) AS draft
+JOIN (VALUES (1, true), (2, true)) AS rotations(wave, online)
+    ON draft.Pudge = online
+ORDER BY Pudge LIMIT 1;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: SQL cannot retain source chunks for an effectful consumer
+
+
+statement ok
+RESET GLOBAL sdb_faults;

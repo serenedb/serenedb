@@ -1,0 +1,20 @@
+statement ok
+CREATE TABLE calls(id INT, action UNION(buy UNION(gold INT, item VARCHAR), ping BOOLEAN));
+
+statement count 4
+INSERT INTO calls VALUES
+    (1, union_value(buy := union_value(gold := 322))),
+    (2, union_value(buy := union_value(item := 'Pudge Arcana'))),
+    (3, union_value(ping := true)),
+    (4, NULL);
+
+query
+SELECT id, union_tag(action)::VARCHAR AS signal, union_tag(action.buy)::VARCHAR AS intent,
+       to_json(action.buy) AS purchase, action::VARIANT::JSON AS payload
+FROM calls ORDER BY id;
+----
+id	signal	intent	purchase	payload
+1	buy	gold	{"gold":322}	322
+2	buy	item	{"item":"Pudge Arcana"}	"Pudge Arcana"
+3	ping	NULL	NULL	true
+4	NULL	NULL	NULL	NULL

@@ -1,0 +1,177 @@
+# MERGE computes the values of an action only for the rows that take it.
+
+statement ok
+CREATE TABLE mva (id INT PRIMARY KEY, a INT);
+
+
+statement ok
+INSERT INTO mva VALUES (1, 0), (2, 0), (3, 0);
+
+
+statement ok
+CREATE SEQUENCE mva_seq;
+
+
+# row 2 would divide by zero, but takes no action
+statement ok
+MERGE INTO mva t USING (VALUES (1), (2), (3)) s(id) ON t.id = s.id
+	WHEN MATCHED AND t.id = 1 THEN UPDATE SET a = 10 / (t.id - 2);
+
+
+query
+SELECT id, a FROM mva ORDER BY id;
+----
+id	a
+1	-10
+2	0
+3	0
+
+
+statement ok
+MERGE INTO mva t USING (VALUES (1), (2), (3)) s(id) ON t.id = s.id
+	WHEN MATCHED AND t.id = 3 THEN UPDATE SET a = nextval('mva_seq')
+	WHEN MATCHED THEN UPDATE SET a = -1;
+
+
+query
+SELECT id, a FROM mva ORDER BY id;
+----
+id	a
+1	-1
+2	-1
+3	1
+
+
+query
+SELECT nextval('mva_seq') AS next;
+----
+next
+2
+
+
+# the same for inserted rows, and a row that takes another action
+statement ok
+MERGE INTO mva t USING (VALUES (3, 0), (4, 5), (5, 0), (6, 0)) s(id, divisor) ON t.id = s.id
+	WHEN MATCHED THEN UPDATE SET a = s.id * 100
+	WHEN NOT MATCHED AND s.divisor > 0 THEN INSERT VALUES (s.id, 10 / s.divisor)
+	WHEN NOT MATCHED AND s.id = 5 THEN INSERT (id) VALUES (s.id)
+	WHEN NOT MATCHED THEN DO NOTHING;
+
+
+query
+SELECT id, a FROM mva ORDER BY id;
+----
+id	a
+1	-1
+2	-1
+3	300
+4	2
+5	NULL
+
+
+statement error
+MERGE INTO mva t USING (VALUES (3, 0)) s(id, divisor) ON t.id = s.id
+	WHEN MATCHED THEN UPDATE SET a = 1 / s.divisor;
+----
+<REGEX>:(?i).*division by zero.*
+
+
+# an upsert computes the new values only for the rows that are there
+statement ok
+INSERT INTO mva VALUES (4, 5), (7, 0) ON CONFLICT (id) DO UPDATE SET a = 100 / excluded.a;
+
+
+query
+SELECT id, a FROM mva WHERE id IN (4, 7) ORDER BY id;
+----
+id	a
+4	20
+7	0
+
+
+# a value that a generated column reads is computed once
+statement ok
+CREATE TABLE mva_gen (id INT PRIMARY KEY, a BIGINT, doubled BIGINT GENERATED ALWAYS AS (a * 2) STORED, note TEXT DEFAULT 'new');
+
+
+statement ok
+CREATE SEQUENCE mva_gen_seq START 10;
+
+
+statement ok
+MERGE INTO mva_gen t USING (VALUES (1), (2), (3)) s(id) ON t.id = s.id
+	WHEN NOT MATCHED AND s.id < 3 THEN INSERT (id, a) VALUES (s.id, nextval('mva_gen_seq'))
+	WHEN NOT MATCHED THEN INSERT (id, a, note) VALUES (s.id, -5, 'fixed');
+
+
+query
+SELECT count(*) AS n, sum(a) FILTER (WHERE id < 3) AS taken, bool_and(doubled = a * 2) AS same, max(note) FILTER (WHERE id = 3) AS note FROM mva_gen;
+----
+n	taken	same	note
+3	21	t	fixed
+
+
+statement ok
+MERGE INTO mva_gen t USING (VALUES (1), (2), (3), (4)) s(id) ON t.id = s.id
+	WHEN MATCHED AND t.id = 2 THEN UPDATE SET a = nextval('mva_gen_seq'), note = 'changed'
+	WHEN MATCHED AND t.id = 3 THEN DELETE
+	WHEN NOT MATCHED THEN INSERT VALUES (s.id, nextval('mva_gen_seq'), DEFAULT, NULL);
+
+
+query
+SELECT count(*) AS n, sum(a) FILTER (WHERE id IN (2, 4)) AS taken, bool_and(doubled = a * 2) AS same, max(note) FILTER (WHERE id = 2) AS note FROM mva_gen;
+----
+n	taken	same	note
+3	25	t	changed
+
+
+# several columns from one subquery, next to a value that fails for other rows
+statement ok
+MERGE INTO mva_gen t USING (VALUES (1, 0), (2, 1), (4, 0)) s(id, divisor) ON t.id = s.id
+	WHEN MATCHED AND s.divisor > 0 THEN UPDATE SET (a, note) = (SELECT m.a - s.divisor, 'from ' || m.id FROM mva m WHERE m.id = 4)
+	WHEN MATCHED AND t.id = 4 THEN UPDATE SET a = (SELECT max(id) FROM mva) + 1000 / (1 - s.divisor);
+
+
+query
+SELECT id, a, doubled, note FROM mva_gen WHERE id IN (2, 4) ORDER BY id;
+----
+id	a	doubled	note
+2	19	38	from 4
+4	1007	2014	NULL
+
+
+query
+MERGE INTO mva t USING (VALUES (1, 0), (2, 4), (9, 3)) s(id, divisor) ON t.id = s.id
+	WHEN MATCHED AND s.divisor > 0 THEN UPDATE SET a = 100 / s.divisor
+	WHEN MATCHED THEN DELETE
+	WHEN NOT MATCHED THEN INSERT VALUES (s.id, 90 / s.divisor)
+RETURNING t.id, t.a;
+----
+<slt:ignore>
+
+
+query
+SELECT id, a FROM mva WHERE id IN (1, 2, 9) ORDER BY id;
+----
+id	a
+2	25
+9	30
+
+
+# rows of the target without a source row
+statement ok
+MERGE INTO mva t USING (VALUES (2, 0), (9, 1)) s(id, divisor) ON t.id = s.id
+	WHEN MATCHED AND s.divisor > 0 THEN UPDATE SET a = 7 / s.divisor
+	WHEN NOT MATCHED BY SOURCE AND t.a > 0 THEN UPDATE SET a = 1000 / t.a;
+
+
+query
+SELECT id, a FROM mva ORDER BY id;
+----
+id	a
+2	25
+3	3
+4	50
+5	NULL
+7	0
+9	7

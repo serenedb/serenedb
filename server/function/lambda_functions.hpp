@@ -18,6 +18,7 @@
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/function.hpp"
+#include "server/function/scalar_function.hpp"
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {
@@ -32,7 +33,9 @@ class LambdaCaptures final : public LazyColumns {
                idx_t first_row);
   bool Load(DataChunk& chunk, idx_t column, const SelectionVector* sel,
             idx_t count, Vector& result) override;
-  bool AllConstant(const Vector& list) const;
+  bool AllConstant(const Vector& list) const {
+    return all_constant && list.GetVectorType() == VectorType::CONSTANT_VECTOR;
+  }
 
  private:
   struct Capture {
@@ -127,11 +130,15 @@ class LambdaFunctions {
  public:
   //! Returns the list child type
   static LogicalType DetermineListChildType(const LogicalType& child_type);
+  static LogicalType ReduceAccumulatorType(
+    ClientContext& context, const LogicalType& first_type, bool has_initial,
+    const LogicalType& lambda_return_type);
 
-  //! Returns the parameter type for binary lambdas
-  static LogicalType BindBinaryChildren(
-    std::span<const LogicalType> function_child_types,
-    const idx_t parameter_idx);
+  //! A function of a list and a lambda over its elements, and by default over
+  //! their positions too
+  static ScalarFunction ForElements(LogicalType return_type,
+                                    scalar_function_t execute,
+                                    bind_scalar_function_t bind);
 
   static void RequireLambda(const Expression& argument);
 
@@ -217,9 +224,17 @@ class LambdaFunctions {
     const bool is_all_constant;
   };
 
-  static std::unique_ptr<FunctionLocalState> ListLambdaInitLocalState(
+  template<typename State>
+  static std::unique_ptr<FunctionLocalState> InitLocalState(
     ExpressionState& state, const BoundFunctionExpression& expr,
-    FunctionData* bind_data);
+    FunctionData* bind_data) {
+    if (!bind_data ||
+        expr.GetChildren()[0]->GetReturnType().id() == LogicalTypeId::SQLNULL) {
+      return nullptr;
+    }
+    return std::make_unique<State>(
+      state, downCast<ListLambdaBindData>(*bind_data), expr);
+  }
 };
 
 }  // namespace duckdb

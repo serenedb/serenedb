@@ -14,6 +14,7 @@
 #include "server/function/window/aggregation_mode.hpp"
 #include "server/function/window/aggregator/aggregator.hpp"
 #include "server/function/window/executor.hpp"
+#include "server/planner/expression/window.hpp"
 
 namespace duckdb {
 
@@ -36,6 +37,7 @@ class WindowAggregateExecutor : public WindowExecutor {
     ExecutionContext& context, const GlobalSinkState& gstate) const override;
 
   const WindowAggregationMode mode;
+  const std::unique_ptr<BoundWindowExpression> without_distinct;
 
   // aggregate computation algorithm
   std::unique_ptr<WindowAggregator> aggregator;

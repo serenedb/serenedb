@@ -5,7 +5,7 @@ CREATE TABLE ld (id BIGINT, body TEXT)
 WITH (compaction_interval = 0);
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 INSERT INTO ld SELECT i, 'v' || i FROM range(0, 5000) t(i);
@@ -14,7 +14,7 @@ statement ok
 VACUUM (FLUSH_TABLE) ld;
 
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 statement error connection closed
 DELETE FROM ld WHERE id < 3000;
@@ -28,7 +28,7 @@ n	lo	hi
 
 connection after_delete
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection after_delete
 statement ok

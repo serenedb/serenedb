@@ -11,9 +11,8 @@ The generated tables are derived exclusively from Unicode Consortium data:
 Run as:
     python3 scripts/icu/generate_collation_data.py
 
-The versions above can be overridden with the CLDR_VERSION and UNICODE_VERSION
-environment variables, see scripts/README.md for the steps to take when a new
-release of the data comes out.
+See scripts/icu/README.md for the steps to take when a new release of the data
+comes out.
 
 The downloaded source files are cached in ~/.cache/duckdb-collation-data, the
 generated C++ file is written to third_party/icu-cmake. The zstd
@@ -29,18 +28,18 @@ import tempfile
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from generator import Stamp, compress, output, zstd  # noqa: E402
+from generator import compress, output, zstd  # noqa: E402
+import generated_from  # noqa: E402
+from unicode_inputs import UNICODE_VERSION  # noqa: E402
 
-#! the versions of the data the tables are generated from, see scripts/README.md to update them
-CLDR_VERSION = os.environ.get("CLDR_VERSION", "release-48")
-UNICODE_VERSION = os.environ.get("UNICODE_VERSION", "17.0.0")
+#! the version of the data the tables are generated from, see scripts/icu/README.md to update it
+CLDR_VERSION = "release-48"
 
 CLDR_BASE = "https://raw.githubusercontent.com/unicode-org/cldr/%s/common" % CLDR_VERSION
 UCD_BASE = "https://www.unicode.org/Public/%s/ucd" % UNICODE_VERSION
 
 OUTPUT = output("collation", "data.cpp")
 CACHE_DIR = os.path.join(os.path.expanduser("~"), ".cache", "duckdb-collation-data", CLDR_VERSION)
-STAMP = Stamp(__file__, [], [OUTPUT], [("CLDR_VERSION", CLDR_VERSION), ("UNICODE_VERSION", UNICODE_VERSION)])
 
 # trie block size - code points are looked up as stage2[stage1[cp >> SHIFT] + (cp & MASK)]
 TRIE_SHIFT = 6
@@ -336,23 +335,6 @@ def parse_unicode_data(text):
     for cp in raw:
         data.decomposition[cp] = expand(cp)
     return data
-
-
-def build_fcd(data):
-    """Computes the leading and trailing combining class of every code point.
-
-    These are the combining classes of the first and last character of the canonical
-    decomposition, and are used to detect text that needs to be normalized.
-    """
-    fcd = {}
-    for cp, ccc in data.combining_class.items():
-        fcd[cp] = (ccc << 8) | ccc
-    for cp, decomposition in data.decomposition.items():
-        lead = data.combining_class.get(decomposition[0], 0)
-        trail = data.combining_class.get(decomposition[-1], 0)
-        if lead or trail:
-            fcd[cp] = (lead << 8) | trail
-    return fcd
 
 
 # ---------------------------------------------------------------------------
@@ -1693,42 +1675,6 @@ def root_unit(table, builder, stage1, stage2, han_range_list):
     return unit
 
 
-def normalization_unit(data):
-    """The canonical decompositions and combining classes."""
-    chars = []
-    decompositions = []
-    for codepoint in sorted(data.decomposition):
-        decomposition = data.decomposition[codepoint]
-        decompositions.append((codepoint, len(chars), len(decomposition)))
-        chars.extend(decomposition)
-
-    def ranges_of(values):
-        result = []
-        for codepoint in sorted(values):
-            value = values[codepoint]
-            if result and result[-1][1] + 1 == codepoint and result[-1][2] == value:
-                result[-1] = (result[-1][0], codepoint, value)
-            else:
-                result.append((codepoint, codepoint, value))
-        return result
-
-    combining = ranges_of(data.combining_class)
-    fcd = ranges_of(build_fcd(data))
-
-    unit = Unit()
-    unit.add(chars, 4)
-    unit.add([codepoint for codepoint, _, _ in decompositions], 4)
-    unit.add([offset for _, offset, _ in decompositions], 4)
-    unit.add([start for start, _, _ in combining], 4)
-    unit.add([end for _, end, _ in combining], 4)
-    unit.add([start for start, _, _ in fcd], 4)
-    unit.add([end for _, end, _ in fcd], 4)
-    unit.add([value for _, _, value in fcd], 2)
-    unit.add([length for _, _, length in decompositions], 1)
-    unit.add([value for _, _, value in combining], 1)
-    return unit
-
-
 def tailoring_unit(tailoring):
     """The tables of one tailoring."""
     builder = tailoring.builder
@@ -1930,13 +1876,10 @@ def fetch_collation_listing():
     return result
 
 
-def write_collation_data(path, table, builder, stage1, stage2, han_range_list, normalization, tailorings, sources):
+def write_collation_data(path, table, builder, stage1, stage2, han_range_list, tailorings, sources):
     """Writes the compressed tables and the metadata the loader needs to find them."""
     names = sorted(tailorings)
-    units = [
-        ("root", root_unit(table, builder, stage1, stage2, han_range_list).serialize(), False),
-        ("normalization", normalization_unit(normalization).serialize(), False),
-    ]
+    units = [("root", root_unit(table, builder, stage1, stage2, han_range_list).serialize(), False)]
     for name in names:
         units.append((name, tailoring_unit(tailorings[name]).serialize(), True))
     dictionary, compressed = compress_units(units)
@@ -1966,20 +1909,18 @@ def write_collation_data(path, table, builder, stage1, stage2, han_range_list, n
     for index, ((name, blob, _), data) in enumerate(zip(units, compressed)):
         out.append("// %s: %d bytes" % (name, len(blob)))
         out.append(format_bytes("collation_unit_%d" % index, data))
-    out.append("const CollationUnit collation_units[] = {")
+    out.append("const text::TextUnit collation_units[] = {")
     for index, ((_, blob, _), data) in enumerate(zip(units, compressed)):
         out.append("    {collation_unit_%d, %d, %d}," % (index, len(data), len(blob)))
     out.append("};")
-    out.append("")
-    out.append("const uint32_t collation_unit_count = %d;" % len(units))
     out.append("")
 
     out.append("const CollationInfo collation_infos[] = {")
     for name in sorted(registered):
         tailoring = tailorings[registered[name]]
         settings = tailoring.settings
-        # the first two units are the root collation and the normalization tables
-        unit = 2 + names.index(registered[name])
+        # the first unit is the root collation
+        unit = 1 + names.index(registered[name])
         out.append(
             '    {"%s", %d, %d, %s, %d, %s, %s, %s},'
             % (
@@ -2015,8 +1956,6 @@ def write_collation_data(path, table, builder, stage1, stage2, han_range_list, n
 
 
 def main():
-    if sys.argv[1:] == ["--check"]:
-        return STAMP.check()
     fractional = fetch(CLDR_BASE + "/uca/FractionalUCA.txt", "FractionalUCA.txt")
     unicode_data = fetch(UCD_BASE + "/UnicodeData.txt", "UnicodeData.txt")
 
@@ -2057,11 +1996,10 @@ def main():
         stage1,
         stage2,
         han_ranges(table.han_order),
-        normalization,
         tailorings,
         sources,
     )
-    STAMP.write()
+    generated_from.record(__file__)
     return 0
 
 

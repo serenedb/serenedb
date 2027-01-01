@@ -41,7 +41,7 @@ ClauseCost MaskClauseCost(const SegmentView& segment,
   double spans = 0;
   bool words = false;
   uint64_t masked = 0;
-  if (mask != nullptr && !mask->Empty()) {
+  if (mask && !mask->Empty()) {
     masked = mask->Count();
     const auto runs = static_cast<double>(mask->RunsBound());
     spans += runs;

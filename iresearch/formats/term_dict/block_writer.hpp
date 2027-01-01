@@ -87,7 +87,8 @@ inline bytes_view KeyAt(const BlockBuilder& block, size_t i) noexcept {
 }
 
 void SerializeBlock(const BlockBuilder& block, const BlockRecords& records,
-                    duckdb::WriteStream& out);
+                    uint64_t size, duckdb::WriteStream& out,
+                    std::vector<RecordBase>* bases = nullptr);
 
 class BlockEncoder {
  public:
@@ -102,7 +103,9 @@ class BlockEncoder {
   uint32_t Count() const noexcept {
     return static_cast<uint32_t>(_block.ends.size());
   }
-  bytes_view Key(uint32_t entry) const noexcept;
+  bytes_view Key(uint32_t entry) const noexcept {
+    return term_dict::KeyAt(_block, entry);
+  }
   bool Coded() const noexcept { return _block.kind == BlockKind::VarFsst; }
 
   bool Append(bytes_view prefix, bytes_view term, uint64_t records, bool codes);

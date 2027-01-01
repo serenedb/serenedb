@@ -13,12 +13,12 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
-#include <fast_float/fast_float.h>
 
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/formats/values/parse_integer.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/star.hpp"
@@ -87,13 +87,6 @@ std::span<std::reference_wrapper<ParseResult>>
 PEGTransformerFactory::ExtractParseResultsFromList(ParseResult& parse_result) {
   // List(D) <- D (',' D)* ','?
   return downCast<ListParseResult>(parse_result).GetChildren();
-}
-
-ParseResult& PEGTransformerFactory::ExtractResultFromParens(
-  ParseResult& parse_result) {
-  // Parens(D) <- '(' D ')'
-  auto& list_pr = downCast<ListParseResult>(parse_result);
-  return list_pr.GetChild(1);
 }
 
 bool PEGTransformerFactory::ExpressionIsEmptyStar(
@@ -178,6 +171,17 @@ std::string PEGTransformerFactory::ConstantText(
   return {};
 }
 
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::NameAsText(
+  std::unique_ptr<ParsedExpression> value) {
+  if (value->GetExpressionType() != ExpressionType::COLUMN_REF) {
+    return value;
+  }
+  const auto& name = downCast<ColumnRefExpression>(*value);
+  return ConstantExpression::String(
+    name.IsQualified() ? name.ToString()
+                       : name.GetColumnName().GetIdentifierName());
+}
+
 int64_t PEGTransformerFactory::IntegerOf(const ParsedExpression& expression) {
   const auto& constant = WithoutPlus(expression);
   if (constant.GetExpressionClass() != ExpressionClass::CONSTANT) {
@@ -186,22 +190,9 @@ int64_t PEGTransformerFactory::IntegerOf(const ParsedExpression& expression) {
                             expression.ToString()));
   }
   const auto& literal = downCast<ConstantExpression>(constant).GetLiteral();
-  const auto text =
-    literal.kind == LiteralKind::STRING ? literal.text : literal.ToString();
-  int64_t value = 0;
-  const auto* end = text.data() + text.size();
-  const auto [parsed, error] = fast_float::from_chars(text.data(), end, value);
-  if (error == std::errc::result_out_of_range) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-      ERR_MSG("value \"", text, "\" is out of range for type bigint"));
-  }
-  if (error != std::errc{} || parsed != end) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-      ERR_MSG("invalid input syntax for type bigint: \"", text, "\""));
-  }
-  return value;
+  return irs::pg::ParseInteger<int64_t>(
+    "bigint",
+    literal.kind == LiteralKind::STRING ? literal.text : literal.ToString());
 }
 
 sdb::catalog::Options PEGTransformerFactory::ValuesOf(
@@ -226,30 +217,6 @@ sdb::catalog::Options PEGTransformerFactory::ValuesOf(
     }());
   }
   return values;
-}
-
-LogicalType PEGTransformerFactory::GetIntervalTargetType(
-  DatePartSpecifier date_part) {
-  switch (date_part) {
-    case DatePartSpecifier::YEAR:
-    case DatePartSpecifier::MONTH:
-    case DatePartSpecifier::DAY:
-    case DatePartSpecifier::WEEK:
-    case DatePartSpecifier::QUARTER:
-    case DatePartSpecifier::DECADE:
-    case DatePartSpecifier::CENTURY:
-    case DatePartSpecifier::MILLENNIUM:
-      return LogicalType::INTEGER;
-    case DatePartSpecifier::HOUR:
-    case DatePartSpecifier::MINUTE:
-    case DatePartSpecifier::MICROSECONDS:
-      return LogicalType::BIGINT;
-    case DatePartSpecifier::MILLISECONDS:
-    case DatePartSpecifier::SECOND:
-      return LogicalType::DOUBLE;
-    default:
-      throw InternalException("Unsupported interval post-fix");
-  }
 }
 
 }  // namespace duckdb

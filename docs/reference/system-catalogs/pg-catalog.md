@@ -57,14 +57,14 @@ Built-in objects carry PostgreSQL's object identifiers: `'pg_class'::regclass` i
 | pg_foreign_table            | 🟡            | Stores information about foreign tables. |
 | pg_index                    | 🟢            | Contains information about indexes. |
 | pg_inherits                 | 🟡            | Tracks table inheritance hierarchies. |
-| pg_init_privs               | 🟢            | Stores initial privileges of database objects: the built-in relations of `pg_catalog` and the `pg_catalog` and `public` schemas, with the privileges they start with. |
+| pg_init_privs               | 🟢            | Stores initial privileges of database objects: the built-in relations of `pg_catalog`, the built-in functions that not everyone may call, and the `pg_catalog` and `public` schemas, with the privileges they start with. |
 | pg_language                 | 🟢            | Contains information about procedural languages. |
 | pg_largeobject              | 🟡            | Stores large object data. |
 | pg_largeobject_metadata     | 🟡            | Contains metadata for large objects. |
 | pg_namespace                | 🟢            | Stores information about schemas. |
 | pg_opclass                  | 🟢            | Contains information about operator classes. |
 | pg_operator                 | 🟡            | Stores information about operators. |
-| pg_opfamily                 | 🟡            | Contains information about operator families. |
+| pg_opfamily                 | 🟢            | Contains information about operator families. Each operator class is in a family of its own name. |
 | pg_parameter_acl            | 🟡            | Stores access privileges for server parameters. |
 | pg_partitioned_table        | 🟡            | Contains information about partitioned tables. |
 | pg_policy                   | 🟡            | Stores information about row-level security policies. |
@@ -105,7 +105,7 @@ System views provide convenient access to system information. System tables ofte
 | pg_available_extension_versions | 🟡 | Shows available versions of extensions. |
 | pg_backend_memory_contexts | 🟡 | Displays memory contexts of the backend. |
 | pg_config | 🟢 | How the server was built, readable by superusers as in PostgreSQL: `BINDIR`, `SYSCONFDIR`, `CONFIGURE` (the CMake options of the build), `CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS`, `VERSION` (the PostgreSQL version SereneDB reports), `SDB_VERSION` and `SDB_COMMIT` (the commit the server was built from, ending in `-dirty` when the source differed from it). |
-| pg_cursors | 🟡 | Lists open cursors. |
+| pg_cursors | 🟢 | Lists the open [cursors](../sql/statements/cursors.md) of the session. |
 | pg_file_settings | 🟡 | Summarizes contents of configuration files. |
 | pg_group | 🟢 | Displays groups of database users. |
 | pg_hba_file_rules | 🟢 | Summarizes client authentication configuration. |

@@ -15,12 +15,14 @@
 
 #include <deque>
 #include <functional>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "iresearch/io/files/async_memory_governor.hpp"
 #include "iresearch/io/files/write_mode.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 
@@ -62,22 +64,62 @@ class AsyncWritePayload {
 //! Compatibility name for existing stream-oriented callers.
 using AsyncWriteBuffer = AsyncWritePayload;
 
+class StringPayload final : public AsyncWritePayload {
+ public:
+  explicit StringPayload(std::string bytes_p) : bytes(std::move(bytes_p)) {}
+
+  data_ptr_t Ptr() final { return data_ptr_cast(bytes.data()); }
+  idx_t Size() const final { return bytes.size(); }
+
+ private:
+  std::string bytes;
+};
+
+template<typename OWNER>
+class HeldPayload final : public AsyncWritePayload {
+ public:
+  HeldPayload(OWNER owner_p, data_ptr_t data_p, idx_t size_p)
+    : owner(std::move(owner_p)), data(data_p), size(size_p) {}
+
+  data_ptr_t Ptr() final { return data; }
+  idx_t Size() const final { return size; }
+
+ private:
+  OWNER owner;
+  data_ptr_t data;
+  idx_t size;
+};
+
 //! Completion callback for one physical async write request. The error is set
 //! when the write failed.
 using AsyncWriteCompletionCallback = std::function<void(
-  idx_t offset, idx_t size, optional_ptr<const ErrorData> error)>;
+  idx_t offset, idx_t size, optional_ptr<const irs::pg::SqlErrorData> error)>;
 
 //! One positional physical write request.
 class AsyncWriteRequest {
  public:
   AsyncWriteRequest() = default;
-  AsyncWriteRequest(std::unique_ptr<AsyncWritePayload> payload, idx_t offset,
-                    AsyncWriteCompletionCallback completion = nullptr);
+  AsyncWriteRequest(std::unique_ptr<AsyncWritePayload> payload_p,
+                    idx_t offset_p,
+                    AsyncWriteCompletionCallback completion_p = nullptr)
+    : payload(std::move(payload_p)),
+      offset(offset_p),
+      size(payload ? payload->Size() : 0),
+      completion(std::move(completion_p)) {}
 
-  idx_t Size() const;
+  idx_t Size() const { return size; }
+  //! Release the payload and invoke the completion callback, outside the queue
+  //! lock.
+  void Complete(optional_ptr<const irs::pg::SqlErrorData> error) {
+    payload.reset();
+    if (completion) {
+      completion(offset, size, error);
+    }
+  }
 
   std::unique_ptr<AsyncWritePayload> payload;
   idx_t offset = 0;
+  idx_t size = 0;
   AsyncWriteCompletionCallback completion;
 };
 
@@ -108,6 +150,7 @@ class AsyncWriteQueue {
   //! Return whether writes are drained by async scheduler tasks. If false,
   //! Submit writes synchronously.
   bool IsAsync() const { return executor != nullptr; }
+  idx_t MaxActiveTasks() const { return max_active_tasks; }
   //! Return whether the async task executor has captured an error.
   bool HasError();
   //! Submit one owned positional request to the configured sync/async write
@@ -127,51 +170,46 @@ class AsyncWriteQueue {
   void RethrowTaskError();
 
  private:
-  struct PendingRequest {
-    PendingRequest() = default;
-    PendingRequest(AsyncWriteRequest request, idx_t size) noexcept;
-
-    idx_t Size() const;
-
-    AsyncWriteRequest request;
-    idx_t size;
-  };
-
- private:
   //! Schedule pending requests until max_active_tasks is reached.
   void ScheduleTasksInternal(bool force = false);
   //! Return the byte budget for one task.
-  idx_t TaskByteBudget() const;
+  idx_t TaskByteBudget() const { return task_byte_budget; }
   //! Return how many bytes one task should reserve after skipping already
   //! scheduled bytes.
   idx_t SelectPendingRequestBytes(idx_t skip_bytes) const;
   //! Move one reserved prefix of pending requests into a write task. Caller
   //! owns a scheduled task slot.
-  idx_t TakeRequests(std::deque<PendingRequest>& requests);
+  idx_t TakeRequests(std::deque<AsyncWriteRequest>& requests);
   //! Release one scheduled/running task slot and its in-flight byte accounting.
   void FinishTask(idx_t task_size);
   //! Release a task slot for a scheduled task that never entered the queue
   //! because another task failed.
-  void CancelScheduledTask();
+  void CancelScheduledTask() { CancelScheduledTasks(1); }
   //! Release multiple reserved task slots that were never scheduled.
   void CancelScheduledTasks(idx_t task_count);
 
   //! Async task entry point that drains a bounded batch of positional requests.
   void DrainRequests();
   //! Write request bytes to the target and invoke its completion callback.
-  void WriteRequest(AsyncWriteRequest request);
-  //! Invoke a completion callback outside the queue lock.
-  void CompleteRequest(AsyncWriteRequest& request, idx_t size,
-                       optional_ptr<const ErrorData> error);
+  void WriteRequest(AsyncWriteRequest& request);
   //! Write bytes to the target at the assigned physical offset.
   void WriteBuffer(data_ptr_t buffer, idx_t size, idx_t offset);
+  bool Closed();
   //! Throw if a mutating API is used after Close().
   void VerifyOpen() const;
+  bool Idle() const {
+    return active_tasks == 0 && pending_tasks == 0 && in_flight_bytes == 0 &&
+           scheduled_pending_bytes == 0 && pending_task_bytes.empty();
+  }
+  bool Drained() const {
+    return Idle() && pending_requests.empty() && pending_bytes == 0;
+  }
   //! Throw if the queue still owns registered or scheduled write work.
   void VerifyDrained() const;
   //! Fail and discard queued requests after an async write failure once all
   //! scheduled tasks have stopped.
-  void CancelPendingRequestsAfterFailure(const ErrorData& error) noexcept;
+  void CancelPendingRequestsAfterFailure(
+    const irs::pg::SqlErrorData& error) noexcept;
 
  private:
   ClientContext& client_context;
@@ -184,7 +222,7 @@ class AsyncWriteQueue {
   //! Protects state shared between the submitting thread and async write tasks.
   absl::Mutex lock;
   //! Positional requests waiting for an async task.
-  std::deque<PendingRequest> pending_requests;
+  std::deque<AsyncWriteRequest> pending_requests;
   //! Bytes queued in pending_requests that have not been taken by a task yet.
   idx_t pending_bytes = 0;
   //! Bytes owned by write tasks that have not reached the target yet.
@@ -234,18 +272,6 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
   friend class ManagedAsyncWriteQueueTest;
 
  public:
-  //! Whether registering a payload may schedule an async drain request
-  //! immediately.
-  enum class ScheduleMode : uint8_t {
-    ALLOW,
-    DEFER,
-  };
-  //! Whether to force a TemporaryMemoryState growth check instead of relying on
-  //! coarse growth.
-  enum class MemoryUpdateMode : uint8_t {
-    COARSE,
-    FORCE,
-  };
   //! Whether to schedule only enough request capacity for normal overlap, or
   //! force all pending bytes to drain.
   enum class SchedulePolicy : uint8_t {
@@ -282,9 +308,9 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
   //! requests.
   void AbortWrites();
   //! Release the queue's TemporaryMemoryState reservation.
-  void ReleaseMemoryReservation();
+  void ReleaseMemoryReservation() { memory_governor.Release(); }
   //! Surface an error thrown by an async drain task.
-  void RethrowTaskError();
+  void RethrowTaskError() { write_queue->RethrowTaskError(); }
 
  private:
   enum class AccountedWriteAdoption : uint8_t {
@@ -292,21 +318,12 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
     REJECTED,
   };
 
-  struct PendingWrite {
-    PendingWrite(AsyncWriteRequest request, idx_t size) noexcept;
-
-    idx_t Size() const;
-
-    AsyncWriteRequest request;
-    idx_t size;
-  };
-
  private:
   //! Try to adopt one positional request whose bytes are already tracked as
   //! external pending bytes. The request is consumed if and only if ACCEPTED is
   //! returned.
   AccountedWriteAdoption TryAdoptAccountedWrite(AsyncWriteRequest& request,
-                                                ErrorData& error);
+                                                irs::pg::SqlErrorData& error);
   //! Track bytes held by a wrapper before they become positional requests.
   void AddExternalPendingBytes(idx_t bytes, bool update_memory = true);
   //! Stop tracking wrapper-held bytes that will never become positional
@@ -317,16 +334,16 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
     SchedulePolicy policy = SchedulePolicy::THRESHOLD);
   //! Grow the TemporaryMemoryState reservation coarsely; it is released only
   //! when the queue closes.
-  void UpdateMemoryState(MemoryUpdateMode mode = MemoryUpdateMode::COARSE);
+  void UpdateMemoryState();
 
   //! Return the current async backlog budget after applying the fixed queue
   //! cap.
-  idx_t BackpressureBudget();
-  //! Effective byte budget for one managed drain request.
-  idx_t DrainTaskByteBudget() const;
+  idx_t BackpressureBudget() { return memory_governor.BackpressureBudget(); }
   //! Return queued/submitted/external bytes that have not reached the target
   //! yet. Caller must hold lock.
-  idx_t TotalPendingBytes() const;
+  idx_t TotalPendingBytes() const {
+    return pending_bytes + external_pending_bytes + submitted_bytes;
+  }
   //! Return how many physical bytes can be submitted to the low-level queue
   //! before refilling should pause.
   idx_t SubmittedByteWindow() const;
@@ -340,15 +357,22 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
     const AsyncWriteCompletionCallback& user_completion);
   //! Release byte accounting for one submitted physical request.
   void CompleteSubmittedWrite(idx_t offset, idx_t size,
-                              optional_ptr<const ErrorData> error);
+                              optional_ptr<const irs::pg::SqlErrorData> error);
 
+  bool Closed();
   //! Throw if a mutating API is used after Close().
   void VerifyOpen() const;
+  bool Drained() const {
+    return pending_writes.empty() && pending_bytes == 0 &&
+           external_pending_bytes == 0 && submitted_bytes == 0 &&
+           submitted_requests == 0;
+  }
   //! Throw if the queue still owns registered or scheduled write work.
   void VerifyDrained() const;
   //! Fail and discard queued writes after an async write failure once all
   //! submitted writes have stopped.
-  void CancelPendingWritesAfterFailure(const ErrorData& error) noexcept;
+  void CancelPendingWritesAfterFailure(
+    const irs::pg::SqlErrorData& error) noexcept;
 
   //! Write bytes to the managed target at the assigned physical offset.
   void Write(data_ptr_t buffer, idx_t size, idx_t offset) override;
@@ -362,17 +386,12 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
   //! Shared TemporaryMemoryManager reservation governor bounding queued async
   //! write data.
   ManagedAsyncMemoryGovernor memory_governor;
-  //! Maximum number of submitted/running drain requests for this queue.
-  idx_t max_active_drain_tasks = 1;
-  //! Maximum bytes one managed async request should submit before yielding
-  //! scheduler capacity.
-  idx_t drain_task_byte_budget = AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET;
 
   //! Protects state shared between registering threads and async completion
   //! callbacks.
   absl::Mutex lock;
   //! Positional payloads queued for submission to AsyncWriteQueue.
-  std::deque<PendingWrite> pending_writes;
+  std::deque<AsyncWriteRequest> pending_writes;
   //! Bytes queued in pending_writes that have not been submitted to
   //! AsyncWriteQueue yet.
   idx_t pending_bytes = 0;
@@ -401,12 +420,7 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
     ALLOW,
     DEFER,
   };
-  //! Whether to schedule only enough request capacity for normal overlap, or
-  //! force all pending bytes to drain.
-  enum class SchedulePolicy : uint8_t {
-    THRESHOLD,
-    FORCE,
-  };
+  using SchedulePolicy = ManagedAsyncWriteQueue::SchedulePolicy;
   //! Whether waiting for scheduled writes should preserve an open registration
   //! batch.
   enum class BatchDrainMode : uint8_t {
@@ -433,7 +447,7 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
       return true;
     }
     const absl::MutexLock guard(lock);
-    return static_cast<bool>(local_error);
+    return local_error.errcode != 0;
   }
   //! Add an owned payload at the next contiguous logical offset to the
   //! configured sync/async write path.
@@ -479,7 +493,7 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   //! drained.
   void ResetNextOffset(idx_t offset);
   //! Release the queue's TemporaryMemoryState reservation.
-  void ReleaseMemoryReservation();
+  void ReleaseMemoryReservation() { write_queue->ReleaseMemoryReservation(); }
   //! Surface an error thrown by an async drain task.
   void RethrowTaskError();
 
@@ -494,28 +508,21 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   };
 
   class CoalescedWritePayload;
-  class MaterializedWritePayload;
 
  private:
   //! Schedule drain requests from already registered pending writes.
   void SchedulePendingWritesInternal(
     SchedulePolicy policy = SchedulePolicy::THRESHOLD);
 
-  //! Effective byte budget for one managed drain request, never smaller than
-  //! the coalescing threshold.
-  idx_t DrainTaskByteBudget() const;
   //! Return queued/submitted bytes that have not reached the target yet. Caller
   //! must hold lock.
-  idx_t TotalPendingBytes() const;
+  idx_t TotalPendingBytes() const { return pending_bytes + submitted_bytes; }
   //! Select the pending write range one primitive task would claim. Caller must
   //! hold lock.
   idx_t SelectPendingWriteEnd(idx_t start, idx_t& selected_bytes) const;
   //! Select the pending write range for the next physical write request. Caller
   //! must hold lock.
   idx_t SelectPhysicalWriteEnd(idx_t start, idx_t& selected_bytes) const;
-  //! Return how many physical bytes can be submitted to the low-level queue
-  //! before refilling should pause.
-  idx_t SubmittedByteWindow() const;
 
   //! Move one byte-budgeted prefix of pending writes into a physical async
   //! request.
@@ -525,25 +532,20 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   //! payload.
   std::unique_ptr<AsyncWritePayload> CreatePayload(
     std::deque<PendingWrite> writes, idx_t size);
-  //! Materialize one pending concurrent-sequential physical request before
-  //! publishing it to the lower queue.
-  std::unique_ptr<AsyncWritePayload> CreateMaterializedPayload(idx_t end,
-                                                               idx_t size);
   //! Release byte accounting for one submitted physical request.
   void CompleteSubmittedWrite(idx_t offset, idx_t size,
-                              optional_ptr<const ErrorData> error);
-  idx_t LatchError(std::shared_ptr<const ErrorData> error)
+                              optional_ptr<const irs::pg::SqlErrorData> error);
+  idx_t DropPendingWrites() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  idx_t LatchError(irs::pg::SqlErrorData error)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   //! Latch one local scheduling failure, stop publication, and discard
   //! unsubmitted stream work.
-  void FailLocalScheduling(ErrorData error, idx_t unaccepted_size = 0);
-  //! Return the locally latched scheduling failure, if any. Caller must hold
-  //! lock.
-  std::shared_ptr<const ErrorData> GetLocalError() const
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  void FailLocalScheduling(irs::pg::SqlErrorData error,
+                           idx_t unaccepted_size = 0);
 
   //! Validate a new registration against the contiguous offset contract.
   idx_t ValidateRegistrationOffset(idx_t offset, idx_t write_size) const;
+  bool Closed();
   //! Throw if a mutating API is used after Close().
   void VerifyOpen() const;
   //! Validate a pending write before coalescing it with its predecessor.
@@ -551,6 +553,10 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
                              idx_t expected_offset) const;
   //! Return offset + write_size, throwing if it overflows idx_t.
   idx_t NextWriteOffset(idx_t offset, idx_t write_size) const;
+  bool Drained() const {
+    return pending_writes.empty() && pending_bytes == 0 &&
+           submitted_bytes == 0 && submitted_requests == 0;
+  }
   //! Throw if the queue still owns registered or scheduled write work.
   void VerifyDrained() const;
   //! Discard queued writes after an async write failure once all submitted
@@ -578,16 +584,11 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   //! Set after Close() has drained the queue. Further write registration is
   //! rejected.
   bool closed = false;
-  //! Maximum number of submitted/running drain requests for this queue.
-  idx_t max_active_drain_tasks = 1;
   //! Size below which adjacent writes are coalesced before reaching the target.
   idx_t coalesce_threshold = 0;
   //! Minimum queued bytes before threshold scheduling starts the first async
   //! task.
   idx_t first_task_schedule_threshold = 0;
-  //! Maximum bytes one stream request should hand to the positional managed
-  //! queue.
-  idx_t drain_task_byte_budget = 0;
 
   //! Protects state shared between the registering thread and async completion
   //! callbacks.
@@ -612,7 +613,7 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   idx_t next_registration_offset = 0;
   //! First failure: a request the lower async queue refused, or a submitted
   //! write that failed.
-  std::shared_ptr<const ErrorData> local_error ABSL_GUARDED_BY(lock);
+  irs::pg::SqlErrorData local_error ABSL_GUARDED_BY(lock);
 };
 
 }  // namespace duckdb

@@ -24,6 +24,7 @@
 #include "iresearch/io/files/open_flags.hpp"
 #include "iresearch/io/files/opener.hpp"
 #include "iresearch/runtime/query_context.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/sync/blocking_once.hpp"
 
 namespace duckdb {
@@ -55,7 +56,6 @@ struct CachingFileHandle {
                     CachingFileSystem& caching_file_system,
                     const OpenFileInfo& path, FileOpenFlags flags,
                     optional_ptr<FileOpener> opener);
-  ~CachingFileHandle();
 
  public:
   //! Get shared ownership of the underlying FileHandle
@@ -65,20 +65,22 @@ struct CachingFileHandle {
   FileBufferHandleGroup Read(idx_t nr_bytes, idx_t location);
   std::optional<FileBufferHandleGroup> TryReadResident(idx_t nr_bytes,
                                                        idx_t location);
-  bool ReadAhead(idx_t nr_bytes, idx_t location);
+  optional_idx ReadAhead(idx_t nr_bytes, idx_t location, idx_t needed);
   bool CacheAllowed() const;
   //! Get some properties of the file
-  std::string GetPath() const;
-  idx_t GetFileSize();
-  timestamp_t GetLastModifiedTime();
-  std::string GetVersionTag();
-  const CacheValidationInfo& GetValidationInfo() const;
+  std::string GetPath() const { return path.path; }
+  idx_t GetFileSize() { return info.validation.file_size.GetIndex(); }
+  timestamp_t GetLastModifiedTime() { return info.validation.last_modified; }
+  std::string GetVersionTag() { return info.validation.version_tag; }
+  const CacheValidationInfo& GetValidationInfo() const {
+    return info.validation;
+  }
   bool Validate() const;
-  bool CanSeek();
-  bool IsRemoteFile() const;
-  bool OnDiskFile();
+  bool CanSeek() { return info.can_seek; }
+  bool IsRemoteFile() const { return FileSystem::IsRemoteFile(path.path); }
+  bool OnDiskFile() { return info.on_disk; }
   bool TryGetNetworkThroughput(NetworkThroughputEstimate& result);
-  idx_t SeekPosition();
+  idx_t SeekPosition() { return position; }
   void Seek(idx_t location);
 
  private:
@@ -122,7 +124,7 @@ struct CachingFileHandle {
   std::shared_ptr<InputFile> cached_file ABSL_GUARDED_BY(file_handle_mutex);
 
   //! Current position (if non-seeking reads)
-  idx_t position;
+  idx_t position{0};
   irs::BlockingOnce mapped;
   std::shared_ptr<MemoryMappedFile> mapping;
 
@@ -137,11 +139,13 @@ class CachingFileSystem {
 
  public:
   // Notice, the provided [file_system] should be a raw, non-caching filesystem.
-  explicit CachingFileSystem(FileSystem& file_system);
-  ~CachingFileSystem();
+  explicit CachingFileSystem(FileSystem& file_system_p)
+    : file_system(file_system_p) {}
 
  public:
-  static CachingFileSystem Get(ClientContext& context);
+  static CachingFileSystem Get(ClientContext& context) {
+    return CachingFileSystem(FileSystem::GetFileSystem(context));
+  }
 
   std::unique_ptr<CachingFileHandle> OpenFile(
     const OpenFileInfo& path, const FileOpenFlags& flags,

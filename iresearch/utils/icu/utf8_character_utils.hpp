@@ -26,7 +26,6 @@
 
 #include <algorithm>
 
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/utf8_case_tables.hpp"
 #include "iresearch/utils/icu/utf8_character_tables.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"

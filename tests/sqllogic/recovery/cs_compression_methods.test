@@ -260,7 +260,7 @@ mismatches
 # same values back.
 # =========================================================================
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

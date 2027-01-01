@@ -11,9 +11,11 @@
 
 #include "server/parser/expression/case.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/expression/case.hpp"
-#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression_binder.hpp"
 
@@ -21,10 +23,9 @@ namespace duckdb {
 
 BindResult ExpressionBinder::BindExpression(CaseExpression& expr, idx_t depth) {
   // first try to bind the children of the case expression
-  ErrorData error;
-  std::vector<
-    std::pair<std::unique_ptr<Expression>, std::unique_ptr<Expression>>>
-    checks;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
+  std::vector<BoundCaseCheck> checks;
+  checks.reserve(expr.CaseChecksMutable().size());
   for (auto& check : expr.CaseChecksMutable()) {
     std::unique_ptr<Expression> tested;
     if (expr.Operand()) {
@@ -43,35 +44,35 @@ BindResult ExpressionBinder::BindExpression(CaseExpression& expr, idx_t depth) {
     checks.emplace_back(std::move(when_expr), std::move(then_expr));
   }
   auto else_expr = BindChild(expr.ElseMutable(), depth, error);
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
   // the children have been successfully resolved
   // figure out the result type of the CASE expression
   auto return_type = ExpressionBinder::GetExpressionReturnType(*else_expr);
   for (auto& check : checks) {
-    auto then_type = ExpressionBinder::GetExpressionReturnType(*check.second);
+    auto then_type =
+      ExpressionBinder::GetExpressionReturnType(*check.then_expr);
     if (!LogicalType::TryGetMaxLogicalType(context, return_type, then_type,
                                            return_type)) {
-      throw BinderException(expr,
-                            "Cannot mix values of type %s and %s in CASE "
-                            "expression - an explicit cast is required",
-                            return_type.ToString(), then_type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("Cannot mix values of type ", return_type.ToString(), " and ",
+                then_type.ToString(),
+                " in CASE expression - an explicit cast is required"),
+        CURSOR_POS(expr.GetQueryLocation()));
     }
   }
 
   // bind all the individual components of the CASE statement
-  auto result = std::make_unique<BoundCaseExpression>(return_type);
   for (auto& check : checks) {
-    BoundCaseCheck result_check;
-    result_check.when_expr = BoundCastExpression::AddCastToType(
-      binder, std::move(check.first), LogicalType::BOOLEAN);
-    result_check.then_expr = BoundCastExpression::AddCastToType(
-      binder, std::move(check.second), return_type);
-    result->CaseChecksMutable().push_back(std::move(result_check));
+    CastToResolvedType(binder, check.when_expr, LogicalType::BOOLEAN);
+    CastToResolvedType(binder, check.then_expr, return_type);
   }
-  result->ElseMutable() = BoundCastExpression::AddCastToType(
-    binder, std::move(else_expr), return_type);
+  CastToResolvedType(binder, else_expr, return_type);
+  auto result = std::make_unique<BoundCaseExpression>(std::move(return_type));
+  result->CaseChecksMutable() = std::move(checks);
+  result->ElseMutable() = std::move(else_expr);
   return BindResult(std::move(result));
 }
 

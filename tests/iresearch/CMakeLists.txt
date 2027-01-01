@@ -34,6 +34,7 @@ add_library(
     iresearch-tests
     OBJECT
     analysis/analyzer_test.cpp
+    analysis/delim/finders_test.cpp
     analysis/dict/stem_cache_test.cpp
     analysis/dict/string_table_test.cpp
     analysis/fast_text/model_test.cpp
@@ -77,6 +78,7 @@ add_library(
     formats/column/file_writer_test.cpp
     formats/column/filter/adaptive_filter_test.cpp
     formats/column/reader_test.cpp
+    formats/column/run_window_test.cpp
     formats/column/sparse_bitmap_test.cpp
     formats/hnsw/hnsw_test.cpp
     formats/ivf/centroids_test.cpp
@@ -136,14 +138,24 @@ add_library(
     io/buffer/buffer_pool_reservation_test.cpp
     io/buffer/memory_reservation_test.cpp
     io/buffer/pool_test.cpp
+    io/buffer/temporary_file_owner_test.cpp
     io/buffer/temporary_files_test.cpp
     io/buffer/temporary_memory_manager_test.cpp
-    io/cache/caching_file_system_wrapper_test.cpp
+    io/buffer/variable_block_reuse_test.cpp
+    io/cache/cache_pinning_test.cpp
+    io/cache/cached_file_reader_test.cpp
+    io/cache/cached_file_test.cpp
+    io/cache/external_cache_policy_test.cpp
+    io/cache/external_cache_spill_test.cpp
+    io/cache/external_file_cache_test.cpp
     io/cache/file_buffer_handle_group_test.cpp
     io/cache/input_file_test.cpp
+    io/cache/remote_file_cache_test.cpp
     io/cache/shared_object_cache_test.cpp
+    io/cache/versioned_cache_spill_test.cpp
     io/files/async_write_queue_test.cpp
     io/files/file_io_test.cpp
+    io/files/file_range_test.cpp
     io/files/file_system_test.cpp
     io/files/gzip_file_system_test.cpp
     io/files/local_path_test.cpp
@@ -151,7 +163,9 @@ add_library(
     io/files/page_residency_test.cpp
     io/files/path_test.cpp
     io/files/simulated_object_store_test.cpp
+    parallel/async_task_executor_test.cpp
     parallel/shared_steps_test.cpp
+    parallel/task_completion_test.cpp
     runtime/client_context_test.cpp
     runtime/config_test.cpp
     search/ann_batch_test.cpp
@@ -196,6 +210,7 @@ add_library(
     search/merge_consistency_test.cpp
     search/parser/lucene_parser_test.cpp
     search/plan/profile_test.cpp
+    search/probe/leaves_test.cpp
     search/queries/docs_mask_plan_test.cpp
     search/queries/vector_similarity_test.cpp
     search/scorers/block_scoring_test.cpp
@@ -223,11 +238,20 @@ add_library(
     search/top/score_prune_norm_merge_test.cpp
     search/top/score_prune_scoring_test.cpp
     search/top/score_prune_test.cpp
+    types/bignum_encoding_test.cpp
     types/bignum_test.cpp
+    types/bignum_text_test.cpp
+    types/blob_test.cpp
+    types/cast/bignum_cast_test.cpp
+    types/cast/registered_cast_test.cpp
     types/cast/variant_test.cpp
+    types/comparison_axis_test.cpp
+    types/hugeint_test.cpp
     types/logical_type_test.cpp
     types/operator/cast_test.cpp
     types/operator/checked_arithmetic_test.cpp
+    types/operator/temporal_cast_test.cpp
+    types/physical_type_axis_test.cpp
     types/statistics/hyperloglog_test.cpp
     types/string_type_test.cpp
     types/string_view_test.cpp
@@ -236,7 +260,10 @@ add_library(
     types/text/number_test.cpp
     types/text/parse_test.cpp
     types/text/value_parsers_test.cpp
+    types/value_operations_test.cpp
+    types/value_test.cpp
     types/variant/builder_test.cpp
+    types/variant/shredding_stats_test.cpp
     utils/automaton/levenshtein_description_test.cpp
     utils/automaton/re2_literal_finder_test.cpp
     utils/automaton/re2_owned_dfa_test.cpp
@@ -245,7 +272,9 @@ add_library(
     utils/automaton/regexp_ngram_test.cpp
     utils/automaton/regexp_pattern_test.cpp
     utils/automaton/wildcard_pattern_test.cpp
+    utils/bits/byte_set_test.cpp
     utils/bits/bytes_io_test.cpp
+    utils/bits/digits_test.cpp
     utils/bits/encoding_test.cpp
     utils/bits/simd_test.cpp
     utils/bits/words_test.cpp
@@ -257,35 +286,47 @@ add_library(
     utils/compression/fsst_test.cpp
     utils/containers/bit_tree_test.cpp
     utils/containers/bitset_test.cpp
+    utils/containers/entries_by_key_test.cpp
+    utils/containers/find_or_make_test.cpp
+    utils/containers/insertion_order_preserving_map_test.cpp
+    utils/containers/lru_admission_test.cpp
     utils/containers/lru_cache_test.cpp
-    utils/containers/object_pool_test.cpp
+    utils/containers/primitive_dictionary_test.cpp
     utils/containers/ranked_multiset_test.cpp
+    utils/containers/row_keys_test.cpp
     utils/containers/wavelet_matrix_test.cpp
     utils/debug/assert_test.cpp
     utils/distance/string_distance_test.cpp
     utils/distance/vector_kernels_test.cpp
     utils/error/errcodes_test.cpp
-    utils/error/exception_format_value_test.cpp
     utils/geo/s2_headers_test.cpp
     utils/geo/wkb_test.cpp
     utils/hash/crypto_test.cpp
+    utils/hash/probe_test.cpp
+    utils/hash/scatter_test.cpp
+    utils/icu/collator_test.cpp
     utils/icu/normalize_test.cpp
+    utils/icu/segment/block_masks_test.cpp
     utils/icu/segment/case_test.cpp
     utils/icu/segment/sentences_test.cpp
     utils/icu/segment/words_test.cpp
+    utils/icu/text_wrap_test.cpp
     utils/icu/unicode_text_test.cpp
     utils/icu/utf8_grapheme_test.cpp
     utils/icu/utf8_utils_test.cpp
     utils/json/document_test.cpp
+    utils/json/document_values_test.cpp
     utils/json/leaf_test.cpp
     utils/json/ranges_test.cpp
     utils/math/arithmetic_test.cpp
     utils/math/lower_bound_test.cpp
     utils/math/numeric_cast_test.cpp
+    utils/memory/default_allocator_test.cpp
     utils/memory/huge_page_allocator_test.cpp
     utils/memory/pointer_union_test.cpp
     utils/meta/down_cast_test.cpp
     utils/meta/registry_test.cpp
+    utils/serializer/binary_serialization_test.cpp
     utils/serializer/json_serde_test.cpp
     utils/serializer/json_serde_types_test.cpp
     utils/serializer/memory_stream_test.cpp
@@ -295,23 +336,34 @@ add_library(
     utils/serializer/serializer_test.cpp
     utils/sort/key_columns_test.cpp
     utils/sort/loser_tree_test.cpp
+    utils/sort/ordered_bytes_test.cpp
     utils/sort/ordering_test.cpp
     utils/sort/pairwise_merge_test.cpp
+    utils/standard_library_test.cpp
     utils/string/byte_escaper_test.cpp
+    utils/string/parse_number_test.cpp
     utils/string/string_test.cpp
+    utils/string/string_util_test.cpp
+    utils/string/url_test.cpp
     utils/sync/blocking_once_test.cpp
     utils/sync/group_commit_test.cpp
     utils/sync/lazy_test.cpp
     utils/sync/published_test.cpp
+    utils/sync/single_attempt_test.cpp
     utils/system/cgroup_test.cpp
     utils/system/cpu_groups_test.cpp
     utils/system/number_of_cores_test.cpp
+    utils/system/process_util_test.cpp
     utils/system/remap_executable_test.cpp
     utils/system/stacktrace_test.cpp
     utils/system/static_init_features.cpp
     utils/write_helpers.cpp
+    vector/dictionary_test.cpp
     vector/executor/scalar_test.cpp
     vector/immutable_strings_test.cpp
+    vector/map_test.cpp
+    vector/operations/compare_test.cpp
+    vector/operations/hash_test.cpp
     vector/validity_mask_test.cpp
     vector/vector_test.cpp
 )

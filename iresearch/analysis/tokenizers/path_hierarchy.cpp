@@ -24,14 +24,11 @@
 #include <string_view>
 
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::analysis {
-
-PathHierarchyTokenizer::PathHierarchyTokenizer(Options&& options) noexcept
-  : _options{std::move(options)} {}
-
 namespace {
 
 template<bool SingleChar>
@@ -204,7 +201,7 @@ void EmitReplacedSuffixes(TokenSink& sink, std::string_view value,
   }
   const bool trailing =
     ndelims != 0 && last_delim + delimiter_size == window_end;
-  const auto converted_len = [&]() IRS_FORCE_INLINE {
+  const auto converted_len = [&] IRS_FORCE_INLINE {
     return (window_end - suffix_start) - ndelims * delimiter_size +
            ndelims * replacement_size;
   };
@@ -279,38 +276,38 @@ bool PathHierarchyTokenizerImpl<Reverse, SingleChar, NoReplacement>::DoFill(
                                                delimiter, _options.replacement);
     }
     return true;
-  }
-
-  size_t prefix_start = 0;
-  if (_options.skip > 0) {
-    size_t scan_from = 0;
-    const size_t skip_steps =
-      _options.skip + IsDelimAt<SingleChar>(value, 0, delimiter);
-    for (size_t i = 0; i < skip_steps; ++i) {
-      const size_t next_delim =
-        FindNextDelim<SingleChar>(value, scan_from, delimiter);
-      if (next_delim == std::string_view::npos) {
-        return true;
-      }
-      prefix_start = next_delim;
-      scan_from = next_delim + delimiter.size();
-    }
-  }
-  size_t search_from = prefix_start;
-  size_t ndelims = 0;
-  if (IsDelimAt<SingleChar>(value, search_from, delimiter)) {
-    search_from += delimiter.size();
-    ndelims = 1;
-  }
-  if constexpr (NoReplacement) {
-    EmitPrefixViews<Layout, SingleChar>(sink, value, prefix_start, search_from,
-                                        delimiter);
   } else {
-    EmitReplacedPrefixes<Layout, SingleChar>(sink, value, prefix_start,
-                                             search_from, ndelims, delimiter,
-                                             _options.replacement);
+    size_t prefix_start = 0;
+    if (_options.skip > 0) {
+      size_t scan_from = 0;
+      const size_t skip_steps =
+        _options.skip + IsDelimAt<SingleChar>(value, 0, delimiter);
+      for (size_t i = 0; i < skip_steps; ++i) {
+        const size_t next_delim =
+          FindNextDelim<SingleChar>(value, scan_from, delimiter);
+        if (next_delim == std::string_view::npos) {
+          return true;
+        }
+        prefix_start = next_delim;
+        scan_from = next_delim + delimiter.size();
+      }
+    }
+    size_t search_from = prefix_start;
+    size_t ndelims = 0;
+    if (IsDelimAt<SingleChar>(value, search_from, delimiter)) {
+      search_from += delimiter.size();
+      ndelims = 1;
+    }
+    if constexpr (NoReplacement) {
+      EmitPrefixViews<Layout, SingleChar>(sink, value, prefix_start,
+                                          search_from, delimiter);
+    } else {
+      EmitReplacedPrefixes<Layout, SingleChar>(sink, value, prefix_start,
+                                               search_from, ndelims, delimiter,
+                                               _options.replacement);
+    }
+    return true;
   }
-  return true;
 }
 
 }  // namespace irs::analysis

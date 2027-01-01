@@ -164,6 +164,21 @@ schema "sif_nosuch" does not exist	NULL	NULL	3F000
 
 
 query
+SELECT pg_input_is_valid('a.b.c', 'regnamespace') AS schema_ok, pg_input_is_valid('1.2.3.4/99', 'regnamespace') AS address_ok,
+       pg_input_is_valid('a.b.c', 'regrole') AS role_ok, to_regnamespace('a.b.c') IS NULL AS no_schema;
+----
+schema_ok	address_ok	role_ok	no_schema
+f	f	f	t
+
+
+query
+SELECT * FROM pg_input_error_info('a.b.c', 'regnamespace');
+----
+message	detail	hint	sql_error_code
+invalid name syntax	NULL	NULL	42602
+
+
+query
 SELECT (pg_input_error_info(NULL, 'integer')).message AS null_text,
        (pg_input_error_info('1', NULL)).message AS null_type;
 ----
@@ -370,10 +385,21 @@ start_value	cycle_option
 t	t
 
 
+foreach size 100000000000000000000 9223372036854775808 9223372036854775807.5 -9223372036854775809 18446744073709551616 19999999999999999999 -2e19 2e19 8192PB 16384PB 17777PB
+
 statement error
-SELECT pg_size_bytes('100000000000000000000');
+SELECT pg_size_bytes('${size}');
 ----
 db error: ERROR: bigint out of range
+
+
+endloop
+
+query
+SELECT pg_size_bytes('9223372036854775807') AS most, pg_size_bytes('-9223372036854775808') AS least, pg_size_bytes('-8192 PB') AS in_units;
+----
+most	least	in_units
+9223372036854775807	-9223372036854775808	-9223372036854775808
 
 
 statement error

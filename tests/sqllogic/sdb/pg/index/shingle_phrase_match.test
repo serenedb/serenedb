@@ -343,10 +343,10 @@ IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections:
     Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);"; Separator: ' '; Slop: 1}
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown"^2')
+EXPLAIN (FORMAT compact) SELECT id, BM25(test_shingle_pos_idx.tableoid) AS score FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown"^2')
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
   Index Filter:
     Term {Field: body(string); Value: quick brown; Boost: 2}
 
@@ -920,7 +920,7 @@ statement error
 SELECT id FROM test_shingle_bare_idx WHERE body @@ ts_phrase('quick fox', slop := 1)
 ----
 db error: ERROR: ts_phrase on a shingle column without unigrams supports only phrases its shingles cover
-HINT: Slop, interval gaps and pattern parts match unigrams; create the dictionary with `output_unigrams := true`.
+HINT: Slop, interval gaps, pattern parts and maxwidth without positions match unigrams; create the dictionary with `output_unigrams := true`.
 
 
 statement error

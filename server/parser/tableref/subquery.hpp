@@ -22,7 +22,7 @@ class SubqueryRef : public TableRef {
   static constexpr const TableReferenceType TYPE = TableReferenceType::SUBQUERY;
 
  private:
-  SubqueryRef();
+  SubqueryRef() : TableRef(TableReferenceType::SUBQUERY) {}
 
  public:
   explicit SubqueryRef(std::unique_ptr<SelectStatement> subquery,
@@ -36,7 +36,7 @@ class SubqueryRef : public TableRef {
   std::string ToString() const override;
   bool Equals(const TableRef& other_p) const override;
 
-  std::unique_ptr<TableRef> Copy() override;
+  std::unique_ptr<TableRef> Copy() const override;
 
   //! Deserializes a blob back into a SubqueryRef
   void Serialize(Serializer& serializer) const override;

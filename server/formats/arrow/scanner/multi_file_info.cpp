@@ -13,24 +13,14 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/arrow/scanner/file_scan.hpp"
 #include "server/formats/multi_file/reader.hpp"
+#include "server/formats/multi_file/single_file.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 struct ReadArrowFileData final : public TableFunctionData {
-  std::shared_ptr<ArrowFile> TakeFile() const {
-    absl::MutexLock guard(file_lock);
-    return std::move(file);
-  }
-
   std::unique_ptr<FunctionData> Copy() const override {
-    auto result = std::make_unique<ReadArrowFileData>();
-    result->path = path;
-    result->estimated_rows = estimated_rows;
-    result->has_footer = has_footer;
-    result->utf8_validation = utf8_validation;
-    return std::move(result);
+    return std::make_unique<ReadArrowFileData>(*this);
   }
 
   bool Equals(const FunctionData& other) const override {
@@ -43,8 +33,7 @@ struct ReadArrowFileData final : public TableFunctionData {
   idx_t estimated_rows = 0;
   bool has_footer = false;
   Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
-  mutable absl::Mutex file_lock;
-  mutable std::shared_ptr<ArrowFile> file;
+  OpenedAtBind<std::shared_ptr<ArrowFile>> file;
 };
 
 struct ReadArrowFileGlobalState final : public GlobalTableFunctionState {
@@ -54,6 +43,7 @@ struct ReadArrowFileGlobalState final : public GlobalTableFunctionState {
   idx_t MaxThreads() const override { return file->ClaimCount(); }
 
   std::shared_ptr<ArrowFile> file;
+  ScanProjection projection;
 };
 
 std::unique_ptr<FunctionData> ReadArrowFileBind(
@@ -62,45 +52,46 @@ std::unique_ptr<FunctionData> ReadArrowFileBind(
   auto& file_input = TableFunctionFileBindInput::Get(input);
   auto result = std::make_unique<ReadArrowFileData>();
   result->path = TableFunctionFileBindInput::GetFile(context, input);
-  auto utf8_validation = input.named_parameters.find("utf8_validation");
-  if (utf8_validation != input.named_parameters.end() &&
-      !utf8_validation->second.IsNull()) {
-    result->utf8_validation =
-      ParseUtf8Validation(StringValue::Get(utf8_validation->second));
-  }
+  result->utf8_validation =
+    TableFunctionFileBindInput::GetUtf8Validation(input);
   std::shared_ptr<ArrowFile> file;
   if (file_input.file_bind_data) {
-    file = downCast<ReadArrowFileData>(*file_input.file_bind_data).TakeFile();
+    file = downCast<ReadArrowFileData>(*file_input.file_bind_data).file.Take();
   }
   if (!file) {
     file = std::make_shared<ArrowFile>(context, result->path);
   }
-  irs::containers::ReserveMore(names, file->GetNames().size());
-  for (auto& name : file->GetNames()) {
-    names.emplace_back(name);
-  }
+  names.append_range(file->GetNames());
   return_types = file->GetTypes();
   result->estimated_rows = file->EstimatedRowCount();
   result->has_footer = file->HasFooter();
-  result->file = std::move(file);
+  result->file.Set(std::move(file));
   return std::move(result);
 }
 
 std::unique_ptr<GlobalTableFunctionState> ReadArrowFileInitGlobal(
   ClientContext& context, TableFunctionInitInput& input) {
   auto& data = downCast<ReadArrowFileData>(*input.bind_data);
-  auto file = data.TakeFile();
+  auto file = data.file.Take();
   if (!file) {
     file = std::make_shared<ArrowFile>(context, data.path);
   }
   file->utf8_validation = data.utf8_validation;
   file->InitializeScan(input);
-  return std::make_unique<ReadArrowFileGlobalState>(std::move(file));
+  auto result = std::make_unique<ReadArrowFileGlobalState>(std::move(file));
+  if (input.CanRemoveFilterColumns()) {
+    result->projection = ScanProjection(input, result->file->GetTypes());
+  }
+  return std::move(result);
 }
 
 std::unique_ptr<LocalTableFunctionState> ReadArrowFileInitLocal(
-  ExecutionContext&, TableFunctionInitInput&, GlobalTableFunctionState*) {
-  return std::make_unique<ArrowFileLocalState>();
+  ExecutionContext& context, TableFunctionInitInput&,
+  GlobalTableFunctionState* global_state) {
+  auto result = std::make_unique<ArrowFileLocalState>();
+  downCast<ReadArrowFileGlobalState>(*global_state)
+    .projection.InitializeScanned(context.client, result->scanned);
+  return std::move(result);
 }
 
 ArrowFile& FileOf(TableFunctionInput& input) {
@@ -108,7 +99,9 @@ ArrowFile& FileOf(TableFunctionInput& input) {
 }
 
 bool ReadArrowFileClaim(ClientContext&, TableFunctionInput& input) {
-  return FileOf(input).Claim(downCast<ArrowFileLocalState>(*input.local_state));
+  auto& lstate = downCast<ArrowFileLocalState>(*input.local_state);
+  lstate.claimed_externally = true;
+  return FileOf(input).Claim(lstate);
 }
 
 AsyncResult ReadArrowFileScheduleIO(ClientContext& context,
@@ -123,8 +116,26 @@ AsyncResult ReadArrowFileScheduleIO(ClientContext& context,
 
 void ReadArrowFileScan(ClientContext& context, TableFunctionInput& input,
                        DataChunk& output) {
-  FileOf(input).Scan(context, downCast<ArrowFileLocalState>(*input.local_state),
-                     input.filter_order, output);
+  auto& gstate = downCast<ReadArrowFileGlobalState>(*input.global_state);
+  auto& lstate = downCast<ArrowFileLocalState>(*input.local_state);
+  auto& target = gstate.projection.Target(lstate.scanned, output);
+  while (true) {
+    if (!lstate.claimed_externally && !lstate.claimed) {
+      if (!gstate.file->Claim(lstate)) {
+        return;
+      }
+      lstate.claimed = true;
+    }
+    gstate.file->Scan(context, lstate, input.filter_order, target);
+    if (target.size() != 0) {
+      gstate.projection.Emit(target, output);
+      return;
+    }
+    if (lstate.claimed_externally) {
+      return;
+    }
+    lstate.claimed = false;
+  }
 }
 
 void ReadArrowFileLookup(ClientContext& context, TableFunctionInput& input,
@@ -179,5 +190,4 @@ TableFunctionMultiFileSettings ReadArrowMultiFileSettings() {
   return settings;
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

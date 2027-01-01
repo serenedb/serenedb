@@ -19,6 +19,12 @@ struct BoundCaseCheck {
   std::unique_ptr<Expression> when_expr;
   std::unique_ptr<Expression> then_expr;
 
+  bool operator==(const BoundCaseCheck& other) const {
+    return when_expr->Equals(*other.when_expr) &&
+           then_expr->Equals(*other.then_expr);
+  }
+  BoundCaseCheck Copy() const { return {when_expr->Copy(), then_expr->Copy()}; }
+
   void Serialize(Serializer& serializer) const;
   static BoundCaseCheck Deserialize(Deserializer& deserializer);
 };
@@ -28,7 +34,9 @@ class BoundCaseExpression : public Expression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_CASE;
 
  public:
-  explicit BoundCaseExpression(LogicalType type);
+  explicit BoundCaseExpression(LogicalType type)
+    : Expression(ExpressionType::CASE_EXPR, ExpressionClass::BOUND_CASE,
+                 std::move(type)) {}
   BoundCaseExpression(std::unique_ptr<Expression> when_expr,
                       std::unique_ptr<Expression> then_expr,
                       std::unique_ptr<Expression> else_expr);

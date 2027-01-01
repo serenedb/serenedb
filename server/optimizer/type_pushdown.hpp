@@ -44,7 +44,9 @@ struct GetAnalysis {
   irs::containers::FlatHashSet<ProjectionIndex> worth_pushing;
   std::vector<GetFilter> filters;
 
-  idx_t StorageIndex(ProjectionIndex idx) const;
+  idx_t StorageIndex(ProjectionIndex idx) const {
+    return get.GetColumnIds()[idx].GetPrimaryIndex();
+  }
 };
 
 using Analyses = irs::containers::FlatHashMap<TableIndex, GetAnalysis>;
@@ -84,7 +86,8 @@ struct CastCollect final : LogicalOperatorVisitor {
   // See test/sql/copy/csv/auto/test_large_integer_detection.test
   irs::containers::FlatHashSet<const Expression*> top_level_casts;
 
-  CastCollect(Analyses& analyses, const Projections& projections);
+  CastCollect(Analyses& analyses, const Projections& projections)
+    : analyses(analyses), projections(projections) {}
   void VisitOperator(LogicalOperator& op) override;
   std::unique_ptr<Expression> VisitReplace(
     BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) override;
@@ -93,19 +96,24 @@ struct CastCollect final : LogicalOperatorVisitor {
 };
 
 /*
- * For "col" in columns collected by ScalarFnCollect, replace CAST(col) to "col"
- * if "col" doesn't have conflicting usage. Update return types for bound
- * columns and logical projections referencing this column.
+ * For "col" in columns collected by CastCollect or ScalarFnCollect, replace
+ * CAST(col) or fn(col) to "col" if "col" doesn't have conflicting usage. Update
+ * return types for bound columns and logical projections referencing this
+ * column.
  */
-struct CastReplace final : LogicalOperatorVisitor {
+struct PushdownReplace final : LogicalOperatorVisitor {
   Analyses& analyses;
   const Projections& projections;
+  const bool casts;
 
-  CastReplace(Analyses& analyses, const Projections& aliases);
+  PushdownReplace(Analyses& analyses, const Projections& projections,
+                  bool casts)
+    : analyses(analyses), projections(projections), casts(casts) {}
+  void VisitOperator(LogicalOperator& op) final;
   std::unique_ptr<Expression> VisitReplace(
-    BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) override;
+    BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) final;
   std::unique_ptr<Expression> VisitReplace(
-    BoundFunctionExpression& expr, std::unique_ptr<Expression>* ptr) override;
+    BoundFunctionExpression& expr, std::unique_ptr<Expression>* ptr) final;
 };
 
 void FindGetsAndProjections(
@@ -131,6 +139,8 @@ struct GetBinding {
 std::optional<GetBinding> Resolve(ColumnBinding binding, Analyses& analyses,
                                   const Projections& projections);
 
+void KeepColumn(ColumnBinding column, Analyses& analyses,
+                const Projections& projections);
 void KeepColumns(LogicalOperator& op, Analyses& analyses,
                  const Projections& projections);
 void CollectGetFilters(LogicalOperatorVisitor& collect, GetAnalysis& analysis,
@@ -138,7 +148,7 @@ void CollectGetFilters(LogicalOperatorVisitor& collect, GetAnalysis& analysis,
 void ReplaceGetFilters(LogicalOperatorVisitor& replace, GetAnalysis& analysis);
 std::string PushedColumnName(const Expression& expr, const Identifier& column);
 
-template<typename Collect, typename Replace>
+template<typename Collect>
 std::unique_ptr<LogicalOperator> PushdownOptimize(
   ClientContext& context, std::unique_ptr<LogicalOperator> op) {
   Analyses analyses;
@@ -162,7 +172,7 @@ std::unique_ptr<LogicalOperator> PushdownOptimize(
     irs::containers::FlatHashMap<idx_t, idx_t> listed;
     bool pushed = false;
     for (auto& [column_index, expr] : analysis.col_to_expr) {
-      if (expr == nullptr) {  // Conflict for column
+      if (!expr) {  // Conflict for column
         continue;
       }
       if (listed.empty()) {
@@ -194,7 +204,7 @@ std::unique_ptr<LogicalOperator> PushdownOptimize(
   }
 
   if (any_pushed) {
-    Replace replace(analyses, projections);
+    PushdownReplace replace(analyses, projections, Collect::CASTS);
     for (auto& [_, analysis] : analyses) {
       ReplaceGetFilters(replace, analysis);
     }
@@ -205,10 +215,10 @@ std::unique_ptr<LogicalOperator> PushdownOptimize(
 
 class TypePushdown {
  public:
-  explicit inline TypePushdown(ClientContext& context) : context(context) {}
+  explicit TypePushdown(ClientContext& context) : context(context) {}
   inline std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op) {
-    return PushdownOptimize<CastCollect, CastReplace>(context, std::move(op));
+    return PushdownOptimize<CastCollect>(context, std::move(op));
   }
 
  private:

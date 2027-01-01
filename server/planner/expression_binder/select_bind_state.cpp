@@ -14,7 +14,9 @@
 #include <limits>
 #include <span>
 
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/table_binding.hpp"
@@ -80,11 +82,6 @@ bool SelectBindState::HasAlias(const Binder& binder,
   return match || match.is_ambiguous;
 }
 
-NameMatch SelectBindState::FindAlias(Binder& binder,
-                                     const ColumnRefExpression& written) const {
-  return TakeItem(binder, written, AliasOf(binder, written));
-}
-
 NameMatch SelectBindState::FindOutputExactly(
   Binder& binder, const ColumnRefExpression& written) const {
   const auto& name = written.GetColumnName();
@@ -114,10 +111,12 @@ std::unique_ptr<ParsedExpression> SelectBindState::BindAlias(idx_t index) {
 
 void SelectBindState::ReferenceAlias(idx_t index) {
   if (volatile_expressions.find(index) != volatile_expressions.end()) {
-    throw BinderException(
-      "Alias %s referenced - but the expression has side "
-      "effects. This is not yet supported.",
-      original_expressions[index]->GetAlias());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Alias ",
+                            SQLQuotedIdentifier::ToString(
+                              original_expressions[index]->GetAlias()),
+                            " referenced - but the expression has side "
+                            "effects. This is not yet supported."));
   }
   referenced_aliases.insert(index);
 }
@@ -125,31 +124,23 @@ void SelectBindState::ReferenceAlias(idx_t index) {
 void SelectBindState::SetExpressionIsVolatile(idx_t index) {
   // check if this expression has been referenced before
   if (referenced_aliases.find(index) != referenced_aliases.end()) {
-    throw BinderException(
-      "Alias %s referenced - but the expression has side "
-      "effects. This is not yet supported.",
-      original_expressions[index]->GetAlias());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Alias ",
+                            SQLQuotedIdentifier::ToString(
+                              original_expressions[index]->GetAlias()),
+                            " referenced - but the expression has side "
+                            "effects. This is not yet supported."));
   }
   volatile_expressions.insert(index);
-}
-
-void SelectBindState::SetExpressionHasSubquery(idx_t index) {
-  subquery_expressions.insert(index);
-}
-
-bool SelectBindState::AliasHasSubquery(idx_t index) const {
-  return subquery_expressions.find(index) != subquery_expressions.end();
 }
 
 void SelectBindState::AddExpandedColumn(idx_t expand_count) {
   if (expanded_column_indices.empty()) {
     expanded_column_indices.emplace_back(0);
   }
-  expanded_column_indices.push_back(
-    ProjectionIndex(expanded_column_indices.back() + expand_count));
+  expanded_column_indices.emplace_back(expanded_column_indices.back() +
+                                       expand_count);
 }
-
-void SelectBindState::AddRegularColumn() { AddExpandedColumn(1); }
 
 ProjectionIndex SelectBindState::GetFinalIndex(idx_t index) const {
   if (index >= expanded_column_indices.size()) {

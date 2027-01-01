@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/planner/operator/comparison_join.hpp"
@@ -19,24 +18,21 @@ namespace duckdb {
 using Filter = FilterPushdown::Filter;
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSingleJoin(
-  std::unique_ptr<LogicalOperator> op,
-  irs::containers::FlatHashSet<TableIndex>& left_bindings,
-  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
+  std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(downCast<LogicalJoin>(*op).join_type == JoinType::SINGLE);
+  const JoinTables tables{*op->children[0], *op->children[1]};
   FilterPushdown left_pushdown(optimizer, options);
   FilterPushdown right_pushdown(optimizer, options);
   // now check the set of filters
-  for (idx_t i = 0; i < filters.size(); i++) {
-    auto side = JoinSide::GetJoinSide(filters[i]->bindings, left_bindings,
-                                      right_bindings);
-    if (side == JoinSide::LEFT) {
-      // bindings match left side: push into left
-      left_pushdown.filters.push_back(std::move(filters[i]));
-      // erase the filter from the list of filters
-      filters.erase(filters.begin() + i);
-      i--;
+  std::erase_if(filters, [&](std::unique_ptr<Filter>& filter) {
+    if (JoinSide::GetJoinSide(filter->bindings, tables.left, tables.right) !=
+        JoinSide::LEFT) {
+      return false;
     }
-  }
+    // bindings match left side: push into left
+    left_pushdown.filters.push_back(std::move(filter));
+    return true;
+  });
   left_pushdown.RewriteChild(*op, 0);
   right_pushdown.RewriteChild(*op, 1);
   return PushFinalFilters(std::move(op));

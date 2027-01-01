@@ -193,3 +193,48 @@ SELECT interval '0.0375 decades' AS decade, interval '0.00375 centuries' AS cent
 ----
 decade	century	millennium	below_half	above_half
 4 mons	4 mons	4 mons	00:00:00	1 mon
+
+
+statement error
+SELECT interval '2147483647 days' + interval '1 day';
+----
+db error: ERROR: interval out of range
+
+
+statement error
+SELECT interval '9223372036854775807 microseconds' + interval '1 microsecond';
+----
+db error: ERROR: interval out of range
+
+
+statement error
+SELECT sum(i) FROM (VALUES (interval '2147483647 months'), (interval '1 month')) v(i);
+----
+db error: ERROR: interval out of range
+
+
+query
+SELECT make_interval(years => 1, months => -1, weeks => 2, days => -3, hours => 4, mins => 5, secs => 6.789) AS every,
+       make_interval(secs => 1.0000005) AS rounded_up, make_interval(secs => -0.0000005) AS rounded_to_zero,
+       make_interval() AS nothing;
+----
+every	rounded_up	rounded_to_zero	nothing
+11 mons 11 days 04:05:06.789	00:00:01.000001	00:00:00	00:00:00
+
+
+statement error (interval out of range|Interval value 2147483652 months out of range)
+SELECT make_interval(years => 178956971);
+
+
+statement error (interval out of range|Interval value 2147483654 days out of range)
+SELECT make_interval(weeks => 1, days => 2147483647);
+
+
+statement error (interval out of range|Interval value 1000000000000000000.000000 seconds out of range)
+SELECT make_interval(secs => 1e18);
+
+
+statement error
+SELECT make_interval(mins => 1, secs => 9223372036800.0);
+----
+db error: ERROR: interval out of range

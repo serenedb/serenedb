@@ -46,12 +46,14 @@ namespace duckdb {
 
 struct Settings {
   template<typename Setting, typename Source>
-  static typename Setting::RETURN_TYPE Get(const Source& source) {
-    using Type = typename Setting::RETURN_TYPE;
+  static Setting::RETURN_TYPE Get(const Source& source) {
+    using Type = Setting::RETURN_TYPE;
     const auto& stored = Find(source, Setting::SettingIndex);
     if constexpr (std::is_same_v<Type, std::string>) {
       return stored.value.IsNull() ? std::string{Setting::DefaultValue}
                                    : StringValue::Get(stored.value);
+    } else if constexpr (std::is_same_v<Type, double>) {
+      return std::bit_cast<double>(stored.number);
     } else {
       return static_cast<Type>(stored.number);
     }
@@ -80,6 +82,9 @@ struct Settings {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(message...));
   }
+  [[noreturn]] static void ThrowInvalidValue(std::string_view name,
+                                             std::string_view text,
+                                             std::string_view hint = {});
   [[noreturn]] static void ThrowNotOneOf(
     std::string_view name, std::string_view text,
     std::span<const std::string_view> values);

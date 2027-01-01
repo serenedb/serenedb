@@ -11,12 +11,14 @@
 
 #include "server/formats/parquet/reader/expression.hpp"
 
+#include <ranges>
 #include <utility>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/parquet/reader.hpp"
-#include "server/planner/filter/expression_filter.hpp"
 
 namespace duckdb_parquet {
 
@@ -34,21 +36,17 @@ ExpressionColumnReader::ExpressionColumnReader(
   ClientContext& context_p,
   std::vector<std::unique_ptr<ColumnReader>> child_readers_p,
   std::unique_ptr<Expression> expr_p, const ParquetColumnSchema& schema_p)
-  : ColumnReader(child_readers_p[0]->Reader(), schema_p),
-    child_readers(std::move(child_readers_p)),
+  : GroupColumnReader{child_readers_p[0]->Reader(), schema_p,
+                      std::move(child_readers_p)},
     expr(std::move(expr_p)),
     executor(context_p, expr.get()),
     context(context_p) {
-  if (child_readers.empty()) {
-    throw InternalException(
-      "Can't instantiate an ExpressionColumnReader with 0 children");
-  }
-  for (auto& child : child_readers) {
-    if (child) {
-      child->SetParent(*this);
-    }
-  }
-  InitializeChunk();
+  const std::vector<LogicalType> intermediate_types{
+    std::from_range,
+    std::views::transform(
+      child_readers,
+      [](const auto& child) -> const LogicalType& { return child->Type(); })};
+  intermediate_chunk.Initialize(reader.allocator, intermediate_types);
 }
 
 ExpressionColumnReader::ExpressionColumnReader(
@@ -56,57 +54,30 @@ ExpressionColumnReader::ExpressionColumnReader(
   std::vector<std::unique_ptr<ColumnReader>> child_readers_p,
   std::unique_ptr<Expression> expr_p,
   std::unique_ptr<ParquetColumnSchema> owned_schema_p)
-  : ColumnReader(child_readers_p[0]->Reader(), *owned_schema_p),
-    child_readers(std::move(child_readers_p)),
-    expr(std::move(expr_p)),
-    executor(context_p, expr.get()),
-    owned_schema(std::move(owned_schema_p)),
-    context(context_p) {
-  if (child_readers.empty()) {
-    throw InternalException(
-      "Can't instantiate an ExpressionColumnReader with 0 children");
-  }
-  for (auto& child : child_readers) {
-    if (child) {
-      child->SetParent(*this);
-    }
-  }
-  InitializeChunk();
-}
-
-void ExpressionColumnReader::InitializeChunk() {
-  std::vector<LogicalType> intermediate_types;
-  for (auto& child_reader : child_readers) {
-    intermediate_types.push_back(child_reader->Type());
-  };
-  intermediate_chunk.Initialize(reader.allocator, intermediate_types);
-}
-
-void ExpressionColumnReader::InitializeRead(
-  idx_t row_group_idx_p, idx_t row_group_num_rows,
-  const ArenaSpan<ColumnChunk>& columns, ThriftFileTransport& transport_p) {
-  for (auto& child_reader : child_readers) {
-    child_reader->InitializeRead(row_group_idx_p, row_group_num_rows, columns,
-                                 transport_p);
-  }
+  : ExpressionColumnReader(context_p, std::move(child_readers_p),
+                           std::move(expr_p), *owned_schema_p) {
+  owned_schema = std::move(owned_schema_p);
 }
 
 std::unique_ptr<BaseStatistics> ExpressionColumnReader::Stats(
-  idx_t row_group_idx_p, const ArenaSpan<ColumnChunk>& columns) {
+  const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx) {
   if (Schema().schema_type != ParquetColumnSchemaType::EXPRESSION) {
-    return ColumnReader::Stats(row_group_idx_p, columns);
+    return ColumnReader::Stats(row_group, row_group_idx);
   }
   std::vector<BaseStatistics> input_stats;
   input_stats.reserve(child_readers.size());
   for (auto& child_reader : child_readers) {
-    auto child_stats = child_reader->Stats(row_group_idx_p, columns);
+    auto child_stats = child_reader->Stats(row_group, row_group_idx);
     if (!child_stats) {
       return nullptr;
     }
-    input_stats.push_back(child_stats->Copy());
+    input_stats.push_back(std::move(*child_stats));
   }
-  return ExpressionFilter::TryGetExpressionStatistics(context, *expr,
-                                                      input_stats);
+  if (!derived) {
+    derived.emplace(*expr, child_readers.size());
+  }
+  const auto stats = derived->Derive(context, input_stats);
+  return stats ? stats->ToUnique() : nullptr;
 }
 
 static void ReverseSelectionVector(const SelectionVector& input,
@@ -120,11 +91,12 @@ static void ReverseSelectionVector(const SelectionVector& input,
     idx_t value = input[i];
     last_index = i;
     if (value >= result_count) {
-      throw InternalException(
-        "Not enough room in the resulting selection vector (%d) to reverse the "
-        "selection "
-        "vector, encountered value: %d, at index: %d",
-        input_count, value, i);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Not enough room in the resulting selection vector (",
+                input_count,
+                ") to reverse the selection vector, encountered value: ", value,
+                ", at index: ", i));
     }
     for (; result_index <= value; result_index++) {
       output[result_index] = last_index;
@@ -171,10 +143,10 @@ idx_t ExpressionColumnReader::Read(ColumnReaderInput& input, Vector& result) {
 
     auto res = child_reader->Read(input, intermediate_vector);
     if (amount.IsValid() && res != amount.GetIndex()) {
-      throw InternalException(
-        "ExpressionColumnReader children Read calls produced differing amounts "
-        "(%d and %d)",
-        res, amount.GetIndex());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("ExpressionColumnReader children Read calls "
+                              "produced differing amounts (",
+                              res, " and ", amount.GetIndex(), ")"));
     }
     amount = res;
   }
@@ -183,16 +155,6 @@ idx_t ExpressionColumnReader::Read(ColumnReaderInput& input, Vector& result) {
   intermediate_chunk.SetChildCardinality(amount.GetIndex());
   executor.ExecuteExpression(intermediate_chunk, result);
   return amount.GetIndex();
-}
-
-void ExpressionColumnReader::Skip(idx_t num_values) {
-  for (auto& child_reader : child_readers) {
-    child_reader->Skip(num_values);
-  }
-}
-
-idx_t ExpressionColumnReader::GroupRowsAvailable() {
-  return child_readers[0]->GroupRowsAvailable();
 }
 
 }  // namespace duckdb

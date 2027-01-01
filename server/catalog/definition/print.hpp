@@ -33,6 +33,8 @@
 #include "server/catalog/oid.hpp"
 #include "server/catalog/view.hpp"
 #include "server/parser/expression/function.hpp"
+#include "server/parser/info/create_index.hpp"
+#include "server/parser/info/create_table.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/query_node.hpp"
@@ -61,12 +63,16 @@ class Printer final {
   duckdb::QualifiedName NameOf(const Object& object, Oid part = 0) const;
   duckdb::QualifiedName NameOf(Oid place,
                                const duckdb::SeenRelation& builtin) const;
-  duckdb::QualifiedName SubjectOf(const Object& object) const;
-  bool CallsOnlyBuiltin(const duckdb::Identifier& name,
-                        const ArgumentNames& arguments) const;
+  duckdb::QualifiedName SubjectOf(const Object& object) const {
+    return _pretty ? NameOf(object) : Whole().NameOf(object);
+  }
+  bool CallsOnly(Oid schema, const duckdb::Identifier& name,
+                 const ArgumentNames& arguments) const;
   void Shorten(std::vector<duckdb::OrderByNode>& orders) const;
   void WriteDivision(duckdb::FunctionExpression& call) const;
-  std::string Name(const Object& object) const;
+  std::string Name(const Object& object) const {
+    return NameOf(object).ToString();
+  }
   std::string Signature(const Object& function) const;
   std::string ArgumentTypes(const Object& function) const;
   std::string Type(const duckdb::LogicalType& type) const;
@@ -74,6 +80,8 @@ class Printer final {
   std::string Expression(const duckdb::ParsedExpression& expression) const;
   std::string Expression(const DomainCheck& check) const;
   std::string Query(const duckdb::QueryNode& query) const;
+
+  duckdb::CreateIndexInfo Index(const Object& index) const;
 
   std::string Create(const Object& object, Script part = Script::Whole) const;
   std::string AfterRows(const Object& object) const;
@@ -102,5 +110,6 @@ class Printer final {
 std::string_view WithoutParentheses(std::string_view text);
 std::string ScheduleText(const JobSchedule& schedule);
 Options OptionsOf(const CatalogView& view, const ServerDefinition& server);
+duckdb::ParsedIdentity IdentityOf(const Printer& printer, const Column& column);
 
 }  // namespace sdb::catalog

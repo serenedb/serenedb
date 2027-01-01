@@ -1,0 +1,21 @@
+statement ok
+BEGIN;
+
+statement error ^db error: ERROR: (invalid input syntax for type integer: "boom"|Could not convert string 'boom' to INT32)
+SELECT (CASE WHEN i = 40000 THEN 'boom' ELSE i::VARCHAR END)::INTEGER
+FROM generate_series(0, 49999) AS t(i);
+
+statement error
+SELECT 42;
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
+
+statement ok
+ROLLBACK;
+
+query
+SELECT 42 AS answer;
+----
+answer
+42

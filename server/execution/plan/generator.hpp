@@ -22,6 +22,7 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "server/catalog/oid.hpp"
 #include "server/execution/cte/cte.hpp"
 #include "server/execution/operator.hpp"
 #include "server/parser/group_by_node.hpp"
@@ -66,7 +67,7 @@ class PhysicalPlan {
  public:
   template<typename T, typename... ARGS>
   PhysicalOperator& Make(ARGS&&... args) {
-    static_assert(std::is_base_of<PhysicalOperator, T>::value,
+    static_assert(std::is_base_of_v<PhysicalOperator, T>,
                   "T must be a physical operator");
     auto ptr = arena.Make<T>(*this, std::forward<ARGS>(args)...);
     ops.push_back(*ptr);
@@ -87,8 +88,16 @@ class PhysicalPlan {
   ArenaAllocator& ArenaRef() { return arena; }
 
   void AddSample(SampleOptions& sample);
-  void AddSamplesOf(const PhysicalPlan& other);
   void SeedSamples(RandomEngine& random);
+  bool IsParallelUnsafe() const noexcept { return parallel_unsafe; }
+  void SetParallelUnsafe() noexcept { parallel_unsafe = true; }
+  //! The tables whose indexes the plan fills, also those that a transaction is
+  //! adding when it runs
+  std::span<const sdb::catalog::Oid> FilledTables() const noexcept {
+    return filled_tables;
+  }
+  void Fills(sdb::catalog::Oid table) { filled_tables.push_back(table); }
+  void Include(const PhysicalPlan& other);
 
  private:
   const std::shared_ptr<SessionMemory> memory;
@@ -97,6 +106,8 @@ class PhysicalPlan {
   //! References to the physical operators.
   std::vector<std::reference_wrapper<PhysicalOperator>> ops;
   std::vector<std::reference_wrapper<SampleOptions>> samples;
+  std::vector<sdb::catalog::Oid> filled_tables;
+  bool parallel_unsafe = false;
   //! The root of the physical plan.
   optional_ptr<PhysicalOperator> root;
 };
@@ -105,8 +116,7 @@ class PhysicalPlan {
 //! logical query plan.
 class PhysicalPlanGenerator {
  public:
-  explicit PhysicalPlanGenerator(ClientContext& context);
-  ~PhysicalPlanGenerator();
+  explicit PhysicalPlanGenerator(ClientContext& context) : context(context) {}
 
   //! Recursive CTEs require at least one ChunkScan, referencing the
   //! working_table. This data structure is used to establish it.
@@ -133,6 +143,7 @@ class PhysicalPlanGenerator {
   std::vector<std::reference_wrapper<PhysicalCTE>> insertion_ordered_ctes;
   struct MaterializedCTEShape {
     bool definition_has_side_effects;
+    bool definition_shares_rows;
     bool contains_recursive_cte;
   };
   irs::containers::FlatHashMap<TableIndex, MaterializedCTEShape>
@@ -175,6 +186,7 @@ class PhysicalPlanGenerator {
  protected:
   PhysicalOperator& CreatePlan(LogicalAggregate& op);
   PhysicalOperator& CreatePlan(LogicalAnyJoin& op);
+  PhysicalOperator& CreatePlan(LogicalSpatialJoin& op);
   PhysicalOperator& CreatePlan(LogicalBuildIndex& op);
   PhysicalOperator& CreatePlan(LogicalColumnDataGet& op);
   PhysicalOperator& CreatePlan(LogicalCommand& op);
@@ -187,9 +199,11 @@ class PhysicalPlanGenerator {
   PhysicalOperator& CreatePlan(LogicalFillTable& op);
   PhysicalOperator& CreatePlan(LogicalFilter& op);
   PhysicalOperator& CreatePlan(LogicalGet& op);
+  PhysicalOperator& CreatePlan(LogicalIcebergFiles& op);
   PhysicalOperator& CreatePlan(LogicalLimit& op);
   PhysicalOperator& CreatePlan(LogicalLookupJoin& op);
   PhysicalOperator& CreatePlan(LogicalMergeInto& op);
+  PhysicalOperator& CreatePlan(LogicalMergeWork& op);
   PhysicalOperator& CreatePlan(LogicalOrder& op);
   PhysicalOperator& CreatePlan(LogicalTopN& op);
   PhysicalOperator& CreatePlan(LogicalPositionalJoin& op);
@@ -247,8 +261,12 @@ class PhysicalPlanGenerator {
   PhysicalOperator& ResolveAndPlan(std::unique_ptr<LogicalOperator> logical);
   std::unique_ptr<PhysicalPlan> PlanInternal(LogicalOperator& logical);
   void DropUnusedCTEOrders();
-  bool PreserveInsertionOrder(PhysicalOperator& plan);
-  bool UseBatchIndex(PhysicalOperator& plan);
+  bool PreserveInsertionOrder(PhysicalOperator& plan) {
+    return PreserveInsertionOrder(context, plan);
+  }
+  bool UseBatchIndex(PhysicalOperator& plan) {
+    return UseBatchIndex(context, plan);
+  }
   optional_ptr<PhysicalOperator> TryConsumeTopN(
     LogicalOperator& child, idx_t order_count,
     std::span<const ProjectionIndex> projection_map,

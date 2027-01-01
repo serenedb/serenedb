@@ -28,13 +28,14 @@
 #include <type_traits>
 #include <utility>
 
-#if defined(__SSSE3__)
+#if defined(__x86_64__)
 #include <immintrin.h>
-#elif defined(__ARM_NEON)
+#else
 #include <arm_neon.h>
 #endif
 
 #include <absl/base/dynamic_annotations.h>
+#include <absl/base/internal/endian.h>
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -52,7 +53,7 @@ IRS_FORCE_INLINE T Opaque(T value) noexcept {
   } else {
 #if defined(__x86_64__)
     asm("" : "+x"(value));
-#elif defined(__aarch64__)
+#else
     if constexpr (sizeof(T) <= 16) {
       asm("" : "+w"(value));
     } else {
@@ -96,8 +97,6 @@ using I32x8 = Vec<int32_t, 8>;
 using U64x2 = Vec<uint64_t, 2>;
 using U64x4 = Vec<uint64_t, 4>;
 using U64x8 = Vec<uint64_t, 8>;
-using I64x2 = Vec<int64_t, 2>;
-using I64x4 = Vec<int64_t, 4>;
 using F32x4 = Vec<float, 4>;
 using F32x8 = Vec<float, 8>;
 using F32x16 = Vec<float, 16>;
@@ -213,19 +212,42 @@ IRS_FORCE_INLINE bool AnyHighBit(const V& bytes) noexcept {
   }
 }
 
+template<typename V>
+IRS_FORCE_INLINE MaskBits<kLanes<V>> DenseMoveMask(const V& lanes) noexcept {
+  static_assert(kLanes<V> == sizeof(V) &&
+                (sizeof(V) == sizeof(U8x32) || sizeof(V) == sizeof(U8x64)));
+  const auto bytes = std::bit_cast<Vec<uint8_t, sizeof(V)>>(lanes);
+  SDB_ASSERT(AllLanes((bytes == uint8_t{0}) | (bytes == uint8_t{0xFF})));
+#if defined(__aarch64__)
+  constexpr U8x16 kBits = {1, 2, 4, 8, 16, 32, 64, 128,
+                           1, 2, 4, 8, 16, 32, 64, 128};
+  const auto add_pairs = [](U8x16 a, U8x16 b) IRS_FORCE_INLINE {
+    return std::bit_cast<U8x16>(
+      vpaddq_u8(std::bit_cast<uint8x16_t>(a), std::bit_cast<uint8x16_t>(b)));
+  };
+  const auto parts =
+    std::bit_cast<std::array<U8x16, sizeof(V) / sizeof(U8x16)>>(bytes);
+  auto sums = add_pairs(parts[0] & kBits, parts[1] & kBits);
+  if constexpr (sizeof(V) == sizeof(U8x64)) {
+    sums = add_pairs(sums, add_pairs(parts[2] & kBits, parts[3] & kBits));
+  } else {
+    sums = add_pairs(sums, sums);
+  }
+  sums = add_pairs(sums, sums);
+  using Bits = MaskBits<kLanes<V>>;
+  return std::bit_cast<Vec<Bits, sizeof(sums) / sizeof(Bits)>>(sums)[0];
+#else
+  return MoveMask(bytes);
+#endif
+}
+
 IRS_FORCE_INLINE inline U8x16 Lookup16(U8x16 table, U8x16 index) noexcept {
-#if defined(__SSSE3__)
+#if defined(__x86_64__)
   return std::bit_cast<U8x16>(_mm_shuffle_epi8(std::bit_cast<__m128i>(table),
                                                std::bit_cast<__m128i>(index)));
-#elif defined(__ARM_NEON)
+#else
   return std::bit_cast<U8x16>(vqtbl1q_u8(std::bit_cast<uint8x16_t>(table),
                                          std::bit_cast<uint8x16_t>(index)));
-#else
-  U8x16 out;
-  for (size_t i = 0; i != kLanes<U8x16>; ++i) {
-    out[i] = index[i] < kLanes<U8x16> ? table[index[i]] : 0;
-  }
-  return out;
 #endif
 }
 
@@ -263,7 +285,7 @@ IRS_FORCE_INLINE V Permute(const V& lanes, const U32x8& index) noexcept {
     return std::bit_cast<V>(_mm256_permutevar8x32_epi32(
       std::bit_cast<__m256i>(lanes), std::bit_cast<__m256i>(index)));
   }
-#elif defined(__ARM_NEON)
+#else
   const auto table = std::bit_cast<uint8x16x2_t>(lanes);
   const auto bytes =
     Halves(std::bit_cast<U8x32>(index * 0x04040404U + 0x03020100U));
@@ -271,31 +293,19 @@ IRS_FORCE_INLINE V Permute(const V& lanes, const U32x8& index) noexcept {
                                  table, std::bit_cast<uint8x16_t>(bytes[0]))),
                                std::bit_cast<U8x16>(vqtbl2q_u8(
                                  table, std::bit_cast<uint8x16_t>(bytes[1])))));
-#else
-  V out;
-  for (size_t i = 0; i != kLanes<V>; ++i) {
-    out[i] = lanes[index[i] & 7];
-  }
-  return out;
 #endif
 }
 
 IRS_FORCE_INLINE inline I32x4 MulAddPairs(const I16x8& a,
                                           const I16x8& b) noexcept {
-#if defined(__SSSE3__)
+#if defined(__x86_64__)
   return std::bit_cast<I32x4>(
     _mm_madd_epi16(std::bit_cast<__m128i>(a), std::bit_cast<__m128i>(b)));
-#elif defined(__ARM_NEON)
+#else
   const auto sa = std::bit_cast<int16x8_t>(a);
   const auto sb = std::bit_cast<int16x8_t>(b);
   return std::bit_cast<I32x4>(vpaddq_s32(
     vmull_s16(vget_low_s16(sa), vget_low_s16(sb)), vmull_high_s16(sa, sb)));
-#else
-  I32x4 out;
-  for (size_t i = 0; i != kLanes<I32x4>; ++i) {
-    out[i] = a[2 * i] * b[2 * i] + a[2 * i + 1] * b[2 * i + 1];
-  }
-  return out;
 #endif
 }
 
@@ -314,21 +324,14 @@ IRS_FORCE_INLINE Vec<int16_t, N / 2> MulAddPairs(
 #endif
   } else {
     static_assert(N == 16);
-#if defined(__SSSE3__)
+#if defined(__x86_64__)
     return std::bit_cast<I16x8>(
       _mm_maddubs_epi16(std::bit_cast<__m128i>(a), std::bit_cast<__m128i>(b)));
-#elif defined(__ARM_NEON)
+#else
     const auto sa = std::bit_cast<int8x16_t>(a);
     const auto sb = std::bit_cast<int8x16_t>(b);
     return std::bit_cast<I16x8>(vpaddq_s16(
       vmull_s8(vget_low_s8(sa), vget_low_s8(sb)), vmull_high_s8(sa, sb)));
-#else
-    I16x8 out;
-    for (size_t i = 0; i != kLanes<I16x8>; ++i) {
-      out[i] =
-        static_cast<int16_t>(a[2 * i] * b[2 * i] + a[2 * i + 1] * b[2 * i + 1]);
-    }
-    return out;
 #endif
   }
 }
@@ -346,17 +349,11 @@ IRS_FORCE_INLINE Vec<int32_t, N / 2> AddPairs(
 #endif
   } else {
     static_assert(N == 8);
-#if defined(__SSE2__)
+#if defined(__x86_64__)
     return std::bit_cast<I32x4>(
       _mm_madd_epi16(std::bit_cast<__m128i>(v), _mm_set1_epi16(1)));
-#elif defined(__ARM_NEON)
-    return std::bit_cast<I32x4>(vpaddlq_s16(std::bit_cast<int16x8_t>(v)));
 #else
-    I32x4 out;
-    for (size_t i = 0; i != kLanes<I32x4>; ++i) {
-      out[i] = int32_t{v[2 * i]} + v[2 * i + 1];
-    }
-    return out;
+    return std::bit_cast<I32x4>(vpaddlq_s16(std::bit_cast<int16x8_t>(v)));
 #endif
   }
 }
@@ -382,7 +379,7 @@ IRS_FORCE_INLINE Vec<int32_t, N / 4> DotI8(const Vec<int32_t, N / 4>& acc,
 #endif
   } else {
     static_assert(N == 16);
-#if defined(__SSSE3__)
+#if defined(__x86_64__)
     const auto va = std::bit_cast<__m128i>(a);
     return acc +
            AddPairs<8>(MulAddPairs<16>(std::bit_cast<U8x16>(_mm_abs_epi8(va)),
@@ -392,19 +389,13 @@ IRS_FORCE_INLINE Vec<int32_t, N / 4> DotI8(const Vec<int32_t, N / 4>& acc,
     return std::bit_cast<I32x4>(vdotq_s32(std::bit_cast<int32x4_t>(acc),
                                           std::bit_cast<int8x16_t>(a),
                                           std::bit_cast<int8x16_t>(b)));
-#elif defined(__ARM_NEON)
+#else
     const auto sa = std::bit_cast<int8x16_t>(a);
     const auto sb = std::bit_cast<int8x16_t>(b);
     return std::bit_cast<I32x4>(
       vpadalq_s16(vpadalq_s16(std::bit_cast<int32x4_t>(acc),
                               vmull_s8(vget_low_s8(sa), vget_low_s8(sb))),
                   vmull_high_s8(sa, sb)));
-#else
-    auto out = acc;
-    for (size_t i = 0; i != N; ++i) {
-      out[i / 4] += int32_t{a[i]} * b[i];
-    }
-    return out;
 #endif
   }
 }
@@ -426,22 +417,16 @@ IRS_FORCE_INLINE Vec<int32_t, N / 2> DotI16(const Vec<int32_t, N / 2>& acc,
 #endif
   } else {
     static_assert(N == 8);
-#if defined(__SSE2__)
+#if defined(__x86_64__)
     return acc + std::bit_cast<I32x4>(_mm_madd_epi16(
                    std::bit_cast<__m128i>(a), std::bit_cast<__m128i>(b)));
-#elif defined(__ARM_NEON)
+#else
     const auto sa = std::bit_cast<int16x8_t>(a);
     const auto sb = std::bit_cast<int16x8_t>(b);
     return std::bit_cast<I32x4>(
       vmlal_high_s16(vmlal_s16(std::bit_cast<int32x4_t>(acc), vget_low_s16(sa),
                                vget_low_s16(sb)),
                      sa, sb));
-#else
-    auto out = acc;
-    for (size_t i = 0; i != N; ++i) {
-      out[i / 2] += int32_t{a[i]} * b[i];
-    }
-    return out;
 #endif
   }
 }
@@ -722,6 +707,33 @@ IRS_FORCE_INLINE inline U32x8 Gather(const uint32_t* base,
   return out;
 #endif
 }
+
+IRS_FORCE_INLINE inline uint64_t PrefixXor(uint64_t bits) noexcept {
+#if defined(__PCLMUL__)
+  return static_cast<uint64_t>(_mm_cvtsi128_si64(_mm_clmulepi64_si128(
+    _mm_set_epi64x(0, static_cast<int64_t>(bits)), _mm_set1_epi8(-1), 0)));
+#elif defined(__aarch64__)
+  const auto product = vmull_p64(bits, ~uint64_t{0});
+  return absl::little_endian::Load64(&product);
+#else
+  bits ^= bits << 1;
+  bits ^= bits << 2;
+  bits ^= bits << 4;
+  bits ^= bits << 8;
+  bits ^= bits << 16;
+  bits ^= bits << 32;
+  return bits;
+#endif
+}
+
+#if defined(__x86_64__)
+IRS_TARGET_AVX512_VAES IRS_FORCE_INLINE inline U64x8 AesEncRound(
+  U64x8 state, U64x8 key) noexcept {
+  return __builtin_bit_cast(
+    U64x8, _mm512_aesenc_epi128(__builtin_bit_cast(__m512i, state),
+                                __builtin_bit_cast(__m512i, key)));
+}
+#endif
 
 IRS_FORCE_INLINE inline U32x8 SpreadLane(U32x8 v, uint32_t lane) noexcept {
 #if defined(__AVX2__)

@@ -327,7 +327,7 @@ MetadataResult SkipInit(ShellState& state, std::span<const std::string> args) {
 template<bool EXIT>
 MetadataResult RunCommand(ShellState& state,
                           std::span<const std::string> args) {
-  if (EXIT) {
+  if constexpr (EXIT) {
     state.readStdin = false;
   }
   // Always bail if -c or -s fail
@@ -353,6 +353,16 @@ MetadataResult RunManual(ShellState& state, std::span<const std::string> args) {
   return MetadataResult::SUCCESS;
 }
 
+//! Writes the formatted SQL, highlighted if stdout is a terminal
+static MetadataResult PrintFormatted(ShellState& state, std::string sql) {
+  const auto result = state.FormatSQL(sql);
+  if (result == MetadataResult::SUCCESS) {
+    state.HighlightSQL(sql);
+    state.Print(PrintOutput::STDOUT, sql);
+  }
+  return result;
+}
+
 MetadataResult FormatStdin(ShellState& state,
                            std::span<const std::string> args) {
   state.readStdin = false;
@@ -366,35 +376,13 @@ MetadataResult FormatStdin(ShellState& state,
     return MetadataResult::FAIL;
   }
 
-  // Read all of stdin into a string.
-  std::string sql = state.ReadFileContents(stdin);
-
-  auto result = state.FormatSQL(sql);
-  if (result != MetadataResult::SUCCESS) {
-    return result;
-  }
-
-  // Write formatted SQL to stdout, with syntax highlighting if stdout is a
-  // terminal.
-  state.HighlightSQL(sql);
-  state.Print(PrintOutput::STDOUT, sql);
-  return MetadataResult::SUCCESS;
+  return PrintFormatted(state, state.ReadFileContents(stdin));
 }
 
 MetadataResult FormatFile(ShellState& state,
                           std::span<const std::string> args) {
   state.readStdin = false;
-  const std::string& filename = args[1];
-
-  std::string sql = state.ReadFileContents(filename);
-
-  auto result = state.FormatSQL(sql);
-  if (result != MetadataResult::SUCCESS) {
-    return result;
-  }
-  state.HighlightSQL(sql);
-  state.Print(PrintOutput::STDOUT, sql);
-  return MetadataResult::SUCCESS;
+  return PrintFormatted(state, state.ReadFileContents(args[1]));
 }
 
 // psql-mode-only options. Looked up before `command_line_options` when

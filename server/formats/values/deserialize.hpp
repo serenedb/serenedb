@@ -31,14 +31,18 @@
 #include <type_traits>
 #include <vector>
 
+#include "iresearch/types/bit.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/text/form.hpp"
+#include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -47,10 +51,10 @@
 
 namespace irs::pg {
 
-// Lazily-built, per-context cache of a record type's field deserializers --
-// the deserialize twin of serialize's TypesSerializationCache. Defined below
-// (needs DeserializationFunction); held by pointer so DeserializeContext stays
-// a trivial aggregate when no record types are decoded.
+// Lazily-built, per-context cache of a record type's field deserializers.
+// Defined below (needs DeserializationFunction); held by pointer so
+// DeserializeContext stays a trivial aggregate when no record types are
+// decoded.
 struct RecordDeserializers;
 
 struct InputFailure {
@@ -58,13 +62,20 @@ struct InputFailure {
 };
 
 struct DeserializeContext {
+  struct SessionZone {
+    explicit SessionZone(duckdb::ClientContext& client);
+
+    std::unique_ptr<const duckdb::TimeZone> zone;
+    std::shared_ptr<const duckdb::ZoneLUT> lut;
+    duckdb::timestamp_t today{0};
+  };
+
   std::unique_ptr<RecordDeserializers> record_cache;
-  std::unique_ptr<duckdb::Calendar> session_calendar;
-  std::shared_ptr<const duckdb::ZoneLUT> session_lut;
-  irs::containers::FlatHashMap<std::string, std::unique_ptr<duckdb::Calendar>>
-    named_calendars;
+  std::optional<SessionZone> session_zone;
+  irs::containers::FlatHashMap<std::string,
+                               std::unique_ptr<const duckdb::TimeZone>>
+    named_zones;
   duckdb::ClientContext* client = nullptr;
-  duckdb::timestamp_t today{0};
   std::optional<XmlOption> xml_option;
   bool string_t_fields = false;
   bool numeric_nan_as_null = false;
@@ -74,7 +85,14 @@ struct DeserializeContext {
   InputFailure column_failure;
   std::optional<duckdb::JSONTreeParser> json;
 
-  duckdb::Calendar* CalendarFor(std::string_view tz_name);
+  const SessionZone& GetSessionZone() {
+    if (!session_zone) {
+      SDB_ASSERT(client);
+      session_zone.emplace(*client);
+    }
+    return *session_zone;
+  }
+  const duckdb::TimeZone* ZoneFor(std::string_view tz_name);
   XmlOption SessionXmlOption();
   duckdb::JSONTreeParser& Json() {
     if (!json) {
@@ -83,9 +101,6 @@ struct DeserializeContext {
     return *json;
   }
 };
-
-void FillDeserializeContext(duckdb::ClientContext& client,
-                            DeserializeContext& context);
 
 // A decoder parses the PG-wire bytes of one field and stores the result through
 // a Sink. Two sinks share one set of decoders: COPY FROM decodes directly into
@@ -134,14 +149,19 @@ struct VectorSink {
 
   // `bits` is the "0101" bit-char form; the cast packs it into the bitstring.
   bool Bit(std::string_view bits) {
-    duckdb::CastParameters params(/*strict=*/true, nullptr);
-    duckdb::string_t result;
-    if (!duckdb::TryCastToBit::Operation(duckdb::string_t::Unsafe(bits), result,
-                                         vec, params)) {
-      return false;
-    }
+    const auto text = duckdb::string_t::Unsafe(bits);
+    auto result =
+      duckdb::StringVector::EmptyString(vec, duckdb::Bit::BitStringSize(text));
+    duckdb::Bit::ToBit(text, result, nullptr);
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = result;
     return true;
+  }
+
+  void BitBytes(const uint8_t* bytes, duckdb::idx_t bits) {
+    auto target = duckdb::StringVector::EmptyString(
+      vec, duckdb::Bit::ComputeBitstringLen(bits));
+    duckdb::Bit::FromLeftAligned(bytes, bits, target);
+    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = target;
   }
 
   template<typename Read>
@@ -190,20 +210,17 @@ struct ValueSink {
 
   duckdb::TextParsed ByteaText(std::string_view text);
 
-  // The bitstring cast needs a Vector for its heap; bind BIT is rare, so pack
-  // through a one-slot scratch and lift out the Value rather than duplicating
-  // the bit-packing logic non-throwing here.
   bool Bit(std::string_view bits) {
-    duckdb::Vector scratch{duckdb::LogicalType::BIT, 1};
-    duckdb::CastParameters params(/*strict=*/true, nullptr);
-    duckdb::string_t result;
-    if (!duckdb::TryCastToBit::Operation(duckdb::string_t::Unsafe(bits), result,
-                                         scratch, params)) {
-      return false;
-    }
-    out = duckdb::Value::BIT(duckdb::const_data_ptr_cast(result.GetData()),
-                             result.GetSize());
+    out = duckdb::Value::BIT(bits);
     return true;
+  }
+
+  void BitBytes(const uint8_t* bytes, duckdb::idx_t bits) {
+    duckdb::StringHeap heap;
+    auto target = heap.EmptyString(duckdb::Bit::ComputeBitstringLen(bits));
+    duckdb::Bit::FromLeftAligned(bytes, bits, target);
+    out = duckdb::Value::BIT(duckdb::const_data_ptr_cast(target.GetData()),
+                             target.GetSize());
   }
 
   template<typename Read>
@@ -262,7 +279,7 @@ struct DecoderOf<ElementsSink> {
 };
 
 template<typename Sink>
-using DeserializationFunction = typename DecoderOf<Sink>::Type;
+using DeserializationFunction = DecoderOf<Sink>::Type;
 
 template<typename Sink>
 DeserializationFunction<Sink> GetDeserialization(
@@ -273,9 +290,8 @@ bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
 
 // Field deserializers of record-like types (STRUCT/MAP), cached by
 // (type identity | format bit) -- a bind decodes mixed-format params, so the
-// same type can need both a text and a binary decoder set. The deserialize twin
-// of serialize's TypesSerializationCache; children only ever decode into
-// vectors, so the value type is fixed to VectorSink.
+// same type can need both a text and a binary decoder set. Children only ever
+// decode into vectors, so the value type is fixed to VectorSink.
 struct RecordDeserializers {
   irs::containers::NodeHashMap<uintptr_t,
                                std::vector<DeserializationFunction<VectorSink>>>

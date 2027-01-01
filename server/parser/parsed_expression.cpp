@@ -14,75 +14,57 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
-#include "server/parser/expression/list.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 
 namespace duckdb {
 
 bool ParsedExpression::IsAggregate() const {
-  bool is_aggregate = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    *this, [&](const ParsedExpression& child) {
-      is_aggregate |= child.IsAggregate();
-    });
-  return is_aggregate;
+  return ParsedExpressionIterator::AnyChild(
+    *this, [](const ParsedExpression& child) { return child.IsAggregate(); });
 }
 
 bool ParsedExpression::IsWindow() const {
-  bool is_window = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    *this,
-    [&](const ParsedExpression& child) { is_window |= child.IsWindow(); });
-  return is_window;
+  return ParsedExpressionIterator::AnyChild(
+    *this, [](const ParsedExpression& child) { return child.IsWindow(); });
 }
 
 bool ParsedExpression::IsScalar() const {
-  bool is_scalar = true;
-  ParsedExpressionIterator::EnumerateChildren(
-    *this, [&](const ParsedExpression& child) {
-      if (!child.IsScalar()) {
-        is_scalar = false;
-      }
-    });
-  return is_scalar;
+  return ParsedExpressionIterator::AllChild(
+    *this, [](const ParsedExpression& child) { return child.IsScalar(); });
 }
 
 bool ParsedExpression::HasParameter() const {
-  bool has_parameter = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    *this, [&](const ParsedExpression& child) {
-      has_parameter |= child.HasParameter();
-    });
-  return has_parameter;
+  return ParsedExpressionIterator::AnyChild(
+    *this, [](const ParsedExpression& child) { return child.HasParameter(); });
 }
 
 bool ParsedExpression::HasSubquery() const {
-  bool has_subquery = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    *this, [&](const ParsedExpression& child) {
-      has_subquery |= child.HasSubquery();
-    });
-  return has_subquery;
+  return ParsedExpressionIterator::AnyChild(
+    *this, [](const ParsedExpression& child) { return child.HasSubquery(); });
 }
 
-bool ParsedExpression::Equals(const std::unique_ptr<ParsedExpression>& left,
-                              const std::unique_ptr<ParsedExpression>& right) {
-  if (left.get() == right.get()) {
-    return true;
+hash_t ParsedExpression::Hash() const { return absl::HashOf(*this); }
+
+idx_t ParsedExpression::CountNodes(const idx_t limit) const {
+  StackDepth::Check();
+  idx_t nodes = 1;
+  if (nodes > limit) {
+    return nodes;
   }
-  if (!left || !right) {
-    return false;
+  for (const auto& child : Children()) {
+    nodes += child.CountNodes(limit - nodes);
+    if (nodes > limit) {
+      break;
+    }
   }
-  return left->Equals(*right);
+  return nodes;
 }
 
-bool ParsedExpression::ListEquals(
-  const std::vector<std::unique_ptr<ParsedExpression>>& left,
-  const std::vector<std::unique_ptr<ParsedExpression>>& right) {
-  return absl::c_equal(
-    left, right, [](const auto& a, const auto& b) { return a->Equals(*b); });
+bool ParsedExpression::Equals(const BaseExpression& other) const {
+  return BaseExpression::Equals(other) &&
+         Equals(static_cast<const ParsedExpression&>(other));
 }
 
 bool ParsedExpression::NamedListEquals(

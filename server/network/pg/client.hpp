@@ -93,7 +93,7 @@ class Result {
   };
 
   bool AddRow(std::string_view payload);
-  void Describe(std::string_view payload);
+  bool Describe(std::string_view payload);
   void ClearRows() noexcept;
 
   std::vector<Field> _fields;
@@ -140,10 +140,10 @@ class Connection final : public duckdb::InterruptListener {
   bool Connect(const ConnInfo& conninfo, const StartupOptions& options);
   bool Reset();
   void Close() noexcept;
-  bool IsOpen() const noexcept;
+  bool IsOpen() const noexcept { return _stream.IsOpen() && !_broken; }
   void Interrupt() noexcept;
-  void Interrupted() noexcept final;
-  void Wake() noexcept;
+  void Interrupted() noexcept final { Interrupt(); }
+  void Wake() noexcept { _stream.Wake(); }
   void WatchInterrupts(const duckdb::ClientContext* context) noexcept {
     _watched = context;
   }
@@ -221,10 +221,10 @@ class Connection final : public duckdb::InterruptListener {
   bool Collect(std::string_view query, Result* result,
                std::vector<Result>* results, char* copy);
   bool Lost(bool sending);
-  void ConnectFailed(std::string_view identity, std::string message,
+  void ConnectFailed(std::string_view identity, std::string_view message,
                      int errcode);
   void ServerError(std::string_view body, std::string_view query);
-  void ClientError(int errcode, std::string message);
+  void ClientError(int errcode, std::string_view message);
   void ResetError() noexcept;
 
   network::Stream _stream;

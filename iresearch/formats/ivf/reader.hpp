@@ -41,7 +41,6 @@
 namespace irs {
 
 class ReadContext;
-class SegmentReader;
 
 inline constexpr size_t kCentroidTermWidth = 4;
 
@@ -72,8 +71,6 @@ class IvfVectorReader {
   const float* ReadDocBatch(doc_id_t first, size_t count);
 
  private:
-  void Seek(uint64_t row);
-
   uint32_t _d;
   const ColumnReader* _reader;
   ReadContext* _ctx;

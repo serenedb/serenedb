@@ -1,0 +1,33 @@
+# The progress of a scan of a shapefile ends at 100%.
+
+control substitution on
+
+system ok
+cd '$__TEST_DIR__' && python3 - <<'PY'
+import struct
+count = 20000
+header = lambda words: struct.pack(">7i", 9994, 0, 0, 0, 0, 0, words) + struct.pack("<2i8d", 1000, 1, *[0] * 8)
+with open("many.shp", "wb") as shapes:
+    shapes.write(header(50 + 6 * count))
+    shapes.write(b"".join(struct.pack(">2i", i + 1, 2) + struct.pack("<i", 0) for i in range(count)))
+with open("many.shx", "wb") as index:
+    index.write(header(50 + 4 * count))
+    index.write(b"".join(struct.pack(">2i", 50 + 6 * i, 2) for i in range(count)))
+with open("many.dbf", "wb") as attributes:
+    attributes.write(struct.pack("<4sIHH20x", b"\x03\x7d\x01\x01", count, 65, 6))
+    attributes.write(struct.pack("<11sc4x2B14x", b"n", b"N", 5, 0) + b"\x0d")
+    attributes.write(b"".join(b" %5d" % i for i in range(count)))
+PY
+
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_progress';
+
+query
+SELECT count(*) AS shapes, count(geom) AS known, sum(n) AS total FROM ST_ReadSHP('${__TEST_DIR__}/many.shp');
+----
+shapes	known	total
+20000	0	199990000
+
+statement ok
+RESET GLOBAL sdb_faults;

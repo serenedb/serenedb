@@ -141,6 +141,18 @@ duckdb::ColumnIndex SourceOf(const duckdb::IcebergTableSchema& schema,
   return std::move(*index);
 }
 
+bool PartitionsByColumns(const duckdb::IcebergPartitionSpec& spec,
+                         const duckdb::IcebergTableSchema& schema) {
+  return absl::c_all_of(spec.fields, [&](const auto& field) {
+    if (field.transform.Type() == IcebergTransformType::VOID) {
+      return true;
+    }
+    return field.transform.Type() == IcebergTransformType::IDENTITY &&
+           SourceOf(schema, field.source_id).ChildIndexCount() == 0 &&
+           IsWritten(schema.GetColumnByFieldId(field.source_id).type);
+  });
+}
+
 duckdb::OrderType DirectionOf(std::string_view direction) {
   if (absl::EqualsIgnoreCase(direction, "asc")) {
     return duckdb::OrderType::ASCENDING;
@@ -418,18 +430,6 @@ class Builder final {
 };
 
 }  // namespace
-
-bool PartitionsByColumns(const duckdb::IcebergPartitionSpec& spec,
-                         const duckdb::IcebergTableSchema& schema) {
-  return absl::c_all_of(spec.fields, [&](const auto& field) {
-    if (field.transform.Type() == IcebergTransformType::VOID) {
-      return true;
-    }
-    return field.transform.Type() == IcebergTransformType::IDENTITY &&
-           SourceOf(schema, field.source_id).ChildIndexCount() == 0 &&
-           IsWritten(schema.GetColumnByFieldId(field.source_id).type);
-  });
-}
 
 std::unique_ptr<catalog::FileLayout> LayoutOf(
   duckdb::ClientContext& context, const duckdb::IcebergTableMetadata& metadata,

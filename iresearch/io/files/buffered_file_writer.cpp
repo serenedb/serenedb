@@ -17,7 +17,8 @@
 #include <cstring>
 #include <utility>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
@@ -36,6 +37,15 @@ BufferedFileWriter::BufferedFileWriter(FileSystem& fs,
     fs.OpenFile(path, open_flags | FileLockType::WRITE_LOCK), context_p, true);
   handle = handle_writer->Handle();
   writer = std::move(handle_writer);
+  OpenWindow();
+}
+
+BufferedFileWriter::BufferedFileWriter(FileHandle& handle_p)
+  : fs(handle_p.file_system),
+    path(handle_p.path),
+    handle(handle_p),
+    writer(std::make_unique<HandleFileWriter>(handle_p)),
+    checksummed(false) {
   OpenWindow();
 }
 
@@ -68,7 +78,8 @@ void BufferedFileWriter::ChecksumWindow() {
 void BufferedFileWriter::Overflow(const_data_ptr_t source, idx_t write_size) {
   D_ASSERT(write_size > WindowRoom());
   if (!writer) {
-    throw InternalException("Cannot write to the closed file \"%s\"", path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot write to the closed file \"", path, "\""));
   }
   const auto fill = [&] {
     const auto chunk = std::min(write_size, WindowRoom());

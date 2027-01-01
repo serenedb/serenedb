@@ -1,0 +1,80 @@
+query
+SELECT remap_struct(NULL::STRUCT(a INTEGER)[], NULL::STRUCT(b INTEGER)[], {list: ROW('list', {b: 'a'})}, NULL) IS NULL AS null_list;
+----
+null_list
+t
+
+query
+SELECT id,
+       remap_struct(s, NULL::STRUCT(v INTEGER), {v: 'a'}, NULL).v AS first_value,
+       remap_struct(s, NULL::STRUCT(v INTEGER), {v: 'a'}, NULL).v AS same_value,
+       remap_struct(s, NULL::STRUCT(v INTEGER), {v: 'b'}, NULL).v AS other_value
+FROM (VALUES (1, {a: 1, b: 2}), (2, {a: NULL, b: 3}), (3, NULL)) AS src(id, s)
+ORDER BY id;
+----
+id	first_value	same_value	other_value
+1	1	1	2
+2	NULL	NULL	3
+3	NULL	NULL	NULL
+
+statement ok
+PREPARE remap_input AS SELECT remap_struct($1, NULL::STRUCT(b INTEGER), {b: 'a'}, NULL).b AS mapped;
+
+query
+EXECUTE remap_input({a: 17});
+----
+mapped
+17
+
+statement error
+SELECT remap_struct({a: 1}, NULL::STRUCT(b INTEGER), {b: {source: 'a', children: {x: 'x'}}}, NULL);
+----
+<REGEX>:^(db error: ERROR|Binder Error): Remap keys for remap_struct needs to be an unnamed struct\n$
+
+
+statement error
+SELECT remap_struct({a: 1}, NULL::STRUCT(b INTEGER), {b: ROW('a', 'b', 'c')}, NULL);
+----
+<REGEX>:^(db error: ERROR|Binder Error): Remap keys for remap_struct needs to have two children\n$
+
+
+statement error
+SELECT remap_struct({a: 1}, NULL::STRUCT(b INTEGER), {b: ROW(1, {x: 'x'})}, NULL);
+----
+<REGEX>:^(db error: ERROR|Binder Error): Remap keys for remap_struct need to be varchar and struct\n$
+
+
+statement error
+SELECT remap_struct({a: 1}, NULL::STRUCT(b INTEGER), {b: 1}, NULL);
+----
+<REGEX>:^(db error: ERROR|Binder Error): Remap keys for remap_struct needs to be a string or struct\n$
+
+
+statement error
+SELECT remap_struct({a: 1}, NULL::STRUCT(b INTEGER), {b: ROW('a', {x: 'x'})}, NULL);
+----
+<REGEX>:^(db error: ERROR|Binder Error): Found a struct value \(\{'x': x\}\) as a remap, this is only expected for a nested type, source type is 'INTEGER', target type is 'INTEGER'\n$
+
+
+statement error
+SELECT remap_struct({a: 1}, NULL::STRUCT(b INTEGER), {b: 'a'}, {c: 2});
+----
+<REGEX>:^(db error: ERROR|Binder Error): Default value c not found for remap\n$
+
+
+statement error
+SELECT remap_struct({a: 1}, NULL::STRUCT(b INTEGER), {b: 'a'}, {b: {x: 2}});
+----
+<REGEX>:^(db error: ERROR|Binder Error): Default value is a struct - target value should be a nested type, is 'INTEGER'\n$
+
+
+statement error
+SELECT remap_struct({a: 1}, NULL::STRUCT(b INTEGER), {b: 'a'}, 1);
+----
+<REGEX>:^(db error: ERROR|Binder Error): The defaults provided to 'remap_struct' should be of type STRUCT if they're not NULL\n$
+
+
+statement error
+SELECT remap_struct({a: 1}, NULL::STRUCT(b INTEGER), {b: 'a'}, ROW(1, 2));
+----
+<REGEX>:^(db error: ERROR|Binder Error): The defaults have to be either NULL or a named STRUCT, not an unnamed struct\n$

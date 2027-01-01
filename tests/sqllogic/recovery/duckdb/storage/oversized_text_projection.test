@@ -1,0 +1,64 @@
+control substitution on
+
+statement ok
+CREATE TABLE growing_text(value TEXT, generation INTEGER);
+
+statement ok
+INSERT INTO growing_text VALUES (repeat('a', 128), 1);
+
+loop i 2 6
+
+statement ok
+INSERT INTO growing_text SELECT repeat(value, 10), ${i} FROM growing_text;
+
+statement ok
+DELETE FROM growing_text WHERE generation < ${i};
+
+endloop
+
+query
+SELECT generation, length(value) AS bytes FROM growing_text;
+----
+generation	bytes
+5	1280000
+
+statement ok
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
+
+statement error
+SELECT 1;
+----
+connection closed
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SET memory_limit = '1MiB';
+
+query
+SELECT generation FROM growing_text;
+----
+generation
+5
+
+statement error
+SELECT length(string_agg(value, '')) FROM growing_text;
+----
+db error: ERROR: failed to allocate data of size <slt:ignore>/1.0 MiB used by this session)
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+statement ok
+RESET memory_limit;
+
+query
+SELECT max(generation) AS generation, length(string_agg(value, '')) AS bytes FROM growing_text;
+----
+generation	bytes
+5	1280000

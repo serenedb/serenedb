@@ -24,16 +24,16 @@
 
 #include "iresearch/utils/icu/unit.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 struct CodePointRange {
   uint32_t first;
   uint32_t last;
 };
 
-inline bool RangesContain(const CodePointRange* ranges, uint32_t count,
-                          uint32_t c) {
+//! The range that holds the code point, or nullptr
+template<typename Range>
+const Range* FindRange(const Range* ranges, uint32_t count, uint32_t c) {
   uint32_t lower = 0;
   uint32_t upper = count;
   while (lower < upper) {
@@ -43,10 +43,15 @@ inline bool RangesContain(const CodePointRange* ranges, uint32_t count,
     } else if (c > ranges[middle].last) {
       lower = middle + 1;
     } else {
-      return true;
+      return ranges + middle;
     }
   }
-  return false;
+  return nullptr;
+}
+
+inline bool RangesContain(const CodePointRange* ranges, uint32_t count,
+                          uint32_t c) {
+  return FindRange(ranges, count, c);
 }
 
 struct BreakScriptRange {
@@ -57,19 +62,8 @@ struct BreakScriptRange {
 
 inline int32_t FindScript(const BreakScriptRange* ranges, uint32_t count,
                           uint32_t c) {
-  uint32_t lower = 0;
-  uint32_t upper = count;
-  while (lower < upper) {
-    auto middle = (lower + upper) / 2;
-    if (c < ranges[middle].first) {
-      upper = middle;
-    } else if (c > ranges[middle].last) {
-      lower = middle + 1;
-    } else {
-      return static_cast<int32_t>(ranges[middle].script);
-    }
-  }
-  return -1;
+  const auto range = FindRange(ranges, count, c);
+  return range ? static_cast<int32_t>(range->script) : -1;
 }
 
 struct BreakCategoryTrie {
@@ -232,5 +226,4 @@ extern const uint32_t text_case_unit;
 extern const char* const text_icu_version;
 extern const char* const text_unicode_version;
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

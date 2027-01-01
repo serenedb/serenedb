@@ -20,12 +20,17 @@
 
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <variant>
+#include <vector>
 
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/index/features.hpp"
 #include "iresearch/index/inverter/packed_column.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
 
 namespace irs {
@@ -93,6 +98,31 @@ class RunLog {
   LogColumn _doc_tokens;
 };
 
+class LogBits {
+ public:
+  bool Test(size_t i) const noexcept {
+    const auto word = i / kBits;
+    return word < _words.size() && ((_words[word] >> (i % kBits)) & 1);
+  }
+
+  IRS_FORCE_INLINE void Set(size_t i) {
+    const auto word = i / kBits;
+    if (word >= _words.size()) {
+      _words.resize(word + 1, 0);
+    }
+    _words[word] |= uint64_t{1} << (i % kBits);
+  }
+
+  size_t Memory() const noexcept {
+    return _words.capacity() * sizeof(uint64_t);
+  }
+
+ private:
+  static constexpr size_t kBits = BitsRequired<uint64_t>();
+
+  std::vector<uint64_t> _words;
+};
+
 struct LogEntry {
   uint32_t begin;
   uint32_t count;
@@ -108,11 +138,7 @@ class PostingLogBase : util::Noncopyable {
   const LogColumn& DocTokens() const noexcept { return _runlog.DocTokens(); }
   const LogColumn& TermIds() const noexcept { return _term_ids; }
 
-  bool DocRef(size_t doc_idx) const noexcept {
-    const auto word = doc_idx >> 6;
-    return word < _ref_words.size() &&
-           ((_ref_words[word] >> (doc_idx & 63)) & 1);
-  }
+  bool DocRef(size_t doc_idx) const noexcept { return _ref_docs.Test(doc_idx); }
   const LogColumn& Refs() const noexcept { return _refs; }
   std::span<const LogEntry> Entries() const noexcept {
     return {_entries.data(), _entries.size()};
@@ -137,12 +163,7 @@ class PostingLogBase : util::Noncopyable {
     _runlog.BeginDoc(doc);
     SDB_ASSERT(_runlog.LastTokens() == 0);
     _runlog.AddTokens(entry.count);
-    const size_t ord = _runlog.DocCount() - 1;
-    const auto word = ord >> 6;
-    if (word >= _ref_words.size()) {
-      _ref_words.resize(word + 1, 0);
-    }
-    _ref_words[word] |= uint64_t{1} << (ord & 63);
+    _ref_docs.Set(_runlog.DocCount() - 1);
     _refs.Push(e);
     ++entry.refs;
     _ref_tokens += entry.count;
@@ -150,8 +171,7 @@ class PostingLogBase : util::Noncopyable {
 
   size_t BookkeepingMemory() const noexcept {
     return _runlog.Memory() + _term_ids.Memory() + _refs.Memory() +
-           _ref_words.capacity() * sizeof(uint64_t) +
-           _entries.capacity() * sizeof(LogEntry) +
+           _ref_docs.Memory() + _entries.capacity() * sizeof(LogEntry) +
            _entry_ids.capacity() * sizeof(uint32_t);
   }
 
@@ -167,7 +187,7 @@ class PostingLogBase : util::Noncopyable {
   LogColumn _term_ids;
   RunLog _runlog;
   LogColumn _refs;
-  std::vector<uint64_t> _ref_words;
+  LogBits _ref_docs;
   std::vector<LogEntry> _entries;
   std::vector<uint32_t> _entry_ids;
   uint64_t _ref_tokens = 0;
@@ -176,9 +196,7 @@ class PostingLogBase : util::Noncopyable {
 class PostingLogPosBase : public PostingLogBase {
  public:
   bool DocExplicit(size_t doc_idx) const noexcept {
-    const auto word = doc_idx >> 6;
-    return word < _explicit_words.size() &&
-           ((_explicit_words[word] >> (doc_idx & 63)) & 1);
+    return _explicit_docs.Test(doc_idx);
   }
 
   bool CurrentDocExplicit() const noexcept {
@@ -198,8 +216,7 @@ class PostingLogPosBase : public PostingLogBase {
 
   size_t BookkeepingMemory() const noexcept {
     return PostingLogBase::BookkeepingMemory() + _pos.Memory() +
-           _explicit_words.capacity() * sizeof(uint64_t) +
-           _entry_pos.capacity() * sizeof(uint32_t);
+           _explicit_docs.Memory() + _entry_pos.capacity() * sizeof(uint32_t);
   }
 
   void AppendEntry(uint32_t e, const uint32_t* ids, uint32_t n,
@@ -234,15 +251,10 @@ class PostingLogPosBase : public PostingLogBase {
 
   void PromoteCurrentDoc() {
     const size_t ord = _runlog.DocCount() - 1;
-    const auto word = ord >> 6;
-    if (word >= _explicit_words.size()) {
-      _explicit_words.resize(word + 1, 0);
-    }
-    const uint64_t bit = uint64_t{1} << (ord & 63);
-    if (_explicit_words[word] & bit) {
+    if (_explicit_docs.Test(ord)) {
       return;
     }
-    _explicit_words[word] |= bit;
+    _explicit_docs.Set(ord);
     _pos_prev = 0;
     for (uint32_t i = 1, k = _runlog.LastTokens(); i <= k; ++i) {
       PushPos(i);
@@ -286,7 +298,7 @@ class PostingLogPosBase : public PostingLogBase {
   }
 
   LogColumn _pos;
-  std::vector<uint64_t> _explicit_words;
+  LogBits _explicit_docs;
   std::vector<uint32_t> _entry_pos;
   uint32_t _pos_prev = 0;
   bool _entry_pos_dense = true;
@@ -416,7 +428,7 @@ static_assert(static_cast<size_t>(TokenLayout::Terms) == 0 &&
 
 inline PostingLogVariant MakePostingLog(duckdb::ArenaAllocator& blocks,
                                         TokenLayout layout) {
-  return Resolve(layout, [&]<TokenLayout L>() {
+  return Resolve(layout, [&]<TokenLayout L> {
     return PostingLogVariant{std::in_place_type<PostingLog<L>>, blocks};
   });
 }

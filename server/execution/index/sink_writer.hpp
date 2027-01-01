@@ -41,6 +41,7 @@
 #include "iresearch/utils/json/leaf.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/unified_format.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/index/sink_writer_base.hpp"
@@ -62,17 +63,6 @@ inline EntryInfoProvider MakeEntryInfoProvider(
   const search::IndexConfig& config) {
   return
     [&config](irs::field_id field_id) { return config.FindEntry(field_id); };
-}
-
-inline std::vector<ColumnId> IndexedColumnIds(
-  const search::IndexConfig& config) {
-  std::vector<ColumnId> ids;
-  for (const auto& [field_id, field] : config.fields) {
-    if (field_id < kFirstSyntheticColumnId) {
-      ids.emplace_back(field_id);
-    }
-  }
-  return ids;
 }
 
 inline EntryInfoProvider NoEntryInfoProvider() {
@@ -144,7 +134,6 @@ class SearchSinkInsertBaseImpl {
       return *string_analyzer;
     }
 
-    void PrepareForKeywordStringValue();
     // Binds (does not consume) the analyzer: the sink's tokenizer cache owns
     // the pool lease for its own lifetime.
     void PrepareForStringValue(search::ColumnTokenizer& column_analyzer,
@@ -175,19 +164,10 @@ class SearchSinkInsertBaseImpl {
   template<typename Func>
   void InvertTokens(const Field& field, irs::StoreSink* store, Func&& func);
 
-  struct DictionaryValues {
-    const duckdb::Vector* values;
-    std::string_view id;
-    uint32_t size;
-  };
-
-  static std::optional<DictionaryValues> DictionaryOf(
-    const duckdb::Vector& vec);
-
   template<typename Func>
   void InvertEntryTokens(const Field& field, Func&& func);
 
-  bool InvertDictionary(const Field& field, const DictionaryValues& dict,
+  bool InvertDictionary(const Field& field, const duckdb::DictionaryView& dict,
                         const duckdb::UnifiedVectorFormat& fmt, uint32_t count,
                         irs::doc_id_t first_doc);
 
@@ -321,12 +301,6 @@ class DuckDBSearchSinkInsertWriter final : public DuckDBSinkIndexWriter,
     if (_indexed.contains(col.id)) {
       SwitchFieldImpl(col.id, col.type, vec, count);
     }
-    return false;
-  }
-
-  bool SwitchExpression(const ExpressionDescriptor& expr_desc,
-                        const duckdb::Vector& vec, duckdb::idx_t count) final {
-    SwitchExpressionImpl(expr_desc.field_id, expr_desc.type, vec, count);
     return false;
   }
 

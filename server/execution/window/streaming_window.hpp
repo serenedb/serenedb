@@ -32,7 +32,10 @@ class PhysicalStreamingWindow : public PhysicalOperator {
     PhysicalPlan& physical_plan, std::vector<LogicalType> types,
     std::vector<std::unique_ptr<Expression>> select_list,
     idx_t estimated_cardinality,
-    PhysicalOperatorType type = PhysicalOperatorType::STREAMING_WINDOW);
+    PhysicalOperatorType type = PhysicalOperatorType::STREAMING_WINDOW)
+    : PhysicalOperator(physical_plan, type, std::move(types),
+                       estimated_cardinality),
+      select_list(std::move(select_list)) {}
 
   //! The projection list of the WINDOW statement
   std::vector<std::unique_ptr<Expression>> select_list;

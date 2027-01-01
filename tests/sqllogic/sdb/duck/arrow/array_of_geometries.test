@@ -1,0 +1,16 @@
+control substitution on
+
+# description: A chunk that ends one record batch and starts the next writes the elements of its own rows
+
+statement count 5000
+COPY (
+    SELECT i, array_value(ST_Point(i, -i), ST_Point(-i, i)) AS points
+    FROM range(5000) t(i)
+) TO '${__TEST_DIR__}/arrays_of_points.arrow' (FORMAT arrow, ROW_GROUP_SIZE 1500);
+
+query
+SELECT count(*) AS total, count(*) FILTER (WHERE ST_X(points[1]) = i AND ST_X(points[2]) = -i) AS own
+FROM read_arrow('${__TEST_DIR__}/arrays_of_points.arrow');
+----
+total	own
+5000	5000

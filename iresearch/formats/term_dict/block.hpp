@@ -27,6 +27,7 @@
 #include <bit>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <string_view>
 #include <type_traits>
 
@@ -35,6 +36,7 @@
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/fsst.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
@@ -221,6 +223,19 @@ inline uint32_t BlockEntries(bytes_view block) {
   const auto* const end = p + block.size();
   BlockByte(p, end);
   return BlockVarint<uint32_t>(p, end);
+}
+
+inline std::unique_ptr<fsst::Decoder> ImportDictFsst(std::string_view table,
+                                                     field_id id) {
+  if (table.empty()) {
+    return nullptr;
+  }
+  auto decoder = std::make_unique<fsst::Decoder>();
+  if (fsst::Import(*decoder, reinterpret_cast<const uint8_t*>(table.data()),
+                   table.size()) != table.size()) {
+    Corrupted("FSST table", id);
+  }
+  return decoder;
 }
 
 inline BlockView Parse(bytes_view block, const fsst::Decoder* fsst) {
@@ -975,6 +990,19 @@ class BlockCursor {
       return SetFixed(_entry);
     }
     return NextVar();
+  }
+
+  void Last() {
+    SDB_ASSERT(_entry != kNoEntry && _stop == _view.count);
+    const uint32_t last = _stop - 1;
+    if (_view.fixed) {
+      _entry = last;
+      SetFixed(last, static_cast<uint32_t>(_view.ef.highs) + last);
+      return;
+    }
+    while (_entry != last) {
+      Next();
+    }
   }
 
   size_t Shared() const noexcept { return _shared; }

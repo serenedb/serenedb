@@ -9,7 +9,11 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/vector/array.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/struct.hpp"
 #include "server/function/scalar/list/functions.hpp"
 #include "server/function/scalar/nested_functions.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -87,9 +91,9 @@ struct SetSelectionVectorWhere {
     for (idx_t child_idx = 0; child_idx < selection_list.length; child_idx++) {
       auto child_val = child_data[selection_list.offset + child_idx];
       if (!child_val.IsValid()) {
-        throw InvalidInputException(
-          "NULLs are not allowed as list elements in the second input "
-          "parameter.");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                        ERR_MSG("NULLs are not allowed as list elements in the "
+                                "second input parameter."));
       }
       if (child_val.GetValue()) {
         result_length++;
@@ -97,6 +101,38 @@ struct SetSelectionVectorWhere {
     }
   }
 };
+
+void AddNulls(Vector& vector, const ValidityMask& valid, idx_t count) {
+  if (valid.CannotHaveNull()) {
+    return;
+  }
+  FlatVector::ValidityMutable(vector).Combine(valid, count);
+  const auto& type = vector.GetType();
+  switch (type.InternalType()) {
+    case PhysicalType::STRUCT:
+      for (auto& entry : StructVector::GetEntries(vector)) {
+        ValidityMask own{count};
+        own.Copy(valid, count);
+        AddNulls(entry, own, count);
+      }
+      break;
+    case PhysicalType::ARRAY: {
+      const auto size = ArrayType::GetSize(type);
+      ValidityMask elements{count * size};
+      for (idx_t row = 0; row < count; ++row) {
+        if (!valid.RowIsValid(row)) {
+          for (idx_t i = 0; i < size; ++i) {
+            elements.SetInvalid(row * size + i);
+          }
+        }
+      }
+      AddNulls(ArrayVector::GetChildMutable(vector), elements, count * size);
+      break;
+    }
+    default:
+      break;
+  }
+}
 
 template<typename OP>
 void ListSelectFunction(const DataChunk& args, ExpressionState& state,
@@ -159,9 +195,9 @@ void ListSelectFunction(const DataChunk& args, ExpressionState& state,
     // Set all selected values in the result
     for (idx_t child_idx = 0; child_idx < selection_len; child_idx++) {
       if (!selection_entry_data[selection_offset + child_idx].IsValid()) {
-        throw InvalidInputException(
-          "NULLs are not allowed as list elements in the second input "
-          "parameter.");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                        ERR_MSG("NULLs are not allowed as list elements in the "
+                                "second input parameter."));
       }
       OP::SetSelectionVector(result_selection_vec, entry_validity_mask,
                              selection_entry_data, child_idx, offset,
@@ -172,15 +208,12 @@ void ListSelectFunction(const DataChunk& args, ExpressionState& state,
   ListVector::SetListSize(result, offset);
 
   if (ListVector::GetListSize(list) == 0) {
-    for (idx_t i = 0; i < offset; i++) {
-      FlatVector::SetNull(result_entry, i, true);
-    }
+    FlatVector::SetNulls(result_entry, 0, offset);
   } else if (result_length > 0) {
     result_entry.Slice(input_entry, result_selection_vec, offset);
     result_entry.Flatten();
 
-    FlatVector::ValidityMutable(result_entry)
-      .Combine(entry_validity_mask, offset);
+    AddNulls(result_entry, entry_validity_mask, offset);
   }
 }
 

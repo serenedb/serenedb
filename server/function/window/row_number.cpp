@@ -9,108 +9,18 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/runtime/client_context.hpp"
+#include <algorithm>
+#include <memory>
+
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/function/window/executor.hpp"
 #include "server/function/window/functions.hpp"
-#include "server/function/window/order_index.hpp"
-#include "server/function/window/shared_expressions.hpp"
-#include "server/function/window_function.hpp"
-#include "server/planner/expression/window.hpp"
-#include "server/session/settings/settings.hpp"
+#include "server/function/window/ranking.hpp"
 
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
-// WindowRowNumberGlobalState
-//===--------------------------------------------------------------------===//
-class WindowRowNumberGlobalState : public WindowExecutorGlobalState {
- public:
-  WindowRowNumberGlobalState(ClientContext& client,
-                             const WindowExecutor& executor,
-                             const idx_t payload_count,
-                             const ValidityMask& partition_mask,
-                             const ValidityMask& order_mask)
-    : WindowExecutorGlobalState(client, executor, payload_count, partition_mask,
-                                order_mask) {
-    if (!executor.arg_order_idx.empty()) {
-      use_framing = true;
-
-      // If the argument order is prefix of the partition ordering,
-      // then we can just use the partition ordering.
-      auto& wexpr = executor.wexpr;
-      auto& arg_orders = executor.wexpr.ArgOrders();
-      const auto optimize = Settings::Get<EnableOptimizerSetting>(client);
-      if (!optimize || BoundWindowExpression::GetSharedOrders(
-                         wexpr.OrderBy(), arg_orders) != arg_orders.size()) {
-        // "The ROW_NUMBER function can be computed by disambiguating duplicate
-        // elements based on their position in the input data, such that two
-        // elements never compare as equal."
-        arg_order = std::make_unique<WindowOrderIndex>(
-          client, arg_orders, executor.arg_order_idx, payload_count,
-          WindowOrderIndex::Use::RANK_ROWS);
-      }
-    }
-  }
-
-  //! Use framing instead of partitions (ORDER BY arguments)
-  bool use_framing = false;
-
-  //! The rows in the order of the ORDER BY arguments
-  std::unique_ptr<WindowOrderIndex> arg_order;
-};
-
-//===--------------------------------------------------------------------===//
-// WindowRowNumberLocalState
-//===--------------------------------------------------------------------===//
-class WindowRowNumberLocalState : public WindowExecutorLocalState {
- public:
-  WindowRowNumberLocalState(ExecutionContext& context,
-                            const WindowRowNumberGlobalState& grstate)
-    : WindowExecutorLocalState(context, grstate), grstate(grstate) {
-    if (grstate.arg_order) {
-      local_order.emplace(context, *grstate.arg_order);
-    }
-  }
-
-  //! Accumulate the secondary sort values
-  static void Sinker(ExecutionContext& context, DataChunk& sink_chunk,
-                     DataChunk& coll_chunk, idx_t input_idx,
-                     OperatorSinkInput& sink);
-  //! Finish the sinking and prepare to scan
-  static void Finalizer(ExecutionContext& context, CollectionPtr collection,
-                        OperatorSinkInput& sink);
-
-  //! The corresponding global peer state
-  const WindowRowNumberGlobalState& grstate;
-  //! The optional sorting state for secondary sorts
-  std::optional<WindowIndexSort::Local> local_order;
-};
-
-void WindowRowNumberLocalState::Sinker(ExecutionContext& context,
-                                       DataChunk& sink_chunk,
-                                       DataChunk& coll_chunk, idx_t input_idx,
-                                       OperatorSinkInput& sink) {
-  auto& local_order =
-    downCast<WindowRowNumberLocalState>(sink.local_state).local_order;
-  if (local_order) {
-    local_order->Sink(context, sink_chunk, input_idx, nullptr, 0,
-                      sink.interrupt_state);
-  }
-}
-
-void WindowRowNumberLocalState::Finalizer(ExecutionContext& context,
-                                          CollectionPtr collection,
-                                          OperatorSinkInput& sink) {
-  auto& arg_order =
-    downCast<WindowRowNumberGlobalState>(sink.global_state).arg_order;
-  if (arg_order) {
-    arg_order->Build(context, sink.interrupt_state);
-  }
-}
-
-//===--------------------------------------------------------------------===//
-// WindowRowNumberExecutor
+// Row Number
 //===--------------------------------------------------------------------===//
 class WindowRowNumberStreamingState : public WindowExecutorStreamingState {
  public:
@@ -127,205 +37,68 @@ class WindowRowNumberStreamingState : public WindowExecutorStreamingState {
   int64_t next_row_number = 1;
 };
 
-struct WindowRowNumberExecutor {
-  //! Blocking APIs
-  static void GetBounds(WindowBoundsSet& required,
-                        const BoundWindowExpression& wexpr);
-  static void GetSharing(WindowExecutor& executor,
-                         WindowSharedExpressions& shared);
-
-  static std::unique_ptr<GlobalSinkState> GetGlobal(
-    ClientContext& client, const WindowExecutor& executor,
-    const idx_t payload_count, const ValidityMask& partition_mask,
-    const ValidityMask& order_mask);
-  static std::unique_ptr<LocalSinkState> GetLocal(
-    ExecutionContext& context, const GlobalSinkState& gstate);
-
-  static void GetData(ExecutionContext& context, DataChunk& eval_chunk,
-                      DataChunk& bounds, Vector& result, idx_t row_idx,
-                      OperatorSinkInput& sink);
-
-  //! Streaming APIs
-  static bool CanStream(ClientContext& client,
-                        const BoundWindowExpression& wexpr, idx_t max_delta) {
-    return true;
+static void RowNumberData(ExecutionContext& context, DataChunk& eval_chunk,
+                          DataChunk& bounds, Vector& result, idx_t row_idx,
+                          OperatorSinkInput& sink) {
+  auto& gstate = downCast<WindowRankingGlobalState>(sink.global_state);
+  const auto count = bounds.size();
+  const WindowRankingRange range(bounds, gstate);
+  auto rdata = FlatVector::Writer<int64_t>(result, count);
+  const auto write = [&](idx_t row_number) {
+    rdata.WriteValue(UnsafeNumericCast<int64_t>(row_number));
+  };
+  if (gstate.arg_order) {
+    for (idx_t i = 0; i < count; ++i) {
+      // Row numbers are unique ranks
+      write(gstate.arg_order->Rank(range.begin[i], range.end[i], row_idx + i));
+    }
+  } else if (gstate.use_framing) {
+    for (idx_t i = 0; i < count; ++i) {
+      const auto begin = range.begin[i];
+      write(std::max(begin, std::min(row_idx + i, range.end[i])) - begin + 1);
+    }
+  } else {
+    for (idx_t i = 0; i < count; ++i) {
+      write(row_idx + i - range.begin[i] + 1);
+    }
   }
-  static std::unique_ptr<WindowExecutorStreamingState> GetStreamingState(
-    ClientContext& client, DataChunk& input,
-    const BoundWindowExpression& wexpr) {
-    return std::make_unique<WindowRowNumberStreamingState>();
-  }
-  static void StreamData(ExecutionContext& context, DataChunk& input,
-                         DataChunk& delayed, Vector& result,
-                         WindowExecutorStreamingState& state) {
-    downCast<WindowRowNumberStreamingState>(state).Evaluate(input.size(),
-                                                            result);
-  }
-};
+}
 
 WindowFunction RowNumberFun::GetFunction() {
-  WindowFunction fun(
-    Name, {}, LogicalType::BIGINT, ExpressionType::WINDOW_ROW_NUMBER, nullptr,
-    WindowRowNumberExecutor::GetBounds, WindowRowNumberExecutor::GetSharing,
-    WindowRowNumberExecutor::GetGlobal, WindowRowNumberExecutor::GetLocal,
-    WindowRowNumberLocalState::Sinker, WindowRowNumberLocalState::Finalizer,
-    WindowRowNumberExecutor::GetData);
-  fun.SetCanStreamCallback(WindowRowNumberExecutor::CanStream);
-  fun.SetStreamingStateCallback(WindowRowNumberExecutor::GetStreamingState);
-  fun.SetStreamingDataCallback(WindowRowNumberExecutor::StreamData);
-
+  auto fun = WindowRankingExecutor::Create<WindowOrderIndex::Use::RANK_ROWS,
+                                           PARTITION_BEGIN>(
+    Name, LogicalType::BIGINT, ExpressionType::WINDOW_ROW_NUMBER,
+    RowNumberData);
+  fun.SetCanStreamCallback(
+    [](ClientContext&, const BoundWindowExpression&, idx_t) { return true; });
+  fun.SetStreamingStateCallback(
+    [](ClientContext&, DataChunk&, const BoundWindowExpression&)
+      -> std::unique_ptr<WindowExecutorStreamingState> {
+      return std::make_unique<WindowRowNumberStreamingState>();
+    });
+  fun.SetStreamingDataCallback([](ExecutionContext&, DataChunk& input,
+                                  DataChunk&, Vector& result,
+                                  WindowExecutorStreamingState& state) {
+    downCast<WindowRowNumberStreamingState>(state).Evaluate(input.size(),
+                                                            result);
+  });
   return fun;
 }
 
-void WindowRowNumberExecutor::GetBounds(WindowBoundsSet& required,
-                                        const BoundWindowExpression& wexpr) {
-  if (wexpr.ArgOrders().empty()) {
-    required.insert(PARTITION_BEGIN);
-  } else {
-    // Secondary orders need to know where the frame is
-    required.insert(FRAME_BEGIN);
-    required.insert(FRAME_END);
-  }
-}
-
-void WindowRowNumberExecutor::GetSharing(WindowExecutor& executor,
-                                         WindowSharedExpressions& shared) {
-  const auto& wexpr = executor.wexpr;
-
-  auto& child_idx = executor.child_idx;
-  for (auto& child : wexpr.GetChildren()) {
-    child_idx.emplace_back(shared.RegisterEvaluate(child));
-  }
-
-  auto& arg_order_idx = executor.arg_order_idx;
-  for (const auto& order : wexpr.ArgOrders()) {
-    arg_order_idx.emplace_back(shared.RegisterSink(order.expression));
-  }
-}
-
-std::unique_ptr<GlobalSinkState> WindowRowNumberExecutor::GetGlobal(
-  ClientContext& client, const WindowExecutor& executor,
-  const idx_t payload_count, const ValidityMask& partition_mask,
-  const ValidityMask& order_mask) {
-  return std::make_unique<WindowRowNumberGlobalState>(
-    client, executor, payload_count, partition_mask, order_mask);
-}
-
-std::unique_ptr<LocalSinkState> WindowRowNumberExecutor::GetLocal(
-  ExecutionContext& context, const GlobalSinkState& gstate) {
-  return std::make_unique<WindowRowNumberLocalState>(
-    context, downCast<WindowRowNumberGlobalState>(gstate));
-}
-
-void WindowRowNumberExecutor::GetData(ExecutionContext& context,
-                                      DataChunk& eval_chunk, DataChunk& bounds,
-                                      Vector& result, idx_t row_idx,
-                                      OperatorSinkInput& sink) {
-  auto& grstate = downCast<WindowRowNumberGlobalState>(sink.global_state);
-  const auto count = bounds.size();
-  auto rdata = FlatVector::Writer<int64_t>(result, count);
-
-  if (grstate.use_framing) {
-    auto frame_begin =
-      FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
-    auto frame_end = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);
-    if (grstate.arg_order) {
-      for (idx_t i = 0; i < count; ++i, ++row_idx) {
-        // Row numbers are unique ranks
-        rdata.WriteValue(UnsafeNumericCast<int64_t>(
-          grstate.arg_order->Rank(frame_begin[i], frame_end[i], row_idx)));
-      }
-    } else {
-      for (idx_t i = 0; i < count; ++i, ++row_idx) {
-        const auto frame_idx =
-          std::max(frame_begin[i], std::min(row_idx, frame_end[i]));
-        rdata.WriteValue(
-          UnsafeNumericCast<int64_t>(frame_idx - frame_begin[i] + 1));
-      }
-    }
-    return;
-  }
-
-  auto partition_begin =
-    FlatVector::GetData<const idx_t>(bounds.data[PARTITION_BEGIN]);
-  for (idx_t i = 0; i < count; ++i, ++row_idx) {
-    rdata.WriteValue(
-      UnsafeNumericCast<int64_t>(row_idx - partition_begin[i] + 1));
-  }
-}
-
 //===--------------------------------------------------------------------===//
-// WindowNtileExecutor
+// Ntile
 //===--------------------------------------------------------------------===//
 // NTILE is just scaled ROW_NUMBER
-struct WindowNtileExecutor : public WindowRowNumberExecutor {
-  static void GetBounds(WindowBoundsSet& required,
-                        const BoundWindowExpression& wexpr);
-
-  static std::unique_ptr<LocalSinkState> GetLocal(
-    ExecutionContext& context, const GlobalSinkState& gstate);
-
-  static void GetData(ExecutionContext& context, DataChunk& eval_chunk,
+static void NtileData(ExecutionContext& context, DataChunk& eval_chunk,
                       DataChunk& bounds, Vector& result, idx_t row_idx,
-                      OperatorSinkInput& sink);
-};
-
-class WindowNtileLocalState : public WindowRowNumberLocalState {
- public:
-  WindowNtileLocalState(ExecutionContext& context,
-                        const WindowRowNumberGlobalState& grstate)
-    : WindowRowNumberLocalState(context, grstate) {}
-};
-
-WindowFunction NtileFun::GetFunction() {
-  WindowFunction fun(
-    Name, {}, LogicalType::BIGINT, ExpressionType::WINDOW_NTILE, nullptr,
-    WindowNtileExecutor::GetBounds, WindowNtileExecutor::GetSharing,
-    WindowNtileExecutor::GetGlobal, WindowNtileExecutor::GetLocal,
-    WindowNtileLocalState::Sinker, WindowNtileLocalState::Finalizer,
-    WindowNtileExecutor::GetData);
-  fun.GetSignature().AddParameter("num_buckets", LogicalType::BIGINT);
-  return fun;
-}
-
-void WindowNtileExecutor::GetBounds(WindowBoundsSet& required,
-                                    const BoundWindowExpression& wexpr) {
-  if (wexpr.ArgOrders().empty()) {
-    required.insert(PARTITION_BEGIN);
-    required.insert(PARTITION_END);
-  } else {
-    // Secondary orders need to know where the frame is
-    required.insert(FRAME_BEGIN);
-    required.insert(FRAME_END);
-  }
-}
-
-std::unique_ptr<LocalSinkState> WindowNtileExecutor::GetLocal(
-  ExecutionContext& context, const GlobalSinkState& gstate) {
-  return std::make_unique<WindowNtileLocalState>(
-    context, downCast<WindowRowNumberGlobalState>(gstate));
-}
-
-void WindowNtileExecutor::GetData(ExecutionContext& context,
-                                  DataChunk& eval_chunk, DataChunk& bounds,
-                                  Vector& result, idx_t row_idx,
-                                  OperatorSinkInput& sink) {
-  auto& grstate = downCast<WindowRowNumberGlobalState>(sink.global_state);
+                      OperatorSinkInput& sink) {
+  auto& gstate = downCast<WindowRankingGlobalState>(sink.global_state);
   const auto count = bounds.size();
-
-  auto partition_begin =
-    FlatVector::GetData<const idx_t>(bounds.data[PARTITION_BEGIN]);
-  auto partition_end =
-    FlatVector::GetData<const idx_t>(bounds.data[PARTITION_END]);
-  if (grstate.use_framing) {
-    // With secondary sorts, we restrict to the frame boundaries, but everything
-    // else should compute the same.
-    partition_begin =
-      FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
-    partition_end = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);
-  }
+  // With secondary sorts, we restrict to the frame boundaries, but everything
+  // else should compute the same.
+  const WindowRankingRange range(bounds, gstate);
   auto rdata = FlatVector::Writer<int64_t>(result, count);
-  const auto ntile_idx = grstate.executor.child_idx[0];
+  const auto ntile_idx = gstate.executor.child_idx[0];
   WindowInputExpression ntile_col(eval_chunk, ntile_idx);
   for (idx_t i = 0; i < count; ++i, ++row_idx) {
     if (ntile_col.CellIsNull(i)) {
@@ -333,28 +106,26 @@ void WindowNtileExecutor::GetData(ExecutionContext& context,
     } else {
       auto n_param = ntile_col.GetCell<int64_t>(i);
       if (n_param < 1) {
-        throw InvalidInputException(
-          "Argument for ntile must be greater than zero");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_NTILE),
+          ERR_MSG("Argument for ntile must be greater than zero"));
       }
-      const auto begin = partition_begin[i];
-      const auto end = std::max(partition_end[i], begin);
+      const auto begin = range.begin[i];
+      const auto end = range.End(i);
       // With thanks from SQLite's ntileValueFunc()
       auto n_total = NumericCast<int64_t>(end - begin);
       if (n_total == 0) {
         rdata.WriteNull();
         continue;
       }
-      if (n_param > n_total) {
-        // more groups allowed than we have values
-        // map every entry to a unique group
-        n_param = n_total;
-      }
+      // more groups allowed than we have values: every entry gets its own
+      n_param = std::min(n_param, n_total);
       int64_t n_size = (n_total / n_param);
       // find the row idx within the group
       idx_t partition_idx = 0;
-      if (grstate.arg_order) {
+      if (gstate.arg_order) {
         partition_idx = std::min(
-          grstate.arg_order->Rank(begin, end, row_idx) - 1, idx_t(n_total - 1));
+          gstate.arg_order->Rank(begin, end, row_idx) - 1, idx_t(n_total - 1));
       } else {
         const auto frame_row_idx =
           std::min(std::max(begin, row_idx), idx_t(end - 1));
@@ -380,6 +151,14 @@ void WindowNtileExecutor::GetData(ExecutionContext& context,
       rdata.WriteValue(result_ntile);
     }
   }
+}
+
+WindowFunction NtileFun::GetFunction() {
+  auto fun = WindowRankingExecutor::Create<WindowOrderIndex::Use::RANK_ROWS,
+                                           PARTITION_BEGIN, PARTITION_END>(
+    Name, LogicalType::BIGINT, ExpressionType::WINDOW_NTILE, NtileData);
+  fun.GetSignature().AddParameter("num_buckets", LogicalType::BIGINT);
+  return fun;
 }
 
 }  // namespace duckdb

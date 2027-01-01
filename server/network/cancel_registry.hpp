@@ -119,7 +119,7 @@ class CancelToken final {
 // both halves to match, so a guessed pid alone cannot cancel a query.
 class CancelRegistry {
  public:
-  uint64_t Register(std::shared_ptr<CancelToken> token) {
+  uint64_t Register(const std::shared_ptr<CancelToken>& token) {
     bool terminating = false;
     uint64_t key = 0;
     for (bool first = true; key == 0; first = false) {

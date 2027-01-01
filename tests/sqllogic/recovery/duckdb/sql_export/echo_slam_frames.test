@@ -1,0 +1,40 @@
+statement ok
+CREATE TABLE echoes (tick INTEGER, lane INTEGER, radius BIGINT, damage INTEGER);
+
+statement ok
+INSERT INTO echoes VALUES
+  (1, 1, 1, 10), (2, 1, 0, NULL), (3, 2, 2, 20), (4, 3, 1, 40), (5, 3, 1, 80);
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT tick,
+       sum(damage) OVER (ORDER BY lane GROUPS BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE GROUP) AS other_lanes,
+       sum(damage) OVER (ORDER BY lane GROUPS BETWEEN CURRENT ROW AND 1 FOLLOWING EXCLUDE TIES) AS solo,
+       count(*) OVER (ORDER BY lane GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW EXCLUDE CURRENT ROW) AS teammates
+FROM echoes ORDER BY tick;
+----
+tick	other_lanes	solo	teammates
+1	20	30	1
+2	20	20	1
+3	130	140	2
+4	20	40	2
+5	20	80	2
+
+query
+SELECT tick,
+       sum(damage) OVER (ORDER BY tick RANGE BETWEEN radius PRECEDING AND radius FOLLOWING) AS around,
+       sum(damage) OVER (ORDER BY tick DESC RANGE BETWEEN 1::SMALLINT PRECEDING AND radius FOLLOWING) AS reverse_hits,
+       count(damage) OVER (ORDER BY tick ROWS BETWEEN radius PRECEDING AND radius FOLLOWING EXCLUDE CURRENT ROW) AS nearby
+FROM echoes ORDER BY tick;
+----
+tick	around	reverse_hits	nearby
+1	10	10	0
+2	NULL	20	0
+3	150	70	3
+4	140	140	2
+5	120	120	1
+
+statement ok
+RESET GLOBAL sdb_faults;

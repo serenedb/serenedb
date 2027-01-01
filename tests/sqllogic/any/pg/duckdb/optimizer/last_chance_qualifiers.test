@@ -1,0 +1,50 @@
+statement ok
+CREATE TABLE qualifiers(hero VARCHAR, queued TIMESTAMP);
+
+statement count 7
+INSERT INTO qualifiers VALUES
+    ('Pudge', TIMESTAMP '2019-12-29 23:59:59'),
+    ('Riki', TIMESTAMP '2019-12-30 00:00:00'),
+    ('Chinchopa', TIMESTAMP '2021-01-03 23:59:59'),
+    ('Rubick', TIMESTAMP '2021-01-04 00:00:00'),
+    ('Techies', TIMESTAMP 'infinity'),
+    ('Enigma', TIMESTAMP '-infinity'),
+    ('Slark', NULL);
+
+query
+SELECT hero FROM qualifiers
+WHERE date_part(CASE WHEN true THEN 'isoyear' ELSE hero END, queued) = 2020 ORDER BY hero;
+----
+hero
+Chinchopa
+Riki
+
+query
+SELECT hero FROM qualifiers
+WHERE date_part(CASE WHEN true THEN 'isoyear' ELSE hero END, queued) IS DISTINCT FROM 2020 ORDER BY hero;
+----
+hero
+Enigma
+Pudge
+Rubick
+Slark
+Techies
+
+query
+SELECT hero FROM qualifiers
+WHERE date_part(CASE WHEN true THEN 'epoch' ELSE hero END, queued) BETWEEN 1577664000 AND 1609718399 ORDER BY hero;
+----
+hero
+Chinchopa
+Riki
+
+query
+SELECT hero FROM qualifiers
+WHERE date_part(CASE WHEN true THEN 'isoyear' ELSE hero END, queued) NOT BETWEEN 2019 AND 2020
+   OR date_part(CASE WHEN true THEN 'epoch' ELSE hero END, queued) IS NULL ORDER BY hero;
+----
+hero
+Enigma
+Rubick
+Slark
+Techies

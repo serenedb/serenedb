@@ -1,0 +1,686 @@
+# Of several data-modifying parts of one statement that reach the same row, one changes it.
+
+control substitution on
+
+
+statement ok
+CREATE TABLE wor (id INT PRIMARY KEY, a INT, b INT[]);
+
+
+statement ok
+INSERT INTO wor SELECT i, 0, ARRAY[0] FROM generate_series(1, 40) g(i);
+
+
+# the main statement comes before the parts that it doesn't read
+statement count 1
+WITH u AS (UPDATE wor SET a = 1 WHERE id = 1) DELETE FROM wor WHERE id = 1;
+
+
+statement count 1
+WITH u AS (UPDATE wor SET b = ARRAY[1] WHERE id = 2) DELETE FROM wor WHERE id = 2;
+
+
+statement count 1
+WITH d AS (DELETE FROM wor WHERE id = 3) UPDATE wor SET a = 2 WHERE id = 3;
+
+
+statement count 1
+WITH d AS (DELETE FROM wor WHERE id = 4) UPDATE wor SET b = ARRAY[2] WHERE id = 4;
+
+
+statement count 1
+WITH u AS (UPDATE wor SET a = 1 WHERE id = 5) UPDATE wor SET a = 2 WHERE id = 5;
+
+
+statement count 1
+WITH u AS (UPDATE wor SET b = ARRAY[1] WHERE id = 6) UPDATE wor SET b = ARRAY[2] WHERE id = 6;
+
+
+query
+WITH u AS (UPDATE wor SET a = 1, b = ARRAY[1] WHERE id IN (7, 8)) UPDATE wor SET b = ARRAY[2] WHERE id = 7 RETURNING id, a, b;
+----
+id	a	b
+7	0	{2}
+
+
+query
+SELECT * FROM wor WHERE id <= 8 ORDER BY id;
+----
+id	a	b
+3	2	{0}
+4	0	{2}
+5	2	{0}
+6	0	{2}
+7	0	{2}
+8	1	{1}
+
+
+# of the parts that nothing reads, the last one comes first
+statement ok
+WITH u1 AS (UPDATE wor SET a = 1 WHERE id = 9), u2 AS (UPDATE wor SET a = 2 WHERE id IN (9, 10)), u3 AS (UPDATE wor SET a = 3 WHERE id IN (9, 10, 11)) UPDATE wor SET a = 9 WHERE id = 11;
+
+
+statement ok
+WITH u AS (UPDATE wor SET b = ARRAY[1] WHERE id = 12), d AS (DELETE FROM wor WHERE id = 12) SELECT 1;
+
+
+# a part comes after those that it reads
+statement ok
+WITH u1 AS (UPDATE wor SET a = 1 WHERE id = 13 RETURNING id), u2 AS (UPDATE wor SET a = 2 WHERE id = 13 RETURNING id), i AS (INSERT INTO wor SELECT id + 100, 3, NULL FROM u1) SELECT 1;
+
+
+query
+SELECT * FROM wor WHERE id BETWEEN 9 AND 13 OR id > 100 ORDER BY id;
+----
+id	a	b
+9	3	{0}
+10	3	{0}
+11	9	{0}
+13	1	{0}
+113	3	NULL
+
+
+# the parts that the main statement reads come before it
+query
+WITH u AS (UPDATE wor SET a = 1 WHERE id = 14 RETURNING id), d AS (DELETE FROM wor WHERE id = 14 RETURNING id)
+SELECT (SELECT count(*) FROM u) AS updated, (SELECT count(*) FROM d) AS deleted;
+----
+updated	deleted
+1	0
+
+
+query
+WITH u1 AS (UPDATE wor SET a = 1 WHERE id = 15), u2 AS (UPDATE wor SET a = 2 WHERE id = 15 RETURNING id), names AS (SELECT id FROM u2) SELECT count(*) AS changed FROM names;
+----
+changed
+1
+
+
+statement count 1
+WITH u1 AS (UPDATE wor SET a = 1 WHERE id = 16), u2 AS (UPDATE wor SET a = 2 WHERE id = 17 RETURNING id) UPDATE wor SET a = 9 WHERE id IN (16, 17) AND EXISTS (SELECT 1 FROM u2);
+
+
+statement ok
+WITH u AS (UPDATE wor SET a = 1 WHERE id = 18 RETURNING id) DELETE FROM wor t USING u WHERE t.id = u.id;
+
+
+query
+SELECT * FROM wor WHERE id BETWEEN 14 AND 18 ORDER BY id;
+----
+id	a	b
+14	1	{0}
+15	2	{0}
+16	9	{0}
+17	2	{0}
+18	1	{0}
+
+
+# MERGE
+statement count 2
+WITH u AS (UPDATE wor SET a = 1, b = ARRAY[1] WHERE id IN (19, 21)) MERGE INTO wor t USING (VALUES (19), (20)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET b = ARRAY[5];
+
+
+statement count 1
+WITH d AS (DELETE FROM wor WHERE id = 22) MERGE INTO wor t USING (VALUES (22)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET a = 5;
+
+
+query
+SELECT * FROM wor WHERE id BETWEEN 19 AND 22 ORDER BY id;
+----
+id	a	b
+19	0	{5}
+20	0	{5}
+21	1	{1}
+22	5	{0}
+
+
+# ON CONFLICT DO UPDATE: the rows that aren't there again go, the others are changed
+statement ok
+CREATE TABLE wor_items (part INT, pos INT, v TEXT, note TEXT, PRIMARY KEY (part, pos));
+
+
+statement ok
+INSERT INTO wor_items VALUES (1, 1, 'a', 'old'), (1, 2, 'b', 'old'), (1, 3, 'c', 'old'), (2, 1, 'z', 'old'), (3, 1, 'y', 'old');
+
+
+statement count 3
+WITH gone AS (DELETE FROM wor_items WHERE part = 1)
+INSERT INTO wor_items VALUES (1, 1, 'x', 'new'), (1, 2, 'y', 'new'), (1, 9, 'n', 'new') ON CONFLICT (part, pos) DO UPDATE SET v = EXCLUDED.v;
+
+
+query
+SELECT * FROM wor_items WHERE part = 1 ORDER BY pos;
+----
+part	pos	v	note
+1	1	x	old
+1	2	y	old
+1	9	n	new
+
+
+statement count 2
+WITH gone AS (DELETE FROM wor_items WHERE part = 1)
+INSERT INTO wor_items VALUES (1, 2, '!', 'new'), (1, 3, '?', 'new') ON CONFLICT (part, pos) DO UPDATE SET v = wor_items.v || EXCLUDED.v;
+
+
+query
+SELECT * FROM wor_items WHERE part = 1 ORDER BY pos;
+----
+part	pos	v	note
+1	2	y!	old
+1	3	?	new
+
+
+statement count 2
+WITH gone AS (DELETE FROM wor_items WHERE part = 1)
+INSERT INTO wor_items VALUES (1, 2, 'q', 'newer'), (1, 4, 'r', 'newer') ON CONFLICT (part, pos) DO UPDATE SET v = EXCLUDED.v, note = EXCLUDED.note;
+
+
+query
+SELECT * FROM wor_items WHERE part = 1 ORDER BY pos;
+----
+part	pos	v	note
+1	2	q	newer
+1	4	r	newer
+
+
+# a row that the statement has deleted is no conflict
+statement count 1
+WITH d AS (DELETE FROM wor_items WHERE part = 2 RETURNING *)
+INSERT INTO wor_items SELECT part, pos, v || '!', 'moved' FROM d ON CONFLICT (part, pos) DO UPDATE SET v = EXCLUDED.v;
+
+
+statement count 1
+WITH d AS (DELETE FROM wor_items WHERE part = 3 RETURNING *)
+INSERT INTO wor_items SELECT part, pos, v || '!', 'moved' FROM d ON CONFLICT DO NOTHING;
+
+
+query
+SELECT * FROM wor_items WHERE part IN (2, 3) ORDER BY part;
+----
+part	pos	v	note
+2	1	z!	moved
+3	1	y!	moved
+
+
+# old rows rolled up into the months that they belong to
+statement ok
+CREATE TABLE wor_days (day DATE PRIMARY KEY, n INT, note TEXT);
+
+
+statement ok
+INSERT INTO wor_days VALUES ('2026-01-01', 1, 'day'), ('2026-01-02', 2, 'day'), ('2026-02-01', 4, 'day'), ('2026-02-05', 8, 'day'), ('2026-03-01', 16, 'day');
+
+
+statement count 3
+WITH old AS (DELETE FROM wor_days WHERE day <> '2026-03-01' RETURNING day, n), months AS (SELECT day, n FROM old UNION ALL SELECT '2026-03-01', 32)
+INSERT INTO wor_days SELECT date_trunc('month', day)::DATE, sum(n), 'month' FROM months GROUP BY 1 ON CONFLICT (day) DO UPDATE SET n = wor_days.n + EXCLUDED.n;
+
+
+query
+SELECT * FROM wor_days ORDER BY day;
+----
+day	n	note
+2026-01-01	3	month
+2026-02-01	12	month
+2026-03-01	48	day
+
+
+statement ok
+DROP TABLE wor_days;
+
+
+# a key column, many rows
+statement ok
+CREATE TABLE wor_many (id INT PRIMARY KEY, a INT, b INT[]);
+
+
+statement ok
+INSERT INTO wor_many SELECT i, 0, ARRAY[i] FROM generate_series(1, 5000) g(i);
+
+
+query
+WITH u1 AS (UPDATE wor_many SET id = id + 10000 RETURNING id), u2 AS (UPDATE wor_many SET id = id + 20000 RETURNING id)
+SELECT (SELECT count(*) FROM u1) AS first, (SELECT count(*) FROM u2) AS second;
+----
+first	second
+5000	0
+
+
+query
+WITH u1 AS (UPDATE wor_many SET b = b || 1 WHERE id % 3 <> 0 RETURNING id), u2 AS (UPDATE wor_many SET b = b || 2 RETURNING id)
+SELECT (SELECT count(*) FROM u1) AS first, (SELECT count(*) FROM u2) AS second;
+----
+first	second
+3333	1667
+
+
+query
+SELECT count(*) AS n, count(DISTINCT id) AS ids, min(id) AS first, max(id) AS last, min(cardinality(b)) AS shortest, max(cardinality(b)) AS longest, count(*) FILTER (WHERE b[2] = 1) AS by_first FROM wor_many;
+----
+n	ids	first	last	shortest	longest	by_first
+5000	5000	10001	15000	2	2	3333
+
+
+# in a function's body
+statement ok
+CREATE FUNCTION wor_change(k INT) RETURNS INT LANGUAGE sql AS 'WITH u AS (UPDATE wor SET b = b || 1 WHERE id = k) UPDATE wor SET b = b || 2 WHERE id = k RETURNING a';
+
+
+query
+SELECT wor_change(23) AS a;
+----
+a
+0
+
+
+# prepared, and in a block whose statements see each other's rows
+statement ok
+PREPARE wor_both(INT, INT, INT) AS WITH u AS (UPDATE wor SET b = b || $1 WHERE id IN (24, 25)) UPDATE wor SET b = b || $2 WHERE id = $3;
+
+
+statement ok
+BEGIN;
+
+
+statement count 1
+EXECUTE wor_both(1, 2, 24);
+
+
+statement count 1
+EXECUTE wor_both(3, 4, 25);
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT * FROM wor WHERE id BETWEEN 23 AND 25 ORDER BY id;
+----
+id	a	b
+23	0	{0,2}
+24	0	{0,2,3}
+25	0	{0,1,4}
+
+
+# a referenced row and the one that refers to it
+statement ok
+CREATE TABLE wor_child (id INT PRIMARY KEY, parent INT REFERENCES wor (id));
+
+
+statement ok
+INSERT INTO wor_child VALUES (1, 26), (2, 27);
+
+
+statement ok
+WITH u AS (UPDATE wor_child SET parent = 200 WHERE id = 1), i AS (INSERT INTO wor VALUES (200, 0, NULL)) UPDATE wor_child SET parent = 200 WHERE id = 2;
+
+
+statement error
+WITH u AS (UPDATE wor_child SET parent = 300 WHERE id = 1) UPDATE wor_child SET parent = 200 WHERE id = 2;
+----
+db error: ERROR: insert or update on table "wor_child" violates foreign key constraint "wor_child_parent_fkey"
+DETAIL: Key (parent)=(300) is not present in table "wor".
+
+
+query
+SELECT * FROM wor_child ORDER BY id;
+----
+id	parent
+1	200
+2	200
+
+
+statement ok
+DROP TABLE wor_child;
+
+
+# References are checked against the keys that the other parts leave.
+foreach n 1 2 3
+
+statement ok
+CREATE TABLE wor_child${n} (id INT);
+
+
+statement ok
+CREATE TABLE wor_parent${n} (id INT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO wor_parent${n} VALUES (1), (2), (3);
+
+
+statement ok
+ALTER TABLE wor_child${n} ADD FOREIGN KEY (id) REFERENCES wor_parent${n};
+
+
+statement count 1
+WITH u AS (UPDATE wor_parent${n} SET id = id + 100 WHERE id = 1 RETURNING id), d AS (DELETE FROM wor_parent${n} WHERE id = 2)
+INSERT INTO wor_child${n} SELECT id FROM u;
+
+
+query
+SELECT (SELECT string_agg(id::text, ',' ORDER BY id) FROM wor_parent${n}) AS parents, (SELECT string_agg(id::text, ',') FROM wor_child${n}) AS children;
+----
+parents	children
+3,101	101
+
+
+statement ok
+DROP TABLE wor_child${n}, wor_parent${n};
+
+
+endloop
+
+
+statement ok
+DROP FUNCTION wor_change;
+
+
+statement ok
+DROP TABLE wor;
+
+
+statement ok
+DROP TABLE wor_items;
+
+
+statement ok
+DROP TABLE wor_many;
+
+# a part waits for the parts before it, however long they take
+statement ok
+CREATE TABLE wor_slow (id INT PRIMARY KEY, a INT[], n INT);
+
+
+statement ok
+DELETE FROM wor_slow;
+
+
+statement ok
+INSERT INTO wor_slow SELECT i, ARRAY[0], 0 FROM generate_series(1, 6) i;
+
+
+statement count 3
+WITH d AS (DELETE FROM wor_slow WHERE id < 4 AND coalesce(pg_sleep(0.05)::text, '') = '' RETURNING id)
+INSERT INTO wor_slow SELECT id, ARRAY[7], 7 FROM d ON CONFLICT DO NOTHING;
+
+
+query
+SELECT n, count(*) AS rows FROM wor_slow GROUP BY n ORDER BY n;
+----
+n	rows
+0	3
+7	3
+
+
+statement ok
+DELETE FROM wor_slow;
+
+
+statement ok
+INSERT INTO wor_slow SELECT i, ARRAY[0], 0 FROM generate_series(1, 6) i;
+
+
+statement count 3
+WITH d AS (DELETE FROM wor_slow WHERE id < 4 AND coalesce(pg_sleep(0.05)::text, '') = '' RETURNING id)
+INSERT INTO wor_slow SELECT id, ARRAY[7], 7 FROM d ON CONFLICT (id) DO UPDATE SET n = 9;
+
+
+query
+SELECT n, count(*) AS rows FROM wor_slow GROUP BY n ORDER BY n;
+----
+n	rows
+0	3
+7	3
+
+
+statement ok
+DELETE FROM wor_slow;
+
+
+statement ok
+INSERT INTO wor_slow SELECT i, ARRAY[0], 0 FROM generate_series(1, 6) i;
+
+
+statement count 3
+WITH d AS (DELETE FROM wor_slow WHERE id < 4 AND coalesce(pg_sleep(0.05)::text, '') = '' RETURNING id)
+INSERT INTO wor_slow SELECT id, ARRAY[7], 7 FROM d ON CONFLICT (id) DO UPDATE SET n = wor_slow.n + 9;
+
+
+query
+SELECT n, count(*) AS rows FROM wor_slow GROUP BY n ORDER BY n;
+----
+n	rows
+0	3
+7	3
+
+
+statement ok
+DELETE FROM wor_slow;
+
+
+statement ok
+INSERT INTO wor_slow SELECT i, ARRAY[0], 0 FROM generate_series(1, 6) i;
+
+
+statement count 3
+WITH d1 AS (DELETE FROM wor_slow WHERE id < 3 RETURNING id), d2 AS (DELETE FROM wor_slow WHERE id = 5 AND coalesce(pg_sleep(0.05)::text, '') = '' RETURNING id)
+INSERT INTO wor_slow SELECT id, ARRAY[7], 7 FROM d1 UNION ALL SELECT id, ARRAY[8], 8 FROM d2 ON CONFLICT DO NOTHING;
+
+
+query
+SELECT n, count(*) AS rows FROM wor_slow GROUP BY n ORDER BY n;
+----
+n	rows
+0	3
+7	2
+8	1
+
+
+statement ok
+DELETE FROM wor_slow;
+
+
+statement ok
+INSERT INTO wor_slow SELECT i, ARRAY[0], 0 FROM generate_series(1, 6) i;
+
+
+statement count 2
+WITH d AS (DELETE FROM wor_slow WHERE id < 4 AND coalesce(pg_sleep(0.05)::text, '') = '')
+INSERT INTO wor_slow SELECT i, ARRAY[7], 7 FROM generate_series(3, 8) i ON CONFLICT DO NOTHING;
+
+
+query
+SELECT n, count(*) AS rows FROM wor_slow GROUP BY n ORDER BY n;
+----
+n	rows
+0	3
+7	2
+
+
+statement ok
+DELETE FROM wor_slow;
+
+
+statement ok
+INSERT INTO wor_slow SELECT i, ARRAY[0], 0 FROM generate_series(1, 6) i;
+
+
+statement count 2
+WITH u AS (UPDATE wor_slow SET a = ARRAY[1], n = 1 WHERE id < 4 AND coalesce(pg_sleep(0.05)::text, '') = '' RETURNING id)
+UPDATE wor_slow SET a = ARRAY[5], n = 5 FROM (SELECT count(*) FROM u) c WHERE id < 6;
+
+
+query
+SELECT n, count(*) AS rows FROM wor_slow GROUP BY n ORDER BY n;
+----
+n	rows
+0	1
+1	3
+5	2
+
+
+statement ok
+DELETE FROM wor_slow;
+
+
+statement ok
+INSERT INTO wor_slow SELECT i, ARRAY[0], 0 FROM generate_series(1, 6) i;
+
+
+statement count 5
+WITH u AS (UPDATE wor_slow SET a = ARRAY[1], n = 1 RETURNING id)
+UPDATE wor_slow SET a = ARRAY[5], n = 5 WHERE id < 6 AND coalesce(pg_sleep(0.05)::text, '') = '';
+
+
+query
+SELECT n, count(*) AS rows FROM wor_slow GROUP BY n ORDER BY n;
+----
+n	rows
+1	1
+5	5
+
+
+statement ok
+DROP TABLE wor_slow;
+
+
+# ON CONFLICT finds the rows that a part before it wrote. The CHECK makes an UPDATE write whole rows
+statement ok
+CREATE TABLE wor_keys (u INT UNIQUE, k TEXT PRIMARY KEY, n INT CHECK (n >= 0));
+
+
+statement ok
+INSERT INTO wor_keys VALUES (1, 'a', 10), (2, 'b', 20);
+
+
+statement count 1
+WITH i AS (INSERT INTO wor_keys VALUES (3, 'a', 1) ON CONFLICT DO NOTHING) UPDATE wor_keys SET n = n + 1 WHERE k = 'a';
+
+
+statement count 1
+WITH i AS (INSERT INTO wor_keys VALUES (4, 'c', 1) ON CONFLICT DO NOTHING) INSERT INTO wor_keys VALUES (3, 'c', 2) ON CONFLICT DO NOTHING;
+
+
+statement count 1
+WITH i AS (INSERT INTO wor_keys VALUES (5, 'd', 1) ON CONFLICT (k) DO NOTHING) UPDATE wor_keys SET k = 'd' WHERE k = 'c';
+
+
+statement count 1
+WITH i AS (INSERT INTO wor_keys VALUES (6, 'd', 1) ON CONFLICT DO NOTHING) UPDATE wor_keys SET k = 'e' WHERE k = 'd';
+
+
+statement count 1
+WITH i AS (INSERT INTO wor_keys VALUES (7, 'b', 1) ON CONFLICT DO NOTHING) INSERT INTO wor_keys VALUES (8, 'b', 5) ON CONFLICT (k) DO UPDATE SET n = wor_keys.n + EXCLUDED.n;
+
+
+statement count 1
+WITH i AS (INSERT INTO wor_keys VALUES (7, 'f', 1) ON CONFLICT DO NOTHING) INSERT INTO wor_keys VALUES (8, 'f', 5) ON CONFLICT (k) DO UPDATE SET n = EXCLUDED.n;
+
+
+query
+SELECT * FROM wor_keys ORDER BY k;
+----
+u	k	n
+1	a	11
+2	b	25
+6	d	1
+3	e	2
+8	f	5
+
+
+# the part that writes a key twice fails, with its own error
+foreach set EXCLUDED.n wor_keys.n+EXCLUDED.n
+
+statement error (23505)
+WITH u AS (UPDATE wor_keys SET k = 'z' WHERE k IN ('a', 'b')) INSERT INTO wor_keys VALUES (9, 'y', 0) ON CONFLICT (k) DO UPDATE SET n = ${set};
+
+
+statement error (23505)
+WITH i AS (INSERT INTO wor_keys VALUES (9, 'a', 0) ON CONFLICT (k) DO UPDATE SET n = ${set}) UPDATE wor_keys SET k = 'a' WHERE k = 'b';
+
+
+statement error (21000)
+WITH i AS (INSERT INTO wor_keys VALUES (9, 'y', 0) ON CONFLICT (k) DO UPDATE SET n = ${set}) UPDATE wor_keys SET k = 'y' WHERE k = 'b';
+
+
+statement error (21000)
+WITH i AS (INSERT INTO wor_keys VALUES (9, 'y', 0) ON CONFLICT (k) DO UPDATE SET n = ${set}) INSERT INTO wor_keys VALUES (10, 'y', 0) ON CONFLICT DO NOTHING;
+
+
+statement error (21000)
+WITH i AS (INSERT INTO wor_keys VALUES (9, 'y', 0) ON CONFLICT (k) DO UPDATE SET n = ${set}) INSERT INTO wor_keys VALUES (10, 'y', 0) ON CONFLICT (k) DO UPDATE SET n = ${set};
+
+
+statement error (21000)
+WITH i AS (INSERT INTO wor_keys VALUES (9, 'x', 0), (10, 'x', 0) ON CONFLICT (k) DO UPDATE SET n = ${set}) DELETE FROM wor_keys WHERE k = 'a';
+
+
+statement error (21000)
+INSERT INTO wor_keys VALUES (9, 'x', 0), (9, 'x', 0) ON CONFLICT (k) DO UPDATE SET n = ${set};
+
+
+statement error (23505)
+INSERT INTO wor_keys VALUES (9, 'x', 0), (9, 'y', 0) ON CONFLICT (k) DO UPDATE SET n = ${set};
+
+endloop
+
+query
+SELECT count(*) AS rows, sum(n) AS n FROM wor_keys;
+----
+rows	n
+5	44
+
+
+statement ok
+DROP TABLE wor_keys;
+
+
+# many rows, in a transaction that has written some of them before
+statement ok
+CREATE TABLE wor_bulk (k TEXT PRIMARY KEY, n INT CHECK (n >= 0));
+
+
+statement ok
+INSERT INTO wor_bulk SELECT 'key ' || i, 0 FROM generate_series(1, 20000) i;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO wor_bulk SELECT 'key ' || i, 0 FROM generate_series(20001, 30000) i;
+
+
+statement count 30000
+WITH i AS (INSERT INTO wor_bulk SELECT 'key ' || i, 5 FROM generate_series(1, 40000) i ON CONFLICT DO NOTHING) UPDATE wor_bulk SET n = n + 1;
+
+
+statement count 40000
+WITH i AS (INSERT INTO wor_bulk SELECT 'key ' || i, 7 FROM generate_series(1, 50000) i ON CONFLICT (k) DO NOTHING) UPDATE wor_bulk SET n = n + 1;
+
+
+query
+SELECT n, count(*) AS rows FROM wor_bulk GROUP BY n ORDER BY n;
+----
+n	rows
+2	30000
+6	10000
+7	10000
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT k) AS keys FROM wor_bulk;
+----
+rows	keys
+50000	50000
+
+
+statement ok
+DROP TABLE wor_bulk;

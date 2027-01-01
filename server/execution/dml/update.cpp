@@ -37,6 +37,8 @@
 #include "server/catalog/table_columns.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/catalog/view.hpp"
+#include "server/execution/pipeline/executor.hpp"
+#include "server/execution/plan/generator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/storage/store.hpp"
@@ -48,7 +50,9 @@ namespace {
 struct SearchUpdateGlobalState final : TableWriteState {
   SearchUpdateGlobalState(duckdb::ClientContext& context,
                           const catalog::Object& target)
-    : table{context, target} {}
+    : table{context, target} {
+    table.parallel = !duckdb::Executor::Get(context).IsDriverOnly();
+  }
 
   SearchSinkTable table;
   RemovedRows removed;
@@ -78,6 +82,10 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
     _patch{!update.update_is_del_and_insert},
     _rules{std::move(rules)},
     _row_id{child.GetTypes().size() - 1} {
+  plan.Fills(_table);
+  if (_rules.parallel_unsafe) {
+    plan.SetParallelUnsafe();
+  }
   const auto& definition = table.As<catalog::TableDefinition>();
   const auto columns =
     RowColumns(definition) |

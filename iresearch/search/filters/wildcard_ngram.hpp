@@ -112,7 +112,7 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
   Recipe MakeRecipe() const {
     SDB_ASSERT(irs::field_limits::valid(_store_field_id));
     const auto* column = _segment.Column(_store_field_id);
-    SDB_ASSERT(column != nullptr);
+    SDB_ASSERT(column);
     return Recipe{_matcher, column, &_segment.Base().Reader()};
   }
 
@@ -171,7 +171,9 @@ class ByWildcardNGram final : public FilterWithField<ByWildcardNGramOptions> {
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,
-                                          uint32_t threads) const final;
+                                          uint32_t) const final {
+    return std::make_unique<AllCollector>(scorer, stats);
+  }
 };
 
 }  // namespace irs

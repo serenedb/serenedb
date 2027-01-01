@@ -11,6 +11,9 @@
 
 #include "iresearch/utils/system/windows_util.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+
 namespace duckdb {
 
 #ifdef DUCKDB_WINDOWS
@@ -20,13 +23,15 @@ std::wstring WindowsUtil::UTF8ToUnicode(const char* input) {
 
   result_size = MultiByteToWideChar(CP_UTF8, 0, input, -1, nullptr, 0);
   if (result_size == 0) {
-    throw IOException("Failure in MultiByteToWideChar");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                    ERR_MSG("Failure in MultiByteToWideChar"));
   }
   auto buffer = std::make_unique<wchar_t[]>(result_size);
   result_size =
     MultiByteToWideChar(CP_UTF8, 0, input, -1, buffer.get(), result_size);
   if (result_size == 0) {
-    throw IOException("Failure in MultiByteToWideChar");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                    ERR_MSG("Failure in MultiByteToWideChar"));
   }
   // If cbMultiByte parameter is -1, the function processes the entire input
   // string, including the terminating null character. Therefore, the resulting
@@ -41,13 +46,15 @@ static std::string WideCharToMultiByteWrapper(LPCWSTR input,
 
   result_size = WideCharToMultiByte(code_page, 0, input, -1, 0, 0, 0, 0);
   if (result_size == 0) {
-    throw IOException("Failure in WideCharToMultiByte");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNTRANSLATABLE_CHARACTER),
+                    ERR_MSG("Failure in WideCharToMultiByte"));
   }
   auto buffer = std::make_unique<char[]>(result_size);
   result_size = WideCharToMultiByte(code_page, 0, input, -1, buffer.get(),
                                     result_size, 0, 0);
   if (result_size == 0) {
-    throw IOException("Failure in WideCharToMultiByte");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNTRANSLATABLE_CHARACTER),
+                    ERR_MSG("Failure in WideCharToMultiByte"));
   }
   return std::string(buffer.get(), result_size - 1);
 }

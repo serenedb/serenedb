@@ -14,7 +14,11 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
 #include "server/remote/iceberg/metadata/partition_constants.hpp"
 #include "server/remote/iceberg/metadata/table_metadata.hpp"
@@ -31,14 +35,6 @@ IcebergScanPlanner::IcebergScanPlanner(
       std::make_shared<IcebergScanPlanState>(context_p, std::move(scan_info))),
     context(shared_state->context),
     fs(shared_state->fs) {}
-
-IcebergScanPlanner::IcebergScanPlanner(
-  std::shared_ptr<IcebergScanPlanState> shared_state_p)
-  : shared_state(std::move(shared_state_p)),
-    context(shared_state->context),
-    fs(shared_state->fs) {}
-
-IcebergScanPlanner::~IcebergScanPlanner() = default;
 
 std::unique_ptr<IcebergScanPlanner> IcebergScanPlanner::CreateView(
   IcebergTableFilters filters) const {
@@ -61,28 +57,6 @@ std::unique_ptr<IcebergScanPlanner> IcebergScanPlanner::CreateView(
   return result;
 }
 
-const std::string& IcebergScanPlanner::GetPath() const {
-  return shared_state->scan_info->location;
-}
-
-const IcebergOptions& IcebergScanPlanner::GetOptions() const {
-  return shared_state->scan_info->options;
-}
-
-const IcebergTableMetadata& IcebergScanPlanner::GetMetadata() const {
-  return shared_state->scan_info->metadata;
-}
-
-const IcebergTableSchema& IcebergScanPlanner::GetSchema() const {
-  return shared_state->scan_info->schema;
-}
-
-ClientContext& IcebergScanPlanner::GetContext() const { return context; }
-
-const IcebergSnapshotScanInfo& IcebergScanPlanner::GetSnapshot() const {
-  return shared_state->scan_info->snapshot_info;
-}
-
 void IcebergScanPlanner::SetScanOrder(
   std::unique_ptr<RowGroupOrderOptions> order_options) {
   absl::MutexLock guard(shared_state->lock);
@@ -98,10 +72,6 @@ void IcebergScanPlanner::NoteReadColumns(
   const std::vector<ColumnIndex>& columns) const {
   absl::MutexLock guard(shared_state->lock);
   shared_state->NoteReadColumns(columns);
-}
-
-const IcebergTableFilters& IcebergScanPlanner::Filters() const {
-  return table_filters;
 }
 
 IcebergScanPlanProvider& IcebergScanPlanner::GetScanPlanProvider() const {
@@ -159,6 +129,7 @@ void IcebergScanPlanner::InitializeView(absl::MutexLock& guard) const {
     delete_manifest_matches.push_back(matches);
     has_matching_deletes |= matches;
   }
+  delete_entry_matches.resize(delete_manifests.size());
   has_matching_delete_manifests.store(has_matching_deletes);
   view_initialized = true;
 }
@@ -200,18 +171,14 @@ optional_ptr<const BoundIcebergManifestEntry> IcebergScanPlanner::GetDataFile(
     if (!data_manifest_matches[batch.manifest_list_entry_idx]) {
       data_view_cursor.current_batch_offset = batch.end_index;
     }
+    IcebergFilePruner pruner(context, GetMetadata(), GetSchema(),
+                             table_filters);
     for (; data_view_cursor.current_batch_offset < batch.end_index &&
            file_id >= data_manifest_entries.size();
          data_view_cursor.current_batch_offset++) {
       auto& manifest_entry =
         batch.entries[data_view_cursor.current_batch_offset];
       auto& data_file = manifest_entry.data_file;
-      IcebergPartition partition{manifest_file.partition_spec_id,
-                                 data_file.partition_info};
-      shared_state->data_file_partitions[GetOpenPath(data_file.file_path)] =
-        partition;
-      shared_state->data_file_partitions[data_file.file_path] =
-        std::move(partition);
       auto bound_entry = bound_manifest.BindEntry(manifest_entry);
       if (manifest_entry.status == IcebergManifestEntryStatusType::DELETED) {
         continue;
@@ -221,8 +188,7 @@ optional_ptr<const BoundIcebergManifestEntry> IcebergScanPlanner::GetDataFile(
         continue;
       }
       if (table_filters.HasFilters() &&
-          !IcebergFilePruner(context, GetMetadata(), GetSchema(), table_filters)
-             .FileMatchesFilter(manifest_file, manifest_entry)) {
+          !pruner.FileMatchesFilter(manifest_file, manifest_entry)) {
         continue;
       }
       if (absl::EqualsIgnoreCase(data_file.file_format, "puffin")) {
@@ -252,11 +218,7 @@ void IcebergScanPlanner::EnsureScanOrderApplied(absl::MutexLock& guard) const {
                      data_manifest_entries);
   }
   if (sort_pending) {
-    std::vector<idx_t> order;
-    order.reserve(data_manifest_entries.size());
-    for (idx_t i = 0; i < data_manifest_entries.size(); i++) {
-      order.push_back(i);
-    }
+    auto order = irs::Indexes<idx_t>(data_manifest_entries.size());
     auto& entries = data_manifest_entries;
     absl::c_sort(
       order, [&entries](idx_t lhs, idx_t rhs) ABSL_NO_THREAD_SAFETY_ANALYSIS {
@@ -317,7 +279,7 @@ IcebergScanPlanner::GetPartitionConstants(idx_t file_id) const {
   EnsureScanOrderApplied(guard);
   const auto& entry = data_manifest_entries.at(file_id);
   return IcebergPartitionConstants::Resolve(
-    CreateDataFileDescriptor(entry).partition_spec_id,
+    data_manifests[entry.manifest_file_idx].entry.file.partition_spec_id,
     entry.entry.data_file.partition_info, GetMetadata(), GetSchema());
 }
 
@@ -403,13 +365,26 @@ void IcebergScanPlanner::GetStatistics(
 
 IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(
   std::string_view file_path) const {
+  SDB_ASSERT(!GetOptions().allow_moved_paths);
   absl::MutexLock guard(shared_state->lock);
-  auto entry = shared_state->data_file_partitions.find(file_path);
-  if (entry != shared_state->data_file_partitions.end()) {
-    return entry->second;
+  auto& partitions = shared_state->data_file_partitions;
+  if (partitions.empty()) {
+    InitializeView(guard);
+    FinishScanTasks(guard);
+    for (const auto& manifest : data_manifests) {
+      for (const auto& entry : manifest.entry.GetManifestEntries()) {
+        if (entry.status != IcebergManifestEntryStatusType::DELETED) {
+          partitions.try_emplace(entry.data_file.file_path,
+                                 manifest.entry.file.partition_spec_id,
+                                 entry.data_file.partition_info);
+        }
+      }
+    }
   }
-  throw InvalidConfigurationException(
-    "Could not find data file '%s' in manifest entries", file_path);
+  const auto entry = partitions.find(file_path);
+  SDB_ENSURE(entry != partitions.end(), "Could not find data file '", file_path,
+             "' in manifest entries");
+  return entry->second;
 }
 
 std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(
@@ -433,27 +408,36 @@ std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(
   provider->ReadDeleteManifests(manifest_indexes, table_filters.FilterCount());
   absl::MutexLock guard(shared_state->lock);
   auto delete_context = GetDeletePlanningContext();
-  auto partition_values =
-    IcebergFilePruner::PartitionValueMap(data_manifest_entry.entry.data_file);
+  IcebergFilePruner pruner(context, GetMetadata(), GetSchema(), table_filters);
+  const auto known_manifests = delete_manifests.size();
   for (auto delete_file : provider->GetDeleteFiles(manifest_indexes)) {
-    if (delete_file.manifest_idx >= delete_manifests.size()) {
-      throw InternalException(
-        "Delete manifest index %llu is out of bounds for %llu manifests",
-        delete_file.manifest_idx, delete_manifests.size());
+    if (delete_file.manifest_idx >= known_manifests) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Delete manifest index ", delete_file.manifest_idx,
+                " is out of bounds for ", known_manifests, " manifests"));
     }
     auto& delete_manifest = delete_manifests[delete_file.manifest_idx].entry;
     auto& entries = delete_manifest.GetManifestEntries();
     if (delete_file.entry_idx >= entries.size()) {
-      throw InternalException(
-        "Delete manifest entry index %llu is out of bounds for manifest %llu",
-        delete_file.entry_idx, delete_file.manifest_idx);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Delete manifest entry index ", delete_file.entry_idx,
+                " is out of bounds for manifest ", delete_file.manifest_idx));
     }
     auto& delete_entry = entries[delete_file.entry_idx];
-    if (IcebergDeletePlanner::DeleteEntryMatchesFilters(
-          delete_context, delete_file.manifest_idx, delete_entry) &&
-        IcebergDeletePlanner::DeleteEntryAppliesToDataFile(
-          delete_context, delete_file.manifest_idx, delete_entry,
-          data_manifest_entry, partition_values)) {
+    auto& entry_matches = delete_entry_matches[delete_file.manifest_idx];
+    if (entry_matches.size() < entries.size()) {
+      entry_matches.resize(entries.size());
+    }
+    auto& matches = entry_matches[delete_file.entry_idx];
+    if (!matches) {
+      matches = IcebergDeletePlanner::DeleteEntryMatchesFilters(
+        delete_context, pruner, delete_file.manifest_idx, delete_entry);
+    }
+    if (*matches && IcebergDeletePlanner::DeleteEntryAppliesToDataFile(
+                      delete_context, pruner, delete_file.manifest_idx,
+                      delete_entry, data_manifest_entry)) {
       auto& applicable = result.emplace_back(delete_entry.data_file);
       applicable.file_path = GetOpenPath(std::move(applicable.file_path));
       applicable.sequence_number =

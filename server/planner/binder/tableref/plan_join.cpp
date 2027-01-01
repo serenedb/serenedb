@@ -9,8 +9,11 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <ranges>
+
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/optimizer/optimizer.hpp"
@@ -32,67 +35,17 @@
 
 namespace duckdb {
 
-//! Check if a filter can be safely pushed to the left child
+//! Check if a filter can be safely pushed to a child
 //! This is used ONLY for join conditions in the ON clause, not for WHERE clause
-//! filters. The logic determines whether a condition that references only the
-//! left side can be pushed down as a filter on the left child operator.
-static bool CanPushToLeftChild(JoinType type, JoinRefType ref_type) {
+//! filters. The logic determines whether a condition that references only one
+//! side can be pushed down as a filter on that child operator.
+static bool CanPushToChild(JoinType type, JoinRefType ref_type, idx_t child) {
   // Unsupported arbitrary predicates for some ASOF types
   if (ref_type == JoinRefType::ASOF && type != JoinType::INNER &&
       type != JoinType::LEFT) {
     return false;
   }
-
-  switch (type) {
-    case JoinType::INNER:
-    case JoinType::SEMI:
-    case JoinType::RIGHT:
-      return true;
-    case JoinType::ANTI:
-    case JoinType::LEFT:
-    case JoinType::OUTER:
-      return false;
-    default:
-      return false;
-  }
-}
-
-//! Check if a filter can be safely pushed to the right child
-//! This is used ONLY for join conditions in the ON clause, not for WHERE clause
-//! filters. The logic determines whether a condition that references only the
-//! right side can be pushed down as a filter on the right child operator.
-static bool CanPushToRightChild(JoinType type, JoinRefType ref_type) {
-  // Unsupported arbitrary predicates for some ASOF types
-  if (ref_type == JoinRefType::ASOF && type != JoinType::INNER &&
-      type != JoinType::LEFT) {
-    return false;
-  }
-
-  switch (type) {
-    case JoinType::INNER:
-    case JoinType::SEMI:
-    case JoinType::ANTI:
-    case JoinType::LEFT:
-      return true;
-    case JoinType::RIGHT:
-    case JoinType::OUTER:
-      return false;
-    default:
-      return false;
-  }
-}
-
-//! Push a filter expression to a child operator
-static void PushFilterToChild(std::unique_ptr<LogicalOperator>& child,
-                              std::unique_ptr<Expression>& expr) {
-  if (child->type != LogicalOperatorType::LOGICAL_FILTER) {
-    auto filter = std::make_unique<LogicalFilter>();
-    filter->AddChild(std::move(child));
-    child = std::move(filter);
-  }
-
-  auto& filter = downCast<LogicalFilter>(*child);
-  filter.expressions.push_back(std::move(expr));
+  return type != JoinType::MARK && DropsUnmatched(type, child);
 }
 
 //! Check if a foldable expression evaluates to TRUE and can be eliminated
@@ -133,55 +86,20 @@ static bool CanEliminate(ClientContext& context, JoinType type,
 //! Only use conditions that are valid for the join ref type
 static bool IsJoinTypeCondition(const JoinRefType ref_type,
                                 const ExpressionType expr_type) {
-  switch (ref_type) {
-    case JoinRefType::ASOF:
-      switch (expr_type) {
-        case ExpressionType::COMPARE_EQUAL:
-        case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-        case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-        case ExpressionType::COMPARE_GREATERTHAN:
-        case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-        case ExpressionType::COMPARE_LESSTHAN:
-          return true;
-        default:
-          return false;
-      }
-    default:
-      return true;
-  }
-}
-
-//! Check an expression is a usable comparison expression
-static bool IsComparisonExpression(const Expression& expr) {
-  switch (expr.GetExpressionType()) {
-    case ExpressionType::COMPARE_EQUAL:
-    case ExpressionType::COMPARE_NOTEQUAL:
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-    case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-    case ExpressionType::COMPARE_DISTINCT_FROM:
-      return true;
-    default:
-      return false;
-  }
+  return ref_type != JoinRefType::ASOF || IsEqualityComparison(expr_type) ||
+         IsOrderingComparison(expr_type);
 }
 
 //! Create a JoinCondition from a comparison
-static bool CreateJoinCondition(
-  Expression& expr,
-  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
-  const irs::containers::FlatHashSet<TableIndex>& right_bindings,
-  std::vector<JoinCondition>& conditions) {
+static bool CreateJoinCondition(Expression& expr, const JoinTables& tables,
+                                std::vector<JoinCondition>& conditions) {
   // comparison
   auto& comparison = downCast<BoundFunctionExpression>(expr);
   auto& left_expr = BoundComparisonExpression::Left(comparison);
   auto& right_expr = BoundComparisonExpression::Right(comparison);
-  auto left_side =
-    JoinSide::GetJoinSide(left_expr, left_bindings, right_bindings);
+  auto left_side = JoinSide::GetJoinSide(left_expr, tables.left, tables.right);
   auto right_side =
-    JoinSide::GetJoinSide(right_expr, left_bindings, right_bindings);
+    JoinSide::GetJoinSide(right_expr, tables.left, tables.right);
   const bool normal =
     (left_side == JoinSide::LEFT || left_side == JoinSide::NONE) &&
     (right_side == JoinSide::RIGHT || right_side == JoinSide::NONE);
@@ -190,17 +108,11 @@ static bool CreateJoinCondition(
     (right_side == JoinSide::LEFT || right_side == JoinSide::NONE);
   if (normal || reversed) {
     // join condition can be divided in a left/right side
-    auto comp_type = expr.GetExpressionType();
-    auto left = std::move(BoundComparisonExpression::LeftMutable(comparison));
-    auto right = std::move(BoundComparisonExpression::RightMutable(comparison));
+    auto& condition =
+      conditions.emplace_back(JoinCondition::FromComparison(expr));
     if (!normal) {
-      // left = right, right = left, flip the comparison symbol and reverse
-      // sides
-      std::swap(left, right);
-      comp_type = FlipComparisonExpression(comp_type);
+      condition.Swap();
     }
-    conditions.push_back(
-      JoinCondition(std::move(left), std::move(right), comp_type));
     return true;
   }
   return false;
@@ -211,34 +123,31 @@ static bool CreateJoinCondition(
 void LogicalComparisonJoin::ExtractJoinConditions(
   ClientContext& context, JoinType type, JoinRefType ref_type,
   std::unique_ptr<LogicalOperator>& left_child,
-  std::unique_ptr<LogicalOperator>& right_child,
-  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
-  const irs::containers::FlatHashSet<TableIndex>& right_bindings,
+  std::unique_ptr<LogicalOperator>& right_child, const JoinTables& tables,
   std::vector<std::unique_ptr<Expression>>& expressions,
   std::vector<JoinCondition>& conditions) {
   for (auto& expr : expressions) {
-    auto side = JoinSide::GetJoinSide(*expr, left_bindings, right_bindings);
+    auto side = JoinSide::GetJoinSide(*expr, tables.left, tables.right);
 
     if (side == JoinSide::NONE) {
       if (CanEliminate(context, type, expr)) {
         continue;
       }
     } else if (side == JoinSide::LEFT) {
-      if (CanPushToLeftChild(type, ref_type)) {
-        PushFilterToChild(left_child, expr);
+      if (CanPushToChild(type, ref_type, 0)) {
+        LogicalFilter::AddCondition(left_child, std::move(expr));
         continue;
       }
     } else if (side == JoinSide::RIGHT) {
-      if (CanPushToRightChild(type, ref_type)) {
-        PushFilterToChild(right_child, expr);
+      if (CanPushToChild(type, ref_type, 1)) {
+        LogicalFilter::AddCondition(right_child, std::move(expr));
         continue;
       }
     }
     if (side == JoinSide::BOTH || type == JoinType::MARK) {
-      if (IsComparisonExpression(*expr) &&
+      if (BoundComparisonExpression::IsComparison(*expr) &&
           IsJoinTypeCondition(ref_type, expr->GetExpressionType()) &&
-          CreateJoinCondition(*expr, left_bindings, right_bindings,
-                              conditions)) {
+          CreateJoinCondition(*expr, tables, conditions)) {
         continue;
       }
     }
@@ -253,12 +162,9 @@ void LogicalComparisonJoin::ExtractJoinConditions(
   std::unique_ptr<LogicalOperator>& right_child,
   std::vector<std::unique_ptr<Expression>>& expressions,
   std::vector<JoinCondition>& conditions) {
-  irs::containers::FlatHashSet<TableIndex> left_bindings, right_bindings;
-  LogicalJoin::GetTableReferences(*left_child, left_bindings);
-  LogicalJoin::GetTableReferences(*right_child, right_bindings);
   return ExtractJoinConditions(context, type, ref_type, left_child, right_child,
-                               left_bindings, right_bindings, expressions,
-                               conditions);
+                               JoinTables{*left_child, *right_child},
+                               expressions, conditions);
 }
 
 void LogicalComparisonJoin::ExtractJoinConditions(
@@ -300,9 +206,10 @@ std::unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(
       case JoinType::OUTER:
         // We can't (yet) support arbitrary predicates with some ASOF joins
         if (!non_comparison_conditions.empty()) {
-          throw NotImplementedException(
-            "Unsupported ASOF JOIN type (%s) with arbitrary predicate",
-            magic_enum::enum_name(type));
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("Unsupported ASOF JOIN type (", magic_enum::enum_name(type),
+                    ") with arbitrary predicate"));
         }
         break;
       case JoinType::SEMI:
@@ -327,27 +234,26 @@ std::unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(
         case ExpressionType::COMPARE_LESSTHANOREQUALTO:
         case ExpressionType::COMPARE_LESSTHAN:
           if (asof_idx < comparison_conditions.size()) {
-            throw BinderException("Multiple ASOF JOIN inequalities");
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                            ERR_MSG("Multiple ASOF JOIN inequalities"));
           }
           asof_idx = c;
           break;
         default:
-          throw BinderException("Invalid ASOF JOIN comparison");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                          ERR_MSG("Invalid ASOF JOIN comparison"));
       }
     }
     if (asof_idx >= comparison_conditions.size()) {
-      throw BinderException("Missing ASOF JOIN inequality");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Missing ASOF JOIN inequality"));
     }
   }
 
   // Reconstruct full conditions vector
   std::vector<JoinCondition> all_conditions;
-  for (auto& cond : comparison_conditions) {
-    all_conditions.push_back(std::move(cond));
-  }
-  for (auto& cond : non_comparison_conditions) {
-    all_conditions.push_back(std::move(cond));
-  }
+  all_conditions.append_range(std::views::as_rvalue(comparison_conditions));
+  all_conditions.append_range(std::views::as_rvalue(non_comparison_conditions));
 
   // what type of join to create now?
   // Case 1: ASOF join - use comparison join (all conditions already in vector)
@@ -385,19 +291,8 @@ std::unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(
   return std::move(comp_join);
 }
 
-static bool HasCorrelatedColumns(const Expression& root_expr) {
-  bool has_correlated_columns = false;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    root_expr, [&](const BoundColumnRefExpression& colref) {
-      if (colref.Depth() > 0) {
-        has_correlated_columns = true;
-      }
-    });
-  return has_correlated_columns;
-}
-
 static bool IsDependentCondition(const Expression& expr) {
-  return expr.HasSubquery() || HasCorrelatedColumns(expr);
+  return expr.HasSubquery() || ExpressionIterator::IsCorrelated(expr);
 }
 
 //! Push the conjuncts of a non-inner join condition that reference a single
@@ -408,20 +303,18 @@ static std::unique_ptr<Expression> PushSingleSideConjuncts(
   std::unique_ptr<LogicalOperator>& left_child,
   std::unique_ptr<LogicalOperator>& right_child,
   std::unique_ptr<Expression> condition) {
-  irs::containers::FlatHashSet<TableIndex> left_bindings, right_bindings;
-  LogicalJoin::GetTableReferences(*left_child, left_bindings);
-  LogicalJoin::GetTableReferences(*right_child, right_bindings);
+  const JoinTables tables{*left_child, *right_child};
 
   std::vector<std::unique_ptr<Expression>> expressions;
   expressions.push_back(std::move(condition));
   LogicalFilter::SplitPredicates(expressions);
   std::vector<std::unique_ptr<Expression>> remaining;
   for (auto& expr : expressions) {
-    auto side = JoinSide::GetJoinSide(*expr, left_bindings, right_bindings);
-    if (side == JoinSide::LEFT && CanPushToLeftChild(type, ref_type)) {
-      PushFilterToChild(left_child, expr);
-    } else if (side == JoinSide::RIGHT && CanPushToRightChild(type, ref_type)) {
-      PushFilterToChild(right_child, expr);
+    auto side = JoinSide::GetJoinSide(*expr, tables.left, tables.right);
+    if (side == JoinSide::LEFT && CanPushToChild(type, ref_type, 0)) {
+      LogicalFilter::AddCondition(left_child, std::move(expr));
+    } else if (side == JoinSide::RIGHT && CanPushToChild(type, ref_type, 1)) {
+      LogicalFilter::AddCondition(right_child, std::move(expr));
     } else {
       remaining.push_back(std::move(expr));
     }
@@ -470,7 +363,8 @@ static void PlanMarkJoin(LogicalOperator& op) {
       return;
     }
   }
-  throw NotImplementedException("Unsupported explicit MARK join conditions");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Unsupported explicit MARK join conditions"));
 }
 
 std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef& ref) {
@@ -494,8 +388,8 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef& ref) {
 
   if (ref.lateral) {
     if (ref.type == JoinType::MARK) {
-      throw NotImplementedException(
-        "Unsupported explicit MARK join conditions");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unsupported explicit MARK join conditions"));
     }
     auto new_plan =
       PlanLateralJoin(std::move(left), std::move(right), ref.correlated_columns,
@@ -538,20 +432,14 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef& ref) {
       ref.ref_type == JoinRefType::REGULAR) {
     // inner join, generate a cross product + filter
     // this will be later turned into a proper join by the join order optimizer
-    auto root = LogicalCrossProduct::Create(std::move(left), std::move(right));
-
-    auto filter = std::make_unique<LogicalFilter>(std::move(ref.condition));
-    // visit the expressions in the filter
-    for (auto& expression : filter->expressions) {
-      PlanSubqueries(expression, root);
-    }
-    filter->AddChild(std::move(root));
-    return std::move(filter);
+    return PlanFilter(
+      std::move(ref.condition),
+      LogicalCrossProduct::Create(std::move(left), std::move(right)));
   }
   if (has_dependent_condition) {
     if (ref.type == JoinType::MARK) {
-      throw NotImplementedException(
-        "Unsupported explicit MARK join conditions");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unsupported explicit MARK join conditions"));
     }
     auto join = std::make_unique<LogicalAnyJoin>(ref.type);
     join->children.push_back(std::move(left));

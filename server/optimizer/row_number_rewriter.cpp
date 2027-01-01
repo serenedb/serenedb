@@ -138,7 +138,7 @@ std::unique_ptr<LogicalOperator> RowNumberRewriter::RewriteGet(
     }
   }
   get.projection_ids.push_back(get.AddColumnId(COLUMN_IDENTIFIER_ROW_NUMBER));
-  get.types.push_back(LogicalType::BIGINT);
+  get.types.emplace_back(LogicalType::BIGINT);
 
   const auto child_bindings = get.GetColumnBindings();
 

@@ -23,8 +23,7 @@
 #include "server/formats/multi_file/reader.hpp"
 #include "server/function/table_function.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 struct ArrowKvMetadataRow {
@@ -74,7 +73,7 @@ void CollectMetadata(const ArrowSchema* schema, std::vector<Value>& path,
   for (int64_t i = 0; i < schema->n_children; i++) {
     auto child = schema->children[i];
     std::string name = child->name ? child->name : "";
-    name.resize(irs::utf8_utils::MakeValid(&name[0], name.size()));
+    name.resize(irs::utf8_utils::MakeValid(name.data(), name.size()));
     path.emplace_back(name);
     CollectMetadata(child, path, rows);
     path.pop_back();
@@ -126,13 +125,13 @@ void Function(ClientContext& context, TableFunctionInput& input,
     state.file_name = file.path;
     state.rows.clear();
     state.next_row = 0;
-    FileIPCStreamFactory factory(context, file);
-    factory.InitReader();
+    const FileIPCStreamFactory factory(context, file);
+    auto& reader = *factory.reader;
     // The footer is the schema of record of a file, which the scan reads first
     // too
-    static_cast<IPCFileStreamReader&>(*factory.reader).TryReadFooter();
+    reader.TryReadFooter();
     std::vector<Value> path;
-    CollectMetadata(factory.reader->GetBaseSchema(), path, state.rows);
+    CollectMetadata(reader.GetBaseSchema(), path, state.rows);
   }
   idx_t count =
     std::min<idx_t>(STANDARD_VECTOR_SIZE, state.rows.size() - state.next_row);
@@ -157,5 +156,4 @@ void RegisterArrowKvMetadata(BuiltinFunctions& loader) {
   loader.AddFunction(MultiFileReader::CreateFunctionSet(function));
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

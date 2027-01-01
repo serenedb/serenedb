@@ -10,19 +10,26 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <bit>
+#include <cmath>
+#include <span>
+#include <type_traits>
+#include <vector>
 
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "iresearch/vector/operations/create_sort_key.hpp"
-#include "server/execution/collection/column_data_collection.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
+#include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
 #include "server/function/aggregate/sort_key_helpers.hpp"
 #include "server/function/aggregate/sql_value_map.hpp"
+#include "server/function/aggregate/value_access.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
+#include "server/function/window/column_cursor.hpp"
 #include "server/optimizer/aggregate_rewrite.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -34,29 +41,28 @@
 // NULL values are ignored. If all the values are NULL, or there are 0 rows,
 // then the function returns NULL.
 
-namespace std {}  // namespace std
-
 namespace duckdb {
 namespace {
 
-static std::unique_ptr<Expression> BindScalar(
-  ClientContext& context, std::string_view name,
-  std::unique_ptr<Expression> child) {
+std::unique_ptr<Expression> BindScalar(ClientContext& context,
+                                       std::string_view name,
+                                       std::unique_ptr<Expression> child) {
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(std::move(child));
   return BindBuiltinScalarExpression(context, name, std::move(children));
 }
 
-static std::unique_ptr<Expression> BindScalar(
-  ClientContext& context, std::string_view name,
-  std::unique_ptr<Expression> left, std::unique_ptr<Expression> right) {
+std::unique_ptr<Expression> BindScalar(ClientContext& context,
+                                       std::string_view name,
+                                       std::unique_ptr<Expression> left,
+                                       std::unique_ptr<Expression> right) {
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(std::move(left));
   children.push_back(std::move(right));
   return BindBuiltinScalarExpression(context, name, std::move(children));
 }
 
-static FrequencyAggregateFinalizeResult FinalizeModeRewrite(
+FrequencyAggregateFinalizeResult FinalizeModeRewrite(
   FrequencyAggregateFinalizeInput& input) {
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(std::move(input.value));
@@ -91,178 +97,49 @@ static FrequencyAggregateFinalizeResult FinalizeModeRewrite(
   return result;
 }
 
-static std::unique_ptr<AggregateRewritePlan> RewriteMode(
+std::unique_ptr<AggregateRewritePlan> RewriteMode(
   AggregateRewriteInput& input) {
-  return FrequencyAggregateRewrite::Create(input, true, true,
-                                           FinalizeModeRewrite);
+  return FrequencyAggregateRewrite::Create(input, true, FinalizeModeRewrite);
 }
 
 struct ModeAttr {
-  ModeAttr() : count(0), first_row(std::numeric_limits<idx_t>::max()) {}
-  size_t count;
+  ModeAttr() : first_row(std::numeric_limits<idx_t>::max()) {}
+  size_t count{0};
   idx_t first_row;
 };
 
-template<typename T>
-struct ModeStandard {
-  using Map = sql_value_map_t<T, ModeAttr>;
-
-  static Map* CreateEmpty(AllocatorBase&) { return new Map(); }
-
-  static ModeAttr& GetOrCreate(Map& map, const T& key, ArenaAllocator&) {
-    return map[key];
-  }
-
-  template<typename INPUT_TYPE, typename RESULT_TYPE>
-  static RESULT_TYPE Assign(Vector& result, INPUT_TYPE input) {
-    return RESULT_TYPE(input);
-  }
-
-  static bool IsEqual(const T& left, const T& right) {
-    return Equals::Operation(left, right);
-  }
-
-  static T* Update(T* mode, idx_t&, const T& key, AggregateInputData&) {
-    if (!mode) {
-      mode = new T(key);
-    }
-    *mode = key;
-
-    return mode;
-  }
-};
-
-struct ModeString {
-  using Map = OwningStringMap<ModeAttr>;
-
-  static Map* CreateEmpty(ArenaAllocator&) { return new Map(); }
-  static Map* CreateEmpty(Allocator& allocator) { return new Map(allocator); }
-
-  static ModeAttr& GetOrCreate(Map& map, const string_t& key,
-                               ArenaAllocator& arena) {
-    return map.GetOrCreate(key, arena);
-  }
-
-  template<typename INPUT_TYPE, typename RESULT_TYPE>
-  static RESULT_TYPE Assign(Vector& result, INPUT_TYPE input) {
-    return StringVector::CopyBlob(result, input);
-  }
-
-  static bool IsEqual(const string_t& left, const string_t& right) {
-    return Equals::Operation(left, right);
-  }
-
-  static string_t* Update(string_t* mode, idx_t& alloc_size,
-                          const string_t& key,
-                          AggregateInputData& aggr_input_data) {
-    if (key.IsInlined()) {
-      if (!mode) {
-        mode = new string_t(nullptr, 0);
-      }
-      *mode = key;
-      alloc_size = 0;
-      return mode;
-    }
-
-    // non-inlined string, need to allocate space for it somehow
-    const auto len = key.GetSize();
-    char* ptr;
-    if (mode && alloc_size >= len) {
-      // this fits into the current arena allocation - reuse it
-      ptr = mode->GetDataWriteable();
-    } else {
-      // round up so repeatedly growing keys don't churn through a new arena
-      // allocation every time
-      alloc_size = std::bit_ceil(len);
-      ptr = char_ptr_cast(aggr_input_data.allocator.Allocate(alloc_size));
-      if (!mode) {
-        mode = new string_t(nullptr, 0);
-      }
-    }
-    memcpy(ptr, key.GetData(), len);
-    *mode = string_t(ptr, len);
-    return mode;
-  }
-};
-
-template<typename KEY_TYPE, typename TYPE_OP>
+template<typename KEY_TYPE>
 struct ModeState {
-  using Counts = typename TYPE_OP::Map;
+  using Counts = std::conditional_t<std::is_same_v<KEY_TYPE, string_t>,
+                                    OwningStringMap<ModeAttr>,
+                                    sql_value_map_t<KEY_TYPE, ModeAttr>>;
 
   ModeState() {}
 
   SubFrames prevs;
   Counts* frequency_map = nullptr;
-  KEY_TYPE* mode = nullptr;
-  //! Must be wide enough for std::bit_ceil(MAX_STRING_SIZE), which does not fit
-  //! in a uint32_t
-  idx_t mode_alloc_size = 0;
+  ArenaValue<KEY_TYPE> mode{};
   size_t nonzero = 0;
   bool valid = false;
   size_t count = 0;
 
-  //! The collection being read
-  const ColumnDataCollection* inputs;
-  //! The state used for reading the collection on this thread
-  ColumnDataScanState* scan = nullptr;
-  //! The data chunk paged into into
-  DataChunk page;
-  //! The data pointer
-  const KEY_TYPE* data = nullptr;
-  //! The validity mask
-  const ValidityMask* validity = nullptr;
+  //! The cursor used for reading the collection on this thread
+  std::unique_ptr<WindowColumnCursor<KEY_TYPE>> cursor;
 
   ~ModeState() {
     if (frequency_map) {
       delete frequency_map;
     }
-    delete mode;
-    if (scan) {
-      delete scan;
-    }
   }
 
-  void InitializePage(const WindowPartitionInput& partition) {
-    if (!scan) {
-      scan = new ColumnDataScanState();
-    }
-    if (page.ColumnCount() == 0) {
+  WindowColumnCursor<KEY_TYPE>& GetOrCreateCursor(
+    const WindowPartitionInput& partition) {
+    if (!cursor) {
       D_ASSERT(partition.inputs);
-      inputs = partition.inputs;
       D_ASSERT(partition.column_ids.size() == 1);
-      inputs->InitializeScan(*scan, partition.column_ids);
-      inputs->InitializeScanChunk(*scan, page);
+      cursor = std::make_unique<WindowColumnCursor<KEY_TYPE>>(partition);
     }
-  }
-
-  inline sel_t RowOffset(idx_t row_idx) const {
-    D_ASSERT(RowIsVisible(row_idx));
-    return UnsafeNumericCast<sel_t>(row_idx - scan->current_row_index);
-  }
-
-  inline bool RowIsVisible(idx_t row_idx) const {
-    return (row_idx < scan->next_row_index &&
-            scan->current_row_index <= row_idx);
-  }
-
-  inline idx_t Seek(idx_t row_idx) {
-    if (!RowIsVisible(row_idx)) {
-      D_ASSERT(inputs);
-      inputs->Seek(row_idx, *scan, page);
-      data = FlatVector::GetData<KEY_TYPE>(page.data[0]);
-      validity = &FlatVector::ValidityMutable(page.data[0]);
-    }
-    return RowOffset(row_idx);
-  }
-
-  inline const KEY_TYPE& GetCell(idx_t row_idx) {
-    const auto offset = Seek(row_idx);
-    return data[offset];
-  }
-
-  inline bool RowIsValid(idx_t row_idx) {
-    const auto offset = Seek(row_idx);
-    return validity->RowIsValid(offset);
+    return *cursor;
   }
 
   void Reset() {
@@ -275,7 +152,7 @@ struct ModeState {
   }
 
   void ModeAdd(idx_t row, AggregateInputData& aggr_input_data) {
-    const auto& key = GetCell(row);
+    const auto& key = (*cursor)[row];
     auto& attr = (*frequency_map)[key];
     auto new_count = (attr.count += 1);
     nonzero += size_t(new_count == 1);
@@ -290,19 +167,19 @@ struct ModeState {
   }
 
   void ModeRm(idx_t frame) {
-    const auto& key = GetCell(frame);
+    const auto& key = (*cursor)[frame];
     auto& attr = (*frequency_map)[key];
     auto old_count = attr.count;
     nonzero -= size_t(old_count == 1);
 
     attr.count -= 1;
-    if (count == old_count && TYPE_OP::IsEqual(key, *mode)) {
+    if (count == old_count && Equals::Operation(key, mode.value)) {
       valid = false;
     }
   }
 
   void Update(const KEY_TYPE& key, AggregateInputData& aggr_input_data) {
-    mode = TYPE_OP::Update(mode, mode_alloc_size, key, aggr_input_data);
+    mode.Assign(aggr_input_data.allocator, key);
   }
 
   //! Rescan the frequency map, breaking ties by the first tied value in the
@@ -337,7 +214,7 @@ struct ModeState {
         if (!included(i)) {
           continue;
         }
-        const auto& key = GetCell(i);
+        const auto& key = (*cursor)[i];
         const auto attr = frequency_map->find(key);
         if (attr != frequency_map->end() && attr->second.count == count) {
           Update(key, aggr_input_data);
@@ -347,7 +224,7 @@ struct ModeState {
     }
   }
 
-  typename Counts::const_iterator Scan() const {
+  Counts::const_iterator Scan() const {
     //! Initialize control variables to first variable of the frequency map
     auto highest_frequency = frequency_map->begin();
     for (auto i = highest_frequency; i != frequency_map->end(); ++i) {
@@ -362,19 +239,6 @@ struct ModeState {
   }
 };
 
-template<typename STATE>
-struct ModeIncluded {
-  inline explicit ModeIncluded(const ValidityMask& fmask_p, STATE& state)
-    : fmask(fmask_p), state(state) {}
-
-  inline bool operator()(const idx_t& idx) const {
-    return fmask.RowIsValid(idx) && state.RowIsValid(idx);
-  }
-  const ValidityMask& fmask;
-  STATE& state;
-};
-
-template<typename TYPE_OP>
 struct BaseModeFunction {
   template<typename STATE>
   static void Initialize(STATE& state) {
@@ -385,10 +249,9 @@ struct BaseModeFunction {
   static void Execute(STATE& state, const INPUT_TYPE& key,
                       AggregateInputData& input_data) {
     if (!state.frequency_map) {
-      state.frequency_map = TYPE_OP::CreateEmpty(input_data.allocator);
+      state.frequency_map = new STATE::Counts();
     }
-    auto& i =
-      TYPE_OP::GetOrCreate(*state.frequency_map, key, input_data.allocator);
+    auto& i = GetOrCreate(*state.frequency_map, key, input_data.allocator);
     ++i.count;
     i.first_row = std::min<idx_t>(i.first_row, state.count);
     ++state.count;
@@ -400,6 +263,19 @@ struct BaseModeFunction {
     Execute<INPUT_TYPE, STATE, OP>(state, key, aggr_input.input);
   }
 
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void ConstantOperation(STATE& state, const INPUT_TYPE& key,
+                                AggregateUnaryInput& aggr_input, idx_t count) {
+    if (!state.frequency_map) {
+      state.frequency_map = new STATE::Counts();
+    }
+    auto& i =
+      GetOrCreate(*state.frequency_map, key, aggr_input.input.allocator);
+    i.count += count;
+    i.first_row = std::min<idx_t>(i.first_row, state.count);
+    state.count += count;
+  }
+
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target,
                       AggregateInputData& aggr_input_data) {
@@ -407,11 +283,11 @@ struct BaseModeFunction {
       return;
     }
     if (!target.frequency_map) {
-      target.frequency_map = TYPE_OP::CreateEmpty(aggr_input_data.allocator);
+      target.frequency_map = new STATE::Counts();
     }
     for (auto& val : *source.frequency_map) {
-      auto& i = TYPE_OP::GetOrCreate(*target.frequency_map, val.first,
-                                     aggr_input_data.allocator);
+      auto& i = GetOrCreate(*target.frequency_map, val.first,
+                            aggr_input_data.allocator);
       i.count += val.second.count;
       i.first_row = std::min(i.first_row, target.count + val.second.first_row);
     }
@@ -426,51 +302,44 @@ struct BaseModeFunction {
   }
 };
 
-template<typename TYPE_OP>
-struct TypedModeFunction : BaseModeFunction<TYPE_OP> {
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& key,
-                                AggregateUnaryInput& aggr_input, idx_t count) {
-    if (!state.frequency_map) {
-      state.frequency_map = TYPE_OP::CreateEmpty(aggr_input.input.allocator);
-    }
-    auto& i = TYPE_OP::GetOrCreate(*state.frequency_map, key,
-                                   aggr_input.input.allocator);
-    i.count += count;
-    i.first_row = std::min<idx_t>(i.first_row, state.count);
-    state.count += count;
-  }
-};
-
-template<typename TYPE_OP>
-struct ModeFunction : TypedModeFunction<TYPE_OP> {
+struct ModeFunction : BaseModeFunction {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
-    if (!state.frequency_map) {
+    FinalizeMode(state, finalize_data, [&](const T& value) {
+      target = KeepIn(finalize_data.result, value);
+    });
+  }
+
+  template<typename STATE>
+  static void Finalize(STATE& state, AggregateFinalizeData& finalize_data) {
+    FinalizeMode(state, finalize_data, [&](const string_t& sort_key) {
+      SortKeyValue::Assign(finalize_data.result, finalize_data.result_idx,
+                           sort_key);
+    });
+  }
+
+  template<typename STATE, typename WRITE>
+  static void FinalizeMode(const STATE& state,
+                           AggregateFinalizeData& finalize_data, WRITE write) {
+    if (!state.frequency_map || state.frequency_map->empty()) {
       finalize_data.ReturnNull();
       return;
     }
-    auto highest_frequency = state.Scan();
-    if (highest_frequency != state.frequency_map->end()) {
-      target = TYPE_OP::template Assign<T, T>(finalize_data.result,
-                                              highest_frequency->first);
-    } else {
-      finalize_data.ReturnNull();
-    }
+    write(state.Scan()->first);
   }
 
   template<typename STATE, typename INPUT_TYPE>
   struct UpdateWindowState {
     STATE& state;
-    ModeIncluded<STATE>& included;
+    WindowIncludedRows<INPUT_TYPE>& included;
     AggregateInputData& aggr_input_data;
 
-    inline UpdateWindowState(STATE& state, ModeIncluded<STATE>& included,
-                             AggregateInputData& aggr_input_data)
+    UpdateWindowState(STATE& state, WindowIncludedRows<INPUT_TYPE>& included,
+                      AggregateInputData& aggr_input_data)
       : state(state), included(included), aggr_input_data(aggr_input_data) {}
 
-    inline void Neither(idx_t begin, idx_t end) {}
+    void Neither(idx_t begin, idx_t end) {}
 
     inline void Left(idx_t begin, idx_t end) {
       for (; begin < end; ++begin) {
@@ -488,7 +357,7 @@ struct ModeFunction : TypedModeFunction<TYPE_OP> {
       }
     }
 
-    inline void Both(idx_t begin, idx_t end) {}
+    void Both(idx_t begin, idx_t end) {}
   };
 
   template<typename STATE, typename INPUT_TYPE, typename RESULT_TYPE>
@@ -499,7 +368,7 @@ struct ModeFunction : TypedModeFunction<TYPE_OP> {
                      Vector& result, idx_t row_idx) {
     auto& state = *reinterpret_cast<STATE*>(l_state);
 
-    state.InitializePage(partition);
+    auto& cursor = state.GetOrCreateCursor(partition);
     const auto& fmask = partition.filter_mask;
 
     auto rdata = FlatVector::GetDataMutable<RESULT_TYPE>(result);
@@ -509,13 +378,17 @@ struct ModeFunction : TypedModeFunction<TYPE_OP> {
       prevs.resize(1);
     }
 
-    ModeIncluded<STATE> included(fmask, state);
+    WindowIncludedRows<INPUT_TYPE> included{fmask, cursor};
 
     using Updater = UpdateWindowState<STATE, INPUT_TYPE>;
     Updater updater(state, included, aggr_input_data);
 
     if (!state.frequency_map) {
-      state.frequency_map = TYPE_OP::CreateEmpty(Allocator::DefaultAllocator());
+      if constexpr (std::is_same_v<INPUT_TYPE, string_t>) {
+        state.frequency_map = new STATE::Counts(Allocator::DefaultAllocator());
+      } else {
+        state.frequency_map = new STATE::Counts();
+      }
     }
     const size_t tau_inverse = 4;  // tau==0.25
     for (idx_t rid = 0; rid < count; ++rid) {
@@ -542,8 +415,7 @@ struct ModeFunction : TypedModeFunction<TYPE_OP> {
       }
 
       if (state.valid) {
-        rdata[rid] = TYPE_OP::template Assign<INPUT_TYPE, RESULT_TYPE>(
-          result, *state.mode);
+        rdata[rid] = KeepIn(result, state.mode.value);
       } else {
         rmask.Set(rid, false);
       }
@@ -553,28 +425,9 @@ struct ModeFunction : TypedModeFunction<TYPE_OP> {
   }
 };
 
-template<typename TYPE_OP>
-struct ModeFallbackFunction : BaseModeFunction<TYPE_OP> {
-  template<typename STATE>
-  static void Finalize(STATE& state, AggregateFinalizeData& finalize_data) {
-    if (!state.frequency_map) {
-      finalize_data.ReturnNull();
-      return;
-    }
-    auto highest_frequency = state.Scan();
-    if (highest_frequency != state.frequency_map->end()) {
-      CreateSortKeyHelpers::DecodeSortKey(
-        highest_frequency->first, finalize_data.result,
-        finalize_data.result_idx, OrderModifiers());
-    } else {
-      finalize_data.ReturnNull();
-    }
-  }
-};
-
 AggregateFunction GetFallbackModeFunction(const LogicalType& type) {
-  using STATE = ModeState<string_t, ModeString>;
-  using OP = ModeFallbackFunction<ModeString>;
+  using STATE = ModeState<string_t>;
+  using OP = ModeFunction;
   AggregateFunction aggr(
     {type}, type, AggregateFunction::StateSize<STATE>,
     AggregateFunction::StateInitialize<STATE, OP,
@@ -587,10 +440,10 @@ AggregateFunction GetFallbackModeFunction(const LogicalType& type) {
   return aggr;
 }
 
-template<typename INPUT_TYPE, typename TYPE_OP = ModeStandard<INPUT_TYPE>>
+template<typename INPUT_TYPE>
 AggregateFunction GetTypedModeFunction(const LogicalType& type) {
-  using STATE = ModeState<INPUT_TYPE, TYPE_OP>;
-  using OP = ModeFunction<TYPE_OP>;
+  using STATE = ModeState<INPUT_TYPE>;
+  using OP = ModeFunction;
   auto func =
     AggregateFunction::UnaryAggregate<STATE, INPUT_TYPE, INPUT_TYPE, OP,
                                       AggregateDestructorType::LEGACY>(type,
@@ -602,38 +455,10 @@ AggregateFunction GetTypedModeFunction(const LogicalType& type) {
 }
 
 AggregateFunction GetModeAggregate(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::INT8:
-      return GetTypedModeFunction<int8_t>(type);
-    case PhysicalType::UINT8:
-      return GetTypedModeFunction<uint8_t>(type);
-    case PhysicalType::INT16:
-      return GetTypedModeFunction<int16_t>(type);
-    case PhysicalType::UINT16:
-      return GetTypedModeFunction<uint16_t>(type);
-    case PhysicalType::INT32:
-      return GetTypedModeFunction<int32_t>(type);
-    case PhysicalType::UINT32:
-      return GetTypedModeFunction<uint32_t>(type);
-    case PhysicalType::INT64:
-      return GetTypedModeFunction<int64_t>(type);
-    case PhysicalType::UINT64:
-      return GetTypedModeFunction<uint64_t>(type);
-    case PhysicalType::INT128:
-      return GetTypedModeFunction<hugeint_t>(type);
-    case PhysicalType::UINT128:
-      return GetTypedModeFunction<uhugeint_t>(type);
-    case PhysicalType::FLOAT:
-      return GetTypedModeFunction<float>(type);
-    case PhysicalType::DOUBLE:
-      return GetTypedModeFunction<double>(type);
-    case PhysicalType::INTERVAL:
-      return GetTypedModeFunction<interval_t>(type);
-    case PhysicalType::VARCHAR:
-      return GetTypedModeFunction<string_t, ModeString>(type);
-    default:
-      return GetFallbackModeFunction(type);
-  }
+  return irs::ResolveOr<NumericTypes::With<interval_t, string_t>>(
+    type.InternalType(),
+    [&]<typename T> { return GetTypedModeFunction<T>(type); },
+    [&] { return GetFallbackModeFunction(type); });
 }
 
 std::unique_ptr<FunctionData> BindModeAggregate(
@@ -665,14 +490,13 @@ AggregateFunctionSet ModeFun::GetFunctions() {
 //===--------------------------------------------------------------------===//
 namespace {
 
-static FrequencyAggregateFinalizeResult FinalizeEntropyRewrite(
+FrequencyAggregateFinalizeResult FinalizeEntropyRewrite(
   FrequencyAggregateFinalizeInput& input) {
   auto& context = input.rewrite_input.context;
   std::vector<std::unique_ptr<Expression>> total_children;
   total_children.push_back(input.frequency->Copy());
-  auto total =
-    BindBuiltinAggregate(context, "sum", std::move(total_children),
-                         input.filter ? input.filter->Copy() : nullptr);
+  auto total = BindBuiltinAggregate(context, "sum", std::move(total_children),
+                                    input.filter->Copy());
 
   auto log_frequency = BindScalar(context, "log2", input.frequency->Copy());
   auto weighted_frequency = BindScalar(context, "*", std::move(input.frequency),
@@ -697,18 +521,15 @@ static FrequencyAggregateFinalizeResult FinalizeEntropyRewrite(
     BindScalar(context, "/", std::move(weighted_ref), std::move(total_ref));
   auto entropy =
     BindScalar(context, "-", std::move(log_total), std::move(normalized));
-  auto coalesce = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_COALESCE, LogicalType::DOUBLE);
-  coalesce->GetChildrenMutable().push_back(std::move(entropy));
-  coalesce->GetChildrenMutable().push_back(
+  result.result = std::make_unique<BoundOperatorExpression>(
+    ExpressionType::OPERATOR_COALESCE, LogicalType::DOUBLE, std::move(entropy),
     std::make_unique<BoundConstantExpression>(Value::DOUBLE(0)));
-  result.result = std::move(coalesce);
   return result;
 }
 
-static std::unique_ptr<AggregateRewritePlan> RewriteEntropy(
+std::unique_ptr<AggregateRewritePlan> RewriteEntropy(
   AggregateRewriteInput& input) {
-  return FrequencyAggregateRewrite::Create(input, true, false,
+  return FrequencyAggregateRewrite::Create(input, false,
                                            FinalizeEntropyRewrite);
 }
 
@@ -717,17 +538,29 @@ double FinalizeEntropy(STATE& state) {
   if (!state.frequency_map) {
     return 0;
   }
-  double count = static_cast<double>(state.count);
+  std::vector<size_t> frequencies;
+  frequencies.reserve(state.frequency_map->size());
+  for (const auto& [_, seen] : *state.frequency_map) {
+    frequencies.push_back(seen.count);
+  }
+  // the sum of doubles depends on their order, that of the map on the process
+  irs::ordering::UnstableSort(std::span{frequencies});
+  const auto count = static_cast<double>(state.count);
   double entropy = 0;
-  for (auto& val : *state.frequency_map) {
-    double val_sec = static_cast<double>(val.second.count);
-    entropy += (val_sec / count) * log2(count / val_sec);
+  double part = 0;
+  size_t last = 0;
+  for (const auto frequency : frequencies) {
+    if (frequency != last) {
+      const auto share = static_cast<double>(frequency) / count;
+      part = share * std::log2(count / static_cast<double>(frequency));
+      last = frequency;
+    }
+    entropy += part;
   }
   return entropy;
 }
 
-template<typename TYPE_OP>
-struct EntropyFunction : TypedModeFunction<TYPE_OP> {
+struct EntropyFunction : BaseModeFunction {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -735,19 +568,10 @@ struct EntropyFunction : TypedModeFunction<TYPE_OP> {
   }
 };
 
-template<typename TYPE_OP>
-struct EntropyFallbackFunction : BaseModeFunction<TYPE_OP> {
-  template<typename T, typename STATE>
-  static void Finalize(STATE& state, T& target,
-                       AggregateFinalizeData& finalize_data) {
-    target = FinalizeEntropy(state);
-  }
-};
-
-template<typename INPUT_TYPE, typename TYPE_OP = ModeStandard<INPUT_TYPE>>
+template<typename INPUT_TYPE>
 AggregateFunction GetTypedEntropyFunction(const LogicalType& type) {
-  using STATE = ModeState<INPUT_TYPE, TYPE_OP>;
-  using OP = EntropyFunction<TYPE_OP>;
+  using STATE = ModeState<INPUT_TYPE>;
+  using OP = EntropyFunction;
   auto func =
     AggregateFunction::UnaryAggregate<STATE, INPUT_TYPE, double, OP,
                                       AggregateDestructorType::LEGACY>(
@@ -758,8 +582,8 @@ AggregateFunction GetTypedEntropyFunction(const LogicalType& type) {
 }
 
 AggregateFunction GetFallbackEntropyFunction(const LogicalType& type) {
-  using STATE = ModeState<string_t, ModeString>;
-  using OP = EntropyFallbackFunction<ModeString>;
+  using STATE = ModeState<string_t>;
+  using OP = EntropyFunction;
   AggregateFunction func(
     {type}, LogicalType::DOUBLE, AggregateFunction::StateSize<STATE>,
     AggregateFunction::StateInitialize<STATE, OP,
@@ -774,28 +598,12 @@ AggregateFunction GetFallbackEntropyFunction(const LogicalType& type) {
 }
 
 AggregateFunction GetEntropyFunction(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::UINT16:
-      return GetTypedEntropyFunction<uint16_t>(type);
-    case PhysicalType::UINT32:
-      return GetTypedEntropyFunction<uint32_t>(type);
-    case PhysicalType::UINT64:
-      return GetTypedEntropyFunction<uint64_t>(type);
-    case PhysicalType::INT16:
-      return GetTypedEntropyFunction<int16_t>(type);
-    case PhysicalType::INT32:
-      return GetTypedEntropyFunction<int32_t>(type);
-    case PhysicalType::INT64:
-      return GetTypedEntropyFunction<int64_t>(type);
-    case PhysicalType::FLOAT:
-      return GetTypedEntropyFunction<float>(type);
-    case PhysicalType::DOUBLE:
-      return GetTypedEntropyFunction<double>(type);
-    case PhysicalType::VARCHAR:
-      return GetTypedEntropyFunction<string_t, ModeString>(type);
-    default:
-      return GetFallbackEntropyFunction(type);
-  }
+  return irs::ResolveOr<
+    PhysicalTypeAxis<uint16_t, uint32_t, uint64_t, int16_t, int32_t, int64_t,
+                     float, double, string_t>>(
+    type.InternalType(),
+    [&]<typename T> { return GetTypedEntropyFunction<T>(type); },
+    [&] { return GetFallbackEntropyFunction(type); });
 }
 
 std::unique_ptr<FunctionData> BindEntropyAggregate(
@@ -818,6 +626,7 @@ AggregateFunctionSet EntropyFun::GetFunctions() {
     {}, LogicalType::DOUBLE, nullptr, nullptr, nullptr, nullptr, nullptr,
     FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, BindEntropyAggregate);
   fun.GetSignature().AddParameter("x", LogicalTypeId::ANY);
+  fun.SetCollationHandling(FunctionCollationHandling::COMPARE_ARGUMENTS);
   entropy.AddFunction(fun);
   return entropy;
 }

@@ -20,16 +20,7 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/datetime/tz_data.hpp"
 
-namespace duckdb {
-namespace datetime {
-
-//! How a local time that either does not exist or occurs twice is resolved.
-//! FORMER picks the offset that was in effect before the transition, LATTER the
-//! one after it.
-enum class LocalOption : uint8_t {
-  FORMER,
-  LATTER,
-};
+namespace duckdb::datetime {
 
 struct TimeZoneTransition {
   int64_t time;
@@ -65,9 +56,10 @@ class TimeZone {
   //! The offsets that apply at an instant
   virtual void GetOffset(int64_t millis, int32_t& raw_offset,
                          int32_t& dst_offset) const = 0;
-  //! The offsets that apply at a local (wall clock) time
-  virtual void GetOffsetFromLocal(int64_t millis, LocalOption non_existing,
-                                  LocalOption duplicated, int32_t& raw_offset,
+  //! The offsets that apply at a local (wall clock) time. A local time that
+  //! occurs twice is the latter of the two, and a local time that does not
+  //! exist is interpreted with the offsets from before the transition
+  virtual void GetOffsetFromLocal(int64_t millis, int32_t& raw_offset,
                                   int32_t& dst_offset) const = 0;
   virtual bool GetNextTransition(int64_t millis, bool inclusive,
                                  TimeZoneTransition& transition) const = 0;
@@ -88,17 +80,24 @@ class TimeZone {
 //! data for.
 class SimpleTimeZone : public TimeZone {
  public:
-  SimpleTimeZone(std::string id, int32_t raw_offset);
+  SimpleTimeZone(std::string id_p, int32_t raw_offset_p)
+    : TimeZone(std::move(id_p)),
+      raw_offset(raw_offset_p),
+      use_daylight(false),
+      dst_savings(0),
+      start(),
+      end() {}
   SimpleTimeZone(std::string id, int32_t raw_offset, const TZRule& rule);
 
   void GetOffset(int64_t millis, int32_t& raw_offset,
                  int32_t& dst_offset) const override;
-  void GetOffsetFromLocal(int64_t millis, LocalOption non_existing,
-                          LocalOption duplicated, int32_t& raw_offset,
+  void GetOffsetFromLocal(int64_t millis, int32_t& raw_offset,
                           int32_t& dst_offset) const override;
   bool GetNextTransition(int64_t millis, bool inclusive,
                          TimeZoneTransition& transition) const override;
-  std::unique_ptr<TimeZone> Copy() const override;
+  std::unique_ptr<TimeZone> Copy() const override {
+    return std::unique_ptr<TimeZone>(new SimpleTimeZone(*this));
+  }
 
  private:
   //! How the time of a rule is expressed
@@ -158,28 +157,27 @@ class OlsonTimeZone : public TimeZone {
 
   void GetOffset(int64_t millis, int32_t& raw_offset,
                  int32_t& dst_offset) const override;
-  void GetOffsetFromLocal(int64_t millis, LocalOption non_existing,
-                          LocalOption duplicated, int32_t& raw_offset,
+  void GetOffsetFromLocal(int64_t millis, int32_t& raw_offset,
                           int32_t& dst_offset) const override;
   bool GetNextTransition(int64_t millis, bool inclusive,
                          TimeZoneTransition& transition) const override;
-  std::unique_ptr<TimeZone> Copy() const override;
+  std::unique_ptr<TimeZone> Copy() const override {
+    return std::make_unique<OlsonTimeZone>(id, data);
+  }
 
  private:
   //! The offsets around a transition. Index -1 refers to the offsets before the
   //! first transition.
   const TZTypeOffset& OffsetsAt(int32_t transition_index) const;
   //! The offsets at an instant (local == false) or a local time (local == true)
-  void GetHistoricalOffset(int64_t millis, bool local, LocalOption non_existing,
-                           LocalOption duplicated, int32_t& raw_offset,
+  void GetHistoricalOffset(int64_t millis, bool local, int32_t& raw_offset,
                            int32_t& dst_offset) const;
 
   const TZZoneData& data;
   //! The rule that applies after the transition data runs out, if any
   std::unique_ptr<SimpleTimeZone> final_zone;
   //! The first instant that final_zone applies to
-  int64_t final_start_millis;
+  int64_t final_start_millis{0};
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

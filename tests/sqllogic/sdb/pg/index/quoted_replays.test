@@ -1,0 +1,48 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY replay_trigrams AS
+    generate_wildcard_ngrams(keyword(), 3) WITH (frequency, position);
+
+statement ok
+CREATE TABLE replays(id INT PRIMARY KEY, title TEXT);
+
+statement count 7
+INSERT INTO replays VALUES
+    (1, 'dota\replay "Pudge" wins'),
+    (2, 'old\dota\replay "Pudge" misses'),
+    (3, 'dota/replay "Pudge" wins'),
+    (4, 'dota\replay Pudge wins'),
+    (5, 'old\dota\replay "Chinchopa" misses'),
+    (6, 'dota\replay "Pudge"' || chr(10) || 'wins'),
+    (7, 'old/dota\replay "Pudge" misses');
+
+statement ok
+CREATE INDEX replay_search ON replays USING inverted (id, title replay_trigrams);
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM replay_search WHERE title @@ ts_regexp('(.*\\)?dota\\.*"Pudge".*');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=<slt:ignore>) Index: replay_search; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: title(string); Pattern: "(.*\\\\\\\\)?dota\\\\\\\\.*\\"Pudge\\".*"; Syntax: perl; Has Pos: true; Query: "And(\\"dota\\\\\\\\\\", \\"\\\\\\"Pudge\\\\\\"\\")"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: title(string); Pattern: "(.*\\\\\\\\)?dota\\\\\\\\.*\\"Pudge\\".*"; Syntax: perl; Has Pos: true; Query: "And(\\"dota\\\\\\\\\\", \\"\\\\\\"Pudge\\\\\\"\\")"; Verify: table filter}
+
+query
+SELECT id FROM replay_search
+WHERE title @@ ts_regexp('(.*\\)?dota\\.*"Pudge".*') ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM replay_search
+WHERE title @@ ts_regexp('(?s)(.*\\)?dota\\.*"(Pudge|Chinchopa)".*') ORDER BY id;
+----
+id
+1
+2
+5
+6

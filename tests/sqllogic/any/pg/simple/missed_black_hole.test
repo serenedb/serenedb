@@ -1,0 +1,63 @@
+control substitution on
+
+statement ok
+CREATE TABLE fights (wave INT, hero TEXT);
+
+statement count 4
+INSERT INTO fights VALUES (1, 'Enigma'), (1, 'Rubick'), (2, 'Pudge'), (3, 'Chinchopa');
+
+statement ok
+CREATE TABLE victims (wave INT, bounty INT);
+
+statement count 4
+INSERT INTO victims VALUES (1, 21), (1, 42), (2, NULL), (4, 322);
+
+foreach disabled cte_inlining cte_inlining,domain_elimination
+
+onlyif serenedb
+statement ok
+SET disabled_optimizers = '${disabled}';
+
+query
+SELECT f.hero, s.bounty, s.credit
+FROM fights f LEFT JOIN LATERAL (
+    WITH prize AS MATERIALIZED (SELECT max(bounty) AS gold FROM victims WHERE wave = f.wave)
+    SELECT v.bounty, v.credit
+    FROM prize, LATERAL (VALUES (gold, 'kill'), (gold / 2, 'assist')) v(bounty, credit)
+) s ON true ORDER BY f.hero, s.credit;
+----
+hero	bounty	credit
+Chinchopa	NULL	assist
+Chinchopa	NULL	kill
+Enigma	21	assist
+Enigma	42	kill
+Pudge	NULL	assist
+Pudge	NULL	kill
+Rubick	21	assist
+Rubick	42	kill
+
+query
+SELECT f.hero, (
+    WITH prize AS MATERIALIZED (SELECT max(bounty) AS gold FROM victims WHERE wave = f.wave),
+         claimed AS MATERIALIZED (
+             SELECT gold IN (SELECT bounty FROM victims WHERE bounty > 21) AS paid FROM prize
+         )
+    SELECT bool_or(paid) FROM claimed
+) AS paid,
+    EXISTS (
+        WITH targets AS MATERIALIZED (SELECT array_agg(bounty) AS loot FROM victims WHERE wave = f.wave)
+        SELECT unnest(loot) FROM targets
+    ) AS landed
+FROM fights f ORDER BY f.hero;
+----
+hero	paid	landed
+Chinchopa	NULL	f
+Enigma	t	t
+Pudge	NULL	t
+Rubick	t	t
+
+endloop
+
+onlyif serenedb
+statement ok
+RESET disabled_optimizers;

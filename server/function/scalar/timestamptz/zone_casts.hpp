@@ -21,20 +21,44 @@
 #pragma once
 
 #include <limits>
+#include <type_traits>
 
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/types/operator/temporal_cast.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 
 namespace duckdb {
 
 struct ICUZoneCasts {
+  //! A nanosecond moves by as much as the microsecond that it is in
+  template<bool TIMEZONED, typename TRY_MICROS>
+  static bool TryNanos(
+    timestamp_base_t<Interval::NANOS_PER_SEC, TIMEZONED> input,
+    timestamp_base_t<Interval::NANOS_PER_SEC, !TIMEZONED>& result,
+    TRY_MICROS&& try_micros) {
+    if (!input.IsFinite()) {
+      result.value = input.value;
+      return true;
+    }
+    const auto micros = DateTrunc::ToMicros(input);
+    timestamp_base_t<Interval::MICROS_PER_SEC, !TIMEZONED> moved;
+    return try_micros(micros, moved) &&
+           TryAddOperator::Operation(
+             input.value,
+             (moved.value - micros.value) * Interval::NANOS_PER_MICRO,
+             result.value) &&
+           result.IsFinite();
+  }
+
   static inline bool Try(const ZoneLUT& lut, timestamp_t naive,
                          timestamp_tz_t& result) {
     if (!naive.IsFinite()) {
@@ -44,23 +68,14 @@ struct ICUZoneCasts {
     return lut.TryResolve(naive.value, result.value);
   }
 
-  static inline bool Try(const ZoneLUT& lut, timestamp_ns_t naive,
-                         timestamp_tz_ns_t& result) {
-    if (!naive.IsFinite()) {
-      result = timestamp_tz_ns_t(naive);
-      return true;
-    }
-    const auto nanos = naive.value % Interval::NANOS_PER_MICRO;
-    timestamp_tz_t cast;
-    if (!Try(lut, timestamp_t(naive.value / Interval::NANOS_PER_MICRO), cast)) {
-      return false;
-    }
-    timestamp_ns_t ns;
-    if (!Timestamp::TryFromTimestampNanos(timestamp_t(cast), nanos, ns)) {
-      return false;
-    }
-    result = timestamp_tz_ns_t(ns);
-    return true;
+  template<bool TIMEZONED>
+  static bool Try(
+    const ZoneLUT& lut,
+    timestamp_base_t<Interval::NANOS_PER_SEC, TIMEZONED> input,
+    timestamp_base_t<Interval::NANOS_PER_SEC, !TIMEZONED>& result) {
+    return TryNanos(input, result, [&](auto micros, auto& moved) {
+      return Try(lut, micros, moved);
+    });
   }
 
   static inline bool Try(const ZoneLUT& lut, timestamp_tz_t instant,
@@ -75,22 +90,6 @@ struct ICUZoneCasts {
     }
     result = timestamp_t(instant.value + offset);
     return true;
-  }
-
-  static inline bool Try(const ZoneLUT& lut, timestamp_tz_ns_t instant,
-                         timestamp_ns_t& result) {
-    if (!instant.IsFinite()) {
-      result = timestamp_ns_t(instant);
-      return true;
-    }
-    const auto nanos = instant.value % Interval::NANOS_PER_MICRO;
-    timestamp_t cast;
-    if (!Try(lut, timestamp_tz_t(instant.value / Interval::NANOS_PER_MICRO),
-             cast)) {
-      return false;
-    }
-    return Timestamp::TryFromTimestampNanos(
-      cast, UnsafeNumericCast<int32_t>(nanos), result);
   }
 
   static inline bool Try(const ZoneLUT& lut, timestamp_tz_t instant,
@@ -122,27 +121,66 @@ struct ICUZoneCasts {
     return true;
   }
 
-  template<typename SRC, typename DST>
-  static inline bool Try(const ZoneLUT& lut, SRC input, DST& result) {
-    return false;
+  static bool Try(const ZoneLUT& lut, timestamp_tz_ns_t instant,
+                  date_t& result) {
+    return instant.IsFinite() && Try(lut, DateTrunc::ToMicros(instant), result);
   }
 
-  template<typename DST>
-  static constexpr bool IS_TIME =
-    std::is_same<DST, dtime_t>::value || std::is_same<DST, dtime_ns_t>::value;
+  static inline bool Try(const ZoneLUT& lut, timestamp_tz_ns_t instant,
+                         dtime_tz_t& result) {
+    return instant.IsFinite() &&
+           Try(lut,
+               CoarsenTimestamp::Round<timestamp_tz_ns_t, timestamp_tz_t>(
+                 instant),
+               result);
+  }
+
+  //! Where the types differ in more than the zone, the timestamp of the same
+  //! precision on the other side of the zone comes in between
+  template<typename SRC, typename DST>
+  static inline bool TryTable(const ZoneLUT& lut, SRC input, DST& result) {
+    if constexpr (requires { Try(lut, input, result); }) {
+      return Try(lut, input, result);
+    } else if constexpr (std::is_same_v<DST, dtime_tz_t>) {
+      timestamp_tz_t instant;
+      return TryTable(lut, input, instant) && Try(lut, instant, result);
+    } else if constexpr (TemporalCast::IS_TIMESTAMP_WITH_ZONE<SRC>) {
+      timestamp_base_t<SRC::PRECISION, false> local;
+      return Try(lut, input, local) && TryCast::Operation(local, result);
+    } else {
+      timestamp_base_t<DST::PRECISION, false> local;
+      return TryCast::Operation(input, local) && Try(lut, local, result);
+    }
+  }
+
+  //! Converts with the table of the zone, and with 'outside' where that has no
+  //! answer. It is called instead of inlined to keep the loop small
+  template<typename SRC, typename DST, typename OUTSIDE>
+  static void Execute(const ZoneLUT& lut, const Vector& source, Vector& result,
+                      idx_t count, OUTSIDE&& outside) {
+    UnaryExecutor::Execute<SRC, DST>(
+      source, result, count,
+      [&](SRC input) -> std::invoke_result_t<OUTSIDE&, SRC> {
+        DST converted;
+        if (TryTable(lut, input, converted)) [[likely]] {
+          return converted;
+        }
+        [[clang::noinline]] return outside(input);
+      });
+  }
 
   template<typename SRC, typename DST>
   static inline DST Shift(int64_t value, int64_t shift) {
     using NAIVE = timestamp_base_t<SRC::PRECISION, false>;
     const NAIVE naive(value + shift);
-    if constexpr (std::is_same<DST, dtime_ns_t>::value &&
-                  std::is_same<NAIVE, timestamp_ns_t>::value) {
+    if constexpr (std::is_same_v<DST, dtime_ns_t> &&
+                  std::is_same_v<NAIVE, timestamp_ns_t>) {
       return DST(DateTrunc::FloorMod(naive.value, Interval::NANOS_PER_DAY));
-    } else if constexpr (IS_TIME<DST>) {
+    } else if constexpr (TemporalCast::IS_TIME_WITHOUT_ZONE<DST>) {
       const auto micros = DateTrunc::FloorMod(
         Shift<SRC, timestamp_t>(value, shift).value, Interval::MICROS_PER_DAY);
       return DST(micros * (DST::PRECISION / dtime_t::PRECISION));
-    } else if constexpr (std::is_same<NAIVE, DST>::value) {
+    } else if constexpr (std::is_same_v<NAIVE, DST>) {
       return naive;
     } else if constexpr (DST::PRECISION > NAIVE::PRECISION) {
       return DST(naive.value * (DST::PRECISION / NAIVE::PRECISION));
@@ -152,7 +190,7 @@ struct ICUZoneCasts {
   }
 
   template<typename SRC>
-  static inline int64_t FixedShift(const ZoneLUT& lut) {
+  static int64_t FixedShift(const ZoneLUT& lut) {
     return lut.FixedOffset() * (SRC::PRECISION / Interval::MICROS_PER_SEC);
   }
 
@@ -163,7 +201,8 @@ struct ICUZoneCasts {
     }
     constexpr int64_t limit = [] {
       constexpr auto last = std::numeric_limits<int64_t>::max() - 1;
-      if constexpr (IS_TIME<DST> || DST::PRECISION == SRC::PRECISION) {
+      if constexpr (TemporalCast::IS_TIME_WITHOUT_ZONE<DST> ||
+                    DST::PRECISION == SRC::PRECISION) {
         return last;
       } else if constexpr (DST::PRECISION > SRC::PRECISION) {
         return last / (DST::PRECISION / SRC::PRECISION);
@@ -182,7 +221,7 @@ struct ICUZoneCasts {
   static std::unique_ptr<BaseStatistics> FixedShiftStatistics(
     const ZoneLUT& lut, const BaseStatistics& stats,
     const LogicalType& target) {
-    if constexpr (IS_TIME<DST>) {
+    if constexpr (TemporalCast::IS_TIME_WITHOUT_ZONE<DST>) {
       return nullptr;
     } else {
       const auto shift = FixedShift<SRC>(lut);
@@ -205,19 +244,6 @@ struct ICUZoneCasts {
     UnaryExecutor::Execute<SRC, DST>(source, result, count, [shift](SRC input) {
       return Shift<SRC, DST>(input.value, shift);
     });
-  }
-
-  template<typename SRC, typename DST, typename FALLBACK>
-  static bool TryCast(const ZoneLUT* lut, Vector& source, Vector& result,
-                      idx_t count, FALLBACK&& outside) {
-    if (!lut) {
-      return false;
-    }
-    UnaryExecutor::Execute<SRC, DST>(source, result, count, [&](SRC input) {
-      DST converted;
-      return Try(*lut, input, converted) ? converted : outside(input);
-    });
-    return true;
   }
 };
 

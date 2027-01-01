@@ -202,10 +202,10 @@ QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     TOP_N (est=10, rows=10) Top: 10; Order By: count DESC
-      PROJECTION (est=316060, rows=11) Projections: CAST(#0 AS BIGINT), count_star(), sum(duration)
-        HASH_GROUP_BY (est=316060, rows=11) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: counted first
-          PROJECTION (est=500000, rows=2750) Projections: CAST(visitor AS INTEGER), duration
-            TABLE_SCAN (est=500000, rows=2750) Table: clicks; Projections: visitor, duration
+      PROJECTION (est=316060, rows=10) Projections: CAST(#0 AS BIGINT), count_star(), sum(duration)
+        HASH_GROUP_BY (est=316060, rows=10) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: counted first
+          PROJECTION (est=500000, rows=2925) Projections: CAST(visitor AS INTEGER), duration
+            TABLE_SCAN (est=500000, rows=2925) Table: clicks; Projections: visitor, duration
               Index Filter Prepare: Segments: 1 of 1
 
 query

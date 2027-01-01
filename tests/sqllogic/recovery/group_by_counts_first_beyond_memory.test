@@ -85,6 +85,9 @@ statement ok
 SET memory_limit = '100MB';
 
 statement ok
+RESET tracked_metrics;
+
+statement ok
 SET sdb_faults = 'group_keys_counted_first';
 
 foreach threads 1 4 16

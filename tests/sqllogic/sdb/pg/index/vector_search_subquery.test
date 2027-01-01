@@ -105,6 +105,17 @@ n
 3
 
 query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT embedding AS e FROM (SELECT embedding, id FROM vss) a WHERE id < 10) b WHERE e <-> [5, 0]::FLOAT[2] < 1.5;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=200) Projections: 42
+    IRESEARCH_SCAN (est=200) Table: vss; Output: row-count only
+      Index Filter:
+        Vector Range {Field: embedding; Metric: l2; Radius: < 1.5}
+          Granular Range {Field: id(numeric); Range: <10}
+
+query
 SELECT count(*) AS n FROM (SELECT embedding AS e FROM (SELECT embedding, id FROM vss) a WHERE id < 10) b WHERE e <-> [5, 0]::FLOAT[2] < 1.5;
 ----
 n

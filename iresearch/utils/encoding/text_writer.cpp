@@ -428,9 +428,9 @@ void TextWriter::PutEndsBack() {
       }
       auto& name = names[next->size];
       if (name == 0) {
-        name = known + _named.Add(ends, next->size);
+        name = known + 1 + _named.Add(ends, next->size);
       }
-      *out++ = static_cast<uint16_t>(name);
+      *out++ = static_cast<uint16_t>(name - 1);
       ++part.pieces;
       at = next->at + next->size;
     }

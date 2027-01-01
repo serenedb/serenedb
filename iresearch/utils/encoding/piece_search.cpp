@@ -24,16 +24,12 @@
 #include <bit>
 #include <cstring>
 
-#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/encoding/part_bytes.hpp"
 
 namespace irs::encoding {
 namespace {
-
-inline constexpr size_t kTogether = 32;
-inline constexpr uint32_t kStates = 0xFF;
-inline constexpr unsigned kRestShift = 8;
 
 constexpr uint64_t LowBytes(size_t bytes) noexcept {
   return bytes == 0 ? 0 : ~uint64_t{0} >> (64 - 8 * bytes);
@@ -41,7 +37,7 @@ constexpr uint64_t LowBytes(size_t bytes) noexcept {
 
 }  // namespace
 
-IRS_FORCE_INLINE PieceSearch::Mark PieceSearch::MarkOf(
+IRS_FORCE_INLINE PieceSearch::Mark PieceSearch::Judge(
   const byte_type* piece, size_t size) const noexcept {
   const auto head = ReadAs<uint64_t>(piece);
   const uint64_t tail = size >= sizeof(tail)
@@ -67,9 +63,12 @@ IRS_FORCE_INLINE PieceSearch::Mark PieceSearch::MarkOf(
         ((ReadAs<uint64_t>(piece + at) ^ _needle) & LowBytes(_size)) == 0;
     }
   }
-  return static_cast<Mark>(((rests & known & ~1U) | (contains ? 1U : 0U))
-                             << kRestShift |
-                           (ends & known));
+  const uint32_t finishing = size >= _size ? ~0U : ~0U << (_size - size);
+  return {.ends = static_cast<uint8_t>(ends & known & ~1U),
+          .rests = static_cast<uint8_t>(rests & known & ~1U),
+          .finishes = static_cast<uint8_t>((rests & known & ~1U & finishing) |
+                                           (contains ? kWithin : 0U)),
+          .size = static_cast<uint8_t>(size)};
 }
 
 PieceSearch::PieceSearch(std::string_view needle, const PoolView& pool)
@@ -86,84 +85,37 @@ PieceSearch::PieceSearch(std::string_view needle, const PoolView& pool)
       _rest_masks[size][state] = LowBytes(std::min(size, _size - state));
     }
   }
+  std::array<size_t, kMost> ending{};
+  std::array<size_t, kMost> going_on{};
   for (const auto& group : pool.Groups()) {
-    const auto* const pieces = pool.Bytes() + group.start;
+    const auto* const bytes = pool.Bytes() + group.start;
     for (size_t at = 0; at != group.end - group.first; ++at) {
-      _of_pieces.push_back(MarkOf(pieces + at * group.size, group.size));
+      const auto mark = Judge(bytes + at * group.size, group.size);
+      _of_pieces.push_back(mark);
+      ForEachSetBit(mark.ends, [&](uint32_t state) { ++ending[state]; });
+      ForEachSetBit(mark.rests, [&](uint32_t state) { ++going_on[state]; });
     }
+  }
+  for (size_t state = 1; state != _size; ++state) {
+    auto& wanted = ending[state] < going_on[state] ? _wanted_marks.ends
+                                                   : _wanted_marks.rests;
+    wanted |= static_cast<uint8_t>(1U << state);
   }
 }
 
 void PieceSearch::Use(const PieceTable& table) {
-  _rows = table.Rows();
-  _stride = table.Wide() ? kPieceReach : 16;
   const auto ids = table.Ids();
   _marks.resize(ids.size());
+  _wanted.clear();
   for (size_t code = 0; code != ids.size(); ++code) {
     _marks[code] = _of_pieces[ids[code]];
-  }
-}
-
-bool PieceSearch::Follow(const Codes& codes, size_t at, uint32_t states,
-                         uint32_t& open) const noexcept {
-  for (; at != codes.count && states != 0; ++at) {
-    const size_t code = codes.data[at];
-    const size_t size = _rows[code * _stride + _stride - 1];
-    states &= uint32_t{_marks[code]} >> kRestShift;
-    const uint32_t whole =
-      size >= _size ? kStates : kStates << (_size - size) & kStates;
-    if ((states & (whole | 1)) != 0) {
-      return true;
-    }
-    states = states << size & kStates;
-    open |= at < codes.shared ? states : 0;
-  }
-  return false;
-}
-
-PieceSearch::Found PieceSearch::Next(const Codes& codes, size_t& at,
-                                     uint32_t& open) const noexcept {
-  const auto* const marks = _marks.data();
-  const auto* const data = codes.data;
-  for (size_t from = at; from < codes.count;) {
-    const size_t end =
-      std::min(from / kTogether * kTogether + kTogether, codes.count);
-    if (from < codes.shared) {
-      for (size_t i = from; i != end; ++i) {
-        open |= marks[data[i]] & kStates;
-      }
-    }
-    uint32_t before = from == 0 ? 0U : uint32_t{marks[data[from - 1]]};
-    uint32_t found = 0;
-    for (size_t i = from; i != end; ++i) {
-      const uint32_t mark = marks[data[i]];
-      found |= (before | open) & mark >> kRestShift;
-      before = mark;
-    }
-    if (found == 0) {
-      from = end;
-      continue;
-    }
-    before = from == 0 ? 0U : uint32_t{marks[data[from - 1]]};
-    for (; from != end; ++from) {
-      const uint32_t mark = marks[data[from]];
-      const uint32_t rests = mark >> kRestShift;
-      const uint32_t ends = before & kStates;
-      before = mark;
-      if (((ends | open) & rests) == 0) {
-        continue;
-      }
-      if (Follow(codes, from, ends | 1, open)) {
-        at = from + 1;
-        return Found::Inside;
-      }
-      if (Follow(codes, from, open & ~ends, open)) {
-        at = from + 1;
-        return Found::AtStart;
-      }
+    if (Wanted(_marks[code])) {
+      _wanted.push_back(static_cast<uint16_t>(code));
     }
   }
-  return Found::Nowhere;
+  if (!Nowhere() && !Everywhere()) {
+    _set.Set(_wanted);
+  }
 }
 
 }  // namespace irs::encoding

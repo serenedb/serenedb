@@ -24,14 +24,14 @@
 #include <array>
 #include <cstring>
 
-#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 
 namespace irs::encoding {
 
 template<size_t kStride>
-void PieceTable::Fill(const PoolView& pool,
-                      std::span<const uint8_t> classes) noexcept {
-  std::array<size_t, kMostBins + 1> next{};
+void PieceTable::Fill(const PoolView& pool, std::span<const uint8_t> classes) {
+  std::array<size_t, 256> next;
+  next.fill(_size);
   for (size_t bin = 0; bin != _codes.Bins(); ++bin) {
     next[bin + 1] = _codes.FirstCode(bin);
   }
@@ -53,6 +53,7 @@ void PieceTable::Fill(const PoolView& pool,
         continue;
       }
       const size_t code = next[kind]++;
+      CheckPart(code < _size);
       _ids[code] = static_cast<uint32_t>(id);
       auto* const row = rows + code * kStride;
       __builtin_memcpy_inline(row, bytes + (id - group.first) * size, kStride);

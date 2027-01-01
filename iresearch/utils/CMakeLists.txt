@@ -31,12 +31,15 @@ target_sources(
         encoding/bin_table.cpp
         encoding/block_bounds.cpp
         encoding/code_book.cpp
+        encoding/code_set.cpp
         encoding/lane_bits.cpp
         encoding/number_estimate.cpp
         encoding/number_writer.cpp
         encoding/numbers.cpp
         encoding/packed_block.cpp
         encoding/packed_line.cpp
+        encoding/page_layout.cpp
+        encoding/page_search.cpp
         encoding/part_bytes.cpp
         encoding/piece_finder.cpp
         encoding/piece_learner.cpp

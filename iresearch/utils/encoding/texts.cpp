@@ -179,9 +179,14 @@ bool Texts::Searches(PieceSearch& search) {
   return true;
 }
 
-bool Texts::MayContain(size_t page, const PieceSearch& search) {
-  return _pages.MayContain(_data + _starts[page], {Sizes(page), TextsIn(page)},
-                           Table(), search);
+bool Texts::Find(size_t page, const PieceSearch& search,
+                 PageSearch::Mask& found) {
+  found = {};
+  const auto look =
+    _page_search.LookAt(_data + _starts[page], TextsIn(page), Table(), search);
+  return look == PageSearch::Look::Nowhere ||
+         (look == PageSearch::Look::Somewhere &&
+          _page_search.Judge({Sizes(page), TextsIn(page)}, found));
 }
 
 const PieceTable& Texts::Table() {

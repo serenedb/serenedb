@@ -587,9 +587,15 @@ void ForEachContaining(TextPart& part, const duckdb::TextNeedle& needle,
   auto& texts = part.Texts();
   ScratchVector<char> bytes;
   std::array<uint32_t, kPageTexts + 1> ends;
+  encoding::PageSearch::Mask found;
   const auto* const search = part.SearchFor(needle.text);
   for (size_t page = 0; page != texts.Pages(); ++page) {
-    if (search && !texts.MayContain(page, *search)) {
+    if (search && texts.Find(page, *search, found)) {
+      for (size_t word = 0; word != found.size(); ++word) {
+        ForEachSetBit(found[word], [&](uint32_t bit) {
+          visit(page * kPageTexts + 64 * word + bit);
+        });
+      }
       continue;
     }
     const size_t size = texts.BytesIn(page);

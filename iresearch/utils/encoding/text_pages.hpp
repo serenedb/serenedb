@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -28,14 +27,11 @@
 
 #include "iresearch/utils/encoding/beginnings.hpp"
 #include "iresearch/utils/encoding/code_book.hpp"
-#include "iresearch/utils/encoding/packed_line.hpp"
-#include "iresearch/utils/encoding/piece_search.hpp"
+#include "iresearch/utils/encoding/page_layout.hpp"
 #include "iresearch/utils/encoding/piece_table.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::encoding {
-
-inline constexpr size_t kPageTexts = 128;
 
 struct PagePart {
   uint32_t bytes;
@@ -60,22 +56,10 @@ class PageReader {
                            std::span<const uint32_t> sizes, size_t at,
                            const PieceTable& table);
 
-  bool MayContain(const byte_type* page, std::span<const uint32_t> sizes,
-                  const PieceTable& table, const PieceSearch& search);
-
  private:
-  void Open(const byte_type* page, std::span<const uint32_t> sizes) noexcept;
+  void ReadPieces(const PageCodes& codes, const PieceTable& table, char* out);
 
-  void ReadPieces(const PieceTable& table, char* out);
-
-  std::array<uint32_t, 2 * kPageTexts + 1> _ends;
-  std::array<uint8_t, 2 * kPageTexts + 64> _ids;
-  std::array<uint8_t, kPageTexts + 64> _run_ends;
-  std::array<uint32_t, kPageTexts + 1> _node_sizes;
-  size_t _nodes = 0;
-  size_t _runs = 0;
-  size_t _pieces = 0;
-  const byte_type* _data = nullptr;
+  PageParts _parts;
   ScratchVector<uint16_t> _codes;
   ScratchVector<char> _flat;
   ScratchVector<char> _beginnings;

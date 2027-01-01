@@ -54,23 +54,26 @@ uint32_t Shared(std::string_view a, std::string_view b) {
   return static_cast<uint32_t>(shared);
 }
 
-void FindsEveryPage(Texts& texts, const PoolView& pool, const Group& group,
-                    std::string_view needle) {
+size_t FindsNeedle(Texts& texts, const PoolView& pool, const Group& group,
+                   std::string_view needle) {
   PieceSearch search{needle, pool};
   const bool searches = texts.Searches(search);
-  ASSERT_EQ(texts.Form() == TextForm::Pieces, searches);
+  EXPECT_EQ(texts.Form() == TextForm::Pieces, searches);
+  size_t read = searches ? 0 : texts.Pages();
   for (size_t page = 0; searches && page != texts.Pages(); ++page) {
-    const auto first =
-      group.begin() + static_cast<ptrdiff_t>(page * kPageTexts);
-    const auto end = first + static_cast<ptrdiff_t>(texts.TextsIn(page));
-    const auto found = std::find_if(first, end, [&](const std::string& text) {
-      return text.contains(needle);
-    });
-    if (found != end) {
-      ASSERT_TRUE(texts.MayContain(page, search))
-        << "page " << page << ", \"" << needle << "\" in " << *found;
+    PageSearch::Mask found;
+    if (!texts.Find(page, search, found)) {
+      ++read;
+      continue;
+    }
+    for (size_t i = 0; i != kPageTexts; ++i) {
+      const size_t text = page * kPageTexts + i;
+      EXPECT_EQ(text < group.size() && group[text].contains(needle),
+                (found[i / 64] >> i % 64 & 1) != 0)
+        << "page " << page << ", \"" << needle << "\" in text " << i;
     }
   }
+  return read;
 }
 
 void Check(std::vector<Group> groups, bool sorted, bool compact,
@@ -175,9 +178,9 @@ void Check(std::vector<Group> groups, bool sorted, bool compact,
       if (size == 0) {
         continue;
       }
-      ASSERT_NO_FATAL_FAILURE(
-        FindsEveryPage(texts, view, group,
-                       text.substr(gen() % (text.size() - size + 1), size)));
+      FindsNeedle(texts, view, group,
+                  text.substr(gen() % (text.size() - size + 1), size));
+      ASSERT_FALSE(testing::Test::HasFailure());
     }
   }
 }
@@ -333,14 +336,8 @@ TEST(TextsTest, PagesWithoutANeedleAreLeftOut) {
   read.OpenTexts(in, view);
   ASSERT_EQ(TextForm::Pieces, read.Form());
   for (const std::string_view needle : {"zebra", "color=zebra-grey&row"}) {
-    PieceSearch search{needle, view};
-    ASSERT_TRUE(read.Searches(search));
-    size_t pages = 0;
-    for (size_t page = 0; page != read.Pages(); ++page) {
-      pages += read.MayContain(page, search) ? 1 : 0;
-    }
-    EXPECT_LE(1, pages) << needle;
-    EXPECT_GE(read.Pages() / 20, pages) << needle;
+    EXPECT_GE(read.Pages() / 20, FindsNeedle(read, view, texts, needle))
+      << needle;
   }
 }
 

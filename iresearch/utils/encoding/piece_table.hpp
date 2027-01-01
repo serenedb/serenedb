@@ -60,7 +60,7 @@ class PieceTable {
 
  private:
   template<size_t kStride>
-  void Fill(const PoolView& pool, std::span<const uint8_t> classes) noexcept;
+  void Fill(const PoolView& pool, std::span<const uint8_t> classes);
 
   Buffer _rows;
   std::vector<uint32_t> _ids;

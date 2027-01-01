@@ -28,7 +28,7 @@ VACUUM (FLUSH_TABLE) test;
 query
 select s.min, s.max, s.min_string_length, s.max_string_length, s.total_string_length from (select stats(s) s from test limit 1)
 ----
-"hello world"	"this is a lo"	11	21	32
+"hello world"	"this is a long string"	11	21	32
 
 statement ok
 insert into test values ('how about this one'), ('')

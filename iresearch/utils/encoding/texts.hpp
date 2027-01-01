@@ -30,6 +30,7 @@
 
 #include "iresearch/utils/encoding/numbers.hpp"
 #include "iresearch/utils/encoding/packed_line.hpp"
+#include "iresearch/utils/encoding/page_search.hpp"
 #include "iresearch/utils/encoding/piece_pool.hpp"
 #include "iresearch/utils/encoding/piece_search.hpp"
 #include "iresearch/utils/encoding/piece_table.hpp"
@@ -89,7 +90,7 @@ class Texts {
 
   bool Searches(PieceSearch& search);
 
-  bool MayContain(size_t page, const PieceSearch& search);
+  bool Find(size_t page, const PieceSearch& search, PageSearch::Mask& found);
 
   uint64_t Bytes() const noexcept { return _size == 0 ? 0 : _bytes[Pages()]; }
 
@@ -116,6 +117,7 @@ class Texts {
   size_t _visible = 0;
   std::shared_ptr<const PieceTable> _table;
   PageReader _pages;
+  PageSearch _page_search;
   FieldTexts _fields;
   std::unique_ptr<Others> _others;
   ScratchVector<char> _one;

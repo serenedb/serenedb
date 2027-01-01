@@ -23,11 +23,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/encoding/code_set.hpp"
 #include "iresearch/utils/encoding/piece_pool.hpp"
 #include "iresearch/utils/encoding/piece_table.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -40,33 +43,46 @@ class PieceSearch {
 
   const std::string& Needle() const noexcept { return _text; }
 
+  bool Exact() const noexcept { return _text.size() == _size; }
+
   void Use(const PieceTable& table);
 
-  struct Codes {
-    const uint16_t* data;
-    size_t shared;
-    size_t count;
+  bool Nowhere() const noexcept { return _wanted.empty(); }
+
+  bool Everywhere() const noexcept {
+    return _wanted.size() > _marks.size() / 16;
+  }
+
+  void Find(const uint16_t* codes, size_t count,
+            uint32_t* found) const noexcept {
+    _set.Find(codes, count, found);
+  }
+
+  struct Mark {
+    uint8_t ends;
+    uint8_t rests;
+    uint8_t finishes;
+    uint8_t size;
   };
 
-  enum class Found : uint8_t {
-    Nowhere,
-    Inside,
-    AtStart,
-  };
+  static constexpr uint32_t kWithin = 1;
 
-  static constexpr uint32_t kAnyStart = 1;
+  Mark MarkOf(uint16_t code) const noexcept { return _marks.data()[code]; }
 
-  Found Next(const Codes& codes, size_t& at, uint32_t& open) const noexcept;
+  uint32_t WantedEnds() const noexcept { return _wanted_marks.ends; }
 
  private:
   static constexpr size_t kMost = 8;
 
   using Lanes = simd::U64x8;
-  using Mark = uint16_t;
 
-  Mark MarkOf(const byte_type* piece, size_t size) const noexcept;
-  bool Follow(const Codes& codes, size_t at, uint32_t states,
-              uint32_t& open) const noexcept;
+  Mark Judge(const byte_type* piece, size_t size) const noexcept;
+
+  bool Wanted(const Mark& mark) const noexcept {
+    return ((mark.ends & _wanted_marks.ends) |
+            (mark.rests & _wanted_marks.rests) |
+            (mark.finishes & _wanted_marks.finishes)) != 0;
+  }
 
   std::string _text;
   size_t _size;
@@ -76,9 +92,10 @@ class PieceSearch {
   Lanes _start_masks{};
   std::array<Lanes, kMost + 1> _rest_masks{};
   std::vector<Mark> _of_pieces;
-  const byte_type* _rows = nullptr;
-  size_t _stride = 0;
+  Mark _wanted_marks{.ends = 0, .rests = 0, .finishes = kWithin, .size = 0};
   ScratchVector<Mark> _marks;
+  std::vector<uint16_t> _wanted;
+  CodeSet _set;
 };
 
 }  // namespace irs::encoding

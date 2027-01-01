@@ -1,0 +1,158 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/encoding/code_book.hpp"
+#include "iresearch/utils/encoding/packed_line.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
+
+namespace irs::encoding {
+
+inline constexpr size_t kPageTexts = 128;
+inline constexpr size_t kPageHeadBytes = 4;
+inline constexpr unsigned kRunEndBits = 7;
+inline constexpr size_t kMostListedRuns = kPageTexts / kRunEndBits;
+inline constexpr size_t kAnchorParts = 32;
+
+constexpr size_t AnchorsOf(size_t parts) noexcept {
+  return (parts + kAnchorParts - 1) / kAnchorParts;
+}
+
+constexpr size_t CodeChunksOf(size_t codes) noexcept {
+  return (codes + kCodeChunk - 1) / kCodeChunk;
+}
+
+constexpr size_t ChunkEndBytes(size_t codes) noexcept {
+  return codes < size_t{1} << 22 ? 3 : 4;
+}
+
+struct PageHead {
+  static PageHead Of(const byte_type* page) noexcept {
+    return {page[0], size_t{page[1]} + 1, page[2], page[3]};
+  }
+
+  unsigned IdBits() const noexcept {
+    return static_cast<unsigned>(std::bit_width(nodes));
+  }
+
+  bool RunsMarked() const noexcept { return runs - 1 > kMostListedRuns; }
+
+  size_t nodes;
+  size_t runs;
+  unsigned node_bits;
+  unsigned anchor_bits;
+};
+
+struct PageLayout {
+  PageLayout(const PageHead& head, size_t texts) noexcept
+    : run_nodes{head.RunsMarked() ? kPageTexts : (head.runs - 1) * kRunEndBits},
+      parents{run_nodes + head.runs * head.IdBits()},
+      node_bytes{parents + head.nodes * head.IdBits()},
+      anchors{node_bytes + head.nodes * head.node_bits},
+      codes{(anchors + AnchorsOf(head.nodes + texts) * head.anchor_bits + 7) /
+            8} {}
+
+  size_t run_nodes;
+  size_t parents;
+  size_t node_bytes;
+  size_t anchors;
+  size_t codes;
+};
+
+class PageCodes {
+ public:
+  PageCodes(const byte_type* page, size_t texts) noexcept
+    : _head{PageHead::Of(page)},
+      _layout{_head, texts},
+      _in{page + kPageHeadBytes},
+      _count{CodesBefore(_head.nodes + texts)},
+      _ends{_in + _layout.codes},
+      _end_bytes{ChunkEndBytes(_count)},
+      _data{_ends +
+            (std::max<size_t>(1, CodeChunksOf(_count)) - 1) * _end_bytes} {}
+
+  const PageHead& Head() const noexcept { return _head; }
+
+  size_t Count() const noexcept { return _count; }
+
+  size_t CodesBefore(size_t parts) const noexcept {
+    return parts == 0 || _head.anchor_bits == 0
+             ? 0
+             : BitsAt(
+                 _in,
+                 _layout.anchors + (AnchorsOf(parts) - 1) * _head.anchor_bits,
+                 _head.anchor_bits);
+  }
+
+  uint32_t NodeSizes() const noexcept;
+
+  size_t CodesIn(size_t chunk) const noexcept {
+    return std::min(kCodeChunk, _count - chunk * kCodeChunk);
+  }
+
+  const byte_type* operator[](size_t chunk) const noexcept {
+    return chunk == 0
+             ? _data
+             : _data + (ReadAs<uint32_t>(_ends + (chunk - 1) * _end_bytes) &
+                        ~uint32_t{0} >> (32 - 8 * _end_bytes));
+  }
+
+ private:
+  PageHead _head;
+  PageLayout _layout;
+  const byte_type* _in;
+  size_t _count;
+  const byte_type* _ends;
+  size_t _end_bytes;
+  const byte_type* _data;
+};
+
+struct PageParts {
+  void Open(const byte_type* page, std::span<const uint32_t> sizes) noexcept;
+
+  size_t RunOf(size_t text) const noexcept {
+    return static_cast<size_t>(
+      std::upper_bound(run_ends.data(), run_ends.data() + runs - 1, text) -
+      run_ends.data());
+  }
+
+  size_t NodeOfRun(size_t run) const noexcept { return ids[run]; }
+
+  size_t ParentOf(size_t node) const noexcept { return ids[runs + node]; }
+
+  size_t nodes = 0;
+  size_t runs = 0;
+  size_t count = 0;
+  std::array<uint32_t, 2 * kPageTexts + 1> ends;
+  std::array<uint8_t, 2 * kPageTexts + 64> ids;
+  std::array<uint8_t, kPageTexts + 64> run_ends;
+  std::array<uint32_t, kPageTexts + 1> node_sizes;
+};
+
+}  // namespace irs::encoding

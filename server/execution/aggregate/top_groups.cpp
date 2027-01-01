@@ -178,6 +178,7 @@ void TopGroups::StartLooks(duckdb::ClientContext& context, size_t looks,
 }
 
 bool TopGroups::CountsFirst(duckdb::ClientContext& context) {
+  SDB_PARK_ONCE_ON_FAILURE("pause_in_choice_for_top_groups");
   _counts_first = PaysToCount(_sampler->Summarize(_rows, _limit));
   _read = _counts_first ? Read::Keys : Read::Everything;
   if (_counts_first) {

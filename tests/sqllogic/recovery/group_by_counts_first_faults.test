@@ -136,7 +136,45 @@ visitor	c
 
 connection default
 statement ok
-SET sdb_faults = 'pause_in_search_of_winners';
+SET sdb_faults = 'pause_between_group_reads';
+
+
+connection reader
+statement async error
+SELECT visitor, count(*), min(i), max(i), sum(i) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 500;
+----
+db error: ERROR: intentional debug error
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_between_group_reads:parked';
+
+
+connection default
+statement ok
+SET sdb_faults = 'shared_step_fails';
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_between_group_reads:release';
+
+
+connection reader
+wait
+
+
+connection default
+statement ok
+SET sdb_faults = '-shared_step_fails';
+
+
+foreach pause pause_in_choice_for_top_groups pause_in_search_of_winners
+
+connection default
+statement ok
+SET sdb_faults = '${pause}';
 
 
 connection reader
@@ -148,7 +186,7 @@ db error: ERROR: canceling statement due to user request
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_in_search_of_winners:parked';
+SET sdb_faults = '-${pause}:parked';
 
 
 connection default
@@ -161,11 +199,14 @@ t
 
 connection default
 statement ok
-SET sdb_faults = 'pause_in_search_of_winners:release';
+SET sdb_faults = '${pause}:release';
 
 
 connection reader
 wait
+
+endloop
+
 
 
 connection default

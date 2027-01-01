@@ -61,14 +61,6 @@ struct DecimalAvgOperation {
     state.count++;
   }
 
-  template<typename INPUT, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT& input,
-                                AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
-      Operation<INPUT, STATE, OP>(state, input, unary_input);
-    }
-  }
-
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
     if (!Hugeint::TryAddInPlace(target.sum, source.sum)) {

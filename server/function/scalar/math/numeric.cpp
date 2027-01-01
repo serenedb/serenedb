@@ -9,12 +9,17 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/functional/overload.h>
+
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -25,13 +30,17 @@
 #include "iresearch/types/operator/greatest_common_divisor.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/math/functions.hpp"
@@ -535,10 +544,52 @@ ScalarFunctionSet WholeNumberFunctions() {
   return functions;
 }
 
+struct DecimalPower {
+  static constexpr int64_t kMostExactDigits = 22;
+
+  double value;
+  double inverse;
+  double inverse_rest;
+  double whole_from;
+
+  double Divide(double dividend) const {
+    return std::fma(dividend, inverse, dividend * inverse_rest);
+  }
+};
+
+const DecimalPower& ExactDecimalPower(int64_t digits) {
+  static const auto kPowers = [] {
+    std::array<DecimalPower, DecimalPower::kMostExactDigits + 1> powers;
+    for (size_t i = 0; i < powers.size(); ++i) {
+      const double value = kPowersOfTen<double>[i];
+      const double inverse = 1 / value;
+      const double whole_from = 0x1p52 / value;
+      powers[i] = {
+        .value = value,
+        .inverse = inverse,
+        .inverse_rest = std::fma(-inverse, value, 1.0) / value,
+        .whole_from = std::fma(whole_from, value, -0x1p52) < 0
+                        ? std::nextafter(whole_from, 0x1p53)
+                        : whole_from,
+      };
+    }
+    return powers;
+  }();
+  SDB_ASSERT(digits <= DecimalPower::kMostExactDigits);
+  return kPowers[digits];
+}
+
 struct RoundTowardZero {
   static constexpr bool CAN_CARRY = false;
 
   static double Nearest(double value) { return std::trunc(value); }
+  static double NearestProduct(double size, const DecimalPower& power) {
+    return std::trunc(size * power.value);
+  }
+  static double NearestQuotient(double size, const DecimalPower& power) {
+    const double whole = std::trunc(power.Divide(size));
+    return whole - (std::fma(-whole, power.value, size) < 0 ? 1.0 : 0.0);
+  }
 };
 
 struct RoundHalfAwayFromZero {
@@ -546,6 +597,21 @@ struct RoundHalfAwayFromZero {
   static constexpr bool CAN_CARRY = true;
 
   static double Nearest(double value) { return std::round(value); }
+  static double NearestProduct(double size, const DecimalPower& power) {
+    const bool has_fraction = size < power.whole_from;
+    const double even = has_fraction ? 0x1p52 : 0;
+    const double odd = has_fraction ? 0x1p52 + 1 : 1;
+    const auto ties_to_even =
+      std::bit_cast<uint64_t>(std::fma(size, power.value, even));
+    const auto ties_to_odd =
+      std::bit_cast<uint64_t>(std::fma(size, power.value, odd));
+    return std::bit_cast<double>((ties_to_even + ties_to_odd) / 2) - even;
+  }
+  static double NearestQuotient(double size, const DecimalPower& power) {
+    const double whole = std::trunc(power.Divide(size));
+    const double rest = std::fma(-whole, power.value, size);
+    return whole + (rest >= 0.5 * power.value ? 1.0 : 0.0);
+  }
   template<typename T>
   static bool RoundsAway(T) {
     return true;
@@ -556,12 +622,28 @@ struct RoundHalfToEven {
   static constexpr const char* Name = "ROUND_EVEN";
   static constexpr bool CAN_CARRY = true;
 
-  static double Nearest(double value) { return RoundToNearestEven(value); }
+  static double Nearest(double value) { return std::nearbyint(value); }
+  static double NearestProduct(double size, const DecimalPower& power) {
+    const double even = size < power.whole_from ? 0x1p52 : 0;
+    return std::fma(size, power.value, even) - even;
+  }
+  static double NearestQuotient(double size, const DecimalPower& power) {
+    const double nearest = std::nearbyint(power.Divide(size));
+    const double rest = std::fma(-nearest, power.value, size);
+    const double half = 0.5 * power.value;
+    return nearest + (rest > half ? 1.0 : 0.0) - (rest < -half ? 1.0 : 0.0);
+  }
   template<typename T>
   static bool RoundsAway(T quotient) {
     return (quotient & T{1}) != 0;
   }
 };
+
+[[noreturn]] IRS_NO_INLINE void ThrowRoundOverflow(std::string_view function,
+                                                   std::string_view type) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("Overflow in ", function, " of ", type));
+}
 
 struct RoundPrecisionFunctionData : public FunctionData {
   RoundPrecisionFunctionData(int32_t target_scale, uint8_t source_width,
@@ -639,12 +721,8 @@ void RoundDecimalToNegativePrecision(DataChunk& input, ExpressionState& state,
       RoundDivide<T, ROUND_POLICY>(input, divide_power_of_ten, half) *
       multiply_power_of_ten);
     if constexpr (ROUND_POLICY::CAN_CARRY && std::is_same_v<T, hugeint_t>) {
-      if (check_overflow &&
-          (rounded <= -kPowersOfTen<hugeint_t>[Decimal::MAX_WIDTH_DECIMAL] ||
-           rounded >= kPowersOfTen<hugeint_t>[Decimal::MAX_WIDTH_DECIMAL])) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-          ERR_MSG("Overflow in ", ROUND_POLICY::Name, " of DECIMAL(38)"));
+      if (check_overflow && !Decimal::FitsInt128Width(rounded)) {
+        ThrowRoundOverflow(ROUND_POLICY::Name, "DECIMAL(38)");
       }
     }
     return rounded;
@@ -731,33 +809,42 @@ std::unique_ptr<FunctionData> BindDecimalRoundPrecision(
 
 template<typename ROUND_POLICY>
 struct RoundOperatorPrecision {
-  template<typename TA>
-  static double Modifier(int32_t precision) {
-    return precision < 0 ? std::pow(10, -TA(precision))
-                         : std::pow(10, TA(precision));
+  template<bool BeforePoint, typename T>
+  IRS_FORCE_INLINE static T Round(T input, const DecimalPower& power) {
+    const double value = input;
+    const double size = std::abs(value);
+    if (!(size < (BeforePoint ? 0x1p53 * power.value : 2 * power.whole_from))) {
+      return input;
+    }
+    const double rounded =
+      BeforePoint ? ROUND_POLICY::NearestQuotient(size, power) * power.value
+                  : power.Divide(ROUND_POLICY::NearestProduct(size, power));
+    return static_cast<T>(std::copysign(rounded, value));
   }
 
-  template<typename TA>
-  static inline TA Round(TA input, int32_t precision, double modifier) {
-    if (precision < 0 && std::isinf(modifier) && std::isfinite(input)) {
-      return std::copysign(TA(0), input);
-    }
-    const double scaled = precision < 0 ? input / modifier : input * modifier;
+  template<bool BeforePoint, typename T>
+  static T RoundFar(T input, double power_of_ten) {
+    const double scaled =
+      BeforePoint ? input / power_of_ten : input * power_of_ten;
     if (!(std::abs(scaled) < 0x1p53)) {
       return input;
     }
     const double nearest = ROUND_POLICY::Nearest(scaled);
-    const double rounded_value =
-      precision < 0 ? nearest * modifier : nearest / modifier;
-    if (std::isinf(rounded_value)) {
-      return input;
-    }
-    return LossyNumericCast<TA>(rounded_value);
+    const auto rounded =
+      static_cast<T>(BeforePoint && nearest != 0 ? nearest * power_of_ten
+                                                 : nearest / power_of_ten);
+    return std::isinf(rounded) ? input : rounded;
   }
 
-  template<typename TA, typename TB, typename TR>
-  static TR Operation(TA input, TB precision) {
-    return Round<TA>(input, precision, Modifier<TA>(precision));
+  template<typename T, typename, typename>
+  static T Operation(T input, int32_t precision) {
+    const auto digits = std::abs(int64_t{precision});
+    return irs::Resolve(
+      precision < 0, [&]<bool BeforePoint>() IRS_FORCE_INLINE {
+        return digits <= DecimalPower::kMostExactDigits
+                 ? Round<BeforePoint>(input, ExactDecimalPower(digits))
+                 : RoundFar<BeforePoint>(input, std::pow(10, digits));
+      });
   }
 };
 
@@ -773,9 +860,31 @@ void RoundPrecisionFunction(DataChunk& input, ExpressionState& state,
     return;
   }
   const auto precision = ConstantVector::GetData<int32_t>(precision_vector)[0];
-  const auto modifier = OP::template Modifier<T>(precision);
-  UnaryExecutor::Execute<T, T>(input.data[0], result, [&](T value) {
-    return OP::template Round<T>(value, precision, modifier);
+  const auto digits = std::abs(int64_t{precision});
+  irs::Resolve(precision < 0, [&]<bool BeforePoint>() IRS_FORCE_INLINE {
+    if (digits > DecimalPower::kMostExactDigits) {
+      UnaryExecutor::Execute<T, T>(
+        input.data[0], result, [power_of_ten = std::pow(10, digits)](T value) {
+          return OP::template RoundFar<BeforePoint>(value, power_of_ten);
+        });
+      return;
+    }
+    const auto& power = ExactDecimalPower(digits);
+    UnaryExecutor::Execute<T, T>(
+      input.data[0], result,
+      absl::Overload{
+        [&](T value) { return OP::template Round<BeforePoint>(value, power); },
+        [&](const T* values, idx_t count, T* rounded) {
+          irs::WithAvx512([&]() IRS_FORCE_INLINE {
+            const auto batch_power = power;
+            for (idx_t row = 0; row < count; ++row) {
+              rounded[row] =
+                OP::template Round<BeforePoint>(values[row], batch_power);
+            }
+          });
+          return true;
+        },
+      });
   });
 }
 
@@ -812,9 +921,7 @@ struct RoundIntegerOperator {
                                           kHalfPowersOfTen<Wide>[-precision]),
           power_of_ten, rounded) ||
         !TryCast::Operation(rounded, result)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-        ERR_MSG("Overflow in ", ROUND_POLICY::Name, " of integer"));
+      ThrowRoundOverflow(ROUND_POLICY::Name, "integer");
     }
     return result;
   }

@@ -1,0 +1,30 @@
+control substitution on
+
+# description: Unsigned division derives bounds when the dividend can be zero
+
+foreach type,divisor UTINYINT,255 USMALLINT,65535 UINTEGER,4294967295 UBIGINT,18446744073709551615 UHUGEINT,18446744073709551615 UHUGEINT,340282366920938463463374607431768211455
+
+statement ok
+CREATE TABLE unsigned_divide_stats(i ${type});
+
+statement ok
+INSERT INTO unsigned_divide_stats VALUES (0), (${divisor});
+
+query
+SELECT s.min::VARCHAR AS min, s.max::VARCHAR AS max
+FROM (SELECT stats(i // ${divisor}::${type}) AS s FROM unsigned_divide_stats LIMIT 1);
+----
+min	max
+0	1
+
+query
+SELECT i // ${divisor}::${type} AS quotient FROM unsigned_divide_stats ORDER BY i;
+----
+quotient
+0
+1
+
+statement ok
+DROP TABLE unsigned_divide_stats;
+
+endloop

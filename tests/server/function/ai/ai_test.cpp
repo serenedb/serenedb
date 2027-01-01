@@ -686,6 +686,23 @@ TEST_F(AIFunctionsTest, AggregateOrderAndWindow) {
             R"({"group_size":2,"values":["a","b"]})");
 }
 
+TEST_F(AIFunctionsTest, AggregateMergesInputsInOrder) {
+  auto& mock = Mock(kChat, [](std::string_view) {
+    return Reply{200, ChatReply("summary", "stop", 1)};
+  });
+  Start();
+  Run("SET SESSION preserve_insertion_order = true");
+  auto result = Run(
+    "SELECT ai_agg(v, 'q', secret_name := 'chat') FROM (SELECT NULL AS v UNION "
+    "ALL SELECT * FROM (VALUES ('b'), ('a')) s UNION ALL SELECT NULL UNION ALL "
+    "SELECT 'c') t");
+  EXPECT_EQ(result->Collection().GetValue(0, 0).ToString(), "summary");
+  const auto bodies = mock.Bodies();
+  ASSERT_EQ(bodies.size(), 1);
+  EXPECT_EQ(Content(bodies[0], 1),
+            R"({"group_size":3,"values":["b","a","c"]})");
+}
+
 TEST_F(AIFunctionsTest, DuplicateInputsShareOneRequest) {
   auto& mock = Mock(kChat, [](std::string_view) {
     return Reply{200, ChatReply(R"({\"category\":\"a\"})", "stop", 1)};

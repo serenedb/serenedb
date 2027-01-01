@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <utility>
+
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -127,7 +129,27 @@ using BitOrOperation = SimpleBitwiseOperation<BitOr>;
 
 constexpr idx_t StepsOf(idx_t count) { return count == 0 ? 0 : 2 - count % 2; }
 
-struct BitXorOperation : public NumericBitwiseOperation<BitXorOperation> {
+template<typename Base>
+struct XorOperation : public Base {
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
+                                AggregateUnaryInput& unary_input, idx_t count) {
+    for (idx_t i = 0; i < StepsOf(count); i++) {
+      OP::template Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
+    }
+  }
+
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData& input, idx_t count) {
+    for (idx_t i = 0; i < StepsOf(count); i++) {
+      OP::template Combine<STATE, OP>(source, target, input);
+    }
+  }
+};
+
+struct BitXorOperation
+  : public XorOperation<NumericBitwiseOperation<BitXorOperation>> {
   using NumericBitwiseOperation<BitXorOperation>::UpdateClusteredLocal;
 
   template<typename INPUT_TYPE, typename STATE>
@@ -139,20 +161,8 @@ struct BitXorOperation : public NumericBitwiseOperation<BitXorOperation> {
   template<typename INPUT_TYPE, typename STATE>
   static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
                                    idx_t count) {
-    if ((count & 1) != 0) {
-      NumericBitwiseOperation<BitXorOperation>::template UpdateClusteredLocal<
-        INPUT_TYPE>(local, input);
-    } else if (count != 0 && !local.is_set) {
-      local.value = typename STATE::value_type(0);
-      local.is_set = true;
-    }
-  }
-
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                AggregateUnaryInput& unary_input, idx_t count) {
     for (idx_t i = 0; i < StepsOf(count); i++) {
-      Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
+      UpdateClusteredLocal(local, input);
     }
   }
 };
@@ -228,49 +238,47 @@ struct BitStringOrOperation : public BitStringBitwiseOperation {
   }
 };
 
-struct BitStringXorOperation : public BitStringBitwiseOperation {
+struct BitStringXorOperation : public XorOperation<BitStringBitwiseOperation> {
   template<typename INPUT_TYPE, typename STATE>
   static void Execute(STATE& state, INPUT_TYPE input) {
     Bit::Bitwise<std::bit_xor<>, "XOR">(input, state.value, state.value);
   }
-
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < StepsOf(count); i++) {
-      Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
-    }
-  }
 };
 
 template<typename OP, typename STRING_OP>
-AggregateFunctionSet BitAggregates() {
+AggregateFunctionSet BitAggregates(AggregateDistinctDependent dependent) {
   AggregateFunctionSet result;
+  const auto add = [&](AggregateFunction function) {
+    function.SetDistinctDependent(dependent);
+    result.AddFunction(std::move(function));
+  };
   for (const auto& type : LogicalType::Integral()) {
-    result.AddFunction(
-      irs::Resolve<IntegralTypes>(type.InternalType(), [&]<typename T> {
-        return AggregateFunction::UnaryAggregate<BitStateOf<T>, T, T, OP>(
-          type, type, "arg");
-      }));
+    add(irs::Resolve<IntegralTypes>(type.InternalType(), [&]<typename T> {
+      return AggregateFunction::UnaryAggregate<BitStateOf<T>, T, T, OP>(
+        type, type, "arg");
+    }));
   }
-  result.AddFunction(AggregateFunction::UnaryAggregate<BitStringState, string_t,
-                                                       string_t, STRING_OP>(
-    LogicalType::BIT, LogicalType::BIT, "arg"));
+  add(AggregateFunction::UnaryAggregate<BitStringState, string_t, string_t,
+                                        STRING_OP>(LogicalType::BIT,
+                                                   LogicalType::BIT, "arg"));
   return result;
 }
 
 }  // namespace
 
 AggregateFunctionSet BitAndFun::GetFunctions() {
-  return BitAggregates<BitAndOperation, BitStringAndOperation>();
+  return BitAggregates<BitAndOperation, BitStringAndOperation>(
+    AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
 }
 
 AggregateFunctionSet BitOrFun::GetFunctions() {
-  return BitAggregates<BitOrOperation, BitStringOrOperation>();
+  return BitAggregates<BitOrOperation, BitStringOrOperation>(
+    AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
 }
 
 AggregateFunctionSet BitXorFun::GetFunctions() {
-  return BitAggregates<BitXorOperation, BitStringXorOperation>();
+  return BitAggregates<BitXorOperation, BitStringXorOperation>(
+    AggregateDistinctDependent::DISTINCT_DEPENDENT);
 }
 
 }  // namespace duckdb

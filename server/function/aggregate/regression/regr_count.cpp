@@ -18,7 +18,7 @@
 namespace duckdb {
 
 AggregateFunction RegrCountFun::GetFunction() {
-  auto regr_count = MakePairAggregate<uint64_t, RegrCountFunction, uint32_t>();
+  auto regr_count = MakePairAggregate<uint64_t, RegrCountFunction, int64_t>();
   regr_count.SetName("regr_count");
   regr_count.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   return regr_count;

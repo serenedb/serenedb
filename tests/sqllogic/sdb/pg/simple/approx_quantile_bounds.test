@@ -1,3 +1,5 @@
+control substitution on
+
 statement ok
 CREATE TABLE aqb_prices (p NUMERIC(10,2));
 
@@ -51,3 +53,49 @@ SELECT approx_quantile(c::DOUBLE PRECISION, 0.9) = 0 AS zero FROM (VALUES (0), (
 ----
 zero
 t
+
+
+# The positions 0 and 1 give the smallest and the largest value, on several threads and after merging states too, and the
+# values between two positions rise with them. DuckDB 2.0.1 gives 62.5 and 999939 for the first query.
+query
+SELECT approx_quantile(x::DOUBLE, [0.0, 1.0]) AS ends FROM range(1000000) t(x);
+----
+ends
+{0,999999}
+
+
+statement ok
+CREATE TABLE aqb_ends AS SELECT size, (hash(x) % 1000003)::DOUBLE / 7 AS v, x % 5 AS part FROM (VALUES (1), (2), (3), (10), (100), (5000), (300000)) s(size), range(300000) t(x) WHERE x < size;
+
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads};
+
+query
+WITH states AS (SELECT size, part, approx_quantile(v, [0.0, 0.5, 0.99, 0.999, 0.9995, 0.9999, 0.99995, 0.99999, 1.0]) EXPORT_STATE AS s FROM aqb_ends GROUP BY size, part),
+     merged AS (SELECT size, finalize(combine_aggr(s)) AS once, finalize(combine_aggr(s, 3)) AS thrice, finalize(combine_aggr(s, 100000)) AS often FROM states GROUP BY size),
+     direct AS (SELECT size, approx_quantile(v, [0.0, 0.5, 0.99, 0.999, 0.9995, 0.9999, 0.99995, 0.99999, 1.0]) AS whole, min(v) AS least, max(v) AS most FROM aqb_ends GROUP BY size),
+     results AS (SELECT size, least, most, unnest(['whole', 'once', 'thrice', 'often']) AS kind, unnest([whole, once, thrice, often]) AS q FROM direct JOIN merged USING (size))
+SELECT kind, count(*) AS sizes, bool_and(q[1] = least AND q[9] = most) AS exact, bool_and(q = list_sort(q)) AS rising FROM results GROUP BY kind ORDER BY kind;
+----
+kind	sizes	exact	rising
+often	7	t	t
+once	7	t	t
+thrice	7	t	t
+whole	7	t	t
+
+
+endloop
+
+statement ok
+RESET threads;
+
+
+# The highest half of the last centroid lies between its mean and the largest value.
+query
+SELECT abs(q[1] - 999899) < 60 AS far, abs(q[2] - 999989) < 30 AS near FROM (SELECT approx_quantile(x::DOUBLE, [0.9999, 0.99999]) AS q FROM range(1000000) t(x)) s;
+----
+far	near
+t	t

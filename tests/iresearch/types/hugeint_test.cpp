@@ -82,11 +82,14 @@ TEST(hugeint_test, reads_floating_point_numbers) {
   EXPECT_EQ(value, hugeint_t{-1});
   EXPECT_TRUE(Hugeint::TryConvert(-0x1p100f, value));
   EXPECT_EQ(value, hugeint_t::FromInt128(-(absl::int128{1} << 100)));
+  EXPECT_TRUE(Hugeint::TryConvert(-0x1p127, value));
+  EXPECT_EQ(value, duckdb::NumericLimits<hugeint_t>::Minimum());
   EXPECT_TRUE(Uhugeint::TryConvert(0x1p127, magnitude));
   EXPECT_EQ(magnitude, uhugeint_t::FromUint128(absl::uint128{1} << 127));
   const auto infinity = std::numeric_limits<double>::infinity();
   const auto nan = std::numeric_limits<double>::quiet_NaN();
-  for (const double given : {0x1p127, -0x1p127, infinity, -infinity, nan}) {
+  for (const double given :
+       {0x1p127, -0x1.0000000000001p127, infinity, -infinity, nan}) {
     EXPECT_FALSE(Hugeint::TryConvert(given, value)) << given;
   }
   for (const double given : {0x1p128, -1.0, infinity, nan}) {

@@ -1,5 +1,7 @@
 show-column-names false
 
+control substitution on
+
 # description: Test entropy function
 
 #Corner cases
@@ -29,6 +31,16 @@ query
 select entropy(k) from aggr ;
 ----
 2.321928094887362
+
+# The type of the values doesn't matter.
+foreach type TINYINT SMALLINT BIGINT HUGEINT UTINYINT USMALLINT UINTEGER UBIGINT UHUGEINT FLOAT DOUBLE DECIMAL(4,1) DECIMAL(38,2) VARCHAR
+
+query
+select entropy(k::${type}) from aggr;
+----
+2.321928094887362
+
+endloop
 
 query
 SELECT entropy(2) FROM range(100);

@@ -373,6 +373,15 @@ struct MoneySum : duckdb::EmptyValAggregate<MoneyAdd, duckdb::ConstantInit<0>> {
       Base::UpdateClusteredLocal<Input>(local, input);
     }
   }
+
+  template<typename State, typename Op>
+  static void RepeatedCombine(const State& source, State& target,
+                              duckdb::AggregateInputData&,
+                              duckdb::idx_t count) {
+    target.val = AddMoney(
+      target.val, MultiplyMoney(source.val, static_cast<int64_t>(count)));
+    target.is_set = target.is_set || source.is_set;
+  }
 };
 
 void RegisterFunctions(Functions& functions) {

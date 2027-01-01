@@ -52,8 +52,11 @@ class Logger final {
   }
   static std::shared_ptr<Logger> Of(optional_ptr<FileOpener> opener);
 
+  const LogConfig& GetConfig() const noexcept {
+    return *_config.load(std::memory_order_acquire);
+  }
   bool ShouldLog(std::string_view type, LogLevel level) const noexcept {
-    return _config.load(std::memory_order_acquire)->ShouldLog(type, level);
+    return GetConfig().ShouldLog(type, level);
   }
 
   void WriteLog(std::string_view type, LogLevel level,

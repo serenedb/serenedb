@@ -127,9 +127,7 @@ T& Unbox(Boxed<T>& state) {
 // Combine may move the source's data out instead of copying it: DuckDB then
 // combines each source once and never reads it again.
 bool MayMove(const duckdb::AggregateInputData& input) {
-  return input.combine_type ==
-           duckdb::AggregateCombineType::ALLOW_DESTRUCTIVE &&
-         !input.combine_multiplicities;
+  return input.combine_type == duckdb::AggregateCombineType::ALLOW_DESTRUCTIVE;
 }
 
 template<typename T>

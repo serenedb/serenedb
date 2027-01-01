@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/utils/typedefs.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
 #include "server/function/aggregate_function.hpp"
 
 namespace duckdb {
@@ -66,6 +67,21 @@ struct PowerSumOperation {
                       3 * d2 * source.sum + n * d2 * d;
     target.sum_sqr += source.sum_sqr + 2 * d * source.sum + n * d2;
     target.sum += source.sum + n * d;
+  }
+
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData& input, idx_t count) {
+    STATE repeated = source;
+    repeated.n = RepeatedStateValue::Multiply(source.n, count);
+    repeated.sum = RepeatedStateValue::Multiply(source.sum, count);
+    repeated.sum_sqr = RepeatedStateValue::Multiply(source.sum_sqr, count);
+    repeated.sum_cub = RepeatedStateValue::Multiply(source.sum_cub, count);
+    if constexpr (requires { repeated.sum_four; }) {
+      repeated.sum_four = RepeatedStateValue::Multiply(source.sum_four, count);
+    }
+    Combine<STATE, OP>(repeated, target, input);
+    CheckCombinedCount(repeated.n, target.n);
   }
 
   static bool IgnoreNull() { return true; }

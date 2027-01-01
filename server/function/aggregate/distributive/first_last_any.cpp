@@ -512,12 +512,9 @@ AggregateFunction GetFirstFunction(const LogicalType& type) {
 template<bool LAST, bool SKIP_NULLS>
 std::unique_ptr<FunctionData> BindFirst(BindAggregateFunctionInput& input) {
   auto& function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-
-  auto input_type = arguments[0]->GetReturnType();
   auto name = function.GetName();
-  function.ReplaceImplementation(
-    GetFirstFunction<LAST, SKIP_NULLS>(input_type));
+  function.ReplaceImplementation(GetFirstFunction<LAST, SKIP_NULLS>(
+    input.GetArguments()[0]->GetReturnType()));
   function.SetName(std::move(name));
   function.SetDistinctDependent(
     AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
@@ -528,40 +525,27 @@ std::unique_ptr<FunctionData> BindFirst(BindAggregateFunctionInput& input) {
 }
 
 template<bool LAST, bool SKIP_NULLS>
-void AddFirstOperator(AggregateFunctionSet& set) {
-  AggregateFunction decimal_fun({}, LogicalTypeId::DECIMAL, nullptr, nullptr,
-                                nullptr, nullptr, nullptr,
-                                FunctionNullHandling::DEFAULT_NULL_HANDLING,
-                                nullptr, BindFirst<LAST, SKIP_NULLS>);
-  decimal_fun.GetSignature().AddParameter("arg", LogicalTypeId::DECIMAL);
-  set.AddFunction(decimal_fun);
-
-  AggregateFunction any_fun({}, LogicalType::ANY, nullptr, nullptr, nullptr,
-                            nullptr, nullptr,
-                            FunctionNullHandling::DEFAULT_NULL_HANDLING,
-                            nullptr, BindFirst<LAST, SKIP_NULLS>);
-  any_fun.GetSignature().AddParameter("arg", LogicalTypeId::ANY);
-  set.AddFunction(any_fun);
+AggregateFunction FirstOfAnyType() {
+  AggregateFunction function({}, LogicalType::ANY, nullptr, nullptr, nullptr,
+                             nullptr, nullptr,
+                             FunctionNullHandling::DEFAULT_NULL_HANDLING,
+                             nullptr, BindFirst<LAST, SKIP_NULLS>);
+  function.GetSignature().AddParameter("arg", LogicalTypeId::ANY);
+  return function;
 }
 
 }  // namespace
 
-AggregateFunctionSet FirstFun::GetFunctions() {
-  AggregateFunctionSet first("first");
-  AddFirstOperator<false, false>(first);
-  return first;
+AggregateFunction FirstFun::GetFunction() {
+  return FirstOfAnyType<false, false>();
 }
 
-AggregateFunctionSet LastFun::GetFunctions() {
-  AggregateFunctionSet last("last");
-  AddFirstOperator<true, false>(last);
-  return last;
+AggregateFunction LastFun::GetFunction() {
+  return FirstOfAnyType<true, false>();
 }
 
-AggregateFunctionSet AnyValueFun::GetFunctions() {
-  AggregateFunctionSet any_value("any_value");
-  AddFirstOperator<false, true>(any_value);
-  return any_value;
+AggregateFunction AnyValueFun::GetFunction() {
+  return FirstOfAnyType<false, true>();
 }
 
 }  // namespace duckdb

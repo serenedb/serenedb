@@ -1,0 +1,86 @@
+# description: round and round_even of a DOUBLE with a precision follow the exact stored value near a midpoint
+
+# the stored 2.675 is 2.67499999999999982236431605997495353221893310546875, below the midpoint
+query
+SELECT * FROM (SELECT round(2.675::DOUBLE, 2), round(-2.675::DOUBLE, 2), round(1.005::DOUBLE, 2), round(4.025::DOUBLE, 2), round(1.115::DOUBLE, 2), round(0.45::DOUBLE, 1), round(1.0005::DOUBLE, 3), round(-1.0005::DOUBLE, 3), round(123.456785::DOUBLE, 5), round(2.675::FLOAT, 2), round(0.125::DOUBLE, 2), round(0.375::DOUBLE, 2), round(2.5::DOUBLE, 0), round(3.5::DOUBLE, 0)) t(a, b, c, d, e, f, g, h, i, j, k, l, m, n);
+----
+a	b	c	d	e	f	g	h	i	j	k	l	m	n
+2.67	-2.67	1	4.03	1.11	0.5	1	-1	123.45678	2.67	0.13	0.38	3	4
+
+# exact midpoints such as 0.125 still go to the even neighbour
+query
+SELECT * FROM (SELECT round_even(2.675::DOUBLE, 2), round_even(-2.675::DOUBLE, 2), round_even(1.005::DOUBLE, 2), round_even(4.025::DOUBLE, 2), round_even(1.115::DOUBLE, 2), round_even(0.45::DOUBLE, 1), round_even(1.0005::DOUBLE, 3), round_even(-1.0005::DOUBLE, 3), round_even(123.456785::DOUBLE, 5), round_even(2.675::FLOAT, 2), round_even(0.125::DOUBLE, 2), round_even(0.375::DOUBLE, 2), round_even(2.5::DOUBLE, 0), round_even(3.5::DOUBLE, 0)) t(a, b, c, d, e, f, g, h, i, j, k, l, m, n);
+----
+a	b	c	d	e	f	g	h	i	j	k	l	m	n
+2.67	-2.67	1	4.03	1.11	0.5	1	-1	123.45678	2.67	0.12	0.38	2	4
+
+# values just below a half whose product is not a midpoint keep their result
+query
+SELECT * FROM (SELECT round(-0.049999999999999996::DOUBLE, 1), round(0.049999999999999996::DOUBLE, 1), round(-0.49999999999999994::DOUBLE, 0), round_even(-0.049999999999999996::DOUBLE, 1), round_even(0.049999999999999996::DOUBLE, 1), round_even(-0.49999999999999994::DOUBLE, 0)) t(a, b, c, d, e, f);
+----
+a	b	c	d	e	f
+-0	0	-0	-0	0	-0
+
+# the double just below a half stays below it at every precision, with and without a precision
+query
+SELECT * FROM (SELECT round(0.49999999999999994::DOUBLE), round(-0.49999999999999994::DOUBLE), round(0.4999999701976776::FLOAT), round(0.4999999701976776::FLOAT, 0), round(0.004999999999999999::DOUBLE, 2), round(4.9999999999999996e-06::DOUBLE, 5), round(-4.9999999999999995e-11::DOUBLE, 10), round(4.9999999999999997e-23::DOUBLE, 22)) t(a, b, c, d, e, f, g, h);
+----
+a	b	c	d	e	f	g	h
+0	-0	0	0	0	0	-0	0
+
+# the same for a negative precision
+query
+SELECT * FROM (SELECT round(49.99999999999999::DOUBLE, -2), round(-499.99999999999994::DOUBLE, -3), round(1.4999999999999998::DOUBLE, 0)) t(a, b, c);
+----
+a	b	c
+0	-0	1
+
+# the cast of a DOUBLE to a DECIMAL rounds the same way
+query
+SELECT * FROM (SELECT (0.49999999999999994::DOUBLE)::DECIMAL(3,0), (0.049999999999999996::DOUBLE)::DECIMAL(3,1), (-0.049999999999999996::DOUBLE)::DECIMAL(3,1)) t(a, b, c);
+----
+a	b	c
+0	0.0	0.0
+
+# the largest precision that is corrected
+query
+SELECT round(1.5e-22::DOUBLE, 22) AS a, round(2.5e-22::DOUBLE, 22) AS b;
+----
+a	b
+1e-22	2e-22
+
+# a REAL rounds as the DOUBLE of the same value does, at every precision
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE round(x, p) IS DISTINCT FROM round(x::DOUBLE, p)::REAL) AS away, count(*) FILTER (WHERE round_even(x, p) IS DISTINCT FROM round_even(x::DOUBLE, p)::REAL) AS even
+FROM (SELECT ((i - 5000) * 0.5 / pow(10, p))::REAL AS x, p::INTEGER AS p FROM range(10001) t(i), range(23) q(p)) s;
+----
+rows	away	even
+230023	0	0
+
+query
+SELECT round(1.5e-12::REAL, 12) AS a, round(2.5e-12::REAL, 12) AS b, round(1.5e-13::REAL, 13) AS c, round(2.5e-13::REAL, 13) AS d, round_even(4.5e-12::REAL, 12) AS e, round_even(4.5e-13::REAL, 13) AS f;
+----
+a	b	c	d	e	f
+1e-12	2e-12	1e-13	2e-13	5e-12	5e-13
+
+# values from a table
+statement ok
+CREATE TABLE doubles AS SELECT * FROM (VALUES (2.675::DOUBLE, 2), (1.005::DOUBLE, 2), (0.125::DOUBLE, 2), (-0.049999999999999996::DOUBLE, 1), (NULL, 2), (2.675::DOUBLE, NULL)) t(d, p);
+
+query
+SELECT d, p, round(d, p) AS rounded, round_even(d, p) AS rounded_even FROM doubles ORDER BY d, p;
+----
+d	p	rounded	rounded_even
+-0.049999999999999996	1	-0	-0
+0.125	2	0.13	0.12
+1.005	2	1	1
+2.675	2	2.67	2.67
+2.675	NULL	NULL	NULL
+NULL	2	NULL	NULL
+
+# precisions above 22 and values too large for the product keep their result
+query
+SELECT round(1.5::DOUBLE, 23) AS a, round_even(1e300::DOUBLE, 10) AS b, round('inf'::DOUBLE, 2) AS c, round(NULL::DOUBLE, 2) AS d;
+----
+a	b	c	d
+1.5	1e+300	Infinity	NULL

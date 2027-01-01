@@ -281,6 +281,23 @@ $1,247.05	-$0.01	$1,234.50	4
 
 
 query
+SELECT DISTINCT ON (g) g, m FROM (VALUES (1, 2, '$1.50'::money), (1, 1, '$2.50'), (2, 1, NULL), (2, 2, '-$3')) t(g, n, m) ORDER BY g, n;
+----
+g	m
+1	$2.50
+2	NULL
+
+
+query
+SELECT g, any_value(m) AS one FROM (VALUES (1, '$1.50'::money), (1, '$1.50'), (2, NULL), (2, '-$3'), (3, NULL)) t(g, m) GROUP BY g ORDER BY g;
+----
+g	one
+1	$1.50
+2	-$3.00
+3	NULL
+
+
+query
 SELECT id FROM money_t WHERE m > '$5' ORDER BY id;
 ----
 id

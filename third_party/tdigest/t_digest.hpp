@@ -17,7 +17,7 @@
 
 #pragma once
 
-#include <absl/container/fixed_array.h>
+#include <absl/algorithm/container.h>
 
 #include <algorithm>
 #include <bit>
@@ -28,12 +28,13 @@
 #include <span>
 #include <utility>
 
-#include "iresearch/utils/memory/arena_allocator.hpp"
-#include "iresearch/utils/containers/small_vector.hpp"
-#include "iresearch/utils/sort/radix_sort.hpp"
-#include "iresearch/utils/sort/keys.hpp"
-#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/small_vector.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace duckdb_tdigest {
 
@@ -55,16 +56,21 @@ class TDigest {
           double min, double max)
     : _arena{&arena}, _min{min}, _max{max} {
     ReserveCentroids(centroids.size());
-    std::ranges::copy(centroids, _centroids);
+    absl::c_copy(centroids, _centroids);
     _centroid_count = centroids.size();
     for (const Centroid& centroid : centroids) {
       _weight += centroid.weight;
+    }
+    if (!centroids.empty()) {
+      _min = std::min(_min, centroids.front().mean);
+      _max = std::max(_max, centroids.back().mean);
     }
   }
 
   duckdb::ArenaAllocator& Arena() const { return *_arena; }
   double Min() const { return _min; }
   double Max() const { return _max; }
+  double Weight() const { return _weight; }
   std::span<const Centroid> Centroids() const {
     return {_centroids, _centroid_count};
   }
@@ -102,8 +108,11 @@ class TDigest {
     return added;
   }
 
-  void Merge(const TDigest& other) {
-    MergeCentroids(other);
+  void Merge(const TDigest& other, uint64_t copies) {
+    SDB_ASSERT(copies == 1 || other._value_count == 0);
+    if (other._centroid_count != 0) {
+      AddCentroids(other, copies);
+    }
     AddValues(other);
     if (_centroid_count > kMostCentroids || _value_count >= kMostValues) {
       Compress();
@@ -117,6 +126,10 @@ class TDigest {
     irs::containers::SmallVector<double, kMostValues> spare(
       _value_count, boost::container::default_init);
     const std::span values{SortValues(spare.data()), _value_count};
+    if (!values.empty()) {
+      _min = std::min(_min, values.front());
+      _max = std::max(_max, values.back());
+    }
     const irs::containers::SmallVector<Centroid, kMostCentroids> own(
       _centroids, _centroids + _centroid_count);
     _weight += static_cast<double>(_value_count);
@@ -134,8 +147,6 @@ class TDigest {
       fold.Add({*value, 1.0});
     }
     fold.Finish();
-    _min = std::min(_min, _centroids[0].mean);
-    _max = std::max(_max, _centroids[_centroid_count - 1].mean);
     _room = 0;
     _is_folded = true;
   }
@@ -143,11 +154,17 @@ class TDigest {
   class QuantileReader {
    public:
     explicit QuantileReader(const TDigest& digest)
-      : _digest{digest}, _centroids{digest.Centroids()} {
-      Start();
-    }
+      : _digest{digest},
+        _centroids{digest.Centroids()},
+        _before{_centroids.front().weight} {}
 
     double operator()(double q) {
+      if (q == 0) {
+        return _digest._min;
+      }
+      if (q == 1) {
+        return _digest._max;
+      }
       const Centroid& first = _centroids.front();
       if (_centroids.size() == 1) {
         return first.mean;
@@ -157,43 +174,34 @@ class TDigest {
         return _digest._min +
                2.0 * wanted / first.weight * (first.mean - _digest._min);
       }
-      if (wanted <= _previous) {
-        Start();
+      size_t at = _at;
+      double before = _before;
+      if (wanted <= before - _centroids[at - 1].weight / 2.0) {
+        at = 1;
+        before = first.weight;
       }
-      for (; _at < _centroids.size(); Next()) {
-        if (_center >= wanted) {
-          return Between(_centroids[_at - 1].mean, _center - wanted,
-                         _centroids[_at].mean, wanted - _previous);
-        }
+      while (at != _centroids.size() &&
+             before + _centroids[at].weight / 2.0 < wanted) {
+        before += _centroids[at++].weight;
       }
-      const Centroid& last = _centroids.back();
-      const double behind = wanted - (_digest._weight - last.weight / 2.0);
-      return Between(last.mean, behind, _digest._max,
-                     last.weight / 2.0 - behind);
+      _at = at;
+      _before = before;
+      const Centroid& previous = _centroids[at - 1];
+      const double behind = wanted - (before - previous.weight / 2.0);
+      if (at == _centroids.size()) {
+        return Between(previous.mean, previous.weight / 2.0 - behind,
+                       _digest._max, behind);
+      }
+      const Centroid& next = _centroids[at];
+      return Between(previous.mean, before + next.weight / 2.0 - wanted,
+                     next.mean, behind);
     }
 
    private:
-    void Start() {
-      _at = 0;
-      _before = 0;
-      _center = _centroids.front().weight / 2.0;
-      Next();
-    }
-
-    void Next() {
-      _before += _centroids[_at++].weight;
-      _previous = _center;
-      if (_at < _centroids.size()) {
-        _center = _before + _centroids[_at].weight / 2.0;
-      }
-    }
-
     const TDigest& _digest;
     std::span<const Centroid> _centroids;
-    size_t _at = 0;
-    double _before = 0;
-    double _previous = 0;
-    double _center = 0;
+    size_t _at = 1;
+    double _before;
   };
 
  private:
@@ -247,15 +255,52 @@ class TDigest {
     _value_count += other._value_count;
   }
 
-  void MergeCentroids(const TDigest& other) {
-    if (other._centroid_count == 0) {
+  void AddRows(std::span<const Centroid> rows, uint64_t copies) {
+    Reserve(_value_count + rows.size() * copies);
+    double* out = _values + _value_count;
+    for (uint64_t copy = 0; copy < copies; ++copy) {
+      out = std::ranges::transform(rows, out, &Centroid::mean).out;
+    }
+    _value_count += rows.size() * copies;
+  }
+
+  void AddCentroids(const TDigest& other, uint64_t copies) {
+    const std::span<const Centroid> centroids = other.Centroids();
+    _min = std::min(_min, other._min);
+    _max = std::max(_max, other._max);
+    const uint64_t pieces =
+      std::min(copies, uint64_t{kMostCentroids / centroids.size() + 1});
+    if (pieces == copies &&
+        absl::c_all_of(centroids, [](const Centroid& centroid) {
+          return centroid.weight == 1;
+        })) {
+      AddRows(centroids, copies);
       return;
     }
+    _weight += other._weight * static_cast<double>(copies);
+    if (copies == 1) {
+      MergeCentroids(centroids);
+      return;
+    }
+    irs::containers::SmallVector<Centroid, 2 * kMostCentroids> repeated(
+      pieces * centroids.size(), boost::container::default_init);
+    Centroid* end = repeated.data();
+    for (const Centroid& centroid : centroids) {
+      const uint64_t split = centroid.weight > 1 ? 1 : pieces;
+      const double times =
+        static_cast<double>(copies) / static_cast<double>(split);
+      end = std::fill_n(end, split,
+                        Centroid{centroid.mean, centroid.weight * times});
+    }
+    MergeCentroids({repeated.data(), end});
+  }
+
+  void MergeCentroids(std::span<const Centroid> taken) {
     _is_folded = false;
-    ReserveCentroids(_centroid_count + other._centroid_count);
+    ReserveCentroids(_centroid_count + taken.size());
     const irs::containers::SmallVector<Centroid, kMostCentroids> own(
       _centroids, _centroids + _centroid_count);
-    std::span<const Centroid> taken = other.Centroids();
+    _centroid_count += taken.size();
     std::span<const Centroid> waiting = own;
     if (!waiting.empty() && taken[0].mean > waiting[0].mean) {
       std::swap(taken, waiting);
@@ -269,10 +314,6 @@ class TDigest {
       }
     }
     std::ranges::copy(taken, out);
-    _centroid_count += other._centroid_count;
-    _weight += other._weight;
-    _min = std::min(_min, _centroids[0].mean);
-    _max = std::max(_max, _centroids[_centroid_count - 1].mean);
   }
 
   double* SortValues(double* spare) {

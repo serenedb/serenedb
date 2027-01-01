@@ -1,0 +1,218 @@
+control substitution on
+
+# fill() puts the missing rows of a straight line on that line, between two known rows, past the last one and before the first one.
+foreach type TINYINT SMALLINT INTEGER BIGINT HUGEINT UTINYINT USMALLINT UINTEGER UBIGINT UHUGEINT DECIMAL(4,1) DECIMAL(9,2) DECIMAL(18,4) DECIMAL(38,10)
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE rising IS DISTINCT FROM i::${type}) AS rising, count(*) FILTER (WHERE falling IS DISTINCT FROM (100 - i)::${type}) AS falling,
+       count(*) FILTER (WHERE past IS DISTINCT FROM i::${type}) AS past, count(*) FILTER (WHERE before IS DISTINCT FROM i::${type}) AS before
+FROM (SELECT i, fill(CASE WHEN i % 100 = 0 THEN i::${type} END) OVER (ORDER BY i) AS rising,
+             fill(CASE WHEN i % 100 = 0 THEN (100 - i)::${type} END) OVER (ORDER BY i) AS falling,
+             fill(CASE WHEN i IN (0, 7) THEN i::${type} END) OVER (ORDER BY i) AS past,
+             fill(CASE WHEN i IN (93, 100) THEN i::${type} END) OVER (ORDER BY i) AS before
+      FROM range(101) t(i)) t;
+----
+rows	rising	falling	past	before
+101	0	0	0	0
+
+endloop
+
+foreach line DATE'2024-01-01'+i::INTEGER (DATE'2024-01-01'+i::INTEGER)::TIMESTAMP_S (DATE'2024-01-01'+i::INTEGER)::TIMESTAMP_MS TIMESTAMP'2024-01-01'+to_seconds(i) (TIMESTAMP'2024-01-01'+to_seconds(i))::TIMESTAMP_NS (TIMESTAMP'2024-01-01'+to_seconds(i))::TIMESTAMPTZ TIME'00:00:01'+to_seconds(i) (TIME'00:00:01'+to_seconds(i))::TIME_NS
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE between_known IS DISTINCT FROM ${line}) AS between_known, count(*) FILTER (WHERE past IS DISTINCT FROM ${line}) AS past,
+       count(*) FILTER (WHERE before IS DISTINCT FROM ${line}) AS before
+FROM (SELECT i, fill(CASE WHEN i % 100 = 0 THEN ${line} END) OVER (ORDER BY i) AS between_known,
+             fill(CASE WHEN i IN (0, 7) THEN ${line} END) OVER (ORDER BY i) AS past,
+             fill(CASE WHEN i IN (993, 1000) THEN ${line} END) OVER (ORDER BY i) AS before
+      FROM range(1001) t(i)) t;
+----
+rows	between_known	past	before
+1001	0	0	0
+
+endloop
+
+# The rows can be ordered by any of these types, down as well as up.
+foreach key (i-50)::TINYINT i::USMALLINT i*1000000007 i::HUGEINT*1000000000000000000000000000 i::UHUGEINT*3000000000000000000000000000000000000 (i*0.01)::DECIMAL(9,2) (i*0.01)::DECIMAL(38,10) i/10.0 (i/8.0)::REAL DATE'2024-01-01'+i::INTEGER TIMESTAMP'2024-01-01'+to_seconds(i) TIME'00:00:01'+to_seconds(i)
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE between_known IS DISTINCT FROM i) AS between_known, count(*) FILTER (WHERE down IS DISTINCT FROM i) AS down,
+       count(*) FILTER (WHERE steep IS DISTINCT FROM i * 123456789012) AS steep,
+       count(*) FILTER (WHERE past IS DISTINCT FROM i::DECIMAL(38,10)) AS past, count(*) FILTER (WHERE before IS DISTINCT FROM i::DECIMAL(38,10)) AS before
+FROM (SELECT i, fill(CASE WHEN i % 100 = 0 THEN i END) OVER (ORDER BY ${key}) AS between_known,
+             fill(CASE WHEN i % 100 = 0 THEN i END) OVER (ORDER BY ${key} DESC) AS down,
+             fill(CASE WHEN i % 100 = 0 THEN i * 123456789012 END) OVER (ORDER BY ${key}) AS steep,
+             fill(CASE WHEN i IN (0, 7) THEN i::DECIMAL(38,10) END) OVER (ORDER BY ${key}) AS past,
+             fill(CASE WHEN i IN (93, 100) THEN i::DECIMAL(38,10) END) OVER (ORDER BY ${key}) AS before
+      FROM range(101) t(i)) t;
+----
+rows	between_known	down	steep	past	before
+101	0	0	0	0	0
+
+endloop
+
+# Whole numbers count as exactly as DOUBLE or REAL keys as they do as integers.
+foreach key k::BIGINT k::DOUBLE k::REAL (1700000000+k)::DOUBLE
+
+query
+SELECT k, fill(v) OVER (ORDER BY ${key}) AS filled, fill(v::DECIMAL(38,10)) OVER (ORDER BY ${key}) AS decimals
+FROM (VALUES (0, 0), (29, NULL), (57, NULL), (100, 1000000000000000000), (129, NULL)) t(k, v) ORDER BY k;
+----
+k	filled	decimals
+0	0	0.0000000000
+29	290000000000000000	290000000000000000.0000000000
+57	570000000000000000	570000000000000000.0000000000
+100	1000000000000000000	1000000000000000000.0000000000
+129	1290000000000000000	1290000000000000000.0000000000
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE filled IS DISTINCT FROM expected) AS wrong
+FROM (SELECT fill(v) OVER (ORDER BY ${key}) AS filled, fill(v) OVER (ORDER BY k) AS expected
+      FROM (SELECT k, CASE WHEN k % 49 = 0 THEN k * k * 10007030021 END AS v FROM range(9801) t(k)) t) t;
+----
+rows	wrong
+9801	0
+
+endloop
+
+# Other numbers land on the line as long as a DOUBLE tells its steps apart, also at a small part of the way.
+foreach key 1000+k*0.001::DOUBLE k*0.7::DOUBLE-300 k*1e-20
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE filled IS DISTINCT FROM k * 1000003) AS wrong
+FROM (SELECT k, fill(CASE WHEN k % 49 = 0 THEN k * 1000003 END) OVER (ORDER BY ${key}) AS filled FROM range(981) t(k)) t;
+----
+rows	wrong
+981	0
+
+endloop
+
+query
+SELECT k, fill(v) OVER (ORDER BY k) AS filled, fill(v::HUGEINT * 100000000000000000000) OVER (ORDER BY k) AS wide
+FROM (VALUES (0::DOUBLE, 0), (1e-30, NULL), (3e-25, NULL), (3e-18, NULL), (1e-17, NULL), (1, 1000000000000000000)) t(k, v) ORDER BY k;
+----
+k	filled	wide
+0	0	0
+1e-30	0	100000000
+3e-25	0	30000000000000
+3e-18	3	300000000000000000000
+1e-17	10	1000000000000000000000
+1	1000000000000000000	100000000000000000000000000000000000000
+
+# Keys and values that are both 100 bits wide.
+query
+SELECT k, fill(CASE WHEN known THEN k END) OVER (ORDER BY k) AS filled, fill(CASE WHEN known THEN k::DECIMAL(38,2) END) OVER (ORDER BY k) AS decimals
+FROM (VALUES (-1000000000000000000000000000000::HUGEINT, false), (0, true), (1, false), (1000000000000000000000000000000, false), (2999999999999999999999999999999, false),
+             (3000000000000000000000000000000, true), (6000000000000000000000000000001, false)) t(k, known)
+ORDER BY k;
+----
+k	filled	decimals
+-1000000000000000000000000000000	-1000000000000000000000000000000	-1000000000000000000000000000000.00
+0	0	0.00
+1	1	1.00
+1000000000000000000000000000000	1000000000000000000000000000000	1000000000000000000000000000000.00
+2999999999999999999999999999999	2999999999999999999999999999999	2999999999999999999999999999999.00
+3000000000000000000000000000000	3000000000000000000000000000000	3000000000000000000000000000000.00
+6000000000000000000000000000001	6000000000000000000000000000001	6000000000000000000000000000001.00
+
+# The same distances for floating-point values.
+query
+SELECT k, fill(v) OVER (ORDER BY k) AS filled, fill(v::REAL) OVER (ORDER BY k) AS reals
+FROM (VALUES (0::HUGEINT, 0::DOUBLE), (36893488147419103232, NULL), (147573952589676412928, 1), (590295810358705651712, NULL)) t(k, v)
+ORDER BY k;
+----
+k	filled	reals
+0	0	0
+36893488147419103232	0.25	0.25
+147573952589676412928	1	1
+590295810358705651712	4	4
+
+# A half is truncated between two known rows. Past them it goes to the even distance from the smaller one: 17.5 to 18 and 22.5 to 22 from 10,
+# but -17.5 to -17 and -22.5 to -23 from -15.
+foreach type SMALLINT BIGINT HUGEINT UHUGEINT DECIMAL(4,0) DECIMAL(38,0)
+
+query
+SELECT i, fill(v::${type}) OVER (ORDER BY i) AS filled FROM (VALUES (1, 10), (2, NULL), (3, 15), (4, NULL), (6, NULL)) t(i, v) ORDER BY i;
+----
+i	filled
+1	10
+2	12
+3	15
+4	18
+6	22
+
+endloop
+
+query
+SELECT i, fill(v) OVER (ORDER BY i) AS filled, fill(d) OVER (ORDER BY i) AS decimals
+FROM (VALUES (1, -10, -0.1::DECIMAL(38,1)), (2, NULL, NULL), (3, -15, -0.2), (4, NULL, NULL), (6, NULL, NULL)) t(i, v, d) ORDER BY i;
+----
+i	filled	decimals
+1	-10	-0.1
+2	-12	-0.1
+3	-15	-0.2
+4	-17	-0.2
+6	-23	-0.4
+
+# The ends of each type, between two rows and past them.
+query
+SELECT i, fill(b) OVER (ORDER BY i) AS b, fill(u) OVER (ORDER BY i) AS u, fill(h) OVER (ORDER BY i) AS h, fill(w) OVER (ORDER BY i) AS w
+FROM (VALUES (0, '-9223372036854775808'::BIGINT, 18446744073709551615::UBIGINT, -1::HUGEINT, 340282366920938463463374607431768211455::UHUGEINT),
+             (1, NULL, NULL, NULL, NULL),
+             (2, 9223372036854775807, 18446744073709551613, '-170141183460469231731687303715884105728', 340282366920938463463374607431768211455),
+             (4, NULL, NULL, NULL, NULL)) t(i, b, u, h, w)
+ORDER BY i;
+----
+i	b	u	h	w
+0	-9223372036854775808	18446744073709551615	-1	340282366920938463463374607431768211455
+1	0	18446744073709551614	-85070591730234615865843651857942052864	340282366920938463463374607431768211455
+2	9223372036854775807	18446744073709551613	-170141183460469231731687303715884105728	340282366920938463463374607431768211455
+4	NULL	18446744073709551611	NULL	340282366920938463463374607431768211455
+
+query
+SELECT i, fill(far) OVER (ORDER BY i) AS far, fill(odd) OVER (ORDER BY i) AS odd
+FROM (VALUES (0, -9000000000000000000, 0), (1, 0, 1152921504606846977), (2, NULL, NULL), (3, NULL, NULL)) t(i, far, odd) ORDER BY i;
+----
+i	far	odd
+0	-9000000000000000000	0
+1	0	1152921504606846977
+2	9000000000000000000	2305843009213693954
+3	NULL	3458764513820540931
+
+# Floating-point values: a constant stays what it is, a line is right to the last digits.
+query
+SELECT i, fill(c) OVER (ORDER BY i) AS c, fill(r) OVER (ORDER BY i) AS r, round(fill(l) OVER (ORDER BY i), 12) AS l
+FROM (VALUES (1, NULL, NULL, NULL), (3, 0.1::DOUBLE, 0.7::REAL, 0.3::DOUBLE), (4, NULL, NULL, NULL), (10, 0.1, 0.7, 1.0), (17, NULL, NULL, NULL)) t(i, c, r, l) ORDER BY i;
+----
+i	c	r	l
+1	0.1	0.7	0.1
+3	0.1	0.7	0.3
+4	0.1	0.7	0.4
+10	0.1	0.7	1
+17	0.1	0.7	1.7
+
+# A missing row farther from the known ones than any DOUBLE.
+query
+SELECT x, fill(v) OVER (ORDER BY x) AS filled FROM (VALUES (-1.7e308::DOUBLE, NULL), (1e308, 1), (1.1e308, 2)) t(x, v) ORDER BY x;
+----
+x	filled
+-1.7e+308	-26
+1e+308	1
+1.1e+308	2
+
+# A missing row with the key of a known one gets its value, and two known rows with the same key continue as a flat line.
+foreach key k::SMALLINT k::HUGEINT k::DOUBLE k::DECIMAL(38,10) DATE'2024-01-01'+k
+
+query
+SELECT k, fill(line) OVER (ORDER BY ${key}) AS line, fill(flat) OVER (ORDER BY ${key}) AS flat, fill(flat::DOUBLE) OVER (ORDER BY ${key}) AS flat_double
+FROM (VALUES (0, NULL, NULL), (1, 10, 7), (1, NULL, 7), (2, 20, NULL), (2, NULL, NULL), (3, NULL, NULL)) t(k, line, flat) ORDER BY k, line;
+----
+k	line	flat	flat_double
+0	0	7	7
+1	10	7	7
+1	10	7	7
+2	20	7	7
+2	20	7	7
+3	30	7	7
+
+endloop

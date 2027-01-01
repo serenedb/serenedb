@@ -11,12 +11,15 @@
 
 #include <absl/algorithm/container.h>
 
+#include <array>
 #include <cmath>
+#include <memory>
+#include <span>
+#include <vector>
 
-#include "iresearch/types/operator/abs.hpp"
-#include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -31,94 +34,42 @@
 #include "server/function/aggregate/list_aggregate.hpp"
 #include "server/function/aggregate/quantile_state.hpp"
 #include "server/function/binder.hpp"
+#include "server/function/scalar/operator/interpolate.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
 
-// Descending order is encoded as a negative quantile parameter. A zero fraction
-// is stored as negative zero, so use the sign bit to detect that case as well.
-static bool QuantileDescending(const Value& q) {
-  return std::signbit(q.GetValue<double>());
-}
-
-template<typename INPUT_TYPE>
-struct IndirectLess {
-  explicit IndirectLess(const INPUT_TYPE* inputs_p) : inputs(inputs_p) {}
-
-  bool operator()(const idx_t& lhi, const idx_t& rhi) const {
-    return inputs[lhi] < inputs[rhi];
-  }
-
-  const INPUT_TYPE* inputs;
-};
-
-template<typename T>
-static inline T QuantileAbs(const T& t) {
-  return AbsOperator::Operation<T, T>(t);
-}
-
-template<>
-inline Value QuantileAbs(const Value& v) {
-  const auto& type = v.type();
-  switch (type.id()) {
-    case LogicalTypeId::DECIMAL: {
-      const auto integral = IntegralValue::Get(v);
-      const auto width = DecimalType::GetWidth(type);
-      const auto scale = DecimalType::GetScale(type);
-      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
-        return Value::DECIMAL(
-          QuantileAbs<T>(Cast::Operation<hugeint_t, T>(integral)), width,
-          scale);
-      });
-    }
-    default:
-      return Value::DOUBLE(QuantileAbs<double>(v.GetValue<double>()));
-  }
-}
-
 //===--------------------------------------------------------------------===//
 // Quantile Bind Data
 //===--------------------------------------------------------------------===//
-
+// Descending order is encoded as a negative quantile parameter. A zero fraction
+// is stored as negative zero, so use the sign bit to detect that case as well.
 QuantileBindData::QuantileBindData(ClientContext& context,
-                                   const Value& quantile_p)
-  : context(context),
-    quantiles(1, QuantileValue(QuantileAbs(quantile_p))),
-    order(1, 0),
-    desc(QuantileDescending(quantile_p)) {}
-
-QuantileBindData::QuantileBindData(ClientContext& context,
-                                   std::span<const Value> quantiles_p)
+                                   const std::span<const double> parameters)
   : context(context) {
-  std::vector<Value> normalised;
-  size_t pos = 0;
-  size_t neg = 0;
-  for (idx_t i = 0; i < quantiles_p.size(); ++i) {
-    const auto& q = quantiles_p[i];
-    pos += (q > 0);
-    neg += QuantileDescending(q);
-    normalised.push_back(QuantileAbs(q));
-    order.push_back(i);
+  bool ascending = false;
+  for (const auto parameter : parameters) {
+    ascending |= parameter > 0;
+    desc |= std::signbit(parameter);
   }
-  if (pos && neg) {
+  if (ascending && desc) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("QUANTILE parameters must have consistent signs"));
   }
-  desc = (neg > 0);
-
-  IndirectLess<Value> lt(normalised.data());
-  absl::c_sort(order, lt);
-
-  for (const auto& q : normalised) {
-    quantiles.emplace_back(q);
+  quantiles.reserve(parameters.size());
+  order.reserve(parameters.size());
+  for (const auto parameter : parameters) {
+    order.push_back(quantiles.size());
+    quantiles.push_back(FindShare(std::abs(parameter), desc));
   }
+  absl::c_sort(order, [&](const idx_t left, const idx_t right) {
+    return quantiles[left].part < quantiles[right].part;
+  });
 }
 
 bool QuantileBindData::Equals(const FunctionData& other_p) const {
-  auto& other = downCast<QuantileBindData>(other_p);
-  return desc == other.desc && quantiles == other.quantiles &&
-         order == other.order;
+  return quantiles == downCast<QuantileBindData>(other_p).quantiles;
 }
 
 void QuantileBindData::Serialize(Serializer& serializer,
@@ -126,8 +77,9 @@ void QuantileBindData::Serialize(Serializer& serializer,
                                  const BoundAggregateFunction& function) {
   auto& bind_data = downCast<QuantileBindData>(*bind_data_p);
   std::vector<Value> raw;
+  raw.reserve(bind_data.quantiles.size());
   for (const auto& q : bind_data.quantiles) {
-    raw.emplace_back(q.val);
+    raw.push_back(Value::DOUBLE(q.part));
   }
   serializer.WriteProperty(100, "quantiles", raw);
   serializer.WriteProperty(101, "order", bind_data.order);
@@ -142,8 +94,9 @@ std::unique_ptr<FunctionData> QuantileBindData::Deserialize(
   deserializer.ReadProperty(100, "quantiles", raw);
   deserializer.ReadProperty(101, "order", result->order);
   deserializer.ReadProperty(102, "desc", result->desc);
+  result->quantiles.reserve(raw.size());
   for (const auto& r : raw) {
-    result->quantiles.emplace_back(r);
+    result->quantiles.push_back(FindShare(r.GetValue<double>(), result->desc));
   }
   return std::move(result);
 }
@@ -151,11 +104,6 @@ std::unique_ptr<FunctionData> QuantileBindData::Deserialize(
 //===--------------------------------------------------------------------===//
 // Quantile Casts
 //===--------------------------------------------------------------------===//
-template<>
-interval_t QuantileCast::Operation(const dtime_t& src, Vector& result) {
-  return {0, 0, src.value};
-}
-
 template<>
 string_t QuantileCast::Operation(const string_t& src, Vector& result) {
   return StringVector::CopyBlob(result, src);
@@ -174,7 +122,7 @@ struct QuantileScalarOperation : public QuantileOperation {
       return;
     }
     using INPUT = STATE::InputType;
-    SelectQuantiles<INPUT, DISCRETE>(
+    SelectQuantiles<INPUT, DISCRETE, T>(
       finalize_data, state.linked_list,
       [&](idx_t, const auto& interp, const INPUT* values) {
         target =
@@ -188,45 +136,24 @@ struct QuantileScalarOperation : public QuantileOperation {
                      const_data_ptr_t g_state, data_ptr_t l_state,
                      const SubFrames* subframes_per_row, idx_t count,
                      Vector& result, idx_t row_idx) {
-    auto& state = *reinterpret_cast<STATE*>(l_state);
-    auto gstate = reinterpret_cast<const STATE*>(g_state);
-
-    auto& data = state.GetOrCreateWindowCursor(partition);
-    const auto& fmask = partition.filter_mask;
-
-    WindowIncludedRows<INPUT_TYPE> included{fmask, data};
-
-    D_ASSERT(aggr_input_data.bind_data);
-    auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
-
-    auto rdata = FlatVector::GetDataMutable<RESULT_TYPE>(result);
-    auto& rmask = FlatVector::ValidityMutable(result);
-
-    const auto& quantile = bind_data.quantiles[0];
-    auto& window_state = state.GetOrCreateWindowState();
-    D_ASSERT(gstate && gstate->window_tree);
-    const auto tree = gstate->window_tree->ForBatch(
-      aggr_input_data, partition, subframes_per_row, count, DISCRETE ? 1 : 2,
-      window_state.prevs);
-    typename QuantileSortTree<INPUT_TYPE>::Ranges ranges;
-    for (idx_t ridx = 0; ridx < count; ++ridx) {
-      const auto& frames = subframes_per_row[ridx];
-      if (!tree) {
-        window_state.UpdateFrames(partition, data, included, frames);
-      }
-      const auto n =
-        tree ? tree->FrameRanges(frames, ranges) : window_state.values.Size();
-      if (!n) {
-        rmask.Set(ridx, false);
-        continue;
-      }
-
-      rdata[ridx] =
-        tree ? tree->template WindowScalar<RESULT_TYPE, DISCRETE>(
-                 data, ranges, frames.size(), n, result, quantile)
-             : window_state.template WindowScalar<RESULT_TYPE, DISCRETE>(
-                 n, result, quantile, bind_data.desc);
-    }
+    const auto& quantile =
+      downCast<QuantileBindData>(*aggr_input_data.bind_data).quantiles[0];
+    auto* rdata = FlatVector::GetDataMutable<RESULT_TYPE>(result);
+    QuantileFrames<INPUT_TYPE> frames(partition, g_state, l_state,
+                                      {subframes_per_row, count},
+                                      DISCRETE ? 1 : 2);
+    idx_t interpolated = 1;
+    QuantileInterpolator<DISCRETE, RESULT_TYPE> interp(quantile, interpolated);
+    frames.ForEach(
+      FlatVector::ValidityMutable(result),
+      [&](const idx_t row, const idx_t n, const auto& select) IRS_FORCE_INLINE {
+        if (n != interpolated) {
+          interp = {quantile, n};
+          interpolated = n;
+        }
+        rdata[row] =
+          SelectQuantile<INPUT_TYPE, RESULT_TYPE>(interp, select, result);
+      });
   }
 };
 
@@ -311,7 +238,7 @@ struct QuantileScalarFallback : QuantileOperation {
       finalize_data.ReturnNull();
       return;
     }
-    SelectQuantiles<string_t, true>(
+    SelectQuantiles<string_t, true, string_t>(
       finalize_data, state.linked_list,
       [&](idx_t, const auto&, const string_t* sort_key) {
         DecodeQuantileSortKey<COLLATED>(finalize_data, *sort_key,
@@ -345,7 +272,7 @@ struct QuantileListOperation : QuantileOperation {
     auto rdata = FlatVector::GetDataMutable<CHILD_TYPE>(result);
 
     using INPUT = STATE::InputType;
-    SelectQuantiles<INPUT, DISCRETE>(
+    SelectQuantiles<INPUT, DISCRETE, CHILD_TYPE>(
       finalize_data, state.linked_list,
       [&](const idx_t q, const auto& interp, const INPUT* values) {
         rdata[ridx + q] =
@@ -363,48 +290,35 @@ struct QuantileListOperation : QuantileOperation {
                      const_data_ptr_t g_state, data_ptr_t l_state,
                      const SubFrames* subframes_per_row, idx_t count,
                      Vector& list, idx_t row_idx) {
-    auto& state = *reinterpret_cast<STATE*>(l_state);
-    auto gstate = reinterpret_cast<const STATE*>(g_state);
-
-    auto& data = state.GetOrCreateWindowCursor(partition);
-    const auto& fmask = partition.filter_mask;
-
-    D_ASSERT(aggr_input_data.bind_data);
-    auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
-
-    WindowIncludedRows<INPUT_TYPE> included{fmask, data};
-
-    // Result is a constant LIST<RESULT_TYPE> with a fixed length
-    auto& lmask = FlatVector::ValidityMutable(list);
-
-    auto& window_state = state.GetOrCreateWindowState();
-    D_ASSERT(gstate && gstate->window_tree);
-    const auto tree = gstate->window_tree->ForBatch(
-      aggr_input_data, partition, subframes_per_row, count,
-      bind_data.quantiles.size() * (DISCRETE ? 1 : 2), window_state.prevs);
-    typename QuantileSortTree<INPUT_TYPE>::Ranges ranges;
-    for (idx_t lidx = 0; lidx < count; ++lidx) {
-      const auto& frames = subframes_per_row[lidx];
-      if (!tree) {
-        window_state.UpdateFrames(partition, data, included, frames);
-      }
-      const auto n =
-        tree ? tree->FrameRanges(frames, ranges) : window_state.values.Size();
-      if (!n) {
-        lmask.Set(lidx, false);
-        continue;
-      }
-
-      WriteQuantileList<CHILD_TYPE>(
-        list, lidx, bind_data,
-        [&](const QuantileValue& quantile, Vector& result) {
-          return tree
-                   ? tree->template WindowScalar<CHILD_TYPE, DISCRETE>(
-                       data, ranges, frames.size(), n, result, quantile)
-                   : window_state.template WindowScalar<CHILD_TYPE, DISCRETE>(
-                       n, result, quantile, bind_data.desc);
-        });
+    const auto& bind_data =
+      downCast<QuantileBindData>(*aggr_input_data.bind_data);
+    const std::span quantiles(bind_data.quantiles);
+    QuantileFrames<INPUT_TYPE> frames(partition, g_state, l_state,
+                                      {subframes_per_row, count},
+                                      quantiles.size() * (DISCRETE ? 1 : 2));
+    idx_t interpolated = 1;
+    QuantileInterpolators<DISCRETE, CHILD_TYPE> interpolators;
+    interpolators.reserve(quantiles.size());
+    for (const auto& quantile : quantiles) {
+      interpolators.emplace_back(quantile, interpolated);
     }
+    const std::span interps(interpolators);
+    frames.ForEach(FlatVector::ValidityMutable(list),
+                   [&](const idx_t row, const idx_t n, const auto& select)
+                     IRS_FORCE_INLINE {
+                       if (n != interpolated) {
+                         for (idx_t q = 0; q < interps.size(); ++q) {
+                           interps[q] = {quantiles[q], n};
+                         }
+                         interpolated = n;
+                       }
+                       WriteQuantileList<CHILD_TYPE>(
+                         list, row, bind_data,
+                         [&](const idx_t q, Vector& result) IRS_FORCE_INLINE {
+                           return SelectQuantile<INPUT_TYPE, CHILD_TYPE>(
+                             interps[q], select, result);
+                         });
+                     });
   }
 };
 
@@ -432,7 +346,7 @@ struct QuantileListFallback : QuantileOperation {
     ListVector::Reserve(finalize_data.result,
                         ridx + bind_data.quantiles.size());
 
-    SelectQuantiles<string_t, true>(
+    SelectQuantiles<string_t, true, string_t>(
       finalize_data, state.linked_list,
       [&](const idx_t q, const auto&, const string_t* sort_key) {
         DecodeQuantileSortKey<COLLATED>(finalize_data, *sort_key, result,
@@ -450,8 +364,7 @@ struct QuantileListFallback : QuantileOperation {
 //===--------------------------------------------------------------------===//
 template<typename OP>
 AggregateFunction GetDiscreteQuantileTemplated(const LogicalType& type) {
-  return irs::ResolveOr<
-    DecimalTypes::With<int8_t, float, double, interval_t, string_t>>(
+  return irs::ResolveOr<DecimalTypes::With<int8_t, float, double, string_t>>(
     type.InternalType(),
     [&]<typename T> { return OP::template GetFunction<T>(type); },
     [&] { return OP::GetFallback(type); });
@@ -635,8 +548,6 @@ AggregateFunction GetContinuousQuantileTemplated(const LogicalType& type) {
       return OP::template GetFunction<dtime_t, dtime_t>(type, type);
     case LogicalTypeId::TIME_TZ:
       return OP::template GetFunction<dtime_tz_t, dtime_tz_t>(type, type);
-    case LogicalTypeId::INTERVAL:
-      return OP::template GetFunction<interval_t, interval_t>(type, type);
     default:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unimplemented continuous quantile aggregate"));
@@ -680,7 +591,10 @@ struct ListContinuousQuantile {
 };
 
 AggregateFunction GetContinuousQuantile(const LogicalType& type) {
-  auto fun = GetContinuousQuantileTemplated<ScalarContinuousQuantile>(type);
+  auto fun = type.id() == LogicalTypeId::INTERVAL
+               ? ScalarContinuousQuantile::GetFunction<interval_t, interval_t>(
+                   type, type)
+               : GetContinuousQuantileTemplated<ScalarContinuousQuantile>(type);
   fun.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
   return fun;
 }
@@ -692,52 +606,51 @@ AggregateFunction GetContinuousQuantileList(const LogicalType& type) {
 //===--------------------------------------------------------------------===//
 // Quantile binding
 //===--------------------------------------------------------------------===//
-static Value CheckQuantile(const Value& quantile_val) {
-  if (quantile_val.IsNull()) {
+namespace {
+
+double CheckQuantile(const Value& parameter) {
+  if (parameter.IsNull()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG("QUANTILE parameter cannot be NULL"));
   }
-  auto quantile = quantile_val.GetValue<double>();
+  const auto quantile = parameter.GetValue<double>();
   if (quantile < -1 || quantile > 1) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
       ERR_MSG("QUANTILE can only take parameters in the range [-1, 1]"));
   }
-  if (Value::IsNan(quantile)) {
+  if (std::isnan(quantile)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                     ERR_MSG("QUANTILE parameter cannot be NaN"));
   }
-
-  return quantile_val;
+  return quantile;
 }
 
 //! Binds the quantile parameter into the bind data. It stays part of the
 //! expression tree, and the aggregate is handed it along with the input - the
 //! update callbacks only consume the leading input argument
 std::unique_ptr<FunctionData> BindQuantile(BindAggregateFunctionInput& input) {
-  auto& arguments = input.GetArguments();
-  if (arguments.size() < 2) {
+  if (input.GetArguments().size() < 2) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
       ERR_MSG("QUANTILE requires a range argument between [0, 1]"));
   }
-  auto quantile_val = input.GetNonNullConstant(1);
-  std::vector<Value> quantiles;
-  switch (quantile_val.type().id()) {
-    case LogicalTypeId::LIST:
-    case LogicalTypeId::ARRAY:
-      for (const auto& element_val : ListOrArrayChildren(quantile_val)) {
-        quantiles.push_back(CheckQuantile(element_val));
-      }
-      break;
-    default:
-      quantiles.push_back(CheckQuantile(quantile_val));
-      break;
+  const auto parameter = input.GetNonNullConstant(1);
+  std::vector<double> quantiles;
+  if (parameter.type().id() == LogicalTypeId::LIST) {
+    const auto& children = ListValue::GetChildren(parameter);
+    quantiles.reserve(children.size());
+    for (const auto& child : children) {
+      quantiles.push_back(CheckQuantile(child));
+    }
+  } else {
+    quantiles.push_back(CheckQuantile(parameter));
   }
-
   return std::make_unique<QuantileBindData>(input.GetClientContext(),
                                             quantiles);
 }
+
+}  // namespace
 
 //===--------------------------------------------------------------------===//
 // Function definitions
@@ -777,7 +690,40 @@ static bool CanInterpolate(const LogicalType& type) {
   }
 }
 
-struct MedianFunction {
+template<typename Function>
+struct KeyedQuantile {
+  static void Choose(BoundAggregateFunction& function, const LogicalType& type,
+                     optional_ptr<const Expression> key) {
+    function.ReplaceImplementation(
+      key ? Function::GetCollatedAggregate(type, key->GetReturnType())
+          : Function::GetAggregate(type));
+  }
+
+  static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
+    auto& arguments = input.GetArguments();
+    auto bind_data = BindQuantile(input);
+    auto key = CollatedQuantileKey(input.GetClientContext(), *arguments[0]);
+    Choose(input.GetBoundFunction(), arguments[0]->GetReturnType(), key.get());
+    if (key) {
+      arguments.push_back(std::move(key));
+    }
+    return bind_data;
+  }
+
+  static std::unique_ptr<FunctionData> Deserialize(
+    Deserializer& deserializer, BoundAggregateFunction& function) {
+    auto bind_data = QuantileBindData::Deserialize(deserializer, function);
+    const auto& children =
+      deserializer.Get<const std::vector<std::unique_ptr<Expression>>&>();
+    const auto& arguments = function.GetArguments();
+    Choose(
+      function, arguments[0],
+      children.size() > arguments.size() ? children.back().get() : nullptr);
+    return bind_data;
+  }
+};
+
+struct MedianFunction : KeyedQuantile<MedianFunction> {
   static AggregateFunction GetAggregate(const LogicalType& type) {
     return Describe(CanInterpolate(type) ? GetContinuousQuantile(type)
                                          : GetDiscreteQuantile(type));
@@ -797,56 +743,24 @@ struct MedianFunction {
     return fun;
   }
 
-  static std::unique_ptr<FunctionData> Deserialize(
-    Deserializer& deserializer, BoundAggregateFunction& function) {
-    auto bind_data = QuantileBindData::Deserialize(deserializer, function);
-
-    auto& input_type = function.GetArguments()[0];
-    function.ReplaceImplementation(GetAggregate(input_type));
-    return bind_data;
-  }
-
   static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
-    auto& function = input.GetBoundFunction();
     auto& arguments = input.GetArguments();
     FunctionBinder::DropDomain(input.GetClientContext(), arguments[0]);
     const auto type = arguments[0]->GetReturnType();
     auto key = CanInterpolate(type)
                  ? nullptr
                  : CollatedQuantileKey(input.GetClientContext(), *arguments[0]);
+    Choose(input.GetBoundFunction(), type, key.get());
     if (key) {
-      function.ReplaceImplementation(
-        GetCollatedAggregate(type, key->GetReturnType()));
       arguments.push_back(std::move(key));
-    } else {
-      function.ReplaceImplementation(GetAggregate(type));
     }
     return std::make_unique<QuantileBindData>(input.GetClientContext(),
-                                              Value::DECIMAL(int16_t(5), 2, 1));
+                                              std::array{0.5});
   }
 };
 
-static std::unique_ptr<FunctionData> BindDiscreteQuantile(
-  BindAggregateFunctionInput& input,
-  AggregateFunction (*get_aggregate)(const LogicalType&),
-  AggregateFunction (*get_collated_aggregate)(const LogicalType&,
-                                              const LogicalType&)) {
-  auto& function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-  auto bind_data = BindQuantile(input);
-  const auto type = arguments[0]->GetReturnType();
-  auto key = CollatedQuantileKey(input.GetClientContext(), *arguments[0]);
-  if (key) {
-    function.ReplaceImplementation(
-      get_collated_aggregate(type, key->GetReturnType()));
-    arguments.push_back(std::move(key));
-  } else {
-    function.ReplaceImplementation(get_aggregate(type));
-  }
-  return bind_data;
-}
-
-struct DiscreteQuantileListFunction {
+struct DiscreteQuantileListFunction
+  : KeyedQuantile<DiscreteQuantileListFunction> {
   static AggregateFunction GetAggregate(const LogicalType& type) {
     return Describe(GetDiscreteQuantileList(type));
   }
@@ -870,22 +784,9 @@ struct DiscreteQuantileListFunction {
     fun.SetIsHolistic(true);
     return fun;
   }
-
-  static std::unique_ptr<FunctionData> Deserialize(
-    Deserializer& deserializer, BoundAggregateFunction& function) {
-    auto bind_data = QuantileBindData::Deserialize(deserializer, function);
-
-    auto& input_type = function.GetArguments()[0];
-    function.ReplaceImplementation(GetAggregate(input_type));
-    return bind_data;
-  }
-
-  static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
-    return BindDiscreteQuantile(input, GetAggregate, GetCollatedAggregate);
-  }
 };
 
-struct DiscreteQuantileFunction {
+struct DiscreteQuantileFunction : KeyedQuantile<DiscreteQuantileFunction> {
   static AggregateFunction GetAggregate(const LogicalType& type) {
     return Describe(GetDiscreteQuantile(type));
   }
@@ -907,25 +808,6 @@ struct DiscreteQuantileFunction {
     fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
     fun.SetIsHolistic(true);
     return fun;
-  }
-
-  static std::unique_ptr<FunctionData> Deserialize(
-    Deserializer& deserializer, BoundAggregateFunction& function) {
-    auto bind_data = QuantileBindData::Deserialize(deserializer, function);
-    auto& quantile_data = downCast<QuantileBindData>(*bind_data);
-
-    auto& input_type = function.GetArguments()[0];
-    if (quantile_data.quantiles.size() == 1) {
-      function.ReplaceImplementation(GetAggregate(input_type));
-    } else {
-      function.ReplaceImplementation(
-        DiscreteQuantileListFunction::GetAggregate(input_type));
-    }
-    return bind_data;
-  }
-
-  static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
-    return BindDiscreteQuantile(input, GetAggregate, GetCollatedAggregate);
   }
 };
 
@@ -1031,7 +913,6 @@ AggregateFunctionSet QuantileDiscFun::GetFunctions() {
   set.AddFunction(EmptyQuantileFunction<DiscreteQuantileListFunction>(
     LogicalType::ANY, LogicalType::ANY,
     LogicalType::LIST(LogicalType::DOUBLE)));
-  // this function is here for deserialization - it cannot be called by users
   set.AddFunction(EmptyQuantileFunction<DiscreteQuantileFunction>(
     LogicalType::ANY, LogicalType::ANY, LogicalType::INVALID));
   return set;

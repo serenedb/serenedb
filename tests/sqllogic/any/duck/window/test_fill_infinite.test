@@ -1,0 +1,117 @@
+control substitution on
+
+# description: FILL skips infinite values and leaves the rows whose ordering value is NULL, infinite or NaN alone
+
+statement ok
+CREATE TABLE infinite_values (i INTEGER, n DOUBLE, r REAL, ts TIMESTAMP, d DATE);
+
+statement ok
+INSERT INTO infinite_values VALUES (1, NULL, NULL, NULL, NULL), (2, 'infinity', 'infinity', 'infinity', 'infinity'), (3, 10, 10, '2024-01-03', '2024-01-03'),
+  (4, NULL, NULL, NULL, NULL), (5, '-infinity', '-infinity', '-infinity', '-infinity'), (6, NULL, NULL, NULL, NULL), (7, 40, 40, '2024-01-07', '2024-01-07'),
+  (8, NULL, NULL, NULL, NULL), (9, 'nan', 'nan', 'infinity', 'infinity'), (10, NULL, NULL, NULL, NULL);
+
+foreach column n r
+
+query
+SELECT i, up, down, by_rank, by_rank_down
+FROM (SELECT i, ${column} AS v, fill(${column}) OVER (ORDER BY i) AS up, fill(${column}) OVER (ORDER BY i DESC) AS down, fill(${column} ORDER BY i) OVER (ORDER BY i % 3, i) AS by_rank,
+             fill(${column} ORDER BY i DESC) OVER (ORDER BY i % 4, i) AS by_rank_down
+      FROM infinite_values) t
+WHERE v IS NULL
+ORDER BY i;
+----
+i	up	down	by_rank	by_rank_down
+1	-5	-5	-5	-5
+4	17.5	17.5	17.5	17.5
+6	32.5	32.5	32.5	32.5
+8	47.5	47.5	47.5	47.5
+10	62.5	62.5	62.5	62.5
+
+endloop
+
+foreach column ts d
+
+query
+SELECT i, up, down, by_rank, by_rank_down
+FROM (SELECT i, ${column} AS v, fill(${column}) OVER (ORDER BY i)::DATE AS up, fill(${column}) OVER (ORDER BY i DESC)::DATE AS down,
+             fill(${column} ORDER BY i) OVER (ORDER BY i % 3, i)::DATE AS by_rank, fill(${column} ORDER BY i DESC) OVER (ORDER BY i % 4, i)::DATE AS by_rank_down
+      FROM infinite_values) t
+WHERE v IS NULL
+ORDER BY i;
+----
+i	up	down	by_rank	by_rank_down
+1	2024-01-01	2024-01-01	2024-01-01	2024-01-01
+4	2024-01-04	2024-01-04	2024-01-04	2024-01-04
+6	2024-01-06	2024-01-06	2024-01-06	2024-01-06
+8	2024-01-08	2024-01-08	2024-01-08	2024-01-08
+10	2024-01-10	2024-01-10	2024-01-10	2024-01-10
+
+endloop
+
+foreach column n r ts d
+
+query
+SELECT count(*) AS changed
+FROM (SELECT ${column} AS v, fill(${column}) OVER (ORDER BY i) AS up, fill(${column} ORDER BY i) OVER (ORDER BY i % 3, i) AS by_rank FROM infinite_values) t
+WHERE v IS NOT NULL AND (v IS DISTINCT FROM up OR v IS DISTINCT FROM by_rank);
+----
+changed
+0
+
+endloop
+
+# Only infinite values: there is nothing to fill with.
+query
+SELECT i, fill(v) OVER (ORDER BY i) AS up, fill(v ORDER BY i) OVER (ORDER BY -i) AS by_rank
+FROM (VALUES (1, NULL), (2, 'infinity'::DATE), (3, NULL)) t(i, v)
+QUALIFY v IS NULL
+ORDER BY i;
+----
+i	up	by_rank
+1	NULL	NULL
+3	NULL	NULL
+
+statement ok
+CREATE TABLE infinite_orderings (id INTEGER, x DOUBLE, ts TIMESTAMP, d DATE, v INTEGER);
+
+statement ok
+INSERT INTO infinite_orderings VALUES (1, 'nan', 'infinity', 'infinity', 7), (2, 3, '2024-01-03', '2024-01-03', NULL), (3, NULL, NULL, NULL, 100), (4, '-infinity', '-infinity', '-infinity', NULL),
+  (5, 'infinity', 'infinity', 'infinity', 5000), (6, 2, '2024-01-02', '2024-01-02', 20), (7, 5, '2024-01-05', '2024-01-05', NULL), (8, NULL, NULL, NULL, NULL), (9, 1, '2024-01-01', '2024-01-01', NULL),
+  (10, 'infinity', 'infinity', 'infinity', NULL), (11, 4, '2024-01-04', '2024-01-04', 40), (12, '-infinity', '-infinity', '-infinity', 1000), (13, 'nan', 'infinity', 'infinity', NULL);
+
+foreach key x x::REAL ts d
+
+query
+SELECT id, up, down, nulls_first, by_rank, by_rank_down
+FROM (SELECT id, v, fill(v) OVER (ORDER BY ${key}) AS up, fill(v) OVER (ORDER BY ${key} DESC NULLS LAST) AS down, fill(v) OVER (ORDER BY ${key} NULLS FIRST) AS nulls_first,
+             fill(v ORDER BY ${key}) OVER (ORDER BY id) AS by_rank, fill(v ORDER BY ${key} DESC NULLS LAST) OVER (ORDER BY id) AS by_rank_down
+      FROM infinite_orderings) t
+WHERE v IS NULL
+ORDER BY id;
+----
+id	up	down	nulls_first	by_rank	by_rank_down
+2	30	30	30	30	30
+4	NULL	NULL	NULL	NULL	NULL
+7	50	50	50	50	50
+8	NULL	NULL	NULL	NULL	NULL
+9	10	10	10	10	10
+10	NULL	NULL	NULL	NULL	NULL
+13	NULL	NULL	NULL	NULL	NULL
+
+endloop
+
+# An argument ordering that starts the window's ordering, whose ties the other keys break.
+query
+SELECT id, filled
+FROM (SELECT id, v, fill(v ORDER BY x) OVER (ORDER BY x, id) AS filled FROM infinite_orderings) t
+WHERE v IS NULL
+ORDER BY id;
+----
+id	filled
+2	30
+4	NULL
+7	50
+8	NULL
+9	10
+10	NULL
+13	NULL

@@ -16,6 +16,7 @@
 
 #include <bit>
 #include <compare>
+#include <limits>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -172,6 +173,10 @@ struct uhugeint_t {  // NOLINT
     const auto high = absl::Uint128High64(value);
     if (high == 0) {
       return static_cast<T>(absl::Uint128Low64(value));
+    }
+    if constexpr (std::numeric_limits<T>::digits >= 64) {
+      return static_cast<T>(high) * T{0x1p64} +
+             static_cast<T>(absl::Uint128Low64(value));
     }
     const auto shift = std::countl_zero(high);
     const auto scaled = value << shift;

@@ -69,14 +69,14 @@ class Hugeint {
     if constexpr (std::is_same_v<T, hugeint_t>) {
       result = value;
     } else if constexpr (std::is_floating_point_v<T>) {
-      if (!(std::abs(value) < T{0x1p127})) {
-        return false;
-      }
-      if (std::abs(value) < T{0x1p63}) {
+      const auto size = std::abs(value);
+      if (size < T{0x1p63}) {
         result = hugeint_t(static_cast<int64_t>(value));
+      } else if (size < T{0x1p127} || value == -T{0x1p127}) {
+        const auto magnitude = uhugeint_t::FromFloat(size);
+        result = hugeint_t::FromUint128(value < 0 ? -magnitude : magnitude);
       } else {
-        const auto size = uhugeint_t::FromFloat(std::abs(value));
-        result = hugeint_t::FromUint128(value < 0 ? -size : size);
+        return false;
       }
     } else if constexpr (std::is_signed_v<T>) {
       result = hugeint_t(static_cast<int64_t>(value));

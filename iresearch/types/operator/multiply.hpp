@@ -15,6 +15,7 @@
 #include <limits>
 #include <utility>
 
+#include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/logical_type.hpp"
@@ -252,8 +253,7 @@ template<>
 inline bool TryDecimalMultiply::Operation(hugeint_t left, hugeint_t right,
                                           hugeint_t& result) {
   return TryMultiplyOperator::Operation(left, right, result) &&
-         result > -kPowersOfTen<hugeint_t>[38] &&
-         result < kPowersOfTen<hugeint_t>[38];
+         Decimal::FitsInt128Width(result);
 }
 
 struct DecimalMultiplyOverflowCheck {

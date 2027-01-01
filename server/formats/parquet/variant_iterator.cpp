@@ -486,8 +486,7 @@ VariantDecimalProperties ParquetVariantNode::GetDecimalProperties() const {
       hugeint_t value;
       value.lower = Load<uint64_t>(value_data);
       value.upper = Load<int64_t>(value_data + sizeof(uint64_t));
-      auto& limit = kPowersOfTen<hugeint_t>[Decimal::MAX_WIDTH_DECIMAL];
-      if (value >= limit || value <= -limit) {
+      if (!Decimal::FitsInt128Width(value)) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Corrupted VARIANT 'value' buffer, DECIMAL16 "
                                 "value exceeds the maximum width of ",

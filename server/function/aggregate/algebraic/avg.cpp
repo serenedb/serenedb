@@ -9,12 +9,15 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <cmath>
 
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/time.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -69,20 +72,26 @@ struct KahanAvgState {
   }
 };
 
-struct AverageDecimalBindData : public FunctionData {
-  explicit AverageDecimalBindData(double scale) : scale(scale) {}
+struct AverageDecimalBindData final : FunctionData {
+  static constexpr uint8_t kExactPowers = 22;
 
-  double scale;
+  explicit AverageDecimalBindData(uint8_t scale)
+    : scale{scale},
+      power{kPowersOfTen<double>[std::min(scale, kExactPowers)]},
+      rest{kPowersOfTen<double>[std::max(scale, kExactPowers) - kExactPowers]} {
+  }
 
- public:
-  std::unique_ptr<FunctionData> Copy() const override {
+  std::unique_ptr<FunctionData> Copy() const final {
     return std::make_unique<AverageDecimalBindData>(scale);
   }
 
-  bool Equals(const FunctionData& other_p) const override {
-    auto& other = downCast<AverageDecimalBindData>(other_p);
-    return scale == other.scale;
+  bool Equals(const FunctionData& other) const final {
+    return scale == downCast<AverageDecimalBindData>(other).scale;
   }
+
+  uint8_t scale;
+  double power;
+  double rest;
 };
 
 struct AverageSetOperation {
@@ -98,22 +107,39 @@ struct AverageSetOperation {
 
 template<typename T>
 T GetAverageDivident(uint64_t count, optional_ptr<FunctionData> bind_data) {
-  T divident = T(count);
-  if (bind_data) {
-    auto& avg_bind_data = downCast<AverageDecimalBindData>(*bind_data);
-    divident *= avg_bind_data.scale;
+  auto divident = static_cast<T>(count);
+  if (!bind_data) {
+    return divident;
+  }
+  const auto& decimal = downCast<AverageDecimalBindData>(*bind_data);
+  if (decimal.scale > AverageDecimalBindData::kExactPowers) [[unlikely]] {
+    divident *= static_cast<T>(decimal.power) * decimal.rest;
+  } else {
+    divident *= decimal.power;
   }
   return divident;
 }
 
-struct IntegerAverageOperation
-  : public BaseSumOperation<AverageSetOperation, RegularAdd> {
+template<typename ADD>
+struct AverageOperation : BaseSumOperation<AverageSetOperation, ADD> {
   template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
+  IRS_FORCE_INLINE static void RepeatedCombine(const STATE& source,
+                                               STATE& target,
+                                               AggregateInputData&,
+                                               idx_t count) {
+    if (source.count == 0) {
+      return;
+    }
+    if (target.count == 0) {
+      target = STATE{};
+    }
+    RepeatedStateValue::Add(target.count,
+                            RepeatedStateValue::Multiply(source.count, count));
+    RepeatedStateValue::AddRepeated(target, source.value, count);
   }
+};
 
+struct IntegerAverageOperation : AverageOperation<RegularAdd> {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -127,37 +153,27 @@ struct IntegerAverageOperation
   }
 };
 
-struct IntegerAverageOperationHugeint
-  : public BaseSumOperation<AverageSetOperation, AddToHugeint>,
-    public SmallHugeintInputs<AverageSetOperation> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
+template<typename ADD>
+struct HugeintAverageOperation : AverageOperation<ADD> {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
     if (state.count == 0) {
       finalize_data.ReturnNull();
-    } else {
-      long double divident = GetAverageDivident<long double>(
-        state.count, finalize_data.input.bind_data);
-      target = Hugeint::Cast<long double>(state.value) / divident;
+      return;
     }
+    target = static_cast<T>(Hugeint::Cast<long double>(state.value) /
+                            GetAverageDivident<long double>(
+                              state.count, finalize_data.input.bind_data));
   }
 };
 
-struct DiscreteAverageOperation
-  : public BaseSumOperation<AverageSetOperation, AddToHugeint>,
-    public SmallHugeintInputs<AverageSetOperation> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
+struct SmallIntegerAverageOperation : HugeintAverageOperation<AddToHugeint>,
+                                      SmallHugeintInputs<AverageSetOperation> {
+};
 
+struct DiscreteAverageOperation : AverageOperation<AddToHugeint>,
+                                  SmallHugeintInputs<AverageSetOperation> {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -177,8 +193,7 @@ struct DiscreteAverageOperation
 };
 
 template<typename INPUT, typename RESULT = INPUT, int64_t UNITS = 1>
-struct TimestampAverageOperation
-  : public BaseSumOperation<AverageSetOperation, AddToHugeint> {
+struct TimestampAverageOperation : AverageOperation<AddToHugeint> {
   static constexpr uint64_t INFINITE_COUNT =
     std::numeric_limits<uint64_t>::max();
   static constexpr uint64_t SAW_INFINITY = 1;
@@ -231,12 +246,18 @@ struct TimestampAverageOperation
   }
 
   template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
+  IRS_FORCE_INLINE static void RepeatedCombine(const STATE& source,
+                                               STATE& target,
+                                               AggregateInputData& input,
+                                               idx_t count) {
     if (source.count == INFINITE_COUNT || target.count == INFINITE_COUNT) {
       Combine<STATE, OP>(source, target, input);
     } else {
-      RepeatedAverageState::Combine(source, target, input, count);
+      AverageOperation<AddToHugeint>::RepeatedCombine<STATE, OP>(source, target,
+                                                                 input, count);
+      if (target.count == INFINITE_COUNT) {
+        ThrowCombineOverflow();
+      }
     }
   }
 
@@ -275,35 +296,7 @@ struct TimeAverageOperation : public DiscreteAverageOperation {
   }
 };
 
-struct HugeintAverageOperation
-  : public BaseSumOperation<AverageSetOperation, HugeintAdd> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
-  template<typename T, typename STATE>
-  static void Finalize(STATE& state, T& target,
-                       AggregateFinalizeData& finalize_data) {
-    if (state.count == 0) {
-      finalize_data.ReturnNull();
-    } else {
-      long double divident = GetAverageDivident<long double>(
-        state.count, finalize_data.input.bind_data);
-      target = Hugeint::Cast<long double>(state.value) / divident;
-    }
-  }
-};
-
-struct NumericAverageOperation
-  : public BaseSumOperation<AverageSetOperation, RegularAdd> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
+struct NumericAverageOperation : AverageOperation<RegularAdd> {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -315,9 +308,8 @@ struct NumericAverageOperation
   }
 };
 
-struct KahanAverageOperation
-  : public BaseSumOperation<AverageSetOperation, KahanAdd>,
-    public ClusteredStateCopy {
+struct KahanAverageOperation : BaseSumOperation<AverageSetOperation, KahanAdd>,
+                               ClusteredStateCopy {
   template<typename INPUT_TYPE, typename STATE>
   static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
                                    idx_t count = 1) {
@@ -332,6 +324,14 @@ struct KahanAverageOperation
     KahanAddRun(input, count, local.value, local.err);
   }
 
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData&, idx_t count) {
+    RepeatedStateValue::Add(target.count,
+                            RepeatedStateValue::Multiply(source.count, count));
+    KahanAddRepeated(source.value, source.err, count, target.value, target.err);
+  }
+
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -344,37 +344,20 @@ struct KahanAverageOperation
   }
 };
 
-struct IntervalAverageOperation
-  : public BaseSumOperation<AverageSetOperation, IntervalAdd> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
+struct IntervalAverageOperation : AverageOperation<CheckedAdd> {
   template<typename RESULT_TYPE, typename STATE>
   static void Finalize(STATE& state, RESULT_TYPE& target,
                        AggregateFinalizeData& finalize_data) {
     if (state.count == 0) {
       finalize_data.ReturnNull();
-    } else {
-      if (!TryDivideInterval(state.value, static_cast<double>(state.count),
-                             target)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("interval out of range"));
-      }
+    } else if (!TryDivideInterval(state.value, static_cast<double>(state.count),
+                                  target)) {
+      Interval::ThrowOutOfRange();
     }
   }
 };
 
-struct TimeTZAverageOperation
-  : public BaseSumOperation<AverageSetOperation, AddToHugeint> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
+struct TimeTZAverageOperation : AverageOperation<AddToHugeint> {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput& aggr_unary) {
@@ -417,13 +400,13 @@ template<typename T>
   requires(sizeof(T) >= sizeof(int32_t))
 struct AverageOf<T> {
   using STATE = AvgState<hugeint_t>;
-  using OP = IntegerAverageOperationHugeint;
+  using OP = SmallIntegerAverageOperation;
 };
 
 template<>
 struct AverageOf<hugeint_t> {
   using STATE = AvgState<hugeint_t>;
-  using OP = HugeintAverageOperation;
+  using OP = HugeintAverageOperation<CheckedAdd>;
 };
 
 template<>
@@ -437,27 +420,22 @@ AggregateFunction GetAverageAggregate(PhysicalType type) {
     type, []<typename T> {
       using RESULT =
         std::conditional_t<std::is_same_v<T, interval_t>, interval_t, double>;
-      auto function =
-        AggregateFunction::UnaryAggregate<typename AverageOf<T>::STATE, T,
-                                          RESULT, typename AverageOf<T>::OP>(
-          PrimitiveToLogicalType<T>(), PrimitiveToLogicalType<RESULT>());
-      function.GetSignature().GetParameter(0).SetName("x");
-      return function;
+      return AggregateFunction::UnaryAggregate<
+        typename AverageOf<T>::STATE, T, RESULT, typename AverageOf<T>::OP>(
+        PrimitiveToLogicalType<T>(), PrimitiveToLogicalType<RESULT>());
     });
 }
 
 std::unique_ptr<FunctionData> BindDecimalAvg(
   BindAggregateFunctionInput& input) {
   auto& function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-  auto decimal_type = arguments[0]->GetReturnType();
+  auto decimal_type = input.GetArguments()[0]->GetReturnType();
+  const auto scale = DecimalType::GetScale(decimal_type);
   function.ReplaceImplementation(
     GetAverageAggregate(decimal_type.InternalType()));
   function.SetName("avg");
-  function.GetArguments()[0] = decimal_type;
-  function.SetReturnType(LogicalType::DOUBLE);
-  return std::make_unique<AverageDecimalBindData>(
-    kPowersOfTen<double>[DecimalType::GetScale(decimal_type)]);
+  function.GetArguments()[0] = std::move(decimal_type);
+  return std::make_unique<AverageDecimalBindData>(scale);
 }
 
 template<typename TIMESTAMP>
@@ -472,7 +450,6 @@ AggregateFunction GetTimestampAverage(const LogicalType& type) {
 AggregateFunctionSet AvgFun::GetFunctions() {
   AggregateFunctionSet avg;
 
-  // The first is already opted-in during `BindDecimalAvg`
   AggregateFunction decimal_avg(
     {}, LogicalType::DOUBLE, nullptr, nullptr, nullptr, nullptr, nullptr,
     FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, BindDecimalAvg);
@@ -497,7 +474,7 @@ AggregateFunctionSet AvgFun::GetFunctions() {
     TimestampAverageOperation<date_t, timestamp_t, Interval::MICROS_PER_DAY>>(
     LogicalType::DATE, LogicalType::TIMESTAMP);
   date_avg.SetFallible();
-  avg.AddFunction(date_avg);
+  avg.AddFunction(std::move(date_avg));
   avg.AddFunction(GetTimestampAverage<timestamp_t>(LogicalType::TIMESTAMP));
   avg.AddFunction(
     GetTimestampAverage<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
@@ -522,18 +499,20 @@ AggregateFunctionSet AvgFun::GetFunctions() {
                                       DiscreteAverageOperation>(
       LogicalType::TIME_NS, LogicalType::TIME_NS));
   avg.ApplyToFunctions([](AggregateFunction& function) {
-    function.GetSignature().GetParameter(0).SetName("x");
+    auto& argument = function.GetSignature().GetParameter(0);
+    argument = {"x", argument.GetType()};
   });
 
   return avg;
 }
 
 AggregateFunction FAvgFun::GetFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<KahanAvgState, double, double,
-                                               KahanAverageOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("x");
-  return fun;
+  auto function =
+    AggregateFunction::UnaryAggregate<KahanAvgState, double, double,
+                                      KahanAverageOperation>(
+      LogicalType::DOUBLE, LogicalType::DOUBLE);
+  function.GetSignature().GetParameter(0) = {"x", LogicalType::DOUBLE};
+  return function;
 }
 
 }  // namespace duckdb

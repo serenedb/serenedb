@@ -167,8 +167,7 @@ template<typename OP>
 void ListCombineFunction(Vector& states_vector, Vector& combined,
                          AggregateInputData& aggr_input_data, idx_t count) {
   // Can we use destructive combining?
-  if (aggr_input_data.combine_type == AggregateCombineType::ALLOW_DESTRUCTIVE &&
-      !aggr_input_data.combine_multiplicities) {
+  if (aggr_input_data.combine_type == AggregateCombineType::ALLOW_DESTRUCTIVE) {
     ListAbsorbFunction(states_vector, combined, aggr_input_data, count);
     return;
   }
@@ -179,50 +178,21 @@ void ListCombineFunction(Vector& states_vector, Vector& combined,
   auto element_type = OP::GetElementType(aggr_input_data);
   ListSegmentFunctions functions;
   GetSegmentDataFunctions(functions, element_type);
-  UnifiedVectorFormat multiplicities;
-  const int64_t* multiplicity_data = nullptr;
-  if (aggr_input_data.combine_multiplicities) {
-    aggr_input_data.combine_multiplicities->ToUnifiedFormat(multiplicities);
-    multiplicity_data = UnifiedVectorFormat::GetData<int64_t>(multiplicities);
-  }
 
   for (idx_t i = 0; i < count; i++) {
     auto& source = *states[i].GetValue();
     auto& target = *combined_ptr[i];
-    idx_t multiplicity = 1;
-    if (multiplicity_data) {
-      const auto multiplicity_idx = multiplicities.sel->get_index(i);
-      if (!multiplicities.validity.RowIsValid(multiplicity_idx)) {
-        continue;
-      }
-      const auto signed_multiplicity = multiplicity_data[multiplicity_idx];
-      if (signed_multiplicity < 0) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("combine_aggr multiplicity must be non-negative"));
-      }
-      multiplicity = static_cast<idx_t>(signed_multiplicity);
-    }
-    if (multiplicity == 0 || source.linked_list.total_capacity == 0) {
-      continue;
-    }
-    if (multiplicity == 1 && aggr_input_data.combine_type ==
-                               AggregateCombineType::ALLOW_DESTRUCTIVE) {
-      ListAbsorbState(source, target);
-      continue;
-    }
-
     const auto entry_count = source.linked_list.total_capacity;
+    if (entry_count == 0) {
+      continue;
+    }
     Vector input(element_type, entry_count);
     functions.BuildListVector(source.linked_list, input, 0);
 
     RecursiveUnifiedVectorFormat input_data;
     Vector::RecursiveToUnifiedFormat(input, input_data);
-
-    for (idx_t repeat_idx = 0; repeat_idx < multiplicity; repeat_idx++) {
-      functions.AppendListEntry(aggr_input_data.allocator, target.linked_list,
-                                input_data, list_entry_t(0, entry_count));
-    }
+    functions.AppendListEntry(aggr_input_data.allocator, target.linked_list,
+                              input_data, list_entry_t(0, entry_count));
   }
 }
 

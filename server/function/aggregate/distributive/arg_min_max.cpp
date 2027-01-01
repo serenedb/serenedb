@@ -341,6 +341,8 @@ struct ArgMinMaxOverloads {
       .AddParameter("val", by_type);
     AggregateFunction::WireStructStateType<STATE>(function);
     function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
+    function.SetDistinctDependent(
+      AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
     return function;
   }
 

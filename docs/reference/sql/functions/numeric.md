@@ -520,6 +520,10 @@ Round to `s` decimal places. Values `s < 0` are allowed. A `DECIMAL` is padded w
 
 <SqlLogicTest id="reference/sql/functions/numeric/round" />
 
+A `REAL` or a `DOUBLE` is rounded by the binary number it holds, which is rarely the decimal it was written as. `2.675::DOUBLE` holds slightly less than 2.675, so it rounds down, while the `DECIMAL` constant `2.675` rounds up:
+
+<SqlLogicTest id="reference/sql/functions/numeric/round_double" />
+
 #### `setseed(x)`
 
 <div className="docs-table-properties">

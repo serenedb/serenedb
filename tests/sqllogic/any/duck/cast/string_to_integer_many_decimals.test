@@ -1,0 +1,26 @@
+# description: Casting strings with very many fractional digits to integers
+
+query
+SELECT CAST('0.' || repeat('0', 65536) || '5' AS INT) AS i, CAST('0.' || repeat('0', 65536) || '5' AS HUGEINT) AS h, CAST('-0.' || repeat('0', 65536) || '5' AS BIGINT) AS b;
+----
+i	h	b
+0	0	0
+
+query
+SELECT CAST('7.' || repeat('0', 70000) || '9' AS UBIGINT) AS ub, CAST('7.' || repeat('0', 70000) || '9' AS UHUGEINT) AS uh, CAST('-7.' || repeat('0', 131072) || '9' AS SMALLINT) AS s, CAST('7.' || repeat('9', 70000) AS INT) AS i;
+----
+ub	uh	s	i
+7	7	-7	8
+
+# the exponent shifts the fractional digits
+query
+SELECT CAST('0.' || repeat('0', 70000) || '5e30000' AS INT) AS a, CAST('0.' || repeat('0', 100) || '5e101' AS INT) AS b;
+----
+a	b
+0	5
+
+query
+SELECT CAST('0.5' || repeat('0', 70000) AS BIGINT) AS a, CAST('0.5' AS INT) AS b, CAST('2.5e0' AS HUGEINT) AS c;
+----
+a	b	c
+1	1	3

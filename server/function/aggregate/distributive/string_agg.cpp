@@ -11,15 +11,19 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstring>
+#include <numeric>
 #include <string_view>
 
 #include "iresearch/types/null_value.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -50,6 +54,12 @@ struct StringAggBindData : public FunctionData {
   }
 };
 
+[[noreturn]] IRS_NO_INLINE void ThrowTooLong() {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+    ERR_MSG("string_agg string size exceeds maximum string size"));
+}
+
 struct StringAggFunction {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
@@ -63,59 +73,63 @@ struct StringAggFunction {
 
   static bool IgnoreNull() { return true; }
 
-  static inline void PerformOperation(StringAggState& state,
-                                      ArenaAllocator& allocator,
-                                      const char* str, const char* sep,
-                                      idx_t str_size, idx_t sep_size,
-                                      idx_t expected_size = 0) {
-    idx_t new_size;
-    auto current_size = state.value.GetSize();
-    if (!state.is_set) {
-      new_size = str_size;
-    } else {
-      new_size = current_size + sep_size + str_size;
+  static char* Reserve(StringAggState& state, ArenaAllocator& allocator,
+                       idx_t size, idx_t expected_size) {
+    if (size <= state.alloc_size || size <= string_t::INLINE_LENGTH) {
+      return state.value.GetDataWriteable();
     }
-    char* target_data;
-    if (new_size > state.alloc_size && new_size > string_t::INLINE_LENGTH) {
-      // need to (re-)allocate space
-      if (new_size > std::numeric_limits<uint32_t>::max()) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-          ERR_MSG("string_agg string size exceeds maximum string size"));
-      }
-      const auto is_known = state.alloc_size == 0 && expected_size >= new_size;
-      state.alloc_size =
-        std::min<idx_t>(is_known ? expected_size : std::bit_ceil(new_size),
-                        string_t::MAX_STRING_SIZE);
-      target_data = char_ptr_cast(allocator.Allocate(state.alloc_size));
-      if (current_size > 0) {
-        // copy over the current data
-        memcpy(target_data, state.value.GetData(), current_size);
-      }
-      state.value = string_t(target_data, new_size);
-    } else {
-      target_data = state.value.GetDataWriteable();
+    if (size > string_t::MAX_STRING_SIZE) {
+      ThrowTooLong();
     }
-    if (!state.is_set) {
-      memcpy(target_data, str, str_size);
-      state.is_set = true;
-    } else {
-      // copy the separator
-      target_data += current_size;
-      memcpy(target_data, sep, sep_size);
-      // copy the string
-      target_data += sep_size;
-      memcpy(target_data, str, str_size);
+    const auto is_known = state.alloc_size == 0 && expected_size >= size;
+    state.alloc_size =
+      std::min<idx_t>(is_known ? expected_size : std::bit_ceil(size),
+                      string_t::MAX_STRING_SIZE);
+    auto* const data = char_ptr_cast(allocator.Allocate(state.alloc_size));
+    if (const auto written = state.value.GetSize()) {
+      memcpy(data, state.value.GetData(), written);
     }
-    state.value.SetSizeAndFinalize(new_size, state.alloc_size);
+    state.value = string_t(data, UnsafeNumericCast<uint32_t>(size));
+    return data;
   }
 
-  static void PerformOperation(StringAggState& state, ArenaAllocator& allocator,
-                               string_t str,
-                               optional_ptr<FunctionData> data_p) {
-    auto& data = downCast<StringAggBindData>(*data_p);
-    PerformOperation(state, allocator, str.GetData(), data.sep.c_str(),
-                     str.GetSize(), data.sep.size());
+  static char* Write(char* out, bool is_first, std::string_view text,
+                     std::string_view sep, idx_t copies) {
+    auto* const begin = out;
+    if (!is_first) {
+      memcpy(out, sep.data(), sep.size());
+      out += sep.size();
+    }
+    memcpy(out, text.data(), text.size());
+    out += text.size();
+    if (copies == 1) {
+      return out;
+    }
+    auto* end = begin + copies * (sep.size() + text.size());
+    if (is_first) {
+      memcpy(out, sep.data(), sep.size());
+      out += sep.size();
+      end -= sep.size();
+    }
+    while (out < end) {
+      const auto chunk = std::min(out - begin, end - out);
+      memcpy(out, begin, chunk);
+      out += chunk;
+    }
+    return end;
+  }
+
+  static void Append(StringAggState& state, ArenaAllocator& allocator,
+                     std::string_view text, std::string_view sep,
+                     idx_t expected_size = 0) {
+    const idx_t old_size = state.value.GetSize();
+    const idx_t new_size =
+      old_size + (state.is_set ? sep.size() : 0) + text.size();
+    auto* const data = Reserve(state, allocator, new_size, expected_size);
+    Write(data + old_size, !state.is_set, text, sep, 1);
+    state.is_set = true;
+    state.value.SetSizeAndFinalize(UnsafeNumericCast<uint32_t>(new_size),
+                                   state.alloc_size);
   }
 
   static void Update(Vector inputs[], AggregateInputData& input,
@@ -139,9 +153,8 @@ struct StringAggFunction {
     }
     for (idx_t i = 0; i < count; ++i) {
       if (texts[i].IsValid()) {
-        const auto& text = texts[i].GetValueUnsafe();
-        PerformOperation(state, input.allocator, text.GetData(), sep.data(),
-                         text.GetSize(), sep.size(), size);
+        Append(state, input.allocator, texts[i].GetValueUnsafe().AsView(), sep,
+               size);
       }
     }
   }
@@ -149,8 +162,8 @@ struct StringAggFunction {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput& unary_input) {
-    PerformOperation(state, unary_input.input.allocator, input,
-                     unary_input.input.bind_data);
+    Append(state, unary_input.input.allocator, input.AsView(),
+           downCast<StringAggBindData>(*unary_input.input.bind_data).sep);
   }
 
   template<typename INPUT_TYPE, typename STATE, typename OP>
@@ -161,41 +174,56 @@ struct StringAggFunction {
     }
   }
 
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target,
-                      AggregateInputData& aggr_input_data) {
-    if (!source.is_set) {
-      // source is not set: skip combining
-      return;
-    }
-    PerformOperation(target, aggr_input_data.allocator, source.value,
-                     aggr_input_data.bind_data);
-  }
-
   static void CombineStates(Vector& source, Vector& target,
                             AggregateInputData& input, const idx_t count) {
-    if (input.combine_multiplicities) {
-      AggregateFunction::StateCombine<StringAggState, StringAggFunction>(
-        source, target, input, count);
-      return;
-    }
-    const auto sources = source.Values<const StringAggState*>();
-    const auto targets = target.Values<StringAggState*>();
+    CombineExported(FlatVector::GetData<data_ptr_t>(source),
+                    FlatVector::GetData<data_ptr_t>(target), nullptr, input,
+                    count);
+  }
+
+  static void CombineExported(const data_ptr_t* sources,
+                              const data_ptr_t* targets,
+                              const idx_t* multiplicities,
+                              AggregateInputData& input, idx_t count) {
     const std::string_view sep =
       downCast<StringAggBindData>(*input.bind_data).sep;
-    for (idx_t begin = 0, end = 0; begin < count; begin = end) {
-      auto& into = *targets[begin].GetValueUnsafe();
-      idx_t size = into.value.GetSize();
-      for (end = begin; end < count && targets[end].GetValueUnsafe() == &into;
-           ++end) {
-        size += sep.size() + sources[end].GetValueUnsafe()->value.GetSize();
+    const auto source_at = [&](idx_t i) -> const StringAggState& {
+      return *reinterpret_cast<const StringAggState*>(sources[i]);
+    };
+    const auto copies_at = [&](idx_t i) -> idx_t {
+      if (!source_at(i).is_set) {
+        return 0;
       }
-      for (auto i = begin; i < end; ++i) {
-        if (const auto& from = *sources[i].GetValueUnsafe(); from.is_set) {
-          PerformOperation(into, input.allocator, from.value.GetData(),
-                           sep.data(), from.value.GetSize(), sep.size(), size);
+      return multiplicities ? multiplicities[i] : 1;
+    };
+    for (idx_t begin = 0, end = 0; begin < count; begin = end) {
+      auto& into = *reinterpret_cast<StringAggState*>(targets[begin]);
+      const idx_t old_size = into.value.GetSize();
+      bool is_set = into.is_set;
+      idx_t size = old_size;
+      for (end = begin; end < count && targets[end] == targets[begin]; ++end) {
+        if (const auto copies = copies_at(end); copies != 0) {
+          const auto text_size = source_at(end).value.GetSize();
+          size = std::saturating_add(
+            size, std::saturating_mul(copies, sep.size() + text_size));
+          size -= is_set ? 0 : sep.size();
+          is_set = true;
         }
       }
+      if (size != old_size) {
+        auto* out = Reserve(into, input.allocator, size, size) + old_size;
+        bool is_first = !into.is_set;
+        for (auto i = begin; i < end; ++i) {
+          if (const auto copies = copies_at(i); copies != 0) {
+            out =
+              Write(out, is_first, source_at(i).value.AsView(), sep, copies);
+            is_first = false;
+          }
+        }
+        into.value.SetSizeAndFinalize(UnsafeNumericCast<uint32_t>(size),
+                                      into.alloc_size);
+      }
+      into.is_set = is_set;
     }
   }
 };
@@ -269,6 +297,8 @@ AggregateFunctionSet StringAggFun::GetFunctions() {
                                      StringAggFunction>,
     FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, StringAggBind);
 
+  string_agg_param.SetCombineExportedCallback(
+    StringAggFunction::CombineExported);
   string_agg_param.GetSignature().GetParameter(0).SetName("str");
   string_agg_param.SetSerializeCallback(StringAggSerialize);
   string_agg_param.SetDeserializeCallback(StringAggDeserialize);

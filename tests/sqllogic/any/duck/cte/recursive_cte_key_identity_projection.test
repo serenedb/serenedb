@@ -78,8 +78,7 @@ SELECT k, si, sd FROM t ORDER BY k;
 0	8	3.2
 1	9	3.0
 
-# serened returns a sum that does not fit in DECIMAL(38): https://github.com/serenedb/serenedb/issues/3247
-query
+statement error
 WITH RECURSIVE t(k, sd) USING KEY (k, sum(sd)) AS (
 	SELECT 1, 6e37::DECIMAL(38,0)
 	UNION
@@ -87,7 +86,8 @@ WITH RECURSIVE t(k, sd) USING KEY (k, sum(sd)) AS (
 )
 SELECT k, sd FROM t;
 ----
-1	120000000000000008632251347034389348352
+<REGEX>:.*Overflow in SUM of DECIMAL: the result does not fit in DECIMAL\(38\).*
+
 
 # Interval min/max project with their 16-byte states.
 

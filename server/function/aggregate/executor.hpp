@@ -925,153 +925,26 @@ class AggregateExecutor {
   }
 
   template<typename STATE_TYPE, typename OP>
-  static void DestroyState(STATE_TYPE& state,
-                           AggregateInputData& aggr_input_data) {
-    if constexpr (requires {
-                    OP::template Destroy<STATE_TYPE>(state, aggr_input_data);
-                  }) {
-      OP::template Destroy<STATE_TYPE>(state, aggr_input_data);
-    }
-  }
-
-  template<typename STATE_TYPE, typename OP>
-  class AggregateStateGuard {
-   public:
-    explicit AggregateStateGuard(AggregateInputData& aggr_input_data)
-      : aggr_input_data(aggr_input_data) {}
-
-    AggregateStateGuard(const AggregateStateGuard&) = delete;
-    AggregateStateGuard& operator=(const AggregateStateGuard&) = delete;
-
-    ~AggregateStateGuard() { Destroy(); }
-
-    STATE_TYPE& Get() { return *reinterpret_cast<STATE_TYPE*>(storage); }
-
-    void Initialize() {
-      D_ASSERT(!initialized);
-      InitializeState<STATE_TYPE, OP>(Get());
-      initialized = true;
-    }
-
-    void Destroy() {
-      if (!initialized) {
-        return;
-      }
-      DestroyState<STATE_TYPE, OP>(Get(), aggr_input_data);
-      initialized = false;
-    }
-
-   private:
-    alignas(STATE_TYPE) data_t storage[sizeof(STATE_TYPE)];
-    AggregateInputData& aggr_input_data;
-    bool initialized = false;
-  };
-
-  template<typename STATE_TYPE, typename OP>
-  static void GenericRepeatedCombine(const STATE_TYPE& source,
-                                     STATE_TYPE& target,
-                                     AggregateInputData& aggr_input_data,
-                                     idx_t multiplicity) {
-    AggregateInputData combine_input(
-      aggr_input_data.function, aggr_input_data.bind_data,
-      aggr_input_data.allocator, AggregateCombineType::PRESERVE_INPUT);
-
-    AggregateStateGuard<STATE_TYPE, OP> result(combine_input);
-    AggregateStateGuard<STATE_TYPE, OP> power_a(combine_input);
-    AggregateStateGuard<STATE_TYPE, OP> power_b(combine_input);
-
-    result.Initialize();
-    power_a.Initialize();
-    OP::template Combine<STATE_TYPE, OP>(source, power_a.Get(), combine_input);
-
-    auto power = &power_a;
-    auto next_power = &power_b;
-    while (multiplicity > 0) {
-      if (multiplicity & 1) {
-        OP::template Combine<STATE_TYPE, OP>(power->Get(), result.Get(),
-                                             combine_input);
-      }
-      multiplicity >>= 1;
-      if (multiplicity == 0) {
-        break;
-      }
-      next_power->Initialize();
-      OP::template Combine<STATE_TYPE, OP>(power->Get(), next_power->Get(),
-                                           combine_input);
-      OP::template Combine<STATE_TYPE, OP>(power->Get(), next_power->Get(),
-                                           combine_input);
-      power->Destroy();
-      std::swap(power, next_power);
-    }
-    OP::template Combine<STATE_TYPE, OP>(result.Get(), target, combine_input);
-  }
-
-  template<typename STATE_TYPE, typename OP>
-  static void RepeatedCombine(const STATE_TYPE& source, STATE_TYPE& target,
+  static void CombineExported(const data_ptr_t* sources,
+                              const data_ptr_t* targets,
+                              const idx_t* multiplicities,
                               AggregateInputData& aggr_input_data,
-                              idx_t multiplicity) {
-    if constexpr (requires {
-                    OP::template RepeatedCombine<STATE_TYPE, OP>(
-                      source, target, aggr_input_data, multiplicity);
-                  }) {
-      AggregateInputData combine_input(
-        aggr_input_data.function, aggr_input_data.bind_data,
-        aggr_input_data.allocator, aggr_input_data.combine_type);
-      OP::template RepeatedCombine<STATE_TYPE, OP>(source, target,
-                                                   combine_input, multiplicity);
-    } else {
-      GenericRepeatedCombine<STATE_TYPE, OP>(source, target, aggr_input_data,
-                                             multiplicity);
+                              idx_t count) {
+    if (!multiplicities) {
+      for (idx_t i = 0; i < count; i++) {
+        OP::template RepeatedCombine<STATE_TYPE, OP>(
+          *reinterpret_cast<const STATE_TYPE*>(sources[i]),
+          *reinterpret_cast<STATE_TYPE*>(targets[i]), aggr_input_data, 1);
+      }
+      return;
     }
-  }
-
-  template<typename STATE_TYPE, typename OP>
-  static void CombineWithoutMultiplicities(Vector& source, Vector& target,
-                                           AggregateInputData& aggr_input_data,
-                                           idx_t count) {
-    auto sdata = source.Values<const STATE_TYPE*>();
-    auto tdata = target.Values<STATE_TYPE*>();
     for (idx_t i = 0; i < count; i++) {
-      OP::template Combine<STATE_TYPE, OP>(*sdata[i].GetValueUnsafe(),
-                                           *tdata[i].GetValueUnsafe(),
-                                           aggr_input_data);
-    }
-  }
-
-  template<typename STATE_TYPE, typename OP>
-  static void CombineWithMultiplicities(Vector& source, Vector& target,
-                                        AggregateInputData& aggr_input_data,
-                                        idx_t count) {
-    auto sdata = source.Values<const STATE_TYPE*>();
-    auto tdata = target.Values<STATE_TYPE*>();
-    UnifiedVectorFormat multiplicities;
-    aggr_input_data.combine_multiplicities->ToUnifiedFormat(multiplicities);
-    auto multiplicity_data =
-      UnifiedVectorFormat::GetData<int64_t>(multiplicities);
-    for (idx_t i = 0; i < count; i++) {
-      auto multiplicity_idx = multiplicities.sel->get_index(i);
-      if (!multiplicities.validity.RowIsValid(multiplicity_idx)) {
-        continue;
+      if (multiplicities[i] != 0) {
+        OP::template RepeatedCombine<STATE_TYPE, OP>(
+          *reinterpret_cast<const STATE_TYPE*>(sources[i]),
+          *reinterpret_cast<STATE_TYPE*>(targets[i]), aggr_input_data,
+          multiplicities[i]);
       }
-      const auto multiplicity = multiplicity_data[multiplicity_idx];
-      if (multiplicity < 0) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("combine_aggr multiplicity must be non-negative"));
-      }
-      if (multiplicity == 0) {
-        continue;
-      }
-      auto& source_state = *sdata[i].GetValueUnsafe();
-      auto& target_state = *tdata[i].GetValueUnsafe();
-      if (multiplicity == 1) {
-        OP::template Combine<STATE_TYPE, OP>(source_state, target_state,
-                                             aggr_input_data);
-        continue;
-      }
-      RepeatedCombine<STATE_TYPE, OP>(source_state, target_state,
-                                      aggr_input_data,
-                                      static_cast<idx_t>(multiplicity));
     }
   }
 
@@ -1080,12 +953,12 @@ class AggregateExecutor {
                       AggregateInputData& aggr_input_data, idx_t count) {
     D_ASSERT(source.GetType().id() == LogicalTypeId::POINTER &&
              target.GetType().id() == LogicalTypeId::POINTER);
-    if (aggr_input_data.combine_multiplicities) {
-      CombineWithMultiplicities<STATE_TYPE, OP>(source, target, aggr_input_data,
-                                                count);
-    } else {
-      CombineWithoutMultiplicities<STATE_TYPE, OP>(source, target,
-                                                   aggr_input_data, count);
+    auto sdata = source.Values<const STATE_TYPE*>();
+    auto tdata = target.Values<STATE_TYPE*>();
+    for (idx_t i = 0; i < count; i++) {
+      OP::template Combine<STATE_TYPE, OP>(*sdata[i].GetValueUnsafe(),
+                                           *tdata[i].GetValueUnsafe(),
+                                           aggr_input_data);
     }
   }
 

@@ -23,11 +23,11 @@ select round(42.12345::DOUBLE, 2)
 ----
 42.12
 
-# serened rounds the product 421234.5 up, where DuckDB 2.0.1 rounds the stored 42.12345, which is just below it (https://github.com/serenedb/serenedb/issues/3247)
+# the stored 42.12345 is just below the midpoint
 query
 select round(42.12345::DOUBLE, 4), round(42.1235::DOUBLE, 1000)
 ----
-42.1235	42.1235
+42.1234	42.1235
 
 query
 select round(42::DOUBLE, 0)

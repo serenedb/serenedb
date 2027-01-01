@@ -1,0 +1,31 @@
+# description: Interpolated quantiles of timestamps and times are exact
+
+query
+SELECT median(x)::VARCHAR AS median FROM (VALUES (TIMESTAMP_NS '2024-01-01 00:00:00.000000001'), (TIMESTAMP_NS '2024-01-01 00:00:00.000000001')) t(x);
+----
+median
+2024-01-01 00:00:00.000000001
+
+query
+SELECT median(x) AS median FROM (VALUES (TIMESTAMP '294247-01-10 04:00:54'), (TIMESTAMP '294247-01-10 04:00:54')) t(x);
+----
+median
+294247-01-10 04:00:54
+
+query
+SELECT median(x) AS median FROM (VALUES (TIMESTAMP '3000-01-01 00:00:00.000001'), (TIMESTAMP '3000-01-01 00:00:00.000001')) t(x);
+----
+median
+3000-01-01 00:00:00.000001
+
+query
+SELECT quantile_cont(x, 0.25) AS quantile FROM (VALUES (TIMESTAMP '2024-01-01 00:00:00'), (TIMESTAMP '2024-01-01 00:00:10')) t(x);
+----
+quantile
+2024-01-01 00:00:02.5
+
+query
+SELECT median(x) AS median FROM (VALUES (TIME '12:34:56.123457'), (TIME '12:34:56.123457')) t(x);
+----
+median
+12:34:56.123457

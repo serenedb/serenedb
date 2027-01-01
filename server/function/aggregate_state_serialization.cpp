@@ -13,6 +13,7 @@
 
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
@@ -181,8 +182,9 @@ void SerializeField(const LogicalType& type, const AggregateStateField& field,
 void DeserializeField(const LogicalType& type, const AggregateStateField& field,
                       const Vector& input_vec, idx_t count,
                       data_ptr_t dest_buffer, idx_t stride, idx_t base,
-                      ArenaAllocator& allocator,
-                      StateMemoryOwnership ownership) {
+                      ArenaAllocator& allocator, StateMemoryOwnership ownership,
+                      const idx_t* list_repeats = nullptr) {
+  SDB_ASSERT(!list_repeats || field.kind == AggregateFieldKind::LIST);
   switch (field.kind) {
     case AggregateFieldKind::OPTIONAL_VALUE: {
       D_ASSERT(field.children.size() == 1);
@@ -291,23 +293,26 @@ void DeserializeField(const LogicalType& type, const AggregateStateField& field,
       const bool may_have_nulls =
         field.reject_null_elements && elements_validity.CanHaveNull();
       for (idx_t i = 0; i < count; i++) {
-        LinkedList linked_list;
         const auto entry = values[i];
-        if (entry.IsValid()) {
-          const auto elements = entry.GetValue();
-          for (idx_t at = 0; may_have_nulls && at < elements.length; at++) {
-            if (!elements_validity.IsValid(elements.offset + at)) {
-              THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                              ERR_MSG("Invalid aggregate state - the list "
-                                      "cannot contain NULL values"));
-            }
+        if (!entry.IsValid()) {
+          continue;
+        }
+        const auto elements = entry.GetValue();
+        for (idx_t at = 0; may_have_nulls && at < elements.length; at++) {
+          if (!elements_validity.IsValid(elements.offset + at)) {
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                            ERR_MSG("Invalid aggregate state - the list cannot "
+                                    "contain NULL values"));
           }
-          // NULL inputs keep an empty linked list
+        }
+        auto& linked_list = *reinterpret_cast<LinkedList*>(
+          dest_buffer + i * stride + base + field.field_offset);
+        const auto repeats = list_repeats ? list_repeats[i] : 1;
+        for (idx_t repeat = 0; repeat < repeats && elements.length != 0;
+             repeat++) {
           field.list_functions.AppendListEntry(allocator, linked_list,
                                                child_data, elements);
         }
-        Store<LinkedList>(linked_list,
-                          dest_buffer + i * stride + base + field.field_offset);
       }
       break;
     }
@@ -319,7 +324,8 @@ void DeserializeField(const LogicalType& type, const AggregateStateField& field,
 void AggregateStateSerialization::DeserializeStates(
   const BoundAggregateFunction& aggr, const AggregateStateLayout& layout,
   const Vector& input_vec, idx_t count, data_ptr_t dest_buffer,
-  ArenaAllocator& allocator, StateMemoryOwnership ownership) {
+  ArenaAllocator& allocator, StateMemoryOwnership ownership,
+  const idx_t* list_repeats) {
   if (aggr.HasImportAggregateStateCallback()) {
     // the aggregate explicitly deserializes its own states, copying all
     // variable size data
@@ -329,7 +335,8 @@ void AggregateStateSerialization::DeserializeStates(
     return;
   }
   DeserializeField(layout.type, layout.field, input_vec, count, dest_buffer,
-                   layout.total_state_size, 0, allocator, ownership);
+                   layout.total_state_size, 0, allocator, ownership,
+                   list_repeats);
 }
 
 void AggregateStateSerialization::SerializeStates(

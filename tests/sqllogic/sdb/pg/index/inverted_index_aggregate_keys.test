@@ -1,0 +1,169 @@
+# description: an index over an aggregate of a list finds its rows, also where the aggregate has a parameter of its own
+
+statement ok
+CREATE TABLE samples (id INTEGER PRIMARY KEY, latency DOUBLE[], sizes INTEGER[], prices DECIMAL(9,2)[]);
+
+statement ok
+INSERT INTO samples VALUES
+  (1, [5, 1, 4, 2, 3], [1, 2], [0.25, 0.50]),
+  (2, [20, NULL, 10], [2147483647, 1], [9999999.99, 0.01]),
+  (3, [], NULL, [NULL]);
+
+statement ok
+CREATE INDEX samples_inv ON samples USING inverted (id,
+  (list_aggregate(latency, 'quantile_cont', 0.25)),
+  (list_aggregate(latency, 'quantile_disc', [0.25, 0.75])),
+  (list_aggregate(sizes, 'sum_no_overflow')),
+  (list_aggregate(prices, 'sum_no_overflow')));
+
+statement ok
+INSERT INTO samples VALUES (4, [2, 2], [3], [0.75]);
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM samples WHERE list_aggregate(latency, 'quantile_cont', 0.25) = 2;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: samples; Projections: id
+  Index Filter:
+    Term {Field: list_aggregate(latency, 'quantile_cont', 0.25)(numeric); Value: 2}
+
+query
+SELECT id FROM samples WHERE list_aggregate(latency, 'quantile_cont', 0.25) = 2 ORDER BY id;
+----
+id
+1
+4
+
+query
+SELECT id FROM samples WHERE list_aggregate(latency, 'quantile_cont', 0.25) > 2 ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM samples WHERE list_aggregate(latency, 'quantile_disc', [0.25, 0.75]) = [2, 4] ORDER BY id;
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM samples WHERE list_aggregate(sizes, 'sum_no_overflow') = 2147483648;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: samples; Projections: id
+  Index Filter:
+    Term {Field: list_aggregate(sizes, 'sum_no_overflow')(numeric); Value: 2147483648}
+
+query
+SELECT id FROM samples WHERE list_aggregate(sizes, 'sum_no_overflow') = 2147483648 ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM samples WHERE list_aggregate(sizes, 'sum_no_overflow') = 3 ORDER BY id;
+----
+id
+1
+4
+
+query
+SELECT id FROM samples WHERE list_aggregate(prices, 'sum_no_overflow') = 0.75 ORDER BY id;
+----
+id
+1
+4
+
+query
+SELECT id FROM samples WHERE list_aggregate(prices, 'sum_no_overflow') = 10000000 ORDER BY id;
+----
+id
+2
+
+# Intervals and bit strings are compared by a key made of them: a month is as long as 30 days, and 700 hours are shorter.
+statement ok
+CREATE TABLE waits (id INTEGER PRIMARY KEY, spans INTERVAL[], flags BIT[]);
+
+statement ok
+INSERT INTO waits VALUES
+  (1, ['1 month', '31 days', '700 hours'], ['101', '01', '11']),
+  (2, ['2 days'], ['0']);
+
+statement ok
+CREATE INDEX waits_inv ON waits USING inverted (id,
+  (list_aggregate(spans, 'quantile_disc', 0.5)::VARCHAR),
+  (list_aggregate(spans, 'quantile_disc', [0, 1])::VARCHAR),
+  (list_aggregate(spans, 'approx_top_k', 1)::VARCHAR),
+  (list_aggregate(flags, 'median')::VARCHAR));
+
+statement ok
+INSERT INTO waits VALUES (3, ['1 day', '2 days', '3 days', '30 days', '1 month', '40 days'], ['11', '101']);
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM waits WHERE list_aggregate(spans, 'quantile_disc', 0.5)::VARCHAR = '1 mon';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: waits; Projections: id
+  Index Filter:
+    Term {Field: CAST(list_aggregate(spans, 'quantile_disc', 0.5) AS varchar)(string); Value: 1 mon}
+
+query
+SELECT id FROM waits WHERE list_aggregate(spans, 'quantile_disc', 0.5)::VARCHAR = '1 mon' ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM waits WHERE list_aggregate(spans, 'quantile_disc', 0.5)::VARCHAR = '3 days' ORDER BY id;
+----
+id
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM waits WHERE list_aggregate(spans, 'quantile_disc', [0, 1])::VARCHAR = '[''700:00:00'', 31 days]';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: waits; Projections: id
+  Index Filter:
+    Term {Field: CAST(list_aggregate(spans, 'quantile_disc', list_value(0, 1)) AS varchar)(string); Value: ['700:00:00', 31 days]}
+
+query
+SELECT id FROM waits WHERE list_aggregate(spans, 'quantile_disc', [0, 1])::VARCHAR = '[''700:00:00'', 31 days]' ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM waits WHERE list_aggregate(spans, 'quantile_disc', [0, 1])::VARCHAR = '[1 day, 40 days]' ORDER BY id;
+----
+id
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM waits WHERE list_aggregate(spans, 'approx_top_k', 1)::VARCHAR = '[30 days]';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: waits; Projections: id
+  Index Filter:
+    Term {Field: CAST(list_aggregate(spans, 'approx_top_k', 1) AS varchar)(string); Value: [30 days]}
+
+query
+SELECT id FROM waits WHERE list_aggregate(spans, 'approx_top_k', 1)::VARCHAR = '[30 days]' ORDER BY id;
+----
+id
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM waits WHERE list_aggregate(flags, 'median')::VARCHAR = '101';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: waits; Projections: id
+  Index Filter:
+    Term {Field: CAST(list_aggregate(flags, 'median') AS varchar)(string); Value: 101}
+
+query
+SELECT id FROM waits WHERE list_aggregate(flags, 'median')::VARCHAR = '101' ORDER BY id;
+----
+id
+1
+3

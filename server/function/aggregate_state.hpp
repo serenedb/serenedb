@@ -14,6 +14,7 @@
 #include <span>
 
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -85,8 +86,18 @@ struct AggregateInputData {
   AggregateCombineType combine_type;
   bool borrow_strings = false;
   optional_ptr<const ClusteredAggr> clustered;
-  optional_ptr<const Vector> combine_multiplicities;
 };
+
+[[noreturn]] IRS_NO_INLINE inline void ThrowCombineOverflow() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("Overflow in aggregate state combine"));
+}
+
+inline void CheckCombinedCount(uint64_t source, uint64_t target) {
+  if (target < source) {
+    ThrowCombineOverflow();
+  }
+}
 
 //! Input to the get_state_type callback - bundles the bound aggregate function
 //! with its bind data so that the callback can resolve the exported state

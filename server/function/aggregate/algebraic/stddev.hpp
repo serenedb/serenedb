@@ -129,6 +129,14 @@ struct STDDevBaseOperation {
     CombineStates(source, target);
   }
 
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData&, idx_t count) {
+    auto moments = Moments(target);
+    moments.MergeRepeated(Moments(source), count);
+    target = {moments.count, moments.mean_x, moments.squares_x};
+  }
+
   static bool IgnoreNull() { return true; }
 };
 

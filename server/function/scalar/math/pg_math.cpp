@@ -188,11 +188,9 @@ duckdb::hugeint_t DecimalLcm(duckdb::hugeint_t a, duckdb::hugeint_t b) {
     return 0;
   }
   duckdb::hugeint_t lcm;
-  if (!duckdb::Hugeint::TryMultiply(
+  if (!duckdb::TryDecimalMultiply::Operation(
         duckdb::Hugeint::Abs(a) / duckdb::GreatestCommonDivisor(a, b),
-        duckdb::Hugeint::Abs(b), lcm) ||
-      lcm >= duckdb::kPowersOfTen<
-               duckdb::hugeint_t>[duckdb::Decimal::MAX_WIDTH_DECIMAL]) {
+        duckdb::Hugeint::Abs(b), lcm)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                     ERR_MSG("numeric field overflow"));
   }

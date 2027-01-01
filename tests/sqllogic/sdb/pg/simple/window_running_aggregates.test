@@ -123,3 +123,29 @@ SELECT min(n) AS first, max(n) AS last, count(DISTINCT n) AS numbers FROM (SELEC
 ----
 first	last	numbers
 1	20000	20000
+
+
+control substitution on
+
+# A constant cancels itself out in every second row.
+foreach number 5::TINYINT 5::SMALLINT 5::INTEGER 5::BIGINT 5::HUGEINT 5::UTINYINT 5::USMALLINT 5::UINTEGER 5::UBIGINT 5::UHUGEINT 5::INTEGER::BIT
+
+query
+SELECT count(*) FILTER (WHERE x = CASE WHEN i % 2 = 0 THEN ${number} ELSE xor(${number}, ${number}) END) AS correct
+FROM (SELECT i, bit_xor(${number}) OVER (ROWS UNBOUNDED PRECEDING) AS x FROM range(3000) r(i)) q;
+----
+correct
+3000
+
+foreach rows 3000 3001
+
+query
+SELECT bool_and((x = ${number}) = (${rows} % 2 = 1)) AS correct, max(n) = ${rows} AS complete
+FROM (SELECT bit_xor(${number}) OVER () AS x, row_number() OVER (ORDER BY i) AS n FROM range(${rows}) r(i)) q;
+----
+correct	complete
+t	t
+
+endloop
+
+endloop

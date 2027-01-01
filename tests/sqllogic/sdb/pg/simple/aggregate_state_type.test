@@ -5,3 +5,8 @@ SELECT pg_typeof(to_aggregate_state(NULL, 'avg', [make_type('INTEGER')]))::text 
 ----
 a	b	c
 record	AGGREGATE_STATE	t
+
+statement error
+SELECT to_aggregate_state(NULL, 'histogram', ['INTEGER']);
+----
+db error: ERROR: Aggregate function "histogram" does not have a state type callback defined - cannot convert to its state

@@ -18,8 +18,10 @@
 
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/operator/add.hpp"
-#include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -28,70 +30,15 @@
 
 namespace duckdb {
 
-struct RepeatedStateValue {
-  template<typename T>
-  static T Multiply(const T& input, idx_t count) {
-    if constexpr (std::is_same<T, double>()) {
-      return input * static_cast<double>(count);
-    } else if constexpr (std::is_same<T, float>()) {
-      return input * static_cast<float>(count);
-    } else if constexpr (std::is_same<T, hugeint_t>()) {
-      return Hugeint::Multiply(input, Hugeint::Convert(count));
-    } else if constexpr (std::is_same<T, interval_t>()) {
-      const auto count64 = Cast::Operation<idx_t, int64_t>(count);
-      return MultiplyOperator::Operation<interval_t, int64_t, interval_t>(
-        input, count64);
-    } else {
-      T result;
-      const auto count_value = Cast::Operation<idx_t, T>(count);
-      if (!TryMultiplyOperator::Operation(input, count_value, result)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-          ERR_MSG("Overflow in repeated aggregate state combine"));
-      }
-      return result;
-    }
-  }
-
-  template<typename T>
-  static void Add(T& target, const T& input) {
-    if constexpr (std::is_same<T, double>() || std::is_same<T, float>()) {
-      target += input;
-    } else if constexpr (std::is_same<T, hugeint_t>()) {
-      if (!Hugeint::TryAddInPlace(target, input)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-          ERR_MSG("Overflow in repeated aggregate state combine"));
-      }
-    } else if constexpr (std::is_same<T, interval_t>()) {
-      target = AddOperator::Operation<interval_t, interval_t, interval_t>(
-        target, input);
-    } else {
-      if (!TryAddOperator::Operation(target, input, target)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-          ERR_MSG("Overflow in repeated aggregate state combine"));
-      }
-    }
-  }
-
-  template<typename STATE>
-  static void AddRepeated(STATE& state,
-                          const decltype(std::declval<STATE>().value)& input,
-                          idx_t count) {
-    Add(state.value, Multiply(input, count));
-  }
-};
-
-static inline void KahanAddInternal(double input, double& summed, double& err) {
+inline void KahanAddInternal(double input, double& summed, double& err) {
   const double newval = summed + input;
   const double input_part = newval - summed;
   err += ((newval - input_part) - summed) + (input_part - input);
   summed = newval;
 }
 
-static inline void KahanAddRun(const double* input, idx_t count, double& summed,
-                               double& err) {
+inline void KahanAddRun(const double* input, idx_t count, double& summed,
+                        double& err) {
   constexpr idx_t LANES = 8;
   if (count >= LANES) {
     std::array<double, LANES> sums{};
@@ -113,14 +60,24 @@ static inline void KahanAddRun(const double* input, idx_t count, double& summed,
   }
 }
 
-static inline double KahanFinalize(double summed, double err) {
+inline void KahanAddRepeated(double input, double input_err, idx_t count,
+                             double& summed, double& err) {
+  const auto times = static_cast<double>(count);
+  const double product = input * times;
+  KahanAddInternal(product, summed, err);
+  err += input_err * times - std::fma(input, times, -product);
+}
+
+inline double KahanFinalize(double summed, double err) {
   return std::isfinite(summed) ? summed - err : summed;
 }
 
 template<typename T>
-static inline void CombineSumStateValue(T& target, const T& source) {
+void CombineSumStateValue(T& target, const T& source) {
   if constexpr (std::is_same_v<T, hugeint_t>) {
     target = Hugeint::Add(target, source);
+  } else if constexpr (std::is_same_v<T, uhugeint_t>) {
+    target = Uhugeint::Add(target, source);
   } else if constexpr (std::is_same_v<T, interval_t>) {
     target = AddOperator::Operation<interval_t, interval_t, interval_t>(target,
                                                                         source);
@@ -128,6 +85,81 @@ static inline void CombineSumStateValue(T& target, const T& source) {
     target += source;
   }
 }
+
+[[noreturn]] IRS_NO_INLINE inline void ThrowRepeatedCombineOverflow() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("Overflow in repeated aggregate state combine"));
+}
+
+struct RepeatedStateValue {
+  template<typename T>
+  static T Multiply(const T& input, idx_t count) {
+    SDB_ASSERT(std::in_range<int64_t>(count));
+    if constexpr (std::is_floating_point_v<T>) {
+      return input * static_cast<T>(count);
+    } else if constexpr (std::is_same_v<T, interval_t>) {
+      return MultiplyOperator::Operation<interval_t, int64_t, interval_t>(
+        input, static_cast<int64_t>(count));
+    } else if constexpr (std::is_integral_v<T>) {
+      static_assert(sizeof(T) == sizeof(count));
+      T result;
+      if (!TryMultiplyOperator::Operation(input, static_cast<T>(count),
+                                          result)) {
+        ThrowRepeatedCombineOverflow();
+      }
+      return result;
+    } else if (count == 1) {
+      return input;
+    } else if constexpr (std::is_same_v<T, hugeint_t>) {
+      return Hugeint::Multiply(input, Hugeint::Convert(count));
+    } else {
+      static_assert(std::is_same_v<T, uhugeint_t>);
+      return Uhugeint::Multiply(input, Uhugeint::Convert(count));
+    }
+  }
+
+  template<typename T>
+  static void Add(T& target, const T& input) {
+    if constexpr (std::is_integral_v<T>) {
+      if (!TryAddOperator::Operation(target, input, target)) {
+        ThrowCombineOverflow();
+      }
+    } else {
+      CombineSumStateValue(target, input);
+    }
+  }
+
+  template<typename STATE>
+  static void AddRepeated(STATE& state,
+                          const decltype(std::declval<STATE>().value)& input,
+                          idx_t count) {
+    Add(state.value, Multiply(input, count));
+  }
+};
+
+struct BaseCountFunction {
+  template<typename STATE, typename OP>
+  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
+    target += source;
+  }
+
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData&, idx_t count) {
+    RepeatedStateValue::Add(target,
+                            RepeatedStateValue::Multiply(source, count));
+  }
+
+  template<typename T, typename STATE>
+  static void Finalize(STATE& state, T& target, AggregateFinalizeData&) {
+    if constexpr (std::is_integral_v<T>) {
+      if (!std::in_range<T>(state)) [[unlikely]] {
+        ThrowCombineOverflow();
+      }
+    }
+    target = static_cast<T>(state);
+  }
+};
 
 template<typename T>
 struct SumState {
@@ -164,23 +196,10 @@ struct RegularAdd {
   }
 };
 
-struct HugeintAdd {
+struct CheckedAdd {
   template<typename STATE, typename T>
   static void AddNumber(STATE& state, T input) {
-    state.value = Hugeint::Add(state.value, input);
-  }
-
-  template<typename STATE, typename T>
-  static void AddConstant(STATE& state, T input, idx_t count) {
-    RepeatedStateValue::AddRepeated(state, input, count);
-  }
-};
-
-struct IntervalAdd {
-  template<typename STATE, typename T>
-  static void AddNumber(STATE& state, T input) {
-    state.value = AddOperator::Operation<interval_t, interval_t, interval_t>(
-      state.value, input);
+    CombineSumStateValue(state.value, input);
   }
 
   template<typename STATE, typename T>
@@ -265,51 +284,6 @@ struct AddSmallToHugeint : public AddToHugeint {
   template<typename STATE, typename T>
   static void AddNumber(STATE& state, T input) {
     AddValue(state.value, uint64_t(input), input >= 0);
-  }
-};
-
-struct RepeatedSumState {
-  template<typename STATE>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&,
-                      idx_t count) {
-    if (!source.is_set) {
-      return;
-    }
-    target.is_set = true;
-    RepeatedStateValue::AddRepeated(target, source.value, count);
-  }
-};
-
-struct RepeatedAverageState {
-  template<typename COUNT_TYPE>
-  static COUNT_TYPE MultiplyCount(COUNT_TYPE source_count, idx_t count) {
-    COUNT_TYPE repeated_count;
-    const auto count_value = Cast::Operation<idx_t, COUNT_TYPE>(count);
-    if (!TryMultiplyOperator::Operation(source_count, count_value,
-                                        repeated_count)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                      ERR_MSG("Overflow in repeated aggregate state combine"));
-    }
-    return repeated_count;
-  }
-
-  template<typename COUNT_TYPE>
-  static void AddCount(COUNT_TYPE& target_count, COUNT_TYPE repeated_count) {
-    if (!TryAddOperator::Operation(target_count, repeated_count,
-                                   target_count)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                      ERR_MSG("Overflow in repeated aggregate state combine"));
-    }
-  }
-
-  template<typename STATE>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&,
-                      idx_t count) {
-    if (source.count == 0) {
-      return;
-    }
-    AddCount(target.count, MultiplyCount(source.count, count));
-    RepeatedStateValue::AddRepeated(target, source.value, count);
   }
 };
 

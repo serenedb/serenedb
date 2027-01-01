@@ -1,111 +1,188 @@
 control substitution on
 
-# Between a finite and an infinite timestamp lies that infinity, as for DOUBLE and as for avg. DuckDB 2.0.1 returns a year like 148135 or -144170.
+# description: Continuous quantiles between a finite and an infinite timestamp are that infinity
 
 foreach type TIMESTAMP TIMESTAMPTZ TIMESTAMP_S TIMESTAMP_MS TIMESTAMP_NS
 
 query
-SELECT median(a)::VARCHAR AS towards, median(b)::VARCHAR AS away, quantile_cont(a, 0.000000000000000001)::VARCHAR AS near, quantile_cont(a, -0.25)::VARCHAR AS from_above
+SELECT median(a)::VARCHAR AS up, median(b)::VARCHAR AS down, quantile_cont(a, 0.000000000000000001)::VARCHAR AS near, quantile_cont(a, -0.25)::VARCHAR AS descending
 FROM (VALUES ('1970-01-01'::${type}, '-infinity'::${type}), ('infinity'::${type}, '1970-01-01'::${type})) t(a, b);
 ----
-towards	away	near	from_above
+up	down	near	descending
 infinity	-infinity	infinity	infinity
 
 query
-SELECT median(a)::VARCHAR AS same, quantile_cont(b, 0.25)::VARCHAR AS same_negative FROM (VALUES ('infinity'::${type}, '-infinity'::${type}), ('infinity'::${type}, '-infinity'::${type})) t(a, b);
+SELECT median(a)::VARCHAR AS infinite, quantile_cont(b, 0.25)::VARCHAR AS negative
+FROM (VALUES ('infinity'::${type}, '-infinity'::${type}), ('infinity'::${type}, '-infinity'::${type})) t(a, b);
 ----
-same	same_negative
+infinite	negative
 infinity	-infinity
 
 statement error
-SELECT median(a) FROM (VALUES ('-infinity'::${type}), ('infinity'::${type})) t(a);
+SELECT median(ts) FROM (VALUES ('-infinity'::${type}), ('infinity'::${type})) t(ts);
 ----
-<REGEX>:.*Cannot interpolate between -infinity and infinity.*
+db error: ERROR: Cannot interpolate between -infinity and infinity
 
 
 endloop
 
+# a DATE interpolates as a TIMESTAMP
 query
-SELECT median(d) AS date, quantile_cont(d, [0, 0.25, 0.5, 0.75, 1]) AS list FROM (VALUES ('-infinity'::DATE), (DATE '1970-01-01'), (DATE '1970-01-03')) t(d);
+SELECT median(dt), quantile_cont(dt, [0, 0.25, 0.5, 0.75, 1]) AS quantiles
+FROM (VALUES ('-infinity'::DATE), ('1970-01-01'::DATE), ('1970-01-03'::DATE)) t(dt);
 ----
-date	list
+median	quantiles
 1970-01-01 00:00:00	{-infinity,-infinity,"1970-01-01 00:00:00","1970-01-02 00:00:00","1970-01-03 00:00:00"}
 
+# a fraction that falls on a row and a discrete quantile return that row
 query
-SELECT quantile_cont(ts, [0, 0.25, 0.5, 0.75, 1]) AS list, quantile_disc(ts, 0.25) AS disc, median(ts) AS middle FROM (VALUES ('-infinity'::TIMESTAMP), (TIMESTAMP '1970-01-01'), ('infinity'::TIMESTAMP)) t(ts);
+SELECT quantile_cont(ts, [0, 0.25, 0.5, 0.75, 1]) AS quantiles, quantile_disc(ts, 0.25), median(ts)
+FROM (VALUES ('-infinity'::TIMESTAMP), ('1970-01-01'::TIMESTAMP), ('infinity'::TIMESTAMP)) t(ts);
 ----
-list	disc	middle
+quantiles	quantile_disc	median
 {-infinity,-infinity,"1970-01-01 00:00:00",infinity,infinity}	-infinity	1970-01-01 00:00:00
 
+# as an average of timestamps and a median of DOUBLE values
 query
-SELECT median(d) AS double, avg(ts) AS average, median(ts) AS median FROM (VALUES ('-infinity'::DOUBLE, '-infinity'::TIMESTAMP), (0, TIMESTAMP '1970-01-01')) t(d, ts);
+SELECT median(d) AS double, avg(ts) AS average, median(ts) AS middle
+FROM (VALUES ('-infinity'::DOUBLE, '-infinity'::TIMESTAMP), (0, '1970-01-01'::TIMESTAMP)) t(d, ts);
 ----
-double	average	median
+double	average	middle
 -Infinity	-infinity	-infinity
 
-# groups, windows and lists
+query
+SELECT g, median(ts) FROM (
+  SELECT i % 3 AS g, CASE WHEN i % 6 = 1 THEN 'infinity' WHEN i % 12 = 2 THEN '-infinity' ELSE '2000-01-01'::TIMESTAMP + to_seconds(i) END AS ts
+  FROM range(12000) t(i))
+GROUP BY g ORDER BY g;
+----
+g	median
+0	2000-01-01 01:39:58.5
+1	infinity
+2	2000-01-01 01:06:42.5
 
 query
-SELECT g, median(ts) AS median, count(*) AS rows FROM (SELECT i % 3 AS g, CASE WHEN i % 3 = 1 AND i % 2 = 0 THEN 'infinity'::TIMESTAMP WHEN i % 3 = 2 AND i % 4 = 0 THEN '-infinity'::TIMESTAMP ELSE TIMESTAMP '2000-01-01' + to_seconds(i) END AS ts FROM range(12000) t(i)) q GROUP BY g ORDER BY g;
+SELECT list_median(l) AS middle, list_aggregate(l, 'quantile_cont', 0.25) AS low
+FROM (VALUES (['2000-01-01'::TIMESTAMP, '2000-01-05'::TIMESTAMP, 'infinity'::TIMESTAMP, 'infinity'::TIMESTAMP])) t(l);
 ----
-g	median	rows
-0	2000-01-01 01:39:58.5	4000
-1	infinity	4000
-2	2000-01-01 01:06:39.5	4000
+middle	low
+infinity	2000-01-04 00:00:00
 
 query
-SELECT i, median(ts) OVER (ORDER BY i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS m FROM (VALUES (1, TIMESTAMP '2000-01-01'), (2, 'infinity'::TIMESTAMP), (3, 'infinity'::TIMESTAMP), (4, TIMESTAMP '2000-01-03'), (5, TIMESTAMP '2000-01-05')) t(i, ts) ORDER BY i;
+SELECT i, median(ts) OVER (ORDER BY i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
+FROM (VALUES (1, '2000-01-01'::TIMESTAMP), (2, 'infinity'::TIMESTAMP), (3, 'infinity'::TIMESTAMP), (4, '2000-01-03'::TIMESTAMP), (5, '2000-01-05'::TIMESTAMP)) t(i, ts) ORDER BY i;
 ----
-i	m
+i	median
 1	2000-01-01 00:00:00
 2	infinity
 3	infinity
 4	infinity
 5	2000-01-04 00:00:00
 
-query
-SELECT list_median(l) AS median, list_aggregate(l, 'quantile_cont', 0.25) AS low FROM (VALUES ([TIMESTAMP '2000-01-01', TIMESTAMP '2000-01-05', 'infinity', 'infinity'])) t(l);
+statement error
+SELECT median(ts) OVER (ORDER BY i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
+FROM (VALUES (1, 'infinity'::TIMESTAMP), (2, '-infinity'::TIMESTAMP)) t(i, ts);
 ----
-median	low
-infinity	2000-01-04 00:00:00
+db error: ERROR: Cannot interpolate between -infinity and infinity
+
+
+# the middle of the whole finite range, exact to the last digit
+query
+SELECT median(ts) FROM (VALUES ('290309-12-22 (BC) 00:00:00'::TIMESTAMP), ('294247-01-10 04:00:54.775806'::TIMESTAMP)) t(ts);
+----
+median
+1970-01-01 02:00:27.387903
+
+query
+SELECT median(ts) FROM (VALUES ('294247-01-10 04:00:54.775804'::TIMESTAMP), ('294247-01-10 04:00:54.775806'::TIMESTAMP)) t(ts);
+----
+median
+294247-01-10 04:00:54.775805
+
+query
+SELECT median(ts)::VARCHAR FROM (VALUES ('2262-04-11 23:47:16.854775806'::TIMESTAMP_NS), ('1677-09-22'::TIMESTAMP_NS)) t(ts);
+----
+median
+1970-01-01 11:53:38.427387903
+
+# a tiny fraction next to an extreme value stays on it
+query
+SELECT quantile_cont(ts, -0.00000000000000000001)
+FROM (VALUES ('294247-01-10 04:00:54.775806'::TIMESTAMP), ('1969-12-31 23:59:59.999997'::TIMESTAMP)) t(ts);
+----
+quantile_cont
+294247-01-10 04:00:54.775806
+
+query
+SELECT quantile_cont(ts, 0.00000000000000000001)::VARCHAR
+FROM (VALUES ('290309-12-22 (BC) 00:00:00'::TIMESTAMP), ('294247-01-10 04:00:54.775806'::TIMESTAMP)) t(ts);
+----
+quantile_cont
+290309-12-22 (BC) 00:00:00
+
+query
+SELECT quantile_cont(ts, -0.25) FROM (VALUES ('2000-01-01'::TIMESTAMP), ('2000-01-03'::TIMESTAMP)) t(ts);
+----
+quantile_cont
+2000-01-02 12:00:00
+
+# an infinite timestamp is as far from a finite one as an interval can say
+foreach type TIMESTAMP TIMESTAMPTZ DATE
+
+query
+SELECT mad(a) AS one, mad(b) AS two, mad(c) AS negative, mad(d) AS early, mad(e) AS both
+FROM (VALUES ('1950-01-01'::${type}, '1950-01-01'::${type}, '2000-01-01'::${type}, '-infinity'::${type}, '-infinity'::${type}),
+             ('1950-01-03'::${type}, 'infinity'::${type}, '-infinity'::${type}, '2000-01-01'::${type}, '1970-01-01'::${type}),
+             ('infinity'::${type}, 'infinity'::${type}, '-infinity'::${type}, '2000-01-04'::${type}, 'infinity'::${type})) t(a, b, c, d, e);
+----
+one	two	negative	early	both
+2 days	00:00:00	00:00:00	3 days	106751991 days 04:00:54.775807
 
 statement error
-SELECT median(ts) OVER (ORDER BY i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM (VALUES (1, 'infinity'::TIMESTAMP), (2, '-infinity'::TIMESTAMP)) t(i, ts);
+SELECT mad(ts) FROM (VALUES ('2000-01-01'::${type}), ('infinity'::${type})) t(ts);
 ----
-<REGEX>:.*Cannot interpolate between -infinity and infinity.*
-
-
-# the ends of the finite range
-
-query
-SELECT median(a)::VARCHAR AS whole_range, median(b)::VARCHAR AS top, quantile_cont(a, -0.00000000000000000001)::VARCHAR AS last, quantile_cont(a, 0.00000000000000000001)::VARCHAR AS first
-FROM (VALUES (TIMESTAMP '290309-12-22 (BC) 00:00:00', TIMESTAMP '294247-01-10 04:00:54.775804'), (TIMESTAMP '294247-01-10 04:00:54.775806', TIMESTAMP '294247-01-10 04:00:54.775806')) t(a, b);
-----
-whole_range	top	last	first
-1970-01-01 02:00:27.387904	294247-01-10 04:00:54.775805	294247-01-10 04:00:54.775806	290309-12-22 (BC) 00:00:00
-
-# mad has no infinite result: the deviations of the finite values from infinity are not defined
-
-statement error
-SELECT mad(ts) FROM (VALUES (TIMESTAMP '2000-01-01'), ('infinity'::TIMESTAMP)) t(ts);
-----
-<REGEX>:.*Cannot compute the deviation of finite values from infinity.*
+db error: ERROR: Cannot compute the deviation of finite values from infinity
 
 
 statement error
-SELECT mad(ts) OVER (ORDER BY i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM (VALUES (1, TIMESTAMP '2000-01-01'), (2, 'infinity'::TIMESTAMP)) t(i, ts);
+SELECT mad(ts) OVER (ORDER BY ts ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
+FROM (VALUES ('2000-01-01'::${type}), ('infinity'::${type})) t(ts);
 ----
-<REGEX>:.*Cannot compute the deviation of finite values from infinity.*
+db error: ERROR: Cannot compute the deviation of finite values from infinity
 
+
+endloop
+
+# as far apart as finite values can be
+query
+SELECT mad(a) AS same, mad(b) AS far, mad(c) AS dates
+FROM (VALUES ('290309-12-22 (BC) 00:00:00'::TIMESTAMP, '290309-12-22 (BC) 00:00:00'::TIMESTAMP, '2000-01-01'::DATE),
+             ('290309-12-22 (BC) 00:00:00'::TIMESTAMP, '1970-01-01'::TIMESTAMP, '2000-01-02'::DATE),
+             ('294247-01-10 04:00:54.775806'::TIMESTAMP, '294247-01-10 04:00:54.775806'::TIMESTAMP, '500000-01-01'::DATE)) t(a, b, c);
+----
+same	far	dates
+00:00:00	106751991 days	1 day
+
+statement ok
+CREATE TABLE stays(i INTEGER, frame INTEGER, ends TIMESTAMP);
+
+statement ok
+INSERT INTO stays SELECT i, 2 * (hash(i) % 100), CASE WHEN i < 200 OR i % 3 = 0 THEN 'infinity' ELSE '1960-01-01'::TIMESTAMP - to_seconds(hash(i + 1) % 1000000) END
+FROM range(200001) t(i);
 
 query
-SELECT mad(ts) AS deviation FROM (VALUES (TIMESTAMP '2000-01-01'), (TIMESTAMP '2000-01-02'), ('infinity'::TIMESTAMP)) t(ts);
+SELECT count(*) AS rows, count(*) FILTER (WHERE NOT isfinite(ends)) AS infinite,
+  mad(ends) = to_microseconds(quantile_disc(CASE WHEN isfinite(ends) THEN abs(epoch_us(ends) - epoch_us(middle)) ELSE 9223372036854775807 END, 0.5)) AS same
+FROM stays, (SELECT median(ends) AS middle FROM stays);
 ----
-deviation
-1 day
+rows	infinite	same
+200001	66800	t
 
+# every way to compute a windowed deviation gives that of the rows in the frame
 query
-SELECT mad(ts) AS deviation FROM (VALUES (TIMESTAMP '2000-01-01'), ('infinity'::TIMESTAMP), ('infinity'::TIMESTAMP)) t(ts);
+SELECT count(*) AS rows, count(*) FILTER (WHERE deviation = found) AS same, count(*) FILTER (WHERE deviation = '00:00:00') > 200 AS infinite
+FROM (SELECT i, frame, mad(ends) OVER (ORDER BY i ROWS BETWEEN frame PRECEDING AND CURRENT ROW) AS deviation FROM stays WHERE i < 20000) w
+JOIN (SELECT a.i, mad(b.ends) AS found FROM stays a JOIN stays b ON b.i BETWEEN a.i - a.frame AND a.i WHERE a.i < 20000 GROUP BY a.i) g USING (i);
 ----
-deviation
-00:00:00
+rows	same	infinite
+20000	20000	t

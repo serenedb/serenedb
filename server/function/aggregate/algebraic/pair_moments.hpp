@@ -24,8 +24,10 @@
 #include <array>
 #include <cmath>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/validity_mask.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
 #include "server/function/aggregate_function.hpp"
 
 namespace duckdb {
@@ -86,6 +88,21 @@ struct PairMoments {
     sum_x += other.sum_x;
     count += other.count;
   }
+
+  IRS_FORCE_INLINE void MergeRepeated(const PairMoments& other, idx_t times) {
+    const PairMoments repeated{
+      .count = RepeatedStateValue::Multiply(other.count, times),
+      .sum_y = RepeatedStateValue::Multiply(other.sum_y, times),
+      .sum_x = RepeatedStateValue::Multiply(other.sum_x, times),
+      .mean_y = other.mean_y,
+      .mean_x = other.mean_x,
+      .squares_y = RepeatedStateValue::Multiply(other.squares_y, times),
+      .squares_x = RepeatedStateValue::Multiply(other.squares_x, times),
+      .products = RepeatedStateValue::Multiply(other.products, times),
+    };
+    Merge(repeated);
+    CheckCombinedCount(repeated.count, count);
+  }
 };
 
 template<typename OP>
@@ -111,6 +128,16 @@ struct PairAggregate {
   static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
     auto moments = OP::Moments(target);
     moments.Merge(OP::Moments(source));
+    OP::SetMoments(target, moments);
+  }
+
+  template<typename STATE, typename>
+  IRS_FORCE_INLINE static void RepeatedCombine(const STATE& source,
+                                               STATE& target,
+                                               AggregateInputData&,
+                                               idx_t count) {
+    auto moments = OP::Moments(target);
+    moments.MergeRepeated(OP::Moments(source), count);
     OP::SetMoments(target, moments);
   }
 

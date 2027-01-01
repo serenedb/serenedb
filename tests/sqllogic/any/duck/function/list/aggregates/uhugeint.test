@@ -23,7 +23,15 @@ DELETE FROM uhugeints
 statement ok
 INSERT INTO uhugeints VALUES ([42.0, 1267650600228229401496703205376, 0, '1']);
 
+# the sum is a DOUBLE in DuckDB 2.0.1, a UHUGEINT in SereneDB and later DuckDB versions
+onlyif duckdb
 query
 SELECT list_min(h), list_max(h), list_sum(h), list_first(h), list_last(h) FROM uhugeints;
 ----
 0	1267650600228229401496703205376	1.2676506002282294e+30	42	1
+
+skipif duckdb
+query
+SELECT list_min(h), list_max(h), list_sum(h), list_first(h), list_last(h) FROM uhugeints;
+----
+0	1267650600228229401496703205376	1267650600228229401496703205419	42	1

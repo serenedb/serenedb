@@ -56,7 +56,8 @@ struct AggregateStateSerialization {
                                 const Vector& input, idx_t count,
                                 data_ptr_t dest_buffer,
                                 ArenaAllocator& allocator,
-                                StateMemoryOwnership ownership);
+                                StateMemoryOwnership ownership,
+                                const idx_t* list_repeats = nullptr);
 };
 
 }  // namespace duckdb

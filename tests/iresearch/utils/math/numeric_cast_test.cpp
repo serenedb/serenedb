@@ -18,10 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/cleanup/cleanup.h>
-
-#include <cfenv>
-#include <cmath>
 #include <cstdint>
 #include <limits>
 
@@ -32,7 +28,6 @@
 namespace {
 
 using duckdb::NumericCast;
-using duckdb::RoundToNearestEven;
 using irs::InternalError;
 
 TEST(NumericCastTest, NarrowingAndSignednessBoundaries) {
@@ -69,59 +64,6 @@ TEST(NumericCastTest, NarrowingAndSignednessBoundaries) {
   EXPECT_THROW(NumericCast<uint16_t>(kMax), InternalError);
   EXPECT_THROW(NumericCast<int8_t>(kMax), InternalError);
   EXPECT_THROW(NumericCast<uint8_t>(kMax), InternalError);
-}
-
-TEST(NumericCastTest, NearestEvenIgnoresHardwareRoundingMode) {
-  struct Case {
-    double input;
-    double expected;
-  };
-  constexpr Case kCases[] = {
-    {0, 0},    {1, 1},    {0.5, 0},   {1.5, 2},    {2.5, 2},    {3.5, 4},
-    {4.5, 4},  {-0.5, 0}, {-1.5, -2}, {-2.5, -2},  {-3.5, -4},  {2.25, 2},
-    {2.75, 3}, {3.25, 3}, {3.75, 4},  {-2.25, -2}, {-2.75, -3},
-  };
-  const auto original = std::fegetround();
-  absl::Cleanup restore = [original] {
-    EXPECT_EQ(std::fesetround(original), 0);
-  };
-  for (const auto mode :
-       {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO}) {
-    SCOPED_TRACE(mode);
-    ASSERT_EQ(std::fesetround(mode), 0);
-    ASSERT_EQ(std::fegetround(), mode);
-    for (const auto& [input, expected] : kCases) {
-      volatile double wide = input;
-      volatile float narrow = static_cast<float>(input);
-      EXPECT_EQ(RoundToNearestEven(wide), expected) << input;
-      EXPECT_EQ(RoundToNearestEven(narrow), static_cast<float>(expected))
-        << input;
-    }
-  }
-}
-
-TEST(NumericCastTest, NearestEvenPreservesSignedZero) {
-  const auto check = [](auto input) {
-    const auto rounded = RoundToNearestEven(input);
-    EXPECT_EQ(rounded, 0) << input;
-    EXPECT_EQ(std::signbit(rounded), std::signbit(input)) << input;
-  };
-  for (const auto value : {-0.0, -0.4, -0.5, 0.0, 0.5}) {
-    check(value);
-    check(static_cast<float>(value));
-  }
-}
-
-TEST(NumericCastTest, NearestEvenPreservesNonFiniteValues) {
-  const auto check = []<typename T> {
-    constexpr auto kInfinity = std::numeric_limits<T>::infinity();
-    EXPECT_EQ(RoundToNearestEven(kInfinity), kInfinity);
-    EXPECT_EQ(RoundToNearestEven(-kInfinity), -kInfinity);
-    EXPECT_TRUE(
-      std::isnan(RoundToNearestEven(std::numeric_limits<T>::quiet_NaN())));
-  };
-  check.operator()<float>();
-  check.operator()<double>();
 }
 
 }  // namespace

@@ -1,16 +1,45 @@
-# description: a quantile of an approx_quantile state made by hand stays inside its centroids when the sum of their weights is rounded, where DuckDB 2.0.1 ends with an internal error
+# description: the ends of an approx_quantile state made by hand are its smallest and largest value when the sum of its weights is rounded, where DuckDB 2.0.1 ends with an internal error
 
 query
 SELECT finalize(to_aggregate_state({'count': 1, 'min': 0, 'max': 4, 'centroids': [{'mean': 0, 'weight': 9007199254740992}, {'mean': 1, 'weight': 3}, {'mean': 2, 'weight': 3}, {'mean': 3, 'weight': 3}, {'mean': 4, 'weight': 3}]}, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 1.0])) AS value;
 ----
 value
-2.5
+4
 
 query
 SELECT finalize(to_aggregate_state({'count': 1, 'min': 0, 'max': 4, 'centroids': [{'mean': 0, 'weight': 9007199254740992}, {'mean': 1, 'weight': 3}, {'mean': 2, 'weight': 3}, {'mean': 3, 'weight': 3}, {'mean': 4, 'weight': 3}]}, 'approx_quantile', ['DOUBLE', 'FLOAT[]'], [NULL, [0.0, 1.0]])) AS both_ends;
 ----
 both_ends
-{0,2.5}
+{0,4}
+
+# The last weights are lost in the sum, and the largest value is still the last one.
+query
+SELECT finalize(to_aggregate_state({'count': 1, 'min': 0, 'max': 9, 'centroids': [{'mean': 0, 'weight': 4503599627370496}, {'mean': 1, 'weight': 4503599627370496}, {'mean': 2, 'weight': 0.7}, {'mean': 3, 'weight': 0.7}]}, 'approx_quantile', ['DOUBLE', 'FLOAT[]'], [NULL, [0.0, 1.0]])) AS both_ends;
+----
+both_ends
+{0,9}
+
+# The ends take in the centroids when the state names narrower ones.
+query
+SELECT finalize(to_aggregate_state({'count': 2, 'min': 5, 'max': 5, 'centroids': [{'mean': 1, 'weight': 1}, {'mean': 9, 'weight': 1}]}, 'approx_quantile', ['DOUBLE', 'FLOAT[]'], [NULL, [0.0, 1.0]])) AS both_ends;
+----
+both_ends
+{1,9}
+
+# Behind the middle of the last centroid the values rise towards the largest one.
+query
+SELECT finalize(to_aggregate_state({'count': 4, 'min': 0, 'max': 8, 'centroids': [{'mean': 0, 'weight': 2}, {'mean': 4, 'weight': 2}]}, 'approx_quantile', ['DOUBLE', 'FLOAT[]'], [NULL, [0.25, 0.5, 0.75, 0.8125, 0.875, 0.9375, 1.0]])) AS rising;
+----
+rising
+{0,2,4,5,6,7,8}
+
+# A value past the range of the type is the nearest end of that range.
+query
+SELECT finalize(to_aggregate_state({'count': 1, 'min': -1e30, 'max': -1e30, 'centroids': [{'mean': -1e30, 'weight': 1}]}, 'approx_quantile', ['INTEGER', 'FLOAT'], [NULL, 0.5])) AS lowest,
+       finalize(to_aggregate_state({'count': 1, 'min': 1e30, 'max': 1e30, 'centroids': [{'mean': 1e30, 'weight': 1}]}, 'approx_quantile', ['INTEGER', 'FLOAT'], [NULL, 0.5])) AS highest;
+----
+lowest	highest
+-2147483648	2147483647
 
 query
 SELECT finalize(combine(
@@ -18,4 +47,4 @@ SELECT finalize(combine(
   to_aggregate_state({'count': 1, 'min': 2, 'max': 5, 'centroids': [{'mean': 2, 'weight': 3}, {'mean': 3, 'weight': 3}, {'mean': 4, 'weight': 3}, {'mean': 5, 'weight': 3}]}, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 1.0]))) AS value;
 ----
 value
-3.437869822485207
+5

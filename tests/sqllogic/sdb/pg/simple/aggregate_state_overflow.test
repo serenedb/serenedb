@@ -1,0 +1,208 @@
+control substitution on
+
+# description: Merging exported aggregate states fails when their counts no longer fit, whichever function merges them
+
+statement ok
+CREATE TABLE one AS SELECT 1 AS x, TIMESTAMP '2020-01-01' AS ts;
+
+# The result of these is the count itself.
+foreach call count(x) count(*) count_if(x=1) sum(x::SMALLINT) regr_count(x,x)
+
+statement ok
+CREATE TABLE states AS SELECT combine_aggr(s, 9223372036854775806) AS most, combine_aggr(s) AS single FROM (SELECT ${call} EXPORT_STATE AS s FROM one);
+
+query
+SELECT finalize(combine(most, single)) AS total, typeof(${call}) IN ('BIGINT', 'HUGEINT') AS wide FROM states, one GROUP BY ALL;
+----
+total	wide
+9223372036854775807	t
+
+statement error
+SELECT finalize(combine(combine(most, single), single)) FROM states;
+----
+db error: ERROR: Overflow in aggregate state combine
+
+
+statement error
+SELECT finalize(combine_aggr(most)) FROM states, range(2);
+----
+db error: ERROR: Overflow in aggregate state combine
+
+
+statement error
+SELECT finalize(combine_aggr(CASE i WHEN 0 THEN most ELSE single END, CASE i WHEN 0 THEN 1 ELSE 2 END)) FROM states, range(2) r(i);
+----
+db error: ERROR: Overflow in aggregate state combine
+
+
+statement error
+SELECT finalize(combine_aggr(most) OVER (ORDER BY i)) FROM states, range(2) r(i);
+----
+db error: ERROR: Overflow in aggregate state combine
+
+
+statement ok
+DROP TABLE states;
+
+endloop
+
+# These divide by a count that holds twice as much.
+foreach call avg(x) avg(x::DOUBLE) avg(x::DECIMAL(9,2)) favg(x) avg(ts) decimal_average(x::DECIMAL(9,2)) var_pop(x) stddev_pop(x) skewness(x) kurtosis_pop(x) covar_pop(x,x) corr(x,x) regr_avgx(x,x) regr_avgy(x,x) regr_intercept(x,x) regr_slope(x,x) regr_r2(x,x) regr_sxx(x,x) regr_syy(x,x) regr_sxy(x,x) approx_top_k(x,1) approx_quantile(x,0.5)
+
+statement ok
+CREATE TABLE states AS SELECT combine_aggr(s, 9223372036854775807) AS half FROM (SELECT ${call} EXPORT_STATE AS s FROM one);
+
+query
+SELECT finalize(combine(half, half)) IS NOT DISTINCT FROM ${call} AS same FROM states, one GROUP BY half;
+----
+same
+t
+
+statement error
+SELECT finalize(combine(combine(half, half), half)) FROM states;
+----
+db error: ERROR: Overflow in aggregate state combine
+
+
+statement error
+SELECT finalize(combine_aggr(half)) FROM states, range(3);
+----
+db error: ERROR: Overflow in aggregate state combine
+
+
+statement error
+SELECT finalize(combine_aggr(half, 3)) FROM states;
+----
+db error: ERROR: Overflow in repeated aggregate state combine
+
+
+statement ok
+DROP TABLE states;
+
+endloop
+
+# The count of intervals is signed.
+statement error
+WITH states AS (SELECT avg(INTERVAL '0' DAY) EXPORT_STATE AS s FROM one)
+SELECT finalize(combine(half, half)) FROM (SELECT combine_aggr(s, 9223372036854775807) AS half FROM states);
+----
+db error: ERROR: Overflow in aggregate state combine
+
+
+# approx_top_k(x, 1) tracks three values, and counts the others in 32 slots by their hash.
+statement ok
+CREATE TABLE top AS
+SELECT name, to_aggregate_state({
+    'k': 1::UBIGINT,
+    'values': list_transform(tracked, lambda x: {'value': x, 'count': tracked_count::UBIGINT}),
+    'filter': list_transform(range(32), lambda i: other_count::UBIGINT)
+  }, 'approx_top_k', ['VARCHAR', 'BIGINT'], [NULL, 1]) AS s
+FROM (VALUES
+  ('one', ['a'], 30, 0),
+  ('few', ['b', 'c', 'd'], 20, 0),
+  ('others', ['e', 'f', 'g'], 10, 18446744073709551600),
+  ('full', ['h', 'i', 'j'], 18446744073709551615, 18446744073709551600)) v(name, tracked, tracked_count, other_count);
+
+query
+SELECT finalize(combine(few.s, one.s)) AS top, finalize(combine(one.s, few.s)) AS swapped FROM top few, top one WHERE few.name = 'few' AND one.name = 'one';
+----
+top	swapped
+{a}	{a}
+
+foreach target,source full,one full,few others,others
+
+statement error
+SELECT finalize(combine(target.s, source.s)) FROM top target, top source WHERE target.name = '${target}' AND source.name = '${source}';
+----
+db error: ERROR: Overflow in aggregate state combine
+
+
+endloop
+
+statement error
+SELECT finalize(combine_aggr(s, 2)) FROM top WHERE name = 'full';
+----
+db error: ERROR: Overflow in repeated aggregate state combine
+
+
+statement error
+SELECT finalize(combine_aggr(s, 2)) FROM top WHERE name = 'others';
+----
+db error: ERROR: Overflow in aggregate state combine
+
+
+# approx_quantile weighs its values with a DOUBLE besides counting them.
+statement ok
+CREATE TABLE heavy AS
+SELECT to_aggregate_state({'count': 1, 'min': 0, 'max': 1, 'centroids': [{'mean': 0, 'weight': 1e308}, {'mean': 1, 'weight': 1}]}, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 1.0]) AS s;
+
+query
+SELECT finalize(combine_aggr(s)) AS once FROM heavy;
+----
+once
+1
+
+foreach call combine(s,s) combine_aggr(s,2)
+
+statement error
+SELECT finalize(${call}) FROM heavy GROUP BY s;
+----
+db error: ERROR: Overflow in aggregate state combine
+
+
+endloop
+
+# A text holds 4 GiB at most.
+statement ok
+CREATE TABLE text AS SELECT string_agg('ab', ',') EXPORT_STATE AS s, string_agg('', '') EXPORT_STATE AS empty;
+
+foreach times 2000000000 9223372036854775807
+
+statement error
+SELECT finalize(combine_aggr(s, ${times})) FROM text;
+----
+db error: ERROR: string_agg string size exceeds maximum string size
+
+
+endloop
+
+query
+SELECT length(finalize(combine_aggr(empty, 9223372036854775807))) AS empty FROM text;
+----
+empty
+0
+
+# Every thread merges its own states first, and none of them alone has too many.
+statement ok
+CREATE TABLE many AS SELECT count(*) EXPORT_STATE AS s FROM range(500000) t(i) GROUP BY i;
+
+statement ok
+SET threads = 4;
+
+query
+SELECT finalize(combine_aggr(s, 18000000000000)) AS total FROM many;
+----
+total
+9000000000000000000
+
+statement error
+SELECT finalize(combine_aggr(s, 20000000000000)) FROM many;
+----
+db error: ERROR: Overflow in aggregate state combine
+
+
+statement ok
+RESET threads;
+
+# A product has no count, it leaves the range of a DOUBLE.
+query
+SELECT x, finalize(combine_aggr(s, 100)) > 1 AS some, finalize(combine_aggr(s, 4000000000000000000)) AS many, finalize(combine_aggr(s, 9000000000000000000)) AS more
+FROM (SELECT x, product(x) EXPORT_STATE AS s FROM (VALUES (6.0::DOUBLE), (0.5), (1), (0), ('infinity'), ('nan')) v(x) GROUP BY x) GROUP BY x ORDER BY x;
+----
+x	some	many	more
+0	f	0	0
+0.5	f	0	0
+1	f	1	1
+6	t	Infinity	Infinity
+Infinity	t	Infinity	Infinity
+NaN	t	NaN	NaN

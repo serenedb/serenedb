@@ -13,10 +13,12 @@
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/aggregate/algebraic/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
 #include "server/function/aggregate_function.hpp"
 #include "server/planner/expression/expression.hpp"
 
@@ -77,6 +79,19 @@ struct DecimalAvgOperation {
                               "HUGEINT range during combine"));
     }
     target.count += source.count;
+  }
+
+  template<typename STATE, typename OP>
+  IRS_FORCE_INLINE static void RepeatedCombine(const STATE& source,
+                                               STATE& target,
+                                               AggregateInputData& input,
+                                               idx_t count) {
+    const STATE repeated{
+      .sum = RepeatedStateValue::Multiply(source.sum, count),
+      .count = RepeatedStateValue::Multiply(source.count, count),
+    };
+    Combine<STATE, OP>(repeated, target, input);
+    CheckCombinedCount(repeated.count, target.count);
   }
 
   // Overload for hugeint_t result: direct assignment.

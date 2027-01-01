@@ -1,0 +1,114 @@
+# description: approx_quantile of negative values never exceeds their maximum (duckdb/duckdb issue 30561)
+
+query
+SELECT approx_quantile(x, 0.0) AS p0,
+       approx_quantile(x, 0.5) AS p50,
+       approx_quantile(x, 0.99) AS p99
+FROM (VALUES (-5.0::DOUBLE), (-3.0), (-1.0)) t(x);
+----
+p0	p50	p99
+-5	-3	-1
+
+query
+SELECT approx_quantile(x, 1.0) AS p100, max(x) AS mx
+FROM (VALUES (-5.0::DOUBLE), (-3.0), (-1.0)) t(x);
+----
+p100	mx
+-1	-1
+
+query
+SELECT approx_quantile(x, 0.99) <= max(x)
+FROM (VALUES (-5.0::DOUBLE), (-3.0), (-1.0)) t(x);
+----
+?column?
+t
+
+# single negative value
+query
+SELECT approx_quantile(x, 0.0), approx_quantile(x, 0.5), approx_quantile(x, 0.99), approx_quantile(x, 1.0)
+FROM (VALUES (-7.0::DOUBLE)) t(x);
+----
+approx_quantile	approx_quantile	approx_quantile	approx_quantile
+-7	-7	-7	-7
+
+# INTEGER
+query
+SELECT approx_quantile(x, 0.0), approx_quantile(x, 0.5), approx_quantile(x, 0.99), approx_quantile(x, 1.0)
+FROM (VALUES (-5), (-3), (-1)) t(x);
+----
+approx_quantile	approx_quantile	approx_quantile	approx_quantile
+-5	-3	-1	-1
+
+query
+SELECT approx_quantile(x, 0.99) <= max(x)
+FROM (VALUES (-5), (-3), (-1)) t(x);
+----
+?column?
+t
+
+# dates before 1970
+query
+SELECT approx_quantile(d, 1.0) AS p100, max(d) AS mx
+FROM (SELECT DATE '1960-01-01' + i::INTEGER AS d FROM range(1000) r(i));
+----
+p100	mx
+1962-09-26	1962-09-26
+
+query
+SELECT approx_quantile(d, 0.99) <= max(d)
+FROM (SELECT DATE '1960-01-01' + i::INTEGER AS d FROM range(1000) r(i));
+----
+?column?
+t
+
+query
+SELECT approx_quantile(d, 0.0), approx_quantile(d, 0.5), approx_quantile(d, 0.99), approx_quantile(d, 1.0)
+FROM (VALUES (DATE '1960-01-01'), (DATE '1961-06-15'), (DATE '1962-12-31')) t(d);
+----
+approx_quantile	approx_quantile	approx_quantile	approx_quantile
+1960-01-01	1961-06-15	1962-12-31	1962-12-31
+
+# a list of fractions
+query
+SELECT approx_quantile(x, [0.0, 0.5, 0.99, 1.0])
+FROM (VALUES (-5.0::DOUBLE), (-3.0), (-1.0)) t(x);
+----
+approx_quantile
+{-5,-3,-1,-1}
+
+# exported states
+query
+WITH s AS (SELECT i % 10 AS g, approx_quantile(x, 1.0) EXPORT_STATE AS st FROM (SELECT i, (-1 - i)::DOUBLE AS x FROM range(5000) r(i)) GROUP BY g)
+SELECT finalize(combine_aggr(st)) FROM s;
+----
+finalize
+-1
+
+# many groups
+query
+SELECT count(*) FILTER (WHERE p99 > mx) AS groups_with_p99_above_max, count(*) AS groups
+FROM (
+    SELECT approx_quantile(x, 0.99) AS p99, max(x) AS mx
+    FROM (SELECT i % 1000 AS g, -1 - (i // 1000) / 20.0 AS x FROM range(20000) r(i))
+    GROUP BY g
+);
+----
+groups_with_p99_above_max	groups
+0	1000
+
+query
+SELECT count(*)
+FROM (
+    SELECT approx_quantile(x, 0.0) AS p0,
+           approx_quantile(x, 0.5) AS p50,
+           approx_quantile(x, 0.99) AS p99,
+           approx_quantile(x, 1.0) AS p100,
+           min(x) AS mn,
+           max(x) AS mx
+    FROM (SELECT i % 500 AS g, -((i // 500) % 20)::DOUBLE AS x FROM range(50000) r(i))
+    GROUP BY g
+)
+WHERE p0 >= mn AND p100 <= mx AND p50 BETWEEN mn AND mx AND p99 BETWEEN mn AND mx;
+----
+count
+500

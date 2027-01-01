@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <iterator>
@@ -35,9 +36,12 @@ using Multiset = irs::RankedMultiset<int64_t, std::less<>, 256>;
 void ExpectSame(const Multiset& set, const std::multiset<int64_t>& reference) {
   ASSERT_EQ(set.Size(), reference.size());
   size_t rank = 0;
-  for (const auto value : reference) {
-    ASSERT_EQ(set.Select(rank), value) << "rank " << rank;
-    ++rank;
+  for (auto it = reference.begin(); it != reference.end(); ++it, ++rank) {
+    ASSERT_EQ(set.Select(rank), *it) << "rank " << rank;
+    if (const auto next = std::next(it); next != reference.end()) {
+      ASSERT_EQ(set.SelectWithNext(rank), (std::array{*it, *next}))
+        << "rank " << rank;
+    }
   }
 }
 

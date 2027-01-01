@@ -110,6 +110,14 @@ class Uhugeint {
     return true;
   }
 
+  static uhugeint_t Multiply(uhugeint_t lhs, uhugeint_t rhs) {
+    uhugeint_t result;
+    if (!TryMultiply(lhs, rhs, result)) {
+      ThrowOutOfRange("Overflow in UHUGEINT multiplication", lhs, "*", rhs);
+    }
+    return result;
+  }
+
   static bool TryAddInPlace(uhugeint_t& lhs, uhugeint_t rhs) {
     uint64_t upper;
     auto carry = __builtin_add_overflow(lhs.lower, rhs.lower, &lhs.lower);

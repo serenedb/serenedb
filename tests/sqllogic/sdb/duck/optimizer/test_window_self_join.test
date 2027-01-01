@@ -427,7 +427,7 @@ ORDER BY i LIMIT 2;
 0	{2,0,3,1}
 1	{2,0,3,1}
 
-# a filter on two bindings runs statistics propagation first, which turns the DECIMAL sum into sum_no_overflow (HUGEINT)
+# a filter on two bindings beside the windowed sum of a DECIMAL
 statement ok
 CREATE TABLE decimals AS SELECT i % 7 AS k, (i % 50 + 1)::DECIMAL(12,2) AS d FROM range(1000) t(i);
 
@@ -436,3 +436,12 @@ SELECT (SELECT max(s) FROM (SELECT sum(d) OVER (PARTITION BY k) AS s FROM decima
        (SELECT count(*) FROM range(10) r(x) WHERE x = 3 OR x IN (SELECT 1));
 ----
 3664.00	2
+
+query
+SELECT k, d, s
+FROM (SELECT *, sum(d) OVER (PARTITION BY k) AS s FROM decimals)
+WHERE k = 1 AND d = 2.00 AND EXISTS (SELECT 1 FROM range(3) r(x) WHERE x = 1 OR x IN (SELECT 1));
+----
+1	2.00	3657.00
+1	2.00	3657.00
+1	2.00	3657.00

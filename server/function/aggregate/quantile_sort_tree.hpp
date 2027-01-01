@@ -19,16 +19,16 @@
 #include <bit>
 #include <memory>
 #include <numeric>
+#include <span>
 #include <tuple>
 #include <type_traits>
+#include <vector>
 
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/types/operator/cast.hpp"
-#include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/select.hpp"
 #include "iresearch/vector/list.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
@@ -54,25 +54,6 @@ struct QuantileDirect {
   }
 };
 
-// Accessed comparison
-template<typename ACCESSOR>
-struct QuantileCompare {
-  using INPUT_TYPE = ACCESSOR::INPUT_TYPE;
-  const ACCESSOR& accessor;
-  const bool desc;
-
-  QuantileCompare(const ACCESSOR& accessor, bool desc)
-    : accessor(accessor), desc(desc) {}
-
-  inline bool operator()(const INPUT_TYPE& lhs, const INPUT_TYPE& rhs) const {
-    const auto lval = accessor(lhs);
-    const auto rval = accessor(rhs);
-
-    return desc ? LessThan::Operation(rval, lval)
-                : LessThan::Operation(lval, rval);
-  }
-};
-
 struct QuantileCast {
   template<typename INPUT_TYPE, typename TARGET_TYPE>
   static inline TARGET_TYPE Operation(const INPUT_TYPE& src, Vector& result) {
@@ -81,8 +62,6 @@ struct QuantileCast {
 };
 
 template<>
-interval_t QuantileCast::Operation(const dtime_t& src, Vector& result);
-template<>
 inline dtime_t QuantileCast::Operation(const dtime_tz_t& src, Vector&) {
   return dtime_t(src.utc_micros());
 }
@@ -90,87 +69,73 @@ template<>
 string_t QuantileCast::Operation(const string_t& src, Vector& result);
 
 // Continuous interpolation
-template<bool DISCRETE>
+template<bool DISCRETE, typename RESULT_TYPE>
 struct QuantileInterpolator {
-  QuantileInterpolator(const QuantileValue& q, const idx_t n)
-    : RN((double)(n - 1) * q.dbl),
-      FRN(ExactNumericCast<idx_t>(floor(RN))),
-      CRN(ExactNumericCast<idx_t>(ceil(RN))) {}
+  QuantileInterpolator(const Share& share, const idx_t n)
+    : QuantileInterpolator(Multiply(n - 1, share)) {}
 
-  template<typename INPUT_TYPE, typename TARGET_TYPE>
+  explicit QuantileInterpolator(const MixedNumber& rank)
+    : lower(rank.whole),
+      upper(rank.whole + (rank.rest.numerator != 0)),
+      rest(rank.rest) {}
+
+  template<typename INPUT_TYPE, typename TARGET_TYPE = RESULT_TYPE>
   TARGET_TYPE Extract(const INPUT_TYPE* dest, Vector& result) const {
-    if (CRN == FRN) {
-      return QuantileCast::Operation<INPUT_TYPE, TARGET_TYPE>(dest[0], result);
-    } else {
-      auto lo =
-        QuantileCast::Operation<INPUT_TYPE, TARGET_TYPE>(dest[0], result);
-      auto hi =
-        QuantileCast::Operation<INPUT_TYPE, TARGET_TYPE>(dest[1], result);
-      return InterpolateOperator::Operation<TARGET_TYPE>(lo, RN - FRN, hi);
+    const auto from =
+      QuantileCast::Operation<INPUT_TYPE, TARGET_TYPE>(dest[0], result);
+    if (lower == upper) {
+      return from;
     }
+    return Interpolate(
+      from, rest,
+      QuantileCast::Operation<INPUT_TYPE, TARGET_TYPE>(dest[1], result));
   }
 
-  const double RN;
-  const idx_t FRN;
-  const idx_t CRN;
+  idx_t lower;
+  idx_t upper;
+  std::conditional_t<std::is_floating_point_v<RESULT_TYPE>, FloatingFraction,
+                     ProperFraction>
+    rest;
 };
 
 // Discrete "interpolation"
-template<>
-struct QuantileInterpolator<true> {
-  static inline idx_t Index(const QuantileValue& q, const idx_t n) {
-    const auto floored = [&] -> idx_t {
-      switch (q.val.type().id()) {
-        case LogicalTypeId::DECIMAL: {
-          // Integer arithmetic for accuracy
-          const auto integral = q.integral;
-          const auto scaling = q.scaling;
-          const auto scaled_q =
-            DecimalMultiplyOverflowCheck::Operation<hugeint_t, hugeint_t,
-                                                    hugeint_t>(
-              Hugeint::Convert(n), integral);
-          const auto scaled_n =
-            DecimalMultiplyOverflowCheck::Operation<hugeint_t, hugeint_t,
-                                                    hugeint_t>(
-              Hugeint::Convert(n), scaling);
-          return Cast::Operation<hugeint_t, idx_t>((scaled_n - scaled_q) /
-                                                   scaling);
+template<typename RESULT_TYPE>
+struct QuantileInterpolator<true, RESULT_TYPE> {
+  QuantileInterpolator(const Share& share, const idx_t n)
+    : lower([&] {
+        const auto rank = Multiply(n, share);
+        if (share.from_end) {
+          return std::min(rank.whole, n - 1);
         }
-        default:
-          const auto scaled_q = double(n) * q.dbl;
-          return LossyNumericCast<idx_t>(floor(double(n) - scaled_q));
-      }
-    }();
+        return std::max<idx_t>(rank.whole + (rank.rest.numerator != 0), 1) - 1;
+      }()),
+      upper(lower) {}
 
-    return std::max<idx_t>(1, n - floored) - 1;
-  }
-
-  QuantileInterpolator(const QuantileValue& q, const idx_t n)
-    : FRN(Index(q, n)), CRN(FRN) {}
-
-  template<typename INPUT_TYPE, typename TARGET_TYPE>
+  template<typename INPUT_TYPE, typename TARGET_TYPE = RESULT_TYPE>
   TARGET_TYPE Extract(const INPUT_TYPE* dest, Vector& result) const {
     return QuantileCast::Operation<INPUT_TYPE, TARGET_TYPE>(dest[0], result);
   }
 
-  const idx_t FRN;
-  const idx_t CRN;
+  idx_t lower;
+  idx_t upper;
 };
 
 template<typename INTERPOLATOR, typename INPUT_TYPE,
          typename ACCESSOR = QuantileDirect<INPUT_TYPE>>
 const INPUT_TYPE* SelectInPlace(INPUT_TYPE* values, const idx_t begin,
                                 const idx_t count, const INTERPOLATOR& interp,
-                                const bool desc,
                                 const ACCESSOR& accessor = ACCESSOR()) {
-  const QuantileCompare<ACCESSOR> comp(accessor, desc);
-  irs::ordering::Select(values + begin, count - begin, interp.FRN - begin,
-                        comp);
-  if (interp.CRN != interp.FRN) {
-    std::iter_swap(values + interp.CRN,
-                   std::min_element(values + interp.CRN, values + count, comp));
+  const auto less = [&](const INPUT_TYPE& lhs, const INPUT_TYPE& rhs) {
+    return LessThan::Operation(accessor(lhs), accessor(rhs));
+  };
+  irs::ordering::Select(values + begin, count - begin, interp.lower - begin,
+                        less);
+  if (interp.upper != interp.lower) {
+    std::iter_swap(
+      values + interp.upper,
+      std::min_element(values + interp.upper, values + count, less));
   }
-  return values + interp.FRN;
+  return values + interp.lower;
 }
 
 template<typename T>
@@ -178,10 +143,9 @@ class QuantileSortTree final : public WindowIndexSort {
  public:
   using Ranges = WindowWavelet::Ranges;
 
-  QuantileSortTree(const AggregateInputData& aggr_input_data,
-                   const WindowPartitionInput& partition)
-    : WindowIndexSort(partition.context.client,
-                      Orders(aggr_input_data, partition), {0}, partition.count),
+  explicit QuantileSortTree(const WindowPartitionInput& partition)
+    : WindowIndexSort(partition.context.client, Orders(partition), {0},
+                      partition.count),
       inputs(*partition.inputs),
       input_ids{partition.column_ids[0]},
       filter_mask(partition.filter_mask),
@@ -227,22 +191,6 @@ class QuantileSortTree final : public WindowIndexSort {
     return selected;
   }
 
-  template<typename RESULT_TYPE, bool DISCRETE>
-  RESULT_TYPE WindowScalar(WindowColumnCursor<T>& data, const Ranges& ranges,
-                           const idx_t count, const idx_t n, Vector& result,
-                           const QuantileValue& q) const {
-    D_ASSERT(n > 0);
-    QuantileInterpolator<DISCRETE> interp(q, n);
-    std::array<T, 2> dest;
-    if (interp.CRN == interp.FRN) {
-      dest[0] = SelectValues(data, ranges, count, std::array{interp.FRN})[0];
-    } else {
-      dest =
-        SelectValues(data, ranges, count, std::array{interp.FRN, interp.CRN});
-    }
-    return interp.template Extract<T, RESULT_TYPE>(dest.data(), result);
-  }
-
  private:
   static constexpr bool kKeepsValues = !std::is_same_v<T, string_t>;
   static constexpr idx_t kSinkChunks = 16;
@@ -277,18 +225,13 @@ class QuantileSortTree final : public WindowIndexSort {
   };
 
   static std::vector<BoundOrderByNode> Orders(
-    const AggregateInputData& aggr_input_data,
     const WindowPartitionInput& partition) {
     // only the leading input column is sorted on - see WindowColumnCursor
     D_ASSERT(!partition.column_ids.empty());
     const auto& type = partition.inputs->Types()[partition.column_ids[0]];
-    const auto& bind_data =
-      downCast<QuantileBindData>(*aggr_input_data.bind_data);
     std::vector<BoundOrderByNode> orders;
-    orders.emplace_back(
-      bind_data.desc ? OrderType::DESCENDING : OrderType::ASCENDING,
-      OrderByNullType::NULLS_LAST,
-      std::make_unique<BoundConstantExpression>(Value(type)));
+    orders.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST,
+                        std::make_unique<BoundConstantExpression>(Value(type)));
     return orders;
   }
 

@@ -61,8 +61,15 @@ std::unique_ptr<Expression> MoveConstantsRule::Apply(
       Value(comparison.GetReturnType()));
   }
   auto& constant_type = outer_constant.GetReturnType();
-  hugeint_t outer_value = IntegralValue::Get(outer_constant.GetValue());
-  hugeint_t inner_value = IntegralValue::Get(inner_constant.GetValue());
+  const auto outer =
+    outer_constant.GetValue().DefaultTryCastAs(LogicalType::HUGEINT);
+  const auto inner =
+    inner_constant.GetValue().DefaultTryCastAs(LogicalType::HUGEINT);
+  if (!outer || !inner) {
+    return nullptr;
+  }
+  hugeint_t outer_value = IntegralValue::Get(*outer);
+  hugeint_t inner_value = IntegralValue::Get(*inner);
 
   idx_t arithmetic_child_index =
     arithmetic.GetChildrenMutable()[0].get() == &inner_constant ? 1 : 0;

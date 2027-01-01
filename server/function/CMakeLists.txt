@@ -337,6 +337,7 @@ sdb_unity_sources(
     scalar/operator/bitwise.cpp
     scalar/operator/cast.cpp
     scalar/operator/decimal_division.cpp
+    scalar/operator/interpolate.cpp
 )
 
 sdb_unity_sources(

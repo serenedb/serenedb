@@ -1,0 +1,233 @@
+control substitution on
+
+# A quantile's rank is exact: a fraction that falls on a row gives the value of that row, whatever the type of either.
+statement ok
+CREATE TABLE hundredths AS SELECT i, (i / 100.0)::DECIMAL(18,2) AS x FROM range(101) t(i);
+
+foreach fraction DECIMAL(3,2) DECIMAL(21,19) DECIMAL(38,30) DOUBLE
+
+query
+SELECT count(*) AS fractions, count(*) FILTER (WHERE d4 IS DISTINCT FROM q) AS d4, count(*) FILTER (WHERE d9 IS DISTINCT FROM q) AS d9,
+       count(*) FILTER (WHERE d18 IS DISTINCT FROM q) AS d18, count(*) FILTER (WHERE d38 IS DISTINCT FROM q) AS d38,
+       count(*) FILTER (WHERE f IS DISTINCT FROM q::DOUBLE) AS f, count(*) FILTER (WHERE b IS DISTINCT FROM q * 100) AS b
+FROM (SELECT unnest([i * 0.01 FOR i IN range(101)]) AS q,
+             unnest(quantile_cont(x::DECIMAL(4,2), [i * 0.01 FOR i IN range(101)]::${fraction}[])) AS d4,
+             unnest(quantile_cont(x::DECIMAL(9,2), [i * 0.01 FOR i IN range(101)]::${fraction}[])) AS d9,
+             unnest(quantile_cont(x, [i * 0.01 FOR i IN range(101)]::${fraction}[])) AS d18,
+             unnest(quantile_cont(x::DECIMAL(38,2), [i * 0.01 FOR i IN range(101)]::${fraction}[])) AS d38,
+             unnest(quantile_cont(x::DOUBLE, [i * 0.01 FOR i IN range(101)]::${fraction}[])) AS f,
+             unnest(quantile_cont(i, [i * 0.01 FOR i IN range(101)]::${fraction}[])) AS b
+      FROM hundredths) t;
+----
+fractions	d4	d9	d18	d38	f	b
+101	0	0	0	0	0	0
+
+# The first row at or past n * q, for every group of 1 to 500 rows.
+query
+SELECT count(*) AS cases, count(*) FILTER (WHERE found IS DISTINCT FROM greatest(1, (n * h + 99) // 100)) AS wrong
+FROM (SELECT n, unnest(range(101)) AS h, unnest(quantile_disc(i, [i * 0.01 FOR i IN range(101)]::${fraction}[])) AS found
+      FROM range(1, 501) s(n), range(1, 501) r(i) WHERE i <= n GROUP BY n) t;
+----
+cases	wrong
+50500	0
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE b IS DISTINCT FROM 29 * k) AS b, count(*) FILTER (WHERE d IS DISTINCT FROM 29 * k) AS d,
+       count(*) FILTER (WHERE down IS DISTINCT FROM 71 * k) AS down
+FROM (SELECT k, quantile_cont(i, 0.29::${fraction}) AS b, quantile_cont(i::DECIMAL(18,2), 0.29::${fraction}) AS d,
+             quantile_cont(i::DECIMAL(18,2), -0.29::${fraction}) AS down
+      FROM range(1, 200) s(k), range(20001) r(i) WHERE i <= 100 * k GROUP BY k) t;
+----
+groups	b	d	down
+199	0	0	0
+
+query
+SELECT count(*) AS frames, count(*) FILTER (WHERE cont IS DISTINCT FROM i - 71) AS cont, count(*) FILTER (WHERE disc IS DISTINCT FROM i - 71) AS disc,
+       count(*) FILTER (WHERE whole IS DISTINCT FROM 1450) AS whole
+FROM (SELECT i, quantile_cont(i::DECIMAL(18,2), 0.29::${fraction}) OVER (ORDER BY i ROWS BETWEEN 100 PRECEDING AND CURRENT ROW) AS cont,
+             quantile_disc(i, 0.29::${fraction}) OVER (ORDER BY i ROWS BETWEEN 100 PRECEDING AND CURRENT ROW) AS disc,
+             quantile_cont(i, 0.29::${fraction}) OVER () AS whole
+      FROM range(5001) t(i)) t
+WHERE i >= 100;
+----
+frames	cont	disc	whole
+4901	0	0	0
+
+endloop
+
+# Three tenths of the way between two of a million rows.
+query
+SELECT quantile_cont(x::DECIMAL(9,1), 0.3) AS d9, quantile_cont(x::DECIMAL(18,1), 0.3) AS d18, quantile_cont(x::DECIMAL(38,1), 0.3) AS d38,
+       quantile_cont(x::DECIMAL(38,1), 0.3::DOUBLE) AS d38_by_double, quantile_cont(TIMESTAMP '1970-01-01' + to_seconds(x), 0.3) AS at
+FROM (SELECT i * 10 AS x FROM range(1000002) t(i)) t;
+----
+d9	d18	d38	d38_by_double	at
+3000003.0	3000003.0	3000003.0	3000003.0	1970-02-04 17:20:03
+
+# A computed fraction falls on its row too.
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE third IS DISTINCT FROM 7 * k) AS third, count(*) FILTER (WHERE sevenths IS DISTINCT FROM 15 * k) AS sevenths,
+       count(*) FILTER (WHERE disc IS DISTINCT FROM 14 * k) AS disc
+FROM (SELECT k, quantile_cont(i::DECIMAL(18,2), 1.0 / 3) AS third, quantile_cont(i::DECIMAL(18,2), 5.0 / 7) AS sevenths,
+             quantile_disc(i, 2.0 / 3) FILTER (WHERE i > 0) AS disc
+      FROM range(1, 1000) s(k), range(20980) r(i) WHERE i <= 21 * k GROUP BY k) t;
+----
+groups	third	sevenths	disc
+999	0	0	0
+
+# A fraction with 8 digits gives the exact cent between two rows, and one of millions of rows gives its row.
+query
+SELECT count(*) AS fractions, count(*) FILTER (WHERE up IS DISTINCT FROM h * 10000.00) AS up, count(*) FILTER (WHERE down IS DISTINCT FROM h * -10000.00) AS down
+FROM (SELECT unnest([i * 4999 + 7 FOR i IN range(20000)]) AS h, unnest(quantile_cont(x, [(i * 4999 + 7) / 100000000.0 FOR i IN range(20000)])) AS up,
+             unnest(quantile_cont(-x, [(i * -4999 - 7) / 100000000.0 FOR i IN range(20000)])) AS down
+      FROM (VALUES (0::DECIMAL(18,2)), (1000000000000::DECIMAL(18,2))) t(x)) t;
+----
+fractions	up	down
+20000	0	0
+
+query
+SELECT count(*) AS fractions, count(*) FILTER (WHERE found IS DISTINCT FROM h) AS wrong
+FROM (SELECT unnest([i * 19991 + 7 FOR i IN range(1000)]) AS h, unnest(quantile_disc(i, [(i * 19991 + 7) / 20000003.0 FOR i IN range(1000)])) AS found
+      FROM range(1, 20000004) t(i)) t;
+----
+fractions	wrong
+1000	0
+
+# The same fraction from both ends in one query.
+query
+SELECT quantile_cont(x, 0.3) AS up, quantile_cont(x, -0.3) AS down, quantile_disc(x, 0.3) AS value_up, quantile_disc(x, -0.3) AS value_down
+FROM (VALUES (1::DECIMAL(9,1)), (2), (4), (8)) t(x);
+----
+up	down	value_up	value_down
+1.9	4.4	2.0	4.0
+
+query
+SELECT i, quantile_cont(i, 0.3) OVER w AS up, quantile_cont(i, -0.3) OVER w AS down, quantile_disc(i, 0.3) OVER w AS value_up, quantile_disc(i, -0.3) OVER w AS value_down
+FROM range(1, 6) t(i) WINDOW w AS (ORDER BY i ROWS BETWEEN 3 PRECEDING AND CURRENT ROW) ORDER BY i;
+----
+i	up	down	value_up	value_down
+1	1	1	1	1
+2	1.3	1.7	1	2
+3	1.6	2.4	1	3
+4	1.9	3.1	2	3
+5	2.9	4.1	3	4
+
+# One group of many rows, whatever its type.
+statement ok
+CREATE TABLE lists AS SELECT (i * 7919) % 140001 AS v FROM range(140001) t(i);
+
+query
+SELECT quantile_cont(v::REAL, 0.123456) AS real, quantile_cont(DATE '2000-01-01' + v::INTEGER, 0.123456) AS date,
+       quantile_cont(TIME '00:00:00' + to_milliseconds(v), 0.123456) AS time, quantile_cont((TIME '00:00:00' + to_milliseconds(v))::TIMETZ, 0.123456) AS timetz,
+       median(to_milliseconds(v)) FILTER (WHERE v > 0) AS middle, quantile_disc(to_milliseconds(v), 0.123456) AS interval,
+       quantile_disc(to_milliseconds(v), [0.123456, 0.1]) AS intervals, mad(v::DECIMAL(38,2)) FILTER (WHERE v > 0) AS deviation
+FROM lists;
+----
+real	date	time	timetz	middle	interval	intervals	deviation
+17283.84	2047-04-27 20:09:36	00:00:17.28384	00:00:17.28384+00	00:01:10.0005	00:00:17.283	{00:00:17.283,00:00:14}	35000.00
+
+statement ok
+DROP TABLE lists;
+
+# A descending quantile counts from the greatest value, in every form and frame.
+statement ok
+CREATE TABLE shuffled AS SELECT i, (i * 7919) % 1009 * 100 AS b FROM range(1009) t(i);
+
+statement ok
+CREATE MACRO between_rows(rows, p) AS
+  rows[(len(rows) - 1) * p // 100 + 1]
+    - (rows[(len(rows) - 1) * p // 100 + 1] - coalesce(rows[(len(rows) - 1) * p // 100 + 2], 0)) // 100 * ((len(rows) - 1) * p % 100);
+
+foreach preceding 100 (i*7919)%300 2000
+
+query
+SELECT count(*) AS frames, count(*) FILTER (WHERE disc IS DISTINCT FROM sorted[(n * 29 + 99) // 100]) AS disc,
+       count(*) FILTER (WHERE string IS DISTINCT FROM lpad(sorted[(n * 29 + 99) // 100]::VARCHAR, 20, '0')) AS string,
+       count(*) FILTER (WHERE cont IS DISTINCT FROM between_rows(sorted, 29)) AS cont,
+       count(*) FILTER (WHERE discs IS DISTINCT FROM [sorted[(n * p + 99) // 100] FOR p IN [90, 1, 29]]) AS discs,
+       count(*) FILTER (WHERE strings IS DISTINCT FROM [lpad(sorted[(n * p + 99) // 100]::VARCHAR, 20, '0') FOR p IN [90, 1, 29]]) AS strings,
+       count(*) FILTER (WHERE conts IS DISTINCT FROM [between_rows(sorted, p) FOR p IN [90, 1, 29]]) AS conts
+FROM (SELECT *, len(sorted) AS n
+      FROM (SELECT quantile_disc(b, -0.29) OVER w AS disc, quantile_disc(lpad(b::VARCHAR, 20, '0'), -0.29) OVER w AS string,
+                   quantile_cont(b::DECIMAL(18,0), -0.29) OVER w AS cont, quantile_disc(b, [-0.9, -0.01, -0.29]) OVER w AS discs,
+                   quantile_disc(lpad(b::VARCHAR, 20, '0'), [-0.9, -0.01, -0.29]) OVER w AS strings,
+                   quantile_cont(b::DECIMAL(18,0), [-0.9, -0.01, -0.29]) OVER w AS conts, list_reverse_sort(list(b) OVER w) AS sorted
+            FROM shuffled WINDOW w AS (ORDER BY i ROWS BETWEEN ${preceding} PRECEDING AND CURRENT ROW)) t) t;
+----
+frames	disc	string	cont	discs	strings	conts
+1009	0	0	0	0	0	0
+
+endloop
+
+statement ok
+DROP TABLE shuffled;
+
+# States of the same fraction combine, however it is written.
+query
+SELECT finalize(combine(a, b)) AS median, finalize(combine(c, d)) AS tenth,
+       finalize(combine(c, to_aggregate_state([1.00::DECIMAL(18,2), 2.00], 'quantile_cont', ['DECIMAL(18,2)', 'DOUBLE'], [NULL, 0.1]))) AS restored
+FROM (SELECT quantile_cont(x, 0.5) EXPORT_STATE AS a, quantile_cont(x, 0.50::DOUBLE) EXPORT_STATE AS b,
+             quantile_cont(x, 0.1) EXPORT_STATE AS c, quantile_cont(x, 0.100::DOUBLE) EXPORT_STATE AS d
+      FROM (SELECT i::DECIMAL(18,2) AS x FROM range(5) t(i)) t) t;
+----
+median	tenth	restored
+2.00	0.00	0.60
+
+# Exact digits however far apart the rows are, truncated towards zero.
+foreach type DECIMAL(13,12) DOUBLE
+
+query
+SELECT median(a) AS far, quantile_cont(a, 0.1::${type}) AS tenth, quantile_cont(a, 0.999999999999::${type}) AS nearly_all, median(b) AS across_zero,
+       quantile_cont(b, 0.25::${type}) AS quarter, quantile_cont(b, 0.001::${type}) AS thousandth
+FROM (VALUES (0::DECIMAL(38,10), -99999999999999999999999999999999999999::DECIMAL(38,0)),
+             (12345678901234567890.1234567890, 99999999999999999999999999999999999998)) t(a, b);
+----
+far	tenth	nearly_all	across_zero	quarter	thousandth
+6172839450617283945.0617283945	1234567890123456789.0123456789	12345678901222222211.2222222211	0	-49999999999999999999999999999999999999	-99799999999999999999999999999999999999
+
+endloop
+
+query
+SELECT median(d4) AS d4, median(d9) AS d9, median(d18) AS d18, median(d38) AS d38, percentile_cont(0.5) WITHIN GROUP (ORDER BY d38 DESC) AS d38_down
+FROM (VALUES (-0.01::DECIMAL(4,2), -0.01::DECIMAL(9,2), -0.01::DECIMAL(18,2), -0.01::DECIMAL(38,2)), (-0.02, -0.02, -0.02, -0.02)) t(d4, d9, d18, d38);
+----
+d4	d9	d18	d38	d38_down
+-0.01	-0.01	-0.01	-0.01	-0.01
+
+# Between two equal values there is only that value.
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE f <> x) AS f, count(*) FILTER (WHERE r <> x::REAL) AS r
+FROM (SELECT g, max(x) AS x, quantile_cont(x, 0.07) AS f, quantile_cont(x::REAL, 0.07) AS r
+      FROM (SELECT g, g / 7.0 AS x FROM range(100000) s(g), range(2)) t GROUP BY g) t;
+----
+groups	f	r
+100000	0	0
+
+# Between two integers 100 apart every hundredth is an integer.
+query
+SELECT count(*) AS results, count(*) FILTER (WHERE up <> start + h) AS up, count(*) FILTER (WHERE down <> h - 100 - start) AS down
+FROM (SELECT start, unnest(range(101)) AS h, unnest(quantile_cont(x, [i * 0.01 FOR i IN range(101)])) AS up,
+             unnest(quantile_cont(-x::DOUBLE, [i * 0.01 FOR i IN range(101)])) AS down
+      FROM (SELECT 1000 + k * 4199232911 AS start, 1000 + k * 4199232911 + i AS x FROM range(10000) s(k), (VALUES (0), (100)) r(i)) t
+      GROUP BY start) t;
+----
+results	up	down
+1010000	0	0
+
+query
+SELECT median(d) AS d, mad(d) AS deviation, median(t) AS t, median(z) AS z, median(c) AS c, median(i) AS i, median(nothing) AS nothing
+FROM (VALUES (999999999999999999::DECIMAL(18,0), TIMESTAMP '3000-01-01 00:00:00.000001', TIMESTAMPTZ 'infinity', TIME '12:34:56.123457', INTERVAL '1 day 1 second', NULL::DECIMAL(9,2)),
+             (999999999999999999, '3000-01-01 00:00:00.000001', 'infinity', '12:34:56.123457', '1 day 1 second', NULL)) t(d, t, z, c, i, nothing);
+----
+d	deviation	t	z	c	i	nothing
+999999999999999999	0	3000-01-01 00:00:00.000001	infinity	12:34:56.123457	1 day 00:00:01	NULL
+
+query
+SELECT median(low) AS low, median(high) AS high, median(low::REAL) AS low_real, median(high::REAL) AS high_real, median(opposite) AS opposite
+FROM (VALUES ('-Infinity'::DOUBLE, 'Infinity'::DOUBLE, '-Infinity'::DOUBLE), (-1, 1, 'Infinity')) t(low, high, opposite);
+----
+low	high	low_real	high_real	opposite
+-Infinity	Infinity	-Infinity	Infinity	NaN
+
+statement ok
+DROP TABLE hundredths;

@@ -514,10 +514,9 @@ query
 EXPLAIN (FORMAT compact) SELECT sum(uh)::TEXT FROM sto_types
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: CAST(sum(CAST(uh AS DOUBLE)) AS VARCHAR)
+PROJECTION (est=1) Projections: CAST(sum(uh) AS VARCHAR)
   UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
-    PROJECTION (est=3000) Projections: CAST(uh AS DOUBLE)
-      IRESEARCH_SCAN (est=3000) Table: sto_types; Projections: uh
+    IRESEARCH_SCAN (est=3000) Table: sto_types; Projections: uh
 
 query
 SELECT sum(uh)::TEXT FROM sto_types

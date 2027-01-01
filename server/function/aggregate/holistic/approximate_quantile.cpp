@@ -11,12 +11,9 @@
 
 #include <algorithm>
 #include <cmath>
-#include <concepts>
-#include <limits>
 #include <type_traits>
 
 #include "iresearch/types/hugeint.hpp"
-#include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/powers_of_ten.hpp"
@@ -31,6 +28,7 @@
 #include "iresearch/vector/list.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "t_digest.hpp"
 
@@ -42,66 +40,42 @@ struct ApproxQuantileState {
   idx_t pos;
 };
 
-struct ApproxQuantileCoding {
-  template<typename INPUT_TYPE, typename SAVE_TYPE>
-  static SAVE_TYPE Encode(const INPUT_TYPE& input) {
-    return Cast::template Operation<INPUT_TYPE, SAVE_TYPE>(input);
+template<typename T>
+double EncodeQuantileInput(const T& input) {
+  if constexpr (std::is_same_v<T, dtime_tz_t>) {
+    return Cast::Operation<int64_t, double>(input.utc_micros());
+  } else if constexpr (std::is_same_v<T, timestamp_t>) {
+    return Cast::Operation<int64_t, double>(input.value);
+  } else {
+    return Cast::Operation<T, double>(input);
   }
+}
 
-  template<typename SAVE_TYPE, typename TARGET_TYPE>
-  static bool Decode(const SAVE_TYPE& source, TARGET_TYPE& target) {
+template<typename T>
+T DecodeQuantile(const double source, const LogicalType& type) {
+  if constexpr (std::is_same_v<T, dtime_tz_t>) {
+    return Time::FromUTCMicros(DecodeQuantile<int64_t>(source, type));
+  } else if constexpr (std::is_same_v<T, timestamp_t>) {
+    return timestamp_t(std::clamp(DecodeQuantile<int64_t>(source, type),
+                                  timestamp_t::ninfinity().value,
+                                  timestamp_t::infinity().value));
+  } else {
     // The result is approximate, so clamp instead of overflowing.
-    if (TryCast::Operation(source, target, false)) {
-      return true;
-    } else if (source < 0) {
-      target = NumericLimits<TARGET_TYPE>::Minimum();
-    } else {
-      target = NumericLimits<TARGET_TYPE>::Maximum();
+    T result;
+    if (!TryCast::Operation(source, result, false)) {
+      result =
+        source < 0 ? NumericLimits<T>::Minimum() : NumericLimits<T>::Maximum();
     }
-    return false;
-  }
-
-  template<typename TARGET_TYPE>
-  static void DecodeAs(const LogicalType& type, double source,
-                       TARGET_TYPE& target) {
-    Decode(source, target);
-    if constexpr (std::is_same_v<TARGET_TYPE, hugeint_t> ||
-                  std::signed_integral<TARGET_TYPE>) {
+    if constexpr (!std::is_floating_point_v<T>) {
       if (type.id() == LogicalTypeId::DECIMAL) {
-        const auto largest = static_cast<TARGET_TYPE>(
-          kPowersOfTen<TARGET_TYPE>[DecimalType::GetWidth(type)] -
-          TARGET_TYPE{1});
-        target =
-          std::clamp(target, static_cast<TARGET_TYPE>(-largest), largest);
+        const auto largest =
+          kPowersOfTen<hugeint_t>[DecimalType::GetWidth(type)] - hugeint_t(1);
+        result =
+          std::clamp(result, static_cast<T>(-largest), static_cast<T>(largest));
       }
     }
+    return result;
   }
-};
-
-template<>
-double ApproxQuantileCoding::Encode(const dtime_tz_t& input) {
-  return Encode<int64_t, double>(input.utc_micros());
-}
-
-template<>
-bool ApproxQuantileCoding::Decode(const double& source, dtime_tz_t& target) {
-  int64_t micros;
-  const auto decoded = Decode<double, int64_t>(source, micros);
-  target = Time::FromUTCMicros(micros);
-  return decoded;
-}
-
-template<>
-double ApproxQuantileCoding::Encode(const timestamp_t& input) {
-  return Encode<int64_t, double>(input.value);
-}
-
-template<>
-bool ApproxQuantileCoding::Decode(const double& source, timestamp_t& target) {
-  const auto decoded = Decode<double, int64_t>(source, target.value);
-  target.value = std::clamp(target.value, timestamp_t::ninfinity().value,
-                            timestamp_t::infinity().value);
-  return decoded;
 }
 
 struct ApproximateQuantileBindData : public FunctionData {
@@ -156,7 +130,7 @@ struct ApproxQuantileOperation {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput& unary_input, idx_t count) {
-    const auto value = ApproxQuantileCoding::Encode<INPUT_TYPE, double>(input);
+    const auto value = EncodeQuantileInput(input);
     state.pos += Digest(state, unary_input.input.allocator)
                    .AddFinite(count, [value](idx_t) { return value; });
   }
@@ -164,7 +138,7 @@ struct ApproxQuantileOperation {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput& unary_input) {
-    const auto value = ApproxQuantileCoding::Encode<INPUT_TYPE, double>(input);
+    const auto value = EncodeQuantileInput(input);
     if (!std::isfinite(value)) {
       return;
     }
@@ -183,7 +157,7 @@ struct ApproxQuantileOperation {
       return selection.get_index(rows ? rows[i] : i);
     };
     const auto value_at = [&](idx_t row) {
-      return ApproxQuantileCoding::Encode<INPUT_TYPE, double>(inputs[row]);
+      return EncodeQuantileInput(inputs[row]);
     };
     if (validity.CannotHaveNull()) {
       auto& digest = Digest(state, arena);
@@ -213,21 +187,41 @@ struct ApproxQuantileOperation {
     }
   }
 
+  static void MergeDigest(const ApproxQuantileState& source,
+                          ApproxQuantileState& target,
+                          ArenaAllocator& allocator, idx_t copies) {
+    D_ASSERT(source.h);
+    if (target.h && &target.h->Arena() != &allocator) {
+      // Copied states can share a sink arena across partitions being combined
+      // in parallel.
+      target.h = allocator.Make<duckdb_tdigest::TDigest>(allocator, *target.h);
+    }
+    Digest(target, allocator).Merge(*source.h, copies);
+  }
+
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target,
                       AggregateInputData& aggr_input_data) {
     if (source.pos == 0) {
       return;
     }
-    D_ASSERT(source.h);
-    auto& allocator = aggr_input_data.allocator;
-    if (target.h && &target.h->Arena() != &allocator) {
-      // Copied states can share a sink arena across partitions being combined
-      // in parallel.
-      target.h = allocator.Make<duckdb_tdigest::TDigest>(allocator, *target.h);
-    }
-    Digest(target, allocator).Merge(*source.h);
+    MergeDigest(source, target, aggr_input_data.allocator, 1);
     target.pos += source.pos;
+  }
+
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData& aggr_input_data,
+                              idx_t copies) {
+    if (source.pos == 0) {
+      return;
+    }
+    MergeDigest(source, target, aggr_input_data.allocator, copies);
+    RepeatedStateValue::Add(target.pos,
+                            RepeatedStateValue::Multiply(source.pos, copies));
+    if (!std::isfinite(target.h->Weight())) {
+      ThrowCombineOverflow();
+    }
   }
 
   static bool IgnoreNull() { return true; }
@@ -248,8 +242,8 @@ struct ApproxQuantileScalarOperation : public ApproxQuantileOperation {
       downCast<ApproximateQuantileBindData>(*finalize_data.input.bind_data);
     D_ASSERT(bind_data.quantiles.size() == 1);
     duckdb_tdigest::TDigest::QuantileReader quantile{*state.h};
-    ApproxQuantileCoding::DecodeAs(finalize_data.result.GetType(),
-                                   quantile(bind_data.quantiles[0]), target);
+    target = DecodeQuantile<TARGET_TYPE>(quantile(bind_data.quantiles[0]),
+                                         finalize_data.result.GetType());
   }
 };
 
@@ -271,13 +265,12 @@ struct ApproxQuantileListOperation : public ApproxQuantileOperation {
     auto& result = finalize_data.result;
     target = {ListVector::GetListSize(result), quantiles.size()};
     ListVector::Reserve(result, target.offset + target.length);
-    auto values = FlatVector::GetDataMutable<CHILD_TYPE>(
-      ListVector::GetChildMutable(result));
-    const auto& type = ListType::GetChildType(result.GetType());
+    auto& child = ListVector::GetChildMutable(result);
+    auto values = FlatVector::GetDataMutable<CHILD_TYPE>(child);
     duckdb_tdigest::TDigest::QuantileReader quantile{*state.h};
     for (idx_t i = 0; i < target.length; ++i) {
-      ApproxQuantileCoding::DecodeAs(type, quantile(quantiles[i]),
-                                     values[target.offset + i]);
+      values[target.offset + i] =
+        DecodeQuantile<CHILD_TYPE>(quantile(quantiles[i]), child.GetType());
     }
     ListVector::SetListSize(result, target.offset + target.length);
   }
@@ -593,7 +586,7 @@ void AddApproxQuantileFunctions(AggregateFunctionSet& set, bool is_list) {
     auto function = GetApproxQuantileImplementation(type, is_list);
     function.SetBindCallback(BindApproxQuantile);
     // temporarily push an argument so we can bind the actual quantile
-    function.GetSignature().GetParameter(0).SetName("x");
+    function.GetSignature().GetParameter(0) = {"x", type};
     function.GetSignature().AddParameter("pos",
                                          list_if_needed(LogicalType::FLOAT));
     set.AddFunction(std::move(function));

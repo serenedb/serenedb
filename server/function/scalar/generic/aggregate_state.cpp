@@ -15,6 +15,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
+#include <array>
 #include <optional>
 
 #include "iresearch/runtime/client_context.hpp"
@@ -25,10 +27,13 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -59,21 +64,23 @@ namespace {
 struct ExportAggregateBindData : public FunctionData {
   BoundAggregateFunction aggr;
   std::unique_ptr<FunctionData> bind_data;
-  idx_t state_size;
+  AggregateStateLayout layout;
 
   explicit ExportAggregateBindData(BoundAggregateFunction aggr_p,
-                                   std::unique_ptr<FunctionData> bind_data_p,
-                                   idx_t state_size_p)
+                                   std::unique_ptr<FunctionData> bind_data_p)
     : aggr(std::move(aggr_p)),
       bind_data(std::move(bind_data_p)),
-      state_size(state_size_p) {}
-
-  std::unique_ptr<FunctionData> Copy() const override {
-    return std::make_unique<ExportAggregateBindData>(
-      aggr, bind_data ? bind_data->Copy() : nullptr, state_size);
+      layout(aggr.GetStateType(bind_data.get())) {
+    SDB_ASSERT(layout.total_state_size ==
+               AlignValue<idx_t>(aggr.GetStateSize(bind_data.get())));
   }
 
-  bool Equals(const FunctionData& other_p) const override {
+  std::unique_ptr<FunctionData> Copy() const final {
+    return std::make_unique<ExportAggregateBindData>(
+      aggr, bind_data ? bind_data->Copy() : nullptr);
+  }
+
+  bool Equals(const FunctionData& other_p) const final {
     auto& other = downCast<ExportAggregateBindData>(other_p);
     if (bind_data.get() != other.bind_data.get()) {
       if (!bind_data || !other.bind_data) {
@@ -83,7 +90,7 @@ struct ExportAggregateBindData : public FunctionData {
         return false;
       }
     }
-    return aggr == other.aggr && state_size == other.state_size;
+    return aggr == other.aggr;
   }
 
   static ExportAggregateBindData& GetFrom(ExpressionState& state) {
@@ -92,27 +99,17 @@ struct ExportAggregateBindData : public FunctionData {
   }
 };
 
-AggregateStateLayout GetLayout(const BoundAggregateFunction& aggr,
-                               optional_ptr<FunctionData> bind_data) {
-  return aggr.GetStateType(bind_data);
-}
-
 struct CombineState : public FunctionLocalState {
-  //! The state layout, including the segment functions when the state is a
-  //! linked list
-  AggregateStateLayout layout;
-
   std::unique_ptr<data_t[]> state_buffer0, state_buffer1;
   Vector addresses0, addresses1;
 
   ArenaAllocator allocator;
 
   explicit CombineState(const ExportAggregateBindData& bind_data)
-    : layout(GetLayout(bind_data.aggr, bind_data.bind_data.get())),
-      state_buffer0(std::make_unique_for_overwrite<data_t[]>(
-        STANDARD_VECTOR_SIZE * layout.total_state_size)),
+    : state_buffer0(std::make_unique_for_overwrite<data_t[]>(
+        STANDARD_VECTOR_SIZE * bind_data.layout.total_state_size)),
       state_buffer1(std::make_unique_for_overwrite<data_t[]>(
-        STANDARD_VECTOR_SIZE * layout.total_state_size)),
+        STANDARD_VECTOR_SIZE * bind_data.layout.total_state_size)),
       addresses0(LogicalType::POINTER),
       addresses1(LogicalType::POINTER),
       allocator(Allocator::DefaultAllocator()) {}
@@ -126,19 +123,14 @@ std::unique_ptr<FunctionLocalState> InitCombineState(
 }
 
 struct FinalizeState : public FunctionLocalState {
-  //! The state layout, including the segment functions when the state is a
-  //! linked list
-  AggregateStateLayout layout;
-
   std::unique_ptr<data_t[]> state_buffer;
   Vector addresses;
 
   ArenaAllocator allocator;
 
   explicit FinalizeState(const ExportAggregateBindData& bind_data)
-    : layout(GetLayout(bind_data.aggr, bind_data.bind_data.get())),
-      state_buffer(std::make_unique_for_overwrite<data_t[]>(
-        STANDARD_VECTOR_SIZE * layout.total_state_size)),
+    : state_buffer(std::make_unique_for_overwrite<data_t[]>(
+        STANDARD_VECTOR_SIZE * bind_data.layout.total_state_size)),
       addresses(LogicalType::POINTER),
       allocator(Allocator::DefaultAllocator()) {}
 };
@@ -157,11 +149,9 @@ void AggregateStateFinalize(DataChunk& input, ExpressionState& state_p,
     downCast<FinalizeState>(*ExecuteFunctionState::GetFunctionState(state_p));
   local_state.allocator.Reset();
 
-  D_ASSERT(bind_data.state_size ==
-           bind_data.aggr.GetStateSize(bind_data.bind_data.get()));
   D_ASSERT(input.data.size() == 1);
 
-  auto& layout = local_state.layout;
+  const auto& layout = bind_data.layout;
 
   auto count = input.size();
   SetStateAddresses(local_state.addresses, local_state.state_buffer.get(),
@@ -185,6 +175,45 @@ void AggregateStateFinalize(DataChunk& input, ExpressionState& state_p,
   FlatVector::SetNulls(result, valid, count);
 }
 
+bool HasZero(const idx_t* values, idx_t count) {
+  bool found = false;
+  for (idx_t i = 0; i < count; ++i) {
+    found |= values[i] == 0;
+  }
+  return found;
+}
+
+void CombineExported(Vector& sources, Vector& targets,
+                     const idx_t* multiplicities, AggregateInputData& input,
+                     idx_t count) {
+  SDB_ASSERT(sources.GetVectorType() == VectorType::FLAT_VECTOR);
+  SDB_ASSERT(targets.GetVectorType() == VectorType::FLAT_VECTOR);
+  const auto* const source_data = FlatVector::GetData<data_ptr_t>(sources);
+  const auto* const target_data = FlatVector::GetData<data_ptr_t>(targets);
+  if (const auto combine = input.function.GetCombineExportedCallback()) {
+    combine(source_data, target_data, multiplicities, input, count);
+    return;
+  }
+  const auto combine = input.function.GetStateCombineCallback();
+  if (!multiplicities || !HasZero(multiplicities, count)) {
+    combine(sources, targets, input, count);
+    return;
+  }
+  Vector kept_sources(LogicalType::POINTER);
+  Vector kept_targets(LogicalType::POINTER);
+  auto* const from = FlatVector::GetDataMutable<data_ptr_t>(kept_sources);
+  auto* const to = FlatVector::GetDataMutable<data_ptr_t>(kept_targets);
+  idx_t kept = 0;
+  for (idx_t i = 0; i < count; ++i) {
+    from[kept] = source_data[i];
+    to[kept] = target_data[i];
+    kept += multiplicities[i] != 0;
+  }
+  FlatVector::SetSize(kept_sources, count_t(kept));
+  FlatVector::SetSize(kept_targets, count_t(kept));
+  combine(kept_sources, kept_targets, input, kept);
+}
+
 void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
                            Vector& result) {
   auto& bind_data = ExportAggregateBindData::GetFrom(state_p);
@@ -192,8 +221,6 @@ void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
     downCast<CombineState>(*ExecuteFunctionState::GetFunctionState(state_p));
   local_state.allocator.Reset();
 
-  D_ASSERT(bind_data.state_size ==
-           bind_data.aggr.GetStateSize(bind_data.bind_data.get()));
   D_ASSERT(input.data.size() == 2);
   D_ASSERT(input.data[0].GetType() == result.GetType());
 
@@ -205,7 +232,7 @@ void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
                             input.data[1].GetType().ToString()));
   }
 
-  auto& layout = local_state.layout;
+  const auto& layout = bind_data.layout;
   auto count = input.size();
 
   result.Flatten();
@@ -239,8 +266,8 @@ void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
   AggregateInputData aggr_input_data(bind_data.aggr, bind_data.bind_data.get(),
                                      local_state.allocator,
                                      AggregateCombineType::ALLOW_DESTRUCTIVE);
-  bind_data.aggr.GetStateCombineCallback()(
-    local_state.addresses1, local_state.addresses0, aggr_input_data, count);
+  CombineExported(local_state.addresses1, local_state.addresses0, nullptr,
+                  aggr_input_data, count);
   AggregateStateSerialization::SerializeStates(
     bind_data.aggr, bind_data.bind_data.get(), layout, local_state.addresses0,
     count, result, local_state.allocator, 0);
@@ -252,18 +279,6 @@ void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
       FlatVector::SetNull(result, i, true);
     }
   }
-}
-
-std::vector<LogicalType> ArgumentsWithoutBindKeys(
-  const BoundAggregateFunction& function) {
-  auto arguments = function.GetArguments();
-  const auto call_size = function.GetLogicalArguments().size();
-  const auto replaced_by_bind =
-    function.GetName() != function.GetDefinition()->GetName();
-  if (!replaced_by_bind && arguments.size() > call_size) {
-    arguments.resize(call_size);
-  }
-  return arguments;
 }
 
 // looks up the aggregate function with the given name in the catalog and binds
@@ -331,9 +346,14 @@ std::unique_ptr<ExportAggregateBindData> TryBindExportedAggregate(
     return nullptr;
   }
 
-  const auto state_size = bound_aggr.GetStateSize(bind_info.get());
-  return std::make_unique<ExportAggregateBindData>(
-    bound_aggr, std::move(bind_info), state_size);
+  if (!bound_aggr.HasGetStateTypeCallback()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Aggregate function \"", function_name,
+                            "\" does not have a state type callback defined - "
+                            "cannot convert to its state"));
+  }
+  return std::make_unique<ExportAggregateBindData>(bound_aggr,
+                                                   std::move(bind_info));
 }
 
 std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(
@@ -461,10 +481,9 @@ std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(
   auto reconstructed = FunctionBinder::BindSortedAggregateState(
     context, inner->aggr, std::move(inner->bind_data), buffer_struct, orders,
     argument_count);
-  BoundAggregateFunction wrapper(reconstructed.function);
-  const auto state_size = wrapper.GetStateSize(reconstructed.bind_data.get());
   return std::make_unique<ExportAggregateBindData>(
-    std::move(wrapper), std::move(reconstructed.bind_data), state_size);
+    BoundAggregateFunction(reconstructed.function),
+    std::move(reconstructed.bind_data));
 }
 
 std::unique_ptr<FunctionData> BindAggregateState(
@@ -541,7 +560,8 @@ void ExportAggregateFinalize(Vector& state,
     addresses_ptrs = FlatVector::GetData<data_ptr_t>(state);
   }
 
-  auto layout = GetLayout(aggr_input_data.function, aggr_input_data.bind_data);
+  const auto layout =
+    aggr_input_data.function.GetStateType(aggr_input_data.bind_data);
 
   // only flatten the result the first time it is written - ordered aggregates
   // finalize one group at a time at increasing offsets, appending into the
@@ -563,9 +583,7 @@ void CombineAggrStateCombine(Vector& source, Vector& target,
   AggregateInputData combine_input(bind_data.aggr, bind_data.bind_data.get(),
                                    aggr_input_data.allocator,
                                    aggr_input_data.combine_type);
-  combine_input.combine_multiplicities = aggr_input_data.combine_multiplicities;
-  bind_data.aggr.GetStateCombineCallback()(source, target, combine_input,
-                                           count);
+  CombineExported(source, target, nullptr, combine_input, count);
 }
 
 // destroys combine_aggr's accumulator states by forwarding to the underlying
@@ -597,57 +615,97 @@ std::unique_ptr<FunctionData> CombineAggrBind(
   if (bind_data->aggr.HasStateDestructorCallback()) {
     function.SetStateDestructorCallback(CombineAggrStateDestroy);
   }
+  SDB_ENSURE(arguments.size() == 1 ||
+               bind_data->layout.field.kind == AggregateFieldKind::LIST ||
+               bind_data->aggr.GetDistinctDependent() ==
+                 AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT ||
+               bind_data->aggr.GetCombineExportedCallback(),
+             bind_data->aggr.GetName(), " doesn't repeat its states");
 
   function.SetReturnType(arguments[0]->GetReturnType());
 
   return std::move(bind_data);
 }
 
+[[noreturn]] IRS_NO_INLINE void ThrowNegativeMultiplicity() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("combine_aggr multiplicity must be non-negative"));
+}
+
+const idx_t* ReadMultiplicities(const Vector& input, idx_t count,
+                                idx_t* scratch) {
+  const auto check = [](int64_t signs) {
+    if (signs < 0) {
+      ThrowNegativeMultiplicity();
+    }
+  };
+  if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    const int64_t value = ConstantVector::IsNull(input)
+                            ? 0
+                            : *ConstantVector::GetData<int64_t>(input);
+    check(value);
+    std::fill_n(scratch, count, static_cast<idx_t>(value));
+    return scratch;
+  }
+  int64_t signs = 0;
+  if (input.GetVectorType() == VectorType::FLAT_VECTOR &&
+      FlatVector::Validity(input).CannotHaveNull()) {
+    const auto* const values = FlatVector::GetData<int64_t>(input);
+    for (idx_t i = 0; i < count; ++i) {
+      signs |= values[i];
+    }
+    check(signs);
+    return reinterpret_cast<const idx_t*>(values);
+  }
+  UnifiedVectorFormat format;
+  input.ToUnifiedFormat(format);
+  const auto* const values = UnifiedVectorFormat::GetData<int64_t>(format);
+  for (idx_t i = 0; i < count; ++i) {
+    const auto idx = format.sel->get_index(i);
+    const auto value = values[idx];
+    const int64_t times = format.validity.RowIsValid(idx) ? value : 0;
+    signs |= times;
+    scratch[i] = static_cast<idx_t>(times);
+  }
+  check(signs);
+  return scratch;
+}
+
 void CombineAggrUpdate(Vector inputs[], AggregateInputData& aggr_input_data,
                        idx_t input_count, Vector& states, idx_t count) {
   D_ASSERT(input_count == 1 || input_count == 2);
+  SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
 
   auto& bind_data =
     downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
-  auto& underlying_aggr = bind_data.aggr;
+  const auto& layout = bind_data.layout;
+  std::array<idx_t, STANDARD_VECTOR_SIZE> scratch;
+  const auto* const multiplicities =
+    input_count == 1 ? nullptr
+                     : ReadMultiplicities(inputs[1], count, scratch.data());
+  const auto are_lists = layout.field.kind == AggregateFieldKind::LIST;
+  const auto imported =
+    std::make_unique_for_overwrite<data_t[]>(count * layout.total_state_size);
 
-  auto layout = GetLayout(underlying_aggr, bind_data.bind_data.get());
-
-  auto aligned_size = layout.total_state_size;
-  std::unique_ptr<data_t[]> temp_state_buf =
-    std::make_unique_for_overwrite<data_t[]>(count * aligned_size);
-
-  auto state_values = states.Values<data_ptr_t>();
-
-  // source_vec holds pointers to the binary states buffer (temp_state_buf)
-  // deserialized from the input states
-  Vector source_vec(LogicalType::POINTER);
-  SetStateAddresses(source_vec, temp_state_buf.get(), aligned_size, count);
-  const AggregateStates sources(underlying_aggr, bind_data.bind_data.get(),
-                                source_vec, count, aggr_input_data.allocator);
-
-  // target_vec will hold pointers to the binary state buffer where the combined
-  // states should be stored, built by the underlying aggregate function's
-  // combine callback
-  Vector target_vec(LogicalType::POINTER);
-  {
-    auto target_data = FlatVector::Writer<data_ptr_t>(target_vec, count);
-    for (idx_t i = 0; i < count; i++) {
-      target_data.WriteValue(state_values[i].GetValue());
-    }
-  }
+  Vector sources(LogicalType::POINTER);
+  SetStateAddresses(sources, imported.get(), layout.total_state_size, count);
+  const AggregateStates source_states(bind_data.aggr, bind_data.bind_data.get(),
+                                      sources, count,
+                                      aggr_input_data.allocator);
+  SDB_ASSERT(states.GetVectorType() == VectorType::FLAT_VECTOR ||
+             states.size() >= count);
+  auto targets = Vector::Ref(states);
+  targets.Flatten();
 
   AggregateStateSerialization::DeserializeStates(
-    underlying_aggr, layout, inputs[0], count, temp_state_buf.get(),
-    aggr_input_data.allocator, StateMemoryOwnership::BORROWED);
+    bind_data.aggr, layout, inputs[0], count, imported.get(),
+    aggr_input_data.allocator, StateMemoryOwnership::BORROWED,
+    are_lists ? multiplicities : nullptr);
   AggregateInputData combine_input(bind_data.aggr, bind_data.bind_data.get(),
                                    aggr_input_data.allocator,
                                    AggregateCombineType::ALLOW_DESTRUCTIVE);
-  if (input_count == 2) {
-    combine_input.combine_multiplicities = inputs[1];
-  }
-  underlying_aggr.GetStateCombineCallback()(source_vec, target_vec,
-                                            combine_input, count);
+  CombineExported(sources, targets, are_lists ? nullptr : multiplicities,
+                  combine_input, count);
 }
 
 void CombineAggrFinalize(Vector& state,
@@ -655,9 +713,6 @@ void CombineAggrFinalize(Vector& state,
                          Vector& result, idx_t count, idx_t offset) {
   auto& bind_data =
     downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
-  auto& underlying_aggr = bind_data.aggr;
-
-  auto layout = GetLayout(underlying_aggr, bind_data.bind_data.get());
 
   // only flatten the result the first time it is written - ordered aggregates
   // finalize one group at a time at increasing offsets, appending into the
@@ -666,8 +721,8 @@ void CombineAggrFinalize(Vector& state,
     result.Flatten();
   }
   AggregateStateSerialization::SerializeStates(
-    underlying_aggr, bind_data.bind_data.get(), layout, state, count, result,
-    aggr_input_data.allocator, offset);
+    bind_data.aggr, bind_data.bind_data.get(), bind_data.layout, state, count,
+    result, aggr_input_data.allocator, offset);
 }
 
 // stores the function name and signature (with any constant parameters) into
@@ -935,12 +990,6 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
   auto bind_data = BindExportedAggregate(context, function_name, argument_types,
                                          constant_parameters);
   auto& aggr = bind_data->aggr;
-  if (!aggr.HasGetStateTypeCallback()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("Aggregate function \"", function_name,
-                            "\" does not have a state type callback defined - "
-                            "cannot convert to its state"));
-  }
 
   if (arguments.size() > 4) {
     // an ordered aggregate state: the value is the buffer
@@ -986,8 +1035,7 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
     return std::move(bind_data);
   }
 
-  auto state_layout = aggr.GetStateType(bind_data->bind_data.get()).type;
-  bound_function.GetArguments()[0] = std::move(state_layout);
+  bound_function.GetArguments()[0] = bind_data->layout.type;
   bound_function.SetReturnType(
     CreateAggregateStateType(aggr, bind_data->bind_data.get()));
   return std::move(bind_data);

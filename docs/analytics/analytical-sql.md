@@ -81,7 +81,7 @@ On large inputs, `approx_count_distinct` counts distinct values faster than `cou
 
 <SqlLogicTest id="analytics/analytical-sql/quantiles" />
 
-When a query runs on several threads, as it does on large inputs, `approx_quantile` can return a slightly different estimate on each run.
+When a query runs on several threads, as it does on large inputs, `approx_quantile` can return a slightly different estimate on each run. The positions 0 and 1 return the smallest and largest finite value instead of an estimate, exact up to the 15 digits a `DOUBLE` holds.
 
 The two exact functions differ when a percentile falls between two values. `quantile_cont` interpolates between them, and `quantile_disc` returns one of the values, so the median of 1, 2, 3 and 10 is 2.5 or 2:
 

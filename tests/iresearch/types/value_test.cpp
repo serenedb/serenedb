@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 
 #include <limits>
+#include <string_view>
 
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/value.hpp"
@@ -37,6 +38,35 @@ TEST(ValueTest, IntegralValuesKeepTheirWholeRange) {
   EXPECT_EQ(IntegralValue::Get(Value::DATE(date_t(-7))), hugeint_t(-7));
   EXPECT_EQ(IntegralValue::Get(Value::DECIMAL(int64_t{-1234}, 4, 2)),
             hugeint_t(-1234));
+}
+
+TEST(ValueTest, IntegralValuesOfTheLimitsOfEveryType) {
+  struct Limits {
+    LogicalType type;
+    std::string_view min;
+    std::string_view max;
+  };
+  const Limits limits[] = {
+    {LogicalType::TINYINT, "-128", "127"},
+    {LogicalType::SMALLINT, "-32768", "32767"},
+    {LogicalType::INTEGER, "-2147483648", "2147483647"},
+    {LogicalType::BIGINT, "-9223372036854775808", "9223372036854775807"},
+    {LogicalType::HUGEINT, "-170141183460469231731687303715884105728",
+     "170141183460469231731687303715884105727"},
+    {LogicalType::UTINYINT, "0", "255"},
+    {LogicalType::USMALLINT, "0", "65535"},
+    {LogicalType::UINTEGER, "0", "4294967295"},
+    {LogicalType::UBIGINT, "0", "18446744073709551615"},
+    {LogicalType::DECIMAL(4, 1), "-9999", "9999"},
+    {LogicalType::DECIMAL(38, 10), "-99999999999999999999999999999999999999",
+     "99999999999999999999999999999999999999"},
+  };
+  for (const auto& [type, min, max] : limits) {
+    EXPECT_EQ(IntegralValue::Get(Value::MinimumValue(type)).ToString(), min)
+      << type.ToString();
+    EXPECT_EQ(IntegralValue::Get(Value::MaximumValue(type)).ToString(), max)
+      << type.ToString();
+  }
 }
 
 TEST(ValueTest, StoredNumbersOfTemporalTypes) {

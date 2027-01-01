@@ -166,6 +166,7 @@ add_library(
     parallel/task_completion_test.cpp
     runtime/client_context_test.cpp
     runtime/config_test.cpp
+    runtime/log_test.cpp
     search/ann_batch_test.cpp
     search/bitset/segment_folds_test.cpp
     search/boolean/window_test.cpp

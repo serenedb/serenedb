@@ -18,6 +18,17 @@ SELECT typeof(sum_no_overflow(42::BIGINT)), typeof(sum_no_overflow(42.5))
 ----
 HUGEINT	DECIMAL(38,1)
 
+# a DECIMAL keeps its scale, whatever its width
+query
+SELECT sum_no_overflow(42.55::DECIMAL(4,2)), sum_no_overflow(42.55::DECIMAL(9,2)), sum_no_overflow(42.55::DECIMAL(12,2)), sum_no_overflow(42.55::DECIMAL(30,2))
+----
+42.55	42.55	42.55	42.55
+
+query
+SELECT typeof(sum_no_overflow(42.55::DECIMAL(4,2))), typeof(sum_no_overflow(42.55::DECIMAL(9,2))), typeof(sum_no_overflow(42.55::DECIMAL(12,2))), typeof(sum_no_overflow(42.55::DECIMAL(30,2)))
+----
+DECIMAL(38,2)	DECIMAL(38,2)	DECIMAL(38,2)	DECIMAL(38,2)
+
 query
 SELECT sum_no_overflow(i::SMALLINT) FROM range(10) t(i)
 ----

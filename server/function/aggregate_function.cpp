@@ -261,4 +261,16 @@ void BoundAggregateFunction::ReplaceImplementation(
   }
 }
 
+std::vector<LogicalType> ArgumentsWithoutBindKeys(
+  const BoundAggregateFunction& function) {
+  auto arguments = function.GetArguments();
+  const auto call_size = function.GetLogicalArguments().size();
+  const auto replaced_by_bind =
+    function.GetName() != function.GetDefinition()->GetName();
+  if (!replaced_by_bind && arguments.size() > call_size) {
+    arguments.resize(call_size);
+  }
+  return arguments;
+}
+
 }  // namespace duckdb

@@ -63,6 +63,11 @@ class Decimal {
   static bool IsValidWidthScale(uint8_t width, uint8_t scale) {
     return width >= 1 && width <= MAX_WIDTH_DECIMAL && scale <= width;
   }
+  static constexpr bool FitsInt128Width(hugeint_t value) {
+    constexpr absl::uint128 kTenTo19 = 10'000'000'000'000'000'000u;
+    constexpr absl::uint128 kMax = kTenTo19 * kTenTo19 - 1;
+    return value.ToUint128() + kMax <= 2 * kMax;
+  }
   static std::string ToString(hugeint_t value, uint8_t scale);
 
   template<typename T>

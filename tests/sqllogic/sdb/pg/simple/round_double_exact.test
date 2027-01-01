@@ -1,0 +1,125 @@
+control substitution on
+
+# description: round, round_even and trunc of a DOUBLE decide by its exact value, as they do for the DECIMAL that holds it
+
+# A DOUBLE between 2^21 and 2^22 is a multiple of 2^-31, which takes 31 decimals.
+foreach digits 1 2 3 5 7
+
+query
+SELECT count(*) AS numbers, count(*) FILTER (WHERE round(x, ${digits}) IS DISTINCT FROM round(exact, ${digits})::DOUBLE) AS round,
+       count(*) FILTER (WHERE round_even(x, ${digits}) IS DISTINCT FROM round_even(exact, ${digits})::DOUBLE) AS round_even
+FROM (SELECT x, (x * 2147483648)::BIGINT * '0.0000000004656612873077392578125'::DECIMAL(31,31) AS exact
+      FROM (SELECT unnest([half, -half, nextafter(half, 0), nextafter(half, 1e10)]) AS x
+            FROM (SELECT (2097152 * 10::DOUBLE ** ${digits} + (hash(i) % 20000000000000)::DOUBLE % (2000000 * 10::DOUBLE ** ${digits}) + 0.5) / 10::DOUBLE ** ${digits} AS half
+                  FROM range(10000) t(i)) t) t) t;
+----
+numbers	round	round_even
+40000	0	0
+
+endloop
+
+# From 2^53 on a DOUBLE is an integer, and most halves between two multiples of a power of ten lie between two of them.
+foreach digits 1 2 3 7 15 22
+
+query
+SELECT count(*) AS numbers, count(*) FILTER (WHERE round(x, -${digits}) IS DISTINCT FROM round(exact, -${digits})::DOUBLE) AS round,
+       count(*) FILTER (WHERE round_even(x, -${digits}) IS DISTINCT FROM round_even(exact, -${digits})::DOUBLE) AS round_even,
+       count(*) FILTER (WHERE trunc(x, -${digits}) IS DISTINCT FROM trunc(exact, -${digits})::DOUBLE) AS trunc
+FROM (SELECT x, x::DECIMAL(38,0) AS exact
+      FROM (SELECT unnest([half, -half, trunc(nextafter(half, 0)), trunc(nextafter(half, 1e38)), whole, trunc(nextafter(whole, 0))]) AS x
+            FROM (SELECT floor((m + 0.5) * 10::DOUBLE ** ${digits}) AS half, m * 10::DOUBLE ** ${digits} AS whole
+                  FROM (SELECT (hash(i) >> (11 + i % 40))::DOUBLE AS m FROM range(10000) t(i)) t) t) t) t;
+----
+numbers	round	round_even	trunc
+60000	0	0	0
+
+endloop
+
+query
+SELECT round(11258999068426244::DOUBLE, -1)::DECIMAL(38,0) AS down, round(11258999068426246::DOUBLE, -1)::DECIMAL(38,0) AS up,
+       round_even(11258999068426244::DOUBLE, -1)::DECIMAL(38,0) AS even, trunc(45035996273704968::DOUBLE, -1)::DECIMAL(38,0) AS trunc,
+       round(45035996273705.125::DOUBLE, 2) AS tie, round_even(45035996273705.125::DOUBLE, 2) AS even_tie;
+----
+down	up	even	trunc	tie	even_tie
+11258999068426240	11258999068426250	11258999068426240	45035996273704960	45035996273705.13	45035996273705.12
+
+# What doesn't fit once rounded stays as it is.
+query
+SELECT round(3.4028235e38::REAL, -35) AS real, round(1.7976931348623157e308::DOUBLE, -305) AS double,
+       round(5e-324::DOUBLE, 400) AS tiny, round(-1.7e308::DOUBLE, -400) AS huge, round(-4e30::DOUBLE, -31) AS far, round(6e30::DOUBLE, -31) AS further;
+----
+real	double	tiny	huge	far	further
+3.4028235e+38	1.7976931348623157e+308	5e-324	-0	-0	1e+31
+
+# The same numbers with NULLs between them, after a filter and with another number of digits in every row.
+statement ok
+CREATE TABLE numbers AS
+SELECT i, 2 + i % 3 AS digits,
+       CASE i % 11 WHEN 0 THEN NULL WHEN 1 THEN 'nan'::DOUBLE WHEN 2 THEN 'infinity'::DOUBLE WHEN 3 THEN '-infinity'::DOUBLE WHEN 4 THEN -0.0::DOUBLE
+                   WHEN 5 THEN 1e30 WHEN 6 THEN 45035996273705.125 WHEN 7 THEN 90071992547409.92 ELSE (i - 5000) * 0.005 END AS x,
+       CASE WHEN i % 700 < 300 THEN NULL ELSE i * 0.015 END::DOUBLE AS runs
+FROM range(10000) t(i);
+
+foreach type DOUBLE REAL
+
+foreach function round round_even trunc
+
+query
+SELECT count(*) AS numbers,
+       count(*) FILTER (WHERE ${function}(x::${type}, digits::INTEGER) IS DISTINCT FROM
+         CASE digits WHEN 2 THEN ${function}(x::${type}, 2) WHEN 3 THEN ${function}(x::${type}, 3) ELSE ${function}(x::${type}, 4) END) AS after,
+       count(*) FILTER (WHERE ${function}(x::${type}, -digits::INTEGER) IS DISTINCT FROM
+         CASE digits WHEN 2 THEN ${function}(x::${type}, -2) WHEN 3 THEN ${function}(x::${type}, -3) ELSE ${function}(x::${type}, -4) END) AS before,
+       count(*) FILTER (WHERE ${function}(runs::${type}, digits::INTEGER) IS DISTINCT FROM
+         CASE digits WHEN 2 THEN ${function}(runs::${type}, 2) WHEN 3 THEN ${function}(runs::${type}, 3) ELSE ${function}(runs::${type}, 4) END) AS runs
+FROM numbers;
+----
+numbers	after	before	runs
+10000	0	0	0
+
+endloop
+
+endloop
+
+# A REAL gives what the DOUBLE of its value gives, near the point and far from it.
+statement ok
+CREATE TABLE reals AS
+SELECT CASE WHEN i % 7 <> 0 THEN ((hash(i) % 20001)::DOUBLE - 10000) * 10::DOUBLE ** (i % 70 - 40) END::REAL AS x FROM range(10000) t(i);
+
+foreach digits -30 -23 -2 2 23 30
+
+query
+SELECT count(*) AS numbers, count(*) FILTER (WHERE round(x, ${digits}) IS DISTINCT FROM round(x::DOUBLE, ${digits})::REAL) AS round,
+       count(*) FILTER (WHERE round_even(x, ${digits}) IS DISTINCT FROM round_even(x::DOUBLE, ${digits})::REAL) AS round_even,
+       count(*) FILTER (WHERE trunc(x, ${digits}) IS DISTINCT FROM trunc(x::DOUBLE, ${digits})::REAL) AS trunc
+FROM reals;
+----
+numbers	round	round_even	trunc
+10000	0	0	0
+
+endloop
+
+query
+SELECT round(15::REAL, -1) AS away, round_even(25::REAL, -1) AS even, trunc(19::REAL, -1) AS cut,
+       round(0.25::REAL, 1) AS away_after, round_even(0.25::REAL, 1) AS even_after, trunc(0.29::REAL, 1) AS cut_after;
+----
+away	even	cut	away_after	even_after	cut_after
+20	20	10	0.3	0.2	0.2
+
+# As many digits as the number has.
+query
+SELECT x, round(x, -300) AS away, round_even(x, -300) AS even, trunc(x, -300) AS cut, round(x, -301) AS tens, round(x, -302) AS nothing
+FROM (VALUES (1.5e300::DOUBLE), (2.5e300), (-2.5e300), (5e300)) t(x) ORDER BY x;
+----
+x	away	even	cut	tens	nothing
+-2.5e+300	-3e+300	-2e+300	-2e+300	-0	-0
+1.5e+300	2e+300	2e+300	1e+300	0	0
+2.5e+300	3e+300	2e+300	2e+300	0	0
+5e+300	5e+300	5e+300	5e+300	1e+301	0
+
+query
+SELECT round(2.675::DOUBLE, 2) = round(min(x), 2) AS same, round(NULL::DOUBLE, 2) AS null_number, round(2.675::DOUBLE, NULL::INTEGER) AS null_digits
+FROM (SELECT 2.675::DOUBLE AS x) t;
+----
+same	null_number	null_digits
+t	NULL	NULL

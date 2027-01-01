@@ -142,15 +142,6 @@ struct NumericMinMaxBase : public MinMaxBase, public ClusteredStateCopy {
         REDUCE_OP::template Operation<value_type>(target.value, source.value);
     }
   }
-
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    if (count == 0) {
-      return;
-    }
-    Combine<STATE, OP>(source, target, input);
-  }
 };
 
 using MinOperation = NumericMinMaxBase<Min>;
@@ -208,15 +199,6 @@ struct StringMinMaxBase : public MinMaxBase {
     } else {
       OP::template Execute<string_t, STATE>(target, source.value, input_data);
     }
-  }
-
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    if (count == 0) {
-      return;
-    }
-    Combine<STATE, OP>(source, target, input);
   }
 };
 
@@ -291,15 +273,6 @@ struct VectorMinMaxBase {
       return;
     }
     OP::template Execute<string_t, STATE, OP>(target, source.value, input_data);
-  }
-
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    if (count == 0) {
-      return;
-    }
-    Combine<STATE, OP>(source, target, input);
   }
 
   template<typename STATE>

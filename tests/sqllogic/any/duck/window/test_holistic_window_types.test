@@ -11,6 +11,10 @@ SELECT
     v::HUGEINT AS c_hugeint,
     v::FLOAT AS c_float,
     v::DOUBLE AS c_double,
+    v::DECIMAL(4,1) AS c_decimal4,
+    (v * 1.25)::DECIMAL(9,2) AS c_decimal9,
+    (v * 1.125)::DECIMAL(18,3) AS c_decimal18,
+    (v * 1.0625)::DECIMAL(38,4) AS c_decimal38,
     DATE '2024-01-01' + v::INTEGER AS c_date,
     TIME '01:02:03' + to_minutes(v) AS c_time,
     TIMETZ '01:02:03+02' + to_minutes(v) AS c_timetz,
@@ -18,7 +22,7 @@ SELECT
     to_days(v::INTEGER) AS c_interval
 FROM (SELECT i, CASE WHEN i % 11 <> 0 THEN (i * 7919) % 100 END AS v FROM range(3000) t(i)) source;
 
-foreach column c_tinyint c_smallint c_integer c_bigint c_hugeint c_float c_double c_date c_time c_timetz c_timestamp
+foreach column c_tinyint c_smallint c_integer c_bigint c_hugeint c_float c_double c_decimal4 c_decimal9 c_decimal18 c_decimal38 c_date c_time c_timetz c_timestamp
 
 query
 SELECT
@@ -26,14 +30,16 @@ SELECT
     count(*) FILTER (w.disc IS DISTINCT FROM e.disc) AS disc,
     count(*) FILTER (w.cont IS DISTINCT FROM e.cont) AS cont,
     count(*) FILTER (w.mad IS DISTINCT FROM e.mad) AS mad,
-    count(*) FILTER (w.discs IS DISTINCT FROM e.discs) AS discs
+    count(*) FILTER (w.discs IS DISTINCT FROM e.discs) AS discs,
+    count(*) FILTER (w.conts IS DISTINCT FROM e.conts) AS conts
 FROM (
     SELECT
         id,
         quantile_disc(${column}, 0.25) OVER sliding AS disc,
         quantile_cont(${column}, 0.4) OVER sliding AS cont,
         mad(${column}) OVER sliding AS mad,
-        quantile_disc(${column}, [0.1, 0.5, 0.9]) OVER sliding AS discs
+        quantile_disc(${column}, [0.1, 0.5, 0.9]) OVER sliding AS discs,
+        quantile_cont(${column}, [0.1, 0.5, 0.9]) OVER sliding AS conts
     FROM numbers
     WINDOW sliding AS (ORDER BY id ROWS BETWEEN 20 PRECEDING AND 20 FOLLOWING EXCLUDE CURRENT ROW)
 ) w JOIN (
@@ -42,14 +48,15 @@ FROM (
         quantile_disc(${column}, 0.25) AS disc,
         quantile_cont(${column}, 0.4) AS cont,
         mad(${column}) AS mad,
-        quantile_disc(${column}, [0.1, 0.5, 0.9]) AS discs
+        quantile_disc(${column}, [0.1, 0.5, 0.9]) AS discs,
+        quantile_cont(${column}, [0.1, 0.5, 0.9]) AS conts
     FROM (SELECT id AS sample FROM numbers WHERE id % 50 = 7) samples
     JOIN numbers ON id BETWEEN sample - 20 AND sample + 20 AND id <> sample
     GROUP BY sample
 ) e USING (id);
 ----
-samples	disc	cont	mad	discs
-60	0	0	0	0
+samples	disc	cont	mad	discs	conts
+60	0	0	0	0	0
 
 query
 SELECT
@@ -57,14 +64,16 @@ SELECT
     count(*) FILTER (w.disc IS DISTINCT FROM e.disc) AS disc,
     count(*) FILTER (w.cont IS DISTINCT FROM e.cont) AS cont,
     count(*) FILTER (w.mad IS DISTINCT FROM e.mad) AS mad,
-    count(*) FILTER (w.discs IS DISTINCT FROM e.discs) AS discs
+    count(*) FILTER (w.discs IS DISTINCT FROM e.discs) AS discs,
+    count(*) FILTER (w.conts IS DISTINCT FROM e.conts) AS conts
 FROM (
     SELECT
         id,
         quantile_disc(${column}, 0.25) OVER jumping AS disc,
         quantile_cont(${column}, 0.4) OVER jumping AS cont,
         mad(${column}) OVER jumping AS mad,
-        quantile_disc(${column}, [0.1, 0.5, 0.9]) OVER jumping AS discs
+        quantile_disc(${column}, [0.1, 0.5, 0.9]) OVER jumping AS discs,
+        quantile_cont(${column}, [0.1, 0.5, 0.9]) OVER jumping AS conts
     FROM numbers
     WINDOW jumping AS (ORDER BY id ROWS BETWEEN (id * 37) % 500 PRECEDING AND (id * 91) % 500 FOLLOWING)
 ) w JOIN (
@@ -73,14 +82,15 @@ FROM (
         quantile_disc(${column}, 0.25) AS disc,
         quantile_cont(${column}, 0.4) AS cont,
         mad(${column}) AS mad,
-        quantile_disc(${column}, [0.1, 0.5, 0.9]) AS discs
+        quantile_disc(${column}, [0.1, 0.5, 0.9]) AS discs,
+        quantile_cont(${column}, [0.1, 0.5, 0.9]) AS conts
     FROM (SELECT id AS sample FROM numbers WHERE id % 50 = 7) samples
     JOIN numbers ON id BETWEEN sample - (sample * 37) % 500 AND sample + (sample * 91) % 500
     GROUP BY sample
 ) e USING (id);
 ----
-samples	disc	cont	mad	discs
-60	0	0	0	0
+samples	disc	cont	mad	discs	conts
+60	0	0	0	0	0
 
 endloop
 
@@ -88,20 +98,57 @@ query
 SELECT
     count(*) AS samples,
     count(*) FILTER (w.disc IS DISTINCT FROM e.disc) AS disc,
-    count(*) FILTER (w.mid IS DISTINCT FROM e.mid) AS mid
+    count(*) FILTER (w.mid IS DISTINCT FROM e.mid) AS mid,
+    count(*) FILTER (w.discs IS DISTINCT FROM e.discs) AS discs
 FROM (
-    SELECT id, quantile_disc(c_interval, 0.25) OVER jumping AS disc, median(c_interval) OVER jumping AS mid
+    SELECT
+        id,
+        quantile_disc(c_interval, 0.25) OVER sliding AS disc,
+        median(c_interval) OVER sliding AS mid,
+        quantile_disc(c_interval, [0.1, 0.5, 0.9]) OVER sliding AS discs
+    FROM numbers
+    WINDOW sliding AS (ORDER BY id ROWS BETWEEN 20 PRECEDING AND 20 FOLLOWING EXCLUDE CURRENT ROW)
+) w JOIN (
+    SELECT
+        sample AS id,
+        quantile_disc(c_interval, 0.25) AS disc,
+        median(c_interval) AS mid,
+        quantile_disc(c_interval, [0.1, 0.5, 0.9]) AS discs
+    FROM (SELECT id AS sample FROM numbers WHERE id % 50 = 7) samples
+    JOIN numbers ON id BETWEEN sample - 20 AND sample + 20 AND id <> sample
+    GROUP BY sample
+) e USING (id);
+----
+samples	disc	mid	discs
+60	0	0	0
+
+query
+SELECT
+    count(*) AS samples,
+    count(*) FILTER (w.disc IS DISTINCT FROM e.disc) AS disc,
+    count(*) FILTER (w.mid IS DISTINCT FROM e.mid) AS mid,
+    count(*) FILTER (w.discs IS DISTINCT FROM e.discs) AS discs
+FROM (
+    SELECT
+        id,
+        quantile_disc(c_interval, 0.25) OVER jumping AS disc,
+        median(c_interval) OVER jumping AS mid,
+        quantile_disc(c_interval, [0.1, 0.5, 0.9]) OVER jumping AS discs
     FROM numbers
     WINDOW jumping AS (ORDER BY id ROWS BETWEEN (id * 37) % 500 PRECEDING AND (id * 91) % 500 FOLLOWING)
 ) w JOIN (
-    SELECT sample AS id, quantile_disc(c_interval, 0.25) AS disc, median(c_interval) AS mid
+    SELECT
+        sample AS id,
+        quantile_disc(c_interval, 0.25) AS disc,
+        median(c_interval) AS mid,
+        quantile_disc(c_interval, [0.1, 0.5, 0.9]) AS discs
     FROM (SELECT id AS sample FROM numbers WHERE id % 50 = 7) samples
     JOIN numbers ON id BETWEEN sample - (sample * 37) % 500 AND sample + (sample * 91) % 500
     GROUP BY sample
 ) e USING (id);
 ----
-samples	disc	mid
-60	0	0
+samples	disc	mid	discs
+60	0	0	0
 
 statement ok
 CREATE TABLE blocks AS

@@ -16,6 +16,7 @@
 
 #include <bit>
 #include <compare>
+#include <concepts>
 #include <string>
 #include <utility>
 
@@ -35,6 +36,8 @@ struct hugeint_t {  // NOLINT: use numeric casing
   constexpr hugeint_t(
     int64_t value)  // NOLINT: Allow implicit conversion from `int64_t`
     : lower(static_cast<uint64_t>(value)), upper(value < 0 ? -1 : 0) {}
+  template<std::same_as<uint64_t> T>
+  constexpr hugeint_t(T value) : lower(value), upper(0) {}
   constexpr hugeint_t(int64_t upper, uint64_t lower)
     : lower(lower), upper(upper) {}
   constexpr hugeint_t(const hugeint_t& rhs) = default;

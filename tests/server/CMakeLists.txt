@@ -113,6 +113,7 @@ add_library(
     function/named_overload_test.cpp
     function/qualified_overload_test.cpp
     function/scalar/date/strftime_format_test.cpp
+    function/scalar/operator/interpolate_test.cpp
     function/scalar/string/utf8_boundary_test.cpp
     function/scalar/string/utf8_test.cpp
     function/scalar/timestamptz/time_zone_input_test.cpp

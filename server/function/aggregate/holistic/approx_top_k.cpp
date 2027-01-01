@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <limits>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -33,6 +34,7 @@
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/histogram_helpers.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression_binder.hpp"
@@ -276,8 +278,14 @@ struct ApproxTopKOperation {
   }
 
   template<typename STATE, typename OP>
-  static void Combine(const STATE& aggr_source, STATE& aggr_target,
+  static void Combine(const STATE& source, STATE& target,
                       AggregateInputData& aggr_input) {
+    RepeatedCombine<STATE, OP>(source, target, aggr_input, 1);
+  }
+
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& aggr_source, STATE& aggr_target,
+                              AggregateInputData& aggr_input, idx_t copies) {
     if (!aggr_source.state) {
       // source state is empty
       return;
@@ -302,14 +310,19 @@ struct ApproxTopKOperation {
     const bool one_is_exact = !source.IsFull() || !target.IsFull();
     const bool source_filter_counts = one_is_exact || source.HasSparseFilter();
     const bool target_filter_counts = one_is_exact || target.HasSparseFilter();
+    const auto in_copies = [copies](idx_t count) {
+      return RepeatedStateValue::Multiply(count, copies);
+    };
     absl::InlinedVector<idx_t, 32> untracked_counts;
     untracked_counts.reserve(source.values.size());
     for (auto& source_entry : source.values) {
       auto& val = source_entry.get();
       idx_t merged_count = 0;
       if (!target.lookup_map.contains(val.Key())) {
-        merged_count =
-          val.count + (target_filter_counts ? target.FilterSlot(val.hash) : 0);
+        merged_count = in_copies(val.count);
+        if (target_filter_counts) {
+          RepeatedStateValue::Add(merged_count, target.FilterSlot(val.hash));
+        }
       }
       untracked_counts.push_back(merged_count);
     }
@@ -324,20 +337,36 @@ struct ApproxTopKOperation {
       auto source_entry = source.lookup_map.find(val.Key());
       idx_t increment = 0;
       if (source_entry != source.lookup_map.end()) {
-        increment = source_entry->second.get().count;
+        increment = in_copies(source_entry->second.get().count);
       } else if (source_filter_counts) {
-        increment = source.FilterSlot(val.hash);
+        increment = in_copies(source.FilterSlot(val.hash));
       }
       if (increment == 0) {
         continue;
       }
       target.IncrementCount(val, increment);
+      if (val.count < increment) {
+        ThrowCombineOverflow();
+      }
     }
     // copy over the filter before evicting, so that an evicted value sets its
     // slot to its merged count
-    for (idx_t filter_idx = 0; filter_idx < source.filter.size();
-         filter_idx++) {
-      target.filter[filter_idx] += source.filter[filter_idx];
+    const auto add_filter = [&](const auto times) {
+      const auto* const from = source.filter.data();
+      auto* const to = target.filter.data();
+      const auto slots = source.filter.size();
+      const idx_t most = std::numeric_limits<idx_t>::max() / times;
+      bool fits = true;
+      for (idx_t slot = 0; slot < slots; slot++) {
+        const idx_t count = from[slot] * times;
+        to[slot] += count;
+        fits &= (from[slot] <= most) & (to[slot] >= count);
+      }
+      return fits;
+    };
+    if (!(copies == 1 ? add_filter(std::integral_constant<idx_t, 1>{})
+                      : add_filter(copies))) {
+      ThrowCombineOverflow();
     }
     // now for each entry in source, if it is not tracked by the target
     for (idx_t source_idx = 0; source_idx < source.values.size();
@@ -355,7 +384,8 @@ struct ApproxTopKOperation {
         current_min = target.values.back().get().count;
         if (merged_count <= current_min) {
           // if we do not we can skip this entry
-          target.FilterSlot(source_val.hash) += source_val.count;
+          RepeatedStateValue::Add(target.FilterSlot(source_val.hash),
+                                  in_copies(source_val.count));
           continue;
         }
       }
@@ -765,6 +795,7 @@ AggregateFunction ApproxTopKFun::GetFunction() {
   fun.GetSignature()
     .AddParameter("val", LogicalTypeId::ANY)
     .AddParameter("k", LogicalType::BIGINT);
+  AggregateFunction::WireCombineExported<STATE, OP>(fun);
   fun.SetStateExportCallbacks(ApproxTopKGetStateType,
                               ApproxTopKExportState<VALUES, false>,
                               ApproxTopKImportState<VALUES, false>);

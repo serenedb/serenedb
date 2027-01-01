@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -157,16 +158,19 @@ class RankedMultiset {
     return erased;
   }
 
-  const T& Select(size_t rank) const {
-    SDB_ASSERT(rank < _size);
-    size_t b = 0;
-    for (auto step = _top; step != 0; step /= 2) {
-      const auto count = _tree[b + step];
-      const bool right = __builtin_unpredictable(count <= rank);
-      b = right ? b + step : b;
-      rank -= right ? count : 0;
-    }
-    return _blocks[b]->values[rank];
+  const T& Select(const size_t rank) const {
+    const auto [b, pos] = Find(rank);
+    return _blocks[b]->values[pos];
+  }
+
+  std::array<T, 2> SelectWithNext(const size_t rank) const {
+    SDB_ASSERT(rank + 1 < _size);
+    const auto [b, pos] = Find(rank);
+    const auto& block = *_blocks[b];
+    return {
+      block.values[pos],
+      pos + 1 < block.size ? block.values[pos + 1] : _blocks[b + 1]->values[0],
+    };
   }
 
  private:
@@ -176,6 +180,23 @@ class RankedMultiset {
     uint32_t size;
     T values[kBlockCapacity];
   };
+
+  struct Position {
+    size_t block;
+    size_t pos;
+  };
+
+  Position Find(size_t rank) const {
+    SDB_ASSERT(rank < _size);
+    size_t b = 0;
+    for (auto step = _top; step != 0; step /= 2) {
+      const auto count = _tree[b + step];
+      const bool right = __builtin_unpredictable(count <= rank);
+      b = right ? b + step : b;
+      rank -= right ? count : 0;
+    }
+    return {.block = b, .pos = rank};
+  }
 
   size_t LowerBound(const T* values, size_t size, const T& value) const {
     const auto less = [&](const T& item) { return _less(item, value); };

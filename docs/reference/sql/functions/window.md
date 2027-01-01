@@ -169,7 +169,7 @@ Every function here except `dense_rank` takes an `ORDER BY` inside its parenthes
 
 <div className="docs-table-properties">
 
-| **Description** | Returns `expr`, with each `NULL` replaced by a value interpolated in a straight line between the nearest non-`NULL` values before and after it, using the sort values as the X axis. `NULL` values at either end of the partition are extrapolated from the nearest two values. `expr` and the sort value must support arithmetic, and the ordering must have exactly one key. Where no value can be computed, or it doesn't fit the type of `expr`, the `NULL` stays. |
+| **Description** | Returns `expr`, with each `NULL` replaced by a value interpolated in a straight line between the nearest non-`NULL` values before and after it, using the sort values as the X axis. `NULL` values at either end of the partition are extrapolated from the nearest two values. `expr` and the sort value must support arithmetic, and the ordering must have exactly one key. An integer or `DECIMAL` between two values is cut off after the last digit of its type, an extrapolated one is rounded. Where no value can be computed, or it is outside the range of its type, the `NULL` stays. |
 | :--- | :--- |
 | **Return type** | Same type as `expr` |
 | **Example** | `fill(column)` |

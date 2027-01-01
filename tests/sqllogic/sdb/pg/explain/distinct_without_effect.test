@@ -1,0 +1,120 @@
+# description: DISTINCT is dropped where duplicates can't change the result, and stays where they can
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+statement ok
+CREATE TABLE repeats AS SELECT i % 5 + 1 AS x, (i % 5 + 1) * 10 AS y FROM range(40) t(i);
+
+query
+EXPLAIN SELECT bit_and(DISTINCT x), bit_or(DISTINCT x), bit_or(DISTINCT x::BIT), arg_min(DISTINCT x, y), arg_max(DISTINCT x::DECIMAL(9, 2), y), max_by(DISTINCT [x], y), arg_min_null(DISTINCT x::VARCHAR, y), approx_count_distinct(DISTINCT x) FROM repeats;
+----
+QUERY PLAN
+╭─ UNGROUPED_AGGREGATE ──────────────────╮
+│ Aggregates: bit_and(#0), bit_or(#0),   │
+│             bit_or(#1),                │
+│             arg_min(#0, #2),           │
+│             arg_max(#3, #2),           │
+│             max_by(#4, #2),            │
+│             arg_min_null(#5, #2),      │
+│             approx_count_distinct(#0)  │
+│ ~1 row                                 │
+╰────────────────────┬───────────────────╯
+╭─ PROJECTION ───────┴───────────────────╮
+│ Projections: x, CAST(x AS BIT), y,     │
+│              CAST(x AS DECIMAL(9,2)),  │
+│              list_value(x),            │
+│              CAST(x AS VARCHAR)        │
+│ ~40 rows                               │
+╰────────────────────┬───────────────────╯
+╭─ IRESEARCH_SCAN ───┴───────────────────╮
+│ Table: repeats                         │
+│ Projections: x, y                      │
+│ ~40 rows                               │
+╰────────────────────────────────────────╯
+
+query
+SELECT bit_and(DISTINCT x) AS all_bits, bit_or(DISTINCT x) AS any_bit, bit_or(DISTINCT x::INTEGER::BIT)::INTEGER AS any_bit_text, arg_min(DISTINCT x, y) AS least, arg_max(DISTINCT x::DECIMAL(9, 2), y) AS most, max_by(DISTINCT [x], y) AS most_list, arg_min_null(DISTINCT x::VARCHAR, y) AS least_text, approx_count_distinct(DISTINCT x) AS counted FROM repeats;
+----
+all_bits	any_bit	any_bit_text	least	most	most_list	least_text	counted
+0	7	7	1	5.00	{5}	1	5
+
+# An odd number of equal values changes an exclusive or, and the N smallest rows may repeat.
+query
+EXPLAIN SELECT bit_xor(DISTINCT x), arg_min(DISTINCT x, y, 2) FROM repeats;
+----
+QUERY PLAN
+╭─ CTE ──────────────────────────────╮
+│ CTE Name: __aggregate_cte_7        │
+│ Table Index: 7                     │
+│ Execution Mode: PIPELINE_DEPENDENT │
+│ ~1 row                             │
+╰──────────────────┬─────────────────╯
+                   ├──────────────────────────────────────╮
+╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ PROJECTION ────┴────────────────╮
+│ Table: repeats                     │  │ Projections: #1, #0              │
+│ Projections: x, y                  │  │ ~1 row                           │
+│ ~40 rows                           │  ╰─────────────────┬────────────────╯
+╰────────────────────────────────────╯  ╭─ CROSS_PRODUCT ─┴────────────────╮
+                                        ╰─────────────────┬────────────────╯
+                                                          ├────────────────────────────────────╮
+                                        ╭─ UNGROUPED_AGGREGATE ────────────╮  ╭─ UNGROUPED_AGGREGATE ───────────╮
+                                        │ Aggregates: arg_min(#0, #1, #2)  │  │ Aggregates: bit_xor(#0)         │
+                                        │ ~1 row                           │  │ ~1 row                          │
+                                        ╰─────────────────┬────────────────╯  ╰────────────────┬────────────────╯
+                                        ╭─ PROJECTION ────┴────────────────╮  ╭─ PROJECTION ───┴────────────────╮
+                                        │ Projections: CAST(#0 AS BIGINT), │  │ Projections: CAST(#0 AS BIGINT) │
+                                        │              CAST(#1 AS BIGINT), │  │ ~20 rows                        │
+                                        │              2                   │  ╰────────────────┬────────────────╯
+                                        │ ~20 rows                         │  ╭─ PERFECT_HASH_GROUP_BY ─────────╮
+                                        ╰─────────────────┬────────────────╯  │ Groups: #0                      │
+                                        ╭─ PERFECT_HASH_GROUP_BY ──────────╮  │ ~20 rows                        │
+                                        │ Groups: #0, #1                   │  ╰────────────────┬────────────────╯
+                                        │ ~20 rows                         │  ╭─ PROJECTION ───┴────────────────╮
+                                        ╰─────────────────┬────────────────╯  │ Projections: CAST(x AS TINYINT) │
+                                        ╭─ PROJECTION ────┴────────────────╮  │ ~40 rows                        │
+                                        │ Projections: CAST(x AS TINYINT), │  ╰────────────────┬────────────────╯
+                                        │              CAST(y AS TINYINT)  │  ╭─ CTE_SCAN ─────┴────────────────╮
+                                        │ ~40 rows                         │  │ CTE Index: 7                    │
+                                        ╰─────────────────┬────────────────╯  │ ~40 rows                        │
+                                        ╭─ CTE_SCAN ──────┴────────────────╮  ╰─────────────────────────────────╯
+                                        │ CTE Index: 7                     │
+                                        │ ~40 rows                         │
+                                        ╰──────────────────────────────────╯
+
+query
+SELECT bit_xor(DISTINCT x) AS once, bit_xor(x) AS every, arg_min(DISTINCT x, y, 2) AS two, arg_min(x, y, 2) AS repeated FROM repeats;
+----
+once	every	two	repeated
+1	0	{1,2}	{1,1}
+
+# A window frame drops it too.
+query
+EXPLAIN SELECT bit_or(DISTINCT x) OVER (ORDER BY y), arg_max(DISTINCT x, y) OVER (ORDER BY y) FROM repeats;
+----
+QUERY PLAN
+╭─ PROJECTION ────────────────────────────────────╮
+│ Projections: #2, #3                             │
+│ ~40 rows                                        │
+╰────────────────────────┬────────────────────────╯
+╭─ WINDOW ───────────────┴────────────────────────╮
+│ Projections:                                    │
+│ bit_or(x) OVER (ORDER BY y ASC NULLS LAST),     │
+│ arg_max(x, y) OVER (ORDER BY y ASC NULLS LAST)  │
+│ ~40 rows                                        │
+╰────────────────────────┬────────────────────────╯
+╭─ IRESEARCH_SCAN ───────┴────────────────────────╮
+│ Table: repeats                                  │
+│ Projections: x, y                               │
+│ ~40 rows                                        │
+╰─────────────────────────────────────────────────╯
+
+query
+SELECT DISTINCT y, bit_or(DISTINCT x) OVER (ORDER BY y) AS any_bit, arg_max(DISTINCT x, y) OVER (ORDER BY y) AS most FROM repeats ORDER BY y;
+----
+y	any_bit	most
+10	1	1
+20	3	2
+30	3	3
+40	7	4
+50	7	5

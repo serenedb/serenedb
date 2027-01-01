@@ -63,7 +63,7 @@ class BuildIndex final : public duckdb::PhysicalOperator {
   BuildIndex(duckdb::PhysicalPlan& plan, duckdb::LogicalBuildIndex& build,
              duckdb::PhysicalOperator& rows)
     : PhysicalOperator{plan,
-                       duckdb::PhysicalOperatorType::EXTENSION,
+                       duckdb::PhysicalOperatorType::BUILD_INDEX,
                        {duckdb::LogicalType::BOOLEAN},
                        rows.estimated_cardinality},
       _name{build.GetName()},

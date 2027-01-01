@@ -57,6 +57,13 @@ std::shared_ptr<MergeAdmission> MergeAdmission::Get() {
     {}, [] { return std::make_unique<MergeAdmission>(); });
 }
 
+void MergeAdmission::WakeParked() {
+  if (const auto admission =
+        irs::Runtime::Get().SharedObjects().Get<MergeAdmission>({})) {
+    admission->Wake();
+  }
+}
+
 bool MergeAdmission::Admit(const std::shared_ptr<MergeWaker>& waker,
                            bool fits) {
   {
@@ -81,9 +88,10 @@ bool MergeAdmission::Admit(const std::shared_ptr<MergeWaker>& waker,
   return false;
 }
 
-void MergeAdmission::Park(const std::shared_ptr<MergeWaker>& waker) {
+bool MergeAdmission::Park(const std::shared_ptr<MergeWaker>& waker) {
   absl::MutexLock lock{&_mutex};
   _parked.insert(waker);
+  return _waiting.empty();
 }
 
 void MergeAdmission::Close() {

@@ -27,16 +27,20 @@
 
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/segment/segment.hpp"
+#include "iresearch/io/files/page_residency.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/system/time_point.hpp"
 
 namespace irs {
 namespace {
 
 using Guard = absl::MutexLock;
+
+constexpr int kRestPerWork = 10;
 
 bool Shuffled() {
   SDB_IF_FAILURE("irs::ExecuteMerge::Shuffle") { return true; }
@@ -103,10 +107,58 @@ void MergeRun::Finish(const Worker& worker, bool ok) {
 
 duckdb::SourceResultType MergeRun::Step(
   Worker& worker, const duckdb::InterruptState& interrupt) {
+  if (!duckdb::PageResidency::ReadRecently() || !_plan.MakesWay()) {
+    return Work(worker, interrupt);
+  }
+  const auto begin = Clock::now();
+  {
+    Guard guard{_blocked.lock};
+    if (Rests(begin) && _admission->Park(_waker) && _plan.MakesWay()) {
+      auto& memory = _plan.Memory();
+      memory.Request(memory.Used());
+      return _blocked.BlockSource(interrupt);
+    }
+    _works = true;
+    _width = 1;
+  }
+  absl::Cleanup rest = [&]() noexcept {
+    Guard guard{_blocked.lock};
+    _works = false;
+    _rests_until =
+      std::max(_rests_until, begin) + (Clock::now() - begin) * kRestPerWork;
+  };
+  return Work(worker, interrupt);
+}
+
+bool MergeRun::Rests(Clock::time_point now) const {
+  if (_plan.Aborted() || _stages.Done()) {
+    return false;
+  }
+  SDB_IF_FAILURE("irs::MergeRun::Rests") { return true; }
+  return _works || _rests_until > now + MergeAdmission::kParked;
+}
+
+void MergeRun::Resize(bool computed) {
+  const size_t width = _width;
+  if (!computed) {
+    _width = std::max<size_t>(width, 2) - 1;
+  } else if (width < _threads) {
+    _width = width + 1;
+    _waker->Wake();
+  }
+}
+
+duckdb::SourceResultType MergeRun::Work(
+  Worker& worker, const duckdb::InterruptState& interrupt) {
   if (!worker.item) {
     Guard guard{_blocked.lock};
     if (_plan.Aborted() || _stages.Done()) {
       return duckdb::SourceResultType::FINISHED;
+    }
+    auto& memory = _plan.Memory();
+    if (memory.Units() >= _width && _plan.MakesWay()) {
+      _admission->Park(_waker);
+      return _blocked.BlockSource(interrupt);
     }
     const auto next = _stages.Pick();
     if (!next) {
@@ -117,7 +169,6 @@ duckdb::SourceResultType MergeRun::Step(
       }
       return _blocked.BlockSource(interrupt);
     }
-    auto& memory = _plan.Memory();
     memory.Request(memory.Demand(_stages.Memory(*next), _threads));
     SDB_IF_FAILURE("irs::ExecuteMerge::NoMemory") { memory.SetReservation(0); }
     const bool idle = memory.Units() == 0;
@@ -143,8 +194,12 @@ duckdb::SourceResultType MergeRun::Step(
   if (!worker.item) {
     worker.item = StartStageUnit(_plan, worker.unit, _threads);
   }
+  const auto begin = duckdb::TimePoint::Now();
+  const auto blocked = duckdb::TaskScheduler::BlockedTicks();
   const bool more = worker.item->Step();
   std::move(failed).Cancel();
+  Resize(2 * (duckdb::TaskScheduler::BlockedTicks() - blocked) <
+         duckdb::TimePoint::Now() - begin);
   if (_plan.Memory().TakeReleased()) {
     _waker->Wake();
     _admission->Wake();
@@ -162,12 +217,14 @@ duckdb::SourceResultType MergeRun::Step(
 SegmentMerge::SegmentMerge(std::shared_ptr<const SegmentDirectory> directory,
                            uint64_t id, MergeDocMap& doc_map,
                            const SegmentWriterOptions& options,
-                           const MergeProgress& progress, bool presorted)
+                           const MergeProgress& progress, bool presorted,
+                           MergeProgress makes_way)
   : _directory{std::move(directory)},
     _id{id},
     _tracker{_directory->Fs(), _directory->Root(), FileName(id), 0,
              _directory->Released()},
-    _plan{_directory, _tracker, doc_map, options, progress, presorted} {
+    _plan{_directory,          _tracker, doc_map, options, progress, presorted,
+          std::move(makes_way)} {
   SDB_IF_FAILURE("irs::ExecuteMerge") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }

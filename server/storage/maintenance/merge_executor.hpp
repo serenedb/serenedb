@@ -67,7 +67,8 @@ class RunningMerge {
   RunningMerge(duckdb::ClientContext& context,
                std::shared_ptr<const SegmentDirectory> directory, uint64_t id,
                MergeDocMap& doc_map, const SegmentWriterOptions& options,
-               const MergeProgress& progress = {}, bool presorted = true);
+               const MergeProgress& progress = {}, bool presorted = true,
+               MergeProgress makes_way = {});
   RunningMerge(const RunningMerge&) = delete;
   RunningMerge& operator=(const RunningMerge&) = delete;
   ~RunningMerge();
@@ -94,6 +95,7 @@ class RunningMerge {
 
 [[nodiscard]] std::unique_ptr<RunningMerge> StartMerge(
   duckdb::ClientContext& context, MergeWriter& writer, uint64_t id,
-  const MergeProgress& progress, const Workers* workers, bool presorted = true);
+  const MergeProgress& progress, const Workers* workers, bool presorted = true,
+  MergeProgress makes_way = {});
 
 }  // namespace irs

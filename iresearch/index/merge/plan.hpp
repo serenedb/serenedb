@@ -156,7 +156,7 @@ class MergePlan {
   MergePlan(std::shared_ptr<const SegmentDirectory> directory,
             FileTracker& tracker, MergeDocMap& doc_map,
             const SegmentWriterOptions& options, const MergeProgress& progress,
-            bool presorted = true);
+            bool presorted = true, MergeProgress makes_way = {});
 
   MergePlan(const MergePlan&) = delete;
   MergePlan& operator=(const MergePlan&) = delete;
@@ -164,6 +164,8 @@ class MergePlan {
   std::unique_ptr<MergeUnitItem> StartSetupUnit(size_t threads);
 
   MergeStage Stage() const noexcept { return _stage; }
+
+  bool MakesWay() const { return _makes_way && _makes_way(); }
 
   std::span<const PrepUnit> PrepUnits() const noexcept { return _prep_units; }
 
@@ -285,6 +287,7 @@ class MergePlan {
   const irs::Workers* _workers;
   std::atomic_bool _aborted{false};
   MergeProgress _progress;
+  MergeProgress _makes_way;
   size_t _threads = 1;
   MergeMemory _memory;
   PartCounter _part_counter;

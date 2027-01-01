@@ -1,0 +1,244 @@
+# A background merge makes way while queries read from the disk and goes on when
+# they stop.
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE mmw_quiet (id INTEGER, body VARCHAR)
+WITH (compaction_interval = 0, compaction_max_segments = 2);
+
+
+statement ok
+INSERT INTO mmw_quiet SELECT i, 'w' || (i % 13) FROM range(0, 5000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mmw_quiet;
+
+
+statement ok
+INSERT INTO mmw_quiet SELECT i, 'w' || (i % 13) FROM range(5000, 10000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mmw_quiet;
+
+
+statement ok
+SET sdb_faults = 'queries_read_from_disk';
+
+
+statement ok
+SET sdb_faults = 'irs::MergeRun::Rests';
+
+
+statement ok
+ALTER TABLE mmw_quiet SET (compaction_interval = 10);
+
+
+query ok retry 40 backoff 250ms
+SELECT value FROM sdb_metrics WHERE metric = 'compaction_active';
+----
+value
+1
+
+
+sleep 1s
+
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments FROM mmw_quiet;
+----
+segments
+2
+
+
+statement ok
+SET sdb_faults = '-queries_read_from_disk';
+
+
+query ok retry 40 backoff 250ms
+SELECT count(DISTINCT rowid >> 32) AS segments FROM mmw_quiet;
+----
+segments
+1
+
+
+# While they don't stop, its share of a thread still brings it to its end.
+
+statement ok
+CREATE TABLE mmw_share (id INTEGER, body VARCHAR)
+WITH (compaction_interval = 0, compaction_max_segments = 2);
+
+
+statement ok
+INSERT INTO mmw_share SELECT i, 'w' || (i % 13) FROM range(0, 5000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mmw_share;
+
+
+statement ok
+INSERT INTO mmw_share SELECT i, 'w' || (i % 13) FROM range(5000, 10000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mmw_share;
+
+
+statement ok
+SET sdb_faults = 'queries_read_from_disk';
+
+
+statement ok
+ALTER TABLE mmw_share SET (compaction_interval = 10);
+
+
+query ok retry 40 backoff 250ms
+SELECT value FROM sdb_metrics WHERE metric = 'compaction_active';
+----
+value
+1
+
+
+sleep 1s
+
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments FROM mmw_share;
+----
+segments
+2
+
+
+statement ok
+SET sdb_faults = '-irs::MergeRun::Rests';
+
+
+query ok retry 40 backoff 250ms
+SELECT count(DISTINCT rowid >> 32) AS segments FROM mmw_share;
+----
+segments
+1
+
+
+# The merge of a table that is written to doesn't wait.
+
+statement ok
+CREATE TABLE mmw_written (id INTEGER, body VARCHAR)
+WITH (compaction_interval = 0, compaction_max_segments = 2);
+
+
+statement ok
+INSERT INTO mmw_written SELECT i, 'w' || (i % 13) FROM range(0, 5000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mmw_written;
+
+
+statement ok
+INSERT INTO mmw_written SELECT i, 'w' || (i % 13) FROM range(5000, 10000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mmw_written;
+
+
+statement ok
+CREATE TABLE mmw_other (id INTEGER, body VARCHAR)
+WITH (compaction_interval = 0, compaction_max_segments = 2);
+
+
+statement ok
+INSERT INTO mmw_other SELECT i, 'w' || (i % 13) FROM range(0, 5000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mmw_other;
+
+
+statement ok
+INSERT INTO mmw_other SELECT i, 'w' || (i % 13) FROM range(5000, 10000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mmw_other;
+
+
+statement ok
+SET sdb_faults = 'irs::MergeRun::Rests';
+
+
+statement ok
+ALTER TABLE mmw_written SET (compaction_interval = 10);
+
+
+statement ok
+ALTER TABLE mmw_other SET (compaction_interval = 10);
+
+
+query ok retry 40 backoff 250ms
+SELECT value FROM sdb_metrics WHERE metric = 'compaction_active';
+----
+value
+2
+
+
+statement ok
+INSERT INTO mmw_written SELECT i, 'w' || (i % 13) FROM range(10000, 15000) r(i);
+
+
+query ok retry 40 backoff 250ms
+SELECT count(DISTINCT rowid >> 32) AS segments FROM mmw_written;
+----
+segments
+2
+
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments FROM mmw_other;
+----
+segments
+2
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE body = 'w3') AS w3 FROM mmw_written;
+----
+n	w3
+15000	1154
+
+
+statement ok
+SET sdb_faults = '-queries_read_from_disk';
+
+
+query ok retry 40 backoff 250ms
+SELECT count(DISTINCT rowid >> 32) AS segments FROM mmw_other;
+----
+segments
+1
+
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+DROP TABLE mmw_quiet;
+
+
+statement ok
+DROP TABLE mmw_share;
+
+
+statement ok
+DROP TABLE mmw_written;
+
+
+statement ok
+DROP TABLE mmw_other;

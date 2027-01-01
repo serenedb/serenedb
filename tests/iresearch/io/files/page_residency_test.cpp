@@ -19,6 +19,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/time/clock.h>
+#include <absl/time/time.h>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
@@ -137,6 +139,20 @@ TEST_F(PageResidencyTest, TellsResidentPagesFromUntouchedPages) {
   EXPECT_NE(pages[0] & 1, 0);
 }
 
+TEST_F(PageResidencyTest, ReadsOfMissingPagesAreRecent) {
+  const auto page = static_cast<idx_t>(sysconf(_SC_PAGESIZE));
+  tests::GuardedMemory mapping{2 * page};
+  auto* bytes = mapping.First();
+  bytes[0] = 1;
+  while (PageResidency::ReadRecently()) {
+    absl::SleepFor(absl::Milliseconds(10));
+  }
+  PageResidency::NoteRead(bytes, page);
+  EXPECT_FALSE(PageResidency::ReadRecently());
+  PageResidency::NoteRead(bytes + page, page);
+  EXPECT_TRUE(PageResidency::ReadRecently());
+}
+
 constexpr idx_t kForcePoll = idx_t{1} << 40;
 
 #ifdef RUSAGE_THREAD
@@ -171,6 +187,7 @@ TEST_F(PageResidencyTest, PollEndsTheEpochAfterAMajorFault) {
   if (after.ru_majflt != before.ru_majflt) {
     EXPECT_TRUE(ended);
     EXPECT_NE(PageResidency::Epoch(), epoch);
+    EXPECT_TRUE(PageResidency::ReadRecently());
   }
   EXPECT_EQ(read_pages, kPages);
 }

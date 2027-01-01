@@ -38,6 +38,7 @@
 #include "iresearch/index/compaction_policy.hpp"
 #include "iresearch/index/docs_mask/doc_removal.hpp"
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/merge/admission.hpp"
 #include "iresearch/index/merge/order.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/io/buffer/block_manager.hpp"
@@ -66,6 +67,13 @@
 
 namespace sdb::search {
 namespace {
+
+auto CountWaiter(std::atomic<uint32_t>& waiters) {
+  waiters.fetch_add(1, std::memory_order_relaxed);
+  irs::MergeAdmission::WakeParked();
+  return absl::Cleanup{
+    [&] { waiters.fetch_sub(1, std::memory_order_relaxed); }};
+}
 
 uint64_t NextStoreSerial() {
   static constinit std::atomic<uint64_t> gStores{0};
@@ -1028,11 +1036,16 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
     End(std::move(merge));
     return;
   }
+  irs::MergeProgress makes_way;
+  if (self._origin == MergeOrigin::Background) {
+    makes_way = [&self] { return self.MakesWay(); };
+  }
   try {
     self._lease.emplace(GetSearchEngine().Merges(), workers);
     auto running = irs::StartMerge(
       **self._lease, *self._merger, self._id,
-      [&self] { return self.Progress(); }, &self._workers);
+      [&self] { return self.Progress(); }, &self._workers, /*presorted=*/true,
+      std::move(makes_way));
     self._entry.emplace(
       GetSearchEngine().Registry(),
       DescribeMerge(self._id, self._store->_serial, self._origin, self._views),
@@ -1059,7 +1072,12 @@ void Store::Merge::End(std::shared_ptr<Merge> merge) {
 }
 
 bool Store::Merge::Progress() {
-  return !GetSearchEngine().IsStopping() && _progress();
+  return !GetSearchEngine().IsStopping() && !_store->IsDropped() && _progress();
+}
+
+bool Store::Merge::MakesWay() {
+  return Progress() && _store->LastWrite() <= _cold->written &&
+         _store->_merges_awaited.load(std::memory_order_relaxed) == 0;
 }
 
 MergeOutcome Store::Merge::Commit() {
@@ -1209,6 +1227,7 @@ Store::GroupCompaction Store::CompactGroup(std::span<const uint64_t> ids,
 }
 
 void Store::AwaitMerges(duckdb::ClientContext& context) {
+  const auto awaited = CountWaiter(_merges_awaited);
   absl::MutexLock lock{&duckdb::ClientContext::AwaitMutex()};
   context.Await(
     [this] { return _merges.load(std::memory_order_acquire) == 0; });
@@ -1242,6 +1261,7 @@ std::optional<StaleSegments> Store::ClaimStale(duckdb::ClientContext& context,
       };
     }
     SDB_PARK_ONCE_ON_FAILURE("pause_search_backfill_floor_retry");
+    const auto awaited = CountWaiter(_merges_awaited);
     absl::MutexLock lock{&duckdb::ClientContext::AwaitMutex()};
     context.Await([&] { return !_claims.AnyClaimed(segments, stale); });
   }

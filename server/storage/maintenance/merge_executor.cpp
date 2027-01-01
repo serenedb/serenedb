@@ -115,8 +115,10 @@ RunningMerge::RunningMerge(duckdb::ClientContext& context,
                            std::shared_ptr<const SegmentDirectory> directory,
                            uint64_t id, MergeDocMap& doc_map,
                            const SegmentWriterOptions& options,
-                           const MergeProgress& progress, bool presorted)
-  : _merge{std::move(directory), id, doc_map, options, progress, presorted},
+                           const MergeProgress& progress, bool presorted,
+                           MergeProgress makes_way)
+  : _merge{std::move(directory), id, doc_map, options, progress, presorted,
+           std::move(makes_way)},
     _threads{MergeThreads(context, _merge.Plan())},
     _statement{context, _merge.Plan()} {}
 
@@ -145,11 +147,11 @@ std::optional<WrittenSegment> RunningMerge::Finish() {
 std::unique_ptr<RunningMerge> StartMerge(duckdb::ClientContext& context,
                                          MergeWriter& writer, uint64_t id,
                                          const MergeProgress& progress,
-                                         const Workers* workers,
-                                         bool presorted) {
+                                         const Workers* workers, bool presorted,
+                                         MergeProgress makes_way) {
   return std::make_unique<RunningMerge>(
     context, writer.Directory(), id, writer.Inputs(), writer.Options(workers),
-    progress, presorted);
+    progress, presorted, std::move(makes_way));
 }
 
 }  // namespace irs

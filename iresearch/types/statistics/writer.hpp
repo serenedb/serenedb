@@ -13,8 +13,13 @@
 
 #include <absl/base/internal/endian.h>
 
+#include <algorithm>
+#include <bit>
+#include <cstdint>
+#include <limits>
 #include <optional>
 #include <tuple>
+#include <type_traits>
 
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
@@ -95,6 +100,11 @@ struct StatsWriter : public BaseStatsWriter {
 
   template<typename ValueAt>
   void UpdateMinMax(idx_t count, ValueAt value_at) {
+    if constexpr (std::is_floating_point_v<T>) {
+      if (UpdateMinMaxByBits(count, value_at)) {
+        return;
+      }
+    }
     T least = min;
     T most = max;
     for (idx_t i = 0; i < count; ++i) {
@@ -126,6 +136,32 @@ struct StatsWriter : public BaseStatsWriter {
   }
 
  private:
+  template<typename ValueAt>
+  bool UpdateMinMaxByBits(idx_t count, ValueAt value_at) {
+    using Bits = std::conditional_t<sizeof(T) == 8, int64_t, int32_t>;
+    using Limits = std::numeric_limits<Bits>;
+    const auto ordered = [](Bits bits) IRS_FORCE_INLINE {
+      return bits ^ ((bits >> Limits::digits) & Limits::max());
+    };
+    const Bits infinity =
+      std::bit_cast<Bits>(std::numeric_limits<T>::infinity());
+    Bits least = Limits::max();
+    Bits most = Limits::min();
+    for (idx_t i = 0; i < count; ++i) {
+      const Bits value = ordered(std::bit_cast<Bits>(value_at(i)));
+      least = std::min(least, value);
+      most = std::max(most, value);
+    }
+    const bool any_nan =
+      most > infinity || least < ordered(Limits::min() | infinity);
+    if (any_nan || count == 0) {
+      return count == 0;
+    }
+    UpdateMinMax(std::bit_cast<T>(ordered(least)));
+    UpdateMinMax(std::bit_cast<T>(ordered(most)));
+    return true;
+  }
+
   std::optional<hugeint_t> sum;
   T min;
   T max;

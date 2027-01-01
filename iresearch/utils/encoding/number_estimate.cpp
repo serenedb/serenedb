@@ -35,6 +35,7 @@
 #include "iresearch/utils/encoding/best_width.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
 #include "iresearch/utils/encoding/sampling.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 
 namespace irs::encoding {
 namespace {
@@ -75,6 +76,37 @@ struct Leaf {
 
   double Score(double price) const noexcept { return bits + nanos / price; }
 };
+
+struct Spread {
+  uint64_t low;
+  uint64_t high;
+  int64_t low_step;
+  int64_t high_step;
+  int64_t least_rise;
+};
+
+Spread SpreadOf(std::span<const uint64_t> piece) noexcept {
+  return WithAvx512([piece] IRS_FORCE_INLINE {
+    const auto* const values = piece.data();
+    const size_t size = piece.size();
+    uint64_t low = values[0];
+    uint64_t high = values[0];
+    for (size_t i = 0; i != size; ++i) {
+      low = std::min(low, values[i]);
+      high = std::max(high, values[i]);
+    }
+    int64_t low_step = std::numeric_limits<int64_t>::max();
+    int64_t high_step = std::numeric_limits<int64_t>::min();
+    int64_t least_rise = std::numeric_limits<int64_t>::max();
+    for (size_t i = 1; i != size; ++i) {
+      const auto step = static_cast<int64_t>(values[i] - values[i - 1]);
+      low_step = std::min(low_step, step);
+      high_step = std::max(high_step, step);
+      least_rise = std::min(least_rise, step == 0 ? least_rise : step);
+    }
+    return Spread{low, high, low_step, high_step, least_rise};
+  });
+}
 
 struct Numbered {
   std::vector<uint64_t> values;
@@ -141,36 +173,19 @@ struct Numbered {
 
   void Order() {
     const size_t size = values.size();
-    std::vector<uint32_t> rank(size);
-    std::vector<uint64_t> sorted(size);
-    std::vector<uint32_t> sorted_counts(size);
-    const auto [low, high] = absl::c_minmax_element(values);
-    const uint64_t least = *low;
-    if (WidthOf(*high - least) + WidthOf(size) <= 64) {
-      const unsigned shift = WidthOf(size);
-      const uint64_t mask = (uint64_t{1} << shift) - 1;
-      for (size_t i = 0; i != size; ++i) {
-        sorted[i] = (values[i] - least) << shift | i;
-      }
-      absl::c_sort(sorted);
-      for (uint32_t i = 0; i != size; ++i) {
-        const auto from = static_cast<size_t>(sorted[i] & mask);
-        rank[from] = i;
-        sorted_counts[i] = counts[from];
-        sorted[i] = values[from];
-      }
-    } else {
-      std::vector<uint32_t> order(size);
-      absl::c_iota(order, 0U);
-      absl::c_sort(
-        order, [&](uint32_t a, uint32_t b) { return values[a] < values[b]; });
-      for (uint32_t i = 0; i != size; ++i) {
-        rank[order[i]] = i;
-        sorted_counts[i] = counts[order[i]];
-        sorted[i] = values[order[i]];
-      }
+    std::vector<ordering::WordRow> sorted(size);
+    for (size_t i = 0; i != size; ++i) {
+      sorted[i] = {.word = values[i], .row = i};
     }
-    values = std::move(sorted);
+    ordering::RadixSortInPlace(std::span{sorted}, ordering::kByWord);
+    std::vector<uint32_t> rank(size);
+    std::vector<uint32_t> sorted_counts(size);
+    for (uint32_t i = 0; i != size; ++i) {
+      const auto [value, from] = sorted[i];
+      values[i] = value;
+      rank[from] = i;
+      sorted_counts[i] = counts[from];
+    }
     counts = std::move(sorted_counts);
     for (auto& place : places) {
       place = rank[place];
@@ -214,11 +229,12 @@ class Estimator {
     PackedWidth delta;
     std::vector<uint64_t> rests;
     const auto add = [&](PackedWidth& to, uint64_t top) {
-      const auto here =
-        BestRange(rests.data(), rests.size(), top, [&](size_t outside) {
+      const auto here = WithAvx512([&] IRS_FORCE_INLINE {
+        return BestRange(rests.data(), rests.size(), top, [&](size_t outside) {
           const auto size = static_cast<double>(rests.size());
           return PlacesBits(static_cast<double>(outside) / size) * size;
         });
+      });
       to.cost += here.width.cost;
       to.outside += here.width.outside;
     };
@@ -227,18 +243,8 @@ class Estimator {
     int64_t least_rise = std::numeric_limits<int64_t>::max();
     int64_t most_rise = std::numeric_limits<int64_t>::min();
     sample.ForEachPiece([&](std::span<const uint64_t> piece) {
-      uint64_t low = piece[0];
-      uint64_t high = piece[0];
-      int64_t low_step = std::numeric_limits<int64_t>::max();
-      int64_t high_step = std::numeric_limits<int64_t>::min();
-      for (size_t i = 1; i != piece.size(); ++i) {
-        low = std::min(low, piece[i]);
-        high = std::max(high, piece[i]);
-        const auto step = static_cast<int64_t>(piece[i] - piece[i - 1]);
-        low_step = std::min(low_step, step);
-        high_step = std::max(high_step, step);
-        least_rise = std::min(least_rise, step == 0 ? least_rise : step);
-      }
+      const auto [low, high, low_step, high_step, rise] = SpreadOf(piece);
+      least_rise = std::min(least_rise, rise);
       most_rise = std::max(most_rise, high_step);
       least = std::min(least, low);
       most = std::max(most, high);
@@ -501,7 +507,7 @@ class Estimator {
   }
 
   double BitsInBins() {
-    absl::c_sort(_picks);
+    SortNumbers(_picks);
     const std::span<const uint64_t> picks{_picks};
     const size_t n = picks.size();
     double bits = 0;
@@ -748,7 +754,7 @@ class Estimator {
           tuples[i] = tuples[i] << 4 | codes[i * arity + j];
         }
       }
-      absl::c_sort(tuples);
+      SortNumbers(tuples);
       std::vector<uint32_t> times;
       for (size_t i = 0; i != count;) {
         size_t j = i;
@@ -1095,7 +1101,7 @@ class Estimator {
     if (found.size() < 16) {
       return {0, 0};
     }
-    absl::c_sort(found);
+    SortNumbers(found);
     uint64_t unit = 0;
     size_t most = found.size() / 3;
     for (size_t i = 0; i != found.size();) {
@@ -1116,7 +1122,7 @@ class Estimator {
     for (size_t i = 0; i < values.size(); i += step) {
       rests.push_back(values[i] % unit);
     }
-    absl::c_sort(rests);
+    SortNumbers(rests);
     size_t longest = 0;
     uint64_t usual = 0;
     for (size_t i = 0; i != rests.size();) {
@@ -1141,22 +1147,6 @@ class Estimator {
   double _directory;
   std::vector<uint64_t> _picks;
 };
-
-template<typename F>
-bool IsWhole(const DecimalStep& step, F value, int64_t& n) noexcept {
-  const double scaled = step.form == DecimalForm::Divisor
-                          ? static_cast<double>(value) * step.divisor
-                          : static_cast<double>(value) *
-                              kPowers[step.exponent] *
-                              kInversePowers[step.factor];
-  if (!(std::fabs(scaled) < 0x1p51)) {
-    return false;
-  }
-  n = std::llround(scaled);
-  using Bits = std::conditional_t<sizeof(F) == 8, uint64_t, uint32_t>;
-  return std::bit_cast<Bits>(DecimalValue<F>(step, n)) ==
-         std::bit_cast<Bits>(value);
-}
 
 template<typename F>
 double SmallestDivisor(F value, double most) noexcept {

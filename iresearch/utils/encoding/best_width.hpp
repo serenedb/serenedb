@@ -73,8 +73,9 @@ WidthCounts CountWidths(const U* values, size_t rows) noexcept {
 }
 
 template<typename U, typename SetBits>
-PackedWidth BestWidth(const U* values, size_t rows, unsigned top,
-                      unsigned reach, SetBits&& set_bits) noexcept {
+IRS_FORCE_INLINE PackedWidth BestWidth(const U* values, size_t rows,
+                                       unsigned top, unsigned reach,
+                                       SetBits&& set_bits) noexcept {
   const auto n = static_cast<double>(rows);
   const auto widths = CountWidths(values, rows);
   size_t outside = 0;
@@ -106,8 +107,8 @@ struct PackedRange {
 };
 
 template<typename U, typename SetBits>
-PackedRange<U> BestRange(U* rests, size_t rows, U most,
-                         SetBits&& set_bits) noexcept {
+IRS_FORCE_INLINE PackedRange<U> BestRange(U* rests, size_t rows, U most,
+                                          SetBits&& set_bits) noexcept {
   using Count = std::conditional_t<sizeof(U) == 1, uint16_t, U>;
   const auto width_of = [](U value) {
     return static_cast<unsigned>(std::bit_width(value));

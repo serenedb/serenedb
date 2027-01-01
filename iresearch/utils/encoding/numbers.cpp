@@ -1558,8 +1558,8 @@ class DecimalNumbers final : public Numbers<U> {
 
  private:
   U ValueOf(W value) const noexcept {
-    return std::bit_cast<U>(
-      DecimalValue<Float>(_step, _base + static_cast<int64_t>(value)));
+    return std::bit_cast<U>(DecimalValue<Float>(
+      _step, static_cast<double>(_base + static_cast<int64_t>(value))));
   }
 
   IRS_FORCE_INLINE double Whole(W value) const noexcept {

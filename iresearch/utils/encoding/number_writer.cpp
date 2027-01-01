@@ -43,6 +43,7 @@
 #include "iresearch/utils/encoding/number_estimate.hpp"
 #include "iresearch/utils/encoding/packed_block.hpp"
 #include "iresearch/utils/encoding/sampling.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 
 namespace irs::encoding {
 namespace {
@@ -105,6 +106,36 @@ struct Facts {
 };
 
 template<typename U>
+struct BlockFacts {
+  U least;
+  U most;
+  uint32_t changes;
+};
+
+template<typename U>
+BlockFacts<U> FactsIn(const U* from, size_t rows, bool follows) noexcept {
+  return WithAvx512([=] IRS_FORCE_INLINE {
+    using Count = std::conditional_t<sizeof(U) == 1, uint16_t, U>;
+    const size_t n = rows;
+    const U* const values = from;
+    U least = values[0];
+    U most = values[0];
+    for (size_t i = 0; i != n; ++i) {
+      least = std::min(least, values[i]);
+      most = std::max(most, values[i]);
+    }
+    const size_t first = follows ? 0 : 1;
+    const U* const here = values + first;
+    const U* const before = here - 1;
+    Count changes = 0;
+    for (size_t i = 0; i != n - first; ++i) {
+      changes = static_cast<Count>(changes + (here[i] != before[i] ? 1 : 0));
+    }
+    return BlockFacts<U>{least, most, static_cast<uint32_t>(changes)};
+  });
+}
+
+template<typename U>
 Facts<U> FactsOf(std::span<const U> values) {
   Facts<U> facts;
   const size_t blocks = BlocksOf(values.size());
@@ -112,21 +143,9 @@ Facts<U> FactsOf(std::span<const U> values) {
   facts.most.resize(blocks);
   facts.changes_in.resize(blocks);
   for (size_t block = 0; block != blocks; ++block) {
-    using Count = std::conditional_t<sizeof(U) == 1, uint16_t, U>;
-    const U* from = values.data() + block * kBlockRows;
-    const size_t rows = RowsOf(block, values.size());
-    U least = from[0];
-    U most = from[0];
-    for (size_t i = 1; i != rows; ++i) {
-      least = std::min(least, from[i]);
-      most = std::max(most, from[i]);
-    }
-    Count inside = 0;
-    for (size_t i = 1; i != rows; ++i) {
-      inside = static_cast<Count>(inside + (from[i] != from[i - 1] ? 1 : 0));
-    }
-    const uint32_t changes =
-      inside + (block != 0 && from[0] != from[-1] ? 1U : 0U);
+    const auto [least, most, changes] =
+      FactsIn(values.data() + block * kBlockRows, RowsOf(block, values.size()),
+              block != 0);
     facts.least[block] = least;
     facts.most[block] = most;
     facts.all_least = std::min(facts.all_least, least);
@@ -527,8 +546,24 @@ class Outside {
 
 template<typename U>
 PackedRange<U> RangeFor(U* rests, size_t rows, U most) noexcept {
-  return BestRange(rests, rows, most, [&](size_t outside) {
-    return 8.0 * ShapeOf(outside, rows).bytes;
+  return WithAvx512([&] IRS_FORCE_INLINE {
+    return BestRange(rests, rows, most, [&](size_t outside) {
+      return 8.0 * ShapeOf(outside, rows).bytes;
+    });
+  });
+}
+
+template<typename U, typename W>
+void TakeLow(const U* from, size_t rows, U base, W mask, W* to) noexcept {
+  WithAvx512([=] IRS_FORCE_INLINE {
+    const U* IRS_RESTRICT in = from;
+    W* IRS_RESTRICT out = to;
+    const size_t n = rows;
+    const U least = base;
+    const W kept = mask;
+    for (size_t i = 0; i != n; ++i) {
+      out[i] = static_cast<W>(static_cast<W>(in[i] - least) & kept);
+    }
   });
 }
 
@@ -536,39 +571,6 @@ template<typename W>
 void PackWords(const W* words, size_t rows, unsigned bits, Buffer& out) {
   bitpack::PackBlock<W>(words, rows, bits, 0,
                         Grow(out, bitpack::PackedBytes(rows, bits)));
-}
-
-void SortNumbers(std::vector<uint64_t>& values) {
-  if (values.size() < 512) {
-    absl::c_sort(values);
-    return;
-  }
-  constexpr unsigned kDigit = 11;
-  uint64_t all_or = 0;
-  uint64_t all_and = ~uint64_t{0};
-  for (const uint64_t value : values) {
-    all_or |= value;
-    all_and &= value;
-  }
-  std::vector<uint64_t> other(values.size());
-  for (unsigned shift = 0; shift < 64; shift += kDigit) {
-    constexpr uint64_t kMask = (uint64_t{1} << kDigit) - 1;
-    if (((all_or ^ all_and) >> shift & kMask) == 0) {
-      continue;
-    }
-    std::array<uint32_t, size_t{1} << kDigit> places{};
-    for (const uint64_t value : values) {
-      ++places[value >> shift & kMask];
-    }
-    uint32_t at = 0;
-    for (auto& place : places) {
-      at += std::exchange(place, at);
-    }
-    for (const uint64_t value : values) {
-      other[places[value >> shift & kMask]++] = value;
-    }
-    values.swap(other);
-  }
 }
 
 class NumberTable {
@@ -859,9 +861,7 @@ struct NumberWriter::State {
         const auto mask =
           static_cast<W>(bits == 0 ? 0 : ~uint64_t{0} >> (64 - bits));
         W words[kBlockRows];
-        for (size_t i = 0; i != rows; ++i) {
-          words[i] = static_cast<W>(static_cast<W>(from[i] - base) & mask);
-        }
+        TakeLow(from, rows, base, mask, words);
         PackWords(words, rows, bits, out);
       }
     });
@@ -1701,39 +1701,45 @@ struct NumberWriter::State {
     std::vector<int64_t> numbers(n);
     std::vector<uint32_t> rows;
     std::vector<U> others;
-    std::vector<uint8_t> any{input.any.begin(), input.any.end()};
-    any.resize(n);
-    int64_t least = std::numeric_limits<int64_t>::max();
-    int64_t most = std::numeric_limits<int64_t>::min();
-    for (size_t i = 0; i != n; ++i) {
-      const auto value = std::bit_cast<F>(input.values[i]);
-      const double scaled = step.form == DecimalForm::Divisor
-                              ? static_cast<double>(value) * step.divisor
-                              : static_cast<double>(value) *
-                                  kPowers[step.exponent] *
-                                  kInversePowers[step.factor];
-      const bool fits = std::fabs(scaled) < 0x1p51;
-      const int64_t number = fits ? std::llround(scaled) : 0;
-      if (any[i] == 0 && (!fits || std::bit_cast<U>(DecimalValue<F>(
-                                     step, number)) != input.values[i])) {
-        any[i] = 1;
-        rows.push_back(static_cast<uint32_t>(i));
-        others.push_back(input.values[i]);
+    std::vector<uint8_t> any(n);
+    WithAvx512([&] IRS_FORCE_INLINE {
+      for (size_t i = 0; i != n; ++i) {
+        any[i] =
+          IsWhole(step, std::bit_cast<F>(input.values[i]), numbers[i]) ? 0 : 1;
       }
-      if (any[i] == 0) {
-        numbers[i] = number;
-        least = std::min(least, number);
-        most = std::max(most, number);
+    });
+    size_t left_out = static_cast<size_t>(absl::c_count(any, uint8_t{1}));
+    if (left_out != 0 || !input.any.empty()) {
+      left_out = 0;
+      for (size_t i = 0; i != n; ++i) {
+        const bool free = !input.any.empty() && input.any[i] != 0;
+        if (!free && any[i] != 0) {
+          rows.push_back(static_cast<uint32_t>(i));
+          others.push_back(input.values[i]);
+        }
+        any[i] = free || any[i] != 0 ? 1 : 0;
+        left_out += any[i];
       }
     }
-    if (rows.size() * 3 > n || least > most) {
+    if (rows.size() * 3 > n || left_out == n) {
       return WriteAgain(input, NumberKind::Decimal, depth, off, out);
     }
-    int64_t last = least;
-    for (size_t i = 0; i != n; ++i) {
-      last = any[i] == 0 ? numbers[i] : last;
-      numbers[i] = last;
+    if (left_out != 0) {
+      int64_t last =
+        numbers[static_cast<size_t>(absl::c_find(any, 0) - any.begin())];
+      for (size_t i = 0; i != n; ++i) {
+        last = any[i] == 0 ? numbers[i] : last;
+        numbers[i] = last;
+      }
     }
+    const auto [least, most] = WithAvx512([&] IRS_FORCE_INLINE {
+      std::pair range{numbers[0], numbers[0]};
+      for (const int64_t number : numbers) {
+        range.first = std::min(range.first, number);
+        range.second = std::max(range.second, number);
+      }
+      return range;
+    });
     double nanos = 0;
     if (!rows.empty()) {
       PutHead(out, NumberKind::Patch);

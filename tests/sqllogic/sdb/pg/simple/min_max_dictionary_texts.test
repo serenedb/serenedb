@@ -34,11 +34,11 @@ WHERE column_name <> 'id'
 GROUP BY column_name ORDER BY column_name;
 ----
 column_name	dictionary	without_one	several
-bytes	t	f	t
+bytes	t	t	t
 digest	t	f	t
 partly	t	t	t
 short	t	f	t
-sorted	t	f	t
+sorted	t	t	t
 
 statement ok
 CREATE VIEW min_max_keys AS

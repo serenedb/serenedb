@@ -23,11 +23,14 @@
 #include <absl/functional/function_ref.h>
 
 #include <array>
+#include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include "iresearch/utils/debug/assert.hpp"
@@ -92,12 +95,29 @@ struct DecimalStep {
 };
 
 template<typename F>
-IRS_FORCE_INLINE F DecimalValue(const DecimalStep& step, int64_t n) noexcept {
+IRS_FORCE_INLINE F DecimalValue(const DecimalStep& step, double n) noexcept {
   if (step.form == DecimalForm::Divisor) {
-    return static_cast<F>(static_cast<double>(n) / step.divisor);
+    return static_cast<F>(n / step.divisor);
   }
-  return static_cast<F>(static_cast<double>(n) * kPowers[step.factor] *
+  return static_cast<F>(n * kPowers[step.factor] *
                         kInversePowers[step.exponent]);
+}
+
+template<typename F>
+IRS_FORCE_INLINE bool IsWhole(const DecimalStep& step, F value,
+                              int64_t& n) noexcept {
+  using Bits = std::conditional_t<sizeof(F) == 8, uint64_t, uint32_t>;
+  constexpr double kRounds = 0x1.8p52;
+  const auto wide = static_cast<double>(value);
+  const double scaled =
+    step.form == DecimalForm::Divisor
+      ? wide * step.divisor
+      : wide * kPowers[step.exponent] * kInversePowers[step.factor];
+  const double rounded = scaled + kRounds;
+  n = std::bit_cast<int64_t>(rounded) - std::bit_cast<int64_t>(kRounds);
+  return (std::fabs(scaled) < 0x1p51) &
+         (std::bit_cast<Bits>(DecimalValue<F>(step, rounded - kRounds)) ==
+          std::bit_cast<Bits>(value));
 }
 
 template<typename U>

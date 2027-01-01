@@ -21,6 +21,11 @@
 #pragma once
 
 #include <cstddef>
+#include <span>
+#include <vector>
+
+#include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
 
 namespace irs::encoding {
 
@@ -31,6 +36,12 @@ constexpr size_t OddStep(size_t size, size_t picks) noexcept {
 constexpr size_t ScatteredAt(size_t i, size_t step) noexcept {
   constexpr size_t kScatter = 2654435761;
   return i * step + i * kScatter % step;
+}
+
+template<typename U>
+void SortNumbers(std::vector<U>& numbers) {
+  ordering::RadixSortInPlace(
+    std::span{numbers}, ordering::OneWord{[](U number) { return number; }});
 }
 
 }  // namespace irs::encoding

@@ -13,7 +13,10 @@
 
 #include <absl/strings/match.h>
 
+#include <cstddef>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/string/util.hpp"
@@ -64,6 +67,8 @@ namespace duckdb {
 //
 class Path {
  public:
+  class JoinedView;
+
   // Primary Constructor
   static Path FromString(std::string_view raw);
 
@@ -180,7 +185,13 @@ class Path {
   bool has_trailing_separator = false;
   bool is_absolute = false;
 
-  void NormalizeSegments(std::string_view raw, size_t path_offset);
+  template<typename Segment>
+  static void Parse(std::string_view raw, Path& parsed,
+                    std::vector<Segment>& segments);
+  template<typename Segment>
+  static void Join(Path& lhs, std::vector<Segment>& segments, const Path& rhs,
+                   const std::vector<Segment>& rhs_segments);
+  void NormalizeBase();
 
   static size_t ParseURIScheme(std::string_view input, Path& parsed);
   static size_t ParseFilePathTail(std::string_view input, size_t start,
@@ -189,6 +200,20 @@ class Path {
 #if defined(_WIN32)
   static size_t ParseUNCScheme(std::string_view input, Path& parsed);
 #endif
+};
+
+class Path::JoinedView {
+ public:
+  void Reset(std::string_view raw);
+  void Append(std::string_view raw);
+  size_t Size() const;
+  void Write(std::span<char> out) const;
+
+ private:
+  Path _path;
+  Path _next;
+  std::vector<std::string_view> _segments;
+  std::vector<std::string_view> _next_segments;
 };
 
 }  // namespace duckdb

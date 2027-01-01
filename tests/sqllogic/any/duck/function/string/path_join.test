@@ -138,3 +138,47 @@ file://localhost/a/b
 
 statement error only supports localhost authority
 SELECT path_join('file://otherhost');
+
+show-column-names true
+
+query
+SELECT id, path_join(base_dir, part) AS joined_path
+FROM (VALUES
+  (1, NULL, 'ignored'),
+  (2, 's3://warehouse/archive/old', '../reports/quarterly-summary.csv'),
+  (3, 'archive', NULL),
+  (4, 'reports', './summary.csv')
+) AS paths(id, base_dir, part)
+ORDER BY id;
+----
+id	joined_path
+1	NULL
+2	s3://warehouse/archive/reports/quarterly-summary.csv
+3	NULL
+4	reports/summary.csv
+
+query
+SELECT id, path_join(base_dir, middle_dir, leaf) AS joined_path
+FROM (VALUES
+  (1, 'S3://warehouse/archive', 's3://warehouse/archive/reports', '../daily/'),
+  (2, '/tree/', '/tree', ''),
+  (3, '/tree', '/tree/a', '../leaf'),
+  (4, '/tree', '../../../', './'),
+  (5, '../a', '../../..', './leaf'),
+  (6, 'a/b/c/d/e/f/g/h/i/j', '../../../k', './leaf/'),
+  (7, 'file://localhost/dir', 'deep', NULL),
+  (8, 'a', '..', ''),
+  (9, '', 'dir//child', '../report.csv')
+) AS paths(id, base_dir, middle_dir, leaf)
+ORDER BY id;
+----
+id	joined_path
+1	s3://warehouse/archive/daily/
+2	/tree
+3	/tree/leaf
+4	/
+5	../../../leaf
+6	a/b/c/d/e/f/g/k/leaf/
+7	NULL
+8	.
+9	dir/report.csv

@@ -213,9 +213,13 @@ struct UnifiedVariantVectorData {
 };
 
 class PlainVariantObject;
+class PlainVariantArray;
 
 class PlainVariantNode {
  public:
+  using Object = PlainVariantObject;
+  using Array = PlainVariantArray;
+
   PlainVariantNode() = default;
   PlainVariantNode(const UnifiedVariantVectorData& variant, idx_t row,
                    uint32_t value_index)
@@ -228,8 +232,15 @@ class PlainVariantNode {
     return {*variant, row, index};
   }
 
+  static constexpr bool IsNull() { return false; }
+  static constexpr bool IsMissing() { return false; }
+
   VariantLogicalType GetTypeId() const {
     return variant->GetTypeId(row, value_index);
+  }
+  template<typename T>
+  T GetData() const {
+    return Load<T>(GetDataPointer());
   }
   const_data_ptr_t GetDataPointer() const {
     return const_data_ptr_cast(variant->GetData(row).GetData()) +
@@ -313,6 +324,22 @@ class PlainVariantObject {
 
  private:
   PlainVariantNode object;
+  VariantNestedData children;
+};
+
+class PlainVariantArray {
+ public:
+  explicit PlainVariantArray(PlainVariantNode array)
+    : array(array), children(array.GetNestedData()) {}
+
+ public:
+  idx_t size() const { return children.child_count; }
+  PlainVariantNode operator[](idx_t i) const {
+    return array.GetChild(children.children_idx + i);
+  }
+
+ private:
+  PlainVariantNode array;
   VariantNestedData children;
 };
 

@@ -488,6 +488,12 @@ class VariantEmitter {
       builder.EmitNull();
       return;
     }
+    if constexpr (std::is_same_v<NODE, VariantNode>) {
+      if (const auto* plain = node.GetUnshredded()) {
+        plain_emitter.Emit(*plain, builder);
+        return;
+      }
+    }
     const auto type_id = node.GetTypeId();
     switch (type_id) {
       case VariantLogicalType::OBJECT: {
@@ -512,8 +518,13 @@ class VariantEmitter {
     }
   }
 
+  struct Nothing {};
+
   std::vector<Frame> stack;
   VariantKeySorter key_sorter;
+  [[no_unique_address]] std::conditional_t<std::is_same_v<NODE, VariantNode>,
+                                           VariantEmitter<PlainVariantNode>,
+                                           Nothing> plain_emitter;
 };
 
 //===--------------------------------------------------------------------===//

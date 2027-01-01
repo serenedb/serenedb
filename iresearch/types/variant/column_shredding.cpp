@@ -97,7 +97,7 @@ struct ChosenFields {
 struct UnshreddedSource {
   const UnifiedVariantVectorData& variant;
   std::span<std::vector<UnshreddedValue>> rows;
-  VariantEmitter<VariantNode> emitter;
+  VariantEmitter<PlainVariantNode> emitter;
   VariantKeySorter key_sorter;
 
   bool Emit(idx_t row, VariantBuilder& builder) {
@@ -105,7 +105,7 @@ struct UnshreddedSource {
       value.target_value_index = builder.LocalValue() + 1;
       const PlainVariantNode source(variant, row, value.source_value_index);
       if (value.unshredded_children.empty()) {
-        emitter.Emit(VariantNode(source), builder);
+        emitter.Emit(source, builder);
       } else {
         const ChosenFields fields{source.GetObjectChildren(),
                                   value.unshredded_children};
@@ -113,7 +113,7 @@ struct UnshreddedSource {
         builder.EmitObject(
           keys.size(), [&](idx_t i) { return keys[i].key; },
           [&](idx_t i) {
-            emitter.Emit(VariantNode(fields.Value(keys[i].position)), builder);
+            emitter.Emit(fields.Value(keys[i].position), builder);
           });
       }
     }

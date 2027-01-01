@@ -22,7 +22,7 @@ class SubqueryRef : public TableRef {
   static constexpr const TableReferenceType TYPE = TableReferenceType::SUBQUERY;
 
  private:
-  SubqueryRef();
+  SubqueryRef() : TableRef(TableReferenceType::SUBQUERY) {}
 
  public:
   explicit SubqueryRef(std::unique_ptr<SelectStatement> subquery,

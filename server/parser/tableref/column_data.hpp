@@ -26,7 +26,10 @@ class ColumnDataRef : public TableRef {
  public:
   explicit ColumnDataRef(
     optionally_owned_ptr<ColumnDataCollection> collection_p,
-    std::vector<Identifier> expected_names = std::vector<Identifier>());
+    std::vector<Identifier> expected_names = std::vector<Identifier>())
+    : TableRef(TableReferenceType::COLUMN_DATA),
+      expected_names(std::move(expected_names)),
+      collection(std::move(collection_p)) {}
 
  public:
   //! The set of expected names
@@ -35,7 +38,9 @@ class ColumnDataRef : public TableRef {
   optionally_owned_ptr<ColumnDataCollection> collection;
 
  public:
-  std::string ToString() const override;
+  std::string ToString() const override {
+    return BaseToString(collection->ToString(), expected_names);
+  }
   bool Equals(const TableRef& other_p) const override;
 
   std::unique_ptr<TableRef> Copy() override;

@@ -205,7 +205,7 @@ const Index& IndexOf(size_t dictionary) {
   tests::IndexOptions writer_opts;
   writer_opts.scorer = &Bm25();
   writer_opts.fields =
-    tests::FieldOptions({}, DEFAULT_ROW_GROUP_SIZE, {},
+    tests::FieldOptions({}, duckdb::DEFAULT_ROW_GROUP_SIZE, {},
                         [](irs::field_id id) { return id + kNormBase; });
   auto writer = dir.Session(std::move(writer_opts));
   auto plain_tokens = spec.make();
@@ -261,7 +261,13 @@ irs::ByPhraseOptions Parse(std::string_view text,
   irs::ByPhraseOptions phrase;
   uint32_t min = 1;
   uint32_t max = 1;
+  uint32_t width = 0;
   for (const auto word : absl::StrSplit(text, ' ', absl::SkipEmpty())) {
+    if (word.starts_with('@')) {
+      width = static_cast<uint32_t>(
+        std::strtoul(std::string{word.substr(1)}.c_str(), nullptr, 10));
+      continue;
+    }
     if (word == "?") {
       ++min;
       ++max;
@@ -292,6 +298,9 @@ irs::ByPhraseOptions Parse(std::string_view text,
         irs::ViewCast<irs::byte_type>(std::string_view{term});
     }
     min = max = 1;
+  }
+  if (width) {
+    phrase.LimitWidth(width);
   }
   return phrase;
 }
@@ -549,6 +558,14 @@ bool RegisterAll() {
     "level*",
     "volley* {0,40} champion* {0,40} club*",
     "with played she level club on germany in championship world",
+    "the {0,*} of @12",
+    "the {0,*} of {0,*} the @12",
+    "the {0,10} the {0,10} the @15",
+    "in {0,10} the {0,10} of {0,10} the @15",
+    "of {0,5} the {0,5} of {0,5} the @10",
+    "united {0,*} states {0,*} census @20",
+    "is a village {0,30} gmina {0,30} voivodeship {0,30} poland @40",
+    "volley* {0,40} champion* {0,40} club* @40",
   };
   auto& cases = Cases();
   for (size_t d = 0; d < std::size(kDictionaries); ++d) {

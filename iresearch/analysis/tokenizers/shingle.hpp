@@ -29,6 +29,7 @@
 #include "iresearch/analysis/dict/string_table.hpp"
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
 #include "iresearch/utils/string/string.hpp"

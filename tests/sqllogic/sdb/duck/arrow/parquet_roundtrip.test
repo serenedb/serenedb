@@ -1,0 +1,29 @@
+control substitution on
+
+foreach file apkwan.parquet aws1.snappy.parquet binary_string.parquet blob.parquet boolean_stats.parquet bug1554.parquet bug1588.parquet bug1589.parquet bug1618_struct_strings.parquet bug2267.parquet bug2557.parquet data-types.parquet date.parquet decimal_stats.parquet decimals.parquet enum.parquet filter_bug1391.parquet lineitem-top10000.gzip.parquet manyrowgroups.parquet manyrowgroups2.parquet nan-float.parquet pandas-date.parquet signed_stats.parquet silly-names.parquet struct.parquet struct_skip_test.parquet timestamp-ms.parquet timestamp.parquet unsigned.parquet unsigned_stats.parquet userdata1.parquet varchar_stats.parquet zstd.parquet
+
+statement ok
+CREATE VIEW source_rows AS FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/${file}');
+
+foreach batch_size 10000 1000000
+
+statement ok
+COPY source_rows TO '${__TEST_DIR__}/${file}_${batch_size}.arrow' (FORMAT ARROW, ROW_GROUP_SIZE ${batch_size});
+
+query
+WITH scanned AS (FROM read_arrow('${__TEST_DIR__}/${file}_${batch_size}.arrow'))
+SELECT count(*) AS differences FROM (
+    (FROM scanned EXCEPT ALL FROM source_rows)
+    UNION ALL
+    (FROM source_rows EXCEPT ALL FROM scanned)
+) diff;
+----
+differences
+0
+
+endloop
+
+statement ok
+DROP VIEW source_rows;
+
+endloop

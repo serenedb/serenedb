@@ -10,6 +10,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/binder.hpp"
@@ -49,7 +51,8 @@ static TableIndex RenameOutput(LogicalOperator& root, TableIndex new_index) {
       return std::exchange(downCast<LogicalSetOperation>(root).table_index,
                            new_index);
     default:
-      throw InternalException("DISTINCT is applied to an unexpected operator");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("DISTINCT is applied to an unexpected operator"));
   }
 }
 
@@ -158,7 +161,8 @@ std::unique_ptr<LogicalOperator> Binder::VisitQueryNode(
         break;
       }
       default:
-        throw BinderException("Unimplemented modifier type!");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unimplemented modifier type!"));
     }
   }
   return root;

@@ -22,8 +22,8 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupFromLeft(
            op->type == LogicalOperatorType::LOGICAL_ANY_JOIN ||
            op->type == LogicalOperatorType::LOGICAL_EXCEPT);
 
-  FilterPullup left_pullup(true);
-  FilterPullup right_pullup(false);
+  FilterPullup left_pullup(context, true);
+  FilterPullup right_pullup(context, false);
 
   left_pullup.RewriteChild(*op, 0);
   right_pullup.RewriteChild(*op, 1);

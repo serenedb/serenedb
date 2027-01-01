@@ -1,0 +1,58 @@
+control substitution on
+
+# description: The statistics of a column whose logical type this version doesn't know are not used, because their order isn't known either
+
+# Files of DuckDB's tests: a column c with -3, 1, 2, 10 and NULL whose logical type is the unknown member 50. The bounds 1 and 10 follow the absolute values, so they leave out -3.
+statement ok
+COPY (SELECT '\x504152311500152c152c2c150a150015061506000002000000030ffdffffff01000000020000000a0000001502192c4806736368656d61150200150225021801636c0c64000000160a191c191c26001c150219250006191801631500160a164e164e26083c360228040a0000001804010000001111000000164e160a0028056372616674191c1c0000005f00000050415231'::BYTEA) TO '${__TEST_DIR__}/abs_bounds.parquet' (FORMAT blob);
+
+statement ok
+COPY (SELECT '\x504152311500152c152c2c150a150015061506000002000000030ffdffffff01000000020000000a0000001502192c4806736368656d61150200150225021801636c0c64000000160a191c191c26001c150219250006191801631500160a164e164e26083c18040a0000001804010000001602000000164e160a0028056372616674191c1c0000005d00000050415231'::BYTEA) TO '${__TEST_DIR__}/abs_bounds_deprecated.parquet' (FORMAT blob);
+
+# The bounds are in the page index.
+statement ok
+COPY (SELECT '\x504152311500152c152c2c150a150015061506000002000000030ffdffffff01000000020000000a000000191102191804010000001918040a000000150019160200191c1608154e160000001502192c4806736368656d61150200150225021801636c0c64000000160a191c191c26001c150219250006191801631500160a164e164e26080016840115141656152e00164e160a0028056372616674191c1c0000005600000050415231'::BYTEA) TO '${__TEST_DIR__}/abs_bounds_page_index.parquet' (FORMAT blob);
+
+# A DOUBLE column with -3, 1, 10, NaN and NULL.
+statement ok
+COPY (SELECT '\x504152311500154c154c2c150a150015061506000002000000030f00000000000008c0000000000000f03f0000000000002440000000000000f87f1502192c4806736368656d61150200150a25021801636c0c64000000160a191c191c26001c150a19250006191801631500160a166e166e26083c3602280800000000000024401808000000000000f03f3602000000166e160a0028056372616674191c1c0000006700000050415231'::BYTEA) TO '${__TEST_DIR__}/unknown_double.parquet' (FORMAT blob);
+
+foreach file,above,highest abs_bounds,1,10 abs_bounds_deprecated,1,10 abs_bounds_page_index,1,10 unknown_double,2,NaN
+
+query
+SELECT count(*) AS rows, count(c) AS known, min(c) = -3 AS lowest, max(c) = '${highest}' AS highest FROM read_parquet('${__TEST_DIR__}/${file}.parquet');
+----
+rows	known	lowest	highest
+5	4	t	t
+
+query
+SELECT c FROM read_parquet('${__TEST_DIR__}/${file}.parquet') WHERE c < 0;
+----
+c
+-3
+
+query
+SELECT c FROM read_parquet('${__TEST_DIR__}/${file}.parquet') WHERE c = -3;
+----
+c
+-3
+
+query
+SELECT count(*) = ${above} AS above FROM read_parquet('${__TEST_DIR__}/${file}.parquet') WHERE c > 5;
+----
+above
+t
+
+query
+SELECT count(*) AS without FROM read_parquet('${__TEST_DIR__}/${file}.parquet') WHERE c IS NULL;
+----
+without
+1
+
+endloop
+
+query
+SELECT coalesce(stats_min_value, stats_min) AS lowest, coalesce(stats_max_value, stats_max) AS highest FROM parquet_metadata('${__TEST_DIR__}/abs_bounds.parquet');
+----
+lowest	highest
+1	10

@@ -38,7 +38,7 @@ SELECT count(*) AS groups, count(*) FILTER (WHERE a.c <> b.c OR a.s <> b.s OR a.
 FROM (SELECT article, count(*) AS c, sum(amount) AS s, max(i) AS last FROM sales GROUP BY article) a JOIN by_article b USING (article);
 ----
 groups	different
-46500	0
+89999	0
 
 query
 SELECT count(*) AS groups, count(*) FILTER (WHERE a.c <> b.c OR a.s <> b.s OR a.last <> b.last) AS different

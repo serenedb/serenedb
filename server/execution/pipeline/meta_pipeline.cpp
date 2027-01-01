@@ -11,6 +11,7 @@
 
 #include "server/execution/pipeline/meta_pipeline.hpp"
 
+#include "iresearch/utils/containers/find.hpp"
 #include "server/execution/pipeline/executor.hpp"
 
 namespace duckdb {
@@ -18,30 +19,13 @@ namespace duckdb {
 MetaPipeline::MetaPipeline(Executor& executor_p, PipelineBuildState& state_p,
                            optional_ptr<PhysicalOperator> sink_p,
                            MetaPipelineType type_p)
-  : executor(executor_p),
-    state(state_p),
-    sink(sink_p),
-    type(type_p),
-    recursive_cte(false),
-    next_batch_index(0) {
+  : executor(executor_p), state(state_p), sink(sink_p), type(type_p) {
   CreatePipeline();
-}
-
-Executor& MetaPipeline::GetExecutor() const { return executor; }
-
-PipelineBuildState& MetaPipeline::GetState() const { return state; }
-
-optional_ptr<PhysicalOperator> MetaPipeline::GetSink() const { return sink; }
-
-optional_ptr<Pipeline> MetaPipeline::GetParent() const { return parent; }
-
-std::shared_ptr<Pipeline>& MetaPipeline::GetBasePipeline() {
-  return pipelines[0];
 }
 
 void MetaPipeline::GetPipelines(std::vector<std::shared_ptr<Pipeline>>& result,
                                 bool recursive) {
-  result.insert(result.end(), pipelines.begin(), pipelines.end());
+  result.append_range(pipelines);
   if (recursive) {
     for (auto& child : children) {
       child->GetPipelines(result, true);
@@ -75,28 +59,11 @@ MetaPipeline& MetaPipeline::GetLastChild() {
   return *current_children.get().back();
 }
 
-bool MetaPipeline::RemoveOptionalDependency(Pipeline& pipeline,
-                                            Pipeline& dependency) {
-  return pipeline.RemoveOptionalIntraDependency(dependency);
-}
-
 void MetaPipeline::AddOptionalDependency(Pipeline& pipeline,
                                          Pipeline& dependency) {
   AddPipelineDependency(pipeline, dependency,
                         PipelineDependencyType::OPTIONAL_DEPENDENCY);
 }
-
-void MetaPipeline::AddPipelineDependency(Pipeline& dependant,
-                                         Pipeline& dependency,
-                                         PipelineDependencyType type) {
-  dependant.AddIntraDependency(dependency, type);
-}
-
-MetaPipelineType MetaPipeline::Type() const { return type; }
-
-bool MetaPipeline::HasRecursiveCTE() const { return recursive_cte; }
-
-void MetaPipeline::SetRecursiveCTE() { recursive_cte = true; }
 
 void MetaPipeline::AssignNextBatchIndex(Pipeline& pipeline) {
   pipeline.base_batch_index =
@@ -123,7 +90,7 @@ MetaPipeline& MetaPipeline::CreateChildMetaPipeline(
   MetaPipelineDependencyMode dependency_mode) {
   children.push_back(
     std::make_shared<MetaPipeline>(executor, state, &op, type));
-  auto& child_meta_pipeline = *children.back().get();
+  auto& child_meta_pipeline = *children.back();
   // store the parent
   child_meta_pipeline.parent = &current;
   if (dependency_mode == MetaPipelineDependencyMode::ADD_DEPENDENCY) {
@@ -278,13 +245,8 @@ void MetaPipeline::AddFinishEvent(Pipeline& pipeline) {
   }
 }
 
-bool MetaPipeline::HasFinishEvent(Pipeline& pipeline) const {
-  return finish_pipelines.find(pipeline) != finish_pipelines.end();
-}
-
 optional_ptr<Pipeline> MetaPipeline::GetFinishGroup(Pipeline& pipeline) const {
-  auto it = finish_map.find(pipeline);
-  return it == finish_map.end() ? nullptr : it->second;
+  return irs::FindIn(finish_map, pipeline);
 }
 
 Pipeline& MetaPipeline::CreateUnionPipeline(Pipeline& current,

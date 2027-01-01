@@ -33,10 +33,6 @@ namespace irs {
 AutomatonOptions::AutomatonOptions(bytes_view pattern, PatternKind kind)
   : pattern{pattern}, source{MakePatternSource(pattern, kind)}, kind{kind} {}
 
-AutomatonOptions::AutomatonOptions(bytes_view pattern,
-                                   TermAcceptorSource::ptr source)
-  : pattern{pattern}, source{std::move(source)}, kind{PatternKind::Fused} {}
-
 field_visitor AutomatonFilter::visitor(TermAcceptorSource::ptr source) {
   return [source = std::move(source)](const SegmentView& segment,
                                       const TermReader& field,

@@ -1,0 +1,17 @@
+statement ok
+CREATE TYPE id AS UBIGINT;
+
+statement ok
+CREATE FUNCTION kind(i UBIGINT) RETURNS VARCHAR LANGUAGE SQL RETURN 'base';
+
+statement ok
+CREATE FUNCTION kind(i id) RETURNS VARCHAR LANGUAGE SQL RETURN 'alias';
+
+statement ok
+CREATE FUNCTION base_only(i UBIGINT) RETURNS VARCHAR LANGUAGE SQL RETURN 'base';
+
+query
+SELECT kind(1::id) AS named_arg, kind(1::UBIGINT) AS base_arg, base_only(1::id) AS fallback;
+----
+named_arg	base_arg	fallback
+alias	base	base

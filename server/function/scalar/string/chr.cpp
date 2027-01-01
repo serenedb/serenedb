@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/function/scalar/string/functions.hpp"
 
@@ -18,7 +20,9 @@ struct ChrOperator {
   static void GetCodepoint(int32_t input, char c[], int& utf8_bytes) {
     if (input < 0 ||
         !irs::utf8_utils::CodepointToUtf8(input, utf8_bytes, &c[0])) {
-      throw InvalidInputException("Invalid UTF8 Codepoint %d", input);
+      THROW_SQL_ERROR(ERR_CODE(input < 0 ? ERRCODE_INVALID_PARAMETER_VALUE
+                                         : ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                      ERR_MSG("Invalid UTF8 Codepoint ", input));
     }
   }
 

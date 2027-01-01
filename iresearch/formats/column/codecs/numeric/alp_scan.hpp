@@ -219,8 +219,8 @@ void Skip(const ColumnSegment&, ColumnScanState& state,
 }
 
 template<typename State>
-IRS_NO_INLINE const typename State::Value* DecodedVector(
-  State& state, duckdb::idx_t vector_index) {
+IRS_NO_INLINE const State::Value* DecodedVector(State& state,
+                                                duckdb::idx_t vector_index) {
   const auto start = state.total_value_count;
   if (VectorFinished(state) || start / kVectorSize != vector_index) {
     state.total_value_count = vector_index * kVectorSize;
@@ -270,7 +270,7 @@ struct FetchState final : SegmentScanState {
     : scan_state{std::move(handle), segment} {}
 
   State scan_state;
-  typename State::Vector opened;
+  State::Vector opened;
   duckdb::idx_t opened_vector = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t decoded_vector = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t previous_row = duckdb::DConstants::INVALID_INDEX;

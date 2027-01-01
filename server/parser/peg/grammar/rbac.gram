@@ -70,7 +70,7 @@ GrantAllInSchema <- 'ALL' GrantObjTypePlural 'IN' 'SCHEMA' List(QualifiedName)
 GrantObjTypePlural <- 'TABLES' / 'SEQUENCES' / 'FUNCTIONS' / 'ROUTINES' / 'PROCEDURES'
 GrantRoutines <- RoutineKind List(RoutineSignature)
 GrantPlaces <- GrantPlaceType List(PlaceName)
-GrantPlaceType <- ('FOREIGN' 'SERVER') / ('FOREIGN' 'DATA' 'WRAPPER') / 'DATABASE' / 'TABLESPACE'
+GrantPlaceType <- ('FOREIGN' 'SERVER') / ('FOREIGN' 'DATA' 'WRAPPER') / 'DATABASE' / 'TABLESPACE' / 'SECRET'
 GrantNamed <- GrantNamedType? List(QualifiedName)
 GrantNamedType <- 'TABLE' / 'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'DOMAIN'
 

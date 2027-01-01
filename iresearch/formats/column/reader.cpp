@@ -33,6 +33,7 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/formats/column/reader_scan.hpp"
 #include "iresearch/formats/column/variant_reader.hpp"
@@ -381,11 +382,11 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
                              const ScanColumn& column,
                              ScanState* s) const noexcept {
   const auto* file = ctx.File();
-  if (ctx.RandomAccess() || file == nullptr) {
+  if (ctx.RandomAccess() || !file) {
     return;
   }
   const auto& first = _segments[block];
-  if (s == nullptr) {
+  if (!s) {
     if (file->IsPaged() && Functions(block, column).prefix_bytes) {
       file->Hint(first.file_offset, 1);
       return;
@@ -1233,11 +1234,13 @@ duckdb::idx_t ColumnReader::FilterBlock(ScanState& s, uint64_t anchor,
     (!filter_state.can_throw || function.filters_only_selected) &&
     (self_valid || (null_check == NullCheckKind::None &&
                     ValiditySpanAllValid(s, anchor, span)));
-  if (codec_filter) {
+  const auto filter_codec = [&] {
     if (!self_valid) {
       ResetAllValid(result, span);
     }
     function.filter(seg, s.st, span, result, sel, approved, filter_state);
+  };
+  if (codec_filter && filter_state.Run(filter_codec)) {
     s.st.rows_read += s.st.filter_only ? 0 : approved;
     Advance(s, span);
     SkipValidity(s, span);

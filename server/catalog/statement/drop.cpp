@@ -152,11 +152,9 @@ class Closure {
  private:
   bool Take(const Dropped& what) {
     const auto key = KeyOf(what);
-    if (IsTaken({key.object}) ||
-        (key.default_only && IsTaken({key.object, key.part}))) {
-      return false;
-    }
-    if (!_taken.insert(key).second) {
+    if ((key.part != 0 && IsTaken({key.object})) ||
+        (key.default_only && IsTaken({key.object, key.part})) ||
+        !_taken.insert(key).second) {
       return false;
     }
     taken.push_back(what);
@@ -196,7 +194,10 @@ class Closure {
     const auto of = subject.part ? subject.part : header.oid;
     _change.View().ForEachReference(of, [&](const ReferenceKey& key) {
       const auto* referring = _change.Find(key.object);
-      if (referring && key.object != header.oid && key.object != _replaced) {
+      const bool is_type_of_index_key =
+        key.kind == Kind::Index && key.part != 0;
+      if (referring && !is_type_of_index_key && key.object != header.oid &&
+          key.object != _replaced) {
         dependents.push_back(DependentOf(subject, *referring, key.part));
       }
     });
@@ -213,7 +214,6 @@ class Closure {
                         Oid part) const {
     const auto& view = _change.View();
     if (GoesAlong(referring, subject) ||
-        (referring.header.kind == Kind::Index && part != 0) ||
         (!_places.empty() && _places.contains(view.PlaceOf(referring)))) {
       return {{&referring}, true};
     }
@@ -286,8 +286,10 @@ std::string DescribeDropped(const Lookup& names, const Dropped& what) {
              what.part == what.object->header.oid ? 0 : what.part));
 }
 
-std::string DescribeNeeded(const Lookup& names, const Dropped& on) {
-  if (const auto* table = on.object->If<TableDefinition>()) {
+std::string DescribeNeeded(const Lookup& names, const Closure::Edge& edge) {
+  const auto& on = edge.on;
+  const auto* table = on.object->If<TableDefinition>();
+  if (table && edge.what.object->header.kind == Kind::Table) {
     const auto key =
       absl::c_find_if(table->constraints, [&](const Constraint& constraint) {
         return constraint.IsKey() && constraint.oid == on.part;
@@ -336,7 +338,7 @@ std::string DescribeObstacles(const Change& change, const Closure& closure,
     change, closure,
     [&](const Closure::Edge& edge) {
       return absl::StrCat(DescribeDropped(names, edge.what), " depends on ",
-                          DescribeNeeded(names, edge.on));
+                          DescribeNeeded(names, edge));
     },
     [&](size_t hidden) {
       return absl::StrCat(OtherObjects(hidden),
@@ -380,6 +382,7 @@ Object Without(Object object, std::span<const Dropped> dropped) {
       if (without_default.contains(column.oid)) {
         column.value.reset();
         column.content = Column::Content::Plain;
+        column.identity = Column::Identity::None;
       }
     }
     std::erase_if(table->constraints, [&](const Constraint& constraint) {
@@ -431,6 +434,31 @@ void Remove(Change& change, const Closure& closure) {
   }
 }
 
+void RefuseIdentity(Change& change, std::span<const Dropped> targets) {
+  for (const auto& target : targets) {
+    const auto* sequence = target.object->If<SequenceDefinition>();
+    if (!sequence || sequence->table == 0) {
+      continue;
+    }
+    const auto& table = change.Get(sequence->table);
+    const auto* column =
+      ColumnOf(table.As<TableDefinition>(), sequence->column);
+    if (!column || column->identity == Column::Identity::None ||
+        absl::c_any_of(targets, [&](const Dropped& other) {
+          return other.object->header.oid == sequence->table &&
+                 (other.part == 0 || other.part == column->oid);
+        })) {
+      continue;
+    }
+    const auto owner = DescribeDropped(change.Names(), {&table, column->oid});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+      ERR_MSG("cannot drop ", DescribeDropped(change.Names(), target),
+              " because ", owner, " requires it"),
+      ERR_HINT("You can drop ", owner, " instead."));
+  }
+}
+
 }  // namespace
 
 bool Uses(const CatalogView& view, const duckdb::LogicalType& type,
@@ -441,6 +469,7 @@ bool Uses(const CatalogView& view, const duckdb::LogicalType& type,
 }
 
 void Drop(Change& change, std::span<const Dropped> targets, bool cascade) {
+  RefuseIdentity(change, targets);
   const Closure closure{change, targets};
   const auto kind =
     targets.empty() ? Kind::None : targets.front().object->header.kind;

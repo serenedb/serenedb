@@ -14,7 +14,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -122,7 +123,8 @@ QuantifiedExpression::QuantifiedExpression(
     max_count(max_count_p) {
   if (min_count.IsValid() && max_count.IsValid() &&
       min_count.GetIndex() > max_count.GetIndex()) {
-    throw ParserException("Min count cannot be larger than max count");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Min count cannot be larger than max count"));
   }
 }
 
@@ -264,7 +266,6 @@ std::unique_ptr<ParsedExpression> AlternationExpression::Deserialize(
 //===--------------------------------------------------------------------===//
 // Anchor
 //===--------------------------------------------------------------------===//
-std::string AnchorExpression::ToString() const { return at_end ? "$" : "^"; }
 
 bool AnchorExpression::Equals(const ParsedExpression& other_p) const {
   if (!ParsedExpression::Equals(other_p)) {

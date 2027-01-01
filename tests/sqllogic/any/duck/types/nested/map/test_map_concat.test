@@ -221,3 +221,9 @@ query
 SELECT count(*), sum(cardinality(map_concat(map([i, i + 1], ['x', 'y']), map([i + 1, i + 2], ['z', 'w'])))) FROM range(100000) t(i)
 ----
 100000	300000
+
+query
+SELECT cardinality(c), c[9], c[10], c[19], c[29], map_keys(c)[1], map_keys(c)[30]
+FROM (SELECT map_concat(map(range(20), range(20)), map(range(10, 30), range(100, 120))) AS c)
+----
+30	9	100	109	119	0	29

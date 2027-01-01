@@ -40,6 +40,4 @@ void QueryMetrics::FinalizeMetrics(const QueryCounters& counters,
     counters.total_memory_allocated.load());
 }
 
-QueryMetrics::~QueryMetrics() = default;
-
 }  // namespace duckdb

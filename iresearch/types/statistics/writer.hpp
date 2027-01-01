@@ -22,7 +22,6 @@
 #include "iresearch/types/statistics/numeric_sum.hpp"
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/error_manager.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/validity_range.hpp"
@@ -76,7 +75,7 @@ struct StatsWriter : public BaseStatsWriter {
 
   void AddRows(const T* values, const ValidityMask& validity, idx_t from,
                idx_t to) {
-    const auto valid = CountValid(validity, from, to);
+    const auto valid = validity.CountValid(from, to);
     AddValues(valid);
     AddNulls(to - from - valid);
     if constexpr (SUMMABLE<T>) {
@@ -117,7 +116,7 @@ template<>
 struct StatsWriter<void> : public BaseStatsWriter {
   explicit StatsWriter() { Clear(); }
 
-  inline void Clear() { ClearBase(); }
+  void Clear() { ClearBase(); }
 
   void Merge(BaseStatistics& target) const { MergeBase(target); }
 };
@@ -217,7 +216,7 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
       if (unicode == irs::utf8_utils::UnicodeType::Utf8) {
         has_unicode = true;
       } else if (unicode == irs::utf8_utils::UnicodeType::Invalid) {
-        throw ErrorManager::InvalidUnicodeError(
+        irs::utf8_utils::ThrowInvalid(
           std::string_view(const_char_ptr_cast(data), size),
           "segment statistics update");
       }

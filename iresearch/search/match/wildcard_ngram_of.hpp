@@ -104,7 +104,7 @@ Result Build(WildcardNGramKind, const WildcardNGramQuery& query,
   const auto* single =
     kind == QueryKind::Term ? &AsTerm(ngrams).cookie : nullptr;
 
-  if (single != nullptr) {
+  if (single) {
     return Resolve(DocOf(*field), [&]<typename Input> -> Result {
       if constexpr (kProbed) {
         using Leaf = PostingProbe<Input>;

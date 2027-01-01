@@ -11,27 +11,12 @@
 
 #include "server/execution/join/outer_join_marker.hpp"
 
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
-
-ProgressData OuterJoinGlobalScanState::GetProgress() const {
-  const auto total = data->Count();
-  if (total == 0) {
-    return ProgressData{1.0, 1.0, false};
-  }
-  return ProgressData{double(rows_scanned.load()), double(total), false};
-}
-
-void OuterJoinLocalScanState::Reset() {
-  scan_chunk.Reset();
-  local_scan = ColumnDataLocalScanState();
-}
-
-OuterJoinMarker::OuterJoinMarker(bool enabled_p)
-  : enabled(enabled_p), count(0) {}
 
 void OuterJoinMarker::Initialize(idx_t count_p) {
   if (!enabled) {
@@ -92,35 +77,16 @@ void OuterJoinMarker::ConstructLeftJoinResult(DataChunk& left,
   }
 }
 
-idx_t OuterJoinMarker::MaxThreads() const {
-  return count / (STANDARD_VECTOR_SIZE * 10ULL);
-}
-
-void OuterJoinMarker::InitializeScan(ColumnDataCollection& data,
-                                     OuterJoinGlobalScanState& gstate) {
-  gstate.data = &data;
-  gstate.rows_scanned = 0;
-  data.InitializeScan(gstate.global_scan);
-}
-
-void OuterJoinMarker::InitializeScan(OuterJoinGlobalScanState& gstate,
-                                     OuterJoinLocalScanState& lstate) {
-  D_ASSERT(gstate.data);
-  lstate.match_sel.Initialize(STANDARD_VECTOR_SIZE);
-  gstate.data->InitializeScanChunk(lstate.scan_chunk);
-}
-
-void OuterJoinMarker::Scan(OuterJoinGlobalScanState& gstate,
-                           OuterJoinLocalScanState& lstate, DataChunk& result) {
-  D_ASSERT(gstate.data);
+SourceResultType OuterJoinGlobalSourceState::GetData(LocalSourceState& lstate_p,
+                                                     DataChunk& result) {
+  auto& lstate = downCast<OuterJoinLocalSourceState>(lstate_p);
   // fill in NULL values for the LHS
-  while (gstate.data->Scan(gstate.global_scan, lstate.local_scan,
-                           lstate.scan_chunk)) {
+  while (rhs.Scan(global_scan, lstate.local_scan, lstate.scan_chunk)) {
     // figure out which tuples didn't find a match in the RHS
     const auto row_count = lstate.scan_chunk.size();
     const auto result_count =
       row_count - SelectionVector::SelectFromBoolean(
-                    found_match.get() + lstate.local_scan.current_row_index,
+                    marker.GetMatches() + lstate.local_scan.current_row_index,
                     nullptr, row_count, {},
                     {lstate.match_sel.data(), lstate.match_sel.Capacity()});
     if (result_count > 0) {
@@ -133,12 +99,12 @@ void OuterJoinMarker::Scan(OuterJoinGlobalScanState& gstate,
       result.Slice(lstate.scan_chunk, lstate.match_sel, result_count,
                    left_column_count);
     }
-    gstate.rows_scanned.fetch_add(lstate.scan_chunk.size(),
-                                  std::memory_order_relaxed);
+    rows_scanned.fetch_add(row_count, std::memory_order_relaxed);
     if (result_count > 0) {
-      return;
+      return SourceResultType::HAVE_MORE_OUTPUT;
     }
   }
+  return SourceResultType::FINISHED;
 }
 
 }  // namespace duckdb

@@ -26,6 +26,7 @@
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/search/leaf/posting_leaf.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
@@ -114,6 +115,29 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
 
   bool ReadTo(doc_id_t target);
 
+  template<typename Visit>
+  IRS_FORCE_INLINE uint32_t ForEachLeafOf(const doc_id_t* docs, uint32_t n,
+                                          Visit&& visit) {
+    uint32_t blocks[kBlock];
+    const auto landings = n != 0 ? this->Landings(docs, n, blocks) : 0;
+    uint32_t landed = 0;
+    uint32_t i = 0;
+    while (i != n) {
+      if (docs[i] > _last) {
+        if (landed != landings) {
+          this->LandOn(blocks[landed++],
+                       [this](doc_id_t prev)
+                         IRS_FORCE_INLINE { ReadLeaf(prev); });
+        } else if (!ReadTo(docs[i])) {
+          _doc = doc_limits::kEOF;
+          break;
+        }
+      }
+      i = visit(i);
+    }
+    return i;
+  }
+
   const UnalignedWord* _bitset = nullptr;
   Kind _kind = Kind::DocsTail;
   uint32_t _len = 0;
@@ -134,23 +158,10 @@ void PostingProbe<InputType>::Prepare(const PostingMeta& meta,
 template<typename InputType>
 uint32_t PostingProbe<InputType>::CountMembers(const doc_id_t* docs,
                                                uint32_t n) {
-  uint32_t blocks[kBlock];
-  const auto landings = n != 0 ? this->Landings(docs, n, blocks) : 0;
-  uint32_t landed = 0;
   uint32_t hits = 0;
-  for (uint32_t i = 0; i != n;) {
-    if (docs[i] > _last) {
-      if (landed != landings) {
-        this->LandOn(blocks[landed++], [this](doc_id_t prev)
-                                         IRS_FORCE_INLINE { ReadLeaf(prev); });
-      } else if (!ReadTo(docs[i])) {
-        _doc = doc_limits::kEOF;
-        return hits;
-      }
-    }
+  ForEachLeafOf(docs, n, [&](uint32_t i) IRS_FORCE_INLINE {
     if (docs[i] <= _cursor.base) [[unlikely]] {
-      ++i;
-      continue;
+      return i + 1;
     }
     SDB_ASSERT(docs[i] <= _last);
     const auto last = _last;
@@ -187,7 +198,8 @@ uint32_t PostingProbe<InputType>::CountMembers(const doc_id_t* docs,
         } while (++i != n && docs[i] <= last);
       }
     }
-  }
+    return i;
+  });
   return hits;
 }
 
@@ -195,25 +207,8 @@ template<typename InputType>
 uint32_t PostingProbe<InputType>::Drop(doc_id_t* IRS_RESTRICT docs,
                                        score_t* IRS_RESTRICT scores,
                                        uint32_t n) {
-  uint32_t blocks[kBlock];
-  const auto landings = n != 0 ? this->Landings(docs, n, blocks) : 0;
-  uint32_t landed = 0;
   uint32_t kept = 0;
-  for (uint32_t i = 0; i != n;) {
-    if (docs[i] > _last) {
-      if (landed != landings) {
-        this->LandOn(blocks[landed++], [this](doc_id_t prev)
-                                         IRS_FORCE_INLINE { ReadLeaf(prev); });
-      } else if (!ReadTo(docs[i])) {
-        _doc = doc_limits::kEOF;
-        for (; i != n; ++i) {
-          docs[kept] = docs[i];
-          scores[kept] = scores[i];
-          ++kept;
-        }
-        return kept;
-      }
-    }
+  auto end = ForEachLeafOf(docs, n, [&](uint32_t i) IRS_FORCE_INLINE {
     const auto last = _last;
     do {
       const auto doc = docs[i];
@@ -228,6 +223,12 @@ uint32_t PostingProbe<InputType>::Drop(doc_id_t* IRS_RESTRICT docs,
         ++kept;
       }
     } while (i != n && docs[i] <= last);
+    return i;
+  });
+  for (; end != n; ++end) {
+    docs[kept] = docs[end];
+    scores[kept] = scores[end];
+    ++kept;
   }
   return kept;
 }

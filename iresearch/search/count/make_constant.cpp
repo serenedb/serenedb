@@ -23,13 +23,13 @@
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/count/constant.hpp"
 #include "iresearch/search/count/family.hpp"
-#include "iresearch/search/count/plan.hpp"
 #include "iresearch/search/count/walk.hpp"
 #include "iresearch/search/filters/all.hpp"
 #include "iresearch/search/lead/all_docs.hpp"
 #include "iresearch/search/lead/make.hpp"
 #include "iresearch/search/lead/plan.hpp"
 #include "iresearch/search/leaf/posting_batch.hpp"
+#include "iresearch/search/plan/make_shape.hpp"
 #include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/queries/term.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
@@ -266,7 +266,7 @@ Root::ptr MakeSum(Root::ptr lhs, Root::ptr rhs) {
 Root::ptr Family::MakePosting(const detail::PostingClause& posting,
                               const SegmentView&, const Context& ctx,
                               ScoreMergeType) {
-  if (ctx.table == nullptr) {
+  if (!ctx.table) {
     return MakeTermCount(posting, ctx.partial);
   }
   return MakeTermWalk(posting, ctx);

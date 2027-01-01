@@ -20,8 +20,12 @@
 
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -317,20 +321,8 @@ struct MinMaxWidenedValue {
   using TYPE = int64_t;
   using EXTRA_STATE = Vector;
 
-  static bool CanWiden(PhysicalType type) {
-    switch (type) {
-      case PhysicalType::BOOL:
-      case PhysicalType::INT8:
-      case PhysicalType::INT16:
-      case PhysicalType::UINT8:
-      case PhysicalType::UINT16:
-      case PhysicalType::UINT32:
-      case PhysicalType::UINT64:
-        return true;
-      default:
-        return false;
-    }
-  }
+  using Types = PhysicalTypeAxis<bool, int8_t, int16_t, uint8_t, uint16_t,
+                                 uint32_t, uint64_t>;
 
   static TYPE Create(const UnifiedVectorFormat& format, const idx_t idx) {
     return UnifiedVectorFormat::GetData<int64_t>(format)[idx];
@@ -340,32 +332,9 @@ struct MinMaxWidenedValue {
 
   static void PrepareData(const Vector& input, EXTRA_STATE& extra_state,
                           UnifiedVectorFormat& format, const bool nulls_last) {
-    switch (input.GetType().InternalType()) {
-      case PhysicalType::BOOL:
-        Widen<bool>(input, extra_state);
-        break;
-      case PhysicalType::INT8:
-        Widen<int8_t>(input, extra_state);
-        break;
-      case PhysicalType::INT16:
-        Widen<int16_t>(input, extra_state);
-        break;
-      case PhysicalType::UINT8:
-        Widen<uint8_t>(input, extra_state);
-        break;
-      case PhysicalType::UINT16:
-        Widen<uint16_t>(input, extra_state);
-        break;
-      case PhysicalType::UINT32:
-        Widen<uint32_t>(input, extra_state);
-        break;
-      case PhysicalType::UINT64:
-        Widen<uint64_t>(input, extra_state);
-        break;
-      default:
-        throw InternalException("MinMaxWidenedValue: unsupported type %s",
-                                input.GetType().ToString());
-    }
+    irs::Resolve<Types>(
+      input.GetType().InternalType(),
+      [&]<typename T> IRS_FORCE_INLINE { Widen<T>(input, extra_state); });
     extra_state.ToUnifiedFormat(format);
   }
 
@@ -376,7 +345,9 @@ struct MinMaxWidenedValue {
     for (auto entry : input.Values<T>()) {
       if (!entry.IsValid()) {
         writer.WriteNull();
-      } else if (std::is_same_v<T, uint64_t>) {
+        continue;
+      }
+      if constexpr (std::is_same_v<T, uint64_t>) {
         writer.WriteValue(static_cast<int64_t>(
           static_cast<uint64_t>(entry.GetValue()) ^ (uint64_t(1) << 63)));
       } else {
@@ -415,8 +386,9 @@ struct MinMaxNOperation {
     if (!target.best.IsInitialized()) {
       target.best.Initialize(source.best.Capacity());
     } else if (source.best.Capacity() != target.best.Capacity()) {
-      throw InvalidInputException(
-        "Mismatched n values in min/max/arg_min/arg_max");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Mismatched n values in min/max/arg_min/arg_max"));
     }
 
     target.best.Insert(aggr_input.allocator, source.best);
@@ -490,17 +462,20 @@ struct MinMaxNOperation {
                                             const char* function_name) {
     const auto n_idx = n_format.sel->get_index(row);
     if (!n_format.validity.RowIsValid(n_idx)) {
-      throw InvalidInputException(
-        "Invalid input for %s: n value cannot be NULL", function_name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("Invalid input for ", function_name,
+                              ": n value cannot be NULL"));
     }
     const auto n = UnifiedVectorFormat::GetData<int64_t>(n_format)[n_idx];
     if (n <= 0) {
-      throw InvalidInputException("Invalid input for %s: n value must be > 0",
-                                  function_name);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Invalid input for ", function_name, ": n value must be > 0"));
     }
     if (n >= MIN_MAX_N_MAX_VALUE) {
-      throw InvalidInputException("Invalid input for %s: n value must be < %d",
-                                  function_name, MIN_MAX_N_MAX_VALUE);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid input for ", function_name,
+                              ": n value must be < ", MIN_MAX_N_MAX_VALUE));
     }
     state.best.Initialize(UnsafeNumericCast<idx_t>(n));
   }

@@ -1,0 +1,76 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS lobby (TYPE postgres);
+
+statement ok
+CALL postgres_execute('lobby', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH lobby;
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS radiant (TYPE postgres);
+
+statement ok
+CALL postgres_execute('radiant', 'CREATE TABLE draft (id INTEGER PRIMARY KEY, pick TEXT, ban TEXT)');
+
+statement ok
+CALL postgres_execute('radiant', 'INSERT INTO draft VALUES (1, ''Pudge'', ''Riki''), (2, ''Lion'', ''Chinchopa'')');
+
+statement ok
+CALL postgres_execute('radiant', 'CREATE PUBLICATION picks_a FOR TABLE draft (id, pick) WHERE (id = 1)');
+
+statement ok
+CALL postgres_execute('radiant', 'CREATE PUBLICATION picks_b FOR TABLE draft (id, pick) WHERE (id = 2)');
+
+statement ok
+CREATE TABLE draft (id INTEGER PRIMARY KEY, pick TEXT, ban TEXT DEFAULT 'fog');
+
+statement ok
+CREATE SUBSCRIPTION draft_picks CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}'
+PUBLICATION picks_a, picks_b WITH (enabled = false);
+
+statement ok
+CALL postgres_execute('radiant', 'ALTER PUBLICATION picks_b SET TABLE draft (id, ban) WHERE (id = 2)');
+
+statement ok
+SET sdb_faults = 'subscription_disable_after_failed_start';
+
+statement ok
+ALTER SUBSCRIPTION draft_picks ENABLE;
+
+query ok retry 120 backoff 250ms
+SELECT subenabled FROM pg_subscription WHERE subname = 'draft_picks';
+----
+subenabled
+f
+
+statement ok
+SET sdb_faults = '-subscription_disable_after_failed_start';
+
+query
+SELECT apply_error_count, sync_error_count, (SELECT count(*) FROM draft) AS visible
+FROM pg_stat_subscription_stats WHERE subname = 'draft_picks';
+----
+apply_error_count	sync_error_count	visible
+0	1	0
+
+statement ok
+CALL postgres_execute('radiant', 'ALTER PUBLICATION picks_b SET TABLE draft (id, pick) WHERE (id = 2)');
+
+statement ok
+ALTER SUBSCRIPTION draft_picks ENABLE;
+
+query ok retry 120 backoff 250ms
+SELECT id, pick, ban FROM draft ORDER BY id;
+----
+id	pick	ban
+1	Pudge	fog
+2	Lion	fog
+
+statement ok
+DROP SUBSCRIPTION draft_picks;
+
+statement ok
+DETACH radiant;

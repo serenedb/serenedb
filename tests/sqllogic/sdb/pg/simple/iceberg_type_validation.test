@@ -1,0 +1,104 @@
+control substitution on
+
+statement error
+COPY (SELECT '{"weather":"pord"}'::JSON AS forecast)
+TO '${__TEST_DIR__}/json_weather' (FORMAT iceberg, "format-version" 3);
+----
+db error: ERROR: Type JSON is not a valid Iceberg Type
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('Pudge'), ('Chinchopa')) t(hero))
+TO '${__TEST_DIR__}/mid' (FORMAT iceberg, "format-version" 3);
+
+statement ok
+SET VARIABLE mid = (SELECT content::JSON FROM read_text('${__TEST_DIR__}/mid/metadata/*.metadata.json'));
+
+statement ok
+PREPARE forecast AS COPY (
+  SELECT encode(json_merge_patch(getvariable('mid'), json_object(
+    'last-column-id', 5, 'current-schema-id', 1,
+    'schemas', json_array(getvariable('mid')->'schemas'->0,
+      json_object('type', 'struct', 'schema-id', 1, 'fields', json_array(
+        getvariable('mid')->'schemas'->0->'fields'->0,
+        json('{"id":2,"name":"weather","required":false,"type":"string","initial-default":"pord","write-default":"sunny"}'),
+        json_merge_patch('{"id":3,"name":"hooks","required":false}', $1)
+      )))
+  ))::VARCHAR)
+) TO '${__TEST_DIR__}/forecast.metadata.json' (FORMAT blob);
+
+statement ok
+EXECUTE forecast('{"type":{"type":"list","element-id":4,"element-required":false,
+  "element":{"type":"struct","fields":[
+    {"id":5,"name":"target","type":"string","required":false,"initial-default":null,"write-default":"Roshan"}
+  ]}}}');
+
+query
+SELECT hero, weather, hooks IS NULL AS missed FROM iceberg_scan('${__TEST_DIR__}/forecast.metadata.json') ORDER BY hero;
+----
+hero	weather	missed
+Chinchopa	pord	t
+Pudge	pord	t
+
+statement ok
+EXECUTE forecast('{"type":"chinchopa"}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/forecast.metadata.json');
+----
+db error: ERROR: Unrecognized primitive type: chinchopa
+
+
+statement ok
+EXECUTE forecast('{"type":"geometry(mid"}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/forecast.metadata.json');
+----
+db error: ERROR: Invalid geometry type format: geometry(mid
+
+
+statement ok
+EXECUTE forecast('{"type":"geography"}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/forecast.metadata.json');
+----
+db error: ERROR: Geography support
+
+
+statement ok
+EXECUTE forecast('{"type":{"type":"list","element-id":4,"element":"int","element-required":false},"initial-default":0}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/forecast.metadata.json');
+----
+db error: ERROR: Can't parse default value for nested type (INTEGER[])
+
+
+foreach field initial-default write-default
+
+statement ok
+EXECUTE forecast('{"type":"string","${field}":{"target":"creep"}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/forecast.metadata.json');
+----
+db error: ERROR: PrimitiveTypeValue failed to parse, none of the anyOf candidates matched
+
+
+endloop
+
+statement ok
+COPY (SELECT encode(json_merge_patch(getvariable('mid'), json_object('properties', json_object(
+  'schema.name-mapping.default', '[{"field-id":1,"names":["hero"],"fields":[{"field-id":2}]}]'
+)))::VARCHAR)) TO '${__TEST_DIR__}/missing_names.metadata.json' (FORMAT blob);
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/missing_names.metadata.json');
+----
+db error: ERROR: Corrupt metadata.json file, field-mapping is missing names!
+
+
+statement ok
+DEALLOCATE forecast;

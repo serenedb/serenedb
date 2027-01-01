@@ -65,15 +65,15 @@ struct ExtentAggFunction {
 //------------------------------------------------------------------------------
 // static constexpr DocTag DOC_TAGS[] = {{"ext", "spatial"}, {"category",
 // "construction"}};
-static constexpr const char* DOC_DESCRIPTION = R"(
+constexpr const char* DOC_DESCRIPTION = R"(
     Computes the minimal-bounding-box polygon containing the set of input geometries
 )";
-static constexpr const char* DOC_EXAMPLE = R"(
+constexpr const char* DOC_EXAMPLE = R"(
 	SELECT ST_Extent_Agg(geom) FROM UNNEST([ST_Point(1,1), ST_Point(5,5)]) AS _(geom);
 	-- POLYGON ((1 1, 1 5, 5 5, 5 1, 1 1))
 )";
 
-static constexpr const char* DOC_ALIAS_DESCRIPTION = R"(
+constexpr const char* DOC_ALIAS_DESCRIPTION = R"(
 	Alias for [ST_Extent_Agg](#st_extent_agg).
 
 	Computes the minimal-bounding-box polygon containing the set of input geometries.

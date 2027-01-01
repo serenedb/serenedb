@@ -281,18 +281,17 @@ BoundStatement BindAlterSequence(Binder& binder, AlterSequenceInfo& info) {
   if (auto elsewhere = AlterElsewhere(binder, kCommand, found, info)) {
     return *std::move(elsewhere);
   }
+  if (auto& type = info.change.options.type) {
+    binder.BindLogicalType(*type);
+  }
   return BindChange(
     binder, kCommand,
-    [oid = found.object->header.oid, restart = info.restart,
-     with = info.restart_with, owned_by = info.owned_by](Change& change) {
-      if (owned_by) {
-        auto sequence = change.Get(oid);
+    [oid = found.object->header.oid, wanted = info.change](Change& change) {
+      auto sequence = change.Get(oid);
+      if (const auto& owned_by = wanted.options.owned_by) {
         OwnSequence(change, sequence, *owned_by);
-        change.Put(std::move(sequence));
       }
-      if (restart) {
-        RestartSequence(change, change.Get(oid), with);
-      }
+      ChangeSequence(change, std::move(sequence), wanted);
     });
 }
 
@@ -331,7 +330,7 @@ BoundStatement BindAlterDatabase(Binder& binder, AlterDatabaseInfo& info) {
     if (!*allow_connections &&
         sdb::ConnectionContext::Get(binder.context).Session().Place() == oid) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("cannot disallow connections for current database"));
     }
     definition->allow_connections = *allow_connections;

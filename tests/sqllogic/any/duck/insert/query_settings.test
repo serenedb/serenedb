@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE result(val DOUBLE);
+
+statement ok
+SET integer_division = true;
+
+statement ok
+INSERT INTO result SELECT val / 2 FROM (VALUES (3)) appended_data(val);
+
+statement ok
+SET integer_division = false;
+
+statement ok
+INSERT INTO result SELECT val / 2 FROM (VALUES (3)) appended_data(val);
+
+query
+SELECT val FROM result ORDER BY val;
+----
+val
+1
+1.5
+
+statement error (?i)could not convert string 'hello' to (?:(?:the )?type )?(?:INT32|INTEGER)
+INSERT INTO result SELECT val::INTEGER FROM (VALUES ('1'), ('hello')) appended_data(val);
+
+query
+SELECT val FROM result ORDER BY val;
+----
+val
+1
+1.5

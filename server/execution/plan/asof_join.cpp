@@ -13,7 +13,10 @@
 
 #include <absl/algorithm/container.h>
 
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
 #include "server/execution/join/ie_join.hpp"
@@ -25,6 +28,7 @@
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/builtin/lookup.hpp"
+#include "server/function/scalar/struct/functions.hpp"
 #include "server/function/window/functions.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/conjunction.hpp"
@@ -90,8 +94,7 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(
   const auto& build_types = build.GetTypes();
 
   join_op.types = build_types;
-  join_op.types.insert(join_op.types.end(), probe_types.begin(),
-                       probe_types.end());
+  join_op.types.append_range(probe_types);
 
   // Project pk
   LogicalType pk_type = LogicalType::BIGINT;
@@ -102,16 +105,14 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(
   // we have to track this carefully...
   join_op.left_projection_map = op.right_projection_map;
   if (join_op.left_projection_map.empty()) {
-    for (idx_t i = 0; i < build_types.size(); ++i) {
-      join_op.left_projection_map.emplace_back(i);
-    }
+    join_op.left_projection_map =
+      irs::Indexes<ProjectionIndex>(build_types.size());
   }
 
   join_op.right_projection_map = op.left_projection_map;
   if (join_op.right_projection_map.empty()) {
-    for (idx_t i = 0; i < probe_types.size(); ++i) {
-      join_op.right_projection_map.emplace_back(i);
-    }
+    join_op.right_projection_map =
+      irs::Indexes<ProjectionIndex>(probe_types.size());
   }
 
   // Remap predicate column references.
@@ -347,7 +348,8 @@ static idx_t ValidateAsOfConditions(const LogicalComparisonJoin& op) {
         asof_idx = c;
         break;
       default:
-        throw InternalException("Invalid ASOF JOIN comparison");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Invalid ASOF JOIN comparison"));
     }
   }
   D_ASSERT(asof_idx < op.conditions.size());
@@ -397,10 +399,10 @@ PhysicalOperator& PhysicalPlanGenerator::PlanAsOfJoin(
         return *result;
       }
       if (has_predicate) {
-        throw NotImplementedException(
-          "Unsupported ASOF JOIN: the join predicate cannot be evaluated "
-          "together "
-          "with these join conditions");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("Unsupported ASOF JOIN: the join predicate cannot be "
+                  "evaluated together with these join conditions"));
       }
     }
 
@@ -436,62 +438,52 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(
   // Strip extra column from rhs projections
   auto& right_projection_map = op.right_projection_map;
   if (right_projection_map.empty()) {
-    const auto right_count = right.GetTypes().size();
-    right_projection_map.reserve(right_count);
-    for (column_t i = 0; i < right_count; ++i) {
-      right_projection_map.emplace_back(i);
-    }
+    right_projection_map =
+      irs::Indexes<ProjectionIndex>(right.GetTypes().size());
   }
 
-  // Debug implementation: IEJoin of Window
-  // LEAD(asof_column, 1, infinity) OVER (PARTITION BY equi_column... ORDER BY
-  // asof_column) AS asof_end
-  auto& asof_comp = op.conditions[asof_idx];
-  auto& asof_column = asof_comp.RightReference();
-  auto asof_type = asof_column->GetReturnType();
+  const auto& asof_comp = op.conditions[asof_idx];
+  const auto& asof_column = asof_comp.GetRHS();
+  const auto comparison = asof_comp.GetComparisonType();
+  const bool ascending =
+    comparison == ExpressionType::COMPARE_GREATERTHANOREQUALTO ||
+    comparison == ExpressionType::COMPARE_GREATERTHAN;
+  const auto row = RowFun::GetFunction();
+  const auto endpoint = [&](const Expression& key) {
+    std::vector<std::unique_ptr<Expression>> fields;
+    fields.reserve(2);
+    fields.emplace_back(
+      std::make_unique<BoundConstantExpression>(Value::BOOLEAN(!ascending)));
+    fields.emplace_back(key.Copy());
+    return row.Bind(context, std::move(fields));
+  };
 
   std::vector<std::unique_ptr<Expression>> children;
-  std::vector<std::unique_ptr<Expression>> partitions;
-  std::vector<BoundOrderByNode> orders;
-
-  children.emplace_back(asof_column->Copy());
-
-  // TODO: If infinities are not supported for a type, fake them by looking at
-  // LHS statistics?
+  children.reserve(3);
+  children.emplace_back(endpoint(asof_column));
+  const auto end_type = children.front()->GetReturnType();
   children.emplace_back(
     std::make_unique<BoundConstantExpression>(Value::BIGINT(1)));
+  std::vector<Value> unbounded;
+  unbounded.reserve(2);
+  unbounded.emplace_back(Value::BOOLEAN(ascending));
+  unbounded.emplace_back(asof_column.GetReturnType());
+  children.emplace_back(std::make_unique<BoundConstantExpression>(
+    Value::STRUCT(end_type, std::move(unbounded))));
+
+  auto asof_end =
+    LeadFun::GetTypedFunction(end_type, 3).Bind(context, std::move(children));
+  D_ASSERT(asof_end->GetReturnType() == end_type);
+  auto& partitions = asof_end->PartitionsMutable();
   partitions.reserve(op.conditions.size() - 1);
   for (const auto& cond : op.conditions) {
     if (cond.IsEquality()) {
       partitions.emplace_back(cond.GetRHS().Copy());
     }
   }
-  switch (asof_comp.GetComparisonType()) {
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-    case ExpressionType::COMPARE_GREATERTHAN:
-      orders.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_FIRST,
-                          asof_column->Copy());
-      children.emplace_back(
-        std::make_unique<BoundConstantExpression>(Value::Infinity(asof_type)));
-      break;
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case ExpressionType::COMPARE_LESSTHAN:
-      orders.emplace_back(OrderType::DESCENDING, OrderByNullType::NULLS_FIRST,
-                          asof_column->Copy());
-      children.emplace_back(std::make_unique<BoundConstantExpression>(
-        Value::NegativeInfinity(asof_type)));
-      break;
-    default:
-      throw InternalException("Invalid ASOF JOIN ordering for WINDOW");
-  }
-
-  auto asof_end =
-    LeadFun::GetTypedFunction(asof_type, 3).Bind(context, std::move(children));
-
-  D_ASSERT(asof_end->GetReturnType() == asof_type);
-
-  asof_end->PartitionsMutable() = std::move(partitions);
-  asof_end->OrderByMutable() = std::move(orders);
+  asof_end->OrderByMutable().emplace_back(
+    ascending ? OrderType::ASCENDING : OrderType::DESCENDING,
+    OrderByNullType::NULLS_FIRST, asof_column.Copy());
   asof_end->WindowStartMutable() = WindowBoundary::UNBOUNDED_PRECEDING;
   asof_end->WindowEndMutable() = WindowBoundary::CURRENT_ROW_ROWS;
 
@@ -501,34 +493,16 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(
   // Copy the types of the planned child instead of mutating the logical
   // operator's types.
   auto window_types = right.GetTypes();
-  window_types.emplace_back(asof_type);
+  window_types.emplace_back(end_type);
 
   auto& window = Make<PhysicalWindow>(window_types, std::move(window_select),
                                       rhs_cardinality);
   window.children.emplace_back(right);
 
-  // IEJoin(left, window, conditions || asof_comp ~op asof_end)
-  auto left_expr = asof_comp.GetLHS().Copy();
-  auto right_expr = std::make_unique<BoundReferenceExpression>(
-    asof_type, window_types.size() - 1);
-  const auto comparison = [&]() -> ExpressionType {
-    switch (asof_comp.GetComparisonType()) {
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-        return ExpressionType::COMPARE_LESSTHAN;
-      case ExpressionType::COMPARE_GREATERTHAN:
-        return ExpressionType::COMPARE_LESSTHANOREQUALTO;
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-        return ExpressionType::COMPARE_GREATERTHAN;
-      case ExpressionType::COMPARE_LESSTHAN:
-        return ExpressionType::COMPARE_GREATERTHANOREQUALTO;
-      default:
-        throw InternalException("Invalid ASOF JOIN comparison for IEJoin");
-    }
-  }();
-  JoinCondition asof_upper(std::move(left_expr), std::move(right_expr),
-                           comparison);
-
-  op.conditions.emplace_back(std::move(asof_upper));
+  op.conditions.emplace_back(endpoint(asof_comp.GetLHS()),
+                             std::make_unique<BoundReferenceExpression>(
+                               end_type, window_types.size() - 1),
+                             NegateComparisonExpression(comparison));
   return Make<PhysicalIEJoin>(op, left, window, std::move(op.conditions),
                               op.join_type, lhs_cardinality);
 }

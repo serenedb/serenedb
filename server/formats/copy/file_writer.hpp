@@ -25,6 +25,7 @@
 #include <exception>
 #include <mutex>
 #include <span>
+#include <string>
 
 #include "iresearch/io/files/compressed_file_system.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -71,10 +72,9 @@ class CopyFileWriter {
                  const FileCompressionType& compression, std::string separator,
                  std::optional<int64_t> level = std::nullopt,
                  bool async_local_writes = false);
-  ~CopyFileWriter();
 
   bool Pieced() const { return pieced != nullptr; }
-  void WriteFrame(const_data_ptr_t data, idx_t size);
+  void WriteFrame(std::string bytes);
   std::unique_ptr<CompressedPiece> Compress(
     std::span<const std::span<const data_t>> rows,
     std::unique_ptr<PieceCompressor>& compressor) const;
@@ -96,14 +96,14 @@ class CopyFileWriter {
   idx_t Close();
 
  private:
+  void AwaitWriter();
   void AwaitIdle();
   void Separate();
   void Enqueue(std::unique_ptr<AsyncWritePayload> payload);
-  void EnqueueBytes(const_data_ptr_t data, idx_t size);
+  void EnqueueCompressed(const_data_ptr_t data, idx_t size);
   void EnqueuePiece(std::unique_ptr<CompressedPiece> piece);
   void Drain(std::unique_lock<absl::Mutex>& guard);
-  void Write(std::unique_lock<absl::Mutex>& guard, const_data_ptr_t data,
-             idx_t size);
+  void Write(std::unique_lock<absl::Mutex>& guard);
 
   absl::Mutex lock;
   const std::unique_ptr<PiecedFile> pieced;

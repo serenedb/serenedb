@@ -23,8 +23,8 @@ template<typename OP>
 class DateLookupCache {
  public:
   using CACHE_TYPE = uint16_t;
-  constexpr static int32_t CACHE_MIN_DATE = 0;      // 1970-01-01
-  constexpr static int32_t CACHE_MAX_DATE = 29584;  // 2050-12-31
+  static constexpr int32_t CACHE_MIN_DATE = 0;      // 1970-01-01
+  static constexpr int32_t CACHE_MAX_DATE = 29584;  // 2050-12-31
 
  public:
   DateLookupCache() { BuildCache(); }

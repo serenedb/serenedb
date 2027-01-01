@@ -54,11 +54,9 @@ static optional_ptr<LogicalGet> FindSource(
 
 static std::optional<TableColumnOrigin> FindBindingOrigin(
   LogicalOperator& op, const ColumnBinding& binding) {
-  auto bindings = op.GetColumnBindings();
-  auto entry = absl::c_find(bindings, binding);
-  if (entry != bindings.end()) {
-    auto result = GetTableColumnOrigin(
-      op, NumericCast<idx_t>(entry - bindings.begin()), true);
+  const auto index = ColumnBinding::IndexOf(op.GetColumnBindings(), binding);
+  if (index.IsValid()) {
+    auto result = GetTableColumnOrigin(op, index.GetIndex(), true);
     if (result) {
       return result;
     }
@@ -149,7 +147,7 @@ static bool CollectInnerGraph(LogicalOperator& op,
   if (!table || !get.children.empty() || FindSource(graph, table)) {
     return false;
   }
-  graph.sources.push_back(get);
+  graph.sources.emplace_back(get);
   return true;
 }
 
@@ -243,8 +241,7 @@ static std::optional<DomainSemiInfo> FindDomainSemi(LogicalOperator& op) {
   if (grouped) {
     if (!grouped->expressions.empty() ||
         grouped->groups.size() != join.conditions.size() ||
-        grouped->children.size() != 1 || grouped->grouping_sets.size() > 1 ||
-        !grouped->grouping_functions.empty()) {
+        grouped->children.size() != 1 || !grouped->HasOneGrouping()) {
       return std::nullopt;
     }
     domain_input = grouped->children[0].get();
@@ -318,7 +315,7 @@ static bool IsDomainCorrelationFilter(
   }
   std::vector<std::reference_wrapper<const Expression>> children;
   ExpressionIterator::EnumerateChildren(
-    expression, [&](const Expression& child) { children.push_back(child); });
+    expression, [&](const Expression& child) { children.emplace_back(child); });
   if (children.size() == 2 &&
       Expression::Equals(children[0].get(), children[1].get())) {
     return true;

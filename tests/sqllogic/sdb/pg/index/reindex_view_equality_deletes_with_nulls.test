@@ -1,0 +1,102 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, NULL, 'x;3=y', 'z'), (2, NULL, 'x', 'y;3=z'), (3, NULL, 'x', 'z'), (4, 'k', 'x', 'y;3=z'), (5, NULL, 'x', NULL)) t(id, a, b, c)) TO '${__TEST_DIR__}/rows.parquet' (FORMAT parquet, FIELD_IDS {id: 1, a: 2, b: 3, c: 4});
+
+statement ok
+COPY (SELECT * FROM (VALUES (NULL::VARCHAR, 'x;3=y', 'z'), (NULL, 'x', 'y;3=z'), (NULL, 'x', NULL), (NULL, 'x', 'y;3=z')) t(a, b, c)) TO '${__TEST_DIR__}/deletes.parquet' (FORMAT parquet, FIELD_IDS {a: 2, b: 3, c: 4});
+
+foreach name,kind,content,sequence rows,data,0,1 deletes,deletes,2,2
+
+statement ok
+COPY (
+  SELECT 1::INTEGER AS status, ${sequence}::BIGINT AS snapshot_id, ${sequence}::BIGINT AS sequence_number,
+         ${sequence}::BIGINT AS file_sequence_number,
+         {content: ${content}::INTEGER, file_path: filename, file_format: 'PARQUET',
+          record_count: 4::BIGINT, file_size_in_bytes: size::BIGINT,
+          equality_ids: CASE WHEN ${content} = 2 THEN [2, 3, 4]::INTEGER[] END} AS data_file
+  FROM read_blob('${__TEST_DIR__}/${name}.parquet')
+) TO '${__TEST_DIR__}/${name}.avro' (
+  FORMAT avro,
+  METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '2', 'content': '${kind}'},
+  FIELD_IDS {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4,
+             data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101,
+                         record_count: 103, file_size_in_bytes: 104,
+                         equality_ids: {__duckdb_field_id: 135, list: 136}}}
+);
+
+endloop
+
+system ok
+mkdir "$__TEST_DIR__/metadata"
+
+foreach version 1 2
+
+statement ok
+COPY (
+  SELECT '${__TEST_DIR__}/' || name || '.avro' AS manifest_path, 1000::BIGINT AS manifest_length, 0::INTEGER AS partition_spec_id,
+         content::INTEGER AS content, sequence::BIGINT AS sequence_number, sequence::BIGINT AS min_sequence_number,
+         sequence::BIGINT AS added_snapshot_id
+  FROM (VALUES ('rows', 0, 1), ('deletes', 1, 2)) t(name, content, sequence)
+  WHERE sequence <= ${version}
+) TO '${__TEST_DIR__}/list_${version}.avro' (
+  FORMAT avro,
+  FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517, sequence_number: 515,
+             min_sequence_number: 516, added_snapshot_id: 503}
+);
+
+statement ok
+COPY (
+  SELECT to_json({
+    'format-version': 2, 'table-uuid': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'location': '${__TEST_DIR__}',
+    'last-sequence-number': ${version}, 'last-updated-ms': 1700000000000, 'last-column-id': 4, 'current-schema-id': 0,
+    'schemas': [{'type': 'struct', 'schema-id': 0, 'fields': [
+      {'id': 1, 'name': 'id', 'required': false, 'type': 'int'},
+      {'id': 2, 'name': 'a', 'required': false, 'type': 'string'},
+      {'id': 3, 'name': 'b', 'required': false, 'type': 'string'},
+      {'id': 4, 'name': 'c', 'required': false, 'type': 'string'}]}],
+    'default-spec-id': 0, 'partition-specs': [{'spec-id': 0, 'fields': []}],
+    'last-partition-id': 999, 'default-sort-order-id': 0, 'sort-orders': [{'order-id': 0, 'fields': []}],
+    'current-snapshot-id': ${version},
+    'snapshots': [{'snapshot-id': id, 'parent-snapshot-id': id - 1, 'sequence-number': id, 'timestamp-ms': 1700000000000 + id,
+                   'schema-id': 0, 'manifest-list': '${__TEST_DIR__}/list_' || id || '.avro', 'summary': {'operation': 'overwrite'}}
+                  for id in range(1, ${version} + 1)]
+  })::TEXT::BLOB
+) TO '${__TEST_DIR__}/metadata/v${version}.metadata.json' (FORMAT blob);
+
+endloop
+
+statement ok
+COPY (SELECT '1'::BLOB) TO '${__TEST_DIR__}/metadata/version-hint.text' (FORMAT blob);
+
+statement ok
+CREATE VIEW deleted_with_nulls AS SELECT * FROM iceberg_scan('${__TEST_DIR__}');
+
+statement ok
+CREATE INDEX deleted_with_nulls_i ON deleted_with_nulls USING inverted(id, a, b, c);
+
+query
+SELECT list(id ORDER BY id) AS ids FROM deleted_with_nulls_i;
+----
+ids
+{1,2,3,4,5}
+
+statement ok
+COPY (SELECT '2'::BLOB) TO '${__TEST_DIR__}/metadata/version-hint.text' (FORMAT blob);
+
+statement ok
+REINDEX INDEX deleted_with_nulls_i;
+
+query
+SELECT (SELECT list(id ORDER BY id) FROM deleted_with_nulls) AS of_view,
+       (SELECT list(id ORDER BY id) FROM deleted_with_nulls_i) AS of_index;
+----
+of_view	of_index
+{3,4}	{3,4}
+
+query
+SELECT action, files_changed, files_rescanned FROM sdb_reindex_runs()
+WHERE database_name = current_database() AND index_name = 'deleted_with_nulls_i';
+----
+action	files_changed	files_rescanned
+delta	1	0

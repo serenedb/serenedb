@@ -30,10 +30,7 @@ class BoundUnnestExpression;
 
 struct ResolvedSQLColumnReference {
   std::vector<Identifier> names;
-  //! Type represented by the exported SQL expression.
   LogicalType type;
-  //! Optimizer-selected type accepted from the bound plan, when different.
-  std::optional<LogicalType> optimizer_type;
 };
 
 using BoundExpressionSQLBindingResolver =

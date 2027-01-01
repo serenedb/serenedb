@@ -16,6 +16,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "server/formats/multi_file/data.hpp"
 
@@ -103,7 +105,7 @@ struct AvroType {
             duckdb_type = LogicalType::MAP(key_type, value_type);
             MultiFileColumnDefinition key_value("key_value", element.type);
             key_value.children = std::move(element.children);
-            children.push_back(key_value);
+            children.push_back(std::move(key_value));
           } else {
             duckdb_type = LogicalType::LIST(element.type);
             children.push_back(std::move(element));
@@ -121,7 +123,7 @@ struct AvroType {
           MultiFileColumnDefinition key_value("key_value", key_value_type);
           key_value.children.push_back(std::move(key));
           key_value.children.push_back(std::move(value));
-          children.push_back(key_value);
+          children.push_back(std::move(key_value));
         }
         break;
       }
@@ -144,7 +146,8 @@ struct AvroType {
         }
         if (children.empty()) {
           if (avro_type.children.empty()) {
-            throw InvalidInputException("Empty union type");
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                            ERR_MSG("Empty union type"));
           }
           auto res = MultiFileColumnDefinition(name, LogicalType::SQLNULL);
           if (avro_type.HasFieldId()) {

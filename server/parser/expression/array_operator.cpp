@@ -26,20 +26,6 @@
 
 namespace duckdb {
 
-ArrayOperatorExpression::ArrayOperatorExpression(
-  std::string op, ArrayQuantifier quantifier,
-  std::unique_ptr<ParsedExpression> left,
-  std::unique_ptr<ParsedExpression> array)
-  : ParsedExpression{ExpressionType::ARRAY_OPERATOR,
-                     ExpressionClass::ARRAY_OPERATOR},
-    _quantifier{quantifier},
-    _op{std::move(op)},
-    _left{std::move(left)},
-    _array{std::move(array)} {}
-
-ArrayOperatorExpression::ArrayOperatorExpression()
-  : ArrayOperatorExpression{{}, ArrayQuantifier::Any, nullptr, nullptr} {}
-
 std::string ArrayOperatorExpression::ToString(std::string_view left,
                                               std::string_view op,
                                               ArrayQuantifier quantifier,
@@ -47,10 +33,6 @@ std::string ArrayOperatorExpression::ToString(std::string_view left,
   return absl::StrCat("(", left, " ", op,
                       quantifier == ArrayQuantifier::Any ? " ANY (" : " ALL (",
                       array, "))");
-}
-
-std::string ArrayOperatorExpression::ToString() const {
-  return ToString(_left->ToString(), _op, _quantifier, _array->ToString());
 }
 
 }  // namespace duckdb

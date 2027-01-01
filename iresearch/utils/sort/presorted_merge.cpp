@@ -23,8 +23,10 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <ranges>
 #include <utility>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -85,9 +87,8 @@ PresortedMergeState::Source::Source(
 
 const KeyChunk* PresortedMergeState::Source::Held(const Cursor& cursor,
                                                   uint64_t row) {
-  const auto held = absl::c_find_if(
-    cursor.chunks, [&](const auto& chunk) { return chunk->Holds(row); });
-  return held == cursor.chunks.end() ? nullptr : held->get();
+  return irs::FindIf(cursor.chunks,
+                     [&](const auto& chunk) { return chunk->Holds(row); });
 }
 
 size_t PresortedMergeState::Source::HeldEnd(size_t input, size_t row) const {
@@ -335,9 +336,7 @@ void PresortedMerge::Locate(PresortedPartitionState& state,
 void PresortedMerge::EndPartition(PresortedPartitionState& state) {
   _bounds.clear();
   _bounds.emplace_back(_inputs.size(), 0);
-  for (auto& positions : state.located) {
-    _bounds.push_back(std::move(positions));
-  }
+  _bounds.append_range(std::views::as_rvalue(state.located));
   auto& last = _bounds.emplace_back();
   last.reserve(_inputs.size());
   for (const auto& input : _inputs) {

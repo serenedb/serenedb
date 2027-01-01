@@ -43,7 +43,6 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
@@ -213,7 +212,7 @@ bool RemoveOwner(const Ownership& owners, const std::string& path) noexcept
     return true;
   } catch (const std::exception& e) {
     SDB_WARN(GENERAL, "could not release tablespace location '", path,
-             "': ", duckdb::ErrorData{e}.RawMessage());
+             "': ", e.what());
     return false;
   }
 }
@@ -263,7 +262,7 @@ void ReleaseLocation(Oid tablespace) noexcept {
   } catch (const std::exception& e) {
     SDB_WARN(GENERAL,
              "could not log the release of the location of tablespace ",
-             tablespace, ": ", duckdb::ErrorData{e}.RawMessage());
+             tablespace, ": ", e.what());
   }
 }
 
@@ -281,10 +280,6 @@ std::string ServerDirectory::DefaultWal(std::string_view directory) {
 
 std::string ServerDirectory::DefaultTemp(std::string_view directory) {
   return duckdb::FileSystem::JoinPath(directory, kTempDir);
-}
-
-bool ServerDirectory::Remote() const {
-  return !InMemory() && duckdb::Path::IsRemote(directory);
 }
 
 std::string ServerDirectory::SnapshotPath() const {
@@ -346,8 +341,7 @@ bool RemoveTree(const std::string& path) noexcept {
     }
     SDB_WARN(GENERAL, "could not remove '", path, "': it is still there");
   } catch (const std::exception& e) {
-    SDB_WARN(GENERAL, "could not remove '", path,
-             "': ", duckdb::ErrorData{e}.RawMessage());
+    SDB_WARN(GENERAL, "could not remove '", path, "': ", e.what());
   }
   return false;
 }
@@ -408,7 +402,7 @@ void RemoveStorage(absl::AnyInvocable<bool()> remove) {
     return;
   }
   irs::AsyncRuntime::Get()
-    .Run([remove = std::move(remove)]() mutable { EndStorageWork(remove()); })
+    .Run([remove = std::move(remove)] mutable { EndStorageWork(remove()); })
     .Detach();
 }
 
@@ -591,9 +585,8 @@ bool AddDroppedStores(std::vector<std::string>& stores) {
         stores.push_back(std::move(store));
       }
     } catch (const std::exception& e) {
-      SDB_WARN(
-        STARTUP, "could not read the owner of the location '", path,
-        "' of a dropped tablespace: ", duckdb::ErrorData{e}.RawMessage());
+      SDB_WARN(STARTUP, "could not read the owner of the location '", path,
+               "' of a dropped tablespace: ", e.what());
     }
     return false;
   });

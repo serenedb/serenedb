@@ -1,0 +1,28 @@
+statement ok
+CREATE TABLE echo_stacks AS
+SELECT lane, copies, sum(worth) EXPORT_STATE AS gold,
+       sum(stun) EXPORT_STATE AS delay, string_agg(hero, '/') EXPORT_STATE AS callouts,
+       min({'rank': p, 'hero': hero}) EXPORT_STATE AS pick
+FROM (VALUES
+    ('mid', 3, 9223372036854775808::HUGEINT, INTERVAL '0.5 seconds', 'Pudge', 2),
+    ('mid', 2, -1, INTERVAL '-0.25 seconds', 'Chinchopa', 1),
+    ('top', 1, 322, INTERVAL '2 seconds', 'Rubick', 3),
+    ('top', 0, 1000000, INTERVAL '1 hour', 'Techies', 1),
+    ('bot', 2, NULL, NULL, NULL, NULL)
+) AS camps(lane, copies, worth, stun, hero, p)
+GROUP BY lane, copies;
+
+statement ok
+VACUUM (FLUSH_TABLE) echo_stacks;
+
+query
+SELECT lane, finalize(combine_aggr(gold, copies)) AS bounty,
+       finalize(combine_aggr(delay, copies)) AS lockout,
+       finalize(combine_aggr(callouts, copies ORDER BY copies)) AS echo,
+       finalize(combine_aggr(pick, copies)).hero AS first_pick
+FROM echo_stacks GROUP BY lane ORDER BY lane;
+----
+lane	bounty	lockout	echo	first_pick
+bot	NULL	NULL	NULL	NULL
+mid	27670116110564327422	00:00:01	Chinchopa/Chinchopa/Pudge/Pudge/Pudge	Chinchopa
+top	322	00:00:02	Rubick	Rubick

@@ -107,7 +107,7 @@ class FunctionExpression : public ParsedExpression {
   static std::unique_ptr<FunctionExpression> OfKeyword(std::string_view word);
   static std::unique_ptr<FunctionExpression> OfOperator(
     std::string_view symbol,
-    std::vector<std::unique_ptr<ParsedExpression>> operands);
+    std::span<std::unique_ptr<ParsedExpression>> operands);
   static std::unique_ptr<FunctionExpression> SimilarPattern(
     std::vector<std::unique_ptr<ParsedExpression>> pattern);
 

@@ -9,6 +9,13 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <array>
+#include <bit>
+#include <string_view>
+#include <vector>
+
+#include "iresearch/utils/bits/csv_simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -177,8 +184,36 @@ void StringToArrayFunction(DataChunk& args, ExpressionState& state,
   StringSplitExecutor<false, true>(args, state, result, SplitAtDelimiter{});
 }
 
+template<bool Reverse>
+IRS_FORCE_INLINE string_t SplitPartByte(std::string_view rest, char byte,
+                                        idx_t skip) {
+  while (skip > CSV_BLOCK_BYTES) {
+    if (skip > rest.size()) {
+      return string_t{"", 0};
+    }
+    const auto* block =
+      Reverse ? rest.data() + rest.size() - CSV_BLOCK_BYTES : rest.data();
+    skip -= std::popcount(CsvVector(block).Equal(byte));
+    rest = Reverse ? rest.substr(0, rest.size() - CSV_BLOCK_BYTES)
+                   : rest.substr(CSV_BLOCK_BYTES);
+  }
+  for (;;) {
+    const auto pos = Reverse ? FindLast(rest, byte) : rest.find(byte);
+    if (pos == std::string_view::npos) {
+      return skip == 0 ? string_t{rest} : string_t{"", 0};
+    }
+    if (skip == 0) {
+      return string_t{Reverse ? rest.substr(pos + 1) : rest.substr(0, pos)};
+    }
+    rest = Reverse ? rest.substr(0, pos) : rest.substr(pos + 1);
+    --skip;
+  }
+}
+
+using SplitOffsets = std::vector<uint32_t>;
+
 string_t SplitPart(const string_t& input, const string_t& delimiter,
-                   int64_t position, std::vector<idx_t>& delimiters) {
+                   int64_t position, SplitOffsets& delimiters) {
   const auto input_data = input.GetData();
   const auto input_size = input.GetSize();
   const auto empty = string_t(input_data, 0);
@@ -189,23 +224,32 @@ string_t SplitPart(const string_t& input, const string_t& delimiter,
   if (delimiter_size == 0) {
     return position == 1 || position == -1 ? input : empty;
   }
-  const re2::LiteralFinder finder(
-    absl::string_view(delimiter.GetData(), delimiter_size));
-  const auto find = [&](idx_t start) {
-    return FindStrInStr(
-      const_uchar_ptr_cast(input_data) + start, input_size - start,
-      const_uchar_ptr_cast(delimiter.GetData()), delimiter_size, finder);
+  if (delimiter_size == 1) {
+    const auto byte = *delimiter.GetData();
+    return position > 0
+             ? SplitPartByte<false>(input.AsView(), byte, position - 1)
+             : SplitPartByte<true>(input.AsView(), byte, -(position + 1));
+  }
+  const auto needle = delimiter.AsView();
+  const auto finder = UseFinder(input_size, delimiter_size)
+                        ? re2::LiteralFinder{needle}
+                        : re2::LiteralFinder{};
+  const auto find = [&](idx_t start) IRS_FORCE_INLINE {
+    return FindStrInStr(const_uchar_ptr_cast(input_data) + start,
+                        input_size - start, const_uchar_ptr_cast(needle.data()),
+                        delimiter_size, finder);
   };
   const auto part = [&](idx_t start, idx_t end) {
     return string_t(input_data + start,
                     UnsafeNumericCast<uint32_t>(end - start));
   };
-  if (position > 0) {
+  if (position >= -1) {
     idx_t start = 0;
     for (int64_t current = 1;; current++) {
       const auto pos = find(start);
       if (pos > input_size - start) {
-        return current == position ? part(start, input_size) : empty;
+        return current == position || position == -1 ? part(start, input_size)
+                                                     : empty;
       }
       if (current == position) {
         return part(start, start + pos);
@@ -213,28 +257,46 @@ string_t SplitPart(const string_t& input, const string_t& delimiter,
       start += pos + delimiter_size;
     }
   }
-  delimiters.clear();
-  for (idx_t start = 0;;) {
-    const auto pos = find(start);
-    if (pos > input_size - start) {
-      break;
-    }
-    delimiters.push_back(start + pos);
-    start += pos + delimiter_size;
-  }
   const auto from_end = static_cast<idx_t>(-(position + 1)) + 1;
-  if (from_end > delimiters.size() + 1) {
+  const auto collect = [&](auto save, auto get) IRS_FORCE_INLINE {
+    idx_t count = 0;
+    for (idx_t start = 0;;) {
+      const auto pos = find(start);
+      if (pos > input_size - start) {
+        break;
+      }
+      save(count++, UnsafeNumericCast<uint32_t>(start + pos));
+      start += pos + delimiter_size;
+    }
+    if (from_end > count + 1) {
+      return empty;
+    }
+    const auto index = count + 1 - from_end;
+    const auto start = index == 0 ? 0 : get(index - 1) + delimiter_size;
+    return part(start, get(index));
+  };
+  std::array<uint32_t, 16> recent;
+  if (from_end <= recent.size()) {
+    const auto at = [&](idx_t i) -> auto& { return recent[i % recent.size()]; };
+    return collect([&](idx_t i, uint32_t offset) { at(i) = offset; }, at);
+  }
+  if (from_end - 1 > input_size / delimiter_size) {
     return empty;
   }
-  const auto index = delimiters.size() + 1 - from_end;
-  const auto start = index == 0 ? 0 : delimiters[index - 1] + delimiter_size;
-  const auto end = index == delimiters.size() ? input_size : delimiters[index];
-  return part(start, end);
+  return collect(
+    [&](idx_t i, uint32_t offset) {
+      if (i == delimiters.size()) {
+        delimiters.push_back(offset);
+      } else {
+        delimiters[i] = offset;
+      }
+    },
+    [&](idx_t i) { return delimiters[i]; });
 }
 
 void SplitPartFunction(DataChunk& args, ExpressionState& state,
                        Vector& result) {
-  std::vector<idx_t> delimiters;
+  SplitOffsets delimiters;
   TernaryExecutor::Execute<string_t, string_t, int64_t, string_t>(
     args.data[0], args.data[1], args.data[2], result,
     [&](const string_t& input, const string_t& delimiter, int64_t position) {

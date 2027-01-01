@@ -644,6 +644,7 @@ AggregateStateLayout SortedAggregateGetStateType(AggregateLayoutInput& input) {
   layout.type = LogicalType::LIST(bind_data.buffered_struct_type);
   layout.total_state_size = AlignValue<idx_t>(sizeof(SortedAggregateState));
   layout.field = BuildStateField<StateListType<StateReturnType>>();
+  layout.field.empty_list_is_null = false;
   AggregateStateField::PopulateListFunctions(layout.type, layout.field);
   return layout;
 }

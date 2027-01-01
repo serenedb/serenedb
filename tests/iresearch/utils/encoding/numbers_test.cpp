@@ -431,11 +431,12 @@ void Check(const std::vector<U>& values, const std::vector<uint8_t>& any,
   };
   ASSERT_NO_FATAL_FAILURE(check_within(*numbers, 0));
   if (!floats) {
-    constexpr U kBias = static_cast<U>(U{1} << (8 * sizeof(U) - 1));
-    PartCursor again{part.Bytes()};
-    again.Advance(3);
-    const auto biased = OpenNumbers<U>(again, rows, kBias);
-    ASSERT_NO_FATAL_FAILURE(check_within(*biased, kBias));
+    for (const U bias : {U{1}, static_cast<U>(U{1} << (8 * sizeof(U) - 1))}) {
+      PartCursor again{part.Bytes()};
+      again.Advance(3);
+      const auto biased = OpenNumbers<U>(again, rows, bias);
+      ASSERT_NO_FATAL_FAILURE(check_within(*biased, bias));
+    }
   }
   const U pivot = values[gen() % rows];
   for (size_t block = 0; block != blocks; ++block) {

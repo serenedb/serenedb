@@ -1881,11 +1881,13 @@ class TextScan final : public SegmentScanState {
   }
 
   bool KeepsRange(uint64_t block, uint64_t* mask) {
-    return _kept.IsRange() &&
-           _part.Codes()->Within(block,
-                                 {static_cast<uint32_t>(_kept.First()),
-                                  static_cast<uint32_t>(_kept.Last())},
-                                 mask);
+    return _kept.IsRange() && _kept.Last() >= kFirstEntry &&
+           _part.Codes()->Within(
+             block,
+             {static_cast<uint32_t>(std::max<size_t>(_kept.First(),
+                                                     kFirstEntry)),
+              static_cast<uint32_t>(_kept.Last())},
+             mask);
   }
 
   uint64_t* Verdicts(uint64_t first, idx_t count, const Piece& piece,

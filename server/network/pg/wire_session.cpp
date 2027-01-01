@@ -2952,16 +2952,8 @@ yaclib::Task<bool> PgWireSession::RunCommandLoop() {
       co_return false;
     }
 
-    // Crash injection for recovery testing: abort on the first client message
-    // after `SET sdb_faults = 'crash_on_packet'`, simulating a mid-stream crash
-    // so tests can exercise restart recovery.
     SDB_IF_FAILURE("crash_on_packet") { SDB_IMMEDIATE_ABORT(); }
 
-    // The other half of the same seam: an orderly stop on the first client
-    // message after `SET sdb_faults = 'shutdown_on_packet'`. A crash never
-    // runs the teardown sequence, so what it leaves behind says nothing about
-    // whether a clean exit checkpoints -- and that is a recovery property of
-    // its own.
     SDB_IF_FAILURE("shutdown_on_packet") {
       lifecycle::BeginShutdown();
       co_return false;

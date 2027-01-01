@@ -155,6 +155,12 @@ statement ok retry 40 backoff 250ms
 SET GLOBAL sdb_faults = '-pause_job_before_run:parked';
 
 
+statement error
+SET sdb_faults = 'pause_job_before_run:release';
+----
+db error: ERROR: failure point 'pause_job_before_run:release' already set
+
+
 statement ok
 RESET GLOBAL sdb_faults;
 
@@ -288,6 +294,11 @@ SET GLOBAL sdb_faults = 'array_shuffle_limit_4';
 connection default
 statement ok
 ROLLBACK;
+
+
+connection c_job
+statement ok
+RESET sdb_faults;
 
 
 connection c_job

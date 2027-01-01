@@ -1,0 +1,73 @@
+statement ok
+CREATE TABLE park_a AS SELECT 1 AS id;
+
+
+statement ok
+CREATE TABLE park_b AS SELECT 2 AS id;
+
+
+connection first
+statement ok
+SET sdb_faults = 'pause_create_index_mid_build';
+
+
+connection second
+statement ok
+SET sdb_faults = 'pause_create_index_mid_build';
+
+
+connection first
+statement async error
+CREATE INDEX park_a_idx ON park_a USING inverted(id);
+----
+db error: ERROR: canceling statement due to user request
+
+
+connection second
+statement async ok
+CREATE INDEX park_b_idx ON park_b USING inverted(id);
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT count(*) AS waiting FROM pg_stat_progress_create_index
+WHERE datname = current_database() AND relid IN ('park_a'::regclass, 'park_b'::regclass) AND tuples_done > 0;
+----
+waiting
+2
+
+
+connection default
+statement error retry 40 backoff 250ms
+SET sdb_faults = '-pause_create_index_mid_build:parked';
+----
+db error: ERROR: failure point '-pause_create_index_mid_build:parked' not set
+
+
+connection default
+query
+SELECT pg_cancel_backend(pid) AS canceled FROM pg_stat_progress_create_index
+WHERE datname = current_database() AND relid = 'park_a'::regclass;
+----
+canceled
+t
+
+
+connection first
+statement ok
+RESET sdb_faults;
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = 'pause_create_index_mid_build:release';
+
+
+wait
+
+
+query
+SELECT id FROM park_b_idx;
+----
+id
+2

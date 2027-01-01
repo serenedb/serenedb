@@ -36,6 +36,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <yaclib/algo/wait_group.hpp>
 #include <yaclib/coro/future.hpp>
@@ -809,11 +810,18 @@ class StreamTransport : public TransportBase {
     if (SendBroken()) {
       return false;
     }
+#ifdef SDB_FAULT_INJECTION
     SDB_IF_FAILURE("send_write_error") {
-      duckdb::FaultPoints::Disarm("send_write_error");
-      Stop();
-      return false;
+      constexpr std::string_view kFault = "send_write_error";
+      const auto session = duckdb::TaskScheduler::CurrentAccount();
+      if ((session &&
+           duckdb::FaultPoints::Disarm(kFault, {.session = session.get()})) ||
+          duckdb::FaultPoints::Disarm(kFault)) {
+        Stop();
+        return false;
+      }
     }
+#endif
     switch (TryWriteLocked([this] {
       return [this, pin = Pin()](const asio_ns::error_code& ec, size_t) {
         OnViewWritten(ec);

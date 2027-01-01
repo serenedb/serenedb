@@ -282,8 +282,15 @@ def engines(args):
     return ENGINES[:1] if args.override else ENGINES
 
 
-def sqllogic_units(ctx, args, skips):
+def sdb_tests(ctx, fast):
     base = sqllogic_dir(ctx)
+    for path in find_tests(base / "sdb", fast):
+        rel = str(path.relative_to(base))
+        if not rel.startswith("sdb/faults/") or ctx.build.fault_injection:
+            yield path, rel
+
+
+def sqllogic_units(ctx, args, skips):
     generated_tests(ctx, "write")
     if args.corpus:
         check_out_corpus(ctx)
@@ -291,8 +298,7 @@ def sqllogic_units(ctx, args, skips):
     pool = ("servers",) if args.server else ()
     shared = () if args.server else ("servers",)
     starts_servers = not args.server or ctx.build.dir
-    for path in find_tests(base / "sdb", args.fast):
-        rel = str(path.relative_to(base))
+    for path, rel in sdb_tests(ctx, args.fast):
         if CORPUS in rel and not args.corpus:
             continue
         try:

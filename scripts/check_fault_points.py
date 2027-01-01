@@ -1,25 +1,5 @@
 #!/usr/bin/env python3
-"""Verify fault-injection points are consistent between sqllogic tests and C++.
-
-This merges and replaces check_no_fault_injection_outside_recovery.py. It runs
-three checks over the whole tree (it cross-references the entire repo, so it must
-not rely on the per-file argv list pre-commit passes; see pass_filenames: false
-in .pre-commit-config.yaml):
-
-  1. Faults only in recovery: any `SET sdb_faults = '...'` in a .test/.test_slow
-     outside tests/sqllogic/recovery/ is an error.
-
-  2. Test -> Source: every fault NAME activated in a recovery .test must be
-     defined in C++ source (SDB_IF_FAILURE / SDB_WAIT_ON_FAILURE /
-     SDB_PARK_ONCE_ON_FAILURE / FaultPoints::WaitWhileArmed /
-     FaultPoints::ParkOnce string literal in server/, iresearch/ or the
-     directories of third_party/ kept as DuckDB keeps them).
-     A park-once point NAME also defines NAME:parked and NAME:release, the
-     names a test polls and arms to observe and release the parked thread.
-
-  3. Source -> Test: every fault NAME defined in C++ source must be exercised by
-     at least one test (a recovery .test or a C++/Python test under tests/).
-"""
+"""Check the scope, definitions and test coverage of fault points."""
 
 import os
 import re
@@ -28,6 +8,7 @@ import sys
 from sources import ROOT, files_with
 
 RECOVERY_DIR = "tests/sqllogic/recovery"
+SESSION_DIR = "tests/sqllogic/sdb/faults"
 SOURCE_DIRS = ("server", "iresearch", "third_party/dbgen", "third_party/dsdgen", "third_party/linenoise")
 TEST_DIR = "tests"
 
@@ -40,22 +21,16 @@ TESTNET_EXTS = (".cpp", ".cc", ".hpp", ".hh", ".test", ".test_slow", ".py")
 
 # The leading '-' deactivates and is not part of the name. RESET clears all.
 SET_FAULT = re.compile(
-    r"SET\s+(?:(?:GLOBAL|LOCAL|SESSION)\s+)?sdb_faults\s*=\s*'(-?)([^']*)'",
+    r"\bSET\s+(?:(GLOBAL|LOCAL|SESSION)\s+)?sdb_faults\s*(?:=|TO)\s*'-?([^']*)'",
     re.IGNORECASE,
 )
-# Just the `SET ... sdb_faults` head, for the recovery-only location check.
-SET_FAULT_HEAD = re.compile(r"SET\s+(?:(?:GLOBAL|LOCAL|SESSION)\s+)?sdb_faults\b", re.IGNORECASE)
+SET_FAULT_HEAD = re.compile(r"\b(?:RE)?SET\s+(?:(GLOBAL|LOCAL|SESSION)\s+)?sdb_faults\b", re.IGNORECASE)
 
 # Source-side definitions: SDB_IF_FAILURE("NAME") / SDB_WAIT_ON_FAILURE("NAME")
 # / FaultPoints::WaitWhileArmed("NAME").
 SOURCE_DEF = re.compile(
-    r'(?:SDB_IF_FAILURE|SDB_WAIT_ON_FAILURE|SDB_PARK_ONCE_ON_FAILURE|SDB_FAILURE_ARMED|SDB_FAILURE_VALUE|'
+    r'(SDB_IF_FAILURE|SDB_WAIT_ON_FAILURE|SDB_PARK_ONCE_ON_FAILURE|SDB_FAILURE_ARMED|SDB_FAILURE_VALUE|'
     r'FaultPoints::WaitWhileArmed|FaultPoints::ParkOnce)'
-    r'\s*\(\s*"([^"]+)"'
-)
-# Park-once definitions, whose companion names are defined along with them.
-PARK_DEF = re.compile(
-    r'(?:SDB_PARK_ONCE_ON_FAILURE|FaultPoints::ParkOnce)'
     r'\s*\(\s*"([^"]+)"'
 )
 PARK_SUFFIXES = (":parked", ":release")
@@ -119,48 +94,52 @@ def may_name_faults(text):
 def scan_sources(dirs):
     faults = {}  # name -> "path:line"
     parks = set()
+    waits = set()
     for path in files_with(FAULT_WORDS, dirs, SOURCE_EXTS):
         text = read(path)
         for m in SOURCE_DEF.finditer(text):
-            faults.setdefault(m.group(1), f"{path}:{lineno(text, m.start())}")
-        for m in PARK_DEF.finditer(text):
-            parks.add(m.group(1))
-    return faults, parks
+            kind, name = m.groups()
+            faults.setdefault(name, f"{path}:{lineno(text, m.start())}")
+            if kind in ("SDB_PARK_ONCE_ON_FAILURE", "FaultPoints::ParkOnce"):
+                parks.add(name)
+            elif kind in ("SDB_WAIT_ON_FAILURE", "FaultPoints::WaitWhileArmed"):
+                waits.add(name)
+    return faults, parks, waits
 
 
 def main():
     errors = []
 
     # ----- collect source-side definitions -----
-    source_faults, park_faults = scan_sources(SOURCE_DIRS)
+    source_faults, park_faults, wait_faults = scan_sources(SOURCE_DIRS)
 
     # ----- single pass over tests/ (checks #1 and the #3 test net) -----
-    test_faults = {}  # name -> "path:line" (recovery activations only)
+    test_faults = {}
     exercised = set()  # any test reference, for check #3
     for path in files_with((*FAULT_WORDS, "sdb_faults", "SDB_FAULTS"), (TEST_DIR,), TESTNET_EXTS):
         text = read(path)
-        has_set = "sdb_faults" in text
+        has_set = "sdb_faults" in text or "SDB_FAULTS" in text
         has_lit = may_name_faults(text)
         has_points = "FaultPoints::" in text
         has_env = "SDB_FAULTS" in text
         is_recovery = path.startswith(RECOVERY_DIR + "/")
         is_sqllogic = path.endswith(TEST_EXTS)
         if has_set:
-            # check #1: SET sdb_faults only belongs under recovery/ (.test files).
             if is_sqllogic and not is_recovery:
                 for m in SET_FAULT_HEAD.finditer(text):
-                    errors.append(
-                        f"{path}:{lineno(text, m.start())}: "
-                        "'SET sdb_faults' must live under tests/sqllogic/recovery/ "
-                        "(move this test to the recovery folder)"
-                    )
+                    if not path.startswith(SESSION_DIR + "/") or (m.group(1) or "").upper() == "GLOBAL":
+                        errors.append(f"{path}:{lineno(text, m.start())}: use {SESSION_DIR}/ for session "
+                                      f"faults and {RECOVERY_DIR}/ for global faults")
             for m in SET_FAULT.finditer(text):
                 name = m.group(2).split("=", 1)[0]
                 if not name:  # RESET-like empty activation
                     continue
                 exercised.add(name)
-                if is_recovery and is_sqllogic:
-                    test_faults.setdefault(name, f"{path}:{lineno(text, m.start())}")
+                if is_sqllogic:
+                    if not is_recovery and (name.startswith("crash_") or "shutdown_on_packet" in name):
+                        errors.append(f"{path}:{lineno(text, m.start())}: {name} requires a private server")
+                    is_global = (m.group(1) or "").upper() == "GLOBAL"
+                    test_faults.setdefault((name, is_global), f"{path}:{lineno(text, m.start())}")
         if has_lit:
             for m in TESTNET_LITERAL.finditer(text):
                 exercised.add(m.group(1))
@@ -173,13 +152,15 @@ def main():
                     exercised.add(m.group(2))
 
     # ----- check #2: test -> source -----
-    for name, loc in sorted(test_faults.items()):
+    for (name, is_global), loc in sorted(test_faults.items()):
         if FRAMEWORK_TEST.replace("\\", "/") in loc:
             continue  # framework test: synthetic names by design
         if name in source_faults:
             continue
-        if any(name.endswith(s) and name[: -len(s)] in park_faults for s in PARK_SUFFIXES):
-            continue
+        if name.endswith(PARK_SUFFIXES):
+            point = name.rsplit(":", 1)[0]
+            if point in park_faults or (not is_global and point in wait_faults):
+                continue
         if name in KNOWN_MISSING_SOURCE_FAULTS:
             continue  # documented pending gap, issue #847
         errors.append(

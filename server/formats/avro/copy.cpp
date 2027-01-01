@@ -50,10 +50,6 @@
 #include "server/formats/field_ids.hpp"
 
 namespace duckdb {
-
-constexpr std::initializer_list<BlockCodec> AVRO_BLOCK_CODECS = {
-  BlockCodec::DEFLATE, BlockCodec::SNAPPY, BlockCodec::ZSTD};
-
 namespace {
 
 constexpr idx_t AVRO_BLOCK_SIZE = 256 * 1024;
@@ -536,9 +532,7 @@ struct WriteAvroBindData final : public CopyRowsBindData {
   void WriteHeader(ClientContext&, message::Buffer& out) const final {
     std::string header;
     AvroWriteHeader(metadata, sync, header);
-    message::Writer writer(out);
-    writer.Write(header);
-    writer.Commit(false);
+    message::Append(out, header);
   }
 
  public:
@@ -1221,8 +1215,8 @@ std::unique_ptr<FunctionData> WriteAvroBind(
   generator.ParseRootName(options);
   generator.ParseSanitizeFieldNames(options);
   auto root = generator.Generate();
-  const auto compression =
-    ParseCompressionOptions(options, AVRO_BLOCK_CODECS, std::nullopt, "Avro");
+  const auto compression = ParseCompressionOptions(
+    options, ReadAvro::BLOCK_CODECS, std::nullopt, "Avro");
   VerifyFieldNames(root);
   auto json_schema = CreateJSONSchema(root);
   const auto codec = compression.block;
@@ -1240,19 +1234,6 @@ std::unique_ptr<FunctionData> WriteAvroBind(
   }
   return std::make_unique<WriteAvroBindData>(std::move(root.children),
                                              std::move(metadata), codec, level);
-}
-
-std::unique_ptr<FunctionData> ReadAvroCopyBind(
-  ClientContext& context, CopyFromFunctionBindInput& input,
-  std::vector<Identifier>& expected_names,
-  std::vector<LogicalType>& expected_types) {
-  auto info = input.info.Copy();
-  TakeBlockCompressionOptions(info->options, AVRO_BLOCK_CODECS, "Avro");
-  CopyFromFunctionBindInput read_input{*info, input.tf, input.relation,
-                                       input.binder};
-  return TableFunctionMultiFileWrapper::MultiFileBindCopyWith(
-    context, read_input, expected_names, expected_types,
-    ReadAvro::GetSingleFileFunction(), ReadAvro::GetMultiFileSettings());
 }
 
 void AvroListCopyOptions(ClientContext& context, CopyOptionsInput& input) {
@@ -1287,7 +1268,8 @@ CopyFunction AvroCopyFunction::Create() {
   function.extension = "avro";
 
   function.copy_options = AvroListCopyOptions;
-  function.copy_from_bind = ReadAvroCopyBind;
+  function.copy_from_bind =
+    TableFunctionMultiFileWrapper::MultiFileBindCopyFormat<ReadAvro>;
   function.copy_from_function = *ReadAvro::GetFunctionSet().functions[0];
 
   function.copy_to_bind = WriteAvroBind;

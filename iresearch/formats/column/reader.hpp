@@ -293,9 +293,9 @@ class ColumnReader {
     return _segments[block].list.size != 0;
   }
   bool RepeatsRuns(size_t block, const ScanColumn& column) const noexcept {
-    return Functions(block, column).repeat_runs &&
-           (_segments[block].codec->kind != codecs::Kind::Texts ||
-            ListsValues(block));
+    const auto& function = Functions(block, column);
+    return function.repeat_runs &&
+           (ListsValues(block) || !function.repeats_entries);
   }
 
   std::optional<codecs::DistinctScan> DistinctValues(

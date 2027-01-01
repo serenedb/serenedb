@@ -37,7 +37,7 @@
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/encoder_pool.hpp"
 #include "iresearch/formats/column/codecs/narrow_rows.hpp"
-#include "iresearch/formats/column/codecs/marked_runs.hpp"
+#include "iresearch/formats/column/codecs/distinct_rows.hpp"
 #include "iresearch/formats/column/codecs/number_bounds.hpp"
 #include "iresearch/formats/column/codecs/number_config.hpp"
 #include "iresearch/formats/column/codecs/number_types.hpp"
@@ -472,38 +472,7 @@ struct NumberScan final : SegmentScanState {
 };
 
 template<typename U>
-class NumberList final : public SegmentScanState {
- public:
-  NumberList(const ColumnSegment& segment, U bias)
-    : _bytes{segment.PinPart()},
-      _null{segment.stats.CanHaveNull()},
-      _left{segment.list.size},
-      _values{Open(segment, bias)} {}
-
-  DistinctScan Take(const ColumnSegment& segment, idx_t most,
-                    duckdb::Vector& result) {
-    idx_t count = 0;
-    if (std::exchange(_null, false)) {
-      duckdb::FlatVector::SetNull(result, count++, true);
-    }
-    const auto some = std::min<idx_t>(most - count, _left);
-    _values.Copy(segment.list.size - _left, some,
-                 duckdb::FlatVector::GetDataMutableUnsafe<U>(result) + count);
-    _left -= some;
-    return {.values = count + some, .rows = _left == 0 ? segment.count : 0};
-  }
-
- private:
-  encoding::NumbersPtr<U> Open(const ColumnSegment& segment, U bias) const {
-    auto in = CursorAtList(segment, _bytes);
-    return encoding::OpenNumbers<U>(in, segment.list.size, bias);
-  }
-
-  PinnedPart _bytes;
-  bool _null;
-  size_t _left;
-  encoding::NumberCursor<U> _values;
-};
+using NumberList = ListedValues<U, encoding::NumberCursor<U>>;
 
 template<typename T>
 std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
@@ -581,7 +550,12 @@ void ScanNulls(const ColumnSegment&, ColumnScanState& state, idx_t count,
 
 template<typename T>
 std::unique_ptr<SegmentScanState> OpenList(const ColumnSegment& segment) {
-  return std::make_unique<NumberList<StoredOf<T>>>(segment, kBias<T>);
+  using U = StoredOf<T>;
+  return std::make_unique<NumberList<U>>(
+    segment, [](encoding::PartCursor in, size_t size) {
+      return encoding::NumberCursor<U>{
+        encoding::OpenNumbers<U>(in, size, kBias<T>)};
+    });
 }
 
 template<typename U>

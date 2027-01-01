@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <utility>
 
 #include "iresearch/formats/column/codecs/row_masks.hpp"
 #include "iresearch/formats/column/run_window.hpp"
@@ -34,6 +35,7 @@
 #include "iresearch/utils/encoding/part_bytes.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/size.hpp"
 
 namespace irs::codecs {
@@ -128,5 +130,35 @@ inline encoding::PartCursor CursorAtList(const ColumnSegment& segment,
   in.Advance(segment.list.begin);
   return in;
 }
+
+template<typename T, typename Values>
+class ListedValues final : public SegmentScanState {
+ public:
+  template<typename Open>
+  ListedValues(const ColumnSegment& segment, Open&& open)
+    : _bytes{segment.PinPart()},
+      _null{segment.stats.CanHaveNull()},
+      _left{segment.list.size},
+      _values{open(CursorAtList(segment, _bytes), segment.list.size)} {}
+
+  DistinctScan Take(const ColumnSegment& segment, duckdb::idx_t most,
+                    duckdb::Vector& result) {
+    duckdb::idx_t count = 0;
+    if (std::exchange(_null, false)) {
+      duckdb::FlatVector::SetNull(result, count++, true);
+    }
+    const auto some = std::min<duckdb::idx_t>(most - count, _left);
+    _values.Copy(segment.list.size - _left, some,
+                 duckdb::FlatVector::GetDataMutableUnsafe<T>(result) + count);
+    _left -= some;
+    return {.values = count + some, .rows = _left == 0 ? segment.count : 0};
+  }
+
+ private:
+  PinnedPart _bytes;
+  bool _null;
+  size_t _left;
+  Values _values;
+};
 
 }  // namespace irs::codecs

@@ -39,7 +39,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
-#include "iresearch/formats/column/codecs/marked_runs.hpp"
+#include "iresearch/formats/column/codecs/distinct_rows.hpp"
 #include "iresearch/formats/column/codecs/row_masks.hpp"
 #include "iresearch/formats/column/codecs/text_values.hpp"
 #include "iresearch/formats/column/filter/executor.hpp"
@@ -2137,6 +2137,7 @@ constexpr ReadFunctions kRead{
   .repeat_runs = RepeatRuns<O>,
   .count = Count<O>,
   .next_live = NextLive<O>,
+  .repeats_entries = true,
   .reads_front = kMeasured<O>,
   .filters_only_selected = true,
 };

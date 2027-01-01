@@ -18,6 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+#include <absl/numeric/int128.h>
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -32,17 +36,24 @@
 #include <vector>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
+#include "iresearch/formats/column/codecs/distinct_rows.hpp"
 #include "iresearch/formats/column/codecs/number_config.hpp"
 #include "iresearch/formats/column/codecs/row_masks.hpp"
+#include "iresearch/formats/column/filter/executor.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/statistics/numeric_sum.hpp"
 #include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/encoding/kept_entries.hpp"
 #include "iresearch/utils/encoding/numbers.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
+#include "iresearch/utils/encoding/sampling.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/unified_format.hpp"
@@ -133,57 +144,49 @@ struct WideFields<duckdb::interval_t> {
 };
 
 template<typename T>
-class WideScan final : public SegmentScanState {
+class WideValues {
  public:
-  explicit WideScan(const ColumnSegment& segment) : _bytes{segment.PinPart()} {
-    auto in = _bytes.Cursor();
-    const auto head = PartHead::Take(in);
-    _fields = WideFields<T>::Take(in);
+  WideValues(encoding::PartCursor& in, size_t size)
+    : _fields{WideFields<T>::Take(in)} {
     for (auto& numbers : _numbers) {
-      numbers.emplace(encoding::OpenNumbers<uint64_t>(in, segment.count));
+      numbers.emplace(encoding::OpenNumbers<uint64_t>(in, size));
     }
-    _nulls.Open(head.nulls, &**_numbers.front(), in, segment.count);
-    in.CheckEnd();
   }
 
-  void Read(uint64_t first, idx_t count, duckdb::Vector& result, idx_t offset) {
-    auto* const out =
-      duckdb::FlatVector::GetDataMutableUnsafe<T>(result) + offset;
+  encoding::Numbers<uint64_t>& First() noexcept { return **_numbers.front(); }
+
+  void Copy(uint64_t first, idx_t count, T* out) {
     ForEachPiece(first, count, [&](const Piece& piece) {
       const auto fields = Block(piece.block);
       for (idx_t i = 0; i < piece.rows; ++i) {
         out[piece.done + i] = _fields.Join(fields, piece.at + i);
       }
     });
-    _nulls.ReadValidity(first, count, result, offset);
   }
 
-  void ReadNulls(uint64_t first, idx_t count, duckdb::Vector& result) {
-    _nulls.ReadValidity(first, count, result, 0);
+  T At(size_t at) {
+    std::array<uint64_t, kFields> values;
+    std::array<const uint64_t*, kFields> fields;
+    for (size_t field = 0; field != kFields; ++field) {
+      values[field] = (*_numbers[field])->At(at);
+      fields[field] = &values[field];
+    }
+    return _fields.Join(fields, 0);
   }
 
-  template<typename RowOf, typename ToOf>
-  void Pick(idx_t count, duckdb::Vector& result, RowOf row_of, ToOf to_of) {
-    auto* const out = duckdb::FlatVector::GetDataMutableUnsafe<T>(result);
-    auto& validity = duckdb::FlatVector::ValidityMutable(result);
-    ForEachBlockOf(count, row_of, [&](uint64_t block, idx_t from, idx_t end) {
-      const auto fields = Block(block);
-      for (auto i = from; i != end; ++i) {
-        out[to_of(i)] = _fields.Join(fields, row_of(i) % kBlockRows);
-      }
-      if (const auto* const valid = _nulls.Valid(block)) {
-        PickNulls(valid, from, end, row_of, to_of, validity);
-      }
-    });
+  template<typename At, typename To>
+  void Pick(uint64_t block, idx_t count, At at, To to) {
+    const auto fields = Block(block);
+    for (idx_t i = 0; i != count; ++i) {
+      to(i, _fields.Join(fields, at(i)));
+    }
   }
 
   void Describe(std::string& out) const {
-    out += _nulls.Apart() ? "nulls+wide(" : "wide(";
-    for (size_t field = 0; field != _numbers.size(); ++field) {
+    for (size_t field = 0; field != kFields; ++field) {
       out += field == 0 ? "" : ", ";
       (*_numbers[field])->Describe(out);
     }
-    out += ")";
   }
 
  private:
@@ -197,10 +200,204 @@ class WideScan final : public SegmentScanState {
     return fields;
   }
 
-  PinnedPart _bytes;
   WideFields<T> _fields;
   std::array<std::optional<encoding::NumberCursor<uint64_t>>, kFields> _numbers;
+};
+
+template<typename T>
+class WideScan final : public SegmentScanState {
+ public:
+  explicit WideScan(const ColumnSegment& segment) : _bytes{segment.PinPart()} {
+    auto in = _bytes.Cursor();
+    const auto head = PartHead::Take(in);
+    if (head.dictionary) {
+      _entries = in.ReadVarint();
+      encoding::CheckPart(_entries != 0 && _entries <= segment.count);
+      _codes.emplace(encoding::OpenNumbers<uint32_t>(in, segment.count));
+      _nulls.Open(head.nulls, &**_codes, in, segment.count);
+      _values.emplace(in, _entries);
+    } else {
+      _values.emplace(in, segment.count);
+      _nulls.Open(head.nulls, &_values->First(), in, segment.count);
+    }
+    in.CheckEnd();
+  }
+
+  void Read(uint64_t first, idx_t count, duckdb::Vector& result, idx_t offset) {
+    auto* const out =
+      duckdb::FlatVector::GetDataMutableUnsafe<T>(result) + offset;
+    if (_codes) {
+      const auto* const table = Table();
+      ForEachPiece(first, count, [&](const Piece& piece) {
+        const auto* const codes = _codes->Block(piece.block) + piece.at;
+        for (idx_t i = 0; i < piece.rows; ++i) {
+          out[piece.done + i] = table[codes[i]];
+        }
+      });
+    } else {
+      _values->Copy(first, count, out);
+    }
+    _nulls.ReadValidity(first, count, result, offset);
+  }
+
+  void ReadNulls(uint64_t first, idx_t count, duckdb::Vector& result) {
+    _nulls.ReadValidity(first, count, result, 0);
+  }
+
+  template<typename RowOf, typename ToOf>
+  void Pick(idx_t count, duckdb::Vector& result, RowOf row_of, ToOf to_of) {
+    auto* const out = duckdb::FlatVector::GetDataMutableUnsafe<T>(result);
+    auto& validity = duckdb::FlatVector::ValidityMutable(result);
+    ForEachBlockOf(count, row_of, [&](uint64_t block, idx_t from, idx_t end) {
+      const auto at = [&](idx_t i) IRS_FORCE_INLINE {
+        return row_of(from + i) % kBlockRows;
+      };
+      if (_codes) {
+        _codes->Pick(block, end - from, at, [&](idx_t i, uint32_t code) {
+          out[to_of(from + i)] = Entry(code);
+        });
+      } else {
+        _values->Pick(block, end - from, at, [&](idx_t i, const T& value) {
+          out[to_of(from + i)] = value;
+        });
+      }
+      if (const auto* const valid = _nulls.Valid(block)) {
+        PickNulls(valid, from, end, row_of, to_of, validity);
+      }
+    });
+  }
+
+  void Filter(const ColumnSegment& segment, uint64_t first, idx_t count,
+              duckdb::Vector& result, duckdb::SelectionVector& sel,
+              idx_t& sel_count, duckdb::TableFilterState& state,
+              uint64_t candidates, bool filter_only) {
+    result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+    const auto pick = [&] {
+      const auto* const rows = sel.data();
+      Pick(
+        sel_count, result,
+        [first, rows](idx_t i) IRS_FORCE_INLINE { return first + rows[i]; },
+        [rows](idx_t i) IRS_FORCE_INLINE { return idx_t{rows[i]}; });
+    };
+    if (!Judge(segment, *state.executor, candidates)) {
+      if (sel_count * 2 < count) {
+        pick();
+      } else {
+        Read(first, count, result, 0);
+      }
+      FilterRows(sel, result, state, count, sel_count);
+      return;
+    }
+    KeepRows(first, count, sel, sel_count);
+    if (filter_only || sel_count == 0) {
+      return;
+    }
+    if (sel_count == count) {
+      Read(first, count, result, 0);
+    } else {
+      pick();
+    }
+  }
+
+  uint64_t MarkChanges(uint64_t first, uint32_t rows, uint64_t* changes) {
+    return _runs.Mark(**_codes, first, rows, changes);
+  }
+
+  uint64_t RepeatRuns(const uint64_t* changes, idx_t count,
+                      duckdb::Vector& result, idx_t offset) {
+    std::array<uint32_t, STANDARD_VECTOR_SIZE> codes;
+    const auto run_end =
+      _runs.Repeat(changes, static_cast<uint32_t>(count), codes.data());
+    const auto* const table = Table();
+    auto* const out =
+      duckdb::FlatVector::GetDataMutableUnsafe<T>(result) + offset;
+    for (idx_t i = 0; i != count; ++i) {
+      out[i] = table[codes[i]];
+    }
+    return run_end;
+  }
+
+  void Describe(std::string& out) const {
+    out += _nulls.Apart() ? "nulls+" : "";
+    if (_codes) {
+      absl::StrAppend(&out, "dict", _entries, "(");
+      (*_codes)->Describe(out);
+      out += ", ";
+    }
+    out += "wide(";
+    _values->Describe(out);
+    out += _codes ? "))" : ")";
+  }
+
+ private:
+  const T* Table() {
+    if (_table.empty()) {
+      _table.resize(_entries);
+      _values->Copy(0, _entries, _table.data());
+    }
+    return _table.data();
+  }
+
+  T Entry(uint32_t code) {
+    constexpr size_t kPrice = 32;
+    return _table.empty() && (_taken += kPrice) < _entries ? _values->At(code)
+                                                           : Table()[code];
+  }
+
+  bool Judge(const ColumnSegment& segment, duckdb::FilterExecutor& executor,
+             uint64_t candidates) {
+    if (!_codes) {
+      return false;
+    }
+    if (_kept.Known()) {
+      return true;
+    }
+    if (candidates * 2 < _entries) {
+      return false;
+    }
+    const auto* const table = Table();
+    std::vector<uint64_t> kept(_entries / 64 + 1);
+    duckdb::Vector batch{segment.type, STANDARD_VECTOR_SIZE};
+    for (size_t first = 0; first < _entries; first += STANDARD_VECTOR_SIZE) {
+      const auto some = std::min<idx_t>(STANDARD_VECTOR_SIZE, _entries - first);
+      std::copy_n(table + first, some,
+                  duckdb::FlatVector::GetDataMutableUnsafe<T>(batch));
+      duckdb::FlatVector::SetSize(batch, some);
+      KeepValues(executor, batch, some, kept.data() + first / 64);
+    }
+    _keeps_null = _nulls.Any() && KeepsNull(executor, segment.type);
+    _kept.Set(std::move(kept), _entries);
+    return true;
+  }
+
+  void KeepRows(uint64_t first, idx_t count, duckdb::SelectionVector& sel,
+                idx_t& sel_count) {
+    RowKeeper keeper{count, sel, sel_count};
+    ForEachPiece(first, count, [&](const Piece& piece) {
+      if (!keeper.Wants(piece)) {
+        return;
+      }
+      std::array<uint64_t, encoding::kMaskWords + 1> mask;
+      _kept.Mask(_codes->Block(piece.block), kBlockRows, mask.data());
+      if (const auto* const valid = _nulls.Valid(piece.block)) {
+        KeepNulls(valid, _keeps_null,
+                  std::span{mask}.template first<encoding::kMaskWords>());
+      }
+      keeper.Keep(piece, mask.data());
+    });
+    keeper.Finish();
+  }
+
+  PinnedPart _bytes;
+  std::optional<WideValues<T>> _values;
+  std::optional<encoding::NumberCursor<uint32_t>> _codes;
   RowNulls _nulls;
+  size_t _entries = 0;
+  size_t _taken = 0;
+  std::vector<T> _table;
+  encoding::KeptEntries _kept;
+  bool _keeps_null = false;
+  MarkedRuns<uint32_t> _runs;
 };
 
 template<typename T>
@@ -230,6 +427,17 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t,
 }
 
 template<typename T>
+void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
+            duckdb::Vector& result, duckdb::SelectionVector& sel,
+            idx_t& sel_count, duckdb::TableFilterState& filter_state) {
+  utils::downCast<WideScan<T>>(*state.scan_state)
+    .Filter(segment, state.GetPositionInSegment(), count, result, sel,
+            sel_count, filter_state,
+            RowsAtThisRate(segment, state, sel_count, count),
+            state.filter_only);
+}
+
+template<typename T>
 void ScanNulls(const ColumnSegment&, ColumnScanState& state, idx_t count,
                duckdb::Vector& result) {
   utils::downCast<WideScan<T>>(*state.scan_state)
@@ -250,8 +458,108 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 template<typename T>
+std::unique_ptr<SegmentScanState> OpenList(const ColumnSegment& segment) {
+  return std::make_unique<ListedValues<T, WideValues<T>>>(
+    segment, [](encoding::PartCursor in, size_t size) {
+      return WideValues<T>{in, size};
+    });
+}
+
+template<typename T>
+DistinctScan ListValues(const ColumnSegment& segment, SegmentScanState& list,
+                        idx_t most, duckdb::TableFilterState*,
+                        duckdb::Vector& result) {
+  return utils::downCast<ListedValues<T, WideValues<T>>>(list).Take(
+    segment, most, result);
+}
+
+template<typename T>
+uint64_t MarkChanges(const ColumnSegment&, ColumnScanState& state,
+                     uint32_t rows, uint64_t* changes) {
+  return utils::downCast<WideScan<T>>(*state.scan_state)
+    .MarkChanges(state.GetPositionInSegment(), rows, changes);
+}
+
+template<typename T>
+uint64_t RepeatRuns(const ColumnSegment&, ColumnScanState& state,
+                    const uint64_t* changes, idx_t count,
+                    duckdb::Vector& result, idx_t offset) {
+  return utils::downCast<WideScan<T>>(*state.scan_state)
+    .RepeatRuns(changes, count, result, offset);
+}
+
+template<typename T>
 void Describe(const ColumnSegment& segment, std::string& out) {
   WideScan<T>{segment}.Describe(out);
+}
+
+template<typename T>
+struct WideDictionary {
+  std::vector<T> entries;
+  std::vector<uint32_t> codes;
+};
+
+template<typename T>
+absl::uint128 KeyOf(const T& value) noexcept {
+  if constexpr (std::is_same_v<T, duckdb::interval_t>) {
+    return std::bit_cast<absl::uint128>(value);
+  } else {
+    return WideFields<T>::Ordered(value);
+  }
+}
+
+template<typename T>
+bool Repeats(std::span<const T> values) {
+  constexpr size_t kLooked = 4096;
+  if (values.size() <= 4 * kLooked) {
+    return true;
+  }
+  containers::FlatHashSet<absl::uint128> seen;
+  seen.reserve(kLooked);
+  const size_t step = values.size() / kLooked;
+  for (size_t i = 0; i != kLooked; ++i) {
+    seen.insert(KeyOf(values[encoding::ScatteredAt(i, step)]));
+  }
+  return (kLooked - seen.size()) * 2 * values.size() > kLooked * kLooked;
+}
+
+template<typename T>
+std::optional<WideDictionary<T>> FindDictionary(std::span<const T> values) {
+  if (!Repeats(values)) {
+    return std::nullopt;
+  }
+  WideDictionary<T> dictionary;
+  auto& [entries, codes] = dictionary;
+  containers::FlatHashMap<absl::uint128, uint32_t> known;
+  codes.reserve(values.size());
+  for (const auto& value : values) {
+    const auto [place, is_new] = known.try_emplace(
+      KeyOf(value), static_cast<uint32_t>(entries.size()));
+    if (is_new) {
+      entries.push_back(value);
+      if (entries.size() * 2 > values.size()) {
+        return std::nullopt;
+      }
+    }
+    codes.push_back(place->second);
+  }
+  std::vector<uint32_t> order(entries.size());
+  absl::c_iota(order, 0);
+  absl::c_sort(order, [&](uint32_t a, uint32_t b) {
+    return KeyOf(entries[a]) < KeyOf(entries[b]);
+  });
+  std::vector<T> sorted;
+  sorted.reserve(entries.size());
+  std::vector<uint32_t> ranks(entries.size());
+  for (const auto entry : order) {
+    ranks[entry] = static_cast<uint32_t>(sorted.size());
+    sorted.push_back(entries[entry]);
+  }
+  for (auto& code : codes) {
+    code = ranks[code];
+  }
+  entries = std::move(sorted);
+  return dictionary;
 }
 
 template<typename T>
@@ -336,33 +644,84 @@ WrittenPart WideCollector<T>::Write(const PartTarget& target) {
   auto& bytes = target.encoder.bytes;
   auto& writer = target.encoder.numbers;
   writer.Configure(NumberConfigFor(target.compression));
-  bytes.push_back(byte_type{0});
+  constexpr size_t kFields = WideFields<T>::kFields;
+  using Columns = std::array<std::vector<uint64_t>, kFields>;
   const auto fields = WideFields<T>::Of(_values);
-  fields.Put(bytes);
-  const size_t null_bytes =
-    _nulls.empty() ? 0 : encoding::RowSetBytes(_nulls, count);
-  auto nulls_in = _nulls.empty() ? NullsIn::Nowhere : NullsIn::RowSet;
-  std::vector<uint64_t> numbers(count);
-  for (size_t field = 0; field != WideFields<T>::kFields; ++field) {
-    for (size_t i = 0; i != count; ++i) {
-      numbers[i] = fields.Field(_values[i], field);
+  const auto columns_of = [&](std::span<const T> values) {
+    Columns columns;
+    for (size_t field = 0; field != kFields; ++field) {
+      columns[field].reserve(values.size());
+      for (const auto& value : values) {
+        columns[field].push_back(fields.Field(value, field));
+      }
     }
+    return columns;
+  };
+  const auto bits_of = [&](const Columns& columns) {
+    return absl::c_accumulate(
+      columns, 0.0, [&](double bits, const std::vector<uint64_t>& column) {
+        return bits + writer.Bits<uint64_t>(column, false);
+      });
+  };
+  const double any_bits =
+    _nulls.empty()
+      ? 0
+      : 8 * static_cast<double>(encoding::RowSetBytes(_nulls, count));
+  auto head = PartHead{
+    .nulls = _nulls.empty() ? NullsIn::Nowhere : NullsIn::RowSet};
+  const auto put_nulls = [&](const encoding::Written& written) {
+    if (written.holds_any) {
+      head.nulls = NullsIn::Values;
+    }
+    if (head.nulls == NullsIn::RowSet) {
+      encoding::WriteRowSet(_nulls, count, bytes);
+    }
+  };
+  bytes.push_back(byte_type{0});
+  auto columns = columns_of(_values);
+  encoding::ValueList list;
+  auto dictionary = FindDictionary<T>(_values);
+  if (dictionary) {
+    auto listed = columns_of(dictionary->entries);
+    if (writer.Bits<uint32_t>(dictionary->codes, false) + bits_of(listed) <=
+        bits_of(columns)) {
+      columns = std::move(listed);
+      head.dictionary = true;
+    }
+  }
+  if (head.dictionary) {
+    list.size = dictionary->entries.size();
+    WriteVarint(list.size, [&](byte_type byte) { bytes.push_back(byte); });
+    put_nulls(writer.Write<uint32_t>(
+      {
+        .values = dictionary->codes,
+        .any = any,
+        .any_bits = any_bits,
+        .dense = true,
+      },
+      bytes));
+    list.begin = bytes.size();
+  }
+  fields.Put(bytes);
+  encoding::Written first;
+  for (size_t field = 0; field != kFields; ++field) {
+    const bool holds_nulls = field == 0 && !head.dictionary;
     const auto written = writer.Write<uint64_t>(
       {
-        .values = numbers,
-        .any = any,
-        .any_bits = field == 0 ? 8 * static_cast<double>(null_bytes) : 0,
+        .values = columns[field],
+        .any = head.dictionary ? encoding::AnyRows{} : encoding::AnyRows{any},
+        .any_bits = holds_nulls ? any_bits : 0,
       },
       bytes);
-    if (field == 0 && written.holds_any) {
-      nulls_in = NullsIn::Values;
-    }
+    first = field == 0 ? written : first;
   }
-  if (nulls_in == NullsIn::RowSet) {
-    encoding::WriteRowSet(_nulls, count, bytes);
+  if (head.dictionary) {
+    list.end = bytes.size();
+  } else {
+    put_nulls(first);
   }
-  bytes.front() = PartHead{.nulls = nulls_in}.Byte();
-  return {Kind::Numbers, std::move(stats)};
+  bytes.front() = head.Byte();
+  return {.kind = Kind::Numbers, .stats = std::move(stats), .list = list};
 }
 
 template<typename T>
@@ -370,9 +729,15 @@ constexpr ReadFunctions kRead{
   .init_scan = InitScan<T>,
   .scan = Scan<T>,
   .select = Select<T>,
+  .filter = Filter<T>,
   .scan_nulls = ScanNulls<T>,
   .fetch_rows = FetchRows<T>,
   .describe = Describe<T>,
+  .open_list = OpenList<T>,
+  .list_values = ListValues<T>,
+  .mark_changes = MarkChanges<T>,
+  .repeat_runs = RepeatRuns<T>,
+  .repeats_entries = true,
 };
 
 template<typename T>

@@ -177,6 +177,7 @@ struct ReadFunctions {
                 uint64_t& passing) = nullptr;
   uint64_t (*next_live)(const ColumnSegment& segment, ColumnScanState& state,
                         duckdb::TableFilterState& filter_state) = nullptr;
+  bool repeats_entries = false;
   bool reads_front = false;
   bool filters_only_selected = false;
 };

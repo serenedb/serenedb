@@ -2551,7 +2551,7 @@ void CheckLists(const duckdb::LogicalType& type, const ListedCase& c) {
   };
   tests::IndexDir mem{TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{mem.Tracker("seg"), irs::WriteTier::Merge};
+    irs::ColWriter w{mem.Tracker("seg")};
     auto& writer =
       w.OpenColumn(kField, type,
                    {.row_group_size = c.row_group,
@@ -2687,8 +2687,8 @@ TEST_F(ColumnReaderTest, ListsAreReadWithoutTheCodesOfTheRows) {
   const std::vector<uint64_t> jumping{600, 9000, 700, 700, 12000, 500, 8000};
   const std::vector<uint64_t> small(40, 60);
   for (const auto compression : tests::kCompressions) {
-    for (const auto& type :
-         {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BIGINT}) {
+    for (const auto& type : std::array<duckdb::LogicalType, 2>{
+           duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BIGINT}) {
       SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(compression.kind), " ",
                                 type.ToString()));
       ASSERT_NO_FATAL_FAILURE(
@@ -2718,7 +2718,7 @@ TEST_F(ColumnReaderTest, ScansAskForNeighboursTogether) {
   };
   tests::IndexDir mem{TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{mem.Tracker("seg"), irs::WriteTier::Merge};
+    irs::ColWriter w{mem.Tracker("seg")};
     auto& writer = w.OpenColumn(
       kField, duckdb::LogicalType::BIGINT,
       {.row_group_size = kRowGroup, .compression = irs::Compression::None});
@@ -2768,7 +2768,7 @@ class RemoteColumnTest : public TestBase {
              uint32_t row_group, uint64_t rows,
              absl::FunctionRef<void(duckdb::Vector&, uint64_t)> fill) {
     const tests::IndexDir dir{test_dir().string()};
-    irs::ColWriter w{dir.Tracker("seg"), irs::WriteTier::Merge};
+    irs::ColWriter w{dir.Tracker("seg")};
     auto& writer = w.OpenColumn(
       kField, type, {.row_group_size = row_group, .compression = compression});
     for (uint64_t pos = 0; pos < rows; pos += STANDARD_VECTOR_SIZE) {
@@ -2933,7 +2933,7 @@ TEST_F(ColumnReaderTest, LengthsWaitForNoPageAndLeaveTheTextsUnread) {
   };
   tests::IndexDir mem{TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{mem.Tracker("seg"), irs::WriteTier::Merge};
+    irs::ColWriter w{mem.Tracker("seg")};
     auto& writer = w.OpenColumn(kTexts, duckdb::LogicalType::VARCHAR,
                                 {.row_group_size = kRowGroup});
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
@@ -3004,7 +3004,7 @@ TEST_F(ColumnReaderTest, LengthsCountOnlyWhatTheyAskForInTheirWindow) {
   constexpr irs::field_id kField = 1;
   tests::IndexDir mem{TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{mem.Tracker("seg"), irs::WriteTier::Merge};
+    irs::ColWriter w{mem.Tracker("seg")};
     auto& writer = w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
                                 {.row_group_size = kRowGroup});
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
@@ -3062,7 +3062,7 @@ struct RunsColumn {
              uint64_t null_every)
     : type{value_of_run(0).type()}, value_of{value_of_run}, nulls{null_every} {
     {
-      irs::ColWriter w{mem.Tracker("seg"), irs::WriteTier::Merge};
+      irs::ColWriter w{mem.Tracker("seg")};
       auto& writer =
         w.OpenColumn(kField, type,
                      {.row_group_size = kRowGroup, .compression = compression});

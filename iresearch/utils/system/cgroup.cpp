@@ -31,7 +31,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/system/read_file.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 
 namespace irs {
 namespace {

@@ -1,0 +1,73 @@
+# A NULL array or record matches nothing in a join with <, <=, > or >=, whichever side is preserved.
+
+control substitution on
+
+
+statement ok
+CREATE TYPE nrj_pair AS (a INTEGER, b INTEGER);
+
+
+statement ok
+CREATE TABLE nrj_outer AS SELECT i AS id, i % 5 AS k, CASE WHEN i % 7 <> 3 THEN i % 40 END AS v FROM generate_series(0, 199) g(i);
+
+
+statement ok
+CREATE TABLE nrj_inner AS SELECT i AS id, i % 4 AS k, CASE WHEN i % 6 <> 2 THEN i % 30 END AS v FROM generate_series(0, 299) g(i);
+
+
+foreach value ARRAY[v,1] ROW(v,1)::nrj_pair
+
+statement ok
+CREATE TABLE nrj_o AS SELECT id, k, v, CASE WHEN v IS NOT NULL THEN ${value} END AS x FROM nrj_outer;
+
+
+statement ok
+CREATE TABLE nrj_i AS SELECT id, k, v, CASE WHEN v IS NOT NULL THEN ${value} END AS x FROM nrj_inner;
+
+
+foreach op < <= > >=
+
+query
+SELECT (SELECT count(*) FROM nrj_i i RIGHT JOIN nrj_o o ON i.k = o.k AND i.x ${op} o.x) = (SELECT count(*) FROM nrj_i i RIGHT JOIN nrj_o o ON i.k = o.k AND i.v ${op} o.v) AS right_join,
+  (SELECT count(*) FROM nrj_i i LEFT JOIN nrj_o o ON i.k = o.k AND i.x ${op} o.x) = (SELECT count(*) FROM nrj_i i LEFT JOIN nrj_o o ON i.k = o.k AND i.v ${op} o.v) AS left_join,
+  (SELECT count(*) FROM nrj_i i FULL JOIN nrj_o o ON i.k = o.k AND i.x ${op} o.x) = (SELECT count(*) FROM nrj_i i FULL JOIN nrj_o o ON i.k = o.k AND i.v ${op} o.v) AS full_join,
+  (SELECT count(*) FROM nrj_i i JOIN nrj_o o ON i.k = o.k AND i.x ${op} o.x) = (SELECT count(*) FROM nrj_i i JOIN nrj_o o ON i.k = o.k AND i.v ${op} o.v) AS inner_join,
+  (SELECT count(*) FROM nrj_i i LEFT JOIN nrj_o o ON i.x ${op} o.x) = (SELECT count(*) FROM nrj_i i LEFT JOIN nrj_o o ON i.v ${op} o.v) AS no_key;
+----
+right_join	left_join	full_join	inner_join	no_key
+t	t	t	t	t
+
+
+query
+SELECT (SELECT sum(id) FROM nrj_o o WHERE EXISTS (SELECT 1 FROM nrj_i i WHERE i.k = o.k AND i.x ${op} o.x)) = (SELECT sum(id) FROM nrj_o o WHERE EXISTS (SELECT 1 FROM nrj_i i WHERE i.k = o.k AND i.v ${op} o.v)) AS found,
+  (SELECT sum(id) FROM nrj_o o WHERE NOT EXISTS (SELECT 1 FROM nrj_i i WHERE i.k = o.k AND i.x ${op} o.x)) = (SELECT sum(id) FROM nrj_o o WHERE NOT EXISTS (SELECT 1 FROM nrj_i i WHERE i.k = o.k AND i.v ${op} o.v)) AS missing;
+----
+found	missing
+t	t
+
+
+skipif postgres
+query
+SELECT (SELECT sum(id) FROM nrj_o o SEMI JOIN nrj_i i ON i.k = o.k AND i.x ${op} o.x) = (SELECT sum(id) FROM nrj_o o SEMI JOIN nrj_i i ON i.k = o.k AND i.v ${op} o.v) AS semi,
+  (SELECT sum(id) FROM nrj_o o ANTI JOIN nrj_i i ON i.k = o.k AND i.x ${op} o.x) = (SELECT sum(id) FROM nrj_o o ANTI JOIN nrj_i i ON i.k = o.k AND i.v ${op} o.v) AS anti;
+----
+semi	anti
+t	t
+
+
+endloop
+
+
+statement ok
+DROP TABLE nrj_o, nrj_i;
+
+
+endloop
+
+
+statement ok
+DROP TABLE nrj_outer, nrj_inner;
+
+
+statement ok
+DROP TYPE nrj_pair;

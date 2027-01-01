@@ -74,7 +74,7 @@ void FromTokenizeListInAnyAllOf(
     min_match = value_min_match;
   }
 
-  SDB_ASSERT(tokenize_call.GetChildren().size() >= 1 &&
+  SDB_ASSERT(!tokenize_call.GetChildren().empty() &&
              tokenize_call.GetChildren().size() <= 2);
   const auto* list_const = TryGetConstant(*tokenize_call.GetChildren()[0]);
   if (!list_const) {
@@ -183,7 +183,7 @@ void ExtractAnyAllOfArgs(
   uint32_t& min_match) {
   static constexpr std::string_view kSyntaxHint =
     "Example: ts_any(['a', 'b'], 1) (OR), ts_all(['a', 'b']) (AND).";
-  SDB_ASSERT(func.GetChildren().size() >= 1 && func.GetChildren().size() <= 2);
+  SDB_ASSERT(!func.GetChildren().empty() && func.GetChildren().size() <= 2);
   SDB_ASSERT(is_any || func.GetChildren().size() == 1);
 
   const auto& list_expr = *func.GetChildren()[0];
@@ -195,17 +195,13 @@ void ExtractAnyAllOfArgs(
       ERR_MSG("ts_any/ts_all first argument must be a list or array"),
       ERR_HINT(kSyntaxHint));
   }
-  if (list_expr.GetExpressionClass() ==
-      duckdb::ExpressionClass::BOUND_CONSTANT) {
-    const auto& val =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(list_expr)
-        .GetValue();
-    if (val.IsNull()) {
+  if (const auto* val = duckdb::BoundConstantExpression::TryGet(list_expr)) {
+    if (val->IsNull()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("list arg must not be NULL"),
                       ERR_HINT(kSyntaxHint));
     }
-    const auto& children = ListOrArrayChildren(val);
+    const auto& children = ListOrArrayChildren(*val);
     irs::containers::ReserveMore(args, children.size());
     irs::containers::ReserveMore(synthesised, children.size());
     for (const auto& child_val : children) {

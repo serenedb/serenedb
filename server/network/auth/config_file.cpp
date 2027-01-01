@@ -28,7 +28,7 @@
 #include <simdutf.h>
 
 #include <exception>
-#include <iterator>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/index/files.hpp"
@@ -37,7 +37,6 @@
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
 
@@ -61,6 +60,13 @@ std::string ToUtf8(std::string text) {
   } while (valid.error != simdutf::error_code::SUCCESS);
   utf8.append(rest);
   return utf8;
+}
+
+std::vector<std::string> ToUtf8(std::vector<std::string> texts) {
+  for (auto& text : texts) {
+    text = ToUtf8(std::move(text));
+  }
+  return texts;
 }
 
 std::string LocateAuthPath(std::string_view from, std::string_view name) {
@@ -151,15 +157,19 @@ class Tokenizer {
     std::string_view raw;
     std::string_view comma;
     while (re2::RE2::Consume(&text, *kToken, &raw, &comma)) {
-      AuthToken token{.value = Unquote(raw), .quoted = raw.starts_with('"')};
-      if (!token.quoted && token.value.size() > 1 &&
-          token.value.starts_with('@')) {
-        if (!ExpandFile(std::string_view{token.value}.substr(1), line,
-                        depth + 1, field)) {
+      auto written = Unquote(raw);
+      const bool quoted = raw.starts_with('"');
+      if (!quoted && written.size() > 1 && written.starts_with('@')) {
+        if (!ExpandFile(std::string_view{written}.substr(1), line, depth + 1,
+                        field)) {
           return false;
         }
       } else {
-        field.push_back(std::move(token));
+        field.push_back({
+          .value = ToUtf8(written),
+          .written = std::move(written),
+          .quoted = quoted,
+        });
       }
       if (comma.empty() && !field.empty()) {
         line.fields.push_back(std::exchange(field, {}));
@@ -178,7 +188,7 @@ class Tokenizer {
     }
     if (line.fields.size() == 2) {
       const std::string_view directive = line.fields[0][0].value;
-      const std::string_view target = line.fields[1][0].value;
+      const std::string_view target = line.fields[1][0].written;
       if (directive == "include" || directive == "include_if_exists") {
         return TokenizeFile(Locate(target, line), line, depth + 1,
                             directive == "include_if_exists", lines);
@@ -214,10 +224,10 @@ class Tokenizer {
                  ToUtf8(std::move(path)), "\"");
         return true;
       }
-      text = ToUtf8(std::move(*read));
+      text = std::move(*read);
     } catch (const std::exception& e) {
-      return Fail(line, absl::StrCat("could not open file \"", path, "\": ",
-                                     duckdb::ErrorData{e}.RawMessage()));
+      return Fail(
+        line, absl::StrCat("could not open file \"", path, "\": ", e.what()));
     }
     const auto file = static_cast<uint32_t>(_result.files.size());
     _result.files.push_back(std::move(path));
@@ -243,9 +253,8 @@ class Tokenizer {
           line, absl::StrCat("could not open directory \"", directory, "\""));
       }
     } catch (const std::exception& e) {
-      return Fail(line,
-                  absl::StrCat("could not open directory \"", directory,
-                               "\": ", duckdb::ErrorData{e}.RawMessage()));
+      return Fail(line, absl::StrCat("could not open directory \"", directory,
+                                     "\": ", e.what()));
     }
     absl::c_sort(paths);
     for (auto& path : paths) {
@@ -264,7 +273,7 @@ class Tokenizer {
     }
     for (auto& expanded : lines) {
       for (auto& tokens : expanded.fields) {
-        absl::c_move(tokens, std::back_inserter(field));
+        field.append_range(std::views::as_rvalue(tokens));
       }
     }
     return true;
@@ -282,9 +291,6 @@ AuthFile TokenizeAuthFile(std::string_view text, std::string_view file,
   auto& result = tokenizer.Result();
   if (!tokenizer.Tokenize(text, 0, 0, result.lines)) {
     return {};
-  }
-  for (auto& name : result.files) {
-    name = ToUtf8(std::move(name));
   }
   return std::move(result);
 }
@@ -328,7 +334,7 @@ std::string WriteAuthConfig(std::string_view what, const std::string& path,
     irs::WriteWhole(Fs(), path, text, true);
   } catch (const std::exception& e) {
     return absl::StrCat("could not write ", what, " config file '", path,
-                        "': ", duckdb::ErrorData{e}.RawMessage());
+                        "': ", e.what());
   }
   return {};
 }
@@ -345,10 +351,10 @@ std::string ReadAuthConfig(std::string_view what, const std::string& path,
     if (!read) {
       return {};
     }
-    text = ToUtf8(std::move(*read));
+    text = std::move(*read);
   } catch (const std::exception& e) {
-    return absl::StrCat(what, " config file '", path, "' could not be read: ",
-                        duckdb::ErrorData{e}.RawMessage());
+    return absl::StrCat(what, " config file '", path,
+                        "' could not be read: ", e.what());
   }
   return {};
 }

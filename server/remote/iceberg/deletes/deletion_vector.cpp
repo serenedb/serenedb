@@ -16,6 +16,8 @@
 #include <zlib.h>
 
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -69,9 +71,10 @@ std::shared_ptr<IcebergDeleteData> IcebergDeletionVector::FromBlob(
     }
   }
   if (!error.empty()) [[unlikely]] {
-    throw InvalidConfigurationException(
-      "Deletion vector at offset %d of file '%s' is corrupt: %s",
-      *file.content_offset, file.file_path, error);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Deletion vector at offset ", *file.content_offset, " of file '",
+              file.file_path, "' is corrupt: ", error));
   }
   return result;
 }

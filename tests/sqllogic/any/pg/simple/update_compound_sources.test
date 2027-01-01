@@ -1,0 +1,62 @@
+statement ok
+CREATE TABLE ucs_target (id int PRIMARY KEY, amount int, note text);
+
+statement count 3
+INSERT INTO ucs_target VALUES (1, 0, 'old'), (2, 0, 'old'), (3, 0, 'old');
+
+query rowsort
+UPDATE ucs_target AS t SET (amount, note) = (
+    SELECT 10, 'first' WHERE t.id = 1
+    UNION ALL
+    SELECT 20, 'second' WHERE t.id = 2
+)
+RETURNING t.id, t.amount, t.note;
+----
+id	amount	note
+1	10	first
+2	20	second
+3	NULL	NULL
+
+statement ok
+BEGIN;
+
+query rowsort
+UPDATE ucs_target AS t
+SET id = id + 10, amount = coalesce(amount, 0) + 1
+FROM generate_series(1, 5000) AS s(i)
+WHERE t.id = 1 + 2 * (s.i % 2)
+RETURNING t.id, t.amount, t.note;
+----
+id	amount	note
+11	11	first
+13	1	NULL
+
+query rowsort
+DELETE FROM ucs_target AS t
+USING (VALUES (13), (2), (13), (2), (99)) AS s(id)
+WHERE t.id = s.id
+RETURNING t.id, t.amount, t.note;
+----
+id	amount	note
+13	1	NULL
+2	20	second
+
+query
+SELECT id, amount, note FROM ucs_target ORDER BY id;
+----
+id	amount	note
+11	11	first
+
+statement ok
+ROLLBACK;
+
+query
+SELECT id, amount, note FROM ucs_target ORDER BY id;
+----
+id	amount	note
+1	10	first
+2	20	second
+3	NULL	NULL
+
+statement ok
+DROP TABLE ucs_target;

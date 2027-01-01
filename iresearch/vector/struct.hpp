@@ -24,7 +24,6 @@ class VectorStructBuffer : public VectorBuffer {
   VectorStructBuffer(std::vector<Vector> children, capacity_t capacity);
   VectorStructBuffer(VectorStructBuffer& other, const SelectionVector& sel,
                      count_t count);
-  ~VectorStructBuffer() override;
 
  public:
   ValidityMask& GetValidityMask() override { return validity; }
@@ -52,7 +51,9 @@ class VectorStructBuffer : public VectorBuffer {
                                               idx_t offset, idx_t end) override;
   std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType& type,
                                               const SelectionVector& sel,
-                                              idx_t count) override;
+                                              idx_t count) override {
+    return std::make_shared<VectorStructBuffer>(*this, sel, count_t(count));
+  }
   std::shared_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType& type,
                                                       count_t count) override;
   void CopyInternal(const Vector& source, const SelectionVector& source_sel,
@@ -74,7 +75,9 @@ class VectorStructBuffer : public VectorBuffer {
 };
 
 struct StructVector {
-  static const std::vector<Vector>& GetEntries(const Vector& vector);
+  static const std::vector<Vector>& GetEntries(const Vector& vector) {
+    return GetEntries((Vector&)vector);
+  }
   static std::vector<Vector>& GetEntries(Vector& vector);
 };
 

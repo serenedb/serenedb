@@ -1,0 +1,98 @@
+control substitution on
+
+statement ok
+SET GLOBAL variant_minimum_shredding_size = 0;
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE pit (tick INTEGER, damage VARIANT, report VARIANT, combo VARIANT);
+
+statement ok
+CREATE INDEX pit_log ON pit USING inverted(tick) INCLUDE (damage, report, combo);
+
+statement count 4096
+INSERT INTO pit
+SELECT i, (i - 2048)::SMALLINT::VARIANT,
+       CASE WHEN i = 4095 THEN 'pord weather'::VARIANT ELSE i::INTEGER::VARIANT END,
+       {'hooks': i::INTEGER}::VARIANT
+FROM range(4096) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) pit;
+
+statement ok
+COPY (SELECT * FROM pit ORDER BY tick) TO '${__TEST_DIR__}/roshan.parquet'
+    (FORMAT parquet, ROW_GROUP_SIZE 2048,
+     SHREDDING {damage: 'SMALLINT', report: 'INTEGER', combo: 'STRUCT(hooks INTEGER)'});
+
+foreach source pit '${__TEST_DIR__}/roshan.parquet'
+
+query
+SELECT tick, damage::SMALLINT AS hit FROM ${source}
+WHERE damage >= 2046::BIGINT::VARIANT ORDER BY tick;
+----
+tick	hit
+4094	2046
+4095	2047
+
+query
+SELECT tick, damage::SMALLINT AS heal FROM ${source}
+WHERE damage < (-2046)::SMALLINT::VARIANT ORDER BY tick;
+----
+tick	heal
+0	-2048
+1	-2047
+
+query
+SELECT tick FROM ${source} WHERE damage = 1.0::DECIMAL(3,1)::VARIANT;
+----
+tick
+2049
+
+query
+SELECT tick FROM ${source} WHERE report = 'pord weather'::VARIANT;
+----
+tick
+4095
+
+query
+SELECT tick FROM ${source} WHERE combo = {'hooks': 2048}::VARIANT;
+----
+tick
+2048
+
+endloop
+
+query
+SELECT tick FROM pit_log
+WHERE damage >= 2046::BIGINT::VARIANT OR tick < 1
+ORDER BY tick;
+----
+tick
+0
+4094
+4095
+
+query
+SELECT tick FROM pit_log
+WHERE damage < (-2046)::SMALLINT::VARIANT OR report = 'pord weather'::VARIANT
+ORDER BY tick;
+----
+tick
+0
+1
+4095
+
+query
+SELECT tick FROM pit_log
+WHERE damage = 1.0::DECIMAL(3,1)::VARIANT OR combo = {'hooks': 2048}::VARIANT
+ORDER BY tick;
+----
+tick
+2048
+2049
+
+statement ok
+RESET GLOBAL variant_minimum_shredding_size;

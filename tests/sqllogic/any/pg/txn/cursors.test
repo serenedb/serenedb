@@ -1,0 +1,583 @@
+# DECLARE, FETCH, MOVE and CLOSE
+statement ok
+CREATE TABLE cur_rows AS SELECT i AS id, 'row ' || i AS name FROM generate_series(1, 5000) AS t(i);
+
+statement error (25P01)
+DECLARE cur CURSOR FOR SELECT * FROM cur_rows ORDER BY id;
+
+statement ok
+BEGIN;
+
+statement ok
+DECLARE cur CURSOR FOR SELECT * FROM cur_rows ORDER BY id;
+
+query
+FETCH cur;
+----
+id	name
+1	row 1
+
+query
+FETCH NEXT FROM cur;
+----
+id	name
+2	row 2
+
+query
+FETCH FORWARD 3 IN cur;
+----
+id	name
+3	row 3
+4	row 4
+5	row 5
+
+query
+FETCH 2 FROM cur;
+----
+id	name
+6	row 6
+7	row 7
+
+statement count 4990
+MOVE 4990 FROM cur;
+
+query
+FETCH ALL FROM cur;
+----
+id	name
+4998	row 4998
+4999	row 4999
+5000	row 5000
+
+query
+FETCH NEXT FROM cur;
+----
+id	name
+
+statement ok
+CLOSE cur;
+
+statement error
+FETCH cur;
+----
+db error: ERROR: cursor "cur" does not exist
+
+
+statement ok
+ROLLBACK;
+
+# Every direction of a SCROLL cursor
+statement ok
+BEGIN;
+
+statement ok
+DECLARE cur SCROLL CURSOR FOR SELECT id FROM cur_rows WHERE id <= 5 ORDER BY id;
+
+query
+FETCH LAST FROM cur;
+----
+id
+5
+
+query
+FETCH PRIOR FROM cur;
+----
+id
+4
+
+query
+FETCH BACKWARD 2 FROM cur;
+----
+id
+3
+2
+
+query
+FETCH BACKWARD ALL IN cur;
+----
+id
+1
+
+query
+FETCH BACKWARD FROM cur;
+----
+id
+
+query
+FETCH ABSOLUTE 3 FROM cur;
+----
+id
+3
+
+query
+FETCH RELATIVE -1 FROM cur;
+----
+id
+2
+
+query
+FETCH RELATIVE 0 FROM cur;
+----
+id
+2
+
+query
+FETCH ABSOLUTE -2 FROM cur;
+----
+id
+4
+
+query
+FETCH ABSOLUTE 0 FROM cur;
+----
+id
+
+query
+FETCH FIRST FROM cur;
+----
+id
+1
+
+query
+FETCH ABSOLUTE 9 FROM cur;
+----
+id
+
+query
+FETCH PRIOR FROM cur;
+----
+id
+5
+
+query
+FETCH -3 FROM cur;
+----
+id
+4
+3
+2
+
+query
+FETCH FORWARD 0 FROM cur;
+----
+id
+2
+
+statement count 3
+MOVE FORWARD ALL FROM cur;
+
+statement count 5
+MOVE BACKWARD ALL IN cur;
+
+statement count 1
+MOVE ABSOLUTE 4 FROM cur;
+
+statement count 0
+MOVE RELATIVE 9 FROM cur;
+
+statement count 1
+MOVE LAST FROM cur;
+
+query
+FETCH FORWARD -2 FROM cur;
+----
+id
+4
+3
+
+query
+FETCH ALL FROM cur;
+----
+id
+4
+5
+
+statement error
+DECLARE cur CURSOR FOR SELECT 1;
+----
+db error: ERROR: cursor "cur" already exists
+
+
+statement ok
+ROLLBACK;
+
+# NO SCROLL goes forward only
+statement ok
+BEGIN;
+
+statement ok
+DECLARE cur NO SCROLL CURSOR FOR SELECT id FROM cur_rows WHERE id <= 5 ORDER BY id;
+
+query
+FETCH ABSOLUTE 2 FROM cur;
+----
+id
+2
+
+query
+FETCH RELATIVE 2 FROM cur;
+----
+id
+4
+
+statement error
+FETCH PRIOR FROM cur;
+----
+db error: ERROR: cursor can only scan forward
+HINT: Declare it with SCROLL option to enable backward scan.
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement ok
+DECLARE cur NO SCROLL CURSOR FOR SELECT id FROM cur_rows WHERE id <= 5 ORDER BY id;
+
+statement count 3
+MOVE 3 FROM cur;
+
+statement error (55000)
+FETCH ABSOLUTE 3 FROM cur;
+
+statement ok
+ROLLBACK;
+
+# A cursor doesn't see what its transaction changes later
+statement ok
+BEGIN;
+
+statement ok
+DECLARE cur CURSOR FOR SELECT count(*) AS n, min(id) AS first FROM cur_rows;
+
+statement ok
+DECLARE cur_all CURSOR FOR SELECT id FROM cur_rows ORDER BY id;
+
+query
+FETCH 2 FROM cur_all;
+----
+id
+1
+2
+
+statement count 4990
+DELETE FROM cur_rows WHERE id > 10;
+
+statement ok
+INSERT INTO cur_rows VALUES (0, 'new');
+
+query
+FETCH ALL FROM cur;
+----
+n	first
+5000	1
+
+query
+FETCH 2 FROM cur_all;
+----
+id
+3
+4
+
+statement count 4996
+MOVE ALL FROM cur_all;
+
+query
+SELECT count(*) AS n FROM cur_rows;
+----
+n
+11
+
+statement ok
+ROLLBACK;
+
+# Several cursors in turn, and other statements between their rows
+statement ok
+BEGIN;
+
+statement ok
+DECLARE a CURSOR FOR SELECT id FROM cur_rows ORDER BY id;
+
+statement ok
+DECLARE b CURSOR FOR SELECT id FROM cur_rows ORDER BY id DESC;
+
+query
+FETCH 2 FROM a;
+----
+id
+1
+2
+
+query
+FETCH 2 FROM b;
+----
+id
+5000
+4999
+
+query
+SELECT count(*) AS n FROM cur_rows;
+----
+n
+5000
+
+query
+FETCH FROM a;
+----
+id
+3
+
+query
+FETCH FROM b;
+----
+id
+4998
+
+query
+SELECT name, is_holdable::text AS hold, is_binary::text AS binary, statement FROM pg_cursors WHERE name IN ('a', 'b') ORDER BY name;
+----
+name	hold	binary	statement
+a	false	false	DECLARE a CURSOR FOR SELECT id FROM cur_rows ORDER BY id;
+b	false	false	DECLARE b CURSOR FOR SELECT id FROM cur_rows ORDER BY id DESC;
+
+statement ok
+CLOSE ALL;
+
+query
+SELECT count(*) AS open FROM pg_cursors WHERE name IN ('a', 'b');
+----
+open
+0
+
+statement ok
+COMMIT;
+
+# The end of the transaction closes them
+statement ok
+BEGIN;
+
+statement ok
+DECLARE cur CURSOR FOR SELECT 1 AS one;
+
+statement ok
+COMMIT;
+
+statement error (34000)
+FETCH cur;
+
+# WITH HOLD outlives its transaction, with the rows it had then
+statement ok
+BEGIN;
+
+statement ok
+DECLARE kept CURSOR WITH HOLD FOR SELECT id FROM cur_rows ORDER BY id;
+
+query
+FETCH 2 FROM kept;
+----
+id
+1
+2
+
+statement ok
+COMMIT;
+
+statement ok
+DELETE FROM cur_rows WHERE id = 3;
+
+query
+FETCH 2 FROM kept;
+----
+id
+3
+4
+
+statement ok
+BEGIN;
+
+query
+FETCH FROM kept;
+----
+id
+5
+
+statement ok
+ROLLBACK;
+
+query
+FETCH FROM kept;
+----
+id
+6
+
+statement count 4994
+MOVE ALL FROM kept;
+
+statement ok
+CLOSE kept;
+
+statement ok
+DECLARE kept SCROLL CURSOR WITH HOLD FOR SELECT id FROM cur_rows WHERE id < 6 ORDER BY id;
+
+statement ok
+DROP TABLE cur_rows;
+
+query
+FETCH ALL FROM kept;
+----
+id
+1
+2
+4
+5
+
+query
+FETCH FIRST FROM kept;
+----
+id
+1
+
+statement ok
+DISCARD ALL;
+
+statement error (34000)
+FETCH kept;
+
+statement ok
+BEGIN;
+
+statement ok
+DECLARE kept CURSOR WITH HOLD FOR SELECT 1 AS one;
+
+statement ok
+ROLLBACK;
+
+statement error (34000)
+FETCH kept;
+
+# An error in the middle of the rows comes when they are asked for
+statement ok
+BEGIN;
+
+statement ok
+DECLARE bad CURSOR FOR SELECT 6 / (3 - i) AS v FROM generate_series(1, 5) AS t(i);
+
+statement error (22012)
+FETCH ALL FROM bad;
+
+statement error (25P02)
+FETCH FROM bad;
+
+statement ok
+ROLLBACK;
+
+# What isn't allowed
+statement ok
+BEGIN;
+
+statement error
+DECLARE cur SCROLL NO SCROLL CURSOR FOR SELECT 1;
+----
+db error: ERROR: cannot specify both SCROLL and NO SCROLL
+
+
+statement ok
+ROLLBACK;
+
+statement error
+DECLARE cur INSENSITIVE ASENSITIVE CURSOR FOR SELECT 1;
+----
+db error: ERROR: cannot specify both ASENSITIVE and INSENSITIVE
+
+
+statement ok
+CREATE TABLE cur_other (a INT);
+
+statement ok
+BEGIN;
+
+statement error
+DECLARE cur CURSOR FOR WITH gone AS (DELETE FROM cur_other RETURNING a) SELECT * FROM gone;
+----
+db error: ERROR: DECLARE CURSOR must not contain data-modifying statements in WITH
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement error (42P01)
+DECLARE cur CURSOR FOR SELECT * FROM cur_nosuch;
+
+statement ok
+ROLLBACK;
+
+statement error
+CLOSE cur_nosuch;
+----
+db error: ERROR: cursor "cur_nosuch" does not exist
+
+
+statement error (34000)
+MOVE cur_nosuch;
+
+statement error (42601)
+FETCH 1.5 FROM cur_nosuch;
+
+statement error (42601)
+FETCH BACKWARD 9999999999 FROM cur_nosuch;
+
+# The words are names too
+statement ok
+BEGIN;
+
+statement ok
+DECLARE next CURSOR FOR VALUES (1), (2), (3);
+
+statement ok
+DECLARE "Mixed Case" SCROLL BINARY INSENSITIVE CURSOR WITHOUT HOLD FOR SELECT 1 AS a;
+
+statement ok
+MOVE next;
+
+statement count 2
+MOVE FORWARD ALL FROM next;
+
+statement count 1
+MOVE "Mixed Case";
+
+statement ok
+CLOSE "Mixed Case";
+
+statement error (34000)
+CLOSE "Mixed Case";
+
+statement ok
+ROLLBACK;
+
+# FOR READ ONLY, which libpqxx writes after the query of each cursor
+statement ok
+BEGIN;
+
+statement ok
+DECLARE cur SCROLL CURSOR FOR SELECT id FROM generate_series(1, 5) AS t(id) ORDER BY id LIMIT 2 FOR READ ONLY;
+
+query
+FETCH ALL FROM cur;
+----
+id
+1
+2
+
+statement ok
+ROLLBACK;
+
+query
+SELECT 1 AS a FOR READ ONLY;
+----
+a
+1

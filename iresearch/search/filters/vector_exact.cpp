@@ -83,10 +83,4 @@ QueryBuilder::ptr ByVectorExact::PrepareSegment(
                              GetBoost(), opts.maxsim);
 }
 
-PrepareCollector::ptr ByVectorExact::MakeCollectorImpl(const Scorer* scorer,
-                                                       StatsArena& stats,
-                                                       uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
-}
-
 }  // namespace irs

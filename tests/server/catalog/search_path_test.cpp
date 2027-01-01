@@ -66,8 +66,8 @@ TEST(SearchPathTest, RefusesWhatIsNoList) {
       ParseSearchPath(text);
       ADD_FAILURE() << text;
     } catch (const irs::SqlException& error) {
-      EXPECT_EQ(error.error().errcode, ERRCODE_INVALID_PARAMETER_VALUE);
-      EXPECT_EQ(error.error().errdetail, "List syntax is invalid.");
+      EXPECT_EQ(error.Code(), ERRCODE_INVALID_PARAMETER_VALUE);
+      EXPECT_EQ(error.Error().errdetail, "List syntax is invalid.");
     }
   }
 }

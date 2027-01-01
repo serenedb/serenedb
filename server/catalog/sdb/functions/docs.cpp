@@ -38,6 +38,7 @@
 
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -176,8 +177,7 @@ std::vector<Row> ProduceDocs(const Args&, const Claim& claim, Content content) {
     return Rows(ListPrefix(claim.prefix.value_or(""), false, content));
   }
   auto paths = claim.paths;
-  absl::c_sort(paths);
-  paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
+  irs::containers::SortUnique(paths);
   std::vector<Row> rows;
   for (const auto& path : paths) {
     if (auto entry = EntryAt(path, content)) {
@@ -416,18 +416,6 @@ void Execute(duckdb::ClientContext& context, duckdb::TableFunctionInput& input,
   state.offset += n;
 }
 
-std::optional<std::string> TextConstant(const duckdb::Expression& expr) {
-  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
-    return std::nullopt;
-  }
-  const auto& value =
-    irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue();
-  if (value.IsNull() || value.type().id() != duckdb::LogicalTypeId::VARCHAR) {
-    return std::nullopt;
-  }
-  return duckdb::StringValue::Get(value);
-}
-
 bool IsPath(const duckdb::LogicalGet& get, const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_COLUMN_REF) {
     return false;
@@ -449,14 +437,11 @@ std::optional<std::vector<std::string>> EqualPaths(
       expr.GetExpressionType() != duckdb::ExpressionType::COMPARE_EQUAL) {
     return std::nullopt;
   }
-  const auto& comparison =
-    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
-  const auto& left = duckdb::BoundComparisonExpression::Left(comparison);
-  const auto& right = duckdb::BoundComparisonExpression::Right(comparison);
-  const auto value = IsPath(get, left)    ? TextConstant(right)
-                     : IsPath(get, right) ? TextConstant(left)
-                                          : std::nullopt;
-  if (!value) {
+  const auto [path, constant, type] =
+    duckdb::BoundComparisonExpression::ConstantOnTheRight(
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(expr));
+  const auto* value = duckdb::BoundConstantExpression::TryGetText(constant);
+  if (!value || !IsPath(get, path)) {
     return std::nullopt;
   }
   return std::vector{*value};
@@ -475,11 +460,12 @@ std::optional<std::vector<std::string>> AnyPath(
   }
   std::vector<std::string> paths;
   for (size_t i = 1; i < children.size(); ++i) {
-    auto value = TextConstant(*children[i]);
+    const auto* value =
+      duckdb::BoundConstantExpression::TryGetText(*children[i]);
     if (!value) {
       return std::nullopt;
     }
-    paths.push_back(std::move(*value));
+    paths.push_back(*value);
   }
   return paths;
 }
@@ -497,7 +483,9 @@ std::optional<std::string> PathPrefix(const duckdb::LogicalGet& get,
       !IsPath(get, *children[0])) {
     return std::nullopt;
   }
-  return TextConstant(*children[1]);
+  const auto* prefix =
+    duckdb::BoundConstantExpression::TryGetText(*children[1]);
+  return prefix ? std::optional(*prefix) : std::nullopt;
 }
 
 template<typename Match>
@@ -537,11 +525,8 @@ void RegisterDocsFunctions(duckdb::BuiltinFunctions& builtins) {
     duckdb::TableFunctionSet set{duckdb::Identifier{table.name}};
     for (auto arity = std::min<size_t>(table.arguments.size(), 1);
          arity <= table.arguments.size(); ++arity) {
-      std::vector<duckdb::LogicalType> arguments;
-      arguments.reserve(arity);
-      for (const auto id : table.arguments.first(arity)) {
-        arguments.emplace_back(id);
-      }
+      std::vector<duckdb::LogicalType> arguments{std::from_range,
+                                                 table.arguments.first(arity)};
       duckdb::TableFunction function{duckdb::Identifier{table.name},
                                      std::move(arguments), Execute, Bind, Init};
       function.projection_pushdown = true;

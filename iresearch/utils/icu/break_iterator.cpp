@@ -25,8 +25,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 namespace {
 
 constexpr uint32_t START_STATE = 1;
@@ -427,5 +426,4 @@ bool BreakIterator::IsException(int64_t boundary) const {
   return walked != TrieResult::NO_MATCH;
 }
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

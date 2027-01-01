@@ -179,7 +179,9 @@ class Store final : public catalog::Running,
 
   std::shared_ptr<const irs::DocRemoval> Resolve(
     const std::shared_ptr<const irs::DocRemoval>& removal) const;
-  std::vector<SegmentPatch> Resolve(std::vector<SegmentPatch>&& patches) const;
+  std::vector<SegmentPatch> Resolve(std::vector<SegmentPatch>&& patches) const {
+    return ResolvePatches(*State(), std::move(patches));
+  }
   Tick Conflict(const irs::DocRemoval& removal, Tick snapshot) const;
   Tick LastWrite() const noexcept {
     return _last_write.load(std::memory_order_acquire);
@@ -298,7 +300,9 @@ class Store final : public catalog::Running,
   void ScheduleRecovery(duckdb::ClientContext& context,
                         duckdb::TaskExecutor& replays);
   bool FinishReplay();
-  std::shared_ptr<const StoreVersion> PreloadState() const;
+  std::shared_ptr<const StoreVersion> PreloadState() const {
+    return !_remote && _on_disk && !IsBroken() ? State() : nullptr;
+  }
 
   std::optional<catalog::RecordBuffer> SnapshotRecord(
     const StoreVersion& state, irs::Parallel parallel) const;

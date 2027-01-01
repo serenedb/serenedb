@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -35,15 +36,15 @@ struct JsonSerializer final : Serializer {
   std::vector<bool> property_can_be_omitted;
 
   // Get the current json value
-  inline JSONBuildValue* Current() { return stack.back().val; }
-  inline bool CurrentPropertyCanBeOmitted() {
+  JSONBuildValue* Current() { return stack.back().val; }
+  bool CurrentPropertyCanBeOmitted() {
     return !property_can_be_omitted.empty() && property_can_be_omitted.back();
   }
 
   void AddValue(JSONBuildValue* val, const char* tag);
   // Either adds a value to the current object with the current tag, or appends
   // it to the current array
-  void PushValue(JSONBuildValue* val);
+  void PushValue(JSONBuildValue* val) { AddValue(val, current_tag); }
 
  public:
   using List = TypedList<JsonSerializer>;
@@ -89,30 +90,46 @@ struct JsonSerializer final : Serializer {
   // Nested Types Hooks
   //===--------------------------------------------------------------------===//
   void OnPropertyBegin(const field_id_t field_id, const char* tag) final;
-  void OnPropertyEnd() final;
+  void OnPropertyEnd() final { property_can_be_omitted.pop_back(); }
   void OnOptionalPropertyBegin(const field_id_t field_id, const char* tag,
                                bool present) final;
-  void OnOptionalPropertyEnd(bool present) final;
+  void OnOptionalPropertyEnd(bool) final { property_can_be_omitted.pop_back(); }
 
   void OnListBegin(idx_t count) final;
-  void OnListEnd() final;
+  void OnListEnd() final { stack.pop_back(); }
   void OnObjectBegin() final;
   void OnObjectEnd() final;
   void OnNullableBegin(bool present) final;
-  void OnNullableEnd() final;
+  void OnNullableEnd() final {}
 
   //===--------------------------------------------------------------------===//
   // Primitive Types
   //===--------------------------------------------------------------------===//
   void WriteNull() final;
-  void WriteValue(uint8_t value) final;
-  void WriteValue(int8_t value) final;
-  void WriteValue(uint16_t value) final;
-  void WriteValue(int16_t value) final;
-  void WriteValue(uint32_t value) final;
-  void WriteValue(int32_t value) final;
-  void WriteValue(uint64_t value) final;
-  void WriteValue(int64_t value) final;
+  void WriteValue(uint8_t value) final {
+    PushValue(builder.UnsignedInteger(value));
+  }
+  void WriteValue(int8_t value) final {
+    PushValue(builder.SignedInteger(value));
+  }
+  void WriteValue(uint16_t value) final {
+    PushValue(builder.UnsignedInteger(value));
+  }
+  void WriteValue(int16_t value) final {
+    PushValue(builder.SignedInteger(value));
+  }
+  void WriteValue(uint32_t value) final {
+    PushValue(builder.UnsignedInteger(value));
+  }
+  void WriteValue(int32_t value) final {
+    PushValue(builder.SignedInteger(value));
+  }
+  void WriteValue(uint64_t value) final {
+    PushValue(builder.UnsignedInteger(value));
+  }
+  void WriteValue(int64_t value) final {
+    PushValue(builder.SignedInteger(value));
+  }
   void WriteValue(hugeint_t value) final;
   void WriteValue(uhugeint_t value) final;
   void WriteValue(float value) final;
@@ -120,10 +137,13 @@ struct JsonSerializer final : Serializer {
   void WriteValue(const string_t value) final;
   void WriteValue(const std::string& value) final;
   void WriteValue(const char* value) final;
-  void WriteValue(bool value) final;
+  void WriteValue(bool value) final { PushValue(builder.Boolean(value)); }
   void WriteDataPtr(const_data_ptr_t ptr, idx_t count) final;
 };
 
-void WriteJSONError(JSONStringWriter& writer, const std::exception& exception);
+void WriteJSONErrorFields(JSONStringWriter& writer,
+                          const irs::pg::SqlErrorData& error);
+void WriteJSONError(JSONStringWriter& writer,
+                    const irs::pg::SqlErrorData& error);
 
 }  // namespace duckdb

@@ -38,6 +38,7 @@
 #include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 
@@ -98,7 +99,7 @@ struct TermPositionTraits<std::pair<Pos*, TermInterval>> {
 template<typename Iterator>
 class SinglePositionStrategy {
  public:
-  using Value = typename std::iterator_traits<Iterator>::value_type;
+  using Value = std::iterator_traits<Iterator>::value_type;
   using Traits = TermPositionTraits<Value>;
   using PositionImpl = Traits::PositionImpl;
 
@@ -141,7 +142,7 @@ class SinglePositionStrategy {
 template<typename Iterator>
 class IntervalPositionStrategy {
  public:
-  using Value = typename std::iterator_traits<Iterator>::value_type;
+  using Value = std::iterator_traits<Iterator>::value_type;
   using Traits = TermPositionTraits<Value>;
   using PositionImpl = Traits::PositionImpl;
 
@@ -383,16 +384,18 @@ class PhraseMatcher {
         }
       }
       return static_cast<uint32_t>(std::min<uint64_t>(by_occurrence, kMaxFreq));
+    } else {
+      return freq;
     }
-    return freq;
   }
 
   uint32_t FreqBoundOf(uint32_t freq) const noexcept {
     if constexpr (HasIntervals) {
       return static_cast<uint32_t>(
         std::min<uint64_t>(uint64_t{freq} * _freq_scale, kMaxFreq));
+    } else {
+      return freq;
     }
-    return freq;
   }
 
   std::pair<uint32_t, uint32_t> Offsets() const noexcept
@@ -555,8 +558,8 @@ class PhraseMatcher {
   static Side Whole() noexcept { return {.matches = 1, .boost = kNoBoost}; }
 
   template<bool Forward, bool Backward, bool BackwardFirst = false>
-  uint32_t NextPositionFrom(typename Positions::iterator lead_it) {
-    using Iterator = typename Positions::iterator;
+  uint32_t NextPositionFrom(Positions::iterator lead_it) {
+    using Iterator = Positions::iterator;
     using ReverseIterator = std::reverse_iterator<Iterator>;
     auto& lead = *lead_it->first;
     const auto end = _pos.end();
@@ -587,12 +590,13 @@ class PhraseMatcher {
       if (after.matches != 0 && before.matches != 0) {
         if constexpr (!HasFreq) {
           return 1;
-        }
-        phrase_freq += after.matches * before.matches;
-        if constexpr (HasBoost) {
-          _phrase_boost = std::max(
-            _phrase_boost,
-            std::min({after.boost, before.boost, Traits::Boost(*lead_it)}));
+        } else {
+          phrase_freq += after.matches * before.matches;
+          if constexpr (HasBoost) {
+            _phrase_boost = std::max(
+              _phrase_boost,
+              std::min({after.boost, before.boost, Traits::Boost(*lead_it)}));
+          }
         }
       }
       if (after.exhausted || before.exhausted) {

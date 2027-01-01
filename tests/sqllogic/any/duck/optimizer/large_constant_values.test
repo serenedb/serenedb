@@ -1,0 +1,34 @@
+statement ok
+CREATE TEMP TABLE t AS SELECT i AS x FROM range(10) r(i);
+
+query
+SELECT sum(list_reverse(range(1000000))[x + 1]) AS total FROM t;
+----
+total
+9999945
+
+query
+SELECT len(list_resize([1], 10000000)) AS elements, length(repeat('ab', 5000000)) AS characters;
+----
+elements	characters
+10000000	10000000
+
+statement ok
+CREATE MACRO twice_len(l) AS len(l) + len(l);
+
+statement ok
+CREATE MACRO either_len(c, l) AS CASE WHEN c THEN len(l) ELSE -len(l) END;
+
+query
+SELECT twice_len(range(1000000)) AS doubled, either_len(false, range(10000)) AS negated;
+----
+doubled	negated
+2000000	-10000
+
+query
+SELECT range(3)[i + 1] AS small_item, range(1000000)[i + 1] AS large_item FROM range(3) t(i) ORDER BY i;
+----
+small_item	large_item
+0	0
+1	1
+2	2

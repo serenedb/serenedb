@@ -23,12 +23,13 @@
 #include <limits>
 #include <optional>
 
+#include "iresearch/types/civil.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -36,19 +37,17 @@ namespace duckdb {
 struct DateTruncTable {
   static constexpr int32_t FIRST_YEAR = 1900;
   static constexpr int32_t FIRST_DAY = -25567;
-  static constexpr int32_t YEAR_COUNT = Date::YEAR_INTERVAL;
-  static constexpr int32_t DAY_COUNT = Date::DAYS_PER_YEAR_INTERVAL;
+  static constexpr int32_t YEAR_COUNT = CIVIL_CYCLE_YEARS;
+  static constexpr int32_t DAY_COUNT = CIVIL_CYCLE_DAYS;
   static constexpr int32_t MONTH_COUNT = YEAR_COUNT * Interval::MONTHS_PER_YEAR;
 
   DateTruncTable();
 
-  static inline bool Contains(int64_t days) {
+  static bool Contains(int64_t days) {
     return uint64_t(days - FIRST_DAY) < uint64_t(DAY_COUNT);
   }
-  inline int32_t Month(int64_t days) const {
-    return day_month[days - FIRST_DAY];
-  }
-  inline int64_t MonthStart(int32_t month) const { return month_start[month]; }
+  int32_t Month(int64_t days) const { return day_month[days - FIRST_DAY]; }
+  int64_t MonthStart(int32_t month) const { return month_start[month]; }
 
   uint16_t day_month[DAY_COUNT];
   int32_t month_start[MONTH_COUNT + 1];
@@ -193,28 +192,52 @@ struct DateTrunc {
   }
 
   template<typename T>
-  static inline T FloorDiv(T value, T divisor) {
+  static T FloorDiv(T value, T divisor) {
     return value / divisor - (value % divisor < 0);
   }
 
   template<typename T>
-  static inline T FloorMod(T value, T divisor) {
+  static T FloorMod(T value, T divisor) {
     const T rest = value % divisor;
     return rest < 0 ? rest + divisor : rest;
   }
 
-  static inline int32_t ToDays(date_t input) { return input.days; }
+  //! The microsecond that a timestamp is in
+  template<int64_t PRECISION, bool TIMEZONED>
+  static timestamp_base_t<Interval::MICROS_PER_SEC, TIMEZONED> ToMicros(
+    timestamp_base_t<PRECISION, TIMEZONED> input) {
+    static_assert(PRECISION >= Interval::MICROS_PER_SEC);
+    return timestamp_base_t<Interval::MICROS_PER_SEC, TIMEZONED>(
+      FloorDiv(input.value, PRECISION / Interval::MICROS_PER_SEC));
+  }
 
-  static inline int32_t ToDays(timestamp_t input) {
+  static int32_t ToDays(date_t input) { return input.days; }
+
+  static int32_t ToDays(timestamp_t input) {
     return UnsafeNumericCast<int32_t>(
       FloorDiv(input.value, Interval::MICROS_PER_DAY));
   }
 
   [[noreturn]] static void ThrowOutOfRange() {
-    throw ConversionException("Date and time not in timestamp range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Date and time not in timestamp range"));
   }
 
-  static inline bool TryFromDays(int64_t days, timestamp_t& result) {
+  static inline timestamp_t BucketStart(int64_t micros, int64_t width,
+                                        int64_t anchor) {
+    auto past = FloorMod(micros, width) - anchor;
+    if (past < 0) {
+      past += width;
+    }
+    timestamp_t result;
+    if (__builtin_sub_overflow(micros, past, &result.value) ||
+        !result.IsFinite()) [[unlikely]] {
+      ThrowOutOfRange();
+    }
+    return result;
+  }
+
+  static bool TryFromDays(int64_t days, timestamp_t& result) {
     return !__builtin_mul_overflow(days, Interval::MICROS_PER_DAY,
                                    &result.value);
   }
@@ -227,13 +250,13 @@ struct DateTrunc {
     return result;
   }
 
-  static inline bool TryTruncFixed(timestamp_t input, int64_t interval_us,
-                                   timestamp_t& result) {
+  static bool TryTruncFixed(timestamp_t input, int64_t interval_us,
+                            timestamp_t& result) {
     return !__builtin_mul_overflow(FloorDiv(input.value, interval_us),
                                    interval_us, &result.value);
   }
 
-  static inline bool TryTruncFixed(date_t input, int64_t, timestamp_t& result) {
+  static bool TryTruncFixed(date_t input, int64_t, timestamp_t& result) {
     return TryFromDays(input.days, result);
   }
 
@@ -255,48 +278,6 @@ struct DateTrunc {
     }
   }
 
-  struct YearDay {
-    int64_t year;
-    int64_t year_start;
-    int32_t doy;
-    bool leap;
-  };
-
-  static inline YearDay ToYearDay(int32_t days) {
-    int32_t cycle = 0;
-    uint32_t n = static_cast<uint32_t>(days);
-    if (n >= static_cast<uint32_t>(Date::DAYS_PER_YEAR_INTERVAL)) [[unlikely]] {
-      cycle = FloorDiv(days, Date::DAYS_PER_YEAR_INTERVAL);
-      n = UnsafeNumericCast<uint32_t>(days -
-                                      cycle * Date::DAYS_PER_YEAR_INTERVAL);
-    }
-    uint32_t year_offset = n / 365;
-    year_offset -=
-      n < UnsafeNumericCast<uint32_t>(Date::CUMULATIVE_YEAR_DAYS[year_offset]);
-    const int32_t year_start = Date::CUMULATIVE_YEAR_DAYS[year_offset];
-    return {
-      int64_t(cycle) * Date::YEAR_INTERVAL + year_offset + Date::EPOCH_YEAR,
-      int64_t(cycle) * Date::DAYS_PER_YEAR_INTERVAL + year_start,
-      UnsafeNumericCast<int32_t>(n) - year_start,
-      Date::CUMULATIVE_YEAR_DAYS[year_offset + 1] - year_start == 366};
-  }
-
-  static inline int64_t YearStart(int64_t year) {
-    const int64_t offset = year - Date::EPOCH_YEAR;
-    const int64_t cycle = FloorDiv(offset, int64_t(Date::YEAR_INTERVAL));
-    return cycle * Date::DAYS_PER_YEAR_INTERVAL +
-           Date::CUMULATIVE_YEAR_DAYS[offset - cycle * Date::YEAR_INTERVAL];
-  }
-
-  static inline int32_t MonthOf(const YearDay& yd) {
-    return (yd.leap ? Date::LEAP_MONTH_PER_DAY_OF_YEAR
-                    : Date::MONTH_PER_DAY_OF_YEAR)[yd.doy];
-  }
-
-  static inline int64_t MonthStart(const YearDay& yd, int32_t month) {
-    return yd.year_start + (yd.leap ? Date::CUMULATIVE_LEAP_DAYS
-                                    : Date::CUMULATIVE_DAYS)[month - 1];
-  }
   static inline bool TryTableMonthStart(int32_t days, int64_t months,
                                         int64_t& start) {
     if (!DateTruncTable::Contains(days)) {
@@ -310,8 +291,8 @@ struct DateTrunc {
   }
 
   static int64_t YearsStart(int32_t days, int64_t years, int64_t first_year) {
-    return YearStart(
-      FloorDiv(ToYearDay(days).year - first_year, years) * years + first_year);
+    const auto year = AnyDayToYearDay(days).year - first_year;
+    return AnyCivilToDay(FloorDiv(year, years) * years + first_year, 1);
   }
 
   static inline int64_t MonthIndex(int64_t days) {
@@ -319,10 +300,10 @@ struct DateTrunc {
       return int64_t(DateTruncTable::FIRST_YEAR) * Interval::MONTHS_PER_YEAR +
              DateTruncTable::INSTANCE.Month(days);
     }
-    const auto yd = ToYearDay(UnsafeNumericCast<int32_t>(days));
-    return yd.year * Interval::MONTHS_PER_YEAR + MonthOf(yd) - 1;
+    const auto date = AnyDayToCivil(days);
+    return int64_t{date.year} * Interval::MONTHS_PER_YEAR + date.month - 1;
   }
-  static inline int64_t MonthIndex(timestamp_t input) {
+  static int64_t MonthIndex(timestamp_t input) {
     return MonthIndex(int64_t(ToDays(input)));
   }
   static inline int64_t MonthIndexStartDays(int64_t months) {
@@ -332,26 +313,53 @@ struct DateTrunc {
         year > std::numeric_limits<int32_t>::max()) [[unlikely]] {
       ThrowOutOfRange();
     }
-    const bool leap = Date::IsLeapYear(UnsafeNumericCast<int32_t>(year));
-    return YearStart(year) +
-           (leap ? Date::CUMULATIVE_LEAP_DAYS : Date::CUMULATIVE_DAYS)[month];
+    return AnyCivilToDay(year, month + 1);
   }
-  static inline timestamp_t MonthIndexStart(int64_t months) {
+  static timestamp_t MonthIndexStart(int64_t months) {
     return FromDays(MonthIndexStartDays(months));
   }
 
-  struct MillenniumOperator {
-    static inline int64_t Days(int32_t days) {
-      return YearsStart(days, 1000, 1);
-    }
-
+  //! The start of a date's or a timestamp's part is the day that 'OP::Days'
+  //! returns, an interval keeps a multiple of 'OP::MONTHS'
+  template<typename OP>
+  struct MonthsOperator {
     template<typename TA, typename TR>
     static inline TR Operation(TA input) {
-      return FromDays(Days(ToDays(input)));
+      if constexpr (std::is_same_v<TA, interval_t>) {
+        input.months = input.months / OP::MONTHS * OP::MONTHS;
+        input.days = 0;
+        input.micros = 0;
+        return input;
+      } else {
+        return FromDays(OP::Days(ToDays(input)));
+      }
     }
   };
 
-  struct CenturyOperator {
+  template<int64_t MICROS_PER_PART>
+  struct FixedOperator {
+    static constexpr int64_t MICROS = MICROS_PER_PART;
+
+    template<typename TA, typename TR>
+    static inline TR Operation(TA input) {
+      if constexpr (std::is_same_v<TA, interval_t>) {
+        input.micros = input.micros / MICROS * MICROS;
+        return input;
+      } else {
+        return TruncFixed(input, MICROS);
+      }
+    }
+  };
+
+  struct MillenniumOperator : MonthsOperator<MillenniumOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_MILLENIUM;
+
+    static int64_t Days(int32_t days) { return YearsStart(days, 1000, 1); }
+  };
+
+  struct CenturyOperator : MonthsOperator<CenturyOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_CENTURY;
+
     static inline int64_t Days(int32_t days) {
       constexpr int32_t year_1901 = DateTruncTable::FIRST_DAY + 365;
       constexpr int32_t year_2001 = year_1901 + 36525;
@@ -361,20 +369,16 @@ struct DateTrunc {
       }
       const int64_t offset = int64_t(days) - year_2001;
       const int64_t cycle_start =
-        FloorDiv(offset, int64_t(Date::DAYS_PER_YEAR_INTERVAL)) *
-        Date::DAYS_PER_YEAR_INTERVAL;
+        FloorDiv(offset, int64_t(CIVIL_CYCLE_DAYS)) * CIVIL_CYCLE_DAYS;
       const int64_t century =
         std::min<int64_t>((offset - cycle_start) / 36524, 3);
       return year_2001 + cycle_start + century * 36524;
     }
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return FromDays(Days(ToDays(input)));
-    }
   };
 
-  struct DecadeOperator {
+  struct DecadeOperator : MonthsOperator<DecadeOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_DECADE;
+
     static inline int64_t Days(int32_t days) {
       int64_t start = 0;
       if (TryTableMonthStart(days, Interval::MONTHS_PER_DECADE, start)) {
@@ -382,62 +386,47 @@ struct DateTrunc {
       }
       return YearsStart(days, 10, 0);
     }
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return FromDays(Days(ToDays(input)));
-    }
   };
 
-  struct YearOperator {
+  struct YearOperator : MonthsOperator<YearOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_YEAR;
+
     static inline int64_t Days(int32_t days) {
       int64_t start = 0;
       if (TryTableMonthStart(days, Interval::MONTHS_PER_YEAR, start)) {
         return start;
       }
-      return ToYearDay(days).year_start;
-    }
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return FromDays(Days(ToDays(input)));
+      return int64_t{days} + 1 - AnyDayToYearDay(days).day;
     }
   };
 
-  struct QuarterOperator {
+  struct QuarterOperator : MonthsOperator<QuarterOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_QUARTER;
+
     static inline int64_t Days(int32_t days) {
       int64_t start = 0;
       if (TryTableMonthStart(days, Interval::MONTHS_PER_QUARTER, start)) {
         return start;
       }
-      const auto yd = ToYearDay(days);
-      return MonthStart(yd, 1 + ((MonthOf(yd) - 1) / 3) * 3);
-    }
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return FromDays(Days(ToDays(input)));
+      const auto date = AnyDayToCivil(days);
+      return AnyCivilToDay(date.year, (date.month - 1) / 3 * 3 + 1);
     }
   };
 
-  struct MonthOperator {
+  struct MonthOperator : MonthsOperator<MonthOperator> {
+    static constexpr auto MONTHS = 1;
+
     static inline int64_t Days(int32_t days) {
       int64_t start = 0;
       if (TryTableMonthStart(days, 1, start)) {
         return start;
       }
-      const auto yd = ToYearDay(days);
-      return MonthStart(yd, MonthOf(yd));
-    }
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return FromDays(Days(ToDays(input)));
+      return int64_t{days} + 1 - AnyDayToCivil(days).day;
     }
   };
 
   struct WeekOperator {
-    static inline int64_t Days(int32_t days) {
+    static int64_t Days(int64_t days) {
       return EPOCH_MONDAY +
              FloorDiv(days - EPOCH_MONDAY, int64_t(Interval::DAYS_PER_WEEK)) *
                Interval::DAYS_PER_WEEK;
@@ -445,75 +434,37 @@ struct DateTrunc {
 
     template<typename TA, typename TR>
     static inline TR Operation(TA input) {
-      return FromDays(Days(ToDays(input)));
+      if constexpr (std::is_same_v<TA, interval_t>) {
+        input.days =
+          input.days / Interval::DAYS_PER_WEEK * Interval::DAYS_PER_WEEK;
+        input.micros = 0;
+        return input;
+      } else {
+        return FromDays(Days(ToDays(input)));
+      }
     }
   };
 
-  struct ISOYearOperator {
-    static inline int64_t Days(int32_t days) {
-      const auto thursday =
-        UnsafeNumericCast<int32_t>(WeekOperator::Days(days) + 3);
-      const auto january_fourth = YearStart(ToYearDay(thursday).year) + 3;
-      return WeekOperator::Days(UnsafeNumericCast<int32_t>(january_fourth));
-    }
+  struct ISOYearOperator : MonthsOperator<ISOYearOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_YEAR;
 
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return FromDays(Days(ToDays(input)));
+    static int64_t Days(int32_t days) {
+      const auto thursday = WeekOperator::Days(days) + 3;
+      return WeekOperator::Days(thursday + 4 - AnyDayToYearDay(thursday).day);
     }
   };
 
   struct DayOperator {
-    static inline int64_t Days(int32_t days) { return days; }
+    static int64_t Days(int32_t days) { return days; }
 
     template<typename TA, typename TR>
     static inline TR Operation(TA input) {
-      return TruncFixed(input, Interval::MICROS_PER_DAY);
-    }
-  };
-
-  struct HourOperator {
-    static constexpr int64_t MICROS = Interval::MICROS_PER_HOUR;
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return TruncFixed(input, MICROS);
-    }
-  };
-
-  struct MinuteOperator {
-    static constexpr int64_t MICROS = Interval::MICROS_PER_MINUTE;
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return TruncFixed(input, MICROS);
-    }
-  };
-
-  struct SecondOperator {
-    static constexpr int64_t MICROS = Interval::MICROS_PER_SEC;
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return TruncFixed(input, MICROS);
-    }
-  };
-
-  struct MillisecondOperator {
-    static constexpr int64_t MICROS = Interval::MICROS_PER_MSEC;
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return TruncFixed(input, MICROS);
-    }
-  };
-
-  struct MicrosecondOperator {
-    static constexpr int64_t MICROS = 1;
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return TruncFixed(input, MICROS);
+      if constexpr (std::is_same_v<TA, interval_t>) {
+        input.micros = 0;
+        return input;
+      } else {
+        return TruncFixed(input, Interval::MICROS_PER_DAY);
+      }
     }
   };
 
@@ -545,124 +496,22 @@ struct DateTrunc {
       case DatePartSpecifier::JULIAN_DAY:
         return func(DayOperator());
       case DatePartSpecifier::HOUR:
-        return func(HourOperator());
+        return func(FixedOperator<Interval::MICROS_PER_HOUR>());
       case DatePartSpecifier::MINUTE:
-        return func(MinuteOperator());
+        return func(FixedOperator<Interval::MICROS_PER_MINUTE>());
       case DatePartSpecifier::SECOND:
       case DatePartSpecifier::EPOCH:
-        return func(SecondOperator());
+        return func(FixedOperator<Interval::MICROS_PER_SEC>());
       case DatePartSpecifier::MILLISECONDS:
-        return func(MillisecondOperator());
+        return func(FixedOperator<Interval::MICROS_PER_MSEC>());
       case DatePartSpecifier::MICROSECONDS:
-        return func(MicrosecondOperator());
+        return func(FixedOperator<1>());
       default:
-        throw NotImplementedException(
-          "Specifier type not implemented for DATETRUNC");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("Specifier type not implemented for DATETRUNC"));
     }
   }
 };
-
-template<>
-inline interval_t DateTrunc::MillenniumOperator::Operation(interval_t input) {
-  input.days = 0;
-  input.micros = 0;
-  input.months = (input.months / Interval::MONTHS_PER_MILLENIUM) *
-                 Interval::MONTHS_PER_MILLENIUM;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::CenturyOperator::Operation(interval_t input) {
-  input.days = 0;
-  input.micros = 0;
-  input.months = (input.months / Interval::MONTHS_PER_CENTURY) *
-                 Interval::MONTHS_PER_CENTURY;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::DecadeOperator::Operation(interval_t input) {
-  input.days = 0;
-  input.micros = 0;
-  input.months =
-    (input.months / Interval::MONTHS_PER_DECADE) * Interval::MONTHS_PER_DECADE;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::YearOperator::Operation(interval_t input) {
-  input.days = 0;
-  input.micros = 0;
-  input.months =
-    (input.months / Interval::MONTHS_PER_YEAR) * Interval::MONTHS_PER_YEAR;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::QuarterOperator::Operation(interval_t input) {
-  input.days = 0;
-  input.micros = 0;
-  input.months = (input.months / Interval::MONTHS_PER_QUARTER) *
-                 Interval::MONTHS_PER_QUARTER;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::MonthOperator::Operation(interval_t input) {
-  input.days = 0;
-  input.micros = 0;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::WeekOperator::Operation(interval_t input) {
-  input.micros = 0;
-  input.days = (input.days / Interval::DAYS_PER_WEEK) * Interval::DAYS_PER_WEEK;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::ISOYearOperator::Operation(interval_t input) {
-  return YearOperator::Operation<interval_t, interval_t>(input);
-}
-
-template<>
-inline interval_t DateTrunc::DayOperator::Operation(interval_t input) {
-  input.micros = 0;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::HourOperator::Operation(interval_t input) {
-  input.micros =
-    (input.micros / Interval::MICROS_PER_HOUR) * Interval::MICROS_PER_HOUR;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::MinuteOperator::Operation(interval_t input) {
-  input.micros =
-    (input.micros / Interval::MICROS_PER_MINUTE) * Interval::MICROS_PER_MINUTE;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::SecondOperator::Operation(interval_t input) {
-  input.micros =
-    (input.micros / Interval::MICROS_PER_SEC) * Interval::MICROS_PER_SEC;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::MillisecondOperator::Operation(interval_t input) {
-  input.micros =
-    (input.micros / Interval::MICROS_PER_MSEC) * Interval::MICROS_PER_MSEC;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::MicrosecondOperator::Operation(interval_t input) {
-  return input;
-}
 
 }  // namespace duckdb

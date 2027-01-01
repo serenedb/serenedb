@@ -46,7 +46,6 @@ class HitBatcher {
 
   HitBatcher(const HitBatcher&) = delete;
   HitBatcher& operator=(const HitBatcher&) = delete;
-  ~HitBatcher();
 
   // `filters` are this segment's ACTIVE pushed `.col`/score table filters,
   // applied in-scan (RowGroup::Scan-style: codec Filter narrows survivors,

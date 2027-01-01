@@ -23,16 +23,17 @@
 
 #include <absl/container/node_hash_set.h>
 
+#include "iresearch/utils/containers/equal_for.hpp"
+
 namespace irs::containers {
 
 template<
   typename T,
-  typename Hash =
-    typename absl::container_internal::NodeHashSetPolicy<T>::DefaultHash,
-  typename Eq =
-    typename absl::container_internal::NodeHashSetPolicy<T>::DefaultEq,
+  typename Hash = absl::container_internal::NodeHashSetPolicy<T>::DefaultHash,
+  typename Eq = EqualFor<
+    Hash, typename absl::container_internal::NodeHashSetPolicy<T>::DefaultEq>,
   typename Allocator =
-    typename absl::container_internal::NodeHashSetPolicy<T>::DefaultAlloc>
+    absl::container_internal::NodeHashSetPolicy<T>::DefaultAlloc>
 using NodeHashSet = absl::node_hash_set<T, Hash, Eq, Allocator>;
 
 }  // namespace irs::containers

@@ -1,0 +1,47 @@
+statement ok
+CREATE SEQUENCE roshan_calls;
+
+statement ok
+CREATE MACRO wake_roshan() AS DATE '2024-02-27' + nextval('roshan_calls')::INTEGER;
+
+query
+SELECT wake_roshan() <> TIMESTAMP '2024-02-28 12:00:00' AS still_sleeping;
+----
+still_sleeping
+t
+
+query
+SELECT wake_roshan() < TIMESTAMP '2024-02-29 12:00:00' AS before_lunch;
+----
+before_lunch
+t
+
+query
+SELECT TIMESTAMP '2024-02-29 12:00:00' >= wake_roshan() AS still_february;
+----
+still_february
+f
+
+query
+SELECT wake_roshan() <= TIMESTAMP '2024-03-02 12:00:00' AS still_in_time;
+----
+still_in_time
+t
+
+query
+SELECT TIMESTAMP '2024-03-03 12:00:00' > wake_roshan() AS late_for_rosh;
+----
+late_for_rosh
+t
+
+query
+SELECT wake_roshan() IS DISTINCT FROM TIMESTAMP '2024-03-04 12:00:00' AS no_aegis;
+----
+no_aegis
+t
+
+query
+SELECT currval('roshan_calls') AS missed_calls;
+----
+missed_calls
+6

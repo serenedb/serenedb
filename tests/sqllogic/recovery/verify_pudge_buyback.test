@@ -1,0 +1,44 @@
+statement ok
+SET threads = 1;
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET sdb_faults = 'verify_progress';
+
+statement ok
+SET asof_loop_join_threshold = 0;
+
+query
+SELECT coalesce(deaths.hero, gold.hero) AS player, gold.tick AS payday, count(deaths.tick) AS deaths, min(deaths.tick) AS first_tick
+FROM (SELECT CASE WHEN i % 2 = 0 THEN 'Pudge' ELSE 'Chinchopa' END AS hero, i AS tick FROM range(8192) t(i)) deaths
+ASOF FULL JOIN (VALUES ('Pudge', 2048), ('Pudge', 4096), ('Chinchopa', 6144), ('Roshan', 9001)) gold(hero, tick)
+ON deaths.hero = gold.hero AND deaths.tick >= gold.tick
+GROUP BY player, payday ORDER BY player, payday NULLS LAST;
+----
+player	payday	deaths	first_tick
+Chinchopa	6144	1024	6145
+Chinchopa	NULL	3072	1
+Pudge	2048	1024	2048
+Pudge	4096	2048	4096
+Pudge	NULL	1024	0
+Roshan	9001	0	NULL
+
+statement ok
+PRAGMA verify_parallelism;
+
+statement ok
+SET sdb_faults = 'force_external';
+
+query
+SELECT count(*) AS pings,
+       count(*) FILTER (WHERE gold.tick IS NULL) AS broke,
+       count(*) FILTER (WHERE deaths.tick IS NULL) AS still_alive,
+       count(*) FILTER (WHERE deaths.tick = gold.tick) AS instant_buyback,
+       sum(gold.tick) FILTER (WHERE deaths.tick < 0) AS refund
+FROM range(524288) deaths(tick)
+FULL OUTER JOIN range(262144, 786432) gold(tick) ON deaths.tick = gold.tick;
+----
+pings	broke	still_alive	instant_buyback	refund
+786432	262144	262144	262144	NULL

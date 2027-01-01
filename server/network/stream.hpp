@@ -88,9 +88,7 @@ class Stream final {
   IoExecutor& Executor() noexcept { return _io; }
   bool IsOpen() const noexcept { return _socket.is_open(); }
   bool IsTls() const noexcept { return _ssl != nullptr; }
-  bool ReadsInto() const noexcept {
-    return _tls_lock != nullptr || (_ssl == nullptr && !_injected);
-  }
+  bool ReadsInto() const noexcept { return _tls_lock || (!_ssl && !_injected); }
   void DecryptOnIo(absl::Mutex& lock) noexcept { _tls_lock = &lock; }
   void LimitLastRecord(size_t bytes) noexcept { _last_record = bytes; }
   SSL* Tls() const noexcept { return _ssl; }
@@ -160,13 +158,13 @@ class Stream final {
   void ArmRead(std::span<char> into, Deliver&& deliver, Handler&& handler) {
     LowWater(_keep_low_water);
     _read_armed.store(true, std::memory_order_relaxed);
-    if (_tls_lock != nullptr) {
+    if (_tls_lock) {
       TlsReadOp<std::decay_t<Deliver>, std::decay_t<Handler>> op{
         this, into, std::forward<Deliver>(deliver),
         std::forward<Handler>(handler)};
       if (TlsBuffered()) {
         asio_ns::post(_socket.get_executor(),
-                      [op = std::move(op)]() mutable { op({}, 0); });
+                      [op = std::move(op)] mutable { op({}, 0); });
       } else {
         WaitReadable(std::move(op));
       }
@@ -189,7 +187,7 @@ class Stream final {
                   const asio_ns::error_code& ec, size_t written) mutable {
       SDB_PARK_ONCE_ON_FAILURE("pause_write_completed");
       _sent += written;
-      if (_ssl != nullptr) {
+      if (_ssl) {
         _inflight.clear();
       } else {
         _outgoing.clear();
@@ -198,7 +196,7 @@ class Stream final {
       _write_armed.store(false, std::memory_order_release);
       handler(ec, written);
     };
-    if (_ssl != nullptr) {
+    if (_ssl) {
       _inflight.swap(_output);
       const auto sent = std::exchange(_output_sent, 0);
       asio_ns::async_write(
@@ -324,7 +322,9 @@ class Stream final {
   asio_ns::error_code AwaitWakeable(Arm&& arm, Clock::time_point until,
                                     size_t& bytes, bool& expired);
   asio_ns::error_code AwaitRead(std::span<char> into, size_t& read);
-  asio_ns::error_code AwaitFill(std::span<char> into, size_t& read);
+  asio_ns::error_code AwaitFill(std::span<char> into, size_t& read) {
+    return AwaitRead(into.first(std::min<size_t>(into.size(), 1)), read);
+  }
   asio_ns::error_code AwaitWritable();
   Status Send(std::span<const asio_ns::const_buffer>& rest, size_t& skip);
   bool ReadFull(std::span<char> into);

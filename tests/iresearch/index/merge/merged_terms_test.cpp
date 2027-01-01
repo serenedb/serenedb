@@ -101,7 +101,7 @@ TEST_P(TermMergeTest, LongRunsAndSharedTermsMatchTheOracle) {
 
   irs::FunctionFieldOptions field_options{SketchedColumns,
                                           tests::MakeNormColumnIdProvider(),
-                                          DEFAULT_ROW_GROUP_SIZE,
+                                          duckdb::DEFAULT_ROW_GROUP_SIZE,
                                           {}};
   const irs::SegmentWriterOptions options{
     .field_options = &field_options,

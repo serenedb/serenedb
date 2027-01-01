@@ -1,0 +1,41 @@
+statement ok
+CREATE TABLE replay(hero TEXT, gold INT);
+
+statement ok
+CREATE TABLE recap(hero TEXT PRIMARY KEY, kills INT, bounty INT);
+
+statement count 2
+INSERT INTO recap VALUES ('Pudge', 0, 0), ('Chinchopa', 0, 0);
+
+statement ok
+CREATE TRIGGER fight_over AFTER INSERT ON replay
+REFERENCING NEW TABLE AS fight FOR EACH STATEMENT
+  UPDATE recap AS r SET (kills, bounty) = (
+    SELECT count(*), coalesce(sum(f.gold), 0) FROM fight AS f WHERE f.hero = r.hero
+  );
+
+statement ok
+ALTER TABLE replay RENAME COLUMN gold TO coins;
+
+statement ok
+ALTER TABLE recap RENAME COLUMN bounty TO gold_won;
+
+statement count 3
+INSERT INTO replay VALUES ('Pudge', 100), ('Chinchopa', 150), ('Pudge', 250);
+
+query
+SELECT hero, kills, gold_won FROM recap ORDER BY hero;
+----
+hero	kills	gold_won
+Chinchopa	1	150
+Pudge	2	350
+
+statement count 1
+INSERT INTO replay VALUES ('Chinchopa', 900);
+
+query
+SELECT hero, kills, gold_won FROM recap ORDER BY hero;
+----
+hero	kills	gold_won
+Chinchopa	1	900
+Pudge	0	0

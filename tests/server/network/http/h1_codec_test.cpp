@@ -134,7 +134,7 @@ TEST(NetworkH1Codec, HeadFragmentationInvariant) {
       Connection connection{chunk};
       const HeadResult result = connection.ReadHead(request, step);
       ASSERT_TRUE(result.ok) << "chunk=" << chunk << " step=" << step;
-      EXPECT_EQ(result.request.method, HttpMethod::Get);
+      EXPECT_EQ(result.request.method, irs::http::Method::Get);
       EXPECT_EQ(result.request.target,
                 "/path/longer-than-any-inline-string?q=1");
       EXPECT_EQ(result.request.Header(HttpHeader::Host), "example");
@@ -200,7 +200,7 @@ TEST(NetworkH1Codec, ContentLengthFraming) {
   const HeadResult result = connection.ReadHead(
     "POST /ingest HTTP/1.1\r\nHost: h\r\nContent-Length: 11\r\n\r\n");
   ASSERT_TRUE(result.ok);
-  EXPECT_EQ(result.request.method, HttpMethod::Post);
+  EXPECT_EQ(result.request.method, irs::http::Method::Post);
   EXPECT_EQ(result.content_length, 11u);
   EXPECT_FALSE(result.chunked);
 }
@@ -211,7 +211,7 @@ TEST(NetworkH1Codec, DecodeChunkedBody) {
     "POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n");
   ASSERT_TRUE(result.ok);
   EXPECT_TRUE(result.chunked);
-  EXPECT_EQ(result.request.method, HttpMethod::Post);
+  EXPECT_EQ(result.request.method, irs::http::Method::Post);
 
   sdb::message::Buffer out{256, 4096};
   sdb::message::Writer writer{out};

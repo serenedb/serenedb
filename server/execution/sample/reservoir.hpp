@@ -21,11 +21,11 @@
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 
+namespace duckdb {
+
 // Originally intended to be the vector size, but in order to run on
 // vector size = 2, we had to change it.
-#define FIXED_SAMPLE_SIZE 2048
-
-namespace duckdb {
+inline constexpr idx_t FIXED_SAMPLE_SIZE = 2048;
 
 enum class SampleType : uint8_t {
   BLOCKING_SAMPLE = 0,
@@ -41,7 +41,7 @@ enum class SamplingState : uint8_t {
 class ReservoirRNG : public RandomEngine {
  public:
   // return type must be called result type to be a valid URNG
-  typedef uint32_t result_type;
+  using result_type = uint32_t;
 
   explicit ReservoirRNG(int64_t seed) : RandomEngine(seed) {}
 
@@ -60,9 +60,7 @@ class ReservoirRNG : public RandomEngine {
 class BaseReservoirSampling {
  public:
   explicit BaseReservoirSampling(int64_t seed);
-  BaseReservoirSampling();
-
-  void InitializeReservoirWeights(idx_t cur_size, idx_t sample_size);
+  BaseReservoirSampling() : BaseReservoirSampling(1) {}
 
   void SetNextEntry();
 
@@ -112,12 +110,11 @@ class BlockingSample {
 
   std::unique_ptr<BaseReservoirSampling> base_reservoir_sample;
   //! The sample type
-  SampleType type;
+  SampleType type{SampleType::BLOCKING_SAMPLE};
 
  public:
   explicit BlockingSample(int64_t seed = -1)
-    : base_reservoir_sample(std::make_unique<BaseReservoirSampling>(seed)),
-      type(SampleType::BLOCKING_SAMPLE) {}
+    : base_reservoir_sample(std::make_unique<BaseReservoirSampling>(seed)) {}
   virtual ~BlockingSample() = default;
 
   //! Add a chunk of data to the sample
@@ -128,7 +125,9 @@ class BlockingSample {
   //! Helper functions needed to merge two reservoirs while respecting weights
   //! of sampled rows
   std::pair<double, idx_t> PopFromWeightQueue();
-  idx_t GetPriorityQueueSize();
+  idx_t GetPriorityQueueSize() {
+    return base_reservoir_sample->reservoir_weights.size();
+  }
 
  public:
   template<typename T>
@@ -146,8 +145,8 @@ class ReservoirSample : public BlockingSample {
  public:
   static constexpr const SampleType TYPE = SampleType::RESERVOIR_SAMPLE;
 
-  constexpr static idx_t FIXED_SAMPLE_SIZE_MULTIPLIER = 10;
-  constexpr static idx_t SPARE_ROWS_DIVISOR = 8;
+  static constexpr idx_t FIXED_SAMPLE_SIZE_MULTIPLIER = 10;
+  static constexpr idx_t SPARE_ROWS_DIVISOR = 8;
   // size is small enough, then the threshold to switch
   // The smaller of the std vec size and the fixed sample size.
   // During 'fast' sampling, we want every new vector to have the potential
@@ -155,7 +154,7 @@ class ReservoirSample : public BlockingSample {
   // size, then samples in the sample have a higher weight than new samples
   // coming in. i.e during vector_size=2, 2 new samples will not be significant
   // compared 2048 samples from 204800 tuples.
-  constexpr static idx_t FAST_TO_SLOW_THRESHOLD =
+  static constexpr idx_t FAST_TO_SLOW_THRESHOLD =
     std::min<idx_t>(STANDARD_VECTOR_SIZE, 60);
 
   ReservoirSample(Allocator& allocator, idx_t sample_count, int64_t seed = 1);
@@ -184,14 +183,16 @@ class ReservoirSample : public BlockingSample {
   void UpdateSampleAppend(DataChunk& this_, DataChunk& other,
                           SelectionVector& other_sel, idx_t append_count) const;
 
-  idx_t GetTuplesSeen() const;
+  idx_t GetTuplesSeen() const {
+    return base_reservoir_sample->num_entries_seen_total;
+  }
   idx_t NumSamplesCollected() const;
   idx_t GetActiveSampleCount() const;
 
   //! Fetches a chunk from the sample. Note that this method is destructive and
   //! should only be used after the sample is completely built.
   std::unique_ptr<DataChunk> GetChunk() override;
-  void Finalize() override;
+  void Finalize() override {}
   void Verify();
 
   // map is [index in input chunk] -> [index in sample chunk]. Both are
@@ -232,8 +233,8 @@ class ReservoirSample : public BlockingSample {
 //! The reservoir sample sample_size class maintains a streaming sample of
 //! variable size
 class ReservoirSamplePercentage : public BlockingSample {
-  constexpr static idx_t RESERVOIR_THRESHOLD = 100000;
-  constexpr static idx_t SPARE_ROWS = 2;
+  static constexpr idx_t RESERVOIR_THRESHOLD = 100000;
+  static constexpr idx_t SPARE_ROWS = 2;
 
  public:
   static constexpr const SampleType TYPE =

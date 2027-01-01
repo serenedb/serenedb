@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 
 namespace duckdb {
@@ -64,10 +65,6 @@ struct QueryLocation {
   //! One-past-the-end byte of the region
   uint32_t End() const { return offset + length; }
 
-  int CursorPosition() const {
-    return IsValid() ? static_cast<int>(offset) + 1 : -1;
-  }
-
   //! Bridge back to optional_idx (start offset only) for legacy single-position
   //! consumers
   optional_idx GetOffset() const {
@@ -97,6 +94,21 @@ struct QueryLocation {
 
   bool operator==(const QueryLocation& rhs) const = default;
 };
+
+template<typename T>
+concept Located = requires(const T& what) { what.GetQueryLocation(); };
+
+inline void SetLocation(irs::pg::SqlErrorData& error,
+                        QueryLocation location) noexcept {
+  if (location.IsValid()) {
+    error.cursorpos = static_cast<int>(location.offset) + 1;
+    error.cursorlen = static_cast<int>(location.length);
+  }
+}
+
+inline void SetLocation(irs::pg::SqlErrorData& error, const Located auto& at) {
+  SetLocation(error, at.GetQueryLocation());
+}
 
 std::string MessageAt(std::string_view query, std::string_view error_message,
                       optional_idx error_loc, idx_t error_length = 0,

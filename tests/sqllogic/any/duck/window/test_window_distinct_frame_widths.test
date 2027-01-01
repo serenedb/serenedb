@@ -1,0 +1,56 @@
+control substitution on
+
+foreach rows 1 2 32 33 1024 1025 2100
+
+statement ok
+CREATE OR REPLACE TABLE d AS SELECT i, i * 7919 % 41 AS x FROM range(${rows}) AS r(i);
+
+foreach width 0 1 30 31 32 1022 1023 1024 5000
+
+query
+SELECT count(*) AS wrong FROM (SELECT sum(DISTINCT x) OVER (ORDER BY i ROWS BETWEEN ${width} PRECEDING AND CURRENT ROW) AS framed, (SELECT sum(DISTINCT x) FROM d AS e WHERE e.i BETWEEN d.i - ${width} AND d.i) AS joined FROM d) AS q WHERE framed IS DISTINCT FROM joined;
+----
+wrong
+0
+
+
+query
+SELECT count(*) AS wrong FROM (SELECT sum(DISTINCT x) FILTER (WHERE i % 3 <> 0) OVER (ORDER BY i ROWS BETWEEN 2 FOLLOWING AND ${width} FOLLOWING) AS framed, (SELECT sum(DISTINCT x) FROM d AS e WHERE e.i BETWEEN d.i + 2 AND d.i + ${width} AND e.i % 3 <> 0) AS joined FROM d) AS q WHERE framed IS DISTINCT FROM joined;
+----
+wrong
+0
+
+endloop
+
+query
+SELECT count(*) AS wrong FROM (SELECT sum(DISTINCT x) OVER (ORDER BY i) AS running, (SELECT sum(DISTINCT x) FROM d AS e WHERE e.i <= d.i) AS joined, sum(DISTINCT x) OVER () AS whole, (SELECT sum(DISTINCT x) FROM d) AS total FROM d) AS q WHERE running IS DISTINCT FROM joined OR whole IS DISTINCT FROM total;
+----
+wrong
+0
+
+
+query
+SELECT count(*) AS wrong FROM (SELECT sum(DISTINCT x) OVER (PARTITION BY i % 3 ORDER BY i ROWS BETWEEN i % 40 PRECEDING AND 3 FOLLOWING) AS framed, (SELECT sum(DISTINCT x) FROM d AS e WHERE e.i % 3 = d.i % 3 AND e.i BETWEEN d.i - 3 * (d.i % 40) AND d.i + 9) AS joined FROM d) AS q WHERE framed IS DISTINCT FROM joined;
+----
+wrong
+0
+
+
+query
+SELECT count(*) AS wrong FROM (SELECT list_sort(list(DISTINCT x) OVER (PARTITION BY i // 50 ORDER BY i)) AS framed, (SELECT list_sort(list(DISTINCT x)) FROM d AS e WHERE e.i // 50 = d.i // 50 AND e.i <= d.i) AS joined FROM d) AS q WHERE framed IS DISTINCT FROM joined;
+----
+wrong
+0
+
+endloop
+
+query
+SELECT n, count(*) AS rows, sum(len(largest)) AS kept, max(largest[1]) AS most, min(largest[-1]) AS least FROM (SELECT n, max(DISTINCT x, n) OVER (PARTITION BY n ORDER BY i) AS largest FROM (SELECT i, i % 3 + 1 AS n, i * 7 % 11 AS x FROM range(200) AS r(i)) AS t) AS q GROUP BY n ORDER BY n;
+----
+n	rows	kept	most	least
+1	67	67	10	0
+2	67	133	10	6
+3	66	195	10	1
+
+statement ok
+DROP TABLE d;

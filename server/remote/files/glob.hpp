@@ -20,12 +20,14 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <exception>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/io/files/file_list.hpp"
@@ -34,6 +36,9 @@
 #include "server/remote/files/store.hpp"
 
 namespace irs::httpfs {
+
+bool IsGlob(std::string_view path);
+std::string_view LiteralPrefix(std::string_view pattern);
 
 std::vector<std::string_view> SplitPath(std::string_view path);
 
@@ -77,7 +82,6 @@ class ListingGlob final : public duckdb::LazyMultiFileList {
     Hierarchical,
     Listing,
   };
-  class Task;
 
   uint64_t Concurrency() const;
   ListPage List(std::string_view prefix, bool delimited,
@@ -108,6 +112,6 @@ class ListingGlob final : public duckdb::LazyMultiFileList {
 bool ListDirectory(Store& store, std::string_view prefix, bool recursive,
                    bool markers,
                    duckdb::optional_ptr<duckdb::FileOpener> opener,
-                   const std::function<void(duckdb::OpenFileInfo&)>& callback);
+                   absl::FunctionRef<void(duckdb::OpenFileInfo&)> callback);
 
 }  // namespace irs::httpfs

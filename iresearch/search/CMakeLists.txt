@@ -23,8 +23,7 @@ target_sources(
         explain/describe.cpp
         explain/factors.cpp
         explain/names.cpp
-        fill/make_all_docs.cpp
-        fill/make_all_scored.cpp
+        fill/make_all.cpp
         fill/make_posting.cpp
         fill/make_root.cpp
         filters/all.cpp
@@ -51,16 +50,14 @@ target_sources(
         hits/make_all.cpp
         hits/make_boosted_posting.cpp
         hits/make_posting.cpp
-        lead/make_all_docs.cpp
-        lead/make_all_scored.cpp
+        lead/make_all.cpp
         lead/make_posting.cpp
         match/compiled_phrase.cpp
         match/phrase_hits.cpp
         match/row_values.cpp
         match/token_phrase.cpp
         plan/profile.cpp
-        probe/make_all_docs.cpp
-        probe/make_all_scored.cpp
+        probe/make_all.cpp
         probe/make_posting.cpp
         queries/boolean.cpp
         queries/docs_mask.cpp
@@ -75,6 +72,7 @@ target_sources(
         scorers/make_window.cpp
         scorers/root_window.cpp
         scorers/score_function.cpp
+        scorers/scorer.cpp
         terms/acceptor.cpp
         terms/pattern_cache.cpp
         top/make.cpp

@@ -20,11 +20,8 @@
 
 #pragma once
 
-#include <atomic>
 #include <coroutine>
-#include <cstdint>
 #include <memory>
-#include <yaclib/exe/job.hpp>
 
 #include "server/network/cpu_resumer.hpp"
 #include "server/network/io/asio_ns.hpp"
@@ -43,7 +40,7 @@ class IoResumer final : public Resumable,
     bool await_ready() const noexcept { return false; }
     template<typename Promise>
     void await_suspend(std::coroutine_handle<Promise> handle) noexcept {
-      _runner._job = &handle.promise();
+      _runner._job.Set(handle.promise());
     }
     void await_resume() const noexcept {}
 
@@ -56,14 +53,14 @@ class IoResumer final : public Resumable,
   void Finish() noexcept { _finished = true; }
 
   void RequestRun() noexcept final {
-    if (_run.fetch_add(2, std::memory_order_acq_rel) == 0) {
+    if (_job.Wake()) {
       Post();
     }
   }
 
   void Start() noexcept {
     _finished = false;
-    _run.fetch_add(1, std::memory_order_acq_rel);
+    _job.Start();
     Post();
   }
 
@@ -73,20 +70,16 @@ class IoResumer final : public Resumable,
   }
 
   void Run() noexcept {
-    _run.exchange(1, std::memory_order_acq_rel);
-    _job->Call();
-    if (_finished) {
-      return;
-    }
-    if (_run.fetch_sub(1, std::memory_order_acq_rel) != 1) {
+    _job.Enter();
+    _job.Call();
+    if (!_finished && !_job.Leave()) {
       Post();
     }
   }
 
   asio_ns::any_io_executor _executor;
-  yaclib::Job* _job = nullptr;
+  HostedJob _job;
   bool _finished = false;
-  std::atomic<uint32_t> _run{1};
 };
 
 }  // namespace sdb::network

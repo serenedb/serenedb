@@ -15,8 +15,6 @@
 
 namespace duckdb {
 
-class FileSystem;
-
 //! What the operating system can tell us about processes: who we are, who is
 //! still alive, and who to name in an error message.
 struct ProcessUtil {
@@ -27,7 +25,7 @@ struct ProcessUtil {
   static bool ProcessIsRunning(int64_t pid);
   //! Best-effort description of a process - its name, and its owner where we
   //! can get it - for error messages. Empty when the platform cannot say.
-  static std::string GetProcessDescription(FileSystem& fs, int64_t pid);
+  static std::string GetProcessDescription(int64_t pid);
 };
 
 }  // namespace duckdb

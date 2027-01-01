@@ -1,0 +1,52 @@
+statement ok
+CREATE VIEW amounts AS
+SELECT seq, copies,
+       decimal_average(price) EXPORT_STATE AS price_state,
+       sum(units) EXPORT_STATE AS units_state,
+       count(price) EXPORT_STATE AS item_state
+FROM (VALUES (1, 2, 1.22::DECIMAL(9,2), 10000000000000000000::HUGEINT),
+             (2, 2, 1.23, -10000000000000000001),
+             (3, 2, 1.24, 7),
+             (4, 3, NULL, NULL),
+             (5, 0, 99.00, 99),
+             (6, NULL, -88.00, -88),
+             (7, 1, -1.23, 3),
+             (8, 1, -1.24, 4)) AS t(seq, copies, price, units)
+GROUP BY seq, copies;
+
+query
+SELECT seq,
+       finalize(combine_aggr(price_state, copies) OVER w) AS mean_price,
+       finalize(combine_aggr(units_state, copies) OVER w) AS units,
+       finalize(combine_aggr(item_state, copies) OVER w) AS items
+FROM amounts
+WINDOW w AS (ORDER BY seq ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
+ORDER BY seq;
+----
+seq	mean_price	units	items
+1	1.22	20000000000000000000	2
+2	1.22	-2	4
+3	1.24	-19999999999999999988	4
+4	1.24	14	2
+5	NULL	NULL	0
+6	NULL	NULL	0
+7	-1.23	3	1
+8	-1.24	7	2
+
+query
+SELECT seq,
+       finalize(combine_aggr(price_state, copies) FILTER (WHERE seq <> 3) OVER w) AS mean_price,
+       finalize(combine_aggr(item_state, copies) FILTER (WHERE seq <> 3) OVER w) AS items
+FROM amounts
+WINDOW w AS (ORDER BY seq ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE CURRENT ROW)
+ORDER BY seq;
+----
+seq	mean_price	items
+1	1.23	2
+2	1.22	2
+3	1.23	2
+4	NULL	0
+5	NULL	0
+6	-1.23	1
+7	-1.24	1
+8	-1.23	1

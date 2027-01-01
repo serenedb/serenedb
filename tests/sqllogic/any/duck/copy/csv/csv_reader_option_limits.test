@@ -1,0 +1,76 @@
+control substitution on
+
+statement ok
+COPY (SELECT 1 AS id, 'ok' AS s) TO '${__TEST_DIR__}/options.csv' (FORMAT CSV, HEADER true);
+
+
+statement ok
+SET SESSION file_search_path = '${__TEST_DIR__}';
+
+
+onlyif duckdb
+query error
+SELECT * FROM read_csv('options.csv', comment = 'é');
+----
+Invalid Input Error: The comment option cannot exceed a size of 1 byte.
+
+LINE 1: SELECT * FROM read_csv('options.csv', comment = 'é');
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+skipif duckdb
+query error
+SELECT * FROM read_csv('options.csv', comment = 'é');
+----
+db error: ERROR: The comment option cannot exceed a size of 1 byte.
+
+
+onlyif duckdb
+query error
+SELECT * FROM read_csv('options.csv', delim = '*****');
+----
+Invalid Input Error: The delimiter option cannot exceed a size of 4 bytes.
+
+LINE 1: SELECT * FROM read_csv('options.csv', delim = '*****');
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+skipif duckdb
+query error
+SELECT * FROM read_csv('options.csv', delim = '*****');
+----
+db error: ERROR: The delimiter option cannot exceed a size of 4 bytes.
+
+
+statement ok
+CREATE TABLE dst(id INTEGER, s VARCHAR);
+
+
+statement error
+COPY dst FROM '${__TEST_DIR__}/options.csv' (FORMAT CSV, AUTO_DETECT false, HEADER true, SAMPLE_SIZE 0);
+----
+<REGEX>:^(?:db error: ERROR|Binder Error): Unsupported parameter for SAMPLE_SIZE: cannot be smaller than 1\n$
+
+
+statement error
+COPY dst FROM '${__TEST_DIR__}/options.csv' (FORMAT CSV, AUTO_DETECT false, HEADER true, BUFFER_SIZE 0);
+----
+<REGEX>:^(?:db error: ERROR|Invalid Input Error): Buffer Size option must be higher than 0\n$
+
+
+statement error
+COPY dst FROM '${__TEST_DIR__}/options.csv' (FORMAT CSV, AUTO_DETECT false, HEADER true, NULLSTR [['a'], ['b']]);
+----
+<REGEX>:^(?:db error: ERROR|Binder Error): CSV Reader function option "nullstr" requires a non-empty list of possible null strings \(varchar\) as input\n$
+
+
+statement error
+COPY dst FROM '${__TEST_DIR__}/options.csv' (FORMAT CSV, AUTO_DETECT false, HEADER true, NULLSTR [[1]]);
+----
+<REGEX>:^(?:db error: ERROR|Binder Error): CSV Reader function option "nullstr" requires a non-empty list of possible null strings \(varchar\) as input\n$
+
+
+statement error
+COPY dst FROM '${__TEST_DIR__}/options.csv' (FORMAT CSV, AUTO_DETECT false, HEADER true, BUFFER_SIZE 16, MAX_LINE_SIZE 64);
+----
+<REGEX>:^(?:db error: ERROR|Invalid Input Error): Buffer Size of 16 must be a higher value than the maximum line size 64\n$

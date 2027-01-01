@@ -73,21 +73,19 @@ statement error NULL is not supported
 COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (NULL null);
 
 # delimiter must not appear in the NULL specification
-statement error DELIMITER must not appear in the NULL specification and vice versa
+statement error COPY delimiter character must not appear in the NULL specification
 COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (NULL 'null,', DELIMITER ',');
 
-# serened's COPY takes a one-byte delimiter, as PostgreSQL does (https://github.com/serenedb/serenedb/issues/2959)
 statement error
 COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (DELIMITER 'null', NULL 'null');
 ----
-db error: ERROR: COPY delimiter must be a single one-byte character
+db error: ERROR: COPY delimiter character must not appear in the NULL specification
 
 
-# as above
 statement error
-COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (DELIMITER 'null', NULL 'nu');
+COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (DELIMITER 'nu', NULL 'null');
 ----
-db error: ERROR: COPY delimiter must be a single one-byte character
+db error: ERROR: COPY delimiter character must not appear in the NULL specification
 
 
 # no parameter type

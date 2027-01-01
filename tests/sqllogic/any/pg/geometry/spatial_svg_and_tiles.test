@@ -1,0 +1,112 @@
+# The SVG path of every kind of geometry, and the edges of map tiles.
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT shape, relative, digits, ST_AsSVG(shape::geometry, relative, digits) AS svg
+FROM (VALUES
+  ('POLYGON((0 0,10 0,10 10,0 10,0 0),(2 2,2 4,4 4,4 2,2 2))', 0, 15),
+  ('POLYGON((0 0,10 0,10 10,0 10,0 0),(2 2,2 4,4 4,4 2,2 2))', 1, 15),
+  ('LINESTRING(0.4 0,0.8 0,1.2 0)', 1, 0),
+  ('LINESTRING(0.4 0.4,0.8 -0.6,1.2 0)', 1, 0),
+  ('LINESTRING(0.123456 0.5,1.1 1.26,2.249 3)', 1, 2),
+  ('LINESTRING(1 1,1 1)', 0, 15),
+  ('LINESTRING EMPTY', 0, 15),
+  ('GEOMETRYCOLLECTION(POINT EMPTY,POINT(1 2))', 0, 15),
+  ('GEOMETRYCOLLECTION(POINT(1 2),POINT EMPTY,POINT(3 4))', 0, 15),
+  ('GEOMETRYCOLLECTION(POINT(1 2),LINESTRING(0 0,1 1))', 1, 2),
+  ('GEOMETRYCOLLECTION EMPTY', 0, 15),
+  ('MULTIPOINT((1 2),(3 4))', 1, 15),
+  ('MULTILINESTRING((0 0,1 1),(2 2,3 3))', 1, 15),
+  ('MULTIPOLYGON(((0 0,1 0,1 1,0 0)),((5 5,6 5,6 6,5 5),(5.1 5.1,5.2 5.1,5.2 5.2,5.1 5.1)))', 0, 15),
+  ('MULTIPOLYGON(((0 0,1 0,1 1,0 0)),((5 5,6 5,6 6,5 5)))', 1, 1),
+  ('POINT(-0.04 0.04)', 0, 1),
+  ('POINT EMPTY', 0, 15)
+) AS v(shape, relative, digits) ORDER BY shape COLLATE "C", relative;
+----
+shape	relative	digits	svg
+GEOMETRYCOLLECTION EMPTY	0	15	(empty)
+GEOMETRYCOLLECTION(POINT EMPTY,POINT(1 2))	0	15	cx="1" cy="-2"
+GEOMETRYCOLLECTION(POINT(1 2),LINESTRING(0 0,1 1))	1	2	x="1" y="-2";M 0 0 l 1 -1
+GEOMETRYCOLLECTION(POINT(1 2),POINT EMPTY,POINT(3 4))	0	15	cx="1" cy="-2";cx="3" cy="-4"
+LINESTRING EMPTY	0	15	(empty)
+LINESTRING(0.123456 0.5,1.1 1.26,2.249 3)	1	2	M 0.12 -0.5 l 0.98 -0.76 1.15 -1.74
+LINESTRING(0.4 0,0.8 0,1.2 0)	1	0	M 0 0 l 1 0 0 0
+LINESTRING(0.4 0.4,0.8 -0.6,1.2 0)	1	0	M 0 0 l 1 1 0 -1
+LINESTRING(1 1,1 1)	0	15	M 1 -1 L 1 -1
+MULTILINESTRING((0 0,1 1),(2 2,3 3))	1	15	M 0 0 l 1 -1 M 2 -2 l 1 -1
+MULTIPOINT((1 2),(3 4))	1	15	x="1" y="-2",x="3" y="-4"
+MULTIPOLYGON(((0 0,1 0,1 1,0 0)),((5 5,6 5,6 6,5 5)))	1	1	M 0 0 l 1 0 0 -1 z M 5 -5 l 1 0 0 -1 z
+MULTIPOLYGON(((0 0,1 0,1 1,0 0)),((5 5,6 5,6 6,5 5),(5.1 5.1,5.2 5.1,5.2 5.2,5.1 5.1)))	0	15	M 0 0 L 1 0 1 -1 Z M 5 -5 L 6 -5 6 -6 Z M 5.1 -5.1 L 5.2 -5.1 5.2 -5.2 Z
+POINT EMPTY	0	15	(empty)
+POINT(-0.04 0.04)	0	1	cx="0" cy="0"
+POLYGON((0 0,10 0,10 10,0 10,0 0),(2 2,2 4,4 4,4 2,2 2))	0	15	M 0 0 L 10 0 10 -10 0 -10 Z M 2 -2 L 2 -4 4 -4 4 -2 Z
+POLYGON((0 0,10 0,10 10,0 10,0 0),(2 2,2 4,4 4,4 2,2 2))	1	15	M 0 0 l 10 0 0 -10 -10 0 z M 2 -2 l 0 -2 2 0 0 2 z
+
+
+query
+SELECT ST_AsSVG('POINT(1 2)'::geometry) AS defaults, ST_AsSVG('LINESTRING(1 2,3 4)'::geometry, 1) AS relative;
+----
+defaults	relative
+cx="1" cy="-2"	M 1 -2 l 2 -2
+
+
+query
+SELECT z, count(*) FILTER (WHERE ST_XMax(ST_TileEnvelope(z, x, y)) <> ST_XMin(ST_TileEnvelope(z, x + 1, y))) AS left_and_right, count(*) FILTER (WHERE ST_YMin(ST_TileEnvelope(z, x, y)) <> ST_YMax(ST_TileEnvelope(z, x, y + 1))) AS top_and_bottom
+FROM generate_series(1, 20, 3) AS z(z), generate_series(0, 14) AS x(x), generate_series(0, 14, 7) AS y(y)
+WHERE x < (1 << z) - 1 AND y < (1 << z) - 1 GROUP BY z ORDER BY z;
+----
+z	left_and_right	top_and_bottom
+1	0	0
+4	0	0
+7	0	0
+10	0	0
+13	0	0
+16	0	0
+19	0	0
+
+
+query
+SELECT x, y, digits, ST_AsSVG(ST_MakePoint(x::FLOAT8, y::FLOAT8), 0, digits) AS svg
+FROM (VALUES
+  ('123456.1', '0.1', 15),
+  ('123456.123456789', '1e-20', 15),
+  ('1e20', '1e-7', 15),
+  ('123456.123456789', '0.3', 3),
+  ('1234567890.123456789', '-0.7', 15),
+  ('0.30000000000000004', '2.675', 2),
+  ('0.30000000000000004', '0.1234567890123456', 15),
+  ('999999999999999', '1e15', 15),
+  ('1.005', '1.015', 2),
+  ('9.995', '99.96', 1),
+  ('0.5', '1.5', 0),
+  ('2.5', '0.51', 0),
+  ('-0.04', '0.06', 1),
+  ('-1e-20', '5e-324', 15),
+  ('1.23456789e300', '-1.5e-9', 3),
+  ('9.5e20', '1e-8', 3),
+  ('100', '-1200', 0),
+  ('0', '-0', 15)
+) AS v(x, y, digits) ORDER BY x COLLATE "C", digits;
+----
+x	y	digits	svg
+-0.04	0.06	1	cx="0" cy="-0.1"
+-1e-20	5e-324	15	cx="-1e-20" cy="-5e-324"
+0	-0	15	cx="0" cy="0"
+0.30000000000000004	2.675	2	cx="0.3" cy="-2.68"
+0.30000000000000004	0.1234567890123456	15	cx="0.3" cy="-0.123456789012346"
+0.5	1.5	0	cx="0" cy="-2"
+1.005	1.015	2	cx="1" cy="-1.02"
+1.23456789e300	-1.5e-9	3	cx="1.235e+300" cy="1.5e-9"
+100	-1200	0	cx="100" cy="1200"
+123456.1	0.1	15	cx="123456.1" cy="-0.1"
+123456.123456789	0.3	3	cx="123456.123" cy="-0.3"
+123456.123456789	1e-20	15	cx="123456.123456789" cy="-1e-20"
+1234567890.123456789	-0.7	15	cx="1234567890.1234567" cy="0.7"
+1e20	1e-7	15	cx="1e+20" cy="-0.0000001"
+2.5	0.51	0	cx="2" cy="-1"
+9.5e20	1e-8	3	cx="9.5e+20" cy="-1e-8"
+9.995	99.96	1	cx="10" cy="-100"
+999999999999999	1e15	15	cx="999999999999999" cy="-1e+15"

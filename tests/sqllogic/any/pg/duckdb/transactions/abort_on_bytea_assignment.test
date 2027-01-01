@@ -1,0 +1,38 @@
+statement ok
+CREATE TEMP TABLE preserved(i INTEGER);
+
+statement ok
+BEGIN;
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO preserved VALUES (42);
+
+statement ok
+COMMIT;
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO preserved VALUES (84);
+
+statement error (?i).*(BLOB -> INTEGER|integer but expression is of type bytea).*
+INSERT INTO preserved VALUES ('\x150000000040'::BYTEA);
+
+statement error
+SELECT 42;
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
+
+statement ok
+COMMIT;
+
+query
+SELECT i FROM preserved ORDER BY i;
+----
+i
+42

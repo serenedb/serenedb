@@ -74,8 +74,8 @@ enum class KeyKinds : uint8_t {
 
 bool OfKinds(const search::KeySpec& spec, KeyKinds kinds) {
   return spec.key.HoldsOneColumn() &&
-         (kinds == KeyKinds::All ||
-          (spec.kind == search::KeyKind::Unique && !spec.deferred));
+         (kinds == KeyKinds::All || (spec.kind == search::KeyKind::Unique &&
+                                     !duckdb::IsDeferrable(spec.check_mode)));
 }
 
 struct KeyTerms {
@@ -598,15 +598,16 @@ bool ScanBindData::IsColumnNotNull(ColumnId col_id) const {
 
 void ScanBindData::SetFilter(irs::Filter::ptr filter) {
   search.filter = std::move(filter);
-  if (!relation.OnTable() || score.vector || ts_dict.Active() ||
-      offsets.Active()) {
-    pinned_key = PinnedKey::None;
-  } else if (PinsKeyValue(*this, KeyKinds::Unique)) {
-    pinned_key = PinnedKey::Unique;
-  } else {
-    pinned_key = PinsKeyValue(*this, KeyKinds::All) ? PinnedKey::NonUnique
-                                                    : PinnedKey::None;
-  }
+  pinned_key = [&] {
+    if (!MayPinKey()) {
+      return PinnedKey::None;
+    }
+    if (PinsKeyValue(*this, KeyKinds::Unique)) {
+      return PinnedKey::Unique;
+    }
+    return PinsKeyValue(*this, KeyKinds::All) ? PinnedKey::NonUnique
+                                              : PinnedKey::None;
+  }();
 }
 
 std::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(

@@ -19,7 +19,9 @@
 #include <utility>
 
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/vector/executor/errors.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
@@ -115,43 +117,6 @@ struct StructTypeResult {
   }
 };
 
-template<typename A_TYPE>
-struct StructTypeUnary {
-  A_TYPE a_val;
-
-  using STRUCT_STATE = StructTypeState<A_TYPE>;
-  using RESULT_STATE = StructTypeResult<A_TYPE>;
-
-  IRS_FORCE_INLINE static bool ConstructType(STRUCT_STATE& state, idx_t i,
-                                             StructTypeUnary<A_TYPE>& result) {
-    return state.Read(i, result.a_val);
-  }
-
-  static void AssignResult(RESULT_STATE& state, idx_t i,
-                           StructTypeUnary<A_TYPE> value) {
-    state.Write(i, value.a_val);
-  }
-};
-
-template<typename A_TYPE, typename B_TYPE>
-struct StructTypeBinary {
-  A_TYPE a_val;
-  B_TYPE b_val;
-
-  using STRUCT_STATE = StructTypeState<A_TYPE, B_TYPE>;
-  using RESULT_STATE = StructTypeResult<A_TYPE, B_TYPE>;
-
-  IRS_FORCE_INLINE static bool ConstructType(
-    STRUCT_STATE& state, idx_t i, StructTypeBinary<A_TYPE, B_TYPE>& result) {
-    return state.Read(i, result.a_val, result.b_val);
-  }
-
-  static void AssignResult(RESULT_STATE& state, idx_t i,
-                           StructTypeBinary<A_TYPE, B_TYPE> value) {
-    state.Write(i, value.a_val, value.b_val);
-  }
-};
-
 template<typename A_TYPE, typename B_TYPE, typename C_TYPE>
 struct StructTypeTernary {
   A_TYPE a_val;
@@ -214,7 +179,8 @@ struct GenericListType {
 
   static bool ConstructType(STRUCT_STATE& state, idx_t i,
                             GenericListType<CHILD_TYPE>& result) {
-    throw InternalException("FIXME: implement ConstructType for lists");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("FIXME: implement ConstructType for lists"));
   }
 
   static void AssignResult(RESULT_STATE& state, idx_t i,
@@ -243,8 +209,8 @@ struct GenericExecutor {
   static constexpr bool IS_OPTIONAL<std::optional<T>> = true;
 
   template<typename TYPE>
-  IRS_FORCE_INLINE static bool ReadArgument(typename TYPE::STRUCT_STATE& state,
-                                            idx_t i, TYPE& arg) {
+  IRS_FORCE_INLINE static bool ReadArgument(TYPE::STRUCT_STATE& state, idx_t i,
+                                            TYPE& arg) {
     return state.main_data.validity.RowIsValid(
              state.main_data.sel->get_index(i)) &&
            TYPE::ConstructType(state, i, arg);
@@ -253,6 +219,7 @@ struct GenericExecutor {
   template<typename RESULT_TYPE, typename... ARGS, typename FUNC>
   static void Execute(const std::array<const Vector*, sizeof...(ARGS)>& inputs,
                       Vector& result, idx_t count, FUNC& fun) {
+    RequireInlineCall<FUNC>();
     const bool constant = absl::c_all_of(inputs, [](const Vector* input) {
       return input->GetVectorType() == VectorType::CONSTANT_VECTOR;
     });
@@ -288,10 +255,11 @@ struct GenericExecutor {
     idx_t count = (*inputs.begin())->size();
     for (auto* v : inputs) {
       if (v->size() != count) {
-        throw InternalException(
-          "Mismatch in input vector sizes for GenericExecutor - "
-          "expected %d rows but got %d",
-          count, v->size());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Mismatch in input vector sizes for GenericExecutor - expected ",
+            count, " rows but got ", v->size()));
       }
     }
     return count;

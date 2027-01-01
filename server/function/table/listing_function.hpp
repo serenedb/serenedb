@@ -36,13 +36,14 @@
 #include <vector>
 
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
-#include "iresearch/utils/error/error_manager.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/function/table_function.hpp"
 
 namespace duckdb {
@@ -62,7 +63,7 @@ struct ListedCell {
   static LogicalType Type() { return LogicalType::VARCHAR; }
   static void Write(Vector& vector, idx_t row, std::string_view value) {
     if (!Value::StringIsValid(value)) {
-      throw ErrorManager::InvalidUnicodeError(value, "value construction");
+      irs::utf8_utils::ThrowInvalid(value, "value construction");
     }
     FlatVector::GetDataMutable<string_t>(vector)[row] =
       StringVector::AddStringOrBlob(vector, value);
@@ -221,11 +222,7 @@ class ListedRows {
   Row* Next(ClientContext&) {
     return next < rows.size() ? &rows[next++] : nullptr;
   }
-  double Progress() const {
-    return rows.empty() ? 100.0
-                        : 100.0 * static_cast<double>(next) /
-                            static_cast<double>(rows.size());
-  }
+  double Progress() const { return Percent(next, rows.size()); }
 
  private:
   std::vector<Row> rows;

@@ -61,7 +61,7 @@ inline bool ScoreIsIgnored(const Filter& node,
     return true;
   }
   const auto* const scorer = ScorerOf(node, ctx);
-  return scorer != nullptr && IsUnscored(*scorer);
+  return scorer && IsUnscored(*scorer);
 }
 
 inline bool ScoreIsConstant(const Filter& node,

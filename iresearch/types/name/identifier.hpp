@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <absl/hash/hash.h>
+#include <absl/container/hash_container_defaults.h>
 #include <absl/strings/str_cat.h>
 
 #include <compare>
@@ -40,6 +40,9 @@ namespace duckdb {
 
 class Identifier {
  public:
+  using absl_container_hash = absl::DefaultHashContainerHash<std::string_view>;
+  using absl_container_eq = absl::DefaultHashContainerEq<std::string_view>;
+
   Identifier() = default;
   Identifier(const char* name) : _name{name} {}
   Identifier(std::string name) noexcept : _name{std::move(name)} {}
@@ -60,7 +63,6 @@ class Identifier {
   bool EndsWith(std::string_view suffix) const noexcept {
     return _name.ends_with(suffix);
   }
-  hash_t Hash() const { return absl::Hash<std::string_view>{}(_name); }
 
   friend bool operator==(const Identifier& lhs,
                          const Identifier& rhs) = default;
@@ -123,22 +125,6 @@ inline std::string operator+(char lhs, const Identifier& rhs) {
   return absl::StrCat(std::string_view{&lhs, 1}, rhs);
 }
 
-struct IdentifierHashFunction {
-  using is_transparent = void;
-
-  size_t operator()(std::string_view name) const {
-    return absl::Hash<std::string_view>{}(name);
-  }
-};
-
-struct IdentifierEquality {
-  using is_transparent = void;
-
-  bool operator()(std::string_view lhs, std::string_view rhs) const {
-    return lhs == rhs;
-  }
-};
-
 struct IdentifierCompare {
   using is_transparent = void;
 
@@ -148,13 +134,9 @@ struct IdentifierCompare {
 };
 
 template<typename T>
-using identifier_map_t =
-  irs::containers::FlatHashMap<Identifier, T, IdentifierHashFunction,
-                               IdentifierEquality>;
+using identifier_map_t = irs::containers::FlatHashMap<Identifier, T>;
 
-using identifier_set_t =
-  irs::containers::FlatHashSet<Identifier, IdentifierHashFunction,
-                               IdentifierEquality>;
+using identifier_set_t = irs::containers::FlatHashSet<Identifier>;
 
 template<typename T>
 using identifier_tree_t = std::map<Identifier, T, IdentifierCompare>;

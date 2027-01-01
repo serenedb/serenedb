@@ -27,6 +27,9 @@ class ConcatFlatteningRule final : public Rule {
                                     bool is_root) const final;
 
   static bool IsConcatOperator(const BoundFunctionExpression& function);
+  static std::unique_ptr<Expression> Rebind(
+    ClientContext& context, const BoundFunctionExpression& concat,
+    std::vector<std::unique_ptr<Expression>> operands);
 
  private:
   static constexpr std::string_view kFunctions[] = {"||"};

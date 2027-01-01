@@ -52,6 +52,22 @@ SET disabled_optimizers='join_filter_pushdown'
 statement ok
 RESET disabled_optimizers
 
+# a barrier is always evaluated after the other filters of a scan
+query
+SELECT * FROM secrets WHERE __internal_barrier(s::INT = 42) AND id = 2
+----
+2	42
+
+query
+SELECT * FROM secrets WHERE id = 2 AND __internal_barrier(s::INT = 42)
+----
+2	42
+
+query
+SELECT * FROM secrets WHERE __internal_barrier(s::INT = 42) AND s IS NOT NULL AND id = 2
+----
+2	42
+
 # a barrier is never pushed below an operator that removes rows
 statement ok
 CREATE TABLE t AS SELECT i FROM range(10) t(i)

@@ -1,0 +1,70 @@
+control substitution on
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+statement ok
+CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+statement ok
+CREATE SCHEMA srv_${__DATABASE__}.${__DATABASE__};
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY vipv_en AS split_text(case := 'lower') WITH (frequency, position);
+
+# An index on a view takes the columns that partition an Iceberg table from the
+# partition values of its files, and returns and filters them like the table.
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.vipv (
+  id INTEGER, body TEXT, u UUID, x BYTEA, n DECIMAL(9,2), b BOOLEAN, l BIGINT, f REAL,
+  g DOUBLE PRECISION, d DATE, t TIME, ts TIMESTAMP, tz TIMESTAMPTZ, s TEXT)
+PARTITIONED BY (u, x, n, b, l, f, g, d, t, ts, tz, s);
+
+statement count 2
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.vipv VALUES
+  (1, 'red fox', 'f79c3e09-677c-4bbd-a479-3f349cb785e7', '\x00ff', 90.12, true, 1234, 1.5, -2.25,
+   '2024-03-01', '12:34:56.5', '2024-03-01 12:34:56.123456', '2024-03-01 12:34:56+00', '1234'),
+  (2, 'red owl', '00000000-0000-0000-0000-000000000001', '\xdead', -3.75, false, -9, 100.25, 1e300,
+   '1969-06-01', '00:00:00', '1969-06-01 01:02:03', '1969-06-01 01:02:03+00', '');
+
+statement ok
+CREATE VIEW vipv AS SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.vipv;
+
+statement ok
+CREATE INDEX vipv_i ON vipv USING inverted (body vipv_en) WITH (compaction_interval = 0);
+
+query
+SELECT id, u, x, n, b, l, f, g FROM vipv_i WHERE body @@ 'red' ORDER BY id;
+----
+id	u	x	n	b	l	f	g
+1	f79c3e09-677c-4bbd-a479-3f349cb785e7	\\x00ff	90.12	t	1234	1.5	-2.25
+2	00000000-0000-0000-0000-000000000001	\\xdead	-3.75	f	-9	100.25	1e+300
+
+query
+SELECT count(*) AS same
+FROM vipv_i i JOIN srv_${__DATABASE__}.${__DATABASE__}.vipv r
+  ON (i.id, i.u, i.x, i.n, i.b, i.l, i.f, i.g, i.d, i.t, i.ts, i.tz, i.s) =
+     (r.id, r.u, r.x, r.n, r.b, r.l, r.f, r.g, r.d, r.t, r.ts, r.tz, r.s)
+WHERE i.body @@ 'red';
+----
+same
+2
+
+query
+SELECT id FROM vipv_i WHERE body @@ 'red' AND u = 'f79c3e09-677c-4bbd-a479-3f349cb785e7';
+----
+id
+1
+
+query
+SELECT id FROM vipv_i WHERE body @@ 'red' AND u < '10000000-0000-0000-0000-000000000000';
+----
+id
+2
+
+query
+SELECT id FROM vipv_i WHERE body @@ 'red' AND n > 0 AND x = '\x00ff' AND ts > '2000-01-01';
+----
+id
+1

@@ -20,9 +20,14 @@ namespace duckdb {
 class TableFunctionBinder : public ExpressionBinder {
  public:
   TableFunctionBinder(Binder& binder, ClientContext& context,
-                      std::string table_function_name = std::string(),
-                      std::string clause = "Table function",
-                      bool identifiers_are_strings = false);
+                      std::string table_function_name_p = std::string(),
+                      std::string clause_p = "Table function",
+                      bool identifiers_are_strings_p = false)
+    : ExpressionBinder(binder, context),
+      identifiers_are_strings(identifiers_are_strings_p),
+      names_are_values(identifiers_are_strings_p),
+      table_function_name(std::move(table_function_name_p)),
+      clause(std::move(clause_p)) {}
 
  public:
   void DisableSQLValueFunctions() { accept_sql_value_functions = false; }
@@ -35,7 +40,9 @@ class TableFunctionBinder : public ExpressionBinder {
   BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr,
                             idx_t depth, bool root_expression = false) override;
 
-  std::string UnsupportedAggregateMessage() override;
+  std::string UnsupportedAggregateMessage() override {
+    return absl::StrCat(clause, " cannot contain aggregates!");
+  }
 
  private:
   //! Whether sql_value_functions (GetSQLValueFunctionName) are considered when

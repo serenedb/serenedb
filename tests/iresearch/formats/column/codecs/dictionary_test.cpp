@@ -268,7 +268,7 @@ TEST_F(DictionaryTest, RowsInAnyOrderComeOnceAndByEntry) {
           std::vector<std::vector<Text>> groups(3);
           auto state =
             column.InitScan(std::make_shared<irs::ReadContext>(opened.reader));
-          state.st.use = irs::RowUse::AnyOrder;
+          state.st.any_order = true;
           for (uint64_t pos = 0; pos < kRows; pos += window) {
             const auto take = std::min<duckdb::idx_t>(kRows - pos, window);
             duckdb::Vector out{column.Type(), STANDARD_VECTOR_SIZE};
@@ -307,42 +307,35 @@ TEST_F(DictionaryTest, RowsInAnyOrderComeOnceAndByEntry) {
         SCOPED_TRACE(absl::StrCat(name, ", ",
                                   magic_enum::enum_name(compression.kind), ", ",
                                   tested, ", each value once"));
+        irs::DistinctState distinct;
         auto state =
           column.InitScan(std::make_shared<irs::ReadContext>(opened.reader));
-        state.st.use = irs::RowUse::EachOnce;
+        state.distinct = &distinct;
         for (uint64_t first = 0; first < kRows; first += kRowGroup) {
           const uint64_t end = std::min<uint64_t>(first + kRowGroup, kRows);
+          if (!column.ListsValues(first / kRowGroup)) {
+            ASSERT_EQ("many values and nulls", name);
+            continue;
+          }
           std::map<Text, size_t> expected;
           for (uint64_t row = first; row != end; ++row) {
             if (auto text = value(row); keeps(text)) {
               expected.try_emplace(std::move(text), 1);
             }
           }
-          const auto live = column.RowsOnce(state, first);
-          ASSERT_EQ(end, live.block_end);
-          if (live.end == end) {
-            ASSERT_EQ("many values and nulls", name);
-            break;
-          }
+          const auto filter_state = filter.executor ? filter.State() : nullptr;
           std::map<Text, size_t> found;
-          for (uint64_t pos = first; pos < live.end;
-               pos += STANDARD_VECTOR_SIZE) {
-            const auto take =
-              std::min<duckdb::idx_t>(live.end - pos, STANDARD_VECTOR_SIZE);
+          for (uint64_t rows = 0; rows == 0;) {
             duckdb::Vector out{column.Type(), STANDARD_VECTOR_SIZE};
-            duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-            auto count = take;
-            if (filter.executor) {
-              const auto filter_state = filter.State();
-              count =
-                column.GatherFilter(state, pos, take, sel, take, *filter_state,
-                                    irs::NullCheckKind::None, out);
-            } else {
-              ASSERT_EQ(take, column.Scan(state, out, take));
+            const auto values =
+              column.DistinctValues(state, first, end, 777, filter_state.get(),
+                                    out);
+            ASSERT_TRUE(values);
+            ASSERT_LE(values->values, 777);
+            for (duckdb::idx_t i = 0; i != values->values; ++i) {
+              ++found[text_of(out, i)];
             }
-            for (duckdb::idx_t i = 0; i != count; ++i) {
-              ++found[text_of(out, count == take ? i : sel.get_index(i))];
-            }
+            rows = values->rows;
           }
           ASSERT_EQ(expected, found) << "row group at " << first;
         }
@@ -355,7 +348,7 @@ TEST_F(DictionaryTest, RowsInAnyOrderComeOnceAndByEntry) {
       for (const duckdb::idx_t part : {0, 1, 2}) {
         auto state =
           column.InitScan(std::make_shared<irs::ReadContext>(opened.reader));
-        state.st.use = irs::RowUse::AnyOrder;
+        state.st.any_order = true;
         for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
           const auto take =
             std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);

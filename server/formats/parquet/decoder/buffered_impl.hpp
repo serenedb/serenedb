@@ -26,13 +26,10 @@ namespace duckdb {
 
 template<typename DECODER>
 BufferedDecoder<DECODER>::BufferedDecoder(ColumnReader& reader)
-  : reader(reader), decoded_data_buffer(reader.encoding_buffers[0]) {}
-
-template<typename DECODER>
-void BufferedDecoder<DECODER>::InitializePage() {
-  auto& block = reader.block;
-  decoder = std::make_unique<DECODER>(block->ptr, block->len);
-  block->inc(block->len);
+  : reader(reader),
+    decoded_data_buffer(reader.encoding_buffers[0]),
+    decoder(std::make_unique<DECODER>(reader.block->ptr, reader.block->len)) {
+  reader.block->inc(reader.block->len);
 }
 
 template<typename DECODER>

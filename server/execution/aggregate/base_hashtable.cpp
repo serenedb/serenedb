@@ -60,7 +60,6 @@ idx_t BaseAggregateHashTable::CountAggregatesClustered(
 void BaseAggregateHashTable::UpdateOneGroup(RowOperationsState& row_state,
                                             uintptr_t address, idx_t count,
                                             DataChunk& payload,
-                                            const std::vector<idx_t>* filter,
                                             bool all_clustered) {
   if (!group_address) {
     group_address.emplace(LogicalType::POINTER, 1);
@@ -71,7 +70,7 @@ void BaseAggregateHashTable::UpdateOneGroup(RowOperationsState& row_state,
   ClusteredAggr clustered;
   clustered.SetSingleRun(reinterpret_cast<data_ptr_t>(address), count);
   RowOperations::UpdateAggregates(row_state, layout_ptr->GetAggregates(),
-                                  &filter_set, filter, *group_address, payload,
+                                  &filter_set, *group_address, payload,
                                   clustered, all_clustered);
 }
 

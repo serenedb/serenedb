@@ -157,8 +157,8 @@ bool GroupingSetsOptimizer::TryExpandGroupingSets(
 
   op->children[0]->ResolveOperatorTypes();
   auto input_types = op->children[0]->types;
-  auto input_names = AggregateRewriteHelper::GenerateColumnNames(
-    "__grouping_sets_input", input_types.size());
+  auto input_names = LogicalCTERef::GenerateColumnNames("__grouping_sets_input",
+                                                        input_types.size());
   auto input_bindings = op->children[0]->GetColumnBindings();
   const auto cte_index = optimizer.binder.GenerateTableIndex();
 
@@ -172,6 +172,7 @@ bool GroupingSetsOptimizer::TryExpandGroupingSets(
     auto branch_child = AggregateRewriteHelper::CreateCTERef(
       optimizer, cte_index, input_types, input_names, input_bindings,
       input_replacements);
+    branch_child->CopyEstimateFrom(*op->children[0]);
 
     std::map<ProjectionIndex, idx_t> group_positions;
     std::vector<std::unique_ptr<Expression>> branch_groups;
@@ -264,6 +265,24 @@ void GroupingSetsOptimizer::MapOutputs(const LogicalAggregate& aggr,
   map(aggr.groupings_index, aggr.grouping_functions.size());
 }
 
+static constexpr idx_t MAX_REWRITE_GROUPING_SETS = 2048;
+
+bool GroupingSetsOptimizer::MustExpand(const LogicalAggregate& aggr) const {
+  return absl::c_any_of(
+    aggr.expressions, [&](const std::unique_ptr<Expression>& expr) {
+      const auto& aggregate = downCast<BoundAggregateExpression>(*expr);
+      if (aggregate.IsDistinct() && expands != Expands::MANDATORY) {
+        return true;
+      }
+      return aggr.grouping_sets.size() <= MAX_REWRITE_GROUPING_SETS &&
+             aggregate.Function().HasRewriteCallback() &&
+             aggregate.Function().GetRewritePolicy() ==
+               AggregateRewritePolicy::MANDATORY &&
+             aggregate.StateExportMode() !=
+               AggregateStateExportMode::STATE_EXPORT;
+    });
+}
+
 bool GroupingSetsOptimizer::TryRewriteGroupingSets(
   std::unique_ptr<LogicalOperator>& op) {
   if (op->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
@@ -271,27 +290,15 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
     return false;
   }
   auto& aggr = downCast<LogicalAggregate>(*op);
-  static constexpr idx_t MAX_REWRITE_GROUPING_SETS = 2048;
-  if (aggr.grouping_sets.size() < 2 ||
-      aggr.grouping_sets.size() > MAX_REWRITE_GROUPING_SETS ||
-      aggr.expressions.empty()) {
+  if (aggr.grouping_sets.size() < 2 || aggr.expressions.empty()) {
     // the rewrite is only beneficial when multiple grouping sets are computed
     return false;
   }
-  if (mandatory_aggregate_lowering) {
-    for (auto& expr : aggr.expressions) {
-      if (expr->GetExpressionClass() != ExpressionClass::BOUND_AGGREGATE) {
-        return false;
-      }
-      auto& aggregate = downCast<BoundAggregateExpression>(*expr);
-      if (aggregate.Function().HasRewriteCallback() &&
-          aggregate.Function().GetRewritePolicy() ==
-            AggregateRewritePolicy::MANDATORY &&
-          aggregate.StateExportMode() !=
-            AggregateStateExportMode::STATE_EXPORT) {
-        return TryExpandGroupingSets(op);
-      }
-    }
+  if (expands != Expands::ALL) {
+    return MustExpand(aggr) && TryExpandGroupingSets(op);
+  }
+  if (aggr.grouping_sets.size() > MAX_REWRITE_GROUPING_SETS) {
+    expands_later |= MustExpand(aggr);
     return false;
   }
   bool can_cascade = true;

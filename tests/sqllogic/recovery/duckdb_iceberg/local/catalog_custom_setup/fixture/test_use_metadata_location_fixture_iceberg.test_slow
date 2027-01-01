@@ -51,7 +51,7 @@ ATTACH '' AS my_datalake (
 );
 
 statement ok
-SET sdb_faults = 'slow_http_log';
+SET GLOBAL sdb_faults = 'slow_http_log';
 
 statement ok
 CALL truncate_sdb_logs();
@@ -67,7 +67,7 @@ count
 1
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CALL truncate_sdb_logs();

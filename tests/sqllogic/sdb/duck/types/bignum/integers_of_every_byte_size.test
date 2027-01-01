@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE creep_waves AS SELECT pow(2, i)::HUGEINT AS v FROM range(0, 127) t(i);
+
+query
+SELECT count(*) AS waves,
+       count(*) FILTER (WHERE v::BIGNUM::TEXT = v::TEXT AND (v - 1)::BIGNUM::TEXT = (v - 1)::TEXT) AS above_zero,
+       count(*) FILTER (WHERE (-v)::BIGNUM::TEXT = (-v)::TEXT AND (-v - 1)::BIGNUM::TEXT = (-v - 1)::TEXT) AS below_zero,
+       count(*) FILTER (WHERE v::UHUGEINT::BIGNUM::TEXT = v::TEXT) AS without_sign
+FROM creep_waves;
+----
+waves	above_zero	below_zero	without_sign
+127	127	127	127
+
+
+query
+SELECT count(*) AS waves,
+       count(*) FILTER (WHERE v::BIGINT::BIGNUM::TEXT = v::TEXT AND (-v)::BIGINT::BIGNUM::TEXT = (-v)::TEXT) AS with_sign,
+       count(*) FILTER (WHERE (v * 4 - 1)::UBIGINT::BIGNUM::TEXT = (v * 4 - 1)::TEXT) AS without_sign
+FROM creep_waves WHERE v < 9223372036854775808;
+----
+waves	with_sign	without_sign
+63	63	63
+
+
+query
+SELECT (-128)::TINYINT::BIGNUM::TEXT AS tiny, (-32768)::SMALLINT::BIGNUM::TEXT AS small,
+       '-170141183460469231731687303715884105728'::HUGEINT::BIGNUM::TEXT AS huge,
+       340282366920938463463374607431768211455::UHUGEINT::BIGNUM::TEXT AS largest;
+----
+tiny	small	huge	largest
+-128	-32768	-170141183460469231731687303715884105728	340282366920938463463374607431768211455

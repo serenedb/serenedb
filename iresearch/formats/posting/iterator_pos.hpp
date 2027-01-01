@@ -50,22 +50,9 @@ class PositionImpl final : public PosAttr {
   }
 
   value_t seek(value_t target) final {
-    const uint32_t freq = _freq;
-    if (_pend_pos > freq) {
-      Skip(_pend_pos - freq);
-      _pend_pos = freq;
-    }
+    SkipBehind();
     while (_value < target && _pend_pos) {
-      if (_buf_pos == pos_limits::kBlockSize) [[unlikely]] {
-        ReadBlock();
-        _buf_pos = 0;
-      }
-      _value += _pos_deltas[_buf_pos];
-      SDB_ASSERT(pos_limits::valid(_value));
-      ReadAttributes();
-
-      ++_buf_pos;
-      --_pend_pos;
+      ReadNext();
     }
     if (0 == _pend_pos && _value < target) {
       _value = pos_limits::eof();
@@ -80,23 +67,8 @@ class PositionImpl final : public PosAttr {
       return false;
     }
 
-    const uint32_t freq = _freq;
-
-    if (_pend_pos > freq) {
-      Skip(_pend_pos - freq);
-      _pend_pos = freq;
-    }
-
-    if (_buf_pos == pos_limits::kBlockSize) {
-      ReadBlock();
-      _buf_pos = 0;
-    }
-    _value += _pos_deltas[_buf_pos];
-    SDB_ASSERT(pos_limits::valid(_value));
-    ReadAttributes();
-
-    ++_buf_pos;
-    --_pend_pos;
+    SkipBehind();
+    ReadNext();
     return true;
   }
 
@@ -314,6 +286,27 @@ class PositionImpl final : public PosAttr {
     _buf_pos += count;
     SDB_ASSERT(_buf_pos <= pos_limits::kBlockSize);
     Clear();
+  }
+
+  IRS_FORCE_INLINE void SkipBehind() {
+    const uint32_t freq = _freq;
+    if (_pend_pos > freq) {
+      Skip(_pend_pos - freq);
+      _pend_pos = freq;
+    }
+  }
+
+  IRS_FORCE_INLINE void ReadNext() {
+    if (_buf_pos == pos_limits::kBlockSize) [[unlikely]] {
+      ReadBlock();
+      _buf_pos = 0;
+    }
+    _value += _pos_deltas[_buf_pos];
+    SDB_ASSERT(pos_limits::valid(_value));
+    ReadAttributes();
+
+    ++_buf_pos;
+    --_pend_pos;
   }
 
   void ReadAttributes() noexcept {

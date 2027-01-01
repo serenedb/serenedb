@@ -30,6 +30,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/runtime/log/logger.hpp"
@@ -56,11 +57,15 @@ class LogManager final {
     return *_config.load(std::memory_order_acquire);
   }
   void SetConfig(LogConfig config, const LogStorageOptions& options = {});
-  void SetEnableLogging(bool enable);
-  void SetLogMode(LogMode mode);
-  void SetLogLevel(LogLevel level);
-  void SetEnabledLogTypes(std::vector<std::string> types);
-  void SetDisabledLogTypes(std::vector<std::string> types);
+  void SetEnableLogging(bool enable) { Set(&LogConfig::enabled, enable); }
+  void SetLogMode(LogMode mode) { Set(&LogConfig::mode, mode); }
+  void SetLogLevel(LogLevel level) { Set(&LogConfig::level, level); }
+  void SetEnabledLogTypes(std::vector<std::string> types) {
+    Set(&LogConfig::enabled_log_types, std::move(types));
+  }
+  void SetDisabledLogTypes(std::vector<std::string> types) {
+    Set(&LogConfig::disabled_log_types, std::move(types));
+  }
   void SetLogStorage(std::string_view name);
   void SetLogStorage(std::string_view name,
                      std::shared_ptr<LogStorage> storage);
@@ -82,6 +87,13 @@ class LogManager final {
   void Scan(LogScan& scan, DataChunk& output) const;
 
  private:
+  template<typename Field>
+  void Set(Field LogConfig::* field, Field value) {
+    absl::MutexLock lock{_lock};
+    auto config = GetConfig();
+    config.*field = std::move(value);
+    Publish(std::move(config));
+  }
   void Publish(LogConfig config) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock);
   void UseStorage(std::string& name, const LogStorageOptions& change)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock);

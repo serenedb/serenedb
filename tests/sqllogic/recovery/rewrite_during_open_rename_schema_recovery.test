@@ -32,7 +32,7 @@ ALTER SCHEMA melstroi_casino RENAME TO melstroi_bankrupt;
 
 connection default
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection default
@@ -42,7 +42,7 @@ CREATE TABLE vjling_first (x INT);
 
 connection default
 statement ok
-SET sdb_faults = '-compact_inside_ddl';
+SET GLOBAL sdb_faults = '-compact_inside_ddl';
 
 
 connection pudge
@@ -52,7 +52,7 @@ ROLLBACK;
 
 connection default
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection default
@@ -62,12 +62,12 @@ CREATE TABLE vjling_second (x INT);
 
 connection default
 statement ok
-SET sdb_faults = '-compact_inside_ddl';
+SET GLOBAL sdb_faults = '-compact_inside_ddl';
 
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection default

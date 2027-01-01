@@ -47,7 +47,7 @@ statement ok
 UPDATE pku_t SET id = 20, data = 'new_two' WHERE id = 2;
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

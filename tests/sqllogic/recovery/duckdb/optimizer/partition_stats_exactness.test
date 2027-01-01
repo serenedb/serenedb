@@ -33,7 +33,7 @@ physical_plan	<!REGEX>:.*Sequential Scan.*
 
 # Force reload: no in-memory version info; append-only operation has no deletions.
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -85,7 +85,7 @@ physical_plan	<!REGEX>:.*Sequential Scan.*
 
 # After restart: persisted deletes are not loaded during optimization, so count and min/max are inexact.
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

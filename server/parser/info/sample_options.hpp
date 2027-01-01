@@ -47,15 +47,7 @@ class SampleOptions {
     : seed{seed < 0 ? optional_idx{}
                     : optional_idx{static_cast<uint64_t>(seed)}} {}
 
-  bool operator==(const SampleOptions& other) const {
-    return sample_size == other.sample_size &&
-           is_percentage == other.is_percentage && method == other.method &&
-           repeatable == other.repeatable && seed == other.seed &&
-           sample_rate == other.sample_rate;
-  }
-  static bool Equals(const SampleOptions* a, const SampleOptions* b) {
-    return a == b || (a && b && *a == *b);
-  }
+  bool operator==(const SampleOptions&) const = default;
 
   std::unique_ptr<SampleOptions> Copy() const {
     return std::make_unique<SampleOptions>(*this);

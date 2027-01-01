@@ -57,7 +57,7 @@ statement ok
 INSERT INTO vedernikoff_drop VALUES (10, 'drop post hotel');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

@@ -27,7 +27,6 @@
 #include <variant>
 #include <vector>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -43,6 +42,7 @@
 #include "server/planner/routine.hpp"
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -255,7 +255,7 @@ class FunctionMaker final {
     const bool checked = std::visit(
       absl::Overload{
         [&](std::string_view) {
-          return Settings::Get<"check_function_bodies", bool>(_binder.context);
+          return Settings::Get<CheckFunctionBodiesSetting>(_binder.context);
         },
         [&](const std::shared_ptr<const ParsedExpression>& body) {
           _definition->body = Stored(view, *body);

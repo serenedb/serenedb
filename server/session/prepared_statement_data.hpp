@@ -46,13 +46,11 @@ class PreparedStatementData {
   ~PreparedStatementData();
 
   bool NeedsValues() const;
-  bool RequireRebind(ClientContext& context,
+  bool RequireRebind(const ClientContext& context,
                      const identifier_map_t<BoundParameterData>& values) const;
   bool IsCurrent(ClientContext& context) const;
-  void PopulateMissingParameterValues(
-    ClientContext& context, identifier_map_t<BoundParameterData>& values) const;
-  void Bind(ClientContext& context,
-            const identifier_map_t<BoundParameterData>& values);
+  void Bind(const ClientContext& context,
+            identifier_map_t<BoundParameterData>&& values);
   bool TryGetType(const Identifier& identifier, LogicalType& result) const;
 
   StatementType statement_type;

@@ -23,7 +23,7 @@ select comment from sdb_columns() where column_name='test_table_column';
 very gezellige column
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -54,7 +54,7 @@ select comment from sdb_columns() where column_name='test_view_column';
 very gezellige view column
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

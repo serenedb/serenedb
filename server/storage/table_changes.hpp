@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/segment/segment.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -37,6 +38,7 @@
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/size.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/storage/row_position.hpp"
@@ -122,19 +124,21 @@ inline void AppendRows(std::unique_ptr<duckdb::ColumnDataCollection>& into,
 // Per-search-table, per-transaction write buffer.
 struct LocalTableChangesEntry {
   std::unique_ptr<duckdb::ColumnDataCollection> collection;
+  std::shared_ptr<const irs::Segment> row_segment;
   uint64_t bytes = 0;
   // The shard's stored columns, in chunk order, captured with the first
   // buffered chunk so the rows can be replayed into iresearch later, from a
   // commit that never saw the operator that wrote them.
   std::vector<connector::ColumnId> column_ids;
 
-  std::vector<std::shared_ptr<const irs::DocRemoval>> removals;
+  std::vector<RemovalRun> removals;
   std::vector<SegmentPatch> patches;
   bool truncate = false;
 
   void AppendInsertRows(std::unique_ptr<duckdb::ColumnDataCollection> rows,
                         uint64_t row_bytes,
                         std::span<const connector::ColumnId> cols) {
+    row_segment.reset();
     bytes += row_bytes;
     if (!collection) {
       column_ids.assign(cols.begin(), cols.end());
@@ -147,7 +151,7 @@ struct LocalTableChangesEntry {
     removals.clear();
     patches.clear();
     if (!visible->groups.empty()) {
-      removals.push_back(std::move(visible));
+      removals.emplace_back(std::move(visible));
     }
     truncate = true;
   }
@@ -155,6 +159,8 @@ struct LocalTableChangesEntry {
   bool HasBufferedRows() const noexcept {
     return collection && collection->Count() > 0;
   }
+
+  const std::shared_ptr<const irs::Segment>& RowsSegment(uint64_t id);
 
   // Bytes a flush would reclaim. Deletes are deliberately not counted: a flush
   // frees none of them (the record carries them to commit either way), so
@@ -164,6 +170,7 @@ struct LocalTableChangesEntry {
   // Drops the buffered rows once a flush has taken ownership of them. The
   // removals stay: the record has to carry them to commit.
   void ClearBufferedRows() {
+    row_segment.reset();
     collection.reset();
     bytes = 0;
   }

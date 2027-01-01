@@ -48,7 +48,7 @@ UNION ALL SELECT 'role', rolname::text, oid::int8 FROM pg_authid;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

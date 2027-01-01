@@ -7,10 +7,10 @@ from fractions import Fraction
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from icu_data import Normalization, PropertyNames  # noqa: E402
-from generator import Stamp, output  # noqa: E402
+from generator import output  # noqa: E402
+import generated_from  # noqa: E402
 from unicode_inputs import (  # noqa: E402
     CODE_POINT_LIMIT,
-    HELPERS,
     ICU_VERSION,
     UNICODE_VERSION,
     UCD,
@@ -22,7 +22,6 @@ from unicode_inputs import (  # noqa: E402
 )
 
 OUTPUT = output("property_data.cpp")
-STAMP = Stamp(__file__, HELPERS, [OUTPUT], [("ICU_VERSION", ICU_VERSION), ("UNICODE_VERSION", UNICODE_VERSION)])
 
 BINARY_LIMIT = 0x1000
 INT_START = 0x1000
@@ -451,8 +450,6 @@ namespace text {
 
 
 def main():
-    if sys.argv[1:] == ["--check"]:
-        return STAMP.check()
     units = generate()
     out = [HEADER % (ICU_VERSION, UNICODE_VERSION)]
     out += format_units(units, "property")
@@ -463,7 +460,7 @@ def main():
     with open(OUTPUT, "w", encoding="utf-8") as handle:
         handle.write("\n".join(out) + "\n")
     print("wrote %s" % OUTPUT)
-    STAMP.write()
+    generated_from.record(__file__)
     return 0
 
 

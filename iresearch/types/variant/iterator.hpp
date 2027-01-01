@@ -15,6 +15,7 @@
 #include <absl/base/attributes.h>
 
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types/variant/variant.hpp"
@@ -427,8 +428,9 @@ struct VariantObjectKey {
 //! Sorts the keys of the objects a walk has open, one at every depth
 class VariantKeySorter {
  public:
-  //! The fields of the object that aren't missing, in the order of their keys.
-  //! They live until the next object at the same depth
+  //! The fields of the object that aren't missing, in the order of their keys,
+  //! the last one of a key that repeats. They live until the next object at the
+  //! same depth
   template<typename OBJECT>
   std::span<const VariantObjectKey> Sort(const OBJECT& object, idx_t depth) {
     if (buffers.size() <= depth) {
@@ -454,11 +456,22 @@ class VariantKeySorter {
         keys[i++].key = object.Key(position);
       }
     }
-    const std::span sorted(keys, count);
-    if (!absl::c_is_sorted(sorted)) {
-      irs::ordering::UnstableSort(sorted);
+    const std::span found(keys, count);
+    const auto not_in_order = [](const VariantObjectKey& a,
+                                 const VariantObjectKey& b) {
+      return !(a.key < b.key);
+    };
+    if (absl::c_adjacent_find(found, not_in_order) == found.end()) {
+      return found;
     }
-    return sorted;
+    irs::ordering::UnstableSort(found);
+    idx_t distinct = 0;
+    for (idx_t i = 0; i < count; i++) {
+      if (i + 1 == count || keys[i].key != keys[i + 1].key) {
+        std::swap(keys[distinct++], keys[i]);
+      }
+    }
+    return found.first(distinct);
   }
 
  private:

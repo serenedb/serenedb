@@ -139,12 +139,7 @@ void FillByEditDistanceOptions(const LevenshteinArgs& args,
 void FromLevenshtein(BoolTarget filter, const FilterContext& ctx,
                      const SearchColumnInfo& column_info,
                      const duckdb::BoundFunctionExpression& func) {
-  if (column_info.logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
-      column_info.logical_type.id() != duckdb::LogicalTypeId::BLOB) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("ts_levenshtein field is not VARCHAR"),
-                    ERR_HINT(kSyntaxHint));
-  }
+  RequireText(column_info, {"ts_levenshtein", kSyntaxHint});
   auto args = ParseLevenshteinArgs(func, column_info);
 
   auto& edit_filter =

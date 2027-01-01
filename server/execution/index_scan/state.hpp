@@ -685,6 +685,11 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     uint32_t seg, std::span<const irs::ColFilterSpec> filters) const {
     return recall.Known(reader[seg], seg, filters);
   }
+  bool KnownEmpty(uint32_t seg, std::span<const irs::ColFilterSpec> filters,
+                  UnitRows rows) const {
+    const auto* known = KnownEmpty(seg, filters);
+    return known && (*known)->Hold(rows.begin, rows.end);
+  }
   irs::DocRange RangeOf(const ScanUnit& unit) const noexcept;
   irs::detail::FoldReach UnitSpan(const ScanUnit& unit) const noexcept;
 };
@@ -699,22 +704,12 @@ struct RowGroupCheck {
 struct RowGroupChecks {
   std::vector<RowGroupCheck> columns;
   std::vector<MultiColumnCheck> multi;
-  const ScanGlobalState* scan = nullptr;
-  uint32_t seg = 0;
-  std::span<const irs::ColFilterSpec> filters;
 
   void Clear() noexcept {
     columns.clear();
     multi.clear();
-    scan = nullptr;
   }
-  bool Empty() const noexcept {
-    return columns.empty() && multi.empty() && !scan;
-  }
-  bool KnownEmpty(uint64_t begin, uint64_t end) const {
-    const auto* known = scan ? scan->KnownEmpty(seg, filters) : nullptr;
-    return known && (*known)->Hold(begin, end);
-  }
+  bool Empty() const noexcept { return columns.empty() && multi.empty(); }
 };
 
 struct ScanLocalState : public duckdb::LocalTableFunctionState {
@@ -878,7 +873,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context);
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l);
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l);
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l);
-void BuildRowGroupChecks(const ScanGlobalState& g, uint32_t seg,
+void BuildRowGroupChecks(const ScanGlobalState& g,
+                         const irs::SegmentView& col_reader,
                          std::span<const irs::ColFilterSpec> active,
                          duckdb::ClientContext& context,
                          irs::ColFilterStateCache& states,

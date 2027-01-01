@@ -130,12 +130,13 @@ void DeclareUnits(ScanGlobalState& g, const AheadScratch& scratch,
             dead = true;
             break;
           }
-          BuildRowGroupChecks(g, seg, scratch.cls.active, scratch.context,
+          BuildRowGroupChecks(g, sub, scratch.cls.active, scratch.context,
                               scratch.states, scratch.checks);
           classified = true;
         }
         if (!RowGroupLive(scratch.context, scratch.checks, group.begin,
-                          group.end)) {
+                          group.end) ||
+            g.KnownEmpty(seg, scratch.cls.active, group)) {
           extents.resize(kept);
         }
       }
@@ -233,7 +234,8 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
   for (auto next = declared; next < stop; ++next) {
     const auto group = RowGroupRows(groups, next);
     if (RowGroupLive(*g.client_context, l.ahead_checks, group.begin,
-                     group.end)) {
+                     group.end) &&
+        !g.KnownEmpty(l.unit.seg, l.seg_cls.active, group)) {
       CollectRowGroup(col_reader, g.ahead_projections, group, l.ahead_extents);
     }
   }
@@ -302,7 +304,7 @@ void StartReadAhead(ScanGlobalState& g, ScanLocalState& l) {
     if (l.ahead_seg != seg || rg < l.ahead_from || rg > l.ahead_rg) {
       l.ahead_seg = seg;
       l.ahead_checks.Clear();
-      BuildRowGroupChecks(g, seg, l.seg_cls.active, *g.client_context,
+      BuildRowGroupChecks(g, g.reader[seg], l.seg_cls.active, *g.client_context,
                           l.filter_states, l.ahead_checks);
       l.ahead_live.clear();
       l.ahead_rg = rg;
@@ -346,7 +348,8 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
     if (Cached(columns, std::span{l.ahead_extents}.subspan(kept))) {
       l.ahead_extents.resize(kept);
     } else if (!RowGroupLive(*g.client_context, l.ahead_checks, group.begin,
-                             group.end)) {
+                             group.end) ||
+               g.KnownEmpty(l.unit.seg, l.seg_cls.active, group)) {
       l.ahead_extents.resize(kept);
       continue;
     }

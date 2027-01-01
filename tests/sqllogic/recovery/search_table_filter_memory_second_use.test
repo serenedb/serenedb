@@ -195,6 +195,61 @@ fmt_rare_1	64
 fmt_rare_2	64
 fmt_rare_3	1
 
+# A scan in the order of a column leaves a segment and comes back to it. One filter holds for all rows of the second segment, both are needed in the first: each row group is asked with the filters of its own segment.
+
+statement ok
+CREATE TABLE fms_turns (id BIGINT, v INTEGER, w INTEGER) WITH (compaction_interval = 0, row_group_size = 4096);
+
+statement ok
+INSERT INTO fms_turns SELECT 4096 + i, 7 * (i % 2), 5 - 5 * (i % 2) FROM range(4096) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) fms_turns;
+
+statement ok
+INSERT INTO fms_turns SELECT CASE WHEN i < 4096 THEN i ELSE i + 4096 END,
+  CASE WHEN i < 4096 THEN 8 + i % 2 WHEN i < 8192 THEN 6 + 2 * (i % 2) ELSE i % 1500 END, 5 FROM range(12288) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) fms_turns;
+
+query
+SELECT max(value) FILTER (WHERE metric = 'num_segments') AS segments, max(value) FILTER (WHERE metric = 'num_docs') AS docs
+FROM sdb_metrics WHERE relation_id = 'fms_turns'::regclass;
+----
+segments	docs
+2	16384
+
+statement ok
+SET enable_profiling = 'json';
+
+foreach run 1 2 3
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fmo_${run}.json';
+
+query
+SELECT id FROM fms_turns WHERE v = 7 AND w = 5 ORDER BY id LIMIT 10;
+----
+id
+13103
+14603
+16103
+
+endloop
+
+statement ok
+RESET enable_profiling;
+
+query
+SELECT parse_filename(filename, true) AS run, json_extract(content, '$.operator[0].children[0].children[0].row_groups_scanned') AS row_groups_scanned
+FROM read_text('${__TEST_DIR__}/fmo_*.json') ORDER BY 1;
+----
+run	row_groups_scanned
+fmo_1	3
+fmo_2	3
+fmo_3	1
+
 # Switched off for the whole server: an open session and a new one follow, and a session's own value wins.
 
 statement ok

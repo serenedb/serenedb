@@ -960,15 +960,16 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
   if (l.checked_seg != unit.seg) {
     l.checked_seg = unit.seg;
     l.rg_checks.Clear();
-    BuildRowGroupChecks(g, unit.seg, l.seg_cls.active, *g.client_context,
-                        l.filter_states, l.rg_checks);
+    BuildRowGroupChecks(g, g.reader[unit.seg], l.seg_cls.active,
+                        *g.client_context, l.filter_states, l.rg_checks);
   }
-  if (l.rg_checks.Empty()) {
+  if (l.rg_checks.Empty() && !g.recall.Active()) {
     return true;
   }
   SDB_ASSERT(unit.rg_end == unit.rg_begin + 1);
   if (RowGroupLive(*g.client_context, l.rg_checks, unit.rows.begin,
-                   unit.rows.end)) {
+                   unit.rows.end) &&
+      !g.KnownEmpty(unit.seg, l.seg_cls.active, unit.rows)) {
     return true;
   }
   l.rg_units -= unit.live;
@@ -977,17 +978,12 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
 
 }  // namespace
 
-void BuildRowGroupChecks(const ScanGlobalState& g, uint32_t seg,
+void BuildRowGroupChecks(const ScanGlobalState& g,
+                         const irs::SegmentView& col_reader,
                          std::span<const irs::ColFilterSpec> active,
                          duckdb::ClientContext& context,
                          irs::ColFilterStateCache& states,
                          RowGroupChecks& checks) {
-  const auto& col_reader = g.reader[seg];
-  if (g.recall.Active()) {
-    checks.scan = &g;
-    checks.seg = seg;
-    checks.filters = active;
-  }
   for (const auto& spec : active) {
     if (spec.is_score || spec.row_gather || !spec.row_fields.empty()) {
       continue;
@@ -1053,8 +1049,7 @@ bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                          [&](RowGroupCheck& check) {
                            return RowGroupDead(check, begin, end);
                          }) &&
-         !MultiColumnDead(context, checks, begin, end) &&
-         !checks.KnownEmpty(begin, end);
+         !MultiColumnDead(context, checks, begin, end);
 }
 
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {

@@ -155,12 +155,9 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
       [](const Key* l, const Key* r) { return l->rows > r->rows; });
     frequent.resize(limit);
   }
-  const auto keys_met_in = [&](size_t count) {
-    return static_cast<double>(std::max<int64_t>(keys_in[count], 1));
-  };
   const TimesDrawn met{.once = static_cast<double>(keys_in[1]),
-                       .twice = keys_met_in(2),
-                       .thrice = keys_met_in(3)};
+                       .twice = static_cast<double>(keys_in[2]),
+                       .thrice = static_cast<double>(keys_in[3])};
   const auto different = static_cast<double>(-keys_in[0]);
   const auto fit_into_table = static_cast<double>(
     duckdb::GroupedAggregateHashTable::ResizeThreshold(kSlotsOfTable));

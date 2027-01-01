@@ -619,7 +619,7 @@ class Entries {
       _values[kNullEntry] = _values[kFirstEntry];
     }
     if constexpr (kDecoded) {
-      if (Fits()) {
+      if (Fits() && !_part.Decoded()) {
         _part.Keep(_dictionary, nullptr);
       }
     }

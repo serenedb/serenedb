@@ -1971,7 +1971,7 @@ TEST_F(RegexpUtilsTest, dfa_budget_exhausted_walk_state_is_unknown) {
 
 TEST_F(RegexpUtilsTest, dfa_budget_grows_with_the_pattern) {
   std::mt19937 rng{1268};
-  std::vector<std::string> words(2500, std::string(8, 'a'));
+  std::vector<std::string> words(2800, std::string(8, 'a'));
   for (auto& word : words) {
     for (char& c : word) {
       c = static_cast<char>('a' + rng() % 26);

@@ -1,0 +1,50 @@
+# description: A thread that takes half of what another one has left to read counts nothing in the progress of the scan, and leaves the number of partitions of a GROUP BY as it is, as a thread does that has nothing left to read. Neither of the two grouping sets holds the other, so the GROUP BY has a table for each
+
+statement ok
+SET threads = 16;
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE pages (row_group INTEGER, place INTEGER, a BIGINT, b BIGINT, c BIGINT, d BIGINT, e BIGINT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO pages SELECT i // 122880, i % 122880, n, n * 3, n * 5, n * 7, n * 11
+FROM (SELECT i, CASE WHEN i < 122880 THEN i % 10 ELSE i END AS n FROM range(491520) t(i)) q;
+
+statement ok
+VACUUM (FLUSH_TABLE) pages;
+
+statement ok
+SET GLOBAL sdb_faults = 'group_partitions_raised';
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_progress_log';
+
+statement ok
+CALL enable_logging('ProgressVerification', storage = 'memory');
+
+query
+SELECT count(*) AS groups, sum(a + b + c + coalesce(d, 0) + coalesce(e, 0) + pause) AS keys
+FROM (SELECT a, b, c, d, e, CASE WHEN row_group = 0 AND place = 122879 THEN coalesce(length(pg_sleep(0.5)::TEXT), 0) WHEN row_group > 0 AND place = 0 THEN coalesce(length(pg_sleep(2.5)::TEXT), 0) ELSE 0 END AS pause
+      FROM pages GROUP BY GROUPING SETS ((a, b, c, d, pause), (a, b, c, e, pause))) q;
+----
+groups	keys
+737300	4076856854100
+
+query
+SELECT invariant, operator, detail FROM sdb_logs_parsed('ProgressVerification');
+----
+invariant	operator	detail
+
+statement error
+SELECT count(*) AS groups, sum(a + b + c + coalesce(d, 0) + coalesce(e, 0) + pause) AS keys
+FROM (SELECT a, b, c, d, e, CASE WHEN place < 0 THEN coalesce(length(pg_sleep(0)::TEXT), 0) ELSE 0 END AS pause
+      FROM pages WHERE row_group > 0 GROUP BY GROUPING SETS ((a, b, c, d, pause), (a, b, c, e, pause))) q;
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+RESET GLOBAL sdb_faults;

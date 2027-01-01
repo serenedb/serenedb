@@ -30,7 +30,6 @@
 
 #include "iresearch/formats/ivf/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/search/filters/all.hpp"
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/rules/boolean.hpp"
@@ -61,6 +60,7 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/inet_terms.hpp"
 #include "server/storage/store.hpp"
 #include "server/storage/writes.hpp"
@@ -241,10 +241,6 @@ bool PinsKey(const ScanBindData& bind, const DeferredClaim& claim,
 }
 
 bool PinsKeyValue(const ScanBindData& bind, KeyKinds kinds) {
-  if (!bind.relation.OnTable() || bind.score.vector || bind.score.HasTopK() ||
-      bind.ts_dict.Active() || bind.offsets.Active()) {
-    return false;
-  }
   if (bind.plan_cache.deferred) {
     return PinsKey(bind, *bind.plan_cache.deferred, kinds);
   }
@@ -385,7 +381,7 @@ float AnnRescoreWidth(duckdb::ClientContext& context,
     return 0.f;
   }
   const auto z =
-    duckdb::Settings::Get<"sdb_ann_rescore_width", double>(context);
+    duckdb::Settings::Get<duckdb::SdbAnnRescoreWidthSetting>(context);
   return z < 0.0 ? AutoRescoreWidth(vs.quant, vs.nb_bits, vs.kind)
                  : static_cast<float>(z);
 }
@@ -481,20 +477,20 @@ void RefreshVectorKnobs(VectorScorerOptions& vs,
   const auto known = [](int32_t count) {
     return static_cast<uint32_t>(std::max(count, 0));
   };
-  vs.nprobe = known(Settings::Get<"sdb_ivf_search_nprobe", int32_t>(context));
+  vs.nprobe = known(Settings::Get<duckdb::SdbIvfSearchNprobeSetting>(context));
   vs.min_search_fanout =
-    known(Settings::Get<"sdb_ivf_min_search_fanout", int32_t>(context));
+    known(Settings::Get<duckdb::SdbIvfMinSearchFanoutSetting>(context));
   vs.max_search_fanout =
-    known(Settings::Get<"sdb_ivf_max_search_fanout", int32_t>(context));
-  vs.ef_search = known(Settings::Get<"sdb_hnsw_ef_search", int32_t>(context));
+    known(Settings::Get<duckdb::SdbIvfMaxSearchFanoutSetting>(context));
+  vs.ef_search = known(Settings::Get<duckdb::SdbHnswEfSearchSetting>(context));
   vs.hnsw_filter_mode =
-    Settings::Get<"sdb_hnsw_filter_mode", irs::HnswFilterMode>(context);
+    Settings::Get<duckdb::SdbHnswFilterModeSetting>(context);
   vs.hnsw_column_filter =
-    Settings::Get<"sdb_hnsw_column_filter", irs::HnswColumnFilter>(context);
-  vs.exact = Settings::Get<"sdb_ann_force_exact", bool>(context);
+    Settings::Get<duckdb::SdbHnswColumnFilterSetting>(context);
+  vs.exact = Settings::Get<duckdb::SdbAnnForceExactSetting>(context);
   vs.rescore_width = AnnRescoreWidth(context, vs);
   vs.maxsim_overfetch =
-    Settings::Get<"sdb_maxsim_overfetch", uint32_t>(context);
+    Settings::Get<duckdb::SdbMaxsimOverfetchSetting>(context);
 }
 
 TsDictRequest& TsDictSpec::For(irs::field_id field_id) {
@@ -558,10 +554,8 @@ duckdb::idx_t ScanColumnOfStorage(const ScanBindData& bind,
 }
 
 std::optional<size_t> ScanBindData::ViewColumnOf(ColumnId col_id) const {
-  const auto ids = std::span{columns.ids}.first(view->column_names.size());
-  const auto it = absl::c_find(ids, col_id);
-  return it == ids.end() ? std::nullopt
-                         : std::optional<size_t>{it - ids.begin()};
+  return col_id < view->column_names.size() ? std::optional{col_id}
+                                            : std::nullopt;
 }
 
 std::string_view ScanBindData::ColumnNameById(ColumnId col_id) const {
@@ -605,8 +599,18 @@ bool ScanBindData::IsColumnNotNull(ColumnId col_id) const {
   return column && IsNotNull(relation.table->constraints, column->oid);
 }
 
-bool ScanBindData::IsPointRead() const {
-  return PinsKeyValue(*this, KeyKinds::All);
+void ScanBindData::SetFilter(irs::Filter::ptr filter) {
+  search.filter = std::move(filter);
+  pinned_key = [&] {
+    if (!MayPinKey()) {
+      return PinnedKey::None;
+    }
+    if (PinsKeyValue(*this, KeyKinds::Unique)) {
+      return PinnedKey::Unique;
+    }
+    return PinsKeyValue(*this, KeyKinds::All) ? PinnedKey::NonUnique
+                                              : PinnedKey::None;
+  }();
 }
 
 std::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
@@ -614,7 +618,8 @@ std::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
   if (ts_dict.Active()) {
     return TsDictEstimation(context, *this);
   }
-  if (PinsKeyValue(*this, KeyKinds::Unique)) {
+  const bool point_read = IsPointRead();
+  if (point_read && pinned_key == PinnedKey::Unique) {
     return std::make_unique<duckdb::NodeStatistics>(1, 1);
   }
   const auto live = Read(context).version->LiveDocs();
@@ -623,7 +628,7 @@ std::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
     filter ? EstimateFilterMatchCount(*filter, live,
                                       KeyTermsOf(*this, KeyKinds::Unique))
            : live;
-  if (IsPointRead()) {
+  if (point_read) {
     return std::make_unique<duckdb::NodeStatistics>(estimate);
   }
   return std::make_unique<duckdb::NodeStatistics>(estimate, live);

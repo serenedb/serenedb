@@ -1,0 +1,152 @@
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TEMP TABLE probe_rows AS
+SELECT i, CASE WHEN i % 11 <> 0 THEN (i % 5)::INTEGER END AS k
+FROM range(4097) t(i);
+
+statement ok
+CREATE TEMP TABLE build_rows AS
+SELECT j, CASE WHEN j = 16 THEN 9 WHEN j < 16 THEN (j % 4)::INTEGER END AS k
+FROM range(18) t(j);
+
+statement ok
+PRAGMA disable_optimizer;
+
+query
+SELECT count(*) AS total, count(DISTINCT p.i) AS probes,
+       sum(b.j) AS ids, sum(p.i * (b.j + 1)) AS weighted
+FROM probe_rows p JOIN build_rows b ON p.k = b.k;
+----
+total	probes	ids	weighted
+11916	2979	89368	207431788
+
+query
+SELECT p.i // 2048 AS probe_group, b.j // 4 AS build_group,
+       count(*) AS total, sum(p.i) AS probes, sum(b.j) AS ids,
+       sum(p.i * (b.j + 1)) AS weighted
+FROM probe_rows p JOIN build_rows b ON p.k = b.k AND (p.i + b.j) % 16 < 12
+GROUP BY probe_group, build_group
+ORDER BY probe_group, build_group;
+----
+probe_group	build_group	total	probes	ids	weighted
+0	0	1117	1141629	1674	2852896
+0	1	1116	1141697	6141	7426041
+0	2	1116	1143723	10601	12007165
+0	3	1118	1145758	15094	16614639
+1	0	1117	3429117	1677	8578001
+1	1	1117	3429072	6140	22279767
+1	2	1117	3431147	10613	36030890
+1	3	1116	3429103	15065	49719030
+2	0	1	4096	1	8192
+2	1	1	4096	5	24576
+2	2	1	4096	9	40960
+
+query
+SELECT count(*) AS total, sum(p.i) AS probes, sum(b.j) AS builds
+FROM probe_rows p FULL JOIN build_rows b ON p.k = b.k;
+----
+total	probes	builds
+13036	26694190	89401
+
+query
+SELECT count(*) AS total, sum(p.i) AS probes, sum(b.j) AS builds
+FROM probe_rows p RIGHT JOIN build_rows b ON p.k = b.k;
+----
+total	probes	builds
+11918	24404712	89401
+
+query
+SELECT count(b.j) AS matched, sum(b.j) AS ids, sum(p.i * (b.j + 1)) AS weighted
+FROM probe_rows p JOIN BY (TYPE SINGLE) build_rows b
+ON p.k = b.k AND (p.i + b.j) % 16 < 4;
+----
+matched	ids	weighted
+2979	22344	51833271
+
+query
+SELECT count(*) AS total, sum(i) AS ids
+FROM probe_rows p SEMI JOIN build_rows b ON p.k = b.k;
+----
+total	ids
+2979	6101178
+
+query
+SELECT count(*) AS total, sum(i) AS ids
+FROM probe_rows p ANTI JOIN build_rows b ON p.k = b.k;
+----
+total	ids
+1118	2289478
+
+query
+SELECT count(*) FILTER (WHERE __mark_join_marker) AS matched,
+       count(*) FILTER (WHERE __mark_join_marker IS NULL) AS unknowns,
+       sum(i) FILTER (WHERE __mark_join_marker IS NULL) AS missing_ids
+FROM probe_rows p JOIN BY (TYPE MARK) build_rows b ON p.k = b.k;
+----
+matched	unknowns	missing_ids
+2979	1118	2289478
+
+statement ok
+PRAGMA enable_optimizer;
+
+query
+SELECT count(*) AS total, sum(j) AS ids
+FROM probe_rows p JOIN BY (TYPE RIGHT_SEMI) build_rows b ON p.k = b.k;
+----
+total	ids
+16	120
+
+query
+SELECT count(*) AS total, sum(j) AS ids
+FROM probe_rows p JOIN BY (TYPE RIGHT_ANTI) build_rows b
+ON p.k IS NOT DISTINCT FROM b.k;
+----
+total	ids
+1	16
+
+query
+SELECT count(*) AS total, sum(j) AS ids
+FROM probe_rows p JOIN BY (TYPE RIGHT_SEMI) build_rows b
+ON p.k = b.k AND p.i < b.j;
+----
+total	ids
+11	110
+
+query
+SELECT count(*) AS total, sum(j) AS ids
+FROM probe_rows p JOIN BY (TYPE RIGHT_ANTI) build_rows b
+ON p.k = b.k AND p.i < b.j;
+----
+total	ids
+7	43
+
+statement ok
+PRAGMA disable_optimizer;
+
+query
+SELECT count(*) AS total, count(v) AS matched, sum(i * v) AS weighted
+FROM probe_rows p LEFT JOIN (VALUES (0, 1), (1, 2), (2, 3), (3, 4)) b(k, v)
+ON p.k = b.k AND (p.i + b.v) % 3 = 0;
+----
+total	matched	weighted
+4097	994	5086279
+
+query
+SELECT count(*) AS total, count(b.k) AS matched, sum(p.i) AS ids
+FROM probe_rows p LEFT JOIN (VALUES (7), (8)) b(k) ON p.k = b.k;
+----
+total	matched	ids
+4097	0	8390656
+
+query
+SELECT count(*) AS total, sum(j) AS ids
+FROM (SELECT * FROM probe_rows WHERE i < 0) p
+JOIN BY (TYPE RIGHT_ANTI) build_rows b ON p.k = b.k;
+----
+total	ids
+18	153
+
+statement ok
+PRAGMA enable_optimizer;

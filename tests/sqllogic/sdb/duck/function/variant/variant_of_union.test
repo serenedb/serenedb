@@ -1,0 +1,66 @@
+# description: a UNION as a VARIANT is the value of its member, also when that is NULL, JSON's null or another UNION
+
+query
+SELECT union_value(j := 'null'::JSON)::VARIANT AS json_null,
+       union_value(j := NULL::JSON)::VARIANT AS no_json,
+       union_value(u := union_value(k := NULL::INTEGER))::VARIANT AS inner_null,
+       union_value(u := union_value(k := 5))::VARIANT AS inner_value;
+----
+json_null	no_json	inner_null	inner_value
+NULL	NULL	NULL	5
+
+query
+SELECT [union_value(j := 'null'::JSON), union_value(j := '1'::JSON), NULL, union_value(j := '[null]'::JSON)]::VARIANT AS json_members,
+       [union_value(u := union_value(k := 5)), union_value(u := union_value(k := NULL::INTEGER)), union_value(u := union_value(k := 7))]::VARIANT AS unions;
+----
+json_members	unions
+[null,1,null,[null]]	[5,null,7]
+
+statement ok
+CREATE TYPE mixed AS UNION(n BIGINT, t VARCHAR, j JSON, l BIGINT[], s STRUCT(a BIGINT));
+
+statement ok
+CREATE TABLE unions AS
+SELECT i,
+       CASE i % 9
+         WHEN 0 THEN union_value(n := i)::mixed
+         WHEN 1 THEN union_value(t := 't' || i)::mixed
+         WHEN 2 THEN union_value(j := ('{"a":' || i || '}')::JSON)::mixed
+         WHEN 3 THEN union_value(j := 'null'::JSON)::mixed
+         WHEN 4 THEN union_value(l := [i, NULL])::mixed
+         WHEN 5 THEN union_value(l := NULL::BIGINT[])::mixed
+         WHEN 6 THEN union_value(s := {'a': i})::mixed
+         WHEN 7 THEN union_value(n := NULL::BIGINT)::mixed
+       END AS u,
+       CASE i % 9
+         WHEN 0 THEN i::VARCHAR
+         WHEN 1 THEN '"t' || i || '"'
+         WHEN 2 THEN '{"a":' || i || '}'
+         WHEN 4 THEN '[' || i || ',null]'
+         WHEN 6 THEN '{"a":' || i || '}'
+       END AS json
+FROM range(10000) t(i);
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE u::VARIANT::JSON::VARCHAR IS NOT DISTINCT FROM json) AS alone,
+       count(*) FILTER (WHERE [u, NULL, u]::VARIANT::JSON::VARCHAR = '[' || coalesce(json, 'null') || ',null,' || coalesce(json, 'null') || ']') AS in_lists,
+       count(*) FILTER (WHERE {'i': i, 'u': u}::VARIANT::JSON::VARCHAR = '{"i":' || i || ',"u":' || coalesce(json, 'null') || '}') AS in_structs
+FROM unions;
+----
+rows	alone	in_lists	in_structs
+10000	10000	10000	10000
+
+query
+SELECT i, u::VARIANT AS v FROM unions WHERE i % 1111 = 3 ORDER BY i;
+----
+i	v
+3	NULL
+1114	NULL
+2225	{"a":2225}
+3336	{"a":3336}
+4447	"t4447"
+5558	NULL
+6669	6669
+7780	[7780,null]
+8891	NULL

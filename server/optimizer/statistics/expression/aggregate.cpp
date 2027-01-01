@@ -18,16 +18,7 @@ namespace duckdb {
 
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
   BoundAggregateExpression& aggr, std::unique_ptr<Expression>& expr_ptr) {
-  std::vector<BaseStatistics> stats;
-  stats.reserve(aggr.GetChildren().size());
-  for (auto& child : aggr.GetChildrenMutable()) {
-    auto stat = PropagateExpression(child);
-    if (!stat) {
-      stats.push_back(BaseStatistics::CreateUnknown(child->GetReturnType()));
-    } else {
-      stats.push_back(stat->Copy());
-    }
-  }
+  auto stats = PropagateArguments(aggr.GetChildrenMutable());
   if (!aggr.Function().GetCallbacks().HasStatisticsCallback()) {
     return nullptr;
   }

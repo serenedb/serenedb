@@ -22,6 +22,7 @@
 #include <cstring>
 
 #include "iresearch/types/text/number.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "server/formats/rows/lexer.hpp"
 

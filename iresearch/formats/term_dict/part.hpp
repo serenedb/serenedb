@@ -95,10 +95,10 @@ class SplitDocs {
 class DictPart {
  public:
   struct Block {
-    BlockBuilder keys;
-    BlockRecords records;
-    uint64_t size = 0;
-    uint64_t records_bytes = 0;
+    void Rebase(const PostingsBases& shift);
+
+    bstring bytes;
+    std::vector<RecordBase> bases;
   };
 
   struct Totals {

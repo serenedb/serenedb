@@ -1,9 +1,7 @@
 target_sources(
     sereneserver
     PRIVATE
-        ${CMAKE_SOURCE_DIR}/third_party/parquet/parquet_types.cpp
         arrow/ipc/array_stream.cpp
-        arrow/ipc/base_stream_reader.cpp
         arrow/ipc/codecs.cpp
         arrow/ipc/file_stream_reader.cpp
         arrow/ipc/stream_factory.cpp
@@ -232,9 +230,4 @@ sdb_unity_sources(
     parquet/variant_decoder.cpp
     parquet/variant_encoding.cpp
     parquet/variant_iterator.cpp
-)
-
-target_include_directories(
-    sereneserver
-    PUBLIC ${CMAKE_SOURCE_DIR}/third_party/parquet
 )

@@ -26,7 +26,6 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -34,8 +33,7 @@
 #include "server/app/metrics.hpp"
 #include "server/catalog/transactions.hpp"
 #include "server/session/connection_context.hpp"
-#include "server/session/settings/config.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/log/wal_recovery.hpp"
 #include "server/storage/maintenance/loop.hpp"
 
@@ -68,8 +66,7 @@ SearchEngine::SearchEngine(irs::AsyncRuntime& runtime)
 
 MergeWorkers SearchEngine::BackgroundMerges() const {
   const auto threads =
-    GetGlobalSetting(_runtime.Config(), kCompactionThreadsSetting)
-      .GetValue<uint32_t>();
+    duckdb::Settings::Get<duckdb::CompactionThreadsSetting>(_runtime.Config());
   return {
     .account = _merge_account,
     .threads =
@@ -80,7 +77,7 @@ MergeWorkers SearchEngine::BackgroundMerges() const {
 }
 
 size_t SearchEngine::CompactionMaxMerges() const {
-  return duckdb::Settings::Get<"compaction_max_merges", uint32_t>(
+  return duckdb::Settings::Get<duckdb::CompactionMaxMergesSetting>(
     _runtime.Config());
 }
 

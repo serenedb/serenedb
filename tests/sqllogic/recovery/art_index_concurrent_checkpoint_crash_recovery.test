@@ -36,7 +36,7 @@ INSERT INTO goshandr_wards VALUES (1000, 1000);
 
 connection default
 statement ok
-SET sdb_faults = 'pause_checkpoint';
+SET GLOBAL sdb_faults = 'pause_checkpoint';
 
 
 connection donsimon
@@ -46,7 +46,7 @@ CHECKPOINT;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_checkpoint:parked';
+SET GLOBAL sdb_faults = '-pause_checkpoint:parked';
 
 
 connection vjling
@@ -66,7 +66,7 @@ DELETE FROM goshandr_wards WHERE a >= 2050;
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection default

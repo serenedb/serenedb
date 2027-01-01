@@ -599,16 +599,9 @@ OperatorResultType RecursiveCTEKeyJoinState::ExecuteInternal(
   const auto gather_start = COLLECT_METRICS
                               ? std::chrono::steady_clock::now()
                               : std::chrono::steady_clock::time_point();
-  if (layout.IsPartial()) {
-    recursive_state.GetHashTable().GatherGroups(
-      hash_table_state->lookup_state, matched_addresses,
-      *FlatVector::IncrementalSelectionVector(), result.match_count,
-      state_keys);
-  } else {
-    recursive_state.GetHashTable().GatherGroups(hash_table_state->lookup_state,
-                                                found_key_sel,
-                                                result.match_count, state_keys);
-  }
+  recursive_state.GetHashTable().GatherGroups(hash_table_state->lookup_state,
+                                              matched_addresses,
+                                              result.match_count, state_keys);
   if constexpr (COLLECT_METRICS) {
     const auto gather_end = std::chrono::steady_clock::now();
     recursive_state.GetEpochMetrics().RecordDirectProbeKeyGather(

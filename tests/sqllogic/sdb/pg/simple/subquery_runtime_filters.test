@@ -150,19 +150,21 @@ query
 EXPLAIN (FORMAT compact) SELECT count(*) FILTER (WHERE found) FROM (SELECT EXISTS (SELECT 1 FROM srf_big b WHERE b.k = m.few_k AND b.v < m.low) AS found FROM srf_many m) q;
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: count_star() FILTER (WHERE #0) Filter: #0
-  CTE (est=4000) CTE Name: __correlated_rows_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
-    IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k, low
-    PROJECTION (est=4000) Projections: #1
-      HASH_JOIN (est=4000) Join Type: MARK; Conditions: low IS NOT DISTINCT FROM low, few_k IS NOT DISTINCT FROM few_k
-        CTE_SCAN (est=4000) CTE Index: 24
-        PROJECTION (est=100000) Projections: low, few_k
-          HASH_JOIN (est=100000) Join Type: INNER; Conditions: k = few_k, v < low
-            FILTER (est=50000) Expression: (k <= 399)
-              IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v; Column Filter: (v <= 2)
-            PERFECT_HASH_GROUP_BY (est=2000) Groups: #0, #1
-              PROJECTION (est=4000) Projections: #[0.1], #[0.0]
-                CTE_SCAN (est=4000) CTE Index: 24
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=800) Projections: 42
+    CTE (est=800) CTE Name: __correlated_rows_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
+      IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k, low
+      PROJECTION (est=800) Projections: 42
+        FILTER (est=800) Expression: found
+          HASH_JOIN (est=4000) Join Type: MARK; Conditions: low IS NOT DISTINCT FROM low, few_k IS NOT DISTINCT FROM few_k
+            CTE_SCAN (est=4000) CTE Index: 24
+            PROJECTION (est=100000) Projections: low, few_k
+              HASH_JOIN (est=100000) Join Type: INNER; Conditions: k = few_k, v < low
+                FILTER (est=50000) Expression: (k <= 399)
+                  IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v; Column Filter: (v <= 2)
+                PERFECT_HASH_GROUP_BY (est=2000) Groups: #0, #1
+                  PROJECTION (est=4000) Projections: #[0.1], #[0.0]
+                    CTE_SCAN (est=4000) CTE Index: 24
 
 
 query
@@ -178,11 +180,12 @@ query
 EXPLAIN (FORMAT compact) SELECT count(*) FILTER (WHERE found) FROM (SELECT EXISTS (SELECT 1 FROM srf_big b WHERE b.k = m.few_k AND b.v <> m.low) AS found FROM srf_many m) q;
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: count_star() FILTER (WHERE #0) Filter: #0
-  PROJECTION (est=4000) Projections: found
-    HASH_JOIN (est=4000) Join Type: MARK; Conditions: few_k IS NOT DISTINCT FROM few_k, low IS DISTINCT FROM low
-      IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k, low
-      IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: v, k; Column Filter: (k <= 399)
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=800) Projections: 42
+    FILTER (est=800) Expression: found
+      HASH_JOIN (est=4000) Join Type: MARK; Conditions: few_k IS NOT DISTINCT FROM few_k, low IS DISTINCT FROM low
+        IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k, low
+        IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: v, k; Column Filter: (k <= 399)
 
 
 query
@@ -579,7 +582,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
           CTE_SCAN (est=10000) CTE Index: 18
         PROJECTION (est=999) Projections: #1, #2, #3
           FILTER (est=999) Expression: (count_star() > 5)
-            HASH_GROUP_BY (est=4999) Groups: #0, #1, #2, #3; Aggregates: count_star(); Having: count_star() > 5
+            HASH_GROUP_BY (est=4999) Groups: #0, #1, #2, #3; Aggregates: count_star(); Unread Groups: #0; Having: count_star() > 5
               PROJECTION (est=5000) Projections: k, v, k, name
                 HASH_JOIN (est=5000) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, name = name, v < v
                   IRESEARCH_SCAN (est=10000) Table: srf_big; Projections: name, k, v; Column Filter: (k < 250)

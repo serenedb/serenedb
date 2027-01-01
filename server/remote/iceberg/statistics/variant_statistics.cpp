@@ -18,19 +18,19 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/strip.h>
 
+#include <span>
+
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/types/variant/utils.hpp"
-#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/types/name/identifier.hpp"
+#include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/printer.hpp"
-#include "iresearch/vector/vector.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/builtin/lookup.hpp"
-#include "server/planner/binder.hpp"
 #include "server/planner/expression/constant.hpp"
 
 namespace duckdb {
@@ -43,9 +43,9 @@ namespace duckdb {
 //! variant alternates "typed_value" / <field name>, e.g. {v, typed_value,
 //! person, typed_value, age, typed_value} starting at variant_field_start ->
 //! {"person", "age"}. An empty result denotes the root.
-static std::vector<std::string> ExtractVariantFieldNames(
-  std::span<const std::string> path, idx_t variant_field_start) {
-  std::vector<std::string> field_names;
+static std::vector<std::string_view> ExtractVariantFieldNames(
+  std::span<const Identifier> path, idx_t variant_field_start) {
+  std::vector<std::string_view> field_names;
   if (variant_field_start < path.size()) {
     field_names.reserve((path.size() - variant_field_start) / 2);
   }
@@ -54,7 +54,8 @@ static std::vector<std::string> ExtractVariantFieldNames(
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Expected typed_value at position ", i,
-                " in variant stats path ", absl::StrJoin(path, ".")));
+                " in variant stats path ",
+                absl::StrJoin(path, ".", IdentifierNameFormatter())));
     }
     field_names.push_back(path[i + 1]);
   }
@@ -103,10 +104,10 @@ static void AppendJsonPathSegment(std::string& path, std::string_view name) {
 //! fields recurse by name and lists by "element". Appends the segments of the
 //! normalized Iceberg JSON path, {"person","age"} -> "['person']['age']": per
 //! spec the path of a list's elements is that of the list.
-static LogicalType ExtractVariantType(const LogicalType& variant_type,
-                                      std::span<const std::string> field_names,
-                                      std::string& json_path,
-                                      idx_t field_idx = 0) {
+static LogicalType ExtractVariantType(
+  const LogicalType& variant_type,
+  std::span<const std::string_view> field_names, std::string& json_path,
+  idx_t field_idx = 0) {
   if (variant_type.id() != LogicalTypeId::STRUCT) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
@@ -197,20 +198,16 @@ static std::optional<std::string> SerializeBoundsVariant(
 // IcebergVariantBounds
 //===--------------------------------------------------------------------===//
 
-void IcebergVariantBounds::AddStatsEntry(std::span<const std::string> full_path,
-                                         idx_t variant_field_start,
-                                         std::span<const Value> col_stats) {
+void IcebergVariantBounds::AddStatsEntry(
+  const CopyFunctionColumnStatistics& stats, idx_t variant_field_start) {
+  auto& full_path = stats.path;
   D_ASSERT(variant_field_start < full_path.size());
   auto& leaf = full_path.back();
 
   // the "metadata" leaf carries the variant shredding type
   if (full_path.size() == variant_field_start + 1 && leaf == "metadata") {
-    for (auto& stat : col_stats) {
-      auto& stat_children = StructValue::GetChildren(stat);
-      if (StringValue::Get(stat_children[0]) == "variant_type") {
-        variant_type_str = StringValue::Get(stat_children[1]);
-      }
-    }
+    D_ASSERT(stats.variant_type.id() == LogicalTypeId::STRUCT);
+    variant_type = &stats.variant_type;
     return;
   }
 
@@ -221,60 +218,24 @@ void IcebergVariantBounds::AddStatsEntry(std::span<const std::string> full_path,
   }
 
   // check leafs have values. That means path is not fully shredded
-  if (leaf == "value") {
-    std::optional<idx_t> null_count, num_values;
-    for (auto& child : col_stats) {
-      auto& child_children = StructValue::GetChildren(child);
-      if (StringValue::Get(child_children[0]) == "null_count") {
-        null_count =
-          StringUtil::ToUnsigned(StringValue::Get(child_children[1]));
-      }
-      if (StringValue::Get(child_children[0]) == "num_values") {
-        num_values =
-          StringUtil::ToUnsigned(StringValue::Get(child_children[1]));
-      }
-    }
-    if (!num_values || !null_count || *num_values != *null_count) {
-      // be conservative: missing counts OR any non-null -> treat as partial
-      partial_paths.push_back(
-        ExtractVariantFieldNames(full_path, variant_field_start));
-    }
+  if (leaf == "value" && stats.num_values != stats.null_count) {
+    // be conservative: any non-null -> treat as partial
+    partial_paths.push_back(
+      ExtractVariantFieldNames(full_path, variant_field_start));
   }
   //! Typed entries carry either container counts or primitive bounds.
   if (leaf != "typed_value") {
     return;
   }
 
-  FieldBound bound;
-  bound.field_names = ExtractVariantFieldNames(full_path, variant_field_start);
-  std::optional<idx_t> null_count;
-  std::optional<idx_t> num_values;
-  bool is_leaf = false;
-  bool has_nan = false;
-  for (auto& stat : col_stats) {
-    auto& stat_children = StructValue::GetChildren(stat);
-    auto& name = StringValue::Get(stat_children[0]);
-    if (name == "min") {
-      bound.min_value = StringValue::Get(stat_children[1]);
-    } else if (name == "max") {
-      bound.max_value = StringValue::Get(stat_children[1]);
-    } else if (name == "null_count") {
-      null_count = StringUtil::ToUnsigned(StringValue::Get(stat_children[1]));
-    } else if (name == "num_values") {
-      num_values = StringUtil::ToUnsigned(StringValue::Get(stat_children[1]));
-    } else if (name == "column_size_bytes") {
-      is_leaf = true;
-    } else if (name == "has_nan") {
-      has_nan = StringValue::Get(stat_children[1]) == "true";
-    }
-  }
+  auto field_names = ExtractVariantFieldNames(full_path, variant_field_start);
   //! Containers have no physical column size, and their counts exclude absent
   //! parents.
-  if (!is_leaf && num_values && null_count && *null_count == 0) {
-    non_null_containers.insert(bound.field_names);
+  if (!stats.column_size_bytes && stats.null_count == 0) {
+    non_null_containers.insert(field_names);
   }
-  if (bound.min_value && !has_nan) {
-    fields.push_back(std::move(bound));
+  if (!stats.min.IsNull() && stats.nan_count.value_or(0) == 0) {
+    fields.push_back({std::move(field_names), &stats});
   }
 }
 
@@ -282,14 +243,6 @@ bool IcebergVariantBounds::Finalize(ClientContext& context,
                                     std::optional<std::string>& lower_blob,
                                     std::optional<std::string>& upper_blob) {
   if (!HasBounds()) {
-    return false;
-  }
-
-  LogicalType shredding_type;
-  try {
-    shredding_type =
-      Binder::CreateBinder(context)->GetNamedType(*variant_type_str);
-  } catch (const irs::SqlError&) {
     return false;
   }
 
@@ -324,22 +277,16 @@ bool IcebergVariantBounds::Finalize(ClientContext& context,
     std::string json_path = "$";
     try {
       leaf_type =
-        ExtractVariantType(shredding_type, field.field_names, json_path);
+        ExtractVariantType(*variant_type, field.field_names, json_path);
     } catch (const irs::SqlError&) {
       // could not resolve this field in the first pass - skip it
       continue;
     }
-    if (field.min_value) {
-      auto typed = Value(*field.min_value).DefaultTryCastAs(leaf_type);
-      if (typed) {
-        lower_children.emplace_back(json_path, std::move(*typed));
-      }
+    if (auto typed = field.stats->min.DefaultTryCastAs(leaf_type)) {
+      lower_children.emplace_back(json_path, std::move(*typed));
     }
-    if (field.max_value) {
-      auto typed = Value(*field.max_value).DefaultTryCastAs(leaf_type);
-      if (typed) {
-        upper_children.emplace_back(json_path, std::move(*typed));
-      }
+    if (auto typed = field.stats->max.DefaultTryCastAs(leaf_type)) {
+      upper_children.emplace_back(json_path, std::move(*typed));
     }
   }
 
@@ -516,11 +463,7 @@ bool IcebergVariantBoundsReader::RekeyBoundsVariant(
     // keyed by the variant's object keys (the flat JSON paths
     // "$['person']['address']['zip']", ...), with the leaf bounds as typed
     // scalars.
-    Vector tmp(bounds_variant, count_t(1));
-    RecursiveUnifiedVectorFormat format;
-    Vector::RecursiveToUnifiedFormat(tmp, format);
-    UnifiedVariantVectorData variant_data(format);
-    struct_value = VariantUtils::ConvertVariantToValue(variant_data, 0, 0);
+    struct_value = VariantValue::GetValue(bounds_variant);
   } catch (const irs::SqlError&) {
     return false;
   }

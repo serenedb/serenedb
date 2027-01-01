@@ -150,6 +150,5 @@ Libraries used only by the test suite, not shipped in the distribution.
 
 * [Google Test](https://github.com/google/googletest), BSD-3-Clause
 * [Google Benchmark](https://github.com/google/benchmark), Apache-2.0
-* [cmocka](https://cmocka.org), Apache-2.0
 * [sqllogictest-rs](https://github.com/risinglightdb/sqllogictest-rs)
 * [sqlite sqllogictest](https://github.com/serenedb/sqllogictest), its `COPYRIGHT.md`

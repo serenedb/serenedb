@@ -150,5 +150,46 @@ statement error (22012)
 SELECT count(*) AS rows FROM cwc_all LEFT JOIN cwc_even USING (id) WHERE a * 2 + coalesce(c, 0) * 2 = 2 AND 1 / (random() * 0)::INT > 0;
 
 
+# It comes first if it is written first, and removes rows that the other condition would fail on
 statement ok
-DROP TABLE cwc_all, cwc_even;
+CREATE TABLE cwc_text AS SELECT g AS id, CASE WHEN g = 7 THEN 'seven' ELSE g::TEXT END AS t FROM generate_series(1, 10) g;
+
+
+query
+SELECT count(*) AS rows FROM cwc_text WHERE random() < 0 AND t::INT = 1;
+----
+rows
+0
+
+
+query
+SELECT count(*) AS rows FROM cwc_text LEFT JOIN cwc_even USING (id) WHERE random() < 0 AND t::INT + coalesce(c, 0) = 1;
+----
+rows
+0
+
+
+query
+SELECT count(*) AS rows FROM (SELECT * FROM cwc_text LIMIT 20) few WHERE random() < 0 AND t::INT = 1;
+----
+rows
+0
+
+
+query
+SELECT count(*) AS rows FROM cwc_text LEFT JOIN cwc_even USING (id) WHERE (random() * 0)::INT = 1 AND t::INT + coalesce(c, 0) = 1;
+----
+rows
+0
+
+
+# Two conditions that can fail keep their order too
+query
+SELECT count(*) AS rows FROM cwc_text LEFT JOIN cwc_even USING (id) WHERE id * 2 + coalesce(c, 0) * 2 = 3 AND (10 / (id - 7 + coalesce(c, 0) * 0) > 1 OR id + coalesce(c, 0) < 0);
+----
+rows
+0
+
+
+statement ok
+DROP TABLE cwc_all, cwc_even, cwc_text;

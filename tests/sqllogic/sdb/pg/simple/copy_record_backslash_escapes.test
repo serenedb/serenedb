@@ -58,7 +58,7 @@ query rowsort
 SELECT (r).x AS x, (r).y AS y FROM crb_short;
 ----
 x	y
-a	b\
+a	b\\
 a)b	(c
 a)b	c
 a)b	c)

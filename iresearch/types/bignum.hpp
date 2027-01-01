@@ -14,12 +14,15 @@
 #include <absl/base/internal/endian.h>
 
 #include <algorithm>
+#include <bit>
 #include <limits>
+#include <span>
 #include <string_view>
 #include <type_traits>
 
 #include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -57,9 +60,51 @@ class Bignum {
   //! leading zero bytes.
   static void Verify(const bignum_t& input);
 
+  static uint32_t Header(uint64_t number_of_bytes, bool is_negative) {
+    constexpr uint32_t NOT_NEGATIVE = 0x00800000;
+    const auto header = static_cast<uint32_t>(number_of_bytes) | NOT_NEGATIVE;
+    return is_negative ? ~header & 0x00FFFFFF : header;
+  }
   //! Sets the header of a bignum (i.e., char* blob), depending on the number of
   //! bytes that bignum needs and if it's a negative number
   static void SetHeader(char* blob, uint64_t number_of_bytes, bool is_negative);
+  static idx_t BlobSize(std::span<const uint64_t> lowest_first) {
+    return BIGNUM_HEADER_SIZE + (lowest_first.size() - 1) * sizeof(uint64_t) +
+           (std::bit_width(lowest_first.back() | 1) + 7) / 8;
+  }
+  static void WriteBlob(std::span<const uint64_t> lowest_first,
+                        bool is_negative, char* blob, idx_t size) {
+    const uint64_t sign = is_negative ? ~uint64_t(0) : 0;
+    const auto data_size = size - BIGNUM_HEADER_SIZE;
+    const auto lower = lowest_first.first(lowest_first.size() - 1);
+    const auto top_bits = (data_size - lower.size_bytes()) * 8;
+    const uint64_t top = (lowest_first.back() ^ sign) << (64 - top_bits);
+    absl::big_endian::Store32(blob, Header(data_size, is_negative) << 8 |
+                                      static_cast<uint32_t>(top >> 56));
+    absl::big_endian::Store64(blob + sizeof(uint32_t), top << 8);
+    char* end = blob + size;
+    for (const auto word : lower) {
+      end -= sizeof(word);
+      absl::big_endian::Store64(end, word ^ sign);
+    }
+  }
+  template<typename ALLOCATE>
+  IRS_FORCE_INLINE static string_t MakeBlob(
+    std::span<const uint64_t> lowest_first, bool is_negative,
+    ALLOCATE&& allocate) {
+    const auto size = BlobSize(lowest_first);
+    if (size <= string_t::INLINE_LENGTH) {
+      char inlined[string_t::INLINE_LENGTH];
+      WriteBlob(lowest_first, is_negative, inlined, size);
+      string_t blob;
+      blob.SetInlined(inlined, static_cast<uint32_t>(size));
+      return blob;
+    }
+    string_t blob = allocate(size);
+    WriteBlob(lowest_first, is_negative, blob.GetDataWriteable(), size);
+    blob.Finalize();
+    return blob;
+  }
   //! Initializes and returns a blob with value 0, allocated in Vector& result
   static bignum_t InitializeBignumZero(Vector& result);
   static std::string InitializeBignumZero();

@@ -479,33 +479,48 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
   return next;
 }
 
-ColumnPatch::Entries ColumnPatch::EntriesSince(const ColumnPatch* since) const {
-  const auto changed = [&](auto&& visit) {
-    auto old = since ? since->_groups.begin() : _groups.end();
-    const auto old_end = since ? since->_groups.end() : _groups.end();
-    for (const auto& [group_id, group] : _groups) {
-      while (old != old_end && old->first < group_id) {
-        ++old;
-      }
-      const Group* before =
-        old != old_end && old->first == group_id ? old->second.get() : nullptr;
-      if (before == group.get()) {
-        continue;
-      }
-      for (size_t c = 0; c < kGroupChunks; ++c) {
-        const auto& chunk = group->chunks[c];
-        if (chunk && (!before || before->chunks[c] != chunk)) {
-          visit((group_id << kGroupRowShift) + (uint64_t{c} << kChunkShift),
-                *chunk);
-        }
-      }
+void ColumnPatch::AppendGroup(uint64_t id, const auto& chunk_at) {
+  auto group = std::make_shared<Group>(_type);
+  for (size_t c = 0; c < kGroupChunks; ++c) {
+    auto chunk = chunk_at(c);
+    if (!chunk) {
+      continue;
     }
-  };
-  size_t count = 0;
-  changed([&](uint64_t, const Chunk& chunk) { count += chunk.offsets.size(); });
-  Entries entries{.values = duckdb::Vector{_type, count}};
-  entries.rows.reserve(count);
-  changed([&](uint64_t chunk_row, const Chunk& chunk) {
+    _count += chunk->offsets.size();
+    _bytes += chunk->bytes;
+    group->stats.Merge(chunk->stats);
+    group->chunks[c] = std::move(chunk);
+  }
+  _stats.Merge(group->stats);
+  _groups.emplace_back(id, std::move(group));
+}
+
+std::shared_ptr<const ColumnPatch> ColumnPatch::ChangesSince(
+  const ColumnPatch& since) const {
+  auto changes = std::make_shared<ColumnPatch>(_type);
+  auto old = since._groups.begin();
+  for (const auto& [id, group] : _groups) {
+    while (old != since._groups.end() && old->first < id) {
+      ++old;
+    }
+    const auto* before = old != since._groups.end() && old->first == id
+                           ? old->second.get()
+                           : nullptr;
+    if (before == group.get()) {
+      continue;
+    }
+    changes->AppendGroup(id, [&](size_t c) {
+      const auto& chunk = group->chunks[c];
+      return before && before->chunks[c] == chunk ? nullptr : chunk;
+    });
+  }
+  return changes;
+}
+
+ColumnPatch::Entries ColumnPatch::GetEntries() const {
+  Entries entries{.values = duckdb::Vector{_type, _count}};
+  entries.rows.reserve(_count);
+  ForEachChunk([&](uint64_t chunk_row, const Chunk& chunk) {
     for (const auto offset : chunk.offsets) {
       entries.rows.push_back(chunk_row + offset);
     }
@@ -609,20 +624,13 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Builder::Finish() && {
   auto patch = std::make_shared<ColumnPatch>(_type);
   patch->_groups.reserve(_groups.size());
   for (auto& building : _groups) {
-    auto group = std::make_shared<Group>(_type);
-    for (size_t c = 0; c != kGroupChunks; ++c) {
+    patch->AppendGroup(building.id, [&](size_t c) {
       auto& chunk = building.chunks[c];
-      if (!chunk) {
-        continue;
+      if (chunk) {
+        chunk->bytes = ChunkBytes(*chunk);
       }
-      chunk->bytes = ChunkBytes(*chunk);
-      patch->_count += chunk->offsets.size();
-      patch->_bytes += chunk->bytes;
-      group->stats.Merge(chunk->stats);
-      group->chunks[c] = std::move(chunk);
-    }
-    patch->_stats.Merge(group->stats);
-    patch->_groups.emplace_back(building.id, std::move(group));
+      return std::move(chunk);
+    });
   }
   _groups.clear();
   return patch;

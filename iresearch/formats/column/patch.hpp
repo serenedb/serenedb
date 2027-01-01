@@ -82,7 +82,9 @@ class ColumnPatch final {
   uint64_t Bytes() const noexcept { return _bytes; }
   const duckdb::BaseStatistics& Stats() const noexcept { return _stats; }
 
-  Entries EntriesSince(const ColumnPatch* since) const;
+  std::shared_ptr<const ColumnPatch> ChangesSince(
+    const ColumnPatch& since) const;
+  Entries GetEntries() const;
 
   const Chunk* FindChunk(uint64_t chunk) const noexcept;
   bool Overlaps(uint64_t first, uint64_t last) const noexcept;
@@ -129,6 +131,8 @@ class ColumnPatch final {
   };
 
  private:
+  void AppendGroup(uint64_t id, const auto& chunk_at);
+
   duckdb::LogicalType _type;
   TrackedVector<std::pair<uint64_t, std::shared_ptr<const Group>>> _groups;
   uint64_t _count = 0;

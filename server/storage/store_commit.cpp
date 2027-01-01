@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cstdint>
 #include <iterator>
 #include <ranges>
 #include <utility>
@@ -373,7 +374,7 @@ irs::TrackedVector<SegmentPatch> FollowPatches(
       next.push_back(std::move(patch));
     } else {
       for (const auto& [field, column] : patch.fields) {
-        const auto entries = column->EntriesSince(nullptr);
+        const auto entries = column->GetEntries();
         FollowPatch(state, patch.segment, field, column->Type(), entries.rows,
                     entries.values, next);
       }
@@ -386,13 +387,24 @@ irs::TrackedVector<SegmentPatch> FollowPatches(
 using CarriedPatches =
   absl::FunctionRef<irs::TrackedVector<irs::FieldPatch>&(uint64_t target)>;
 
-void CarryEntries(irs::field_id field, const duckdb::LogicalType& type,
-                  const irs::ColumnPatch::Entries& entries,
-                  std::span<const irs::DocMap> maps, CarriedPatches out) {
+void CarryPatch(const irs::FieldPatch& update,
+                std::span<const irs::DocMap> maps, CarriedPatches out) {
+  if (maps.empty() || update.patch->Count() == 0) {
+    return;
+  }
+  const auto& first = maps.front();
+  if (maps.size() == 1 && !first.mask && !first.targets &&
+      first.rank_begin == 0 && first.base == 0 &&
+      update.patch->NextRow(first.rank_end, UINT64_MAX) == UINT64_MAX) {
+    MergePatches(out(first.target), {&update, 1});
+    return;
+  }
+  const auto entries = update.patch->GetEntries();
   MapEntries(maps, entries.rows, entries.values,
              [&](const irs::DocMap& map, std::span<const uint64_t> target_rows,
                  const duckdb::Vector& picked) {
-               MergeField(out(map.target), field, type, target_rows, picked);
+               MergeField(out(map.target), update.field, update.patch->Type(),
+                          target_rows, picked);
              });
 }
 
@@ -613,7 +625,7 @@ void MergePatches(irs::TrackedVector<irs::FieldPatch>& patches,
                   irs::Parallel parallel) {
   for (const auto& [field, patch] : added) {
     MergeFieldWith(patches, field, [&](const irs::ColumnPatch* before) {
-      return irs::ColumnPatch::Merge(before, *patch, parallel);
+      return before ? irs::ColumnPatch::Merge(before, *patch, parallel) : patch;
     });
   }
 }
@@ -624,7 +636,7 @@ void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
     if (!patch->Overlaps(first, end)) {
       continue;
     }
-    const auto entries = patch->EntriesSince(nullptr);
+    const auto entries = patch->GetEntries();
     const auto& rows = entries.rows;
     const auto begin = absl::c_lower_bound(rows, first) - rows.begin();
     const auto stop = absl::c_lower_bound(rows, end) - rows.begin();
@@ -777,17 +789,11 @@ void CarrySegmentPatches(irs::TrackedVector<SegmentPatch>& patches,
   }
   const auto fields = std::move(it->fields);
   patches.erase(it);
-  irs::TrackedVector<irs::ColumnPatch::Entries> entries;
-  entries.reserve(fields.size());
-  for (const auto& [field, patch] : fields) {
-    entries.push_back(patch->EntriesSince(nullptr));
-  }
   const auto source_maps = irs::MapsOf(maps, source);
   absl::btree_map<uint64_t, irs::TrackedVector<irs::FieldPatch>> by_target;
-  for (size_t f = 0; f != fields.size(); ++f) {
-    CarryEntries(fields[f].field, fields[f].patch->Type(), entries[f],
-                 source_maps,
-                 [&](uint64_t target) -> auto& { return by_target[target]; });
+  for (const auto& field : fields) {
+    CarryPatch(field, source_maps,
+               [&](uint64_t target) -> auto& { return by_target[target]; });
   }
   irs::TrackedVector<SegmentPatch> carried;
   for (auto& [target, fields_of] : by_target) {
@@ -1511,12 +1517,9 @@ Store::Replacement Store::PrepareReplace(
       if (since == patch.get()) {
         continue;
       }
-      const auto entries = patch->EntriesSince(since);
-      if (entries.rows.empty()) {
-        continue;
-      }
-      CarryEntries(
-        field, patch->Type(), entries, source_maps,
+      CarryPatch(
+        {.field = field, .patch = since ? patch->ChangesSince(*since) : patch},
+        source_maps,
         [&](uint64_t target) -> auto& { return carried_patches[target]; });
     }
     for (const auto& entry : source->patched) {

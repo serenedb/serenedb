@@ -26,6 +26,7 @@ class Pipeline;
 class BoundKeeper {
  public:
   virtual void Tighten() = 0;
+  virtual void SourceRunsDry() {}
 
  protected:
   ~BoundKeeper() = default;

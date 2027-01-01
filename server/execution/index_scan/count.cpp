@@ -58,10 +58,12 @@ void RunCountScan(duckdb::TableFunctionInput&, ScanGlobalState& g,
     const auto& sub = g.reader[unit.seg];
     if (unit.whole && l.seg_cls.active.empty() && !g.ClaimedWhere() &&
         !g.vector_scorer) {
-      l.local_count += sub.LiveDocs();
+      const auto rows = AllRows(l);
+      l.local_count +=
+        rows.end - rows.begin - DeletedRows(sub, rows.begin, rows.end);
     } else {
-      const auto range = g.RangeOf(unit);
-      if (l.root_seg != unit.seg || range.begin < l.root_end) {
+      auto row = unit.rows.begin;
+      if (l.root_seg != unit.seg || row < l.root_end) {
         FinishRoot(l);
         const auto& seg_query = EnsureSegmentQuery(g, &l, unit.seg);
         auto* table = BeginVerify(l.col_verify, sub, g, l);
@@ -72,9 +74,15 @@ void RunCountScan(duckdb::TableFunctionInput&, ScanGlobalState& g,
         l.root = std::move(plan);
         l.root_seg = unit.seg;
       }
-      l.local_count += l.root->Run(range.begin, range.end);
+      do {
+        const irs::doc_id_t begin = row;
+        row = l.rows_end;
+        const irs::doc_id_t end = row;
+        l.local_count +=
+          l.root->Run(begin, row == sub.Docs() ? irs::doc_limits::kEOF : end);
+      } while (MoreRows(g, l));
       l.local_count += l.root->Finish();
-      l.root_end = range.end;
+      l.root_end = row;
     }
     FinishUnit(g, l);
   }

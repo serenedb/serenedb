@@ -1,0 +1,118 @@
+control substitution on
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement error
+ATTACH '' AS fog (TYPE ICEBERG, URI '${url}', OAUTH2_GRANT_TYPE 'refresh_token', CLIENT_ID 'pudge', CLIENT_SECRET 'hook');
+----
+db error: ERROR: invalid value for option "oauth2_grant_type": "refresh_token"
+HINT: It needs the option "refresh_token".
+
+
+statement error
+ATTACH '' AS fog (TYPE ICEBERG, URI '${url}', OAUTH2_GRANT_TYPE 'free_mmr', CLIENT_ID 'pudge', CLIENT_SECRET 'hook');
+----
+db error: ERROR: invalid value for option "oauth2_grant_type": "free_mmr"
+HINT: Available values: client_credentials, refresh_token.
+
+
+statement error
+ATTACH 'pudge/roshan' AS missed (TYPE ICEBERG, URI '${url}', ENDPOINT_TYPE 'glue', AUTHORIZATION_TYPE 'none');
+----
+db error: ERROR: 'authorization_type' can not be combined with 'endpoint_type'
+
+
+statement error
+ATTACH 'pudge/roshan' AS unsigned (TYPE ICEBERG, URI '${url}', ENDPOINT_TYPE 'glue');
+----
+db error: ERROR: no secret of type s3 or aws exists for server "unsigned"
+HINT: Requests to this server are signed with AWS keys. Create such a secret and name it with the option "secret".
+
+
+statement ok
+CREATE SECRET pudge (TYPE s3, KEY_ID 'pudge', SECRET 'fresh-meat', REGION 'us-east-1');
+
+statement error
+ATTACH '' AS wrong_key (TYPE ICEBERG, URI '${url}', SECRET pudge);
+----
+db error: ERROR: the secret of server "wrong_key" is not of type iceberg
+
+
+statement error
+ATTACH '' AS fog (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'sigv4', SECRET pudge);
+----
+db error: ERROR: cannot tell the AWS service and region of "127.0.0.1:<slt:ignore>"
+HINT: Set the options "sigv4_service" and "sigv4_region".
+
+
+statement error
+ATTACH 'pord weather' AS fog (TYPE ICEBERG, URI '${url}', ENDPOINT_TYPE 'glue', SECRET pudge);
+----
+db error: ERROR: invalid value for option "warehouse": "pord weather"
+HINT: Glue needs ":", the 12 digits of an account, "catalog1/catalog2" or "account:catalog1/catalog2".
+
+
+statement error
+ATTACH '123456789012:radiant/' AS fog (TYPE ICEBERG, URI '${url}', ENDPOINT_TYPE 'glue', SECRET pudge);
+----
+db error: ERROR: invalid value for option "warehouse": "123456789012:radiant/"
+HINT: Glue needs ":", the 12 digits of an account, "catalog1/catalog2" or "account:catalog1/catalog2".
+
+
+statement error
+ATTACH 'arn:aws:s3tables::123456789012:bucket/chinchopa' AS missing_region
+  (TYPE ICEBERG, URI '${url}', ENDPOINT_TYPE 's3_tables', SECRET pudge);
+----
+db error: ERROR: invalid value for option "warehouse": "arn:aws:s3tables::123456789012:bucket/chinchopa"
+HINT: S3 Tables need the ARN of the table bucket: arn:<partition>:s3tables:<region>:<account>:bucket/<name>.
+
+
+statement ok
+ATTACH '123456789012:pudge/roshan' AS roshan (TYPE ICEBERG, URI '${url}', ENDPOINT_TYPE 'glue', SECRET pudge);
+
+statement ok
+ATTACH '123456789012' AS radiant (TYPE ICEBERG, URI '${url}', ENDPOINT_TYPE 'glue', SECRET pudge);
+
+statement ok
+ATTACH ':' AS dire (TYPE ICEBERG, URI '${url}', ENDPOINT_TYPE 'glue', SECRET pudge);
+
+statement ok
+ATTACH 'arn:aws:s3tables:us-east-1:123456789012:bucket/chinchopa' AS chinchopa
+  (TYPE ICEBERG, URI '${url}', ENDPOINT_TYPE 's3_tables');
+
+query
+SELECT database_name, schema_name FROM sdb_schemas()
+WHERE database_name IN ('roshan', 'radiant', 'dire', 'chinchopa') ORDER BY database_name;
+----
+database_name	schema_name
+chinchopa	db
+dire	db
+radiant	db
+roshan	db
+
+statement ok
+DETACH roshan;
+
+statement ok
+DETACH radiant;
+
+statement ok
+DETACH dire;
+
+statement ok
+DETACH chinchopa;
+
+statement ok
+DROP SECRET pudge;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

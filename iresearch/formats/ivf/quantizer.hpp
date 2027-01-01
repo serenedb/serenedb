@@ -36,9 +36,6 @@
 
 namespace irs {
 
-class ColumnReader;
-class ReadContext;
-
 struct PayloadBlockSetting {
   uint32_t group_size = 1;
   uint32_t record_size = 0;

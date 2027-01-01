@@ -13,7 +13,10 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/role_capability.hpp"
 #include "server/execution/async_result.hpp"
@@ -72,8 +75,9 @@ OpenFileInfo TableFunctionFileBindInput::GetFile(
     return *file_input.file;
   }
   if (input.inputs[0].IsNull()) {
-    throw BinderException("%s requires a non-NULL file name",
-                          input.table_function.GetName().GetIdentifierName());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG(input.table_function.GetName().GetIdentifierName(),
+                            " requires a non-NULL file name"));
   }
   OpenFileInfo file(StringValue::Get(input.inputs[0]));
   sdb::ConnectionContext::Get(context).CheckFileAccess(
@@ -81,33 +85,24 @@ OpenFileInfo TableFunctionFileBindInput::GetFile(
   return file;
 }
 
+Utf8Validation TableFunctionFileBindInput::GetUtf8Validation(
+  const TableFunctionBindInput& input) {
+  const auto option = input.named_parameters.find("utf8_validation");
+  if (option == input.named_parameters.end() || option->second.IsNull()) {
+    return Utf8Validation::STRICT_UTF8;
+  }
+  return ParseUtf8Validation(StringValue::Get(option->second));
+}
+
 //===--------------------------------------------------------------------===//
 // Reader
 //===--------------------------------------------------------------------===//
-TableFunctionFileReader::TableFunctionFileReader(
-  std::shared_ptr<const TableFunctionMultiFileInfo> info_p, OpenFileInfo file_p)
-  : BaseFileReader(std::move(file_p)),
-    info(std::move(info_p)),
-    function(info->function),
-    settings(info->settings),
-    file_is_assigned(false),
-    exhausted(false) {}
-
-TableFunctionFileReader::~TableFunctionFileReader() = default;
-
-std::string TableFunctionFileReader::GetReaderType() const {
-  return settings.reader_type;
-}
 
 bool TableFunctionFileReader::UseCastMap() const {
   // when the function can produce columns as a different type than it bound
   // them, the conversion is pushed into the function instead of being applied
   // to its output
   return settings.supports_cast_map;
-}
-
-bool TableFunctionFileReader::UseExpressionMap() const {
-  return settings.supports_expression_map;
 }
 
 void TableFunctionFileReader::Reopen(ClientContext& context, OpenFileInfo next,
@@ -127,10 +122,10 @@ void TableFunctionFileReader::BindFunction(
   const MultiFileOptions& file_options, bool schema_only,
   optional_ptr<const FunctionData> file_bind_data) {
   if (!function.bind) {
-    throw InternalException(
-      "Table function %s cannot be wrapped in a multi file function - it has "
-      "no bind",
-      function.name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Table function ", SQLQuotedIdentifier::ToString(function.name),
+              " cannot be wrapped in a multi file function - it has no bind"));
   }
   std::vector<Value> inputs;
   inputs.emplace_back(file.path);
@@ -168,10 +163,11 @@ void TableFunctionFileReader::BindFunction(
     columns = settings.get_file_columns(context, *bind_data);
   } else if (!file_info.columns.empty()) {
     if (file_info.columns.size() != names.size()) {
-      throw InternalException(
-        "Table function %s described %llu columns of file \"%s\", but bound "
-        "%llu",
-        function.name, file_info.columns.size(), file.path, names.size());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Table function ", SQLQuotedIdentifier::ToString(function.name),
+                " described ", file_info.columns.size(), " columns of file \"",
+                file.path, "\", but bound ", names.size()));
     }
     columns = std::move(file_info.columns);
   } else {
@@ -243,9 +239,10 @@ TableFunctionFileReader::GetVirtualColumnStatistics(
 
 void TableFunctionFileReader::AddVirtualColumn(column_t virtual_column_id) {
   if (!function.get_virtual_columns) {
-    throw NotImplementedException(
-      "Table function %s does not support reading virtual columns",
-      function.name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Table function ", SQLQuotedIdentifier::ToString(function.name),
+              " does not support reading virtual columns"));
   }
   // our caller has given this virtual column an index of its own, past the
   // columns the function bound - the function is told which virtual column that
@@ -565,11 +562,6 @@ double TableFunctionFileReader::GetProgressInFile(ClientContext& context) {
                                       global_state.get());
 }
 
-InsertionOrderPreservingMap<Value> TableFunctionFileReader::GetMetadata()
-  const {
-  return metadata;
-}
-
 bool TableFunctionFileReader::ListPartitions(
   ClientContext& context, std::vector<PartitionStatistics>& result) {
   if (!settings.scans_partitions || !function.get_partition_stats ||
@@ -601,17 +593,12 @@ void TableFunctionFileReader::SetPartitionsToScan(
   std::vector<idx_t> partitions_p, std::optional<ScanSamplingInfo> sampling_p) {
   D_ASSERT(settings.scans_partitions && !global_state);
   partitions = std::make_unique<std::vector<idx_t>>(std::move(partitions_p));
-  sampling = std::move(sampling_p);
+  sampling = sampling_p;
 }
 
 //===--------------------------------------------------------------------===//
 // Interface
 //===--------------------------------------------------------------------===//
-TableFunctionMultiFileWrapper::TableFunctionMultiFileWrapper(
-  std::shared_ptr<const TableFunctionMultiFileInfo> info_p)
-  : info(std::move(info_p)),
-    function(info->function),
-    settings(info->settings) {}
 
 std::unique_ptr<TableFunctionMultiFileWrapper>
 TableFunctionMultiFileWrapper::Copy() const {
@@ -636,14 +623,14 @@ TableFunctionMultiFileWrapper::GetDeclaredOption(const TableFunction& function,
     if (param.GetKind() != FunctionParameterKind::KEYWORD_ONLY) {
       return {};
     }
-    return std::make_pair(param.GetName(), param.GetType());
+    return std::pair{param.GetName(), param.GetType()};
   }
   auto option_schema = signature.GetTypedKwargs();
   auto option = option_schema ? option_schema->Find(key) : nullptr;
   if (!option) {
     return {};
   }
-  return std::make_pair(option->name, option->type);
+  return std::pair{option->name, option->type};
 }
 
 bool TableFunctionMultiFileWrapper::ParseNamedParameter(
@@ -696,13 +683,19 @@ Value TableFunctionMultiFileWrapper::CopyOptionValue(
     return ConvertVectorToValue(values);
   }
   if (values.size() > 1) {
-    throw BinderException("COPY parameter %s expects a single argument", key);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("COPY parameter ", SQLQuotedIdentifier::ToString(key),
+              " expects a single argument"));
   }
   if (values.empty()) {
     // a bare option is a shorthand for setting a flag - only boolean parameters
     // can be given like that
     if (type.id() != LogicalTypeId::BOOLEAN) {
-      throw BinderException("COPY parameter %s expects a single argument", key);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("COPY parameter ", SQLQuotedIdentifier::ToString(key),
+                " expects a single argument"));
     }
     return Value::BOOLEAN(true);
   }
@@ -978,26 +971,14 @@ void TableFunctionMultiFileWrapper::CollectMetrics(ClientContext& context,
   metrics.total_row_groups_to_scan = scan_state.collected_total;
 }
 
-static optional_ptr<const FunctionData> SchemaFileBindData(
-  const MultiFileBindData& bind_data) {
-  auto& data = downCast<TableFunctionMultiFileData>(*bind_data.bind_data);
-  if (data.options.schema_bind_data) {
-    return data.options.schema_bind_data.get();
-  }
-  if (!bind_data.union_readers.empty()) {
-    return downCast<TableFunctionUnionData>(*bind_data.union_readers[0])
-      .bind_data.get();
-  }
-  return nullptr;
-}
-
 bool TableFunctionMultiFileWrapper::SupportsLookup(
   const MultiFileBindData& bind_data, TableFunctionLookupInfo& info) const {
   info.row_storage = settings.row_storage;
   info.row_id_names = settings.row_id_names;
   return settings.lookup &&
          (!settings.supports_lookup ||
-          settings.supports_lookup(SchemaFileBindData(bind_data)));
+          settings.supports_lookup(
+            TableFunctionMultiFileData::FileBindData(bind_data)));
 }
 
 void TableFunctionMultiFileWrapper::FinishReading(

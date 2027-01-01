@@ -23,7 +23,8 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -48,9 +49,6 @@ enum class VectorConstructorAction {
   REFERENCE_VECTOR,
 };
 
-Vector::Vector(LogicalType type_p, std::shared_ptr<VectorBuffer> buffer_p)
-  : type(std::move(type_p)), buffer(std::move(buffer_p)) {}
-
 Vector::Vector(LogicalType type_p, idx_t capacity,
                VectorDataInitialization initialize)
   : type(std::move(type_p)) {
@@ -63,11 +61,13 @@ Vector::Vector(LogicalType type_p, data_ptr_t dataptr, idx_t count)
     return;
   }
   if (!type.IsValid()) {
-    throw InternalException("Cannot create a vector of type INVALID!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot create a vector of type INVALID!"));
   }
   if (type.IsNested()) {
-    throw InternalException(
-      "Cannot create a nested vector from a single data pointer");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Cannot create a nested vector from a single data pointer"));
   }
   if (type.InternalType() == PhysicalType::VARCHAR) {
     buffer = std::make_shared<VectorStringBuffer>(dataptr, count_t(count));
@@ -101,8 +101,6 @@ Vector::Vector(const Value& value, count_t count) : type(value.type()) {
   Reference(value, count);
 }
 
-Vector::Vector(Vector&& other) noexcept = default;
-
 Vector Vector::Ref(const Vector& other) {
   return Vector(other, VectorConstructorAction::REFERENCE_VECTOR);
 }
@@ -113,10 +111,11 @@ void Vector::Reference(const Value& value, count_t count) {
 
 void Vector::Reference(const Vector& other) {
   if (other.GetType().id() != GetType().id()) {
-    throw InternalException(
-      "Vector::Reference used on vector of different type (source %s "
-      "referenced %s)",
-      GetType(), other.GetType());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Vector::Reference used on vector of different type (source ",
+              GetType().ToString(), " referenced ", other.GetType().ToString(),
+              ")"));
   }
   D_ASSERT(other.GetType() == GetType());
   ConstReference(other);
@@ -130,29 +129,30 @@ void CheckTypeIsReinterpretable(const LogicalType& a, const LogicalType& b) {
   bool left_is_nested = a.IsNested();
   bool right_is_nested = b.IsNested();
   if (left_is_nested != right_is_nested) {
-    throw InternalException(
-      "Vector::Reinterpret (%s -> %s) - nested mismatch in reinterpret - "
-      "either both need to "
-      "be nested or neither should be nested",
-      a, b);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Vector::Reinterpret (", a.ToString(), " -> ", b.ToString(),
+              ") - nested mismatch in reinterpret - either both need to be "
+              "nested or neither should be nested"));
   }
   auto left_internal = a.InternalType();
   auto right_internal = b.InternalType();
   if (!left_is_nested) {
     // non-nested types - type size should be identical
     if (GetTypeIdSize(left_internal) != GetTypeIdSize(right_internal)) {
-      throw InternalException(
-        "Vector::Reinterpret (%s -> %s) - attempting to reinterpret between "
-        "types with different type sizes",
-        a, b);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Vector::Reinterpret (", a.ToString(), " -> ", b.ToString(),
+                ") - attempting to reinterpret between types with different "
+                "type sizes"));
     }
     return;
   }
   if (left_internal != right_internal) {
-    throw InternalException(
-      "Vector::Reinterpret (%s -> %s) - attempting to reinterpret between "
-      "different nested types",
-      a, b);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Vector::Reinterpret (", a.ToString(), " -> ", b.ToString(),
+              ") - attempting to reinterpret between different nested types"));
   }
   // recurse into children
   switch (left_internal) {
@@ -160,10 +160,11 @@ void CheckTypeIsReinterpretable(const LogicalType& a, const LogicalType& b) {
       auto& left_child_types = StructType::GetChildTypes(a);
       auto& right_child_types = StructType::GetChildTypes(b);
       if (left_child_types.size() != right_child_types.size()) {
-        throw InternalException(
-          "Vector::Reinterpret (%s -> %s) - attempting to reinterpret between "
-          "struct types of different sizes",
-          a, b);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Vector::Reinterpret (", a.ToString(), " -> ", b.ToString(),
+                  ") - attempting to reinterpret between struct types of "
+                  "different sizes"));
       }
       for (idx_t child_idx = 0; child_idx < left_child_types.size();
            ++child_idx) {
@@ -185,8 +186,9 @@ void CheckTypeIsReinterpretable(const LogicalType& a, const LogicalType& b) {
       break;
     }
     default:
-      throw InternalException(
-        "Unsupported nested type in CheckTypeIsReinterpretable");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported nested type in CheckTypeIsReinterpretable"));
   }
 }
 
@@ -269,8 +271,9 @@ void Vector::Slice(const SelectionVector& sel, idx_t count, SelCache& cache) {
 void Vector::Dictionary(idx_t dictionary_size, const SelectionVector& sel,
                         idx_t count) {
   if (dictionary_size != size()) {
-    throw InternalException(
-      "Vector::Dictionary called with mismatching dictionary size");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Vector::Dictionary called with mismatching dictionary size"));
   }
   Slice(sel, count);
 }
@@ -278,8 +281,9 @@ void Vector::Dictionary(idx_t dictionary_size, const SelectionVector& sel,
 void Vector::Dictionary(const Vector& dict, idx_t dictionary_size,
                         const SelectionVector& sel, idx_t count) {
   if (dict.size() != dictionary_size) {
-    throw InternalException(
-      "Vector::Dictionary called with mismatching dictionary size");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Vector::Dictionary called with mismatching dictionary size"));
   }
   Reference(dict);
   Dictionary(dictionary_size, sel, count);
@@ -288,7 +292,8 @@ void Vector::Dictionary(const Vector& dict, idx_t dictionary_size,
 void Vector::Dictionary(std::shared_ptr<DictionaryEntry> reusable_dict,
                         const SelectionVector& sel, idx_t sel_count) {
   if (type.InternalType() == PhysicalType::STRUCT) {
-    throw InternalException("Struct vectors cannot be dictionaries");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Struct vectors cannot be dictionaries"));
   }
   D_ASSERT(type == reusable_dict->data.GetType());
   buffer = std::make_shared<DictionaryBuffer>(sel, sel_count,
@@ -312,7 +317,8 @@ void Vector::Initialize(VectorDataInitialization data_initialize,
   } else {
     auto type_size = GetTypeIdSize(internal_type);
     if (type_size == 0) {
-      throw InternalException("Trying to create buffer for zero-length type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Trying to create buffer for zero-length type"));
     }
     buffer = VectorBuffer::CreateStandardVector(type, capacity);
     if (data_initialize == VectorDataInitialization::ZERO_INITIALIZE) {
@@ -320,10 +326,6 @@ void Vector::Initialize(VectorDataInitialization data_initialize,
       memset(data, 0, capacity * type_size);
     }
   }
-}
-
-void Vector::AddAuxiliaryData(std::unique_ptr<AuxiliaryDataHolder> data) {
-  buffer->AddAuxiliaryData(std::move(data));
 }
 
 void Vector::AddHeapReference(const Vector& other) {
@@ -351,19 +353,10 @@ void Vector::Reserve(idx_t to_reserve_p) {
   buffer->Reserve(reserve_size, VectorAppendMode::ALLOW_RESIZE);
 }
 
-void Vector::Append(const Value& value, VectorAppendMode append_mode) {
-  buffer->AppendValue(GetType(), value, append_mode);
-}
-
 void Vector::Append(const Vector& source, idx_t count,
                     VectorAppendMode append_mode) {
   buffer->Append(source, *FlatVector::IncrementalSelectionVector(), count,
                  append_mode);
-}
-
-void Vector::Append(const Vector& source, const SelectionVector& sel,
-                    idx_t count, VectorAppendMode append_mode) {
-  buffer->Append(source, sel, count, append_mode);
 }
 
 void Vector::Copy(const Vector& source, const SelectionVector& source_sel,
@@ -390,8 +383,6 @@ Value Vector::GetValue(const Vector& v_p, idx_t index_p) {
   D_ASSERT(v_p.GetType() == value.type());
   return value;
 }
-
-Value Vector::GetValue(idx_t index) const { return GetValue(*this, index); }
 
 // LCOV_EXCL_START
 std::string_view VectorTypeToString(VectorType type) {
@@ -481,14 +472,16 @@ void Vector::Sequence(int64_t start, int64_t increment, idx_t count) {
 
 void Vector::Shred(Vector& shredded_data, idx_t capacity) {
   if (GetType().id() != LogicalTypeId::VARIANT) {
-    throw InternalException(
-      "Vector::Shred can only be used on variant vectors");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Vector::Shred can only be used on variant vectors"));
   }
   auto& shredded_type = shredded_data.GetType();
   if (shredded_type.id() != LogicalTypeId::STRUCT ||
       StructType::GetChildCount(shredded_type) != 2) {
-    throw InternalException(
-      "Vector::Shred parameter must be a struct with two children");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Vector::Shred parameter must be a struct with two children"));
   }
   this->buffer =
     std::make_shared<ShreddedVectorBuffer>(shredded_data, count_t(capacity));
@@ -775,8 +768,9 @@ void Vector::Serialize(Serializer& serializer, bool compressed_serialization) {
         break;
       }
       default:
-        throw InternalException(
-          "Unimplemented variable width type for Vector::Serialize!");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Unimplemented variable width type for Vector::Serialize!"));
     }
   }
 }
@@ -784,7 +778,7 @@ void Vector::Serialize(Serializer& serializer, bool compressed_serialization) {
 class StringDeserializeHolder : public AuxiliaryDataHolder {
  public:
   explicit StringDeserializeHolder(idx_t size) {
-    data = std::unique_ptr<data_t[]>(new data_t[size]);
+    data = std::make_unique_for_overwrite<data_t[]>(size);
   }
   std::unique_ptr<data_t[]> data;
 };
@@ -811,7 +805,7 @@ void Vector::Deserialize(Deserializer& deserializer, idx_t count) {
   if (logical_type.id() == LogicalTypeId::GEOMETRY &&
       deserializer.ReadProperty<GeometryStorageType>(99, "geometry_format") !=
         GeometryStorageType::WKB) {
-    throw InternalException(
+    deserializer.ThrowInvalid(
       "Unsupported geometry format in vector serialization");
   }
 
@@ -918,8 +912,10 @@ void Vector::Deserialize(Deserializer& deserializer, idx_t count) {
         break;
       }
       default:
-        throw InternalException(
-          "Unimplemented variable width type for Vector::Deserialize!");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Unimplemented variable width type for Vector::Deserialize!"));
     }
   }
 }
@@ -927,8 +923,9 @@ void Vector::Deserialize(Deserializer& deserializer, idx_t count) {
 void Vector::SetVectorType(VectorType new_vector_type) {
   if (new_vector_type != VectorType::FLAT_VECTOR &&
       new_vector_type != VectorType::CONSTANT_VECTOR) {
-    throw InternalException(
-      "SetVectorType can only be used with FLAT / CONSTANT vectors");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("SetVectorType can only be used with FLAT / CONSTANT vectors"));
   }
   if (buffer) {
     // FIXME: should we allow vectors without a buffer?
@@ -952,7 +949,7 @@ void Vector::FlattenAndSetConstant() {
 }
 
 void Vector::Verify() const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   if (RuntimeOptions::global_verification_mode !=
       DebugVerificationMode::VERIFY_VECTORS) {
@@ -966,7 +963,7 @@ void Vector::Verify() const {
 }
 
 void Vector::Verify(const SelectionVector& sel, idx_t count) const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   if (RuntimeOptions::global_verification_mode !=
       DebugVerificationMode::VERIFY_VECTORS) {

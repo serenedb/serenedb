@@ -118,6 +118,13 @@ constexpr std::tuple kConstraint{
   Col<"conislocal">(kAlways<true>),
 };
 
+constexpr std::tuple kDeferrable{
+  Col<"condeferrable">(
+    [](const auto& row) { return row.constraint.IsDeferrable(); }),
+  Col<"condeferred">(
+    [](const auto& row) { return row.constraint.IsDeferred(); }),
+};
+
 constexpr std::tuple kNoForeignKey{
   Col<"confupdtype">(kAlways<' '>),
   Col<"confdeltype">(kAlways<' '>),
@@ -182,18 +189,15 @@ class PgConstraint final : public SystemTableScan<kPgConstraintSql> {
     kConstraint, kTable, kNoForeignKey, Col<"contype">(kAlways<'n'>), kColumns);
 
   static constexpr auto kKey = Shape<kSql, const TableRow>(
-    kConstraint, kTable, kNoForeignKey, Col<"contype">([](const auto& row) {
+    kConstraint, kDeferrable, kTable, kNoForeignKey,
+    Col<"contype">([](const auto& row) {
       return row.constraint.type == Constraint::Type::Primary ? 'p' : 'u';
     }),
-    Col<"condeferrable">(
-      [](const auto& row) { return row.constraint.IsDeferred(); }),
-    Col<"condeferred">(
-      [](const auto& row) { return row.constraint.IsDeferred(); }),
     Col<"conindid">([](const auto& row) { return row.constraint.index; }),
     Col<"connoinherit">(kAlways<true>), kColumns);
 
   static constexpr auto kForeignKey = Shape<kSql, const TableRow>(
-    kConstraint, kTable, Col<"contype">(kAlways<'f'>),
+    kConstraint, kDeferrable, kTable, Col<"contype">(kAlways<'f'>),
     Col<"confupdtype">(kAlways<'a'>), Col<"confdeltype">(kAlways<'a'>),
     Col<"confmatchtype">(kAlways<'s'>), Col<"connoinherit">(kAlways<true>),
     kColumns, Col<"confrelid">([](const auto& row) {

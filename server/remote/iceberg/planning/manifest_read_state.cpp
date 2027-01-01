@@ -15,7 +15,7 @@ namespace duckdb {
 
 void ManifestEntryReadState::PushBatch(ManifestReadBatch&& batch) {
   absl::MutexLock guard(lock);
-  batches.push_back(std::move(batch));
+  batches.push_back(batch);
 }
 
 bool ManifestEntryReadState::GetBatch(idx_t batch_idx,

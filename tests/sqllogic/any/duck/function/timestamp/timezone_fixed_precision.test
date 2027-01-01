@@ -1,0 +1,112 @@
+query
+SELECT id, timezone('UTC', timezone(z, wall))::VARCHAR AS utc_time,
+       timezone(z, instant)::VARCHAR AS local_time,
+       timezone(z, timezone(z, wall))::VARCHAR AS round_trip
+FROM (VALUES (1, 'Etc/GMT-3', TIMESTAMP_NS '1970-01-01 01:00:00.123456789', TIMESTAMPTZ_NS '1969-12-31 23:59:59.999999999+00'),
+             (2, 'Etc/GMT+5', TIMESTAMP_NS '1969-12-31 23:59:59.987654321', TIMESTAMPTZ_NS '1970-01-01 01:00:00.000000001+00'),
+             (3, 'UTC', TIMESTAMP_NS '2000-02-29 12:34:56.000000001', TIMESTAMPTZ_NS '2000-02-29 12:34:56.000000001+00'),
+             (4, 'UTC', TIMESTAMP_NS 'infinity', TIMESTAMPTZ_NS '-infinity'),
+             (5, NULL, TIMESTAMP_NS '2000-01-01', TIMESTAMPTZ_NS '2000-01-01 00:00:00+00'),
+             (6, 'UTC', NULL, NULL)) AS t(id, z, wall, instant)
+ORDER BY id;
+----
+id	utc_time	local_time	round_trip
+1	1969-12-31 22:00:00.123456789	1970-01-01 02:59:59.999999999	1970-01-01 01:00:00.123456789
+2	1970-01-01 04:59:59.987654321	1969-12-31 20:00:00.000000001	1969-12-31 23:59:59.987654321
+3	2000-02-29 12:34:56.000000001	2000-02-29 12:34:56.000000001	2000-02-29 12:34:56.000000001
+4	infinity	-infinity	infinity
+5	NULL	NULL	NULL
+6	NULL	NULL	NULL
+
+
+query
+SELECT id, timezone('UTC', timezone(z, wall))::VARCHAR AS utc_time,
+       timezone(z, instant)::VARCHAR AS local_time
+FROM (VALUES (1, 'Etc/GMT+2', TIMESTAMP '0001-01-01 01:00:00', TIMESTAMPTZ '0001-01-01 00:00:00+00'),
+             (2, 'Etc/GMT-2', TIMESTAMP '0001-01-01 01:00:00', TIMESTAMPTZ '0001-01-01 00:00:00+00')) AS t(id,z,wall,instant)
+ORDER BY id;
+----
+id	utc_time	local_time
+1	0001-01-01 03:00:00	0001-12-31 (BC) 22:00:00
+2	0001-12-31 (BC) 23:00:00	0001-01-01 02:00:00
+
+
+statement ok
+SET SESSION TimeZone = 'Etc/GMT-2';
+
+
+query
+SELECT id, timezone('UTC', TRY_CAST(wall AS TIMESTAMPTZ_NS))::VARCHAR AS utc_time,
+       TRY_CAST(instant AS TIMESTAMP_NS)::VARCHAR AS local_time
+FROM (VALUES (1, TIMESTAMP_NS '1677-09-21 01:00:00', TIMESTAMPTZ_NS '2262-04-11 23:00:00+00'),
+             (2, TIMESTAMP_NS '1677-09-21 03:00:00', TIMESTAMPTZ_NS '2262-04-11 21:00:00+00'),
+             (3, TIMESTAMP_NS 'infinity', TIMESTAMPTZ_NS 'infinity'),
+             (4, TIMESTAMP_NS '1969-12-31 23:59:59.999999999', TIMESTAMPTZ_NS '2000-01-01 01:02:03.123456789+00'),
+             (5, NULL, NULL)) AS t(id, wall, instant)
+ORDER BY id;
+----
+id	utc_time	local_time
+1	NULL	NULL
+2	1677-09-21 01:00:00	2262-04-11 23:00:00
+3	infinity	infinity
+4	1969-12-31 21:59:59.999999999	2000-01-01 03:02:03.123456789
+5	NULL	NULL
+
+
+query
+SELECT id, TRY_CAST(instant AS TIMESTAMP)::VARCHAR AS local_time,
+       TRY_CAST(instant AS TIMETZ)::VARCHAR AS clock_time
+FROM (VALUES (1, TIMESTAMPTZ '294247-01-10 03:00:00+00'),
+             (2, TIMESTAMPTZ '10000-12-31 23:59:59.999999+00'),
+             (3, TIMESTAMPTZ '1969-12-31 23:59:59.000001+00'),
+             (4, TIMESTAMPTZ '-infinity'),
+             (5, NULL)) AS t(id, instant)
+ORDER BY id;
+----
+id	local_time	clock_time
+1	NULL	05:00:00+02
+2	10001-01-01 01:59:59.999999	01:59:59.999999+02
+3	1970-01-01 01:59:59.000001	01:59:59.000001+02
+4	-infinity	NULL
+5	NULL	NULL
+
+
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+
+query
+SELECT TRY_CAST(TIMESTAMPTZ_NS '1969-12-31 23:59:59.999999999+00' AS TIMETZ)::VARCHAR AS midnight,
+       TRY_CAST(TIMESTAMPTZ_NS '2000-01-01 01:02:03.123456789+00' AS TIMETZ)::VARCHAR AS rounded,
+       TRY_CAST(TIMESTAMPTZ_NS 'infinity' AS TIMETZ) IS NULL AS unbounded;
+----
+midnight	rounded	unbounded
+00:00:00+00	01:02:03.123457+00	t
+
+
+statement ok
+RESET TimeZone;
+
+
+statement error
+SELECT timezone('Etc/GMT+3', TIMESTAMP_NS '2262-04-11 23:00:00');
+----
+<REGEX>:^(db error: ERROR|Conversion Error): ICU date overflows timestamp_ns range\n$
+
+
+statement error
+SELECT timezone('Etc/GMT-3', TIMESTAMPTZ_NS '2262-04-11 23:00:00+00');
+----
+<REGEX>:^(db error: ERROR|Conversion Error): ICU date overflows timestamp_ns range\n$
+
+
+statement error
+SELECT timezone('Etc/GMT-3', TIMESTAMPTZ '294247-01-10 03:00:00+00');
+----
+<REGEX>:^(db error: ERROR|Conversion Error): Unable to convert TIMESTAMPTZ to local TIMESTAMP\n$
+
+
+statement error
+SELECT timezone('Etc/GMT+3', TIMESTAMP '294247-01-10 03:00:00');
+----
+<REGEX>:^(db error: ERROR|Conversion Error): ICU date overflows timestamp range\n$

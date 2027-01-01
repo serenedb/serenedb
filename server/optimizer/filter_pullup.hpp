@@ -21,12 +21,14 @@ namespace duckdb {
 
 class FilterPullup {
  public:
-  explicit FilterPullup(bool pullup = false) : can_pullup(pullup) {}
+  explicit FilterPullup(ClientContext& context, bool pullup = false)
+    : context(context), can_pullup(pullup) {}
 
   //! Perform filter pullup
   std::unique_ptr<LogicalOperator> Rewrite(std::unique_ptr<LogicalOperator> op);
 
  private:
+  ClientContext& context;
   std::vector<std::unique_ptr<Expression>> filters_expr_pullup;
 
   // only pull up filters when there is a fork

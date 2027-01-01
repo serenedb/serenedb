@@ -20,6 +20,7 @@
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -82,13 +83,9 @@ static_assert((1 << SLOT_GRP_BITS) >= STANDARD_VECTOR_SIZE,
 struct Slot {  // really just a 64-bits integer
   union {
     struct {
-#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-      uint64_t cursor : SLOT_CURSOR_BITS, idx : SLOT_GRP_BITS,
-                                                gid : SLOT_GID_BITS;
-#else  // reverse order
-      uint64_t gid : SLOT_GID_BITS, idx : SLOT_GRP_BITS,
-                                          cursor : SLOT_CURSOR_BITS;
-#endif
+      uint64_t cursor : SLOT_CURSOR_BITS;
+      uint64_t idx : SLOT_GRP_BITS;
+      uint64_t gid : SLOT_GID_BITS;
     } bitfields;
     uint64_t i64;  // allows to increment cursor without bit extraction logic
   } val;
@@ -120,8 +117,7 @@ struct SlotTab {
 };
 
 static inline uint64_t slot_hash(uint64_t gid) {
-  return ((gid * 3217161767) ^ (gid >> ClusteredAggr::HASHTAB_LOG2)) &
-         (ClusteredAggr::HASHTAB_SZ - 1);
+  return irs::ScatteredSlot(gid, irs::ScatterShift(ClusteredAggr::HASHTAB_SZ));
 }
 
 bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
@@ -192,7 +188,7 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
   };
 
   auto hash_store = [&](SlotTab& st, uint64_t gid, sel_t pos) -> Slot {
-    uint64_t hash = slot_hash(gid) & GID_MASK;
+    uint64_t hash = slot_hash(gid);
     Slot s = st.tab[hash];
     if (s.val.i64 == FREE_SLOT) [[unlikely]] {  // first insert
       s = new_run(st, gid, st.n_runs * HALF_VEC);
@@ -336,11 +332,11 @@ const sel_t* ClusteredAggr::ClusterIter(const Vector& input) const {
     return nullptr;
   }
   const sel_t* dict_data = DictionaryVector::SelVector(input).data();
-  if (dict_data == nullptr) {
+  if (!dict_data) {
     return nullptr;
   }
   auto run_range = runs();
-  if (run_range.size() == 1 && run_range[0].sel == nullptr) {
+  if (run_range.size() == 1 && !run_range[0].sel) {
     return dict_data;
   }
   D_ASSERT(state);
@@ -434,12 +430,12 @@ optional_ptr<const DictProps> ClusteredAggrState::GetDictProps(
   if (dict_id.empty()) {
     return nullptr;
   }
-  auto it = dict_props.find(dict_id);
-  if (it != dict_props.end()) {
-    return &it->second;
+  const auto [it, is_new] = dict_props.try_emplace(dict_id);
+  auto& slot = it->second;
+  if (!is_new) {
+    return &slot;
   }
 
-  auto& slot = dict_props[dict_id];
   const auto dict_size_opt = DictionaryVector::DictionarySize(input);
   if (!dict_size_opt.IsValid()) {
     return &slot;

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/function/aggregate/list_segment.hpp"
 #include "server/function/aggregate_function.hpp"
@@ -195,8 +197,9 @@ void ListCombineFunction(Vector& states_vector, Vector& combined,
       }
       const auto signed_multiplicity = multiplicity_data[multiplicity_idx];
       if (signed_multiplicity < 0) {
-        throw InvalidInputException(
-          "combine_aggr multiplicity must be non-negative");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("combine_aggr multiplicity must be non-negative"));
       }
       multiplicity = static_cast<idx_t>(signed_multiplicity);
     }

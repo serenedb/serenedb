@@ -50,8 +50,8 @@ IcebergScanPlanProvider& IcebergScanPlanState::GetScanPlanProvider(
                                         scan_info->metadata,
                                         scan_info->schema,
                                         scan_info->pending};
-    scan_plan_provider = IcebergScanPlanProvider::Create(
-      *this, std::move(plan_context), filters, scan_order);
+    scan_plan_provider =
+      IcebergScanPlanProvider::Create(*this, plan_context, filters, scan_order);
   }
   return *scan_plan_provider;
 }
@@ -59,8 +59,7 @@ IcebergScanPlanProvider& IcebergScanPlanState::GetScanPlanProvider(
 IcebergManifestStore& IcebergScanPlanState::GetManifestStore(
   IcebergScanPlanContext context) {
   if (!manifest_store) {
-    manifest_store =
-      std::make_unique<IcebergManifestStore>(lock, std::move(context));
+    manifest_store = std::make_unique<IcebergManifestStore>(lock, context);
   }
   return *manifest_store;
 }

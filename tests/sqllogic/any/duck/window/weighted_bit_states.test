@@ -1,0 +1,44 @@
+statement ok
+CREATE TABLE masks AS
+WITH bits AS (
+    SELECT seq, copies, repeat(pattern, 36)::BIT AS mask
+    FROM (VALUES (1, 2, '101'), (2, 3, '110'), (3, 4, NULL),
+                 (4, 0, '000'), (5, 1, '001'), (6, 1, '011')) AS t(seq, copies, pattern)
+)
+SELECT seq, copies, bit_and(mask) EXPORT_STATE AS common,
+       bit_or(mask) EXPORT_STATE AS present,
+       bit_xor(mask) EXPORT_STATE AS parity
+FROM bits
+GROUP BY seq, copies;
+
+query
+SELECT seq, bit_count(finalize(combine_aggr(common, copies) OVER w)) AS common_bits,
+       bit_count(finalize(combine_aggr(present, copies) OVER w)) AS present_bits,
+       bit_count(finalize(combine_aggr(parity, copies) OVER w)) AS odd_bits,
+       right(finalize(combine_aggr(parity, copies) OVER w)::VARCHAR, 3) AS suffix
+FROM masks
+WINDOW w AS (ORDER BY seq ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
+ORDER BY seq;
+----
+seq	common_bits	present_bits	odd_bits	suffix
+1	72	72	0	000
+2	36	108	72	110
+3	72	72	72	110
+4	NULL	NULL	NULL	NULL
+5	36	36	36	001
+6	36	72	36	010
+
+query
+SELECT seq, left(finalize(parity)::VARCHAR, 3) AS original,
+       left(finalize(combine_aggr(parity, copies) OVER w)::VARCHAR, 3) AS remaining
+FROM masks
+WINDOW w AS (ORDER BY seq ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING)
+ORDER BY seq;
+----
+seq	original	remaining
+1	101	100
+2	110	100
+3	NULL	010
+4	000	010
+5	001	010
+6	011	011

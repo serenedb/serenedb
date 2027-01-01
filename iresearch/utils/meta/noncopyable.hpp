@@ -22,10 +22,7 @@
 
 #pragma once
 
-#include "iresearch/utils/compiler.hpp"
-
-namespace irs {
-namespace util {
+namespace irs::util {
 
 struct Noncopyable {
   Noncopyable() = default;
@@ -37,5 +34,4 @@ struct Noncopyable {
   Noncopyable& operator=(const Noncopyable&) = delete;
 };
 
-}  // namespace util
-}  // namespace irs
+}  // namespace irs::util

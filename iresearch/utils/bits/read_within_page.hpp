@@ -20,34 +20,19 @@
 
 #pragma once
 
+#include <absl/base/config.h>
+
 #include <cstdint>
-#include <cstring>
 
 #include "iresearch/utils/typedefs.hpp"
-
-#if defined(__has_feature)
-#if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer) || \
-  __has_feature(thread_sanitizer)
-#define DUCKDB_READS_PAST_OBJECTS 0
-#endif
-#endif
-#if !defined(DUCKDB_READS_PAST_OBJECTS) && \
-  (defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__))
-#define DUCKDB_READS_PAST_OBJECTS 0
-#endif
-#if !defined(DUCKDB_READS_PAST_OBJECTS) && !defined(__GNUC__)
-#define DUCKDB_READS_PAST_OBJECTS 0
-#endif
-#ifndef DUCKDB_READS_PAST_OBJECTS
-#define DUCKDB_READS_PAST_OBJECTS 1
-#endif
 
 namespace duckdb {
 
 static constexpr idx_t READ_WITHIN_PAGE_BYTES = 4096;
 
 inline const char* ReadableWithinPage(const char* data, idx_t count) {
-#if DUCKDB_READS_PAST_OBJECTS
+#if !defined(ABSL_HAVE_ADDRESS_SANITIZER) && \
+  !defined(ABSL_HAVE_MEMORY_SANITIZER) && !defined(ABSL_HAVE_THREAD_SANITIZER)
   if (count <= READ_WITHIN_PAGE_BYTES &&
       (reinterpret_cast<uintptr_t>(data) & (READ_WITHIN_PAGE_BYTES - 1)) <=
         READ_WITHIN_PAGE_BYTES - count) {

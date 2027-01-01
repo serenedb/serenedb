@@ -1,0 +1,52 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY replay_words AS split_text() WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE replays (id INT PRIMARY KEY, title TEXT NOT NULL);
+
+statement ok
+INSERT INTO replays VALUES
+  (1, 'pudge landed hook'),
+  (2, 'chinchopa bought ward'),
+  (3, 'pudge managed to hook a ward'),
+  (4, 'pord weather');
+
+statement ok
+CREATE INDEX replay_idx ON replays USING inverted (id, title replay_words);
+
+query
+SELECT id, BM25(replay_idx.tableoid) AS points
+FROM replay_idx
+WHERE (title @@ to_tsquery('*:*')::score('constant(2)')
+    OR title @@ 'hook'::tsquery::score('constant(1)')
+    OR title @@ 'ward'::tsquery::score('constant(4)'))::min_match(2)
+ORDER BY id;
+----
+id	points
+1	3
+2	6
+3	7
+
+query
+SELECT id, BM25(replay_idx.tableoid) AS points
+FROM replay_idx
+WHERE (title @@ to_tsquery('*:*')::score('constant(2)')
+    OR title @@ 'hook'::tsquery::score('constant(1)')
+    OR title @@ 'ward'::tsquery::score('constant(4)'))::min_match(2)::merge('max')
+ORDER BY id;
+----
+id	points
+1	2
+2	4
+3	4
+
+query
+SELECT id, BM25(replay_idx.tableoid) AS points
+FROM replay_idx
+WHERE (title @@ to_tsquery('*:*')::score('constant(2)')
+    OR title @@ 'hook'::tsquery::score('constant(1)')
+    OR title @@ 'ward'::tsquery::score('constant(4)'))::min_match(2)
+ORDER BY points DESC LIMIT 1;
+----
+id	points
+3	7

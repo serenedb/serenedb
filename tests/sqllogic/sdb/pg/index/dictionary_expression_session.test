@@ -1,0 +1,101 @@
+# The functions of a dictionary's expression can refer to the session that bound it.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY des_disc AS (lambda x: list_aggregate(string_split(x, ' '), 'quantile_disc', 0.5));
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY des_median AS (lambda x: list_aggregate(string_split(x, ' '), 'median'));
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY des_cont AS (lambda x: CASE WHEN list_aggregate(list_transform(string_split(x, ' '), lambda y: length(y)), 'quantile_cont', 0.25) > 1 THEN 'long' ELSE 'short' END);
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY des_mad AS (lambda x: CASE WHEN list_aggregate(list_transform(string_split(x, ' '), lambda y: length(y)), 'mad') > 0 THEN 'mixed' ELSE 'even' END);
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY des_json AS (lambda x: CAST(string_split(x, ' ') AS JSON)::TEXT);
+
+
+query
+SELECT ts_lexize('des_disc', 'c a b') AS disc, ts_lexize('des_median', 'c a b') AS median, ts_lexize('des_cont', 'c aaa b') AS cont, ts_lexize('des_mad', 'c aaa b') AS mad, ts_lexize('des_json', 'c a') AS json;
+----
+disc	median	cont	mad	json
+{b}	{b}	{short}	{even}	{"[\\"c\\",\\"a\\"]"}
+
+
+# lists that are long enough for several threads
+query
+SELECT ts_lexize('des_disc', repeat('b a ', 99999) || 'b a') AS disc, ts_lexize('des_median', repeat('b a ', 99999) || 'a') AS median, ts_lexize('des_cont', repeat('bbb a ', 99999) || 'b') AS cont, ts_lexize('des_mad', repeat('ccccc bbb a ', 66666) || 'bbb') AS mad;
+----
+disc	median	cont	mad
+{a}	{a}	{short}	{mixed}
+
+
+statement ok
+CREATE TABLE des_rows (id INT, body TEXT);
+
+
+statement ok
+CREATE INDEX des_index ON des_rows USING inverted (id, body des_json);
+
+
+statement ok
+INSERT INTO des_rows SELECT i, 'w' || i % 7 || ' x' FROM generate_series(1, 20000) g(i);
+
+
+query
+SELECT count(*) AS n FROM des_rows WHERE body @@ ts_phrase('w3 x');
+----
+n
+2857
+
+
+statement ok
+DROP TABLE des_rows;
+
+
+statement ok
+CREATE TABLE des_rows (id INT, body TEXT);
+
+
+statement ok
+CREATE INDEX des_index ON des_rows USING inverted (id, body des_disc);
+
+
+statement ok
+INSERT INTO des_rows VALUES (1, 'c a b'), (2, repeat('b a ', 99999) || 'b a');
+
+
+query
+SELECT id FROM des_rows WHERE body @@ ts_phrase('a a a');
+----
+id
+2
+
+
+statement ok
+DROP TABLE des_rows;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY des_disc;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY des_median;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY des_cont;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY des_mad;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY des_json;

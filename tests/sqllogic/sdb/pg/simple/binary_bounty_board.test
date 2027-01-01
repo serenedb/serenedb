@@ -1,0 +1,87 @@
+control substitution on
+
+statement ok
+CREATE TABLE kills (pick STRUCT(hero TEXT, gold INTEGER));
+
+statement ok
+CREATE TABLE bounties (rewards MAP(TEXT, INTEGER));
+
+statement ok
+CREATE MACRO pudge_pick(gold) AS
+    unhex('000000020000001900000005') || encode('Pudge') || unhex('00000017') || unhex(gold);
+
+foreach tail '' '00000004' '0000000101'
+
+statement ok
+COPY (SELECT pudge_pick(${tail})) TO '${__TEST_DIR__}/kill.bin' (FORMAT binary);
+
+statement error
+COPY kills FROM '${__TEST_DIR__}/kill.bin' (FORMAT binary);
+----
+db error: ERROR: incorrect binary data format
+
+
+statement ok
+COPY (SELECT [pudge_pick(${tail})]) TO '${__TEST_DIR__}/bounty.bin' (FORMAT binary);
+
+statement error
+COPY bounties FROM '${__TEST_DIR__}/bounty.bin' (FORMAT binary);
+----
+db error: ERROR: incorrect binary data format
+
+
+endloop
+
+statement ok
+COPY (SELECT [{'hero': 'Chinchopa'}]) TO '${__TEST_DIR__}/no_gold.bin' (FORMAT binary);
+
+statement error
+COPY bounties FROM '${__TEST_DIR__}/no_gold.bin' (FORMAT binary);
+----
+db error: ERROR: incorrect binary data format
+
+
+statement ok
+COPY (SELECT pudge_pick('0000000400000142')) TO '${__TEST_DIR__}/first_blood.bin' (FORMAT binary);
+
+statement count 1
+COPY kills FROM '${__TEST_DIR__}/first_blood.bin' (FORMAT binary);
+
+statement ok
+COPY (SELECT [pudge_pick('0000000400000142')]) TO '${__TEST_DIR__}/payout.bin' (FORMAT binary);
+
+statement count 1
+COPY bounties FROM '${__TEST_DIR__}/payout.bin' (FORMAT binary);
+
+query
+SELECT pick.hero, pick.gold, map_extract_value(rewards, pick.hero) AS paid FROM kills CROSS JOIN bounties;
+----
+hero	gold	paid
+Pudge	322	322
+
+statement ok
+CREATE MACRO assists(elements) AS unhex('000000010000000000000017') || unhex(elements);
+
+foreach elements '' 'ffffffff00000001' '00000001000000010000000800000142' '00000002000000010000000400000142'
+
+statement ok
+COPY (SELECT assists(${elements})) TO '${__TEST_DIR__}/assists.bin' (FORMAT binary);
+
+statement error
+SELECT * FROM read_binary('${__TEST_DIR__}/assists.bin', columns := {slots: 'INTEGER[]'});
+----
+db error: ERROR: incorrect binary data format
+
+
+endloop
+
+statement ok
+COPY (SELECT [assists('00000002000000010000000400000142ffffffff'), assists('00000001000000010000000400000005')])
+TO '${__TEST_DIR__}/shared_gold.bin' (FORMAT binary);
+
+query
+SELECT slots[1][1] AS pudge, slots[1][2] AS riki, slots[2][1] AS chinchopa
+FROM read_binary('${__TEST_DIR__}/shared_gold.bin', columns := {slots: 'INTEGER[][]'});
+----
+pudge	riki	chinchopa
+322	NULL	5

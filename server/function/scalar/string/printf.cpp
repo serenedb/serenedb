@@ -9,10 +9,12 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/error/string_format.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/function/scalar/string/functions.hpp"
 #include "server/function/scalar/string/simple_printf.hpp"
+#include "server/function/scalar/string/string_format.hpp"
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {
@@ -122,7 +124,8 @@ struct PrintfArgumentColumn {
         break;
       }
       default:
-        throw InternalException("Unexpected type for printf format");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unexpected type for printf format"));
     }
     return true;
   }
@@ -166,11 +169,11 @@ static void PrintfFunction(DataChunk& args, ExpressionState& state,
     const auto format_view = format_string.AsView();
     StringFormat::Printf(formatted, format_view, row_args);
     if (!irs::utf8_utils::IsValid(formatted.c_str(), formatted.size())) {
-      throw InvalidInputException(
-        "Invalid UTF8 produced by format string \"%s\" - note that %%c writes "
-        "a "
-        "single byte, use chr(...) to write a Unicode code point",
-        format_view);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+        ERR_MSG("Invalid UTF8 produced by format string \"", format_view,
+                "\" - note that %c writes a single byte, use chr(...) to write "
+                "a Unicode code point"));
     }
     result_data.WriteValue(string_t::Safe(formatted));
   }

@@ -29,6 +29,7 @@
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
 #include "iresearch/io/buffer/handle.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/enum_name.hpp"
 #include "iresearch/vector/flat.hpp"

@@ -15,6 +15,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
 #include "server/execution/aggregate/partitioned_aggregate.hpp"
@@ -40,7 +41,7 @@ hugeint_t GetRangeHugeint(const BaseStatistics& nstats) {
 static bool CanUsePartitionedAggregate(
   ClientContext& context, LogicalAggregate& op, PhysicalOperator& child,
   std::vector<column_t>& partition_columns) {
-  if (op.grouping_sets.size() > 1 || !op.grouping_functions.empty()) {
+  if (!op.HasOneGrouping()) {
     return false;
   }
   for (auto& expression : op.expressions) {
@@ -143,7 +144,7 @@ bool PhysicalPlanGenerator::HasSingleValuePartitions(
 static bool CanUsePerfectHashAggregate(ClientContext& context,
                                        LogicalAggregate& op,
                                        std::vector<idx_t>& bits_per_group) {
-  if (op.grouping_sets.size() > 1 || !op.grouping_functions.empty()) {
+  if (!op.HasOneGrouping()) {
     return false;
   }
   idx_t perfect_hash_bits = 0;
@@ -152,19 +153,9 @@ static bool CanUsePerfectHashAggregate(ClientContext& context,
     auto& group = op.groups[group_idx];
     auto& stats = op.group_stats[group_idx];
 
-    switch (group->GetReturnType().InternalType()) {
-      case PhysicalType::INT8:
-      case PhysicalType::INT16:
-      case PhysicalType::INT32:
-      case PhysicalType::INT64:
-      case PhysicalType::UINT8:
-      case PhysicalType::UINT16:
-      case PhysicalType::UINT32:
-      case PhysicalType::UINT64:
-        break;
-      default:
-        // we only support simple integer types for perfect hashing
-        return false;
+    // we only support simple integer types for perfect hashing
+    if (!IntegerTypes::Contains(group->GetReturnType().InternalType())) {
+      return false;
     }
     // check if the group has stats available
     auto& group_type = group->GetReturnType();
@@ -172,15 +163,9 @@ static bool CanUsePerfectHashAggregate(ClientContext& context,
       // no stats, but we might still be able to use perfect hashing if the type
       // is small enough for small types we can just set the stats to [type_min,
       // type_max]
-      switch (group_type.InternalType()) {
-        case PhysicalType::INT8:
-        case PhysicalType::INT16:
-        case PhysicalType::UINT8:
-        case PhysicalType::UINT16:
-          break;
-        default:
-          // type is too large and there are no stats: skip perfect hashing
-          return false;
+      if (GetTypeIdSize(group_type.InternalType()) > sizeof(int16_t)) {
+        // type is too large and there are no stats: skip perfect hashing
+        return false;
       }
       // construct stats with the min and max value of the type
       stats = NumericStats::CreateUnknown(group_type).ToUnique();
@@ -197,28 +182,10 @@ static bool CanUsePerfectHashAggregate(ClientContext& context,
     // many bits we have we add two here, one for the NULL value, and one to
     // make the computation one-indexed (e.g. if min and max are the same, we
     // still need one entry in total)
-    const auto range_h = [&]() -> hugeint_t {
-      switch (group_type.InternalType()) {
-        case PhysicalType::INT8:
-          return GetRangeHugeint<int8_t>(nstats);
-        case PhysicalType::INT16:
-          return GetRangeHugeint<int16_t>(nstats);
-        case PhysicalType::INT32:
-          return GetRangeHugeint<int32_t>(nstats);
-        case PhysicalType::INT64:
-          return GetRangeHugeint<int64_t>(nstats);
-        case PhysicalType::UINT8:
-          return GetRangeHugeint<uint8_t>(nstats);
-        case PhysicalType::UINT16:
-          return GetRangeHugeint<uint16_t>(nstats);
-        case PhysicalType::UINT32:
-          return GetRangeHugeint<uint32_t>(nstats);
-        case PhysicalType::UINT64:
-          return GetRangeHugeint<uint64_t>(nstats);
-        default:
-          throw InternalException(
-            "Unsupported type for perfect hash (should be caught before)");
-      }
+    const auto range_h = [&] -> hugeint_t {
+      return irs::Resolve<IntegerTypes>(
+        group_type.InternalType(),
+        [&]<typename T> { return GetRangeHugeint<T>(nstats); });
     }();
 
     uint64_t range;
@@ -360,39 +327,31 @@ PhysicalOperator& PhysicalPlanGenerator::ExtractAggregateExpressions(
     }
   }
   expression_map_t<idx_t> dedupe_slots;
-  auto add_slot = [&](std::unique_ptr<Expression>& expr) {
-    const idx_t slot = expressions.size();
-    types.push_back(expr->GetReturnType());
-    if (!expr->IsVolatile()) {
-      dedupe_slots.emplace(*expr, slot);
-    }
-    expressions.push_back(std::move(expr));
-    return slot;
-  };
-  for (auto& group : groups) {
-    const idx_t slot = add_slot(group);
-    group = std::make_unique<BoundReferenceExpression>(types[slot], slot);
-  }
-  auto extract = [&](std::unique_ptr<Expression>& expr) {
+  auto extract = [&](std::unique_ptr<Expression>& expr, bool reuse_slots) {
     idx_t slot = expressions.size();
     if (!expr->IsVolatile()) {
-      auto entry = dedupe_slots.find(*expr);
-      if (entry != dedupe_slots.end()) {
+      const auto entry =
+        dedupe_slots.try_emplace(ExpressionKey(*expr), slot).first;
+      if (reuse_slots) {
         slot = entry->second;
       }
     }
     if (slot == expressions.size()) {
-      slot = add_slot(expr);
+      types.push_back(expr->GetReturnType());
+      expressions.push_back(std::move(expr));
     }
     expr = std::make_unique<BoundReferenceExpression>(types[slot], slot);
   };
+  for (auto& group : groups) {
+    extract(group, false);
+  }
   for (auto& aggr : aggregates) {
     auto& bound_aggr = downCast<BoundAggregateExpression>(*aggr);
     for (auto& child_expr : bound_aggr.GetChildrenMutable()) {
-      extract(child_expr);
+      extract(child_expr, true);
     }
     if (bound_aggr.GetFilter()) {
-      extract(bound_aggr.GetFilterMutable());
+      extract(bound_aggr.GetFilterMutable(), true);
     }
   }
   if (expressions.empty()) {

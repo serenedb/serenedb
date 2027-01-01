@@ -16,6 +16,8 @@
 
 #include <array>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
@@ -29,14 +31,6 @@
 #include "server/planner/expression/window.hpp"
 
 namespace duckdb {
-
-PhysicalStreamingWindow::PhysicalStreamingWindow(
-  PhysicalPlan& physical_plan, std::vector<LogicalType> types,
-  std::vector<std::unique_ptr<Expression>> select_list,
-  idx_t estimated_cardinality, PhysicalOperatorType type)
-  : PhysicalOperator(physical_plan, type, std::move(types),
-                     estimated_cardinality),
-    select_list(std::move(select_list)) {}
 
 class StreamingWindowGlobalState : public GlobalOperatorState {
  public:
@@ -147,7 +141,7 @@ class StreamingWindowState : public OperatorState {
   };
 
   explicit StreamingWindowState(ClientContext& client)
-    : initialized(false), allocator(Allocator::Get(client)) {}
+    : allocator(Allocator::Get(client)) {}
 
   ~StreamingWindowState() override = default;
 
@@ -166,9 +160,10 @@ class StreamingWindowState : public OperatorState {
         fstate =
           wexpr.WindowFunction()->GetStreamingState(client, input, wexpr);
       } else {
-        throw NotImplementedException(
-          "GetStreamingState for %s",
-          ExpressionTypeToString(expr.GetExpressionType()));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("GetStreamingState for ",
+                  ExpressionTypeToString(expr.GetExpressionType())));
       }
       const auto offset = fstate->offset;
       if (offset < 0) {
@@ -183,11 +178,11 @@ class StreamingWindowState : public OperatorState {
     initialized = true;
   }
 
-  static inline void ResetChunk(DataChunk& chunk) { chunk.Reset(); }
+  static void ResetChunk(DataChunk& chunk) { chunk.Reset(); }
 
  public:
   //! We can't initialise until we have an input chunk
-  bool initialized;
+  bool initialized{false};
   //! Set when `delayed` has been flushed into the output by reference - we must
   //! defer resetting (resizing) it until the next call, by which point the
   //! referencing output chunk has been consumed.
@@ -392,9 +387,10 @@ void PhysicalStreamingWindow::ExecuteFunctions(
       wexpr.WindowFunction()->GetStreamingData(context, output, delayed, result,
                                                fstate);
     } else {
-      throw NotImplementedException(
-        "GetStreamingData for %s",
-        ExpressionTypeToString(expr.GetExpressionType()));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("GetStreamingData for ",
+                ExpressionTypeToString(expr.GetExpressionType())));
     }
     FlatVector::SetSize(result, count_t(output.size()));
   }

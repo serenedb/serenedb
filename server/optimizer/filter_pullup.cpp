@@ -14,7 +14,10 @@
 #include <absl/algorithm/container.h>
 
 #include <magic_enum/magic_enum.hpp>
+#include <ranges>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -140,18 +143,16 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(
       break;
     }
     default:
-      throw NotImplementedException(
-        "PullupInnerJoin for LogicalOperatorType::%s",
-        magic_enum::enum_name(op->type));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("PullupInnerJoin for LogicalOperatorType::",
+                              magic_enum::enum_name(op->type)));
   }
 
   // Convert to cross product
   op = std::make_unique<LogicalCrossProduct>(std::move(op->children[0]),
                                              std::move(op->children[1]));
   if (can_pullup) {
-    for (auto& expr : expressions) {
-      filters_expr_pullup.push_back(std::move(expr));
-    }
+    filters_expr_pullup.append_range(std::views::as_rvalue(expressions));
   } else {
     op = GeneratePullupFilter(std::move(op), expressions);
   }
@@ -167,17 +168,15 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupCrossProduct(
 std::unique_ptr<LogicalOperator> FilterPullup::GeneratePullupFilter(
   std::unique_ptr<LogicalOperator> child,
   std::vector<std::unique_ptr<Expression>>& expressions) {
-  auto filter = std::make_unique<LogicalFilter>();
-  filter->expressions.swap(expressions);
-  filter->children.push_back(std::move(child));
-  return filter;
+  return std::make_unique<LogicalFilter>(std::exchange(expressions, {}),
+                                         std::move(child));
 }
 
 std::unique_ptr<LogicalOperator> FilterPullup::FinishPullup(
   std::unique_ptr<LogicalOperator> op) {
   // unhandled type, first perform filter pushdown in its children
   for (idx_t i = 0; i < op->children.size(); i++) {
-    FilterPullup pullup;
+    FilterPullup pullup(context);
     pullup.RewriteChild(*op, i);
   }
   // now pull up any existing filters

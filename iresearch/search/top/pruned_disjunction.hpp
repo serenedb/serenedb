@@ -34,6 +34,7 @@
 #include "iresearch/search/top/admit.hpp"
 #include "iresearch/search/top/pruned_union.hpp"
 #include "iresearch/search/top/score_filter.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"

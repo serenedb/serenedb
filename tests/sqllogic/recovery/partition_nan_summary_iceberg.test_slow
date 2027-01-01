@@ -1,0 +1,143 @@
+control substitution on
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+statement ok
+SET enable_external_file_cache = false;
+
+statement ok
+CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+statement ok
+CREATE SCHEMA srv_${__DATABASE__}.${__DATABASE__};
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.t (id INTEGER, p DOUBLE)
+PARTITIONED BY (p) WITH ('format-version' = 3);
+
+statement count 3
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.t VALUES (1, 'NaN'::DOUBLE), (2, 1.0), (3, 'NaN'::DOUBLE);
+
+statement count 2
+DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.t WHERE id IN (1, 2);
+
+query
+SELECT id FROM srv_${__DATABASE__}.${__DATABASE__}.t WHERE p = 'NaN'::DOUBLE ORDER BY id;
+----
+id
+3
+
+statement ok
+BEGIN;
+
+statement ok
+SET VARIABLE ml = (
+  SELECT manifest_list FROM iceberg_snapshots('srv_${__DATABASE__}.${__DATABASE__}.t')
+  ORDER BY sequence_number DESC LIMIT 1
+);
+
+query
+SELECT content, partitions[1].contains_nan AS has_nan,
+       hex(partitions[1].lower_bound) AS lo, hex(partitions[1].upper_bound) AS hi
+FROM read_avro(getvariable('ml')) ORDER BY content;
+----
+content	has_nan	lo	hi
+0	t	000000000000F03F	000000000000F03F
+1	t	000000000000F03F	000000000000F03F
+
+statement ok
+COMMIT;
+
+statement ok
+CREATE TEMP TABLE saved_list AS SELECT * FROM read_avro(getvariable('ml'));
+
+foreach flag false NULL
+
+statement ok
+COPY (
+  SELECT * REPLACE ([{
+    contains_null: false,
+    contains_nan: ${flag}::BOOLEAN,
+    lower_bound: partitions[1].lower_bound,
+    upper_bound: CASE WHEN ${flag} IS FALSE THEN unhex('000000000000F87F') ELSE partitions[1].upper_bound END
+  }] AS partitions)
+  FROM saved_list
+) TO (getvariable('ml')) (
+  FORMAT avro,
+  FIELD_IDS {
+    manifest_path: 500, manifest_length: 501, partition_spec_id: 502, added_snapshot_id: 503,
+    added_files_count: 504, existing_files_count: 505, deleted_files_count: 506,
+    added_rows_count: 512, existing_rows_count: 513, deleted_rows_count: 514,
+    partitions: {__duckdb_field_id: 507, list: {
+      __duckdb_field_id: 508, contains_null: 509, contains_nan: 518, lower_bound: 510, upper_bound: 511
+    }},
+    content: 517, sequence_number: 515, min_sequence_number: 516, first_row_id: 520
+  }
+);
+
+query
+SELECT id FROM srv_${__DATABASE__}.${__DATABASE__}.t ORDER BY id;
+----
+id
+3
+
+endloop
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.t;
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.f (id INTEGER, p REAL)
+PARTITIONED BY (p) WITH ('format-version' = 2);
+
+statement ok
+BEGIN;
+
+statement count 2
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.f VALUES (1, '-NaN'::REAL), (2, NULL);
+
+query
+SELECT id FROM srv_${__DATABASE__}.${__DATABASE__}.f WHERE p > 5;
+----
+id
+1
+
+statement ok
+COMMIT;
+
+query
+SELECT id FROM srv_${__DATABASE__}.${__DATABASE__}.f WHERE p > 5;
+----
+id
+1
+
+statement count 1
+DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.f WHERE id = 1;
+
+query
+SELECT id FROM srv_${__DATABASE__}.${__DATABASE__}.f;
+----
+id
+2
+
+statement ok
+SET VARIABLE ml = (
+  SELECT manifest_list FROM iceberg_snapshots('srv_${__DATABASE__}.${__DATABASE__}.f')
+  ORDER BY sequence_number DESC LIMIT 1
+);
+
+query
+SELECT content, partitions[1].contains_nan AS has_nan, partitions[1].contains_null AS has_null,
+       partitions[1].lower_bound AS lo, partitions[1].upper_bound AS hi
+FROM read_avro(getvariable('ml')) ORDER BY content;
+----
+content	has_nan	has_null	lo	hi
+0	t	t	NULL	NULL
+1	t	f	NULL	NULL
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.f;
+
+statement ok
+DROP SCHEMA srv_${__DATABASE__}.${__DATABASE__};

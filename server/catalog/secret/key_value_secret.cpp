@@ -26,7 +26,6 @@
 #include <absl/time/time.h>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "server/catalog/secret/secret.hpp"
 #include "server/remote/cloud/refresh.hpp"
 #include "server/remote/source.hpp"
@@ -55,13 +54,13 @@ std::string KeyValueSecret::ToString(SecretDisplayType display) const {
     }));
 }
 
-Value KeyValueSecret::TryGetValue(const Identifier& key) const {
+Value KeyValueSecret::TryGetValue(std::string_view key) const {
   Value result;
   TryGetValue(key, result);
   return result;
 }
 
-bool KeyValueSecret::TryGetValue(const Identifier& key, Value& result) const {
+bool KeyValueSecret::TryGetValue(std::string_view key, Value& result) const {
   const auto entry = secret_map.find(key);
   if (entry == secret_map.end()) {
     return false;
@@ -131,14 +130,14 @@ KeyValueSecretReader::KeyValueSecretReader(FileOpener& opener_p,
 }
 
 SettingLookupResult KeyValueSecretReader::TryGetSecretKey(
-  const Identifier& secret_key, Value& result) const {
+  std::string_view secret_key, Value& result) const {
   return secret && secret->TryGetValue(secret_key, result)
            ? SettingLookupResult{SettingScope::SECRET}
            : SettingLookupResult{};
 }
 
 SettingLookupResult KeyValueSecretReader::TryGetSecretKeyOrSetting(
-  const Identifier& secret_key, const Identifier& setting_name,
+  std::string_view secret_key, const Identifier& setting_name,
   Value& result) const {
   if (auto found = TryGetSecretKey(secret_key, result)) {
     return found;

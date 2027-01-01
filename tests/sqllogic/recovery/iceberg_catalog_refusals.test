@@ -1,0 +1,164 @@
+control substitution on
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+PREPARE veto AS COPY (
+  SELECT encode(json_object(
+    '/v1/config', json('{
+      "defaults":{"prefix":"ignored"},
+      "overrides":{"uri":"${url}/rematch/","prefix":"dota//mid/","namespace-separator":"%1F"}
+    }'),
+    '/rematch/v1/dota/mid/namespaces/db', json('{"namespace":["db"]}'),
+    '/rematch/v1/dota/mid/namespaces/db/tables/pudge', json_array($1::INTEGER,
+      json_merge_patch(json_object('error', json_object(
+        'message','Fresh meat denied','type','ForbiddenException','code',$1::INTEGER
+      )), $2))
+  )::VARCHAR)
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement ok
+EXECUTE veto(403, '{"error":{"stack":["Chinchopa","pord weather"]}}');
+
+statement ok
+ATTACH '' AS dire (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+
+statement error
+SELECT * FROM dire.db.pudge;
+----
+db error: ERROR: server "dire" answered with HTTP 403 (Forbidden): Fresh meat denied
+DETAIL: The request was GET http://127.0.0.1:<slt:ignore>/rematch/v1/dota/mid/namespaces/db/tables/pudge.
+
+
+statement ok
+EXECUTE veto(404, '{"error":{"type":"NoSuchIcebergTableException","message":"Roshan is not an Iceberg table"}}');
+
+statement error
+SELECT * FROM dire.db.pudge;
+----
+db error: ERROR: server "dire" answered with HTTP 404 (Not Found): Roshan is not an Iceberg table
+DETAIL: The request was GET http://127.0.0.1:<slt:ignore>/rematch/v1/dota/mid/namespaces/db/tables/pudge.
+
+
+statement ok
+EXECUTE veto(409, '{"error":{"type":"ConflictException","message":"Pudge is already picked"}}');
+
+statement error
+SELECT * FROM dire.db.pudge;
+----
+db error: ERROR: server "dire" answered with HTTP 409 (Conflict): Pudge is already picked
+DETAIL: The request was GET http://127.0.0.1:<slt:ignore>/rematch/v1/dota/mid/namespaces/db/tables/pudge.
+
+
+statement ok
+EXECUTE veto(401, '{"error":null,"weather":"pord"}');
+
+statement error
+SELECT * FROM dire.db.pudge;
+----
+db error: ERROR: server "dire" answered with HTTP 401 (Unauthorized): {"weather": "pord"}
+DETAIL: The request was GET http://127.0.0.1:<slt:ignore>/rematch/v1/dota/mid/namespaces/db/tables/pudge.
+
+
+statement ok
+EXECUTE veto(200, '{"error":{"code":403}}');
+
+statement error
+SELECT * FROM dire.db.pudge;
+----
+db error: ERROR: server "dire" answered with HTTP 200 (OK): Fresh meat denied
+DETAIL: The request was GET http://127.0.0.1:<slt:ignore>/rematch/v1/dota/mid/namespaces/db/tables/pudge.
+
+
+statement ok
+EXECUTE veto(400, '{"error":{"message":null}}');
+
+statement error
+SELECT * FROM dire.db.pudge;
+----
+db error: ERROR: server "dire" answered with HTTP 400 (Bad Request): {"error": {"type": "ForbiddenException", "code": 400}}
+DETAIL: The request was GET http://127.0.0.1:<slt:ignore>/rematch/v1/dota/mid/namespaces/db/tables/pudge.
+
+
+statement ok
+EXECUTE veto(400, '{"error":{"type":null}}');
+
+statement error
+SELECT * FROM dire.db.pudge;
+----
+db error: ERROR: server "dire" answered with HTTP 400 (Bad Request): {"error": {"message": "Fresh meat denied", "code": 400}}
+DETAIL: The request was GET http://127.0.0.1:<slt:ignore>/rematch/v1/dota/mid/namespaces/db/tables/pudge.
+
+
+statement ok
+EXECUTE veto(400, '{"error":{"code":null}}');
+
+statement error
+SELECT * FROM dire.db.pudge;
+----
+db error: ERROR: server "dire" answered with HTTP 400 (Bad Request): {"error": {"message": "Fresh meat denied", "type": "ForbiddenException"}}
+DETAIL: The request was GET http://127.0.0.1:<slt:ignore>/rematch/v1/dota/mid/namespaces/db/tables/pudge.
+
+
+statement ok
+EXECUTE veto(400, '{"error":{"message":false}}');
+
+statement error
+SELECT * FROM dire.db.pudge;
+----
+db error: ERROR: ErrorModel property 'message' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE veto(400, '{"error":{"type":false}}');
+
+statement error
+SELECT * FROM dire.db.pudge;
+----
+db error: ERROR: ErrorModel property 'type' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE veto(400, '{"error":{"code":"pord"}}');
+
+statement error
+SELECT * FROM dire.db.pudge;
+----
+db error: ERROR: ErrorModel property 'code' is not of type 'integer', found JSON type 6 instead
+
+
+statement ok
+EXECUTE veto(400, '{"error":{"stack":{}}}');
+
+statement error
+SELECT * FROM dire.db.pudge;
+----
+db error: ERROR: ErrorModel property 'stack_tmp' is not of type 'array', found JSON type 8 instead
+
+
+statement ok
+EXECUTE veto(400, '{"error":{"stack":[false,"Chinchopa"]}}');
+
+statement error
+SELECT * FROM dire.db.pudge;
+----
+db error: ERROR: ErrorModel property 'stack_tmp_item' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+DETACH dire;
+
+statement ok
+DEALLOCATE veto;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

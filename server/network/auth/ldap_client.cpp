@@ -21,6 +21,7 @@
 #include "server/network/auth/ldap_client.hpp"
 
 #include <absl/base/internal/endian.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
@@ -142,19 +143,11 @@ bool Unescape(std::string_view value, std::string& out) {
     if (i + 2 >= value.size()) {
       return false;
     }
-    const auto hex = [](char c) -> int {
-      if (c >= '0' && c <= '9') {
-        return c - '0';
-      }
-      c = static_cast<char>(c | 0x20);
-      return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
-    };
-    const int high = hex(value[i + 1]);
-    const int low = hex(value[i + 2]);
-    if (high < 0 || low < 0) {
+    if (!absl::IsHexDigit(value[i + 1]) || !absl::IsHexDigit(value[i + 2])) {
       return false;
     }
-    out.push_back(static_cast<char>(high * 16 + low));
+    out.push_back(static_cast<char>(absl::HexDigitValue(value[i + 1]) << 4 |
+                                    absl::HexDigitValue(value[i + 2])));
     i += 2;
   }
   return true;

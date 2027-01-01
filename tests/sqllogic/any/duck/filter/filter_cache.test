@@ -1,0 +1,17 @@
+statement ok
+SET threads = 1;
+
+statement ok
+PRAGMA disable_optimizer;
+
+statement ok
+CREATE TEMP TABLE t AS SELECT i FROM range(2000000) AS r(i);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE i IS NULL OR j IS NULL) AS nulls,
+       sum(i) AS i_sum, sum(j) AS j_sum
+FROM (SELECT i FROM t WHERE i % 1000 = 0) AS l
+CROSS JOIN (SELECT i AS j FROM t WHERE i % 1000 = 0) AS r;
+----
+n	nulls	i_sum	j_sum
+4000000	0	3998000000000	3998000000000

@@ -45,7 +45,7 @@ struct SqlVirtualColumn {
   duckdb::column_t column;
   std::string_view select;
   const SqlDialect* filters = nullptr;
-  std::optional<uint32_t> reads = {};
+  std::optional<uint32_t> reads;
 };
 
 struct SqlOwn : catalog::RemoteOwn {

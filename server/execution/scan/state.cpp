@@ -51,29 +51,39 @@ void ScanSamplingInfo::SetRowCount(idx_t row_count) {
                              1.0);
 }
 
-bool ScanSamplingInfo::KeepsRow(idx_t row_idx) const {
-  return KeepsAnyRow(row_idx, 1);
-}
-
-bool ScanSamplingInfo::KeepsAnyRow(idx_t start_row, idx_t count) const {
-  auto before =
-    std::floor(LossyNumericCast<double>(first_row + start_row) * sample_rate +
-               sample_phase);
-  auto after = std::floor(
-    LossyNumericCast<double>(first_row + start_row + count) * sample_rate +
+double ScanSamplingInfo::KeptBefore(idx_t row_idx) const {
+  return std::floor(
+    static_cast<double>(static_cast<int64_t>(first_row + row_idx)) *
+      sample_rate +
     sample_phase);
-  return after > before;
 }
 
 idx_t ScanSamplingInfo::SelectRows(idx_t start_row, idx_t count,
                                    SelectionVector& sel) const {
-  idx_t result_count = 0;
-  for (idx_t i = 0; i < count; i++) {
-    if (KeepsRow(start_row + i)) {
-      sel.set_index(result_count++, i);
+  static constexpr double JUMP_DISTANCE = 64;
+  static constexpr double ROUNDING_ROWS = 2;
+  auto* const rows = sel.data();
+  const auto rate = sample_rate;
+  const auto phase = sample_phase;
+  const auto distance = 1.0 / rate;
+  const auto first = LossyNumericCast<double>(first_row + start_row);
+  const auto end = static_cast<int32_t>(count);
+  auto kept = KeptBefore(start_row);
+  idx_t selected = 0;
+  for (int32_t row = 0; row < end; ++row) {
+    if (distance >= JUMP_DISTANCE) {
+      const auto next = (kept + 1 - phase) * distance - first - ROUNDING_ROWS;
+      if (next > end) {
+        break;
+      }
+      row = std::max(row, static_cast<int32_t>(next));
     }
+    const auto after = std::floor((first + (row + 1)) * rate + phase);
+    rows[selected] = static_cast<sel_t>(row);
+    selected += after > kept;
+    kept = after;
   }
-  return result_count;
+  return selected;
 }
 
 }  // namespace duckdb

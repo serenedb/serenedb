@@ -28,6 +28,7 @@
 
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -48,8 +49,7 @@ SolrSynonymsTokenizer::SynonymsList SplitLine(const std::string_view line,
     }
   }
 
-  absl::c_sort(outputs);
-  outputs.erase(std::unique(outputs.begin(), outputs.end()), outputs.end());
+  containers::SortUnique(outputs);
 
   return outputs;
 }
@@ -130,11 +130,6 @@ std::unique_ptr<SolrSynonymsTokenizer::State> SolrSynonymsTokenizer::MakeState(
   state->synonyms = Parse(state->lines);
 
   return state;
-}
-
-Tokenizer::ptr SolrSynonymsTokenizer::Make(const Options& opts,
-                                           const MakeContext& ctx) {
-  return MakeSynonyms<SolrSynonymsTokenizer>(opts, ctx);
 }
 
 template<TokenLayout Layout, typename Sink>

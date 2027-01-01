@@ -1,0 +1,66 @@
+statement ok
+CREATE TYPE stolen_form AS ENUM ('Pudge', 'Chinchopa', 'Riki', 'Rubick');
+
+statement ok
+CREATE TABLE morphs (turn INT, hero stolen_form, bounty DECIMAL(8, 2), hits INTEGER[]);
+
+statement count 4
+INSERT INTO morphs VALUES
+  (1, 'Pudge', 322.01, [7, NULL, 3]),
+  (2, 'Chinchopa', 0.00, []),
+  (3, 'Riki', NULL, NULL),
+  (4, 'Rubick', -1.25, [0, 5]);
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET debug_verification_mode = 'verify_vectors';
+
+statement ok
+SET sdb_faults = 'verify_vector_variant_vector';
+
+query
+SELECT hero, DATE '2024-02-28' + turn AS match_day, bounty * 2 AS doubled,
+       list_transform(hits, lambda n: n + turn) AS boosted
+FROM morphs ORDER BY turn;
+----
+hero	match_day	doubled	boosted
+Pudge	2024-02-29	644.02	{8,NULL,4}
+Chinchopa	2024-03-01	0.00	{}
+Riki	2024-03-02	NULL	NULL
+Rubick	2024-03-03	-2.50	{4,9}
+
+query
+SELECT turn, remap_struct(
+    {'stolen': hero::VARCHAR, 'gold': bounty},
+    NULL::STRUCT(caster VARCHAR, weather VARCHAR, prize DECIMAL(8, 2)),
+    {'caster': 'stolen', 'prize': 'gold'},
+    {'weather': 'pord'}) AS forecast
+FROM morphs ORDER BY turn;
+----
+turn	forecast
+1	(Pudge,pord,322.01)
+2	(Chinchopa,pord,0.00)
+3	(Riki,pord,)
+4	(Rubick,pord,-1.25)
+
+query
+SELECT turn, union_extract(union_value(copied := hero), 'copied') AS form,
+       (MAP {'hook': hits}::VARIANT::MAP(VARCHAR, INTEGER[]))['hook'] AS hooks,
+       (bounty::VARIANT)::DECIMAL(8, 2) AS gold
+FROM morphs WHERE turn <> 4 ORDER BY turn;
+----
+turn	form	hooks	gold
+1	Pudge	{7,NULL,3}	322.01
+2	Chinchopa	{}	0.00
+3	Riki	NULL	NULL
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+RESET debug_verification_mode;
+
+statement ok
+RESET debug_verification;

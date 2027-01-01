@@ -35,6 +35,7 @@ class WindowCountAggregator : public WindowAggregator {
             DataChunk& coll_chunk, idx_t input_idx,
             optional_ptr<SelectionVector> filter_sel, idx_t filtered,
             OperatorSinkInput& sink) final;
+  void KeepMasked(GlobalSinkState& gstate, idx_t begin, idx_t end) const final;
   void Finalize(ExecutionContext& context, CollectionPtr collection,
                 const FrameStats& stats, OperatorSinkInput& sink) final;
 

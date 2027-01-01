@@ -16,6 +16,9 @@
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
@@ -94,8 +97,6 @@ struct VariantBuilder {
   //! maps a key string to its (unsorted) dictionary index, owned by the
   //! result's keys vector
   OrderedOwningStringMap<uint32_t>& dictionary;
-
-  static constexpr idx_t INIT_NESTING_DEPTH = 8;
 
   //! the offsets at which the current row's entries begin
   idx_t row_values = 0;
@@ -259,12 +260,35 @@ struct VariantBuilder {
 //===--------------------------------------------------------------------===//
 // Emit (source: a VariantNode-like cursor)
 //===--------------------------------------------------------------------===//
-//! Traverse a VariantNode-like cursor 'it' (any type exposing the node concept)
-//! into the builder.
+//! Traverses VariantNode-like cursors (any type exposing the node concept) into
+//! a builder.
 template<typename NODE>
-void EmitIterator(const NODE& root, VariantBuilder& builder) {
-  using ObjectT = decltype(SortedVariantObject(root.GetObjectChildren()));
-  using ArrayT = decltype(root.GetArrayChildren());
+class VariantEmitter {
+ public:
+  void Emit(const NODE& root, VariantBuilder& builder) {
+    Begin(root, builder);
+    while (!stack.empty()) {
+      auto& frame = stack.back();
+      if (frame.index == frame.count) {
+        stack.pop_back();
+        continue;
+      }
+
+      const auto i = frame.index++;
+      if (const auto* object = std::get_if<ObjectT>(&frame.children)) {
+        builder.AssignObjectChild(frame.block, i, object->Key(i));
+        Begin(object->Value(i), builder);
+      } else {
+        builder.AssignArrayChild(frame.block, i);
+        Begin(std::get<ArrayT>(frame.children)[i], builder);
+      }
+    }
+  }
+
+ private:
+  using ObjectT =
+    decltype(SortedVariantObject(std::declval<NODE>().GetObjectChildren()));
+  using ArrayT = decltype(std::declval<NODE>().GetArrayChildren());
 
   struct Frame {
     std::variant<ObjectT, ArrayT> children;
@@ -273,10 +297,7 @@ void EmitIterator(const NODE& root, VariantBuilder& builder) {
     idx_t index = 0;
   };
 
-  std::vector<Frame> stack;
-  stack.reserve(VariantBuilder::INIT_NESTING_DEPTH);
-
-  auto ProcessNode = [&](const NODE& node) {
+  void Begin(const NODE& node, VariantBuilder& builder) {
     if (node.IsNull() || node.IsMissing()) {
       builder.EmitNull();
       return;
@@ -300,27 +321,10 @@ void EmitIterator(const NODE& root, VariantBuilder& builder) {
         builder.EmitPrimitiveNode(node, type_id);
         break;
     }
-  };
-
-  ProcessNode(root);
-
-  while (!stack.empty()) {
-    auto& frame = stack.back();
-    if (frame.index == frame.count) {
-      stack.pop_back();
-      continue;
-    }
-
-    const auto i = frame.index++;
-    if (const auto* object = std::get_if<ObjectT>(&frame.children)) {
-      builder.AssignObjectChild(frame.block, i, object->Key(i));
-      ProcessNode(object->Value(i));
-    } else {
-      builder.AssignArrayChild(frame.block, i);
-      ProcessNode(std::get<ArrayT>(frame.children)[i]);
-    }
   }
-}
+
+  std::vector<Frame> stack;
+};
 
 //===--------------------------------------------------------------------===//
 // Build driver
@@ -348,19 +352,20 @@ void BuildVariant(SOURCE& source, idx_t count, Vector& result) {
     StringVector::GetStringAllocator(keys_entry));
   VariantBuilder builder(dictionary);
 
-  std::vector<list_entry_t> keys_entries(count);
-  std::vector<list_entry_t> children_entries(count);
-  std::vector<list_entry_t> values_entries(count);
+  auto* const keys_entries = FlatVector::GetDataMutable<list_entry_t>(keys);
+  auto* const children_entries =
+    FlatVector::GetDataMutable<list_entry_t>(children);
+  auto* const values_entries = FlatVector::GetDataMutable<list_entry_t>(values);
 
   for (idx_t row = 0; row < count; row++) {
     builder.BeginRow();
-    bool is_null = source.Emit(row, builder);
-    size_t temp = builder.blob.size();
-    if (temp > std::numeric_limits<uint32_t>::max()) {
+    const bool is_null = source.Emit(row, builder);
+    const auto blob_size = builder.blob.size();
+    if (blob_size > std::numeric_limits<uint32_t>::max()) {
       VariantUtils::ThrowRowTooLarge();
     }
-    blob_writer.WriteValue(string_t(
-      builder.blob.data(), NumericCast<uint32_t>(builder.blob.size())));
+    blob_writer.WriteValue(
+      string_t(builder.blob.data(), static_cast<uint32_t>(blob_size)));
     if (is_null) {
       //! SPEC: If a Variant is missing in a context where a value is required,
       //! readers must return a Variant null
@@ -386,11 +391,6 @@ void BuildVariant(SOURCE& source, idx_t count, Vector& result) {
   ListVector::SetListSize(values, total_values);
 
   VariantVectorData variant_data(result);
-  for (idx_t row = 0; row < count; row++) {
-    variant_data.keys_data[row] = keys_entries[row];
-    variant_data.children_data[row] = children_entries[row];
-    variant_data.values_data[row] = values_entries[row];
-  }
 
   //! values
   if (total_values) {

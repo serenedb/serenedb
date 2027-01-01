@@ -476,7 +476,8 @@ std::shared_ptr<SchedulerAccount> TaskSchedulerQueue::Select() {
       Push(account);
       continue;
     }
-    if (account.key > floor.load(std::memory_order_relaxed)) {
+    const bool alone = account.level == 0 && levels[0]->size == 1;
+    if (!alone && account.key > floor.load(std::memory_order_relaxed)) {
       floor.store(account.key, std::memory_order_relaxed);
     }
     Remove(account);

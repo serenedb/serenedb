@@ -156,7 +156,8 @@ RESULT_COLLECTOR (rows=0)
               NESTED_LOOP_JOIN (est=300, rows=19) Join Type: SEMI; Conditions: (k - 20) > #0
                 PERFECT_HASH_GROUP_BY (est=300, rows=40) Groups: #0
                   CTE_SCAN (est=600, rows=40) CTE Index: 54; CTE Mode: DIRECT; Consumer: 1
-                COLUMN_DATA_SCAN (est=1, rows=1)
+                FILTER (est=1, rows=1) Expression: (#0 IS NOT NULL)
+                  COLUMN_DATA_SCAN (est=1, rows=1)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         CTE (est=120, rows=0) CTE Name: __correlated_rows_60; Table Index: 60; Execution Mode: HYBRID_FANOUT; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED; Materialized Consumers: 1
           TABLE_SCAN (est=600, rows=40) Table: rep_few; Projections: k, v

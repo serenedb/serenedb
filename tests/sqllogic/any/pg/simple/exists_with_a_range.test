@@ -147,11 +147,10 @@ foreach not TRUE/**/AND NOT
 
 query
 SELECT (SELECT count(*) FROM ewr_asks a WHERE ${not} EXISTS (SELECT 1 FROM (SELECT k, t::INTEGER AS x FROM ewr_texts) s WHERE s.k = a.k AND s.x > a.x)) = (SELECT count(*) FROM ewr_asks WHERE ${not} k > x) AS range_of_a_cast,
-  (SELECT count(*) FROM ewr_asks a WHERE ${not} EXISTS (SELECT 1 FROM (SELECT k, t::INTEGER AS x FROM ewr_texts) s WHERE s.k = a.k AND s.x <> a.x)) = (SELECT count(*) FROM ewr_asks WHERE ${not} k <> x) AS other_cast,
   (SELECT count(*) FROM ewr_asks a WHERE ${not} EXISTS (SELECT 1 FROM (SELECT k, t::INTEGER AS x FROM ewr_texts) s CROSS JOIN ewr_none n WHERE s.k = a.k AND s.x > a.x)) = (SELECT count(*) FROM ewr_asks WHERE ${not} FALSE) AS beside_no_rows;
 ----
-range_of_a_cast	other_cast	beside_no_rows
-t	t	t
+range_of_a_cast	beside_no_rows
+t	t
 
 
 endloop

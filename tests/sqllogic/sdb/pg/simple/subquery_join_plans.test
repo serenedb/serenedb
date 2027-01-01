@@ -204,7 +204,30 @@ QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   NESTED_LOOP_JOIN (est=400) Join Type: ANTI; Conditions: grp < #0
     IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: grp
-    COLUMN_DATA_SCAN (est=1)
+    FILTER (est=1) Expression: (#0 IS NOT NULL)
+      COLUMN_DATA_SCAN (est=1)
+
+
+# What can fail is computed only for the rows that the distinct outer values ask for.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE EXISTS (SELECT 1 FROM (SELECT grp, v + 1 AS v FROM sj_plain) p WHERE p.grp = f.grp AND p.v <= f.id);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=400) CTE Name: __correlated_rows_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: grp, id
+    PROJECTION (est=400) Projections: 42
+      HASH_JOIN (est=400) Join Type: SEMI; Conditions: id IS NOT DISTINCT FROM id, grp IS NOT DISTINCT FROM grp
+        CTE_SCAN (est=2000) CTE Index: 24
+        PROJECTION (est=1259921) Projections: id, grp
+          HASH_JOIN (est=1259921) Join Type: INNER; Conditions: grp = grp, v <= id
+            PROJECTION (est=200000) Projections: grp, v
+              IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, v
+            PERFECT_HASH_GROUP_BY (est=1000) Groups: #0, #1
+              PROJECTION (est=2000) Projections: #[0.1], #[0.0]
+                FILTER (est=2000) Expression: (#[0.1] >= 1)
+                  CTE_SCAN (est=2000) CTE Index: 24
 
 
 # Columns of different types are compared with the distinct outer values as well.
@@ -2020,4 +2043,5 @@ QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   NESTED_LOOP_JOIN (est=4000) Join Type: SEMI; Conditions: d < #0
     IRESEARCH_SCAN (est=20000) Table: sj_days; Projections: d; Column Filter: (d <= '2024-01-20'::DATE)
-    COLUMN_DATA_SCAN (est=1)
+    FILTER (est=1) Expression: (#0 IS NOT NULL)
+      COLUMN_DATA_SCAN (est=1)

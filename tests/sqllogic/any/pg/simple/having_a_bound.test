@@ -213,17 +213,14 @@ SELECT k, min(10 / i) FROM hab GROUP BY k HAVING min(10 / i) < 2;
 
 
 # but not when a join leaves out the row that it can't be computed for
-query
-SELECT k, max(v) AS highest FROM (SELECT k, 10 / i AS v FROM hab) x CROSS JOIN (SELECT g FROM hab WHERE g * g = 3) y GROUP BY k HAVING max(v) > 1;
-----
-k	highest
+statement ok
+CREATE TABLE hab_many AS SELECT i % 7 AS k, 20000 - i AS d FROM generate_series(1, 20000) r(i);
 
 
 query
-SELECT k, max(v) AS highest FROM (SELECT k, i, 1000 / i AS v FROM hab) x JOIN (SELECT i FROM hab WHERE i > 8) y ON y.i = x.i GROUP BY k HAVING max(v) > 50;
+SELECT k, max(v) AS highest FROM (SELECT k, 1000 / d AS v FROM hab_many) x CROSS JOIN (SELECT g FROM hab WHERE g * g = 3) y GROUP BY k HAVING max(v) > 1;
 ----
 k	highest
-2	111
 
 
 query

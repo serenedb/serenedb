@@ -24,14 +24,13 @@
 #include <memory>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/operator.hpp"
 #include "server/execution/operator_states.hpp"
 #include "server/execution/plan/generator.hpp"
 #include "server/parser/statement/logical_plan.hpp"
-#include "server/planner/operator/extension_operator.hpp"
+#include "server/planner/operator/merge_work.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/query_parameters.hpp"
 
@@ -55,7 +54,7 @@ class PhysicalMergeWork final : public duckdb::PhysicalOperator {
  public:
   PhysicalMergeWork(duckdb::PhysicalPlan& physical_plan, MergePlan& plan)
     : duckdb::PhysicalOperator{physical_plan,
-                               duckdb::PhysicalOperatorType::EXTENSION,
+                               duckdb::PhysicalOperatorType::MERGE_WORK,
                                {duckdb::LogicalType::BIGINT},
                                0},
       _plan{plan} {}
@@ -91,38 +90,9 @@ class PhysicalMergeWork final : public duckdb::PhysicalOperator {
   MergePlan& _plan;
 };
 
-class LogicalMergeWork final : public duckdb::LogicalExtensionOperator {
- public:
-  explicit LogicalMergeWork(MergePlan& plan) noexcept : _plan{plan} {}
-
-  void ResolveTypes() final { types = {duckdb::LogicalType::BIGINT}; }
-
-  std::vector<duckdb::ColumnBinding> GetColumnBindings() final {
-    return GenerateColumnBindings(duckdb::TableIndex{0}, 1);
-  }
-
-  std::vector<duckdb::TableIndex> GetTableIndex() const final {
-    return {duckdb::TableIndex{0}};
-  }
-
-  std::string GetName() const final { return "MERGE_WORK"; }
-
-  bool RequireOptimizer() const final { return false; }
-
-  bool SupportSerialization() const final { return false; }
-
-  duckdb::PhysicalOperator& CreatePlan(
-    duckdb::ClientContext&, duckdb::PhysicalPlanGenerator& planner) final {
-    return planner.Make<PhysicalMergeWork>(_plan);
-  }
-
- private:
-  MergePlan& _plan;
-};
-
 std::unique_ptr<duckdb::QueryResult> SubmitMerge(duckdb::ClientContext& context,
                                                  MergePlan& plan) {
-  auto root = std::make_unique<LogicalMergeWork>(plan);
+  auto root = std::make_unique<duckdb::LogicalMergeWork>(plan);
   root->ResolveOperatorTypes();
   duckdb::QueryParameters parameters;
   parameters.result_eagerness = duckdb::ResultEagerness::FORCED;
@@ -183,3 +153,10 @@ std::unique_ptr<RunningMerge> StartMerge(duckdb::ClientContext& context,
 }
 
 }  // namespace irs
+namespace duckdb {
+
+PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalMergeWork& op) {
+  return Make<irs::PhysicalMergeWork>(op.plan);
+}
+
+}  // namespace duckdb

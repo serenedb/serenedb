@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <numeric>
 #include <random>
+#include <utility>
 #include <vector>
 
 #include "iresearch/search/leaf/masked.hpp"
@@ -216,6 +217,78 @@ TEST(masked_leaf_test, bitset_leaves_match_batches) {
     EXPECT_EQ(
       *std::lower_bound(bitset.docs.begin(), bitset.docs.end(), targets[n - 1]),
       doc);
+  }
+}
+
+TEST(masked_leaf_test, array_leaves_match_batches) {
+  constexpr uint32_t kBatch = 32;
+  std::mt19937 rng{5};
+  MaskedLeaf leaf;
+  const auto check = [&](const doc_id_t* block, uint32_t len,
+                         std::vector<doc_id_t> targets, uint32_t middle) {
+    const std::vector<doc_id_t> docs(block + kBlock - len, block + kBlock);
+    const auto n = static_cast<uint32_t>(targets.size());
+    targets.resize(kBatch, irs::doc_limits::kEOF);
+    uint32_t hits = 0;
+    uint32_t index[kBatch];
+    leaf.Reset(
+      {nullptr, 0, docs.back(),
+       len == kBlock ? FillLeaf::Kind::DocsBlock : FillLeaf::Kind::DocsTail},
+      nullptr, len);
+    for (const auto& [first, end] :
+         {std::pair{0U, middle}, std::pair{middle, n}}) {
+      if (first == end) {
+        continue;
+      }
+      const auto doc = leaf.Match<kBatch>(block, kPrev, targets.data(), first,
+                                          end, hits, index);
+      ASSERT_EQ(0, uint64_t{hits} >> end);
+      ASSERT_LE(targets[end - 1], doc);
+      ASSERT_EQ(Rank(docs, doc), leaf.Index());
+      ASSERT_LE(leaf.Index(), Rank(docs, targets[end - 1] + 1));
+    }
+    for (uint32_t i = 0; i != kBatch; ++i) {
+      const bool member =
+        std::binary_search(docs.begin(), docs.end(), targets[i]);
+      ASSERT_EQ(member, ((hits >> i) & 1) != 0) << targets[i];
+      if (member) {
+        ASSERT_EQ(Rank(docs, targets[i]), index[i]) << targets[i];
+      }
+    }
+  };
+  for (const uint32_t len : {1U, 2U, 31U, 100U, kBlock}) {
+    for (const uint32_t gap : {1U, 5U, 300U}) {
+      doc_id_t block[kBlock];
+      auto last = kPrev;
+      for (auto i = kBlock - len; i != kBlock; ++i) {
+        last += 1 + rng() % gap;
+        block[i] = last;
+      }
+      std::vector<doc_id_t> edges;
+      for (auto i = kBlock - len; i != kBlock; ++i) {
+        if (i % 16 == 0 || i % 16 == 15) {
+          edges.push_back(block[i]);
+        }
+      }
+      for (uint32_t middle = 0; middle != edges.size(); ++middle) {
+        check(block, len, edges, middle);
+      }
+      for (uint32_t n = 1; n <= kBatch; ++n) {
+        for (const uint32_t room : {2 * n, 40 * n, 5000 * n}) {
+          const auto from = kPrev + rng() % (last - kPrev);
+          const auto to = std::min<uint32_t>(last, from + room);
+          std::vector<doc_id_t> targets{block[kBlock - 1 - rng() % len]};
+          for (uint32_t i = 1; i != n; ++i) {
+            targets.push_back(from + rng() % (to - from + 1));
+          }
+          std::sort(targets.begin(), targets.end());
+          targets.erase(std::unique(targets.begin(), targets.end()),
+                        targets.end());
+          check(block, len, targets, 0);
+          check(block, len, targets, targets.size() / 2);
+        }
+      }
+    }
   }
 }
 

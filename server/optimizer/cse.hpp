@@ -32,10 +32,11 @@ class CommonSubExpressionOptimizer : public LogicalOperatorVisitor {
 
  private:
   //! First iteration: count how many times each expression occurs
-  void CountExpressions(Expression& expr, CSEReplacementState& state);
+  void CountExpressions(const Expression& expr, idx_t position,
+                        bool conditional, CSEReplacementState& state);
   //! Second iteration: perform the actual replacement of the duplicate
   //! expressions with common subexpressions nodes
-  void PerformCSEReplacement(std::unique_ptr<Expression>& expr,
+  void PerformCSEReplacement(std::unique_ptr<Expression>& expr, idx_t position,
                              CSEReplacementState& state);
 
   //! Main method to extract common subexpressions

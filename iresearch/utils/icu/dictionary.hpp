@@ -26,8 +26,7 @@
 
 #include "iresearch/utils/icu/data.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 enum class BreakUnits : uint8_t {
   UTF16,
@@ -48,42 +47,6 @@ inline bool TrieHasNext(TrieResult result) {
   return (static_cast<uint8_t>(result) & 1) != 0;
 }
 
-class BytesTrie {
- public:
-  explicit BytesTrie(const uint8_t* bytes)
-    : bytes(bytes), position(bytes), remaining_match_length(-1) {}
-
-  TrieResult First(int32_t in_byte);
-  TrieResult Next(int32_t in_byte);
-  int32_t GetValue() const;
-
- private:
-  TrieResult NextImpl(const uint8_t* pos, int32_t in_byte);
-  TrieResult BranchNext(const uint8_t* pos, int32_t length, int32_t in_byte);
-
-  const uint8_t* bytes;
-  const uint8_t* position;
-  int32_t remaining_match_length;
-};
-
-class UCharsTrie {
- public:
-  explicit UCharsTrie(const uint16_t* units)
-    : units(units), position(units), remaining_match_length(-1) {}
-
-  TrieResult First(int32_t unit);
-  TrieResult Next(int32_t unit);
-  int32_t GetValue() const;
-
- private:
-  TrieResult NextImpl(const uint16_t* pos, int32_t unit);
-  TrieResult BranchNext(const uint16_t* pos, int32_t length, int32_t unit);
-
-  const uint16_t* units;
-  const uint16_t* position;
-  int32_t remaining_match_length;
-};
-
 class EngineText {
  public:
   void Load(const uint8_t* data, size_t size, size_t start, size_t end,
@@ -91,7 +54,7 @@ class EngineText {
 
   int32_t NativeIndex() const { return native[index]; }
   int32_t NativeLimit() const { return native[limit]; }
-  void SetNativeIndex(int32_t position);
+  void SetNativeIndex(int32_t position) { index = Find(position); }
   int32_t Next32() {
     if (index >= count) {
       return -1;
@@ -108,7 +71,7 @@ class EngineText {
     return static_cast<int32_t>(chars[--index]);
   }
   void MoveIndex32(int32_t delta);
-  size_t ByteOffset(int32_t position) const;
+  size_t ByteOffset(int32_t position) const { return bytes[Find(position)]; }
 
  private:
   size_t Find(int32_t position) const;
@@ -119,26 +82,6 @@ class EngineText {
   size_t count = 0;
   size_t limit = 0;
   size_t index = 0;
-};
-
-class DictionaryMatcher {
- public:
-  explicit DictionaryMatcher(BreakDictionaryId id);
-
-  int32_t Matches(EngineText& text, int32_t max_length, int32_t limit,
-                  int32_t* lengths, int32_t* cp_lengths, int32_t* values,
-                  int32_t& prefix) const;
-
-  const uint16_t* GetUnits() const {
-    return reinterpret_cast<const uint16_t*>(trie);
-  }
-
- private:
-  int32_t Transform(int32_t c) const;
-
-  const uint8_t* trie;
-  uint8_t trie_type;
-  uint32_t transform;
 };
 
 class DictionaryEngines {
@@ -167,5 +110,4 @@ class DictionaryEngines {
   std::vector<int32_t> cj_boundaries;
 };
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

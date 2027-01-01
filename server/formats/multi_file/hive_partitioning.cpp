@@ -20,7 +20,8 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -111,10 +112,6 @@ static void ConvertKnownColRefToConstants(
   }
 }
 
-std::string HivePartitioning::Escape(std::string_view input) {
-  return StringUtil::URLEncode(input);
-}
-
 std::string HivePartitioning::EscapeValue(std::string_view input) {
   auto result = Escape(input);
   // the comparison is case-insensitive because on a case-insensitive file
@@ -132,10 +129,6 @@ std::string HivePartitioning::EscapeValue(std::string_view input) {
   return absl::StrCat(
     std::string_view(percent_encoded, sizeof(percent_encoded)),
     std::string_view(result).substr(1));
-}
-
-std::string HivePartitioning::Unescape(std::string_view input) {
-  return StringUtil::URLDecode(input);
 }
 
 bool HivePartitioning::IsNull(std::string_view input) {
@@ -166,7 +159,7 @@ absl::btree_map<std::string, std::string> HivePartitioning::Parse(
           filename.substr(partition_start, equality_sign - partition_start));
         std::string value(
           filename.substr(equality_sign + 1, c - equality_sign - 1));
-        result.insert(std::make_pair(std::move(key), std::move(value)));
+        result.emplace(std::move(key), std::move(value));
       }
       partition_start = c + 1;
       candidate_partition = true;
@@ -215,9 +208,11 @@ Value HivePartitioning::GetValue(ClientContext& context, std::string_view key,
                 ? value.DefaultTryCastAs(type)
                 : value.TryCastAs(context, type);
   if (!cast) {
-    throw InvalidInputException(
-      "Unable to cast '%s' (from hive partition column '%s') to: '%s'",
-      value.ToString(), absl::AsciiStrToUpper(key), type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("Unable to cast '", value.ToString(),
+              "' (from hive partition column '", absl::AsciiStrToUpper(key),
+              "') to: '", type.ToString(), "'"));
   }
   return std::move(*cast);
 }
@@ -233,7 +228,7 @@ void HivePartitioning::ApplyFiltersToFileList(
   std::vector<OpenFileInfo> pruned_files;
   std::vector<bool> have_preserved_filter(filters.size(), false);
   std::vector<std::unique_ptr<Expression>> pruned_filters;
-  irs::containers::FlatHashSet<idx_t> filters_applied_to_files;
+  std::vector<bool> have_applied_filter(filters.size(), false);
   auto table_index = info.table_index;
 
   if ((!filter_info.filename_enabled && !filter_info.hive_enabled) ||
@@ -241,13 +236,7 @@ void HivePartitioning::ApplyFiltersToFileList(
     return;
   }
 
-  if (!info.extra_info.total_files.IsValid()) {
-    info.extra_info.file_filter_expressions =
-      std::vector<std::unique_ptr<Expression>>();
-  }
-
-  for (idx_t i = 0; i < files.size(); i++) {
-    auto& file = files[i];
+  for (auto& file : files) {
     bool should_prune_file = false;
     auto known_values = GetKnownColumnValues(file.path, filter_info);
 
@@ -273,10 +262,9 @@ void HivePartitioning::ApplyFiltersToFileList(
         // filter evaluates to false
         should_prune_file = true;
         // convert the filter to a table filter.
-        if (filters_applied_to_files.find(j) ==
-            filters_applied_to_files.end()) {
+        if (!have_applied_filter[j]) {
           info.extra_info.file_filters += filter->ToString();
-          filters_applied_to_files.insert(j);
+          have_applied_filter[j] = true;
         }
       }
     }
@@ -287,38 +275,6 @@ void HivePartitioning::ApplyFiltersToFileList(
   }
 
   D_ASSERT(filters.size() >= pruned_filters.size());
-
-  for (idx_t i = 0;
-       i < filters.size() && info.extra_info.file_filter_expressions; i++) {
-    if (have_preserved_filter[i]) {
-      continue;
-    }
-    auto retained = filters[i]->Copy();
-    bool representable = true;
-    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-      retained, [&](auto& column, std::unique_ptr<Expression>&) {
-        auto binding = column.Binding();
-        if (column.Depth() != 0 || binding.table_index != table_index ||
-            binding.column_index.GetIndex() >= info.column_indexes.size()) {
-          representable = false;
-          return;
-        }
-        auto& index = info.column_indexes[binding.column_index.GetIndex()];
-        if (index.IsVirtualColumn() || index.IsPushdownExtract() ||
-            index.HasType()) {
-          representable = false;
-          return;
-        }
-        column.BindingMutable() =
-          ColumnBinding(TableIndex(ExtraOperatorInfo::FILE_FILTER_TABLE_INDEX),
-                        ProjectionIndex(index.GetPrimaryIndex()));
-      });
-    if (!representable) {
-      info.extra_info.file_filter_expressions.reset();
-      break;
-    }
-    info.extra_info.file_filter_expressions->push_back(std::move(retained));
-  }
 
   info.extra_info.total_files = files.size();
   info.extra_info.filtered_files = pruned_files.size();

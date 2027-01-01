@@ -23,8 +23,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <iterator>
 #include <memory>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/search/count/disjoint.hpp"
@@ -80,7 +80,7 @@ score_t AbsorbedOf(const BooleanQuery::Clauses& clauses,
   for (const auto occur : {Occur::Must, Occur::Should}) {
     for (const auto& clause : clauses[OccurIndex(occur)].all_docs) {
       const auto& record = clause.stats;
-      if (record.stats == nullptr) {
+      if (!record.stats) {
         continue;
       }
       const auto one = detail::AllDocsScore(segment, clause, &fetcher);
@@ -103,8 +103,8 @@ void Classify(BooleanQuery::PreparedBucket& bucket) {
     const auto* const field = clause.state.reader;
     const auto& stats = clause.stats;
     const bool per_doc =
-      field != nullptr && detail::FreqOf(*field) && ScoresPerDoc(stats.scorer);
-    if (stats.stats == nullptr) {
+      field && detail::FreqOf(*field) && ScoresPerDoc(stats.scorer);
+    if (!stats.stats) {
       bounded = false;
       continue;
     }
@@ -121,8 +121,7 @@ void Classify(BooleanQuery::PreparedBucket& bucket) {
 
 template<typename To, typename From>
 void Append(To& to, From& from) {
-  to.insert(to.end(), std::make_move_iterator(from.begin()),
-            std::make_move_iterator(from.end()));
+  to.append_range(std::views::as_rvalue(from));
   from.clear();
 }
 
@@ -478,8 +477,8 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
     if (msm == 0 && should.empty()) {
       if (must.empty()) {
         auto all = std::make_unique<AllQuery>(_segment, _boost);
-        all->SetStats(_collector != nullptr ? _collector->Record()
-                                            : detail::StatsRecord{});
+        all->SetStats(_collector ? _collector->Record()
+                                 : detail::StatsRecord{});
         return all;
       }
       if (auto only = lone(must)) {
@@ -554,8 +553,7 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
   auto query = std::make_unique<BooleanQuery>(_segment, std::move(_clauses),
                                               msm, matching_msm, _boost, least,
                                               matches, estimate, _merge_type);
-  query->SetStats(_collector != nullptr ? _collector->Record()
-                                        : detail::StatsRecord{});
+  query->SetStats(_collector ? _collector->Record() : detail::StatsRecord{});
   return query;
 }
 

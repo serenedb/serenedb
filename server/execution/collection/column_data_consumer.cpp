@@ -17,18 +17,10 @@ namespace duckdb {
 
 using ChunkReference = ColumnDataConsumer::ChunkReference;
 
-ChunkReference::ChunkReference(ColumnDataCollectionSegment* segment_p,
-                               uint32_t chunk_index_p)
-  : segment(segment_p), chunk_index_in_segment(chunk_index_p) {}
-
 uint32_t ChunkReference::GetMinimumBlockID() const {
   const auto& block_ids = segment->chunk_data[chunk_index_in_segment].block_ids;
   return *absl::c_min_element(block_ids);
 }
-
-ColumnDataConsumer::ColumnDataConsumer(ColumnDataCollection& collection_p,
-                                       std::vector<column_t> column_ids)
-  : collection(collection_p), column_ids(std::move(column_ids)) {}
 
 void ColumnDataConsumer::InitializeScan() {
   chunk_count = collection.ChunkCount();

@@ -20,13 +20,19 @@
 
 #pragma once
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+#include <absl/strings/str_split.h>
+#include <fast_float/fast_float.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <optional>
 #include <string_view>
+#include <system_error>
 
 namespace sdb::network {
 
@@ -99,6 +105,34 @@ static_assert([] {
   }
   return true;
 }());
+
+template<typename Visit>
+void ForEachDirective(std::string_view header, Visit&& visit) {
+  for (const std::string_view directive : absl::StrSplit(header, ',')) {
+    const auto equals = directive.find('=');
+    auto value = equals == std::string_view::npos
+                   ? std::string_view{}
+                   : absl::StripAsciiWhitespace(directive.substr(equals + 1));
+    if (value.size() > 1 && value.front() == '"' && value.back() == '"') {
+      value = value.substr(1, value.size() - 2);
+    }
+    visit(absl::StripAsciiWhitespace(directive.substr(0, equals)), value);
+  }
+}
+
+inline std::optional<uint32_t> DeltaSeconds(std::string_view text) noexcept {
+  constexpr auto kLongest = uint32_t{1} << 31;
+  uint32_t seconds = 0;
+  const auto* const end = text.data() + text.size();
+  const auto [last, ec] = fast_float::from_chars(text.data(), end, seconds);
+  if (ec == std::errc::result_out_of_range && last == end) {
+    return kLongest;
+  }
+  if (ec != std::errc{} || last != end) {
+    return std::nullopt;
+  }
+  return std::min(seconds, kLongest);
+}
 
 inline std::string_view HeaderName(HttpHeader header) noexcept {
   return kHttpHeaderName[static_cast<std::uint8_t>(header)];

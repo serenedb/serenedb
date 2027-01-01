@@ -139,7 +139,7 @@ duckdb::SourceResultType MergeRun::Step(
     worker.memory = _stages.Memory(*unit);
     memory.Open(worker.memory);
   }
-  absl::Cleanup failed = [&]() noexcept { Finish(worker, false); };
+  absl::Cleanup failed = [&] noexcept { Finish(worker, false); };
   if (!worker.item) {
     worker.item = StartStageUnit(_plan, worker.unit, _threads);
   }
@@ -222,7 +222,7 @@ std::optional<WrittenSegment> MergeSegments(
   const MergeProgress& progress, MergeProfile* profile, bool presorted) {
   SegmentMerge merge{
     std::move(directory), id, doc_map, options, progress, presorted};
-  const absl::Cleanup report = [&merge, profile]() noexcept {
+  const absl::Cleanup report = [&merge, profile] noexcept {
     if (profile) {
       *profile = merge.Plan().Profile();
     }

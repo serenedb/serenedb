@@ -35,6 +35,7 @@
 #include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"

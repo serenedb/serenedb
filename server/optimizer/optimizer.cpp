@@ -12,6 +12,7 @@
 #include "server/optimizer/optimizer.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
@@ -72,6 +73,7 @@
 #include "server/optimizer/window_self_join.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/operator/execute.hpp"
+#include "server/planner/operator/explain.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/prepare.hpp"
 #include "server/planner/operator/projection.hpp"
@@ -110,14 +112,46 @@ std::unique_ptr<Expression> Optimizer::OptimizeExpression(
   return std::move(expressions[0]);
 }
 
-ClientContext& Optimizer::GetContext() { return context; }
+static bool WritesPlanAsSQL(const LogicalOperator& op) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_PREPARE:
+    case LogicalOperatorType::LOGICAL_EXECUTE:
+      return absl::c_any_of(
+        op.children, [](const auto& child) { return WritesPlanAsSQL(*child); });
+    case LogicalOperatorType::LOGICAL_EXPLAIN:
+      return downCast<LogicalExplain>(op).explain_type ==
+             ExplainType::EXPLAIN_SQL;
+    default:
+      return false;
+  }
+}
+
+static bool HasSQLForm(OptimizerType type) {
+  switch (type) {
+    case OptimizerType::COMPRESSED_MATERIALIZATION:
+    case OptimizerType::JOIN_FILTER_PUSHDOWN:
+    case OptimizerType::LATE_MATERIALIZATION:
+    case OptimizerType::PARTITIONED_EXECUTION:
+    case OptimizerType::REMOTE_PUSHDOWN:
+    case OptimizerType::ROW_GROUP_PRUNER:
+    case OptimizerType::ROW_NUMBER_REWRITER:
+    case OptimizerType::SCALAR_FN_PUSHDOWN:
+    case OptimizerType::SEARCH_CALL_REWRITE:
+    case OptimizerType::SPATIAL_JOIN:
+    case OptimizerType::TYPE_PUSHDOWN:
+      return false;
+    default:
+      return true;
+  }
+}
 
 bool Optimizer::OptimizerDisabled(OptimizerType type) {
   if (!enable_optimizer) {
     // all optimizers are disabled
     return true;
   }
-  return OptimizerDisabledInternal(context, type);
+  return (becomes_sql && !HasSQLForm(type)) ||
+         OptimizerDisabledInternal(context, type);
 }
 
 bool Optimizer::OptimizerDisabled(ClientContext& context_p,
@@ -137,7 +171,7 @@ bool Optimizer::OptimizerDisabledInternal(ClientContext& context_p,
 }
 
 void Optimizer::RunOptimizer(OptimizerType type,
-                             const std::function<void()>& callback) {
+                             absl::FunctionRef<void()> callback) {
   context.InterruptCheck();
 
   if (OptimizerDisabled(type)) {
@@ -162,34 +196,21 @@ void Optimizer::RunOptimizer(OptimizerType type,
 void Optimizer::Verify(LogicalOperator& op) { LogicalPlanVerifier::Verify(op); }
 
 static bool ContainsDML(const LogicalOperator& op) {
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_INSERT:
-    case LogicalOperatorType::LOGICAL_UPDATE:
-    case LogicalOperatorType::LOGICAL_DELETE:
-    case LogicalOperatorType::LOGICAL_MERGE_INTO:
-      return true;
-    default:
-      break;
-  }
-  for (auto& child : op.children) {
-    if (ContainsDML(*child)) {
-      return true;
-    }
-  }
-  return false;
+  return LogicalOperatorVisitor::AnyOperator(
+    op, [](const LogicalOperator& op) { return op.IsDML(); });
 }
 
-static void CollectPointReads(const LogicalOperator& op,
+static void CollectPointReads(const LogicalOperator& plan,
                               std::vector<TableIndex>& point_reads) {
-  if (op.type == LogicalOperatorType::LOGICAL_GET) {
-    auto& get = downCast<LogicalGet>(op);
-    if (get.bind_data && get.bind_data->IsPointRead()) {
-      point_reads.push_back(get.table_index);
-    }
-  }
-  for (auto& child : op.children) {
-    CollectPointReads(*child, point_reads);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(
+    plan, [&](const LogicalOperator& op) {
+      if (op.type == LogicalOperatorType::LOGICAL_GET) {
+        auto& get = downCast<LogicalGet>(op);
+        if (get.bind_data && get.bind_data->IsPointRead()) {
+          point_reads.push_back(get.table_index);
+        }
+      }
+    });
 }
 
 static bool ReadsPointsOnly(const LogicalOperator& plan,
@@ -205,25 +226,18 @@ static bool ReadsPointsOnly(const LogicalOperator& plan,
 }
 
 static bool PrunesByLayout(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_GET) {
+  return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
+    if (op.type != LogicalOperatorType::LOGICAL_GET) {
+      return false;
+    }
     auto& get = downCast<LogicalGet>(op);
     auto& options = get.row_group_order_options;
-    if (options && (options->row_group_offset != 0 ||
-                    options->leading_null_group_offset != 0)) {
-      return true;
-    }
-    if (!get.scan_partition_indices.empty()) {
-      // the row groups a partial precomputation skips are numbered by the
-      // layout
-      return true;
-    }
-  }
-  for (auto& child : op.children) {
-    if (PrunesByLayout(*child)) {
-      return true;
-    }
-  }
-  return false;
+    // the row groups a partial precomputation skips are numbered by the
+    // layout
+    return (options && (options->row_group_offset != 0 ||
+                        options->leading_null_group_offset != 0)) ||
+           !get.scan_partition_indices.empty();
+  });
 }
 
 static void PlanAgainEveryTime(LogicalOperator& plan) {
@@ -245,18 +259,11 @@ static void PlanAgainEveryTime(LogicalOperator& plan) {
 // top-level DML statement is not flagged. COPY TO is side-effecting, but does
 // not invalidate table statistics and is deliberately excluded here.
 static bool CTEContainsDML(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE ||
-      op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
-    if (!op.children.empty() && ContainsDML(*op.children[0])) {
-      return true;
-    }
-  }
-  for (auto& child : op.children) {
-    if (CTEContainsDML(*child)) {
-      return true;
-    }
-  }
-  return false;
+  return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
+    return (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE ||
+            op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) &&
+           !op.children.empty() && ContainsDML(*op.children[0]);
+  });
 }
 
 void Optimizer::RunBuiltInOptimizers() {
@@ -264,7 +271,6 @@ void Optimizer::RunBuiltInOptimizers() {
     case LogicalOperatorType::LOGICAL_COMMAND:
     case LogicalOperatorType::LOGICAL_PRAGMA:
     case LogicalOperatorType::LOGICAL_SET:
-    case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR:
       // skip optimizing simple & often-occurring plans unaffected by rewrites
       if (plan->children.empty()) {
         return;
@@ -306,7 +312,7 @@ void Optimizer::RunBuiltInOptimizers() {
 
   // perform filter pullup
   RunOptimizer(OptimizerType::FILTER_PULLUP, [&] {
-    FilterPullup filter_pullup;
+    FilterPullup filter_pullup(context);
     plan = filter_pullup.Rewrite(std::move(plan));
   });
 
@@ -651,6 +657,7 @@ std::unique_ptr<LogicalOperator> Optimizer::Optimize(
   }
   Verify(*plan_p);
 
+  becomes_sql = WritesPlanAsSQL(*plan_p);
   this->plan = std::move(plan_p);
 
   RunBuiltInOptimizers();

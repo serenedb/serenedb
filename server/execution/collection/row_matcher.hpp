@@ -25,12 +25,12 @@ struct TupleDataVectorFormat;
 struct SelectionVector;
 struct MatchFunction;
 
-typedef idx_t (*match_function_t)(
-  Vector& lhs_vector, const TupleDataVectorFormat& lhs_format,
-  SelectionVector& sel, const idx_t count, const TupleDataLayout& rhs_layout,
-  Vector& rhs_row_locations, const idx_t col_idx,
-  std::span<const MatchFunction> child_functions, SelectionVector* no_match_sel,
-  idx_t& no_match_count);
+using match_function_t =
+  idx_t (*)(Vector& lhs_vector, const TupleDataVectorFormat& lhs_format,
+            SelectionVector& sel, const idx_t count,
+            const TupleDataLayout& rhs_layout, Vector& rhs_row_locations,
+            const idx_t col_idx, std::span<const MatchFunction> child_functions,
+            SelectionVector* no_match_sel, idx_t& no_match_count);
 
 struct MatchFunction {
   match_function_t function;
@@ -74,7 +74,7 @@ struct RowMatcher {
   MatchFunction GetStructMatchFunction(const LogicalType& type,
                                        const ExpressionType predicate);
   template<bool NO_MATCH_SEL>
-  MatchFunction GetListMatchFunction(const ExpressionType predicate);
+  MatchFunction GetNestedMatchFunction(const ExpressionType predicate);
 
  private:
   optional_ptr<const TupleDataLayout> rhs_layout;

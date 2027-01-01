@@ -30,7 +30,10 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/lru_cache.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 
 namespace duckdb {
 
@@ -63,16 +66,15 @@ SharedBudget::Failure ObjectCacheEntry::TryReserve() {
 }
 
 class PersistentObjects {
-  struct Entry {
-    std::once_flag once;
-    std::shared_ptr<void> value;
-  };
+  using Entry = irs::Lazy<std::shared_ptr<void>>;
 
  public:
   std::shared_ptr<void> Get(object_cache::KeyView key) {
     const absl::ReaderMutexLock guard(mutex);
     const auto entry = entries.find(key);
-    return entry == entries.end() ? nullptr : entry->second->value;
+    return entry != entries.end() && entry->second->Done()
+             ? entry->second->Value()
+             : nullptr;
   }
 
   std::shared_ptr<void> GetOrCreate(
@@ -86,17 +88,11 @@ class PersistentObjects {
       }
     }
     if (!entry) {
+      auto created = std::make_shared<Entry>();
       const absl::MutexLock guard(mutex);
-      entry =
-        entries.try_emplace(object_cache::Key{key}, std::make_shared<Entry>())
-          .first->second;
+      entry = entries.try_emplace(key, std::move(created)).first->second;
     }
-    std::call_once(entry->once, [&] {
-      auto value = create();
-      const absl::MutexLock guard(mutex);
-      entry->value = std::move(value);
-    });
-    return entry->value;
+    return entry->Get(create);
   }
 
   void Clear() {
@@ -108,7 +104,7 @@ class PersistentObjects {
  private:
   absl::Mutex mutex;
   irs::containers::FlatHashMap<object_cache::Key, std::shared_ptr<Entry>,
-                               object_cache::KeyHash, object_cache::KeyEqual>
+                               object_cache::KeyHash>
     entries ABSL_GUARDED_BY(mutex);
 };
 
@@ -117,11 +113,7 @@ class ObjectCache final {
   using Key = object_cache::Key;
   using KeyView = object_cache::KeyView;
 
-  PersistentObjects* Persistent() {
-    std::call_once(init,
-                   [&] { persistent = std::make_unique<PersistentObjects>(); });
-    return closed ? nullptr : persistent.get();
-  }
+  PersistentObjects* Persistent() { return closed ? nullptr : &persistent; }
 
   std::shared_ptr<ObjectCacheEntry> Get(KeyView key);
   void Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
@@ -141,8 +133,7 @@ class ObjectCache final {
   void Resize(idx_t bytes);
 
   mutable absl::Mutex mutex;
-  std::once_flag init;
-  std::unique_ptr<PersistentObjects> persistent;
+  PersistentObjects persistent;
   Lru lru;
   std::atomic<idx_t> occupancy{0};
   idx_t evicting ABSL_GUARDED_BY(mutex) = 0;
@@ -184,7 +175,7 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
     const auto reserved = [&] {
       try {
         return !pool.Reclaim(charge, self);
-      } catch (const OutOfMemoryException&) {
+      } catch (const irs::InsufficientResources&) {
         return false;
       }
     }();
@@ -247,7 +238,6 @@ void ObjectCache::Delete(KeyView key) {
 
 void ObjectCache::Clear() {
   closed = true;
-  std::call_once(init, [] {});
   std::optional<BufferPool::EvictionProgress::Scope> scope;
   Lru::Entries removed;
   {
@@ -260,9 +250,7 @@ void ObjectCache::Clear() {
     }
     Resize(0);
   }
-  if (persistent) {
-    persistent->Clear();
-  }
+  persistent.Clear();
 }
 
 size_t ObjectCache::GetEntryCount() const {
@@ -326,7 +314,8 @@ std::shared_ptr<void> GlobalObjectCache::GetOrCreatePersistent(
   absl::FunctionRef<std::shared_ptr<void>()> create) {
   auto* objects = target.cache->Persistent();
   if (!objects) {
-    throw ConnectionException("Cannot create objects in a closed database");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                    ERR_MSG("Cannot create objects in a closed database"));
   }
   return objects->GetOrCreate(key, create);
 }
@@ -370,18 +359,6 @@ void GlobalObjectCache::SetMaxMemory(std::optional<idx_t> bytes) {
   } else {
     SetAutomaticMaxMemory(BufferPool::Get().GetMaxMemory());
   }
-}
-
-void GlobalObjectCache::SetMaxMemory(idx_t bytes) {
-  UpdateMaxMemory(bytes, LimitMode::Explicit);
-}
-
-void GlobalObjectCache::SetAutomaticMaxMemory(idx_t maximum_memory) {
-  UpdateMaxMemory(DefaultMaxMemory(maximum_memory), LimitMode::Automatic);
-}
-
-void GlobalObjectCache::FollowMemoryLimit(idx_t maximum_memory) {
-  UpdateMaxMemory(DefaultMaxMemory(maximum_memory), LimitMode::Follow);
 }
 
 void GlobalObjectCache::UpdateMaxMemory(idx_t bytes, LimitMode mode) {

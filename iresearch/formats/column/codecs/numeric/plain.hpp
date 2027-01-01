@@ -31,6 +31,7 @@
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/numeric/reader.hpp"
 #include "iresearch/formats/column/codecs/numeric/writer.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::codecs::numeric {
 

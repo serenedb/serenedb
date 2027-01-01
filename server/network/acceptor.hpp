@@ -79,11 +79,11 @@ class Acceptor final
     public std::enable_shared_from_this<Acceptor<Session, kUnix>> {
   using Protocol = std::conditional_t<kUnix, asio_ns::local::stream_protocol,
                                       asio_ns::ip::tcp>;
-  using EndpointType = typename Protocol::endpoint;
+  using EndpointType = Protocol::endpoint;
 
  public:
   Acceptor(irs::network::IoThreadPool& pool, const EndpointType& bind,
-           typename Session::Deps& deps, const AcceptorOptions& opts = {})
+           Session::Deps& deps, const AcceptorOptions& opts = {})
     : _pool{pool}, _acceptor{pool.Next().Context()}, _deps{deps}, _opts{opts} {
     asio_ns::error_code ec;
     if constexpr (kUnix) {
@@ -103,7 +103,7 @@ class Acceptor final
         }
         if (!opts.unix_group.empty()) {
           const struct group* gr = ::getgrnam(opts.unix_group.c_str());
-          if (gr == nullptr) {
+          if (!gr) {
             SDB_FATAL(GENERAL, "cannot find group '", opts.unix_group,
                       "' for unix socket '", path, "'");
           }
@@ -271,7 +271,7 @@ class Acceptor final
       SDB_IF_FAILURE("acceptor_out_of_descriptors") {
         asio_ns::post(
           _acceptor.get_executor(),
-          [handler = std::forward<decltype(handler)>(handler)]() mutable {
+          [handler = std::forward<decltype(handler)>(handler)] mutable {
             handler(asio_ns::error::no_descriptors);
           });
         return;
@@ -283,9 +283,9 @@ class Acceptor final
   static constexpr auto kAcceptPause = std::chrono::milliseconds{100};
 
   irs::network::IoThreadPool& _pool;
-  typename Protocol::acceptor _acceptor;
+  Protocol::acceptor _acceptor;
   asio_ns::steady_timer _pause{_acceptor.get_executor()};
-  typename Session::Deps& _deps;
+  Session::Deps& _deps;
   AcceptorOptions _opts;
   bool _running{true};
 };

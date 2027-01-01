@@ -54,7 +54,9 @@ class DistanceExplainer final : public irs::explain::Explainer {
                     const VectorScorerOptions& vs, std::string_view column);
 
   irs::explain::Node Explain(irs::doc_id_t doc,
-                             std::optional<irs::score_t> returned) final;
+                             std::optional<irs::score_t> returned) final {
+    return ExplainDistance(_vs, _text, returned, Stored(doc));
+  }
 
  private:
   std::optional<irs::score_t> Stored(irs::doc_id_t doc);

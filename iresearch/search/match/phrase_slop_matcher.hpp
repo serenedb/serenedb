@@ -38,6 +38,7 @@
 #include "iresearch/search/match/phrase_scaled_matcher.hpp"
 #include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 
 namespace irs {
@@ -88,7 +89,7 @@ MatchResult SweepOf(Cursors& cur, std::span<const int64_t> offsets,
   SDB_ASSERT(n == offsets.size());
 
   [[maybe_unused]] std::array<int64_t, kStatic ? N : 1> inplace;
-  auto& shift = [&]() -> auto& {
+  auto& shift = [&] -> auto& {
     if constexpr (kStatic) {
       return inplace;
     } else {
@@ -247,16 +248,19 @@ MatchResult Sweep(Cursors& cur, std::span<const int64_t> offsets, int64_t slop,
 class SpanCursors {
  public:
   SpanCursors(const std::vector<std::vector<PosAttr::value_t>>& slots,
-              MatchScratch& scratch)
-    : _slots{&slots}, _idx{&scratch.cursor}, _snap{&scratch.snap} {
+              MatchScratch& scratch, std::span<const size_t> first = {})
+    : _slots{&slots},
+      _first{first},
+      _idx{&scratch.cursor},
+      _snap{&scratch.snap} {
     _idx->assign(slots.size(), 0);
     _snap->resize(slots.size());
   }
 
   PosAttr::value_t Start(size_t i) {
-    (*_idx)[i] = 0;
+    const auto idx = (*_idx)[i] = _first.empty() ? 0 : _first[i];
     const auto& slot = (*_slots)[i];
-    return slot.empty() ? pos_limits::eof() : slot.front();
+    return idx < slot.size() ? slot[idx] : pos_limits::eof();
   }
 
   PosAttr::value_t Advance(size_t i) {
@@ -290,6 +294,7 @@ class SpanCursors {
 
  private:
   const std::vector<std::vector<PosAttr::value_t>>* _slots;
+  std::span<const size_t> _first;
   std::vector<size_t>* _idx;
   std::vector<PosAttr::value_t>* _snap;
 };

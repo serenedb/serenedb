@@ -13,10 +13,6 @@
 
 namespace duckdb {
 
-LogicalDependentJoin::LogicalDependentJoin(JoinType join_type)
-  : LogicalComparisonJoin(join_type,
-                          LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {}
-
 std::unique_ptr<LogicalComparisonJoin> LogicalDependentJoin::ToComparisonJoin(
   std::unique_ptr<LogicalDependentJoin> join) {
   auto result = std::make_unique<LogicalComparisonJoin>(join->join_type);

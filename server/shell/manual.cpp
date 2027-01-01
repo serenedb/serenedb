@@ -18,11 +18,12 @@
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
+#include <algorithm>
 #include <functional>
 #include <ranges>
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/icu/utf8_grapheme.hpp"
+#include "iresearch/utils/icu/text_wrap.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb_shell {
@@ -30,102 +31,6 @@ namespace duckdb_shell {
 using duckdb::StringUtil;
 
 namespace {
-
-//----------------------------------------------------------------------------------------------------------------------
-// Render-width + word-wrap helpers (UTF8-aware, ported from text_tree_renderer)
-//----------------------------------------------------------------------------------------------------------------------
-
-//! Visible display width, skipping ANSI escape sequences (ESC [ ... m) so that
-//! syntax-highlighted text measures by its rendered width rather than its byte
-//! content.
-idx_t RenderLength(std::string_view str) {
-  if (str.find('\033') == std::string_view::npos) {
-    return irs::utf8_utils::RenderWidth(str);
-  }
-  std::string visible;
-  visible.reserve(str.size());
-  for (idx_t i = 0; i < str.size();) {
-    if (str[i] == '\033' && i + 1 < str.size() && str[i + 1] == '[') {
-      i += 2;
-      while (i < str.size() && str[i] != 'm') {
-        i++;
-      }
-      if (i < str.size()) {
-        i++;  // skip the terminating 'm'
-      }
-      continue;
-    }
-    visible += str[i++];
-  }
-  return irs::utf8_utils::RenderWidth(visible);
-}
-
-std::string TruncateText(std::string_view text, idx_t max_width) {
-  if (RenderLength(text) <= max_width) {
-    return std::string(text);
-  }
-  if (max_width <= 1) {
-    return "\xE2\x80\xA6";  // "..."
-  }
-  idx_t width = 0;
-  idx_t end = 0;
-  while (end < text.size()) {
-    idx_t next = end + 1;
-    while (next < text.size() && irs::utf8_utils::IsContinuation(text[next])) {
-      next++;
-    }
-    auto char_width = RenderLength(text.substr(end, next - end));
-    if (width + char_width > max_width - 1) {
-      break;
-    }
-    width += char_width;
-    end = next;
-  }
-  return absl::StrCat(text.substr(0, end), "\xE2\x80\xA6");
-}
-
-//! Word-wrap a single string across lines of `budget` display columns, breaking
-//! at spaces.
-std::vector<std::string> WordWrap(std::string_view text, idx_t budget) {
-  if (budget < 2) {
-    budget = 2;
-  }
-  std::vector<std::string> lines;
-  std::string line;
-  idx_t line_width = 0;
-  std::string truncated;
-  for (idx_t i = 0; i < text.size();) {
-    idx_t j = i;
-    while (j < text.size() && text[j] != ' ') {
-      j++;
-    }
-    auto word = text.substr(i, j - i);
-    i = j < text.size() ? j + 1 : j;
-    if (word.empty()) {
-      continue;
-    }
-    if (RenderLength(word) > budget) {
-      truncated = TruncateText(word, budget);
-      word = truncated;
-    }
-    idx_t word_width = RenderLength(word);
-    idx_t needed = word_width + (line.empty() ? 0 : 1);
-    if (line_width + needed <= budget) {
-      absl::StrAppend(&line, line.empty() ? "" : " ", word);
-      line_width += needed;
-    } else {
-      if (!line.empty()) {
-        lines.push_back(std::move(line));
-      }
-      line = word;
-      line_width = word_width;
-    }
-  }
-  if (!line.empty() || lines.empty()) {
-    lines.push_back(std::move(line));
-  }
-  return lines;
-}
 
 // Each indentation level is two spaces; content sits at one level.
 constexpr idx_t INDENT = 2;
@@ -153,7 +58,7 @@ class Canvas {
   //! A line centered within the span [indent, width]; widths ignore ANSI codes.
   void Centered(idx_t indent, const std::string& text) {
     idx_t avail = width > indent ? width - indent : 0;
-    idx_t text_width = RenderLength(text);
+    idx_t text_width = irs::utf8_utils::VisibleWidth(text);
     idx_t pad = avail > text_width ? (avail - text_width) / 2 : 0;
     lines.push_back(absl::StrCat(std::string(indent + pad, ' '), text));
   }
@@ -165,8 +70,9 @@ class Canvas {
                     const std::string& center, const std::string& right,
                     idx_t min_gap) {
     idx_t avail = width > indent ? width - indent : 0;
-    idx_t lw = RenderLength(left), cw = RenderLength(center),
-          rw = RenderLength(right);
+    idx_t lw = irs::utf8_utils::VisibleWidth(left),
+          cw = irs::utf8_utils::VisibleWidth(center),
+          rw = irs::utf8_utils::VisibleWidth(right);
     if (cw >= avail || rw >= avail) {
       return false;
     }
@@ -185,7 +91,7 @@ class Canvas {
   //! A word-wrapped body block, every line indented `level` levels.
   void Body(idx_t level, const std::string& text) {
     idx_t indent = level * INDENT;
-    auto wrapped = WordWrap(text, Budget(indent));
+    auto wrapped = irs::utf8_utils::WordWrap(text, Budget(indent));
     const std::string pad(indent, ' ');
     if (wrapped.empty()) {
       lines.push_back(pad);
@@ -202,7 +108,7 @@ class Canvas {
   //! `level`.
   void Item(idx_t level, const std::string& marker, const std::string& text) {
     idx_t indent = level * INDENT;
-    auto wrapped = WordWrap(text, Budget(indent));
+    auto wrapped = irs::utf8_utils::WordWrap(text, Budget(indent));
     if (wrapped.empty()) {
       wrapped.emplace_back();
     }
@@ -252,7 +158,8 @@ class Canvas {
   std::string MarkerPrefix(idx_t level, std::string_view marker) const {
     idx_t indent = level * INDENT;
     idx_t marker_indent = level >= 2 ? (level - 2) * INDENT : 0;
-    const auto prefix_width = marker_indent + RenderLength(marker);
+    const auto prefix_width =
+      marker_indent + irs::utf8_utils::VisibleWidth(marker);
     return absl::StrCat(
       std::string(marker_indent, ' '), marker,
       std::string(prefix_width < indent ? indent - prefix_width : 0, ' '));
@@ -439,9 +346,7 @@ std::string BuildSignature(const ManualItem& item, const ManualStyle& style) {
 std::string RenderManualPage(std::span<const ManualItem> items,
                              idx_t content_width, const ManualStyle& style,
                              const ManualHighlighter& highlighter) {
-  if (content_width < 24) {
-    content_width = 24;
-  }
+  content_width = std::max<idx_t>(content_width, 24);
   Canvas canvas(content_width, highlighter);
 
   // reference markers, rules and the counter are colored with the (gray) layout

@@ -96,6 +96,7 @@ void VisitSeen(auto& seen, auto& visitor) {
     visitor.Refer(column.column);
     visitor.TypeOfDay(column.type);
   }
+  visitor.Refer(seen.grouped_key);
 }
 
 void VisitRelation(auto& relation, auto& visitor) {

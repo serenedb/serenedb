@@ -1,0 +1,27 @@
+query
+SELECT array_to_string(ARRAY['abc', 'def', 'ghi'], ',') AS words,
+       array_to_string(ARRAY['abc'], ',') AS single_word,
+       array_to_string(ARRAY[]::text[], ',') = '' AS empty_words,
+       array_to_string(ARRAY[1, 2, 3], ', ') AS numbers,
+       array_to_string(ARRAY[1], ', ') AS single_number,
+       array_to_string(ARRAY[]::integer[], ', ') = '' AS empty_numbers;
+----
+words	single_word	empty_words	numbers	single_number	empty_numbers
+abc,def,ghi	abc	t	1, 2, 3	1	t
+
+query
+SELECT replace('abcabc', 'ab', 'x') AS occurrences,
+       replace('aaaa', 'aa', 'b') AS adjacent,
+       replace('xx', 'x', 'yx') AS expanded,
+       replace('aaa{SNAPSHOT_ID}bbb{SNAPSHOT_ID}', '{SNAPSHOT_ID}', '1') AS snapshots,
+       replace('', 'x', 'y') = '' AS empty_input;
+----
+occurrences	adjacent	expanded	snapshots	empty_input
+xcxc	bb	yxyx	aaa1bbb1	t
+
+query
+SELECT rtrim('abcé') AS already_trimmed, rtrim('abcé   ') AS trimmed,
+       rtrim('dir/café', '/') AS clean_path, rtrim('dir/café///', '/') AS path;
+----
+already_trimmed	trimmed	clean_path	path
+abcé	abcé	dir/café	dir/café

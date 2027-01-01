@@ -36,11 +36,15 @@ class LogicalUnconditionalJoin : public LogicalOperator {
                            std::unique_ptr<LogicalOperator> right);
 
  public:
-  std::vector<ColumnBinding> GetColumnBindings() override;
+  std::vector<ColumnBinding> GetColumnBindings() override {
+    return GetDerivedColumnBindings();
+  }
 
  protected:
   void ResolveTypes() override;
-  optional_ptr<LogicalOperator> GetBindingChild() override;
+  optional_ptr<LogicalOperator> GetBindingChild() override {
+    return children[0].get();
+  }
   void DeriveColumnBindings(std::vector<ColumnBinding>& bindings) override;
 };
 

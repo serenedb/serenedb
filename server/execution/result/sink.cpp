@@ -15,7 +15,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/session/result/batched_buffered_data.hpp"
 #include "server/session/result/format.hpp"
@@ -25,11 +25,6 @@
 #include "server/session/result/unit.hpp"
 
 namespace duckdb {
-
-PhysicalResultSink::PhysicalResultSink(PhysicalPlan& physical_plan,
-                                       PreparedStatementData& data,
-                                       ResultOrdering ordering)
-  : PhysicalResultCollector(physical_plan, data), ordering(ordering) {}
 
 //===--------------------------------------------------------------------===//
 // Sink
@@ -339,8 +334,6 @@ bool PhysicalResultSink::ParallelSink() const {
   // Source order is preserved by keeping the sink single-threaded
   return ordering != ResultOrdering::SOURCE_ORDERED;
 }
-
-bool PhysicalResultSink::SinkOrderDependent() const { return !BatchOrdered(); }
 
 bool PhysicalResultSink::IsStreaming() const {
   // Producers may park: the buffer's lifetime decides whether they drain or

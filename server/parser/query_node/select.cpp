@@ -23,10 +23,6 @@
 
 namespace duckdb {
 
-SelectNode::SelectNode()
-  : QueryNode(QueryNodeType::SELECT_NODE),
-    aggregate_handling(AggregateHandling::STANDARD_HANDLING) {}
-
 std::unique_ptr<SelectNode> SelectNode::Of(
   std::unique_ptr<ParsedExpression> item, std::unique_ptr<TableRef> from) {
   auto node = std::make_unique<SelectNode>();

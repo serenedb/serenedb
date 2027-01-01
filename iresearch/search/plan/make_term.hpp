@@ -44,7 +44,7 @@ inline constexpr bool kProbePlan =
   std::is_same_v<typename Family::Result, ProbeNode::ptr>;
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const TermQuery& query, const Ctx& ctx) {
+Family::Result MakeQuery(const TermQuery& query, const Ctx& ctx) {
   if constexpr (kScoredPlan<Family, Ctx>) {
     const PostingClause posting{.state = query.State(),
                                 .boost = query.Boost(),
@@ -65,9 +65,9 @@ template<typename Family>
 inline constexpr bool kRootPlan = requires { requires Family::kRoot; };
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeConstantRows(const MultiTermQuery& query,
-                                         const TermReader& field,
-                                         const Ctx& ctx, ScoreMergeType merge) {
+Family::Result MakeConstantRows(const MultiTermQuery& query,
+                                const TermReader& field, const Ctx& ctx,
+                                ScoreMergeType merge) {
   std::vector<FillNode::ptr> rows;
   rows.emplace_back(query.PlanFill({}, ScoreMergeType::Noop));
   if (!rows.front()) {
@@ -83,9 +83,8 @@ typename Family::Result MakeConstantRows(const MultiTermQuery& query,
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeConstantWindow(const MultiTermQuery& query,
-                                           const Ctx& ctx,
-                                           ScoreMergeType merge) {
+Family::Result MakeConstantWindow(const MultiTermQuery& query, const Ctx& ctx,
+                                  ScoreMergeType merge) {
   auto docs = query.PlanFill({}, ScoreMergeType::Noop);
   if (!docs) {
     return {};
@@ -98,9 +97,9 @@ typename Family::Result MakeConstantWindow(const MultiTermQuery& query,
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeConstantBitset(
-  const MultiTermQuery& query, std::span<const MultiTermState::Entry> terms,
-  const TermReader& field, const Ctx& ctx) {
+Family::Result MakeConstantBitset(const MultiTermQuery& query,
+                                  std::span<const MultiTermState::Entry> terms,
+                                  const TermReader& field, const Ctx& ctx) {
   const auto* const doc = DocOf(field);
   const auto docs_count = static_cast<doc_id_t>(query.Segment().Docs());
   if constexpr (kProbePlan<Family>) {
@@ -121,7 +120,7 @@ typename Family::Result MakeConstantBitset(
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const MultiTermQuery& query, const Ctx& ctx) {
+Family::Result MakeQuery(const MultiTermQuery& query, const Ctx& ctx) {
   const auto& state = query.State();
   const auto& segment = query.Segment();
   const auto* const field = state.Reader();

@@ -102,13 +102,6 @@ void SerdeWrite(Context ctx, NullableNumber number) {
   }
 }
 
-std::string_view WriteJson(utils::JsonBuilder& builder, const auto& value) {
-  builder.Clear();
-  utils::JsonSink sink{builder};
-  irs::utils::WriteObject(sink, value);
-  return builder.View();
-}
-
 std::string FormatTimestampNs(uint64_t unix_nano) {
   const auto seconds = static_cast<int64_t>(unix_nano / 1000000000ULL);
   const auto nanos = static_cast<uint32_t>(unix_nano % 1000000000ULL);
@@ -153,7 +146,7 @@ struct ExemplarJson {
 template<JsonWriteContext Context>
 void SerdeWrite(Context ctx, const AnyValue* value) {
   auto& sink = ctx.io();
-  if (value == nullptr) {
+  if (!value) {
     sink.WriteNull();
     return;
   }
@@ -178,7 +171,7 @@ void SerdeWrite(Context ctx, const AnyValue* value) {
 
 std::string_view ToJson(utils::JsonBuilder& builder,
                         const KeyValueList& attributes) {
-  return WriteJson(builder, SortedAttributes{&attributes});
+  return utils::WriteJson(builder, SortedAttributes{&attributes});
 }
 
 std::string_view BodyToText(utils::JsonBuilder& builder, const AnyValue& body) {
@@ -191,7 +184,7 @@ std::string_view BodyToText(utils::JsonBuilder& builder, const AnyValue& body) {
   if (std::holds_alternative<std::monostate>(body.value)) {
     return {};
   }
-  return WriteJson(builder, &body);
+  return utils::WriteJson(builder, &body);
 }
 
 const AnyValue* FindAttribute(const KeyValueList& attributes,
@@ -204,48 +197,6 @@ const AnyValue* FindAttribute(const KeyValueList& attributes,
   return nullptr;
 }
 
-std::string_view SpanKindName(SpanKind kind) {
-  switch (kind) {
-    case SpanKind::Internal:
-      return "Internal";
-    case SpanKind::Server:
-      return "Server";
-    case SpanKind::Client:
-      return "Client";
-    case SpanKind::Producer:
-      return "Producer";
-    case SpanKind::Consumer:
-      return "Consumer";
-    case SpanKind::Unspecified:
-      break;
-  }
-  return "Unspecified";
-}
-
-std::string_view StatusCodeName(StatusCode code) {
-  switch (code) {
-    case StatusCode::Ok:
-      return "Ok";
-    case StatusCode::Error:
-      return "Error";
-    case StatusCode::Unset:
-      break;
-  }
-  return "Unset";
-}
-
-std::string_view TemporalityName(AggregationTemporality temporality) {
-  switch (temporality) {
-    case AggregationTemporality::Delta:
-      return "Delta";
-    case AggregationTemporality::Cumulative:
-      return "Cumulative";
-    case AggregationTemporality::Unspecified:
-      break;
-  }
-  return "Unspecified";
-}
-
 std::string_view ToJson(utils::JsonBuilder& builder,
                         const duckdb::ArenaSpan<SpanEvent>& events) {
   const auto items =
@@ -256,7 +207,7 @@ std::string_view ToJson(utils::JsonBuilder& builder,
         .name = event.name,
         .timestamp = FormatTimestampNs(event.time_unix_nano)};
     });
-  return WriteJson(builder, items);
+  return utils::WriteJson(builder, items);
 }
 
 std::string_view ToJson(utils::JsonBuilder& builder,
@@ -267,7 +218,7 @@ std::string_view ToJson(utils::JsonBuilder& builder,
                                        .trace_id = {link.trace_id.hex},
                                        .trace_state = {link.trace_state}};
                      });
-  return WriteJson(builder, items);
+  return utils::WriteJson(builder, items);
 }
 
 std::string_view ToJson(utils::JsonBuilder& builder,
@@ -281,7 +232,7 @@ std::string_view ToJson(utils::JsonBuilder& builder,
         .trace_id = {exemplar.trace_id.hex},
         .value = ExemplarNumber(exemplar)};
     });
-  return WriteJson(builder, items);
+  return utils::WriteJson(builder, items);
 }
 
 }  // namespace sdb::otel

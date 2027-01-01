@@ -42,7 +42,7 @@ namespace {
 template<typename Traits>
 bool TextToMultirange(duckdb::Vector& source, duckdb::Vector& result,
                       duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  using T = typename Traits::Element;
+  using T = Traits::Element;
   std::vector<duckdb::list_entry_t> entries(count);
   std::vector<std::string_view> texts;
   std::vector<std::string_view> row_texts;
@@ -54,7 +54,7 @@ bool TextToMultirange(duckdb::Vector& source, duckdb::Vector& result,
       auto error = SplitMultirange(text.GetValue().AsView(), row_texts);
       if (!error) {
         entries[row] = {texts.size(), row_texts.size()};
-        texts.insert(texts.end(), row_texts.begin(), row_texts.end());
+        texts.append_range(row_texts);
         continue;
       }
       InputError(std::move(*error), parameters);
@@ -226,7 +226,7 @@ bool RangeToMultirange(duckdb::Vector& source, duckdb::Vector& result,
 template<typename Traits>
 void ConstructMultirange(duckdb::DataChunk& args, duckdb::ExpressionState&,
                          duckdb::Vector& result) {
-  using T = typename Traits::Element;
+  using T = Traits::Element;
   std::vector<RangeArg<T>> inputs;
   inputs.reserve(args.ColumnCount());
   for (auto& column : args.data) {
@@ -252,6 +252,20 @@ void ConstructMultirange(duckdb::DataChunk& args, duckdb::ExpressionState&,
   }
 }
 
+template<typename State, typename Input, typename Merge>
+void UpdateEach(const duckdb::Vector& input, const duckdb::Vector& states,
+                duckdb::idx_t count, Merge&& merge) {
+  const Input values{input};
+  duckdb::UnifiedVectorFormat format;
+  states.ToUnifiedFormat(format);
+  auto* const* targets = duckdb::UnifiedVectorFormat::GetData<State*>(format);
+  for (duckdb::idx_t row = 0; row < count; ++row) {
+    if (const auto value = values[row]) {
+      merge(*targets[format.sel->get_index(row)], *value);
+    }
+  }
+}
+
 template<typename T>
 struct RangeAggState {
   Multirange<T>* ranges;
@@ -260,7 +274,7 @@ struct RangeAggState {
 
 template<typename Traits, typename Input>
 struct RangeAgg {
-  using T = typename Traits::Element;
+  using T = Traits::Element;
   using State = RangeAggState<T>;
 
   static void Initialize(State& state) {
@@ -276,25 +290,17 @@ struct RangeAgg {
   static void Update(duckdb::Vector inputs[], duckdb::AggregateInputData&,
                      duckdb::idx_t, duckdb::Vector& states,
                      duckdb::idx_t count) {
-    const Input input{inputs[0]};
-    duckdb::UnifiedVectorFormat format;
-    states.ToUnifiedFormat(format);
-    auto* const* targets = duckdb::UnifiedVectorFormat::GetData<State*>(format);
-    for (duckdb::idx_t row = 0; row < count; ++row) {
-      const auto value = input[row];
-      if (!value) {
-        continue;
-      }
-      auto& state = *targets[format.sel->get_index(row)];
-      if (!state.ranges) {
-        state.ranges = new Multirange<T>;
-      }
-      if constexpr (std::is_same_v<Input, RangeArg<T>>) {
-        state.ranges->push_back(*value);
-      } else {
-        state.ranges->insert(state.ranges->end(), value->begin(), value->end());
-      }
-    }
+    UpdateEach<State, Input>(
+      inputs[0], states, count, [](State& state, const auto& value) {
+        if (!state.ranges) {
+          state.ranges = new Multirange<T>;
+        }
+        if constexpr (std::is_same_v<Input, RangeArg<T>>) {
+          state.ranges->push_back(value);
+        } else {
+          state.ranges->append_range(value);
+        }
+      });
   }
 
   template<typename, typename>
@@ -306,8 +312,7 @@ struct RangeAgg {
     if (!target.ranges) {
       target.ranges = new Multirange<T>;
     }
-    target.ranges->insert(target.ranges->end(), source.ranges->begin(),
-                          source.ranges->end());
+    target.ranges->append_range(*source.ranges);
     if (input.combine_type == duckdb::AggregateCombineType::PRESERVE_INPUT &&
         target.ranges->size() > 2 * target.normalized) {
       Normalize(target);
@@ -331,118 +336,92 @@ struct RangeAgg {
   }
 };
 
-template<typename T>
+template<typename Traits>
 struct RangeIntersectState {
-  Range<T> range;
+  using Value = Range<typename Traits::Element>;
+  using Input = RangeArg<typename Traits::Element>;
+
+  void Clear() { is_set = false; }
+
+  const Value* Get() const { return is_set ? &range : nullptr; }
+
+  void Merge(const Value& other) {
+    range = is_set ? Intersect<Traits>(range, other) : other;
+    is_set = true;
+  }
+
+  Value range;
   bool is_set;
 };
 
 template<typename Traits>
-struct RangeIntersectAgg {
-  using T = typename Traits::Element;
-  using State = RangeIntersectState<T>;
-
-  static void Initialize(State& state) { state.is_set = false; }
-
-  static void Merge(State& state, const Range<T>& range) {
-    state.range = state.is_set ? Intersect<Traits>(state.range, range) : range;
-    state.is_set = true;
-  }
-
-  static void Update(duckdb::Vector inputs[], duckdb::AggregateInputData&,
-                     duckdb::idx_t, duckdb::Vector& states,
-                     duckdb::idx_t count) {
-    const RangeArg<T> input{inputs[0]};
-    duckdb::UnifiedVectorFormat format;
-    states.ToUnifiedFormat(format);
-    auto* const* targets = duckdb::UnifiedVectorFormat::GetData<State*>(format);
-    for (duckdb::idx_t row = 0; row < count; ++row) {
-      if (const auto value = input[row]) {
-        Merge(*targets[format.sel->get_index(row)], *value);
-      }
-    }
-  }
-
-  template<typename, typename>
-  static void Combine(const State& source, State& target,
-                      duckdb::AggregateInputData&) {
-    if (source.is_set) {
-      Merge(target, source.range);
-    }
-  }
-
-  template<typename>
-  static void Finalize(State& state, duckdb::AggregateFinalizeData& data) {
-    if (!state.is_set) {
-      data.ReturnNull();
-      return;
-    }
-    StoreValue(data.result, data.result_idx, state.range);
-  }
-};
-
-template<typename T>
 struct MultirangeIntersectState {
-  Multirange<T>* ranges;
-};
+  using Value = Multirange<typename Traits::Element>;
+  using Input = MultirangeArg<typename Traits::Element>;
 
-template<typename Traits>
-struct MultirangeIntersectAgg {
-  using T = typename Traits::Element;
-  using State = MultirangeIntersectState<T>;
+  void Clear() { ranges = nullptr; }
 
-  static void Initialize(State& state) { state.ranges = nullptr; }
+  const Value* Get() const { return ranges; }
 
-  static void Merge(State& state, const Multirange<T>& ranges) {
-    if (!state.ranges) {
-      state.ranges = new Multirange<T>(ranges);
+  void Merge(const Value& other) {
+    if (!ranges) {
+      ranges = new Value(other);
     } else {
-      *state.ranges = MultirangeIntersect<Traits>(*state.ranges, ranges);
+      *ranges = MultirangeIntersect<Traits>(*ranges, other);
     }
   }
+
+  void Free() {
+    delete ranges;
+    Clear();
+  }
+
+  Value* ranges;
+};
+
+template<typename IntersectState>
+struct IntersectAgg {
+  using State = IntersectState;
+
+  static void Initialize(State& state) { state.Clear(); }
 
   static void Update(duckdb::Vector inputs[], duckdb::AggregateInputData&,
                      duckdb::idx_t, duckdb::Vector& states,
                      duckdb::idx_t count) {
-    const MultirangeArg<T> input{inputs[0]};
-    duckdb::UnifiedVectorFormat format;
-    states.ToUnifiedFormat(format);
-    auto* const* targets = duckdb::UnifiedVectorFormat::GetData<State*>(format);
-    for (duckdb::idx_t row = 0; row < count; ++row) {
-      if (const auto value = input[row]) {
-        Merge(*targets[format.sel->get_index(row)], *value);
-      }
-    }
+    UpdateEach<State, typename State::Input>(
+      inputs[0], states, count,
+      [](State& state, const auto& value) { state.Merge(value); });
   }
 
   template<typename, typename>
   static void Combine(const State& source, State& target,
                       duckdb::AggregateInputData&) {
-    if (source.ranges) {
-      Merge(target, *source.ranges);
+    if (const auto* value = source.Get()) {
+      target.Merge(*value);
     }
   }
 
   template<typename>
   static void Finalize(State& state, duckdb::AggregateFinalizeData& data) {
-    if (!state.ranges) {
+    if (const auto* value = state.Get()) {
+      StoreValue(data.result, data.result_idx, *value);
+    } else {
       data.ReturnNull();
-      return;
     }
-    StoreValue(data.result, data.result_idx, *state.ranges);
   }
 
   template<typename>
-  static void Destroy(State& state, duckdb::AggregateInputData&) {
-    delete state.ranges;
-    state.ranges = nullptr;
+  static void Destroy(State& state, duckdb::AggregateInputData&)
+    requires requires { state.Free(); }
+  {
+    state.Free();
   }
 };
 
 template<typename Op>
 duckdb::AggregateFunction Aggregate(const duckdb::LogicalType& input,
                                     const duckdb::LogicalType& result) {
-  using State = typename Op::State;
+  using State = Op::State;
   duckdb::aggregate_destructor_t destructor = nullptr;
   if constexpr (requires(State& state, duckdb::AggregateInputData& data) {
                   Op::template Destroy<State>(state, data);
@@ -467,7 +446,7 @@ duckdb::AggregateFunction Aggregate(const duckdb::LogicalType& input,
 template<typename Traits>
 void RegisterMultirangeType(duckdb::CastFunctionSet& casts,
                             Functions& functions) {
-  using T = typename Traits::Element;
+  using T = Traits::Element;
   using R = RangeArg<T>;
   using M = MultirangeArg<T>;
   using E = ScalarArg<T>;
@@ -575,9 +554,10 @@ void RegisterMultirangeType(duckdb::CastFunctionSet& casts,
   Add(functions, "range_agg",
       Aggregate<RangeAgg<Traits, M>>(multirange, multirange));
   Add(functions, "range_intersect_agg",
-      Aggregate<RangeIntersectAgg<Traits>>(range, range));
+      Aggregate<IntersectAgg<RangeIntersectState<Traits>>>(range, range));
   Add(functions, "range_intersect_agg",
-      Aggregate<MultirangeIntersectAgg<Traits>>(multirange, multirange));
+      Aggregate<IntersectAgg<MultirangeIntersectState<Traits>>>(multirange,
+                                                                multirange));
 }
 
 }  // namespace
@@ -729,7 +709,7 @@ void FinishMultirange(duckdb::Vector& multirange, duckdb::idx_t row) {
   ranges::VisitRangeKind(
     ranges::ElementType(range),
     [&]<typename Traits>(std::type_identity<Traits>) {
-      using T = typename Traits::Element;
+      using T = Traits::Element;
       auto& entry = duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(
         multirange)[row];
       auto& child = duckdb::ListVector::GetChildMutable(multirange);

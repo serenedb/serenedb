@@ -128,7 +128,9 @@ class PgReplicationClient final : public SyncSession {
   void OnRelation(const RelationMessage& message);
   void CheckRelation(const RelInfo& relation) const;
   bool MultipleUniqueConflicts(duckdb::ColumnDataCollection& rows);
-  bool ApplyChanges(const RelInfo& relation) const;
+  bool ApplyChanges(const RelInfo& relation) const {
+    return relation.ready && _final_lsn >= relation.sync_lsn;
+  }
   bool ApplyMessage(const PgOutputMessage& message);
   void BeginTxn(const BeginMessage& message);
   void RollbackTxn();
@@ -212,6 +214,13 @@ class PgReplicationClient final : public SyncSession {
     uint32_t relid = 0;
     std::vector<size_t> keys;
     std::vector<size_t> cols;
+
+    bool operator==(const StmtKey&) const = default;
+
+    template<typename H>
+    friend H AbslHashValue(H h, const StmtKey& k) {
+      return H::combine(std::move(h), StmtKeyView{k});
+    }
   };
 
   struct StmtKeyView {
@@ -242,17 +251,8 @@ class PgReplicationClient final : public SyncSession {
     }
   };
 
-  struct StmtKeyHash {
-    using is_transparent = void;
-    size_t operator()(StmtKeyView key) const { return absl::HashOf(key); }
-  };
-
-  struct StmtKeyEq {
-    using is_transparent = void;
-    bool operator()(StmtKeyView a, StmtKeyView b) const { return a == b; }
-  };
-
-  query::PreparedCache<StmtKey, StmtKeyHash, StmtKeyEq> _stmts;
+  query::PreparedCache<StmtKey, absl::TransparentHash<StmtKey, StmtKeyView>>
+    _stmts;
 };
 
 }  // namespace sdb::replication

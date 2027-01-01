@@ -1,0 +1,36 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement count 6144
+COPY (
+    SELECT i AS game,
+           CASE WHEN i < 2048 THEN '-0.0'::REAL
+                WHEN i < 4096 THEN '0.0'::REAL
+                WHEN i % 2 = 0 THEN -25::REAL
+                ELSE 25::REAL END AS mmr
+    FROM range(6144) AS ranked(i)
+) TO '${__TEST_DIR__}/chinchopa.parquet'
+(FORMAT PARQUET, ROW_GROUP_SIZE 2048, WRITE_BLOOM_FILTER TRUE, DICTIONARY_SIZE_LIMIT 1000);
+
+query
+SELECT row_group_id, bloom_filter_excludes
+FROM parquet_bloom_probe('${__TEST_DIR__}/chinchopa.parquet', 'mmr', '0.0'::REAL)
+ORDER BY row_group_id;
+----
+row_group_id	bloom_filter_excludes
+0	f
+1	f
+2	t
+
+query
+SELECT min(game) AS first_game, max(game) AS last_game, count(*) AS hardstuck
+FROM read_parquet('${__TEST_DIR__}/chinchopa.parquet')
+WHERE mmr IS NOT DISTINCT FROM '-0.0'::REAL;
+----
+first_game	last_game	hardstuck
+0	4095	4096

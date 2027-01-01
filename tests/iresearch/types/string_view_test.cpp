@@ -22,7 +22,7 @@
 #include <string_view>
 
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/string/char_traits_u8.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -32,7 +32,6 @@
 namespace {
 
 using duckdb::CharTraitsU8;
-using duckdb::ObjectSizeException;
 using duckdb::string_t;
 using duckdb::StringVector;
 
@@ -93,11 +92,12 @@ TEST(StringViewTest, RejectsOversizedStringsBeforeNarrowingTheLength) {
   const std::string_view oversized{data, kSize};
   duckdb::Vector vector{duckdb::LogicalType::VARCHAR};
   EXPECT_THROW(StringVector::AddString(vector, data, kSize),
-               ObjectSizeException);
+               irs::ProgramLimitExceeded);
   EXPECT_THROW(StringVector::AddStringOrBlob(vector, data, kSize),
-               ObjectSizeException);
-  EXPECT_THROW(StringVector::AddString(vector, oversized), ObjectSizeException);
-  EXPECT_THROW(string_t::Safe(oversized), ObjectSizeException);
+               irs::ProgramLimitExceeded);
+  EXPECT_THROW(StringVector::AddString(vector, oversized),
+               irs::ProgramLimitExceeded);
+  EXPECT_THROW(string_t::Safe(oversized), irs::ProgramLimitExceeded);
   EXPECT_EQ(StringVector::AddString(vector, data, 1).GetString(), "x");
   EXPECT_EQ(string_t::Safe({data, 1}).GetString(), "x");
 }

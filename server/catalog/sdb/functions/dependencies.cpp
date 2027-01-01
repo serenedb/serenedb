@@ -39,6 +39,7 @@
 #include "server/catalog/system/lookup.hpp"
 #include "server/catalog/system/oids.hpp"
 #include "server/catalog/system/scan_function.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/session/connection_context.hpp"
 
@@ -188,11 +189,7 @@ class Dependencies final {
     return nullptr;
   }
 
-  double Progress() const {
-    return _places.empty() ? 100.0
-                           : 100.0 * static_cast<double>(_next) /
-                               static_cast<double>(_places.size());
-  }
+  double Progress() const { return duckdb::Percent(_next, _places.size()); }
 
  private:
   static constexpr duckdb::idx_t kDependentAt = 0;

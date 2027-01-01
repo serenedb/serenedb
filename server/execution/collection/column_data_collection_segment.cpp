@@ -15,6 +15,8 @@
 
 #include <algorithm>
 
+#include "iresearch/utils/containers/indexes.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -28,10 +30,7 @@ ColumnDataCollectionSegment::ColumnDataCollectionSegment(
   std::shared_ptr<ColumnDataAllocator> allocator_p,
   std::vector<LogicalType> types_p)
   : allocator(std::move(allocator_p)),
-    total_allocated(0),
-    last_chunk_total_allocated(0),
     types(std::move(types_p)),
-    count(0),
     heap(std::make_shared<StringHeap>(allocator->GetAllocator())) {}
 
 void ColumnDataCollectionSegment::Reset() {
@@ -42,15 +41,6 @@ void ColumnDataCollectionSegment::Reset() {
   vector_data.clear();
   child_indices.clear();
   heap->GetAllocator().Reset();
-}
-
-idx_t ColumnDataCollectionSegment::GetDataSize(idx_t type_size) {
-  return AlignValue(type_size * STANDARD_VECTOR_SIZE);
-}
-
-validity_t* ColumnDataCollectionSegment::GetValidityPointerForWriting(
-  data_ptr_t base_ptr, idx_t type_size) {
-  return reinterpret_cast<validity_t*>(base_ptr + GetDataSize(type_size));
 }
 
 validity_t* ColumnDataCollectionSegment::GetValidityPointer(data_ptr_t base_ptr,
@@ -177,8 +167,8 @@ void ColumnDataCollectionSegment::AllocateNewChunk(
   ChunkMetaData meta_data;
   meta_data.count = 0;
   meta_data.vector_data.reserve(types.size());
-  for (idx_t i = 0; i < types.size(); i++) {
-    auto vector_idx = AllocateVector(types[i], meta_data, &chunk_state);
+  for (const auto& type : types) {
+    auto vector_idx = AllocateVector(type, meta_data, &chunk_state);
     meta_data.vector_data.push_back(vector_idx);
   }
   chunk_data.push_back(std::move(meta_data));
@@ -240,8 +230,7 @@ void ColumnDataCollectionSegment::InitializeChunkState(
   for (const auto column : column_ids) {
     CollectBlocks(types[column], chunk.vector_data[column], needed);
   }
-  absl::c_sort(needed);
-  needed.erase(std::ranges::unique(needed).begin(), needed.end());
+  irs::containers::SortUnique(needed);
   allocator->InitializeChunkState(state, needed);
 }
 
@@ -361,9 +350,8 @@ idx_t ColumnDataCollectionSegment::ReadVector(ChunkManagementState& state,
     ListVector::SetListSize(result, child_count);
   } else if (internal_type == PhysicalType::ARRAY) {
     auto& child_vector = ArrayVector::GetChildMutable(result);
-    auto child_count =
+    [[maybe_unused]] auto child_count =
       ReadVector(state, GetChildIndex(vdata.child_index), child_vector);
-    (void)child_count;
   } else if (internal_type == PhysicalType::STRUCT) {
     auto& child_vectors = StructVector::GetEntries(result);
     for (idx_t child_idx = 0; child_idx < child_vectors.size(); child_idx++) {
@@ -371,8 +359,9 @@ idx_t ColumnDataCollectionSegment::ReadVector(ChunkManagementState& state,
         ReadVector(state, GetChildIndex(vdata.child_index, child_idx),
                    child_vectors[child_idx]);
       if (child_count != vcount) {
-        throw InternalException(
-          "Column Data Collection: mismatch in struct child sizes");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Column Data Collection: mismatch in struct child sizes"));
       }
     }
   } else if (internal_type == PhysicalType::VARCHAR) {
@@ -418,10 +407,6 @@ void ColumnDataCollectionSegment::ReadChunk(
   chunk.SetChildCardinality(chunk_meta.count);
 }
 
-idx_t ColumnDataCollectionSegment::ChunkCount() const {
-  return chunk_data.size();
-}
-
 idx_t ColumnDataCollectionSegment::SizeInBytes() const {
   D_ASSERT(!allocator->IsShared());
   return allocator->SizeInBytes() + heap->SizeInBytes();
@@ -444,11 +429,7 @@ idx_t ColumnDataCollectionSegment::GetChunkAllocationSize(
 
 void ColumnDataCollectionSegment::FetchChunk(idx_t chunk_idx,
                                              DataChunk& result) {
-  std::vector<column_t> column_ids;
-  column_ids.reserve(types.size());
-  for (idx_t i = 0; i < types.size(); i++) {
-    column_ids.push_back(i);
-  }
+  auto column_ids = irs::Indexes<column_t>(types.size());
   FetchChunk(chunk_idx, result, column_ids);
 }
 
@@ -461,11 +442,11 @@ void ColumnDataCollectionSegment::FetchChunk(
 }
 
 void ColumnDataCollectionSegment::Verify() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   idx_t total_count = 0;
-  for (idx_t i = 0; i < chunk_data.size(); i++) {
-    total_count += chunk_data[i].count;
+  for (const auto& chunk : chunk_data) {
+    total_count += chunk.count;
   }
   D_ASSERT(total_count == this->count);
 #endif

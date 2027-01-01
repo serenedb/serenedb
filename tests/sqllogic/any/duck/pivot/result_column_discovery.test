@@ -1,0 +1,22 @@
+statement ok
+CREATE TABLE sales(city VARCHAR, yr INTEGER, amount INTEGER);
+
+statement ok
+INSERT INTO sales VALUES ('ams', 2023, 10), ('ams', 2024, 20), ('rtm', 2023, 30), ('rtm', 2024, 40);
+
+query
+PIVOT sales ON yr USING sum(amount) ORDER BY city;
+----
+city	2023	2024
+ams	10	20
+rtm	30	40
+
+statement ok
+INSERT INTO sales VALUES ('ams', 2024, 5), ('rtm', 2025, 50);
+
+query
+PIVOT sales ON yr USING sum(amount) ORDER BY city;
+----
+city	2023	2024	2025
+ams	10	25	NULL
+rtm	30	40	50

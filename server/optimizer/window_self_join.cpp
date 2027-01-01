@@ -16,6 +16,8 @@
 
 #include <utility>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/function/aggregate_state.hpp"
@@ -61,19 +63,9 @@ static bool IsOrderableDistinctAggregate(const BoundWindowExpression& w_expr) {
     return true;
   }
 
-  const auto& arguments = w_expr.GetChildren();
-  std::vector<std::reference_wrapper<Expression>> arg_refs;
-  arg_refs.reserve(arguments.size());
-  for (auto& arg : arguments) {
-    arg_refs.emplace_back(*arg);
-  }
-  const auto in_arguments = [&](const BoundOrderByNode& order) {
-    return BaseSelectBinder::IsFunctionallyDependent(order.expression,
-                                                     arg_refs);
-  };
-  return absl::c_all_of(w_expr.ArgOrders(), in_arguments) &&
+  return w_expr.ArgumentsDecide(w_expr.ArgOrders()) &&
          (FrameOrderIsRedundant(w_expr) ||
-          absl::c_all_of(w_expr.OrderBy(), in_arguments));
+          w_expr.ArgumentsDecide(w_expr.OrderBy()));
 }
 
 static std::unique_ptr<Expression> TranslateAggregate(
@@ -125,9 +117,6 @@ static std::unique_ptr<Expression> TranslateAggregate(
   }
   return std::move(result);
 }
-
-WindowSelfJoinOptimizer::WindowSelfJoinOptimizer(Optimizer& optimizer)
-  : optimizer(optimizer) {}
 
 std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::Optimize(
   std::unique_ptr<LogicalOperator> op) {
@@ -260,7 +249,8 @@ std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(
   agg_op->ResolveOperatorTypes();
 
   if (agg_op->types.size() <= agg_op->groups.size()) {
-    throw InternalException("LogicalAggregate types size mismatch");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("LogicalAggregate types size mismatch"));
   }
 
   // Inner Join on the partition keys, or cross join against the aggregate
@@ -274,9 +264,9 @@ std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(
       auto right_expr = std::make_unique<BoundColumnRefExpression>(
         partitions[i]->GetReturnType(),
         ColumnBinding(group_index, ProjectionIndex(i)));
-      cjoin->conditions.push_back(
-        JoinCondition(std::move(left_expr), std::move(right_expr),
-                      ExpressionType::COMPARE_NOT_DISTINCT_FROM));
+      cjoin->conditions.emplace_back(std::move(left_expr),
+                                     std::move(right_expr),
+                                     ExpressionType::COMPARE_NOT_DISTINCT_FROM);
     }
     replacer.VisitOperatorBindings(*cjoin);
     result = std::move(cjoin);

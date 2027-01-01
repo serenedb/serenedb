@@ -57,7 +57,7 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -819,7 +819,7 @@ class SortTest : public ::testing::Test {
     duckdb::OperatorSinkInput input{*sink, *local, interrupt};
     sort->Sink(execution, *known.chunks[0], input);
     EXPECT_THROW(sort->Sink(execution, *table.chunks[0], input),
-                 duckdb::InvalidInputException);
+                 irs::DataCorrupted);
   }
 
   duckdb::Connection _connection;
@@ -1146,14 +1146,14 @@ TEST_F(SortTest, ADamagedTemporaryFileIsNotRead) {
   auto longer = range;
   ++longer.size;
   EXPECT_THROW(file->Read(context, longer, read.data(), compressed),
-               duckdb::IOException);
+               irs::DataCorrupted);
   {
     std::fstream damaged{path, std::ios::in | std::ios::out | std::ios::binary};
     damaged.seekp(static_cast<std::streamoff>(range.offset));
     damaged << std::string(range.stored_size, 'x');
   }
   EXPECT_THROW(file->Read(context, range, read.data(), compressed),
-               duckdb::IOException);
+               irs::DataCorrupted);
 }
 
 TEST(TemporaryCompressionTest, PagesOfEveryCodecAreReadBack) {
@@ -2476,7 +2476,7 @@ TEST_F(SortTest, EveryBatchOfTheSinkIsWhole) {
       _connection.context->config.verify_parallelism = small_parts;
       CheckBatches(*table, 7000);
       CheckBatches(*table, 100000);
-      CheckBatches(*table, DEFAULT_ROW_GROUP_SIZE);
+      CheckBatches(*table, duckdb::DEFAULT_ROW_GROUP_SIZE);
     }
   }
 }
@@ -2665,7 +2665,7 @@ TEST_F(SortTest, ATopHoldsAboutTwiceItsLimit) {
 }
 
 TEST_F(SortTest, OneThreadReadsTheRowsThatStayInOrder) {
-  constexpr duckdb::idx_t kGroup = DEFAULT_ROW_GROUP_SIZE;
+  constexpr duckdb::idx_t kGroup = duckdb::DEFAULT_ROW_GROUP_SIZE;
   const auto table = RepeatingTable(4 * kGroup, 1000);
   const auto small = RepeatingTable(kGroup, 1000);
   const std::vector<Order> orders{

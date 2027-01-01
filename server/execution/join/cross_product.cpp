@@ -23,9 +23,11 @@ PhysicalCrossProduct::PhysicalCrossProduct(PhysicalPlan& physical_plan,
                                            std::vector<LogicalType> types,
                                            PhysicalOperator& left,
                                            PhysicalOperator& right,
+                                           OrderPreservationType order,
                                            idx_t estimated_cardinality)
   : CachingPhysicalOperator(physical_plan, PhysicalOperatorType::CROSS_PRODUCT,
-                            std::move(types), estimated_cardinality) {
+                            std::move(types), estimated_cardinality),
+    order(order) {
   children.push_back(left);
   children.push_back(right);
 }
@@ -215,11 +217,6 @@ OperatorResultType PhysicalCrossProduct::ExecuteInternal(
 void PhysicalCrossProduct::BuildPipelines(Pipeline& current,
                                           MetaPipeline& meta_pipeline) {
   PhysicalJoin::BuildJoinPipelines(current, meta_pipeline, *this);
-}
-
-std::vector<std::reference_wrapper<const PhysicalOperator>>
-PhysicalCrossProduct::GetSources() const {
-  return children[0].get().GetSources();
 }
 
 }  // namespace duckdb

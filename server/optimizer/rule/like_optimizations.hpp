@@ -33,13 +33,6 @@ class LikeOptimizationRule final : public Rule {
                                     bool& changes_made,
                                     bool is_root) const final;
 
-  static std::unique_ptr<Expression> ApplyRule(ClientContext& context,
-                                               BoundFunctionExpression& expr,
-                                               const Identifier& function_name,
-                                               std::string pattern,
-                                               bool is_not_like,
-                                               PatternMatchType match_type);
-
  private:
   static constexpr std::string_view kFunctions[] = {"!~~", "~~",  "!~~~",
                                                     "~~~", "~~*", "!~~*"};

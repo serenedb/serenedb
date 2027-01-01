@@ -48,6 +48,7 @@ MergeInfo DescribeMerge(uint64_t merge_id, uint64_t store, MergeOrigin origin,
     .origin = origin,
     .started = Now(),
   };
+  const bool keeps_deleted = origin == MergeOrigin::Pieces;
   info.inputs.reserve(inputs.size());
   for (const auto& input : inputs) {
     const uint64_t bytes = input.Base().Bytes();
@@ -56,8 +57,9 @@ MergeInfo DescribeMerge(uint64_t merge_id, uint64_t store, MergeOrigin origin,
     info.input_live_docs += input.LiveDocs();
     info.input_bytes += bytes;
     SDB_ASSERT(input.Docs() != 0);
-    info.estimated_bytes += static_cast<uint64_t>(
-      static_cast<double>(bytes) * input.LiveDocs() / input.Docs());
+    const auto kept = keeps_deleted ? input.Docs() : input.LiveDocs();
+    info.estimated_bytes +=
+      static_cast<uint64_t>(static_cast<double>(bytes) * kept / input.Docs());
   }
   return info;
 }

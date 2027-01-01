@@ -24,12 +24,12 @@
 #include <utility>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "server/catalog/transaction.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/operator/prepare.hpp"
 #include "server/planner/planner.hpp"
 #include "server/planner/routine.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/planned_ahead.hpp"
 #include "server/session/prepared_statement_data.hpp"
 
 namespace duckdb {
@@ -46,19 +46,13 @@ BoundStatement Binder::Bind(PrepareStatement& statement) {
   Planner planner{context};
   planner.parameter_type_hints = std::move(statement.parameter_type_hints);
   statement.statement->query = statement.query;
+  if (const auto ahead = sdb::ConnectionContext::Get(context).TakePlannedAhead(
+        statement.query)) {
+    planner.binder->TakeReads(*ahead->binder, std::move(ahead->plan));
+  }
   auto prepared =
     planner.PrepareSQLStatement(std::move(statement.statement), true);
-  TakeTables(*planner.binder);
-  if (planner.properties.always_require_rebind) {
-    planner.plan.reset();
-  }
-  if (auto reads = planner.binder->TakeReads()) {
-    const auto& transaction =
-      sdb::ConnectionContext::Get(context).Transaction();
-    reads->transaction = transaction.Id();
-    reads->statement = transaction.Statements();
-    prepared->reads = std::move(reads);
-  }
+  TakeOver(*planner.binder);
 
   auto& properties = GetStatementProperties();
   properties.result_eagerness = ResultEagerness::FORCED;

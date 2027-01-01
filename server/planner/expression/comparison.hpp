@@ -21,9 +21,14 @@ struct BoundComparisonExpression {
   static bool IsComparison(ExpressionType type);
   static bool IsComparison(const Expression& expr);
 
-  static const Expression& Left(const BoundFunctionExpression& comparison_expr);
+  static const Expression& Left(
+    const BoundFunctionExpression& comparison_expr) {
+    return *comparison_expr.GetChildren()[0];
+  }
   static const Expression& Right(
-    const BoundFunctionExpression& comparison_expr);
+    const BoundFunctionExpression& comparison_expr) {
+    return *comparison_expr.GetChildren()[1];
+  }
 
   struct Sides {
     const Expression& left;
@@ -32,11 +37,17 @@ struct BoundComparisonExpression {
   };
   static Sides ConstantOnTheRight(
     const BoundFunctionExpression& comparison_expr);
+  static Sides ConstantOnTheRight(const Expression& left,
+                                  const Expression& right, ExpressionType type);
 
   static std::unique_ptr<Expression>& LeftMutable(
-    BoundFunctionExpression& between_expr);
+    BoundFunctionExpression& comparison_expr) {
+    return comparison_expr.GetChildrenMutable()[0];
+  }
   static std::unique_ptr<Expression>& RightMutable(
-    BoundFunctionExpression& between_expr);
+    BoundFunctionExpression& comparison_expr) {
+    return comparison_expr.GetChildrenMutable()[1];
+  }
   static std::unique_ptr<Expression> Create(ExpressionType type,
                                             std::unique_ptr<Expression> left,
                                             std::unique_ptr<Expression> right);

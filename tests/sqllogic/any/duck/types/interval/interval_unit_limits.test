@@ -1,0 +1,75 @@
+query
+SELECT sign, year(to_millennia(sign * 178956)) AS millennia,
+       year(to_centuries(sign * 1789569)) AS centuries,
+       year(to_decades(sign * 17895697)) AS decades,
+       year(to_quarters(sign * 715827882)) AS quarters,
+       epoch_us(to_minutes(sign * 153722867280)) AS minute_micros
+FROM (VALUES (-1), (0), (1), (NULL)) AS t(sign) ORDER BY sign NULLS LAST;
+----
+sign	millennia	centuries	decades	quarters	minute_micros
+-1	-178956000	-178956900	-178956970	-178956970	-9223372036800000000
+0	0	0	0	0	0
+1	178956000	178956900	178956970	178956970	9223372036800000000
+NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT epoch_ns(to_microseconds(9223372036854775)) AS nanos,
+       epoch_ms(to_days(2147483647)) AS millis;
+----
+nanos	millis
+9223372036854775000	185542587100800000
+
+
+statement error
+SELECT to_millennia(178957);
+----
+<REGEX>:^(db error: ERROR|Out of Range Error): Interval value 178957 millennia out of range\n$
+
+
+statement error
+SELECT to_centuries(-1789570);
+----
+<REGEX>:^(db error: ERROR|Out of Range Error): Interval value -1789570 centuries out of range\n$
+
+
+statement error
+SELECT to_decades(17895698);
+----
+<REGEX>:^(db error: ERROR|Out of Range Error): Interval value 17895698 decades out of range\n$
+
+
+statement error
+SELECT to_quarters(-715827883);
+----
+<REGEX>:^(db error: ERROR|Out of Range Error): Interval value -715827883 quarters out of range\n$
+
+
+statement error
+SELECT to_minutes(153722867281);
+----
+<REGEX>:^(db error: ERROR|Out of Range Error): Interval value 153722867281 minutes out of range\n$
+
+
+statement error
+SELECT epoch_us(to_months(4000000));
+----
+<REGEX>:^(db error: ERROR|Conversion Error): Could not convert Month to Microseconds\n$
+
+
+statement error
+SELECT epoch_us(to_microseconds(9223372036854775807) + INTERVAL '1 month');
+----
+<REGEX>:^(db error: ERROR|Conversion Error): Could not convert Interval to Microseconds\n$
+
+
+statement error
+SELECT epoch_us(to_microseconds(9223372036854775807) + INTERVAL '1 day');
+----
+<REGEX>:^(db error: ERROR|Conversion Error): Could not convert Interval to Microseconds\n$
+
+
+statement error
+SELECT epoch_ns(to_years(300));
+----
+<REGEX>:^(db error: ERROR|Conversion Error): Could not convert Interval to Nanoseconds\n$

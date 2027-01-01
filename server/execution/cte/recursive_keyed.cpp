@@ -12,11 +12,15 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <array>
 #include <span>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_heap.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/buffer.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -305,30 +309,10 @@ void RecursiveCTEFinalizedValues::ScatterColumns(
       }
       continue;
     }
-    switch (slot_width) {
-      case 1:
-        ScatterFixedSlots<1>(address_data, sel, count, source_format,
-                             region_offset, slot_offset, validity_index);
-        break;
-      case 2:
-        ScatterFixedSlots<2>(address_data, sel, count, source_format,
-                             region_offset, slot_offset, validity_index);
-        break;
-      case 4:
-        ScatterFixedSlots<4>(address_data, sel, count, source_format,
-                             region_offset, slot_offset, validity_index);
-        break;
-      case 8:
-        ScatterFixedSlots<8>(address_data, sel, count, source_format,
-                             region_offset, slot_offset, validity_index);
-        break;
-      case 16:
-        ScatterFixedSlots<16>(address_data, sel, count, source_format,
-                              region_offset, slot_offset, validity_index);
-        break;
-      default:
-        throw InternalException("Unsupported finalized value slot width");
-    }
+    irs::Resolve<ValueSizeAxis>(slot_width, [&]<idx_t WIDTH> IRS_FORCE_INLINE {
+      ScatterFixedSlots<WIDTH>(address_data, sel, count, source_format,
+                               region_offset, slot_offset, validity_index);
+    });
   }
 }
 
@@ -377,31 +361,9 @@ static void ProjectStateSlots(const data_ptr_t* address_data,
   }
 }
 
-template<idx_t WIDTH>
-static void ProjectStateSlotsWidth(const data_ptr_t* address_data,
-                                   const SelectionVector& sel, idx_t count,
-                                   data_ptr_t target_data,
-                                   ValidityMask& target_validity,
-                                   idx_t state_offset,
-                                   const AggregateStateValueRead& read) {
-  switch (read.flag_count) {
-    case 0:
-      ProjectStateSlots<WIDTH, 0>(address_data, sel, count, target_data,
-                                  target_validity, state_offset, read);
-      break;
-    case 1:
-      ProjectStateSlots<WIDTH, 1>(address_data, sel, count, target_data,
-                                  target_validity, state_offset, read);
-      break;
-    case 2:
-      ProjectStateSlots<WIDTH, 2>(address_data, sel, count, target_data,
-                                  target_validity, state_offset, read);
-      break;
-    default:
-      throw InternalException(
-        "Unsupported flag count of a projected state value");
-  }
-}
+using FlagCountAxis = irs::ArrayAxis<std::array<idx_t, 3>{0, 1, 2}>;
+static_assert(FlagCountAxis::kKeys.back() ==
+              AggregateStateValueRead::MAX_FLAGS);
 
 void RecursiveCTEFinalizedValues::GatherColumn(const Vector& addresses,
                                                const SelectionVector& sel,
@@ -417,30 +379,14 @@ void RecursiveCTEFinalizedValues::GatherColumn(const Vector& addresses,
   if (projections[agg_idx].IsValid()) {
     const auto state_offset = state_offsets[agg_idx];
     auto& projection = projections[agg_idx];
-    switch (slot_width) {
-      case 1:
-        ProjectStateSlotsWidth<1>(address_data, sel, count, target_data,
-                                  target_validity, state_offset, projection);
-        break;
-      case 2:
-        ProjectStateSlotsWidth<2>(address_data, sel, count, target_data,
-                                  target_validity, state_offset, projection);
-        break;
-      case 4:
-        ProjectStateSlotsWidth<4>(address_data, sel, count, target_data,
-                                  target_validity, state_offset, projection);
-        break;
-      case 8:
-        ProjectStateSlotsWidth<8>(address_data, sel, count, target_data,
-                                  target_validity, state_offset, projection);
-        break;
-      case 16:
-        ProjectStateSlotsWidth<16>(address_data, sel, count, target_data,
-                                   target_validity, state_offset, projection);
-        break;
-      default:
-        throw InternalException("Unsupported projected value width");
-    }
+    irs::Resolve<ValueSizeAxis>(slot_width, [&]<idx_t WIDTH> IRS_FORCE_INLINE {
+      irs::Resolve<FlagCountAxis>(
+        projection.flag_count, [&]<idx_t FLAG_COUNT> IRS_FORCE_INLINE {
+          ProjectStateSlots<WIDTH, FLAG_COUNT>(address_data, sel, count,
+                                               target_data, target_validity,
+                                               state_offset, projection);
+        });
+    });
     FlatVector::SetSize(target, count);
     return;
   }
@@ -467,35 +413,11 @@ void RecursiveCTEFinalizedValues::GatherColumn(const Vector& addresses,
     }
     return;
   }
-  switch (slot_width) {
-    case 1:
-      GatherFixedSlots<1>(address_data, sel, count, target_data,
-                          target_validity, region_offset, slot_offset,
-                          validity_index);
-      break;
-    case 2:
-      GatherFixedSlots<2>(address_data, sel, count, target_data,
-                          target_validity, region_offset, slot_offset,
-                          validity_index);
-      break;
-    case 4:
-      GatherFixedSlots<4>(address_data, sel, count, target_data,
-                          target_validity, region_offset, slot_offset,
-                          validity_index);
-      break;
-    case 8:
-      GatherFixedSlots<8>(address_data, sel, count, target_data,
-                          target_validity, region_offset, slot_offset,
-                          validity_index);
-      break;
-    case 16:
-      GatherFixedSlots<16>(address_data, sel, count, target_data,
-                           target_validity, region_offset, slot_offset,
-                           validity_index);
-      break;
-    default:
-      throw InternalException("Unsupported finalized value slot width");
-  }
+  irs::Resolve<ValueSizeAxis>(slot_width, [&]<idx_t WIDTH> IRS_FORCE_INLINE {
+    GatherFixedSlots<WIDTH>(address_data, sel, count, target_data,
+                            target_validity, region_offset, slot_offset,
+                            validity_index);
+  });
   FlatVector::SetSize(target, count);
 }
 
@@ -625,11 +547,11 @@ RecursiveCTEKeyedState::RecursiveCTEKeyedState(ClientContext& context,
     new_groups(STANDARD_VECTOR_SIZE),
     intermediate_table(context, op.internal_types),
     preaggregation_hashes(LogicalType::HASH, nullptr, 0) {
-  for (idx_t i = 0; i < op.payload_aggregates.size(); i++) {
-    D_ASSERT(op.payload_aggregates[i]->GetExpressionClass() ==
+  for (const auto& payload_aggregate : op.payload_aggregates) {
+    D_ASSERT(payload_aggregate->GetExpressionClass() ==
              ExpressionClass::BOUND_AGGREGATE);
     auto& bound_aggr_expr =
-      downCast<BoundAggregateExpression>(*op.payload_aggregates[i]);
+      downCast<BoundAggregateExpression>(*payload_aggregate);
     payload_aggregate_objects.emplace_back(bound_aggr_expr);
   }
 
@@ -688,42 +610,24 @@ const RecursiveCTEPartialKeyIndex& RecursiveCTEKeyedState::GetPartialKeyIndex(
       return *index;
     }
   }
-  throw InternalException("USING KEY partial-key index is missing");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("USING KEY partial-key index is missing"));
 }
 
 void RecursiveCTEKeyedState::AppendOutput(DataChunk& chunk) {
-  const auto collect_metrics = metrics.Enabled();
-  const auto before_lock = collect_metrics ? TimePoint::Tick() : TimePoint();
-  absl::MutexLock guard(intermediate_table_lock);
-  const auto after_lock = collect_metrics ? TimePoint::Tick() : TimePoint();
   // USING KEY collects updates without mutating the hash state read by
   // recurring.T in this iteration.
-  intermediate_table.Append(intermediate_append_state, chunk);
-  if (collect_metrics) {
-    const auto after_work = TimePoint::Tick();
-    RecordSinkMetrics(
-      NumericCast<idx_t>(TimePoint::ElapsedNanos(before_lock, after_lock)),
-      NumericCast<idx_t>(TimePoint::ElapsedNanos(after_lock, after_work)),
-      chunk.size());
-  }
+  UpdateOutput(chunk.size(), [&] {
+    intermediate_table.Append(intermediate_append_state, chunk);
+  });
 }
 
 void RecursiveCTEKeyedState::CombineOutput(ColumnDataCollection& output) {
-  const auto collect_metrics = metrics.Enabled();
-  const auto before_lock = collect_metrics ? TimePoint::Tick() : TimePoint();
-  absl::MutexLock guard(intermediate_table_lock);
-  const auto after_lock = collect_metrics ? TimePoint::Tick() : TimePoint();
-  const auto row_count = output.Count();
-  intermediate_table.Combine(output);
-  // Keyed workers can resume shared appends after publishing local output.
-  InitializeIntermediateAppend();
-  if (collect_metrics) {
-    const auto after_work = TimePoint::Tick();
-    RecordSinkMetrics(
-      NumericCast<idx_t>(TimePoint::ElapsedNanos(before_lock, after_lock)),
-      NumericCast<idx_t>(TimePoint::ElapsedNanos(after_lock, after_work)),
-      row_count);
-  }
+  UpdateOutput(output.Count(), [&] {
+    intermediate_table.Combine(output);
+    // Keyed workers can resume shared appends after publishing local output.
+    InitializeIntermediateAppend();
+  });
 }
 
 void RecursiveCTEKeyedState::RegisterLocalPreaggregation(
@@ -806,8 +710,9 @@ void RecursiveCTEKeyedState::FinalizeAggregateRows(
   }
 }
 
-void RecursiveCTEKeyedState::InitializeIntermediateAppend() {
-  intermediate_table.InitializeAppend(intermediate_append_state);
+static idx_t DistinctUpperBound(const HyperLogLog& cardinality) {
+  return LossyNumericCast<idx_t>((1 + HyperLogLog::GetErrorRate()) *
+                                 static_cast<double>(cardinality.Count()));
 }
 
 enum class RecursiveCTELocalPreaggregationDecision : uint8_t {
@@ -846,10 +751,7 @@ class RecursiveCTELocalPreaggregationState {
       keys.Hash(hashes);
       cardinality.Update(hashes);
     }
-    const auto distinct_upper_bound =
-      LossyNumericCast<idx_t>((1 + HyperLogLog::GetErrorRate()) *
-                              static_cast<double>(cardinality.Count()));
-    if (distinct_upper_bound < sampled_candidate_count / 4) {
+    if (DistinctUpperBound(cardinality) < sampled_candidate_count / 4) {
       return RecursiveCTELocalPreaggregationDecision::PREAGGREGATE;
     }
     // Keep sampling across vector boundaries, but bound the extra hashing for
@@ -955,11 +857,9 @@ class RecursiveCTEKeyedLocalState : public LocalSinkState {
       using_key_preaggregation =
         std::make_unique<RecursiveCTELocalPreaggregationState>(context, op);
     }
-    const auto classification_start = TimePoint::Tick();
+    Stopwatch watch(true);
     const auto decision = using_key_preaggregation->Classify(*output);
-    const auto classification_end = TimePoint::Tick();
-    using_key_classification_work_ns += NumericCast<idx_t>(
-      TimePoint::ElapsedNanos(classification_start, classification_end));
+    using_key_classification_work_ns += watch.Lap();
     buffer_using_key_output =
       decision == RecursiveCTELocalPreaggregationDecision::PREAGGREGATE;
     direct_using_key_output =
@@ -980,11 +880,9 @@ class RecursiveCTEKeyedLocalState : public LocalSinkState {
     idx_t& preaggregation_work_ns) {
     D_ASSERT(output && !op.UnionAll());
     D_ASSERT(buffer_using_key_output && using_key_preaggregation);
-    const auto preaggregation_start = TimePoint::Tick();
+    Stopwatch watch(true);
     auto result = using_key_preaggregation->Preaggregate(*output);
-    const auto preaggregation_end = TimePoint::Tick();
-    preaggregation_work_ns = NumericCast<idx_t>(
-      TimePoint::ElapsedNanos(preaggregation_start, preaggregation_end));
+    preaggregation_work_ns = watch.Lap();
     return result;
   }
 
@@ -1015,413 +913,265 @@ bool RecursiveCTEKeyedState::ShouldPreaggregateUsingKeyUpdates(
   idx_t candidate_count) {
   D_ASSERT(op.keyed.can_preaggregate &&
            candidate_count >= STANDARD_VECTOR_SIZE);
-  if (op.working_table->Count() >= candidate_count) {
-    return false;
-  }
+  Stopwatch watch(metrics.Enabled());
+  bool result = op.working_table->Count() < candidate_count;
   HyperLogLog key_cardinality;
   const auto group_limit = candidate_count / 4;
   ColumnDataScanState sample_scan_state;
   intermediate_table.InitializeScan(sample_scan_state);
-  while (intermediate_table.Scan(sample_scan_state, update_rows)) {
+  while (result && intermediate_table.Scan(sample_scan_state, update_rows)) {
     extractor.ExtractKeys(update_rows, distinct_rows);
     distinct_rows.Hash(preaggregation_hashes);
     key_cardinality.Update(preaggregation_hashes);
-    const auto distinct_upper_bound =
-      LossyNumericCast<idx_t>((1 + HyperLogLog::GetErrorRate()) *
-                              static_cast<double>(key_cardinality.Count()));
-    if (distinct_upper_bound >= group_limit) {
-      return false;
+    if (DistinctUpperBound(key_cardinality) >= group_limit) {
+      result = false;
+      break;
     }
+  }
+  if (metrics.Enabled()) {
+    GetEpochMetrics().RecordKeyPreaggregationClassification(watch.Lap());
   }
   // A second keyed hash table only pays off when the estimated fan-in is
   // substantial.
-  return true;
+  return result;
 }
 
-template<bool COLLECT_METRICS>
-void RecursiveCTEKeyedState::CommitUsingKeyUpdatesInternal() {
-  if (!local_preaggregates.empty()) {
-    D_ASSERT(!op.UnionAll() && local_preaggregate_candidate_count > 0);
-    const auto combine_start =
-      COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-    auto epoch_ht = std::move(local_preaggregates[0]);
-    for (idx_t local_idx = 1; local_idx < local_preaggregates.size();
-         local_idx++) {
-      epoch_ht->Combine(*local_preaggregates[local_idx]);
-    }
-    local_preaggregates.clear();
-    auto preaggregated_candidate_count = local_preaggregate_candidate_count;
-    local_preaggregate_candidate_count = 0;
-    if constexpr (COLLECT_METRICS) {
-      const auto combine_end = TimePoint::Tick();
-      GetEpochMetrics().RecordKeyPreaggregationCombine(NumericCast<idx_t>(
-        TimePoint::ElapsedNanos(combine_start, combine_end)));
-    }
-
-    const auto raw_candidate_count = intermediate_table.Count();
-    if constexpr (COLLECT_METRICS) {
-      GetEpochMetrics().RecordLocalKeyPreaggregationResidual(
-        raw_candidate_count);
-    }
-    bool preaggregate_raw_candidates = false;
-    if (raw_candidate_count >= STANDARD_VECTOR_SIZE) {
-      const auto classification_start =
-        COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-      preaggregate_raw_candidates =
-        ShouldPreaggregateUsingKeyUpdates(raw_candidate_count);
-      if constexpr (COLLECT_METRICS) {
-        const auto classification_end = TimePoint::Tick();
-        GetEpochMetrics().RecordKeyPreaggregationClassification(
-          NumericCast<idx_t>(
-            TimePoint::ElapsedNanos(classification_start, classification_end)));
-      }
-    }
-    if (preaggregate_raw_candidates) {
-      auto raw_ht = CreateUsingKeyHashTable();
-      const auto preaggregation_work_ns =
-        PreaggregateUsingKeyUpdates<COLLECT_METRICS>(*raw_ht);
-      if constexpr (COLLECT_METRICS) {
-        GetEpochMetrics().RecordKeyPreaggregation(
-          raw_candidate_count, raw_ht->Count(), preaggregation_work_ns);
-      }
-      const auto raw_combine_start =
-        COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-      epoch_ht->Combine(*raw_ht);
-      if constexpr (COLLECT_METRICS) {
-        const auto raw_combine_end = TimePoint::Tick();
-        GetEpochMetrics().RecordKeyPreaggregationCombine(NumericCast<idx_t>(
-          TimePoint::ElapsedNanos(raw_combine_start, raw_combine_end)));
-      }
-      preaggregated_candidate_count += raw_candidate_count;
-      intermediate_table.ResetForReuse();
-      InitializeIntermediateAppend();
-    }
-    CommitMixedUsingKeyUpdatesInternal<COLLECT_METRICS>(
-      std::move(epoch_ht), preaggregated_candidate_count);
-    return;
-  }
-  const auto candidate_count = intermediate_table.Count();
-  bool use_preaggregation = false;
-  if (op.keyed.can_preaggregate && candidate_count >= STANDARD_VECTOR_SIZE) {
-    const auto classification_start =
-      COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-    use_preaggregation = ShouldPreaggregateUsingKeyUpdates(candidate_count);
-    if constexpr (COLLECT_METRICS) {
-      const auto classification_end = TimePoint::Tick();
-      GetEpochMetrics().RecordKeyPreaggregationClassification(
-        NumericCast<idx_t>(
-          TimePoint::ElapsedNanos(classification_start, classification_end)));
-    }
-  }
-  if (use_preaggregation) {
-    CommitPreaggregatedUsingKeyUpdatesInternal<COLLECT_METRICS>();
-    return;
-  }
-  const auto delta_candidate_count = op.UnionAll() ? idx_t(0) : candidate_count;
-  idx_t delta_work_ns = 0;
-  if (!op.UnionAll()) {
-    D_ASSERT(key_delta);
-    const auto delta_start = COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-    key_delta->Reset();
-    if constexpr (COLLECT_METRICS) {
-      const auto delta_end = TimePoint::Tick();
-      delta_work_ns +=
-        NumericCast<idx_t>(TimePoint::ElapsedNanos(delta_start, delta_end));
-    }
-  }
+template<bool COLLECT_METRICS, typename AddRows>
+void RecursiveCTEKeyedState::ForEachUpdate(AddRows&& add_rows) {
   ColumnDataScanState update_scan_state;
   intermediate_table.InitializeScan(update_scan_state);
   while (intermediate_table.Scan(update_scan_state, update_rows)) {
     if constexpr (COLLECT_METRICS) {
       metrics.RecordHashRows(update_rows.size());
     }
-    const auto hash_start = COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-    idx_t snapshot_work_ns = 0;
+    Stopwatch watch(COLLECT_METRICS);
     extractor.ExtractKeys(update_rows, distinct_rows);
     extractor.EvaluatePayload(update_rows, payload_rows);
-    if (!op.UnionAll()) {
-      const auto new_group_count = ht->AddChunk(
-        distinct_rows, payload_rows, AggregateType::NON_DISTINCT,
-        [&](const Vector& group_addresses, const SelectionVector& new_groups,
-            idx_t new_group_count) {
-          const auto delta_start =
-            COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-          SnapshotUsingKeyDelta(group_addresses, new_groups, new_group_count,
-                                update_rows.size());
-          if constexpr (COLLECT_METRICS) {
-            const auto delta_end = TimePoint::Tick();
-            snapshot_work_ns = NumericCast<idx_t>(
-              TimePoint::ElapsedNanos(delta_start, delta_end));
-            delta_work_ns += snapshot_work_ns;
-          }
-        });
-      if (key_delta->deferred_previous_rows) {
-        const auto delta_start =
-          COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-        ValidateDeferredUsingKeyCandidateReuse(update_rows);
-        if constexpr (COLLECT_METRICS) {
-          const auto delta_end = TimePoint::Tick();
-          const auto elapsed_ns =
-            NumericCast<idx_t>(TimePoint::ElapsedNanos(delta_start, delta_end));
-          snapshot_work_ns += elapsed_ns;
-          delta_work_ns += elapsed_ns;
-        }
-      }
-      if constexpr (COLLECT_METRICS) {
-        const auto hash_end = TimePoint::Tick();
-        const auto hash_work_ns =
-          NumericCast<idx_t>(TimePoint::ElapsedNanos(hash_start, hash_end));
-        D_ASSERT(snapshot_work_ns <= hash_work_ns);
-        GetEpochMetrics().RecordKeyedHashCommit(hash_work_ns -
-                                                snapshot_work_ns);
-      }
-      const auto index_start =
-        COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-      for (auto& index : partial_key_indexes) {
-        index->AddGroups(distinct_rows, new_groups, new_group_addresses,
-                         *FlatVector::IncrementalSelectionVector(),
-                         new_group_count);
-      }
-      if constexpr (COLLECT_METRICS) {
-        const auto index_end = TimePoint::Tick();
-        const auto elapsed_ns =
-          NumericCast<idx_t>(TimePoint::ElapsedNanos(index_start, index_end));
-        GetEpochMetrics().RecordPartialIndexMaintenance(elapsed_ns);
-        metrics.RecordPartialIndexBuild(NumericCast<idx_t>(elapsed_ns / 1000));
-      }
-      continue;
-    }
-    if (partial_key_indexes.empty()) {
-      ht->AddChunk(distinct_rows, payload_rows, AggregateType::NON_DISTINCT);
-      if constexpr (COLLECT_METRICS) {
-        const auto hash_end = TimePoint::Tick();
-        const auto hash_work_ns =
-          NumericCast<idx_t>(TimePoint::ElapsedNanos(hash_start, hash_end));
-        D_ASSERT(snapshot_work_ns <= hash_work_ns);
-        GetEpochMetrics().RecordKeyedHashCommit(hash_work_ns -
-                                                snapshot_work_ns);
-      }
-      continue;
-    }
-    const auto new_group_count = ht->AddChunkAndGetNewGroups(
-      distinct_rows, payload_rows, AggregateType::NON_DISTINCT,
-      new_group_addresses, new_groups);
-    if constexpr (COLLECT_METRICS) {
-      const auto hash_end = TimePoint::Tick();
-      const auto hash_work_ns =
-        NumericCast<idx_t>(TimePoint::ElapsedNanos(hash_start, hash_end));
-      D_ASSERT(snapshot_work_ns <= hash_work_ns);
-      GetEpochMetrics().RecordKeyedHashCommit(hash_work_ns - snapshot_work_ns);
-    }
-    const auto index_start = COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-    for (auto& index : partial_key_indexes) {
-      index->AddGroups(distinct_rows, new_groups, new_group_addresses,
-                       *FlatVector::IncrementalSelectionVector(),
-                       new_group_count);
-    }
-    if constexpr (COLLECT_METRICS) {
-      const auto index_end = TimePoint::Tick();
-      const auto elapsed_ns =
-        NumericCast<idx_t>(TimePoint::ElapsedNanos(index_start, index_end));
-      GetEpochMetrics().RecordPartialIndexMaintenance(elapsed_ns);
-      metrics.RecordPartialIndexBuild(
-        NumericCast<idx_t>(TimePoint::ElapsedMicros(index_start, index_end)));
-    }
-  }
-  if (!op.UnionAll()) {
-    const auto delta_start = COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-    if (op.keyed.can_reuse_new_group_candidates &&
-        key_delta->new_count == delta_candidate_count) {
-      op.working_table->Reset();
-      op.working_table->Combine(intermediate_table);
-      InitializeIntermediateAppend();
-    } else if (TryReuseChangedGroupCandidates(delta_candidate_count)) {
-      op.working_table->Reset();
-      op.working_table->Combine(intermediate_table);
-      InitializeIntermediateAppend();
-    } else {
-      op.working_table->ResetForReuse();
-      op.working_table->InitializeAppend(working_append_state);
-      FinalizeUsingKeyDelta(false, COLLECT_METRICS);
-      intermediate_table.ResetForReuse();
-      InitializeIntermediateAppend();
-    }
-    if constexpr (COLLECT_METRICS) {
-      const auto delta_end = TimePoint::Tick();
-      delta_work_ns +=
-        NumericCast<idx_t>(TimePoint::ElapsedNanos(delta_start, delta_end));
-      GetEpochMetrics().RecordKeyDelta(
-        delta_candidate_count, key_delta->touched_count, key_delta->new_count,
-        key_delta->changed_count, delta_work_ns);
-    }
+    add_rows(watch);
   }
 }
 
 template<bool COLLECT_METRICS>
-void RecursiveCTEKeyedState::ApplyPreaggregatedUsingKeyUpdates(
-  GroupedAggregateHashTable& epoch_ht, idx_t& delta_work_ns) {
+idx_t RecursiveCTEKeyedState::AddUpdates(bool allow_candidate_reuse,
+                                         idx_t& snapshot_work_ns) {
+  return ht->AddChunk(
+    distinct_rows, payload_rows, AggregateType::NON_DISTINCT,
+    [&](const Vector& group_addresses, const SelectionVector& new_groups,
+        idx_t new_group_count) {
+      Stopwatch watch(COLLECT_METRICS);
+      SnapshotUsingKeyDelta(group_addresses, new_groups, new_group_count,
+                            update_rows.size(), allow_candidate_reuse);
+      snapshot_work_ns += watch.Lap();
+    });
+}
+
+template<bool COLLECT_METRICS>
+void RecursiveCTEKeyedState::RecordHashCommit(Stopwatch& watch,
+                                              idx_t snapshot_work_ns) {
+  if constexpr (COLLECT_METRICS) {
+    const auto hash_work_ns = watch.Lap();
+    D_ASSERT(snapshot_work_ns <= hash_work_ns);
+    GetEpochMetrics().RecordKeyedHashCommit(hash_work_ns - snapshot_work_ns);
+  }
+}
+
+idx_t RecursiveCTEKeyedState::AddToPartialIndexes(DataChunk& keys,
+                                                  const SelectionVector& groups,
+                                                  Vector& addresses,
+                                                  idx_t count) {
+  Stopwatch watch(metrics.Enabled());
+  for (auto& index : partial_key_indexes) {
+    index->AddGroups(keys, groups, addresses,
+                     *FlatVector::IncrementalSelectionVector(), count);
+  }
+  const auto work_ns = watch.Lap();
+  if (metrics.Enabled()) {
+    GetEpochMetrics().RecordPartialIndexMaintenance(work_ns);
+    metrics.RecordPartialIndexBuild(work_ns / 1000);
+  }
+  return work_ns;
+}
+
+template<bool COLLECT_METRICS>
+void RecursiveCTEKeyedState::CommitUsingKeyUpdatesInternal() {
+  const auto candidate_count = intermediate_table.Count();
+  if (!local_preaggregates.empty()) {
+    D_ASSERT(!op.UnionAll() && local_preaggregate_candidate_count > 0);
+    const auto combine = [&](GroupedAggregateHashTable& target,
+                             GroupedAggregateHashTable& source) {
+      Stopwatch watch(COLLECT_METRICS);
+      target.Combine(source);
+      if constexpr (COLLECT_METRICS) {
+        GetEpochMetrics().RecordKeyPreaggregationCombine(watch.Lap());
+      }
+    };
+    auto epoch_ht = std::move(local_preaggregates[0]);
+    for (idx_t local_idx = 1; local_idx < local_preaggregates.size();
+         local_idx++) {
+      combine(*epoch_ht, *local_preaggregates[local_idx]);
+    }
+    local_preaggregates.clear();
+    auto preaggregated_candidate_count =
+      std::exchange(local_preaggregate_candidate_count, 0);
+    if constexpr (COLLECT_METRICS) {
+      GetEpochMetrics().RecordLocalKeyPreaggregationResidual(candidate_count);
+    }
+    if (candidate_count >= STANDARD_VECTOR_SIZE &&
+        ShouldPreaggregateUsingKeyUpdates(candidate_count)) {
+      combine(*epoch_ht, *PreaggregateUsingKeyUpdates<COLLECT_METRICS>());
+      preaggregated_candidate_count += candidate_count;
+      intermediate_table.ResetForReuse();
+      InitializeIntermediateAppend();
+    }
+    CommitMixedUsingKeyUpdatesInternal<COLLECT_METRICS>(
+      *epoch_ht, preaggregated_candidate_count);
+    return;
+  }
+  if (op.keyed.can_preaggregate && candidate_count >= STANDARD_VECTOR_SIZE &&
+      ShouldPreaggregateUsingKeyUpdates(candidate_count)) {
+    CommitPreaggregatedUsingKeyUpdatesInternal<COLLECT_METRICS>();
+    return;
+  }
+  idx_t delta_work_ns = 0;
+  if (!op.UnionAll()) {
+    D_ASSERT(key_delta);
+    Stopwatch watch(COLLECT_METRICS);
+    key_delta->Reset();
+    delta_work_ns += watch.Lap();
+  }
+  ForEachUpdate<COLLECT_METRICS>([&](Stopwatch& watch) {
+    if (op.UnionAll() && partial_key_indexes.empty()) {
+      ht->AddChunk(distinct_rows, payload_rows, AggregateType::NON_DISTINCT);
+      RecordHashCommit<COLLECT_METRICS>(watch, 0);
+      return;
+    }
+    idx_t snapshot_work_ns = 0;
+    idx_t new_group_count;
+    if (op.UnionAll()) {
+      new_group_count = ht->AddChunkAndGetNewGroups(
+        distinct_rows, payload_rows, AggregateType::NON_DISTINCT,
+        new_group_addresses, new_groups);
+    } else {
+      new_group_count = AddUpdates<COLLECT_METRICS>(true, snapshot_work_ns);
+      if (key_delta->deferred_previous_rows) {
+        Stopwatch validation_watch(COLLECT_METRICS);
+        ValidateDeferredUsingKeyCandidateReuse(update_rows);
+        snapshot_work_ns += validation_watch.Lap();
+      }
+      delta_work_ns += snapshot_work_ns;
+    }
+    RecordHashCommit<COLLECT_METRICS>(watch, snapshot_work_ns);
+    AddToPartialIndexes(distinct_rows, new_groups, new_group_addresses,
+                        new_group_count);
+  });
+  if (!op.UnionAll()) {
+    Stopwatch watch(COLLECT_METRICS);
+    if ((op.keyed.can_reuse_new_group_candidates &&
+         key_delta->new_count == candidate_count) ||
+        TryReuseChangedGroupCandidates(candidate_count)) {
+      op.working_table->Reset();
+      op.working_table->Combine(intermediate_table);
+      InitializeIntermediateAppend();
+    } else {
+      FinalizeUsingKeyUpdates(false);
+    }
+    if constexpr (COLLECT_METRICS) {
+      GetEpochMetrics().RecordKeyDelta(
+        candidate_count, key_delta->touched_count, key_delta->new_count,
+        key_delta->changed_count, delta_work_ns + watch.Lap());
+    }
+  }
+}
+
+idx_t RecursiveCTEKeyedState::FinalizeUsingKeyUpdates(
+  bool update_partial_indexes) {
+  op.working_table->ResetForReuse();
+  op.working_table->InitializeAppend(working_append_state);
+  const auto index_work_ns = FinalizeUsingKeyDelta(update_partial_indexes);
+  intermediate_table.ResetForReuse();
+  InitializeIntermediateAppend();
+  return index_work_ns;
+}
+
+template<bool COLLECT_METRICS>
+void RecursiveCTEKeyedState::FinishPreaggregatedCommit(
+  GroupedAggregateHashTable& epoch_ht, idx_t candidate_count,
+  idx_t delta_work_ns) {
   AggregateHTScanState epoch_scan_state;
   epoch_ht.InitializeScan(epoch_scan_state);
   while (epoch_ht.ScanGroups(epoch_scan_state, distinct_rows)) {
     if (distinct_rows.size() == 0) {
       continue;
     }
-    const auto snapshot_start =
-      COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
+    Stopwatch watch(COLLECT_METRICS);
     SnapshotPreaggregatedUsingKeyDeltaGroups(distinct_rows);
-    if constexpr (COLLECT_METRICS) {
-      const auto snapshot_end = TimePoint::Tick();
-      delta_work_ns += NumericCast<idx_t>(
-        TimePoint::ElapsedNanos(snapshot_start, snapshot_end));
-    }
+    delta_work_ns += watch.Lap();
   }
 
-  const auto combine_start = COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
+  Stopwatch watch(COLLECT_METRICS);
   ht->Combine(epoch_ht);
   if constexpr (COLLECT_METRICS) {
-    const auto combine_end = TimePoint::Tick();
-    GetEpochMetrics().RecordKeyPreaggregationCombine(
-      NumericCast<idx_t>(TimePoint::ElapsedNanos(combine_start, combine_end)));
+    GetEpochMetrics().RecordKeyPreaggregationCombine(watch.Lap());
+  }
+
+  const auto index_work_ns =
+    FinalizeUsingKeyUpdates(!partial_key_indexes.empty());
+  if constexpr (COLLECT_METRICS) {
+    const auto finalize_work_ns = watch.Lap();
+    D_ASSERT(index_work_ns <= finalize_work_ns);
+    GetEpochMetrics().RecordKeyDelta(
+      candidate_count, key_delta->touched_count, key_delta->new_count,
+      key_delta->changed_count,
+      delta_work_ns + finalize_work_ns - index_work_ns);
   }
 }
 
 template<bool COLLECT_METRICS>
 void RecursiveCTEKeyedState::CommitMixedUsingKeyUpdatesInternal(
-  std::unique_ptr<GroupedAggregateHashTable> epoch_ht,
-  idx_t preaggregated_candidate_count) {
-  D_ASSERT(!op.UnionAll() && key_delta && epoch_ht &&
-           preaggregated_candidate_count > 0);
-  auto& delta = *key_delta;
-  const auto raw_candidate_count = intermediate_table.Count();
-  const auto delta_candidate_count =
-    raw_candidate_count + preaggregated_candidate_count;
-  idx_t delta_work_ns = 0;
-  const auto reset_start = COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-  delta.Reset();
-  if constexpr (COLLECT_METRICS) {
-    const auto reset_end = TimePoint::Tick();
-    delta_work_ns +=
-      NumericCast<idx_t>(TimePoint::ElapsedNanos(reset_start, reset_end));
-  }
-
-  ColumnDataScanState update_scan_state;
-  intermediate_table.InitializeScan(update_scan_state);
-  while (intermediate_table.Scan(update_scan_state, update_rows)) {
-    if constexpr (COLLECT_METRICS) {
-      metrics.RecordHashRows(update_rows.size());
-    }
-    const auto hash_start = COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
+  GroupedAggregateHashTable& epoch_ht, idx_t preaggregated_candidate_count) {
+  D_ASSERT(!op.UnionAll() && key_delta && preaggregated_candidate_count > 0);
+  const auto candidate_count =
+    intermediate_table.Count() + preaggregated_candidate_count;
+  Stopwatch delta_watch(COLLECT_METRICS);
+  key_delta->Reset();
+  auto delta_work_ns = delta_watch.Lap();
+  ForEachUpdate<COLLECT_METRICS>([&](Stopwatch& watch) {
     idx_t snapshot_work_ns = 0;
-    extractor.ExtractKeys(update_rows, distinct_rows);
-    extractor.EvaluatePayload(update_rows, payload_rows);
-    ht->AddChunk(distinct_rows, payload_rows, AggregateType::NON_DISTINCT,
-                 [&](const Vector& group_addresses,
-                     const SelectionVector& new_groups, idx_t new_group_count) {
-                   const auto snapshot_start =
-                     COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-                   SnapshotUsingKeyDelta(group_addresses, new_groups,
-                                         new_group_count, update_rows.size(),
-                                         false);
-                   if constexpr (COLLECT_METRICS) {
-                     const auto snapshot_end = TimePoint::Tick();
-                     snapshot_work_ns = NumericCast<idx_t>(
-                       TimePoint::ElapsedNanos(snapshot_start, snapshot_end));
-                     delta_work_ns += snapshot_work_ns;
-                   }
-                 });
-    if constexpr (COLLECT_METRICS) {
-      const auto hash_end = TimePoint::Tick();
-      const auto hash_work_ns =
-        NumericCast<idx_t>(TimePoint::ElapsedNanos(hash_start, hash_end));
-      D_ASSERT(snapshot_work_ns <= hash_work_ns);
-      GetEpochMetrics().RecordKeyedHashCommit(hash_work_ns - snapshot_work_ns);
-    }
-  }
-
-  ApplyPreaggregatedUsingKeyUpdates<COLLECT_METRICS>(*epoch_ht, delta_work_ns);
-
-  const auto finalize_start = COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-  op.working_table->ResetForReuse();
-  op.working_table->InitializeAppend(working_append_state);
-  const auto index_work_ns =
-    FinalizeUsingKeyDelta(!partial_key_indexes.empty(), COLLECT_METRICS);
-  intermediate_table.ResetForReuse();
-  InitializeIntermediateAppend();
-  if constexpr (COLLECT_METRICS) {
-    const auto finalize_end = TimePoint::Tick();
-    const auto finalize_work_ns =
-      NumericCast<idx_t>(TimePoint::ElapsedNanos(finalize_start, finalize_end));
-    D_ASSERT(index_work_ns <= finalize_work_ns);
-    delta_work_ns += finalize_work_ns - index_work_ns;
-    GetEpochMetrics().RecordKeyDelta(delta_candidate_count, delta.touched_count,
-                                     delta.new_count, delta.changed_count,
-                                     delta_work_ns);
-  }
+    AddUpdates<COLLECT_METRICS>(false, snapshot_work_ns);
+    RecordHashCommit<COLLECT_METRICS>(watch, snapshot_work_ns);
+    delta_work_ns += snapshot_work_ns;
+  });
+  FinishPreaggregatedCommit<COLLECT_METRICS>(epoch_ht, candidate_count,
+                                             delta_work_ns);
 }
 
 template<bool COLLECT_METRICS>
-idx_t RecursiveCTEKeyedState::PreaggregateUsingKeyUpdates(
-  GroupedAggregateHashTable& epoch_ht) {
+std::unique_ptr<GroupedAggregateHashTable>
+RecursiveCTEKeyedState::PreaggregateUsingKeyUpdates() {
+  auto epoch_ht = CreateUsingKeyHashTable();
   idx_t preaggregation_work_ns = 0;
-  ColumnDataScanState update_scan_state;
-  intermediate_table.InitializeScan(update_scan_state);
-  while (intermediate_table.Scan(update_scan_state, update_rows)) {
-    if constexpr (COLLECT_METRICS) {
-      metrics.RecordHashRows(update_rows.size());
-    }
-    const auto hash_start = COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-    extractor.ExtractKeys(update_rows, distinct_rows);
-    extractor.EvaluatePayload(update_rows, payload_rows);
-    epoch_ht.AddChunk(distinct_rows, payload_rows, AggregateType::NON_DISTINCT);
-    if constexpr (COLLECT_METRICS) {
-      const auto hash_end = TimePoint::Tick();
-      preaggregation_work_ns +=
-        NumericCast<idx_t>(TimePoint::ElapsedNanos(hash_start, hash_end));
-    }
+  ForEachUpdate<COLLECT_METRICS>([&](Stopwatch& watch) {
+    epoch_ht->AddChunk(distinct_rows, payload_rows,
+                       AggregateType::NON_DISTINCT);
+    preaggregation_work_ns += watch.Lap();
+  });
+  if constexpr (COLLECT_METRICS) {
+    GetEpochMetrics().RecordKeyPreaggregation(
+      intermediate_table.Count(), epoch_ht->Count(), preaggregation_work_ns);
   }
-  return preaggregation_work_ns;
+  return epoch_ht;
 }
 
 template<bool COLLECT_METRICS>
 void RecursiveCTEKeyedState::CommitPreaggregatedUsingKeyUpdatesInternal() {
   D_ASSERT(!op.UnionAll() && key_delta);
-  auto& delta = *key_delta;
-  const auto delta_candidate_count = intermediate_table.Count();
-  idx_t delta_work_ns = 0;
-  const auto delta_start = COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-  delta.Reset();
-  if constexpr (COLLECT_METRICS) {
-    const auto delta_end = TimePoint::Tick();
-    delta_work_ns +=
-      NumericCast<idx_t>(TimePoint::ElapsedNanos(delta_start, delta_end));
-  }
-
-  auto epoch_ht = CreateUsingKeyHashTable();
-  const auto preaggregation_work_ns =
-    PreaggregateUsingKeyUpdates<COLLECT_METRICS>(*epoch_ht);
-  if constexpr (COLLECT_METRICS) {
-    GetEpochMetrics().RecordKeyPreaggregation(
-      delta_candidate_count, epoch_ht->Count(), preaggregation_work_ns);
-  }
-  ApplyPreaggregatedUsingKeyUpdates<COLLECT_METRICS>(*epoch_ht, delta_work_ns);
-
-  const auto finalize_start = COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
-  op.working_table->ResetForReuse();
-  op.working_table->InitializeAppend(working_append_state);
-  const auto index_work_ns =
-    FinalizeUsingKeyDelta(!partial_key_indexes.empty(), COLLECT_METRICS);
-  intermediate_table.ResetForReuse();
-  InitializeIntermediateAppend();
-  if constexpr (COLLECT_METRICS) {
-    const auto finalize_end = TimePoint::Tick();
-    const auto finalize_work_ns =
-      NumericCast<idx_t>(TimePoint::ElapsedNanos(finalize_start, finalize_end));
-    D_ASSERT(index_work_ns <= finalize_work_ns);
-    delta_work_ns += finalize_work_ns - index_work_ns;
-    GetEpochMetrics().RecordKeyDelta(delta_candidate_count, delta.touched_count,
-                                     delta.new_count, delta.changed_count,
-                                     delta_work_ns);
-  }
+  const auto candidate_count = intermediate_table.Count();
+  Stopwatch delta_watch(COLLECT_METRICS);
+  key_delta->Reset();
+  const auto delta_work_ns = delta_watch.Lap();
+  FinishPreaggregatedCommit<COLLECT_METRICS>(
+    *PreaggregateUsingKeyUpdates<COLLECT_METRICS>(), candidate_count,
+    delta_work_ns);
 }
 
 void RecursiveCTEKeyedState::CommitUsingKeyUpdates() {
@@ -1487,10 +1237,6 @@ SinkCombineResultType RecursiveCTEKeyedState::Combine(
 const ColumnDataCollection& RecursiveCTEKeyedState::CurrentInputTable() const {
   D_ASSERT(op.working_table);
   return *op.working_table;
-}
-
-idx_t RecursiveCTEKeyedState::RecurringStateRows() const {
-  return GetHashTable().Count();
 }
 
 idx_t RecursiveCTEKeyedState::RecurringStateChunks() const {
@@ -1561,8 +1307,7 @@ SourceResultType RecursiveCTEKeyedState::GetUsingKeyDataInternal(
         break;
       }
       case RecursiveCTEKeyedSourcePhase::DRAINING_FINAL_STATE: {
-        const auto drain_start =
-          COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
+        Stopwatch watch(COLLECT_METRICS);
         while (finalized.Enabled()
                  ? ht->ScanGroups(ht_scan_state, source_distinct_rows)
                  : ht->Scan(ht_scan_state, source_distinct_rows,
@@ -1582,16 +1327,12 @@ SourceResultType RecursiveCTEKeyedState::GetUsingKeyDataInternal(
           source.AddEmittedRows(chunk.size());
           if constexpr (COLLECT_METRICS) {
             metrics.RecordFinalStateRows(chunk.size());
-            const auto drain_end = TimePoint::Tick();
-            GetEpochMetrics().RecordFinalStateDrain(NumericCast<idx_t>(
-              TimePoint::ElapsedNanos(drain_start, drain_end)));
+            GetEpochMetrics().RecordFinalStateDrain(watch.Lap());
           }
           return SourceResultType::HAVE_MORE_OUTPUT;
         }
         if constexpr (COLLECT_METRICS) {
-          const auto drain_end = TimePoint::Tick();
-          GetEpochMetrics().RecordFinalStateDrain(NumericCast<idx_t>(
-            TimePoint::ElapsedNanos(drain_start, drain_end)));
+          GetEpochMetrics().RecordFinalStateDrain(watch.Lap());
         }
         source_phase = RecursiveCTEKeyedSourcePhase::FINISHED;
         source.Finish();
@@ -1600,7 +1341,8 @@ SourceResultType RecursiveCTEKeyedState::GetUsingKeyDataInternal(
       case RecursiveCTEKeyedSourcePhase::FINISHED:
         return SourceResultType::FINISHED;
       default:
-        throw InternalException("Unsupported recursive CTE key source phase");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported recursive CTE key source phase"));
     }
   }
 }
@@ -1642,13 +1384,6 @@ class RecursiveCTEStateScanLocalState : public LocalSourceState {
   RowOperationsState row_state;
 };
 
-PhysicalRecursiveCTEStateScan::PhysicalRecursiveCTEStateScan(
-  PhysicalPlan& physical_plan, std::vector<LogicalType> types,
-  idx_t estimated_cardinality, TableIndex cte_index)
-  : PhysicalColumnDataScan(physical_plan, std::move(types),
-                           PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN,
-                           estimated_cardinality, cte_index) {}
-
 std::unique_ptr<GlobalSourceState>
 PhysicalRecursiveCTEStateScan::GetGlobalSourceState(
   ClientContext& context) const {
@@ -1659,7 +1394,6 @@ PhysicalRecursiveCTEStateScan::GetGlobalSourceState(
 std::unique_ptr<GlobalSourceState>
 PhysicalRecursiveCTEStateScan::GetGlobalSourceState(
   ClientContext& context, const OperatorPartitionInfo& partition_info) const {
-  (void)partition_info;
   return std::make_unique<RecursiveCTEStateScanGlobalState>();
 }
 
@@ -1667,8 +1401,9 @@ std::unique_ptr<LocalSourceState>
 PhysicalRecursiveCTEStateScan::GetLocalSourceState(
   ExecutionContext& context, GlobalSourceState& gstate) const {
   if (!recursive_cte) {
-    throw InternalException(
-      "USING KEY state scan is not linked to its recursive CTE");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("USING KEY state scan is not linked to its recursive CTE"));
   }
   return std::make_unique<RecursiveCTEStateScanLocalState>(context.client,
                                                            *recursive_cte);
@@ -1678,18 +1413,17 @@ SourceResultType PhysicalRecursiveCTEStateScan::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
   if (!recursive_cte || !recursive_cte->sink_state) {
-    throw InternalException("USING KEY state scan has no recursive state");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("USING KEY state scan has no recursive state"));
   }
   auto& recursive_state =
     downCast<RecursiveCTEKeyedState>(*recursive_cte->sink_state);
   if (!recursive_state.GetMetrics().Enabled()) {
     return GetDataFromState(chunk, input, recursive_state);
   }
-  const auto scan_start = TimePoint::Tick();
+  Stopwatch watch(true);
   const auto result = GetDataFromState(chunk, input, recursive_state);
-  const auto scan_end = TimePoint::Tick();
-  recursive_state.GetEpochMetrics().RecordRecurringScan(
-    NumericCast<idx_t>(TimePoint::ElapsedNanos(scan_start, scan_end)));
+  recursive_state.GetEpochMetrics().RecordRecurringScan(watch.Lap());
   return result;
 }
 
@@ -1741,9 +1475,10 @@ SourceResultType PhysicalRecursiveCTEStateScan::GetDataFromState(
     const auto found_count = recursive_state.GetHashTable().LookupGroups(
       lstate.distinct_rows, lstate.lookup_state, lstate.found_groups);
     if (found_count != group_count) {
-      throw InternalException(
-        "USING KEY state scan could not find %d of %d frozen groups",
-        group_count - found_count, group_count);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("USING KEY state scan could not find ",
+                              group_count - found_count, " of ", group_count,
+                              " frozen groups"));
     }
     recursive_state.FinalizeStateRows(
       lstate.row_state, lstate.lookup_state.addresses, lstate.distinct_rows,
@@ -1758,12 +1493,8 @@ SourceResultType PhysicalRecursiveCTEStateScan::GetDataFromState(
 ProgressData PhysicalRecursiveCTEStateScan::GetProgress(
   ClientContext& context, GlobalSourceState& gstate_p) const {
   auto& gstate = downCast<RecursiveCTEStateScanGlobalState>(gstate_p);
-  idx_t total_groups = gstate.total_groups;
-  ProgressData progress;
-  progress.total = static_cast<double>(std::max<idx_t>(total_groups, 1));
-  progress.done =
-    static_cast<double>(std::min<idx_t>(gstate.scanned_groups, total_groups));
-  return progress;
+  return ProgressData::OfRows(/*finished=*/false, gstate.scanned_groups,
+                              gstate.total_groups);
 }
 
 InsertionOrderPreservingMap<std::string>

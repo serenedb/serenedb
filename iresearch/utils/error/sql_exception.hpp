@@ -20,31 +20,67 @@
 
 #pragma once
 
-#include <exception>
-#include <source_location>
-#include <string>
+#include <absl/functional/function_ref.h>
 
+#include <exception>
+#include <string>
+#include <string_view>
+
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
 
 namespace irs {
 
-class SqlException final : public std::exception {
+class SqlException : public std::exception {
  public:
-  SqlException(pg::SqlErrorData&& err, std::source_location location)
-    : _location{location}, _data{std::move(err)} {}
+  explicit SqlException(pg::SqlErrorData&& error) noexcept;
+  ~SqlException() override;
 
-  const char* what() const noexcept final { return _data.errmsg.c_str(); }
-  const std::string& message() const noexcept { return _data.errmsg; }
-  const pg::SqlErrorData& error() const noexcept { return _data; }
-  std::string& context() noexcept { return _data.context; }
-  auto location() const noexcept { return _location; }
+  const char* what() const noexcept final { return _error.errmsg.c_str(); }
+  const pg::SqlErrorData& Error() const noexcept { return _error; }
+  const std::string& Message() const noexcept { return _error.errmsg; }
+  int Code() const noexcept { return _error.errcode; }
 
  private:
-  std::source_location _location;
-  pg::SqlErrorData _data;
+  pg::SqlErrorData _error;
 };
 
-}  // namespace irs
+struct ParameterNotResolved final : SqlException {
+  ParameterNotResolved();
+};
 
-#define THROW_SQL_ERROR_FROM_DATA(sqlData) \
-  throw ::irs::SqlException { (sqlData), std::source_location::current() }
+struct StatementAborted : SqlException {
+  using SqlException::SqlException;
+};
+
+struct SqlError : SqlException {
+  using SqlException::SqlException;
+};
+
+struct InputError : SqlError {
+  using SqlError::SqlError;
+};
+
+#define SDB_CONDITION(name, errcode, base) \
+  struct name : base {                     \
+    using base::base;                      \
+  };
+#include "iresearch/utils/error/conditions.gen.inc"
+#undef SDB_CONDITION
+
+[[noreturn]] void ThrowSqlError(pg::SqlErrorData error);
+[[noreturn]] void ThrowSqlError(
+  absl::FunctionRef<void(pg::SqlErrorData&)> fill);
+
+std::exception_ptr MakeSqlError(pg::SqlErrorData error);
+
+namespace pg {
+
+SqlErrorData ToSqlError(const std::exception& exception);
+SqlErrorData ToSqlError(const std::exception_ptr& exception);
+
+[[noreturn]] void ThrowWithContext(std::string_view context,
+                                   const std::exception& exception);
+
+}  // namespace pg
+}  // namespace irs

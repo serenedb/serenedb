@@ -37,6 +37,8 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -70,12 +72,13 @@ inline size_t ConsecutiveRunLength(const Rows& rows, size_t i) noexcept {
   SDB_ASSERT(i < rows.size());
   if constexpr (requires { typename Rows::contiguous_range_tag; }) {
     return rows.size() - i;
+  } else {
+    size_t run = 1;
+    while (i + run < rows.size() && rows[i + run] == rows[i + run - 1] + 1) {
+      ++run;
+    }
+    return run;
   }
-  size_t run = 1;
-  while (i + run < rows.size() && rows[i + run] == rows[i + run - 1] + 1) {
-    ++run;
-  }
-  return run;
 }
 
 struct ColumnBlockMeta {
@@ -300,10 +303,14 @@ class ColumnReader {
   class PointReader;
 
   virtual bool FetchPoint(PointReader& reader, uint64_t row,
-                          duckdb::Vector& out, duckdb::idx_t out_offset) const;
+                          duckdb::Vector& out, duckdb::idx_t out_offset) const {
+    return reader.FetchStored(row, out, out_offset);
+  }
 
   virtual bool ValidPoint(PointReader& reader, uint64_t row,
-                          duckdb::Vector& scratch) const;
+                          duckdb::Vector& scratch) const {
+    return reader.ValidStored(row, scratch);
+  }
 
   class PointReader {
    public:

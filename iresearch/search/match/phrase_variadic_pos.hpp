@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/search/match/phrase_matcher.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"

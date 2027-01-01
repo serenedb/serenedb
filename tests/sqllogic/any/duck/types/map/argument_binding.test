@@ -1,0 +1,81 @@
+statement ok
+PREPARE apply_overrides AS
+SELECT cardinality(m) AS size, map_keys(m) AS keys,
+       m[1] AS existing, m[2] AS untouched, m[3] AS added, m[4] AS final
+FROM (SELECT map_concat(MAP {2: [20], 1: [10]}, $1, MAP {4: [40]}) AS m) v;
+
+query
+EXECUTE apply_overrides(MAP {1: [11, NULL], 3: [], 4: [41]});
+----
+size	keys	existing	untouched	added	final
+4	{2,1,3,4}	{11,NULL}	{20}	{}	{40}
+
+query
+EXECUTE apply_overrides(NULL);
+----
+size	keys	existing	untouched	added	final
+3	{2,1,4}	{10}	{20}	NULL	{40}
+
+statement error
+EXECUTE apply_overrides(MAP {1: 'bad'});
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): 'value' type of map differs between arguments, expected 'MAP\(INTEGER, INTEGER\[\]\)', found 'MAP\(INTEGER, VARCHAR\)' instead\n$
+
+
+query
+EXECUTE apply_overrides(MAP {3: [30], 1: NULL});
+----
+size	keys	existing	untouched	added	final
+4	{2,1,3,4}	NULL	{20}	{30}	{40}
+
+statement error
+SELECT cardinality(MAP([1], [2]), 1);
+----
+<REGEX>:^(db error: ERROR|Binder Error): Cardinality must have exactly one arguments\n$
+
+
+statement error
+SELECT map_concat(MAP([1], [10]), MAP([2], [20::BIGINT]));
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): 'value' type of map differs between arguments, expected 'MAP\(INTEGER, INTEGER\)', found 'MAP\(INTEGER, BIGINT\)' instead\n$
+
+
+statement error
+SELECT map_concat(MAP(['a'], [1]), NULL, MAP(), MAP([1], [2]));
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): 'value' type of map differs between arguments, expected 'MAP\(VARCHAR, INTEGER\)', found 'MAP\(INTEGER, INTEGER\)' instead\n$
+
+
+query
+SELECT switch(1::BIGINT, MAP([1::BIGINT, 2], ['one', 'two'])) AS first,
+       switch(2, MAP([1, 2], ['a', 'b'])) AS second;
+----
+first	second
+one	b
+
+onlyif duckdb
+query
+SELECT switch(1::BIGINT, MAP(range(1, 3), ['one', 'two'])) AS first;
+----
+first
+one
+
+skipif duckdb
+statement error
+SELECT switch(1::BIGINT, MAP(range(1, 3), ['one', 'two'])) AS first;
+----
+db error: ERROR: Expected a list function
+
+
+onlyif duckdb
+query
+SELECT switch(2, MAP([1, 2], CASE WHEN true THEN ['a', 'b'] ELSE ['c', 'd'] END)) AS second;
+----
+second
+b
+
+skipif duckdb
+statement error
+SELECT switch(2, MAP([1, 2], CASE WHEN true THEN ['a', 'b'] ELSE ['c', 'd'] END)) AS second;
+----
+db error: ERROR: Expected a function for the cases

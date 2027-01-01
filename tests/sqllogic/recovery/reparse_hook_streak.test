@@ -1,0 +1,30 @@
+statement ok
+CREATE TABLE hooks(hero TEXT PRIMARY KEY DEFAULT 'Chinchopa', landed INT DEFAULT 0, missed INT DEFAULT 0);
+
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+statement count 1
+INSERT OR REPLACE INTO hooks BY NAME SELECT 'Pudge' AS hero, 1 AS missed;
+
+query rowsort
+MERGE INTO hooks AS tally USING (VALUES ('Pudge', 4), ('Chinchopa', 0)) AS replay(hero, caught)
+ON tally.hero = replay.hero
+WHEN MATCHED AND replay.caught < 0 THEN ERROR
+WHEN MATCHED THEN UPDATE SET landed = replay.caught
+WHEN NOT MATCHED THEN INSERT DEFAULT VALUES
+RETURNING merge_action, tally.hero, tally.landed, tally.missed;
+----
+merge_action	hero	landed	missed
+INSERT	Chinchopa	0	0
+UPDATE	Pudge	4	1
+
+query
+UPDATE hooks SET missed = (SELECT landed FROM hooks WHERE hero = 'Pudge' UNION SELECT 4)
+WHERE hero = 'Chinchopa' RETURNING hero, missed;
+----
+hero	missed
+Chinchopa	4
+
+statement ok
+RESET sdb_faults;

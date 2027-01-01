@@ -22,10 +22,11 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <exception>
+
 #include "iresearch/io/files/compressed_file_system.hpp"
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/formats/csv/reader/buffer_manager.hpp"
 #include "server/formats/rows/ranges.hpp"
@@ -55,7 +56,7 @@ class FileRowSource : public RowSource {
   idx_t View(idx_t offset, idx_t want,
              std::vector<RowView>& views) const override;
   void Release(idx_t position) override;
-  void IgnoreChecksums() override;
+  void IgnoreChecksums() override { manager.file_handle->IgnoreChecksums(); }
   optional_idx End() const override { return manager.KnownEnd(); }
 
  public:
@@ -89,14 +90,15 @@ class FileRowSource : public RowSource {
   mutable bool started ABSL_GUARDED_BY(ahead_lock) = false;
   mutable bool producing ABSL_GUARDED_BY(ahead_lock) = false;
   mutable bool ended ABSL_GUARDED_BY(ahead_lock) = false;
-  mutable ErrorData error ABSL_GUARDED_BY(ahead_lock);
+  mutable std::exception_ptr error ABSL_GUARDED_BY(ahead_lock);
   mutable std::unique_ptr<TaskExecutor> executor;
 };
 
 class MemoryRowSource : public RowSource {
  public:
-  MemoryRowSource(std::shared_ptr<RowBuffer> buffer, const char* data,
-                  idx_t size);
+  MemoryRowSource(std::shared_ptr<RowBuffer> buffer_p, const char* data_p,
+                  idx_t size_p)
+    : buffer(std::move(buffer_p)), data(data_p), size(size_p) {}
 
   idx_t Read(char* data, idx_t count, idx_t offset) const override;
   optional_idx End() const override { return size; }
@@ -122,9 +124,11 @@ class MappedRowSource : public RowSource {
   idx_t Read(char* data, idx_t count, idx_t offset) const override;
   optional_idx End() const override { return size; }
   RowMemory Memory() const override { return {buffer, data}; }
-  void Want(idx_t begin, idx_t end) override;
-  void ReadInPlace(idx_t begin, idx_t end) override;
-  void Done(idx_t begin, idx_t end) override;
+  void Want(idx_t begin, idx_t end) override { Fetch(begin, end); }
+  void ReadInPlace(idx_t begin, idx_t end) override { Report(begin, end); }
+  void Done(idx_t begin, idx_t end) override {
+    mapping->Release(begin, end - begin);
+  }
   const std::shared_ptr<MemoryMappedFile>& Mapping() const { return mapping; }
 
  private:
@@ -160,7 +164,9 @@ class PiecedRowSource : public RowSource {
 
   idx_t Read(char* data, idx_t count, idx_t offset) const override;
   std::unique_ptr<RowSourceCursor> Cursor() override;
-  idx_t PieceStart(idx_t offset) const override;
+  idx_t PieceStart(idx_t offset) const override {
+    return pieces[PieceIndex(offset)].output_offset;
+  }
   optional_idx End() const override { return size; }
   idx_t Size() const { return size; }
   idx_t PieceIndex(idx_t offset) const;
@@ -235,8 +241,10 @@ class ScanFile {
   bool Stream() const { return input->stream; }
   bool HostStream() const { return input->host_stream != nullptr; }
   idx_t Size() const { return input->size; }
-  idx_t FileSize() const;
-  void ReadInOrder();
+  idx_t FileSize() const {
+    return input->host_stream ? 0 : manager->file_handle->FileSize();
+  }
+  void ReadInOrder() { input->ReadInOrder(); }
   void Consume(idx_t bytes) { consumed += bytes; }
   void Rewind() { consumed = 0; }
   double Progress() const;

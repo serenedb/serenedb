@@ -16,6 +16,7 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
+#include "server/function/aggregate_state.hpp"
 
 namespace duckdb {
 
@@ -35,7 +36,7 @@ struct AggregateSortKeyHelpers {
                                              sort_key);
 
     std::optional<VectorValidityIterator> input_validity;
-    if (IGNORE_NULLS) {
+    if constexpr (IGNORE_NULLS) {
       input_validity = input.Validity();
     }
 
@@ -49,8 +50,8 @@ struct AggregateSortKeyHelpers {
     auto states = UnifiedVectorFormat::GetData<STATE*>(sdata);
     for (idx_t i = 0; i < count; i++) {
       const auto sidx = sdata.sel->get_index(i);
-      if (IGNORE_NULLS) {
-        if (!input_validity.value().IsValid(i)) {
+      if constexpr (IGNORE_NULLS) {
+        if (!input_validity->IsValid(i)) {
           continue;
         }
       }

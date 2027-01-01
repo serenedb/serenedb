@@ -39,7 +39,8 @@ def blocks(text):
 
 
 def join(parts):
-    return "\n\n".join("\n".join(block) for block in parts) + "\n"
+    return "\n\n".join("\n".join(block) + ("\n" if multiline_error(block) else "")
+                       for block in parts) + "\n"
 
 
 def spots(block):
@@ -180,7 +181,7 @@ def fill(text, records):
         if kind == "error":
             start = head(block)
             sql = block[start + 1:block.index("----")]
-            out.append([*block[:start], "query error", *sql, "----", *values.split("\n"), ""])
+            out.append([*block[:start], "query error", *sql, "----", *values.split("\n")])
             continue
         if kind == "rows":
             line = table(block)

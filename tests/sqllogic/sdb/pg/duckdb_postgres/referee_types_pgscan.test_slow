@@ -1,0 +1,45 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS ref_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('ref_${__DATABASE__}', 'CREATE SCHEMA ref_${__DATABASE__}');
+
+statement ok
+CALL postgres_execute('ref_${__DATABASE__}', $$
+    CREATE TABLE ref_${__DATABASE__}.rulings AS
+    SELECT 'Pudge' AS hero, 'int4pl'::regproc AS score, 'abs(integer)'::regprocedure AS penalty,
+           '|/'::regoper AS root, '+(integer,integer)'::regoperator AS bonus,
+           'pg_type'::regclass AS board, 'int4'::regtype AS points,
+           'simple'::regconfig AS config, 'simple'::regdictionary AS dictionary,
+           'pg_catalog'::regnamespace AS arena, 'postgres'::regrole AS referee,
+           '"C"'::regcollation AS tie_break
+$$);
+
+query
+SELECT hero, score, penalty, root, bonus, board, points, config, dictionary, arena, referee, tie_break
+FROM ref_${__DATABASE__}.ref_${__DATABASE__}.rulings;
+----
+hero	score	penalty	root	bonus	board	points	config	dictionary	arena	referee	tie_break
+Pudge	int4pl	abs(integer)	|/	+(integer,integer)	pg_type	integer	simple	simple	pg_catalog	postgres	"C"
+
+statement ok
+CREATE DOMAIN points AS integer CHECK (VALUE > 0);
+
+statement ok
+CREATE TABLE ref_${__DATABASE__}.ref_${__DATABASE__}.scores AS
+SELECT 'Chinchopa' AS hero, 322::points AS rating, [42::points, 7::points] AS wins;
+
+query
+SELECT hero, rating, wins, typeof(rating) AS score_type, typeof(wins) AS array_type
+FROM ref_${__DATABASE__}.ref_${__DATABASE__}.scores;
+----
+hero	rating	wins	score_type	array_type
+Chinchopa	322	{42,7}	INTEGER	INTEGER[]
+
+statement ok
+CALL postgres_execute('ref_${__DATABASE__}', 'DROP SCHEMA ref_${__DATABASE__} CASCADE');
+
+statement ok
+DETACH ref_${__DATABASE__};

@@ -74,14 +74,21 @@ void Pins::Add(std::string name, std::span<const uint64_t> segments) {
   absl::MutexLock lock{&_mutex};
   auto& pinned = _pins[std::move(name)];
   for (const auto segment : pinned) {
-    if (--_held[segment] == 0) {
-      _held.erase(segment);
-    }
+    Release(segment);
   }
   pinned.assign(segments.begin(), segments.end());
   for (const auto segment : pinned) {
     ++_held[segment];
   }
+}
+
+bool Pins::Release(uint64_t segment) {
+  const auto held = _held.find(segment);
+  if (--held->second != 0) {
+    return false;
+  }
+  _held.erase(held);
+  return true;
 }
 
 std::vector<ParkedFiles> Pins::Remove(std::string_view name) {
@@ -92,10 +99,9 @@ std::vector<ParkedFiles> Pins::Remove(std::string_view name) {
     return freed;
   }
   for (const auto segment : it->second) {
-    if (--_held[segment] != 0) {
+    if (!Release(segment)) {
       continue;
     }
-    _held.erase(segment);
     if (const auto parked = _parked.find(segment); parked != _parked.end()) {
       freed.push_back(std::move(parked->second));
       _parked.erase(parked);

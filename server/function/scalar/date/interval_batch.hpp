@@ -33,11 +33,13 @@ namespace duckdb {
 class AddIntervalBatch {
  public:
   AddIntervalBatch(interval_t interval, int32_t sign) {
-    const auto days = int64_t(interval.days) * Interval::MICROS_PER_DAY;
-    fits = std::abs(int64_t(interval.months)) <
-             irs::civil::kMonthsOfFourDigitYears &&
-           !__builtin_add_overflow(days, interval.micros, &micros) &&
-           micros >= -MAX_MICROS && micros <= MAX_MICROS;
+    int64_t days = 0;
+    fits =
+      std::abs(int64_t(interval.months)) <
+        irs::civil::kMonthsOfFourDigitYears &&
+      !__builtin_mul_overflow(interval.days, Interval::MICROS_PER_DAY, &days) &&
+      !__builtin_add_overflow(days, interval.micros, &micros) &&
+      micros >= -MAX_MICROS && micros <= MAX_MICROS;
     if (fits) {
       months = sign * interval.months;
       micros *= sign;

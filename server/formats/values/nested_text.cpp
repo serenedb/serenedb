@@ -164,13 +164,8 @@ TextColumn TextQuotedColumn::Bind(const UnifiedVectorFormat& rows_p,
   column.state = this;
   switch (config.quoting) {
     case TextQuoting::None:
-      if (!RENDERED && config.escaping->Identity()) {
-        column.size = SizePlain;
-        column.write = WritePlain;
-      } else {
-        column.size = Size<TextQuoting::None, RENDERED, false, 0>;
-        column.write = Write<TextQuoting::None, RENDERED>;
-      }
+      column.size = Size<TextQuoting::None, RENDERED, false, 0>;
+      column.write = Write<TextQuoting::None, RENDERED>;
       break;
     case TextQuoting::Array:
       column.size = Size<TextQuoting::Array, RENDERED, false, 0>;
@@ -198,7 +193,12 @@ TextColumn TextQuotedColumn::Bind(const UnifiedVectorFormat& rows_p,
 
 TextColumn TextQuotedColumn::BindStrings(const UnifiedVectorFormat& strings,
                                          const TextQuotedFraming& framing_p) {
-  return Bind<false>(strings, framing_p);
+  auto column = Bind<false>(strings, framing_p);
+  if (config.quoting == TextQuoting::None && config.escaping->Identity()) {
+    column.size = SizePlain;
+    column.write = WritePlain;
+  }
+  return column;
 }
 
 TextColumn TextQuotedColumn::BindRendered(const TextColumn& raw_p,
@@ -241,8 +241,8 @@ void TextQuotedColumn::SizePlain(const TextColumn& column, idx_t begin,
   const auto null_size = NumericCast<uint32_t>(self.config.null_text.size());
   for (idx_t i = 0; i < count; i++) {
     const auto idx = rows.Index(begin + i);
-    sizes[i] =
-      rows.Valid(idx) ? string_t::CheckedSize(strings[idx].GetSize()) : null_size;
+    sizes[i] = rows.Valid(idx) ? string_t::CheckedSize(strings[idx].GetSize())
+                               : null_size;
   }
 }
 
@@ -265,9 +265,7 @@ void TextQuotedColumn::Size(const TextColumn& column, idx_t begin, idx_t count,
   auto& self = *static_cast<TextQuotedColumn*>(const_cast<void*>(column.state));
   self.first = begin;
   if constexpr (RENDERED) {
-    if (count > 0) {
-      self.Render(begin, {sizes, count});
-    }
+    self.Render(begin, {sizes, count});
   }
   if constexpr (QUOTING != TextQuoting::None) {
     self.classes.resize(count);

@@ -295,11 +295,10 @@ void ForEachSegmentKey(
         continue;
       }
       cursor.postings->Reset(meta, {});
-      irs::ResolveDocsMask(cursor.gone, [&](auto gone) {
-        while (const auto n = cursor.postings->NextDocs(docs, nullptr)) {
-          rows -= gone.CountMasked(docs, n);
-        }
-      });
+      auto gone = irs::MakeGenericDocsMask(cursor.gone);
+      while (const auto n = cursor.postings->NextDocs(docs, nullptr)) {
+        rows -= gone.CountMasked(docs, n);
+      }
     }
     if (rows != 0 && !visit(Chars(least), rows)) {
       return;

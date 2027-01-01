@@ -191,9 +191,11 @@ IRS_FORCE_INLINE string_t SplitPartByte(std::string_view rest, char byte,
     if (skip > rest.size()) {
       return string_t{"", 0};
     }
-    const auto offset = Reverse ? rest.size() - CSV_BLOCK_BYTES : 0;
-    skip -= std::popcount(CsvVector(rest.data() + offset).Equal(byte));
-    rest = Reverse ? rest.substr(0, offset) : rest.substr(CSV_BLOCK_BYTES);
+    const auto* block =
+      Reverse ? rest.data() + rest.size() - CSV_BLOCK_BYTES : rest.data();
+    skip -= std::popcount(CsvVector(block).Equal(byte));
+    rest = Reverse ? rest.substr(0, rest.size() - CSV_BLOCK_BYTES)
+                   : rest.substr(CSV_BLOCK_BYTES);
   }
   for (;;) {
     const auto pos = Reverse ? FindLast(rest, byte) : rest.find(byte);

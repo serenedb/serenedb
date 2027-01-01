@@ -133,7 +133,8 @@ carry	overflow
 
 query
 SELECT i, '[' || to_char(f, '9.99EEEE') || ']' AS scientific, '[' || to_char(f, '999999999.99') || ']' AS fixed
-FROM (VALUES (1, '-0'::float8), (2, 'NaN'::float8), (3, 'Infinity'::float8), (4, '-Infinity'::float8)) q(i, f)
+FROM (VALUES (1, '-0'::float8), (2, 'NaN'::float8), (3, 'Infinity'::float8), (4, '-Infinity'::float8),
+             (5, -'NaN'::float8)) q(i, f)
 ORDER BY i;
 ----
 i	scientific	fixed
@@ -141,6 +142,7 @@ i	scientific	fixed
 2	[ #.######]	[       NaN]
 3	[ #.######]	[  Infinity]
 4	[ #.######]	[ -Infinity]
+5	[ #.######]	[       NaN]
 
 
 query

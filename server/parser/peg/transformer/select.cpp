@@ -1030,8 +1030,9 @@ PEGTransformerFactory::TransformWindowDefinition(PEGTransformer& transformer,
       list_pr.GetChild(2));
   transformer.in_window_definition = false;
   transformer.RegisterWindowClause(
-    list_pr.Child<IdentifierParseResult>(0).identifier, *window_function);
-  return window_function;
+    list_pr.Child<IdentifierParseResult>(0).identifier,
+    std::move(window_function));
+  return nullptr;
 }
 
 static void SetSampleSize(SampleOptions& options, const Value& value,

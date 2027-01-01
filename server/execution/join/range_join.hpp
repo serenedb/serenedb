@@ -157,12 +157,6 @@ class PhysicalRangeJoin : public PhysicalComparisonJoin {
   // Compare conditions for priority
   static bool LessThan(const JoinCondition& a, const JoinCondition& b);
 
-  // Apply a tail condition to the current selection
-  static idx_t SelectJoinTail(const ExpressionType& condition,
-                              const Vector& left, const Vector& right,
-                              const SelectionVector* sel, idx_t count,
-                              SelectionVector* true_sel);
-
   //! Utility to project full width internal chunks to projected results
   void ProjectResult(DataChunk& chunk, DataChunk& result) const;
 };

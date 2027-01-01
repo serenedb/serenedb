@@ -27,6 +27,8 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <string>
+#include <utility>
 
 #include "iresearch/io/files/async_memory_governor.hpp"
 #include "iresearch/parallel/task_executor.hpp"
@@ -47,6 +49,32 @@ class AsyncWritePayload {
 };
 
 using AsyncWriteBuffer = AsyncWritePayload;
+
+class StringPayload final : public AsyncWritePayload {
+ public:
+  explicit StringPayload(std::string bytes_p) : bytes(std::move(bytes_p)) {}
+
+  data_ptr_t Ptr() final { return data_ptr_cast(bytes.data()); }
+  idx_t Size() const final { return bytes.size(); }
+
+ private:
+  std::string bytes;
+};
+
+template<typename OWNER>
+class HeldPayload final : public AsyncWritePayload {
+ public:
+  HeldPayload(OWNER owner_p, data_ptr_t data_p, idx_t size_p)
+    : owner(std::move(owner_p)), data(data_p), size(size_p) {}
+
+  data_ptr_t Ptr() final { return data; }
+  idx_t Size() const final { return size; }
+
+ private:
+  OWNER owner;
+  data_ptr_t data;
+  idx_t size;
+};
 
 class AsyncWriteQueue {
  public:

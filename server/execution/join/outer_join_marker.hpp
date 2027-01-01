@@ -11,33 +11,12 @@
 
 #pragma once
 
-#include <absl/synchronization/mutex.h>
-
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/join/comparison_join.hpp"
 #include "server/execution/operator.hpp"
 
 namespace duckdb {
-
-struct OuterJoinGlobalScanState {
-  absl::Mutex lock;
-  ColumnDataCollection* data = nullptr;
-  ColumnDataParallelScanState global_scan;
-  std::atomic<idx_t> rows_scanned{0};
-
-  ProgressData GetProgress() const {
-    return ProgressData::Of(rows_scanned.load(), data->Count());
-  }
-};
-
-struct OuterJoinLocalScanState {
-  void Reset();
-
-  DataChunk scan_chunk;
-  SelectionVector match_sel;
-  ColumnDataLocalScanState local_scan;
-};
 
 class OuterJoinMarker {
  public:
@@ -62,18 +41,6 @@ class OuterJoinMarker {
   //! right-outer join scan
   idx_t MaxThreads() const { return count / (STANDARD_VECTOR_SIZE * 10ULL); }
 
-  //! Initialize a scan
-  void InitializeScan(ColumnDataCollection& data,
-                      OuterJoinGlobalScanState& gstate);
-
-  //! Initialize a local scan
-  void InitializeScan(OuterJoinGlobalScanState& gstate,
-                      OuterJoinLocalScanState& lstate);
-
-  //! Perform the scan
-  void Scan(OuterJoinGlobalScanState& gstate, OuterJoinLocalScanState& lstate,
-            DataChunk& result);
-
   //! Read-only matches vector
   const bool* GetMatches() const { return found_match.get(); }
 
@@ -81,6 +48,60 @@ class OuterJoinMarker {
   bool enabled;
   std::unique_ptr<bool[]> found_match;
   idx_t count{0};
+};
+
+class OuterJoinLocalSourceState final : public LocalSourceState {
+ public:
+  explicit OuterJoinLocalSourceState(const ColumnDataCollection& rhs)
+    : match_sel(STANDARD_VECTOR_SIZE) {
+    rhs.InitializeScanChunk(scan_chunk);
+  }
+
+  bool SupportsReuse() const final { return true; }
+
+  void Reset(ExecutionContext&, GlobalSourceState&) final {
+    scan_chunk.Reset();
+    local_scan = ColumnDataLocalScanState();
+  }
+
+  DataChunk scan_chunk;
+  SelectionVector match_sel;
+  ColumnDataLocalScanState local_scan;
+};
+
+class OuterJoinGlobalSourceState final : public GlobalSourceState {
+ public:
+  OuterJoinGlobalSourceState(const OuterJoinMarker& marker,
+                             const ColumnDataCollection& rhs)
+    : marker(marker), rhs(rhs) {
+    rhs.InitializeScan(global_scan);
+  }
+
+  idx_t MaxThreads() final { return marker.MaxThreads(); }
+
+  bool SupportsReuse() const final { return true; }
+
+  void Reset(ClientContext& context) final {
+    rows_scanned = 0;
+    rhs.InitializeScan(global_scan);
+    GlobalSourceState::Reset(context);
+  }
+
+  std::unique_ptr<LocalSourceState> GetLocalState() const {
+    return std::make_unique<OuterJoinLocalSourceState>(rhs);
+  }
+
+  ProgressData GetProgress() const {
+    return ProgressData::Of(rows_scanned.load(), rhs.Count());
+  }
+
+  SourceResultType GetData(LocalSourceState& lstate_p, DataChunk& result);
+
+ private:
+  const OuterJoinMarker& marker;
+  const ColumnDataCollection& rhs;
+  ColumnDataParallelScanState global_scan;
+  std::atomic<idx_t> rows_scanned{0};
 };
 
 }  // namespace duckdb

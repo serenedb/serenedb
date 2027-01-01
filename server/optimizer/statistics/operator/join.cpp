@@ -206,16 +206,9 @@ void StatisticsPropagator::PropagateStatistics(
           // the semantics of restricting to a single match
           // so we can't replace it with an equi-join on the remaining
           // conditions.
-          if (join.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
-            switch (condition.GetComparisonType()) {
-              case ExpressionType::COMPARE_GREATERTHAN:
-              case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-              case ExpressionType::COMPARE_LESSTHAN:
-              case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-                continue;
-              default:
-                break;
-            }
+          if (join.type == LogicalOperatorType::LOGICAL_ASOF_JOIN &&
+              IsOrderingComparison(condition.GetComparisonType())) {
+            continue;
           }
           if (join.conditions.size() > 1) {
             // there are multiple conditions: erase this condition

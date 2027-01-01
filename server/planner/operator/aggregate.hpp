@@ -75,6 +75,13 @@ class LogicalAggregate : public LogicalOperator {
   const Expression& GetGroupExpression(ProjectionIndex group_col_idx) const {
     return GetExpression(ColumnBinding(group_index, group_col_idx));
   }
+  bool HasOneGrouping() const {
+    return grouping_sets.size() <= 1 && grouping_functions.empty();
+  }
+  bool GroupsByAll() const {
+    return grouping_sets.empty() || (grouping_sets.size() == 1 &&
+                                     grouping_sets[0].size() == groups.size());
+  }
   bool IgnoresDuplicates() const;
   bool KeepsAnyRow() const;
   optional_ptr<const Expression> BoundedInput(ColumnBinding output,

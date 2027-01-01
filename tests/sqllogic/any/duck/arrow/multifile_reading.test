@@ -182,7 +182,7 @@ orange	valencia	96.7
 statement ok
 CREATE TABLE T_2 (fruit varchar, variety varchar, weight double);
 
-statement error Unsupported option for COPY
+statement error (Unsupported option for COPY|Unrecognized option "made_up_option" for arrows)
 COPY T_2 FROM '${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/*.arrow' (FORMAT arrows, Made_up_option FALSE)
 
 statement ok

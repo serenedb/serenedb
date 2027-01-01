@@ -243,18 +243,6 @@ bool JoinFilterPushdownUtil::JoinTypeIsSupported(JoinType join_type) {
   return DropsUnmatched(join_type, 0) && join_type != JoinType::RIGHT_ANTI;
 }
 
-bool JoinFilterPushdownUtil::IsRangeComparison(ExpressionType comparison) {
-  switch (comparison) {
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return true;
-    default:
-      return false;
-  }
-}
-
 static bool IsSameFilterOfAnyColumn(const JoinFilterPushdownColumn& a,
                                     const JoinFilterPushdownColumn& b) {
   return a.join_filter_idx == b.join_filter_idx && a.mode == b.mode &&

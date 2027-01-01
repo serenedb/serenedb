@@ -74,16 +74,11 @@ AsyncFileWriter::AsyncFileWriter(ClientContext& context_p, FileSystem& fs,
 
 AsyncFileWriter::~AsyncFileWriter() { Abort(); }
 
-std::unique_ptr<AsyncWritePayload> AsyncFileWriter::Copy(const_data_ptr_t data,
-                                                         idx_t size) const {
-  auto copied = std::make_unique<CopiedBytes>(context, size);
-  copied->Append(data, size);
-  return copied;
-}
-
 void AsyncFileWriter::WriteData(const_data_ptr_t data, idx_t size) {
   if (queue && size >= STAGING_BYTES) {
-    WriteData(Copy(data, size));
+    auto copied = std::make_unique<CopiedBytes>(context, size);
+    copied->Append(data, size);
+    WriteData(std::move(copied));
     return;
   }
   total_written += size;

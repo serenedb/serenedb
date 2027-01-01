@@ -37,8 +37,6 @@ class AsyncFileWriter {
   AsyncFileWriter(const AsyncFileWriter&) = delete;
   AsyncFileWriter& operator=(const AsyncFileWriter&) = delete;
 
-  std::unique_ptr<AsyncWritePayload> Copy(const_data_ptr_t data,
-                                          idx_t size) const;
   void WriteData(const_data_ptr_t data, idx_t size);
   void WriteData(std::unique_ptr<AsyncWritePayload> payload);
   void ApplyBackpressure();

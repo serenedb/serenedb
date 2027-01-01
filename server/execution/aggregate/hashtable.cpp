@@ -387,6 +387,11 @@ void GroupedAggregateHashTable::Resize(idx_t size) {
   Verify();
 }
 
+void GroupedAggregateHashTable::GrowFor(const idx_t row_count) {
+  Resize(std::max({2 * Capacity(), next_capacity,
+                   MinimumCapacityForCount(Count() + row_count)}));
+}
+
 static void SaltIncrementAndWrap(idx_t& offset, const idx_t& salt,
                                  const idx_t& capacity_mask) {
   // How many of the uppermost bits of the salt to determine the linear probing
@@ -1053,8 +1058,7 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   if (Count() + chunk_size > Capacity() ||
       Count() + chunk_size > ResizeThreshold()) {
     Verify();
-    Resize(
-      std::max(Capacity() * 2, MinimumCapacityForCount(Count() + chunk_size)));
+    GrowFor(chunk_size);
   }
   auto* const entries = pointer_table.Entries();
   const auto capacity = Capacity();
@@ -1840,8 +1844,7 @@ void GroupedAggregateHashTable::AdoptRows(
   static constexpr idx_t PREFETCHED_ROWS = 16;
   static constexpr idx_t MOST_PREFETCHED_BYTES = 512;
   if (Count() + row_count > ResizeThreshold()) {
-    Resize(
-      std::max(Capacity() * 2, MinimumCapacityForCount(Count() + row_count)));
+    GrowFor(row_count);
   }
   auto* const entries = pointer_table.Entries();
   const auto bitmask = pointer_table.Mask();
@@ -2130,6 +2133,7 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
   // count. This avoids clearing a large pointer table (O(max_capacity)) when
   // prior iterations processed few rows. The HT will grow during the iteration
   // if more groups are encountered.
+  next_capacity = 0;
   pointer_table.Allocate(buffer_manager.GetBufferAllocator(),
                          MinimumCapacityForCount(prev_count));
   pointer_table.Clear();

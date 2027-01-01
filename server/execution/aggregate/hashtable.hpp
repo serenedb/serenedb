@@ -339,6 +339,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
 
   //! Resize the HT to the specified size. Must be larger than the current size.
   void Resize(idx_t size);
+  void GrowsTo(const idx_t capacity) { next_capacity = capacity; }
   std::vector<data_ptr_t> AllRows();
   void KeepRows(const data_ptr_t* rows, idx_t row_count, idx_t new_capacity);
   std::span<const data_t> OldestRows();
@@ -444,6 +445,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! The hash map of the HT. Its capacity can be increased using
   //! GroupedAggregateHashTable::Resize
   PointerTable pointer_table;
+  idx_t next_capacity = 0;
   //! Offset of the hash column in the rows
   idx_t hash_offset;
 
@@ -493,6 +495,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   void InitializePartitionedData();
   void AppendGroups(const SelectionVector& sel, idx_t count);
   void InsertRow(data_ptr_t row_location);
+  void GrowFor(idx_t row_count);
   struct RowKeys {
     explicit RowKeys(const TupleDataLayout& layout);
     bool AreEqual(const_data_ptr_t row, const_data_ptr_t other) const;

@@ -151,6 +151,7 @@ struct RadixHTConfig {
   idx_t GetRadixBits() const;
   idx_t MaximumSinkRadixBits(idx_t width) const;
   bool GrowsTables() const;
+  idx_t FirstCapacity(idx_t first_rows) const;
 
  private:
   void SetRadixBitsInternal(idx_t radix_bits_p, bool external);
@@ -792,6 +793,15 @@ idx_t RadixHTConfig::SinkCapacity() const {
                               most_groups + 3 * STANDARD_VECTOR_SIZE));
 }
 
+idx_t RadixHTConfig::FirstCapacity(const idx_t first_rows) const {
+  const auto expects_one_chunk = first_rows < STANDARD_VECTOR_SIZE &&
+                                 sink.likely_rows <= STANDARD_VECTOR_SIZE;
+  return expects_one_chunk
+           ? std::min(sink_capacity,
+                      GroupedAggregateHashTable::InitialCapacity())
+           : sink_capacity;
+}
+
 struct LookupRest {
   idx_t length = 1;
   idx_t tables_left = 0;
@@ -807,7 +817,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
                      RadixHTGlobalSinkState& gstate);
   void CreateTable(ClientContext& context,
                    const RadixPartitionedHashTable& radix_ht,
-                   RadixHTGlobalSinkState& gstate);
+                   RadixHTGlobalSinkState& gstate, idx_t first_rows);
   void StartTable(RadixHTGlobalSinkState& gstate);
   void AbandonTable();
   void DestroyData();
@@ -918,7 +928,7 @@ void RadixHTLocalSinkState::AbandonTable() {
   if (bounded_groups) {
     bounded_groups->ForgetTable(*ht);
   }
-  ht->Abandon();
+  ht->Abandon(std::max(ht->Capacity(), least_capacity));
   looks = {};
   sunk_before = static_cast<double>(ht->GetSinkCount());
   offered_before = OfferedRows();
@@ -964,9 +974,10 @@ void RadixHTLocalSinkState::ResetForReuse(
 
 void RadixHTLocalSinkState::CreateTable(
   ClientContext& context, const RadixPartitionedHashTable& radix_ht,
-  RadixHTGlobalSinkState& gstate) {
-  ht = radix_ht.CreateHT(context, gstate.config.sink_capacity,
+  RadixHTGlobalSinkState& gstate, const idx_t first_rows) {
+  ht = radix_ht.CreateHT(context, gstate.config.FirstCapacity(first_rows),
                          gstate.config.GetRadixBits());
+  ht->GrowsTo(gstate.config.sink_capacity);
   StartTable(gstate);
 }
 
@@ -1119,7 +1130,6 @@ void DecideAdaptation(RadixHTGlobalSinkState& gstate,
       lstate.local_sink_capacity = lstate.least_capacity;
       lstate.grown_capacity = 0;
       lstate.AbandonTable();
-      ht.Resize(lstate.local_sink_capacity);
       ht.SkipLookups(false);
       lstate.lookup_rest = {};
     }
@@ -2057,7 +2067,7 @@ SinkResultType RadixPartitionedHashTable::SinkGroups(ExecutionContext& context,
     return SinkResultType::FINISHED;
   }
   if (!lstate.ht) {
-    lstate.CreateTable(context.client, *this, gstate);
+    lstate.CreateTable(context.client, *this, gstate, groups.size());
   }
 
   if (StoresHashOnly() && lstate.DropNulls(groups)) {
@@ -2149,7 +2159,7 @@ void RadixPartitionedHashTable::TakeRows(
   auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
   auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
   if (!lstate.ht) {
-    lstate.CreateTable(context.client, *this, gstate);
+    lstate.CreateTable(context.client, *this, gstate, rows.size());
   }
   for (idx_t begin = 0; begin < rows.size(); begin += STANDARD_VECTOR_SIZE) {
     context.client.InterruptCheck();

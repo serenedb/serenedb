@@ -727,9 +727,12 @@ static void ChooseFirstUnits(ScanGlobalState& g,
     g.workers, units < kUnitsPerPlace * kEnoughPlaces ? 2 : kEnoughPlaces,
     std::clamp(units / kUnitsPerPlace, kEnoughPlaces,
                irs::KeySampler::kMostPlaces));
-  for (size_t place = 1; place <= places; ++place) {
+  const size_t slices = g.units.Slices();
+  for (size_t place = 0; place < places; ++place) {
     g.first_units.push_back(
-      static_cast<uint32_t>(irs::ScatteredPlace(place, units)));
+      places <= slices
+        ? g.units.SliceOf(place * slices / places).next
+        : static_cast<uint32_t>(irs::ScatteredPlace(place + 1, units)));
   }
   g.trial->StartTrial(context, places, g.view.version->LiveDocs());
 }

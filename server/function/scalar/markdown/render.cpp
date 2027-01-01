@@ -218,8 +218,11 @@ void Emit(std::string& out, std::string_view style, std::string_view text,
   }
 }
 
-auto SplitWords(std::string_view text) {
-  return absl::StrSplit(text, absl::ByAnyChar(kBlanks), absl::SkipEmpty());
+std::string_view NextWord(std::string_view& text) {
+  text.remove_prefix(std::min(text.find_first_not_of(kBlanks), text.size()));
+  const auto word = text.substr(0, text.find_first_of(kBlanks));
+  text.remove_prefix(word.size());
+  return word;
 }
 
 bool StartsWithSpace(std::string_view text) {
@@ -232,7 +235,7 @@ bool EndsWithSpace(std::string_view text) {
 
 size_t LongestWordWidth(std::string_view text) {
   size_t longest = 0;
-  for (const auto word : SplitWords(text)) {
+  for (auto word = NextWord(text); !word.empty(); word = NextWord(text)) {
     longest = std::max(longest, Width(word));
   }
   return longest;
@@ -298,7 +301,11 @@ void WrapLines(std::span<const Run> runs, int32_t width, auto&& write_line) {
       pending_space = true;
     }
     bool first_word = true;
-    const auto wrap = [&](std::string_view word) {
+    std::string_view rest = run.text;
+    const auto next_word = [&] {
+      return run.atomic ? std::exchange(rest, {}) : NextWord(rest);
+    };
+    for (auto word = next_word(); !word.empty(); word = next_word()) {
       auto word_width = Width(word);
       const auto glued = used != 0 && !pending_space && first_word;
       const size_t sep = used != 0 && !glued ? 1 : 0;
@@ -326,25 +333,16 @@ void WrapLines(std::span<const Run> runs, int32_t width, auto&& write_line) {
         chain_used = used;
       }
       while (!run.atomic && word_width > budget) {
-        std::string_view rest = word;
-        const auto head = TakeWidth(rest, budget);
+        const auto head = TakeWidth(word, budget);
         Emit(line, run.style, head, run.url);
         used = Width(head);
         flush();
-        word = rest;
         word_width = Width(word);
       }
       Emit(line, run.style, word, run.url);
       used += word_width;
       first_word = false;
       pending_space = false;
-    };
-    if (run.atomic) {
-      wrap(run.text);
-    } else {
-      for (const auto word : SplitWords(run.text)) {
-        wrap(word);
-      }
     }
     if (EndsWithSpace(run.text)) {
       pending_space = true;

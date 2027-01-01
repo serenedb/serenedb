@@ -41,7 +41,7 @@ INSERT INTO papich_gen (k, b) VALUES (3, 11);
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

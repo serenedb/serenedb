@@ -27,7 +27,7 @@ segments
 40
 
 statement ok
-SET sdb_faults = 'sorted_merge_4_inputs_max';
+SET GLOBAL sdb_faults = 'sorted_merge_4_inputs_max';
 
 statement ok
 SET threads = 4;
@@ -36,7 +36,7 @@ statement ok
 VACUUM (COMPACT_TABLE) scm;
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT count(DISTINCT rowid >> 32) AS segments, count(*) AS rows, sum(k) AS keys FROM scm;

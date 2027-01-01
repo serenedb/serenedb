@@ -48,7 +48,7 @@ CHECKPOINT ckpt_emptied;
 
 connection default
 statement ok
-SET sdb_faults = 'search_cleanup_after_remove';
+SET GLOBAL sdb_faults = 'search_cleanup_after_remove';
 
 
 connection holder
@@ -58,12 +58,12 @@ COMMIT;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_cleanup_after_remove:parked';
+SET GLOBAL sdb_faults = '-search_cleanup_after_remove:parked';
 
 
 connection default
 statement ok
-SET sdb_faults = 'search_cleanup_after_remove:release';
+SET GLOBAL sdb_faults = 'search_cleanup_after_remove:release';
 
 
 connection checkpointer
@@ -76,7 +76,7 @@ test -z "$(find ${SDB_DATADIR}/segments -type f)"
 
 connection victim
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 
 connection victim

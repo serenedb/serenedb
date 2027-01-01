@@ -413,13 +413,14 @@ void GroupCounts::ChooseFirstBins() {
 
 uint64_t GroupCounts::TakeBins() {
   const auto range = _rounds.Taken(KeyRank::CountOf(_floor));
+  const uint64_t usual_load = _usual_load;
   uint64_t most_left_out = 0;
   size_t joined_bins = 0;
   uint64_t taken = 0;
   for (size_t bin = 0; bin < HashRun::kBins; ++bin) {
     const uint64_t load = _loads[bin];
     const bool takes = load >= range.low && load < range.high;
-    const bool joins = takes && load > _usual_load;
+    const bool joins = takes && load > usual_load;
     _bins.Set(bin, takes + joins);
     joined_bins += joins;
     taken += takes ? load : 0;

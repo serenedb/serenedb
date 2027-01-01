@@ -11,9 +11,11 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/vector/array.hpp"
 #include "iresearch/vector/data_chunk.hpp"
-#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 #include "server/function/scalar/list/functions.hpp"
 #include "server/function/scalar/nested_functions.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -102,38 +104,6 @@ struct SetSelectionVectorWhere {
   }
 };
 
-void AddNulls(Vector& vector, const ValidityMask& valid, idx_t count) {
-  if (valid.CannotHaveNull()) {
-    return;
-  }
-  FlatVector::ValidityMutable(vector).Combine(valid, count);
-  const auto& type = vector.GetType();
-  switch (type.InternalType()) {
-    case PhysicalType::STRUCT:
-      for (auto& entry : StructVector::GetEntries(vector)) {
-        ValidityMask own{count};
-        own.Copy(valid, count);
-        AddNulls(entry, own, count);
-      }
-      break;
-    case PhysicalType::ARRAY: {
-      const auto size = ArrayType::GetSize(type);
-      ValidityMask elements{count * size};
-      for (idx_t row = 0; row < count; ++row) {
-        if (!valid.RowIsValid(row)) {
-          for (idx_t i = 0; i < size; ++i) {
-            elements.SetInvalid(row * size + i);
-          }
-        }
-      }
-      AddNulls(ArrayVector::GetChildMutable(vector), elements, count * size);
-      break;
-    }
-    default:
-      break;
-  }
-}
-
 template<typename OP>
 void ListSelectFunction(const DataChunk& args, ExpressionState& state,
                         Vector& result) {
@@ -213,7 +183,9 @@ void ListSelectFunction(const DataChunk& args, ExpressionState& state,
     result_entry.Slice(input_entry, result_selection_vec, offset);
     result_entry.Flatten();
 
-    AddNulls(result_entry, entry_validity_mask, offset);
+    FlatVector::ValidityMutable(result_entry)
+      .Combine(entry_validity_mask, offset);
+    FlatVector::SetChildNulls(result_entry, entry_validity_mask, offset);
   }
 }
 

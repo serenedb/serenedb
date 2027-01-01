@@ -1,0 +1,48 @@
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD arrow;
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads = 4;
+
+statement count 4100
+COPY (
+    SELECT i AS tick,
+           CASE WHEN i < 2048 THEN 'Pudge' WHEN i < 4096 THEN 'Rubick' ELSE 'Chinchopa' END AS caster,
+           CASE WHEN i < 2048 THEN 'hook' WHEN i < 4096 THEN repeat('stolen', 200) ELSE NULL END AS message
+    FROM range(4100) rounds(i) ORDER BY i
+) TO '${__TEST_DIR__}/replay.arrow' (FORMAT arrow, ROW_GROUP_SIZE 2048);
+
+query
+SELECT caster, min(tick) AS first_tick, max(tick) AS last_tick, count(*) AS lines,
+       sum(length(message)) AS letters
+FROM read_arrow('${__TEST_DIR__}/replay.arrow') GROUP BY caster ORDER BY first_tick;
+----
+caster	first_tick	last_tick	lines	letters
+Pudge	0	2047	2048	8192
+Rubick	2048	4095	2048	2457600
+Chinchopa	4096	4099	4	NULL
+
+query
+SELECT tick, caster, right(message, 6) AS suffix
+FROM read_arrow('${__TEST_DIR__}/replay.arrow')
+WHERE tick IN (2047, 2048, 3072, 4095, 4096, 4100)
+ORDER BY tick;
+----
+tick	caster	suffix
+2047	Pudge	hook
+2048	Rubick	stolen
+3072	Rubick	stolen
+4095	Rubick	stolen
+4096	Chinchopa	NULL
+
+query
+SELECT count(*) AS messages FROM read_arrow('${__TEST_DIR__}/replay.arrow');
+----
+messages
+4100

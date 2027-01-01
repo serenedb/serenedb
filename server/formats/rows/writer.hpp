@@ -35,6 +35,7 @@
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/string/scattered_texts.hpp"
 #include "iresearch/vector/rows.hpp"
 #include "iresearch/vector/vector.hpp"
 
@@ -103,7 +104,14 @@ TextColumn BindTextStrings(const TextStringCell& cell) {
     const auto null_size = static_cast<uint32_t>(cell.null_text.size());
     auto plain =
       reinterpret_cast<bool*>(cell.arena->Allocate(std::max<idx_t>(count, 1)));
+    const auto text_at = [&](idx_t i) IRS_FORCE_INLINE {
+      return rows.Find(values, begin + i);
+    };
+    const bool scattered = irs::AreTextsScattered(count, text_at);
     for (idx_t i = 0; i < count; i++) {
+      if (scattered) {
+        irs::PrefetchTextAhead(i, count, text_at);
+      }
       const auto idx = rows.Index(begin + i);
       if (!rows.Valid(idx)) {
         sizes[i] = null_size;

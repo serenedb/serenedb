@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE courier_backpacks (hero VARCHAR, stash MAP(SMALLINT, DECIMAL(6,2)));
+
+statement ok
+INSERT INTO courier_backpacks VALUES
+  ('Pudge', MAP {1: 322.12}),
+  ('Meepo', MAP {1: 322.49}),
+  ('Riki', MAP {1: NULL}),
+  ('Chinchopa', MAP {322: 1.00});
+
+query
+SELECT hero FROM courier_backpacks
+WHERE stash::MAP(INTEGER, DECIMAL(9,3)) = MAP {1: 322.120}
+ORDER BY hero;
+----
+hero
+Pudge
+
+query
+SELECT hero FROM courier_backpacks
+WHERE stash::MAP(INTEGER, INTEGER) = MAP {1: 322}
+ORDER BY hero;
+----
+hero
+Meepo
+Pudge
+
+query
+SELECT hero, TRY_CAST(stash AS MAP(TINYINT, BIGINT))::VARCHAR AS delivery
+FROM courier_backpacks
+WHERE TRY_CAST(stash AS MAP(TINYINT, BIGINT)) IS DISTINCT FROM MAP {1::TINYINT: 322::BIGINT}
+ORDER BY hero;
+----
+hero	delivery
+Chinchopa	NULL
+Riki	{1=NULL}

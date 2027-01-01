@@ -518,6 +518,9 @@ void OrderedWords(const duckdb::Vector& values, size_t count, uint64_t* to) {
   irs::Resolve<duckdb::FixedWidthTypes>(
     values.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
       FillWords<0, T>(format, count, 0, 0, to);
+      if constexpr (kOrderedWords<T> == 2) {
+        FillWords<1, T>(format, count, 0, 0, to + count);
+      }
     });
 }
 

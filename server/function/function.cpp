@@ -375,6 +375,12 @@ std::string_view BindFunctionInput::GetArgumentName(
                                      : std::string_view{parameter.GetName()};
 }
 
+void BindFunctionInput::RequireKnownTypes() const {
+  for (const auto& argument : _arguments) {
+    RequireKnown(argument->GetReturnType());
+  }
+}
+
 std::unique_ptr<Expression> BindFunctionInput::CastToParameter(
   idx_t index) const {
   const auto& types = _function.GetArguments();

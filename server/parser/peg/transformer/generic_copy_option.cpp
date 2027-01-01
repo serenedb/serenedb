@@ -114,11 +114,11 @@ static std::unique_ptr<ParsedExpression> CreateExpressionRowFunction(
   return CreateRowFunction(std::move(children));
 }
 
-static GenericCopyOption BuildGenericCopyOption(
-  const Identifier& generic_copy_option_name,
+GenericCopyOption PEGTransformerFactory::TransformGenericCopyOption(
+  PEGTransformer& transformer, const Identifier& copy_option_name,
   std::optional<GenericCopyOptionValue> generic_copy_option_value) {
   GenericCopyOption copy_option;
-  copy_option.name = generic_copy_option_name;
+  copy_option.name = copy_option_name;
   const bool has_value =
     generic_copy_option_value && generic_copy_option_value->has_value;
   if (!has_value && copy_option.name == "partition_path") {
@@ -178,25 +178,18 @@ static GenericCopyOption BuildGenericCopyOption(
   return copy_option;
 }
 
-GenericCopyOption PEGTransformerFactory::TransformGenericCopyOption(
-  PEGTransformer& transformer, const Identifier& copy_option_name,
-  std::optional<GenericCopyOptionValue> generic_copy_option_value) {
-  return BuildGenericCopyOption(copy_option_name,
-                                std::move(generic_copy_option_value));
-}
-
 GenericCopyOption PEGTransformerFactory::TransformOrderByCopyOption(
   PEGTransformer& transformer,
   std::optional<GenericCopyOptionValue> generic_copy_option_value) {
-  return BuildGenericCopyOption(Identifier("order_by"),
-                                std::move(generic_copy_option_value));
+  return TransformGenericCopyOption(transformer, Identifier("order_by"),
+                                    std::move(generic_copy_option_value));
 }
 
 GenericCopyOption PEGTransformerFactory::TransformPartitionedByCopyOption(
   PEGTransformer& transformer,
   std::optional<GenericCopyOptionValue> generic_copy_option_value) {
-  return BuildGenericCopyOption(Identifier("partition_by"),
-                                std::move(generic_copy_option_value));
+  return TransformGenericCopyOption(transformer, Identifier("partition_by"),
+                                    std::move(generic_copy_option_value));
 }
 
 GenericCopyOptionValue

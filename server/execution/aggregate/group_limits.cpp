@@ -198,9 +198,9 @@ void ShareNewGroups(duckdb::GroupedAggregateHashTable& table, auto& shared) {
 
 size_t AddAndShare(duckdb::GroupedAggregateHashTable& table,
                    duckdb::DataChunk& groups, duckdb::DataChunk& payload,
-                   const std::vector<duckdb::idx_t>& filter, auto& shared) {
+                   auto& shared) {
   table.KeepNewRows(true);
-  const size_t added = table.AddChunk(groups, payload, filter);
+  const size_t added = table.AddChunk(groups, payload);
   ShareNewGroups(table, shared);
   return added;
 }
@@ -987,8 +987,8 @@ void SelectedGroups::Slice(duckdb::DataChunk& groups,
     return;
   }
   if (_groups.ColumnCount() == 0) {
-    _groups.InitializeEmpty(groups.GetTypes());
-    _payload.InitializeEmpty(payload.GetTypes());
+    _groups.InitializeEmpty(groups);
+    _payload.InitializeEmpty(payload);
   }
   _groups.Slice(groups, sel, count);
   _payload.Slice(payload, sel, count);
@@ -1083,7 +1083,7 @@ void SelectedGroups::TakeRuns(duckdb::DataChunk& groups,
     _first_rows.Initialize(STANDARD_VECTOR_SIZE);
   }
   if (_runs.groups.ColumnCount() == 0) {
-    _runs.groups.InitializeEmpty(groups.GetTypes());
+    _runs.groups.InitializeEmpty(groups);
   }
   size_t rows = 0;
   for (size_t i = 0; i < count; ++i) {
@@ -1102,12 +1102,10 @@ void SelectedGroups::TakeRuns(duckdb::DataChunk& groups,
   Slice(groups, payload, _rows, rows);
 }
 
-size_t SelectedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
-                             const std::vector<duckdb::idx_t>& filter) {
-  return !_taken_hashes
-           ? table.AddChunk(*_taken_groups, *_taken_payload, filter)
-           : table.AddChunk(*_taken_groups, *_taken_runs, *_taken_hashes,
-                            *_taken_payload, filter);
+size_t SelectedGroups::AddTo(duckdb::GroupedAggregateHashTable& table) {
+  return !_taken_hashes ? table.AddChunk(*_taken_groups, *_taken_payload)
+                        : table.AddChunk(*_taken_groups, *_taken_runs,
+                                         *_taken_hashes, *_taken_payload);
 }
 
 GroupsInBound::GroupsInBound(duckdb::Allocator& allocator, GroupBound& bound)
@@ -1214,9 +1212,8 @@ double GroupsInBound::PartOfFrequentWithin(const RowSample& sample,
                               are_frequent);
 }
 
-size_t GroupsInBound::AddTo(duckdb::GroupedAggregateHashTable& table,
-                            const std::vector<duckdb::idx_t>& filter) {
-  const size_t created = _selected.AddTo(table, filter);
+size_t GroupsInBound::AddTo(duckdb::GroupedAggregateHashTable& table) {
+  const size_t created = _selected.AddTo(table);
   _narrows |= created > 2 * _bound.limit;
   return created;
 }
@@ -1311,13 +1308,11 @@ void BoundedGroups::StartCounting(Counting counting) {
 
 template<typename Groups>
 size_t BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
-                            Groups& groups,
-                            const std::vector<duckdb::idx_t>& filter,
-                            size_t rows_in_bound) {
+                            Groups& groups, size_t rows_in_bound) {
   const bool waits_for_limit = _counting == Counting::Alone && !_own;
   AddPoints();
   table.KeepNewRows(!_keeps_all && !waits_for_limit);
-  const size_t created = groups.AddTo(table, filter);
+  const size_t created = groups.AddTo(table);
   const bool is_counted = std::exchange(_is_counted, false);
   _finds_new_groups = 2 * created >= groups.CountOfRuns();
   if (created == 0 || _keeps_all) {
@@ -1350,11 +1345,9 @@ size_t BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
 }
 
 template size_t BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable&,
-                                     GroupsInBound&,
-                                     const std::vector<duckdb::idx_t>&, size_t);
+                                     GroupsInBound&, size_t);
 template size_t BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable&,
-                                     SelectedGroups&,
-                                     const std::vector<duckdb::idx_t>&, size_t);
+                                     SelectedGroups&, size_t);
 
 bool BoundedGroups::CanCountAhead(GroupsInBound& groups) {
   constexpr size_t kLeastGroups = STANDARD_VECTOR_SIZE / 4;
@@ -1798,7 +1791,7 @@ duckdb::DataChunk& ChunkPart::Of(duckdb::DataChunk& chunk, size_t begin,
     return chunk;
   }
   if (_part.ColumnCount() == 0) {
-    _part.InitializeEmpty(chunk.GetTypes());
+    _part.InitializeEmpty(chunk);
   }
   _part.Slice(chunk, begin, end);
   return _part;
@@ -1870,8 +1863,7 @@ bool FirstGroups::StillPays() {
 }
 
 bool FirstGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
-                        duckdb::DataChunk& groups, duckdb::DataChunk& payload,
-                        const std::vector<duckdb::idx_t>& filter) {
+                        duckdb::DataChunk& groups, duckdb::DataChunk& payload) {
   constexpr size_t kRowsPerShare = 4 * STANDARD_VECTOR_SIZE;
   const size_t count = groups.size();
   if (_phase != Phase::Shares && _first.IsFinal()) {
@@ -1888,7 +1880,7 @@ bool FirstGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
   if (_phase != Phase::Shares) {
     table.KeepNewRows(false);
     table.ForgetNewRows();
-    const size_t created = table.AddChunk(groups, payload, filter);
+    const size_t created = table.AddChunk(groups, payload);
     if (_phase == Phase::Looks) {
       Look(created);
     }
@@ -1898,20 +1890,19 @@ bool FirstGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
     count, [&] { return !_first.IsFinal(); },
     [&](size_t begin, size_t end) {
       return AddAndShare(table, _groups.Of(groups, begin, end),
-                         _payload.Of(payload, begin, end), filter, _first);
+                         _payload.Of(payload, begin, end), _first);
     });
   if (begin == count) {
     return true;
   }
   return AddKnown(table, _groups.Of(groups, begin, count),
-                  _payload.Of(payload, begin, count), filter) ||
+                  _payload.Of(payload, begin, count)) ||
          begin != 0;
 }
 
 bool FirstGroups::AddKnown(duckdb::GroupedAggregateHashTable& table,
                            duckdb::DataChunk& groups,
-                           duckdb::DataChunk& payload,
-                           const std::vector<duckdb::idx_t>& filter) {
+                           duckdb::DataChunk& payload) {
   constexpr size_t kChunksPerCheck = 16;
   constexpr size_t kRowsPerUpdate = 16;
   constexpr size_t kUpdatesPerCheck = 2;
@@ -1920,7 +1911,7 @@ bool FirstGroups::AddKnown(duckdb::GroupedAggregateHashTable& table,
   table.KeepNewRows(false);
   if (_unchecked_chunks != 0) {
     --_unchecked_chunks;
-    table.AddChunk(groups, payload, filter);
+    table.AddChunk(groups, payload);
     return true;
   }
   _runs.Hash(groups, _hashes);
@@ -1942,7 +1933,7 @@ bool FirstGroups::AddKnown(duckdb::GroupedAggregateHashTable& table,
       (drops_little && has_room)) {
     _unchecked_chunks = kChunksPerCheck - 1;
   }
-  _selected.AddTo(table, filter);
+  _selected.AddTo(table);
   return true;
 }
 
@@ -1963,8 +1954,8 @@ void FoundGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
   _steps.Add(
     groups.size(), [&] { return _found.IsOpen(); },
     [&](size_t begin, size_t end) {
-      const size_t added = AddAndShare(table, _groups.Of(groups, begin, end),
-                                       _no_payload, _no_filter, _found);
+      const size_t added =
+        AddAndShare(table, _groups.Of(groups, begin, end), _no_payload, _found);
       if (!table.SkipsLookups() && table.Count() >= _found.Most()) {
         _found.Close();
       }

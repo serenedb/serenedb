@@ -31,12 +31,20 @@ namespace duckdb {
 class VectorRows {
  public:
   explicit VectorRows(const UnifiedVectorFormat& data)
-    : sel(data.sel->data()), validity(data.validity.GetData()) {}
+    : VectorRows(*data.sel, data.validity) {}
+  VectorRows(const SelectionVector& sel, const ValidityMask& validity)
+    : sel(sel.data()), validity(validity.GetData()) {}
+  bool AllInPlace() const { return !sel && !validity; }
   idx_t Index(idx_t row) const { return sel ? sel[row] : row; }
   bool Valid(idx_t idx) const {
     return !validity || ValidityMask::RowIsValid(
                           validity[idx / ValidityMask::BITS_PER_VALUE],
                           idx % ValidityMask::BITS_PER_VALUE);
+  }
+  template<typename T>
+  const T* Find(const T* values, idx_t row) const {
+    const auto idx = Index(row);
+    return Valid(idx) ? &values[idx] : nullptr;
   }
 
  private:

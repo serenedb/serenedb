@@ -15,11 +15,13 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/keyword_helper.hpp"
 
 namespace duckdb {
 
 std::string MatchRecognizeRef::ToString() const {
+  StackDepth::Check();
   const auto rows_per_match = [&] -> std::string_view {
     switch (config->rows_per_match) {
       case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ONE:

@@ -2,7 +2,9 @@ These JSON files define what the nodes of parsed trees, bound expressions, logic
 
 The build generates `Serialize` and `Deserialize` of every class from them with `scripts/codegen/generate_serialization.py`, and the `functions` that a class or its base class asks for. The class only declares them.
 
-A new member goes into the list, also when nothing writes it to disk (`serialize_skip`): what isn't in the list is neither compared nor copied.
+`server/serialization/children.gen.inc` has the expressions, queries and relations that every query node, relation and result modifier holds, for a class that walks over a parsed tree and includes the file in its body.
+
+A new member goes into the list, also when nothing writes it to disk (`serialize_skip`): what isn't in the list is neither compared nor copied, and no walk visits it.
 
 A class:
 
@@ -12,7 +14,7 @@ A class:
 - `class_type`: makes it a base class. The member of this name tells its children apart.
 - `base`, `enum`: the base class of a child and the values that stand for it. A class with a `base` and a `class_type` only tells its children apart, by a member the base class passes on in `set_parameters`.
 - `set_parameters`: members of a base class that the constructors of its children take.
-- `custom_implementation`: `Serialize` and `Deserialize` are written by hand.
+- `custom_implementation`: `Serialize` and `Deserialize` are written by hand, or nothing needs them.
 - `custom_switch_code`: how a base class reads the child, when it isn't by the child's `Deserialize`.
 - `write_only`: nothing reads it back. The children of a base class inherit it.
 - `functions`: what else is generated. The children of a base class inherit the list, and one that writes a function by hand has its own list without it.
@@ -21,6 +23,7 @@ A class:
   - `Copy`: copies the members, and `CopyBase` those of the base class.
   - `Children`: `Children` and `ChildrenMutable` of the base class.
 - `copied`: the children of the base class get a `Copy`, for logical operators.
+- `children`: the order in which a walk visits the members that hold expressions, queries or relations, when it isn't that of `members`. `scoped_children`: the order for a walk that has to know a relation before the expressions that use it. Both name all such members.
 - `text`: the fields that JSON has instead of the `members`. The JSON of a statement (`json_serialize_sql`) is an interface that other tools read and write, in DuckDB's format, so it changes only when DuckDB's does, and nothing that only our catalog understands belongs into it.
 
 A member:
@@ -33,7 +36,7 @@ A member:
 - `serialize_skip`: isn't written, takes part only in the other generated functions.
 - `equals_skip`: two nodes that differ only here are equal.
 - `named`: a list of expressions whose names count too, such as the columns of a SELECT.
-- `accessor`, `accessor_mut`: how `Children` gets at it.
+- `accessor`, `accessor_mut`: how `Children` and `ChildrenMutable` get at it, a walk by `accessor_mut`.
 
 A field of `text` is the name of a member, or a field of its own with `name`, `type`, `default`, `property` and `serialize_property`, and:
 

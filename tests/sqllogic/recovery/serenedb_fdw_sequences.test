@@ -1,0 +1,108 @@
+control substitution on
+
+# A sequence in a copy of a data directory is read like a table. The directory has the 32 values that a sequence reserves ahead.
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE SEQUENCE sfs_used START 5 INCREMENT 3;
+
+
+statement ok
+CREATE SEQUENCE sfs_new START 40;
+
+
+statement ok
+CREATE TABLE sfs_rows (id INT GENERATED ALWAYS AS IDENTITY, name TEXT);
+
+
+statement ok
+INSERT INTO sfs_rows (name) VALUES ('a'), ('b');
+
+
+statement ok
+CREATE VIEW sfs_view AS SELECT last_value + 1 AS next FROM sfs_used;
+
+
+query
+SELECT nextval('sfs_used') AS first, nextval('sfs_used') AS second;
+----
+first	second
+5	8
+
+
+connection sfs_holder
+query
+SELECT pg_backup_start('sfs') IS NOT NULL AS started;
+----
+started
+t
+
+
+system ok
+rm -rf $__TEST_DIR__/sfs_copy && mkdir -p $__TEST_DIR__/sfs_copy && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/sfs_copy/
+
+
+connection sfs_holder
+statement ok
+SELECT * FROM pg_backup_stop();
+
+
+query
+SELECT nextval('sfs_used') AS third;
+----
+third
+11
+
+
+statement ok
+CREATE SERVER sfs FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfs_copy', database '${__DATABASE__}');
+
+
+query
+SELECT 'used' AS sequence, last_value, is_called FROM sfs.public.sfs_used UNION ALL SELECT 'new', last_value, is_called FROM sfs.public.sfs_new UNION ALL SELECT 'identity', last_value, is_called FROM sfs.public.sfs_rows_id_seq UNION ALL SELECT 'own', last_value, is_called FROM sfs_used ORDER BY 1;
+----
+sequence	last_value	is_called
+identity	34	t
+new	40	f
+own	11	t
+used	101	t
+
+
+query
+SELECT next, (SELECT count(*) FROM sfs.public.sfs_rows) AS rows FROM sfs.public.sfs_view;
+----
+next	rows
+102	2
+
+
+statement ok
+PREPARE sfs_read AS SELECT last_value FROM sfs.public.sfs_used;
+
+
+query
+EXECUTE sfs_read;
+----
+last_value
+101
+
+
+query
+EXECUTE sfs_read;
+----
+last_value
+101
+
+
+statement ok
+DROP SERVER sfs CASCADE;
+
+
+statement ok
+DROP VIEW sfs_view;
+
+
+statement ok
+DROP SEQUENCE sfs_used, sfs_new;
+
+
+statement ok
+DROP TABLE sfs_rows;

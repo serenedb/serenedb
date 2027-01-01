@@ -1,0 +1,70 @@
+statement ok
+CREATE FUNCTION pudge_flesh_heap(stacks INT) RETURNS INT LANGUAGE SQL
+RETURN
+    stacks + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8
+    + 9 + 10 + 11 + 12 + 13 + 14 + 15 + 16
+    + 17 + 18 + 19 + 20 + 21 + 22 + 23 + 24
+    + 25 + 26 + 27 + 28 + 29 + 30 + 31 + 32
+    + 33 + 34 + 35 + 36 + 37 + 38 + 39 + 40
+    + 41 + 42 + 43 + 44 + 45 + 46 + 47 + 48
+    + 49 + 50 + 51 + 52 + 53 + 54 + 55 + 56
+    + 57 + 58 + 59 + 60 + 61 + 62 + 63 + 64;
+
+statement ok
+CREATE FUNCTION pudge_buyback(gold INT) RETURNS INT LANGUAGE SQL
+BEGIN ATOMIC
+    SELECT
+    gold - 1 - 2 - 3 - 4 - 5 - 6 - 7 - 8
+    - 9 - 10 - 11 - 12 - 13 - 14 - 15 - 16
+    - 17 - 18 - 19 - 20 - 21 - 22 - 23 - 24
+    - 25 - 26 - 27 - 28 - 29 - 30 - 31 - 32
+    - 33 - 34 - 35 - 36 - 37 - 38 - 39 - 40
+    - 41 - 42 - 43 - 44 - 45 - 46 - 47 - 48
+    - 49 - 50 - 51 - 52 - 53 - 54 - 55 - 56
+    - 57 - 58 - 59 - 60 - 61 - 62 - 63 - 64;
+END;
+
+query
+SELECT pudge_flesh_heap(322) AS strength, pudge_buyback(pudge_flesh_heap(322)) AS after_buyback;
+----
+strength	after_buyback
+2402	322
+
+statement ok
+CREATE TABLE pudge_score(strength INT);
+
+statement ok
+CREATE PROCEDURE pudge_stack(amount INT) LANGUAGE SQL AS 'INSERT INTO pudge_score VALUES (amount)';
+
+statement ok
+CALL pudge_stack(
+    322 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8
+    + 9 + 10 + 11 + 12 + 13 + 14 + 15 + 16
+    + 17 + 18 + 19 + 20 + 21 + 22 + 23 + 24
+    + 25 + 26 + 27 + 28 + 29 + 30 + 31 + 32
+    + 33 + 34 + 35 + 36 + 37 + 38 + 39 + 40
+    + 41 + 42 + 43 + 44 + 45 + 46 + 47 + 48
+    + 49 + 50 + 51 + 52 + 53 + 54 + 55 + 56
+    + 57 + 58 + 59 + 60 + 61 + 62 + 63 + 64
+);
+
+statement ok
+PREPARE pudge_rank(INT) AS SELECT strength, strength - $1 AS bonus FROM pudge_score;
+
+query
+EXECUTE pudge_rank(
+    0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8
+    + 9 + 10 + 11 + 12 + 13 + 14 + 15 + 16
+    + 17 + 18 + 19 + 20 + 21 + 22 + 23 + 24
+    + 25 + 26 + 27 + 28 + 29 + 30 + 31 + 32
+    + 33 + 34 + 35 + 36 + 37 + 38 + 39 + 40
+    + 41 + 42 + 43 + 44 + 45 + 46 + 47 + 48
+    + 49 + 50 + 51 + 52 + 53 + 54 + 55 + 56
+    + 57 + 58 + 59 + 60 + 61 + 62 + 63 + 64
+);
+----
+strength	bonus
+2402	322
+
+statement ok
+DEALLOCATE pudge_rank;

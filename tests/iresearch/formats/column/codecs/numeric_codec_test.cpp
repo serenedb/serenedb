@@ -5179,21 +5179,21 @@ TEST(ColNumericKernelsTest, ExpandsRunsOfEveryWidthAndLength) {
       for (size_t rows = 0; rows <= 70; ++rows) {
         SCOPED_TRACE(testing::Message()
                      << sizeof(U) << " " << one_in << " " << rows);
-        std::vector<uint8_t> ended(rows);
+        std::vector<uint64_t> ended(2);
         std::vector<U> runs{static_cast<U>(Mix(rows + one_in))};
         std::vector<U> expected;
         for (size_t i = 0; i != rows; ++i) {
           expected.push_back(runs.back());
           if (one_in != 0 && Mix(i * 131 + rows + one_in) % one_in == 0) {
-            ended[i] = 0xFF;
+            ended[i / 64] |= uint64_t{1} << i % 64;
             runs.push_back(static_cast<U>(Mix(runs.size() * 977 + rows)));
           }
         }
         runs.resize(runs.size() + irs::codecs::numeric::kRunPad);
         expected.push_back(U{0x5a});
         std::vector<T> out(rows + 1, std::bit_cast<T>(U{0x5a}));
-        irs::codecs::numeric::ExpandMarkedRuns(ended.data(), runs.data(), rows,
-                                               out.data());
+        irs::codecs::numeric::ExpandRuns(ended.data(), runs.data(), rows,
+                                         out.data());
         ASSERT_EQ(
           std::memcmp(out.data(), expected.data(), expected.size() * sizeof(U)),
           0);
@@ -5243,6 +5243,88 @@ TEST(ColNumericKernelsTest, ExpandsRunsFromAnyRowOverAnyCount) {
         EXPECT_EQ(out[take], U{0x5a});
         ASSERT_EQ(std::memcmp(out.data(), rows.data() + row, take * sizeof(U)),
                   0);
+      }
+    }
+  };
+  check.template operator()<uint8_t>();
+  check.template operator()<uint16_t>();
+  check.template operator()<uint32_t>();
+  check.template operator()<uint64_t>();
+}
+
+TEST(ColNumericKernelsTest, MarksTheEndsOfRunsFromAnyRow) {
+  constexpr uint32_t kRows = 5 * STANDARD_VECTOR_SIZE;
+  for (const uint64_t longest : {1, 6, 40, 700}) {
+    std::vector<uint32_t> ends;
+    while (ends.empty() || ends.back() != kRows) {
+      const auto last = ends.empty() ? 0 : ends.back();
+      const auto length = 1 + Mix(ends.size() * 31 + longest) % longest;
+      ends.push_back(std::min<uint32_t>(last + length, kRows));
+    }
+    for (const uint32_t begin : {0U, 1U, 13U, 63U, 2048U}) {
+      for (const uint32_t rows : {1U, 64U, 100U, 2048U, 2111U, 8192U}) {
+        SCOPED_TRACE(testing::Message()
+                     << longest << " " << begin << " " << rows);
+        size_t run = 0;
+        while (ends[run] <= begin) {
+          ++run;
+        }
+        std::vector<uint64_t> ended(kRows / 64 + 1, ~uint64_t{0});
+        const auto next = irs::codecs::numeric::MarkRunEnds(
+          std::span<const uint32_t>{ends}, static_cast<uint32_t>(run), begin,
+          rows, ended.data());
+        for (uint32_t row = 0; row != rows; ++row) {
+          const bool ends_here = ends[run] == begin + row + 1;
+          ASSERT_EQ(ended[row / 64] >> row % 64 & 1, ends_here) << row;
+          run += ends_here;
+        }
+        EXPECT_EQ(next, run);
+      }
+    }
+  }
+}
+
+TEST(ColNumericKernelsTest, SelectsRowsFromRunsLikeOneAtATime) {
+  constexpr uint32_t kRows = 3 * STANDARD_VECTOR_SIZE + 77;
+  const auto check = []<typename U>() {
+    for (const uint64_t longest : {1, 2, 12, 40, 3000}) {
+      std::vector<uint32_t> ends;
+      std::vector<U> values;
+      std::vector<U> rows;
+      std::vector<uint32_t> run_of;
+      while (rows.size() < kRows) {
+        const auto run = static_cast<uint32_t>(ends.size());
+        values.push_back(static_cast<U>(Mix(run * 977 + sizeof(U))));
+        const auto length = 1 + Mix(run * 31 + longest) % longest;
+        for (uint64_t i = 0; i != length && rows.size() < kRows; ++i) {
+          rows.push_back(values.back());
+          run_of.push_back(run);
+        }
+        ends.push_back(static_cast<uint32_t>(rows.size()));
+      }
+      for (const uint32_t begin : {0U, 1U, 63U, 2047U, 3001U, 4173U}) {
+        for (const uint64_t one_in : {1, 2, 9, 64, 900}) {
+          SCOPED_TRACE(testing::Message() << sizeof(U) << " " << longest << " "
+                                          << begin << " " << one_in);
+          std::vector<duckdb::sel_t> selected;
+          for (uint32_t i = 0; i != STANDARD_VECTOR_SIZE && begin + i < kRows;
+               ++i) {
+            if (i == begin % 7 || Mix(i * 131 + begin) % one_in == 0) {
+              selected.push_back(i);
+            }
+          }
+          const auto first = begin + selected.front();
+          const auto last = begin + selected.back();
+          std::vector<U> out(selected.size() + 1, U{0x5a});
+          const auto run = irs::codecs::numeric::SelectRuns(
+            std::span<const uint32_t>{ends}, values.data(), run_of[first],
+            first, selected, out.data());
+          EXPECT_EQ(run, run_of[std::min(last + 1, kRows - 1)]);
+          EXPECT_EQ(out.back(), U{0x5a});
+          for (size_t i = 0; i != selected.size(); ++i) {
+            ASSERT_EQ(out[i], rows[begin + selected[i]]) << i;
+          }
+        }
       }
     }
   };

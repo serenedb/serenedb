@@ -15,6 +15,7 @@
 
 #include <deque>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <vector>
@@ -254,12 +255,6 @@ class PipelineBroadcastExchange {
     LOW_WATERMARK,
     FORCE,
   };
-  enum class AppendAdmission : uint8_t {
-    READY,
-    BLOCKED,
-    UNCONSUMED,
-    CANCELLED,
-  };
   enum class BufferedPushState : uint8_t {
     NOT_REQUIRED,
     APPENDED,
@@ -279,6 +274,11 @@ class PipelineBroadcastExchange {
     ExchangeLogEvent event;
     idx_t consumer_count;
     idx_t buffered_chunks;
+  };
+
+  struct Wakeups {
+    std::vector<InterruptState> tasks;
+    std::vector<ExchangeLogEntry> log_entries;
   };
 
   struct ConsumerState {
@@ -329,53 +329,49 @@ class PipelineBroadcastExchange {
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   void DeactivateConsumerLocked(ConsumerState& consumer, idx_t position)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  void RetireConsumerIfDoneLocked(ConsumerState& consumer)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   PipelineBroadcastExchangeConsumerSummary GetConsumerSummaryLocked() const
     ABSL_SHARED_LOCKS_REQUIRED(lock);
-  AppendAdmission PrepareAppendLocked(
+  BufferedPushState BlockWriterLocked(
+    idx_t chunk_count, const InterruptState& interrupt_state,
+    std::vector<ExchangeLogEntry>& log_entries)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  std::optional<BufferedPushState> PrepareAppendLocked(
     const InterruptState& interrupt_state,
     std::vector<ExchangeLogEntry>& log_entries)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  AppendAdmission ReserveAppendLocked(
+  std::optional<BufferedPushState> ReserveAppendLocked(
     idx_t batch_index, const InterruptState& interrupt_state,
     AppendReservation& reservation, std::vector<ExchangeLogEntry>& log_entries)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  AppendAdmission PrepareStageLocked(idx_t batch_index,
-                                     const InterruptState& interrupt_state,
-                                     std::vector<ExchangeLogEntry>& log_entries)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  BufferedPushState CompleteAppendLocked(
-    const AppendReservation& reservation, std::shared_ptr<DataChunk> copy,
-    idx_t row_count, bool record_produced_rows,
-    std::vector<InterruptState>& readers,
-    std::vector<InterruptState>& appenders,
+  std::optional<BufferedPushState> PrepareStageLocked(
+    idx_t batch_index, const InterruptState& interrupt_state,
     std::vector<ExchangeLogEntry>& log_entries)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  void AbortAppendReservation(std::vector<InterruptState>& readers,
-                              std::vector<InterruptState>& writers,
-                              std::vector<InterruptState>& appenders)
+  void AppendToSpool(const AppendReservation& reservation, DataChunk& chunk)
+    ABSL_LOCKS_EXCLUDED(lock);
+  BufferedPushState CompleteAppendLocked(const AppendReservation& reservation,
+                                         std::shared_ptr<DataChunk> copy,
+                                         idx_t row_count,
+                                         bool record_produced_rows,
+                                         Wakeups& wakeups)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   SourceResultType ReserveScanLocked(
     idx_t consumer_idx, const InterruptState& interrupt_state,
     PipelineBroadcastExchangeScanState& scan_state,
     std::shared_ptr<DataChunk>& next_chunk, optional_idx& batch_index,
     SourceBatchIndexState& batch_index_state, SpoolReadReservation& spool_read,
-    std::vector<InterruptState>& readers, std::vector<InterruptState>& writers,
-    std::vector<ExchangeLogEntry>& log_entries)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+    Wakeups& wakeups) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   SourceResultType ReserveBatchScanLocked(
     idx_t consumer_idx, const InterruptState& interrupt_state,
     PipelineBroadcastExchangeScanState& scan_state,
     std::shared_ptr<DataChunk>& next_chunk, optional_idx& batch_index,
     SourceBatchIndexState& batch_index_state, SpoolReadReservation& spool_read,
-    std::vector<InterruptState>& readers, std::vector<InterruptState>& writers,
-    std::vector<ExchangeLogEntry>& log_entries)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+    Wakeups& wakeups) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   void CompleteSpoolReadLocked(idx_t consumer_idx,
                                const SpoolReadReservation& spool_read,
-                               DataChunk& chunk,
-                               std::vector<InterruptState>& readers,
-                               std::vector<InterruptState>& writers,
-                               std::vector<ExchangeLogEntry>& log_entries)
+                               DataChunk& chunk, Wakeups& wakeups)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   idx_t GetConsumerBatchFloorLocked(const ConsumerState& consumer) const
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
@@ -388,15 +384,16 @@ class PipelineBroadcastExchange {
   void RetireChunksLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   void TryReleaseBufferedStorageLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   void DeactivateAllConsumersLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  void WakeReadersLocked(std::vector<InterruptState>& readers,
+  void CancelLocked(Wakeups& wakeups) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  void WakeReadersLocked(Wakeups& wakeups,
                          ReaderWakeMode mode = ReaderWakeMode::ALL)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  void WakeWritersLocked(std::vector<InterruptState>& writers,
-                         std::vector<ExchangeLogEntry>& log_entries,
+  void WakeWritersLocked(Wakeups& wakeups,
                          WriterWakeMode mode = WriterWakeMode::LOW_WATERMARK)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  void WakeAppendersLocked(std::vector<InterruptState>& appenders)
+  void WakeAppendersLocked(Wakeups& wakeups)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  void Run(Wakeups& wakeups) const ABSL_LOCKS_EXCLUDED(lock);
   void LogTransitions(std::span<const ExchangeLogEntry> log_entries) const;
 
  private:

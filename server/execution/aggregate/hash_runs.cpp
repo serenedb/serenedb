@@ -227,15 +227,10 @@ void KeyCounter::CountExactly(uint64_t least, uint64_t* runs, size_t count,
     slot.count += HashRun::LengthOf(run);
   }
   const size_t known = _top.Keys().size();
-  const uint64_t floor = _top.Floor();
   for (const KeyCount& slot : _table) {
-    if (slot.count < least) {
-      continue;
-    }
-    const uint64_t rank =
-      KeyRank::Of(slot.count, HashRun::PartFirst(slot.key, part_bits));
-    if (rank >= floor) {
-      _top.Add({slot.key, rank});
+    if (slot.count >= least) {
+      _top.Add({slot.key, KeyRank::Of(slot.count, HashRun::PartFirst(
+                                                    slot.key, part_bits))});
     }
   }
   if (_top.Keys().size() != known) {

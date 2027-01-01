@@ -206,7 +206,16 @@ class TopKeys {
   bool ReachLimit() const { return _keys.size() >= _limit; }
   std::span<const RankedKey> Keys() const { return _keys; }
 
-  void Add(RankedKey key) { _keys.push_back(key); }
+  void Add(RankedKey key) {
+    static constexpr size_t kGrowth = 4;
+    if (key.rank < Floor()) {
+      return;
+    }
+    _keys.push_back(key);
+    if (_keys.size() == kGrowth * _most) {
+      KeepBest();
+    }
+  }
   void TakeFrom(TopKeys& other);
   void KeepBest();
 

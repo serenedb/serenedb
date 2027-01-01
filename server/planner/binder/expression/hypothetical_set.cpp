@@ -81,10 +81,8 @@ Parsed Count(Parsed filter, Parsed distinct = nullptr) {
 }
 
 Parsed Operator(std::string_view symbol, Parsed left, Parsed right) {
-  std::vector<Parsed> operands;
-  operands.push_back(std::move(left));
-  operands.push_back(std::move(right));
-  return FunctionExpression::OfOperator(symbol, std::move(operands));
+  Parsed operands[] = {std::move(left), std::move(right)};
+  return FunctionExpression::OfOperator(symbol, operands);
 }
 
 Parsed AndOneMore(Parsed count) {

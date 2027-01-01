@@ -5,7 +5,7 @@ statement ok
 INSERT INTO versioned_keys VALUES (12);
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 statement ok
 BEGIN ISOLATION LEVEL REPEATABLE READ;
@@ -69,4 +69,4 @@ statement ok
 ROLLBACK;
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

@@ -25,7 +25,9 @@
 
 #include <cstring>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/string/scattered_texts.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
@@ -275,7 +277,15 @@ void TextQuotedColumn::Size(const TextColumn& column, idx_t begin, idx_t count,
   const auto null_size = NumericCast<uint32_t>(framing.null_text.size());
   const ByteSet quotes =
     QUOTING == TextQuoting::Csv ? *framing.csv->specials : self.quotes;
+  const auto text_at = [&](idx_t i) IRS_FORCE_INLINE {
+    return rows.Find(UnifiedVectorFormat::GetData<string_t>(*self.row_data),
+                     begin + i);
+  };
+  const bool scattered = !RENDERED && irs::AreTextsScattered(count, text_at);
   for (idx_t i = 0; i < count; i++) {
+    if (scattered) {
+      irs::PrefetchTextAhead(i, count, text_at);
+    }
     const auto idx = rows.Index(begin + i);
     if (!rows.Valid(idx)) {
       sizes[i] = null_size;

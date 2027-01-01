@@ -1812,8 +1812,12 @@ struct TypeRender {
 struct BignumRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
                      std::string& out) {
-    out.append(duckdb::Bignum::BignumToVarchar(
-      duckdb::bignum_t{ValueAt<duckdb::string_t>(*args.data, idx)}));
+    const duckdb::bignum_t value{ValueAt<duckdb::string_t>(*args.data, idx)};
+    const duckdb::BignumDigits number{value};
+    const auto at = out.size();
+    out.resize_and_overwrite(at + number.TextBound(), [&](char* data, size_t) {
+      return number.WriteText(data + at) - data;
+    });
   }
 };
 

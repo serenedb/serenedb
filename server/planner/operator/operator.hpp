@@ -13,6 +13,8 @@
 
 #include <algorithm>
 #include <functional>
+#include <memory>
+#include <span>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
@@ -44,10 +46,15 @@ class LogicalOperator {
   friend class LogicalPlanVerifier;
 
  public:
-  explicit LogicalOperator(LogicalOperatorType type);
+  explicit LogicalOperator(LogicalOperatorType type)
+    : type(type), has_estimated_cardinality(false), estimated_cardinality(0) {}
   LogicalOperator(LogicalOperatorType type,
-                  std::vector<std::unique_ptr<Expression>> expressions);
-  virtual ~LogicalOperator();
+                  std::vector<std::unique_ptr<Expression>> expressions)
+    : type(type),
+      has_estimated_cardinality(false),
+      expressions(std::move(expressions)),
+      estimated_cardinality(0) {}
+  virtual ~LogicalOperator() = default;
 
   //! The type of the logical operator
   LogicalOperatorType type;
@@ -75,9 +82,15 @@ class LogicalOperator {
   static std::vector<LogicalType> MapTypes(
     const std::vector<LogicalType>& types,
     const std::vector<ProjectionIndex>& projection_map);
+  void AppendTypesOf(std::span<const std::unique_ptr<Expression>> values);
   static std::vector<ColumnBinding> MapBindings(
     const std::vector<ColumnBinding>& types,
     const std::vector<ProjectionIndex>& projection_map);
+  //! Adds columns of the child to a projection map. An empty map keeps all
+  //! columns already, so it isn't passed here.
+  static void KeepBindings(std::vector<ProjectionIndex>& projection_map,
+                           LogicalOperator& child,
+                           std::span<const ColumnBinding> bindings);
 
   //! Resolve the types of the logical operator and its children
   void ResolveOperatorTypes();
@@ -88,12 +101,15 @@ class LogicalOperator {
   bool HasSideEffects() const;
   bool HasOwnSideEffects() const;
   bool HasOwnVolatileExpressions() const;
+  bool IsDML() const;
   //! Returns true if this operator or any of its descendants contains a
   //! volatile expression
   bool HasVolatileExpressions() const;
   bool ReturnsOneRow(const std::vector<TableIndex>& one_row_ctes = {}) const;
 
-  virtual std::string GetName() const;
+  virtual std::string GetName() const {
+    return std::string(LogicalOperatorToString(type));
+  }
   virtual InsertionOrderPreservingMap<std::string> ParamsToString() const;
   //! Structured operator info: defaults to wrapping ParamsToString (see
   //! PhysicalOperator::ParamsToValue)
@@ -108,6 +124,8 @@ class LogicalOperator {
   void AddChild(std::unique_ptr<LogicalOperator> child);
   virtual idx_t EstimateCardinality(ClientContext& context);
   void SetEstimatedCardinality(idx_t _estimated_cardinality);
+  void CopyEstimateFrom(const LogicalOperator& other);
+  void PutOnTopOf(std::unique_ptr<LogicalOperator> child);
   void SetParamsEstimatedCardinality(
     InsertionOrderPreservingMap<std::string>& result) const;
   void SetParamsEstimatedCardinality(
@@ -115,7 +133,7 @@ class LogicalOperator {
 
   virtual void Serialize(Serializer& serializer) const;
 
-  virtual std::unique_ptr<LogicalOperator> Copy() const;
+  virtual std::unique_ptr<LogicalOperator> Copy() const { return nullptr; }
 
   virtual bool RequireOptimizer() const { return true; }
 
@@ -130,8 +148,8 @@ class LogicalOperator {
  protected:
   //! Resolve types for this specific operator
   virtual void ResolveTypes() = 0;
-  virtual optional_ptr<LogicalOperator> GetBindingChild();
-  virtual void DeriveColumnBindings(std::vector<ColumnBinding>& bindings);
+  virtual optional_ptr<LogicalOperator> GetBindingChild() { return nullptr; }
+  virtual void DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {}
   std::vector<ColumnBinding> GetDerivedColumnBindings();
   std::unique_ptr<LogicalOperator> WithChildren(
     std::unique_ptr<LogicalOperator> copy) const;

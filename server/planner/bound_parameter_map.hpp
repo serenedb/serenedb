@@ -32,14 +32,18 @@ struct BoundParameterMap {
   explicit BoundParameterMap(
     identifier_map_t<BoundParameterData>& parameter_data,
     optional_ptr<const identifier_map_t<LogicalType>> parameter_type_hints =
-      nullptr);
+      nullptr)
+    : parameter_data(parameter_data),
+      parameter_type_hints(parameter_type_hints) {}
 
  public:
   LogicalType GetReturnType(const Identifier& identifier);
 
-  const bound_parameter_map_t& GetParameters();
+  const bound_parameter_map_t& GetParameters() { return parameters; }
 
-  const identifier_map_t<BoundParameterData>& GetParameterData();
+  const identifier_map_t<BoundParameterData>& GetParameterData() {
+    return parameter_data;
+  }
 
   std::unique_ptr<BoundParameterExpression> BindParameterExpression(
     ParameterExpression& expr);
@@ -52,9 +56,6 @@ struct BoundParameterMap {
  private:
   std::shared_ptr<BoundParameterData> CreateOrGetData(
     const Identifier& identifier);
-  void CreateNewParameter(
-    const std::string& id,
-    const std::shared_ptr<BoundParameterData>& param_data);
 
  private:
   bound_parameter_map_t parameters;

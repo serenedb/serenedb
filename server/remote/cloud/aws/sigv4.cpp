@@ -114,9 +114,7 @@ Signature Sign(const Credentials& credentials, const SignInput& input,
     signed_headers.push_back(
       {"x-amz-security-token", credentials.session_token});
   }
-  for (const auto& header : input.headers) {
-    signed_headers.push_back(header);
-  }
+  signed_headers.append_range(input.headers);
   absl::c_sort(signed_headers,
                [](const http::Header& lhs, const http::Header& rhs) {
                  return std::lexicographical_compare(
@@ -175,16 +173,6 @@ std::array<char, 2 * Sha256::kDigestSize> PayloadHash(
     hash.Update(std::as_bytes(piece));
   }
   return ToHex(hash.Finish());
-}
-
-void AppendUriEncoded(std::string& out, std::string_view value,
-                      bool encode_slash) {
-  const auto size =
-    duckdb::StringUtil::URLEncodeSize(value.data(), value.size(), encode_slash);
-  const auto offset = out.size();
-  out.resize(offset + size);
-  duckdb::StringUtil::URLEncodeBuffer(value.data(), value.size(),
-                                      out.data() + offset, encode_slash);
 }
 
 }  // namespace irs::aws

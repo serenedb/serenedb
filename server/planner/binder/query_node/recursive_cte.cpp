@@ -14,9 +14,12 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -126,7 +129,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
   // Create temporary binder to bind expressions
   auto aggregate_binder = Binder::CreateBinder(context, this);
   aggregate_binder->FinishSubqueryBind();
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   FunctionBinder function_binder(*aggregate_binder);
   aggregate_binder->bind_context.AddBinding(std::make_unique<Binding>(
     BindingType::BASE, ctename, result.types, names, setop_index));
@@ -141,61 +144,67 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
   std::vector<LogicalType> return_types = result.types;
 
   // Bind specified keys to the referenced column
-  for (idx_t expr_idx = 0; expr_idx < statement.key_targets.size();
-       expr_idx++) {
-    auto& expr = statement.key_targets[expr_idx];
-
+  for (auto& expr : statement.key_targets) {
     if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
       if (expr->HasAlias()) {
-        throw BinderException(expr->GetQueryLocation(),
-                              "In USING KEY, only direct calls to an aggregate "
-                              "function can have an alias.");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("In USING KEY, only direct calls to an "
+                                "aggregate function can have an alias."),
+                        CURSOR_POS(*expr));
       }
 
       auto bound_expr = expression_binder.Bind(expr);
       if (bound_expr->GetExpressionClass() !=
           ExpressionClass::BOUND_COLUMN_REF) {
-        throw BinderException(expr->GetQueryLocation(),
-                              "'%s' can't be used in the USING KEY clause.\n"
-                              "It has to be either a column name as a key or a "
-                              "direct call to an aggregate function.",
-                              expr->ToString());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG(
+            "'", expr->ToString(),
+            "' can't be used in the USING KEY clause.\nIt has to be either a "
+            "column name as a key or a direct call to an aggregate function."),
+          CURSOR_POS(*expr));
       }
       auto& bound_ref = downCast<BoundColumnRefExpression>(*bound_expr);
 
       auto column_index = bound_ref.Binding().column_index;
       if (payload_references.contains(column_index)) {
-        throw BinderException(expr->GetQueryLocation(),
-                              "Column %s cannot be used as both key and "
-                              "aggregate in USING KEY clause.\n"
-                              "Try using an alias for the aggregation.",
-                              result.names[column_index]);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+          ERR_MSG("Column ",
+                  SQLQuotedIdentifier::ToString(result.names[column_index]),
+                  " cannot be used as both key and aggregate in USING KEY "
+                  "clause.\nTry using an alias for the aggregation."),
+          CURSOR_POS(*expr));
       }
-      if (key_references.find(column_index) != key_references.end()) {
+      if (!key_references.insert(column_index).second) {
         continue;
       }
 
-      key_references.insert(column_index);
       key_targets.push_back(std::move(bound_expr));
     } else if (expr->GetExpressionType() == ExpressionType::FUNCTION) {
       auto& func_expr = downCast<FunctionExpression>(*expr);
 
       if (func_expr.Filter()) {
-        throw BinderException(
-          func_expr.Filter()->GetQueryLocation(),
-          "FILTER clause is not yet supported for aggregates in USING KEY");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG(
+            "FILTER clause is not yet supported for aggregates in USING KEY"),
+          CURSOR_POS(*func_expr.Filter()));
       }
 
       if (!func_expr.OrderBy()->orders.empty()) {
-        throw BinderException(
-          func_expr.GetQueryLocation(),
-          "ORDER BY clause is not yet supported for aggregates in USING KEY");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG(
+            "ORDER BY clause is not yet supported for aggregates in USING KEY"),
+          CURSOR_POS(func_expr));
       }
 
       if (func_expr.Distinct()) {
-        throw BinderException(
-          func_expr.GetQueryLocation(),
-          "DISTINCT is not yet supported for aggregates in USING KEY");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("DISTINCT is not yet supported for aggregates in USING KEY"),
+          CURSOR_POS(func_expr));
       }
 
       const auto found =
@@ -203,11 +212,13 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
                       func_expr.GetQueryLocation());
       if (!found.function ||
           found.function->header.kind != sdb::catalog::Kind::Aggregate) {
-        throw BinderException(expr->GetQueryLocation(),
-                              "'%s' can't be used in the USING KEY clause.\n"
-                              "It has to be either a column name as a key or a "
-                              "direct call to an aggregate function.",
-                              expr->ToString());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG(
+            "'", expr->ToString(),
+            "' can't be used in the USING KEY clause.\nIt has to be either a "
+            "column name as a key or a direct call to an aggregate function."),
+          CURSOR_POS(*expr));
       }
       if (auto recorder = GetRecorder()) {
         recorder->Found(func_expr.node, *found.function);
@@ -224,15 +235,19 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
         // plans a subquery, so it is rejected before binding, and once more
         // after it for one that a macro expands to
         if (child.GetExpression().HasSubquery()) {
-          throw BinderException(
-            child.GetExpression(),
-            "Subqueries are not yet supported for aggregates in USING KEY");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG(
+              "Subqueries are not yet supported for aggregates in USING KEY"),
+            CURSOR_POS(child.GetExpression()));
         }
         auto bound_child = expression_binder.Bind(child.GetExpressionMutable());
         if (bound_child->HasSubquery()) {
-          throw BinderException(
-            *bound_child,
-            "Subqueries are not yet supported for aggregates in USING KEY");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG(
+              "Subqueries are not yet supported for aggregates in USING KEY"),
+            CURSOR_POS(*bound_child));
         }
         aggregation_input_types.push_back(bound_child->GetReturnType());
         bound_children.push_back(std::move(bound_child));
@@ -244,19 +259,22 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
       if (func_expr.HasAlias()) {
         const auto column = FindListed(names.bound, func_expr.GetAlias());
         if (!column) {
-          throw BinderException(
-            expr->GetQueryLocation(),
-            "Could not find column with name %s to bind aggregate to.",
-            func_expr.GetAlias());
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+            ERR_MSG("Could not find column with name ",
+                    SQLQuotedIdentifier::ToString(func_expr.GetAlias()),
+                    " to bind aggregate to."),
+            CURSOR_POS(*expr));
         }
         aggregate_idx = ProjectionIndex(column.position);
       } else {
         if (bound_children.empty() || bound_children[0]->GetExpressionType() !=
                                         ExpressionType::BOUND_COLUMN_REF) {
           // No alias and no way to infer target column through first argument
-          throw BinderException(expr->GetQueryLocation(),
-                                "In USING KEY, an aggregate must either have a "
-                                "column reference or an alias.");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                          ERR_MSG("In USING KEY, an aggregate must either have "
+                                  "a column reference or an alias."),
+                          CURSOR_POS(*expr));
         }
         aggregate_idx = downCast<BoundColumnRefExpression>(*bound_children[0])
                           .Binding()
@@ -267,8 +285,8 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
       auto best_function_idx = function_binder.BindFunction(
         found.function->header.name, functions, aggregation_input_types, error);
       if (!best_function_idx.IsValid()) {
-        throw BinderException("No matching aggregate function\n%s",
-                              error.Message());
+        error->errmsg.insert(0, "No matching aggregate function\n");
+        irs::ThrowSqlError(std::move(*error));
       }
       // Found a matching function, bind it as an aggregate
       const auto& best_function =
@@ -277,35 +295,44 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
         best_function, std::move(bound_children), nullptr,
         AggregateType::NON_DISTINCT);
 
-      if (payload_references.find(aggregate_idx) != payload_references.end()) {
-        throw BinderException(
-          func_expr.GetQueryLocation(),
-          "Column %s referenced multiple times in USING KEY clause.\n"
-          "Try using an alias for one of the aggregates.",
-          result.names[aggregate_idx]);
+      const auto [payload, is_new] =
+        payload_references.try_emplace(aggregate_idx, std::move(aggregate));
+      if (!is_new) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+          ERR_MSG("Column ",
+                  SQLQuotedIdentifier::ToString(result.names[aggregate_idx]),
+                  " referenced multiple times in USING KEY clause.\nTry using "
+                  "an alias for one of the aggregates."),
+          CURSOR_POS(func_expr));
       }
 
-      if (key_references.find(aggregate_idx) != key_references.end()) {
-        throw BinderException(func_expr.GetQueryLocation(),
-                              "Column %s cannot be used as both key and "
-                              "aggregate in USING KEY clause.\n"
-                              "Try using an alias for the aggregation.",
-                              result.names[aggregate_idx]);
+      if (key_references.contains(aggregate_idx)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+          ERR_MSG("Column ",
+                  SQLQuotedIdentifier::ToString(result.names[aggregate_idx]),
+                  " cannot be used as both key and aggregate in USING KEY "
+                  "clause.\nTry using an alias for the aggregation."),
+          CURSOR_POS(func_expr));
       }
 
-      return_types[aggregate_idx] = aggregate->GetReturnType();
-      payload_references[aggregate_idx] = std::move(aggregate);
+      return_types[aggregate_idx] = payload->second->GetReturnType();
     } else {
-      throw BinderException(expr->GetQueryLocation(),
-                            "'%s' can't be used in the USING KEY clause.\n"
-                            "It has to be either a column name as a key or a "
-                            "direct call to an aggregate function.",
-                            expr->ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG(
+          "'", expr->ToString(),
+          "' can't be used in the USING KEY clause.\nIt has to be either a "
+          "column name as a key or a direct call to an aggregate function."),
+        CURSOR_POS(*expr));
     }
   }
 
   if (key_targets.empty() && !payload_references.empty()) {
-    throw BinderException("USING KEY clause requires at least one key column.");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("USING KEY clause requires at least one key column."));
   }
 
   // Now that we have finished binding all aggregates, we can update the
@@ -356,13 +383,14 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
 
   // now both sides have been bound we can resolve types
   if (left.types.size() != right.types.size()) {
-    throw BinderException(
-      "Set operations can only apply to expressions with the "
-      "same number of result columns");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Set operations can only apply to expressions with "
+                            "the same number of result columns"));
   }
 
   if (!statement.modifiers.empty()) {
-    throw NotImplementedException("FIXME: bind modifiers in recursive CTE");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("FIXME: bind modifiers in recursive CTE"));
   }
 
   // Generate the logical plan for the left and right sides of the set operation
@@ -401,13 +429,9 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
     }
     auto add_branch = [&](std::unique_ptr<LogicalOperator> node,
                           int32_t branch) {
-      auto bindings = node->GetColumnBindings();
       std::vector<std::unique_ptr<Expression>> expressions;
-      expressions.reserve(bindings.size() + 1);
-      for (idx_t i = 0; i < bindings.size(); i++) {
-        expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-          internal_types[i], bindings[i]));
-      }
+      expressions.reserve(internal_types.size() + 1);
+      AppendColumnRefs(expressions, node->GetColumnBindings(), internal_types);
       expressions.push_back(
         std::make_unique<BoundConstantExpression>(Value::INTEGER(branch)));
       auto projection = std::make_unique<LogicalProjection>(

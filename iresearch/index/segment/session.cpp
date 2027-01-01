@@ -35,20 +35,8 @@ uint64_t NextSegmentId(std::atomic_uint64_t& ids) noexcept {
 }
 
 void ReserveSegmentId(std::atomic_uint64_t& ids, uint64_t id) noexcept {
-  for (auto current = ids.load(std::memory_order_relaxed);
-       current < id &&
-       !ids.compare_exchange_weak(current, id, std::memory_order_relaxed);) {
-  }
+  ids.fetch_max(id, std::memory_order_relaxed);
 }
-
-SegmentSession::SegmentSession(
-  std::shared_ptr<const SegmentDirectory> directory,
-  const SegmentWriterOptions& options, std::atomic_uint64_t& ids,
-  SegmentLimits limits)
-  : _directory{std::move(directory)},
-    _options{options},
-    _ids{&ids},
-    _limits{limits} {}
 
 SegmentWriter::Batch SegmentSession::Insert(doc_id_t batch) {
   SDB_ASSERT(Valid());
@@ -98,7 +86,7 @@ void SegmentSession::FlushWriter() {
     return;
   }
   _kept = false;
-  absl::Cleanup clear = [&]() noexcept { _writer->Clear(); };
+  absl::Cleanup clear = [&] noexcept { _writer->Clear(); };
   if (_writer->Docs() == 0) {
     return;
   }

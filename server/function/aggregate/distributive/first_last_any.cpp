@@ -13,10 +13,10 @@
 
 #include <bit>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
-#include "server/execution/aggregate/clustered.hpp"
+#include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/binder.hpp"
@@ -130,27 +130,13 @@ struct FirstStringStateBase {
   bool value_is_valid;
   //! Whether the state has been set (i.e. we have seen a row)
   bool is_set;
-  //! The size of the arena allocation for a non-inlined string value - not part
-  //! of the exported state. Must be wide enough for
-  //! std::bit_ceil(MAX_STRING_SIZE), which does not fit in a uint32_t.
-  idx_t alloc_size;
+  //! Not part of the exported state
+  ArenaString buffer;
 
-  void Assign(string_t input, AggregateInputData& input_data) {
-    if (input.IsInlined() || input_data.borrow_strings) {
-      value = input;
-      alloc_size = 0;
-    } else {
-      auto len = input.GetSize();
-      char* ptr;
-      if (alloc_size >= len) {
-        ptr = value.GetDataWriteable();
-      } else {
-        alloc_size = std::bit_ceil(len);
-        ptr = char_ptr_cast(input_data.allocator.Allocate(alloc_size));
-      }
-      memcpy(ptr, input.GetData(), len);
-      value = string_t(ptr, UnsafeNumericCast<uint32_t>(len));
-    }
+  void Assign(const string_t& input, AggregateInputData& input_data) {
+    value = input_data.borrow_strings
+              ? input
+              : buffer.Keep(input_data.allocator, input);
   }
 };
 
@@ -177,7 +163,7 @@ struct FirstFunctionBase {
 };
 
 template<bool LAST, typename FUNC>
-static inline void ScanClusterRange(idx_t pos, idx_t end, FUNC&& func) {
+inline void ScanClusterRange(idx_t pos, idx_t end, FUNC&& func) {
   if constexpr (LAST) {
     for (idx_t k = end; k > pos; k--) {
       if (func(k - 1)) {
@@ -200,7 +186,7 @@ struct FirstFunction : public FirstFunctionBase {
                         AggregateUnaryInput& unary_input) {
     if (LAST || !state.is_set) {
       if (!unary_input.RowIsValid()) {
-        if (!SKIP_NULLS) {
+        if constexpr (!SKIP_NULLS) {
           state.is_set = true;
           state.value_is_valid = false;
         }
@@ -238,12 +224,13 @@ struct FirstFunction : public FirstFunctionBase {
         state.value = vals[idx];
         return true;
       }
-      if (!SKIP_NULLS) {
+      if constexpr (!SKIP_NULLS) {
         state.is_set = true;
         state.value_is_valid = false;
         return true;
+      } else {
+        return false;
       }
-      return false;
     });
   }
 
@@ -285,7 +272,7 @@ struct FirstFunctionStringBase : public FirstFunctionBase {
   static void SetValue(STATE& state, AggregateInputData& input_data,
                        string_t value, bool is_null) {
     if (is_null) {
-      if (!SKIP_NULLS) {
+      if constexpr (!SKIP_NULLS) {
         state.is_set = true;
         state.value_is_valid = false;
       }
@@ -450,110 +437,25 @@ struct FirstVectorFunction : FirstFunctionStringBase<LAST, SKIP_NULLS> {
   }
 };
 
-template<typename T, bool LAST, bool SKIP_NULLS>
-void FirstFunctionClusterUpdate(Vector inputs[],
-                                AggregateInputData& aggregate_input_data,
-                                idx_t input_count,
-                                const ClusteredAggr& clustered, idx_t count) {
-  D_ASSERT(input_count == 1);
-  UnifiedVectorFormat idata;
-  inputs[0].ToUnifiedFormat(idata);
-  auto input_data = UnifiedVectorFormat::GetData<T>(idata);
-  AggregateUnaryInput unary_input(aggregate_input_data, idata.validity);
-  for (auto& run : clustered.runs()) {
-    auto& state = *reinterpret_cast<FirstState<T>*>(run.state);
-    const auto* run_sel = run.sel;
-    const auto run_count = run.count;
-    FirstFunction<LAST, SKIP_NULLS>::template ClusteredOp<
-      T, FirstState<T>, FirstFunction<LAST, SKIP_NULLS>>(
-      state, input_data, unary_input, run_sel, *idata.sel, idata.validity, 0,
-      run_count);
-  }
-}
-
-template<typename T, bool LAST, bool SKIP_NULLS>
-AggregateFunction GetFirstAggregateTemplated(const LogicalType& type) {
-  auto result = AggregateFunction(
-    {type}, type, AggregateFunction::StateSize<FirstState<T>>,
-    AggregateFunction::StateInitialize<FirstState<T>,
-                                       FirstFunction<LAST, SKIP_NULLS>>,
-    AggregateFunction::UnaryScatterUpdate<FirstState<T>, T,
-                                          FirstFunction<LAST, SKIP_NULLS>>,
-    AggregateFunction::StateCombine<FirstState<T>,
-                                    FirstFunction<LAST, SKIP_NULLS>>,
-    AggregateFunction::StateFinalize<FirstState<T>, T,
-                                     FirstFunction<LAST, SKIP_NULLS>>,
-    FunctionNullHandling::DEFAULT_NULL_HANDLING,
-    FirstFunctionClusterUpdate<T, LAST, SKIP_NULLS>);
-  using OP = FirstFunction<LAST, SKIP_NULLS>;
-  AggregateFunction::WireFrameKernels<
-    AggregateUnaryFrameReader<FirstState<T>, T, OP>, FirstState<T>, T, OP>(
-    result);
-  AggregateFunction::WireStructStateType<FirstState<T>>(result);
-  result.SetPlainStateValue<FirstState<T>>();
-  return result;
-}
-
-template<bool LAST, bool SKIP_NULLS>
-AggregateFunction GetFirstFunction(const LogicalType& type);
-
-template<bool LAST, bool SKIP_NULLS>
-AggregateFunction GetDecimalFirstFunction(const LogicalType& type) {
-  D_ASSERT(type.id() == LogicalTypeId::DECIMAL);
-  switch (type.InternalType()) {
-    case PhysicalType::INT16:
-      return GetFirstFunction<LAST, SKIP_NULLS>(LogicalType::SMALLINT);
-    case PhysicalType::INT32:
-      return GetFirstFunction<LAST, SKIP_NULLS>(LogicalType::INTEGER);
-    case PhysicalType::INT64:
-      return GetFirstFunction<LAST, SKIP_NULLS>(LogicalType::BIGINT);
-    default:
-      return GetFirstFunction<LAST, SKIP_NULLS>(LogicalType::HUGEINT);
-  }
-}
 template<bool LAST, bool SKIP_NULLS>
 AggregateFunction GetFirstFunction(const LogicalType& type) {
-  if (type.id() == LogicalTypeId::DECIMAL) {
-    type.Verify();
-    AggregateFunction function =
-      GetDecimalFirstFunction<LAST, SKIP_NULLS>(type);
-    function.GetSignature().GetParameter(0).SetType(type);
-    function.SetReturnType(type);
-    return function;
-  }
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      return GetFirstAggregateTemplated<int8_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::INT16:
-      return GetFirstAggregateTemplated<int16_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::INT32:
-      return GetFirstAggregateTemplated<int32_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::INT64:
-      return GetFirstAggregateTemplated<int64_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::UINT8:
-      return GetFirstAggregateTemplated<uint8_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::UINT16:
-      return GetFirstAggregateTemplated<uint16_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::UINT32:
-      return GetFirstAggregateTemplated<uint32_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::UINT64:
-      return GetFirstAggregateTemplated<uint64_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::INT128:
-      return GetFirstAggregateTemplated<hugeint_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::UINT128:
-      return GetFirstAggregateTemplated<uhugeint_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::FLOAT:
-      return GetFirstAggregateTemplated<float, LAST, SKIP_NULLS>(type);
-    case PhysicalType::DOUBLE:
-      return GetFirstAggregateTemplated<double, LAST, SKIP_NULLS>(type);
-    case PhysicalType::INTERVAL:
-      return GetFirstAggregateTemplated<interval_t, LAST, SKIP_NULLS>(type);
-    case PhysicalType::VARCHAR:
-      return AggregateFunction::UnaryAggregate<
-        FirstStringState, string_t, string_t,
-        FirstFunctionString<LAST, SKIP_NULLS>>(type, type);
-    default: {
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    type.InternalType(),
+    [&]<typename T> {
+      if constexpr (std::is_same_v<T, string_t>) {
+        return AggregateFunction::UnaryAggregate<
+          FirstStringState, string_t, string_t,
+          FirstFunctionString<LAST, SKIP_NULLS>>(type, type);
+      } else {
+        auto fun =
+          AggregateFunction::UnaryAggregate<FirstState<T>, T, T,
+                                            FirstFunction<LAST, SKIP_NULLS>>(
+            type, type);
+        fun.template SetPlainStateValue<FirstState<T>>();
+        return fun;
+      }
+    },
+    [&] {
       using OP = FirstVectorFunction<LAST, SKIP_NULLS>;
       using STATE = FirstSortKeyState;
       auto fun = AggregateFunction(
@@ -564,36 +466,7 @@ AggregateFunction GetFirstFunction(const LogicalType& type) {
         FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, OP::Bind);
       AggregateFunction::WireStructStateType<STATE>(fun);
       return fun;
-    }
-  }
-}
-
-template<bool LAST, bool SKIP_NULLS>
-std::unique_ptr<FunctionData> BindDecimalFirst(
-  BindAggregateFunctionInput& input) {
-  auto& function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-
-  auto decimal_type = arguments[0]->GetReturnType();
-  auto name = function.GetName();
-  function.ReplaceImplementation(
-    GetFirstFunction<LAST, SKIP_NULLS>(decimal_type));
-  function.SetName(std::move(name));
-  function.SetDistinctDependent(
-    AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
-  function.SetDirectRewriteCallback(RewriteOrderedFirst<LAST, SKIP_NULLS>);
-  function.SetSingleValueIdentity(true);
-  function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
-  function.SetReturnType(decimal_type);
-  return nullptr;
-}
-
-template<bool LAST, bool SKIP_NULLS>
-AggregateFunction GetFirstOperator(const LogicalType& type) {
-  if (type.id() == LogicalTypeId::DECIMAL) {
-    throw InternalException("FIXME: this shouldn't happen...");
-  }
-  return GetFirstFunction<LAST, SKIP_NULLS>(type);
+    });
 }
 
 template<bool LAST, bool SKIP_NULLS>
@@ -604,7 +477,7 @@ std::unique_ptr<FunctionData> BindFirst(BindAggregateFunctionInput& input) {
   auto input_type = arguments[0]->GetReturnType();
   auto name = function.GetName();
   function.ReplaceImplementation(
-    GetFirstOperator<LAST, SKIP_NULLS>(input_type));
+    GetFirstFunction<LAST, SKIP_NULLS>(input_type));
   function.SetName(std::move(name));
   function.SetDistinctDependent(
     AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
@@ -619,7 +492,7 @@ void AddFirstOperator(AggregateFunctionSet& set) {
   AggregateFunction decimal_fun({}, LogicalTypeId::DECIMAL, nullptr, nullptr,
                                 nullptr, nullptr, nullptr,
                                 FunctionNullHandling::DEFAULT_NULL_HANDLING,
-                                nullptr, BindDecimalFirst<LAST, SKIP_NULLS>);
+                                nullptr, BindFirst<LAST, SKIP_NULLS>);
   decimal_fun.GetSignature().AddParameter("arg", LogicalTypeId::DECIMAL);
   set.AddFunction(decimal_fun);
 

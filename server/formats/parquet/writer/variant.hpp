@@ -11,9 +11,9 @@
 
 #pragma once
 
+#include "iresearch/types/variant/shredding_stats.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "server/formats/parquet/shredding.hpp"
 #include "server/formats/parquet/writer/struct.hpp"
 #include "server/function/scalar/nested_functions.hpp"
@@ -21,53 +21,10 @@
 
 namespace duckdb {
 
-using variant_type_map =
-  std::array<idx_t, static_cast<uint8_t>(VariantLogicalType::ENUM_SIZE)>;
-
-struct ObjectAnalyzeData;
-struct ArrayAnalyzeData;
-
-struct VariantAnalyzeData {
- public:
-  VariantAnalyzeData();
-  ~VariantAnalyzeData();
-
- public:
-  //! Map for every value what type it is
-  variant_type_map type_map = {};
-  uint32_t decimal_width;
-  uint32_t decimal_scale;
-  bool decimal_consistent = false;
-  idx_t total_count = 0;
-
-  //! Map for every decimal value what physical type it has
-  std::unique_ptr<ObjectAnalyzeData> object_data;
-  std::unique_ptr<ArrayAnalyzeData> array_data;
-};
-
-struct ObjectAnalyzeData {
- public:
-  ObjectAnalyzeData() {}
-
- public:
-  irs::containers::NodeHashMap<std::string, VariantAnalyzeData> fields;
-};
-
-struct ArrayAnalyzeData {
- public:
-  ArrayAnalyzeData() {}
-
- public:
-  VariantAnalyzeData child;
-};
-
 struct VariantAnalyzeSchemaState : public ParquetAnalyzeSchemaState {
- public:
-  VariantAnalyzeSchemaState() {}
-  ~VariantAnalyzeSchemaState() override = default;
+  static constexpr idx_t kMaxDepth = 32;
 
- public:
-  VariantAnalyzeData analyze_data;
+  VariantShreddingStats stats{kMaxDepth};
 };
 
 class VariantColumnWriter : public StructColumnWriter {
@@ -86,7 +43,9 @@ class VariantColumnWriter : public StructColumnWriter {
     std::vector<duckdb_parquet::SchemaElement>& schemas) override;
   std::unique_ptr<ParquetAnalyzeSchemaState> AnalyzeSchemaInit() override;
   void AnalyzeSchema(ParquetAnalyzeSchemaState& state, Vector& input,
-                     idx_t count) override;
+                     idx_t count) override {
+    downCast<VariantAnalyzeSchemaState>(state).stats.Update(input, count);
+  }
   void AnalyzeSchemaFinalize(const ParquetAnalyzeSchemaState& state) override;
   bool TryExportPreparedShreddingType(ShreddingType& result) const override;
 

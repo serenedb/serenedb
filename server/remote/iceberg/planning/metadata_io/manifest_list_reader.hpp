@@ -13,14 +13,12 @@
 
 #include "server/remote/iceberg/planning/metadata_io/base_manifest_reader.hpp"
 
-namespace duckdb {
-namespace manifest_list {
+namespace duckdb::manifest_list {
 
 //! Produces IcebergManifests read, from the 'manifest_list'
 class ManifestListReader : public BaseManifestReader {
  public:
-  ManifestListReader(const AvroScan& scan);
-  ~ManifestListReader() override;
+  ManifestListReader(const AvroScan& scan) : BaseManifestReader(scan) {}
 
  public:
   void Read();
@@ -30,5 +28,4 @@ class ManifestListReader : public BaseManifestReader {
                         std::vector<IcebergManifestListEntry>& result);
 };
 
-}  // namespace manifest_list
-}  // namespace duckdb
+}  // namespace duckdb::manifest_list

@@ -30,6 +30,7 @@
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/vector_kernels.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
 

@@ -31,7 +31,9 @@ class BooleanColumnWriter : public PrimitiveColumnWriter {
  public:
   BooleanColumnWriter(ParquetWriter& writer,
                       ParquetColumnSchema&& column_schema,
-                      std::vector<Identifier> schema_path_p);
+                      std::vector<Identifier> schema_path_p)
+    : PrimitiveColumnWriter(writer, std::move(column_schema),
+                            std::move(schema_path_p)) {}
   ~BooleanColumnWriter() override = default;
 
  public:
@@ -47,7 +49,9 @@ class BooleanColumnWriter : public PrimitiveColumnWriter {
                       ColumnWriterPageState* state_p) override;
 
   idx_t GetRowSize(const Vector& vector, const idx_t index,
-                   const PrimitiveColumnWriterState& state) const override;
+                   const PrimitiveColumnWriterState& state) const override {
+    return sizeof(bool);
+  }
 };
 
 }  // namespace duckdb

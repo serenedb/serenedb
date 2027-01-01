@@ -39,7 +39,7 @@ TermQuery::TermQuery(const SegmentView& segment, const TermReader* reader,
     _state{reader, cookie, positions},
     _boost{boost},
     _range_posting{range_posting} {
-  SDB_ASSERT(reader != nullptr);
+  SDB_ASSERT(reader);
   SDB_ASSERT(cookie.docs_count != 0);
   _estimate_min = cookie.docs_count;
   SetStats(stats);

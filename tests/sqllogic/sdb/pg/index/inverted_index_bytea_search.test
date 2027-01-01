@@ -655,7 +655,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM bk WHERE k @@ (ts_starts_with('\xc3'::by
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: bk; Projections: id
   Index Filter:
-    Levenshtein {Field: k(string); Target: \\xc3\\xa8; Max Terms: 50}
+    Levenshtein {Field: k(string); Target: \\xc3\\xa8; Max Terms: 50; Chosen Prefix: \\xc3}
 
 query
 SELECT id FROM bk WHERE k @@ (ts_starts_with('a') && ts_levenshtein('ab', 1)) ORDER BY id

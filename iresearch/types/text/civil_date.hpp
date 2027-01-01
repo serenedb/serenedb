@@ -24,43 +24,10 @@
 #include <cstring>
 
 #include "fmt/format.h"
+#include "iresearch/types/civil.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
-
-struct CivilDate {
-  int32_t year;
-  uint32_t month;
-  uint32_t day;
-};
-
-static constexpr int32_t CIVIL_MIN_DAYS = -12699422;
-static constexpr int32_t CIVIL_MAX_DAYS = 1061042400;
-static constexpr int32_t CIVIL_FOUR_DIGIT_MIN_DAYS = -719162;
-static constexpr int32_t CIVIL_FOUR_DIGIT_MAX_DAYS = 2932896;
-static constexpr int64_t CIVIL_MICROS_PER_DAY = 86400000000;
-static constexpr int64_t CIVIL_NANOS_PER_DAY = CIVIL_MICROS_PER_DAY * 1000;
-static constexpr idx_t CIVIL_TIMESTAMP_MAX_LENGTH =
-  sizeof("9999-12-31 23:59:59.999999999") - 1;
-
-constexpr CivilDate DaysToCivil(int32_t days) noexcept {
-  constexpr uint32_t ERAS = 82;
-  constexpr uint32_t SHIFT = 719468 + 146097 * ERAS;
-  const uint32_t shifted = static_cast<uint32_t>(days) + SHIFT;
-  const uint32_t n1 = 4 * shifted + 3;
-  const uint32_t century = n1 / 146097;
-  const uint32_t n2 = 4 * (n1 % 146097 / 4) + 3;
-  const uint64_t p2 = uint64_t{2939745} * n2;
-  const uint32_t year_of_century = static_cast<uint32_t>(p2 >> 32);
-  const uint32_t day_of_year = static_cast<uint32_t>(p2) / 2939745 / 4;
-  const uint32_t n3 = 2141 * day_of_year + 197913;
-  const uint32_t month = n3 >> 16;
-  const uint32_t day = (n3 & 0xFFFF) / 2141;
-  const uint32_t jan_feb = day_of_year >= 306;
-  return {static_cast<int32_t>(100 * century + year_of_century - 400 * ERAS +
-                               jan_feb),
-          jan_feb ? month - 12 : month, day + 1};
-}
 
 inline char* WriteDigitPair(char* out, uint32_t value) {
   memcpy(out, fmt::detail::digits2(value), 2);
@@ -108,28 +75,21 @@ template<int64_t PER_DAY>
   SplitCivilDays<PER_DAY>(local, days, time);
 }
 
-//! A timestamp of a four-digit year as text, its fraction without trailing
-//! zeros; 0 outside those years
 template<uint32_t FRACTION_DIGITS>
-idx_t FormatCivilTimestamp(char* out, int64_t days, uint64_t time) {
+idx_t WriteCivilTime(char* out, uint64_t time) {
   constexpr uint64_t PER_SECOND = FRACTION_DIGITS == 9 ? 1000000000 : 1000000;
-  if (days < CIVIL_FOUR_DIGIT_MIN_DAYS || days > CIVIL_FOUR_DIGIT_MAX_DAYS) {
-    return 0;
-  }
-  FormatCivilDate(out, static_cast<int32_t>(days));
-  out[10] = ' ';
   const auto seconds = static_cast<uint32_t>(time / PER_SECOND);
   auto fraction = time % PER_SECOND;
-  WriteDigitPair(out + 11, seconds / 3600);
-  out[13] = ':';
-  WriteDigitPair(out + 14, seconds / 60 % 60);
-  out[16] = ':';
-  WriteDigitPair(out + 17, seconds % 60);
+  WriteDigitPair(out, seconds / 3600);
+  out[2] = ':';
+  WriteDigitPair(out + 3, seconds / 60 % 60);
+  out[5] = ':';
+  WriteDigitPair(out + 6, seconds % 60);
   if (fraction == 0) {
-    return 19;
+    return 8;
   }
-  out[19] = '.';
-  char* digits = out + 20;
+  out[8] = '.';
+  char* digits = out + 9;
   if constexpr (FRACTION_DIGITS == 9) {
     *digits++ = static_cast<char>('0' + fraction / 100000000);
     fraction %= 100000000;
@@ -139,11 +99,23 @@ idx_t FormatCivilTimestamp(char* out, int64_t days, uint64_t time) {
   WriteDigitPair(digits, static_cast<uint32_t>(fraction / 10000));
   WriteDigitPair(digits + 2, static_cast<uint32_t>(fraction / 100 % 100));
   WriteDigitPair(digits + 4, static_cast<uint32_t>(fraction % 100));
-  idx_t size = 20 + FRACTION_DIGITS;
+  idx_t size = 9 + FRACTION_DIGITS;
   while (out[size - 1] == '0') {
     --size;
   }
   return size;
+}
+
+//! A timestamp of a four-digit year as text, its fraction without trailing
+//! zeros; 0 outside those years
+template<uint32_t FRACTION_DIGITS>
+idx_t FormatCivilTimestamp(char* out, int64_t days, uint64_t time) {
+  if (days < CIVIL_FOUR_DIGIT_MIN_DAYS || days > CIVIL_FOUR_DIGIT_MAX_DAYS) {
+    return 0;
+  }
+  FormatCivilDate(out, static_cast<int32_t>(days));
+  out[10] = ' ';
+  return 11 + WriteCivilTime<FRACTION_DIGITS>(out + 11, time);
 }
 
 template<int64_t PER_DAY>

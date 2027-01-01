@@ -17,6 +17,8 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "server/formats/parquet/column_reader.hpp"
@@ -37,13 +39,15 @@ class ByteArrayLengthColumnReader : public ColumnReader {
   ByteArrayLengthColumnReader(const ParquetReader& reader,
                               const ParquetColumnSchema& schema);
 
-  idx_t fixed_width_string_length;
+  idx_t fixed_width_string_length{DConstants::INVALID_INDEX};
 
   bool ReadsByteLengths() const final { return true; }
   std::unique_ptr<BaseStatistics> Stats(
-    idx_t row_group_idx, const ArenaSpan<ColumnChunk>& columns) final;
+    const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx) final;
   std::unique_ptr<BaseStatistics> PageStats(
-    const duckdb_parquet::Statistics& page_stats) const final;
+    const duckdb_parquet::Statistics& page_stats) const final {
+    return LengthStats(page_stats, nullptr);
+  }
 
  private:
   std::unique_ptr<BaseStatistics> LengthStats(
@@ -53,8 +57,10 @@ class ByteArrayLengthColumnReader : public ColumnReader {
  protected:
   void Plain(ByteBuffer& plain_data, uint8_t* defines, idx_t num_values,
              idx_t result_offset, Vector& result) override {
-    throw NotImplementedException(
-      "ByteArrayLengthColumnReader requires shared-buffer Plain overload");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "ByteArrayLengthColumnReader requires shared-buffer Plain overload"));
   }
   void Plain(std::shared_ptr<ResizeableBuffer>& plain_data, uint8_t* defines,
              idx_t num_values, idx_t result_offset, Vector& result) override;

@@ -13,6 +13,7 @@
 
 #include <vector>
 
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/qualified_name.hpp"
@@ -62,14 +63,15 @@ class TypeExpression : public ParsedExpression {
   std::unique_ptr<ParsedExpression> Copy() const override;
 
   bool Equals(const ParsedExpression& other) const override;
-  hash_t NodeHash() const override;
+  absl::HashState HashTo(absl::HashState state) const override;
 
   void Serialize(Serializer& serializer) const override;
   static std::unique_ptr<ParsedExpression> Deserialize(
     Deserializer& deserializer);
 
  private:
-  TypeExpression();
+  TypeExpression()
+    : ParsedExpression(ExpressionType::TYPE, ExpressionClass::TYPE) {}
 
   QualifiedName qualified_name;
 

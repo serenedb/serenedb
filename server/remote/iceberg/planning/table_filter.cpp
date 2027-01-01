@@ -25,13 +25,12 @@
 namespace duckdb {
 namespace {
 
-static std::unique_ptr<Expression> CreateReferenceExpression(
-  const LogicalType& type) {
+std::unique_ptr<Expression> CreateReferenceExpression(const LogicalType& type) {
   return std::make_unique<BoundReferenceExpression>(type, 0ULL);
 }
 
-static void AppendColumnPath(const ColumnIndex& column_index,
-                             std::vector<idx_t>& path) {
+void AppendColumnPath(const ColumnIndex& column_index,
+                      std::vector<idx_t>& path) {
   irs::containers::ReserveMore(path, column_index.GetChildIndexes().size());
   for (auto& child_index : column_index.GetChildIndexes()) {
     path.push_back(child_index.GetPrimaryIndex());
@@ -39,14 +38,14 @@ static void AppendColumnPath(const ColumnIndex& column_index,
   }
 }
 
-static std::vector<idx_t> GetColumnPath(const ColumnIndex& column_index) {
+std::vector<idx_t> GetColumnPath(const ColumnIndex& column_index) {
   column_index.VerifySinglePath();
   std::vector<idx_t> path;
   AppendColumnPath(column_index, path);
   return path;
 }
 
-static bool TryGetFilterPath(const Expression& expr, std::vector<idx_t>& path) {
+bool TryGetFilterPath(const Expression& expr, std::vector<idx_t>& path) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_REF:
     case ExpressionClass::BOUND_COLUMN_REF:
@@ -75,8 +74,8 @@ enum class FilterPathMatch : uint8_t {
   OTHER,
 };
 
-static FilterPathMatch GetFilterPathMatch(const Expression& expr,
-                                          std::span<const idx_t> path) {
+FilterPathMatch GetFilterPathMatch(const Expression& expr,
+                                   std::span<const idx_t> path) {
   std::vector<idx_t> expr_path;
   if (TryGetFilterPath(expr, expr_path)) {
     return absl::c_equal(expr_path, path) ? FilterPathMatch::MATCH
@@ -97,7 +96,7 @@ static FilterPathMatch GetFilterPathMatch(const Expression& expr,
   return result;
 }
 
-static void ReplaceFilterPathExpressions(std::unique_ptr<Expression>& expr) {
+void ReplaceFilterPathExpressions(std::unique_ptr<Expression>& expr) {
   std::vector<idx_t> path;
   if (TryGetFilterPath(*expr, path)) {
     expr = CreateReferenceExpression(expr->GetReturnType());
@@ -109,44 +108,27 @@ static void ReplaceFilterPathExpressions(std::unique_ptr<Expression>& expr) {
     });
 }
 
-static std::unique_ptr<Expression> ExtractFilterExpressionForPath(
+std::unique_ptr<Expression> ExtractFilterExpressionForPath(
   const Expression& expr, std::span<const idx_t> path) {
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& func = downCast<BoundFunctionExpression>(expr);
-    if (func.Function().GetName() == OptionalFilterScalarFun::NAME &&
-        func.BindInfo()) {
-      auto& data = downCast<OptionalFilterFunctionData>(*func.BindInfo());
-      return data.child_filter_expr
-               ? ExtractFilterExpressionForPath(*data.child_filter_expr, path)
-               : nullptr;
-    }
-    if (func.Function().GetName() == SelectivityOptionalFilterScalarFun::NAME &&
-        func.BindInfo()) {
-      auto& data =
-        downCast<SelectivityOptionalFilterFunctionData>(*func.BindInfo());
-      return data.child_filter_expr
-               ? ExtractFilterExpressionForPath(*data.child_filter_expr, path)
-               : nullptr;
-    }
+  if (ExpressionFilter::IsRootOptionalExpression(expr)) {
+    const auto child = ExpressionFilter::GetOptionalFilterChild(expr);
+    return child ? ExtractFilterExpressionForPath(*child, path) : nullptr;
   }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION &&
       expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
     auto& conjunction = downCast<BoundConjunctionExpression>(expr);
-    auto result = std::make_unique<BoundConjunctionExpression>(
-      ExpressionType::CONJUNCTION_AND);
+    std::vector<std::unique_ptr<Expression>> extracted;
     for (auto& child : conjunction.GetChildren()) {
       auto extracted_child = ExtractFilterExpressionForPath(*child, path);
       if (extracted_child) {
-        result->GetChildrenMutable().push_back(std::move(extracted_child));
+        extracted.push_back(std::move(extracted_child));
       }
     }
-    if (result->GetChildren().empty()) {
+    if (extracted.empty()) {
       return nullptr;
     }
-    if (result->GetChildren().size() == 1) {
-      return std::move(result->GetChildrenMutable()[0]);
-    }
-    return std::move(result);
+    return BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                              std::move(extracted));
   }
   if (GetFilterPathMatch(expr, path) != FilterPathMatch::MATCH) {
     return nullptr;

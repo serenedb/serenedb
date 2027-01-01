@@ -100,6 +100,19 @@ void ReadFrom(const Identifier& values,
   }
 }
 
+std::unique_ptr<QueryNode> DeclaredRows(const FunctionDefinition& function,
+                                        const Identifier& name) {
+  auto rows = std::make_unique<SelectNode>();
+  rows->from_table = std::make_unique<EmptyTableRef>();
+  for (const auto& column : function.result) {
+    auto value =
+      std::make_unique<CastExpression>(column.type, ConstantExpression::Null());
+    value->SetAlias(column.name.empty() ? name : column.name);
+    rows->select_list.push_back(std::move(value));
+  }
+  return rows;
+}
+
 std::unique_ptr<QueryNode> OneRowOf(std::unique_ptr<QueryNode> rows) {
   auto first = SelectNode::AllOf(TableOf(std::move(rows)));
   auto limit = std::make_unique<LimitModifier>();
@@ -202,10 +215,16 @@ BoundStatement Binder::BindBody(const Object& function, RoutineBody body) {
   return child->BindNode(*node);
 }
 
+bool Binder::LeavesBodyOf(const FunctionDefinition& function) const {
+  return global_binder_state->leaves_text_bodies &&
+         function.type == FunctionDefinition::Type::Function &&
+         std::holds_alternative<std::string>(function.body);
+}
+
 UnfoldedQuery Binder::UnfoldRoutine(TableFunctionRef& ref,
                                     std::span<const Object* const> overloads) {
   auto& call = downCast<FunctionExpression>(*ref.function);
-  const auto location = call.GetQueryLocation().CursorPosition();
+  const auto location = call.GetQueryLocation();
   auto chosen = ChooseRoutine(*this, overloads, call, 0);
   const auto& function = *chosen.function;
   const auto& definition = function.As<FunctionDefinition>();
@@ -231,7 +250,12 @@ UnfoldedQuery Binder::UnfoldRoutine(TableFunctionRef& ref,
   UnfoldedQuery result{.function = &function, .scope = body_scope};
   ExpressionBinder binder{*this, context};
   auto& node = result.node;
-  if (body.query) {
+  if (LeavesBodyOf(definition) && !definition.result.empty() &&
+      absl::c_all_of(definition.result, [](const auto& column) {
+        return IsExactType(column.type);
+      })) {
+    node = DeclaredRows(definition, name);
+  } else if (body.query) {
     node = body.query->Copy();
     if (body.expression) {
       node = OneRowOf(std::move(node));

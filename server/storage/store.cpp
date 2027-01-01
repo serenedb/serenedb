@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <bit>
 #include <limits>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/formats/hnsw/bases.hpp"
@@ -47,7 +48,6 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
@@ -100,7 +100,7 @@ std::vector<std::string> UnpinnedFiles(
         pins.ParkIfHeld(root, id, names)) {
       return true;
     }
-    absl::c_move(names, std::back_inserter(files));
+    files.append_range(std::views::as_rvalue(names));
     return false;
   });
   return files;
@@ -130,17 +130,6 @@ void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
     released.Return(std::move(segments));
   }
 }
-
-struct RecoveryTask final : duckdb::BaseExecutorTask {
-  RecoveryTask(duckdb::TaskExecutor& executor, absl::AnyInvocable<void()> run)
-    : BaseExecutorTask{executor}, run{std::move(run)} {}
-
-  void ExecuteTask() final { run(); }
-
-  std::string TaskType() const final { return "SearchRecovery"; }
-
-  absl::AnyInvocable<void()> run;
-};
 
 std::vector<irs::DocMap> MergeMaps(
   std::span<const std::shared_ptr<const StoreEntry>> entries,
@@ -225,7 +214,7 @@ irs::WrittenSegment RunMerge(irs::MergeWriter& merger, MergeInfo info,
   try {
     merged = running->Finish();
   } catch (const std::exception& e) {
-    entry.Finish(MergeEnd::Failed, 0, 0, duckdb::ErrorData{e}.RawMessage());
+    entry.Finish(MergeEnd::Failed, 0, 0, e.what());
     throw;
   }
   SDB_ASSERT(merged && merged->segment);
@@ -276,7 +265,7 @@ Store::Store(catalog::Oid id, std::string path, bool read_only,
              irs::SegmentDirectory::RenumberType renumber)
   : _on_disk{!path.empty()},
     _read_only{read_only},
-    _remote{duckdb::RuntimeFileSystem::IsRemote(path)},
+    _remote{duckdb::FileSystem::IsRemoteFile(path)},
     _serial{NextStoreSerial()},
     _memory{absl::StrCat(duckdb::MemoryFileSystem::PREFIX, _serial)},
     _root{_on_disk ? std::move(path)
@@ -356,7 +345,7 @@ void Store::Start() {
   if (_read_only || IsDropped() || IsBroken()) {
     return;
   }
-  _released->OnRelease([weak = weak_from_this()]() noexcept {
+  _released->OnRelease([weak = weak_from_this()] noexcept {
     if (const auto store = weak.lock()) {
       store->RequestCleanup();
     }
@@ -627,7 +616,7 @@ void Store::RunCoalesced(std::atomic<uint64_t> Store::* requests,
           } catch (const std::exception& e) {
             counter.store(0, std::memory_order_release);
             SDB_WARN(SEARCH, "table ", store->_id, ": ", what,
-                     " failed: ", duckdb::ErrorData{e}.RawMessage());
+                     " failed: ", e.what());
             return;
           }
           pending =
@@ -729,8 +718,9 @@ void Store::MergePiecesLocked(
   if (docs < layout->Options().row_group_size) {
     written = merger.FlushPiece(id);
   } else {
+    const auto live = Store::PieceView(pieces, /*keep_deleted=*/false);
     written = RunMerge(
-      merger, DescribeMerge(id, _serial, MergeOrigin::Pieces, views), nullptr);
+      merger, DescribeMerge(id, _serial, MergeOrigin::Pieces, live), nullptr);
     irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
                           irs::SegmentFileNames(written.segment->Files()));
   }
@@ -937,8 +927,7 @@ absl::Status Store::RemoveReleased() {
     RemoveUnpinned(_root, *_released);
   } catch (const std::exception& e) {
     return absl::InternalError(
-      absl::StrCat("caught exception while cleaning up ", _id, ": ",
-                   duckdb::ErrorData{e}.RawMessage()));
+      absl::StrCat("caught exception while cleaning up ", _id, ": ", e.what()));
   }
   return absl::OkStatus();
 }
@@ -1025,8 +1014,7 @@ Store::Merge::Merge(std::shared_ptr<Store> owner, MergeOrigin origin,
   } catch (const std::exception& e) {
     _claim = {};
     _error = absl::InternalError(
-      absl::StrCat("compaction of table ", store._id,
-                   " failed: ", duckdb::ErrorData{e}.RawMessage()));
+      absl::StrCat("compaction of table ", store._id, " failed: ", e.what()));
     return;
   }
 }
@@ -1051,15 +1039,14 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
       *running);
     self._running = std::move(running);
   } catch (const std::exception& e) {
-    self._error = absl::InternalError(
-      absl::StrCat("compaction of table ", self._store->_id,
-                   " failed: ", duckdb::ErrorData{e}.RawMessage()));
+    self._error = absl::InternalError(absl::StrCat(
+      "compaction of table ", self._store->_id, " failed: ", e.what()));
     End(std::move(merge));
     return;
   }
-  self._running->OnFinished([merge = std::move(merge)]() mutable noexcept {
+  self._running->OnFinished([merge = std::move(merge)] mutable noexcept {
     irs::AsyncRuntime::Get()
-      .Run([merge = std::move(merge)]() mutable { End(std::move(merge)); })
+      .Run([merge = std::move(merge)] mutable { End(std::move(merge)); })
       .Detach();
   });
 }
@@ -1103,7 +1090,7 @@ MergeOutcome Store::Merge::Commit() {
         end = MergeEnd::Merged;
       }
     } catch (const std::exception& e) {
-      auto message = duckdb::ErrorData{e}.RawMessage();
+      std::string message = e.what();
       _error = absl::InternalError(
         absl::StrCat("compaction of table ", store._id, " failed: ", message));
       end = MergeEnd::Failed;
@@ -1141,12 +1128,14 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
     {
       const auto snapshot = ColdView();
       const auto segments = snapshot->Segments();
-      if (segments.size() <= target) {
+      if (segments.size() <= target &&
+          absl::c_none_of(segments, &irs::SegmentView::HasChanges)) {
         break;
       }
-      std::vector<std::vector<uint64_t>> buckets(target);
+      std::vector<std::vector<uint64_t>> buckets(
+        std::min<size_t>(target, segments.size()));
       for (size_t i = 0; i < segments.size(); ++i) {
-        buckets[i % target].push_back(segments[i].Id());
+        buckets[i % buckets.size()].push_back(segments[i].Id());
       }
       for (auto& bucket : buckets) {
         const auto parts = 1 + (bucket.size() - 1) / inputs_max;
@@ -1323,17 +1312,18 @@ void Store::ScheduleRecovery(duckdb::ClientContext& context,
     }
     for (auto& piece : _replay.Cut()) {
       replays.ScheduleTask(
-        std::make_unique<RecoveryTask>(replays, [this, &context, &piece] {
+        [this, &context, &piece] {
           try {
             piece.written =
               ReplayPiece(context, *CurrentLayout(), _replay.Chunks(piece));
           } catch (const std::exception& e) {
-            Break(duckdb::ErrorData{e}.RawMessage());
+            Break(e.what());
           }
-        }));
+        },
+        "SearchRecovery");
     }
   } catch (const std::exception& e) {
-    Break(duckdb::ErrorData{e}.RawMessage());
+    Break(e.what());
   }
 }
 
@@ -1374,13 +1364,9 @@ bool Store::FinishReplay() {
     _replay = StoreReplay{};
     return replayed;
   } catch (const std::exception& e) {
-    Break(duckdb::ErrorData{e}.RawMessage());
+    Break(e.what());
     return false;
   }
-}
-
-std::shared_ptr<const StoreVersion> Store::PreloadState() const {
-  return !_remote && _on_disk && !IsBroken() ? State() : nullptr;
 }
 
 }  // namespace sdb::search

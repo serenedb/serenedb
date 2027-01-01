@@ -112,7 +112,7 @@ class TwoSides {
       *to++ = item;
       many = {end, many.end()};
     }
-    std::copy(many.begin(), many.end(), to);
+    absl::c_copy(many, to);
   }
 
   void TakeFromBothEnds(std::span<const T> lhs, std::span<const T> rhs,

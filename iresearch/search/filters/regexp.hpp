@@ -24,32 +24,13 @@
 
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/automaton/regexp_pattern.hpp"
-#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/automaton/wildcard_pattern.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 
 class ByRegexp;
-
-template<typename Term, typename Prefix, typename Complex>
-auto ExecuteRegexp(bstring& buf, bytes_view pattern, RegexpSyntax syntax,
-                   Term&& t, Prefix&& p, Complex&& c) {
-  switch (ComputeRegexpType(pattern, syntax)) {
-    case RegexpType::LiteralEscaped:
-      return t(UnescapeRegexp(pattern, buf));
-    case RegexpType::Literal:
-      return t(pattern);
-    case RegexpType::PrefixEscaped:
-      return p(UnescapeRegexp(ExtractRegexpPrefix(pattern), buf));
-    case RegexpType::Prefix:
-      return p(ExtractRegexpPrefix(pattern));
-    case RegexpType::Complex:
-      return c(pattern);
-    default:
-      SDB_UNREACHABLE();
-  }
-}
 
 struct ByRegexpFilterOptions {
   bstring pattern;
@@ -65,6 +46,26 @@ struct ByRegexpFilterOptions {
   bool operator==(const ByRegexpFilterOptions& rhs) const noexcept = default;
 };
 
+template<typename Term, typename Prefix, typename Complex>
+auto ExecutePattern(bstring& buf, const ByRegexpFilterOptions& options,
+                    Term&& t, Prefix&& p, Complex&& c) {
+  const bytes_view pattern = options.pattern;
+  switch (ComputeRegexpType(pattern, options.syntax)) {
+    case RegexpType::LiteralEscaped:
+      return t(Unescape(pattern, buf));
+    case RegexpType::Literal:
+      return t(pattern);
+    case RegexpType::PrefixEscaped:
+      return p(Unescape(ExtractRegexpPrefix(pattern), buf));
+    case RegexpType::Prefix:
+      return p(ExtractRegexpPrefix(pattern));
+    case RegexpType::Complex:
+      return c(pattern);
+    default:
+      SDB_UNREACHABLE();
+  }
+}
+
 struct ByRegexpOptions : ByRegexpFilterOptions {
   using FilterType = ByRegexp;
   using filter_options = ByRegexpFilterOptions;
@@ -78,9 +79,6 @@ struct ByRegexpOptions : ByRegexpFilterOptions {
 Filter::ptr CreateByRegexp(irs::field_id id, DictRef dict, bytes_view pattern,
                            RegexpSyntax syntax = RegexpSyntax::Perl,
                            score_t boost = kNoBoost, bool bytes = false);
-
-Filter::ptr LowerRegexp(irs::field_id id, DictRef dict,
-                        const ByRegexpOptions& options, score_t boost);
 
 class ByRegexp final : public FilterWithField<ByRegexpOptions> {
  public:

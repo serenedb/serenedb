@@ -72,12 +72,6 @@ bool ByTerm::Prefetch(const SegmentView& segment) const {
   return reader && reader->Prefetch(options().term);
 }
 
-PrepareCollector::ptr ByTerm::MakeCollectorImpl(const Scorer* scorer,
-                                                StatsArena& stats,
-                                                uint32_t threads) const {
-  return std::make_unique<ByTermsCollector>(scorer, 1, stats, threads);
-}
-
 void ByTerm::ExplainStats(const PrepareCollector* collector,
                           explain::StatsIndex& out) const {
   SDB_ASSERT(collector);
@@ -87,10 +81,6 @@ void ByTerm::ExplainStats(const PrepareCollector* collector,
 
 TermPredicate::ptr ByTerm::CompileTermPredicate() const {
   return MakeTermPredicate(TermAcceptor{options().term});
-}
-
-TermIterator::ptr ByTerm::CompileTermIterator(const TermReader& reader) const {
-  return std::make_unique<ByTermIterator>(reader, options().term);
 }
 
 }  // namespace irs

@@ -36,6 +36,7 @@
 
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
 #include "server/app/build.hpp"
@@ -150,13 +151,14 @@ struct RpcRequest {
 // --- JSON-RPC envelopes ------------------------------------------------------
 
 std::string Error(const RpcId& id, RpcCode code, std::string message) {
-  return ToJson(ErrorResponse{
+  return utils::ToJson(ErrorResponse{
     .id = id, .error = {std::to_underlying(code), std::move(message)}});
 }
 
 template<typename R>
 std::string Result(const RpcId& id, R result) {
-  return ToJson(ResultResponse<R>{.id = id, .result = std::move(result)});
+  return utils::ToJson(
+    ResultResponse<R>{.id = id, .result = std::move(result)});
 }
 
 // --- initialize --------------------------------------------------------------
@@ -237,10 +239,10 @@ class McpHandler final : public HttpHandler {
       irs::utils::ReadObject(source, envelope);
       rpc.id = std::move(envelope.id);
       rpc.method = std::move(envelope.method);
-    } catch (const std::exception& e) {
+    } catch (const irs::SqlError& e) {
       writer.Json(HttpStatus::BadRequest,
                   Error({}, RpcCode::InvalidRequest,
-                        absl::StrCat("Invalid Request: ", e.what())));
+                        absl::StrCat("Invalid Request: ", e.Message())));
       co_return {};
     }
     if (!rpc.id.present) {
@@ -253,10 +255,10 @@ class McpHandler final : public HttpHandler {
       utils::JsonSource source{doc};
       irs::utils::ReadObject(source, params);
       rpc.params = std::move(params.params);
-    } catch (const std::exception& e) {
+    } catch (const irs::SqlError& e) {
       writer.Json(HttpStatus::Ok,
                   Error(rpc.id, RpcCode::InvalidParams,
-                        absl::StrCat("Invalid params: ", e.what())));
+                        absl::StrCat("Invalid params: ", e.Message())));
       co_return {};
     }
     writer.Json(HttpStatus::Ok, co_await Dispatch(ctx, rpc));

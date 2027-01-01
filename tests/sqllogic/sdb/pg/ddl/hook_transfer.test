@@ -1,0 +1,134 @@
+statement ok
+ATTACH ':memory:' AS battle_cup;
+
+
+statement ok
+CREATE SCHEMA battle_cup.radiant;
+
+
+statement ok
+CREATE SCHEMA battle_cup.dire;
+
+
+statement error
+ALTER SCHEMA battle_cup.radiant RENAME TO dire;
+----
+db error: ERROR: schema "dire" already exists
+
+
+statement ok
+CREATE TABLE battle_cup.radiant.captain (hero text);
+
+
+statement ok
+INSERT INTO battle_cup.radiant.captain VALUES ('Pudge');
+
+
+statement ok
+CREATE VIEW battle_cup.dire.captain AS SELECT 'Chinchopa' AS hero;
+
+
+statement error
+ALTER TABLE battle_cup.radiant.captain SET SCHEMA dire;
+----
+db error: ERROR: relation "captain" already exists in schema "dire"
+
+
+statement ok
+ALTER VIEW battle_cup.dire.captain RENAME TO coach;
+
+
+statement ok
+ALTER TABLE battle_cup.radiant.captain SET SCHEMA dire;
+
+
+statement error
+ALTER TABLE battle_cup.dire.captain RENAME TO coach;
+----
+db error: ERROR: relation "coach" already exists
+
+
+query
+SELECT captain.hero AS captain, coach.hero AS coach
+FROM battle_cup.dire.captain CROSS JOIN battle_cup.dire.coach;
+----
+captain	coach
+Pudge	Chinchopa
+
+
+statement ok
+DETACH battle_cup;
+
+
+statement ok
+CREATE TEMP TABLE bench (hero text);
+
+
+statement error
+ALTER TABLE bench SET SCHEMA public;
+----
+db error: ERROR: cannot move objects into or out of temporary schemas
+
+
+statement ok
+CREATE SEQUENCE respawn;
+
+
+statement error
+COMMENT ON COLUMN respawn.last_value IS 'Pudge is alive';
+----
+db error: ERROR: "respawn" is not a table or view
+
+
+statement ok
+CREATE DOMAIN hook_range AS int CONSTRAINT melee CHECK (VALUE > 0);
+
+
+statement error
+COMMENT ON CONSTRAINT global_hook ON DOMAIN hook_range IS 'From the fountain';
+----
+db error: ERROR: constraint "global_hook" for type hook_range does not exist
+
+
+statement ok
+CREATE TYPE cast_range AS ENUM ('melee', 'ranged');
+
+
+statement error
+ALTER TYPE cast_range RENAME TO hook_range;
+----
+db error: ERROR: type "hook_range" already exists
+
+
+statement ok
+CREATE FUNCTION hook(hero text, distance int) RETURNS text LANGUAGE sql AS 'SELECT hero';
+
+
+statement ok
+CREATE FUNCTION skewer(hero text, distance int) RETURNS text LANGUAGE sql AS 'SELECT upper(hero)';
+
+
+statement error
+ALTER FUNCTION hook(text, int) RENAME TO skewer;
+----
+db error: ERROR: function skewer(text, integer) already exists in schema "public"
+
+
+query
+SELECT hook('Pudge', 1300) AS hooked, skewer('Chinchopa', 900) AS skewered;
+----
+hooked	skewered
+Pudge	CHINCHOPA
+
+
+statement ok
+CREATE MACRO pick_lane(carry ENUM('Pudge', 'Magnus')) AS 'mid',
+                     (offlaner ENUM('Chinchopa', 'Techies')) AS 'offlane';
+
+
+query
+SELECT pick_lane(carry := 'Pudge'::ENUM('Pudge', 'Magnus')) AS pudge,
+       pick_lane(offlaner := 'Chinchopa'::ENUM('Chinchopa', 'Techies')) AS chinchopa;
+----
+pudge	chinchopa
+mid	offlane

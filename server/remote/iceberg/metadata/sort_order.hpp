@@ -49,7 +49,7 @@ struct IcebergSortOrder {
  public:
   static IcebergSortOrder ParseFromJson(
     const rest_api_objects::SortOrder& sort_order_spec);
-  bool IsSorted() const;
+  bool IsSorted() const { return !fields.empty(); }
   rest_api_objects::SortOrder ToRESTObject() const;
   bool Equals(const IcebergSortOrder& other) const;
 

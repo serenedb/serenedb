@@ -23,6 +23,27 @@
 
 namespace duckdb {
 
+idx_t WithBackslashEscape(std::string_view pattern, std::string_view escape,
+                          char* result) {
+  auto* out = result;
+  for (size_t i = 0; i < pattern.size(); i++) {
+    if (!escape.empty() && pattern[i] == escape.front() &&
+        pattern.substr(i).starts_with(escape)) {
+      *out++ = '\\';
+      i += escape.size();
+      if (i < pattern.size()) {
+        *out++ = pattern[i];
+      }
+      continue;
+    }
+    if (pattern[i] == '\\') {
+      *out++ = '\\';
+    }
+    *out++ = pattern[i];
+  }
+  return out - result;
+}
+
 void FillRepeated(ExpressionState& state, char* data, idx_t unit_size,
                   idx_t size) {
   static constexpr idx_t CHECK_BYTES = 1 << 20;
@@ -53,78 +74,42 @@ void FillRepeated(ExpressionState& state, char* data, idx_t unit_size,
 
 FilterPropagateResult PrefixFilterPrune(
   const FunctionStatisticsPruneInput& input) {
-  auto& children = input.function.GetChildren();
+  return PruneByPattern(
+    input, [](const BaseStatistics& stats, const std::string& prefix) {
+      if (prefix.empty()) {
+        return TrueUnlessNull(stats.CanHaveNull());
+      }
+      if (LongerThanEveryText(stats, prefix.size())) {
+        return FilterPropagateResult::FILTER_ALWAYS_FALSE;
+      }
+      if (!StringStats::HasMinMax(stats)) {
+        return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+      }
 
-  // First check whether it's possible to prune completely.
-  if (children.size() != 2 ||
-      children[1]->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
+      const auto min = StringStats::Min(stats);
+      const auto max = StringStats::Max(stats);
 
-  auto column_stats = input.ChildStats(0);
-  if (!column_stats ||
-      column_stats->GetStatsType() != StatisticsType::STRING_STATS) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  // If all rows are null, always false
-  if (!column_stats->CanHaveNoNull()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  // If the constant is null, always false
-  auto& constant = downCast<BoundConstantExpression>(*children[1]).GetValue();
-  if (constant.IsNull()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  // Handle empty prefix
-  auto prefix = StringValue::Get(constant);
-  if (prefix.empty()) {
-    return column_stats->CanHaveNull()
-             ? FilterPropagateResult::FILTER_TRUE_OR_NULL
-             : FilterPropagateResult::FILTER_ALWAYS_TRUE;
-  }
+      // prefix > max, always false
+      if (StringStats::CompareStringStats(prefix, max,
+                                          StringStats::GetMaxType(stats)) > 0) {
+        return FilterPropagateResult::FILTER_ALWAYS_FALSE;
+      }
 
-  // Then check row group pruning with string stats min/max.
-  if (StringStats::HasMaxStringLength(*column_stats) &&
-      StringStats::MaxStringLength(*column_stats) < prefix.size()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  if (!StringStats::HasMinMax(*column_stats)) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-
-  const auto min = StringStats::Min(*column_stats);
-  const auto max = StringStats::Max(*column_stats);
-
-  // prefix > max, always false
-  if (StringStats::CompareStringStats(
-        prefix, max, StringStats::GetMaxType(*column_stats)) > 0) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-
-  // next(prefix) <= min, always false
-  auto upper_bound = prefix;
-  if (StringUtil::FindNextPrefix(upper_bound)) {
-    const auto min_compare = StringStats::CompareStringStats(
-      upper_bound, min, StringStats::GetMinType(*column_stats));
-    if (min_compare < 0) {
-      return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-    }
-    if (min_compare == 0 && StringStats::GetMinType(*column_stats) ==
-                              StringStatsType::EXACT_STATS) {
-      return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-    }
-  }
-  // Cases where min and max both start with the prefix.
-  if (min.size() >= prefix.size() && max.size() >= prefix.size() &&
-      memcmp(min.data(), prefix.c_str(), prefix.size()) == 0 &&
-      memcmp(max.data(), prefix.c_str(), prefix.size()) == 0) {
-    // NULL values produce NULL rather than true, so they prevent an always-true
-    // result
-    return column_stats->CanHaveNull()
-             ? FilterPropagateResult::FILTER_TRUE_OR_NULL
-             : FilterPropagateResult::FILTER_ALWAYS_TRUE;
-  }
-  return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+      // next(prefix) <= min, always false
+      auto upper_bound = prefix;
+      if (StringUtil::FindNextPrefix(upper_bound)) {
+        const auto min_compare = StringStats::CompareStringStats(
+          upper_bound, min, StringStats::GetMinType(stats));
+        if (min_compare < 0 ||
+            (min_compare == 0 &&
+             StringStats::GetMinType(stats) == StringStatsType::EXACT_STATS)) {
+          return FilterPropagateResult::FILTER_ALWAYS_FALSE;
+        }
+      }
+      return min.starts_with(prefix) && max.starts_with(prefix)
+               ? TrueUnlessNull(stats.CanHaveNull())
+               : FilterPropagateResult::NO_PRUNING_POSSIBLE;
+    });
 }
 
 }  // namespace duckdb

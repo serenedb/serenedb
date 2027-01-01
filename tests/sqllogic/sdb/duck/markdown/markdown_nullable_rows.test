@@ -1,0 +1,54 @@
+query
+SELECT id, replace(md_to_html(doc), chr(10), '|') AS html,
+       replace(md_to_text(doc), chr(10), '|') AS plain,
+       md_stats(doc, flag).char_count AS characters,
+       md_extract_section(doc, section_id, flag) AS body
+FROM (VALUES
+    (1, NULL, 'title', true),
+    (2, '', 'title', false),
+    (3, '# Title', NULL, true),
+    (4, '# Title', 'title', NULL),
+    (5, '# Title', '', false),
+    (6, E'# Title\n\nBody', 'title', true)
+) AS v(id, doc, section_id, flag)
+ORDER BY id;
+----
+id	html	plain	characters	body
+1	NULL	NULL	NULL	NULL
+2	(empty)	(empty)	0	(empty)
+3	<h1>Title</h1>|	Title|	7	NULL
+4	<h1>Title</h1>|	Title|	NULL	NULL
+5	<h1>Title</h1>|	Title|	7	(empty)
+6	<h1>Title</h1>|<p>Body</p>|	Title||Body|	13	Body
+
+query
+WITH documents AS (
+    SELECT id, parse_markdown_to_md_blocks(doc) AS blocks
+    FROM (VALUES (1, NULL), (2, ''), (3, '# A longer title')) AS v(id, doc)
+)
+SELECT id, length(blocks) AS block_count,
+       replace(md_block_to_md(blocks[1]), chr(10), '|') AS first_block,
+       replace(md_blocks_to_md(blocks), chr(10), '|') AS document,
+       length(md_blocks_to_sections(blocks)) AS section_count
+FROM documents
+ORDER BY id;
+----
+id	block_count	first_block	document	section_count
+1	NULL	NULL	NULL	NULL
+2	0	NULL	(empty)	0
+3	1	# A longer title||	# A longer title||	1
+
+query
+WITH documents AS (
+    SELECT id, [NULL, {kind: 'block', element_type: 'heading', content: title, level: 1,
+                      encoding: NULL, attributes: MAP{'heading_level': '2'}, element_order: 1}] AS blocks
+    FROM (VALUES (1, 'First'), (2, 'A longer second title')) AS v(id, title)
+)
+SELECT id, replace(md_blocks_to_md(blocks), chr(10), '|') AS rendered,
+       md_blocks_to_sections(blocks)[1].section_id AS section_id
+FROM documents
+ORDER BY id;
+----
+id	rendered	section_id
+1	## First||	first
+2	## A longer second title||	a-longer-second-title

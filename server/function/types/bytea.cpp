@@ -93,19 +93,11 @@ std::optional<irs::pg::SqlErrorData> ByteaIn(std::string_view input,
 
 bool TextToBytea(duckdb::Vector& source, duckdb::Vector& result,
                  duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  bool converted = true;
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    source, result, count,
-    [&](duckdb::string_t input) -> std::optional<duckdb::string_t> {
-      duckdb::string_t bytes;
-      if (auto error = ByteaIn(input.AsView(), result, bytes)) {
-        InputError(std::move(*error), parameters);
-        converted = false;
-        return std::nullopt;
-      }
-      return bytes;
+  return ConvertValues<duckdb::string_t, duckdb::string_t>(
+    source, result, count, parameters,
+    [&](const duckdb::string_t& input, duckdb::string_t& bytes) {
+      return ByteaIn(input.AsView(), result, bytes);
     });
-  return converted;
 }
 
 struct ByteaOutCastData final : public duckdb::BoundCastData {

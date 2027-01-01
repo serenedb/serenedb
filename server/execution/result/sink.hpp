@@ -20,7 +20,6 @@ namespace duckdb {
 class BufferedData;
 class ResultFormatLocalState;
 class ResultUnit;
-class RetainedResultCollection;
 
 class ResultSinkGlobalState;
 class ResultSinkLocalState;
@@ -29,7 +28,8 @@ class ResultSinkLocalState;
 class PhysicalResultSink : public PhysicalResultCollector {
  public:
   PhysicalResultSink(PhysicalPlan& physical_plan, PreparedStatementData& data,
-                     ResultOrdering ordering);
+                     ResultOrdering ordering)
+    : PhysicalResultCollector(physical_plan, data), ordering(ordering) {}
 
   ResultOrdering ordering;
 
@@ -60,7 +60,7 @@ class PhysicalResultSink : public PhysicalResultCollector {
 
   OperatorPartitionInfo RequiredPartitionInfo() const override;
   bool ParallelSink() const override;
-  bool SinkOrderDependent() const override;
+  bool SinkOrderDependent() const override { return !BatchOrdered(); }
   PipelineExternalInputSupport GetExternalInputSupport() const override;
   //! Always true: the buffer's lifetime, not the plan, decides whether
   //! producers drain or retain

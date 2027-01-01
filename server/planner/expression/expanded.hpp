@@ -24,7 +24,10 @@ class BoundExpandedExpression : public Expression {
 
  public:
   explicit BoundExpandedExpression(
-    std::vector<std::unique_ptr<Expression>> expanded_expressions);
+    std::vector<std::unique_ptr<Expression>> expanded_expressions_p)
+    : Expression(ExpressionType::BOUND_EXPANDED,
+                 ExpressionClass::BOUND_EXPANDED, LogicalType::INTEGER),
+      children(std::move(expanded_expressions_p)) {}
 
  public:
   const std::vector<std::unique_ptr<Expression>>& GetChildren() const {
@@ -33,9 +36,11 @@ class BoundExpandedExpression : public Expression {
   std::vector<std::unique_ptr<Expression>>& GetChildrenMutable() {
     return children;
   }
-  std::string ToString() const override;
+  std::string ToString() const override { return "BOUND_EXPANDED"; }
 
-  bool Equals(const BaseExpression& other) const override;
+  bool Equals(const BaseExpression& other_p) const override {
+    return this == &other_p;
+  }
 
   std::unique_ptr<Expression> Copy() const override;
 

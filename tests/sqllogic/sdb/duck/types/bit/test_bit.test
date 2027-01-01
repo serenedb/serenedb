@@ -68,10 +68,10 @@ SELECT bitstring('5', 10);
 <REGEX>:.*Invalid character encountered.*
 
 
-statement error
-SELECT bitstring('0101011');
+query
+SELECT bitstring('0101011') AS bits;
 ----
-<REGEX>:.*No function matches.*
+0101011
 
 
 # serened ignores the length of a BIT, as DuckDB does, where PostgreSQL pads the value to 10 bits (https://github.com/serenedb/serenedb/issues/1434)

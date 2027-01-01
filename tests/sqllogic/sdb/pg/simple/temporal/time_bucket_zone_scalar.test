@@ -4831,3 +4831,55 @@ ts	hour	origin
 290308-12-22 (BC) 01:30:00+00	290308-12-22 (BC) 01:00:00+00	290308-12-22 (BC) 01:26:00+00
 2025-03-07 02:10:00+00	2025-03-07 02:00:00+00	2025-03-07 02:07:00+00
 294247-01-10 04:00:54.775806+00	294247-01-10 04:00:00+00	294247-01-10 03:56:00+00
+
+# widths and offsets that do not fit into 64 bits of microseconds
+statement ok
+CREATE TABLE wide AS SELECT * FROM (VALUES (1, TIMESTAMPTZ '1990-05-15 12:00:00+00'), (2, TIMESTAMPTZ '2024-05-15 12:00:00+00')) t(i, tstz);
+
+query
+SELECT time_bucket(INTERVAL '2000000000 days', tstz, 'UTC') AS b FROM wide WHERE i = 2;
+----
+b
+2000-01-03 00:00:00+00
+
+statement error
+SELECT time_bucket(INTERVAL '2000000000 days', tstz, 'UTC') AS b FROM wide;
+----
+db error: ERROR: ICU date overflows timestamp range
+
+
+statement error
+SELECT time_bucket(INTERVAL '2000000000 days', tstz) AS b FROM wide;
+----
+db error: ERROR: Could not convert Day to Microseconds
+
+
+statement error
+SELECT time_bucket(INTERVAL '2000000000 days', tstz) AS b, count(*) AS c FROM wide GROUP BY 1;
+----
+db error: ERROR: Could not convert Day to Microseconds
+
+
+query
+SELECT time_bucket(INTERVAL '1 hour', tstz, INTERVAL '9223372036854775807 microseconds') AS b, count(*) AS c FROM wide GROUP BY 1 ORDER BY 1;
+----
+b	c
+1990-05-15 11:00:54.775807+00	1
+2024-05-15 11:00:54.775807+00	1
+
+# a row before year 1 leaves no era behind for the rows after it
+statement ok
+CREATE TABLE eras AS SELECT * FROM (VALUES (1, TIMESTAMPTZ '0044-03-19 12:00:00+00 BC', 'Europe/Berlin'), (2, TIMESTAMPTZ '2024-05-15 12:00:00+00', 'Europe/Berlin')) t(i, tstz, zone);
+
+query
+SELECT max(b)::VARCHAR AS b, count(*) AS c FROM (SELECT time_bucket(INTERVAL '7 days', tstz, zone) AS b FROM eras) q;
+----
+b	c
+2024-05-12 22:00:00+00	2
+
+# an offset adds its months first, then its days, then its time, as PostgreSQL adds an interval
+query
+SELECT time_bucket(INTERVAL '1 day', TIMESTAMPTZ '2002-07-31 00:00:00+00', INTERVAL '-7 months 3 days 5 microseconds') AS tz, time_bucket(INTERVAL '1 day', TIMESTAMP '2002-07-31 00:00:00', INTERVAL '-7 months 3 days 5 microseconds') AS plain;
+----
+tz	plain
+2002-07-27 00:00:00.000005+00	2002-07-27 00:00:00.000005

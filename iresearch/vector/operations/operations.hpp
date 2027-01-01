@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -25,7 +27,7 @@ struct GetCastFunctionInput;
 // exception is thrown. Note that the functions underneath use restrict
 // pointers, hence the data that the vectors point to (and hence the vector
 // themselves) should not be equal! For example, if you call the function Add(A,
-// B, A) then ASSERT_RESTRICT will be triggered. Instead call AddInPlace(A, B)
+// B, A) then an assertion will be triggered. Instead call AddInPlace(A, B)
 // or Add(A, B, C)
 struct VectorOperations {
   //===--------------------------------------------------------------------===//
@@ -95,6 +97,29 @@ struct VectorOperations {
   // result := A == B with nulls being equal
   static void NotDistinctFrom(const Vector& left, const Vector& right,
                               Vector& result);
+  static void Compare(ExpressionType comparison, const Vector& left,
+                      const Vector& right, Vector& result) {
+    switch (comparison) {
+      case ExpressionType::COMPARE_EQUAL:
+        return Equals(left, right, result);
+      case ExpressionType::COMPARE_NOTEQUAL:
+        return NotEquals(left, right, result);
+      case ExpressionType::COMPARE_LESSTHAN:
+        return LessThan(left, right, result);
+      case ExpressionType::COMPARE_GREATERTHAN:
+        return GreaterThan(left, right, result);
+      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+        return LessThanEquals(left, right, result);
+      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+        return GreaterThanEquals(left, right, result);
+      case ExpressionType::COMPARE_DISTINCT_FROM:
+        return DistinctFrom(left, right, result);
+      case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+        return NotDistinctFrom(left, right, result);
+      default:
+        ThrowUnsupportedComparison(comparison);
+    }
+  }
   // result := comparator(A, B) with nulls being maximal (NULLS LAST), returns
   // -1/0/1 as int8_t
   static void DistinctComparator(const Vector& left, const Vector& right,
@@ -154,6 +179,38 @@ struct VectorOperations {
                                idx_t count,
                                optional_ptr<SelectionVector> true_sel,
                                optional_ptr<SelectionVector> false_sel);
+  static idx_t Select(ExpressionType comparison, const Vector& left,
+                      const Vector& right,
+                      optional_ptr<const SelectionVector> sel, idx_t count,
+                      optional_ptr<SelectionVector> true_sel,
+                      optional_ptr<SelectionVector> false_sel,
+                      optional_ptr<ValidityMask> null_mask = nullptr) {
+    switch (comparison) {
+      case ExpressionType::COMPARE_EQUAL:
+        return Equals(left, right, sel, count, true_sel, false_sel, null_mask);
+      case ExpressionType::COMPARE_NOTEQUAL:
+        return NotEquals(left, right, sel, count, true_sel, false_sel,
+                         null_mask);
+      case ExpressionType::COMPARE_LESSTHAN:
+        return LessThan(left, right, sel, count, true_sel, false_sel,
+                        null_mask);
+      case ExpressionType::COMPARE_GREATERTHAN:
+        return GreaterThan(left, right, sel, count, true_sel, false_sel,
+                           null_mask);
+      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+        return LessThanEquals(left, right, sel, count, true_sel, false_sel,
+                              null_mask);
+      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+        return GreaterThanEquals(left, right, sel, count, true_sel, false_sel,
+                                 null_mask);
+      case ExpressionType::COMPARE_DISTINCT_FROM:
+        return DistinctFrom(left, right, sel, count, true_sel, false_sel);
+      case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+        return NotDistinctFrom(left, right, sel, count, true_sel, false_sel);
+      default:
+        ThrowUnsupportedComparison(comparison);
+    }
+  }
   // true := A > B with nulls being maximal
   static idx_t DistinctGreaterThan(
     const Vector& left, const Vector& right,
@@ -186,19 +243,27 @@ struct VectorOperations {
   //===--------------------------------------------------------------------===//
   // Hash functions
   //===--------------------------------------------------------------------===//
-  // hashes = HASH(input)
-  // FIXME: this "count" needs to go
+  static constexpr hash_t kNullHash = 0xbf58476d1ce4e5b9;
+
+  static void Hash(std::span<const Vector> columns, Vector& hashes,
+                   idx_t count);
+  static void Hash(std::span<const Vector> columns, Vector& hashes,
+                   const SelectionVector& rsel, idx_t count);
   static void Hash(const Vector& input, Vector& hashes, idx_t count);
   static void Hash(const Vector& input, Vector& hashes,
                    const SelectionVector& rsel, idx_t count);
-  //! Convenience overload without explicit count - count is derived from
-  //! input.size()
-  static void Hash(const Vector& input, Vector& hashes);
-  // hashes ^= HASH(input)
-  // FIXME: this "count" needs to go
-  static void CombineHash(Vector& hashes, const Vector& input, idx_t count);
-  static void CombineHash(Vector& hashes, const Vector& input,
-                          const SelectionVector& rsel, idx_t count);
+  static void Hash(const Vector& input, Vector& hashes) {
+    Hash(input, hashes, input.size());
+  }
+  //! Hashes values that aren't those of a vector; their type isn't nested
+  static void Hash(PhysicalType type, const_data_ptr_t values, idx_t count,
+                   hash_t* hashes);
+  //! Whether a value of this type adds its own hash to that of its row, so that
+  //! a column of its hashes can take its place. A number adds itself
+  static bool AddsItsHashToRow(const LogicalType& type);
+  static bool HashIdentifies(PhysicalType type);
+  static bool HashGivesValue(PhysicalType type);
+  static void Unhash(const hash_t* hashes, idx_t count, Vector& values);
 
   //===--------------------------------------------------------------------===//
   // Generate functions
@@ -225,9 +290,13 @@ struct VectorOperations {
   //! Cast the data from the source type to the target type. Throws an exception
   //! if the cast fails.
   static void Cast(ClientContext& context, Vector& source, Vector& result,
-                   idx_t count, bool strict = false);
+                   idx_t count, bool strict = false) {
+    VectorOperations::TryCast(context, source, result, count, nullptr, strict);
+  }
   static void DefaultCast(Vector& source, Vector& result, idx_t count,
-                          bool strict = false);
+                          bool strict = false) {
+    VectorOperations::DefaultTryCast(source, result, count, nullptr, strict);
+  }
 
   // Copy the data of <source> to the target vector
   static void Copy(const Vector& source, Vector& target, idx_t source_count,

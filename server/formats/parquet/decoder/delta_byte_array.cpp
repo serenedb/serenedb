@@ -15,13 +15,13 @@
 
 #include <limits>
 #include <memory>
-#include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/string_copy.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "parquet_types.h"
 #include "server/formats/parquet/column_reader.hpp"
@@ -35,9 +35,6 @@ namespace duckdb {
 class Allocator;
 class Vector;
 
-DeltaByteArrayDecoder::DeltaByteArrayDecoder(ColumnReader& reader)
-  : reader(reader) {}
-
 void DeltaByteArrayDecoder::ReadDbpData(Allocator& allocator,
                                         ResizeableBuffer& buffer,
                                         ResizeableBuffer& result_buffer,
@@ -50,8 +47,9 @@ void DeltaByteArrayDecoder::ReadDbpData(Allocator& allocator,
   idx_t result_size;
   if (!TryMultiplyOperator::Operation<idx_t, idx_t, idx_t>(
         value_count, sizeof(uint32_t), result_size)) {
-    throw InvalidInputException(
-      "DELTA_BYTE_ARRAY value count is too large - corrupt file?");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("DELTA_BYTE_ARRAY value count is too large - corrupt file?"));
   }
   result_buffer.resize(allocator, result_size);
   decoder.GetBatch<uint32_t>(result_buffer.ptr, value_count);
@@ -63,9 +61,9 @@ void DeltaByteArrayDecoder::InitializePage() {
   auto& schema = reader.Schema();
   if (schema.parquet_type != duckdb_parquet::Type::BYTE_ARRAY &&
       schema.parquet_type != duckdb_parquet::Type::FIXED_LEN_BYTE_ARRAY) {
-    throw InvalidInputException(
-      "DELTA_BYTE_ARRAY encoding is only supported for BYTE_ARRAY or "
-      "FIXED_LEN_BYTE_ARRAY data");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("DELTA_BYTE_ARRAY encoding is only supported for "
+                            "BYTE_ARRAY or FIXED_LEN_BYTE_ARRAY data"));
   }
   auto& block = *reader.block;
   auto& allocator = reader.reader.allocator;
@@ -75,9 +73,9 @@ void DeltaByteArrayDecoder::InitializePage() {
   ReadDbpData(allocator, block, prefix_buffer, prefix_count);
   ReadDbpData(allocator, block, suffix_buffer, suffix_count);
   if (prefix_count != suffix_count) {
-    throw std::runtime_error(
-      "DELTA_BYTE_ARRAY - prefix and suffix counts are different - corrupt "
-      "file?");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("DELTA_BYTE_ARRAY - prefix and suffix counts are "
+                            "different - corrupt file?"));
   }
 
   auto prefix_data = reinterpret_cast<uint32_t*>(prefix_buffer.ptr);
@@ -115,18 +113,21 @@ void DeltaByteArrayDecoder::InitializePage() {
   }
   constexpr idx_t kMaxLength = std::numeric_limits<uint32_t>::max();
   if (max_len >= kMaxLength || prefix_count > kMaxLength) {
-    throw InvalidInputException(
-      "DELTA_BYTE_ARRAY - value length is out of range - corrupt file?");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG(
+        "DELTA_BYTE_ARRAY - value length is out of range - corrupt file?"));
   }
   if (is_fixed_len &&
       (max_len != fixed_len || total_size != prefix_count * fixed_len)) {
-    throw std::runtime_error(
-      "DELTA_BYTE_ARRAY on FIXED_LEN_BYTE_ARRAY: decoded length does not "
-      "match type length");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("DELTA_BYTE_ARRAY on FIXED_LEN_BYTE_ARRAY: "
+                            "decoded length does not match type length"));
   }
   if (prefix_too_long) {
-    throw std::runtime_error(
-      "DELTA_BYTE_ARRAY - prefix is out of range - corrupt file?");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("DELTA_BYTE_ARRAY - prefix is out of range - corrupt file?"));
   }
   block.available(total_suffix);
   if (!is_fixed_len) {

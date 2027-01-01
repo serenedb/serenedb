@@ -1,0 +1,52 @@
+control substitution on
+
+# description: A GROUP BY keeps all rows when a thread stored its long texts outside the groups before the number of partitions grew
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE texts (i BIGINT, s VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO texts SELECT 2 * i, CASE WHEN i < 4096 THEN repeat('x', 4000) ELSE 'x' END FROM range(122880) t(i);
+
+statement ok
+INSERT INTO texts SELECT 2 * i + 1, 'x' FROM range(122880) t(i);
+
+statement ok
+INSERT INTO texts SELECT 2 * i + 1, 'x' FROM range(122880) t(i);
+
+statement ok
+SET preserve_insertion_order = false;
+
+statement ok
+SET threads = 3;
+
+foreach memory 160MB 200MB 205MB 210MB 215MB 220MB
+
+statement ok
+SET memory_limit = '${memory}';
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, sum(length(x)) AS bytes
+FROM (SELECT i, count(*) AS c, min(s) AS x, sum(i) AS a, sum(i + 1) AS b FROM texts WHERE i % 2 = 0 GROUP BY i) q;
+----
+groups	rows	bytes
+122880	122880	16502784
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, sum(length(x)) AS bytes
+FROM (SELECT i, count(*) AS c, min(s) AS x, sum(i) AS a, sum(i + 1) AS b FROM texts WHERE i % 2 = 0 GROUP BY i HAVING count(*) >= 1) q;
+----
+groups	rows	bytes
+122880	122880	16502784
+
+query
+SELECT i, count(*) AS c, min(s) AS x, sum(i) AS a, sum(i + 1) AS b
+FROM texts WHERE i % 2 = 0 GROUP BY i ORDER BY c DESC, i DESC LIMIT 1;
+----
+i	c	x	a	b
+245758	1	x	245758	245759
+
+endloop

@@ -14,7 +14,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -70,18 +69,6 @@ bool BoundFunctionExpression::IsConsistent() const {
   return function.GetStability() == FunctionStability::CONSISTENT &&
          (!lambda_expr || lambda_expr->IsConsistent()) &&
          Expression::IsConsistent();
-}
-
-bool BoundFunctionExpression::IsFoldable() const {
-  // functions with side effects cannot be folded: they have to be executed once
-  // for every row
-  auto lambda_expr = GetLambdaExpression(*this);
-  if (lambda_expr && lambda_expr->IsVolatile()) {
-    return false;
-  }
-  return function.GetStability() == FunctionStability::VOLATILE
-           ? false
-           : Expression::IsFoldable();
 }
 
 bool BoundFunctionExpression::NodeCanThrow() const {
@@ -141,8 +128,9 @@ bool BoundFunctionExpression::PropagatesNullValues() const {
            : Expression::PropagatesNullValues();
 }
 
-hash_t BoundFunctionExpression::NodeHash() const {
-  return CombineHash(Expression::NodeHash(), function.Hash());
+void BoundFunctionExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(function);
 }
 
 bool BoundFunctionExpression::Equals(const BaseExpression& other_p) const {

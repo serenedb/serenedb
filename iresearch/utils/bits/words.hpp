@@ -95,6 +95,19 @@ IRS_FORCE_INLINE void ForEachSetBit(uint64_t word, Visit&& visit) {
   }
 }
 
+inline IRS_FORCE_INLINE uint64_t CompressBits(uint64_t bits,
+                                              uint64_t mask) noexcept {
+#ifdef __BMI2__
+  return _pext_u64(bits, mask);
+#else
+  uint64_t packed = 0;
+  ForEachSetBit(bits & mask, [&](uint32_t bit) {
+    packed |= uint64_t{1} << std::popcount(mask & ((uint64_t{1} << bit) - 1));
+  });
+  return packed;
+#endif
+}
+
 inline constexpr size_t kHarleySealWords = 256;
 
 #ifdef __AVX2__
@@ -240,16 +253,8 @@ IRS_FORCE_INLINE uint32_t CompressStore(T* IRS_RESTRICT out,
                                         uint32_t mask) noexcept {
   static_assert(sizeof(T) == sizeof(uint64_t));
   SDB_ASSERT(mask < 16);
-#if defined(__AVX2__) || defined(__ARM_NEON)
   CompressStore(reinterpret_cast<uint32_t*>(out),
                 std::bit_cast<simd::U32x8>(lanes), kLanePairMasks[mask]);
-#else
-  uint32_t kept = 0;
-  for (uint32_t lane = 0; lane != 4; ++lane) {
-    out[kept] = lanes[lane];
-    kept += (mask >> lane) & 1;
-  }
-#endif
   return static_cast<uint32_t>(std::popcount(mask));
 }
 
@@ -330,7 +335,7 @@ IRS_FORCE_INLINE T* MaterializeBits(std::type_identity_t<T> base, uint64_t word,
   return out + std::popcount(word);
 }
 
-#if defined(__POPCNT__)
+#if defined(__x86_64__)
 template<typename T>
 IRS_FORCE_INLINE T* MaterializeBytes(std::type_identity_t<T> base,
                                      uint64_t word,
@@ -349,10 +354,9 @@ IRS_FORCE_INLINE T* MaterializeBytes(std::type_identity_t<T> base,
 }
 #endif
 
-inline IRS_FORCE_INLINE constexpr uint64_t LowBits(size_t count) noexcept {
-  SDB_ASSERT(count <= BitsRequired<uint64_t>());
-  return count == BitsRequired<uint64_t>() ? ~uint64_t{0}
-                                           : (uint64_t{1} << count) - 1;
+IRS_FORCE_INLINE constexpr uint64_t LowBits(size_t count) noexcept {
+  return count < BitsRequired<uint64_t>() ? (uint64_t{1} << count) - 1
+                                          : ~uint64_t{0};
 }
 
 inline IRS_FORCE_INLINE uint64_t
@@ -491,7 +495,7 @@ IRS_FORCE_INLINE T* MaterializeRange(std::type_identity_t<T> offset,
         words[w] = 0;
       }
       const T base = offset + w * kBits;
-#if defined(__POPCNT__)
+#if defined(__x86_64__)
       out = MaterializeBytes(Opaque(base), word, out);
 #else
       out = MaterializeBits(Opaque(base), word, out);
@@ -553,18 +557,6 @@ IRS_FORCE_INLINE constexpr bool CheckBit(T value, size_t bit) noexcept {
   return (value & (T(1) << bit)) != 0;
 }
 
-template<unsigned Offset, typename T>
-IRS_FORCE_INLINE constexpr T Rol(T value) noexcept {
-  static_assert(Offset >= 0 && Offset <= sizeof(T) * 8, "Offset out of range");
-  return (value << Offset) | (value >> (sizeof(T) * 8 - Offset));
-}
-
-template<unsigned Offset, typename T>
-IRS_FORCE_INLINE constexpr T Ror(T value) noexcept {
-  static_assert(Offset >= 0 && Offset <= sizeof(T) * 8, "Offset out of range");
-  return (value >> Offset) | (value << (sizeof(T) * 8 - Offset));
-}
-
 // static_assert that signed right shift works as expected
 static_assert(static_cast<uint32_t>(INT32_C(-1) >> 31) == UINT32_C(0xFFFFFFFF));
 static_assert(static_cast<uint64_t>(INT64_C(-1) >> 63) ==
@@ -592,22 +584,22 @@ struct EnumBitwiseTraits {
 };
 
 template<typename T>
-inline constexpr T EnumBitwiseOr(T lhs, T rhs) noexcept {
+constexpr T EnumBitwiseOr(T lhs, T rhs) noexcept {
   return EnumBitwiseTraits<T>::Or(lhs, rhs);
 }
 
 template<typename T>
-inline constexpr T EnumBitwiseXor(T lhs, T rhs) noexcept {
+constexpr T EnumBitwiseXor(T lhs, T rhs) noexcept {
   return EnumBitwiseTraits<T>::Xor(lhs, rhs);
 }
 
 template<typename T>
-inline constexpr T EnumBitwiseAnd(T lhs, T rhs) noexcept {
+constexpr T EnumBitwiseAnd(T lhs, T rhs) noexcept {
   return EnumBitwiseTraits<T>::And(lhs, rhs);
 }
 
 template<typename T>
-inline constexpr T EnumBitwiseNot(T v) noexcept {
+constexpr T EnumBitwiseNot(T v) noexcept {
   return EnumBitwiseTraits<T>::Not(v);
 }
 

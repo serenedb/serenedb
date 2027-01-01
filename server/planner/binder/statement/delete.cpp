@@ -66,14 +66,12 @@ BoundStatement Binder::BindNode(DeleteQueryNode& node) {
   if (node.condition) {
     WhereBinder binder{*this, context};
     auto condition = binder.Bind(node.condition);
-    PlanSubqueries(condition, root);
-    auto filter = std::make_unique<LogicalFilter>(std::move(condition));
-    filter->AddChild(std::move(root));
-    root = std::move(filter);
+    root = PlanFilter(std::move(condition), std::move(root));
   }
 
   auto remove = std::make_unique<LogicalDelete>(target.relation, GetRunScope(),
                                                 GenerateTableIndex());
+  scope->writes.push_back(remove->table_index);
   remove->row_id_handling = node.using_clauses.empty()
                               ? RowIdHandling::ASSUME_UNIQUE
                               : RowIdHandling::KEEP_FIRST;

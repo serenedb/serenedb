@@ -56,7 +56,7 @@ using Constructors = void (*)(TypeConstructorSet& constructors);
 [[noreturn]] void ThrowInvalidModifier(QueryLocation location,
                                        const auto&... message) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                  ERR_MSG(message...), CURSOR_POS(location.CursorPosition()));
+                  ERR_MSG(message...), CURSOR_POS(location));
 }
 
 FunctionSignature Modifier(const char* name, const LogicalType& type) {
@@ -101,8 +101,8 @@ void AddFloat(TypeConstructorSet& constructors) {
 
 void AddDecimal(TypeConstructorSet& constructors) {
   constructors.AddFunction(TypeConstructor::Identity(constructors.name));
-  auto signature = Modifier("width", LogicalType::UTINYINT);
-  signature.AddParameter("scale", LogicalType::UTINYINT, Value::UTINYINT(0));
+  auto signature = Modifier("width", LogicalType::BIGINT);
+  signature.AddParameter("scale", LogicalType::BIGINT, Value::BIGINT(0));
   constructors.AddFunction(TypeConstructor{
     std::move(signature), [](BindLogicalTypeInput& input) -> LogicalType {
       const auto width = IntegerOf(input, 0);
@@ -111,6 +111,10 @@ void AddDecimal(TypeConstructorSet& constructors) {
         ThrowInvalidModifier(input.GetLocation(0),
                              "DECIMAL type width must be between 1 and ",
                              uint32_t{Decimal::MAX_WIDTH_DECIMAL});
+      }
+      if (scale < 0) {
+        ThrowInvalidModifier(input.GetLocation(1),
+                             "DECIMAL type scale cannot be negative");
       }
       if (scale > width) {
         ThrowInvalidModifier(input.GetLocation(1),

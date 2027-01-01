@@ -24,10 +24,10 @@ class AvroScan;
 class BaseManifestReader {
  public:
   BaseManifestReader(const AvroScan& scan);
-  virtual ~BaseManifestReader();
+  virtual ~BaseManifestReader() = default;
 
  public:
-  bool Finished() const;
+  bool Finished() const { return initialized && finished; }
 
  protected:
   void ScanInternal();

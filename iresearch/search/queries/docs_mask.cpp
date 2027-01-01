@@ -85,7 +85,7 @@ QueryBuilder::ptr WithDocsMask(QueryBuilder::ptr query,
   auto* const profile = query->Profile();
   const auto node = query->ProfileNode();
   QueryBuilder::ptr result;
-  if (ctx.collector != nullptr && query->Kind() == QueryKind::Boolean) {
+  if (ctx.collector && query->Kind() == QueryKind::Boolean) {
     const auto& nested = irs::utils::downCast<BooleanQuery>(*query);
     const auto stats = nested.Stats();
     BooleanBuilder builder{segment,        nested.DeclaredMinShouldMatch(),

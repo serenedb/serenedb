@@ -37,6 +37,7 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/sort/select.hpp"
@@ -58,8 +59,7 @@ class RankSelection {
                         const ValueOf& value_of = {}) const {
     absl::InlinedVector<size_t, 8> ascending{ranks.begin(), ranks.end()};
     ordering::UnstableSort(std::span{ascending});
-    ascending.erase(std::unique(ascending.begin(), ascending.end()),
-                    ascending.end());
+    irs::containers::Unique(ascending);
     const std::vector<T> values = SelectAscending(lists, ascending, value_of);
     std::vector<T> selected;
     selected.reserve(ranks.size());
@@ -131,11 +131,8 @@ class RankSelection {
         }
       }
       ordering::UnstableSort(std::span{_cuts}, kLess);
-      _cuts.erase(std::unique(_cuts.begin(), _cuts.end(),
-                              [](const T& lhs, const T& rhs) {
-                                return !kLess(lhs, rhs);
-                              }),
-                  _cuts.end());
+      irs::containers::Unique(
+        _cuts, [](const T& lhs, const T& rhs) { return !kLess(lhs, rhs); });
       _is_kept.resize(Size(), 0);
       for (const auto [begin, end] : expected) {
         const size_t first = begin != 0 ? PartOf(sample[begin]) : 0;

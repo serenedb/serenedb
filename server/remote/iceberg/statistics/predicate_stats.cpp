@@ -20,14 +20,6 @@
 
 namespace duckdb {
 
-void IcebergPredicateStats::SetLowerBound(const Value& new_lower_bound) {
-  lower_bound = new_lower_bound;
-}
-
-void IcebergPredicateStats::SetUpperBound(const Value& new_upper_bound) {
-  upper_bound = new_upper_bound;
-}
-
 bool IcebergPredicateStats::BoundsAreNull() const {
   return lower_bound && upper_bound && lower_bound->IsNull() &&
          upper_bound->IsNull();

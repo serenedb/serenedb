@@ -30,6 +30,7 @@
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/hyperloglog.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
@@ -73,16 +74,16 @@ bool Attains(const duckdb::BaseStatistics& segment,
     case duckdb::StatisticsType::NUMERIC_STATS:
       if (bound == Bound::Min) {
         return NumericStats::HasMin(segment) && NumericStats::HasMin(table) &&
-               duckdb::VisitPhysicalType(
-                 table.GetType().InternalType(), [&]<typename T>() {
+               irs::Resolve<duckdb::FixedWidthTypes>(
+                 table.GetType().InternalType(), [&]<typename T> {
                    return duckdb::LessThanEquals::Operation(
                      NumericStats::GetMinUnsafe<T>(segment),
                      NumericStats::GetMinUnsafe<T>(table));
                  });
       }
       return NumericStats::HasMax(segment) && NumericStats::HasMax(table) &&
-             duckdb::VisitPhysicalType(
-               table.GetType().InternalType(), [&]<typename T>() {
+             irs::Resolve<duckdb::FixedWidthTypes>(
+               table.GetType().InternalType(), [&]<typename T> {
                  return duckdb::GreaterThanEquals::Operation(
                    NumericStats::GetMaxUnsafe<T>(segment),
                    NumericStats::GetMaxUnsafe<T>(table));
@@ -202,18 +203,6 @@ std::shared_ptr<const irs::DocumentMask> PatchedRows::Rows() const {
 std::shared_ptr<const RowRuns> OneRun(uint64_t place) {
   return std::make_shared<const RowRuns>(1, RowRun{.place = place});
 }
-
-StoreVersion::StoreVersion(const StoreVersion& other)
-  : entries{other.entries},
-    moved{other.moved},
-    layout{other.layout},
-    manifest{other.manifest},
-    tick{other.tick},
-    written{other.written},
-    arranged{other.arranged},
-    memory_end{other.memory_end},
-    first_place{other.first_place},
-    insertion_order{other.insertion_order} {}
 
 void StoreVersion::SealView() {
   _views.clear();

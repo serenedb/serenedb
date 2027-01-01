@@ -20,83 +20,51 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <limits>
+#include <random>
+#include <set>
+#include <vector>
+
 #include "server/function/search/minhash_utils.hpp"
-#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 
-size_t SignatureSize(const irs::MinHash& mh) {
-  return static_cast<size_t>(std::distance(std::begin(mh), std::end(mh)));
+TEST(MinHashTest, SignatureIsTheSmallestDistinctHashesInOrder) {
+  constexpr auto kLargest = std::numeric_limits<uint64_t>::max();
+  std::mt19937_64 random{42};
+  for (const size_t size : {0, 1, 2, 42, 1000}) {
+    irs::MinHash sketch{size};
+    EXPECT_TRUE(sketch.Signature().empty());
+    for (const size_t count : {5000, 1, 27, 100}) {
+      SCOPED_TRACE(testing::Message() << size << " of " << count);
+      for (const uint64_t largest : {uint64_t{count}, kLargest}) {
+        sketch.Clear();
+        std::set<uint64_t> hashes{0, kLargest};
+        for (const auto hash : hashes) {
+          sketch.Insert(hash);
+        }
+        for (size_t i = 0; i < count; ++i) {
+          const auto hash = random() % largest;
+          sketch.Insert(hash);
+          hashes.insert(hash);
+          if (i == count / 2) {
+            sketch.Signature();
+          }
+        }
+        const auto kept = std::min(hashes.size(), std::max<size_t>(size, 1));
+        const auto signature = sketch.Signature();
+        EXPECT_EQ(std::vector<uint64_t>(signature.begin(), signature.end()),
+                  std::vector<uint64_t>(hashes.begin(),
+                                        std::next(hashes.begin(), kept)));
+      }
+    }
+  }
 }
 
 }  // namespace
-
-TEST(MinHashTest, ConstructEmpty) {
-  irs::MinHash mh{0};
-  ASSERT_EQ(std::begin(mh), std::end(mh));
-  mh.Insert(5);
-  mh.Insert(3);
-  ASSERT_EQ(std::vector<uint64_t>{3},
-            std::vector<uint64_t>(std::begin(mh), std::end(mh)));
-}
-
-TEST(MinHashTest, InsertClear) {
-  constexpr size_t kNumHashes = 42;
-
-  irs::MinHash mh{kNumHashes};
-  ASSERT_EQ(std::begin(mh), std::end(mh));
-
-  // Insert 100 values
-  {
-    constexpr size_t kMax = 100;
-
-    for (size_t i = 0; i < kMax; ++i) {
-      mh.Insert(i);
-      const size_t size = SignatureSize(mh);
-
-      // Duplicates are ignored
-      mh.Insert(i);
-      ASSERT_EQ(size, SignatureSize(mh));
-    }
-
-    ASSERT_EQ(kNumHashes, SignatureSize(mh));
-
-    std::vector signature(std::begin(mh), std::end(mh));
-    std::sort(std::begin(signature), std::end(signature));
-
-    auto begin = std::begin(signature);
-    for (size_t i = 0; i < kNumHashes; ++i, ++begin) {
-      ASSERT_EQ(i, *begin);
-    }
-    ASSERT_EQ(begin, std::end(signature));
-  }
-
-  // Reset state
-  mh.Clear();
-  ASSERT_EQ(std::begin(mh), std::end(mh));
-
-  // Insert 27 values
-  {
-    constexpr size_t kMax = 27;
-
-    for (size_t i = 0; i < kMax; ++i) {
-      mh.Insert(i);
-      const size_t size = SignatureSize(mh);
-
-      // Duplicates are ignored
-      mh.Insert(i);
-      ASSERT_EQ(size, SignatureSize(mh));
-    }
-
-    ASSERT_EQ(kMax, SignatureSize(mh));
-
-    std::vector signature(std::begin(mh), std::end(mh));
-    std::sort(std::begin(signature), std::end(signature));
-
-    auto begin = std::begin(signature);
-    for (size_t i = 0; i < kMax; ++i, ++begin) {
-      ASSERT_EQ(i, *begin);
-    }
-    ASSERT_EQ(begin, std::end(signature));
-  }
-}

@@ -29,7 +29,9 @@ class PhysicalSetVariable : public PhysicalOperator {
  public:
   // Source interface
   SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
-                                   OperatorSourceInput& input) const override;
+                                   OperatorSourceInput& input) const override {
+    return SourceResultType::FINISHED;
+  }
 
   bool IsSource() const override { return true; }
 

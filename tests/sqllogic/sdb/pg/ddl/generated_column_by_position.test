@@ -122,3 +122,34 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 statement ok
 DROP TABLE gcp_kept;
+
+
+# A position inside a lambda means the column too, also beside a parameter of the column's name.
+statement ok
+CREATE TABLE gcp_lambda (x INT, l INT[], g INT[] GENERATED ALWAYS AS (list_transform(l, lambda x: x + #1)) VIRTUAL, CONSTRAINT gcp_lambda_l CHECK (list_bool_and(list_transform(l, lambda x: x <= #1))));
+
+
+statement error (23514)
+INSERT INTO gcp_lambda VALUES (1, [5]);
+
+
+statement ok
+INSERT INTO gcp_lambda VALUES (10, [1, 2]);
+
+
+statement ok
+CREATE INDEX gcp_lambda_idx ON gcp_lambda ((list_transform(l, lambda x: x + #1)));
+
+
+query
+SELECT list_transform(l, lambda x: x + #1) AS q, g FROM gcp_lambda WHERE list_transform(l, lambda x: x + gcp_lambda.x) = [11, 12];
+----
+q	g
+{11,12}	{11,12}
+
+
+query
+SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conname = 'gcp_lambda_l';
+----
+definition
+CHECK (list_bool_and(list_transform(l, (lambda x_1: (x_1 <= x)))))

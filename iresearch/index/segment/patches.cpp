@@ -26,10 +26,6 @@
 
 namespace irs {
 
-std::shared_ptr<const SegmentPatches> SegmentPatches::Unbound() const {
-  return std::make_shared<const SegmentPatches>(_fields);
-}
-
 const SegmentPatches::Overlay& SegmentPatches::Get(
   const Segment& segment) const {
   const auto& built = _overlay.Get([&] {

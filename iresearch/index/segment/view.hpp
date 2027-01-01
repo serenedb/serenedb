@@ -54,6 +54,9 @@ class SegmentView {
   uint32_t PatchedDocs() const noexcept {
     return _patches ? _patches->Docs() : 0;
   }
+  bool HasChanges() const noexcept {
+    return HasDeletes() || PatchedDocs() != 0;
+  }
 
   std::span<const ColumnReader* const> Columns() const {
     return _patches ? _patches->Columns(*_segment)

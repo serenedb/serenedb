@@ -50,6 +50,8 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -128,7 +130,7 @@ struct SystemKinds {
 struct SystemIndex {
   uint32_t column;
   SystemLookup lookup;
-  std::span<const SystemKinds> kinds = {};
+  std::span<const SystemKinds> kinds;
 };
 
 struct SystemSql {
@@ -258,9 +260,7 @@ class SystemTable {
   const SystemSql& Sql() const noexcept { return *_sql; }
   const SystemScanFunctions& Functions() const noexcept { return _functions; }
   const SystemFact* FactOf(uint32_t column) const {
-    const auto it = absl::c_find_if(
-      _facts, [&](const SystemFact& fact) { return fact.column == column; });
-    return it == _facts.end() ? nullptr : &*it;
+    return irs::FindBy(_facts, &SystemFact::column, column);
   }
   bool Holds(uint32_t column, int64_t value) const {
     const auto* fact = FactOf(column);
@@ -341,7 +341,7 @@ enum class SystemScope : uint8_t {
 struct CatalogSource {
   SystemScope scope;
   std::span<const catalog::Kind> kinds;
-  std::span<const SystemIndex> indexes = {};
+  std::span<const SystemIndex> indexes;
   bool builtin = false;
   bool of_all_sessions = false;
 };
@@ -567,7 +567,6 @@ class SystemScan {
 
   SystemScan(duckdb::ClientContext& context,
              const duckdb::TableFunctionInitInput& input);
-  ~SystemScan();
 
   SystemScan(const SystemScan&) = delete;
   SystemScan& operator=(const SystemScan&) = delete;
@@ -611,9 +610,7 @@ class SystemScan {
       if (filter && (filter->numbers.keys || filter->texts.keys)) {
         std::vector<const Row*> picked;
         key.find(rows, *filter, picked);
-        absl::c_sort(picked);
-        const auto duplicates = std::ranges::unique(picked);
-        picked.erase(duplicates.begin(), duplicates.end());
+        irs::containers::SortUnique(picked);
         return {std::move(rows), std::move(picked)};
       }
     }
@@ -665,12 +662,12 @@ class SystemScan {
   }
 
   template<const auto& Shape>
-  bool Emit(typename SystemShapeOf<Shape>::Context& ctx) {
+  bool Emit(SystemShapeOf<Shape>::Context& ctx) {
     return Emit<Shape>(ctx, nullptr);
   }
 
   template<const auto& Shape, typename Visible>
-  bool Emit(typename SystemShapeOf<Shape>::Context& ctx, Visible&& visible) {
+  bool Emit(SystemShapeOf<Shape>::Context& ctx, Visible&& visible) {
     using T = SystemShapeOf<Shape>;
     SDB_ASSERT(_table.DefaultsHold(T::kProvided));
 #ifdef SDB_DEV
@@ -745,8 +742,8 @@ class SystemScan {
   }
 
   template<const auto& Shape, size_t I, bool Checked>
-  IRS_FORCE_INLINE static bool Write(
-    SystemScan& scan, typename SystemShapeOf<Shape>::Context& ctx) {
+  IRS_FORCE_INLINE static bool Write(SystemScan& scan,
+                                     SystemShapeOf<Shape>::Context& ctx) {
     using T = SystemShapeOf<Shape>;
     constexpr auto kColumn = T::kColumns[I];
     constexpr auto& kMeta = T::kSql.columns[kColumn];
@@ -925,19 +922,15 @@ class SystemScan {
   template<duckdb::PhysicalType E, typename R>
   void PutList(const SystemVector& target, R& items) {
     auto& vector = *target.vector;
-    const auto offset = duckdb::ListVector::GetListSize(vector);
-    duckdb::ListVector::Reserve(
-      vector, offset + static_cast<duckdb::idx_t>(std::ranges::size(items)));
+    auto row =
+      duckdb::ListVector::AppendList(vector, _row, std::ranges::size(items));
     auto& child = duckdb::ListVector::GetChildMutable(vector);
     const SystemVector elements{&child,
                                 duckdb::FlatVector::GetDataMutable(child),
                                 &duckdb::FlatVector::ValidityMutable(child)};
-    auto row = offset;
     for (const auto& item : items) {
       Put<E>(elements, row++, item);
     }
-    Cells<duckdb::list_entry_t>(target)[_row] = {offset, row - offset};
-    duckdb::ListVector::SetListSize(vector, row);
   }
 
   template<const SystemSql& Sql, uint32_t C>

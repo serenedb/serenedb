@@ -20,13 +20,17 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/filter_reorder.hpp"
 #include "iresearch/runtime/set_scope.hpp"
 #include "iresearch/runtime/setting_info.hpp"
@@ -121,5 +125,23 @@ struct SessionSettings {
   static void CheckRead(const catalog::RoleAccess& role, std::string_view name);
   static bool IsVisible(const catalog::RoleAccess& role, std::string_view name);
 };
+
+inline auto KeepSettings(duckdb::ClientContext& context,
+                         std::span<const std::string_view> names) {
+  std::vector<duckdb::OwnSetting> own;
+  own.reserve(names.size());
+  const auto& settings = context.config.user_settings;
+  for (const auto name : names) {
+    const auto index = duckdb::Settings::IndexOf(name);
+    const auto* set = settings.Find(index);
+    own.emplace_back(set ? set->value : duckdb::Value{},
+                     settings.IsChosen(index));
+  }
+  return absl::Cleanup{[&context, names, own = std::move(own)] {
+    for (size_t i = 0; i != names.size(); ++i) {
+      SessionSettings::Restore(context, names[i], own[i]);
+    }
+  }};
+}
 
 }  // namespace sdb

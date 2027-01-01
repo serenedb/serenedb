@@ -22,8 +22,8 @@ class DataChunk;
 //! A shared set of expressions
 struct WindowSharedExpressions {
   struct Shared {
-    column_t size = 0;
-    expression_map_t<std::vector<column_t>> columns;
+    std::vector<std::reference_wrapper<const Expression>> expressions;
+    expression_map_t<column_t> columns;
   };
 
   //! Register a shared expression in a shared set
@@ -40,34 +40,30 @@ struct WindowSharedExpressions {
     return result;
   }
   //! Register a shared collection expression
-  inline column_t RegisterSink(const std::unique_ptr<Expression>& expr) {
+  column_t RegisterSink(const std::unique_ptr<Expression>& expr) {
     return RegisterExpr(expr, sink_shared);
   }
   //! Register a shared evaluation expression
-  inline column_t RegisterEvaluate(const std::unique_ptr<Expression>& expr) {
+  column_t RegisterEvaluate(const std::unique_ptr<Expression>& expr) {
     return RegisterExpr(expr, eval_shared);
   }
 
-  //! Expression layout
-  static std::vector<optional_ptr<const Expression>> GetSortedExpressions(
-    Shared& shared);
-
   //! Expression execution utility
-  static void PrepareExecutors(Shared& shared, ExpressionExecutor& exec,
+  static void PrepareExecutors(const Shared& shared, ExpressionExecutor& exec,
                                DataChunk& chunk);
 
   //! Prepare collection expressions
-  inline void PrepareCollection(ExpressionExecutor& exec, DataChunk& chunk) {
+  void PrepareCollection(ExpressionExecutor& exec, DataChunk& chunk) {
     PrepareExecutors(coll_shared, exec, chunk);
   }
 
   //! Prepare collection expressions
-  inline void PrepareSink(ExpressionExecutor& exec, DataChunk& chunk) {
+  void PrepareSink(ExpressionExecutor& exec, DataChunk& chunk) {
     PrepareExecutors(sink_shared, exec, chunk);
   }
 
   //! Prepare collection expressions
-  inline void PrepareEvaluate(ExpressionExecutor& exec, DataChunk& chunk) {
+  void PrepareEvaluate(ExpressionExecutor& exec, DataChunk& chunk) {
     PrepareExecutors(eval_shared, exec, chunk);
   }
 

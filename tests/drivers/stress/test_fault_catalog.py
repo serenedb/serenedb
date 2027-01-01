@@ -32,7 +32,7 @@ def test_every_declared_fault_exists_in_source(defined):
     missing = sorted(f for f in faults.ALL_FAULTS if f not in defined)
     assert not missing, (
         "declared faults with no SDB_IF_FAILURE / SDB_WAIT_ON_FAILURE literal in "
-        f"server/ or iresearch/: {missing}. SET sdb_faults accepts any string and would "
+        f"server/ or iresearch/: {missing}. SET GLOBAL sdb_faults accepts any string and would "
         "arm nothing, so this would silently disable the scenario."
     )
 
@@ -100,9 +100,9 @@ def test_broker_refcounts_and_disarms_once():
     assert broker.armed() == frozenset({name})
     broker.disarm(name)
     assert broker.armed() == frozenset()
-    assert issued == [f"SET sdb_faults = '{name}'", f"SET sdb_faults = '-{name}'"]
+    assert issued == [f"SET GLOBAL sdb_faults = '{name}'", f"SET GLOBAL sdb_faults = '-{name}'"]
     broker.disarm(name)
-    assert issued[-1] == f"SET sdb_faults = '-{name}'"
+    assert issued[-1] == f"SET GLOBAL sdb_faults = '-{name}'"
 
 
 def test_broker_refuses_an_undefined_fault():

@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE bdr (id BIGINT, tag TEXT)
@@ -15,7 +15,7 @@ statement ok
 VACUUM (FLUSH_TABLE) bdr;
 
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_swap';
 
 connection builder
 statement async ok
@@ -39,7 +39,7 @@ VACUUM (FLUSH_TABLE) bdr;
 
 connection default
 statement ok
-SET sdb_faults = '-pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = '-pause_search_backfill_before_swap';
 
 wait
 

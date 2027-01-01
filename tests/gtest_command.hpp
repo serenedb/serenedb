@@ -27,6 +27,6 @@ namespace sdb::test {
 
 std::vector<char*> CommandArgv(int argc, char** argv, const char* command);
 
-bool SelectTests(bool (*mine)(std::string_view file));
+int RunGoogleTests(int& argc, char** argv, bool (*mine)(std::string_view file));
 
 }  // namespace sdb::test

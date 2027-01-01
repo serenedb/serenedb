@@ -130,6 +130,9 @@ class LambdaFunctions {
  public:
   //! Returns the list child type
   static LogicalType DetermineListChildType(const LogicalType& child_type);
+  static LogicalType ReduceAccumulatorType(
+    ClientContext& context, const LogicalType& first_type, bool has_initial,
+    const LogicalType& lambda_return_type);
 
   //! A function of a list and a lambda over its elements, and by default over
   //! their positions too

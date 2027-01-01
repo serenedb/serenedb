@@ -24,6 +24,7 @@
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "server/execution/aggregate/group_counts.hpp"
 #include "server/execution/aggregate/top_groups.hpp"
 #include "server/execution/index_scan/state.hpp"
@@ -277,7 +278,8 @@ void RunColScan(duckdb::ClientContext& context, duckdb::TableFunctionInput&,
   }
 }
 
-void LookAt(ScanGlobalState& g, duckdb::ClientContext& context, size_t look) {
+void LookAt(ScanGlobalState& g, duckdb::ClientContext& context,
+            std::span<const uint32_t> units, size_t looks, size_t look) {
   static constexpr size_t kMostPlaces = 4;
   std::vector<bool> is_key(g.projected_types.size());
   for (const auto& key : g.key_projections) {
@@ -292,7 +294,8 @@ void LookAt(ScanGlobalState& g, duckdb::ClientContext& context, size_t look) {
   size_t passed = 0;
   for (size_t i = 0; i < kMostPlaces && passed == 0; ++i) {
     context.InterruptCheck();
-    const auto unit = UnitToLookAt(g, look + i * g.looks);
+    const auto unit =
+      units[irs::ScatteredPlace(look + i * looks + 1, units.size())];
     l.unit = g.units.At(g.units.RunOf(unit), unit);
     const auto window = std::min<size_t>(l.unit.rows.end - l.unit.rows.begin,
                                          STANDARD_VECTOR_SIZE);

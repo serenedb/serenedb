@@ -177,10 +177,6 @@ void DeclareStarts(ScanGlobalState& g, const AheadScratch& scratch) {
     DeclareUnits(g, scratch, 0, end, g.ahead_rgs);
     return;
   }
-  for (size_t look = 0; look < g.looks; ++look) {
-    const auto unit = UnitToLookAt(g, look);
-    DeclareUnits(g, scratch, unit, unit + 1, 1);
-  }
   const auto rgs = std::max<uint64_t>(1, g.ahead_rgs / g.workers);
   for (uint32_t w = 0; w != g.workers; ++w) {
     const auto slice = g.units.SliceOf(w);

@@ -575,7 +575,6 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::vector<ColFilter> col_filters;
   irs::TopGroups* top_groups = nullptr;
   std::vector<irs::ColumnstoreProjection> key_projections;
-  size_t looks = 0;
   irs::GroupCounts* counts = nullptr;
   bool reads_winners = false;
   std::vector<ColFilter> dual_filters;
@@ -895,8 +894,8 @@ bool RunPrepareStage(duckdb::TableFunctionInput& input, ScanGlobalState& g,
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context);
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l);
-uint32_t UnitToLookAt(const ScanGlobalState& g, size_t place);
-void LookAt(ScanGlobalState& g, duckdb::ClientContext& context, size_t look);
+void LookAt(ScanGlobalState& g, duckdb::ClientContext& context,
+            std::span<const uint32_t> units, size_t looks, size_t look);
 bool UnitLives(ScanGlobalState& g, ScanLocalState& l);
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l);
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l);

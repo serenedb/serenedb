@@ -3,7 +3,7 @@ CREATE TABLE replays (tick INTEGER PRIMARY KEY, game UUID USING COMPRESSION dict
 WITH (compaction_interval = 0);
 
 statement ok
-SET sdb_faults = 'irs::WideDictionaryOfHalves';
+SET GLOBAL sdb_faults = 'irs::WideDictionaryOfHalves';
 
 statement count 32769
 INSERT INTO replays
@@ -14,7 +14,7 @@ statement ok
 VACUUM (FLUSH_TABLE) replays;
 
 statement ok
-SET sdb_faults = '-irs::WideDictionaryOfHalves';
+SET GLOBAL sdb_faults = '-irs::WideDictionaryOfHalves';
 
 query
 SELECT DISTINCT compression, regexp_extract(segment_info, 'wide: (\w+)', 1) AS form

@@ -8,7 +8,7 @@ statement ok
 SET debug_verification = true;
 
 statement ok
-SET sdb_faults = 'verify_column_bindings';
+SET GLOBAL sdb_faults = 'verify_column_bindings';
 
 query
 SELECT s.tick, CASE s.tick WHEN 7 THEN 'Pudge' ELSE 'Chinchopa' END AS hero, q.ready
@@ -56,7 +56,7 @@ tick	name	ready
 322	respawn	325
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 RESET debug_verification;

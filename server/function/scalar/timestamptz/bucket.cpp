@@ -54,7 +54,7 @@
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
-#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -113,11 +113,11 @@ struct ICUBucket : public ICUDateFunc {
   static bool TryGetBucketSpec(DatePartSpecifier part, BucketSpec& spec) {
     spec = BucketSpec();
     spec.part = part;
-    DateTruncUnit unit;
-    if (!DateTrunc::TryGetUnit(part, unit)) {
+    const auto unit = DateTrunc::UnitOf(part);
+    if (!unit) {
       return false;
     }
-    switch (unit.unit) {
+    switch (unit->unit) {
       case DateTruncUnit::Unit::MICROS:
         spec.kind = BucketSpec::Kind::INSTANT;
         break;
@@ -128,8 +128,8 @@ struct ICUBucket : public ICUDateFunc {
         spec.kind = BucketSpec::Kind::LOCAL_MONTH;
         break;
     }
-    spec.width = unit.width;
-    spec.anchor = unit.anchor;
+    spec.width = unit->width;
+    spec.anchor = unit->anchor;
     return true;
   }
 
@@ -461,11 +461,8 @@ struct ICUBucket : public ICUDateFunc {
     }
     std::unique_ptr<BucketRewrite> TryTimeOfDay(
       ClientContext& context, Expression& input) const override {
-      Value session_zone;
-      if (!sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
-            "TimeZone", session_zone) ||
-          session_zone.IsNull() ||
-          session_zone.ToString() != info->tz_setting || !info->lut) {
+      if (Settings::Get<TimeZoneSetting>(context) != info->tz_setting ||
+          !info->lut) {
         return nullptr;
       }
       if (spec.kind != BucketSpec::Kind::INSTANT ||

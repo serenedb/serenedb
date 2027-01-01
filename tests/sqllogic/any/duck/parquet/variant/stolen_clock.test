@@ -1,0 +1,33 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT hero, copied::VARIANT AS copied, uses::VARIANT AS uses,
+           cast_at::VARIANT AS cast_at, cast_at::DATE::VARIANT AS played_on
+    FROM (VALUES ('Rubick', true, 2::TINYINT, TIMESTAMP_NS '2024-02-29 23:59:59.999998999'),
+                 ('Pudge', false, 1::TINYINT, TIMESTAMP_NS '2024-03-01 00:00:00.000000001'),
+                 ('Chinchopa', true, 2::TINYINT, TIMESTAMP_NS '2024-02-29 23:59:59.999998999'),
+                 ('Riki', NULL, NULL, NULL)) t(hero, copied, uses, cast_at)
+) TO '${__TEST_DIR__}/spells.parquet' (FORMAT PARQUET);
+
+query
+SELECT copied::BOOLEAN AS stolen, uses::INTEGER AS charges,
+       string_agg(hero, ', ' ORDER BY hero) AS casters
+FROM read_parquet('${__TEST_DIR__}/spells.parquet')
+GROUP BY copied, uses ORDER BY charges NULLS LAST;
+----
+stolen	charges	casters
+f	1	Pudge
+t	2	Chinchopa, Rubick
+NULL	NULL	Riki
+
+query
+SELECT played_on::DATE AS game_day, epoch_ns(cast_at::TIMESTAMP_NS) AS tick,
+       count(*) AS spells
+FROM read_parquet('${__TEST_DIR__}/spells.parquet')
+GROUP BY played_on, cast_at ORDER BY tick NULLS LAST;
+----
+game_day	tick	spells
+2024-02-29	1709251199999998999	2
+2024-03-01	1709251200000000001	1
+NULL	NULL	1

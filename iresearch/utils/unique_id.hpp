@@ -36,6 +36,8 @@ class UniqueId final {
   static constexpr size_t kBytes = sizeof(absl::uint128);
 
   UniqueId() = default;
+  UniqueId(uint64_t high, uint64_t low) noexcept
+    : _value{absl::MakeUint128(high, low)} {}
 
   static UniqueId New();
   static std::optional<UniqueId> FromBytes(std::string_view bytes);
@@ -43,6 +45,7 @@ class UniqueId final {
 
   explicit operator bool() const noexcept { return _value != 0; }
   uint64_t High() const noexcept { return absl::Uint128High64(_value); }
+  uint64_t Low() const noexcept { return absl::Uint128Low64(_value); }
   std::string Bytes() const;
   std::string Hex() const;
 

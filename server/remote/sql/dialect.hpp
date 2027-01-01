@@ -39,8 +39,8 @@ struct SqlOrder {
   std::string_view column;
   const duckdb::LogicalType& type;
   std::string_view remote_type;
-  bool descending = false;
-  bool nulls_first = false;
+  duckdb::OrderType direction = duckdb::OrderType::ASCENDING;
+  duckdb::OrderByNullType nulls = duckdb::OrderByNullType::NULLS_LAST;
 };
 
 struct SqlSyntax {

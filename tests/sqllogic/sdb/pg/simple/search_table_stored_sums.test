@@ -285,9 +285,8 @@ query
 EXPLAIN (FORMAT compact) SELECT sum(n) FILTER (WHERE k > 10) FROM sto_null
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=7000) Projections: n, (k > 10)
-    IRESEARCH_SCAN (est=7000) Table: sto_null; Projections: k, n
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  IRESEARCH_SCAN (est=1400) Table: sto_null; Projections: n; Column Filter: (k > 10)
 
 query
 SELECT sum(n) FILTER (WHERE k > 10) FROM sto_null

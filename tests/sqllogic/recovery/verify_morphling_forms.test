@@ -18,7 +18,7 @@ statement ok
 SET debug_verification_mode = 'verify_vectors';
 
 statement ok
-SET sdb_faults = 'verify_vector_variant_vector';
+SET GLOBAL sdb_faults = 'verify_vector_variant_vector';
 
 query
 SELECT hero, DATE '2024-02-28' + turn AS match_day, bounty * 2 AS doubled,
@@ -57,7 +57,7 @@ turn	form	hooks	gold
 3	Riki	NULL	NULL
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 RESET debug_verification_mode;

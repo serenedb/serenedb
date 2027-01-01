@@ -54,19 +54,16 @@ RecursiveDependentJoinPlanner::PlanPairDependentLateralJoin(
                                 correlated_columns, join_type, nullptr);
 }
 
-static bool HasPairDependentSubquery(
-  Expression& expression,
-  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
-  const irs::containers::FlatHashSet<TableIndex>& right_bindings) {
+static bool HasPairDependentSubquery(Expression& expression,
+                                     const JoinTables& tables) {
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY &&
-      JoinSide::GetCurrentJoinSide(expression, left_bindings, right_bindings) ==
+      JoinSide::GetCurrentJoinSide(expression, tables.left, tables.right) ==
         JoinSide::BOTH) {
     return true;
   }
   bool result = false;
   ExpressionIterator::EnumerateChildren(expression, [&](Expression& child) {
-    result =
-      result || HasPairDependentSubquery(child, left_bindings, right_bindings);
+    result = result || HasPairDependentSubquery(child, tables);
   });
   return result;
 }
@@ -94,12 +91,8 @@ bool RecursiveDependentJoinPlanner::CanRewritePairDependentJoinCondition(
   if (!join.condition || !SupportsPairDependentRewrite(join.join_type)) {
     return false;
   }
-  irs::containers::FlatHashSet<TableIndex> left_bindings;
-  irs::containers::FlatHashSet<TableIndex> right_bindings;
-  LogicalJoin::GetTableReferences(*op.children[0], left_bindings);
-  LogicalJoin::GetTableReferences(*op.children[1], right_bindings);
-  return HasPairDependentSubquery(*join.condition, left_bindings,
-                                  right_bindings);
+  return HasPairDependentSubquery(*join.condition,
+                                  JoinTables{*op.children[0], *op.children[1]});
 }
 
 static std::unique_ptr<LogicalOperator> RestoreJoinOutput(
@@ -136,14 +129,10 @@ static std::unique_ptr<LogicalMaterializedCTE> MoveToCTE(
   input = LogicalProjection::CreateIdentity(binder.GenerateTableIndex(),
                                             std::move(input));
   input->ResolveOperatorTypes();
-  std::vector<Identifier> names;
-  names.reserve(bindings.size());
-  for (idx_t i = 0; i < bindings.size(); i++) {
-    names.emplace_back(absl::StrCat("__join_input_", i));
-  }
   const auto cte_index = binder.GenerateTableIndex();
   auto reader = std::make_unique<LogicalCTERef>(
-    binder.GenerateTableIndex(), cte_index, input->types, std::move(names));
+    binder.GenerateTableIndex(), cte_index, input->types,
+    LogicalCTERef::GenerateColumnNames("__join_input", bindings.size()));
   const auto reader_bindings = reader->GetColumnBindings();
   for (idx_t i = 0; i < bindings.size(); i++) {
     replacements.Add(bindings[i], reader_bindings[i]);
@@ -166,10 +155,7 @@ bool RecursiveDependentJoinPlanner::TryRewritePairDependentJoinCondition(
   auto& join = downCast<LogicalAnyJoin>(*op);
   auto join_type = join.join_type;
   auto expected_bindings = op->GetColumnBindings();
-  irs::containers::FlatHashSet<TableIndex> left_bindings;
-  irs::containers::FlatHashSet<TableIndex> right_bindings;
-  LogicalJoin::GetTableReferences(*op->children[0], left_bindings);
-  LogicalJoin::GetTableReferences(*op->children[1], right_bindings);
+  JoinTables tables{*op->children[0], *op->children[1]};
   if (join_type == JoinType::OUTER) {
     op->children[0]->ResolveOperatorTypes();
     op->children[1]->ResolveOperatorTypes();
@@ -185,15 +171,14 @@ bool RecursiveDependentJoinPlanner::TryRewritePairDependentJoinCondition(
 
   if (join_type == JoinType::OUTER) {
     auto result = PairDependentFullOuterJoinPlanner::Plan(
-      binder, std::move(condition), std::move(left), std::move(right),
-      left_bindings, right_bindings);
+      binder, std::move(condition), std::move(left), std::move(right), tables);
     op = std::move(result.plan);
     replacements = std::move(result.output_replacements);
     return true;
   }
   if (PropagatesBuildSide(join_type)) {
     std::swap(left, right);
-    std::swap(left_bindings, right_bindings);
+    std::swap(tables.left, tables.right);
     join_type = InverseJoinType(join_type);
   }
   std::unique_ptr<LogicalMaterializedCTE> cte;
@@ -204,9 +189,9 @@ bool RecursiveDependentJoinPlanner::TryRewritePairDependentJoinCondition(
     input_replacements.AddTo(replacer);
     replacer.VisitExpression(&condition);
   }
-  op = PlanPairDependentLateralJoin(binder, std::move(left), std::move(right),
-                                    std::move(condition), left_bindings,
-                                    join_type);
+  op =
+    PlanPairDependentLateralJoin(binder, std::move(left), std::move(right),
+                                 std::move(condition), tables.left, join_type);
   op = RestoreJoinOutput(binder, std::move(op), expected_bindings,
                          input_replacements, replacements);
   if (cte) {

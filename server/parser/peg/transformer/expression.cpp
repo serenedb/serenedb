@@ -16,11 +16,13 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/strip.h>
 
+#include <array>
 #include <limits>
 #include <ranges>
 #include <span>
 
 #include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -119,14 +121,19 @@ static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(
   std::string_view lowercase_name,
   std::vector<FunctionArgument>& function_children,
   ParserRewriteCallForm call_form) {
-  auto reject_named_arguments = [&function_children](const char* context) {
+  const auto make_operator = [&](ExpressionType type, const char* context) {
+    auto result = std::make_unique<OperatorExpression>(type);
+    auto& children = result->GetChildrenMutable();
+    children.reserve(function_children.size());
     for (auto& arg : function_children) {
       if (arg.HasName()) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG("Named arguments are not supported in ", context));
       }
+      children.push_back(std::move(arg.GetExpressionMutable()));
     }
+    return result;
   };
 
   if (lowercase_name == "unpack") {
@@ -135,14 +142,7 @@ static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("Wrong number of arguments to the UNPACK operator"));
     }
-    reject_named_arguments("UNPACK operator");
-    auto expr =
-      std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_UNPACK);
-    for (auto& arg : function_children) {
-      expr->GetChildrenMutable().push_back(
-        std::move(arg.GetExpressionMutable()));
-    }
-    return std::move(expr);
+    return make_operator(ExpressionType::OPERATOR_UNPACK, "UNPACK operator");
   }
   if (lowercase_name == "try") {
     if (function_children.size() != 1) {
@@ -150,40 +150,19 @@ static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("Wrong number of arguments provided to TRY expression"));
     }
-    reject_named_arguments("TRY expression");
-    auto try_expression =
-      std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_TRY);
-    for (auto& arg : function_children) {
-      try_expression->GetChildrenMutable().push_back(
-        std::move(arg.GetExpressionMutable()));
-    }
-    return std::move(try_expression);
+    return make_operator(ExpressionType::OPERATOR_TRY, "TRY expression");
   }
   if (lowercase_name == "construct_array") {
-    reject_named_arguments("array constructors");
-    auto construct_array =
-      std::make_unique<OperatorExpression>(ExpressionType::ARRAY_CONSTRUCTOR);
-    for (auto& arg : function_children) {
-      construct_array->GetChildrenMutable().push_back(
-        std::move(arg.GetExpressionMutable()));
-    }
-    return std::move(construct_array);
+    return make_operator(ExpressionType::ARRAY_CONSTRUCTOR,
+                         "array constructors");
   }
   if (lowercase_name == "ifnull") {
     if (function_children.size() != 2) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("Wrong number of arguments to IFNULL."));
     }
-    reject_named_arguments("IFNULL expressions");
-
-    //  Two-argument COALESCE
-    auto coalesce_op =
-      std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE);
-    coalesce_op->GetChildrenMutable().push_back(
-      std::move(function_children[0].GetExpressionMutable()));
-    coalesce_op->GetChildrenMutable().push_back(
-      std::move(function_children[1].GetExpressionMutable()));
-    return std::move(coalesce_op);
+    return make_operator(ExpressionType::OPERATOR_COALESCE,
+                         "IFNULL expressions");
   }
   // COALESCE has a grammar rule of its own (CoalesceExpression), which is how
   // the plain path spells it. Reaching the plain path under this name therefore
@@ -192,14 +171,8 @@ static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(
   // The method chain has no grammar form, so the rewrite is its only route.
   if (lowercase_name == "coalesce" &&
       call_form == ParserRewriteCallForm::METHOD_CHAIN) {
-    reject_named_arguments("COALESCE expressions");
-    auto coalesce_op =
-      std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE);
-    for (auto& arg : function_children) {
-      coalesce_op->GetChildrenMutable().push_back(
-        std::move(arg.GetExpressionMutable()));
-    }
-    return std::move(coalesce_op);
+    return make_operator(ExpressionType::OPERATOR_COALESCE,
+                         "COALESCE expressions");
   }
   if (lowercase_name == "date") {
     if (function_children.size() != 1) {
@@ -242,7 +215,7 @@ PEGTransformerFactory::TransformExpressionStatement(
         downCast<ColumnRefExpression>(*expressions[0]).ColumnNames()));
     select_node->select_list.push_back(std::make_unique<StarExpression>());
   } else {
-    select_node->select_list.append_range(std::views::as_rvalue(expressions));
+    select_node->select_list = std::move(expressions);
     select_node->from_table = std::make_unique<EmptyTableRef>();
   }
 
@@ -423,11 +396,6 @@ PEGTransformerFactory::TransformSchemaReservedTableColumnName(
                        std::move(reserved_column_name));
 }
 
-Identifier PEGTransformerFactory::TransformReservedTableQualification(
-  PEGTransformer& transformer, Identifier reserved_table_name) {
-  return reserved_table_name;
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformFunctionExpression(
   PEGTransformer& transformer, QualifiedName function,
@@ -443,9 +411,8 @@ PEGTransformerFactory::TransformFunctionExpression(
     (!has_schema || function.schema == irs::StaticStrings::kPgCatalogSchema);
   bool export_clause = has_result;
   auto distinct = function_expression_arguments.distinct;
-  auto function_children = std::move(function_expression_arguments.arguments);
-  auto order_modifier = std::make_unique<OrderModifier>();
-  order_modifier->orders = std::move(function_expression_arguments.order_bys);
+  auto& function_children = function_expression_arguments.arguments;
+  auto& orders = function_expression_arguments.order_bys;
 
   std::unique_ptr<ParsedExpression> filter_expr;
   if (filter_clause) {
@@ -457,13 +424,13 @@ PEGTransformerFactory::TransformFunctionExpression(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("DISTINCT is not allowed in combination with WITHIN GROUP"));
     }
-    if (!order_modifier->orders.empty()) {
+    if (!orders.empty()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("Cannot use multiple ORDER BY statements with WITHIN GROUP"));
     }
-    order_modifier->orders = std::move(*within_group_clause);
-    if (order_modifier->orders.size() != 1) {
+    orders = std::move(*within_group_clause);
+    if (orders.size() != 1) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
         ERR_MSG("Cannot use multiple ORDER BY clauses with WITHIN GROUP"));
@@ -471,7 +438,7 @@ PEGTransformerFactory::TransformFunctionExpression(
   }
   if (function_children.size() == 1 &&
       ExpressionIsUnqualifiedStar(function_children[0].GetExpression()) &&
-      !distinct && order_modifier->orders.empty()) {
+      !distinct && orders.empty()) {
     // COUNT(*) gets converted into COUNT()
     function_children.clear();
   }
@@ -498,14 +465,12 @@ PEGTransformerFactory::TransformFunctionExpression(
     auto expr = std::move(*over_clause);
     expr->SetQualifiedName(std::move(function));
 
-    expr->GetArgumentsMutable().append_range(
-      std::views::as_rvalue(function_children));
-
+    expr->GetArgumentsMutable() = std::move(function_children);
     expr->HasIgnoreNullsMutable() =
       function_expression_arguments.has_ignore_nulls;
     expr->IgnoreNullsMutable() = function_expression_arguments.ignore_nulls;
     expr->FilterMutable() = std::move(filter_expr);
-    expr->ArgOrdersMutable() = std::move(order_modifier->orders);
+    expr->ArgOrdersMutable() = std::move(orders);
     expr->DistinctMutable() = distinct;
     transformer.in_window_definition = false;
     return std::move(expr);
@@ -569,15 +534,15 @@ PEGTransformerFactory::TransformFunctionExpression(
                               name.GetIdentifierName(), "\"."));
     }
   }
-  auto result = std::make_unique<FunctionExpression>(
+  auto order_modifier = std::make_unique<OrderModifier>();
+  order_modifier->orders = std::move(orders);
+  return std::make_unique<FunctionExpression>(
     std::move(function), std::move(function_children), std::move(filter_expr),
     std::move(order_modifier), distinct, false, export_clause);
-
-  return std::move(result);
 }
 
-static MethodArguments MakeMethodArguments(
-  const std::optional<bool>& distinct,
+MethodArguments PEGTransformerFactory::TransformMethodExpressionArgumentList(
+  PEGTransformer& transformer, const std::optional<bool>& distinct,
   std::optional<std::vector<FunctionArgument>> arguments,
   std::optional<std::vector<OrderByNode>> order_bys,
   const std::optional<bool>& ignore_nulls) {
@@ -608,48 +573,9 @@ MethodArguments PEGTransformerFactory::TransformFunctionExpressionArgumentList(
                     ERR_MSG(*distinct_or_all ? "DISTINCT" : "ALL",
                             " requires at least one argument"));
   }
-  return MakeMethodArguments(distinct_or_all, std::move(function_argument_list),
-                             std::move(order_by_clause),
-                             ignore_or_respect_nulls);
-}
-
-MethodArguments PEGTransformerFactory::TransformFunctionExpressionArguments(
-  PEGTransformer& transformer,
-  MethodArguments function_expression_argument_list) {
-  return function_expression_argument_list;
-}
-
-std::vector<FunctionArgument>
-PEGTransformerFactory::TransformFunctionArgumentList(
-  PEGTransformer& transformer,
-  std::vector<FunctionArgument> function_argument) {
-  return function_argument;
-}
-
-std::vector<OrderByNode> PEGTransformerFactory::TransformWithinGroupClause(
-  PEGTransformer& transformer, std::vector<OrderByNode> order_by_clause) {
-  return order_by_clause;
-}
-
-bool PEGTransformerFactory::TransformDistinctKeyword(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformAllKeyword(PEGTransformer& transformer) {
-  return false;
-}
-
-QualifiedName PEGTransformerFactory::TransformFunctionNameAsQualifiedName(
-  PEGTransformer& transformer, Identifier function_name) {
-  return function_name;
-}
-
-QualifiedName PEGTransformerFactory::TransformSchemaReservedFunctionName(
-  PEGTransformer& transformer, const Identifier& schema_qualification,
-  const Identifier& reserved_function_name) {
-  return QualifiedName::FromParts(
-    {schema_qualification, reserved_function_name});
+  return TransformMethodExpressionArgumentList(
+    transformer, distinct_or_all, std::move(function_argument_list),
+    std::move(order_by_clause), ignore_or_respect_nulls);
 }
 
 QualifiedName PEGTransformerFactory::TransformCatalogReservedSchemaFunctionName(
@@ -677,19 +603,6 @@ PEGTransformerFactory::TransformArrayBoundedListExpression(
     ExpressionType::ARRAY_CONSTRUCTOR, std::move(bounded_list_expression));
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFilterClause(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> filter_clause_expression) {
-  return filter_clause_expression;
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformFilterClauseExpression(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> filter_clause_contents) {
-  return filter_clause_contents;
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformFilterClauseContents(
   PEGTransformer& transformer, const bool& has_result,
@@ -697,9 +610,14 @@ PEGTransformerFactory::TransformFilterClauseContents(
   return expression;
 }
 
-static std::unique_ptr<ParsedExpression> MakeRow(
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformParenthesisExpression(
+  PEGTransformer& transformer,
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>> expression,
   std::optional<std::unique_ptr<ParsedExpression>> overlaps_tail) {
+  // Python-style tuples: (), (x,) and (a, b, ...) all build an (unnamed)
+  // row/TUPLE. A single (x) without a trailing comma is grouping and is handled
+  // earlier by ParensExpression.
   std::vector<std::unique_ptr<ParsedExpression>> children;
   if (expression) {
     children = std::move(*expression);
@@ -729,35 +647,10 @@ static std::unique_ptr<ParsedExpression> MakeRow(
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformParenthesisExpression(
-  PEGTransformer& transformer,
-  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> expression,
-  std::optional<std::unique_ptr<ParsedExpression>> overlaps_tail) {
-  // Python-style tuples: (), (x,) and (a, b, ...) all build an (unnamed)
-  // row/TUPLE. A single (x) without a trailing comma is grouping and is handled
-  // earlier by ParensExpression.
-  return MakeRow(std::move(expression), std::move(overlaps_tail));
-}
-
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformOverlapsTail(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> overlaps_row) {
-  return overlaps_row;
-}
-
-std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformOverlapsRowExpression(
   PEGTransformer& transformer,
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>> expression) {
-  return MakeRow(std::move(expression),
-                 std::optional<std::unique_ptr<ParsedExpression>>());
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformOverlapsParenthesisExpression(
-  PEGTransformer& transformer,
-  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> expression) {
-  return MakeRow(std::move(expression),
-                 std::optional<std::unique_ptr<ParsedExpression>>());
+  return TransformParenthesisExpression(transformer, std::move(expression), {});
 }
 
 std::unique_ptr<ParsedExpression>
@@ -803,13 +696,6 @@ PEGTransformerFactory::TransformBoundedListExpression(
   return std::vector<std::unique_ptr<ParsedExpression>>();
 }
 
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformColumnDefaultExpr(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> col_def_or_expr) {
-  return col_def_or_expr;
-}
-
 static std::unique_ptr<ParsedExpression> FoldConjunctionExpression(
   std::unique_ptr<ParsedExpression> expression,
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>> tails,
@@ -837,13 +723,6 @@ PEGTransformerFactory::TransformLogicalOrExpression(
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformLogicalOrExpressionTail(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> logical_and_expression) {
-  return logical_and_expression;
-}
-
-std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformLogicalAndExpression(
   PEGTransformer& transformer,
   std::unique_ptr<ParsedExpression> logical_not_expression,
@@ -854,45 +733,10 @@ PEGTransformerFactory::TransformLogicalAndExpression(
                                    ExpressionType::CONJUNCTION_AND);
 }
 
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformLogicalAndExpressionTail(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> logical_not_expression) {
-  return logical_not_expression;
-}
-
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformColDefOrExpr(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> col_def_and_expr,
-  std::optional<std::vector<std::unique_ptr<ParsedExpression>>>
-    col_def_or_expression_tail) {
-  return FoldConjunctionExpression(std::move(col_def_and_expr),
-                                   std::move(col_def_or_expression_tail),
-                                   ExpressionType::CONJUNCTION_OR);
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformColDefOrExpressionTail(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> col_def_and_expr) {
-  return col_def_and_expr;
-}
-
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformColDefAndExpr(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> is_distinct_from_expression,
-  std::optional<std::vector<std::unique_ptr<ParsedExpression>>>
-    col_def_and_expression_tail) {
-  return FoldConjunctionExpression(std::move(is_distinct_from_expression),
-                                   std::move(col_def_and_expression_tail),
-                                   ExpressionType::CONJUNCTION_AND);
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformColDefAndExpressionTail(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> is_distinct_from_expression) {
-  return is_distinct_from_expression;
+static std::unique_ptr<ParsedExpression> Negate(
+  std::unique_ptr<ParsedExpression> expression) {
+  return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
+                                              std::move(expression));
 }
 
 static std::unique_ptr<ParsedExpression> ApplyNotKeywords(
@@ -900,10 +744,7 @@ static std::unique_ptr<ParsedExpression> ApplyNotKeywords(
   std::unique_ptr<ParsedExpression> expr) {
   transformer.AddDepth(count);
   for (size_t i = 0; i < count; i++) {
-    std::vector<std::unique_ptr<ParsedExpression>> inner_list_children;
-    inner_list_children.push_back(std::move(expr));
-    expr = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
-                                                std::move(inner_list_children));
+    expr = Negate(std::move(expr));
   }
   return expr;
 }
@@ -925,11 +766,6 @@ PEGTransformerFactory::TransformNotComparisonOperand(
   std::unique_ptr<ParsedExpression> is_expression) {
   return ApplyNotKeywords(transformer, not_expression.size(),
                           std::move(is_expression));
-}
-
-std::vector<bool> PEGTransformerFactory::TransformNotExpression(
-  PEGTransformer& transformer, const std::vector<bool>& not_keyword) {
-  return not_keyword;
 }
 
 static std::unique_ptr<ParsedExpression> ApplyIsTest(
@@ -970,7 +806,8 @@ static std::unique_ptr<ParsedExpression> ApplyComparisonTail(
     tail.comparison_type, std::move(expr), std::move(tail.expression));
 }
 
-static std::unique_ptr<ParsedExpression> ApplyComparisonTails(
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformComparisonExpression(
   PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expr,
   std::optional<std::vector<ComparisonExpressionTail>> tails) {
   if (!tails) {
@@ -1049,8 +886,8 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIsExpression(
                                             std::move(next.between_like_op));
     expr = TransformComparisonExpression(transformer, std::move(expr),
                                          std::move(next.comparison));
-    expr = TransformIsDistinctFromExpression(transformer, std::move(expr),
-                                             std::move(next.is_distinct_from));
+    expr = TransformComparisonExpression(transformer, std::move(expr),
+                                         std::move(next.is_distinct_from));
   }
   return expr;
 }
@@ -1121,8 +958,7 @@ static std::unique_ptr<ParsedExpression> IsFunction(
     return std::move(function);
   }
   transformer.AddDepth(1);
-  return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
-                                              std::move(function));
+  return Negate(std::move(function));
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIsDocument(
@@ -1142,12 +978,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIsNormalized(
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformNotNullKeyword(PEGTransformer& transformer) {
-  return std::make_unique<OperatorExpression>(
-    ExpressionType::OPERATOR_IS_NOT_NULL, nullptr);
-}
-
-std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformNotNullOperator(PEGTransformer& transformer) {
   return std::make_unique<OperatorExpression>(
     ExpressionType::OPERATOR_IS_NOT_NULL, nullptr);
@@ -1159,42 +989,6 @@ PEGTransformerFactory::TransformIsNullOperator(PEGTransformer& transformer) {
                                               nullptr);
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIsNull(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> is_null_operator) {
-  return is_null_operator;
-}
-
-bool PEGTransformerFactory::TransformNotKeyword(PEGTransformer& transformer) {
-  return true;
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformIsDistinctFromExpression(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> comparison_expression,
-  std::optional<std::vector<ComparisonExpressionTail>> is_distinct_from_tail) {
-  return ApplyComparisonTails(transformer, std::move(comparison_expression),
-                              std::move(is_distinct_from_tail));
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformComparisonExpression(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> between_in_like_expression,
-  std::optional<std::vector<ComparisonExpressionTail>>
-    comparison_expression_tail) {
-  return ApplyComparisonTails(transformer,
-                              std::move(between_in_like_expression),
-                              std::move(comparison_expression_tail));
-}
-
-ComparisonExpressionTail PEGTransformerFactory::TransformIsDistinctFromTail(
-  PEGTransformer& transformer, const ExpressionType& is_distinct_from_op,
-  std::unique_ptr<ParsedExpression> comparison_expression) {
-  return {is_distinct_from_op, std::move(comparison_expression)};
-}
-
 ComparisonExpressionTail
 PEGTransformerFactory::TransformComparisonExpressionTail(
   PEGTransformer& transformer, const ExpressionType& comparison_operator,
@@ -1202,64 +996,25 @@ PEGTransformerFactory::TransformComparisonExpressionTail(
   return {comparison_operator, std::move(comparison_operand)};
 }
 
-ExpressionType PEGTransformerFactory::TransformOperatorEqual(
-  PEGTransformer& transformer) {
-  return ExpressionType::COMPARE_EQUAL;
-}
-
-ExpressionType PEGTransformerFactory::TransformOperatorNotEqual(
-  PEGTransformer& transformer) {
-  return ExpressionType::COMPARE_NOTEQUAL;
-}
-
-ExpressionType PEGTransformerFactory::TransformOperatorLessThan(
-  PEGTransformer& transformer) {
-  return ExpressionType::COMPARE_LESSTHAN;
-}
-
-ExpressionType PEGTransformerFactory::TransformOperatorGreaterThan(
-  PEGTransformer& transformer) {
-  return ExpressionType::COMPARE_GREATERTHAN;
-}
-
-ExpressionType PEGTransformerFactory::TransformOperatorLessThanEquals(
-  PEGTransformer& transformer) {
-  return ExpressionType::COMPARE_LESSTHANOREQUALTO;
-}
-
-ExpressionType PEGTransformerFactory::TransformOperatorGreaterThanEquals(
-  PEGTransformer& transformer) {
-  return ExpressionType::COMPARE_GREATERTHANOREQUALTO;
-}
-
 static bool IsRegexMatch(std::string_view symbol) {
   absl::ConsumePrefix(&symbol, "!");
   return symbol == "~" || symbol == "~*";
 }
 
-static std::unique_ptr<ParsedExpression> Negate(
-  std::unique_ptr<ParsedExpression> expression) {
-  return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
-                                              std::move(expression));
-}
-
 static std::unique_ptr<ParsedExpression> OperatorCall(
   std::string_view symbol,
-  std::vector<std::unique_ptr<ParsedExpression>> operands) {
+  std::span<std::unique_ptr<ParsedExpression>> operands) {
   if (IsRegexMatch(symbol) && absl::ConsumePrefix(&symbol, "!")) {
-    return Negate(FunctionExpression::OfOperator(symbol, std::move(operands)));
+    return Negate(FunctionExpression::OfOperator(symbol, operands));
   }
-  return FunctionExpression::OfOperator(symbol, std::move(operands));
+  return FunctionExpression::OfOperator(symbol, operands);
 }
 
 static std::unique_ptr<ParsedExpression> InfixCall(
   std::string_view symbol, std::unique_ptr<ParsedExpression> left,
   std::unique_ptr<ParsedExpression> right) {
-  std::vector<std::unique_ptr<ParsedExpression>> operands;
-  operands.reserve(2);
-  operands.push_back(std::move(left));
-  operands.push_back(std::move(right));
-  return FunctionExpression::OfOperator(symbol, std::move(operands));
+  std::array operands{std::move(left), std::move(right)};
+  return FunctionExpression::OfOperator(symbol, operands);
 }
 
 static std::unique_ptr<ParsedExpression> ApplyBetweenInLikeOperator(
@@ -1282,13 +1037,14 @@ static std::unique_ptr<ParsedExpression> ApplyBetweenInLikeOperator(
         symbol.insert(0, "!");
         has_not = false;
       }
-      std::vector<std::unique_ptr<ParsedExpression>> operands;
-      operands.reserve(arguments.size() + 1);
-      operands.push_back(std::move(expr));
-      for (auto& argument : arguments) {
-        operands.push_back(std::move(argument.GetExpressionMutable()));
+      std::array<std::unique_ptr<ParsedExpression>, 3> operands{
+        std::move(expr)};
+      SDB_ASSERT(arguments.size() == 1 || arguments.size() == 2);
+      for (size_t i = 0; i < arguments.size(); ++i) {
+        operands[i + 1] = std::move(arguments[i].GetExpressionMutable());
       }
-      result = OperatorCall(symbol, std::move(operands));
+      result =
+        OperatorCall(symbol, std::span{operands}.first(arguments.size() + 1));
       break;
     }
     case ExpressionClass::ARRAY_OPERATOR: {
@@ -1360,12 +1116,6 @@ BetweenInLikeOperator PEGTransformerFactory::TransformBetweenLikeOp(
   return {has_result, std::move(between_like_op_expression)};
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformInClause(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> in_expression) {
-  return in_expression;
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformInContainsExpression(
   PEGTransformer& transformer,
@@ -1393,11 +1143,8 @@ PEGTransformerFactory::TransformInExpressionList(
       in_children[0]->GetExpressionClass() == ExpressionClass::SUBQUERY) {
     auto& subquery_expr = downCast<SubqueryExpression>(*in_children[0]);
     if (subquery_expr.GetSubqueryType() == SubqueryType::SCALAR) {
-      auto result = std::make_unique<SubqueryExpression>();
-      result->GetSubqueryTypeMutable() = SubqueryType::ANY;
-      result->GetComparisonTypeMutable() = ExpressionType::COMPARE_EQUAL;
-      result->SubqueryMutable() = std::move(subquery_expr.SubqueryMutable());
-      return std::move(result);
+      return TransformInSelectStatement(
+        transformer, std::move(subquery_expr.SubqueryMutable()));
     }
   }
   auto result = std::make_unique<OperatorExpression>(ExpressionType::COMPARE_IN,
@@ -1423,16 +1170,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformBetweenClause(
   return std::make_unique<BetweenExpression>(
     nullptr, std::move(other_operator_expression),
     std::move(other_operator_expression_1), between_symmetry.value_or(false));
-}
-
-bool PEGTransformerFactory::TransformBetweenSymmetric(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformBetweenAsymmetric(
-  PEGTransformer& transformer) {
-  return false;
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformLikeClause(
@@ -1468,62 +1205,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformLikeClause(
   return std::move(result);
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformEscapeClause(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> other_operator_expression) {
-  return other_operator_expression;
-}
-
-std::string PEGTransformerFactory::TransformLikeToken(
-  PEGTransformer& transformer) {
-  return "~~";
-}
-
-std::string PEGTransformerFactory::TransformILikeToken(
-  PEGTransformer& transformer) {
-  return "~~*";
-}
-
-std::string PEGTransformerFactory::TransformGlobToken(
-  PEGTransformer& transformer) {
-  return "~~~";
-}
-
-std::string PEGTransformerFactory::TransformSimilarToToken(
-  PEGTransformer& transformer) {
-  return "SIMILAR TO";
-}
-
-std::string PEGTransformerFactory::TransformRegexMatchToken(
-  PEGTransformer& transformer) {
-  return "~";
-}
-
-std::string PEGTransformerFactory::TransformRegexInsensitiveMatchToken(
-  PEGTransformer& transformer) {
-  return "~*";
-}
-
-std::string PEGTransformerFactory::TransformNotILikeOp(
-  PEGTransformer& transformer) {
-  return "!~~*";
-}
-
-std::string PEGTransformerFactory::TransformNotLikeOp(
-  PEGTransformer& transformer) {
-  return "!~~";
-}
-
-std::string PEGTransformerFactory::TransformNotRegexInsensitiveMatchOp(
-  PEGTransformer& transformer) {
-  return "!~*";
-}
-
-std::string PEGTransformerFactory::TransformNotSimilarToOp(
-  PEGTransformer& transformer) {
-  return "!~";
-}
-
 static std::string_view BuiltinOperatorName(
   std::string_view operator_name ABSL_ATTRIBUTE_LIFETIME_BOUND) {
   absl::ConsumePrefix(&operator_name, "pg_catalog.");
@@ -1532,10 +1213,9 @@ static std::string_view BuiltinOperatorName(
 
 static std::unique_ptr<ParsedExpression> TransformOperatorFunction(
   const std::string& operator_name,
-  std::vector<std::unique_ptr<ParsedExpression>> children) {
+  std::span<std::unique_ptr<ParsedExpression>> children) {
   const auto symbol = BuiltinOperatorName(operator_name);
-  auto result =
-    OperatorCall(symbol.empty() ? operator_name : symbol, std::move(children));
+  auto result = OperatorCall(symbol.empty() ? operator_name : symbol, children);
   if (symbol != operator_name &&
       result->GetExpressionClass() == ExpressionClass::FUNCTION) {
     if (auto& call = downCast<FunctionExpression>(*result); !call.IsBuiltin()) {
@@ -1551,7 +1231,7 @@ static std::string_view DivisionSymbol(const PEGTransformer& transformer) {
 
 static std::unique_ptr<ParsedExpression> TransformBinaryOperator(
   PEGTransformer& transformer, const std::string& operator_name,
-  std::vector<std::unique_ptr<ParsedExpression>> children) {
+  std::span<std::unique_ptr<ParsedExpression>, 2> children) {
   const auto op = BuiltinOperatorName(operator_name);
   if (op == "->") {
     return std::make_unique<OperatorExpression>(
@@ -1566,7 +1246,7 @@ static std::unique_ptr<ParsedExpression> TransformBinaryOperator(
   if (op == "/") {
     name.replace(name.size() - 1, 1, DivisionSymbol(transformer));
   }
-  auto result = TransformOperatorFunction(name, std::move(children));
+  auto result = TransformOperatorFunction(name, children);
   if (result->GetExpressionType() == ExpressionType::OPERATOR_NOT) {
     transformer.AddDepth(1);
   }
@@ -1619,8 +1299,7 @@ static std::unique_ptr<ParsedExpression> TransformAnyAllComparison(
   subquery_expr->GetComparisonTypeMutable() =
     NegateComparisonExpression(expression_type);
   transformer.AddDepth(1);
-  return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
-                                              std::move(subquery_expr));
+  return Negate(std::move(subquery_expr));
 }
 
 std::unique_ptr<ParsedExpression>
@@ -1651,11 +1330,8 @@ PEGTransformerFactory::TransformInfixOtherOperatorExpression(
       expr = ApplyOperandTails(transformer, std::move(expr), std::move(*tails));
       continue;
     }
-    std::vector<std::unique_ptr<ParsedExpression>> children;
-    children.push_back(std::move(expr));
-    children.push_back(std::move(tail.expression));
-    expr =
-      TransformBinaryOperator(transformer, tail.op.name, std::move(children));
+    std::array children{std::move(expr), std::move(tail.expression)};
+    expr = TransformBinaryOperator(transformer, tail.op.name, children);
   }
   return expr;
 }
@@ -1664,17 +1340,8 @@ std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformCustomPrefixExpression(
   PEGTransformer& transformer, const std::string& custom_prefix_operator,
   std::unique_ptr<ParsedExpression> tilde_expression) {
-  std::vector<std::unique_ptr<ParsedExpression>> children;
-  children.push_back(std::move(tilde_expression));
-  return TransformOperatorFunction(custom_prefix_operator, std::move(children));
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformQualifiedPrefixExpression(
-  PEGTransformer& transformer, const std::string& qualified_prefix_operator,
-  std::unique_ptr<ParsedExpression> tilde_expression) {
-  return TransformCustomPrefixExpression(transformer, qualified_prefix_operator,
-                                         std::move(tilde_expression));
+  return TransformOperatorFunction(custom_prefix_operator,
+                                   {&tilde_expression, 1});
 }
 
 OtherOperatorTail PEGTransformerFactory::TransformAnyAllTail(
@@ -1716,24 +1383,14 @@ OtherOperatorTail PEGTransformerFactory::TransformOtherOperatorExpressionTail(
   return result;
 }
 
-std::string PEGTransformerFactory::TransformQualifiedOperator(
-  PEGTransformer& transformer, const std::string& qualified_operator_contents) {
-  return qualified_operator_contents;
-}
-
 std::string PEGTransformerFactory::TransformQuestionMarkOperator(
   PEGTransformer& transformer, const std::string& any_operator_literal) {
   return absl::StrCat("?", any_operator_literal);
 }
 
-std::string PEGTransformerFactory::TransformQuestionMarkPrefixOperator(
-  PEGTransformer& transformer) {
-  return "?|";
-}
-
 std::string PEGTransformerFactory::TransformQualifiedOperatorContents(
   PEGTransformer& transformer,
-  const std::optional<std::vector<std::string>>& col_id_dot,
+  const std::optional<std::vector<Identifier>>& col_id_dot,
   const std::string& any_operator_literal) {
   if (!col_id_dot || col_id_dot->empty()) {
     return any_operator_literal;
@@ -1746,14 +1403,6 @@ std::pair<std::string, bool> PEGTransformerFactory::TransformAnyAllOperator(
   PEGTransformer& transformer, const std::string& any_all_operator_name,
   const bool& any_or_all) {
   return {any_all_operator_name, any_or_all};
-}
-
-bool PEGTransformerFactory::TransformSubqueryAny(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformSubqueryAll(PEGTransformer& transformer) {
-  return false;
 }
 
 std::unique_ptr<ParsedExpression>
@@ -1826,9 +1475,7 @@ PEGTransformerFactory::TransformTildeExpression(
   }
   transformer.AddDepth(tilde_prefix_operator->size());
   for (const auto& prefix : *tilde_prefix_operator) {
-    std::vector<std::unique_ptr<ParsedExpression>> children;
-    children.push_back(std::move(expr));
-    expr = TransformOperatorFunction(prefix, std::move(children));
+    expr = TransformOperatorFunction(prefix, {&expr, 1});
   }
   return expr;
 }
@@ -1843,18 +1490,9 @@ BinaryExpressionTail PEGTransformerFactory::TransformAdditiveExpressionTail(
 
 BinaryExpressionTail
 PEGTransformerFactory::TransformMultiplicativeExpressionTail(
-  PEGTransformer& transformer, std::string factor,
-  std::unique_ptr<ParsedExpression> exponentiation_expression) {
-  return {std::move(factor), std::move(exponentiation_expression),
-          optional_idx()};
-}
-
-BinaryExpressionTail
-PEGTransformerFactory::TransformExponentiationExpressionTail(
-  PEGTransformer& transformer, std::string exponent_operator,
-  std::unique_ptr<ParsedExpression> at_time_zone_expression) {
-  return {std::move(exponent_operator), std::move(at_time_zone_expression),
-          optional_idx()};
+  PEGTransformer& transformer, std::string symbol,
+  std::unique_ptr<ParsedExpression> operand) {
+  return {std::move(symbol), std::move(operand), optional_idx()};
 }
 
 std::unique_ptr<ParsedExpression>
@@ -1877,8 +1515,7 @@ PEGTransformerFactory::TransformCollateExpression(
 }
 
 CollateExpressionTail PEGTransformerFactory::TransformCollateExpressionTail(
-  PEGTransformer& transformer,
-  const std::vector<std::string>& dotted_identifier,
+  PEGTransformer& transformer, const std::vector<Identifier>& dotted_identifier,
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>> cast_operator) {
   return {absl::StrJoin(dotted_identifier, "."), std::move(cast_operator)};
 }
@@ -1903,13 +1540,6 @@ PEGTransformerFactory::TransformAtTimeZoneExpression(
     expr = std::move(func_expr);
   }
   return expr;
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformAtTimeZoneTail(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> collate_expression) {
-  return collate_expression;
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformAtLocalTail(
@@ -1956,9 +1586,7 @@ static std::unique_ptr<ParsedExpression> TransformPrefixOperators(
         continue;
       }
     }
-    std::vector<std::unique_ptr<ParsedExpression>> children;
-    children.push_back(std::move(expr));
-    expr = TransformOperatorFunction(prefix, std::move(children));
+    expr = TransformOperatorFunction(prefix, {&expr, 1});
     if (locate_operators) {
       const auto start =
         transformer.GetLocation(prefix_children[i - 1]).Start();
@@ -1976,12 +1604,6 @@ PEGTransformerFactory::TransformPrefixExpression(PEGTransformer& transformer,
 
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformPrefixedCustomExpression(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return TransformPrefixOperators(transformer, parse_result, true);
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformPrefixedQualifiedExpression(
   PEGTransformer& transformer, ParseResult& parse_result) {
   return TransformPrefixOperators(transformer, parse_result, true);
 }
@@ -2094,33 +1716,20 @@ PEGTransformerFactory::TransformLiteralExpression(PEGTransformer& transformer,
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformParensExpression(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
-  return expression;
-}
-
-std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformConstantLiteral(PEGTransformer& transformer,
                                                 const Value& child) {
   return ConstantExpression::FromValue(child);
 }
 
-Value PEGTransformerFactory::TransformFalseLiteral(
-  PEGTransformer& transformer) {
-  return Value(false);
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformStringConstant(PEGTransformer& transformer,
+                                               std::string text) {
+  return ConstantExpression::String(std::move(text));
 }
 
-Value PEGTransformerFactory::TransformTrueLiteral(PEGTransformer& transformer) {
-  return Value(true);
-}
-
-Value PEGTransformerFactory::TransformNullLiteral(PEGTransformer& transformer) {
-  return Value();
-}
-
-Value PEGTransformerFactory::TransformUnknownLiteral(
-  PEGTransformer& transformer) {
-  return Value();
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNameConstant(
+  PEGTransformer& transformer, const Identifier& name) {
+  return ConstantExpression::String(name.GetIdentifierName());
 }
 
 std::unique_ptr<ParsedExpression>
@@ -2130,31 +1739,11 @@ PEGTransformerFactory::TransformPostfixOperator(PEGTransformer& transformer) {
                                               std::move(func_children));
 }
 
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformIndirectionList(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> indirection) {
-  return indirection;
-}
-
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformCastOperator(
   PEGTransformer& transformer, const LogicalType& type) {
   // We input a dummy constant expression but replace this later with the real
   // expression that precedes this post-fix castOperator
   return std::make_unique<CastExpression>(type, ConstantExpression::Null());
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformDotMethodOperator(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> method_expression) {
-  return method_expression;
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformDotColumnOperator(
-  PEGTransformer& transformer, const std::string& col_label) {
-  return ConstantExpression::String(col_label);
 }
 
 std::unique_ptr<ParsedExpression>
@@ -2180,34 +1769,10 @@ PEGTransformerFactory::TransformMethodExpression(
     Identifier{std::move(col_label)}, std::move(arguments));
   result->DistinctMutable() = method_expression_arguments.distinct;
   if (!method_expression_arguments.order_bys.empty()) {
-    auto order_by = std::make_unique<OrderModifier>();
-    order_by->orders = std::move(method_expression_arguments.order_bys);
-    result->OrderByMutable() = std::move(order_by);
+    result->OrderByMutable()->orders =
+      std::move(method_expression_arguments.order_bys);
   }
   return result;
-}
-
-MethodArguments PEGTransformerFactory::TransformMethodExpressionArguments(
-  PEGTransformer& transformer,
-  MethodArguments method_expression_argument_list) {
-  return method_expression_argument_list;
-}
-
-MethodArguments PEGTransformerFactory::TransformMethodExpressionArgumentList(
-  PEGTransformer& transformer, const std::optional<bool>& distinct_or_all,
-  std::optional<std::vector<FunctionArgument>> method_function_arguments,
-  std::optional<std::vector<OrderByNode>> order_by_clause,
-  const std::optional<bool>& ignore_or_respect_nulls) {
-  return MakeMethodArguments(
-    distinct_or_all, std::move(method_function_arguments),
-    std::move(order_by_clause), ignore_or_respect_nulls);
-}
-
-std::vector<FunctionArgument>
-PEGTransformerFactory::TransformMethodFunctionArguments(
-  PEGTransformer& transformer,
-  std::vector<FunctionArgument> function_argument) {
-  return function_argument;
 }
 
 std::unique_ptr<ParsedExpression>
@@ -2291,25 +1856,10 @@ PEGTransformerFactory::TransformTableReservedColumnName(
                                                std::move(table_qualification));
 }
 
-Identifier PEGTransformerFactory::TransformTableQualification(
-  PEGTransformer& transformer, Identifier table_name) {
-  return table_name;
-}
-
-std::string PEGTransformerFactory::TransformColIdDot(
-  PEGTransformer& transformer, const Identifier& col_id) {
-  return col_id.GetIdentifierName();
-}
-
-std::vector<std::string> PEGTransformerFactory::TransformStarQualifierList(
-  PEGTransformer& transformer, const std::vector<std::string>& col_id_dot) {
-  return col_id_dot;
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformStarExpression(
   PEGTransformer& transformer,
-  const std::optional<std::vector<std::string>>& star_qualifier_list,
+  std::optional<std::vector<Identifier>> star_qualifier_list,
   const std::optional<qualified_column_set_t>& exclude_list,
   std::optional<identifier_map_t<std::unique_ptr<ParsedExpression>>>
     replace_list,
@@ -2321,7 +1871,7 @@ PEGTransformerFactory::TransformStarExpression(
                       ERR_MSG("Did not expect more than one column in front "
                               "of a star expression"));
     }
-    result->RelationNameMutable() = Identifier{star_qualifier_list->front()};
+    result->RelationNameMutable() = std::move(star_qualifier_list->front());
   }
   const auto refuse_in_both = [](std::string_view column, std::string_view one,
                                  std::string_view other) {
@@ -2357,11 +1907,6 @@ PEGTransformerFactory::TransformStarExpression(
   return result;
 }
 
-qualified_column_set_t PEGTransformerFactory::TransformExcludeList(
-  PEGTransformer& transformer, const qualified_column_set_t& exclude_names) {
-  return exclude_names;
-}
-
 qualified_column_set_t PEGTransformerFactory::TransformExcludeNameList(
   PEGTransformer& transformer,
   const std::vector<QualifiedColumnName>& exclude_name) {
@@ -2386,10 +1931,8 @@ qualified_column_set_t PEGTransformerFactory::TransformExcludeNameSingle(
 }
 
 QualifiedColumnName PEGTransformerFactory::TransformExcludeDottedName(
-  PEGTransformer& transformer,
-  const std::vector<std::string>& dotted_identifier) {
-  return QualifiedColumnName::FromParts(
-    StringsToIdentifiers(dotted_identifier));
+  PEGTransformer& transformer, std::vector<Identifier> dotted_identifier) {
+  return QualifiedColumnName::FromParts(std::move(dotted_identifier));
 }
 
 QualifiedColumnName PEGTransformerFactory::TransformExcludeColumnName(
@@ -2433,20 +1976,6 @@ PEGTransformerFactory::TransformParensIdentifier(PEGTransformer& transformer,
 }
 
 std::unique_ptr<WindowExpression>
-PEGTransformerFactory::TransformWindowFrameContentsParens(
-  PEGTransformer& transformer,
-  std::unique_ptr<WindowExpression> window_frame_contents) {
-  return window_frame_contents;
-}
-
-std::unique_ptr<WindowExpression>
-PEGTransformerFactory::TransformWindowFrameNameContentsParens(
-  PEGTransformer& transformer,
-  std::unique_ptr<WindowExpression> window_frame_name_contents) {
-  return window_frame_name_contents;
-}
-
-std::unique_ptr<WindowExpression>
 PEGTransformerFactory::TransformWindowFrameNameContents(
   PEGTransformer& transformer,
   const std::optional<Identifier>& base_window_name,
@@ -2460,14 +1989,8 @@ PEGTransformerFactory::TransformWindowFrameNameContents(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("Invalid window name \"", window_name, "\""));
   }
-  auto copied_window = transformer.GetWindowClause(*base_window_name);
-  if (copied_window->StartExpr() || copied_window->EndExpr() ||
-      !transformer.IsWindowFrameDefault(copied_window->WindowStart(),
-                                        copied_window->WindowEnd())) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
-                    ERR_MSG("cannot copy window \"", window_name,
-                            "\" because it has a frame clause"));
-  }
+  auto copied_window =
+    TransformParensIdentifier(transformer, *base_window_name);
   copied_window->WindowStartMutable() = window_frame_contents->WindowStart();
   copied_window->WindowEndMutable() = window_frame_contents->WindowEnd();
   copied_window->WindowExcludeMutable() =
@@ -2498,11 +2021,6 @@ PEGTransformerFactory::TransformWindowFrameNameContents(
       std::move(window_frame_contents->PartitionsMutable());
   }
   return copied_window;
-}
-
-Identifier PEGTransformerFactory::TransformBaseWindowName(
-  PEGTransformer& transformer, const Identifier& identifier) {
-  return identifier;
 }
 
 std::unique_ptr<WindowExpression>
@@ -2674,72 +2192,12 @@ WindowBoundaryExpression PEGTransformerFactory::TransformFrameCurrentRow(
   return result;
 }
 
-bool PEGTransformerFactory::TransformPrecedingFrame(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformFollowingFrame(
-  PEGTransformer& transformer) {
-  return false;
-}
-
-WindowExcludeMode PEGTransformerFactory::TransformWindowExcludeClause(
-  PEGTransformer& transformer,
-  const WindowExcludeMode& window_exclude_element) {
-  return window_exclude_element;
-}
-
-std::string PEGTransformerFactory::TransformRowsFraming(
-  PEGTransformer& transformer) {
-  return "ROWS";
-}
-
-std::string PEGTransformerFactory::TransformRangeFraming(
-  PEGTransformer& transformer) {
-  return "RANGE";
-}
-
-std::string PEGTransformerFactory::TransformGroupsFraming(
-  PEGTransformer& transformer) {
-  return "GROUPS";
-}
-
-WindowExcludeMode PEGTransformerFactory::TransformExcludeCurrentRow(
-  PEGTransformer& transformer) {
-  return WindowExcludeMode::CURRENT_ROW;
-}
-
-WindowExcludeMode PEGTransformerFactory::TransformExcludeGroup(
-  PEGTransformer& transformer) {
-  return WindowExcludeMode::GROUP;
-}
-
-WindowExcludeMode PEGTransformerFactory::TransformExcludeTies(
-  PEGTransformer& transformer) {
-  return WindowExcludeMode::TIES;
-}
-
-WindowExcludeMode PEGTransformerFactory::TransformExcludeNoOthers(
-  PEGTransformer& transformer) {
-  return WindowExcludeMode::NO_OTHER;
-}
-
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformWindowPartition(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> expression) {
-  return expression;
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformCoalesceExpression(
   PEGTransformer& transformer,
   std::vector<std::unique_ptr<ParsedExpression>> expression) {
-  auto result =
-    std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE);
-  result->GetChildrenMutable().append_range(std::views::as_rvalue(expression));
-  return std::move(result);
+  return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE,
+                                              std::move(expression));
 }
 
 std::unique_ptr<ParsedExpression>
@@ -2809,11 +2267,10 @@ PEGTransformerFactory::TransformExtractExpression(
 }
 
 std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformExtractArguments(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> extract_argument,
-  std::unique_ptr<ParsedExpression> expression) {
-  return MakeList(std::move(extract_argument), std::move(expression));
+PEGTransformerFactory::TransformExpressionPair(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> first,
+  std::unique_ptr<ParsedExpression> second) {
+  return MakeList(std::move(first), std::move(second));
 }
 
 std::unique_ptr<ParsedExpression>
@@ -2821,18 +2278,6 @@ PEGTransformerFactory::TransformExtractDatePartArgument(
   PEGTransformer& transformer, const DatePartSpecifier& extract_date_part) {
   return ConstantExpression::String(
     std::string(magic_enum::enum_name(extract_date_part)));
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformExtractIdentifierArgument(
-  PEGTransformer& transformer, const Identifier& identifier) {
-  return ConstantExpression::String(identifier.GetIdentifierName());
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformExtractStringArgument(
-  PEGTransformer& transformer, const std::string& string_literal) {
-  return ConstantExpression::String(string_literal);
 }
 
 std::unique_ptr<ParsedExpression>
@@ -2856,33 +2301,12 @@ PEGTransformerFactory::TransformNullIfExpression(
                                               std::move(null_if_arguments));
 }
 
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformNullIfArguments(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression,
-  std::unique_ptr<ParsedExpression> expression_1) {
-  return MakeList(std::move(expression), std::move(expression_1));
-}
-
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformRowExpression(
-  PEGTransformer& transformer,
-  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> expression,
-  std::optional<std::unique_ptr<ParsedExpression>> overlaps_tail) {
-  return MakeRow(std::move(expression), std::move(overlaps_tail));
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformSubstringExpression(
   PEGTransformer& transformer,
   std::vector<std::unique_ptr<ParsedExpression>> substring_arguments) {
   return std::make_unique<FunctionExpression>("substring",
                                               std::move(substring_arguments));
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformSubstringSimilarExpression(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> substring_similar) {
-  return substring_similar;
 }
 
 std::unique_ptr<ParsedExpression>
@@ -2896,13 +2320,6 @@ PEGTransformerFactory::TransformSubstringSimilar(
                           FunctionExpression::SimilarPattern(MakeList(
                             std::move(expression_1), std::move(expression_2),
                             ConstantExpression::Boolean(true)))));
-}
-
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformSubstringExpressionList(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> expression) {
-  return expression;
 }
 
 std::vector<std::unique_ptr<ParsedExpression>>
@@ -2968,21 +2385,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformTrimSource(
   return nullptr;
 }
 
-std::string PEGTransformerFactory::TransformTrimBoth(
-  PEGTransformer& transformer) {
-  return "trim";
-}
-
-std::string PEGTransformerFactory::TransformTrimLeading(
-  PEGTransformer& transformer) {
-  return "ltrim";
-}
-
-std::string PEGTransformerFactory::TransformTrimTrailing(
-  PEGTransformer& transformer) {
-  return "rtrim";
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformOverlayExpression(
   PEGTransformer& transformer,
@@ -3005,24 +2407,6 @@ PEGTransformerFactory::TransformOverlayParameters(
     results.push_back(std::move(*for_expression));
   }
   return results;
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformFromExpression(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
-  return expression;
-}
-
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformForExpression(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
-  return expression;
-}
-
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformOverlayExpressionList(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> expression) {
-  return expression;
 }
 
 std::unique_ptr<ParsedExpression>
@@ -3059,15 +2443,6 @@ CastArguments PEGTransformerFactory::TransformCastArguments(
   return result;
 }
 
-bool PEGTransformerFactory::TransformCastKeyword(PEGTransformer& transformer) {
-  return false;
-}
-
-bool PEGTransformerFactory::TransformTryCastKeyword(
-  PEGTransformer& transformer) {
-  return true;
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformCaseExpression(
   PEGTransformer& transformer,
@@ -3075,13 +2450,7 @@ PEGTransformerFactory::TransformCaseExpression(
   std::vector<CaseCheck> case_when_then,
   std::optional<std::unique_ptr<ParsedExpression>> case_else) {
   auto result = std::make_unique<CaseExpression>();
-
-  for (auto& case_expr : case_when_then) {
-    CaseCheck new_case;
-    new_case.when_expr = std::move(case_expr.when_expr);
-    new_case.then_expr = std::move(case_expr.then_expr);
-    result->CaseChecksMutable().push_back(std::move(new_case));
-  }
+  result->CaseChecksMutable() = std::move(case_when_then);
   if (case_else) {
     result->ElseMutable() = std::move(*case_else);
   } else {
@@ -3091,11 +2460,6 @@ PEGTransformerFactory::TransformCaseExpression(
     result->OperandMutable() = std::move(*expression);
   }
   return std::move(result);
-}
-
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformCaseElse(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
-  return expression;
 }
 
 CaseCheck PEGTransformerFactory::TransformCaseWhenThen(
@@ -3153,12 +2517,6 @@ PEGTransformerFactory::TransformIntervalLiteral(
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformIntervalStringParameter(
-  PEGTransformer& transformer, const std::string& string_literal) {
-  return ConstantExpression::String(string_literal);
-}
-
-std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformSubqueryExpression(
   PEGTransformer& transformer, const std::optional<bool>& subquery_not,
   const std::optional<bool>& subquery_exists,
@@ -3179,23 +2537,10 @@ PEGTransformerFactory::TransformSubqueryExpression(
       SelectNode::AllOf(std::move(subquery_reference)));
   }
   if (is_not) {
-    std::vector<std::unique_ptr<ParsedExpression>> children;
-    children.push_back(std::move(result));
-    auto not_operator = std::make_unique<OperatorExpression>(
-      ExpressionType::OPERATOR_NOT, std::move(children));
     transformer.AddDepth(1);
-    return std::move(not_operator);
+    return Negate(std::move(result));
   }
   return std::move(result);
-}
-
-bool PEGTransformerFactory::TransformSubqueryNot(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformSubqueryExists(
-  PEGTransformer& transformer) {
-  return true;
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformMapExpression(
@@ -3225,13 +2570,6 @@ PEGTransformerFactory::TransformMapStructExpression(
   result.push_back(
     std::make_unique<FunctionExpression>("list_value", std::move(values)));
   return result;
-}
-
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformMapStructField(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression,
-  std::unique_ptr<ParsedExpression> expression_1) {
-  return MakeList(std::move(expression), std::move(expression_1));
 }
 
 std::unique_ptr<ParsedExpression>
@@ -3314,19 +2652,6 @@ PEGTransformerFactory::TransformListComprehensionExpression(
                                               std::move(stage3_apply_args));
 }
 
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformListComprehensionFilter(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
-  return expression;
-}
-
-identifier_map_t<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformReplaceList(
-  PEGTransformer& transformer,
-  identifier_map_t<std::unique_ptr<ParsedExpression>> replace_entries) {
-  return replace_entries;
-}
-
 identifier_map_t<std::unique_ptr<ParsedExpression>>
 PEGTransformerFactory::TransformReplaceEntrySingle(
   PEGTransformer& transformer,
@@ -3381,22 +2706,6 @@ PEGTransformerFactory::TransformGroupingExpression(
   return std::move(result);
 }
 
-bool PEGTransformerFactory::TransformGroupingKeyword(
-  PEGTransformer& transformer) {
-  return false;
-}
-
-bool PEGTransformerFactory::TransformGroupingIdKeyword(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-qualified_column_map_t<std::string> PEGTransformerFactory::TransformRenameList(
-  PEGTransformer& transformer,
-  const qualified_column_map_t<std::string>& rename_entries) {
-  return rename_entries;
-}
-
 qualified_column_map_t<std::string>
 PEGTransformerFactory::TransformRenameEntryList(
   PEGTransformer& transformer,
@@ -3423,14 +2732,6 @@ PEGTransformerFactory::TransformRenameEntry(
   PEGTransformer& transformer, const QualifiedColumnName& exclude_name,
   const Identifier& identifier) {
   return {exclude_name, identifier.GetIdentifierName()};
-}
-
-bool PEGTransformerFactory::TransformIgnoreNulls(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformRespectNulls(PEGTransformer& transformer) {
-  return false;
 }
 
 }  // namespace duckdb

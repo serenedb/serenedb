@@ -104,38 +104,13 @@ void RowOperations::UpdateFilteredStates(RowOperationsState& state,
 void RowOperations::UpdateAggregates(RowOperationsState& state,
                                      std::span<AggregateObject> aggregates,
                                      AggregateFilterDataSet* filter_set,
-                                     const std::vector<idx_t>* filter,
                                      Vector& addresses, DataChunk& payload,
                                      optional_ptr<ClusteredAggr> clustered,
                                      bool skip_addresses) {
-  idx_t filter_idx = 0;
   idx_t payload_idx = 0;
   for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
     auto& aggr = aggregates[aggr_idx];
-    const auto next_aggregate = [&] {
-      payload_idx += aggr.child_count;
-      if (aggr_idx + 1 == aggregates.size()) {
-        return;
-      }
-      if (!skip_addresses) {
-        VectorOperations::AddInPlace(addresses,
-                                     NumericCast<int64_t>(aggr.payload_size));
-      }
-      if (clustered) {
-        clustered->AdvanceStates(aggr.payload_size);
-      }
-    };
-    if (filter &&
-        (filter_idx >= filter->size() || aggr_idx < (*filter)[filter_idx])) {
-      // Skip all the aggregates that are not in the filter
-      next_aggregate();
-      continue;
-    }
-    if (filter) {
-      D_ASSERT(aggr_idx == (*filter)[filter_idx]);
-    }
-
-    if (aggr.aggr_type != AggregateType::DISTINCT && aggr.filter) {
+    if (aggr.filter) {
       D_ASSERT(filter_set);
       RowOperations::UpdateFilteredStates(
         state, filter_set->GetFilterData(aggr_idx), aggr, addresses, payload,
@@ -145,9 +120,16 @@ void RowOperations::UpdateAggregates(RowOperationsState& state,
                    clustered.get());
     }
 
-    next_aggregate();
-    if (filter) {
-      filter_idx++;
+    payload_idx += aggr.child_count;
+    if (aggr_idx + 1 == aggregates.size()) {
+      return;
+    }
+    if (!skip_addresses) {
+      VectorOperations::AddInPlace(addresses,
+                                   NumericCast<int64_t>(aggr.payload_size));
+    }
+    if (clustered) {
+      clustered->AdvanceStates(aggr.payload_size);
     }
   }
 }

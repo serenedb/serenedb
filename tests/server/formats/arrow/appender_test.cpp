@@ -29,8 +29,12 @@
 #include <vector>
 
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/formats/arrow/appender.hpp"
 #include "server/formats/arrow/string_view_type.hpp"
@@ -99,6 +103,85 @@ void CheckListViews(duckdb::ArrowOffsetSize offset_size) {
 TEST(ArrowAppenderTest, list_views_hold_the_elements_of_selected_rows) {
   CheckListViews<int32_t>(duckdb::ArrowOffsetSize::REGULAR);
   CheckListViews<int64_t>(duckdb::ArrowOffsetSize::LARGE);
+}
+
+TEST(ArrowAppenderTest, lists_and_maps_hold_the_elements_of_every_append) {
+  const duckdb::LogicalType integer = duckdb::LogicalType::INTEGER;
+  const std::vector types{duckdb::LogicalType::LIST(integer),
+                          duckdb::LogicalType::MAP(integer, integer)};
+  duckdb::DataChunk chunk;
+  chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+  for (int32_t i = 0; i < 4; ++i) {
+    const std::vector<duckdb::Value> keys{i * 2, i * 2 + 1};
+    chunk.data[0].SetValue(i, duckdb::Value::LIST(integer, keys));
+    chunk.data[1].SetValue(
+      i, duckdb::Value::MAP(integer, integer, keys,
+                            {i + 10, duckdb::Value{integer}}));
+  }
+  chunk.SetChildCardinality(4);
+  duckdb::ArrowAppender appender{types, 5, duckdb::ClientProperties{}};
+  appender.Append(chunk, 1, 3);
+  std::array<duckdb::sel_t, 3> selected{3, 0, 3};
+  chunk.Slice(duckdb::SelectionVector{selected.data(), selected.size()},
+              selected.size());
+  appender.Append(chunk, 0, chunk.size());
+  auto array = appender.Finalize();
+  const auto data = [](const auto& column, size_t count) {
+    return std::span{static_cast<const int32_t*>(column.buffers[1]), count};
+  };
+  const auto& lists = *array.children[0];
+  const auto& maps = *array.children[1];
+  const auto& entries = *maps.children[0];
+  const std::array offsets{0, 2, 4, 6, 8, 10};
+  const std::array keys{2, 3, 4, 5, 6, 7, 0, 1, 6, 7};
+  EXPECT_TRUE(std::ranges::equal(data(lists, offsets.size()), offsets));
+  EXPECT_TRUE(std::ranges::equal(data(maps, offsets.size()), offsets));
+  ASSERT_EQ(lists.children[0]->length, keys.size());
+  ASSERT_EQ(entries.length, keys.size());
+  EXPECT_TRUE(std::ranges::equal(data(*lists.children[0], keys.size()), keys));
+  EXPECT_TRUE(
+    std::ranges::equal(data(*entries.children[0], keys.size()), keys));
+  const auto& values = *entries.children[1];
+  EXPECT_EQ(values.null_count, 5);
+  const auto* valid = static_cast<const uint8_t*>(values.buffers[0]);
+  const auto numbers = data(values, keys.size());
+  for (size_t i = 0; i < keys.size(); ++i) {
+    EXPECT_EQ((valid[i / 8] >> (i % 8)) & 1, i % 2 == 0);
+    if (i % 2 == 0) {
+      EXPECT_EQ(numbers[i], keys[i] / 2 + 10);
+    }
+  }
+  array.release(&array);
+}
+
+TEST(ArrowAppenderTest, lists_and_maps_end_where_32_bit_offsets_do) {
+  using duckdb::LogicalType;
+  constexpr size_t kRows = 2048;
+  constexpr size_t kLength = 1 << 20;
+  for (const bool is_map : {false, true}) {
+    SCOPED_TRACE(is_map);
+    const std::vector types{
+      is_map ? LogicalType::MAP(LogicalType::INTEGER, LogicalType::TINYINT)
+             : LogicalType::LIST(LogicalType::TINYINT)};
+    duckdb::DataChunk chunk;
+    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types, kRows);
+    auto& lists = chunk.data[0];
+    duckdb::ListVector::Reserve(lists, kLength);
+    duckdb::ListVector::SetListSize(lists, kLength);
+    auto* rows =
+      duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(lists);
+    std::fill_n(rows, kRows, duckdb::list_entry_t{0, kLength});
+    chunk.SetChildCardinality(kRows);
+    duckdb::ArrowAppender appender{types, kRows, duckdb::ClientProperties{}};
+    try {
+      appender.Append(chunk, 0, kRows);
+      FAIL() << "2147483648 elements got 32-bit offsets";
+    } catch (const irs::SqlException& e) {
+      EXPECT_EQ(e.Code(), ERRCODE_PROGRAM_LIMIT_EXCEEDED);
+      EXPECT_TRUE(e.Message().contains("2147483648")) << e.Message();
+      EXPECT_EQ(e.Message().contains("arrow_large_buffer_size"), !is_map);
+    }
+  }
 }
 
 TEST(ArrowAppenderTest, binary_views_hold_short_values_and_point_to_long_ones) {

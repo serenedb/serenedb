@@ -2,7 +2,7 @@ statement ok
 CREATE TABLE hooks(hero TEXT PRIMARY KEY DEFAULT 'Chinchopa', landed INT DEFAULT 0, missed INT DEFAULT 0);
 
 statement ok
-SET sdb_faults = 'verify_statement_reparse';
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
 
 statement count 1
 INSERT OR REPLACE INTO hooks BY NAME SELECT 'Pudge' AS hero, 1 AS missed;
@@ -27,4 +27,4 @@ hero	missed
 Chinchopa	4
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

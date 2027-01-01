@@ -27,6 +27,7 @@
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
+#include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/limits.hpp"
@@ -34,6 +35,7 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
@@ -130,6 +132,34 @@ void CheckWideBounds() {
   ASSERT_FALSE(duckdb::TryMultiplyOperator::Operation(max, two, result));
 }
 
+template<typename T>
+void CheckDecimalBounds() {
+  const auto max =
+    static_cast<T>(duckdb::kPowersOfTen<T>[duckdb::DecimalWidth<T>::max] - 1);
+  const auto min = static_cast<T>(-max);
+  const T one{1};
+  const T two{2};
+  const auto minus_one = static_cast<T>(-one);
+  T result;
+
+  ASSERT_TRUE(
+    duckdb::TryDecimalAdd::Operation(static_cast<T>(max - one), one, result));
+  ASSERT_TRUE(result == max);
+  ASSERT_FALSE(duckdb::TryDecimalAdd::Operation(max, one, result));
+  ASSERT_FALSE(duckdb::TryDecimalAdd::Operation(min, minus_one, result));
+
+  ASSERT_TRUE(duckdb::TryDecimalSubtract::Operation(static_cast<T>(min + one),
+                                                    one, result));
+  ASSERT_TRUE(result == min);
+  ASSERT_FALSE(duckdb::TryDecimalSubtract::Operation(min, one, result));
+  ASSERT_FALSE(duckdb::TryDecimalSubtract::Operation(max, minus_one, result));
+
+  ASSERT_TRUE(duckdb::TryDecimalMultiply::Operation(max, minus_one, result));
+  ASSERT_TRUE(result == min);
+  ASSERT_FALSE(duckdb::TryDecimalMultiply::Operation(max, two, result));
+  ASSERT_FALSE(duckdb::TryDecimalMultiply::Operation(min, two, result));
+}
+
 template<typename Source, typename Target>
 int64_t CastTimestamp(int64_t value) {
   return duckdb::Cast::Operation<Source, Target>(Source{value}).value;
@@ -154,6 +184,13 @@ TEST(checked_arithmetic_test, unsigned_integers_match_exact_arithmetic) {
 TEST(checked_arithmetic_test, wide_integers_stop_at_their_bounds) {
   ASSERT_NO_FATAL_FAILURE(CheckWideBounds<duckdb::hugeint_t>());
   ASSERT_NO_FATAL_FAILURE(CheckWideBounds<duckdb::uhugeint_t>());
+}
+
+TEST(checked_arithmetic_test, decimals_stop_at_the_digits_of_their_type) {
+  ASSERT_NO_FATAL_FAILURE(CheckDecimalBounds<int16_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckDecimalBounds<int32_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckDecimalBounds<int64_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckDecimalBounds<duckdb::hugeint_t>());
 }
 
 TEST(checked_arithmetic_test, date_plus_days_stays_finite) {

@@ -21,7 +21,6 @@
 #include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/row_keys.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
@@ -100,7 +99,12 @@ class ValueSource final : public SourceOf<ValueSource<T, TYPE_ID, PAYLOAD>> {
         return;
       }
     }
-    SourceOf<ValueSource>::EmitElements(rows, builder);
+    builder.BeginArrayOfPrimitives(rows.length);
+    for (idx_t i = 0; i < rows.length; i++) {
+      if (Emit(rows.offset + i, builder)) {
+        builder.EmitNull();
+      }
+    }
   }
 
  private:
@@ -251,151 +255,153 @@ class JSONSource final : public SourceOf<JSONSource> {
     if (!root || root->type == JSONValueType::JSON_NULL) {
       return true;
     }
-    std::swap(last_objects, objects);
-    objects.clear();
-    Begin(*root, builder);
-    while (!containers.empty()) {
-      auto& container = containers.back();
-      if (container.index == container.count) {
-        members.resize(members.size() - container.members);
-        containers.pop_back();
-        continue;
-      }
-      const auto i = container.index++;
-      builder.BeginChild(container.block, i);
-      const auto* value =
-        container.members != 0
-          ? members[members.size() - container.members + i].value
-          : container.next + container.is_object;
-      container.next = value->Next();
-      Begin(*value, builder);
-    }
+    EmitTree(*root, text.GetSize(), builder);
     return false;
   }
 
  private:
+  static constexpr idx_t MAX_NODE_SIZE = 2 * VariantRow::MAX_COUNT_SIZE;
+
+  struct Level {
+    idx_t members = 0;
+    idx_t child = 0;
+    idx_t slot = 0;
+    idx_t value = 0;
+    idx_t object = 0;
+    idx_t repeated = 0;
+  };
+
   struct Member {
-    string_t key;
-    const JSONNode* value;
+    idx_t object = 0;
+    idx_t child = 0;
   };
 
-  struct Object {
-    idx_t slots;
-    uint32_t count;
-  };
-
-  struct Container {
-    const JSONNode* next;
-    idx_t block;
-    uint32_t count;
-    uint32_t index;
-    uint32_t members;
-    bool is_object;
-  };
-
-  bool HasKeysOf(const JSONNode& object, const Object& last,
-                 const VariantBuilder& builder) const {
-    if (last.count != object.size) {
-      return false;
-    }
-    auto slot = last.slots;
-    for (const auto& key : object.Keys()) {
-      if (builder.KeyOfSlot(slot++).AsView() != key.GetString()) {
-        return false;
+  void EmitTree(const JSONNode& root, idx_t text_size,
+                VariantBuilder& builder) {
+    const auto* node = &root;
+    const auto* const end = root.Next();
+    const auto count = static_cast<idx_t>(end - node);
+    builder.Reserve(count, count, count, text_size + count * MAX_NODE_SIZE);
+    auto row = builder.Row();
+    Level level;
+    while (true) {
+      switch (node->type) {
+        case JSONValueType::JSON_NULL:
+          row.AddValue(VariantLogicalType::VARIANT_NULL);
+          break;
+        case JSONValueType::BOOLEAN:
+          row.AddValue(node->boolean ? VariantLogicalType::BOOL_TRUE
+                                     : VariantLogicalType::BOOL_FALSE);
+          break;
+        case JSONValueType::UNSIGNED_INTEGER:
+          row.AddValue(VariantLogicalType::UINT64);
+          row.AddPayload(node->unsigned_integer);
+          break;
+        case JSONValueType::SIGNED_INTEGER:
+          row.AddValue(VariantLogicalType::INT64);
+          row.AddPayload(node->signed_integer);
+          break;
+        case JSONValueType::DOUBLE:
+        case JSONValueType::RAW:
+          row.AddValue(VariantLogicalType::DOUBLE);
+          row.AddPayload(node->GetNumber());
+          break;
+        case JSONValueType::STRING: {
+          const auto needed =
+            node->size + static_cast<idx_t>(end - node) * MAX_NODE_SIZE;
+          if (needed > row.byte_room - row.byte_count) [[unlikely]] {
+            builder.Row() = row;
+            builder.Reserve(0, 0, 0, needed);
+            row = builder.Row();
+          }
+          row.AddValue(VariantLogicalType::VARCHAR);
+          row.AddPayload(node->GetString());
+          break;
+        }
+        case JSONValueType::ARRAY:
+          levels.push_back(level);
+          level = {
+            .members = node->size,
+            .child = row.AddContainer(VariantLogicalType::ARRAY, node->size)};
+          builder.HaveNoKeys(level.child, level.members);
+          break;
+        case JSONValueType::OBJECT:
+          levels.push_back(level);
+          level = {.members = node->size,
+                   .slot = row.key_count,
+                   .value = row.value_count,
+                   .object = ++objects};
+          level.child =
+            row.AddContainer(VariantLogicalType::OBJECT, node->size);
+          row.key_count += node->size;
+          break;
+        default:
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Unknown JSON value type in a cast to VARIANT"));
       }
-    }
-    return true;
-  }
-
-  void AddMembers(const JSONNode& object) {
-    const auto begin = members.size();
-    numbers.Start(object.size);
-    for (const auto& key : object.Keys()) {
-      const Member member{string_t(key.GetString()), &key + 1};
-      const auto position =
-        begin + numbers.NumberOf(
-                  member.key, members.size() - begin,
-                  [&](size_t number) { return members[begin + number].key; });
-      if (position == members.size()) {
-        members.push_back(member);
+      ++node;
+      while (level.members == 0) {
+        if (levels.empty()) {
+          builder.Row() = row;
+          return;
+        }
+        if (level.repeated != 0) [[unlikely]] {
+          LeaveOutRepeated(level, row);
+        }
+        level = levels.back();
+        levels.pop_back();
+      }
+      --level.members;
+      auto child = level.child;
+      if (level.object == 0) {
+        ++level.child;
       } else {
-        members[position].value = member.value;
+        const auto key = builder.KeyIndex(string_t(node->GetString()));
+        ++node;
+        if (key >= members.size()) [[unlikely]] {
+          members.resize(key + 1);
+        }
+        auto& member = members[key];
+        if (member.object == level.object) [[unlikely]] {
+          child = member.child;
+          ++level.repeated;
+        } else {
+          member = {level.object, child};
+          row.child_keys[child] = static_cast<uint32_t>(level.slot);
+          row.key_slots[level.slot] = key;
+          ++level.slot;
+          ++level.child;
+        }
       }
+      row.child_values[child] = static_cast<uint32_t>(row.value_count);
     }
   }
 
-  void BeginObject(const JSONNode& object, VariantBuilder& builder) {
-    const auto slots = builder.KeySlots();
-    const auto number = objects.size();
-    if (number < last_objects.size() &&
-        HasKeysOf(object, last_objects[number], builder)) {
-      const auto block =
-        builder.BeginObjectLike(last_objects[number].slots, object.size);
-      objects.push_back({slots, object.size});
-      containers.push_back({object.First(), block, object.size, 0, 0, true});
-      return;
-    }
-    const auto begin = members.size();
-    AddMembers(object);
-    const auto count = static_cast<uint32_t>(members.size() - begin);
-    const auto block = builder.BeginObject(count);
-    for (uint32_t i = 0; i < count; i++) {
-      builder.SetKey(block, i, members[begin + i].key);
-    }
-    const bool is_distinct = count == object.size;
-    if (is_distinct) {
-      members.resize(begin);
-    }
-    objects.push_back({slots, is_distinct ? count : REPEATS_KEYS});
-    containers.push_back(
-      {object.First(), block, count, 0, is_distinct ? 0 : count, true});
-  }
+  static void LeaveOutRepeated(const Level& object, VariantRow& row) {
+    const auto first = row.child_keys[object.child - 1];
+    std::fill_n(row.child_keys + object.child, object.repeated, first);
+    std::fill_n(row.child_values + object.child, object.repeated,
+                static_cast<uint32_t>(object.value));
+    std::fill_n(row.key_slots + object.slot, object.repeated,
+                row.key_slots[first]);
 
-  void Begin(const JSONNode& node, VariantBuilder& builder) {
-    switch (node.type) {
-      case JSONValueType::JSON_NULL:
-        builder.EmitNull();
-        break;
-      case JSONValueType::ARRAY:
-        containers.push_back({node.First(), builder.BeginArray(node.size),
-                              node.size, 0, 0, false});
-        break;
-      case JSONValueType::OBJECT:
-        BeginObject(node, builder);
-        break;
-      case JSONValueType::STRING:
-        builder.Emit(VariantLogicalType::VARCHAR, node.GetString());
-        break;
-      case JSONValueType::BOOLEAN:
-        builder.EmitBool(node.boolean);
-        break;
-      case JSONValueType::UNSIGNED_INTEGER:
-        builder.Emit(VariantLogicalType::UINT64, node.unsigned_integer);
-        break;
-      case JSONValueType::SIGNED_INTEGER:
-        builder.Emit(VariantLogicalType::INT64, node.signed_integer);
-        break;
-      case JSONValueType::DOUBLE:
-      case JSONValueType::RAW:
-        builder.Emit(VariantLogicalType::DOUBLE, node.GetNumber());
-        break;
-      default:
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
-          ERR_MSG("Unknown JSON value type in a cast to VARIANT"));
+    auto* const count = row.bytes + row.byte_offsets[object.value];
+    uint32_t size;
+    const auto width = EncodingUtil::DecodeUnsignedLEB128(count, size);
+    size -= static_cast<uint32_t>(object.repeated);
+    for (idx_t i = 0; i < width; i++) {
+      const uint32_t more = i + 1 < width ? 0x80 : 0;
+      count[i] = static_cast<uint8_t>(((size >> (7 * i)) & 0x7F) | more);
     }
   }
-
-  static constexpr uint32_t REPEATS_KEYS = std::numeric_limits<uint32_t>::max();
 
   JSONTreeParser& parser;
   UnifiedVectorFormat format;
   const string_t* texts;
-  std::vector<Container> containers;
+  std::vector<Level> levels;
   std::vector<Member> members;
-  std::vector<Object> objects;
-  std::vector<Object> last_objects;
-  irs::containers::RowKeys<string_t> numbers;
+  idx_t objects = 0;
 };
 
 source_t ReadValues(Vector& column) {

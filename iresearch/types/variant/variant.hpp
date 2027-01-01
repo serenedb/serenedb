@@ -99,51 +99,6 @@ struct VariantDecimalData {
   const_data_ptr_t value_ptr = nullptr;
 };
 
-struct VariantVectorData {
- public:
-  explicit VariantVectorData(Vector& variant)
-    : variant(variant),
-      keys(VariantVector::GetKeys(variant)),
-      blob_data(
-        FlatVector::GetDataMutable<string_t>(VariantVector::GetData(variant))),
-      type_ids_data(FlatVector::GetDataMutable<uint8_t>(
-        VariantVector::GetValuesTypeId(variant))),
-      byte_offset_data(FlatVector::GetDataMutable<uint32_t>(
-        VariantVector::GetValuesByteOffset(variant))),
-      keys_index_data(FlatVector::GetDataMutable<uint32_t>(
-        VariantVector::GetChildrenKeysIndex(variant))),
-      values_index_data(FlatVector::GetDataMutable<uint32_t>(
-        VariantVector::GetChildrenValuesIndex(variant))),
-      keys_index_validity(FlatVector::ValidityMutable(
-        VariantVector::GetChildrenKeysIndex(variant))),
-      values_data(FlatVector::GetDataMutable<list_entry_t>(
-        VariantVector::GetValues(variant))),
-      children_data(FlatVector::GetDataMutable<list_entry_t>(
-        VariantVector::GetChildren(variant))),
-      keys_data(FlatVector::GetDataMutable<list_entry_t>(keys)) {}
-
- public:
-  Vector& variant;
-  Vector& keys;
-
-  //! value
-  string_t* blob_data;
-
-  //! values
-  uint8_t* type_ids_data;
-  uint32_t* byte_offset_data;
-
-  //! children
-  uint32_t* keys_index_data;
-  uint32_t* values_index_data;
-  ValidityMask& keys_index_validity;
-
-  //! values | children | keys
-  list_entry_t* values_data;
-  list_entry_t* children_data;
-  list_entry_t* keys_data;
-};
-
 enum class VariantLogicalType : uint8_t {
   VARIANT_NULL = 0,
   BOOL_TRUE = 1,

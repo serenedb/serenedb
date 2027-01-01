@@ -69,7 +69,6 @@ sdb_unity_sources(
     variant/comparison.cpp
     variant/extract.cpp
     variant/iterator.cpp
-    variant/normalize.cpp
     variant/shredding.cpp
     variant/shredding_stats.cpp
     variant/unshredding.cpp

@@ -1,0 +1,60 @@
+control substitution on
+
+statement ok
+CREATE TABLE chants (id INT PRIMARY KEY, hero TEXT, shout TEXT);
+
+statement ok
+INSERT INTO chants VALUES
+    (1, 'Pudge', 'hook'),
+    (2, 'Pudge', 'h' || repeat('o', 31) || 'k'),
+    (3, 'Pudge', 'h' || repeat('o', 32) || 'k'),
+    (4, 'Rubick', 'h' || repeat('o', 34) || 'k'),
+    (5, 'Pudge', 'h' || repeat('o', 35) || 'k'),
+    (6, 'Chinchopa', 'blink'),
+    (7, 'Chinchopa', 'bl' || repeat('i', 33) || 'nk'),
+    (8, 'Riki', 'bl' || repeat('i', 34) || 'nk!'),
+    (9, 'Pudge', 'hok');
+
+onlyif postgres
+statement ok
+CREATE VIEW calls AS SELECT id, hero, shout FROM chants;
+
+onlyif serenedb
+statement ok
+CREATE INDEX calls ON chants USING inverted (hero, shout) INCLUDE (id);
+
+let call_list
+SELECT string_agg('h' || repeat('o', n) || 'k|bl' || repeat('i', n - 1) || 'nk', '|' ORDER BY n)
+FROM generate_series(2, 34) AS sizes(n);
+
+query
+SELECT id, hero FROM calls WHERE shout ~ '^(${call_list})$' ORDER BY id;
+----
+id	hero
+1	Pudge
+2	Pudge
+3	Pudge
+4	Rubick
+6	Chinchopa
+7	Chinchopa
+
+query
+SELECT id FROM calls
+WHERE shout ~ '^(${call_list})$' AND (shout LIKE 'bl%nk' OR hero = 'Rubick')
+ORDER BY id;
+----
+id
+4
+6
+7
+
+query
+SELECT id FROM calls
+WHERE (shout ~ '^(${call_list})$' OR shout LIKE '%!') AND shout !~ '^ho{2,32}k$'
+ORDER BY id;
+----
+id
+4
+6
+7
+8

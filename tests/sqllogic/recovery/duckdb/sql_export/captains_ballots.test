@@ -1,0 +1,38 @@
+statement ok
+CREATE TABLE ballots(hero VARCHAR, lane VARCHAR);
+
+statement ok
+INSERT INTO ballots VALUES ('Pudge', 'mid'), ('Chinchopa', NULL), ('Pudge', 'mid'), ('Rubick', 'safe');
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT hero AS "Hero", lane AS "Lane", 1 AS "Priority" FROM ballots WHERE lane = 'off'
+UNION ALL BY NAME
+SELECT 2 AS "Priority", hero AS "Hero" FROM ballots WHERE lane IS NULL;
+----
+Hero	Lane	Priority
+Chinchopa	NULL	2
+
+query
+SELECT hero AS "Last pick", lane AS "Selected lane" FROM ballots
+EXCEPT ALL
+SELECT hero, lane FROM (VALUES ('Pudge', 'mid'), ('Rubick', 'safe'), ('Chinchopa', NULL)) withdrawn(hero, lane);
+----
+Last pick	Selected lane
+Pudge	mid
+
+query
+SELECT hero AS "Captain's choice", lane AS "position" FROM ballots
+INTERSECT ALL
+SELECT hero, lane FROM (VALUES ('Chinchopa', NULL), ('Pudge', 'safe')) approved(hero, lane);
+----
+Captain's choice	position
+Chinchopa	NULL
+
+statement ok
+RESET sdb_faults;

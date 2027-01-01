@@ -1,0 +1,16 @@
+query
+SELECT hero, pg_input_is_valid(clock_in, 'timetz') AS clock_ok,
+       pg_input_is_valid(replay, 'timestamp') AS replay_ok
+FROM (VALUES
+    ('Pudge', '12:30 PM +05:30', '0001-01-01 12:30 AD'),
+    ('Riki', '13:30 PM +05:30', '0001-01-01 12:30 BC'),
+    ('Rubick', '12:30 AM -03:30', '0001-01-01 BC 12:30 AD'),
+    ('Void', '24:00 AM -03:30', '0001-01-01 AD 12:30 AD')
+) signups(hero, clock_in, replay)
+ORDER BY hero;
+----
+hero	clock_ok	replay_ok
+Pudge	t	t
+Riki	f	t
+Rubick	t	f
+Void	f	f

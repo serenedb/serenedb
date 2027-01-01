@@ -1,0 +1,12 @@
+query
+WITH hits(hero, damage) AS (
+    VALUES ('Riki', 0::DOUBLE), ('Riki', 0), ('Riki', 0), ('Riki', 2e-162),
+           ('Pudge', 0), ('Pudge', 0), ('Pudge', 0), ('Pudge', 2)
+)
+SELECT hero, count(*) AS hits, round(skewness(damage), 4) AS skew,
+       round(kurtosis(damage), 4) AS excess, round(kurtosis_pop(damage), 4) AS population
+FROM hits GROUP BY hero ORDER BY hero;
+----
+hero	hits	skew	excess	population
+Pudge	4	2	4	-0.6667
+Riki	4	NULL	NULL	NULL

@@ -1,0 +1,40 @@
+control substitution on
+
+statement ok
+COPY (SELECT 'Chen' AS hero, 4 AS creeps) TO '${__TEST_DIR__}/radiant.dat' (FORMAT json);
+
+statement ok
+COPY (SELECT 'Enchantress' AS hero, 1 AS creeps) TO '${__TEST_DIR__}/dire.dat' (FORMAT parquet);
+
+statement ok
+COPY (SELECT 'Pudge' AS hero, 0 AS creeps) TO '${__TEST_DIR__}/mid.dat' (FORMAT csv, HEADER true, DELIMITER '|');
+
+system ok
+"${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
+    -c ".import --json '$__TEST_DIR__/radiant.dat' team" \
+    -c "BEGIN;" \
+    -c ".import --parquet '$__TEST_DIR__/dire.dat' team" \
+    -c "COPY team TO '$__TEST_DIR__/leased.parquet' (FORMAT parquet);" \
+    -c "ROLLBACK;" \
+    -c ".import --csv --delim '|' --header true '$__TEST_DIR__/mid.dat' team" \
+    -c ".mode tcl" \
+    -c "SELECT hero, creeps, hero || chr(9) || chr(13) || chr(92) || chr(7) AS ping FROM team ORDER BY hero;" \
+    > "$__TEST_DIR__/after.tcl"
+
+query
+SELECT hero, creeps FROM read_parquet('${__TEST_DIR__}/leased.parquet') ORDER BY hero;
+----
+hero	creeps
+Chen	4
+Enchantress	1
+
+query
+SELECT pos, line AS lobby
+FROM read_text('${__TEST_DIR__}/after.tcl'),
+     unnest(string_split(content, chr(10))) WITH ORDINALITY AS lines(line, pos)
+WHERE line <> '' ORDER BY pos;
+----
+pos	lobby
+1	"hero" "creeps" "ping"
+2	"Chen" "4" "Chen\\t\\r\\\\\\007"
+3	"Pudge" "0" "Pudge\\t\\r\\\\\\007"

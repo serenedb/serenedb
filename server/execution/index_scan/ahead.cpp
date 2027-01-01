@@ -246,9 +246,6 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
 void DeclareLooks(const ScanGlobalState& g, std::span<const uint32_t> units) {
   static constexpr auto kPiece = duckdb::InputFile::HINT_CHUNK;
   std::vector<irs::field_id> fields;
-  for (const auto& filter : g.col_filters) {
-    fields.push_back(filter.field);
-  }
   for (const auto& key : g.key_projections) {
     fields.push_back(static_cast<irs::field_id>(key.column_id));
   }

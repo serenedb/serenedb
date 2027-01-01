@@ -205,12 +205,16 @@ void TopGroups::StartLooks(duckdb::ClientContext& context, size_t looks,
     std::clamp<size_t>(rows / share, looks, kEnoughRows) / looks);
 }
 
+bool TopGroups::PassesEnough(size_t look) const {
+  const auto& seen = _sampler->Seen(look);
+  return seen.passed_rows * _rows >= LeastRows(_threads) * seen.read_rows;
+}
+
 bool TopGroups::LooksOn(size_t look) const {
   const auto& seen = _sampler->Seen(look);
-  return seen.read_rows == 0 ||
-         (seen.read_rows < _most_read_per_look &&
-          seen.rows < _sampler->RowsPerLook() &&
-          seen.passed_rows * _rows >= LeastRows(_threads) * seen.read_rows);
+  return seen.read_rows == 0 || (seen.read_rows < _most_read_per_look &&
+                                 seen.rows < _sampler->RowsPerLook() &&
+                                 PassesEnough(look));
 }
 
 bool TopGroups::CountsFirst(duckdb::ClientContext& context) {

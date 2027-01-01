@@ -69,6 +69,7 @@ class TopGroups {
   size_t MostRowsExpected() const { return _most_rows_expected; }
   void StartLooks(duckdb::ClientContext& context, size_t looks, size_t rows,
                   size_t threads);
+  bool PassesEnough(size_t look) const;
   bool LooksOn(size_t look) const;
   void Look(size_t look, duckdb::DataChunk& rows, size_t read_rows) {
     _sampler->Add(look, rows, read_rows);

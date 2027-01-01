@@ -106,7 +106,7 @@ TextColumn BindTextStrings(const TextStringCell& cell) {
       const auto value = values[idx].AsView();
       const auto size = ESCAPE::Size(value, cell.context);
       plain[i] = size == value.size() + ESCAPE::PLAIN_EXTRA;
-      sizes[i] = NumericCast<uint32_t>(size);
+      sizes[i] = string_t::CheckedSize(size);
     }
     cell.plain_first = begin;
     cell.plain = plain;

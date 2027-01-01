@@ -1148,11 +1148,9 @@ bool LocalFileSystem::IsPathAbsolute(const std::string& path) {
 
 std::string LocalFileSystem::MakePathAbsolute(const std::string& path_p,
                                               optional_ptr<FileOpener> opener) {
-  auto parsed = Path::FromString(ExpandPath(path_p, opener));
-  return (parsed.IsAbsolute()
-            ? parsed
-            : Path::FromString(GetWorkingDirectory()).Join(parsed))
-    .ToString();
+  auto path = ExpandPath(path_p, opener);
+  return IsPathAbsolute(path) ? path
+                              : absl::StrCat(GetWorkingDirectory(), "/", path);
 }
 
 //===----------------------------------------------------------------------===//

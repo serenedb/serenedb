@@ -12,8 +12,6 @@
 #include <ctype.h>
 #include <string.h>
 
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -63,14 +61,8 @@ static string_t WriteReplaced(const string_t& haystack, const string_t& needle,
   auto thread_size = thread.GetSize();
   auto result_size = haystack_size - positions.size() * needle_size +
                      positions.size() * thread_size;
-  if (result_size > string_t::MAX_STRING_SIZE) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-      ERR_MSG("Cannot create a string of size: '", result_size,
-              "' in REPLACE, the maximum supported string size is: '",
-              string_t::MAX_STRING_SIZE, "'"));
-  }
-  auto target = StringVector::EmptyString(result, result_size);
+  auto target = StringVector::EmptyString(
+    result, string_t::CheckedSize(result_size, "REPLACE"));
   auto out = target.GetDataWriteable();
   idx_t copied = 0;
   for (auto position : positions) {

@@ -12,8 +12,6 @@
 #include <array>
 
 #include "iresearch/utils/containers/tracked.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -159,14 +157,8 @@ static string_t TranslateScalarFunction(const string_t& haystack,
     }
   }
 
-  if (result.size() > string_t::MAX_STRING_SIZE) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-      ERR_MSG("Cannot create a string of size: '", result.size(),
-              "' in TRANSLATE, the maximum supported string size is: '",
-              string_t::MAX_STRING_SIZE, "'"));
-  }
-  return string_t(result.data(), UnsafeNumericCast<uint32_t>(result.size()));
+  return string_t(result.data(),
+                  string_t::CheckedSize(result.size(), "TRANSLATE"));
 }
 
 static void TranslateFunction(DataChunk& args, ExpressionState& state,

@@ -21,11 +21,12 @@
 
 namespace duckdb {
 
-void string_t::ThrowTooLarge(idx_t size) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-                  ERR_MSG("Cannot create a string of size: '", size,
-                          "', the maximum supported string size is: '",
-                          MAX_STRING_SIZE, "'"));
+void string_t::ThrowTooLarge(idx_t size, std::string_view function) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+    ERR_MSG("Cannot create a string of size: '", size, "'",
+            function.empty() ? "" : " in ", function,
+            ", the maximum supported string size is: '", MAX_STRING_SIZE, "'"));
 }
 
 void string_t::Verify() const {

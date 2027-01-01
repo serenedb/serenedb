@@ -129,7 +129,7 @@ MetadataResult ShowDocumentation(ShellState& state,
       end = rendered.size();
     }
     widest = std::max(
-      widest, ShellState::RenderLength(rendered.c_str() + begin, end - begin));
+      widest, ShellState::RenderLength({rendered.data() + begin, end - begin}));
     line_count++;
     begin = end + 1;
   }

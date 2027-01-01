@@ -1,0 +1,32 @@
+control substitution on
+
+statement ok
+CREATE TABLE meepo (hero TEXT, clones INTEGER[], bonus INTEGER);
+
+statement count 2
+INSERT INTO meepo VALUES ('Meepo', [1, 2], 320), ('Rubick', [3], 417);
+
+statement ok
+CREATE VIEW divided AS
+SELECT hero, list_transform(clones, lambda clone:
+    clone + bonus + list_transform([10], lambda clone: clone * 2)[1]
+) AS gold
+FROM meepo;
+
+statement ok
+ALTER TABLE meepo RENAME COLUMN bonus TO clone;
+
+let replay
+SELECT pg_get_viewdef('divided'::regclass);
+
+statement ok
+CREATE VIEW reunited AS ${replay}
+
+query
+SELECT d.hero, d.gold, r.gold AS replayed
+FROM divided d JOIN reunited r USING (hero)
+ORDER BY d.hero;
+----
+hero	gold	replayed
+Meepo	{341,342}	{341,342}
+Rubick	{440}	{440}

@@ -1,0 +1,58 @@
+statement ok
+CREATE TABLE hooks(tick INT, hero VARCHAR, damage INT);
+
+statement count 4
+INSERT INTO hooks VALUES
+    (1, 'Pudge', 30), (2, 'Rubick', 5), (3, 'Pudge', 50), (4, 'Rubick', 11);
+
+query
+SELECT start_tick, copied, last_hit FROM hooks MATCH_RECOGNIZE (
+    ORDER BY tick
+    MEASURES first(tick) AS start_tick, PREV(CLASSIFIER()) AS copied, last(damage) AS last_hit
+    PATTERN (hook echo)
+    DEFINE hook AS damage > 20,
+           echo AS PREV(CLASSIFIER()) = 'hook' AND last(CLASSIFIER()) = 'echo'
+) ORDER BY start_tick;
+----
+start_tick	copied	last_hit
+1	hook	5
+3	hook	11
+
+statement error
+SELECT * FROM hooks MATCH_RECOGNIZE (
+    ORDER BY tick MEASURES PREV(CLASSIFIER(), 1, 1) AS assist
+    PATTERN (hook echo)
+    DEFINE hook AS damage > 20, echo AS true
+);
+----
+db error: ERROR: PREV() takes an expression and an optional offset
+
+
+statement error
+SELECT * FROM hooks MATCH_RECOGNIZE (
+    ORDER BY tick MEASURES MATCH_NUMBER() AS assist
+    PATTERN (hook echo)
+    DEFINE hook AS damage > 20, echo AS PREV(CLASSIFIER() || hero) = 'hookPudge'
+);
+----
+db error: ERROR: PREV() over CLASSIFIER() reads the classifier of the row it steps to, and nothing else of it
+
+
+statement error
+SELECT * FROM hooks MATCH_RECOGNIZE (
+    ORDER BY tick MEASURES MATCH_NUMBER() AS assist
+    PATTERN (hook echo)
+    DEFINE hook AS damage > 20, echo AS damage > (SELECT min(damage) FROM hooks)
+);
+----
+db error: ERROR: A DEFINE condition may not contain a subquery
+
+
+statement error
+SELECT * FROM hooks MATCH_RECOGNIZE (
+    ORDER BY tick MEASURES MATCH_NUMBER() AS assist
+    PATTERN (hook echo)
+    DEFINE hook AS damage > 20, echo AS sum(hero) > 0
+);
+----
+db error: ERROR: No function matches the given name and argument types 'sum(VARCHAR)'. You might need to add explicit type casts.<slt:ignore>

@@ -464,9 +464,10 @@ std::string EsMapping(duckdb::ClientContext& context,
                                 data.index, catalog::AclMode::NoRights);
   const auto text_columns = TextColumns(table);
 
-  sdb::utils::JsonBuilder sb;
-  sb.AppendRaw(R"({"properties":{)");
-  bool first = true;
+  duckdb::JSONStringWriter json{duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
+  json.StartObject();
+  json.Key("properties");
+  json.StartObject();
   for (const auto& column :
        table.object->As<catalog::TableDefinition>().columns) {
     if (column.name == kIdColumn || column.name == kSourceColumn) {
@@ -477,17 +478,15 @@ std::string EsMapping(duckdb::ClientContext& context,
     if (es_type.empty()) {
       continue;
     }
-    if (!first) {
-      sb.Comma();
-    }
-    first = false;
-    sb.AppendQuoted(column.name);
-    sb.AppendRaw(R"(:{"type":")");
-    sb.AppendRaw(es_type);
-    sb.AppendRaw(R"("})");
+    json.Key(column.name);
+    json.StartObject();
+    json.Key("type");
+    json.String(es_type);
+    json.EndObject();
   }
-  sb.AppendRaw("}}");
-  return std::string{sb.View()};
+  json.EndObject();
+  json.EndObject();
+  return json.ToString();
 }
 
 bool RefreshEsIndex(duckdb::ClientContext& context,
@@ -620,8 +619,12 @@ void SetBody(EsWriteBindData& data, const duckdb::Value& value,
                     ERR_MSG(missing));
   }
   data.body_size = body.size();
-  data.body.reserve(body.size() + simdjson::SIMDJSON_PADDING);
-  data.body.append(body).append(simdjson::SIMDJSON_PADDING, '\0');
+  data.body.resize_and_overwrite(
+    body.size() + simdjson::SIMDJSON_PADDING, [&](char* out, size_t size) {
+      std::memcpy(out, body.data(), body.size());
+      std::memset(out + body.size(), 0, simdjson::SIMDJSON_PADDING);
+      return size;
+    });
 }
 
 [[noreturn]] void ThrowFieldParseError(std::string_view index,

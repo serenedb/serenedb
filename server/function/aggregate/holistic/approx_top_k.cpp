@@ -22,7 +22,6 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/kept_hash.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -31,9 +30,9 @@
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/function/aggregate/arena_value.hpp"
-#include "server/function/aggregate/histogram_helpers.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
 #include "server/function/aggregate/list_aggregate.hpp"
+#include "server/function/aggregate/value_access.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression_binder.hpp"
@@ -374,12 +373,12 @@ struct ApproxTopKOperation {
   static bool IgnoreNull() { return true; }
 };
 
-template<typename OP, bool HAS_KEY>
+template<typename VALUE, bool HAS_KEY>
 struct ApproxTopKInput {
   ApproxTopKInput(const Vector& value_vector, const Vector& key_vector,
                   idx_t count)
     : hash_state(LogicalType::HASH, std::max<idx_t>(count, 1)) {
-    OP::PrepareData(value_vector, value_state, values);
+    VALUE::PrepareData(value_vector, value_state, values);
     if constexpr (HAS_KEY) {
       auto& sort_keys = key_state.emplace(
         LogicalType::BLOB, std::max<idx_t>(key_vector.size(), 1));
@@ -406,7 +405,7 @@ struct ApproxTopKInput {
   const Vector& HashedVector(const Vector& value_vector) const {
     if constexpr (HAS_KEY) {
       return *key_state;
-    } else if constexpr (std::is_same_v<decltype(value_state), Vector>) {
+    } else if constexpr (std::is_same_v<VALUE, SortKeyValue>) {
       return value_state;
     } else {
       return value_vector;
@@ -417,7 +416,7 @@ struct ApproxTopKInput {
     return UnifiedVectorFormat::GetData<T>(format)[format.sel->get_index(row)];
   }
 
-  decltype(OP::CreateExtraState()) value_state = OP::CreateExtraState();
+  VALUE::EXTRA_STATE value_state = VALUE::CreateExtraState();
   std::optional<Vector> key_state;
   Vector hash_state;
   UnifiedVectorFormat values;
@@ -425,11 +424,11 @@ struct ApproxTopKInput {
   UnifiedVectorFormat hashes;
 };
 
-template<typename OP, bool HAS_KEY>
+template<typename VALUE, bool HAS_KEY>
 void ApproxTopKUpdate(Vector inputs[], AggregateInputData& aggr_input,
                       idx_t input_count, Vector& state_vector, idx_t count) {
-  const ApproxTopKInput<OP, HAS_KEY> input(inputs[0], inputs[input_count - 1],
-                                           count);
+  const ApproxTopKInput<VALUE, HAS_KEY> input(inputs[0],
+                                              inputs[input_count - 1], count);
   auto states = state_vector.Values<ApproxTopKState*>();
   for (idx_t i = 0; i < count; i++) {
     if (input.IsValid(i)) {
@@ -439,14 +438,13 @@ void ApproxTopKUpdate(Vector inputs[], AggregateInputData& aggr_input,
   }
 }
 
-template<typename OP, bool HAS_KEY>
+template<typename VALUE, bool HAS_KEY>
 void WriteApproxTopKValue(const ApproxTopKValue& value, Vector& result,
                           idx_t offset) {
-  OP::template HistogramFinalize<string_t>(
-    HAS_KEY ? value.Value() : value.key.value, result, offset);
+  VALUE::Assign(result, offset, HAS_KEY ? value.Value() : value.key.value);
 }
 
-template<typename OP, bool HAS_KEY>
+template<typename VALUE, bool HAS_KEY>
 void ApproxTopKFinalize(Vector& state_vector, AggregateFinalizeInputData&,
                         Vector& result, idx_t count, idx_t offset) {
   // get up to k values for each state
@@ -466,7 +464,7 @@ void ApproxTopKFinalize(Vector& state_vector, AggregateFinalizeInputData&,
         for (idx_t val_idx = 0; val_idx < length; val_idx++) {
           auto& val = state.state->values[val_idx].get();
           D_ASSERT(val.count > 0);
-          WriteApproxTopKValue<OP, HAS_KEY>(val, child_data, row);
+          WriteApproxTopKValue<VALUE, HAS_KEY>(val, child_data, row);
           row++;
         }
         return row;
@@ -502,7 +500,7 @@ AggregateStateLayout ApproxTopKGetStateType(AggregateLayoutInput& input) {
   return layout;
 }
 
-template<typename OP, bool HAS_KEY>
+template<typename VALUE, bool HAS_KEY>
 void ApproxTopKExportState(Vector& state_vector,
                            AggregateFinalizeInputData& aggr_input_data,
                            Vector& result, idx_t count, idx_t offset) {
@@ -564,10 +562,9 @@ void ApproxTopKExportState(Vector& state_vector,
     idx_t value_offset = value_entries[row].offset;
     for (auto& val_ref : state.values) {
       auto& val = val_ref.get();
-      WriteApproxTopKValue<OP, HAS_KEY>(val, value_child, value_offset);
+      WriteApproxTopKValue<VALUE, HAS_KEY>(val, value_child, value_offset);
       if constexpr (HAS_KEY) {
-        HistogramGenericFunctor::HistogramFinalize(
-          val.key.value, value_fields[2], value_offset);
+        SortKeyValue::Assign(value_fields[2], value_offset, val.key.value);
       }
       count_data[value_offset] = val.count;
       value_offset++;
@@ -585,7 +582,7 @@ void ApproxTopKExportState(Vector& state_vector,
   FlatVector::SetSize(result, offset + count);
 }
 
-template<typename OP, bool HAS_KEY>
+template<typename VALUE, bool HAS_KEY>
 void ApproxTopKImportState(AggregateImportInputData& input) {
   const auto& layout = input.layout;
   const auto count = input.input_vec.size();
@@ -607,7 +604,7 @@ void ApproxTopKImportState(AggregateImportInputData& input) {
 
   // encode the values - this maps them to the same representation the state
   // stores (e.g. as sort keys)
-  const ApproxTopKInput<OP, HAS_KEY> values(
+  const ApproxTopKInput<VALUE, HAS_KEY> values(
     value_fields[0], value_fields.back(), ListVector::GetListSize(value_lists));
   auto count_data = FlatVector::GetData<uint64_t>(value_fields[1]);
   auto filter_data =
@@ -680,23 +677,21 @@ void ApproxTopKImportState(AggregateImportInputData& input) {
   }
 }
 
-template<typename OP, bool HAS_KEY>
+template<typename VALUE, bool HAS_KEY>
 void SetApproxTopKCallbacks(BoundAggregateFunction& function) {
-  function.SetStateUpdateCallback(ApproxTopKUpdate<OP, HAS_KEY>);
-  function.SetStateFinalizeCallback(ApproxTopKFinalize<OP, HAS_KEY>);
-  function.SetExportAggregateStateCallback(ApproxTopKExportState<OP, HAS_KEY>);
-  function.SetImportAggregateStateCallback(ApproxTopKImportState<OP, HAS_KEY>);
+  function.SetStateUpdateCallback(ApproxTopKUpdate<VALUE, HAS_KEY>);
+  function.SetStateFinalizeCallback(ApproxTopKFinalize<VALUE, HAS_KEY>);
+  function.SetExportAggregateStateCallback(
+    ApproxTopKExportState<VALUE, HAS_KEY>);
+  function.SetImportAggregateStateCallback(
+    ApproxTopKImportState<VALUE, HAS_KEY>);
 }
 
 std::unique_ptr<FunctionData> ApproxTopKBind(
   BindAggregateFunctionInput& input) {
   auto& function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
-  for (auto& arg : arguments) {
-    if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw irs::ParameterNotResolved{};
-    }
-  }
+  input.RequireKnownTypes();
   // k must be constant
   auto k = input.GetConstant(1);
   const auto type = arguments[0]->GetReturnType();
@@ -707,9 +702,9 @@ std::unique_ptr<FunctionData> ApproxTopKBind(
     TypeVisitor::Contains(type, LogicalTypeId::INTERVAL);
   irs::Resolve(has_key, [&]<bool HAS_KEY> {
     if (type.id() == LogicalTypeId::VARCHAR) {
-      SetApproxTopKCallbacks<HistogramStringFunctor, HAS_KEY>(function);
+      SetApproxTopKCallbacks<PlainValue<string_t>, HAS_KEY>(function);
     } else {
-      SetApproxTopKCallbacks<HistogramGenericFunctor, HAS_KEY>(function);
+      SetApproxTopKCallbacks<SortKeyValue, HAS_KEY>(function);
     }
   });
   // resolve the (originally ANY) value argument type so the exported state
@@ -737,7 +732,7 @@ std::unique_ptr<FunctionExpression> ApproxTopKUnbind(
 AggregateFunction ApproxTopKFun::GetFunction() {
   using STATE = ApproxTopKState;
   using OP = ApproxTopKOperation;
-  using VALUES = HistogramGenericFunctor;
+  using VALUES = SortKeyValue;
   auto fun = AggregateFunction(
     "approx_top_k", {}, LogicalType::LIST(LogicalType::ANY),
     AggregateFunction::StateSize<STATE>,

@@ -1153,13 +1153,7 @@ FlattenDependentJoins::FinalizeDependentJoin(
   }
   if (op.condition) {
     if (op.any_join) {
-      D_ASSERT(BoundComparisonExpression::IsComparison(*op.condition));
-      auto comparison_type = op.condition->GetExpressionType();
-      auto& comparison = downCast<BoundFunctionExpression>(*op.condition);
-      conditions.emplace_back(
-        std::move(BoundComparisonExpression::LeftMutable(comparison)),
-        std::move(BoundComparisonExpression::RightMutable(comparison)),
-        comparison_type);
+      conditions.push_back(JoinCondition::FromComparison(*op.condition));
     } else {
       LogicalComparisonJoin::ExtractJoinConditions(
         binder.context, op.join_type, JoinRefType::REGULAR, op.children[0],

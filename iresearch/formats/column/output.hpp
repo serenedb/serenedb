@@ -126,8 +126,11 @@ class ScanColumn {
     return column;
   }
 
+  void SetReadsEntries() noexcept { _reads_entries = true; }
+
   ColumnOutput Output() const noexcept { return _output; }
   OutputArgs Args() const noexcept { return _args; }
+  bool ReadsEntries() const noexcept { return _reads_entries; }
   uint64_t TextBytes() const noexcept {
     switch (_output) {
       case ColumnOutput::CharLength:
@@ -204,6 +207,7 @@ class ScanColumn {
 
   OutputArgs _args;
   ColumnOutput _output = ColumnOutput::Values;
+  bool _reads_entries = false;
 };
 
 }  // namespace irs

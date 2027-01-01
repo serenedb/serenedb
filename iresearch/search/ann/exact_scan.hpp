@@ -22,7 +22,6 @@
 
 #include <algorithm>
 #include <array>
-#include <limits>
 #include <optional>
 #include <span>
 
@@ -172,7 +171,7 @@ class ExactScanner {
     }
     _reader->ComputeDistances({present.docs.data(), count},
                               {present.dists.data(), count});
-    std::fill_n(dists, docs.size(), std::numeric_limits<score_t>::quiet_NaN());
+    std::fill_n(dists, docs.size(), kMissingDistance);
     for (uint32_t i = 0; i < count; ++i) {
       dists[present.slots[i]] = present.dists[i];
     }

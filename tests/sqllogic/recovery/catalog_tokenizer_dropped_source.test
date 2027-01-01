@@ -15,7 +15,7 @@ DROP TEXT SEARCH DICTIONARY dropped_source;
 
 onlyif serenedb
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 onlyif serenedb
 statement error connection closed

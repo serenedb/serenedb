@@ -13,7 +13,6 @@
 #include <span>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/parser/expression_map.hpp"
@@ -190,9 +189,7 @@ static bool PushDownFiltersOnCoalescedEqualJoinKeys(
 }
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownOuterJoin(
-  std::unique_ptr<LogicalOperator> op,
-  irs::containers::FlatHashSet<TableIndex>& left_bindings,
-  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
+  std::unique_ptr<LogicalOperator> op) {
   if (op->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     return FinishPushdown(std::move(op));
   }

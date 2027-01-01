@@ -470,7 +470,7 @@ class NestedTextParts {
     }
   }
 
-  bool Set(idx_t idx, std::string_view text);
+  bool Set(idx_t idx, std::string_view text, bool plain);
   void SetNull(idx_t idx) { _validity->SetInvalid(idx); }
   void SetValid(idx_t idx) { _validity->SetValid(idx); }
 

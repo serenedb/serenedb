@@ -5,15 +5,15 @@ SET threads = 1
 
 statement ok
 CREATE TABLE rep_gone_runs (
-  id INTEGER, r INTEGER USING COMPRESSION rle, s BIGINT USING COMPRESSION rle, n INTEGER USING COMPRESSION rle,
-  z INTEGER USING COMPRESSION rle, d INTEGER USING COMPRESSION dict, k TEXT USING COMPRESSION dict_fsst
+  id INTEGER, r INTEGER, s BIGINT, n INTEGER,
+  z INTEGER, d INTEGER, k TEXT
 ) WITH (compaction_interval = 0, row_group_size = 16384)
 
 statement ok
 CREATE TABLE rep_gone_rows (
-  id INTEGER, r INTEGER USING COMPRESSION uncompressed, s BIGINT USING COMPRESSION uncompressed, n INTEGER USING COMPRESSION uncompressed,
-  z INTEGER USING COMPRESSION uncompressed, d INTEGER USING COMPRESSION uncompressed, k TEXT USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 16384)
+  id INTEGER, r INTEGER, s BIGINT, n INTEGER,
+  z INTEGER, d INTEGER, k TEXT
+) WITH (compression = 'compact', compaction_interval = 0, row_group_size = 16384)
 
 foreach table rep_gone_runs rep_gone_rows
 
@@ -228,7 +228,7 @@ DEALLOCATE gone
 endloop
 
 statement ok
-CREATE TABLE rep_gone_filter (id INTEGER, s SMALLINT USING COMPRESSION rle, p INTEGER USING COMPRESSION rle) WITH (compaction_interval = 0)
+CREATE TABLE rep_gone_filter (id INTEGER, s SMALLINT, p INTEGER) WITH (compaction_interval = 0)
 
 statement ok
 INSERT INTO rep_gone_filter SELECT i, i // 3000, i // 5 % 2 FROM range(10000) x(i)
@@ -246,7 +246,7 @@ n	s	p
 6	6	1
 
 statement ok
-CREATE TABLE rep_gone_null (id INTEGER, s SMALLINT USING COMPRESSION rle) WITH (compaction_interval = 0, row_group_size = 16384)
+CREATE TABLE rep_gone_null (id INTEGER, s SMALLINT) WITH (compaction_interval = 0, row_group_size = 16384)
 
 statement count 24280
 INSERT INTO rep_gone_null

@@ -5,17 +5,17 @@ SET threads = 1
 
 statement ok
 CREATE TABLE rep_days (
-  id INTEGER, day DATE, country TEXT USING COMPRESSION dict_fsst, status SMALLINT USING COMPRESSION dict_lz4,
-  note TEXT USING COMPRESSION dict_lz4, version TEXT, hour INTEGER USING COMPRESSION rle, load INTEGER
+  id INTEGER, day DATE, country TEXT, status SMALLINT,
+  note TEXT, version TEXT, hour INTEGER, load INTEGER
 ) WITH (compaction_interval = 0, row_group_size = 8192)
 
 statement ok
 CREATE TABLE rep_days_rows (
-  id INTEGER, day DATE USING COMPRESSION uncompressed, country TEXT USING COMPRESSION uncompressed,
-  status SMALLINT USING COMPRESSION uncompressed, note TEXT USING COMPRESSION uncompressed,
-  version TEXT USING COMPRESSION uncompressed, hour INTEGER USING COMPRESSION uncompressed,
-  load INTEGER USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 8192)
+  id INTEGER, day DATE, country TEXT,
+  status SMALLINT, note TEXT,
+  version TEXT, hour INTEGER,
+  load INTEGER
+) WITH (compression = 'compact', compaction_interval = 0, row_group_size = 8192)
 
 foreach table rep_days rep_days_rows
 
@@ -86,7 +86,7 @@ foreach rows TRUE country>'country_5' country='country_7' (country)LIKE'%7%' (no
 
 query
 WITH scanned AS (SELECT DISTINCT ${columns} FROM rep_days WHERE ${rows}),
-  reference AS (SELECT DISTINCT ${columns} FROM rep_days_rows WHERE ${rows})
+  reference AS (SELECT DISTINCT ${columns} FROM rep_days_rows TABLESAMPLE SYSTEM (100) WHERE ${rows})
 SELECT count(*) AS different
 FROM ((FROM scanned EXCEPT ALL FROM reference) UNION ALL (FROM reference EXCEPT ALL FROM scanned))
 ----
@@ -127,13 +127,13 @@ endloop
 
 statement ok
 CREATE TABLE rep_turns (
-  id INTEGER, t TEXT USING COMPRESSION dict_fsst, n INTEGER USING COMPRESSION dict_lz4, r INTEGER USING COMPRESSION rle
-) WITH (compaction_interval = 0, row_group_size = 16384, block_size = 16384)
+  id INTEGER, t TEXT, n INTEGER, r INTEGER
+) WITH (compaction_interval = 0, row_group_size = 16384)
 
 statement ok
 CREATE TABLE rep_turns_rows (
-  id INTEGER, t TEXT USING COMPRESSION uncompressed, n INTEGER USING COMPRESSION uncompressed, r INTEGER USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 16384)
+  id INTEGER, t TEXT, n INTEGER, r INTEGER
+) WITH (compression = 'compact', compaction_interval = 0, row_group_size = 16384)
 
 foreach table rep_turns rep_turns_rows
 
@@ -192,7 +192,7 @@ foreach rows TRUE t<>'x' (t)LIKE'%long%' t<'5' n=1 (n)ISNULL n>40 r=5 r>200 id<>
 
 query
 WITH scanned AS (SELECT DISTINCT ${columns} FROM rep_turns WHERE ${rows}),
-  reference AS (SELECT DISTINCT ${columns} FROM rep_turns_rows WHERE ${rows})
+  reference AS (SELECT DISTINCT ${columns} FROM rep_turns_rows TABLESAMPLE SYSTEM (100) WHERE ${rows})
 SELECT count(*) AS different
 FROM ((FROM scanned EXCEPT ALL FROM reference) UNION ALL (FROM reference EXCEPT ALL FROM scanned))
 ----

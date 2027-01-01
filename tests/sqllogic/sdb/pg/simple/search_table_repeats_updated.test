@@ -5,15 +5,15 @@ SET threads = 1
 
 statement ok
 CREATE TABLE rep_new_runs (
-  id INTEGER, r INTEGER USING COMPRESSION rle, s BIGINT USING COMPRESSION rle, n INTEGER USING COMPRESSION rle,
-  z INTEGER USING COMPRESSION rle, d INTEGER USING COMPRESSION dict, k TEXT USING COMPRESSION dict_fsst
+  id INTEGER, r INTEGER, s BIGINT, n INTEGER,
+  z INTEGER, d INTEGER, k TEXT
 ) WITH (compaction_interval = 0, row_group_size = 16384)
 
 statement ok
 CREATE TABLE rep_new_rows (
-  id INTEGER, r INTEGER USING COMPRESSION uncompressed, s BIGINT USING COMPRESSION uncompressed, n INTEGER USING COMPRESSION uncompressed,
-  z INTEGER USING COMPRESSION uncompressed, d INTEGER USING COMPRESSION uncompressed, k TEXT USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 16384)
+  id INTEGER, r INTEGER, s BIGINT, n INTEGER,
+  z INTEGER, d INTEGER, k TEXT
+) WITH (compression = 'compact', compaction_interval = 0, row_group_size = 16384)
 
 foreach table rep_new_runs rep_new_rows
 
@@ -241,7 +241,7 @@ DEALLOCATE renewed
 endloop
 
 statement ok
-CREATE TABLE rep_new_blocks (id INTEGER, p BIGINT USING COMPRESSION uncompressed) WITH (compaction_interval = 0)
+CREATE TABLE rep_new_blocks (id INTEGER, p BIGINT) WITH (compression = 'compact', compaction_interval = 0)
 
 statement count 130000
 INSERT INTO rep_new_blocks SELECT i, CASE WHEN i = 100011 THEN 29 ELSE 0 END FROM range(130000) x(i)
@@ -261,7 +261,7 @@ n	p
 2	29
 
 statement ok
-CREATE TABLE rep_new_far (id INTEGER, p INTEGER USING COMPRESSION rle, q INTEGER USING COMPRESSION rle) WITH (compaction_interval = 0)
+CREATE TABLE rep_new_far (id INTEGER, p INTEGER, q INTEGER) WITH (compaction_interval = 0)
 
 statement count 120000
 INSERT INTO rep_new_far SELECT i, i // 40000, i // 300 FROM range(120000) x(i)

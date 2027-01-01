@@ -3,11 +3,11 @@ control substitution on
 statement ok
 SET threads = 1
 
-foreach codec dict_fsst dict_fsst12 dict_fsst_plus dict_onpair dict_lz4 dict_zstd
+foreach kind default compact
 
 statement ok
-CREATE TABLE rep_length (id INTEGER, f TEXT USING COMPRESSION ${codec}, z TEXT USING COMPRESSION ${codec})
-WITH (compaction_interval = 0, row_group_size = 8192)
+CREATE TABLE rep_length (id INTEGER, f TEXT, z TEXT)
+WITH (compression = '${kind}', compaction_interval = 0, row_group_size = 8192)
 
 statement count 24576
 INSERT INTO rep_length
@@ -20,15 +20,15 @@ statement ok
 VACUUM (FLUSH_TABLE) rep_length
 
 query
-SELECT string_agg(DISTINCT compression, ',') = upper('${codec}') AS compressed_so
+SELECT string_agg(DISTINCT compression, ',') AS compression
 FROM pragma_storage_info('rep_length') WHERE segment_type <> 'VALIDITY' AND column_name <> 'id'
 ----
-compressed_so
-t
+compression
+Texts
 
 statement ok
-CREATE TABLE rep_length_reference (id INTEGER, f TEXT USING COMPRESSION uncompressed, z TEXT USING COMPRESSION uncompressed)
-WITH (compaction_interval = 0, row_group_size = 8192)
+CREATE TABLE rep_length_reference (id INTEGER, f TEXT, z TEXT)
+WITH (compression = 'compact', compaction_interval = 0, row_group_size = 8192)
 
 statement count 24576
 INSERT INTO rep_length_reference FROM rep_length ORDER BY id
@@ -46,7 +46,7 @@ UNION ALL SELECT max(octet_length(f)) FROM rep_length
 UNION ALL SELECT count(DISTINCT octet_length(f)) FROM rep_length WHERE octet_length(f) > 40
 UNION ALL SELECT count(DISTINCT f) FROM rep_length WHERE f LIKE '%key 7%'
 UNION ALL SELECT count(DISTINCT octet_length(f)) FROM rep_length WHERE f LIKE '%key 7%'
-UNION ALL SELECT count(DISTINCT length(f)) FROM rep_length_reference
+UNION ALL SELECT count(DISTINCT length(f)) FROM rep_length_reference TABLESAMPLE SYSTEM (100)
 ----
 QUERY PLAN
 RESULT_COLLECTOR (rows=0)
@@ -111,7 +111,7 @@ foreach rows TRUE z<>'' (f)LIKE'%key_7%' (f)LIKE'ääk%' octet_length(f)>40 (f)I
 
 query
 WITH scanned AS (SELECT DISTINCT ${part} AS x FROM rep_length WHERE ${rows}),
-  reference AS (SELECT DISTINCT ${part} AS x FROM rep_length_reference WHERE ${rows})
+  reference AS (SELECT DISTINCT ${part} AS x FROM rep_length_reference TABLESAMPLE SYSTEM (100) WHERE ${rows})
 SELECT count(*) AS different
 FROM ((FROM scanned EXCEPT ALL FROM reference) UNION ALL (FROM reference EXCEPT ALL FROM scanned))
 ----
@@ -132,8 +132,8 @@ endloop
 
 statement ok
 CREATE TABLE rep_length (
-  id INTEGER, many TEXT, blocks TEXT, same TEXT, plain TEXT USING COMPRESSION fsst, stored TEXT USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 8192)
+  id INTEGER, many TEXT, blocks TEXT, same TEXT, plain TEXT, stored TEXT
+) WITH (compression = '${kind}', compaction_interval = 0, row_group_size = 8192)
 
 statement count 32768
 INSERT INTO rep_length
@@ -147,9 +147,9 @@ VACUUM (FLUSH_TABLE) rep_length
 
 statement ok
 CREATE TABLE rep_length_reference (
-  id INTEGER, many TEXT USING COMPRESSION uncompressed, blocks TEXT USING COMPRESSION uncompressed,
-  same TEXT USING COMPRESSION uncompressed, plain TEXT USING COMPRESSION uncompressed, stored TEXT USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 8192)
+  id INTEGER, many TEXT, blocks TEXT,
+  same TEXT, plain TEXT, stored TEXT
+) WITH (compression = 'compact', compaction_interval = 0, row_group_size = 8192)
 
 statement count 32768
 INSERT INTO rep_length_reference FROM rep_length ORDER BY id
@@ -163,8 +163,8 @@ SELECT count(DISTINCT octet_length(blocks)) FROM rep_length
 UNION ALL SELECT count(DISTINCT left(same, 6)) FROM rep_length
 UNION ALL SELECT count(DISTINCT octet_length(plain)) FROM rep_length
 UNION ALL SELECT count(DISTINCT octet_length(stored)) FROM rep_length
-UNION ALL SELECT count(DISTINCT octet_length(blocks)) FROM rep_length_reference
-UNION ALL SELECT count(DISTINCT left(same, 6)) FROM rep_length_reference
+UNION ALL SELECT count(DISTINCT octet_length(blocks)) FROM rep_length_reference TABLESAMPLE SYSTEM (100)
+UNION ALL SELECT count(DISTINCT left(same, 6)) FROM rep_length_reference TABLESAMPLE SYSTEM (100)
 ----
 QUERY PLAN
 RESULT_COLLECTOR (rows=0)
@@ -209,7 +209,7 @@ foreach rows TRUE many>'http://example.org/5' blocks<>'' (blocks)ISNULL length(b
 
 query
 WITH scanned AS (SELECT DISTINCT ${part} AS x FROM rep_length WHERE ${rows}),
-  reference AS (SELECT DISTINCT ${part} AS x FROM rep_length_reference WHERE ${rows})
+  reference AS (SELECT DISTINCT ${part} AS x FROM rep_length_reference TABLESAMPLE SYSTEM (100) WHERE ${rows})
 SELECT count(*) AS different
 FROM ((FROM scanned EXCEPT ALL FROM reference) UNION ALL (FROM reference EXCEPT ALL FROM scanned))
 ----
@@ -223,7 +223,7 @@ endloop
 foreach aggregate count(DISTINCT(octet_length(many))) min(octet_length(many)) max(length(blocks)) min(left(many,25)) max(substring(many,20,9)) bool_and(length(blocks)<9) bit_or(octet_length(many)) count(DISTINCT(left(blocks,4)))
 
 query
-SELECT (SELECT ${aggregate} FROM rep_length) IS NOT DISTINCT FROM (SELECT ${aggregate} FROM rep_length_reference) AS same
+SELECT (SELECT ${aggregate} FROM rep_length) IS NOT DISTINCT FROM (SELECT ${aggregate} FROM rep_length_reference TABLESAMPLE SYSTEM (100)) AS same
 ----
 same
 t

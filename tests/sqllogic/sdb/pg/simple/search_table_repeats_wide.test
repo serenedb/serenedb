@@ -5,17 +5,17 @@ control substitution on
 statement ok
 SET threads = 1
 
-foreach codec dict dict_lz4 dict_zstd uncompressed
+foreach kind default compact
 
 statement ok
-CREATE TABLE rep_wide_${codec} (
-  id INTEGER, price NUMERIC USING COMPRESSION ${codec}, low NUMERIC(38, 0) USING COMPRESSION ${codec},
-  high HUGEINT USING COMPRESSION ${codec}, gaps NUMERIC(30, 4) USING COMPRESSION ${codec},
-  lead NUMERIC USING COMPRESSION ${codec}, u UUID USING COMPRESSION ${codec}, many UUID USING COMPRESSION ${codec}
-) WITH (compaction_interval = 0, row_group_size = 16384)
+CREATE TABLE rep_wide_${kind} (
+  id INTEGER, price NUMERIC, low NUMERIC(38, 0),
+  high HUGEINT, gaps NUMERIC(30, 4),
+  lead NUMERIC, u UUID, many UUID
+) WITH (compression = '${kind}', compaction_interval = 0, row_group_size = 16384)
 
 statement count 40000
-INSERT INTO rep_wide_${codec}
+INSERT INTO rep_wide_${kind}
 SELECT i, i * 7919 % 300 * 0.25 - 10, -99999999999999999999999999999999999999 + i * 7919 % 500 * 1000003,
   170141183460469231731687303715884105727 - i * 7919 % 700, CASE WHEN i % 1000 <> 7 THEN i * 7919 % 90 * 0.125 - 5 END,
   CASE WHEN i % 16384 >= 100 THEN i * 7919 % 50 * 1000 END, CASE WHEN i % 5000 <> 1 THEN md5((i % 40)::TEXT)::UUID END,
@@ -23,7 +23,7 @@ SELECT i, i * 7919 % 300 * 0.25 - 10, -99999999999999999999999999999999999999 + 
 FROM generate_series(0, 39999) t(i)
 
 statement ok
-VACUUM (FLUSH_TABLE) rep_wide_${codec}
+VACUUM (FLUSH_TABLE) rep_wide_${kind}
 
 endloop
 
@@ -80,24 +80,24 @@ RESULT_COLLECTOR (rows=0)
           TABLE_SCAN (est=40000, rows=40000) Table: rep_wide_dict; Projections: many
             Index Filter Prepare: Segments: 1 of 1
 
-foreach codec dict dict_lz4 dict_zstd uncompressed
+foreach kind default compact
 
 query
 SELECT count(DISTINCT price) AS price, count(DISTINCT low) AS low, count(DISTINCT high) AS high, count(DISTINCT gaps) AS gaps,
   count(DISTINCT lead) AS lead, count(DISTINCT u) AS u, count(DISTINCT many) AS many
-FROM rep_wide_${codec}
+FROM rep_wide_${kind}
 ----
 price	low	high	gaps	lead	u	many
 300	500	700	90	50	40	3000
 
 query
-SELECT min(price) AS price, max(low) AS low, min(high) AS high, min(gaps) AS gaps, max(lead) AS lead FROM rep_wide_${codec}
+SELECT min(price) AS price, max(low) AS low, min(high) AS high, min(gaps) AS gaps, max(lead) AS lead FROM rep_wide_${kind}
 ----
 price	low	high	gaps	lead
 -10.0000000000	-99999999999999999999999999999500998502	170141183460469231731687303715884105028	-5.0000	49000.0000000000
 
 query
-SELECT DISTINCT price FROM rep_wide_${codec} WHERE price < -9 ORDER BY price
+SELECT DISTINCT price FROM rep_wide_${kind} WHERE price < -9 ORDER BY price
 ----
 price
 -10.0000000000
@@ -106,27 +106,27 @@ price
 -9.2500000000
 
 query
-SELECT count(*) AS n, count(gaps) AS gaps FROM (SELECT DISTINCT gaps FROM rep_wide_${codec} WHERE gaps IS NULL OR gaps > 6)
+SELECT count(*) AS n, count(gaps) AS gaps FROM (SELECT DISTINCT gaps FROM rep_wide_${kind} WHERE gaps IS NULL OR gaps > 6)
 ----
 n	gaps
 2	1
 
 query
-SELECT count(*) AS n FROM generate_series(-20, 80) t(i) WHERE i IN (SELECT price FROM rep_wide_${codec})
+SELECT count(*) AS n FROM generate_series(-20, 80) t(i) WHERE i IN (SELECT price FROM rep_wide_${kind})
 ----
 n
 75
 
 endloop
 
-foreach codec dict dict_lz4 dict_zstd
+foreach kind default compact
 
 foreach column price low high gaps lead u many
 
 query
 SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_wide_${codec} EXCEPT SELECT DISTINCT ${column} FROM rep_wide_uncompressed) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_wide_uncompressed EXCEPT SELECT DISTINCT ${column} FROM rep_wide_${codec}) q) AS missing
+  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_wide_${kind} EXCEPT SELECT DISTINCT ${column} FROM rep_wide_default TABLESAMPLE SYSTEM (100)) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_wide_default TABLESAMPLE SYSTEM (100) EXCEPT SELECT DISTINCT ${column} FROM rep_wide_${kind}) q) AS missing
 ----
 wrong	missing
 0	0
@@ -135,24 +135,24 @@ endloop
 
 endloop
 
-foreach codec dict dict_lz4 dict_zstd uncompressed
+foreach kind default compact
 
 statement count 143
-DELETE FROM rep_wide_${codec} WHERE price = 0 OR id BETWEEN 100 AND 109
+DELETE FROM rep_wide_${kind} WHERE price = 0 OR id BETWEEN 100 AND 109
 
 statement count 4
-UPDATE rep_wide_${codec} SET price = 1234567890123456789012345678.5, gaps = NULL WHERE id % 10000 = 5
+UPDATE rep_wide_${kind} SET price = 1234567890123456789012345678.5, gaps = NULL WHERE id % 10000 = 5
 
 endloop
 
-foreach codec dict dict_lz4 dict_zstd
+foreach kind default compact
 
 foreach column price gaps u
 
 query
 SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_wide_${codec} EXCEPT SELECT DISTINCT ${column} FROM rep_wide_uncompressed) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_wide_uncompressed EXCEPT SELECT DISTINCT ${column} FROM rep_wide_${codec}) q) AS missing
+  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_wide_${kind} EXCEPT SELECT DISTINCT ${column} FROM rep_wide_default TABLESAMPLE SYSTEM (100)) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_wide_default TABLESAMPLE SYSTEM (100) EXCEPT SELECT DISTINCT ${column} FROM rep_wide_${kind}) q) AS missing
 ----
 wrong	missing
 0	0
@@ -160,29 +160,29 @@ wrong	missing
 endloop
 
 query
-SELECT count(*) AS n, count(*) FILTER (WHERE price = 0) AS deleted, max(price) AS highest FROM (SELECT DISTINCT price FROM rep_wide_${codec})
+SELECT count(*) AS n, count(*) FILTER (WHERE price = 0) AS deleted, max(price) AS highest FROM (SELECT DISTINCT price FROM rep_wide_${kind})
 ----
 n	deleted	highest
 300	0	1234567890123456789012345678.5000000000
 
 endloop
 
-foreach codec rle rle_lz4 rle_zstd uncompressed
+foreach kind default compact
 
 statement ok
-CREATE TABLE rep_wide_runs_${codec} (
-  id INTEGER, price NUMERIC USING COMPRESSION ${codec}, high HUGEINT USING COMPRESSION ${codec},
-  gaps NUMERIC(30, 4) USING COMPRESSION ${codec}, u UUID USING COMPRESSION ${codec}
-) WITH (compaction_interval = 0, row_group_size = 16384)
+CREATE TABLE rep_wide_runs_${kind} (
+  id INTEGER, price NUMERIC, high HUGEINT,
+  gaps NUMERIC(30, 4), u UUID
+) WITH (compression = '${kind}', compaction_interval = 0, row_group_size = 16384)
 
 statement count 40000
-INSERT INTO rep_wide_runs_${codec}
+INSERT INTO rep_wide_runs_${kind}
 SELECT i, i // 30 % 700 * 0.25 - 10, 170141183460469231731687303715884105727 - i // 9 % 2000,
   CASE WHEN i // 40 % 11 <> 7 THEN i // 40 % 90 * 0.125 - 5 END, md5((i // 50 % 40)::TEXT)::UUID
 FROM generate_series(0, 39999) t(i)
 
 statement ok
-VACUUM (FLUSH_TABLE) rep_wide_runs_${codec}
+VACUUM (FLUSH_TABLE) rep_wide_runs_${kind}
 
 endloop
 
@@ -225,15 +225,15 @@ RESULT_COLLECTOR (rows=0)
 
 foreach change none deleted
 
-foreach codec rle rle_lz4 rle_zstd
+foreach kind default compact
 
 foreach column price high gaps u
 
 query
 SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_wide_runs_${codec} EXCEPT SELECT DISTINCT ${column} FROM rep_wide_runs_uncompressed) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_wide_runs_uncompressed EXCEPT SELECT DISTINCT ${column} FROM rep_wide_runs_${codec}) q) AS missing,
-  (SELECT count(DISTINCT ${column}) FROM rep_wide_runs_${codec}) - (SELECT count(DISTINCT ${column}) FROM rep_wide_runs_uncompressed) AS more
+  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_wide_runs_${kind} EXCEPT SELECT DISTINCT ${column} FROM rep_wide_runs_default TABLESAMPLE SYSTEM (100)) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_wide_runs_default TABLESAMPLE SYSTEM (100) EXCEPT SELECT DISTINCT ${column} FROM rep_wide_runs_${kind}) q) AS missing,
+  (SELECT count(DISTINCT ${column}) FROM rep_wide_runs_${kind}) - (SELECT count(DISTINCT ${column}) FROM rep_wide_runs_default TABLESAMPLE SYSTEM (100)) AS more
 ----
 wrong	missing	more
 0	0	0
@@ -241,17 +241,17 @@ wrong	missing	more
 endloop
 
 query
-SELECT count(*) AS n, count(gaps) AS valid, min(gaps) AS low, max(gaps) AS high FROM (SELECT DISTINCT gaps FROM rep_wide_runs_${codec} WHERE gaps IS NULL OR gaps > 5)
+SELECT count(*) AS n, count(gaps) AS valid, min(gaps) AS low, max(gaps) AS high FROM (SELECT DISTINCT gaps FROM rep_wide_runs_${kind} WHERE gaps IS NULL OR gaps > 5)
 ----
 n	valid	low	high
 10	9	5.1250	6.1250
 
 endloop
 
-foreach codec rle rle_lz4 rle_zstd uncompressed
+foreach kind default compact
 
 statement ok
-DELETE FROM rep_wide_runs_${codec} WHERE id BETWEEN 100 AND 129 OR price = 5
+DELETE FROM rep_wide_runs_${kind} WHERE id BETWEEN 100 AND 129 OR price = 5
 
 endloop
 

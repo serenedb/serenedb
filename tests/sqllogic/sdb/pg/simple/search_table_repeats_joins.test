@@ -5,14 +5,14 @@ SET threads = 1
 
 statement ok
 CREATE TABLE rep_join_runs (
-  k BIGINT USING COMPRESSION rle, v INTEGER USING COMPRESSION rle, g INTEGER USING COMPRESSION rle, t TEXT USING COMPRESSION dict_fsst
+  k BIGINT, v INTEGER, g INTEGER, t TEXT
 ) WITH (compaction_interval = 0, row_group_size = 16384)
 
 statement ok
 CREATE TABLE rep_join_rows (
-  k BIGINT USING COMPRESSION uncompressed, v INTEGER USING COMPRESSION uncompressed, g INTEGER USING COMPRESSION uncompressed,
-  t TEXT USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 16384)
+  k BIGINT, v INTEGER, g INTEGER,
+  t TEXT
+) WITH (compression = 'compact', compaction_interval = 0, row_group_size = 16384)
 
 foreach table rep_join_runs rep_join_rows
 

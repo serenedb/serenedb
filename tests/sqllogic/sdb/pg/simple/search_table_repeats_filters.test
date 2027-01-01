@@ -5,18 +5,18 @@ SET threads = 1
 
 statement ok
 CREATE TABLE rep_filter_runs (
-  id INTEGER, day DATE, u INTEGER USING COMPRESSION rle, r INTEGER USING COMPRESSION rle, n INTEGER USING COMPRESSION rle,
-  d INTEGER USING COMPRESSION dict, k TEXT USING COMPRESSION dict_fsst, z TEXT USING COMPRESSION dict_zstd,
-  many TEXT USING COMPRESSION dict_fsst, same TEXT
+  id INTEGER, day DATE, u INTEGER, r INTEGER, n INTEGER,
+  d INTEGER, k TEXT, z TEXT,
+  many TEXT, same TEXT
 ) WITH (compaction_interval = 0, row_group_size = 16384)
 
 statement ok
 CREATE TABLE rep_filter_rows (
-  id INTEGER, day DATE USING COMPRESSION uncompressed, u INTEGER USING COMPRESSION uncompressed,
-  r INTEGER USING COMPRESSION uncompressed, n INTEGER USING COMPRESSION uncompressed, d INTEGER USING COMPRESSION uncompressed,
-  k TEXT USING COMPRESSION uncompressed, z TEXT USING COMPRESSION uncompressed, many TEXT USING COMPRESSION uncompressed,
-  same TEXT USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 16384)
+  id INTEGER, day DATE, u INTEGER,
+  r INTEGER, n INTEGER, d INTEGER,
+  k TEXT, z TEXT, many TEXT,
+  same TEXT
+) WITH (compression = 'compact', compaction_interval = 0, row_group_size = 16384)
 
 foreach table rep_filter_runs rep_filter_rows
 
@@ -376,7 +376,7 @@ runs	98304	49160
 columns	49160	49160
 
 statement ok
-CREATE TABLE rep_filter_types (b BIGINT USING COMPRESSION rle, i INTEGER USING COMPRESSION rle) WITH (compaction_interval = 0, row_group_size = 4096)
+CREATE TABLE rep_filter_types (b BIGINT, i INTEGER) WITH (compaction_interval = 0, row_group_size = 4096)
 
 statement count 16384
 INSERT INTO rep_filter_types

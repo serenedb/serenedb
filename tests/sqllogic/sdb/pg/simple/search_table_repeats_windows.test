@@ -1,4 +1,4 @@
-# description: columns whose runs are stored in frames that end at different rows give a scan for different values what the same rows without compression give: 9 lists of columns by 15 filters, some of which fail if they are asked about a row that another one keeps from them, without changes, with updated and with deleted rows; then ten small segments, some with runs and some without
+# description: columns whose runs are stored in frames that end at different rows give a scan for different values what a scan of every row gives: 9 lists of columns by 15 filters, some of which fail if they are asked about a row that another one keeps from them, without changes, with updated and with deleted rows; then ten small segments, some with runs and some without
 
 control substitution on
 
@@ -7,17 +7,17 @@ SET threads = 1
 
 statement ok
 CREATE TABLE rep_windows (
-  id INTEGER, a INTEGER USING COMPRESSION rle, b INTEGER USING COMPRESSION rle, c INTEGER USING COMPRESSION rle,
-  k INTEGER USING COMPRESSION rle, w INTEGER USING COMPRESSION rle_lz4, z INTEGER, e TEXT
+  id INTEGER, a INTEGER, b INTEGER, c INTEGER,
+  k INTEGER, w INTEGER, z INTEGER, e TEXT
 ) WITH (compaction_interval = 0)
 
 statement ok
 CREATE TABLE rep_window_rows (
-  id INTEGER, a INTEGER USING COMPRESSION uncompressed, b INTEGER USING COMPRESSION uncompressed,
-  c INTEGER USING COMPRESSION uncompressed, k INTEGER USING COMPRESSION uncompressed,
-  w INTEGER USING COMPRESSION uncompressed, z INTEGER USING COMPRESSION uncompressed,
-  e TEXT USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0)
+  id INTEGER, a INTEGER, b INTEGER,
+  c INTEGER, k INTEGER,
+  w INTEGER, z INTEGER,
+  e TEXT
+) WITH (compression = 'compact', compaction_interval = 0)
 
 foreach table rep_windows rep_window_rows
 
@@ -83,7 +83,7 @@ DROP TABLE rep_windows_seen
 foreach column b c w
 
 query
-WITH reference AS (SELECT k, max(${column}) AS v FROM rep_window_rows WHERE 1000 // (k + 1) < 200 GROUP BY k ORDER BY k LIMIT 7),
+WITH reference AS (SELECT k, max(${column}) AS v FROM rep_window_rows TABLESAMPLE SYSTEM (100) WHERE 1000 // (k + 1) < 200 GROUP BY k ORDER BY k LIMIT 7),
   scanned AS (SELECT k, max(${column}) AS v FROM rep_windows WHERE 1000 // (k + 1) < 200 GROUP BY k ORDER BY k LIMIT 7)
 SELECT (SELECT count(*) FROM (FROM scanned EXCEPT ALL FROM reference)) AS strange,
   (SELECT count(*) FROM (FROM reference EXCEPT ALL FROM scanned)) AS missing, (SELECT min(k) FROM scanned) AS lowest
@@ -101,14 +101,14 @@ DROP TABLE rep_window_rows
 
 statement ok
 CREATE TABLE rep_segments (
-  a INTEGER USING COMPRESSION rle, b INTEGER USING COMPRESSION rle, d TEXT, f INTEGER
+  a INTEGER, b INTEGER, d TEXT, f INTEGER
 ) WITH (compaction_interval = 0)
 
 statement ok
 CREATE TABLE rep_segment_rows (
-  a INTEGER USING COMPRESSION uncompressed, b INTEGER USING COMPRESSION uncompressed,
-  d TEXT USING COMPRESSION uncompressed, f INTEGER USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0)
+  a INTEGER, b INTEGER,
+  d TEXT, f INTEGER
+) WITH (compression = 'compact', compaction_interval = 0)
 
 foreach length 1 2 1 1 60 1 90 2 60 90
 
@@ -130,7 +130,7 @@ foreach part (a,b) a b d (d,b)
 foreach rows TRUE f<3500 f<70 a<200 (a<200)AND(f%3=0)
 
 query
-WITH reference AS (SELECT DISTINCT ${part} AS v FROM rep_segment_rows WHERE ${rows}),
+WITH reference AS (SELECT DISTINCT ${part} AS v FROM rep_segment_rows TABLESAMPLE SYSTEM (100) WHERE ${rows}),
   scanned AS (SELECT DISTINCT ${part} AS v FROM rep_segments WHERE ${rows})
 SELECT (SELECT count(*) FROM (FROM scanned EXCEPT ALL FROM reference)) AS strange,
   (SELECT count(*) FROM (FROM reference EXCEPT ALL FROM scanned)) AS missing

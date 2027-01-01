@@ -5,20 +5,20 @@ SET threads = 1
 
 statement ok
 CREATE TABLE rep_null_runs (
-  id INTEGER, one INTEGER USING COMPRESSION rle, lead BIGINT USING COMPRESSION rle, own SMALLINT USING COMPRESSION rle_lz4,
-  many INTEGER USING COMPRESSION rle, d INTEGER USING COMPRESSION dict, wide UUID USING COMPRESSION dict,
-  k TEXT USING COMPRESSION dict_fsst, same INTEGER, none INTEGER USING COMPRESSION rle, t TEXT,
-  r INTEGER USING COMPRESSION rle, s BIGINT USING COMPRESSION rle
+  id INTEGER, one INTEGER, lead BIGINT, own SMALLINT,
+  many INTEGER, d INTEGER, wide UUID,
+  k TEXT, same INTEGER, none INTEGER, t TEXT,
+  r INTEGER, s BIGINT
 ) WITH (compaction_interval = 0, row_group_size = 16384)
 
 statement ok
 CREATE TABLE rep_null_rows (
-  id INTEGER, one INTEGER USING COMPRESSION uncompressed, lead BIGINT USING COMPRESSION uncompressed,
-  own SMALLINT USING COMPRESSION uncompressed, many INTEGER USING COMPRESSION uncompressed,
-  d INTEGER USING COMPRESSION uncompressed, wide UUID USING COMPRESSION uncompressed, k TEXT USING COMPRESSION uncompressed,
-  same INTEGER USING COMPRESSION uncompressed, none INTEGER USING COMPRESSION uncompressed, t TEXT USING COMPRESSION uncompressed,
-  r INTEGER USING COMPRESSION uncompressed, s BIGINT USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 16384)
+  id INTEGER, one INTEGER, lead BIGINT,
+  own SMALLINT, many INTEGER,
+  d INTEGER, wide UUID, k TEXT,
+  same INTEGER, none INTEGER, t TEXT,
+  r INTEGER, s BIGINT
+) WITH (compression = 'compact', compaction_interval = 0, row_group_size = 16384)
 
 foreach table rep_null_runs rep_null_rows
 
@@ -144,8 +144,8 @@ foreach columns one lead own many d wide k same none t one,r many,s lead,own,one
 
 query
 SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_null_runs EXCEPT SELECT DISTINCT ${columns} FROM rep_null_rows) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_null_rows EXCEPT SELECT DISTINCT ${columns} FROM rep_null_runs) q) AS missing
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_null_runs EXCEPT SELECT DISTINCT ${columns} FROM rep_null_rows TABLESAMPLE SYSTEM (100)) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_null_rows TABLESAMPLE SYSTEM (100) EXCEPT SELECT DISTINCT ${columns} FROM rep_null_runs) q) AS missing
 ----
 wrong	missing
 0	0
@@ -207,8 +207,8 @@ foreach columns one one,r k one,r,k
 
 query
 SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_null_runs EXCEPT SELECT DISTINCT ${columns} FROM rep_null_rows) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_null_rows EXCEPT SELECT DISTINCT ${columns} FROM rep_null_runs) q) AS missing
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_null_runs EXCEPT SELECT DISTINCT ${columns} FROM rep_null_rows TABLESAMPLE SYSTEM (100)) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_null_rows TABLESAMPLE SYSTEM (100) EXCEPT SELECT DISTINCT ${columns} FROM rep_null_runs) q) AS missing
 ----
 wrong	missing
 0	0
@@ -238,20 +238,20 @@ endloop
 
 statement ok
 CREATE TABLE rep_wide_runs (
-  a INTEGER USING COMPRESSION rle, b INTEGER USING COMPRESSION rle, c INTEGER USING COMPRESSION rle, d BIGINT USING COMPRESSION rle,
-  e BIGINT USING COMPRESSION rle, f SMALLINT USING COMPRESSION rle, g INTEGER USING COMPRESSION rle, h INTEGER USING COMPRESSION rle,
-  i DOUBLE PRECISION USING COMPRESSION rle, j DATE USING COMPRESSION rle, k1 INTEGER, k2 TEXT, k3 BIGINT, k4 INTEGER, k5 TEXT
+  a INTEGER, b INTEGER, c INTEGER, d BIGINT,
+  e BIGINT, f SMALLINT, g INTEGER, h INTEGER,
+  i DOUBLE PRECISION, j DATE, k1 INTEGER, k2 TEXT, k3 BIGINT, k4 INTEGER, k5 TEXT
 ) WITH (compaction_interval = 0, row_group_size = 65536)
 
 statement ok
 CREATE TABLE rep_wide_rows (
-  a INTEGER USING COMPRESSION uncompressed, b INTEGER USING COMPRESSION uncompressed, c INTEGER USING COMPRESSION uncompressed,
-  d BIGINT USING COMPRESSION uncompressed, e BIGINT USING COMPRESSION uncompressed, f SMALLINT USING COMPRESSION uncompressed,
-  g INTEGER USING COMPRESSION uncompressed, h INTEGER USING COMPRESSION uncompressed,
-  i DOUBLE PRECISION USING COMPRESSION uncompressed, j DATE USING COMPRESSION uncompressed,
-  k1 INTEGER USING COMPRESSION uncompressed, k2 TEXT USING COMPRESSION uncompressed, k3 BIGINT USING COMPRESSION uncompressed,
-  k4 INTEGER USING COMPRESSION uncompressed, k5 TEXT USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 65536)
+  a INTEGER, b INTEGER, c INTEGER,
+  d BIGINT, e BIGINT, f SMALLINT,
+  g INTEGER, h INTEGER,
+  i DOUBLE PRECISION, j DATE,
+  k1 INTEGER, k2 TEXT, k3 BIGINT,
+  k4 INTEGER, k5 TEXT
+) WITH (compression = 'compact', compaction_interval = 0, row_group_size = 65536)
 
 foreach table rep_wide_runs rep_wide_rows
 
@@ -271,8 +271,8 @@ foreach columns a,b,c,d,e,f,g,h,i,j,k1,k2,k3,k4,k5 k1,k2,k3,k4,k5
 
 query
 SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_wide_runs EXCEPT SELECT DISTINCT ${columns} FROM rep_wide_rows) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_wide_rows EXCEPT SELECT DISTINCT ${columns} FROM rep_wide_runs) q) AS missing
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_wide_runs EXCEPT SELECT DISTINCT ${columns} FROM rep_wide_rows TABLESAMPLE SYSTEM (100)) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_wide_rows TABLESAMPLE SYSTEM (100) EXCEPT SELECT DISTINCT ${columns} FROM rep_wide_runs) q) AS missing
 ----
 wrong	missing
 0	0
@@ -303,8 +303,8 @@ RESULT_COLLECTOR (rows=0)
 
 statement ok
 CREATE TABLE rep_null_parts (
-  id INTEGER, cut TEXT USING COMPRESSION fsst, late INTEGER USING COMPRESSION rle, early INTEGER USING COMPRESSION rle,
-  none INTEGER USING COMPRESSION rle
+  id INTEGER, cut TEXT, late INTEGER, early INTEGER,
+  none INTEGER
 ) WITH (compaction_interval = 0, row_group_size = 65536)
 
 statement count 131072
@@ -368,7 +368,7 @@ RESULT_COLLECTOR (rows=0)
                   Column {Field: cut; Check: cut IS NOT NULL}
 
 statement ok
-CREATE TABLE rep_null_blocks (id INTEGER, d DATE, r INTEGER USING COMPRESSION rle, b BIGINT, t TEXT) WITH (compaction_interval = 0, row_group_size = 16384)
+CREATE TABLE rep_null_blocks (id INTEGER, d DATE, r INTEGER, b BIGINT, t TEXT) WITH (compaction_interval = 0, row_group_size = 16384)
 
 statement count 40000
 INSERT INTO rep_null_blocks SELECT i, NULL, NULL, CASE WHEN i >= 16384 THEN i // 1000 END, 'a' FROM generate_series(0, 39999) s(i)

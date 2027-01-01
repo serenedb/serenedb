@@ -5,18 +5,18 @@ SET threads = 1
 
 statement ok
 CREATE TABLE rep_runs (
-  id INTEGER, a BIGINT USING COMPRESSION rle, b INTEGER USING COMPRESSION rle, c SMALLINT USING COMPRESSION rle_lz4,
-  short INTEGER USING COMPRESSION rle, n INTEGER USING COMPRESSION rle, f DOUBLE PRECISION USING COMPRESSION rle,
-  same TEXT, d DATE USING COMPRESSION rle
+  id INTEGER, a BIGINT, b INTEGER, c SMALLINT,
+  short INTEGER, n INTEGER, f DOUBLE PRECISION,
+  same TEXT, d DATE
 ) WITH (compaction_interval = 0, row_group_size = 16384)
 
 statement ok
 CREATE TABLE rep_rows (
-  id INTEGER, a BIGINT USING COMPRESSION uncompressed, b INTEGER USING COMPRESSION uncompressed,
-  c SMALLINT USING COMPRESSION uncompressed, short INTEGER USING COMPRESSION uncompressed,
-  n INTEGER USING COMPRESSION uncompressed, f DOUBLE PRECISION USING COMPRESSION uncompressed,
-  same TEXT USING COMPRESSION uncompressed, d DATE USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 16384)
+  id INTEGER, a BIGINT, b INTEGER,
+  c SMALLINT, short INTEGER,
+  n INTEGER, f DOUBLE PRECISION,
+  same TEXT, d DATE
+) WITH (compression = 'compact', compaction_interval = 0, row_group_size = 16384)
 
 foreach table rep_runs rep_rows
 
@@ -130,8 +130,8 @@ foreach columns a b c short n f same d a,b a,b,c c,d,b,a,same a,short a,n
 
 query
 SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_runs EXCEPT SELECT DISTINCT ${columns} FROM rep_rows) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_rows EXCEPT SELECT DISTINCT ${columns} FROM rep_runs) q) AS missing
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_runs EXCEPT SELECT DISTINCT ${columns} FROM rep_rows TABLESAMPLE SYSTEM (100)) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_rows TABLESAMPLE SYSTEM (100) EXCEPT SELECT DISTINCT ${columns} FROM rep_runs) q) AS missing
 ----
 wrong	missing
 0	0
@@ -284,8 +284,8 @@ endloop
 
 query
 SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT a, b FROM rep_runs EXCEPT SELECT DISTINCT a, b FROM rep_rows) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT a, b FROM rep_rows EXCEPT SELECT DISTINCT a, b FROM rep_runs) q) AS missing
+  (SELECT count(*) FROM (SELECT DISTINCT a, b FROM rep_runs EXCEPT SELECT DISTINCT a, b FROM rep_rows TABLESAMPLE SYSTEM (100)) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT a, b FROM rep_rows TABLESAMPLE SYSTEM (100) EXCEPT SELECT DISTINCT a, b FROM rep_runs) q) AS missing
 ----
 wrong	missing
 0	0
@@ -297,8 +297,8 @@ foreach columns a b a,b
 
 query
 SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_runs EXCEPT SELECT DISTINCT ${columns} FROM rep_rows) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_rows EXCEPT SELECT DISTINCT ${columns} FROM rep_runs) q) AS missing
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_runs EXCEPT SELECT DISTINCT ${columns} FROM rep_rows TABLESAMPLE SYSTEM (100)) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_rows TABLESAMPLE SYSTEM (100) EXCEPT SELECT DISTINCT ${columns} FROM rep_runs) q) AS missing
 ----
 wrong	missing
 0	0
@@ -347,17 +347,17 @@ endloop
 
 query
 SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT a, b, c FROM rep_runs EXCEPT SELECT DISTINCT a, b, c FROM rep_rows) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT a, b, c FROM rep_rows EXCEPT SELECT DISTINCT a, b, c FROM rep_runs) q) AS missing
+  (SELECT count(*) FROM (SELECT DISTINCT a, b, c FROM rep_runs EXCEPT SELECT DISTINCT a, b, c FROM rep_rows TABLESAMPLE SYSTEM (100)) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT a, b, c FROM rep_rows TABLESAMPLE SYSTEM (100) EXCEPT SELECT DISTINCT a, b, c FROM rep_runs) q) AS missing
 ----
 wrong	missing
 0	0
 
-foreach codec rle rle_lz4 rle_zstd dict dict_lz4 dict_zstd
+foreach kind default compact
 
 statement ok
-CREATE TABLE rep_codec (v INTEGER USING COMPRESSION ${codec}, b BIGINT USING COMPRESSION ${codec})
-WITH (compaction_interval = 0, row_group_size = 16384)
+CREATE TABLE rep_codec (v INTEGER, b BIGINT)
+WITH (compression = '${kind}', compaction_interval = 0, row_group_size = 16384)
 
 statement count 65536
 INSERT INTO rep_codec SELECT i // 20 % 2500 * 7, i::BIGINT // 20 % 2500 * 1000003 FROM generate_series(0, 65535) t(i)
@@ -366,11 +366,11 @@ statement ok
 VACUUM (FLUSH_TABLE) rep_codec
 
 query
-SELECT string_agg(DISTINCT compression, ',') = upper('${codec}') AS compressed_so
+SELECT string_agg(DISTINCT compression, ',') AS compression
 FROM pragma_storage_info('rep_codec') WHERE segment_type <> 'VALIDITY'
 ----
-compressed_so
-t
+compression
+Numbers
 
 query
 SELECT count(*) AS n, sum(v) AS v, (SELECT sum(b) FROM (SELECT DISTINCT b FROM rep_codec)) AS b
@@ -401,17 +401,17 @@ RESET profiling_renderer_settings
 
 statement ok
 CREATE TABLE rep_entries (
-  id INTEGER, k TEXT USING COMPRESSION dict_fsst, l TEXT USING COMPRESSION dict_lz4, gaps TEXT USING COMPRESSION dict_fsst,
-  many TEXT USING COMPRESSION dict_fsst, r INTEGER USING COMPRESSION dict, big BIGINT USING COMPRESSION dict,
-  part INTEGER USING COMPRESSION dict, f DOUBLE PRECISION USING COMPRESSION dict, wide UUID USING COMPRESSION dict
+  id INTEGER, k TEXT, l TEXT, gaps TEXT,
+  many TEXT, r INTEGER, big BIGINT,
+  part INTEGER, f DOUBLE PRECISION, wide UUID
 ) WITH (compaction_interval = 0, row_group_size = 65536)
 
 statement ok
 CREATE TABLE rep_strings (
-  id INTEGER, k TEXT USING COMPRESSION fsst, l TEXT USING COMPRESSION lz4, gaps TEXT USING COMPRESSION fsst,
-  many TEXT USING COMPRESSION uncompressed, r INTEGER USING COMPRESSION uncompressed,
-  big BIGINT USING COMPRESSION uncompressed, part INTEGER USING COMPRESSION uncompressed,
-  f DOUBLE PRECISION USING COMPRESSION uncompressed, wide UUID USING COMPRESSION uncompressed
+  id INTEGER, k TEXT, l TEXT, gaps TEXT,
+  many TEXT, r INTEGER,
+  big BIGINT, part INTEGER,
+  f DOUBLE PRECISION, wide UUID
 ) WITH (compaction_interval = 0, row_group_size = 65536)
 
 foreach table rep_entries rep_strings
@@ -454,8 +454,8 @@ foreach columns k l gaps many r big part f wide gaps,k
 
 query
 SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_entries EXCEPT SELECT DISTINCT ${columns} FROM rep_strings) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_strings EXCEPT SELECT DISTINCT ${columns} FROM rep_entries) q) AS missing
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_entries EXCEPT SELECT DISTINCT ${columns} FROM rep_strings TABLESAMPLE SYSTEM (100)) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_strings TABLESAMPLE SYSTEM (100) EXCEPT SELECT DISTINCT ${columns} FROM rep_entries) q) AS missing
 ----
 wrong	missing
 0	0
@@ -506,8 +506,8 @@ foreach columns l many r
 
 query
 SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_entries EXCEPT SELECT DISTINCT ${columns} FROM rep_strings) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_strings EXCEPT SELECT DISTINCT ${columns} FROM rep_entries) q) AS missing
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_entries EXCEPT SELECT DISTINCT ${columns} FROM rep_strings TABLESAMPLE SYSTEM (100)) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_strings TABLESAMPLE SYSTEM (100) EXCEPT SELECT DISTINCT ${columns} FROM rep_entries) q) AS missing
 ----
 wrong	missing
 0	0

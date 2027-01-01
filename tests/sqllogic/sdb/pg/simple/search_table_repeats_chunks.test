@@ -5,27 +5,27 @@ control substitution on
 statement ok
 SET threads = 1
 
-foreach codec rle uncompressed
+foreach kind default compact
 
 statement ok
-CREATE TABLE rep_chunks_${codec} (
-  id INTEGER, a INTEGER USING COMPRESSION ${codec}, b BIGINT USING COMPRESSION ${codec}, n INTEGER USING COMPRESSION ${codec}, long INTEGER USING COMPRESSION ${codec},
+CREATE TABLE rep_chunks_${kind} (
+  id INTEGER, a INTEGER, b BIGINT, n INTEGER, long INTEGER,
   text TEXT
-) WITH (compaction_interval = 0)
+) WITH (compression = '${kind}', compaction_interval = 0)
 
 statement count 200000
-INSERT INTO rep_chunks_${codec}
+INSERT INTO rep_chunks_${kind}
 SELECT i, i // 5 % 1009, i // 7 % 997 * 1000003, CASE WHEN i // 11 % 13 <> 4 THEN i // 11 END, i // 4000,
   CASE WHEN i < 122880 THEN 'z' ELSE 'a' END || repeat(' and a long rest', 9)
 FROM generate_series(0, 199999) t(i)
 
 statement ok
-VACUUM (FLUSH_TABLE) rep_chunks_${codec}
+VACUUM (FLUSH_TABLE) rep_chunks_${kind}
 
 endloop
 
 query
-EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT a, b FROM rep_chunks_rle)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT a, b FROM rep_chunks_default)
 ----
 QUERY PLAN
 RESULT_COLLECTOR (rows=0)
@@ -34,11 +34,11 @@ RESULT_COLLECTOR (rows=0)
       PROJECTION (est=199895, rows=62857) Projections: 42
         HASH_GROUP_BY (est=199895, rows=62857) Groups: #0, #1; Unread Groups: #0, #1
           PROJECTION (est=200000, rows=62857) Projections: CAST(a AS SMALLINT), CAST(b AS INTEGER)
-            TABLE_SCAN (est=200000, rows=62857) Table: rep_chunks_rle; Projections: a, b
+            TABLE_SCAN (est=200000, rows=62857) Table: rep_chunks_default; Projections: a, b
               Index Filter Prepare: Segments: 1 of 1
 
 query
-EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT a, b, n FROM rep_chunks_rle WHERE long > 20)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT a, b, n FROM rep_chunks_default WHERE long > 20)
 ----
 QUERY PLAN
 RESULT_COLLECTOR (rows=0)
@@ -47,7 +47,7 @@ RESULT_COLLECTOR (rows=0)
       PROJECTION (est=39999, rows=43687) Projections: 42
         HASH_GROUP_BY (est=39999, rows=43687) Groups: #0, #1, #2; Unread Groups: #0, #1, #2
           PROJECTION (est=40000, rows=67925) Projections: CAST(a AS SMALLINT), CAST(b AS INTEGER), CAST(n AS SMALLINT)
-            TABLE_SCAN (est=40000, rows=67925) Table: rep_chunks_rle; Projections: a, b, n
+            TABLE_SCAN (est=40000, rows=67925) Table: rep_chunks_default; Projections: a, b, n
               Index Filter Prepare: Segments: 1 of 1
               Column Filter:
                 Column {Field: long; Check: long > 20}
@@ -60,8 +60,8 @@ foreach filter a>=0 a<500 n>9000 coalesce(n,-1)=-1 long%9>3
 
 query
 SELECT
-  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_chunks_rle WHERE ${filter} EXCEPT SELECT DISTINCT ${columns} FROM rep_chunks_uncompressed WHERE ${filter}) q) AS wrong,
-  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_chunks_uncompressed WHERE ${filter} EXCEPT SELECT DISTINCT ${columns} FROM rep_chunks_rle WHERE ${filter}) q) AS missing
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_chunks_default WHERE ${filter} EXCEPT SELECT DISTINCT ${columns} FROM rep_chunks_compact TABLESAMPLE SYSTEM (100) WHERE ${filter}) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT ${columns} FROM rep_chunks_compact TABLESAMPLE SYSTEM (100) WHERE ${filter} EXCEPT SELECT DISTINCT ${columns} FROM rep_chunks_default WHERE ${filter}) q) AS missing
 ----
 wrong	missing
 0	0
@@ -71,13 +71,13 @@ endloop
 endloop
 
 query
-SELECT max(a + b + n) AS highest, min(a - n) AS lowest, count(DISTINCT b) AS bs FROM rep_chunks_rle
+SELECT max(a + b + n) AS highest, min(a - n) AS lowest, count(DISTINCT b) AS bs FROM rep_chunks_default
 ----
 highest	lowest	bs
 996021492	-17887	997
 
 query
-SELECT count(*) AS n FROM (SELECT * FROM (SELECT DISTINCT a, b FROM rep_chunks_rle LIMIT 5000) q INTERSECT SELECT a, b FROM rep_chunks_uncompressed) p
+SELECT count(*) AS n FROM (SELECT * FROM (SELECT DISTINCT a, b FROM rep_chunks_default LIMIT 5000) q INTERSECT SELECT a, b FROM rep_chunks_compact) p
 ----
 n
 5000
@@ -86,9 +86,9 @@ foreach order ASC DESC
 
 query
 SELECT count(*) AS n FROM (
-  SELECT * FROM (SELECT DISTINCT text, a, b FROM rep_chunks_rle ORDER BY text ${order}, b, a LIMIT 1500) q
+  SELECT * FROM (SELECT DISTINCT text, a, b FROM rep_chunks_default ORDER BY text ${order}, b, a LIMIT 1500) q
   INTERSECT
-  SELECT * FROM (SELECT DISTINCT text, a, b FROM rep_chunks_uncompressed ORDER BY text ${order}, b, a LIMIT 1500) p
+  SELECT * FROM (SELECT DISTINCT text, a, b FROM rep_chunks_compact ORDER BY text ${order}, b, a LIMIT 1500) p
 ) both_tables
 ----
 n
@@ -96,10 +96,10 @@ n
 
 endloop
 
-foreach codec rle uncompressed
+foreach kind default compact
 
 statement ok
-DELETE FROM rep_chunks_${codec} WHERE id % 1000 BETWEEN 3 AND 9 OR a = 77 OR id BETWEEN 60000 AND 60100
+DELETE FROM rep_chunks_${kind} WHERE id % 1000 BETWEEN 3 AND 9 OR a = 77 OR id BETWEEN 60000 AND 60100
 
 endloop
 

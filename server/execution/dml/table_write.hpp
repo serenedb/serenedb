@@ -116,7 +116,7 @@ class TableWrite : public duckdb::PhysicalOperator {
              std::vector<duckdb::LogicalType> types,
              duckdb::idx_t estimated_cardinality, bool return_chunk,
              InsertOrder order = InsertOrder::Any)
-    : duckdb::PhysicalOperator{plan, duckdb::PhysicalOperatorType::EXTENSION,
+    : duckdb::PhysicalOperator{plan, duckdb::PhysicalOperatorType::TABLE_WRITE,
                                std::move(types), estimated_cardinality},
       _table{table},
       _return_chunk{return_chunk},

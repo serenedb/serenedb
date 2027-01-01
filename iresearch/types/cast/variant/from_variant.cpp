@@ -582,6 +582,7 @@ class FromVariantCast {
         return describe_nested(
           VariantLogicalType::OBJECT, [&](const VariantNestedData& nested) {
             std::vector<std::string_view> keys;
+            keys.reserve(nested.child_count);
             for (uint32_t child = 0; child < nested.child_count; child++) {
               keys.push_back(
                 value.GetChildKey(nested.children_idx + child).AsView());

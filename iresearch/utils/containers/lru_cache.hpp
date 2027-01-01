@@ -23,6 +23,10 @@
 
 namespace duckdb {
 
+class SharedBudget;
+inline constinit thread_local uint64_t gStatement = 0;
+inline constinit thread_local const SharedBudget* gBudget = nullptr;
+
 template<typename Key, typename Val, typename KeyView = Key>
 class SharedLruCache final {
   struct Entry {

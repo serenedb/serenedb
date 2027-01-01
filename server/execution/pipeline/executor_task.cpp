@@ -12,6 +12,7 @@
 #include "server/execution/pipeline/executor_task.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/lru_cache.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "server/execution/pipeline/executor.hpp"
 #include "server/execution/thread_context.hpp"
@@ -50,6 +51,8 @@ void ExecutorTask::Reschedule(std::shared_ptr<Task> self) {
 }
 
 TaskExecutionResult ExecutorTask::Execute(TaskExecutionMode mode) {
+  gStatement = executor.context.GetLogger().Statement();
+  gBudget = &executor.context.memory->budget;
   try {
     if (thread_context) {
       TaskExecutionResult result;

@@ -68,6 +68,12 @@ class Logger final {
 
   void Flush();
 
+  uint64_t Statement() const noexcept {
+    return _origin.context.query_id.IsValid()
+             ? _origin.context.query_id.GetIndex()
+             : 0;
+  }
+
  private:
   LogManager& _manager;
   const std::atomic<const LogConfig*>& _config;

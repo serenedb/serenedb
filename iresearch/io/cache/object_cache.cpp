@@ -24,6 +24,7 @@
 #include <absl/container/inlined_vector.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <mutex>
 
 #include "iresearch/io/buffer/pool.hpp"
@@ -36,6 +37,13 @@
 #include "iresearch/utils/sync/lazy.hpp"
 
 namespace duckdb {
+
+static std::atomic<uint64_t> gShort{0};
+static std::atomic<int64_t> gLeft{0};
+static bool Once() {
+  static const bool once = std::getenv("ONCE") != nullptr;
+  return once;
+}
 
 ObjectCacheEntry::~ObjectCacheEntry() {
   if (auto bytes = reserved.load(std::memory_order_relaxed)) {
@@ -184,6 +192,12 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
     };
     const auto reserved = [&] {
       try {
+        if (Once() && holds_decoded) {
+          if (gStatement && gShort.load() == gStatement) {
+            return false;
+          }
+          return !pool.Reclaim(charge, self, true);
+        }
         return !pool.Reclaim(charge, self, !holds_decoded);
       } catch (const irs::InsufficientResources&) {
         return false;
@@ -400,6 +414,22 @@ idx_t GlobalObjectCache::EvictToReduceMemory(idx_t target_bytes,
 idx_t GlobalObjectCache::EvictDecodedData(idx_t target_bytes, idx_t keep_bytes,
                                           const Handle& requester) {
   const auto decoded = decoded_memory.load();
+  if (Once()) {
+    if (!gBudget || gBudget->Estimate() <= decoded) {
+      return 0;
+    }
+    if (gShort.exchange(gStatement) != gStatement) {
+      gLeft = static_cast<int64_t>(decoded);
+    }
+    const auto left = gLeft.load();
+    if (left <= 0) {
+      return 0;
+    }
+    const auto freed = Evict(requester.cache.get(),
+                             std::min<idx_t>(target_bytes, left), true);
+    gLeft -= static_cast<int64_t>(freed);
+    return freed;
+  }
   if (decoded <= keep_bytes) {
     return 0;
   }

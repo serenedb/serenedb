@@ -44,7 +44,6 @@
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/cast/array_tokenizer.hpp"
 #include "iresearch/types/cast/default.hpp"
@@ -103,6 +102,7 @@
 #include "server/function/types/vector.hpp"
 #include "server/network/pg/wire.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace irs::pg {
 
@@ -892,33 +892,30 @@ struct BlobText {
 
 }  // namespace
 
-duckdb::Calendar* DeserializeContext::CalendarFor(std::string_view tz_name) {
-  const auto [it, inserted] = named_calendars.try_emplace(tz_name);
+const duckdb::TimeZone* DeserializeContext::ZoneFor(std::string_view tz_name) {
+  const auto [it, inserted] = named_zones.try_emplace(tz_name);
   if (inserted) {
-    it->second = duckdb::Calendar::TryCreate(
-      {}, duckdb::ICUHelpers::TryGetInputTimeZone(tz_name));
+    it->second = duckdb::ICUHelpers::TryGetInputTimeZone(tz_name);
   }
   return it->second.get();
 }
 
 XmlOption DeserializeContext::SessionXmlOption() {
   if (!xml_option) {
-    xml_option = duckdb::Settings::Get<"xmloption", XmlOption>(*client);
+    xml_option = duckdb::Settings::Get<duckdb::XmloptionSetting>(*client);
   }
   return *xml_option;
 }
 
 DeserializeContext::SessionZone::SessionZone(duckdb::ClientContext& client) {
-  const auto name = duckdb::Settings::Get<"TimeZone", std::string>(client);
+  const auto name = duckdb::Settings::Get<duckdb::TimeZoneSetting>(client);
   if (!IsUtcTimeZoneName(name)) {
-    calendar =
-      duckdb::Calendar::TryCreate({}, duckdb::ICUHelpers::TryGetTimeZone(name));
+    zone = duckdb::ICUHelpers::TryGetTimeZone(name);
   }
   const auto now = duckdb::Calendar::GetNow();
-  if (calendar) {
-    const auto& zone = calendar->GetTimeZone();
-    today = duckdb::ICUDateFunc::LocalToday(zone, now);
-    lut = duckdb::ZoneLUT::Get(zone);
+  if (zone) {
+    today = duckdb::ICUDateFunc::LocalToday(*zone, now);
+    lut = duckdb::ZoneLUT::Get(*zone);
   } else {
     const auto micros = now * duckdb::Interval::MICROS_PER_MSEC;
     today =
@@ -949,29 +946,28 @@ inline bool ConvertTimestampTzText(DeserializeContext& ctx,
   if (has_offset || !result.IsFinite()) {
     return true;
   }
-  duckdb::Calendar* calendar = nullptr;
+  const duckdb::TimeZone* zone = nullptr;
   if (tz_name.GetSize() != 0) {
-    calendar = ctx.CalendarFor(tz_name.AsView());
-    if (!calendar) {
+    zone = ctx.ZoneFor(tz_name.AsView());
+    if (!zone) {
       return false;
     }
   } else {
     // No zone in the text: interpret in the session zone (null = UTC).
-    const auto& zone = ctx.GetSessionZone();
+    const auto& session = ctx.GetSessionZone();
     int64_t instant = 0;
-    if (zone.lut && zone.lut->TryResolve(result.value, instant)) {
+    if (session.lut && session.lut->TryResolve(result.value, instant)) {
       result = duckdb::timestamp_t{instant};
       return true;
     }
-    calendar = zone.calendar.get();
+    zone = session.zone.get();
   }
-  if (calendar) {
-    try {
-      result = duckdb::timestamp_t{
-        duckdb::ICUDateFunc::FromNaive(calendar, result).value};
-    } catch (const irs::SqlError&) {
+  if (zone) {
+    duckdb::timestamp_tz_t instant;
+    if (!duckdb::ICUDateFunc::TryFromNaive(*zone, result, instant)) {
       return false;
     }
+    result = duckdb::timestamp_t{instant.value};
   }
   return true;
 }
@@ -1024,16 +1020,15 @@ struct TimeTzText {
     if (!has_offset) {
       int32_t offset = 0;
       const auto name = zone.AsView();
-      auto* const calendar = name.empty() ? ctx.GetSessionZone().calendar.get()
-                                          : ctx.CalendarFor(name);
-      if (calendar) {
+      const auto* const found =
+        name.empty() ? ctx.GetSessionZone().zone.get() : ctx.ZoneFor(name);
+      if (found) {
         const auto at =
           local ? *local
                 : duckdb::timestamp_t{ctx.GetSessionZone().today.value +
                                       result.time().value};
         if (!duckdb::ICUDateFunc::TryGetTimeTZInputOffset(
-              calendar->GetTimeZone(), name, at, static_cast<bool>(local),
-              offset) ||
+              *found, name, at, static_cast<bool>(local), offset) ||
             offset < duckdb::dtime_tz_t::MIN_OFFSET ||
             offset > duckdb::dtime_tz_t::MAX_OFFSET) {
           return false;

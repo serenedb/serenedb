@@ -137,7 +137,7 @@ SET preserve_insertion_order = true;
 loop restart 0 2
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -234,7 +234,7 @@ statement ok
 DELETE FROM sir WHERE id % 7 = 0;
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -272,7 +272,7 @@ n	misplaced
 685723	0
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -325,7 +325,7 @@ n	misplaced
 160000	0
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

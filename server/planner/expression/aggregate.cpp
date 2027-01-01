@@ -15,6 +15,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/meta/are_equal.hpp"
 #include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/generic/common.hpp"
@@ -92,7 +93,7 @@ bool BoundAggregateExpression::Equals(const BaseExpression& other_p) const {
                        }) &&
          Expression::Equals(filter, other.filter) &&
          FunctionData::Equals(bind_info.get(), other.bind_info.get()) &&
-         BoundOrderModifier::Equals(order_bys, other.order_bys);
+         irs::utils::AreEqual(order_bys, other.order_bys);
 }
 
 bool BoundAggregateExpression::IsNullWithoutRows() const {

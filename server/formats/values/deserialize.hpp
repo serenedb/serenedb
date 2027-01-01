@@ -65,15 +65,16 @@ struct DeserializeContext {
   struct SessionZone {
     explicit SessionZone(duckdb::ClientContext& client);
 
-    std::unique_ptr<duckdb::Calendar> calendar;
+    std::unique_ptr<const duckdb::TimeZone> zone;
     std::shared_ptr<const duckdb::ZoneLUT> lut;
     duckdb::timestamp_t today{0};
   };
 
   std::unique_ptr<RecordDeserializers> record_cache;
   std::optional<SessionZone> session_zone;
-  irs::containers::FlatHashMap<std::string, std::unique_ptr<duckdb::Calendar>>
-    named_calendars;
+  irs::containers::FlatHashMap<std::string,
+                               std::unique_ptr<const duckdb::TimeZone>>
+    named_zones;
   duckdb::ClientContext* client = nullptr;
   std::optional<XmlOption> xml_option;
   bool string_t_fields = false;
@@ -91,7 +92,7 @@ struct DeserializeContext {
     }
     return *session_zone;
   }
-  duckdb::Calendar* CalendarFor(std::string_view tz_name);
+  const duckdb::TimeZone* ZoneFor(std::string_view tz_name);
   XmlOption SessionXmlOption();
   duckdb::JSONTreeParser& Json() {
     if (!json) {

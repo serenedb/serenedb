@@ -23,7 +23,8 @@
 #include <magic_enum/magic_enum.hpp>
 #include <string_view>
 
-#include "iresearch/utils/json/builder.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "server/formats/arena_span.hpp"
 #include "server/formats/otlp/model.hpp"
 
 namespace sdb::otel {
@@ -32,19 +33,10 @@ namespace sdb::otel {
 inline constexpr std::string_view kServiceNameKey = "service.name";
 inline constexpr std::string_view kEventNameKey = "event.name";
 
-std::string_view ToJson(utils::JsonBuilder& builder,
-                        const KeyValueList& attributes);
+void WriteAttributes(duckdb::JSONStringWriter& json,
+                     const KeyValueList& attributes);
 
-std::string_view ToJson(utils::JsonBuilder& builder,
-                        const duckdb::ArenaSpan<SpanEvent>& events);
-
-std::string_view ToJson(utils::JsonBuilder& builder,
-                        const duckdb::ArenaSpan<SpanLink>& links);
-
-std::string_view ToJson(utils::JsonBuilder& builder,
-                        const duckdb::ArenaSpan<Exemplar>& exemplars);
-
-std::string_view BodyToText(utils::JsonBuilder& builder, const AnyValue& body);
+std::string_view BodyText(const AnyValue* body, duckdb::JSONStringWriter& json);
 
 const AnyValue* FindAttribute(const KeyValueList& attributes,
                               std::string_view key);
@@ -54,5 +46,14 @@ std::string_view EnumeratorName(E value) {
   const auto name = magic_enum::enum_name(value);
   return name.empty() ? magic_enum::enum_name(E{}) : name;
 }
+
+void WriteEvents(duckdb::JSONStringWriter& json,
+                 const duckdb::ArenaSpan<SpanEvent>& events);
+
+void WriteLinks(duckdb::JSONStringWriter& json,
+                const duckdb::ArenaSpan<SpanLink>& links);
+
+void WriteExemplars(duckdb::JSONStringWriter& json,
+                    const duckdb::ArenaSpan<Exemplar>& exemplars);
 
 }  // namespace sdb::otel

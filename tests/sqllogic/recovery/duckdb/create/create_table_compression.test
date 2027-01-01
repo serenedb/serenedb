@@ -60,7 +60,7 @@ SELECT * FROM T
 3	3	3
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -91,7 +91,7 @@ statement ok
 ALTER TABLE T RENAME COLUMN c TO c_1
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -113,7 +113,7 @@ statement ok
 ALTER TABLE T RENAME TO T_1
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -139,7 +139,7 @@ statement ok
 ALTER TABLE T_1 DROP COLUMN b_1
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -162,7 +162,7 @@ statement ok
 ALTER TABLE T_1 ADD COLUMN b INTEGER DEFAULT 2
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

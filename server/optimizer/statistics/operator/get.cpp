@@ -20,6 +20,7 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/compile_zonemap.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
@@ -42,7 +43,10 @@ FilterPropagateResult StatisticsPropagator::PropagateTableFilter(
   const auto propagated = PropagateCondition(filter_expr);
   const bool needs_check =
     propagated == FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  auto result = needs_check ? expr_filter.CheckStatistics(stats) : propagated;
+  auto result =
+    needs_check
+      ? CompileZonemapChecker(*expr_filter.expr)->Check(stats, nullptr)
+      : propagated;
   if (result == FilterPropagateResult::FILTER_TRUE_OR_NULL) {
     auto state = ExpressionFilterState::Initialize(context, expr_filter);
     if (!expr_filter.HoldsForAllButNull(stats, *state)) {

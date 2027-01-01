@@ -272,13 +272,8 @@ void IcebergManifestFile::SetPartitionsFromEntries(
       }
     }
     const auto serialize = [&](const Value& value, SerializeBound bound) {
-      if (!value.IsNull()) {
-        const auto result = IcebergValue::SerializeValue(value, type, bound);
-        if (result.HasValue()) {
-          return result.GetValue();
-        }
-      }
-      return Value(LogicalType::BLOB);
+      return value.IsNull() ? Value(LogicalType::BLOB)
+                            : IcebergValue::SerializeValue(value, type, bound);
     };
     summary.lower_bound = serialize(min_value, SerializeBound::LOWER_BOUND);
     summary.upper_bound = serialize(max_value, SerializeBound::UPPER_BOUND);

@@ -34,40 +34,33 @@
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/json/builder.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
 
 namespace sdb::utils {
 
 class JsonSink {
-  using StringBuilder = sdb::utils::JsonBuilder;
-
  public:
-  explicit JsonSink(StringBuilder& sb) : _sb{&sb} {}
+  explicit JsonSink(duckdb::JSONStringWriter& writer) : _writer{&writer} {}
 
-  void OnObjectBegin() { _sb->StartObject(); }
-  void OnObjectEnd() { _sb->EndObject(); }
+  void OnObjectBegin() { _writer->StartObject(); }
+  void OnObjectEnd() { _writer->EndObject(); }
 
-  void OnListBegin() { _sb->StartArray(); }
-  void OnListEnd() { _sb->EndArray(); }
+  void OnListBegin() { _writer->StartArray(); }
+  void OnListEnd() { _writer->EndArray(); }
 
-  void OnPropertyBegin(std::string_view tag) {
-    _sb->AppendQuoted(tag);
-    _sb->Colon();
-  }
+  void OnPropertyBegin(std::string_view tag) { _writer->Key(tag); }
 
-  void OnSeparator() { _sb->Comma(); }
-
-  void WriteValue(bool v) { _sb->AppendRaw(v ? "true" : "false"); }
-  void WriteValue(int64_t v) { _sb->Append(v); }
-  void WriteValue(uint64_t v) { _sb->Append(v); }
-  void WriteValue(double v) { _sb->Append(v); }
-  void WriteValue(std::string_view v) { _sb->AppendQuoted(v); }
-  void WriteNull() { _sb->Null(); }
+  void WriteValue(bool v) { _writer->Boolean(v); }
+  void WriteValue(int64_t v) { _writer->SignedInteger(v); }
+  void WriteValue(uint64_t v) { _writer->UnsignedInteger(v); }
+  void WriteValue(double v) { _writer->Double(v); }
+  void WriteValue(std::string_view v) { _writer->String(v); }
+  void WriteNull() { _writer->Null(); }
 
  private:
-  StringBuilder* _sb;
+  duckdb::JSONStringWriter* _writer;
 };
 
 class JsonSource {
@@ -188,18 +181,21 @@ class JsonSource {
   absl::InlinedVector<ArrayRange, 4> _frames;
 };
 
+inline constexpr auto kObjectJsonFlags =
+  duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE |
+  duckdb::JSONWriteFlags::QUOTE_INF_AND_NAN;
+
 template<typename T>
-std::string_view WriteJson(JsonBuilder& builder, const T& value) {
-  builder.Clear();
-  JsonSink sink{builder};
+void WriteJson(duckdb::JSONStringWriter& writer, const T& value) {
+  JsonSink sink{writer};
   irs::utils::WriteObject(sink, value);
-  return builder.View();
 }
 
 template<typename T>
 std::string ToJson(const T& value) {
-  JsonBuilder builder;
-  return std::string{WriteJson(builder, value)};
+  duckdb::JSONStringWriter writer{kObjectJsonFlags};
+  WriteJson(writer, value);
+  return writer.ToString();
 }
 
 template<typename T>

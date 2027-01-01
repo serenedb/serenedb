@@ -165,6 +165,15 @@ duckdb::TableFilterState& ColFilterStateCache::State(
   return *e.state;
 }
 
+const duckdb::MultiColumnChecker& ColFilterStateCache::MultiChecker(
+  const duckdb::ExpressionFilter& filter) {
+  auto& e = Find(filter);
+  if (!e.multi_checker) {
+    e.multi_checker = std::make_unique<duckdb::MultiColumnChecker>(filter);
+  }
+  return *e.multi_checker;
+}
+
 static NullVerdict TryOnNull(duckdb::ClientContext& context,
                              std::unique_ptr<duckdb::Expression> condition,
                              const duckdb::LogicalType& type) {

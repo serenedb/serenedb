@@ -95,20 +95,13 @@ template<typename OBJECT>
 void WriteObject(const OBJECT& object, idx_t depth,
                  VariantNormalizerState& state) {
   const auto keys = state.key_sorter.Sort(object, depth);
-  auto count = static_cast<uint32_t>(keys.size());
-  for (idx_t i = 1; i < keys.size(); i++) {
-    count -= keys[i].key == keys[i - 1].key;
-  }
+  const auto count = static_cast<uint32_t>(keys.size());
   auto child_position = state.children_size;
   auto key_position = state.keys_size;
   VariantNormalizer::Write(state, VariantNestedData{count, child_position});
   state.children_size += count;
   state.keys_size += count;
-  for (idx_t i = 0; i < keys.size(); i++) {
-    const auto& [key, position] = keys[i];
-    if (i != 0 && keys[i - 1].key == key) {
-      continue;
-    }
+  for (const auto& [key, position] : keys) {
     state.keys_selvec.set_index(
       state.keys_offset + key_position,
       VariantUtils::GetOrCreateIndex(state.dictionary, key));

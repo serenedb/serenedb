@@ -31,6 +31,7 @@
 
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/meta/are_equal.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/reference.hpp"
@@ -60,7 +61,7 @@ class FunctionArgument {
 
   bool operator==(const FunctionArgument& other) const {
     return name == other.name &&
-           ParsedExpression::Equals(expression, other.expression);
+           irs::utils::AreEqual(expression, other.expression);
   }
   template<typename H>
   friend H AbslHashValue(H state, const FunctionArgument& argument) {

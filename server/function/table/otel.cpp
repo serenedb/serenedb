@@ -41,8 +41,10 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/json/builder.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/parser.hpp"
+#include "iresearch/utils/json/path.hpp"
+#include "iresearch/utils/json/simdjson_sink.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -213,30 +215,25 @@ class Out {
   }
 
   template<auto C>
-  void Text(const otel::AnyValue* value, duckdb::idx_t count = 1) {
-    if (value) {
-      Text<C>(otel::BodyToText(_builder, *value), count);
-    }
-  }
-
-  template<auto C>
-  void Json(const auto& items, duckdb::idx_t count = 1) {
-    String<C>(otel::ToJson(_builder, items), count);
-  }
-
-  template<auto C>
   void String(std::string_view text, duckdb::idx_t count = 1) {
-    Expect<C, Type::Varchar>();
     auto& vector = Slot<C>();
-    auto* data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vector);
-    std::fill_n(data + _row, count,
-                duckdb::StringVector::AddString(vector, text));
-    if (count == 1) {
-      Valid(vector);
-    } else {
-      duckdb::FlatVector::ValidityMutable(vector).SliceInPlace({}, _row, 0,
-                                                               count);
-    }
+    Fill<C>(vector,
+            duckdb::StringVector::AddString(vector, text.data(), text.size()),
+            count);
+  }
+
+  template<auto C, typename Write>
+  void Json(Write write, duckdb::idx_t count = 1) {
+    auto& vector = Slot<C>();
+    Fill<C>(
+      vector,
+      duckdb::JSONCommon::WriteTo(vector, 0, _json, [&] { write(_json); }),
+      count);
+  }
+
+  template<auto C>
+  void Body(const otel::AnyValue* body, duckdb::idx_t count = 1) {
+    Text<C>(otel::BodyText(body, _json), count);
   }
 
   template<auto C, typename T>
@@ -296,29 +293,38 @@ class Out {
   template<auto C, typename Range, typename Project>
   void Texts(const Range& items, Project project) {
     Expect<C, Type::List, Type::Varchar>();
-    List<C>(items,
-            [&](duckdb::Vector& child, duckdb::idx_t i, const auto& item) {
-              const std::string_view text = project(item);
-              duckdb::FlatVector::GetDataMutable<duckdb::string_t>(child)[i] =
-                duckdb::StringVector::AddString(child, text);
-            });
+    List<C>(
+      items, [&](duckdb::Vector& child, duckdb::idx_t i, const auto& item) {
+        const std::string_view text = project(item);
+        duckdb::FlatVector::GetDataMutable<duckdb::string_t>(child)[i] =
+          duckdb::StringVector::AddString(child, text.data(), text.size());
+      });
   }
 
  private:
+  template<auto C>
+  void Fill(duckdb::Vector& vector, duckdb::string_t text,
+            duckdb::idx_t count) {
+    Expect<C, Type::Varchar>();
+    std::fill_n(
+      duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vector) + _row,
+      count, text);
+    if (count == 1) {
+      Valid(vector);
+    } else {
+      duckdb::FlatVector::ValidityMutable(vector).SliceInPlace({}, _row, 0,
+                                                               count);
+    }
+  }
+
   template<auto C, typename Range, typename Put>
   void List(const Range& items, Put put) {
     auto& vector = Slot<C>();
-    const auto offset = duckdb::ListVector::GetListSize(vector);
-    const auto count = static_cast<duckdb::idx_t>(std::size(items));
-    duckdb::ListVector::Reserve(vector, offset + count);
+    auto index = duckdb::ListVector::AppendList(vector, _row, std::size(items));
     auto& child = duckdb::ListVector::GetChildMutable(vector);
-    auto index = offset;
     for (const auto& item : items) {
       put(child, index++, item);
     }
-    duckdb::ListVector::SetListSize(vector, offset + count);
-    duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(vector)[_row] = {
-      offset, count};
     Valid(vector);
   }
 
@@ -333,8 +339,8 @@ class Out {
 
   duckdb::DataChunk& _output;
   std::span<const duckdb::idx_t> _slots;
-  utils::JsonBuilder _builder;
   duckdb::idx_t _row = 0;
+  duckdb::JSONStringWriter _json{utils::kObjectJsonFlags};
 };
 
 void PrepareChunk(duckdb::DataChunk& output) {
@@ -575,14 +581,15 @@ struct LogsSource {
     } else if constexpr (C == EventName) {
       if (!record.event_name.empty()) {
         out.Text<C>(record.event_name);
-      } else {
-        out.Text<C>(
-          otel::FindAttribute(record.attributes, otel::kEventNameKey));
+      } else if (const auto* attribute = otel::FindAttribute(
+                   record.attributes, otel::kEventNameKey)) {
+        out.Body<C>(attribute);
       }
     } else if constexpr (C == Body) {
-      out.Text<C>(record.body);
+      out.Body<C>(record.body);
     } else if constexpr (C == LogAttributes) {
-      out.Json<C>(record.attributes);
+      out.Json<C>(
+        [&](auto& json) { otel::WriteAttributes(json, record.attributes); });
     } else {
       static_assert(false, ColumnOf<C>().name);
     }
@@ -629,11 +636,12 @@ struct TracesSource {
     } else if constexpr (C == StatusMessage) {
       out.Text<C>(span.status.message);
     } else if constexpr (C == SpanAttributes) {
-      out.Json<C>(span.attributes);
+      out.Json<C>(
+        [&](auto& json) { otel::WriteAttributes(json, span.attributes); });
     } else if constexpr (C == Events) {
-      out.Json<C>(span.events);
+      out.Json<C>([&](auto& json) { otel::WriteEvents(json, span.events); });
     } else if constexpr (C == Links) {
-      out.Json<C>(span.links);
+      out.Json<C>([&](auto& json) { otel::WriteLinks(json, span.links); });
     } else if constexpr (C == EventNames) {
       out.Texts<C>(span.events,
                    [](const otel::SpanEvent& event) { return event.name; });
@@ -708,7 +716,8 @@ struct MetricsSource {
     } else if constexpr (C == Column::MetricUnit) {
       out.Text<C>(metric.unit);
     } else if constexpr (C == Column::Attributes) {
-      out.Json<C>(point.attributes);
+      out.Json<C>(
+        [&](auto& json) { otel::WriteAttributes(json, point.attributes); });
     } else if constexpr (C == Column::Flags) {
       out.Number<C>(static_cast<int32_t>(point.flags));
     } else if constexpr (Named<C>("value")) {
@@ -721,7 +730,8 @@ struct MetricsSource {
       out.String<C>(
         otel::EnumeratorName(cursor.Shape().aggregation_temporality));
     } else if constexpr (Named<C>("exemplars")) {
-      out.Json<C>(point.exemplars);
+      out.Json<C>(
+        [&](auto& json) { otel::WriteExemplars(json, point.exemplars); });
     } else if constexpr (Named<C>("count")) {
       out.Bigint<C>(point.count);
     } else if constexpr (Named<C>("sum")) {
@@ -905,16 +915,19 @@ void SourceExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   Group<otel::ScopeRecords<Record>> scopes;
   const auto write_resource = [&](const auto& group, duckdb::idx_t count) {
     const auto& attributes = group.resource.attributes;
-    out.Text<Column::ServiceName>(
+    out.Body<Column::ServiceName>(
       otel::FindAttribute(attributes, otel::kServiceNameKey), count);
     out.Text<Column::ResourceSchemaUrl>(group.schema_url, count);
-    out.Json<Column::ResourceAttributes>(attributes, count);
+    out.Json<Column::ResourceAttributes>(
+      [&](auto& json) { otel::WriteAttributes(json, attributes); }, count);
   };
   const auto write_scope = [&](const auto& group, duckdb::idx_t count) {
     out.Text<Column::ScopeSchemaUrl>(group.schema_url, count);
     out.Text<Column::ScopeName>(group.scope.name, count);
     out.Text<Column::ScopeVersion>(group.scope.version, count);
-    out.Json<Column::ScopeAttributes>(group.scope.attributes, count);
+    out.Json<Column::ScopeAttributes>(
+      [&](auto& json) { otel::WriteAttributes(json, group.scope.attributes); },
+      count);
   };
   const auto inherit = [&](const Source::Cursor* cursor) {
     resources.Advance(out, cursor ? &cursor->Resources() : nullptr, row,

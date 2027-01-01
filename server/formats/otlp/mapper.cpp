@@ -23,17 +23,13 @@
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/time/time.h>
+#include <simdjson.h>
 
 #include <cstdint>
 #include <optional>
-#include <ranges>
 #include <string>
-#include <string_view>
-#include <type_traits>
-#include <utility>
 #include <variant>
 
-#include "iresearch/utils/json/builder.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
 
@@ -73,11 +69,7 @@ void SerdeWrite(Context ctx, SortedAttributes attributes) {
   }
   auto& sink = ctx.io();
   sink.OnObjectBegin();
-  bool first = true;
   for (const auto* kv : sorted) {
-    if (!std::exchange(first, false)) {
-      sink.OnSeparator();
-    }
     sink.OnPropertyBegin(kv->key);
     irs::utils::WriteObject(sink, kv->value);
   }
@@ -169,22 +161,28 @@ void SerdeWrite(Context ctx, const AnyValue* value) {
     value->value);
 }
 
-std::string_view ToJson(utils::JsonBuilder& builder,
-                        const KeyValueList& attributes) {
-  return utils::WriteJson(builder, SortedAttributes{&attributes});
+void WriteAttributes(duckdb::JSONStringWriter& json,
+                     const KeyValueList& attributes) {
+  utils::WriteJson(json, SortedAttributes{&attributes});
 }
 
-std::string_view BodyToText(utils::JsonBuilder& builder, const AnyValue& body) {
-  if (const auto* text = std::get_if<std::string_view>(&body.value)) {
-    return *text;
-  }
-  if (const auto* bytes = std::get_if<BytesValue>(&body.value)) {
-    return bytes->data;
-  }
-  if (std::holds_alternative<std::monostate>(body.value)) {
+std::string_view BodyText(const AnyValue* body,
+                          duckdb::JSONStringWriter& json) {
+  if (!body) {
     return {};
   }
-  return utils::WriteJson(builder, &body);
+  if (const auto* text = std::get_if<std::string_view>(&body->value)) {
+    return *text;
+  }
+  if (const auto* bytes = std::get_if<BytesValue>(&body->value)) {
+    return bytes->data;
+  }
+  if (std::holds_alternative<std::monostate>(body->value)) {
+    return {};
+  }
+  json.Clear();
+  utils::WriteJson(json, body);
+  return json.View();
 }
 
 const AnyValue* FindAttribute(const KeyValueList& attributes,
@@ -197,42 +195,45 @@ const AnyValue* FindAttribute(const KeyValueList& attributes,
   return nullptr;
 }
 
-std::string_view ToJson(utils::JsonBuilder& builder,
-                        const duckdb::ArenaSpan<SpanEvent>& events) {
-  const auto items =
-    events | std::views::transform([](const auto& event) {
-      return EventJson{
-        .attributes = {&event.attributes},
-        .dropped_attributes_count = event.dropped_attributes_count,
-        .name = event.name,
-        .timestamp = FormatTimestampNs(event.time_unix_nano)};
-    });
-  return utils::WriteJson(builder, items);
+void WriteEvents(duckdb::JSONStringWriter& json,
+                 const duckdb::ArenaSpan<SpanEvent>& events) {
+  json.StartArray();
+  for (const auto& event : events) {
+    utils::WriteJson(
+      json,
+      EventJson{.attributes = {&event.attributes},
+                .dropped_attributes_count = event.dropped_attributes_count,
+                .name = event.name,
+                .timestamp = FormatTimestampNs(event.time_unix_nano)});
+  }
+  json.EndArray();
 }
 
-std::string_view ToJson(utils::JsonBuilder& builder,
-                        const duckdb::ArenaSpan<SpanLink>& links) {
-  const auto items = links | std::views::transform([](const auto& link) {
-                       return LinkJson{.attributes = {&link.attributes},
-                                       .span_id = {link.span_id.hex},
-                                       .trace_id = {link.trace_id.hex},
-                                       .trace_state = {link.trace_state}};
-                     });
-  return utils::WriteJson(builder, items);
+void WriteLinks(duckdb::JSONStringWriter& json,
+                const duckdb::ArenaSpan<SpanLink>& links) {
+  json.StartArray();
+  for (const auto& link : links) {
+    utils::WriteJson(json, LinkJson{.attributes = {&link.attributes},
+                                    .span_id = {link.span_id.hex},
+                                    .trace_id = {link.trace_id.hex},
+                                    .trace_state = {link.trace_state}});
+  }
+  json.EndArray();
 }
 
-std::string_view ToJson(utils::JsonBuilder& builder,
-                        const duckdb::ArenaSpan<Exemplar>& exemplars) {
-  const auto items =
-    exemplars | std::views::transform([](const auto& exemplar) {
-      return ExemplarJson{
-        .filtered_attributes = {&exemplar.filtered_attributes},
-        .span_id = {exemplar.span_id.hex},
-        .timestamp = FormatTimestampNs(exemplar.time_unix_nano),
-        .trace_id = {exemplar.trace_id.hex},
-        .value = ExemplarNumber(exemplar)};
-    });
-  return utils::WriteJson(builder, items);
+void WriteExemplars(duckdb::JSONStringWriter& json,
+                    const duckdb::ArenaSpan<Exemplar>& exemplars) {
+  json.StartArray();
+  for (const auto& exemplar : exemplars) {
+    utils::WriteJson(
+      json,
+      ExemplarJson{.filtered_attributes = {&exemplar.filtered_attributes},
+                   .span_id = {exemplar.span_id.hex},
+                   .timestamp = FormatTimestampNs(exemplar.time_unix_nano),
+                   .trace_id = {exemplar.trace_id.hex},
+                   .value = ExemplarNumber(exemplar)});
+  }
+  json.EndArray();
 }
 
 }  // namespace sdb::otel

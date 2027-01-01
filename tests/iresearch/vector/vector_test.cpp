@@ -425,6 +425,42 @@ TEST(vector_test, copying_lists_reuses_the_child_capacity) {
   EXPECT_EQ(duckdb::ListVector::GetListCapacity(lists), capacity);
 }
 
+TEST(vector_test, appending_behind_a_mask_of_fewer_rows) {
+  constexpr duckdb::idx_t kWritten = 2;
+  constexpr duckdb::idx_t kAppended = 1000;
+  for (const bool has_nulls : {false, true}) {
+    SCOPED_TRACE(has_nulls);
+    duckdb::Vector source{duckdb::LogicalType::INTEGER, kAppended};
+    duckdb::FlatVector::SetSize(source, kAppended);
+    auto* const values = duckdb::FlatVector::GetDataMutable<int32_t>(source);
+    for (duckdb::idx_t i = 0; i < kAppended; ++i) {
+      values[i] = static_cast<int32_t>(i);
+      if (has_nulls && i % 3 == 0) {
+        duckdb::FlatVector::SetNull(source, i, true);
+      }
+    }
+    duckdb::Vector target{duckdb::LogicalType::INTEGER};
+    duckdb::ValidityMask written{kWritten};
+    written.SetInvalid(1);
+    duckdb::FlatVector::ValidityMutable(target).Copy(written, kWritten);
+    duckdb::FlatVector::SetSize(target, kWritten);
+    target.Append(source, kAppended);
+
+    ASSERT_EQ(target.size(), kWritten + kAppended);
+    const auto& validity = duckdb::FlatVector::Validity(target);
+    EXPECT_TRUE(validity.RowIsValid(0));
+    EXPECT_FALSE(validity.RowIsValid(1));
+    for (duckdb::idx_t i = 0; i < kAppended; ++i) {
+      const bool valid = !has_nulls || i % 3 != 0;
+      ASSERT_EQ(validity.RowIsValid(kWritten + i), valid) << i;
+      if (valid) {
+        ASSERT_EQ(duckdb::FlatVector::GetData<int32_t>(target)[kWritten + i],
+                  static_cast<int32_t>(i));
+      }
+    }
+  }
+}
+
 TEST(vector_test, copying_lists_across_null_words) {
   constexpr auto kCount = 2 * duckdb::ValidityMask::BITS_PER_VALUE + 3;
   const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER);

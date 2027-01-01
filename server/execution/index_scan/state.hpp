@@ -875,6 +875,7 @@ void BuildRowGroupChecks(const ScanGlobalState& g,
                          RowGroupChecks& checks);
 void BuildMultiColumnChecks(const ScanGlobalState& g,
                             const irs::SegmentView& col_reader,
+                            irs::ColFilterStateCache& states,
                             std::vector<MultiColumnCheck>& checks);
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);

@@ -37,7 +37,6 @@
 #include "benchmark/benchmark.h"
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"
-#include "iresearch/utils/serializer/serde.hpp"
 #include "server/network/http/compression.hpp"
 #include "server/network/http/mcp/tools.hpp"
 
@@ -72,16 +71,8 @@ struct ResultResponse {
   R result;
 };
 
-template<typename T>
-std::string ToJson(const T& value) {
-  sdb::utils::JsonBuilder sb;
-  sdb::utils::JsonSink sink{sb};
-  irs::utils::WriteObject(sink, value);
-  return std::string{sb.View()};
-}
-
 std::string ReadDocResponse(std::string text) {
-  return ToJson(ResultResponse<ToolCallResult>{
+  return sdb::utils::ToJson(ResultResponse<ToolCallResult>{
     .result = {.content = {{.text = std::move(text)}}}});
 }
 
@@ -117,8 +108,9 @@ const std::vector<Payload>& Payloads() {
       all += "\n\n";
     }
     return std::vector<Payload>{
-      {"tools_list", ToJson(ResultResponse<sdb::network::http::mcp::ToolsList>{
-                       .result = sdb::network::http::mcp::Tools()})},
+      {"tools_list",
+       sdb::utils::ToJson(ResultResponse<sdb::network::http::mcp::ToolsList>{
+         .result = sdb::network::http::mcp::Tools()})},
       {"read_doc_median", ReadDocResponse(pages[pages.size() / 2])},
       {"read_doc_largest", ReadDocResponse(pages.back())},
       {"read_doc_all_pages", ReadDocResponse(all)},

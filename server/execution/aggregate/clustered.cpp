@@ -426,25 +426,18 @@ void ClusteredAggrState::BuildRuns(ClusteredAggr& clustered,
 
 optional_ptr<const DictProps> ClusteredAggrState::GetDictProps(
   const Vector& input) const {
-  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+  const auto dictionary = DictionaryVector::View(input);
+  if (!dictionary.IsReusable()) {
     return nullptr;
   }
-  const auto& dict_id = DictionaryVector::DictionaryId(input);
-  if (dict_id.empty()) {
-    return nullptr;
-  }
-  const auto [it, is_new] = dict_props.try_emplace(dict_id);
+  const auto [it, is_new] = dict_props.try_emplace(dictionary.id);
   auto& slot = it->second;
   if (!is_new) {
     return &slot;
   }
 
-  const auto dict_size_opt = DictionaryVector::DictionarySize(input);
-  if (!dict_size_opt.IsValid()) {
-    return &slot;
-  }
-  const idx_t dict_size = dict_size_opt.GetIndex();
-  auto& child = DictionaryVector::Child(input);
+  const auto dict_size = dictionary.size;
+  const auto& child = *dictionary.values;
   if (child.GetVectorType() != VectorType::FLAT_VECTOR) {
     return &slot;
   }

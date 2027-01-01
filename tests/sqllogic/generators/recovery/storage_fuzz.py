@@ -10,7 +10,7 @@ LARGE = 1_000_000
 
 
 def restart():
-    t.statement("SET sdb_faults = 'crash_on_packet';")
+    t.statement("SET GLOBAL sdb_faults = 'crash_on_packet';")
     t.error("SELECT 1;", "^connection closed$")
     t.statement("SELECT 1;", kind="statement ok retry $RETRY_ATTEMPTS "
                 "backoff $BACKOFF_DURATION")
@@ -21,12 +21,12 @@ def insert(offset, count):
 
 
 def fail_insert(offset):
-    t.statement("SET sdb_faults = 'catalog_append_fails';")
+    t.statement("SET GLOBAL sdb_faults = 'catalog_append_fails';")
     t.statement("BEGIN;")
     insert(offset, LARGE)
     t.error("COMMIT;", "^db error: ERROR: catalog WAL: could not append "
             "the transaction$")
-    t.statement("SET sdb_faults = '-catalog_append_fails';")
+    t.statement("SET GLOBAL sdb_faults = '-catalog_append_fails';")
 
 
 def check():

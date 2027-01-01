@@ -32,6 +32,7 @@
 
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/bits/read_within_page.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
@@ -82,45 +83,6 @@ IRS_FORCE_INLINE inline uint32_t ClassifyAnyInRangeBlock(
   }
   return MoveMask(acc);
 }
-
-struct NibbleClasses {
-  static constexpr size_t kMaxRows = 8;
-  static constexpr size_t kClasses = 2;
-
-  IRS_FORCE_INLINE constexpr void Add(byte_type b, size_t cls) noexcept {
-    const auto row = static_cast<size_t>(b >> 4);
-    auto& bit = row_bits[cls][row];
-    if (bit == 0) {
-      if (rows == kMaxRows) {
-        overflow = true;
-        return;
-      }
-      bit = static_cast<byte_type>(1U << rows++);
-      hi[row] |= bit;
-      masks[cls] |= bit;
-    }
-    lo[b & 0x0F] |= bit;
-  }
-
-  constexpr bool Blockable() const noexcept { return !overflow; }
-
-  static constexpr NibbleClasses FromBits(const uint64_t (&bits)[4]) noexcept {
-    NibbleClasses result;
-    for (uint32_t b = 0; b < 256; ++b) {
-      if ((bits[b / 64] >> (b % 64)) & 1) {
-        result.Add(static_cast<byte_type>(b), 0);
-      }
-    }
-    return result;
-  }
-
-  alignas(16) std::array<byte_type, 16> lo{};
-  alignas(16) std::array<byte_type, 16> hi{};
-  std::array<byte_type, kClasses> masks{};
-  std::array<std::array<byte_type, 16>, kClasses> row_bits{};
-  bool overflow = false;
-  size_t rows = 0;
-};
 
 struct PairClasses {
   std::array<byte_type, 16> lead_low{};
@@ -200,28 +162,16 @@ constexpr PairClasses BuildPairClasses(SecondBytes second_bytes) {
   return result;
 }
 
-template<typename Bytes>
-IRS_FORCE_INLINE inline Bytes LookupNibbles(
-  const std::array<byte_type, 16>& low, const std::array<byte_type, 16>& high,
-  Bytes bytes) noexcept {
-  return simd::Lookup16(simd::Load<simd::U8x16>(low.data()),
-                        bytes & uint8_t{0x0F}) &
-         simd::Lookup16(simd::Load<simd::U8x16>(high.data()), bytes >> 4);
-}
-
-IRS_FORCE_INLINE inline uint32_t ClassifyNibbleClassesBlock(
-  Block block, const NibbleClasses& set) noexcept {
-  SDB_ASSERT(set.Blockable());
-  const auto hits = LookupNibbles(set.lo, set.hi, block) & set.masks[0];
+IRS_FORCE_INLINE inline uint32_t ClassifyInSetBlock(
+  Block block, const ByteClassifier& set) noexcept {
+  const auto hits = set.Hits(block);
   return simd::AnyLane(hits) ? MoveMask(hits != 0) : 0;
 }
 
 IRS_FORCE_INLINE inline bool HasLead(const duckdb::string_t& inlined,
-                                     const NibbleClasses& leads) noexcept {
+                                     const ByteClassifier& leads) noexcept {
   SDB_ASSERT(inlined.IsInlined());
-  SDB_ASSERT(leads.Blockable());
-  return simd::AnyLane(
-    LookupNibbles(leads.lo, leads.hi, std::bit_cast<simd::U8x16>(inlined)));
+  return simd::AnyLane(leads.Hits(std::bit_cast<simd::U8x16>(inlined)));
 }
 
 inline constexpr Block kLaneIndex = {0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10,
@@ -325,6 +275,38 @@ IRS_FORCE_INLINE void DrainClassified(const byte_type* data, size_t size,
                 [&](uint32_t bit) IRS_FORCE_INLINE { on_delim(base + bit); });
 }
 
+template<typename ClassifyBlock, typename OnPiece>
+IRS_FORCE_INLINE void SplitAtRuns(const byte_type* data, size_t size,
+                                  ClassifyBlock classify, OnPiece on_piece) {
+  size_t offset = 0;
+  size_t begin = 0;
+  uint32_t outside = 1;
+  const auto split = [&](uint32_t delims) IRS_FORCE_INLINE {
+    const uint32_t after_delim = delims << 1 | outside;
+    uint32_t begins = ~delims & after_delim;
+    uint32_t ends = delims & ~after_delim;
+    begin = outside != 0 ? offset + std::countr_zero(begins) : begin;
+    begins &= begins - outside;
+    outside = delims >> (kClassifyBlock - 1);
+    for (; ends != 0; ends &= ends - 1) {
+      on_piece(begin, offset + std::countr_zero(ends));
+      begin = offset + std::countr_zero(begins);
+      begins &= begins - 1;
+    }
+  };
+  for (; size - offset >= kClassifyBlock; offset += kClassifyBlock) {
+    split(classify(data + offset));
+  }
+  const size_t rest = size - offset;
+  uint32_t delims = 0;
+  if (offset == 0) {
+    delims = ClassifyPadded(data, size, classify);
+  } else if (rest != 0) {
+    delims = classify(data + size - kClassifyBlock) >> (kClassifyBlock - rest);
+  }
+  split(delims | ~uint32_t{0} << rest);
+}
+
 IRS_FORCE_INLINE inline size_t SkipAscii(const byte_type* data, size_t size,
                                          size_t pos) noexcept {
   constexpr size_t kBlock = kClassifyBlock;
@@ -360,10 +342,9 @@ template<bool SkipsAscii, bool Refines = false>
 class ByteFinder {
  public:
   explicit ByteFinder(const byte_type* data, size_t size,
-                      const NibbleClasses& bytes,
+                      const ByteClassifier& bytes,
                       const PairClasses* pairs = nullptr) noexcept
     : _data{data}, _size{size}, _bytes{bytes}, _pairs{pairs} {
-    SDB_ASSERT(bytes.Blockable());
     SDB_ASSERT(Refines == static_cast<bool>(pairs));
   }
 
@@ -402,7 +383,7 @@ class ByteFinder {
 
  private:
   IRS_FORCE_INLINE uint32_t Classify(Block block, size_t from) const noexcept {
-    const uint32_t mask = ClassifyNibbleClassesBlock(block, _bytes);
+    const uint32_t mask = ClassifyInSetBlock(block, _bytes);
     if constexpr (Refines) {
       if (mask != 0) {
         return RefinePairs(block, _data + from, _size - from, *_pairs, mask);
@@ -413,7 +394,7 @@ class ByteFinder {
 
   const byte_type* _data;
   size_t _size;
-  const NibbleClasses& _bytes;
+  const ByteClassifier& _bytes;
   const PairClasses* _pairs;
   size_t _base = ~size_t{0} >> 1;
   uint32_t _mask = 0;

@@ -818,7 +818,7 @@ def _list_of_parameters(count: int) -> str:
 @pytest.mark.faults
 @pytest.mark.usefixtures("own_server")
 def test_describe_of_more_parameters_than_the_limit_is_54000(conn):
-    conn.run_ok("set sdb_faults='parameter_limit_100'")
+    conn.run_ok("set GLOBAL sdb_faults='parameter_limit_100'")
     conn.parse("widest_params", _list_of_parameters(100))
     conn.describe("S", "widest_params")
     conn.sync()
@@ -3212,7 +3212,7 @@ def test_implicit_block_commit_error_replaces_command_complete(conn):
         conn.send("Q", _cstr(sql))
         return conn.drain_to_ready()
 
-    assert "E" not in types(simple("set sdb_faults='implicit_block_commit'"))
+    assert "E" not in types(simple("set GLOBAL sdb_faults='implicit_block_commit'"))
     try:
         assert "E" not in types(simple("drop table if exists t_c5"))
         assert "E" not in types(simple("create table t_c5(id int)"))
@@ -3229,7 +3229,7 @@ def test_implicit_block_commit_error_replaces_command_complete(conn):
         # Failed commit rolled the whole block back: no rows survived.
         assert first_field(simple("select count(*) from t_c5")) == b"0"
     finally:
-        simple("set sdb_faults='-implicit_block_commit'")
+        simple("set GLOBAL sdb_faults='-implicit_block_commit'")
         simple("drop table if exists t_c5")
 
 
@@ -3320,7 +3320,7 @@ def test_copy_feeder_error_ends_the_copy(conn):
     # whose place in the client's stream is lost. The throw used to end the
     # feeder without telling the COPY: the worker waited for data forever, and
     # the client for the COPY's answer.
-    conn.run_ok("set sdb_faults='copy_feeder_throw'")
+    conn.run_ok("set GLOBAL sdb_faults='copy_feeder_throw'")
     c = WireConn()
     try:
         c.run_ok("drop table if exists t_copy_feeder")
@@ -3335,7 +3335,7 @@ def test_copy_feeder_error_ends_the_copy(conn):
                 c.read_msg()
         assert first_field(conn.run("select count(*) from t_copy_feeder")) == b"0"
     finally:
-        conn.run("set sdb_faults='-copy_feeder_throw'")
+        conn.run("set GLOBAL sdb_faults='-copy_feeder_throw'")
         c.sock.close()
         conn.run("drop table if exists t_copy_feeder")
 
@@ -3343,7 +3343,7 @@ def test_copy_feeder_error_ends_the_copy(conn):
 @pytest.mark.faults
 @pytest.mark.usefixtures("own_server")
 def test_copy_takes_rows_while_the_client_waits(conn):
-    conn.run_ok("set sdb_faults='pause_copy_take_blocked'")
+    conn.run_ok("set GLOBAL sdb_faults='pause_copy_take_blocked'")
     c = WireConn()
     try:
         conn.run_ok("drop table if exists t_copy_taken")
@@ -3351,17 +3351,17 @@ def test_copy_takes_rows_while_the_client_waits(conn):
         c.send("Q", _cstr("copy t_copy_taken from stdin"))
         assert c.read_msg()[0] == "G"
         deadline = time.time() + 10
-        while "E" in types(conn.run("set sdb_faults='-pause_copy_take_blocked:parked'")):
+        while "E" in types(conn.run("set GLOBAL sdb_faults='-pause_copy_take_blocked:parked'")):
             assert time.time() < deadline, "the COPY never waited for data"
             time.sleep(0.05)
-        conn.run_ok("set sdb_faults='pause_copy_take_blocked:release'")
+        conn.run_ok("set GLOBAL sdb_faults='pause_copy_take_blocked:release'")
         c.send("d", b"1\n2\n")
         await_copied(conn, "t_copy_taken", 2)
         c.send("c")
         m = c.drain_to_ready()
         assert tags(m) == [b"COPY 2\x00"], errors(m)
     finally:
-        conn.run("reset sdb_faults")
+        conn.run("reset GLOBAL sdb_faults")
         c.close()
         conn.run("drop table if exists t_copy_taken")
 
@@ -3377,18 +3377,18 @@ def test_copy_readers_waiting_for_data_leave_their_threads_to_other_sessions(con
         assert c.read_msg()[0] == "G"
         c.send("d", b"1\n2\n")
         await_copied(conn, "t_copy_slots", 2)
-        conn.run_ok("set sdb_faults='pause_copy_take_blocked'")
+        conn.run_ok("set GLOBAL sdb_faults='pause_copy_take_blocked'")
         c.send("d", b"3\n4\n")
         deadline = time.time() + 10
-        while "E" in types(conn.run("set sdb_faults='-pause_copy_take_blocked:parked'")):
+        while "E" in types(conn.run("set GLOBAL sdb_faults='-pause_copy_take_blocked:parked'")):
             assert time.time() < deadline, "the COPY never waited for data again"
             time.sleep(0.05)
-        conn.run_ok("set sdb_faults='pause_copy_take_blocked:release'")
+        conn.run_ok("set GLOBAL sdb_faults='pause_copy_take_blocked:release'")
         c.send("c")
         m = c.drain_to_ready()
         assert tags(m) == [b"COPY 4\x00"], errors(m)
     finally:
-        conn.run("reset sdb_faults")
+        conn.run("reset GLOBAL sdb_faults")
         c.close()
         conn.run("drop table if exists t_copy_slots")
 
@@ -3400,25 +3400,25 @@ def test_copy_takes_rows_that_arrive_while_earlier_rows_are_held(conn):
     try:
         conn.run_ok("drop table if exists t_copy_held")
         conn.run_ok("create table t_copy_held(a int)")
-        conn.run_ok("set sdb_faults='pause_copy_from_mid_stream'")
+        conn.run_ok("set GLOBAL sdb_faults='pause_copy_from_mid_stream'")
         c.send("Q", _cstr("copy t_copy_held from stdin"))
         assert c.read_msg()[0] == "G"
         c.send("d", b"1\n2\n")
         await_copied(conn, "t_copy_held", 2)
-        conn.run_ok("set sdb_faults='pause_copy_take_blocked'")
+        conn.run_ok("set GLOBAL sdb_faults='pause_copy_take_blocked'")
         c.send("d", b"3\n4\n")
         deadline = time.time() + 10
-        while "E" in types(conn.run("set sdb_faults='-pause_copy_take_blocked:parked'")):
+        while "E" in types(conn.run("set GLOBAL sdb_faults='-pause_copy_take_blocked:parked'")):
             assert time.time() < deadline, "the COPY never waited for more data"
             time.sleep(0.05)
-        conn.run_ok("set sdb_faults='pause_copy_take_blocked:release'")
-        conn.run_ok("set sdb_faults='-pause_copy_from_mid_stream'")
+        conn.run_ok("set GLOBAL sdb_faults='pause_copy_take_blocked:release'")
+        conn.run_ok("set GLOBAL sdb_faults='-pause_copy_from_mid_stream'")
         await_copied(conn, "t_copy_held", 4)
         c.send("c")
         m = c.drain_to_ready()
         assert tags(m) == [b"COPY 4\x00"], errors(m)
     finally:
-        conn.run("reset sdb_faults")
+        conn.run("reset GLOBAL sdb_faults")
         c.close()
         conn.run("drop table if exists t_copy_held")
 
@@ -3441,7 +3441,7 @@ def test_copy_stops_reading_while_its_rows_wait(conn):
         finally:
             finished.set()
 
-    conn.run_ok("set sdb_faults='pause_copy_from_mid_stream'")
+    conn.run_ok("set GLOBAL sdb_faults='pause_copy_from_mid_stream'")
     try:
         c.run_ok("set threads = 1")
         c.run_ok("drop table if exists t_copy_backlog")
@@ -3457,14 +3457,14 @@ def test_copy_stops_reading_while_its_rows_wait(conn):
             last = sent
             time.sleep(1)
         assert not finished.is_set() and sent < blocks
-        conn.run_ok("set sdb_faults='-pause_copy_from_mid_stream'")
+        conn.run_ok("set GLOBAL sdb_faults='-pause_copy_from_mid_stream'")
         writer.join(timeout=120)
         assert finished.is_set()
         c.send("c")
         m = c.drain_to_ready()
         assert tags(m) == [b"COPY %d\x00" % (blocks * 6000)], errors(m)
     finally:
-        conn.run("reset sdb_faults")
+        conn.run("reset GLOBAL sdb_faults")
         c.close()
         conn.run("drop table if exists t_copy_backlog")
 
@@ -3507,19 +3507,19 @@ def test_terminate_closes_a_session_that_waits_for_its_canceled_write():
         pid = int(first_field(victim.run("select pg_backend_pid()")))
         victim.send("Q", _cstr("select repeat('x', 1000) from range(40000)"))
         await_full_socket(victim.sock)
-        ctl.run_ok("set sdb_faults='pause_write_completed'")
+        ctl.run_ok("set GLOBAL sdb_faults='pause_write_completed'")
         ctl.run_ok(f"select pg_terminate_backend({pid})")
         deadline = time.time() + 10
-        while "E" in types(ctl.run("set sdb_faults='-pause_write_completed:parked'")):
+        while "E" in types(ctl.run("set GLOBAL sdb_faults='-pause_write_completed:parked'")):
             assert time.time() < deadline, "the write was never canceled"
             time.sleep(0.05)
         time.sleep(0.5)
-        ctl.run_ok("set sdb_faults='pause_write_completed:release'")
+        ctl.run_ok("set GLOBAL sdb_faults='pause_write_completed:release'")
         victim.sock.settimeout(10)
         while victim.sock.recv(1 << 20):
             pass
     finally:
-        ctl.run("reset sdb_faults")
+        ctl.run("reset GLOBAL sdb_faults")
         ctl.close()
         victim.sock.close()
 
@@ -3530,16 +3530,16 @@ def test_bytes_read_while_a_query_runs_keep_their_place():
     ctl = WireConn()
     c = WireConn()
     try:
-        c.send("Q", _cstr("set sdb_faults='pause_recv_completed'; select pg_sleep(1)"))
+        c.send("Q", _cstr("set GLOBAL sdb_faults='pause_recv_completed'; select pg_sleep(1)"))
         time.sleep(0.3)
         c.send("Q", _cstr("select 1"))
         first = c.drain_to_ready()
         assert not errors(first), errors(first)
         deadline = time.time() + 10
-        while "E" in types(ctl.run("set sdb_faults='-pause_recv_completed:parked'")):
+        while "E" in types(ctl.run("set GLOBAL sdb_faults='-pause_recv_completed:parked'")):
             assert time.time() < deadline, "the read never completed"
             time.sleep(0.05)
-        ctl.run_ok("set sdb_faults='pause_recv_completed:release'")
+        ctl.run_ok("set GLOBAL sdb_faults='pause_recv_completed:release'")
         assert first_field(c.drain_to_ready()) == b"1"
         for i in range(2, 6):
             c.send("Q", _cstr(f"select {i}"))
@@ -3547,7 +3547,7 @@ def test_bytes_read_while_a_query_runs_keep_their_place():
             assert not errors(msgs), errors(msgs)
             assert first_field(msgs) == str(i).encode()
     finally:
-        ctl.run("reset sdb_faults")
+        ctl.run("reset GLOBAL sdb_faults")
         ctl.close()
         c.close()
 

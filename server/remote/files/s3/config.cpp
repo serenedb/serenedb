@@ -45,6 +45,7 @@
 #include "server/network/io/asio_ns.hpp"
 #include "server/remote/cloud/gcp/credentials.hpp"
 #include "server/remote/files/settings.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace irs::httpfs::s3 {
 namespace {
@@ -494,9 +495,10 @@ std::optional<Route> Match(std::string_view url,
 }
 
 std::vector<std::string> AliasPrefixes(const duckdb::RuntimeConfig& config) {
-  duckdb::Value value;
-  if (!config.TryGetCurrentSetting("s3_url_scheme_aliases", value) ||
-      value.IsNull() || value.type().id() != duckdb::LogicalTypeId::LIST) {
+  const auto& value = duckdb::Settings::Find(
+                        config, duckdb::S3UrlSchemeAliasesSetting::SettingIndex)
+                        .value;
+  if (value.IsNull()) {
     return {};
   }
   std::vector<std::string> result;

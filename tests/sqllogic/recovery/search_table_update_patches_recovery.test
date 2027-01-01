@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -33,7 +33,7 @@ UPDATE pr SET v = 1 WHERE id % 10 = 1;
 
 
 statement ok
-SET sdb_faults = 'pause_search_compact_before_publish';
+SET GLOBAL sdb_faults = 'pause_search_compact_before_publish';
 
 
 connection compactor
@@ -43,7 +43,7 @@ VACUUM (COMPACT_TABLE) pr;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_compact_before_publish:parked';
+SET GLOBAL sdb_faults = '-pause_search_compact_before_publish:parked';
 
 
 connection writer
@@ -63,7 +63,7 @@ UPDATE pr SET v = 3 WHERE id = 3;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_compact_before_publish:release';
+SET GLOBAL sdb_faults = 'pause_search_compact_before_publish:release';
 
 
 wait
@@ -196,7 +196,7 @@ COMMIT;
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection default
@@ -253,7 +253,7 @@ UPDATE pr SET v = 4 WHERE id % 10 = 4;
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_crash
@@ -300,7 +300,7 @@ v	n
 
 connection after_second
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_second

@@ -214,12 +214,14 @@ void KeyCounter::CountExactly(uint64_t least, uint64_t* runs, size_t count,
       {runs, count},
       {.low = least, .high = std::numeric_limits<uint64_t>::max()}, runs);
   }
-  _table.assign(std::bit_ceil(count * 3 / 2 + 1), KeyCount{});
+  const size_t slots = std::bit_ceil(count * 3 / 2 + 1);
+  _table.assign(slots, KeyCount{});
+  KeyCount* const table = _table.data();
   for (const uint64_t run : HashRuns{runs, count}) {
     const uint64_t key = HashRun::KeyOf(run);
-    auto& slot = _table[ProbeSlots(
-      _table.size(), key >> 20, [&](size_t at) IRS_FORCE_INLINE {
-        return _table[at].count == 0 || _table[at].key == key;
+    auto& slot = table[ProbeSlots(
+      slots, key >> 20, [&](size_t at) IRS_FORCE_INLINE {
+        return table[at].count == 0 || table[at].key == key;
       })];
     slot.key = key;
     slot.count += HashRun::LengthOf(run);

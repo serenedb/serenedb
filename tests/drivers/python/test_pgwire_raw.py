@@ -5342,6 +5342,20 @@ def test_rows_keep_the_described_types_when_parameter_values_rebind(conn):
     ]
 
 
+def test_repeated_parameter_survives_describe_and_replanning(conn):
+    conn.parse(
+        "repeated",
+        "SELECT strftime(DATE '2000-02-29', $1), $2::text, $2::text || $2::text",
+    )
+    value = b"a string longer than an inline value"
+    assert all_fields(execute_named(conn, "repeated", (b"%Y", value), True)) == [
+        b"2000", value, value + value
+    ]
+    assert all_fields(execute_named(conn, "repeated", (b"%m", None), True)) == [
+        b"02", None, None
+    ]
+
+
 def test_rows_that_need_a_value_never_differ_from_the_description(conn):
     query = "SELECT date_part($1, DATE '2000-02-29') AS p, strftime(DATE '2000-02-29', $2) AS t"
     conn.parse("dv", query)

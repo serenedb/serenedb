@@ -533,15 +533,13 @@ std::shared_ptr<duckdb::PreparedStatementData> ConnectionContext::Plan(
   auto prepared =
     std::make_shared<duckdb::PreparedStatementData>(statement->type);
   duckdb::Planner planner{*this};
-  for (const auto& [name, value] : ArgumentsOf(parameters)) {
-    planner.parameter_data.emplace(name, value);
-  }
+  const auto& arguments = ArgumentsOf(parameters);
   const absl::Cleanup restore = [&, outer = SwapUses(nullptr)] {
     SwapUses(outer);
   };
   {
     auto timer = profiler->StartTimer<duckdb::MetricPlannerTotalTime>();
-    planner.CreatePlan(std::move(statement));
+    planner.CreatePlan(std::move(statement), arguments);
   }
   const PlanningGuard planning{*this, planner.properties};
   if (planner.properties.bound_all_parameters) {
@@ -568,10 +566,12 @@ std::shared_ptr<duckdb::PreparedStatementData> ConnectionContext::Plan(
   prepared->properties = planner.properties;
   prepared->names = std::move(planner.names);
   prepared->types = std::move(planner.types);
-  prepared->value_map = std::move(planner.value_map);
   if (!prepared->properties.bound_all_parameters) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Not all parameters were bound"));
+  }
+  if (!planner.value_map.empty()) {
+    duckdb::PreparedStatement::VerifyParameters(arguments, planner.value_map);
   }
   {
     auto timer = profiler->StartTimer<duckdb::MetricPhysicalPlannerTotalTime>();
@@ -680,7 +680,6 @@ std::shared_ptr<duckdb::BufferedData> ConnectionContext::StartExecutor(
 std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitPlan(
   ConnectionLock& lock, std::shared_ptr<duckdb::PreparedStatementData> prepared,
   const duckdb::QueryParameters& parameters) {
-  prepared->Bind(*this, ArgumentsOf(parameters));
   auto collector =
     get_result_collector
       ? get_result_collector(*this, *prepared)
@@ -1034,7 +1033,6 @@ void ConnectionContext::RunToEnd(
   duckdb::QueryParameters parameters;
   parameters.format = duckdb::ChunkFormat::BufferManaged();
   parameters.result_eagerness = duckdb::ResultEagerness::FORCED;
-  prepared->Bind(*this, ArgumentsOf(parameters));
   auto collector =
     duckdb::PhysicalResultCollector::GetResultCollector(*this, *prepared);
   StartExecutor(std::move(prepared), parameters, std::move(collector));

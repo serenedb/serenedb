@@ -59,3 +59,66 @@ db error: ERROR: Not all parameters were bound
 
 statement ok
 DEALLOCATE untyped_in_text;
+
+statement ok
+PREPARE literal_text AS SELECT r + $x::INT AS result FROM query('SELECT $a::INT AS r');
+
+statement ok
+SET VARIABLE a = 7;
+
+query
+EXECUTE literal_text(x := 1);
+----
+result
+8
+
+statement ok
+SET VARIABLE a = 9;
+
+query
+EXECUTE literal_text(x := 2);
+----
+result
+11
+
+query
+SELECT generic_plans, custom_plans FROM pg_prepared_statements WHERE name = 'literal_text';
+----
+generic_plans	custom_plans
+2	0
+
+statement ok
+DEALLOCATE literal_text;
+
+statement ok
+PREPARE no_outer AS SELECT * FROM query('SELECT $a::INT AS r');
+
+statement error
+EXECUTE no_outer;
+----
+db error: ERROR: Values were not provided for the following parameters: a
+
+
+statement ok
+DEALLOCATE no_outer;
+
+statement ok
+RESET VARIABLE a;
+
+statement ok
+SET VARIABLE "1" = 7;
+
+statement ok
+PREPARE numbered_text AS SELECT r + $x::INT AS result FROM query('SELECT $1::INT AS r');
+
+statement error
+EXECUTE numbered_text(x := 1);
+----
+db error: ERROR: Values were not provided for the following parameters: 1
+
+
+statement ok
+DEALLOCATE numbered_text;
+
+statement ok
+RESET VARIABLE "1";

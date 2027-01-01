@@ -1,0 +1,70 @@
+statement ok
+SET disabled_optimizers = 'expression_rewriter';
+
+query
+SELECT (([NULL::DATE, DATE '2020-01-01'])[1:1])::BOOLEAN[1] AS head;
+----
+head
+{NULL}
+
+statement error
+SELECT (([NULL::DATE, DATE '2020-01-01'])[2:2])::BOOLEAN[1] AS tail;
+----
+db error: ERROR: Unimplemented type for cast (DATE -> BOOLEAN)
+
+
+statement error
+SELECT v::BOOLEAN[1] FROM (VALUES (NULL::DATE[]), ([DATE '2020-01-01'])) t(v);
+----
+db error: ERROR: Unimplemented type for cast (DATE -> BOOLEAN)
+
+
+query
+SELECT (([DATE '2020-01-01', NULL, NULL])[2:3])::BOOLEAN[2]::INT[2] AS pair;
+----
+pair
+{NULL,NULL}
+
+query
+SELECT ((['ignored', 'a sufficiently long string', NULL, 'ignored'])[2:3])::VARCHAR[2] AS pair;
+----
+pair
+{"a sufficiently long string",NULL}
+
+query
+SELECT TRY_CAST([42] AS INTEGER[2]) AS wrong_size, TRY_CAST(NULL::INT[] AS INT[2]) AS absent;
+----
+wrong_size	absent
+NULL	NULL
+
+query
+SELECT count(*) AS n, bool_and(pair[1] = i AND pair[2] = i + 1) AS matches
+FROM (
+    SELECT i, ([i - 1, i, i + 1, i + 2])[2:3]::BIGINT[2] AS pair
+    FROM range(4097) t(i)
+) t;
+----
+n	matches
+4097	t
+
+statement ok
+RESET disabled_optimizers;
+
+query
+SELECT i, TRY_CAST(v AS INT[2]) AS pair FROM (VALUES
+    (0, NULL), (1, ['6', '7']), (2, ['8']), (3, ['9', 'bad']), (4, ['10', NULL])
+) t(i, v) ORDER BY i;
+----
+i	pair
+0	NULL
+1	{6,7}
+2	NULL
+3	{9,NULL}
+4	{10,NULL}
+
+query
+SELECT count(*) AS n, bool_and(pair[1] = i AND pair[2] = i + 1) AS matches
+FROM (SELECT i, [i, i + 1]::BIGINT[2] AS pair FROM range(4097) t(i) ORDER BY i DESC) s;
+----
+n	matches
+4097	t

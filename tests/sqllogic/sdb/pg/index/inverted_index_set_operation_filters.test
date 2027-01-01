@@ -37,3 +37,45 @@ SELECT id, body FROM setop_idx WHERE body @@ ts_phrase('alpha beta') EXCEPT ALL 
 ----
 id	body
 1	alpha beta
+
+
+statement ok
+CREATE TABLE setop_plain AS SELECT id, body FROM setop;
+
+
+query
+SELECT id, body FROM setop_idx WHERE body @@ 'alpha'
+EXCEPT SELECT id, body FROM setop_plain WHERE id = 1;
+----
+id	body
+2	alpha
+
+
+query
+SELECT id, body FROM setop_idx WHERE body @@ 'alpha'
+EXCEPT ALL VALUES (1, 'alpha beta');
+----
+id	body
+2	alpha
+
+
+query
+SELECT id, body FROM setop_plain
+INTERSECT ALL SELECT id, body FROM setop_idx WHERE body @@ 'beta'
+ORDER BY id;
+----
+id	body
+1	alpha beta
+3	beta
+
+
+statement ok
+CREATE VIEW setop_view AS SELECT id, body FROM setop_idx;
+
+
+query
+SELECT id, body FROM setop_view WHERE body @@ 'alpha'
+INTERSECT SELECT id, body FROM setop_plain WHERE id > 1;
+----
+id	body
+2	alpha

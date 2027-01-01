@@ -16,4 +16,3 @@ skipif duckdb
 query
 SELECT (SELECT 1 LIMIT t1.rowid) FROM t1 NATURAL JOIN t0;
 ----
-

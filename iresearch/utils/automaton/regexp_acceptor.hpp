@@ -22,7 +22,6 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -120,10 +119,12 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
   static constexpr size_t kFloodRows = 256;
   static constexpr size_t kLargeProgram = 16384;
   static constexpr size_t kMaxKnown = 1024;
-  static constexpr size_t kFewSteps = 6;
+
+  using Steps = containers::SmallVector<int, 6>;
 
   struct Known {
-    std::array<int, kFewSteps> steps{};
+    Steps steps;
+    uint32_t context{0};
     State target{nullptr};
   };
 
@@ -170,7 +171,7 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
 
   mutable containers::FlatHashMap<std::string_view, Row*> _rows;
   mutable std::vector<Known> _known;
-  mutable std::vector<containers::SmallVector<int, kFewSteps>> _steps;
+  mutable std::vector<Steps> _steps;
   mutable std::pair<const Row*, uint32_t> _collected;
   mutable std::vector<int> _queue;
   mutable std::vector<uint32_t> _index;

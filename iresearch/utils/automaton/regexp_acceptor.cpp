@@ -1361,34 +1361,18 @@ RegexpAcceptor::State RegexpAcceptor::TargetLocked(const Row& from,
   if (_collected != std::pair{&from, before}) {
     CollectLocked(from, before);
   }
-  const auto c = _bytemap[label];
-  const auto& steps = _steps[c];
+  const auto& steps = _steps[_bytemap[label]];
   if (steps.empty()) {
     return _dead;
   }
-  if (c != 0 && !from.assertions && steps == _steps[c - 1]) {
-    const auto* same = from.Next()[c - 1].load(std::memory_order_relaxed);
-    if (!same->assertions) {
-      return same;
-    }
-  }
   const auto context = AfterByte(label);
-  const auto follow = [&] {
+  auto& known = _known[absl::HashOf(steps, context) % _known.size()];
+  if (known.steps != steps || known.context != context) {
     _queue.clear();
     for (const int id : steps) {
       AddToQueue(_queue, _index, _stack, id, 0);
     }
-    return InternLocked(_queue, context);
-  };
-  decltype(Known::steps) key{};
-  if (steps.size() >= key.size()) {
-    return follow();
-  }
-  absl::c_copy(steps, key.begin());
-  key.back() = static_cast<int>(context);
-  auto& known = _known[absl::HashOf(key) % _known.size()];
-  if (!known.target || known.steps != key) {
-    known = {.steps = key, .target = follow()};
+    known = {steps, context, InternLocked(_queue, context)};
   }
   return known.target;
 }
@@ -1409,8 +1393,7 @@ void RegexpAcceptor::CollectLocked(const Row& from, uint32_t before) const {
     if (ip->opcode() != re2::kInstByteRange) {
       continue;
     }
-    const int lo = std::max(ip->lo() - (ip->foldcase() ? 'a' - 'A' : 0), 0);
-    for (uint32_t c = _bytemap[lo];
+    for (uint32_t c = ip->foldcase() ? 0 : _bytemap[ip->lo()];
          c != _classes && _representative[c] <= ip->hi(); ++c) {
       if (ip->Matches(_representative[c])) {
         _steps[c].push_back(Out(id, ip));

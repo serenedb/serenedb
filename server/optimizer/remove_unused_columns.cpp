@@ -701,13 +701,18 @@ bool RemoveUnusedColumns::PruneReturned(LogicalWrite& write) {
   std::vector<idx_t> returned(columns);
   absl::c_iota(returned, idx_t{0});
   ClearUnusedExpressions(returned, write.table_index);
-  if (returned.size() == columns) {
-    return false;
-  }
   if (returned.empty()) {
     returned.push_back(0);
   }
-  std::vector<bool> is_returned(columns);
+  if (returned.size() == columns) {
+    return false;
+  }
+  if (const auto before = std::exchange(write.returned, {}); !before.empty()) {
+    for (auto& column : returned) {
+      column = before[column];
+    }
+  }
+  std::vector<bool> is_returned(write.GetColumnBindings().size());
   for (const auto column : returned) {
     is_returned[column] = true;
   }

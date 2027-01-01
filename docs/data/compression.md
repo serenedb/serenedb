@@ -18,10 +18,11 @@ Tables, and the `INCLUDE`d columns of an inverted index, store their columns com
 
 | | `default` | `compact` |
 | :--- | :--- | :--- |
-| **Suits** | tables that are written and queried all the time | tables that are written once and queried seldom, such as archives and audit logs, and large columns that queries seldom read |
+| **Suits** | tables that are written and queried all the time | tables on an object store, tables that are written once and queried seldom, such as archives and audit logs, and large columns that queries seldom read |
 | **Disk space** | little | less for most data |
 | **CPU time of inserts and compaction** | little | more |
 | **CPU time of queries** | little | more |
+| **Time to read what is not in memory** | little | less, the slower the storage the more so |
 
 Both store the same values, down to the last digit of a `DOUBLE`, and every query works on both. How much space `compact` saves depends on the data, so [compare the two](#inspecting-storage) on a sample of your own rows.
 
@@ -48,6 +49,16 @@ A table created without the option takes the value of the `default_table_compres
 A column is stored compactly when the column or its table asks for it. `USING COMPRESSION DEFAULT`, the same as no clause at all, leaves the column to its table, so it doesn't exclude a column of a `compact` table. To keep some columns of a table `default`, leave the table `default` and name the others.
 
 The choice for a list, map, struct, tuple, union, `JSON` or `VARIANT` column applies to everything inside it.
+
+### How far `compact` goes
+
+`compact` spends CPU time to store less, as long as reading less pays for it. On an object store, where every byte takes longer to arrive, it goes further than on a local disk. `ns_per_bit` says how far: the CPU time in nanoseconds that one saved bit may cost whenever it is read.
+
+<SqlLogicTest id="data/compression/price" />
+
+A good number is the CPU cores of the server divided by the Gbit/s that its storage delivers, such as `2` for 16 cores and 8 Gbit/s. A higher one stores less and takes more CPU time. `-1`, the default, takes `0.6` for a table on a local disk and `2` for one whose [tablespace](../reference/sql/statements/create-tablespace.md) is on an object store. The lowest is `0.2`, which is what `default` works with. `default` takes no options.
+
+The option can be given wherever `compact` can: for a table, a column, the columns of an index and in `default_table_compression`.
 
 `default` and `compact` are the only names, and any other fails:
 

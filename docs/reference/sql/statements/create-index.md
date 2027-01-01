@@ -125,7 +125,7 @@ The trailing `WITH (...)` clause sets index-level options.
 | Option | Default | Description |
 | :--- | :--- | :--- |
 | `reindex_interval` | `0` | Interval in milliseconds of the background [refresh](../../../search/views.md#automatic-refresh); `0` disables it |
-| `compression` | `'default'` | What the [compression](../../../data/compression.md) of the index's columns is for: `'default'`, or `'compact'`, which takes less disk space and more CPU time to write and read. The default comes from the `default_table_compression` setting |
+| `compression` | `'default'` | What the [compression](../../../data/compression.md) of the index's columns is for: `'default'`, or `'compact'`, which takes less disk space and more CPU time to write and read; [`'compact(ns_per_bit = ...)'`](../../../data/compression.md#how-far-compact-goes) says how much more. The default comes from the `default_table_compression` setting |
 | `compaction_interval` | `1000` | Background compaction interval in milliseconds; `0` disables it |
 | `compaction_max_segments` | `10` | Segments merged by one background compaction |
 | `compaction_max_segments_bytes` | `5368709120` (5 GiB) | Size budget of one background compaction |

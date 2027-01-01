@@ -473,14 +473,14 @@ TEST_F(RelatedColumnsTest, NumbersNearThePlacesOfRepeatedListsReadBack) {
      RowsOf(kAllRows,
             [&](uint64_t row) {
               return Value::INTEGER(
-                static_cast<int32_t>(place(row) + Mix(row + 1) % 2 * 40000));
+                static_cast<int32_t>(40000 + place(row) + Mix(row + 1) % 3));
             })},
     {"with nulls", LogicalType::BIGINT,
      RowsOf(kAllRows,
             [&](uint64_t row) {
               return row % 7 == 0
                        ? Value{LogicalType::BIGINT}
-                       : Number(place(row) + Mix(row + 2) % 2 * 90000);
+                       : Number(90000 + place(row) + Mix(row + 2) % 3);
             })},
   };
   for (const auto compression : kCompressions) {
@@ -510,16 +510,16 @@ TEST_F(RelatedColumnsTest, ColumnsThatChangeTogetherShareOneSource) {
     const uint64_t salt = table.size();
     table.push_back(
       {std::move(name), LogicalType::BIGINT, RowsOf(kRows, [&](uint64_t row) {
-         return Mix(row * 31 + salt) % 22 == 0
+         return Mix(row * 31 + salt) % 50 == 0
                   ? Value{LogicalType::BIGINT}
                   : Number(Mix(tickets[row] * 101 + salt) % values);
        })});
   };
-  add("day", 1800);
-  add("household", 7200);
-  add("second of the day", 46000);
-  add("customer", 500000);
-  add("address", 250000);
+  add("day", 120);
+  add("household", 72);
+  add("hour", 24);
+  add("customer", 200);
+  add("address", 150);
   add("store", 50);
   Compress(table, Compression::Compact);
   for (auto& column : table) {

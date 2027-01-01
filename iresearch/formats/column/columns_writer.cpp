@@ -32,7 +32,7 @@
 #include <utility>
 
 #include "iresearch/formats/segment_file.hpp"
-#include "iresearch/io/files/path.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -65,7 +65,7 @@ void AppendPart(ColumnMeta& meta, ColumnMeta& part) {
 
 ColWriter::ColWriter(FileTracker& tracker, PartOrder order)
   : _tracker{tracker},
-    _remote{duckdb::Path::IsRemote(tracker.Root())},
+    _remote{duckdb::FileSystem::IsRemoteFile(tracker.Root())},
     _file{
       [&tracker] { return format_utils::PrepareOutput(tracker, kColFile); }},
     _write_ctx{irs::Runtime::Get().Buffers(), _file},

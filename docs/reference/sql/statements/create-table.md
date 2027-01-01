@@ -146,7 +146,7 @@ Rows, foreign keys, privileges, `SORTED BY` and the comment on the table itself 
 
 | Option | Default | Description |
 | :--- | :--- | :--- |
-| `compression` | `'default'` | What the [compression](../../../data/compression.md) of the table's columns is for: `'default'`, or `'compact'`, which takes less disk space and more CPU time to write and read |
+| `compression` | `'default'` | What the [compression](../../../data/compression.md) of the table's columns is for: `'default'`, or `'compact'`, which takes less disk space and more CPU time to write and read; [`'compact(ns_per_bit = ...)'`](../../../data/compression.md#how-far-compact-goes) says how much more |
 | `compaction_interval` | `1000` | Background compaction interval in milliseconds; `0` disables it |
 | `compaction_max_segments` | `10` | Segments merged by one background compaction |
 | `compaction_max_segments_bytes` | `5368709120` (5 GiB) | Size budget of one background compaction |

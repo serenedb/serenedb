@@ -426,7 +426,7 @@ HINT: Use default or compact.
 
 
 
-statement error syntax error at or near "\("
+statement error invalid options of a compression method: "compact\(compression_level = 3\)"
 CREATE TABLE bad (a TEXT USING COMPRESSION compact(compression_level = 3));
 
 statement error syntax error at or near "\)"

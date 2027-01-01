@@ -214,7 +214,16 @@ class ExpressionExecutor {
     DebugVectorVerification::NONE;
 
  private:
+  enum class EvaluatedArguments : uint8_t {
+    ROWS,
+    CONSTANTS,
+    CONSTANT_NULL,
+  };
+
   ExpressionState* RootState(idx_t expr_idx);
+  EvaluatedArguments EvaluateArguments(const BoundFunctionExpression& expr,
+                                       ExpressionState& state,
+                                       const SelectionVector* sel, idx_t count);
 };
 
 }  // namespace duckdb

@@ -24,8 +24,6 @@
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
-#include "server/execution/plan/generator.hpp"
-#include "server/execution/projection/projection.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar_function.hpp"
@@ -36,7 +34,6 @@
 #include "server/parser/statement/select.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
-#include "server/planner/expression/reference.hpp"
 #include "server/planner/operator/column_data_get.hpp"
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/cross_product.hpp"
@@ -94,38 +91,6 @@ static std::unique_ptr<ColumnDataCollection> BigIntRange(idx_t rows,
     },
     split);
 }
-
-class SQLExportOpaqueProjection : public SQLExportExtensionOperator {
- public:
-  explicit SQLExportOpaqueProjection(
-    std::vector<std::unique_ptr<Expression>> physical_expressions_p)
-    : SQLExportExtensionOperator(
-        "sql_export_opaque_projection",
-        {ColumnBinding(TableIndex(2001), ProjectionIndex(0)),
-         ColumnBinding(TableIndex(2001), ProjectionIndex(1)),
-         ColumnBinding(TableIndex(2001), ProjectionIndex(2))},
-        {LogicalType::BIGINT, LogicalType::BIGINT, LogicalType::BIGINT},
-        {TableIndex(2001)}),
-      physical_expressions(std::move(physical_expressions_p)) {}
-
-  PhysicalOperator& CreatePlan(ClientContext&,
-                               PhysicalPlanGenerator& planner) final {
-    auto& child = planner.CreatePlan(*children[0]);
-    std::vector<std::unique_ptr<Expression>> projection;
-    projection.push_back(
-      std::make_unique<BoundReferenceExpression>(LogicalType::BIGINT, 0));
-    for (auto& expression : physical_expressions) {
-      projection.push_back(expression->Copy());
-    }
-    auto& result = planner.Make<PhysicalProjection>(
-      types, std::move(projection), estimated_cardinality);
-    result.children.push_back(child);
-    return result;
-  }
-
- private:
-  std::vector<std::unique_ptr<Expression>> physical_expressions;
-};
 
 static std::atomic<int64_t> values_counter{0};
 
@@ -424,13 +389,24 @@ TEST(SqlExportPlanChunksTest,
     Connection connection;
     connection.Query("SET threads=1")->ThrowIfError();
     values_counter = 0;
-    auto collection = BigIntRange(2, combined ? 1 : 0);
+    auto chunks = [&] {
+      return std::make_unique<LogicalColumnDataGet>(
+        TableIndex(2000), std::vector<LogicalType>{LogicalType::BIGINT},
+        BigIntRange(2, combined ? 1 : 0));
+    };
     sdb::test::BeginStatement(*connection.context);
-    auto op = std::make_unique<SQLExportOpaqueProjection>(
-      Counters(*connection.context));
-    op->children.push_back(std::make_unique<LogicalColumnDataGet>(
-      TableIndex(2000), std::vector<LogicalType>{LogicalType::BIGINT},
-      std::move(collection)));
+    auto expressions = Counters(*connection.context);
+    expressions.insert(expressions.begin(),
+                       std::make_unique<BoundColumnRefExpression>(
+                         LogicalType::BIGINT,
+                         ColumnBinding(TableIndex(2000), ProjectionIndex(0))));
+    auto projection =
+      PlanProjection(TableIndex(2001), chunks(), std::move(expressions));
+    projection->ResolveOperatorTypes();
+    auto op = std::make_unique<SQLExportExtensionOperator>(
+      "sql_export_opaque_projection", projection->GetColumnBindings(),
+      projection->types, projection->GetTableIndex());
+    op->children.push_back(chunks());
     op->ResolveOperatorTypes();
     ASSERT_TRUE(op->expressions.empty());
     idx_t callbacks = 0;
@@ -476,8 +452,8 @@ TEST(SqlExportPlanChunksTest,
     }
     connection.Query("SET SESSION enable_optimizer=false")->ThrowIfError();
     values_counter = 0;
-    auto native =
-      connection.Query(std::make_unique<LogicalPlanStatement>(std::move(op)));
+    auto native = connection.Query(
+      std::make_unique<LogicalPlanStatement>(std::move(projection)));
     native->ThrowIfError();
     ASSERT_TRUE(native->RowCount() == 2);
     ASSERT_TRUE(native->Collection().GetValue(2, 0) ==

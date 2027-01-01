@@ -1869,6 +1869,7 @@ Calling one of these reports that the function does not exist.
 -   **`ST_TileEnvelope`** is right for the last tiles of zoom level 31 too.
 -   **`ST_Buffer` of a closed line that crosses itself** covers everything within the radius. PostGIS leaves parts of it out.
 -   **`ST_Buffer` and `ST_Intersection` of a `GEOGRAPHY`** compute on the globe, where PostGIS projects both to one flat plane.
+-   **`ST_Covers` and `ST_CoveredBy` of a `GEOGRAPHY`** count the boundary for lines and polygons too, so a polygon covers itself and its edges, and land with a seam to a pole, such as the outline of Antarctica, covers what lies across the seam. PostGIS counts the boundary only for points.
 -   **`ST_Area(geog, false)`** measures on a sphere that has the same surface as the spheroid. A square of one degree at the equator comes out within a millionth of its area on the spheroid, in PostGIS 0.2% too small.
 -   **`<<->>`** is the distance in all axes that both have, M included. PostGIS adds the difference in M after it found the nearest places without it.
 -   **`ST_Transform`** has no grid files and doesn't move coordinates between epochs, see [above](#st_transform-function). It is exact near the poles of world maps and in the middle of Van der Grinten's, where PostGIS is off by up to kilometers, and it refuses positions beyond the edge of a map for which PostGIS returns some other place.

@@ -327,8 +327,9 @@ static std::unique_ptr<GroupPruning> TryCreatePruning(
 
 struct RadixHTSinkData {
   RadixHTSinkData(std::unique_ptr<PartitionedTupleData> data_p,
-                  const idx_t table_count, TextReferences& references)
-    : data(std::move(data_p)) {
+                  const idx_t table_count, const bool keep_spare_data_p,
+                  TextReferences& references)
+    : data(std::move(data_p)), keep_spare_data(keep_spare_data_p) {
     for (const auto& partition : data->GetPartitions()) {
       table_counts.push_back(partition->Count() == 0 ? 0 : table_count);
     }
@@ -345,11 +346,14 @@ struct RadixHTSinkData {
     absl::c_transform(table_counts, other.table_counts, table_counts.begin(),
                       std::plus{});
     text_references.Combine(other.text_references);
-    spare_data.append_range(std::views::as_rvalue(other.spare_data));
-    spare_data.push_back(std::move(other.data));
+    if (keep_spare_data) {
+      spare_data.append_range(std::views::as_rvalue(other.spare_data));
+      spare_data.push_back(std::move(other.data));
+    }
   }
 
   std::unique_ptr<PartitionedTupleData> data;
+  const bool keep_spare_data;
   std::vector<idx_t> table_counts;
   std::vector<std::unique_ptr<PartitionedTupleData>> spare_data;
   TextReferences text_references;
@@ -449,7 +453,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   irs::OrderedMerge<RadixHTSinkData> sink_data;
   std::vector<std::unique_ptr<PartitionedTupleData>> spare_data
     ABSL_GUARDED_BY(lock);
-  bool has_spare_data = false;
+  bool keep_spare_data = false;
   //! Allocators used during the Sink/Finalize
   std::vector<std::shared_ptr<ArenaAllocator>> stored_allocators;
   idx_t stored_allocators_size{0};
@@ -609,7 +613,7 @@ idx_t RadixHTGlobalSinkState::MinimumReservation() const {
 
 std::unique_ptr<PartitionedTupleData> RadixHTGlobalSinkState::TakeSpareData(
   idx_t radix_bits) {
-  if (!has_spare_data) {
+  if (!keep_spare_data) {
     return nullptr;
   }
   const auto partition_count =
@@ -642,7 +646,7 @@ void RadixHTGlobalSinkState::RecycleData() {
   }
   uncombined_data.reset();
   partitions.clear();
-  has_spare_data = !spare_data.empty();
+  keep_spare_data = true;
 }
 
 RadixHTGlobalSinkState::~RadixHTGlobalSinkState() { Destroy(); }
@@ -2272,7 +2276,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
   }
   gstate.sink_data.Add(std::make_unique<RadixHTSinkData>(
     std::move(lstate.abandoned_data), lstate.table_count,
-    ht.GetTextReferences()));
+    gstate.keep_spare_data, ht.GetTextReferences()));
   if (!lstate.abandoned_exported_data.empty()) {
     const absl::MutexLock guard{gstate.lock};
     if (gstate.uncombined_exported_data.empty()) {

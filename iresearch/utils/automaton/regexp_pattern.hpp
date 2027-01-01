@@ -22,6 +22,7 @@
 
 #include <util/utf.h>
 
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/string/string.hpp"
 
 namespace irs {
@@ -105,15 +106,11 @@ inline void AppendRune(bstring& out, re2::Rune rune, bool latin1) {
     out += static_cast<byte_type>(rune);
     return;
   }
-  char utf8[re2::UTFmax];
-  out.append(reinterpret_cast<const byte_type*>(utf8),
-             re2::runetochar(utf8, &rune));
+  utf8_utils::AppendChar32(out, static_cast<uint32_t>(rune));
 }
 
 RegexpType ComputeRegexpType(bytes_view pattern, RegexpSyntax syntax) noexcept;
 
 bytes_view ExtractRegexpPrefix(bytes_view pattern) noexcept;
-
-bytes_view UnescapeRegexp(bytes_view in, bstring& out);
 
 }  // namespace irs

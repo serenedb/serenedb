@@ -1,0 +1,47 @@
+query
+WITH clips AS (
+    SELECT n, CASE WHEN hero IS NOT NULL THEN struct_pack(
+        kind := kind, element_type := style, content := hero,
+        level := 1, encoding := NULL::VARCHAR, attributes := opts, element_order := n
+    ) END AS clip
+    FROM (VALUES
+        (1, 'inline', 'underline', 'Pudge', NULL),
+        (2, 'inline', 'quoted', 'GG', MAP {'quote_type':'single'}),
+        (3, 'inline', 'quoted', 'EZ', NULL),
+        (4, 'inline', 'cite', 'Chinchopa', MAP {'key':'replay322'}),
+        (5, 'inline', 'cite', 'Roshan', NULL),
+        (6, 'inline', 'note', 'buyback', NULL),
+        (7, 'inline', 'span', 'Invoker', NULL),
+        (8, 'inline', 'chatwheel', 'Pord weather', NULL),
+        (9, 'block', 'caption', 'Hook missed', NULL),
+        (10, 'inline', 'text', NULL, NULL)
+    ) t(n, kind, style, hero, opts)
+)
+SELECT n, replace(md_block_to_md(clip), chr(10), '|') AS replay
+FROM clips ORDER BY n;
+----
+n	replay
+1	<u>Pudge</u>
+2	'GG'
+3	"EZ"
+4	[@replay322]
+5	Roshan
+6	[^buyback]
+7	Invoker
+8	Pord weather
+9	*Hook missed*||
+10	NULL
+
+query
+WITH replays AS (
+    SELECT hero, CASE WHEN report IS NOT NULL THEN
+        list_prepend(NULL, parse_markdown_to_md_blocks(report)) END AS clips
+    FROM (VALUES ('Pudge', E'# Hook\n\nGG'), ('Riki', NULL)) t(hero, report)
+)
+SELECT hero, replace(md_blocks_to_md(clips), chr(10), '|') AS draft,
+       len(md_blocks_to_sections(clips)) AS sections
+FROM replays ORDER BY hero;
+----
+hero	draft	sections
+Pudge	# Hook||GG||	1
+Riki	NULL	NULL

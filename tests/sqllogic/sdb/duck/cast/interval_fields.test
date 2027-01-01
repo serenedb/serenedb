@@ -1,0 +1,45 @@
+query
+SELECT id, TRY_CAST(s AS INTERVAL)::VARCHAR AS parsed
+FROM (VALUES (1, '1 2 minutes'), (2, '2 3 days'), (3, '1 2 hours'),
+             (4, '02:03:04 5 milliseconds'), (5, '02:03:04 5 microseconds'),
+             (6, '02:03:04 2 seconds'), (7, '02:03:04 1.5 days'),
+             (8, '02:03:04 1 hour'), (9, '02:03:04 2 minutes'),
+             (10, '02:03:04 1 day'), (11, 'P1-2-3T4:05:06.000007')) AS t(id, s)
+ORDER BY id;
+----
+id	parsed
+1	NULL
+2	NULL
+3	1 day 02:00:00
+4	02:03:04.005
+5	02:03:04.000005
+6	02:03:06
+7	1 day 02:03:04
+8	03:03:04
+9	02:05:04
+10	1 day 02:03:04
+11	1 year 2 mons 3 days 04:05:06.000007
+
+
+query
+SELECT id, TRY_CAST(s AS INTERVAL) IS NULL AS invalid
+FROM (VALUES (1, 'P9223372036854775808Y'), (2, 'P1E100Y'),
+             (3, 'PT-1E100S'), (4, 'P178956971-01-01'), (5, 'P1-2147483648-2'),
+             (6, 'P1-2-2147483648'), (7, 'PT99999999999:00:00'),
+             (8, 'P1-'), (9, 'PT1:2:'), (10, 'P1-2-3T4:5:6.000007'),
+             (11, 'PT1E-6S'), (12, 'P00021015T103020')) AS t(id, s)
+ORDER BY id;
+----
+id	invalid
+1	t
+2	t
+3	t
+4	t
+5	t
+6	t
+7	t
+8	t
+9	t
+10	f
+11	f
+12	f

@@ -1,0 +1,69 @@
+statement error (22007)
+SELECT 'abc'::TIMESTAMP_S;
+
+
+statement error (22008)
+SELECT '2024-13-45'::TIMESTAMP_S;
+
+
+statement error (22008)
+SELECT '999999-01-01 00:00:00'::TIMESTAMP_S;
+
+
+statement error (22007)
+SELECT 'abc'::TIMESTAMP_MS;
+
+
+statement error (22008)
+SELECT '999999-01-01 00:00:00'::TIMESTAMP_MS;
+
+
+statement error (22007)
+SELECT 'abc'::TIMESTAMP_NS;
+
+
+statement error (22008)
+SELECT '2500-01-01 00:00:00'::TIMESTAMP_NS;
+
+
+statement error (22008)
+SELECT '290000-01-01'::TIMESTAMP::TIMESTAMPTZ::TIMESTAMP_NS;
+
+
+statement error (22007)
+SELECT 'abc'::TIME_NS;
+
+
+statement error (22008)
+SELECT '25:00:00'::TIME_NS;
+
+
+query
+SELECT TRY_CAST('abc' AS TIMESTAMP_S) AS s, TRY_CAST('999999-01-01 00:00:00' AS TIMESTAMP_MS) AS ms, TRY_CAST('2500-01-01 00:00:00' AS TIMESTAMP_NS) AS ns;
+----
+s	ms	ns
+NULL	NULL	NULL
+
+
+statement error (22008)
+SELECT TIMESTAMP '294247-01-10 04:00:00' + TIME '23:59:59';
+
+
+statement error (22008)
+SELECT DATE '5881580-07-10' + TIMETZ '23:59:59-15';
+
+
+statement error (22003)
+SELECT 1e40::HUGEINT;
+
+
+statement error (22003)
+SELECT 1e40::DOUBLE::UHUGEINT;
+
+
+statement error (22004)
+SELECT MAP(['a', NULL], [1, 2]);
+
+
+statement error (0A000)
+SELECT ST_AsMVT(t) FROM (SELECT ST_Point(1, 1) AS geom, DATE '2024-01-01' AS d) t;

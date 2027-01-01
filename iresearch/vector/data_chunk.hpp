@@ -21,7 +21,6 @@
 
 namespace duckdb {
 
-struct RuntimeConfig;
 class Allocator;
 class ClientContext;
 class VectorCache;
@@ -66,7 +65,7 @@ class DataChunk {
     }
     return DeriveSize();
   }
-  inline idx_t ColumnCount() const { return data.size(); }
+  idx_t ColumnCount() const { return data.size(); }
   //! The number of rows the vectors of this chunk were initialized to hold
   idx_t GetCapacity() const;
   //! Verify all child vectors have the expected cardinality
@@ -102,12 +101,16 @@ class DataChunk {
   //! boolean in the initialize-vector is true, it initializes the vector for
   //! that data type.
   void Initialize(ClientContext& context, std::span<const LogicalType> types,
-                  idx_t capacity = STANDARD_VECTOR_SIZE);
+                  idx_t capacity_p = STANDARD_VECTOR_SIZE) {
+    Initialize(Allocator::Get(context), types, capacity_p);
+  }
   void Initialize(Allocator& allocator, std::span<const LogicalType> types,
                   idx_t capacity = STANDARD_VECTOR_SIZE);
   void Initialize(ClientContext& context, std::span<const LogicalType> types,
                   const std::vector<bool>& initialize,
-                  idx_t capacity = STANDARD_VECTOR_SIZE);
+                  idx_t capacity_p = STANDARD_VECTOR_SIZE) {
+    Initialize(Allocator::Get(context), types, initialize, capacity_p);
+  }
   void Initialize(Allocator& allocator, std::span<const LogicalType> types,
                   const std::vector<bool>& initialize,
                   idx_t capacity = STANDARD_VECTOR_SIZE);

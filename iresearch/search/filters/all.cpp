@@ -38,12 +38,6 @@ QueryBuilder::ptr All::PrepareSegment(const SegmentView& segment,
   return MakeAllQuery(segment, ctx, GetBoost());
 }
 
-PrepareCollector::ptr All::MakeCollectorImpl(const Scorer* scorer,
-                                             StatsArena& stats,
-                                             uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
-}
-
 TermIterator::ptr All::CompileTermIterator(const TermReader& reader) const {
   auto it = reader.iterator();
   SDB_ASSERT(it);

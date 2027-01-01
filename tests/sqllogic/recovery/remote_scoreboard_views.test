@@ -1,0 +1,94 @@
+statement ok
+SET VARIABLE replay_dsn = 'host=127.0.0.1 port=' || inet_server_port() || ' user=' || current_user || ' dbname=' || current_database();
+
+statement ok
+ATTACH getvariable('replay_dsn') AS spectator (TYPE POSTGRES);
+
+statement ok
+CREATE SCHEMA spectator.radiant;
+
+statement ok
+CREATE TABLE spectators (hero TEXT);
+
+statement ok
+INSERT INTO spectators VALUES ('Roshan');
+
+statement error
+CREATE VIEW spectator.radiant.leaked AS SELECT hero FROM spectators;
+----
+db error: ERROR: cannot use "spectators" on server "spectator"
+DETAIL: A statement for a server can only use what is on it.
+
+
+statement ok
+CREATE TABLE spectator.radiant.replay (
+    tick INTEGER PRIMARY KEY,
+    hero TEXT NOT NULL,
+    wins INTEGER DEFAULT 0,
+    CONSTRAINT record CHECK (replay.wins >= 0)
+);
+
+statement ok
+INSERT INTO radiant.replay VALUES (1, 'Pudge', 0), (2, 'Chinchopa', 2);
+
+statement ok
+CREATE VIEW spectator.radiant.heroes AS
+WITH spectators AS (
+    SELECT hero, wins FROM spectator.radiant.replay WHERE tick < 3
+)
+SELECT hero, wins FROM spectators;
+
+statement ok
+CREATE VIEW IF NOT EXISTS spectator.radiant.heroes AS SELECT 'Roshan' AS hero, 42 AS wins;
+
+query
+SELECT * FROM radiant.heroes ORDER BY hero;
+----
+hero	wins
+Chinchopa	2
+Pudge	0
+
+statement ok
+CREATE UNIQUE INDEX replay_idx ON spectator.radiant.replay (hero);
+
+statement ok
+CREATE INDEX IF NOT EXISTS replay_idx ON spectator.radiant.replay (tick);
+
+query
+SELECT i.indisunique, pg_get_indexdef(i.indexrelid, 1, false) AS key_column
+FROM pg_index i WHERE i.indexrelid = 'radiant.replay_idx'::regclass;
+----
+indisunique	key_column
+t	hero
+
+statement ok
+ALTER TABLE spectator.radiant.replay ADD COLUMN attempts INTEGER DEFAULT 1
+    CONSTRAINT positive CHECK (attempts > 0) NOT NULL;
+
+statement ok
+ALTER TABLE spectator.radiant.replay ADD COLUMN IF NOT EXISTS attempts INTEGER DEFAULT 9;
+
+query
+SELECT hero, attempts FROM radiant.replay ORDER BY tick;
+----
+hero	attempts
+Pudge	1
+Chinchopa	1
+
+statement ok
+ALTER TABLE spectator.radiant.replay DROP COLUMN IF EXISTS attempts CASCADE;
+
+statement ok
+CREATE OR REPLACE VIEW spectator.radiant.heroes AS SELECT hero, wins FROM spectator.radiant.replay WHERE wins = 0;
+
+query
+SELECT * FROM radiant.heroes;
+----
+hero	wins
+Pudge	0
+
+statement ok
+DROP SCHEMA spectator.radiant CASCADE;
+
+statement ok
+DETACH spectator;

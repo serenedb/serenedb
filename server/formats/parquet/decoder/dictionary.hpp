@@ -44,7 +44,9 @@ class DictionaryDecoder {
   idx_t Read(uint8_t* defines, idx_t read_count, Vector& result,
              idx_t result_offset);
   void Skip(uint8_t* defines, idx_t skip_count);
-  bool CanFilter(const TableFilterState& filter_state);
+  bool CanFilter(const TableFilterState& filter_state) {
+    return dictionary_size > 0 && filter_state.can_cache;
+  }
   void Filter(uint8_t* defines, idx_t read_count, Vector& result,
               SelectionVector& sel, idx_t& approved_tuple_count);
   void ResetFilter(const TableFilterState& state);
@@ -65,7 +67,7 @@ class DictionaryDecoder {
   std::unique_ptr<RleBpDecoder> dict_decoder;
   SelectionVector valid_sel;
   SelectionVector dictionary_selection_vector;
-  idx_t dictionary_size;
+  idx_t dictionary_size{0};
   std::shared_ptr<DictionaryEntry> dictionary;
   std::unique_ptr<TableFilterCache> filter_cache;
   bool filter_rejects_null = false;

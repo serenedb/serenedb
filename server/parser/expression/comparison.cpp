@@ -44,23 +44,6 @@ ExpressionType ComparisonExpression::ValueComparison(
            : ExpressionType::COMPARE_DISTINCT_FROM;
 }
 
-ComparisonExpression::ComparisonExpression()
-  : ParsedExpression(ExpressionType::INVALID, ExpressionClass::COMPARISON) {}
-
-ComparisonExpression::ComparisonExpression(ExpressionType type)
-  : ParsedExpression(type, ExpressionClass::COMPARISON) {}
-
-ComparisonExpression::ComparisonExpression(
-  ExpressionType type, std::unique_ptr<ParsedExpression> left,
-  std::unique_ptr<ParsedExpression> right)
-  : ParsedExpression(type, ExpressionClass::COMPARISON),
-    left(std::move(left)),
-    right(std::move(right)) {}
-
-std::string ComparisonExpression::ToString() const {
-  return ToString<ParsedExpression>(type, Left(), Right());
-}
-
 void ComparisonExpression::VerifyType(const Deserializer& deserializer) const {
   if (!BoundComparisonExpression::IsComparison(type)) {
     deserializer.ThrowInvalid(absl::StrCat("A comparison can't be of type ",

@@ -1,0 +1,70 @@
+statement ok
+CREATE TABLE items AS SELECT i FROM generate_series(1, 10) AS t(i);
+
+connection writer
+statement ok
+BEGIN;
+
+connection writer
+statement ok
+CREATE OR REPLACE TABLE items AS SELECT * FROM items;
+
+connection writer
+statement ok
+INSERT INTO items VALUES (11);
+
+connection reader
+statement ok
+PREPARE read_items AS SELECT * FROM items ORDER BY i;
+
+connection reader
+query
+EXECUTE read_items;
+----
+i
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+
+connection reader
+statement ok
+SET sdb_faults = 'session_transaction_before_snapshot';
+
+connection reader
+query async
+EXECUTE read_items;
+----
+i
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+
+connection control
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-session_transaction_before_snapshot:parked';
+
+connection writer
+statement ok
+COMMIT;
+
+connection control
+statement ok
+SET sdb_faults = 'session_transaction_before_snapshot:release';
+
+connection reader
+wait

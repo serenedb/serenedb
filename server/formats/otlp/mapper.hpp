@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <magic_enum/magic_enum.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,11 +41,11 @@ std::string BodyToText(const AnyValue* body);
 const AnyValue* FindAttribute(const KeyValueList& attributes,
                               std::string_view key);
 
-std::string_view SpanKindName(SpanKind kind);
-
-std::string_view StatusCodeName(StatusCode code);
-
-std::string_view TemporalityName(AggregationTemporality temporality);
+template<typename E>
+std::string_view EnumeratorName(E value) {
+  const auto name = magic_enum::enum_name(value);
+  return name.empty() ? magic_enum::enum_name(E{}) : name;
+}
 
 std::string EventsToJson(const duckdb::ArenaSpan<SpanEvent>& events);
 

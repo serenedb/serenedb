@@ -14,6 +14,8 @@
 #include "iresearch/types/bignum.hpp"
 #include "iresearch/types/bit.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/immutable_strings.hpp"
@@ -66,10 +68,6 @@ IRS_NO_INLINE StringHeap& VectorStringBuffer::AllocateHeap() {
   auto& result = data->heap;
   AddAuxiliaryData(std::move(data));
   return result;
-}
-
-idx_t StringHeapHolder::GetAllocationSize() const {
-  return heap.AllocationSize();
 }
 
 void VectorStringBuffer::CopyInternal(const Vector& source,
@@ -130,10 +128,10 @@ void VectorStringBuffer::VerifyInternal(const LogicalType& type,
       case LogicalTypeId::BIT: {
         auto buf = str.GetData();
         if (idx_t(*buf) >= 8) {
-          throw InternalException(
-            "Internal bit type inconsistency - padding bits should be < 8 but "
-            "got %d",
-            idx_t(*buf));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Internal bit type inconsistency - padding "
+                                  "bits should be < 8 but got ",
+                                  idx_t(*buf)));
         }
         Bit::Verify(str);
         break;
@@ -195,15 +193,15 @@ std::shared_ptr<VectorBuffer> VectorStringBuffer::FlattenSliceInternal(
 
 static IRS_NO_INLINE void InitializeStringBuffer(Vector& vector) {
   if (vector.GetType().InternalType() != PhysicalType::VARCHAR) {
-    throw InternalException(
-      "StringVector::GetStringBuffer - vector is not of internal type VARCHAR "
-      "but of type %s",
-      vector.GetType());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("StringVector::GetStringBuffer - vector is not of "
+                            "internal type VARCHAR but of type ",
+                            vector.GetType().ToString()));
   }
   if (vector.GetBufferRef()) {
-    throw InternalException(
-      "StringVector::GetStringBuffer called on a vector - but that vector does "
-      "NOT have a string buffer");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("StringVector::GetStringBuffer called on a vector "
+                            "- but that vector does NOT have a string buffer"));
   }
   vector.SetBuffer(std::make_shared<VectorStringBuffer>(nullptr, count_t(0)));
 }
@@ -216,14 +214,6 @@ VectorStringBuffer& StringVector::GetStringBuffer(Vector& vector) {
     InitializeStringBuffer(vector);
   }
   return downCast<VectorStringBuffer>(vector.BufferMutable());
-}
-
-ArenaAllocator& StringVector::GetStringAllocator(Vector& vector) {
-  return GetStringBuffer(vector).GetStringAllocator();
-}
-
-StringHeap& StringVector::GetStringHeap(Vector& vector) {
-  return GetStringBuffer(vector).GetHeap();
 }
 
 string_t StringVector::AddStringOrBlob(Vector& vector, std::string_view data) {
@@ -244,15 +234,6 @@ string_t StringVector::EmptyString(Vector& vector, idx_t len) {
   return len <= string_t::INLINE_LENGTH
            ? string_t{UnsafeNumericCast<uint32_t>(len)}
            : buffer.GetHeap().EmptyString(len);
-}
-
-void StringVector::AddAuxiliaryData(Vector& vector,
-                                    std::unique_ptr<AuxiliaryDataHolder> data) {
-  vector.AddAuxiliaryData(std::move(data));
-}
-
-void StringVector::AddHeapReference(Vector& vector, const Vector& other) {
-  vector.AddHeapReference(other);
 }
 
 }  // namespace duckdb

@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <memory>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -27,6 +28,7 @@
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression_nullability.hpp"
 #include "server/planner/operator/any_join.hpp"
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/empty_result.hpp"
@@ -59,6 +61,16 @@ static std::unique_ptr<Expression> ReplaceColRefWithNull(
 static bool FilterRemovesNull(
   ClientContext& context, ExpressionRewriter& rewriter, Expression* expr,
   irs::containers::FlatHashSet<TableIndex>& right_bindings) {
+  const auto is_null = [&](const Expression& child) {
+    return ExpressionBecomesNull(
+      child, [&](const BoundColumnRefExpression& column) {
+        return column.Depth() == 0 &&
+               right_bindings.contains(column.Binding().table_index);
+      });
+  };
+  if (ConditionIsNotTrue(*expr, is_null, is_null)) {
+    return true;
+  }
   // make a copy of the expression
   auto copy = expr->Copy();
   // replace all BoundColumnRef expressions from the RHS with NULL constants in
@@ -71,14 +83,13 @@ static bool FilterRemovesNull(
   rewriter.VisitOperator(*filter);
 
   // check if all expressions are foldable
-  for (idx_t i = 0; i < filter->expressions.size(); i++) {
-    if (!filter->expressions[i]->IsFoldable()) {
+  for (const auto& expression : filter->expressions) {
+    if (!expression->IsFoldable()) {
       return false;
     }
     // we flattened the result into a scalar, check if it is FALSE or NULL
     Value val;
-    if (!ExpressionExecutor::TryEvaluateFoldable(
-          context, *filter->expressions[i], val)) {
+    if (!ExpressionExecutor::TryEvaluateFoldable(context, *expression, val)) {
       return false;
     }
     val = val.DefaultCastAs(LogicalType::BOOLEAN);
@@ -153,12 +164,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(
         // now we can do more pushdown
         // move all filters we added to the left_pushdown back into the filter
         // list
-        for (auto& left_filter : left_pushdown.filters) {
-          filters.push_back(std::move(left_filter));
-        }
-        for (auto& filter : remaining_filters) {
-          filters.push_back(std::move(filter));
-        }
+        filters.append_range(std::views::as_rvalue(left_pushdown.filters));
+        filters.append_range(std::views::as_rvalue(remaining_filters));
         // now push down the inner join
         return PushdownInnerJoin(std::move(op), left_bindings, right_bindings);
       }
@@ -214,9 +221,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(
     right_pushdown.RewriteChild(*op, 1);
   }
 
-  for (auto& filter : remaining_filters) {
-    filters.push_back(std::move(filter));
-  }
+  filters.append_range(std::views::as_rvalue(remaining_filters));
 
   return PushFinalFilters(std::move(op));
 }

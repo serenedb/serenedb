@@ -25,6 +25,7 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs {
 namespace {
@@ -67,8 +68,6 @@ IRS_FORCE_INLINE void DefaultScoreImpl(score_t* res, scores_size_t n) {
 }
 
 }  // namespace
-
-score_t DefaultScore::Score() const noexcept { return 0; }
 
 void DefaultScore::Score(score_t* res, scores_size_t n) const noexcept {
   DefaultScoreImpl(res, n);

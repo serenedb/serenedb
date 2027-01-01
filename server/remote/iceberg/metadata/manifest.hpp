@@ -11,8 +11,13 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+#include <absl/base/attributes.h>
+
+#include <span>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
@@ -31,7 +36,6 @@
 
 namespace duckdb {
 
-struct IcebergTable;
 struct IcebergManifestFile;
 
 using sequence_number_t = int64_t;
@@ -48,25 +52,10 @@ enum class IcebergManifestEntryStatusType : uint8_t {
   DELETED = 2,
 };
 
-std::string_view IcebergManifestEntryContentTypeToString(
-  IcebergManifestEntryContentType type);
-std::string_view IcebergManifestEntryStatusTypeToString(
-  IcebergManifestEntryStatusType type);
-
-//! Combined partition information for a single partition field in a data file
-struct IcebergExtendedPartitionInfo {
-  //! The partition field name
-  std::string name;
-  //! The source column id from the table schema
-  uint64_t source_id = 0;
-  //! The partition field id (unique within a partition spec)
-  uint64_t field_id = 0;
-  //! The partition transform applied to the source column
-  IcebergTransform transform;
-  //! The source column type from the table schema
+//! A partition field of a data file, with the type of its source column
+struct IcebergTypedPartitionField {
+  const IcebergPartitionSpecField& field;
   LogicalType source_type;
-  //! The actual partition value for this data file
-  Value value;
 };
 
 struct IcebergPartitionInfo {
@@ -79,7 +68,22 @@ struct IcebergPartitionInfo {
     return field_id == other.field_id &&
            Value::NotDistinctFrom(value, other.value);
   }
+
+  template<typename H>
+  friend H AbslHashValue(H h, const IcebergPartitionInfo& partition) {
+    return H::combine(std::move(h), partition.field_id, partition.value);
+  }
 };
+
+inline const Value* FindPartitionValue(
+  std::span<const IcebergPartitionInfo> partition ABSL_ATTRIBUTE_LIFETIME_BOUND,
+  uint64_t field_id) {
+  const auto it =
+    absl::c_find_if(partition, [&](const IcebergPartitionInfo& info) {
+      return info.field_id == field_id;
+    });
+  return it == partition.end() ? nullptr : &it->value;
+}
 
 //! The partition a file belongs to: the per-field values, plus the spec they
 //! were produced with. Partition values are only meaningful together with their
@@ -146,19 +150,15 @@ struct IcebergDataFile {
     const IcebergSnapshotScanInfo& snapshot_info,
     const IcebergTableMetadata& metadata,
     const irs::containers::FlatHashSet<int32_t>& partition_spec_ids);
-  // Get extended partition info. A data_file struct stores partition info as
-  // struct {partition_name: val} (with partition field id for the struct key.
-  // extended partition info returns extra information about these partitions
-  // like source column id, source type, transform, and partition value.
-  // Resolve source types in target_schema, falling back to historical schemas
-  // for dropped columns.
-  const std::vector<IcebergExtendedPartitionInfo> GetExtendedPartitionInfo(
+  // The partition fields whose values this data file has. Resolve source types
+  // in target_schema, falling back to historical schemas for dropped columns.
+  std::vector<IcebergTypedPartitionField> GetPartitionFields(
     const IcebergTableMetadata& metadata,
     const IcebergTableSchema& target_schema) const;
 
  public:
-  void SetFirstRowId(std::optional<int64_t> first_row_id);
-  bool HasFirstRowId() const;
+  void SetFirstRowId(std::optional<int64_t> value) { first_row_id = value; }
+  bool HasFirstRowId() const { return !!first_row_id; }
   int64_t GetFirstRowId() const;
   bool IsDeletionVector() const;
   int64_t GetContentSizeInBytes() const;
@@ -216,13 +216,17 @@ struct IcebergManifestEntry {
   IcebergDataFile data_file;
 
  public:
-  void SetSnapshotId(std::optional<int64_t> snapshot_id);
+  void SetSnapshotId(std::optional<int64_t> value) { snapshot_id = value; }
   //! The explicit snapshot id, or the one inherited from the manifest that
   //! holds this entry
   std::optional<int64_t> GetSnapshotId(
     const IcebergManifestFile& manifest_file) const;
-  void SetSequenceNumber(std::optional<sequence_number_t> value);
-  void SetFileSequenceNumber(std::optional<sequence_number_t> value);
+  void SetSequenceNumber(std::optional<sequence_number_t> value) {
+    sequence_number = value;
+  }
+  void SetFileSequenceNumber(std::optional<sequence_number_t> value) {
+    file_sequence_number = value;
+  }
   sequence_number_t GetSequenceNumber(
     const IcebergManifestFile& manifest_file) const;
   std::optional<sequence_number_t> GetFileSequenceNumber(
@@ -238,10 +242,6 @@ struct IcebergManifestEntry {
 //! into a manifest declaring that spec.
 using partitioned_manifest_entry_map_t =
   std::map<int32_t, std::vector<IcebergManifestEntry>>;
-
-//! A file's partition values looked up by partition field id.
-using partition_value_map_t =
-  irs::containers::FlatHashMap<uint64_t, std::reference_wrapper<const Value>>;
 
 struct IcebergManifestListEntry;
 

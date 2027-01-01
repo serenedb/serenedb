@@ -1,0 +1,57 @@
+statement error
+SELECT to_millennia(3000000000);
+----
+db error: ERROR: Interval value 3000000000 millennia out of range
+
+
+statement error
+SELECT to_centuries(3000000000);
+----
+db error: ERROR: Interval value 3000000000 centuries out of range
+
+
+statement error
+SELECT to_decades(3000000000);
+----
+db error: ERROR: Interval value 3000000000 decades out of range
+
+
+statement error
+SELECT to_years(3000000000);
+----
+db error: ERROR: Interval value 3000000000 years out of range
+
+
+statement error
+SELECT to_quarters(3000000000);
+----
+db error: ERROR: Interval value 3000000000 quarters out of range
+
+
+statement error
+SELECT to_months(3000000000);
+----
+db error: ERROR: Interval value 3000000000 months out of range
+
+
+statement error
+SELECT to_weeks(3000000000);
+----
+db error: ERROR: Interval value 3000000000 weeks out of range
+
+
+statement error
+SELECT to_days(3000000000);
+----
+db error: ERROR: Interval value 3000000000 days out of range
+
+
+statement error (22008)
+SELECT to_days(3000000000);
+
+
+query
+SELECT to_days(2147483647) AS days, to_months(-2147483648) AS months, TRY(to_weeks(3000000000)) AS weeks;
+----
+days	months	weeks
+2147483647 days	-178956970 years -8 mons	NULL

@@ -74,7 +74,9 @@ class PhysicalUngroupedAggregate : public PhysicalOperator {
     return PipelineExternalInputSupport::SUPPORTED;
   }
 
-  bool SinkOrderDependent() const override;
+  bool SinkOrderDependent() const override {
+    return AggregateObject::AnyDependsOnOrder(aggregates);
+  }
 
  private:
   //! Finalize the distinct aggregates

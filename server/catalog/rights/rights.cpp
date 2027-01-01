@@ -409,12 +409,9 @@ PrivilegeCheck InBoth(const CatalogView& view, const RoleAccess& role,
 void PrivilegeCheck::Throw(std::string_view name) const {
   if (_denial == Denial::Statement) {
     const auto requirement = RequirementOf(_rule);
-    THROW_SQL_ERROR_FROM_DATA((irs::pg::SqlErrorData{
-      .errcode = ERRCODE_INSUFFICIENT_PRIVILEGE,
-      .errmsg = absl::Substitute(requirement.message, name),
-      .errdetail = std::string{requirement.detail},
-      .errhint = std::string{requirement.hint},
-    }));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+                    ERR_MSG(absl::Substitute(requirement.message, name)),
+                    ERR_DETAIL(requirement.detail), ERR_HINT(requirement.hint));
   }
   const auto& header = _object->header;
   switch (_denial) {
@@ -473,18 +470,6 @@ const CatalogVersion& RightsInVersion::VersionOf(Oid oid) const noexcept {
   }
   const auto& stored = _view.Stored();
   return &_version == &stored || !_version.Find(oid) ? stored : _version;
-}
-
-const Object* RightsInVersion::Find(Oid oid) const noexcept {
-  return VersionOf(oid).Find(oid).get();
-}
-
-Oid RightsInVersion::PlaceOf(const Object& object) const noexcept {
-  return VersionOf(object.header.oid).PlaceOf(object);
-}
-
-const RoleAccess& RightsInVersion::RoleIn(Oid place) const noexcept {
-  return _version.Roles().In(_role, place);
 }
 
 AclMode RightsInVersion::Held(const RoleAccess& role, const Object& object,
@@ -683,13 +668,13 @@ bool RightsInVersion::SeesByGrants(const RoleAccess& role,
   const auto& kind = RightsOf(header.kind);
   switch (header.kind) {
     case Kind::Subscription:
-    case Kind::Secret:
       return role.Uses(owner);
     case Kind::Schema:
     case Kind::Sequence:
     case Kind::Type:
     case Kind::Job:
     case Kind::Server:
+    case Kind::Secret:
     case Kind::Function:
     case Kind::Table:
     case Kind::View:
@@ -825,11 +810,8 @@ bool SeesActivityOf(const CatalogView& view, const RoleAccess& observer,
          access.Uses(duckdb::RoleCapability::ReadAllStats);
 }
 
-std::optional<AclMode> ParsePrivilege(std::string_view keyword, Kind kind) {
-  const auto allowed = RightsOf(kind).privileges;
-  if (absl::EqualsIgnoreCase(keyword, "ALL")) {
-    return allowed;
-  }
+std::optional<AclMode> FindPrivilege(std::string_view keyword,
+                                     AclMode allowed) {
   if (absl::EqualsIgnoreCase(keyword, "TEMP")) {
     keyword = "TEMPORARY";
   }
@@ -841,6 +823,13 @@ std::optional<AclMode> ParsePrivilege(std::string_view keyword, Kind kind) {
     return std::nullopt;
   }
   return it->mode;
+}
+
+std::optional<AclMode> ParsePrivilege(std::string_view keyword, Kind kind) {
+  const auto allowed = RightsOf(kind).privileges;
+  return absl::EqualsIgnoreCase(keyword, "ALL")
+           ? allowed
+           : FindPrivilege(keyword, allowed);
 }
 
 Grantor BestGrantor(std::span<const Oid> roles, Oid owner, AclMode needed,

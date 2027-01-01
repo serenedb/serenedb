@@ -29,14 +29,18 @@
 
 namespace sdb::network::http::es {
 
+struct FieldType {
+  std::string type;
+};
+
 // Field name -> ES type, from the index mapping. Translation is type-aware:
 // text fields query through the inverted index, everything else through
 // plain predicates, unmapped fields match nothing (like ES). "_id" is
 // implicitly a keyword.
-using FieldTypes = irs::containers::FlatHashMap<std::string, std::string>;
+using FieldTypes = irs::containers::FlatHashMap<std::string, FieldType>;
 
 // Parses es_mapping() output ({"properties":{"f":{"type":"text"},...}}).
-bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out);
+bool ParseFieldTypes(std::string_view mapping_json, FieldTypes& out);
 
 // One aggregation request; sub-aggregations are not supported.
 struct Aggregation {

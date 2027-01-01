@@ -105,9 +105,7 @@ LogicalType ParseTypeName(std::string_view str, ClientContext& context) {
   }
   try {
     return Parser{context}.ParseType(str);
-  } catch (const OutOfMemoryException&) {
-    throw;
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     const std::vector<std::string> candidates{std::begin(kSuggestedTypes),
                                               std::end(kSuggestedTypes)};
     THROW_SQL_ERROR(
@@ -123,17 +121,14 @@ LogicalType ParseTypeName(std::string_view str, ClientContext& context) {
   }
 }
 
-using sdb::catalog::NameSet;
-
 Value ConstantOf(ClientContext& context, const Expression& bound,
                  std::string_view what, QueryLocation location) {
-  if (bound.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    return downCast<BoundConstantExpression>(bound).GetValue();
+  if (const auto* value = BoundConstantExpression::TryGet(bound)) {
+    return *value;
   }
   if (!bound.IsFoldable()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG(what, " is not a constant"),
-                    CURSOR_POS(location.CursorPosition()));
+                    ERR_MSG(what, " is not a constant"), CURSOR_POS(location));
   }
   return ExpressionExecutor::EvaluateScalar(context, bound);
 }
@@ -204,7 +199,7 @@ LogicalType Binder::BindLogicalType(const ParsedExpression& expression) {
                     ERR_MSG("Expected a type returning expression, but got "
                             "expression of type '",
                             bound->GetReturnType().ToString(), "'"),
-                    CURSOR_POS(location.CursorPosition()));
+                    CURSOR_POS(location));
   }
   return TypeValue::GetType(
     ConstantOf(context, *bound, "Type expression", location));

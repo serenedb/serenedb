@@ -18,10 +18,8 @@ namespace duckdb {
 
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
   BoundAggregateExpression& aggr, std::unique_ptr<Expression>& expr_ptr) {
-  const bool has_callback =
-    aggr.Function().GetCallbacks().HasStatisticsCallback();
-  auto stats = PropagateArguments(aggr.GetChildrenMutable(), has_callback);
-  if (!has_callback) {
+  auto stats = PropagateArguments(aggr.GetChildrenMutable());
+  if (!aggr.Function().GetCallbacks().HasStatisticsCallback()) {
     return nullptr;
   }
   if (mode == StatisticsPropagationMode::FILTER_SIMPLIFICATION) {

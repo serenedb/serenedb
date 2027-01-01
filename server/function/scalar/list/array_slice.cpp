@@ -13,6 +13,10 @@
 #include <cstdlib>
 #include <utility>
 
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -60,321 +64,190 @@ std::unique_ptr<FunctionData> ListSliceBindData::Copy() const {
 
 namespace {
 
-template<typename INDEX_TYPE>
-idx_t CalculateSliceLength(idx_t begin, idx_t end, INDEX_TYPE step,
-                           bool svalid) {
-  if (step < 0) {
-    step = std::abs(step);
-  }
-  if (step == 0 && svalid) {
-    throw InvalidInputException("Slice step cannot be zero");
-  }
-  if (step == 1) {
-    return NumericCast<idx_t>(end - begin);
-  } else if (static_cast<idx_t>(step) >= (end - begin)) {
-    return 1;
-  }
-  if ((end - begin) % UnsafeNumericCast<idx_t>(step) != 0) {
-    return (end - begin) / UnsafeNumericCast<idx_t>(step) + 1;
-  }
-  return (end - begin) / UnsafeNumericCast<idx_t>(step);
-}
-
 struct BlobSliceOperations {
-  static constexpr bool kFromZero = false;
+  using Type = string_t;
 
   static int64_t ValueLength(const string_t& value) {
     return UnsafeNumericCast<int64_t>(value.GetSize());
   }
 
-  static string_t SliceValue(Vector& result, string_t input, int64_t begin,
-                             int64_t end) {
+  static string_t SliceValue(Vector& result, const string_t& input,
+                             int64_t begin, int64_t end) {
     return SubstringASCII(result, input, begin + 1, end - begin);
-  }
-
-  static string_t SliceValueWithSteps(Vector& result, SelectionVector& sel,
-                                      string_t input, int64_t begin,
-                                      int64_t end, int64_t step,
-                                      idx_t& sel_idx) {
-    throw InternalException("Slicing with steps is not supported for strings");
   }
 };
 
 struct StringSliceOperations {
-  static constexpr bool kFromZero = false;
+  using Type = string_t;
 
   static int64_t ValueLength(const string_t& value) {
     return Length<string_t, int64_t>(value);
   }
 
-  static string_t SliceValue(Vector& result, string_t input, int64_t begin,
-                             int64_t end) {
+  static string_t SliceValue(Vector& result, const string_t& input,
+                             int64_t begin, int64_t end) {
     return SubstringUnicode(result, input, begin + 1, end - begin);
-  }
-
-  static string_t SliceValueWithSteps(Vector& result, SelectionVector& sel,
-                                      string_t input, int64_t begin,
-                                      int64_t end, int64_t step,
-                                      idx_t& sel_idx) {
-    throw InternalException("Slicing with steps is not supported for strings");
   }
 };
 
+template<bool FROM_ZERO>
 struct ListSliceOperations {
-  static constexpr bool kFromZero = false;
+  using Type = list_entry_t;
+  static constexpr bool kFromZero = FROM_ZERO;
 
   static int64_t ValueLength(const list_entry_t& value) {
     return UnsafeNumericCast<int64_t>(value.length);
   }
 
-  static list_entry_t SliceValue(Vector& result, list_entry_t input,
+  static list_entry_t SliceValue(Vector& result, const list_entry_t& input,
                                  int64_t begin, int64_t end) {
-    input.offset = UnsafeNumericCast<uint64_t>(
-      UnsafeNumericCast<int64_t>(input.offset) + begin);
-    input.length = UnsafeNumericCast<uint64_t>(end - begin);
-    return input;
-  }
-
-  static list_entry_t SliceValueWithSteps(Vector& result, SelectionVector& sel,
-                                          list_entry_t input, int64_t begin,
-                                          int64_t end, int64_t step,
-                                          idx_t& sel_idx) {
-    if (end - begin == 0) {
-      input.length = 0;
-      input.offset = sel_idx;
-      return input;
-    }
-    input.length =
-      CalculateSliceLength(UnsafeNumericCast<idx_t>(begin),
-                           UnsafeNumericCast<idx_t>(end), step, true);
-    idx_t child_idx = input.offset + UnsafeNumericCast<idx_t>(begin);
-    if (step < 0) {
-      child_idx = input.offset + UnsafeNumericCast<idx_t>(end) - 1;
-    }
-    input.offset = sel_idx;
-    for (idx_t i = 0; i < input.length; i++) {
-      sel.set_index(sel_idx, child_idx);
-      child_idx += static_cast<idx_t>(step);  // intentional overflow??
-      sel_idx++;
-    }
-    return input;
+    return {input.offset + UnsafeNumericCast<idx_t>(begin),
+            UnsafeNumericCast<idx_t>(end - begin)};
   }
 };
 
-struct VectorSliceOperations : ListSliceOperations {
-  static constexpr bool kFromZero = true;
-};
-
-template<typename INPUT_TYPE, typename INDEX_TYPE>
-void ClampIndex(INDEX_TYPE& index, const INPUT_TYPE& value,
-                const INDEX_TYPE length, bool is_min) {
-  if (index < 0) {
-    index = (!is_min) ? index + 1 : index;
-    index = length + index;
-    return;
-  } else if (index > length) {
-    index = length;
+//! Positions count from 1, and from -1 backwards; turns them into offsets
+//! within the elements
+void ClampSlice(int64_t& begin, int64_t& end, int64_t length) {
+  begin -= begin != 0 && begin != std::numeric_limits<int64_t>::min();
+  if (begin < -length) {
+    begin = 0;
+    if (end < -length) {
+      end = 0;
+      return;
+    }
   }
-  return;
+  const auto clamp = [&](int64_t index) {
+    return index < 0 ? index + 1 + length : std::min(index, length);
+  };
+  begin = clamp(begin);
+  end = std::max(begin, clamp(end));
 }
 
-template<typename INPUT_TYPE, typename INDEX_TYPE, typename OP>
-bool ClampSlice(const INPUT_TYPE& value, INDEX_TYPE& begin, INDEX_TYPE& end) {
-  // Clamp offsets
-  begin =
-    (begin != 0 && begin != (INDEX_TYPE)std::numeric_limits<int64_t>::min())
-      ? begin - 1
-      : begin;
-
-  bool is_min = false;
-  if (begin == (INDEX_TYPE)std::numeric_limits<int64_t>::min()) {
-    begin++;
-    is_min = true;
-  }
-
-  const auto length = OP::ValueLength(value);
-  if (begin < 0 && -begin > length && end < 0 && end < -length) {
-    begin = 0;
-    end = 0;
-    return true;
-  }
-  if (begin < 0 && -begin > length) {
-    begin = 0;
-  }
-  ClampIndex(begin, value, length, is_min);
-  ClampIndex(end, value, length, false);
-  end = std::max<INDEX_TYPE>(begin, end);
-
-  return true;
+[[noreturn]] IRS_NO_INLINE void ThrowZeroStep() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Slice step cannot be zero"));
 }
 
-template<typename INPUT_TYPE, typename INDEX_TYPE, typename OP>
-void ExecuteFlatSlice(Vector& result, Vector& list_vector, Vector& begin_vector,
-                      Vector& end_vector, optional_ptr<Vector> step_vector,
-                      const idx_t count, SelectionVector& sel, idx_t& sel_idx,
-                      optional_ptr<Vector> result_child_vector,
-                      bool begin_is_empty, bool end_is_empty) {
-  UnifiedVectorFormat list_data, begin_data, end_data, step_data;
-  idx_t sel_length = 0;
+list_entry_t SliceWithSteps(const list_entry_t& input, int64_t begin,
+                            int64_t end, int64_t step, SelectionVector& sel,
+                            idx_t& sel_idx) {
+  if (begin == end) {
+    return {sel_idx, 0};
+  }
+  if (step == 0) {
+    ThrowZeroStep();
+  }
+  const auto stride = static_cast<idx_t>(std::abs(step));
+  const list_entry_t result{
+    sel_idx, (static_cast<idx_t>(end - begin) + stride - 1) / stride};
+  auto child_idx =
+    input.offset + static_cast<idx_t>(step < 0 ? end - 1 : begin);
+  for (idx_t i = 0; i < result.length; i++) {
+    sel.set_index(sel_idx++, child_idx);
+    child_idx += static_cast<idx_t>(step);
+  }
+  return result;
+}
 
-  list_vector.ToUnifiedFormat(list_data);
-  begin_vector.ToUnifiedFormat(begin_data);
-  end_vector.ToUnifiedFormat(end_data);
-  if (step_vector) {
-    step_vector->ToUnifiedFormat(step_data);
-    sel.Initialize(ListVector::GetTotalEntryCount(list_vector));
+template<typename OP>
+void ExecuteSlice(DataChunk& args, const ListSliceBindData& info,
+                  Vector& result) {
+  using T = OP::Type;
+  const auto count = args.size();
+  const auto indexes = [&](idx_t column, bool is_empty) {
+    return column < args.ColumnCount() && !is_empty
+             ? std::optional(args.data[column].Values<int64_t>())
+             : std::nullopt;
+  };
+  const auto inputs = args.data[0].Values<T>();
+  const auto begins = indexes(1, info.begin_is_empty);
+  const auto ends = indexes(2, info.end_is_empty);
+  const auto steps = indexes(3, false);
+
+  SelectionVector sel;
+  idx_t sel_idx = 0;
+  if (steps) {
+    sel.Initialize(ListVector::GetTotalEntryCount(args.data[0]));
   }
 
-  auto result_data = FlatVector::Writer<INPUT_TYPE>(result, count);
+  auto result_data = FlatVector::Writer<T>(result, count);
   for (idx_t i = 0; i < count; ++i) {
-    auto list_idx = list_data.sel->get_index(i);
-    auto begin_idx = begin_data.sel->get_index(i);
-    auto end_idx = end_data.sel->get_index(i);
-    auto step_idx = step_vector ? step_data.sel->get_index(i) : 0;
-
-    auto list_valid = list_data.validity.RowIsValid(list_idx);
-    auto begin_valid = begin_data.validity.RowIsValid(begin_idx);
-    auto end_valid = end_data.validity.RowIsValid(end_idx);
-    auto step_valid = step_vector && step_data.validity.RowIsValid(step_idx);
-
-    if (!list_valid || !begin_valid || !end_valid ||
-        (step_vector && !step_valid)) {
+    const auto input = inputs[i];
+    if (!input.IsValid() || (begins && !(*begins)[i].IsValid()) ||
+        (ends && !(*ends)[i].IsValid()) || (steps && !(*steps)[i].IsValid())) {
       result_data.WriteNull();
       continue;
     }
 
-    auto sliced = UnifiedVectorFormat::GetData<INPUT_TYPE>(list_data)[list_idx];
-    auto begin =
-      begin_is_empty
-        ? 0
-        : UnifiedVectorFormat::GetData<INDEX_TYPE>(begin_data)[begin_idx];
-    auto end = end_is_empty
-                 ? OP::ValueLength(sliced)
-                 : UnifiedVectorFormat::GetData<INDEX_TYPE>(end_data)[end_idx];
-    if constexpr (OP::kFromZero) {
-      const auto length = OP::ValueLength(sliced);
-      if (!begin_is_empty) {
-        begin = std::clamp<INDEX_TYPE>(begin, 0, length) + 1;
+    const auto& value = input.GetValue();
+    const auto length = OP::ValueLength(value);
+    auto begin = begins ? (*begins)[i].GetValue() : 0;
+    auto end = ends ? (*ends)[i].GetValue() : length;
+    if constexpr (requires { requires OP::kFromZero; }) {
+      if (begins) {
+        begin = std::clamp<int64_t>(begin, 0, length) + 1;
       }
-      if (!end_is_empty) {
-        end = std::clamp<INDEX_TYPE>(end, -1, length) + 1;
+      if (ends) {
+        end = std::clamp<int64_t>(end, -1, length) + 1;
       }
     }
-    auto step =
-      step_vector
-        ? UnifiedVectorFormat::GetData<INDEX_TYPE>(step_data)[step_idx]
-        : 1;
-
+    const auto step = steps ? (*steps)[i].GetValue() : 1;
     if (step < 0) {
       std::swap(begin, end);
-      begin = end_is_empty ? 0 : begin;
-      end = begin_is_empty ? OP::ValueLength(sliced) : end;
+      begin = ends ? begin : 0;
+      end = begins ? end : length;
     }
+    ClampSlice(begin, end, length);
 
-    bool clamp_result = false;
-    if (step_valid || step == 1) {
-      clamp_result = ClampSlice<INPUT_TYPE, INDEX_TYPE, OP>(sliced, begin, end);
-    }
-
-    idx_t length = 0;
-    if (end - begin > 0) {
-      length =
-        CalculateSliceLength(UnsafeNumericCast<idx_t>(begin),
-                             UnsafeNumericCast<idx_t>(end), step, step_valid);
-    }
-    sel_length += length;
-
-    if (!clamp_result) {
-      result_data.WriteNull();
-    } else if (step_vector) {
-      result_data.WriteValue(OP::SliceValueWithSteps(result, sel, sliced, begin,
-                                                     end, step, sel_idx));
-    } else if constexpr (std::is_same_v<INPUT_TYPE, string_t>) {
-      result_data.WriteStringRef(OP::SliceValue(result, sliced, begin, end));
+    if constexpr (std::is_same_v<T, string_t>) {
+      D_ASSERT(!steps);
+      result_data.WriteStringRef(OP::SliceValue(result, value, begin, end));
     } else {
-      result_data.WriteValue(OP::SliceValue(result, sliced, begin, end));
+      result_data.WriteValue(
+        steps ? SliceWithSteps(value, begin, end, step, sel, sel_idx)
+              : OP::SliceValue(result, value, begin, end));
     }
   }
-  if (step_vector) {
-    result_child_vector->Slice(sel, sel_length);
-    result_child_vector->Flatten();
-    ListVector::SetListSize(result, sel_length);
+  if constexpr (std::is_same_v<T, string_t>) {
+    StringVector::AddHeapReference(result, args.data[0]);
+  } else if (steps) {
+    auto& child = ListVector::GetChildMutable(result);
+    child.Slice(sel, sel_idx);
+    child.Flatten();
+    ListVector::SetListSize(result, sel_idx);
   }
-}
-
-template<typename INPUT_TYPE, typename INDEX_TYPE, typename OP>
-void ExecuteSlice(Vector& result, Vector& list_or_str_vector,
-                  Vector& begin_vector, Vector& end_vector,
-                  optional_ptr<Vector> step_vector, const idx_t count,
-                  bool begin_is_empty, bool end_is_empty) {
-  optional_ptr<Vector> result_child_vector;
-  if (step_vector) {
-    result_child_vector = &ListVector::GetChildMutable(result);
-  }
-
-  SelectionVector sel;
-  idx_t sel_idx = 0;
-
-  ExecuteFlatSlice<INPUT_TYPE, INDEX_TYPE, OP>(
-    result, list_or_str_vector, begin_vector, end_vector, step_vector, count,
-    sel, sel_idx, result_child_vector, begin_is_empty, end_is_empty);
   result.Verify();
 }
 
 void ArraySliceFunction(DataChunk& args, ExpressionState& state,
                         Vector& result) {
   D_ASSERT(args.ColumnCount() == 3 || args.ColumnCount() == 4);
-  D_ASSERT(args.data.size() == 3 || args.data.size() == 4);
-  auto count = args.size();
 
   if (result.GetType().id() == LogicalTypeId::SQLNULL) {
-    ConstantVector::SetNull(result, count_t(count));
+    ConstantVector::SetNull(result, count_t(args.size()));
     return;
-  }
-
-  Vector& input = args.data[0];
-  Vector& begin_vector = args.data[1];
-  Vector& end_vector = args.data[2];
-
-  optional_ptr<Vector> step_vector;
-  if (args.ColumnCount() == 4) {
-    step_vector = &args.data[3];
   }
 
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<ListSliceBindData>(*func_expr.BindInfo());
-  auto begin_is_empty = info.begin_is_empty;
-  auto end_is_empty = info.end_is_empty;
   switch (result.GetType().id()) {
-    case LogicalTypeId::LIST: {
+    case LogicalTypeId::LIST:
       ListVector::GetChildMutable(result).Reference(
-        ListVector::GetChild(input));
-      const auto slice = [&]<typename Operations>(Operations) {
-        ExecuteSlice<list_entry_t, int64_t, Operations>(
-          result, input, begin_vector, end_vector, step_vector, count,
-          begin_is_empty, end_is_empty);
-      };
-      if (info.from_zero) {
-        slice(VectorSliceOperations{});
-      } else {
-        slice(ListSliceOperations{});
-      }
+        ListVector::GetChild(args.data[0]));
+      irs::Resolve(info.from_zero, [&]<bool FROM_ZERO> {
+        ExecuteSlice<ListSliceOperations<FROM_ZERO>>(args, info, result);
+      });
       break;
-    }
     case LogicalTypeId::BLOB:
-      ExecuteSlice<string_t, int64_t, BlobSliceOperations>(
-        result, input, begin_vector, end_vector, step_vector, count,
-        begin_is_empty, end_is_empty);
-      StringVector::AddHeapReference(result, input);
+      ExecuteSlice<BlobSliceOperations>(args, info, result);
       break;
     case LogicalTypeId::VARCHAR:
-      ExecuteSlice<string_t, int64_t, StringSliceOperations>(
-        result, input, begin_vector, end_vector, step_vector, count,
-        begin_is_empty, end_is_empty);
-      StringVector::AddHeapReference(result, input);
+      ExecuteSlice<StringSliceOperations>(args, info, result);
       break;
     default:
-      throw NotImplementedException("Specifier type not implemented");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Specifier type not implemented"));
   }
 }
 
@@ -391,15 +264,14 @@ bool CheckIfParamIsEmpty(std::unique_ptr<duckdb::Expression>& param) {
       return true;
     }
   }
-  if (param->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    auto& value = downCast<BoundConstantExpression>(*param).GetValue();
-    if (!value.IsNull() && ListValue::GetChildren(value).empty()) {
-      return true;
-    }
+  const auto* value = BoundConstantExpression::TryGetNotNull(*param);
+  if (value && ListValue::GetChildren(*value).empty()) {
+    return true;
   }
   // the user has entered a list instead of a BIGINT
-  throw BinderException(
-    "The upper and lower bounds of the slice must be a BIGINT");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+    ERR_MSG("The upper and lower bounds of the slice must be a BIGINT"));
 }
 
 std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput& input) {
@@ -432,11 +304,12 @@ std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput& input) {
     case LogicalTypeId::VARCHAR:
       // string slice returns a string
       if (bound_function.GetArguments().size() == 4) {
-        throw NotImplementedException(
-          "Slice with steps has not been implemented for string types, you can "
-          "consider rewriting your query as "
-          "follows:\n SELECT array_to_string((str_split(string, "
-          "'')[begin:end:step], '');");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG(
+            "Slice with steps has not been implemented for string types, you "
+            "can consider rewriting your query as follows:\n SELECT "
+            "array_to_string((str_split(string, '')[begin:end:step], '');"));
       }
       if (arguments[0]->GetReturnType().IsJSONType()) {
         // This is needed to avoid producing invalid JSON
@@ -457,8 +330,9 @@ std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput& input) {
       bound_function.SetReturnType(LogicalType::SQLNULL);
       break;
     default:
-      throw BinderException(
-        "ARRAY_SLICE can only operate on LISTs and VARCHARs");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("ARRAY_SLICE can only operate on LISTs and VARCHARs"));
   }
 
   bool begin_is_empty = CheckIfParamIsEmpty(arguments[1]);
@@ -474,18 +348,6 @@ std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput& input) {
     bound_function.GetReturnType(), begin_is_empty, end_is_empty, from_zero);
 }
 
-bool TryGetConstantSliceIndex(const Expression& expression, int64_t& result) {
-  if (expression.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  auto& value = downCast<BoundConstantExpression>(expression).GetValue();
-  if (value.IsNull()) {
-    return false;
-  }
-  result = value.GetValue<int64_t>();
-  return true;
-}
-
 std::unique_ptr<BaseStatistics> ArraySlicePropagateStats(
   ClientContext& context, FunctionStatisticsInput& input) {
   auto& expr = input.expr;
@@ -496,20 +358,21 @@ std::unique_ptr<BaseStatistics> ArraySlicePropagateStats(
   }
 
   auto& bind_data = downCast<ListSliceBindData>(*input.bind_data);
-  int64_t begin = 0;
-  if (!bind_data.begin_is_empty &&
-      (!TryGetConstantSliceIndex(*children[1], begin) || begin < 0)) {
+  const auto begin = bind_data.begin_is_empty
+                       ? 0
+                       : BoundConstantExpression::TryGetInt64(*children[1]);
+  if (!begin || *begin < 0) {
     return nullptr;
   }
-  idx_t start_character_index = begin > 0 ? NumericCast<idx_t>(begin - 1) : 0;
+  idx_t start_character_index = *begin > 0 ? NumericCast<idx_t>(*begin - 1) : 0;
 
   optional_idx character_count;
   if (!bind_data.end_is_empty) {
-    int64_t end = 0;
-    if (!TryGetConstantSliceIndex(*children[2], end) || end < 0) {
+    const auto end = BoundConstantExpression::TryGetInt64(*children[2]);
+    if (!end || *end < 0) {
       return nullptr;
     }
-    auto end_character_count = NumericCast<idx_t>(end);
+    auto end_character_count = NumericCast<idx_t>(*end);
     character_count = end_character_count > start_character_index
                         ? (end_character_count - start_character_index)
                         : 0;
@@ -529,9 +392,8 @@ std::unique_ptr<ParsedExpression> ArraySliceUnbind(FunctionUnbindInput& input) {
     if (child.GetReturnType().id() != LogicalTypeId::LIST) {
       continue;
     }
-    if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      auto& value = downCast<BoundConstantExpression>(child).GetValue();
-      if (!value.IsNull() && ListValue::GetChildren(value).empty()) {
+    if (const auto* value = BoundConstantExpression::TryGet(child)) {
+      if (!value->IsNull() && ListValue::GetChildren(*value).empty()) {
         continue;
       }
     } else if (child.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {

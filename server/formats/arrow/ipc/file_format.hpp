@@ -13,8 +13,7 @@
 
 #include "iresearch/utils/typedefs.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 // Files start with the magic padded to eight bytes and end with the bare magic
 constexpr char kArrowIPCFileMagic[] = "ARROW1\0";
@@ -26,5 +25,4 @@ static_assert(sizeof(kArrowIPCFileMagic) == kArrowIPCFileHeaderSize,
 constexpr idx_t kArrowIPCFileFooterTailSize =
   sizeof(int32_t) + kArrowIPCFileMagicSize;
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

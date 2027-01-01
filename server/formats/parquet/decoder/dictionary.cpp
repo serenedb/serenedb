@@ -13,12 +13,13 @@
 
 #include <algorithm>
 #include <memory>
-#include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -41,8 +42,7 @@ DictionaryDecoder::DictionaryDecoder(ColumnReader& reader)
   : reader(reader),
     offset_buffer(reader.encoding_buffers[0]),
     valid_sel(STANDARD_VECTOR_SIZE),
-    dictionary_selection_vector(STANDARD_VECTOR_SIZE),
-    dictionary_size(0) {}
+    dictionary_selection_vector(STANDARD_VECTOR_SIZE) {}
 
 void DictionaryDecoder::InitializeDictionary(
   idx_t new_dictionary_size, optional_ptr<TableFilterState> filter_state,
@@ -89,8 +89,9 @@ void DictionaryDecoder::ConvertDictToSelVec(uint32_t* offsets,
     auto row_idx = rows.get_index(idx);
     auto offset = offsets[idx];
     if (offset >= dictionary_size) {
-      throw std::runtime_error(
-        "Parquet file is likely corrupted, dictionary offset out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Parquet file is likely corrupted, dictionary "
+                              "offset out of range"));
     }
     dictionary_selection_vector.set_index(row_idx, offset);
   }
@@ -114,8 +115,9 @@ idx_t DictionaryDecoder::GetValidValues(uint8_t* defines, idx_t read_count,
 idx_t DictionaryDecoder::Read(uint8_t* defines, idx_t read_count,
                               Vector& result, idx_t result_offset) {
   if (!dictionary) {
-    throw std::runtime_error(
-      "Parquet file is likely corrupted, missing dictionary");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Parquet file is likely corrupted, missing dictionary"));
   }
   idx_t valid_count = GetValidValues(defines, read_count, result_offset);
   if (valid_count == read_count) {
@@ -130,8 +132,9 @@ idx_t DictionaryDecoder::Read(uint8_t* defines, idx_t read_count,
       max_index = std::max(max_index, dictionary_selection_vector[idx]);
     }
     if (max_index >= dictionary_size) {
-      throw std::runtime_error(
-        "Parquet file is likely corrupted, dictionary offset out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Parquet file is likely corrupted, dictionary "
+                              "offset out of range"));
     }
   } else if (valid_count > 0) {
     // for the valid entries - decode the offsets
@@ -161,16 +164,13 @@ idx_t DictionaryDecoder::Read(uint8_t* defines, idx_t read_count,
 
 void DictionaryDecoder::Skip(uint8_t* defines, idx_t skip_count) {
   if (!dictionary) {
-    throw std::runtime_error(
-      "Parquet file is likely corrupted, missing dictionary");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Parquet file is likely corrupted, missing dictionary"));
   }
   idx_t valid_count = reader.GetValidCount(defines, skip_count);
   // skip past the valid offsets
   dict_decoder->Skip(NumericCast<uint32_t>(valid_count));
-}
-
-bool DictionaryDecoder::CanFilter(const TableFilterState& filter_state) {
-  return dictionary_size > 0 && filter_state.can_cache;
 }
 
 void DictionaryDecoder::CreateFilterCache(TableFilterState& state) {
@@ -206,8 +206,9 @@ void DictionaryDecoder::Filter(uint8_t* defines, const idx_t read_count,
                                Vector& result, SelectionVector& sel,
                                idx_t& approved_tuple_count) {
   if (!dictionary) {
-    throw std::runtime_error(
-      "Parquet file is likely corrupted, missing dictionary");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Parquet file is likely corrupted, missing dictionary"));
   }
   D_ASSERT(filter_cache);
   Read(defines, read_count, result, 0);

@@ -16,13 +16,13 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/session/result/batched_data_collection.hpp"
 
 namespace duckdb {
-
-RetainedResultCollection::~RetainedResultCollection() = default;
 
 //===--------------------------------------------------------------------===//
 // ChunkRetainedCollection
@@ -52,16 +52,11 @@ ChunkRetainedCollection::ChunkRetainedCollection(
       }
       break;
     default:
-      throw NotImplementedException("ChunkRetainedCollection for %s",
-                                    magic_enum::enum_name(memory_type));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("ChunkRetainedCollection for ",
+                              magic_enum::enum_name(memory_type)));
   }
 }
-
-ChunkRetainedCollection::ChunkRetainedCollection(
-  std::unique_ptr<ColumnDataCollection> collection_p)
-  : batch_ordered(false), collection(std::move(collection_p)) {}
-
-ChunkRetainedCollection::~ChunkRetainedCollection() = default;
 
 void ChunkRetainedCollection::Append(DataChunk& chunk, idx_t batch_index) {
   if (batch_ordered) {

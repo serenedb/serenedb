@@ -21,7 +21,9 @@
 namespace duckdb {
 
 struct UnboundTypeInfo final : public LogicalTypeInfo {
-  explicit UnboundTypeInfo(std::unique_ptr<ParsedExpression> expr_p);
+  explicit UnboundTypeInfo(std::unique_ptr<ParsedExpression> expr_p)
+    : LogicalTypeInfo(LogicalTypeInfoType::UNBOUND_TYPE_INFO),
+      expr(std::move(expr_p)) {}
 
   std::unique_ptr<ParsedExpression> expr;
 

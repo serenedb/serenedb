@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <exception>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -32,7 +33,6 @@
 #include "iresearch/parallel/operator_result_type.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/sort/row_format.hpp"
 #include "server/execution/sort/row_merge.hpp"
@@ -43,7 +43,14 @@ class PartsAhead {
  public:
   PartsAhead(duckdb::ClientContext& context,
              duckdb::StateWithBlockableTasks& reader, RowMerge& merge,
-             const RowFormat& format, size_t window);
+             const RowFormat& format, size_t window)
+    : _context{context},
+      _reader{reader},
+      _merge{merge},
+      _format{format},
+      _merger{format},
+      _slots(window),
+      _executor{context} {}
 
   PartsAhead(const PartsAhead&) = delete;
   PartsAhead& operator=(const PartsAhead&) = delete;
@@ -93,7 +100,7 @@ class PartsAhead {
   size_t _helpers ABSL_GUARDED_BY(_reader.lock) = 0;
   std::vector<Chunks> _free ABSL_GUARDED_BY(_reader.lock);
   std::vector<std::unique_ptr<Merger>> _idle ABSL_GUARDED_BY(_reader.lock);
-  duckdb::ErrorData _error ABSL_GUARDED_BY(_reader.lock);
+  std::exception_ptr _error ABSL_GUARDED_BY(_reader.lock);
   duckdb::TaskExecutor _executor;
 };
 

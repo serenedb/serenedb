@@ -1,0 +1,74 @@
+# A field of a NULL row has the field's type
+
+statement ok
+CREATE TYPE fnr_pair AS (a INT, b TEXT);
+
+
+statement ok
+CREATE TYPE fnr_outer AS (p fnr_pair, l INT[]);
+
+
+query
+SELECT pg_typeof((NULL::fnr_pair).a) AS a, pg_typeof((NULL::fnr_pair).b) AS b, pg_typeof((SELECT (NULL::fnr_pair).a)) AS scalar, pg_typeof(CASE WHEN false THEN (NULL::fnr_pair).a END) AS "case", pg_typeof((NULL::fnr_outer).l) AS list, pg_typeof(((NULL::fnr_outer).p).a) AS nested;
+----
+a	b	scalar	case	list	nested
+integer	text	integer	integer	integer[]	integer
+
+
+statement ok
+CREATE TABLE fnr_t AS SELECT (NULL::fnr_pair).a AS a, (NULL::fnr_pair).b AS b, ((NULL::fnr_outer).p).a AS nested;
+
+
+query
+SELECT attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = 'fnr_t'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attname	type
+a	integer
+b	text
+nested	integer
+
+
+statement ok
+INSERT INTO fnr_t VALUES (1, 'x', 2);
+
+
+query
+SELECT count(*) AS rows, sum(a) AS a, max(b) AS b, sum(nested) AS nested FROM fnr_t;
+----
+rows	a	b	nested
+2	1	x	2
+
+
+query
+SELECT coalesce((NULL::fnr_pair).a, 5) + 1 AS filled, (NULL::fnr_pair).a IS NULL AS missing, (SELECT max(v) FROM (SELECT (NULL::fnr_pair).a UNION ALL SELECT 3) u(v)) AS united;
+----
+filled	missing	united
+6	t	3
+
+
+statement ok
+CREATE VIEW fnr_v AS SELECT (NULL::fnr_pair).*;
+
+
+query
+SELECT attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = 'fnr_v'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attname	type
+a	integer
+b	text
+
+
+statement ok
+DROP VIEW fnr_v;
+
+
+statement ok
+DROP TABLE fnr_t;
+
+
+statement ok
+DROP TYPE fnr_outer;
+
+
+statement ok
+DROP TYPE fnr_pair;

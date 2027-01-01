@@ -1,0 +1,123 @@
+# fill() leaves NULL where the value would be out of range for the type, not only for its storage
+
+query
+SELECT k, fill(v) OVER (ORDER BY k) AS f FROM (VALUES (0, TIME '01:00:00'), (1, TIME '00:01:00'), (100, NULL)) t(k, v) ORDER BY k;
+----
+k	f
+0	01:00:00
+1	00:01:00
+100	NULL
+
+query
+SELECT k, fill(v) OVER (ORDER BY k) AS f FROM (VALUES (0, TIME '23:00:00'), (1, TIME '23:59:00'), (2, NULL)) t(k, v) ORDER BY k;
+----
+k	f
+0	23:00:00
+1	23:59:00
+2	NULL
+
+query
+SELECT k, fill(v) OVER (ORDER BY k) AS f FROM (VALUES (1, TIME '22:00:00'), (2, TIME '23:00:00'), (3, NULL), (4, NULL)) t(k, v) ORDER BY k;
+----
+k	f
+1	22:00:00
+2	23:00:00
+3	24:00:00
+4	NULL
+
+query
+SELECT k, fill(v) OVER (ORDER BY k) AS f FROM (VALUES (0, TIME_NS '01:00:00'), (1, TIME_NS '00:01:00'), (100, NULL)) t(k, v) ORDER BY k;
+----
+k	f
+0	01:00:00
+1	00:01:00
+100	NULL
+
+query
+SELECT k, fill(v) OVER (ORDER BY k) AS f FROM (VALUES (0, 0::DECIMAL(9,9)), (1, 0.9::DECIMAL(9,9)), (2, NULL)) t(k, v) ORDER BY k;
+----
+k	f
+0	0.000000000
+1	0.900000000
+2	NULL
+
+query
+SELECT k, fill(v) OVER (ORDER BY k) AS f FROM (VALUES (0, 0::DECIMAL(38,0)), (1, 90000000000000000000000000000000000000::DECIMAL(38,0)), (2, NULL)) t(k, v) ORDER BY k;
+----
+k	f
+0	0
+1	90000000000000000000000000000000000000
+2	NULL
+
+query
+SELECT k, fill(a::DECIMAL(4,0)) OVER w AS a, fill(b::DECIMAL(9,2)) OVER w AS b, fill(c::DECIMAL(4,4)) OVER w AS c FROM (VALUES (0, NULL, NULL, NULL), (1, 9998, -9999998.99, 0.9998), (2, 9999, -9999999.99, 0.9999), (3, NULL, NULL, NULL)) t(k, a, b, c) WINDOW w AS (ORDER BY k) ORDER BY k;
+----
+k	a	b	c
+0	9997	-9999997.99	0.9997
+1	9998	-9999998.99	0.9998
+2	9999	-9999999.99	0.9999
+3	NULL	NULL	NULL
+
+query
+SELECT k, fill(v) OVER (ORDER BY k) AS f FROM (VALUES (0, '200000-01-01'::TIMESTAMP_S), (1, '290000-01-01'::TIMESTAMP_S), (3, NULL)) t(k, v) ORDER BY k;
+----
+k	f
+0	200000-01-01 00:00:00
+1	290000-01-01 00:00:00
+3	NULL
+
+query
+SELECT k, fill(v) OVER (ORDER BY k) AS f FROM (VALUES (0, '200000-01-01'::TIMESTAMP_MS), (1, '290000-01-01'::TIMESTAMP_MS), (3, NULL)) t(k, v) ORDER BY k;
+----
+k	f
+0	200000-01-01 00:00:00
+1	290000-01-01 00:00:00
+3	NULL
+
+query
+SELECT k, fill(v) OVER (ORDER BY k) AS f FROM (VALUES (1, DATE '5881580-07-08'), (2, DATE '5881580-07-09'), (3, NULL), (4, NULL)) t(k, v) ORDER BY k;
+----
+k	f
+1	5881580-07-08
+2	5881580-07-09
+3	5881580-07-10
+4	NULL
+
+# Close to the maximum of the storage. The middle is 4611686018427387903.5, which DuckDB computes in DOUBLE.
+
+onlyif duckdb
+query
+SELECT k, fill(v) OVER (ORDER BY k) AS f FROM (VALUES (0, 0), (1, NULL), (2, 9223372036854775807)) t(k, v) ORDER BY k;
+----
+k	f
+0	0
+1	4611686018427387904
+2	9223372036854775807
+
+skipif duckdb
+query
+SELECT k, fill(v) OVER (ORDER BY k) AS f FROM (VALUES (0, 0), (1, NULL), (2, 9223372036854775807)) t(k, v) ORDER BY k;
+----
+k	f
+0	0
+1	4611686018427387903
+2	9223372036854775807
+
+query
+SELECT k, fill(v) OVER (ORDER BY k) AS f FROM (VALUES (0, 9223372036854775806), (1, NULL), (2, 9223372036854775807)) t(k, v) ORDER BY k;
+----
+k	f
+0	9223372036854775806
+1	9223372036854775806
+2	9223372036854775807
+
+# Within the range nothing changes
+
+query
+SELECT k, fill(v) OVER (ORDER BY k) AS f FROM (VALUES (0, TIME '01:00:00'), (1, NULL), (2, TIME '03:00:00'), (3, NULL)) t(k, v) ORDER BY k;
+----
+k	f
+0	01:00:00
+1	02:00:00
+2	03:00:00
+3	04:00:00

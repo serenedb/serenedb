@@ -31,7 +31,6 @@
 namespace irs {
 
 class ByGranularRange;
-struct FilterVisitor;
 
 struct ByGranularRangeOptions {
   using FilterType = ByGranularRange;

@@ -18,7 +18,8 @@
 namespace duckdb {
 
 class LogicalRecursiveCTE : public LogicalCTE {
-  LogicalRecursiveCTE();
+  LogicalRecursiveCTE()
+    : LogicalCTE(LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {}
 
  public:
   LogicalPlanSQLExportResult ToSQL(
@@ -33,7 +34,12 @@ class LogicalRecursiveCTE : public LogicalCTE {
                       idx_t column_count, bool union_all,
                       std::vector<std::unique_ptr<Expression>> key_targets,
                       std::unique_ptr<LogicalOperator> top,
-                      std::unique_ptr<LogicalOperator> bottom);
+                      std::unique_ptr<LogicalOperator> bottom)
+    : LogicalCTE(std::move(ctename_p), table_index, column_count,
+                 std::move(top), std::move(bottom),
+                 LogicalOperatorType::LOGICAL_RECURSIVE_CTE),
+      union_all(union_all),
+      key_targets(std::move(key_targets)) {}
 
   bool union_all;
   // Flag if recurring table is referenced, if not we do not copy ht into
@@ -44,17 +50,12 @@ class LogicalRecursiveCTE : public LogicalCTE {
   std::vector<LogicalType> internal_types;
 
  public:
-  InsertionOrderPreservingMap<std::string> ParamsToString() const override;
-
   std::vector<ColumnBinding> GetColumnBindings() override {
     return GenerateColumnBindings(table_index, column_count);
   }
 
   void Serialize(Serializer& serializer) const override;
   std::unique_ptr<LogicalOperator> Copy() const final;
-
-  std::vector<TableIndex> GetTableIndex() const override;
-  std::string GetName() const override;
 
  private:
   friend class LogicalPlanSQLExportContext;

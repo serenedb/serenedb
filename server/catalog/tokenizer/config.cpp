@@ -49,7 +49,7 @@ namespace {
 template<typename Options>
 duckdb::LogicalTypeId ResolveTermType(const Options& /*options*/,
                                       const duckdb::LogicalType& input) {
-  using Owner = typename Options::Owner;
+  using Owner = Options::Owner;
   const auto input_type = TextOrBytes(Owner::type_name(), input);
   if constexpr (requires { Owner::kTermType; }) {
     return Owner::kTermType;

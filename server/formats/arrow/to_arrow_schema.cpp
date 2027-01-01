@@ -17,33 +17,45 @@
 #include <cstdlib>
 #include <ranges>
 #include <string>
-#include <vector>
+#include <string_view>
 
-#include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/config.hpp"
-#include "iresearch/types/bit.hpp"
 #include "iresearch/types/interval.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/timezone.hpp"
-#include "iresearch/vector/cache.hpp"
-#include "iresearch/vector/data_chunk.hpp"
-#include "iresearch/vector/selection_cache.hpp"
-#include "server/formats/arrow/appender.hpp"
-#include "server/formats/arrow/arrow.hpp"
-#include "server/formats/arrow/schema_metadata.hpp"
+#include "server/formats/arrow/extension.hpp"
+#include "server/formats/arrow/schema_util.hpp"
+#include "server/formats/arrow/variant.hpp"
 
 namespace duckdb {
+namespace {
 
-std::unique_ptr<char[]> AddName(std::string_view name) {
-  auto name_ptr = std::make_unique_for_overwrite<char[]>(name.size() + 1);
-  name.copy(name_ptr.get(), name.size());
-  name_ptr[name.size()] = '\0';
-  return name_ptr;
+std::string DecimalFormat(const LogicalType& type, ArrowFormatVersion version) {
+  const auto bits = [&] {
+    // Before version 1.4 all decimals were int128
+    if (version <= ArrowFormatVersion::V1_4) {
+      return 128;
+    }
+    switch (type.InternalType()) {
+      case PhysicalType::INT16:
+      case PhysicalType::INT32:
+        return 32;
+      case PhysicalType::INT64:
+        return 64;
+      case PhysicalType::INT128:
+        return 128;
+      default:
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Unsupported internal type for a DECIMAL converted to Arrow"));
+    }
+  }();
+  return absl::StrCat("d:", DecimalType::GetWidth(type), ",",
+                      DecimalType::GetScale(type), ",", bits);
 }
 
-static std::string ArrowTimeZone(const std::string& name) {
+std::string ArrowTimeZone(const std::string& name) {
   const auto offset = datetime::TimeZone::FixedOffset(name);
   if (!offset) {
     return name;
@@ -55,444 +67,179 @@ static std::string ArrowTimeZone(const std::string& name) {
     absl::Dec(minutes % Interval::MINS_PER_HOUR, absl::kZeroPad2));
 }
 
-static void ReleaseDuckDBArrowSchema(ArrowSchema* schema) {
-  if (!schema || !schema->release) {
-    return;
-  }
-  schema->release = nullptr;
-  auto holder = static_cast<DuckDBArrowSchemaHolder*>(schema->private_data);
-  schema->private_data = nullptr;
-
-  delete holder;
-}
-
-void InitializeChild(ArrowSchema& child, DuckDBArrowSchemaHolder& root_holder,
-                     std::string_view name = {}) {
-  //! Child is cleaned up by parent
-  child.private_data = nullptr;
-  child.release = ReleaseDuckDBArrowSchema;
-
-  // Store the child schema
-  child.flags = ARROW_FLAG_NULLABLE;
-  root_holder.owned_type_names.push_back(AddName(name));
-
-  child.name = root_holder.owned_type_names.back().get();
-  child.n_children = 0;
-  child.children = nullptr;
-  child.metadata = nullptr;
-  child.dictionary = nullptr;
-}
-
-void SetArrowFormat(DuckDBArrowSchemaHolder& root_holder, ArrowSchema& child,
-                    const LogicalType& type, ClientProperties& options,
-                    ClientContext& context);
-
-void SetArrowStructFormat(DuckDBArrowSchemaHolder& root_holder,
-                          ArrowSchema& child, const LogicalType& type,
-                          ClientProperties& options, ClientContext& context,
-                          bool map_is_parent = false) {
-  child.format = "+s";
-  auto child_types = TupleType::NamedChildren(type);
-
-  child.n_children = NumericCast<int64_t>(child_types.size());
-  root_holder.nested_children.emplace_back();
-  root_holder.nested_children.back().resize(child_types.size());
-  root_holder.nested_children_ptr.emplace_back();
-  root_holder.nested_children_ptr.back().resize(child_types.size());
-  for (idx_t type_idx = 0; type_idx < child_types.size(); type_idx++) {
-    root_holder.nested_children_ptr.back()[type_idx] =
-      &root_holder.nested_children.back()[type_idx];
-  }
-  child.children =
-    child_types.empty() ? nullptr : &root_holder.nested_children_ptr.back()[0];
-  for (size_t type_idx = 0; type_idx < child_types.size(); type_idx++) {
-    InitializeChild(*child.children[type_idx], root_holder);
-    root_holder.owned_type_names.push_back(
-      AddName(child_types[type_idx].first.GetIdentifierName()));
-    child.children[type_idx]->name = root_holder.owned_type_names.back().get();
-    SetArrowFormat(root_holder, *child.children[type_idx],
-                   child_types[type_idx].second, options, context);
-  }
-  if (map_is_parent) {
-    child.children[0]->flags = 0;  // Set the 'keys' field to non-nullable
+const char* EnumFormat(const LogicalType& type) {
+  switch (EnumType::GetPhysicalType(type)) {
+    case PhysicalType::UINT8:
+      return "C";
+    case PhysicalType::UINT16:
+      return "S";
+    case PhysicalType::UINT32:
+      return "I";
+    default:
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported Enum Internal Type"));
   }
 }
 
-void SetArrowMapFormat(DuckDBArrowSchemaHolder& root_holder, ArrowSchema& child,
-                       const LogicalType& type, ClientProperties& options,
-                       ClientContext& context) {
-  child.format = "+m";
-  //! Map has one child which is a struct
-  child.n_children = 1;
-  root_holder.nested_children.emplace_back();
-  root_holder.nested_children.back().resize(1);
-  root_holder.nested_children_ptr.emplace_back();
-  root_holder.nested_children_ptr.back().push_back(
-    &root_holder.nested_children.back()[0]);
-  InitializeChild(root_holder.nested_children.back()[0], root_holder);
-  child.children = &root_holder.nested_children_ptr.back()[0];
-  child.children[0]->name = "entries";
-  child.children[0]->flags = 0;  // Set the 'entries' field to non-nullable
-  SetArrowStructFormat(root_holder, **child.children,
-                       ListType::GetChildType(type), options, context, true);
-}
-
-bool SetArrowExtension(DuckDBArrowSchemaHolder& root_holder, ArrowSchema& child,
-                       const LogicalType& type, ClientContext& context) {
-  if (HasArrowExtension(type)) {
-    auto arrow_extension = GetArrowExtension(type);
-    arrow_extension.PopulateArrowSchema(root_holder, child, type, context,
-                                        arrow_extension);
-    return true;
+//! The format of the values that the appender makes of this type
+std::string FormatOf(const LogicalType& type, const ArrowExtension* extension,
+                     const ClientProperties& options) {
+  if (extension && !extension->format.empty()) {
+    return std::string{extension->format};
   }
-  return false;
-}
-
-void SetArrowFormat(DuckDBArrowSchemaHolder& root_holder, ArrowSchema& child,
-                    const LogicalType& type, ClientProperties& options,
-                    ClientContext& context) {
-  if (type.Base().IsNamed()) {
-    // If it is a json type, we only export it as json if
-    // arrow_lossless_conversion = True
-    if (!(type.IsJSONType() && !options.arrow_lossless_conversion)) {
-      if (SetArrowExtension(root_holder, child, type, context)) {
-        return;
-      }
-    }
-  }
+  const bool large = options.arrow_offset_size == ArrowOffsetSize::LARGE;
+  // Views are only introduced in arrow format v1.4
+  const bool has_views =
+    options.arrow_output_version >= ArrowFormatVersion::V1_4;
   switch (type.id()) {
     case LogicalTypeId::BOOLEAN:
-      if (options.arrow_lossless_conversion) {
-        SetArrowExtension(root_holder, child, type, context);
-      } else {
-        child.format = "b";
-      }
-      break;
+      return "b";
     case LogicalTypeId::TINYINT:
-      child.format = "c";
-      break;
+      return "c";
     case LogicalTypeId::SMALLINT:
-      child.format = "s";
-      break;
+      return "s";
     case LogicalTypeId::INTEGER:
-      child.format = "i";
-      break;
+      return "i";
     case LogicalTypeId::BIGINT:
-      child.format = "l";
-      break;
+      return "l";
     case LogicalTypeId::UTINYINT:
-      child.format = "C";
-      break;
+      return "C";
     case LogicalTypeId::USMALLINT:
-      child.format = "S";
-      break;
+      return "S";
     case LogicalTypeId::UINTEGER:
-      child.format = "I";
-      break;
+      return "I";
     case LogicalTypeId::UBIGINT:
-      child.format = "L";
-      break;
+      return "L";
     case LogicalTypeId::FLOAT:
-      child.format = "f";
-      break;
-    case LogicalTypeId::UHUGEINT:
-    case LogicalTypeId::HUGEINT: {
-      if (options.arrow_lossless_conversion) {
-        SetArrowExtension(root_holder, child, type, context);
-      } else {
-        child.format = "d:38,0";
-      }
-      break;
-    }
+      return "f";
     case LogicalTypeId::DOUBLE:
-      child.format = "g";
-      break;
-    case LogicalTypeId::UUID: {
-      if (options.arrow_lossless_conversion) {
-        SetArrowExtension(root_holder, child, type, context);
-      } else if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
-        // UUID is cast to a regular (non-view) string by the appender, so never
-        // declare "vu".
-        child.format = "U";
-      } else {
-        child.format = "u";
-      }
-      break;
-    }
+      return "g";
+    case LogicalTypeId::HUGEINT:
+    case LogicalTypeId::UHUGEINT:
+      return "d:38,0";
+    case LogicalTypeId::DECIMAL:
+      return DecimalFormat(type, options.arrow_output_version);
+    case LogicalTypeId::UUID:
     case LogicalTypeId::VARCHAR:
-      if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
-        child.format = "U";
-      } else {
-        child.format = "u";
-      }
-      break;
-    case LogicalTypeId::DATE:
-      child.format = "tdD";
-      break;
-    case LogicalTypeId::TIME_TZ: {
-      if (options.arrow_lossless_conversion) {
-        SetArrowExtension(root_holder, child, type, context);
-      } else {
-        child.format = "ttu";
-      }
-      break;
-    }
-    case LogicalTypeId::TIME:
-      child.format = "ttu";
-      break;
-    case LogicalTypeId::TIME_NS:
-      child.format = "ttn";
-      break;
-    case LogicalTypeId::TIMESTAMP:
-      child.format = "tsu:";
-      break;
-    case LogicalTypeId::TIMESTAMP_TZ: {
-      root_holder.owned_type_names.push_back(
-        AddName(absl::StrCat("tsu:", ArrowTimeZone(options.time_zone))));
-      child.format = root_holder.owned_type_names.back().get();
-      break;
-    }
-    case LogicalTypeId::TIMESTAMP_TZ_NS: {
-      root_holder.owned_type_names.push_back(
-        AddName(absl::StrCat("tsn:", ArrowTimeZone(options.time_zone))));
-      child.format = root_holder.owned_type_names.back().get();
-      break;
-    }
-    case LogicalTypeId::TIMESTAMP_SEC:
-      child.format = "tss:";
-      break;
-    case LogicalTypeId::TIMESTAMP_NS:
-      child.format = "tsn:";
-      break;
-    case LogicalTypeId::TIMESTAMP_MS:
-      child.format = "tsm:";
-      break;
-    case LogicalTypeId::INTERVAL:
-      child.format = "tin";
-      break;
-    case LogicalTypeId::DECIMAL: {
-      uint8_t width, scale, bit_width;
-      if (options.arrow_output_version <= ArrowFormatVersion::V1_4) {
-        // Before version 1.4 all decimals were int128
-        bit_width = 128;
-      } else {
-        switch (type.InternalType()) {
-          case PhysicalType::INT16:
-          case PhysicalType::INT32:
-            bit_width = 32;
-            break;
-          case PhysicalType::INT64:
-            bit_width = 64;
-            break;
-          case PhysicalType::INT128:
-            bit_width = 128;
-            break;
-          default:
-            throw NotImplementedException(
-              "Unsupported internal type for a DECIMAL converted to Arrow");
-        }
-      }
-
-      type.GetDecimalProperties(width, scale);
-      root_holder.owned_type_names.push_back(
-        AddName(absl::StrCat("d:", width, ",", scale, ",", bit_width)));
-      child.format = root_holder.owned_type_names.back().get();
-      break;
-    }
-    case LogicalTypeId::SQLNULL: {
-      child.format = "n";
-      break;
-    }
+      return large ? "U" : "u";
     case LogicalTypeId::BLOB:
-      if (options.arrow_output_version >= ArrowFormatVersion::V1_4) {
-        // Views are only introduced in arrow format v1.4
-        child.format = "vz";
-      } else if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
-        child.format = "Z";
-      } else {
-        child.format = "z";
+    case LogicalTypeId::BIT:
+    case LogicalTypeId::BIGNUM:
+    case LogicalTypeId::GEOMETRY:
+      return has_views ? "vz" : large ? "Z" : "z";
+    case LogicalTypeId::DATE:
+      return "tdD";
+    case LogicalTypeId::TIME:
+    case LogicalTypeId::TIME_TZ:
+      return "ttu";
+    case LogicalTypeId::TIME_NS:
+      return "ttn";
+    case LogicalTypeId::TIMESTAMP_SEC:
+      return "tss:";
+    case LogicalTypeId::TIMESTAMP_MS:
+      return "tsm:";
+    case LogicalTypeId::TIMESTAMP:
+      return "tsu:";
+    case LogicalTypeId::TIMESTAMP_NS:
+      return "tsn:";
+    case LogicalTypeId::TIMESTAMP_TZ:
+      return absl::StrCat("tsu:", ArrowTimeZone(options.time_zone));
+    case LogicalTypeId::TIMESTAMP_TZ_NS:
+      return absl::StrCat("tsn:", ArrowTimeZone(options.time_zone));
+    case LogicalTypeId::INTERVAL:
+      return "tin";
+    case LogicalTypeId::SQLNULL:
+      return "n";
+    case LogicalTypeId::ENUM:
+      return EnumFormat(type);
+    case LogicalTypeId::LIST:
+      if (options.arrow_use_list_view && has_views) {
+        return large ? "+vL" : "+vl";
       }
-      break;
-    case LogicalTypeId::BIT: {
-      if (options.arrow_lossless_conversion) {
-        SetArrowExtension(root_holder, child, type, context);
-      } else {
-        if (options.arrow_output_version >= ArrowFormatVersion::V1_4) {
-          // Views are only introduced in arrow format v1.4
-          child.format = "vz";
-        } else if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
-          child.format = "Z";
-        } else {
-          child.format = "z";
-        }
-      }
-
-      break;
-    }
-    case LogicalTypeId::LIST: {
-      if (options.arrow_use_list_view &&
-          options.arrow_output_version >= ArrowFormatVersion::V1_4) {
-        // List views are only introduced in arrow format v1.4
-        if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
-          child.format = "+vL";
-        } else {
-          child.format = "+vl";
-        }
-      } else {
-        if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
-          child.format = "+L";
-        } else {
-          child.format = "+l";
-        }
-      }
-      child.n_children = 1;
-      root_holder.nested_children.emplace_back();
-      root_holder.nested_children.back().resize(1);
-      root_holder.nested_children_ptr.emplace_back();
-      root_holder.nested_children_ptr.back().push_back(
-        &root_holder.nested_children.back()[0]);
-      InitializeChild(root_holder.nested_children.back()[0], root_holder);
-      child.children = &root_holder.nested_children_ptr.back()[0];
-      child.children[0]->name = "l";
-      SetArrowFormat(root_holder, **child.children,
-                     ListType::GetChildType(type), options, context);
-      break;
-    }
+      return large ? "+L" : "+l";
+    case LogicalTypeId::ARRAY:
+      return absl::StrCat("+w:", ArrayType::GetSize(type));
+    case LogicalTypeId::MAP:
+      return "+m";
     case LogicalTypeId::STRUCT:
-    case LogicalTypeId::TUPLE: {
-      SetArrowStructFormat(root_holder, child, type, options, context);
-      break;
-    }
-    case LogicalTypeId::ARRAY: {
-      auto array_size = ArrayType::GetSize(type);
-      auto& child_type = ArrayType::GetChildType(type);
-      root_holder.owned_type_names.push_back(
-        AddName(absl::StrCat("+w:", array_size)));
-      child.format = root_holder.owned_type_names.back().get();
-
-      child.n_children = 1;
-      root_holder.nested_children.emplace_back();
-      root_holder.nested_children.back().resize(1);
-      root_holder.nested_children_ptr.emplace_back();
-      root_holder.nested_children_ptr.back().push_back(
-        &root_holder.nested_children.back()[0]);
-      InitializeChild(root_holder.nested_children.back()[0], root_holder);
-      child.children = &root_holder.nested_children_ptr.back()[0];
-      SetArrowFormat(root_holder, **child.children, child_type, options,
-                     context);
-      break;
-    }
-    case LogicalTypeId::MAP: {
-      SetArrowMapFormat(root_holder, child, type, options, context);
-      break;
-    }
-    case LogicalTypeId::UNION: {
-      auto& child_types = UnionType::CopyMemberTypes(type);
-      child.n_children = NumericCast<int64_t>(child_types.size());
-      root_holder.nested_children.emplace_back();
-      root_holder.nested_children.back().resize(child_types.size());
-      root_holder.nested_children_ptr.emplace_back();
-      root_holder.nested_children_ptr.back().resize(child_types.size());
-      for (idx_t type_idx = 0; type_idx < child_types.size(); type_idx++) {
-        root_holder.nested_children_ptr.back()[type_idx] =
-          &root_holder.nested_children.back()[type_idx];
-      }
-      child.children = &root_holder.nested_children_ptr.back()[0];
-      for (size_t type_idx = 0; type_idx < child_types.size(); type_idx++) {
-        InitializeChild(*child.children[type_idx], root_holder);
-
-        root_holder.owned_type_names.push_back(
-          AddName(child_types[type_idx].first.GetIdentifierName()));
-
-        child.children[type_idx]->name =
-          root_holder.owned_type_names.back().get();
-        SetArrowFormat(root_holder, *child.children[type_idx],
-                       child_types[type_idx].second, options, context);
-      }
-
-      root_holder.owned_type_names.push_back(AddName(absl::StrCat(
+    case LogicalTypeId::TUPLE:
+    case LogicalTypeId::VARIANT:
+      return "+s";
+    case LogicalTypeId::UNION:
+      return absl::StrCat(
         "+us:",
-        absl::StrJoin(std::views::iota(size_t{0}, child_types.size()), ","))));
-      child.format = root_holder.owned_type_names.back().get();
-
-      break;
-    }
-    case LogicalTypeId::ENUM: {
-      // TODO what do we do with pointer enums here?
-      switch (EnumType::GetPhysicalType(type)) {
-        case PhysicalType::UINT8:
-          child.format = "C";
-          break;
-        case PhysicalType::UINT16:
-          child.format = "S";
-          break;
-        case PhysicalType::UINT32:
-          child.format = "I";
-          break;
-        default:
-          throw InternalException("Unsupported Enum Internal Type");
-      }
-      root_holder.nested_children.emplace_back();
-      root_holder.nested_children.back().resize(1);
-      root_holder.nested_children_ptr.emplace_back();
-      root_holder.nested_children_ptr.back().push_back(
-        &root_holder.nested_children.back()[0]);
-      InitializeChild(root_holder.nested_children.back()[0], root_holder);
-      child.dictionary = root_holder.nested_children_ptr.back()[0];
-      // dict values are always written in the regular int32 layout (see
-      // ArrowEnumData).
-      child.dictionary->format = "u";
-      break;
-    }
-    default: {
-      // It is possible we can export this type as a registered extension
-      auto success = SetArrowExtension(root_holder, child, type, context);
-      if (!success) {
-        throw NotImplementedException("Unsupported Arrow type %s",
-                                      type.ToString());
-      }
-    }
+        absl::StrJoin(
+          std::views::iota(idx_t{0}, UnionType::GetMemberCount(type)), ","));
+    default:
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unsupported Arrow type ", type.ToString()));
   }
 }
 
-void ArrowConverter::ToArrowSchema(ArrowSchema* out_schema,
-                                   std::span<const LogicalType> types,
-                                   std::span<const std::string> names,
-                                   ClientProperties& options) {
-  D_ASSERT(out_schema);
+child_list_t<LogicalType> ChildrenOf(const LogicalType& type) {
+  switch (type.id()) {
+    case LogicalTypeId::LIST:
+      return {{"l", ListType::GetChildType(type)}};
+    case LogicalTypeId::ARRAY:
+      return {{"", ArrayType::GetChildType(type)}};
+    case LogicalTypeId::MAP:
+      return {{"entries", ListType::GetChildType(type)}};
+    case LogicalTypeId::STRUCT:
+    case LogicalTypeId::TUPLE:
+      return TupleType::NamedChildren(type);
+    case LogicalTypeId::UNION:
+      return UnionType::CopyMemberTypes(type);
+    case LogicalTypeId::VARIANT:
+      return ArrowVariant::StorageFields();
+    default:
+      return {};
+  }
+}
+
+void SetField(ArrowSchema& out, const Identifier& name, const LogicalType& type,
+              const ClientProperties& options) {
+  const auto* extension = ArrowExtension::Of(type, options);
+  const auto children = ChildrenOf(type);
+  ArrowSchemaInitOwned(out, FormatOf(type, extension, options),
+                       name.GetIdentifierName(), children.size(),
+                       ARROW_FLAG_NULLABLE,
+                       extension ? extension->Metadata(type) : std::string{});
+  for (size_t i = 0; i < children.size(); ++i) {
+    SetField(*out.children[i], children[i].first, children[i].second, options);
+  }
+  switch (type.id()) {
+    case LogicalTypeId::MAP:
+      // Neither the entries nor their keys can be NULL
+      out.children[0]->flags = 0;
+      out.children[0]->children[0]->flags = 0;
+      break;
+    case LogicalTypeId::VARIANT:
+      // The spec requires `metadata`, but `value` can be absent
+      out.children[0]->flags = 0;
+      break;
+    case LogicalTypeId::ENUM:
+      // The values are always written with offsets of 32 bits, see
+      // ArrowEnumData
+      ArrowSchemaInitOwned(ArrowSchemaAddDictionary(out), "u", {}, 0,
+                           ARROW_FLAG_NULLABLE);
+      break;
+    default:
+      break;
+  }
+}
+
+}  // namespace
+
+ArrowSchemaWrapper ToArrowSchema(std::span<const LogicalType> types,
+                                 std::span<const Identifier> names,
+                                 const ClientProperties& options) {
   D_ASSERT(types.size() == names.size());
-  const idx_t column_count = types.size();
-  // Allocate as unique_ptr first to clean-up properly on error
-  auto root_holder = std::make_unique<DuckDBArrowSchemaHolder>();
-
-  // Allocate the children
-  root_holder->children.resize(column_count);
-  root_holder->children_ptrs.resize(column_count, nullptr);
-  for (size_t i = 0; i < column_count; ++i) {
-    root_holder->children_ptrs[i] = &root_holder->children[i];
+  ArrowSchemaWrapper schema;
+  ArrowSchemaInitOwned(*schema.get(), "+s", {}, types.size());
+  for (size_t i = 0; i < types.size(); ++i) {
+    SetField(*schema->children[i], names[i], types[i], options);
   }
-  out_schema->children = root_holder->children_ptrs.data();
-  out_schema->n_children = NumericCast<int64_t>(column_count);
-
-  // Store the schema
-  out_schema->format = "+s";  // struct apparently
-  out_schema->flags = 0;
-  out_schema->metadata = nullptr;
-  out_schema->name = "duckdb_query_result";
-  out_schema->dictionary = nullptr;
-
-  // Configure all child schemas
-  for (idx_t col_idx = 0; col_idx < column_count; col_idx++) {
-    root_holder->owned_column_names.push_back(AddName(names[col_idx]));
-    auto& child = root_holder->children[col_idx];
-    InitializeChild(child, *root_holder, names[col_idx]);
-    SetArrowFormat(*root_holder, child, types[col_idx], options,
-                   *options.client_context);
-  }
-
-  // Release ownership to caller
-  out_schema->private_data = root_holder.release();
-  out_schema->release = ReleaseDuckDBArrowSchema;
+  return schema;
 }
 
 }  // namespace duckdb

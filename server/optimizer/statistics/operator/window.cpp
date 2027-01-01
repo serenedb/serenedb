@@ -67,13 +67,12 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     // Aggregate window functions need their statistics callback invoked so that
     // stats-dependent aggregates such as bitstring_agg receive their required
     // statistics.
-    if (over_expr.AggregateFunction()) {
+    if (over_expr.AggregateFunction() &&
+        mode == StatisticsPropagationMode::FULL) {
       auto& agg_children = over_expr.GetChildrenMutable();
+      auto child_stats = PropagateArguments(agg_children);
       auto& aggregate = *over_expr.AggregateFunctionMutable();
-      const bool has_callback =
-        aggregate.GetCallbacks().HasStatisticsCallback();
-      auto child_stats = PropagateArguments(agg_children, has_callback);
-      if (has_callback) {
+      if (aggregate.GetCallbacks().HasStatisticsCallback()) {
         AggregateStatisticsInput input(over_expr.BindInfo(), child_stats,
                                        node_stats.get());
         const idx_t child_count = agg_children.size();

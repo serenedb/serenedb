@@ -258,8 +258,8 @@ void ExpectCorrupted(Read&& read, std::string_view message) {
     read();
     ADD_FAILURE() << "a damaged segment was read";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-    EXPECT_EQ(e.message(), message);
+    EXPECT_EQ(e.Code(), ERRCODE_INDEX_CORRUPTED) << e.what();
+    EXPECT_EQ(e.Message(), message);
   }
 }
 
@@ -5369,8 +5369,15 @@ TEST(ColNumericKernelsTest, ShufflesAndUnshufflesEveryStoredWidth) {
         values[i] = static_cast<uint8_t>(Mix(i + n * 131 + stored));
       }
       std::vector<uint8_t> lanes(n * stored + 1, uint8_t{0x5a});
-      irs::codecs::numeric::Shuffle(values.data(), n, stored, lanes.data());
+      irs::codecs::numeric::Shuffle(values.data(), n, n, stored, lanes.data());
       EXPECT_EQ(lanes[n * stored], 0x5a);
+      std::vector<uint8_t> parts(n * stored);
+      const auto first = n / 3;
+      irs::codecs::numeric::Shuffle(values.data(), n, first, stored,
+                                    parts.data());
+      irs::codecs::numeric::Shuffle(values.data() + first * stored, n,
+                                    n - first, stored, parts.data() + first);
+      EXPECT_TRUE(absl::c_equal(parts, std::span{lanes}.first(n * stored)));
       for (size_t i = 0; i != n; ++i) {
         for (size_t b = 0; b != stored; ++b) {
           ASSERT_EQ(lanes[b * n + i], values[i * stored + b]) << i << " " << b;
@@ -5568,8 +5575,8 @@ TEST_F(ColNumericCodecTest, BitPackedFramesAtAnUnalignedAddressAreRejected) {
                              COMPRESSION_BITPACKING);
     ADD_FAILURE() << "an unaligned bit-packed segment was accepted";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED);
-    EXPECT_EQ(e.message(), "Corrupted numeric segment: header is inconsistent");
+    EXPECT_EQ(e.Code(), ERRCODE_INDEX_CORRUPTED);
+    EXPECT_EQ(e.Message(), "Corrupted numeric segment: header is inconsistent");
   }
 }
 
@@ -5905,7 +5912,8 @@ TEST_F(ColNumericCodecTest, AutoDictionaryOfScaledRunsReadsBack) {
 
 TEST_F(ColNumericCodecTest,
        AutoDictionaryOfLongRunsAfterARowGroupOfDistinctValuesReadsBack) {
-  constexpr auto kRowGroup = static_cast<uint32_t>(4 * DEFAULT_ROW_GROUP_SIZE);
+  constexpr auto kRowGroup =
+    static_cast<uint32_t>(4 * duckdb::DEFAULT_ROW_GROUP_SIZE);
   constexpr uint64_t kRows = 2 * uint64_t{kRowGroup};
   const Gen gen = [](uint64_t g) -> std::optional<int64_t> {
     return static_cast<int64_t>(Mix(g < kRowGroup ? g : kRowGroup + g / 8));
@@ -5930,7 +5938,7 @@ TEST_F(ColNumericCodecTest,
 }
 
 TEST_F(ColNumericCodecTest, RunsOfFloatsAcrossSeveralLz4FramesReadBack) {
-  constexpr uint64_t kRows = DEFAULT_ROW_GROUP_SIZE;
+  constexpr uint64_t kRows = duckdb::DEFAULT_ROW_GROUP_SIZE;
   const Gen pairs = [](uint64_t g) -> std::optional<int64_t> {
     return static_cast<int64_t>(g / 2);
   };

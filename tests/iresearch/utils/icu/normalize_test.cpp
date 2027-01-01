@@ -330,6 +330,43 @@ TEST(normalize_utf8_test, strip_marks) {
   EXPECT_EQ(0u, failures);
 }
 
+TEST(normalize_utf8_test, canonical_order_of_marks) {
+  std::vector<uint32_t> marks;
+  for (uint32_t c = 0x300; c < 0x700; ++c) {
+    if (Normalizer::CombiningClass(c) != 0) {
+      marks.push_back(c);
+    }
+  }
+  ASSERT_LT(100, marks.size());
+  for (const auto first : marks) {
+    for (const auto second : marks) {
+      ASSERT_EQ(
+        Normalizer::CombiningClass(first) <= Normalizer::CombiningClass(second),
+        Normalizer::IsCanonicallyOrdered(
+          std::vector<uint32_t>{'a', first, second}))
+        << first << " " << second;
+    }
+  }
+  ASSERT_TRUE(Normalizer::IsCanonicallyOrdered({}));
+  ASSERT_FALSE(
+    Normalizer::IsCanonicallyOrdered(std::vector<uint32_t>{0xE9, 0x323}));
+  ASSERT_TRUE(
+    Normalizer::IsCanonicallyOrdered(std::vector<uint32_t>{0xE9, 'a', 0x323}));
+}
+
+TEST(normalize_utf8_test, decomposes_only_hangul) {
+  std::vector<uint32_t> hangul;
+  std::vector<uint32_t> decomposed;
+  for (auto c = Normalizer::FIRST_HANGUL_SYLLABLE;
+       c <= Normalizer::LAST_HANGUL_SYLLABLE; ++c) {
+    Normalizer::DecomposeHangul({&c, 1}, hangul);
+    Normalizer::Normalize(NormalizationForm::NFD, &c, 1, decomposed);
+    ASSERT_EQ(decomposed, hangul);
+  }
+  Normalizer::DecomposeHangul(std::vector<uint32_t>{0xE9, 0xAC01, 'a'}, hangul);
+  ASSERT_EQ((std::vector<uint32_t>{0xE9, 0x1100, 0x1161, 0x11A8, 'a'}), hangul);
+}
+
 TEST(fold_utf8_test, matches_code_points_and_bound) {
   const auto reference = [](std::string_view text) {
     std::vector<uint32_t> chars;

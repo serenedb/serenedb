@@ -24,6 +24,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <magic_enum/magic_enum.hpp>
+#include <optional>
 #include <utility>
 
 #include "iresearch/analysis/token_attributes.hpp"
@@ -71,8 +72,8 @@ H AbslHashValue(H h, const ExprCacheKey& key) {
 }
 
 using ColumnCache =
-  irs::containers::NodeHashMap<duckdb::ColumnBinding, SearchColumnInfo,
-                               duckdb::ColumnBindingHashFunction>;
+  irs::containers::NodeHashMap<duckdb::ColumnBinding,
+                               std::optional<SearchColumnInfo>>;
 using ExprCache = irs::containers::NodeHashMap<ExprCacheKey, SearchColumnInfo>;
 
 struct FilterContext {

@@ -29,6 +29,7 @@
 #include "server/execution/collection/tuple_data_iterator.hpp"
 #include "server/execution/dictionary_addresses.hpp"
 #include "server/execution/group_runs.hpp"
+#include "server/execution/pointer_table.hpp"
 
 namespace duckdb {
 
@@ -184,7 +185,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   static idx_t GetCapacityForCount(idx_t count);
   static idx_t GetRoomyCapacity(idx_t count, idx_t cached_bytes);
   //! Current capacity of the HT
-  idx_t Capacity() const { return capacity; }
+  idx_t Capacity() const { return pointer_table.Capacity(); }
   //! Threshold at which to resize the HT
   idx_t ResizeThreshold() const { return ResizeThreshold(Capacity()); }
   static idx_t ResizeThreshold(const idx_t capacity) {
@@ -325,15 +326,9 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! addresses are stored at their input-row indexes in state.addresses.
   idx_t LookupGroups(DataChunk& groups, AggregateHTLookupState& state,
                      SelectionVector& found_groups_out) const;
-  //! Gathers matched group values from state.addresses in the order specified
-  //! by found_groups.
-  void GatherGroups(AggregateHTLookupState& state,
-                    const SelectionVector& found_groups, idx_t found_count,
-                    DataChunk& result) const;
   //! Gathers group values from arbitrary row-start addresses.
   void GatherGroups(AggregateHTLookupState& state, Vector& addresses,
-                    const SelectionVector& groups, idx_t group_count,
-                    DataChunk& result) const;
+                    idx_t group_count, DataChunk& result) const;
 
   const PartitionedTupleData& GetPartitionedData() const {
     return *partitioned_data;
@@ -351,8 +346,6 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
 
   //! Resize the HT to the specified size. Must be larger than the current size.
   void Resize(idx_t size);
-  //! Resets the pointer table of the HT to all 0's
-  void ClearPointerTable() { std::fill_n(entries, capacity, ht_entry_t()); }
   std::vector<data_ptr_t> AllRows();
   void KeepRows(const data_ptr_t* rows, idx_t row_count, idx_t new_capacity);
   std::span<const data_t> OldestRows();
@@ -455,17 +448,11 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
 
   //! The number of groups in the HT
   idx_t count;
-  //! The capacity of the HT. This can be increased using
+  //! The hash map of the HT. Its capacity can be increased using
   //! GroupedAggregateHashTable::Resize
-  idx_t capacity;
-  //! The hash map (pointer table) of the HT: allocated data and pointer into it
-  AllocatedData hash_map;
-  ht_entry_t* entries;
+  PointerTable pointer_table;
   //! Offset of the hash column in the rows
   idx_t hash_offset;
-  //! Bitmask for getting relevant bits from the hashes to determine the
-  //! position
-  hash_t bitmask;
 
   //! How many tuples went into this HT (before de-duplication)
   idx_t sink_count;
@@ -512,8 +499,6 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! Initializes the PartitionedTupleData
   void InitializePartitionedData();
   void AppendGroups(const SelectionVector& sel, idx_t count);
-  //! Apply bitmask to get the entry in the HT
-  inline idx_t ApplyBitMask(hash_t hash) const { return hash & bitmask; }
   void InsertRow(data_ptr_t row_location);
   struct RowKeys {
     explicit RowKeys(const TupleDataLayout& layout);

@@ -24,6 +24,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -345,5 +346,81 @@ INSTANTIATE_TEST_SUITE_P(Kinds, RuntimeFilterTest, ::testing::Bool(),
                          [](const auto& info) -> std::string {
                            return info.param ? "Bloom" : "PrefixRange";
                          });
+
+TEST(RuntimeFilterSpanTest, IsWiderThanTheSignedType) {
+  const auto span_of = [](const Value& lowest, const Value& highest) {
+    duckdb::uhugeint_t span;
+    EXPECT_TRUE(
+      duckdb::PrefixRangeFilter::TryComputeSpan(lowest, highest, span));
+    return span;
+  };
+  EXPECT_EQ(span_of(Value::TINYINT(-100), Value::TINYINT(100)),
+            duckdb::uhugeint_t{200});
+  EXPECT_EQ(span_of(Value::SMALLINT(-30000), Value::SMALLINT(30000)),
+            duckdb::uhugeint_t{60000});
+  EXPECT_EQ(span_of(Value::BIGINT(std::numeric_limits<int64_t>::min()),
+                    Value::BIGINT(std::numeric_limits<int64_t>::max())),
+            duckdb::uhugeint_t{std::numeric_limits<uint64_t>::max()});
+}
+
+TEST(RuntimeFilterSpanTest, SkipsBlocksBetweenKeysFarApart) {
+  constexpr idx_t kKeys = 2;
+  duckdb::Connection connection;
+  auto& context = *connection.context;
+  Vector keys{LogicalType::TINYINT, kKeys};
+  keys.SetValue(0, Value::TINYINT(-100));
+  keys.SetValue(1, Value::TINYINT(100));
+  FlatVector::SetSize(keys, kKeys);
+
+  Vector hashes{LogicalType::HASH, kKeys};
+  duckdb::VectorOperations::Hash(keys, hashes, kKeys);
+  auto bloom = std::make_shared<duckdb::BloomFilter>();
+  bloom->Initialize(context, kKeys);
+  bloom->InsertHashes(hashes);
+  bloom->Seal(context);
+  bloom->EnsurePublished();
+
+  const auto prefix_range =
+    duckdb::PrefixRangeFilter::CreatePrefixRangeFilter(LogicalType::TINYINT);
+  prefix_range->Initialize(context, kKeys, Value::TINYINT(-100),
+                           Value::TINYINT(100), 1ULL << 26);
+  auto state = prefix_range->InitializeBuildState(context);
+  prefix_range->InsertKeys(keys, *state);
+  prefix_range->MergeBuildState(std::move(state));
+  prefix_range->EnsurePublished();
+
+  const auto column = [] {
+    std::vector<std::unique_ptr<Expression>> children;
+    children.push_back(std::make_unique<duckdb::BoundReferenceExpression>(
+      LogicalType::TINYINT, 0));
+    return children;
+  };
+  const duckdb::BoundFunctionExpression by_hash{
+    duckdb::BoundScalarFunction{
+      duckdb::BloomFilterScalarFun::GetFunction(LogicalType::TINYINT)},
+    column(),
+    std::make_unique<duckdb::BloomFilterFunctionData>(
+      bloom, true, "key", LogicalType::TINYINT, 0.5F, idx_t{0})};
+  const duckdb::BoundFunctionExpression by_range{
+    duckdb::BoundScalarFunction{
+      duckdb::PrefixRangeScalarFun::GetFunction(LogicalType::TINYINT)},
+    column(),
+    std::make_unique<duckdb::PrefixRangeFunctionData>(
+      prefix_range.get(), true, "key", LogicalType::TINYINT, 0.5F, idx_t{0})};
+  const auto block = [](int8_t lowest, int8_t highest) {
+    auto stats = duckdb::NumericStats::CreateEmpty(LogicalType::TINYINT);
+    stats.SetHasNoNull();
+    duckdb::NumericStats::SetMin(stats, Value::TINYINT(lowest));
+    duckdb::NumericStats::SetMax(stats, Value::TINYINT(highest));
+    return stats;
+  };
+  for (const Expression* filter : {&by_hash, &by_range}) {
+    const auto checker = duckdb::CompileZonemapChecker(*filter);
+    EXPECT_EQ(checker->Check(block(-99, 99), nullptr),
+              FilterPropagateResult::FILTER_ALWAYS_FALSE);
+    EXPECT_EQ(checker->Check(block(-100, 100), nullptr),
+              FilterPropagateResult::NO_PRUNING_POSSIBLE);
+  }
+}
 
 }  // namespace

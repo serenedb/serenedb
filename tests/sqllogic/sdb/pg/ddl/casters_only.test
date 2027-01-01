@@ -1,0 +1,44 @@
+control substitution on
+
+statement ok
+CREATE ROLE co_chinchopa LOGIN NOINHERIT PASSWORD 'gg_go_next' CONNECTION LIMIT 5 VALID UNTIL 'infinity';
+
+statement ok
+CREATE ROLE co_pudge NOLOGIN INHERIT;
+
+statement ok
+CREATE VIEW caster_desk AS
+SELECT 'co_pudge'::regrole AS analyst, 'co_chinchopa'::regrole AS caster, 'co_chinchopa'::regrole AS carry;
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/casters_only';
+
+query
+SELECT line FROM (
+    SELECT unnest(string_split(content, chr(10))) AS line
+    FROM read_text('${__TEST_DIR__}/casters_only/schema.sql')
+)
+WHERE line LIKE '-- CREATE ROLE %'
+ORDER BY line;
+----
+line
+-- CREATE ROLE co_chinchopa WITH NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT LOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 5 VALID UNTIL 'infinity';
+-- CREATE ROLE co_pudge WITH NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOLOGIN NOREPLICATION NOBYPASSRLS;
+
+statement ok
+DROP VIEW caster_desk;
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/casters_only';
+
+query
+SELECT * FROM caster_desk;
+----
+analyst	caster	carry
+co_pudge	co_chinchopa	co_chinchopa
+
+statement ok
+DROP VIEW caster_desk;
+
+statement ok
+DROP ROLE co_pudge, co_chinchopa;

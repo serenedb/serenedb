@@ -26,6 +26,7 @@
 #include "iresearch/formats/norm/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 

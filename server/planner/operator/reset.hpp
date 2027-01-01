@@ -37,7 +37,7 @@ class LogicalReset : public LogicalOperator {
  public:
   bool SupportSerialization() const final { return false; }
 
-  idx_t EstimateCardinality(ClientContext& context) override;
+  idx_t EstimateCardinality(ClientContext& context) override { return 1; }
 
  protected:
   void ResolveTypes() override { types.emplace_back(LogicalType::BOOLEAN); }

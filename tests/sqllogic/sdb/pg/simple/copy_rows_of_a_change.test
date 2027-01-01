@@ -1,0 +1,137 @@
+control substitution on
+
+
+# COPY writes the rows that a change returns, in every format.
+statement ok
+CREATE TABLE crc (id INT PRIMARY KEY, v TEXT);
+
+
+statement count 3
+COPY (INSERT INTO crc VALUES (1, 'one'), (2, 'two'), (3, 'three') RETURNING id, v) TO '${__TEST_DIR__}/crc.parquet';
+
+
+statement count 2
+COPY (UPDATE crc SET v = upper(v) WHERE id > 1 RETURNING id, v) TO '${__TEST_DIR__}/crc.json';
+
+
+statement count 1
+COPY (WITH gone AS (DELETE FROM crc WHERE id = 1 RETURNING *) INSERT INTO crc SELECT id + 9, v FROM gone RETURNING id, v) TO '${__TEST_DIR__}/crc_moved.json' (FORMAT json, ARRAY);
+
+
+statement count 1
+COPY (WITH gone AS (DELETE FROM crc WHERE id = 2 RETURNING *) SELECT v, id FROM gone) TO '${__TEST_DIR__}/crc_gone.json';
+
+
+statement count 2
+COPY (MERGE INTO crc USING (VALUES (3), (4)) s(id) ON crc.id = s.id WHEN MATCHED THEN UPDATE SET v = 'found' WHEN NOT MATCHED THEN INSERT VALUES (s.id, 'new') RETURNING merge_action AS did, id) TO '${__TEST_DIR__}/crc.csv' (HEADER);
+
+
+query
+SELECT * FROM '${__TEST_DIR__}/crc.parquet' ORDER BY id;
+----
+id	v
+1	one
+2	two
+3	three
+
+
+query
+SELECT * FROM '${__TEST_DIR__}/crc.json' ORDER BY id;
+----
+id	v
+2	TWO
+3	THREE
+
+
+query
+SELECT * FROM '${__TEST_DIR__}/crc_moved.json';
+----
+id	v
+10	one
+
+
+query
+SELECT * FROM '${__TEST_DIR__}/crc_gone.json';
+----
+v	id
+TWO	2
+
+
+query
+SELECT * FROM '${__TEST_DIR__}/crc.csv' ORDER BY id;
+----
+did	id
+UPDATE	3
+INSERT	4
+
+
+query
+SELECT * FROM crc ORDER BY id;
+----
+id	v
+3	found
+4	new
+10	one
+
+
+# A failed COPY keeps none of its changes, and a change needs its rights and a transaction that writes.
+statement error (22012)
+COPY (UPDATE crc SET v = 'lost' RETURNING 1 // (id - 4)) TO '${__TEST_DIR__}/crc_failed.csv';
+
+
+statement ok
+BEGIN READ ONLY;
+
+
+statement error
+COPY (DELETE FROM crc RETURNING id) TO '${__TEST_DIR__}/crc_failed.csv';
+----
+db error: ERROR: cannot execute COPY in a read-only transaction
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT count(*) AS kept FROM crc WHERE v <> 'lost';
+----
+kept
+3
+
+
+statement error
+COPY (DELETE FROM crc) TO '${__TEST_DIR__}/crc_failed.csv';
+----
+db error: ERROR: COPY query must have a RETURNING clause
+
+
+statement error
+COPY (DROP TABLE crc) TO '${__TEST_DIR__}/crc_failed.csv';
+----
+db error: ERROR: COPY takes a SELECT, INSERT, UPDATE, DELETE or MERGE statement
+
+
+# The triggers of the table run too.
+statement ok
+CREATE TABLE crc_log (id INT, v TEXT);
+
+
+statement ok
+CREATE TRIGGER crc_note AFTER UPDATE ON crc REFERENCING NEW TABLE AS changed FOR EACH STATEMENT INSERT INTO crc_log SELECT id, v FROM changed;
+
+
+statement count 1
+COPY (UPDATE crc SET v = 'noted' WHERE id = 4 RETURNING v, id) TO '${__TEST_DIR__}/crc_noted.json';
+
+
+query
+SELECT 'copied' AS place, id, v FROM '${__TEST_DIR__}/crc_noted.json' UNION ALL SELECT 'log', id, v FROM crc_log ORDER BY place;
+----
+place	id	v
+copied	4	noted
+log	4	noted
+
+
+statement ok
+DROP TABLE crc, crc_log;

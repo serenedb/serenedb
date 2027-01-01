@@ -48,34 +48,6 @@
 namespace sdb::remote {
 namespace {
 
-std::string_view ComparisonOperator(duckdb::ExpressionType type) noexcept {
-  switch (type) {
-    case duckdb::ExpressionType::COMPARE_EQUAL:
-      return " = ";
-    case duckdb::ExpressionType::COMPARE_NOTEQUAL:
-      return " != ";
-    case duckdb::ExpressionType::COMPARE_LESSTHAN:
-      return " < ";
-    case duckdb::ExpressionType::COMPARE_GREATERTHAN:
-      return " > ";
-    case duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return " <= ";
-    case duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return " >= ";
-    case duckdb::ExpressionType::COMPARE_DISTINCT_FROM:
-      return " IS DISTINCT FROM ";
-    case duckdb::ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-      return " IS NOT DISTINCT FROM ";
-    default:
-      return {};
-  }
-}
-
-bool IsNullComparison(duckdb::ExpressionType type) noexcept {
-  return type == duckdb::ExpressionType::COMPARE_DISTINCT_FROM ||
-         type == duckdb::ExpressionType::COMPARE_NOT_DISTINCT_FROM;
-}
-
 bool HasLiteral(const duckdb::LogicalType& type) noexcept {
   switch (type.id()) {
     case duckdb::LogicalTypeId::STRUCT:
@@ -146,21 +118,21 @@ bool ComparesText(const SqlDialect& dialect,
 bool AppendComparison(const SqlDialect& dialect, std::string& out,
                       std::string_view subject, duckdb::ExpressionType type,
                       const duckdb::Value& value) {
-  const auto comparison = ComparisonOperator(type);
+  const auto comparison = duckdb::ExpressionTypeToOperator(type);
   if (comparison.empty() ||
-      (IsNullComparison(type) && !dialect.compares_nulls)) {
+      (duckdb::ComparisonAcceptsNulls(type) && !dialect.compares_nulls)) {
     return false;
   }
   const bool collated = ComparesText(dialect, value.type());
   const bool twice = collated && type == duckdb::ExpressionType::COMPARE_EQUAL;
   if (twice) {
-    absl::StrAppend(&out, "(", subject, comparison);
+    absl::StrAppend(&out, "(", subject, " ", comparison, " ");
     if (!AppendConstant(dialect, out, value, false)) {
       return false;
     }
     out += " AND ";
   }
-  absl::StrAppend(&out, subject, comparison);
+  absl::StrAppend(&out, subject, " ", comparison, " ");
   if (!AppendConstant(dialect, out, value, collated)) {
     return false;
   }
@@ -175,19 +147,17 @@ bool AppendList(const SqlDialect& dialect, std::string& out,
   absl::StrAppend(&out, subject, " IN (");
   std::string_view separator;
   for (const auto& entry : values) {
-    if (entry->GetExpressionClass() !=
-        duckdb::ExpressionClass::BOUND_CONSTANT) {
+    const auto* value = duckdb::BoundConstantExpression::TryGet(*entry);
+    if (!value) {
       return false;
     }
-    const auto& value =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(*entry).GetValue();
     out += std::exchange(separator, ", ");
-    if (!HasLiteral(value.type()) ||
-        !AppendConstant(dialect, out, value, collated)) {
+    if (!HasLiteral(value->type()) ||
+        !AppendConstant(dialect, out, *value, collated)) {
       return false;
     }
   }
-  out += ")";
+  out += ')';
   return true;
 }
 
@@ -196,7 +166,7 @@ bool AppendIn(const SqlDialect& dialect, std::string& out,
   if (!ComparesText(dialect, values.front()->GetReturnType())) {
     return AppendList(dialect, out, subject, values, false);
   }
-  out += "(";
+  out += '(';
   if (!AppendList(dialect, out, subject, values, false)) {
     return false;
   }
@@ -204,7 +174,7 @@ bool AppendIn(const SqlDialect& dialect, std::string& out,
   if (!AppendList(dialect, out, subject, values, true)) {
     return false;
   }
-  out += ")";
+  out += ')';
   return true;
 }
 
@@ -252,11 +222,13 @@ class ConflictWriter {
         const auto& comparison =
           irs::utils::downCast<duckdb::ComparisonExpression>(expression);
         const auto type = comparison.GetExpressionType();
-        const auto name = ComparisonOperator(type);
+        const auto name = duckdb::ExpressionTypeToOperator(type);
         return !name.empty() &&
-               (!IsNullComparison(type) || _dialect.compares_nulls) &&
-               Text("(") && Append(comparison.Left()) && Text(name) &&
-               Append(comparison.Right()) && Text(")");
+               (!duckdb::ComparisonAcceptsNulls(type) ||
+                _dialect.compares_nulls) &&
+               Text("(") && Append(comparison.Left()) && Text(" ") &&
+               Text(name) && Text(" ") && Append(comparison.Right()) &&
+               Text(")");
       }
       case duckdb::ExpressionClass::CONJUNCTION: {
         const auto& conjunction =
@@ -300,7 +272,7 @@ class ConflictWriter {
       return false;
     }
     AppendName(_dialect, _out, excluded ? "excluded" : _table);
-    _out += ".";
+    _out += '.';
     AppendName(_dialect, _out, names.back());
     return true;
   }
@@ -382,18 +354,8 @@ class ConflictWriter {
 
 void AppendQuoted(std::string& out, std::string_view text, char quote,
                   Escape escape) {
-  if (escape == Escape::Double) {
-    duckdb::AppendQuoted(&out, text, quote);
-    return;
-  }
-  out += quote;
-  for (const char c : text) {
-    if (c == quote || c == '\\') {
-      out += '\\';
-    }
-    out += c;
-  }
-  out += quote;
+  duckdb::AppendQuoted(&out, text, quote,
+                       escape == Escape::Double ? quote : '\\');
 }
 
 }  // namespace
@@ -443,26 +405,16 @@ std::string AndNamed(const SqlDialect& dialect, std::string_view column,
 bool AppendFilter(const SqlDialect& dialect, std::string& out,
                   std::string_view column, const duckdb::Expression& filter) {
   if (duckdb::BoundComparisonExpression::IsComparison(filter)) {
-    const auto& comparison =
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(filter);
-    const auto& left = duckdb::BoundComparisonExpression::Left(comparison);
-    const auto& right = duckdb::BoundComparisonExpression::Right(comparison);
-    const bool flipped =
-      left.GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT;
-    const auto& constant = flipped ? left : right;
-    if (constant.GetExpressionClass() !=
-        duckdb::ExpressionClass::BOUND_CONSTANT) {
+    const auto [operand, constant, type] =
+      duckdb::BoundComparisonExpression::ConstantOnTheRight(
+        irs::utils::downCast<duckdb::BoundFunctionExpression>(filter));
+    const auto* value = duckdb::BoundConstantExpression::TryGet(constant);
+    if (!value) {
       return false;
     }
-    const auto subject = SubjectOf(dialect, column, flipped ? right : left);
-    const auto& value =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(constant)
-        .GetValue();
-    const auto type = comparison.GetExpressionType();
-    return !subject.empty() && HasLiteral(value.type()) &&
-           AppendComparison(
-             dialect, out, subject,
-             flipped ? duckdb::FlipComparisonExpression(type) : type, value);
+    const auto subject = SubjectOf(dialect, column, operand);
+    return !subject.empty() && HasLiteral(value->type()) &&
+           AppendComparison(dialect, out, subject, type, *value);
   }
   if (const auto child =
         duckdb::ExpressionFilter::GetOptionalFilterChild(filter)) {

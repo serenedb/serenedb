@@ -33,7 +33,10 @@ class PlanEnumerator {
  public:
   explicit PlanEnumerator(QueryGraphManager& query_graph_manager,
                           CostModel& cost_model,
-                          const QueryGraphEdges& query_graph);
+                          const QueryGraphEdges& query_graph)
+    : query_graph(query_graph),
+      query_graph_manager(query_graph_manager),
+      cost_model(cost_model) {}
 
  public:
   //! Perform the join order solving
@@ -41,7 +44,9 @@ class PlanEnumerator {
   void InitLeafPlans();
 
   const reference_map_t<JoinRelationSet, std::unique_ptr<DPJoinNode>>&
-  GetPlans() const;
+  GetPlans() const {
+    return plans;
+  }
 
  private:
   std::unique_ptr<DPJoinNode> CreateJoinTree(
@@ -67,6 +72,13 @@ class PlanEnumerator {
   const std::vector<std::reference_wrapper<JoinRelationSet>>&
   GetAllNeighborRelationSets(const std::vector<RelationIndex>& neighbors);
 
+  bool TryEmitConnected(JoinRelationSet& left, JoinRelationSet& right);
+  //! Grows the set by every group of its neighbors outside of the exclusion
+  //! set, emits the grown sets that have a plan, and enumerates all of them
+  //! without these neighbors
+  template<typename Emit, typename Enumerate>
+  bool EnumerateGrown(JoinRelationSet& set, irs::DynamicBitset& exclusion_set,
+                      Emit&& emit, Enumerate&& enumerate);
   bool EnumerateCmpRecursive(JoinRelationSet& left, JoinRelationSet& right,
                              irs::DynamicBitset& exclusion_set);
   //! Emit a relation set node

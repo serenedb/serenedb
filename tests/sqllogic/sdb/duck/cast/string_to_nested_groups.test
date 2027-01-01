@@ -9,7 +9,10 @@ WITH parts(id, part, expected) AS (VALUES
     (7, $$'prefix'[{"x":"a\"b"}]"suffix"$$, $$prefix[{"x":"a\"b"}]suffix$$),
     (8, $$[\"raw]"suffix"$$, $$[\"raw]"suffix"$$),
     (9, $$"NULL"$$, $$NULL$$),
-    (10, NULL, NULL)
+    (10, NULL, NULL),
+    (11, $$[\"]["]"'x']$$, $$[\"]["]'x']$$),
+    (12, $$a)b$$, $$a)b$$),
+    (13, $$C:\temp$$, $$C:\temp$$)
 ), unpacked AS (
     SELECT id, expected,
            ('[' || part || ', NULL]')::VARCHAR[] AS l,
@@ -37,6 +40,9 @@ id	list_ok	array_ok	map_ok	struct_ok
 8	t	t	t	t
 9	t	t	t	t
 10	t	t	t	t
+11	t	t	t	t
+12	t	t	t	t
+13	t	t	t	t
 
 query
 WITH depth AS (

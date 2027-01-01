@@ -5,6 +5,9 @@ control substitution on
 
 # description: Test concurrent attaching
 
+statement ok
+SET GLOBAL fsync_mode = 'none';
+
 concurrentforeach name foo bar
 
 statement ok

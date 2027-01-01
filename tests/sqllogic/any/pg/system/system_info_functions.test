@@ -164,6 +164,21 @@ schema "sif_nosuch" does not exist	NULL	NULL	3F000
 
 
 query
+SELECT pg_input_is_valid('a.b.c', 'regnamespace') AS schema_ok, pg_input_is_valid('1.2.3.4/99', 'regnamespace') AS address_ok,
+       pg_input_is_valid('a.b.c', 'regrole') AS role_ok, to_regnamespace('a.b.c') IS NULL AS no_schema;
+----
+schema_ok	address_ok	role_ok	no_schema
+f	f	f	t
+
+
+query
+SELECT * FROM pg_input_error_info('a.b.c', 'regnamespace');
+----
+message	detail	hint	sql_error_code
+invalid name syntax	NULL	NULL	42602
+
+
+query
 SELECT (pg_input_error_info(NULL, 'integer')).message AS null_text,
        (pg_input_error_info('1', NULL)).message AS null_type;
 ----

@@ -11,15 +11,25 @@
 
 #include "iresearch/utils/icu/collation/collator.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
+#include <absl/synchronization/mutex.h>
 
+#include <algorithm>
+#include <bit>
+#include <cstring>
+#include <memory>
+#include <utility>
+
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/icu/collation/data.hpp"
-#include "iresearch/utils/icu/collation/normalizer.hpp"
+#include "iresearch/utils/icu/normalizer.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/string/util.hpp"
 
-namespace duckdb {
-namespace collation {
+namespace duckdb::collation {
 
 //===--------------------------------------------------------------------===//
 // Weight constants
@@ -32,14 +42,10 @@ static constexpr uint8_t MERGE_SEPARATOR_BYTE = 0x02;
 static constexpr uint32_t MERGE_SEPARATOR_PRIMARY = 0x02000000;
 static constexpr uint8_t PRIMARY_COMPRESSION_LOW_BYTE = 0x03;
 static constexpr uint8_t PRIMARY_COMPRESSION_HIGH_BYTE = 0xFF;
+static constexpr uint32_t COMPRESSIBLE_LEAD_BYTE = 0x100;
 
 static constexpr uint32_t COMMON_WEIGHT = 0x0500;
-//! The primary weight of the sentinel element that terminates the levels
-static constexpr uint32_t NO_CE_PRIMARY = 1;
-static constexpr uint32_t NO_CE_WEIGHT = 0x0100;
-static constexpr collation_element_t NO_CE =
-  (static_cast<collation_element_t>(NO_CE_PRIMARY) << 32) |
-  (static_cast<collation_element_t>(NO_CE_WEIGHT) << 16) | NO_CE_WEIGHT;
+static constexpr uint32_t STARTS_CONTRACTION = 1;
 
 static constexpr uint32_t CASE_MASK = 0xC000;
 static constexpr uint32_t ONLY_TERTIARY_MASK = 0x3F3F;
@@ -47,43 +53,30 @@ static constexpr uint32_t CASE_AND_TERTIARY_MASK =
   CASE_MASK | ONLY_TERTIARY_MASK;
 
 // runs of common weights are compressed into a single byte per level
-static constexpr uint32_t SEC_COMMON_LOW = 0x05;
-static constexpr uint32_t SEC_COMMON_MIDDLE = SEC_COMMON_LOW + 0x20;
-static constexpr uint32_t SEC_COMMON_HIGH = SEC_COMMON_LOW + 0x40;
-static constexpr int32_t SEC_COMMON_MAX_COUNT = 0x21;
+struct CommonWeights {
+  uint32_t low;
+  uint32_t middle;
+  uint32_t high;
+  uint32_t max_count;
+  uint32_t step = 1;
+};
 
-static constexpr uint32_t CASE_LOWER_FIRST_COMMON_LOW = 1;
-static constexpr uint32_t CASE_LOWER_FIRST_COMMON_MIDDLE = 7;
-static constexpr uint32_t CASE_LOWER_FIRST_COMMON_HIGH = 13;
-static constexpr int32_t CASE_LOWER_FIRST_COMMON_MAX_COUNT = 7;
-
-static constexpr uint32_t CASE_UPPER_FIRST_COMMON_LOW = 3;
-static constexpr int32_t CASE_UPPER_FIRST_COMMON_MAX_COUNT = 13;
-
-static constexpr uint32_t TER_ONLY_COMMON_LOW = 0x05;
-static constexpr uint32_t TER_ONLY_COMMON_MIDDLE = TER_ONLY_COMMON_LOW + 0x60;
-static constexpr uint32_t TER_ONLY_COMMON_HIGH = TER_ONLY_COMMON_LOW + 0xC0;
-static constexpr int32_t TER_ONLY_COMMON_MAX_COUNT = 0x61;
-
-static constexpr uint32_t TER_LOWER_FIRST_COMMON_LOW = 0x05;
-static constexpr uint32_t TER_LOWER_FIRST_COMMON_MIDDLE =
-  TER_LOWER_FIRST_COMMON_LOW + 0x20;
-static constexpr uint32_t TER_LOWER_FIRST_COMMON_HIGH =
-  TER_LOWER_FIRST_COMMON_LOW + 0x40;
-static constexpr int32_t TER_LOWER_FIRST_COMMON_MAX_COUNT = 0x21;
-
-static constexpr uint32_t TER_UPPER_FIRST_COMMON_LOW = 0x05 + 0x80;
-static constexpr uint32_t TER_UPPER_FIRST_COMMON_MIDDLE =
-  TER_UPPER_FIRST_COMMON_LOW + 0x20;
-static constexpr uint32_t TER_UPPER_FIRST_COMMON_HIGH =
-  TER_UPPER_FIRST_COMMON_LOW + 0x40;
-static constexpr int32_t TER_UPPER_FIRST_COMMON_MAX_COUNT = 0x21;
-
-static constexpr uint32_t QUAT_COMMON_LOW = 0x1C;
-static constexpr uint32_t QUAT_COMMON_MIDDLE = QUAT_COMMON_LOW + 0x70;
-static constexpr uint32_t QUAT_COMMON_HIGH = QUAT_COMMON_LOW + 0xE0;
-static constexpr int32_t QUAT_COMMON_MAX_COUNT = 0x71;
-static constexpr uint32_t QUAT_SHIFTED_LIMIT_BYTE = QUAT_COMMON_LOW - 1;
+static constexpr CommonWeights SEC_COMMON{0x05, 0x25, 0x45, 0x21};
+static constexpr CommonWeights CASE_LOWER_FIRST_COMMON{0x10, 0x70, 0xD0, 7,
+                                                       0x10};
+static constexpr CommonWeights CASE_UPPER_FIRST_COMMON{0x30, 0x30, 0xF0, 13,
+                                                       0x10};
+static constexpr CommonWeights TER_ONLY_COMMON{0x05, 0x65, 0xC5, 0x61};
+static constexpr CommonWeights TER_LOWER_FIRST_COMMON{0x05, 0x25, 0x45, 0x21};
+static constexpr CommonWeights TER_UPPER_FIRST_COMMON{0x85, 0xA5, 0xC5, 0x21};
+static constexpr CommonWeights QUAT_COMMON{0x1C, 0x8C, 0xFC, 0x71};
+static constexpr uint32_t MIN_COMMON_MAX_COUNT = 7;
+template<CaseFirst CASE_FIRST>
+static constexpr CommonWeights TERTIARY_COMMON =
+  CASE_FIRST == CaseFirst::DEFAULT       ? TER_ONLY_COMMON
+  : CASE_FIRST == CaseFirst::LOWER_FIRST ? TER_LOWER_FIRST_COMMON
+                                         : TER_UPPER_FIRST_COMMON;
+static constexpr uint32_t QUAT_SHIFTED_LIMIT_BYTE = QUAT_COMMON.low - 1;
 
 //! Han characters are ordered by radical/stroke, their primary weights are
 //! assigned sequentially from the Han primary range
@@ -126,6 +119,14 @@ static bool GetHanIndex(const CollationRoot& root, uint32_t codepoint,
   return false;
 }
 
+static bool StartsContraction(uint64_t expansion) {
+  return static_cast<uint32_t>(expansion) == STARTS_CONTRACTION;
+}
+
+static uint64_t ContractionByte(uint8_t byte) {
+  return 1ULL << (32 + byte % 32);
+}
+
 //! The collation element of a code point that has no mapping in the table
 static collation_element_t ImplicitElement(const CollationRoot& root,
                                            uint32_t codepoint) {
@@ -148,11 +149,6 @@ static collation_element_t ImplicitElement(const CollationRoot& root,
   return MakeElement(primary, COMMON_WEIGHT, COMMON_WEIGHT);
 }
 
-static uint32_t LookupValue(const CollationTable& table, uint32_t codepoint) {
-  auto block = table.trie_stage1[codepoint >> COLLATION_TRIE_SHIFT];
-  return table.trie_stage2[block + (codepoint & COLLATION_TRIE_MASK)];
-}
-
 //===--------------------------------------------------------------------===//
 // Collation element generation
 //===--------------------------------------------------------------------===//
@@ -172,42 +168,48 @@ void TailoredBlocks::Build(const uint32_t* codepoints, uint32_t count) {
   }
 }
 
-//! Looks up the trie value of a code point in the part of a tailoring that can
-//! hold it, returns false when the locale does not tailor it
-static bool LookupTailoringValue(const CollationTailoring& tailoring,
-                                 uint32_t codepoint, uint32_t lower,
-                                 uint32_t upper, uint32_t& result) {
-  while (lower < upper) {
-    auto middle = (lower + upper) / 2;
-    auto value = tailoring.codepoints[middle];
-    if (codepoint < value) {
-      upper = middle;
-    } else if (codepoint > value) {
-      lower = middle + 1;
-    } else {
-      result = tailoring.values[middle];
-      return true;
+static uint32_t FindTailored(const uint32_t* codepoints, uint32_t lower,
+                             uint32_t upper, uint32_t codepoint) {
+  if (lower == upper || codepoint < codepoints[lower] ||
+      codepoint > codepoints[upper - 1]) {
+    return upper;
+  }
+  const auto last = upper - 1;
+  const auto after = std::min(codepoints[last] - codepoint, last - lower);
+  const auto before = std::min(codepoint - codepoints[lower], last - lower);
+  const auto found = std::lower_bound(codepoints + last - after,
+                                      codepoints + lower + before, codepoint);
+  return *found == codepoint ? static_cast<uint32_t>(found - codepoints)
+                             : upper;
+}
+
+IRS_FORCE_INLINE uint32_t
+Collator::LookupValue(const CollationRoot& root, uint32_t codepoint,
+                      const CollationTable*& table) const {
+  if (tailored.Contains(codepoint)) {
+    uint32_t lower;
+    uint32_t upper;
+    tailored.GetRange(codepoint, lower, upper);
+    const auto position =
+      FindTailored(tailoring->codepoints, lower, upper, codepoint);
+    if (position != upper) {
+      table = &tailoring->table;
+      return tailoring->values[position];
     }
   }
-  return false;
+  table = &root.table;
+  const auto block = table->trie_stage1[codepoint >> COLLATION_TRIE_SHIFT];
+  return table->trie_stage2[block + (codepoint & COLLATION_TRIE_MASK)];
 }
 
 class ElementGenerator {
  public:
-  ElementGenerator(const CollationTailoring* tailoring_p,
-                   const TailoredBlocks& tailored_p,
-                   std::vector<uint32_t>& text_p, std::vector<idx_t>& skipped_p,
-                   const uint64_t* fast_elements_p,
-                   const uint64_t* fast_expansions_p, uint32_t fast_limit_p)
-    : root(GetCollationRoot()),
+  ElementGenerator(const Collator& collator_p, CollationBuffer& buffer)
+    : collator(collator_p),
+      root(GetCollationRoot()),
       table(&root.table),
-      tailoring(tailoring_p),
-      tailored(tailored_p),
-      text(text_p),
-      skipped(skipped_p),
-      fast_elements(fast_elements_p),
-      fast_expansions(fast_expansions_p),
-      fast_limit(fast_limit_p) {}
+      text(buffer.text),
+      skipped(buffer.skipped) {}
 
   void Generate(std::vector<collation_element_t>& result);
 
@@ -224,20 +226,14 @@ class ElementGenerator {
   bool MatchPrefix(const CollationContext& context, idx_t position);
 
  private:
+  const Collator& collator;
   const CollationRoot& root;
   //! the table the code point that is being processed comes from
   const CollationTable* table;
-  const CollationTailoring* tailoring;
-  const TailoredBlocks& tailored;
   std::vector<uint32_t>& text;
   //! the positions a discontiguous contraction matched, reused across the
   //! characters
   std::vector<idx_t>& skipped;
-
-  //! the elements of the characters that do not depend on their neighbours
-  const uint64_t* fast_elements;
-  const uint64_t* fast_expansions;
-  uint32_t fast_limit;
 };
 
 void ElementGenerator::AppendElements(
@@ -275,7 +271,7 @@ bool ElementGenerator::MatchContraction(const CollationContext& context,
   // the contraction only matches when the next character continues it, or is a
   // mark that the contraction can reach across
   auto next = text[position + 1];
-  if (next != chars[0] && Normalizer::CombiningClass(next) == 0) {
+  if (next != chars[0] && text::Normalizer::CombiningClass(next) == 0) {
     return false;
   }
   // a contraction can skip over combining marks that do not block the character
@@ -285,7 +281,7 @@ bool ElementGenerator::MatchContraction(const CollationContext& context,
   bool discontiguous = false;
   skipped.clear();
   while (matched < context.chars_length && pos < text.size()) {
-    auto combining_class = Normalizer::CombiningClass(text[pos]);
+    auto combining_class = text::Normalizer::CombiningClass(text[pos]);
     if (text[pos] == chars[matched]) {
       if (discontiguous && combining_class == 0) {
         // only combining marks can be moved out of order
@@ -299,7 +295,7 @@ bool ElementGenerator::MatchContraction(const CollationContext& context,
       continue;
     }
     if (combining_class == 0 ||
-        combining_class >= Normalizer::CombiningClass(chars[matched])) {
+        combining_class >= text::Normalizer::CombiningClass(chars[matched])) {
       // the character blocks the rest of the contraction
       return false;
     }
@@ -339,12 +335,12 @@ void ElementGenerator::Generate(std::vector<collation_element_t>& result) {
   idx_t position = 0;
   while (position < text.size()) {
     auto codepoint = text[position];
-    if (codepoint < fast_limit) {
-      auto element = fast_elements[codepoint];
-      if (element != 0) {
+    if (codepoint < Collator::FAST_LIMIT) {
+      const auto element = collator.fast_elements[codepoint];
+      const auto expansion = collator.fast_expansions[codepoint];
+      if (element != 0 && !StartsContraction(expansion)) {
         // the character maps to its elements no matter what surrounds it
         result.push_back(element);
-        auto expansion = fast_expansions[codepoint];
         if (expansion != 0) {
           result.push_back(expansion);
         }
@@ -352,17 +348,7 @@ void ElementGenerator::Generate(std::vector<collation_element_t>& result) {
         continue;
       }
     }
-    uint32_t value;
-    uint32_t lower;
-    uint32_t upper;
-    if (tailored.Contains(codepoint) &&
-        (tailored.GetRange(codepoint, lower, upper), true) &&
-        LookupTailoringValue(*tailoring, codepoint, lower, upper, value)) {
-      table = &tailoring->table;
-    } else {
-      table = &root.table;
-      value = LookupValue(root.table, codepoint);
-    }
+    const auto value = collator.LookupValue(root, codepoint, table);
     auto tag = value >> COLLATION_TAG_SHIFT;
     auto index = value & COLLATION_INDEX_MASK;
     idx_t consumed = 1;
@@ -396,462 +382,465 @@ void ElementGenerator::Generate(std::vector<collation_element_t>& result) {
     }
     position += consumed;
   }
-  result.push_back(NO_CE);
 }
 
 //===--------------------------------------------------------------------===//
 // Sort key generation
 //===--------------------------------------------------------------------===//
 
-//! A single level of the sort key, the levels are concatenated once all
-//! elements are processed
-class SortKeyLevel {
- public:
-  explicit SortKeyLevel(std::vector<uint8_t>& bytes_p) : bytes(bytes_p) {
-    bytes.clear();
-  }
-  void AppendByte(uint32_t byte) {
-    bytes.push_back(static_cast<uint8_t>(byte));
-  }
-  //! Appends a 16-bit weight, dropping the trailing zero byte
-  void AppendWeight16(uint32_t weight) {
-    bytes.push_back(static_cast<uint8_t>(weight >> 8));
-    if ((weight & 0xFF) != 0) {
-      bytes.push_back(static_cast<uint8_t>(weight));
-    }
-  }
-  //! Appends a 16-bit weight in reverse byte order, used by the backwards
-  //! secondary level
-  void AppendReverseWeight16(uint32_t weight) {
-    if ((weight & 0xFF) != 0) {
-      bytes.push_back(static_cast<uint8_t>(weight));
-    }
-    bytes.push_back(static_cast<uint8_t>(weight >> 8));
-  }
-  //! Appends a 32-bit weight, dropping the trailing zero bytes
-  void AppendWeight32(uint32_t weight) {
-    for (int32_t shift = 24; shift >= 0; shift -= 8) {
-      auto byte = static_cast<uint8_t>(weight >> shift);
-      if (byte == 0) {
-        break;
-      }
-      bytes.push_back(byte);
-    }
-  }
-  bool IsEmpty() const { return bytes.empty(); }
-  idx_t Size() const { return bytes.size(); }
-  uint8_t& operator[](idx_t index) { return bytes[index]; }
-  //! Appends everything but the trailing level terminator to the sort key
-  //! Appends everything but the last byte, which is the terminator of the level
-  void AppendTo(std::vector<uint8_t>& result) const {
-    if (bytes.empty()) {
-      return;
-    }
-    result.insert(result.end(), bytes.begin(), bytes.end() - 1);
-  }
-
- private:
-  std::vector<uint8_t>& bytes;
-};
-
-//! The levels that are written for a given strength
-static uint32_t GetLevelMask(const CollationSettings& settings) {
-  uint32_t levels;
-  switch (settings.strength) {
-    case CollationStrength::PRIMARY:
-      levels = 0x02;
-      break;
-    case CollationStrength::SECONDARY:
-      levels = 0x06;
-      break;
-    case CollationStrength::TERTIARY:
-      levels = 0x16;
-      break;
-    default:
-      levels = 0x36;
-      break;
-  }
-  if (settings.case_level) {
-    levels |= 0x08;
-  }
-  return levels;
-}
-
-static constexpr uint32_t PRIMARY_LEVEL_FLAG = 0x02;
 static constexpr uint32_t SECONDARY_LEVEL_FLAG = 0x04;
 static constexpr uint32_t CASE_LEVEL_FLAG = 0x08;
 static constexpr uint32_t TERTIARY_LEVEL_FLAG = 0x10;
 static constexpr uint32_t QUATERNARY_LEVEL_FLAG = 0x20;
 
-static void WriteSortKey(std::span<const collation_element_t> elements,
-                         const CollationSettings& settings,
-                         const uint8_t* reorder_table,
-                         CollationBuffer& buffer) {
-  auto compressible_lead_byte = GetCollationRoot().compressible_lead_byte;
-  auto& result = buffer.key;
-  auto levels = GetLevelMask(settings);
-  auto upper_first = settings.case_first == CaseFirst::UPPER_FIRST;
-  // the case bits are only kept in the tertiary weight when caseFirst is set
-  // without a case level
-  auto tertiary_mask =
-    (settings.case_first != CaseFirst::DEFAULT && !settings.case_level)
-      ? CASE_AND_TERTIARY_MASK
-      : ONLY_TERTIARY_MASK;
-  // +1 so that primary ignorables test out early
-  const auto alternate_shifted = settings.alternate_shifted;
-  const auto backward_secondary = settings.backward_secondary;
-  const auto primary_strength = settings.strength == CollationStrength::PRIMARY;
-  uint32_t variable_top = alternate_shifted ? variable_top_primary + 1 : 0;
+//! The levels that are written for a given strength
+static uint32_t GetLevelMask(const CollationSettings& settings) {
+  uint32_t levels = settings.case_level ? CASE_LEVEL_FLAG : 0;
+  if (settings.strength >= CollationStrength::SECONDARY) {
+    levels |= SECONDARY_LEVEL_FLAG;
+  }
+  if (settings.strength >= CollationStrength::TERTIARY) {
+    levels |= TERTIARY_LEVEL_FLAG;
+  }
+  if (settings.strength >= CollationStrength::QUATERNARY) {
+    levels |= QUATERNARY_LEVEL_FLAG;
+  }
+  return levels;
+}
 
-  SortKeyLevel secondaries(buffer.levels[0]);
-  SortKeyLevel cases(buffer.levels[1]);
-  SortKeyLevel tertiaries(buffer.levels[2]);
-  SortKeyLevel quaternaries(buffer.levels[3]);
+struct LevelSettings {
+  explicit LevelSettings(const CollationSettings& settings)
+    : levels(GetLevelMask(settings)),
+      tertiary_case(settings.case_level ? CaseFirst::DEFAULT
+                                        : settings.case_first),
+      upper_first(settings.case_first == CaseFirst::UPPER_FIRST),
+      primary_strength(settings.strength == CollationStrength::PRIMARY),
+      alternate_shifted(settings.alternate_shifted),
+      backward_secondary(settings.backward_secondary) {}
 
-  uint32_t previous_primary =
-    0;  // 0 means no primary compression is in progress
-  int32_t common_cases = 0;
-  int32_t common_secondaries = 0;
-  int32_t common_tertiaries = 0;
-  int32_t common_quaternaries = 0;
-  uint32_t previous_secondary = 0;
-  idx_t secondary_segment_start = 0;
+  uint32_t levels;
+  //! the case bits are only kept in the tertiary weight when caseFirst is set
+  //! without a case level
+  CaseFirst tertiary_case;
+  bool upper_first;
+  bool primary_strength;
+  bool alternate_shifted;
+  bool backward_secondary;
+  uint32_t weight_mask{~0U};
+};
 
-  idx_t position = 0;
-  while (position < elements.size()) {
-    auto element = elements[position++];
-    auto primary = static_cast<uint32_t>(element >> 32);
-    if (primary < variable_top && primary > MERGE_SEPARATOR_PRIMARY) {
-      // a variable element, shift it to the quaternary level and ignore
-      // the primary ignorables that follow it
-      if (common_quaternaries != 0) {
-        common_quaternaries--;
-        while (common_quaternaries >= QUAT_COMMON_MAX_COUNT) {
-          quaternaries.AppendByte(QUAT_COMMON_MIDDLE);
-          common_quaternaries -= QUAT_COMMON_MAX_COUNT;
-        }
-        quaternaries.AppendByte(QUAT_COMMON_LOW +
-                                static_cast<uint32_t>(common_quaternaries));
-        common_quaternaries = 0;
-      }
-      do {
-        if ((levels & QUATERNARY_LEVEL_FLAG) != 0) {
-          if (reorder_table) {
-            primary =
-              (static_cast<uint32_t>(reorder_table[primary >> 24]) << 24) |
-              (primary & 0x00FFFFFF);
-          }
-          if ((primary >> 24) >= QUAT_SHIFTED_LIMIT_BYTE) {
-            // keep shifted primaries out of the common compression range
-            quaternaries.AppendByte(QUAT_SHIFTED_LIMIT_BYTE);
-          }
-          quaternaries.AppendWeight32(primary);
-        }
-        do {
-          element = elements[position++];
-          primary = static_cast<uint32_t>(element >> 32);
-        } while (primary == 0);
-      } while (primary < variable_top && primary > MERGE_SEPARATOR_PRIMARY);
+//! The settings almost every collation uses: tertiary strength, no case level
+//! and no shifting
+template<CaseFirst CASE_FIRST>
+struct SimpleLevelSettings {
+  static constexpr uint32_t levels = SECONDARY_LEVEL_FLAG | TERTIARY_LEVEL_FLAG;
+  static constexpr CaseFirst tertiary_case = CASE_FIRST;
+  static constexpr bool upper_first = false;
+  static constexpr bool primary_strength = false;
+  static constexpr bool alternate_shifted = false;
+  static constexpr bool backward_secondary = false;
+  static constexpr uint32_t weight_mask =
+    0xFFFF0000 | (CASE_FIRST == CaseFirst::DEFAULT ? ONLY_TERTIARY_MASK
+                                                   : CASE_AND_TERTIARY_MASK);
+};
+
+//! A single level of the sort key, the levels are concatenated once all
+//! elements are processed
+struct SortKeyLevel {
+  explicit SortKeyLevel(std::span<uint8_t> bytes) : end(bytes.data()) {}
+
+  IRS_FORCE_INLINE void AppendByte(uint32_t byte) {
+    *end++ = static_cast<uint8_t>(byte);
+  }
+  //! Appends a 16-bit weight, dropping the trailing zero byte
+  IRS_FORCE_INLINE void AppendWeight16(uint32_t weight) {
+    absl::big_endian::Store16(end, static_cast<uint16_t>(weight));
+    end += (weight & 0xFF) != 0 ? 2 : 1;
+  }
+  //! Appends a 16-bit weight in reverse byte order, used by the backwards
+  //! secondary level
+  void AppendReverseWeight16(uint32_t weight) {
+    if ((weight & 0xFF) != 0) {
+      AppendByte(weight);
     }
-    if (primary > NO_CE_PRIMARY && (levels & PRIMARY_LEVEL_FLAG) != 0) {
-      // the un-reordered primary determines whether the weight can be
-      // compressed
-      auto compressible = compressible_lead_byte[primary >> 24] != 0;
-      if (reorder_table) {
-        primary = (static_cast<uint32_t>(reorder_table[primary >> 24]) << 24) |
-                  (primary & 0x00FFFFFF);
-      }
-      auto lead = primary >> 24;
-      if (!compressible || lead != (previous_primary >> 24)) {
-        if (previous_primary != 0) {
-          if (primary < previous_primary) {
-            // no compression terminator at the end of the level
-            if (lead > MERGE_SEPARATOR_BYTE) {
-              result.push_back(PRIMARY_COMPRESSION_LOW_BYTE);
-            }
-          } else {
-            result.push_back(PRIMARY_COMPRESSION_HIGH_BYTE);
-          }
+    AppendByte(weight >> 8);
+  }
+  //! Appends a 32-bit weight, dropping the trailing zero bytes
+  IRS_FORCE_INLINE void AppendWeight32(uint32_t weight) {
+    absl::big_endian::Store32(end, weight);
+    end += 4 - static_cast<size_t>(std::countr_zero(weight)) / 8;
+  }
+  template<CommonWeights COMMON>
+  IRS_FORCE_INLINE void FlushCommon(bool next_is_lower) {
+    if (common == 0) {
+      return;
+    }
+    common--;
+    while (common >= COMMON.max_count) {
+      AppendByte(COMMON.middle);
+      common -= COMMON.max_count;
+    }
+    AppendByte(next_is_lower ? COMMON.low + common * COMMON.step
+                             : COMMON.high - common * COMMON.step);
+    common = 0;
+  }
+
+  uint8_t* end;
+  uint32_t common = 0;
+};
+
+template<typename SETTINGS>
+class SortKeyWriter {
+ public:
+  static constexpr idx_t BATCH_SIZE = 64;
+
+  SortKeyWriter(const SETTINGS& settings_p, const uint16_t* lead_bytes_p,
+                CollationBuffer& buffer_p)
+    : settings(settings_p),
+      lead_bytes(lead_bytes_p),
+      buffer(buffer_p),
+      primaries(buffer.key),
+      secondaries(buffer.levels[0]),
+      cases(buffer.levels[1]),
+      tertiaries(buffer.levels[2]),
+      quaternaries(buffer.levels[3]) {}
+
+  IRS_FORCE_INLINE void ReserveBatch() {
+    const auto reserve = [](auto& bytes, auto& level) IRS_FORCE_INLINE {
+      Reserve(bytes, level,
+              BATCH_SIZE * MAX_ELEMENT_SIZE + MaxCommonSize(level));
+    };
+    reserve(buffer.key, primaries);
+    ForEachLowerLevel(reserve);
+  }
+
+  IRS_FORCE_INLINE void Append(collation_element_t element) {
+    const auto primary = static_cast<uint32_t>(element >> 32);
+    if (settings.alternate_shifted) {
+      if (primary > MERGE_SEPARATOR_PRIMARY &&
+          primary <= variable_top_primary) {
+        // a variable element, shift it to the quaternary level and ignore
+        // the primary ignorables that follow it
+        if (Writes(QUATERNARY_LEVEL_FLAG)) {
+          AppendVariable(Reorder(primary, lead_bytes[primary >> 24]));
         }
-        result.push_back(static_cast<uint8_t>(lead));
-        previous_primary = compressible ? primary : 0;
+        after_variable = true;
+        return;
       }
-      auto second = static_cast<uint8_t>(primary >> 16);
-      if (second != 0) {
-        result.push_back(second);
-        auto third = static_cast<uint8_t>(primary >> 8);
-        if (third != 0) {
-          result.push_back(third);
-          auto fourth = static_cast<uint8_t>(primary);
-          if (fourth != 0) {
-            result.push_back(fourth);
-          }
-        }
+      if (after_variable && primary == 0) {
+        return;
+      }
+      after_variable = false;
+    }
+    const auto lower = static_cast<uint32_t>(element);
+    if (primary != 0) {
+      AppendPrimary(primary);
+      if ((lower & settings.weight_mask) ==
+            (COMMON_WEIGHT << 16 | COMMON_WEIGHT) &&
+          !(settings.backward_secondary &&
+            primary == MERGE_SEPARATOR_PRIMARY)) {
+        secondaries.common++;
+        cases.common++;
+        tertiaries.common++;
+        quaternaries.common++;
+        return;
       }
     }
-
-    auto lower = static_cast<uint32_t>(element);
     if (lower == 0) {
       // completely ignorable
-      continue;
+      return;
     }
-
-    if ((levels & SECONDARY_LEVEL_FLAG) != 0) {
-      auto secondary = lower >> 16;
-      if (secondary == 0) {
-        // secondary ignorable
-      } else if (secondary == COMMON_WEIGHT &&
-                 (!backward_secondary || primary != MERGE_SEPARATOR_PRIMARY)) {
-        common_secondaries++;
-      } else if (!backward_secondary) {
-        if (common_secondaries != 0) {
-          common_secondaries--;
-          while (common_secondaries >= SEC_COMMON_MAX_COUNT) {
-            secondaries.AppendByte(SEC_COMMON_MIDDLE);
-            common_secondaries -= SEC_COMMON_MAX_COUNT;
-          }
-          auto byte =
-            secondary < COMMON_WEIGHT
-              ? SEC_COMMON_LOW + static_cast<uint32_t>(common_secondaries)
-              : SEC_COMMON_HIGH - static_cast<uint32_t>(common_secondaries);
-          secondaries.AppendByte(byte);
-          common_secondaries = 0;
-        }
-        secondaries.AppendWeight16(secondary);
-      } else {
-        if (common_secondaries != 0) {
-          common_secondaries--;
-          // the weights are appended in reverse, the level is reversed again
-          // below
-          auto remainder = common_secondaries % SEC_COMMON_MAX_COUNT;
-          auto byte = previous_secondary < COMMON_WEIGHT
-                        ? SEC_COMMON_LOW + static_cast<uint32_t>(remainder)
-                        : SEC_COMMON_HIGH - static_cast<uint32_t>(remainder);
-          secondaries.AppendByte(byte);
-          common_secondaries -= remainder;
-          while (common_secondaries > 0) {
-            secondaries.AppendByte(SEC_COMMON_MIDDLE);
-            common_secondaries -= SEC_COMMON_MAX_COUNT;
-          }
-        }
-        if (primary > 0 && primary <= MERGE_SEPARATOR_PRIMARY) {
-          // backwards secondary weights are compared within segments
-          // that are separated by the merge separator
-          if (secondary_segment_start + 1 < secondaries.Size()) {
-            for (idx_t left = secondary_segment_start,
-                       right = secondaries.Size() - 1;
-                 left < right; left++, right--) {
-              std::swap(secondaries[left], secondaries[right]);
-            }
-          }
-          secondaries.AppendByte(primary == NO_CE_PRIMARY
-                                   ? LEVEL_SEPARATOR_BYTE
-                                   : MERGE_SEPARATOR_BYTE);
-          previous_secondary = 0;
-          secondary_segment_start = secondaries.Size();
-        } else {
-          secondaries.AppendReverseWeight16(secondary);
-          previous_secondary = secondary;
-        }
-      }
+    if (Writes(SECONDARY_LEVEL_FLAG)) {
+      AppendSecondary(primary, lower >> 16);
     }
-
-    if ((levels & CASE_LEVEL_FLAG) != 0) {
-      auto ignorable = primary_strength ? primary == 0 : lower <= 0xFFFF;
-      if (!ignorable) {
-        // the case bits and the tertiary lead byte
-        auto value = (lower >> 8) & 0xFF;
-        if ((value & 0xC0) == 0 && value > LEVEL_SEPARATOR_BYTE) {
-          common_cases++;
-        } else {
-          if (!upper_first) {
-            // lowerFirst: common weights compress to nibbles 1..7..13, mixed is
-            // 14, upper is 15
-            if (common_cases != 0 &&
-                (value > LEVEL_SEPARATOR_BYTE || !cases.IsEmpty())) {
-              common_cases--;
-              while (common_cases >= CASE_LOWER_FIRST_COMMON_MAX_COUNT) {
-                cases.AppendByte(CASE_LOWER_FIRST_COMMON_MIDDLE << 4);
-                common_cases -= CASE_LOWER_FIRST_COMMON_MAX_COUNT;
-              }
-              auto byte = value <= LEVEL_SEPARATOR_BYTE
-                            ? CASE_LOWER_FIRST_COMMON_LOW +
-                                static_cast<uint32_t>(common_cases)
-                            : CASE_LOWER_FIRST_COMMON_HIGH -
-                                static_cast<uint32_t>(common_cases);
-              cases.AppendByte(byte << 4);
-              common_cases = 0;
-            }
-            if (value > LEVEL_SEPARATOR_BYTE) {
-              value = (CASE_LOWER_FIRST_COMMON_HIGH + (value >> 6)) << 4;
-            }
-          } else {
-            // upperFirst: common weights compress to nibbles 3..15, mixed is 2,
-            // upper is 1
-            if (common_cases != 0) {
-              common_cases--;
-              while (common_cases >= CASE_UPPER_FIRST_COMMON_MAX_COUNT) {
-                cases.AppendByte(CASE_UPPER_FIRST_COMMON_LOW << 4);
-                common_cases -= CASE_UPPER_FIRST_COMMON_MAX_COUNT;
-              }
-              cases.AppendByte((CASE_UPPER_FIRST_COMMON_LOW +
-                                static_cast<uint32_t>(common_cases))
-                               << 4);
-              common_cases = 0;
-            }
-            if (value > LEVEL_SEPARATOR_BYTE) {
-              value = (CASE_UPPER_FIRST_COMMON_LOW - (value >> 6)) << 4;
-            }
-          }
-          cases.AppendByte(value);
-        }
-      }
+    if (Writes(CASE_LEVEL_FLAG)) {
+      AppendCase(primary, lower);
     }
-
-    if ((levels & TERTIARY_LEVEL_FLAG) != 0) {
-      auto tertiary = lower & tertiary_mask;
-      if (tertiary == COMMON_WEIGHT) {
-        common_tertiaries++;
-      } else if ((tertiary_mask & 0x8000) == 0) {
-        // tertiary weights without case bits, lead bytes 06..3F move to C6..FF
-        if (common_tertiaries != 0) {
-          common_tertiaries--;
-          while (common_tertiaries >= TER_ONLY_COMMON_MAX_COUNT) {
-            tertiaries.AppendByte(TER_ONLY_COMMON_MIDDLE);
-            common_tertiaries -= TER_ONLY_COMMON_MAX_COUNT;
-          }
-          auto byte =
-            tertiary < COMMON_WEIGHT
-              ? TER_ONLY_COMMON_LOW + static_cast<uint32_t>(common_tertiaries)
-              : TER_ONLY_COMMON_HIGH - static_cast<uint32_t>(common_tertiaries);
-          tertiaries.AppendByte(byte);
-          common_tertiaries = 0;
-        }
-        if (tertiary > COMMON_WEIGHT) {
-          tertiary += 0xC000;
-        }
-        tertiaries.AppendWeight16(tertiary);
-      } else if (!upper_first) {
-        // tertiary weights with caseFirst=lowerFirst, lead bytes 06..BF move
-        // to 46..FF
-        if (common_tertiaries != 0) {
-          common_tertiaries--;
-          while (common_tertiaries >= TER_LOWER_FIRST_COMMON_MAX_COUNT) {
-            tertiaries.AppendByte(TER_LOWER_FIRST_COMMON_MIDDLE);
-            common_tertiaries -= TER_LOWER_FIRST_COMMON_MAX_COUNT;
-          }
-          auto byte = tertiary < COMMON_WEIGHT
-                        ? TER_LOWER_FIRST_COMMON_LOW +
-                            static_cast<uint32_t>(common_tertiaries)
-                        : TER_LOWER_FIRST_COMMON_HIGH -
-                            static_cast<uint32_t>(common_tertiaries);
-          tertiaries.AppendByte(byte);
-          common_tertiaries = 0;
-        }
-        if (tertiary > COMMON_WEIGHT) {
-          tertiary += 0x4000;
-        }
-        tertiaries.AppendWeight16(tertiary);
-      } else {
-        // tertiary weights with caseFirst=upperFirst
-        if (tertiary <= NO_CE_WEIGHT) {
-          // separators are unchanged
-        } else if (lower > 0xFFFF) {
-          // invert the case bits of primary and secondary elements
-          tertiary ^= CASE_MASK;
-          if (tertiary < (TER_UPPER_FIRST_COMMON_HIGH << 8)) {
-            tertiary -= 0x4000;
-          }
-        } else {
-          // keep the uppercase bits of tertiary elements
-          tertiary += 0x4000;
-        }
-        if (common_tertiaries != 0) {
-          common_tertiaries--;
-          while (common_tertiaries >= TER_UPPER_FIRST_COMMON_MAX_COUNT) {
-            tertiaries.AppendByte(TER_UPPER_FIRST_COMMON_MIDDLE);
-            common_tertiaries -= TER_UPPER_FIRST_COMMON_MAX_COUNT;
-          }
-          auto byte = tertiary < (TER_UPPER_FIRST_COMMON_LOW << 8)
-                        ? TER_UPPER_FIRST_COMMON_LOW +
-                            static_cast<uint32_t>(common_tertiaries)
-                        : TER_UPPER_FIRST_COMMON_HIGH -
-                            static_cast<uint32_t>(common_tertiaries);
-          tertiaries.AppendByte(byte);
-          common_tertiaries = 0;
-        }
-        tertiaries.AppendWeight16(tertiary);
-      }
+    if (Writes(TERTIARY_LEVEL_FLAG)) {
+      ResolveTertiaryCase([&]<CaseFirst CASE_FIRST> IRS_FORCE_INLINE {
+        AppendTertiary<CASE_FIRST>(lower);
+      });
     }
+    if (Writes(QUATERNARY_LEVEL_FLAG)) {
+      AppendQuaternary(lower);
+    }
+  }
 
-    if ((levels & QUATERNARY_LEVEL_FLAG) != 0) {
-      auto quaternary = lower & 0xFFFF;
-      if ((quaternary & 0xC0) == 0 && quaternary > NO_CE_WEIGHT) {
-        common_quaternaries++;
-      } else if (quaternary == NO_CE_WEIGHT && !alternate_shifted &&
-                 quaternaries.IsEmpty()) {
+  IRS_FORCE_INLINE std::span<const uint8_t> Finish() {
+    if (settings.backward_secondary) {
+      ReverseSecondaries();
+    }
+    idx_t size = 0;
+    ForEachLowerLevel([&](auto& bytes, auto& level) IRS_FORCE_INLINE {
+      size += Size(bytes, level) + MaxCommonSize(level) + 1;
+    });
+    Reserve(buffer.key, primaries, size);
+    if (Writes(SECONDARY_LEVEL_FLAG)) {
+      AppendLevel<SEC_COMMON>(buffer.levels[0], secondaries);
+    }
+    if (Writes(CASE_LEVEL_FLAG)) {
+      AppendCaseLevel();
+    }
+    if (Writes(TERTIARY_LEVEL_FLAG)) {
+      ResolveTertiaryCase([&]<CaseFirst CASE_FIRST> IRS_FORCE_INLINE {
+        AppendLevel<TERTIARY_COMMON<CASE_FIRST>>(buffer.levels[2], tertiaries);
+      });
+    }
+    if (Writes(QUATERNARY_LEVEL_FLAG)) {
+      if (!settings.alternate_shifted &&
+          Size(buffer.levels[3], quaternaries) == 0) {
         // with alternate=non-ignorable and only common weights nothing needs to
         // be written
-        quaternaries.AppendByte(LEVEL_SEPARATOR_BYTE);
-      } else {
-        if (quaternary == NO_CE_WEIGHT) {
-          quaternary = LEVEL_SEPARATOR_BYTE;
-        } else {
-          quaternary = 0xFC + ((quaternary >> 6) & 3);
-        }
-        if (common_quaternaries != 0) {
-          common_quaternaries--;
-          while (common_quaternaries >= QUAT_COMMON_MAX_COUNT) {
-            quaternaries.AppendByte(QUAT_COMMON_MIDDLE);
-            common_quaternaries -= QUAT_COMMON_MAX_COUNT;
-          }
-          auto byte =
-            quaternary < QUAT_COMMON_LOW
-              ? QUAT_COMMON_LOW + static_cast<uint32_t>(common_quaternaries)
-              : QUAT_COMMON_HIGH - static_cast<uint32_t>(common_quaternaries);
-          quaternaries.AppendByte(byte);
-          common_quaternaries = 0;
-        }
-        quaternaries.AppendByte(quaternary);
+        quaternaries.common = 0;
       }
+      AppendLevel<QUAT_COMMON>(buffer.levels[3], quaternaries);
     }
+    return {buffer.key.data(), primaries.end};
+  }
 
-    if ((lower >> 24) == LEVEL_SEPARATOR_BYTE) {
-      // the sentinel element that terminates the levels
-      break;
+ private:
+  static constexpr idx_t MAX_ELEMENT_SIZE = 5;
+
+  bool Writes(uint32_t level) const { return (settings.levels & level) != 0; }
+
+  template<typename F>
+  IRS_FORCE_INLINE void ForEachLowerLevel(F&& f) {
+    if (Writes(SECONDARY_LEVEL_FLAG)) {
+      f(buffer.levels[0], secondaries);
+    }
+    if (Writes(CASE_LEVEL_FLAG)) {
+      f(buffer.levels[1], cases);
+    }
+    if (Writes(TERTIARY_LEVEL_FLAG)) {
+      f(buffer.levels[2], tertiaries);
+    }
+    if (Writes(QUATERNARY_LEVEL_FLAG)) {
+      f(buffer.levels[3], quaternaries);
     }
   }
 
-  if ((levels & SECONDARY_LEVEL_FLAG) != 0) {
-    result.push_back(LEVEL_SEPARATOR_BYTE);
-    secondaries.AppendTo(result);
+  template<typename F>
+  IRS_FORCE_INLINE void ResolveTertiaryCase(F&& f) {
+    switch (settings.tertiary_case) {
+      case CaseFirst::DEFAULT:
+        return f.template operator()<CaseFirst::DEFAULT>();
+      case CaseFirst::LOWER_FIRST:
+        return f.template operator()<CaseFirst::LOWER_FIRST>();
+      case CaseFirst::UPPER_FIRST:
+        return f.template operator()<CaseFirst::UPPER_FIRST>();
+    }
   }
-  if ((levels & CASE_LEVEL_FLAG) != 0) {
-    result.push_back(LEVEL_SEPARATOR_BYTE);
-    // the nibbles are written as pairs, except for separator bytes
-    uint8_t pending = 0;
-    for (idx_t i = 0; i + 1 < cases.Size(); i++) {
-      auto value = cases[i];
-      if (pending == 0) {
-        pending = value;
-      } else {
-        result.push_back(static_cast<uint8_t>(pending | (value >> 4)));
-        pending = 0;
+
+  static idx_t Size(const irs::ScratchVector<uint8_t>& bytes,
+                    const SortKeyLevel& level) {
+    return static_cast<idx_t>(level.end - bytes.data());
+  }
+
+  static idx_t MaxCommonSize(const SortKeyLevel& level) {
+    return level.common / MIN_COMMON_MAX_COUNT + 1;
+  }
+
+  IRS_FORCE_INLINE static void Reserve(irs::ScratchVector<uint8_t>& bytes,
+                                       SortKeyLevel& level, idx_t count) {
+    if (static_cast<idx_t>(bytes.data() + bytes.size() - level.end) < count)
+      [[unlikely]] {
+      level.end = Grow(bytes, level.end, count);
+    }
+  }
+
+  IRS_NO_INLINE static uint8_t* Grow(irs::ScratchVector<uint8_t>& bytes,
+                                     const uint8_t* end, idx_t count) {
+    const auto used = static_cast<idx_t>(end - bytes.data());
+    bytes.resize(std::max<idx_t>(bytes.size() * 2, used + count));
+    return bytes.data() + used;
+  }
+
+  IRS_FORCE_INLINE static uint32_t Reorder(uint32_t primary,
+                                           uint32_t lead_byte) {
+    return (primary & 0x00FFFFFF) | (lead_byte << 24);
+  }
+
+  IRS_FORCE_INLINE void AppendPrimary(uint32_t primary) {
+    const uint32_t lead_byte = lead_bytes[primary >> 24];
+    const bool compressible = lead_byte >= COMPRESSIBLE_LEAD_BYTE;
+    primary = Reorder(primary, lead_byte);
+    const auto lead = primary >> 24;
+    if (compressible && lead == previous_primary >> 24) {
+      primaries.AppendWeight32(primary << 8);
+      return;
+    }
+    if (previous_primary != 0) {
+      if (primary >= previous_primary) {
+        primaries.AppendByte(PRIMARY_COMPRESSION_HIGH_BYTE);
+      } else if (lead > MERGE_SEPARATOR_BYTE) {
+        // no compression terminator at the end of a merged segment
+        primaries.AppendByte(PRIMARY_COMPRESSION_LOW_BYTE);
       }
     }
-    if (pending != 0) {
-      result.push_back(pending);
+    primaries.AppendWeight32(primary);
+    previous_primary = compressible ? primary : 0;
+  }
+
+  void AppendVariable(uint32_t primary) {
+    quaternaries.template FlushCommon<QUAT_COMMON>(true);
+    if ((primary >> 24) >= QUAT_SHIFTED_LIMIT_BYTE) {
+      // keep shifted primaries out of the common compression range
+      quaternaries.AppendByte(QUAT_SHIFTED_LIMIT_BYTE);
+    }
+    quaternaries.AppendWeight32(primary);
+  }
+
+  IRS_FORCE_INLINE void AppendSecondary(uint32_t primary, uint32_t secondary) {
+    if (settings.backward_secondary && primary == MERGE_SEPARATOR_PRIMARY) {
+      // backwards secondary weights are compared within segments
+      // that are separated by the merge separator
+      ReverseSecondaries();
+      secondaries.AppendByte(MERGE_SEPARATOR_BYTE);
+      previous_secondary = 0;
+      secondary_segment_start = Size(buffer.levels[0], secondaries);
+    } else if (secondary == COMMON_WEIGHT) {
+      secondaries.common++;
+    } else if (secondary == 0) {
+      // secondary ignorable
+    } else if (settings.backward_secondary) {
+      FlushReversedSecondaries();
+      secondaries.AppendReverseWeight16(secondary);
+      previous_secondary = secondary;
+    } else {
+      secondaries.template FlushCommon<SEC_COMMON>(secondary < COMMON_WEIGHT);
+      secondaries.AppendWeight16(secondary);
     }
   }
-  if ((levels & TERTIARY_LEVEL_FLAG) != 0) {
-    result.push_back(LEVEL_SEPARATOR_BYTE);
-    tertiaries.AppendTo(result);
+
+  void FlushReversedSecondaries() {
+    if (secondaries.common == 0) {
+      return;
+    }
+    const auto middles = (secondaries.common - 1) / SEC_COMMON.max_count;
+    const auto rest = (secondaries.common - 1) % SEC_COMMON.max_count;
+    secondaries.AppendByte(previous_secondary < COMMON_WEIGHT
+                             ? SEC_COMMON.low + rest
+                             : SEC_COMMON.high - rest);
+    for (uint32_t i = 0; i < middles; i++) {
+      secondaries.AppendByte(SEC_COMMON.middle);
+    }
+    secondaries.common = 0;
   }
-  if ((levels & QUATERNARY_LEVEL_FLAG) != 0) {
-    result.push_back(LEVEL_SEPARATOR_BYTE);
-    quaternaries.AppendTo(result);
+
+  void ReverseSecondaries() {
+    FlushReversedSecondaries();
+    std::reverse(buffer.levels[0].data() + secondary_segment_start,
+                 secondaries.end);
   }
-}
+
+  void AppendCase(uint32_t primary, uint32_t lower) {
+    if (settings.primary_strength ? primary == 0 : lower <= 0xFFFF) {
+      return;
+    }
+    const auto case_bits = (lower & CASE_MASK) >> 14;
+    if (case_bits == 0) {
+      cases.common++;
+    } else if (settings.upper_first) {
+      // upperFirst: common weights compress to nibbles 3..15, mixed is 2,
+      // upper is 1
+      cases.template FlushCommon<CASE_UPPER_FIRST_COMMON>(true);
+      cases.AppendByte(CASE_UPPER_FIRST_COMMON.low - (case_bits << 4));
+    } else {
+      // lowerFirst: common weights compress to nibbles 1..7..13, mixed is
+      // 14, upper is 15
+      cases.template FlushCommon<CASE_LOWER_FIRST_COMMON>(false);
+      cases.AppendByte(CASE_LOWER_FIRST_COMMON.high + (case_bits << 4));
+    }
+  }
+
+  template<CaseFirst CASE_FIRST>
+  IRS_FORCE_INLINE void AppendTertiary(uint32_t lower) {
+    auto tertiary =
+      lower & (CASE_FIRST == CaseFirst::DEFAULT ? ONLY_TERTIARY_MASK
+                                                : CASE_AND_TERTIARY_MASK);
+    if (tertiary == COMMON_WEIGHT) {
+      tertiaries.common++;
+      return;
+    }
+    if constexpr (CASE_FIRST == CaseFirst::UPPER_FIRST) {
+      if (lower > 0xFFFF) {
+        // invert the case bits of primary and secondary elements
+        tertiary ^= CASE_MASK;
+        if (tertiary < (TER_UPPER_FIRST_COMMON.high << 8)) {
+          tertiary -= 0x4000;
+        }
+      } else {
+        // keep the uppercase bits of tertiary elements
+        tertiary += 0x4000;
+      }
+      tertiaries.template FlushCommon<TERTIARY_COMMON<CASE_FIRST>>(
+        tertiary < (TER_UPPER_FIRST_COMMON.low << 8));
+    } else {
+      tertiaries.template FlushCommon<TERTIARY_COMMON<CASE_FIRST>>(
+        tertiary < COMMON_WEIGHT);
+      if (tertiary > COMMON_WEIGHT) {
+        // lead bytes 06..BF move to 46..FF, and without case bits 06..3F move
+        // to C6..FF
+        tertiary += CASE_FIRST == CaseFirst::LOWER_FIRST ? 0x4000 : 0xC000;
+      }
+    }
+    tertiaries.AppendWeight16(tertiary);
+  }
+
+  void AppendQuaternary(uint32_t lower) {
+    const auto quaternary = (lower >> 6) & 3;
+    if (quaternary == 0) {
+      quaternaries.common++;
+      return;
+    }
+    quaternaries.template FlushCommon<QUAT_COMMON>(false);
+    quaternaries.AppendByte(QUAT_COMMON.high + quaternary);
+  }
+
+  template<CommonWeights COMMON>
+  IRS_FORCE_INLINE void AppendLevel(const irs::ScratchVector<uint8_t>& bytes,
+                                    const SortKeyLevel& level) {
+    primaries.AppendByte(LEVEL_SEPARATOR_BYTE);
+    if (const auto size = Size(bytes, level); size != 0) {
+      memcpy(primaries.end, bytes.data(), size);
+      primaries.end += size;
+    }
+    primaries.common = level.common;
+    primaries.template FlushCommon<COMMON>(true);
+  }
+
+  void AppendCaseLevel() {
+    if (settings.upper_first) {
+      cases.template FlushCommon<CASE_UPPER_FIRST_COMMON>(true);
+    } else if (Size(buffer.levels[1], cases) != 0) {
+      cases.template FlushCommon<CASE_LOWER_FIRST_COMMON>(true);
+    }
+    primaries.AppendByte(LEVEL_SEPARATOR_BYTE);
+    // the nibbles are written as pairs
+    const uint8_t* value = buffer.levels[1].data();
+    for (; cases.end - value > 1; value += 2) {
+      primaries.AppendByte(value[0] | (value[1] >> 4));
+    }
+    if (value != cases.end) {
+      primaries.AppendByte(*value);
+    }
+  }
+
+  const SETTINGS settings;
+  const uint16_t* const lead_bytes;
+  CollationBuffer& buffer;
+
+  SortKeyLevel primaries;
+  SortKeyLevel secondaries;
+  SortKeyLevel cases;
+  SortKeyLevel tertiaries;
+  SortKeyLevel quaternaries;
+  uint32_t previous_primary =
+    0;  // 0 means no primary compression is in progress
+  uint32_t previous_secondary = 0;
+  idx_t secondary_segment_start = 0;
+  bool after_variable = false;
+};
 
 //===--------------------------------------------------------------------===//
 // Collator
@@ -859,37 +848,39 @@ static void WriteSortKey(std::span<const collation_element_t> elements,
 
 //! Looks up a collation by name, the names are sorted so that the lookup is a
 //! search
-static const CollationInfo* FindCollation(const std::string& collation) {
-  uint32_t lower = 0;
-  uint32_t upper = collation_count;
-  while (lower < upper) {
-    auto middle = (lower + upper) / 2;
-    auto comparison = collation.compare(collation_infos[middle].name);
-    if (comparison < 0) {
-      upper = middle;
-    } else if (comparison > 0) {
-      lower = middle + 1;
-    } else {
-      return collation_infos + middle;
-    }
-  }
-  return nullptr;
+static const CollationInfo* FindCollation(std::string_view collation) {
+  const auto end = collation_infos + collation_count;
+  const auto found =
+    std::lower_bound(collation_infos, end, collation,
+                     [](const CollationInfo& info, std::string_view name) {
+                       return info.name < name;
+                     });
+  return found != end && found->name == collation ? found : nullptr;
 }
 
-Collator::Collator(const std::string& collation) {
-  auto info = FindCollation(absl::AsciiStrToLower(collation));
-  if (info) {
-    // the tables of the collation are decompressed here, the sort keys only
-    // read them
-    tailoring = &GetCollationTailoring(info->unit);
-    settings.strength = static_cast<CollationStrength>(info->strength);
-    settings.case_level = info->case_level;
-    settings.case_first = static_cast<CaseFirst>(info->case_first);
-    settings.alternate_shifted = info->alternate_shifted;
-    settings.backward_secondary = info->backward_secondary;
-    settings.normalization = info->normalization;
-  }
+Collator::Collator(const CollationInfo& info)
+  : settings{
+      .strength = static_cast<CollationStrength>(info.strength),
+      .case_level = info.case_level,
+      .case_first = static_cast<CaseFirst>(info.case_first),
+      .alternate_shifted = info.alternate_shifted,
+      .backward_secondary = info.backward_secondary,
+      .normalization = info.normalization,
+    },
+    tailoring(&GetCollationTailoring(info.unit)) {
   BuildFastPath();
+}
+
+const Collator& Collator::Get(std::string_view collation) {
+  static absl::Mutex lock;
+  static irs::containers::NodeHashMap<const CollationInfo*, const Collator>
+    collators;
+
+  const auto info = FindCollation(absl::AsciiStrToLower(collation));
+  absl::MutexLock guard(lock);
+  return (info ? collators.try_emplace(info, *info)
+               : collators.try_emplace(info, CollationSettings{}))
+    .first->second;
 }
 
 void Collator::BuildFastPath() {
@@ -901,19 +892,11 @@ void Collator::BuildFastPath() {
   // neighbours are collated without decomposing the string or searching the
   // tables
   for (uint32_t codepoint = 0; codepoint < FAST_LIMIT; codepoint++) {
-    auto value = LookupValue(root.table, codepoint);
-    auto table = &root.table;
-    if (tailoring && tailored.Contains(codepoint)) {
-      uint32_t lower;
-      uint32_t upper;
-      uint32_t tailored_value;
-      tailored.GetRange(codepoint, lower, upper);
-      if (LookupTailoringValue(*tailoring, codepoint, lower, upper,
-                               tailored_value)) {
-        value = tailored_value;
-        table = &tailoring->table;
-      }
+    if (text::Normalizer::CombiningClass(codepoint) != 0) {
+      continue;
     }
+    const CollationTable* table;
+    auto value = LookupValue(root, codepoint, table);
     auto tag = value >> COLLATION_TAG_SHIFT;
     auto index = value & COLLATION_INDEX_MASK;
     if (tag == COLLATION_TAG_SINGLE) {
@@ -923,9 +906,35 @@ void Collator::BuildFastPath() {
       auto offset = table->expansions[index].ce_offset;
       fast_elements[codepoint] = table->ces[offset];
       fast_expansions[codepoint] = table->ces[offset + 1];
+    } else if (tag == COLLATION_TAG_CONTEXTS) {
+      auto& entry = table->entries[index];
+      const std::span contexts(table->contexts + entry.context_offset,
+                               entry.context_count);
+      if (entry.ce_count != 1 ||
+          absl::c_any_of(contexts, [](const CollationContext& context) {
+            return context.type != COLLATION_CONTEXT_CONTRACTION;
+          })) {
+        continue;
+      }
+      fast_elements[codepoint] = table->ces[entry.ce_offset];
+      fast_expansions[codepoint] = STARTS_CONTRACTION;
+      for (auto& context : contexts) {
+        auto next = table->context_chars[context.chars_offset];
+        if (next < FAST_LIMIT) {
+          fast_expansions[codepoint] |= ContractionByte(
+            static_cast<uint8_t>(next < 0x80 ? next : 0xC0 | (next >> 6)));
+        }
+      }
     }
   }
-  reorder_table = tailoring ? tailoring->reorder_table : nullptr;
+  const auto reorder_table = tailoring ? tailoring->reorder_table : nullptr;
+  for (uint32_t lead = 0; lead < 256; lead++) {
+    // the un-reordered primary determines whether the weight can be
+    // compressed
+    lead_bytes[lead] = static_cast<uint16_t>(
+      (reorder_table ? reorder_table[lead] : lead) |
+      (root.compressible_lead_byte[lead] ? COMPRESSIBLE_LEAD_BYTE : 0));
+  }
   // the script reordering only remaps the lead byte of a primary weight, the
   // fast path handles it, the other settings change how the levels are written
   simple_settings = settings.strength == CollationStrength::TERTIARY &&
@@ -943,392 +952,101 @@ std::vector<std::string> Collator::GetCollations() {
   return result;
 }
 
-//! Writes the levels of a sort key for the settings almost every collation
-//! uses: tertiary strength, no case level and no shifting. The case ordering
-//! and the script reordering are handled, they only change how a weight is
-//! written.
-template<bool UPPER_FIRST>
-static void WriteSimpleSortKey(std::span<const collation_element_t> elements,
-                               const uint8_t* reorder_table,
-                               CollationBuffer& buffer) {
-  auto compressible_lead_byte = GetCollationRoot().compressible_lead_byte;
-  auto& result = buffer.key;
-  SortKeyLevel secondaries(buffer.levels[0]);
-  SortKeyLevel tertiaries(buffer.levels[2]);
-  uint32_t previous_primary = 0;
-  int32_t common_secondaries = 0;
-  int32_t common_tertiaries = 0;
-
-  for (auto element : elements) {
-    auto primary = static_cast<uint32_t>(element >> 32);
-    if (primary > NO_CE_PRIMARY) {
-      // the un-reordered primary determines whether the weight can be
-      // compressed
-      auto compressible = compressible_lead_byte[primary >> 24] != 0;
-      if (reorder_table) {
-        primary = (static_cast<uint32_t>(reorder_table[primary >> 24]) << 24) |
-                  (primary & 0x00FFFFFF);
-      }
-      auto lead = primary >> 24;
-      if (!compressible || lead != (previous_primary >> 24)) {
-        if (previous_primary != 0) {
-          if (primary < previous_primary) {
-            // no compression terminator at the end of a merged segment
-            if (lead > MERGE_SEPARATOR_BYTE) {
-              result.push_back(PRIMARY_COMPRESSION_LOW_BYTE);
-            }
-          } else {
-            result.push_back(PRIMARY_COMPRESSION_HIGH_BYTE);
-          }
-        }
-        result.push_back(static_cast<uint8_t>(lead));
-        previous_primary = compressible ? primary : 0;
-      }
-      auto second = static_cast<uint8_t>(primary >> 16);
-      if (second != 0) {
-        result.push_back(second);
-        auto third = static_cast<uint8_t>(primary >> 8);
-        if (third != 0) {
-          result.push_back(third);
-          auto fourth = static_cast<uint8_t>(primary);
-          if (fourth != 0) {
-            result.push_back(fourth);
-          }
-        }
-      }
-    }
-
-    auto lower = static_cast<uint32_t>(element);
-    if (lower == 0) {
-      continue;
-    }
-    auto secondary = lower >> 16;
-    if (secondary == COMMON_WEIGHT) {
-      common_secondaries++;
-    } else if (secondary != 0) {
-      if (common_secondaries != 0) {
-        common_secondaries--;
-        while (common_secondaries >= SEC_COMMON_MAX_COUNT) {
-          secondaries.AppendByte(SEC_COMMON_MIDDLE);
-          common_secondaries -= SEC_COMMON_MAX_COUNT;
-        }
-        secondaries.AppendByte(
-          secondary < COMMON_WEIGHT
-            ? SEC_COMMON_LOW + static_cast<uint32_t>(common_secondaries)
-            : SEC_COMMON_HIGH - static_cast<uint32_t>(common_secondaries));
-        common_secondaries = 0;
-      }
-      secondaries.AppendWeight16(secondary);
-    }
-
-    auto tertiary =
-      lower & (UPPER_FIRST ? CASE_AND_TERTIARY_MASK : ONLY_TERTIARY_MASK);
-    if (tertiary == COMMON_WEIGHT) {
-      common_tertiaries++;
-    } else if (!UPPER_FIRST) {
-      if (common_tertiaries != 0) {
-        common_tertiaries--;
-        while (common_tertiaries >= TER_ONLY_COMMON_MAX_COUNT) {
-          tertiaries.AppendByte(TER_ONLY_COMMON_MIDDLE);
-          common_tertiaries -= TER_ONLY_COMMON_MAX_COUNT;
-        }
-        tertiaries.AppendByte(
-          tertiary < COMMON_WEIGHT
-            ? TER_ONLY_COMMON_LOW + static_cast<uint32_t>(common_tertiaries)
-            : TER_ONLY_COMMON_HIGH - static_cast<uint32_t>(common_tertiaries));
-        common_tertiaries = 0;
-      }
-      if (tertiary > COMMON_WEIGHT) {
-        tertiary += 0xC000;
-      }
-      tertiaries.AppendWeight16(tertiary);
-    } else {
-      // with caseFirst=upper the case bits are part of the tertiary weight
-      if (tertiary <= NO_CE_WEIGHT) {
-        // separators are unchanged
-      } else if (lower > 0xFFFF) {
-        tertiary ^= CASE_MASK;
-        if (tertiary < (TER_UPPER_FIRST_COMMON_HIGH << 8)) {
-          tertiary -= 0x4000;
-        }
-      } else {
-        tertiary += 0x4000;
-      }
-      if (common_tertiaries != 0) {
-        common_tertiaries--;
-        while (common_tertiaries >= TER_UPPER_FIRST_COMMON_MAX_COUNT) {
-          tertiaries.AppendByte(TER_UPPER_FIRST_COMMON_MIDDLE);
-          common_tertiaries -= TER_UPPER_FIRST_COMMON_MAX_COUNT;
-        }
-        tertiaries.AppendByte(tertiary < (TER_UPPER_FIRST_COMMON_LOW << 8)
-                                ? TER_UPPER_FIRST_COMMON_LOW +
-                                    static_cast<uint32_t>(common_tertiaries)
-                                : TER_UPPER_FIRST_COMMON_HIGH -
-                                    static_cast<uint32_t>(common_tertiaries));
-        common_tertiaries = 0;
-      }
-      tertiaries.AppendWeight16(tertiary);
-    }
-
-    if ((lower >> 24) == LEVEL_SEPARATOR_BYTE) {
-      break;
-    }
-  }
-
-  result.push_back(LEVEL_SEPARATOR_BYTE);
-  secondaries.AppendTo(result);
-  result.push_back(LEVEL_SEPARATOR_BYTE);
-  tertiaries.AppendTo(result);
-}
-
-bool Collator::GetFastElements(const char* data, idx_t size,
-                               CollationBuffer& buffer) const {
-  auto& elements = buffer.elements;
-  elements.clear();
-  idx_t position = 0;
-  while (position < size) {
-    auto byte = static_cast<uint8_t>(data[position]);
-    uint32_t codepoint;
-    if (byte < 0x80) {
-      codepoint = byte;
-      position++;
-    } else if (byte >= 0xC2 && byte < 0xE0 && position + 1 < size) {
-      auto trail = static_cast<uint8_t>(data[position + 1]);
-      if (!irs::utf8_utils::IsContinuation(trail)) {
-        return false;
-      }
-      codepoint = ((byte & 0x1FU) << 6) | (trail & 0x3FU);
-      if (codepoint >= FAST_LIMIT) {
-        return false;
-      }
-      position += 2;
-    } else {
-      return false;
-    }
-    auto element = fast_elements[codepoint];
-    if (element == 0) {
-      return false;
-    }
-    elements.push_back(element);
-    auto expansion = fast_expansions[codepoint];
-    if (expansion != 0) {
-      elements.push_back(expansion);
-    }
-  }
-  elements.push_back(NO_CE);
-  return true;
-}
-
-template<bool UPPER_FIRST>
-bool Collator::GetFastSortKey(const char* data, idx_t size,
-                              CollationBuffer& buffer) const {
-  auto compressible_lead_byte = GetCollationRoot().compressible_lead_byte;
-  auto& result = buffer.key;
-  result.clear();
-  SortKeyLevel secondaries(buffer.levels[0]);
-  SortKeyLevel tertiaries(buffer.levels[2]);
-  int32_t common_secondaries = 0;
-  int32_t common_tertiaries = 0;
-  uint32_t previous_primary = 0;
-
-  idx_t position = 0;
-  for (;;) {
-    // the sentinel element after the last character terminates the levels
-    auto element = NO_CE;
-    auto expansion = static_cast<collation_element_t>(0);
-    if (position < size) {
-      auto byte = static_cast<uint8_t>(data[position]);
-      uint32_t codepoint;
-      if (byte < 0x80) {
-        codepoint = byte;
-        position++;
-      } else if (byte >= 0xC2 && byte < 0xE0 && position + 1 < size) {
-        auto trail = static_cast<uint8_t>(data[position + 1]);
-        if (!irs::utf8_utils::IsContinuation(trail)) {
+template<typename WRITER>
+IRS_FORCE_INLINE bool Collator::AppendFast(std::string_view text,
+                                           WRITER& writer) const {
+  auto position = reinterpret_cast<const uint8_t*>(text.data());
+  const auto end = position + text.size();
+  while (position != end) {
+    writer.ReserveBatch();
+    const auto batch_end =
+      position + std::min<idx_t>(static_cast<idx_t>(end - position),
+                                 WRITER::BATCH_SIZE / 2);
+    do {
+      uint32_t codepoint = *position++;
+      if (codepoint >= 0x80) {
+        if (codepoint < 0xC2 || codepoint >= (0xC0 | (FAST_LIMIT >> 6)) ||
+            position == end || !irs::utf8_utils::IsContinuation(*position)) {
           return false;
         }
-        codepoint = ((byte & 0x1FU) << 6) | (trail & 0x3FU);
-        if (codepoint >= FAST_LIMIT) {
-          return false;
-        }
-        position += 2;
-      } else {
-        return false;
+        codepoint = ((codepoint & 0x1FU) << 6) | (*position++ & 0x3FU);
       }
-      element = fast_elements[codepoint];
+      auto element = fast_elements[codepoint];
       if (element == 0) {
-        // the character needs the general path, a contraction may start with it
         return false;
       }
-      expansion = fast_expansions[codepoint];
-    }
-
-    for (;;) {
-      auto primary = static_cast<uint32_t>(element >> 32);
-      if (primary > NO_CE_PRIMARY) {
-        // the un-reordered primary determines whether the weight can be
-        // compressed
-        auto compressible = compressible_lead_byte[primary >> 24] != 0;
-        if (reorder_table) {
-          primary =
-            (static_cast<uint32_t>(reorder_table[primary >> 24]) << 24) |
-            (primary & 0x00FFFFFF);
+      auto expansion = fast_expansions[codepoint];
+      if (StartsContraction(expansion)) {
+        if (position != end && (expansion & ContractionByte(*position)) != 0) {
+          return false;
         }
-        auto lead = primary >> 24;
-        if (!compressible || lead != (previous_primary >> 24)) {
-          if (previous_primary != 0) {
-            result.push_back(primary < previous_primary
-                               ? PRIMARY_COMPRESSION_LOW_BYTE
-                               : PRIMARY_COMPRESSION_HIGH_BYTE);
-          }
-          result.push_back(static_cast<uint8_t>(lead));
-          previous_primary = compressible ? primary : 0;
-        }
-        auto second = static_cast<uint8_t>(primary >> 16);
-        if (second != 0) {
-          result.push_back(second);
-          auto third = static_cast<uint8_t>(primary >> 8);
-          if (third != 0) {
-            result.push_back(third);
-            auto fourth = static_cast<uint8_t>(primary);
-            if (fourth != 0) {
-              result.push_back(fourth);
-            }
-          }
-        }
+        expansion = 0;
       }
-
-      auto lower = static_cast<uint32_t>(element);
-      auto secondary = lower >> 16;
-      if (secondary == COMMON_WEIGHT) {
-        common_secondaries++;
-      } else if (secondary != 0) {
-        if (common_secondaries != 0) {
-          common_secondaries--;
-          while (common_secondaries >= SEC_COMMON_MAX_COUNT) {
-            secondaries.AppendByte(SEC_COMMON_MIDDLE);
-            common_secondaries -= SEC_COMMON_MAX_COUNT;
-          }
-          secondaries.AppendByte(
-            secondary < COMMON_WEIGHT
-              ? SEC_COMMON_LOW + static_cast<uint32_t>(common_secondaries)
-              : SEC_COMMON_HIGH - static_cast<uint32_t>(common_secondaries));
-          common_secondaries = 0;
-        }
-        secondaries.AppendWeight16(secondary);
+      for (; element != 0; element = std::exchange(expansion, 0)) {
+        writer.Append(element);
       }
-
-      auto tertiary =
-        lower & (UPPER_FIRST ? CASE_AND_TERTIARY_MASK : ONLY_TERTIARY_MASK);
-      if (tertiary == COMMON_WEIGHT) {
-        common_tertiaries++;
-      } else if (!UPPER_FIRST) {
-        if (common_tertiaries != 0) {
-          common_tertiaries--;
-          while (common_tertiaries >= TER_ONLY_COMMON_MAX_COUNT) {
-            tertiaries.AppendByte(TER_ONLY_COMMON_MIDDLE);
-            common_tertiaries -= TER_ONLY_COMMON_MAX_COUNT;
-          }
-          tertiaries.AppendByte(tertiary < COMMON_WEIGHT
-                                  ? TER_ONLY_COMMON_LOW +
-                                      static_cast<uint32_t>(common_tertiaries)
-                                  : TER_ONLY_COMMON_HIGH -
-                                      static_cast<uint32_t>(common_tertiaries));
-          common_tertiaries = 0;
-        }
-        if (tertiary > COMMON_WEIGHT) {
-          tertiary += 0xC000;
-        }
-        tertiaries.AppendWeight16(tertiary);
-      } else {
-        // with caseFirst=upper the case bits are part of the tertiary weight
-        if (tertiary <= NO_CE_WEIGHT) {
-          // separators are unchanged
-        } else if (lower > 0xFFFF) {
-          tertiary ^= CASE_MASK;
-          if (tertiary < (TER_UPPER_FIRST_COMMON_HIGH << 8)) {
-            tertiary -= 0x4000;
-          }
-        } else {
-          tertiary += 0x4000;
-        }
-        if (common_tertiaries != 0) {
-          common_tertiaries--;
-          while (common_tertiaries >= TER_UPPER_FIRST_COMMON_MAX_COUNT) {
-            tertiaries.AppendByte(TER_UPPER_FIRST_COMMON_MIDDLE);
-            common_tertiaries -= TER_UPPER_FIRST_COMMON_MAX_COUNT;
-          }
-          tertiaries.AppendByte(tertiary < (TER_UPPER_FIRST_COMMON_LOW << 8)
-                                  ? TER_UPPER_FIRST_COMMON_LOW +
-                                      static_cast<uint32_t>(common_tertiaries)
-                                  : TER_UPPER_FIRST_COMMON_HIGH -
-                                      static_cast<uint32_t>(common_tertiaries));
-          common_tertiaries = 0;
-        }
-        tertiaries.AppendWeight16(tertiary);
-      }
-
-      if (expansion == 0) {
-        break;
-      }
-      element = expansion;
-      expansion = 0;
-    }
-
-    if (position >= size &&
-        static_cast<uint32_t>(element >> 32) == NO_CE_PRIMARY) {
-      break;
-    }
+    } while (position < batch_end);
   }
-
-  result.push_back(LEVEL_SEPARATOR_BYTE);
-  secondaries.AppendTo(result);
-  result.push_back(LEVEL_SEPARATOR_BYTE);
-  tertiaries.AppendTo(result);
   return true;
 }
 
-void Collator::GetSortKey(const char* data, idx_t size,
-                          CollationBuffer& buffer) const {
-  if (simple_settings) {
-    auto written = settings.case_first == CaseFirst::UPPER_FIRST
-                     ? GetFastSortKey<true>(data, size, buffer)
-                     : GetFastSortKey<false>(data, size, buffer);
-    if (written) {
-      buffer.key.push_back(0);
-      return;
-    }
-  } else if (GetFastElements(data, size, buffer)) {
-    // the characters are simple but the settings are not, so only the sort key
-    // is written the long way
-    buffer.key.clear();
-    WriteSortKey(buffer.elements, settings, reorder_table, buffer);
-    buffer.key.push_back(0);
-    return;
-  }
+void Collator::GenerateElements(std::string_view input,
+                                CollationBuffer& buffer) const {
   auto& text = buffer.text;
-  auto flags = Normalizer::Decode(data, size, text);
-  if (settings.normalization && (flags & Normalizer::TEXT_HAS_MARKS) &&
-      !Normalizer::IsFCD(text)) {
-    Normalizer::Decompose(text, buffer.scratch);
-  } else if (flags & Normalizer::TEXT_HAS_HANGUL) {
-    Normalizer::DecomposeHangul(text, buffer.scratch);
+  irs::utf8_utils::DecodeReplacing(input, text);
+  if (settings.normalization && !text::Normalizer::IsCanonicallyOrdered(text)) {
+    text::Normalizer::Normalize(text::NormalizationForm::NFD, text.data(),
+                                text.size(), buffer.scratch);
+    text.swap(buffer.scratch);
+  } else if (absl::c_any_of(text, text::Normalizer::IsHangulSyllable)) {
+    text::Normalizer::DecomposeHangul(text, buffer.scratch);
+    text.swap(buffer.scratch);
   }
   buffer.elements.clear();
-  ElementGenerator generator(tailoring, tailored, text, buffer.skipped,
-                             fast_elements, fast_expansions, FAST_LIMIT);
+  ElementGenerator generator(*this, buffer);
   generator.Generate(buffer.elements);
-
-  buffer.key.clear();
-  if (!simple_settings) {
-    WriteSortKey(buffer.elements, settings, reorder_table, buffer);
-  } else if (settings.case_first == CaseFirst::UPPER_FIRST) {
-    WriteSimpleSortKey<true>(buffer.elements, reorder_table, buffer);
-  } else {
-    WriteSimpleSortKey<false>(buffer.elements, reorder_table, buffer);
-  }
-  buffer.key.push_back(0);
 }
 
-}  // namespace collation
-}  // namespace duckdb
+template<typename SETTINGS>
+std::span<const uint8_t> Collator::WriteSortKey(const SETTINGS& level_settings,
+                                                std::string_view text,
+                                                CollationBuffer& buffer) const {
+  SortKeyWriter<SETTINGS> writer(level_settings, lead_bytes, buffer);
+  if (!AppendFast(text, writer)) {
+    return WriteGeneralSortKey(level_settings, text, buffer);
+  }
+  return writer.Finish();
+}
+
+template<typename SETTINGS>
+IRS_NO_INLINE std::span<const uint8_t> Collator::WriteGeneralSortKey(
+  const SETTINGS& level_settings, std::string_view text,
+  CollationBuffer& buffer) const {
+  GenerateElements(text, buffer);
+  SortKeyWriter<SETTINGS> writer(level_settings, lead_bytes, buffer);
+  for (std::span<const collation_element_t> rest = buffer.elements;
+       !rest.empty();) {
+    const auto batch =
+      rest.first(std::min<idx_t>(rest.size(), writer.BATCH_SIZE));
+    rest = rest.subspan(batch.size());
+    writer.ReserveBatch();
+    for (const auto element : batch) {
+      writer.Append(element);
+    }
+  }
+  return writer.Finish();
+}
+
+std::span<const uint8_t> Collator::GetSortKey(std::string_view text,
+                                              CollationBuffer& buffer) const {
+  if (!simple_settings) {
+    return WriteSortKey(LevelSettings{settings}, text, buffer);
+  }
+  if (settings.case_first == CaseFirst::UPPER_FIRST) {
+    return WriteSortKey(SimpleLevelSettings<CaseFirst::UPPER_FIRST>{}, text,
+                        buffer);
+  }
+  return WriteSortKey(SimpleLevelSettings<CaseFirst::DEFAULT>{}, text, buffer);
+}
+
+}  // namespace duckdb::collation

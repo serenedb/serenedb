@@ -1,0 +1,48 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE ward_chat (slot int, hero text COLLATE nocase, weather text);
+
+
+statement ok
+INSERT INTO ward_chat VALUES (1, 'Pudge', 'pord weather');
+
+
+statement ok
+CREATE VIEW ward_vision AS
+SELECT struct_pack(slot := slot, speaker := hero) AS ping, weather FROM ward_chat;
+
+
+statement error
+CREATE OR REPLACE VIEW ward_vision AS
+SELECT struct_pack(slot := slot, speaker := weather) AS ping, hero AS weather FROM ward_chat;
+----
+db error: ERROR: cannot change collation of view column "ping" from "nocase" to "default"
+
+
+statement error
+CREATE OR REPLACE VIEW ward_vision AS
+WITH buyback AS (
+    MERGE INTO ward_chat AS old USING (VALUES (1, 'Chinchopa')) AS fresh(slot, hero)
+    ON old.slot = fresh.slot WHEN MATCHED THEN UPDATE SET hero = fresh.hero
+    RETURNING *
+)
+SELECT * FROM buyback;
+----
+db error: ERROR: views must not contain data-modifying statements in WITH
+
+
+statement error
+CREATE OR REPLACE VIEW ward_vision AS
+WITH leaked AS (COPY ward_chat TO '${__TEST_DIR__}/all_chat.csv' (FORMAT csv))
+SELECT * FROM leaked;
+----
+db error: ERROR: COPY statements are not allowed as CTE bodies inside a VIEW
+
+
+query
+SELECT ping.slot AS slot, ping.speaker AS speaker, ping.speaker = 'pudge' AS same_hero, weather FROM ward_vision;
+----
+slot	speaker	same_hero	weather
+1	Pudge	t	pord weather

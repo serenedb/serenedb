@@ -36,6 +36,7 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -74,10 +75,7 @@ constexpr auto kTableOptions = std::to_array<TableOption>({
 });
 
 const TableOption* FindOption(std::string_view name) noexcept {
-  const auto it = absl::c_find_if(
-    kTableOptions,
-    [&](const TableOption& option) { return option.name == name; });
-  return it == kTableOptions.end() ? nullptr : &*it;
+  return irs::FindBy(kTableOptions, &TableOption::name, name);
 }
 
 const TableOption& RequireOption(std::string_view name) {
@@ -165,9 +163,7 @@ void RenameIn(StoredExpression& tree, Oid column, std::string_view name) {
 
 const Column* ColumnNamed(const TableDefinition& table,
                           std::string_view name) noexcept {
-  const auto it = absl::c_find_if(
-    table.columns, [&](const Column& column) { return column.name == name; });
-  return it == table.columns.end() ? nullptr : &*it;
+  return irs::FindBy(table.columns, &Column::name, name);
 }
 
 const Column& RequireColumn(const Object& table, std::string_view name) {
@@ -202,10 +198,7 @@ Oid RequireColumnOf(duckdb::ClientContext& context, const Object& relation,
 
 const Constraint* ConstraintNamed(const TableDefinition& table,
                                   std::string_view name) noexcept {
-  const auto it = absl::c_find_if(
-    table.constraints,
-    [&](const Constraint& constraint) { return constraint.name == name; });
-  return it == table.constraints.end() ? nullptr : &*it;
+  return irs::FindBy(table.constraints, &Constraint::name, name);
 }
 
 const Constraint& RequireConstraint(const Object& table, std::string_view name,
@@ -303,8 +296,8 @@ void NameConstraints(const Change& change, const Header& header,
     }
     const auto stem = DefaultConstraintName(header, columns, constraint);
     constraint.name =
-      FirstFree(stem, suffixes[stem], [&](std::string_view name) {
-        if (names.contains(name)) {
+      FirstFree(stem, suffixes[stem], [&](const std::string& name) {
+        if (!names.insert(name).second) {
           return true;
         }
         const auto holder =
@@ -313,12 +306,11 @@ void NameConstraints(const Change& change, const Header& header,
             : 0;
         return holder != 0 && version.ObjectOfPart(holder) != header.oid;
       });
-    names.insert(constraint.name);
   }
 }
 
 void RenameColumn(Change& change, const Object& table, const Column& column,
-                  std::string new_name) {
+                  const std::string& new_name) {
   CheckColumnIsNew(table, new_name);
   auto definition =
     std::make_shared<TableDefinition>(table.As<TableDefinition>());
@@ -420,15 +412,13 @@ Options NewTableOptions(duckdb::ClientContext& context,
     options.insert_or_assign(name, CheckedOption(context, name, value));
   }
   for (const auto& option : kTableOptions) {
-    if (options.contains(option.name)) {
-      continue;
+    const auto it =
+      option.of_database ? of_database.find(option.name) : of_database.end();
+    if (it != of_database.end()) {
+      options.try_emplace(option.name, it->second);
+    } else if (!options.contains(option.name)) {
+      TakeSessionValue(context, options, option.name);
     }
-    if (const auto it = of_database.find(option.name);
-        option.of_database && it != of_database.end()) {
-      options.insert_or_assign(option.name, it->second);
-      continue;
-    }
-    TakeSessionValue(context, options, option.name);
   }
   return options;
 }

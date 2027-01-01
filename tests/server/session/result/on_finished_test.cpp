@@ -30,7 +30,8 @@
 
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/pipeline/executor.hpp"
 #include "server/function/builtin/loader.hpp"
@@ -135,19 +136,22 @@ void FinishGateScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   auto& task = irs::utils::downCast<FinishGateTask>(*input.local_state);
   if (task.parked) {
     if (gGate.Resume()) {
-      throw duckdb::InvalidInputException("finish_gate failed");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("finish_gate failed"));
     }
     return;
   }
   if (!input.interrupt_state || !input.blockable ||
       input.results_execution_mode !=
         duckdb::AsyncResultsExecutionMode::TASK_EXECUTOR) {
-    throw duckdb::InternalException("finish_gate cannot park");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("finish_gate cannot park"));
   }
   absl::MutexLock guard{input.blockable->lock};
   task.parked = input.blockable->BlockTask(*input.interrupt_state);
   if (!task.parked) {
-    throw duckdb::InternalException("finish_gate cannot park");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("finish_gate cannot park"));
   }
   gGate.Park(*input.blockable);
   input.async_result = duckdb::AsyncResultType::BLOCKED;

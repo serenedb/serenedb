@@ -38,81 +38,74 @@ ScoreMergeType MergeOf(const Query& query, const Ctx& ctx) noexcept {
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const TermQuery& query, const Ctx& ctx);
+Family::Result MakeQuery(const TermQuery& query, const Ctx& ctx);
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const MultiTermQuery& query, const Ctx& ctx);
+Family::Result MakeQuery(const MultiTermQuery& query, const Ctx& ctx);
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const FixedPhraseQuery& query,
-                                  const Ctx& ctx);
+Family::Result MakeQuery(const FixedPhraseQuery& query, const Ctx& ctx);
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const VariadicPhraseQuery& query,
-                                  const Ctx& ctx);
+Family::Result MakeQuery(const VariadicPhraseQuery& query, const Ctx& ctx);
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const NGramSimilarityQuery& query,
-                                  const Ctx& ctx);
+Family::Result MakeQuery(const NGramSimilarityQuery& query, const Ctx& ctx);
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const AllQuery& query, const Ctx& ctx);
+Family::Result MakeQuery(const AllQuery& query, const Ctx& ctx);
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const WildcardNGramQuery& query,
-                                  const Ctx& ctx);
+Family::Result MakeQuery(const WildcardNGramQuery& query, const Ctx& ctx);
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const ApproxQuery& query, const Ctx& ctx);
+Family::Result MakeQuery(const ApproxQuery& query, const Ctx& ctx);
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const TokenPhraseQuery& query,
-                                  const Ctx& ctx);
+Family::Result MakeQuery(const TokenPhraseQuery& query, const Ctx& ctx);
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const ByNestedQuery& query, const Ctx& ctx);
+Family::Result MakeQuery(const ByNestedQuery& query, const Ctx& ctx);
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const RangeVectorQuery& query,
-                                  const Ctx& ctx);
+Family::Result MakeQuery(const RangeVectorQuery& query, const Ctx& ctx);
 
 template<typename Family, typename Ctx>
 struct BooleanMaker {
-  static typename Family::Result Make(const BooleanQuery& query,
-                                      const Ctx& ctx);
+  static Family::Result Make(const BooleanQuery& query, const Ctx& ctx);
 };
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const BooleanQuery& query, const Ctx& ctx) {
+Family::Result MakeQuery(const BooleanQuery& query, const Ctx& ctx) {
   return BooleanMaker<Family, Ctx>::Make(query, ctx);
 }
 
 template<typename Family, typename Parser, typename Acceptor, typename Ctx>
-typename Family::Result MakeQuery(const GeoQuery<Parser, Acceptor>& query,
-                                  const Ctx& ctx);
+Family::Result MakeQuery(const GeoQuery<Parser, Acceptor>& query,
+                         const Ctx& ctx);
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const HnswQuery&, const Ctx&) {
+Family::Result MakeQuery(const HnswQuery&, const Ctx&) {
   return {};
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const KnnVectorQuery&, const Ctx&) {
+Family::Result MakeQuery(const KnnVectorQuery&, const Ctx&) {
   return {};
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const ExactVectorQuery&, const Ctx&) {
+Family::Result MakeQuery(const ExactVectorQuery&, const Ctx&) {
   return {};
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const EmptyQueryBuilder&, const Ctx&) {
+Family::Result MakeQuery(const EmptyQueryBuilder&, const Ctx&) {
   return {};
 }
 
 template<typename Family, typename Query, typename Ctx>
-typename Family::Result Plan(const Query& query, const Ctx& ctx) {
+Family::Result Plan(const Query& query, const Ctx& ctx) {
   if constexpr (requires { Family::Make(query, ctx); }) {
     return ProfilePlan(query, Family::Make(query, ctx));
   } else {

@@ -14,24 +14,22 @@
 #include <map>
 #include <span>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/meta/std.hpp"
 #include "iresearch/utils/sort/order_type.hpp"
 #include "server/function/aggregate/list_segment.hpp"
 
 namespace duckdb {
 
-//! Detection trait: true when STATE defines a nested STATE_TYPE (i.e.
-//! StructStateType<...> or OptionalStateType<T>)
-template<typename STATE, typename = void>
-struct HasStructStateType : std::false_type {};
-
+//! Whether STATE has a nested STATE_TYPE (i.e. StructStateType<...> or
+//! OptionalStateType<T>)
 template<typename STATE>
-struct HasStructStateType<STATE, std::void_t<typename STATE::STATE_TYPE>>
-  : std::true_type {};
+constexpr bool HasStructStateType = requires { typename STATE::STATE_TYPE; };
 
 //! Phantom marker type for use in StructStateType only.
 //! Represents two consecutive flat fields at base+0 and base+sizeof(T): T
@@ -42,11 +40,9 @@ struct OptionalStateType {
   using value_type = T;
 };
 
-//! Detection trait: true when T is OptionalStateType<U> for some U.
 template<typename T>
-struct IsOptionalStateType : std::false_type {};
-template<typename T>
-struct IsOptionalStateType<OptionalStateType<T>> : std::true_type {};
+constexpr bool IsOptionalStateType =
+  irs::utils::kIsSpecialization<T, OptionalStateType>;
 
 //! Phantom marker type: resolves to the return type of the bound aggregate
 //! function.
@@ -59,20 +55,17 @@ struct StateInputType {
   static constexpr idx_t index = INDEX;
 };
 
-//! Detection trait: true when T is StateInputType<INDEX> for some INDEX.
 template<typename T>
-struct IsStateInputType : std::false_type {};
+constexpr bool IsStateInputType = false;
 template<idx_t I>
-struct IsStateInputType<StateInputType<I>> : std::true_type {};
+constexpr bool IsStateInputType<StateInputType<I>> = true;
 
-//! Detection trait: true when T is a type source marker (StateReturnType or
-//! StateInputType<INDEX>) - as opposed to a field descriptor (StateSortKey,
-//! StateTypedValue, ...) that describes a physical field rather than just a
-//! type.
+//! Whether T only says where a type comes from - as opposed to a field
+//! descriptor (StateSortKey, StateTypedValue, ...) that describes a physical
+//! field
 template<typename T>
-struct IsStateTypeSource
-  : std::integral_constant<bool, std::is_same<T, StateReturnType>::value ||
-                                   IsStateInputType<T>::value> {};
+constexpr bool IsStateTypeSource =
+  std::is_same_v<T, StateReturnType> || IsStateInputType<T>;
 
 //! The runtime types of a bound aggregate function - used to resolve the
 //! logical types of state fields that are only known after binding (see
@@ -86,12 +79,12 @@ struct StateLayoutTypeInfo {
 //! a LogicalType.
 template<typename SOURCE>
 LogicalType ResolveStateSourceType(const StateLayoutTypeInfo& info) {
-  if constexpr (IsStateInputType<SOURCE>::value) {
+  if constexpr (IsStateInputType<SOURCE>) {
     D_ASSERT(SOURCE::index < info.argument_types.size());
     return info.argument_types[SOURCE::index];
   } else {
     static_assert(
-      std::is_same<SOURCE, StateReturnType>::value,
+      std::is_same_v<SOURCE, StateReturnType>,
       "the type source must be StateReturnType or StateInputType<INDEX>");
     return info.return_type;
   }
@@ -108,12 +101,10 @@ struct StateSortKey {
   static constexpr OrderType order_type = ORDER;
 };
 
-//! Detection trait: true when T is StateSortKey<SOURCE, ORDER> for some
-//! SOURCE/ORDER.
 template<typename T>
-struct IsStateSortKeyType : std::false_type {};
+constexpr bool IsStateSortKeyType = false;
 template<typename S, OrderType O>
-struct IsStateSortKeyType<StateSortKey<S, O>> : std::true_type {};
+constexpr bool IsStateSortKeyType<StateSortKey<S, O>> = true;
 
 //! Phantom marker type for fields that are physically stored as T, while their
 //! exported logical type comes from the bound aggregate function as described
@@ -125,12 +116,9 @@ struct StateTypedValue {
   using SOURCE_TYPE = SOURCE;
 };
 
-//! Detection trait: true when T is StateTypedValue<V, SOURCE> for some
-//! V/SOURCE.
 template<typename T>
-struct IsStateTypedValueType : std::false_type {};
-template<typename T, typename S>
-struct IsStateTypedValueType<StateTypedValue<T, S>> : std::true_type {};
+constexpr bool IsStateTypedValueType =
+  irs::utils::kIsSpecialization<T, StateTypedValue>;
 
 //! Shorthand for values physically stored as a string_t.
 template<typename SOURCE>
@@ -149,65 +137,27 @@ struct StateListType {
   using SOURCE_TYPE = SOURCE;
 };
 
-//! Detection trait: true when T is StateListType<SOURCE> for some SOURCE.
 template<typename T>
-struct IsStateListType : std::false_type {};
-template<typename S>
-struct IsStateListType<StateListType<S>> : std::true_type {};
+constexpr bool IsStateListType =
+  irs::utils::kIsSpecialization<T, StateListType>;
 
-//! Detection trait: true when STATE is itself a C++ primitive type mappable to
-//! a LogicalType via PrimitiveToLogicalType
+//! Whether PrimitiveToLogicalType takes the type
 template<typename T>
-struct HasPrimitiveLogicalType : std::false_type {};
-
-template<>
-struct HasPrimitiveLogicalType<bool> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<int8_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<int16_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<int32_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<int64_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<uint8_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<uint16_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<uint32_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<uint64_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<hugeint_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<uhugeint_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<float> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<double> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<date_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<dtime_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<dtime_tz_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<dtime_ns_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<timestamp_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<timestamp_sec_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<timestamp_ms_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<timestamp_ns_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<timestamp_tz_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<timestamp_tz_ns_t> : std::true_type {};
-template<>
-struct HasPrimitiveLogicalType<interval_t> : std::true_type {};
+constexpr bool HasPrimitiveLogicalType =
+  []<typename... Ts>(std::type_identity<Ts>...) {
+    return (std::is_same_v<T, Ts> || ...);
+  }(std::type_identity<bool>{}, std::type_identity<int8_t>{},
+    std::type_identity<int16_t>{}, std::type_identity<int32_t>{},
+    std::type_identity<int64_t>{}, std::type_identity<uint8_t>{},
+    std::type_identity<uint16_t>{}, std::type_identity<uint32_t>{},
+    std::type_identity<uint64_t>{}, std::type_identity<hugeint_t>{},
+    std::type_identity<uhugeint_t>{}, std::type_identity<float>{},
+    std::type_identity<double>{}, std::type_identity<date_t>{},
+    std::type_identity<dtime_t>{}, std::type_identity<dtime_tz_t>{},
+    std::type_identity<dtime_ns_t>{}, std::type_identity<timestamp_t>{},
+    std::type_identity<timestamp_sec_t>{}, std::type_identity<timestamp_ms_t>{},
+    std::type_identity<timestamp_ns_t>{}, std::type_identity<timestamp_tz_t>{},
+    std::type_identity<timestamp_tz_ns_t>{}, std::type_identity<interval_t>{});
 
 //! Maps a single C++ field type to a LogicalType.
 //! info holds the runtime types of the bound function - used to resolve fields
@@ -218,20 +168,19 @@ struct HasPrimitiveLogicalType<interval_t> : std::true_type {};
 //! STATE_TYPE -> nested struct type   otherwise -> PrimitiveToLogicalType<T>()
 template<typename T>
 LogicalType FieldToLogicalType(const StateLayoutTypeInfo& info) {
-  if constexpr (IsOptionalStateType<T>::value) {
+  if constexpr (IsOptionalStateType<T>) {
     return FieldToLogicalType<typename T::value_type>(info);
-  } else if constexpr (IsStateListType<T>::value) {
-    using SRC = typename T::SOURCE_TYPE;
-    if constexpr (IsStateTypeSource<SRC>::value) {
+  } else if constexpr (IsStateListType<T>) {
+    using SRC = T::SOURCE_TYPE;
+    if constexpr (IsStateTypeSource<SRC>) {
       return ResolveStateSourceType<SRC>(info);
     } else {
       // the element is described by a nested field descriptor (e.g. a sort key)
       return LogicalType::LIST(FieldToLogicalType<SRC>(info));
     }
-  } else if constexpr (IsStateSortKeyType<T>::value ||
-                       IsStateTypedValueType<T>::value) {
+  } else if constexpr (IsStateSortKeyType<T> || IsStateTypedValueType<T>) {
     return ResolveStateSourceType<typename T::SOURCE_TYPE>(info);
-  } else if constexpr (HasStructStateType<T>::value) {
+  } else if constexpr (HasStructStateType<T>) {
     return T::STATE_TYPE::GetLogicalType(T::STATE_NAMES, info);
   } else {
     return PrimitiveToLogicalType<T>();
@@ -409,27 +358,13 @@ struct AggregateStateField {
       }
       return alignment;
     }
-    switch (type.InternalType()) {
-      case PhysicalType::VARCHAR:
-        return alignof(string_t);
-      case PhysicalType::INT64:
-      case PhysicalType::UINT64:
-        return alignof(int64_t);
-      case PhysicalType::DOUBLE:
-        return alignof(double);
-      case PhysicalType::INT128:
-        return alignof(hugeint_t);
-      case PhysicalType::UINT128:
-        return alignof(uhugeint_t);
-      case PhysicalType::INTERVAL:
-        return alignof(interval_t);
-      case PhysicalType::LIST:
-        return alignof(list_entry_t);
-      default:
-        // the remaining primitive types are at most 4 bytes - their alignment
-        // equals their size
-        return std::min<idx_t>(GetTypeIdSize(type.InternalType()), 8);
-    }
+    return irs::ResolveOr<PrimitiveTypes>(
+      type.InternalType(), [&]<typename T> { return idx_t{alignof(T)}; },
+      [&] {
+        return type.InternalType() == PhysicalType::LIST
+                 ? idx_t{alignof(list_entry_t)}
+                 : std::min<idx_t>(GetTypeIdSize(type.InternalType()), 8);
+      });
   }
 
   static void PopulateChildren(const LogicalType& type,
@@ -475,6 +410,9 @@ AggregateStateField BuildStateField();
 //! (STATE::STATE_NAMES) rather than as template arguments.
 template<typename... Ts>
 struct StructStateType {
+  static constexpr size_t FIELDS = sizeof...(Ts);
+  using FIRST = Ts...[0];
+
   static LogicalType GetLogicalType(const char* const* names,
                                     const StateLayoutTypeInfo& info) {
     child_list_t<LogicalType> children;
@@ -501,56 +439,39 @@ struct StructStateType {
   }
 };
 
-//! Detection trait: true when T is StructStateType<Us...> for some Us.
 template<typename T>
-struct IsStructStateType : std::false_type {};
-template<typename... Ts>
-struct IsStructStateType<StructStateType<Ts...>> : std::true_type {};
+constexpr bool IsStructStateType =
+  irs::utils::kIsSpecialization<T, StructStateType>;
 
 //! The C++ type of the single value a state layout holds: optionals and
 //! single-field structs are unwrapped, and a StateTypedValue yields its
 //! physical type. void when the layout holds no single value (several fields,
 //! sort keys, lists).
-template<typename T, typename = void>
-struct StateLayoutValue {
-  using type = T;
-};
 template<typename T>
-struct StateLayoutValue<T, std::enable_if_t<HasStructStateType<T>::value>> {
-  using type = typename StateLayoutValue<typename T::STATE_TYPE>::type;
-};
-template<typename T>
-struct StateLayoutValue<OptionalStateType<T>> {
-  using type = typename StateLayoutValue<T>::type;
-};
-template<typename T>
-struct StateLayoutValue<StructStateType<T>> {
-  using type = typename StateLayoutValue<T>::type;
-};
-template<typename... Ts>
-struct StateLayoutValue<StructStateType<Ts...>,
-                        std::enable_if_t<sizeof...(Ts) != 1>> {
-  using type = void;
-};
-template<typename T, typename SOURCE>
-struct StateLayoutValue<StateTypedValue<T, SOURCE>> {
-  using type = T;
-};
-template<typename SOURCE, OrderType ORDER>
-struct StateLayoutValue<StateSortKey<SOURCE, ORDER>> {
-  using type = void;
-};
-template<typename SOURCE>
-struct StateLayoutValue<StateListType<SOURCE>> {
-  using type = void;
-};
+consteval auto StateLayoutValue() {
+  if constexpr (HasStructStateType<T>) {
+    return StateLayoutValue<typename T::STATE_TYPE>();
+  } else if constexpr (IsOptionalStateType<T>) {
+    return StateLayoutValue<typename T::value_type>();
+  } else if constexpr (IsStateTypedValueType<T>) {
+    return std::type_identity<typename T::PHYSICAL_TYPE>{};
+  } else if constexpr (IsStateSortKeyType<T> || IsStateListType<T>) {
+    return std::type_identity<void>{};
+  } else if constexpr (!IsStructStateType<T>) {
+    return std::type_identity<T>{};
+  } else if constexpr (T::FIELDS == 1) {
+    return StateLayoutValue<typename T::FIRST>();
+  } else {
+    return std::type_identity<void>{};
+  }
+}
 
-//! Detection trait: true when the layout of STATE holds a single scalar value
-//! that a plain copy finalizes - strings, pointers, sort keys and lists are
-//! excluded, their values need more than a copy of the state bytes.
+//! Whether the layout of STATE holds a single scalar value that a plain copy
+//! finalizes - strings, pointers, sort keys and lists are excluded, their
+//! values need more than a copy of the state bytes.
 template<typename STATE>
-struct HasScalarStateLayoutValue
-  : HasPrimitiveLogicalType<typename StateLayoutValue<STATE>::type> {};
+constexpr bool HasScalarStateLayoutValue =
+  HasPrimitiveLogicalType<typename decltype(StateLayoutValue<STATE>())::type>;
 
 //! Build an AggregateStateField for a compile-time state type T, with
 //! field_offset=0. field_size is always set to the physical byte size of T's
@@ -566,8 +487,8 @@ struct HasScalarStateLayoutValue
 template<typename T>
 AggregateStateField BuildStateField() {
   AggregateStateField field;
-  if constexpr (IsOptionalStateType<T>::value) {
-    using V = typename T::value_type;
+  if constexpr (IsOptionalStateType<T>) {
+    using V = T::value_type;
     field.kind = AggregateFieldKind::OPTIONAL_VALUE;
     auto value_child = BuildStateField<V>();
     value_child.field_offset = 0;
@@ -575,21 +496,21 @@ AggregateStateField BuildStateField() {
       value_child.field_size;  // is_set follows the value data
     field.field_size = value_child.field_size + sizeof(bool);
     field.children.push_back(std::move(value_child));
-  } else if constexpr (IsStateSortKeyType<T>::value) {
+  } else if constexpr (IsStateSortKeyType<T>) {
     field.kind = AggregateFieldKind::SORT_KEY;
     field.sort_key_order = T::order_type;
     field.field_size = sizeof(string_t);
     field.field_alignment = alignof(string_t);
-  } else if constexpr (IsStateTypedValueType<T>::value) {
+  } else if constexpr (IsStateTypedValueType<T>) {
     // stored as a plain value - only the logical type is resolved at bind time
     field.field_size = sizeof(typename T::PHYSICAL_TYPE);
     field.field_alignment = alignof(typename T::PHYSICAL_TYPE);
-  } else if constexpr (IsStateListType<T>::value) {
+  } else if constexpr (IsStateListType<T>) {
     field.kind = AggregateFieldKind::LIST;
     field.field_size = sizeof(LinkedList);
     field.field_alignment = alignof(LinkedList);
-    using SRC = typename T::SOURCE_TYPE;
-    if constexpr (IsStateTypeSource<SRC>::value) {
+    using SRC = T::SOURCE_TYPE;
+    if constexpr (IsStateTypeSource<SRC>) {
       // the elements are stored directly - the (PRIMITIVE) element field
       // resolves its type from the logical child
       field.children.emplace_back();
@@ -598,7 +519,7 @@ AggregateStateField BuildStateField() {
       // per-element transform
       field.children.push_back(BuildStateField<SRC>());
     }
-  } else if constexpr (IsStructStateType<T>::value) {
+  } else if constexpr (IsStructStateType<T>) {
     // T is StructStateType<Ts...> -- the phantom descriptor type itself
     field.kind = AggregateFieldKind::STRUCT;
     idx_t offset = 0;
@@ -608,7 +529,7 @@ AggregateStateField BuildStateField() {
       field.field_alignment =
         std::max<idx_t>(field.field_alignment, child.GetAlignment());
     }
-  } else if constexpr (HasStructStateType<T>::value) {
+  } else if constexpr (HasStructStateType<T>) {
     // T is a concrete C++ struct that declares STATE_TYPE =
     // StructStateType<...>
     field.kind = AggregateFieldKind::STRUCT;

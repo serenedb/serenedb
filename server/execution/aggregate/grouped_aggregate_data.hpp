@@ -44,21 +44,30 @@ class GroupedAggregateData {
   std::vector<LogicalType> aggregate_return_types;
   //! Pointers to the aggregates
   std::vector<BoundAggregateExpression*> bindings;
-  idx_t filter_count;
+  idx_t filter_count = 0;
   GroupLimit group_limit;
+  std::vector<bool> unread_groups;
+  bool counts_groups = false;
   optional_idx minimum_aggregate;
   int64_t minimum = 0;
   ExpressionType minimum_comparison = ExpressionType::INVALID;
   Value minimum_value;
 
  public:
-  idx_t GroupCount() const;
+  idx_t GroupCount() const { return groups.size(); }
   bool StopsAtLimit() const {
     return aggregates.empty() && group_limit.TakesFirstGroups();
   }
   bool KeepsValues() const;
+  bool ReadsGroup(const idx_t group) const {
+    return unread_groups.empty() || group_limit.limit.IsValid() ||
+           !unread_groups[group];
+  }
 
-  const std::vector<std::vector<ProjectionIndex>>& GetGroupingFunctions() const;
+  const std::vector<std::vector<ProjectionIndex>>& GetGroupingFunctions()
+    const {
+    return grouping_functions;
+  }
 
   static bool CanLimitGroups(
     std::span<const std::unique_ptr<Expression>> groups,

@@ -13,6 +13,7 @@
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
@@ -33,13 +34,12 @@ struct HandleVectorCastError {
   }
 
   template<typename RESULT_TYPE, typename MASK_TYPE>
-  static RESULT_TYPE Operation(
-    const std::string& error_message, MASK_TYPE& mask, idx_t idx,
-    VectorTryCastData& cast_data,
-    std::string_view error_subtype = std::string_view()) {
+  static RESULT_TYPE Operation(const std::string& error_message,
+                               MASK_TYPE& mask, idx_t idx,
+                               VectorTryCastData& cast_data, int errcode) {
     if (NeedsMessage(cast_data)) {
       HandleCastError::AssignError(error_message, cast_data.parameters,
-                                   error_subtype);
+                                   errcode);
     }
     cast_data.all_converted = false;
     mask.SetInvalid(idx);

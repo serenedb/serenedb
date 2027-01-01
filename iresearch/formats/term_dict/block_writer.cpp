@@ -650,10 +650,6 @@ std::string BlockEncoder::TakeFsstTable() noexcept {
 
 void BlockEncoder::EndField() noexcept { _fsst = {}; }
 
-bytes_view BlockEncoder::Key(uint32_t entry) const noexcept {
-  return term_dict::KeyAt(_block, entry);
-}
-
 bool BlockEncoder::Append(bytes_view prefix, bytes_view term, uint64_t records,
                           bool codes) {
   auto& block = _block;

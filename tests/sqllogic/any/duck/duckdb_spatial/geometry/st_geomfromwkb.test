@@ -64,7 +64,7 @@ POLYGON ((0 0, 1 0, 1 1, 0 1, 0 0))
 POLYGON EMPTY
 
 #---------------------------------------------------------------------------------------
-# Issue #866: Zero-length WKB blob in column context must raise catchable InvalidInputException
+# Issue #866: Zero-length WKB blob in column context must raise a catchable error
 #---------------------------------------------------------------------------------------
 
 statement ok

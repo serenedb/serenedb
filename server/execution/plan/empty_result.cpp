@@ -17,7 +17,7 @@
 namespace duckdb {
 
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalEmptyResult& op) {
-  D_ASSERT(op.children.size() == 0);
+  D_ASSERT(op.children.empty());
   return Make<PhysicalEmptyResult>(op.types, op.estimated_cardinality);
 }
 

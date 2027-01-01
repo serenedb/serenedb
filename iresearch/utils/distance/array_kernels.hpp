@@ -18,12 +18,8 @@
 #include "iresearch/utils/distance/vector_kernels.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
-#if defined(__clang__)
 #define DUCKDB_REASSOCIATE_LOOP \
   _Pragma("clang fp reassociate(on) contract(fast)")
-#else
-#define DUCKDB_REASSOCIATE_LOOP
-#endif
 
 namespace duckdb {
 

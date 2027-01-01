@@ -19,8 +19,13 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/nested_to_varchar.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/general_cast.hpp"
 
@@ -31,7 +36,7 @@ struct VectorStringCastOperator {
   template<typename INPUT_TYPE, typename RESULT_TYPE>
   static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask& mask, idx_t idx,
                                StringHeap& heap) {
-    return OP::template Operation<INPUT_TYPE>(input, heap);
+    return OP::Operation(input, heap);
   }
 };
 
@@ -44,7 +49,7 @@ template<typename RESULT_TYPE, typename INPUT_TYPE>
     HandleVectorCastError::NeedsMessage(data)
       ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input)
       : std::string(),
-    mask, idx, data);
+    mask, idx, data, kCastErrcode<INPUT_TYPE, RESULT_TYPE>);
 }
 
 template<typename RESULT_TYPE, typename INPUT_TYPE>
@@ -54,7 +59,7 @@ template<typename RESULT_TYPE, typename INPUT_TYPE>
     HandleVectorCastError::NeedsMessage(data)
       ? CastExceptionText<INPUT_TYPE>(input, data.result.GetType())
       : std::string(),
-    mask, idx, data);
+    mask, idx, data, kCastErrcode<INPUT_TYPE, RESULT_TYPE>);
 }
 
 template<typename OP>
@@ -99,8 +104,7 @@ struct VectorTryCastErrorOperator {
   static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask& mask, idx_t idx,
                                VectorTryCastData& data) {
     RESULT_TYPE output;
-    if (OP::template Operation<INPUT_TYPE, RESULT_TYPE>(
-          input, output, data.parameters)) [[likely]] {
+    if (OP::Operation(input, output, data.parameters)) [[likely]] {
       return output;
     }
     return VectorTryCastFailure<RESULT_TYPE>(input, mask, idx, data);
@@ -113,8 +117,7 @@ struct VectorTryCastStringOperator {
   static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask& mask, idx_t idx,
                                VectorTryCastData& data) {
     RESULT_TYPE output;
-    if (OP::template Operation<INPUT_TYPE, RESULT_TYPE>(
-          input, output, data.result, data.parameters)) [[likely]] {
+    if (OP::Operation(input, output, data.result, data.parameters)) [[likely]] {
       return output;
     }
     return VectorTryCastStringFailure<RESULT_TYPE>(input, mask, idx, data);
@@ -141,7 +144,8 @@ struct VectorDecimalCastOperator {
           input, result_value, data.vector_cast_data.parameters, data.width,
           data.scale)) {
       return HandleVectorCastError::Operation<RESULT_TYPE>(
-        "Failed to cast decimal value", mask, idx, data.vector_cast_data);
+        "Failed to cast decimal value", mask, idx, data.vector_cast_data,
+        ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     }
     return result_value;
   }
@@ -162,16 +166,8 @@ struct IntegerToDecimalData {
   IntegerToDecimalData(Vector& result, CastParameters& parameters,
                        uint8_t width, uint8_t scale)
     : cast_data(result, parameters, width, scale),
-      limit(PowerOfTen(width - scale)),
-      factor(PowerOfTen(scale)) {}
-
-  static NATIVE PowerOfTen(idx_t exponent) {
-    if constexpr (std::is_same_v<NATIVE, int64_t>) {
-      return NumericHelper::POWERS_OF_TEN[exponent];
-    } else {
-      return Hugeint::POWERS_OF_TEN[exponent].ToInt128();
-    }
-  }
+      limit(kPowersOfTen<NATIVE>[width - scale]),
+      factor(kPowersOfTen<NATIVE>[scale]) {}
 
   VectorDecimalCastData cast_data;
   NATIVE limit;
@@ -187,15 +183,15 @@ template<typename RESULT_TYPE, typename INPUT_TYPE>
                                                                   RESULT_TYPE>(
       input, mask, idx, data);
   }
-  return HandleVectorCastError::Operation<RESULT_TYPE>(std::string(), mask, idx,
-                                                       data.vector_cast_data);
+  return HandleVectorCastError::Operation<RESULT_TYPE>(
+    std::string(), mask, idx, data.vector_cast_data,
+    ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
 }
 
 struct IntegerToDecimalOperator {
   template<typename RESULT_TYPE>
-  using Native =
-    typename std::conditional<std::is_same_v<RESULT_TYPE, hugeint_t>,
-                              absl::int128, int64_t>::type;
+  using Native = std::conditional_t<std::is_same_v<RESULT_TYPE, hugeint_t>,
+                                    absl::int128, int64_t>;
 
   template<typename INPUT_TYPE, typename NATIVE>
   static bool Fits(INPUT_TYPE input, NATIVE limit) {
@@ -356,25 +352,13 @@ struct VectorCastHelpers {
     auto& result_type = result.GetType();
     auto width = DecimalType::GetWidth(result_type);
     auto scale = DecimalType::GetScale(result_type);
-    switch (result_type.InternalType()) {
-      case PhysicalType::INT16:
-        return NumericToDecimalCast<T, int16_t, OP>(source, result, count,
-                                                    parameters, width, scale);
-      case PhysicalType::INT32:
-        return NumericToDecimalCast<T, int32_t, OP>(source, result, count,
-                                                    parameters, width, scale);
-      case PhysicalType::INT64:
-        return NumericToDecimalCast<T, int64_t, OP>(source, result, count,
-                                                    parameters, width, scale);
-      case PhysicalType::INT128:
-        return NumericToDecimalCast<T, hugeint_t, OP>(source, result, count,
-                                                      parameters, width, scale);
-      default:
-        throw InternalException("Unimplemented internal type for decimal");
-    }
+    return irs::Resolve<DecimalTypes>(
+      result_type.InternalType(), [&]<typename V> IRS_FORCE_INLINE {
+        return NumericToDecimalCast<T, V, OP>(source, result, count, parameters,
+                                              width, scale);
+      });
   }
 
-  template<bool STRUCT_KEY>
   static idx_t CalculateEscapedStringLength(const string_t& string,
                                             bool& needs_quotes) {
     auto base_length = string.GetSize();
@@ -387,9 +371,7 @@ struct VectorCastHelpers {
       return 2;
     }
 
-    if (STRUCT_KEY) {
-      needs_quotes = true;
-    } else if (absl::ascii_isspace(string_data[0])) {
+    if (absl::ascii_isspace(string_data[0])) {
       needs_quotes = true;
     } else if (base_length >= 2 &&
                absl::ascii_isspace(string_data[base_length - 1])) {
@@ -436,7 +418,6 @@ struct VectorCastHelpers {
   static NestedChildText BindChildText(BindCastInput& input,
                                        const LogicalType& type);
 
-  template<bool STRUCT_KEY>
   static idx_t WriteEscapedString(void* dest, const string_t& string,
                                   bool needs_quotes) {
     auto base_length = string.GetSize();
@@ -451,12 +432,22 @@ struct VectorCastHelpers {
       memcpy(destination, string.GetData(), base_length);
       return base_length;
     }
+    return WriteQuotedText(destination, string.AsView());
+  }
 
-    *destination = '\'';
-    char* end = WritePrefixed(destination + 1, string.AsView(),
-                              MatchAny('\'', '\\'), '\\');
+  static idx_t WriteQuotedText(char* out, std::string_view text) {
+    *out = '\'';
+    char* end = WritePrefixed(out + 1, text, MatchAny('\'', '\\'), '\\');
     *end++ = '\'';
-    return NumericCast<idx_t>(end - destination);
+    return NumericCast<idx_t>(end - out);
+  }
+
+  static std::string QuotedText(std::string_view text) {
+    std::string quoted;
+    quoted.resize_and_overwrite(QuotedLength(text), [&](char* out, size_t) {
+      return WriteQuotedText(out, text);
+    });
+    return quoted;
   }
 
   static idx_t WriteString(void* dest, const string_t& string,
@@ -468,45 +459,53 @@ struct VectorCastHelpers {
   }
 };
 
-struct VectorStringToList {
-  static bool SplitStringList(const string_t& input, idx_t& child_end,
-                              Vector& child, const CastParameters& parameters,
-                              char array_delimiter = ',');
-  static bool StringToNestedTypeCastLoop(
-    const Vector& source, const string_t* source_data,
-    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
-    idx_t count, CastParameters& parameters, const SelectionVector* sel);
+class NestedTextParts {
+ public:
+  explicit NestedTextParts(Vector& vector) : _vector(vector) { Update(); }
+
+  void Reserve(idx_t capacity) {
+    if (capacity > _capacity) [[unlikely]] {
+      _vector.Reserve(capacity);
+      Update();
+    }
+  }
+
+  bool Set(idx_t idx, std::string_view text, bool plain);
+  void SetNull(idx_t idx) { _validity->SetInvalid(idx); }
+  void SetValid(idx_t idx) { _validity->SetValid(idx); }
+
+ private:
+  void Update() {
+    _data = FlatVector::GetDataMutable<string_t>(_vector);
+    _validity = &FlatVector::ValidityMutable(_vector);
+    _capacity = _vector.Buffer().Capacity();
+  }
+
+  Vector& _vector;
+  string_t* _data;
+  ValidityMask* _validity;
+  idx_t _capacity;
 };
 
-struct VectorStringToArray {
-  static bool SplitStringArray(const string_t& input, idx_t child_begin,
-                               idx_t array_size, idx_t& elements, Vector& child,
-                               const CastParameters& parameters);
-  static bool StringToNestedTypeCastLoop(
-    const Vector& source, const string_t* source_data,
-    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
-    idx_t count, CastParameters& parameters, const SelectionVector* sel);
+struct StructFieldNames {
+  optional_idx Find(const string_t& key);
+
+  string_map_t<idx_t> exact;
+  case_insensitive_map_t<idx_t> in_any_case;
 };
 
-struct VectorStringToStruct {
-  static bool SplitStruct(
-    const string_t& input, std::span<Vector> varchar_vectors, idx_t& row_idx,
-    string_map_t<idx_t>& child_names, Vector& key_strings,
-    std::span<const std::reference_wrapper<ValidityMask>> child_masks);
-  static bool StringToNestedTypeCastLoop(
-    const Vector& source, const string_t* source_data,
-    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
-    idx_t count, CastParameters& parameters, const SelectionVector* sel);
-};
+bool SplitListText(const string_t& input, char delimiter, idx_t& end,
+                   NestedTextParts& parts, const CastParameters& parameters);
+bool SplitArrayText(const string_t& input, idx_t begin, idx_t array_size,
+                    idx_t& elements, NestedTextParts& parts,
+                    const CastParameters& parameters);
+bool SplitMapText(const string_t& input, idx_t& end, NestedTextParts& keys,
+                  NestedTextParts& values, const CastParameters& parameters);
+bool SplitStructText(const string_t& input, idx_t row,
+                     StructFieldNames& child_names, Vector& key_strings,
+                     std::span<NestedTextParts> children);
 
-struct VectorStringToMap {
-  static bool SplitStringMap(const string_t& input, idx_t& child_end,
-                             Vector& varchar_key, Vector& varchar_val,
-                             const CastParameters& parameters);
-  static bool StringToNestedTypeCastLoop(
-    const Vector& source, const string_t* source_data,
-    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
-    idx_t count, CastParameters& parameters, const SelectionVector* sel);
-};
+std::string MalformedNestedText(const string_t& text,
+                                const LogicalType& target);
 
 }  // namespace duckdb

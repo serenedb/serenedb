@@ -274,8 +274,6 @@ std::string_view NounOf(Kind kind) noexcept {
       return "setting";
     case Kind::DefaultPrivileges:
       return "default privileges";
-    case Kind::Secret:
-      return "secret";
     case Kind::Origin:
       return "replication origin";
     case Kind::Job:
@@ -488,11 +486,12 @@ std::string ArrayTypeName(const CatalogVersion& version, const Object& element,
       if (oid == 0 || oid >= type) {
         return false;
       }
-      auto it = known.find(oid);
-      if (it == known.end()) {
-        it = known.emplace(oid, self(other, oid)).first;
+      const auto [it, is_new] = known.try_emplace(oid);
+      auto& own = it->second;
+      if (is_new) {
+        own = self(other, oid);
       }
-      return it->second == array;
+      return own == array;
     };
     const auto is_taken = [&](std::string_view array) {
       return find(array) != 0 ||

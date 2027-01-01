@@ -45,6 +45,7 @@
 #include "server/planner/tableref/at_clause.hpp"
 #include "server/storage/column_segment_info.hpp"
 #include "server/storage/keys/conflict_target.hpp"
+#include "server/storage/writes.hpp"
 
 namespace sdb::connector {
 
@@ -59,13 +60,14 @@ struct RelationKey {
   const duckdb::ParsedExpression* predicate = nullptr;
   catalog::Oid constraint = 0;
   bool primary = false;
-  bool deferred = false;
+  bool deferrable = false;
 };
 
 struct RelationScan {
   duckdb::TableFunction function;
   std::unique_ptr<duckdb::FunctionData> bind_data;
   std::string location;
+  std::string files_of_view;
 };
 
 struct ConflictReplace {
@@ -106,6 +108,9 @@ ConflictReplace ReplaceOnConflict(
   duckdb::ClientContext& context, const catalog::Relation& relation,
   std::span<const uint32_t> key,
   std::span<const duckdb::PhysicalIndex> columns);
+std::unique_ptr<const search::RowsRemovedByStatement> RemovedRowsOf(
+  duckdb::ClientContext& context, catalog::Oid table);
+
 std::unique_ptr<duckdb::RowIdSet> MatchedRowsOf(
   duckdb::ClientContext& context, catalog::Oid table,
   std::vector<duckdb::LogicalType> row_id);

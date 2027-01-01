@@ -22,10 +22,4 @@
 
 #include "iresearch/index/norm.hpp"
 
-#include "iresearch/utils/meta/attributes.hpp"
-
-namespace irs {
-
-REGISTER_ATTRIBUTE(Norm);
-
-}  // namespace irs
+namespace irs {}  // namespace irs

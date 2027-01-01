@@ -1,0 +1,21 @@
+query
+WITH replays(hero, clock) AS (
+    VALUES ('Pudge', '0000-00-00'), ('Invoker', '0000-02-29'),
+           ('Chinchopa', '2000-02-29'), ('Void', '1969-12-31'),
+           ('Riki', NULL)
+)
+SELECT hero, year(replay) AS season, month(replay) AS month, day(replay) AS day,
+       last_tick
+FROM (
+    SELECT hero, try_strptime(clock, '%Y-%m-%d') AS replay,
+           microsecond(try_strptime(clock || ' 23:59:59.999999', '%Y-%m-%d %H:%M:%S.%f')) AS last_tick
+    FROM replays
+) AS match_history
+ORDER BY hero;
+----
+hero	season	month	day	last_tick
+Chinchopa	2000	2	29	59999999
+Invoker	-1	2	29	59999999
+Pudge	NULL	NULL	NULL	NULL
+Riki	NULL	NULL	NULL	NULL
+Void	1969	12	31	59999999

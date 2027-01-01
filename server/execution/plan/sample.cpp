@@ -14,7 +14,8 @@
 #include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/filter/limit.hpp"
 #include "server/execution/filter/streaming_limit.hpp"
 #include "server/execution/plan/generator.hpp"
@@ -55,11 +56,12 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSample& op) {
     }
     case SampleMethod::BERNOULLI_SAMPLE: {
       if (!op.sample_options->is_percentage) {
-        throw ParserException(
-          "Sample method %s cannot be used with a discrete sample count, "
-          "either switch to "
-          "reservoir sampling or use a sample_size",
-          magic_enum::enum_name(op.sample_options->method));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TABLESAMPLE_ARGUMENT),
+          ERR_MSG("Sample method ",
+                  magic_enum::enum_name(op.sample_options->method),
+                  " cannot be used with a discrete sample count, either switch "
+                  "to reservoir sampling or use a sample_size"));
       }
       auto& sample = Make<PhysicalStreamingSample>(
         op.types, std::move(op.sample_options), op.estimated_cardinality);
@@ -114,7 +116,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSample& op) {
       return sample;
     }
     default:
-      throw InternalException("Unimplemented sample method");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented sample method"));
   }
 }
 

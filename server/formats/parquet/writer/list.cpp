@@ -20,7 +20,8 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -49,22 +50,6 @@ std::unique_ptr<ColumnWriterState> ListColumnWriter::InitializeWriteState(
     row_group, row_group.columns.size());
   result->child_state = GetChildWriter().InitializeWriteState(row_group);
   return std::move(result);
-}
-
-bool ListColumnWriter::HasAnalyze() { return GetChildWriter().HasAnalyze(); }
-void ListColumnWriter::Analyze(ColumnWriterState& state_p,
-                               ColumnWriterState* parent, Vector& vector,
-                               idx_t count) {
-  auto& state = downCast<ListColumnWriterState>(state_p);
-  auto& list_child = ListVector::GetChildMutable(vector);
-  auto list_count = ListVector::GetListSize(vector);
-  GetChildWriter().Analyze(*state.child_state, &state_p, list_child,
-                           list_count);
-}
-
-void ListColumnWriter::FinalizeAnalyze(ColumnWriterState& state_p) {
-  auto& state = downCast<ListColumnWriterState>(state_p);
-  GetChildWriter().FinalizeAnalyze(*state.child_state);
 }
 
 static idx_t GetConsecutiveChildList(Vector& list, Vector& result, idx_t offset,
@@ -103,6 +88,24 @@ static idx_t GetConsecutiveChildList(Vector& list, Vector& result, idx_t offset,
   return total_length;
 }
 
+void ListColumnWriter::Analyze(ColumnWriterState& state_p,
+                               ColumnWriterState* parent, Vector& vector,
+                               idx_t count) {
+  auto& state = downCast<ListColumnWriterState>(state_p);
+  // the values that are written, in their order: neither the dictionary nor the
+  // statistics may know any other
+  auto& list_child = ListVector::GetChildMutable(vector);
+  Vector child_list(Vector::Ref(list_child));
+  auto child_length = GetConsecutiveChildList(vector, child_list, 0, count);
+  GetChildWriter().Analyze(*state.child_state, &state_p, child_list,
+                           child_length);
+}
+
+void ListColumnWriter::FinalizeAnalyze(ColumnWriterState& state_p) {
+  auto& state = downCast<ListColumnWriterState>(state_p);
+  GetChildWriter().FinalizeAnalyze(*state.child_state);
+}
+
 void ListColumnWriter::ResizeLevels(ListColumnWriterState& state,
                                     idx_t count) const {
   state.definition_levels.resize(count, PARQUET_DEFINE_VALID);
@@ -123,55 +126,8 @@ void ListColumnWriter::Prepare(ColumnWriterState& state_p,
   Vector child_list(Vector::Ref(list_child));
   auto child_length = GetConsecutiveChildList(vector, child_list, 0, count);
 
-  // write definition levels and repeats
-  const idx_t vcount =
-    parent ? parent->definition_levels.size() - state.parent_index : count;
-  idx_t level_index = state.definition_levels.size();
-  ResizeLevels(state, level_index + vcount + child_length);
-  auto* const definition_levels = state.definition_levels.data();
-  auto* const repetition_levels = state.repetition_levels.data();
-  auto* const is_empty = state.is_empty.data();
-  idx_t vector_index = 0;
-  for (idx_t i = 0; i < vcount; i++) {
-    idx_t parent_index = state.parent_index + i;
-    if (parent && !parent->is_empty.empty() && parent->is_empty[parent_index]) {
-      definition_levels[level_index] = parent->definition_levels[parent_index];
-      repetition_levels[level_index] = parent->repetition_levels[parent_index];
-      is_empty[level_index++] = true;
-      continue;
-    }
-    repetition_levels[level_index] =
-      parent && !parent->repetition_levels.empty()
-        ? parent->repetition_levels[parent_index]
-        : MaxRepeat();
-    if (parent &&
-        parent->definition_levels[parent_index] != PARQUET_DEFINE_VALID) {
-      definition_levels[level_index] = parent->definition_levels[parent_index];
-      is_empty[level_index++] = true;
-    } else if (validity.RowIsValid(vector_index)) {
-      state.num_values++;
-      const idx_t length = list_data[vector_index].length;
-      if (length == 0) {
-        definition_levels[level_index] = MaxDefine();
-        is_empty[level_index++] = true;
-      }
-      level_index += length;
-    } else {
-      if (!can_have_nulls) {
-        throw IOException(
-          "Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS "
-          "marks as not "
-          "nullable) is not allowed to contain NULL values");
-      }
-      state.own_null_count++;
-      state.num_values++;
-      definition_levels[level_index] = MaxDefine() - 1;
-      is_empty[level_index++] = true;
-    }
-    vector_index++;
-  }
-  state.parent_index += vcount;
-  ResizeLevels(state, level_index);
+  PrepareLevels<false>(state, parent, validity, count, child_length,
+                       [&](idx_t row) { return list_data[row].length; });
 
   // The elements of a single list should not span multiple Parquet pages
   // So, we force the entire vector to fit on a single page by setting
@@ -242,7 +198,7 @@ idx_t ListColumnWriter::FinalizeSchema(
     optional_element.__isset.field_id = true;
     optional_element.field_id = NumericCast<int32_t>(field_id.GetIndex());
   }
-  schemas.push_back(std::move(optional_element));
+  schemas.push_back(optional_element);
 
   if (type.id() != LogicalTypeId::MAP) {
     duckdb_parquet::SchemaElement repeated_element;
@@ -252,7 +208,7 @@ idx_t ListColumnWriter::FinalizeSchema(
     repeated_element.__isset.repetition_type = true;
     repeated_element.num_children = 1;
     repeated_element.name = "list";
-    schemas.push_back(std::move(repeated_element));
+    schemas.push_back(repeated_element);
   } else {
     //! When we're describing a MAP, we skip the dummy "list" element
     //! Instead, the "key_value" struct will be marked as REPEATED

@@ -50,7 +50,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "tests/iresearch/io/files/file_system_test_utils.hpp"
 #include "tests/iresearch/test_resources.hpp"
@@ -201,7 +201,7 @@ class ExistingDirectoryFileSystem final : public FileSystem {
 
   duckdb::FileExistence TryDirectoryExists(
     const std::string&, duckdb::optional_ptr<FileOpener>,
-    duckdb::optional_ptr<duckdb::ErrorData>) final {
+    duckdb::optional_ptr<irs::pg::SqlErrorData>) final {
     return duckdb::FileExistence::EXISTS;
   }
 
@@ -533,7 +533,7 @@ TEST_F(FileSystemTest, EnforceSubsystemCapacity) {
   }
   EXPECT_THROW(
     vfs.RegisterSubSystem(std::make_unique<PrefixFileSystem>("one_more")),
-    duckdb::InvalidInputException);
+    irs::ProgramLimitExceeded);
   EXPECT_EQ(vfs.ListSubSystems().size(), VirtualFileSystem::MAX_SUB_SYSTEMS);
 }
 
@@ -574,6 +574,33 @@ TEST_F(FileSystemTest, NewestCompressionFileSystemOpensItsFiles) {
   EXPECT_EQ(first, 0);
   EXPECT_EQ(second, 2);
   vfs.RemoveFile(path, nullptr);
+}
+
+TEST_F(FileSystemTest, CompressedHandleTellsItsCompression) {
+  VirtualFileSystem vfs;
+  for (const auto& compression :
+       {FileCompressionType::GZIP, FileCompressionType::ZSTD}) {
+    SCOPED_TRACE(compression.ToString());
+    const auto path = (test_dir() / compression.ToString()).string();
+    auto handle =
+      vfs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE |
+                           FileFlags::FILE_FLAGS_FILE_CREATE_NEW | compression);
+    EXPECT_EQ(handle->GetFileCompressionType().ToString(),
+              compression.ToString());
+    handle->Close();
+    vfs.RemoveFile(path, nullptr);
+  }
+}
+
+TEST_F(FileSystemTest, FailedOpenForWritingRemovesItsNewFile) {
+  VirtualFileSystem vfs;
+  const auto path = (test_dir() / "failed_open_for_writing").string();
+  EXPECT_THROW(vfs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE |
+                                    FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
+                                    FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE |
+                                    FileCompressionType{"nonexistent"}),
+               irs::InvalidParameterValue);
+  EXPECT_FALSE(vfs.FileExists(path, nullptr));
 }
 
 struct FakeCompressFileHandle final : FileHandle {

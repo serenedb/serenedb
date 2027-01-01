@@ -21,6 +21,7 @@
 #include "server/storage/log/wal_recovery.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/functional/any_invocable.h>
 #include <absl/functional/function_ref.h>
 #include <absl/time/time.h>
@@ -34,27 +35,16 @@
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/app/lifecycle.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/storage/engine.hpp"
 
 namespace sdb::search {
 namespace {
-
-struct FinishReplayTask final : duckdb::BaseExecutorTask {
-  FinishReplayTask(duckdb::TaskExecutor& executor,
-                   absl::AnyInvocable<void()> finish)
-    : BaseExecutorTask{executor}, finish{std::move(finish)} {}
-
-  void ExecuteTask() final { finish(); }
-
-  std::string TaskType() const final { return "SearchFinishReplay"; }
-
-  absl::AnyInvocable<void()> finish;
-};
 
 bool Stopping() noexcept {
   return lifecycle::IsStopping() || irs::AsyncRuntime::Get().IsStopping();
@@ -105,8 +95,7 @@ void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
           segment.Reader();
         } catch (const std::exception& e) {
           SDB_WARN(SEARCH, "segment ", segment.Id(),
-                   ": opening its files after startup failed: ",
-                   duckdb::ErrorData{e}.RawMessage());
+                   ": opening its files after startup failed: ", e.what());
         }
       });
       for (const auto& version : versions) {
@@ -116,8 +105,8 @@ void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
         try {
           version->LoadStats();
         } catch (const std::exception& e) {
-          SDB_WARN(SEARCH, "loading statistics after startup failed: ",
-                   duckdb::ErrorData{e}.RawMessage());
+          SDB_WARN(SEARCH,
+                   "loading statistics after startup failed: ", e.what());
         }
       }
       SDB_INFO(SEARCH, "opened ", segments.size(), " segment(s) of ",
@@ -133,6 +122,9 @@ bool RecoverSearchStorages(duckdb::ClientContext& context,
   const auto begin = std::chrono::steady_clock::now();
   auto& scheduler = irs::Runtime::Get().Scheduler();
   {
+    auto& connection = ConnectionContext::Get(context);
+    connection.replays_rows = true;
+    const absl::Cleanup replayed = [&] { connection.replays_rows = false; };
     duckdb::TaskExecutor replays{scheduler};
     for (const auto& table : tables) {
       table->ScheduleRecovery(context, replays);
@@ -143,8 +135,8 @@ bool RecoverSearchStorages(duckdb::ClientContext& context,
   std::atomic_size_t replayed_tables{0};
   std::atomic_bool cleaned{true};
   for (const auto& table : tables) {
-    executor.ScheduleTask(std::make_unique<FinishReplayTask>(
-      executor, [&replayed_tables, &cleaned, table] {
+    executor.ScheduleTask(
+      [&replayed_tables, &cleaned, table] {
         if (table->FinishReplay()) {
           replayed_tables.fetch_add(1, std::memory_order_relaxed);
         }
@@ -157,7 +149,8 @@ bool RecoverSearchStorages(duckdb::ClientContext& context,
           SDB_WARN(SEARCH, "cleanup of table '", table->GetId(),
                    "' after WAL replay failed: ", status.message());
         }
-      }));
+      },
+      "SearchFinishReplay");
   }
   executor.WorkOnTasks();
   if (!tables.empty()) {
@@ -194,8 +187,7 @@ std::vector<uint64_t> SnapshotFileIds(std::span<const TableSnapshot> tables) {
                          [&](uint32_t bit) { ids.push_back(files.ids[bit]); });
     }
   }
-  absl::c_sort(ids);
-  ids.erase(std::ranges::unique(ids).begin(), ids.end());
+  irs::containers::SortUnique(ids);
   return ids;
 }
 

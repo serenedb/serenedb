@@ -92,16 +92,6 @@ class CTEConsumerLocalSourceState : public LocalSourceState {
   bool scan_finished = false;
 };
 
-PhysicalCTEConsumerSource::PhysicalCTEConsumerSource(
-  PhysicalPlan& physical_plan, std::vector<LogicalType> types,
-  idx_t estimated_cardinality, TableIndex cte_index,
-  std::shared_ptr<PipelineBroadcastExchange> exchange, idx_t consumer_idx)
-  : PhysicalOperator(physical_plan, PhysicalOperatorType::CTE_SCAN,
-                     std::move(types), estimated_cardinality),
-    cte_index(cte_index),
-    exchange(std::move(exchange)),
-    consumer_idx(consumer_idx) {}
-
 std::unique_ptr<GlobalSourceState>
 PhysicalCTEConsumerSource::GetGlobalSourceState(ClientContext& context) const {
   return GetGlobalSourceState(context,
@@ -207,8 +197,6 @@ PhysicalCTE::PhysicalCTE(PhysicalPlan& physical_plan, Identifier ctename,
   children.push_back(top);
   children.push_back(bottom);
 }
-
-PhysicalCTE::~PhysicalCTE() = default;
 
 //===--------------------------------------------------------------------===//
 // Sink
@@ -507,9 +495,9 @@ void PhysicalCTE::BuildPipelines(Pipeline& current,
   }
 
   for (auto& cte_scan : cte_scans) {
-    state.cte_dependencies.insert(
-      std::make_pair(cte_scan, std::reference_wrapper<Pipeline>(
-                                 *child_meta_pipeline.GetBasePipeline())));
+    state.cte_dependencies.emplace(
+      cte_scan,
+      std::reference_wrapper<Pipeline>(*child_meta_pipeline.GetBasePipeline()));
   }
 
   // If the CTE body has side effects, all MetaPipelines created while building
@@ -672,15 +660,6 @@ void PhysicalCTE::RegisterBatchPreference(Pipeline& pipeline) {
   }
 }
 
-bool PhysicalCTE::UseStreamingExchange() const {
-  return GetExecutionMode() != CTEExecutionMode::MATERIALIZED;
-}
-
-std::vector<std::reference_wrapper<const PhysicalOperator>>
-PhysicalCTE::GetSources() const {
-  return children[1].get().GetSources();
-}
-
 InsertionOrderPreservingMap<std::string> PhysicalCTE::ParamsToString() const {
   InsertionOrderPreservingMap<std::string> result;
   result["CTE Name"] = ctename.GetIdentifierName();
@@ -742,7 +721,7 @@ ProgressData PhysicalCTE::GetSinkProgress(
   }
   absl::MutexLock guard(state.lhs_lock);
   if (!state.working_table_ref) {
-    return ProgressData{0, 1, true};
+    return ProgressData::Unknown();
   }
   // materializing the CTE is done once the source is exhausted
   return source_progress;

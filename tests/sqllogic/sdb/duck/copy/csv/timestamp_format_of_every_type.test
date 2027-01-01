@@ -1,0 +1,150 @@
+control substitution on
+
+
+# timestampformat reads a column of any timestamp type. Next to TIMESTAMP, a text that it doesn't fit is read as without it.
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('31/12/2024 23:30'), ('01/07/2025 08:00'), (NULL)) t(t)) TO '${__TEST_DIR__}/timestamps.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('31/12/2024 23:30'), ('01/07/2025 08:00'), (NULL), ('2025-02-03 04:05:06')) t(t)) TO '${__TEST_DIR__}/two_forms.csv' (FORMAT csv, HEADER);
+
+
+foreach type TIMESTAMP TIMESTAMP_S TIMESTAMP_MS TIMESTAMP_NS
+
+query
+SELECT t::TIMESTAMP AS t FROM read_csv('${__TEST_DIR__}/timestamps.csv', columns = {'t': '${type}'}, header = true, timestampformat = '%d/%m/%Y %H:%M');
+----
+t
+2024-12-31 23:30:00
+2025-07-01 08:00:00
+NULL
+
+endloop
+
+
+foreach type TIMESTAMP_S TIMESTAMP_MS TIMESTAMP_NS
+
+query
+SELECT t::TIMESTAMP AS t FROM read_csv('${__TEST_DIR__}/two_forms.csv', columns = {'t': '${type}'}, header = true, timestampformat = '%d/%m/%Y %H:%M');
+----
+t
+2024-12-31 23:30:00
+2025-07-01 08:00:00
+NULL
+2025-02-03 04:05:06
+
+endloop
+
+
+statement error
+SELECT t FROM read_csv('${__TEST_DIR__}/two_forms.csv', columns = {'t': 'TIMESTAMP'}, header = true, timestampformat = '%d/%m/%Y %H:%M');
+----
+<REGEX>:(?s).*Could not convert string '2025-02-03 04:05:06' to TIMESTAMP.*
+
+
+foreach type TIMESTAMPTZ TIMESTAMPTZ_NS
+
+query
+SELECT t::TIMESTAMPTZ AS t, t = strptime('31/12/2024 23:30', '%d/%m/%Y %H:%M')::TIMESTAMPTZ AS as_strptime FROM read_csv('${__TEST_DIR__}/two_forms.csv', columns = {'t': '${type}'}, header = true, timestampformat = '%d/%m/%Y %H:%M');
+----
+t	as_strptime
+2024-12-31 23:30:00+01	t
+2025-07-01 08:00:00+02	f
+NULL	NULL
+2025-02-03 04:05:06+01	f
+
+endloop
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('31/12/2024 23:30 +0530'), ('01/07/2025 08:00 -0800')) t(t)) TO '${__TEST_DIR__}/offsets.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT t FROM read_csv('${__TEST_DIR__}/offsets.csv', columns = {'t': 'TIMESTAMPTZ'}, header = true, timestampformat = '%d/%m/%Y %H:%M %z');
+----
+t
+2024-12-31 19:00:00+01
+2025-07-01 18:00:00+02
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('31/12/2024 23:30 America/New_York'), ('01/07/2025 08:00 Asia/Tokyo')) t(t)) TO '${__TEST_DIR__}/zones.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT t FROM read_csv('${__TEST_DIR__}/zones.csv', columns = {'t': 'TIMESTAMPTZ'}, header = true, timestampformat = '%d/%m/%Y %H:%M %Z');
+----
+t
+2025-01-01 05:30:00+01
+2025-07-01 01:00:00+02
+
+
+statement ok
+CREATE TABLE tfe (id INT, t TIMESTAMPTZ);
+
+
+statement ok
+INSERT INTO tfe VALUES (1, '2024-12-31 23:30:00+01'), (2, NULL), (3, '2025-07-01 08:00:00+02');
+
+
+statement ok
+COPY tfe TO '${__TEST_DIR__}/copied.csv' (FORMAT csv, HEADER, TIMESTAMPFORMAT '%d.%m.%Y %H-%M');
+
+
+statement ok
+CREATE TABLE tfe_read (id INT, t TIMESTAMPTZ);
+
+
+statement count 3
+COPY tfe_read FROM '${__TEST_DIR__}/copied.csv' (FORMAT csv, HEADER, TIMESTAMPFORMAT '%d.%m.%Y %H-%M');
+
+
+query
+SELECT * FROM tfe_read ORDER BY id;
+----
+id	t
+1	2024-12-31 23:30:00+01
+2	NULL
+3	2025-07-01 08:00:00+02
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('31/12/2024'), ('12/31/2024'), ('01/07/2025')) t(t)) TO '${__TEST_DIR__}/wrong.csv' (FORMAT csv, HEADER);
+
+
+statement error (?s)Could not convert string '12/31/2024' to TIMESTAMP WITH TIME ZONE
+SELECT t FROM read_csv('${__TEST_DIR__}/wrong.csv', columns = {'t': 'TIMESTAMPTZ'}, header = true, timestampformat = '%d/%m/%Y');
+
+
+query
+SELECT t FROM read_csv('${__TEST_DIR__}/wrong.csv', columns = {'t': 'TIMESTAMPTZ'}, header = true, timestampformat = '%d/%m/%Y', ignore_errors = true);
+----
+t
+2024-12-31 00:00:00+01
+2025-07-01 00:00:00+02
+
+
+# More rows than one batch, in both forms.
+statement ok
+COPY (SELECT CASE WHEN i % 3 = 0 THEN strftime(TIMESTAMP '2025-01-01' + i * INTERVAL '1 hour', '%d/%m/%Y %H:%M') ELSE (TIMESTAMP '2025-01-01' + i * INTERVAL '1 hour')::VARCHAR END AS t, i FROM generate_series(0, 9999) s(i)) TO '${__TEST_DIR__}/many.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE t = (TIMESTAMP '2025-01-01' + i * INTERVAL '1 hour')::TIMESTAMPTZ) AS equal FROM read_csv('${__TEST_DIR__}/many.csv', columns = {'t': 'TIMESTAMPTZ', 'i': 'BIGINT'}, header = true, timestampformat = '%d/%m/%Y %H:%M');
+----
+n	equal
+10000	10000
+
+
+statement ok
+DROP TABLE tfe, tfe_read;
+
+
+statement ok
+RESET TimeZone;

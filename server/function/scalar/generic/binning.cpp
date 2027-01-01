@@ -15,13 +15,17 @@
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/hugeint_t.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/vector/executor/generic.hpp"
 #include "server/function/scalar/generic/functions.hpp"
+#include "server/function/serialization.hpp"
 
 namespace duckdb {
 namespace {
@@ -47,41 +51,6 @@ hugeint_t RoundToNumber(hugeint_t input, hugeint_t num, NiceRounding rounding) {
     return (input + (num / 2)) / num * num;
   } else {
     return (input + (num - 1)) / num * num;
-  }
-}
-
-hugeint_t MakeNumberNice(hugeint_t input, hugeint_t step,
-                         NiceRounding rounding) {
-  // we consider numbers nice if they are divisible by 2 or 5 times the
-  // power-of-ten one lower than the current e.g. 120 is a nice number because
-  // it is divisible by 20
-  //      122 is not a nice number -> we make it nice by turning it into 120
-  //      [/20] 153 is not a nice number -> we make it nice by turning it into
-  //      150 [/50] 1220 is not a nice number -> we turn it into 1200 [/200]
-  // first figure out the previous power of 10 (i.e. for 67 we return 10)
-  // now the power of ten is the power BELOW the current number
-  // i.e. for 67, it is not 10
-  // now we can get the 2 or 5 divisors
-  hugeint_t power_of_ten = GetPreviousPowerOfTen(step);
-  hugeint_t two = power_of_ten * 2;
-  hugeint_t five = power_of_ten;
-  if (power_of_ten * 3 <= step) {
-    two *= 5;
-  }
-  if (power_of_ten * 2 <= step) {
-    five *= 5;
-  }
-
-  // compute the closest round number by adding the divisor / 2 and truncating
-  // do this for both divisors
-  hugeint_t round_to_two = RoundToNumber(input, two, rounding);
-  hugeint_t round_to_five = RoundToNumber(input, five, rounding);
-  // now pick the closest number of the two (i.e. for 147 we pick 150, not 140)
-  if (Hugeint::Abs(input - round_to_two) <
-      Hugeint::Abs(input - round_to_five)) {
-    return round_to_two;
-  } else {
-    return round_to_five;
   }
 }
 
@@ -112,16 +81,24 @@ double RoundToNumber(double input, double num, NiceRounding rounding) {
   return result;
 }
 
-double MakeNumberNice(double input, const double step, NiceRounding rounding) {
+template<typename T>
+T MakeNumberNice(T input, T step, NiceRounding rounding) {
   if (input == 0) {
     return 0;
   }
+  // we consider numbers nice if they are divisible by 2 or 5 times the
+  // power-of-ten one lower than the current e.g. 120 is a nice number because
+  // it is divisible by 20
+  //      122 is not a nice number -> we make it nice by turning it into 120
+  //      [/20] 153 is not a nice number -> we make it nice by turning it into
+  //      150 [/50] 1220 is not a nice number -> we turn it into 1200 [/200]
+  // first figure out the previous power of 10 (i.e. for 67 we return 10)
   // now the power of ten is the power BELOW the current number
   // i.e. for 67, it is not 10
   // now we can get the 2 or 5 divisors
-  double power_of_ten = GetPreviousPowerOfTen(step);
-  double two = power_of_ten * 2;
-  double five = power_of_ten;
+  T power_of_ten = GetPreviousPowerOfTen(step);
+  T two = power_of_ten * 2;
+  T five = power_of_ten;
   if (power_of_ten * 3 <= step) {
     two *= 5;
   }
@@ -129,14 +106,16 @@ double MakeNumberNice(double input, const double step, NiceRounding rounding) {
     five *= 5;
   }
 
-  double round_to_two = RoundToNumber(input, two, rounding);
-  double round_to_five = RoundToNumber(input, five, rounding);
+  // compute the closest round number by adding the divisor / 2 and truncating
+  // do this for both divisors
+  T round_to_two = RoundToNumber(input, two, rounding);
+  T round_to_five = RoundToNumber(input, five, rounding);
   // now pick the closest number of the two (i.e. for 147 we pick 150, not 140)
-  if (std::abs(input - round_to_two) < std::abs(input - round_to_five)) {
-    return round_to_two;
-  } else {
-    return round_to_five;
-  }
+  const auto distance = [&](T rounded) {
+    return rounded < input ? input - rounded : rounded - input;
+  };
+  return distance(round_to_two) < distance(round_to_five) ? round_to_two
+                                                          : round_to_five;
 }
 
 struct EquiWidthBinsInteger {
@@ -189,7 +168,7 @@ struct EquiWidthBinsInteger {
           continue;
         }
       }
-      result.push_back(real_boundary);
+      result.emplace_back(real_boundary);
     }
     return result;
   }
@@ -205,8 +184,9 @@ struct EquiWidthBinsDouble {
                                                       bool nice_rounding) {
     double max = input_max;
     if (!Value::IsFinite(min) || !Value::IsFinite(max)) {
-      throw InvalidInputException(
-        "equi_width_bucket does not support infinite or nan as min/max value");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("equi_width_bucket does not support infinite or "
+                              "nan as min/max value"));
     }
     std::vector<PrimitiveType<double>> result;
     const double span = max - min;
@@ -233,7 +213,7 @@ struct EquiWidthBinsDouble {
         (nice_rounding && !Value::IsFinite(round_multiplication))) {
       // the span is too small to compute a step size - return only the max
       // boundary
-      result.push_back(max);
+      result.emplace_back(max);
       return result;
     }
     for (double bin_boundary = max; bin_boundary > min; bin_boundary -= step) {
@@ -252,95 +232,43 @@ struct EquiWidthBinsDouble {
         // we can never generate below input_min
         break;
       }
-      result.push_back(real_boundary);
+      result.emplace_back(real_boundary);
     }
     return result;
   }
 };
 
-void NextMonth(int32_t& year, int32_t& month) {
-  month++;
-  if (month == 13) {
-    year++;
-    month = 1;
-  }
-}
-
-void NextDay(int32_t& year, int32_t& month, int32_t& day) {
-  day++;
-  if (!Date::IsValid(year, month, day)) {
-    // day is out of range for month, move to next month
-    NextMonth(year, month);
-    day = 1;
-  }
-}
-
-void NextHour(int32_t& year, int32_t& month, int32_t& day, int32_t& hour) {
-  hour++;
-  if (hour >= 24) {
-    NextDay(year, month, day);
-    hour = 0;
-  }
-}
-
-void NextMinute(int32_t& year, int32_t& month, int32_t& day, int32_t& hour,
-                int32_t& minute) {
-  minute++;
-  if (minute >= 60) {
-    NextHour(year, month, day, hour);
-    minute = 0;
-  }
-}
-
-void NextSecond(int32_t& year, int32_t& month, int32_t& day, int32_t& hour,
-                int32_t& minute, int32_t& sec) {
-  sec++;
-  if (sec >= 60) {
-    NextMinute(year, month, day, hour, minute);
-    sec = 0;
-  }
-}
-
-timestamp_t MakeTimestampNice(int32_t year, int32_t month, int32_t day,
-                              int32_t hour, int32_t minute, int32_t sec,
-                              int32_t micros, interval_t step) {
+timestamp_t MakeTimestampNice(timestamp_t input, interval_t step) {
   // how to make a timestamp nice depends on the step
-  if (step.months >= 12) {
+  if (step.months >= Interval::MONTHS_PER_YEAR) {
     // if the step involves one year or more, ceil to months
-    // set time component to 00:00:00.00
-    if (day > 1 || hour > 0 || minute > 0 || sec > 0 || micros > 0) {
-      // move to next month
-      NextMonth(year, month);
-      hour = minute = sec = micros = 0;
-      day = 1;
-    }
-  } else if (step.months > 0 || step.days >= 1) {
-    // if the step involves more than one day, ceil to days
-    if (hour > 0 || minute > 0 || sec > 0 || micros > 0) {
-      NextDay(year, month, day);
-      hour = minute = sec = micros = 0;
-    }
-  } else if (step.days > 0 || step.micros >= Interval::MICROS_PER_HOUR) {
-    // if the step involves more than one hour, ceil to hours
-    if (minute > 0 || sec > 0 || micros > 0) {
-      NextHour(year, month, day, hour);
-      minute = sec = micros = 0;
-    }
-  } else if (step.micros >= Interval::MICROS_PER_MINUTE) {
-    // if the step involves more than one minute, ceil to minutes
-    if (sec > 0 || micros > 0) {
-      NextMinute(year, month, day, hour, minute);
-      sec = micros = 0;
-    }
-  } else if (step.micros >= Interval::MICROS_PER_SEC) {
-    // if the step involves more than one second, ceil to seconds
-    if (micros > 0) {
-      NextSecond(year, month, day, hour, minute, sec);
-      micros = 0;
+    int64_t days;
+    int64_t time;
+    SplitCivilDays<CIVIL_MICROS_PER_DAY>(input.value, days, time);
+    return time == 0 && AnyDayToCivil(days).day == 1
+             ? input
+             : DateTrunc::MonthIndexStart(DateTrunc::MonthIndex(days) + 1);
+  }
+  int64_t unit = 1;
+  if (step.months > 0 || step.days > 0) {
+    unit = Interval::MICROS_PER_DAY;
+  } else {
+    for (const auto width :
+         {Interval::MICROS_PER_HOUR, Interval::MICROS_PER_MINUTE,
+          Interval::MICROS_PER_SEC}) {
+      if (step.micros >= width) {
+        unit = width;
+        break;
+      }
     }
   }
-  return Timestamp::FromDatetime(Date::FromDate(year, month, day),
-                                 Time::FromTime(hour, minute, sec, micros));
+  const auto rest = DateTrunc::FloorMod(input.value, unit);
+  if (rest != 0 &&
+      (__builtin_add_overflow(input.value, unit - rest, &input.value) ||
+       !input.IsFinite())) {
+    Timestamp::ThrowDatetimeRange();
+  }
+  return input;
 }
 
 int64_t RoundNumberToDivisor(int64_t number, int64_t divisor) {
@@ -385,17 +313,6 @@ interval_t MakeIntervalNice(interval_t interval) {
   return interval;
 }
 
-void GetTimestampComponents(timestamp_t input, int32_t& year, int32_t& month,
-                            int32_t& day, int32_t& hour, int32_t& minute,
-                            int32_t& sec, int32_t& micros) {
-  date_t date;
-  dtime_t time;
-
-  Timestamp::Convert(input, date, time);
-  Date::Convert(date, year, month, day);
-  Time::Convert(time, hour, minute, sec, micros);
-}
-
 struct EquiWidthBinsTimestamp {
   static constexpr LogicalTypeId LOGICAL_TYPE = LogicalTypeId::TIMESTAMP;
 
@@ -403,9 +320,10 @@ struct EquiWidthBinsTimestamp {
     const Expression& expr, timestamp_t input_min, timestamp_t input_max,
     idx_t bin_count, bool nice_rounding) {
     if (!Value::IsFinite(input_min) || !Value::IsFinite(input_max)) {
-      throw InvalidInputException(
-        expr,
-        "equi_width_bucket does not support infinite or nan as min/max value");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("equi_width_bucket does not support infinite or "
+                              "nan as min/max value"),
+                      CURSOR_POS(expr));
     }
 
     if (!nice_rounding) {
@@ -416,31 +334,25 @@ struct EquiWidthBinsTimestamp {
 
       std::vector<PrimitiveType<timestamp_t>> result;
       for (auto& val : interpolated_values) {
-        result.push_back(timestamp_t(val.val));
+        result.emplace_back(timestamp_t(val.val));
       }
       return result;
     }
-    // fetch the components of the timestamps
-    int32_t min_year, min_month, min_day, min_hour, min_minute, min_sec,
-      min_micros;
-    int32_t max_year, max_month, max_day, max_hour, max_minute, max_sec,
-      max_micros;
-    GetTimestampComponents(input_min, min_year, min_month, min_day, min_hour,
-                           min_minute, min_sec, min_micros);
-    GetTimestampComponents(input_max, max_year, max_month, max_day, max_hour,
-                           max_minute, max_sec, max_micros);
+    int64_t min_days, min_time;
+    int64_t max_days, max_time;
+    SplitCivilDays<CIVIL_MICROS_PER_DAY>(input_min.value, min_days, min_time);
+    SplitCivilDays<CIVIL_MICROS_PER_DAY>(input_max.value, max_days, max_time);
+    const auto min_date = AnyDayToCivil(min_days);
+    const auto max_date = AnyDayToCivil(max_days);
 
     // get the interval differences per component
     // note: these can be negative (except for the largest non-zero difference)
     interval_t interval_diff;
-    interval_diff.months = (max_year - min_year) * Interval::MONTHS_PER_YEAR +
-                           (max_month - min_month);
-    interval_diff.days = max_day - min_day;
-    interval_diff.micros =
-      (max_hour - min_hour) * Interval::MICROS_PER_HOUR +
-      (max_minute - min_minute) * Interval::MICROS_PER_MINUTE +
-      (max_sec - min_sec) * Interval::MICROS_PER_SEC +
-      (max_micros - min_micros);
+    interval_diff.months =
+      (max_date.year - min_date.year) * Interval::MONTHS_PER_YEAR +
+      static_cast<int32_t>(max_date.month - min_date.month);
+    interval_diff.days = static_cast<int32_t>(max_date.day - min_date.day);
+    interval_diff.micros = max_time - min_time;
 
     double step_months = static_cast<double>(interval_diff.months) /
                          static_cast<double>(bin_count);
@@ -465,9 +377,7 @@ struct EquiWidthBinsTimestamp {
 
     // now we make the max, and the step nice
     step = MakeIntervalNice(step);
-    timestamp_t timestamp_val =
-      MakeTimestampNice(max_year, max_month, max_day, max_hour, max_minute,
-                        max_sec, max_micros, step);
+    timestamp_t timestamp_val = MakeTimestampNice(input_max, step);
     if (step.months <= 0 && step.days <= 0 && step.micros <= 0) {
       // interval must be at least one microsecond
       step.months = step.days = 0;
@@ -477,7 +387,7 @@ struct EquiWidthBinsTimestamp {
     std::vector<PrimitiveType<timestamp_t>> result;
     while (timestamp_val.value >= input_min.value &&
            result.size() < bin_count) {
-      result.push_back(timestamp_val);
+      result.emplace_back(timestamp_val);
       timestamp_val =
         SubtractOperator::Operation<timestamp_t, interval_t, timestamp_t>(
           timestamp_val, step);
@@ -526,20 +436,23 @@ void EquiWidthBinFunction(DataChunk& args, ExpressionState& state,
     [&](PrimitiveType<T> min_p, PrimitiveType<T> max_p,
         PrimitiveType<int64_t> bins_p, PrimitiveType<bool> nice_rounding_p) {
       if (max_p.val < min_p.val) {
-        throw InvalidInputException(state.expr,
-                                    "Invalid input for bin function - max "
-                                    "value is smaller than min value");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Invalid input for bin function - max value is "
+                                "smaller than min value"),
+                        CURSOR_POS(state.expr));
       }
       if (bins_p.val <= 0) {
-        throw InvalidInputException(
-          state.expr,
-          "Invalid input for bin function - there must be > 0 bins");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Invalid input for bin function - there must be > 0 bins"),
+          CURSOR_POS(state.expr));
       }
       if (bins_p.val > MAX_BIN_COUNT) {
-        throw InvalidInputException(
-          state.expr,
-          "Invalid input for bin function - max bin count of %d exceeded",
-          MAX_BIN_COUNT);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+          ERR_MSG("Invalid input for bin function - max bin count of ",
+                  MAX_BIN_COUNT, " exceeded"),
+          CURSOR_POS(state.expr));
       }
       GenericListType<PrimitiveType<T>> result_bins;
       if (max_p.val == min_p.val) {
@@ -561,20 +474,11 @@ void EquiWidthBinFunction(DataChunk& args, ExpressionState& state,
 }
 
 void UnsupportedEquiWidth(DataChunk& args, ExpressionState& state, Vector&) {
-  throw BinderException(state.expr,
-                        "Unsupported type \"%s\" for equi_width_bins",
-                        args.data[0].GetType());
-}
-
-void EquiWidthBinSerialize(Serializer&, const optional_ptr<FunctionData>,
-                           const BoundScalarFunction&) {
-  return;
-}
-
-std::unique_ptr<FunctionData> EquiWidthBinDeserialize(
-  Deserializer& deserializer, BoundScalarFunction& function) {
-  function.SetReturnType(deserializer.Get<const LogicalType&>());
-  return nullptr;
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+    ERR_MSG("Unsupported type \"", args.data[0].GetType().ToString(),
+            "\" for equi_width_bins"),
+    CURSOR_POS(state.expr));
 }
 
 }  // namespace
@@ -605,8 +509,7 @@ ScalarFunctionSet EquiWidthBinsFun::GetFunctions() {
                           LogicalType::ANY_PARAMS(LogicalType::ANY, 150),
                           UnsupportedEquiWidth);
   functions.ApplyToFunctions([](ScalarFunction& function) {
-    function.SetSerializeCallback(EquiWidthBinSerialize);
-    function.SetDeserializeCallback(EquiWidthBinDeserialize);
+    function.SetDeserializeCallback(TakeReturnType);
     function.SetFallible();
   });
   return functions;

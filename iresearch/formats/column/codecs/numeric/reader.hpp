@@ -40,6 +40,7 @@
 #include "iresearch/formats/column/codecs/numeric/layout.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"

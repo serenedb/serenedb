@@ -32,7 +32,7 @@
 #include "iresearch/utils/geo/geo_json.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
 #include "iresearch/utils/geo/wkb.hpp"
-#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/search/search.hpp"
 #include "server/function/search/ts_common.hpp"
@@ -52,19 +52,11 @@ namespace {
 // re-shapes (struct field projection) are NOT peeled -- they carry data
 // changes the filter builder must respect.
 const duckdb::Expression& PeelSameTypeIdCast(const duckdb::Expression& expr) {
-  if (!duckdb::BoundCastExpression::IsCast(expr)) {
-    return expr;
-  }
-  const auto& cast =
-    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
-  const auto& child = duckdb::BoundCastExpression::Child(cast);
-  if (cast.GetReturnType().id() != child.GetReturnType().id()) {
-    return expr;
-  }
-  if (cast.GetReturnType().IsNested()) {
-    return expr;
-  }
-  return child;
+  return duckdb::BoundCastExpression::BelowCasts(
+    expr, [](const auto& cast, const auto& child) {
+      return cast.GetReturnType().id() == child.GetReturnType().id() &&
+             !cast.GetReturnType().IsNested();
+    });
 }
 
 // Populate the iresearch geo filter base options from the column's geo
@@ -112,12 +104,8 @@ void ParseGeoConstant(const duckdb::Value& value,
       // below -- so we use the same accessor here for consistency.)
       const std::string_view json_str = duckdb::StringValue::Get(value);
       utils::JsonParser parser;
-      if (parser.Parse(json_str) != simdjson::SUCCESS) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("Geo argument is not valid JSON"));
-      }
       simdjson::ondemand::value json;
-      if (parser.Document().get_value().get(json) != simdjson::SUCCESS) {
+      if (parser.ParseValue(json_str, json) != simdjson::SUCCESS) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("Geo argument is not valid JSON"));
       }

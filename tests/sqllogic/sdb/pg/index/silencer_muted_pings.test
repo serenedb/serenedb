@@ -1,0 +1,42 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY map_pings AS split_text_csv(' ') WITH (frequency, position, offset);
+
+statement ok
+CREATE TABLE warnings(hero TEXT PRIMARY KEY, ping TEXT);
+
+statement count 4
+INSERT INTO warnings VALUES
+    ('Pudge', '!!!'), ('Chinchopa', '💥💥'), ('Invoker', 'ping!'), ('Silencer', NULL);
+
+statement ok
+CREATE INDEX minimap ON warnings USING inverted (ping map_pings) INCLUDE (hero);
+
+query
+SELECT hero, ts_offsets(ping) AS hits, '[' || ts_highlight(ping) || ']' AS preview,
+       ts_highlight(ping, 'HighlightAll=true') AS highlights
+FROM minimap WHERE ping @@ ts_any(['!!!', '💥💥', 'ping!']) ORDER BY hero;
+----
+hero	hits	preview	highlights
+Chinchopa	{0,8}	[]	<b>💥💥</b>
+Invoker	{0,5}	[<b>ping</b>]	<b>ping!</b>
+Pudge	{0,3}	[]	<b>!!!</b>
+
+query
+SELECT (chr(0)::TSQUERY ^ 2)::TEXT AS muted, ('!!!'::TSQUERY ^ '-0.0'::DOUBLE)::TEXT AS quiet;
+----
+muted	quiet
+(chr(0) ^ 2)	('!!!'::tsquery ^ '-0'::DOUBLE)
+
+statement ok
+SET VARIABLE quiet = ('!!!'::TSQUERY ^ '-0.0'::DOUBLE) || 'ping!'::TSQUERY;
+
+query
+SELECT hero, bm25(minimap.tableoid) = 0 AS silent
+FROM minimap WHERE ping @@ getvariable('quiet') ORDER BY hero;
+----
+hero	silent
+Invoker	f
+Pudge	t
+
+statement ok
+RESET VARIABLE quiet;

@@ -11,8 +11,8 @@
 
 #include "server/optimizer/type.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/optimizer/optimizer.hpp"
 
@@ -75,6 +75,7 @@ static const DefaultOptimizerType internal_optimizer_types[] = {
   {"postgres_pushdown", OptimizerType::POSTGRES_PUSHDOWN},
   {"spatial_join", OptimizerType::SPATIAL_JOIN},
   {"clickhouse_pushdown", OptimizerType::CLICKHOUSE_PUSHDOWN},
+  {"distinct_pushdown", OptimizerType::DISTINCT_PUSHDOWN},
   {nullptr, OptimizerType::INVALID}};
 
 std::string_view OptimizerTypeToString(OptimizerType type) {
@@ -83,13 +84,14 @@ std::string_view OptimizerTypeToString(OptimizerType type) {
       return internal_optimizer_types[i].name;
     }
   }
-  throw InternalException("Invalid optimizer type");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Invalid optimizer type"));
 }
 
 std::vector<std::string> ListAllOptimizers() {
   std::vector<std::string> result;
   for (idx_t i = 0; internal_optimizer_types[i].name; i++) {
-    result.push_back(internal_optimizer_types[i].name);
+    result.emplace_back(internal_optimizer_types[i].name);
   }
   return result;
 }
@@ -105,9 +107,10 @@ OptimizerType OptimizerTypeFromString(std::string_view str) {
   for (idx_t i = 0; internal_optimizer_types[i].name; i++) {
     optimizer_names.emplace_back(internal_optimizer_types[i].name);
   }
-  throw ParserException("Optimizer type \"%s\" not recognized\n%s", str,
-                        StringUtil::CandidatesErrorMessage(
-                          optimizer_names, str, "Candidate optimizers"));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Optimizer type \"", str, "\" not recognized\n",
+                          StringUtil::CandidatesErrorMessage(
+                            optimizer_names, str, "Candidate optimizers")));
 }
 
 }  // namespace duckdb

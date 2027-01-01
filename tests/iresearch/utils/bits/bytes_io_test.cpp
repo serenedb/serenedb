@@ -21,14 +21,18 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <array>
+#include <bit>
+
 #include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 
 template<typename T>
 void VencodeFromArray(T expected_value, size_t expected_length) {
-  ASSERT_EQ(expected_length, irs::bytes_io<T>::vsize(expected_value));
+  ASSERT_EQ(expected_length, duckdb::EncodingUtil::LEB128Size(expected_value));
   irs::byte_type buf[irs::bytes_io<T>::kMaxVSize]{};
 
   auto* end = buf;
@@ -42,6 +46,28 @@ void VencodeFromArray(T expected_value, size_t expected_length) {
 }
 
 }  // namespace
+
+TEST(store_utils_tests, count_set_bits_of_every_length) {
+  std::array<uint8_t, 40> a;
+  std::array<uint8_t, 40> b;
+  for (size_t i = 0; i < a.size(); ++i) {
+    a[i] = static_cast<uint8_t>(i * 37 + 11);
+    b[i] = static_cast<uint8_t>(i * 91 + 5);
+  }
+  uint64_t common = 0;
+  uint64_t different = 0;
+  for (size_t size = 0; size < a.size(); ++size) {
+    const auto count = [&](auto combine) {
+      return irs::CountSetBits(size, combine, a.data(), b.data());
+    };
+    EXPECT_EQ(count([](uint64_t x, uint64_t y) { return x & y; }), common)
+      << size;
+    EXPECT_EQ(count([](uint64_t x, uint64_t y) { return x ^ y; }), different)
+      << size;
+    common += std::popcount(static_cast<uint8_t>(a[size] & b[size]));
+    different += std::popcount(static_cast<uint8_t>(a[size] ^ b[size]));
+  }
+}
 
 TEST(store_utils_tests, vint_from_array) {
   VencodeFromArray(UINT32_C(0), 1);

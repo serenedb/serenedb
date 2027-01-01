@@ -11,6 +11,9 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/formats/copy/options.hpp"
 #include "server/formats/copy/rows_writer.hpp"
@@ -40,15 +43,8 @@ class BlobCopyEncoder final : public CopyRowsEncoder {
 };
 
 struct WriteBlobBindData final : public CopyRowsBindData {
-  FileCompressionType compression_type = FileCompressionType::AUTO_DETECT;
-  std::optional<int64_t> compression_level;
-
   std::unique_ptr<CopyRowsEncoder> MakeEncoder(ClientContext&) const final {
     return std::make_unique<BlobCopyEncoder>();
-  }
-  FileCompressionType Compression() const final { return compression_type; }
-  std::optional<int64_t> CompressionLevel() const final {
-    return compression_level;
   }
 };
 
@@ -57,23 +53,25 @@ std::unique_ptr<FunctionData> WriteBlobBind(
   const std::vector<Identifier>& names,
   const std::vector<LogicalType>& sql_types) {
   if (sql_types.size() != 1 || sql_types.back().id() != LogicalTypeId::BLOB) {
-    throw BinderException(
-      "\"COPY (FORMAT BLOB)\" only supports a single BLOB column");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("\"COPY (FORMAT BLOB)\" only supports a single BLOB column"));
   }
 
   auto result = std::make_unique<WriteBlobBindData>();
 
-  for (const auto* option : CopyOptionsByName(input.info.options)) {
+  for (const auto* option : irs::containers::EntriesByKey(input.info.options)) {
     const auto& option_name = option->first;
     if (option_name != "compression" && option_name != "compression_level") {
-      throw BinderException("Unrecognized option for COPY (FORMAT BLOB): %s",
-                            SQLIdentifier::ToString(option_name));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Unrecognized option for COPY (FORMAT BLOB): ",
+                              SQLIdentifier::ToString(option_name)));
     }
   }
   auto compression = ParseCompressionOptions(input.info.options);
-  result->compression_type = std::move(compression.file);
+  result->compression = std::move(compression.file);
   result->compression_level = compression.level;
-  AppendCompressionExtension(input.file_extension, result->compression_type);
+  AppendCompressionExtension(input.file_extension, result->compression);
 
   return std::move(result);
 }

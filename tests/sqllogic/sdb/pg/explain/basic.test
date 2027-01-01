@@ -1,7 +1,3 @@
-statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-
 query
 EXPLAIN (FORMAT compact) SELECT x FROM generate_series(1, 10000) AS t1(x);
 ----
@@ -10,13 +6,12 @@ GENERATE_SERIES (est=10000) Function: GENERATE_SERIES
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT x FROM generate_series(1, 10000) AS t1(x);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT x FROM generate_series(1, 10000) AS t1(x);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=10000, rows=10000, time=0.000000s) Function: GENERATE_SERIES
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=10000, rows=10000) Function: GENERATE_SERIES
 
 
 query

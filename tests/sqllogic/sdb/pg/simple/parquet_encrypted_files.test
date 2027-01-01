@@ -231,3 +231,42 @@ statement error
 SELECT id FROM read_parquet('${__TEST_DIR__}/pef_column_key.parquet', encryption_config = {footer_key_value: '\xff3dfd20c940e8de9089943c840983e0'::BYTEA}) WHERE name = 'Ana';
 ----
 <REGEX>:.*Failed to read file ".*/pef_column_key\.parquet": the column "name" is encrypted with a key of its own, which is not supported.*
+
+
+# DuckDB 2.0.1 wrote this file, whose modules aren't tied to their place in it.
+statement ok
+COPY (SELECT from_base64('UEFSRS0AAAA9+5KCTNFpSfrsn44+YWRSpe9+YqFFO3rUL2L9eI37sEkkcpHboWwhVkXY/z4uAAAAB7C/zUp1ucVa4QI0pcWBFlohafy/oUCiGEraQhrQkIN414/TmJL2VKc1zexy3C0AAADzER09mY7KXvkVhLMD7l2+wOp0yLEUn1hHip9hDYsd8yIL+4+gGAyzC5jVGNpAAAAAZH/FBWaMhw9qhnTTSGMdIlojxEARNIXxGiBgkPLkACJ2eW9v387sZN4DNGB3CclgdiOJdZx+F2gbjcgrmjKmkxwcAAAAIQEAAGdQKyrBBWVQcisRXsWhvp3AsWcyaOUfMtnjlEYevACigjQFYB8dAckUoVMmHbVsMYInaxMBwAKvSXycsswx1+bJeXjgU2Zrb3FrJel4FcChqY+2C6qd/lyJSlyCYn051vgGevaYwSSDnPWQyzaIiL1VyJZCNEaVigtoNWa0TijH1oMMdYUE2lN+bnITsjWlM2UKITppm4i2f1imohM+Vg71OexzErW7tKjNEPo5PyMSzIhpvLLhXSoeXJpRQhQec+IlsADbEY6JY3/VFDHQYL6SMdM7jx5BqKW7FuHz+zrq2rBZiMCzT4NiHkxPve6HU5JAUrgcX7shQc7XaGsG+OwzuqbTTgMm0I18KRpbHxYKmGTNomA88Jz7zIYa7VBsRDUqAQAAUEFSRQ==')) TO '${__TEST_DIR__}/pef_duckdb.parquet' (FORMAT blob);
+
+
+query
+SELECT * FROM read_parquet('${__TEST_DIR__}/pef_duckdb.parquet', encryption_config = {footer_key_value: '0123456789abcdef'}) ORDER BY id;
+----
+id	name
+0	name 0
+1	name 1
+2	name 2
+
+
+query
+SELECT name FROM read_parquet('${__TEST_DIR__}/pef_duckdb.parquet', encryption_config = {footer_key_value: '0123456789abcdef'}) WHERE id = 1;
+----
+name
+name 1
+
+
+# The pages of a column are numbered with 16 bits.
+statement ok
+COPY (SELECT i FROM range(32768) r(i)) TO '${__TEST_DIR__}/pef_pages.parquet' (FORMAT parquet, DATA_PAGE_SIZE_LIMIT 1, DICTIONARY_SIZE_LIMIT 0, ENCRYPTION_CONFIG {footer_key: 'pef_own'});
+
+
+query
+SELECT count(*), sum(i) FROM read_parquet('${__TEST_DIR__}/pef_pages.parquet', encryption_config = {footer_key: 'pef_own'});
+----
+count	sum
+32768	536854528
+
+
+statement error
+COPY (SELECT i FROM range(32769) r(i)) TO '${__TEST_DIR__}/pef_pages.parquet' (FORMAT parquet, DATA_PAGE_SIZE_LIMIT 1, DICTIONARY_SIZE_LIMIT 0, ENCRYPTION_CONFIG {footer_key: 'pef_own'});
+----
+<REGEX>:.*An encrypted Parquet file has at most 32768 data pages in a column chunk.*

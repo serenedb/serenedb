@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/validity_mask.hpp"
@@ -62,13 +63,11 @@ PhysicalRangeJoin::LocalSortedTable::LocalSortedTable(
   ExecutionContext& context, GlobalSortedTable& global_table, const idx_t child)
   : global_table(global_table),
     local_sink(global_table.sort->GetLocalSinkState(context)),
-    join_keys(context.client, global_table.op, child),
-    has_null(0),
-    count(0) {
+    join_keys(context.client, global_table.op, child) {
   // Only sort the primary key
   std::vector<LogicalType> types{join_keys.keys.data[0].GetType()};
   const auto& payload_types = global_table.payload_types;
-  types.insert(types.end(), payload_types.begin(), payload_types.end());
+  types.append_range(payload_types);
   std::vector<bool> is_key(types.size());
   is_key[0] = true;
   sort_chunk.Initialize(Allocator::Get(context.client), types, is_key);
@@ -149,15 +148,6 @@ void PhysicalRangeJoin::GlobalSortedTable::ResetForReuse(
   count = 0;
   sorted.reset();
   found_match.reset();
-}
-
-void PhysicalRangeJoin::GlobalSortedTable::Finalize(ClientContext& client) {
-  Finalize(client, sort->GetKeyRanges(*global_sink));
-}
-
-void PhysicalRangeJoin::GlobalSortedTable::Finalize(
-  ClientContext& client, std::span<const irs::KeyRange> ranges) {
-  sorted = sort->GetSortedRows(client, *global_sink, ranges);
 }
 
 void PhysicalRangeJoin::GlobalSortedTable::InitializeMatches() {
@@ -359,10 +349,7 @@ PhysicalRangeJoin::PhysicalRangeJoin(
   if (conditions.size() > 1) {
     // Do an indirect sort so we can remap any positional references to the
     // conditions.
-    std::vector<idx_t> cond_idx;
-    for (idx_t i = 0; i < conditions.size(); ++i) {
-      cond_idx.emplace_back(i);
-    }
+    auto cond_idx = irs::Indexes<idx_t>(conditions.size());
     absl::c_sort(cond_idx, [&](const idx_t& a, const idx_t& b) {
       return LessThan(conditions[a], conditions[b]);
     });
@@ -381,8 +368,8 @@ PhysicalRangeJoin::PhysicalRangeJoin(
         inverse[cond_idx[i]] = i;
       }
       for (auto& idx : filter_pushdown->join_condition) {
-        if (inverse.find(idx) != inverse.end()) {
-          idx = inverse[idx];
+        if (const auto it = inverse.find(idx); it != inverse.end()) {
+          idx = it->second;
         }
       }
     }
@@ -400,7 +387,7 @@ PhysicalRangeJoin::PhysicalRangeJoin(
   // Construct the unprojected type layout from the children's types
   unprojected_types = children[0].get().GetTypes();
   auto& types = children[1].get().GetTypes();
-  unprojected_types.insert(unprojected_types.end(), types.begin(), types.end());
+  unprojected_types.append_range(types);
 }
 
 idx_t PhysicalRangeJoin::JoinKeys::MergeNulls(Vector& primary) {
@@ -493,43 +480,6 @@ void PhysicalRangeJoin::ProjectResult(DataChunk& chunk,
     result.data[left_projected + i].Reference(
       chunk.data[left_width + right_projection_map[i]]);
   }
-}
-
-idx_t PhysicalRangeJoin::SelectJoinTail(const ExpressionType& condition,
-                                        const Vector& left, const Vector& right,
-                                        const SelectionVector* sel, idx_t count,
-                                        SelectionVector* true_sel) {
-  switch (condition) {
-    case ExpressionType::COMPARE_NOTEQUAL:
-      return VectorOperations::NotEquals(left, right, sel, count, true_sel,
-                                         nullptr);
-    case ExpressionType::COMPARE_LESSTHAN:
-      return VectorOperations::LessThan(left, right, sel, count, true_sel,
-                                        nullptr);
-    case ExpressionType::COMPARE_GREATERTHAN:
-      return VectorOperations::GreaterThan(left, right, sel, count, true_sel,
-                                           nullptr);
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return VectorOperations::LessThanEquals(left, right, sel, count, true_sel,
-                                              nullptr);
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return VectorOperations::GreaterThanEquals(left, right, sel, count,
-                                                 true_sel, nullptr);
-    case ExpressionType::COMPARE_DISTINCT_FROM:
-      return VectorOperations::DistinctFrom(left, right, sel, count, true_sel,
-                                            nullptr);
-    case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-      return VectorOperations::NotDistinctFrom(left, right, sel, count,
-                                               true_sel, nullptr);
-    case ExpressionType::COMPARE_EQUAL:
-      return VectorOperations::Equals(left, right, sel, count, true_sel,
-                                      nullptr);
-    default:
-      throw InternalException(
-        "Unsupported comparison type for PhysicalRangeJoin");
-  }
-
-  return count;
 }
 
 }  // namespace duckdb

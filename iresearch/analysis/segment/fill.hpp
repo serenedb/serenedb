@@ -29,6 +29,7 @@
 #include "iresearch/analysis/segment/options.hpp"
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/ascii.hpp"
 #include "iresearch/utils/icu/segment/sentences.hpp"
 #include "iresearch/utils/icu/segment/split_by_non_alpha.hpp"
@@ -234,25 +235,26 @@ IRS_NO_INLINE void LineFillValue(TokenSink& sink, duckdb::string_t value) {
       emit(seg_start, m_start);
       seg_start = m_end;
       return;
-    }
-    run_len = m_start == prev_end ? run_len + 1 : 1;
-    if (run_len == 1) {
-      run_start = m_start;
-    }
-    prev_end = m_end;
-    const bool ps =
-      m_end - m_start == 3 && static_cast<uint8_t>(data[m_start + 2]) == 0xA9;
-    if (ps) {
-      emit(seg_start, m_start);
-      seg_start = m_end;
-      run_len = 0;
-      return;
-    }
-    if (run_len == 2) {
-      emit(seg_start, run_start);
-    }
-    if (run_len >= 2) {
-      seg_start = m_end;
+    } else {
+      run_len = m_start == prev_end ? run_len + 1 : 1;
+      if (run_len == 1) {
+        run_start = m_start;
+      }
+      prev_end = m_end;
+      const bool ps =
+        m_end - m_start == 3 && static_cast<uint8_t>(data[m_start + 2]) == 0xA9;
+      if (ps) {
+        emit(seg_start, m_start);
+        seg_start = m_end;
+        run_len = 0;
+        return;
+      }
+      if (run_len == 2) {
+        emit(seg_start, run_start);
+      }
+      if (run_len >= 2) {
+        seg_start = m_end;
+      }
     }
   });
   emit(seg_start, n);

@@ -205,14 +205,17 @@ An inverted index on a view has storage of its own, so transactions can create, 
 ## `REINDEX`
 
 ```sql
-REINDEX { INDEX | TABLE } [ CONCURRENTLY ] name
+REINDEX [ ( CONCURRENTLY | VERBOSE [, ...] ) ] { INDEX | TABLE | SCHEMA } [ CONCURRENTLY ] name
+REINDEX [ ( CONCURRENTLY | VERBOSE [, ...] ) ] { DATABASE | SYSTEM } [ CONCURRENTLY ] [ name ]
 ```
 
-`REINDEX INDEX` builds an index again, and `REINDEX TABLE` every index of a table. An index over a view takes what the view returns at that moment, see [Refreshing the index](../../../search/views.md#refreshing-the-index).
+`REINDEX INDEX` builds an index again, `REINDEX TABLE` every index of a table, and `REINDEX SCHEMA` and `REINDEX DATABASE` every index of the tables and views in a schema or in the current database. An index over a view takes what the view returns at that moment, see [Refreshing the index](../../../search/views.md#refreshing-the-index).
 
 The indexes of a table always match its rows, so there the statement changes no result, and it is accepted for tools and scripts that run it. It reads and writes the segments of the table like a `CREATE INDEX` and takes the table [in the same way](#concurrent-changes). The index of a `PRIMARY KEY` or `UNIQUE` constraint needs no work, and for a table without any index the notice says `table "<name>" has no indexes to reindex`.
 
-`REINDEX` needs the `MAINTAIN` privilege on the table or view, or its ownership. It can run in a transaction block, except with `CONCURRENTLY`.
+`VERBOSE` is accepted and prints nothing. `REINDEX SYSTEM` is accepted too: the system catalogs have no indexes to build.
+
+`REINDEX` needs the `MAINTAIN` privilege on the table or view, or its ownership. For a schema or a database it needs the ownership of it, or membership in `pg_maintain`. `REINDEX INDEX` and `REINDEX TABLE` can run in a transaction block, except with `CONCURRENTLY`; the other forms can't.
 
 <a id="examples-1"></a>
 <a id="parameters-1"></a>
@@ -237,4 +240,5 @@ Drop the index `title_idx`:
 
 - [Inverted Index](../../../search/index.md) — conceptual guide
 - [CREATE TEXT SEARCH DICTIONARY](create-text-search-dictionary/index.md) — analyzer reference
+- [A text search dictionary is an SQL expression](https://serenedb.com/blog/text-search-dictionary-expressions) — why a dictionary is an SQL expression and how its stages work as functions
 - [Full-Text Search Functions](../functions/search/full-text.md)

@@ -1,0 +1,117 @@
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3), (4), (5);
+
+statement ok
+CREATE TEMP TABLE working(i INTEGER);
+
+statement ok
+CREATE TEMP SEQUENCE working_seq;
+
+statement ok
+CREATE TEMP VIEW working_view AS SELECT 42 AS i;
+
+statement ok
+SET default_transaction_read_only = on;
+
+statement ok
+EXPLAIN SELECT * FROM integers;
+
+statement ok
+PREPARE read_values AS SELECT * FROM integers ORDER BY i;
+
+query
+EXECUTE read_values;
+----
+i
+1
+2
+3
+4
+5
+
+statement ok
+DEALLOCATE read_values;
+
+statement ok
+PREPARE add_value AS INSERT INTO integers VALUES ($1);
+
+statement error
+EXECUTE add_value(3);
+----
+db error: ERROR: cannot execute INSERT in a read-only transaction
+
+
+statement error
+UPDATE integers SET i = 5;
+----
+db error: ERROR: cannot execute UPDATE in a read-only transaction
+
+
+statement error
+DELETE FROM integers;
+----
+db error: ERROR: cannot execute DELETE in a read-only transaction
+
+
+statement error
+ALTER TABLE integers RENAME COLUMN i TO k;
+----
+db error: ERROR: cannot execute ALTER TABLE in a read-only transaction
+
+
+statement error
+CREATE SEQUENCE persistent_seq;
+----
+db error: ERROR: cannot execute CREATE SEQUENCE in a read-only transaction
+
+
+statement ok
+INSERT INTO working SELECT i FROM integers;
+
+statement ok
+UPDATE working SET i = i + 1;
+
+statement count 1
+DELETE FROM working WHERE i = 3;
+
+query
+SELECT i FROM working ORDER BY i;
+----
+i
+2
+4
+5
+6
+
+query
+SELECT nextval('working_seq') AS seq, i FROM working_view;
+----
+seq	i
+1	42
+
+statement ok
+RESET default_transaction_read_only;
+
+statement ok
+ALTER TABLE working RENAME COLUMN i TO k;
+
+query
+SELECT k FROM working ORDER BY k;
+----
+k
+2
+4
+5
+6
+
+statement ok
+DROP TABLE working;
+
+statement ok
+DROP VIEW working_view;
+
+statement ok
+DROP SEQUENCE working_seq;

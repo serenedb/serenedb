@@ -20,7 +20,8 @@ class WindowSelfJoinOptimizer {
  public:
   static bool CanOptimize(const LogicalOperator& op);
 
-  explicit WindowSelfJoinOptimizer(Optimizer& optimizer);
+  explicit WindowSelfJoinOptimizer(Optimizer& optimizer)
+    : optimizer(optimizer) {}
 
   std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op);

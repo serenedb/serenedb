@@ -174,8 +174,7 @@ static bool ConvertJSONPrimitive(const JSONNode& val,
         memcpy(str_blob_data + length_varint_size, const_data_ptr_cast(val.str),
                length);
       }
-      OffsetData::AddBlobOffset<WRITE_DATA>(blob_offset_data[result_index],
-                                            idx_t{length_varint_size} + length);
+      blob_offset_data[result_index] += length_varint_size + length;
       break;
     }
     case JSONValueType::BOOLEAN: {
@@ -195,8 +194,7 @@ static bool ConvertJSONPrimitive(const JSONNode& val,
         memcpy(blob_data + blob_offset_data[result_index],
                const_data_ptr_cast(&value), sizeof(uint64_t));
       }
-      OffsetData::AddBlobOffset<WRITE_DATA>(blob_offset_data[result_index],
-                                            sizeof(uint64_t));
+      blob_offset_data[result_index] += sizeof(uint64_t);
       break;
     }
     case JSONValueType::SIGNED_INTEGER: {
@@ -208,8 +206,7 @@ static bool ConvertJSONPrimitive(const JSONNode& val,
         memcpy(blob_data + blob_offset_data[result_index],
                const_data_ptr_cast(&value), sizeof(int64_t));
       }
-      OffsetData::AddBlobOffset<WRITE_DATA>(blob_offset_data[result_index],
-                                            sizeof(int64_t));
+      blob_offset_data[result_index] += sizeof(int64_t);
       break;
     }
     case JSONValueType::RAW:
@@ -233,8 +230,7 @@ static bool ConvertJSONPrimitive(const JSONNode& val,
         memcpy(blob_data + blob_offset_data[result_index],
                const_data_ptr_cast(&value), sizeof(double));
       }
-      OffsetData::AddBlobOffset<WRITE_DATA>(blob_offset_data[result_index],
-                                            sizeof(double));
+      blob_offset_data[result_index] += sizeof(double);
       break;
     }
     default:

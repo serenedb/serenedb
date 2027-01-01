@@ -41,19 +41,8 @@ struct OffsetData {
   static uint32_t* GetValues(DataChunk& offsets) {
     return FlatVector::GetDataMutable<uint32_t>(offsets.data[2]);
   }
-  static uint32_t* GetBlob(DataChunk& offsets) {
-    return FlatVector::GetDataMutable<uint32_t>(offsets.data[3]);
-  }
-  //! Adds len to offset, throwing if the running total would exceed what a
-  //! uint32_t blob offset can represent.
-  template<bool WRITE_DATA>
-  static void AddBlobOffset(uint32_t& offset, idx_t len) {
-    if constexpr (!WRITE_DATA) {
-      if (len > std::numeric_limits<uint32_t>::max() - offset) [[unlikely]] {
-        VariantUtils::ThrowRowTooLarge();
-      }
-    }
-    offset += static_cast<uint32_t>(len);
+  static idx_t* GetBlob(DataChunk& offsets) {
+    return FlatVector::GetDataMutable<idx_t>(offsets.data[3]);
   }
 };
 
@@ -128,7 +117,7 @@ struct ToVariantGlobalResultData {
 
 template<bool WRITE_DATA>
 void WriteContainerData(VariantVectorData& result, idx_t result_index,
-                        uint32_t& blob_offset, idx_t length,
+                        idx_t& blob_offset, idx_t length,
                         idx_t children_offset) {
   const auto length_varint_size = EncodingUtil::LEB128Size(length);
   const auto child_offset_varint_size = NumericCast<uint32_t>(
@@ -144,8 +133,7 @@ void WriteContainerData(VariantVectorData& result, idx_t result_index,
     }
   }
 
-  OffsetData::AddBlobOffset<WRITE_DATA>(
-    blob_offset, length_varint_size + child_offset_varint_size);
+  blob_offset += length_varint_size + child_offset_varint_size;
 }
 
 struct ToVariantSourceData {
@@ -230,7 +218,7 @@ void WriteArrayChildren(VariantVectorData& result,
 template<bool WRITE_DATA>
 void WriteVariantMetadata(
   ToVariantGlobalResultData& result, idx_t result_index,
-  uint32_t* values_offsets, uint32_t blob_offset,
+  uint32_t* values_offsets, idx_t blob_offset,
   optional_ptr<const SelectionVector> value_index_selvec, idx_t i,
   VariantLogicalType type_id) {
   auto& values_offset_data = values_offsets[result_index];
@@ -241,7 +229,8 @@ void WriteVariantMetadata(
 
     values_offset = values_list_entry.offset + values_offset_data;
     variant.type_ids_data[values_offset] = static_cast<uint8_t>(type_id);
-    variant.byte_offset_data[values_offset] = blob_offset;
+    variant.byte_offset_data[values_offset] =
+      UnsafeNumericCast<uint32_t>(blob_offset);
     if (value_index_selvec) {
       variant.values_index_data[value_index_selvec->get_index(i)] =
         values_offset_data;
@@ -252,7 +241,7 @@ void WriteVariantMetadata(
 
 template<bool WRITE_DATA>
 void HandleVariantNull(ToVariantGlobalResultData& result, idx_t result_index,
-                       uint32_t* values_offsets, uint32_t blob_offset,
+                       uint32_t* values_offsets, idx_t blob_offset,
                        optional_ptr<const SelectionVector> value_index_selvec,
                        idx_t i, const bool is_root) {
   if (is_root) {

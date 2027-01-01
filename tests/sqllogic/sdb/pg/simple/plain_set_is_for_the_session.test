@@ -19,7 +19,7 @@ arrow_output_list_view	on
 arrow_output_version	1.4
 catalog_error_max_schemas	7
 default_collation	nocase
-default_null_order	nulls_first
+default_null_order	NULLS_FIRST
 default_order	DESC
 enable_http_metadata_cache	on
 enable_optimizer	off
@@ -122,6 +122,7 @@ statement error
 SET read_ahead_depth = 3;
 ----
 db error: ERROR: permission denied to set parameter "read_ahead_depth"
+DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
 
 
 statement error

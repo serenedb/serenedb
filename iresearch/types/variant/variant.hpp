@@ -71,17 +71,6 @@ struct VariantNestedData {
   uint32_t children_idx;
 };
 
-//! The (width, scale) of a DECIMAL value - the physical storage type (and hence
-//! the payload) follows from the width (see
-//! VariantDecimalData::GetPhysicalType)
-struct VariantDecimalProperties {
-  VariantDecimalProperties(uint32_t width, uint32_t scale)
-    : width(width), scale(scale) {}
-
-  uint32_t width;
-  uint32_t scale;
-};
-
 struct VariantDecimalData {
  public:
   VariantDecimalData(uint32_t width, uint32_t scale, const_data_ptr_t value_ptr)
@@ -99,6 +88,10 @@ struct VariantDecimalData {
     return PhysicalType::INT16;
   }
   PhysicalType GetPhysicalType() const { return PhysicalTypeOf(width); }
+  template<typename T>
+  T GetValue() const {
+    return Load<T>(value_ptr);
+  }
 
  public:
   uint32_t width;
@@ -353,6 +346,7 @@ class PlainVariantObject {
     : object(object), children(children) {}
 
  public:
+  PlainVariantNode Object() const { return object; }
   idx_t size() const { return children.child_count; }
   static constexpr bool IsMissing(idx_t) { return false; }
   const string_t& Key(idx_t position) const {

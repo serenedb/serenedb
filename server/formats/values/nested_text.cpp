@@ -241,8 +241,8 @@ void TextQuotedColumn::SizePlain(const TextColumn& column, idx_t begin,
   const auto null_size = NumericCast<uint32_t>(self.config.null_text.size());
   for (idx_t i = 0; i < count; i++) {
     const auto idx = rows.Index(begin + i);
-    sizes[i] = rows.Valid(idx) ? NumericCast<uint32_t>(strings[idx].GetSize())
-                               : null_size;
+    sizes[i] =
+      rows.Valid(idx) ? string_t::CheckedSize(strings[idx].GetSize()) : null_size;
   }
 }
 
@@ -288,7 +288,7 @@ void TextQuotedColumn::Size(const TextColumn& column, idx_t begin, idx_t count,
       self.classes[i] =
         CsvClassify<FORCE, CHECKS>(*framing.csv, quotes, text, sizes[i]);
     } else if constexpr (QUOTING == TextQuoting::None) {
-      sizes[i] = NumericCast<uint32_t>(framing.escaping->EscapedLength(text));
+      sizes[i] = string_t::CheckedSize(framing.escaping->EscapedLength(text));
     } else {
       bool quoted;
       if constexpr (QUOTING == TextQuoting::Array) {
@@ -298,7 +298,7 @@ void TextQuotedColumn::Size(const TextColumn& column, idx_t begin, idx_t count,
         quoted = text.empty() || quotes.In(text);
       }
       self.classes[i] = quoted;
-      sizes[i] = NumericCast<uint32_t>(framing.escaping->EscapedLength(text) +
+      sizes[i] = string_t::CheckedSize(framing.escaping->EscapedLength(text) +
                                        (quoted ? 2 * framing.wrap.size() : 0));
     }
   }

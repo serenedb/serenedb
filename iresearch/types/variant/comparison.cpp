@@ -270,7 +270,7 @@ void VisitNumber(VariantLogicalType type_id, const VariantNode& node,
       const auto exponent = -static_cast<int>(decimal.scale);
       return irs::Resolve<DecimalTypes>(
         decimal.GetPhysicalType(), [&]<typename T> IRS_FORCE_INLINE {
-          return VisitInteger(Load<T>(decimal.value_ptr), exponent, visit);
+          return VisitInteger(decimal.GetValue<T>(), exponent, visit);
         });
     }
     case VariantLogicalType::BIGNUM:
@@ -521,20 +521,25 @@ bool VariantKeyEncoder::AppendNode(const VariantNode& node) {
     }
     case VariantComparisonType::ARRAY:
       key.push_back(rank);
-      open.emplace_back(node.GetArrayChildren());
+      open.emplace_back(std::in_place_type<VariantArrayIterator>, node);
       return true;
-    case VariantComparisonType::OBJECT:
+    case VariantComparisonType::OBJECT: {
       // process the children in string-sorted key order so that objects that
       // only differ in key order compare equal
       key.push_back(rank);
-      open.emplace_back(SortedVariantObject(node.GetObjectChildren()));
+      const auto depth = open.size();
+      auto& object =
+        open.emplace_back(std::in_place_type<VariantObjectIterator>, node);
+      object.keys = key_sorter.Sort(
+        std::get<VariantObjectIterator>(object.children), depth);
       return true;
+    }
   }
   return false;
 }
 
 bool VariantKeyEncoder::AppendChildren() {
-  auto& [children, next] = open.back();
+  auto& [children, keys, next] = open.back();
   if (const auto* elements = std::get_if<VariantArrayIterator>(&children)) {
     while (next != elements->size()) {
       if (AppendNode((*elements)[next++])) {
@@ -543,11 +548,11 @@ bool VariantKeyEncoder::AppendChildren() {
     }
     return true;
   }
-  const auto& object =
-    std::get<SortedVariantObject<VariantObjectIterator>>(children);
-  while (next != object.size()) {
-    AppendText<SortKeyVarcharOperator>(OBJECT_ENTRY, object.Key(next), key);
-    if (AppendNode(object.Value(next++))) {
+  const auto& object = std::get<VariantObjectIterator>(children);
+  while (next != keys.size()) {
+    const auto& [name, position] = keys[next++];
+    AppendText<SortKeyVarcharOperator>(OBJECT_ENTRY, name, key);
+    if (AppendNode(object.Value(position))) {
       return false;
     }
   }

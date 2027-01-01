@@ -106,7 +106,7 @@ VariantNode VariantNode::ResolveShredded(
     if (!ShreddedIsValid(node, index)) {
       return VariantNode();
     }
-    return VariantNode(unshredded, node, index, false);
+    return VariantNode(unshredded, {node, index}, false);
   }
 
   //! A "STRUCT(typed_value, [untyped_value_index])" wrapper
@@ -120,7 +120,7 @@ VariantNode VariantNode::ResolveShredded(
     //! path for fully-shredded values.
     if (!has_overlay ||
         typed_value.logical_type.id() != LogicalTypeId::STRUCT) {
-      return VariantNode(unshredded, typed_value, index, false);
+      return VariantNode(unshredded, {typed_value, index}, false);
     }
     //! OBJECT: read the overlay - either NULL (fully shredded) or a 1-based
     //! index to the leftover object
@@ -131,9 +131,9 @@ VariantNode VariantNode::ResolveShredded(
       overlay = untyped.unified.GetData<uint32_t>()[untyped_sel];
     }
     if (overlay == 0) {
-      return VariantNode(unshredded, typed_value, index, false);
+      return VariantNode(unshredded, {typed_value, index}, false);
     }
-    return VariantNode(unshredded.InSameRow(overlay - 1), typed_value, index,
+    return VariantNode(unshredded.InSameRow(overlay - 1), {typed_value, index},
                        true);
   }
 
@@ -173,17 +173,18 @@ bool VariantNode::IsMissing(const RecursiveUnifiedVectorFormat& node,
 //===--------------------------------------------------------------------===//
 // Shredded accessors
 //===--------------------------------------------------------------------===//
-VariantLogicalType VariantNode::GetShreddedTypeId(this VariantNode self) {
-  if (self.kind != Kind::SHREDDED) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("VariantNode::GetTypeId called on a MISSING value"));
-  }
-  auto& content = *self.shredded_format;
+void VariantNode::ThrowMissing() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("VariantNode::GetTypeId called on a MISSING value"));
+}
+
+VariantLogicalType ShreddedVariantNode::GetTypeId(
+  this ShreddedVariantNode self) {
+  auto& content = *self.layer;
   auto& type = content.logical_type;
   if (type.id() == LogicalTypeId::BOOLEAN) {
-    return content.unified.GetData<bool>()[content.unified.sel->get_index(
-             self.shredded_index)]
+    return content.unified
+               .GetData<bool>()[content.unified.sel->get_index(self.index)]
              ? VariantLogicalType::BOOL_TRUE
              : VariantLogicalType::BOOL_FALSE;
   }
@@ -195,103 +196,61 @@ VariantLogicalType VariantNode::GetShreddedTypeId(this VariantNode self) {
   return VariantTypes::FromSQL(type.id());
 }
 
-const_data_ptr_t VariantNode::GetShreddedDataPointer(this VariantNode self) {
-  D_ASSERT(self.kind == Kind::SHREDDED);
-  auto& content = *self.shredded_format;
+const_data_ptr_t ShreddedVariantNode::GetDataPointer(
+  this ShreddedVariantNode self) {
+  auto& content = *self.layer;
   auto type_size = GetTypeIdSize(content.unified.physical_type);
   return content.unified.data +
-         content.unified.sel->get_index(self.shredded_index) * type_size;
+         content.unified.sel->get_index(self.index) * type_size;
 }
 
-string_t VariantNode::GetShreddedString(this VariantNode self) {
-  D_ASSERT(self.kind == Kind::SHREDDED);
-  auto& content = *self.shredded_format;
+string_t ShreddedVariantNode::GetString(this ShreddedVariantNode self) {
+  auto& content = *self.layer;
   return content.unified
-    .GetData<string_t>()[content.unified.sel->get_index(self.shredded_index)];
+    .GetData<string_t>()[content.unified.sel->get_index(self.index)];
 }
 
-VariantDecimalData VariantNode::GetShreddedDecimal(this VariantNode self) {
-  D_ASSERT(self.kind == Kind::SHREDDED);
-  auto& type = self.shredded_format->logical_type;
+VariantDecimalData ShreddedVariantNode::GetDecimal(
+  this ShreddedVariantNode self) {
+  auto& type = self.layer->logical_type;
   return VariantDecimalData(DecimalType::GetWidth(type),
-                            DecimalType::GetScale(type),
-                            self.GetShreddedDataPointer());
+                            DecimalType::GetScale(type), self.GetDataPointer());
 }
 
 //===--------------------------------------------------------------------===//
 // Nested accessors
 //===--------------------------------------------------------------------===//
-VariantNode VariantNode::GetField(this VariantNode self, const string_t& key) {
-  if (self.kind == Kind::SHREDDED) {
-    const auto& content = *self.shredded_format;
+VariantNode VariantNode::GetField(const string_t& key) const {
+  if (kind == Kind::SHREDDED) {
+    const auto& content = shredded.Layer();
     const auto position =
       VariantUtils::FindTypedField(content.logical_type, key.AsView());
     if (position.IsValid()) {
-      const auto field =
-        ResolveShredded(self.unshredded, content.children[position.GetIndex()],
-                        self.shredded_index);
-      if (!field.IsMissing()) {
-        return field;
+      const auto& field = content.children[position.GetIndex()];
+      if (!IsMissing(field, shredded.Index())) {
+        return ResolveShredded(unshredded, field, shredded.Index());
       }
     }
-    if (!self.has_leftover) {
+    if (!has_leftover) {
       return Missing();
     }
   }
-  const auto nested = self.unshredded.GetNestedData();
-  const auto child = self.unshredded.FindChild(nested, key);
+  const auto nested = unshredded.GetNestedData();
+  const auto child = unshredded.FindChild(nested, key);
   return child < nested.child_count
-           ? VariantNode(self.unshredded.GetChild(nested.children_idx + child))
+           ? VariantNode(unshredded.GetChild(nested.children_idx + child))
            : Missing();
-}
-
-//===--------------------------------------------------------------------===//
-// VariantArrayIterator
-//===--------------------------------------------------------------------===//
-VariantArrayIterator::VariantArrayIterator(
-  PlainVariantNode unshredded, const RecursiveUnifiedVectorFormat& array,
-  idx_t index)
-  : unshredded(unshredded), element_node(&array.children[0]) {
-  //! The array's elements live at flat positions (offset + i) in the list's
-  //! child layer
-  auto list_data = array.unified.GetData<list_entry_t>();
-  auto& entry = list_data[array.unified.sel->get_index(index)];
-  base = entry.offset;
-  length = entry.length;
 }
 
 //===--------------------------------------------------------------------===//
 // VariantObjectIterator
 //===--------------------------------------------------------------------===//
-VariantObjectIterator::VariantObjectIterator(VariantNode object)
-  : unshredded(object.unshredded),
-    unshredded_fields(
-      object.unshredded,
-      object.kind == VariantNode::Kind::SHREDDED && !object.has_leftover
-        ? VariantNestedData{}
-        : object.unshredded.GetNestedData()),
-    content(object.shredded_format),
-    shredded_index(object.shredded_index),
-    typed_field_count(object.kind == VariantNode::Kind::SHREDDED
-                        ? content->children.size()
-                        : 0) {}
-
 string_t VariantObjectIterator::TypedKey(idx_t position) const {
   //! A shredded (typed) field - struct fields preserve the (logical) index of
   //! the parent
   const auto& name =
-    StructType::GetChildTypes(content->logical_type)[position].first;
+    StructType::GetChildTypes(shredded.Layer().logical_type)[position].first;
   return string_t(name.c_str(), NumericCast<uint32_t>(name.size()));
-}
-
-void VariantObjectIterator::Iterator::Load() {
-  for (; pos < parent.size(); ++pos) {
-    current.value = parent.Value(pos);
-    if (!current.value.IsMissing()) {
-      current.key = parent.Key(pos);
-      return;
-    }
-  }
 }
 
 }  // namespace duckdb

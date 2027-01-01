@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <stdint.h>
 #include <string.h>
@@ -42,6 +41,7 @@
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -261,10 +261,12 @@ static idx_t AnalyzeValueData(
         const auto name = [&](const NestedEntry& entry) -> const string_t& {
           return value.GetChildKey(entry.count_or_child);
         };
-        absl::c_stable_sort(std::span(entries).subspan(begin),
-                            [&](const NestedEntry& a, const NestedEntry& b) {
-                              return name(a) < name(b);
-                            });
+        irs::ordering::UnstableSort(
+          std::span(entries).subspan(begin),
+          [&](const NestedEntry& a, const NestedEntry& b) {
+            return name(a) == name(b) ? a.count_or_child < b.count_or_child
+                                      : name(a) < name(b);
+          });
       }
 
       idx_t total_offset = 0;

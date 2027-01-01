@@ -32,39 +32,9 @@ PEGTransformerFactory::TransformDeallocateStatement(
   return std::make_unique<DeallocateStatement>(name);
 }
 
-bool PEGTransformerFactory::TransformDeallocatePrepare(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-Identifier PEGTransformerFactory::TransformDeallocateAll(
-  PEGTransformer& transformer) {
-  return {};
-}
-
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDiscardStatement(
   PEGTransformer& transformer, const DiscardTarget& target) {
   return std::make_unique<DiscardStatement>(target);
-}
-
-DiscardTarget PEGTransformerFactory::TransformDiscardAll(
-  PEGTransformer& transformer) {
-  return DiscardTarget::ALL;
-}
-
-DiscardTarget PEGTransformerFactory::TransformDiscardPlans(
-  PEGTransformer& transformer) {
-  return DiscardTarget::PLANS;
-}
-
-DiscardTarget PEGTransformerFactory::TransformDiscardSequences(
-  PEGTransformer& transformer) {
-  return DiscardTarget::SEQUENCES;
-}
-
-DiscardTarget PEGTransformerFactory::TransformDiscardTemp(
-  PEGTransformer& transformer) {
-  return DiscardTarget::TEMP;
 }
 
 }  // namespace duckdb

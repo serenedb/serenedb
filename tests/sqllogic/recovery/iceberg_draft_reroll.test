@@ -52,7 +52,7 @@ statement ok
 ATTACH '' AS radiant (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 query
 SELECT slot, old_pick.hero AS drafted, new_pick.hero AS rerolled
@@ -80,7 +80,7 @@ slot	hero
 2	Pudge
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement error
 SELECT * FROM radiant.db.events AT (VERSION => 322);

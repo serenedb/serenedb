@@ -1,0 +1,34 @@
+control substitution on
+
+statement ok
+COPY (SELECT {kills: 10, deaths: 3} AS stats)
+TO '${__TEST_DIR__}/pudge.parquet' (FORMAT PARQUET, FIELD_IDS {
+    stats: {__duckdb_field_id: 1, kills: 2, deaths: 3}});
+
+statement ok
+COPY (SELECT {kills: 4, deaths: 17} AS stats)
+TO '${__TEST_DIR__}/chinchopa.parquet' (FORMAT PARQUET, FIELD_IDS {
+    stats: {__duckdb_field_id: 1, kills: 3, deaths: 2}});
+
+statement ok
+CREATE VIEW scoreboard AS
+SELECT * FROM read_parquet('${__TEST_DIR__}/*.parquet', schema = MAP {
+    1: {name: 'stats', type: 'STRUCT(kills INTEGER, deaths INTEGER)', default_value: NULL,
+        children: MAP {
+            2: {name: 'kills', type: 'INTEGER', default_value: NULL},
+            3: {name: 'deaths', type: 'INTEGER', default_value: NULL}
+        }}
+});
+
+query
+SELECT * FROM (SELECT unnest(stats) FROM scoreboard) t ORDER BY kills;
+----
+kills	deaths
+10	3
+17	4
+
+query
+SELECT stats.deaths AS deaths FROM scoreboard WHERE stats.kills > 15;
+----
+deaths
+4

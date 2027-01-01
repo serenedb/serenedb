@@ -19,7 +19,7 @@ statement ok
 SET debug_verification_mode = '${mode}';
 
 statement ok
-SET sdb_faults = 'verify_vector_dictionary_expression';
+SET GLOBAL sdb_faults = 'verify_vector_dictionary_expression';
 
 query
 SELECT upper(hero) AS caster, damage * bonus AS total, length(backpack) AS items,
@@ -41,10 +41,10 @@ combos	dealt	invisible	slots
 2	373	100	4
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
-SET sdb_faults = 'verify_vector_nested_shuffle';
+SET GLOBAL sdb_faults = 'verify_vector_nested_shuffle';
 
 query
 SELECT hero, list_reverse(backpack) AS flipped,
@@ -57,7 +57,7 @@ Pudge	{ward,NULL,hook}	hook
 Rubick	{blink}	blink
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 endloop
 

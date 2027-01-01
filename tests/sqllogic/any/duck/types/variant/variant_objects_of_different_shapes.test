@@ -1,0 +1,93 @@
+# description: The keys of an object are in order, whatever object stands in the row before
+
+statement ok
+CREATE TABLE shapes AS
+SELECT i, CASE i % 4
+	WHEN 0 THEN {'c': i, 'a': {'z': i, 'y': 1}, 'b': 'x'}::VARIANT
+	WHEN 1 THEN {'b': i, 'd': {'k': i, 'm': 2}, 'a': 'x'}::VARIANT
+	WHEN 2 THEN {'b': {'y': i, 'x': 3, 'w': 0}, 'a': i}::VARIANT
+	ELSE {'e': {'n': i}, 'b': 1, 'a': 2, 'd': 3, 'c': 4}::VARIANT
+END AS v
+FROM range(9) t(i);
+
+query
+SELECT i, variant_typeof(v) AS kind, variant_keys(v) AS keys, v::VARCHAR AS text
+FROM shapes
+ORDER BY i;
+----
+i	kind	keys	text
+0	OBJECT(a, b, c)	{a,b,c}	{'a': {'y': 1, 'z': 0}, 'b': x, 'c': 0}
+1	OBJECT(a, b, d)	{a,b,d}	{'a': x, 'b': 1, 'd': {'k': 1, 'm': 2}}
+2	OBJECT(a, b)	{a,b}	{'a': 2, 'b': {'w': 0, 'x': 3, 'y': 2}}
+3	OBJECT(a, b, c, d, e)	{a,b,c,d,e}	{'a': 2, 'b': 1, 'c': 4, 'd': 3, 'e': {'n': 3}}
+4	OBJECT(a, b, c)	{a,b,c}	{'a': {'y': 1, 'z': 4}, 'b': x, 'c': 4}
+5	OBJECT(a, b, d)	{a,b,d}	{'a': x, 'b': 5, 'd': {'k': 5, 'm': 2}}
+6	OBJECT(a, b)	{a,b}	{'a': 6, 'b': {'w': 0, 'x': 3, 'y': 6}}
+7	OBJECT(a, b, c, d, e)	{a,b,c,d,e}	{'a': 2, 'b': 1, 'c': 4, 'd': 3, 'e': {'n': 7}}
+8	OBJECT(a, b, c)	{a,b,c}	{'a': {'y': 1, 'z': 8}, 'b': x, 'c': 8}
+
+query
+SELECT i, v::JSON::VARCHAR AS json
+FROM shapes
+ORDER BY i;
+----
+i	json
+0	{"a":{"y":1,"z":0},"b":"x","c":0}
+1	{"a":"x","b":1,"d":{"k":1,"m":2}}
+2	{"a":2,"b":{"w":0,"x":3,"y":2}}
+3	{"a":2,"b":1,"c":4,"d":3,"e":{"n":3}}
+4	{"a":{"y":1,"z":4},"b":"x","c":4}
+5	{"a":"x","b":5,"d":{"k":5,"m":2}}
+6	{"a":6,"b":{"w":0,"x":3,"y":6}}
+7	{"a":2,"b":1,"c":4,"d":3,"e":{"n":7}}
+8	{"a":{"y":1,"z":8},"b":"x","c":8}
+
+query
+SELECT i, variant_normalize(v)::VARCHAR AS text
+FROM shapes
+ORDER BY i;
+----
+i	text
+0	{'a': {'y': 1, 'z': 0}, 'b': x, 'c': 0}
+1	{'a': x, 'b': 1, 'd': {'k': 1, 'm': 2}}
+2	{'a': 2, 'b': {'w': 0, 'x': 3, 'y': 2}}
+3	{'a': 2, 'b': 1, 'c': 4, 'd': 3, 'e': {'n': 3}}
+4	{'a': {'y': 1, 'z': 4}, 'b': x, 'c': 4}
+5	{'a': x, 'b': 5, 'd': {'k': 5, 'm': 2}}
+6	{'a': 6, 'b': {'w': 0, 'x': 3, 'y': 6}}
+7	{'a': 2, 'b': 1, 'c': 4, 'd': 3, 'e': {'n': 7}}
+8	{'a': {'y': 1, 'z': 8}, 'b': x, 'c': 8}
+
+query
+SELECT i
+FROM shapes
+ORDER BY v, i;
+----
+i
+3
+7
+2
+6
+1
+5
+0
+4
+8
+
+statement ok
+CREATE TABLE wide AS
+SELECT n, ('{' || string_agg('"key ' || (k * 37 % n) || '": ' || k, ', ' ORDER BY k) || '}')::JSON::VARIANT AS v
+FROM range(100) t(k), (VALUES (7), (40), (100)) s(n)
+WHERE k < n
+GROUP BY n;
+
+query
+SELECT n, len(variant_keys(v)) AS fields, variant_keys(v) = list_sort(variant_keys(v)) AS in_order,
+	variant_keys(variant_normalize(v)) = variant_keys(v) AS the_same, variant_extract(v, 'key 5')::BIGINT AS five
+FROM wide
+ORDER BY n;
+----
+n	fields	in_order	the_same	five
+7	7	t	t	6
+40	40	t	t	25
+100	100	t	t	65

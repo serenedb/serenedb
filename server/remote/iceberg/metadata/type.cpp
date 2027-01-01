@@ -218,56 +218,6 @@ LogicalType IcebergTypeHelper::IcebergTypeToLogicalType(std::string_view name) {
                   ERR_MSG("Unrecognized primitive type: ", name));
 }
 
-JSONMutableValue IcebergTypeHelper::PrimitiveTypeValueToJSON(
-  JSONWriter& writer, const rest_api_objects::PrimitiveTypeValue& value) {
-  if (value.boolean_type_value) {
-    return writer.CreateBoolean(value.boolean_type_value->value);
-  } else if (value.long_type_value) {
-    return writer.CreateSignedInteger(value.long_type_value->value);
-  } else if (value.integer_type_value) {
-    return writer.CreateSignedInteger(value.integer_type_value->value);
-  } else if (value.double_type_value) {
-    return writer.CreateDouble(value.double_type_value->value);
-  } else if (value.float_type_value) {
-    return writer.CreateDouble(value.float_type_value->value);
-  } else if (value.decimal_type_value) {
-    auto& str = value.decimal_type_value->value;
-    return writer.CreateString(str);
-  } else if (value.string_type_value) {
-    auto& str = value.string_type_value->value;
-    return writer.CreateString(str);
-  } else if (value.uuidtype_value) {
-    auto& str = value.uuidtype_value->value;
-    return writer.CreateString(str);
-  } else if (value.date_type_value) {
-    auto& str = value.date_type_value->value;
-    return writer.CreateString(str);
-  } else if (value.time_type_value) {
-    auto& str = value.time_type_value->value;
-    return writer.CreateString(str);
-  } else if (value.timestamp_type_value) {
-    auto& str = value.timestamp_type_value->value;
-    return writer.CreateString(str);
-  } else if (value.timestamp_tz_type_value) {
-    auto& str = value.timestamp_tz_type_value->value;
-    return writer.CreateString(str);
-  } else if (value.timestamp_nano_type_value) {
-    auto& str = value.timestamp_nano_type_value->value;
-    return writer.CreateString(str);
-  } else if (value.timestamp_tz_nano_type_value) {
-    auto& str = value.timestamp_tz_nano_type_value->value;
-    return writer.CreateString(str);
-  } else if (value.fixed_type_value) {
-    auto& str = value.fixed_type_value->value;
-    return writer.CreateString(str);
-  } else if (value.binary_type_value) {
-    auto& str = value.binary_type_value->value;
-    return writer.CreateString(str);
-  } else {
-    return writer.CreateNull();
-  }
-}
-
 rest_api_objects::PrimitiveTypeValue IcebergTypeHelper::PrimitiveTypeFromValue(
   const Value& value) {
   rest_api_objects::PrimitiveTypeValue result;

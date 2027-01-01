@@ -26,7 +26,7 @@ bool BoundRefWrapper::Equals(const TableRef& other_p) const {
                   ERR_MSG("Method not implemented for BoundRefWrapper"));
 }
 
-std::unique_ptr<TableRef> BoundRefWrapper::Copy() {
+std::unique_ptr<TableRef> BoundRefWrapper::Copy() const {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                   ERR_MSG("Method not implemented for BoundRefWrapper"));
 }

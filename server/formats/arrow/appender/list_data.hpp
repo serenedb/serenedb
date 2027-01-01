@@ -85,9 +85,11 @@ struct ArrowListData {
         ERR_MSG("Arrow Appender: The maximum combined list offset for "
                 "regular list buffers is ",
                 std::numeric_limits<int32_t>::max(), " but the offset of ",
-                total,
-                " exceeds this.\n* SET arrow_large_buffer_size=true to use "
-                "large list buffers"));
+                total, " exceeds this.",
+                input.GetType().id() == LogicalTypeId::MAP
+                  ? ""
+                  : "\n* SET arrow_large_buffer_size=true to use large list "
+                    "buffers"));
     }
 
     auto& child = ListVector::GetChild(input);

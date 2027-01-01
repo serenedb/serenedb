@@ -451,37 +451,58 @@ TEST(DistinctEstimateTest, RowsWithinABoundThatTightensWithEveryNewValue) {
   }
 }
 
+using Range = irs::KnownRanges::Answer;
+
 TEST(KnownRangesTest, OnlyRangesWithoutCommonKeysAreTaken) {
   irs::KnownRanges ranges;
-  EXPECT_TRUE(ranges.Take("d", "g", std::nullopt));
-  EXPECT_FALSE(ranges.Take("d", "g", std::nullopt));
-  EXPECT_FALSE(ranges.Take("a", "da", std::nullopt));
-  EXPECT_FALSE(ranges.Take("e", "f", std::nullopt));
-  EXPECT_FALSE(ranges.Take("fz", "z", std::nullopt));
-  EXPECT_FALSE(ranges.Take("a", "z", std::nullopt));
-  EXPECT_TRUE(ranges.Take("g", "h", std::nullopt));
-  EXPECT_TRUE(ranges.Take("b", "d", std::nullopt));
-  EXPECT_FALSE(ranges.Take("c", "ca", std::nullopt));
-  EXPECT_TRUE(ranges.Take("k", "m", std::nullopt));
-  EXPECT_TRUE(ranges.Take("h", "k", std::nullopt));
-  EXPECT_TRUE(ranges.Take("m", "n", std::nullopt));
-  EXPECT_TRUE(ranges.Take("a", "b", std::nullopt));
-  EXPECT_FALSE(ranges.Take("lz", "mz", std::nullopt));
+  EXPECT_EQ(ranges.Take("d", "g", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("d", "g", std::nullopt), Range::Overlaps);
+  EXPECT_EQ(ranges.Take("a", "da", std::nullopt), Range::Overlaps);
+  EXPECT_EQ(ranges.Take("e", "f", std::nullopt), Range::Overlaps);
+  EXPECT_EQ(ranges.Take("fz", "z", std::nullopt), Range::Overlaps);
+  EXPECT_EQ(ranges.Take("a", "z", std::nullopt), Range::Overlaps);
+  EXPECT_EQ(ranges.Take("g", "h", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("b", "d", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("c", "ca", std::nullopt), Range::Overlaps);
+  EXPECT_EQ(ranges.Take("k", "m", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("h", "k", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("m", "n", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("a", "b", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("lz", "mz", std::nullopt), Range::Overlaps);
   ranges.Reset();
-  EXPECT_TRUE(ranges.Take("a", "z", std::nullopt));
+  EXPECT_EQ(ranges.Take("a", "z", std::nullopt), Range::Taken);
 }
 
 TEST(KnownRangesTest, RangesBehindTheBoundAreForgotten) {
   irs::KnownRanges ranges;
   const std::string bound = "k";
-  EXPECT_TRUE(ranges.Take("a", "c", std::nullopt));
-  EXPECT_TRUE(ranges.Take("j", "l", std::nullopt));
-  EXPECT_TRUE(ranges.Take("m", "o", std::nullopt));
-  EXPECT_TRUE(ranges.Take("p", "r", std::nullopt));
-  EXPECT_FALSE(ranges.Take("b", "n", bound));
-  EXPECT_TRUE(ranges.Take("m", "z", std::nullopt));
-  EXPECT_FALSE(ranges.Take("k", "ka", bound));
-  EXPECT_FALSE(ranges.Take("a", "b", bound));
+  EXPECT_EQ(ranges.Take("a", "c", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("j", "l", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("m", "o", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("p", "r", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("b", "n", bound), Range::Overlaps);
+  EXPECT_EQ(ranges.Take("m", "z", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("k", "ka", bound), Range::Overlaps);
+  EXPECT_EQ(ranges.Take("a", "b", bound), Range::Overlaps);
+}
+
+TEST(KnownRangesTest, ThreadsThatFindTheRangesBusyLoseNothing) {
+  constexpr size_t kThreads = 8;
+  constexpr size_t kRanges = 1000;
+  const auto key = [](size_t i) { return absl::StrCat(1000000 + i); };
+  irs::KnownRanges ranges;
+  OnThreads(kThreads, [&](size_t thread) {
+    for (size_t i = thread * kRanges; i < (thread + 1) * kRanges; ++i) {
+      auto answer = Range::Busy;
+      while (answer == Range::Busy) {
+        answer = ranges.Take(key(i), key(i + 1), std::nullopt);
+      }
+      EXPECT_EQ(answer, Range::Taken);
+    }
+  });
+  for (size_t i = 0; i < kThreads * kRanges; ++i) {
+    EXPECT_EQ(ranges.Take(key(i), key(i + 1), std::nullopt), Range::Overlaps);
+  }
 }
 
 TEST(GroupSampleTest, TellsWhenThreadsHaveSeenEnoughGroups) {
@@ -629,7 +650,7 @@ Kept KeptGroups(const std::vector<int64_t>& keys, size_t limit, size_t threads,
       SetKeys(chunk, rows);
       if (in_bound.Select(chunk, payload) != 0 &&
           groups.CountAhead(table, in_bound, chunk, payload) != 0) {
-        groups.AddTo(table, in_bound, {});
+        groups.AddTo(table, in_bound);
       }
       if (++chunks == chunks_until_cleared) {
         groups.ForgetTable(table);
@@ -712,11 +733,7 @@ TEST(FoundGroupsTest, AThreadWithTheWholeLimitStopsAll) {
 
 duckdb::AggregateObject CountOfRows() {
   return {duckdb::BoundAggregateFunction{duckdb::CountStarFun::GetFunction()},
-          nullptr,
-          0,
-          sizeof(int64_t),
-          duckdb::AggregateType::NON_DISTINCT,
-          duckdb::PhysicalType::INT64};
+          nullptr, 0, sizeof(int64_t), duckdb::PhysicalType::INT64};
 }
 
 TEST(AggregateHashTableTest, TheSmallestTableForACountHoldsThatMany) {
@@ -767,7 +784,7 @@ TEST(AggregateHashTableTest, MoreKeptRowsThanFitMakeTheTableGrow) {
         chunk.Initialize(allocator, types);
         SetKeys(chunk, rows);
         duckdb::DataChunk payload;
-        table.AddChunk(chunk, payload, {0});
+        table.AddChunk(chunk, payload);
       });
     };
     add_keys();
@@ -838,7 +855,7 @@ TEST(AggregateHashTableTest, RowsGivenAwayAreFreedAndDestroyedOnce) {
       }
       chunk.SetChildCardinality(STANDARD_VECTOR_SIZE);
       duckdb::DataChunk payload;
-      table.AddChunk(chunk, payload, {0});
+      table.AddChunk(chunk, payload);
     }
     const size_t full = used();
     size_t used_at_half = full;
@@ -903,7 +920,7 @@ TEST(AggregateHashTableTest, StatesAreDestroyedOnceAfterAConstantGroupFails) {
         duckdb::count_t{rows});
       chunk.SetChildCardinality(rows);
       duckdb::DataChunk payload;
-      table.AddChunk(chunk, payload, {0});
+      table.AddChunk(chunk, payload);
     };
     for (size_t group = 1; group != kGroups; ++group) {
       add_group(group, kRows);
@@ -937,7 +954,7 @@ TEST(AggregateHashTableTest, EntriesOfADictionaryFindTheirGroupsAfterTheyMove) {
     chunk.data[0].Dictionary(dictionary, sel, kRows);
     chunk.SetChildCardinality(kRows);
     duckdb::DataChunk payload;
-    table.AddChunk(chunk, payload, {0});
+    table.AddChunk(chunk, payload);
   };
   add_rows();
   table.SetRadixBits(3);
@@ -1009,7 +1026,7 @@ TEST(FirstGroupsTest, EveryRowOfAtLeastAsManyGroupsAsTheLimitIsKept) {
         duckdb::DataChunk payload;
         VisitChunks(keys, worker, kThreads, [&](auto rows) {
           SetKeys(chunk, rows);
-          groups.AddTo(*tables[worker], chunk, payload, {0});
+          groups.AddTo(*tables[worker], chunk, payload);
         });
       });
       std::vector<size_t> found(distinct);
@@ -1073,7 +1090,7 @@ TEST(FirstGroupsTest, GroupsAreNotSharedWhereFewRowsAreOfNewGroups) {
     duckdb::DataChunk payload;
     VisitChunks(keys, 0, 1, [&](auto rows) {
       SetKeys(chunk, rows);
-      groups.AddTo(table, chunk, payload, {});
+      groups.AddTo(table, chunk, payload);
     });
     EXPECT_EQ(shares, groups.Shares());
     EXPECT_GE(table.Count(), std::min(kLimit, Distinct(keys).size()));
@@ -1103,7 +1120,7 @@ TEST(FirstGroupsTest, AThreadThatJoinsLateSharesTheGroupsItHas) {
       add();
     });
   };
-  visit(0, kGroupsBefore, [&] { table.AddChunk(chunk, payload, {}); });
+  visit(0, kGroupsBefore, [&] { table.AddChunk(chunk, payload); });
   const auto before = table.AllRows();
   ASSERT_EQ(kGroupsBefore, before.size());
 
@@ -1113,7 +1130,7 @@ TEST(FirstGroupsTest, AThreadThatJoinsLateSharesTheGroupsItHas) {
   EXPECT_EQ(kGroupsBefore, groups.OfferedRows());
   EXPECT_TRUE(table.NewRows().empty());
 
-  visit(0, kGroups, [&] { groups.AddTo(table, chunk, payload, {}); });
+  visit(0, kGroups, [&] { groups.AddTo(table, chunk, payload); });
   ASSERT_TRUE(shared.IsFinal());
   EXPECT_LT(table.Count(), kGroups / 10);
   for (const auto* const row : before) {
@@ -1140,7 +1157,7 @@ TEST(FirstGroupsTest, ManyGroupsBehindRowsOfOneGroupAreLimited) {
     duckdb::DataChunk payload;
     VisitChunks(keys, 0, 1, [&](auto rows) {
       SetKeys(chunk, rows);
-      groups.AddTo(table, chunk, payload, {});
+      groups.AddTo(table, chunk, payload);
     });
     EXPECT_GE(table.Count(), kLimit);
     if (expected_rows >= kRows) {
@@ -1166,7 +1183,7 @@ class BoundedTable {
     if (_in_bound.Select(chunk, payload) != 0 &&
         _groups.CountAhead(_table, _in_bound, chunk, payload) != 0) {
       before_adding();
-      _groups.AddTo(_table, _in_bound, {0});
+      _groups.AddTo(_table, _in_bound);
     }
   }
   std::string Finish() { return _groups.Finish(_table); }
@@ -1365,7 +1382,7 @@ TEST(GroupsInBoundTest, EveryRowGoesIntoTheTableOfItsHash) {
           if (in_bound.HasPart(part)) {
             auto& groups = in_bound.TakePart(part);
             rows_of_parts += groups.Count();
-            groups.AddTo(*tables[part], {0});
+            groups.AddTo(*tables[part]);
           }
         }
         ASSERT_EQ(rows.size(), rows_of_parts);
@@ -2091,7 +2108,7 @@ TEST(BoundedGroupsTest, OneThreadKnowsTheRowsOfItsBestGroups) {
       duckdb::DataChunk payload;
       SetKeys(chunk, keys);
       if (in_bound.Select(chunk, payload) != 0) {
-        groups.AddTo(table, in_bound, {});
+        groups.AddTo(table, in_bound);
       }
       if (table.Count() < 2 * kLimit) {
         continue;
@@ -2144,7 +2161,7 @@ TEST(BoundedGroupsTest, OneThreadKeepsNoCopiesOfTheTextsOfItsBestGroups) {
     }
     chunk.SetChildCardinality(STANDARD_VECTOR_SIZE);
     if (in_bound.Select(chunk, payload) != 0) {
-      groups.AddTo(table, in_bound, {});
+      groups.AddTo(table, in_bound);
     }
     if (table.Count() >= 2 * kLimit) {
       groups.ReadNewGroups(table);
@@ -2487,7 +2504,7 @@ TEST(BoundedGroupsTest,
             }
             chunk.SetChildCardinality(STANDARD_VECTOR_SIZE);
             if (in_bound->Select(chunk, payload) != 0) {
-              groups->AddTo(*table, *in_bound, {});
+              groups->AddTo(*table, *in_bound);
               ++vectors;
             } else {
               is_done = true;
@@ -2542,7 +2559,7 @@ TEST(BoundedGroupsTest, ThreadsThatShareATableKeepAllRowsOfItsGroups) {
         }
         const absl::MutexLock lock{&mutex};
         const size_t before = table.GetSinkCount();
-        groups.AddTo(table, in_bound, {});
+        groups.AddTo(table, in_bound);
         ASSERT_EQ(in_bound.Count(), table.GetSinkCount() - before);
       });
     });
@@ -2600,7 +2617,7 @@ TEST(BoundedGroupsTest, FirstRowsOfGroupsWithTiesInTheFirstKey) {
         }
         chunk.SetChildCardinality(rows.size());
         if (in_bound.Select(chunk, payload) != 0) {
-          bounded.AddTo(table, in_bound, {});
+          bounded.AddTo(table, in_bound);
         }
       });
       bounded.Finish(table);

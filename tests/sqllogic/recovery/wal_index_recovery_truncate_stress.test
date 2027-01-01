@@ -85,7 +85,7 @@ statement ok
 DELETE FROM ivanov_t WHERE id BETWEEN 9001 AND 9100;
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

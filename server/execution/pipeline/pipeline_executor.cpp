@@ -641,9 +641,9 @@ void PipelineExecutor::NotifySourceFinished() {
 OperatorResultType PipelineExecutor::ExecutePushInternal(
   DataChunk& input, ExecutionBudget& chunk_budget, idx_t initial_idx) {
   D_ASSERT(pipeline.sink);
-  if (input.size() == 0) {  // LCOV_EXCL_START
+  if (input.size() == 0) {
     return OperatorResultType::NEED_MORE_INPUT;
-  }  // LCOV_EXCL_STOP
+  }
 
   // this loop will continuously push the input chunk through the pipeline as
   // long as:
@@ -834,9 +834,9 @@ void PipelineExecutor::GoToSource(idx_t& current_idx, idx_t initial_idx) {
 OperatorResultType PipelineExecutor::Execute(DataChunk& input,
                                              DataChunk& result,
                                              idx_t initial_idx) {
-  if (input.size() == 0) {  // LCOV_EXCL_START
+  if (input.size() == 0) {
     return OperatorResultType::NEED_MORE_INPUT;
-  }  // LCOV_EXCL_STOP
+  }
   D_ASSERT(!pipeline.operators.empty());
   InitializeOperators();
 

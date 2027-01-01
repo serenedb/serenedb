@@ -1,98 +1,165 @@
-control substitution on
-
-# A struct or an array that a function returns as NULL is NULL with everything in it
-
-statement ok
-CREATE TABLE nsf (a STRUCT(n INT, t TEXT), l STRUCT(t TEXT)[], m STRUCT(t TEXT)[], p TEXT[2], v VARIANT, i INT);
+# A NULL struct has only NULL fields, never those of another row: where list_select, list_where and list_zip
+# have no element, where constant_or_null gives NULL, and for the rows a secure view hides.
 
 statement ok
-INSERT INTO nsf
-SELECT CASE WHEN i % 97 <> 0 THEN {'n': (i % 5)::INT, 't': 'a text longer than twelve ' || i % 3} END,
-       list_transform(range(i % 4), lambda x: {'t': 'left ' || x}), list_transform(range(i % 3), lambda x: {'t': 'right ' || x}),
-       CASE WHEN i % 89 <> 0 THEN ['a text longer than twelve ' || i % 3, NULL]::TEXT[2] END,
-       CASE WHEN i % 83 <> 0 THEN {'n': (i % 5)::INT, 't': 'a text longer than twelve ' || i % 3}::VARIANT END, i
-FROM generate_series(1, 5000) g(i);
-
-query
-SELECT c IS NULL AS missing, (c).n, (c).t, count(*) FROM (
-    SELECT clamp(a, {'n': 1, 't': 'b'}, {'n': 3, 't': 'b'}) AS c FROM nsf
-) q GROUP BY c ORDER BY c NULLS FIRST;
-----
-missing	n	t	count
-t	NULL	NULL	51
-f	1	b	1980
-f	2	a text longer than twelve 0	329
-f	2	a text longer than twelve 1	329
-f	2	a text longer than twelve 2	331
-f	3	a text longer than twelve 0	331
-f	3	a text longer than twelve 1	329
-f	3	a text longer than twelve 2	330
-f	3	b	990
-
-query
-SELECT c IS NULL AS missing, c[1] AS first, count(*) FROM (
-    SELECT clamp(p, ['a text longer than twelve 1', 'x']::TEXT[2], ['b', 'x']::TEXT[2]) AS c FROM nsf
-) q GROUP BY c ORDER BY c NULLS FIRST;
-----
-missing	first	count
-t	NULL	56
-f	a text longer than twelve 1	1648
-f	a text longer than twelve 1	1648
-f	a text longer than twelve 2	1648
-
-query
-SELECT count(*) AS groups, sum(n) AS rows FROM (
-    SELECT clamp(v, {'n': 1, 't': 'b'}::VARIANT, {'n': 3, 't': 'b'}::VARIANT) AS c, count(*) AS n FROM nsf GROUP BY 1
-) q;
-----
-groups	rows
-9	5000
-
-foreach zip list_zip array_zip
-
-query
-SELECT i, struct_extract(pair, 2) IS NULL AS padded, struct_extract(struct_extract(pair, 1), 't') AS first, struct_extract(struct_extract(pair, 2), 't') AS second FROM (
-    SELECT i, unnest(${zip}(l, m)) AS pair FROM nsf WHERE i IN (3, 4, 5, 7)
-) q ORDER BY i, first NULLS LAST;
-----
-i	padded	first	second
-3	t	left 0	NULL
-3	t	left 1	NULL
-3	t	left 2	NULL
-4	f	NULL	right 0
-5	f	left 0	right 0
-5	f	NULL	right 1
-7	f	left 0	right 0
-7	t	left 1	NULL
-7	t	left 2	NULL
-
-query
-SELECT count(*) AS elements, count(struct_extract(struct_extract(pair, 1), 't')) AS first, count(struct_extract(struct_extract(pair, 2), 't')) AS second, count(DISTINCT pair) AS pairs FROM (
-    SELECT unnest(${zip}(l, m)) AS pair FROM nsf
-) q;
-----
-elements	first	second	pairs
-9168	7500	5001	7
-
-endloop
-
-query
-SELECT struct_extract(struct_extract(list_zip([1, 2], [{'t': 'only'}])[2], 2), 't') AS field;
-----
-field
-NULL
-
-query
-SELECT list_zip([1, 2, NULL], ['a'], NULL::INT[]) AS longest, list_zip([1, 2, NULL], ['a', 'b'], true) AS shortest;
-----
-longest	shortest
-{"(1,a,)","(2,,)","(,,)"}	{"(1,a)","(2,b)"}
-
-statement error
-SELECT map_from_entries([v]) FROM nsf;
-----
-db error: ERROR: Function "map_from_entries" has a template parameter type 'K' that could not be resolved to a concrete type
+CREATE TABLE null_struct_rows (id INT, owner TEXT, l STRUCT(a INT, note VARCHAR)[]);
 
 
 statement ok
-DROP TABLE nsf;
+INSERT INTO null_struct_rows VALUES
+  (1, 'null_struct_other', [{'a': 9000000, 'note': 'hidden'}]),
+  (2, 'null_struct_reader', [{'a': 1, 'note': 'mine'}]);
+
+
+statement ok
+DROP ROLE IF EXISTS null_struct_reader;
+
+
+statement ok
+CREATE ROLE null_struct_reader LOGIN PASSWORD 'null_struct_pw';
+
+
+statement ok
+CREATE SECURE VIEW null_struct_v AS SELECT id, l FROM null_struct_rows WHERE owner = current_user;
+
+
+statement ok
+GRANT SELECT ON null_struct_v TO null_struct_reader;
+
+
+connection null_struct_reader user=null_struct_reader password=null_struct_pw
+query
+SELECT id, (list_select(l, [2]))[1].a AS a, (list_select(l, [0]))[1].note AS zero, (list_where(l, [false, true]))[1].note AS where_note
+FROM null_struct_v;
+----
+id	a	zero	where_note
+2	NULL	NULL	NULL
+
+
+connection null_struct_reader user=null_struct_reader password=null_struct_pw
+query
+SELECT z[2] AS n, z[1] IS NULL AS missing, (z[1]).a AS a, (z[1]).note AS note
+FROM (SELECT unnest(list_zip(l, [10, 20, 30])) AS z FROM null_struct_v)
+ORDER BY n;
+----
+n	missing	a	note
+10	f	1	mine
+20	t	NULL	NULL
+30	t	NULL	NULL
+
+
+query
+SELECT id, (list_select(l, [1, 3]))[2].note AS note, (list_select(l, [1, 3]))[1].note AS first, (list_select(l, [2]))[1] IS NULL AS missing
+FROM null_struct_rows ORDER BY id;
+----
+id	note	first	missing
+1	NULL	hidden	t
+2	NULL	mine	t
+
+
+query
+SELECT sum((list_select(l, [3]))[1].a) AS total, count((list_select(l, [3]))[1].a) AS n, count(((list_zip(l, [1, 2]))[2])[1].a) AS zipped
+FROM null_struct_rows;
+----
+total	n	zipped
+NULL	0	0
+
+
+# Fields that are structs, arrays, lists or NULL themselves.
+query
+WITH picks AS (
+  SELECT list_select([{'s': {'x': 1, 'y': 'one'}, 'arr': [1, 2]::INT[2], 'l': [5], 'n': NULL::INT},
+                      {'s': {'x': 2, 'y': NULL}, 'arr': [3, 4]::INT[2], 'l': [6], 'n': 7}], [2, 3, 1, 0]) AS p)
+SELECT i, p[i].s.x AS x, p[i].s.y AS y, p[i].s IS NULL AS no_s, p[i].arr[1] AS arr1, p[i].l[1] AS l1, p[i].n AS n
+FROM picks, range(1, 5) t(i) ORDER BY i;
+----
+i	x	y	no_s	arr1	l1	n
+1	2	NULL	f	3	6	7
+2	NULL	NULL	t	NULL	NULL	NULL
+3	1	one	f	1	5	NULL
+4	NULL	NULL	t	NULL	NULL	NULL
+
+
+statement ok
+CREATE TABLE null_struct_lists AS
+SELECT i AS id, [{'s': {'x': i, 'y': 'text ' || i}, 'arr': [i, i + 1]::INT[2], 'l': [i], 'n': CASE WHEN i % 2 = 0 THEN i END}] AS deep,
+       MAP {'key ' || i: {'x': i}} AS m, [(i::INT)::UNION(num INT, str VARCHAR)] AS u, [{'x': i}::VARIANT] AS v, [[i, i + 1]::INT[2]] AS arrs,
+       [[{'x': i}, NULL]::STRUCT(x BIGINT)[2]] AS pairs
+FROM range(1, 4) t(i);
+
+
+query
+SELECT id, z[2] AS n, (z[1]).s.x AS x, (z[1]).s.y AS y, (z[1]).s IS NULL AS no_s, (z[1]).arr[1] AS arr1, (z[1]).l[1] AS l1, (z[1]).n AS own
+FROM (SELECT id, unnest(list_zip(deep, [1, 2])) AS z FROM null_struct_lists)
+ORDER BY id, n;
+----
+id	n	x	y	no_s	arr1	l1	own
+1	1	1	text 1	f	1	1	NULL
+1	2	NULL	NULL	t	NULL	NULL	NULL
+2	1	2	text 2	f	2	2	2
+2	2	NULL	NULL	t	NULL	NULL	NULL
+3	1	3	text 3	f	3	3	NULL
+3	2	NULL	NULL	t	NULL	NULL	NULL
+
+
+query
+SELECT id, z[4] AS n, (z[1]).key AS k, (z[1]).value.x AS x, (z[2]).num AS num, (z[3]).x::INT AS v, z[5] IS NULL AS no_array, (z[5])[1] AS arr1, ((z[6])[1]).x AS pair_x
+FROM (SELECT id, unnest(list_zip(map_entries(m), u, v, [1, 2], arrs, pairs)) AS z FROM null_struct_lists)
+ORDER BY id, n;
+----
+id	n	k	x	num	v	no_array	arr1	pair_x
+1	1	key 1	1	1	1	f	1	1
+1	2	NULL	NULL	NULL	NULL	t	NULL	NULL
+2	1	key 2	2	2	2	f	2	2
+2	2	NULL	NULL	NULL	NULL	t	NULL	NULL
+3	1	key 3	3	3	3	f	3	3
+3	2	NULL	NULL	NULL	NULL	t	NULL	NULL
+
+
+# Elements that are NULL in the list itself, lists that are NULL or empty, and the shortest list deciding the length.
+query
+SELECT id, list_zip(a, b) AS longest, list_zip(a, b, true) AS shortest
+FROM (VALUES (1, [{'x': 1}, NULL, {'x': 3}], ['p', NULL]), (2, NULL, ['q']), (3, [{'x': 4}], []), (4, [NULL], [NULL, 'r'])) t(id, a, b)
+ORDER BY id;
+----
+id	longest	shortest
+1	{"(\\"(1)\\",p)","(,)","(\\"(3)\\",)"}	{"(\\"(1)\\",p)","(,)"}
+2	{"(,q)"}	{}
+3	{"(\\"(4)\\",)"}	{}
+4	{"(,)","(,r)"}	{"(,)"}
+
+
+query
+SELECT count(*) AS pairs, count(z[1]) AS firsts, count((z[1]).a) AS a, sum((z[1]).a) AS total, count((z[1]).b) AS b
+FROM (SELECT unnest(list_zip([{'a': i, 'b': CASE WHEN i % 2 = 0 THEN 'text ' || i END}], [1, 2, 3])) AS z FROM range(3000) t(i));
+----
+pairs	firsts	a	total	b
+9000	3000	3000	4498500	1500
+
+
+query
+SELECT i, c IS NULL AS missing, c.a AS a, c.s.x AS x, c.arr[1] AS arr1
+FROM (SELECT i, constant_or_null({'a': 1, 's': {'x': 2}, 'arr': [3, 4]::INT[2]}, nullif(i, 1), nullif(i, 2)) AS c FROM range(4) t(i))
+ORDER BY i;
+----
+i	missing	a	x	arr1
+0	f	1	2	3
+1	t	NULL	NULL	NULL
+2	t	NULL	NULL	NULL
+3	f	1	2	3
+
+
+statement ok
+DROP TABLE null_struct_lists;
+
+
+statement ok
+DROP VIEW null_struct_v;
+
+
+statement ok
+DROP ROLE null_struct_reader;
+
+
+statement ok
+DROP TABLE null_struct_rows;

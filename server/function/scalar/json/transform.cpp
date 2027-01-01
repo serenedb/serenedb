@@ -14,8 +14,11 @@
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
 
+#include <algorithm>
 #include <optional>
 #include <ranges>
+#include <span>
+#include <vector>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/types/cast/default.hpp"
@@ -42,36 +45,6 @@
 #include "server/planner/expression/cast.hpp"
 
 namespace duckdb {
-
-JSONTransformOptions::JSONTransformOptions(const JSONTransformOptions& other)
-  : strict_cast(other.strict_cast),
-    error_duplicate_key(other.error_duplicate_key),
-    error_missing_key(other.error_missing_key),
-    error_unknown_key(other.error_unknown_key),
-    delay_error(other.delay_error),
-    rendering(other.rendering),
-    date_format_map(other.date_format_map),
-    error_message(other.error_message),
-    object_index(other.object_index),
-    parameters(other.parameters) {
-  parameters.error_message = &error_message;
-}
-
-JSONTransformOptions& JSONTransformOptions::operator=(
-  const JSONTransformOptions& other) {
-  strict_cast = other.strict_cast;
-  error_duplicate_key = other.error_duplicate_key;
-  error_missing_key = other.error_missing_key;
-  error_unknown_key = other.error_unknown_key;
-  delay_error = other.delay_error;
-  rendering = other.rendering;
-  date_format_map = other.date_format_map;
-  error_message = other.error_message;
-  object_index = other.object_index;
-  parameters = other.parameters;
-  parameters.error_message = &error_message;
-  return *this;
-}
 
 //! Forward declaration for recursion
 static LogicalType StructureStringToType(const JSONNode& val,
@@ -170,7 +143,7 @@ static std::unique_ptr<FunctionData> JSONTransformDeserialize(
 bool JSONTransform::CastValues(Vector& source, Vector& result,
                                const idx_t count, JSONTransformOptions& options,
                                bool success) {
-  auto context = options.parameters.context;
+  auto context = options.context;
   bool cast;
   if (context && options.rendering != ValueRendering::NATIVE &&
       source.GetType().id() == LogicalTypeId::VARCHAR) {
@@ -197,20 +170,33 @@ bool JSONTransform::CastValues(Vector& source, Vector& result,
   return success;
 }
 
+// The formats in the order that decides how a text is read: a year of two
+// digits comes before one of four, as %Y reads 97 too, and among the formats
+// that differ only in the order of day, month and year those that read every
+// sampled text come first.
+static absl::InlinedVector<const JSONDateFormat*, 16> InOrder(
+  const std::vector<JSONDateFormat>& candidates, uint32_t fitting_formats) {
+  absl::InlinedVector<const JSONDateFormat*, 16> formats;
+  formats.reserve(candidates.size());
+  for (const auto& candidate : std::views::reverse(candidates)) {
+    formats.push_back(&candidate);
+  }
+  const auto fits = [&](const JSONDateFormat& format) {
+    return (format.shown_by & fitting_formats) != 0;
+  };
+  absl::c_stable_sort(formats, [&](const auto* a, const auto* b) {
+    return a->group == b->group ? fits(*a) > fits(*b) : a->group > b->group;
+  });
+  return formats;
+}
+
 template<typename T>
 static bool FormatStrings(const Vector& string_vector, Vector& result,
                           const idx_t count, const uint32_t fitting_formats,
                           JSONTransformOptions& options) {
-  const auto& candidates =
-    options.date_format_map->GetFormats(result.GetType().id());
-  absl::InlinedVector<const JSONDateFormat*, 16> formats;
-  for (const bool fits : {true, false}) {
-    for (const auto& candidate : std::views::reverse(candidates)) {
-      if (((candidate.bit & fitting_formats) != 0) == fits) {
-        formats.push_back(&candidate);
-      }
-    }
-  }
+  const auto formats =
+    InOrder(options.date_format_map->GetFormats(result.GetType().id()),
+            fitting_formats);
   const auto strings = FlatVector::GetData<string_t>(string_vector);
   const auto& validity = FlatVector::Validity(string_vector);
   T value;
@@ -220,55 +206,56 @@ static bool FormatStrings(const Vector& string_vector, Vector& result,
     });
   };
 
-  auto first = formats.begin();
+  // The texts that look like the first one are read a vector at a time
+  auto typical = absl::c_find_if(formats, [&](const auto* format) {
+    return (format->bit & fitting_formats) != 0;
+  });
   for (idx_t row = 0; row < count; row++) {
     if (validity.RowIsValid(row)) {
       if (const auto found = find_for(strings[row]); found != formats.end()) {
-        first = found;
+        typical = found;
         break;
       }
     }
   }
-
-  bool success;
-  const auto read = [&](const JSONDateFormat& chosen) {
-    bool one_order = true;
-    success = true;
-    irs::civil::ReadVector<T>(
-      string_vector, count, result, chosen.format.Plans(),
-      [&](const string_t& text, idx_t row) -> std::optional<T> {
-        if (chosen.format.TryParse(text.AsView(), value)) {
-          return value;
-        }
-        if (const auto other = find_for(text); other != formats.end()) {
-          one_order &= (*other)->group != chosen.group;
-          return value;
-        }
-        if (success && options.strict_cast) {
-          options.object_index = row;
-          chosen.format.TryParse(text.AsView(), value, &options.error_message);
-          success = false;
-        }
-        return std::nullopt;
-      });
-    return one_order;
+  if (typical == formats.end()) {
+    typical = formats.begin();
+  }
+  const auto other_group = [&](const auto* format) {
+    return format->group != (*typical)->group;
   };
-  if (read(**first)) {
-    return success;
-  }
-  for (auto next = first + 1; next != formats.end(); ++next) {
-    if ((*next)->group == (*first)->group && read(**next)) {
-      return success;
-    }
-  }
-  read(**first);
+  const auto begin = std::find_if_not(formats.begin(), typical, other_group);
+  const std::span<const JSONDateFormat* const> alike{
+    begin, std::find_if(typical, formats.end(), other_group)};
+
+  const auto& first = alike.front()->format;
+  bool success = true;
+  irs::civil::ReadVector<T>(
+    string_vector, count, result, first.Plans(),
+    [&](const string_t& text, idx_t row) -> std::optional<T> {
+      if (absl::c_any_of(alike.subspan(1),
+                         [&](const auto* format) {
+                           return format->format.Plans().Read(text.AsView(),
+                                                              value);
+                         }) ||
+          find_for(text) != formats.end()) {
+        return value;
+      }
+      if (success && options.strict_cast) {
+        options.object_index = row;
+        first.TryParse(text.AsView(), value, &options.error_message);
+        success = false;
+      }
+      return std::nullopt;
+    });
   return success;
 }
 
 bool JSONTransform::UsesDateFormats(
   const LogicalType& type, optional_ptr<const DateFormatMap> date_format_map) {
-  return (type == LogicalTypeId::TIMESTAMP || type == LogicalTypeId::DATE) &&
-         date_format_map && date_format_map->HasFormats(type.id());
+  const auto id = type.id();
+  return (id == LogicalTypeId::TIMESTAMP || id == LogicalTypeId::DATE) &&
+         !type.IsDomain() && date_format_map && date_format_map->HasFormats(id);
 }
 
 static bool FastDates(const Vector& string_vector, Vector& result,
@@ -293,7 +280,7 @@ static bool ParseTimestamps(Vector& string_vector, Vector& result,
                             const idx_t count, JSONTransformOptions& options) {
   static const StrpTimeFormat NO_FORMAT;
   const auto& type = result.GetType();
-  TimestampTzReader zoned(*options.parameters.context);
+  TimestampTzReader zoned(*options.context);
   const ValueParseContext context{
     .date_format = &NO_FORMAT,
     .timestamp_format =
@@ -334,17 +321,17 @@ bool JSONTransform::TransformStrings(Vector& string_vector, Vector& result,
                                      const uint32_t fitting_formats,
                                      JSONTransformOptions& options) {
   if (UsesDateFormats(result.GetType(), options.date_format_map)) {
-    return result.GetType() == LogicalTypeId::DATE
+    return result.GetType().id() == LogicalTypeId::DATE
              ? FormatStrings<date_t>(string_vector, result, count,
                                      fitting_formats, options)
              : FormatStrings<timestamp_t>(string_vector, result, count,
                                           fitting_formats, options);
   }
-  if (result.GetType() == LogicalType::DATE &&
+  if (result.GetType().id() == LogicalTypeId::DATE &&
       FastDates(string_vector, result, count)) {
     return true;
   }
-  if (options.date_format_map && options.parameters.context &&
+  if (options.date_format_map && options.context &&
       options.rendering == ValueRendering::NATIVE &&
       options.date_format_map->HasFormats(result.GetType().id())) {
     return ParseTimestamps(string_vector, result, count, options);
@@ -415,7 +402,7 @@ struct JSONTransformLocalState : public JSONFunctionLocalState {
   simdjson::ondemand::parser document_parser;
   std::vector<char> documents;
   std::vector<AllocatedData> rewrites;
-  JSONTransformOptions options{false, false, false, false};
+  JSONTransformOptions options;
   std::unique_ptr<JsonDirectDecoder> decoder;
 };
 
@@ -538,7 +525,7 @@ bool TransformDirect(const UnifiedVectorFormat& input_data,
   if (lstate.root == DConstants::INVALID_INDEX) {
     JsonPlanOptions plan;
     plan.rendering =
-      options.rendering != ValueRendering::NATIVE && options.parameters.context;
+      options.rendering != ValueRendering::NATIVE && options.context;
     plan.postgres_blobs = true;
     plan.date_format_map = options.date_format_map;
     lstate.root = PlanJsonNode(lstate.nodes, result.GetType(), nullptr, plan);
@@ -585,8 +572,12 @@ static void TransformFunction(DataChunk& args, ExpressionState& state,
   auto& lstate = downCast<JSONTransformLocalState>(
     JSONFunctionLocalState::ResetAndGet(state));
 
-  JSONTransformOptions options(strict, strict, strict, false);
-  options.parameters.context = &state.GetContext();
+  JSONTransformOptions options{
+    .strict_cast = strict,
+    .error_duplicate_key = strict,
+    .error_missing_key = strict,
+    .context = &state.GetContext(),
+  };
   if (!TransformFunctionInternal(args.data[0], args.size(), result, lstate,
                                  options)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
@@ -626,9 +617,14 @@ static bool JSONToAnyCast(Vector& source, Vector& result, idx_t count,
   auto& lstate = downCast<JSONTransformLocalState>(*parameters.local_state);
   lstate.arena.Reset();
 
-  JSONTransformOptions options(true, true, true, true);
-  options.delay_error = true;
-  options.parameters.context = parameters.context;
+  JSONTransformOptions options{
+    .strict_cast = true,
+    .error_duplicate_key = true,
+    .error_missing_key = true,
+    .error_unknown_key = true,
+    .delay_error = true,
+    .context = parameters.context,
+  };
 
   auto success =
     TransformFunctionInternal(source, count, result, lstate, options);

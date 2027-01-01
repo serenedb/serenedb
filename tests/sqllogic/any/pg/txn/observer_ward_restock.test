@@ -1,0 +1,75 @@
+onlyif serenedb
+statement ok
+CREATE TABLE observer_stash (spot INT, wards INT DEFAULT 2)
+WITH (compaction_interval = 0, compaction_floor_segment_bytes = 4096);
+
+
+skipif serenedb
+statement ok
+CREATE TABLE observer_stash (spot INT, wards INT DEFAULT 2);
+
+
+statement count 1
+INSERT INTO observer_stash VALUES (1, 0);
+
+
+onlyif serenedb
+statement ok
+VACUUM (FLUSH_TABLE) observer_stash;
+
+
+statement count 1
+INSERT INTO observer_stash VALUES (2, 0);
+
+
+onlyif serenedb
+statement ok
+VACUUM (FLUSH_TABLE) observer_stash;
+
+
+statement ok
+BEGIN;
+
+
+statement count 2048
+INSERT INTO observer_stash SELECT i, 0 FROM generate_series(3, 2050) t(i);
+
+
+statement count 3
+UPDATE observer_stash SET wards = DEFAULT WHERE spot IN (1, 2, 2050);
+
+
+onlyif serenedb
+statement ok
+CREATE INDEX observer_supply ON observer_stash USING inverted ((spot + wards));
+
+
+skipif serenedb
+statement ok
+CREATE INDEX observer_supply ON observer_stash ((spot + wards));
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT spot, wards FROM observer_stash WHERE spot + wards IN (3, 4, 2052) ORDER BY spot;
+----
+spot	wards
+1	2
+2	2
+3	0
+4	0
+2050	2
+
+
+query
+SELECT count(*) AS spots, sum(wards) AS stock FROM observer_stash;
+----
+spots	stock
+2050	6
+
+
+statement ok
+DROP TABLE observer_stash;

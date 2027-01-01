@@ -87,10 +87,10 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
   auto& result_struct = ListVector::GetChildMutable(result);
   auto& struct_entries = StructVector::GetEntries(result_struct);
   std::vector<SelectionVector> selections;
-  std::vector<ValidityMask> has_element;
+  std::vector<ValidityMask> masks;
   for (idx_t i = 0; i < args_size; i++) {
     selections.emplace_back(result_size);
-    has_element.emplace_back(result_size);
+    masks.emplace_back(result_size);
   }
 
   idx_t offset = 0;
@@ -108,8 +108,9 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
           curr_off = list.offset;
           curr_len = list.length;
           auto copy_len = len < curr_len ? len : curr_len;
+          idx_t entry = offset;
           for (idx_t k = 0; k < copy_len; k++) {
-            selections[i].set_index(offset + k, curr_off + k);
+            selections[i].set_index(entry + k, curr_off + k);
           }
         }
       }
@@ -117,7 +118,7 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
       // Set NULL values for entries beyond the valid range of this input list
       if (len > curr_len) {
         for (idx_t d = curr_len; d < len; d++) {
-          has_element[i].SetInvalid(d + offset);
+          masks[i].SetInvalid(d + offset);
           selections[i].set_index(d + offset, 0);
         }
       }
@@ -139,7 +140,7 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
         result_size);
     }
     struct_entries[child_idx].Flatten();
-    FlatVector::SetNulls(struct_entries[child_idx], has_element[child_idx],
+    FlatVector::SetNulls(struct_entries[child_idx], masks[child_idx],
                          result_size);
   }
 }

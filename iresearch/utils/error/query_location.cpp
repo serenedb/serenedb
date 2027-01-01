@@ -85,7 +85,7 @@ std::string MessageAt(std::string_view query, std::string_view error_message,
                               absl::ascii_isspace(buf[cpos]));
       cpos = irs::utf8_utils::NextGraphemeBoundary(buf, len, cpos);
     }
-  } else {  // LCOV_EXCL_START
+  } else {
     // invalid utf-8, we can't do much at this point
     // we just assume every character is a character, and every character has a
     // render width of 1
@@ -95,7 +95,7 @@ std::string MessageAt(std::string_view query, std::string_view error_message,
       natural_break.push_back(StringUtil::CharacterIsOperator(buf[cpos]) ||
                               absl::ascii_isspace(buf[cpos]));
     }
-  }  // LCOV_EXCL_STOP
+  }
   // now we want to find the (unicode aware) start and end position
   idx_t epos = 0;
   // start by finding the error location inside the array

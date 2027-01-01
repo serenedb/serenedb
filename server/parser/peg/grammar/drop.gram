@@ -24,10 +24,8 @@ DropFunction <- RoutineOrMacro IfExists? List(RoutineSignature)
 RoutineOrMacro <- 'MACRO' / 'FUNCTION' / 'PROCEDURE' / 'ROUTINE'
 DropSchema <- 'SCHEMA' IfExists? List(QualifiedName)
 DropIndex <- 'INDEX' IfExists? List(QualifiedIndexName)
-QualifiedIndexName <- CatalogReservedSchemaIndex / SchemaReservedIndex / QualifiedIndexNameString
-QualifiedIndexNameString <- IndexName
-SchemaReservedIndex <- SchemaQualification ReservedIndexName
-CatalogReservedSchemaIndex <- CatalogQualification ReservedSchemaQualification+ ReservedIndexName
+QualifiedIndexName <- CatalogReservedSchemaIdentifier / SchemaReservedIdentifier / QualifiedIndexNameString
+QualifiedIndexNameString <- Identifier
 DropSequence <- 'SEQUENCE' IfExists? List(QualifiedSequenceName)
 DropCollation <- 'COLLATION' IfExists? List(CollationName)
 DropType <- TypeOrDomain IfExists? List(QualifiedTypeName)
@@ -36,8 +34,7 @@ DropNamed <- JobOrDictionary IfExists? List(QualifiedName)
 JobOrDictionary <- ('TEXT' 'SEARCH' 'DICTIONARY') / 'JOB'
 DropSecret <- Persistence? 'SECRET' IfExists? SecretName
 DropTrigger <- 'TRIGGER' IfExists? TriggerName 'ON' BaseTableName
-DropPlace <- DroppedPlaceType IfExists? List(PlaceName)
-DroppedPlaceType <- 'SERVER' / 'TABLESPACE' / 'SUBSCRIPTION'
+DropPlace <- OtherPlaceType IfExists? List(PlaceName)
 DropDatabase <- 'DATABASE' IfExists? PlaceName DropDatabaseForce?
 DropDatabaseForce <- 'WITH'? '(' 'FORCE' ')'
 DropRole <- RoleOrUser IfExists? List(OwnerRoleSpec)

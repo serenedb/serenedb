@@ -1,0 +1,105 @@
+# The parts of a day are computed for 256 rows at a time. The digests come from calendar arithmetic in Python that shares nothing with ours. Some rows are infinite, NULL, before year 1 or after year 9999, all inside of batches with usual days.
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+CREATE TABLE days AS
+SELECT i, t, t::DATE AS d, timezone('UTC', t) AS at
+FROM (SELECT i::INTEGER AS i,
+             CASE WHEN i % 97 = 5
+                  THEN (['infinity', '-infinity', NULL, '10000-01-01 00:00:00.5', '12345-06-07 08:09:10.111213', '0001-12-31 (BC) 23:59:59.999999', '0044-03-15 (BC) 09:05:03.04'])[1 + i // 97 % 7]::TIMESTAMP
+                  ELSE TIMESTAMP '0001-01-01' + to_microseconds(i * 315667039123457) END AS t
+      FROM range(1000) r(i)
+      UNION ALL SELECT 1000 + i, TIMESTAMP '2024-02-28 21:59:58.75' + to_microseconds(i * 125000) FROM range(300) r(i)
+      UNION ALL SELECT 1300 + i, TIMESTAMP '1996-12-25' + to_microseconds(i * 86461000000) FROM range(3000) r(i)) moments;
+
+statement ok
+CREATE TABLE parts AS
+SELECT 'year' AS part, i, year(d) AS of_date, year(t) AS of_timestamp, year(at) AS of_instant, date_part('year', d) AS by_name, year(CASE WHEN i % 48 = 5 THEN d END) AS few FROM days
+UNION ALL SELECT 'month', i, month(d), month(t), month(at), date_part('month', d), month(CASE WHEN i % 48 = 5 THEN d END) FROM days
+UNION ALL SELECT 'day', i, day(d), day(t), day(at), date_part('day', d), day(CASE WHEN i % 48 = 5 THEN d END) FROM days
+UNION ALL SELECT 'decade', i, decade(d), decade(t), decade(at), date_part('decade', d), decade(CASE WHEN i % 48 = 5 THEN d END) FROM days
+UNION ALL SELECT 'century', i, century(d), century(t), century(at), date_part('century', d), century(CASE WHEN i % 48 = 5 THEN d END) FROM days
+UNION ALL SELECT 'millennium', i, millennium(d), millennium(t), millennium(at), date_part('millennium', d), millennium(CASE WHEN i % 48 = 5 THEN d END) FROM days
+UNION ALL SELECT 'quarter', i, quarter(d), quarter(t), quarter(at), date_part('quarter', d), quarter(CASE WHEN i % 48 = 5 THEN d END) FROM days
+UNION ALL SELECT 'dayofweek', i, dayofweek(d), dayofweek(t), dayofweek(at), date_part('dow', d), dayofweek(CASE WHEN i % 48 = 5 THEN d END) FROM days
+UNION ALL SELECT 'isodow', i, isodow(d), isodow(t), isodow(at), date_part('isodow', d), isodow(CASE WHEN i % 48 = 5 THEN d END) FROM days
+UNION ALL SELECT 'dayofyear', i, dayofyear(d), dayofyear(t), dayofyear(at), date_part('doy', d), dayofyear(CASE WHEN i % 48 = 5 THEN d END) FROM days
+UNION ALL SELECT 'week', i, week(d), week(t), week(at), date_part('week', d), week(CASE WHEN i % 48 = 5 THEN d END) FROM days
+UNION ALL SELECT 'isoyear', i, isoyear(d), isoyear(t), isoyear(at), date_part('isoyear', d), isoyear(CASE WHEN i % 48 = 5 THEN d END) FROM days
+UNION ALL SELECT 'yearweek', i, yearweek(d), yearweek(t), yearweek(at), date_part('yearweek', d), yearweek(CASE WHEN i % 48 = 5 THEN d END) FROM days
+UNION ALL SELECT 'era', i, era(d), era(t), era(at), date_part('era', d), era(CASE WHEN i % 48 = 5 THEN d END) FROM days;
+
+query
+SELECT part, count(of_date) AS found, min(of_date) AS least, max(of_date) AS greatest, md5(string_agg(of_date::VARCHAR, ',' ORDER BY i)) AS digest FROM parts GROUP BY part ORDER BY part;
+----
+part	found	least	greatest	digest
+century	4294	-1	124	c2a53bba60299a46959c630afe3ad4ca
+day	4294	1	31	6e8b7f8b7d51fe7b7624c406e0985e38
+dayofweek	4294	0	6	8072a5b934eccd48d11f13c145f19c2c
+dayofyear	4294	1	366	d0fdcd0cf9ddc00ac36da9a08d8e9976
+decade	4294	-5	1234	9a71733ad6d1ac8521492cee892ad415
+era	4294	0	1	8c2ed3109975979a5192425267d10963
+isodow	4294	1	7	1828f331db2131b0e3bbddb9152f5571
+isoyear	4294	-44	12345	2e1238bf3bff04e0821886ae6dcf1b74
+millennium	4294	-1	13	162b4510c9cbc27c035b4feb4d29abd0
+month	4294	1	12	499602cef45abe1b36b81dddbbdefbb9
+quarter	4294	1	4	9c75aefd54fb51469a0847abe7eefc8a
+week	4294	1	53	54566c4432e7f513f081cf5c088316ae
+year	4294	-44	12345	0b517d142679e27e74f3da8b82042668
+yearweek	4294	-4411	1234523	fb1630a710c9792b595ea573eaf59d47
+
+
+# A timestamp, an instant, date_part and a few days between many NULLs have the same parts.
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE of_timestamp IS DISTINCT FROM of_date) AS wrong_timestamps, count(*) FILTER (WHERE of_instant IS DISTINCT FROM of_date) AS wrong_instants,
+       count(*) FILTER (WHERE by_name IS DISTINCT FROM of_date) AS wrong_by_name, count(*) FILTER (WHERE few IS DISTINCT FROM CASE WHEN i % 48 = 5 THEN of_date END) AS wrong_few
+FROM parts;
+----
+rows	wrong_timestamps	wrong_instants	wrong_by_name	wrong_few
+60200	0	0	0	0
+
+
+query
+SELECT i, max(of_date) FILTER (WHERE part = 'year') AS year, max(of_date) FILTER (WHERE part = 'month') AS month, max(of_date) FILTER (WHERE part = 'day') AS day,
+       max(of_date) FILTER (WHERE part = 'decade') AS decade, max(of_date) FILTER (WHERE part = 'century') AS century, max(of_date) FILTER (WHERE part = 'dayofyear') AS doy,
+       max(of_date) FILTER (WHERE part = 'yearweek') AS yearweek, max(of_date) FILTER (WHERE part = 'era') AS era
+FROM parts WHERE i IN (5, 102, 199, 296, 393, 490, 587, 1300, 1307) GROUP BY i ORDER BY i;
+----
+i	year	month	day	decade	century	doy	yearweek	era
+5	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+102	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+199	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+296	10000	1	1	1000	100	1	999952	1
+393	12345	6	7	1234	124	158	1234523	1
+490	-1	12	31	0	-1	366	-152	0
+587	-44	3	15	-5	-1	74	-4411	0
+1300	1996	12	25	199	20	360	199652	1
+1307	1997	1	1	199	20	1	199701	1
+
+
+# The rows that a filter picks, and columns without any usual day.
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE y IS DISTINCT FROM of_date) AS wrong
+FROM (SELECT i, year(d) * 10000 + month(d) * 100 + day(d) AS y FROM days WHERE i % 3 = 1) picked
+JOIN (SELECT i, sum(of_date * CASE part WHEN 'year' THEN 10000 WHEN 'month' THEN 100 ELSE 1 END) AS of_date FROM parts WHERE part IN ('year', 'month', 'day') GROUP BY i) all_days USING (i);
+----
+rows	wrong
+1433	0
+
+
+query
+SELECT id, year(d) AS year, month(t) AS month, dayofyear(d) AS doy
+FROM (VALUES (1, 'infinity'::DATE, '-infinity'::TIMESTAMP), (2, NULL, NULL), (3, '-infinity', 'infinity')) t(id, d, t) ORDER BY id;
+----
+id	year	month	doy
+1	NULL	NULL	NULL
+2	NULL	NULL	NULL
+3	NULL	NULL	NULL
+
+
+statement ok
+RESET TimeZone;

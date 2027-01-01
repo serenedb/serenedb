@@ -57,7 +57,7 @@ statement ok
 UPDATE ko_t SET c = 'zeta watermelon' WHERE id = 2;
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

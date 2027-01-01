@@ -30,10 +30,12 @@
 #include <type_traits>
 #include <utility>
 
+#include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/utf8_grapheme_tables.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs::utf8_utils {
 namespace grapheme {
@@ -207,15 +209,8 @@ inline constexpr auto kAsciiProps = [] {
   return t;
 }();
 
-inline constexpr auto kComplexLeads = [] {
-  analysis::classify::NibbleClasses set;
-  for (uint8_t lead : kGcComplexLeads) {
-    set.Add(lead, 0);
-  }
-  return set;
-}();
-
-static_assert(kComplexLeads.Blockable());
+inline constexpr ByteClassifier kComplexLeads = *ByteClassifier::Of(
+  bytes_view{kGcComplexLeads.data(), kGcComplexLeads.size()});
 
 inline constexpr auto kComplexLead = [] {
   std::array<bool, 256> t{};
@@ -299,7 +294,7 @@ IRS_FORCE_INLINE size_t ScanSimple(const byte_type* b, size_t n, size_t pos,
       classify::MoveMask((block & uint8_t{0xC0}) != uint8_t{0x80}) &
       (full ? ~uint32_t{0} : classify::LowBits(remaining));
     uint32_t complex =
-      classify::ClassifyNibbleClassesBlock(block, kComplexLeads) & starts;
+      classify::ClassifyInSetBlock(block, kComplexLeads) & starts;
     if (pos == 0) {
       moved = (starts & ~complex & 1) != 0;
       starts &= ~uint32_t{1};
@@ -365,9 +360,8 @@ IRS_FORCE_INLINE size_t ScanDrain(const byte_type* b, size_t n, size_t pos,
       (~uint64_t{0} >> (kWindow - size));
     const uint64_t lone =
       units &
-      ~(classify::ClassifyNibbleClassesBlock(lo, kComplexLeads) |
-        uint64_t{classify::ClassifyNibbleClassesBlock(hi, kComplexLeads)}
-          << kBlock);
+      ~(classify::ClassifyInSetBlock(lo, kComplexLeads) |
+        uint64_t{classify::ClassifyInSetBlock(hi, kComplexLeads)} << kBlock);
     const uint64_t first = units & (0 - units);
     const uint64_t pair =
       lone & (NextUnits(units, lone) | (simple != 0 ? first : 0));

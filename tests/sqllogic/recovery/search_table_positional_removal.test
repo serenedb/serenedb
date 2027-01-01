@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 CREATE TABLE rt (id BIGINT, v TEXT) WITH (compaction_interval = 0);
@@ -25,7 +25,7 @@ statement ok
 VACUUM (FLUSH_TABLE) rt;
 
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 statement error connection closed
 DELETE FROM rt WHERE id % 97 = 5;
@@ -55,7 +55,7 @@ n
 
 connection after_spread
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection after_spread
 statement error connection closed
@@ -81,7 +81,7 @@ n
 
 connection after_update
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection after_update
 statement ok
@@ -165,7 +165,7 @@ DELETE FROM rt WHERE id BETWEEN 2015 AND 2018;
 
 connection after_mixed
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection after_mixed
 statement error connection closed
@@ -208,7 +208,7 @@ segments
 
 connection racer
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection racer
 statement error connection closed
@@ -247,7 +247,7 @@ VACUUM (FLUSH_TABLE) rt;
 
 connection after_race
 statement ok
-SET sdb_faults = 'pause_search_compact_before_publish';
+SET GLOBAL sdb_faults = 'pause_search_compact_before_publish';
 
 connection compactor2
 statement async ok
@@ -255,7 +255,7 @@ VACUUM (COMPACT_TABLE) rt;
 
 connection after_race
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_compact_before_publish:parked';
+SET GLOBAL sdb_faults = '-pause_search_compact_before_publish:parked';
 
 connection after_race
 statement ok
@@ -267,7 +267,7 @@ VACUUM (FLUSH_TABLE) rt;
 
 connection after_race
 statement ok
-SET sdb_faults = 'pause_search_compact_before_publish:release';
+SET GLOBAL sdb_faults = 'pause_search_compact_before_publish:release';
 
 wait
 
@@ -291,7 +291,7 @@ segments
 
 connection after_race
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection after_race
 statement error connection closed
@@ -323,7 +323,7 @@ VACUUM (FLUSH_TABLE) rb;
 
 connection after_wide_update
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_swap';
 
 connection builder
 statement async ok
@@ -350,7 +350,7 @@ VACUUM (FLUSH_TABLE) rb;
 
 connection after_wide_update
 statement ok
-SET sdb_faults = '-pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = '-pause_search_backfill_before_swap';
 
 wait
 
@@ -381,7 +381,7 @@ n
 
 connection after_wide_update
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection after_wide_update
 statement error connection closed

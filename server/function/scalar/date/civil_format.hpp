@@ -310,33 +310,45 @@ class VectorFormatter {
            Writer::Takes(FormatOf(row));
   }
 
-  std::span<const uint16_t> PickRows() {
-    for (size_t row = 0; row < _count; ++row) {
-      _moments.micros[row] = Writer::MicrosOf(ValueOf(row));
-      if constexpr (Writer::kNanos) {
-        _moments.nanos[row] = Writer::NanosOf(ValueOf(row));
-      }
+  IRS_FORCE_INLINE void ReadMoment(size_t row) {
+    const auto& value = ValueOf(row);
+    _moments.micros[row] = Writer::MicrosOf(value);
+    if constexpr (Writer::kNanos) {
+      _moments.nanos[row] = Writer::NanosOf(value);
     }
+  }
+
+  std::span<const uint16_t> PickRows() {
     if (_one_format && _values.validity.CannotHaveNull()) {
+      for (size_t row = 0; row < _count; ++row) {
+        ReadMoment(row);
+      }
       return std::span{kAllRows}.first(_count);
     }
     size_t used = 0;
     for (size_t row = 0; row < _count; ++row) {
       if (_values.validity.RowIsValid(_values.sel->get_index(_begin + row)) &&
           (_one_format || TakesFormatOf(row))) {
+        ReadMoment(row);
         _rows[used++] = static_cast<uint16_t>(row);
       } else {
         _validity.SetInvalid(_begin + row);
       }
     }
     if (used != 0 && used != _count) {
-      const auto filler = _moments.micros[_rows.front()];
-      for (size_t row = 0; row < _count; ++row) {
-        auto& micros = _moments.micros[row];
-        micros = _validity.RowIsValid(_begin + row) ? micros : filler;
+      FillGaps(_moments.micros);
+      if constexpr (Writer::kNanos) {
+        FillGaps(_moments.nanos);
       }
     }
     return {_rows.data(), used};
+  }
+
+  void FillGaps(auto& parts) const {
+    const auto filler = parts[_rows.front()];
+    for (size_t row = 0; row < _count; ++row) {
+      parts[row] = _validity.RowIsValid(_begin + row) ? parts[row] : filler;
+    }
   }
 
   void WriteByOffset(std::span<const uint16_t> rows) {

@@ -176,3 +176,9 @@ missing	wrong	wrong_short
 0	0	0
 
 endloop
+
+query
+SELECT count(*) AS rows, count(s) AS texts, count(*) FILTER (s <> t) AS wrong FROM (SELECT t, strftime(t::TIMESTAMP_NS, '%Y-%m-%d %H:%M:%S.%n') AS s FROM (SELECT CASE WHEN i % 3 <> 0 THEN '2020-01-01 00:00:00.' || lpad((i * 7919)::VARCHAR, 9, '0') END AS t FROM range(3000) AS r(i)));
+----
+rows	texts	wrong
+3000	2000	0

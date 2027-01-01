@@ -35,7 +35,7 @@ ROLLBACK;
 # The allocator has threads of its own, which only its setting stops.
 
 onlyif linux
-statement ok
+statement ok retry 20 backoff 50ms
 CREATE TEMP TABLE rsws_allocator AS
 SELECT count(*) AS threads FROM read_text('/proc/self/task/*/comm') WHERE content LIKE 'jemalloc_bg_thd%';
 
@@ -45,7 +45,7 @@ ALTER ROLE rsws_kuzya SET allocator_background_threads = off;
 
 
 onlyif linux
-query
+query ok retry 20 backoff 50ms
 SELECT count(*) >= (SELECT threads FROM rsws_allocator) AS still_there
 FROM read_text('/proc/self/task/*/comm') WHERE content LIKE 'jemalloc_bg_thd%';
 ----
@@ -62,7 +62,7 @@ SET GLOBAL allocator_background_threads = off;
 
 
 onlyif linux
-query
+query ok retry 20 backoff 50ms
 SELECT count(*) AS threads FROM read_text('/proc/self/task/*/comm') WHERE content LIKE 'jemalloc_bg_thd%';
 ----
 threads

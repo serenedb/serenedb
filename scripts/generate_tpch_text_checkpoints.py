@@ -10,7 +10,7 @@
 import os
 import re
 
-from generated_from import Stamp
+import generated_from
 
 CHUNK_SHIFT = 18  # 256 KiB, the size of a DuckDB memory block
 CHUNK_COUNT = 300 * 1024 * 1024 >> CHUNK_SHIFT
@@ -22,9 +22,7 @@ D_M = 2147483647.0
 
 THIRD_PARTY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'third_party')
 DISTS_HEADER = os.path.join(THIRD_PARTY, 'dbgen', 'include', 'dbgen', 'dists_dss.h')
-DEST = os.path.join(THIRD_PARTY, 'dbgen-cmake')
-OUTPUT = os.path.join(DEST, 'include', 'dbgen', 'text_pool_checkpoints.h')
-STAMP = Stamp(DEST, __file__, sources=[DISTS_HEADER])
+OUTPUT = os.path.join(THIRD_PARTY, 'dbgen-cmake', 'include', 'dbgen', 'text_pool_checkpoints.h')
 
 
 def load_dists_text():
@@ -176,7 +174,7 @@ def main():
             row = ', '.join('{%d, %d}' % cp for cp in checkpoints[i : i + 4])
             f.write('    %s,\n' % row)
         f.write('};\n')
-    STAMP.write()
+    generated_from.record(__file__)
 
 
 if __name__ == '__main__':

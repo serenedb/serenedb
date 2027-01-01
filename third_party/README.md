@@ -68,12 +68,11 @@ generates into the build directory, and nobody commits it: `cmake/Codegen.cmake`
 The rest is committed, in a directory `<name>-cmake` of its own: what takes a
 download (`icu-cmake`, `postgres-cmake`), a dependency's own configure on every
 platform (`jemalloc-cmake`, `openssl-cmake`) or long (`dbgen-cmake`, 20 seconds).
-Its generator records in `<name>-cmake/stamps/`, with `scripts/generated_from.py`,
-the hash of every file it read and wrote, its own scripts included, and the commit
-of every submodule. pre-commit compares that with the tree
-(`scripts/check_generated.py`), and fails when a source changed or an output was
-edited by hand, until the generator ran again. It also fails on a file in such a
-directory that no record names.
+[generated_from.txt](generated_from.txt) says what it was made from: for every
+generator the upstream's commit, a hash of its scripts and one of its files. A
+generator writes its entry when it has run (`scripts/generated_from.py`, which also
+lists the generators and their files). pre-commit compares the entries with the
+tree, and fails until the generator ran again when one of the three changed.
 
 # Updating
 

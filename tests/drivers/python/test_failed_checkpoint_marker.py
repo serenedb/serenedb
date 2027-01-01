@@ -43,7 +43,7 @@ def test_failed_checkpoint_marker_survives_second_crash(tmp_path: Path) -> None:
         with _connect(server) as pudge:
             pudge.execute("CREATE TABLE donsimon_runs (id INTEGER, note TEXT)")
             pudge.execute("INSERT INTO donsimon_runs SELECT i, 'first' FROM range(0, 500) r(i)")
-            pudge.execute("SET sdb_faults = 'checkpoint_abort_before_header'")
+            pudge.execute("SET GLOBAL sdb_faults = 'checkpoint_abort_before_header'")
             with pytest.raises(psycopg.Error, match="aborted before header write"):
                 pudge.execute("CHECKPOINT")
         server.restart()
@@ -56,7 +56,7 @@ def test_failed_checkpoint_marker_survives_second_crash(tmp_path: Path) -> None:
             papich.execute("BEGIN")
             papich.execute("SELECT count(*) FROM donsimon_runs").fetchone()
             pudge.execute("INSERT INTO donsimon_runs VALUES (800, 'second')")
-            pudge.execute("SET sdb_faults = 'pause_checkpoint'")
+            pudge.execute("SET GLOBAL sdb_faults = 'pause_checkpoint'")
 
             def checkpoint() -> None:
                 try:
@@ -70,7 +70,7 @@ def test_failed_checkpoint_marker_survives_second_crash(tmp_path: Path) -> None:
             deadline = time.monotonic() + 30
             while True:
                 try:
-                    pudge.execute("SET sdb_faults = '-pause_checkpoint:parked'")
+                    pudge.execute("SET GLOBAL sdb_faults = '-pause_checkpoint:parked'")
                     break
                 except psycopg.Error:
                     assert time.monotonic() < deadline, "the CHECKPOINT never parked"

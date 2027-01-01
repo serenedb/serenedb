@@ -1195,9 +1195,8 @@ std::unique_ptr<SelectNode> PEGTransformerFactory::TransformSelectClause(
   auto result = std::make_unique<SelectNode>();
   if (distinct_clause && distinct_clause->is_distinct) {
     auto distinct_modifier = std::make_unique<DistinctModifier>();
-    for (auto& distinct_on : distinct_clause->distinct_targets) {
-      distinct_modifier->distinct_on_targets.push_back(distinct_on->Copy());
-    }
+    distinct_modifier->distinct_on_targets =
+      std::move(distinct_clause->distinct_targets);
     result->modifiers.push_back(std::move(distinct_modifier));
   }
   if (!target_list) {

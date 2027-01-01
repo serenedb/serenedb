@@ -559,7 +559,7 @@ void LambdaCaptures::LoadRows(idx_t index, const SelectionVector& missing,
     store.Reference(owned);
     capture.owned = true;
   }
-  Vector values(store.GetType(), count);
+  Vector values(store.GetType());
   executor.ExecuteArgument(state, child, &missing, count, values);
   VectorOperations::Copy(values, store, count, 0, capture.stored);
   for (idx_t i = 0; i < count; i++) {

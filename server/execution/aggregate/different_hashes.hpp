@@ -55,9 +55,10 @@ class HashSet {
     absl::c_fill(slots, FREE);
   }
 
-  IRS_FORCE_INLINE bool Add(const hash_t hash) {
+  IRS_FORCE_INLINE void Add(const hash_t hash) {
     if (hash == FREE) {
-      return !std::exchange(has_free, true);
+      has_free = true;
+      return;
     }
     uint32_t usable = 0;
     const auto bucket = irs::ProbeSlots(
@@ -69,12 +70,10 @@ class HashSet {
         return usable != 0;
       });
     auto& slot = slots[bucket * BUCKET + std::countr_zero(usable)];
-    return std::exchange(slot, hash) == FREE;
+    count += std::exchange(slot, hash) == FREE;
   }
 
-  idx_t Count() const {
-    return slots.size() - absl::c_count(slots, FREE) + has_free;
-  }
+  idx_t Count() const { return count + has_free; }
 
   const hash_t* Take() {
     std::ranges::remove(slots, FREE).front() = FREE;
@@ -87,6 +86,7 @@ class HashSet {
 
   const std::span<hash_t> slots;
   const int shift;
+  idx_t count = 0;
   bool has_free = false;
 };
 
@@ -123,11 +123,10 @@ class DifferentHashes {
       auto seen = EmptySet(rows.Count());
       visit(TupleDataPinProperties::DESTROY_AFTER_DONE,
             [&](const hash_t hash) IRS_FORCE_INLINE { seen.Add(hash); });
-      const auto groups = seen.Count();
       if (keeps) {
         kept = seen.Take();
       }
-      return groups;
+      return seen.Count();
     }
     const auto slice_of =
       [shift = RadixPartitioning::Shift(radix_bits + slice_bits),
@@ -152,15 +151,11 @@ class DifferentHashes {
         for (auto i = begin; i < end; i++) {
           const auto hash = hashes[i];
           if constexpr (KEEPS) {
-            hashes[groups] = hash;
-            groups += seen.Add(hash);
-          } else {
-            seen.Add(hash);
+            hashes[groups + seen.Count()] = hash;
           }
+          seen.Add(hash);
         }
-        if constexpr (!KEEPS) {
-          groups += seen.Count();
-        }
+        groups += seen.Count();
         begin = end;
       }
       return groups;

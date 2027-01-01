@@ -20,9 +20,13 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -50,13 +54,14 @@ class DictionaryAddresses {
     _id = id;
     _size = size;
     _new_count = size;
+    _last_new.clear();
     return true;
   }
 
   void Forget() { _id.clear(); }
 
   void LeaveOut(idx_t entry) {
-    SDB_ASSERT(entry < _size && _is_new[entry]);
+    SDB_ASSERT(entry < _size && _is_new[entry] && _last_new.empty());
     _is_new[entry] = false;
     --_new_count;
   }
@@ -67,6 +72,9 @@ class DictionaryAddresses {
     if (_new_count == 0) {
       return 0;
     }
+    if (rows.IsSet() && _new_count * kRowsPerSearch <= end - begin) {
+      return SearchNew({rows.data() + begin, end - begin});
+    }
     auto* const is_new = _is_new.get();
     idx_t collected = 0;
     for (idx_t row = begin; row < end; ++row) {
@@ -76,7 +84,10 @@ class DictionaryAddresses {
       collected += is_new[entry];
       is_new[entry] = false;
     }
-    _new_count -= collected;
+    if (collected != 0) {
+      _new_count -= collected;
+      _last_new.clear();
+    }
     return collected;
   }
 
@@ -85,6 +96,38 @@ class DictionaryAddresses {
   uint64_t* Data() { return _addresses.get(); }
 
  private:
+  static constexpr idx_t kRowsPerSearch = 256;
+  using LastNew =
+    absl::InlinedVector<sel_t, STANDARD_VECTOR_SIZE / kRowsPerSearch>;
+
+  idx_t SearchNew(std::span<const sel_t> rows) {
+    auto* const is_new = _is_new.get();
+    if (_last_new.empty()) {
+      auto* const end = is_new + _size;
+      for (auto* entry = std::find(is_new, end, true); entry != end;
+           entry = std::find(entry + 1, end, true)) {
+        _last_new.push_back(static_cast<sel_t>(entry - is_new));
+      }
+    }
+    LastNew found_rows;
+    absl::erase_if(_last_new, [&](sel_t entry) {
+      const auto row = absl::c_find(rows, entry);
+      if (row == rows.end()) {
+        return false;
+      }
+      found_rows.push_back(static_cast<sel_t>(row - rows.begin()));
+      is_new[entry] = false;
+      return true;
+    });
+    absl::c_sort(found_rows);
+    idx_t collected = 0;
+    for (const auto row : found_rows) {
+      _new_entries.set_index(collected++, rows[row]);
+    }
+    _new_count -= collected;
+    return collected;
+  }
+
   //! The current dictionary vector id (if any)
   std::string _id;
   //! Row pointers; zero marks a miss or an entry that is not resolved yet
@@ -93,6 +136,7 @@ class DictionaryAddresses {
   idx_t _capacity = 0;
   idx_t _size = 0;
   idx_t _new_count = 0;
+  LastNew _last_new;
   SelectionVector _new_entries{STANDARD_VECTOR_SIZE};
 };
 

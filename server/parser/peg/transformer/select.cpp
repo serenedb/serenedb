@@ -1448,7 +1448,7 @@ std::pair<SampleMethod, optional_idx>
 PEGTransformerFactory::TransformSampleProperties(
   PEGTransformer& transformer, const Identifier& col_id,
   const std::optional<optional_idx>& sample_seed) {
-  return {EnumFromString<SampleMethod>(col_id.GetIdentifierName()),
+  return {SampleMethodNamed(col_id),
           sample_seed ? *sample_seed : optional_idx()};
 }
 

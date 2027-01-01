@@ -21,12 +21,6 @@
         "type": "CTEMaterialize"
       },
       {
-        "id": 104,
-        "name": "payload_aggregates",
-        "type": "std::vector<ParsedExpression*>",
-        "named": true
-      },
-      {
         "id": 105,
         "name": "query_node",
         "type": "QueryNode*"

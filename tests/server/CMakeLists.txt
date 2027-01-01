@@ -195,6 +195,7 @@ add_library(
     planner/filter/selection_test.cpp
     planner/filter/table_filter_test.cpp
     planner/filter/text_filter_test.cpp
+    planner/filter/zonemap_verdict_test.cpp
     planner/sql_export/expression.cpp
     planner/sql_export/expression_aggregates_test.cpp
     planner/sql_export/expression_functions_test.cpp

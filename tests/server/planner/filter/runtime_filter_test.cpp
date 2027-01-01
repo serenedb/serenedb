@@ -49,14 +49,13 @@
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/reference.hpp"
-#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/compile_zonemap.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/session/connection.hpp"
 
 namespace {
 
 using duckdb::Expression;
-using duckdb::ExpressionFilter;
 using duckdb::FilterPropagateResult;
 using duckdb::FlatVector;
 using duckdb::idx_t;
@@ -328,10 +327,12 @@ TEST_P(RuntimeFilterTest, PausesWhileAllRowsPass) {
 TEST_P(RuntimeFilterTest, SkipsBlocksOfNulls) {
   auto nulls = duckdb::NumericStats::CreateEmpty(LogicalType::BIGINT);
   nulls.SetHasNull();
-  EXPECT_EQ(ExpressionFilter::CheckExpressionStatistics(*Filter(true), nulls),
-            FilterPropagateResult::FILTER_ALWAYS_FALSE);
-  EXPECT_EQ(ExpressionFilter::CheckExpressionStatistics(*Filter(false), nulls),
-            FilterPropagateResult::NO_PRUNING_POSSIBLE);
+  const auto check = [&](bool drops_nulls) {
+    const auto filter = Filter(drops_nulls);
+    return duckdb::CompileZonemapChecker(*filter)->Check(nulls, nullptr);
+  };
+  EXPECT_EQ(check(true), FilterPropagateResult::FILTER_ALWAYS_FALSE);
+  EXPECT_EQ(check(false), FilterPropagateResult::NO_PRUNING_POSSIBLE);
 }
 
 TEST_P(RuntimeFilterTest, CopiesAreEqual) {

@@ -161,10 +161,10 @@ class VariantNode {
 
   //! The (key, value) children of an OBJECT value (merging shredded +
   //! unshredded) in the order they are stored in
-  VariantObjectIterator GetObjectChildren() const;
+  VariantObjectIterator GetObjectChildren(this VariantNode self);
   //! Lazily iterates the element values of an ARRAY value
-  VariantArrayIterator GetArrayChildren() const;
-  VariantNode GetField(const string_t& key) const;
+  IRS_FORCE_INLINE VariantArrayIterator GetArrayChildren(this VariantNode self);
+  VariantNode GetField(this VariantNode self, const string_t& key);
 
  private:
   VariantNode(PlainVariantNode unshredded,
@@ -190,10 +190,10 @@ class VariantNode {
                                      idx_t index);
   static bool IsMissing(const RecursiveUnifiedVectorFormat& node, idx_t index);
 
-  VariantLogicalType GetShreddedTypeId() const;
-  const_data_ptr_t GetShreddedDataPointer() const;
-  string_t GetShreddedString() const;
-  VariantDecimalData GetShreddedDecimal() const;
+  VariantLogicalType GetShreddedTypeId(this VariantNode self);
+  const_data_ptr_t GetShreddedDataPointer(this VariantNode self);
+  string_t GetShreddedString(this VariantNode self);
+  VariantDecimalData GetShreddedDecimal(this VariantNode self);
 
  private:
   //! UNSHREDDED: the value in the unshredded component
@@ -287,10 +287,12 @@ class VariantArrayIterator {
   const RecursiveUnifiedVectorFormat* element_node = nullptr;
 };
 
-inline VariantArrayIterator VariantNode::GetArrayChildren() const {
-  return kind == Kind::SHREDDED
-           ? VariantArrayIterator(unshredded, *shredded_format, shredded_index)
-           : VariantArrayIterator(unshredded);
+inline VariantArrayIterator VariantNode::GetArrayChildren(
+  this VariantNode self) {
+  return self.kind == Kind::SHREDDED
+           ? VariantArrayIterator(self.unshredded, *self.shredded_format,
+                                  self.shredded_index)
+           : VariantArrayIterator(self.unshredded);
 }
 
 //! The children of an OBJECT VariantNode by their position: the shredded
@@ -298,7 +300,7 @@ inline VariantArrayIterator VariantNode::GetArrayChildren() const {
 //! skips the fields that are missing.
 class VariantObjectIterator {
  public:
-  explicit VariantObjectIterator(const VariantNode& object);
+  explicit VariantObjectIterator(VariantNode object);
 
  public:
   idx_t size() const { return typed_field_count + unshredded_fields.size(); }
@@ -372,8 +374,9 @@ class VariantObjectIterator {
   idx_t typed_field_count;
 };
 
-inline VariantObjectIterator VariantNode::GetObjectChildren() const {
-  return VariantObjectIterator(*this);
+inline VariantObjectIterator VariantNode::GetObjectChildren(
+  this VariantNode self) {
+  return VariantObjectIterator(self);
 }
 
 struct VariantObjectKey {

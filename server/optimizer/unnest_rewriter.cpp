@@ -76,32 +76,9 @@ static optional_idx FindCTERefSide(LogicalComparisonJoin& join,
   return optional_idx();
 }
 
-void UnnestRewriterPlanUpdater::VisitOperator(LogicalOperator& op) {
-  VisitOperatorChildren(op);
-  VisitOperatorExpressions(op);
-}
-
-void UnnestRewriterPlanUpdater::VisitExpression(
-  std::unique_ptr<Expression>* expression) {
-  auto& expr = *expression;
-
-  if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& bound_column_ref = downCast<BoundColumnRefExpression>(*expr);
-    for (auto& replace_binding : replace_bindings) {
-      if (bound_column_ref.Binding() == replace_binding.old_binding) {
-        bound_column_ref.BindingMutable() = replace_binding.new_binding;
-        break;
-      }
-    }
-  }
-
-  VisitExpressionChildren(**expression);
-}
-
 std::unique_ptr<LogicalOperator> UnnestRewriter::Optimize(
   std::unique_ptr<LogicalOperator> op) {
-  UnnestRewriterPlanUpdater updater;
-  RewriteCandidates(op, op, updater);
+  RewriteCandidates(op, op);
   return op;
 }
 
@@ -339,18 +316,16 @@ static bool JoinsEachRowWithItself(
 }
 
 void UnnestRewriter::RewriteCandidates(std::unique_ptr<LogicalOperator>& root,
-                                       std::unique_ptr<LogicalOperator>& op,
-                                       UnnestRewriterPlanUpdater& updater) {
+                                       std::unique_ptr<LogicalOperator>& op) {
   for (auto& child : op->children) {
-    RewriteCandidates(root, child, updater);
+    RewriteCandidates(root, child);
   }
-  RewriteCandidate(root, op, updater);
+  RewriteCandidate(root, op);
 }
 
 void UnnestRewriter::RewriteCandidate(
   std::unique_ptr<LogicalOperator>& root,
-  std::unique_ptr<LogicalOperator>& candidate,
-  UnnestRewriterPlanUpdater& updater) {
+  std::unique_ptr<LogicalOperator>& candidate) {
   if (candidate->type != LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
     return;
   }
@@ -463,16 +438,13 @@ void UnnestRewriter::RewriteCandidate(
 
   unnest.children[0] = std::move(domain_cte.children[0]);
   if (path_to_unnest.empty()) {
-    updater.replace_bindings.clear();
+    column_binding_map_t<ColumnBinding> replacements;
     for (idx_t binding_idx = 0; binding_idx < dedup_bindings.size();
          binding_idx++) {
-      updater.replace_bindings.emplace_back(dedup_bindings[binding_idx],
-                                            domain_columns[binding_idx]);
+      replacements.try_emplace(dedup_bindings[binding_idx],
+                               domain_columns[binding_idx]);
     }
-    for (auto& unnest_expr : unnest.expressions) {
-      updater.VisitExpression(&unnest_expr);
-    }
-    updater.replace_bindings.clear();
+    RebindColumns(unnest, replacements);
     topmost_op.children[0] = std::move(join.children[other_side]);
     candidate = std::move(domain_cte.children[1]);
     domain_columns.clear();
@@ -488,9 +460,8 @@ void UnnestRewriter::RewriteCandidate(
     rewritten_topmost_ptr = rewritten_topmost_ptr.get()->children[0];
   }
 
-  updater.overwritten_tbl_idx = overwritten_tbl_idx;
-  UpdateBoundUnnestBindings(updater, rewritten_topmost_ptr.get());
-  UpdateRHSBindings(root, rewritten_topmost_ptr.get(), updater);
+  UpdateBoundUnnestBindings(rewritten_topmost_ptr.get());
+  UpdateRHSBindings(root, rewritten_topmost_ptr.get());
 
   domain_columns.clear();
   lhs_bindings.clear();
@@ -498,10 +469,10 @@ void UnnestRewriter::RewriteCandidate(
 
 void UnnestRewriter::UpdateRHSBindings(
   std::unique_ptr<LogicalOperator>& plan,
-  std::unique_ptr<LogicalOperator>& candidate,
-  UnnestRewriterPlanUpdater& updater) {
+  std::unique_ptr<LogicalOperator>& candidate) {
   auto& topmost_op = *candidate;
   idx_t shift = lhs_bindings.size();
+  column_binding_map_t<ColumnBinding> replacements;
 
   operator_path_t path_to_unnest;
   FindUnnest(topmost_op.children[0], path_to_unnest);
@@ -548,7 +519,7 @@ void UnnestRewriter::UpdateRHSBindings(
         ColumnBinding source_binding(proj.table_index, ProjectionIndex(i));
         ColumnBinding target_binding(proj.table_index,
                                      ProjectionIndex(found_lhs_idx.GetIndex()));
-        updater.replace_bindings.emplace_back(source_binding, target_binding);
+        replacements.try_emplace(source_binding, target_binding);
         trailing_slot_to_lhs[source_binding] = found_lhs_idx.GetIndex();
       }
     }
@@ -563,13 +534,13 @@ void UnnestRewriter::UpdateRHSBindings(
       ColumnBinding source_binding(proj.table_index, ProjectionIndex(i));
       ColumnBinding target_binding(proj.table_index,
                                    ProjectionIndex(i + shift));
-      updater.replace_bindings.emplace_back(source_binding, target_binding);
+      replacements.try_emplace(source_binding, target_binding);
     }
   }
 
   // update all bindings by shifting them
-  updater.VisitOperator(*plan);
-  updater.replace_bindings.clear();
+  LogicalOperatorVisitor::EnumerateOperators(
+    *plan, [&](LogicalOperator& op) { RebindColumns(op, replacements); });
 
   // update all bindings coming from the LHS to RHS bindings
   auto& top_proj = downCast<LogicalProjection>(*path_to_unnest.front().get());
@@ -635,7 +606,6 @@ void UnnestRewriter::UpdateRHSBindings(
 }
 
 void UnnestRewriter::UpdateBoundUnnestBindings(
-  UnnestRewriterPlanUpdater& updater,
   std::unique_ptr<LogicalOperator>& candidate) {
   auto& topmost_op = *candidate;
 
@@ -649,6 +619,7 @@ void UnnestRewriter::UpdateBoundUnnestBindings(
   D_ASSERT(unnest.children.size() == 1);
   auto unnest_cols = unnest.children[0]->GetColumnBindings();
 
+  column_binding_map_t<ColumnBinding> replacements;
   for (idx_t i = 0; i < domain_columns.size(); i++) {
     auto domain_binding = domain_columns[i];
 
@@ -659,7 +630,7 @@ void UnnestRewriter::UpdateBoundUnnestBindings(
       if (domain_binding.table_index == unnest_binding.table_index) {
         unnest_binding.table_index = overwritten_tbl_idx;
         unnest_binding.column_index = ProjectionIndex(i);
-        updater.replace_bindings.emplace_back(unnest_binding, domain_binding);
+        replacements.try_emplace(unnest_binding, domain_binding);
         unnest_cols.erase(unnest_it);
         break;
       }
@@ -667,11 +638,7 @@ void UnnestRewriter::UpdateBoundUnnestBindings(
     }
   }
 
-  // update bindings
-  for (auto& unnest_expr : unnest.expressions) {
-    updater.VisitExpression(&unnest_expr);
-  }
-  updater.replace_bindings.clear();
+  RebindColumns(unnest, replacements);
 }
 
 void UnnestRewriter::GetLHSExpressions(LogicalOperator& op) {

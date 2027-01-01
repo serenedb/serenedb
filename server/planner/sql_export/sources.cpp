@@ -19,7 +19,6 @@
 #include "server/parser/tableref/base_table.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/filter/expression_filter.hpp"
-#include "server/planner/operator/extension_operator.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/limit.hpp"
 #include "server/planner/operator/secure_view.hpp"
@@ -30,16 +29,6 @@
 #include "server/planner/sql_export/plan_exporter_internal.hpp"
 
 namespace duckdb {
-
-static LogicalPlanVerificationIssue ExtensionIssue(
-  LogicalPlanVerificationIssueCode code,
-  const LogicalPlanVerificationPath& path, const std::string& identifier,
-  std::string message) {
-  return SQLExportHelpers::MakeIssue(
-    code, LogicalPlanVerificationPhase::PLAN_EXPORT, path,
-    LogicalPlanVerificationConstructIdentity::Extension(identifier),
-    std::move(message));
-}
 
 LogicalPlanSQLExportResult LogicalGet::ExportSQLSource(
   LogicalPlanSQLExportContext& export_context,
@@ -266,15 +255,6 @@ LogicalPlanVerificationResult<LogicalPlanSQLExportRelation> LogicalGet::ToSQL(
   LogicalPlanSQLExportContext& context,
   const LogicalPlanVerificationPath& path) {
   return ExportSQLSource(context, path);
-}
-
-LogicalPlanVerificationResult<LogicalPlanSQLExportRelation>
-LogicalExtensionOperator::ToSQL(LogicalPlanSQLExportContext& context,
-                                const LogicalPlanVerificationPath& path) {
-  return LogicalPlanSQLExportResult::Failure({ExtensionIssue(
-    LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION, path,
-    GetExtensionName(),
-    "The extension operator does not implement SQL reconstruction")});
 }
 
 }  // namespace duckdb

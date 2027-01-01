@@ -90,7 +90,8 @@ class PartitionedTupleData {
                    optional_ptr<PartitionedTupleDataRepartitionKeyTracker>
                      key_tracker = nullptr,
                    TupleDataPinProperties properties =
-                     TupleDataPinProperties::UNPIN_AFTER_DONE);
+                     TupleDataPinProperties::UNPIN_AFTER_DONE,
+                   bool own_strings = false);
   //! Unpins the data
   void Unpin();
   //! Get the partitions in this PartitionedTupleData
@@ -128,7 +129,7 @@ class PartitionedTupleData {
   //! Appends rows to this PartitionedTupleData
   void Append(PartitionedTupleDataAppendState& state,
               TupleDataChunkState& input, const idx_t count,
-              const idx_t fanout_bits);
+              const idx_t fanout_bits, bool own_strings = false);
   void FinishAppend(PartitionedTupleDataAppendState& state,
                     idx_t partition_index);
   void AdvanceCursor(PartitionedTupleDataAppendState& state,
@@ -136,7 +137,8 @@ class PartitionedTupleData {
   idx_t TakeHashedRows(PartitionedTupleDataAppendState& state,
                        const hash_t* hashes, const SelectionVector& hash_sel,
                        const SelectionVector& append_sel, idx_t append_count,
-                       const idx_t heap_sizes[], idx_t fanout_bits);
+                       const idx_t heap_sizes[], idx_t fanout_bits,
+                       bool has_heap);
   template<bool HEAP, bool DESTRUCTOR, bool PREFETCH, bool HASH_SEL,
            bool APPEND_SEL>
   idx_t TakeHashedRows(PartitionedTupleDataAppendState& state,

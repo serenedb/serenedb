@@ -1,0 +1,171 @@
+# description: rows hold at most an eighth of the server's memory_limit in cached texts and one dictionary more, and copy the others; memory_limit can't go below what they hold; right groups when a session has little memory of its own, also when the texts get longer later
+
+control substitution on
+
+
+statement ok
+CREATE TABLE cml (i INTEGER, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+INSERT INTO cml SELECT i, 'a text that is too long to stay in its row, number ' || lpad(i::TEXT, 7, '0') FROM range(491520) r(i);
+
+
+statement ok
+CREATE TABLE cml_growing (i INTEGER, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO cml_growing SELECT i, repeat('x', CASE WHEN i < 250000 THEN 15 ELSE 300 END) || lpad(i::TEXT, 7, '0') FROM range(500000) r(i);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+CREATE SEQUENCE cml_reached;
+
+
+statement ok
+CREATE VIEW cml_waits AS SELECT t FROM (SELECT t, CASE WHEN i = 491519 THEN (nextval('cml_reached'), pg_sleep(600)) END AS slept FROM cml) WHERE slept IS NULL;
+
+
+foreach limit 8GB 200MB
+
+statement ok
+SET GLOBAL memory_limit = '${limit}';
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS texts FROM cml WHERE length(lower(t)) > 12;
+----
+texts
+491520
+
+endloop
+
+
+query
+SELECT setval('cml_reached', 1, false) AS before;
+----
+before
+1
+
+
+connection holds_${limit}
+statement ok
+SET threads = 1;
+
+
+connection holds_${limit}
+statement async error
+SELECT count(*) AS waits FROM (SELECT t FROM cml_waits GROUP BY t);
+----
+db error: ERROR: canceling statement due to user request
+
+
+query ok retry 40 backoff 250ms
+SELECT pg_sequence_last_value('cml_reached') IS NOT NULL AS reached;
+----
+reached
+t
+
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+
+onlyif limit=8GB
+query
+SELECT memory_usage_bytes > 35000000 AS every_dictionary FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+every_dictionary
+t
+
+
+onlyif limit=200MB
+query
+SELECT memory_usage_bytes BETWEEN 200000000 // 8 AND 200000000 // 8 + 12000000 AS an_eighth_and_one FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+an_eighth_and_one
+t
+
+
+statement error
+SET GLOBAL memory_limit = '5MB';
+----
+db error: ERROR: Failed to change memory limit to <slt:ignore>
+
+
+query
+SELECT bool_and(pg_cancel_backend(pid)) AS cancelled FROM pg_stat_activity WHERE state = 'active' AND query LIKE 'SELECT count(*) AS waits FROM%';
+----
+cancelled
+t
+
+
+connection holds_${limit}
+wait
+
+
+query
+SELECT memory_usage_bytes AS held FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+held
+0
+
+
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
+endloop
+
+
+statement ok
+RESET GLOBAL memory_limit;
+
+
+statement ok
+SET threads = 2;
+
+
+statement ok
+SET memory_limit = '40MB';
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> 'a text that is too long to stay in its row, number ' || lpad(k::TEXT, 7, '0')) AS wrong
+FROM (SELECT t, count(*) AS c, min(i % 125000) AS k FROM (SELECT i % 125000 AS i, t FROM cml WHERE i < 125000 UNION ALL SELECT i, t FROM cml WHERE i < 125000) GROUP BY t HAVING count(*) > 1);
+----
+groups	rows	wrong
+125000	250000	0
+
+endloop
+
+
+statement ok
+SET memory_limit = '100MB';
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> repeat('x', CASE WHEN i < 250000 THEN 15 ELSE 300 END) || lpad(i::TEXT, 7, '0')) AS wrong FROM (SELECT i, t, count(*) AS c FROM cml_growing GROUP BY i, t HAVING sum(i * 0 + 2) > 1);
+----
+groups	rows	wrong
+500000	500000	0
+
+endloop

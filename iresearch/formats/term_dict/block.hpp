@@ -1005,6 +1005,19 @@ class BlockCursor {
     return NextVar();
   }
 
+  void Last() {
+    SDB_ASSERT(_entry != kNoEntry && _stop == _view.count);
+    const uint32_t last = _stop - 1;
+    if (_view.fixed) {
+      _entry = last;
+      SetFixed(last, static_cast<uint32_t>(_view.ef.highs) + last);
+      return;
+    }
+    while (_entry != last) {
+      Next();
+    }
+  }
+
   size_t Shared() const noexcept { return _shared; }
 
   void To(uint32_t entry) {

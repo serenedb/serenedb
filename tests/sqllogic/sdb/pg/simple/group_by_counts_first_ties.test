@@ -41,17 +41,25 @@ RESULT_COLLECTOR (rows=0)
           Index Filter Prepare: Segments: 1 of 1
 
 statement ok
-SET threads = 2
-
-statement ok
 CREATE TABLE one_hash (a BIGINT NOT NULL, b INTEGER NOT NULL)
 
 statement ok
-INSERT INTO one_hash SELECT a, a % 1000 FROM (SELECT CASE r WHEN 0 THEN 68366406 WHEN 3999999 THEN 77024280 ELSE 200000000 + r END AS a FROM range(4000000) t(r)) q
+INSERT INTO one_hash SELECT a, a % 1000 FROM (SELECT CASE r WHEN 0 THEN 68366406 WHEN 16 * 122880 THEN 77024280 ELSE 200000000 + r END AS a FROM range(4000000) t(r)) q
+
+statement ok
+SET threads = 2
 
 query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT a, b, count(*) AS c FROM one_hash GROUP BY a, b ORDER BY c DESC LIMIT 10
 ----
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=10, rows=10) Top: 10; Order By: c DESC
+      PROJECTION (est=3997895, rows=12) Projections: CAST(#0 AS BIGINT), CAST(#1 AS INTEGER), c
+        HASH_GROUP_BY (est=3997895, rows=12) Groups: #0, #1; Aggregates: count_star(); Group Limit: 10; Top Groups: counted first
+          PROJECTION (est=4000000, rows=12) Projections: CAST(a AS INTEGER), CAST(b AS SMALLINT)
+            TABLE_SCAN (est=4000000, rows=12) Table: one_hash; Projections: a, b
+              Index Filter Prepare: Segments: 1 of 1
 
 statement ok
 DROP TABLE one_hash

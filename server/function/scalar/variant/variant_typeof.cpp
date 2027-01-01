@@ -31,21 +31,22 @@ static void VariantTypeofFunction(DataChunk& input, ExpressionState& state,
 
   auto result_data = FlatVector::Writer<string_t>(result, count);
   std::string text;
+  VariantKeySorter key_sorter;
   for (idx_t i = 0; i < count; i++) {
     const auto variant = variants[i];
     const auto type = variant.GetTypeId();
     switch (type) {
       case VariantLogicalType::DECIMAL: {
-        const auto decimal = variant.GetDecimalProperties();
+        const auto decimal = variant.GetDecimal();
         result_data.WriteValue(string_t(
           absl::StrCat("DECIMAL(", decimal.width, ", ", decimal.scale, ")")));
         break;
       }
       case VariantLogicalType::OBJECT: {
-        const SortedVariantObject children(variant.GetObjectChildren());
         text = "OBJECT(";
         std::string_view separator;
-        for (const auto& child : children.Keys()) {
+        for (const auto& child :
+             key_sorter.Sort(variant.GetObjectChildren(), 0)) {
           text.append(separator).append(child.key.AsView());
           separator = ", ";
         }

@@ -97,8 +97,6 @@ using RUVF = duckdb::RecursiveUnifiedVectorFormat;
                   ERR_MSG("Type '", type.ToString(), "' is not supported"));
 }
 
-inline constexpr uint64_t kDynamicOid = std::numeric_limits<uint64_t>::max();
-
 struct StringBinCore {};
 struct XmlBinCore {};
 
@@ -604,205 +602,152 @@ constexpr size_t kMaxRowGroupBytes = 128 << 10;
 struct NoCore {};
 
 template<typename Visit>
-auto VisitRegCore(RegKind kind, Visit&& visit) {
-  using enum PgTypeOID;
-  switch (kind) {
-    case RegKind::Type:
-      return visit.template operator()<OidBinCore, kRegtype>();
-    case RegKind::Class:
-      return visit.template operator()<OidBinCore, kRegclass>();
-    case RegKind::Namespace:
-      return visit.template operator()<OidBinCore, kRegnamespace>();
-    case RegKind::Proc:
-      return visit.template operator()<OidBinCore, kRegproc>();
-    case RegKind::Procedure:
-      return visit.template operator()<OidBinCore, kRegprocedure>();
-    case RegKind::Oper:
-      return visit.template operator()<OidBinCore, kRegoper>();
-    case RegKind::Operator:
-      return visit.template operator()<OidBinCore, kRegoperator>();
-    case RegKind::Role:
-      return visit.template operator()<OidBinCore, kRegrole>();
-    case RegKind::Config:
-      return visit.template operator()<OidBinCore, kRegconfig>();
-    case RegKind::Dictionary:
-      return visit.template operator()<OidBinCore, kRegdictionary>();
-    case RegKind::Collation:
-      return visit.template operator()<OidBinCore, kRegcollation>();
-  }
-  SDB_UNREACHABLE();
-}
-
-template<typename Visit>
 auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
   using enum duckdb::LogicalTypeId;
   using enum PgTypeOID;
   if (type.IsDomain() && IsArrayDimension(type)) {
-    return visit.template operator()<ArrayBinCore, kDynamicOid>();
+    return visit.template operator()<ArrayBinCore>();
   }
   switch (type.id()) {
     case BOOLEAN:
-      return visit.template operator()<BoolBinCore, kBool>();
+      return visit.template operator()<BoolBinCore>();
     case TINYINT:
-      return visit.template operator()<IntBinCore<int8_t, int16_t>, kInt2>();
+      return visit.template operator()<IntBinCore<int8_t, int16_t>>();
     case UTINYINT:
-      return visit.template operator()<IntBinCore<uint8_t, int16_t>, kInt2>();
+      return visit.template operator()<IntBinCore<uint8_t, int16_t>>();
     case SMALLINT:
-      return visit.template operator()<IntBinCore<int16_t>, kInt2>();
+      return visit.template operator()<IntBinCore<int16_t>>();
     case USMALLINT:
-      return visit.template operator()<IntBinCore<uint16_t, int32_t>, kInt4>();
+      return visit.template operator()<IntBinCore<uint16_t, int32_t>>();
     case INTEGER:
-      return visit.template operator()<IntBinCore<int32_t>, kInt4>();
+      return visit.template operator()<IntBinCore<int32_t>>();
     case UINTEGER:
-      return visit.template operator()<IntBinCore<uint32_t, int64_t>, kInt8>();
+      return visit.template operator()<IntBinCore<uint32_t, int64_t>>();
     case BIGINT:
-      if (const auto reg = RegKindOf(type)) {
-        return VisitRegCore(*reg, visit);
-      }
-      if (IsOid(type)) {
-        return visit.template operator()<OidBinCore, kOid>();
-      }
-      if (IsXid(type)) {
-        return visit.template operator()<OidBinCore, kXid>();
-      }
-      if (IsCid(type)) {
-        return visit.template operator()<OidBinCore, kCid>();
+      if (IsOidLike(type)) {
+        return visit.template operator()<OidBinCore>();
       }
       if (IsTid(type)) {
-        return visit.template operator()<TidBinCore, kTid>();
+        return visit.template operator()<TidBinCore>();
       }
-      return visit.template operator()<IntBinCore<int64_t>, kInt8>();
+      return visit.template operator()<IntBinCore<int64_t>>();
     case UBIGINT:
-      if (IsXid8(type)) {
-        return visit.template operator()<IntBinCore<uint64_t>, kXid8>();
-      }
-      if (IsPgLsn(type)) {
-        return visit.template operator()<IntBinCore<uint64_t>, kPgLsn>();
+      if (IsXid8(type) || IsPgLsn(type)) {
+        return visit.template operator()<IntBinCore<uint64_t>>();
       }
       if (IsMacaddr(type)) {
-        return visit.template operator()<MacBinCore<false>, kMacaddr>();
+        return visit.template operator()<MacBinCore<false>>();
       }
       if (IsMacaddr8(type)) {
-        return visit.template operator()<MacBinCore<true>, kMacaddr8>();
+        return visit.template operator()<MacBinCore<true>>();
       }
-      return visit.template operator()<UbigintBinCore, kNumeric>();
+      return visit.template operator()<UbigintBinCore>();
     case HUGEINT:
-      return visit.template operator()<HugeintBinCore, kNumeric>();
+      return visit.template operator()<HugeintBinCore>();
     case UHUGEINT:
-      return visit.template operator()<UhugeintBinCore, kNumeric>();
+      return visit.template operator()<UhugeintBinCore>();
     case BIGNUM:
-      return visit.template operator()<BignumBinCore, kNumeric>();
+      return visit.template operator()<BignumBinCore>();
     case TYPE:
-      return visit.template operator()<TypeBinCore, kText>();
+      return visit.template operator()<TypeBinCore>();
     case FLOAT:
-      return visit.template operator()<FloatBinCore<float>, kFloat4>();
+      return visit.template operator()<FloatBinCore<float>>();
     case DOUBLE:
-      return visit.template operator()<FloatBinCore<double>, kFloat8>();
+      return visit.template operator()<FloatBinCore<double>>();
     case DECIMAL:
       if (IsMoney(type)) {
-        return visit.template operator()<MoneyBinCore, kMoney>();
+        return visit.template operator()<MoneyBinCore>();
       }
       switch (type.InternalType()) {
         using enum duckdb::PhysicalType;
         case INT16:
-          return visit.template operator()<DecimalBinCore<int16_t>, kNumeric>();
+          return visit.template operator()<DecimalBinCore<int16_t>>();
         case INT32:
-          return visit.template operator()<DecimalBinCore<int32_t>, kNumeric>();
+          return visit.template operator()<DecimalBinCore<int32_t>>();
         case INT64:
-          return visit.template operator()<DecimalBinCore<int64_t>, kNumeric>();
+          return visit.template operator()<DecimalBinCore<int64_t>>();
         case INT128:
-          return visit
-            .template operator()<DecimalBinCore<duckdb::hugeint_t>, kNumeric>();
+          return visit.template operator()<DecimalBinCore<duckdb::hugeint_t>>();
         default:
-          return visit.template operator()<NoCore, kDynamicOid>();
+          return visit.template operator()<NoCore>();
       }
     case CHAR:
     case VARCHAR:
-      if (type.IsJSONType()) {
-        return visit.template operator()<StringBinCore, kJson>();
-      }
-      if (IsName(type)) {
-        return visit.template operator()<StringBinCore, kName>();
-      }
       if (IsChar(type)) {
-        return visit.template operator()<CharBinCore, kChar>();
+        return visit.template operator()<CharBinCore>();
       }
       if (IsXml(type)) {
-        return visit.template operator()<XmlBinCore, kXml>();
+        return visit.template operator()<XmlBinCore>();
       }
-      return visit.template operator()<StringBinCore, kText>();
+      return visit.template operator()<StringBinCore>();
     case BLOB:
-      return visit.template operator()<StringBinCore, kBytea>();
     case GEOMETRY:
-      return visit.template operator()<StringBinCore, kGeometry>();
+      return visit.template operator()<StringBinCore>();
     case DATE:
-      return visit.template operator()<DateBinCore, kDate>();
+      return visit.template operator()<DateBinCore>();
     case TIME:
-      return visit.template operator()<TimeBinCore<duckdb::dtime_t>, kTime>();
+      return visit.template operator()<TimeBinCore<duckdb::dtime_t>>();
     case TIME_NS:
-      return visit
-        .template operator()<TimeBinCore<duckdb::dtime_ns_t>, kTime>();
+      return visit.template operator()<TimeBinCore<duckdb::dtime_ns_t>>();
     case TIME_TZ:
-      return visit.template operator()<TimeTzBinCore, kTimetz>();
+      return visit.template operator()<TimeTzBinCore>();
     case TIMESTAMP_SEC:
-      return visit.template operator()<TimestampSecBinCore, kTimestamp>();
+      return visit.template operator()<TimestampSecBinCore>();
     case TIMESTAMP_MS:
-      return visit.template operator()<TimestampMsBinCore, kTimestamp>();
+      return visit.template operator()<TimestampMsBinCore>();
     case TIMESTAMP:
-      return visit.template operator()<TimestampBinCore, kTimestamp>();
+      return visit.template operator()<TimestampBinCore>();
     case TIMESTAMP_NS:
-      return visit.template operator()<TimestampNsBinCore, kTimestamp>();
+      return visit.template operator()<TimestampNsBinCore>();
     case TIMESTAMP_TZ:
-      return visit.template operator()<TimestampTzBinCore, kTimestamptz>();
+      return visit.template operator()<TimestampTzBinCore>();
     case TIMESTAMP_TZ_NS:
-      return visit.template operator()<TimestampTzNsBinCore, kTimestamptz>();
+      return visit.template operator()<TimestampTzNsBinCore>();
     case INTERVAL:
-      return visit.template operator()<IntervalBinCore, kInterval>();
+      return visit.template operator()<IntervalBinCore>();
     case UUID:
-      return visit.template operator()<UuidBinCore, kUuid>();
+      return visit.template operator()<UuidBinCore>();
     case BIT:
-      return visit.template operator()<BitBinCore, kVarbit>();
+      return visit.template operator()<BitBinCore>();
     case TUPLE:
     case STRUCT:
       if (IsInet(type)) {
-        return visit.template operator()<InetBinCore<false>, kInet>();
+        return visit.template operator()<InetBinCore<false>>();
       }
       if (IsCidr(type)) {
-        return visit.template operator()<InetBinCore<true>, kCidr>();
+        return visit.template operator()<InetBinCore<true>>();
       }
       if (IsTsquery(type)) {
-        return visit.template operator()<TsqueryBinCore, kText>();
+        return visit.template operator()<TsqueryBinCore>();
       }
       if (IsRange(type)) {
-        return visit.template operator()<RangeBinCore, kDynamicOid>();
+        return visit.template operator()<RangeBinCore>();
       }
       if (const auto geometric = GeometricOf(type)) {
         return irs::Resolve(*geometric, [&]<Geometric Kind> {
-          return visit
-            .template operator()<GeometricBinCore<Kind>, kDynamicOid>();
+          return visit.template operator()<GeometricBinCore<Kind>>();
         });
       }
-      return visit.template operator()<RecordBinCore, kDynamicOid>();
+      return visit.template operator()<RecordBinCore>();
     case ENUM:
       return irs::Resolve<duckdb::EnumTypes>(
         duckdb::EnumType::GetPhysicalType(type), [&]<typename Index> {
-          return visit.template operator()<EnumBinCore<Index>, kDynamicOid>();
+          return visit.template operator()<EnumBinCore<Index>>();
         });
     case LIST:
       if (IsInt2vector(type)) {
-        return visit.template
-        operator()<VectorArrayCore<IntBinCore<int16_t>, kInt2>, kInt2Vector>();
+        return visit
+          .template operator()<VectorArrayCore<IntBinCore<int16_t>, kInt2>>();
       }
       if (IsOidvector(type)) {
-        return visit
-          .template operator()<VectorArrayCore<OidBinCore, kOid>, kOidvector>();
+        return visit.template operator()<VectorArrayCore<OidBinCore, kOid>>();
       }
       if (IsMultirange(type)) {
-        return visit.template operator()<MultirangeBinCore, kDynamicOid>();
+        return visit.template operator()<MultirangeBinCore>();
       }
-      return visit.template operator()<NoCore, kDynamicOid>();
+      return visit.template operator()<NoCore>();
     default:
-      return visit.template operator()<NoCore, kDynamicOid>();
+      return visit.template operator()<NoCore>();
   }
 }
 
@@ -2316,9 +2261,8 @@ class BinaryBuilder {
     if (IsArrayDimension(source.type)) {
       return Array(source);
     }
-    return VisitBinCore(source.type, [&]<typename Core, uint64_t> {
-      return Make(Core{}, source);
-    });
+    return VisitBinCore(source.type,
+                        [&]<typename Core> { return Make(Core{}, source); });
   }
 
   static TextNodePtr Array(const Source& source) {
@@ -2330,18 +2274,17 @@ class BinaryBuilder {
       remote = RemoteChild(remote, 0);
       ++dimensions;
     }
-    return VisitBinCore(
-      *element, [&]<typename Core, uint64_t Oid> -> TextNodePtr {
-        const Source leaf{*element, remote, source.in_record};
-        if constexpr (std::is_same_v<Core, NoCore>) {
-          return Make(Core{}, leaf);
-        } else {
-          const auto oid = Oid == kDynamicOid ? Type2Oid(*element) : Oid;
-          return Leaves<Core>(
-            {.oid = RemoteOid(remote, WireOid(oid)), .dimensions = dimensions},
-            leaf);
-        }
-      });
+    return VisitBinCore(*element, [&]<typename Core> -> TextNodePtr {
+      const Source leaf{*element, remote, source.in_record};
+      if constexpr (std::is_same_v<Core, NoCore>) {
+        return Make(Core{}, leaf);
+      } else {
+        return Leaves<Core>(
+          {.oid = RemoteOid(remote, WireOid(Type2Oid(*element))),
+           .dimensions = dimensions},
+          leaf);
+      }
+    });
   }
 
   template<typename Core>

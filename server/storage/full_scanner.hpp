@@ -79,8 +79,8 @@ class FullScanner {
 
   double ReadShare() const noexcept { return irs::LargestReadShare(_bound); }
 
-  void SetReadsUntil(uint64_t row, uint64_t rows) noexcept {
-    _ctx->SetReadsUntil(row, rows);
+  void SetReadsUntil(uint64_t row, uint64_t rows, bool every_row) noexcept {
+    _ctx->SetReadsUntil(row, rows, every_row);
   }
 
   // Zonemap skip for the bulk loop: no row before the returned end can pass

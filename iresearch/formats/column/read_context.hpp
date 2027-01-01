@@ -65,9 +65,12 @@ class ReadContext final : public BlockManager {
   uint64_t ReadsUntil(uint64_t rows) const noexcept {
     return rows == _rows ? _reads_until : rows;
   }
-  void SetReadsUntil(uint64_t row, uint64_t rows) noexcept {
+  bool ReadsEveryRow() const noexcept { return _reads_every_row; }
+  void SetReadsUntil(uint64_t row, uint64_t rows,
+                     bool every_row = false) noexcept {
     _reads_until = row;
     _rows = rows;
+    _reads_every_row = every_row;
   }
   bool MergeRead() const noexcept { return _merge_read; }
   void SetMergeRead(bool merge_read) noexcept { _merge_read = merge_read; }
@@ -134,6 +137,7 @@ class ReadContext final : public BlockManager {
   containers::NodeHashMap<field_id, FirstTouches> _pairs;
   uint64_t _reads_until = 0;
   uint64_t _rows = 0;
+  bool _reads_every_row = false;
   bool _random_access = false;
   bool _read_ahead = true;
   bool _merge_read = false;

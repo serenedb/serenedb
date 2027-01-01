@@ -431,7 +431,8 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     return;
   }
   const bool sequential =
-    (block != 0 || knows_place) && s->opened_block + 1 == block;
+    (ctx.ReadsEveryRow() && !leaves_out) ||
+    ((block != 0 || knows_place) && s->opened_block + 1 == block);
   const auto last =
     sequential
       ? std::max(Locate(ctx.ReadsUntil(_row_count) - 1).block, block) + 1

@@ -1,0 +1,441 @@
+# A thread that has no row group of its own left takes half of the rows that the busiest one has not read yet. Every row has to
+# be read exactly once, whoever reads it. Five row groups for 16 threads leave most threads without work, and with
+# verify_parallelism every thread takes what it can get, down to steps of 2,048 rows.
+
+control substitution on
+
+
+statement ok
+SET threads = 16
+
+
+statement ok
+SET SESSION preserve_insertion_order = true
+
+
+statement ok
+CREATE TABLE shared (id BIGINT PRIMARY KEY, part INTEGER, amount BIGINT, word TEXT, note TEXT, step INTEGER)
+  WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO shared SELECT i, i // 122880, i % 1000, 'w' || (i % 5003), md5(i::TEXT) || repeat('x', (i % 40)::INTEGER), nullif(i // 3000 % 7, 0) FROM range(500000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) shared;
+
+
+statement ok
+PREPARE groups_of(INTEGER) AS SELECT sum(n) AS n, count(*) AS groups FROM (SELECT word, amount, count(*) AS n FROM shared WHERE part <> $1 GROUP BY word, amount) t;
+
+
+foreach pieces disable_verify_parallelism verify_parallelism
+
+statement ok
+PRAGMA ${pieces}
+
+
+loop i 0 3
+
+query
+SELECT count(*) AS n, sum(id) AS ids, count(DISTINCT id) AS different, min(id) AS least, max(id) AS most, sum(length(md5(note || id::TEXT))) AS work FROM shared;
+----
+n	ids	different	least	most	work
+500000	124999750000	500000	0	499999	16000000
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids, count(DISTINCT id) AS different, sum(length(md5(note || id::TEXT))) AS work FROM shared WHERE part = 2;
+----
+n	ids	different	work
+122880	37748674560	122880	3932160
+
+
+query
+SELECT count(*) AS n FROM shared WHERE amount < 10;
+----
+n
+5000
+
+
+query
+SELECT count(*) AS n FROM shared WHERE note LIKE '%xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' AND part >= 1;
+----
+n
+9428
+
+
+query
+SELECT count(*) AS groups, sum(n) AS n, sum(ids) AS ids FROM (SELECT word, count(*) AS n, sum(id) AS ids FROM shared GROUP BY word) t;
+----
+groups	n	ids
+5003	500000	124999750000
+
+
+query
+SELECT count(*) AS n, count(step) AS steps, sum(step) AS total FROM (SELECT DISTINCT step FROM shared) t;
+----
+n	steps	total
+7	6	21
+
+
+query
+SELECT count(*) AS n, sum(amount) AS amounts, sum(part) AS parts FROM (SELECT DISTINCT part, amount FROM shared) t;
+----
+n	amounts	parts
+5000	2497500	10000
+
+
+query
+SELECT count(*) AS n, count(step) AS steps, count(DISTINCT word) AS words FROM (SELECT DISTINCT step, word FROM shared) t;
+----
+n	steps	words
+35021	30018	5003
+
+
+query
+SELECT amount, step, count(*) AS n, sum(id) AS ids FROM shared GROUP BY amount, step ORDER BY n DESC, amount, step LIMIT 3;
+----
+amount	step	n	ids
+0	1	72	17676000
+0	2	72	17892000
+0	3	72	18108000
+
+
+query
+SELECT count(*) AS n, count(DISTINCT id) AS different FROM (SELECT id FROM shared LIMIT 200000 OFFSET 250000) t;
+----
+n	different
+200000	200000
+
+
+query
+SELECT count(*) AS n, count(DISTINCT number) AS different, max(number) AS most FROM (SELECT row_number() OVER () AS number FROM shared) t;
+----
+n	different	most
+500000	500000	500000
+
+
+query
+WITH places AS MATERIALIZED (SELECT id, row_number() OVER () AS place FROM shared),
+  actual AS (SELECT id, lag(id) OVER () AS previous FROM shared),
+  expected AS (SELECT id, lag(id) OVER (ORDER BY place) AS previous FROM places)
+SELECT count(*) AS n, count(*) FILTER (WHERE actual.previous IS DISTINCT FROM expected.previous) AS moved FROM actual JOIN expected USING (id);
+----
+n	moved
+500000	0
+
+
+query
+SELECT part, step, count(*) AS n, sum(amount) AS amounts, min(note) AS least FROM shared GROUP BY part, step ORDER BY part DESC, step NULLS FIRST LIMIT 3;
+----
+part	step	n	amounts	least
+4	2	480	364560	02731ccd22e2ea6d48ad172f04ad9e12xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+4	3	3000	1498500	0022786c83cdaf6e090798319485e06cxxxxxxxxxxxxxxxxxx
+4	4	3000	1498500	00067c58d0ab6f3853e0f588363b1559xxxxxxxx
+
+
+query
+SELECT id, amount, length(note) AS long FROM shared WHERE amount <> 7 ORDER BY note DESC, id LIMIT 3;
+----
+id	amount	long
+40691	691	43
+95102	102	54
+373470	470	62
+
+
+query
+SELECT names.name, count(*) AS n, sum(shared.id) AS ids FROM shared JOIN (VALUES (1, 'one'), (3, 'three'), (6, 'six')) names(step, name) USING (step) GROUP BY names.name ORDER BY names.name;
+----
+name	n	ids
+one	72000	17711964000
+six	69000	17284465500
+three	72000	18143964000
+
+
+query
+EXECUTE groups_of(2);
+----
+n	groups
+377120	377120
+
+
+query
+EXECUTE groups_of(4);
+----
+n	groups
+491520	491520
+
+
+statement error
+SELECT word, sum(CASE WHEN id = 130000 THEN note ELSE '1' END::INTEGER) FROM shared GROUP BY word;
+----
+db error: ERROR: Could not convert string '4b361b405260550e2cf7d0bde9ad7bab' to INT32
+
+
+statement error
+SELECT word, sum(CASE WHEN id = 240000 THEN note ELSE '1' END::INTEGER) FROM shared GROUP BY word;
+----
+db error: ERROR: Could not convert string '0b68aa7f5f1e35c3fe4c307c706f7f28' to INT32
+
+
+statement error
+SELECT max(CASE WHEN id = 499999 THEN note ELSE '1' END::INTEGER) FROM shared;
+----
+db error: ERROR: Could not convert string 'cde600c7d5e3e821f716845fb1e85786xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' to INT32
+
+
+statement ok
+SET statement_timeout = 100
+
+
+statement error
+SELECT word, max(md5(note || r.i::TEXT)) AS most FROM shared, range(200) r(i) GROUP BY word ORDER BY most LIMIT 5;
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement ok
+RESET statement_timeout
+
+endloop
+
+endloop
+
+
+statement ok
+CREATE TABLE shared_copy AS SELECT * FROM shared WHERE length(md5(note)) = 32;
+
+
+statement ok
+COPY (SELECT id, amount FROM shared) TO '${__TEST_DIR__}/shared.parquet' (FORMAT parquet);
+
+
+query
+SELECT (SELECT sum(id) FROM shared_copy) AS copied, (SELECT count(DISTINCT id) FROM shared_copy) AS different, (SELECT sum(id) FROM read_parquet('${__TEST_DIR__}/shared.parquet')) AS written, (SELECT length(string_agg(word, ',')) FROM shared) AS joined;
+----
+copied	different	written	joined
+124999750000	500000	124999750000	2888999
+
+
+statement ok
+DELETE FROM shared WHERE id % 7 = 3;
+
+
+statement ok
+UPDATE shared SET amount = -1 WHERE id BETWEEN 130000 AND 130999;
+
+
+foreach pieces disable_verify_parallelism verify_parallelism
+
+statement ok
+PRAGMA ${pieces}
+
+
+loop i 0 3
+
+query
+SELECT count(*) AS n, sum(id) AS ids, count(DISTINCT id) AS different, sum(length(md5(note || id::TEXT))) AS work FROM shared;
+----
+n	ids	different	work
+428571	107142428571	428571	13714272
+
+
+query
+SELECT count(*) AS n FROM shared WHERE amount < 10;
+----
+n
+5136
+
+
+query
+WITH places AS MATERIALIZED (SELECT id, row_number() OVER () AS place FROM shared),
+  actual AS (SELECT id, lag(id) OVER () AS previous FROM shared),
+  expected AS (SELECT id, lag(id) OVER (ORDER BY place) AS previous FROM places)
+SELECT count(*) AS n, count(*) FILTER (WHERE actual.previous IS DISTINCT FROM expected.previous) AS moved FROM actual JOIN expected USING (id);
+----
+n	moved
+428571	0
+
+endloop
+
+endloop
+
+
+statement ok
+CREATE TABLE shared_small (id BIGINT PRIMARY KEY, part INTEGER, note TEXT) WITH (compaction_interval = 0, row_group_size = 8192);
+
+
+loop j 0 12
+
+statement ok
+INSERT INTO shared_small SELECT $j * 8192 + i, $j, md5(i::TEXT) FROM range(8192) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) shared_small;
+
+endloop
+
+
+statement ok
+DELETE FROM shared_small WHERE id % 100 = 1;
+
+
+foreach pieces disable_verify_parallelism verify_parallelism
+
+statement ok
+PRAGMA ${pieces}
+
+
+loop i 0 3
+
+query
+SELECT count(*) AS n, sum(id) AS ids, count(DISTINCT id) AS different, sum(length(md5(note || id::TEXT))) AS work FROM shared_small;
+----
+n	ids	different	work
+97320	4783424472	97320	3114240
+
+
+query
+SELECT count(*) AS n FROM shared_small WHERE part >= 0;
+----
+n
+97320
+
+
+query
+SELECT count(*) AS n FROM shared_small;
+----
+n
+97320
+
+endloop
+
+endloop
+
+
+statement ok
+CREATE TABLE shared_large (id BIGINT PRIMARY KEY, note TEXT) WITH (compaction_interval = 0, row_group_size = 262144);
+
+
+statement ok
+INSERT INTO shared_large SELECT i, md5(i::TEXT) FROM range(600000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) shared_large;
+
+
+foreach pieces disable_verify_parallelism verify_parallelism
+
+statement ok
+PRAGMA ${pieces}
+
+
+loop i 0 3
+
+query
+SELECT count(*) AS n, sum(id) AS ids, count(DISTINCT id) AS different, sum(length(md5(note || id::TEXT))) AS work FROM shared_large;
+----
+n	ids	different	work
+600000	179999700000	600000	19200000
+
+endloop
+
+endloop
+
+
+# A segment whose rows all pass is counted without reading them, while other threads look for rows they can take.
+
+statement ok
+CREATE TABLE shared_whole (id BIGINT) WITH (compaction_interval = 0);
+
+
+loop j 0 24
+
+statement ok
+INSERT INTO shared_whole SELECT $j * 122880 + i FROM range(122880) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) shared_whole;
+
+endloop
+
+
+statement ok
+DELETE FROM shared_whole WHERE id % 1000 = 1;
+
+
+loop i 0 100
+
+query
+SELECT count(*) AS n FROM shared_whole WHERE id >= 5;
+----
+n
+2946166
+
+endloop
+
+
+# Two of a hundred row groups hold the rows that are asked for, so 14 of the 16 threads find none. Each of them would build a table of its
+# own, here of 8 MB. They leave instead, and the query needs no more memory than without sharing.
+
+statement ok
+CREATE TABLE shared_texts (id INTEGER, part INTEGER, note TEXT) WITH (compaction_interval = 0, row_group_size = 16384);
+
+
+statement ok
+SET threads = 1
+
+
+statement ok
+INSERT INTO shared_texts SELECT i, i % 500, CASE WHEN i < 32768 THEN repeat(md5((i % 500)::TEXT), 512) ELSE 'x' END FROM range(1638400) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) shared_texts;
+
+
+statement ok
+SET threads = 16
+
+
+statement ok
+PRAGMA disable_verify_parallelism;
+
+
+statement ok
+SET memory_limit = '60MB'
+
+
+loop i 0 3
+
+query
+SELECT count(*) AS groups, sum(length(longest)) AS letters FROM (SELECT part, max(note) AS longest FROM shared_texts WHERE id < 32768 GROUP BY part) t;
+----
+groups	letters
+500	8192000
+
+
+query
+SELECT count(*) AS groups, sum(n) AS n FROM (SELECT note, count(*) AS n FROM shared_texts WHERE id < 32768 GROUP BY note) t;
+----
+groups	n
+500	32768
+
+endloop
+
+
+statement ok
+RESET memory_limit
+
+
+statement ok
+DEALLOCATE groups_of;
+
+
+statement ok
+DROP TABLE shared, shared_copy, shared_small, shared_large, shared_whole, shared_texts;

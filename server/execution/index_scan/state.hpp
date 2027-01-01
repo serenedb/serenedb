@@ -111,7 +111,16 @@ struct ScanUnit {
   uint32_t rg_end = 0;
   uint32_t live = 0;
   bool whole = true;
+  bool part = false;
   UnitRows rows;
+};
+
+struct UnreadSteps {
+  uint32_t unit = 0;
+  uint16_t begin = 0;
+  uint16_t end = 0;
+
+  uint32_t Count() const noexcept { return end - begin; }
 };
 
 class ScanUnits {
@@ -121,6 +130,9 @@ class ScanUnits {
     uint32_t end = 0;
   };
   using Slot = std::atomic_uint64_t;
+
+  static constexpr uint64_t kStep = STANDARD_VECTOR_SIZE;
+  using Unread = std::atomic<UnreadSteps>;
 
   static constexpr uint64_t Pack(Range range) noexcept {
     return uint64_t{range.end} << 32 | range.next;
@@ -208,6 +220,13 @@ class ScanUnits {
   Slot* SlotOf(uint32_t worker) const noexcept {
     return _slots && worker < _workers ? &_slots[worker].range : nullptr;
   }
+  Unread* UnreadOf(uint32_t worker) const noexcept {
+    return _slots && worker < _workers ? &_slots[worker].unread : nullptr;
+  }
+  static constexpr uint64_t BatchOf(uint32_t unit, uint64_t step) noexcept {
+    return uint64_t{unit} << 16 | step;
+  }
+  Unread* Busiest(UnreadSteps& rest) const noexcept;
 
   bool Claim(Slot& own, Range& range, uint32_t& run,
              uint32_t& finished) noexcept;
@@ -298,6 +317,7 @@ class ScanUnits {
  private:
   struct ABSL_CACHELINE_ALIGNED SlotCell {
     Slot range{0};
+    Unread unread;
   };
   struct Run {
     uint32_t seg = 0;
@@ -589,6 +609,8 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
 
   ScanShape shape = ScanShape::Stream;
   bool splittable = true;
+  bool shares = false;
+  bool shares_always = false;
   uint32_t workers = 1;
   uint64_t rg_size = 0;
   uint64_t fold_rgs = 0;
@@ -726,6 +748,12 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   bool units_exhausted = false;
   bool sample_seeded = false;
   ScanUnit unit;
+  uint64_t rows_end = 0;
+  uint64_t unit_begin = 0;
+  ScanUnits::Unread* unread = nullptr;
+  int64_t began = 0;
+  int64_t opening = 0;
+  uint64_t rows_read = 0;
   uint64_t batch = 0;
   uint64_t rg_units = 0;
   uint64_t produced_rows = 0;
@@ -774,12 +802,11 @@ struct CountLocalState final : public ScanLocalState {
   ColFilterVerify col_verify;
   irs::count::Root::ptr root;
   uint32_t root_seg = std::numeric_limits<uint32_t>::max();
-  irs::doc_id_t root_end = 0;
+  uint64_t root_end = 0;
 };
 
 struct ColScanLocalState final : public ScanLocalState {
   uint64_t doc_cursor = 0;
-  uint64_t doc_end = 0;
   uint64_t counted_end = 0;
   uint64_t counted_rows = 0;
   FullScanner* scanner = nullptr;
@@ -867,6 +894,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context);
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l);
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l);
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l);
+bool MoreRows(const ScanGlobalState& g, ScanLocalState& l);
+UnitRows AllRows(ScanLocalState& l);
 void BuildRowGroupChecks(const ScanGlobalState& g,
                          const irs::SegmentView& col_reader,
                          std::span<const irs::ColFilterSpec> active,

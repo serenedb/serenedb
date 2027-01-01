@@ -1798,33 +1798,37 @@ static void KeepWithinLimit(ClientContext& context,
   gstate.held_bytes.fetch_add(
     total_size - std::exchange(lstate.held_bytes, total_size),
     std::memory_order_relaxed);
-  if (gstate.IsOverLimit(total_size)) {
-    // We're over the thread memory limit
-    if (!gstate.external) {
-      // We haven't yet triggered out-of-core behavior, but maybe we don't have
-      // to, grab the lock and check again
-      const absl::MutexLock guard{gstate.lock};
-      if (gstate.IsOverLimit(total_size)) {
-        // Out-of-core would be triggered below, update minimum reservation and
-        // try to increase the reservation
-        GrowReservation(context, gstate, aggregate_allocator_size, total_size);
-      }
+  if (!gstate.IsOverLimit(total_size)) {
+    return;
+  }
+  // We're over the thread memory limit
+  if (!gstate.external) {
+    // We haven't yet triggered out-of-core behavior, but maybe we don't have
+    // to, grab the lock and check again
+    const absl::MutexLock guard{gstate.lock};
+    if (!gstate.IsOverLimit(total_size)) {
+      return;
+    }
+    // Out-of-core would be triggered below, update minimum reservation and
+    // try to increase the reservation
+    GrowReservation(context, gstate, aggregate_allocator_size, total_size);
+    if (!gstate.IsOverLimit(total_size)) {
+      return;
     }
   }
 
-  if (gstate.IsOverLimit(total_size)) {
-    if (gstate.config.SetRadixBitsToExternal()) {
-      SDB_IF_FAILURE("groups_leave_memory") {
-        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
-      }
-      // We're approaching the memory limit, unpin the data
-      const auto external_radix_bits = config.GetRadixBits();
-      auto& abandoned_data =
-        AbandonedData(context, gstate, lstate, external_radix_bits);
-      ht.SetRadixBits(external_radix_bits);
-      AbandonHTData(context, ht, abandoned_data);
-    }
+  if (!config.SetRadixBitsToExternal()) {
+    return;
   }
+  SDB_IF_FAILURE("groups_leave_memory") {
+    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+  }
+  // We're approaching the memory limit, unpin the data
+  const auto external_radix_bits = config.GetRadixBits();
+  auto& abandoned_data =
+    AbandonedData(context, gstate, lstate, external_radix_bits);
+  ht.SetRadixBits(external_radix_bits);
+  AbandonHTData(context, ht, abandoned_data);
 }
 
 static bool ExpectsManyRows(const RadixHTGlobalSinkState& gstate,

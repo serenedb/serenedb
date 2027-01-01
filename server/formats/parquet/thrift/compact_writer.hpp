@@ -33,8 +33,8 @@
 namespace duckdb {
 
 //! Thrift's compact protocol written into a buffer: the parquet structs are
-//! written by parquet_types.cpp, which scripts/codegen/generate_parquet_types.py
-//! writes from parquet.thrift
+//! written by parquet_types.cpp, which
+//! scripts/codegen/generate_parquet_types.py writes from parquet.thrift
 class ThriftCompactWriter {
  public:
   using Type = ThriftCompactReader::Type;

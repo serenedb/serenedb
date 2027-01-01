@@ -1275,10 +1275,8 @@ static bool CanSubstituteKeys(
         }
         if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
           auto& aggregate = downCast<LogicalAggregate>(op);
-          if (!only_floating || !aggregate.grouping_functions.empty() ||
-              aggregate.grouping_sets.size() > 1 ||
-              (aggregate.grouping_sets.size() == 1 &&
-               aggregate.grouping_sets[0].size() != aggregate.groups.size())) {
+          if (!only_floating || !aggregate.HasOneGrouping() ||
+              !aggregate.GroupsByAll()) {
             return false;
           }
           for (auto& expression : aggregate.expressions) {

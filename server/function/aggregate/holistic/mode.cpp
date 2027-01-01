@@ -99,8 +99,7 @@ FrequencyAggregateFinalizeResult FinalizeModeRewrite(
 
 std::unique_ptr<AggregateRewritePlan> RewriteMode(
   AggregateRewriteInput& input) {
-  return FrequencyAggregateRewrite::Create(input, true, true,
-                                           FinalizeModeRewrite);
+  return FrequencyAggregateRewrite::Create(input, true, FinalizeModeRewrite);
 }
 
 struct ModeAttr {
@@ -496,9 +495,8 @@ FrequencyAggregateFinalizeResult FinalizeEntropyRewrite(
   auto& context = input.rewrite_input.context;
   std::vector<std::unique_ptr<Expression>> total_children;
   total_children.push_back(input.frequency->Copy());
-  auto total =
-    BindBuiltinAggregate(context, "sum", std::move(total_children),
-                         input.filter ? input.filter->Copy() : nullptr);
+  auto total = BindBuiltinAggregate(context, "sum", std::move(total_children),
+                                    input.filter->Copy());
 
   auto log_frequency = BindScalar(context, "log2", input.frequency->Copy());
   auto weighted_frequency = BindScalar(context, "*", std::move(input.frequency),
@@ -531,7 +529,7 @@ FrequencyAggregateFinalizeResult FinalizeEntropyRewrite(
 
 std::unique_ptr<AggregateRewritePlan> RewriteEntropy(
   AggregateRewriteInput& input) {
-  return FrequencyAggregateRewrite::Create(input, true, false,
+  return FrequencyAggregateRewrite::Create(input, false,
                                            FinalizeEntropyRewrite);
 }
 

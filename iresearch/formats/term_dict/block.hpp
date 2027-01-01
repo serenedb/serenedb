@@ -27,6 +27,7 @@
 #include <bit>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <string_view>
 #include <type_traits>
 
@@ -222,6 +223,19 @@ inline uint32_t BlockEntries(bytes_view block) {
   const auto* const end = p + block.size();
   BlockByte(p, end);
   return BlockVarint<uint32_t>(p, end);
+}
+
+inline std::unique_ptr<fsst::Decoder> ImportDictFsst(std::string_view table,
+                                                     field_id id) {
+  if (table.empty()) {
+    return nullptr;
+  }
+  auto decoder = std::make_unique<fsst::Decoder>();
+  if (fsst::Import(*decoder, reinterpret_cast<const uint8_t*>(table.data()),
+                   table.size()) != table.size()) {
+    Corrupted("FSST table", id);
+  }
+  return decoder;
 }
 
 inline BlockView Parse(bytes_view block, const fsst::Decoder* fsst) {

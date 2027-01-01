@@ -13,7 +13,6 @@
 
 #include <variant>
 
-#include "server/execution/aggregate/distinct_aggregate_data.hpp"
 #include "server/execution/aggregate/group_top_n_table.hpp"
 #include "server/execution/aggregate/grouped_aggregate_data.hpp"
 #include "server/execution/aggregate/radix_partitioned_hashtable.hpp"
@@ -27,19 +26,16 @@ class PhysicalHashAggregate;
 
 struct HashAggregateGroupingData {
  public:
-  HashAggregateGroupingData(
-    GroupingSet& grouping_set_p,
-    const GroupedAggregateData& grouped_aggregate_data,
-    std::unique_ptr<DistinctAggregateCollectionInfo>& info,
-    TupleDataValidityType group_validity,
-    TupleDataValidityType distinct_validity);
+  HashAggregateGroupingData(GroupingSet& grouping_set,
+                            const GroupedAggregateData& grouped_aggregate_data,
+                            TupleDataValidityType group_validity)
+    : table_data(std::in_place_type<RadixPartitionedHashTable>, grouping_set,
+                 grouped_aggregate_data, group_validity) {}
 
  public:
   std::variant<RadixPartitionedHashTable, GroupTopNTable> table_data;
-  std::unique_ptr<DistinctAggregateData> distinct_data;
 
  public:
-  bool HasDistinct() const { return distinct_data != nullptr; }
   template<typename F>
   decltype(auto) Visit(F&& f) const {
     return std::visit(std::forward<F>(f), table_data);
@@ -56,29 +52,6 @@ struct HashAggregateGroupingData {
     const auto top_n = std::get_if<GroupTopNTable>(&table_data);
     return top_n && top_n->IsSorted();
   }
-};
-
-struct HashAggregateGroupingGlobalState {
- public:
-  HashAggregateGroupingGlobalState(const HashAggregateGroupingData& data,
-                                   ClientContext& context,
-                                   const AggregateInput& input);
-  // Radix state of the GROUPING_SET ht
-  std::unique_ptr<GlobalSinkState> table_state;
-  // State of the DISTINCT aggregates of this GROUPING_SET
-  std::unique_ptr<DistinctAggregateState> distinct_state;
-};
-
-struct HashAggregateGroupingLocalState {
- public:
-  HashAggregateGroupingLocalState(const HashAggregateGroupingData& data,
-                                  ExecutionContext& context);
-
- public:
-  // Radix state of the GROUPING_SET ht
-  std::unique_ptr<LocalSinkState> table_state;
-  // Local state of the DISTINCT aggregates of this GROUPING_SET
-  std::unique_ptr<DistinctAggregateLocalState> distinct_state;
 };
 
 //! PhysicalHashAggregate is a group-by and aggregate implementation that uses a
@@ -105,7 +78,6 @@ class PhysicalHashAggregate : public PhysicalOperator {
     : PhysicalHashAggregate(physical_plan, context, std::move(types),
                             std::move(expressions), std::move(groups_p), {}, {},
                             estimated_cardinality,
-                            TupleDataValidityType::CAN_HAVE_NULL_VALUES,
                             TupleDataValidityType::CAN_HAVE_NULL_VALUES) {}
   PhysicalHashAggregate(
     PhysicalPlan& physical_plan, ClientContext& context,
@@ -115,7 +87,7 @@ class PhysicalHashAggregate : public PhysicalOperator {
     std::vector<GroupingSet> grouping_sets,
     std::vector<std::vector<ProjectionIndex>> grouping_functions,
     idx_t estimated_cardinality, TupleDataValidityType group_validity,
-    TupleDataValidityType distinct_validity, GroupLimit group_limit = {});
+    GroupLimit group_limit = {});
 
   //! The grouping sets
   GroupedAggregateData grouped_aggregate_data;
@@ -123,13 +95,9 @@ class PhysicalHashAggregate : public PhysicalOperator {
   std::vector<GroupingSet> grouping_sets;
   //! The radix partitioned hash tables (one per grouping set)
   std::vector<HashAggregateGroupingData> groupings;
-  std::unique_ptr<DistinctAggregateCollectionInfo> distinct_collection_info;
   //! A recreation of the input chunk, with nulls for everything that isnt a
   //! group
   std::vector<LogicalType> input_group_types;
-
-  //! Filters given to Sink and friends
-  std::vector<idx_t> non_distinct_filter;
 
   std::vector<column_t> payload_columns;
 
@@ -164,13 +132,7 @@ class PhysicalHashAggregate : public PhysicalOperator {
                                 OperatorSinkCombineInput& input) const override;
   SinkFinalizeType Finalize(Pipeline& pipeline, Event& event,
                             ClientContext& context,
-                            OperatorSinkFinalizeInput& input) const override {
-    return FinalizeInternal(pipeline, event, context, input.global_state, true);
-  }
-  SinkFinalizeType FinalizeInternal(Pipeline& pipeline, Event& event,
-                                    ClientContext& context,
-                                    GlobalSinkState& gstate,
-                                    bool check_distinct) const;
+                            OperatorSinkFinalizeInput& input) const override;
 
   std::unique_ptr<LocalSinkState> GetLocalSinkState(
     ExecutionContext& context) const override;
@@ -206,16 +168,6 @@ class PhysicalHashAggregate : public PhysicalOperator {
   static AggregateColumnSource AggregateColumn(PhysicalOperator& plan,
                                                idx_t column);
   bool TryFuseTopN(ClientContext& context, idx_t offset);
-
- private:
-  //! When we only have distinct aggregates, we can delay adding groups to the
-  //! main ht
-  bool CanSkipRegularSink() const;
-
-  //! Finalize the distinct aggregates
-  SinkFinalizeType FinalizeDistinct(Pipeline& pipeline, Event& event,
-                                    ClientContext& context,
-                                    GlobalSinkState& gstate) const;
 };
 
 }  // namespace duckdb

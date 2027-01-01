@@ -94,7 +94,7 @@ void PhysicalUnion::BuildPipelines(Pipeline& current,
     const auto union_idx = children.size() - i - 1;
     auto& union_pipeline = union_pipelines[union_idx].get();
     std::vector<std::shared_ptr<Pipeline>> dependencies;
-    optional_ptr<MetaPipeline> last_child_ptr;
+    optional_idx first_child;
     if (ContainsSink(previous) &&
         previous.CanSaturateThreads(current.GetClientContext())) {
       can_saturate_threads = true;
@@ -115,7 +115,7 @@ void PhysicalUnion::BuildPipelines(Pipeline& current,
       // threads in that case, we recursively make all RHS children depend on
       // the LHS. This prevents breadth-first plan evaluation
       if (can_saturate_threads) {
-        last_child_ptr = meta_pipeline.GetLastChild();
+        first_child = meta_pipeline.ChildCount();
       }
     }
     // Assign proper batch index to the union pipeline
@@ -124,9 +124,9 @@ void PhysicalUnion::BuildPipelines(Pipeline& current,
     previous_build_begin = meta_pipeline.PipelineCount();
     (*child).get().BuildPipelines(union_pipeline, meta_pipeline);
 
-    if (last_child_ptr) {
-      // the pointer was set, set up the dependencies
-      meta_pipeline.AddRecursiveDependencies(dependencies, *last_child_ptr);
+    if (first_child.IsValid()) {
+      meta_pipeline.AddRecursiveDependencies(dependencies,
+                                             first_child.GetIndex());
     }
   }
 }

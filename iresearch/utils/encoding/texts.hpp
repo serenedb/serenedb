@@ -31,6 +31,7 @@
 #include "iresearch/utils/encoding/numbers.hpp"
 #include "iresearch/utils/encoding/packed_line.hpp"
 #include "iresearch/utils/encoding/piece_pool.hpp"
+#include "iresearch/utils/encoding/piece_search.hpp"
 #include "iresearch/utils/encoding/piece_table.hpp"
 #include "iresearch/utils/encoding/text_fields.hpp"
 #include "iresearch/utils/encoding/text_pages.hpp"
@@ -85,6 +86,10 @@ class Texts {
   const char* Stored(size_t page, uint32_t* ends);
 
   std::string_view ReadOne(size_t text);
+
+  std::optional<PieceSearch> SearchFor(std::string_view needle);
+
+  bool MayContain(size_t page, const PieceSearch& search);
 
   uint64_t Bytes() const noexcept { return _size == 0 ? 0 : _bytes[Pages()]; }
 

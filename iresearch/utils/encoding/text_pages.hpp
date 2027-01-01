@@ -29,6 +29,7 @@
 #include "iresearch/utils/encoding/beginnings.hpp"
 #include "iresearch/utils/encoding/code_book.hpp"
 #include "iresearch/utils/encoding/packed_line.hpp"
+#include "iresearch/utils/encoding/piece_search.hpp"
 #include "iresearch/utils/encoding/piece_table.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
@@ -58,6 +59,9 @@ class PageReader {
   std::string_view ReadOne(const byte_type* page,
                            std::span<const uint32_t> sizes, size_t at,
                            const PieceTable& table);
+
+  bool MayContain(const byte_type* page, size_t texts, const PieceTable& table,
+                  const PieceSearch& search);
 
  private:
   void Open(const byte_type* page, std::span<const uint32_t> sizes) noexcept;

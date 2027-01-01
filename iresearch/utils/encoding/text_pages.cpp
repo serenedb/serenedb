@@ -93,6 +93,14 @@ struct Layout {
       codes{(anchors + AnchorsOf(head.nodes + texts) * head.anchor_bits + 7) /
             8} {}
 
+  size_t PiecesIn(const byte_type* in, const Head& head,
+                  size_t parts) const noexcept {
+    return parts == 0 || head.anchor_bits == 0
+             ? 0
+             : BitsAt(in, anchors + (AnchorsOf(parts) - 1) * head.anchor_bits,
+                      head.anchor_bits);
+  }
+
   size_t run_nodes;
   size_t parents;
   size_t node_bytes;
@@ -246,12 +254,7 @@ void PageReader::Open(const byte_type* page,
   }
   _nodes = head.nodes;
   _runs = head.runs;
-  _pieces = head.anchor_bits == 0
-              ? 0
-              : BitsAt(in,
-                       layout.anchors +
-                         (AnchorsOf(head.nodes + texts) - 1) * head.anchor_bits,
-                       head.anchor_bits);
+  _pieces = layout.PiecesIn(in, head, head.nodes + texts);
   _data = in + layout.codes;
 }
 
@@ -332,12 +335,6 @@ std::string_view PageReader::ReadOne(const byte_type* page,
   auto* const begin = RoomFor(_flat, bytes + 2 * kPieceReach);
   auto* to = begin;
   const Chunks chunks{_data, _pieces};
-  const auto anchor = [&](size_t group) {
-    return group == 0 || head.anchor_bits == 0
-             ? size_t{0}
-             : BitsAt(in, layout.anchors + (group - 1) * head.anchor_bits,
-                      head.anchor_bits);
-  };
   std::array<uint16_t, kCodeChunk + 64> codes;
   size_t held = ~size_t{0};
   const auto copy = [&]<size_t kStride> {
@@ -346,7 +343,8 @@ std::string_view PageReader::ReadOne(const byte_type* page,
       const size_t part = chain[--depth];
       const uint32_t from = _ends[part];
       const uint32_t end = _ends[part + 1];
-      size_t piece = anchor(part / kAnchorParts);
+      size_t piece =
+        layout.PiecesIn(in, head, part / kAnchorParts * kAnchorParts);
       uint32_t byte = _ends[part / kAnchorParts * kAnchorParts];
       while (byte != end) {
         const size_t chunk = piece / kCodeChunk;
@@ -376,6 +374,23 @@ std::string_view PageReader::ReadOne(const byte_type* page,
     copy.template operator()<16>();
   }
   return {begin, bytes};
+}
+
+bool PageReader::MayContain(const byte_type* page, size_t texts,
+                            const PieceTable& table,
+                            const PieceSearch& search) {
+  const auto head = Head::Of(page);
+  const auto* const in = page + kHeadBytes;
+  const Layout layout{head, texts};
+  const size_t pieces = layout.PiecesIn(in, head, head.nodes + texts);
+  const Chunks chunks{in + layout.codes, pieces};
+  auto* const codes = RoomFor(_codes, pieces + kCodeChunk + 64);
+  for (size_t from = 0; from < pieces; from += kCodeChunk) {
+    table.Codes().Unpack(chunks[from / kCodeChunk],
+                         std::min(kCodeChunk, pieces - from), codes + from);
+  }
+  return search.MayContain(codes, layout.PiecesIn(in, head, head.nodes),
+                           pieces);
 }
 
 }  // namespace irs::encoding

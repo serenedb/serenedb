@@ -171,6 +171,18 @@ std::string_view Texts::ReadField(size_t text) {
   return {out, _fields.TextSize()};
 }
 
+std::optional<PieceSearch> Texts::SearchFor(std::string_view needle) {
+  if (_form != TextForm::Pieces || needle.empty()) {
+    return std::nullopt;
+  }
+  return std::make_optional<PieceSearch>(needle, Table());
+}
+
+bool Texts::MayContain(size_t page, const PieceSearch& search) {
+  return _pages.MayContain(_data + _starts[page], TextsIn(page), Table(),
+                           search);
+}
+
 const PieceTable& Texts::Table() {
   if (_table) {
     return *_table;

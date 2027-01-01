@@ -573,7 +573,11 @@ void ForEachContaining(encoding::Texts& texts, const duckdb::TextNeedle& needle,
                        Visit&& visit) {
   ScratchVector<char> bytes;
   std::array<uint32_t, kPageTexts + 1> ends;
+  const auto search = texts.SearchFor(needle.text);
   for (size_t page = 0; page != texts.Pages(); ++page) {
+    if (search && !texts.MayContain(page, *search)) {
+      continue;
+    }
     const size_t size = texts.BytesIn(page);
     auto* const from = RoomFor(bytes, size + kTextRoom);
     texts.Read(page, from, ends.data());
@@ -652,6 +656,27 @@ class RowsByEntry {
   uint64_t _begin = 0;
   uint32_t _entry = 0;
 };
+
+void ClearNulls(const uint64_t* valid, const Piece& piece,
+                uint32_t* codes) noexcept {
+  static_assert(kNullEntry == 0);
+  using Lanes = simd::U32x8;
+  constexpr size_t kLanes = simd::kLanes<Lanes>;
+  constexpr Lanes kBits{1, 2, 4, 8, 16, 32, 64, 128};
+  const auto* const bytes = reinterpret_cast<const byte_type*>(valid);
+  idx_t i = 0;
+  if (piece.at % kLanes == 0) {
+    for (; i + kLanes <= piece.rows; i += kLanes) {
+      const Lanes byte = Lanes{} + bytes[(piece.at + i) / kLanes];
+      const auto there = std::bit_cast<Lanes>((byte & kBits) != 0);
+      simd::Store(codes + i, simd::Load<Lanes>(codes + i) & there);
+    }
+  }
+  for (; i < piece.rows; ++i) {
+    const auto at = piece.at + i;
+    codes[i] = (valid[at / 64] >> at % 64 & 1) != 0 ? codes[i] : kNullEntry;
+  }
+}
 
 template<ColumnOutput O>
 class TextScan final : public SegmentScanState {
@@ -887,12 +912,7 @@ class TextScan final : public SegmentScanState {
         if (!valid) {
           return;
         }
-        auto* const codes = _codes->data() + piece.done;
-        for (idx_t i = 0; i < piece.rows; ++i) {
-          const auto at = piece.at + i;
-          codes[i] =
-            (valid[at / 64] >> at % 64 & 1) != 0 ? codes[i] : kNullEntry;
-        }
+        ClearNulls(valid, piece, _codes->data() + piece.done);
       });
     }
     return *_codes;

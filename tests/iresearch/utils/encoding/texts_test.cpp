@@ -54,6 +54,23 @@ uint32_t Shared(std::string_view a, std::string_view b) {
   return static_cast<uint32_t>(shared);
 }
 
+void FindsEveryPage(Texts& texts, const Group& group, std::string_view needle) {
+  const auto search = texts.SearchFor(needle);
+  ASSERT_EQ(texts.Form() == TextForm::Pieces, search.has_value());
+  for (size_t page = 0; search && page != texts.Pages(); ++page) {
+    const auto first =
+      group.begin() + static_cast<ptrdiff_t>(page * kPageTexts);
+    const auto end = first + static_cast<ptrdiff_t>(texts.TextsIn(page));
+    const auto found = std::find_if(first, end, [&](const std::string& text) {
+      return text.contains(needle);
+    });
+    if (found != end) {
+      ASSERT_TRUE(texts.MayContain(page, *search))
+        << "page " << page << ", \"" << needle << "\" in " << *found;
+    }
+  }
+}
+
 void Check(std::vector<Group> groups, bool sorted, bool compact,
            std::string* described = nullptr) {
   NumberWriter numbers{compact ? kCompactNumbers : NumberConfig{}};
@@ -149,6 +166,15 @@ void Check(std::vector<Group> groups, bool sorted, bool compact,
     }
     for (size_t i = 0; i < group.size(); i += 1 + group.size() / 150) {
       ASSERT_EQ(group[i], texts.ReadOne(i)) << "group " << g << ", text " << i;
+    }
+    for (size_t i = 0; i != 20; ++i) {
+      const auto& text = group[gen() % group.size()];
+      const auto size = std::min<size_t>(text.size(), 1 + i % 13);
+      if (size == 0) {
+        continue;
+      }
+      ASSERT_NO_FATAL_FAILURE(FindsEveryPage(
+        texts, group, text.substr(gen() % (text.size() - size + 1), size)));
     }
   }
 }
@@ -246,6 +272,73 @@ TEST(TextsTest, TextsThatShareLongBeginnings) {
     }
   }
   CheckEveryWay(groups);
+}
+
+TEST(TextsTest, NeedlesThatCrossPiecesAndBeginnings) {
+  Random gen{23};
+  for (const size_t letters : {size_t{2}, size_t{3}, size_t{5}}) {
+    SCOPED_TRACE(letters);
+    std::string deep;
+    std::vector<Group> groups(2);
+    for (auto& group : groups) {
+      for (int i = 0; i != 3000; ++i) {
+        deep.resize(gen() % (std::min<size_t>(deep.size(), 40) + 1));
+        for (size_t left = gen() % 12; left != 0; --left) {
+          deep += static_cast<char>('a' + gen() % letters);
+        }
+        group.push_back(deep);
+      }
+    }
+    ASSERT_NO_FATAL_FAILURE(CheckEveryWay(groups));
+  }
+}
+
+TEST(TextsTest, PagesWithoutANeedleAreLeftOut) {
+  Random gen{24};
+  std::vector<std::string> texts;
+  for (size_t i = 0; i != 40000; ++i) {
+    texts.push_back(absl::StrCat(
+      "https://www.example.org/catalog/", gen() % 400, "/item-", gen() % 50000,
+      i % 20000 == 77 ? "?color=zebra-grey" : "?source=mail", "&row=", i % 77));
+  }
+  std::sort(texts.begin(), texts.end());
+  std::vector<uint32_t> shared;
+  for (size_t i = 0; i != texts.size(); ++i) {
+    shared.push_back(i == 0 ? 0 : Shared(texts[i - 1], texts[i]));
+  }
+  const std::vector<std::string_view> views{texts.begin(), texts.end()};
+  size_t bytes = 0;
+  for (const auto text : views) {
+    bytes += text.size();
+  }
+  NumberWriter numbers;
+  TextWriter writer{numbers};
+  PiecePool pool;
+  Buffer stored;
+  writer.Write({.texts = views, .shared = shared, .bytes = bytes}, {}, pool,
+               stored);
+  Buffer pool_bytes;
+  pool.Write(pool_bytes);
+  const tests::GuardedPart pool_part{pool_bytes};
+  PartCursor pool_in{pool_part.Bytes()};
+  PoolView view;
+  view.Open(pool_in);
+  const tests::GuardedPart part{stored};
+  PartCursor in{part.Bytes()};
+  Texts read;
+  read.OpenSizes(in, texts.size());
+  read.OpenTexts(in, view);
+  ASSERT_EQ(TextForm::Pieces, read.Form());
+  for (const std::string_view needle : {"zebra", "color=zebra-grey&row"}) {
+    const auto search = read.SearchFor(needle);
+    ASSERT_TRUE(search);
+    size_t pages = 0;
+    for (size_t page = 0; page != read.Pages(); ++page) {
+      pages += read.MayContain(page, *search) ? 1 : 0;
+    }
+    EXPECT_LE(1, pages) << needle;
+    EXPECT_GE(read.Pages() / 20, pages) << needle;
+  }
 }
 
 TEST(TextsTest, RowGroupsWithNothingInCommon) {

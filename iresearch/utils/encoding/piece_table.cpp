@@ -76,7 +76,7 @@ void PieceTable::Build(const PoolView& pool, std::span<const uint8_t> classes,
                   [](uint8_t kind) { return kind != 0; });
   }
   _stride = wide ? kPieceReach : 16;
-  _rows.resize(_size * _stride);
+  _rows.resize(_size * _stride + sizeof(uint64_t));
   if (wide) {
     Fill<kPieceReach>(pool, classes);
   } else {

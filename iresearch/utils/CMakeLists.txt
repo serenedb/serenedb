@@ -41,6 +41,7 @@ target_sources(
         encoding/piece_finder.cpp
         encoding/piece_learner.cpp
         encoding/piece_pool.cpp
+        encoding/piece_search.cpp
         encoding/piece_table.cpp
         encoding/pivot_tree.cpp
         encoding/row_set.cpp

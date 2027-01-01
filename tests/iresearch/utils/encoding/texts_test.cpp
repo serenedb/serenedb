@@ -56,9 +56,10 @@ uint32_t Shared(std::string_view a, std::string_view b) {
 
 size_t FindsNeedle(Texts& texts, const PoolView& pool, const Group& group,
                    std::string_view needle, bool prefix = false) {
-  const auto search =
-    texts.SearchFor(std::make_shared<NeedleMarks>(needle, prefix, pool));
-  EXPECT_EQ(texts.Form() == TextForm::Pieces, search.has_value());
+  const auto marks = std::make_shared<NeedleMarks>(needle, prefix, pool);
+  const auto search = texts.SearchFor(marks);
+  EXPECT_EQ(texts.Form() == TextForm::Pieces && !marks->Everywhere(),
+            search.has_value());
   size_t read = search ? 0 : texts.Pages();
   for (size_t page = 0; search && page != texts.Pages(); ++page) {
     PageSearch::Mask found;

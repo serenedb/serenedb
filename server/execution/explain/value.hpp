@@ -82,4 +82,7 @@ struct ExplainNode {
   std::vector<ExplainNode> children;
 };
 
+InsertionOrderPreservingMap<ExplainValue> ToExplainValues(
+  InsertionOrderPreservingMap<std::string> params);
+
 }  // namespace duckdb

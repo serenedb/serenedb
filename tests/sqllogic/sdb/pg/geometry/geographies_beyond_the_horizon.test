@@ -47,3 +47,31 @@ SELECT ST_Distance('POLYGON((0 0, 0.002 0, 0.001 0, 0.003 0, 0 0), (0.0005 0, 0.
 ----
 polygon	line
 110.57427582	110.57427582
+
+
+# A polygon whose corners all lie on one line has no area in common with anything, and as a hole it takes nothing away.
+# The corners of the last ones are at the pole, each with another longitude.
+query rowsort
+SELECT
+  name,
+  ST_Area(ST_Intersection(land, ('POLYGON(' || ring || ')')::geography)) AS common,
+  round((ST_Area(ST_Intersection(land, ('POLYGON(' || around || ', ' || ring || ')')::geography)) / ST_Area(land))::numeric, 6) AS left_by_a_hole
+FROM (VALUES
+  ('on the equator', 'POLYGON((0 -1, 3 -1, 3 3, 0 3, 0 -1))'::geography, '(-10 -10, 20 -10, 20 10, -10 10, -10 -10)', '(0 0, 2 0, 1 0, 0 0)'),
+  ('on a meridian', 'POLYGON((0 -1, 3 -1, 3 3, 0 3, 0 -1))'::geography, '(-10 -10, 20 -10, 20 10, -10 10, -10 -10)', '(1 0, 1 2, 1 1, 1 0)'),
+  ('down from the pole', 'POLYGON((10 88, 30 88, 30 89, 10 89, 10 88))'::geography, '(0 70, 90 70, 180 70, -90 70, 0 70)', '(1 90, 1 88.3, -2 90, 1 90)'),
+  ('across the land', 'POLYGON((10 88, 30 88, 30 89, 10 89, 10 88))'::geography, '(0 70, 90 70, 180 70, -90 70, 0 70)', '(-60 90, 20 88.3, 100 90, -60 90)')) v(name, land, around, ring);
+----
+name	common	left_by_a_hole
+across the land	0	1.000000
+down from the pole	0	1.000000
+on a meridian	0	1.000000
+on the equator	0	1.000000
+
+
+# A square of a millimetre is no line.
+query
+SELECT ST_AsText(ST_Intersection('POLYGON((0 0, 1e-8 0, 1e-8 1e-8, 0 1e-8, 0 0))'::geography, 'POLYGON((-1 -1, 3 -1, 3 3, -1 3, -1 -1))'::geography)) AS square;
+----
+square
+POLYGON((0 0,0 1e-8,1e-8 1e-8,1e-8 0,0 0))

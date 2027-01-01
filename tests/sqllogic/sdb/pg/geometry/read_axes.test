@@ -79,9 +79,8 @@ query
 EXPLAIN (FORMAT compact) SELECT ST_Extent(g ORDER BY g) FILTER (WHERE ST_Z(g) > 5) FROM places
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: st_extent(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=3000) Projections: g, (st_z(g) > 5)
-    IRESEARCH_SCAN (est=3000) Table: places; Projections: g
+UNGROUPED_AGGREGATE (est=1) Aggregates: st_extent(#0)
+  IRESEARCH_SCAN (est=600) Table: places; Projections: g; Column Filter: (st_z(g) > 5)
 
 query
 SELECT ST_Extent(g)::text AS plane, (ST_3DExtent(g) FILTER (WHERE ST_Z(g) > 8990))::text AS solid FROM places

@@ -290,7 +290,7 @@ void GlobeWindow::AddFrame(double size) {
   Close(first);
 }
 
-double GlobeWindow::DrawRing(double huge) {
+GlobeWindow::Ring GlobeWindow::DrawRing(double huge) {
   const auto start =
     absl::c_find_if(_steps, [](const Step& step) { return step.is_inside; });
   if (start == _steps.end()) {
@@ -299,10 +299,10 @@ double GlobeWindow::DrawRing(double huge) {
       turned += step.turned;
     }
     if (std::abs(turned) < kPi) {
-      return 0;
+      return Ring::Unseen;
     }
     AddFrame(huge);
-    return turned;
+    return turned > 0 ? Ring::HoldsInside : Ring::HoldsOutside;
   }
   std::rotate(_steps.begin(), start, _steps.end());
   const auto first = static_cast<uint32_t>(_xs.size());
@@ -343,27 +343,39 @@ double GlobeWindow::DrawRing(double huge) {
       begin != Point{_xs.back(), _ys.back()}) {
     Add(begin, _zs[first]);
   }
-  Close(first);
   double area = 0;
+  double length = 0;
   for (size_t at = first + 1; at < _xs.size(); ++at) {
     area += (_xs[at - 1] - _xs[first]) * (_ys[at] - _ys[first]) -
             (_xs[at] - _xs[first]) * (_ys[at - 1] - _ys[first]);
+    length += std::hypot(_xs[at] - _xs[at - 1], _ys[at] - _ys[at - 1]);
   }
-  return area;
+  constexpr double kRounding = 1e-15;
+  if (std::abs(area) <= kRounding * length) {
+    _xs.resize(first);
+    _ys.resize(first);
+    _zs.resize(first);
+    return Ring::Flat;
+  }
+  Close(first);
+  return area > 0 ? Ring::HoldsInside : Ring::HoldsOutside;
 }
 
 void GlobeWindow::DrawPolygon(const GlobeShape& shape,
                               std::span<const Run> rings) {
   Walk(shape, rings[0]);
   const auto shell = DrawRing(2 * kHuge);
+  if (shell == Ring::Flat) {
+    return;
+  }
   std::optional<size_t> outer;
   for (const auto& hole : rings.subspan(1)) {
     Walk(shape, hole);
-    if (DrawRing(kHuge) > 0) {
+    if (DrawRing(kHuge) == Ring::HoldsInside) {
       outer = _parts.size() - 1;
     }
   }
-  if (shell > 0) {
+  if (shell == Ring::HoldsInside) {
     return;
   }
   if (outer) {
@@ -371,14 +383,12 @@ void GlobeWindow::DrawPolygon(const GlobeShape& shape,
     return;
   }
   const bool is_around =
-    shell < 0 || !_parts.empty() ||
-    absl::c_any_of(
-      shape.Layers(),
-      [&](const GlobeShape::Layer& layer) {
-        return layer.dimension() == 2 &&
-               shape.At(layer.VertexOf(0)) == shape.At(rings[0].first) &&
-               s2shapeutil::ContainsBruteForce(layer, _frame.Back(1, {0, 0}));
-      });
+    shell == Ring::HoldsOutside || !_parts.empty() ||
+    absl::c_any_of(shape.Layers(), [&](const GlobeShape::Layer& layer) {
+      return layer.dimension() == 2 &&
+             shape.At(layer.VertexOf(0)) == shape.At(rings[0].first) &&
+             s2shapeutil::ContainsBruteForce(layer, _frame.Back(1, {0, 0}));
+    });
   if (is_around) {
     AddFrame(4 * kHuge);
     std::rotate(_parts.begin(), _parts.end() - 1, _parts.end());

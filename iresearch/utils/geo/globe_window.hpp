@@ -76,6 +76,13 @@ class GlobeWindow {
     uint32_t size;
   };
 
+  enum class Ring : uint8_t {
+    Unseen,
+    Flat,
+    HoldsInside,
+    HoldsOutside,
+  };
+
   static bool MixesDimensions(std::span<const Run> runs) noexcept;
 
   static duckdb::VertexType AxesOf(const GlobeShape& shape) noexcept {
@@ -91,7 +98,7 @@ class GlobeWindow {
   void DrawPolygon(const GlobeShape& shape, std::span<const Run> rings);
 
   void Walk(const GlobeShape& shape, const Run& run);
-  double DrawRing(double huge);
+  Ring DrawRing(double huge);
   void AddFrame(double size);
 
   void Add(const Point& at, double height);

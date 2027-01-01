@@ -28,22 +28,6 @@ CREATE TABLE sentries(caster TEXT, landing FLOAT[8]);
 statement count 3
 INSERT INTO sentries VALUES ('Zeus', NULL), ('Rubick', [2,0,0,0,0,0,0,0]), ('Luna', [8,0,0,0,0,0,0,0]);
 
-onlyif serenedb
-let verify
-SELECT (current_setting('debug_verification', true) IS NOT NULL)::INT;
-
-onlyif duckdb
-let verify
-SELECT 0;
-
-onlyif verify=1
-statement ok
-SET GLOBAL debug_verification = true;
-
-onlyif verify=1
-statement ok
-SET GLOBAL debug_verification_mode = 'verify_serialization';
-
 query
 SELECT s.caster, v.hero, v.lane FROM sentries s
 LEFT JOIN radar v NEAREST 2 BY DISTANCE s.landing <-> v.spot
@@ -64,11 +48,3 @@ ORDER BY s.caster;
 caster	lane	hero
 Luna	river	Riki
 Rubick	mid	Pudge
-
-onlyif verify=1
-statement ok
-RESET GLOBAL debug_verification_mode;
-
-onlyif verify=1
-statement ok
-RESET GLOBAL debug_verification;

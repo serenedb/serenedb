@@ -161,7 +161,8 @@ bool ReadsEveryRow(const ScanGlobalState& scan) {
 void FilterRecall::Start(ScanGlobalState& scan,
                          irs::ColFilterStateCache& states) {
   if (absl::c_none_of(scan.reader, LargeEnough) ||
-      !duckdb::Settings::Get<"sdb_filter_cache", bool>(*scan.client_context)) {
+      !duckdb::Settings::Get<duckdb::SdbFilterCacheSetting>(
+        *scan.client_context)) {
     return;
   }
   for (auto& cf : scan.col_filters) {

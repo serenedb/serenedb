@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #include <memory>
+#include <optional>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -64,7 +65,7 @@ class DictionaryDecoder {
  private:
   ColumnReader& reader;
   ResizeableBuffer& offset_buffer;
-  std::unique_ptr<RleBpDecoder> dict_decoder;
+  std::optional<RleBpDecoder> dict_decoder;
   SelectionVector valid_sel;
   SelectionVector dictionary_selection_vector;
   idx_t dictionary_size{0};

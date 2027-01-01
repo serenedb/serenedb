@@ -12,6 +12,7 @@
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/uhugeint.hpp"
@@ -292,51 +293,14 @@ void BindBitString(AggregateFunctionSet& bitstring_agg,
   bitstring_agg.AddFunction(function);
 }
 
-void GetBitStringAggregate(const LogicalType& type,
-                           AggregateFunctionSet& bitstring_agg) {
-  switch (type.id()) {
-    case LogicalType::TINYINT: {
-      return BindBitString<int8_t>(bitstring_agg, type.id());
-    }
-    case LogicalType::SMALLINT: {
-      return BindBitString<int16_t>(bitstring_agg, type.id());
-    }
-    case LogicalType::INTEGER: {
-      return BindBitString<int32_t>(bitstring_agg, type.id());
-    }
-    case LogicalType::BIGINT: {
-      return BindBitString<int64_t>(bitstring_agg, type.id());
-    }
-    case LogicalType::HUGEINT: {
-      return BindBitString<hugeint_t>(bitstring_agg, type.id());
-    }
-    case LogicalType::UTINYINT: {
-      return BindBitString<uint8_t>(bitstring_agg, type.id());
-    }
-    case LogicalType::USMALLINT: {
-      return BindBitString<uint16_t>(bitstring_agg, type.id());
-    }
-    case LogicalType::UINTEGER: {
-      return BindBitString<uint32_t>(bitstring_agg, type.id());
-    }
-    case LogicalType::UBIGINT: {
-      return BindBitString<uint64_t>(bitstring_agg, type.id());
-    }
-    case LogicalType::UHUGEINT: {
-      return BindBitString<uhugeint_t>(bitstring_agg, type.id());
-    }
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Unimplemented bitstring aggregate"));
-  }
-}
-
 }  // namespace
 
 AggregateFunctionSet BitstringAggFun::GetFunctions() {
   AggregateFunctionSet bitstring_agg("bitstring_agg");
   for (auto& type : LogicalType::Integral()) {
-    GetBitStringAggregate(type, bitstring_agg);
+    irs::Resolve<IntegralTypes>(type.InternalType(), [&]<typename T> {
+      BindBitString<T>(bitstring_agg, type.id());
+    });
   }
   return bitstring_agg;
 }

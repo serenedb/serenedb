@@ -389,9 +389,7 @@ void RowRanges::FoundEnd(idx_t end) {
     }
     WakeAllParked(wake);
   }
-  for (auto& state : wake) {
-    state.Callback();
-  }
+  CallbackAll(wake);
 }
 
 bool RowRanges::Parks(const TableFunctionInput& input) const {
@@ -656,9 +654,7 @@ void RowRanges::PassRead(idx_t to) {
     source.Release(to);
     WakeParked(wake);
   }
-  for (auto& state : wake) {
-    state.Callback();
-  }
+  CallbackAll(wake);
 }
 
 bool RowRanges::Idle(idx_t range, idx_t read_to) const {
@@ -668,11 +664,7 @@ bool RowRanges::Idle(idx_t range, idx_t read_to) const {
 
 bool RowRanges::ClaimCut(idx_t range, RowClaim& claim) {
   std::vector<InterruptState> wake;
-  absl::Cleanup notify = [&wake] {
-    for (auto& state : wake) {
-      state.Callback();
-    }
-  };
+  absl::Cleanup notify = [&wake] { CallbackAll(wake); };
   const auto turn = [&] {
     return failed || intake_drained || serving == range;
   };
@@ -715,11 +707,7 @@ void RowRanges::PassCut(idx_t end, std::shared_ptr<RowBytes> rest,
                         std::vector<RowView> views, idx_t read_to,
                         CSVState origin, idx_t line_end) {
   std::vector<InterruptState> wake;
-  absl::Cleanup notify = [&wake] {
-    for (auto& state : wake) {
-      state.Callback();
-    }
-  };
+  absl::Cleanup notify = [&wake] { CallbackAll(wake); };
   const absl::MutexLock guard(&lock);
   intake_begin = end;
   intake_carry = std::move(rest);
@@ -739,11 +727,7 @@ void RowRanges::PassCarry(std::shared_ptr<RowBytes> rest,
                           std::vector<RowView> views, idx_t read_to,
                           const RowSearch& search, bool idle) {
   std::vector<InterruptState> wake;
-  absl::Cleanup notify = [&wake] {
-    for (auto& state : wake) {
-      state.Callback();
-    }
-  };
+  absl::Cleanup notify = [&wake] { CallbackAll(wake); };
   const absl::MutexLock guard(&lock);
   intake_carry = std::move(rest);
   intake_views = std::move(views);
@@ -765,9 +749,7 @@ void RowRanges::FailIntake() {
     WakeAllParked(wake);
   }
   source.Nudge();
-  for (auto& state : wake) {
-    state.Callback();
-  }
+  CallbackAll(wake);
 }
 
 bool RowRanges::Failed() const {
@@ -1220,38 +1202,37 @@ idx_t RowWindow::FindLast(char byte, idx_t from) const {
   return DConstants::INVALID_INDEX;
 }
 
-bool RowWindow::Contains(char byte, idx_t from, idx_t to) const {
+template<typename Stops>
+bool RowWindow::AnySpan(idx_t from, idx_t to, Stops&& stops) const {
   to = std::min(to, parts_end);
-  if (byte == '\0' || from >= to) {
+  if (from >= to) {
     return false;
   }
   for (idx_t index = PartIndex(from);
        index < parts.size() && parts[index].offset < to; index++) {
     const auto& part = parts[index];
     const idx_t begin = std::max(part.offset, from);
-    if (memchr(part.data + (begin - part.offset), byte,
-               std::min(part.offset + part.size, to) - begin)) {
+    if (stops(
+          std::string_view(part.data + (begin - part.offset),
+                           std::min(part.offset + part.size, to) - begin))) {
       return true;
     }
   }
   return false;
 }
 
+bool RowWindow::Contains(char byte, idx_t from, idx_t to) const {
+  return byte != '\0' && AnySpan(from, to, [&](std::string_view span) {
+           return span.contains(byte);
+         });
+}
+
 bool RowWindow::Odd(char byte, idx_t from, idx_t to) const {
-  to = std::min(to, parts_end);
   bool odd = false;
-  if (from >= to) {
-    return odd;
-  }
-  for (idx_t index = PartIndex(from);
-       index < parts.size() && parts[index].offset < to; index++) {
-    const auto& part = parts[index];
-    const idx_t begin = std::max(part.offset, from);
-    odd = odd != OddCount(std::string_view(
-                            part.data + (begin - part.offset),
-                            std::min(part.offset + part.size, to) - begin),
-                          byte);
-  }
+  AnySpan(from, to, [&](std::string_view span) {
+    odd = odd != OddCount(span, byte);
+    return false;
+  });
   return odd;
 }
 
@@ -1409,9 +1390,34 @@ void RowRangeReader::Start(idx_t range_p, bool extract_p, bool release_p,
 }
 
 RowIntake::~RowIntake() {
-  if (open) {
+  if (stage != Stage::IDLE) {
     window.ranges.FailIntake();
   }
+}
+
+void RowIntake::Reserve(idx_t range_p) {
+  range = range_p;
+  idle = false;
+  stage = Stage::RESERVED;
+}
+
+bool RowIntake::Park(TableFunctionInput& input) {
+  return stage == Stage::RESERVED && window.ranges.Park(range, input);
+}
+
+RowTurn RowIntake::Take(idx_t want, optional_ptr<TableFunctionInput> input) {
+  if (stage == Stage::RESERVED && !Read(range, want)) {
+    return RowTurn::ENDED;
+  }
+  return Claim(input);
+}
+
+RowTurn RowIntake::TakeViews(idx_t want, std::vector<RowView>& views,
+                             optional_ptr<TableFunctionInput> input) {
+  if (stage == Stage::RESERVED && !ReadViews(range, want, views)) {
+    return RowTurn::ENDED;
+  }
+  return ClaimTurn(input);
 }
 
 bool RowIntake::Read(
@@ -1429,10 +1435,9 @@ bool RowIntake::Read(
     }
     return true;
   }
-  if (!ranges.ClaimRead(range, from)) {
+  if (!ClaimRead()) {
     return false;
   }
-  open = true;
   window.StartAhead(from);
   while (window.read_to - from < want && window.read_to < ranges.Size() &&
          !ranges.Failed()) {
@@ -1446,6 +1451,12 @@ bool RowIntake::Read(
   return true;
 }
 
+bool RowIntake::ClaimRead() {
+  const bool claimed = window.ranges.ClaimRead(range, from);
+  stage = claimed ? Stage::READ : Stage::IDLE;
+  return claimed;
+}
+
 RowTurn RowIntake::ClaimTurn(optional_ptr<TableFunctionInput> input) {
   auto& ranges = window.ranges;
   if (input && ranges.ParkCut(range, *input)) {
@@ -1453,7 +1464,8 @@ RowTurn RowIntake::ClaimTurn(optional_ptr<TableFunctionInput> input) {
     return RowTurn::PARKED;
   }
   if (!ranges.ClaimCut(range, claim)) {
-    open = false;
+    read_views.clear();
+    stage = Stage::IDLE;
     return RowTurn::ENDED;
   }
   SDB_PARK_ONCE_ON_FAILURE("hold_intake_cut");
@@ -1483,10 +1495,9 @@ bool RowIntake::ReadViews(idx_t range_p, idx_t want,
                           std::vector<RowView>& views) {
   range = range_p;
   auto& ranges = window.ranges;
-  if (!ranges.ClaimRead(range, from)) {
+  if (!ClaimRead()) {
     return false;
   }
-  open = true;
   views.clear();
   read_to = from;
   idx_t owners = 0;
@@ -1526,18 +1537,18 @@ void RowIntake::Cut(idx_t end, CSVState origin, idx_t line_end) {
   } else {
     window.ranges.Cut(end, window.Tail(text), window.read_to, origin, line_end);
   }
-  open = false;
+  stage = Stage::IDLE;
 }
 
 void RowIntake::CutViews(idx_t end, std::shared_ptr<RowBytes> rest) {
   window.ranges.Cut(end, std::move(rest), read_to, CSVState::RECORD_SEPARATOR,
                     DConstants::INVALID_INDEX);
-  open = false;
+  stage = Stage::IDLE;
 }
 
 void RowIntake::CarryViews(std::shared_ptr<RowBytes> rest) {
   window.ranges.CarryOn(std::move(rest), read_to, RowSearch(), idle);
-  open = false;
+  stage = Stage::IDLE;
 }
 
 void RowIntake::CarryOn(const RowSearch& search) {
@@ -1550,7 +1561,7 @@ void RowIntake::CarryOn(const RowSearch& search) {
     window.ranges.CarryOn(std::move(window.bytes), read_to, search, idle);
   }
   window.read_to = claim.begin;
-  open = false;
+  stage = Stage::IDLE;
 }
 
 bool RowRangeReader::ReadIntake(idx_t range_p, bool extract_p, bool release_p,

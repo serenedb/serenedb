@@ -354,22 +354,6 @@ void ApplyDeferredClaim(ScanGlobalState& state, DeferredBuild&& built) {
   AddDeferredChecks(state, state.deferred_checks);
 }
 
-void NullMissingDistances(duckdb::Vector& distances, duckdb::idx_t count) {
-  const auto* data = duckdb::FlatVector::GetData<float>(distances);
-  bool owned = false;
-  for (duckdb::idx_t i = 0; i != count; ++i) {
-    if (!std::isnan(data[i])) {
-      continue;
-    }
-    auto& validity = duckdb::FlatVector::ValidityMutable(distances);
-    if (!owned) {
-      validity.Initialize(count);
-      owned = true;
-    }
-    validity.SetInvalid(i);
-  }
-}
-
 template<typename RowOf>
 void FillPlaces(const search::StoreVersion& version, uint32_t seg,
                 duckdb::idx_t count, duckdb::Vector& out, RowOf&& row_of) {
@@ -852,7 +836,7 @@ void FetchLocalState::EnsureHitBatcher(const ScanGlobalState& g) {
     hit_batcher = std::make_unique<irs::HitBatcher>(
       g.cs_projections,
       g.needs_lookup ? term_dict::kPKFieldId : irs::field_limits::invalid(),
-      g.ScanScore(), g.remote);
+      g.ScanScore(), g.vector_scorer && g.vector_scorer->PerRow(), g.remote);
   }
 }
 
@@ -996,7 +980,8 @@ duckdb::idx_t EmitReadyBatch(duckdb::ClientContext&, ScanGlobalState& g,
   WriteRowPositions(g, batch.seg, batch.docs, output);
   WriteVirtualColumns(g, batch.count, batch.score_vec, output);
   if (g.ScanScore() && g.vector_scorer && g.vector_scorer->PerRow()) {
-    NullMissingDistances(output.data[g.score_output_idx], batch.count);
+    irs::detail::NullMissingDistances(output.data[g.score_output_idx],
+                                      batch.count);
   }
   return batch.count;
 }

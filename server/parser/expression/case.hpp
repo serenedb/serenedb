@@ -33,6 +33,7 @@ struct CaseCheck {
   friend H AbslHashValue(H state, const CaseCheck& check) {
     return H::combine(std::move(state), check.when_expr, check.then_expr);
   }
+  CaseCheck Copy() const { return {when_expr->Copy(), then_expr->Copy()}; }
 
   void Serialize(Serializer& serializer) const;
   static CaseCheck Deserialize(Deserializer& deserializer);

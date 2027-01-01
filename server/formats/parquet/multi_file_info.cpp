@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include <atomic>
+#include <optional>
 #include <utility>
 
 #include "iresearch/io/files/file_list.hpp"
@@ -151,19 +152,11 @@ static std::vector<PartitionStatistics> GetCachedPartitionStats(
     // no cached metadata - bail
     return result;
   }
-  ParquetFileMetadataCache::EncryptionKeyHash encryption_key_hash{};
-  optional_ptr<const ParquetFileMetadataCache::EncryptionKeyHash>
-    encryption_key_hash_ptr;
+  std::optional<ParquetFileMetadataCache::EncryptionKeyHash> key_hash;
   // first check if all caches are valid and there are no deletes
   for (auto& cache : cached_metadata) {
-    if (cache.metadata->IsEncrypted() && encryption_config &&
-        !encryption_key_hash_ptr) {
-      encryption_key_hash =
-        ParquetFileMetadataCache::CreateEncryptionKeyHash(*encryption_config);
-      encryption_key_hash_ptr = encryption_key_hash;
-    }
     if (!cache.metadata->CanUseMetadataStatistics(encryption_config,
-                                                  encryption_key_hash_ptr)) {
+                                                  key_hash)) {
       return result;
     }
     if (cache.has_deletes) {

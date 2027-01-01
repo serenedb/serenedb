@@ -206,6 +206,31 @@ statement ok
 DROP TYPE aer_side;
 
 
+# a condition on the name of the only value of a column
+statement ok
+CREATE TYPE aer_step AS ENUM ('new', 'run', 'done');
+
+
+statement ok
+CREATE TABLE aer_steps (id INT, s aer_step);
+
+
+statement ok
+INSERT INTO aer_steps SELECT i, 'run' FROM generate_series(1, 3000) AS g(i);
+
+
+statement ok
+ALTER TYPE aer_step RENAME VALUE 'run' TO 'running';
+
+
+query
+SELECT count(*) FILTER (WHERE length(s::text) = 7) AS n, (SELECT count(*) FROM aer_steps WHERE length(s::text) = 7) AS long, (SELECT count(*) FROM aer_steps WHERE length(s::text) = 3) AS short,
+  (SELECT count(*) FROM aer_steps WHERE s::text LIKE 'runn%') AS starts, (SELECT count(*) FROM aer_steps WHERE upper(s::text) = 'RUNNING') AS computed, (SELECT count(*) FROM aer_steps WHERE s::text <> 'running') AS others FROM aer_steps;
+----
+n	long	short	starts	computed	others
+3000	3000	0	3000	3000	0
+
+
 # the same array in many rows, read as it is, as text, as JSON and by a condition
 statement ok
 CREATE TYPE aer_color AS ENUM ('red', 'green', 'blue');

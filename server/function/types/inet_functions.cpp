@@ -525,10 +525,7 @@ static void HostFunction(DataChunk& args, ExpressionState& state,
       return StringVector::WriteToHeap(
         allocator, INET_MAX_LENGTH + 1, [&](char* buffer) {
           const auto size = ipaddress_to_string(AddressOf(input), buffer);
-          if (size == 0) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                            ERR_MSG("Invalid IP address type"));
-          }
+          SDB_ENSURE(size != 0, "Invalid IP address type");
           return size;
         });
     });

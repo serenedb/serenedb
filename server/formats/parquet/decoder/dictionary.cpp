@@ -39,9 +39,7 @@ void DictionaryDecoder::InitializeDictionary(
   filter_cache.reset();
   filter_rejects_null = false;
   can_have_nulls = has_defines;
-  if (!dictionary_selection_vector.IsSet()) {
-    dictionary_selection_vector.Initialize(STANDARD_VECTOR_SIZE + 1);
-  }
+  dictionary_selection_vector.Initialize(STANDARD_VECTOR_SIZE + 1);
   dictionary_selection_vector.set_index(STANDARD_VECTOR_SIZE, dictionary_size);
 
   // we use the last entry as a NULL, dictionary vectors don't have a separate

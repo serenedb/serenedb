@@ -13,7 +13,6 @@
 
 #include <absl/container/fixed_array.h>
 
-#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -93,12 +92,9 @@ OperatorResultType PhysicalPivot::Execute(ExecutionContext& context,
       input.data[bound_pivot.group_count + aggr]);
     value_lists[aggr] = lists;
     for (idx_t r = 0; r < row_count; ++r) {
-      if (position_lists_validity.RowIsValid(r) &&
-          position_lists[r].length != lists[r].length) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
-          ERR_MSG("Pivot - unaligned lists between values and columns!?"));
-      }
+      SDB_ENSURE(!position_lists_validity.RowIsValid(r) ||
+                   position_lists[r].length == lists[r].length,
+                 "Pivot - unaligned lists between values and columns!?");
     }
   }
 

@@ -908,11 +908,8 @@ XmlOption DeserializeContext::SessionXmlOption() {
   return *xml_option;
 }
 
-DeserializeContext::SessionZone::SessionZone(duckdb::ClientContext* client) {
-  if (!client) {
-    return;
-  }
-  const auto name = duckdb::Settings::Get<"TimeZone", std::string>(*client);
+DeserializeContext::SessionZone::SessionZone(duckdb::ClientContext& client) {
+  const auto name = duckdb::Settings::Get<"TimeZone", std::string>(client);
   if (!IsUtcTimeZoneName(name)) {
     calendar =
       duckdb::Calendar::TryCreate({}, duckdb::ICUHelpers::TryGetTimeZone(name));

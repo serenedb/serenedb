@@ -345,11 +345,9 @@ namespace {
 
 optional_ptr<const ReplacementBinding> NextReplacement(
   const BindingReplacementGraph& graph, ColumnBinding binding, size_t depth) {
-  auto next = graph.Find(binding);
-  if (next && depth == std::ranges::size(graph)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Cyclic column binding replacements"));
-  }
+  const auto next = graph.Find(binding);
+  SDB_ENSURE(!next || depth < std::ranges::size(graph),
+             "Cyclic column binding replacements");
   return next;
 }
 

@@ -274,15 +274,14 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     }
   }
   if (arguments.size() != parameters.size()) {
-    for (const auto& [name, position] : parameters) {
+    for (const auto& [name, _] : parameters) {
       const auto [it, inserted] = arguments.try_emplace(name);
       if (!inserted) {
         continue;
       }
       Value variable;
-      if (!context.config.GetUserVariable(name, variable)) {
-        PreparedStatement::ThrowMissing({{position, name}});
-      }
+      SDB_ENSURE(context.config.GetUserVariable(name, variable),
+                 "no value for parameter ", name);
       it->second = BoundParameterData{std::move(variable)};
     }
   }

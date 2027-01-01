@@ -154,7 +154,7 @@ idx_t ExpressionExecutor::SelectExpression(
 }
 
 idx_t ExpressionExecutor::SelectExpression(
-  DataChunk& input, optional_ptr<SelectionVector> true_sel,
+  DataChunk& input, SelectionVector& true_sel,
   optional_ptr<SelectionVector> false_sel,
   optional_ptr<SelectionVector> current_sel, idx_t current_count) {
   D_ASSERT(expressions.size() == 1);
@@ -162,7 +162,7 @@ idx_t ExpressionExecutor::SelectExpression(
   SetChunk(&input);
   idx_t selected_tuples =
     Select(*expressions[0], RootState(0), current_sel.get(), current_count,
-           true_sel.get(), false_sel.get());
+           &true_sel, false_sel.get());
   return selected_tuples;
 }
 
@@ -552,7 +552,7 @@ idx_t ExpressionExecutor::Select(const Expression& expr, ExpressionState* state,
   if (count == 0) {
     return 0;
   }
-  D_ASSERT(true_sel || false_sel);
+  D_ASSERT(true_sel);
   D_ASSERT(expr.GetReturnType().id() == LogicalTypeId::BOOLEAN);
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_CONJUNCTION:
@@ -567,36 +567,30 @@ idx_t ExpressionExecutor::Select(const Expression& expr, ExpressionState* state,
   }
 }
 
-template<bool MAPPED, bool NO_NULL, bool HAS_TRUE_SEL, bool HAS_FALSE_SEL>
+template<bool MAPPED, bool NO_NULL, bool HAS_FALSE_SEL>
 static inline idx_t DefaultSelectLoop(const SelectionVector* bsel,
                                       const uint8_t* IRS_RESTRICT bdata,
                                       ValidityMask& mask,
                                       const SelectionVector* sel, idx_t count,
                                       SelectionVector* true_sel,
                                       SelectionVector* false_sel) {
-  D_ASSERT(!HAS_TRUE_SEL || count <= true_sel->Capacity());
+  D_ASSERT(count <= true_sel->Capacity());
   D_ASSERT(!HAS_FALSE_SEL || count <= false_sel->Capacity());
-  auto* const accepted = HAS_TRUE_SEL ? true_sel->data() : nullptr;
+  auto* const accepted = true_sel->data();
   auto* const rejected = HAS_FALSE_SEL ? false_sel->data() : nullptr;
   idx_t true_count = 0, false_count = 0;
   for (idx_t i = 0; i < count; i++) {
     const auto result_idx = UnsafeNumericCast<sel_t>(sel->get_index(i));
     const auto bidx = bsel->get_index(MAPPED ? result_idx : i);
     if ((NO_NULL || mask.RowIsValid(bidx)) && bdata[bidx] > 0) {
-      if constexpr (HAS_TRUE_SEL) {
-        accepted[true_count++] = result_idx;
-      }
+      accepted[true_count++] = result_idx;
     } else {
       if constexpr (HAS_FALSE_SEL) {
         rejected[false_count++] = result_idx;
       }
     }
   }
-  if constexpr (HAS_TRUE_SEL) {
-    return true_count;
-  } else {
-    return count - false_count;
-  }
+  return true_count;
 }
 
 template<bool MAPPED, bool NO_NULL>
@@ -604,20 +598,14 @@ static inline idx_t DefaultSelectSwitch(UnifiedVectorFormat& idata,
                                         const SelectionVector* sel, idx_t count,
                                         SelectionVector* true_sel,
                                         SelectionVector* false_sel) {
-  if (true_sel && false_sel) {
-    return DefaultSelectLoop<MAPPED, NO_NULL, true, true>(
-      idata.sel, UnifiedVectorFormat::GetData<uint8_t>(idata), idata.validity,
-      sel, count, true_sel, false_sel);
-  } else if (true_sel) {
-    return DefaultSelectLoop<MAPPED, NO_NULL, true, false>(
-      idata.sel, UnifiedVectorFormat::GetData<uint8_t>(idata), idata.validity,
-      sel, count, true_sel, false_sel);
-  } else {
-    D_ASSERT(false_sel);
-    return DefaultSelectLoop<MAPPED, NO_NULL, false, true>(
+  if (false_sel) {
+    return DefaultSelectLoop<MAPPED, NO_NULL, true>(
       idata.sel, UnifiedVectorFormat::GetData<uint8_t>(idata), idata.validity,
       sel, count, true_sel, false_sel);
   }
+  return DefaultSelectLoop<MAPPED, NO_NULL, false>(
+    idata.sel, UnifiedVectorFormat::GetData<uint8_t>(idata), idata.validity,
+    sel, count, true_sel, false_sel);
 }
 
 template<bool MAPPED>

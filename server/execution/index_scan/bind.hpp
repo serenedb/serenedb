@@ -317,7 +317,8 @@ struct ScanBindData final : duckdb::FunctionData {
   bool ReadsParametersAtExecution() const final;
   void SetFilter(irs::Filter::ptr filter);
   bool IsPointRead() const final {
-    return pinned_key != PinnedKey::None && MayPinKey() && !score.HasTopK();
+    SDB_ASSERT(pinned_key == PinnedKey::None || MayPinKey());
+    return pinned_key != PinnedKey::None && !score.HasTopK();
   }
   bool MayPinKey() const noexcept {
     return relation.OnTable() && !score.vector && !ts_dict.Active() &&

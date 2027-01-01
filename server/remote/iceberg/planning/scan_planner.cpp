@@ -385,12 +385,9 @@ IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(
     }
   }
   const auto entry = partitions.find(file_path);
-  if (entry != partitions.end()) {
-    return entry->second;
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-    ERR_MSG("Could not find data file '", file_path, "' in manifest entries"));
+  SDB_ENSURE(entry != partitions.end(), "Could not find data file '", file_path,
+             "' in manifest entries");
+  return entry->second;
 }
 
 std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(

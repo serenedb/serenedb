@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/runtime/log/logger.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/expression_binder/insert.hpp"
@@ -50,9 +51,10 @@ static void WarnIfDecimalScaleIsReduced(
 }
 
 BoundStatement Binder::Bind(ExpressionListRef& expr) {
+  SDB_ASSERT(!expr.values.empty());
   BoundStatement result{.types = std::move(expr.expected_types),
                         .names = std::move(expr.expected_names)};
-  if (result.names.empty() && !expr.values.empty()) {
+  if (result.names.empty()) {
     const auto columns = expr.values.front().size();
     result.names.reserve(columns);
     for (idx_t i = 0; i < columns; ++i) {
@@ -84,7 +86,7 @@ BoundStatement Binder::Bind(ExpressionListRef& expr) {
       }
     }
   }
-  if (infer_types && !expr.values.empty()) {
+  if (infer_types) {
     // there are no types specified, or some types were left invalid
     // we have to figure out the result types for those columns
     // for each column, we iterate over all of the expressions and select the

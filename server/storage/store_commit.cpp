@@ -669,12 +669,11 @@ std::shared_ptr<const irs::DocRemoval> FinishRemoval(Mapped&& mapped) {
   auto removal = std::make_shared<irs::DocRemoval>();
   removal->groups.reserve(mapped.size());
   for (auto& [id, docs] : mapped) {
-    if (!docs.Empty()) {
-      removal->groups.push_back({
-        .segment = id,
-        .docs = std::move(docs).Finish(irs::DocumentMaskBuilder::kCanonical),
-      });
-    }
+    SDB_ASSERT(!docs.Empty());
+    removal->groups.push_back({
+      .segment = id,
+      .docs = std::move(docs).Finish(irs::DocumentMaskBuilder::kCanonical),
+    });
   }
   return removal;
 }

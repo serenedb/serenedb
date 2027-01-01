@@ -71,10 +71,12 @@ static string_t HandleString(Vector& vec, std::string_view text) {
         quoted = quoted ? '\0' : c;
         return next;
       }
-      if (RESPECT_SCOPES && !quoted && DuckDBListGrammar::Closer(c)) {
-        next =
-          std::min(DuckDBListGrammar::SkipGroup(text, at, [] { return true; }),
-                   text.size());
+      if constexpr (RESPECT_SCOPES) {
+        if (!quoted && DuckDBListGrammar::Closer(c)) {
+          next = std::min(
+            DuckDBListGrammar::SkipGroup(text, at, [] { return true; }),
+            text.size());
+        }
       }
       memcpy(out, text.data() + at, next - at);
       out += next - at;

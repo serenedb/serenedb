@@ -40,6 +40,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/json/document.hpp"
@@ -62,7 +63,7 @@ struct InputFailure {
 
 struct DeserializeContext {
   struct SessionZone {
-    explicit SessionZone(duckdb::ClientContext* client);
+    explicit SessionZone(duckdb::ClientContext& client);
 
     std::unique_ptr<duckdb::Calendar> calendar;
     std::shared_ptr<const duckdb::ZoneLUT> lut;
@@ -85,7 +86,8 @@ struct DeserializeContext {
 
   const SessionZone& GetSessionZone() {
     if (!session_zone) {
-      session_zone.emplace(client);
+      SDB_ASSERT(client);
+      session_zone.emplace(*client);
     }
     return *session_zone;
   }

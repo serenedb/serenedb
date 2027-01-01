@@ -842,19 +842,20 @@ void BuildGraph(HnswGraphWriter& graph, const Factory& factory,
 }
 
 struct HnswOriginals {
-  const ColumnReader* col = nullptr;
-  ReadContext* ctx = nullptr;
-  bool normalize = false;
+  const ColumnReader& col;
+  ReadContext& ctx;
+  uint32_t d;
+  bool normalize;
 };
 
 inline constexpr uint32_t kHnswOriginalsWindow = 32768;
 
 template<typename Factory>
-void BuildGraphStreamed(HnswGraphWriter& graph, const Factory& factory,
-                        std::span<const uint8_t> valid, uint32_t m,
-                        uint32_t ef_construction, uint64_t seed,
-                        const Workers& workers, const HnswOriginals& src,
-                        uint32_t d) {
+void BuildGraph(HnswGraphWriter& graph, const Factory& factory,
+                std::span<const uint8_t> valid, uint32_t m,
+                uint32_t ef_construction, uint64_t seed, const Workers& workers,
+                const HnswOriginals& src) {
+  const auto d = src.d;
   const auto rows = valid.size();
   const auto nodes = SeedGraph(graph, valid, m, seed);
   if (nodes.empty()) {
@@ -901,7 +902,7 @@ void BuildGraphStreamed(HnswGraphWriter& graph, const Factory& factory,
     run_span(span, true);
   };
 
-  VectorBatches{*src.col, *src.ctx}.Read(
+  VectorBatches{src.col, src.ctx}.Read(
     0, rows,
     [&](uint64_t first, size_t n, const float* src_rows,
         const duckdb::ValidityMask& /*mask*/) {
@@ -922,21 +923,16 @@ void BuildGraphStreamed(HnswGraphWriter& graph, const Factory& factory,
   job.SetWindow(nullptr, 0, 0);
 }
 
-template<typename Factory>
+template<typename Factory, typename... Originals>
 void BuildDispatch(HnswGraphWriter& graph, const Factory& factory,
                    std::span<const uint8_t> valid, uint32_t m, uint32_t ef,
                    uint64_t seed, const MergeDonor& donor,
-                   const Workers& workers, const HnswOriginals& src,
-                   uint32_t d) {
+                   const Workers& workers, const Originals&... originals) {
   if (donor.index &&
       BuildGraphFromMerge(graph, factory, valid, m, ef, seed, donor, workers)) {
     return;
   }
-  if (src.col) {
-    BuildGraphStreamed(graph, factory, valid, m, ef, seed, workers, src, d);
-    return;
-  }
-  BuildGraph(graph, factory, valid, m, ef, seed, workers);
+  BuildGraph(graph, factory, valid, m, ef, seed, workers, originals...);
 }
 
 inline constexpr size_t kPanoramaMinRows = 1024;
@@ -1190,7 +1186,7 @@ void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
       const auto factory = MakeCodeFactory(_codes, _record_size, *stats, {}, _d,
                                            vectors.data(), _rows, pair_terms);
       BuildDispatch(_graph, factory, valid, m, ef, kHnswBuildSeed, donor,
-                    workers, HnswOriginals{}, _d);
+                    workers);
       return;
     }
   }
@@ -1230,9 +1226,9 @@ void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
     const auto factory = MakeCodeFactory(
       _codes, _record_size, *stats, _centroid, _d, nullptr, _rows, pair_terms);
     const HnswOriginals originals{
-      .col = &col, .ctx = &ctx, .normalize = normalize};
+      .col = col, .ctx = ctx, .d = _d, .normalize = normalize};
     BuildDispatch(_graph, factory, valid, m, ef, kHnswBuildSeed, donor, workers,
-                  originals, _d);
+                  originals);
     return;
   }
 
@@ -1252,8 +1248,8 @@ void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
   const float* base = raw_build ? build_vectors.data() : _vectors.data();
   Resolve<RawMetricAxis>(_info.metric, [&]<VectorMetric M> {
     HnswRawDistFactory<M> factory{.base = base, .d = _d};
-    BuildDispatch(_graph, factory, valid, m, ef, kHnswBuildSeed, donor, workers,
-                  HnswOriginals{}, _d);
+    BuildDispatch(_graph, factory, valid, m, ef, kHnswBuildSeed, donor,
+                  workers);
   });
 }
 

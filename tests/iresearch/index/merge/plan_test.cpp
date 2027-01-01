@@ -1412,8 +1412,8 @@ TEST_F(ColumnCopyTest, InputsOfAnotherCompressionAreEncodedAnew) {
     AddSegment(kEligibleRows, FillRow);
     AddSegment(kEligibleRows, FillRowWithNulls);
     for (const auto to : tests::kCompressions) {
-      SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(from), " to ",
-                                magic_enum::enum_name(to)));
+      SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(from.kind), " to ",
+                                magic_enum::enum_name(to.kind)));
       _merge_columns = Compressed(kReal, to);
       const auto out = MemoryDir();
       std::span<const irs::MergeUnit> units;

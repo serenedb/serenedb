@@ -278,7 +278,7 @@ class CodecFilterTest : public TestBase {
       const auto filter_state =
         duckdb::ExpressionFilterState::Initialize(*con.context, filter);
       for (size_t i = 0; i != readers.size(); ++i) {
-        SCOPED_TRACE(magic_enum::enum_name(kCompressions[i]));
+        SCOPED_TRACE(magic_enum::enum_name(kCompressions[i].kind));
         CheckForm(c, form, *filter_state, rows, expected, *readers[i]);
       }
     }

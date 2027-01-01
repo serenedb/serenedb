@@ -563,7 +563,7 @@ INSTANTIATE_TEST_SUITE_P(Compression, RerankExactDistancesTest,
                          ::testing::ValuesIn(tests::kCompressions),
                          [](const auto& info) {
                            return std::string{
-                             magic_enum::enum_name(info.param)};
+                             magic_enum::enum_name(info.param.kind)};
                          });
 
 TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {

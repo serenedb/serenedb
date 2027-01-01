@@ -30,7 +30,7 @@
 #include <limits>
 #include <optional>
 #include <random>
-#include <unordered_map>
+#include <map>
 #include <unordered_set>
 
 #include "iresearch/formats/column/columns_writer.hpp"
@@ -2140,7 +2140,7 @@ TEST_P(MergeWriterTestCase, MergesWriteAColumnInItsDeclaredCompression) {
   for (size_t row = 0; row < 2 * kDocsPerSegment; ++row) {
     raw += value(row).size();
   }
-  std::unordered_map<irs::Compression, uint64_t> bytes;
+  std::map<irs::Compression, uint64_t> bytes;
   for (const auto compression : tests::kCompressions) {
     SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     const irs::FunctionFieldOptions field_options{

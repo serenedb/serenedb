@@ -284,7 +284,7 @@ INSTANTIATE_TEST_SUITE_P(
   Texts, LengthScanTest,
   testing::Combine(testing::ValuesIn(tests::kCompressions), testing::Bool()),
   [](const auto& info) {
-    return absl::StrCat(magic_enum::enum_name(std::get<0>(info.param)),
+    return absl::StrCat(magic_enum::enum_name(std::get<0>(info.param).kind),
                         std::get<1>(info.param) ? "Repeated" : "Distinct");
   });
 

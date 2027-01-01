@@ -1197,6 +1197,9 @@ def test_char_oid18_text_param(conn, param, text):
     [
         (27, 0, b"abc", "22P02"),
         (18, 1, b"ab", "22P03"),
+        (1562, 1, b"\x00\x00\x00", "22P03"),
+        (1562, 1, struct.pack("!i", -1), "22P03"),
+        (1562, 1, struct.pack("!i", 9) + b"\xff", "22P03"),
         (3904, 0, b"garbage", "22P02"),
         (3904, 1, b"", "22P03"),
         (3904, 1, b"\x02", "22P03"),
@@ -1433,6 +1436,22 @@ def _array_of(oid, *elements):
     for element in elements:
         out += struct.pack("!i", len(element)) + element
     return out
+
+
+@pytest.mark.parametrize("nbits", [0, 1, 7, 8, 9, 63, 64, 65, 88, 89, 137])
+def test_binary_bit_parameter_and_array_element(conn, nbits):
+    payload = (b"\x95\x3b\xe7" * 6)[:(nbits + 7) // 8]
+    bits = struct.pack("!i", nbits) + payload
+    expected = "".join(f"{byte:08b}" for byte in payload)[:nbits].encode()
+    conn.parse("", "SELECT a, b, bit_count(b) FROM "
+                   "(SELECT $1::varbit AS a, ($2::varbit[])[2] AS b) t")
+    conn.bind("", "", params=(bits, _array_of(1562, struct.pack("!i", 0), bits)),
+              formats=(1,))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert all_fields(m) == [expected, expected, str(expected.count(b"1")).encode()]
 
 
 _TS = _micros_since_2000(2024, 1, 2, 3, 4, 5)

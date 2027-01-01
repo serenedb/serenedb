@@ -750,7 +750,7 @@ static void SizeMemberTexts(const TextColumn& column, idx_t begin, idx_t count,
                             uint32_t* sizes) {
   const auto& texts = *static_cast<const JSONTexts*>(column.state);
   for (idx_t i = 0; i < count; i++) {
-    sizes[i] = NumericCast<uint32_t>(texts.Length(begin + i));
+    sizes[i] = string_t::CheckedSize(texts.Length(begin + i));
   }
 }
 
@@ -767,7 +767,7 @@ static void WriteMemberTexts(const TextColumn& column, idx_t begin, idx_t count,
 static void SizeConstant(const TextColumn& column, idx_t, idx_t count,
                          uint32_t* sizes) {
   const auto& text = *static_cast<const std::string_view*>(column.state);
-  std::fill_n(sizes, count, NumericCast<uint32_t>(text.size()));
+  std::fill_n(sizes, count, string_t::CheckedSize(text.size()));
 }
 
 static void WriteConstant(const TextColumn& column, idx_t, idx_t count,
@@ -1160,11 +1160,7 @@ static JSONTexts EncodeValues(JSONEncodeContext& ctx, Vector& value_v,
 }
 
 static string_t TextString(const JSONTexts& texts, idx_t row) {
-  const auto size = texts.Length(row);
-  if (size > string_t::MAX_STRING_SIZE) {
-    string_t::ThrowTooLarge(size);
-  }
-  return string_t(texts.Begin(row), UnsafeNumericCast<uint32_t>(size));
+  return string_t(texts.Begin(row), string_t::CheckedSize(texts.Length(row)));
 }
 
 static void WriteTexts(const JSONTexts& texts, idx_t count, Vector& result) {

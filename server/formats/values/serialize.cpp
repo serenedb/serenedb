@@ -1196,7 +1196,9 @@ struct EnumRender {
         duckdb::EnumType::GetValuesInsertOrder(data.logical_type))},
       values{duckdb::UnifiedVectorFormat::GetData<Index>(data.unified)} {}
 
-  size_t Size(duckdb::idx_t idx) const { return labels[values[idx]].GetSize(); }
+  uint32_t Size(duckdb::idx_t idx) const {
+    return static_cast<uint32_t>(labels[values[idx]].GetSize());
+  }
   char* Write(duckdb::idx_t idx, char* out) const {
     return PutText(out, labels[values[idx]].AsView());
   }
@@ -1404,11 +1406,16 @@ class ExactNode final : public TextNode {
     const auto& render = *self._render;
     const duckdb::VectorRows rows{self._data->unified};
     const auto null_size = static_cast<uint32_t>(self._null_text.size());
+    size_t largest = 0;
     for (duckdb::idx_t i = 0; i < count; ++i) {
       const auto idx = rows.Index(begin + i);
-      sizes[i] =
-        rows.Valid(idx) ? static_cast<uint32_t>(render.Size(idx)) : null_size;
+      const auto size = rows.Valid(idx) ? render.Size(idx) : null_size;
+      if constexpr (sizeof(size) > sizeof(uint32_t)) {
+        largest = std::max(largest, size);
+      }
+      sizes[i] = static_cast<uint32_t>(size);
     }
+    duckdb::string_t::CheckedSize(largest);
   }
 
   static void Write(const TextColumn& column, duckdb::idx_t begin,
@@ -1903,7 +1910,7 @@ class ArrayNode final : public TextNode {
         list, [&](duckdb::idx_t offset, duckdb::idx_t length) IRS_FORCE_INLINE {
           size += self._leaves.Size(offset, length);
         });
-      sizes[i] = duckdb::NumericCast<uint32_t>(size);
+      sizes[i] = duckdb::string_t::CheckedSize(size);
     }
   }
 

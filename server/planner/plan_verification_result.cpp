@@ -14,7 +14,8 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 
@@ -67,8 +68,9 @@ static uint8_t PathComponentOrder(
     case LogicalPlanVerificationPathComponentType::EXPRESSION_CHILD:
       return 2;
   }
-  throw InternalException(
-    "Unknown logical plan verification path component type");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Unknown logical plan verification path component type"));
 }
 
 bool LogicalPlanVerificationPath::operator<(
@@ -100,10 +102,6 @@ bool LogicalPlanVerificationFunctionIdentity::IsValid() const {
     }
   }
   return true;
-}
-
-bool LogicalPlanVerificationTypeMismatch::IsValid() const {
-  return expected_type.IsComplete() && actual_type.IsComplete();
 }
 
 LogicalPlanVerificationConstructIdentity
@@ -153,14 +151,6 @@ LogicalPlanVerificationConstructIdentity::BindingTypeMismatch(
 }
 
 LogicalPlanVerificationConstructIdentity
-LogicalPlanVerificationConstructIdentity::Extension(std::string identifier) {
-  LogicalPlanVerificationConstructIdentity result;
-  result.type = LogicalPlanVerificationConstructType::EXTENSION;
-  result.identifier = std::move(identifier);
-  return result;
-}
-
-LogicalPlanVerificationConstructIdentity
 LogicalPlanVerificationConstructIdentity::ExportFeature(
   std::string identifier) {
   LogicalPlanVerificationConstructIdentity result;
@@ -178,20 +168,19 @@ bool LogicalPlanVerificationConstructIdentity::IsValid() const {
   }
   switch (type) {
     case LogicalPlanVerificationConstructType::LOGICAL_OPERATOR:
-      return logical_operator.has_value() &&
+      return logical_operator &&
              *logical_operator != LogicalOperatorType::LOGICAL_INVALID;
     case LogicalPlanVerificationConstructType::EXPRESSION:
-      return expression.has_value() && *expression != ExpressionClass::INVALID;
+      return expression && *expression != ExpressionClass::INVALID;
     case LogicalPlanVerificationConstructType::FUNCTION:
     case LogicalPlanVerificationConstructType::SOURCE_FUNCTION:
-      return function.has_value() && function->IsValid();
+      return function && function->IsValid();
     case LogicalPlanVerificationConstructType::LOGICAL_TYPE:
-      return logical_type.has_value() && logical_type->IsComplete();
+      return logical_type && logical_type->IsComplete();
     case LogicalPlanVerificationConstructType::BINDING_TYPE_MISMATCH:
-      return type_mismatch.has_value() && type_mismatch->IsValid();
-    case LogicalPlanVerificationConstructType::EXTENSION:
+      return type_mismatch && type_mismatch->IsValid();
     case LogicalPlanVerificationConstructType::EXPORT_FEATURE:
-      return identifier.has_value() && !identifier->empty();
+      return identifier && !identifier->empty();
     default:
       return false;
   }
@@ -278,10 +267,10 @@ bool LogicalPlanVerificationConstructIdentity::operator<(
       if (function == other.function) {
         return false;
       }
-      if (!function.has_value()) {
+      if (!function) {
         return true;
       }
-      if (!other.function.has_value()) {
+      if (!other.function) {
         return false;
       }
       return FunctionIdentityLess(*function, *other.function);
@@ -289,10 +278,10 @@ bool LogicalPlanVerificationConstructIdentity::operator<(
       if (logical_type == other.logical_type) {
         return false;
       }
-      if (!logical_type.has_value()) {
+      if (!logical_type) {
         return true;
       }
-      if (!other.logical_type.has_value()) {
+      if (!other.logical_type) {
         return false;
       }
       return SerializedLess(*logical_type, *other.logical_type);
@@ -300,14 +289,13 @@ bool LogicalPlanVerificationConstructIdentity::operator<(
       if (type_mismatch == other.type_mismatch) {
         return false;
       }
-      if (!type_mismatch.has_value()) {
+      if (!type_mismatch) {
         return true;
       }
-      if (!other.type_mismatch.has_value()) {
+      if (!other.type_mismatch) {
         return false;
       }
       return TypeMismatchLess(*type_mismatch, *other.type_mismatch);
-    case LogicalPlanVerificationConstructType::EXTENSION:
     case LogicalPlanVerificationConstructType::EXPORT_FEATURE:
       return identifier < other.identifier;
     default:
@@ -326,8 +314,6 @@ static bool PhaseAllowsIssue(LogicalPlanVerificationPhase phase,
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPRESSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_SOURCE:
-        case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
-        case LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT:
         case LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT:
           return true;
         default:
@@ -340,8 +326,6 @@ static bool PhaseAllowsIssue(LogicalPlanVerificationPhase phase,
         case LogicalPlanVerificationIssueCode::TYPE_MISMATCH:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPRESSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION:
-        case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
-        case LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE:
         case LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT:
           return true;
@@ -356,8 +340,6 @@ static bool PhaseAllowsIssue(LogicalPlanVerificationPhase phase,
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPRESSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_SOURCE:
-        case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
-        case LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE:
         case LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT:
           return true;
@@ -423,45 +405,34 @@ void LogicalPlanVerificationIssue::Normalize() {
 }
 
 bool LogicalPlanVerificationIssue::IsValid() const {
-  if (!PhaseAllowsIssue(phase, code) ||
-      (path.has_value() && !path->IsValid()) ||
-      (construct.has_value() && !construct->IsValid()) ||
-      !FactsAreValid(facts)) {
+  if (!PhaseAllowsIssue(phase, code) || (path && !path->IsValid()) ||
+      (construct && !construct->IsValid()) || !FactsAreValid(facts)) {
     return false;
   }
   switch (code) {
     case LogicalPlanVerificationIssueCode::INVALID_BINDING:
       return path.has_value();
     case LogicalPlanVerificationIssueCode::TYPE_MISMATCH:
-      return path.has_value() && construct.has_value() &&
+      return path && construct &&
              construct->type ==
                LogicalPlanVerificationConstructType::BINDING_TYPE_MISMATCH;
     case LogicalPlanVerificationIssueCode::UNSUPPORTED_OPERATOR:
-      return path.has_value() && construct.has_value() &&
+      return path && construct &&
              construct->type ==
-               LogicalPlanVerificationConstructType::LOGICAL_OPERATOR &&
-             construct->logical_operator.has_value() &&
-             construct->logical_operator.value() !=
-               LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR;
+               LogicalPlanVerificationConstructType::LOGICAL_OPERATOR;
     case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPRESSION:
-      return path.has_value() && construct.has_value() &&
+      return path && construct &&
              construct->type ==
                LogicalPlanVerificationConstructType::EXPRESSION;
     case LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION:
-      return path.has_value() && construct.has_value() &&
+      return path && construct &&
              construct->type == LogicalPlanVerificationConstructType::FUNCTION;
     case LogicalPlanVerificationIssueCode::UNSUPPORTED_SOURCE:
-      return path.has_value() && construct.has_value() &&
+      return path && construct &&
              construct->type ==
                LogicalPlanVerificationConstructType::SOURCE_FUNCTION;
-    case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
-      return path.has_value() && construct.has_value() &&
-             construct->type == LogicalPlanVerificationConstructType::EXTENSION;
-    case LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT:
-      return construct.has_value() &&
-             construct->type == LogicalPlanVerificationConstructType::EXTENSION;
     case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE:
-      return path.has_value() && construct.has_value() &&
+      return path && construct &&
              construct->type !=
                LogicalPlanVerificationConstructType::BINDING_TYPE_MISMATCH;
     case LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT:
@@ -488,10 +459,10 @@ bool LogicalPlanVerificationIssue::operator==(
 bool LogicalPlanVerificationIssue::operator<(
   const LogicalPlanVerificationIssue& other) const {
   if (!(path == other.path)) {
-    if (!path.has_value()) {
+    if (!path) {
       return true;
     }
-    if (!other.path.has_value()) {
+    if (!other.path) {
       return false;
     }
     return *path < *other.path;
@@ -503,10 +474,10 @@ bool LogicalPlanVerificationIssue::operator<(
     return code < other.code;
   }
   if (!(construct == other.construct)) {
-    if (!construct.has_value()) {
+    if (!construct) {
       return true;
     }
-    if (!other.construct.has_value()) {
+    if (!other.construct) {
       return false;
     }
     return *construct < *other.construct;

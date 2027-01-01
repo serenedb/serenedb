@@ -223,7 +223,9 @@ class PhysicalRecursiveCTE : public PhysicalOperator {
     const RecursiveSchedulingContext& scheduling_context,
     const InterruptState& interrupt_state) const;
   void FinishRecursiveEpoch() const;
-  idx_t NextMetricsInvocation() const;
+  idx_t NextMetricsInvocation() const {
+    return metrics_invocations.fetch_add(1) + 1;
+  }
 
  private:
   mutable std::shared_ptr<RecursiveExecutorPool> shared_executor_pool;
@@ -244,7 +246,10 @@ class PhysicalRecursiveCTEStateScan : public PhysicalColumnDataScan {
   PhysicalRecursiveCTEStateScan(PhysicalPlan& physical_plan,
                                 std::vector<LogicalType> types,
                                 idx_t estimated_cardinality,
-                                TableIndex cte_index);
+                                TableIndex cte_index)
+    : PhysicalColumnDataScan(physical_plan, std::move(types),
+                             PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN,
+                             estimated_cardinality, cte_index) {}
 
   optional_ptr<PhysicalRecursiveCTE> recursive_cte;
   std::vector<idx_t> distinct_idx;

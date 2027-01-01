@@ -11,16 +11,13 @@
 
 #pragma once
 
-#include <functional>
-
 #include "iresearch/vector/executor/variadic.hpp"
 
 namespace duckdb {
 
 struct TernaryExecutor {
   template<typename A_TYPE, typename B_TYPE, typename C_TYPE,
-           typename RESULT_TYPE,
-           typename FUN = std::function<RESULT_TYPE(A_TYPE, B_TYPE, C_TYPE)>>
+           typename RESULT_TYPE, typename FUN>
   static void Execute(const Vector& a, const Vector& b, const Vector& c,
                       Vector& result, FUN fun) {
     std::array<VariadicExecutor::VectorRef, 3> inputs = {{a, b, c}};

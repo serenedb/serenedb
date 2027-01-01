@@ -1,0 +1,16 @@
+skipif pg-wire-extended
+query
+PIVOT (SELECT 'a' AS col) ON col USING first(col);
+SELECT 42 AS answer;
+----
+a
+a
+answer
+42
+
+onlyif pg-wire-extended
+query error
+PIVOT (SELECT 'a' AS col) ON col USING first(col);
+SELECT 42 AS answer;
+----
+db error: ERROR: cannot insert multiple commands into a prepared statement

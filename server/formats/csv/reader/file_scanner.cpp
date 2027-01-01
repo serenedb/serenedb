@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/csv/read_csv.hpp"
 #include "server/formats/csv/sniffer/sniffer.hpp"
 #include "server/formats/multi_file/reader.hpp"
@@ -30,7 +32,8 @@ CSVFileScan::CSVFileScan(ClientContext& context, const OpenFileInfo& file_p,
   : file(file_p),
     buffer_manager(std::move(buffer_manager_p)),
     error_handler(std::make_shared<CSVErrorHandler>(
-      options_p.ignore_errors.GetValue(), options_p.RejectTolerance())),
+      options_p.SkipsRows(), options_p.RejectTolerance(),
+      options_p.ignore_errors.GetValue())),
     options(std::move(options_p)) {
   // Initialize Buffer Manager
   if (!buffer_manager) {
@@ -47,8 +50,9 @@ CSVFileScan::CSVFileScan(ClientContext& context, const OpenFileInfo& file_p,
       CSVSniffer sniffer(options, file_options, buffer_manager);
       sniffer.SniffCSV();
     } else if (file_schema.Empty()) {
-      throw InternalException(
-        "CSV File Scanner cannot be created without a schema");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("CSV File Scanner cannot be created without a schema"));
     } else if (buffer_manager->file_handle->FileSize() > 0) {
       options.file_path = file.path;
       CSVSniffer sniffer(options, file_options, buffer_manager, false);
@@ -119,26 +123,22 @@ void CSVFileScan::InitializeFileNamesTypes() {
   // We sort the types on the order of the parsed chunk
   absl::c_sort(projection_ids);
   std::vector<LogicalType> sorted_types;
-  for (idx_t i = 0; i < projection_ids.size(); ++i) {
-    sorted_types.push_back(file_types[projection_ids[i].second]);
+  for (const auto& projection_id : projection_ids) {
+    sorted_types.push_back(file_types[projection_id.second]);
   }
-  file_types = sorted_types;
+  file_types = std::move(sorted_types);
 }
-
-const std::vector<std::string>& CSVFileScan::GetNames() { return names; }
-const std::vector<LogicalType>& CSVFileScan::GetTypes() { return types; }
 
 void CSVFileScan::AddVirtualColumn(column_t virtual_column_id) {
   if (virtual_column_id != MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER) {
-    throw InternalException(
-      "CSV reader only supports file_row_number as a virtual column (got id "
-      "%d)",
-      virtual_column_id);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "CSV reader only supports file_row_number as a virtual column (got id ",
+        virtual_column_id, ")"));
   }
   file_row_number_idx = column_ids.size() - 1;
 }
-
-void CSVFileScan::Finish() { buffer_manager.reset(); }
 
 double CSVFileScan::GetProgressInFile(ClientContext& context) {
   auto manager = buffer_manager;

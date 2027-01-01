@@ -117,16 +117,6 @@ struct CopyOutFileHandle final : public duckdb::FileHandle {
   size_t _largest_write = 0;
 };
 
-bool SereneDBCopyFileSystem::CanHandleFile(const std::string& fpath) {
-  return fpath == kDevStdin || fpath == kDevStdout;
-}
-
-bool SereneDBCopyFileSystem::IsPipe(
-  const std::string& filename,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  return filename == kDevStdin || filename == kDevStdout;
-}
-
 std::unique_ptr<duckdb::FileHandle> SereneDBCopyFileSystem::OpenFile(
   const std::string& path, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
@@ -187,7 +177,7 @@ void SereneDBCopyFileSystem::Write(duckdb::FileHandle& handle, void* buffer,
 
 duckdb::FileExistence SereneDBCopyFileSystem::TryFileExists(
   const std::string& filename, duckdb::optional_ptr<duckdb::FileOpener> opener,
-  duckdb::optional_ptr<duckdb::ErrorData> error) {
+  duckdb::optional_ptr<irs::pg::SqlErrorData> error) {
   return filename == kDevStdin || filename == kDevStdout
            ? duckdb::FileExistence::EXISTS
            : duckdb::FileExistence::MISSING;
@@ -220,15 +210,6 @@ void SereneDBCopyFileSystem::Seek(duckdb::FileHandle& handle,
 void SereneDBCopyFileSystem::Reset(duckdb::FileHandle& handle) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("Reset not supported for COPY STDIN/STDOUT"));
-}
-
-duckdb::idx_t SereneDBCopyFileSystem::SeekPosition(duckdb::FileHandle& handle) {
-  return 0;
-}
-
-duckdb::FileType SereneDBCopyFileSystem::GetFileType(
-  duckdb::FileHandle& handle) {
-  return duckdb::FileType::FILE_TYPE_FIFO;
 }
 
 }  // namespace sdb::connector

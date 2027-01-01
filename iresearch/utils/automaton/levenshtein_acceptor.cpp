@@ -27,6 +27,7 @@
 #include <memory>
 #include <vector>
 
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/distance/string/units.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 
@@ -134,8 +135,7 @@ LevenshteinAcceptor::LevenshteinAcceptor(
       _bytes.required.Add(static_cast<byte_type>(c));
     }
   }
-  absl::c_sort(_partials);
-  _partials.erase(std::ranges::unique(_partials).begin(), _partials.end());
+  containers::SortUnique(_partials);
   _slots = _chi.size() / _words;
   const size_t offsets = _target.size() + _chi_size + 1;
   if (description.size() < kUnknownState &&

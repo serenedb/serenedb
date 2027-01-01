@@ -12,9 +12,9 @@
 #include "iresearch/types/cast/variant/to_variant.hpp"
 
 #include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -85,6 +85,9 @@ static void InitializeVariants(DataChunk& offsets, Vector& result,
     values_offset += values_entry.length;
 
     //! value
+    if (blob_sizes[i] > string_t::MAX_STRING_SIZE) [[unlikely]] {
+      VariantUtils::ThrowRowTooLarge();
+    }
     blob_data[i] = StringVector::EmptyString(blob, blob_sizes[i]);
   }
 
@@ -172,26 +175,11 @@ std::unique_ptr<FunctionLocalState> CastToVariantLocalState(
 }
 
 static bool SupportsShreddedCast(const LogicalType& type) {
-  if (type.id() == LogicalTypeId::STRUCT) {
-    // for struct types recurse into the child types
-    auto& child_types = StructType::GetChildTypes(type);
-    if (child_types.empty()) {
-      // an empty struct has no typed_value to shred into
-      return false;
-    }
-    for (auto& entry : child_types) {
-      if (!SupportsShreddedCast(entry.second)) {
-        return false;
-      }
-    }
-    return true;
-  }
-  if (!VariantUtils::VariantSupportsType(type)) {
-    // type is not natively supported in variant so it cannot be emitted as a
-    // shredded type without conversion
-    return false;
-  }
-  return true;
+  return !TypeVisitor::Contains(type, [](const LogicalType& part) {
+    return part.id() == LogicalTypeId::STRUCT
+             ? StructType::GetChildTypes(part).empty()
+             : !VariantUtils::VariantSupportsType(part);
+  });
 }
 
 static void ShreddedVectorReference(const Vector& source, Vector& result,
@@ -244,7 +232,7 @@ static bool CastToVARIANT(Vector& source, Vector& result, idx_t count,
   DataChunk offsets;
   offsets.Initialize(Allocator::DefaultAllocator(),
                      {LogicalType::UINTEGER, LogicalType::UINTEGER,
-                      LogicalType::UINTEGER, LogicalType::UINTEGER},
+                      LogicalType::UINTEGER, LogicalType::UBIGINT},
                      count);
   offsets.SetChildCardinality(count);
   auto& keys = VariantVector::GetKeys(result);
@@ -254,7 +242,7 @@ static bool CastToVARIANT(Vector& source, Vector& result, idx_t count,
   OrderedOwningStringMap<uint32_t> dictionary(
     StringVector::GetStringAllocator(keys_entry));
   SelectionVector keys_selvec;
-  ToVariantSourceData source_data(source, count);
+  ToVariantSourceData source_data(source);
 
   {
     VariantVectorData variant_data(result);

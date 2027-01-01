@@ -1,0 +1,46 @@
+statement ok
+SET threads = 4;
+
+statement ok
+SET statement_timeout = '100ms';
+
+statement error
+CALL dbgen(sf = 10, suffix = '_h_interrupted');
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement error
+CALL dsdgen(sf = 10, suffix = '_ds_interrupted');
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement ok
+RESET statement_timeout;
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT COUNT(*) AS n FROM information_schema.tables
+WHERE table_schema = current_schema() AND right(table_name, 12) = '_interrupted';
+----
+n
+0
+
+statement ok
+CALL dbgen(sf = 0.01, suffix = '_h_after_interrupt');
+
+statement ok
+CALL dsdgen(sf = 0.01, suffix = '_ds_after_interrupt');
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT (SELECT COUNT(*) FROM lineitem_h_after_interrupt) AS lineitems,
+       (SELECT COUNT(*) FROM catalog_returns_ds_after_interrupt) AS returns;
+----
+lineitems	returns
+60175	1377

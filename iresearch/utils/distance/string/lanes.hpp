@@ -36,6 +36,7 @@
 #include <utility>
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/distance/string/scratch.hpp"
 #include "iresearch/utils/distance/string/units.hpp"

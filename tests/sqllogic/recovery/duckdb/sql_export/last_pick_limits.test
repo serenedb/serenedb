@@ -1,0 +1,63 @@
+statement ok
+CREATE SEQUENCE pick_round;
+
+statement ok
+CREATE TABLE draft (hero TEXT, votes INTEGER);
+
+statement ok
+INSERT INTO draft VALUES ('Pudge', 4), ('Chinchopa', 3), ('Riki', 1), ('Techies', 2);
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT hero FROM draft ORDER BY votes DESC LIMIT (nextval('pick_round') * 50) %;
+----
+hero
+Pudge
+Chinchopa
+
+query
+SELECT hero FROM draft ORDER BY votes DESC LIMIT nextval('pick_round') OFFSET 1;
+----
+hero
+Chinchopa
+Techies
+
+query
+SELECT currval('pick_round') AS calls;
+----
+calls
+2
+
+query
+SELECT slot, hero FROM unnest(['Pudge', 'Chinchopa', 'Techies', 'Riki']) WITH ORDINALITY AS pool(hero, slot)
+ORDER BY slot DESC LIMIT (SELECT max(votes) * 25 - 25 FROM draft) %;
+----
+slot	hero
+4	Riki
+3	Techies
+2	Chinchopa
+
+query
+SELECT hero FROM (
+    SELECT hero, votes FROM draft ORDER BY votes DESC LIMIT 75%
+) finalists LIMIT 1 OFFSET 1;
+----
+hero
+Chinchopa
+
+query
+SELECT hero, sum(votes) OVER (
+    ORDER BY votes RANGE BETWEEN 1e0 PRECEDING AND 0.5e0 FOLLOWING
+) AS nearby_votes
+FROM draft ORDER BY votes;
+----
+hero	nearby_votes
+Riki	1
+Techies	3
+Chinchopa	5
+Pudge	7
+
+statement ok
+RESET sdb_faults;

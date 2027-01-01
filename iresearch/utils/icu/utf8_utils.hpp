@@ -52,6 +52,22 @@ constexpr bool IsContinuation(uint8_t byte) noexcept {
   return (byte & 0xC0) == 0x80;
 }
 
+constexpr bool IsSurrogate(uint32_t cp) noexcept {
+  return (cp & ~uint32_t{0x7FF}) == 0xD800;
+}
+
+constexpr bool IsHighSurrogate(uint32_t cp) noexcept {
+  return (cp & ~uint32_t{0x3FF}) == 0xD800;
+}
+
+constexpr bool IsLowSurrogate(uint32_t cp) noexcept {
+  return (cp & ~uint32_t{0x3FF}) == 0xDC00;
+}
+
+constexpr uint32_t JoinSurrogates(uint32_t high, uint32_t low) noexcept {
+  return 0x10000 + ((high & 0x3FF) << 10) + (low & 0x3FF);
+}
+
 constexpr bool IsLead(uint8_t byte) noexcept {
   return !IsContinuation(byte) && byte < 0xF8;
 }
@@ -269,9 +285,11 @@ UnicodeType Analyze(const char* s, size_t len,
                     UnicodeInvalidReason* invalid_reason = nullptr,
                     size_t* invalid_pos = nullptr);
 
-size_t MakeValid(char* s, size_t len, char special_flag = '?');
+[[noreturn]] void ThrowInvalid(std::string_view text, std::string_view what);
 
-std::string RemoveInvalid(const char* s, size_t len);
+std::string ByteSequence(std::string_view bytes);
+
+size_t MakeValid(char* s, size_t len, char special_flag = '?');
 
 bool FindNextLegalUtf8(std::string& str);
 
@@ -345,16 +363,6 @@ inline size_t CharacterEnd(std::string_view text, size_t offset) noexcept {
          begin;
 }
 
-inline size_t Length(bytes_view str) {
-  auto* it = str.data();
-  auto* end = str.data() + str.size();
-  size_t length = 0;
-  for (; it != end; it = Next(it, end)) {
-    ++length;
-  }
-  return length;
-}
-
 IRS_FORCE_INLINE constexpr uint32_t LengthFromChar32(uint32_t cp) {
   if (cp < 0x80) {
     return 1;
@@ -394,10 +402,15 @@ IRS_FORCE_INLINE constexpr uint32_t FromChar32(uint32_t cp,
   return 4;
 }
 
+template<typename String>
+void AppendChar32(String& output, uint32_t cp) {
+  typename String::value_type buffer[kMaxCharSize];
+  output.append(buffer, FromChar32(cp, buffer));
+}
+
 inline void FromUTF32(std::span<const uint32_t> input, std::string& output) {
   for (const auto cp : input) {
-    char buffer[kMaxCharSize];
-    output.append(buffer, FromChar32(cp, buffer));
+    AppendChar32(output, cp);
   }
 }
 

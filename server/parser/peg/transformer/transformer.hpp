@@ -13,10 +13,8 @@
 
 #include <optional>
 #include <span>
-#include <string_view>
 
 #include "iresearch/types/date_part_specifier.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/kind.hpp"
@@ -56,9 +54,11 @@
 #include "server/parser/qualified_name_set.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/parser/query_node/set_operation.hpp"
+#include "server/parser/statement/cursor.hpp"
 #include "server/parser/statement/discard.hpp"
 #include "server/parser/statement/insert.hpp"
 #include "server/parser/statement/merge_into.hpp"
+#include "server/parser/statement/reindex.hpp"
 #include "server/parser/statement/set.hpp"
 #include "server/parser/tableref/base_table.hpp"
 #include "server/parser/tableref/match_recognize.hpp"
@@ -69,11 +69,8 @@ namespace duckdb {
 
 // Forward declare
 struct QualifiedName;
-struct CompiledGrammar;
 struct MatcherToken;
 struct GroupingExpressionMap;
-class Matcher;
-class TokenIterator;
 
 enum class GroupByExpressionInfoType : uint8_t {
   EXPRESSION,
@@ -100,14 +97,6 @@ struct NamedWindow {
   std::unique_ptr<WindowExpression> window;
   idx_t height;
 };
-
-struct WindowDefinition {
-  std::string_view name;
-  NamedWindow frame;
-};
-
-using NamedWindows =
-  irs::containers::FlatHashMap<std::string_view, NamedWindow>;
 
 class PEGTransformer {
  public:
@@ -196,17 +185,16 @@ class PEGTransformer {
   }
 
   void ClearParameters();
-  static void ParamTypeCheck(PreparedParamType last_type,
-                             PreparedParamType new_type);
-  void SetParam(const Identifier& name, idx_t index, PreparedParamType type);
-  bool GetParam(const Identifier& name, idx_t& index, PreparedParamType type);
-  void SetParamCount(idx_t new_count);
-  idx_t ParamCount() const;
+  //! A parameter gets `new_index` where the statement names it first
+  std::unique_ptr<ParsedExpression> Parameter(Identifier name, idx_t new_index,
+                                              PreparedParamType type);
+  idx_t ParamCount() const { return prepared_statement_parameter_index; }
   void PivotEntryCheck(std::string_view type) const;
-  std::unique_ptr<BaseTableRef> TakeInto(const QueryNode& query);
+  std::unique_ptr<CreateTableInfo> TakeInto(const QueryNode& query);
   void RequireNoInto() const;
   bool IsWindowFrameDefault(WindowBoundary start, WindowBoundary end);
-  void RegisterWindowClause(ParseResult& clause);
+  void RegisterWindowClause(const Identifier& window_name,
+                            std::unique_ptr<WindowExpression> window);
   std::unique_ptr<WindowExpression> GetWindowClause(
     const Identifier& window_name);
   static std::string FoldKeyword(ParseResult& keyword) {
@@ -234,7 +222,7 @@ class PEGTransformer {
     height = 0;
     auto result = transform.template Run<T>(*this, parse_result);
     height++;
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     VerifyResultHeight(parse_result, result);
 #endif
     height = std::max(height, siblings_height);
@@ -251,7 +239,7 @@ class PEGTransformer {
     return result;
   }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   void VerifyHeight(const ParseResult& parse_result,
                     ParsedExpression& expr) const;
 
@@ -282,11 +270,11 @@ class PEGTransformer {
   identifier_map_t<idx_t> named_parameter_map;
   idx_t prepared_statement_parameter_index = 0;
 
-  NamedWindows* named_windows = nullptr;
+  identifier_map_t<NamedWindow>* named_windows = nullptr;
 
   std::string pivot_on_data;
 
-  std::unique_ptr<BaseTableRef> into;
+  std::unique_ptr<CreateTableInfo> into;
   const QueryNode* into_of = nullptr;
 
   PreparedParamType last_param_type = PreparedParamType::INVALID;
@@ -323,11 +311,9 @@ class PEGTransformerFactory {
  public:
   static void RegisterDefaultTransforms(ParsedGrammar& grammar);
 
-  static ParseResult& ExtractResultFromParens(ParseResult& parse_result);
   static std::span<std::reference_wrapper<ParseResult>>
   ExtractParseResultsFromList(ParseResult& parse_result);
   static bool ExpressionIsEmptyStar(const ParsedExpression& expr);
-  static LogicalType GetIntervalTargetType(DatePartSpecifier date_part);
 
   [[noreturn]] static void ThrowRedundantOptions();
   static void RequireName(std::string_view name);
@@ -353,8 +339,9 @@ class PEGTransformerFactory {
   static LogicalType WithCollation(const LogicalType& type,
                                    std::string_view collation);
   static std::vector<ParsedSortKey> SortKeysOf(std::vector<OrderByNode> orders);
-  static FunctionClause Merge(std::vector<FunctionClause> clauses);
+  static FunctionClause Merge(const std::vector<FunctionClause>& clauses);
   static void Merge(SequenceOptions& merged, const SequenceOptions& added);
+  static void Merge(SequenceChange& merged, const SequenceChange& added);
 
   static void AddGroupByExpression(std::unique_ptr<ParsedExpression> expression,
                                    GroupingExpressionMap& map,
@@ -369,8 +356,6 @@ class PEGTransformerFactory {
     std::unique_ptr<QueryNode> node, const Identifier& name,
     const std::vector<Identifier>& aliases,
     std::vector<std::unique_ptr<ParsedExpression>> key_targets);
-  static void RemoveOrderQualificationRecursive(
-    std::unique_ptr<ParsedExpression>& root_expr);
   static bool TransformPivotInList(std::unique_ptr<ParsedExpression>& expr,
                                    PivotColumnEntry& entry);
 

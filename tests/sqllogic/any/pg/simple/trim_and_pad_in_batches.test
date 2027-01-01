@@ -1,0 +1,115 @@
+# trim, ltrim, rtrim, lpad and rpad over many rows: constant and changing characters, ASCII and other scripts, NULLs, short and long texts
+
+
+statement ok
+CREATE TABLE words AS SELECT id, CASE WHEN id % 17 <> 3 THEN repeat('-x', id % 3) || CASE id % 6 WHEN 0 THEN 'word' WHEN 1 THEN 'größe' WHEN 2 THEN 'слово и дело' WHEN 3 THEN '' WHEN 4 THEN 'a longer text with - inside x' ELSE '日本語' END || id || repeat('x-', id % 4) END AS w, CASE id % 7 WHEN 0 THEN 'x-' WHEN 1 THEN '-x0123456789' WHEN 2 THEN 'о09' WHEN 3 THEN '' WHEN 4 THEN 'x日-語ß' WHEN 5 THEN NULL ELSE '0123456789x-wordgrößeслово и дело' END AS c FROM generate_series(0, 4999) AS s(id);
+
+
+query
+SELECT count(t) AS filled, md5(string_agg(t, ',' ORDER BY id)) AS digest FROM (SELECT id, trim(BOTH 'x-' FROM w) AS t FROM words) AS q;
+----
+filled	digest
+4706	f1a8914b6b8b775b8512f8af22fbd7c3
+
+
+query
+SELECT md5(string_agg(btrim(w, '-x0123456789'), ',' ORDER BY id)) AS digits, md5(string_agg(ltrim(w, 'x-w'), ',' ORDER BY id)) AS lefts, md5(string_agg(rtrim(w, '0123456789x-'), ',' ORDER BY id)) AS rights, md5(string_agg(btrim(w, 'ßx日-語сло'), ',' ORDER BY id)) AS others FROM words;
+----
+digits	lefts	rights	others
+164648461799e202babcda2396c9dcf5	964221d64c00742a70ce2b073afea45a	91d9502c4ab788f5da4c702e5e002313	de119f436de32e64d32ab00e007be6e0
+
+
+query
+SELECT count(btrim(w, c)) AS filled, md5(string_agg(btrim(w, c), ',' ORDER BY id)) AS both, md5(string_agg(ltrim(w, c), ',' ORDER BY id)) AS lefts, md5(string_agg(rtrim(w, c), ',' ORDER BY id)) AS rights, md5(string_agg(btrim('x-0123word3210-x', c), ',' ORDER BY id)) AS constant FROM words;
+----
+filled	both	lefts	rights	constant
+4034	9a6dcf8f8cdf7469a1a63980f78aa6ad	dcc353f98692180395caa79d53b47d52	b6ef3e66af47610fe10b22326003a876	5f45d0ffa7cef8809342b6916319258d
+
+
+query
+SELECT id, btrim(w, 'x-') AS both, ltrim(w, 'x-') AS lefts, rtrim(w, 'x-0123456789') AS rights, btrim(w, w) AS nothing FROM words WHERE id BETWEEN 100 AND 111 ORDER BY id;
+----
+id	both	lefts	rights	nothing
+100	a longer text with - inside x100	a longer text with - inside x100	-xa longer text with - inside 	(empty)
+101	日本語101	日本語101x-	-x-x日本語	(empty)
+102	word102	word102x-x-	word	(empty)
+103	größe103	größe103x-x-x-	-xgröße	(empty)
+104	слово и дело104	слово и дело104	-x-xслово и дело	(empty)
+105	NULL	NULL	NULL	NULL
+106	a longer text with - inside x106	a longer text with - inside x106x-x-	-xa longer text with - inside 	(empty)
+107	日本語107	日本語107x-x-x-	-x-x日本語	(empty)
+108	word108	word108	word	(empty)
+109	größe109	größe109x-	-xgröße	(empty)
+110	слово и дело110	слово и дело110x-x-	-x-xслово и дело	(empty)
+111	111	111x-x-x-	(empty)	(empty)
+
+
+query
+SELECT md5(string_agg(trim(repeat(' ', id % 5) || w || repeat(' ', id % 3)), ',' ORDER BY id)) AS both, md5(string_agg(ltrim(repeat(' ', id % 5) || w || repeat(' ', id % 3)), ',' ORDER BY id)) AS lefts, md5(string_agg(rtrim(repeat(' ', id % 5) || w || repeat(' ', id % 3)), ',' ORDER BY id)) AS rights FROM words;
+----
+both	lefts	rights
+d8113e705dc14fb20e0e3650229ac895	fa170693731a838e4dcbcf8f08fa5692	b1dea6ec7aef3572106a5cf61c92e2a1
+
+
+query
+SELECT '[' || btrim('') || ']' AS empty, '[' || btrim('   ') || ']' AS spaces, '[' || btrim('xxx', 'x') || ']' AS everything, btrim('text', '') AS no_characters, btrim('ééaéé', 'é') AS accents, '[' || btrim(E'\t a \n') || ']' AS other_spaces;
+----
+empty	spaces	everything	no_characters	accents	other_spaces
+[]	[]	[]	text	a	[\t a \n]
+
+
+query
+SELECT md5(string_agg(lpad(w, 10, '0'), ',' ORDER BY id)) AS zeros, md5(string_agg(rpad(w, 25, '*'), ',' ORDER BY id)) AS stars, md5(string_agg(lpad(w, 40, 'ab'), ',' ORDER BY id)) AS two, md5(string_agg(rpad(w, 33, 'äbц'), ',' ORDER BY id)) AS others, md5(string_agg(lpad(w, 200, 'a text to fill with'), ',' ORDER BY id)) AS long FROM words;
+----
+zeros	stars	two	others	long
+748a393d34daaa70fb08a0383fded183	112daefcb2fe37f95fbb29fcca26a8a5	93fb1eeebb70055ebff72f29c0cb9a20	8f5cc61f88f33c3754c0e7ab89c28980	c4f3d42760291bc228826391c99f8741
+
+
+query
+SELECT count(lpad(w, id % 30, c)) AS filled, md5(string_agg(lpad(w, id % 30, c), ',' ORDER BY id)) AS lefts, md5(string_agg(rpad(w, id % 90 - 10, c), ',' ORDER BY id)) AS rights, md5(string_agg(lpad('w', id % 40, c), ',' ORDER BY id)) AS constant FROM words;
+----
+filled	lefts	rights	constant
+4034	b04a961cd0970833c0eacfb1b0ec4dff	d582f921918dd0eb6d7e461a09e4813b	2572fa495d99ee7c2bcff035ebf80795
+
+
+query
+SELECT md5(string_agg(lpad(w, id % 1500, '='), ',' ORDER BY id)) AS one, md5(string_agg(lpad(w, id % 1500, repeat('ab', id % 300)), ',' ORDER BY id)) AS two, md5(string_agg(rpad(w, id % 1500, repeat('-ß', id % 400)), ',' ORDER BY id)) AS others FROM words;
+----
+one	two	others
+805d2a92e807236c60e5e2b98c9f82ce	3e1ad3abdd85a45d0250c8344658754e	d76917d3e8887334f20aec7eff5b0cd6
+
+
+query
+SELECT id, lpad(w, 12, '-') AS lefts, rpad(w, 6, '-') AS rights, lpad(id::TEXT, 7, '0') AS number FROM words WHERE id BETWEEN 200 AND 211 ORDER BY id;
+----
+id	lefts	rights	number
+200	-x-xслово и 	-x-xсл	0000200
+201	-------201x-	201x--	0000201
+202	-xa longer t	-xa lo	0000202
+203	-x-x日本語203x-	-x-x日本	0000203
+204	-----word204	word20	0000204
+205	-xgröße205x-	-xgröß	0000205
+206	-x-xслово и 	-x-xсл	0000206
+207	NULL	NULL	0000207
+208	-xa longer t	-xa lo	0000208
+209	-x-x日本語209x-	-x-x日本	0000209
+210	-word210x-x-	word21	0000210
+211	-xgröße211x-	-xgröß	0000211
+
+
+query
+SELECT lpad('text', 0, 'x') AS none, lpad('text', -5, 'x') AS negative, lpad('text', 10, '') AS no_fill, lpad('', 5, 'xy') AS only_fill, lpad('text', 4, 'x') AS exact, rpad('größe', 3, 'x') AS cut, length(lpad('a', 100000, 'xyz')) AS long, md5(rpad('a', 100000, 'xyzß')) AS digest, lpad('a', 5) || '|' || rpad('a', 5) || '|' AS spaces;
+----
+none	negative	no_fill	only_fill	exact	cut	long	digest	spaces
+(empty)	(empty)	text	xyxyx	text	grö	100000	4d9d2098dd531580cab07d435d55ebcf	    a|a    |
+
+
+query
+SELECT count(*) AS rows FROM words WHERE btrim(w, 'x-') <> regexp_replace(regexp_replace(w, '^[x-]+', ''), '[x-]+$', '');
+----
+rows
+0
+
+
+statement ok
+DROP TABLE words;

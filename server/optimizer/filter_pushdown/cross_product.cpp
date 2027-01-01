@@ -12,6 +12,8 @@
 #include "server/planner/operator/cross_product.hpp"
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/in_clause_rewriter.hpp"
 #include "server/planner/operator/comparison_join.hpp"
@@ -33,8 +35,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownCrossProduct(
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
       break;
     default:
-      throw InternalException(
-        "Unsupported join type for cross product push down");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported join type for cross product push down"));
   }
   irs::containers::FlatHashSet<TableIndex> left_bindings, right_bindings;
   if (!filters.empty()) {
@@ -92,12 +95,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownCrossProduct(
   if (deferred_filters.empty()) {
     return result;
   }
-  auto filter = std::make_unique<LogicalFilter>();
-  filter->expressions = std::move(deferred_filters);
-  filter->children.push_back(std::move(result));
-  if (filter->children[0]->has_estimated_cardinality) {
-    filter->SetEstimatedCardinality(filter->children[0]->estimated_cardinality);
-  }
+  auto filter = std::make_unique<LogicalFilter>(std::move(deferred_filters),
+                                                std::move(result));
+  filter->CopyEstimateFrom(*filter->children[0]);
   return std::move(filter);
 }
 

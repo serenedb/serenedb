@@ -33,11 +33,14 @@
   __attribute__((target(IRS_AVX512_FEATURES ",avx512vpopcntdq")))
 #define IRS_TARGET_AVX512_VNNI \
   __attribute__((target(IRS_AVX512_FEATURES ",avx512vnni")))
+#define IRS_TARGET_AVX512_VAES \
+  __attribute__((target(IRS_AVX512_FEATURES ",vaes")))
 #else
 #define IRS_TARGET_AVX512
 #define IRS_TARGET_AVX512_VBMI2
 #define IRS_TARGET_AVX512_VPOPCNTDQ
 #define IRS_TARGET_AVX512_VNNI
+#define IRS_TARGET_AVX512_VAES
 #endif
 
 #if defined(__aarch64__)
@@ -59,6 +62,7 @@ struct CpuFeatures {
   bool avx512_vpopcntdq = false;
   bool avx512_bitalg = false;
   bool avx512_vnni = false;
+  bool avx512_vaes = false;
   bool avx512_ifma = false;
   bool dotprod = false;
   bool i8mm = false;
@@ -93,6 +97,8 @@ inline bool HasAvx512Vpopcntdq() noexcept {
 
 inline bool HasAvx512Vnni() noexcept { return gCpuFeatures.avx512_vnni; }
 
+inline bool HasAvx512Vaes() noexcept { return gCpuFeatures.avx512_vaes; }
+
 inline bool HasAvx512Ifma() noexcept { return gCpuFeatures.avx512_ifma; }
 
 inline bool HasDotprod() noexcept { return gCpuFeatures.dotprod; }
@@ -102,8 +108,6 @@ inline bool HasI8mm() noexcept { return gCpuFeatures.i8mm; }
 inline bool HasSve() noexcept { return gCpuFeatures.sve; }
 
 inline bool HasSve2() noexcept { return gCpuFeatures.sve2; }
-
-inline uint32_t SveBytes() noexcept { return gCpuFeatures.sve_bytes; }
 
 #if defined(__x86_64__)
 enum class CpuidRegister : uint8_t {

@@ -1,0 +1,33 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+SET statement_timeout = '60s';
+
+foreach key 'k'||n n||'_requests' 'user_'||n||'_requests' n::VARCHAR
+
+statement ok
+COPY (SELECT MAP(list_transform(range(i * 5, i * 5 + 5), lambda n: ${key}), range(5)) AS counts FROM range(20000) r(i)) TO '${__TEST_DIR__}/many_different_keys.json' (FORMAT json);
+
+query
+SELECT typeof(counts), count(*), sum(cardinality(counts)), sum(list_sum(map_values(counts))) FROM read_json('${__TEST_DIR__}/many_different_keys.json') GROUP BY ALL;
+----
+MAP(VARCHAR, BIGINT)	20000	100000	200000
+
+endloop
+
+foreach value 'word' '2020-01-02'
+
+statement ok
+COPY (SELECT MAP(list_transform(range(i * 5, i * 5 + 5), lambda n: 'k' || n), [${value}, ${value}, ${value}, ${value}, ${value}]) AS words FROM range(20000) r(i)) TO '${__TEST_DIR__}/many_different_keys.json' (FORMAT json);
+
+query
+SELECT typeof(words) = 'MAP(VARCHAR, ' || CASE ${value} WHEN 'word' THEN 'VARCHAR' ELSE 'DATE' END || ')', count(*), sum(cardinality(words)), sum(len(list_filter(map_values(words), lambda v: v::VARCHAR = ${value}))) FROM read_json('${__TEST_DIR__}/many_different_keys.json') GROUP BY ALL;
+----
+t	20000	100000	100000
+
+endloop
+
+statement ok
+RESET statement_timeout;

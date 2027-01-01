@@ -170,17 +170,14 @@ SELECT count(*) FROM empty_t;
 statement ok
 PRAGMA disable_profiling;
 
-# serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
-TABLE_SCAN	4	0
 
-# serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT * FROM cumulative_metrics();
 ----
-4	0
+0	0
 
 # --- Single-row-group table: folded count(*) skips the scan ---
 
@@ -199,17 +196,14 @@ SELECT count(*) FROM small_t;
 statement ok
 PRAGMA disable_profiling;
 
-# serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
-TABLE_SCAN	4	0
 
-# serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT * FROM cumulative_metrics();
 ----
-4	0
+0	0
 
 # --- Cumulative metrics are correct when count(*) is folded ---
 
@@ -228,17 +222,14 @@ SELECT count(*) FROM t;
 statement ok
 PRAGMA disable_profiling;
 
-# serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
-TABLE_SCAN	4	0
 
-# serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT * FROM cumulative_metrics();
 ----
-4	0
+0	0
 
 # --- Multi-threaded folded count(*) also skips the scan ---
 
@@ -260,17 +251,14 @@ SELECT count(*) FROM t;
 statement ok
 PRAGMA disable_profiling;
 
-# serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
-TABLE_SCAN	4	0
 
-# serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT * FROM cumulative_metrics();
 ----
-4	0
+0	0
 
 # --- Multi-threaded filtered scan: pruning still leaves 1 ---
 
@@ -555,17 +543,14 @@ SELECT count(*) FROM persistent_local_rg;
 statement ok
 PRAGMA disable_profiling;
 
-# serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
-TABLE_SCAN	1	0
 
-# serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT * FROM cumulative_metrics();
 ----
-1	0
+0	0
 
 statement ok
 ROLLBACK;
@@ -605,17 +590,14 @@ SELECT count(*) FROM local_t;
 statement ok
 PRAGMA disable_profiling;
 
-# serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
-TABLE_SCAN	1	0
 
-# serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT * FROM cumulative_metrics();
 ----
-1	0
+0	0
 
 statement ok
 ROLLBACK;

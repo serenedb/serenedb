@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "iresearch/parallel/shared_steps.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "server/execution/sort/sort.hpp"
 #include "server/function/window/collection.hpp"

@@ -1,0 +1,51 @@
+statement ok
+CREATE TABLE nested_result (id INTEGER, items INTEGER[][], fields STRUCT(a INTEGER, b VARCHAR));
+
+statement ok
+INSERT INTO nested_result
+SELECT 1, list([i::INTEGER] ORDER BY i), {'a': 42, 'b': 'first'} FROM range(2100) t(i);
+
+statement ok
+INSERT INTO nested_result VALUES
+    (2, [[1, 2, 3], [4, 5]], {'a': NULL, 'b': 'second'}),
+    (3, [], NULL), (4, NULL, {'a': NULL, 'b': NULL});
+
+query
+SELECT id, length(items) AS n, items[1][1] AS first_item, items[2][2] AS second_item,
+       items[2048][1] AS last_in_chunk, items[2049][1] AS next_in_chunk, items[2100][1] AS last_item,
+       fields IS NULL AS missing, fields.a AS a, fields.b AS b
+FROM nested_result ORDER BY id;
+----
+id	n	first_item	second_item	last_in_chunk	next_in_chunk	last_item	missing	a	b
+1	2100	0	NULL	2047	2048	2099	f	42	first
+2	2	1	5	NULL	NULL	NULL	f	NULL	second
+3	0	NULL	NULL	NULL	NULL	NULL	t	NULL	NULL
+4	NULL	NULL	NULL	NULL	NULL	NULL	f	NULL	NULL
+
+query
+SELECT id, a[1] AS first_item, a[3] AS last_item, m['a'] AS a, m['b'] AS b, m['c'] AS c,
+       r[1] AS num, r[2] AS label
+FROM (VALUES (1, [1,2,3]::INTEGER[3], MAP {'a': 1, 'b': 2}, (1, 'first')),
+             (2, [10,20,30]::INTEGER[3], MAP {'c': 3}, (2, 'second'))) t(id, a, m, r)
+ORDER BY id;
+----
+id	first_item	last_item	a	b	c	num	label
+1	1	3	1	2	NULL	1	first
+2	10	30	NULL	NULL	3	2	second
+
+statement ok
+CREATE TABLE tagged(id INTEGER, u UNION(i INTEGER, s VARCHAR), v VARIANT);
+
+statement ok
+INSERT INTO tagged VALUES (1, union_value(i := 42), 42::VARIANT),
+                          (2, union_value(s := 'hello'), 'hello world'::VARIANT),
+                          (3, NULL, NULL);
+
+query
+SELECT id, union_tag(u)::VARCHAR AS tag, u.i AS i, u.s AS s, v::VARCHAR AS txt
+FROM tagged ORDER BY id;
+----
+id	tag	i	s	txt
+1	i	42	NULL	42
+2	s	NULL	hello	hello world
+3	NULL	NULL	NULL	NULL

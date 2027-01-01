@@ -27,7 +27,7 @@ class Optimizer;
 
 class CTEFilterPusher {
  public:
-  explicit CTEFilterPusher(Optimizer& optimizer);
+  explicit CTEFilterPusher(Optimizer& optimizer_p) : optimizer(optimizer_p) {}
   //! Push consumer predicates and eligible join-key restrictions into
   //! materialized CTEs.
   std::unique_ptr<LogicalOperator> Optimize(

@@ -46,8 +46,7 @@ std::unique_ptr<Expression> NotConjunctionSimplificationRule::Apply(
   result->GetChildrenMutable().reserve(conjunction.GetChildren().size());
   for (auto& conj_child : conjunction.GetChildrenMutable()) {
     auto negated_child = std::make_unique<BoundOperatorExpression>(
-      ExpressionType::OPERATOR_NOT, LogicalType::BOOLEAN);
-    negated_child->GetChildrenMutable().push_back(std::move(conj_child));
+      ExpressionType::OPERATOR_NOT, std::move(conj_child));
     result->GetChildrenMutable().push_back(std::move(negated_child));
   }
 

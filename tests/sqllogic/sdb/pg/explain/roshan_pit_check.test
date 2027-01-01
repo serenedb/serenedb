@@ -1,0 +1,33 @@
+statement ok
+CREATE TABLE callers (hero TEXT, lane INTEGER, ping UNION(hook INTEGER, chat TEXT));
+
+statement ok
+CREATE TABLE roshan (lane INTEGER, ping UNION(hook INTEGER, chat TEXT));
+
+statement count 3
+INSERT INTO callers VALUES ('Pudge', 1, union_value(hook := 322)),
+                           ('Chinchopa', 2, union_value(chat := 'pord weather')),
+                           ('Riki', 3, NULL);
+
+statement count 4
+INSERT INTO roshan VALUES (1, union_value(hook := 322)), (1, NULL),
+                          (2, union_value(hook := 322)), (2, NULL);
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+query
+SELECT c.hero, c.ping = ANY (SELECT r.ping FROM roshan r WHERE r.lane = c.lane) AS spotted
+FROM callers c ORDER BY c.hero;
+----
+hero	spotted
+Chinchopa	NULL
+Pudge	t
+Riki	f
+
+statement error
+EXPLAIN (SQL)
+SELECT c.hero, c.ping = ANY (SELECT r.ping FROM roshan r WHERE r.lane = c.lane) AS spotted
+FROM callers c ORDER BY c.hero;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The MARK condition requires conjunction execution semantics

@@ -24,8 +24,10 @@ class EmptyTableRef : public TableRef {
   EmptyTableRef() : TableRef(TableReferenceType::EMPTY_FROM) {}
 
  public:
-  std::string ToString() const override;
-  bool Equals(const TableRef& other_p) const override;
+  std::string ToString() const override { return ""; }
+  bool Equals(const TableRef& other) const override {
+    return TableRef::Equals(other);
+  }
 
   std::unique_ptr<TableRef> Copy() override;
 

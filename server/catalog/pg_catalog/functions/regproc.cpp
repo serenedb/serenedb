@@ -54,6 +54,8 @@
 #include "server/catalog/system/lookup.hpp"
 #include "server/catalog/types/builtin.hpp"
 #include "server/catalog/types/mapping.hpp"
+#include "server/formats/values/input_error.hpp"
+#include "server/formats/values/parse_integer.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/sql_utils.hpp"
 
@@ -107,7 +109,7 @@ OutText ShortestName(const Session& session, Oid schema, NameSet set,
 std::nullopt_t Miss(irs::pg::SqlErrorData* soft_error,
                     irs::pg::SqlErrorData error) {
   if (!soft_error) {
-    THROW_SQL_ERROR_FROM_DATA(std::move(error));
+    irs::ThrowSqlError(std::move(error));
   }
   *soft_error = std::move(error);
   return std::nullopt;
@@ -664,7 +666,7 @@ int32_t TypmodIn(uint64_t oid, std::span<const std::string> texts,
   std::vector<int32_t> typmods;
   typmods.reserve(texts.size());
   for (const auto& text : texts) {
-    typmods.emplace_back(ParseInt4(text));
+    typmods.emplace_back(irs::pg::ParseInteger<int32_t>("integer", text));
   }
   if (oid == kBpchar) {
     return LengthTypmod(typmods, "char", kMaxAttrSize, kVarHdrSz);
@@ -1297,6 +1299,11 @@ std::optional<uint64_t> NamespaceIn(const Session& session,
   if (!parts) {
     return std::nullopt;
   }
+  if (parts->size() > 3 ||
+      (parts->size() == 3 && parts->front() != catalog::kTemporarySchema)) {
+    return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_NAME),
+                                           ERR_MSG("invalid name syntax")));
+  }
   const auto name = duckdb::QualifiedName::SchemaFromParts(std::move(*parts));
   const auto* found =
     name.IsQualified() ? nullptr : FindTemporarySchema(session, name.name);
@@ -1335,16 +1342,10 @@ std::optional<uint64_t> ParseOid(std::string_view text,
     text.data(), end, oid, text.size() > 1 && text.front() == '0' ? 8 : 10);
   if (parsed.ec == std::errc::result_out_of_range ||
       oid > std::numeric_limits<Oid>::max()) {
-    return Miss(soft_error,
-                SQL_ERROR_DATA(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                               ERR_MSG("value \"", text,
-                                       "\" is out of range for type oid")));
+    return Miss(soft_error, irs::pg::OutOfRange("oid", text));
   }
   if (parsed.ptr != end) {
-    return Miss(soft_error,
-                SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                               ERR_MSG("invalid input syntax for type oid: \"",
-                                       text, "\"")));
+    return Miss(soft_error, irs::pg::InvalidSyntax("oid", text));
   }
   return oid;
 }

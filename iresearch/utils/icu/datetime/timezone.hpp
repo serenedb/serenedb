@@ -20,8 +20,7 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/datetime/tz_data.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! How a local time that either does not exist or occurs twice is resolved.
 //! FORMER picks the offset that was in effect before the transition, LATTER the
@@ -88,7 +87,13 @@ class TimeZone {
 //! data for.
 class SimpleTimeZone : public TimeZone {
  public:
-  SimpleTimeZone(std::string id, int32_t raw_offset);
+  SimpleTimeZone(std::string id_p, int32_t raw_offset_p)
+    : TimeZone(std::move(id_p)),
+      raw_offset(raw_offset_p),
+      use_daylight(false),
+      dst_savings(0),
+      start(),
+      end() {}
   SimpleTimeZone(std::string id, int32_t raw_offset, const TZRule& rule);
 
   void GetOffset(int64_t millis, int32_t& raw_offset,
@@ -98,7 +103,9 @@ class SimpleTimeZone : public TimeZone {
                           int32_t& dst_offset) const override;
   bool GetNextTransition(int64_t millis, bool inclusive,
                          TimeZoneTransition& transition) const override;
-  std::unique_ptr<TimeZone> Copy() const override;
+  std::unique_ptr<TimeZone> Copy() const override {
+    return std::unique_ptr<TimeZone>(new SimpleTimeZone(*this));
+  }
 
  private:
   //! How the time of a rule is expressed
@@ -163,7 +170,9 @@ class OlsonTimeZone : public TimeZone {
                           int32_t& dst_offset) const override;
   bool GetNextTransition(int64_t millis, bool inclusive,
                          TimeZoneTransition& transition) const override;
-  std::unique_ptr<TimeZone> Copy() const override;
+  std::unique_ptr<TimeZone> Copy() const override {
+    return std::make_unique<OlsonTimeZone>(id, data);
+  }
 
  private:
   //! The offsets around a transition. Index -1 refers to the offsets before the
@@ -178,8 +187,7 @@ class OlsonTimeZone : public TimeZone {
   //! The rule that applies after the transition data runs out, if any
   std::unique_ptr<SimpleTimeZone> final_zone;
   //! The first instant that final_zone applies to
-  int64_t final_start_millis;
+  int64_t final_start_millis{0};
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

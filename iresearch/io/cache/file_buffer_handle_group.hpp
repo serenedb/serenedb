@@ -25,10 +25,11 @@ namespace duckdb {
 class FileBufferHandleGroup {
  public:
   FileBufferHandleGroup() = default;
-  explicit FileBufferHandleGroup(std::vector<FilePin> handles_p);
+  explicit FileBufferHandleGroup(std::vector<FilePin> handles_p)
+    : handles(std::move(handles_p)) {}
 
   // Read-only access to the underlying handles.
-  const std::vector<FilePin>& GetHandles() const;
+  const std::vector<FilePin>& GetHandles() const { return handles; }
 
   //! Another pin of the [size] bytes at [offset] of pin [index]; empty where
   //! that pin does not own its bytes

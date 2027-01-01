@@ -21,7 +21,6 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "server/execution/join/filter_pushdown.hpp"
@@ -38,7 +37,6 @@
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/comparison_join.hpp"
-#include "server/planner/operator/explain.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/limit.hpp"
 #include "server/planner/operator/operator.hpp"
@@ -71,11 +69,7 @@ bool AppliesColumnFunction(const Expression& expr) {
       ExpressionFilter::GetLengthComparison(expr)) {
     return true;
   }
-  bool applies = false;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    applies = applies || AppliesColumnFunction(child);
-  });
-  return applies;
+  return ExpressionIterator::AnyChild(expr, AppliesColumnFunction);
 }
 
 void EmptinessAsLength(ClientContext& context,
@@ -132,12 +126,6 @@ void FindGetsAndProjections(LogicalOperator& op, Analyses& analyses,
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_BUILD_INDEX:
       if (!casts) {
-        return;
-      }
-      break;
-    case LogicalOperatorType::LOGICAL_EXPLAIN:
-      if (downCast<LogicalExplain>(op).explain_type ==
-          ExplainType::EXPLAIN_SQL) {
         return;
       }
       break;
@@ -297,8 +285,7 @@ std::unique_ptr<Expression> CastCollect::VisitReplace(
     binding->analysis.worth_pushing.insert(binding->column_index);
   }
   if (!inserted &&
-      (it->second == nullptr ||
-       it->second->GetReturnType() != expr.GetReturnType() ||
+      (!it->second || it->second->GetReturnType() != expr.GetReturnType() ||
        BoundCastExpression::IsTryCast(downCast<BoundFunctionExpression>(
          *it->second)) != BoundCastExpression::IsTryCast(expr))) {
     // Different target type, or already a conflict.
@@ -326,7 +313,7 @@ std::unique_ptr<Expression> CastReplace::VisitReplace(
     // LogicalProjection types are resolved by calling
     // LogicalProjection::ResolveTypes, so we need to check whether types in
     // projection have been resolved, and updated them only if needed.
-    if (projection != nullptr && !projection->types.empty()) {
+    if (projection && !projection->types.empty()) {
       projection->types[projection_column_index] = return_type;
     }
   }
@@ -360,21 +347,15 @@ std::unique_ptr<Expression> CastReplace::VisitReplace(
     analysis.get.returned_types[analysis.StorageIndex(column_index)];
   bound_col_base->SetReturnType(return_type);
   // Same as in CastReplace::VisitReplace(BoundColumnRefExpression)
-  if (projection != nullptr && !projection->types.empty()) {
+  if (projection && !projection->types.empty()) {
     projection->types[projection_column_index] = return_type;
   }
   return std::move(bound_col_base);
 }
 
-CastCollect::CastCollect(Analyses& analyses, const Projections& projections)
-  : analyses(analyses), projections(projections) {}
-
-CastReplace::CastReplace(Analyses& analyses, const Projections& projections)
-  : analyses(analyses), projections(projections) {}
-
 bool CanPushdownColumn(const GetAnalysis& analysis, ProjectionIndex idx) {
   const auto it = analysis.col_to_expr.find(idx);
-  return it != analysis.col_to_expr.end() && it->second != nullptr;
+  return it != analysis.col_to_expr.end() && it->second;
 }
 
 void KeepColumns(LogicalOperator& op, Analyses& analyses,
@@ -446,10 +427,6 @@ std::string PushedColumnName(const Expression& expr, const Identifier& column) {
   downCast<BoundFunctionExpression>(*pushed).GetChildrenMutable()[0]->SetAlias(
     column);
   return pushed->ToString();
-}
-
-idx_t GetAnalysis::StorageIndex(ProjectionIndex idx) const {
-  return get.GetColumnIds()[idx].GetPrimaryIndex();
 }
 
 }  // namespace duckdb

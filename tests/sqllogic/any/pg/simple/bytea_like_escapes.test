@@ -1,0 +1,77 @@
+statement ok
+CREATE TABLE byte_patterns(id int, payload bytea, pattern bytea, esc bytea)
+
+statement ok
+INSERT INTO byte_patterns VALUES
+    (1, 'a', NULL, '!'),
+    (2, '\x61002562', 'a_!%b', '!'),
+    (3, '\x61005862', 'a_!%b', '!'),
+    (4, '\x61ff5f62', '\x615fff5f62', '\xff'),
+    (5, '\x61ff6262', '\x615fff5f62', '\xff'),
+    (6, '\x615c6263', '\x615c25', ''),
+    (7, '\x612562', '\x61002562', '\x00'),
+    (8, '\x615f62', 'a__b', '_'),
+    (9, 'a%b', 'a%%b', '%'),
+    (10, 'ab', 'a%b', NULL),
+    (11, NULL, '%', '')
+
+query
+SELECT id, payload LIKE pattern ESCAPE esc AS matched,
+       payload NOT LIKE pattern ESCAPE esc AS missed
+FROM byte_patterns ORDER BY id
+----
+id	matched	missed
+1	NULL	NULL
+2	t	f
+3	f	t
+4	t	f
+5	f	t
+6	t	f
+7	t	f
+8	t	f
+9	t	f
+10	NULL	NULL
+11	NULL	NULL
+
+query
+SELECT id FROM byte_patterns
+WHERE payload LIKE pattern ESCAPE ''::bytea ORDER BY id
+----
+id
+6
+9
+10
+
+query
+SELECT id FROM byte_patterns
+WHERE payload LIKE 'a_!%b'::bytea ESCAPE '!'::bytea ORDER BY id
+----
+id
+2
+
+query
+SELECT id, payload LIKE '\x25610025256225'::bytea AS has_zero,
+       payload LIKE '\x2561ff2562'::bytea AS has_ff,
+       payload NOT LIKE '\x255c5f25'::bytea AS no_underscore
+FROM byte_patterns WHERE id BETWEEN 2 AND 8 ORDER BY id
+----
+id	has_zero	has_ff	no_underscore
+2	t	f	t
+3	t	f	t
+4	f	t	f
+5	f	t	t
+6	f	f	t
+7	f	f	t
+8	f	f	f
+
+statement error
+SELECT 'ab'::bytea LIKE 'a%'::bytea ESCAPE '\xc3a9'::bytea
+----
+db error: ERROR: invalid escape string
+HINT: Escape string must be empty or one character.
+
+
+statement error
+SELECT 'ab'::bytea LIKE 'a!'::bytea ESCAPE '!'::bytea
+----
+db error: ERROR: LIKE pattern must not end with escape character

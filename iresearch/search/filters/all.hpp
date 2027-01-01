@@ -54,7 +54,9 @@ class All : public Filter {
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,
-                                          uint32_t threads) const final;
+                                          uint32_t) const final {
+    return std::make_unique<AllCollector>(scorer, stats);
+  }
 
   TypeInfo::type_id type() const noexcept final { return irs::Type<All>::id(); }
 

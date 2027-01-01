@@ -1,0 +1,48 @@
+control substitution on
+
+statement count 6
+COPY (
+    SELECT * FROM (VALUES
+        (1, NULL),
+        (2, ''),
+        (3, E'> Pick [[Pudge]].\n\n> Ban [[Chinchopa]].'),
+        (4, E'- Buy a ward.\n\n  > We need vision.\n\n- We need healing.'),
+        (5, E'- First\n  > Pudge\n  >\n  > Chinchopa'),
+        (6, E'# Mid\n\n[[Pudge]] pings #pord.\n\n```sql\n```')
+    ) t(pos, report)
+) TO '${__TEST_DIR__}/postgame.csv' (FORMAT csv, HEADER true, NULL 'AFK');
+
+statement ok
+CREATE VIEW reports AS
+SELECT * FROM read_csv('${__TEST_DIR__}/postgame.csv', HEADER = true, nullstr = 'AFK');
+
+query
+SELECT pos, len(md_extract_wikilinks(report)) AS heroes, len(md_extract_tags(report)) AS tags,
+       rtrim(md_blocks_to_md(parse_markdown_to_md_blocks(report)), chr(10)) = report AS restored
+FROM reports ORDER BY pos;
+----
+pos	heroes	tags	restored
+1	NULL	NULL	NULL
+2	0	0	t
+3	2	0	t
+4	0	0	t
+5	0	0	t
+6	1	1	t
+
+query
+SELECT pos, rtrim(sdb_md_to_ansi(report, 32, false, NULL), chr(10)) = report AS plain
+FROM reports WHERE pos < 6 ORDER BY pos;
+----
+pos	plain
+1	NULL
+2	t
+3	t
+4	t
+5	t
+
+query
+SELECT contains(rendered, 'Pudge') AS visible, contains(rendered, chr(27)) AS colored
+FROM (SELECT sdb_md_to_ansi(report, 32, true, NULL) AS rendered FROM reports WHERE pos = 6);
+----
+visible	colored
+t	t

@@ -20,6 +20,7 @@
 
 #include "server/app/embedded.hpp"
 
+#include <cstdlib>
 #include <optional>
 
 #include "server/app/async_runtime.hpp"
@@ -63,6 +64,7 @@ void StartEmbedded(bool default_database, bool unredacted_secrets) {
                                          : &server::query::ConfigureShell);
   duckdb::SetupModules();
   gServices.emplace(runtime, default_database);
+  std::atexit(&StopEmbedded);
 }
 
 void StopEmbedded() {

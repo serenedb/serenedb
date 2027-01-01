@@ -1,0 +1,148 @@
+control substitution on
+
+statement ok
+DROP TABLE IF EXISTS min_max_texts CASCADE;
+
+statement ok
+CREATE TABLE min_max_texts (id INT,
+                            sorted TEXT USING COMPRESSION dict_fsst,
+                            unsorted TEXT USING COMPRESSION dict_lz4,
+                            partly TEXT,
+                            bytes BYTEA USING COMPRESSION dict_fsst,
+                            short TEXT USING COMPRESSION dict_fsst)
+  WITH (compaction_interval = 0, row_group_size = 16384);
+
+foreach part 0 1 2
+
+statement ok
+INSERT INTO min_max_texts
+SELECT id, text, CASE WHEN id % 11 > 0 THEN md5(code::TEXT) END,
+  CASE WHEN ${part} = 1 THEN 'https://host' || md5(id::TEXT) || md5(code::TEXT) ELSE text END, text::BYTEA,
+  CASE WHEN id % 13 > 0 THEN 'k' || code % 300 END
+FROM (SELECT id, code,
+        CASE WHEN id % 13 = 0 THEN NULL
+             WHEN id % 17 = 0 THEN 'V' || (id % 100)
+             ELSE 'https://host' || (code % 97) || '.example/' || repeat('path/', (code % 7)::INT) || code END AS text
+      FROM (SELECT id, id::BIGINT * 104729 % 5003 AS code FROM range(${part} * 50000, ${part} * 50000 + 50000) r(id)));
+
+statement ok
+VACUUM (FLUSH_TABLE) min_max_texts;
+
+endloop
+
+query
+SELECT column_name, bool_or(compression LIKE 'DICT%') AS dictionary, bool_or(compression NOT LIKE 'DICT%') AS without_one, count(*) > 3 AS several,
+  bool_or(segment_info LIKE '%sorted: true%') AS in_order, bool_or(segment_info LIKE '%sorted: false%') AS in_another_order
+FROM pragma_storage_info('min_max_texts', include_segment_info = true)
+WHERE column_name <> 'id' AND segment_type <> 'VALIDITY'
+GROUP BY column_name ORDER BY column_name;
+----
+column_name	dictionary	without_one	several	in_order	in_another_order
+bytes	t	f	t	t	f
+partly	t	t	t	t	f
+short	t	f	t	t	f
+sorted	t	f	t	t	f
+unsorted	t	f	t	f	t
+
+statement ok
+CREATE VIEW min_max_keys AS
+SELECT *, id % 10 AS few, id::BIGINT * 7919 % 60013 AS many, id / 3000 AS neighbours, split_part(sorted, '/', 3) AS host,
+  CASE WHEN sorted IS NOT NULL THEN concat(sorted, nullif(id, id)) END AS plain,
+  CASE WHEN unsorted IS NOT NULL THEN concat(unsorted, nullif(id, id)) END AS plain_unsorted,
+  CASE WHEN partly IS NOT NULL THEN concat(partly, nullif(id, id)) END AS plain_partly,
+  CASE WHEN short IS NOT NULL THEN concat(short, nullif(id, id)) END AS plain_short
+FROM min_max_texts;
+
+query
+EXPLAIN SELECT min(plain) FROM min_max_keys;
+----
+QUERY PLAN
+╭─ UNGROUPED_AGGREGATE ─╮
+│ Aggregates: min(#0)   │
+│ ~1 row                │
+╰───────────┬───────────╯
+╭─ PROJECTION ──────────╮
+│ Projections: plain    │
+│ ~150,000 rows         │
+╰───────────┬───────────╯
+╭─ IRESEARCH_SCAN ──────╮
+│ Table: min_max_texts  │
+│ Projections: id,      │
+│              sorted   │
+│ ~150,000 rows         │
+╰───────────────────────╯
+
+foreach key few many neighbours host sorted unsorted ()
+
+query
+SELECT count(*) FILTER (lowest IS DISTINCT FROM a OR lowest IS DISTINCT FROM convert_from(c, 'UTF8')
+                        OR highest IS DISTINCT FROM b OR highest IS DISTINCT FROM convert_from(d, 'UTF8')) AS sorted,
+  count(*) FILTER (lowest_third IS DISTINCT FROM e OR highest_third IS DISTINCT FROM f) AS filtered,
+  count(*) FILTER (lowest_unsorted IS DISTINCT FROM g OR highest_unsorted IS DISTINCT FROM h) AS unsorted,
+  count(*) FILTER (lowest_partly IS DISTINCT FROM i OR highest_partly IS DISTINCT FROM j) AS partly,
+  count(*) FILTER (lowest_short IS DISTINCT FROM k OR highest_short IS DISTINCT FROM l) AS short
+FROM (SELECT min(sorted) AS a, max(sorted) AS b, min(bytes) AS c, max(bytes) AS d,
+        min(sorted) FILTER (id % 3 = 1) AS e, max(sorted) FILTER (id % 3 = 1) AS f, min(unsorted) AS g, max(unsorted) AS h,
+        min(partly) AS i, max(partly) AS j, min(short) AS k, max(short) AS l,
+        min(plain) AS lowest, max(plain) AS highest,
+        min(plain) FILTER (id % 3 = 1) AS lowest_third, max(plain) FILTER (id % 3 = 1) AS highest_third,
+        min(plain_unsorted) AS lowest_unsorted, max(plain_unsorted) AS highest_unsorted,
+        min(plain_partly) AS lowest_partly, max(plain_partly) AS highest_partly,
+        min(plain_short) AS lowest_short, max(plain_short) AS highest_short
+      FROM min_max_keys GROUP BY ${key});
+----
+sorted	filtered	unsorted	partly	short
+0	0	0	0	0
+
+endloop
+
+foreach frame whole near without_itself running last_rows
+
+query
+SELECT count(*) AS n, count(*) FILTER (a IS DISTINCT FROM lowest OR b IS DISTINCT FROM highest) AS wrong
+FROM (SELECT min(sorted) OVER ${frame} AS a, max(sorted) OVER ${frame} AS b, min(plain) OVER ${frame} AS lowest, max(plain) OVER ${frame} AS highest
+      FROM min_max_keys
+      WINDOW whole AS (PARTITION BY few), near AS (PARTITION BY few ORDER BY id ROWS BETWEEN 50 PRECEDING AND 3 FOLLOWING),
+        without_itself AS (PARTITION BY few ORDER BY id ROWS BETWEEN 3 PRECEDING AND 3 FOLLOWING EXCLUDE CURRENT ROW),
+        running AS (ROWS UNBOUNDED PRECEDING), last_rows AS (ROWS BETWEEN 5 PRECEDING AND CURRENT ROW));
+----
+n	wrong
+150000	0
+
+endloop
+
+query
+SELECT min(a) AS lowest, min(c) AS lowest_collated, count(*) FILTER (c IS DISTINCT FROM lowest OR d IS DISTINCT FROM highest) AS wrong
+FROM (SELECT min(sorted) AS a, min(sorted COLLATE nocase) AS c, max(sorted COLLATE nocase) AS d,
+        min(plain COLLATE nocase) AS lowest, max(plain COLLATE nocase) AS highest
+      FROM min_max_keys GROUP BY few);
+----
+lowest	lowest_collated	wrong
+V0	https://host0.example/0	0
+
+statement ok
+DELETE FROM min_max_texts WHERE id % 7 = 2;
+
+statement ok
+UPDATE min_max_texts SET sorted = CASE WHEN id % 4 = 0 THEN 'a text that wins ' || id % 50 WHEN id % 4 = 1 THEN 'zz' END, partly = 'https://changed' || id % 900
+WHERE id % 19 = 3;
+
+statement ok
+INSERT INTO min_max_texts SELECT 200000 + id, 'https://hos' || id, md5(id::TEXT), NULL, 'https://hos'::BYTEA, NULL FROM range(500) r(id);
+
+foreach key few many ()
+
+query
+SELECT count(*) FILTER (lowest IS DISTINCT FROM a OR highest IS DISTINCT FROM b) AS sorted,
+  count(*) FILTER (lowest_partly IS DISTINCT FROM c OR highest_partly IS DISTINCT FROM d) AS partly, min(a) AS lowest, max(b) AS highest
+FROM (SELECT min(sorted) AS a, max(sorted) AS b, min(partly) AS c, max(partly) AS d,
+        min(plain) AS lowest, max(plain) AS highest, min(plain_partly) AS lowest_partly, max(plain_partly) AS highest_partly
+      FROM min_max_keys GROUP BY ${key});
+----
+sorted	partly	lowest	highest
+0	0	V0	zz
+
+endloop
+
+statement ok
+DROP TABLE min_max_texts CASCADE;

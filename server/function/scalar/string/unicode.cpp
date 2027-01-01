@@ -9,35 +9,37 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <string.h>
-
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/scalar/string/functions.hpp"
 
 namespace duckdb {
+namespace {
 
-struct UnicodeOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(const TA& input) {
-    uint32_t codepoint;
-    const auto len = input.GetSize();
-    if (len == 0 || irs::utf8_utils::DecodeWellFormed(input.GetData(), len,
-                                                      codepoint) == 0) {
-      return -1;
-    }
-    return static_cast<TR>(codepoint);
-  }
-};
+template<int32_t EMPTY>
+void CodepointFunction(DataChunk& args, ExpressionState&, Vector& result) {
+  UnaryExecutor::Execute<string_t, int32_t>(
+    args.data[0], result, [](const string_t& input) {
+      uint32_t codepoint;
+      const auto size = input.GetSize();
+      return size != 0 && irs::utf8_utils::DecodeWellFormed(
+                            input.GetData(), size, codepoint) != 0
+               ? static_cast<int32_t>(codepoint)
+               : EMPTY;
+    });
+}
+
+}  // namespace
 
 ScalarFunction UnicodeFun::GetFunction() {
-  ScalarFunction fun(
-    {}, LogicalType::INTEGER,
-    ScalarFunction::UnaryFunction<string_t, int32_t, UnicodeOperator>);
-  fun.GetSignature().AddParameter("string", LogicalType::VARCHAR);
-  return fun;
+  return ScalarFunction({{"string", LogicalType::VARCHAR}},
+                        LogicalType::INTEGER, CodepointFunction<-1>);
+}
+
+ScalarFunction ASCIIFun::GetFunction() {
+  return ScalarFunction({{"string", LogicalType::VARCHAR}},
+                        LogicalType::INTEGER, CodepointFunction<0>);
 }
 
 }  // namespace duckdb

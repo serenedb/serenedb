@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar_function.hpp"
@@ -90,7 +92,7 @@ inline void ScalarFunctionVariantBuilder::SetReturnType(LogicalType type) {
 }
 
 inline void ScalarFunctionVariantBuilder::SetFunction(scalar_function_t fn) {
-  function.SetFunctionCallback(fn);
+  function.SetFunctionCallback(std::move(fn));
 }
 
 inline void ScalarFunctionVariantBuilder::SetInit(init_local_state_t init) {
@@ -171,8 +173,9 @@ void ScalarFunctionBuilder::AddVariant(CALLBACK&& callback) {
 
   // A return type is required
   if (builder.function.GetReturnType().id() == LogicalTypeId::INVALID) {
-    throw InternalException(
-      "Return type not set in ScalarFunctionBuilder::AddVariant");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Return type not set in ScalarFunctionBuilder::AddVariant"));
   }
 
   // Add the new variant to the set

@@ -39,6 +39,7 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/builtin.hpp"
@@ -84,7 +85,6 @@ using sdb::catalog::CatalogView;
 using sdb::catalog::FunctionDefinition;
 using sdb::catalog::Kind;
 using sdb::catalog::LocalRelation;
-using sdb::catalog::NameSet;
 using sdb::catalog::Object;
 using sdb::catalog::TreeReader;
 using sdb::catalog::TypeDefinition;
@@ -150,12 +150,9 @@ std::optional<BoundStatement> BindIfTyped(Binder& binder,
                                           RoutineBody body) {
   try {
     return binder.BindBody(function, std::move(body));
-  } catch (const Exception& error) {
-    if (ErrorData{error}.Type() != ExceptionType::PARAMETER_NOT_RESOLVED) {
-      throw;
-    }
+  } catch (const irs::ParameterNotResolved&) {
+    return std::nullopt;
   }
-  return std::nullopt;
 }
 
 const Expression& InconsistentPart(const Expression& expression) {
@@ -315,6 +312,7 @@ class Creation final {
     const auto copy = tree->Copy();
     if (in.place == StoredPlace::ViewQuery) {
       binder->AddBoundView(in.holder);
+      binder->LeaveTextBodies();
       TakeColumns(binder->Bind(*copy), result);
       return;
     }
@@ -334,7 +332,8 @@ class Creation final {
     switch (in.place) {
       case StoredPlace::ColumnDefault:
       case StoredPlace::DomainDefault: {
-        ConstantBinder constant{*binder, binder->context, "DEFAULT value"};
+        ConstantBinder constant{*binder, binder->context, "DEFAULT value",
+                                ERRCODE_FEATURE_NOT_SUPPORTED};
         const auto bound = Bind(constant, copy);
         if (in.place == StoredPlace::DomainDefault && bound->IsFoldable()) {
           ExpressionExecutor::EvaluateScalar(binder->context, *bound);
@@ -598,7 +597,8 @@ void NamePositions(const Object& relation,
       if (name.empty()) {
         return;
       }
-      auto column = std::make_unique<ColumnRefExpression>(Identifier{name});
+      auto column = std::make_unique<ColumnRefExpression>(
+        Identifier{name}, Identifier{relation.header.name});
       column->SetAlias(tree->GetAlias());
       column->SetQueryLocation(tree->GetQueryLocation());
       tree = std::move(column);

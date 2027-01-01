@@ -1,0 +1,44 @@
+statement ok
+SET explain_output = 'optimized_only';
+
+query
+EXPLAIN (FORMAT compact)
+WITH RECURSIVE values(i) AS (
+    SELECT 1
+    UNION ALL
+    SELECT i + 1 FROM values WHERE i < 10
+)
+SELECT i FROM values;
+----
+QUERY PLAN
+PROJECTION (est=1001) Expressions: i
+  PROJECTION (est=1001) Expressions: #0
+    REC_CTE (est=1001) CTE Name: values; Table Index: 1
+      PROJECTION (est=1) Expressions: 1
+        DUMMY_SCAN (est=1)
+      PROJECTION (est=1) Expressions: (i + 1)
+        FILTER (est=1) Expressions: (i < 10)
+          CTE_SCAN (est=1) CTE Index: 1
+
+query
+EXPLAIN (FORMAT compact)
+WITH RECURSIVE values(i) AS (
+    SELECT 1
+    UNION ALL
+    SELECT i + 1 FROM values, (VALUES (1)) extra(j) WHERE i < 10
+)
+SELECT i FROM values;
+----
+QUERY PLAN
+PROJECTION (est=1001) Expressions: i
+  PROJECTION (est=1001) Expressions: #0
+    REC_CTE (est=1001) CTE Name: values; Table Index: 1
+      PROJECTION (est=1) Expressions: 1
+        DUMMY_SCAN (est=1)
+      PROJECTION (est=1) Expressions: (i + 1)
+        CROSS_PRODUCT (est=1)
+          FILTER (est=1) Expressions: (i < 10)
+            CTE_SCAN (est=1) CTE Index: 1
+          PROJECTION (est=1) Expressions: 42
+            EXPRESSION_GET (est=1)
+              DUMMY_SCAN

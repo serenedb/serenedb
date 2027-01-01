@@ -52,8 +52,8 @@ inline constexpr EditCosts kLcs{.insertion = 1, .deletion = 1};
 inline constexpr EditCosts kHamming{.substitution = 1};
 
 inline const char* DataOf(const duckdb::string_t& text) noexcept {
-  return IRS_UNPREDICTABLE(text.IsInlined()) ? text.GetPrefix()
-                                             : text.GetPointer();
+  return __builtin_unpredictable(text.IsInlined()) ? text.GetPrefix()
+                                                   : text.GetPointer();
 }
 
 struct StringArgument {

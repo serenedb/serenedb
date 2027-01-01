@@ -119,7 +119,7 @@ IRS_FORCE_INLINE void ReplayPath(Node* nodes, size_t at, Node current,
     SelectNode(nodes[at], wins, current, other);
     SelectNode(current, wins, other, current);
   }
-  nodes[0] = current;
+  nodes[0] = std::move(current);
 }
 
 template<typename Node, typename Before>

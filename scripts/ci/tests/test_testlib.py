@@ -269,15 +269,28 @@ def test_test_durations_below_the_clock_resolution_are_not_zero():
     assert results["A.b"][1] > 0
 
 
-def test_an_untimed_gtest_runs_alone_and_timed_ones_batch(monkeypatch):
+def test_untimed_gtests_batch_and_filters_apply_to_each_member(monkeypatch):
     timing = Timing({"gtest:b:A.timed": 1.0, "gtest:b:B.timed": 1.0})
     ctx = SimpleNamespace(timing=timing, skips=[], timeout_floor=180.0,
                           config=SimpleNamespace(slowdown=1.0),
                           build=SimpleNamespace(bin=lambda name: Path("/bin") / name), base_env={})
     monkeypatch.setattr(gtest, "list_tests", lambda *args: ["A.timed", "B.timed", "C.new", "D.new"])
-    units = gtest.GtestBinary(ctx, "b", "b-test").units([])
-    assert [u.members for u in units] == [("gtest:b:A.timed", "gtest:b:B.timed"), ("gtest:b:C.new",),
-                                          ("gtest:b:D.new",)]
+    binary = gtest.GtestBinary(ctx, "b", "b-test")
+    [batch] = binary.units([])
+    assert batch.members == ("gtest:b:A.timed", "gtest:b:B.timed", "gtest:b:C.new", "gtest:b:D.new")
+    args = SimpleNamespace(test=["gtest:b:*.new"], exclude=["*:C.*"])
+    [batch] = binary.units([], args)
+    assert batch.members == ("gtest:b:D.new",)
+
+
+def test_batches_balance_measured_cost_and_keep_parallel_or_long_tests_separate(monkeypatch):
+    cases = [(name, cost, 180) for name, cost in zip("abcde", [9, 8, 2, 1, 25])]
+    cases.append(("Seeds/PgCopyInStreamRound.ConcurrentReaders/0", 1, 180))
+    batches = list(gtest.batches(cases, 10))
+    assert sorted(sum(c[1] for c in batch) for batch in batches) == [1, 10, 10, 25]
+    assert sorted(c for batch in batches for c in batch) == sorted(cases)
+    monkeypatch.setattr(gtest, "BATCH_MAX", 2)
+    assert sorted(map(len, gtest.batches([(str(i), 0.1, 180) for i in range(5)], 10))) == [1, 2, 2]
 
 
 def test_an_inference_test_waits_for_the_shared_model_server(monkeypatch, tmp_path):

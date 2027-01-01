@@ -330,7 +330,7 @@ std::vector<int64_t> KeysAt(size_t held, size_t rows, uint64_t known,
 }
 
 void LookUpGroups(benchmark::State& state) {
-  static constexpr size_t kLookUps = size_t{1} << 17;
+  static constexpr size_t kLookUps = size_t{1} << 19;
   const auto slots = size_t{1} << state.range(0);
   const auto held = slots * state.range(1) / 100;
   duckdb::Connection con;
@@ -388,7 +388,7 @@ int Main(int argc, char** argv) {
   }
   benchmark::RegisterBenchmark("look_up", LookUpGroups)
     ->ArgNames({"slots", "full", "known", "run"})
-    ->ArgsProduct({{14, 17}, {10, 30, 40, 50, 60}, {0, 50, 90, 100}, {1, 10}});
+    ->ArgsProduct({{14, 15, 17}, {15, 25, 33, 39, 45, 50, 55, 60, 66}, {0, 25, 50, 75, 100}, {1, 3, 10}});
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
   sdb::bench::StopEngine();

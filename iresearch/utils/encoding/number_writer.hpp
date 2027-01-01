@@ -34,7 +34,7 @@ namespace irs::encoding {
 inline constexpr double kSizeOnly = 1e9;
 
 struct NumberConfig {
-  double bit_price = 0.3;
+  double bit_price = 0.2;
   double slack = 1.05;
   size_t sampled_blocks = 2;
   bool looks_twice = false;

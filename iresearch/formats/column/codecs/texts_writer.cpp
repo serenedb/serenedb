@@ -144,7 +144,7 @@ bool PaysDictionary(const DistinctTexts& values, double ns_per_bit,
   }
   const double in_order =
     static_cast<double>(rising) / static_cast<double>(looked);
-  constexpr double kEntryNanos = 0.6;
+  constexpr double kEntryNanos = 0.4;
   const double code_bits =
     std::log2(entries) * std::min(1.0, 2 * (1 - in_order)) +
     kEntryNanos / ns_per_bit;

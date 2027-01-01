@@ -64,6 +64,8 @@ inline constexpr size_t kLeastBytes = 256;
 inline constexpr double kLeastSaved = 512;
 inline constexpr double kPromising = 0.6;
 inline constexpr double kPromisingBeside = 0.85;
+inline constexpr double kPromisingStarts = 0.95;
+inline constexpr double kReadAloneCompact = 0.5;
 inline constexpr size_t kNearInBlock = 32;
 inline constexpr size_t kNear = kSampledBlocks * kNearInBlock;
 inline constexpr double kLeastShare = 0.001;
@@ -461,14 +463,19 @@ class Relations {
     }
   }
 
+  static bool IsCompact(const Column& column) noexcept {
+    return column.part->compression.kind == CompressionKind::Compact;
+  }
+
   static double BitsBeside(const Column& column, size_t end) noexcept {
-    return 8 * static_cast<double>(end);
+    return 8 * static_cast<double>(end) *
+           (IsCompact(column) ? kReadAloneCompact : 1);
   }
 
   static double PromisingFor(const Column& column, Over over) noexcept {
     switch (over) {
       case Over::Runs:
-        return kPromising;
+        return IsCompact(column) ? kPromisingStarts : kPromising;
       case Over::Values:
         return kPromising;
       case Over::Distance:

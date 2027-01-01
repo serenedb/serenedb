@@ -564,7 +564,7 @@ TYPED_TEST(NumbersTest, AnySetOfKindsComesBack) {
     const auto any = MissingRows(kMissing[gen() % 6], rows, gen);
     FillMissing(values, any);
     const NumberConfig config{
-      .bit_price = gen() % 2 == 0 ? kSizeOnly : 0.3,
+      .bit_price = gen() % 2 == 0 ? kSizeOnly : 0.2,
       .slack = 100,
       .off = static_cast<uint32_t>(gen() & gen()) &
              ~(1U << static_cast<unsigned>(NumberKind::Packed)),
@@ -601,10 +601,11 @@ TYPED_TEST(NumbersTest, EveryKindIsChosenForItsPattern) {
   expect("long runs", "runs");
   expect("mostly one value", "usual");
   expect("ids with breaks", "stride1(");
-  expect("one bit in some blocks", "patch");
+  expect("one bit in some blocks", "runs(");
   expect("mostly narrow", "coded", small);
   expect("bits", "tuples", small);
   if (sizeof(U) >= 4) {
+    expect("narrow with outliers", "patch");
     expect("few values per block", "lists");
     expect("many scattered values", "dict");
     expect("multiples", "scale");

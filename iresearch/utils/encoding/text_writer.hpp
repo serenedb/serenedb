@@ -40,8 +40,8 @@ namespace irs::encoding {
 
 struct TextConfig {
   static TextConfig At(double ns_per_bit) noexcept {
-    constexpr double kLevelNanos = 9.6;
-    constexpr double kBinnedNanos = 0.036;
+    constexpr double kLevelNanos = 6.4;
+    constexpr double kBinnedNanos = 0.024;
     return {
       .prices = {.level = static_cast<uint32_t>(
                    std::lround(kLevelNanos / ns_per_bit))},

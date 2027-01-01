@@ -201,7 +201,7 @@ enum class CompressionKind : uint8_t {
 
 struct Compression {
   static constexpr float kOfStorage = -1;
-  static constexpr float kLeastNs = 0.3F;
+  static constexpr float kLeastNs = 0.2F;
 
   static const Compression Default;
   static const Compression Compact;

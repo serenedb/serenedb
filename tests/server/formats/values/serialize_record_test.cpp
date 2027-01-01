@@ -432,15 +432,17 @@ TEST(PgSerializeRecordTest, RandomNestedTypesEncodeAsAlone) {
 }
 
 std::string BinaryOf(irs::pg::SerializationContext& ctx,
-                     const duckdb::Vector& vector,
-                     duckdb::RecursiveUnifiedVectorFormat& decoded) {
-  duckdb::Vector::RecursiveToUnifiedFormat(vector, decoded);
+                     const duckdb::Vector& vector) {
+  const auto& type = vector.GetType();
+  const auto format = VarFormat::Binary;
+  duckdb::DataChunk chunk;
+  chunk.InitializeEmpty(std::span{&type, 1});
+  chunk.data[0].Reference(vector);
+  chunk.SetCardinalityUnsafe(1);
+  irs::pg::ChunkSerializer serializer{std::span{&type, 1},
+                                      std::span{&format, 1}, ctx};
   sdb::message::Buffer out{64, 4096};
-  sdb::message::Writer writer{out};
-  ctx.writer = &writer;
-  irs::pg::GetSerialization(vector.GetType(), ctx)(ctx, decoded, 0);
-  writer.Commit(false);
-  ctx.writer = nullptr;
+  serializer.Write(out, ctx, chunk, 0, 1, {});
   return Collect(out);
 }
 
@@ -464,15 +466,51 @@ TEST(PgSerializeRecordTest,
     }
   }
   auto shared = Context();
-  duckdb::RecursiveUnifiedVectorFormat decoded;
   for (const auto& [type, value] : cases) {
     const auto vector = Holding(type, value);
     auto fresh = Context();
-    duckdb::RecursiveUnifiedVectorFormat alone;
-    EXPECT_EQ(Difference(BinaryOf(fresh, vector, alone),
-                         BinaryOf(shared, vector, decoded)),
-              "")
+    EXPECT_EQ(Difference(BinaryOf(fresh, vector), BinaryOf(shared, vector)), "")
       << type.ToString() << " = " << value.ToString();
+  }
+}
+
+TEST(PgSerializeRecordTest, NestedValuesComeBackFromTheirBytes) {
+  std::mt19937_64 rng{11};
+  auto ctx = Context();
+  irs::pg::DeserializeContext decoding{};
+  std::vector<LogicalType> types{
+    Texts(),
+    Tagged(Mixed()),
+    LogicalType::LIST(Mixed()),
+    LogicalType::ARRAY(Numbers(), 3),
+    LogicalType::MAP(LogicalType::VARCHAR, Tagged(Numbers())),
+    LogicalType::LIST(Tagged(LogicalType::LIST(Texts()))),
+    LogicalType::ARRAY(LogicalType::ARRAY(LogicalType::BIGINT, 2), 3),
+  };
+  for (int i = 0; i < 60; ++i) {
+    types.push_back(RandomType(rng, 3));
+  }
+  for (const auto& type : types) {
+    const auto decode =
+      irs::pg::GetDeserialization<irs::pg::ValueSink>(type, VarFormat::Binary);
+    ASSERT_NE(decode, nullptr) << type.ToString();
+    for (int round = 0; round < 10; ++round) {
+      const auto value = Generate(type, rng);
+      const auto bytes = BinaryOf(ctx, Holding(type, value));
+      ASSERT_GE(bytes.size(), sizeof(int32_t));
+      const auto size =
+        static_cast<int32_t>(absl::big_endian::Load32(bytes.data()));
+      if (value.IsNull()) {
+        EXPECT_EQ(size, -1) << type.ToString();
+        continue;
+      }
+      const auto body = std::string_view{bytes}.substr(sizeof(int32_t));
+      ASSERT_EQ(size, body.size()) << type.ToString();
+      Value back{type};
+      irs::pg::ValueSink sink{type, back};
+      ASSERT_TRUE(decode(decoding, body, sink)) << type.ToString();
+      EXPECT_EQ(back.ToString(), value.ToString()) << type.ToString();
+    }
   }
 }
 
@@ -487,11 +525,9 @@ TEST(PgSerializeRecordTest, RecordFieldCountsFollowTheRecordType) {
   const auto narrow_value = Value::STRUCT(
     narrow,
     {Value::INTEGER(1999), Value{"a university with a rather long name"}});
-  duckdb::RecursiveUnifiedVectorFormat decoded;
   const auto render = [&](irs::pg::SerializationContext& ctx,
                           const LogicalType& type, const Value& value) {
-    const auto vector = Holding(type, value);
-    return BinaryOf(ctx, vector, decoded);
+    return BinaryOf(ctx, Holding(type, value));
   };
   const auto fields = [](std::string_view bytes) {
     return absl::big_endian::Load32(bytes.data() + sizeof(int32_t));

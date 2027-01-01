@@ -48,16 +48,7 @@ PhysicalOperator::PhysicalOperator(PhysicalPlan& physical_plan,
 std::string PhysicalOperator::ToString(
   optional_ptr<ClientContext> context,
   const ProfilerPrintFormat& format) const {
-  auto renderer = context ? TreeRenderer::CreateRenderer(*context, format)
-                          : TreeRenderer::CreateRenderer(format);
-  if (!renderer) {
-    // formats without output (e.g. "no_output") render nothing
-    return std::string();
-  }
-  StringTreeRenderer ss;
-  auto tree = RenderTree::CreateRenderTree(*this);
-  renderer->ToStream(*tree, ss);
-  return ss.str();
+  return TreeRenderer::RenderPlan(*this, context, format);
 }
 
 // LCOV_EXCL_START
@@ -89,11 +80,7 @@ void PhysicalOperator::SetEstimatedCardinality(
 
 InsertionOrderPreservingMap<ExplainValue> PhysicalOperator::ParamsToValue()
   const {
-  InsertionOrderPreservingMap<ExplainValue> result;
-  for (auto& entry : ParamsToString()) {
-    result[entry.first] = std::move(entry.second);
-  }
-  return result;
+  return ToExplainValues(ParamsToString());
 }
 
 idx_t PhysicalOperator::EstimatedThreadCount() const {

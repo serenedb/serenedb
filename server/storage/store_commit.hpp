@@ -42,9 +42,9 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/catalog/oid.hpp"
-#include "server/execution/collection/column_data_collection.hpp"
 #include "server/storage/file_manifest.hpp"
 #include "server/storage/store_version.hpp"
 
@@ -171,30 +171,44 @@ size_t VersionBytes(const StoreVersion& state) noexcept;
 std::vector<SegmentPatch> ResolvePatches(const StoreVersion& state,
                                          std::vector<SegmentPatch>&& patches);
 
+struct RemovalRun {
+  std::shared_ptr<const irs::DocRemoval> rows;
+  size_t count = 1;
+};
+
+std::shared_ptr<const irs::DocRemoval> FinishRemoval(
+  irs::containers::FlatHashMap<uint64_t, irs::DocumentMaskBuilder>&& mapped);
+void AppendRemoval(std::vector<RemovalRun>& removals,
+                   std::shared_ptr<const irs::DocRemoval> rows);
+void UniteRemovals(std::vector<RemovalRun>& removals, size_t first = 0);
+
 struct OwnWrites {
-  const duckdb::ColumnDataCollection* rows = nullptr;
-  uint64_t rows_id = OwnRowsId(0);
-  std::span<const irs::field_id> row_columns;
+  const std::shared_ptr<const irs::Segment>* rows = nullptr;
   const HeldSegment* piece = nullptr;
   std::span<const HeldSegment> segments;
-  std::span<const std::shared_ptr<const irs::DocRemoval>> removals;
+  std::span<const RemovalRun> removals;
   std::span<const SegmentPatch> patches;
   bool insertion_order = false;
 };
 
 inline bool HasOwn(const OwnWrites& own) noexcept {
   return !own.removals.empty() || own.piece || !own.segments.empty() ||
-         !own.patches.empty() || (own.rows && own.rows->Count() != 0);
+         !own.patches.empty() || own.rows;
 }
 
 struct StoreCommit {
   HeldSegment piece;
   std::vector<HeldSegment> segments;
-  std::vector<std::shared_ptr<const irs::DocRemoval>> removals;
+  std::shared_ptr<const irs::DocRemoval> removal;
   std::vector<SegmentPatch> patches;
   std::shared_ptr<const FileManifest> manifest;
   bool replaces_rows = false;
   bool insertion_order = false;
+
+  std::span<const irs::DocRemoval::Group> Removed() const noexcept {
+    return removal ? std::span{removal->groups}
+                   : std::span<const irs::DocRemoval::Group>{};
+  }
 };
 
 class LiveSegments {
@@ -204,9 +218,8 @@ class LiveSegments {
     const irs::DocumentMask* removed = nullptr;
   };
 
-  LiveSegments(
-    std::shared_ptr<const StoreVersion> state,
-    std::span<const std::shared_ptr<const irs::DocRemoval>> removals);
+  LiveSegments(std::shared_ptr<const StoreVersion> state,
+               std::span<const RemovalRun> removals);
 
   const std::shared_ptr<const StoreVersion>& State() const noexcept {
     return _state;

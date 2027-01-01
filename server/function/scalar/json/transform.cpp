@@ -253,8 +253,9 @@ static bool FormatStrings(const Vector& string_vector, Vector& result,
 
 bool JSONTransform::UsesDateFormats(
   const LogicalType& type, optional_ptr<const DateFormatMap> date_format_map) {
-  return (type == LogicalTypeId::TIMESTAMP || type == LogicalTypeId::DATE) &&
-         date_format_map && date_format_map->HasFormats(type.id());
+  const auto id = type.id();
+  return (id == LogicalTypeId::TIMESTAMP || id == LogicalTypeId::DATE) &&
+         !type.IsDomain() && date_format_map && date_format_map->HasFormats(id);
 }
 
 static bool FastDates(const Vector& string_vector, Vector& result,
@@ -320,13 +321,13 @@ bool JSONTransform::TransformStrings(Vector& string_vector, Vector& result,
                                      const uint32_t fitting_formats,
                                      JSONTransformOptions& options) {
   if (UsesDateFormats(result.GetType(), options.date_format_map)) {
-    return result.GetType() == LogicalTypeId::DATE
+    return result.GetType().id() == LogicalTypeId::DATE
              ? FormatStrings<date_t>(string_vector, result, count,
                                      fitting_formats, options)
              : FormatStrings<timestamp_t>(string_vector, result, count,
                                           fitting_formats, options);
   }
-  if (result.GetType() == LogicalType::DATE &&
+  if (result.GetType().id() == LogicalTypeId::DATE &&
       FastDates(string_vector, result, count)) {
     return true;
   }

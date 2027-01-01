@@ -170,7 +170,8 @@ void PgReplicationClient::RunClient() {
       _sync_failed.store(true, std::memory_order_release);
       streaming = false;
     }
-    streaming = streaming && !Interrupted() && StartReplication();
+    streaming =
+      streaming && !Interrupted() && ReconnectForStream() && StartReplication();
     _streaming.store(streaming, std::memory_order_release);
     if (streaming) {
       ScopedJob apply{[this] { ReplicationLoop(); }};
@@ -443,6 +444,14 @@ void PgReplicationClient::MarkSynced(const SyncTable& table, uint64_t lsn) {
   auto& synced = _target.tables[table.position];
   synced.state = 'r';
   synced.position = lsn;
+}
+
+bool PgReplicationClient::ReconnectForStream() {
+  if (_sync_tables.empty()) {
+    return true;
+  }
+  _target.connection.hosts = {_publisher.Host()};
+  return Connect();
 }
 
 bool PgReplicationClient::StartReplication() {

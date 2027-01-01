@@ -8,7 +8,7 @@ statement ok
 INSERT INTO draft VALUES ('Pudge', 4), ('Chinchopa', 3), ('Riki', 1), ('Techies', 2);
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 query
 SELECT hero FROM draft ORDER BY votes DESC LIMIT (nextval('pick_round') * 50) %;
@@ -60,4 +60,4 @@ Chinchopa	5
 Pudge	7
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

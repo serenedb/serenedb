@@ -7,7 +7,7 @@ statement ok
 INSERT INTO scoreboard VALUES ('Pudge', 0), ('Roshan', 9);
 
 statement ok
-SET sdb_faults = 'verify_statement_serialize';
+SET GLOBAL sdb_faults = 'verify_statement_serialize';
 
 query
 WITH replay AS (
@@ -46,7 +46,7 @@ db error: ERROR: COPY is not allowed in a stored definition
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT hero, hooks FROM scoreboard ORDER BY hero;

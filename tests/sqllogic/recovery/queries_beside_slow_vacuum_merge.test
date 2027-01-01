@@ -34,7 +34,7 @@ segments
 3
 
 statement ok
-SET sdb_faults = 'pause_merge_unit';
+SET GLOBAL sdb_faults = 'pause_merge_unit';
 
 connection vacuum
 statement async ok
@@ -42,7 +42,7 @@ VACUUM (COMPACT_TABLE) qsv;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_merge_unit:parked';
+SET GLOBAL sdb_faults = '-pause_merge_unit:parked';
 
 connection reader
 query
@@ -61,7 +61,7 @@ compacting
 
 connection default
 statement ok
-SET sdb_faults = 'pause_merge_unit:release';
+SET GLOBAL sdb_faults = 'pause_merge_unit:release';
 
 wait
 
@@ -83,4 +83,4 @@ docs	w3
 
 connection default
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

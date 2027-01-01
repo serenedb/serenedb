@@ -147,9 +147,7 @@ class BlockIndex {
   }
 
   uint64_t PosGroup(uint32_t k) const noexcept {
-    const auto* p = Landing(k) + _group_at;
-    return _wide_group ? absl::little_endian::Load64(p)
-                       : absl::little_endian::Load32(p);
+    return GroupAt(Landing(k) + _group_at);
   }
 
   uint32_t PosIndex(uint32_t k) const noexcept {
@@ -157,9 +155,7 @@ class BlockIndex {
   }
 
   uint64_t PayGroup(uint32_t k) const noexcept {
-    const auto* p = Landing(k) + _pay_at;
-    return _wide_group ? absl::little_endian::Load64(p)
-                       : absl::little_endian::Load32(p);
+    return GroupAt(Landing(k) + _pay_at);
   }
 
   BoundPair Bound(uint32_t k) const noexcept { return PairAt(_bound, k); }
@@ -191,6 +187,11 @@ class BlockIndex {
 
   const byte_type* Landing(uint32_t k) const noexcept {
     return _landing + size_t{_landing_bytes} * k;
+  }
+
+  uint64_t GroupAt(const byte_type* p) const noexcept {
+    return _wide_group ? absl::little_endian::Load64(p)
+                       : absl::little_endian::Load32(p);
   }
 
   BoundPair PairAt(const byte_type* base, uint32_t k) const noexcept {

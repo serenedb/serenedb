@@ -1,0 +1,53 @@
+# description: a GROUP BY keeps looking up keys that repeat when its rows are wide or its states hold texts, so little of it leaves memory
+
+control substitution on
+
+statement ok
+SET threads = 8
+
+statement ok
+SET memory_limit = '200MB'
+
+query
+SELECT count(*) AS groups, sum(n) AS counted_rows, max(n) AS most
+FROM (
+  SELECT k, count(*) AS n
+  FROM (
+    SELECT CASE WHEN i < 60000 THEN lpad((i // 2)::VARCHAR, 12, '0') ELSE repeat('x', 1000) || (i % 100) END AS k
+    FROM (SELECT unnest(generate_series(0, 1059999)) AS i)
+  )
+  GROUP BY k
+)
+----
+groups	counted_rows	most
+30100	1060000	10000
+
+statement ok
+SET enable_profiling = 'json'
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/lookup_switch_little_memory.json'
+
+query
+SELECT count(*) AS groups, sum(n) AS counted_rows, max(n) AS most, max(longest) AS longest
+FROM (
+  SELECT k, count(*) AS n, length(max(v)) AS longest
+  FROM (
+    SELECT CASE WHEN i < 60000 THEN i // 2 ELSE i % 100 END AS k, CASE WHEN i < 60000 THEN 'a' ELSE repeat('v', 1000) || i END AS v
+    FROM (SELECT unnest(generate_series(0, 1059999)) AS i)
+  )
+  GROUP BY k
+)
+----
+groups	counted_rows	most	longest
+30000	1060000	10002	1006
+
+statement ok
+RESET enable_profiling
+
+query
+SELECT json_extract(content, '$.system.total_bytes_spilled')::BIGINT < 100000000 AS spills_little
+FROM read_text('${__TEST_DIR__}/lookup_switch_little_memory.json')
+----
+spills_little
+t

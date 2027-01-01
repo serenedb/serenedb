@@ -14,7 +14,6 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/aggregate_reuse.hpp"
 #include "server/optimizer/aggregate_reuse/internal.hpp"
-#include "server/optimizer/aggregate_rewrite_helper.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -600,8 +599,8 @@ bool AggregateReuseOptimizer::TryReuseMaterializedAggregate(
   }
 
   auto cte_ref_index = optimizer.binder.GenerateTableIndex();
-  auto names = AggregateRewriteHelper::GenerateColumnNames("__aggregate_reuse",
-                                                           cte.column_count);
+  auto names =
+    LogicalCTERef::GenerateColumnNames("__aggregate_reuse", cte.column_count);
   std::vector<LogicalType> types(
     producer_op.types.begin(),
     producer_op.types.begin() +

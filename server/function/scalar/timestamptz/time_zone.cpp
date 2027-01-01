@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <string_view>
+
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/rules.hpp"
@@ -27,6 +29,7 @@
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/scalar/timestamptz/time_zone_stats.hpp"
 #include "server/function/scalar/timestamptz/zone_casts.hpp"
+#include "server/function/scalar/timestamptz/zoned_timestamp.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/settings/settings.hpp"
@@ -121,18 +124,18 @@ struct ICUNaiveConversion : public ICUDateFunc {
   //! than an error. The error text is returned for the throwing form and for
   //! CastParameters, keeping both spellings identical.
   template<typename SRC>
-  static bool TryOperation(Calendar* calendar, SRC input,
-                           Converted<SRC>& result, std::string& error) {
+  static bool TryOperation(const TimestampTzZone* zone, SRC input,
+                           Converted<SRC>& result, std::string_view& error) {
     if constexpr (SRC::PRECISION == Interval::MICROS_PER_SEC) {
       if (!input.IsFinite()) {
         result = Converted<SRC>(input);
         return true;
       }
-      return OP::TryConvert(calendar, input, result, error);
+      return OP::TryConvert(zone, input, result, error);
     } else {
       if (ICUZoneCasts::TryNanos(
             input, result, [&](auto micros, auto& converted) {
-              return OP::TryConvert(calendar, micros, converted, error);
+              return OP::TryConvert(zone, micros, converted, error);
             })) {
         return true;
       }
@@ -144,10 +147,10 @@ struct ICUNaiveConversion : public ICUDateFunc {
   }
 
   template<typename SRC>
-  static Converted<SRC> Operation(Calendar* calendar, SRC input) {
+  static Converted<SRC> Operation(const TimestampTzZone* zone, SRC input) {
     Converted<SRC> result;
-    std::string error;
-    if (!TryOperation(calendar, input, result, error)) {
+    std::string_view error;
+    if (!TryOperation(zone, input, result, error)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                       ERR_MSG(error));
     }
@@ -155,9 +158,9 @@ struct ICUNaiveConversion : public ICUDateFunc {
   }
 
   template<typename SRC>
-  static bool TryRow(CalendarRows& rows, SRC input, Converted<SRC>& result) {
-    std::string error;
-    if (TryOperation(rows.GetCalendar(), input, result, error)) {
+  static bool TryRow(ZonedRows& rows, SRC input, Converted<SRC>& result) {
+    std::string_view error;
+    if (TryOperation(rows.GetZone(), input, result, error)) {
       return true;
     }
     rows.Fail(error);
@@ -174,40 +177,19 @@ static void AddImplicitCast(const LogicalType& source,
 
 struct ICUFromNaiveTimestamp
   : public ICUNaiveConversion<ICUFromNaiveTimestamp> {
-  static bool TryConvert(Calendar* calendar, timestamp_t naive,
-                         timestamp_tz_t& result, std::string& error) {
-    if (!TryGetTime(calendar, SetTimeParts(calendar, naive), result)) {
-      error = "ICU date overflows timestamp range";
+  static bool TryConvert(const TimestampTzZone* zone, timestamp_t naive,
+                         timestamp_tz_t& result, std::string_view& error) {
+    if (!TryFromNaive(zone, naive, result)) {
+      error = INSTANT_OUT_OF_RANGE;
       return false;
     }
     return true;
   }
 
-  static uint64_t SetTimeParts(Calendar* calendar, timestamp_t naive) {
-    date_t local_date;
-    dtime_t local_time;
-    Timestamp::Convert(naive, local_date, local_time);
-
-    int32_t year, mm, dd;
-    Date::Convert(local_date, year, mm, dd);
-
-    int32_t hr, mn, secs, frac;
-    Time::Convert(local_time, hr, mn, secs, frac);
-
-    calendar->Set(CAL_EXTENDED_YEAR, year);
-    calendar->Set(CAL_MONTH, int32_t(mm - 1));
-    calendar->Set(CAL_DATE, dd);
-    calendar->Set(CAL_HOUR_OF_DAY, hr);
-    calendar->Set(CAL_MINUTE, mn);
-    calendar->Set(CAL_SECOND, secs);
-    calendar->Set(CAL_MILLISECOND, frac / int32_t(Interval::MICROS_PER_MSEC));
-    return uint64_t(frac % Interval::MICROS_PER_MSEC);
-  }
-
   template<typename SRC, typename DST>
   static bool CastFromNaive(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-    CalendarRows rows(parameters);
+    ZonedRows rows(parameters);
     ICUZoneCasts::Execute<SRC, DST>(
       rows.GetTable(), source, result, count,
       [&](SRC input) -> std::optional<DST> {
@@ -255,42 +237,20 @@ struct ICUFromNaiveTimestamp
 };
 
 struct ICUToNaiveTimestamp : public ICUNaiveConversion<ICUToNaiveTimestamp> {
-  static bool TryConvert(Calendar* calendar, timestamp_tz_t instant,
-                         timestamp_t& naive, std::string& error) {
-    // Extract the time zone parts
-    auto micros = int32_t(SetTime(calendar, instant));
-    const auto era = ExtractField(calendar, CAL_ERA);
-    const auto year = ExtractField(calendar, CAL_YEAR);
-    const auto mm = ExtractField(calendar, CAL_MONTH) + 1;
-    const auto dd = ExtractField(calendar, CAL_DATE);
-
-    const auto yyyy = era ? year : (-year + 1);
-    date_t local_date;
-    if (!Date::TryFromDate(yyyy, mm, dd, local_date)) {
-      error = "Unable to convert TIMESTAMPTZ to local date";
-      return false;
-    }
-
-    const auto hr = ExtractField(calendar, CAL_HOUR_OF_DAY);
-    const auto mn = ExtractField(calendar, CAL_MINUTE);
-    const auto secs = ExtractField(calendar, CAL_SECOND);
-    const auto millis = ExtractField(calendar, CAL_MILLISECOND);
-
-    micros += millis * int32_t(Interval::MICROS_PER_MSEC);
-    dtime_t local_time = Time::FromTime(hr, mn, secs, micros);
-
-    if (!Timestamp::TryFromDatetime(local_date, local_time, naive)) {
+  static bool TryConvert(const TimestampTzZone* zone, timestamp_tz_t instant,
+                         timestamp_t& naive, std::string_view& error) {
+    const ZonedTimestamp local(instant, zone);
+    if (!Timestamp::TryFromDatetime(local.date, local.time, naive)) {
       error = "Unable to convert TIMESTAMPTZ to local TIMESTAMP";
       return false;
     }
-
     return true;
   }
 
   template<typename SRC, typename DST>
   static bool CastToNaive(Vector& source, Vector& result, idx_t count,
                           CastParameters& parameters) {
-    CalendarRows rows(parameters);
+    ZonedRows rows(parameters);
     ICUZoneCasts::Execute<SRC, DST>(
       rows.GetTable(), source, result, count,
       [&](SRC input) -> std::optional<DST> {
@@ -374,9 +334,8 @@ struct ICULocalTimestampFunc : public ICUDateFunc {
   static timestamp_t GetLocalTimestamp(ExpressionState& state) {
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
     auto& info = downCast<BindData>(*func_expr.BindInfo());
-    CalendarPtr calendar_ptr(info.calendar->Copy());
     return ICUToNaiveTimestamp::Operation(
-      calendar_ptr.get(),
+      info.zone.get(),
       sdb::ConnectionContext::Get(state.GetContext()).Transaction().Start());
   }
 
@@ -430,42 +389,33 @@ dtime_tz_t ICUToTimeTZ::Operation(Calendar* calendar, dtime_tz_t timetz) {
   return dtime_tz_t(time, offset);
 }
 
-bool ICUToTimeTZ::ToTimeTZ(Calendar* calendar, timestamp_tz_t instant,
+bool ICUToTimeTZ::ToTimeTZ(const TimestampTzZone* zone, timestamp_tz_t instant,
                            dtime_tz_t& result,
                            optional_ptr<std::string> error_message) {
   if (!instant.IsFinite()) {
     return false;
   }
 
-  // Time in current TZ
-  auto micros = int32_t(SetTime(calendar, instant));
-  const auto hour = ExtractField(calendar, CAL_HOUR_OF_DAY);
-  const auto minute = ExtractField(calendar, CAL_MINUTE);
-  const auto second = ExtractField(calendar, CAL_SECOND);
-  const auto millis = ExtractField(calendar, CAL_MILLISECOND);
-  micros += millis * int32_t(Interval::MICROS_PER_MSEC);
-  if (!Time::IsValidTime(hour, minute, second, micros)) {
-    return false;
-  }
-  const auto time = Time::FromTime(hour, minute, second, micros);
-
-  // Offset in current TZ
-  int32_t offset;
-  if (!error_message) {
-    offset = GetTimeTZOffset(calendar);
-  } else if (!TryGetTimeTZOffset(calendar, offset)) {
+  // Time and offset in current TZ
+  const ZonedTimestamp local(instant, zone);
+  const auto offset =
+    UnsafeNumericCast<int32_t>(local.offset / Interval::MICROS_PER_SEC);
+  if (offset < dtime_tz_t::MIN_OFFSET || offset > dtime_tz_t::MAX_OFFSET) {
+    if (!error_message) {
+      ThrowTimeTZOffset(offset);
+    }
     *error_message = TimeTZOffsetError(offset);
     return false;
   }
 
-  result = dtime_tz_t(time, offset);
+  result = dtime_tz_t(local.time, offset);
   return true;
 }
 
 template<typename SOURCE>
 bool ICUToTimeTZ::CastToTimeTZ(Vector& source, Vector& result, idx_t count,
                                CastParameters& parameters) {
-  CalendarRows rows(parameters);
+  ZonedRows rows(parameters);
   ICUZoneCasts::Execute<SOURCE, dtime_tz_t>(
     rows.GetTable(), source, result, count,
     [&](SOURCE input) -> std::optional<dtime_tz_t> {
@@ -482,7 +432,7 @@ bool ICUToTimeTZ::CastToTimeTZ(Vector& source, Vector& result, idx_t count,
       }
       dtime_tz_t output;
       std::string error;
-      if (ToTimeTZ(rows.GetCalendar(), instant, output, error)) {
+      if (ToTimeTZ(rows.GetZone(), instant, output, error)) {
         return output;
       }
       if (!error.empty()) {
@@ -560,6 +510,13 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
                       Vector& result) {
     auto& cache = downCast<CalendarCacheState>(
       *ExecuteFunctionState::GetFunctionState(state));
+    const auto find_zone = [&](const string_t& tz_id) {
+      if constexpr (std::is_same_v<SRC, dtime_tz_t>) {
+        return cache.GetCalendar(tz_id);
+      } else {
+        return cache.GetZone(tz_id);
+      }
+    };
 
     // Two cases: constant TZ, variable TZ
     D_ASSERT(input.ColumnCount() == 2);
@@ -570,23 +527,21 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG("ICUTimeZone called with constant NULL tz"));
       }
-      auto calendar =
-        cache.GetCalendar(*ConstantVector::GetData<string_t>(tz_vec));
-      const auto lut = ZoneLUT::Get(calendar->GetTimeZone());
-      const auto in_calendar = [&](SRC ts) {
-        return OP::Operation(calendar, ts);
-      };
+      const auto& tz_id = *ConstantVector::GetData<string_t>(tz_vec);
+      const auto zone = find_zone(tz_id);
+      const auto in_zone = [&](SRC ts) { return OP::Operation(zone, ts); };
       if constexpr (std::is_same_v<SRC, dtime_tz_t>) {
-        UnaryExecutor::Execute<SRC, DST>(ts_vec, result, in_calendar);
+        UnaryExecutor::Execute<SRC, DST>(ts_vec, result, in_zone);
       } else {
+        const auto lut = ZoneLUT::Get(*cache.TryGetTimeZone(tz_id));
         ICUZoneCasts::Execute<SRC, DST>(lut ? *lut : ZoneLUT::Empty(), ts_vec,
-                                        result, ts_vec.size(), in_calendar);
+                                        result, ts_vec.size(), in_zone);
       }
     } else {
       BinaryExecutor::Execute<string_t, SRC, DST>(
         tz_vec, ts_vec, result, [&](string_t tz_id, SRC ts) {
           if (ts.IsFinite()) {
-            return OP::Operation(cache.GetCalendar(tz_id), ts);
+            return OP::Operation(find_zone(tz_id), ts);
           } else {
             return Cast::Operation<SRC, DST>(ts);
           }
@@ -662,15 +617,6 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
     loader.AddFunction(set);
   }
 };
-
-timestamp_tz_t ICUDateFunc::FromNaive(Calendar* calendar, timestamp_t naive) {
-  return ICUFromNaiveTimestamp::Operation(calendar, naive);
-}
-
-bool ICUDateFunc::TryFromNaive(Calendar* calendar, timestamp_t naive,
-                               timestamp_tz_t& result, std::string& error) {
-  return ICUFromNaiveTimestamp::TryOperation(calendar, naive, result, error);
-}
 
 int64_t SecondsOfZone(interval_t zone) {
   if (zone.months != 0 || zone.days != 0) {

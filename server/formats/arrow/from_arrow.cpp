@@ -483,10 +483,10 @@ static void SetVectorString(Vector& vector, idx_t size, char* cdata, T* offsets,
     auto source_idx = rows[row_idx];
     auto cptr = cdata + offsets[source_idx];
     auto str_len = offsets[source_idx + 1] - offsets[source_idx];
-    if (str_len > std::numeric_limits<uint32_t>::max()) {  // LCOV_EXCL_START
+    if (str_len > std::numeric_limits<uint32_t>::max()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("Strings over 4GB are not supported"));
-    }  // LCOV_EXCL_STOP
+    }
     if (utf8 && VerifyUtf8(cptr, str_len, mode, vector, strings[row_idx])) {
       continue;
     }

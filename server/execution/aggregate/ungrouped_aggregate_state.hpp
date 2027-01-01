@@ -13,13 +13,16 @@
 
 #include <absl/base/optimization.h>
 
+#include <memory>
 #include <span>
+#include <vector>
 
 #include "iresearch/utils/containers/arena_vector.hpp"
 #include "iresearch/utils/sort/pairwise_merge.hpp"
+#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/aggregate/object.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
-#include "server/execution/expression/executor.hpp"
 #include "server/function/aggregate_function.hpp"
 #include "server/planner/expression/aggregate.hpp"
 
@@ -82,22 +85,17 @@ struct UngroupedAggregateExecuteState {
  public:
   UngroupedAggregateExecuteState(
     ClientContext& context,
-    const std::vector<std::unique_ptr<Expression>>& aggregates,
-    std::span<const LogicalType> child_types);
+    const std::vector<std::unique_ptr<Expression>>& aggregates);
 
   //! The set of aggregates
   const std::vector<std::unique_ptr<Expression>>& aggregates;
-  //! The executor
-  ExpressionExecutor child_executor;
-  //! The payload chunk, containing all the Vectors for the aggregates
   DataChunk aggregate_input_chunk;
-  std::vector<idx_t> written_columns;
+  std::vector<column_t> input_columns;
   //! Aggregate filter data set
   AggregateFilterDataSet filter_set;
 
  public:
   void Sink(LocalUngroupedAggregateState& state, DataChunk& input);
-  void Reset();
 };
 
 }  // namespace duckdb

@@ -87,15 +87,13 @@ std::unique_ptr<ParsedExpression> NullPercentage(const Identifier& column) {
                       std::move(filled)),
              ConstantExpression::FromValue(Value::DOUBLE(100)));
 
-  auto result = std::make_unique<CaseExpression>();
-  result->CaseChecksMutable().push_back({
-    .when_expr = std::make_unique<ComparisonExpression>(
-      ExpressionType::COMPARE_GREATERTHAN, Rows(),
-      ConstantExpression::FromValue(Value::BIGINT(0))),
-    .then_expr = std::move(percentage),
-  });
-  result->ElseMutable() = ConstantExpression::Null();
-  return Cast(LogicalType::DECIMAL(9, 2), std::move(result));
+  auto has_rows = std::make_unique<ComparisonExpression>(
+    ExpressionType::COMPARE_GREATERTHAN, Rows(),
+    ConstantExpression::FromValue(Value::BIGINT(0)));
+  return Cast(
+    LogicalType::DECIMAL(9, 2),
+    std::make_unique<CaseExpression>(std::move(has_rows), std::move(percentage),
+                                     ConstantExpression::Null()));
 }
 
 }  // namespace

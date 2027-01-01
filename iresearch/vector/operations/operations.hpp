@@ -80,16 +80,13 @@ struct VectorOperations {
                              Vector& result);
 
   // result = -1 if left < right, 0 if left == right, 1 if left > right (stored
-  // in int8_t TINYINT result vector) if inequality is set, then scalars inside
-  // nested types will be compared with NULLS LAST semantics.
+  // in int8_t TINYINT result vector). Scalars inside nested types are compared
+  // with NULLS LAST semantics.
   static void Comparator(const Vector& left, const Vector& right,
-                         Vector& result, const ExpressionType comp);
-  // result = -1 if left < right, 0 if left == right, 1 if left > right; fills
-  // exactly count rows (for select paths) if inequality is set, then scalars
-  // inside nested types will be compared with NULLS LAST semantics.
+                         Vector& result);
+  // The same, fills exactly count rows (for select paths)
   static void ComparatorFill(const Vector& left, const Vector& right,
-                             Vector& result, idx_t count,
-                             const ExpressionType comp);
+                             Vector& result, idx_t count);
 
   // result = A != B with nulls being equal
   static void DistinctFrom(const Vector& left, const Vector& right,
@@ -211,34 +208,6 @@ struct VectorOperations {
         ThrowUnsupportedComparison(comparison);
     }
   }
-  // true := A > B with nulls being maximal
-  static idx_t DistinctGreaterThan(
-    const Vector& left, const Vector& right,
-    optional_ptr<const SelectionVector> sel, idx_t count,
-    optional_ptr<SelectionVector> true_sel,
-    optional_ptr<SelectionVector> false_sel,
-    optional_ptr<ValidityMask> null_mask = nullptr);
-  // true := A >= B with nulls being maximal
-  static idx_t DistinctGreaterThanEquals(
-    const Vector& left, const Vector& right,
-    optional_ptr<const SelectionVector> sel, idx_t count,
-    optional_ptr<SelectionVector> true_sel,
-    optional_ptr<SelectionVector> false_sel,
-    optional_ptr<ValidityMask> null_mask = nullptr);
-  // true := A < B with nulls being maximal
-  static idx_t DistinctLessThan(const Vector& left, const Vector& right,
-                                optional_ptr<const SelectionVector> sel,
-                                idx_t count,
-                                optional_ptr<SelectionVector> true_sel,
-                                optional_ptr<SelectionVector> false_sel,
-                                optional_ptr<ValidityMask> null_mask = nullptr);
-  // true := A <= B with nulls being maximal
-  static idx_t DistinctLessThanEquals(
-    const Vector& left, const Vector& right,
-    optional_ptr<const SelectionVector> sel, idx_t count,
-    optional_ptr<SelectionVector> true_sel,
-    optional_ptr<SelectionVector> false_sel,
-    optional_ptr<ValidityMask> null_mask = nullptr);
 
   //===--------------------------------------------------------------------===//
   // Hash functions
@@ -261,6 +230,9 @@ struct VectorOperations {
   //! Whether a value of this type adds its own hash to that of its row, so that
   //! a column of its hashes can take its place. A number adds itself
   static bool AddsItsHashToRow(const LogicalType& type);
+  static bool HashIdentifies(PhysicalType type);
+  static bool HashGivesValue(PhysicalType type);
+  static void Unhash(const hash_t* hashes, idx_t count, Vector& values);
 
   //===--------------------------------------------------------------------===//
   // Generate functions

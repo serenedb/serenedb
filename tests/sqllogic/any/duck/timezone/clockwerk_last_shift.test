@@ -1,0 +1,56 @@
+statement ok
+SET SESSION TimeZone = 'Etc/GMT+12';
+
+onlyif serenedb
+query
+SELECT hero, try_cast(deadline AS TIMETZ) AS alarm,
+       try_cast(deadline AS TIMESTAMPTZ) IS NULL AS lost_instant
+FROM (VALUES ('Clockwerk', TIMESTAMP '294247-01-10 04:00:54.775806'),
+             ('Chinchopa', TIMESTAMP '1970-01-01 03:22:00.123456'),
+             ('Faceless Void', TIMESTAMP 'infinity'),
+             ('Riki', NULL)) t(hero, deadline)
+ORDER BY hero;
+----
+hero	alarm	lost_instant
+Chinchopa	03:22:00.123456-12	f
+Clockwerk	NULL	t
+Faceless Void	NULL	f
+Riki	NULL	t
+
+onlyif duckdb
+query
+SELECT hero, try_cast(try_cast(deadline AS TIMESTAMPTZ) AS TIMETZ) AS alarm,
+       try_cast(deadline AS TIMESTAMPTZ) IS NULL AS lost_instant
+FROM (VALUES ('Clockwerk', TIMESTAMP '294247-01-10 04:00:54.775806'),
+             ('Chinchopa', TIMESTAMP '1970-01-01 03:22:00.123456'),
+             ('Faceless Void', TIMESTAMP 'infinity'),
+             ('Riki', NULL)) t(hero, deadline)
+ORDER BY hero;
+----
+hero	alarm	lost_instant
+Chinchopa	03:22:00.123456-12	f
+Clockwerk	NULL	t
+Faceless Void	NULL	f
+Riki	NULL	t
+
+statement ok
+SET SESSION TimeZone = 'Etc/GMT-14';
+
+onlyif serenedb
+query
+SELECT try_cast(TIMESTAMP '290309-12-22 (BC) 00:00:00' AS TIMETZ) AS missed,
+       TIMESTAMP '1970-01-01 03:22:00.123456'::TIMETZ AS pudge;
+----
+missed	pudge
+NULL	03:22:00.123456+14
+
+onlyif duckdb
+query
+SELECT try_cast(try_cast(TIMESTAMP '290309-12-22 (BC) 00:00:00' AS TIMESTAMPTZ) AS TIMETZ) AS missed,
+       TIMESTAMP '1970-01-01 03:22:00.123456'::TIMESTAMPTZ::TIMETZ AS pudge;
+----
+missed	pudge
+NULL	03:22:00.123456+14
+
+statement ok
+RESET TimeZone;

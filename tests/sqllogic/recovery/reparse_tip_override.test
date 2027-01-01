@@ -1,0 +1,22 @@
+statement ok
+CREATE TABLE tips (id INT GENERATED ALWAYS AS IDENTITY (START WITH 322), hero TEXT);
+
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+statement ok
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
+INSERT INTO tips OVERRIDING SYSTEM VALUE VALUES (42, 'Pudge');
+
+statement ok
+INSERT INTO tips (id, hero) OVERRIDING USER VALUE SELECT 42, 'Chinchopa';
+
+query
+SELECT id, hero FROM tips ORDER BY id;
+----
+id	hero
+42	Pudge
+322	Chinchopa
+
+statement ok
+RESET sdb_faults;

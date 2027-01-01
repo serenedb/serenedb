@@ -34,44 +34,23 @@
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/scalar/timestamptz/date_trunc.hpp"
 #include "server/function/scalar/timestamptz/zone_casts.hpp"
+#include "server/function/scalar/timestamptz/zoned_timestamp.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
-date_t ICUMakeDate::Operation(Calendar* calendar, timestamp_tz_t instant) {
-  if (!instant.IsFinite()) {
-    return Timestamp::GetDate(timestamp_t(instant));
-  }
-
-  // Extract the time zone parts
-  SetTime(calendar, instant);
-  const auto era = ExtractField(calendar, CAL_ERA);
-  const auto year = ExtractField(calendar, CAL_YEAR);
-  const auto mm = ExtractField(calendar, CAL_MONTH) + 1;
-  const auto dd = ExtractField(calendar, CAL_DATE);
-
-  const auto yyyy = era ? year : (-year + 1);
-  date_t result;
-  if (!Date::TryFromDate(yyyy, mm, dd, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Unable to convert TIMESTAMPTZ to DATE"));
-  }
-
-  return result;
-}
-
 template<typename SOURCE>
 bool ICUMakeDate::CastToDate(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters) {
-  CalendarRows rows(parameters);
+  const ZonedRows rows(parameters);
   ICUZoneCasts::Execute<SOURCE, date_t>(
     rows.GetTable(), source, result, count, [&](SOURCE input) {
       if (!input.IsFinite()) {
         return Timestamp::GetDate(timestamp_t(input.value));
       }
-      return Operation(rows.GetCalendar(), DateTrunc::ToMicros(input));
+      return ZonedTimestamp(DateTrunc::ToMicros(input), rows.GetZone()).date;
     });
   return true;
 }

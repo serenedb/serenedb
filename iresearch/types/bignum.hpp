@@ -53,6 +53,11 @@ class Bignum {
   //! leading zero bytes.
   static void Verify(const bignum_t& input);
 
+  static uint32_t Header(uint64_t number_of_bytes, bool is_negative) {
+    constexpr uint32_t NOT_NEGATIVE = 0x00800000;
+    const auto header = static_cast<uint32_t>(number_of_bytes) | NOT_NEGATIVE;
+    return is_negative ? ~header & 0x00FFFFFF : header;
+  }
   //! Sets the header of a bignum (i.e., char* blob), depending on the number of
   //! bytes that bignum needs and if it's a negative number
   static void SetHeader(char* blob, uint64_t number_of_bytes, bool is_negative);
@@ -62,16 +67,18 @@ class Bignum {
   }
   static void WriteBlob(std::span<const uint64_t> lowest_first,
                         bool is_negative, char* blob, idx_t size) {
-    SetHeader(blob, size - BIGNUM_HEADER_SIZE, is_negative);
     const uint64_t sign = is_negative ? ~uint64_t(0) : 0;
-    const char* const data = blob + BIGNUM_HEADER_SIZE;
+    const auto data_size = size - BIGNUM_HEADER_SIZE;
+    const auto lower = lowest_first.first(lowest_first.size() - 1);
+    const auto top_bits = (data_size - lower.size_bytes()) * 8;
+    const uint64_t top = (lowest_first.back() ^ sign) << (64 - top_bits);
+    absl::big_endian::Store32(blob, Header(data_size, is_negative) << 8 |
+                                      static_cast<uint32_t>(top >> 56));
+    absl::big_endian::Store64(blob + sizeof(uint32_t), top << 8);
     char* end = blob + size;
-    for (const auto word : lowest_first.first(lowest_first.size() - 1)) {
+    for (const auto word : lower) {
       end -= sizeof(word);
       absl::big_endian::Store64(end, word ^ sign);
-    }
-    for (auto word = lowest_first.back() ^ sign; end != data; word >>= 8) {
-      *--end = static_cast<char>(word);
     }
   }
   template<typename ALLOCATE>
@@ -79,6 +86,13 @@ class Bignum {
     std::span<const uint64_t> lowest_first, bool is_negative,
     ALLOCATE&& allocate) {
     const auto size = BlobSize(lowest_first);
+    if (size <= string_t::INLINE_LENGTH) {
+      char inlined[string_t::INLINE_LENGTH];
+      WriteBlob(lowest_first, is_negative, inlined, size);
+      string_t blob;
+      blob.SetInlined(inlined, static_cast<uint32_t>(size));
+      return blob;
+    }
     string_t blob = allocate(size);
     WriteBlob(lowest_first, is_negative, blob.GetDataWriteable(), size);
     blob.Finalize();

@@ -20,6 +20,7 @@
 namespace duckdb {
 
 class ClientContext;
+class GlobalSourceState;
 class ThreadContext;
 class Pipeline;
 
@@ -45,6 +46,7 @@ class ExecutionContext {
   //! Reference to the pipeline for this execution, can be used for example by
   //! operators determine caching strategy
   optional_ptr<Pipeline> pipeline;
+  optional_ptr<GlobalSourceState> source_state;
   optional_ptr<BoundKeeper> bound_keeper;
 };
 

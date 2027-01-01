@@ -32,6 +32,43 @@ statement ok
 ROLLBACK;
 
 
+# The allocator has threads of its own, which only its setting stops.
+
+onlyif linux
+statement ok
+CREATE TEMP TABLE rsws_allocator AS
+SELECT count(*) AS threads FROM read_text('/proc/self/task/*/comm') WHERE content LIKE 'jemalloc_bg_thd%';
+
+
+statement ok
+ALTER ROLE rsws_kuzya SET allocator_background_threads = off;
+
+
+onlyif linux
+query
+SELECT count(*) >= (SELECT threads FROM rsws_allocator) AS still_there
+FROM read_text('/proc/self/task/*/comm') WHERE content LIKE 'jemalloc_bg_thd%';
+----
+still_there
+t
+
+
+statement ok
+ALTER ROLE rsws_kuzya RESET allocator_background_threads;
+
+
+statement ok
+SET GLOBAL allocator_background_threads = off;
+
+
+onlyif linux
+query
+SELECT count(*) AS threads FROM read_text('/proc/self/task/*/comm') WHERE content LIKE 'jemalloc_bg_thd%';
+----
+threads
+0
+
+
 statement ok
 ALTER ROLE rsws_kuzya SET sdb_faults = 'crash_on_packet';
 

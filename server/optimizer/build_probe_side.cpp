@@ -319,8 +319,8 @@ RangeOfLargeScan BuildProbeSideOptimizer::FindRangeOfLargeScan(
       !JoinFilterPushdownOptimizer::IsFiltering(*join.children[0], filtering)) {
     return result;
   }
-  for (const auto& [scan, columns] : FindDynamicFilterTargets(
-         join, 1, JoinFilterPushdownUtil::IsRangeComparison)) {
+  for (const auto& [scan, columns] :
+       FindDynamicFilterTargets(join, 1, IsOrderingComparison)) {
     if (!scan.has_estimated_cardinality ||
         scan.estimated_cardinality /
             JoinFilterBuildSideHeuristics::RANGE_FILTER_TARGET_RATIO <

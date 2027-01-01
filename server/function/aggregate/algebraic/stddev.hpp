@@ -49,14 +49,6 @@ struct STDDevBaseOperation {
     state.dsquared = new_dsquared;
   }
 
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
-      Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
-    }
-  }
-
   template<typename INPUT_TYPE, typename STATE_TYPE, bool ALL_VALID,
            bool DIRECT>
   static void ClusteredOpInternal(STATE_TYPE& state, const INPUT_TYPE* vals,

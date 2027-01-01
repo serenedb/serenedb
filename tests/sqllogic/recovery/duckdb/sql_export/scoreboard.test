@@ -10,7 +10,7 @@ statement ok
 SET pivot_filter_threshold = 0;
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 query
 SELECT * FROM hooks PIVOT (
@@ -136,4 +136,4 @@ calls
 1
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

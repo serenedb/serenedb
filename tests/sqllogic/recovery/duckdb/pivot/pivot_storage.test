@@ -56,7 +56,7 @@ FROM pivot_macro(1);
 2	39502	90702	12002	5302
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

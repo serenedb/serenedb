@@ -49,7 +49,7 @@ INSERT INTO pl_lagging VALUES
 # Catch-up table sees no writes — it should remain at end_tick == start_tick.
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

@@ -148,11 +148,7 @@ void AsyncFileWriter::WriteDataInternal(const_data_ptr_t buffer,
   if (write_size == 0) {
     return;
   }
-  RethrowTaskError();
-  if (finished) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Cannot write to closed file \"", path, "\""));
-  }
+  VerifyOpen();
   if (!write_queue->IsAsync()) {
     WriteDataSynchronously(const_cast<data_ptr_t>(buffer), write_size);
     return;
@@ -186,11 +182,7 @@ void AsyncFileWriter::WriteDataInternal(
   if (!buffer || buffer->Size() == 0) {
     return;
   }
-  RethrowTaskError();
-  if (finished) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Cannot write to closed file \"", path, "\""));
-  }
+  VerifyOpen();
   if (!write_queue->IsAsync()) {
     // Keep the no-async path buffered like BufferedFileWriter instead of
     // turning every owned buffer into a syscall.
@@ -201,29 +193,10 @@ void AsyncFileWriter::WriteDataInternal(
   RegisterWrite(std::move(buffer));
 }
 
-void AsyncFileWriter::RegisterWrite(std::unique_ptr<AsyncWriteBuffer> buffer,
-                                    ScheduleMode schedule_mode) {
-  RethrowTaskError();
-  if (finished) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Cannot write to closed file \"", path, "\""));
-  }
-
-  auto write_size = buffer->Size();
-  auto offset = total_written;
-  total_written += write_size;
-  RegisterWriteInternal(std::move(buffer), offset, schedule_mode);
-}
-
-void AsyncFileWriter::RegisterStagedWrite(
-  std::unique_ptr<AsyncWriteBuffer> buffer, idx_t offset,
-  ScheduleMode schedule_mode) {
-  RethrowTaskError();
-  if (finished) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Cannot write to closed file \"", path, "\""));
-  }
-  RegisterWriteInternal(std::move(buffer), offset, schedule_mode);
+void AsyncFileWriter::RegisterWrite(std::unique_ptr<AsyncWriteBuffer> buffer) {
+  const auto offset = total_written;
+  total_written += buffer->Size();
+  write_queue->RegisterWrite(std::move(buffer), offset);
 }
 
 void AsyncFileWriter::WriteDataSynchronously(data_ptr_t buffer,
@@ -277,10 +250,8 @@ void AsyncFileWriter::SealCopiedBuffer(ScheduleMode schedule_mode) {
   if (!copied_buffer || copied_buffer->Size() == 0) {
     return;
   }
-  auto sealed_buffer_offset = copied_buffer_offset;
-  auto sealed_buffer = std::move(copied_buffer);
-  RegisterStagedWrite(std::move(sealed_buffer), sealed_buffer_offset,
-                      schedule_mode);
+  write_queue->RegisterWrite(std::move(copied_buffer), copied_buffer_offset,
+                             schedule_mode);
 }
 
 bool AsyncFileWriter::IsLocalFile() {
@@ -332,6 +303,14 @@ void AsyncFileWriter::RethrowError() const {
   }
 }
 
+void AsyncFileWriter::VerifyOpen() {
+  RethrowTaskError();
+  if (finished) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot write to closed file \"", path, "\""));
+  }
+}
+
 void AsyncFileWriter::ApplyBackpressure() {
   if (!write_queue->IsAsync()) {
     return;
@@ -344,17 +323,11 @@ void AsyncFileWriter::ApplyBackpressure() {
   write_queue->ApplyBackpressure();
 }
 
-void AsyncFileWriter::WaitAllInternal(BatchDrainMode batch_drain_mode) {
-  if (!write_queue->IsAsync()) {
-    SealCopiedBuffer(ScheduleMode::DEFER);
-    RethrowTaskError();
-    return;
-  }
-
+void AsyncFileWriter::WaitAll() {
   if (!write_queue->HasError()) {
     SealCopiedBuffer(ScheduleMode::DEFER);
   }
-  write_queue->WaitAll(batch_drain_mode);
+  write_queue->WaitAll();
 }
 
 void AsyncFileWriter::Close() {
@@ -402,12 +375,10 @@ void AsyncFileWriter::Close() {
     handle->Close();
   } catch (...) {
     first_error = std::current_exception();
-    publication_state = FileWritePublicationState::UNKNOWN;
     finished = true;
     auto failed_handle = std::move(handle);
     std::rethrow_exception(first_error);
   }
-  publication_state = FileWritePublicationState::PUBLISHED;
   handle.reset();
   finished = true;
 }

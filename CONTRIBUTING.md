@@ -121,6 +121,10 @@ cmake --build build_sbg -t search-benchmark-game
 
 The `tpch` and `tpcds` extensions, linked by default, carry the TPC-H and TPC-DS data generators, which the TPC licenses under its End User License Agreement rather than an open source license: a binary that includes them may be distributed only for free and with that agreement. `-DSDB_TPC_EXTENSIONS=OFF` leaves both out.
 
+### IVF builds on a GPU
+
+`-DSDB_IVF_BUILD_CUDA=ON`, on Linux, builds IVF indexes with `metric = 'ip'` and `quant = 'none'` on an NVIDIA GPU: k-means, the nearest-centroid assignment and the Panorama encoding run there. A segment's vectors stay in GPU memory from the assignment to the encoding when at least 512 MiB stays free beside them, otherwise the encoding reads them from the column again. A build that finds no GPU runs on the CPU, so `CUDA_VISIBLE_DEVICES=` measures the CPU baseline with the same binary. A build that runs out of GPU memory finishes the current stage on the CPU and tries the GPU again in the next one (training, assignment, encoding); after any other CUDA error it finishes on the CPU. Both leave a warning in the log. Configuring needs the CUDA toolkit 13.5 or newer (`-DCUDAToolkit_ROOT=<dir>`). The binary runs on every GPU since Turing and links the CUDA runtime and cuBLAS statically, so the machine that runs it needs only the NVIDIA driver. The driver is loaded at run time, so the binary itself stays dynamic: the `perf` and `bench` presets need `-DSDB_STATIC=Off`.
+
 ### Code from another repository
 
 A repository that keeps this tree as a submodule builds its own code into `serenedb` rather than a second binary: `-DSDB_EXTERNAL_DIRS=<dir>;...` adds each directory, absolute or relative to this tree, after this tree's own, with the same compiler, flags and libraries, and a directory links its code into the binary with `target_link_libraries(serenedb PRIVATE <object library>)`. Its code registers itself like the built-in code.

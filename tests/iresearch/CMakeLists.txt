@@ -80,6 +80,7 @@ add_library(
     formats/column/run_window_test.cpp
     formats/column/sparse_bitmap_test.cpp
     formats/hnsw/hnsw_test.cpp
+    formats/ivf/build_coordinator_test.cpp
     formats/ivf/centroids_test.cpp
     formats/ivf/kmeans_test.cpp
     formats/ivf/knn_test.cpp
@@ -369,6 +370,13 @@ target_link_libraries(
         search-benchmark-common
 )
 sdb_precompile_headers(iresearch-tests REUSE_FROM iresearch-test-support)
+if(SDB_IVF_BUILD_CUDA)
+    target_sources(
+        iresearch-tests
+        PRIVATE formats/ivf/build_backend_cuda_test.cpp
+    )
+    target_link_libraries(iresearch-tests PRIVATE CUDA::cudart_static)
+endif()
 
 add_library(iresearch-load-tests OBJECT search/load_test.cpp)
 target_link_libraries(

@@ -189,3 +189,47 @@ pk	label
 2	missing-a
 4	missing-b
 6	missing-c
+
+
+statement ok
+SET sdb_ivf_posting_size = 64;
+
+
+statement ok
+SET sdb_ivf_search_nprobe = 1000;
+
+
+statement ok
+CREATE TABLE vec_gaps (pk INTEGER PRIMARY KEY, emb FLOAT[64])
+  WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO vec_gaps
+SELECT i, CASE WHEN i % 4 <> 0 THEN
+  list_transform(range(64), lambda j: sin(i * 0.7 + j * 1.3)::FLOAT)::FLOAT[64]
+END
+FROM range(4000) t(i);
+
+
+statement ok
+CREATE INDEX vec_gaps_idx ON vec_gaps
+  USING inverted(pk, emb ivf (metric = 'ip', quant = 'none'));
+
+
+statement ok
+VACUUM (FLUSH_TABLE) vec_gaps;
+
+
+query
+SELECT count(*) AS matching FROM (
+  SELECT pk, emb <#> array_fill(1.0::FLOAT, ARRAY[64])::FLOAT[64] AS d
+  FROM vec_gaps_idx ORDER BY d LIMIT 3000
+) i JOIN (
+  SELECT pk, emb <#> array_fill(1.0::FLOAT, ARRAY[64])::FLOAT[64] AS d
+  FROM vec_gaps
+) t USING (pk)
+WHERE abs(i.d - t.d) < 1e-3;
+----
+matching
+3000

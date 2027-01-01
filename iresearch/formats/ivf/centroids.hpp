@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/formats/index_meta.hpp"
+#include "iresearch/formats/ivf/build_backend.hpp"
 #include "iresearch/formats/vector_distance.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/io/cache/input_file_reader.hpp"
@@ -128,11 +129,6 @@ class CentroidsTree {
   Lazy<CentroidsNode> _root;
 };
 
-struct AssignedCentroids {
-  std::vector<size_t> ids;
-  std::vector<size_t> perm;
-};
-
 struct CentroidsBuildParams {
   size_t posting_size = 0;
   size_t max_fanout = 0;
@@ -152,14 +148,15 @@ class CentroidsBuilder {
 
   CentroidsBuilder() = default;
 
-  static CentroidsBuilder Create(const ColumnReader& vector_column,
+  static CentroidsBuilder Create(IvfTrainer& trainer,
+                                 const ColumnReader& vector_column,
                                  ReadContext& ctx, size_t rows,
                                  VectorMetric metric, uint32_t d,
                                  const CentroidsBuildParams& params = {});
 
   static CentroidsBuilder CreateFromSample(
-    std::vector<float> sample, uint32_t d, VectorMetric metric,
-    const CentroidsBuildParams& params = {});
+    IvfTrainer& trainer, std::vector<float> sample, uint32_t d,
+    VectorMetric metric, const CentroidsBuildParams& params = {});
 
   IvfMeta Serialize(duckdb::WriteStream& out) const;
 
@@ -169,18 +166,16 @@ class CentroidsBuilder {
 
   size_t NumClusters() const noexcept { return _nodes.empty() ? 1 : _n_rows; }
 
+  std::span<const Node> Nodes() const noexcept { return _nodes; }
+
  private:
-  static CentroidsBuilder BuildFromSample(std::vector<float> sample, uint32_t d,
+  static CentroidsBuilder BuildFromSample(IvfTrainer& trainer,
+                                          std::vector<float> sample, uint32_t d,
                                           VectorMetric metric, size_t leaf_size,
                                           size_t max_fanout);
 
-  void BuildTree(std::vector<float> sample, size_t leaf_size,
-                 size_t max_fanout);
-
-  void AssignCentroidsImpl(
-    size_t node_index, std::span<float> data, size_t d, std::span<size_t> ids,
-    std::span<size_t> perm,
-    std::span<std::span<const float>> centroids_out) const;
+  void BuildTree(IvfTrainer& trainer, std::vector<float> sample,
+                 size_t leaf_size, size_t max_fanout);
 
   std::vector<Node> _nodes;
   std::vector<size_t> _row_bases;

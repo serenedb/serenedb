@@ -30,6 +30,7 @@
 
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/ivf/build_coordinator.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_info.hpp"
@@ -63,7 +64,8 @@ class IvfBuilder {
  public:
   explicit IvfBuilder(AnnInfo info) : _info{info} {}
 
-  BuiltIvf Compute(const ColumnReader& vector_column, ReadContext& ctx,
+  BuiltIvf Compute(IvfBuildCoordinator& coordinator,
+                   const ColumnReader& vector_column, ReadContext& ctx,
                    QuantizerWriter* qw) const;
 
  private:
@@ -73,12 +75,11 @@ class IvfBuilder {
 class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
  public:
   IvfTermReader(
+    std::unique_ptr<IvfPayloadRows> rows, std::unique_ptr<IvfEncoder> encoder,
     field_id postings_id, std::span<const doc_id_t> cluster_docs,
-    std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw,
-    const ColumnReader* vectors, ReadContext* ctx, uint32_t d,
+    std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw, uint32_t d,
     const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
-      cluster_centroids,
-    bool normalize);
+      cluster_centroids);
   ~IvfTermReader() final;
 
   TermOnlyIterator& iterator() const final;
@@ -108,13 +109,12 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   }
 
  private:
+  std::unique_ptr<IvfPayloadRows> _rows;
+  std::unique_ptr<IvfEncoder> _encoder;
   std::span<const doc_id_t> _cluster_docs;
   std::span<const uint64_t> _cluster_offsets;
   QuantizerWriter* _qw;
-  const ColumnReader* _vectors;
-  ReadContext* _ctx;
   uint32_t _d;
-  bool _normalize;
   const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
     _cluster_centroids;
   size_t _count;
@@ -142,6 +142,7 @@ class IvfWriter final {
 
   AnnInfo _info;
   Result _result;
+  IvfBuildCoordinator _coordinator;
   bool _built = false;
   std::unique_ptr<IvfTermReader> _reader;
 };

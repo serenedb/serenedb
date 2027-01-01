@@ -120,6 +120,9 @@ target_sources(
         hnsw/writer.cpp
         ivf/centroids.cpp
         ivf/clustering.cpp
+        ivf/build_backend.cpp
+        ivf/build_backend_cpu.cpp
+        ivf/build_coordinator.cpp
         ivf/kmeans.cpp
         ivf/knn.cpp
         ivf/quantizer.cpp
@@ -137,3 +140,37 @@ target_sources(
         ivf/reader.cpp
         ivf/writer.cpp
 )
+
+if(SDB_IVF_BUILD_CUDA)
+    set(cuda_kernels
+        ivf/cuda/kernels/descend_tree.cu
+        ivf/cuda/kernels/gather.cu
+        ivf/cuda/kernels/panorama.cu
+        ivf/cuda/kernels/select_best.cu
+    )
+    target_sources(
+        iresearch
+        PRIVATE
+            ivf/build_backend_cuda.cpp
+            ivf/cuda/flat_search.cpp
+            ivf/cuda/panorama_packer.cpp
+            ivf/cuda/payload_loader.cpp
+            ivf/cuda/rotation.cpp
+            ivf/cuda/runtime.cpp
+            ivf/cuda/tree_search.cpp
+            ${cuda_kernels}
+    )
+    set_source_files_properties(
+        ${cuda_kernels}
+        TARGET_DIRECTORY iresearch
+        PROPERTIES
+            LANGUAGE CXX
+            COMPILE_OPTIONS "${SDB_CUDA_FLAGS}"
+            SKIP_PRECOMPILE_HEADERS ON
+    )
+    target_compile_definitions(iresearch PRIVATE SDB_IVF_BUILD_CUDA)
+    target_link_libraries(
+        iresearch
+        PRIVATE CUDA::cudart_static CUDA::cublas_static
+    )
+endif()

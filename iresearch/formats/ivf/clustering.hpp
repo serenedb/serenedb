@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/ivf/kmeans.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/vector/array.hpp"
 
@@ -65,6 +66,9 @@ void ApplyRotationTransposed(const float* rotation, size_t d, size_t n,
 void RotateVector(const float* rotation, const float* in, float* out,
                   uint32_t d);
 
+KMeansParams MakeKMeansParams(uint32_t niter, uint32_t nredo, uint32_t seed,
+                              size_t n, uint32_t k);
+
 std::vector<float> TrainCentroids(VectorMetric metric, const float* data,
                                   size_t n, uint32_t k, uint32_t d,
                                   uint32_t seed, uint32_t niter = 8,
@@ -72,10 +76,15 @@ std::vector<float> TrainCentroids(VectorMetric metric, const float* data,
                                   ClusteringAlgo algo = ClusteringAlgo::Auto,
                                   const float* rotation = nullptr);
 
-void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
-                          size_t d, std::span<float> data,
-                          std::span<size_t> ids, std::span<size_t> perm = {},
-                          std::span<std::span<const float>> gathered = {});
+void AssignNearestRows(VectorMetric metric, const float* data, size_t n,
+                       const float* centroids, uint32_t k, uint32_t d,
+                       std::vector<uint32_t>& out);
+
+void GroupRows(std::span<const uint32_t> assigned,
+               std::span<const float> centroids, size_t d,
+               std::span<float> data, std::span<size_t> ids,
+               std::span<size_t> perm = {},
+               std::span<std::span<const float>> gathered = {});
 
 // Streams the vector column row-batch by row-batch. `vector_column` is the
 // parent ARRAY(FLOAT,d) reader; each batch is materialized through the modern

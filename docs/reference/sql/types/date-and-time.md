@@ -260,6 +260,7 @@ The function `icu_calendar_names()` lists the calendars, such as `buddhist`, `he
 
 - A `DATE`, a `TIME` and a `TIMESTAMP` are Gregorian under every calendar. So are the results of casting a `TIMESTAMPTZ` to one of them, of `AT TIME ZONE` and of `current_date`.
 - If the months of a calendar differ from the Gregorian months, a `TIMESTAMPTZ` also prints in that calendar. With `islamic`, July 15, 2024 is `1446-01-10`.
+- `strftime` writes a `TIMESTAMPTZ` with the year, month, day, day of the year and week of the calendar. Months have the English name of the Gregorian month with the same number, as `monthname` gives it, and a 13th month is `Undecimber`.
 - In a calendar with 13 months, such as `hebrew`, adding an interval fails with `INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.`
 
 If a query returns an unexpected day, hour or year, check the two settings:

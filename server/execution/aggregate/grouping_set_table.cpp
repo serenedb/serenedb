@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <cstdlib>
+
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -91,11 +93,12 @@ std::vector<column_t> GroupingSetTable::ReadGroupColumns() const {
 }
 
 bool GroupingSetTable::ReadsTextsOfAllGroups() const {
+  static const bool always_refer = std::getenv("ALWAYS_REFER");
   const auto& limit = op.group_limit.limit;
   const auto reads_few_groups =
     (op.minimum_aggregate.IsValid() && op.minimum > 1) ||
     (limit.IsValid() && limit.GetIndex() <= STANDARD_VECTOR_SIZE);
-  return !op.counts_groups && !reads_few_groups &&
+  return !always_refer && !op.counts_groups && !reads_few_groups &&
          absl::c_any_of(ReadGroupColumns(), [&](const column_t column) {
            return !TypeIsConstantSize(group_types[column].InternalType());
          });

@@ -39,8 +39,8 @@ struct ReadNanos {
   static constexpr double kCut = 0.05;
   static constexpr double kPowers = 0.09;
   static constexpr double kDivisor = 0.5;
-  static constexpr double kPlain = 0.38;
-  static constexpr double kTree = 0.32;
+  static constexpr double kPlain = 0.29;
+  static constexpr double kTree = 0.27;
   static constexpr double kSum = 0.12;
 
   static constexpr double kPacked = 1.2;

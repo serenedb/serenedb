@@ -49,14 +49,20 @@ class AllDocs {
     return _doc = target > _last ? doc_limits::kEOF : target;
   }
 
-  uint32_t Gather(doc_id_t& doc, doc_id_t max, doc_id_t* out,
-                  uint32_t cap) noexcept {
+  uint32_t Pass(doc_id_t& doc, doc_id_t max, uint32_t cap) noexcept {
     SDB_ASSERT(doc == _doc && doc < max);
     const auto stop = std::min(max, _last + 1);
     const auto n = static_cast<uint32_t>(std::min<uint64_t>(cap, stop - doc));
-    std::iota(out, out + n, doc);
     _doc = doc + n - 1;
     doc = Next();
+    return n;
+  }
+
+  uint32_t Gather(doc_id_t& doc, doc_id_t max, doc_id_t* out,
+                  uint32_t cap) noexcept {
+    const auto first = doc;
+    const auto n = Pass(doc, max, cap);
+    std::iota(out, out + n, first);
     return n;
   }
 

@@ -284,6 +284,8 @@ class ColFilterChain {
   duckdb::idx_t FilterDocs(irs::doc_id_t* docs, irs::score_t* scores,
                            duckdb::idx_t n);
 
+  duckdb::idx_t CountRows(uint64_t first, duckdb::idx_t count);
+
   bool ReadsPoints() const noexcept { return _reads_points; }
 
   bool AdmitRow(uint64_t row);

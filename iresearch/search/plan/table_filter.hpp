@@ -20,13 +20,16 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <numeric>
 #include <type_traits>
 
 #include "iresearch/search/bitset/window.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
@@ -36,6 +39,8 @@ namespace irs::detail {
 inline constexpr double kUnknownShare = 1.0;
 
 struct TableFilter {
+  static constexpr uint32_t kRun = 2048;
+
   virtual ~TableFilter() = default;
 
   virtual doc_id_t Live(doc_id_t doc) = 0;
@@ -49,6 +54,13 @@ struct TableFilter {
 
   virtual uint32_t Narrow(doc_id_t base, const uint64_t* in, uint64_t* out,
                           score_t* scores, uint32_t words) = 0;
+
+  virtual uint32_t CountRun(doc_id_t first, uint32_t count) {
+    SDB_ASSERT(count <= kRun);
+    std::array<doc_id_t, kRun> docs;
+    std::iota(docs.data(), docs.data() + count, first);
+    return Narrow(docs.data(), nullptr, count);
+  }
 
   virtual void Rewind() {}
 
@@ -113,6 +125,14 @@ class Narrowing {
       return _table->Narrow(docs, scores, n);
     } else {
       return n;
+    }
+  }
+
+  IRS_FORCE_INLINE uint32_t CountRun(doc_id_t first, uint32_t count) const {
+    if constexpr (kTable) {
+      return _table->CountRun(first, count);
+    } else {
+      return count;
     }
   }
 

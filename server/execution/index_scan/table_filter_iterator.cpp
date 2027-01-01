@@ -690,6 +690,26 @@ bool ColFilterChain::AdmitRows(uint64_t row) {
   return true;
 }
 
+duckdb::idx_t ColFilterChain::CountRows(uint64_t first, duckdb::idx_t count) {
+  if (Empty()) {
+    return count;
+  }
+  const auto* const window_col = WindowColumn();
+  duckdb::idx_t total = 0;
+  for (const uint64_t end = first + count; first != end;) {
+    const uint64_t rg_end = window_col ? window_col->RowGroupEnd(first) : end;
+    const auto span =
+      std::min<uint64_t>({end, rg_end, first + STANDARD_VECTOR_SIZE}) - first;
+    _sel.Initialize(_sel_data);
+    if (!_rows.empty()) {
+      std::iota(_sel.data(), _sel.data() + span, duckdb::sel_t{0});
+    }
+    total += FilterWindow(first, span, _sel, span, nullptr);
+    first += span;
+  }
+  return total;
+}
+
 duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
                                          irs::score_t* scores,
                                          duckdb::idx_t n) {

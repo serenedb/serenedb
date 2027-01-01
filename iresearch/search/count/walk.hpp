@@ -26,6 +26,7 @@
 #include <utility>
 
 #include "iresearch/search/count/root.hpp"
+#include "iresearch/search/lead/all_docs.hpp"
 #include "iresearch/search/lead/concept.hpp"
 #include "iresearch/search/plan/table_filter.hpp"
 #include "iresearch/utils/meta/empty.hpp"
@@ -37,7 +38,8 @@ template<lead::Type Node, typename Table>
 class Walk : public Root {
  public:
   static constexpr bool kTable = !std::is_same_v<Table, utils::Empty>;
-  static constexpr uint32_t kRun = 2048;
+  static constexpr uint32_t kRun = detail::TableFilter::kRun;
+  static constexpr bool kWholeRuns = std::is_same_v<Node, lead::AllDocs>;
 
   template<typename... Args>
   Walk(Table table, Args&&... args)
@@ -55,8 +57,12 @@ class Walk : public Root {
           doc = lead::SeekBelow(_node, live, max);
           continue;
         }
-        const auto n = lead::Gather(_node, doc, max, _docs.data(), kRun);
-        total += _table.Run(_docs.data(), nullptr, n);
+        if constexpr (kWholeRuns) {
+          total += _table.CountRun(live, _node.Pass(doc, max, kRun));
+        } else {
+          const auto n = lead::Gather(_node, doc, max, _docs.data(), kRun);
+          total += _table.Run(_docs.data(), nullptr, n);
+        }
       }
       return total;
     }
@@ -64,7 +70,8 @@ class Walk : public Root {
 
  private:
   Node _node;
-  [[no_unique_address]] utils::Need<kTable, std::array<doc_id_t, kRun>> _docs;
+  [[no_unique_address]] utils::Need<kTable && !kWholeRuns,
+                                    std::array<doc_id_t, kRun>> _docs;
   [[no_unique_address]] detail::Narrowing<Table> _table;
 };
 

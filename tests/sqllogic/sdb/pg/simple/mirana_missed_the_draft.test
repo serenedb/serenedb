@@ -1,0 +1,51 @@
+control substitution on
+
+statement count 1
+COPY (SELECT from_base64(
+    '/////zAAAAAQAAAAAAAKAAwABgAFAAgACgAAAAABBAAMAAAACAAIAAAABAAIAAAABAAAAAAAAAD/////AAAAAA=='
+)) TO '${__TEST_DIR__}/fog.arrows' (FORMAT blob);
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/fog.arrows');
+----
+db error: ERROR: Provided table/dataframe must have at least one column
+
+
+statement count 1
+COPY (SELECT from_base64(
+    '/////3gAAAAQAAAAAAAKAAwABgAFAAgACgAAAAABBAAEAAAAvP///wQAAAABAAAAFAAAABAAFAAIAAYABwAMAAAAEAAQAAAAAAABDhAAAAAg' ||
+    'AAAABAAAAAAAAAAEAAAAcGljawAAAAAIAAgAAAAEAAgAAAAEAAAAAAAAAAAAAAD/////AAAAAA=='
+)) TO '${__TEST_DIR__}/no_pick.arrows' (FORMAT blob);
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/no_pick.arrows');
+----
+db error: ERROR: Attempted to convert a UNION with no fields, which is not supported
+
+
+statement count 1
+COPY (SELECT from_base64(
+    '//////gAAAAQAAAAAAAKAAwABgAFAAgACgAAAAABBAAMAAAACAAIAAAABAAIAAAABAAAAAEAAAAEAAAAiP///wAAAQ4YAAAAKAAAAAQAAAAC' ||
+    'AAAAcAAAADAAAAAEAAAAcGljawAAAAAIAAwABgAIAAgAAAAAAAEABAAAAAIAAAAAAAAAAQAAANT///8AAAEFEAAAABwAAAAEAAAAAAAAAAQA' ||
+    'AABoZXJvAAAAAAQABAAEAAAAEAAUAAgABgAHAAwAAAAQABAAAAAAAAECEAAAACAAAAAEAAAAAAAAAAUAAAB3YXJkcwAAAAgADAAIAAcACAAA' ||
+    'AAAAAAEIAAAAAAAAAP////8AAAAA'
+)) TO '${__TEST_DIR__}/dense_picks.arrows' (FORMAT blob);
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/dense_picks.arrows');
+----
+db error: ERROR: Unsupported Internal Arrow Type +ud:0,1
+
+
+statement count 1
+COPY (SELECT from_base64(
+    '//////gAAAAUAAAAAAAAAAwAGgAGAAUACAAMAAwAAAAABAQAIAAAAAQAAAAAAAAAAAAAAAAADgAoAAcACAAMABAAFAAOAAAAAAAAApAAAAA0' ||
+    'AAAAGAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAgAAAAQAAAAAAAAAAgAAAAAAAAAAAAAAAgAAADAAAAAMAAAACAAQAAgABAAIAAAADAAAAAIA' ||
+    'AAAAAAAAAAAAAAAAAAAIABQACAAEAAgAAAAQAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAIAAwACAAHAAgAAAAAAAABEAAAAAAAAAAAAAAAAAAA' ||
+    'AAAAAAAAAAAAAAAAAEIBpAE='
+)) TO '${__TEST_DIR__}/heatmap.arrows' (FORMAT blob);
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/heatmap.arrows');
+----
+db error: ERROR: Expected Schema Arrow IPC message but got Tensor

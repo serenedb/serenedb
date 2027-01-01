@@ -1,0 +1,67 @@
+statement ok
+BEGIN;
+
+statement ok
+DECLARE "Pudge rewind" SCROLL CURSOR WITH HOLD FOR
+SELECT second, hero FROM (VALUES (1, 'Pudge'), (2, 'Riki'), (3, 'Rubick'), (4, 'Pudge')) AS replay(second, hero)
+ORDER BY second;
+
+statement ok
+DECLARE live_feed BINARY NO SCROLL CURSOR FOR SELECT 'Chinchopa' AS caster;
+
+query
+SELECT name, is_holdable, is_binary, is_scrollable FROM pg_cursors
+WHERE name IN ('Pudge rewind', 'live_feed') ORDER BY name;
+----
+name	is_holdable	is_binary	is_scrollable
+Pudge rewind	t	f	t
+live_feed	f	t	f
+
+statement ok
+CLOSE live_feed;
+
+query
+SELECT name FROM pg_cursors WHERE name IN ('Pudge rewind', 'live_feed') ORDER BY name;
+----
+name
+Pudge rewind
+
+query
+FETCH ABSOLUTE 3 IN "Pudge rewind";
+----
+second	hero
+3	Rubick
+
+statement ok
+COMMIT;
+
+query
+FETCH RELATIVE -2 FROM "Pudge rewind";
+----
+second	hero
+1	Pudge
+
+statement ok
+MOVE FORWARD 2 IN "Pudge rewind";
+
+query
+FETCH BACKWARD 1 FROM "Pudge rewind";
+----
+second	hero
+2	Riki
+
+query
+FETCH ALL FROM "Pudge rewind";
+----
+second	hero
+3	Rubick
+4	Pudge
+
+statement ok
+CLOSE ALL;
+
+query
+SELECT count(*) AS cameras FROM pg_cursors WHERE name = 'Pudge rewind';
+----
+cameras
+0

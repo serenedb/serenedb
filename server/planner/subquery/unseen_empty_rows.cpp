@@ -649,8 +649,7 @@ Effect EmptyRowTracer::PassProjection(LogicalProjection& projection,
 
 Effect EmptyRowTracer::PassAggregate(LogicalAggregate& aggregate,
                                      EmptyRow& row) const {
-  if (aggregate.grouping_sets.size() > 1 ||
-      !aggregate.grouping_functions.empty() || AnyCanThrow(aggregate, row)) {
+  if (!aggregate.HasOneGrouping() || AnyCanThrow(aggregate, row)) {
     return Effect::SHOWS;
   }
   const bool skips_row = absl::c_all_of(

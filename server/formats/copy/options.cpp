@@ -985,7 +985,7 @@ void CheckCopyCompression(const FileCompressionType& compression,
 
 CopyCompression ParseCompressionOptions(
   optional_ptr<const Value> compression, optional_ptr<const Value> level,
-  std::initializer_list<BlockCodec> block_codecs,
+  std::span<const BlockCodec> block_codecs,
   std::optional<BlockCodec> default_block, std::string_view format) {
   CopyCompression result;
   if (level) {
@@ -1023,7 +1023,7 @@ static optional_ptr<const Value> SingleCompressionOption(
 
 CopyCompression ParseCompressionOptions(
   const identifier_map_t<std::vector<Value>>& options,
-  std::initializer_list<BlockCodec> block_codecs,
+  std::span<const BlockCodec> block_codecs,
   std::optional<BlockCodec> default_block, std::string_view format) {
   const auto compression = SingleCompressionOption(options, "compression");
   const auto codec =
@@ -1045,7 +1045,7 @@ CopyCompression ParseCompressionOptions(
 }
 
 void TakeBlockCompressionOptions(identifier_map_t<std::vector<Value>>& options,
-                                 std::initializer_list<BlockCodec> block_codecs,
+                                 std::span<const BlockCodec> block_codecs,
                                  std::string_view format) {
   ParseCompressionOptions(options, block_codecs, std::nullopt, format);
   options.erase("compression");

@@ -1397,6 +1397,14 @@ TEST_P(PrunedTopTest, nested_groups_score_as_their_parts) {
       filter.Add(group(irs::Occur::Should, a, b, merge), irs::Occur::Must);
       check(filter, both(xs, either(as, bs, merge)));
     }
+    {
+      irs::BooleanFilter filter;
+      filter.Add(Clause(x), irs::Occur::Must);
+      filter.Add(Clause(a), irs::Occur::Should);
+      filter.Add(Clause(b), irs::Occur::Should);
+      filter.SetMinShouldMatch(1);
+      check(filter, both(xs, either(as, bs, irs::ScoreMergeType::Sum)));
+    }
   }
   {
     SCOPED_TRACE("mid (all dense)");
@@ -1466,13 +1474,14 @@ TEST_P(PrunedTopTest, groups_matching_every_doc_add_their_own_score) {
     return Matches(filter);
   };
   const auto check = [&](std::string_view lead, std::string_view excluded,
-                         const std::vector<Texts>& groups,
+                         bool by_groups, const std::vector<Texts>& groups,
                          irs::ScoreMergeType outer, irs::ScoreMergeType inner,
                          bool scores_all) {
     SCOPED_TRACE(absl::StrCat(
-      lead, " -", excluded, " ", groups.size(), " groups of ",
-      groups.front().size(), ", max ", outer == irs::ScoreMergeType::Max, " ",
-      inner == irs::ScoreMergeType::Max, ", constant ", scores_all));
+      lead, " -", excluded, by_groups ? " in " : " ", groups.size(),
+      " groups of ", groups.front().size(), ", max ",
+      outer == irs::ScoreMergeType::Max, " ", inner == irs::ScoreMergeType::Max,
+      ", constant ", scores_all));
     const auto merge = [](irs::score_t& to, irs::score_t score,
                           irs::ScoreMergeType type) {
       to = type == irs::ScoreMergeType::Max ? std::max(to, score) : to + score;
@@ -1482,7 +1491,9 @@ TEST_P(PrunedTopTest, groups_matching_every_doc_add_their_own_score) {
     add(filter, lead, irs::Occur::Must);
     auto expected = alone(lead);
     if (!excluded.empty()) {
-      add(filter, excluded, irs::Occur::MustNot);
+      if (!by_groups) {
+        add(filter, excluded, irs::Occur::MustNot);
+      }
       for (const auto& [doc, _] : alone(excluded)) {
         expected.erase(doc);
       }
@@ -1490,6 +1501,9 @@ TEST_P(PrunedTopTest, groups_matching_every_doc_add_their_own_score) {
     for (const auto& texts : groups) {
       auto group = std::make_unique<irs::BooleanFilter>();
       group->SetMergeType(inner);
+      if (by_groups) {
+        add(*group, excluded, irs::Occur::MustNot);
+      }
       Scores own;
       for (const auto text : texts) {
         add(*group, text, irs::Occur::Should);
@@ -1529,7 +1543,9 @@ TEST_P(PrunedTopTest, groups_matching_every_doc_add_their_own_score) {
   for (const auto& [outer, inner, scores_all] :
        {std::tuple{kSum, kSum, false}, std::tuple{kMax, kMax, false},
         std::tuple{kSum, kMax, false}, std::tuple{kSum, kSum, true}}) {
-    for (const auto excluded : {"", "honor"}) {
+    for (const auto& [excluded, by_groups] :
+         {std::pair{"", false}, std::pair{"honor", false},
+          std::pair{"honor", true}}) {
       for (const auto& groups : std::vector<std::vector<Texts>>{
              {{}},
              {{"band"}},
@@ -1539,9 +1555,10 @@ TEST_P(PrunedTopTest, groups_matching_every_doc_add_their_own_score) {
              {{"alpha beta", "of"}},
              {{"band", "alpha"}, {"brass band", "beta"}},
            }) {
-        check("club", excluded, groups, outer, inner, scores_all);
+        check("club", excluded, by_groups, groups, outer, inner, scores_all);
       }
-      check("town of", excluded, {{"band", "honor"}}, outer, inner, scores_all);
+      check("town of", excluded, by_groups, {{"band", "honor"}}, outer, inner,
+            scores_all);
     }
   }
 }

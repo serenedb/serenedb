@@ -27,20 +27,18 @@
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/plan_uses.hpp"
 #include "server/execution/command/execute.hpp"
-#include "server/execution/plan/column_binding_resolver.hpp"
 #include "server/execution/plan/generator.hpp"
-#include "server/optimizer/optimizer.hpp"
 #include "server/parser/statement/prepare.hpp"
 #include "server/planner/binder.hpp"
-#include "server/planner/plan_verifier.hpp"
-#include "server/planner/planner.hpp"
 #include "server/session/active_query_context.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/parse_iterator.hpp"
+#include "server/session/planned_ahead.hpp"
 #include "server/session/prepared_statement.hpp"
 #include "server/session/prepared_statement_data.hpp"
 #include "server/session/profiler/query_profiler.hpp"
@@ -67,37 +65,50 @@ std::unique_ptr<duckdb::SQLStatement> ConnectionContext::ParseStatement(
   return statement;
 }
 
-std::unique_ptr<duckdb::LogicalOperator> ConnectionContext::ExtractPlan(
-  std::string_view query) {
-  auto statement = ParseStatement(query);
-  std::unique_ptr<duckdb::LogicalOperator> plan;
-  RunFunctionInTransaction([&] {
-    duckdb::Planner planner{*this};
-    planner.CreatePlan(std::move(statement));
-    duckdb::Optimizer optimizer{*planner.binder, *this};
-    plan = optimizer.Optimize(std::move(planner.plan));
-    duckdb::LogicalPlanVerifier::Verify(*plan);
-    duckdb::ColumnBindingResolver{}.VisitOperator(*plan);
-    plan->ResolveOperatorTypes();
-  });
-  return plan;
+void ConnectionContext::StartReads(std::string_view query) {
+  if (_planned_ahead && _planned_ahead->Query() == query) {
+    return;
+  }
+  _planned_ahead.reset();
+  if (!_active_query) {
+    counters.Reset();
+    ForgetRemoteFiles();
+  }
 }
 
-std::shared_ptr<const duckdb::PreparedStatementData>
-ConnectionContext::BindStatement(
-  std::unique_ptr<duckdb::SQLStatement> statement) {
-  auto bound = std::make_shared<duckdb::PreparedStatementData>(statement->type);
-  RunFunctionInTransaction([&] {
-    duckdb::Planner planner{*this};
-    planner.CreatePlan(std::move(statement));
-    if (planner.plan) {
-      OnShownPlan(*planner.binder, *planner.plan, *bound);
-    }
-    bound->names = std::move(planner.names);
-    bound->types = std::move(planner.types);
-    bound->properties = planner.properties;
-  });
-  return bound;
+void ConnectionContext::PlanAhead(duckdb::PlannedAhead planned) {
+  const auto& statement = *planned.statement->unbound_statement;
+  auto& reads = planned.binder->Reads();
+  if (!statement.named_param_map.empty() ||
+      !duckdb::IsPrepareableStatement(statement.type)) {
+    reads.Keep(std::move(planned.plan));
+  }
+  if (plans_ahead &&
+      (planned.plan || !reads.found.empty() || !reads.scans.empty())) {
+    _planned_ahead = std::make_unique<duckdb::PlannedAhead>(std::move(planned));
+  }
+}
+
+std::unique_ptr<duckdb::PlannedAhead> ConnectionContext::TakePlannedAhead(
+  std::string_view query) {
+  if (!_planned_ahead || _planned_ahead->Query() != query) {
+    return nullptr;
+  }
+  auto& reads = _planned_ahead->binder->Reads();
+  if (_planned_ahead->planned_at != catalog::PlanUses::Numbers{*this}) {
+    _planned_ahead->plan.reset();
+    reads.scans.clear();
+    ForgetRemoteFiles();
+  }
+  if (!_planned_ahead->statement->IsCurrent(*this)) {
+    _planned_ahead->statement.reset();
+    reads.found.clear();
+  }
+  return std::move(_planned_ahead);
+}
+
+void ConnectionContext::ForgetPlannedAhead() noexcept {
+  _planned_ahead.reset();
 }
 
 bool ConnectionContext::IsPreparedStatementHandle(std::string_view name) {
@@ -105,21 +116,18 @@ bool ConnectionContext::IsPreparedStatementHandle(std::string_view name) {
 }
 
 std::string ConnectionContext::NewHandle() {
-  std::string handle;
-  do {
-    handle = absl::StrCat(kHandlePrefix, ++_handles);
-  } while (prepared_statements.contains(handle));
-  return handle;
+  return absl::StrCat(kHandlePrefix, ++_handles);
 }
 
 std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::HandleOf(
   std::shared_ptr<duckdb::PreparedStatementEntry> entry) {
   auto lock = LockContext();
   auto handle = NewHandle();
-  auto plan = entry->plan;
-  prepared_statements.try_emplace(handle, std::move(entry));
+  while (!prepared_statements.try_emplace(handle, entry).second) {
+    handle = NewHandle();
+  }
   return std::make_unique<duckdb::PreparedStatement>(
-    shared_from_this(), std::move(handle), std::move(plan));
+    shared_from_this(), std::move(handle), entry->plan);
 }
 
 std::shared_ptr<duckdb::PreparedStatementEntry> ConnectionContext::AddUnplanned(
@@ -143,6 +151,9 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::PrepareInternal(
   ParameterTypes types, duckdb::optional_ptr<const duckdb::Identifier> name,
   bool failure_keeps_block) {
   auto handle = NewHandle();
+  while (prepared_statements.contains(handle)) {
+    handle = NewHandle();
+  }
   if (statement->type == duckdb::StatementType::TRANSACTION_STATEMENT) {
     AddUnplanned(duckdb::Identifier{handle}, std::move(statement));
   } else {
@@ -164,7 +175,7 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::PrepareInternal(
   SDB_ASSERT(entry != prepared_statements.end());
   auto prepared = entry->second;
   if (name && !prepared_statements.try_emplace(*name, prepared).second) {
-    prepared_statements.erase(handle);
+    prepared_statements.erase(entry);
     ThrowPreparedExists(*name);
   }
   return std::make_unique<duckdb::PreparedStatement>(
@@ -183,7 +194,8 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::Replan(
     handle = entry;
     return prepared;
   } catch (const std::exception& ex) {
-    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query));
+    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query),
+                                                       query);
   }
 }
 
@@ -201,7 +213,7 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::PrepareCustomPlan(
     }
     return prepared;
   } catch (const std::exception& ex) {
-    return std::make_unique<duckdb::PreparedStatement>(duckdb::ErrorData{ex});
+    return std::make_unique<duckdb::PreparedStatement>(irs::pg::ToSqlError(ex));
   }
 }
 
@@ -213,7 +225,8 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::Prepare(
   try {
     return PrepareInternal(lock, std::move(statement), types, name);
   } catch (const std::exception& ex) {
-    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query));
+    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query),
+                                                       query);
   }
 }
 
@@ -224,7 +237,8 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::Prepare(
     InitialCleanup(lock);
     return PrepareInternal(lock, ParseStatement(query), types, nullptr);
   } catch (const std::exception& ex) {
-    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query));
+    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query),
+                                                       query);
   }
 }
 

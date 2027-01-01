@@ -15,6 +15,8 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/types/name/identifier.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/query_node.hpp"
@@ -52,7 +54,10 @@ class WindowExpression : public ParsedExpression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::WINDOW;
 
  public:
-  explicit WindowExpression(QualifiedName function_name);
+  explicit WindowExpression(QualifiedName function_name)
+    : ParsedExpression{ExpressionType::WINDOW_FUNCTION,
+                       ExpressionClass::WINDOW},
+      qualified_name{std::move(function_name)} {}
   static std::unique_ptr<WindowExpression> Builtin(Identifier name,
                                                    sdb::catalog::Kind kind);
 
@@ -65,7 +70,7 @@ class WindowExpression : public ParsedExpression {
   std::string ToString() const override;
 
   bool Equals(const ParsedExpression& other) const override;
-  hash_t NodeHash() const override;
+  absl::HashState HashTo(absl::HashState state) const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;
 
@@ -137,7 +142,7 @@ class WindowExpression : public ParsedExpression {
 
   template<typename T>
   static std::string ToString(const T& entry, std::string_view function_name) {
-    const auto& arguments = [&]() -> const auto& {
+    const auto& arguments = [&] -> const auto& {
       if constexpr (std::is_same_v<T, WindowExpression>) {
         return entry.GetArguments();
       } else {
@@ -187,7 +192,8 @@ class WindowExpression : public ParsedExpression {
         break;
       case WindowBoundary::UNBOUNDED_FOLLOWING:
       case WindowBoundary::INVALID:
-        throw InternalException("Unrecognized FROM in WindowExpression");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unrecognized FROM in WindowExpression"));
     }
 
     std::string to;
@@ -228,7 +234,8 @@ class WindowExpression : public ParsedExpression {
                         WindowBoundary::EXPR_FOLLOWING_GROUPS);
         break;
       case WindowBoundary::INVALID:
-        throw InternalException("Unrecognized TO in WindowExpression");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unrecognized TO in WindowExpression"));
     }
     auto exclude_clause = entry.WindowExclude();
     if (exclude_clause != WindowExcludeMode::NO_OTHER) {
@@ -242,7 +249,7 @@ class WindowExpression : public ParsedExpression {
       }
     }
 
-    const auto exclude_mode = [&]() -> std::string_view {
+    const auto exclude_mode = [&] -> std::string_view {
       switch (exclude_clause) {
         case WindowExcludeMode::CURRENT_ROW:
           return "CURRENT ROW";
@@ -318,7 +325,9 @@ class WindowExpression : public ParsedExpression {
   std::vector<OrderByNode> arg_orders;
 
  private:
-  WindowExpression();
+  WindowExpression()
+    : ParsedExpression{ExpressionType::WINDOW_FUNCTION,
+                       ExpressionClass::WINDOW} {}
 
   void VerifyOffsets(const Deserializer& deserializer) const;
 };

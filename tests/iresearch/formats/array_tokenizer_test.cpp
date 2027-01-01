@@ -21,6 +21,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <random>
@@ -272,6 +273,11 @@ TEST(ArrayTokenizerTest, DuckDBListNestingBeyondTheInlineStack) {
   EXPECT_EQ(actual, expected);
 }
 
+struct LastKey {
+  std::string text;
+  size_t name_size = 0;
+};
+
 void CheckObjects(RandomText& samples, ObjectKind kind) {
   Parts expected_keys;
   Parts expected_values;
@@ -279,6 +285,20 @@ void CheckObjects(RandomText& samples, ObjectKind kind) {
   Parts values;
   const auto key = [&](std::string_view name) {
     keys.push_back(name);
+    return true;
+  };
+  std::array<LastKey, 16> last_keys;
+  const auto known = [&](std::string_view rest) -> idx_t {
+    const auto& last = last_keys[keys.size()];
+    if (last.text.empty() || !rest.starts_with(last.text)) {
+      return 0;
+    }
+    keys.push_back(rest.substr(0, last.name_size));
+    return last.text.size();
+  };
+  const auto name = [&](std::string_view part, std::string_view text) {
+    last_keys[keys.size()] = {std::string{text}, part.size()};
+    keys.push_back(part);
     return true;
   };
   const auto value = [&](std::string_view part) {
@@ -301,7 +321,7 @@ void CheckObjects(RandomText& samples, ObjectKind kind) {
       DuckDBReference{text}.SplitObject(kind, expected_keys, expected_values);
     const bool ok = kind == ObjectKind::Map
                       ? duckdb::SplitDuckDBMap(text, key, value, [] {})
-                      : duckdb::SplitDuckDBStruct(text, key, value);
+                      : duckdb::SplitDuckDBStruct(text, known, name, value);
     ASSERT_EQ(ok, expected_ok) << text;
     if (ok) {
       ASSERT_EQ(keys, expected_keys) << text;

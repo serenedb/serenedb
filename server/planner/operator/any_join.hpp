@@ -24,7 +24,8 @@ class LogicalAnyJoin : public LogicalJoin {
     LogicalOperatorType::LOGICAL_ANY_JOIN;
 
  public:
-  explicit LogicalAnyJoin(JoinType type);
+  explicit LogicalAnyJoin(JoinType type)
+    : LogicalJoin(type, LogicalOperatorType::LOGICAL_ANY_JOIN) {}
   //! Convert a stable, non-volatile ANY join into a comparison join when
   //! possible.
   static void TrySpecialize(std::unique_ptr<LogicalOperator>& op);

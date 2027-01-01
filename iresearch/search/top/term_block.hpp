@@ -26,6 +26,7 @@
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/leaf/posting_batch.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::top {

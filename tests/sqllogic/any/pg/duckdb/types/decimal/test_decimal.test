@@ -48,15 +48,15 @@ SELECT '0.1'::DECIMAL(3, 4);
 statement error
 SELECT '0.1'::DECIMAL('hello');
 ----
-<REGEX>:.*(invalid input syntax for type integer: "hello"|Type parameter "width" for type "decimal" must be of type UTINYINT, but hello could not be converted: Could not convert string 'hello' to UINT8).*
+<REGEX>:.*(invalid input syntax for type integer: "hello"|Type parameter "width" for type "decimal" must be of type BIGINT, but hello could not be converted: Could not convert string 'hello' to INT64).*
 
 
-# ...or negative numbers - these do not fit the UTINYINT width parameter, so no definition matches
+# ...or negative numbers
 # as above
 statement error
 SELECT '0.1'::DECIMAL((-17));
 ----
-<REGEX>:.*(NUMERIC precision -17 must be between 1 and 1000|Type "decimal" does not accept type parameters \(INTEGER\)).*
+<REGEX>:.*(NUMERIC precision -17 must be between 1 and 1000|DECIMAL type width must be between 1 and 38).*
 
 
 # non-integral type parameters
@@ -98,3 +98,18 @@ statement error
 SELECT 1::DECIMAL(TRUE);
 ----
 <REGEX>:.*(type modifiers must be simple constants or identifiers|Type "decimal" does not accept type parameters \(BOOLEAN\)).*
+
+
+skipif postgres
+statement error
+SELECT 1::DECIMAL(5, -2);
+----
+db error: ERROR: DECIMAL type scale cannot be negative
+
+
+onlyif postgres
+query
+SELECT 150::DECIMAL(5, -2);
+----
+numeric
+200

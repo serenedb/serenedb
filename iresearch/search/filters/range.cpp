@@ -31,7 +31,6 @@
 #include "iresearch/search/queries/multiterm.hpp"
 #include "iresearch/search/terms/iterator.hpp"
 #include "iresearch/search/terms/multiterm_collector.hpp"
-#include "iresearch/utils/compiler.hpp"
 
 namespace irs {
 namespace {
@@ -86,18 +85,11 @@ QueryBuilder::ptr ByRange::PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx,
                                           const TermReader* reader,
                                           const options_type& options) {
-  if (IsEmptyRange(options.range) || !reader) {
+  if (IsEmptyRange(options.range)) {
     return QueryBuilder::Empty();
   }
-  auto query =
-    std::make_unique<MultiTermQuery>(segment, ctx.boost, options.merge);
-  MultiTermVisitor mtv{ctx, query->State(), *reader};
-  ByRangeIterator terms{*reader, options.range};
-  if (!terms.next()) {
-    return QueryBuilder::Empty();
-  }
-  VisitTerms(terms, mtv);
-  return MultiTermQuery::Finish(std::move(query), ctx);
+  return PrepareTermsOf<ByRangeIterator>(segment, ctx, reader, options.merge,
+                                         options.range);
 }
 
 PrepareCollector::ptr ByRange::MakeCollectorImpl(const Scorer* scorer,
@@ -108,12 +100,7 @@ PrepareCollector::ptr ByRange::MakeCollectorImpl(const Scorer* scorer,
 
 void ByRange::visit(const SegmentView& segment, const TermReader& reader,
                     const ByRangeOptions& options, FilterVisitor& visitor) {
-  ByRangeIterator terms{reader, options.range};
-  if (!terms.next()) {
-    return;
-  }
-  visitor.Prepare(segment, reader, terms.GetImpl());
-  VisitTerms(terms, visitor);
+  VisitTermsOf<ByRangeIterator>(segment, reader, visitor, options.range);
 }
 
 TermPredicate::ptr ByRange::CompileTermPredicate() const {

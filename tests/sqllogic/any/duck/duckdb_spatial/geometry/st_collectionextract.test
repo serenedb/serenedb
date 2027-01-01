@@ -31,17 +31,34 @@ st_astext
 MULTILINESTRING ((1 1, 2 2))
 
 # Empty geometries are ignored
+# serened counts an empty geometry's dimension, as PostGIS does
+onlyif duckdb
 query
 SELECT ST_AsText(ST_CollectionExtract(ST_GeomFromText('GEOMETRYCOLLECTION (MULTIPOLYGON EMPTY, POINT(1 1))'))) AS st_astext;
 ----
 st_astext
 MULTIPOINT (1 1)
 
+skipif duckdb
+query
+SELECT ST_AsText(ST_CollectionExtract(ST_GeomFromText('GEOMETRYCOLLECTION (MULTIPOLYGON EMPTY, POINT(1 1))'))) AS st_astext;
+----
+st_astext
+MULTIPOLYGON EMPTY
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_CollectionExtract(ST_GeomFromText('GEOMETRYCOLLECTION (POLYGON EMPTY, LINESTRING(1 1, 2 2))'))) AS st_astext;
 ----
 st_astext
 MULTILINESTRING ((1 1, 2 2))
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_CollectionExtract(ST_GeomFromText('GEOMETRYCOLLECTION (POLYGON EMPTY, LINESTRING(1 1, 2 2))'))) AS st_astext;
+----
+st_astext
+MULTIPOLYGON EMPTY
 
 query
 SELECT ST_AsText(ST_CollectionExtract(ST_GeomFromText('POINT(1 1)'))) AS st_astext;

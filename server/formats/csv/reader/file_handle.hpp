@@ -34,19 +34,19 @@ class CSVFileHandle {
 
   absl::Mutex main_mutex;
 
-  bool CanSeek() const;
-  bool OnDiskFile() const;
-  bool IsPipe() const;
+  bool CanSeek() const { return can_seek; }
+  bool OnDiskFile() const { return on_disk_file; }
+  bool IsPipe() const { return is_pipe; }
 
   void Reset();
 
-  idx_t FileSize() const;
+  idx_t FileSize() const { return file_size; }
 
   //! Whether buffer byte ranges follow deterministically from the file size
   //! (i.e., seekable+uncompressed+utf-8+not a pipe)
   bool HasKnownBufferRanges() const;
 
-  bool FinishedReading() const;
+  bool FinishedReading() const { return finished; }
 
   idx_t Read(void* buffer, idx_t nr_bytes);
 
@@ -63,7 +63,9 @@ class CSVFileHandle {
     const CSVReaderOptions& options, CachingMode caching_mode);
   FileCompressionType compression_type;
 
-  double GetProgress() const;
+  double GetProgress() const {
+    return static_cast<double>(file_handle->GetProgress());
+  }
   //! The number of (decompressed) bytes that have been read from the file
   idx_t UncompressedBytesRead() const {
     return uncompressed_bytes_read.load(std::memory_order_relaxed);

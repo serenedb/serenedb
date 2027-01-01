@@ -21,6 +21,7 @@
 #include <string_view>
 
 #include "server/catalog/system/array_table.hpp"
+#include "server/catalog/system/opclasses.hpp"
 
 using sdb::catalog::Object;
 
@@ -31,18 +32,6 @@ constexpr SystemIndex kOpclassIndexes[] = {
   {kPgOpclassSql["oid"], SystemLookup::Object},
   {kPgOpclassSql["opcname"], SystemLookup::Object},
   {kPgOpclassSql["opcnamespace"], SystemLookup::Namespace},
-};
-
-struct Opclass {
-  duckdb::idx_t oid;
-  std::string_view name;
-  int64_t type;
-};
-
-constexpr std::array kOpclasses{
-  Opclass{kPgOpclassIvf, catalog::kIvfKeyMethod, irs::pg::kFloat4Array},
-  Opclass{kPgOpclassHnsw, catalog::kHnswKeyMethod, irs::pg::kFloat4Array},
-  Opclass{kPgOpclassIncluded, catalog::kIncludedKeyMethod, irs::pg::kAny},
 };
 
 class PgOpclass final : public SystemTableScan<kPgOpclassSql> {
@@ -64,12 +53,12 @@ class PgOpclass final : public SystemTableScan<kPgOpclassSql> {
     Col<"oid">(&Opclass::oid), kOpclassMethod, Col<"opcname">(&Opclass::name),
     Col<"opcnamespace">(kAlways<irs::pg::kPgCatalogSchema>),
     Col<"opcowner">(kAlways<catalog::kBootstrapRole>),
-    Col<"opcintype">(&Opclass::type));
+    Col<"opcfamily">(&Opclass::oid), Col<"opcintype">(&Opclass::type));
 
   static constexpr auto kDictionary = Shape<kSql, const Object>(
     Col<"oid">(kOid), kOpclassMethod, Col<"opcname">(kName),
     Col<"opcnamespace">(kSchema), Col<"opcowner">(kOwner),
-    Col<"opcintype">(kAlways<irs::pg::kText>));
+    Col<"opcfamily">(kOid), Col<"opcintype">(kAlways<irs::pg::kText>));
 
   void Row(const Opclass& opclass) { Emit<kBuiltin>(opclass); }
 

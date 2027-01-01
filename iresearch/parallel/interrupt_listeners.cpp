@@ -73,7 +73,7 @@ struct InterruptListeners::State final
   absl::Mutex lock;
   bool interrupted ABSL_GUARDED_BY(lock) = false;
   std::vector<InterruptListener*> listeners ABSL_GUARDED_BY(lock);
-  std::atomic<optional_idx> deadline{};
+  std::atomic<optional_idx> deadline;
   idx_t armed ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
   std::shared_ptr<void> timer ABSL_GUARDED_BY(lock);
 };

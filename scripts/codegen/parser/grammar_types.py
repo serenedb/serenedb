@@ -13,6 +13,8 @@ class GrammarTypeInfo:
 
     cpp_type: str
     pass_tokens: bool = False  # Pass the tokens of the rule to the hand-written body
+    constant: "str | int | bool | None" = None
+    choice_transform: "str | None" = None
 
 
 def load_grammar_types_yaml(types_file):
@@ -79,12 +81,12 @@ def load_grammar_types(types_file):
     rule_to_source = {}  # tracks where each rule was first seen for error messages
     duplicates = []
 
-    def register(name, cpp_type, pass_tokens, source):
+    def register(name, source, info):
         name = str(name)
         if name in rule_types:
             duplicates.append(f"  '{name}' in '{source}' (already listed in '{rule_to_source[name]}')")
         else:
-            rule_types[name] = GrammarTypeInfo(cpp_type=str(cpp_type), pass_tokens=pass_tokens)
+            rule_types[name] = info
             rule_to_source[name] = source
 
     # Top-level overrides: RuleName -> "type" string OR {type, pass_tokens} dict.
@@ -92,11 +94,12 @@ def load_grammar_types(types_file):
     if isinstance(overrides, dict):
         for name, value in overrides.items():
             if isinstance(value, str):
-                register(name, value, False, "overrides")
+                register(name, "overrides", GrammarTypeInfo(value))
             elif isinstance(value, dict):
-                register(name, value.get("type", ""), bool(value.get("pass_tokens", False)), "overrides")
+                info = GrammarTypeInfo(str(value.get("type", "")), bool(value.get("pass_tokens", False)))
+                register(name, "overrides", info)
 
-    # Category entries: CategoryName -> {type: "...", rules: [...]}
+    # Category entries: CategoryName -> {type, choice_transform, rules: [RuleName or {RuleName: constant}, ...]}
     for key, value in data.items():
         if key in (
             "overrides",
@@ -112,8 +115,15 @@ def load_grammar_types(types_file):
         rules = value.get("rules", [])
         if not cpp_type or not isinstance(rules, list):
             continue
-        for name in rules:
-            register(name, cpp_type, bool(value.get("pass_tokens", False)), key)
+        for rule in rules:
+            for name, constant in rule.items() if isinstance(rule, dict) else [(rule, None)]:
+                info = GrammarTypeInfo(
+                    cpp_type=str(cpp_type),
+                    pass_tokens=bool(value.get("pass_tokens", False)),
+                    constant=constant,
+                    choice_transform=value.get("choice_transform"),
+                )
+                register(name, key, info)
 
     if duplicates:
         print(f"Error: {types_file} contains duplicate rule listings:", file=sys.stderr)

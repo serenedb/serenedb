@@ -114,7 +114,7 @@ const Index& IndexOf(size_t docs) {
   tests::IndexOptions opts;
   opts.fields =
     tests::FieldOptions([](irs::field_id) -> irs::ColumnOptions { return {}; },
-                        DEFAULT_ROW_GROUP_SIZE, {},
+                        duckdb::DEFAULT_ROW_GROUP_SIZE, {},
                         [](irs::field_id id) { return id + kNormBase; });
   auto writer = dir.Session(std::move(opts));
   {

@@ -11,12 +11,10 @@
 
 #include "server/execution/pipeline/pipeline_event.hpp"
 
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/execution/pipeline/executor.hpp"
 
 namespace duckdb {
-
-PipelineEvent::PipelineEvent(std::shared_ptr<Pipeline> pipeline_p)
-  : BasePipelineEvent(std::move(pipeline_p)) {}
 
 void PipelineEvent::Schedule() {
   auto event = shared_from_this();
@@ -24,18 +22,9 @@ void PipelineEvent::Schedule() {
   try {
     pipeline->Schedule(event);
     D_ASSERT(total_tasks > 0 || pipeline->IsExternalInput());
-  } catch (std::exception& ex) {
-    executor.PushError(ErrorData(ex));
-  } catch (...) {  // LCOV_EXCL_START
-    executor.PushError(
-      ErrorData("Unknown exception while calling pipeline->Schedule(event)!"));
-  }  // LCOV_EXCL_STOP
+  } catch (...) {
+    executor.PushError(irs::pg::ToSqlError(std::current_exception()));
+  }
 }
-
-bool PipelineEvent::AutoFinishWithoutTasks() const {
-  return !pipeline->IsExternalInput();
-}
-
-void PipelineEvent::FinishEvent() {}
 
 }  // namespace duckdb

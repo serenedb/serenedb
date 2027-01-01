@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/size.hpp"
@@ -142,6 +143,7 @@ class WindowOrderIndex final : public WindowIndexSort {
   template<typename E>
   void PlaceRows(idx_t place, std::span<const E> rows);
   idx_t CountBefore(const WindowWavelet::Range& range, idx_t place) const;
+  std::optional<idx_t> SelectNear(idx_t place, bool is_behind) const;
   idx_t PlaceFrom(const WindowWavelet::Range& range, idx_t limit) const;
   idx_t PlaceBelow(const WindowWavelet::Range& range, idx_t limit) const;
 

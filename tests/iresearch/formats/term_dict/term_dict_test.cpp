@@ -58,6 +58,7 @@
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "tests/iresearch/formats/test_case_base.hpp"
 #include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_param.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/utils/memory/thread_allocated_bytes.hpp"
@@ -1906,9 +1907,7 @@ TEST_P(TermDictTest, a_cold_open_reads_none_of_a_large_dictionary) {
   if (_reader->Store().Mapped() || _reader->Store().Input().IsUnbacked()) {
     GTEST_SKIP() << "only a file on an object store is read on demand";
   }
-  auto& cache = irs::Runtime::Get().FileCache();
-  cache.SetEnabled(false);
-  cache.SetEnabled(true);
+  tests::DropCachedBlocks(irs::Runtime::Get().FileCache());
   Open(dir());
   const auto& field = Blocks(*Get(2));
   const uint32_t middle = field.Blocks() / 2;
@@ -4236,9 +4235,7 @@ TEST_P(TermDictTest, batches_ask_for_all_their_cold_blocks_at_once) {
     probes.push_back(entries[i].key + irs::byte_type{0});
   }
   const std::vector<irs::bytes_view> terms{probes.begin(), probes.end()};
-  auto& cache = irs::Runtime::Get().FileCache();
-  cache.SetEnabled(false);
-  cache.SetEnabled(true);
+  tests::DropCachedBlocks(irs::Runtime::Get().FileCache());
   Open(dir());
   const auto* reader = Get(fields[0]);
   ASSERT_NE(nullptr, reader);

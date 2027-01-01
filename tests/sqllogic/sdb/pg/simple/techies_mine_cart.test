@@ -1,0 +1,24 @@
+statement ok
+CREATE TYPE mine AS (lane TEXT, damage INT);
+
+query
+SELECT lane, damage, fuse, slot
+FROM unnest(ARRAY[ROW('mid', 322)::mine, NULL, ROW('top', 17)::mine],
+            ARRAY[9, 8, 7, 6]) WITH ORDINALITY AS cart(lane, damage, fuse, slot)
+ORDER BY slot;
+----
+lane	damage	fuse	slot
+mid	322	9	1
+NULL	NULL	8	2
+top	17	7	3
+NULL	NULL	6	4
+
+query
+SELECT slot, fuse, lane, damage
+FROM unnest(ARRAY[42], ARRAY[ROW('bot', 17)::mine, ROW('jungle', 322)::mine])
+WITH ORDINALITY AS cart(fuse, lane, damage, slot)
+ORDER BY slot;
+----
+slot	fuse	lane	damage
+1	42	bot	17
+2	NULL	jungle	322

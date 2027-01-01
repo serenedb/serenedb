@@ -26,6 +26,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_buffer_manager.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/system/time_point.hpp"
@@ -35,7 +37,7 @@ namespace {
 
 ABSL_CONST_INIT absl::Mutex gAwaitMutex{absl::kConstInit};
 
-bool DeadlinePassed(const optional_idx& deadline) {
+bool DeadlinePassed(optional_idx deadline) {
   return deadline.IsValid() &&
          static_cast<idx_t>(TimePoint::Now()) >= deadline.GetIndex();
 }
@@ -53,8 +55,6 @@ ClientContext::ClientContext() : ClientContext{irs::Runtime::Get().Files()} {
   logger = irs::Runtime::Get().Logs().GlobalLoggerReference();
 }
 
-ClientContext::~ClientContext() = default;
-
 void ClientContext::AddNotice(irs::pg::SqlErrorData notice) {
   if (irs::pg::IsWarning(notice)) {
     DUCKDB_LOG_WARNING(*this, notice.errmsg);
@@ -69,15 +69,6 @@ void ClientContext::RecordReads(PlanReads* reads) noexcept {
   _plan_reads = reads;
   _planner.store(reads ? std::this_thread::get_id() : std::thread::id{},
                  std::memory_order_relaxed);
-}
-
-void ClientContext::WarnUser(std::string_view message, int errcode) {
-  AddNotice(SQL_ERROR_DATA(ERR_CODE(errcode), ERR_MSG(message)));
-}
-
-void ClientContext::SetSchedulerAccount(
-  std::shared_ptr<SchedulerAccount> account) {
-  _scheduler_account = std::move(account);
 }
 
 void ClientContext::InterruptFromSignal() {
@@ -120,7 +111,7 @@ void ClientContext::ClearInterrupt() {
 }
 
 void ClientContext::SetDeadline(optional_idx deadline) {
-  query_deadline = deadline;
+  query_deadline.store(deadline, std::memory_order_relaxed);
   _scheduler_account->interrupts.SetDeadline(deadline);
 }
 
@@ -131,23 +122,26 @@ void ClientContext::SuppressInterrupts() {
 
 void ClientContext::InterruptCheck() const {
   if (IsInterrupted()) {
-    throw InterruptException();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG(irs::pg::kCanceledByUser));
   }
-  if (DeadlinePassed(query_deadline)) {
-    throw InterruptException(InterruptException::TIMEOUT_MESSAGE);
+  if (DeadlinePassed(Deadline())) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG(irs::pg::kStatementTimeout));
   }
 }
 
 bool ClientContext::InterruptPending() const {
-  return IsInterrupted() || DeadlinePassed(query_deadline);
+  return IsInterrupted() || DeadlinePassed(Deadline());
 }
 
 absl::Duration ClientContext::TimeLeft() const {
-  if (!query_deadline.IsValid()) {
+  const auto deadline = Deadline();
+  if (!deadline.IsValid()) {
     return absl::InfiniteDuration();
   }
   const auto left =
-    static_cast<int64_t>(query_deadline.GetIndex()) - TimePoint::Now();
+    static_cast<int64_t>(deadline.GetIndex()) - TimePoint::Now();
   return absl::Nanoseconds(TimePoint::ToNanos(left));
 }
 

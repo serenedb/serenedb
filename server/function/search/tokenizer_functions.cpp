@@ -33,7 +33,10 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/combine_types.hpp"
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
@@ -149,12 +152,10 @@ bool TakesLambda(const pg::OptionGroup& group) {
 }
 
 const pg::OptionGroup* FindTemplate(std::string_view name) {
-  for (const auto& group : pg::tokenizer_options::kTokenizerSubgroups) {
-    if (IsUserTemplate(group) && ConstructorName(group) == name) {
-      return &group;
-    }
-  }
-  return nullptr;
+  return irs::FindIf(
+    pg::tokenizer_options::kTokenizerSubgroups, [&](const auto& group) {
+      return IsUserTemplate(group) && ConstructorName(group) == name;
+    });
 }
 
 const pg::OptionGroup& FindConstructorGroup(std::string_view name) {
@@ -237,12 +238,8 @@ void TokenizeTokenLists(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   const auto* members =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(elements);
 
-  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-  duckdb::ListVector::SetListSize(result, 0);
-  ListTokenSink sink{
-    result, duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result),
-    duckdb::FlatVector::ValidityMutable(result), local.writer};
-  sink.ResetRows(count);
+  ListTokenSink sink{result, duckdb::VectorType::FLAT_VECTOR, count,
+                     local.writer};
   auto& tokens = local.tokens;
   sink.FillTokenLists(*local.wrapper, [&](auto&& fill) {
     for (uint32_t r = 0; r < count; ++r) {
@@ -875,7 +872,7 @@ TokenizerValue TakeValueFrom(duckdb::Binder& binder,
     return value;
   }
   if (expr->HasParameter()) {
-    throw duckdb::ParameterNotResolvedException{};
+    throw irs::ParameterNotResolved{};
   }
   if (!expr->IsFoldable()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1066,8 +1063,7 @@ std::unique_ptr<duckdb::FunctionData> BindTokenizerLexize(
 duckdb::LogicalType BindTokenLambda(
   duckdb::ClientContext& /*context*/,
   std::span<const duckdb::LogicalType> function_child_types,
-  duckdb::idx_t parameter_idx,
-  duckdb::optional_ptr<duckdb::BindLambdaContext> /*bind_lambda_context*/) {
+  duckdb::idx_t parameter_idx) {
   if (parameter_idx != 0) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -1112,12 +1108,12 @@ std::unique_ptr<duckdb::Expression> RewriteLambdaCall(
                             type.ToString()));
   }
   duckdb::FunctionBinder binder{input.context};
-  duckdb::ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto filtered = binder.BindScalarFunction(duckdb::Identifier{"list_filter"},
                                             std::move(children), error);
   if (!filtered) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(name, "(): ", error.RawMessage()));
+                    ERR_MSG(name, "(): ", error->errmsg));
   }
   return filtered;
 }
@@ -1654,17 +1650,19 @@ void StoreWords(duckdb::Binder& binder, duckdb::FunctionExpression& call) {
     }
     duckdb::ConstantBinder constant{binder, binder.context,
                                     std::string{info.name}};
-    return duckdb::ExpressionExecutor::EvaluateScalar(
-      binder.context, *constant.Bind(argument->GetExpressionMutable()));
+    const auto bound = constant.Bind(argument->GetExpressionMutable());
+    if (bound->HasParameter()) {
+      throw irs::ParameterNotResolved{};
+    }
+    return duckdb::ExpressionExecutor::EvaluateScalar(binder.context, *bound);
   };
   auto words = pg::StopwordsOf(value_of(pg::tokenizer_options::kStopwords),
                                value_of(pg::tokenizer_options::kStopwordsPath),
                                value_of(pg::tokenizer_options::kHex));
   arguments.clear();
-  const auto add = [&](const pg::OptionInfo& info, duckdb::Value value) {
-    arguments.emplace_back(
-      duckdb::Identifier{info.name},
-      duckdb::ConstantExpression::FromValue(std::move(value)));
+  const auto add = [&](const pg::OptionInfo& info, const duckdb::Value& value) {
+    arguments.emplace_back(duckdb::Identifier{info.name},
+                           duckdb::ConstantExpression::FromValue(value));
   };
   add(pg::tokenizer_options::kStopwords, std::move(words.list));
   add(pg::tokenizer_options::kStopwordsPath,
@@ -1776,7 +1774,7 @@ duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer) {
 void RegisterTokenizerFunctions(duckdb::BuiltinFunctions& loader) {
   loader.AddType(kTokenizerValueTypeName, TokenizerType(),
                  irs::pg::kSdbTokenizer);
-  const auto lambda = duckdb::FunctionSignature::LambdaSourceType();
+  const auto& lambda = duckdb::FunctionSignature::LambdaSourceType();
   for (const auto& type : {TokenizerType(), lambda}) {
     loader.AddCastFunction(duckdb::LogicalType::LIST(type), TokenizerType(),
                            duckdb::BoundCastInfo{CastTokenizerList}, 1);

@@ -18,15 +18,17 @@
 #include <utility>
 
 #include "iresearch/io/files/file_list.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -35,6 +37,7 @@
 #include "iresearch/vector/operations/operations.hpp"
 #include "parquet_types.h"
 #include "server/execution/async_result.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/formats/copy/options.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/formats/multi_file/lookup_tasks.hpp"
@@ -59,13 +62,10 @@
 
 namespace duckdb {
 
-class BaseStatistics;
 class ClientContext;
 class DataChunk;
-class ExecutionContext;
 class Expression;
 class LogicalGet;
-class PhysicalOperator;
 
 struct ParquetMetadataCacheEntry {
   ParquetMetadataCacheEntry(std::shared_ptr<ParquetFileMetadataCache> metadata,
@@ -209,20 +209,11 @@ static std::vector<PartitionStatistics> ParquetMultiFileGetPartitionStats(
 }
 
 ParquetLookupCursor::ParquetLookupCursor(
-  ClientContext& context, ParquetReader& reader,
-  const std::vector<LogicalType>& scan_types_p,
+  ClientContext& context, const std::vector<LogicalType>& scan_types_p,
   std::vector<idx_t> output_to_scan_col_p)
   : scan_types(scan_types_p),
     output_to_scan_col(std::move(output_to_scan_col_p)),
     selection(STANDARD_VECTOR_SIZE) {
-  const auto* meta = reader.GetFileMetadata();
-  row_group_starts.reserve(meta->row_groups.size() + 1);
-  row_group_starts.push_back(0);
-  idx_t cum = 0;
-  for (auto& rg : meta->row_groups) {
-    cum += NumericCast<idx_t>(rg.num_rows);
-    row_group_starts.push_back(cum);
-  }
   scan_chunk.Initialize(context, scan_types);
   scatter_sel.Initialize(STANDARD_VECTOR_SIZE);
 }
@@ -266,8 +257,9 @@ void LookupRowGroup(ClientContext& context, ParquetReader& reader,
                     ParquetLookupCursor& cursor, idx_t group,
                     std::span<const int64_t> pks, idx_t begin, idx_t end,
                     std::span<idx_t> survivors, DataChunk& output) {
-  const auto group_start = cursor.row_group_starts[group];
-  const auto group_rows = cursor.row_group_starts[group + 1] - group_start;
+  const auto& row_group = reader.GetFileMetadata()->row_groups[group];
+  const idx_t group_start = row_group.first_row;
+  const auto group_rows = UnsafeNumericCast<idx_t>(row_group.num_rows);
   const auto offset_of = [&](idx_t i) {
     return NumericCast<idx_t>(pks[i]) - group_start;
   };
@@ -350,23 +342,29 @@ void ParquetLookupRows(ClientContext& context, ParquetReader& reader,
                        ParquetLookupCursor& cursor,
                        std::span<const int64_t> pks, std::span<idx_t> survivors,
                        DataChunk& output) {
-  const auto& starts = cursor.row_group_starts;
+  const auto& row_groups = reader.GetFileMetadata()->row_groups;
   std::vector<ParquetLookupRange> ranges;
   for (idx_t i = 0; i < pks.size();) {
-    const auto group =
-      NumericCast<idx_t>(
-        absl::c_upper_bound(starts, NumericCast<idx_t>(pks[i])) -
-        starts.begin()) -
-      1;
-    if (group + 1 >= starts.size()) {
+    const auto next = absl::c_upper_bound(
+      row_groups, NumericCast<idx_t>(pks[i]),
+      [](idx_t row, const duckdb_parquet::RowGroup& row_group) {
+        return row < row_group.first_row;
+      });
+    if (next == row_groups.begin()) {
       break;
     }
+    const auto& row_group = next[-1];
+    const auto group_end =
+      row_group.first_row + UnsafeNumericCast<idx_t>(row_group.num_rows);
     auto end = i;
-    while (end < pks.size() &&
-           NumericCast<idx_t>(pks[end]) < starts[group + 1]) {
+    while (end < pks.size() && NumericCast<idx_t>(pks[end]) < group_end) {
       end++;
     }
-    ranges.push_back({group, i, end});
+    if (end == i) {
+      break;
+    }
+    ranges.push_back(
+      {UnsafeNumericCast<idx_t>(&row_group - row_groups.begin()), i, end});
     i = end;
   }
   cursor.reader_lstate.scan_state.op = nullptr;
@@ -381,13 +379,15 @@ void ParquetLookupRows(ClientContext& context, ParquetReader& reader,
   }
   while (cursor.workers.size() < workers) {
     cursor.workers.push_back(std::make_unique<ParquetLookupCursor>(
-      context, reader, cursor.scan_types, cursor.output_to_scan_col));
+      context, cursor.scan_types, cursor.output_to_scan_col));
     cursor.workers.back()->reader_lstate.scan_state.op = nullptr;
   }
   for (idx_t t = 0; t < workers; t++) {
     cursor.workers[t]->ResetFound(context, output.GetTypes(), pks.size());
   }
-  RunLookupTasks(context, workers, ranges.size(), [&](idx_t task, idx_t index) {
+  auto lookup = irs::QueryWorkers(context);
+  lookup.width = workers;
+  irs::ParallelFor(lookup, ranges.size(), [&](size_t index, size_t task) {
     auto& worker = *cursor.workers[task];
     const auto& range = ranges[index];
     LookupRowGroup(context, reader, reader_gstate, worker, range.group, pks,
@@ -422,25 +422,15 @@ void ParquetScanFunction::AddNamedParameters(TableFunction& table_function) {
   }
 }
 
-//! Bind a parquet scan. The wrapped single-file function is resolved here
-//! rather than taken from the function that is being bound - callers that
-//! manage parquet files themselves (e.g. Iceberg) bind this through a
-//! TableFunction they construct, which carries none of our info
-static std::unique_ptr<FunctionData> ParquetMultiFileBind(
-  ClientContext& context, TableFunctionBindInput& input,
-  std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
-  return TableFunctionMultiFileWrapper::MultiFileBindWith(
-    context, input, return_types, names,
-    ParquetScanFunction::GetSingleFileFunction(),
-    ParquetScanFunction::GetMultiFileSettings());
-}
-
 TableFunction ParquetScanFunction::GetMultiFileFunction(Identifier name) {
   // the multi-file parquet reader is the single-file parquet reader wrapped
-  // into a multi-file function
+  // into a multi-file function. The wrapped single-file function is resolved in
+  // the bind rather than taken from the function that is being bound - callers
+  // that manage parquet files themselves (e.g. Iceberg) bind this through a
+  // TableFunction they construct, which carries none of our info
   auto result = TableFunctionMultiFileWrapper::CreateFunction(
     GetSingleFileFunction(), std::move(name), GetMultiFileSettings(),
-    ParquetMultiFileBind);
+    TableFunctionMultiFileWrapper::MultiFileBindFormat<ParquetScanFunction>);
   // the callbacks below describe the scan rather than one of its files, so they
   // are set on the wrapper
   result.get_row_id_columns = ParquetGetRowIdColumns;
@@ -457,7 +447,9 @@ void ParquetScanFunction::ParseOption(ClientContext& context,
                                       const Identifier& key, const Value& val,
                                       ParquetOptions& options) {
   if (val.IsNull()) {
-    throw BinderException("Cannot use NULL as argument to %s", key);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG("Cannot use NULL as argument to ",
+                            SQLQuotedIdentifier::ToString(key)));
   }
   if (key == "binary_as_string") {
     options.binary_as_string = BooleanValue::Get(val);
@@ -486,9 +478,7 @@ void ParquetScanFunction::ParseOption(ClientContext& context,
 }
 
 double ParquetReader::GetProgressInFile(ClientContext& context) {
-  auto read_rows = rows_read.load();
-  return 100.0 *
-         (static_cast<double>(read_rows) / static_cast<double>(NumRows()));
+  return Percent(rows_read.load(), NumRows());
 }
 
 virtual_column_map_t ParquetScanFunction::VirtualColumns(
@@ -559,14 +549,6 @@ AsyncResult ParquetReader::Scan(ClientContext& context,
                                 LocalTableFunctionState& local_state_p,
                                 DataChunk& chunk,
                                 optional_ptr<const InterruptState>) {
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  {
-    AsyncResult test_result;
-    if (AsyncResult::TryGenerateTestResult(test_result)) {
-      return test_result;
-    }
-  }
-#endif
   auto& gstate = downCast<ParquetReadGlobalState>(gstate_p);
   auto& scan_state = downCast<ParquetReadLocalState>(local_state_p).scan_state;
   const auto decoded_before = scan_state.row_groups_decoded;

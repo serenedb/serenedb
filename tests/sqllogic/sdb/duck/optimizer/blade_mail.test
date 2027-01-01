@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE blade_mail(hero VARCHAR, damage TINYINT);
+
+statement ok
+INSERT INTO blade_mail VALUES ('Axe', 127), ('Pudge', 0), ('Dazzle', -127), ('Riki', NULL);
+
+query
+SELECT hero, -damage AS reflected,
+       -damage >= '-127'::TINYINT AS in_range,
+       -damage > '-128'::TINYINT AS above_min,
+       -damage < '-127'::TINYINT AS below_range,
+       -damage <= '-128'::TINYINT AS underflow,
+       -damage = '-128'::TINYINT AS at_min
+FROM blade_mail
+ORDER BY hero;
+----
+hero	reflected	in_range	above_min	below_range	underflow	at_min
+Axe	-127	t	t	f	f	f
+Dazzle	127	t	t	f	f	f
+Pudge	0	t	t	f	f	f
+Riki	NULL	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT count(*) FILTER (WHERE '-127'::TINYINT = -damage) AS max_hit,
+       count(*) FILTER (WHERE -damage < 0::TINYINT) AS damaged,
+       count(*) FILTER (WHERE -damage >= 0::TINYINT) AS unharmed,
+       count(*) FILTER (WHERE -damage > 0::TINYINT) AS healed
+FROM blade_mail;
+----
+max_hit	damaged	unharmed	healed
+1	1	2	1

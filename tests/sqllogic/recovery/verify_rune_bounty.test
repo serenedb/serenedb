@@ -1,0 +1,42 @@
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET debug_verification_mode = 'verify_vectors';
+
+query
+SELECT hero, (debt::BIGNUM + '322'::BIGNUM)::VARCHAR AS after_bounty,
+       bit_count(flags::BIT) AS runes
+FROM (VALUES ('Pudge', '-1000000000000000000000000000000000000000000000000322', '10101'),
+             ('Rubick', '1000000000000000000000000000000000000000000000000000', '101010101'),
+             ('Chinchopa', '-322', repeat('010', 41)),
+             ('Riki', '0', '0')) t(hero, debt, flags)
+ORDER BY hero;
+----
+hero	after_bounty	runes
+Chinchopa	0	41
+Pudge	-1000000000000000000000000000000000000000000000000000	3
+Riki	322	0
+Rubick	1000000000000000000000000000000000000000000000000322	5
+
+query
+SELECT count(*) AS drops, count(DISTINCT id) AS unique_drops,
+       bool_and(prize[1] = id AND prize[2] = 322) AS intact
+FROM (SELECT i AS id, [i, 322] AS prize FROM range(32768) t(i)) bag
+USING SAMPLE reservoir(322 ROWS) REPEATABLE (17);
+----
+drops	unique_drops	intact
+322	322	t
+
+query
+SELECT count(*) AS drops, sum(id) AS bounty
+FROM range(18) t(id) USING SAMPLE reservoir(322 ROWS) REPEATABLE (17);
+----
+drops	bounty
+18	153
+
+statement ok
+RESET debug_verification_mode;
+
+statement ok
+RESET debug_verification;

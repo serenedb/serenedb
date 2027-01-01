@@ -85,7 +85,12 @@ constexpr BuiltinMacro kMacros[] = {
    {{"precision"}},
    "make_timestamp("
    "round(epoch_us(localtimestamp), least(precision, 6) - 6)::BIGINT)"},
+  {"current_time", {{"precision"}}, "current_timestamp(precision)::TIMETZ"},
+  {"localtime", {{"precision"}}, "localtimestamp(precision)::TIME"},
   {"date_add", {{"date"}, {"interval"}}, "date + interval"},
+  {"date_add",
+   {{"date"}, {"interval"}, {"zone"}},
+   "date_subtract(date, -interval, zone)"},
   {"days_in_month", {{"date"}}, "day(last_day(date))"},
   {"ago", {{"i"}}, "current_timestamp - i::interval"},
 

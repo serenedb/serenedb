@@ -1,0 +1,35 @@
+statement ok
+CREATE DOMAIN ward_range AS INTEGER;
+
+statement ok
+CREATE DOMAIN ward_lifetime AS INTEGER;
+
+statement error
+CREATE VIEW blurry_vision AS
+SELECT make_type('STRUCT(vision ward_range, duration ward_lifetime)')::TEXT AS tag;
+----
+db error: ERROR: a definition cannot contain a string that names several objects
+
+
+statement ok
+CREATE VIEW ward_tags AS
+SELECT make_type('ward_range')::TEXT AS vision, make_type('ward_lifetime')::TEXT AS duration,
+       'information_schema.sql_identifier'::regtype AS label;
+
+statement ok
+ALTER DOMAIN ward_range RENAME TO sentry_range;
+
+statement ok
+ALTER DOMAIN ward_lifetime RENAME TO sentry_lifetime;
+
+query
+SELECT vision, duration, label FROM ward_tags;
+----
+vision	duration	label
+sentry_range	sentry_lifetime	information_schema.sql_identifier
+
+query
+SELECT pg_get_viewdef('ward_tags') AS recipe;
+----
+recipe
+ SELECT CAST(make_type('sentry_range') AS text) AS vision, CAST(make_type('sentry_lifetime') AS text) AS duration, CAST('information_schema.sql_identifier' AS regtype) AS label;

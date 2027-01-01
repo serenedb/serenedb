@@ -27,7 +27,8 @@ class ContinuousIdSet;
 
 struct TupleDataBlock {
  public:
-  TupleDataBlock(std::shared_ptr<BlockHandle> handle, idx_t capacity_p);
+  TupleDataBlock(std::shared_ptr<BlockHandle> handle_p, idx_t capacity_p)
+    : handle(std::move(handle_p)), capacity(capacity_p) {}
 
   //! Disable copy constructors
   TupleDataBlock(const TupleDataBlock& other) = delete;
@@ -52,38 +53,50 @@ struct TupleDataBlock {
   //! The underlying row block
   std::shared_ptr<BlockHandle> handle;
   //! Capacity (in bytes)
-  idx_t capacity;
+  idx_t capacity{0};
   //! Occupied size (in bytes)
-  idx_t size;
+  idx_t size{0};
 };
 
 class TupleDataAllocator {
  public:
   TupleDataAllocator(BufferManager& buffer_manager,
-                     std::shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
-                     std::shared_ptr<ArenaAllocator> stl_allocator,
-                     QueryContext context = QueryContext());
-  TupleDataAllocator(TupleDataAllocator& allocator);
+                     std::shared_ptr<TupleDataLayout> layout_ptr_p,
+                     MemoryTag tag_p,
+                     std::shared_ptr<ArenaAllocator> stl_allocator_p,
+                     QueryContext context_p = QueryContext())
+    : stl_allocator(std::move(stl_allocator_p)),
+      buffer_manager(buffer_manager),
+      context(context_p),
+      layout_ptr(std::move(layout_ptr_p)),
+      layout(*layout_ptr),
+      tag(tag_p),
+      row_blocks(*stl_allocator),
+      heap_blocks(*stl_allocator) {}
+  TupleDataAllocator(TupleDataAllocator& allocator)
+    : TupleDataAllocator(allocator.buffer_manager, allocator.layout_ptr,
+                         allocator.tag, allocator.stl_allocator,
+                         allocator.context) {}
 
   ~TupleDataAllocator();
 
   //! Get the buffer manager
-  BufferManager& GetBufferManager();
+  BufferManager& GetBufferManager() { return buffer_manager; }
   //! Get the buffer allocator
   Allocator& GetAllocator();
   //! Get the STL allocator
-  ArenaAllocator& GetStlAllocator();
-  const TupleDataLayout& GetLayout() const;
+  ArenaAllocator& GetStlAllocator() { return *stl_allocator; }
+  const TupleDataLayout& GetLayout() const { return layout; }
   //! Number of row blocks
-  idx_t RowBlockCount() const;
+  idx_t RowBlockCount() const { return row_blocks.size(); }
   //! Number of heap blocks
-  idx_t HeapBlockCount() const;
+  idx_t HeapBlockCount() const { return heap_blocks.size(); }
   //! Bytes of the row and heap blocks, including their unused capacity
   idx_t GetBlockAllocationSize() const;
   //! Sets the partition index of this tuple data allocator
   void SetPartitionIndex(idx_t index);
   //! Gets the partition index of this tuple data allocator
-  idx_t GetPartitionIndex() const;
+  idx_t GetPartitionIndex() const { return partition_index.GetIndex(); }
 
  public:
   idx_t CommitCursor(TupleDataSegment& segment, TupleDataCursor& cursor);
@@ -141,16 +154,14 @@ class TupleDataAllocator {
     TupleDataSegment& segment, arena_vector<BufferHandle>& pinned_row_handles,
     buffer_handle_map_t& handles, const ContinuousIdSet& block_ids,
     arena_vector<TupleDataBlock>& blocks, TupleDataPinProperties properties);
-  //! Create a row/heap block, store the handle in pin_state so the block stays
-  //! pinned
-  void CreateRowBlock(TupleDataSegment& segment, TupleDataPinState& pin_state);
-  void CreateHeapBlock(TupleDataSegment& segment, TupleDataPinState& pin_state,
-                       idx_t size);
-  //! Pins the given row block
-  BufferHandle& PinRowBlock(TupleDataPinState& state, uint32_t row_block_index);
-  //! Pins the given heap block
-  BufferHandle& PinHeapBlock(TupleDataPinState& state,
-                             uint32_t heap_block_index);
+  //! Create a row/heap block, store the handle so the block stays pinned
+  void CreateBlock(arena_vector<TupleDataBlock>& blocks,
+                   arena_vector<BufferHandle>& pinned_handles,
+                   buffer_handle_map_t& handles, idx_t size);
+  //! Pins the given row/heap block
+  BufferHandle& PinBlock(TupleDataPinProperties properties,
+                         std::span<TupleDataBlock> blocks,
+                         buffer_handle_map_t& handles, uint32_t block_index);
   //! Gets the pointer to the rows for the given chunk part
   data_ptr_t GetRowPointer(TupleDataPinState& state,
                            const TupleDataChunkPart& part);

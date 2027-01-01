@@ -1,0 +1,42 @@
+statement ok
+CREATE TABLE batch_flags(i BIGINT, flag BOOLEAN);
+
+statement ok
+INSERT INTO batch_flags SELECT n, b FROM (VALUES (15::SMALLINT, false), (-15::SMALLINT, true)) t(n,b);
+
+statement ok
+CREATE TABLE batch_text(i BIGINT, label VARCHAR);
+
+statement ok
+INSERT INTO batch_text SELECT i::SMALLINT, flag FROM batch_flags;
+
+query
+SELECT i, flag, label FROM batch_flags JOIN batch_text USING (i) ORDER BY i;
+----
+i	flag	label
+-15	t	true
+15	f	false
+
+statement ok
+CREATE TABLE batch_lists(i BIGINT, flags BOOLEAN[]);
+
+statement error ^(?:db error: ERROR|Conversion Error): Unimplemented type for cast \(BOOLEAN -> BOOLEAN\[\]\)
+INSERT INTO batch_lists SELECT i::SMALLINT, flag FROM batch_flags;
+
+query
+SELECT count(*) AS inserted FROM batch_lists;
+----
+inserted
+0
+
+statement ok
+CREATE TABLE batch_dates(stamp TIMESTAMP, day_ DATE);
+
+statement ok
+INSERT INTO batch_dates SELECT '2017-07-23 13:10:11'::VARCHAR, '1993-08-14'::VARCHAR;
+
+query
+SELECT stamp, day_ FROM batch_dates;
+----
+stamp	day_
+2017-07-23 13:10:11	1993-08-14

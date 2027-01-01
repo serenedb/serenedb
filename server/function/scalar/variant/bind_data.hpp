@@ -12,8 +12,8 @@
 #pragma once
 
 #include <memory>
-#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/types/variant/variant.hpp"
@@ -24,13 +24,11 @@ namespace duckdb {
 
 struct VariantPathBindData : public FunctionData {
  public:
-  explicit VariantPathBindData();
-  explicit VariantPathBindData(const std::string& input_path);
-  explicit VariantPathBindData(std::span<const std::string> input_paths);
-  VariantPathBindData(const VariantPathBindData& other) = default;
+  void AddPath(std::string_view path);
 
- public:
-  std::unique_ptr<FunctionData> Copy() const override;
+  std::unique_ptr<FunctionData> Copy() const override {
+    return std::make_unique<VariantPathBindData>(*this);
+  }
   bool Equals(const FunctionData& other) const override;
 
  public:
@@ -39,12 +37,15 @@ struct VariantPathBindData : public FunctionData {
 
 struct VariantExtractBindData : public FunctionData {
  public:
-  explicit VariantExtractBindData(const std::string& str);
+  explicit VariantExtractBindData(const std::string& str)
+    : FunctionData(), component(str) {}
   explicit VariantExtractBindData(uint32_t index);
   VariantExtractBindData(const VariantExtractBindData& other) = default;
 
  public:
-  std::unique_ptr<FunctionData> Copy() const override;
+  std::unique_ptr<FunctionData> Copy() const override {
+    return std::make_unique<VariantExtractBindData>(*this);
+  }
   bool Equals(const FunctionData& other) const override;
 
  public:

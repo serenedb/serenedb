@@ -33,8 +33,7 @@
 #include "iresearch/utils/icu/normalizer.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 struct TransformOptions {
   NormalizationForm form = NormalizationForm::NFC;
@@ -122,5 +121,4 @@ class Transform {
   std::shared_ptr<const Tables> tables;
 };
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

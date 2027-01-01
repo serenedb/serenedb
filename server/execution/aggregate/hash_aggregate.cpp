@@ -11,12 +11,15 @@
 
 #include "server/execution/aggregate/hash_aggregate.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -56,10 +59,6 @@ HashAggregateGroupingData::HashAggregateGroupingData(
   }
 }
 
-bool HashAggregateGroupingData::HasDistinct() const {
-  return distinct_data != nullptr;
-}
-
 HashAggregateGroupingGlobalState::HashAggregateGroupingGlobalState(
   const HashAggregateGroupingData& data, ClientContext& context,
   const AggregateInput& input) {
@@ -89,9 +88,9 @@ HashAggregateGroupingLocalState::HashAggregateGroupingLocalState(
   auto& table_map = op.distinct_collection_info->table_map;
 
   for (auto& idx : distinct_indices) {
-    idx_t table_idx = table_map[idx];
+    idx_t table_idx = table_map[idx].GetIndex();
     auto& radix_table = distinct_data.radix_tables[table_idx];
-    if (radix_table == nullptr) {
+    if (!radix_table) {
       // This aggregate has identical input as another aggregate, so no table is
       // created for it
       continue;
@@ -125,7 +124,7 @@ static std::vector<LogicalType> CreateGroupChunkTypes(
 }
 
 bool PhysicalHashAggregate::CanSkipRegularSink() const {
-  if (!filter_indexes.empty()) {
+  if (grouped_aggregate_data.filter_count != 0) {
     // If we have filters, we can't skip the regular sink, because we might lose
     // groups otherwise.
     return false;
@@ -144,31 +143,11 @@ PhysicalHashAggregate::PhysicalHashAggregate(
   PhysicalPlan& physical_plan, ClientContext& context,
   std::vector<LogicalType> types,
   std::vector<std::unique_ptr<Expression>> expressions,
-  idx_t estimated_cardinality)
-  : PhysicalHashAggregate(physical_plan, context, std::move(types),
-                          std::move(expressions), {}, estimated_cardinality) {}
-
-PhysicalHashAggregate::PhysicalHashAggregate(
-  PhysicalPlan& physical_plan, ClientContext& context,
-  std::vector<LogicalType> types,
-  std::vector<std::unique_ptr<Expression>> expressions,
-  std::vector<std::unique_ptr<Expression>> groups_p,
-  idx_t estimated_cardinality)
-  : PhysicalHashAggregate(physical_plan, context, std::move(types),
-                          std::move(expressions), std::move(groups_p), {}, {},
-                          estimated_cardinality,
-                          TupleDataValidityType::CAN_HAVE_NULL_VALUES,
-                          TupleDataValidityType::CAN_HAVE_NULL_VALUES) {}
-
-PhysicalHashAggregate::PhysicalHashAggregate(
-  PhysicalPlan& physical_plan, ClientContext& context,
-  std::vector<LogicalType> types,
-  std::vector<std::unique_ptr<Expression>> expressions,
   std::vector<std::unique_ptr<Expression>> groups_p,
   std::vector<GroupingSet> grouping_sets_p,
   std::vector<std::vector<ProjectionIndex>> grouping_functions_p,
   idx_t estimated_cardinality, TupleDataValidityType group_validity,
-  TupleDataValidityType distinct_validity)
+  TupleDataValidityType distinct_validity, GroupLimit group_limit)
   : PhysicalOperator(physical_plan, PhysicalOperatorType::HASH_GROUP_BY,
                      std::move(types), estimated_cardinality),
     grouping_sets(std::move(grouping_sets_p)) {
@@ -186,47 +165,29 @@ PhysicalHashAggregate::PhysicalHashAggregate(
   grouped_aggregate_data.InitializeGroupby(std::move(groups_p),
                                            std::move(expressions),
                                            std::move(grouping_functions_p));
+  grouped_aggregate_data.group_limit = std::move(group_limit);
 
   auto& aggregates = grouped_aggregate_data.aggregates;
-  // filter_indexes must be pre-built, not lazily instantiated in parallel...
-  // Because everything that lives in this class should be read-only at
-  // execution time
-  idx_t aggregate_input_idx = 0;
   for (idx_t i = 0; i < aggregates.size(); i++) {
     auto& aggregate = aggregates[i];
     auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-    aggregate_input_idx += aggr.GetChildren().size();
     if (aggr.GetAggregateType() == AggregateType::DISTINCT) {
       distinct_filter.push_back(i);
     } else if (aggr.GetAggregateType() == AggregateType::NON_DISTINCT) {
       non_distinct_filter.push_back(i);
     } else {  // LCOV_EXCL_START
-      throw NotImplementedException(
-        "AggregateType not implemented in PhysicalHashAggregate");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("AggregateType not implemented in PhysicalHashAggregate"));
     }  // LCOV_EXCL_STOP
   }
-
-  for (idx_t i = 0; i < aggregates.size(); i++) {
-    auto& aggregate = aggregates[i];
-    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-    if (aggr.GetFilter()) {
-      auto& filter_ref = *aggr.GetFilter();
-      auto& bound_ref_expr = downCast<BoundReferenceExpression>(filter_ref);
-      if (!filter_indexes.count(filter_ref)) {
-        // Replace the bound reference expression's index with the corresponding
-        // index of the payload chunk
-        filter_indexes[filter_ref] = bound_ref_expr.Index();
-        bound_ref_expr.IndexMutable() = aggregate_input_idx;
-      }
-      aggregate_input_idx++;
-    }
-  }
+  payload_columns = AggregateObject::BindPayload(aggregates);
 
   distinct_collection_info =
     DistinctAggregateCollectionInfo::Create(grouped_aggregate_data.aggregates);
 
-  for (idx_t i = 0; i < grouping_sets.size(); i++) {
-    groupings.emplace_back(grouping_sets[i], grouped_aggregate_data,
+  for (auto& grouping_set : grouping_sets) {
+    groupings.emplace_back(grouping_set, grouped_aggregate_data,
                            distinct_collection_info, group_validity,
                            distinct_validity);
   }
@@ -268,26 +229,12 @@ class HashAggregateGlobalSinkState : public GlobalSinkState {
     for (const auto& grouping : op.groupings) {
       grouping_states.emplace_back(grouping, context, input);
     }
-    std::vector<LogicalType> filter_types;
-    for (auto& aggr : op.grouped_aggregate_data.aggregates) {
-      auto& aggregate = downCast<BoundAggregateExpression>(*aggr);
-      for (auto& child : aggregate.GetChildren()) {
-        payload_types.push_back(child->GetReturnType());
-      }
-      if (aggregate.GetFilter()) {
-        filter_types.push_back(aggregate.GetFilter()->GetReturnType());
-      }
-    }
-    payload_types.reserve(payload_types.size() + filter_types.size());
-    payload_types.insert(payload_types.end(), filter_types.begin(),
-                         filter_types.end());
   }
 
   //! Whether or not the aggregate is finished
   bool finished = false;
   const PhysicalHashAggregate& op;
   std::vector<HashAggregateGroupingGlobalState> grouping_states;
-  std::vector<LogicalType> payload_types;
 
   bool SupportsReuse() const override { return true; }
 
@@ -518,8 +465,7 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext& context,
     auto& aggregate = downCast<BoundAggregateExpression>(
       *grouped_aggregate_data.aggregates[idx]);
 
-    D_ASSERT(distinct_info.table_map.count(idx));
-    idx_t table_idx = distinct_info.table_map[idx];
+    idx_t table_idx = distinct_info.table_map[idx].GetIndex();
     if (!distinct_data->radix_tables[table_idx]) {
       continue;
     }
@@ -538,13 +484,11 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext& context,
       filter_chunk.InitializeEmpty(filtered_data.filtered_payload.GetTypes());
 
       // Add the filter Vector (BOOL)
-      auto& filter_ref = *aggregate.GetFilter();
-      auto it = filter_indexes.find(filter_ref);
-      D_ASSERT(it != filter_indexes.end());
-      D_ASSERT(it->second < chunk.data.size());
-      auto& filter_bound_ref = downCast<BoundReferenceExpression>(filter_ref);
-      filter_chunk.data[filter_bound_ref.Index()].Reference(
-        chunk.data[it->second]);
+      const auto filter_idx =
+        downCast<BoundReferenceExpression>(*aggregate.GetFilter()).Index();
+      const auto filter_column = payload_columns[filter_idx];
+      D_ASSERT(filter_column < chunk.data.size());
+      filter_chunk.data[filter_idx].Reference(chunk.data[filter_column]);
 
       // We cant use the AggregateFilterData::ApplyFilter method, because the
       // chunk we need to apply the filter to also has the groups, and the
@@ -562,17 +506,13 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext& context,
       DataChunk filtered_input;
       filtered_input.InitializeEmpty(chunk.GetTypes());
 
-      for (idx_t group_idx = 0;
-           group_idx < grouped_aggregate_data.groups.size(); group_idx++) {
-        auto& group = grouped_aggregate_data.groups[group_idx];
+      for (const auto& group : grouped_aggregate_data.groups) {
         auto& bound_ref = downCast<BoundReferenceExpression>(*group);
         auto& col = filtered_input.data[bound_ref.Index()];
         col.Reference(chunk.data[bound_ref.Index()]);
         col.Slice(sel_vec, count);
       }
-      for (idx_t child_idx = 0; child_idx < aggregate.GetChildren().size();
-           child_idx++) {
-        auto& child = aggregate.GetChildren()[child_idx];
+      for (const auto& child : aggregate.GetChildren()) {
         auto& bound_ref = downCast<BoundReferenceExpression>(*child);
         auto& col = filtered_input.data[bound_ref.Index()];
         col.Reference(chunk.data[bound_ref.Index()]);
@@ -611,32 +551,7 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
   }
 
   DataChunk& aggregate_input_chunk = local_state.aggregate_input_chunk;
-  auto& aggregates = grouped_aggregate_data.aggregates;
-  idx_t aggregate_input_idx = 0;
-
-  // Populate the aggregate child vectors
-  for (auto& aggregate : aggregates) {
-    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-    for (auto& child_expr : aggr.GetChildren()) {
-      D_ASSERT(child_expr->GetExpressionType() == ExpressionType::BOUND_REF);
-      auto& bound_ref_expr = downCast<BoundReferenceExpression>(*child_expr);
-      D_ASSERT(bound_ref_expr.Index() < chunk.data.size());
-      aggregate_input_chunk.data[aggregate_input_idx++].Reference(
-        chunk.data[bound_ref_expr.Index()]);
-    }
-  }
-  // Populate the filter vectors
-  for (auto& aggregate : aggregates) {
-    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-    if (aggr.GetFilter()) {
-      auto it = filter_indexes.find(*aggr.GetFilter());
-      D_ASSERT(it != filter_indexes.end());
-      D_ASSERT(it->second < chunk.data.size());
-      aggregate_input_chunk.data[aggregate_input_idx++].Reference(
-        chunk.data[it->second]);
-    }
-  }
-
+  aggregate_input_chunk.ReferenceColumns(chunk, payload_columns);
   aggregate_input_chunk.SetChildCardinality(chunk.size());
   aggregate_input_chunk.Verify();
 
@@ -901,9 +816,7 @@ idx_t HashAggregateDistinctFinalizeEvent::CreateGlobalSources() {
         aggregate_sources.push_back(nullptr);
         continue;
       }
-      D_ASSERT(distinct_data.info.table_map.count(agg_idx));
-
-      auto table_idx = distinct_data.info.table_map.at(agg_idx);
+      auto table_idx = distinct_data.info.table_map[agg_idx].GetIndex();
       auto& table_aggregates = aggregate_indexes[table_idx];
       table_aggregates.push_back(agg_idx);
       payload_indexes[table_idx].push_back(payload_index);
@@ -983,8 +896,9 @@ HashAggregateDistinctFinalizeTask::AggregateDistinctGrouping(
   const idx_t group_by_size = op.grouped_aggregate_data.groups.size();
 
   DataChunk aggregate_input_chunk;
-  if (!gstate.payload_types.empty()) {
-    aggregate_input_chunk.Initialize(executor.context, gstate.payload_types);
+  const auto& payload_types = op.grouped_aggregate_data.payload_types;
+  if (!payload_types.empty()) {
+    aggregate_input_chunk.Initialize(executor.context, payload_types);
   }
 
   const auto& finalize_event =
@@ -1007,8 +921,7 @@ HashAggregateDistinctFinalizeTask::AggregateDistinctGrouping(
       continue;
     }
 
-    D_ASSERT(distinct_data.info.table_map.count(agg_idx));
-    const auto& table_idx = distinct_data.info.table_map.at(agg_idx);
+    const auto table_idx = distinct_data.info.table_map[agg_idx].GetIndex();
     auto& radix_table = distinct_data.radix_tables[table_idx];
     auto& aggregate_indexes =
       finalize_event.table_aggregate_indexes[grouping_idx][table_idx];
@@ -1127,12 +1040,6 @@ SinkFinalizeType PhysicalHashAggregate::FinalizeInternal(
     });
   }
   return SinkFinalizeType::READY;
-}
-
-SinkFinalizeType PhysicalHashAggregate::Finalize(
-  Pipeline& pipeline, Event& event, ClientContext& context,
-  OperatorSinkFinalizeInput& input) const {
-  return FinalizeInternal(pipeline, event, context, input.global_state, true);
 }
 
 //===--------------------------------------------------------------------===//
@@ -1341,6 +1248,19 @@ InsertionOrderPreservingMap<std::string> PhysicalHashAggregate::ParamsToString()
   result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
   result["Aggregates"] =
     absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
+  const bool counted = absl::c_all_of(groupings, [](const auto& grouping) {
+    return grouping.Table().StoresHashOnly() && !grouping.Table().ReadsValues();
+  });
+  std::vector<const Expression*> not_returned;
+  for (idx_t i = 0; i < groups.size(); i++) {
+    if (counted || !grouped_aggregate_data.ReadsGroup(i)) {
+      not_returned.push_back(groups[i].get());
+    }
+  }
+  if (!not_returned.empty()) {
+    result[counted ? "Counted Groups" : "Unread Groups"] =
+      absl::StrJoin(not_returned, "\n", ExpressionNameFormatter());
+  }
   for (auto& grouping : groupings) {
     grouping.Visit([&](const auto& table) { table.AddParams(result); });
   }

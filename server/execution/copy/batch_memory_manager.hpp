@@ -17,6 +17,8 @@
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
@@ -32,8 +34,7 @@ class BatchMemoryManager : public StateWithBlockableTasks {
     : context(context),
       unflushed_memory_usage(0),
       min_batch_index(0),
-      available_memory(0),
-      can_increase_memory(true) {
+      available_memory(0) {
     memory_state = TemporaryMemoryManager::Get(context).Register(context);
     SetMemorySize(initial_memory_request);
   }
@@ -49,7 +50,7 @@ class BatchMemoryManager : public StateWithBlockableTasks {
   //! The available memory for unflushed rows
   std::atomic<idx_t> available_memory;
   //! Whether or not we can request additional memory
-  bool can_increase_memory;
+  bool can_increase_memory{true};
 
  public:
   void SetMemorySize(idx_t size) {
@@ -81,11 +82,6 @@ class BatchMemoryManager : public StateWithBlockableTasks {
   }
 
   bool OutOfMemory(idx_t batch_index) {
-#ifdef DUCKDB_ALTERNATIVE_VERIFY
-    // alternative verify - always report that we are out of memory to test this
-    // code path
-    return true;
-#else
     if (unflushed_memory_usage >= available_memory) {
       const absl::MutexLock guard(lock);
       if (batch_index > min_batch_index) {
@@ -99,7 +95,6 @@ class BatchMemoryManager : public StateWithBlockableTasks {
       }
     }
     return false;
-#endif
   }
 
   void UpdateMinBatchIndex(idx_t current_min_batch_index) {
@@ -124,15 +119,14 @@ class BatchMemoryManager : public StateWithBlockableTasks {
                            AvailableMemory() / minimum_memory_per_thread + 1);
   }
 
-  idx_t GetUnflushedMemory() { return unflushed_memory_usage; }
-
   void IncreaseUnflushedMemory(idx_t memory_increase) {
     unflushed_memory_usage += memory_increase;
   }
 
   void ReduceUnflushedMemory(idx_t memory_reduction) {
     if (unflushed_memory_usage < memory_reduction) {
-      throw InternalException("Reducing unflushed memory usage below zero!?");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Reducing unflushed memory usage below zero!?"));
     } else {
       unflushed_memory_usage -= memory_reduction;
     }
@@ -144,9 +138,10 @@ class BatchMemoryManager : public StateWithBlockableTasks {
 
   void FinalCheck() {
     if (unflushed_memory_usage != 0) {
-      throw InternalException(
-        "Unflushed memory usage is not zero at finalize but %llu",
-        unflushed_memory_usage.load());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unflushed memory usage is not zero at finalize but ",
+                unflushed_memory_usage.load()));
     }
   }
 };

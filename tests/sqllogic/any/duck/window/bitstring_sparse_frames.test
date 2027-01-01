@@ -1,0 +1,48 @@
+query
+WITH marks(i, pos) AS (
+    VALUES (0, 0), (32, 64), (64, 0), (96, 128), (160, 64),
+           (2000, 128), (2048, 64), (2080, 0), (2112, 128)
+), masks AS (
+    SELECT i, pos, (repeat('0', pos) || '1' || repeat('0', 128 - pos))::BIT AS bits
+    FROM range(2145) t(i) LEFT JOIN marks USING (i)
+), frames AS (
+    SELECT i, bitstring_agg(pos, 0, 128) OVER w AS marked,
+           bit_or(bits) OVER w AS any_set,
+           bit_and(bits) OVER w AS all_set,
+           bit_xor(bits) OVER w AS odd_set
+    FROM masks
+    WINDOW w AS (ORDER BY i ROWS BETWEEN 32 PRECEDING AND 32 FOLLOWING EXCLUDE CURRENT ROW)
+)
+SELECT i, get_bit(marked, 0) AS low, get_bit(marked, 64) AS mid, get_bit(marked, 128) AS high,
+       marked IS NOT DISTINCT FROM any_set AS agrees,
+       bit_count(all_set) AS common_bits, bit_count(odd_set) AS odd_bits
+FROM frames
+WHERE i IN (0, 31, 32, 64, 128, 160, 1024, 2016, 2047, 2048, 2080, 2112, 2144)
+ORDER BY i;
+----
+i	low	mid	high	agrees	common_bits	odd_bits
+0	0	1	0	t	1	1
+31	1	1	0	t	0	2
+32	1	0	0	t	1	0
+64	0	1	1	t	0	2
+128	0	1	1	t	0	2
+160	NULL	NULL	NULL	t	NULL	NULL
+1024	NULL	NULL	NULL	t	NULL	NULL
+2016	0	1	1	t	0	2
+2047	0	1	0	t	1	1
+2048	1	0	0	t	1	1
+2080	0	1	1	t	0	2
+2112	1	0	0	t	1	1
+2144	0	0	1	t	1	1
+
+query
+SELECT bit_and('10101'::BIT) AS common_bits,
+       bit_or('10101'::BIT) AS any_bits,
+       bit_xor('10101'::BIT) AS odd_bits,
+       bit_xor('10101'::BIT) FILTER (WHERE i > 0) AS even_bits,
+       bit_xor(129::UTINYINT) AS odd_byte,
+       bit_xor(129::UTINYINT) FILTER (WHERE i > 0) AS even_byte
+FROM range(4097) t(i);
+----
+common_bits	any_bits	odd_bits	even_bits	odd_byte	even_byte
+10101	10101	10101	00000	129	0

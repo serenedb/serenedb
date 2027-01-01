@@ -32,6 +32,7 @@
 #include <variant>
 #include <vector>
 
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -89,8 +90,7 @@ constexpr std::string_view kExcluded = "excluded";
 constexpr std::string_view kUpserted = "0_upserted";
 
 std::vector<uint32_t> SetOf(std::vector<uint32_t> columns) {
-  absl::c_sort(columns);
-  columns.erase(std::unique(columns.begin(), columns.end()), columns.end());
+  irs::containers::SortUnique(columns);
   return columns;
 }
 
@@ -98,16 +98,19 @@ std::vector<RelationKey> ArbitersOf(const CatalogView& view,
                                     const OnConflictInfo& conflict,
                                     const WriteTarget& target,
                                     const BoundConflictTarget& named) {
+  const auto throw_deferrable = [] {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+      ERR_MSG("ON CONFLICT does not support deferrable unique "
+              "constraints/exclusion constraints as arbiters"),
+      ERR_HINT("Name the columns of a constraint that is not deferrable."));
+  };
   auto keys = sdb::connector::KeysOf(target.relation);
   const auto* local = std::get_if<LocalRelation>(&target.relation);
   if (conflict.target.empty()) {
     if (absl::c_any_of(keys,
-                       [](const RelationKey& key) { return key.deferred; })) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-        ERR_MSG("DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON "
-                "CONFLICT targets, specify the ON CONFLICT columns of a "
-                "constraint that is not DEFERRED"));
+                       [](const RelationKey& key) { return key.deferrable; })) {
+      throw_deferrable();
     }
     return local && conflict.action_type == OnConflictAction::NOTHING
              ? sdb::connector::ArbitersOf(view, *local->object, named.form)
@@ -119,8 +122,8 @@ std::vector<RelationKey> ArbitersOf(const CatalogView& view,
   const auto wanted = SetOf(named.columns);
   std::erase_if(
     keys, [&](const RelationKey& key) { return SetOf(key.columns) != wanted; });
-  const auto deferred =
-    std::erase_if(keys, [](const RelationKey& key) { return key.deferred; });
+  const auto deferrable =
+    std::erase_if(keys, [](const RelationKey& key) { return key.deferrable; });
   auto arbiters =
     local ? sdb::connector::ArbitersOf(view, *local->object, named.form)
           : std::move(keys);
@@ -133,10 +136,8 @@ std::vector<RelationKey> ArbitersOf(const CatalogView& view,
   if (!arbiters.empty()) {
     return arbiters;
   }
-  if (deferred != 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                    ERR_MSG("DEFERRED PRIMARY KEY or UNIQUE constraints cannot "
-                            "be ON CONFLICT targets"));
+  if (deferrable != 0) {
+    throw_deferrable();
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
@@ -244,8 +245,8 @@ bool ReadsOnly(const ParsedExpression& expression, const WriteTarget& target,
       const auto& names =
         downCast<ColumnRefExpression>(expression).ColumnNames();
       bool is_column = false;
-      for (size_t i = 0; i < names.size(); ++i) {
-        const auto column = target.Find(names[i]);
+      for (const auto& name : names) {
+        const auto column = target.Find(name);
         if (!column) {
           continue;
         }
@@ -259,12 +260,10 @@ bool ReadsOnly(const ParsedExpression& expression, const WriteTarget& target,
     default:
       break;
   }
-  bool only = true;
-  ParsedExpressionIterator::EnumerateChildren(
+  return ParsedExpressionIterator::AllChild(
     expression, [&](const ParsedExpression& child) {
-      only = only && ReadsOnly(child, target, known);
+      return ReadsOnly(child, target, known);
     });
-  return only;
 }
 
 std::unique_ptr<ParsedExpression> ProposedValue(const WriteTarget& target,
@@ -561,6 +560,14 @@ std::vector<uint32_t> Binder::BindInsertColumns(
   return columns;
 }
 
+void Binder::Omit(const WriteTarget& target, uint32_t column,
+                  RowIndexes& indexes) {
+  for (auto next = indexes.size(); next < target.rows.size(); ++next) {
+    indexes.push_back(next);
+  }
+  indexes[PhysicalIndex{target.columns[column].in_row}] = kOmitted;
+}
+
 void Binder::OmitServerDefaults(
   const WriteTarget& target, std::span<const uint32_t> columns,
   std::span<const std::vector<std::unique_ptr<ParsedExpression>>> rows,
@@ -574,10 +581,7 @@ void Binder::OmitServerDefaults(
         return row[i]->GetExpressionType() == ExpressionType::VALUE_DEFAULT;
       }));
     if (defaults == rows.size()) {
-      for (auto next = indexes.size(); next < target.rows.size(); ++next) {
-        indexes.push_back(next);
-      }
-      indexes[PhysicalIndex{target.columns[columns[i]].in_row}] = kOmitted;
+      Omit(target, columns[i], indexes);
     } else if (defaults != 0 && target.HasUnknownDefault(columns[i])) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -590,6 +594,7 @@ void Binder::OmitServerDefaults(
 
 void Binder::BindValuesList(ExpressionListRef& values,
                             const WriteTarget& target,
+                            InsertOverriding overriding,
                             std::span<const uint32_t> columns,
                             RowIndexes& indexes) {
   SDB_ASSERT(!values.values.empty());
@@ -611,7 +616,9 @@ void Binder::BindValuesList(ExpressionListRef& values,
         if (target.IsGenerated(column)) {
           target.RefuseInsert(column);
         }
-        continue;
+        if (!target.KeepsOwnValue(column, overriding)) {
+          continue;
+        }
       }
       if (!default_value) {
         default_value = DefaultOf(target, column);
@@ -1055,10 +1062,6 @@ BoundStatement Binder::Bind(InsertStatement& statement) {
   return Bind(*statement.node);
 }
 
-BoundStatement Binder::BindNode(InsertQueryNode& node) {
-  return BindInsert(node, BindInsertTarget(node));
-}
-
 BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
   target.RequireStoredColumn();
   if (auto expanded = TryExpandTriggers(node, target)) {
@@ -1127,11 +1130,14 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
   }
   auto indexes = IndexesOf(target, columns);
   if (values) {
-    BindValuesList(*values, target, columns, indexes);
+    BindValuesList(*values, target, node.overriding, columns, indexes);
   } else if (node.select_statement) {
     for (const auto column : columns) {
       if (target.IsGenerated(column)) {
         target.RefuseInsert(column);
+      }
+      if (target.KeepsOwnValue(column, node.overriding)) {
+        Omit(target, column, indexes);
       }
     }
   }
@@ -1190,6 +1196,7 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
       return result;
     }
   }
+  scope->writes.push_back(insert->table_index);
   RequireIndexCalls(target, nullptr);
 
   insert->AddChild(bind_rows());

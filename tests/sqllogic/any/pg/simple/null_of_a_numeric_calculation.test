@@ -1,0 +1,67 @@
+# a NULL that a numeric calculation returns is a numeric
+statement ok
+CREATE TABLE null_prices (id INT, price NUMERIC(10,3));
+
+statement ok
+INSERT INTO null_prices VALUES (1, 1.255);
+
+query
+SELECT pg_typeof(price * NULL) AS times, pg_typeof(price + NULL::numeric) AS plus, pg_typeof(price - NULL) AS minus,
+	pg_typeof(price % NULL) AS modulo, pg_typeof(-(NULL::numeric)) AS negated
+FROM null_prices;
+----
+times	plus	minus	modulo	negated
+numeric	numeric	numeric	numeric	numeric
+
+
+query
+SELECT pg_typeof(round(NULL::numeric, 2)) AS rounded, pg_typeof(round(price, NULL)) AS digits, pg_typeof(trunc(NULL::numeric, 1)) AS truncated,
+	pg_typeof(abs(NULL::numeric)) AS absolute, pg_typeof(ceil(NULL::numeric)) AS up, pg_typeof(floor(NULL::numeric)) AS down,
+	pg_typeof(mod(price, NULL)) AS rest
+FROM null_prices;
+----
+rounded	digits	truncated	absolute	up	down	rest
+numeric	numeric	numeric	numeric	numeric	numeric	numeric
+
+
+query
+SELECT coalesce(price + NULL, price) AS kept, coalesce(NULL - price, 0.5 * price) AS half, coalesce(price * NULL::numeric, price) AS typed, int8_sum(NULL, 7) AS sum, int8_sum(1.25, NULL) AS first FROM null_prices WHERE price IS NOT NULL ORDER BY price;
+----
+kept	half	typed	sum	first
+1.255	0.6275	1.255	7	1.25
+
+
+statement ok
+CREATE TABLE null_results AS SELECT id, price * NULL AS a, round(NULL::numeric, 2) AS b FROM null_prices;
+
+query
+SELECT attname, atttypid::regtype AS type FROM pg_attribute WHERE attrelid = 'null_results'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attname	type
+id	integer
+a	numeric
+b	numeric
+
+
+query
+UPDATE null_results SET a = 1.5, b = coalesce(b, 2.25) RETURNING a = 1.5 AS a, b = 2.25 AS b;
+----
+a	b
+t	t
+
+
+statement ok
+PREPARE null_factor AS SELECT price * $1 AS t FROM null_prices;
+
+query
+EXECUTE null_factor(NULL);
+----
+t
+NULL
+
+
+query
+EXECUTE null_factor(2);
+----
+t
+2.510

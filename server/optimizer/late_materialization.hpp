@@ -66,7 +66,6 @@ class LateMaterialization : public BaseColumnPruner {
                           bool has_offset);
 
  private:
-  bool lookups = true;
   Optimizer& optimizer;
   //! The max row count for which we will consider late materialization
   idx_t max_row_count;

@@ -1,0 +1,34 @@
+control substitution on
+
+statement count 5
+COPY (
+    SELECT reward FROM (VALUES
+        (1, 'Pudge,1,12345678901234567890123456789012345678901234567890'),
+        (2, 'Chinchopa,2'),
+        (3, 'Pudge,3'),
+        (4, 'Riki,4,0'),
+        (5, 'Pudge,5,-322')
+    ) t(pos, reward) ORDER BY pos
+) TO '${__TEST_DIR__}/gold.csv' (FORMAT csv, HEADER false, DELIMITER E'\t');
+
+statement ok
+CREATE VIEW rewards AS
+SELECT * FROM read_csv('${__TEST_DIR__}/gold.csv', auto_detect = false, header = false, null_padding = true,
+                       columns = {'hero': 'VARCHAR', 'tick': 'INTEGER', 'gold': 'BIGNUM'});
+
+query
+SELECT hero, tick, gold FROM rewards ORDER BY tick;
+----
+hero	tick	gold
+Pudge	1	12345678901234567890123456789012345678901234567890
+Chinchopa	2	NULL
+Pudge	3	NULL
+Riki	4	0
+Pudge	5	-322
+
+query
+SELECT tick, gold FROM rewards WHERE hero = 'Pudge' AND (gold IS NULL OR gold > 0) ORDER BY tick;
+----
+tick	gold
+1	12345678901234567890123456789012345678901234567890
+3	NULL

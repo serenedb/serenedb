@@ -21,7 +21,6 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/types/date_part_specifier.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -81,11 +80,6 @@ std::string_view TimestampWithPrecision(const ParsedExpression& modifier,
 
 }  // namespace
 
-Identifier PEGTransformerFactory::TransformAnalyzeKeyword(
-  PEGTransformer& transformer) {
-  return Identifier{"analyze"};
-}
-
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformStatement(
   PEGTransformer& transformer, ParseResult& parse_result) {
   auto statement =
@@ -122,11 +116,6 @@ PEGTransformerFactory::TransformTypeExpression(
     }
   }
   return type;
-}
-
-int64_t PEGTransformerFactory::TransformArrayKeyword(
-  PEGTransformer& transformer) {
-  return -1;
 }
 
 int64_t PEGTransformerFactory::TransformSquareBracketsArray(
@@ -176,63 +165,10 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformTimeType(
   return TypeNamed(TimestampWithPrecision(*modifiers->front(), with_time_zone));
 }
 
-bool PEGTransformerFactory::TransformWithRule(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformWithoutRule(PEGTransformer& transformer) {
-  return false;
-}
-
-LogicalTypeId PEGTransformerFactory::TransformTimeTypeId(
-  PEGTransformer& transformer) {
-  return LogicalTypeId::TIME;
-}
-
-LogicalTypeId PEGTransformerFactory::TransformTimestampTypeId(
-  PEGTransformer& transformer) {
-  return LogicalTypeId::TIMESTAMP;
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformSimpleNumericType(PEGTransformer& transformer,
                                                   std::string_view name) {
   return TypeNamed(name);
-}
-
-std::string PEGTransformerFactory::TransformIntType(
-  PEGTransformer& transformer) {
-  return "integer";
-}
-
-std::string PEGTransformerFactory::TransformIntegerType(
-  PEGTransformer& transformer) {
-  return "integer";
-}
-
-std::string PEGTransformerFactory::TransformSmallintType(
-  PEGTransformer& transformer) {
-  return "smallint";
-}
-
-std::string PEGTransformerFactory::TransformBigintType(
-  PEGTransformer& transformer) {
-  return "bigint";
-}
-
-std::string PEGTransformerFactory::TransformRealType(
-  PEGTransformer& transformer) {
-  return "real";
-}
-
-std::string PEGTransformerFactory::TransformBooleanType(
-  PEGTransformer& transformer) {
-  return "boolean";
-}
-
-std::string PEGTransformerFactory::TransformDoubleType(
-  PEGTransformer& transformer) {
-  return "double";
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFloatType(
@@ -279,16 +215,6 @@ PEGTransformerFactory::TransformTypeModifiers(
                     ERR_MSG("Expected a constant as type modifier"));
   }
   return std::move(*modifiers);
-}
-
-std::string PEGTransformerFactory::TransformVaryingCharacterType(
-  PEGTransformer& transformer) {
-  return "varchar";
-}
-
-std::string PEGTransformerFactory::TransformFixedCharacterType(
-  PEGTransformer& transformer) {
-  return "bpchar";
 }
 
 std::unique_ptr<ParsedExpression>
@@ -415,71 +341,6 @@ std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformIntervalWithSimpleSpecifier(
   PEGTransformer& transformer, const DatePartSpecifier& unit) {
   return TypeNamed("interval");
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformYearKeyword(
-  PEGTransformer& transformer) {
-  return DatePartSpecifier::YEAR;
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformMonthKeyword(
-  PEGTransformer& transformer) {
-  return DatePartSpecifier::MONTH;
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformDayKeyword(
-  PEGTransformer& transformer) {
-  return DatePartSpecifier::DAY;
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformHourKeyword(
-  PEGTransformer& transformer) {
-  return DatePartSpecifier::HOUR;
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformMinuteKeyword(
-  PEGTransformer& transformer) {
-  return DatePartSpecifier::MINUTE;
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformSecondKeyword(
-  PEGTransformer& transformer) {
-  return DatePartSpecifier::SECOND;
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformMillisecondKeyword(
-  PEGTransformer& transformer) {
-  return DatePartSpecifier::MILLISECONDS;
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformMicrosecondKeyword(
-  PEGTransformer& transformer) {
-  return DatePartSpecifier::MICROSECONDS;
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformWeekKeyword(
-  PEGTransformer& transformer) {
-  return DatePartSpecifier::WEEK;
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformQuarterKeyword(
-  PEGTransformer& transformer) {
-  return DatePartSpecifier::QUARTER;
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformDecadeKeyword(
-  PEGTransformer& transformer) {
-  return DatePartSpecifier::DECADE;
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformCenturyKeyword(
-  PEGTransformer& transformer) {
-  return DatePartSpecifier::CENTURY;
-}
-
-DatePartSpecifier PEGTransformerFactory::TransformMillenniumKeyword(
-  PEGTransformer& transformer) {
-  return DatePartSpecifier::MILLENNIUM;
 }
 
 DatePartSpecifier PEGTransformerFactory::TransformYearToMonth(

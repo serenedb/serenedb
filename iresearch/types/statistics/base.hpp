@@ -66,7 +66,6 @@ class BaseStatistics {
   friend struct VariantStats;
 
  public:
-  ~BaseStatistics();
   // disable copy constructors
   BaseStatistics(const BaseStatistics& other) = delete;
   BaseStatistics& operator=(const BaseStatistics&) = delete;
@@ -85,13 +84,13 @@ class BaseStatistics {
   //! statistics by constantly adding new values
   static BaseStatistics CreateEmpty(LogicalType type);
 
-  StatisticsType GetStatsType() const;
+  StatisticsType GetStatsType() const { return GetStatsType(GetType()); }
   static StatisticsType GetStatsType(const LogicalType& type);
 
-  bool CanHaveNull() const;
-  bool CanHaveNoNull() const;
+  bool CanHaveNull() const { return null_count != 0; }
+  bool CanHaveNoNull() const { return value_count != 0; }
 
-  void SetDistinctCount(idx_t distinct_count);
+  void SetDistinctCount(idx_t count) { this->distinct_count = count; }
 
   bool IsConstant() const;
 
@@ -104,12 +103,12 @@ class BaseStatistics {
   //! Note that this is not correct for nested types unless this information is
   //! propagated in a different manner Use Set(StatsInfo::CAN_HAVE_NULL_VALUES)
   //! in the general case
-  inline void SetHasNullFast() { SetCanHaveNull(true); }
+  void SetHasNullFast() { SetCanHaveNull(true); }
   //! Set that the CURRENT level can have valid values
   //! Note that this is not correct for nested types unless this information is
   //! propagated in a different manner Use Set(StatsInfo::CAN_HAVE_VALID_VALUES)
   //! in the general case
-  inline void SetHasNoNullFast() { SetCanHaveNoNull(true); }
+  void SetHasNoNullFast() { SetCanHaveNoNull(true); }
   void SetHasNull();
   void SetHasNoNull();
 
@@ -132,7 +131,9 @@ class BaseStatistics {
              StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
 
   void Copy(const BaseStatistics& other);
-  bool HasAdditiveStatistics() const;
+  bool HasAdditiveStatistics() const {
+    return value_count.IsValid() && (Sum() || !CanHaveSum(type));
+  }
   void ResetAdditiveStatistics();
   void SubtractAdditiveStatistics(const BaseStatistics& part);
 
@@ -151,9 +152,9 @@ class BaseStatistics {
   void Verify(const Vector& vector, idx_t count) const;
 
   Value ToStruct() const;
-  std::string ToString() const;
+  std::string ToString() const { return ToStruct().ToString(); }
 
-  idx_t GetDistinctCount();
+  idx_t GetDistinctCount() { return distinct_count; }
   static BaseStatistics FromConstant(const Value& input);
 
   template<typename T>

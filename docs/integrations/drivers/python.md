@@ -115,14 +115,12 @@ with engine.connect() as conn:
     print(conn.execute(text("SELECT count(*) FROM articles")).scalar_one())
 ```
 
-Tables from `create_all()`, ORM sessions and reflection with `inspect()` work. Upserts with `insert(...).on_conflict_do_update()` work too, and an `Integer` primary key gets its values from a `SERIAL` column.
+Tables from `create_all()`, ORM sessions, reflection with `inspect()` and `stream_results` work. Upserts with `insert(...).on_conflict_do_update()` work too, and an `Integer` primary key gets its values from a `SERIAL` column.
 
 These fail, because SereneDB lacks the statement they need:
 
 - `Session.begin_nested()`, which needs `SAVEPOINT`
 - `with_for_update()`, which needs `SELECT ... FOR UPDATE`
-- `Identity()` columns, which need `GENERATED ... AS IDENTITY`
-- `stream_results`, which needs `DECLARE ... CURSOR`
 
 The psycopg dialect (`postgresql+psycopg://`) connects only with `use_native_hstore=False`, and `inspect(engine).get_columns()` fails with it.
 
@@ -131,9 +129,6 @@ The psycopg dialect (`postgresql+psycopg://`) connects only with `use_native_hst
 - A `conn.transaction()` block inside another one fails, because the inner
   block needs a savepoint and SereneDB has no `SAVEPOINT`. Keep one
   transaction per unit of work.
-- Named cursors (`conn.cursor(name=...)`) fail, because `DECLARE ... CURSOR`
-  is not supported. Read large results with `cur.stream(query)` in psycopg 3,
-  or page through them with `LIMIT` and a key.
 - `LISTEN` and `NOTIFY` are not supported.
 - psycopg sends a Python list of floats as `DOUBLE[]`. Cast it to the column
   type when you compare it with a vector column:

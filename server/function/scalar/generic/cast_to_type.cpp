@@ -9,6 +9,9 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/generic/functions.hpp"
 #include "server/planner/expression/cast.hpp"
 
@@ -17,7 +20,8 @@ namespace {
 
 void CastToTypeFunction(DataChunk& args, ExpressionState& state,
                         Vector& result) {
-  throw InternalException("CastToType function cannot be executed directly");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("CastToType function cannot be executed directly"));
 }
 
 std::unique_ptr<Expression> BindCastToTypeFunction(
@@ -25,13 +29,14 @@ std::unique_ptr<Expression> BindCastToTypeFunction(
   auto& return_type = input.children[1]->GetReturnType();
   if (return_type.id() == LogicalTypeId::UNKNOWN) {
     // parameter - unknown return type
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (return_type.id() == LogicalTypeId::SQLNULL) {
-    throw InvalidInputException("cast_to_type cannot be used to cast to NULL");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("cast_to_type cannot be used to cast to NULL"));
   }
   auto result = BoundCastExpression::AddCastToType(
-    input.context, std::move(input.children[0]), return_type);
+    input.context, input.binder, std::move(input.children[0]), return_type);
   return Expression::PreserveReturnType(return_type, std::move(result));
 }
 

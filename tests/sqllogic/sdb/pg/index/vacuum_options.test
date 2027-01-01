@@ -373,16 +373,16 @@ VACUUM (FULL) public.vf;
 db error: ERROR: FULL is not yet implemented
 
 
-statement error
-VACUUM (VERBOSE on) public.vf;
-----
-db error: ERROR: VERBOSE is not yet implemented
+statement ok
+VACUUM (VERBOSE on, FREEZE) public.vf;
 
 
-statement error
+statement ok
+VACUUM FREEZE VERBOSE ANALYZE public.vf;
+
+
+statement ok
 ANALYZE VERBOSE public.vf;
-----
-db error: ERROR: VERBOSE is not yet implemented
 
 
 statement ok

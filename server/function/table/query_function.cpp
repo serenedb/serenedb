@@ -43,8 +43,16 @@
 namespace duckdb {
 namespace {
 
+[[noreturn]] void ThrowNullArgument() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                  ERR_MSG("Cannot use NULL as function argument"));
+}
+
 std::unique_ptr<TableRef> ReplaceQuery(ClientContext& context,
                                        TableFunctionBindInput& input) {
+  if (input.inputs[0].IsNull()) {
+    ThrowNullArgument();
+  }
   Parser parser{context};
   parser.ParseQuery(StringValue::Get(input.inputs[0]));
   auto& statements = parser.statements;
@@ -65,11 +73,6 @@ std::unique_ptr<TableRef> ReplaceQuery(ClientContext& context,
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                   ERR_MSG("Expected a single SELECT statement"));
-}
-
-[[noreturn]] void ThrowNullArgument() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                  ERR_MSG("Cannot use NULL as function argument"));
 }
 
 bool IsFilePath(std::string_view text) {

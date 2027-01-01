@@ -309,11 +309,6 @@ Oid CatalogVersion::SchemaOf(const Object& object) const noexcept {
   }
 }
 
-std::shared_ptr<CatalogVersion> CatalogVersion::With(
-  std::span<const Operation> operations) const {
-  return Changed(LastOf(operations));
-}
-
 void CatalogVersion::SetRunning(const ObjectPtr& object) {
   SDB_ASSERT(Find(object->header.oid)->definition == object->definition);
   _objects.Put(object->header.oid, object);
@@ -354,8 +349,8 @@ std::vector<CatalogVersion::Change> CatalogVersion::LastOf(
   }
   absl::c_stable_sort(
     changes, [](const Change& a, const Change& b) { return a.oid < b.oid; });
-  const auto earlier = std::ranges::unique(changes, {}, &Change::oid);
-  changes.erase(earlier.begin(), earlier.end());
+  irs::containers::Unique(
+    changes, [](const Change& a, const Change& b) { return a.oid == b.oid; });
   return changes;
 }
 

@@ -141,8 +141,8 @@ class PlanIndex {
                                duckdb::idx_t get_column, std::string_view name,
                                const duckdb::LogicalType& type);
 
-  void Add(duckdb::LogicalOperator& op);
-  void AddTree(duckdb::LogicalOperator& op);
+  void Add(duckdb::LogicalOperator& op) { Register(op, true); }
+  void AddTree(duckdb::LogicalOperator& op) { Visit(op, true); }
 
  private:
   struct Producer {

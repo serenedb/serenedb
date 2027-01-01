@@ -1,0 +1,96 @@
+statement ok
+CREATE TABLE inputs(i INTEGER);
+
+statement ok
+INSERT INTO inputs VALUES (1), (2), (3);
+
+statement ok
+PREPARE shifted AS SELECT i + 1 AS x FROM inputs ORDER BY 1;
+
+query
+EXECUTE shifted;
+----
+x
+2
+3
+4
+
+statement ok
+DROP TABLE inputs;
+
+statement error ^db error: ERROR: relation "inputs" does not exist(?:\nHINT: Did you mean "[^"]+"\?)?$
+EXECUTE shifted;
+
+statement ok
+CREATE TABLE inputs(i INTEGER);
+
+statement ok
+INSERT INTO inputs VALUES (1), (2), (3);
+
+query
+EXECUTE shifted;
+----
+x
+2
+3
+4
+
+statement ok
+DROP TABLE inputs;
+
+statement ok
+CREATE TABLE inputs(i VARCHAR, j INTEGER);
+
+statement ok
+INSERT INTO inputs VALUES ('hello', 3);
+
+statement error (?i)(operator does not exist|no function matches|could not choose a best candidate)
+EXECUTE shifted;
+
+statement ok
+PREPARE snapshot AS SELECT * FROM inputs;
+
+query
+EXECUTE snapshot;
+----
+i	j
+hello	3
+
+statement ok
+DROP TABLE inputs;
+
+statement ok
+CREATE TABLE inputs(i VARCHAR, j VARCHAR);
+
+statement error
+EXECUTE snapshot;
+----
+db error: ERROR: cached plan must not change result type
+
+
+statement ok
+DROP TABLE inputs;
+
+statement ok
+CREATE TABLE inputs(i DATE, j INTEGER);
+
+statement error
+EXECUTE snapshot;
+----
+db error: ERROR: cached plan must not change result type
+
+
+statement ok
+DROP TABLE inputs;
+
+statement ok
+CREATE TABLE inputs(i VARCHAR, j INTEGER);
+
+statement ok
+INSERT INTO inputs VALUES ('restored', 9);
+
+query
+EXECUTE snapshot;
+----
+i	j
+restored	9

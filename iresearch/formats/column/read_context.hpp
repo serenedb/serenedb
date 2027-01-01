@@ -50,7 +50,6 @@ class ReadContext final : public BlockManager {
   ReadContext();
   explicit ReadContext(const SegmentReader& reader, bool random_access = false);
   explicit ReadContext(const duckdb::InputFile* file);
-  ~ReadContext() final;
 
   ReadContext(const ReadContext&) = delete;
   ReadContext& operator=(const ReadContext&) = delete;
@@ -81,7 +80,9 @@ class ReadContext final : public BlockManager {
                               int32_t offset);
 
   duckdb::const_data_ptr_t TryReadStable(duckdb::idx_t position,
-                                         duckdb::idx_t size);
+                                         duckdb::idx_t size) {
+    return _mapping ? _mapping->GetData(position, size) : nullptr;
+  }
   void Read(duckdb::idx_t position, duckdb::data_ptr_t target,
             duckdb::idx_t size);
 
@@ -115,7 +116,9 @@ class ReadContext final : public BlockManager {
 
  private:
   void ResetFile(const duckdb::InputFile* file);
-  bool Maps(uint64_t offset, uint64_t size) const noexcept;
+  bool Maps(uint64_t offset, uint64_t size) const noexcept {
+    return _mapping && offset % 8 == 0 && offset + size <= _mapping->Size();
+  }
   bool Wraps(uint64_t offset, uint64_t size) const noexcept;
 
   duckdb::InputFileReader _in;

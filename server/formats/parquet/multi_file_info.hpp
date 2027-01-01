@@ -21,6 +21,7 @@
 #include "iresearch/io/files/glob_options.hpp"
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -38,19 +39,14 @@ namespace duckdb {
 
 struct TableFunctionMultiFileSettings;
 class ClientContext;
-class ExecutionContext;
-enum class FileExpandResult : uint8_t;
 struct LogicalType;
-struct MultiFileBindData;
-struct MultiFileGlobalState;
-struct MultiFileOptions;
 
 struct ParquetReadGlobalState : public GlobalTableFunctionState {
   explicit ParquetReadGlobalState(optional_ptr<const PhysicalOperator> op_p)
-    : row_group_index(0), op(op_p) {}
+    : op(op_p) {}
   //! Index of row group within file currently up for scanning - into
   //! row_group_order when the file has one
-  idx_t row_group_index;
+  idx_t row_group_index{0};
   //! (Optional) The only row groups of the file that are read, in this order
   std::unique_ptr<std::vector<idx_t>> row_group_order;
   //! (Optional) pointer to physical operator performing the scan
@@ -67,13 +63,10 @@ struct ParquetReadLocalState : public LocalTableFunctionState {
 };
 
 struct ParquetLookupCursor : LookupTaskOutput {
-  ParquetLookupCursor(ClientContext& context, ParquetReader& reader,
+  ParquetLookupCursor(ClientContext& context,
                       const std::vector<LogicalType>& scan_types,
                       std::vector<idx_t> output_to_scan_col);
 
-  //! row_group_starts[i] = global row index of the first row in group i;
-  //! row_group_starts[num_groups] = total rows.
-  std::vector<idx_t> row_group_starts;
   std::vector<LogicalType> scan_types;
   std::vector<idx_t> output_to_scan_col;
   DataChunk scan_chunk;
@@ -94,6 +87,11 @@ void ParquetLookupRows(ClientContext& context, ParquetReader& reader,
 
 class ParquetScanFunction {
  public:
+  static constexpr BlockCodec BLOCK_CODECS[] = {
+    BlockCodec::SNAPPY, BlockCodec::GZIP, BlockCodec::ZSTD,
+    BlockCodec::BROTLI, BlockCodec::LZ4,
+  };
+
   //! The single-file parquet reader that the multi-file reader is built on
   static TableFunction GetSingleFileFunction();
   //! How the single-file parquet reader is wrapped into the multi-file reader

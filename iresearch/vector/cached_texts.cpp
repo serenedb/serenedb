@@ -20,12 +20,18 @@
 
 #include "iresearch/vector/cached_texts.hpp"
 
+#include <cstdlib>
+
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
 
 hash_t* CachedTexts::Hashes() {
+  static const bool no_keep = std::getenv("NO_KEEP") != nullptr;
+  if (no_keep) {
+    return nullptr;
+  }
   if (auto* made = kept.load(std::memory_order_acquire)) {
     return made;
   }

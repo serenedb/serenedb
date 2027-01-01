@@ -38,7 +38,6 @@
 #include <variant>
 #include <vector>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/bignum.hpp"
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/blob.hpp"
@@ -77,6 +76,7 @@
 #include "server/function/types/tid.hpp"
 #include "server/function/types/xml.hpp"
 #include "server/network/pg/wire.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace irs::pg {
 
@@ -2458,9 +2458,9 @@ char* ByteaOutEscape(char* out, std::string_view value, ByteaEscape form) {
 OutputSettings ReadOutputSettings(duckdb::ClientContext& client) {
   return {
     .tz_zone = client.TimeZone(),
-    .extra_float_digits =
-      duckdb::Settings::Get<"extra_float_digits", int8_t>(client),
-    .bytea_output = duckdb::Settings::Get<"bytea_output", ByteaOutput>(client),
+    .extra_float_digits = static_cast<int8_t>(
+      duckdb::Settings::Get<duckdb::ExtraFloatDigitsSetting>(client)),
+    .bytea_output = duckdb::Settings::Get<duckdb::ByteaOutputSetting>(client),
   };
 }
 

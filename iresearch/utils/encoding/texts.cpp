@@ -183,10 +183,10 @@ bool Texts::Find(size_t page, const PieceSearch& search,
                  PageSearch::Mask& found) {
   found = {};
   const auto look =
-    _page_search.LookAt(_data + _starts[page], TextsIn(page), Table(), search);
+    Search().LookAt(_data + _starts[page], TextsIn(page), Table(), search);
   return look == PageSearch::Look::Nowhere ||
          (look == PageSearch::Look::Somewhere &&
-          _page_search.Judge({Sizes(page), TextsIn(page)}, found));
+          Search().Judge({Sizes(page), TextsIn(page)}, found));
 }
 
 const PieceTable& Texts::Table() {
@@ -209,6 +209,13 @@ const PieceTable& Texts::Table() {
     }
   }
   return *_table;
+}
+
+PageSearch& Texts::Search() {
+  if (!_page_search) {
+    _page_search = std::make_unique<PageSearch>();
+  }
+  return *_page_search;
 }
 
 void Texts::EndsIn(size_t page, uint32_t* ends) {
@@ -238,7 +245,7 @@ bool Texts::IsAscii(size_t page) {
   }
   return !_non_ascii->any ||
          (!_non_ascii->many &&
-          !_page_search.Holds(_data + _starts[page], TextsIn(page), Table(),
+          !Search().Holds(_data + _starts[page], TextsIn(page), Table(),
                               _non_ascii->codes));
 }
 
@@ -262,10 +269,19 @@ std::string_view Texts::ReadOne(size_t text) {
   }
   const size_t page = text / kPageTexts;
   const size_t at = text % kPageTexts;
-  const std::span sizes{Sizes(page), TextsIn(page)};
   if (!texts) {
-    return _pages.ReadOne(_data + _starts[page], sizes, at, Table());
+    const auto* const bytes = _data + _starts[page];
+    const auto window = TextWindow::Of(bytes, TextsIn(page), at);
+    const size_t first = (page * kPageTexts + window.first) % kBlockRows;
+    std::array<uint32_t, kAnchorParts> sizes;
+    _sizes->Pick(
+      text / kBlockRows, window.count,
+      [&](size_t i) IRS_FORCE_INLINE { return first + i; },
+      [&](size_t i, uint32_t size) IRS_FORCE_INLINE { sizes[i] = size; });
+    return _pages.ReadOne(bytes, TextsIn(page), at, window, sizes.data(),
+                          Table());
   }
+  const auto* const sizes = Sizes(page);
   size_t start = _bytes[page];
   for (size_t i = 0; i != at; ++i) {
     start += sizes[i];

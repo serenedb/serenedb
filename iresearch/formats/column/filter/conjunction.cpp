@@ -124,6 +124,11 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
     });
   }
 
+  bool ComparisonsStay() const final {
+    return absl::c_all_of(
+      children, [](const auto& child) { return child->ComparisonsStay(); });
+  }
+
   bool FiltersMasks() const final { return filters_masks; }
 
   void FilterMask(Vector& vector, idx_t count, uint64_t* mask) final {

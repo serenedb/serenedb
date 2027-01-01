@@ -79,6 +79,7 @@ inline constexpr uint64_t kMostHeld = uint64_t{1} << 26;
 inline constexpr uint64_t kMostCached = uint64_t{1} << 20;
 inline constexpr size_t kPerHeld = 8;
 inline constexpr size_t kScattered = 1024;
+inline constexpr size_t kAloneBytes = 2048;
 
 class DecodedTexts final : public duckdb::ObjectCacheEntry {
  public:
@@ -574,7 +575,6 @@ class Entries {
   }
 
   bool ReadsAlone(size_t entry) {
-    constexpr size_t kPrice = 1024;
     if (_values == nullptr && Adopt()) {
       return false;
     }
@@ -590,7 +590,7 @@ class Entries {
       return true;
     }
     _alone.resize(texts.Pages());
-    if (_alone[page] * kPrice < texts.BytesIn(page)) {
+    if (_alone[page] * kAloneBytes < texts.BytesIn(page)) {
       ++_alone[page];
       return true;
     }
@@ -1299,6 +1299,13 @@ class TextScan final : public SegmentScanState {
                               : NeedleVerdicts(executor, block);
   }
 
+  typename PageDecoder<O>::Page& Page() {
+    if (!_page) {
+      _page = std::make_unique<typename PageDecoder<O>::Page>();
+    }
+    return *_page;
+  }
+
   void DecodePage(size_t page, duckdb::Vector& result, Value* out) {
     HoldIfRead(page);
     _decoder.Decode(_part, page, result, out);
@@ -1316,17 +1323,18 @@ class TextScan final : public SegmentScanState {
       duckdb::FlatVector::GetDataMutable<Value>(result) + offset;
     uint64_t text = _part.TextOf(first);
     size_t page = ~size_t{0};
+    auto& texts = Page();
     const auto decode = [&](size_t wanted) {
       if (wanted != page) {
         page = wanted;
-        DecodePage(page, result, _page.data());
+        DecodePage(page, result, texts.data());
       }
     };
     ForEachPiece(first, count, [&](const Piece& piece) {
       if (const auto* const valid = _part.Nulls().Valid(piece.block)) {
         ForEachValid(valid, piece, [&](idx_t i) IRS_FORCE_INLINE {
           decode(text / kPageTexts);
-          out[piece.done + i] = _page[text++ % kPageTexts];
+          out[piece.done + i] = texts[text++ % kPageTexts];
         });
         _part.Nulls().CopyValidity(piece, result, offset);
         return;
@@ -1338,7 +1346,7 @@ class TextScan final : public SegmentScanState {
           DecodePage(text / kPageTexts, result, out + piece.done + i);
         } else {
           decode(text / kPageTexts);
-          std::copy_n(_page.data() + at, taken, out + piece.done + i);
+          std::copy_n(texts.data() + at, taken, out + piece.done + i);
         }
         i += taken;
         text += taken;
@@ -1385,13 +1393,14 @@ class TextScan final : public SegmentScanState {
       while (end < some && _texts[end].first / kPageTexts == page) {
         ++end;
       }
-      const bool few = end - i < kFewOfPage;
+      const bool few =
+        (end - i - 1) * kAloneBytes < _part.Texts().BytesIn(page);
       if (!few) {
-        DecodePage(page, result, _page.data());
+        DecodePage(page, result, Page().data());
       }
       for (; i != end; ++i) {
         const auto [text, to] = _texts[i];
-        out[to] = few ? One(text, result) : _page[text % kPageTexts];
+        out[to] = few ? One(text, result) : Page()[text % kPageTexts];
       }
     }
   }
@@ -1547,14 +1556,14 @@ class TextScan final : public SegmentScanState {
         }
         auto* const values = duckdb::FlatVector::GetDataMutable<Value>(*batch);
         const bool few = CountBits(holding.data(), holding.size()) < kFewOfPage;
-        if (!few && !_decoder.Look(texts, at, _page.data())) {
-          _decoder.Decode(_part, at, *batch, _page.data());
+        if (!few && !_decoder.Look(texts, at, Page().data())) {
+          _decoder.Decode(_part, at, *batch, Page().data());
         }
         for (size_t word = 0; word != holding.size(); ++word) {
           ForEachSetBit(holding[word], [&](uint32_t bit) {
             const size_t text = 64 * word + bit;
             values[some] =
-              few ? One(at * kPageTexts + text, *batch) : _page[text];
+              few ? One(at * kPageTexts + text, *batch) : Page()[text];
             places[some++] =
               static_cast<uint32_t>((at - page) * kPageTexts + text);
           });
@@ -1871,7 +1880,7 @@ class TextScan final : public SegmentScanState {
   std::optional<duckdb::SelectionVector> _codes;
   Window _window;
   RowsByEntry _by_entry;
-  typename PageDecoder<O>::Page _page;
+  std::unique_ptr<typename PageDecoder<O>::Page> _page;
   std::vector<std::pair<uint64_t, idx_t>> _texts;
   encoding::KeptEntries _kept;
   BlockVerdicts _verdicts;

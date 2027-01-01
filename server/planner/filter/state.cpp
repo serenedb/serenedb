@@ -184,6 +184,23 @@ class SelectivityOptionalFilterExecutor final : public FilterExecutor {
     return child && child->FindEntries(lookup, out);
   }
 
+  bool FindComparisons(TakeComparison take) final {
+    if (!child) {
+      return true;
+    }
+    if (!stats.IsActive() && child->HasChanged()) {
+      stats.FilterChanged();
+    }
+    return stats.SkipIfPaused() || child->FindComparisons(take);
+  }
+
+  bool ComparisonsStay() const final { return false; }
+
+  bool TakesResult(idx_t kept, idx_t judged) final {
+    stats.Update(kept, judged);
+    return KeepOptionalSelection(stats, kept, judged);
+  }
+
   bool FiltersValues() const final { return !child || child->FiltersValues(); }
 
   bool FilterValue(const_data_ptr_t value, bool valid) final {

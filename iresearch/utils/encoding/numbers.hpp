@@ -168,6 +168,8 @@ class Numbers : public NullSource {
 
   virtual size_t AloneRows() const noexcept { return 0; }
 
+  virtual bool RandomAccess() const noexcept { return false; }
+
   bool ReadFew(size_t block, std::span<const uint16_t> rows, U* out) {
     SDB_ASSERT(rows.size() <= kFewRows);
     if (rows.size() > AloneRows()) {
@@ -219,10 +221,13 @@ class NumberCursor {
 
   const U* Block(size_t block) {
     if (block != _block) {
-      _numbers->Read(block, _values);
+      if (!_room) {
+        _room = std::make_unique_for_overwrite<Room>();
+      }
+      _numbers->Read(block, _room->values);
       _block = block;
     }
-    return _values;
+    return _room->values;
   }
 
   void Copy(size_t first, size_t count, U* out);
@@ -260,9 +265,13 @@ class NumberCursor {
  private:
   static constexpr size_t kNone = ~size_t{0};
 
+  struct alignas(64) Room {
+    U values[kBlockRows];
+  };
+
   NumbersPtr<U> _numbers;
   size_t _block = kNone;
-  alignas(64) U _values[kBlockRows];
+  std::unique_ptr<Room> _room;
 };
 
 }  // namespace irs::encoding

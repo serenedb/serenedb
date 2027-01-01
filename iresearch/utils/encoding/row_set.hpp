@@ -153,6 +153,33 @@ class RowSet {
   size_t _size = 0;
 };
 
+class RankedRows {
+ public:
+  RankedRows(const RowSet& set, size_t block,
+             const RowSet::Place& place) noexcept {
+    set.Mask(block, place, _mask.data());
+    size_t before = 0;
+    for (size_t word = 0; word != kMaskWords; ++word) {
+      _before[word] = static_cast<uint16_t>(before);
+      before += static_cast<size_t>(std::popcount(_mask[word]));
+    }
+  }
+
+  bool Has(size_t at) const noexcept {
+    return (_mask[at / 64] >> at % 64 & 1) != 0;
+  }
+
+  size_t Before(size_t at) const noexcept {
+    const uint64_t below = (uint64_t{1} << at % 64) - 1;
+    return _before[at / 64] +
+           static_cast<size_t>(std::popcount(_mask[at / 64] & below));
+  }
+
+ private:
+  std::array<uint64_t, kMaskWords> _mask{};
+  std::array<uint16_t, kMaskWords> _before;
+};
+
 class RowSetWalk {
  public:
   void Open(PartCursor& in, size_t rows) { _set.Open(in, rows); }
@@ -166,6 +193,10 @@ class RowSetWalk {
       _block = block;
     }
     return _place;
+  }
+
+  RankedRows Ranked(size_t block) noexcept {
+    return RankedRows{_set, block, At(block)};
   }
 
  private:

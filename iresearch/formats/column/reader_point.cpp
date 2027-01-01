@@ -48,7 +48,8 @@ ColumnReader::PointReader::PointReader(const SegmentReader& col_reader,
     _reader{&col},
     _column{column},
     _stored{col.OnlyStored()},
-    _data{StoredIn(col), column} {}
+    _data{StoredIn(col), column},
+    _shared{std::make_unique<codecs::SharedScanState>()} {}
 
 ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
   uint64_t row) {
@@ -62,6 +63,7 @@ ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
     const auto bytes = _data.reader->_segments[window.block].byte_size;
     Evict(bytes);
     block.segment = _data.reader->Open(window.block, _ctx, _data.column);
+    block.segment->shared_state = _shared.get();
     block.bytes = bytes;
     _open_bytes += bytes;
     _open.push_back(&block);

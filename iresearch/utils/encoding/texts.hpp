@@ -125,6 +125,7 @@ class Texts {
   }
 
   const PieceTable& Table();
+  PageSearch& Search();
   void OpenFields(PartCursor& in, const PoolView& pool);
   void ReadFields(size_t page, char* out, uint32_t* ends, size_t bytes);
   std::string_view ReadField(size_t text);
@@ -143,7 +144,7 @@ class Texts {
   size_t _visible = 0;
   std::shared_ptr<const PieceTable> _table;
   PageReader _pages;
-  PageSearch _page_search;
+  std::unique_ptr<PageSearch> _page_search;
   std::optional<NonAscii> _non_ascii;
   FieldTexts _fields;
   std::unique_ptr<Others> _others;

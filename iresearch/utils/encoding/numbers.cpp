@@ -47,7 +47,7 @@ namespace irs::encoding {
 namespace {
 
 inline constexpr size_t kLaneBytes = kBlockRows / 8;
-inline constexpr size_t kPackedAlone = 8;
+inline constexpr size_t kMostPicked = 32;
 
 template<unsigned kLog2>
 using WordOf = std::conditional_t<
@@ -468,16 +468,24 @@ class Exceptions {
     return count;
   }
 
-  uint64_t At(size_t index) noexcept {
-    if (!_rows->Contains(index)) {
-      return 0;
-    }
-    const size_t block = index / kBlockRows;
+  template<typename U>
+  void Add(size_t block, unsigned bits, std::span<const uint16_t> rows,
+           U* out) noexcept {
     const auto& place = _rows.At(block);
+    if (place.count == 0) {
+      return;
+    }
+    const auto ranked = _rows.Ranked(block);
     const auto [from, width] = Highs(block, place.count);
-    const size_t rank = _rows->Rank(index) - place.before;
-    return _least +
-           (width == 0 ? 0 : BitsAt(_highs, from + rank * width, width));
+    for (size_t i = 0; i != rows.size(); ++i) {
+      if (ranked.Has(rows[i])) {
+        const size_t at = ranked.Before(rows[i]);
+        const uint64_t high =
+          width == 0 ? 0 : BitsAt(_highs, from + at * width, width);
+        out[i] = static_cast<U>(
+          out[i] + (uint64_t{static_cast<U>(high + _least)} << bits));
+      }
+    }
   }
 
  private:
@@ -519,6 +527,8 @@ class LineNumbers final : public Numbers<U> {
   U At(size_t index) final { return static_cast<U>(_line[index] + _bias); }
 
   size_t AloneRows() const noexcept final { return kBlockRows; }
+
+  bool RandomAccess() const noexcept final { return true; }
 
   bool Bounds(size_t block, ValueRange<U>& range) final {
     const size_t first = block * kBlockRows;
@@ -570,15 +580,10 @@ class PackedNumbers final : public Numbers<U> {
   }
 
   U At(size_t index) final {
-    const size_t block = index / kBlockRows;
-    const auto [data, bits] = _packed.Block(block);
-    uint64_t value = _bases[block] + _bias +
-                     bitpack::BlockValue<W>(data, RowsOf(block, this->Size()),
-                                            bits, index % kBlockRows);
-    if (_exceptions.Any()) {
-      value += _exceptions.At(index) << bits;
-    }
-    return static_cast<U>(value);
+    const auto row = static_cast<uint16_t>(index % kBlockRows);
+    U value;
+    Take(index / kBlockRows, {&row, 1}, &value);
+    return value;
   }
 
   bool Within(size_t block, const ValueRange<U>& range,
@@ -638,9 +643,9 @@ class PackedNumbers final : public Numbers<U> {
     return true;
   }
 
-  size_t AloneRows() const noexcept final {
-    return _exceptions.Any() ? 1 : kPackedAlone;
-  }
+  size_t AloneRows() const noexcept final { return 1; }
+
+  bool RandomAccess() const noexcept final { return true; }
 
   bool Bounds(size_t block, ValueRange<U>& range) final {
     if (_exceptions.In(block)) {
@@ -656,6 +661,27 @@ class PackedNumbers final : public Numbers<U> {
   }
 
  private:
+  bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
+    if (rows.size() > kMostPicked) {
+      return false;
+    }
+    Take(block, rows, out);
+    return true;
+  }
+
+  void Take(size_t block, std::span<const uint16_t> rows, U* out) noexcept {
+    const size_t size = RowsOf(block, this->Size());
+    const auto [data, bits] = _packed.Block(block);
+    const auto base = static_cast<U>(_bases[block] + _bias);
+    for (size_t i = 0; i != rows.size(); ++i) {
+      out[i] = static_cast<U>(
+        base + bitpack::BlockValue<W>(data, size, bits, rows[i]));
+    }
+    if (_exceptions.Any()) {
+      _exceptions.Add(block, bits, rows, out);
+    }
+  }
+
   PackedData _packed;
   PackedLine _bases;
   Exceptions _exceptions;
@@ -1014,6 +1040,7 @@ class NumberTable {
   void Open(PartCursor& in, size_t size, U bias) {
     _size = size;
     _stored = OpenNumbers<U>(in, size, bias);
+    _random = _stored->RandomAccess();
   }
 
   size_t Size() const noexcept { return _size; }
@@ -1032,7 +1059,7 @@ class NumberTable {
 
   U At(size_t entry) {
     constexpr size_t kPrice = 32;
-    if (_entries.empty() && (_taken += kPrice) < _size) {
+    if (_entries.empty() && _random && (_taken += kPrice) < _size) {
       return _stored->At(entry);
     }
     return Entries()[entry];
@@ -1041,6 +1068,7 @@ class NumberTable {
  private:
   size_t _size = 0;
   size_t _taken = 0;
+  bool _random = false;
   NumbersPtr<U> _stored;
   ScratchVector<U> _entries;
 };
@@ -1291,8 +1319,12 @@ class PatchNumbers final : public Numbers<U> {
   }
 
   U At(size_t index) final {
-    return _rows->Contains(index) ? _values->At(_rows->Rank(index))
-                                  : _inner->At(index);
+    const size_t block = index / kBlockRows;
+    const size_t row = index % kBlockRows;
+    const auto ranked = _rows.Ranked(block);
+    return ranked.Has(row)
+             ? _values->At(_rows.At(block).before + ranked.Before(row))
+             : _inner->At(index);
   }
 
   size_t AloneRows() const noexcept final {
@@ -1355,20 +1387,10 @@ class PatchNumbers final : public Numbers<U> {
     if (place.count == 0) {
       return true;
     }
-    uint64_t places[kMaskWords] = {};
-    _rows->Mask(block, place, places);
-    std::array<size_t, kMaskWords> before;
-    size_t rank = place.before;
-    for (size_t word = 0; word != kMaskWords; ++word) {
-      before[word] = rank;
-      rank += static_cast<size_t>(std::popcount(places[word]));
-    }
+    const auto ranked = _rows.Ranked(block);
     for (size_t i = 0; i != rows.size(); ++i) {
-      const size_t word = rows[i] / 64;
-      const uint64_t bit = uint64_t{1} << rows[i] % 64;
-      if ((places[word] & bit) != 0) {
-        const size_t at = before[word] + static_cast<size_t>(std::popcount(
-                                           places[word] & (bit - 1)));
+      if (ranked.Has(rows[i])) {
+        const size_t at = place.before + ranked.Before(rows[i]);
         out[i] = _values.Block(at / kBlockRows)[at % kBlockRows];
       }
     }
@@ -1698,7 +1720,7 @@ class RunAtNumbers final : public Numbers<U> {
     return _values->At(low);
   }
 
-  size_t AloneRows() const noexcept final { return 1; }
+  size_t AloneRows() const noexcept final { return 0; }
 
   bool Bounds(size_t block, ValueRange<U>& range) final {
     const size_t run = _before[block + 1];

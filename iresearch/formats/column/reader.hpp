@@ -390,6 +390,7 @@ class ColumnReader {
     ScanColumn _column;
     bool _stored;
     Blocks _data;
+    std::unique_ptr<codecs::SharedScanState> _shared;
     std::vector<OpenBlock*> _open;
     uint64_t _open_bytes = 0;
     uint64_t _uses = 0;

@@ -82,6 +82,8 @@ class FilterExecutor {
   }
   virtual bool FindNeedles(TextNeedles& out) { return false; }
   virtual bool FindComparisons(TakeComparison take) { return false; }
+  virtual bool ComparisonsStay() const { return true; }
+  virtual bool TakesResult(idx_t kept, idx_t judged) { return true; }
 
  protected:
   std::unique_ptr<TableFilterCache> CreateBooleanCache(Vector& values,

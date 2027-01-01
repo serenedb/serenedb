@@ -244,13 +244,13 @@ class ValueFilter {
       _batch{type},
       _bounds{duckdb::BaseStatistics::CreateEmpty(type)},
       _checks{state.zonemap_checker->IsFullyCompiled()},
+      _stays{state.executor->ComparisonsStay()},
       _dynamic{dynamic} {
     _bounds.SetHasNoNullFast();
-    if (_dynamic) {
-      return;
+    if (_stays) {
+      FindPassing();
     }
-    FindPassing();
-    if (_checks) {
+    if (_checks && !_dynamic) {
       _any = Check();
     }
   }
@@ -259,8 +259,15 @@ class ValueFilter {
     if (_dynamic) {
       _null = Verdict::Unknown;
       _range_known = false;
+    }
+    if (!_stays) {
       FindPassing();
     }
+  }
+
+  bool TakesResult(idx_t kept, idx_t judged) {
+    return _passing != Passing::Range || _stays ||
+           _state.executor->TakesResult(kept, judged);
   }
 
   Found FindByBounds(NumberPart<U>& part, uint64_t block) {
@@ -436,6 +443,7 @@ class ValueFilter {
   Verdict _null = Verdict::Unknown;
   Passing _passing = Passing::Other;
   bool _checks;
+  bool _stays;
   bool _dynamic;
   bool _range_known = false;
 };
@@ -746,7 +754,18 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
       scan.last.found = Found::Some;
     }
   }
+  const auto judged = sel_count;
   keeper.Finish();
+  if (unread == 0 && judged == count &&
+      !filter.TakesResult(sel_count, judged)) {
+    sel_count = count;
+    if (reads) {
+      for (const auto& found : std::span{pieces}.first(size)) {
+        read(found.piece);
+      }
+    }
+    return;
+  }
   if (left != 0 && AreFew(sel_count, count)) {
     part.PickInPlace(first, sel, sel_count, result);
     return;

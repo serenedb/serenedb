@@ -133,13 +133,23 @@ class PageCodes {
   const byte_type* _data;
 };
 
-struct PageParts {
-  void Open(const byte_type* page, std::span<const uint32_t> sizes) noexcept {
-    Open(page, sizes, sizes.size());
+struct TextWindow {
+  static TextWindow Of(const byte_type* page, size_t texts,
+                       size_t text) noexcept {
+    const size_t nodes = PageHead::Of(page).nodes;
+    const size_t group = (nodes + text) / kAnchorParts * kAnchorParts;
+    const size_t first = std::max(group, nodes) - nodes;
+    return {first, std::min(group + kAnchorParts - nodes, texts) - first};
   }
 
-  void Open(const byte_type* page, std::span<const uint32_t> sizes,
-            size_t wanted) noexcept;
+  size_t first;
+  size_t count;
+};
+
+struct PageParts {
+  void Open(const byte_type* page, std::span<const uint32_t> sizes) noexcept;
+
+  void OpenNodes(const byte_type* page, size_t texts) noexcept;
 
   size_t ParentOf(size_t node) const noexcept { return ids[runs + node]; }
 

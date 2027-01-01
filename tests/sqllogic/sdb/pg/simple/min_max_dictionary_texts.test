@@ -20,7 +20,7 @@ FROM (SELECT id, code,
         CASE WHEN id % 13 = 0 THEN NULL
              WHEN id % 17 = 0 THEN 'V' || (id % 100)
              ELSE 'https://host' || (code % 97) || '.example/' || repeat('path/', (code % 7)::INT) || code END AS text
-      FROM (SELECT id, id::BIGINT * 104729 % 5003 AS code FROM range(${part} * 50000, ${part} * 50000 + 50000) r(id)));
+      FROM (SELECT id, id::BIGINT * 104729 % 1009 AS code FROM range(${part} * 50000, ${part} * 50000 + 50000) r(id)));
 
 statement ok
 VACUUM (FLUSH_TABLE) min_max_texts;

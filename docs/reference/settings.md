@@ -846,7 +846,7 @@ Settings that fit none of the groups above.
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
 | `allowed_configs` | Settings that can still be changed while `lock_configuration` is on. | `VARCHAR[]` | `GLOBAL` | `superuser` | `[]` |
-| `allowed_directories` | Directories, or path prefixes, that queries may access while `enable_external_access` is off. It cannot change once `enable_external_access` is off. | `VARCHAR[]` | `GLOBAL` | `superuser` | `[]` |
+| `allowed_directories` | Directories, or path prefixes, that queries may access while `enable_external_access` is off. A path counts as the file it leads to, with its symbolic links and `..` followed. It cannot change once `enable_external_access` is off. | `VARCHAR[]` | `GLOBAL` | `superuser` | `[]` |
 | `allowed_paths` | Files that queries may access while `enable_external_access` is off. It cannot change once `enable_external_access` is off. | `VARCHAR[]` | `GLOBAL` | `superuser` | `[]` |
 | `auto_fallback_to_full_download` | Lets a remote read fall back to downloading the whole file where it can. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `catalog_error_max_schemas` | The most schemas searched for "did you mean" suggestions in an error about a missing object. | `UBIGINT` | `SESSION` | `user` | `100` |

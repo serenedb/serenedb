@@ -1160,11 +1160,7 @@ static JSONTexts EncodeValues(JSONEncodeContext& ctx, Vector& value_v,
 }
 
 static string_t TextString(const JSONTexts& texts, idx_t row) {
-  const auto size = texts.Length(row);
-  if (size > string_t::MAX_STRING_SIZE) {
-    string_t::ThrowTooLarge(size);
-  }
-  return string_t(texts.Begin(row), UnsafeNumericCast<uint32_t>(size));
+  return string_t(texts.Begin(row), string_t::CheckedSize(texts.Length(row)));
 }
 
 static void WriteTexts(const JSONTexts& texts, idx_t count, Vector& result) {

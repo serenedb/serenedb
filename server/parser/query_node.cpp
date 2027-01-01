@@ -44,6 +44,7 @@ void CommonTableExpressionMap::PutFirst(CommonTableExpressionMap others) {
 }
 
 std::string CommonTableExpressionMap::ToString() const {
+  StackDepth::Check();
   if (map.empty()) {
     return {};
   }

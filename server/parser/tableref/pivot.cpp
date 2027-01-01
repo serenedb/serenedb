@@ -21,6 +21,7 @@
 #include "iresearch/utils/meta/are_equal.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -115,6 +116,7 @@ void PivotRef::VerifyPivots(const Deserializer& deserializer) const {
 }
 
 std::string PivotRef::ToString() const {
+  StackDepth::Check();
   auto result = source->ToString();
   if (!aggregates.empty()) {
     // pivot

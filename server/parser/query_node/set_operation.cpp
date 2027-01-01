@@ -23,6 +23,7 @@
 namespace duckdb {
 
 std::string SetOperationNode::ToString() const {
+  StackDepth::Check();
   const auto keyword = [&] -> std::string_view {
     switch (setop_type) {
       case SetOperationType::UNION:

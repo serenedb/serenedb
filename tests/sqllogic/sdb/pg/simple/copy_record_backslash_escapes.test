@@ -26,12 +26,15 @@ id	x	y
 5	,	NULL
 
 
-statement count 1
-COPY (SELECT '(a\,b)') TO '${__TEST_DIR__}/crb_short.txt';
-
-
 statement ok
 CREATE TABLE crb_short (r STRUCT(x TEXT, y TEXT));
+
+
+# A record ends at the first parenthesis that nothing protects.
+foreach record (a\,b) (a)b,c) (a),b) (a,b)) (a,b)c)
+
+statement count 1
+COPY (SELECT '${record}') TO '${__TEST_DIR__}/crb_short.txt';
 
 
 statement error
@@ -40,5 +43,44 @@ COPY crb_short FROM '${__TEST_DIR__}/crb_short.txt';
 <REGEX>:.*invalid input syntax.*
 
 
+endloop
+
+
+statement count 3
+COPY (SELECT * FROM (VALUES ('(a\)b,c)'), ('("a)b",(c)'), ('(a")"b,"c)")')) v(r)) TO '${__TEST_DIR__}/crb_closed.txt';
+
+
+statement count 3
+COPY crb_short FROM '${__TEST_DIR__}/crb_closed.txt';
+
+
+query rowsort
+SELECT (r).x AS x, (r).y AS y FROM crb_short;
+----
+x	y
+a)b	(c
+a)b	c
+a)b	c)
+
+
 statement ok
-DROP TABLE crb, crb_short;
+CREATE TABLE crb_map (m MAP(TEXT, INTEGER));
+
+
+statement count 1
+COPY (SELECT '{"(\"k)\",1)"}') TO '${__TEST_DIR__}/crb_map.txt';
+
+
+statement count 1
+COPY crb_map FROM '${__TEST_DIR__}/crb_map.txt';
+
+
+query
+SELECT m['k)'] AS value FROM crb_map;
+----
+value
+1
+
+
+statement ok
+DROP TABLE crb, crb_short, crb_map;

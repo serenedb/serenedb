@@ -78,7 +78,7 @@ tv_inv	t
 
 
 statement ok
-SET sdb_faults = 'crash_on_drop';
+SET GLOBAL sdb_faults = 'crash_on_drop';
 
 
 statement error connection closed
@@ -95,7 +95,7 @@ indexes
 
 connection after_index_drop
 statement ok
-SET sdb_faults = 'crash_on_drop';
+SET GLOBAL sdb_faults = 'crash_on_drop';
 
 
 connection after_index_drop
@@ -124,7 +124,7 @@ leftover
 # wrote after the boot.
 connection after_table_drop
 statement ok
-SET sdb_faults = 'crash_before_catalog_commit';
+SET GLOBAL sdb_faults = 'crash_before_catalog_commit';
 
 
 connection after_table_drop
@@ -255,7 +255,7 @@ t
 
 connection dropper
 statement ok
-SET sdb_faults = 'crash_on_drop';
+SET GLOBAL sdb_faults = 'crash_on_drop';
 
 
 connection dropper

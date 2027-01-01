@@ -45,7 +45,7 @@ printf 0123456789abcdef > $__TEST_DIR__/not_owned_claimed/OWNER && touch $__TEST
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

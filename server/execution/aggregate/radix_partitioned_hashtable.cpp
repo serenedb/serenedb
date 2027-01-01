@@ -17,6 +17,7 @@
 
 #include <array>
 #include <bit>
+#include <cstdlib>
 #include <functional>
 #include <limits>
 #include <ranges>
@@ -1512,6 +1513,34 @@ void GrowAbandonedDataToRadixBits(ClientContext& context,
   lstate.abandoned_data->Repartition(context, *new_abandoned_data);
   std::move(destroy).Cancel();
   lstate.abandoned_data = std::move(new_abandoned_data);
+}
+
+static void AskAhead(const TextReferences& references, const DataChunk& chunk) {
+  static constexpr idx_t LINE = 64;
+  static constexpr idx_t MOST_BYTES = 256;
+  static const bool asks_ahead = std::getenv("ASK_AHEAD");
+  if (!asks_ahead || references.Empty()) {
+    return;
+  }
+  for (const auto& column : chunk.data) {
+    if (column.GetType().InternalType() != PhysicalType::VARCHAR ||
+        column.GetVectorType() != VectorType::FLAT_VECTOR) {
+      continue;
+    }
+    const auto* texts = FlatVector::GetData<string_t>(column);
+    for (idx_t i = 0; i < chunk.size(); i++) {
+      if (texts[i].IsInlined()) {
+        continue;
+      }
+      const auto* begin = texts[i].GetData();
+      const auto size = std::min<idx_t>(texts[i].GetSize(), MOST_BYTES);
+      __builtin_prefetch(begin);
+      for (idx_t at = LINE - reinterpret_cast<uintptr_t>(begin) % LINE;
+           at < size; at += LINE) {
+        __builtin_prefetch(begin + at);
+      }
+    }
+  }
 }
 
 static PartitionedTupleData& AbandonedData(ClientContext& context,
@@ -3059,6 +3088,7 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState& sink,
       partition.destroyed_rows = scan_row_offset;
     }
   }
+  AskAhead(sink.text_references, scan_chunk);
   sink.radix_ht.PopulateOutput(scan_chunk, chunk);
 }
 
@@ -3098,6 +3128,7 @@ void RadixHTLocalSourceState::ScanHashes(RadixHTGlobalSinkState& sink,
   scan_chunk.SetChildCardinality(count);
   scan_row_offset += count;
   gstate.scanned_rows.fetch_add(count, std::memory_order_relaxed);
+  AskAhead(sink.text_references, scan_chunk);
   sink.radix_ht.PopulateOutput(scan_chunk, chunk);
 }
 
@@ -3303,6 +3334,7 @@ void RadixHTLocalSourceState::ScanRanked(RadixHTGlobalSinkState& sink,
   scan_chunk.SetChildCardinality(count);
   RowOperations::FinalizeStates(row_state, layout, ranked_rows, scan_chunk,
                                 layout.ColumnCount() - 1);
+  AskAhead(sink.text_references, scan_chunk);
   sink.radix_ht.PopulateOutput(scan_chunk, chunk);
 }
 

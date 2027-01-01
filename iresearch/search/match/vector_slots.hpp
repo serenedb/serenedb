@@ -61,6 +61,7 @@
 #include "iresearch/utils/meta/attribute_provider.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/vector/flat.hpp"
 
 namespace irs::detail {
 
@@ -117,6 +118,22 @@ inline constexpr score_t kMissingDistance = __builtin_nanf("0x3a7c5");
 inline bool IsMissingDistance(score_t distance) noexcept {
   return std::bit_cast<uint32_t>(std::abs(distance)) ==
          std::bit_cast<uint32_t>(kMissingDistance);
+}
+
+inline void NullMissingDistances(duckdb::Vector& distances,
+                                 duckdb::idx_t count) {
+  const std::span values{duckdb::FlatVector::GetData<score_t>(distances),
+                         count};
+  if (absl::c_count_if(values, IsMissingDistance) == 0) {
+    return;
+  }
+  auto& validity = duckdb::FlatVector::ValidityMutable(distances);
+  validity.Initialize(count);
+  for (duckdb::idx_t i = 0; i != count; ++i) {
+    if (IsMissingDistance(values[i])) {
+      validity.SetInvalid(i);
+    }
+  }
 }
 
 inline bool MayHaveNullRows(const ColumnReader& column) {

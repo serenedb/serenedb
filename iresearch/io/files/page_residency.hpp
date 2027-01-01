@@ -48,6 +48,9 @@ struct PageResidency {
   static idx_t Query(const void* addr, idx_t size,
                      std::span<unsigned char> pages) noexcept;
 
+  static void NoteRead(const void* addr, idx_t size) noexcept;
+  static bool ReadRecently() noexcept;
+
   static uint32_t Epoch() noexcept {
     return epoch.load(std::memory_order_relaxed);
   }

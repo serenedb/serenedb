@@ -386,6 +386,7 @@ idx_t InputFile::Hint(std::span<FileRange> ranges,
 void InputFile::Prefetch(idx_t offset, idx_t nr_bytes) const noexcept {
   if (mapping) {
     if (paged) {
+      PageResidency::NoteRead(data + offset, nr_bytes);
       mapping->Prefetch(offset, nr_bytes);
     }
     return;
@@ -521,6 +522,7 @@ bool InputFile::HintSlow(idx_t offset, idx_t nr_bytes) const noexcept {
   const bool fetch =
     nr_bytes <= HINT_CHUNK || !IsResidentSlow(offset, nr_bytes);
   if (fetch) {
+    PageResidency::NoteRead(data + offset, nr_bytes);
     mapping->Prefetch(offset, nr_bytes);
     MarkWarm(offset, nr_bytes);
   }

@@ -20,10 +20,15 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/synchronization/notification.h>
+#include <absl/time/clock.h>
+#include <absl/time/time.h>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <deque>
+#include <functional>
 #include <future>
 #include <memory>
 #include <string>
@@ -38,7 +43,9 @@
 #include "iresearch/index/merge/run.hpp"
 #include "iresearch/index/merge/work.hpp"
 #include "iresearch/index/segment/segment.hpp"
+#include "iresearch/io/files/page_residency.hpp"
 #include "iresearch/parallel/interrupt.hpp"
+#include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -113,19 +120,21 @@ class MergeExecutorTest : public ::testing::Test {
 
   std::unique_ptr<irs::MergePlan> MakeUnprepared(
     const tests::IndexDir& out, const irs::IndexFieldOptions& field_options,
-    const irs::MergeProgress& progress) {
+    const irs::MergeProgress& progress, irs::MergeProgress makes_way = {}) {
     _id = irs::NextSegmentId(out.SegmentIds());
     _tracker = &out.Tracker(irs::FileName(_id));
     _options = {.field_options = &field_options};
-    return std::make_unique<irs::MergePlan>(out.Directory(), *_tracker,
-                                            _doc_map, _options, progress);
+    return std::make_unique<irs::MergePlan>(
+      out.Directory(), *_tracker, _doc_map, _options, progress,
+      /*presorted=*/true, std::move(makes_way));
   }
 
   std::unique_ptr<irs::MergePlan> MakePlan(
     const tests::IndexDir& out, const irs::IndexFieldOptions& field_options,
     size_t threads = 1, const irs::MergeProgress& progress = {},
-    bool planned = true) {
-    auto plan = MakeUnprepared(out, field_options, progress);
+    bool planned = true, irs::MergeProgress makes_way = {}) {
+    auto plan =
+      MakeUnprepared(out, field_options, progress, std::move(makes_way));
     EXPECT_TRUE(planned ? PreparePlan(*plan, threads)
                         : RunSetup(*plan, threads));
     EXPECT_EQ(planned ? irs::MergeStage::Work : irs::MergeStage::Prep,
@@ -470,6 +479,81 @@ TEST_F(MergeExecutorTest, AMergeThatWaitsForAnotherEndsWithItsStatement) {
     }
     EXPECT_THROW(std::ignore = merge.get(), irs::QueryCanceled);
   }
+}
+
+TEST_F(MergeExecutorTest, AMergeTakesAsManyWorkersAsItKeepsBusy) {
+  std::function<void()> ask;
+  bool waits = false;
+  const auto out = MemoryDir();
+  bool written = false;
+  const auto plan = MakePlan(
+    out, _plain, 4,
+    [&] {
+      if (waits) {
+        const duckdb::TaskScheduler::BlockingScope blocking;
+        absl::SleepFor(absl::Milliseconds(5));
+      }
+      if (ask) {
+        std::exchange(ask, {})();
+      }
+      return true;
+    },
+    /*planned=*/true, [&] { return !written; });
+  while (duckdb::PageResidency::ReadRecently()) {
+    absl::SleepFor(absl::Milliseconds(10));
+  }
+  const MergeSession session{4};
+  duckdb::StateWithBlockableTasks blocked;
+  irs::MergeRun run{session.Context(), *plan, blocked};
+  const auto woken = std::make_shared<duckdb::InterruptDoneSignalState>();
+  const duckdb::InterruptState interrupt{std::weak_ptr{woken}};
+  irs::MergeRun::Worker busy;
+  std::deque<irs::MergeRun::Worker> others;
+  const auto step_and_ask = [&] {
+    auto answer = duckdb::SourceResultType::FINISHED;
+    ask = [&] { answer = run.Step(others.emplace_back(), interrupt); };
+    EXPECT_EQ(run.Step(busy, interrupt),
+              duckdb::SourceResultType::HAVE_MORE_OUTPUT);
+    EXPECT_FALSE(ask);
+    ask = {};
+    return answer;
+  };
+  duckdb::TaskScheduler scheduler;
+  scheduler.SetThreads(1, 0);
+  scheduler.RelaunchThreads();
+  absl::Notification done;
+  duckdb::TaskExecutor executor{
+    scheduler, scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND)};
+  executor.ScheduleTask(
+    [&] {
+      EXPECT_EQ(step_and_ask(), duckdb::SourceResultType::BLOCKED);
+      EXPECT_EQ(step_and_ask(), duckdb::SourceResultType::HAVE_MORE_OUTPUT);
+      while (others.back().item) {
+        EXPECT_EQ(run.Step(others.back(), interrupt),
+                  duckdb::SourceResultType::HAVE_MORE_OUTPUT);
+      }
+      waits = true;
+      for (int i = 0; i < 4; ++i) {
+        EXPECT_EQ(run.Step(busy, interrupt),
+                  duckdb::SourceResultType::HAVE_MORE_OUTPUT);
+      }
+      EXPECT_EQ(step_and_ask(), duckdb::SourceResultType::BLOCKED);
+      written = true;
+      EXPECT_EQ(step_and_ask(), duckdb::SourceResultType::HAVE_MORE_OUTPUT);
+      waits = false;
+      for (bool over = false; !over;) {
+        over = run.Step(busy, interrupt) == duckdb::SourceResultType::FINISHED;
+        for (auto& other : others) {
+          over &=
+            run.Step(other, interrupt) == duckdb::SourceResultType::FINISHED;
+        }
+      }
+      done.Notify();
+    },
+    "Merge");
+  EXPECT_TRUE(done.WaitForNotificationWithTimeout(absl::Seconds(30)));
+  executor.WorkOnTasks();
+  EXPECT_EQ("", MergedDifference(out, *plan));
 }
 
 TEST_F(MergeExecutorTest, ThreadedMergesMatchTheInputs) {

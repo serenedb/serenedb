@@ -26,7 +26,7 @@ VACUUM (FLUSH_TABLE) mwt_docs;
 
 
 statement ok
-SET sdb_faults = 'pages_stay_on_the_disk';
+SET GLOBAL sdb_faults = 'pages_stay_on_the_disk';
 
 
 statement ok
@@ -51,7 +51,7 @@ docs	total	words	segments
 
 
 statement ok
-SET sdb_faults = '-pages_stay_on_the_disk';
+SET GLOBAL sdb_faults = '-pages_stay_on_the_disk';
 
 
 query ok retry 40 backoff 250ms

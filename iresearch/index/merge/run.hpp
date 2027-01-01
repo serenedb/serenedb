@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -63,22 +65,32 @@ class MergeRun {
                                 const duckdb::InterruptState& interrupt);
 
  private:
+  using Clock = std::chrono::steady_clock;
+
+  duckdb::SourceResultType Work(Worker& worker,
+                                const duckdb::InterruptState& interrupt);
+  bool Rests(Clock::time_point now) const;
+  void Resize(bool computed);
   void Finish(const Worker& worker, bool ok);
 
   MergePlan& _plan;
   duckdb::StateWithBlockableTasks& _blocked;
   size_t _threads;
+  std::atomic<size_t> _width = 1;
   MergeStages _stages;
   std::unique_ptr<duckdb::TemporaryMemoryState> _reservation;
   std::shared_ptr<MergeAdmission> _admission;
   std::shared_ptr<MergeWaker> _waker;
+  Clock::time_point _rests_until;
+  bool _works = false;
 };
 
 class SegmentMerge {
  public:
   SegmentMerge(std::shared_ptr<const SegmentDirectory> directory, uint64_t id,
                MergeDocMap& doc_map, const SegmentWriterOptions& options,
-               const MergeProgress& progress = {}, bool presorted = true);
+               const MergeProgress& progress = {}, bool presorted = true,
+               MergeProgress makes_way = {});
   SegmentMerge(const SegmentMerge&) = delete;
   SegmentMerge& operator=(const SegmentMerge&) = delete;
   ~SegmentMerge();

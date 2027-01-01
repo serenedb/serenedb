@@ -398,6 +398,8 @@ class Store final : public catalog::Running,
   std::atomic<uint64_t> _piece_requests{0};
   std::atomic<uint64_t> _cleanup_requests{0};
   std::atomic<uint32_t> _merges{0};
+  std::atomic<uint32_t> _merges_awaited{0};
+  std::pair<std::optional<Tick>, std::optional<Tick>> _seen_by_merges;
   StoreReplay _replay;
 };
 
@@ -451,6 +453,7 @@ class Store::Merge final {
 
   static void End(std::shared_ptr<Merge> merge);
   bool Progress();
+  bool MakesWay();
   MergeOutcome Commit();
 
   Entered _entered;
@@ -467,6 +470,7 @@ class Store::Merge final {
   std::optional<irs::MergeWriter> _merger;
   uint64_t _id = 0;
   MergeOrigin _origin;
+  bool _makes_way = false;
   absl::Status _error;
   MergeDone _done;
   std::optional<MergeContexts::Lease> _lease;

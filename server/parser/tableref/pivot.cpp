@@ -18,7 +18,6 @@
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "server/parser/expression/cast.hpp"
@@ -89,53 +88,6 @@ bool PivotColumnEntry::Equals(const PivotColumnEntry& other) const {
     });
 }
 
-bool PivotColumn::Equals(const PivotColumn& other) const {
-  if (!ParsedExpression::ListEquals(pivot_expressions,
-                                    other.pivot_expressions)) {
-    return false;
-  }
-  if (other.unpivot_names != unpivot_names) {
-    return false;
-  }
-  if (other.pivot_enum != pivot_enum) {
-    return false;
-  }
-  if (other.entries.size() != entries.size()) {
-    return false;
-  }
-  for (idx_t i = 0; i < entries.size(); i++) {
-    if (!entries[i].Equals(other.entries[i])) {
-      return false;
-    }
-  }
-  return subquery ? subquery->Equals(other.subquery.get()) : !other.subquery;
-}
-
-PivotColumn PivotColumn::Copy() const {
-  PivotColumn result;
-  for (auto& expr : pivot_expressions) {
-    result.pivot_expressions.push_back(expr->Copy());
-  }
-  result.unpivot_names = unpivot_names;
-  for (auto& entry : entries) {
-    result.entries.push_back(entry.Copy());
-  }
-  result.pivot_enum = pivot_enum;
-  result.subquery = subquery ? subquery->Copy() : nullptr;
-  return result;
-}
-
-//===--------------------------------------------------------------------===//
-// PivotColumnEntry
-//===--------------------------------------------------------------------===//
-PivotColumnEntry PivotColumnEntry::Copy() const {
-  PivotColumnEntry result;
-  result.values = values;
-  result.expr = expr ? expr->Copy() : nullptr;
-  result.alias = alias;
-  return result;
-}
-
 //===--------------------------------------------------------------------===//
 // PivotRef
 //===--------------------------------------------------------------------===//
@@ -186,53 +138,6 @@ std::string PivotRef::ToString() const {
       : std::string(),
     has_column_aliases ? ")" : "");
   return result;
-}
-
-bool PivotRef::Equals(const TableRef& other_p) const {
-  if (!TableRef::Equals(other_p)) {
-    return false;
-  }
-  auto& other = downCast<PivotRef>(other_p);
-  if (!source->Equals(*other.source)) {
-    return false;
-  }
-  if (!ParsedExpression::NamedListEquals(aggregates, other.aggregates)) {
-    return false;
-  }
-  if (pivots.size() != other.pivots.size()) {
-    return false;
-  }
-  for (idx_t i = 0; i < pivots.size(); i++) {
-    if (!pivots[i].Equals(other.pivots[i])) {
-      return false;
-    }
-  }
-  if (unpivot_names != other.unpivot_names) {
-    return false;
-  }
-  if (groups != other.groups) {
-    return false;
-  }
-  if (include_nulls != other.include_nulls) {
-    return false;
-  }
-  return true;
-}
-
-std::unique_ptr<TableRef> PivotRef::Copy() {
-  auto copy = std::make_unique<PivotRef>();
-  copy->source = source->Copy();
-  for (auto& aggr : aggregates) {
-    copy->aggregates.push_back(aggr->Copy());
-  }
-  copy->unpivot_names = unpivot_names;
-  for (auto& entry : pivots) {
-    copy->pivots.push_back(entry.Copy());
-  }
-  copy->groups = groups;
-  copy->include_nulls = include_nulls;
-  CopyProperties(*copy);
-  return std::move(copy);
 }
 
 }  // namespace duckdb

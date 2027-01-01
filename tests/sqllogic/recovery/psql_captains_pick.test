@@ -1,0 +1,27 @@
+control substitution on
+
+statement ok
+COPY (SELECT inet_server_port(), current_user, current_database())
+TO '${__TEST_DIR__}/arena' (FORMAT csv, HEADER false, DELIMITER '|');
+
+system ok
+IFS='|' read -r port captain league < "$__TEST_DIR__/arena" &&
+test -n "$port" && test -n "$captain" && test -n "$league" &&
+"${SDB_DRV_SERENEDB_BIN}" psql -X -h 127.0.0.1 -p "$port" -U "$captain" -d "$league" \
+    -c "CREATE ROLE team_radiant;" \
+    -c "CREATE ROLE pudge_mid;" \
+    -c "COMMENT ON ROLE pudge_mid IS 'Chinchopa''s last pick';" \
+    -c "GRANT team_radiant TO pudge_mid;" \
+    -c "ALTER ROLE pudge_mid LOGIN;" \
+    -c "ALTER ROLE pudge_mid RENAME TO pudge_support;"
+
+query
+SELECT rolname, rolcanlogin, shobj_description(oid, 'pg_authid') AS pick,
+       pg_has_role(oid, 'team_radiant', 'MEMBER') AS radiant
+FROM pg_roles WHERE rolname IN ('pudge_mid', 'pudge_support') ORDER BY rolname;
+----
+rolname	rolcanlogin	pick	radiant
+pudge_support	t	Chinchopa's last pick	t
+
+statement ok
+DROP ROLE pudge_support, team_radiant;

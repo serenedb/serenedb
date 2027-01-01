@@ -1,0 +1,16 @@
+include schema.inc
+
+query
+SELECT event_name, body
+FROM otel_parse_logs('ClUSUxJRCUIBAAAAAAAAKjsyOQoSCgdjYXB0YWluEgcKBVB1ZGdl6AQqChEKB3dlYXRoZXISBgoEcG9yZAoNCgdidXliYWNrEgIQAWIJQ2hpbmNob3Bh', 'protobuf');
+----
+event_name	body
+Chinchopa	{"buyback":true,"captain":"Pudge","weather":"pord"}
+
+query
+SELECT metric_name, epoch_ns("timestamp") AS tick, count, scale, zero_count,
+       positive_offset, positive_bucket_counts, negative_offset, negative_bucket_counts, aggregation_temporality
+FROM otel_parse_metrics_exponential_histogram('ClUSUxJRChFwdWRnZS5ob29rLm9mZnNldFI8CjgZQgEAAAAAAAAhCgAAAAAAAAAwATkBAAAAAAAAAEILCAMQAegEKhICAgPoBCpKCegEKhICAQIIBBAB', 'protobuf');
+----
+metric_name	tick	count	scale	zero_count	positive_offset	positive_bucket_counts	negative_offset	negative_bucket_counts	aggregation_temporality
+pudge.hook.offset	322	10	-1	1	-2	{1,2,3}	2	{1,2}	Delta

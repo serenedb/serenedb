@@ -1,0 +1,18 @@
+query
+WITH scores AS (
+    SELECT team, lane, variant_group_object(hero, score::VARIANT) EXPORT_STATE AS kills
+    FROM (VALUES ('Dire', 'mid', 'Pudge', 17), ('Dire', 'bot', 'Riki', 1),
+                 ('Radiant', 'top', 'Chen', 4), ('Radiant', 'top', 'Rubick', 3)) t(team, lane, hero, score)
+    GROUP BY team, lane
+), totals AS (
+    SELECT team, finalize(combine_aggr(kills)) AS stats FROM scores GROUP BY team
+), scoreboard AS (
+    SELECT team, stats::STRUCT("Riki" INT, "Rubick" INT, "Pudge" INT, "Chen" INT)::JSON::MAP(VARCHAR, INT) AS board
+    FROM totals
+)
+SELECT team, to_json(map_keys(board)) AS picks, to_json(map_values(board)) AS kills
+FROM scoreboard ORDER BY team;
+----
+team	picks	kills
+Dire	["Riki","Rubick","Pudge","Chen"]	[1,null,17,null]
+Radiant	["Riki","Rubick","Pudge","Chen"]	[null,3,null,4]

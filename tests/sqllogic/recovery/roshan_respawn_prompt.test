@@ -1,0 +1,26 @@
+control substitution on
+
+system ok
+NO_COLOR=1 SDB_HISTORY="$__TEST_DIR__/history" "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --interactive --bail \
+    --cmd ".read_line_version fallback" --cmd ".startup_text none" \
+    --cmd ".mode list" --cmd ".headers off" \
+    --cmd ".prompt '{color:green}{color:bold}Rosh {sql:SELECT 300 + 22}{color:reset}> ' 'wait> ' pick up down" \
+    > "$__TEST_DIR__/clock" <<'DRAFT'
+SELECT
+    'Aegis';
+.prompt '{highlight_element:prompt}{sql:SELECT 1 WHERE FALSE}/{sql:SELECT NULL}/{sql:SELECT 1, 2}/{sql:SELECT * FROM range(2)}> '
+.print respawn
+.prompt '{max_length:11}{color:underline}Пудж забрал аегис{color:reset}'
+.print denied
+DRAFT
+
+query
+SELECT line AS prompt
+FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/clock'))
+WHERE ends_with(line, 'Aegis') OR ends_with(line, 'respawn') OR ends_with(line, 'denied')
+ORDER BY prompt;
+----
+prompt
+#EMPTY#/#NULL#/#MULTIPLE_COLUMNS#/#MULTIPLE_ROWS#> Пудж ... D denied
+Rosh 322> #EMPTY#/#NULL#/#MULTIPLE_COLUMNS#/#MULTIPLE_ROWS#> respawn
+Rosh 322> wait> Aegis

@@ -168,6 +168,17 @@ struct AnyByteFinder {
       [&](size_t pos) IRS_FORCE_INLINE { on_delim(pos, size_t{1}); });
   }
 
+  template<typename OnPiece>
+  IRS_FORCE_INLINE void SplitAtRuns(bytes_view data, OnPiece&& on_piece) const
+    requires std::same_as<Few, FewRanges>
+  {
+    SDB_ASSERT(Blockable());
+    classify::SplitAtRuns(
+      data.data(), data.size(),
+      [&](const byte_type* block) IRS_FORCE_INLINE { return Classify(block); },
+      on_piece);
+  }
+
   ByteSet bytes;
   ByteClassifier classifier;
   Few few;

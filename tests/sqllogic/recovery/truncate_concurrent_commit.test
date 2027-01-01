@@ -32,7 +32,7 @@ n
 
 
 statement ok
-SET sdb_faults = 'pause_wal_sync'
+SET GLOBAL sdb_faults = 'pause_wal_sync'
 
 
 connection s1
@@ -41,7 +41,7 @@ COMMIT
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_wal_sync:parked'
+SET GLOBAL sdb_faults = '-pause_wal_sync:parked'
 
 
 connection s2
@@ -57,7 +57,7 @@ n
 
 
 statement ok
-SET sdb_faults = 'pause_wal_sync:release'
+SET GLOBAL sdb_faults = 'pause_wal_sync:release'
 
 
 wait

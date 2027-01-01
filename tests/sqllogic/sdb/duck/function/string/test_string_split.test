@@ -390,3 +390,16 @@ SELECT string_split_regex(s, p, 'i'), string_split_regex(s, p) FROM (VALUES ('aX
 ----
 {1,2,3}	{1,2A3}
 {a,b,c}	{aXb,c}
+
+show-column-names true
+
+query
+SELECT id, string_split_regex(s, sep) AS regex_parts, string_split(s, sep) AS plain_parts
+FROM (VALUES (1, 'aé', NULL), (2, 'a:b', ':'), (3, NULL, ':'), (4, '', NULL)) AS t(id, s, sep)
+ORDER BY id;
+----
+id	regex_parts	plain_parts
+1	NULL	{a,é}
+2	{a,b}	{a,b}
+3	NULL	NULL
+4	NULL	{}

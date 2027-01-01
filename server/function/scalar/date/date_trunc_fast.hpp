@@ -22,8 +22,6 @@
 
 #include <absl/functional/overload.h>
 
-#include <optional>
-
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
@@ -37,9 +35,7 @@ struct DateTruncFast {
   template<typename TA, typename TR>
   static void Execute(DatePartSpecifier part, const Vector& input,
                       Vector& result, idx_t count) {
-    DateTruncUnit unit;
-    const BucketStartBatch batch(
-      DateTrunc::TryGetUnit(part, unit) ? std::optional(unit) : std::nullopt);
+    const BucketStartBatch batch(DateTrunc::UnitOf(part));
     DateTrunc::Dispatch(part, [&](auto op) {
       const auto truncate = [](TA value) {
         return Value::IsFinite(value)

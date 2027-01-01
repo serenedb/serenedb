@@ -4,14 +4,14 @@ control substitution on
 # together within a second, and the counts below are what prove where the rows
 # went.
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE wbuf(a INTEGER, b TEXT)
   WITH (compaction_interval = 0);
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 # Single-threaded, so the insert takes the serial path the write buffer governs
 # -- a parallel insert already writes its own segments and never fills it.
@@ -272,7 +272,7 @@ DROP TABLE wmixb;
 ###############################################################################
 
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 statement error connection closed
 INSERT INTO wbuf VALUES (20001, 'small_a'), (20002, 'small_b');
@@ -309,7 +309,7 @@ SET threads = 1;
 
 connection small_after
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection small_after
 statement error connection closed
@@ -347,7 +347,7 @@ SET threads = 1;
 
 connection after_commit
 statement ok
-SET sdb_faults = 'crash_before_commit';
+SET GLOBAL sdb_faults = 'crash_before_commit';
 
 connection after_commit
 statement error connection closed
@@ -372,7 +372,7 @@ n	d
 
 connection before_commit
 statement ok
-SET sdb_faults = 'search_feed_pending_fails';
+SET GLOBAL sdb_faults = 'search_feed_pending_fails';
 
 connection before_commit
 statement error intentional debug error
@@ -380,7 +380,7 @@ INSERT INTO wbuf VALUES (30001, 'never');
 
 connection before_commit
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 # Same connection, so the server is still up and the transaction only failed.
 connection before_commit

@@ -130,41 +130,6 @@ struct NotDistinctFrom {
   }
 };
 
-struct DistinctGreaterThan {
-  template<typename T>
-  static inline bool Operation(const T& left, const T& right, bool left_null,
-                               bool right_null) {
-    if (left_null || right_null) {
-      return !right_null;
-    }
-    return GreaterThan::Operation(left, right);
-  }
-};
-
-struct DistinctGreaterThanEquals {
-  template<typename T>
-  static inline bool Operation(const T& left, const T& right, bool left_null,
-                               bool right_null) {
-    return !DistinctGreaterThan::Operation(right, left, right_null, left_null);
-  }
-};
-
-struct DistinctLessThan {
-  template<typename T>
-  static inline bool Operation(const T& left, const T& right, bool left_null,
-                               bool right_null) {
-    return DistinctGreaterThan::Operation(right, left, right_null, left_null);
-  }
-};
-
-struct DistinctLessThanEquals {
-  template<typename T>
-  static inline bool Operation(const T& left, const T& right, bool left_null,
-                               bool right_null) {
-    return !DistinctGreaterThan::Operation(left, right, left_null, right_null);
-  }
-};
-
 struct DistinctComparator {
   template<typename T>
   static inline int8_t Operation(const T& left, const T& right, bool left_null,

@@ -14,7 +14,7 @@ statement ok
 SET SESSION enable_optimizer = false;
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 query
 SELECT hero, ST_X(ward) AS x, ST_Y(ward) AS y, typeof(ward) AS crs,
@@ -47,4 +47,4 @@ Chinchopa	3	5	GEOMETRY('OGC:CRS84')	POINT (2 4)
 Pudge	7	9	GEOMETRY('OGC:CRS84')	NULL
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

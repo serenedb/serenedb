@@ -36,6 +36,7 @@
 #include "iresearch/types/cast/local_state.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
@@ -512,6 +513,12 @@ class BoundSimpleFunction {
   LogicalType logical_return_type;
 };
 
+inline void RequireKnown(const LogicalType& type) {
+  if (type.IsUnknown()) {
+    throw irs::ParameterNotResolved{};
+  }
+}
+
 class BindFunctionInput {
  public:
   BindFunctionInput(ClientContext& context, const BoundSimpleFunction& function,
@@ -527,6 +534,8 @@ class BindFunctionInput {
     return _arguments;
   }
   std::string_view GetArgumentName(idx_t index) const noexcept;
+
+  void RequireKnownTypes() const;
 
   Value GetConstant(idx_t index, bool accept_null = true) const;
   Value GetNonNullConstant(idx_t index) const {

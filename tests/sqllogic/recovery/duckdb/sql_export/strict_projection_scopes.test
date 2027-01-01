@@ -6,7 +6,7 @@ SET preserve_insertion_order = true;
 foreach mode '' 'verify_statement_explain_sql_strict'
 
 statement ok
-SET sdb_faults = ${mode};
+SET GLOBAL sdb_faults = ${mode};
 
 query
 SELECT q.b, q.a, q.b
@@ -90,6 +90,6 @@ smaller
 t
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 endloop

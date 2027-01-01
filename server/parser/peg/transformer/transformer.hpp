@@ -105,8 +105,7 @@ class PEGTransformer {
     : options(options_p), tokens(tokens_p) {}
 
  public:
-  //! Bridges between string-typed and Identifier-typed rule results, and takes
-  //! a rule's strings as Identifiers.
+  //! Bridges between string-typed and Identifier-typed rule results.
   template<typename T>
   T Transform(ParseResult& parse_result) {
     if constexpr (std::is_same_v<T, std::string> ||
@@ -135,11 +134,6 @@ class PEGTransformer {
     } else if constexpr (std::is_same_v<T, Identifier>) {
       if (transform.template Returns<std::string>()) {
         return Identifier(Run<std::string>(transform, parse_result));
-      }
-    } else if constexpr (std::is_same_v<T, std::vector<Identifier>>) {
-      if (transform.template Returns<std::vector<std::string>>()) {
-        return StringsToIdentifiers(
-          Run<std::vector<std::string>>(transform, parse_result));
       }
     }
     ThrowUnexpectedResult(parse_result);
@@ -194,7 +188,7 @@ class PEGTransformer {
   void RequireNoInto() const;
   bool IsWindowFrameDefault(WindowBoundary start, WindowBoundary end);
   void RegisterWindowClause(const Identifier& window_name,
-                            const WindowExpression& window);
+                            std::unique_ptr<WindowExpression> window);
   std::unique_ptr<WindowExpression> GetWindowClause(
     const Identifier& window_name);
   static std::string FoldKeyword(ParseResult& keyword) {
@@ -316,6 +310,17 @@ class PEGTransformerFactory {
   static bool ExpressionIsEmptyStar(const ParsedExpression& expr);
 
   [[noreturn]] static void ThrowRedundantOptions();
+  template<typename T>
+  static void TakeOnce(std::optional<T>& merged,
+                       const std::optional<T>& added) {
+    if (!added) {
+      return;
+    }
+    if (merged) {
+      ThrowRedundantOptions();
+    }
+    merged = added;
+  }
   static void RequireName(std::string_view name);
   static std::string KeywordsOf(ParseResult& parse_result);
   static ObjectType ObjectTypeOf(ParseResult& parse_result);
@@ -324,6 +329,8 @@ class PEGTransformerFactory {
                                  std::span<const Identifier> schemas,
                                  const Identifier& name);
   static std::string ConstantText(const ParsedExpression& expression);
+  static std::unique_ptr<ParsedExpression> NameAsText(
+    std::unique_ptr<ParsedExpression> value);
   static int64_t IntegerOf(const ParsedExpression& expression);
   static sdb::catalog::Options ValuesOf(const ParsedOptions& options);
   static ObjectName NameOf(ObjectType type, const QualifiedName& name);

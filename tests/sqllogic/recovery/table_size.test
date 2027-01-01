@@ -97,8 +97,37 @@ index_fsm_is_empty
 t
 
 
+query
+SELECT pg_indexes_size('t') AS separate_bytes,
+       pg_total_relation_size('t') = pg_table_size('t') AS total_matches;
+----
+separate_bytes	total_matches
+0	t
+
+
 statement ok
-SET sdb_faults = 'crash_on_packet';
+CREATE VIEW v AS SELECT * FROM t;
+
+
+statement ok
+CREATE INDEX v_idx ON v USING inverted(name test_english);
+
+
+statement ok
+VACUUM (FLUSH_INDEX) v_idx;
+
+
+query
+SELECT pg_relation_size('v_idx') > 0 AS stored,
+       pg_indexes_size('v') = pg_relation_size('v_idx') AS indexes_match,
+       pg_total_relation_size('v') = pg_relation_size('v_idx') AS total_matches;
+----
+stored	indexes_match	total_matches
+t	t	t
+
+
+statement ok
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 query error connection closed

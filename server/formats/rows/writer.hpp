@@ -194,8 +194,8 @@ class TextListColumn {
   TextColumn child;
   TextListSyntax syntax;
   idx_t child_first = 0;
-  std::vector<uint32_t> child_sizes;
-  std::vector<char*> child_cursors;
+  irs::ScratchVector<uint32_t> child_sizes;
+  irs::ScratchVector<char*> child_cursors;
 };
 
 class TextRows {

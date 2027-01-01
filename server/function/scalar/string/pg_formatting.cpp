@@ -3224,11 +3224,9 @@ NumberText PrepareInt32(int32_t value, NumDesc& num) {
   int64_t shifted = value;
   int32_t zeros = 0;
   if (num.Has(kNumMulti)) {
-    constexpr std::array<int64_t, 10> kPowers = {
-      1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000,
-    };
-    const auto step = std::min<int32_t>(num.multi, kPowers.size() - 1);
-    shifted *= kPowers[step];
+    const auto step =
+      std::min(num.multi, std::numeric_limits<int32_t>::digits10);
+    shifted *= duckdb::kPowersOfTen<int64_t>[step];
     zeros = value == 0 ? 0 : num.multi - step;
     num.pre += num.multi;
   }

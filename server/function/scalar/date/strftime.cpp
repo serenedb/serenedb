@@ -211,13 +211,17 @@ struct StrpTimeFunction {
       format_value.type() == LogicalType::LIST(LogicalType::VARCHAR);
     if (is_list) {
       const auto& children = ListValue::GetChildren(format_value);
-      if (children.empty()) {
+      formats.reserve(children.size());
+      for (const auto& child : children) {
+        if (!child.IsNull()) {
+          add_format(child);
+        }
+      }
+      if (formats.empty()) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("strptime format list must not be empty"),
                         CURSOR_POS(location));
       }
-      formats.reserve(children.size());
-      absl::c_for_each(children, add_format);
     } else if (format_value.type().id() == LogicalTypeId::VARCHAR) {
       add_format(format_value);
     } else {

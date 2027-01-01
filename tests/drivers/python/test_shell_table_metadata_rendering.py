@@ -51,6 +51,25 @@ def test_long_column_name(shell):
     result = test.run()
     result.check_stdout("\u2026")
 
+@pytest.mark.parametrize("name_length", [1, 50, 62, 65, 200])
+@pytest.mark.parametrize("default_length", [1, 200])
+def test_long_names_and_defaults_fit_the_width(shell, name_length, default_length):
+    name = 'n' * name_length
+    default = 'd' * default_length
+    test = (
+        ShellTest(shell)
+        .statement(".maxwidth 80")
+        .statement(f"CREATE TABLE heroes(\"{name}\" TEXT DEFAULT '{default}', b INTEGER NOT NULL);")
+        .statement("DESCRIBE heroes;")
+    )
+
+    result = test.run()
+    result.check_stderr(None)
+    frame = [line for line in result.stdout.splitlines() if line.startswith(('\u250c', '\u2502', '\u2514'))]
+    assert len(frame) == 6
+    assert len({len(line) for line in frame}) == 1
+    assert len(frame[0]) <= 80
+
 def test_long_type_name(shell):
     test = (
         ShellTest(shell)

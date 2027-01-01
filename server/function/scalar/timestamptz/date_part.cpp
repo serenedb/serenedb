@@ -62,12 +62,6 @@ struct ICUDatePart : public ICUDateFunc {
     return ExtractField(calendar, CAL_ERA) > 0 ? period : -period;
   }
 
-  static int64_t ExtractISOField(Calendar* calendar, CalendarField field) {
-    calendar->SetFirstDayOfWeek(CAL_MONDAY);
-    calendar->SetMinimalDaysInFirstWeek(4);
-    return ExtractField(calendar, field);
-  }
-
   static int64_t ExtractPart(Calendar* calendar, DatePartSpecifier part) {
     switch (part) {
       case DatePartSpecifier::ERA:
@@ -129,11 +123,7 @@ struct ICUDatePart : public ICUDateFunc {
   }
 
   static string_t MonthName(Calendar* calendar) {
-    const auto mm = ExtractField(calendar, CAL_MONTH);
-    if (mm == 12) {
-      return "Undecimber";
-    }
-    return Date::MONTH_NAMES[mm];
+    return Date::MONTH_NAMES[ExtractField(calendar, CAL_MONTH)];
   }
 
   template<typename RESULT_TYPE, typename EXTRACT>

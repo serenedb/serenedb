@@ -80,56 +80,21 @@ void CopyImmutableList(const Vector& source, Vector& target,
                           target_offset, copy_count);
   auto sdata = FlatVector::GetData<list_entry_t>(source);
   auto tdata = FlatVector::GetDataMutable<list_entry_t>(target);
-  idx_t child_size = ListVector::GetListSize(target);
-  idx_t total = 0;
-  idx_t first_offset = 0;
-  bool contiguous = true;
-  for (idx_t i = 0; i < copy_count; i++) {
-    auto target_idx = target_offset + i;
-    if (!target_validity.RowIsValid(target_idx)) {
-      tdata[target_idx].offset = 0;
-      tdata[target_idx].length = 0;
-      continue;
-    }
-    auto& source_entry = sdata[sel.get_index(source_offset + i)];
-    if (source_entry.length != 0) {
-      if (total == 0) {
-        first_offset = source_entry.offset;
-      } else if (source_entry.offset != first_offset + total) {
-        contiguous = false;
-      }
-    }
-    tdata[target_idx].offset = child_size;
-    tdata[target_idx].length = source_entry.length;
-    child_size += source_entry.length;
-    total += source_entry.length;
-  }
-  if (total == 0) {
+  const VectorRows rows(sel, FlatVector::Validity(source));
+  const auto source_end = source_offset + copy_count;
+  const auto elements = ListVector::ElementsOf(
+    ListVector::GetChild(source), sdata, rows, source_offset, source_end);
+  const auto base = ListVector::GetListSize(target);
+  const auto size = ListVector::PackLists(
+    sdata, rows, source_offset, source_end, base, tdata + target_offset);
+  if (size == base) {
     return;
   }
-  ListVector::Reserve(target, child_size);
-  auto& source_child = ListVector::GetChild(source);
-  auto& target_child = ListVector::GetChildMutable(target);
-  if (contiguous) {
-    CopyImmutable(source_child, target_child,
-                  *FlatVector::IncrementalSelectionVector(),
-                  first_offset + total, first_offset, child_size - total);
-  } else {
-    SelectionVector child_sel(total);
-    idx_t child_idx = 0;
-    for (idx_t i = 0; i < copy_count; i++) {
-      if (!target_validity.RowIsValid(target_offset + i)) {
-        continue;
-      }
-      auto& source_entry = sdata[sel.get_index(source_offset + i)];
-      for (idx_t j = 0; j < source_entry.length; j++) {
-        child_sel.set_index(child_idx++, source_entry.offset + j);
-      }
-    }
-    CopyImmutable(source_child, target_child, child_sel, total, 0,
-                  child_size - total);
-  }
-  ListVector::SetListSize(target, child_size);
+  ListVector::Reserve(target, size);
+  CopyImmutable(elements, ListVector::GetChildMutable(target),
+                *FlatVector::IncrementalSelectionVector(), elements.size(), 0,
+                base);
+  ListVector::SetListSize(target, size);
 }
 
 void CopyImmutable(const Vector& source_p, Vector& target,

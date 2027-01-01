@@ -197,50 +197,26 @@ static void ListFillLoop(const Vector& vector, Vector& result,
     return;
   }
 
-  auto entries = vector.Values<list_entry_t>();
-  idx_t selected = 0;
-  bool in_order = true;
-  for (idx_t i = 0; i < count; i++) {
-    auto entry = entries[i];
-    if (!entry.IsValid()) {
-      continue;
-    }
-    const auto& list_entry = entry.GetValue();
-    in_order =
-      in_order && (list_entry.length == 0 || list_entry.offset == selected);
-    selected += list_entry.length;
-  }
-  if (in_order && selected == ListVector::GetListSize(vector)) {
-    ListVector::Append(result, list_child, selected);
-  } else {
-    SelectionVector child_sel(selected);
-    idx_t child_idx = 0;
-    for (idx_t i = 0; i < count; i++) {
-      auto entry = entries[i];
-      if (!entry.IsValid()) {
-        continue;
-      }
-      const auto& list_entry = entry.GetValue();
-      for (idx_t k = 0; k < list_entry.length; k++) {
-        child_sel.set_index(child_idx++, list_entry.offset + k);
-      }
-    }
-    ListVector::Append(result, list_child, child_sel, selected);
-  }
+  UnifiedVectorFormat format;
+  vector.ToUnifiedFormat(format);
+  const VectorRows rows(format);
+  const auto* const lists = UnifiedVectorFormat::GetData<list_entry_t>(format);
+  const auto elements =
+    ListVector::ElementsOf(list_child, lists, rows, 0, count);
+  ListVector::Append(result, elements, elements.size());
 
   auto res = FlatVector::GetDataMutable<list_entry_t>(result);
   auto& result_mask = FlatVector::ValidityMutable(result);
   idx_t child_offset = offset;
   for (idx_t i = 0; i < count; i++) {
-    auto entry = entries[i];
+    const auto* const list = rows.Find(lists, i);
     const auto res_idx = sel.get_index(i);
-    if (!entry.IsValid()) {
+    if (!list) {
       result_mask.SetInvalid(res_idx);
       continue;
     }
-    const auto length = entry.GetValue().length;
-    res[res_idx] = list_entry_t(child_offset, length);
-    child_offset += length;
+    res[res_idx] = list_entry_t(child_offset, list->length);
+    child_offset += list->length;
   }
 }
 

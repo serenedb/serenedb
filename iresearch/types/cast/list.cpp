@@ -55,9 +55,6 @@ bool ListCast::ListToListCast(Vector& source, Vector& result, idx_t count,
                               CastParameters& parameters) {
   auto& cast_data = downCast<ChildCastData>(*parameters.cast_data);
 
-  auto source_data = source.Values<list_entry_t>();
-  auto& source_cc = ListVector::GetChildMutable(source);
-  auto source_size = ListVector::GetListSize(source);
   CastParameters child_parameters(parameters,
                                   cast_data.child_cast_info.GetCastData(),
                                   parameters.local_state);
@@ -68,77 +65,28 @@ bool ListCast::ListToListCast(Vector& source, Vector& result, idx_t count,
   // repeats the same entry for every row, so only the first entry is inspected
   const auto is_constant =
     source.GetVectorType() == VectorType::CONSTANT_VECTOR;
-  const idx_t entry_count = is_constant ? std::min<idx_t>(count, 1) : count;
-  idx_t child_count = 0;
-  bool covers_child = true;
-  for (idx_t r = 0; r < entry_count; r++) {
-    auto source_list = source_data[r];
-    if (!source_list.IsValid()) {
-      continue;
-    }
-    auto entry = source_list.GetValue();
-    covers_child = covers_child && entry.offset == child_count;
-    child_count += entry.length;
-  }
-  covers_child = covers_child && child_count == source_size;
+  UnifiedVectorFormat format;
+  source.ToUnifiedFormat(format);
+  const VectorRows rows(format);
+  const auto* const lists = UnifiedVectorFormat::GetData<list_entry_t>(format);
+  auto elements =
+    ListVector::ElementsOf(ListVector::GetChild(source), lists, rows, 0,
+                           is_constant ? std::min<idx_t>(count, 1) : count);
 
-  if (covers_child) {
-    // the lists cover the child vector exactly and in order - cast it as-is and
-    // keep the entries
-    auto result_data = FlatVector::Writer<list_entry_t>(result, count);
-    for (idx_t r = 0; r < count; r++) {
-      auto source_list = source_data[r];
-      if (!source_list.IsValid()) {
-        result_data.WriteNull();
-        continue;
-      }
-      result_data.WriteValue(source_list.GetValue());
-    }
-    ListVector::Reserve(result, source_size);
-    auto& append_vector = ListVector::GetChildMutable(result);
-    bool all_succeeded = cast_data.child_cast_info.Cast(
-      source_cc, append_vector, source_size, child_parameters);
-    ListVector::SetListSize(result, source_size);
-    D_ASSERT(ListVector::GetListSize(result) == source_size);
-    return all_succeeded;
+  auto* const packed = FlatVector::GetDataMutable<list_entry_t>(result);
+  if (is_constant) {
+    std::fill_n(packed, count, list_entry_t(0, elements.size()));
+  } else {
+    ListVector::PackLists(lists, rows, 0, count, 0, packed);
   }
+  FlatVector::ValidityMutable(result).CopySel(format.validity, *format.sel, 0,
+                                              0, count);
 
-  // gather the referenced elements in list order, so only those are cast
-  SelectionVector child_sel(child_count);
-  idx_t child_offset = 0;
-  for (idx_t r = 0; r < entry_count; r++) {
-    auto source_list = source_data[r];
-    if (!source_list.IsValid()) {
-      continue;
-    }
-    auto entry = source_list.GetValue();
-    for (idx_t i = 0; i < entry.length; i++) {
-      child_sel.set_index(child_offset + i, entry.offset + i);
-    }
-    child_offset += entry.length;
-  }
-
-  auto result_data = FlatVector::Writer<list_entry_t>(result, count);
-  child_offset = 0;
-  for (idx_t r = 0; r < count; r++) {
-    auto source_list = source_data[r];
-    if (!source_list.IsValid()) {
-      result_data.WriteNull();
-      continue;
-    }
-    auto entry = source_list.GetValue();
-    result_data.WriteValue(list_entry_t(child_offset, entry.length));
-    if (!is_constant) {
-      child_offset += entry.length;
-    }
-  }
-
-  Vector source_slice(source_cc, child_sel, child_count);
-  ListVector::Reserve(result, child_count);
-  auto& append_vector = ListVector::GetChildMutable(result);
-  bool all_succeeded = cast_data.child_cast_info.Cast(
-    source_slice, append_vector, child_count, child_parameters);
-  ListVector::SetListSize(result, child_count);
+  ListVector::Reserve(result, elements.size());
+  const bool all_succeeded = cast_data.child_cast_info.Cast(
+    elements, ListVector::GetChildMutable(result), elements.size(),
+    child_parameters);
+  ListVector::SetListSize(result, elements.size());
   return all_succeeded;
 }
 

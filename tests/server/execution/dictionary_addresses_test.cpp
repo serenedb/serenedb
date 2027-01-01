@@ -224,8 +224,7 @@ TEST(DictionaryAddressesTest, GroupsOfDictionariesOfEverySizeAreCounted) {
     context, allocator, types, std::vector<LogicalType>{},
     std::vector{duckdb::AggregateObject{
       duckdb::BoundAggregateFunction{duckdb::CountStarFun::GetFunction()},
-      nullptr, 0, sizeof(int64_t), duckdb::AggregateType::NON_DISTINCT,
-      duckdb::PhysicalType::INT64}}};
+      nullptr, 0, sizeof(int64_t), duckdb::PhysicalType::INT64}}};
   std::map<int64_t, size_t> expected;
   for (const auto& [id, entries, first_key] :
        {Batch{"few", 3, 0}, Batch{"many", 5000, 1}, Batch{"few", 3, 0},
@@ -252,7 +251,7 @@ TEST(DictionaryAddressesTest, GroupsOfDictionariesOfEverySizeAreCounted) {
     chunk.data[0].Dictionary(dictionary, rows, kRows);
     chunk.SetChildCardinality(kRows);
     duckdb::DataChunk payload;
-    table.AddChunk(chunk, payload, {0});
+    table.AddChunk(chunk, payload);
   }
   EXPECT_EQ(expected.size(), table.Count());
   const auto key_offset = table.GetLayout().GetOffsets()[0];

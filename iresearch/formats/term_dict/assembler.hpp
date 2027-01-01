@@ -183,9 +183,8 @@ void SealBlock(BlockAssembler& assembler, Sink&& sink) {
     return;
   }
   assembler.records.Close();
-  const uint64_t records = assembler.records.Bytes();
-  const uint64_t size = assembler.encoder.Seal(records);
-  sink(assembler.encoder.Block(), assembler.records, size, records);
+  const uint64_t size = assembler.encoder.Seal(assembler.records.Bytes());
+  sink(assembler.encoder.Block(), assembler.records, size);
   assembler.encoder.Reset();
   assembler.records.Restart();
 }

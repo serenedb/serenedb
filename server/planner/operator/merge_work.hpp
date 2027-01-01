@@ -20,18 +20,26 @@
 
 #pragma once
 
-#include "server/function/scalar/string/regexp.hpp"
+#include "iresearch/index/merge/plan.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 
-//! First-match regexp_replace with a constant pattern and a constant
-//! replacement: the replacement is validated once (on the first non-NULL row,
-//! as the per-row path does), rows without a match are returned as-is without a
-//! copy, and a match is rewritten into a reused buffer instead of copying the
-//! whole input.
-struct RegexpReplaceConstant {
-  static void Execute(const Vector& strings, string_t replace,
-                      RegexLocalState& lstate, Vector& result);
+class LogicalMergeWork final : public LogicalOperator {
+ public:
+  static constexpr auto TYPE = LogicalOperatorType::LOGICAL_MERGE_WORK;
+
+  explicit LogicalMergeWork(irs::MergePlan& plan)
+    : LogicalOperator{TYPE}, plan{plan} {}
+
+  bool RequireOptimizer() const final { return false; }
+  bool SupportSerialization() const final { return false; }
+
+  irs::MergePlan& plan;
+
+ private:
+  void ResolveTypes() final { types.emplace_back(LogicalType::BIGINT); }
 };
 
 }  // namespace duckdb

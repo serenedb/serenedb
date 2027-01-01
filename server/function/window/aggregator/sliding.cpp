@@ -28,6 +28,7 @@
 #include "server/function/aggregate_frame_kernels.hpp"
 #include "server/function/window/collection.hpp"
 #include "server/planner/expression/window.hpp"
+#include "server/planner/expression/window_bounds.hpp"
 
 namespace duckdb {
 
@@ -36,6 +37,10 @@ class WindowSlidingGlobalState : public WindowAggregatorGlobalState {
   static constexpr idx_t FANOUT = 16;
   static constexpr idx_t BUILD_ROWS = FANOUT * FANOUT * FANOUT;
   static constexpr idx_t MAX_SUFFIXES = 256;
+  static constexpr idx_t MAX_ROWS_WITHOUT_NODES = MAX_SUFFIXES - FANOUT;
+  static_assert(MAX_ROWS_WITHOUT_NODES < FANOUT * FANOUT,
+                "a level 1 node at the end of a group must count as rows with "
+                "nodes");
 
   WindowSlidingGlobalState(ClientContext& client,
                            const WindowSlidingAggregator& aggregator,
@@ -48,6 +53,9 @@ class WindowSlidingGlobalState : public WindowAggregatorGlobalState {
   }
 
   bool HasTree() const { return !levels.empty(); }
+  bool HasNodes(const idx_t begin, const idx_t end) const {
+    return end > (begin + FANOUT - 1) / FANOUT * FANOUT + rows_without_nodes;
+  }
   bool StartsPartition(const idx_t row) const {
     return partition_mask.RowIsValid(row);
   }
@@ -58,6 +66,7 @@ class WindowSlidingGlobalState : public WindowAggregatorGlobalState {
   void Build(WindowCursor& cursor, ArenaAllocator& arena, idx_t width);
 
   const AggregateFrameKernels& kernels;
+  const idx_t short_frame_rows;
   std::vector<std::unique_ptr<data_t[]>> levels;
 
  private:
@@ -76,6 +85,7 @@ class WindowSlidingGlobalState : public WindowAggregatorGlobalState {
   };
 
   const ValidityMask& partition_mask;
+  const idx_t rows_without_nodes;
   const idx_t count;
   SharedSteps steps{BUILD_STEPS};
 };
@@ -85,7 +95,10 @@ WindowSlidingGlobalState::WindowSlidingGlobalState(
   const idx_t group_count, const ValidityMask& partition_mask)
   : WindowAggregatorGlobalState(client, aggregator, group_count),
     kernels(*aggr.function.GetFrameKernels()),
+    short_frame_rows(HasPeerBounds(aggregator.wexpr) ? 0 : FANOUT),
     partition_mask(partition_mask),
+    rows_without_nodes(HasPeerBounds(aggregator.wexpr) ? MAX_ROWS_WITHOUT_NODES
+                                                       : 0),
     count(group_count) {}
 
 void WindowSlidingGlobalState::Allocate(const idx_t width) {
@@ -107,13 +120,16 @@ template<typename OP>
 void WindowSlidingGlobalState::ForEachNodeRange(idx_t begin, const idx_t end,
                                                 const idx_t node_rows,
                                                 OP&& operation) const {
+  const auto first = begin;
   while (begin < end) {
     idx_t n = 1;
     const auto partition =
       WindowBoundariesState::FindNextStart(partition_mask, begin + 1, end, n);
     const auto stop = n ? end : partition - partition % node_rows;
     if (begin < stop) {
-      operation(begin, stop);
+      if (HasNodes(begin, partition) || n || begin == first) {
+        operation(begin, stop);
+      }
       begin = stop;
     } else {
       begin += node_rows;
@@ -232,7 +248,7 @@ WindowFrameSlider::WindowFrameSlider(const WindowSlidingGlobalState& gstate,
 }
 
 void WindowFrameSlider::SeekRest(const idx_t row) {
-  if (rest_cursor->RowIsVisible(row)) {
+  if (rest_cursor->state.Contains(row)) {
     return;
   }
   if (kernels.has_strings) {
@@ -286,7 +302,7 @@ void WindowFrameSlider::AddRange(const idx_t begin, const idx_t end) {
 }
 
 void WindowFrameSlider::Restart(const idx_t begin, const idx_t end) {
-  if (end - begin <= FANOUT && gstate.StartsPartition(begin)) {
+  if (end - begin <= gstate.short_frame_rows && gstate.StartsPartition(begin)) {
     kernels.initialize(slide.suffixes, 1);
     kernels.initialize(slide.rest, 1);
     arena.Reset();
@@ -312,7 +328,11 @@ void WindowFrameSlider::Restart(const idx_t begin, const idx_t end) {
 
   kernels.initialize(slide.rest, 1);
   arena.Reset();
-  AddRange(middle, end);
+  if (gstate.HasNodes(begin, end)) {
+    AddRange(middle, end);
+  } else {
+    AddRows(middle, end);
+  }
 
   slide.begin = begin;
   slide.middle = middle;

@@ -21,12 +21,13 @@
 #include "server/network/pg/handshake.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/base/internal/endian.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -62,13 +63,12 @@ std::string_view AuthDescription(uint32_t request) {
 
 void StoreParameter(std::vector<ServerParameter>& parameters,
                     std::string_view payload) {
-  const auto separator = payload.find('\0');
-  if (separator == std::string_view::npos) {
+  WireReader message{payload};
+  const auto name = message.Text();
+  const auto value = message.Text();
+  if (!message.Ok()) {
     return;
   }
-  const auto name = payload.substr(0, separator);
-  auto value = payload.substr(separator + 1);
-  value = value.substr(0, value.find('\0'));
   const auto it = absl::c_find_if(
     parameters,
     [&](const ServerParameter& entry) { return entry.name == name; });
@@ -171,30 +171,15 @@ std::string ServerIdentity(const ConnHost& host, std::string_view address) {
                       host.port, " failed");
 }
 
-std::string_view CheckConnInfo(const ConnInfo& conninfo) {
-  if (conninfo.sslrootcert != "system") {
+std::string CheckConnInfo(const ConnInfo& conninfo) {
+  if (conninfo.sslrootcert != "system" ||
+      conninfo.sslmode == SslMode::VerifyFull) {
     return {};
   }
-  switch (conninfo.sslmode) {
-    case SslMode::Disable:
-      return "weak sslmode \"disable\" may not be used with "
-             "sslrootcert=system (use \"verify-full\")";
-    case SslMode::Allow:
-      return "weak sslmode \"allow\" may not be used with "
-             "sslrootcert=system (use \"verify-full\")";
-    case SslMode::Prefer:
-      return "weak sslmode \"prefer\" may not be used with "
-             "sslrootcert=system (use \"verify-full\")";
-    case SslMode::Require:
-      return "weak sslmode \"require\" may not be used with "
-             "sslrootcert=system (use \"verify-full\")";
-    case SslMode::VerifyCa:
-      return "weak sslmode \"verify-ca\" may not be used with "
-             "sslrootcert=system (use \"verify-full\")";
-    case SslMode::VerifyFull:
-      break;
-  }
-  return {};
+  return absl::StrCat("weak sslmode \"",
+                      magic_enum::enum_name(conninfo.sslmode),
+                      "\" may not be used with sslrootcert=system (use "
+                      "\"verify-full\")");
 }
 
 SslAnswer OnSslAnswer(char answer, SslMode mode, std::string& error) {
@@ -355,11 +340,9 @@ bool Handshake::CheckRequest(uint32_t request) {
 Handshake::Step Handshake::StartSasl(std::string_view mechanisms,
                                      duckdb::message::Buffer& out) {
   std::string_view selected;
-  while (!mechanisms.empty()) {
-    const auto end = mechanisms.find('\0');
-    const auto mechanism = mechanisms.substr(0, end);
-    mechanisms.remove_prefix(end == std::string_view::npos ? mechanisms.size()
-                                                           : end + 1);
+  WireReader offered{mechanisms};
+  for (;;) {
+    const auto mechanism = offered.Text();
     if (mechanism.empty()) {
       break;
     }
@@ -534,15 +517,13 @@ Handshake::Step Handshake::Authenticate(uint32_t request, std::string_view data,
 Handshake::Step Handshake::Negotiate(std::string_view payload) {
   constexpr std::string_view kInvalid =
     "received invalid protocol negotiation message: ";
-  if (payload.size() < 2 * kInt32) {
-    return Fail(ERRCODE_PROTOCOL_VIOLATION,
-                absl::StrCat(kInvalid, "message too short"));
-  }
-  const uint32_t version = absl::big_endian::Load32(payload.data());
-  const auto unsupported =
-    static_cast<int32_t>(absl::big_endian::Load32(payload.data() + kInt32));
+  WireReader message{payload};
+  const auto version = message.Read<uint32_t>();
+  const auto unsupported = message.Read<int32_t>();
   std::string_view problem;
-  if (version > _version) {
+  if (!message.Ok()) {
+    problem = "message too short";
+  } else if (version > _version) {
     problem = "server requested downgrade to a higher-numbered version";
   } else if (version < kProtocol30) {
     problem = "server requested downgrade to pre-3.0 protocol version";
@@ -568,13 +549,11 @@ Handshake::Step Handshake::Negotiate(std::string_view payload) {
   if (unsupported == 0) {
     return Step::Continue;
   }
-  const auto names = payload.substr(2 * kInt32);
-  const auto end = names.find('\0');
-  if (end == std::string_view::npos) {
+  const auto name = message.Text();
+  if (!message.Ok()) {
     return Fail(ERRCODE_PROTOCOL_VIOLATION,
                 absl::StrCat(kInvalid, "message too short"));
   }
-  const auto name = names.substr(0, end);
   return Fail(
     ERRCODE_PROTOCOL_VIOLATION,
     name.starts_with("_pq_.")
@@ -603,13 +582,15 @@ Handshake::Step Handshake::On(char type, std::string_view payload,
     switch (type) {
       case PQ_MSG_NEGOTIATE_PROTOCOL_VERSION:
         return Negotiate(payload);
-      case PQ_MSG_AUTHENTICATION_REQUEST:
-        if (payload.size() < kInt32) {
+      case PQ_MSG_AUTHENTICATION_REQUEST: {
+        WireReader message{payload};
+        const auto request = message.Read<uint32_t>();
+        if (!message.Ok()) {
           return Fail(ERRCODE_PROTOCOL_VIOLATION,
                       "received invalid authentication request");
         }
-        return Authenticate(absl::big_endian::Load32(payload.data()),
-                            payload.substr(kInt32), out);
+        return Authenticate(request, message.Rest(), out);
+      }
       default:
         return Fail(ERRCODE_PROTOCOL_VIOLATION,
                     absl::StrCat("expected authentication request from "

@@ -26,6 +26,7 @@
 #include "server/parser/expression_map.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/window.hpp"
+#include "server/planner/expression/window_bounds.hpp"
 #include "server/planner/operator/window.hpp"
 #include "server/session/settings/settings.hpp"
 
@@ -70,13 +71,11 @@ bool HasDegenerateFrameCase1(ClientContext& client,
   return true;
 }
 
-bool HasDegenerateFrameCase2(BoundWindowExpression& wexpr) {
-  const auto is_peers = [](WindowBoundary boundary) {
-    return boundary == WindowBoundary::CURRENT_ROW_RANGE ||
-           boundary == WindowBoundary::CURRENT_ROW_GROUPS;
-  };
-  return is_peers(wexpr.WindowStart()) && is_peers(wexpr.WindowEnd()) &&
-         wexpr.WindowExclude() == WindowExcludeMode::TIES;
+bool HasDegenerateFrameCase2(const BoundWindowExpression& wexpr) {
+  const auto exclude = wexpr.WindowExclude();
+  return (exclude == WindowExcludeMode::TIES ||
+          (exclude == WindowExcludeMode::GROUP && wexpr.AggregateFunction())) &&
+         HasPeerBounds(wexpr);
 }
 
 bool HasDegenerateFrame(ClientContext& client, BoundWindowExpression& wexpr) {

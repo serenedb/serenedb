@@ -93,11 +93,7 @@ std::unique_ptr<duckdb::FunctionLocalState> InitDomainCast(
   const auto& data =
     irs::utils::downCast<DomainCastData>(*parameters.cast_data);
   auto state = std::make_unique<DomainCastState>();
-  if (data.base_cast.HasInitLocalState()) {
-    duckdb::CastLocalStateParameters base{parameters,
-                                          data.base_cast.GetCastData()};
-    state->base = data.base_cast.InitLocalState(base);
-  }
+  state->base = data.base_cast.InitChildState(parameters);
   if (!data.checks.empty()) {
     state->executor =
       std::make_unique<duckdb::ExpressionExecutor>(*parameters.context);

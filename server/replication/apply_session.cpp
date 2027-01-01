@@ -42,6 +42,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -58,6 +59,7 @@
 #include "server/catalog/view.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/function/types/pg_lsn.hpp"
+#include "server/network/pg/wire.hpp"
 #include "server/parser/sql_utils.hpp"
 #include "server/planner/relation/plan.hpp"
 #include "server/replication/change_batch.hpp"
@@ -82,12 +84,6 @@ constexpr int64_t kGroupMicros = 100000;
 int64_t SteadyMicros() {
   return std::chrono::duration_cast<std::chrono::microseconds>(
            std::chrono::steady_clock::now().time_since_epoch())
-    .count();
-}
-
-int64_t NowMicros() {
-  return std::chrono::duration_cast<std::chrono::microseconds>(
-           std::chrono::system_clock::now().time_since_epoch())
     .count();
 }
 
@@ -646,32 +642,32 @@ void PgReplicationClient::Feeder() {
 }
 
 bool PgReplicationClient::Receive(std::string_view payload, bool in_place) {
-  _last_receipt_time.store(NowMicros(), std::memory_order_relaxed);
+  _last_receipt_time.store(duckdb::Timestamp::GetCurrentTimestamp().value,
+                           std::memory_order_relaxed);
   _last_activity = SteadyMicros();
   const auto record_lsn = [&](uint64_t lsn) {
     if (lsn > _received_lsn.load(std::memory_order_relaxed)) {
       _received_lsn.store(lsn, std::memory_order_relaxed);
     }
   };
-  if (payload[0] == 'k' && payload.size() >= 18) {
-    record_lsn(absl::big_endian::Load64(payload.data() + 1));
-    _last_send_time.store(
-      static_cast<int64_t>(absl::big_endian::Load64(payload.data() + 9)) +
-        kPgEpochMicros,
-      std::memory_order_relaxed);
-    SendFeedback(false, payload[17] != 0);
+  irs::pg::WireReader reader{payload};
+  const auto kind = reader.Read<char>();
+  if (kind != 'k' && kind != 'w') {
     return true;
   }
-  if (payload[0] != 'w' || payload.size() <= 25) {
+  const auto start = reader.Read<uint64_t>();
+  const auto end = kind == 'w' ? reader.Read<uint64_t>() : start;
+  const auto sent = reader.Read<int64_t>();
+  if (reader.Rest().empty()) {
     return true;
   }
-  record_lsn(std::max(absl::big_endian::Load64(payload.data() + 1),
-                      absl::big_endian::Load64(payload.data() + 9)));
-  _last_send_time.store(
-    static_cast<int64_t>(absl::big_endian::Load64(payload.data() + 17)) +
-      kPgEpochMicros,
-    std::memory_order_relaxed);
-  const auto message = payload.substr(25);
+  record_lsn(std::max(start, end));
+  _last_send_time.store(sent + kPgEpochMicros, std::memory_order_relaxed);
+  if (kind == 'k') {
+    SendFeedback(false, reader.Read<char>() != 0);
+    return true;
+  }
+  const auto message = reader.Rest();
   try {
     switch (message.front()) {
       case 'S': {
@@ -832,11 +828,14 @@ void PgReplicationClient::SendFeedback(bool reply, bool force) {
   absl::big_endian::Store64(body.data() + 9, flushed);
   absl::big_endian::Store64(body.data() + 17, flushed);
   absl::big_endian::Store64(
-    body.data() + 25, static_cast<uint64_t>(NowMicros() - kPgEpochMicros));
+    body.data() + 25,
+    static_cast<uint64_t>(duckdb::Timestamp::GetCurrentTimestamp().value -
+                          kPgEpochMicros));
   body[33] = reply ? 1 : 0;
   if (_publisher.PutCopyData({body.data(), body.size()}) &&
       _publisher.Flush()) {
-    _latest_end_time.store(NowMicros(), std::memory_order_relaxed);
+    _latest_end_time.store(duckdb::Timestamp::GetCurrentTimestamp().value,
+                           std::memory_order_relaxed);
   }
 }
 

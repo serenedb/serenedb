@@ -83,7 +83,9 @@ class PhysicalIEJoin : public PhysicalRangeJoin {
   bool ParallelSink() const override { return true; }
 
  public:
-  void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override;
+  void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override {
+    BuildSinkBothPipelines(current, meta_pipeline, "IEJoins");
+  }
 };
 
 }  // namespace duckdb

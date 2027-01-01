@@ -28,8 +28,8 @@ import tempfile
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from generator import ICU_CMAKE, compress, output, zstd  # noqa: E402
-from generated_from import Stamp  # noqa: E402
+from generator import compress, output, zstd  # noqa: E402
+import generated_from  # noqa: E402
 from unicode_inputs import UNICODE_VERSION  # noqa: E402
 
 #! the version of the data the tables are generated from, see scripts/icu/README.md to update it
@@ -40,7 +40,6 @@ UCD_BASE = "https://www.unicode.org/Public/%s/ucd" % UNICODE_VERSION
 
 OUTPUT = output("collation", "data.cpp")
 CACHE_DIR = os.path.join(os.path.expanduser("~"), ".cache", "duckdb-collation-data", CLDR_VERSION)
-STAMP = Stamp(ICU_CMAKE, __file__, outputs=[OUTPUT])
 
 # trie block size - code points are looked up as stage2[stage1[cp >> SHIFT] + (cp & MASK)]
 TRIE_SHIFT = 6
@@ -2000,7 +1999,7 @@ def main():
         tailorings,
         sources,
     )
-    STAMP.write()
+    generated_from.record(__file__)
     return 0
 
 

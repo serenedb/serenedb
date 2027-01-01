@@ -1,0 +1,54 @@
+# description: A thread that finds most of the groups may hold the memory the other threads leave unused
+
+control substitution on
+
+statement ok
+CREATE TABLE numbers AS SELECT i FROM range(2000000) t(i);
+
+statement ok
+SET threads = 8;
+
+statement ok
+SET memory_limit = '200MB';
+
+statement ok
+SET sdb_faults = 'groups_leave_memory';
+
+loop run 0 3
+
+query
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT repeat(md5((3 * i + unnest([0, 1, 2]))::VARCHAR), 4) AS k, count(*) AS c FROM numbers WHERE i < 100000 GROUP BY k) q;
+----
+groups	rows
+300000	300000
+
+endloop
+
+query
+WITH RECURSIVE r(n, groups) AS (
+	SELECT 0, 0::BIGINT
+	UNION ALL
+	SELECT max(n) + 1, count(*) FROM (SELECT repeat(md5((3 * i + n + unnest([0, 1, 2]))::VARCHAR), 4) AS k, max(n) AS n FROM r, numbers WHERE i < 100000 GROUP BY 1) q HAVING max(n) < 12
+)
+SELECT count(*) AS runs, sum(groups) AS groups FROM r;
+----
+runs	groups
+13	3600000
+
+statement error
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT repeat(md5(i::VARCHAR), 4) AS k, count(*) AS c FROM numbers GROUP BY k) q;
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT repeat(md5(i::VARCHAR), 4) AS k, count(*) AS c FROM numbers GROUP BY k) q;
+----
+groups	rows
+2000000	2000000
+
+statement ok
+DROP TABLE numbers;

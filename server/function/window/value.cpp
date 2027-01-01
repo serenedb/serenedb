@@ -1791,7 +1791,7 @@ void WindowFillExecutor::GetData(ExecutionContext& context,
     // Two values, so interpolate
     // y = y0 + (y1 - y0) / (x1 - x0) * (x - x0)
     const FillGap gap{row, i - offset, *prev, *next};
-    slopes.resize(std::max(slopes.size(), gap.count));
+    slopes.resize(std::max<idx_t>(slopes.size(), gap.count));
     slope_func(order_cursor, gap, slopes.data());
     interpolate_func(result, offset, cursor, gap, slopes.data(), least,
                      greatest);

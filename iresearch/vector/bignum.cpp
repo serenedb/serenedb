@@ -456,7 +456,7 @@ IRS_FORCE_INLINE void SumRows(ArenaAllocator& arena, size_t count, Sum& sum,
 
   constexpr auto kNumberWords =
     irs::math::DivCeil64(std::min(N * kAddendBits, 64 * kSumWords), 64);
-  constexpr auto kTotalWords = std::max(kNumberWords + 1, size_t{3});
+  constexpr auto kTotalWords = std::max<size_t>(kNumberWords + 1, 3);
   const auto lows = std::bit_cast<Words<N>>(low);
   const auto highs = std::bit_cast<Words<N>>(high);
   Words<kTotalWords + 1> total;
@@ -844,7 +844,7 @@ template<uint32_t LeftBits, uint32_t RightBits, uint32_t Bits>
 size_t MultiplyRows(const Column* __restrict lefts,
                     const Column* __restrict rights, size_t count,
                     Column* __restrict words, uint64_t* __restrict signs) {
-  constexpr auto kWritten = std::min(
+  constexpr auto kWritten = std::min<size_t>(
     irs::math::DivCeil64(LeftBits, 64) + irs::math::DivCeil64(RightBits, 64),
     WordsFor(Bits));
 #pragma clang loop vectorize(disable) interleave(disable)
@@ -919,8 +919,8 @@ IRS_TARGET_AVX512_IFMA size_t MultiplyRowsIfma(const Column* __restrict lefts,
   constexpr auto kRight = irs::math::DivCeil64(RightBits, kPieceBits);
   constexpr auto kProduct =
     std::min(kLeft + kRight, irs::math::DivCeil64(Bits, kPieceBits));
-  constexpr auto kWritten =
-    std::min(irs::math::DivCeil64(kPieceBits * kProduct, 64), WordsFor(Bits));
+  constexpr auto kWritten = std::min<size_t>(
+    irs::math::DivCeil64(kPieceBits * kProduct, 64), WordsFor(Bits));
   for (size_t row = 0; row < count; row += simd::kLanes<V>) {
     const auto left = MagnitudesAt<V, LeftBits>(lefts, row);
     const auto right = MagnitudesAt<V, RightBits>(rights, row);

@@ -539,7 +539,7 @@ struct BignumOperation {
       const auto first = in_place ? begin : 0;
       for (idx_t row = 0; row < count; row += bignum::kRunRows) {
         bignum::SumRun(input.input.allocator, values, run, first + row,
-                       std::min(bignum::kRunRows, count - row), state);
+                       std::min<size_t>(bignum::kRunRows, count - row), state);
       }
       begin += size;
     }

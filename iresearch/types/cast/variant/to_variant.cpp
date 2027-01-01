@@ -345,11 +345,6 @@ class JSONSource final : public SourceOf<JSONSource> {
     idx_t repeated = 0;
   };
 
-  struct Member {
-    idx_t object = 0;
-    idx_t child = 0;
-  };
-
   void EmitTree(const JSONNode& root, idx_t text_size,
                 VariantBuilder& builder) {
     const auto* node = &root;
@@ -357,6 +352,7 @@ class JSONSource final : public SourceOf<JSONSource> {
     const auto count = static_cast<idx_t>(end - node);
     builder.Reserve(count, count, count, text_size + count * MAX_NODE_SIZE);
     auto row = builder.Row();
+    auto room = builder.ByteRoom();
     Level level;
     while (true) {
       switch (node->type) {
@@ -383,10 +379,11 @@ class JSONSource final : public SourceOf<JSONSource> {
         case JSONValueType::STRING: {
           const auto needed =
             node->size + static_cast<idx_t>(end - node) * MAX_NODE_SIZE;
-          if (needed > row.byte_room - row.byte_count) [[unlikely]] {
-            builder.Row() = row;
+          if (needed > room - row.byte_count) [[unlikely]] {
+            builder.SetCounts(row);
             builder.Reserve(0, 0, 0, needed);
             row = builder.Row();
+            room = builder.ByteRoom();
           }
           row.AddValue(VariantLogicalType::VARCHAR);
           row.AddPayload(node->GetString());
@@ -404,7 +401,7 @@ class JSONSource final : public SourceOf<JSONSource> {
           level = {.members = node->size,
                    .slot = row.key_count,
                    .value = row.value_count,
-                   .object = ++objects};
+                   .object = builder.NewObject()};
           level.child =
             row.AddContainer(VariantLogicalType::OBJECT, node->size);
           row.key_count += node->size;
@@ -417,7 +414,7 @@ class JSONSource final : public SourceOf<JSONSource> {
       ++node;
       while (level.members == 0) {
         if (levels.empty()) {
-          builder.Row() = row;
+          builder.SetCounts(row);
           return;
         }
         if (level.repeated != 0) [[unlikely]] {
@@ -431,19 +428,17 @@ class JSONSource final : public SourceOf<JSONSource> {
       if (level.object == 0) {
         ++level.child;
       } else {
-        const auto key = builder.KeyIndex(string_t(node->GetString()));
+        const auto index = builder.KeyIndex(string_t(node->GetString()));
         ++node;
-        if (key >= members.size()) [[unlikely]] {
-          members.resize(key + 1);
-        }
-        auto& member = members[key];
-        if (member.object == level.object) [[unlikely]] {
-          child = member.child;
+        auto& key = builder.KeyAt(index);
+        if (key.object == level.object) [[unlikely]] {
+          child = key.child;
           ++level.repeated;
         } else {
-          member = {level.object, child};
+          key.object = level.object;
+          key.child = static_cast<uint32_t>(child);
           row.child_keys[child] = static_cast<uint32_t>(level.slot);
-          row.key_slots[level.slot] = key;
+          row.key_slots[level.slot] = index;
           ++level.slot;
           ++level.child;
         }
@@ -475,8 +470,6 @@ class JSONSource final : public SourceOf<JSONSource> {
   UnifiedVectorFormat format;
   const string_t* texts;
   std::vector<Level> levels;
-  std::vector<Member> members;
-  idx_t objects = 0;
 };
 
 source_t ReadValues(Vector& column) {

@@ -56,7 +56,7 @@ VariantBuilder::VariantBuilder(Vector& result,
 void VariantBuilder::GrowValues(idx_t n) {
   auto& values = VariantVector::GetValues(result);
   ListVector::Reserve(values, value_total + row.value_count + n);
-  row.value_room = ListVector::GetListCapacity(values) - value_total;
+  value_room = ListVector::GetListCapacity(values) - value_total;
   row.type_ids =
     RowsOf<uint8_t>(VariantVector::GetValuesTypeId(result)) + value_total;
   row.byte_offsets =
@@ -66,7 +66,7 @@ void VariantBuilder::GrowValues(idx_t n) {
 void VariantBuilder::GrowChildren(idx_t n) {
   auto& children = VariantVector::GetChildren(result);
   ListVector::Reserve(children, child_total + row.child_count + n);
-  row.child_room = ListVector::GetListCapacity(children) - child_total;
+  child_room = ListVector::GetListCapacity(children) - child_total;
   row.child_keys =
     RowsOf<uint32_t>(VariantVector::GetChildrenKeysIndex(result)) + child_total;
   row.child_values =
@@ -77,17 +77,17 @@ void VariantBuilder::GrowChildren(idx_t n) {
 void VariantBuilder::GrowKeys(idx_t n) {
   key_slots.resize(
     std::max(2 * key_slots.size(), key_total + row.key_count + n));
-  row.key_room = key_slots.size() - key_total;
+  key_room = key_slots.size() - key_total;
   row.key_slots = key_slots.data() + key_total;
 }
 
 void VariantBuilder::GrowBytes(idx_t room) {
   constexpr idx_t LEAST_ROOM = 2048;
   auto& heap = HeapOf(result);
-  heap.ShrinkHead(row.byte_room + STRING_COPY_SLACK - row.byte_count);
-  row.byte_room = std::max(room, row.byte_count + LEAST_ROOM);
-  row.bytes = heap.Reallocate(row.bytes, row.byte_count,
-                              row.byte_room + STRING_COPY_SLACK);
+  heap.ShrinkHead(byte_room + STRING_COPY_SLACK - row.byte_count);
+  byte_room = std::max(room, row.byte_count + LEAST_ROOM);
+  row.bytes =
+    heap.Reallocate(row.bytes, row.byte_count, byte_room + STRING_COPY_SLACK);
 }
 
 void VariantBuilder::GrowRow(idx_t n) {
@@ -123,31 +123,31 @@ void VariantBuilder::FinishRow() {
   value_total += row.value_count;
   row.type_ids += row.value_count;
   row.byte_offsets += row.value_count;
-  row.value_room -= std::exchange(row.value_count, 0);
+  value_room -= std::exchange(row.value_count, 0);
 
   child_lists[index] = list_entry_t(child_total, row.child_count);
   child_total += row.child_count;
   row.child_keys += row.child_count;
   row.child_values += row.child_count;
-  row.child_room -= std::exchange(row.child_count, 0);
+  child_room -= std::exchange(row.child_count, 0);
 
   key_lists[index] = list_entry_t(key_total, row.key_count);
   key_total += row.key_count;
   row.key_slots += row.key_count;
-  row.key_room -= std::exchange(row.key_count, 0);
+  key_room -= std::exchange(row.key_count, 0);
   next_key = &first_key;
 
   blobs[index] = string_t(const_char_ptr_cast(row.bytes),
                           static_cast<uint32_t>(row.byte_count));
   if (!blobs[index].IsInlined()) {
     row.bytes += row.byte_count;
-    row.byte_room -= row.byte_count;
+    byte_room -= row.byte_count;
   }
   row.byte_count = 0;
 }
 
 void VariantBuilder::Finish() {
-  HeapOf(result).ShrinkHead(row.byte_room + STRING_COPY_SLACK);
+  HeapOf(result).ShrinkHead(byte_room + STRING_COPY_SLACK);
   ListVector::SetListSize(VariantVector::GetChildren(result), child_total);
   ListVector::SetListSize(VariantVector::GetValues(result), value_total);
 

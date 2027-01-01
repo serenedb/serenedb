@@ -59,24 +59,20 @@ struct VariantRow {
   uint8_t* type_ids = nullptr;
   uint32_t* byte_offsets = nullptr;
   idx_t value_count = 0;
-  idx_t value_room = 0;
 
   //! children: (key_id, value_id), an array element has no key_id
   uint32_t* child_keys = nullptr;
   uint32_t* child_values = nullptr;
   idx_t child_count = 0;
-  idx_t child_room = 0;
 
   //! one (unsorted) dictionary index per object-child key slot, those of an
   //! object follow each other
   uint32_t* key_slots = nullptr;
   idx_t key_count = 0;
-  idx_t key_room = 0;
 
   //! the payloads
   data_ptr_t bytes = nullptr;
   idx_t byte_count = 0;
-  idx_t byte_room = 0;
 
   //! Start a value of 'type_id'; its payload, if any, is added next. The row
   //! may already exceed uint32_t here; this offset is only read once the row is
@@ -162,6 +158,14 @@ class VariantRowSizes {
 
 class VariantBuilder {
  public:
+  struct Key {
+    string_t text;
+    //! the object that had the key last, and its child
+    idx_t object = 0;
+    uint32_t child = 0;
+    uint32_t next = 0;
+  };
+
   explicit VariantBuilder(Vector& result,
                           optional_ptr<const VariantRowSizes> sizes = nullptr);
 
@@ -253,7 +257,7 @@ class VariantBuilder {
   //! Start an OBJECT of 'n' children, returns the first of its children
   IRS_FORCE_INLINE idx_t BeginObject(idx_t n) {
     const auto block = BeginContainer(VariantLogicalType::OBJECT, n);
-    if (n > row.key_room - row.key_count) [[unlikely]] {
+    if (n > key_room - row.key_count) [[unlikely]] {
       GrowKeys(n);
     }
     std::iota(row.child_keys + block, row.child_keys + block + n,
@@ -297,32 +301,37 @@ class VariantBuilder {
     return guess;
   }
 
+  Key& KeyAt(uint32_t index) { return keys[index]; }
+  idx_t NewObject() { return ++object_count; }
+
   IRS_FORCE_INLINE void Reserve(idx_t values, idx_t children, idx_t keys,
                                 idx_t bytes) {
-    if (values > row.value_room - row.value_count) [[unlikely]] {
+    if (values > value_room - row.value_count) [[unlikely]] {
       GrowValues(values);
     }
-    if (children > row.child_room - row.child_count) [[unlikely]] {
+    if (children > child_room - row.child_count) [[unlikely]] {
       GrowChildren(children);
     }
-    if (keys > row.key_room - row.key_count) [[unlikely]] {
+    if (keys > key_room - row.key_count) [[unlikely]] {
       GrowKeys(keys);
     }
-    if (bytes > row.byte_room - row.byte_count) [[unlikely]] {
+    if (bytes > byte_room - row.byte_count) [[unlikely]] {
       GrowBytes(row.byte_count + std::max(bytes, row.byte_count));
     }
   }
-  VariantRow& Row() { return row; }
+  const VariantRow& Row() const { return row; }
+  idx_t ByteRoom() const { return byte_room; }
+  IRS_FORCE_INLINE void SetCounts(const VariantRow& written) {
+    row.value_count = written.value_count;
+    row.child_count = written.child_count;
+    row.key_count = written.key_count;
+    row.byte_count = written.byte_count;
+  }
 
   void FinishRow();
   void Finish();
 
  private:
-  struct Key {
-    string_t text;
-    uint32_t next = 0;
-  };
-
   IRS_FORCE_INLINE void BeginValue(VariantLogicalType type_id) {
     Reserve(1, 0, 0, 0);
     row.AddValue(type_id);
@@ -342,7 +351,7 @@ class VariantBuilder {
   }
 
   IRS_FORCE_INLINE void ReserveBytes(idx_t n) {
-    if (n > row.byte_room - row.byte_count) [[unlikely]] {
+    if (n > byte_room - row.byte_count) [[unlikely]] {
       GrowRow(n);
     }
   }
@@ -404,7 +413,12 @@ class VariantBuilder {
   ValidityMask& child_has_key;
 
   VariantRow row;
+  idx_t value_room = 0;
+  idx_t child_room = 0;
+  idx_t key_room = 0;
+  idx_t byte_room = 0;
   idx_t row_count = 0;
+  idx_t object_count = 0;
   idx_t value_total = 0;
   idx_t child_total = 0;
   idx_t key_total = 0;

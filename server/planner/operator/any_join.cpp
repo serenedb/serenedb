@@ -36,6 +36,7 @@ void LogicalAnyJoin::TrySpecialize(std::unique_ptr<LogicalOperator>& op) {
   expressions.push_back(std::move(any_join.condition));
   LogicalFilter::SplitPredicates(expressions);
   std::vector<JoinCondition> conditions;
+  conditions.reserve(expressions.size());
   idx_t comparison_count = 0;
   for (auto& expression : expressions) {
     if (BoundComparisonExpression::IsComparison(*expression)) {

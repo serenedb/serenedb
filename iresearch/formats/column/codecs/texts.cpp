@@ -825,63 +825,40 @@ class TextScan final : public SegmentScanState {
 
   bool Count(uint64_t first, uint64_t rows, duckdb::FilterExecutor& executor,
              uint64_t candidates, uint64_t& passing) {
-    const auto by_blocks = [&](auto&& mask_of) {
+    const auto passes = Ask(executor, candidates);
+    if (passes == Passes::Blocks) {
       ForEachPiece(first, rows, [&](const Piece& piece) {
-        passing += CountIn(mask_of(piece.block), piece);
+        passing += CountIn(MaskOf(executor, piece.block, candidates), piece);
       });
-      return true;
-    };
-    if (_by_entry.Moved()) {
-      return false;
+    } else if (passes == Passes::Every) {
+      passing += rows;
     }
-    if (!_part.Dictionary()) {
-      return HasNeedle(executor) && by_blocks([&](uint64_t block) {
-               return NeedleVerdicts(executor, block);
-             });
-    }
-    if (!Judge(executor, candidates, /*can_throw=*/false)) {
-      return false;
-    }
-    if (_kept.None() || _kept.Every()) {
-      passing += _kept.None() ? 0 : rows;
-      return true;
-    }
-    return by_blocks([&](uint64_t block) {
-      return Verdicts(0, 0, {.block = block}, candidates);
-    });
+    return passes != Passes::Unknown;
   }
 
   uint64_t NextLive(uint64_t at, duckdb::FilterExecutor& executor) {
     const uint64_t rows = _part.Rows();
     const uint64_t candidates = rows - at;
-    const auto by_blocks = [&](auto&& mask_of) {
-      while (at < rows) {
-        const Piece left{
-          .block = at / kBlockRows,
-          .at = at % kBlockRows,
-          .rows = std::min<uint64_t>(kBlockRows - at % kBlockRows, rows - at)};
-        if (CountIn(mask_of(left.block), left) != 0) {
-          return at;
-        }
-        at += left.rows;
+    switch (Ask(executor, candidates)) {
+      case Passes::Unknown:
+      case Passes::Every:
+        return at;
+      case Passes::None:
+        return rows;
+      case Passes::Blocks:
+        break;
+    }
+    while (at < rows) {
+      const Piece left{
+        .block = at / kBlockRows,
+        .at = at % kBlockRows,
+        .rows = std::min<uint64_t>(kBlockRows - at % kBlockRows, rows - at)};
+      if (CountIn(MaskOf(executor, left.block, candidates), left) != 0) {
+        break;
       }
-      return rows;
-    };
-    if (_by_entry.Moved()) {
-      return at;
+      at += left.rows;
     }
-    if (!_part.Dictionary()) {
-      return HasNeedle(executor) ? by_blocks([&](uint64_t block) {
-        return NeedleVerdicts(executor, block);
-      })
-                                 : at;
-    }
-    if (!Judge(executor, candidates, /*can_throw=*/false) || _kept.Every()) {
-      return at;
-    }
-    return _kept.None() ? rows : by_blocks([&](uint64_t block) {
-      return Verdicts(0, 0, {.block = block}, candidates);
-    });
+    return at;
   }
 
   uint64_t RowsOnce() {
@@ -1259,6 +1236,34 @@ class TextScan final : public SegmentScanState {
         });
     });
     _entries.Refer(result);
+  }
+
+  enum class Passes : uint8_t {
+    Unknown,
+    None,
+    Every,
+    Blocks,
+  };
+
+  Passes Ask(duckdb::FilterExecutor& executor, uint64_t candidates) {
+    if (_by_entry.Moved()) {
+      return Passes::Unknown;
+    }
+    if (!_part.Dictionary()) {
+      return HasNeedle(executor) ? Passes::Blocks : Passes::Unknown;
+    }
+    if (!Judge(executor, candidates, /*can_throw=*/false)) {
+      return Passes::Unknown;
+    }
+    return _kept.None()    ? Passes::None
+           : _kept.Every() ? Passes::Every
+                           : Passes::Blocks;
+  }
+
+  const uint64_t* MaskOf(duckdb::FilterExecutor& executor, uint64_t block,
+                         uint64_t candidates) {
+    return _part.Dictionary() ? Verdicts(0, 0, {.block = block}, candidates)
+                              : NeedleVerdicts(executor, block);
   }
 
   void DecodePage(size_t page, duckdb::Vector& result, Value* out) {

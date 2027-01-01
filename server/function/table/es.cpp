@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -678,6 +679,12 @@ bool ParseText(std::string_view text, T& out) {
          ParseLooseText(text, out);
 }
 
+bool NamesItsBase(std::string_view number) {
+  const auto digits = number.substr(number.starts_with('-'));
+  return digits.size() > 1 && digits[0] == '0' &&
+         absl::ascii_isalpha(digits[1]) && digits[1] != 'e' && digits[1] != 'E';
+}
+
 // ES default coercion: numeric fields accept JSON strings ("42") and
 // truncate floating points; real corpora (e.g. rally's pmc) depend on it.
 int64_t CoerceInt64(simdjson::ondemand::value& value, const FieldValue& read,
@@ -696,7 +703,7 @@ int64_t CoerceInt64(simdjson::ondemand::value& value, const FieldValue& read,
     }
     d = parsed.get_double();
   } else if (read.type == simdjson::ondemand::json_type::string) {
-    if (int64_t v = 0; ParseText(read.text, v)) {
+    if (int64_t v = 0; !NamesItsBase(read.text) && ParseText(read.text, v)) {
       return v;
     }
     if (read.text.find_first_of(".eE") == std::string_view::npos ||
@@ -719,7 +726,7 @@ double CoerceDouble(simdjson::ondemand::value& value, const FieldValue& read,
       return v;
     }
   } else if (read.type == simdjson::ondemand::json_type::string) {
-    if (double v = 0; ParseText(read.text, v)) {
+    if (double v = 0; ParseText(read.text, v) && std::isfinite(v)) {
       return v;
     }
   }
@@ -844,8 +851,12 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
       return true;
     }
     case duckdb::LogicalTypeId::FLOAT: {
-      duckdb::FlatVector::GetDataMutable<float>(vec)[row] =
+      const auto v =
         static_cast<float>(CoerceDouble(value, read, index, field));
+      if (!std::isfinite(v)) {
+        ThrowFieldParseError(index, field, "a number");
+      }
+      duckdb::FlatVector::GetDataMutable<float>(vec)[row] = v;
       return true;
     }
     case duckdb::LogicalTypeId::BOOLEAN: {

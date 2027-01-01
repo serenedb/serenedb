@@ -407,7 +407,9 @@ BoundStatement Binder::Bind(MergeIntoStatement& statement) {
   return Bind(*statement.node);
 }
 
-BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
+BoundStatement Binder::BindNode(MergeQueryNode& node,
+                                const sdb::search::ConflictTarget* upserted) {
+  const bool inserts_checked = upserted != nullptr;
   const auto has_action = [&](auto matches) {
     return absl::c_any_of(node.actions, [&](const auto& group) {
       return absl::c_any_of(
@@ -461,6 +463,9 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
     target.relation, GetRunScope(), GenerateTableIndex());
   scope->writes.push_back(merge->table_index);
   merge->return_chunk = !node.returning_list.empty();
+  if (upserted) {
+    merge->conflict_target = *upserted;
+  }
   const auto& get = downCast<LogicalGet>(*scan.plan);
   std::vector<std::unique_ptr<Expression>> projected;
   column_binding_map_t<ProjectionIndex> read;

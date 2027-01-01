@@ -1,0 +1,44 @@
+statement ok
+CREATE VIEW points(i, j) AS SELECT * FROM (VALUES (1, 10), (6, 5), (8, 4), (10, 23), (12, 12), (15, 14));
+
+statement ok
+CREATE VIEW samples(i, k) AS SELECT * FROM (VALUES (4, 27), (8, 8), (14, 20));
+
+query
+SELECT a.i AS id, j, b.i AS sample_id, k
+FROM points a ASOF JOIN samples b ON a.i >= b.i ORDER BY id;
+----
+id	j	sample_id	k
+6	5	4	27
+8	4	8	8
+10	23	8	8
+12	12	8	8
+15	14	14	20
+
+query
+SELECT a.i AS id, j, b.i AS sample_id, k
+FROM (SELECT * FROM points ORDER BY i LIMIT 3) a
+POSITIONAL JOIN (SELECT * FROM samples ORDER BY i) b ORDER BY id;
+----
+id	j	sample_id	k
+1	10	4	27
+6	5	8	8
+8	4	14	20
+
+query
+SELECT j, i FROM (
+    SELECT k, j, i FROM (VALUES (20, 'a', 'b'), (10, 'a', 'a'), (30, 'b', NULL)) AS t(i, j, k)
+    WHERE k < 'f' AND k IS NOT NULL
+) AS reordered ORDER BY (i - 10)::UTINYINT LIMIT 1;
+----
+j	i
+a	10
+
+query
+SELECT i, i + 1 AS next_id, i + i AS doubled, SUM(j) AS total
+FROM (VALUES (1, 5), (2, 6), (1, 7)) AS pairs(i, j)
+GROUP BY ALL ORDER BY i;
+----
+i	next_id	doubled	total
+1	2	2	12
+2	3	4	6

@@ -1,0 +1,29 @@
+statement ok
+CREATE TEMP TABLE positions AS
+SELECT i, 50 + i AS offset_value, i * 3 AS extra FROM range(1, 4) t(i);
+
+query
+SELECT i,
+       invoke(lambda a, b: CASE WHEN a < 10 AND b > 100 AND offset_value > 40
+                                THEN a * a + b * b + offset_value ELSE -1 END,
+              i + 1, i + 100) AS score
+FROM positions
+ORDER BY i;
+----
+i	score
+1	10256
+2	10465
+3	10678
+
+query
+SELECT i,
+       invoke(lambda a, b, c: CASE WHEN a > 100 AND b < 10 AND c > 40
+                                   THEN a * a - b * b - c * c + extra ELSE -1 END,
+              i + 100, i + 1, offset_value + 1) AS score
+FROM positions
+ORDER BY i;
+----
+i	score
+1	7496
+2	7592
+3	7686

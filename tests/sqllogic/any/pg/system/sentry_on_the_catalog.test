@@ -1,0 +1,27 @@
+control substitution on
+
+statement ok
+CREATE TABLE public.sql_features (hero TEXT);
+
+statement ok
+SET search_path = information_schema, public;
+
+statement ok
+CREATE VIEW public.sentry AS SELECT 'sql_features'::regclass::oid AS target;
+
+statement ok
+RESET search_path;
+
+let replay
+SELECT pg_get_viewdef('sentry'::regclass);
+
+statement ok
+CREATE VIEW true_sight AS ${replay}
+
+query
+SELECT s.target = 'information_schema.sql_features'::regclass::oid AS sees_catalog,
+       t.target = s.target AS same_view, t.target <> 'public.sql_features'::regclass::oid AS ignores_decoy
+FROM sentry s CROSS JOIN true_sight t;
+----
+sees_catalog	same_view	ignores_decoy
+t	t	t

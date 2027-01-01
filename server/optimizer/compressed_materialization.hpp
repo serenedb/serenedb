@@ -55,14 +55,16 @@ struct CMChildInfo {
 
 struct CMBindingInfo {
  public:
-  explicit CMBindingInfo(ColumnBinding binding, const LogicalType& type);
+  explicit CMBindingInfo(ColumnBinding binding_p, const LogicalType& type_p)
+    : binding(binding_p), type(type_p) {}
 
  public:
   ColumnBinding binding;
 
   //! Type before compressing
   LogicalType type;
-  CompressedMaterializationType materialization_type;
+  CompressedMaterializationType materialization_type{
+    CompressedMaterializationType::INVALID};
   std::unique_ptr<BaseStatistics> stats;
 };
 
@@ -83,9 +85,12 @@ struct CompressedMaterializationInfo {
 
 struct CompressExpression {
  public:
-  CompressExpression(std::unique_ptr<Expression> expression,
-                     std::unique_ptr<BaseStatistics> stats,
-                     CompressedMaterializationType materialization_type);
+  CompressExpression(std::unique_ptr<Expression> expression_p,
+                     std::unique_ptr<BaseStatistics> stats_p,
+                     CompressedMaterializationType materialization_type_p)
+    : expression(std::move(expression_p)),
+      stats(std::move(stats_p)),
+      materialization_type(materialization_type_p) {}
 
  public:
   std::unique_ptr<Expression> expression;
@@ -93,7 +98,7 @@ struct CompressExpression {
   CompressedMaterializationType materialization_type;
 };
 
-typedef column_binding_map_t<std::unique_ptr<BaseStatistics>> statistics_map_t;
+using statistics_map_t = column_binding_map_t<std::unique_ptr<BaseStatistics>>;
 
 //! The CompressedMaterialization optimizer compressed columns using
 //! projections, based on available statistics, but only if the data enters a
@@ -141,9 +146,6 @@ class CompressedMaterialization {
   void UpdateOrderStats(std::vector<BoundOrderByNode>& orders);
   bool KeepsManyRows(LogicalTopN& top_n);
 
-  //! Adds bindings referenced in expression to referenced_bindings
-  static void GetReferencedBindings(const Expression& expression,
-                                    column_binding_set_t& referenced_bindings);
   static bool IsVariantWrapperFunction(const BoundFunctionExpression& expr);
   static optional_ptr<const BoundColumnRefExpression>
   TryGetVariantWrapperColumnRef(const Expression& expr);
@@ -195,6 +197,9 @@ class CompressedMaterialization {
     std::unique_ptr<Expression> input, const BaseStatistics& stats);
   std::unique_ptr<CompressExpression> GetGeometryCompress(
     std::unique_ptr<Expression> input, const BaseStatistics& stats);
+  static bool GetVariantCompressInfo(
+    const BaseStatistics& stats, LogicalType& shredded_type,
+    std::unique_ptr<BaseStatistics>& typed_stats);
   std::unique_ptr<CompressExpression> GetVariantCompress(
     std::unique_ptr<Expression> input, const BaseStatistics& stats);
   bool TryGetVariantJoinKeyInfo(const Expression& expr,

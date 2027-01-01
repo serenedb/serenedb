@@ -154,8 +154,8 @@ class ColCodecCorruptionTest : public TestBase {
     try {
       stage();
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-      messages.insert(Digitless(e.message()));
+      EXPECT_EQ(e.Code(), ERRCODE_INDEX_CORRUPTED) << e.what();
+      messages.insert(Digitless(e.Message()));
     }
   }
 
@@ -1227,6 +1227,7 @@ TEST_F(ColCodecCorruptionTest, TextDictionariesRejectDamagedSegments) {
           "Corrupted text segment: frame table is inconsistent",
           "Corrupted text segment: front coding is inconsistent",
           "Corrupted text segment: header is inconsistent",
+          "Corrupted text segment: prefix is inconsistent",
           "Corrupted text segment: symbol table is inconsistent",
           "Corrupted text segment: unsupported version #"}});
   Sweep({"dict onpair",
@@ -1525,8 +1526,8 @@ TEST_F(ColCodecCorruptionTest,
     ctx.ReadString(result, 0, 0);
     ADD_FAILURE() << "an overflow string was read from a file of two bytes";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-    EXPECT_EQ(e.message(),
+    EXPECT_EQ(e.Code(), ERRCODE_INDEX_CORRUPTED) << e.what();
+    EXPECT_EQ(e.Message(),
               "Corrupted uncompressed string segment: overflow string is "
               "outside the file");
   }

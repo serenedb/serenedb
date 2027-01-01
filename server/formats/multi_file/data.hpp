@@ -17,8 +17,12 @@
 #include <span>
 
 #include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/types/projection_index.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/are_equal.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/parser/expression/constant.hpp"
 
@@ -58,7 +62,8 @@ class BorrowedDeleteFilter : public DeleteFilter {
 };
 
 struct HivePartitioningIndex {
-  HivePartitioningIndex(std::string value, idx_t index);
+  HivePartitioningIndex(std::string value_p, idx_t index)
+    : value(std::move(value_p)), index(index) {}
 
   std::string value;
   idx_t index;
@@ -83,24 +88,16 @@ struct MultiFileColumnDefinition {
       identifier(other.identifier),
       length_of(other.length_of) {}
 
+  MultiFileColumnDefinition(MultiFileColumnDefinition&&) = default;
   MultiFileColumnDefinition& operator=(const MultiFileColumnDefinition& other) {
-    if (this != &other) {
-      name = other.name;
-      type = other.type;
-      children = other.children;
-      default_expression =
-        other.default_expression ? other.default_expression->Copy() : nullptr;
-      identifier = other.identifier;
-      length_of = other.length_of;
-    }
-    return *this;
+    return *this = MultiFileColumnDefinition(other);
   }
+  MultiFileColumnDefinition& operator=(MultiFileColumnDefinition&&) = default;
 
   bool operator==(const MultiFileColumnDefinition& other) const {
     return name == other.name && type == other.type &&
            children == other.children &&
-           ParsedExpression::Equals(default_expression,
-                                    other.default_expression) &&
+           irs::utils::AreEqual(default_expression, other.default_expression) &&
            Value::NotDistinctFrom(identifier, other.identifier) &&
            length_of == other.length_of;
   }
@@ -134,19 +131,6 @@ struct MultiFileColumnDefinition {
     return columns;
   }
 
-  static void ExtractNamesAndTypes(
-    std::span<const MultiFileColumnDefinition> columns,
-    std::vector<std::string>& names, std::vector<LogicalType>& types) {
-    D_ASSERT(names.empty());
-    D_ASSERT(types.empty());
-    irs::containers::ReserveMore(names, columns.size());
-    irs::containers::ReserveMore(types, columns.size());
-    for (auto& column : columns) {
-      names.push_back(column.name.GetIdentifierName());
-      types.push_back(column.type);
-    }
-  }
-
   int32_t GetIdentifierFieldId() const {
     D_ASSERT(!identifier.IsNull());
     D_ASSERT(identifier.type().id() == LogicalTypeId::INTEGER);
@@ -172,9 +156,8 @@ struct MultiFileColumnDefinition {
   //! Fallback when no file column/field matches this definition. A NULL
   //! fallback must be an explicit ConstantExpression containing a typed NULL,
   //! rather than a nullptr. With field-id mapping, nullptr requires a matching
-  //! field; a missing field raises InvalidInputException. With name mapping,
-  //! nullptr rejects missing root columns but fills missing nested fields with
-  //! NULL.
+  //! field; a missing field is an error. With name mapping, nullptr rejects
+  //! missing root columns but fills missing nested fields with NULL.
   std::unique_ptr<ParsedExpression> default_expression;
 
   //! Either the field_id or the name to map on
@@ -211,7 +194,6 @@ template<typename T>
 struct MultiFileLocalColumnIds;
 struct MultiFileGlobalColumnIds;
 struct MultiFileColumnMapping;
-struct MultiFileFilterMap;
 struct MultiFileConstantMap;
 
 //! MultiFileLocalIndex refers to a ProjectionIndex locally within a specific
@@ -237,8 +219,9 @@ struct MultiFileLocalIndex {
   }
   idx_t GetIndex() const {
     if (!IsValid()) {
-      throw InternalException(
-        "MultiFileLocalIndex::GetIndex called on invalid index");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("MultiFileLocalIndex::GetIndex called on invalid index"));
     }
     return index;
   }
@@ -256,7 +239,6 @@ struct MultiFileLocalIndex {
 
 struct MultiFileGlobalIndex {
   friend struct MultiFileGlobalColumnIds;
-  friend struct MultiFileFilterMap;
 
  public:
   explicit MultiFileGlobalIndex(idx_t index) : index(index) {}
@@ -272,6 +254,10 @@ struct MultiFileGlobalIndex {
   }
 
   auto operator<=>(const MultiFileGlobalIndex& rhs) const = default;
+  template<typename H>
+  friend H AbslHashValue(H state, const MultiFileGlobalIndex& value) {
+    return H::combine(std::move(state), value.index);
+  }
 
  private:
   idx_t index;
@@ -294,15 +280,13 @@ struct MultiFileConstantMapIndex {
  public:
   explicit MultiFileConstantMapIndex(idx_t index) : index(index) {}
 
- public:
  private:
   idx_t index;
 };
 
 struct MultiFileFilterEntry {
  public:
-  MultiFileFilterEntry()
-    : is_set(false), is_constant(false), index(DConstants::INVALID_INDEX) {}
+  MultiFileFilterEntry() {}
 
  public:
   void Set(MultiFileConstantMapIndex constant_index) {
@@ -322,22 +306,11 @@ struct MultiFileFilterEntry {
     return is_constant;
   }
 
-  MultiFileConstantMapIndex GetConstantIndex() const {
-    D_ASSERT(is_set);
-    D_ASSERT(is_constant);
-    return MultiFileConstantMapIndex(index);
-  }
-  MultiFileLocalIndex GetLocalIndex() const {
-    D_ASSERT(is_set);
-    D_ASSERT(!is_constant);
-    return MultiFileLocalIndex(index);
-  }
-
  private:
-  bool is_set;
-  bool is_constant;
+  bool is_set{false};
+  bool is_constant{false};
   //! ConstantMapIndex if 'is_constant' else this is a LocalIndex
-  idx_t index;
+  idx_t index{DConstants::INVALID_INDEX};
 };
 
 template<typename T>
@@ -362,23 +335,6 @@ struct MultiFileLocalColumnIds {
 
  private:
   std::vector<T> column_ids;
-};
-
-struct MultiFileFilterMap {
- public:
-  void push_back(
-    const MultiFileFilterEntry& filter_entry) {  // NOLINT: matching name of std
-    filter_map.push_back(filter_entry);
-  }
-  MultiFileFilterEntry& operator[](MultiFileGlobalIndex global_index) {
-    return filter_map[global_index.index];
-  }
-  void resize(idx_t size) {  // NOLINT: matching name of std
-    filter_map.resize(size);
-  }
-
- private:
-  std::vector<MultiFileFilterEntry> filter_map;
 };
 
 struct MultiFileConstantMap {
@@ -409,13 +365,3 @@ struct MultiFileConstantMap {
 };
 
 }  // namespace duckdb
-namespace std {
-
-template<>
-struct hash<duckdb::MultiFileGlobalIndex> {
-  size_t operator()(const duckdb::MultiFileGlobalIndex& global_idx) const {
-    return std::hash<uint64_t>{}(global_idx.GetIndex());
-  }
-};
-
-}  // namespace std

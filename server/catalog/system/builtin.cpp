@@ -25,6 +25,7 @@
 
 #include <vector>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "server/catalog/builtin.hpp"
@@ -163,8 +164,7 @@ const std::vector<BuiltinCollation>& Collations() {
 
 template<typename Map>
 auto Find(const Map& index, const typename Map::key_type& key) {
-  const auto it = index.find(key);
-  return it == index.end() ? nullptr : it->second;
+  return irs::FindIn(index, key);
 }
 
 struct TypeIndex {

@@ -72,7 +72,7 @@ statement error
 SELECT * FROM read_csv('http://127.0.0.1:1/efa.csv');
 ----
 db error: ERROR: permission denied to access "http://127.0.0.1:1/efa.csv"
-DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
+DETAIL: Only roles with privileges of the "pg_read_server_files" role or USAGE on a persistent secret for this URL may read it.
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw

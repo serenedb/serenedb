@@ -11,14 +11,16 @@
 
 #include "iresearch/utils/debug/d_assert.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
 void DuckDBAssertInternal(const char* condition_name, const char* file,
                           int linenr) {
-  throw InternalException("Assertion triggered in file \"%s\" on line %d: %s",
-                          file, linenr, condition_name);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Assertion triggered in file \"", file, "\" on line ",
+                          linenr, ": ", condition_name));
 }
 
 }  // namespace duckdb

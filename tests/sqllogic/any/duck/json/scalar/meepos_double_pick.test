@@ -1,0 +1,21 @@
+statement ok
+CREATE TABLE pubs(captain VARCHAR, draft VARCHAR);
+
+statement count 4
+INSERT INTO pubs VALUES
+    ('Riki', NULL),
+    ('Pudge', '{"picks":["Venge",null,"Chen"],"ban":"Silencer"}'),
+    ('Rubick', '{"picks":["Meepo","Meepo"],"ban":null}'),
+    ('Techies', '{"picks":[]}');
+
+query
+SELECT captain, to_json(json_extract_string(draft, ['$.picks[0]', '$.picks[#-1]', '$.ban'])) AS calls,
+       to_json(json_extract_string(draft, '$.picks[*]')) AS picks,
+       json_extract_string(draft, '$.picks[#-2]') AS reserve
+FROM pubs ORDER BY captain;
+----
+captain	calls	picks	reserve
+Pudge	["Venge","Chen","Silencer"]	["Venge",null,"Chen"]	NULL
+Riki	NULL	NULL	NULL
+Rubick	["Meepo","Meepo",null]	["Meepo","Meepo"]	Meepo
+Techies	[null,null,null]	[]	NULL

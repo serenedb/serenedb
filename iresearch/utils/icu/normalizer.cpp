@@ -30,6 +30,8 @@
 #include <cstring>
 #include <span>
 
+#include "iresearch/utils/bits/byte_set.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/data.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/segment/case.hpp"
@@ -37,29 +39,24 @@
 #include "iresearch/utils/icu/utf8_character_utils.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 namespace classify = irs::analysis::classify;
 
-constexpr std::array<classify::NibbleClasses, STRIP_MODE + 1>
-  UNSAFE_LEAD_CLASSES = [] {
+constexpr std::array<irs::ByteClassifier, STRIP_MODE + 1> UNSAFE_LEAD_CLASSES =
+  [] {
     static_assert(std::size(normalization_unsafe_leads) == STRIP_MODE + 1);
-    std::array<classify::NibbleClasses, STRIP_MODE + 1> result;
+    std::array<irs::ByteClassifier, STRIP_MODE + 1> result;
     for (size_t mode = 0; mode < result.size(); mode++) {
-      result[mode] =
-        classify::NibbleClasses::FromBits(normalization_unsafe_leads[mode]);
+      result[mode] = *irs::ByteClassifier::Of(
+        {.words = std::to_array(normalization_unsafe_leads[mode])});
     }
     return result;
   }();
-static_assert(absl::c_all_of(UNSAFE_LEAD_CLASSES,
-                             [](const classify::NibbleClasses& leads) {
-                               return leads.Blockable();
-                             }));
 
 namespace {
 
-constexpr uint32_t HANGUL_S_BASE = 0xAC00;
+constexpr uint32_t HANGUL_S_BASE = Normalizer::FIRST_HANGUL_SYLLABLE;
 constexpr uint32_t HANGUL_L_BASE = 0x1100;
 constexpr uint32_t HANGUL_V_BASE = 0x1161;
 constexpr uint32_t HANGUL_T_BASE = 0x11A7;
@@ -67,7 +64,8 @@ constexpr uint32_t HANGUL_L_COUNT = 19;
 constexpr uint32_t HANGUL_V_COUNT = 21;
 constexpr uint32_t HANGUL_T_COUNT = 28;
 constexpr uint32_t HANGUL_N_COUNT = HANGUL_V_COUNT * HANGUL_T_COUNT;
-constexpr uint32_t HANGUL_S_COUNT = HANGUL_L_COUNT * HANGUL_N_COUNT;
+static_assert(HANGUL_S_BASE + HANGUL_L_COUNT * HANGUL_N_COUNT ==
+              Normalizer::LAST_HANGUL_SYLLABLE + 1);
 
 constexpr uint32_t HAS_CANONICAL = 1;
 constexpr uint32_t HAS_COMPATIBILITY = 2;
@@ -100,10 +98,6 @@ struct NormalizationData {
 template<size_t N>
 constexpr bool HasBit(const uint64_t (&bits)[N], uint32_t c) {
   return (bits[c / 64] >> (c % 64)) & 1;
-}
-
-bool IsHangulSyllable(uint32_t c) {
-  return c >= HANGUL_S_BASE && c < HANGUL_S_BASE + HANGUL_S_COUNT;
 }
 
 bool IsComposing(NormalizationForm form) {
@@ -171,6 +165,16 @@ uint32_t PassThroughValue(NormalizationForm form, uint32_t c) {
            : c;
 }
 
+template<typename Buffer>
+void AppendJamo(uint32_t syllable, Buffer& output) {
+  const auto index = syllable - HANGUL_S_BASE;
+  output.push_back(HANGUL_L_BASE + index / HANGUL_N_COUNT);
+  output.push_back(HANGUL_V_BASE + (index % HANGUL_N_COUNT) / HANGUL_T_COUNT);
+  if (index % HANGUL_T_COUNT != 0) {
+    output.push_back(HANGUL_T_BASE + index % HANGUL_T_COUNT);
+  }
+}
+
 template<bool STRIP, typename Buffer>
 void Decompose(const NormalizationData& data, NormalizationForm form,
                const uint32_t* input, size_t size, Buffer& output) {
@@ -180,14 +184,8 @@ void Decompose(const NormalizationData& data, NormalizationForm form,
       output.push_back(PassThroughValue(form, c));
       continue;
     }
-    if (IsHangulSyllable(c)) {
-      auto index = c - HANGUL_S_BASE;
-      output.push_back(HANGUL_L_BASE + index / HANGUL_N_COUNT);
-      output.push_back(HANGUL_V_BASE +
-                       (index % HANGUL_N_COUNT) / HANGUL_T_COUNT);
-      if (index % HANGUL_T_COUNT != 0) {
-        output.push_back(HANGUL_T_BASE + index % HANGUL_T_COUNT);
-      }
+    if (Normalizer::IsHangulSyllable(c)) {
+      AppendJamo(c, output);
       continue;
     }
     if (c > 0x10FFFF) {
@@ -261,7 +259,7 @@ uint32_t ComposePair(const NormalizationData& data, uint32_t first,
                             (second - HANGUL_V_BASE)) *
                              HANGUL_T_COUNT;
   }
-  if (IsHangulSyllable(first) &&
+  if (Normalizer::IsHangulSyllable(first) &&
       (first - HANGUL_S_BASE) % HANGUL_T_COUNT == 0 && second > HANGUL_T_BASE &&
       second < HANGUL_T_BASE + HANGUL_T_COUNT) {
     return first + (second - HANGUL_T_BASE);
@@ -421,7 +419,7 @@ Normality ScanSegments(const NormalizationData& data, NormalizationForm form,
     clean = false;
     if (decomposing) {
       const auto ccc_and_flags =
-        IsHangulSyllable(c) ? 0 : data.Get(c).ccc_and_flags;
+        Normalizer::IsHangulSyllable(c) ? 0 : data.Get(c).ccc_and_flags;
       const auto ccc = ccc_and_flags & 0xFF;
       if (ccc != 0 && ((ccc_and_flags >> 8) & decomposition) == 0) {
         if (position != marks_end) {
@@ -506,7 +504,7 @@ size_t NormalizeUtf8(NormalizationForm form, std::string_view input,
   const auto flush = [&](size_t end) {
     if (fold_ascii) {
       absl::ascii_internal::AsciiStrToLower(
-        output + length, input.data() + copied, end - copied);
+        output + length, {input.data() + copied, end - copied});
     } else {
       std::memcpy(output + length, input.data() + copied, end - copied);
     }
@@ -608,6 +606,44 @@ Normality Normalizer::GetNormalityFrom(NormalizationForm form,
                                : CheckSegments(form, input, first);
 }
 
+bool Normalizer::IsCanonicallyOrdered(std::span<const uint32_t> text) {
+  constexpr auto mode = static_cast<size_t>(NormalizationForm::NFD);
+  auto& data = GetData();
+  uint8_t previous = 0;
+  for (const auto c : text) {
+    if (PassesThrough(data, mode, c) || Normalizer::IsHangulSyllable(c)) {
+      previous = 0;
+      continue;
+    }
+    auto& entry = data.Get(c);
+    auto leading = static_cast<uint8_t>(entry.ccc_and_flags);
+    auto trailing = leading;
+    if ((entry.ccc_and_flags >> 8) & HAS_CANONICAL) {
+      const auto mapping = data.chars + (entry.canonical & 0xFFFFFF);
+      leading = GetCombiningClass(data, mapping[0]);
+      trailing = GetCombiningClass(data, mapping[(entry.canonical >> 24) - 1]);
+    }
+    if (leading != 0 && previous > leading) {
+      return false;
+    }
+    previous = trailing;
+  }
+  return true;
+}
+
+void Normalizer::DecomposeHangul(std::span<const uint32_t> text,
+                                 std::vector<uint32_t>& output) {
+  output.clear();
+  output.reserve(text.size() + 2);
+  for (const auto c : text) {
+    if (Normalizer::IsHangulSyllable(c)) {
+      AppendJamo(c, output);
+    } else {
+      output.push_back(c);
+    }
+  }
+}
+
 size_t Normalizer::StripMarks(std::string_view input, char* output) {
   return NormalizeUtf8<true>(NormalizationForm::NFC, input, output);
 }
@@ -639,5 +675,4 @@ uint8_t Normalizer::CombiningClass(uint32_t c) {
   return GetCombiningClass(GetData(), c);
 }
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/base/internal/endian.h>
+#include <absl/base/optimization.h>
 #include <absl/cleanup/cleanup.h>
 #include <benchmark/benchmark.h>
 
@@ -40,6 +41,7 @@
 #include "iresearch/formats/norm/reader_impl.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "tests/bench/search-benchmark-game/executor.hpp"
 #include "tests/iresearch/memory_output.hpp"
@@ -590,8 +592,8 @@ IRS_FORCE_INLINE float Score(const uint32_t* IRS_RESTRICT norms,
 template<Mode M, typename Column>
 void Run(benchmark::State& state, Column& column,
          const std::vector<uint32_t>& docs) {
-  alignas(64) uint32_t out[irs::PostingNorms::extent];
-  alignas(64) float freqs[kBlock];
+  ABSL_CACHELINE_ALIGNED uint32_t out[irs::PostingNorms::extent];
+  ABSL_CACHELINE_ALIGNED float freqs[kBlock];
   for (size_t i = 0; i != kBlock; ++i) {
     freqs[i] = static_cast<float>(1 + i % 4);
   }
@@ -614,7 +616,7 @@ void Run(benchmark::State& state, Column& column,
 template<typename Column>
 bool Check(Column& column, const Fixture& f,
            const std::vector<uint32_t>& docs) {
-  alignas(64) uint32_t out[irs::PostingNorms::extent];
+  ABSL_CACHELINE_ALIGNED uint32_t out[irs::PostingNorms::extent];
   for (size_t b = 0; b < kBlocks; b += 97) {
     const auto* block = docs.data() + b * kBlock;
     column.Fetch(block, out);

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/vector.hpp"
 
@@ -32,7 +34,9 @@ class StandardVectorBuffer : public VectorBuffer {
   void ResetCapacity(idx_t capacity) override;
   ValidityMask& GetValidityMask() override { return validity; }
   const ValidityMask& GetValidityMask() const override { return validity; }
-  void SetVectorType(VectorType vector_type) override;
+  void SetVectorType(VectorType new_vector_type) override {
+    vector_type = new_vector_type;
+  }
 
  public:
   idx_t GetAllocationSize() const override;
@@ -44,9 +48,12 @@ class StandardVectorBuffer : public VectorBuffer {
   void CopyArrays(const_data_ptr_t source, const SelectionVector& source_sel,
                   idx_t source_offset, idx_t target_offset, idx_t copy_count,
                   idx_t array_size);
+  void ScatterArrays(const_data_ptr_t source, const SelectionVector& source_sel,
+                     const SelectionVector& target_sel, idx_t copy_count,
+                     idx_t array_size);
+  void CopyLists(const_data_ptr_t source, const SelectionVector& starts,
+                 idx_t copy_count, idx_t array_size);
   Value GetValue(const LogicalType& type, idx_t index) const override;
-  void SetValue(const LogicalType& type, idx_t index,
-                const Value& val) override;
 
  protected:
   std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType& type,
@@ -56,9 +63,15 @@ class StandardVectorBuffer : public VectorBuffer {
                                               idx_t count) override;
   std::shared_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType& type,
                                                       count_t count) override;
+  std::shared_ptr<VectorBuffer> FinishSlice(
+    std::shared_ptr<StandardVectorBuffer> slice, idx_t offset);
+  std::shared_ptr<VectorBuffer> FinishConstantSlice(
+    std::shared_ptr<StandardVectorBuffer> slice);
   void CopyInternal(const Vector& source, const SelectionVector& source_sel,
                     idx_t source_offset, idx_t target_offset,
                     idx_t copy_count) override;
+  void SetValueInternal(const LogicalType& type, idx_t index,
+                        const Value& val) override;
   std::shared_ptr<VectorBuffer> FlattenSliceInternal(
     const LogicalType& type, const SelectionVector& sel,
     idx_t count) const override;
@@ -84,54 +97,46 @@ struct VectorScatterWriter;
 
 struct FlatVector {
   static void VerifyFlatVector(const Vector& vector) {
-#ifdef DUCKDB_DEBUG_NO_SAFETY
-    D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR);
-#else
     if (vector.GetVectorType() != VectorType::FLAT_VECTOR) {
-      throw InternalException(
-        "Operation requires a flat vector but a non-flat vector was "
-        "encountered");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Operation requires a flat vector but a non-flat "
+                              "vector was encountered"));
     }
-#endif
   }
   static void VerifyFlatOrConst(const Vector& vector) {
-#ifdef DUCKDB_DEBUG_NO_SAFETY
-    D_ASSERT(vector.GetVectorType() == VectorType::CONSTANT_VECTOR ||
-             vector.GetVectorType() == VectorType::FLAT_VECTOR);
-#else
     if (vector.GetVectorType() != VectorType::CONSTANT_VECTOR &&
         vector.GetVectorType() != VectorType::FLAT_VECTOR) {
-      throw InternalException(
-        "Operation requires a flat or constant vector but a "
-        "non-flat/non-constant vector was encountered");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Operation requires a flat or constant vector but a "
+                "non-flat/non-constant vector was encountered"));
     }
-#endif
   }
-  static inline const_data_ptr_t GetData(Vector& vector) {
+  static const_data_ptr_t GetData(Vector& vector) {
     VerifyFlatOrConst(vector);
     return GetDataUnsafe(vector);
   }
-  static inline const_data_ptr_t GetData(const Vector& vector) {
+  static const_data_ptr_t GetData(const Vector& vector) {
     VerifyFlatOrConst(vector);
     return GetDataUnsafe(vector);
   }
-  static inline data_ptr_t GetDataMutable(Vector& vector) {
+  static data_ptr_t GetDataMutable(Vector& vector) {
     VerifyFlatOrConst(vector);
     return GetDataMutableUnsafe(vector);
   }
-  static inline const_data_ptr_t GetDataUnsafe(const Vector& vector) {
+  static const_data_ptr_t GetDataUnsafe(const Vector& vector) {
     return vector.GetBufferRef() ? vector.GetBufferRef()->GetData() : nullptr;
   }
-  static inline data_ptr_t GetDataMutableUnsafe(Vector& vector) {
+  static data_ptr_t GetDataMutableUnsafe(Vector& vector) {
     return vector.GetBufferRef() ? vector.BufferMutable().GetData() : nullptr;
   }
   template<typename T>
-  static inline const T* GetData(const Vector& vector) {
+  static const T* GetData(const Vector& vector) {
     ConstantVector::VerifyVectorType<T>(vector);
     return GetDataUnsafe<T>(vector);
   }
   template<typename T>
-  static inline T* GetDataMutable(Vector& vector) {
+  static T* GetDataMutable(Vector& vector) {
     ConstantVector::VerifyVectorType<T>(vector);
     return GetDataMutableUnsafe<T>(vector);
   }
@@ -142,8 +147,9 @@ struct FlatVector {
     }
     auto& buffer = *buffer_ref;
     if (buffer.GetVectorType() != VectorType::FLAT_VECTOR) {
-      throw InternalException(
-        "FlatVector::GetCapacity requires a flat vector buffer");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("FlatVector::GetCapacity requires a flat vector buffer"));
     }
     return buffer.Capacity();
   }
@@ -151,50 +157,64 @@ struct FlatVector {
     auto& buffer_ref = vector.GetBufferRef();
     if (!buffer_ref) {
       if (new_size != 0) {
-        throw InternalException(
-          "Calling FlatVector::SetSize on a vector without a buffer with "
-          "non-zero size");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Calling FlatVector::SetSize on a vector "
+                                "without a buffer with non-zero size"));
       }
       return;
     }
     buffer_ref->SetVectorSize(new_size);
   }
   template<typename T>
-  static inline const T* GetDataUnsafe(const Vector& vector) {
+  static const T* GetDataUnsafe(const Vector& vector) {
     return reinterpret_cast<const T*>(GetData(vector));
   }
   template<typename T>
-  static inline T* GetDataMutableUnsafe(Vector& vector) {
+  static T* GetDataMutableUnsafe(Vector& vector) {
     return reinterpret_cast<T*>(GetDataMutableUnsafe(vector));
   }
   static void SetData(Vector& vector, data_ptr_t data, count_t count);
   template<typename T>
-  static inline T GetValue(Vector& vector, idx_t idx) {
+  static T GetValue(Vector& vector, idx_t idx) {
     VerifyFlatVector(vector);
     return FlatVector::GetData<T>(vector)[idx];
   }
-  static inline const ValidityMask& Validity(const Vector& vector) {
+  static const ValidityMask& Validity(const Vector& vector) {
     VerifyFlatVector(vector);
     return vector.Buffer().GetValidityMask();
   }
-  static inline ValidityMask& ValidityMutable(Vector& vector) {
+  static ValidityMask& ValidityMutable(Vector& vector) {
     VerifyFlatVector(vector);
     return vector.BufferMutable().GetValidityMask();
   }
-  static inline void SetValidity(Vector& vector,
-                                 const ValidityMask& new_validity) {
+  static void SetValidity(Vector& vector, const ValidityMask& new_validity) {
     VerifyFlatVector(vector);
     auto& validity = vector.BufferMutable().GetValidityMask();
     validity.Initialize(new_validity);
   }
   static void CopyValidity(Vector& vector, const Vector& source, idx_t count);
   static void SetNull(Vector& vector, idx_t idx, bool is_null);
-  static inline bool IsNull(const Vector& vector, idx_t idx) {
+  static void SetNulls(Vector& vector, idx_t from, idx_t to);
+  static void SetNulls(Vector& vector, const ValidityMask& valid, idx_t count);
+  static bool IsNull(const Vector& vector, idx_t idx) {
     D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR);
     auto& validity = vector.Buffer().GetValidityMask();
     return !validity.RowIsValid(idx);
   }
   static const SelectionVector* IncrementalSelectionVector();
+
+  [[gnu::always_inline]] static void ToUnifiedFormat(
+    const VectorBuffer& buffer, const_data_ptr_t data,
+    const ValidityMask& validity, UnifiedVectorFormat& format) {
+    if (buffer.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+      format.sel =
+        ConstantVector::ZeroSelectionVector(buffer.Size(), format.owned_sel);
+    } else {
+      format.sel = IncrementalSelectionVector();
+    }
+    format.data = data;
+    format.validity = validity;
+  }
 
   template<typename T>
   [[gnu::always_inline]] static VectorWriter<T> Writer(Vector& vector,

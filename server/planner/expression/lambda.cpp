@@ -14,16 +14,10 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
-
-BoundLambdaExpression::BoundLambdaExpression(
-  ExpressionType type_p, LogicalType return_type_p,
-  std::shared_ptr<Expression> lambda_expr_p, idx_t parameter_count_p)
-  : Expression(type_p, ExpressionClass::BOUND_LAMBDA, std::move(return_type_p)),
-    lambda_expr(std::move(lambda_expr_p)),
-    parameter_count(parameter_count_p) {}
 
 std::string BoundLambdaExpression::ToString() const {
   if (parameter_names.empty()) {
@@ -41,26 +35,22 @@ bool BoundLambdaExpression::Equals(const BaseExpression& other_p) const {
     return false;
   }
   auto& other = downCast<BoundLambdaExpression>(other_p);
-  if (lambda_expr != other.lambda_expr &&
-      !Expression::Equals(*lambda_expr, *other.lambda_expr)) {
-    return false;
-  }
-  if (!Expression::ListEquals(captures, other.captures)) {
-    return false;
-  }
-  if (parameter_count != other.parameter_count) {
-    return false;
-  }
-  return true;
+  return parameter_count == other.parameter_count &&
+         (lambda_expr == other.lambda_expr ||
+          Expression::Equals(*lambda_expr, *other.lambda_expr)) &&
+         Expression::ListEquals(captures, other.captures);
+}
+
+void BoundLambdaExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(parameter_count, *lambda_expr, captures);
 }
 
 std::unique_ptr<Expression> BoundLambdaExpression::Copy() const {
   auto copy = std::make_unique<BoundLambdaExpression>(
     type, return_type, lambda_expr, parameter_count);
   copy->parameter_names = parameter_names;
-  for (auto& capture : captures) {
-    copy->captures.push_back(capture->Copy());
-  }
+  copy->captures = irs::utils::CopyOf(captures);
   return std::move(copy);
 }
 

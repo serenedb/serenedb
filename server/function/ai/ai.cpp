@@ -22,6 +22,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <array>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -47,15 +48,10 @@ constexpr std::string_view kTypeSafeKeys[] = {
 
 std::unique_ptr<duckdb::KeyValueSecret> CreateSecret(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
-  auto scope = input.scope;
-  if (scope.empty()) {
-    scope.emplace_back(absl::StrCat(input.type.GetIdentifierName(), "://"));
-  }
+  const auto scheme = absl::StrCat(input.type, "://");
   auto secret = std::make_unique<duckdb::KeyValueSecret>(
-    std::move(scope), input.type, input.provider, input.name);
-  for (const auto& [key, value] : input.options) {
-    secret->secret_map[duckdb::Identifier{key}] = value;
-  }
+    input, std::array{std::string_view{scheme}});
+  secret->secret_map.insert(input.options.begin(), input.options.end());
   secret->redact_keys = {"api_key"};
   return secret;
 }
@@ -63,9 +59,7 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateSecret(
 void RegisterSecretType(duckdb::BuiltinFunctions& loader, std::string_view name,
                         std::span<const std::string_view> keys) {
   duckdb::named_parameter_type_map_t parameters;
-  for (const auto key : keys) {
-    parameters.emplace(key, duckdb::LogicalType::VARCHAR);
-  }
+  catalog::AddTextOptions(parameters, keys);
   auto type = std::make_shared<catalog::SecretTypeDefinition>();
   type->providers.emplace_back("config", &CreateSecret, std::move(parameters));
   loader.Add(catalog::Kind::SecretType, name, std::move(type));

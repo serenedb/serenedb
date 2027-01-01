@@ -12,6 +12,8 @@
 #include "server/function/scalar/timestamptz/date_sub.hpp"
 
 #include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "server/function/builtin/loader.hpp"
@@ -23,102 +25,62 @@
 
 namespace duckdb {
 
-struct ICUCalendarSub : public ICUDateFunc {
+struct ICUDateSub : public ICUDateFunc {
   using Shared = ZonedDateSub;
-
-  static int64_t SubtractDay(Calendar* calendar, timestamp_tz_t start_date,
-                             timestamp_tz_t end_date) {
-    SetTime(calendar, start_date);
-    return SubtractField(calendar, CAL_DATE, end_date);
-  }
-
-  static int64_t SubtractMonth(Calendar* calendar, timestamp_tz_t start_date,
-                               timestamp_tz_t end_date) {
-    SetTime(calendar, start_date);
-    return SubtractField(calendar, CAL_MONTH, end_date);
-  }
-
-  static int64_t SubtractQuarter(Calendar* calendar, timestamp_tz_t start_date,
-                                 timestamp_tz_t end_date) {
-    // No ICU part for this, so do it manually.
-    // This will not work for lunar calendars!
-    return SubtractMonth(calendar, start_date, end_date) / 3;
-  }
-
-  static int64_t SubtractYear(Calendar* calendar, timestamp_tz_t start_date,
-                              timestamp_tz_t end_date) {
-    SetTime(calendar, start_date);
-    return SubtractField(calendar, CAL_YEAR, end_date);
-  }
-
-  static int64_t SubtractISOYear(Calendar* calendar, timestamp_tz_t start_date,
-                                 timestamp_tz_t end_date) {
-    calendar->SetFirstDayOfWeek(CAL_MONDAY);
-    calendar->SetMinimalDaysInFirstWeek(4);
-    SetTime(calendar, start_date);
-    return SubtractField(calendar, CAL_YEAR_WOY, end_date);
-  }
-
-  static int64_t SubtractDecade(Calendar* calendar, timestamp_tz_t start_date,
-                                timestamp_tz_t end_date) {
-    // No ICU part for this, so do it manually.
-    return SubtractYear(calendar, start_date, end_date) / 10;
-  }
-
-  static int64_t SubtractCentury(Calendar* calendar, timestamp_tz_t start_date,
-                                 timestamp_tz_t end_date) {
-    // No ICU part for this, so do it manually.
-    return SubtractYear(calendar, start_date, end_date) / 100;
-  }
-
-  static int64_t SubtractMillenium(Calendar* calendar,
-                                   timestamp_tz_t start_date,
-                                   timestamp_tz_t end_date) {
-    // No ICU part for this, so do it manually.
-    return SubtractYear(calendar, start_date, end_date) / 1000;
-  }
-
-  static int64_t SubtractEra(Calendar* calendar, timestamp_tz_t start_date,
-                             timestamp_tz_t end_date) {
-    SetTime(calendar, start_date);
-    return SubtractField(calendar, CAL_ERA, end_date);
-  }
 
   static int64_t Count(const TimestampTzZone*, Calendar* calendar,
                        DatePartSpecifier part, timestamp_tz_t start_date,
                        timestamp_tz_t end_date) {
-    return SubtractFactory(part)(calendar, start_date, end_date);
+    return Subtract(calendar, part, start_date, end_date);
   }
 };
 
-ICUDateFunc::part_sub_t ICUDateFunc::SubtractFactory(DatePartSpecifier type) {
-  switch (type) {
+int64_t ICUDateFunc::Subtract(Calendar* calendar, DatePartSpecifier part,
+                              timestamp_tz_t start_date,
+                              timestamp_tz_t end_date) {
+  const auto count = [&](CalendarField field, int64_t size = 1) {
+    const auto start_micros =
+      static_cast<int64_t>(SetTime(calendar, start_date));
+    const auto end_micros =
+      DateTrunc::FloorMod(end_date.value, Interval::MICROS_PER_MSEC);
+    auto end = end_date;
+    if (start_date <= end_date && end_micros < start_micros) {
+      end.value -= Interval::MICROS_PER_MSEC;
+    } else if (start_date > end_date && end_micros > start_micros) {
+      end.value += Interval::MICROS_PER_MSEC;
+    }
+    return SubtractField(calendar, field, end) / size;
+  };
+  switch (part) {
     case DatePartSpecifier::MILLENNIUM:
-      return ICUCalendarSub::SubtractMillenium;
+      return count(CAL_YEAR, 1000);
     case DatePartSpecifier::CENTURY:
-      return ICUCalendarSub::SubtractCentury;
+      return count(CAL_YEAR, 100);
     case DatePartSpecifier::DECADE:
-      return ICUCalendarSub::SubtractDecade;
+      return count(CAL_YEAR, 10);
     case DatePartSpecifier::YEAR:
-      return ICUCalendarSub::SubtractYear;
+      return count(CAL_YEAR);
     case DatePartSpecifier::QUARTER:
-      return ICUCalendarSub::SubtractQuarter;
+      // This will not work for lunar calendars!
+      return count(CAL_MONTH, 3);
     case DatePartSpecifier::MONTH:
-      return ICUCalendarSub::SubtractMonth;
+      return count(CAL_MONTH);
     case DatePartSpecifier::ISOYEAR:
-      return ICUCalendarSub::SubtractISOYear;
+      UseISOWeeks(calendar);
+      return count(CAL_YEAR_WOY);
     case DatePartSpecifier::DAY:
-      return ICUCalendarSub::SubtractDay;
+      return count(CAL_DATE);
     case DatePartSpecifier::ERA:
-      return ICUCalendarSub::SubtractEra;
+      return count(CAL_ERA);
     default:
-      throw InternalException("Unsupported ICU subtraction part");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported ICU subtraction part"));
   }
 }
 
 // MS-SQL differences can be computed using ICU by truncating both arguments
 // to the desired part precision and then applying ICU subtraction/difference
-struct ICUCalendarDiff : public ICUDateFunc {
+struct ICUDateDiff : public ICUDateFunc {
   using Shared = ZonedDateDiff;
 
   static int64_t Era(Calendar* calendar, timestamp_tz_t date) {
@@ -135,7 +97,7 @@ struct ICUCalendarDiff : public ICUDateFunc {
     // Truncate the two arguments. This is safe because we will stay in range
     const auto start = Truncate(zone, calendar, part, start_date);
     const auto end = Truncate(zone, calendar, part, end_date);
-    return SubtractFactory(part)(calendar, start, end);
+    return Subtract(calendar, part, start, end);
   }
 };
 
@@ -181,8 +143,8 @@ struct ICUDateCount : public ICUDateFunc {
           return std::nullopt;
         }
         const auto part = parts.Read(specifier);
-        const auto start = ZonedTimestamp::Instant(start_date);
-        const auto end = ZonedTimestamp::Instant(end_date);
+        const auto start = DateTrunc::ToMicros(start_date);
+        const auto end = DateTrunc::ToMicros(end_date);
         if (IsCalendarUnit(zone, part)) {
           return COUNTER::Count(zone, calendar.get(), part, start, end);
         }
@@ -204,7 +166,7 @@ struct ICUDateCount : public ICUDateFunc {
                            std::string_view alias_of = {}) {
     ScalarFunctionSet set{name};
     set.AddFunction(GetFunction<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
-    if constexpr (std::is_same_v<COUNTER, ICUCalendarDiff>) {
+    if constexpr (std::is_same_v<COUNTER, ICUDateDiff>) {
       set.AddFunction(
         GetFunction<timestamp_tz_ns_t>(LogicalType::TIMESTAMP_TZ_NS));
     }
@@ -218,11 +180,11 @@ struct ICUDateCount : public ICUDateFunc {
 };
 
 void RegisterICUDateSubFunctions(BuiltinFunctions& loader) {
-  ICUDateCount<ICUCalendarSub>::AddFunctions("date_sub", loader);
-  ICUDateCount<ICUCalendarSub>::AddFunctions("datesub", loader, "date_sub");
+  ICUDateCount<ICUDateSub>::AddFunctions("date_sub", loader);
+  ICUDateCount<ICUDateSub>::AddFunctions("datesub", loader, "date_sub");
 
-  ICUDateCount<ICUCalendarDiff>::AddFunctions("date_diff", loader);
-  ICUDateCount<ICUCalendarDiff>::AddFunctions("datediff", loader, "date_diff");
+  ICUDateCount<ICUDateDiff>::AddFunctions("date_diff", loader);
+  ICUDateCount<ICUDateDiff>::AddFunctions("datediff", loader, "date_diff");
 }
 
 }  // namespace duckdb

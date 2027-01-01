@@ -11,7 +11,8 @@
 
 #include "server/planner/operator/cross_product.hpp"
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/in_clause_rewriter.hpp"
 #include "server/planner/operator/comparison_join.hpp"
@@ -33,19 +34,18 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownCrossProduct(
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
       break;
     default:
-      throw InternalException(
-        "Unsupported join type for cross product push down");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported join type for cross product push down"));
   }
-  irs::containers::FlatHashSet<TableIndex> left_bindings, right_bindings;
+  JoinTables tables;
   if (!filters.empty()) {
     // check to see into which side we should push the filters
     // first get the LHS and RHS bindings
-    LogicalJoin::GetTableReferences(*op->children[0], left_bindings);
-    LogicalJoin::GetTableReferences(*op->children[1], right_bindings);
+    tables = JoinTables{*op->children[0], *op->children[1]};
     // now check the set of filters
     for (auto& f : filters) {
-      auto side =
-        JoinSide::GetJoinSide(f->bindings, left_bindings, right_bindings);
+      auto side = JoinSide::GetJoinSide(f->bindings, tables.left, tables.right);
       if (side == JoinSide::LEFT) {
         // bindings match left side: push into left
         left_pushdown.filters.push_back(std::move(f));
@@ -74,7 +74,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownCrossProduct(
     const auto join_type = JoinType::INNER;
     LogicalComparisonJoin::ExtractJoinConditions(
       GetContext(), join_type, join_ref_type, op->children[0], op->children[1],
-      left_bindings, right_bindings, join_expressions, conditions);
+      tables, join_expressions, conditions);
     // create the join from the join conditions
     result = LogicalComparisonJoin::CreateJoin(
       join_type, join_ref_type, std::move(op->children[0]),
@@ -92,12 +92,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownCrossProduct(
   if (deferred_filters.empty()) {
     return result;
   }
-  auto filter = std::make_unique<LogicalFilter>();
-  filter->expressions = std::move(deferred_filters);
-  filter->children.push_back(std::move(result));
-  if (filter->children[0]->has_estimated_cardinality) {
-    filter->SetEstimatedCardinality(filter->children[0]->estimated_cardinality);
-  }
+  auto filter = std::make_unique<LogicalFilter>(std::move(deferred_filters),
+                                                std::move(result));
+  filter->CopyEstimateFrom(*filter->children[0]);
   return std::move(filter);
 }
 

@@ -26,14 +26,15 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/byte_cursor.hpp"
 
 namespace duckdb {
 
 //! Thrift's compact protocol read from bytes in memory, without virtual calls:
 //! the parquet structs are decoded by parquet_types.cpp, which
-//! third_party/parquet/generate.py writes from parquet.thrift
+//! scripts/codegen/generate_parquet_types.py writes from parquet.thrift
 class ThriftCompactReader {
   struct Errors {
     [[noreturn]] [[gnu::noinline]] [[gnu::cold]] static void Throw(
@@ -204,18 +205,22 @@ class ThriftCompactReader {
 
   [[noreturn]] [[gnu::noinline]] [[gnu::cold]] static void Throw(
     std::string_view what) {
-    throw IOException("Invalid Thrift: %s", what);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Invalid Thrift: ", what));
   }
 
   [[noreturn]] [[gnu::noinline]] [[gnu::cold]] static void ThrowMissing(
     const char* structure, const char* field) {
-    throw IOException("Invalid Thrift: %s lacks its required field %s",
-                      structure, field);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Invalid Thrift: ", structure,
+                            " lacks its required field ", field));
   }
 
   [[noreturn]] [[gnu::noinline]] [[gnu::cold]] static void ThrowEnum(
     const char* enumeration, int32_t value) {
-    throw IOException("Invalid Thrift: %d is not a %s", value, enumeration);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Invalid Thrift: ", value, " is not a ", enumeration));
   }
 
  private:

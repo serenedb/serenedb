@@ -1,0 +1,15 @@
+query
+SELECT replay.hero AS hero, len(replay.crits) AS hits,
+       list_sum(replay.crits)::BIGINT AS damage, isnan(replay.ping) AS disconnected
+FROM (
+    SELECT json_transform_strict(
+        '{"hero":"' || hero || '","crits":[' || repeat('1e12,', hits) || '],"ping":NaN,}',
+        '{"hero":"VARCHAR","crits":["DOUBLE"],"ping":"DOUBLE"}'
+    ) AS replay
+    FROM (VALUES ('Pudge', 64), ('Chinchopa', 1), ('Phantom Assassin', 128)) t(hero, hits)
+) rounds ORDER BY hero;
+----
+hero	hits	damage	disconnected
+Chinchopa	1	1000000000000	t
+Phantom Assassin	128	128000000000000	t
+Pudge	64	64000000000000	t

@@ -46,47 +46,11 @@ void ArrayColumnWriter::Prepare(ColumnWriterState& state_p,
   auto array_size = ArrayType::GetSize(vector.GetType());
   auto& validity = FlatVector::ValidityMutable(vector);
 
-  // write definition levels and repeats
   // the main difference between this and ListColumnWriter::Prepare is that we
   // need to make sure to write out repetition levels and definitions for the
   // child elements of the array even if the array itself is NULL.
-  const idx_t vcount =
-    parent ? parent->definition_levels.size() - state.parent_index : count;
-  idx_t level_index = state.definition_levels.size();
-  ResizeLevels(state, level_index + vcount + count * (array_size - 1));
-  auto* const definition_levels = state.definition_levels.data();
-  auto* const repetition_levels = state.repetition_levels.data();
-  idx_t vector_index = 0;
-  for (idx_t i = 0; i < vcount; i++) {
-    idx_t parent_index = state.parent_index + i;
-    if (parent && !parent->is_empty.empty() && parent->is_empty[parent_index]) {
-      definition_levels[level_index] = parent->definition_levels[parent_index];
-      repetition_levels[level_index] = parent->repetition_levels[parent_index];
-      state.is_empty[level_index++] = true;
-      continue;
-    }
-    repetition_levels[level_index] =
-      parent && !parent->repetition_levels.empty()
-        ? parent->repetition_levels[parent_index]
-        : MaxRepeat();
-    if (parent &&
-        parent->definition_levels[parent_index] != PARQUET_DEFINE_VALID) {
-      std::fill_n(definition_levels + level_index, array_size,
-                  parent->definition_levels[parent_index]);
-    } else {
-      state.num_values++;
-      if (!validity.RowIsValid(vector_index)) {
-        //! Produce a null
-        state.own_null_count++;
-        std::fill_n(definition_levels + level_index, array_size,
-                    MaxDefine() - 1);
-      }
-    }
-    level_index += array_size;
-    vector_index++;
-  }
-  state.parent_index += vcount;
-  ResizeLevels(state, level_index);
+  PrepareLevels<true>(state, parent, validity, count, count * (array_size - 1),
+                      [array_size](idx_t) { return array_size; });
 
   auto& array_child = ArrayVector::GetChildMutable(vector);
   // The elements of a single array should not span multiple Parquet pages

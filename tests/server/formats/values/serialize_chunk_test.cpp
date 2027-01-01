@@ -41,7 +41,6 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -676,7 +675,7 @@ std::string CopyTextField(std::string_view text, char delim) {
 std::string CsvField(std::string_view text,
                      const irs::pg::SerializationContext& ctx, bool force) {
   const auto quote = ctx.csv_quote;
-  const char specials[] = {ctx.copy_delim, quote, '\n', '\r'};
+  const char specials[] = {ctx.copy_delim[0], quote, '\n', '\r'};
   const bool quoted =
     quote != '\0' &&
     (force || text == ctx.copy_null ||
@@ -710,7 +709,7 @@ std::string TextField(VarFormat format, std::optional<std::string_view> text,
       return out;
     }
     case VarFormat::CopyText:
-      return text ? CopyTextField(*text, ctx.copy_delim) : ctx.copy_null;
+      return text ? CopyTextField(*text, ctx.copy_delim[0]) : ctx.copy_null;
     case VarFormat::CopyCsv:
     case VarFormat::CopyCsvQuoted:
       return text ? CsvField(*text, ctx, format == VarFormat::CopyCsvQuoted)
@@ -722,25 +721,40 @@ std::string TextField(VarFormat format, std::optional<std::string_view> text,
   return {};
 }
 
+std::string ByChunk(irs::pg::SerializationContext& ctx,
+                    std::span<const duckdb::LogicalType> types,
+                    std::span<const VarFormat> formats,
+                    const duckdb::DataChunk& chunk,
+                    const irs::pg::RowShape& shape, duckdb::idx_t begin,
+                    duckdb::idx_t end) {
+  sdb::message::Buffer out{64, 4096};
+  irs::pg::ChunkSerializer serializer{types, formats, ctx};
+  serializer.Write(out, ctx, chunk, begin, end, shape);
+  return Collect(out);
+}
+
+std::string BinaryField(irs::pg::SerializationContext& ctx,
+                        const duckdb::LogicalType& type,
+                        const duckdb::DataChunk& chunk, size_t column,
+                        duckdb::idx_t row) {
+  const auto format = VarFormat::Binary;
+  duckdb::DataChunk alone;
+  alone.InitializeEmpty(std::span{&type, 1});
+  alone.data[0].Reference(chunk.data[column]);
+  alone.SetCardinalityUnsafe(chunk.size());
+  return ByChunk(ctx, std::span{&type, 1}, std::span{&format, 1}, alone, {},
+                 row, row + 1);
+}
+
 std::string Reference(irs::pg::SerializationContext& ctx,
                       std::span<const duckdb::LogicalType> types,
                       std::span<const VarFormat> formats,
                       const duckdb::DataChunk& chunk, const Texts& texts,
                       const irs::pg::RowShape& shape, duckdb::idx_t begin,
                       duckdb::idx_t end) {
-  std::vector<irs::pg::SerializationFunction> binary(types.size());
-  std::vector<duckdb::RecursiveUnifiedVectorFormat> decoded(types.size());
-  for (size_t column = 0; column < types.size(); ++column) {
-    if (formats[column] == VarFormat::Binary) {
-      binary[column] = irs::pg::GetSerialization(types[column], ctx);
-      duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column],
-                                               decoded[column]);
-    }
-  }
   sdb::message::Buffer out{64, 4096};
   for (auto row = begin; row < end; ++row) {
     sdb::message::Writer writer{out};
-    ctx.writer = &writer;
     uint8_t* header = shape.tag != '\0' ? writer.Alloc(5) : nullptr;
     if (row == begin && !shape.first.empty()) {
       writer.Write(shape.first);
@@ -754,13 +768,11 @@ std::string Reference(irs::pg::SerializationContext& ctx,
     }
     for (size_t column = 0; column < types.size(); ++column) {
       if (column > 0 && shape.delimited) {
-        writer.Write({&ctx.copy_delim, 1});
+        writer.Write(ctx.copy_delim);
       }
-      if (binary[column]) {
-        binary[column](ctx, decoded[column], row);
-      } else {
-        writer.Write(TextField(formats[column], texts[column][row], ctx));
-      }
+      writer.Write(formats[column] == VarFormat::Binary
+                     ? BinaryField(ctx, types[column], chunk, column, row)
+                     : TextField(formats[column], texts[column][row], ctx));
     }
     if (!shape.after.empty()) {
       writer.Write(shape.after);
@@ -772,19 +784,6 @@ std::string Reference(irs::pg::SerializationContext& ctx,
     }
     writer.Commit(false);
   }
-  ctx.writer = nullptr;
-  return Collect(out);
-}
-
-std::string ByChunk(irs::pg::SerializationContext& ctx,
-                    std::span<const duckdb::LogicalType> types,
-                    std::span<const VarFormat> formats,
-                    const duckdb::DataChunk& chunk,
-                    const irs::pg::RowShape& shape, duckdb::idx_t begin,
-                    duckdb::idx_t end) {
-  sdb::message::Buffer out{64, 4096};
-  irs::pg::ChunkSerializer serializer{types, formats, ctx};
-  serializer.Write(out, ctx, chunk, begin, end, shape);
   return Collect(out);
 }
 
@@ -814,13 +813,14 @@ std::vector<Mode> Modes() {
   };
   const auto text = [](char delim, std::string null) {
     return [delim, null](irs::pg::SerializationContext& ctx) {
-      irs::pg::SetCopyText(ctx, delim, null);
+      irs::pg::SetCopyText(ctx, std::string(1, delim), null);
     };
   };
   const auto csv = [](char delim, char quote, char escape, std::string null,
                       std::string new_line) {
     return [=](irs::pg::SerializationContext& ctx) {
-      irs::pg::SetCopyCsv(ctx, delim, quote, escape, null, new_line, false);
+      irs::pg::SetCopyCsv(ctx, std::string(1, delim), quote, escape, null,
+                          new_line, false);
     };
   };
   return {
@@ -836,7 +836,7 @@ std::vector<Mode> Modes() {
     {"copy text in a time zone",
      [=](irs::pg::SerializationContext& ctx) {
        berlin(ctx);
-       irs::pg::SetCopyText(ctx, ' ', "\\N");
+       irs::pg::SetCopyText(ctx, " ", "\\N");
      },
      all(VarFormat::CopyText),
      {.delimited = true, .after = "\n"},
@@ -1044,7 +1044,7 @@ TEST(PgSerializeChunkTest, MatchesPostgresForSingleColumnCsv) {
   const Mode mode{
     "csv single column",
     [](irs::pg::SerializationContext& ctx) {
-      irs::pg::SetCopyCsv(ctx, ',', '"', '"', "", "\n", true);
+      irs::pg::SetCopyCsv(ctx, ",", '"', '"', "", "\n", true);
     },
     [](size_t) { return VarFormat::CopyCsv; },
     {.delimited = true, .after = "\n"},

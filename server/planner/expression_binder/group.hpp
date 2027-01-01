@@ -17,7 +17,6 @@
 namespace duckdb {
 
 class BoundSelectNode;
-class ConstantExpression;
 class ColumnRefExpression;
 struct SelectBindState;
 
@@ -26,7 +25,8 @@ struct SelectBindState;
 class GroupBinder : public ExpressionBinder {
  public:
   GroupBinder(Binder& binder, ClientContext& context, BoundSelectNode& node,
-              SelectBindState& bind_state);
+              SelectBindState& bind_state)
+    : ExpressionBinder(binder, context), node(node), bind_state(bind_state) {}
 
  public:
   static void ReplaceSelectRef(Binder& binder, SelectNode& node,
@@ -45,7 +45,9 @@ class GroupBinder : public ExpressionBinder {
   BindResult BindSet(FunctionExpression& call, idx_t depth) override;
   void ThrowIfUnnestInLambda(const ColumnBinding& column_binding) override;
 
-  std::string UnsupportedAggregateMessage() override;
+  std::string UnsupportedAggregateMessage() override {
+    return "GROUP BY clause cannot contain aggregates!";
+  }
 
   bool TryResolveAliasReference(
     ColumnRefExpression& colref, idx_t depth, bool root_expression,

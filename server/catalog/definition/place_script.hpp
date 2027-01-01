@@ -29,6 +29,7 @@
 #include "server/catalog/object.hpp"
 #include "server/catalog/oid.hpp"
 #include "server/catalog/search_path.hpp"
+#include "server/catalog/view.hpp"
 
 namespace sdb::catalog {
 
@@ -38,6 +39,9 @@ struct PlaceScript {
   std::vector<const Object*> tables;
   std::string after_rows;
 };
+
+std::vector<const Object*> InOrderOfUse(const CatalogView& view,
+                                        std::vector<const Object*> objects);
 
 PlaceScript ScriptOf(const Printer& printer, const SearchPath& path, Oid place,
                      absl::FunctionRef<bool(const Object&)> wanted);

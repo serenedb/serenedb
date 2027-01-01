@@ -1,0 +1,117 @@
+query
+SELECT id,
+       TRY_CAST(s AS STRUCT("customer reference number" VARCHAR, "null" INTEGER)) AS named_fields,
+       TRY_CAST(s AS TUPLE(VARCHAR, INTEGER)) AS positional_fields
+FROM (VALUES
+    (1, NULL),
+    (2, $${"null": 7, "customer\ reference number": abcdefghijklmnopqrstuvwxyz}$$),
+    (3, '{"customer reference number": stale, NuLl: 8}'),
+    (4, '(one, 2, extra)'),
+    (5, '(abcdefghijklmnop, 9)'),
+    (6, '{"customer reference number": final}'),
+    (7, '(last,)')
+) AS inputs(id, s)
+ORDER BY id;
+----
+id	named_fields	positional_fields
+1	NULL	NULL
+2	(abcdefghijklmnopqrstuvwxyz,7)	NULL
+3	NULL	NULL
+4	NULL	NULL
+5	(abcdefghijklmnop,9)	(abcdefghijklmnop,9)
+6	(final,)	NULL
+7	(last,)	(last,)
+
+query
+SELECT id, TRY_CAST(s AS STRUCT(a INTEGER, "b c" VARCHAR, d INTEGER)) AS fields
+FROM (VALUES
+    (1, '{a: 1, b c: one, d: 2}'),
+    (2, '{a: 3, b c: two, d: 4}'),
+    (3, '{d: 5, a: 6, b c: three}'),
+    (4, '{a: 7, d: 8}'),
+    (5, '{a: 9, b c: four, d: 10}'),
+    (6, '{a: 11, a: 12, d: 13, a: 14, d: 15}'),
+    (7, '{"a": 16, ''b c'': five, d : 17}'),
+    (8, '{"a": 18, ''b c'': six, d : 19}'),
+    (9, '{"a": 20, ''b c'': seven, e : 21}'),
+    (10, '{"a": 22, ''b c'': eight, d : x}'),
+    (11, '{"a": 23, ''b c'': nine, d : 24}'),
+    (12, '{A: 25, "B C": ten, D: 26}'),
+    (13, '{A: 27, "B C": [eleven, {d: 1}], D: 28}'),
+    (14, '{a: 29, b c: twelve'),
+    (15, '{a: 30, b c: , d: 31}'),
+    (16, '{a: 32, b c, d: 33}'),
+    (17, '{a 34, b c: one, d: 35}'),
+    (18, '{}'),
+    (19, '{a: 36, null: 37, d: 38}'),
+    (20, NULL),
+    (21, '(39, thirteen, 40)'),
+    (22, '{a: 41, b c: fourteen, d: 42}')
+) AS inputs(id, s)
+ORDER BY id;
+----
+id	fields
+1	(1,one,2)
+2	(3,two,4)
+3	(6,three,5)
+4	(7,,8)
+5	(9,four,10)
+6	(14,,15)
+7	(16,five,17)
+8	(18,six,19)
+9	NULL
+10	(22,eight,)
+11	(23,nine,24)
+12	(25,ten,26)
+13	(27,"[eleven, {d: 1}]",28)
+14	NULL
+15	(30,"",31)
+16	NULL
+17	NULL
+18	(,,)
+19	NULL
+20	NULL
+21	(39,thirteen,40)
+22	(41,fourteen,42)
+
+query
+SELECT id, TRY_CAST(s AS STRUCT(a VARCHAR, "b" VARCHAR, "c\" VARCHAR, "d'e" VARCHAR, "f:g" VARCHAR)) AS fields
+FROM (VALUES
+    (1, $${a: x, "b": 1, c\: "2", d\'e: 3, "f:g": 4}$$),
+    (2, $${a: y, "b": 5, c\: "6", d\'e: 7, "f:g": 8}$$),
+    (3, $${a: x\, "b": 1}$$),
+    (4, $${a: x\,"b": 1}$$),
+    (5, $${a: x\,b: 1}$$),
+    (6, $${a: x, "b": 1, c\:"2"}$$),
+    (7, $${a: x, "b": 1, c\:2}$$),
+    (8, $${a: z, "b": 9, c\: "10", d\'e: 11, "f:g": 12}$$)
+) AS inputs(id, s)
+ORDER BY id;
+----
+id	fields
+1	(x,1,2,3,4)
+2	(y,5,6,7,8)
+3	("x\\\\",1,,,)
+4	NULL
+5	("x\\\\",1,,,)
+6	NULL
+7	(x,1,2,,)
+8	(z,9,10,11,12)
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE fields IS NOT NULL) AS cast,
+       bool_and(fields.id = i AND fields.even IS NOT DISTINCT FROM (CASE WHEN i % 2 = 0 THEN i END)
+                AND fields.name IS NOT DISTINCT FROM (CASE WHEN i % 3 <> 0 THEN 'user ' || i END))
+           FILTER (WHERE fields IS NOT NULL) AS right_fields
+FROM (
+    SELECT i, TRY_CAST(CASE WHEN i % 1000 = 7 THEN '{id: ' || i || ', unknown: 1}'
+                            WHEN i % 2 = 0 AND i % 3 <> 0 THEN '{id: ' || i || ', even: ' || i || ', name: user ' || i || '}'
+                            WHEN i % 2 = 0 THEN '{even: ' || i || ', id: ' || i || '}'
+                            WHEN i % 3 <> 0 THEN '{name: user ' || i || ', id: ' || i || '}'
+                            ELSE '{id: ' || i || '}' END
+                       AS STRUCT(id INTEGER, even INTEGER, name VARCHAR)) AS fields
+    FROM range(5000) AS r(i)
+) AS casts;
+----
+n	cast	right_fields
+5000	4995	t

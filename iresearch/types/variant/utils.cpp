@@ -11,13 +11,18 @@
 
 #include "iresearch/types/variant/utils.hpp"
 
+#include <limits>
+
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/builder.hpp"
 #include "iresearch/types/variant/shredding.hpp"
+#include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/types/variant/value_convert.hpp"
 #include "iresearch/types/variant/visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -25,122 +30,62 @@
 
 namespace duckdb {
 
-PhysicalType VariantDecimalData::GetPhysicalType() const {
-  if (width > DecimalWidth<int64_t>::max) {
-    return PhysicalType::INT128;
-  } else if (width > DecimalWidth<int32_t>::max) {
-    return PhysicalType::INT64;
-  } else if (width > DecimalWidth<int16_t>::max) {
-    return PhysicalType::INT32;
-  } else {
-    return PhysicalType::INT16;
-  }
+void VariantUtils::ThrowRowTooLarge() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                  ERR_MSG("Cannot convert value to VARIANT: encoded row size "
+                          "exceeds the maximum supported ",
+                          std::numeric_limits<uint32_t>::max(), " bytes"));
 }
 
-std::vector<std::string> VariantUtils::GetObjectKeys(
-  const UnifiedVariantVectorData& variant, idx_t row,
-  const VariantNestedData& nested_data) {
-  std::vector<std::string> object_keys;
-  for (idx_t child_idx = 0; child_idx < nested_data.child_count; child_idx++) {
-    auto child_key_id =
-      variant.GetKeysIndex(row, nested_data.children_idx + child_idx);
-    object_keys.push_back(variant.GetKey(row, child_key_id).GetString());
+optional_idx VariantUtils::FindTypedField(const LogicalType& object,
+                                          std::string_view key) {
+  const auto& fields = StructType::GetChildTypes(object);
+  for (idx_t i = 0; i < fields.size(); i++) {
+    if (fields[i].first.GetIdentifierName() == key) {
+      return i;
+    }
   }
-  return object_keys;
+  return {};
 }
 
 void VariantUtils::FindChildValues(
   const UnifiedVariantVectorData& variant,
-  const VariantPathComponent& component,
-  optional_ptr<const SelectionVector> sel, SelectionVector& res,
-  ValidityMask& res_validity, std::span<const VariantNestedData> nested_data,
-  const ValidityMask& validity, idx_t count) {
-  for (idx_t i = 0; i < count; i++) {
-    auto row_index = sel ? sel->get_index(i) : i;
-
-    if (!validity.RowIsValid(i)) {
-      continue;
-    }
-    auto& nested_data_entry = nested_data[i];
-    if (component.lookup_mode == VariantChildLookupMode::BY_INDEX) {
-      auto child_idx = component.index;
-      if (child_idx >= nested_data_entry.child_count) {
-        //! The list is too small to contain this index
-        res_validity.SetInvalid(i);
+  const VariantPathComponent& component, const SelectionVector& rows,
+  idx_t count, std::span<const VariantNestedData> nested_data,
+  const ValidityMask& validity, SelectionVector& result, ValidityMask& found) {
+  const auto find = [&](auto&& child_of) {
+    for (idx_t i = 0; i < count; i++) {
+      if (!validity.RowIsValid(i)) {
         continue;
       }
-      auto value_id = variant.GetValuesIndex(
-        row_index, nested_data_entry.children_idx + child_idx);
-      res[i] = value_id;
-      continue;
-    }
-    bool found_child = false;
-    for (idx_t child_idx = 0; child_idx < nested_data_entry.child_count;
-         child_idx++) {
-      auto value_id = variant.GetValuesIndex(
-        row_index, nested_data_entry.children_idx + child_idx);
-      auto key_id = variant.GetKeysIndex(
-        row_index, nested_data_entry.children_idx + child_idx);
-
-      auto& child_key = variant.GetKey(row_index, key_id);
-      if (child_key == component.key) {
-        //! Found the key we're looking for
-        res[i] = value_id;
-        found_child = true;
-        break;
+      const auto row = rows.get_index(i);
+      const auto& nested = nested_data[i];
+      const uint32_t child = child_of(row, nested);
+      if (child >= nested.child_count) {
+        found.SetInvalid(i);
+        continue;
       }
+      result[i] = variant.GetValuesIndex(row, nested.children_idx + child);
     }
-    if (!found_child) {
-      res_validity.SetInvalid(i);
-    }
+  };
+  if (component.lookup_mode == VariantChildLookupMode::BY_INDEX) {
+    find([&](idx_t, const VariantNestedData&) { return component.index; });
+    return;
   }
+  const string_t key(component.key);
+  uint32_t child = 0;
+  find([&](idx_t row, const VariantNestedData& nested) {
+    const PlainVariantNode object(variant, row, 0);
+    if (child >= nested.child_count ||
+        object.GetChildKey(nested.children_idx + child) != key) {
+      child = object.FindChild(nested, key);
+    }
+    return child;
+  });
 }
 
-VariantNestedDataCollectionResult VariantUtils::CollectNestedData(
-  const UnifiedVariantVectorData& variant, VariantLogicalType expected_type,
-  const SelectionVector& value_index_sel, idx_t count, optional_idx row,
-  idx_t offset, std::span<VariantNestedData> child_data,
-  ValidityMask& validity) {
-  VariantLogicalType wrong_type = VariantLogicalType::VARIANT_NULL;
-  for (idx_t i = 0; i < count; i++) {
-    auto row_index = row.IsValid() ? row.GetIndex() : i;
-
-    //! NOTE: the validity is assumed to be from a FlatVector
-    //! Is the input row NULL ?
-    if (!variant.RowIsValid(row_index) || !validity.RowIsValid(i)) {
-      validity.SetInvalid(i);
-      continue;
-    }
-
-    //! Is the variant value NULL ?
-    auto type_id = variant.GetTypeId(row_index, value_index_sel[i]);
-    if (type_id == VariantLogicalType::VARIANT_NULL) {
-      validity.SetInvalid(i);
-      continue;
-    }
-
-    //! Is the type of the VARIANT correct?
-    if (type_id != expected_type) {
-      if (wrong_type == VariantLogicalType::VARIANT_NULL) {
-        //! Record the type of the first row that doesn't have the expected type
-        wrong_type = type_id;
-      }
-      validity.SetInvalid(i);
-      continue;
-    }
-
-    child_data[i] = DecodeNestedData(variant, row_index, value_index_sel[i]);
-  }
-
-  if (wrong_type != VariantLogicalType::VARIANT_NULL) {
-    return VariantNestedDataCollectionResult(wrong_type);
-  }
-  return VariantNestedDataCollectionResult();
-}
-
-Value VariantUtils::ConvertVariantToValue(
-  const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_idx) {
-  return VariantVisitor<ValueConverter>::Visit(variant, row, values_idx, 0);
+Value VariantUtils::ConvertVariantToValue(PlainVariantNode variant) {
+  return VariantVisitor<ValueConverter>::Visit(variant, 0);
 }
 
 void VariantUtils::FinalizeVariantKeys(
@@ -200,50 +145,14 @@ LogicalType VariantUtils::ShreddedType(const LogicalType& logical_type) {
 }
 
 bool VariantUtils::VariantSupportsType(const LogicalType& type) {
-  if (type.IsJSONType()) {
-    return false;
-  }
-  switch (type.id()) {
-    case LogicalTypeId::BOOLEAN:
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::UTINYINT:
-    case LogicalTypeId::USMALLINT:
-    case LogicalTypeId::UINTEGER:
-    case LogicalTypeId::UBIGINT:
-    case LogicalTypeId::UHUGEINT:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::VARCHAR:
-    case LogicalTypeId::BLOB:
-    case LogicalTypeId::UUID:
-    case LogicalTypeId::DATE:
-    case LogicalTypeId::TIME:
-    case LogicalTypeId::TIME_NS:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIME_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-    case LogicalTypeId::INTERVAL:
-    case LogicalTypeId::BIT:
-    case LogicalTypeId::GEOMETRY:
-    case LogicalTypeId::DECIMAL:
-      return true;
-    default:
-      return false;
-  }
+  return VariantTypes::Has(type.id()) && !type.IsNested() &&
+         !type.IsJSONType() && type.id() != LogicalTypeId::BIGNUM;
 }
 
 //===--------------------------------------------------------------------===//
 // ToVariant sources
 //===--------------------------------------------------------------------===//
-// The single-pass build machinery (VariantBuilder / EmitIterator /
+// The single-pass build machinery (VariantBuilder / VariantEmitter /
 // BuildVariant) lives in variant_builder.hpp so it can be shared with the
 // parquet reader. A "source" just implements 'bool Emit(idx_t row,
 // VariantBuilder &builder)' (returning whether the row is a SQL NULL).
@@ -251,17 +160,18 @@ namespace {
 
 struct VariantIteratorSource {
   explicit VariantIteratorSource(const VariantIterator& state) : state(state) {}
-  bool Emit(idx_t row, VariantBuilder& builder) const {
+  bool Emit(idx_t row, VariantBuilder& builder) {
     auto root = state.Root(row);
     //! Root() resolves a missing/absent root to a SQL NULL
     if (root.IsNull()) {
       return true;
     }
-    EmitIterator(root, builder);
+    emitter.Emit(root, builder);
     return false;
   }
 
   const VariantIterator& state;
+  VariantEmitter<VariantNode> emitter;
 };
 
 }  // namespace

@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -52,17 +54,7 @@ static void StructValuesFunction(DataChunk& args, ExpressionState& state,
     result.BufferMutable().SetVectorTypeOnly(VectorType::FLAT_VECTOR);
 
     // Make result validity to mirror input's nulls
-    auto validity_entries = input.Validity();
-
-    if (validity_entries.CanHaveNull()) {
-      auto& validity = FlatVector::ValidityMutable(result);
-
-      for (idx_t i = 0; i < count; i++) {
-        if (!validity_entries.IsValid(i)) {
-          validity.SetInvalid(i);
-        }
-      }
-    }
+    FlatVector::ValidityMutable(result).Combine(input, count);
   }
 }
 
@@ -73,13 +65,12 @@ static std::unique_ptr<FunctionData> StructValuesBind(
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   const auto arg_type = arguments[0]->GetReturnType();
-  if (arg_type == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
-  }
+  RequireKnown(arg_type);
   if (!StructType::IsStruct(arg_type)) {
-    throw BinderException(
-      "struct_values can only be used on a STRUCT, not on %s",
-      arg_type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("struct_values can only be used on a STRUCT, not on ",
+              arg_type.ToString()));
   }
 
   // Since the type of the argument we declared of in `GetFunction` doesn't

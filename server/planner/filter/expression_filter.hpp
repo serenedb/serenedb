@@ -12,7 +12,6 @@
 #pragma once
 
 #include <optional>
-#include <span>
 
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
@@ -41,9 +40,13 @@ class ExpressionFilter : public TableFilter {
     TableFilterType::EXPRESSION_FILTER;
 
  public:
-  explicit ExpressionFilter(std::unique_ptr<Expression> expr);
-  ExpressionFilter(std::unique_ptr<Expression> expr,
-                   std::vector<ProjectionIndex> column_indexes);
+  explicit ExpressionFilter(std::unique_ptr<Expression> expr_p)
+    : ExpressionFilter(std::move(expr_p), {}) {}
+  ExpressionFilter(std::unique_ptr<Expression> expr_p,
+                   std::vector<ProjectionIndex> column_indexes_p)
+    : TableFilter(TableFilterType::EXPRESSION_FILTER),
+      expr(std::move(expr_p)),
+      column_indexes(std::move(column_indexes_p)) {}
 
   //! The expression to evaluate
   std::unique_ptr<Expression> expr;
@@ -69,8 +72,6 @@ class ExpressionFilter : public TableFilter {
     std::unique_ptr<Expression> column, std::vector<Value> values);
   //! Build an IS NULL/IS NOT NULL expression over a single-column filter
   //! subject.
-  static std::unique_ptr<Expression> CreateNullCheckExpression(
-    std::unique_ptr<Expression> column, ExpressionType expression_type);
   //! Build a single-column filter comparing against a constant.
   static std::unique_ptr<ExpressionFilter> CreateComparisonFilter(
     ExpressionType comparison_type, Value constant);
@@ -106,21 +107,8 @@ class ExpressionFilter : public TableFilter {
   TryGetColumnConstantComparison(const BoundFunctionExpression& comparison,
                                  ExpressionType& comparison_type);
 
-  //! Enhanced CheckStatistics that recognizes standard expression patterns
-  static FilterPropagateResult CheckExpressionStatistics(
-    const Expression& expr, const BaseStatistics& stats);
-  static FilterPropagateResult CheckExpressionStatistics(
-    optional_ptr<ClientContext> context_p, const Expression& expr,
-    const BaseStatistics& stats);
-  static FilterPropagateResult CheckExpressionStatistics(
-    optional_ptr<ClientContext> context_p, const Expression& expr,
-    std::span<const BaseStatistics> input_stats);
   //! Whether statistics can be propagated through this filter expression
   static bool CanPropagateExpressionStatistics(const Expression& expr);
-  //! Derive statistics for an expression over one or more input columns
-  static std::unique_ptr<BaseStatistics> TryGetExpressionStatistics(
-    ClientContext& context, const Expression& expr,
-    std::span<const BaseStatistics> input_stats);
   //! Check if an expression tree contains an internal function with the given
   //! name
   static bool ContainsInternalFunction(const Expression& expr,
@@ -143,9 +131,8 @@ class ExpressionFilter : public TableFilter {
   static std::shared_ptr<DynamicFilterData> GetOptionalDynamicFilterData(
     const TableFilter& filter);
 
-  //! Plan-time statistics checks: walk the expression (used once per filter by
-  //! the optimizer)
-  FilterPropagateResult CheckStatistics(const BaseStatistics& stats) const;
+  //! Plan-time statistics check: compiles a ZonemapChecker for this one
+  //! question
   FilterPropagateResult CheckStatistics(ClientContext& context,
                                         const BaseStatistics& stats) const;
   //! Scan-time statistics check through the state's compiled ZonemapChecker
@@ -156,9 +143,15 @@ class ExpressionFilter : public TableFilter {
   bool HoldsForAllButNull(const BaseStatistics& stats,
                           TableFilterState& state) const;
 
-  std::string ToString(const std::string& column_name) const;
-  bool Equals(const ExpressionFilter& other) const;
-  std::unique_ptr<ExpressionFilter> Copy() const;
+  std::string ToString(const std::string& column_name) const {
+    return ExpressionToFriendlyString(*expr, column_name);
+  }
+  bool Equals(const ExpressionFilter& other) const {
+    return column_indexes == other.column_indexes && other.expr->Equals(*expr);
+  }
+  std::unique_ptr<ExpressionFilter> Copy() const {
+    return std::make_unique<ExpressionFilter>(expr->Copy(), column_indexes);
+  }
   std::unique_ptr<Expression> ToExpression(
     const Expression& column) const override;
   void Serialize(Serializer& serializer) const override;

@@ -32,8 +32,8 @@
 #include "server/parser/info/write.hpp"
 #include "server/parser/statement/update.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/definition_recorder.hpp"
-#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/default.hpp"
 #include "server/planner/expression_binder/update.hpp"
 #include "server/planner/expression_binder/where.hpp"
@@ -101,6 +101,15 @@ void Binder::BindAssignments(
       }
       continue;
     }
+    if (!is_default && !target.source &&
+        target.columns[column].identity ==
+          sdb::catalog::Column::Identity::Always) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_GENERATED_ALWAYS),
+        ERR_MSG("column \"", name, "\" can only be updated to DEFAULT"),
+        ERR_DETAIL("Column \"", name,
+                   "\" is an identity column defined as GENERATED ALWAYS."));
+    }
     const auto& type = *target.columns[column].type;
     if (is_default) {
       if (target.ServerFills()) {
@@ -141,8 +150,7 @@ void Binder::BindAssignments(
       }
       value = FieldOf(row->Copy(), i - first, fields);
       if (!keeps_type) {
-        value =
-          BoundCastExpression::AddCastToType(*this, std::move(value), type);
+        CastToResolvedType(*this, value, type);
       }
     }
     assigned.Add(target, column, BindValue(target, column, std::move(value)));
@@ -201,6 +209,7 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   const bool captures = base != bases.end() && base->second.old_row;
   auto update = std::make_unique<LogicalUpdate>(target.relation, GetRunScope());
   update->table_index = GenerateTableIndex();
+  scope->writes.push_back(update->table_index);
   update->return_chunk = captures || !node.returning_list.empty();
   update->capture_old_rows = captures;
   update->row_id_handling =
@@ -209,10 +218,7 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   if (node.set_info->condition) {
     WhereBinder binder{*this, context};
     auto condition = binder.Bind(node.set_info->condition);
-    PlanSubqueries(condition, root);
-    auto filter = std::make_unique<LogicalFilter>(std::move(condition));
-    filter->AddChild(std::move(root));
-    root = std::move(filter);
+    root = PlanFilter(std::move(condition), std::move(root));
   }
 
   std::vector<std::unique_ptr<Expression>> projected;

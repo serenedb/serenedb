@@ -1,0 +1,49 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY duel_terms AS split_text() WITH (frequency, norm);
+
+statement ok
+CREATE TABLE duels(hero TEXT PRIMARY KEY, awards TEXT);
+
+statement count 3
+INSERT INTO duels VALUES ('Legion Commander', 'win win'), ('Pudge', 'win'), ('Chinchopa', 'save');
+
+statement ok
+CREATE INDEX duel_idx ON duels USING inverted(hero, awards duel_terms);
+
+query
+SELECT hero, bm25(duel_idx.tableoid) AS bonus FROM duel_idx
+WHERE awards @@ 'win'::TSQUERY::score('constant(12 + 6)')
+ORDER BY hero;
+----
+hero	bonus
+Legion Commander	18
+Pudge	18
+
+statement error
+SELECT hero FROM duel_idx WHERE awards @@ 'win'::TSQUERY::score('constant(18), raw_tf()');
+----
+db error: ERROR: '::score' must be a single scorer expression, got 2 in 'constant(18), raw_tf()'
+
+
+statement error
+SELECT hero FROM duel_idx WHERE awards @@ 'win'::TSQUERY::score('constant(NULL)');
+----
+db error: ERROR: '::score' did not bind to a scorer function: 'constant(NULL)'
+
+
+statement error
+CREATE TABLE forfeits(hero TEXT) WITH (optimize_top_k = 'constant(NULL)');
+----
+db error: ERROR: scorer 'constant' arguments must not be NULL
+
+
+statement error
+SELECT hero FROM duel_idx WHERE awards @@ 'win'::TSQUERY::score('constant(1e40)');
+----
+db error: ERROR: constant value must be finite, got inf
+
+
+statement error
+SELECT hero FROM duel_idx WHERE awards @@ 'win'::TSQUERY::score('constant(random())');
+----
+db error: ERROR: '::score' scorer args must be constants: 'constant(random())'

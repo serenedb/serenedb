@@ -28,7 +28,7 @@ class UpdateQueryNode : public QueryNode {
   static constexpr const QueryNodeType TYPE = QueryNodeType::UPDATE_QUERY_NODE;
 
  public:
-  UpdateQueryNode();
+  UpdateQueryNode() : QueryNode(QueryNodeType::UPDATE_QUERY_NODE) {}
 
   //! The table to update
   std::unique_ptr<TableRef> table;
@@ -42,7 +42,7 @@ class UpdateQueryNode : public QueryNode {
 
  public:
   std::string ToString() const override;
-  bool Equals(const QueryNode* other) const override;
+  bool Equals(const QueryNode& other) const override;
   std::unique_ptr<QueryNode> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;

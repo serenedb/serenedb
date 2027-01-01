@@ -30,18 +30,14 @@ SELECT rtrim(content, chr(10)) FROM read_text('${__TEST_DIR__}/comment_none.csv'
 a#b,p!q,plain
 
 # an explicit comment character is the one that gets quoted (not a hardcoded '#')
-# serened's COPY TO takes PostgreSQL's options, which have no comment character: it accepts only DuckDB's default comment ''
-statement error
+statement ok
 COPY (SELECT 'a#b' AS x, 'p!q' AS y, 'plain' AS z)
 TO '${__TEST_DIR__}/comment_bang.csv' (FORMAT CSV, HEADER false, comment '!');
-----
-db error: ERROR: COPY option "comment" not recognized
 
-
-# the COPY above wrote no file, so read_text reads no rows
 query
 SELECT rtrim(content, chr(10)) FROM read_text('${__TEST_DIR__}/comment_bang.csv');
 ----
+a#b,"p!q",plain
 
 # delimiter, quote and newline still trigger quoting with comment ''
 statement ok

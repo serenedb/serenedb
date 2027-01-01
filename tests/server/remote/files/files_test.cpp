@@ -219,6 +219,14 @@ bool Has(const Seen& seen, std::string_view header) {
   return absl::StrContains(seen.head, absl::StrCat("\r\n", header, "\r\n"));
 }
 
+constexpr std::string_view kAssumedRole =
+  "<AssumeRoleResponse><AssumeRoleResult><Credentials>"
+  "<AccessKeyId>key-assumed</AccessKeyId>"
+  "<SecretAccessKey>secret-assumed</SecretAccessKey>"
+  "<SessionToken>token-assumed</SessionToken>"
+  "<Expiration>2099-01-01T00:00:00Z</Expiration>"
+  "</Credentials></AssumeRoleResult></AssumeRoleResponse>";
+
 TEST(HttpfsTest, ReadsHuggingFaceFromAnotherHub) {
   tests::Environment env;
   env.Unset("HF_ENDPOINT");
@@ -331,6 +339,105 @@ TEST(HttpfsTest, SignsGcssPathsForCloudStorage) {
     EXPECT_TRUE(seen.target.starts_with("/bucket/file.txt")) << seen.target;
     EXPECT_TRUE(
       absl::StrContains(seen.head, "Authorization: AWS4-HMAC-SHA256"));
+  }
+}
+
+TEST(HttpfsTest, AsksForTheTokenOfASecretOnce) {
+  tests::Environment env;
+  tests::Directory directory;
+  Server tokens{[](const std::string&, const std::string&) {
+    return Reply{
+      http::test::Ok(R"({"access_token": "ya29.once", "expires_in": 3599})")};
+  }};
+  env.Set(
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    directory.Write(
+      "adc.json", absl::StrCat(R"({"type": "authorized_user", "client_id": "c",
+                             "client_secret": "s", "refresh_token": "r",
+                             "token_uri": ")",
+                               tokens.Url("/token"), R"("})")));
+  Objects store;
+  auto connection = std::make_unique<duckdb::Connection>();
+  Execute(
+    *connection,
+    absl::StrCat("CREATE SECRET httpfs_token (TYPE gcs, PROVIDER "
+                 "credential_chain, ENDPOINT '",
+                 store.Endpoint(), "', URL_STYLE 'path', USE_SSL false)"));
+  for (const auto* name : {"a", "b", "c"}) {
+    store.Add(absl::StrCat("/bucket/", name), name);
+    const auto output =
+      Execute(*connection, absl::StrCat("SELECT content || '!' FROM "
+                                        "read_text('gcss://bucket/",
+                                        name, "')"));
+    EXPECT_TRUE(absl::StrContains(output, absl::StrCat(name, "!"))) << output;
+  }
+  Execute(*connection, "DROP SECRET httpfs_token");
+  EXPECT_EQ(tokens.Requests(), 1);
+  const auto requests = store.Requests();
+  EXPECT_GE(requests.size(), 3);
+  for (const auto& seen : requests) {
+    EXPECT_TRUE(Has(seen, "Authorization: Bearer ya29.once")) << seen.head;
+  }
+}
+
+TEST(HttpfsTest, SendsNoTokenWhenTheSecretHasNull) {
+  Objects store;
+  store.Add("/file.txt", "hello");
+  duckdb::Connection connection;
+  const auto created = connection.Query(
+    absl::StrCat("CREATE SECRET httpfs_null (TYPE http, BEARER_TOKEN NULL, "
+                 "HTTP_PROXY NULL, VERIFY_SSL NULL, EXTRA_HTTP_HEADERS NULL, "
+                 "SCOPE '",
+                 store.Url(""), "')"));
+  EXPECT_FALSE(created->HasError()) << created->GetError();
+  EXPECT_EQ(Execute(connection, absl::StrCat("SELECT content FROM read_text('",
+                                             store.Url("/file.txt"), "')")),
+            "hello\t\n");
+  Execute(connection, "DROP SECRET httpfs_null");
+  const auto requests = store.Requests();
+  ASSERT_FALSE(requests.empty());
+  for (const auto& seen : requests) {
+    EXPECT_FALSE(absl::StrContains(seen.head, "\r\nAuthorization: "))
+      << seen.head;
+  }
+}
+
+TEST(HttpfsTest, TakesTheEnvironmentWhenTheSecretHasNull) {
+  tests::Environment env;
+  env.Set("http_proxy_username", "somebody");
+  duckdb::Connection connection;
+  const auto created = connection.Query(
+    "CREATE SECRET httpfs_env (TYPE http, PROVIDER env, "
+    "HTTP_PROXY_USERNAME NULL)");
+  EXPECT_FALSE(created->HasError()) << created->GetError();
+  const auto listed = Execute(
+    connection,
+    "SELECT secret_string FROM sdb_secrets() WHERE name = 'httpfs_env'");
+  Execute(connection, "DROP SECRET httpfs_env");
+  EXPECT_TRUE(absl::StrContains(listed, "http_proxy_username=somebody"))
+    << listed;
+}
+
+TEST(HttpfsTest, TakesTheSettingWhenTheSecretHasNull) {
+  Objects store;
+  store.Add("/bucket/file.txt", "hello");
+  duckdb::Connection connection;
+  const auto created = connection.Query(
+    absl::StrCat("CREATE SECRET httpfs_region (TYPE s3, KEY_ID 'k', "
+                 "SECRET 's', REGION NULL, URL_STYLE 'path', "
+                 "USE_SSL false, ENDPOINT '",
+                 store.Endpoint(), "')"));
+  EXPECT_FALSE(created->HasError()) << created->GetError();
+  Execute(connection, "SET s3_region = 'eu-null-1'");
+  EXPECT_EQ(Execute(connection,
+                    "SELECT content FROM read_text('s3://bucket/file.txt')"),
+            "hello\t\n");
+  Execute(connection, "DROP SECRET httpfs_region");
+  const auto requests = store.Requests();
+  ASSERT_FALSE(requests.empty());
+  for (const auto& seen : requests) {
+    EXPECT_TRUE(absl::StrContains(seen.head, "/eu-null-1/s3/aws4_request"))
+      << seen.head;
   }
 }
 
@@ -789,13 +896,7 @@ TEST(HttpfsTest, AssumesRolesThroughTheProxyAndAsksTheContainerDirectly) {
   env.Set("AWS_SECRET_ACCESS_KEY", "secret-env");
   env.Set("AWS_ENDPOINT_URL_STS", "http://sts.invalid");
   Objects proxy;
-  proxy.Add("http://sts.invalid/",
-            "<AssumeRoleResponse><AssumeRoleResult><Credentials>"
-            "<AccessKeyId>key-assumed</AccessKeyId>"
-            "<SecretAccessKey>secret-assumed</SecretAccessKey>"
-            "<SessionToken>token-assumed</SessionToken>"
-            "<Expiration>2099-01-01T00:00:00Z</Expiration>"
-            "</Credentials></AssumeRoleResult></AssumeRoleResponse>");
+  proxy.Add("http://sts.invalid/", std::string{kAssumedRole});
   proxy.Add("http://files.invalid/bucket/data.txt", "assumed");
   std::atomic<int> asked = 0;
   Server container{[&](const std::string& head, const std::string&) {
@@ -837,6 +938,42 @@ TEST(HttpfsTest, AssumesRolesThroughTheProxyAndAsksTheContainerDirectly) {
     EXPECT_EQ(requests[i].target, "http://files.invalid/bucket/data.txt");
     EXPECT_TRUE(absl::StrContains(requests[i].head, "Credential=key-assumed/"));
   }
+}
+
+TEST(HttpfsTest, AssumesTheRoleOfAnUnvalidatedSecretAtItsFirstUse) {
+  tests::Environment env;
+  env.Set("AWS_ACCESS_KEY_ID", "key-env");
+  env.Set("AWS_SECRET_ACCESS_KEY", "secret-env");
+  env.Set("AWS_ENDPOINT_URL_STS", "http://sts.invalid");
+  Objects proxy;
+  proxy.Add("http://files.invalid/bucket/data.txt", "assumed");
+  duckdb::Connection connection;
+  Execute(connection, absl::StrCat("SET http_proxy = '", proxy.Url(""), "'"));
+  const auto read_as = [&](std::string_view role) {
+    const auto before = proxy.Requests().size();
+    const auto created = connection.Query(absl::StrCat(
+      "CREATE OR REPLACE SECRET httpfs_unvalidated (TYPE s3, "
+      "PROVIDER credential_chain, CHAIN 'sts', VALIDATION 'none', "
+      "ASSUME_ROLE_ARN 'arn:aws:iam::1:role/",
+      role,
+      "', REGION 'us-east-1', ENDPOINT 'files.invalid', URL_STYLE 'path', "
+      "USE_SSL false, SCOPE 's3://bucket')"));
+    EXPECT_FALSE(created->HasError()) << created->GetError();
+    EXPECT_EQ(proxy.Requests().size(), before);
+    return Execute(connection,
+                   "SELECT content FROM read_text('s3://bucket/data.txt')");
+  };
+  const auto refused = read_as("refused");
+  proxy.Add("http://sts.invalid/", std::string{kAssumedRole});
+  const auto read = read_as("accepted");
+  Execute(connection, "RESET http_proxy");
+  Execute(connection, "DROP SECRET httpfs_unvalidated");
+  EXPECT_TRUE(absl::StrContains(
+    refused, "AssumeRole for arn:aws:iam::1:role/refused failed"))
+    << refused;
+  EXPECT_EQ(read, "assumed\t\n");
+  EXPECT_TRUE(
+    absl::StrContains(proxy.Requests().back().head, "Credential=key-assumed/"));
 }
 
 }  // namespace

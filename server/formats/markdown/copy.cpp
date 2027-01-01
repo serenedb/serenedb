@@ -21,7 +21,8 @@
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -124,10 +125,10 @@ std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(
       } else if (mode_str == "blocks" || mode_str == "md_block") {
         result->markdown_mode = WriteMarkdownBindData::MarkdownMode::BLOCKS;
       } else {
-        throw InvalidInputException(
-          "Invalid markdown_mode: '%s'. Expected 'table', 'document', "
-          "'blocks', or 'md_block'",
-          mode_str);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Invalid markdown_mode: '", mode_str,
+                  "'. Expected 'table', 'document', 'blocks', or 'md_block'"));
       }
     } else if (loption == "null_value") {
       result->null_value = StringValue::Get(value[0]);
@@ -181,18 +182,21 @@ std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(
 
     // Validate required columns for document mode
     if (result->level_col_idx == DConstants::INVALID_INDEX) {
-      throw InvalidInputException("Document mode requires a '%s' column",
-                                  result->level_column);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("Document mode requires a '",
+                              result->level_column, "' column"));
     }
     if (result->title_col_idx == DConstants::INVALID_INDEX) {
-      throw InvalidInputException("Document mode requires a '%s' column",
-                                  result->title_column);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("Document mode requires a '",
+                              result->title_column, "' column"));
     }
     // content_column is optional - sections can have empty content
   }
 
   // For blocks mode, resolve column indices (uses md_block naming)
   if (result->markdown_mode == WriteMarkdownBindData::MarkdownMode::BLOCKS) {
+    result->whole_document = true;
     result->kind_col_idx = find_column(result->kind_column);
     result->element_type_col_idx = find_column(result->element_type_column);
     result->content_col_idx = find_column(result->content_column);
@@ -202,12 +206,14 @@ std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(
 
     // Validate required columns for blocks mode
     if (result->element_type_col_idx == DConstants::INVALID_INDEX) {
-      throw InvalidInputException("Blocks mode requires a '%s' column",
-                                  result->element_type_column);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("Blocks mode requires a '",
+                              result->element_type_column, "' column"));
     }
     if (result->content_col_idx == DConstants::INVALID_INDEX) {
-      throw InvalidInputException("Blocks mode requires a '%s' column",
-                                  result->content_column);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("Blocks mode requires a '",
+                              result->content_column, "' column"));
     }
     // level, encoding, attributes are optional
   }
@@ -229,11 +235,7 @@ void WriteMarkdownBindData::WriteHeader(ClientContext&,
   } else if (!frontmatter.empty()) {
     head = MarkdownCopyFunction::RenderFrontmatter(*this);
   }
-  if (!head.empty()) {
-    message::Writer writer(out);
-    writer.Write(head);
-    writer.Commit(false);
-  }
+  message::Append(out, head);
 }
 
 //===--------------------------------------------------------------------===//
@@ -548,9 +550,7 @@ void MarkdownCopyFunction::RenderBlocks(WriteMarkdownLocalState& lstate,
     MdBlockFunctions::RenderMdBlocksToMarkdown(parser, lstate.blocks);
   lstate.blocks.clear();
   lstate.block_arena.Reset();
-  message::Writer writer(out);
-  writer.Write(text);
-  writer.Commit(false);
+  message::Append(out, text);
 }
 
 //===--------------------------------------------------------------------===//
@@ -558,26 +558,10 @@ void MarkdownCopyFunction::RenderBlocks(WriteMarkdownLocalState& lstate,
 //===--------------------------------------------------------------------===//
 
 std::string MarkdownCopyFunction::DetectAlignment(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::UTINYINT:
-    case LogicalTypeId::USMALLINT:
-    case LogicalTypeId::UINTEGER:
-    case LogicalTypeId::UBIGINT:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::UHUGEINT:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::DECIMAL:
-      return "right";
-    case LogicalTypeId::BOOLEAN:
-      return "center";
-    default:
-      return "left";
+  if (type.IsNumeric()) {
+    return "right";
   }
+  return type.id() == LogicalTypeId::BOOLEAN ? "center" : "none";
 }
 
 std::string MarkdownCopyFunction::RenderTableHeader(
@@ -596,17 +580,7 @@ void MarkdownCopyFunction::AppendTableRows(WriteMarkdownLocalState& lstate,
   shape.before = "| ";
   shape.delimiter = " | ";
   shape.after = " |\n";
-  lstate.rows.Measure(lstate.cell_columns, 0, count, shape);
-  idx_t total = 0;
-  for (idx_t row = 0; row < count; row++) {
-    total += lstate.rows.RowSize(row);
-  }
-  message::Writer writer(out);
-  writer.Write(total, [&](uint8_t* data) {
-    return lstate.rows.Write(lstate.cell_columns, shape, 0, count,
-                             char_ptr_cast(data));
-  });
-  writer.Commit(false);
+  lstate.rows.Append(lstate.cell_columns, count, shape, out);
 }
 
 //===--------------------------------------------------------------------===//

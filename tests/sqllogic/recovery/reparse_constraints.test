@@ -1,0 +1,128 @@
+statement ok
+CREATE DOMAIN hook_range AS INTEGER NOT NULL;
+
+statement ok
+CREATE TABLE pudge (id INTEGER PRIMARY KEY, victim VARCHAR, distance hook_range);
+
+statement ok
+CREATE TABLE hook_log (id INTEGER, victim VARCHAR);
+
+statement ok
+CREATE TRIGGER "Meat Hook" AFTER INSERT ON pudge FOR EACH ROW
+INSERT INTO hook_log VALUES (NEW.id, NEW.victim);
+
+statement ok
+CREATE SEQUENCE hook_number START 3;
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
+
+statement ok
+ALTER SEQUENCE hook_number OWNED BY pudge.id;
+
+statement ok
+ALTER SEQUENCE hook_number RESTART WITH 42;
+
+statement ok
+ALTER DOMAIN hook_range SET DEFAULT 1300;
+
+statement ok
+ALTER DOMAIN hook_range ADD CONSTRAINT "max range" CHECK (VALUE <= 1300) NOT VALID;
+
+statement ok
+COMMENT ON CONSTRAINT "max range" ON DOMAIN hook_range IS 'Pudge''s longest hook';
+
+statement ok
+ALTER DOMAIN hook_range RENAME CONSTRAINT "max range" TO "no fountain hooks";
+
+statement ok
+ALTER TABLE pudge ADD CONSTRAINT "not self" CHECK (victim <> 'Pudge') NOT VALID;
+
+statement ok
+COMMENT ON CONSTRAINT "not self" ON pudge IS 'Nice hook, Chinchopa!';
+
+statement ok
+ALTER TABLE pudge RENAME CONSTRAINT "not self" TO "hook someone else";
+
+statement ok
+ALTER TABLE pudge VALIDATE CONSTRAINT "hook someone else";
+
+query
+SELECT conname, convalidated, obj_description(oid, 'pg_constraint') AS description
+FROM pg_constraint WHERE conname IN ('hook someone else', 'no fountain hooks') ORDER BY conname;
+----
+conname	convalidated	description
+hook someone else	t	Nice hook, Chinchopa!
+no fountain hooks	f	Pudge's longest hook
+
+statement ok
+INSERT INTO pudge (id, victim) VALUES (nextval('hook_number'), 'Invoker');
+
+statement ok
+ALTER DOMAIN hook_range DROP DEFAULT;
+
+statement ok
+ALTER DOMAIN hook_range DROP NOT NULL;
+
+statement ok
+ALTER DOMAIN hook_range DROP CONSTRAINT IF EXISTS "no fountain hooks";
+
+statement ok
+ALTER TABLE pudge DROP CONSTRAINT IF EXISTS "hook someone else" CASCADE;
+
+statement ok
+ALTER TABLE pudge DISABLE TRIGGER ALL;
+
+statement ok
+INSERT INTO pudge VALUES (43, 'Pudge', 2000);
+
+statement ok
+ALTER TABLE pudge ENABLE REPLICA TRIGGER "Meat Hook";
+
+statement ok
+INSERT INTO pudge (id, victim) VALUES (44, 'Roshan');
+
+statement ok
+ALTER TABLE pudge ENABLE ALWAYS TRIGGER "Meat Hook";
+
+statement ok
+INSERT INTO pudge (id, victim) VALUES (45, 'Chinchopa');
+
+statement ok
+ALTER TABLE pudge ENABLE TRIGGER "Meat Hook";
+
+statement ok
+ALTER SEQUENCE hook_number OWNED BY NONE;
+
+statement ok
+ALTER SEQUENCE hook_number RESTART;
+
+statement ok
+INSERT INTO pudge (id, victim) VALUES (nextval('hook_number'), 'Crystal Maiden');
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+query
+SELECT id, victim, distance FROM pudge ORDER BY id;
+----
+id	victim	distance
+3	Crystal Maiden	NULL
+42	Invoker	1300
+43	Pudge	2000
+44	Roshan	NULL
+45	Chinchopa	NULL
+
+query
+SELECT id, victim FROM hook_log ORDER BY id;
+----
+id	victim
+3	Crystal Maiden
+42	Invoker
+45	Chinchopa
+
+query
+SELECT tgname, tgenabled FROM pg_trigger WHERE tgrelid = 'pudge'::regclass ORDER BY tgname;
+----
+tgname	tgenabled
+Meat Hook	O

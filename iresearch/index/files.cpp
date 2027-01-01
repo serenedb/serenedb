@@ -24,7 +24,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <exception>
-#include <iterator>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -36,10 +36,19 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 
 namespace irs {
+namespace {
+
+auto WriteOf(std::string_view content) {
+  return [content](duckdb::FileHandle& handle) {
+    handle.Write(duckdb::QueryContext{}, const_cast<char*>(content.data()),
+                 content.size(), 0);
+  };
+}
+
+}  // namespace
 
 void ReleasedSegments::Release(std::string name, uint8_t kinds) {
   std::shared_ptr<const Released> released;
@@ -77,8 +86,7 @@ std::vector<ReleasedSegment> ReleasedSegments::Take() {
 
 void ReleasedSegments::Return(std::vector<ReleasedSegment> segments) {
   absl::MutexLock lock{&_mutex};
-  _segments.insert(_segments.end(), std::make_move_iterator(segments.begin()),
-                   std::make_move_iterator(segments.end()));
+  _segments.append_range(std::views::as_rvalue(segments));
 }
 
 bool ReleasedSegments::Empty() const {
@@ -147,7 +155,7 @@ std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
                                               const std::string& path,
                                               bool missing_ok) {
   duckdb::OpenFileInfo file{path};
-  if (duckdb::RuntimeFileSystem::IsRemote(path)) {
+  if (duckdb::FileSystem::IsRemoteFile(path)) {
     file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
     file.extended_info->options.emplace("force_full_download",
                                         duckdb::Value::BOOLEAN(true));
@@ -160,13 +168,7 @@ std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
 
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
                 std::string_view content, bool durable) {
-  WriteWhole(
-    fs, path,
-    [&](duckdb::FileHandle& handle) {
-      handle.Write(duckdb::QueryContext{}, const_cast<char*>(content.data()),
-                   content.size(), 0);
-    },
-    durable);
+  WriteWhole(fs, path, WriteOf(content), durable);
 }
 
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
@@ -192,17 +194,21 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
   if (!durable) {
     return;
   }
-  absl::Cleanup drop_temp = [&]() noexcept {
+  absl::Cleanup drop_temp = [&] noexcept {
     try {
       fs.TryRemoveFile(target);
     } catch (const std::exception& e) {
-      SDB_WARN(GENERAL, "could not remove '", target,
-               "': ", duckdb::ErrorData{e}.RawMessage());
+      SDB_WARN(GENERAL, "could not remove '", target, "': ", e.what());
     }
   };
   fs.MoveFile(target, path);
   std::move(drop_temp).Cancel();
   fs.SyncDirectory(fs.JoinPath(path, ".."));
+}
+
+void CreateWhole(duckdb::FileSystem& fs, const std::string& path,
+                 std::string_view content) {
+  CreateWhole(fs, path, WriteOf(content));
 }
 
 void CreateWhole(duckdb::FileSystem& fs, const std::string& path,
@@ -231,7 +237,7 @@ bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
     return true;
   } catch (const std::exception& e) {
     SDB_WARN(IRESEARCH, "Failed to remove index files of '", root,
-             "': ", duckdb::ErrorData{e}.RawMessage());
+             "': ", e.what());
     return false;
   }
 }
@@ -242,10 +248,7 @@ void RemoveReleased(duckdb::FileSystem& fs, std::string_view root,
   std::vector<std::string> names;
   for (const auto& segment : segments) {
     auto files = SegmentFileNames(segment.name, segment.kinds);
-    irs::containers::ReserveMore(names, files.size());
-    for (auto& name : files) {
-      names.push_back(std::move(name));
-    }
+    names.append_range(std::views::as_rvalue(files));
   }
   if (!RemoveIndexFiles(fs, root, names)) {
     released.Return(std::move(segments));

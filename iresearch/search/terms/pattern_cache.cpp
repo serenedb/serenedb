@@ -210,10 +210,6 @@ void PatternCache::SetCapacity(size_t bytes) {
   EvictLocked();
 }
 
-size_t PatternCache::Capacity() const {
-  return _capacity.load(std::memory_order_relaxed);
-}
-
 size_t PatternCache::Bytes() const {
   absl::MutexLock lock{_mutex};
   return _bytes;

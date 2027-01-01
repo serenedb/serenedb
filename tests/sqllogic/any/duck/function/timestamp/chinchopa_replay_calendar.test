@@ -1,0 +1,35 @@
+query
+WITH matches(hero, played) AS (
+    VALUES ('Chinchopa', TIMESTAMP '2021-01-01 03:02:02'), ('Pudge', TIMESTAMP '2024-02-29 12:00:00')
+)
+SELECT hero, strftime(played, '%G-W%V-%u') AS playoff_week,
+       strptime(strftime(played, '%Y-%m-%-d %G-W%V %W %-j %-H:%-M:%-S'),
+                                '%Y-%m-%-d %G-W%V %W %-j %-H:%-M:%-S') AS replayed
+FROM matches ORDER BY hero;
+----
+hero	playoff_week	replayed
+Chinchopa	2020-W53-5	2021-01-01 03:02:02
+Pudge	2024-W09-4	2024-02-29 12:00:00
+
+query
+SELECT hero, try_strptime(label, ['%Y %d/%-m %G-W%V %U %j', '%Y %d/%m %G-W%V %U %j'])::DATE AS game_day
+FROM (VALUES ('Lina', '2024 29/2 2024-W09 08 060'),
+             ('Meepo', '2024 29/2 2024-W54 08 060'),
+             ('Riki', '2021 01/01 2020-W53 00 001'),
+             ('Rubick', '2024 29/2 2024-W09 08 367')) AS replays(hero, label)
+ORDER BY hero;
+----
+hero	game_day
+Lina	2024-02-29
+Meepo	NULL
+Riki	2021-01-01
+Rubick	NULL
+
+query
+SELECT strptime('2020', '%G')::DATE AS first_draft,
+       strptime('24 60', '%-y %-j')::DATE AS leap_day,
+       strptime('21 00 5', '%-y %W %w')::DATE AS friday,
+       try_strptime('2020-W53-0', '%G-W%V-%u') AS bad_weekday;
+----
+first_draft	leap_day	friday	bad_weekday
+2019-12-30	2024-02-29	2021-01-01	NULL

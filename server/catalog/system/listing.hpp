@@ -21,6 +21,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <deque>
 #include <memory>
 #include <optional>
@@ -46,8 +47,10 @@
 namespace duckdb {
 
 struct CatalogListingBindData final : TableFunctionData {
-  static std::unique_ptr<FunctionData> Bind(ClientContext& context,
-                                            TableFunctionBindInput& input);
+  static std::unique_ptr<FunctionData> Bind(ClientContext&,
+                                            TableFunctionBindInput&) {
+    return std::make_unique<CatalogListingBindData>();
+  }
   static void PushFilters(ClientContext& context, LogicalGet& get,
                           FunctionData* bind_data,
                           std::vector<std::unique_ptr<Expression>>& filters);
@@ -100,6 +103,15 @@ std::vector<ListedObject> ListObjects(
   ClientContext& context, const ListedCatalog& catalog,
   sdb::catalog::NameSet set, std::span<const sdb::catalog::Kind> kinds,
   std::span<const sdb::catalog::RemoteKind> remote_kinds = {});
+
+template<sdb::catalog::NameSet kSet, auto kKinds,
+         auto kRemoteKinds = std::array<sdb::catalog::RemoteKind, 0>{}>
+CatalogRows<ListedObject> ListCatalogObjects(ClientContext& context,
+                                             TableFunctionInitInput& input) {
+  auto listed = ListCatalog(context, input);
+  auto rows = ListObjects(context, listed, kSet, kKinds, kRemoteKinds);
+  return {std::move(listed), std::move(rows)};
+}
 
 sdb::catalog::Relation RelationOf(const ListedObject& row);
 sdb::catalog::Printer PrinterOf(const ListedSchema& schema,

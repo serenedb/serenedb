@@ -33,7 +33,6 @@
 #include "iresearch/index/files.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
@@ -94,8 +93,7 @@ void Discard(std::string_view name) noexcept {
   try {
     Drop(name);
   } catch (const std::exception& e) {
-    SDB_WARN(GENERAL, "cannot remove the backup \"", name,
-             "\": ", duckdb::ErrorData{e}.RawMessage());
+    SDB_WARN(GENERAL, "cannot remove the backup \"", name, "\": ", e.what());
   }
 }
 

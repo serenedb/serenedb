@@ -5,12 +5,9 @@
 # socket, the auth deadline was already cancelled, and the client waited
 # forever. The io-thread throws closed the socket without telling the client
 # why.
-#
-# Failure points are process-global, so this lives in the recovery tree, where
-# each test has a server of its own.
 
 statement ok
-SET sdb_faults = 'negotiate_throw';
+SET GLOBAL sdb_faults = 'negotiate_throw';
 
 connection broken_negotiate
 statement error
@@ -21,11 +18,11 @@ db error: FATAL: intentional debug error
 
 connection default
 statement ok
-SET sdb_faults = '-negotiate_throw';
+SET GLOBAL sdb_faults = '-negotiate_throw';
 
 
 statement ok
-SET sdb_faults = 'authenticate_throw';
+SET GLOBAL sdb_faults = 'authenticate_throw';
 
 connection broken_auth
 statement error
@@ -36,11 +33,11 @@ db error: FATAL: intentional debug error
 
 connection default
 statement ok
-SET sdb_faults = '-authenticate_throw';
+SET GLOBAL sdb_faults = '-authenticate_throw';
 
 
 statement ok
-SET sdb_faults = 'setup_connection_throw';
+SET GLOBAL sdb_faults = 'setup_connection_throw';
 
 connection broken
 statement error
@@ -51,7 +48,7 @@ db error: FATAL: intentional debug error
 
 connection default
 statement ok
-SET sdb_faults = '-setup_connection_throw';
+SET GLOBAL sdb_faults = '-setup_connection_throw';
 
 
 connection healthy

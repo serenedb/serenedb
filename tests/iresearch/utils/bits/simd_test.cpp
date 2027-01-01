@@ -261,12 +261,12 @@ std::vector<long> StartupStack(std::initializer_list<const char*> environment) {
   return stack;
 }
 
-std::array<uint32_t, 11> Flags(const irs::CpuFeatures& features) {
+std::array<uint32_t, 12> Flags(const irs::CpuFeatures& features) {
   return {
     features.avx512,        features.avx512_vbmi2, features.avx512_vpopcntdq,
-    features.avx512_bitalg, features.avx512_vnni,  features.avx512_ifma,
-    features.dotprod,       features.i8mm,         features.sve,
-    features.sve2,          features.sve_bytes};
+    features.avx512_bitalg, features.avx512_vnni,  features.avx512_vaes,
+    features.avx512_ifma,   features.dotprod,      features.i8mm,
+    features.sve,           features.sve2,         features.sve_bytes};
 }
 #endif
 
@@ -328,6 +328,7 @@ TEST(simd_test, other_variables_keep_the_runtime_extensions) {
        .avx512_vpopcntdq = avx512 && __builtin_cpu_supports("avx512vpopcntdq"),
        .avx512_bitalg = avx512 && __builtin_cpu_supports("avx512bitalg"),
        .avx512_vnni = avx512 && __builtin_cpu_supports("avx512vnni"),
+       .avx512_vaes = avx512 && __builtin_cpu_supports("vaes"),
        .avx512_ifma = avx512 && __builtin_cpu_supports("avx512ifma")}));
 #endif
 }
@@ -339,10 +340,10 @@ TEST(simd_test, static_initializers_see_the_detected_features) {
     irs::DetectCpuFeatures(StartupStack({variable.c_str()}).data());
   EXPECT_EQ(Flags(irs::gCpuFeatures), Flags(features));
   EXPECT_EQ(tests::FeaturesAtStaticInit(),
-            (std::array{features.avx512, features.avx512_vbmi2,
-                        features.avx512_vpopcntdq, features.avx512_vnni,
-                        features.avx512_ifma, features.dotprod, features.i8mm,
-                        features.sve, features.sve2}));
+            (std::array{
+              features.avx512, features.avx512_vbmi2, features.avx512_vpopcntdq,
+              features.avx512_vnni, features.avx512_vaes, features.avx512_ifma,
+              features.dotprod, features.i8mm, features.sve, features.sve2}));
 }
 #endif
 
@@ -495,6 +496,34 @@ TEST(simd_test, count_true_counts_lanes_of_every_width) {
   check(uint32_t{});
   check(uint64_t{});
   check(float{});
+}
+
+template<typename V>
+void CheckDenseMoveMask(std::mt19937_64& gen) {
+  constexpr size_t kN = simd::kLanes<V>;
+  constexpr uint64_t kAll = ~uint64_t{0} >> (64 - kN);
+  const auto check = [&](uint64_t hits) {
+    V v{};
+    for (size_t i = 0; i != kN; ++i) {
+      v[i] = static_cast<uint8_t>(hits >> i & 1);
+    }
+    ASSERT_EQ(hits, simd::DenseMoveMask(v != 0)) << "of " << kN << " lanes";
+  };
+  check(0);
+  check(kAll);
+  for (size_t i = 0; i != kN; ++i) {
+    check(uint64_t{1} << i);
+    check(kAll ^ uint64_t{1} << i);
+  }
+  for (int rep = 0; rep != 1000; ++rep) {
+    check(gen() & kAll);
+  }
+}
+
+TEST(simd_test, dense_move_mask_has_the_bit_of_every_lane) {
+  std::mt19937_64 gen{17};
+  CheckDenseMoveMask<simd::U8x32>(gen);
+  CheckDenseMoveMask<simd::U8x64>(gen);
 }
 
 TEST(simd_test, gather_reads_every_index) {

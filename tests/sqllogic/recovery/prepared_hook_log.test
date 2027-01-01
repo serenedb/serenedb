@@ -1,0 +1,50 @@
+control substitution on
+
+statement ok
+CREATE TABLE hooks(hero TEXT, landed INTEGER);
+
+statement ok
+INSERT INTO hooks VALUES ('Pudge', 4), ('Riki', 0);
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_statement_prepared';
+
+query
+WITH replay AS (
+    MERGE INTO hooks h USING (VALUES ('Pudge', 2), ('Chinchopa', 3), ('Riki', 0)) s(hero, extra)
+    ON h.hero = s.hero
+    WHEN MATCHED AND s.extra > 0 THEN UPDATE SET landed = h.landed + s.extra
+    WHEN NOT MATCHED THEN INSERT VALUES (s.hero, s.extra)
+    RETURNING h.hero, h.landed, h.landed * 10 AS gold
+)
+SELECT hero, landed, gold FROM replay ORDER BY hero;
+----
+hero	landed	gold
+Chinchopa	3	30
+Pudge	6	60
+
+query
+WITH exported(hits) AS (
+    COPY (SELECT hero, landed FROM hooks WHERE landed > 0 ORDER BY hero)
+    TO ('${__TEST_DIR__}/landed' || '.csv') (FORMAT CSV, HEADER 't'::BOOLEAN)
+)
+SELECT a.hits AS announced, b.hits AS confirmed FROM exported a, exported b;
+----
+announced	confirmed
+2	2
+
+query
+PIVOT hooks ON hero IN (SELECT hero FROM hooks WHERE landed > 0 ORDER BY hero) USING sum(landed);
+----
+Chinchopa	Pudge
+3	6
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+query
+SELECT hero, landed FROM read_csv('${__TEST_DIR__}/landed.csv', header = true) ORDER BY hero;
+----
+hero	landed
+Chinchopa	3
+Pudge	6

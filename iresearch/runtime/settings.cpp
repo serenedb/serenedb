@@ -38,14 +38,14 @@
 namespace duckdb {
 namespace {
 
-void CheckBlockSize(std::string_view name, const Value& input) {
+void CheckBlockSize(SettingCallbackInfo& info, Value& input) {
   const auto bytes = UBigIntValue::Get(input);
   if (bytes == 0) {
-    Settings::ThrowInvalid("Invalid option for ", name,
+    Settings::ThrowInvalid("Invalid option for ", info.option.name,
                            ": value must be positive");
   }
   if (!std::has_single_bit(bytes)) {
-    Settings::ThrowInvalid("Invalid option for ", name,
+    Settings::ThrowInvalid("Invalid option for ", info.option.name,
                            ": block size must be a power of two, got ", bytes);
   }
 }
@@ -78,13 +78,20 @@ const StoredSetting& Settings::Find(const ClientContext& context,
   return own ? *own : Find(irs::Runtime::Get().Config(), index);
 }
 
-void Settings::ThrowNotOneOf(std::string_view name, std::string_view text,
-                             std::span<const std::string_view> values) {
+void Settings::ThrowInvalidValue(std::string_view name, std::string_view text,
+                                 std::string_view hint) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
     ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""),
-    ERR_HINT("Available values: ",
-             absl::AsciiStrToLower(absl::StrJoin(values, ", ")), "."));
+    ERR_HINT(hint));
+}
+
+void Settings::ThrowNotOneOf(std::string_view name, std::string_view text,
+                             std::span<const std::string_view> values) {
+  ThrowInvalidValue(
+    name, text,
+    absl::StrCat("Available values: ",
+                 absl::AsciiStrToLower(absl::StrJoin(values, ", ")), "."));
 }
 
 void AllocatorBackgroundThreadsSetting::OnSet(SettingCallbackInfo& info,
@@ -127,19 +134,9 @@ void EnableExternalFileCacheSetting::OnSet(SettingCallbackInfo&, Value& input) {
   }
 }
 
-void ExternalFileCacheLocalMaxBlockSizeSetting::OnSet(SettingCallbackInfo&,
-                                                      Value& input) {
-  CheckBlockSize(Name, input);
-}
-
-void ExternalFileCacheRemoteMaxBlockSizeSetting::OnSet(SettingCallbackInfo&,
-                                                       Value& input) {
-  CheckBlockSize(Name, input);
-}
-
-void ExternalFileCacheRemoteMinBlockSizeSetting::OnSet(SettingCallbackInfo&,
-                                                       Value& input) {
-  CheckBlockSize(Name, input);
+void ExternalFileCacheRemoteMinBlockSizeSetting::OnSet(
+  SettingCallbackInfo& info, Value& input) {
+  CheckBlockSize(info, input);
   const auto bytes = UBigIntValue::Get(input);
   if (bytes < ExternalFileCache::MIN_BLOCK_SIZE ||
       bytes > ExternalFileCache::MAX_BLOCK_SIZE) {

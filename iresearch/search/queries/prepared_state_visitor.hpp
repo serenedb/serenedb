@@ -26,8 +26,6 @@
 
 namespace irs {
 
-struct TermReader;
-
 class BooleanQuery;
 class ByNestedQuery;
 class MultiTermQuery;

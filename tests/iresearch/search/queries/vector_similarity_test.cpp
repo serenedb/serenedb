@@ -79,7 +79,7 @@ inline constexpr uint32_t kDim = 4;
 
 tests::IndexOptions MakeWriterOptions(
   duckdb::CompressionType compression = COMPRESSION_AUTO,
-  uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE) {
+  uint32_t row_group_size = duckdb::DEFAULT_ROW_GROUP_SIZE) {
   irs::AnnFieldsByColumn anns;
   anns[kVec].push_back(kVec);
   auto columns = [compression](irs::field_id id) -> irs::ColumnOptions {

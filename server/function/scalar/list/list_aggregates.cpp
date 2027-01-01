@@ -12,6 +12,8 @@
 #include <absl/strings/ascii.h>
 
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/list.hpp"
@@ -40,10 +42,8 @@ struct ListAggregatesLocalState : public FunctionLocalState {
 };
 
 bool ReferencesListElement(const Expression& expr) {
-  bool result = false;
-  ExpressionIterator::VisitExpression<BoundReferenceExpression>(
-    expr, [&](const BoundReferenceExpression&) { result = true; });
-  return result;
+  return ExpressionIterator::AnyExpression<BoundReferenceExpression>(
+    expr, [](const BoundReferenceExpression&) { return true; });
 }
 // FIXME: benchmark the use of cluster_update against using update (if
 // applicable)
@@ -316,14 +316,15 @@ std::unique_ptr<FunctionData> ListAggregatesBindFunction(
       continue;
     }
     if (!child->IsFoldable()) {
-      throw InvalidInputException(
-        "Aggregate function %s is not supported for list_aggr: extra arguments "
-        "must be constant",
-        bound_aggr_function->ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+        ERR_MSG(
+          "Aggregate function ", bound_aggr_function->ToString(),
+          " is not supported for list_aggr: extra arguments must be constant"));
     }
     child = std::make_unique<BoundConstantExpression>(
       ExpressionExecutor::EvaluateScalar(context, *child));
-    folded_children.push_back(*child);
+    folded_children.emplace_back(*child);
   }
 
   // Preserve folded SQL arguments without evaluating them again.
@@ -354,14 +355,13 @@ std::unique_ptr<FunctionData> ListAggregateBind(
     return ListAggregatesBindFailure(bound_function);
   }
 
-  if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
-  }
+  RequireKnown(arguments[0]->GetReturnType());
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::LIST &&
       arguments[0]->GetReturnType().id() != LogicalTypeId::MAP) {
     // Unreachable
-    throw InvalidInputException(
-      "First argument of list aggregate must be a list, map or array");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("First argument of list aggregate must be a list, map or array"));
   }
   auto child_type = ListType::GetChildType(arguments[0]->GetReturnType());
 
@@ -377,7 +377,7 @@ std::unique_ptr<FunctionData> ListAggregateBind(
     aggregate->As<sdb::catalog::AggregateDefinition>().functions;
 
   // find a matching aggregate function
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   std::vector<LogicalType> types;
   types.push_back(child_type);
   // push any extra arguments into the type list
@@ -389,8 +389,8 @@ std::unique_ptr<FunctionData> ListAggregateBind(
   auto best_function_idx =
     function_binder.BindFunction(functions.name, functions, types, error);
   if (!best_function_idx.IsValid()) {
-    throw BinderException("No matching aggregate function\n%s",
-                          error.Message());
+    error->errmsg.insert(0, "No matching aggregate function\n");
+    irs::ThrowSqlError(std::move(*error));
   }
 
   // found a matching function, bind it as an aggregate

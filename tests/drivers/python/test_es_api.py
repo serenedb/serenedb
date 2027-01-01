@@ -224,6 +224,22 @@ def test_invalid_mapping_field(conn):
     assert body["error"]["type"] == "mapper_parsing_exception"
 
 
+def test_a_mapping_names_a_field_once(conn):
+    conn.request(
+        "PUT",
+        "/drv_es_twice",
+        body='{"mappings":{"properties":'
+             '{"a":{"type":"text"},"a":{"type":"long"}}}}',
+        headers={"Content-Type": "application/json"},
+    )
+    response = conn.getresponse()
+    body = json.loads(response.read())
+    assert response.status == 400
+    assert body["error"]["type"] == "mapper_parsing_exception"
+    assert "duplicate key 'a'" in body["error"]["reason"]
+    assert _request(conn, "GET", "/drv_es_twice/_mapping")[0] == 404
+
+
 def test_malformed_body(conn):
     conn.request(
         "PUT",
@@ -254,6 +270,27 @@ def test_cat_indices(conn, index):
     assert row["health"] == "green"
     assert row["status"] == "open"
     assert row["docs.count"] == "0"
+
+
+def test_an_index_name_with_a_quote_is_quoted_in_every_answer(conn):
+    name = 'drv_es_a"b'
+    path = "/drv_es_a%22b"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as sql:
+        sql.execute('CREATE TABLE es."drv_es_a""b" '
+                    '("_id" text PRIMARY KEY, "_source" json, x int)')
+        try:
+            mapping = {"properties": {"x": {"type": "integer"}}}
+            assert _request(conn, "GET", f"{path}/_mapping") == (
+                200, {name: {"mappings": mapping}})
+            status, body = _request(conn, "GET", path)
+            assert status == 200
+            assert body[name]["mappings"] == mapping
+            assert body[name]["settings"]["index"]["provided_name"] == name
+            status, body = _request(conn, "GET", "/_cat/indices?format=json")
+            assert status == 200
+            assert name in [row["index"] for row in body]
+        finally:
+            sql.execute('DROP TABLE es."drv_es_a""b"')
 
 
 # --- write path: _bulk / _doc / _refresh / get / count ----------------------
@@ -567,6 +604,19 @@ def test_bulk_bare_url_with_line_index(conn, index):
     assert body["error"]["type"] == "illegal_argument_exception"
 
 
+@pytest.mark.parametrize("line", [
+    "", "x", "[]", "{}", '{"index":5}', '{"index":{"_id":"1"}}',
+    '{"index":{"_index":5}}', '{"index":{"_index":',
+])
+def test_a_bulk_request_without_an_index_is_refused(conn, line):
+    conn.request("POST", "/_bulk", body=line + '\n{"f":1}\n')
+    response = conn.getresponse()
+    body = json.loads(response.read())
+    assert response.status == 400
+    assert body["error"]["reason"] == (
+        "an index is required in the request URL or in the action metadata")
+
+
 def test_invalid_utf8_in_path(conn, index):
     status, body = _request(conn, "GET", f"/{index}/_doc/%FF")
     assert status == 404
@@ -768,6 +818,55 @@ def test_search_term_range_sort(conn, corpus):
     status, body = _search(
         conn, corpus, {"query": {"range": {"year": {"gte": 1940}}}})
     assert sorted(h["_id"] for h in body["hits"]["hits"]) == ["2", "3"]
+
+
+PAGED = {
+    "no sort": {},
+    "one sort value for many": {"sort": [{"year": "asc"}]},
+    "two sort fields": {"sort": [{"year": "desc"}, {"author": "asc"}]},
+    "a filter": {"query": {"term": {"author": "a1"}}},
+    "a match with a sort": {"query": {"match": {"title": "fox"}}, "sort": [{"year": "asc"}]},
+    "a match by score": {"query": {"match": {"title": "fox"}}},
+}
+
+
+@pytest.mark.parametrize("name", PAGED)
+def test_pages_hold_every_document_once(conn, index, name):
+    docs = {f"d{i * 7919 % 1009:04}": {"title": f"fox {i}", "author": f"a{i % 3}", "year": i % 7}
+            for i in range(1000)}
+    lines = [json.dumps({"index": {"_id": key}}) + "\n" + json.dumps(doc) + "\n"
+             for key, doc in docs.items()]
+    for start in range(0, len(lines), 250):
+        assert _bulk(conn, index, "".join(lines[start:start + 250]))[0] == 200
+    body = PAGED[name]
+    expected = [key for key, doc in docs.items() if name != "a filter" or doc["author"] == "a1"]
+    seen = []
+    while True:
+        status, page = _search(conn, index, body | {
+            "from": len(seen), "size": 100, "_source": False})
+        assert status == 200, page
+        assert page["hits"]["total"]["value"] == len(expected)
+        if not page["hits"]["hits"]:
+            break
+        seen += [hit["_id"] for hit in page["hits"]["hits"]]
+    assert sorted(seen) == sorted(expected)
+
+
+def test_pages_of_an_index_with_a_field_named_rowid(conn, index):
+    _request(conn, "DELETE", f"/{index}")
+    status, body = _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {
+        "RowId": {"type": "keyword"}, "year": {"type": "integer"}}}})
+    assert status == 200, body
+    lines = "".join(json.dumps({"index": {"_id": f"d{i}"}}) + "\n"
+                    + json.dumps({"RowId": "same", "year": i % 3}) + "\n" for i in range(500))
+    assert _bulk(conn, index, lines)[0] == 200
+    seen = []
+    for start in range(0, 500, 50):
+        status, page = _search(conn, index, {
+            "sort": ["year"], "from": start, "size": 50, "_source": False})
+        assert status == 200, page
+        seen += [hit["_id"] for hit in page["hits"]["hits"]]
+    assert len(seen) == 500 and len(set(seen)) == 500
 
 
 FOX = {"match": {"title": "fox"}}
@@ -1350,6 +1449,42 @@ def test_metric_values_render_per_type(conn, typed):
     assert '"min_t":{"value":null}' in raw
 
 
+def test_date_metrics_are_epoch_milliseconds(conn, typed):
+    payload = '{"index":{"_id":"3"}}\n{"t": 1577836800126}\n'
+    status, body = _bulk(conn, typed, payload.encode(), refresh=True)
+    assert status == 200 and not body["errors"], body
+    status, raw = _raw_search(conn, typed, {"size": 0, "aggs": {
+        "avg_t": {"avg": {"field": "t"}},
+        "sum_t": {"sum": {"field": "t"}},
+        "max_t": {"max": {"field": "t"}},
+    }})
+    assert status == 200, raw
+    aggs = json.loads(raw)["aggregations"]
+    assert aggs["avg_t"]["value"] == 1577836800124.5
+    assert aggs["sum_t"]["value"] == 1577836800123 + 1577836800126
+    assert aggs["max_t"]["value"] == 1577836800126
+
+
+@pytest.mark.parametrize("body, error", [
+    ({"query": {"range": {"t": {"gte": "soon"}}}}, "parsing_exception"),
+    ({"query": {"range": {"t": {"gte": "2026-02-30"}}}}, "parsing_exception"),
+    ({"query": {"term": {"t": "soon"}}}, "parsing_exception"),
+    ({"query": {"term": {"i": "x"}}}, "mapper_parsing_exception"),
+    ({"query": {"range": {"b": {"gte": "x"}}}}, "mapper_parsing_exception"),
+    ({"aggs": {"a": {"sum": {"field": "k"}}}}, "query_shard_exception"),
+    ({"aggs": {"a": {"avg": {"field": "b"}}}}, "query_shard_exception"),
+    ({"aggs": {"a": {"date_histogram": {
+        "field": "i", "calendar_interval": "day"}}}}, "query_shard_exception"),
+    ({"aggs": {"a": {"max": {"field": "absent"}}}}, "query_shard_exception"),
+])
+def test_a_search_that_does_not_fit_the_field_is_a_bad_request(conn, typed, body, error):
+    status, raw = _raw_search(conn, typed, {"size": 0, **body})
+    assert status == 400, raw
+    answer = json.loads(raw)
+    assert (answer["status"], answer["error"]["type"]) == (400, error)
+    assert "LINE 1" not in answer["error"]["reason"]
+
+
 # --- aggregations + scroll ---------------------------------------------------
 
 
@@ -1383,6 +1518,14 @@ def test_aggregations(conn, corpus):
     buckets = body["aggregations"]["by_author"]["buckets"]
     assert {b["key"]: b["doc_count"] for b in buckets} == \
         {"aesop": 1, "verne": 1}
+
+    for size in (0, -1):
+        status, body = _search(conn, corpus, {"size": 0, "aggs": {
+            "t": {"terms": {"field": "author", "size": size}}}})
+        assert status == 400
+        assert body["error"] == {
+            "type": "illegal_argument_exception",
+            "reason": f"[size] must be greater than 0. Found [{size}] in [t]"}
 
     status, body = _search(conn, corpus, {"size": 0, "aggs": {
         "nested": {"terms": {"field": "author"},
@@ -1421,6 +1564,16 @@ def test_scroll(conn, corpus):
     assert status == 404
     assert body["error"]["type"] == "search_context_missing_exception"
 
+    for flag in ("rest_total_hits_as_int=true", "rest_total_hits_as_int"):
+        status, body = _request(conn, "GET", f"/{corpus}/_search?scroll=10s&size=2&{flag}")
+        assert body["hits"]["total"] == 3
+        for total in (3, {"value": 3, "relation": "eq"}):
+            status, body = _request(
+                conn, "POST", "/_search/scroll" + (f"?{flag}" if total == 3 else ""),
+                {"scroll_id": body["_scroll_id"]})
+            assert status == 200
+            assert body["hits"]["total"] == total
+
     # scroll with a query only pages the matching docs
     status, body = _request(
         conn, "POST", f"/{corpus}/_search?scroll=10s&size=1",
@@ -1450,10 +1603,78 @@ def test_mget(conn, index):
                             {"docs": [{"_id": "b"}, {"_id": "a"}]})
     assert [d["_id"] for d in body["docs"]] == ["b", "a"]
 
-    status, body = _request(conn, "POST", "/drv_es_missing/_mget",
-                            {"ids": ["a"]})
-    assert status == 404
-    assert body["error"]["type"] == "index_not_found_exception"
+    missing = {"type": "index_not_found_exception", "reason": "no such index [drv_es_missing]"}
+    status, body = _request(conn, "POST", "/drv_es_missing/_mget", {"ids": ["a"]})
+    assert status == 200
+    assert body["docs"] == [{"_index": "drv_es_missing", "_id": "a", "error": missing}]
+
+
+def test_mget_entries(conn, index):
+    other = f"{index}_other"
+    _request(conn, "PUT", f"/{other}", MAPPINGS)
+    try:
+        for name, key, title in ((index, "1", "first"), (index, "2", "second"), (other, "1", "other")):
+            _request(conn, "PUT", f"/{name}/_doc/{key}", {"title": title})
+
+        def mget(path, body):
+            status, answer = _request(conn, "POST", path, body)
+            assert status == 200, answer
+            return [(doc["_index"], doc["_id"], doc.get("_source", {}).get("title"))
+                    for doc in answer["docs"]]
+
+        everything = [(index, "1", "first"), (other, "1", "other"), (index, "2", "second"),
+                      (index, "9", None)]
+        entries = [{"_id": 1}, {"_index": other, "_id": "1"}, {"_id": "2", "routing": "x"}, {"_id": 9}]
+        assert mget(f"/{index}/_mget", {"docs": entries}) == everything
+        assert mget("/_mget", {"docs": [{"_index": index} | entry for entry in entries]}) == everything
+        assert mget(f"/{index}/_mget", {"ids": [1, "2", True, 1.5, "1"]}) == [
+            (index, "1", "first"), (index, "2", "second"), (index, "true", None), (index, "1.5", None),
+            (index, "1", "first")]
+
+        status, body = _request(conn, "POST", f"/{index}/_mget", {"docs": [
+            {"_id": "1", "_source": False}, {"_index": "drv_es_missing", "_id": "1"}, {"_id": "2"}]})
+        assert status == 200
+        assert body["docs"][0]["found"] is True and "_source" not in body["docs"][0]
+        assert body["docs"][1]["error"]["type"] == "index_not_found_exception"
+        assert body["docs"][2]["_source"] == {"title": "second"}
+
+        for path, request, kind, reason in (
+                (f"/{index}/_mget", {"docs": [{"id": "1"}, {"_id": "2"}]}, "parse_exception",
+                 "failed to parse multi get request. unknown field [id]"),
+                (f"/{index}/_mget", {"docs": [{"_id": "2"}, {"_index": index}, {"_id": None}]},
+                 "action_request_validation_exception",
+                 "Validation Failed: 1: id is missing for doc 1;2: id is missing for doc 2;"),
+                ("/_mget", {"ids": ["1"]}, "action_request_validation_exception",
+                 "Validation Failed: 1: index is missing for doc 0;"),
+                (f"/{index}/_mget", {"docs": []}, "action_request_validation_exception",
+                 "Validation Failed: 1: no documents to get;"),
+                ("/_mget", {}, "action_request_validation_exception",
+                 "Validation Failed: 1: no documents to get;"),
+                (f"/{index}/_mget", {"ids": [None]}, "illegal_argument_exception",
+                 "ids array element should only contain ids"),
+                (f"/{index}/_mget", {"docs": ["1"]}, "illegal_argument_exception",
+                 "docs array element should include an object")):
+            status, body = _request(conn, "POST", path, request)
+            assert status == 400, request
+            assert (body["error"]["type"], body["error"]["reason"]) == (kind, reason)
+    finally:
+        _request(conn, "DELETE", f"/{other}")
+
+
+def test_index_names_match_in_their_case_only(conn, index):
+    _request(conn, "PUT", f"/{index}/_doc/1", {"title": "first"})
+    upper = index.upper()
+    for method, path in (("GET", f"/{upper}/_doc/1"), ("GET", f"/{upper}/_source/1"),
+                         ("GET", f"/{upper}/_search"), ("PUT", f"/{upper}/_doc/2")):
+        status, body = _request(conn, method, path, {"title": "x"} if method == "PUT" else None)
+        assert status == 404, path
+        assert body["error"]["reason"] == f"no such index [{upper}]"
+    conn.request("HEAD", f"/{upper}/_doc/1")
+    response = conn.getresponse()
+    response.read()
+    assert response.status == 404
+    status, body = _request(conn, "POST", f"/{upper}/_mget", {"ids": ["1"]})
+    assert body["docs"][0]["error"]["reason"] == f"no such index [{upper}]"
 
 
 def test_doc_exists_head(conn, index):

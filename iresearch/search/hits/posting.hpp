@@ -35,6 +35,7 @@
 #include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
@@ -140,15 +141,6 @@ class Posting : public Root, public irs::detail::PostingBatch<InputType, true> {
 
   Posting(Posting&&) = delete;
   Posting& operator=(Posting&&) = delete;
-
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
-               const SegmentView& segment, const TermReader& field,
-               const irs::detail::ScoreArgs& args, IndexFeatures layout,
-               bool bounds) {
-    SDB_ASSERT(!IsInline(meta));
-    this->OpenList(meta, doc_in, layout, bounds);
-    this->MakeScore(segment, field, args);
-  }
 
   Boost& Optional() noexcept { return _boost; }
 

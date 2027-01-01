@@ -23,6 +23,7 @@
 #include <absl/time/clock.h>
 #include <gtest/gtest.h>
 #include <openssl/sha.h>
+#include <sys/stat.h>
 
 #include <atomic>
 #include <chrono>
@@ -30,9 +31,11 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/object.hpp"
-#include "iresearch/utils/system/read_file.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "server/remote/cloud/aws/credentials.hpp"
 #include "server/remote/cloud/command.hpp"
 #include "server/remote/cloud/refresh.hpp"
@@ -202,7 +205,8 @@ TEST_F(AwsCredentialsTest, RunsTheCredentialProcess) {
              "'{\"Version\": 1, \"AccessKeyId\": \"proc-key\", "
              "\"SecretAccessKey\": \"proc-secret\", \"SessionToken\": \"t\", "
              "\"Expiration\": \"2099-01-01T00:00:00Z\"}'\n"
-             "[profile broken]\ncredential_process = echo nope >&2; exit 3\n");
+             "[profile broken]\ncredential_process = echo nope >&2; exit 3\n"
+             "[profile silent]\ncredential_process = echo printed; exit 3\n");
   auto credentials = Fetch({.chain = "process", .profile = "tool"});
   ASSERT_TRUE(credentials);
   EXPECT_EQ(credentials->access_key_id, "proc-key");
@@ -212,8 +216,15 @@ TEST_F(AwsCredentialsTest, RunsTheCredentialProcess) {
   try {
     Fetch({.chain = "process", .profile = "broken"});
     FAIL();
-  } catch (const duckdb::IOException& error) {
+  } catch (const irs::InvalidAuthorizationSpecification& error) {
     EXPECT_TRUE(absl::StrContains(error.what(), "nope")) << error.what();
+  }
+  try {
+    Fetch({.chain = "process", .profile = "silent"});
+    FAIL();
+  } catch (const irs::InvalidAuthorizationSpecification& error) {
+    EXPECT_TRUE(absl::EndsWith(error.what(), "failed: exit status 3"))
+      << error.what();
   }
 }
 
@@ -298,7 +309,7 @@ TEST_F(AwsCredentialsTest, AsksTheContainerEndpoint) {
   try {
     Fetch({.chain = "container"});
     FAIL();
-  } catch (const duckdb::InvalidConfigurationException& error) {
+  } catch (const irs::InvalidParameterValue& error) {
     EXPECT_TRUE(absl::StrContains(error.what(), "AWS_CONTAINER_CREDENTIALS"));
   }
   env.Set("AWS_CONTAINER_CREDENTIALS_FULL_URI", server.Url("/v2/creds"));
@@ -390,7 +401,7 @@ TEST_F(AwsCredentialsTest, ChainsAssumedRoles) {
   try {
     Fetch({.chain = "config", .profile = "loop"});
     FAIL();
-  } catch (const duckdb::IOException& error) {
+  } catch (const irs::InvalidAuthorizationSpecification& error) {
     EXPECT_TRUE(absl::StrContains(error.what(), "too many roles"));
   }
   try {
@@ -398,13 +409,13 @@ TEST_F(AwsCredentialsTest, ChainsAssumedRoles) {
            .profile = "mid",
            .assume_role_arn = "arn:aws:iam::1:role/other"});
     FAIL();
-  } catch (const duckdb::InvalidInputException& error) {
+  } catch (const irs::InvalidParameterValue& error) {
     EXPECT_TRUE(absl::StrContains(error.what(), "Ambiguous role arn"));
   }
   env.Set("AWS_ACCESS_KEY_ID", "key-env");
   env.Set("AWS_SECRET_ACCESS_KEY", "secret-env");
-  const auto cached = DefaultProvider().Current();
-  DefaultProvider().Refresh(cached.get());
+  const auto cached = SharedProvider({})->Current();
+  SharedProvider({})->Refresh(cached.get());
   requests.clear();
   credentials = Fetch({.chain = "sts",
                        .assume_role_arn = "arn:aws:iam::1:role/direct",
@@ -413,8 +424,8 @@ TEST_F(AwsCredentialsTest, ChainsAssumedRoles) {
   EXPECT_EQ(credentials->access_key_id, "key-direct");
   ASSERT_EQ(requests.size(), 1);
   EXPECT_TRUE(requests[0].starts_with("direct by key-env/")) << requests[0];
-  EXPECT_THROW(Fetch({.chain = "sts"}), duckdb::InvalidConfigurationException);
-  EXPECT_THROW(Fetch({.chain = "env;nonsense"}), duckdb::InvalidInputException);
+  EXPECT_THROW(Fetch({.chain = "sts"}), irs::InvalidParameterValue);
+  EXPECT_THROW(Fetch({.chain = "env;nonsense"}), irs::InvalidParameterValue);
   EXPECT_EQ(Fetch({.chain = " env ; config "})->access_key_id, "key-env");
 }
 
@@ -490,6 +501,9 @@ TEST_F(AwsCredentialsTest, RefreshesTheSsoTokenAndGetsRoleCredentials) {
   EXPECT_EQ(credentials->access_key_id, "sso-key");
   EXPECT_EQ(credentials->expiration, 4070908800);
   EXPECT_EQ(refreshes.load(), 1);
+  struct stat info{};
+  ASSERT_EQ(::stat(cache.c_str(), &info), 0);
+  EXPECT_EQ(info.st_mode & 0777, 0600);
   const auto rewritten = ReadFile(cache);
   ASSERT_TRUE(rewritten);
   auto stored = cloud::Json::Parse(*rewritten);
@@ -586,7 +600,7 @@ struct Counter final : cloud::Refreshing<Credentials> {
   std::optional<Credentials> Fetch() final {
     ++fetches;
     if (fail) {
-      throw duckdb::IOException("down");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("down"));
     }
     if (empty) {
       return std::nullopt;
@@ -628,8 +642,8 @@ TEST(RefreshingTest, CachesRefreshesEarlyAndBacksOff) {
 
   Counter failing;
   failing.fail = true;
-  EXPECT_THROW(failing.Current(), duckdb::IOException);
-  EXPECT_THROW(failing.Current(), duckdb::IOException);
+  EXPECT_THROW(failing.Current(), irs::IoError);
+  EXPECT_THROW(failing.Current(), irs::IoError);
   EXPECT_EQ(failing.fetches.load(), 1);
 
   Counter absent;

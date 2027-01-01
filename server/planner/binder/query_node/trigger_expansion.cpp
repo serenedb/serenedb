@@ -32,12 +32,12 @@
 #include <variant>
 #include <vector>
 
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/trigger_type.hpp"
 #include "server/parser/common_table_expression_info.hpp"
@@ -66,7 +66,7 @@
 #include "server/planner/operator/write.hpp"
 #include "server/planner/relation/plan.hpp"
 #include "server/planner/table_binding.hpp"
-#include "server/session/settings/config.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -259,7 +259,7 @@ CommonTableExpressionMap TransitionTables(const TriggerDefinition& trigger,
     }
     auto table = std::make_unique<CommonTableExpressionInfo>();
     table->query_node = std::move(rows);
-    tables.map.try_emplace(Identifier{name}, std::move(table));
+    tables.map.try_emplace(name, std::move(table));
   };
   add(trigger.new_table, false);
   add(trigger.old_table, is_update);
@@ -279,14 +279,6 @@ std::unique_ptr<Binding> RowOf(const TriggerDefinition& trigger,
   row->row_follows = true;
   row->renamed = std::move(shown.renamed);
   return row;
-}
-
-bool AnyOperator(const LogicalOperator& op,
-                 absl::FunctionRef<bool(const LogicalOperator&)> matches) {
-  StackDepth::Check();
-  return matches(op) || absl::c_any_of(op.children, [&](const auto& child) {
-           return AnyOperator(*child, matches);
-         });
 }
 
 bool WritesTo(const LogicalOperator& op, Oid table) {
@@ -326,7 +318,7 @@ std::vector<const Object*> Binder::FiringTriggers(const QueryNode& node,
             absl::c_linear_search(created->As<TriggerDefinition>().events,
                                   event));
   });
-  const auto role = sdb::GetReplicationRole(context);
+  const auto role = Settings::Get<SessionReplicationRoleSetting>(context);
   const auto add = [&](TriggerTiming timing, TriggerEventType event) {
     for (const auto* trigger : triggers) {
       const auto& definition = trigger->As<TriggerDefinition>();
@@ -406,12 +398,12 @@ std::optional<BoundStatement> Binder::TryExpandTriggers(
                           " TABLE AS triggers"));
     }
   }
-  auto& expanded = global_binder_state->expanded_triggers;
-  const auto outer = expanded[table];
-  expanded[table].append_range(EventsOf(node));
+  auto& expanded = global_binder_state->expanded_triggers[table];
+  const auto outer = expanded.size();
+  expanded.append_range(EventsOf(node));
   auto result = per_row ? ExpandRowTriggers(node, target, triggers)
                         : ExpandTriggers(node, target, triggers);
-  expanded[table] = outer;
+  expanded.resize(outer);
   return result;
 }
 
@@ -438,11 +430,7 @@ BoundStatement Binder::ExpandTriggers(QueryNode& node,
   const auto index = GenerateTableIndex();
   std::vector<std::unique_ptr<ParsedExpression>> written_columns;
   if (!returning.empty()) {
-    std::vector<ColumnIndex> returned;
-    returned.reserve(target.columns.size());
-    for (size_t i = 0; i < target.columns.size(); ++i) {
-      returned.emplace_back(i);
-    }
+    auto returned = irs::Indexes<ColumnIndex>(target.columns.size());
     auto rows = WrittenRows(node, target, index, returned);
     const auto virtual_columns = rows->virtual_columns;
     result = BindReturning(std::move(returning), std::move(rows));
@@ -539,23 +527,22 @@ BoundStatement Binder::BindRowTrigger(const Object& trigger, QueryNode& body,
            "must reference at least one NEW or OLD column in the trigger body "
            "(use FOR EACH STATEMENT if row data is not needed)");
   }
-  if (AnyOperator(*result.plan, [&](const LogicalOperator& op) {
-        return WritesTo(op, trigger.header.parent);
-      })) {
+  if (LogicalOperatorVisitor::AnyOperator(
+        *result.plan, [&](const LogicalOperator& op) {
+          return WritesTo(op, trigger.header.parent);
+        })) {
     refuse(ERRCODE_FEATURE_NOT_SUPPORTED,
            "writes to the trigger table (self-referential triggers are not "
            "supported)");
   }
-  if (AnyOperator(*result.plan, [](const LogicalOperator& op) {
-        return op.type == LogicalOperatorType::LOGICAL_MERGE_INTO;
-      })) {
+  if (LogicalOperatorVisitor::Contains(
+        *result.plan, LogicalOperatorType::LOGICAL_MERGE_INTO)) {
     refuse(ERRCODE_FEATURE_NOT_SUPPORTED,
            "writes with MERGE INTO or ON CONFLICT DO UPDATE (not yet supported "
            "in row triggers)");
   }
-  if (AnyOperator(*result.plan, [](const LogicalOperator& op) {
-        return op.type == LogicalOperatorType::LOGICAL_TRIGGER;
-      })) {
+  if (LogicalOperatorVisitor::Contains(*result.plan,
+                                       LogicalOperatorType::LOGICAL_TRIGGER)) {
     refuse(ERRCODE_FEATURE_NOT_SUPPORTED,
            "writes to a table that has its own FOR EACH ROW trigger (cascading "
            "row triggers are not yet supported)");
@@ -597,7 +584,7 @@ void Binder::BindTrigger(const Object& trigger, QueryNode& body,
     auto transition = std::make_unique<CommonTableExpressionInfo>();
     transition->query_node = std::move(select);
     transition->rows_of = node;
-    tables.map.try_emplace(Identifier{*name}, std::move(transition));
+    tables.map.try_emplace(*name, std::move(transition));
   }
   body.cte_map.PutFirst(std::move(tables));
   EnterTrigger(trigger);

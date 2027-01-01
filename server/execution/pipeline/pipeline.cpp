@@ -22,7 +22,10 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "server/execution/aggregate/ungrouped_aggregate.hpp"
@@ -82,8 +85,9 @@ TaskExecutionResult PipelineTask::ExecuteTask(TaskExecutionMode mode) {
     auto res = pipeline_executor->Execute(TaskExecutionMode::PROCESS_ALL);
     switch (res) {
       case PipelineExecuteResult::NOT_FINISHED:
-        throw InternalException(
-          "Execute without limit should not return NOT_FINISHED");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Execute without limit should not return NOT_FINISHED"));
       case PipelineExecuteResult::INTERRUPTED:
         return TaskExecutionResult::TASK_BLOCKED;
       case PipelineExecuteResult::FINISHED:
@@ -98,7 +102,6 @@ TaskExecutionResult PipelineTask::ExecuteTask(TaskExecutionMode mode) {
 
 Pipeline::Pipeline(Executor& executor_p)
   : executor(executor_p),
-    ready(false),
     initialized(false),
     scheduled_threads(0),
     source(nullptr),
@@ -117,9 +120,7 @@ void Pipeline::GetDetailedProgress(PipelineProgress& progress) {
   D_ASSERT(source);
   idx_t source_cardinality =
     std::min<idx_t>(source->estimated_cardinality, 1ULL << 48ULL);
-  if (source_cardinality < 1) {
-    source_cardinality = 1;
-  }
+  source_cardinality = std::max<idx_t>(source_cardinality, 1);
   if (!initialized) {
     progress.source.done = 0;
     progress.source.total = double(source_cardinality);
@@ -160,7 +161,8 @@ bool Pipeline::ReadsInOrder() const {
 }
 
 bool Pipeline::SupportsParallelism() const {
-  return sink->ParallelSink() && source->ParallelSource() &&
+  return !executor.IsDriverOnly() && sink->ParallelSink() &&
+         source->ParallelSource() &&
          absl::c_all_of(operators, [](const PhysicalOperator& op) {
            return op.ParallelOperator();
          });
@@ -187,18 +189,14 @@ bool Pipeline::TryGetMaxThreads(idx_t& max_threads) {
   }
 
   auto active_threads = TaskScheduler::QueryThreads(executor.context);
-  if (max_threads > active_threads) {
-    max_threads = active_threads;
-  }
+  max_threads = std::min(max_threads, active_threads);
   if (sink) {
     absl::MutexLock guard(sink->lock);
     if (sink->sink_state) {
       max_threads = sink->sink_state->MaxThreads(max_threads);
     }
   }
-  if (max_threads > active_threads) {
-    max_threads = active_threads;
-  }
+  max_threads = std::min(max_threads, active_threads);
 
   return true;
 }
@@ -214,9 +212,10 @@ bool Pipeline::ScheduleParallel(std::shared_ptr<Event>& event) {
   auto partition_info = sink->RequiredPartitionInfo();
   if (partition_info.batch_index) {
     if (!source->SupportsPartitioning(partition_info)) {
-      throw InternalException(
-        "Attempting to schedule a pipeline where the sink requires batch index "
-        "but source does not support it");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Attempting to schedule a pipeline where the sink requires "
+                "batch index but source does not support it"));
     }
   }
 
@@ -411,7 +410,8 @@ bool Pipeline::LaunchScanTasks(std::shared_ptr<Event>& event,
 void Pipeline::ResetSink() {
   if (sink) {
     if (!sink->IsSink()) {
-      throw InternalException("Sink of pipeline does not have IsSink set");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Sink of pipeline does not have IsSink set"));
     }
     absl::MutexLock guard(sink->lock);
     if (!sink->sink_state) {
@@ -425,7 +425,8 @@ void Pipeline::ResetSinkForReschedule(idx_t thread_count) {
     return;
   }
   if (!sink->IsSink()) {
-    throw InternalException("Sink of pipeline does not have IsSink set");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Sink of pipeline does not have IsSink set"));
   }
   NotifyProgressReset();
   absl::MutexLock guard(sink->lock);
@@ -441,11 +442,13 @@ void Pipeline::ResetSinkForReschedule(idx_t thread_count) {
 void Pipeline::PrepareFinalize() {
   if (sink) {
     if (!sink->IsSink()) {
-      throw InternalException("Sink of pipeline does not have IsSink set");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Sink of pipeline does not have IsSink set"));
     }
     absl::MutexLock guard(sink->lock);
     if (!sink->sink_state) {
-      throw InternalException("Sink of pipeline does not have sink state");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Sink of pipeline does not have sink state"));
     }
     sink->PrepareFinalize(GetClientContext(), *sink->sink_state);
   }
@@ -487,7 +490,8 @@ void Pipeline::ResetSourceForReschedule() {
   auto& client = GetClientContext();
   const auto allow_reuse = !SDB_FAILURE_ARMED("disable_caching_operators");
   if (source && !source->IsSource()) {
-    throw InternalException("Source of pipeline does not have IsSource set");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Source of pipeline does not have IsSource set"));
   }
   auto source_state = GetSourceState();
   const auto partition_info = SourcePartitionInfo();
@@ -512,7 +516,8 @@ void Pipeline::NotifyProgressReset() {
 
 void Pipeline::ResetSource(bool force) {
   if (source && !source->IsSource()) {
-    throw InternalException("Source of pipeline does not have IsSource set");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Source of pipeline does not have IsSource set"));
   }
   auto source_state = GetSourceState();
   if (force || !source_state) {
@@ -524,8 +529,9 @@ void Pipeline::ResetSource(bool force) {
 
 void Pipeline::PrepareExternalInput() {
   if (!IsExternalInput()) {
-    throw InternalException(
-      "PrepareExternalInput called for a pipeline that is not externally fed");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("PrepareExternalInput called for a pipeline that "
+                            "is not externally fed"));
   }
   if (initialized) {
     return;
@@ -596,17 +602,20 @@ void Pipeline::PreventBlocking() {
 
 void Pipeline::SetExternalInputEvent(const std::shared_ptr<Event>& event) {
   if (!IsExternalInput()) {
-    throw InternalException(
-      "SetExternalInputEvent called for a pipeline that is not externally fed");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("SetExternalInputEvent called for a pipeline that "
+                            "is not externally fed"));
   }
   if (!event) {
-    throw InternalException("SetExternalInputEvent called with a null event");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("SetExternalInputEvent called with a null event"));
   }
   absl::MutexLock guard(external_input_lock);
   auto existing_event = external_input_event.lock();
   if (existing_event && existing_event.get() != event.get()) {
-    throw InternalException(
-      "External input pipeline event was registered more than once");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("External input pipeline event was registered more than once"));
   }
   external_input_event = event;
   external_input_event_state =
@@ -618,18 +627,20 @@ void Pipeline::ScheduleExternalInputEvent(std::shared_ptr<Event> event) {
   {
     absl::MutexLock guard(external_input_lock);
     if (!IsExternalInput()) {
-      throw InternalException(
-        "ScheduleExternalInputEvent called for a pipeline that is not "
-        "externally fed");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("ScheduleExternalInputEvent called for a "
+                              "pipeline that is not externally fed"));
     }
     if (!event) {
-      throw InternalException(
-        "ScheduleExternalInputEvent called with a null event");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("ScheduleExternalInputEvent called with a null event"));
     }
     auto existing_event = external_input_event.lock();
     if (existing_event && existing_event.get() != event.get()) {
-      throw InternalException(
-        "External input pipeline event was registered more than once");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("External input pipeline event was registered more than once"));
     }
     external_input_event = event;
     switch (external_input_event_state) {
@@ -659,9 +670,9 @@ void Pipeline::CompleteExternalInput() {
   {
     absl::MutexLock guard(external_input_lock);
     if (!IsExternalInput()) {
-      throw InternalException(
-        "CompleteExternalInput called for a pipeline that is not externally "
-        "fed");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("CompleteExternalInput called for a pipeline "
+                              "that is not externally fed"));
     }
     if (external_input_event_state ==
           ExternalInputEventState::EXTERNAL_INPUT_COMPLETED ||
@@ -671,8 +682,10 @@ void Pipeline::CompleteExternalInput() {
     }
     event = external_input_event.lock();
     if (!event) {
-      throw InternalException(
-        "Completing external input pipeline before its event was scheduled");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Completing external input pipeline before its event was scheduled"));
     }
     if (external_input_event_state ==
         ExternalInputEventState::EXTERNAL_INPUT_REGISTERED) {
@@ -704,33 +717,24 @@ void Pipeline::AddDependency(std::shared_ptr<Pipeline>& pipeline) {
   pipeline->parents.push_back(std::weak_ptr<Pipeline>(shared_from_this()));
 }
 
+static void RemovePipeline(std::vector<std::weak_ptr<Pipeline>>& list,
+                           const Pipeline& pipeline, std::string_view kind) {
+  const auto it = absl::c_find_if(list, [&](const auto& each) {
+    const auto other = each.lock();
+    D_ASSERT(other);
+    return RefersToSameObject(*other, pipeline);
+  });
+  if (it == list.end()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Attempted to remove a missing pipeline ", kind));
+  }
+  list.erase(it);
+}
+
 void Pipeline::RemoveDependency(const std::shared_ptr<Pipeline>& pipeline) {
   D_ASSERT(pipeline);
-  bool found_dependency = false;
-  for (auto entry = dependencies.begin(); entry != dependencies.end();
-       entry++) {
-    auto dependency = entry->lock();
-    D_ASSERT(dependency);
-    if (RefersToSameObject(*dependency, *pipeline)) {
-      dependencies.erase(entry);
-      found_dependency = true;
-      break;
-    }
-  }
-  if (!found_dependency) {
-    throw InternalException(
-      "Attempted to remove a missing pipeline dependency");
-  }
-  for (auto entry = pipeline->parents.begin(); entry != pipeline->parents.end();
-       entry++) {
-    auto parent = entry->lock();
-    D_ASSERT(parent);
-    if (RefersToSameObject(*parent, *this)) {
-      pipeline->parents.erase(entry);
-      return;
-    }
-  }
-  throw InternalException("Pipeline dependency had no matching parent");
+  RemovePipeline(dependencies, *pipeline, "dependency");
+  RemovePipeline(pipeline->parents, *this, "parent");
 }
 
 void Pipeline::AddDataflowDependency(std::shared_ptr<Pipeline>& pipeline) {
@@ -742,46 +746,13 @@ void Pipeline::AddDataflowDependency(std::shared_ptr<Pipeline>& pipeline) {
 void Pipeline::RemoveDataflowDependency(
   const std::shared_ptr<Pipeline>& pipeline) {
   D_ASSERT(pipeline);
-  bool found_dependency = false;
-  for (auto entry = dataflow_dependencies.begin();
-       entry != dataflow_dependencies.end(); entry++) {
-    auto dependency = entry->lock();
-    D_ASSERT(dependency);
-    if (RefersToSameObject(*dependency, *pipeline)) {
-      dataflow_dependencies.erase(entry);
-      found_dependency = true;
-      break;
-    }
-  }
-  if (!found_dependency) {
-    throw InternalException(
-      "Attempted to remove a missing pipeline dataflow dependency");
-  }
-  for (auto entry = pipeline->parents.begin(); entry != pipeline->parents.end();
-       entry++) {
-    auto parent = entry->lock();
-    D_ASSERT(parent);
-    if (RefersToSameObject(*parent, *this)) {
-      pipeline->parents.erase(entry);
-      return;
-    }
-  }
-  throw InternalException(
-    "Pipeline dataflow dependency had no matching parent");
-}
-
-std::vector<std::weak_ptr<Pipeline>> Pipeline::GetDependencies() const {
-  return dependencies;
+  RemovePipeline(dataflow_dependencies, *pipeline, "dataflow dependency");
+  RemovePipeline(pipeline->parents, *this, "parent");
 }
 
 PipelineDependency::PipelineDependency(Pipeline& pipeline_p,
                                        PipelineDependencyType type_p)
   : pipeline(pipeline_p.shared_from_this()), type(type_p) {}
-
-void Pipeline::AddIntraDependency(Pipeline& dependency,
-                                  PipelineDependencyType type) {
-  intra_dependencies.emplace_back(dependency, type);
-}
 
 bool Pipeline::RemoveOptionalIntraDependency(const Pipeline& dependency) {
   for (auto it = intra_dependencies.begin(); it != intra_dependencies.end();
@@ -827,36 +798,30 @@ std::string Pipeline::ToString() const {
 
 void Pipeline::Print() const { Printer::Print(ToString()); }
 
-std::vector<std::reference_wrapper<PhysicalOperator>> Pipeline::GetOperators() {
-  std::vector<std::reference_wrapper<PhysicalOperator>> result;
-  D_ASSERT(source);
-  result.push_back(*source);
-  for (auto& op : operators) {
-    result.push_back(op.get());
-  }
+template<typename OP>
+static std::vector<std::reference_wrapper<OP>> InOrder(
+  OP& source,
+  const std::vector<std::reference_wrapper<PhysicalOperator>>& operators,
+  OP* sink) {
+  std::vector<std::reference_wrapper<OP>> result;
+  result.reserve(operators.size() + 2);
+  result.push_back(source);
+  result.append_range(operators);
   if (sink) {
     result.push_back(*sink);
   }
   return result;
+}
+
+std::vector<std::reference_wrapper<PhysicalOperator>> Pipeline::GetOperators() {
+  D_ASSERT(source);
+  return InOrder<PhysicalOperator>(*source, operators, sink.get());
 }
 
 std::vector<std::reference_wrapper<const PhysicalOperator>>
 Pipeline::GetOperators() const {
-  std::vector<std::reference_wrapper<const PhysicalOperator>> result;
   D_ASSERT(source);
-  result.push_back(*source);
-  for (auto& op : operators) {
-    result.push_back(op.get());
-  }
-  if (sink) {
-    result.push_back(*sink);
-  }
-  return result;
-}
-
-const std::vector<std::reference_wrapper<PhysicalOperator>>&
-Pipeline::GetIntermediateOperators() const {
-  return operators;
+  return InOrder<const PhysicalOperator>(*source, operators, sink.get());
 }
 
 void Pipeline::ClearSource() {
@@ -885,15 +850,16 @@ idx_t Pipeline::RegisterNewBatchIndex() {
 idx_t Pipeline::UpdateBatchIndex(idx_t old_index, idx_t new_index) {
   absl::MutexLock l(batch_lock);
   if (new_index < *batch_indexes.begin()) {
-    throw InternalException(
-      "Processing batch index %llu, but previous min batch index was %llu",
-      new_index, *batch_indexes.begin());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Processing batch index ", new_index,
+              ", but previous min batch index was ", *batch_indexes.begin()));
   }
   auto entry = batch_indexes.find(old_index);
   if (entry == batch_indexes.end()) {
-    throw InternalException(
-      "Batch index %llu was not found in set of active batch indexes",
-      old_index);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Batch index ", old_index,
+                            " was not found in set of active batch indexes"));
   }
   batch_indexes.erase(entry);
   batch_indexes.insert(new_index);
@@ -1154,7 +1120,7 @@ void PipelineBuildState::SetPipelineSink(Pipeline& pipeline,
 
 void PipelineBuildState::AddPipelineOperator(Pipeline& pipeline,
                                              PhysicalOperator& op) {
-  pipeline.operators.push_back(op);
+  pipeline.operators.emplace_back(op);
 }
 
 optional_ptr<PhysicalOperator> PipelineBuildState::GetPipelineSink(
@@ -1239,7 +1205,7 @@ FindBufferedConsumersBehindProducer(PipelineBuildStateData& data,
       if (stage.type == PipelineScheduleStageType::EXECUTE &&
           RefersToSameObject(*stage.pipeline, record.pipeline.get()) &&
           starts_after_producer(record, stage_idx)) {
-        result.push_back(record);
+        result.emplace_back(record);
         break;
       }
     }
@@ -1262,7 +1228,7 @@ FindExchangeStarvedBufferedConsumer(
   reference_map_t<PhysicalCTE, ExchangeLiveness> exchanges;
   for (auto& record : data.buffered_consumers) {
     if (!record.demoted) {
-      exchanges[record.cte.get()].records.push_back(record);
+      exchanges[record.cte.get()].records.emplace_back(record);
     }
   }
   if (exchanges.empty()) {
@@ -1290,11 +1256,7 @@ FindExchangeStarvedBufferedConsumer(
     if (!sink || sink->type != PhysicalOperatorType::CTE) {
       return nullptr;
     }
-    auto entry = exchanges.find(downCast<PhysicalCTE>(*sink));
-    if (entry == exchanges.end()) {
-      return nullptr;
-    }
-    return &entry->second;
+    return irs::FindIn(exchanges, downCast<PhysicalCTE>(*sink));
   };
   auto is_own_producer_eof = [&](const PipelineScheduleStage& stage,
                                  idx_t dependency) {
@@ -1680,9 +1642,9 @@ void PipelineBuildState::ResolveExternalInputs(
     }
     auto candidate = FindExternalInputCandidateInCycle(*data, cycle);
     if (!candidate) {
-      throw InternalException(
-        "Cyclic dependency in pipeline schedule without an external input "
-        "candidate");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Cyclic dependency in pipeline schedule without "
+                              "an external input candidate"));
     }
     restore_materialized_candidate(*candidate);
     RestoreOptionalDependencies(removed_dependencies);

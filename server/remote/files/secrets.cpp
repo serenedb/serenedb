@@ -24,8 +24,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdlib>
-#include <initializer_list>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -34,10 +34,11 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/system/read_file.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "server/catalog/secret/secret.hpp"
 #include "server/network/http/client_settings.hpp"
 #include "server/remote/cloud/aws/credentials.hpp"
@@ -49,6 +50,8 @@
 
 namespace irs::httpfs {
 namespace {
+
+using sdb::catalog::AddTextOptions;
 
 constexpr const char* kPlainOptions[] = {
   "key_id",
@@ -75,51 +78,45 @@ int64_t NowMs() {
     duckdb::Timestamp::GetCurrentTimestamp());
 }
 
-std::vector<std::string> DefaultScope(std::string_view type) {
+std::span<const std::string_view> DefaultScope(std::string_view type) {
+  static constexpr std::string_view kS3[] = {"s3://", "s3n://", "s3a://"};
+  static constexpr std::string_view kR2[] = {"r2://"};
+  static constexpr std::string_view kGcs[] = {"gcs://", "gs://", "gcss://"};
+  static constexpr std::string_view kEverything[] = {""};
   if (type == "s3") {
-    return {"s3://", "s3n://", "s3a://"};
+    return kS3;
   }
   if (type == "r2") {
-    return {"r2://"};
+    return kR2;
   }
   if (type == "gcs") {
-    return {"gcs://", "gs://", "gcss://"};
+    return kGcs;
   }
-  return {""};
-}
-
-std::string Option(const duckdb::CreateSecretInput& input,
-                   std::string_view name) {
-  const auto it = input.options.find(name);
-  return it == input.options.end() ? std::string{} : it->second.ToString();
+  return kEverything;
 }
 
 std::unique_ptr<duckdb::KeyValueSecret> MakeSecret(
   const duckdb::CreateSecretInput& input) {
-  auto secret = std::make_unique<duckdb::KeyValueSecret>(
-    input.scope.empty() ? DefaultScope(input.type) : input.scope, input.type,
-    input.provider, input.name);
+  auto secret =
+    std::make_unique<duckdb::KeyValueSecret>(input, DefaultScope(input.type));
   secret->redact_keys = {"secret",    "session_token", "bearer_token",
                          "sse_c_key", "refresh_info",  "http_proxy_password"};
   for (const auto* option : kPlainOptions) {
     secret->TrySetValue(option, input);
   }
   auto& values = secret->secret_map;
-  if (const auto it = input.options.find("url_style");
-      it != input.options.end()) {
-    auto style = absl::AsciiStrToLower(it->second.ToString());
+  if (const auto* given = duckdb::GivenOption(input.options, "url_style")) {
+    auto style = absl::AsciiStrToLower(given->ToString());
     s3::ParseStyle(style);
     values["url_style"] = std::move(style);
   }
-  if (const auto it = input.options.find("sse_c_key");
-      it != input.options.end()) {
-    values["sse_c_key"] = s3::SseKey::Create(it->second.ToString()).key;
+  if (const auto* key = duckdb::GivenOption(input.options, "sse_c_key")) {
+    values["sse_c_key"] = s3::SseKey::Create(key->ToString()).key;
   }
-  if (const auto it = input.options.find("account_id");
-      it != input.options.end()) {
-    values.try_emplace("endpoint", absl::StrCat(it->second.ToString(),
-                                                ".r2.cloudflarestorage.com"));
-    values.try_emplace("url_style", "path");
+  if (const auto* account = duckdb::GivenOption(input.options, "account_id")) {
+    secret->Complete("endpoint", absl::StrCat(account->ToString(),
+                                              ".r2.cloudflarestorage.com"));
+    secret->Complete("url_style", "path");
   }
   return secret;
 }
@@ -145,16 +142,18 @@ duckdb::Value OptionsToStruct(const duckdb::CreateSecretInput& input) {
 }
 
 bool Refreshes(const duckdb::CreateSecretInput& input, bool fallback) {
-  const auto text = Option(input, "refresh");
-  const auto value = absl::AsciiStrToLower(text);
-  if (value.empty()) {
+  const auto text = duckdb::OptionText(input.options, "refresh");
+  if (text.empty()) {
     return fallback;
   }
-  if (value == "auto" || value == "true" || value == "on" || value == "1") {
+  if (absl::EqualsIgnoreCase(text, "auto")) {
     return true;
   }
-  if (value == "none" || value == "false" || value == "off" || value == "0") {
+  if (absl::EqualsIgnoreCase(text, "none")) {
     return false;
+  }
+  if (bool refresh = false; duckdb::TryCastStringBool(text, refresh, false)) {
+    return refresh;
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -166,14 +165,13 @@ bool Refreshes(const duckdb::CreateSecretInput& input, bool fallback) {
 std::unique_ptr<duckdb::KeyValueSecret> CreateFromConfig(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
   auto secret = MakeSecret(input);
-  if (const auto it = input.options.find("refresh_info");
-      it != input.options.end()) {
-    if (input.options.contains("refresh")) {
+  if (const auto* info = duckdb::GivenOption(input.options, "refresh_info")) {
+    if (duckdb::GivenOption(input.options, "refresh")) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("Can not set `refresh` and `refresh_info` at the same time"));
     }
-    secret->secret_map["refresh_info"] = MapToStruct(it->second);
+    secret->secret_map["refresh_info"] = MapToStruct(*info);
   } else if (Refreshes(input, false)) {
     secret->secret_map["refresh_info"] = OptionsToStruct(input);
   }
@@ -189,16 +187,17 @@ http::Proxy Proxy(duckdb::ClientContext& context,
                   const duckdb::CreateSecretInput& input) {
   sdb::ConnectionFileOpener opener{sdb::ConnectionContext::Get(context)};
   auto proxy = http::ReadOptions(&opener).proxy;
-  if (const auto host = Option(input, "http_proxy"); !host.empty()) {
+  const auto& options = input.options;
+  if (const auto host = duckdb::OptionText(options, "http_proxy");
+      !host.empty()) {
     http::ParseProxy(host, proxy);
   }
-  if (const auto it = input.options.find("http_proxy_username");
-      it != input.options.end()) {
-    proxy.username = it->second.ToString();
+  if (const auto* user = duckdb::GivenOption(options, "http_proxy_username")) {
+    proxy.username = user->ToString();
   }
-  if (const auto it = input.options.find("http_proxy_password");
-      it != input.options.end()) {
-    proxy.password = it->second.ToString();
+  if (const auto* password =
+        duckdb::GivenOption(options, "http_proxy_password")) {
+    proxy.password = password->ToString();
   }
   return proxy;
 }
@@ -234,17 +233,20 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateFromChain(
       ERR_MSG("The credential_chain provider cannot be used when external "
               "access is disabled (enable_external_access)"));
   }
+  const auto text = [&](std::string_view name) {
+    return duckdb::OptionText(input.options, name);
+  };
   aws::ChainOptions options{
-    .chain = absl::AsciiStrToLower(Option(input, "chain")),
-    .profile = aws::ProfileName(Option(input, "profile")),
-    .assume_role_arn = Option(input, "assume_role_arn"),
-    .external_id = Option(input, "external_id"),
-    .web_identity_token_file = Option(input, "web_identity_token_file"),
-    .session_name = Option(input, "session_name"),
-    .region = Option(input, "region"),
+    .chain = absl::AsciiStrToLower(text("chain")),
+    .profile = aws::ProfileName(text("profile")),
+    .assume_role_arn = text("assume_role_arn"),
+    .external_id = text("external_id"),
+    .web_identity_token_file = text("web_identity_token_file"),
+    .session_name = text("session_name"),
+    .region = text("region"),
     .proxy = Proxy(context, input),
   };
-  const auto validation = absl::AsciiStrToLower(Option(input, "validation"));
+  const auto validation = absl::AsciiStrToLower(text("validation"));
   if (!validation.empty() && validation != "exists" && validation != "none") {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Unknown AWS validation mode: `", validation, "`"));
@@ -265,23 +267,26 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateFromChain(
       "statement, adding a region to your profile in ~/.aws/config or "
       "configure the AWS_REGION or AWS_DEFAULT_REGION environment variables.");
   }
-  const auto credentials = aws::SharedProvider(options)->Current();
+  const bool pending = input.creating && validation == "none";
+  const auto credentials =
+    pending ? nullptr : aws::SharedProvider(options)->Current();
   if (!credentials && validation != "none") {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(ChainError(options)));
   }
   auto secret = MakeSecret(input);
+  secret->pending = pending;
   auto& values = secret->secret_map;
   if (!options.region.empty()) {
-    values.try_emplace("region", options.region);
+    secret->Complete("region", options.region);
   }
   if (refreshes) {
     values["refresh_info"] = OptionsToStruct(input);
   }
   if (credentials) {
-    values.try_emplace("key_id", credentials->access_key_id);
-    values.try_emplace("secret", credentials->secret_access_key);
-    values.try_emplace("session_token", credentials->session_token);
+    secret->Complete("key_id", credentials->access_key_id);
+    secret->Complete("secret", credentials->secret_access_key);
+    secret->Complete("session_token", credentials->session_token);
     values["expiration_epoch_ms"] = duckdb::Value::BIGINT(
       credentials->expiration != 0 ? credentials->expiration * 1000
                                    : NowMs() + kFallbackLifetimeMs);
@@ -289,9 +294,9 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateFromChain(
   if (input.type == "s3") {
     if (auto endpoint = aws::EndpointUrl("s3", options.profile);
         !endpoint.empty()) {
-      values.try_emplace("endpoint", std::move(endpoint));
+      secret->Complete("endpoint", std::move(endpoint));
     }
-  } else if (input.type == "r2" && Option(input, "url_style").empty()) {
+  } else if (input.type == "r2" && text("url_style").empty()) {
     values["url_style"] = "path";
   }
   return secret;
@@ -299,7 +304,7 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateFromChain(
 
 std::string Required(const duckdb::CreateSecretInput& input,
                      std::string_view name) {
-  auto value = Option(input, name);
+  auto value = duckdb::OptionText(input.options, name);
   if (value.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(absl::AsciiStrToUpper(input.provider),
@@ -310,8 +315,7 @@ std::string Required(const duckdb::CreateSecretInput& input,
 
 std::unique_ptr<duckdb::KeyValueSecret> CreateGoogle(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
-  auto secret = std::make_unique<duckdb::KeyValueSecret>(
-    input.scope, input.type, input.provider, input.name);
+  auto secret = std::make_unique<duckdb::KeyValueSecret>(input);
   secret->redact_keys = {"access_token", "service_account_key_path"};
   auto& values = secret->secret_map;
   if (input.provider == "service_account") {
@@ -322,7 +326,7 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateGoogle(
     values["access_token"] = Required(input, "access_token");
   }
   for (const auto* name : {"project_id", "service_account_email"}) {
-    if (auto value = Option(input, name); !value.empty()) {
+    if (auto value = duckdb::OptionText(input.options, name); !value.empty()) {
       values[name] = std::move(value);
     }
   }
@@ -331,9 +335,8 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateGoogle(
 
 std::unique_ptr<duckdb::KeyValueSecret> TokenSecret(
   const duckdb::CreateSecretInput& input, std::string token) {
-  auto secret = std::make_unique<duckdb::KeyValueSecret>(
-    input.scope.empty() ? std::vector<std::string>{"hf://"} : input.scope,
-    input.type, input.provider, input.name);
+  static constexpr std::string_view kScope[] = {"hf://"};
+  auto secret = std::make_unique<duckdb::KeyValueSecret>(input, kScope);
   secret->secret_map["token"] = std::move(token);
   secret->redact_keys = {"token"};
   return secret;
@@ -341,7 +344,7 @@ std::unique_ptr<duckdb::KeyValueSecret> TokenSecret(
 
 std::unique_ptr<duckdb::KeyValueSecret> CreateHfFromConfig(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
-  return TokenSecret(input, Option(input, "token"));
+  return TokenSecret(input, duckdb::OptionText(input.options, "token"));
 }
 
 std::optional<std::string> FirstLine(const std::string& path) {
@@ -386,28 +389,22 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateHfFromChain(
     input, FirstLine(cloud::HomePath(".cache/huggingface/token")).value_or(""));
 }
 
-void AddText(duckdb::named_parameter_type_map_t& parameters,
-             std::initializer_list<const char*> names) {
-  for (const auto* name : names) {
-    parameters.emplace(name, duckdb::LogicalType::VARCHAR);
-  }
-}
-
 duckdb::named_parameter_type_map_t RequestParameters(std::string_view type) {
   duckdb::named_parameter_type_map_t parameters{
     {"use_ssl", duckdb::LogicalType::BOOLEAN},
     {"url_compatibility_mode", duckdb::LogicalType::BOOLEAN},
     {"requester_pays", duckdb::LogicalType::BOOLEAN},
   };
-  AddText(parameters, {"key_id", "secret", "region", "session_token",
-                       "endpoint", "url_style", "kms_key_id", "http_proxy",
-                       "http_proxy_password", "http_proxy_username"});
+  AddTextOptions(
+    parameters,
+    {"key_id", "secret", "region", "session_token", "endpoint", "url_style",
+     "kms_key_id", "http_proxy", "http_proxy_password", "http_proxy_username"});
   if (type == "s3") {
-    AddText(parameters, {"sse_c_key"});
+    AddTextOptions(parameters, {"sse_c_key"});
   } else if (type == "r2") {
-    AddText(parameters, {"account_id"});
+    AddTextOptions(parameters, {"account_id"});
   } else if (type == "gcs") {
-    AddText(parameters, {"user_project"});
+    AddTextOptions(parameters, {"user_project"});
   }
   return parameters;
 }
@@ -420,16 +417,16 @@ std::vector<sdb::catalog::SecretProvider> RequestProviders(
   config.emplace("verify_ssl", duckdb::LogicalType::BOOLEAN);
   config.emplace("extra_http_headers", text_map);
   config.emplace("refresh_info", text_map);
-  AddText(config, {"refresh"});
+  AddTextOptions(config, {"refresh"});
 
   auto chain = RequestParameters(type);
   const bool google = type == "gcs";
   if (google) {
-    AddText(config, {"bearer_token"});
+    AddTextOptions(config, {"bearer_token"});
   } else {
-    AddText(chain,
-            {"refresh", "chain", "profile", "validation", "assume_role_arn",
-             "external_id", "web_identity_token_file", "session_name"});
+    AddTextOptions(
+      chain, {"refresh", "chain", "profile", "validation", "assume_role_arn",
+              "external_id", "web_identity_token_file", "session_name"});
   }
   return {
     {"config", &CreateFromConfig, std::move(config)},
@@ -441,11 +438,12 @@ std::vector<sdb::catalog::SecretProvider> RequestProviders(
 
 std::vector<sdb::catalog::SecretProvider> GoogleProviders() {
   duckdb::named_parameter_type_map_t chain;
-  AddText(chain, {"project_id"});
+  AddTextOptions(chain, {"project_id"});
   auto account = chain;
-  AddText(account, {"service_account_key_path", "service_account_email"});
+  AddTextOptions(account,
+                 {"service_account_key_path", "service_account_email"});
   auto token = chain;
-  AddText(token, {"access_token"});
+  AddTextOptions(token, {"access_token"});
   return {
     {"credential_chain", &CreateGoogle, std::move(chain)},
     {"service_account", &CreateGoogle, std::move(account)},
@@ -455,7 +453,7 @@ std::vector<sdb::catalog::SecretProvider> GoogleProviders() {
 
 std::vector<sdb::catalog::SecretProvider> HfProviders() {
   duckdb::named_parameter_type_map_t config;
-  AddText(config, {"token"});
+  AddTextOptions(config, {"token"});
   return {
     {"config", &CreateHfFromConfig, std::move(config)},
     {"credential_chain", &CreateHfFromChain, {}},

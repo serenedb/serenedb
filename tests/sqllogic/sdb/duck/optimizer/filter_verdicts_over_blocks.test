@@ -1,0 +1,178 @@
+# description: A filter keeps the same rows whether the statistics of a block may answer it or every row is checked: blocks of only NULLs, one value, NaN, both zeros, long and non-ASCII texts
+
+control substitution on
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# one thread, so that one scan state sees every block
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE verdict_up (id INTEGER, i INTEGER, d DOUBLE, s VARCHAR, b BOOLEAN, t TIMESTAMP, st STRUCT(a INTEGER, b VARCHAR)) WITH (row_group_size = 2048, compaction_interval = 0);
+
+statement ok
+INSERT INTO verdict_up
+SELECT r,
+       CASE r // 2048
+         WHEN 0 THEN NULL
+         WHEN 1 THEN 5
+         WHEN 2 THEN CASE WHEN r % 3 > 0 THEN 5 END
+         WHEN 3 THEN r % 5 + 1
+         WHEN 4 THEN 100000 + r
+         WHEN 5 THEN -1 - r % 7
+         WHEN 6 THEN 0
+         ELSE CASE WHEN r % 11 > 0 THEN r % 9 - 3 END
+       END,
+       CASE r // 2048
+         WHEN 0 THEN NULL
+         WHEN 1 THEN 5
+         WHEN 2 THEN CASE WHEN r % 3 > 0 THEN 5 END
+         WHEN 3 THEN r % 5 + 1
+         WHEN 4 THEN CASE WHEN r % 2 = 0 THEN 'nan'::DOUBLE ELSE 1e30::DOUBLE END
+         WHEN 5 THEN 'nan'::DOUBLE
+         WHEN 6 THEN CASE WHEN r % 2 = 0 THEN 0::DOUBLE ELSE '-0.0'::DOUBLE END
+         ELSE CASE r % 5 WHEN 0 THEN 'inf'::DOUBLE WHEN 1 THEN '-inf'::DOUBLE WHEN 2 THEN 'nan'::DOUBLE WHEN 3 THEN 2.5::DOUBLE END
+       END,
+       CASE r // 2048
+         WHEN 0 THEN NULL
+         WHEN 1 THEN '5'
+         WHEN 2 THEN CASE WHEN r % 3 > 0 THEN '5' END
+         WHEN 3 THEN (r % 5 + 1)::VARCHAR
+         WHEN 4 THEN 'a-text-longer-than-the-bounds-kept-for-a-block-' || r
+         WHEN 5 THEN 'É' || (r % 3)
+         WHEN 6 THEN ''
+         ELSE CASE r % 6 WHEN 0 THEN '10' WHEN 1 THEN '9' WHEN 2 THEN '-1' WHEN 3 THEN 'Straße' WHEN 4 THEN 'lower' END
+       END,
+       CASE r // 2048
+         WHEN 0 THEN NULL
+         WHEN 1 THEN true
+         WHEN 2 THEN CASE WHEN r % 3 > 0 THEN true END
+         WHEN 3 THEN r % 2 = 0
+         WHEN 4 THEN false
+         WHEN 5 THEN CASE WHEN r % 3 > 0 THEN false END
+         WHEN 6 THEN true
+         ELSE CASE r % 3 WHEN 0 THEN true WHEN 1 THEN false END
+       END,
+       CASE r // 2048
+         WHEN 0 THEN NULL
+         WHEN 1 THEN TIMESTAMP '2020-01-31 10:00:00'
+         WHEN 2 THEN CASE WHEN r % 3 > 0 THEN TIMESTAMP '2020-01-31 10:00:00' END
+         WHEN 3 THEN TIMESTAMP '2020-01-01 00:00:00' + INTERVAL (r % 2048) MINUTE
+         WHEN 4 THEN CASE WHEN r % 2 = 0 THEN 'infinity'::TIMESTAMP ELSE TIMESTAMP '2020-01-31 00:00:00' END
+         WHEN 5 THEN '-infinity'::TIMESTAMP
+         WHEN 6 THEN TIMESTAMP '1969-12-31 23:59:59.5'
+         ELSE CASE WHEN r % 7 > 0 THEN TIMESTAMP '1960-02-29 12:00:00' + INTERVAL (r) HOUR END
+       END,
+       CASE WHEN r < 2048 OR (r // 2048 = 2 AND r % 3 = 0) OR (r // 2048 = 7 AND r % 4 = 0) THEN NULL
+         ELSE {'a': (CASE r // 2048
+                       WHEN 3 THEN r % 5 + 1
+                       WHEN 4 THEN NULL
+                       WHEN 5 THEN 100000 + r
+                       WHEN 6 THEN 0
+                       WHEN 7 THEN CASE WHEN r % 5 > 0 THEN r % 9 - 3 END
+                       ELSE 5
+                     END)::INTEGER,
+               'b': CASE r // 2048
+                       WHEN 3 THEN NULL
+                       WHEN 4 THEN 'a-text-longer-than-the-bounds-kept-for-a-block-' || r
+                       WHEN 5 THEN 'É'
+                       WHEN 6 THEN ''
+                       WHEN 7 THEN CASE WHEN r % 3 > 0 THEN '10' END
+                       ELSE 'x'
+                     END}
+       END
+FROM range(16384) x(r);
+
+statement ok
+CREATE TABLE verdict_down WITH (row_group_size = 2048, compaction_interval = 0) AS SELECT * FROM verdict_up ORDER BY id DESC;
+
+statement ok
+COPY (SELECT * FROM verdict_up ORDER BY id) TO '${__TEST_DIR__}/filter_verdicts.parquet' (ROW_GROUP_SIZE 2048);
+
+statement ok
+CREATE VIEW verdict_parquet AS SELECT * FROM '${__TEST_DIR__}/filter_verdicts.parquet';
+
+# a max is taken from the statistics of the blocks they settle the filter for, a sum reads every block that isn't skipped
+foreach source,total verdict_up,max verdict_up,sum verdict_down,sum verdict_parquet,max verdict_parquet,sum
+
+# comparisons, lists and NULL checks on the column itself
+foreach filter i=5 i<>5 i<5 i<=5 i>5 5<=i (i)IS/**/DISTINCT/**/FROM(5) (i)IS/**/NOT/**/DISTINCT/**/FROM(5) (i)IS/**/DISTINCT/**/FROM(NULL) (i)BETWEEN(1)AND(5) (i)NOT/**/BETWEEN(1)AND(5) (i)IN(1,2,3,4,5) (i)IN(5,NULL) (i)NOT/**/IN(5,0) (i)NOT/**/IN(5,NULL) (i)ISNULL (i)NOTNULL NOT(i>0) (i=5)OR(i=0) (i>1)AND(i<5) (i=5)OR(i)ISNULL NOT((i=5)OR(i=0)) d=5 d<>5 d>5 d<=5 d='nan' d<>'nan' d<'nan' d>'inf' d<='inf' d=0 d<0 (d)IN(5,'nan') (d)NOT/**/IN('nan',0) (d)BETWEEN(5)AND('nan') NOT(d>5) s='5' s<>'5' s<'5' s>='É' s='' s<>'' (s)IN('5','','É1') (s)IN('5',NULL) (s)NOT/**/IN('5','') (s)BETWEEN('1')AND('5') s>'a-text' s<='a-text-longer-than-the-bounds-kept-for-a-block-9000' b NOT(b) (b)ISNULL (b)IS/**/TRUE (b)IS/**/NOT/**/TRUE (b)IS/**/FALSE b=false b<>true (b)IN(true,NULL) NOT((b)IN(true,NULL)) NOT(b)OR(b)ISNULL t='2020-01-31T10:00:00' t>='2020-01-31' t<'1970-01-01' t<'infinity' t<>'infinity' t='-infinity'
+
+query
+SELECT CASE WHEN pruned.answer = checked.answer THEN 'same' ELSE pruned.answer::VARCHAR || ' instead of ' || checked.answer::VARCHAR END AS answer
+FROM (SELECT [count(*), coalesce(${total}(id), -1)] AS answer FROM ${source} WHERE ${filter}) pruned,
+     (SELECT [count(*), coalesce(${total}(id), -1)] AS answer FROM ${source} WHERE CASE WHEN random() >= 0 THEN (${filter}) END) checked;
+----
+answer
+same
+
+endloop
+
+# functions, casts that keep the order and casts that don't, CASE and COALESCE over the column
+foreach filter i+1=6 i+1<>6 i*2>10 -i<0 abs(i)=5 abs(i)<3 i%3=0 i+i=10 i+1>i i::DOUBLE=5 i::BIGINT<6 i::VARCHAR='5' i::VARCHAR<'5' TRY_CAST(i/**/AS/**/TINYINT)=5 (TRY_CAST(i/**/AS/**/TINYINT))ISNULL coalesce(i,-1)=-1 coalesce(i,-1)<0 coalesce(i,5)>=5 (coalesce(i,5))ISNULL CASE/**/WHEN(i>0)THEN(i)ELSE(-1)END=5 CASE/**/WHEN(i>0)THEN(i)END<>5 (nullif(i,5))ISNULL greatest(i,5)=5 least(i,5)=5 sign(i)=1 (i+1)IN(6,NULL) (i+1)NOT/**/IN(6,NULL) (i+1)BETWEEN(5)AND(6) NOT((i+1)=6) NOT((i+1)IN(6,7)) (i+1)ISNULL (i+1)NOTNULL (i+1=6)OR(i)ISNULL
+
+query
+SELECT CASE WHEN pruned.answer = checked.answer THEN 'same' ELSE pruned.answer::VARCHAR || ' instead of ' || checked.answer::VARCHAR END AS answer
+FROM (SELECT [count(*), coalesce(${total}(id), -1)] AS answer FROM ${source} WHERE ${filter}) pruned,
+     (SELECT [count(*), coalesce(${total}(id), -1)] AS answer FROM ${source} WHERE CASE WHEN random() >= 0 THEN (${filter}) END) checked;
+----
+answer
+same
+
+endloop
+
+# NaN is above every other number, and the two zeros are equal but not the same text
+foreach filter isnan(d) NOT(isnan(d)) (isnan(d))ISNULL isinf(d) isfinite(d) d+1=6 d-d=0 d*0=0 abs(d)=0 -d=0 -d<0 floor(d)=5 d/2=2.5 d::FLOAT=5 d::VARCHAR='nan' d::VARCHAR<>'5.0' d::VARCHAR<>'5' d::VARCHAR='-0.0' d::VARCHAR='-0' TRY_CAST(d/**/AS/**/INTEGER)=5 (TRY_CAST(d/**/AS/**/INTEGER))ISNULL coalesce(d,0)=0 coalesce(d,'nan')='nan' greatest(d,5)=5 least(d,5)=5 (d+1)IN(6,'nan') (d+1)BETWEEN(6)AND('nan') (d+1)ISNULL
+
+query
+SELECT CASE WHEN pruned.answer = checked.answer THEN 'same' ELSE pruned.answer::VARCHAR || ' instead of ' || checked.answer::VARCHAR END AS answer
+FROM (SELECT [count(*), coalesce(${total}(id), -1)] AS answer FROM ${source} WHERE ${filter}) pruned,
+     (SELECT [count(*), coalesce(${total}(id), -1)] AS answer FROM ${source} WHERE CASE WHEN random() >= 0 THEN (${filter}) END) checked;
+----
+answer
+same
+
+endloop
+
+# two columns: comparisons of both, alternatives over either, and forms that are only checked row by row
+foreach filter i<d i>=d i=d i<>d i<(st).a i=(st).a i<>(st).a i+1>(st).a abs(i)<=d s=(st).b s<(st).b s>=(st).b id<i id>i length(s)=i (i=5)OR(d<0) (i=5)OR(d='nan') (i<0)OR((st).a>5) (i=5)AND(d=5) (i>5)OR(i<d) (i<d)AND(d<'nan') (s='5')OR(i=0)OR(d>5) (d=5)OR(s='') NOT((i=5)OR(d=5)) NOT(i<d) (i)IS/**/DISTINCT/**/FROM((st).a) (i)ISNULL/**/OR(d=5) (i)IN(5,(st).a) coalesce(i,(st).a)=5 greatest(i,d)=5
+
+query
+SELECT CASE WHEN pruned.answer = checked.answer THEN 'same' ELSE pruned.answer::VARCHAR || ' instead of ' || checked.answer::VARCHAR END AS answer
+FROM (SELECT [count(*), coalesce(${total}(id), -1)] AS answer FROM ${source} WHERE ${filter}) pruned,
+     (SELECT [count(*), coalesce(${total}(id), -1)] AS answer FROM ${source} WHERE CASE WHEN random() >= 0 THEN (${filter}) END) checked;
+----
+answer
+same
+
+endloop
+
+# some text functions have a faster version for blocks of ASCII only
+foreach filter (s)LIKE'a%' (s)NOT/**/LIKE'a%' (s)LIKE'%5' (s)ILIKE'é%' starts_with(s,'a') NOT(starts_with(s,'5')) contains(s,'text') length(s)=1 length(s)<>1 length(s)>2 length(s)=0 octet_length(s)=3 octet_length(s)=length(s) octet_length(s)>length(s) lower(s)='5' lower(s)='é1' upper(s)='LOWER' upper(s)='É1' s||'x'='5x' left(s,1)='5' substring(s,1,1)='É' substring(s,2,1)='1' right(s,1)='5' reverse(s)='01' strpos(s,'5')=1 TRY_CAST(s/**/AS/**/INTEGER)=5 TRY_CAST(s/**/AS/**/INTEGER)<10 TRY_CAST(s/**/AS/**/INTEGER)>=9 (TRY_CAST(s/**/AS/**/INTEGER))ISNULL coalesce(s,'')='' (nullif(s,'5'))ISNULL (lower(s))IN('5',NULL) (length(s))NOT/**/IN(1,NULL) (upper(s))ISNULL
+
+query
+SELECT CASE WHEN pruned.answer = checked.answer THEN 'same' ELSE pruned.answer::VARCHAR || ' instead of ' || checked.answer::VARCHAR END AS answer
+FROM (SELECT [count(*), coalesce(${total}(id), -1)] AS answer FROM ${source} WHERE ${filter}) pruned,
+     (SELECT [count(*), coalesce(${total}(id), -1)] AS answer FROM ${source} WHERE CASE WHEN random() >= 0 THEN (${filter}) END) checked;
+----
+answer
+same
+
+endloop
+
+# booleans, dates and the fields of a struct that may be NULL itself
+foreach filter coalesce(b,false) NOT(coalesce(b,false)) coalesce(b,true)=true (NOT(b))ISNULL isfinite(t) NOT(isfinite(t)) t::DATE='2020-01-31' t::DATE<'2020-01-15' t::DATE='infinity' date_trunc('month',t)='2020-01-01' date_trunc('day',t)<'1970-01-01' year(t)=2020 (year(t))ISNULL month(t)=1 t+INTERVAL'1day'='2020-02-01T10:00:00' t-INTERVAL'1h'<'2020-01-01' t::VARCHAR='infinity' (st).a=5 (st).a<>5 (st).a>5 ((st).a)ISNULL ((st).a)NOTNULL ((st).a)IS/**/DISTINCT/**/FROM(5) ((st).a)IN(5,NULL) NOT(((st).a)IN(5,NULL)) ((st).a)BETWEEN(1)AND(5) (st).a+1=6 abs((st).a)=5 coalesce((st).a,5)=5 (st).b='x' (st).b<'a' ((st).b)ISNULL length((st).b)=1 upper((st).b)='X'
+
+query
+SELECT CASE WHEN pruned.answer = checked.answer THEN 'same' ELSE pruned.answer::VARCHAR || ' instead of ' || checked.answer::VARCHAR END AS answer
+FROM (SELECT [count(*), coalesce(${total}(id), -1)] AS answer FROM ${source} WHERE ${filter}) pruned,
+     (SELECT [count(*), coalesce(${total}(id), -1)] AS answer FROM ${source} WHERE CASE WHEN random() >= 0 THEN (${filter}) END) checked;
+----
+answer
+same
+
+endloop
+
+endloop

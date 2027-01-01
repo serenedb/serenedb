@@ -15,15 +15,16 @@
 
 #include <algorithm>
 #include <bit>
-#include <iterator>
 #include <limits>
+#include <ranges>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/aggregate/clustered.hpp"
-#include "server/execution/collection/key_type_axis.hpp"
 #include "server/execution/collection/row_operations.hpp"
 #include "server/execution/expression/executor.hpp"
 
@@ -45,7 +46,6 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(
     addresses(LogicalType::POINTER),
     new_state_addresses(LogicalType::POINTER),
     required_bits(std::move(required_bits_p)),
-    total_required_bits(0),
     group_minima(std::move(group_minima_p)),
     new_groups(STANDARD_VECTOR_SIZE),
     aggregate_allocator(std::make_unique<ArenaAllocator>(allocator)) {
@@ -121,11 +121,6 @@ PerfectAggregateHashTable::
 }
 
 namespace {
-
-using GroupAxis =
-  KeyTypeAxis<PhysicalType::INT8, PhysicalType::INT16, PhysicalType::INT32,
-              PhysicalType::INT64, PhysicalType::UINT8, PhysicalType::UINT16,
-              PhysicalType::UINT32, PhysicalType::UINT64>;
 
 constexpr auto kRightBelow = std::numeric_limits<uintptr_t>::max();
 
@@ -260,21 +255,20 @@ bool AddColumn(const Vector& column, const Value& min, idx_t bits, idx_t count,
     }
     format.sel = &picked_sel;
   }
-  return irs::Resolve<GroupAxis>(
+  return irs::Resolve<IntegerTypes>(
     column.GetType().InternalType(), [&]<typename T> {
       return AddColumn<kFirst, T>(format, min, bits, count, groups);
     });
 }
 
 [[noreturn]] IRS_NO_INLINE void ThrowOutside(uintptr_t group, idx_t groups) {
-  throw InvalidInputException(
-    "Perfect hash aggregate: aggregate group %llu exceeded total groups "
-    "%llu. This "
-    "likely means that the statistics in your data source are corrupt.\n* "
-    "PRAGMA "
-    "disable_optimizer to disable optimizations that rely on correct "
-    "statistics",
-    group, groups);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATA_CORRUPTED),
+    ERR_MSG("Perfect hash aggregate: aggregate group ", group,
+            " exceeded total groups ", groups,
+            ". This likely means that the statistics in your data source are "
+            "corrupt.\n* PRAGMA disable_optimizer to disable optimizations "
+            "that rely on correct statistics"));
 }
 
 }  // namespace
@@ -310,21 +304,17 @@ void PerfectAggregateHashTable::FindGroupStates(idx_t count) {
 }
 
 bool PerfectAggregateHashTable::FindDictionaryStates(const Vector& group) {
-  if (group.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+  const auto dictionary = DictionaryVector::View(group);
+  if (!dictionary.IsReusable(MAX_DICTIONARY_SIZE_THRESHOLD)) {
     return false;
   }
-  const auto size = DictionaryVector::DictionarySize(group);
-  const auto& id = DictionaryVector::DictionaryId(group);
-  if (!size.IsValid() || id.empty() ||
-      size.GetIndex() >= MAX_DICTIONARY_SIZE_THRESHOLD) {
-    return false;
-  }
-  const auto entries = size.GetIndex();
-  if (dictionary_id != id || dictionary_addresses.size() != entries) {
-    dictionary_id = id;
+  const auto entries = dictionary.size;
+  if (dictionary_id != dictionary.id ||
+      dictionary_addresses.size() != entries) {
+    dictionary_id = dictionary.id;
     dictionary_addresses.assign(entries, 0);
     dictionary_groups.resize(entries);
-    const auto& values = DictionaryVector::Child(group);
+    const auto& values = *dictionary.values;
     if (AddColumn<true>(values, group_minima[0], required_bits[0], entries,
                         dictionary_groups.data())) {
       UnifiedVectorFormat format;
@@ -397,7 +387,7 @@ bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
                                         DataChunk& groups, DataChunk& payload) {
   const auto count = groups.size();
   if (count <= ValidityMask::BITS_PER_VALUE ||
-      !runs.Find(groups, count / ClusteredAggr::RUNLENGTH_THRESHOLD)) {
+      !runs.Find(groups, count / ClusteredAggr::RUNLENGTH_THRESHOLD, true)) {
     return false;
   }
   FindGroupIds(groups, runs.count, runs.starts.data());
@@ -408,9 +398,9 @@ bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
   if (!clustered_state.all_clustered) {
     runs.Expand<data_ptr_t>(addresses);
   }
-  RowOperations::UpdateStatesClustered(
-    row_state, layout_ptr->GetAggregates(), &filter_set, nullptr, addresses,
-    payload, clustered, clustered_state.all_clustered);
+  RowOperations::UpdateAggregates(row_state, layout_ptr->GetAggregates(),
+                                  &filter_set, addresses, payload, clustered,
+                                  clustered_state.all_clustered);
   return true;
 }
 
@@ -437,8 +427,7 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
     FindGroupIds(groups, 1);
     FindGroupStates(1);
     UpdateOneGroup(row_state, FlatVector::GetData<uintptr_t>(addresses)[0],
-                   groups.size(), payload, nullptr,
-                   clustered_state.all_clustered);
+                   groups.size(), payload, clustered_state.all_clustered);
     return;
   }
   if (AddRuns(row_state, groups, payload)) {
@@ -446,28 +435,9 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
   }
   ClusteredAggr clustered;
   const bool by_runs = FindStates(groups, clustered);
-  auto& aggregates = layout_ptr->GetAggregates();
-  if (by_runs) {
-    RowOperations::UpdateStatesClustered(row_state, aggregates, &filter_set,
-                                         nullptr, addresses, payload, clustered,
-                                         clustered_state.all_clustered);
-    return;
-  }
-  idx_t payload_idx = 0;
-  for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
-    auto& aggregate = aggregates[aggr_idx];
-    if (aggregate.filter) {
-      RowOperations::UpdateFilteredStates(
-        row_state, filter_set.GetFilterData(aggr_idx), aggregate, addresses,
-        payload, payload_idx);
-    } else {
-      RowOperations::UpdateStates(row_state, aggregate, addresses, payload,
-                                  payload_idx);
-    }
-    payload_idx += aggregate.child_count;
-    VectorOperations::AddInPlace(
-      addresses, UnsafeNumericCast<int64_t>(aggregate.payload_size));
-  }
+  RowOperations::UpdateAggregates(
+    row_state, layout_ptr->GetAggregates(), &filter_set, addresses, payload,
+    by_runs ? &clustered : nullptr, by_runs && clustered_state.all_clustered);
 }
 
 void PerfectAggregateHashTable::CombineGroups(
@@ -523,7 +493,8 @@ void PerfectAggregateHashTable::TakeAllocator(
   // FIXME: Destroy()-function of the hash table expects an allocator in some
   // cases (e.g., for sorted aggregates)
   stored_allocators.push_back(std::move(other.aggregate_allocator));
-  absl::c_move(other.stored_allocators, std::back_inserter(stored_allocators));
+  stored_allocators.append_range(
+    std::views::as_rvalue(other.stored_allocators));
   other.stored_allocators.clear();
   other.aggregate_allocator = std::make_unique<ArenaAllocator>(allocator);
 }
@@ -579,7 +550,7 @@ void ReconstructGroupVector(const uint32_t group_values[], const Value& min,
                             idx_t required_bits, idx_t shift, idx_t count,
                             Vector& result) {
   const auto mask = (idx_t{1} << required_bits) - 1;
-  irs::Resolve<GroupAxis>(result.GetType().InternalType(), [&]<typename T> {
+  irs::Resolve<IntegerTypes>(result.GetType().InternalType(), [&]<typename T> {
     const auto below = static_cast<uint64_t>(min.GetValueUnsafe<T>()) - 1;
     auto keys = FlatVector::Writer<T>(result, count);
     for (idx_t i = 0; i < count; i++) {

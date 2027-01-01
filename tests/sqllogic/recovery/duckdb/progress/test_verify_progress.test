@@ -18,7 +18,7 @@ statement ok
 SET disabled_optimizers = 'statistics_propagation'
 
 statement ok
-SET sdb_faults = 'verify_progress'
+SET GLOBAL sdb_faults = 'verify_progress'
 
 # a sequential scan feeding an ungrouped aggregate reports correct progress
 # serened's table scan on one thread counts no progress until it ends: https://github.com/serenedb/serenedb/issues/3567
@@ -132,8 +132,8 @@ query error
 WITH u AS (UPDATE modified SET i = i + 1 RETURNING i) SELECT count(*) FROM u
 ----
 db error: ERROR: Progress verification failed:
-- UNSUPPORTED_SOURCE [EXTENSION] in pipeline EXTENSION -> CTE: invalid progress after 1 of 5 chunks
-Ignore with SET sdb_faults = 'verify_progress_ignore=UNSUPPORTED_SOURCE:EXTENSION'
+- UNSUPPORTED_SOURCE [TABLE_WRITE] in pipeline TABLE_WRITE -> CTE: invalid progress after 1 of 5 chunks
+Ignore with SET sdb_faults = 'verify_progress_ignore=UNSUPPORTED_SOURCE:TABLE_WRITE'
 
 
 # serened's DELETE in a CTE reports no progress: https://github.com/serenedb/serenedb/issues/3567
@@ -141,8 +141,8 @@ query error
 WITH d AS (DELETE FROM modified RETURNING i) SELECT count(*), sum(i) FROM d
 ----
 db error: ERROR: Progress verification failed:
-- UNSUPPORTED_SOURCE [EXTENSION] in pipeline EXTENSION -> CTE: invalid progress after 1 of 5 chunks
-Ignore with SET sdb_faults = 'verify_progress_ignore=UNSUPPORTED_SOURCE:EXTENSION'
+- UNSUPPORTED_SOURCE [TABLE_WRITE] in pipeline TABLE_WRITE -> CTE: invalid progress after 1 of 5 chunks
+Ignore with SET sdb_faults = 'verify_progress_ignore=UNSUPPORTED_SOURCE:TABLE_WRITE'
 
 
 # reservoir samples report progress
@@ -245,7 +245,7 @@ SELECT sum(i) FROM unnest(range(500000)) t(i)
 foreach ignore UNSUPPORTED_SOURCE:UNNEST unsupported_source:unnest *:UNNEST UNSUPPORTED_SOURCE STALLED,UNSUPPORTED_SOURCE:UNNEST
 
 statement ok
-SET sdb_faults = 'verify_progress_ignore=${ignore}'
+SET GLOBAL sdb_faults = 'verify_progress_ignore=${ignore}'
 
 query
 SELECT sum(i) FROM unnest(range(500000)) t(i)
@@ -258,7 +258,7 @@ endloop
 foreach ignore UNSUPPORTED_SINK:UNNEST UNSUPPORTED_SOURCE:SEQ_SCAN STALLED
 
 statement ok
-SET sdb_faults = 'verify_progress_ignore=${ignore}'
+SET GLOBAL sdb_faults = 'verify_progress_ignore=${ignore}'
 
 statement error
 SELECT sum(i) FROM unnest(range(500000)) t(i)
@@ -269,7 +269,7 @@ SELECT sum(i) FROM unnest(range(500000)) t(i)
 endloop
 
 statement ok
-SET sdb_faults = '-verify_progress_ignore'
+SET GLOBAL sdb_faults = '-verify_progress_ignore'
 
 # single-chunk pipelines are not checked
 query
@@ -285,10 +285,10 @@ SELECT max(i) FROM (SELECT i FROM integers WHERE i % 2 = 0 LIMIT 5000)
 
 # in log mode, violations are logged instead of failing the query
 statement ok
-SET sdb_faults = '-verify_progress'
+SET GLOBAL sdb_faults = '-verify_progress'
 
 statement ok
-SET sdb_faults = 'verify_progress_log'
+SET GLOBAL sdb_faults = 'verify_progress_log'
 
 # serened logs to stdout by default, which sdb_logs can't read
 statement ok
@@ -305,7 +305,7 @@ SELECT invariant, operator, pipeline FROM sdb_logs_parsed('ProgressVerification'
 UNSUPPORTED_SOURCE	UNNEST	UNNEST -> UNGROUPED_AGGREGATE
 
 statement ok
-SET sdb_faults = '-verify_progress_log'
+SET GLOBAL sdb_faults = '-verify_progress_log'
 
 statement ok
 CALL truncate_sdb_logs()

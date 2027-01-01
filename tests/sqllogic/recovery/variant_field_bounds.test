@@ -1,0 +1,111 @@
+control substitution on
+
+# A filter on a field of a struct or VARIANT uses the bounds of that field, and counts the rows it should.
+
+statement ok
+SET variant_minimum_shredding_size = 0;
+
+statement ok
+CREATE TABLE bounds AS SELECT {'a': i, 'n': {'x': i % 50}, 't': 'text ' || lpad(i::TEXT, 5, '0')} AS s, s::VARIANT AS v FROM range(10000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) bounds;
+
+query
+SELECT a.min AS a_min, a.max AS a_max, x.min AS x_min, x.max AS x_max, t.min AS t_min, t.max AS t_max FROM (SELECT stats(s.a) AS a, stats(s.n.x) AS x, stats(s.t) AS t FROM bounds LIMIT 1);
+----
+a_min	a_max	x_min	x_max	t_min	t_max
+0	9999	0	49	"text 00000"	"text 09999"
+
+query
+SELECT a.fully_shredded.stats.min AS a_min, a.fully_shredded.stats.max AS a_max, x.fully_shredded.stats.min AS x_min, x.fully_shredded.stats.max AS x_max, t.fully_shredded.stats.min AS t_min, t.fully_shredded.stats.max AS t_max FROM (SELECT stats(v.a) AS a, stats(v.n.x) AS x, stats(v.t) AS t FROM bounds LIMIT 1);
+----
+a_min	a_max	x_min	x_max	t_min	t_max
+0	9999	0	49	"text 00000"	"text 09999"
+
+statement ok
+SET explain_output_format = 'CLI';
+
+foreach filter s.a>20000 v.a>20000 v.a::BIGINT>20000 s.n.x<0 v.n.x<0 v.t='zzz'
+
+query
+EXPLAIN SELECT * FROM bounds WHERE ${filter};
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*EMPTY_RESULT.*
+
+endloop
+
+statement ok
+CREATE TABLE plain AS SELECT i, CASE WHEN i % 11 <> 4 AND i % 10 <> 7 THEN i END AS a, CASE WHEN i % 11 <> 4 AND i % 10 = 7 THEN i END AS b, CASE WHEN i % 11 <> 4 AND i % 10 <> 7 AND i % 6 <> 2 THEN i % 50 END AS x, CASE WHEN i % 11 <> 4 AND i % 10 <> 7 AND i % 6 <> 2 AND i % 3 <> 0 THEN CASE WHEN i % 100 = 1 THEN 'NaN'::DOUBLE ELSE i / 8 END END AS y FROM range(10000) t(i);
+
+foreach size 0 -1
+
+statement ok
+SET variant_minimum_shredding_size = ${size};
+
+statement ok
+CREATE OR REPLACE TABLE fields AS SELECT i, CASE WHEN i % 11 <> 4 THEN {'a': a, 'b': b, 'n': CASE WHEN i % 6 <> 2 THEN {'x': x, 'y': y} END} END AS s, CASE WHEN i % 11 = 4 THEN NULL WHEN i % 10 = 7 THEN {'b': b}::VARIANT WHEN i % 6 = 2 THEN {'a': a, 'n': NULL}::VARIANT ELSE {'a': a, 'n': {'x': x, 'y': y}}::VARIANT END AS v FROM plain;
+
+statement ok
+VACUUM (FLUSH_TABLE) fields;
+
+foreach filter a<9 a>=9990 a>20000 a<0 a=5000 a<>5000 b>=9900 b<7 x=49 x>49 x<0 y>1249 y>1250 y<0 y='NaN'
+
+query
+SELECT (SELECT sum(i) FROM plain WHERE ${filter}) IS NOT DISTINCT FROM (SELECT sum(i) FROM (SELECT i, s.a, s.b, s.n.x, s.n.y FROM fields) WHERE ${filter}) AS struct, (SELECT sum(i) FROM plain WHERE ${filter}) IS NOT DISTINCT FROM (SELECT sum(i) FROM (SELECT i, v.a::BIGINT AS a, v.b::BIGINT AS b, v.n.x::BIGINT AS x, v.n.y::DOUBLE AS y FROM fields) WHERE ${filter}) AS variant;
+----
+struct	variant
+t	t
+
+endloop
+
+query
+SELECT count(*) FILTER (WHERE s.a IS NULL) AS a, count(*) FILTER (WHERE s.b IS NULL) AS b, count(*) FILTER (WHERE s.n.x IS NULL) AS x, count(*) FILTER (WHERE s.n.y IS NULL) AS y FROM fields;
+----
+a	b	x	y
+1818	9091	3333	6061
+
+query
+SELECT (SELECT count(*) FROM fields WHERE s.a IS NULL) AS a, (SELECT count(*) FROM fields WHERE s.b IS NULL) AS b, (SELECT count(*) FROM fields WHERE s.n.x IS NULL) AS x, (SELECT count(*) FROM fields WHERE s.n.y IS NULL) AS y;
+----
+a	b	x	y
+1818	9091	3333	6061
+
+query
+SELECT (SELECT count(*) FROM fields WHERE v.a IS NULL) AS a, (SELECT count(*) FROM fields WHERE v.b IS NULL) AS b, (SELECT count(*) FROM fields WHERE v.n.x IS NULL) AS x, (SELECT count(*) FROM fields WHERE v.n.y IS NULL) AS y;
+----
+a	b	x	y
+1818	9091	3333	6061
+
+query
+SELECT count(*) FILTER (WHERE a IS NULL) AS a, count(*) FILTER (WHERE b IS NULL) AS b, count(*) FILTER (WHERE x IS NULL) AS x, count(*) FILTER (WHERE y IS NULL) AS y FROM plain;
+----
+a	b	x	y
+1818	9091	3333	6061
+
+endloop
+
+statement ok
+INSERT INTO bounds SELECT {'a': 30000 + i, 'n': {'x': -1 - i}, 't': 'zzz'} AS s, s::VARIANT FROM range(3) t(i);
+
+query
+SELECT (SELECT count(*) FROM bounds WHERE s.a > 20000) AS s_a, (SELECT count(*) FROM bounds WHERE v.a > 20000) AS v_a, (SELECT count(*) FROM bounds WHERE s.n.x < 0) AS s_x, (SELECT count(*) FROM bounds WHERE v.n.x < 0) AS v_x, (SELECT count(*) FROM bounds WHERE v.t = 'zzz') AS v_t;
+----
+s_a	v_a	s_x	v_x	v_t
+3	3	3	3	3
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO bounds SELECT {'a': -5, 'n': {'x': 700}, 't': ''} AS s, s::VARIANT;
+
+query
+SELECT (SELECT count(*) FROM bounds WHERE s.a < 0) AS s_a, (SELECT count(*) FROM bounds WHERE v.a < 0) AS v_a, (SELECT count(*) FROM bounds WHERE s.n.x > 600) AS s_x, (SELECT count(*) FROM bounds WHERE v.n.x > 600) AS v_x, (SELECT count(*) FROM bounds WHERE v.t = '') AS v_t;
+----
+s_a	v_a	s_x	v_x	v_t
+1	1	1	1	1
+
+statement ok
+COMMIT;

@@ -1,0 +1,49 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY hero_tag AS keyword() WITH (frequency);
+
+statement ok
+CREATE TABLE picks (id INT PRIMARY KEY, hero TEXT NOT NULL);
+
+statement ok
+INSERT INTO picks VALUES
+  (1, 'pudge'), (2, 'pugna'), (3, 'pudge'), (4, 'puck'), (5, 'chinchopa'), (6, 'pord weather');
+
+statement ok
+CREATE INDEX pick_idx ON picks USING inverted (hero hero_tag);
+
+query
+SELECT unnest(ts_dict_agg(hero)) AS name, unnest(ts_dict_count(hero)) AS picks
+FROM pick_idx
+WHERE hero = 'pudge' AND hero @@ ts_regexp('p..ge')
+ORDER BY name;
+----
+name	picks
+pudge	2
+
+query
+SELECT unnest(ts_dict_agg(hero)) AS name
+FROM pick_idx
+WHERE hero @@ ts_phrase('pugna') AND hero @@ ts_starts_with('pu')
+  AND NOT (hero @@ ts_regexp('.*ge'))
+ORDER BY name;
+----
+name
+pugna
+
+query
+SELECT unnest(ts_dict_agg(hero)) AS name
+FROM pick_idx
+WHERE hero @@ ts_phrase('pudge') AND hero @@ ts_phrase('pugna')
+ORDER BY name;
+----
+name
+
+query
+SELECT unnest(ts_dict_agg(hero)) AS name
+FROM pick_idx
+WHERE (hero = 'chinchopa' OR hero LIKE 'pu%' OR hero @@ ts_regexp('p.*weather'))
+  AND hero @@ ts_levenshtein('pudge', 2)
+ORDER BY name;
+----
+name
+pudge

@@ -67,6 +67,7 @@
 #include "server/execution/index_scan/offsets_collector.hpp"
 #include "server/execution/index_scan/plan.hpp"
 #include "server/execution/index_scan/profile.hpp"
+#include "server/execution/index_scan/small_batches.hpp"
 #include "server/execution/index_scan/source/index_source.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
@@ -442,7 +443,7 @@ class ScanBarrier {
 
   void Release(duckdb::TableFunctionInput& input);
 
-  void Abandon() noexcept;
+  void Abandon() noexcept { Finish(State::Failed); }
 
   bool Park(duckdb::TableFunctionInput& input);
 
@@ -493,6 +494,10 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   duckdb::ScanSamplingInfo sampling;
   duckdb::optional_idx sample_seed;
   duckdb::optional_idx row_limit;
+  std::optional<DistinctHint> distinct_hint;
+  duckdb::idx_t first_chunk = 0;
+  duckdb::idx_t largest_chunk = 0;
+  duckdb::idx_t short_chunks_until = 0;
 
   std::vector<duckdb::idx_t> projected_columns;
   std::vector<duckdb::LogicalType> projected_types;
@@ -781,6 +786,9 @@ struct ColScanLocalState final : public ScanLocalState {
   irs::GenericDocsMask mask = irs::MakeGenericDocsMask(nullptr);
   uint32_t scanner_seg = std::numeric_limits<uint32_t>::max();
   bool has_mask = false;
+  duckdb::idx_t next_chunk = 0;
+  duckdb::idx_t handed_rows = 0;
+  std::vector<irs::codecs::CodesPlace> unread_codes;
   std::vector<std::unique_ptr<FullScanner>> full_scanners;
   std::shared_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
@@ -796,6 +804,7 @@ struct StreamLocalState final : public ScanLocalState, FetchLocalState {
   bool started = false;
   uint64_t sample_vector = std::numeric_limits<uint64_t>::max();
   bool sample_keeps = false;
+  std::unique_ptr<SmallBatches> small;
 
   void ReleasePlans() final { root = nullptr; }
 };
@@ -848,8 +857,6 @@ struct AnnLocalState final : public VectorScanLocalState {
   void ReleasePlans() final { root = nullptr; }
 };
 
-struct TsDictLocalState;
-
 const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
                                             ScanLocalState* l,
                                             uint32_t seg_idx);
@@ -868,6 +875,7 @@ void BuildRowGroupChecks(const ScanGlobalState& g,
                          RowGroupChecks& checks);
 void BuildMultiColumnChecks(const ScanGlobalState& g,
                             const irs::SegmentView& col_reader,
+                            irs::ColFilterStateCache& states,
                             std::vector<MultiColumnCheck>& checks);
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);

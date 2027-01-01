@@ -28,18 +28,20 @@ The generators need `python3` and a C compiler: they compress with the `zstd` co
    python3 scripts/icu/collation_snapshot.py record /tmp/collation_before.tsv
    ```
 
-2. Regenerate the tables with the new versions. `CLDR_VERSION` is a tag of the
-   [CLDR repository](https://github.com/unicode-org/cldr/tags), `UNICODE_VERSION` a directory of
-   [the UCD](https://www.unicode.org/Public/):
+2. Regenerate the tables with the new versions. `CLDR_VERSION` in
+   `generate_collation_data.py` is a tag of the
+   [CLDR repository](https://github.com/unicode-org/cldr/tags), `UNICODE_VERSION` in
+   `unicode_inputs.py` a directory of [the UCD](https://www.unicode.org/Public/):
 
    ```bash
-   CLDR_VERSION=release-49 UNICODE_VERSION=18.0.0 \
-       python3 scripts/icu/generate_collation_data.py
+   python3 scripts/icu/generate_collation_data.py
    ```
 
    The script downloads the data (cached in `~/.cache/duckdb-collation-data/<version>`), prints
    how many mappings and collations it produced, and rewrites `collation/data.cpp`. Update the
-   defaults in the generator so that the next run does not need the variables.
+   defaults in the generator and in `unicode_inputs.py` so that the next run does not need the
+   variables. The collator decomposes text with the tables of the text functions, so a new Unicode
+   version means regenerating the text and property data too, see below.
 
 3. Rebuild and see what changed:
 
@@ -71,13 +73,9 @@ The generators need `python3` and a C compiler: they compress with the `zstd` co
    scripts/ci/test.py --build-dir build --suite sqllogic --test 'sqllogic:*:sdb/duck/any/collate/*'
    ```
 
-The generator writes one file, so the update is `collation_data.cpp` plus the two version
-constants. The size of the compressed tables is printed at the end of the run; a large jump is
-worth understanding before committing.
-
-## Checking the generated files
-
-Every generator records the versions, its own sources and the files it writes in `stamps/<generator>.sha256`. `--check` compares the stamp with the tree, offline, and pre-commit runs it through `scripts/check_generated.py`: a generated file edited by hand, or a generator changed without rerunning it, fails the commit. The inputs are downloads, so only rerunning the generator updates its stamp.
+The generator writes one file, so the update is `collation/data.cpp`, its entry in
+`third_party/generated_from.txt` and the version constants. The size of the compressed tables is
+printed at the end of the run; a large jump is worth understanding before committing.
 
 # Updating the text and property data
 
@@ -90,6 +88,6 @@ python3 scripts/icu/generate_text_data.py
 python3 scripts/icu/generate_property_data.py
 ```
 
-The inputs are downloaded into `~/.cache/duckdb-text-data/<ICU_VERSION>` (`TEXT_DATA_CACHE` overrides it). `generate_text_data.py` maps locales to the collations of `collation/generated/collation_data.cpp`, so regenerate the collation data first when both change. Both generators stop with an error when the ICU data changes shape (break rules that need 16-bit rows or look-ahead, new data format versions, changed GreekUpper bits); `icu_data.py` holds the readers to extend then. The size of the compressed units is printed at the end of each run.
+The inputs are downloaded into `~/.cache/duckdb-text-data/<ICU_VERSION>` (`TEXT_DATA_CACHE` overrides it). `generate_text_data.py` maps locales to the collations of `collation/data.cpp`, so regenerate the collation data first when both change. Both generators stop with an error when the ICU data changes shape (break rules that need 16-bit rows or look-ahead, new data format versions, changed GreekUpper bits); `icu_data.py` holds the readers to extend then. The size of the compressed units is printed at the end of each run.
 
 An update changes segmentation, normalization and case mapping, so it changes the terms of text indexes built before it. The tests that pin the behaviour live in SereneDB: the Unicode conformance tests in `tests/iresearch/utils/icu/unicode_text_test.cpp` (WordBreakTest, SentenceBreakTest, NormalizationTest, CaseFolding and SpecialCasing of the UCD in `tests/resources/iresearch/unicode`) and the segmentation, normalization, case mapping and property tests in `tests/sqllogic/sdb/pg/simple/unicode`, whose expectations were recorded from ICU 78.3.

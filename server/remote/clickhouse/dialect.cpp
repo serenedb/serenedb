@@ -25,7 +25,9 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
 
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
 #include "server/remote/clickhouse/types.hpp"
 #include "server/remote/sql/writer.hpp"
 #include "server/session/settings/settings.hpp"
@@ -34,24 +36,18 @@ namespace sdb::remote {
 namespace {
 
 bool OrdersDifferently(const duckdb::LogicalType& type) {
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::FLOAT:
-    case duckdb::LogicalTypeId::DOUBLE:
-    case duckdb::LogicalTypeId::UUID:
-    case duckdb::LogicalTypeId::VARCHAR:
-      return true;
-    case duckdb::LogicalTypeId::STRUCT:
-      return absl::c_any_of(
-        duckdb::StructType::GetChildTypes(type),
-        [](const auto& field) { return OrdersDifferently(field.second); });
-    case duckdb::LogicalTypeId::LIST:
-      return OrdersDifferently(duckdb::ListType::GetChildType(type));
-    case duckdb::LogicalTypeId::MAP:
-      return OrdersDifferently(duckdb::MapType::KeyType(type)) ||
-             OrdersDifferently(duckdb::MapType::ValueType(type));
-    default:
-      return false;
-  }
+  return duckdb::TypeVisitor::Contains(type,
+                                       [](const duckdb::LogicalType& part) {
+                                         switch (part.id()) {
+                                           case duckdb::LogicalTypeId::FLOAT:
+                                           case duckdb::LogicalTypeId::DOUBLE:
+                                           case duckdb::LogicalTypeId::UUID:
+                                           case duckdb::LogicalTypeId::VARCHAR:
+                                             return true;
+                                           default:
+                                             return false;
+                                         }
+                                       });
 }
 
 bool IsText(std::string_view remote_type) noexcept {
@@ -103,19 +99,20 @@ void AppendField(std::string& out, std::string_view parent,
                  std::string_view name) {
   absl::StrAppend(&out, "tupleElement(", parent, ", ");
   AppendText(kClickHouseDialect, out, name);
-  out += ")";
+  out += ')';
 }
 
 bool AppendOrder(std::string& out, const SqlOrder& order) {
   const auto append = [&](std::string_view before, std::string_view after) {
     absl::StrAppend(&out, before, order.column, after,
-                    order.descending ? " DESC" : " ASC",
-                    order.nulls_first ? " NULLS FIRST" : " NULLS LAST");
+                    duckdb::OrderSuffix(order.direction),
+                    duckdb::OrderSuffix(order.nulls));
   };
   switch (order.type.id()) {
     case duckdb::LogicalTypeId::FLOAT:
     case duckdb::LogicalTypeId::DOUBLE:
-      if (order.descending != order.nulls_first) {
+      if ((order.direction == duckdb::OrderType::DESCENDING) !=
+          (order.nulls == duckdb::OrderByNullType::NULLS_FIRST)) {
         append("isNaN(", ")");
         out += ", ";
       }

@@ -12,7 +12,7 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN ANALYZE SELECT regexp_matches(s, '^C:\\Windows'), regexp_matches(s, '^a\\'), regexp_matches(s, '^a%'), regexp_matches(s, '^a_c$'), regexp_matches(s, '\\.*System', 's'), s FROM t
 ----
-analyzed_plan	<REGEX>:.*"~~"\(s, 'C:\\\\Windows%'\).*"~~"\(s, 'a\\\\%'\).*"~~"\(s, 'a\\%%'\).*"~~"\(s, 'a\\_c'\).*"~~"\(s, '%\\\\%System%'\).*
+analyzed_plan	<REGEX>:.*prefix\(s, 'C:\\Windows'\).*prefix\(s, 'a\\'\).*prefix\(s, 'a%'\).*s = 'a_c'.*"~~"\(s, '%\\\\%System%'\).*
 
 query
 SELECT s, regexp_matches(s, '^C:\\Windows'), regexp_matches(s, '^a\\') FROM t ORDER BY s

@@ -29,6 +29,7 @@
 
 #include "iresearch/search/bitset/window.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/memory.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/sync/lazy.hpp"
@@ -141,10 +142,9 @@ inline doc_id_t NextBit(const BitsetStorage& set, doc_id_t from) noexcept {
   return at;
 }
 
-template<typename Apply>
-IRS_FORCE_INLINE void ApplyWindow(const BitsetStorage& set, doc_id_t min,
-                                  doc_id_t max, uint64_t* IRS_RESTRICT mask,
-                                  Apply&& apply) noexcept {
+template<bool kAndNot>
+void ApplyWindow(const BitsetStorage& set, doc_id_t min, doc_id_t max,
+                 uint64_t* IRS_RESTRICT mask) noexcept {
   constexpr auto kBits = BitsetStorage::kBits;
   SDB_ASSERT(min < max);
   const auto stop = std::min(max, set.End());
@@ -165,26 +165,12 @@ IRS_FORCE_INLINE void ApplyWindow(const BitsetStorage& set, doc_id_t min,
   const uint32_t full = len / kBits;
   const uint32_t base = min;
   for (uint32_t w = 0; w != full; ++w) {
-    apply(mask[w], at(base + size_t{w} * kBits));
+    ApplyWord<kAndNot>(mask[w], at(base + size_t{w} * kBits));
   }
   if (const auto rest = len % kBits; rest != 0) {
-    apply(mask[full],
-          at(base + size_t{full} * kBits) & (~uint64_t{0} >> (kBits - rest)));
+    ApplyWord<kAndNot>(mask[full], at(base + size_t{full} * kBits) &
+                                     (~uint64_t{0} >> (kBits - rest)));
   }
-}
-
-inline void OrWindow(const BitsetStorage& set, doc_id_t min, doc_id_t max,
-                     uint64_t* IRS_RESTRICT mask) noexcept {
-  ApplyWindow(set, min, max, mask,
-              [](uint64_t& word, uint64_t bits)
-                IRS_FORCE_INLINE { word |= bits; });
-}
-
-inline void AndNotWindow(const BitsetStorage& set, doc_id_t min, doc_id_t max,
-                         uint64_t* IRS_RESTRICT mask) noexcept {
-  ApplyWindow(set, min, max, mask,
-              [](uint64_t& word, uint64_t bits)
-                IRS_FORCE_INLINE { word &= ~bits; });
 }
 
 inline IRS_FORCE_INLINE void RetainBlock(uint64_t* IRS_RESTRICT dst,

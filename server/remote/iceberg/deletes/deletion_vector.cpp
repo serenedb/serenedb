@@ -16,6 +16,8 @@
 #include <zlib.h>
 
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -69,9 +71,10 @@ std::shared_ptr<IcebergDeleteData> IcebergDeletionVector::FromBlob(
     }
   }
   if (!error.empty()) [[unlikely]] {
-    throw InvalidConfigurationException(
-      "Deletion vector at offset %d of file '%s' is corrupt: %s",
-      *file.content_offset, file.file_path, error);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Deletion vector at offset ", *file.content_offset, " of file '",
+              file.file_path, "' is corrupt: ", error));
   }
   return result;
 }
@@ -90,26 +93,36 @@ IcebergPuffinFile IcebergDeletionVector::ToPuffinFile(
       static_cast<int64_t>(sizeof(uint32_t) + vector_size + sizeof(uint32_t)),
   };
 
-  JSONWriter writer;
-  auto root = writer.CreateObject();
-  writer.SetRoot(root);
-  auto blobs = writer.CreateArray();
-  root.Add("blobs", blobs);
-  auto blob = writer.CreateObject();
-  blobs.Append(blob);
-  blob.AddString("type", "deletion-vector-v1");
-  blob.Add("fields", writer.CreateArray());
-  blob.Add("snapshot-id", writer.CreateSignedInteger(-1));
-  blob.Add("sequence-number", writer.CreateSignedInteger(-1));
-  blob.Add("offset", writer.CreateSignedInteger(file.blob_offset));
-  blob.Add("length", writer.CreateSignedInteger(file.blob_size));
-  auto properties = writer.CreateObject();
-  blob.Add("properties", properties);
-  properties.AddString("referenced-data-file", referenced_data_file);
-  properties.AddString(
-    "cardinality",
+  JSONStringWriter writer;
+  writer.StartObject();
+  writer.Key("blobs");
+  writer.StartArray();
+  writer.StartObject();
+  writer.Key("type");
+  writer.String("deletion-vector-v1");
+  writer.Key("fields");
+  writer.StartArray();
+  writer.EndArray();
+  writer.Key("snapshot-id");
+  writer.SignedInteger(-1);
+  writer.Key("sequence-number");
+  writer.SignedInteger(-1);
+  writer.Key("offset");
+  writer.SignedInteger(file.blob_offset);
+  writer.Key("length");
+  writer.SignedInteger(file.blob_size);
+  writer.Key("properties");
+  writer.StartObject();
+  writer.Key("referenced-data-file");
+  writer.String(referenced_data_file);
+  writer.Key("cardinality");
+  writer.String(
     absl::StrCat(roaring::api::roaring64_bitmap_get_cardinality(&rows)));
-  const auto footer = writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN);
+  writer.EndObject();
+  writer.EndObject();
+  writer.EndArray();
+  writer.EndObject();
+  const auto footer = writer.View();
 
   const auto size = PUFFIN_MAGIC.size() + file.blob_size + PUFFIN_MAGIC.size() +
                     footer.size() + sizeof(int32_t) + sizeof(uint32_t) +

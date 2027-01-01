@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/stable_hash.h>
 #include <absl/random/distributions.h>
 #include <absl/random/internal/pcg_engine.h>
 
@@ -23,7 +24,7 @@
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/compiler.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -32,6 +33,7 @@
 #include "iresearch/vector/list.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
+#include "server/function/aggregate/quantile_helpers.hpp"
 #include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
@@ -48,30 +50,41 @@ struct ReservoirQuantileState {
            Value&& value) {
     const auto begin = rows;
     const auto end = begin + added;
-    if (begin == 0 && added != 0) {
-      random = Random{Hash(value(0))};
-    }
-    for (; count < sample_size && rows < end; ++rows) {
-      if (count == capacity) {
-        Grow(sample_size, allocator);
+    auto row = begin;
+    if (HasEveryRow()) {
+      if (end > capacity && capacity < sample_size) {
+        Grow(std::min(end, sample_size), sample_size, allocator);
       }
-      sample[count++] = value(rows - begin);
-    }
-    for (const auto drawn = std::min(end, sample_size * DRAWN_ROWS);
-         rows < drawn;) {
-      const auto place = Below(++rows);
-      if (place < count) {
-        sample[place] = value(rows - 1 - begin);
+#pragma clang loop unroll(disable)
+      for (const auto kept = std::min(end, capacity); row < kept; ++row) {
+        sample[row] = value(row - begin);
       }
-    }
-    if (rows == end) {
-      return;
+      count = row;
+      if (row == end) {
+        rows = end;
+        return;
+      }
+      random = Random{absl::StableHash(sample[0])};
     }
     if (next == 0) {
+      const auto kept = count;
+      auto draws = random;
+      for (const auto drawn = std::min(end, sample_size * DRAWN_ROWS);
+           row < drawn;) {
+        const auto place = Below(draws, ++row);
+        if (place < kept) {
+          sample[place] = value(row - 1 - begin);
+        }
+      }
+      random = draws;
+      rows = row;
+      if (row == end) {
+        return;
+      }
       StartSkipping();
     }
     for (; next < end; ++next, Skip()) {
-      sample[Below(count)] = value(next - begin);
+      sample[Below(random, count)] = value(next - begin);
       log_threshold += std::log(NextRandom()) / static_cast<double>(count);
     }
     rows = end;
@@ -100,6 +113,7 @@ struct ReservoirQuantileState {
   using Random = absl::random_internal::pcg32_oneseq_engine;
 
   static constexpr idx_t DRAWN_ROWS = 16;
+  static constexpr idx_t LEAST_ROWS = 64;
 
   static T* Allocate(idx_t size, ArenaAllocator& allocator) {
     return reinterpret_cast<T*>(allocator.AllocateAligned(size * sizeof(T)));
@@ -107,15 +121,14 @@ struct ReservoirQuantileState {
 
   bool HasEveryRow() const { return rows == count; }
 
-  idx_t Below(idx_t limit) {
+  static idx_t Below(Random& random, idx_t limit) {
     return limit <= std::numeric_limits<uint32_t>::max()
              ? absl::Uniform<uint32_t>(random, 0, static_cast<uint32_t>(limit))
              : absl::Uniform<uint64_t>(random, 0, limit);
   }
 
-  double NextRandom() {
-    return absl::Uniform<double>(absl::IntervalOpen, random, 0, 1);
-  }
+  //! Above 0, which has no logarithm, up to 1
+  double NextRandom() { return 1 - absl::Uniform<double>(random, 0, 1); }
 
   void AddSample(const ReservoirQuantileState& other, idx_t sample_size,
                  ArenaAllocator& allocator) {
@@ -123,13 +136,13 @@ struct ReservoirQuantileState {
         [&](idx_t row) { return other.sample[row]; });
   }
 
-  void Grow(idx_t sample_size, ArenaAllocator& allocator) {
-    constexpr idx_t kFirstCapacity = 64;
-    const auto old_capacity = std::exchange(
-      capacity, std::min(std::max(kFirstCapacity, 2 * capacity), sample_size));
-    auto* const old_sample =
-      std::exchange(sample, Allocate(capacity, allocator));
-    std::copy_n(old_sample, old_capacity, sample);
+  void Grow(idx_t needed, idx_t sample_size, ArenaAllocator& allocator) {
+    const auto grown =
+      std::min(std::max({needed, 2 * capacity, LEAST_ROWS}), sample_size);
+    sample = reinterpret_cast<T*>(allocator.ReallocateAligned(
+      data_ptr_cast(sample), AlignValue<idx_t>(capacity * sizeof(T)),
+      grown * sizeof(T)));
+    capacity = grown;
   }
 
   void StartSkipping() {
@@ -152,7 +165,7 @@ struct ReservoirQuantileState {
 
   void Choose(const T* from, idx_t chosen, T* to) {
     for (idx_t left = count; chosen != 0; --left, ++from) {
-      if (Below(left) < chosen) {
+      if (Below(random, left) < chosen) {
         *to++ = *from;
         --chosen;
       }
@@ -162,7 +175,7 @@ struct ReservoirQuantileState {
   void MergeSampled(const ReservoirQuantileState& other) {
     idx_t own = 0;
     for (idx_t i = 0; i < count; ++i) {
-      own += Below(rows + other.rows - i) < rows - own;
+      own += Below(random, rows + other.rows - i) < rows - own;
     }
     Choose(sample, own, sample);
     Choose(other.sample, count - own, sample + own);
@@ -178,54 +191,49 @@ struct ReservoirQuantileState {
 };
 
 struct ReservoirQuantileBindData : public FunctionData {
-  ReservoirQuantileBindData() : decimal_type(LogicalType::INVALID) {}
-  ReservoirQuantileBindData(double quantile_p, idx_t sample_size_p)
-    : quantiles(1, quantile_p),
-      sample_size(sample_size_p),
-      decimal_type(LogicalType::INVALID) {}
-
   ReservoirQuantileBindData(std::vector<double> quantiles_p,
                             idx_t sample_size_p)
     : quantiles(std::move(quantiles_p)),
-      sample_size(sample_size_p),
-      decimal_type(LogicalType::INVALID) {}
+      order(PercentileOrder(quantiles)),
+      sample_size(sample_size_p) {}
 
   std::unique_ptr<FunctionData> Copy() const override {
-    auto result =
-      std::make_unique<ReservoirQuantileBindData>(quantiles, sample_size);
-    result->decimal_type = decimal_type;
-    return std::move(result);
+    return std::make_unique<ReservoirQuantileBindData>(*this);
   }
 
   bool Equals(const FunctionData& other_p) const override {
     auto& other = downCast<ReservoirQuantileBindData>(other_p);
-    return quantiles == other.quantiles && sample_size == other.sample_size &&
-           decimal_type == other.decimal_type;
+    return quantiles == other.quantiles && sample_size == other.sample_size;
   }
 
   static void Serialize(Serializer& serializer,
                         const optional_ptr<FunctionData> bind_data_p,
                         const BoundAggregateFunction& function) {
     auto& bind_data = downCast<ReservoirQuantileBindData>(*bind_data_p);
+    const auto& type = function.GetArguments()[0];
     serializer.WriteProperty(100, "quantiles", bind_data.quantiles);
     serializer.WriteProperty(101, "sample_size", bind_data.sample_size);
-    serializer.WriteProperty(102, "decimal_type", bind_data.decimal_type);
+    serializer.WriteProperty(102, "decimal_type",
+                             type.id() == LogicalTypeId::DECIMAL
+                               ? type
+                               : LogicalType{LogicalTypeId::INVALID});
   }
 
   static std::unique_ptr<FunctionData> Deserialize(
     Deserializer& deserializer, BoundAggregateFunction& function) {
-    auto result = std::make_unique<ReservoirQuantileBindData>();
-    deserializer.ReadProperty(100, "quantiles", result->quantiles);
-    deserializer.ReadProperty(101, "sample_size", result->sample_size);
-    result->decimal_type =
-      deserializer.ReadPropertyWithExplicitDefault<LogicalType>(
-        102, "decimal_type", LogicalType::INVALID);
-    return std::move(result);
+    auto quantiles =
+      deserializer.ReadProperty<std::vector<double>>(100, "quantiles");
+    const auto sample_size =
+      deserializer.ReadProperty<idx_t>(101, "sample_size");
+    deserializer.ReadPropertyWithExplicitDefault<LogicalType>(
+      102, "decimal_type", LogicalType::INVALID);
+    return std::make_unique<ReservoirQuantileBindData>(std::move(quantiles),
+                                                       sample_size);
   }
 
   std::vector<double> quantiles;
+  std::vector<idx_t> order;
   idx_t sample_size;
-  LogicalType decimal_type;
 };
 
 struct ReservoirQuantileOperation {
@@ -290,380 +298,125 @@ void SelectOffset(T* values, const idx_t count, const idx_t offset) {
   });
 }
 
-struct ReservoirQuantileScalarOperation : public ReservoirQuantileOperation {
-  template<typename T, typename STATE>
-  static void Finalize(STATE& state, T& target,
+template<typename T, bool LIST>
+struct ReservoirPercentileOperation : public ReservoirQuantileOperation {
+  template<typename RESULT_TYPE, typename STATE>
+  static void Finalize(STATE& state, RESULT_TYPE& target,
                        AggregateFinalizeData& finalize_data) {
     if (state.count == 0) {
       finalize_data.ReturnNull();
       return;
     }
     D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data =
+    const auto& bind_data =
       downCast<ReservoirQuantileBindData>(*finalize_data.input.bind_data);
-    D_ASSERT(bind_data.quantiles.size() == 1);
-    auto offset = (idx_t)((double)(state.count - 1) * bind_data.quantiles[0]);
-    SelectOffset(state.sample, state.count, offset);
-    target = state.sample[offset];
+    D_ASSERT(LIST || bind_data.quantiles.size() == 1);
+    const idx_t count = LIST ? bind_data.quantiles.size() : 1;
+    WritePercentiles<T, LIST>(
+      finalize_data.result, target, count, [&](Vector&, T* values) {
+        const auto last = static_cast<double>(state.count - 1);
+        idx_t begin = 0;
+        for (idx_t i = 0; i < count; ++i) {
+          const idx_t q = LIST ? bind_data.order[i] : 0;
+          const auto offset = static_cast<idx_t>(last * bind_data.quantiles[q]);
+          SelectOffset(state.sample + begin, state.count - begin,
+                       offset - begin);
+          values[q] = state.sample[offset];
+          begin = offset;
+        }
+      });
   }
 };
 
-AggregateFunction GetReservoirQuantileAggregateFunction(PhysicalType type) {
-  switch (type) {
-    case PhysicalType::INT8:
-      return AggregateFunction::UnaryAggregate<
-        ReservoirQuantileState<int8_t>, int8_t, int8_t,
-        ReservoirQuantileScalarOperation>(LogicalType::TINYINT,
-                                          LogicalType::TINYINT);
-
-    case PhysicalType::INT16:
-      return AggregateFunction::UnaryAggregate<
-        ReservoirQuantileState<int16_t>, int16_t, int16_t,
-        ReservoirQuantileScalarOperation>(LogicalType::SMALLINT,
-                                          LogicalType::SMALLINT);
-
-    case PhysicalType::INT32:
-      return AggregateFunction::UnaryAggregate<
-        ReservoirQuantileState<int32_t>, int32_t, int32_t,
-        ReservoirQuantileScalarOperation>(LogicalType::INTEGER,
-                                          LogicalType::INTEGER);
-
-    case PhysicalType::INT64:
-      return AggregateFunction::UnaryAggregate<
-        ReservoirQuantileState<int64_t>, int64_t, int64_t,
-        ReservoirQuantileScalarOperation>(LogicalType::BIGINT,
-                                          LogicalType::BIGINT);
-
-    case PhysicalType::INT128:
-      return AggregateFunction::UnaryAggregate<
-        ReservoirQuantileState<hugeint_t>, hugeint_t, hugeint_t,
-        ReservoirQuantileScalarOperation>(LogicalType::HUGEINT,
-                                          LogicalType::HUGEINT);
-    case PhysicalType::FLOAT:
-      return AggregateFunction::UnaryAggregate<
-        ReservoirQuantileState<float>, float, float,
-        ReservoirQuantileScalarOperation>(LogicalType::FLOAT,
-                                          LogicalType::FLOAT);
-    case PhysicalType::DOUBLE:
-      return AggregateFunction::UnaryAggregate<
-        ReservoirQuantileState<double>, double, double,
-        ReservoirQuantileScalarOperation>(LogicalType::DOUBLE,
-                                          LogicalType::DOUBLE);
-    default:
-      throw InternalException("Unimplemented reservoir quantile aggregate");
-  }
-}
-
-template<typename CHILD_TYPE>
-struct ReservoirQuantileListOperation : public ReservoirQuantileOperation {
-  template<typename T, typename STATE>
-  static void Finalize(STATE& state, T& target,
-                       AggregateFinalizeData& finalize_data) {
-    if (state.count == 0) {
-      finalize_data.ReturnNull();
-      return;
-    }
-
-    D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data =
-      downCast<ReservoirQuantileBindData>(*finalize_data.input.bind_data);
-
-    auto& result = ListVector::GetChildMutable(finalize_data.result);
-    auto ridx = ListVector::GetListSize(finalize_data.result);
-    ListVector::Reserve(finalize_data.result,
-                        ridx + bind_data.quantiles.size());
-    auto rdata = FlatVector::GetDataMutable<CHILD_TYPE>(result);
-
-    auto& entry = target;
-    entry.offset = ridx;
-    entry.length = bind_data.quantiles.size();
-    for (size_t q = 0; q < entry.length; ++q) {
-      const auto& quantile = bind_data.quantiles[q];
-      auto offset = (idx_t)((double)(state.count - 1) * quantile);
-      SelectOffset(state.sample, state.count, offset);
-      rdata[ridx + q] = state.sample[offset];
-    }
-
-    ListVector::SetListSize(finalize_data.result, entry.offset + entry.length);
-  }
+constexpr PercentileErrors kReservoirQuantileErrors{
+  .null = "RESERVOIR_QUANTILE QUANTILE parameter cannot be NULL",
+  .nan = "RESERVOIR_QUANTILE parameter cannot be NaN",
+  .range = "RESERVOIR_QUANTILE can only take parameters in the range [0, 1]",
 };
 
-template<typename INPUT_TYPE, typename SAVE_TYPE>
-AggregateFunction GetTypedReservoirQuantileListAggregateFunction(
-  const LogicalType& type) {
-  using STATE = ReservoirQuantileState<SAVE_TYPE>;
-  using OP = ReservoirQuantileListOperation<INPUT_TYPE>;
-  return AggregateFunction::UnaryAggregate<STATE, INPUT_TYPE, list_entry_t, OP>(
-    type, LogicalType::LIST(type));
-}
-
-AggregateFunction GetReservoirQuantileListAggregateFunction(
-  const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::TINYINT:
-      return GetTypedReservoirQuantileListAggregateFunction<int8_t, int8_t>(
-        type);
-    case LogicalTypeId::SMALLINT:
-      return GetTypedReservoirQuantileListAggregateFunction<int16_t, int16_t>(
-        type);
-    case LogicalTypeId::INTEGER:
-      return GetTypedReservoirQuantileListAggregateFunction<int32_t, int32_t>(
-        type);
-    case LogicalTypeId::BIGINT:
-      return GetTypedReservoirQuantileListAggregateFunction<int64_t, int64_t>(
-        type);
-    case LogicalTypeId::HUGEINT:
-      return GetTypedReservoirQuantileListAggregateFunction<hugeint_t,
-                                                            hugeint_t>(type);
-    case LogicalTypeId::FLOAT:
-      return GetTypedReservoirQuantileListAggregateFunction<float, float>(type);
-    case LogicalTypeId::DOUBLE:
-      return GetTypedReservoirQuantileListAggregateFunction<double, double>(
-        type);
-    case LogicalTypeId::DECIMAL:
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return GetTypedReservoirQuantileListAggregateFunction<int16_t,
-                                                                int16_t>(type);
-        case PhysicalType::INT32:
-          return GetTypedReservoirQuantileListAggregateFunction<int32_t,
-                                                                int32_t>(type);
-        case PhysicalType::INT64:
-          return GetTypedReservoirQuantileListAggregateFunction<int64_t,
-                                                                int64_t>(type);
-        case PhysicalType::INT128:
-          return GetTypedReservoirQuantileListAggregateFunction<hugeint_t,
-                                                                hugeint_t>(
-            type);
-        default:
-          throw NotImplementedException(
-            "Unimplemented reservoir quantile list aggregate");
-      }
-    default:
-      // TODO: Add quantitative temporal types
-      throw NotImplementedException(
-        "Unimplemented reservoir quantile list aggregate");
-  }
-}
-
-double CheckReservoirQuantile(const Value& quantile_val) {
-  if (quantile_val.IsNull()) {
-    throw BinderException(
-      "RESERVOIR_QUANTILE QUANTILE parameter cannot be NULL");
-  }
-  auto quantile = quantile_val.GetValue<double>();
-  if (Value::IsNan(quantile)) {
-    throw BinderException("RESERVOIR_QUANTILE parameter cannot be NaN");
-  }
-  if (quantile < 0 || quantile > 1) {
-    throw BinderException(
-      "RESERVOIR_QUANTILE can only take parameters in the range [0, 1]");
-  }
-  return quantile;
-}
-
-//! Binds the quantile parameter and the sample size into the bind data. They
-//! stay part of the expression tree, and the aggregate is handed them along
-//! with the input - the update callbacks only consume the leading input
-//! argument
-std::unique_ptr<FunctionData> BindReservoirQuantile(
-  BindAggregateFunctionInput& input) {
-  Value quantile_val = input.GetConstant(1);
-  std::vector<double> quantiles;
-  if (quantile_val.type().id() != LogicalTypeId::LIST) {
-    quantiles.push_back(CheckReservoirQuantile(quantile_val));
-  } else {
-    for (const auto& element_val : ListValue::GetChildren(quantile_val)) {
-      quantiles.push_back(CheckReservoirQuantile(element_val));
+template<bool LIST>
+struct ReservoirQuantileFunction {
+  static AggregateFunction Get(const LogicalType& type) {
+    auto function = GetImplementation(type);
+    function.SetName("reservoir_quantile");
+    auto& signature = function.GetSignature();
+    signature.GetParameter(0).SetName("x");
+    if constexpr (LIST) {
+      signature.AddParameter("quantile",
+                             LogicalType::LIST(LogicalType::DOUBLE));
+    } else {
+      signature.AddParameter("quantile", LogicalType::DOUBLE,
+                             Value::DOUBLE(DEFAULT_QUANTILE));
     }
+    signature.AddParameter("sample_size", LogicalType::INTEGER,
+                           Value::INTEGER(DEFAULT_SAMPLE_SIZE));
+    function.SetBindCallback(Bind);
+    function.SetSerializeCallback(ReservoirQuantileBindData::Serialize);
+    function.SetDeserializeCallback(Deserialize);
+    return function;
   }
 
-  auto sample_size_val = input.GetNonNullConstant(2);
-  auto sample_size = sample_size_val.GetValue<int32_t>();
-  if (sample_size <= 0) {
-    throw BinderException(
-      "Size of the RESERVOIR_QUANTILE sample must be bigger than 0");
-  }
-
-  return std::make_unique<ReservoirQuantileBindData>(
-    quantiles, NumericCast<idx_t>(sample_size));
-}
-
-static std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(
-  Deserializer& deserializer, BoundAggregateFunction& function);
-
-static void SetDecimalImplementation(BoundAggregateFunction& function,
-                                     const LogicalType& decimal_type,
-                                     bool is_list) {
-  auto declared_arguments = function.GetArguments();
-  if (is_list) {
-    function.ReplaceImplementation(
-      GetReservoirQuantileListAggregateFunction(decimal_type));
-  } else {
-    switch (decimal_type.InternalType()) {
-      case PhysicalType::INT16:
-        function.ReplaceImplementation(
-          AggregateFunction::UnaryAggregate<ReservoirQuantileState<int16_t>,
-                                            int16_t, int16_t,
-                                            ReservoirQuantileScalarOperation>(
-            decimal_type, decimal_type));
-        break;
-      case PhysicalType::INT32:
-        function.ReplaceImplementation(
-          AggregateFunction::UnaryAggregate<ReservoirQuantileState<int32_t>,
-                                            int32_t, int32_t,
-                                            ReservoirQuantileScalarOperation>(
-            decimal_type, decimal_type));
-        break;
-      case PhysicalType::INT64:
-        function.ReplaceImplementation(
-          AggregateFunction::UnaryAggregate<ReservoirQuantileState<int64_t>,
-                                            int64_t, int64_t,
-                                            ReservoirQuantileScalarOperation>(
-            decimal_type, decimal_type));
-        break;
-      case PhysicalType::INT128:
-        function.ReplaceImplementation(
-          AggregateFunction::UnaryAggregate<ReservoirQuantileState<hugeint_t>,
-                                            hugeint_t, hugeint_t,
-                                            ReservoirQuantileScalarOperation>(
-            decimal_type, decimal_type));
-        break;
-      default:
-        throw InternalException(
-          "Invalid physical type for decimal reservoir quantile");
+  static AggregateFunction GetImplementation(const LogicalType& type) {
+    const auto result_type = PercentileType<LIST>(type);
+    if (type.id() == LogicalTypeId::DECIMAL && !type.HasParameters()) {
+      return QuantileStub(type, result_type,
+                          FunctionParameterKind::POSITIONAL_ONLY);
     }
-  }
-  for (idx_t i = function.GetArguments().size(); i < declared_arguments.size();
-       i++) {
-    function.GetArguments().push_back(declared_arguments[i]);
-  }
-
-  function.SetName("reservoir_quantile");
-  function.SetSerializeCallback(ReservoirQuantileBindData::Serialize);
-  function.SetDeserializeCallback(DeserializeReservoirQuantileDecimal);
-}
-
-static std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(
-  Deserializer& deserializer, BoundAggregateFunction& function) {
-  auto result = ReservoirQuantileBindData::Deserialize(deserializer, function);
-  auto& bind_data = downCast<ReservoirQuantileBindData>(*result);
-  auto& return_type = deserializer.Get<const LogicalType&>();
-  bool is_list = function.GetReturnType().id() == LogicalTypeId::LIST ||
-                 return_type.id() == LogicalTypeId::LIST;
-  if (bind_data.decimal_type.id() == LogicalTypeId::INVALID &&
-      !function.GetArguments().empty() &&
-      function.GetArguments()[0].id() == LogicalTypeId::DECIMAL) {
-    bind_data.decimal_type = function.GetArguments()[0];
+    return irs::Resolve<DecimalTypes::With<int8_t, float, double>>(
+      type.InternalType(), [&]<typename T> {
+        return AggregateFunction::UnaryAggregate<
+          ReservoirQuantileState<T>, T, PercentileResult<T, LIST>,
+          ReservoirPercentileOperation<T, LIST>>(type, result_type);
+      });
   }
 
-  if (bind_data.decimal_type.id() != LogicalTypeId::INVALID) {
-    SetDecimalImplementation(function, bind_data.decimal_type, is_list);
+  //! Binds the quantile parameter and the sample size into the bind data. They
+  //! stay part of the expression tree, and the aggregate is handed them along
+  //! with the input - the update callbacks only consume the leading input
+  //! argument
+  static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
+    auto quantiles = ReadPercentiles(input, 0, kReservoirQuantileErrors);
+
+    auto sample_size_val = input.GetNonNullConstant(2);
+    auto sample_size = sample_size_val.GetValue<int32_t>();
+    if (sample_size <= 0) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Size of the RESERVOIR_QUANTILE sample must be bigger than 0"));
+    }
+
+    auto& function = input.GetBoundFunction();
+    if (function.GetArguments()[0].id() == LogicalTypeId::DECIMAL) {
+      function.ReplaceImplementation(
+        Get(input.GetArguments()[0]->GetReturnType()));
+    }
+    return std::make_unique<ReservoirQuantileBindData>(
+      std::move(quantiles), NumericCast<idx_t>(sample_size));
   }
 
-  return result;
-}
-
-std::unique_ptr<FunctionData> BindReservoirQuantileDecimal(
-  BindAggregateFunctionInput& input) {
-  auto& function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-
-  auto decimal_type = arguments[0]->GetReturnType();
-  bool is_list = function.GetArguments()[1].id() == LogicalTypeId::LIST;
-
-  auto bind_data_ptr = BindReservoirQuantile(input);
-  auto& bind_data = downCast<ReservoirQuantileBindData>(*bind_data_ptr);
-  bind_data.decimal_type = decimal_type;
-
-  SetDecimalImplementation(function, decimal_type, is_list);
-  return bind_data_ptr;
-}
-
-AggregateFunction GetReservoirQuantileAggregate(PhysicalType type) {
-  auto fun = GetReservoirQuantileAggregateFunction(type);
-  fun.SetBindCallback(BindReservoirQuantile);
-  fun.SetSerializeCallback(ReservoirQuantileBindData::Serialize);
-  fun.SetDeserializeCallback(ReservoirQuantileBindData::Deserialize);
-  // temporarily push an argument so we can bind the actual quantile
-  fun.GetSignature().GetParameter(0).SetName("x");
-  fun.GetSignature().AddParameter("quantile", LogicalType::DOUBLE,
-                                  Value::DOUBLE(DEFAULT_QUANTILE));
-  return fun;
-}
-
-AggregateFunction GetReservoirQuantileListAggregate(const LogicalType& type) {
-  auto fun = GetReservoirQuantileListAggregateFunction(type);
-  fun.SetBindCallback(BindReservoirQuantile);
-  fun.SetSerializeCallback(ReservoirQuantileBindData::Serialize);
-  fun.SetDeserializeCallback(ReservoirQuantileBindData::Deserialize);
-  // temporarily push an argument so we can bind the actual quantile
-  fun.GetSignature().GetParameter(0).SetName("x");
-  auto list_of_double = LogicalType::LIST(LogicalType::DOUBLE);
-  fun.GetSignature().AddParameter("quantile", list_of_double);
-  return fun;
-}
-
-void DefineReservoirQuantile(AggregateFunctionSet& set,
-                             const LogicalType& type) {
-  //    Two versions: type, scalar/list
-  auto fun = GetReservoirQuantileAggregate(type.InternalType());
-  fun.GetSignature().AddParameter("sample_size", LogicalType::INTEGER,
-                                  Value::INTEGER(DEFAULT_SAMPLE_SIZE));
-  set.AddFunction(fun);
-
-  // List variant
-  fun = GetReservoirQuantileListAggregate(type);
-  fun.GetSignature().AddParameter("sample_size", LogicalType::INTEGER,
-                                  Value::INTEGER(DEFAULT_SAMPLE_SIZE));
-  set.AddFunction(fun);
-}
-
-void GetReservoirQuantileDecimalFunction(AggregateFunctionSet& set,
-                                         std::span<const LogicalType> arguments,
-                                         const LogicalType& return_value) {
-  auto fun =
-    AggregateFunction::UnaryAggregate<ReservoirQuantileState<int64_t>, int64_t,
-                                      int64_t,
-                                      ReservoirQuantileScalarOperation>(
-      arguments[0], return_value);
-  fun.SetBindCallback(BindReservoirQuantileDecimal);
-  fun.SetSerializeCallback(ReservoirQuantileBindData::Serialize);
-  fun.SetDeserializeCallback(DeserializeReservoirQuantileDecimal);
-
-  fun.GetSignature().GetParameter(0).SetName("x");
-  if (arguments[1].id() == LogicalTypeId::LIST) {
-    fun.GetSignature().AddParameter("quantile", arguments[1]);
-  } else {
-    fun.GetSignature().AddParameter("quantile", arguments[1],
-                                    Value::DOUBLE(DEFAULT_QUANTILE));
+  static std::unique_ptr<FunctionData> Deserialize(
+    Deserializer& deserializer, BoundAggregateFunction& function) {
+    auto bind_data =
+      ReservoirQuantileBindData::Deserialize(deserializer, function);
+    const auto& type = function.GetArguments()[0];
+    if (type.id() == LogicalTypeId::DECIMAL) {
+      function.ReplaceImplementation(Get(type));
+    }
+    return bind_data;
   }
-  fun.GetSignature().AddParameter("sample_size", LogicalType::INTEGER,
-                                  Value::INTEGER(DEFAULT_SAMPLE_SIZE));
-  set.AddFunction(fun);
-}
+};
 
 }  // namespace
 
 AggregateFunctionSet ReservoirQuantileFun::GetFunctions() {
   AggregateFunctionSet reservoir_quantile;
-
-  // DECIMAL
-  GetReservoirQuantileDecimalFunction(
-    reservoir_quantile, {LogicalTypeId::DECIMAL, LogicalType::DOUBLE},
-    LogicalTypeId::DECIMAL);
-  GetReservoirQuantileDecimalFunction(
-    reservoir_quantile,
-    {LogicalTypeId::DECIMAL, LogicalType::LIST(LogicalType::DOUBLE)},
-    LogicalType::LIST(LogicalTypeId::DECIMAL));
-
-  DefineReservoirQuantile(reservoir_quantile, LogicalTypeId::TINYINT);
-  DefineReservoirQuantile(reservoir_quantile, LogicalTypeId::SMALLINT);
-  DefineReservoirQuantile(reservoir_quantile, LogicalTypeId::INTEGER);
-  DefineReservoirQuantile(reservoir_quantile, LogicalTypeId::BIGINT);
-  DefineReservoirQuantile(reservoir_quantile, LogicalTypeId::HUGEINT);
-  DefineReservoirQuantile(reservoir_quantile, LogicalTypeId::FLOAT);
-  DefineReservoirQuantile(reservoir_quantile, LogicalTypeId::DOUBLE);
+  for (const LogicalTypeId type :
+       {LogicalTypeId::DECIMAL, LogicalTypeId::TINYINT, LogicalTypeId::SMALLINT,
+        LogicalTypeId::INTEGER, LogicalTypeId::BIGINT, LogicalTypeId::HUGEINT,
+        LogicalTypeId::FLOAT, LogicalTypeId::DOUBLE}) {
+    reservoir_quantile.AddFunction(ReservoirQuantileFunction<false>::Get(type));
+    reservoir_quantile.AddFunction(ReservoirQuantileFunction<true>::Get(type));
+  }
   return reservoir_quantile;
 }
 

@@ -365,7 +365,7 @@ These functions turn JSON objects into rows.
 | `json_populate_record(base, json[, use_json_as_text])`    | A value of the composite type of `base` built from the top-level object. Members missing from `json` take their values from `base`.                         |
 | `json_populate_recordset(base, json[, use_json_as_text])` | One row of the composite type of `base` per object of the top-level array, missing members taken from `base`.                                               |
 
-A column takes the member of the same name, matched case-sensitively; a missing member or a JSON `null` gives `NULL`. A JSON string is converted to the column type from its text without quotes and escapes, any other value from its JSON text, so a `TEXT` column takes a nested array or object as JSON text and a `JSON` column takes the value as JSON. An array column takes a JSON array, a composite column takes a JSON object, and either also takes a string in the type's text form. A value that does not convert to its column type is an error. `use_json_as_text` is accepted and has no effect.
+A column takes the member of the same name, matched case-sensitively; when the object repeats a name, its last member counts. A missing member takes the value of `base`, also inside a nested object, whose missing members come from the composite value of `base` in that column. Without a value in `base` it gives `NULL`, and so does a JSON `null`. A JSON string is converted to the column type from its text without quotes and escapes, any other value from its JSON text, so a `TEXT` column takes a nested array or object as JSON text and a `JSON` column takes the value as JSON. An array column takes a JSON array, a composite column takes a JSON object, and either also takes a string in the type's text form. A value that does not convert to its column type is an error, and so is a value that a domain does not allow; values taken from `base` are not checked again. `use_json_as_text` is accepted and has no effect.
 
 For a `NULL` input, `json_populate_record` returns `base` and `json_populate_recordset` returns no rows. Both also work in the select list, where they return records.
 
@@ -404,7 +404,7 @@ Also without the fields that hold a default value, such as `"distinct":false`:
 
 <SqlLogicTest id="reference/sql/functions/json/sql_to_json_003" />
 
-SQL that doesn't parse gives an object with `"error":true` and the parser's message:
+SQL that doesn't parse gives an object with `"error":true`, the [SQLSTATE](../../error-codes.md) of the error in `error_type`, the parser's message, and the place in the SQL that is wrong, as its `position`, counted from 0, and its `length`:
 
 <SqlLogicTest id="reference/sql/functions/json/sql_to_json_004" />
 

@@ -6,10 +6,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from icu_data import BreakRules, Dictionary, Normalization, ResourceBundle  # noqa: E402
-from generator import Stamp, output  # noqa: E402
+from generator import output  # noqa: E402
+import generated_from  # noqa: E402
 from unicode_inputs import (  # noqa: E402
     CODE_POINT_LIMIT,
-    HELPERS,
     ICU_VERSION,
     UNICODE_VERSION,
     UCD,
@@ -26,12 +26,6 @@ from unicode_inputs import (  # noqa: E402
 OUTPUT = output("data.cpp")
 TABLES = output("text_tables.hpp")
 COLLATION_DATA = output("collation", "data.cpp")
-STAMP = Stamp(
-    __file__,
-    [*HELPERS, COLLATION_DATA],
-    [OUTPUT, TABLES],
-    [("ICU_VERSION", ICU_VERSION), ("UNICODE_VERSION", UNICODE_VERSION)],
-)
 
 RULE_SETS = [
     ("word", "brkitr/word.brk"),
@@ -940,8 +934,6 @@ namespace text {
 
 
 def main():
-    if sys.argv[1:] == ["--check"]:
-        return STAMP.check()
     package = load_icu_package()
     ucd = UCD()
     units = []
@@ -982,7 +974,7 @@ def main():
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
         print("wrote %s" % path)
-    STAMP.write()
+    generated_from.record(__file__)
     return 0
 
 

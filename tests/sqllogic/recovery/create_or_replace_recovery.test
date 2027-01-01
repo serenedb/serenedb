@@ -32,7 +32,7 @@ CREATE OR REPLACE VIEW clickclack_v AS SELECT babsky_f(n) + 1 AS c FROM kostya_t
 
 # Crash the server; the catalog must reload cleanly from RocksDB.
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

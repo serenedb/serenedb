@@ -60,8 +60,6 @@ struct ZonedTimestamp : LocalTimestamp {
       instant(instant_p),
       offset(offset_p) {}
 
-  operator date_t() const { return date; }
-
   int64_t PastUnitStart(int64_t micros) const {
     int64_t local = 0;
     if (!TryAddOperator::Operation(instant.value, offset, local)) [[unlikely]] {
@@ -85,13 +83,6 @@ struct ZonedTimestamp : LocalTimestamp {
                                                  result.value);
   }
 
-  static timestamp_tz_t Instant(timestamp_tz_t instant) { return instant; }
-
-  static timestamp_tz_t Instant(timestamp_tz_ns_t instant) {
-    return timestamp_tz_t(
-      DateTrunc::FloorDiv(instant.value, Interval::NANOS_PER_MICRO));
-  }
-
   timestamp_t instant;
   int64_t offset;
 };
@@ -112,8 +103,8 @@ struct LocalRange {
     if (min > max || !min.IsFinite() || !max.IsFinite()) {
       return std::nullopt;
     }
-    return LocalRange(ZonedTimestamp::Instant(min).value,
-                      ZonedTimestamp::Instant(max).value, zone);
+    return LocalRange(DateTrunc::ToMicros(min).value,
+                      DateTrunc::ToMicros(max).value, zone);
   }
 
   bool TryUnitStarts(int64_t micros, int64_t& min_start,

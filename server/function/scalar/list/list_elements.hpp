@@ -21,13 +21,16 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -73,17 +76,7 @@ decltype(auto) VisitElementType(const LogicalType& type, Visit&& visit) {
 
 template<typename T>
 using ElementSet =
-  irs::containers::FlatHashSet<T, SQLValueHashFunction<T>, SQLValueEquality<T>>;
-
-template<typename Table>
-void EmptyFor(Table& table, size_t elements) {
-  if (table.capacity() / 16 > elements) {
-    table.clear();
-  } else {
-    table.erase(table.begin(), table.end());
-  }
-  table.reserve(elements);
-}
+  irs::containers::FlatHashSet<T, absl::Hash<T>, SQLValueEquality<T>>;
 
 template<typename T>
 inline constexpr size_t kFewElements =
@@ -126,7 +119,8 @@ class ListElements {
     }
     if (kIsText &&
         elements->GetType().InternalType() != PhysicalType::VARCHAR) {
-      if (KeepUsedElements()) {
+      if (auto used = ListVector::SelectUsedElements(lists, 0, lists.size())) {
+        _lists = &_used.emplace(std::move(*used));
         elements = &ListVector::GetChild(*_lists);
       }
       _keys.emplace(LogicalType::BLOB, elements->size());
@@ -144,7 +138,7 @@ class ListElements {
   ListElements& operator=(const ListElements&) = delete;
 
   const Vector& Lists() const { return *_lists; }
-  bool ComparesKeys() const { return kIsText && _keys.has_value(); }
+  bool ComparesKeys() const { return kIsText && _keys; }
 
   std::span<const T> Of(const list_entry_t& list) {
     if (_is_plain) {
@@ -165,50 +159,17 @@ class ListElements {
  private:
   static constexpr bool kIsText = std::is_same_v<T, string_t>;
 
-  bool KeepUsedElements() {
-    if (_lists->GetVectorType() != VectorType::DICTIONARY_VECTOR) {
-      return false;
-    }
-    auto lists = _lists->template Values<list_entry_t>();
-    idx_t count = 0;
-    for (const auto list : lists) {
-      count += list.IsValid() ? list.GetValueUnsafe().length : 0;
-    }
-    if (count > ListVector::GetListSize(*_lists) / 2) {
-      return false;
-    }
-    SelectionVector rows(count);
-    _used.emplace(_lists->GetType(), _lists->size());
-    auto writer = FlatVector::Writer<list_entry_t>(*_used, _lists->size());
-    idx_t size = 0;
-    for (const auto list : lists) {
-      if (!list.IsValid()) {
-        writer.WriteNull();
-        continue;
-      }
-      const auto [offset, length] = list.GetValueUnsafe();
-      writer.WriteValue(list_entry_t{size, length});
-      for (idx_t i = 0; i < length; ++i) {
-        rows.set_index(size++, offset + i);
-      }
-    }
-    ListVector::GetChildMutable(*_used).Slice(ListVector::GetChild(*_lists),
-                                              rows, size);
-    _lists = &*_used;
-    return true;
-  }
-
   IRS_NO_INLINE void Load(const list_entry_t& list) {
     _list = list;
     const auto begin = list.offset;
     const auto end = begin + list.length;
-    if (_is_flat && CountValid(_format.validity, begin, end) == list.length) {
+    if (_is_flat && _format.validity.CountValid(begin, end) == list.length) {
       _elements = {_values + begin, list.length};
       return;
     }
     if (_gathered.size() < list.length || _gathered.empty()) {
       _gathered.resize(std::max<size_t>(list.length, 1));
-      if (kIsText) {
+      if constexpr (kIsText) {
         _rows.resize(_gathered.size());
       }
     }
@@ -219,7 +180,7 @@ class ListElements {
     for (idx_t row = begin; values && row < end; ++row) {
       const auto at = _format.sel->get_index(row);
       gathered[count] = values[at];
-      if (kIsText) {
+      if constexpr (kIsText) {
         rows[count] = row;
       }
       count += _format.validity.RowIsValid(at);

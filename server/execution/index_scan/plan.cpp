@@ -90,9 +90,9 @@ std::optional<duckdb::LogicalType> VirtualIndexColumnType(ColumnId col_id) {
 std::unique_ptr<duckdb::TableFilter> MakeNotNullFilter(
   const duckdb::LogicalType& type) {
   return std::make_unique<duckdb::ExpressionFilter>(
-    duckdb::ExpressionFilter::CreateNullCheckExpression(
-      std::make_unique<duckdb::BoundReferenceExpression>(type, 0ULL),
-      duckdb::ExpressionType::OPERATOR_IS_NOT_NULL));
+    std::make_unique<duckdb::BoundOperatorExpression>(
+      duckdb::ExpressionType::OPERATOR_IS_NOT_NULL,
+      std::make_unique<duckdb::BoundReferenceExpression>(type, 0ULL)));
 }
 
 std::unique_ptr<duckdb::Expression> EvaluateDynamicFilters(
@@ -136,17 +136,12 @@ irs::NullCheckKind DetectNullCheck(const duckdb::Expression& expr) {
   if (children.size() != 1) {
     return irs::NullCheckKind::None;
   }
-  const auto* ref = children.front().get();
-  while (duckdb::BoundCastExpression::IsCast(*ref)) {
-    const auto& child = duckdb::BoundCastExpression::Child(
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*ref));
-    if (duckdb::BoundCastExpression::CastCanThrow(
-          child.GetReturnType(), ref->GetReturnType(), false)) {
-      return irs::NullCheckKind::None;
-    }
-    ref = &child;
-  }
-  if (ref->GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF) {
+  const auto& ref = duckdb::BoundCastExpression::BelowCasts(
+    *children.front(), [](const auto& cast, const auto& child) {
+      return !duckdb::BoundCastExpression::CastCanThrow(
+        child.GetReturnType(), cast.GetReturnType(), false);
+    });
+  if (ref.GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF) {
     return irs::NullCheckKind::None;
   }
   return type == duckdb::ExpressionType::OPERATOR_IS_NULL
@@ -358,22 +353,6 @@ void ApplyDeferredClaim(ScanGlobalState& state, DeferredBuild&& built) {
   AddDeferredChecks(state, state.deferred_checks);
 }
 
-void NullMissingDistances(duckdb::Vector& distances, duckdb::idx_t count) {
-  const auto* data = duckdb::FlatVector::GetData<float>(distances);
-  bool owned = false;
-  for (duckdb::idx_t i = 0; i != count; ++i) {
-    if (!std::isnan(data[i])) {
-      continue;
-    }
-    auto& validity = duckdb::FlatVector::ValidityMutable(distances);
-    if (!owned) {
-      validity.Initialize(count);
-      owned = true;
-    }
-    validity.SetInvalid(i);
-  }
-}
-
 template<typename RowOf>
 void FillPlaces(const search::StoreVersion& version, uint32_t seg,
                 duckdb::idx_t count, duckdb::Vector& out, RowOf&& row_of) {
@@ -427,37 +406,21 @@ float StaticScoreFloor(const duckdb::Expression& expr, bool& exact) {
   if (!duckdb::BoundComparisonExpression::IsComparison(expr)) {
     return kNone;
   }
-  const auto& cmp = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
-  const auto* ref = &duckdb::BoundComparisonExpression::Left(cmp);
-  const auto* cst = &duckdb::BoundComparisonExpression::Right(cmp);
-  auto type = expr.GetExpressionType();
-  if (ref->GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
-    std::swap(ref, cst);
-    type = duckdb::FlipComparisonExpression(type);
-  }
+  const auto [score, bound, type] =
+    duckdb::BoundComparisonExpression::ConstantOnTheRight(
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(expr));
   if (type != duckdb::ExpressionType::COMPARE_GREATERTHAN &&
       type != duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO) {
     return kNone;
   }
-  while (duckdb::BoundCastExpression::IsCast(*ref)) {
-    const auto& child = duckdb::BoundCastExpression::Child(
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*ref));
-    if (ref->GetReturnType().id() != duckdb::LogicalTypeId::DOUBLE ||
-        child.GetReturnType().id() != duckdb::LogicalTypeId::FLOAT) {
-      return kNone;
-    }
-    ref = &child;
-  }
-  if (ref->GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF ||
-      cst->GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
+  const auto& ref = duckdb::BoundCastExpression::BelowCasts(
+    score, duckdb::BoundCastExpression::WidensFloat);
+  const auto* val = duckdb::BoundConstantExpression::TryGetNotNull(bound);
+  if (ref.GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF || !val ||
+      !val->type().IsNumeric()) {
     return kNone;
   }
-  const auto& val =
-    irs::utils::downCast<duckdb::BoundConstantExpression>(*cst).GetValue();
-  if (val.IsNull() || !val.type().IsNumeric()) {
-    return kNone;
-  }
-  const double c = val.GetValue<double>();
+  const double c = val->GetValue<double>();
   if (std::isnan(c)) {
     return kNone;
   }
@@ -535,16 +498,16 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
     } else if (col_id == kColumnIdentifierDocAddress) {
       state.doc_address_output_idx = proj;
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
-      state.projected_types.push_back(duckdb::LogicalType::BIGINT);
+      state.projected_types.emplace_back(duckdb::LogicalType::BIGINT);
     } else if (col_id == kColumnIdentifierRowId) {
       state.row_id_output_idx = proj;
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
-      state.projected_types.push_back(duckdb::LogicalType::BIGINT);
+      state.projected_types.emplace_back(duckdb::LogicalType::BIGINT);
     } else if (col_id == kColumnIdentifierTableOid) {
       state.tableoid_output_idx = proj;
       state.tableoid_value = bind_data.relation.oid;
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
-      state.projected_types.push_back(duckdb::LogicalType::BIGINT);
+      state.projected_types.emplace_back(duckdb::LogicalType::BIGINT);
     } else if (col_id ==
                  duckdb::MultiFileReader::COLUMN_IDENTIFIER_FILE_INDEX ||
                col_id == kColumnIdentifierPkRowNumber) {
@@ -560,16 +523,17 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
       (file_index ? state.file_index_output_idx : state.row_number_output_idx) =
         proj;
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
-      state.projected_types.push_back(file_index ? duckdb::LogicalType::UBIGINT
-                                                 : duckdb::LogicalType::BIGINT);
+      state.projected_types.emplace_back(file_index
+                                           ? duckdb::LogicalType::UBIGINT
+                                           : duckdb::LogicalType::BIGINT);
     } else if (col_id == duckdb::COLUMN_IDENTIFIER_ROW_NUMBER) {
       state.numbering_output_idx = proj;
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
-      state.projected_types.push_back(duckdb::LogicalType::BIGINT);
+      state.projected_types.emplace_back(duckdb::LogicalType::BIGINT);
     } else if (col_id == duckdb::COLUMN_IDENTIFIER_EMPTY) {
       state.empty_output_idx = proj;
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
-      state.projected_types.push_back(duckdb::LogicalType::BOOLEAN);
+      state.projected_types.emplace_back(duckdb::LogicalType::BOOLEAN);
       continue;
     } else if (col_id == duckdb::COLUMN_IDENTIFIER_ROW_ID &&
                bind_data.relation.IsIndex()) {
@@ -871,7 +835,7 @@ void FetchLocalState::EnsureHitBatcher(const ScanGlobalState& g) {
     hit_batcher = std::make_unique<irs::HitBatcher>(
       g.cs_projections,
       g.needs_lookup ? term_dict::kPKFieldId : irs::field_limits::invalid(),
-      g.ScanScore(), g.remote);
+      g.ScanScore(), g.vector_scorer && g.vector_scorer->PerRow(), g.remote);
   }
 }
 
@@ -1015,7 +979,8 @@ duckdb::idx_t EmitReadyBatch(duckdb::ClientContext&, ScanGlobalState& g,
   WriteRowPositions(g, batch.seg, batch.docs, output);
   WriteVirtualColumns(g, batch.count, batch.score_vec, output);
   if (g.ScanScore() && g.vector_scorer && g.vector_scorer->PerRow()) {
-    NullMissingDistances(output.data[g.score_output_idx], batch.count);
+    irs::detail::NullMissingDistances(output.data[g.score_output_idx],
+                                      batch.count);
   }
   return batch.count;
 }
@@ -1026,13 +991,7 @@ duckdb::idx_t FinalizeBatch(duckdb::ClientContext& ctx, ScanGlobalState& g,
   if (collected == 0 || !g.needs_lookup) {
     return collected;
   }
-  if (!f.index_source) {
-    f.index_source = ProfileLookup(
-      g.profile.get(),
-      MakeIndexSource(ctx, g.Bind(), g.view.manifest,
-                      g.lookup_projected_columns, g.projected_types,
-                      const_cast<duckdb::TableFilterSet*>(g.pushed_filters)));
-  }
+  EnsureIndexSource(ctx, g, f);
   SDB_ASSERT(f.pk_column);
   const auto rows =
     f.index_source->Materialize(ctx, *f.pk_column, collected, output);

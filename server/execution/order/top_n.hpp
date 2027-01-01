@@ -30,9 +30,15 @@ class PhysicalTopN : public PhysicalOperator {
  public:
   PhysicalTopN(PhysicalPlan& physical_plan, std::vector<LogicalType> types,
                std::vector<BoundOrderByNode> orders, idx_t limit, idx_t offset,
-               std::shared_ptr<DynamicFilterData> dynamic_filter,
-               idx_t estimated_cardinality, std::vector<idx_t> projections);
-  ~PhysicalTopN() override;
+               std::shared_ptr<DynamicFilterData> dynamic_filter_p,
+               idx_t estimated_cardinality, std::vector<idx_t> projections_p)
+    : PhysicalOperator(physical_plan, PhysicalOperatorType::TOP_N,
+                       std::move(types), estimated_cardinality),
+      orders(std::move(orders)),
+      limit(limit),
+      offset(offset),
+      dynamic_filter(std::move(dynamic_filter_p)),
+      projections(std::move(projections_p)) {}
 
   std::vector<BoundOrderByNode> orders;
   idx_t limit;
@@ -45,8 +51,9 @@ class PhysicalTopN : public PhysicalOperator {
   // Source interface
   std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
     ClientContext& context) const override;
-  ProgressData GetProgress(ClientContext& context,
-                           GlobalSourceState& gstate) const override;
+  ProgressData GetProgress(ClientContext&, GlobalSourceState&) const override {
+    return ProgressData::Of(1, 1);
+  }
   SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
                                    OperatorSourceInput& input) const override;
   OperatorPartitionData GetPartitionData(

@@ -11,60 +11,38 @@
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/operator/string_cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 
 namespace duckdb {
 namespace {
 
-template<typename DST>
-constexpr std::string_view TimestampCastErrorMessage() {
-  if (std::is_same<DST, date_t>()) {
-    return "Could not convert Timestamp to DATE.";
-  }
-  return "Could not convert Timestamp to higher precision.";
-}
-
-struct TryCastTimestampErrorMessage {
-  template<typename SRC, typename DST>
-  static bool Operation(SRC input, DST& result, CastParameters& parameters) {
-    if (TryCast::Operation(input, result, parameters.strict)) {
-      return true;
-    }
-    HandleCastError::AssignError(TimestampCastErrorMessage<DST>(), parameters);
-    return false;
-  }
+template<typename T>
+struct WithoutZone {
+  using Type = T;
 };
 
-template<typename DST>
-[[gnu::noinline]] bool TimestampPartFailure(CastParameters& parameters) {
-  HandleCastError::AssignError(TimestampCastErrorMessage<DST>(), parameters);
+template<int64_t P>
+struct WithoutZone<timestamp_base_t<P, true>> {
+  using Type = timestamp_base_t<P, false>;
+};
+
+template<typename SRC, typename DST>
+[[gnu::noinline]] bool TimestampFailure(CastParameters& parameters) {
+  HandleCastError::AssignError(TemporalCast::ErrorText<SRC, DST>(), parameters,
+                               ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
   return false;
 }
 
-struct TryCastTimestampPart {
+struct TryCastTimestamp {
   template<typename SRC, typename DST>
   static bool Operation(SRC input, DST& result, CastParameters& parameters) {
-    if (TryCast::Operation(input, result, parameters.strict)) [[likely]] {
+    if (TemporalCast::Try(input, result)) [[likely]] {
       return true;
     }
-    return TimestampPartFailure<DST>(parameters);
-  }
-};
-
-[[gnu::noinline]] bool TimestampOutOfRange(CastParameters& parameters) {
-  HandleCastError::AssignError(CoarsenTimestamp::kOutOfRange, parameters,
-                               HandleCastError::DATETIME_VALUE_OUT_OF_RANGE);
-  return false;
-}
-
-struct TryCoarsenTimestamp {
-  template<typename SRC, typename DST>
-  static bool Operation(SRC input, DST& result, CastParameters& parameters) {
-    if (CoarsenTimestamp::Operation(input, result)) [[likely]] {
-      return true;
-    }
-    return TimestampOutOfRange(parameters);
+    return TimestampFailure<SRC, DST>(parameters);
   }
 };
 
@@ -75,381 +53,59 @@ bool TimeOfDayCast(Vector& source, Vector& result, idx_t count,
   UnaryExecutor::Execute<SRC, DST>(
     source, result, count, [&](SRC input) -> std::optional<DST> {
       DST output;
-      if (TryCast::Operation(input, output, parameters.strict)) [[likely]] {
+      if (TemporalCast::Try(input, output)) [[likely]] {
         return output;
       }
       if (input.IsFinite()) {
-        all_converted = TimestampPartFailure<DST>(parameters);
+        all_converted = TimestampFailure<SRC, DST>(parameters);
       }
       return std::nullopt;
     });
   return all_converted;
 }
 
+template<typename SRC, typename DST>
+BoundCastInfo TemporalCastInfo() {
+  if constexpr (std::is_same_v<SRC, DST>) {
+    return DefaultCasts::ReinterpretCast;
+  } else if constexpr (!TemporalCast::IS_TIMESTAMP<SRC>) {
+    return BoundCastInfo(
+      &VectorCastHelpers::TryCastLoop<SRC, DST, duckdb::TryCast>);
+  } else if constexpr (TemporalCast::IS_TIME<DST>) {
+    return BoundCastInfo(&TimeOfDayCast<SRC, DST>);
+  } else {
+    return BoundCastInfo(
+      &VectorCastHelpers::TryCastErrorLoop<SRC, DST, TryCastTimestamp>);
+  }
+}
+
 }  // namespace
 
-BoundCastInfo DefaultCasts::DateCastSwitch(BindCastInput& input,
-                                           const LogicalType& source,
-                                           const LogicalType& target) {
-  // now switch on the result type
-  switch (target.id()) {
-    case LogicalTypeId::VARCHAR:
-      // date to varchar
-      return BoundCastInfo(
-        &VectorCastHelpers::StringCast<date_t, duckdb::StringCast>);
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-      // date to timestamp
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<date_t, timestamp_t, duckdb::TryCast>);
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<date_t, timestamp_ns_t,
-                                        duckdb::TryCast>);
-    case LogicalTypeId::TIMESTAMP_SEC:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<date_t, timestamp_sec_t,
-                                        duckdb::TryCast>);
-    case LogicalTypeId::TIMESTAMP_MS:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<date_t, timestamp_ms_t,
-                                        duckdb::TryCast>);
-    default:
-      return TryVectorNullCast;
-  }
-}
-
-BoundCastInfo DefaultCasts::TimeCastSwitch(BindCastInput& input,
-                                           const LogicalType& source,
-                                           const LogicalType& target) {
-  // now switch on the result type
-  switch (target.id()) {
-    case LogicalTypeId::VARCHAR:
-      // time to varchar
-      return BoundCastInfo(
-        &VectorCastHelpers::StringCast<dtime_t, duckdb::StringCast>);
-    case LogicalTypeId::TIME_NS:
-      // time (us) to time (ns)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<dtime_t, dtime_ns_t, duckdb::TryCast>);
-    case LogicalTypeId::TIME_TZ:
-      // time to time with time zone
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<dtime_t, dtime_tz_t, duckdb::TryCast>);
-    case LogicalTypeId::INTERVAL:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<dtime_t, interval_t, duckdb::TryCast>);
-    default:
-      return TryVectorNullCast;
-  }
-}
-
-BoundCastInfo DefaultCasts::TimeNsCastSwitch(BindCastInput& input,
-                                             const LogicalType& src,
-                                             const LogicalType& target) {
-  // now switch on the result type
-  switch (target.id()) {
-    case LogicalTypeId::VARCHAR:
-      // time (ns) to varchar
-      return BoundCastInfo(
-        &VectorCastHelpers::StringCast<dtime_ns_t, duckdb::StringCast>);
-    case LogicalTypeId::TIME:
-      // time (ns) to time (µs)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<dtime_ns_t, dtime_t, duckdb::TryCast>);
-    case LogicalTypeId::TIME_TZ:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<dtime_ns_t, dtime_tz_t,
-                                        duckdb::TryCast>);
-    default:
-      return TryVectorNullCast;
-  }
-}
-
-BoundCastInfo DefaultCasts::TimeTzCastSwitch(BindCastInput& input,
-                                             const LogicalType& source,
-                                             const LogicalType& target) {
-  // now switch on the result type
-  switch (target.id()) {
-    case LogicalTypeId::VARCHAR:
-      // time with time zone to varchar
-      return BoundCastInfo(
-        &VectorCastHelpers::StringCast<dtime_tz_t, duckdb::StringCast>);
-    case LogicalTypeId::TIME:
-      // time with time zone to time
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<dtime_tz_t, dtime_t, duckdb::TryCast>);
-    case LogicalTypeId::TIME_NS:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<dtime_tz_t, dtime_ns_t,
-                                        duckdb::TryCast>);
-    default:
-      return TryVectorNullCast;
-  }
-}
-
-BoundCastInfo DefaultCasts::TimestampCastSwitch(BindCastInput& input,
-                                                const LogicalType& source,
-                                                const LogicalType& target) {
-  // now switch on the result type
-  switch (target.id()) {
-    case LogicalTypeId::VARCHAR:
-      // timestamp to varchar
-      return BoundCastInfo(
-        &VectorCastHelpers::StringCast<timestamp_t, duckdb::StringCast>);
-    case LogicalTypeId::DATE:
-      // timestamp to date
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<timestamp_t, date_t, duckdb::TryCast>);
-    case LogicalTypeId::TIME:
-      // timestamp to time
-      return BoundCastInfo(&TimeOfDayCast<timestamp_t, dtime_t>);
-    case LogicalTypeId::TIME_NS:
-      return BoundCastInfo(&TimeOfDayCast<timestamp_t, dtime_ns_t>);
-    case LogicalTypeId::TIME_TZ:
-      // timestamp to time_tz
-      return BoundCastInfo(&TimeOfDayCast<timestamp_t, dtime_tz_t>);
-    case LogicalTypeId::TIMESTAMP_TZ:
-      // timestamp (us) to timestamp with time zone
-      return ReinterpretCast;
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      // timestamp (us) to timestamp [with time zone] (ns)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_t, timestamp_ns_t,
-                                             TryCastTimestampErrorMessage>);
-    case LogicalTypeId::TIMESTAMP_MS:
-      // timestamp (us) to timestamp (ms)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_t, timestamp_ms_t,
-                                             TryCoarsenTimestamp>);
-    case LogicalTypeId::TIMESTAMP_SEC:
-      // timestamp (us) to timestamp (s)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_t, timestamp_sec_t,
-                                             TryCoarsenTimestamp>);
-    default:
-      return TryVectorNullCast;
-  }
-}
-
-BoundCastInfo DefaultCasts::TimestampTzCastSwitch(BindCastInput& input,
-                                                  const LogicalType& source,
-                                                  const LogicalType& target) {
-  // now switch on the result type
-  switch (target.id()) {
-    case LogicalTypeId::VARCHAR:
-      // timestamp with time zone to varchar
-      return BoundCastInfo(
-        &VectorCastHelpers::StringCast<timestamp_tz_t, duckdb::StringCast>);
-    case LogicalTypeId::TIME_TZ:
-      // timestamp with time zone to time with time zone.
-      return BoundCastInfo(&TimeOfDayCast<timestamp_tz_t, dtime_tz_t>);
-    case LogicalTypeId::TIMESTAMP:
-      // timestamp with time zone to timestamp (us)
-      return ReinterpretCast;
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      // timestamptz (us) to timestamp [with time zone] (ns)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_tz_t, timestamp_ns_t,
-                                             TryCastTimestampErrorMessage>);
-    case LogicalTypeId::TIMESTAMP_MS:
-      // timestamptz (us) to timestamp (ms)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_tz_t, timestamp_ms_t,
-                                             TryCoarsenTimestamp>);
-    case LogicalTypeId::TIMESTAMP_SEC:
-      // timestamptz (us) to timestamp (s)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_tz_t, timestamp_sec_t,
-                                             TryCoarsenTimestamp>);
-    default:
-      return TryVectorNullCast;
-  }
-}
-
-BoundCastInfo DefaultCasts::TimestampTzNsCastSwitch(BindCastInput& input,
-                                                    const LogicalType& source,
-                                                    const LogicalType& target) {
-  // now switch on the result type
-  switch (target.id()) {
-    case LogicalTypeId::VARCHAR:
-      // timestamp(ns) with time zone to varchar
-      return BoundCastInfo(
-        &VectorCastHelpers::StringCast<timestamp_tz_ns_t, duckdb::StringCast>);
-    case LogicalTypeId::TIME_TZ:
-      // timestamp with time zone to time with time zone.
-      return BoundCastInfo(&TimeOfDayCast<timestamp_tz_ns_t, dtime_tz_t>);
-    case LogicalTypeId::TIMESTAMP_NS:
-      // timestamp with time zone to timestamp (us)
-      return ReinterpretCast;
-    case LogicalTypeId::TIMESTAMP_TZ:
-      // timestamp with time zone (ns) to timestamp with time zone (us)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_tz_ns_t, timestamp_t,
-                                             TryCoarsenTimestamp>);
-    case LogicalTypeId::TIMESTAMP_MS:
-      // timestamp with time zone (ns) to timestamp (ms)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_tz_ns_t, timestamp_ms_t,
-                                             TryCoarsenTimestamp>);
-    case LogicalTypeId::TIMESTAMP_SEC:
-      // timestamp with time zone (ns) to timestamp (s)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_tz_ns_t, timestamp_sec_t,
-                                             TryCoarsenTimestamp>);
-    default:
-      return TryVectorNullCast;
-  }
-}
-
-BoundCastInfo DefaultCasts::TimestampNsCastSwitch(BindCastInput& input,
-                                                  const LogicalType& source,
-                                                  const LogicalType& target) {
-  // now switch on the result type
-  switch (target.id()) {
-    case LogicalTypeId::VARCHAR:
-      // timestamp (ns) to varchar
-      return BoundCastInfo(
-        &VectorCastHelpers::StringCast<timestamp_ns_t, duckdb::StringCast>);
-    case LogicalTypeId::DATE:
-      // timestamp (ns) to date
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<timestamp_ns_t, date_t,
-                                        duckdb::TryCast>);
-    case LogicalTypeId::TIME:
-      // timestamp (ns) to time
-      return BoundCastInfo(&TimeOfDayCast<timestamp_ns_t, dtime_t>);
-    case LogicalTypeId::TIME_NS:
-      // timestamp (ns) to time (ns)
-      return BoundCastInfo(&TimeOfDayCast<timestamp_ns_t, dtime_ns_t>);
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-      // timestamp (ns) to timestamp [with time zone] (us)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_ns_t, timestamp_t,
-                                             TryCoarsenTimestamp>);
-    case LogicalTypeId::TIMESTAMP_MS:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_ns_t, timestamp_ms_t,
-                                             TryCoarsenTimestamp>);
-    case LogicalTypeId::TIMESTAMP_SEC:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_ns_t, timestamp_sec_t,
-                                             TryCoarsenTimestamp>);
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return ReinterpretCast;
-    case LogicalTypeId::TIME_TZ:
-      return BoundCastInfo(&TimeOfDayCast<timestamp_ns_t, dtime_tz_t>);
-    default:
-      return TryVectorNullCast;
-  }
-}
-
-BoundCastInfo DefaultCasts::TimestampMsCastSwitch(BindCastInput& input,
-                                                  const LogicalType& source,
-                                                  const LogicalType& target) {
-  // now switch on the result type
-  switch (target.id()) {
-    case LogicalTypeId::VARCHAR:
-      // timestamp (ms) to varchar
-      return BoundCastInfo(
-        &VectorCastHelpers::StringCast<timestamp_ms_t,
-                                       duckdb::CastFromTimestampMS>);
-    case LogicalTypeId::DATE:
-      // timestamp (ms) to date
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_ms_t, date_t,
-                                             TryCastTimestampPart>);
-    case LogicalTypeId::TIME:
-      // timestamp (ms) to time
-      return BoundCastInfo(&TimeOfDayCast<timestamp_ms_t, dtime_t>);
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-      // timestamp (ms) to timestamp [with time zone] (us)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_ms_t, timestamp_t,
-                                             TryCastTimestampErrorMessage>);
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      // timestamp (ms) to timestamp [with time zone] (ns)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_ms_t, timestamp_ns_t,
-                                             TryCastTimestampErrorMessage>);
-    case LogicalTypeId::TIMESTAMP_SEC:
-      // timestamp (ms) to timestamp (s)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_ms_t, timestamp_sec_t,
-                                             TryCoarsenTimestamp>);
-    case LogicalTypeId::TIME_NS:
-      return BoundCastInfo(&TimeOfDayCast<timestamp_ms_t, dtime_ns_t>);
-    case LogicalTypeId::TIME_TZ:
-      return BoundCastInfo(&TimeOfDayCast<timestamp_ms_t, dtime_tz_t>);
-    default:
-      return TryVectorNullCast;
-  }
-}
-
-BoundCastInfo DefaultCasts::TimestampSecCastSwitch(BindCastInput& input,
-                                                   const LogicalType& source,
-                                                   const LogicalType& target) {
-  // now switch on the result type
-  switch (target.id()) {
-    case LogicalTypeId::VARCHAR:
-      // timestamp (s) to varchar
-      return BoundCastInfo(
-        &VectorCastHelpers::StringCast<timestamp_sec_t,
-                                       duckdb::CastFromTimestampSec>);
-    case LogicalTypeId::DATE:
-      // timestamp (s) to date
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_sec_t, date_t,
-                                             TryCastTimestampPart>);
-    case LogicalTypeId::TIME:
-      // timestamp (s) to time
-      return BoundCastInfo(&TimeOfDayCast<timestamp_sec_t, dtime_t>);
-    case LogicalTypeId::TIMESTAMP_MS:
-      // timestamp (s) to timestamp (ms)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_sec_t, timestamp_ms_t,
-                                             TryCastTimestampErrorMessage>);
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-      // timestamp (s) to timestamp [with time zone] (us)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_sec_t, timestamp_t,
-                                             TryCastTimestampErrorMessage>);
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      // timestamp (s) to timestamp [with time zone] (ns)
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastErrorLoop<timestamp_sec_t, timestamp_ns_t,
-                                             TryCastTimestampErrorMessage>);
-    case LogicalTypeId::TIME_NS:
-      return BoundCastInfo(&TimeOfDayCast<timestamp_sec_t, dtime_ns_t>);
-    case LogicalTypeId::TIME_TZ:
-      return BoundCastInfo(&TimeOfDayCast<timestamp_sec_t, dtime_tz_t>);
-    default:
-      return TryVectorNullCast;
-  }
-}
-BoundCastInfo DefaultCasts::IntervalCastSwitch(BindCastInput& input,
+BoundCastInfo DefaultCasts::TemporalCastSwitch(BindCastInput&,
                                                const LogicalType& source,
                                                const LogicalType& target) {
-  // now switch on the result type
-  switch (target.id()) {
-    case LogicalTypeId::VARCHAR:
-      // time to varchar
+  if (target.id() == LogicalTypeId::VARCHAR) {
+    return irs::Resolve<LogicalTemporalTypes>(source.id(), []<typename SRC> {
       return BoundCastInfo(
-        &VectorCastHelpers::StringCast<interval_t, duckdb::StringCast>);
-    case LogicalTypeId::TIME:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<interval_t, dtime_t, duckdb::TryCast>);
-    default:
-      return TryVectorNullCast;
+        &VectorCastHelpers::StringCast<SRC, duckdb::StringCast>);
+    });
   }
+  if (!LogicalTemporalTypes::Contains(target.id()) ||
+      (source.id() == LogicalTypeId::TIMESTAMP_TZ_NS &&
+       target.id() == LogicalTypeId::TIMESTAMP)) {
+    return TryVectorNullCast;
+  }
+  return irs::Resolve<LogicalTemporalTypes>(source.id(), [&]<typename SRC> {
+    return irs::Resolve<LogicalTemporalTypes>(
+      target.id(), []<typename DST> -> BoundCastInfo {
+        using To = WithoutZone<DST>::Type;
+        if constexpr (TemporalCast::Exists<SRC, To>()) {
+          return TemporalCastInfo<typename WithoutZone<SRC>::Type, To>();
+        } else {
+          return TryVectorNullCast;
+        }
+      });
+  });
 }
 
 }  // namespace duckdb

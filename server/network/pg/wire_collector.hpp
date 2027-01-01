@@ -24,10 +24,9 @@
 #include <absl/container/btree_map.h>
 
 #include <atomic>
-#include <iterator>
 #include <memory>
-#include <mutex>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <vector>
 
@@ -164,7 +163,7 @@ class WireSinkContext {
     rest.reset();
     rows.store(0, std::memory_order_relaxed);
     direct_committed.store(0, std::memory_order_relaxed);
-    std::lock_guard lock{_lock};
+    absl::MutexLock lock{_lock};
     _pending = {};
     _blocked.clear();
     queued_bytes.store(0, std::memory_order_relaxed);
@@ -179,7 +178,7 @@ class WireSinkContext {
   void PushChain(message::Chain&& chain) {
     const auto bytes = chain.bytes;
     {
-      std::lock_guard lock{_lock};
+      absl::MutexLock lock{_lock};
       _pending.Append(std::move(chain));
       queued_bytes.fetch_add(bytes, std::memory_order_relaxed);
     }
@@ -192,7 +191,7 @@ class WireSinkContext {
 
   void PushBatch(duckdb::idx_t batch, message::Chain&& chain) {
     if (IsAhead(batch)) {
-      std::lock_guard lock{_lock};
+      absl::MutexLock lock{_lock};
       if (IsAhead(batch)) {
         _ahead_bytes.fetch_add(chain.bytes, std::memory_order_relaxed);
         _ahead[batch].Append(std::move(chain));
@@ -207,7 +206,7 @@ class WireSinkContext {
       return false;
     }
     {
-      std::lock_guard lock{_lock};
+      absl::MutexLock lock{_lock};
       if (!IsAhead(batch) ||
           _ahead_bytes.load(std::memory_order_relaxed) <= ahead_max) {
         return false;
@@ -225,7 +224,7 @@ class WireSinkContext {
     size_t bytes = 0;
     std::vector<duckdb::InterruptState> ready;
     {
-      std::lock_guard lock{_lock};
+      absl::MutexLock lock{_lock};
       if (!IsAhead(batch)) {
         return;
       }
@@ -249,8 +248,8 @@ class WireSinkContext {
   // Session side: the whole accumulated chain, or nullopt. Its rows go out in
   // the order they got queued, so the splice takes everything in one move.
   std::optional<message::Chain> PopChain() {
-    std::lock_guard lock{_lock};
-    if (_pending.head == nullptr) {
+    absl::MutexLock lock{_lock};
+    if (!_pending.head) {
       return std::nullopt;
     }
     auto chain = std::move(_pending);  // move-ctor leaves _pending empty
@@ -263,7 +262,7 @@ class WireSinkContext {
   // drain would sleep forever.
   void BlockSink(const duckdb::InterruptState& state) {
     {
-      std::lock_guard lock{_lock};
+      absl::MutexLock lock{_lock};
       _blocked.push_back(state);
     }
     task->RequestRun();
@@ -275,7 +274,7 @@ class WireSinkContext {
   void UnblockSinks(bool under_cap, bool force_all = false) {
     std::vector<duckdb::InterruptState> ready;
     {
-      std::lock_guard lock{_lock};
+      absl::MutexLock lock{_lock};
       if (!force_all && !under_cap) {
         return;
       }
@@ -287,13 +286,13 @@ class WireSinkContext {
   void Discard() {
     std::vector<duckdb::InterruptState> ready;
     {
-      std::lock_guard lock{_lock};
+      absl::MutexLock lock{_lock};
       _pending = {};
       _ahead.clear();
       queued_bytes.store(0, std::memory_order_relaxed);
       _ahead_bytes.store(0, std::memory_order_relaxed);
       ready.swap(_early);
-      absl::c_move(_blocked, std::back_inserter(ready));
+      ready.append_range(std::views::as_rvalue(_blocked));
       _blocked.clear();
     }
     duckdb::CallbackAll(ready);
@@ -333,16 +332,20 @@ class KeptRows {
  public:
   KeptRows(duckdb::ClientContext& context, WireSinkContext& wire);
 
-  duckdb::idx_t Write(duckdb::ClientContext& context, message::Buffer& out,
-                      duckdb::idx_t limit);
+  uint64_t End() const noexcept { return _begin + _rows->Count(); }
+
+  void SetFormats(duckdb::ClientContext& context, const WireSinkContext& wire);
+
+  uint64_t Write(duckdb::ClientContext& context, message::Buffer& out,
+                 uint64_t row, uint64_t limit, bool backward);
 
  private:
   std::unique_ptr<duckdb::ColumnDataCollection> _rows;
   duckdb::ColumnDataScanState _scan;
   duckdb::DataChunk _chunk;
   duckdb::DataChunk* _page = nullptr;
-  duckdb::idx_t _offset = 0;
-  RowEncoder _encoder;
+  uint64_t _begin = 0;
+  std::optional<RowEncoder> _encoder;
 };
 
 // get_result_collector hook: returns the wire collector when a WireSinkContext

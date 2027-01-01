@@ -14,8 +14,9 @@
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
@@ -34,12 +35,9 @@ namespace duckdb {
 
 static optional_ptr<ColumnWriter> FindChildWriterByName(ColumnWriter& parent,
                                                         const char* name) {
-  for (auto& child : parent.ChildWriters()) {
-    if (child->Schema().name == name) {
-      return *child;
-    }
-  }
-  return nullptr;
+  return irs::FindIf(parent.ChildWriters(), [&](const auto& child) {
+    return child->Schema().name == name;
+  });
 }
 
 static void MarkTypedValueShreddingGroupsRequired(ColumnWriter& typed_value);
@@ -71,15 +69,6 @@ static void MarkTypedValueShreddingGroupsRequired(ColumnWriter& typed_value) {
 
 idx_t VariantColumnWriter::FinalizeSchema(
   std::vector<duckdb_parquet::SchemaElement>& schemas) {
-  idx_t schema_idx = schemas.size();
-
-  auto& schema = Schema();
-  schema.SetSchemaIndex(schema_idx);
-
-  auto& repetition_type = schema.repetition_type;
-  auto& name = schema.name;
-  auto& field_id = schema.field_id;
-
   // Mark shredded field/element groups REQUIRED (reserved Parquet names only)
   auto typed_value = FindChildWriterByName(*this, "typed_value");
   if (typed_value) {
@@ -87,26 +76,12 @@ idx_t VariantColumnWriter::FinalizeSchema(
   }
 
   // variant group
-  duckdb_parquet::SchemaElement top_element;
-  top_element.repetition_type = repetition_type;
-  top_element.num_children = NumericCast<int32_t>(child_writers.size());
+  const auto unique_columns = StructColumnWriter::FinalizeSchema(schemas);
+  auto& top_element = schemas[SchemaIndex()];
   top_element.logicalType.__isset.VARIANT = true;
   top_element.logicalType.VARIANT.__isset.specification_version = true;
   top_element.logicalType.VARIANT.specification_version = 1;
   top_element.__isset.logicalType = true;
-  top_element.__isset.num_children = true;
-  top_element.__isset.repetition_type = true;
-  top_element.name = writer.KeepString(name);
-  if (field_id.IsValid()) {
-    top_element.__isset.field_id = true;
-    top_element.field_id = NumericCast<int32_t>(field_id.GetIndex());
-  }
-  schemas.push_back(std::move(top_element));
-
-  idx_t unique_columns = 0;
-  for (auto& child_writer : child_writers) {
-    unique_columns += child_writer->FinalizeSchema(schemas);
-  }
   return unique_columns;
 }
 
@@ -146,9 +121,10 @@ LogicalType VariantColumnWriter::TransformTypedValueRecursive(
     case LogicalTypeId::MAP:
     case LogicalTypeId::VARIANT:
     case LogicalTypeId::ARRAY:
-      throw BinderException(
-        "'%s' can't appear inside a 'typed_value' shredded type!",
-        type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("'", type.ToString(),
+                "' can't appear inside a 'typed_value' shredded type!"));
     default:
       return type;
   }
@@ -183,10 +159,11 @@ static std::unique_ptr<FunctionData> BindTransform(
       ExpressionBinder::GetExpressionReturnType(shredding);
     expr_return_type = LogicalType::NormalizeType(expr_return_type);
     if (expr_return_type.id() != LogicalTypeId::VARCHAR) {
-      throw BinderException(
-        "Optional second argument 'shredding' has to be of type VARCHAR, i.e: "
-        "'STRUCT(my_field BOOLEAN)', found type: '%s' instead",
-        expr_return_type);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("Optional second argument 'shredding' has to be of type "
+                "VARCHAR, i.e: 'STRUCT(my_field BOOLEAN)', found type: '",
+                expr_return_type.ToString(), "' instead"));
     }
     auto type_str = input.GetNonNullConstant(1);
     auto shredded_type = input.GetNamedType(StringValue::Get(type_str));
@@ -212,15 +189,9 @@ static void ToParquetVariantWriteFunction(DataChunk& input,
                                           Vector& result) {
   ToParquetVariantFunction(input, state, result);
   // Preserve SQL NULL at the VARIANT group.
-  auto validity = input.data[0].Validity();
-  if (validity.CannotHaveNull()) {
-    return;
-  }
-  for (idx_t i = 0; i < input.size(); i++) {
-    if (!validity.IsValid(i)) {
-      FlatVector::SetNull(result, i, true);
-    }
-  }
+  ValidityMask valid(input.size());
+  valid.Combine(input.data[0], input.size());
+  FlatVector::SetNulls(result, valid, input.size());
 }
 
 ScalarFunction VariantColumnWriter::GetTransformFunction(bool preserve_nulls) {

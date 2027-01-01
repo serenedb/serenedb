@@ -15,7 +15,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <memory>
-#include <queue>
+#include <span>
 #include <vector>
 
 #include "iresearch/parallel/interrupt.hpp"
@@ -67,7 +67,7 @@ class BufferedData {
   BufferedData(Type type, sdb::ConnectionContext& context,
                ResultLifetime lifetime, ResultFormatContext format_context,
                std::shared_ptr<ResultFormat> format);
-  virtual ~BufferedData();
+  virtual ~BufferedData() = default;
 
  public:
   //! The retention this buffer serves. UNDECIDED until the consumer's first
@@ -115,16 +115,22 @@ class BufferedData {
   }
   //! The highest number of bytes the buffer ever queued. This is what the cap
   //! governs
-  virtual idx_t PeakBufferedBytes() = 0;
+  idx_t PeakBufferedBytes() {
+    absl::MutexLock lock(glock);
+    return peak_buffered_bytes;
+  }
   //! Queued bytes plus the units parked producers hold, as
   //! system.peak_streaming_buffer_size reports
-  virtual idx_t PeakStreamingBytes() = 0;
+  idx_t PeakStreamingBytes() {
+    absl::MutexLock lock(glock);
+    return peak_streaming_bytes;
+  }
   //! Whether a producer is parked for space.
   virtual bool HasBlockedSink() = 0;
   //! Whether a unit is ready for the consumer to pop.
   virtual bool HasObservableUnit() = 0;
   //! Debug assert that no blocked sinks exist.
-  virtual void AssertNoBlockedSinks() = 0;
+  void AssertNoBlockedSinks() { D_ASSERT(!HasBlockedSink()); }
   //! An owned, exactly-sized copy: the producer reuses its output chunk, and
   //! the copy's GetDataSize is what the cap counts
   static std::unique_ptr<DataChunk> CopyForBuffering(DataChunk& chunk);
@@ -152,7 +158,22 @@ class BufferedData {
   virtual bool ReplenishSatisfied() = 0;
   //! Pops below this mark restart blocked sinks. The floor keeps it reachable
   //! for tiny buffers
-  static idx_t LowWaterMark(idx_t capacity);
+  static idx_t LowWaterMark(idx_t capacity) {
+    return std::max<idx_t>(capacity / 2, 1);
+  }
+  void NotePeaks(idx_t queued_bytes) ABSL_EXCLUSIVE_LOCKS_REQUIRED(glock) {
+    peak_buffered_bytes = std::max(peak_buffered_bytes, queued_bytes);
+    peak_streaming_bytes =
+      std::max(peak_streaming_bytes, queued_bytes + parked_bytes);
+  }
+  //! Invoked outside glock: Callback() takes the executor lock. A throw here
+  //! terminates the query, and teardown reclaims the parked tasks
+  void InvokeUnblocks(std::span<const BlockedSink> to_unblock)
+    ABSL_LOCKS_EXCLUDED(glock) {
+    for (auto& blocked : to_unblock) {
+      blocked.state.Callback();
+    }
+  }
 
  protected:
   //! This is weak to avoid a cyclical reference
@@ -168,6 +189,10 @@ class BufferedData {
   //! Producers parked with their first chunk unconsumed, until the retention is
   //! decided
   std::vector<InterruptState> undecided_sinks ABSL_GUARDED_BY(glock);
+  //! Counted by the streaming peak, never against the cap
+  idx_t parked_bytes ABSL_GUARDED_BY(glock) = 0;
+  idx_t peak_buffered_bytes ABSL_GUARDED_BY(glock) = 0;
+  idx_t peak_streaming_bytes ABSL_GUARDED_BY(glock) = 0;
   const ResultFormatContext format_context;
   //! Set at construction and never changed afterwards, so workers read these
   //! without synchronization

@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -50,7 +50,7 @@ SET threads = 4
 
 
 statement ok
-SET sdb_faults = 'classify_segments_keep_dead';
+SET GLOBAL sdb_faults = 'classify_segments_keep_dead';
 
 
 statement ok
@@ -95,7 +95,7 @@ terms
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query

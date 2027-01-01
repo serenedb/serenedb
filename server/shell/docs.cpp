@@ -76,8 +76,7 @@ bool DocsCompletions(const char* line, duckdb::idx_t length,
   static constexpr const char* kPrefixes[] = {".docs ", ".doc "};
   for (auto* prefix : kPrefixes) {
     const std::string marker(prefix);
-    if (text.size() < marker.size() ||
-        text.compare(0, marker.size(), marker) != 0) {
+    if (text.size() < marker.size() || !text.starts_with(marker)) {
       continue;
     }
     argument_start = marker.size();
@@ -130,7 +129,7 @@ MetadataResult ShowDocumentation(ShellState& state,
       end = rendered.size();
     }
     widest = std::max(
-      widest, ShellState::RenderLength(rendered.c_str() + begin, end - begin));
+      widest, ShellState::RenderLength({rendered.data() + begin, end - begin}));
     line_count++;
     begin = end + 1;
   }

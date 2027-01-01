@@ -40,8 +40,9 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "server/remote/iceberg/logging.hpp"
@@ -280,7 +281,7 @@ class Planning final {
       return false;
     }
     for (auto poll = kFirstPoll;; poll = std::min(poll * 2, kLastPoll)) {
-      const auto root = answer->GetRoot();
+      const auto& root = answer->GetRoot();
       const auto status = TextOf(root, "status");
       if (status == "completed") {
         auto completed =
@@ -289,8 +290,9 @@ class Planning final {
         if (auto& credentials = completed.object_5.storage_credentials) {
           _result.storage_credentials = std::move(*credentials);
         }
-        if (root.GetMember("plan-id").IsString()) {
-          _plan = TextOf(root, "plan-id");
+        if (const auto* plan = root.Get("plan-id");
+            plan && plan->type == JSONValueType::STRING) {
+          _plan = plan->GetString();
         }
         return true;
       }
@@ -305,12 +307,13 @@ class Planning final {
     }
   }
 
-  static std::string_view TextOf(JSONValue object, const char* name) {
-    const auto value = object.GetMember(name);
-    if (!value.IsString()) {
+  static std::string_view TextOf(const JSONNode& object,
+                                 std::string_view name) {
+    const auto* value = object.Get(name);
+    if (!value || value->type != JSONValueType::STRING) {
       Refuse("\"", name, "\" is not a string");
     }
-    return value.GetString();
+    return value->GetString();
   }
 
   void Add(rest_api_objects::ScanTasks tasks) {
@@ -415,7 +418,7 @@ class Planning final {
       DUCKDB_LOG(_call.session, IcebergLogType,
                  "Iceberg server-side scan planning failed to cancel plan "
                  "'%s' during cleanup: %s",
-                 _plan, ErrorData{error}.Message());
+                 _plan, irs::pg::FullMessage(irs::pg::ToSqlError(error)));
     }
   }
 

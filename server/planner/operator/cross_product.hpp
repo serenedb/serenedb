@@ -26,7 +26,9 @@ class LogicalCrossProduct : public LogicalUnconditionalJoin {
 
  public:
   LogicalCrossProduct(std::unique_ptr<LogicalOperator> left,
-                      std::unique_ptr<LogicalOperator> right);
+                      std::unique_ptr<LogicalOperator> right)
+    : LogicalUnconditionalJoin(LogicalOperatorType::LOGICAL_CROSS_PRODUCT,
+                               std::move(left), std::move(right)) {}
 
  public:
   static std::unique_ptr<LogicalOperator> Create(

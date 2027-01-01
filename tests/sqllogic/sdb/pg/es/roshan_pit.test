@@ -1,0 +1,149 @@
+control substitution on
+
+statement ok
+CALL es_create_index('roshan_pit', '{"mappings":{"properties":{"hero":{"type":"keyword"},"alive":{"type":"boolean"},"respawn":{"type":"date"},"gold":{"type":"float"}}}}');
+
+let full_id
+SELECT repeat('🪝', 128);
+
+statement count 1
+INSERT INTO es.roshan_pit SELECT * FROM es_doc('roshan_pit', '${full_id}', '{"hero":"Pudge","alive":"false","gold":"322.5","respawn":2022}');
+
+query
+SELECT octet_length(encode(_id)) AS bytes, hero, alive, gold, respawn FROM es.roshan_pit;
+----
+bytes	hero	alive	gold	respawn
+512	Pudge	f	322.5	2022-01-01 00:00:00
+
+statement error
+SELECT * FROM es_doc('roshan_pit', '${full_id}!', '{}');
+----
+db error: ERROR: id [🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝🪝!] is too long, must be no longer than 512 bytes but was: 513
+
+
+statement error
+CALL es_create_index(NULL, '{}');
+----
+db error: ERROR: index name cannot be NULL
+
+
+statement error
+SELECT * FROM es_doc(NULL, '322', '{}');
+----
+db error: ERROR: index name cannot be NULL
+
+
+statement error
+SELECT * FROM es_doc('roshan_pit', '322', NULL);
+----
+db error: ERROR: es_doc id and body cannot be NULL
+
+
+statement error
+SELECT * FROM es_bulk('roshan_pit', NULL);
+----
+db error: ERROR: es_bulk body cannot be NULL
+
+
+statement error
+INSERT INTO es.roshan_pit SELECT * FROM es_doc('roshan_pit', 'hook', '{"hero":322}');
+----
+db error: ERROR: failed to parse field [hero] for index [roshan_pit]: expected a string
+
+
+statement error
+INSERT INTO es.roshan_pit SELECT * FROM es_doc('roshan_pit', 'hook', '{"alive":"maybe"}');
+----
+db error: ERROR: failed to parse field [alive] for index [roshan_pit]: expected a boolean
+
+
+statement error
+INSERT INTO es.roshan_pit SELECT * FROM es_doc('roshan_pit', 'hook', '{"respawn":1.5}');
+----
+db error: ERROR: failed to parse field [respawn] for index [roshan_pit]: expected epoch milliseconds
+
+
+statement error
+INSERT INTO es.roshan_pit SELECT * FROM es_doc('roshan_pit', 'hook', '{"respawn":"pord weather"}');
+----
+db error: ERROR: failed to parse field [respawn] for index [roshan_pit]: expected an ISO-8601 date or epoch milliseconds
+
+
+statement error
+INSERT INTO es.roshan_pit SELECT * FROM es_bulk('roshan_pit', '{"index":{"_id":"chinchopa"}}
+{"hero":"Chinchopa"}
+{"index":{}, "create":{}}
+{"hero":"Rubick"}
+');
+----
+db error: ERROR: Malformed action/metadata line [3]: expected a single action
+
+
+statement error
+INSERT INTO es.roshan_pit SELECT * FROM es_bulk('roshan_pit', '{"index":{"_id":"chinchopa"}}
+{"hero":"Chinchopa"}
+{"create":["hook"]}
+{"hero":"Rubick"}
+');
+----
+db error: ERROR: Malformed action/metadata line [3]: expected an object value
+
+
+statement error
+INSERT INTO es.roshan_pit SELECT * FROM es_bulk('roshan_pit', '{"index":{"_id":"chinchopa"}}
+{"hero":"Chinchopa"}
+{"index":{"_index":false}}
+{"hero":"Rubick"}
+');
+----
+db error: ERROR: Malformed action/metadata line [3]: _index must match the request index [roshan_pit]
+
+
+statement error
+INSERT INTO es.roshan_pit SELECT * FROM es_bulk('roshan_pit', '{"index":{"_id":"chinchopa"}}
+{"hero":"Chinchopa"}
+{}
+{"hero":"Rubick"}
+');
+----
+db error: ERROR: Malformed action/metadata line [3]: expected FIELD_NAME
+
+
+statement error
+INSERT INTO es.roshan_pit SELECT * FROM es_bulk('roshan_pit', '{"index":{"_id":"chinchopa"}}
+{"hero":"Chinchopa"}
+{"create":{}}
+{"hero":"Rubick}
+');
+----
+db error: ERROR: failed to parse document on line [4] for index [roshan_pit]
+
+
+statement count 2
+INSERT INTO es.roshan_pit SELECT * FROM es_bulk('roshan_pit',
+  '{"index":{"_id":"chinchopa","_index":"roshan_pit"}}' || chr(13) || chr(10) ||
+  '{"hero":"Chinchopa","gold":0.5,"alive":"true"}' || chr(13) || chr(10) ||
+  '{"create":{"_id":"ward"}}' || chr(13) || chr(10) ||
+  '{"hero":"Observer Ward","gold":"","alive":""}');
+
+query
+SELECT hero, alive, gold FROM es.roshan_pit ORDER BY hero;
+----
+hero	alive	gold
+Chinchopa	t	0.5
+Observer Ward	f	NULL
+Pudge	f	322.5
+
+query
+SELECT _id, length(hero) AS symbols
+FROM es_bulk('roshan_pit',
+  '{"create":{"_id":"pudge"}}' || chr(10) || '{"hero":"' || repeat('g', 530000) || '"}' || chr(10) ||
+  '{"index":{"_id":"ward"}}' || chr(10) || '{"hero":"gg"}' || chr(10))
+ORDER BY _id;
+----
+_id	symbols
+pudge	530000
+ward	2
+
+statement ok
+CALL es_drop_index('roshan_pit');

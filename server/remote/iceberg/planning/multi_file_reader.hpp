@@ -17,7 +17,10 @@
 #include <span>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/planner/filter/table_filter.hpp"
@@ -58,28 +61,25 @@ struct IcebergMultiFileReaderGlobalState : public MultiFileReaderGlobalState {
   ~IcebergMultiFileReaderGlobalState() override;
 
   void CacheEqualityDeleteReadState(
-    idx_t file_list_idx,
-    std::unique_ptr<IcebergEqualityDeleteReadState> read_state) {
+    idx_t file_list_idx, IcebergEqualityDeleteReadState&& read_state) {
     absl::MutexLock guard(equality_delete_read_state_lock);
-    auto& cached_state = equality_delete_read_states[file_list_idx];
-    if (cached_state) {
-      throw InternalException(
-        "Equality-delete state was initialized twice for file-list index %llu",
-        file_list_idx);
+    if (!equality_delete_read_states
+           .try_emplace(file_list_idx, std::move(read_state))
+           .second) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Equality-delete state was initialized twice for file-list index ",
+          file_list_idx));
     }
-    cached_state = std::move(read_state);
   }
 
-  const IcebergEqualityDeleteReadState& GetEqualityDeleteReadState(
+  const IcebergEqualityDeleteReadState* FindEqualityDeleteReadState(
     idx_t file_list_idx) const {
     absl::MutexLock guard(equality_delete_read_state_lock);
     auto entry = equality_delete_read_states.find(file_list_idx);
-    if (entry == equality_delete_read_states.end()) {
-      throw InternalException(
-        "Equality-delete state was not initialized for file-list index %llu",
-        file_list_idx);
-    }
-    return *entry->second;
+    return entry == equality_delete_read_states.end() ? nullptr
+                                                      : &entry->second;
   }
 
   IcebergEqualityDeleteFastFilter::BuildResult
@@ -92,10 +92,9 @@ struct IcebergMultiFileReaderGlobalState : public MultiFileReaderGlobalState {
 
  private:
   mutable absl::Mutex equality_delete_read_state_lock;
-  //! The values are heap allocated so references remain stable while other
-  //! files are initialized in parallel.
-  irs::containers::FlatHashMap<idx_t,
-                               std::unique_ptr<IcebergEqualityDeleteReadState>>
+  //! References to the values remain stable while other files are initialized
+  //! in parallel.
+  irs::containers::NodeHashMap<idx_t, IcebergEqualityDeleteReadState>
     equality_delete_read_states;
   IcebergEqualityDeleteFastFilterCache equality_delete_fast_filter_cache;
 };
@@ -110,7 +109,9 @@ struct IcebergMultiFileReader : public MultiFileReader {
 
  public:
   static std::unique_ptr<MultiFileReader> CreateInstance(
-    const BoundTableFunction& table);
+    const BoundTableFunction& table) {
+    return std::make_unique<IcebergMultiFileReader>(table.function_info);
+  }
   static OpenFileInfo FileInfo(const std::string& path,
                                const std::string& format, int64_t size,
                                std::optional<int64_t> first_row_id,
@@ -143,7 +144,9 @@ struct IcebergMultiFileReader : public MultiFileReader {
     ClientContext& context, const MultiFileOptions& file_options,
     const MultiFileReaderBindData& bind_data, const MultiFileList& file_list,
     std::span<const MultiFileColumnDefinition> global_columns,
-    const std::vector<ColumnIndex>& global_column_ids) override;
+    const std::vector<ColumnIndex>& global_column_ids) override {
+    return std::make_unique<IcebergMultiFileReaderGlobalState>(file_list);
+  }
   ReaderInitializeType InitializeReader(
     MultiFileReaderData& reader_data, const MultiFileBindData& bind_data,
     const std::vector<MultiFileColumnDefinition>& global_columns,

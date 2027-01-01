@@ -37,6 +37,8 @@
 #include <variant>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -88,10 +90,9 @@ struct DefaultAcl {
 #include "server/catalog/system/generated/acl_defaults.gen.inc"
 
 const DefaultAcl* FindDefaultAcl(std::string_view type) {
-  const auto it = absl::c_find_if(kDefaultAcls, [&](const DefaultAcl& acl) {
+  return irs::FindIf(kDefaultAcls, [&](const DefaultAcl& acl) {
     return !type.empty() && type[0] == acl.objtype;
   });
-  return it == std::end(kDefaultAcls) ? nullptr : &*it;
 }
 
 std::unique_ptr<duckdb::FunctionData> AclDefaultBind(
@@ -162,7 +163,7 @@ void ExplodeAcl(const catalog::CatalogView& view, std::string_view text,
                 std::vector<ExplodedAcl>& rows) {
   Grant grant;
   if (auto error = ParseAcl(text, view, true, grant)) {
-    THROW_SQL_ERROR_FROM_DATA(std::move(*error));
+    irs::ThrowSqlError(std::move(*error));
   }
   for (const auto& privilege : catalog::kAclPrivileges) {
     if (Any(grant.rights & privilege.mode)) {
@@ -224,18 +225,12 @@ void WriteAcls(std::span<const ExplodedAcl> rows, duckdb::DataChunk& output) {
 
 AclMode ModeOf(std::string_view keyword, std::string_view written,
                AclMode allowed) {
-  if (absl::EqualsIgnoreCase(keyword, "TEMP")) {
-    keyword = "TEMPORARY";
-  }
-  const auto it = absl::c_find_if(
-    catalog::kAclPrivileges, [&](const catalog::AclPrivilege& privilege) {
-      return absl::EqualsIgnoreCase(privilege.keyword, keyword);
-    });
-  if (it == std::end(catalog::kAclPrivileges) || !Any(it->mode & allowed)) {
+  const auto mode = catalog::FindPrivilege(keyword, allowed);
+  if (!mode) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("unrecognized privilege type: \"", written, "\""));
   }
-  return it->mode;
+  return *mode;
 }
 
 struct Requested {
@@ -568,6 +563,9 @@ constexpr PrivilegeKind kLargeObjectPrivilege{"has_largeobject_privilege",
 std::optional<std::span<const Grant>> AclOf(const Session& session,
                                             const ObjectAddress& address) {
   const auto [classid, objid, objsubid] = address;
+  if (classid == 0 && objid == 0) {
+    return std::nullopt;
+  }
   if (!absl::c_linear_search(kAclClasses, classid)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("unrecognized class ID: ", classid));
@@ -709,7 +707,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
     const bool role_given = width == (_kind.of_column ? 4 : 3);
     const duckdb::idx_t object = role_given ? 1 : 0;
     const Arguments arguments{
-      .role = role_given ? &formats[0] : nullptr,
+      .role = role_given ? formats.data() : nullptr,
       .object = formats[object],
       .column = _kind.of_column ? &formats[object + 1] : nullptr,
       .privileges = formats[width - 1],
@@ -929,7 +927,7 @@ void RegisterPrivilegeFunctions(
   for (const auto& objects : shapes) {
     for (const auto& role : roles) {
       auto arguments = role;
-      arguments.insert(arguments.end(), objects.begin(), objects.end());
+      arguments.append_range(objects);
       arguments.emplace_back(duckdb::LogicalType::VARCHAR);
       duckdb::ScalarFunction function{std::move(arguments),
                                       duckdb::LogicalType::BOOLEAN,

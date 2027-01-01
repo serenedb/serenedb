@@ -22,6 +22,7 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -32,5 +33,15 @@ bool ReadXml(std::string_view body,
              absl::FunctionRef<void(int depth, std::string_view name,
                                     std::string_view text)>
                end);
+
+struct XmlRoot {
+  std::string name;
+  std::string code;
+  std::string message;
+  std::string value;
+};
+
+std::optional<XmlRoot> ParseXmlRoot(std::string_view body,
+                                    std::string_view value);
 
 }  // namespace irs::cloud

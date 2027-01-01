@@ -11,10 +11,12 @@
 
 #include "server/planner/expression/aggregate.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/types/hash.hpp"
+#include "iresearch/utils/meta/are_equal.hpp"
+#include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/generic/common.hpp"
 #include "server/function/serialization.hpp"
@@ -34,13 +36,8 @@ BoundAggregateExpression::BoundAggregateExpression(
     children(std::move(children)),
     bind_info(std::move(bind_info)),
     aggr_type(aggr_type),
-    state_export_mode(AggregateStateExportMode::NONE),
     filter(std::move(filter)) {
   D_ASSERT(!this->function.GetName().empty());
-}
-
-bool BoundAggregateExpression::IsNodeVolatile() const {
-  return function.GetStability() == FunctionStability::VOLATILE;
 }
 
 std::string BoundAggregateExpression::ToString() const {
@@ -72,11 +69,12 @@ void AggregateNameFormatter::operator()(
   }
 }
 
-hash_t BoundAggregateExpression::NodeHash() const {
-  hash_t result = Expression::NodeHash();
-  result = CombineHash(result, function.Hash());
-  result = CombineHash(result, duckdb::Hash(IsDistinct()));
-  return result;
+void BoundAggregateExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(function, aggr_type, state_export_mode, filter != nullptr);
+  if (order_bys) {
+    BoundOrderByNode::HashModifiers(hasher, order_bys->orders);
+  }
 }
 
 bool BoundAggregateExpression::Equals(const BaseExpression& other_p) const {
@@ -84,33 +82,18 @@ bool BoundAggregateExpression::Equals(const BaseExpression& other_p) const {
     return false;
   }
   auto& other = downCast<BoundAggregateExpression>(other_p);
-  if (other.aggr_type != aggr_type) {
-    return false;
-  }
-  if (other.function != function) {
-    return false;
-  }
-  if (children.size() != other.children.size()) {
-    return false;
-  }
-  if (!Expression::Equals(other.filter, filter)) {
-    return false;
-  }
-  for (idx_t i = 0; i < children.size(); i++) {
-    if (!Expression::Equals(*children[i], *other.children[i])) {
-      return false;
-    }
-  }
-  if (state_export_mode != other.state_export_mode) {
-    return false;
-  }
-  if (!FunctionData::Equals(bind_info.get(), other.BindInfo().get())) {
-    return false;
-  }
-  if (!BoundOrderModifier::Equals(order_bys, other.order_bys)) {
-    return false;
-  }
-  return true;
+  return aggr_type == other.aggr_type &&
+         state_export_mode == other.state_export_mode &&
+         function == other.function &&
+         Expression::ListEquals(children, other.children) &&
+         absl::c_equal(children, other.children,
+                       [](const auto& lhs, const auto& rhs) {
+                         return lhs->GetReturnType().EqualsIncludingCollation(
+                           rhs->GetReturnType());
+                       }) &&
+         Expression::Equals(filter, other.filter) &&
+         FunctionData::Equals(bind_info.get(), other.bind_info.get()) &&
+         irs::utils::AreEqual(order_bys, other.order_bys);
 }
 
 bool BoundAggregateExpression::IsNullWithoutRows() const {
@@ -118,26 +101,34 @@ bool BoundAggregateExpression::IsNullWithoutRows() const {
          Expression::PropagatesNullValues();
 }
 
+Value BoundAggregateExpression::ValueWithoutRows(ArenaAllocator& arena) const {
+  // initialize an empty aggregate state and finalize it immediately
+  const auto state_size = function.GetStateSize(bind_info.get());
+  auto state = std::make_unique_for_overwrite<data_t[]>(state_size);
+  Vector state_vector(LogicalType::POINTER, 1);
+  SetStateAddresses(state_vector, state.get(), state_size, 1);
+  const AggregateStates states(function, bind_info.get(), state_vector, 1,
+                               arena);
+  Vector result(GetReturnType(), 1);
+  AggregateFinalizeInputData input(*this, arena);
+  function.GetStateFinalizeCallback()(state_vector, input, result, 1, 0);
+  return result.GetValue(0);
+}
+
 bool BoundAggregateExpression::PropagatesNullValues() const {
   const auto type = GetReturnType().InternalType();
   return type != PhysicalType::LIST && type != PhysicalType::STRUCT &&
-         type != PhysicalType::ARRAY && IsNullWithoutRows();
+         type != PhysicalType::ARRAY &&
+         !function.GetDefinition()->KeepsNullRows() && IsNullWithoutRows();
 }
 
 std::unique_ptr<Expression> BoundAggregateExpression::Copy() const {
-  std::vector<std::unique_ptr<Expression>> new_children;
-  new_children.reserve(children.size());
-  for (auto& child : children) {
-    new_children.push_back(child->Copy());
-  }
-  auto new_bind_info = bind_info ? bind_info->Copy() : nullptr;
-  auto new_filter = filter ? filter->Copy() : nullptr;
   auto copy = std::make_unique<BoundAggregateExpression>(
-    function, std::move(new_children), std::move(new_filter),
-    std::move(new_bind_info), aggr_type);
+    function, irs::utils::CopyOf(children), irs::utils::CopyOf(filter),
+    irs::utils::CopyOf(bind_info), aggr_type);
   copy->CopyProperties(*this);
   copy->state_export_mode = state_export_mode;
-  copy->order_bys = order_bys ? order_bys->Copy() : nullptr;
+  copy->order_bys = irs::utils::CopyOf(order_bys);
   return std::move(copy);
 }
 
@@ -177,7 +168,7 @@ std::unique_ptr<Expression> BoundAggregateExpression::Deserialize(
                                                AggregateStateExportMode::NONE);
   if (result->state_export_mode == AggregateStateExportMode::STATE_EXPORT) {
     if (!return_type.IsAggregateState()) {
-      throw SerializationException(
+      deserializer.ThrowInvalid(
         "Aggregate State export should return an aggregate state type");
     }
     ExportAggregateFunction::SetStateExport(*result, return_type);

@@ -1,0 +1,107 @@
+statement ok
+CREATE TABLE pending_append(i INTEGER PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE pending_readers(id BIGINT);
+
+
+connection writer
+statement ok
+SET threads = 4;
+
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_wal_sync';
+
+
+connection writer
+statement async ok
+INSERT INTO pending_append SELECT i FROM generate_series(1, 200000) AS t(i);
+
+
+statement ok retry 40 backoff 250ms
+SET GLOBAL sdb_faults = '-pause_wal_sync:parked';
+
+
+connection first
+statement ok
+BEGIN;
+
+
+connection first
+query
+SELECT count(*) AS rows FROM pending_append;
+----
+rows
+0
+
+
+connection second
+statement ok
+BEGIN;
+
+
+connection second
+query
+SELECT count(*) AS matches FROM pending_append WHERE i = 7;
+----
+matches
+0
+
+
+connection first
+statement ok
+INSERT INTO pending_readers VALUES (txid_current());
+
+
+connection second
+statement ok
+INSERT INTO pending_readers VALUES (txid_current());
+
+
+connection first
+query
+SELECT count(*) AS rows FROM pending_append;
+----
+rows
+0
+
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_wal_sync:release';
+
+
+connection writer
+wait
+
+
+connection first
+statement ok
+COMMIT;
+
+
+connection second
+statement ok
+COMMIT;
+
+
+query
+SELECT count(*) AS readers FROM (SELECT DISTINCT id FROM pending_readers) AS distinct_readers;
+----
+readers
+2
+
+
+query
+SELECT count(*) AS rows FROM pending_append;
+----
+rows
+200000
+
+
+query
+SELECT count(*) AS matches FROM pending_append WHERE i = 7;
+----
+matches
+1

@@ -4,7 +4,6 @@ sdb_unity_sources(
     sereneserver
     parser
     base_expression.cpp
-    common_table_expression_info.cpp
     expression_depth_check.cpp
     expression_util.cpp
     keyword_helper.cpp
@@ -28,8 +27,6 @@ sdb_unity_sources(
     sereneserver
     parser_expression
     expression/array_operator.cpp
-    expression/between.cpp
-    expression/case.cpp
     expression/cast.cpp
     expression/collate.cpp
     expression/columnref.cpp
@@ -37,14 +34,11 @@ sdb_unity_sources(
     expression/conjunction.cpp
     expression/constant.cpp
     expression/constant_from_value.cpp
-    expression/default.cpp
     expression/function.cpp
     expression/lambda.cpp
     expression/lambdaref.cpp
     expression/operator.cpp
-    expression/parameter.cpp
     expression/pattern.cpp
-    expression/positional_reference.cpp
     expression/star.cpp
     expression/subquery.cpp
     expression/type.cpp
@@ -62,6 +56,7 @@ sdb_unity_sources(
     info/drop.cpp
     info/object_name.cpp
     info/pragma.cpp
+    info/sample_options.cpp
     info/transaction.cpp
     info/vacuum.cpp
     info/write.cpp
@@ -109,6 +104,7 @@ sdb_unity_sources(
     peg/transformer/create_trigger.cpp
     peg/transformer/create_type.cpp
     peg/transformer/create_view.cpp
+    peg/transformer/cursor.cpp
     peg/transformer/deallocate.cpp
     peg/transformer/delete.cpp
     peg/transformer/describe.cpp
@@ -119,6 +115,7 @@ sdb_unity_sources(
     peg/transformer/factory.cpp
     peg/transformer/generic_copy_option.cpp
     peg/transformer/insert.cpp
+    peg/transformer/lock.cpp
     peg/transformer/match_recognize.cpp
     peg/transformer/merge_into.cpp
     peg/transformer/notify.cpp
@@ -163,9 +160,7 @@ sdb_unity_sources(
     tableref/base_table.cpp
     tableref/bound_ref_wrapper.cpp
     tableref/column_data.cpp
-    tableref/empty.cpp
     tableref/expression_list.cpp
-    tableref/file_ref.cpp
     tableref/join.cpp
     tableref/match_recognize.cpp
     tableref/pivot.cpp

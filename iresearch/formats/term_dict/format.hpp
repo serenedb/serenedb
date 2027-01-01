@@ -37,6 +37,7 @@
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/utils/serializer/read_stream.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -69,7 +70,7 @@ constexpr uint64_t PackedBytes(uint64_t count, uint32_t bits) noexcept {
   return (count * bits + 7) / 8;
 }
 inline uint64_t VSize(uint64_t value) noexcept {
-  return bytes_io<uint64_t>::vsize(value);
+  return duckdb::EncodingUtil::LEB128Size(value);
 }
 
 template<typename Value>
@@ -147,8 +148,7 @@ inline constexpr uint32_t kMaxOrdinalBytes = sizeof(uint32_t);
 
 constexpr uint32_t OrdinalBytes(uint64_t keyed_dicts) noexcept {
   const uint64_t max = keyed_dicts == 0 ? 0 : keyed_dicts - 1;
-  return std::max<uint32_t>(
-    1, static_cast<uint32_t>((std::bit_width(max) + 7) / 8));
+  return static_cast<uint32_t>((std::bit_width(max | 1) + 7) / 8);
 }
 
 constexpr uint64_t OrdinalLimit(uint32_t ordinal_bytes) noexcept {

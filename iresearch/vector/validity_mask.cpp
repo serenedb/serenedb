@@ -77,8 +77,6 @@ void ValidityMask::Combine(const ValidityMask& other, idx_t count) {
   }
 }
 
-// LCOV_EXCL_STOP
-
 void ValidityMask::Resize(idx_t new_size) {
   idx_t old_size = capacity;
   if (new_size <= old_size) {

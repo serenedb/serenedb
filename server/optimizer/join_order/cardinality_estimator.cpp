@@ -967,8 +967,6 @@ void CardinalityEstimator::UpdateTotalDomains(optional_ptr<JoinRelationSet> set,
   }
 }
 
-// LCOV_EXCL_START
-
 void CardinalityEstimator::AddRelationNamesToRelationStats(
   std::vector<RelationStats>& stats) {
 #ifdef DEBUG
@@ -989,7 +987,5 @@ void CardinalityEstimator::AddRelationNamesToRelationStats(
   }
 #endif
 }
-
-// LCOV_EXCL_STOP
 
 }  // namespace duckdb

@@ -153,22 +153,21 @@ std::unique_ptr<Expression> CMHelper::CreateDefaultStatsAwareCast(
   std::unique_ptr<BaseStatistics>& result_stats) {
   auto result = BoundCastExpression::AddSessionFreeCastToType(std::move(input),
                                                               target_type);
-  if (!BoundCastExpression::IsCast(*result)) {  // LCOV_EXCL_START
+  if (!BoundCastExpression::IsCast(*result)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Expected a cast in CMHelper::CreateDefaultStatsAwareCast"));
-  }  // LCOV_EXCL_STOP
+  }
   auto& cast = downCast<BoundFunctionExpression>(*result);
   CMUtils::MarkCast(cast);
   result_stats =
     BoundCastExpression::PropagateStatistics(cast, input_stats, context);
-  if (!result_stats) {  // LCOV_EXCL_START
+  if (!result_stats) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG(
         "Could not propagate cast statistics in compressed materialization"));
   }
-  // LCOV_EXCL_STOP
   return result;
 }
 
@@ -774,12 +773,12 @@ std::unique_ptr<Expression> CompressedMaterialization::CreateRestoreExpression(
       auto source_type = input->GetReturnType();
       auto source_stats = CMHelper::PropagateDefaultCastStatistics(
         context, binding_info.type, source_type, stats);
-      if (!source_stats) {  // LCOV_EXCL_START
+      if (!source_stats) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INTERNAL_ERROR),
           ERR_MSG(
             "Could not obtain compressed statistics for cast restoration"));
-      }  // LCOV_EXCL_STOP
+      }
       std::unique_ptr<BaseStatistics> result_stats;
       return CMHelper::CreateDefaultStatsAwareCast(context, std::move(input),
                                                    binding_info.type,
@@ -947,9 +946,9 @@ CompressedMaterialization::GetCompressExpression(
         std::move(function_expr.GetChildrenMutable()[0]), stats);
     }
   }
-  if (type != stats.GetType()) {  // LCOV_EXCL_START
+  if (type != stats.GetType()) {
     return nullptr;
-  }  // LCOV_EXCL_STOP
+  }
   if (type.IsIntegral()) {
     return GetIntegralCompress(std::move(input), stats);
   }
@@ -1182,9 +1181,9 @@ bool CompressedMaterialization::GetVariantCompressInfo(
       return false;
   }
   auto& typed = VariantStats::GetTypedStats(shredded_stats);
-  if (typed.GetType() != structured_type) {  // LCOV_EXCL_START
+  if (typed.GetType() != structured_type) {
     return false;
-  }  // LCOV_EXCL_STOP
+  }
   typed_stats = typed.ToUnique();
   if (stats.CanHaveNull()) {
     // Both SQL NULL and the VARIANT null value become SQL NULL when casting to
@@ -1338,11 +1337,11 @@ std::unique_ptr<Expression> CompressedMaterialization::GetVariantDecompress(
     } else if (shredded_type.id() == LogicalTypeId::VARCHAR) {
       input =
         GetStringDecompress(std::move(input), shredded_type, *typed_stats);
-    } else {  // LCOV_EXCL_START
+    } else {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Cannot decompress to the shredded type of a VARIANT!"));
-    }  // LCOV_EXCL_STOP
+    }
   }
   return BoundCastExpression::AddCastToType(context, std::move(input),
                                             result_type);

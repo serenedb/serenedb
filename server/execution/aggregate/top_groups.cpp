@@ -26,14 +26,12 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/execution/aggregate/hashtable.hpp"
-#include "server/execution/aggregate/perfect_hash_budget.hpp"
+#include "server/execution/aggregate/object.hpp"
 #include "server/execution/index_scan/function.hpp"
 #include "server/execution/pipeline/finish_event.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
@@ -157,16 +155,10 @@ std::shared_ptr<TopGroups> TopGroups::TryCreate(
   }
   keys.are_columns = keys.columns.size() == keys.expressions.size() &&
                      absl::c_all_of(keys.expressions, IsColumn);
-  const bool depends_on_order =
-    absl::c_any_of(data.aggregates, [](const auto& aggregate) {
-      return downCast<duckdb::BoundAggregateExpression>(*aggregate)
-               .Function()
-               .GetOrderDependent() ==
-             duckdb::AggregateOrderDependent::ORDER_DEPENDENT;
-    });
   scan.top_groups = std::make_shared<TopGroups>(
     std::move(keys), data.group_limit.limit.GetIndex(),
-    data.aggregates.size() - 1, depends_on_order);
+    data.aggregates.size() - 1,
+    duckdb::AggregateObject::AnyDependsOnOrder(data.aggregates));
   return scan.top_groups;
 }
 

@@ -41,7 +41,7 @@ SELECT i, i // 5, i::BIGINT // 9 * 1000003, i // 20 % 1000, CASE WHEN i % 16384 
     WHEN 5 THEN i // 6 / 7.0 END,
   CASE i // 16384 WHEN 0 THEN 'one text that is longer than twelve bytes' WHEN 1 THEN 'text number ' || i * 31 % 300
     WHEN 2 THEN 'https://example.com/a/b/' || i WHEN 3 THEN 'short' WHEN 5 THEN 'run of texts ' || i // 6 END,
-  CASE WHEN i % 16384 NOT IN (0, 16383) THEN i // 3 % 700 * 1000 END, i // 4 % 500,
+  CASE WHEN i % 16384 NOT IN (0, 16383) THEN ((i // 3)::BIGINT * (i // 3) * (i // 3) % 701 * 618033 % 1000003)::INTEGER END, i // 4 % 500,
   'text of the column o, number ' || i // 8 % 900,
   CASE WHEN i % 16384 NOT IN (0, 16383) THEN 'text of the column z, number ' || i // 8 % 900 END, NULL, NULL,
   i // 8, i::BIGINT // 8 * 3, CASE WHEN i % 16384 < 16376 THEN i // 8 % 2048 END, (i + 4) // 8
@@ -59,26 +59,26 @@ WHERE segment_type <> 'VALIDITY'
 GROUP BY column_name ORDER BY column_name
 ----
 column_name	compression
-a	RLE
-b	RLE
-c	RLE_LZ4
-d	DICT
-e	RLE
-f	ALP,ALPRD,Constant,RLE
-g	RLE
-h	RLE
-id	BitPacking
-k	BitPacking
-m	Constant,LZ4,RLE
-n	RLE
-o	ONPAIR
-t	Constant,DICT_FSST,FSST
+a	Numbers
+b	Numbers
+c	Numbers
+d	Numbers
+e	Numbers
+f	Constant,Numbers
+g	Numbers
+h	Numbers
+id	Numbers
+k	Numbers
+m	Constant,Numbers
+n	Numbers
+o	Texts
+t	Constant,Texts
 u	Constant
-v	RLE
+v	Numbers
 w	Constant
-x	RLE
-y	RLE
-z	FSST
+x	Numbers
+y	Numbers
+z	Texts
 
 query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
@@ -96,8 +96,8 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=98301, rows=28399) Projections: 42
           HASH_GROUP_BY (est=98301, rows=28399) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=98304, rows=28403) Projections: CAST(a AS SMALLINT), b
-              TABLE_SCAN (est=98304, rows=28403) Table: rep_frames; Projections: a, b
+            PROJECTION (est=98304, rows=28404) Projections: CAST(a AS SMALLINT), b
+              TABLE_SCAN (est=98304, rows=28404) Table: rep_frames; Projections: a, b
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=98302, rows=28438) Projections: 42
@@ -108,8 +108,8 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=98302, rows=51694) Projections: 42
           HASH_GROUP_BY (est=98302, rows=51694) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=98304, rows=62308) Projections: CAST(e AS USMALLINT), t
-              TABLE_SCAN (est=98304, rows=62308) Table: rep_frames; Projections: e, t
+            PROJECTION (est=98304, rows=51695) Projections: CAST(e AS USMALLINT), t
+              TABLE_SCAN (est=98304, rows=51695) Table: rep_frames; Projections: e, t
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=98292, rows=12288) Projections: 42
@@ -120,8 +120,8 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=19528, rows=19662) Projections: 42
           PERFECT_HASH_GROUP_BY (est=19528, rows=19662) Groups: #0
-            PROJECTION (est=98304, rows=19669) Projections: CAST(n AS SMALLINT)
-              TABLE_SCAN (est=98304, rows=19669) Table: rep_frames; Projections: n
+            PROJECTION (est=98304, rows=19694) Projections: CAST(n AS SMALLINT)
+              TABLE_SCAN (est=98304, rows=19694) Table: rep_frames; Projections: n
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=4, rows=4058) Projections: 42
@@ -410,7 +410,7 @@ CREATE TABLE rep_limit (
 
 statement count 65536
 INSERT INTO rep_limit
-SELECT i // 4000, i // 5, CASE WHEN i // 5 % 3 <> 0 THEN i // 5 END, i % 3000 FROM generate_series(0, 65535) t(i)
+SELECT i // 4000, i // 5, CASE WHEN i // 5 % 3 <> 0 THEN i // 5 END, (i::BIGINT * i * i % 2999 * 618033 % 1000003)::INTEGER FROM generate_series(0, 65535) t(i)
 
 statement ok
 VACUUM (FLUSH_TABLE) rep_limit
@@ -460,26 +460,26 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=10, rows=10) Projections: 42
           STREAMING_LIMIT (est=10, rows=10) Limit: 10
-            PROJECTION (est=65536, rows=10) Projections: CAST(#0 AS INTEGER)
-              PERFECT_HASH_GROUP_BY (est=65536, rows=10) Groups: #0; Group Limit: 10
-                PROJECTION (est=65536, rows=10) Projections: CAST(b AS SMALLINT)
-                  TABLE_SCAN (est=65536, rows=10) Table: rep_limit; Projections: b
+            PROJECTION (est=65536, rows=410) Projections: CAST(#0 AS INTEGER)
+              PERFECT_HASH_GROUP_BY (est=65536, rows=410) Groups: #0; Group Limit: 10
+                PROJECTION (est=65536, rows=410) Projections: CAST(b AS SMALLINT)
+                  TABLE_SCAN (est=65536, rows=410) Table: rep_limit; Projections: b
                     Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=10, rows=10) Projections: 42
           STREAMING_LIMIT (est=10, rows=10) Limit: 10; Offset: 5
-            PROJECTION (est=65536, rows=15) Projections: CAST(#0 AS INTEGER)
-              PERFECT_HASH_GROUP_BY (est=65536, rows=15) Groups: #0; Group Limit: 15
-                PROJECTION (est=65536, rows=15) Projections: CAST(d AS SMALLINT)
-                  TABLE_SCAN (est=65536, rows=15) Table: rep_limit; Projections: d
+            PROJECTION (est=65536, rows=2048) Projections: CAST(#0 AS INTEGER)
+              PERFECT_HASH_GROUP_BY (est=65536, rows=2048) Groups: #0; Group Limit: 15
+                PROJECTION (est=65536, rows=2048) Projections: CAST(d AS SMALLINT)
+                  TABLE_SCAN (est=65536, rows=2048) Table: rep_limit; Projections: d
                     Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=3000, rows=3000) Projections: 42
           STREAMING_LIMIT (est=3000, rows=3000) Limit: 3000
-            PROJECTION (est=65536, rows=3310) Projections: CAST(#0 AS INTEGER)
-              PERFECT_HASH_GROUP_BY (est=65536, rows=3310) Groups: #0; Group Limit: 3000
-                PROJECTION (est=65536, rows=3311) Projections: CAST(n AS SMALLINT)
-                  TABLE_SCAN (est=65536, rows=3311) Table: rep_limit; Projections: n
+            PROJECTION (est=65536, rows=3950) Projections: CAST(#0 AS INTEGER)
+              PERFECT_HASH_GROUP_BY (est=65536, rows=3950) Groups: #0; Group Limit: 3000
+                PROJECTION (est=65536, rows=5931) Projections: CAST(n AS SMALLINT)
+                  TABLE_SCAN (est=65536, rows=5931) Table: rep_limit; Projections: n
                     Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=10, rows=10) Projections: 42

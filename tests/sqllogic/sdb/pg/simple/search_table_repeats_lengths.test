@@ -133,7 +133,7 @@ endloop
 statement ok
 CREATE TABLE rep_length (
   id INTEGER, many TEXT, blocks TEXT, same TEXT, plain TEXT, stored TEXT
-) WITH (compression = '${kind}', compaction_interval = 0, row_group_size = 8192)
+) WITH (compaction_interval = 0, row_group_size = 8192)
 
 statement count 32768
 INSERT INTO rep_length

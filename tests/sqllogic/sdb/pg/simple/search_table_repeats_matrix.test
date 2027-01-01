@@ -221,7 +221,7 @@ FROM (
 ) q
 ----
 compared	different	one_of_them
-4716	0	NULL
+3144	0	NULL
 
 statement ok
 DROP TABLE rep_matrix_seen

@@ -161,8 +161,8 @@ QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: max(#0)
-      PROJECTION (est=70000, rows=45981) Projections: (a + b)
-        TABLE_SCAN (est=70000, rows=45981) Table: rep_segments; Projections: a, b
+      PROJECTION (est=70000, rows=45411) Projections: (a + b)
+        TABLE_SCAN (est=70000, rows=45411) Table: rep_segments; Projections: a, b
           Index Filter Prepare: Segments: 10 of 10
 
 statement ok

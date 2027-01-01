@@ -22,7 +22,7 @@ foreach table rep_filter_runs rep_filter_rows
 
 statement count 98304
 INSERT INTO ${table}
-SELECT i, DATE '2026-01-01' + i // 5000, i // 25 % 1500, i // 40, CASE WHEN i % 5000 <> 3 THEN i // 50 END, i::BIGINT * 7919 % 900 * 10,
+SELECT i, DATE '2026-01-01' + i // 5000, i // 25 % 1500, i // 40, CASE WHEN i % 5000 <> 3 THEN i // 50 END, (i::BIGINT * i * i % 701 * (i::BIGINT * i * i % 701) * 10)::INTEGER,
   CASE WHEN i % 777 <> 5 THEN 'key ' || i::BIGINT * 7919 % 800 END, 'zone ' || i % 600, 'one of many texts, number ' || i::BIGINT * 7919 % 7000, 'same'
 FROM generate_series(0, 98303) t(i)
 
@@ -38,19 +38,19 @@ WHERE segment_type <> 'VALIDITY' AND column_name NOT IN ('id', 'day')
 GROUP BY column_name ORDER BY column_name
 ----
 column_name	compression
-d	DICT
-k	DICT_FSST
-many	DICT_FSST
-n	RLE
-r	RLE
+d	Numbers
+k	Texts
+many	Texts
+n	Numbers
+r	Numbers
 same	Constant
-u	RLE
-z	DICT_ZSTD
+u	Numbers
+z	Texts
 
 query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(DISTINCT r) FROM rep_filter_runs WHERE r > 1000
-UNION ALL SELECT count(DISTINCT d) FROM rep_filter_runs WHERE d BETWEEN 100 AND 200
+UNION ALL SELECT count(DISTINCT d) FROM rep_filter_runs WHERE d BETWEEN 1000 AND 40000
 UNION ALL SELECT count(DISTINCT k) FROM rep_filter_runs WHERE k < 'key 2'
 UNION ALL SELECT count(DISTINCT z) FROM rep_filter_runs WHERE z LIKE '%77'
 UNION ALL SELECT count(DISTINCT u) FROM rep_filter_runs WHERE day >= DATE '2026-01-05'
@@ -75,8 +75,8 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=9830, rows=11) Projections: 42
           PERFECT_HASH_GROUP_BY (est=9830, rows=11) Groups: #0
-            PROJECTION (est=19660, rows=66) Projections: CAST(d AS UTINYINT)
-              TABLE_SCAN (est=19660, rows=66) Table: rep_filter_runs; Projections: d
+            PROJECTION (est=19660, rows=1201) Projections: CAST(d AS UTINYINT)
+              TABLE_SCAN (est=19660, rows=1201) Table: rep_filter_runs; Projections: d
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: d; Check: (d >= 100) AND (d <= 200)}
@@ -195,9 +195,9 @@ UNION ALL SELECT 'list', count(*), count(v), sum(v) FROM (SELECT DISTINCT r AS v
 UNION ALL SELECT 'NULL passes', count(*), count(v), sum(v) FROM (SELECT DISTINCT n AS v FROM ${table} WHERE n <> 77 OR n IS NULL) q
 UNION ALL SELECT 'NULL drops out', count(*), count(v), sum(v) FROM (SELECT DISTINCT n AS v FROM ${table} WHERE n > 700) q
 UNION ALL SELECT 'only NULL', count(*), count(v), sum(v) FROM (SELECT DISTINCT n AS v FROM ${table} WHERE n IS NULL) q
-UNION ALL SELECT 'entries', count(*), count(v), sum(v) FROM (SELECT DISTINCT d AS v FROM ${table} WHERE d BETWEEN 100 AND 200) q
-UNION ALL SELECT 'most entries', count(*), count(v), sum(v) FROM (SELECT DISTINCT d AS v FROM ${table} WHERE d <> 100 AND d <> 8990) q
-UNION ALL SELECT 'guarded division', count(*), count(v), sum(v) FROM (SELECT DISTINCT d AS v FROM ${table} WHERE d <> 50 AND 1000 / (d - 50) > 5) q
+UNION ALL SELECT 'entries', count(*), count(v), sum(v) FROM (SELECT DISTINCT d AS v FROM ${table} WHERE d BETWEEN 1000 AND 40000) q
+UNION ALL SELECT 'most entries', count(*), count(v), sum(v) FROM (SELECT DISTINCT d AS v FROM ${table} WHERE d <> 90 AND d <> 4900000) q
+UNION ALL SELECT 'guarded division', count(*), count(v), sum(v) FROM (SELECT DISTINCT d AS v FROM ${table} WHERE d <> 40 AND 1000 / (d - 40) > 5) q
 UNION ALL SELECT 'sorted column', count(*), count(v), sum(v) FROM (SELECT DISTINCT u AS v FROM ${table} WHERE day >= DATE '2026-01-05') q
 UNION ALL SELECT 'column not read', count(*), count(v), sum(v) FROM (SELECT DISTINCT u AS v FROM ${table} WHERE id % 2 = 0) q
 UNION ALL SELECT 'constant', count(*), count(v), sum(v) FROM (SELECT DISTINCT u AS v FROM ${table} WHERE same = 'same') q
@@ -263,9 +263,9 @@ not NULL and constant	3933	3933	3865156	4831937
 text beside	1165	1165	2596683	7081
 
 query error
-SELECT count(*) AS n, sum(d) AS d FROM (SELECT DISTINCT d FROM ${table} WHERE 1000 / (d - 50) > 5)
+SELECT count(*) AS n, sum(d) AS d FROM (SELECT DISTINCT d FROM ${table} WHERE 1000 / (d - 40) > 5)
 ----
-db error: ERROR: Division by zero in expression (1000 // (d - 50)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1000 // (d - 40)). Use TRY(...) to return NULL for this expression.
 
 
 query error
@@ -328,7 +328,7 @@ statement ok
 SET profiling_output = '${__TEST_DIR__}/${table}_entries.json'
 
 query
-SELECT count(DISTINCT d) AS n FROM ${table} WHERE d < 4500
+SELECT count(DISTINCT d) AS n FROM ${table} WHERE d < 1200000
 ----
 n
 450
@@ -370,9 +370,9 @@ FROM '${__TEST_DIR__}/rep_filter_runs_columns.json' r, '${__TEST_DIR__}/rep_filt
 ----
 filter	runs	plain
 every	98304	98304
-none	98304	0
-entries	98304	49151
-runs	98304	49160
+none	0	0
+entries	49151	49151
+runs	98304	98304
 columns	49160	49160
 
 statement ok

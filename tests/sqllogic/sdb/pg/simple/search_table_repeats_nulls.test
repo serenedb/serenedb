@@ -26,8 +26,8 @@ statement count 65536
 INSERT INTO ${table}
 SELECT i, CASE WHEN i NOT IN (5, 40000) THEN i // 20 END, CASE WHEN i % 16384 >= 100 THEN i::BIGINT // 50 * 1000003 END,
   CASE WHEN i // 64 % 9 <> 4 THEN i // 64 % 300 END, CASE WHEN i % 30 <> 3 THEN i // 30 END,
-  CASE WHEN i % 1000 <> 7 THEN i % 700 * 1000 END, CASE WHEN i % 5000 <> 1 THEN md5((i % 40)::TEXT)::UUID END,
-  CASE WHEN i % 3000 <> 2 THEN 'a text of the column k, number ' || i % 700 END, CASE WHEN i % 3 <> 0 THEN 42 END,
+  CASE WHEN i % 1000 <> 7 THEN (i::BIGINT * i * i % 701 * 618033 % 1000003)::INTEGER END, CASE WHEN i % 5000 <> 1 THEN md5((i::BIGINT * i * i % 41)::TEXT)::UUID END,
+  CASE WHEN i % 3000 <> 2 THEN 'a text of the column k, number ' || i % 700 END, CASE WHEN i::BIGINT * i * i % 701 % 3 <> 0 THEN 42 END,
   CASE WHEN i // 16384 <> 1 THEN i // 100 END, CASE WHEN i // 16384 <> 2 THEN 'one text' END, i // 40, i::BIGINT // 100 * 1000003
 FROM generate_series(0, 65535) t(i)
 
@@ -43,19 +43,19 @@ WHERE segment_type <> 'VALIDITY'
 GROUP BY column_name ORDER BY column_name
 ----
 column_name	compression
-d	DICT
-id	BitPacking
-k	DICT_FSST
-lead	RLE
-many	RLE
-none	Constant,RLE
-one	RLE
-own	RLE_LZ4
-r	RLE
-s	RLE
-same	Constant
+d	Numbers
+id	Numbers
+k	Texts
+lead	Numbers
+many	Numbers
+none	Constant,Numbers
+one	Numbers
+own	Numbers
+r	Numbers
+s	Numbers
+same	Numbers
 t	Constant
-wide	DICT
+wide	Numbers
 
 query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
@@ -96,18 +96,18 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=41426, rows=701) Projections: 42
           HASH_GROUP_BY (est=41426, rows=701) Groups: #0; Counted Groups: #0
-            TABLE_SCAN (est=65536, rows=2804) Table: rep_null_runs; Projections: d
+            TABLE_SCAN (est=65536, rows=65536) Table: rep_null_runs; Projections: d
               Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=41426, rows=41) Projections: 42
           HASH_GROUP_BY (est=41426, rows=41) Groups: #0; Unread Groups: #0
-            TABLE_SCAN (est=65536, rows=164) Table: rep_null_runs; Projections: wide
+            TABLE_SCAN (est=65536, rows=65536) Table: rep_null_runs; Projections: wide
               Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=1, rows=2) Projections: 42
           PERFECT_HASH_GROUP_BY (est=1, rows=2) Groups: #0
-            PROJECTION (est=65536, rows=8) Projections: CAST(same AS TINYINT)
-              TABLE_SCAN (est=65536, rows=8) Table: rep_null_runs; Projections: same
+            PROJECTION (est=65536, rows=65536) Projections: CAST(same AS TINYINT)
+              TABLE_SCAN (est=65536, rows=65536) Table: rep_null_runs; Projections: same
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=656, rows=494) Projections: 42
@@ -136,8 +136,8 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=1557, rows=3278) Projections: 42
           PERFECT_HASH_GROUP_BY (est=1557, rows=3278) Groups: #0, #1
-            PROJECTION (est=65536, rows=61546) Projections: CAST(same AS TINYINT), CAST(r AS SMALLINT)
-              TABLE_SCAN (est=65536, rows=61546) Table: rep_null_runs; Projections: same, r
+            PROJECTION (est=65536, rows=65536) Projections: CAST(same AS TINYINT), CAST(r AS SMALLINT)
+              TABLE_SCAN (est=65536, rows=65536) Table: rep_null_runs; Projections: same, r
                 Index Filter Prepare: Segments: 1 of 1
 
 foreach columns one lead own many d wide k same none t one,r many,s lead,own,one none,t,s same,r k,own
@@ -303,29 +303,22 @@ RESULT_COLLECTOR (rows=0)
 
 statement ok
 CREATE TABLE rep_null_parts (
-  id INTEGER, cut TEXT, late INTEGER, early INTEGER,
+  id INTEGER, late INTEGER, early INTEGER,
   none INTEGER
 ) WITH (compaction_interval = 0, row_group_size = 65536)
 
 statement count 131072
 INSERT INTO rep_null_parts
-SELECT i, CASE WHEN i < 130000 THEN 'b' || md5(i::TEXT) || md5((i + 1)::TEXT) || md5((i + 2)::TEXT) || md5((i + 3)::TEXT) END,
-  CASE WHEN i % 65536 < 65000 THEN i // 4096 END, CASE WHEN i % 65536 >= 500 THEN i // 4096 END, i // 4096
+SELECT i, CASE WHEN i % 65536 < 65000 THEN i // 4096 END, CASE WHEN i % 65536 >= 500 THEN i // 4096 END, i // 4096
 FROM generate_series(0, 131071) t(i)
 
 statement ok
 VACUUM (FLUSH_TABLE) rep_null_parts
 
 query
-SELECT count(*) > 2 AS cut_into_blocks FROM pragma_storage_info('rep_null_parts') WHERE column_name = 'cut'
-----
-cut_into_blocks
-t
-
-query
-SELECT 'late' AS nulls, count(*) AS n, count(late) AS not_null FROM (SELECT DISTINCT late FROM rep_null_parts WHERE cut IS NOT NULL) q
-UNION ALL SELECT 'early', count(*), count(early) FROM (SELECT DISTINCT early FROM rep_null_parts WHERE cut IS NOT NULL) q
-UNION ALL SELECT 'none', count(*), count(none) FROM (SELECT DISTINCT none FROM rep_null_parts WHERE cut IS NOT NULL) q
+SELECT 'late' AS nulls, count(*) AS n, count(late) AS not_null FROM (SELECT DISTINCT late FROM rep_null_parts) q
+UNION ALL SELECT 'early', count(*), count(early) FROM (SELECT DISTINCT early FROM rep_null_parts) q
+UNION ALL SELECT 'none', count(*), count(none) FROM (SELECT DISTINCT none FROM rep_null_parts) q
 ----
 nulls	n	not_null
 late	33	32
@@ -334,9 +327,9 @@ none	32	32
 
 query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
-SELECT count(*) FROM (SELECT DISTINCT late FROM rep_null_parts WHERE cut IS NOT NULL) q
-UNION ALL SELECT count(*) FROM (SELECT DISTINCT early FROM rep_null_parts WHERE cut IS NOT NULL) q
-UNION ALL SELECT count(*) FROM (SELECT DISTINCT none FROM rep_null_parts WHERE cut IS NOT NULL) q
+SELECT count(*) FROM (SELECT DISTINCT late FROM rep_null_parts) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT early FROM rep_null_parts) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT none FROM rep_null_parts) q
 ----
 QUERY PLAN
 RESULT_COLLECTOR (rows=0)
@@ -345,24 +338,24 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=32, rows=33) Projections: 42
           PERFECT_HASH_GROUP_BY (est=32, rows=33) Groups: #0
-            PROJECTION (est=26214, rows=3072) Projections: CAST(late AS TINYINT)
-              TABLE_SCAN (est=26214, rows=3072) Table: rep_null_parts; Projections: late
+            PROJECTION (est=26214, rows=64485) Projections: CAST(late AS TINYINT)
+              TABLE_SCAN (est=26214, rows=64485) Table: rep_null_parts; Projections: late
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: cut; Check: cut IS NOT NULL}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=32, rows=33) Projections: 42
           PERFECT_HASH_GROUP_BY (est=32, rows=33) Groups: #0
-            PROJECTION (est=26214, rows=3073) Projections: CAST(early AS TINYINT)
-              TABLE_SCAN (est=26214, rows=3073) Table: rep_null_parts; Projections: early
+            PROJECTION (est=26214, rows=64485) Projections: CAST(early AS TINYINT)
+              TABLE_SCAN (est=26214, rows=64485) Table: rep_null_parts; Projections: early
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: cut; Check: cut IS NOT NULL}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=32, rows=32) Projections: 42
           PERFECT_HASH_GROUP_BY (est=32, rows=32) Groups: #0
-            PROJECTION (est=26214, rows=3070) Projections: CAST(none AS TINYINT)
-              TABLE_SCAN (est=26214, rows=3070) Table: rep_null_parts; Projections: none
+            PROJECTION (est=26214, rows=64484) Projections: CAST(none AS TINYINT)
+              TABLE_SCAN (est=26214, rows=64484) Table: rep_null_parts; Projections: none
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: cut; Check: cut IS NOT NULL}

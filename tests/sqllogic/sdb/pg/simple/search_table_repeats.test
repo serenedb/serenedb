@@ -41,15 +41,15 @@ WHERE segment_type <> 'VALIDITY'
 GROUP BY column_name ORDER BY column_name
 ----
 column_name	compression
-a	RLE
-b	RLE
-c	RLE_LZ4
-d	RLE
-f	RLE
-id	BitPacking
-n	RLE
+a	Numbers
+b	Numbers
+c	Numbers
+d	Numbers
+f	Numbers
+id	Numbers
+n	Numbers
 same	Constant
-short	RLE
+short	Numbers
 
 query
 EXPLAIN (FORMAT compact) SELECT bit_or(DISTINCT b), approx_count_distinct(b ORDER BY a) FROM rep_runs
@@ -439,16 +439,16 @@ WHERE segment_type <> 'VALIDITY'
 GROUP BY column_name ORDER BY column_name
 ----
 column_name	compression	blocks
-big	DICT	4
-f	DICT	4
-gaps	DICT_FSST,Constant	4
-id	BitPacking	4
-k	DICT_FSST	4
-l	DICT_LZ4	4
-many	DICT_FSST	5
-part	DICT	4
-r	DICT	4
-wide	DICT	4
+big	Numbers	4
+f	Numbers	4
+gaps	Texts,Constant	4
+id	Numbers	4
+k	Texts	4
+l	Texts	4
+many	Texts	4
+part	Numbers	4
+r	Numbers	4
+wide	Numbers	4
 
 foreach columns k l gaps many r big part f wide gaps,k
 

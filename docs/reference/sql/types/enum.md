@@ -127,6 +127,8 @@ A value at the end changes only the catalog, however many rows the tables have. 
 
 A new name shows in every row, and the defaults, constraints, views and functions that name the value follow it. The body of a function written as a string keeps its text. If a stored generated column or an index holds the text of the values, such as `(mood::TEXT)`, `RENAME VALUE` fails, since the old name would stay there.
 
+A temporary table of another session shows the new names and takes the values added at the end, like any table. If a value comes before or after another one, that table keeps the values it was created with: its rows stay as they are, and a value it doesn't know is refused.
+
 A value can't be removed from a type.
 
 ## Enum Removal

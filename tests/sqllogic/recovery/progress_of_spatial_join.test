@@ -15,12 +15,12 @@ CREATE TABLE many_points AS SELECT i AS id, ST_Point(i % 500, i // 500) AS geom 
 
 
 statement ok
-SET sdb_faults = 'verify_progress';
+SET GLOBAL sdb_faults = 'verify_progress';
 
 
 # A table scan on one thread counts no progress until it ends.
 statement ok
-SET sdb_faults = 'verify_progress_ignore=STALLED:IRESEARCH_SCAN';
+SET GLOBAL sdb_faults = 'verify_progress_ignore=STALLED:IRESEARCH_SCAN';
 
 
 query
@@ -52,7 +52,7 @@ rows	ids
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok

@@ -57,7 +57,8 @@ void DeltaByteArrayDecoder::ReadDbpData(Allocator& allocator,
   buffer.inc(buffer.len - decoder.BufferPtr().len);
 }
 
-void DeltaByteArrayDecoder::InitializePage() {
+DeltaByteArrayDecoder::DeltaByteArrayDecoder(ColumnReader& reader)
+  : reader(reader) {
   auto& schema = reader.Schema();
   if (schema.parquet_type != duckdb_parquet::Type::BYTE_ARRAY &&
       schema.parquet_type != duckdb_parquet::Type::FIXED_LEN_BYTE_ARRAY) {

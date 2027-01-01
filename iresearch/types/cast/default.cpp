@@ -61,6 +61,7 @@ BoundCastInfo BoundCastInfo::Copy() const {
                               init_local_state);
   result.statistics = statistics;
   result.parallel_unsafe = parallel_unsafe;
+  result.SetTextForm(text_form, extra_float_digits);
   return result;
 }
 

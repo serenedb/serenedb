@@ -34,7 +34,7 @@ area	invalid
 
 
 statement ok
-SET sdb_faults = 'geo_exact_noding';
+SET GLOBAL sdb_faults = 'geo_exact_noding';
 
 
 query
@@ -59,7 +59,7 @@ area	invalid
 
 
 statement ok
-SET sdb_faults = 'geo_snapped_noding';
+SET GLOBAL sdb_faults = 'geo_snapped_noding';
 
 
 query
@@ -84,16 +84,16 @@ area	invalid
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 # The second attempt to snap is coarser. Groups that are apart may meet then, so they are united together.
 statement ok
-SET sdb_faults = 'geo_exact_noding';
+SET GLOBAL sdb_faults = 'geo_exact_noding';
 
 
 statement ok
-SET sdb_faults = 'geo_finest_snapping';
+SET GLOBAL sdb_faults = 'geo_finest_snapping';
 
 
 query
@@ -104,7 +104,7 @@ parts	area	box_parts	box_area
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query

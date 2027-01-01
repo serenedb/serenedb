@@ -71,7 +71,6 @@ class JsonBuilder {
     }
   }
 
-  void Null() { _text += "null"; }
   void Comma() { _text += ','; }
   void Colon() { _text += ':'; }
   void StartObject() { _text += '{'; }

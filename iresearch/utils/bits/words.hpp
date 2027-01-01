@@ -95,6 +95,19 @@ IRS_FORCE_INLINE void ForEachSetBit(uint64_t word, Visit&& visit) {
   }
 }
 
+inline IRS_FORCE_INLINE uint64_t CompressBits(uint64_t bits,
+                                              uint64_t mask) noexcept {
+#ifdef __BMI2__
+  return _pext_u64(bits, mask);
+#else
+  uint64_t packed = 0;
+  ForEachSetBit(bits & mask, [&](uint32_t bit) {
+    packed |= uint64_t{1} << std::popcount(mask & ((uint64_t{1} << bit) - 1));
+  });
+  return packed;
+#endif
+}
+
 inline constexpr size_t kHarleySealWords = 256;
 
 #ifdef __AVX2__
@@ -342,9 +355,8 @@ IRS_FORCE_INLINE T* MaterializeBytes(std::type_identity_t<T> base,
 #endif
 
 IRS_FORCE_INLINE constexpr uint64_t LowBits(size_t count) noexcept {
-  SDB_ASSERT(count <= BitsRequired<uint64_t>());
-  return count == BitsRequired<uint64_t>() ? ~uint64_t{0}
-                                           : (uint64_t{1} << count) - 1;
+  return count < BitsRequired<uint64_t>() ? (uint64_t{1} << count) - 1
+                                          : ~uint64_t{0};
 }
 
 inline IRS_FORCE_INLINE bool AnyBitSet(const uint64_t* IRS_RESTRICT words,

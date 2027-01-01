@@ -363,7 +363,7 @@
       "url": "https://www.tpc.org/tpch",
       "license": "LicenseRef-TPC-EULA",
       "files": ["third_party/dbgen/LICENSE"],
-      "paths": ["third_party/dbgen"]
+      "paths": ["third_party/dbgen", "third_party/dbgen-cmake"]
     },
     {
       "name": "YACLib",

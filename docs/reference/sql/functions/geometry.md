@@ -1020,6 +1020,8 @@ As an aggregate, returns the part that all geometries of a group share. `NULL`s 
 
 Returns the combination of both geometries. Polygons that overlap or share an edge become one, without the border between them.
 
+The aggregates `ST_Union_Agg(geom)` and `ST_MemUnion_Agg(geom)` combine the non-NULL geometries in a group. The order of parts and vertices can vary. Use [`ST_Equals`](#st_equals-function) to compare the shapes.
+
 <SqlLogicTest id="reference/sql/functions/geometry/st_union" />
 
 With a `gridsize`, small gaps and overlaps along a shared border disappear:

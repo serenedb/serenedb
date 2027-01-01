@@ -38,7 +38,6 @@
 #include "iresearch/analysis/tokenizers/wildcard.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment/view.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/search/filters/all.hpp"
 #include "iresearch/search/filters/automaton.hpp"
 #include "iresearch/search/filters/boolean.hpp"
@@ -93,6 +92,7 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/index/expression.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/index_terms.hpp"
 #include "server/storage/keys/constraint_keys.hpp"
 
@@ -302,9 +302,7 @@ std::optional<uint32_t> TryGetMinMatchModifier(
 }
 
 bool TermsAreValues(const SearchColumnInfo& info) {
-  const auto element = irs::analysis::ElementType(info.logical_type).id();
-  if (element != duckdb::LogicalTypeId::VARCHAR &&
-      element != duckdb::LogicalTypeId::BLOB) {
+  if (!IsText(irs::analysis::ElementType(info.logical_type).id())) {
     return true;
   }
   return !info.tokenizer.analyzer || info.tokenizer.analyzer->type() ==
@@ -420,6 +418,21 @@ void RequireWords(const SearchColumnInfo& info) {
   }
 }
 
+irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
+  const FilterContext& ctx, std::string_view name,
+  const SearchColumnInfo& column_info, std::string_view call) {
+  auto wrapper = AcquireTokenizer(ctx.client_context, ctx.scope, name,
+                                  FieldInput(column_info));
+  if (!wrapper) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+      ERR_MSG(call, "'", name, "'): tokenizer not found in catalog"),
+      ERR_HINT("Create it via CREATE TEXT SEARCH DICTIONARY "
+               "or use 'keyword' for raw bytes."));
+  }
+  return wrapper;
+}
+
 bool TermsAreBytes(const SearchColumnInfo& info) {
   const auto& pool = info.tokenizer.analyzer.get_deleter().pool;
   return (pool ? irs::analysis::PatternTermTypeOf(pool->Config())
@@ -484,11 +497,6 @@ irs::BooleanFilter& AddTermSet(BoolTarget parent, irs::field_id field,
   return node;
 }
 
-void AddNegated(BoolTarget parent, const SearchColumnInfo& info,
-                irs::Filter::ptr target) {
-  NegateScoped(parent, info).Add(std::move(target));
-}
-
 namespace {
 
 std::unique_ptr<duckdb::Expression> NegatedComparison(
@@ -518,21 +526,6 @@ void CollectNullableMarkers(const FilterContext& ctx,
     expr, [&](const duckdb::Expression& child) {
       CollectNullableMarkers(ctx, child, markers);
     });
-}
-
-irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
-  const FilterContext& ctx, std::string_view name,
-  const SearchColumnInfo& column_info) {
-  auto wrapper = AcquireTokenizer(ctx.client_context, ctx.scope, name,
-                                  FieldInput(column_info));
-  if (!wrapper) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-      ERR_MSG("::tokenize('", name, "'): tokenizer not found in catalog"),
-      ERR_HINT("Create it via CREATE TEXT SEARCH DICTIONARY "
-               "or use 'keyword' for raw bytes."));
-  }
-  return wrapper;
 }
 
 bool IsNullConstant(const duckdb::Expression& expr) {
@@ -1410,12 +1403,9 @@ std::unique_ptr<duckdb::Expression> WrapTextAsConstantList(
 std::unique_ptr<duckdb::Expression> BuildAnyToken(
   std::vector<std::unique_ptr<duckdb::Expression>>&& args,
   const std::vector<duckdb::Identifier>&) {
-  const auto type = args.at(0)->GetReturnType().id();
-  const bool is_text = type == duckdb::LogicalTypeId::VARCHAR ||
-                       type == duckdb::LogicalTypeId::BLOB;
   const bool has_min_match = args.size() >= 2;
 
-  if (!is_text) {
+  if (!IsText(args.at(0)->GetReturnType().id())) {
     auto tokenize = MakeTSQueryTokenizeList(std::move(args[0]));
     return MakeTSQueryCall(
       kTSQAnyOf, has_min_match
@@ -2357,13 +2347,13 @@ bool TryDispatchTokenizeCast(BoolTarget parent, const FilterContext& ctx,
       ERR_MSG("::tokenize('keyword'): inner expression has unsupported "
               "shape"));
   }
-  auto wrapper = ResolveTokenizerOrThrow(ctx, tokenizer, column_info);
+  auto wrapper =
+    ResolveTokenizerOrThrow(ctx, tokenizer, column_info, "::tokenize(");
   auto sub_ctx = ctx.WithTokenizer(*wrapper);
   if (val) {
     // Don't recurse on a folded constant: its type still carries the
     // modifier and would re-enter this branch.
-    if (val->IsNull() || (val->type().id() != duckdb::LogicalTypeId::VARCHAR &&
-                          val->type().id() != duckdb::LogicalTypeId::BLOB)) {
+    if (val->IsNull() || !IsText(val->type().id())) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("::tokenize(<name>): inner value must be "
                               "VARCHAR or BLOB"));
@@ -3010,8 +3000,7 @@ void SetNumericBound(irs::ByGranularRangeOptions::range_type& range, bool upper,
 bool TryEncodeTerm(irs::DictLayout layout, const duckdb::LogicalType& type,
                    const duckdb::Value& value, irs::TermClause& out) {
   const auto type_id = type.id();
-  if (type_id == duckdb::LogicalTypeId::VARCHAR ||
-      type_id == duckdb::LogicalTypeId::BLOB) {
+  if (IsText(type_id)) {
     out.dict = {.layout = layout, .member = irs::DictMember::Strings};
     out.term.assign(AsRawBytes(value));
     return true;
@@ -3222,6 +3211,12 @@ namespace {
 
 }  // namespace
 
+void RequireText(const SearchColumnInfo& column_info, ArgError err) {
+  if (!IsText(column_info.logical_type.id())) {
+    ThrowArgError(err, " field is not VARCHAR");
+  }
+}
+
 void GetVarcharArg(const duckdb::Expression& expr, std::string& out,
                    ArgError err) {
   const auto& unwrapped = UnwrapTSQueryCast(expr);
@@ -3403,8 +3398,8 @@ void BuildTSQueryValue(BoolTarget parent, const FilterContext& ctx,
     } else if (parts->tokenizer == irs::KeywordTokenizer::type_name()) {
       emit(sub_ctx.WithTokenizer(sub_ctx.identity));
     } else {
-      auto wrapper =
-        ResolveTokenizerOrThrow(ctx, parts->tokenizer, column_info);
+      auto wrapper = ResolveTokenizerOrThrow(ctx, parts->tokenizer, column_info,
+                                             "::tokenize(");
       emit(sub_ctx.WithTokenizer(*wrapper));
     }
   };
@@ -3501,15 +3496,12 @@ void BuildTSQuery(BoolTarget parent, const FilterContext& ctx,
     }
     RejectSlopOnNonPhrase(ctx);
     RejectWholeIndexOperand(column_info, "a bare string");
-    if (val.type().id() == duckdb::LogicalTypeId::VARCHAR ||
-        val.type().id() == duckdb::LogicalTypeId::BLOB) {
+    if (IsText(val.type().id())) {
       BuildFtsTokens(parent, ctx, column_info, duckdb::StringValue::Get(val),
                      /*require_all=*/false);
       return;
     }
-    if (const auto column = column_info.logical_type.id();
-        column == duckdb::LogicalTypeId::VARCHAR ||
-        column == duckdb::LogicalTypeId::BLOB) {
+    if (IsText(column_info.logical_type.id())) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_CANNOT_COERCE),
         ERR_MSG("cannot search a text column for a value of type ",
@@ -3655,7 +3647,7 @@ auto WithContext(const ColumnGetter& column_getter,
   ExprCache expr_cache;
 
   const auto levenshtein_max_terms =
-    duckdb::Settings::Get<"sdb_levenshtein_max_terms", uint32_t>(context);
+    duckdb::Settings::Get<duckdb::SdbLevenshteinMaxTermsSetting>(context);
 
   return fn(FilterContext{
     .negated = false,

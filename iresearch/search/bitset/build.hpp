@@ -21,7 +21,6 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
-#include <roaring/bitset_util.h>
 
 #include <algorithm>
 #include <optional>
@@ -83,29 +82,30 @@ bool AppliedInPlace(std::span<const Term> clause,
          DensePosting(CookieOf(clause.front()).docs_count, docs_count);
 }
 
-struct OrBits {
-  static constexpr auto kBits = BitsetStorage::kBits;
+template<bool kAndNot>
+struct ApplyBits {
   static constexpr bool kOrdered = false;
 
   uint64_t* IRS_RESTRICT words;
 
   IRS_FORCE_INLINE void Run(doc_id_t prev, uint32_t len) noexcept {
     const uint32_t first = prev + 1;
-    roaring::internal::bitset_set_range(words, first, first + len);
+    ApplyRange<kAndNot>(words, first, first + len);
   }
 
   IRS_FORCE_INLINE void Bitset(doc_id_t prev,
                                const UnalignedWord* IRS_RESTRICT src,
                                uint32_t n, doc_id_t) noexcept {
-    OrBlock(words, block_codec::BitsetBase(prev), src, n);
+    ApplyBlock<kAndNot>(words, block_codec::BitsetBase(prev), src, n);
   }
 
   IRS_FORCE_INLINE void Doc(uint32_t doc) noexcept {
-    SetBit(words[doc / kBits], doc % kBits);
+    ApplyBit<kAndNot>(words, doc);
   }
-
-  IRS_FORCE_INLINE void Finish(uint32_t) noexcept {}
 };
+
+using OrBits = ApplyBits<false>;
+using ClearBits = ApplyBits<true>;
 
 struct OrMarkedBits : OrBits {
   explicit OrMarkedBits(BitsetStorage& set) noexcept
@@ -148,7 +148,7 @@ struct OrBitsWithin {
     const auto from = std::max(first, begin);
     const auto to = std::min(first + len, end);
     if (from < to) {
-      roaring::internal::bitset_set_range(words, from, to);
+      ApplyRange<false>(words, from, to);
     }
   }
 
@@ -166,7 +166,7 @@ struct OrBitsWithin {
 
   IRS_FORCE_INLINE void Doc(uint32_t doc) noexcept {
     if (doc >= begin && doc < end) {
-      SetBit(words[doc / kBits], doc % kBits);
+      ApplyBit<false>(words, doc);
     }
   }
 
@@ -184,7 +184,7 @@ struct OrBitsWithin {
       static_cast<uint32_t>(docs[len - 1]) >= end ? place_of(end) : len;
     for (auto i = from; i < to; ++i) {
       const uint32_t doc = docs[i];
-      SetBit(words[doc / kBits], doc % kBits);
+      ApplyBit<false>(words, doc);
     }
   }
 
@@ -193,30 +193,6 @@ struct OrBitsWithin {
   uint64_t* marked;
   uint32_t begin;
   uint32_t end;
-};
-
-struct ClearBits {
-  static constexpr auto kBits = BitsetStorage::kBits;
-  static constexpr bool kOrdered = false;
-
-  uint64_t* IRS_RESTRICT words;
-
-  IRS_FORCE_INLINE void Run(doc_id_t prev, uint32_t len) noexcept {
-    const uint32_t first = prev + 1;
-    roaring::internal::bitset_reset_range(words, first, first + len);
-  }
-
-  IRS_FORCE_INLINE void Bitset(doc_id_t prev,
-                               const UnalignedWord* IRS_RESTRICT src,
-                               uint32_t n, doc_id_t) noexcept {
-    ClearBlock(words, block_codec::BitsetBase(prev), src, n);
-  }
-
-  IRS_FORCE_INLINE void Doc(uint32_t doc) noexcept {
-    UnsetBit(words[doc / kBits], doc % kBits);
-  }
-
-  IRS_FORCE_INLINE void Finish(uint32_t) noexcept {}
 };
 
 struct RetainBits {

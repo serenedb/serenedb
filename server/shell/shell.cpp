@@ -277,7 +277,7 @@ bool ShellState::HighlightResults() const {
   return highlight_results == OptionType::ON;
 }
 
-void ShellState::Print(PrintOutput output, const char* str, idx_t len) {
+void ShellState::Print(PrintOutput output, std::string_view text) {
   if (seenInterrupt) {
     // no more printing after seeing an interrupt
     return;
@@ -287,8 +287,7 @@ void ShellState::Print(PrintOutput output, const char* str, idx_t len) {
   if ((stdout_is_console && (out == stdout || out == stderr)) &&
       !pager_is_active) {
     // convert from utf8 to utf16
-    std::string data_str = str ? std::string(str, len) : "";
-    auto unicode_text = ShellState::Win32Utf8ToUnicode(data_str);
+    auto unicode_text = ShellState::Win32Utf8ToUnicode(std::string(text));
     auto out_handle = GetStdHandle(
       output == PrintOutput::STDOUT ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE);
     // use WriteConsoleW to write the unicode codepoints to the console
@@ -297,20 +296,8 @@ void ShellState::Print(PrintOutput output, const char* str, idx_t len) {
     return;
   }
 #endif
-  fwrite((const void*)str, len, 1,
+  fwrite(text.data(), text.size(), 1,
          output == PrintOutput::STDOUT ? out : stderr);
-}
-
-void ShellState::Print(PrintOutput output, const char* str) {
-  if (seenInterrupt) {
-    // no more printing after seeing an interrupt
-    return;
-  }
-#if defined(_WIN32) || defined(WIN32)
-  Print(output, str, strlen(str));
-#else
-  fputs(str, output == PrintOutput::STDOUT ? out : stderr);
-#endif
 }
 
 ShellState::ShellState() : seenInterrupt(0) {
@@ -349,8 +336,8 @@ PagerState::~PagerState() {
 /*
 ** Return the length of a string in characters.
 */
-idx_t ShellState::RenderLength(const char* str, idx_t str_len) {
-  return linenoiseComputeRenderWidth(str, str_len);
+idx_t ShellState::RenderLength(std::string_view text) {
+  return linenoiseComputeRenderWidth(text.data(), text.size());
 }
 
 std::optional<int> ShellState::RunCommandLine(const char* text) {
@@ -731,34 +718,6 @@ void ShellState::SetTextMode() { setTextMode(out, 1); }
 void ShellState::SetTableName(const char* zName) {
   zDestTable =
     zName ? SQLIdentifier::ToString(std::string_view(zName)) : std::string();
-}
-
-bool ShellState::ColumnTypeIsInteger(const char* type) {
-  if (!type) {
-    return false;
-  }
-  if (strcmp(type, "TINYINT") == 0) {
-    return true;
-  }
-  if (strcmp(type, "SMALLINT") == 0) {
-    return true;
-  }
-  if (strcmp(type, "INTEGER") == 0) {
-    return true;
-  }
-  if (strcmp(type, "BIGINT") == 0) {
-    return true;
-  }
-  if (strcmp(type, "FLOAT") == 0) {
-    return true;
-  }
-  if (strcmp(type, "DOUBLE") == 0) {
-    return true;
-  }
-  if (strcmp(type, "DECIMAL") == 0) {
-    return true;
-  }
-  return false;
 }
 
 ShellState*& ShellState::GetReference() {
@@ -2215,8 +2174,7 @@ MetadataResult ShellState::DisplayIndexes(std::span<const std::string> args) {
   if (!result.empty()) {
     idx_t maxlen = 0;
     for (auto& r : result) {
-      idx_t len = r.size();
-      maxlen = std::max(maxlen, len);
+      maxlen = std::max(maxlen, RenderLength(r));
     }
     idx_t nPrintCol = 80 / (maxlen + 2);
     nPrintCol = std::max<idx_t>(nPrintCol, 1);
@@ -2224,7 +2182,7 @@ MetadataResult ShellState::DisplayIndexes(std::span<const std::string> args) {
     for (idx_t i = 0; i < nPrintRow; i++) {
       for (idx_t j = i; j < result.size(); j += nPrintRow) {
         Print(absl::StrCat(j < nPrintRow ? "" : "  ", result[j],
-                           std::string(maxlen - result[j].length(), ' ')));
+                           std::string(maxlen - RenderLength(result[j]), ' ')));
       }
       Print("\n");
     }
@@ -2816,7 +2774,7 @@ idx_t ShellState::ReadCopyData(char* buffer, idx_t size) {
 void ShellState::WriteCopyData(const char* data, idx_t size) {
   absl::MutexLock guard(copy_lock);
   if (!copy_out_file) {
-    Print(PrintOutput::STDOUT, data, size);
+    Print(PrintOutput::STDOUT, {data, size});
     return;
   }
   if (fwrite(data, 1, size, copy_out_file) != size) {
@@ -2925,12 +2883,11 @@ void ShellState::HighlightSQL(std::string& sql) {
   sql = std::move(highlighted);
 }
 
-void ShellState::PrintSQL(const std::string& sql) {
-  std::string highlighted = sql;
+void ShellState::PrintSQL(std::string sql) {
   // HighlightSQL is a no-op when highlighting is disabled or output is not a
   // console
-  HighlightSQL(highlighted);
-  Print(highlighted);
+  HighlightSQL(sql);
+  Print(sql);
 }
 
 std::string ShellState::ReadFileContents(FILE* f) {

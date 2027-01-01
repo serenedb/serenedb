@@ -49,8 +49,6 @@ class StandardVectorBuffer : public VectorBuffer {
                   idx_t source_offset, idx_t target_offset, idx_t copy_count,
                   idx_t array_size);
   Value GetValue(const LogicalType& type, idx_t index) const override;
-  void SetValue(const LogicalType& type, idx_t index,
-                const Value& val) override;
 
  protected:
   std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType& type,
@@ -60,9 +58,15 @@ class StandardVectorBuffer : public VectorBuffer {
                                               idx_t count) override;
   std::shared_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType& type,
                                                       count_t count) override;
+  std::shared_ptr<VectorBuffer> FinishSlice(
+    std::shared_ptr<StandardVectorBuffer> slice, idx_t offset);
+  std::shared_ptr<VectorBuffer> FinishConstantSlice(
+    std::shared_ptr<StandardVectorBuffer> slice);
   void CopyInternal(const Vector& source, const SelectionVector& source_sel,
                     idx_t source_offset, idx_t target_offset,
                     idx_t copy_count) override;
+  void SetValueInternal(const LogicalType& type, idx_t index,
+                        const Value& val) override;
   std::shared_ptr<VectorBuffer> FlattenSliceInternal(
     const LogicalType& type, const SelectionVector& sel,
     idx_t count) const override;
@@ -186,14 +190,26 @@ struct FlatVector {
   static void CopyValidity(Vector& vector, const Vector& source, idx_t count);
   static void SetNull(Vector& vector, idx_t idx, bool is_null);
   static void SetNulls(Vector& vector, idx_t from, idx_t to);
-  static void SetNulls(Vector& vector, const ValidityMask& valid, idx_t count,
-                       idx_t offset = 0);
+  static void SetNulls(Vector& vector, const ValidityMask& valid, idx_t count);
   static bool IsNull(const Vector& vector, idx_t idx) {
     D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR);
     auto& validity = vector.Buffer().GetValidityMask();
     return !validity.RowIsValid(idx);
   }
   static const SelectionVector* IncrementalSelectionVector();
+
+  [[gnu::always_inline]] static void ToUnifiedFormat(
+    const VectorBuffer& buffer, const_data_ptr_t data,
+    const ValidityMask& validity, UnifiedVectorFormat& format) {
+    if (buffer.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+      format.sel =
+        ConstantVector::ZeroSelectionVector(buffer.Size(), format.owned_sel);
+    } else {
+      format.sel = IncrementalSelectionVector();
+    }
+    format.data = data;
+    format.validity = validity;
+  }
 
   template<typename T>
   [[gnu::always_inline]] static VectorWriter<T> Writer(Vector& vector,

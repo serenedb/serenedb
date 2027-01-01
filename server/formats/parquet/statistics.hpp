@@ -41,7 +41,6 @@ struct Statistics;
 }  // namespace duckdb_parquet
 namespace duckdb {
 
-class Allocator;
 class TableFilter;
 class ThriftFileTransport;
 class ParquetReader;
@@ -53,11 +52,6 @@ class ResizeableBuffer;
 enum class ParquetIntervalBloomFilterVersion : uint8_t {
   NONE,
   NORMALIZED_V1,
-};
-
-enum class ParquetBloomFilterHashStrategy : uint8_t {
-  STANDARD,
-  NORMALIZED_INTERVAL_V1,
 };
 
 struct ParquetStatisticsUtils {
@@ -85,23 +79,15 @@ struct ParquetStatisticsUtils {
   static ParquetIntervalBloomFilterVersion GetIntervalBloomFilterVersion(
     const duckdb_parquet::FileMetaData& file_meta_data);
 
-  static std::optional<ParquetBloomFilterHashStrategy>
-  GetBloomFilterHashStrategy(
-    const ParquetColumnSchema& schema,
-    ParquetIntervalBloomFilterVersion interval_bloom_filter_version);
-
   static bool BloomFilterExcludes(const TableFilter& filter,
-                                  const duckdb_parquet::ColumnChunk& column,
-                                  ThriftFileTransport& transport,
-                                  Allocator& allocator,
                                   const ParquetColumnSchema& schema,
-                                  ParquetBloomFilterHashStrategy hash_strategy,
-                                  const ParquetReader& reader,
-                                  int16_t row_group_ordinal);
+                                  const duckdb_parquet::RowGroup& group,
+                                  ThriftFileTransport& transport,
+                                  const ParquetReader& reader);
 
   static std::unique_ptr<BaseStatistics> CreateNumericStats(
     const LogicalType& type, const ParquetColumnSchema& schema_ele,
-    const duckdb_parquet::Statistics& parquet_stats);
+    const duckdb_parquet::Statistics& parquet_stats, bool can_have_nan = false);
 
  private:
   static Value ConvertValueInternal(const LogicalType& type,

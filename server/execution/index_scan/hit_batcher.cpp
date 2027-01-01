@@ -50,12 +50,14 @@ bool IsDense(duckdb::idx_t hits, duckdb::idx_t span) noexcept {
 
 HitBatcher::HitBatcher(std::span<const ColumnstoreProjection> projections,
                        irs::field_id pk_field_id, bool track_scores,
-                       bool prefetch, bool collects)
+                       bool missing_scores, bool prefetch, bool collects)
   : _projections{projections},
     _pk_field_id{pk_field_id},
     _track_scores{track_scores},
+    _missing_scores{missing_scores},
     _prefetch{prefetch},
     _collects{collects && !prefetch} {
+  _columns.reserve(projections.size() + irs::field_limits::valid(pk_field_id));
   _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
   _sel.Initialize(_sel_data);
 }
@@ -137,7 +139,8 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
       _pk_out = std::make_unique<irs::ColumnReader::VectorScratch>(pk->Type());
     }
   }
-  for (const auto& p : _projections) {
+  for (size_t i = 0; i < _projections.size(); ++i) {
+    const auto& p = _projections[i];
     const auto* r = segment.Column(static_cast<irs::field_id>(p.column_id));
     if (!r) {
       _absent.push_back(p.output_slot);
@@ -151,11 +154,13 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                                   p.output_slot, p.output)) {
       auto& c = _filter_columns.emplace_back();
       c.slot = p.output_slot;
+      c.projection = i;
       bind(c, *r, p.output);
       continue;
     }
     auto& c = _columns.emplace_back();
     c.slot = p.output_slot;
+    c.projection = i;
     c.extract = p.IsExtract();
     if (c.extract) {
       c.reader = r;
@@ -322,7 +327,8 @@ duckdb::idx_t HitBatcher::FilterHits(duckdb::idx_t hits) {
   auto* scores = _track_scores ? ScoreData() : nullptr;
   auto kept = hits;
   if (_score_state && scores) {
-    kept = ColFilterChain::FilterDocsScores(*_score_state, docs, scores, kept);
+    kept = ColFilterChain::FilterDocsScores(*_score_state, docs, scores, kept,
+                                            _missing_scores);
   }
   kept = _filters.PickRows(docs, scores, kept);
   if (const auto rest = _len - hits; rest != 0 && kept != hits) {
@@ -452,26 +458,21 @@ void HitBatcher::ScatterGroup(uint64_t anchor, duckdb::idx_t span) {
   for (duckdb::idx_t i = 0; i < hits; ++i) {
     _sel.set_index(i, Row(_group + i) - anchor);
   }
+  if (_group == 0) {
+    _scratch_idx ^= 1;
+    if (_scratch.empty()) {
+      _scratch.resize(_projections.size());
+    }
+  }
   for (auto* columns : {&_columns, &_filter_columns}) {
     for (auto& c : *columns) {
-      auto& out = c.is_pk ? PkOut() : Scratch(c);
+      auto& scratch = c.is_pk ? _pk_out : _scratch[c.projection][_scratch_idx];
+      auto& out =
+        _group == 0 ? ResetScratch(scratch, c.out_type) : scratch->vector;
       MaterializeColumn(c, anchor, span, hits, _group, out, _group,
                         /*dense=*/false);
     }
   }
-}
-
-duckdb::Vector& HitBatcher::Scratch(Column& c) {
-  if (_group == 0) {
-    c.scratch_idx ^= 1;
-    auto& s = c.scratch[c.scratch_idx];
-    if (!s) {
-      s = std::make_unique<irs::ColumnReader::VectorScratch>(c.out_type);
-      return s->vector;
-    }
-    return s->Reset();
-  }
-  return c.scratch[c.scratch_idx]->vector;
 }
 
 void HitBatcher::MaterializeColumn(Column& c, uint64_t anchor,
@@ -511,8 +512,8 @@ HitBatcher::Batch HitBatcher::EmitFiltered(duckdb::DataChunk& output) {
   // computed, in-memory scores, no columnstore read. Run it first so the `.col`
   // pass reads only survivors. Compacts the staged docs/scores in place.
   if (_score_state && _track_scores && count != 0) {
-    count = ColFilterChain::FilterDocsScores(*_score_state, _docs.data(),
-                                             ScoreData(), count);
+    count = ColFilterChain::FilterDocsScores(
+      *_score_state, _docs.data(), ScoreData(), count, _missing_scores);
   }
 
   // The `.col` filters and every column materialization key their span offsets
@@ -580,8 +581,9 @@ HitBatcher::Batch HitBatcher::Emit(duckdb::DataChunk& output) {
       for (auto& c : *columns) {
         if (c.is_pk) {
           batch.pk = &_pk_out->vector;
-        } else if (c.scratch[c.scratch_idx]) {
-          output.data[c.slot].Reference(c.scratch[c.scratch_idx]->vector);
+        } else {
+          output.data[c.slot].Reference(
+            _scratch[c.projection][_scratch_idx]->vector);
         }
       }
     }

@@ -116,7 +116,7 @@ CREATE TABLE points_of_wkb AS SELECT * FROM points;
 
 
 statement ok
-SET sdb_faults = 'verify_vector_shredded_vector';
+SET GLOBAL sdb_faults = 'verify_vector_shredded_vector';
 
 
 query
@@ -233,11 +233,11 @@ INSERT INTO copied SELECT id, ST_FlipCoordinates(g), ST_FlipCoordinates(g)::BLOB
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 
 statement error connection closed

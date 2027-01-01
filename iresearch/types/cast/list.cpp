@@ -27,23 +27,20 @@
 
 namespace duckdb {
 
-static const LogicalType& ElementType(const LogicalType& type) {
-  return type.id() == LogicalTypeId::ARRAY ? ArrayType::GetChildType(type)
-                                           : ListType::GetChildType(type);
-}
-
 std::unique_ptr<ChildCastData> ChildCastData::Bind(BindCastInput& input,
                                                    const LogicalType& source,
                                                    const LogicalType& target) {
-  return std::make_unique<ChildCastData>(
-    input.GetCastFunction(ElementType(source), ElementType(target)));
+  return std::make_unique<ChildCastData>(input.GetCastFunction(
+    ListOrArrayChildType(source), ListOrArrayChildType(target)));
 }
 
 std::unique_ptr<ChildCastData> ChildCastData::BindText(
   BindCastInput& input, const LogicalType& source) {
-  auto data = Bind(input, source, LogicalType::LIST(LogicalType::VARCHAR));
-  const auto& element = ElementType(source);
-  data->child_texts = {VectorCastHelpers::BindChildText(input, element)};
+  const auto& element = ListOrArrayChildType(source);
+  auto data = std::make_unique<ChildCastData>(
+    input.GetCastFunction(element, LogicalType::VARCHAR));
+  data->child_texts = {
+    NestedToVarcharCast::BindChildText(input, element, data->child_cast_info)};
   NestedToVarcharCast::WrapChildCast(input, element, data->child_cast_info);
   return data;
 }
@@ -143,46 +140,6 @@ bool ListCast::ListToListCast(Vector& source, Vector& result, idx_t count,
     source_slice, append_vector, child_count, child_parameters);
   ListVector::SetListSize(result, child_count);
   return all_succeeded;
-}
-
-void ListCast::WriteText(const Vector& elements,
-                         const NestedChildText& child_text, Vector& result,
-                         idx_t count) {
-  const auto lists = elements.Values<VectorListType<string_t>>();
-  NestedTextRows rows(result, count);
-  for (idx_t row = 0; row < count; row++) {
-    const auto list = lists[row];
-    if (!list.IsValid()) {
-      rows.WriteNull();
-      continue;
-    }
-    rows.Write(list.GetValue().length, [&](auto& text) IRS_FORCE_INLINE {
-      text.Raw("[");
-      idx_t idx = 0;
-      for (const auto element : list.GetChildValues()) {
-        if (idx > 0) {
-          text.Raw(", ");
-        }
-        text.Value(idx++, child_text, element.IsValid(),
-                   element.GetValueUnsafe());
-      }
-      text.Raw("]");
-    });
-  }
-}
-
-static bool ListToVarcharCast(Vector& source, Vector& result, idx_t count,
-                              CastParameters& parameters) {
-  // first cast the child vector to varchar[]
-  Vector varchar_list(LogicalType::LIST(LogicalType::VARCHAR), count);
-  FlatVector::SetSize(varchar_list, count);
-  ListCast::ListToListCast(source, varchar_list, count, parameters);
-
-  // now construct the actual varchar vector
-  ListCast::WriteText(
-    varchar_list, downCast<ChildCastData>(*parameters.cast_data).child_texts[0],
-    result, count);
-  return true;
 }
 
 static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
@@ -344,7 +301,7 @@ BoundCastInfo DefaultCasts::ListCastSwitch(BindCastInput& input,
                            ChildCastData::Bind(input, source, target),
                            ChildCastData::InitLocalState);
     case LogicalTypeId::VARCHAR:
-      return BoundCastInfo(ListToVarcharCast,
+      return BoundCastInfo(ListCast::ToVarcharCast<ListCast::ListToListCast>,
                            ChildCastData::BindText(input, source),
                            ChildCastData::InitLocalState);
     case LogicalTypeId::ARRAY:

@@ -68,7 +68,7 @@
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/progress/registry.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/file_manifest.hpp"
 #include "server/storage/layout.hpp"
 #include "server/storage/writes.hpp"
@@ -912,7 +912,7 @@ BoundStatement BindAlterIndex(Binder& binder, AlterIndexInfo& info) {
   const auto& relation = binder.View().Get(index.header.parent);
   const bool of_view = relation.header.kind == Kind::View;
   std::optional<uint32_t> refresh;
-  if (const auto it = info.set.find(sdb::kReindexIntervalSetting);
+  if (const auto it = info.set.find(ReindexIntervalSetting::Name);
       it != info.set.end()) {
     refresh = sdb::catalog::RefreshInterval(context, &it->second, of_view);
   }
@@ -920,12 +920,12 @@ BoundStatement BindAlterIndex(Binder& binder, AlterIndexInfo& info) {
     std::make_shared<IndexDefinition>(index.As<IndexDefinition>());
   auto& options = definition->options;
   for (const auto& [name, value] : info.set) {
-    if (name != sdb::kReindexIntervalSetting) {
+    if (name != ReindexIntervalSetting::Name) {
       sdb::catalog::SetIndexOption(context, options, name, value, of_view);
     }
   }
   for (const auto& name : info.reset) {
-    if (name == sdb::kReindexIntervalSetting) {
+    if (name == ReindexIntervalSetting::Name) {
       refresh = sdb::catalog::RefreshInterval(context, nullptr, of_view);
     } else {
       sdb::catalog::ResetIndexOption(context, options, name, of_view);

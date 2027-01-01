@@ -133,13 +133,13 @@ optional_ptr<const IcebergSnapshot> IcebergTableMetadata::GetLatestSnapshot()
   return GetSnapshotById(*current_snapshot_id);
 }
 
-const IcebergPartitionSpec& IcebergTableMetadata::GetLatestPartitionSpec()
-  const {
-  auto res = FindPartitionSpecById(default_spec_id);
+const IcebergPartitionSpec& IcebergTableMetadata::GetPartitionSpecById(
+  int32_t spec_id) const {
+  auto res = FindPartitionSpecById(spec_id);
   if (!res) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                    ERR_MSG("Partition spec id ", default_spec_id,
-                            " not found in Iceberg metadata"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Partition spec id ", spec_id, " not found in Iceberg metadata"));
   }
   return *res;
 }

@@ -4,7 +4,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 system ok
@@ -52,11 +52,11 @@ CREATE INDEX vjm_i ON vjm_s1.v USING inverted (id, body) WITH (reindex_interval 
 
 
 statement ok
-SET sdb_faults = 'pause_job_started';
+SET GLOBAL sdb_faults = 'pause_job_started';
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_job_started:parked';
+SET GLOBAL sdb_faults = '-pause_job_started:parked';
 
 
 statement count 1
@@ -87,7 +87,7 @@ t	0
 
 
 statement ok
-SET sdb_faults = 'pause_job_started:release';
+SET GLOBAL sdb_faults = 'pause_job_started:release';
 
 
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
@@ -112,7 +112,7 @@ vjm_s2	delta
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok

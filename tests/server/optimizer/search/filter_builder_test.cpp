@@ -554,18 +554,18 @@ irs::geo::CellSearch::ptr NearOnPlane(
     irs::geo::GeometryRow{duckdb::string_t::Unsafe(blob)}, extent, distance);
 }
 
-irs::geo::SearchReach ReachOf(double distance) {
+irs::geo::SearchReach ReachOf(double distance, bool use_spheroid = true) {
   return {irs::geo::Globe{irs::geo::Spheroid{6378137, 1 / 298.257223563}},
-          distance};
+          distance, use_spheroid};
 }
 
 irs::geo::CellSearch::ptr NearOnGlobe(
   std::string_view wkt, double distance,
-  irs::geo::Extent extent = irs::geo::Extent::Shape) {
+  irs::geo::Extent extent = irs::geo::Extent::Shape, bool use_spheroid = true) {
   const auto blob = ShapeBlob(wkt);
   return irs::geo::CellSearch::OnGlobe(
     irs::geo::GeometryRow{duckdb::string_t::Unsafe(blob)}, extent,
-    ReachOf(distance));
+    ReachOf(distance, use_spheroid));
 }
 
 template<typename Filter>
@@ -3397,10 +3397,12 @@ TEST_F(SearchFilterBuilderTest, test_Geo_Distances) {
   const auto close = NearOnGlobe("POINT(10 20)", 500);
   expect(kGlobeColumn, close, "ST_DWithin(g, 'POINT(10 20)', 500)",
          "st_dwithin(g, 'POINT(10 20)'::GEOGRAPHY, 500, true)");
-  expect(kGlobeColumn, NearOnGlobe("POINT(10 20)", 500, Extent::Centroid),
+  const auto close_centres =
+    NearOnGlobe("POINT(10 20)", 500, Extent::Centroid, /*use_spheroid=*/false);
+  expect(kGlobeColumn, close_centres,
          "ST_Distance_Centroid(g, 'POINT(10 20)') < 500",
          "(st_distance_centroid(g, 'POINT(10 20)'::GEOGRAPHY) < 500)");
-  expect(kGlobeColumn, NearOnGlobe("POINT(10 20)", 500, Extent::Centroid),
+  expect(kGlobeColumn, close_centres,
          "ST_Distance_Between(g, 'POINT(10 20)', 100, 500, false)",
          "st_distance_between(g, 'POINT(10 20)'::GEOGRAPHY, 100, 500, false, "
          "true)");

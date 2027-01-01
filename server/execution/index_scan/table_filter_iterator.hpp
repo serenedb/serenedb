@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
+#include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/formats/column/output.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
@@ -47,6 +48,7 @@
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
+#include "server/planner/filter/compile_zonemap.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
@@ -137,6 +139,8 @@ class ColFilterStateCache {
  public:
   duckdb::TableFilterState& State(duckdb::ClientContext& context,
                                   const duckdb::TableFilter& filter);
+  const duckdb::MultiColumnChecker& MultiChecker(
+    const duckdb::ExpressionFilter& filter);
   NullVerdict OnNull(duckdb::ClientContext& context,
                      const duckdb::TableFilter& filter,
                      const duckdb::LogicalType& type);
@@ -150,6 +154,7 @@ class ColFilterStateCache {
   struct Entry {
     const duckdb::TableFilter* filter = nullptr;
     std::unique_ptr<duckdb::TableFilterState> state;
+    std::unique_ptr<duckdb::MultiColumnChecker> multi_checker;
     std::unique_ptr<irs::ColumnReader::VectorScratch> scratch;
     std::unique_ptr<duckdb::DataChunk> chunk;
     std::optional<NullVerdict> on_null;
@@ -341,7 +346,8 @@ class ColFilterChain {
   // returns the survivor count.
   static duckdb::idx_t FilterDocsScores(duckdb::TableFilterState& state,
                                         irs::doc_id_t* docs,
-                                        irs::score_t* scores, duckdb::idx_t n);
+                                        irs::score_t* scores, duckdb::idx_t n,
+                                        bool missing_scores = false);
   // sel[0..survivors) hold the window's surviving span offsets (ascending):
   // compacts docs (and scores when non-null) so entry w corresponds to
   // anchor + sel[w]. In-place friendly: the write cursor never passes the
@@ -466,11 +472,6 @@ struct ColFilterClassification {
   bool segment_dead = false;
   std::vector<ColFilterSpec> active;
 };
-
-inline bool ZoneDead(duckdb::FilterPropagateResult verdict) noexcept {
-  return verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-         verdict == duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL;
-}
 
 const ColumnReader* FilteredColumn(const ColumnReader& column,
                                    const ColFilterSpec& spec);

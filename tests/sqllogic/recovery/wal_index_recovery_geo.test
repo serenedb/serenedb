@@ -51,7 +51,7 @@ INSERT INTO wal_geo_t VALUES
   (3, '{"type":"Point","coordinates":[-74.005941,40.712784]}');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -91,7 +91,7 @@ struct ICUZoneTransitions {
 
  private:
   static std::shared_ptr<const ZoneLUT> SessionZone(ClientContext& context) {
-    auto name = Settings::Get<"TimeZone", std::string>(context);
+    auto name = Settings::Get<TimeZoneSetting>(context);
     return ZoneLUT::Get(name);
   }
 

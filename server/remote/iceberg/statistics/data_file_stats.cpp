@@ -24,18 +24,15 @@
 #include "server/remote/iceberg/expression/value.hpp"
 #include "server/remote/iceberg/metadata/table_schema.hpp"
 #include "server/remote/iceberg/statistics/metrics_mode.hpp"
-#include "server/remote/iceberg/statistics/statistics.hpp"
 #include "server/remote/iceberg/statistics/variant_statistics.hpp"
 
 namespace duckdb {
 namespace {
 
-bool HasMapParent(std::span<const std::string> column_names,
+bool HasMapParent(std::span<const Identifier> path,
                   const IcebergTableSchema& table_schema) {
-  std::vector<Identifier> path;
-  for (idx_t i = 0; i + 1 < column_names.size(); i++) {
-    path.emplace_back(column_names[i]);
-    auto column = table_schema.GetFromPath(path, nullptr);
+  for (idx_t depth = 1; depth < path.size(); depth++) {
+    auto column = table_schema.GetFromPath(path.first(depth), nullptr);
     if (column && column->type.id() == LogicalTypeId::MAP) {
       return true;
     }
@@ -48,62 +45,14 @@ std::string GetColumnNameBySourceId(const IcebergTableSchema& schema,
   return schema.GetColumnByFieldId(source_id).name;
 }
 
-std::string ParseQuotedValue(const std::string& input, idx_t& pos) {
-  if (pos >= input.size() || input[pos] != '"') {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Failed to parse quoted value - expected a quote"));
-  }
-  std::string result;
-  pos++;
-  for (; pos < input.size(); pos++) {
-    if (input[pos] == '"') {
-      pos++;
-      if (pos < input.size() && input[pos] == '"') {
-        result += '"';
-        continue;
-      }
-      return result;
-    }
-    result += input[pos];
-  }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                  ERR_MSG("Failed to parse quoted value - unterminated quote"));
-}
-
-std::vector<std::string> ParseQuotedList(const std::string& input,
-                                         char list_separator) {
-  std::vector<std::string> result;
-  if (input.empty()) {
-    return result;
-  }
-  idx_t pos = 0;
-  while (true) {
-    result.push_back(ParseQuotedValue(input, pos));
-    if (pos >= input.size()) {
-      break;
-    }
-    if (input[pos] != list_separator) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Failed to parse list - expected a ",
-                              std::string_view(&list_separator, 1)));
-    }
-    pos++;
-  }
-  return result;
-}
-
 }  // namespace
 
-void IcebergDataFileStats::PopulateFromReturnStats(
-  ClientContext& context, IcebergDataFile& data_file, const Value& column_stats,
+void IcebergDataFileStats::Populate(
+  ClientContext& context, IcebergDataFile& data_file,
+  std::span<const CopyFunctionColumnStatistics> column_statistics,
   const IcebergTableMetadata& table_metadata, std::string_view table_name) {
-  if (column_stats.IsNull()) {
-    return;
-  }
-
   auto table_current_schema_id = table_metadata.GetCurrentSchemaId();
   auto& ic_schema = table_metadata.GetSchemaFromId(table_current_schema_id);
-  auto& map_children = MapValue::GetChildren(column_stats);
 
   //! Variant columns emit stats for shredded containers and leaves --
   //! accumulate them per variant column and serialize bounds once all entries
@@ -111,88 +60,72 @@ void IcebergDataFileStats::PopulateFromReturnStats(
   irs::containers::FlatHashMap<int32_t, IcebergVariantBounds> variant_bounds;
   auto default_metrics = GetDefaultMetricsConfig(table_metadata);
 
-  for (const auto& child : map_children) {
-    auto& struct_children = StructValue::GetChildren(child);
-    auto& col_name = StringValue::Get(struct_children[0]);
-    auto& col_stats = MapValue::GetChildren(struct_children[1]);
-    auto column_names = ParseQuotedList(col_name, '.');
-    if (column_names[0] == "_row_id") {
+  for (const auto& stats : column_statistics) {
+    if (stats.path[0] == "_row_id") {
       continue;
     }
 
     optional_idx name_offset;
-    auto column_info_p =
-      ic_schema.GetFromPath(StringsToIdentifiers(column_names), &name_offset);
+    auto column_info_p = ic_schema.GetFromPath(stats.path, &name_offset);
     if (!column_info_p) {
-      auto normalized_col_name = absl::StrJoin(column_names, ".");
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG(
-          "Column '", normalized_col_name,
-          "' can not be found in the schema, but returned by RETURN_STATS"));
+        ERR_MSG("Column '",
+                absl::StrJoin(stats.path, ".", IdentifierNameFormatter()),
+                "' can not be found in the schema, but is in a written file"));
     }
     if (name_offset.IsValid()) {
-      variant_bounds[column_info_p->id].AddStatsEntry(
-        column_names, name_offset.GetIndex(), col_stats);
+      variant_bounds[column_info_p->id].AddStatsEntry(stats,
+                                                      name_offset.GetIndex());
       continue;
     }
     auto& column_info = *column_info_p;
-    auto stats = IcebergColumnStats::ParseColumnStats(column_info.type,
-                                                      col_stats, context);
+    const auto name = absl::StrJoin(stats.path, ".", IdentifierNameFormatter());
 
     //! Map descendants include placeholders for empty maps in their leaf null
     //! counts. The map's own container counts distinguish empty maps from null
     //! maps.
-    const bool is_map_leaf =
-      stats.column_size_bytes && HasMapParent(column_names, ic_schema);
-    if (!is_map_leaf && column_info.required && stats.null_count &&
-        *stats.null_count > 0) {
-      sdb::connector::ThrowNullValue(table_name,
-                                     absl::StrJoin(column_names, "."));
+    if (column_info.required && stats.null_count > 0 &&
+        !(stats.column_size_bytes && HasMapParent(stats.path, ic_schema))) {
+      sdb::connector::ThrowNullValue(table_name, name);
     }
 
-    auto metrics = GetColumnMetricsConfig(table_metadata, default_metrics,
-                                          absl::StrJoin(column_names, "."));
+    auto metrics =
+      GetColumnMetricsConfig(table_metadata, default_metrics, name);
     if (metrics.mode == IcebergMetricsMode::NONE) {
       continue;
     }
     const bool write_bounds = metrics.mode == IcebergMetricsMode::TRUNCATE ||
                               metrics.mode == IcebergMetricsMode::FULL;
 
-    if (write_bounds && stats.min) {
-      auto serialized_value = IcebergValue::SerializeValue(
-        *stats.min, column_info.type, SerializeBound::LOWER_BOUND, metrics);
-      if (serialized_value.HasError()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG(serialized_value.GetError()));
-      } else if (serialized_value.HasValue()) {
-        data_file.lower_bounds[column_info.id] = serialized_value.GetValue();
+    if (write_bounds && !stats.min.IsNull()) {
+      auto lower = IcebergValue::SerializeValue(
+        stats.min, column_info.type, SerializeBound::LOWER_BOUND, metrics);
+      if (!lower.IsNull()) {
+        data_file.lower_bounds[column_info.id] = std::move(lower);
       }
-    }
-    if (write_bounds && stats.max) {
-      auto serialized_value = IcebergValue::SerializeValue(
-        *stats.max, column_info.type, SerializeBound::UPPER_BOUND, metrics);
-      if (serialized_value.HasError()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG(serialized_value.GetError()));
-      } else if (serialized_value.HasValue()) {
-        data_file.upper_bounds[column_info.id] = serialized_value.GetValue();
+      auto upper = IcebergValue::SerializeValue(
+        stats.max, column_info.type, SerializeBound::UPPER_BOUND, metrics);
+      if (!upper.IsNull()) {
+        data_file.upper_bounds[column_info.id] = std::move(upper);
       }
     }
     //! Iceberg v3 Appendix D geometry bounding-box encoding.
-    if (write_bounds && GeoType::IsGeo(column_info.type) && stats.has_bbox_xy) {
-      std::vector<double> lower{stats.bbox_xmin, stats.bbox_ymin};
-      std::vector<double> upper{stats.bbox_xmax, stats.bbox_ymax};
-      if (stats.has_bbox_z) {
-        lower.push_back(stats.bbox_zmin);
-        upper.push_back(stats.bbox_zmax);
-      } else if (stats.has_bbox_m) {
+    if (write_bounds && GeoType::IsGeo(column_info.type) && stats.geo_stats &&
+        stats.geo_stats->extent.HasXY()) {
+      const auto& bbox = stats.geo_stats->extent;
+      std::vector<double> lower{bbox.x_min, bbox.y_min};
+      std::vector<double> upper{bbox.x_max, bbox.y_max};
+      if (bbox.HasZ()) {
+        lower.push_back(bbox.z_min);
+        upper.push_back(bbox.z_max);
+      } else if (bbox.HasM()) {
         lower.push_back(std::numeric_limits<double>::quiet_NaN());
         upper.push_back(std::numeric_limits<double>::quiet_NaN());
       }
-      if (stats.has_bbox_m) {
-        lower.push_back(stats.bbox_mmin);
-        upper.push_back(stats.bbox_mmax);
+      if (bbox.HasM()) {
+        lower.push_back(bbox.m_min);
+        upper.push_back(bbox.m_max);
       }
       const auto byte_count = lower.size() * sizeof(double);
       data_file.lower_bounds[column_info.id] =
@@ -203,16 +136,12 @@ void IcebergDataFileStats::PopulateFromReturnStats(
     if (stats.column_size_bytes) {
       data_file.column_sizes[column_info.id] = *stats.column_size_bytes;
     }
-    if (stats.null_count) {
-      data_file.null_value_counts[column_info.id] = *stats.null_count;
-    }
+    data_file.null_value_counts[column_info.id] = stats.null_count;
     if (stats.nan_count) {
       data_file.nan_value_counts[column_info.id] = *stats.nan_count;
     }
-    if (stats.num_values) {
-      //! Iceberg value_counts includes nulls; Parquet num_values matches.
-      data_file.value_counts[column_info.id] = *stats.num_values;
-    }
+    //! Iceberg value_counts includes nulls; Parquet num_values matches.
+    data_file.value_counts[column_info.id] = stats.num_values;
   }
 
   for (auto& entry : variant_bounds) {

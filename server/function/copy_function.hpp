@@ -29,11 +29,11 @@
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "server/catalog/relation.hpp"
 #include "server/formats/copy/option_mode.hpp"
+#include "server/formats/copy/written_file.hpp"
 #include "server/function/function.hpp"
 #include "server/function/table_function.hpp"
 #include "server/parser/info/copy.hpp"
@@ -97,16 +97,6 @@ struct CopyToPropagateStatsInput {
   std::span<const optional_ptr<BaseStatistics>> column_stats;
 };
 
-struct CopyFunctionFileStatistics {
-  idx_t row_count = 0;
-  idx_t file_size_bytes = 0;
-  Value footer_size_bytes;
-  InsertionOrderPreservingMap<Value> extra_info;
-  irs::containers::FlatHashMap<std::string,
-                               irs::containers::FlatHashMap<std::string, Value>>
-    column_statistics;
-};
-
 enum class CopyFunctionExecutionMode : uint8_t {
   REGULAR_COPY_TO_FILE,
   PARALLEL_COPY_TO_FILE,
@@ -122,6 +112,7 @@ enum class CopyFunctionReturnType : uint8_t {
   CHANGED_ROWS,
   CHANGED_ROWS_AND_FILE_LIST,
   WRITTEN_FILE_STATISTICS,
+  WRITTEN_FILES,
 };
 
 std::vector<Identifier> GetCopyFunctionReturnNames(

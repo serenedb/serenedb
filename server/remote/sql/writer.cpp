@@ -48,34 +48,6 @@
 namespace sdb::remote {
 namespace {
 
-std::string_view ComparisonOperator(duckdb::ExpressionType type) noexcept {
-  switch (type) {
-    case duckdb::ExpressionType::COMPARE_EQUAL:
-      return " = ";
-    case duckdb::ExpressionType::COMPARE_NOTEQUAL:
-      return " != ";
-    case duckdb::ExpressionType::COMPARE_LESSTHAN:
-      return " < ";
-    case duckdb::ExpressionType::COMPARE_GREATERTHAN:
-      return " > ";
-    case duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return " <= ";
-    case duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return " >= ";
-    case duckdb::ExpressionType::COMPARE_DISTINCT_FROM:
-      return " IS DISTINCT FROM ";
-    case duckdb::ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-      return " IS NOT DISTINCT FROM ";
-    default:
-      return {};
-  }
-}
-
-bool IsNullComparison(duckdb::ExpressionType type) noexcept {
-  return type == duckdb::ExpressionType::COMPARE_DISTINCT_FROM ||
-         type == duckdb::ExpressionType::COMPARE_NOT_DISTINCT_FROM;
-}
-
 bool HasLiteral(const duckdb::LogicalType& type) noexcept {
   switch (type.id()) {
     case duckdb::LogicalTypeId::STRUCT:
@@ -147,21 +119,21 @@ bool ComparesText(const SqlDialect& dialect,
 bool AppendComparison(const SqlDialect& dialect, std::string& out,
                       std::string_view subject, duckdb::ExpressionType type,
                       const duckdb::Value& value) {
-  const auto comparison = ComparisonOperator(type);
+  const auto comparison = duckdb::ExpressionTypeToOperator(type);
   if (comparison.empty() ||
-      (IsNullComparison(type) && !dialect.compares_nulls)) {
+      (duckdb::ComparisonAcceptsNulls(type) && !dialect.compares_nulls)) {
     return false;
   }
   const bool collated = ComparesText(dialect, value.type());
   const bool twice = collated && type == duckdb::ExpressionType::COMPARE_EQUAL;
   if (twice) {
-    absl::StrAppend(&out, "(", subject, comparison);
+    absl::StrAppend(&out, "(", subject, " ", comparison, " ");
     if (!AppendConstant(dialect, out, value, false)) {
       return false;
     }
     out += " AND ";
   }
-  absl::StrAppend(&out, subject, comparison);
+  absl::StrAppend(&out, subject, " ", comparison, " ");
   if (!AppendConstant(dialect, out, value, collated)) {
     return false;
   }
@@ -251,11 +223,13 @@ class ConflictWriter {
         const auto& comparison =
           irs::utils::downCast<duckdb::ComparisonExpression>(expression);
         const auto type = comparison.GetExpressionType();
-        const auto name = ComparisonOperator(type);
+        const auto name = duckdb::ExpressionTypeToOperator(type);
         return !name.empty() &&
-               (!IsNullComparison(type) || _dialect.compares_nulls) &&
-               Text("(") && Append(comparison.Left()) && Text(name) &&
-               Append(comparison.Right()) && Text(")");
+               (!duckdb::ComparisonAcceptsNulls(type) ||
+                _dialect.compares_nulls) &&
+               Text("(") && Append(comparison.Left()) && Text(" ") &&
+               Text(name) && Text(" ") && Append(comparison.Right()) &&
+               Text(")");
       }
       case duckdb::ExpressionClass::CONJUNCTION: {
         const auto& conjunction =

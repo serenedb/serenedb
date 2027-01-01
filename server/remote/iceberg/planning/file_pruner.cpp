@@ -122,16 +122,7 @@ bool IcebergFilePruner::FilePartitionMatchesFilter(
     return true;
   }
 
-  auto partition_spec_it =
-    metadata.partition_specs.find(manifest_file.partition_spec_id);
-  if (partition_spec_it == metadata.partition_specs.end()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-      ERR_MSG("Data file ", data_file.file_path, " has partition spec ",
-              manifest_file.partition_spec_id,
-              " while the metadata does not have this partition spec"));
-  }
-  auto& partition_spec = partition_spec_it->second;
+  auto& partition_spec = manifest_file.GetPartitionSpec(metadata);
   for (const auto& [field_idx, column_id, table_filter] :
        PartitionFilters(partition_spec)) {
     const auto& field = partition_spec.fields[field_idx];
@@ -158,20 +149,14 @@ bool IcebergFilePruner::FilePartitionMatchesFilter(
                                        field.transform)) {
       auto& source_column =
         IcebergTableSchema::GetFromColumnIndex(schema.columns, column_id, 0);
-      auto partition_value_raw_str =
-        stats.lower_bound ? stats.lower_bound->ToString() : "NULL";
-      auto partition_value_transformed_str =
-        stats.lower_bound
-          ? field.transform.PartitionValueToString(*stats.lower_bound)
-          : "NULL";
       DUCKDB_LOG(context, IcebergLogType,
                  "Iceberg Filter Pushdown, skipped 'data_file': '%s', "
                  "partition column '%s' has raw value %s "
                  "with transform '%s'. '%s(%s)=%s' does not match filter: %s",
-                 data_file.file_path, source_column.name,
-                 partition_value_raw_str, field.transform.RawType(),
-                 field.transform.RawType(), partition_value_raw_str,
-                 partition_value_transformed_str,
+                 data_file.file_path, source_column.name, value->ToString(),
+                 field.transform.RawType(), field.transform.RawType(),
+                 value->ToString(),
+                 field.transform.PartitionValueToString(*value),
                  table_filter->ToString(source_column.name));
       return false;
     }
@@ -297,16 +282,7 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(
     return false;
   }
 
-  auto partition_spec_it =
-    metadata.partition_specs.find(delete_manifest.partition_spec_id);
-  if (partition_spec_it == metadata.partition_specs.end()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-      ERR_MSG("Delete manifest ", delete_manifest.manifest_path,
-              " references partition_spec_id ",
-              delete_manifest.partition_spec_id, " which doesn't exist"));
-  }
-  auto& delete_partition_spec = partition_spec_it->second;
+  auto& delete_partition_spec = delete_manifest.GetPartitionSpec(metadata);
   if (delete_partition_spec.IsUnpartitioned()) {
     return true;
   }
@@ -321,14 +297,7 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(
     return true;
   }
 
-  if (delete_partition_spec.fields.size() != field_summaries.size()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                    ERR_MSG("Delete manifest has ", field_summaries.size(),
-                            " partition summaries but partition spec ",
-                            delete_manifest.partition_spec_id, " has ",
-                            delete_partition_spec.fields.size(), " fields"));
-  }
-
+  D_ASSERT(delete_partition_spec.fields.size() == field_summaries.size());
   for (idx_t field_idx = 0; field_idx < delete_partition_spec.fields.size();
        field_idx++) {
     auto& field = delete_partition_spec.fields[field_idx];
@@ -491,22 +460,14 @@ bool IcebergFilePruner::DeleteFileMatchesDataFile(
                               static_cast<int>(delete_file.content)));
   }
 
-  auto partition_spec_it =
-    metadata.partition_specs.find(delete_manifest.partition_spec_id);
-  if (partition_spec_it == metadata.partition_specs.end()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-      ERR_MSG("Delete manifest ", delete_manifest.manifest_path,
-              " references partition_spec_id ",
-              delete_manifest.partition_spec_id, " which doesn't exist"));
-  }
-  if (!partition_spec_it->second.IsUnpartitioned()) {
+  auto& partition_spec = delete_manifest.GetPartitionSpec(metadata);
+  if (!partition_spec.IsUnpartitioned()) {
     if (delete_manifest.partition_spec_id != data_manifest.partition_spec_id) {
       return false;
     }
 
     //! Both files are under this spec, so its fields are the partition.
-    for (auto& field : partition_spec_it->second.fields) {
+    for (auto& field : partition_spec.fields) {
       const auto* delete_value = FindPartitionValue(delete_file.partition_info,
                                                     field.partition_field_id);
       const auto* data_value =
@@ -528,27 +489,13 @@ bool IcebergFilePruner::DeleteFileMatchesDataFile(
 
 bool IcebergFilePruner::ManifestMatchesFilter(
   const IcebergManifestFile& manifest) {
-  auto spec_id = manifest.partition_spec_id;
-  auto partition_spec_it = metadata.partition_specs.find(spec_id);
-  if (partition_spec_it == metadata.partition_specs.end()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                    ERR_MSG("Manifest ", manifest.manifest_path,
-                            " references 'partition_spec_id' ", spec_id,
-                            " which doesn't exist"));
-  }
-  auto& partition_spec = partition_spec_it->second;
+  auto& partition_spec = manifest.GetPartitionSpec(metadata);
   auto& field_summaries = manifest.partitions;
   if (field_summaries.empty()) {
     return true;
   }
 
-  if (partition_spec.fields.size() != field_summaries.size()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-      ERR_MSG("Manifest has ", field_summaries.size(),
-              " 'field_summary' entries but the referenced partition spec has ",
-              partition_spec.fields.size(), " fields"));
-  }
+  manifest.CheckPartitions(partition_spec);
   if (!table_filters.HasFilters()) {
     return true;
   }

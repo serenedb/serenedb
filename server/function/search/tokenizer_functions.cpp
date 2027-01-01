@@ -237,13 +237,11 @@ void TokenizeTokenLists(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   const auto* members =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(elements);
 
-  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-  duckdb::ListVector::SetListSize(result, 0);
-  ListTokenSink sink{
-    result, duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result),
-    duckdb::FlatVector::ValidityMutable(result), local.writer};
-  sink.ResetRows(count);
+  ListTokenSink sink{result, duckdb::VectorType::FLAT_VECTOR, count,
+                     local.writer};
   auto& tokens = local.tokens;
+  const auto& selection = *elements.sel;
+  const bool dense = !selection.IsSet() && elements.validity.CannotHaveNull();
   sink.FillTokenLists(*local.wrapper, [&](auto&& fill) {
     for (uint32_t r = 0; r < count; ++r) {
       const auto idx = lists.sel->get_index(r);
@@ -252,9 +250,17 @@ void TokenizeTokenLists(duckdb::DataChunk& args, duckdb::ExpressionState& state,
         continue;
       }
       const auto& entry = entries[idx];
+      if (entry.length == 0) {
+        continue;
+      }
+      if (dense) {
+        fill(r, {members + entry.offset, entry.length});
+        continue;
+      }
       tokens.clear();
-      for (duckdb::idx_t k = 0; k < entry.length; ++k) {
-        const auto m = elements.sel->get_index(entry.offset + k);
+      const auto end = entry.offset + entry.length;
+      for (auto k = entry.offset; k < end; ++k) {
+        const auto m = selection.get_index(k);
         if (elements.validity.RowIsValid(m)) {
           tokens.push_back(members[m]);
         }
@@ -1045,8 +1051,7 @@ std::unique_ptr<duckdb::FunctionData> BindTokenizerLexize(
 duckdb::LogicalType BindTokenLambda(
   duckdb::ClientContext& /*context*/,
   std::span<const duckdb::LogicalType> function_child_types,
-  duckdb::idx_t parameter_idx,
-  duckdb::optional_ptr<duckdb::BindLambdaContext> /*bind_lambda_context*/) {
+  duckdb::idx_t parameter_idx) {
   if (parameter_idx != 0) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),

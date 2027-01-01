@@ -14,23 +14,27 @@
 #include <absl/base/internal/endian.h>
 
 #include <algorithm>
+#include <bit>
 #include <limits>
+#include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 
 #include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/text/number.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/string.hpp"
 
 namespace duckdb {
-
-using digit_t = uint32_t;
-using twodigit_t = uint64_t;
 
 struct BoundCastInfo;
 struct CastParameters;
@@ -44,53 +48,66 @@ class Bignum {
   static constexpr uint32_t MAX_DATA_SIZE = 8388607;
   //! Header size of a Bignum is always 3 bytes.
   static constexpr uint8_t BIGNUM_HEADER_SIZE = 3;
-  //! Max(e such that 10**e fits in a digit_t)
-  static constexpr uint8_t DECIMAL_SHIFT = 9;
-  //! 10 ** DECIMAL_SHIFT
-  static constexpr digit_t DECIMAL_BASE = 1000000000;
-  //! Bytes of a digit_t
-  static constexpr uint8_t DIGIT_BYTES = sizeof(digit_t);
-  //! Bits of a digit_t
-  static constexpr uint8_t DIGIT_BITS = DIGIT_BYTES * 8;
   //! Verifies if a Bignum is valid. i.e., if it has 3 header bytes. The header
   //! correctly represents the number of data bytes, and the data bytes has no
   //! leading zero bytes.
   static void Verify(const bignum_t& input);
 
+  static uint32_t Header(uint64_t number_of_bytes, bool is_negative) {
+    constexpr uint32_t NOT_NEGATIVE = 0x00800000;
+    const auto header = static_cast<uint32_t>(number_of_bytes) | NOT_NEGATIVE;
+    return is_negative ? ~header & 0x00FFFFFF : header;
+  }
   //! Sets the header of a bignum (i.e., char* blob), depending on the number of
   //! bytes that bignum needs and if it's a negative number
   static void SetHeader(char* blob, uint64_t number_of_bytes, bool is_negative);
-  //! Initializes and returns a blob with value 0, allocated in Vector& result
-  static bignum_t InitializeBignumZero(Vector& result);
-  static std::string InitializeBignumZero();
+  static idx_t BlobSize(std::span<const uint64_t> lowest_first) {
+    return BIGNUM_HEADER_SIZE + (lowest_first.size() - 1) * sizeof(uint64_t) +
+           (std::bit_width(lowest_first.back() | 1) + 7) / 8;
+  }
+  static void WriteBlob(std::span<const uint64_t> lowest_first,
+                        bool is_negative, char* blob, idx_t size) {
+    const uint64_t sign = is_negative ? ~uint64_t(0) : 0;
+    const auto data_size = size - BIGNUM_HEADER_SIZE;
+    const auto lower = lowest_first.first(lowest_first.size() - 1);
+    const auto top_bits = (data_size - lower.size_bytes()) * 8;
+    const uint64_t top = (lowest_first.back() ^ sign) << (64 - top_bits);
+    absl::big_endian::Store32(blob, Header(data_size, is_negative) << 8 |
+                                      static_cast<uint32_t>(top >> 56));
+    absl::big_endian::Store64(blob + sizeof(uint32_t), top << 8);
+    char* end = blob + size;
+    for (const auto word : lower) {
+      end -= sizeof(word);
+      absl::big_endian::Store64(end, word ^ sign);
+    }
+  }
+  template<typename ALLOCATE>
+  IRS_FORCE_INLINE static string_t MakeBlob(
+    std::span<const uint64_t> lowest_first, bool is_negative,
+    ALLOCATE&& allocate) {
+    const auto size = BlobSize(lowest_first);
+    if (size <= string_t::INLINE_LENGTH) {
+      char inlined[string_t::INLINE_LENGTH];
+      WriteBlob(lowest_first, is_negative, inlined, size);
+      string_t blob;
+      blob.SetInlined(inlined, static_cast<uint32_t>(size));
+      return blob;
+    }
+    string_t blob = allocate(size);
+    WriteBlob(lowest_first, is_negative, blob.GetDataWriteable(), size);
+    blob.Finalize();
+    return blob;
+  }
 
   //! Switch Case of To Bignum Conversion
   static BoundCastInfo NumericToBignumCastSwitch(const LogicalType& source);
 
   //! ----------------------------------- Varchar Cast
-  //! ----------------------------------- // Function to prepare a varchar for
-  //! conversion. We trim zero's, check for negative values, and what-not
-  //! Returns false if this is an invalid varchar
-  static bool VarcharFormatting(const string_t& value, idx_t& start_pos,
-                                idx_t& end_pos, bool& is_negative,
-                                bool& is_zero, bool& should_round_up);
-  //! Encodes a VARCHAR into a BIGNUM blob using formatting information returned
-  //! by VarcharFormatting.
-  static std::string EncodeBignum(const string_t& value, idx_t start_pos,
-                                  idx_t end_pos, bool is_negative,
-                                  bool is_zero);
-  //! Encodes a VARCHAR into a BIGNUM blob, applying decimal rounding if
-  //! requested.
-  static std::string EncodeVarcharBignum(const string_t& value, idx_t start_pos,
-                                         idx_t end_pos, bool is_negative,
-                                         bool is_zero, bool should_round_up);
-  //! Converts a Digit to a char
-  static char DigitToChar(int digit);
+  //! -----------------------------------
   //! Function to convert BIGNUM blob to a VARCHAR
   static std::string BignumToVarchar(const bignum_t& blob);
   //! Function to convert Varchar to BIGNUM blob
   static std::string VarcharToBignum(const string_t& value);
-  static bool TryVarcharToBignum(const string_t& value, std::string& result);
   static bool TryVarcharToBignum(const string_t& value, Vector& result,
                                  string_t& out);
   //! ----------------------------------- Double Cast
@@ -132,6 +149,18 @@ struct BignumDigits {
     return result ^ sign;
   }
 
+  uhugeint_t ReadWide() const {
+    SDB_ASSERT(bytes.size() <= sizeof(uhugeint_t));
+    const auto lower = std::min(bytes.size(), sizeof(uint64_t));
+    return uhugeint_t(Read(0, bytes.size() - lower),
+                      Read(bytes.size() - lower, lower));
+  }
+
+  idx_t TextBound() const {
+    return std::max<idx_t>(NumberText::SLACK, 2 + bytes.size() * 5 / 2);
+  }
+  char* WriteText(char* out) const;
+
   std::string_view bytes;
   bool is_negative;
 };
@@ -149,9 +178,7 @@ bool Bignum::BignumToInt(const bignum_t& blob, T& result) {
   if constexpr (std::is_same_v<MAGNITUDE, uint64_t>) {
     magnitude = digits.Read(0, size);
   } else {
-    const auto lower = std::min(size, sizeof(uint64_t));
-    magnitude = uhugeint_t(digits.Read(0, size - lower),
-                           digits.Read(size - lower, lower));
+    magnitude = digits.ReadWide();
   }
   const auto max = static_cast<MAGNITUDE>(NumericLimits<T>::Maximum());
   const auto below_zero =
@@ -162,25 +189,6 @@ bool Bignum::BignumToInt(const bignum_t& blob, T& result) {
   result = static_cast<T>(digits.is_negative ? -magnitude : magnitude);
   return true;
 }
-
-//! ----------------------------------- (u)Integral Cast
-//! ----------------------------------- //
-struct IntCastToBignum {
-  template<typename SRC>
-  static bignum_t Operation(SRC input, StringHeap& heap) {
-    return IntToBignum(heap, input);
-  }
-};
-
-//! ----------------------------------- (u)HugeInt Cast
-//! ----------------------------------- //
-struct HugeintCastToBignum {
-  template<typename SRC>
-  static inline bignum_t Operation(SRC input, StringHeap& heap) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Unsupported type for cast to BIGNUM"));
-  }
-};
 
 struct TryCastToBignum {
   template<typename SRC, typename DST>
@@ -206,7 +214,11 @@ bool TryCastToBignum::Operation(string_t input_value, bignum_t& result_value,
 struct BignumCastToVarchar {
   template<typename SRC>
   static string_t Operation(SRC input, StringHeap& heap) {
-    return heap.AddBlob(Bignum::BignumToVarchar(input));
+    const BignumDigits number(input);
+    return StringVector::WriteToHeap(
+      heap.GetAllocator(), number.TextBound(), [&](char* out) {
+        return NumericCast<idx_t>(number.WriteText(out) - out);
+      });
   }
 };
 

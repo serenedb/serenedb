@@ -68,7 +68,7 @@ CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELIN
   IRESEARCH_SCAN (est=3000) Table: places; Projections: g, id
   CROSS_PRODUCT
     UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-      HASH_GROUP_BY (est=1500) Groups: #0
+      HASH_GROUP_BY (est=1500) Groups: #0; Unread Groups: #0
         PROJECTION (est=3000) Projections: g
           CTE_SCAN (est=3000) CTE Index: 7
     UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)

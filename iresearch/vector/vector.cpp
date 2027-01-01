@@ -303,28 +303,10 @@ void Vector::Dictionary(std::shared_ptr<DictionaryEntry> reusable_dict,
 
 void Vector::Initialize(VectorDataInitialization data_initialize,
                         idx_t capacity_p) {
-  auto internal_type = type.InternalType();
-  auto capacity = capacity_t(capacity_p);
-  if (internal_type == PhysicalType::STRUCT) {
-    buffer = std::make_shared<VectorStructBuffer>(type, capacity);
-  } else if (internal_type == PhysicalType::LIST) {
-    buffer = std::make_shared<VectorListBuffer>(capacity, type);
-    if (data_initialize == VectorDataInitialization::ZERO_INITIALIZE) {
-      auto data = buffer->GetData();
-      memset(data, 0, capacity * sizeof(list_entry_t));
-    }
-  } else if (internal_type == PhysicalType::ARRAY) {
-    buffer = std::make_shared<VectorArrayBuffer>(type, capacity);
-  } else {
-    auto type_size = GetTypeIdSize(internal_type);
-    if (type_size == 0) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Trying to create buffer for zero-length type"));
-    }
-    buffer = VectorBuffer::CreateStandardVector(type, capacity);
-    if (data_initialize == VectorDataInitialization::ZERO_INITIALIZE) {
-      auto data = buffer->GetData();
-      memset(data, 0, capacity * type_size);
+  buffer = VectorBuffer::Create(type, capacity_t(capacity_p));
+  if (data_initialize == VectorDataInitialization::ZERO_INITIALIZE) {
+    if (auto* data = buffer->GetData()) {
+      memset(data, 0, capacity_p * GetTypeIdSize(type.InternalType()));
     }
   }
 }
@@ -341,17 +323,13 @@ void Vector::AddHeapReference(const Vector& other) {
   AddAuxiliaryData(std::make_unique<AuxiliaryDataSetHolder>(auxiliary_data));
 }
 
-void Vector::Reserve(idx_t to_reserve_p) {
-  auto reserve_size = VectorBuffer::GetReserveSize(to_reserve_p);
+void Vector::Reserve(idx_t to_reserve) {
   if (!buffer) {
-    Initialize(VectorDataInitialization::UNINITIALIZED, reserve_size);
+    Initialize(VectorDataInitialization::UNINITIALIZED,
+               VectorBuffer::GetReserveSize(to_reserve));
     return;
   }
-  auto capacity = buffer->Capacity();
-  if (reserve_size <= capacity) {
-    return;
-  }
-  buffer->Reserve(reserve_size, VectorAppendMode::ALLOW_RESIZE);
+  buffer->Reserve(to_reserve, VectorAppendMode::ALLOW_RESIZE);
 }
 
 void Vector::Append(const Vector& source, idx_t count,

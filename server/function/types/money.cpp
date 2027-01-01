@@ -39,6 +39,7 @@
 #include "server/catalog/types/logical.hpp"
 #include "server/formats/values/input_error.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
 #include "server/function/aggregate_function.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/function/types/cast.hpp"
@@ -348,29 +349,25 @@ void RegisterFactorOperators(Functions& functions,
                                       &DivideMoney<T>>}));
 }
 
-struct MoneySumState {
-  using STATE_TYPE = duckdb::OptionalStateType<duckdb::hugeint_t>;
-
-  duckdb::hugeint_t val;
-  bool is_set;
-};
-
 struct MoneyAdd {
+  static constexpr bool ZERO_IS_NEUTRAL = true;
+
   template<typename T>
   static T Operation(T left, T right) {
     return AddMoney(left, right);
   }
 };
 
-struct MoneySum : duckdb::EmptyValAggregate<MoneyAdd, duckdb::ConstantInit<0>> {
-  using Base = duckdb::EmptyValAggregate<MoneyAdd, duckdb::ConstantInit<0>>;
-  using Base::UpdateClusteredLocal;
+struct MoneySum : duckdb::ReduceAggregate<MoneyAdd> {
+  using duckdb::ReduceAggregate<MoneyAdd>::UpdateClusteredLocal;
 
   template<typename Input, typename State>
   static void UpdateClusteredLocal(State& local, const Input& input,
                                    duckdb::idx_t count) {
-    for (duckdb::idx_t i = 0; i < count; ++i) {
-      Base::UpdateClusteredLocal<Input>(local, input);
+    if (count != 0) {
+      const duckdb::hugeint_t times{static_cast<int64_t>(count)};
+      local.value = MoneyCents(local.value + input * times);
+      local.is_set = true;
     }
   }
 };
@@ -409,9 +406,10 @@ void RegisterFunctions(Functions& functions) {
                      [](hugeint_t l, hugeint_t r) { return std::min(l, r); }>});
   Add(functions, "cash_words",
       {{money}, duckdb::LogicalType::VARCHAR, CashWordsFunction});
-  auto sum = duckdb::AggregateFunction::UnaryAggregate<MoneySumState, hugeint_t,
-                                                       hugeint_t, MoneySum>(
-    money, money);
+  auto sum =
+    duckdb::AggregateFunction::UnaryAggregate<duckdb::SumState<hugeint_t>,
+                                              hugeint_t, hugeint_t, MoneySum>(
+      money, money);
   sum.GetSignature().GetParameter(0).SetName("arg");
   Add(functions, "sum", std::move(sum));
 }

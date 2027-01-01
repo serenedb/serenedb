@@ -11,12 +11,11 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/types/hugeint.hpp"
-#include "iresearch/types/operator/add.hpp"
-#include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/relation_statistics/helper.hpp"
 #include "server/planner/expression/comparison.hpp"
@@ -41,58 +40,6 @@ static idx_t CapMinMaxDistinctCount(uint64_t distinct_count,
            : capped_distinct_count;
 }
 
-static idx_t GetMinMaxSpanDistinctCount(uint64_t span,
-                                        idx_t base_table_cardinality) {
-  uint64_t distinct_count;
-  if (!TryAddOperator::Operation<uint64_t, uint64_t, uint64_t>(
-        span, 1, distinct_count)) {
-    return 0;
-  }
-  return CapMinMaxDistinctCount(distinct_count, base_table_cardinality);
-}
-
-template<typename T>
-static idx_t GetSignedMinMaxDistinctCount(const BaseStatistics& base_stats,
-                                          idx_t base_table_cardinality) {
-  auto min_value = NumericStats::GetMinUnsafe<T>(base_stats);
-  auto max_value = NumericStats::GetMaxUnsafe<T>(base_stats);
-  if (max_value < min_value) {
-    return 0;
-  }
-  hugeint_t span;
-  if (!TrySubtractOperator::Operation(
-        hugeint_t(static_cast<int64_t>(max_value)),
-        hugeint_t(static_cast<int64_t>(min_value)), span)) {
-    return 0;
-  }
-  uint64_t unsigned_span;
-  if (!Hugeint::TryCast(span, unsigned_span)) {
-    return 0;
-  }
-  return GetMinMaxSpanDistinctCount(unsigned_span, base_table_cardinality);
-}
-
-template<typename T>
-static idx_t GetUnsignedMinMaxDistinctCount(const BaseStatistics& base_stats,
-                                            idx_t base_table_cardinality) {
-  auto min_value = NumericStats::GetMinUnsafe<T>(base_stats);
-  auto max_value = NumericStats::GetMaxUnsafe<T>(base_stats);
-  T span;
-  if (!TrySubtractOperator::Operation(max_value, min_value, span)) {
-    return 0;
-  }
-  return GetMinMaxSpanDistinctCount(static_cast<uint64_t>(span),
-                                    base_table_cardinality);
-}
-
-static idx_t GetBooleanMinMaxDistinctCount(const BaseStatistics& base_stats,
-                                           idx_t base_table_cardinality) {
-  auto min_value = NumericStats::GetMinUnsafe<bool>(base_stats);
-  auto max_value = NumericStats::GetMaxUnsafe<bool>(base_stats);
-  return CapMinMaxDistinctCount(min_value == max_value ? idx_t(1) : idx_t(2),
-                                base_table_cardinality);
-}
-
 static idx_t GetMinMaxDistinctCount(const BaseStatistics& base_stats,
                                     idx_t base_table_cardinality) {
   if (base_table_cardinality == 0 ||
@@ -104,16 +51,11 @@ static idx_t GetMinMaxDistinctCount(const BaseStatistics& base_stats,
   return irs::ResolveOr<IntegerTypes::With<bool>>(
     base_stats.GetType().InternalType(),
     [&]<typename T> {
-      if constexpr (std::is_same_v<T, bool>) {
-        return GetBooleanMinMaxDistinctCount(base_stats,
-                                             base_table_cardinality);
-      } else if constexpr (std::is_signed_v<T>) {
-        return GetSignedMinMaxDistinctCount<T>(base_stats,
-                                               base_table_cardinality);
-      } else {
-        return GetUnsignedMinMaxDistinctCount<T>(base_stats,
-                                                 base_table_cardinality);
-      }
+      const auto span =
+        Uhugeint::Distance(NumericStats::GetMaxUnsafe<T>(base_stats),
+                           NumericStats::GetMinUnsafe<T>(base_stats))
+          .lower;
+      return CapMinMaxDistinctCount(span + 1, base_table_cardinality);
     },
     [] { return idx_t{0}; });
 }

@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -37,6 +38,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/url.hpp"
+#include "server/formats/copy/written_file.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/parser/info/copy.hpp"
 #include "server/parser/info/create_table.hpp"
@@ -154,7 +156,7 @@ class CopySink final : public RemoteSink {
     _metadata->table_uuid = UUID::ToString(UUID::GenerateRandomUUID());
   }
 
-  void Written(DataChunk& written) final {
+  void Written(std::span<const std::unique_ptr<CopyToFileInfo>> written) final {
     _rows += sdb::remote::AddWrittenFiles(
       _context, *_metadata, _metadata->GetLocation(), written, _files);
   }

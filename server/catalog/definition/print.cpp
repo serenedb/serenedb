@@ -82,7 +82,7 @@
 #include "server/planner/sort_order.hpp"
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -1173,7 +1173,7 @@ duckdb::CreateIndexInfo Printer::Index(const Object& object) const {
   info.options = index.options;
   if (relation.header.kind == Kind::View) {
     info.options.emplace(
-      kReindexIntervalSetting,
+      duckdb::ReindexIntervalSetting::Name,
       duckdb::Value::UINTEGER(RefreshInterval(_view, object.header.oid)));
   }
   info.tablespace = TablespaceOf(_view, index.tablespace);

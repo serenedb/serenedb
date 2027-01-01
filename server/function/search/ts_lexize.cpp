@@ -21,16 +21,19 @@
 #include "server/function/search/ts_lexize.hpp"
 
 #include <magic_enum/magic_enum.hpp>
+#include <span>
+#include <string_view>
+#include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/string.hpp"
-#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/unified_format.hpp"
 #include "server/catalog/tokenizer/tsdictionary.hpp"
 #include "server/execution/dml/insert_limits.hpp"
 #include "server/execution/expression/state.hpp"
@@ -81,17 +84,17 @@ struct DictionaryGroups {
   std::vector<std::vector<uint32_t>> rows;
 };
 
-template<typename HasValue>
 DictionaryGroups GroupByDictionary(const duckdb::UnifiedVectorFormat& dicts,
-                                   uint32_t count, ListTokenSink& sink,
-                                   HasValue has_value) {
+                                   const duckdb::UnifiedVectorFormat& values,
+                                   uint32_t count, ListTokenSink& sink) {
   DictionaryGroups groups;
   irs::containers::FlatHashMap<std::string_view, uint32_t> index;
   const auto* names =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(dicts);
   for (uint32_t r = 0; r < count; ++r) {
     const auto idx = dicts.sel->get_index(r);
-    if (!dicts.validity.RowIsValid(idx) || !has_value(r)) {
+    if (!dicts.validity.RowIsValid(idx) ||
+        !values.validity.RowIsValid(values.sel->get_index(r))) {
       sink.SetNull(r);
       continue;
     }
@@ -107,86 +110,75 @@ DictionaryGroups GroupByDictionary(const duckdb::UnifiedVectorFormat& dicts,
   return groups;
 }
 
-void TsLexizeFunctionDynamic(duckdb::DataChunk& args,
-                             duckdb::ExpressionState& state,
-                             duckdb::Vector& result) {
+template<typename FillGroup>
+void LexizeByDictionary(const duckdb::DataChunk& args, duckdb::Vector& result,
+                        FillGroup&& fill_group) {
   const auto count = static_cast<uint32_t>(args.size());
   duckdb::UnifiedVectorFormat dicts;
   args.data[0].ToUnifiedFormat(dicts);
-  duckdb::UnifiedVectorFormat texts;
-  args.data[1].ToUnifiedFormat(texts);
-
-  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-  duckdb::ListVector::SetListSize(result, 0);
+  duckdb::UnifiedVectorFormat values;
+  args.data[1].ToUnifiedFormat(values);
   irs::TokenSink writer;
-  ListTokenSink sink{
-    result, duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result),
-    duckdb::FlatVector::ValidityMutable(result), writer};
-  sink.ResetRows(count);
-  const auto groups = GroupByDictionary(dicts, count, sink, [&](uint32_t r) {
-    return texts.validity.RowIsValid(texts.sel->get_index(r));
-  });
+  ListTokenSink sink{result, duckdb::VectorType::FLAT_VECTOR, count, writer};
+  const auto groups = GroupByDictionary(dicts, values, count, sink);
   for (size_t g = 0; g < groups.names.size(); ++g) {
-    const auto& rows = groups.rows[g];
-    auto tokenizer =
-      AcquireForRows(state, groups.names[g], args.data[1].GetType());
-    duckdb::SelectionVector sel{rows.size()};
-    for (size_t i = 0; i < rows.size(); ++i) {
-      sel.set_index(i, texts.sel->get_index(rows[i]));
-    }
-    sink.FillGroup(*tokenizer, args.data[1], SliceFormat(texts, sel),
-                   static_cast<uint32_t>(rows.size()), rows.data(), true);
+    fill_group(sink, values, groups.names[g], groups.rows[g]);
   }
+}
+
+void TsLexizeFunctionDynamic(duckdb::DataChunk& args,
+                             duckdb::ExpressionState& state,
+                             duckdb::Vector& result) {
+  const auto& input = args.data[1];
+  LexizeByDictionary(
+    args, result,
+    [&](ListTokenSink& sink, const duckdb::UnifiedVectorFormat& texts,
+        std::string_view dictionary, std::span<const uint32_t> rows) {
+      auto tokenizer = AcquireForRows(state, dictionary, input.GetType());
+      duckdb::SelectionVector sel{rows.size()};
+      for (size_t i = 0; i < rows.size(); ++i) {
+        sel.set_index(i, texts.sel->get_index(rows[i]));
+      }
+      sink.FillGroup(*tokenizer, input, SliceFormat(texts, sel),
+                     static_cast<uint32_t>(rows.size()), rows.data(), true);
+    });
 }
 
 void TsLexizeArrayFunctionDynamic(duckdb::DataChunk& args,
                                   duckdb::ExpressionState& state,
                                   duckdb::Vector& result) {
-  const auto count = static_cast<uint32_t>(args.size());
-  duckdb::UnifiedVectorFormat dicts;
-  args.data[0].ToUnifiedFormat(dicts);
-  auto& input = args.data[1];
-  duckdb::UnifiedVectorFormat lists;
-  input.ToUnifiedFormat(lists);
-  const auto* entries =
-    duckdb::UnifiedVectorFormat::GetData<duckdb::list_entry_t>(lists);
-  const auto& child = duckdb::ListVector::GetChild(input);
+  const auto& child = duckdb::ListVector::GetChild(args.data[1]);
   duckdb::UnifiedVectorFormat elements;
   child.ToUnifiedFormat(elements);
-
-  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-  duckdb::ListVector::SetListSize(result, 0);
-  irs::TokenSink writer;
-  ListTokenSink sink{
-    result, duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result),
-    duckdb::FlatVector::ValidityMutable(result), writer};
-  sink.ResetRows(count);
-  const auto groups = GroupByDictionary(dicts, count, sink, [&](uint32_t r) {
-    return lists.validity.RowIsValid(lists.sel->get_index(r));
-  });
   std::vector<uint32_t> owners;
-  for (size_t g = 0; g < groups.names.size(); ++g) {
-    owners.clear();
-    duckdb::idx_t total = 0;
-    for (const auto r : groups.rows[g]) {
-      total += entries[lists.sel->get_index(r)].length;
-    }
-    if (total == 0) {
-      continue;
-    }
-    auto tokenizer = AcquireForRows(state, groups.names[g], child.GetType());
-    duckdb::SelectionVector sel{total};
-    for (const auto r : groups.rows[g]) {
-      const auto& entry = entries[lists.sel->get_index(r)];
-      irs::containers::ReserveMore(owners, entry.length);
-      for (duckdb::idx_t k = 0; k < entry.length; ++k) {
-        sel.set_index(owners.size(), elements.sel->get_index(entry.offset + k));
-        owners.push_back(r);
+  LexizeByDictionary(
+    args, result,
+    [&](ListTokenSink& sink, const duckdb::UnifiedVectorFormat& lists,
+        std::string_view dictionary, std::span<const uint32_t> rows) {
+      const auto* entries =
+        duckdb::UnifiedVectorFormat::GetData<duckdb::list_entry_t>(lists);
+      duckdb::idx_t total = 0;
+      for (const auto r : rows) {
+        total += entries[lists.sel->get_index(r)].length;
       }
-    }
-    sink.FillGroup(*tokenizer, child, SliceFormat(elements, sel),
-                   static_cast<uint32_t>(owners.size()), owners.data(), false);
-  }
+      if (total == 0) {
+        return;
+      }
+      auto tokenizer = AcquireForRows(state, dictionary, child.GetType());
+      duckdb::SelectionVector sel{total};
+      owners.clear();
+      owners.reserve(total);
+      for (const auto r : rows) {
+        const auto& entry = entries[lists.sel->get_index(r)];
+        for (duckdb::idx_t k = 0; k < entry.length; ++k) {
+          sel.set_index(owners.size(),
+                        elements.sel->get_index(entry.offset + k));
+          owners.push_back(r);
+        }
+      }
+      sink.FillGroup(*tokenizer, child, SliceFormat(elements, sel),
+                     static_cast<uint32_t>(total), owners.data(), false);
+    });
 }
 
 using ScalarFnPtr = void (*)(duckdb::DataChunk&, duckdb::ExpressionState&,

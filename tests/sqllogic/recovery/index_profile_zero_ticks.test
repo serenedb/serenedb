@@ -19,7 +19,7 @@ statement ok
 CREATE INDEX zero_ticks_idx ON zero_ticks_docs USING inverted (id, body zero_ticks_words);
 
 statement ok
-SET sdb_faults = 'profile_zero_ticks';
+SET GLOBAL sdb_faults = 'profile_zero_ticks';
 
 query
 EXPLAIN (ANALYZE, FORMAT compact)

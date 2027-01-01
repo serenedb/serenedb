@@ -43,36 +43,6 @@
 
 namespace duckdb {
 
-JSONTransformOptions::JSONTransformOptions(const JSONTransformOptions& other)
-  : strict_cast(other.strict_cast),
-    error_duplicate_key(other.error_duplicate_key),
-    error_missing_key(other.error_missing_key),
-    error_unknown_key(other.error_unknown_key),
-    delay_error(other.delay_error),
-    rendering(other.rendering),
-    date_format_map(other.date_format_map),
-    error_message(other.error_message),
-    object_index(other.object_index),
-    parameters(other.parameters) {
-  parameters.error_message = &error_message;
-}
-
-JSONTransformOptions& JSONTransformOptions::operator=(
-  const JSONTransformOptions& other) {
-  strict_cast = other.strict_cast;
-  error_duplicate_key = other.error_duplicate_key;
-  error_missing_key = other.error_missing_key;
-  error_unknown_key = other.error_unknown_key;
-  delay_error = other.delay_error;
-  rendering = other.rendering;
-  date_format_map = other.date_format_map;
-  error_message = other.error_message;
-  object_index = other.object_index;
-  parameters = other.parameters;
-  parameters.error_message = &error_message;
-  return *this;
-}
-
 //! Forward declaration for recursion
 static LogicalType StructureStringToType(const JSONNode& val,
                                          BindScalarFunctionInput& input);
@@ -170,7 +140,7 @@ static std::unique_ptr<FunctionData> JSONTransformDeserialize(
 bool JSONTransform::CastValues(Vector& source, Vector& result,
                                const idx_t count, JSONTransformOptions& options,
                                bool success) {
-  auto context = options.parameters.context;
+  auto context = options.context;
   bool cast;
   if (context && options.rendering != ValueRendering::NATIVE &&
       source.GetType().id() == LogicalTypeId::VARCHAR) {
@@ -293,7 +263,7 @@ static bool ParseTimestamps(Vector& string_vector, Vector& result,
                             const idx_t count, JSONTransformOptions& options) {
   static const StrpTimeFormat NO_FORMAT;
   const auto& type = result.GetType();
-  TimestampTzReader zoned(*options.parameters.context);
+  TimestampTzReader zoned(*options.context);
   const ValueParseContext context{
     .date_format = &NO_FORMAT,
     .timestamp_format =
@@ -344,7 +314,7 @@ bool JSONTransform::TransformStrings(Vector& string_vector, Vector& result,
       FastDates(string_vector, result, count)) {
     return true;
   }
-  if (options.date_format_map && options.parameters.context &&
+  if (options.date_format_map && options.context &&
       options.rendering == ValueRendering::NATIVE &&
       options.date_format_map->HasFormats(result.GetType().id())) {
     return ParseTimestamps(string_vector, result, count, options);
@@ -415,7 +385,7 @@ struct JSONTransformLocalState : public JSONFunctionLocalState {
   simdjson::ondemand::parser document_parser;
   std::vector<char> documents;
   std::vector<AllocatedData> rewrites;
-  JSONTransformOptions options{false, false, false, false};
+  JSONTransformOptions options;
   std::unique_ptr<JsonDirectDecoder> decoder;
 };
 
@@ -538,7 +508,7 @@ bool TransformDirect(const UnifiedVectorFormat& input_data,
   if (lstate.root == DConstants::INVALID_INDEX) {
     JsonPlanOptions plan;
     plan.rendering =
-      options.rendering != ValueRendering::NATIVE && options.parameters.context;
+      options.rendering != ValueRendering::NATIVE && options.context;
     plan.postgres_blobs = true;
     plan.date_format_map = options.date_format_map;
     lstate.root = PlanJsonNode(lstate.nodes, result.GetType(), nullptr, plan);
@@ -585,8 +555,12 @@ static void TransformFunction(DataChunk& args, ExpressionState& state,
   auto& lstate = downCast<JSONTransformLocalState>(
     JSONFunctionLocalState::ResetAndGet(state));
 
-  JSONTransformOptions options(strict, strict, strict, false);
-  options.parameters.context = &state.GetContext();
+  JSONTransformOptions options{
+    .strict_cast = strict,
+    .error_duplicate_key = strict,
+    .error_missing_key = strict,
+    .context = &state.GetContext(),
+  };
   if (!TransformFunctionInternal(args.data[0], args.size(), result, lstate,
                                  options)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
@@ -594,44 +568,31 @@ static void TransformFunction(DataChunk& args, ExpressionState& state,
   }
 }
 
-static void GetTransformFunctionInternal(ScalarFunctionSet& set,
-                                         const LogicalType& input_type) {
-  ScalarFunction fun({}, LogicalType::ANY, TransformFunction<false>,
-                     JSONTransformBind, nullptr, JSONTransformLocalState::Init);
-  fun.SetSerializeCallback(VariableReturnBindData::Serialize);
-  fun.SetDeserializeCallback(JSONTransformDeserialize);
-  fun.GetSignature()
-    .AddParameter("json", input_type)
-    .AddParameter("structure", LogicalType::VARCHAR);
-  set.AddFunction(fun);
+template<bool strict>
+static ScalarFunctionSet TransformFunctions(const char* name) {
+  ScalarFunctionSet set(name);
+  for (const auto& input :
+       {LogicalType(LogicalType::VARCHAR), LogicalType::JSON()}) {
+    ScalarFunction fun({}, LogicalType::ANY, TransformFunction<strict>,
+                       JSONTransformBind, nullptr,
+                       JSONTransformLocalState::Init);
+    fun.SetSerializeCallback(VariableReturnBindData::Serialize);
+    fun.SetDeserializeCallback(JSONTransformDeserialize);
+    fun.GetSignature()
+      .AddParameter("json", input)
+      .AddParameter("structure", LogicalType::VARCHAR);
+    set.AddFunction(std::move(fun));
+  }
+  set.SetFallible();
+  return set;
 }
 
 ScalarFunctionSet JSONFunctions::GetTransformFunction() {
-  ScalarFunctionSet set("json_transform");
-  GetTransformFunctionInternal(set, LogicalType::VARCHAR);
-  GetTransformFunctionInternal(set, LogicalType::JSON());
-  set.SetFallible();
-  return set;
-}
-
-static void GetTransformStrictFunctionInternal(ScalarFunctionSet& set,
-                                               const LogicalType& input_type) {
-  ScalarFunction fun({}, LogicalType::ANY, TransformFunction<true>,
-                     JSONTransformBind, nullptr, JSONTransformLocalState::Init);
-  fun.SetSerializeCallback(VariableReturnBindData::Serialize);
-  fun.SetDeserializeCallback(JSONTransformDeserialize);
-  fun.GetSignature()
-    .AddParameter("json", input_type)
-    .AddParameter("structure", LogicalType::VARCHAR);
-  set.AddFunction(fun);
+  return TransformFunctions<false>("json_transform");
 }
 
 ScalarFunctionSet JSONFunctions::GetTransformStrictFunction() {
-  ScalarFunctionSet set("json_transform_strict");
-  GetTransformStrictFunctionInternal(set, LogicalType::VARCHAR);
-  GetTransformStrictFunctionInternal(set, LogicalType::JSON());
-  set.SetFallible();
-  return set;
+  return TransformFunctions<true>("json_transform_strict");
 }
 
 static bool JSONToAnyCast(Vector& source, Vector& result, idx_t count,
@@ -639,9 +600,14 @@ static bool JSONToAnyCast(Vector& source, Vector& result, idx_t count,
   auto& lstate = downCast<JSONTransformLocalState>(*parameters.local_state);
   lstate.arena.Reset();
 
-  JSONTransformOptions options(true, true, true, true);
-  options.delay_error = true;
-  options.parameters.context = parameters.context;
+  JSONTransformOptions options{
+    .strict_cast = true,
+    .error_duplicate_key = true,
+    .error_missing_key = true,
+    .error_unknown_key = true,
+    .delay_error = true,
+    .context = parameters.context,
+  };
 
   auto success =
     TransformFunctionInternal(source, count, result, lstate, options);

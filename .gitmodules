@@ -140,12 +140,6 @@
 	shallow = true
 	fetchRecurseSubmodules = false
 	update = none
-[submodule "third_party/cmocka"]
-	path = third_party/cmocka
-	url = https://gitlab.com/cmocka/cmocka.git
-	shallow = true
-	fetchRecurseSubmodules = false
-	update = none
 [submodule "tests/sqllogic/any/pg/sqlite"]
 	path = tests/sqllogic/any/pg/sqlite
 	url = https://github.com/serenedb/sqllogictest.git

@@ -80,23 +80,50 @@ std::string StringUtil::Repeat(std::string_view str, idx_t n) {
   return absl::StrJoin(std::views::repeat(str, n), "");
 }
 
+void StringUtil::AppendDigitGroups(std::string& out, std::string_view digits,
+                                   char separator) {
+  while (digits.size() > 3) {
+    const auto group = (digits.size() - 1) % 3 + 1;
+    out += digits.substr(0, group);
+    out += separator;
+    digits.remove_prefix(group);
+  }
+  out += digits;
+}
+
 bool StringUtil::TryParseQuotedString(std::string_view str, idx_t& pos,
                                       std::string& result, char quote) {
   if (pos >= str.size() || str[pos] != quote) {
     return false;
   }
-  std::string value;
-  for (idx_t i = pos + 1; i < str.size(); i++) {
-    if (str[i] != quote) {
-      value += str[i];
-    } else if (i + 1 < str.size() && str[i + 1] == quote) {
-      value += quote;
-      i++;
-    } else {
-      pos = i + 1;
-      result = std::move(value);
-      return true;
+  const auto start = pos + 1;
+  idx_t escaped = 0;
+  for (idx_t end = start; end < str.size(); ++end) {
+    if (str[end] != quote) {
+      continue;
     }
+    if (end + 1 < str.size() && str[end + 1] == quote) {
+      ++escaped;
+      ++end;
+      continue;
+    }
+    const auto body = str.substr(start, end - start);
+    if (!escaped) {
+      result.assign(body);
+    } else {
+      const auto length = body.size() - escaped;
+      result.resize_and_overwrite(length, [&](char* out, size_t n) {
+        for (size_t i = 0; i < body.size(); ++i) {
+          *out++ = body[i];
+          if (body[i] == quote) {
+            ++i;
+          }
+        }
+        return n;
+      });
+    }
+    pos = end + 1;
+    return true;
   }
   return false;
 }
@@ -541,12 +568,6 @@ std::string_view StringUtil::GetFilePath(std::string_view file_path) {
   }
 
   return file_path.substr(0, pos + 1);
-}
-
-std::string StringUtil::URLEncode(std::string_view input) {
-  std::string result;
-  irs::url::AppendEncoded(result, input);
-  return result;
 }
 
 std::string StringUtil::URLDecode(std::string_view input, bool plus_to_space) {

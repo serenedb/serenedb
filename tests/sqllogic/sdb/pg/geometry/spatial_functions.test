@@ -111,6 +111,77 @@ at_1_1	at_its_centre	missing
 178956970	t	NULL
 
 
+# Unions and intersections of many rows, also in windows.
+query
+SELECT n, ST_Area(ST_Union(g)) AS area, ST_Area(ST_MemUnion(g)) AS mem_area
+FROM (
+    SELECT n, CASE WHEN i < n THEN ST_MakeEnvelope(i, 0, i + 2, 1) END AS g
+    FROM (VALUES (0), (1), (8), (9), (13)) sizes(n) CROSS JOIN range(14) r(i)
+) t
+GROUP BY n ORDER BY n;
+----
+n	area	mem_area
+0	NULL	NULL
+1	2	2
+8	9	9
+9	10	10
+13	14	14
+
+query
+SELECT count(*) AS n
+FROM (
+    SELECT ST_Union('POINT(2 3)'::GEOMETRY) OVER () AS g
+    FROM range(4097)
+) t
+WHERE ST_AsText(g) = 'POINT(2 3)';
+----
+n
+4097
+
+query
+SELECT ST_AsText(ST_Union('POINT(2 3)'::GEOMETRY)) AS same_point,
+       ST_NumGeometries(ST_MemUnion(ST_Point(i % 4, 0))) AS unique_points
+FROM range(4097) r(i);
+----
+same_point	unique_points
+POINT(2 3)	4
+
+query
+SELECT k, ST_NumGeometries(ST_Union(g)) AS points, ST_NumGeometries(ST_MemUnion(g)) AS mem_points, ST_IsEmpty(ST_Intersection(g)) AS nothing_common
+FROM (VALUES (1, 'POINT(1 1)'::GEOMETRY), (1, NULL), (2, 'POINT(2 2)'::GEOMETRY), (1, 'POINT(3 3)'::GEOMETRY)) p(k, g) CROSS JOIN range(3000)
+GROUP BY k
+ORDER BY k;
+----
+k	points	mem_points	nothing_common
+1	2	2	t
+2	1	1	f
+
+query
+SELECT count(*) AS n,
+       count(*) FILTER (WHERE ST_NumGeometries(points) IS DISTINCT FROM least(i + 1, 37)) AS wrong_points,
+       count(*) FILTER (WHERE ST_NumGeometries(mem_points) IS DISTINCT FROM least(i + 1, 37)) AS wrong_mem_points,
+       count(*) FILTER (WHERE ST_Area(common) IS DISTINCT FROM 40 - least(i, 36)) AS wrong_common
+FROM (
+    SELECT i, ST_Union(ST_Point(i, 0)) OVER w AS points, ST_MemUnion(ST_Point(i, 0)) OVER w AS mem_points,
+           ST_Intersection(ST_MakeEnvelope(i, 0, i + 40, 1)) OVER w AS common
+    FROM range(96) r(i)
+    WINDOW w AS (ORDER BY i ROWS 36 PRECEDING)
+) t;
+----
+n	wrong_points	wrong_mem_points	wrong_common
+96	0	0	0
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE ST_NumGeometries(g) IS DISTINCT FROM i + 1) AS wrong
+FROM (
+    SELECT i, ST_Union(ST_Point(i, 0)) OVER (ROWS UNBOUNDED PRECEDING) AS g
+    FROM range(40) r(i)
+) t;
+----
+n	wrong
+40	0
+
+
 # A value that many features have is in the tile once, NaN too.
 query
 SELECT octet_length(ST_AsMVT({'geom': ST_Point(i, i), 'half': 'nan'::DOUBLE}::STRUCT(geom GEOMETRY, half DOUBLE), 'layer')) - octet_length(ST_AsMVT({'geom': ST_Point(i, i), 'half': 1.5::DOUBLE}::STRUCT(geom GEOMETRY, half DOUBLE), 'layer')) AS doubles,

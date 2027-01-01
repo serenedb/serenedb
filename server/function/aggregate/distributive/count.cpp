@@ -9,48 +9,17 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/types/operator/add.hpp"
-#include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
 #include "server/planner/expression/aggregate.hpp"
 
 namespace duckdb {
 namespace {
 
-struct BaseCountFunction {
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    target += source;
-  }
-
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData&, idx_t count) {
-    STATE repeated_count;
-    if (!TryMultiplyOperator::Operation(source, static_cast<STATE>(count),
-                                        repeated_count)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                      ERR_MSG("Overflow in repeated aggregate state combine"));
-    }
-    if (!TryAddOperator::Operation(target, repeated_count, target)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                      ERR_MSG("Overflow in repeated aggregate state combine"));
-    }
-  }
-
-  template<typename T, typename STATE>
-  static void Finalize(STATE& state, T& target,
-                       AggregateFinalizeData& finalize_data) {
-    target = state;
-  }
-};
-
-struct CountStarFunction : public BaseCountFunction {
+struct CountStarFunction : public BaseCountOperation {
   template<typename STATE, typename OP>
   static void Operation(STATE& state, AggregateInputData&, idx_t idx) {
     state += 1;
@@ -63,7 +32,7 @@ struct CountStarFunction : public BaseCountFunction {
   }
 };
 
-struct CountFunction : public BaseCountFunction {
+struct CountFunction : public BaseCountOperation {
   using STATE = int64_t;
 
   static void Operation(STATE& state) { state += 1; }
@@ -77,31 +46,9 @@ struct CountFunction : public BaseCountFunction {
   static inline void CountFlatLoop(STATE** IRS_RESTRICT states,
                                    const ValidityMask& mask, idx_t count) {
     if (mask.CanHaveNull()) {
-      idx_t base_idx = 0;
-      auto entry_count = ValidityMask::EntryCount(count);
-      for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
-        auto validity_entry = mask.GetValidityEntry(entry_idx);
-        idx_t next =
-          std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
-        if (ValidityMask::AllValid(validity_entry)) {
-          // all valid: perform operation
-          for (; base_idx < next; base_idx++) {
-            CountFunction::Operation(*states[base_idx]);
-          }
-        } else if (ValidityMask::NoneValid(validity_entry)) {
-          // nothing valid: skip all
-          base_idx = next;
-          continue;
-        } else {
-          // partially valid: need to check individual elements for validity
-          idx_t start = base_idx;
-          for (; base_idx < next; base_idx++) {
-            if (ValidityMask::RowIsValid(validity_entry, base_idx - start)) {
-              CountFunction::Operation(*states[base_idx]);
-            }
-          }
-        }
-      }
+      mask.ForEachValidRow(0, count, [&](idx_t row) IRS_FORCE_INLINE {
+        CountFunction::Operation(*states[row]);
+      });
     } else {
       for (idx_t i = 0; i < count; i++) {
         CountFunction::Operation(*states[i]);
@@ -154,8 +101,7 @@ struct CountFunction : public BaseCountFunction {
   }
 
   static void CountScatterClusteredGeneric(Vector& input,
-                                           const ClusteredAggr& cs,
-                                           idx_t count) {
+                                           const ClusteredAggr& cs) {
     if (input.GetVectorType() == VectorType::FLAT_VECTOR) {
       auto& validity = FlatVector::Validity(input);
       CountClusteredRuns(cs, validity,
@@ -172,28 +118,21 @@ struct CountFunction : public BaseCountFunction {
                        });
   }
 
-  template<bool SIMPLE_DICT>
   static void CountClusteredDict(Vector& input, const ClusteredAggr& clustered,
-                                 idx_t count,
-                                 const sel_t* cluster_iter = nullptr) {
+                                 const sel_t* cluster_iter) {
     UnifiedVectorFormat idata;
     input.ToUnifiedFormat(idata);
-    if constexpr (SIMPLE_DICT) {
-      CountClusteredRuns(clustered, idata.validity,
-                         [&](const sel_t*, idx_t pos, idx_t k) {
-                           return cluster_iter[pos + k];
-                         });
-    } else {
-      CountClusteredRuns(
-        clustered, idata.validity, [&](const sel_t* run_sel, idx_t, idx_t k) {
-          return idata.sel->get_index(run_sel ? run_sel[k] : k);
-        });
-    }
+    CountClusteredRuns(
+      clustered, idata.validity,
+      [&](const sel_t*, idx_t pos, idx_t k) { return cluster_iter[pos + k]; });
   }
 
   static void CountClusterUpdate(Vector inputs[], AggregateInputData&,
                                  idx_t input_count,
                                  const ClusteredAggr& clustered, idx_t count) {
+    // COUNT(col) clustered fast path: add run counts when the input is
+    // all-valid, otherwise count validity bits over each run. For simple DICT
+    // input, ClusterIter pre-composes the dict sel once for the whole chunk.
     D_ASSERT(input_count == 1);
     if (inputs[0].GetVectorType() == VectorType::CONSTANT_VECTOR) {
       if (ConstantVector::IsNull(inputs[0])) {
@@ -207,27 +146,14 @@ struct CountFunction : public BaseCountFunction {
     }
     auto* cluster_iter = clustered.ClusterIter(inputs[0]);
     if (cluster_iter) {
-      CountClusteredDict<true>(inputs[0], clustered, count, cluster_iter);
+      CountClusteredDict(inputs[0], clustered, cluster_iter);
       return;
     }
-    CountScatterClusteredGeneric(inputs[0], clustered, count);
+    CountScatterClusteredGeneric(inputs[0], clustered);
   }
 
-  static void CountScatter(Vector inputs[], AggregateInputData& aggr_input_data,
+  static void CountScatter(Vector inputs[], AggregateInputData&,
                            idx_t input_count, Vector& states, idx_t count) {
-    // COUNT(col) clustered fast path: add run counts when the input is
-    // all-valid, otherwise count validity bits over each run. For simple DICT
-    // input, ClusterIter pre-composes the dict sel once for the whole chunk.
-    if (aggr_input_data.clustered) {
-      auto& cs = *aggr_input_data.clustered;
-      auto* cluster_iter = cs.ClusterIter(inputs[0]);
-      if (cluster_iter) {
-        CountClusteredDict<true>(inputs[0], cs, count, cluster_iter);
-        return;
-      }
-      CountScatterClusteredGeneric(inputs[0], cs, count);
-      return;
-    }
     auto& input = inputs[0];
     if (input.GetVectorType() == VectorType::FLAT_VECTOR &&
         states.GetVectorType() == VectorType::FLAT_VECTOR) {
@@ -291,6 +217,7 @@ AggregateFunction CountStarFun::GetFunction() {
       LogicalType::BIGINT);
   fun.SetPlainStateValue<int64_t>();
   fun.SetName("count_star");
+  fun.SetGathersRows(false);
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
   return fun;

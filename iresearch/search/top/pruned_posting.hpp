@@ -164,7 +164,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
     if (docs < k) {
       return kNone;
     }
-    absl::c_sort(chosen);
+    ordering::UnstableSort(std::span{chosen});
     std::atomic<score_t> threshold{bar};
     std::vector<ScoreDoc> hits(k);
     LoserScoreCollector collector{threshold, hits};

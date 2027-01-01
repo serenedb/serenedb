@@ -12,13 +12,10 @@ database alone, so that no shift depends on a grid file that we don't have.
 
 Usage:
   python3 scripts/generate_coordinate_systems.py --proj-db <proj.db> [--projinfo <command>]
-  python3 scripts/generate_coordinate_systems.py --check
 
 Both are in the packages proj-data and proj-bin of Debian, and in every build
 of PROJ. projinfo has to run with PROJ_DATA naming a directory that holds only
 proj.db; the script makes one unless --projinfo names a command of its own.
-
---check needs neither: it compares the outputs with what the last run recorded.
 """
 
 import argparse
@@ -30,17 +27,13 @@ import shlex
 import shutil
 import sqlite3
 import subprocess
-import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "icu"))
-from generator import Stamp, from_root  # noqa: E402
+import generated_from
 
-PROJ_CMAKE = from_root("third_party", "proj-cmake")
-OUTPUT = os.path.join(PROJ_CMAKE, "iresearch", "utils", "geo", "coordinate_systems.gen.inc")
-STAMP = Stamp(__file__, [], [OUTPUT])
-STAMP.path = os.path.join(PROJ_CMAKE, "generated.sha256")
+OUTPUT = os.path.join(generated_from.ROOT, "third_party", "proj-cmake", "iresearch", "utils", "geo",
+                      "coordinate_systems.gen.inc")
 
 AUTHORITIES = ("EPSG", "ESRI")
 WGS84 = "EPSG:4326"
@@ -851,14 +844,9 @@ class Generator:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--proj-db")
+    parser.add_argument("--proj-db", required=True)
     parser.add_argument("--projinfo")
-    parser.add_argument("--check", action="store_true")
     arguments = parser.parse_args()
-    if arguments.check:
-        return STAMP.check()
-    if not arguments.proj_db:
-        parser.error("--proj-db is needed")
     projinfo = Projinfo(arguments.projinfo, arguments.proj_db)
     try:
         text = Generator(arguments.proj_db, projinfo).generate()
@@ -867,9 +855,8 @@ def main():
     os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
     with open(OUTPUT, "w", encoding="utf-8") as handle:
         handle.write(text)
-    STAMP.write()
-    return 0
+    generated_from.record(__file__)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

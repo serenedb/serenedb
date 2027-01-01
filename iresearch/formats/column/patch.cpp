@@ -648,6 +648,30 @@ bool ColumnPatch::Overlaps(uint64_t first, uint64_t last) const noexcept {
   return false;
 }
 
+uint64_t ColumnPatch::NextRow(uint64_t first, uint64_t last) const noexcept {
+  auto it = absl::c_lower_bound(
+    _groups, first >> kGroupRowShift,
+    [](const auto& entry, uint64_t id) { return entry.first < id; });
+  for (; it != _groups.end(); ++it) {
+    const uint64_t group_row = it->first << kGroupRowShift;
+    first = std::max(first, group_row);
+    for (auto c = (first - group_row) >> kChunkShift; c != kGroupChunks; ++c) {
+      const auto chunk_row = group_row + (c << kChunkShift);
+      if (chunk_row >= last) {
+        return last;
+      }
+      if (const auto& chunk = it->second->chunks[c]) {
+        const auto next = absl::c_lower_bound(
+          chunk->offsets, first > chunk_row ? first - chunk_row : 0);
+        if (next != chunk->offsets.end()) {
+          return std::min(chunk_row + *next, last);
+        }
+      }
+    }
+  }
+  return last;
+}
+
 void ColumnPatch::MergeStats(uint64_t first, uint64_t last,
                              duckdb::BaseStatistics& stats) const {
   if (first >= last) {

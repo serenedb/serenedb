@@ -8,4 +8,4 @@ EPSG publishes a new version a few times a year, and every release of PROJ takes
 python3 scripts/generate_coordinate_systems.py --proj-db <proj.db>
 ```
 
-It prints how many systems there are and how far off the shifts that stand for several steps are at most, and records a stamp that `--check` compares. Then run `serenedb iresearch-test --gtest_filter='CoordinateSystem*'`, which reads every system back from the texts it is written as, and the tests in `tests/sqllogic/any/pg/geometry/`.
+It prints how many systems there are and how far off the shifts that stand for several steps are at most, and records what the table was made from in [generated_from.txt](../generated_from.txt). Then run `serenedb iresearch-test --gtest_filter='CoordinateSystem*'`, which reads every system back from the texts it is written as, and the tests in `tests/sqllogic/any/pg/geometry/`.

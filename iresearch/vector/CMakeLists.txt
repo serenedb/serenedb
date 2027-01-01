@@ -7,7 +7,6 @@ target_sources(
         operations/copy.cpp
         operations/generators.cpp
         operations/hash.cpp
-        operations/is_distinct_from.cpp
         operations/null.cpp
         operations/numeric_inplace.cpp
         operations/storage.cpp

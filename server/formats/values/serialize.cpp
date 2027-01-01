@@ -512,23 +512,14 @@ using TimestampTzBinCore =
 using TimestampTzNsBinCore =
   Int64WireCore<duckdb::timestamp_tz_ns_t, TimestampNanosToWire>;
 
+template<typename T>
 struct TimeBinCore {
-  using Value = duckdb::dtime_t;
+  using Value = T;
   static constexpr uint32_t kMaxBytes = 8;
   static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value time) {
-    absl::big_endian::Store64(dst, time.value);
-    return 8;
-  }
-};
-
-struct TimeNsBinCore {
-  using Value = duckdb::dtime_ns_t;
-  static constexpr uint32_t kMaxBytes = 8;
-  static constexpr bool kFixed = true;
-  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value time) {
-    absl::big_endian::Store64(dst, time.value / (duckdb::dtime_ns_t::PRECISION /
-                                                 duckdb::dtime_t::PRECISION));
+    absl::big_endian::Store64(
+      dst, time.value / (T::PRECISION / duckdb::dtime_t::PRECISION));
     return 8;
   }
 };
@@ -548,13 +539,19 @@ struct TimeTzBinCore {
 
 struct BitBinCore {
   using Value = duckdb::string_t;
+  static constexpr size_t kMaxBits = std::numeric_limits<int32_t>::max() - 7;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
+    const auto bits = duckdb::Bit::BitLength(raw);
+    if (bits > kMaxBits) [[unlikely]] {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                      ERR_MSG("bit string length exceeds the maximum allowed (",
+                              kMaxBits, ")"));
+    }
     // PG bit binary: int32 nBits + ceil(nBits/8) bytes, bits MSB-first from bit
     // 0 with trailing ZERO padding, where DuckDB pads at the front of byte 0
     // with one-bits.
     auto* const data = ctx.writer->Alloc(4 + duckdb::Bit::OctetLength(raw));
-    absl::big_endian::Store32(
-      data, static_cast<uint32_t>(duckdb::Bit::BitLength(raw)));
+    absl::big_endian::Store32(data, static_cast<uint32_t>(bits));
     duckdb::Bit::ToLeftAligned(raw, reinterpret_cast<uint8_t*>(data) + 4);
   }
 };
@@ -1270,9 +1267,10 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
     case DATE:
       return visit.template operator()<DateBinCore, kDate>();
     case TIME:
-      return visit.template operator()<TimeBinCore, kTime>();
+      return visit.template operator()<TimeBinCore<duckdb::dtime_t>, kTime>();
     case TIME_NS:
-      return visit.template operator()<TimeNsBinCore, kTime>();
+      return visit
+        .template operator()<TimeBinCore<duckdb::dtime_ns_t>, kTime>();
     case TIME_TZ:
       return visit.template operator()<TimeTzBinCore, kTimetz>();
     case TIMESTAMP_SEC:
@@ -1777,7 +1775,9 @@ struct EnumRender {
         duckdb::EnumType::GetValuesInsertOrder(data.logical_type))},
       values{duckdb::UnifiedVectorFormat::GetData<Index>(data.unified)} {}
 
-  size_t Size(duckdb::idx_t idx) const { return labels[values[idx]].GetSize(); }
+  uint32_t Size(duckdb::idx_t idx) const {
+    return static_cast<uint32_t>(labels[values[idx]].GetSize());
+  }
   char* Write(duckdb::idx_t idx, char* out) const {
     return Put(out, labels[values[idx]].AsView());
   }
@@ -1855,8 +1855,12 @@ struct TypeRender {
 struct BignumRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
                      std::string& out) {
-    out.append(duckdb::Bignum::BignumToVarchar(
-      duckdb::bignum_t{ValueAt<duckdb::string_t>(*args.data, idx)}));
+    const duckdb::bignum_t value{ValueAt<duckdb::string_t>(*args.data, idx)};
+    const duckdb::BignumDigits number{value};
+    const auto at = out.size();
+    out.resize_and_overwrite(at + number.TextBound(), [&](char* data, size_t) {
+      return number.WriteText(data + at) - data;
+    });
   }
 };
 
@@ -1914,11 +1918,16 @@ class ExactNode final : public TextNode {
     const auto& render = *self._render;
     const duckdb::VectorRows rows{self._data->unified};
     const auto null_size = static_cast<uint32_t>(self._null_text.size());
+    size_t largest = 0;
     for (duckdb::idx_t i = 0; i < count; ++i) {
       const auto idx = rows.Index(begin + i);
-      sizes[i] =
-        rows.Valid(idx) ? static_cast<uint32_t>(render.Size(idx)) : null_size;
+      const auto size = rows.Valid(idx) ? render.Size(idx) : null_size;
+      if constexpr (sizeof(size) > sizeof(uint32_t)) {
+        largest = std::max(largest, size);
+      }
+      sizes[i] = static_cast<uint32_t>(size);
     }
+    duckdb::string_t::CheckedSize(largest);
   }
 
   static void Write(const TextColumn& column, duckdb::idx_t begin,
@@ -2563,7 +2572,7 @@ void ChunkSerializer::FieldSize(const duckdb::TextColumn& column,
     auto& field = fields[row];
     field = {mark.chunk, mark.end, writer.Written() - sizeof(int32_t)};
     SkipScratch(field.chunk, field.offset, sizeof(int32_t));
-    sizes[row] = static_cast<uint32_t>(field.size);
+    sizes[row] = duckdb::string_t::CheckedSize(field.size);
     writer.Commit(false);
   }
   context.writer = nullptr;

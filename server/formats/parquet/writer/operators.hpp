@@ -217,19 +217,22 @@ struct ParquetIntervalOperator : public BaseParquetOperator {
   }
 };
 
+template<typename OP, typename SRC, typename TGT>
+using WideStatistics = MinMaxStatistics<SRC, &OP::template Operation<SRC, TGT>>;
+
 template<typename OP>
 struct ParquetWideOperator : public BaseParquetOperator {
   static constexpr bool STATS_OF_SOURCE = true;
 
   template<typename SRC, typename TGT>
   static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
-    return std::make_unique<WideStatistics<OP, TGT>>();
+    return std::make_unique<WideStatistics<OP, SRC, TGT>>();
   }
 
   template<typename SRC, typename TGT>
   static void HandleStats(ColumnWriterStatistics* stats,
                           std::span<const SRC> values) {
-    downCast<WideStatistics<OP, TGT>>(*stats).Update(values);
+    downCast<WideStatistics<OP, SRC, TGT>>(*stats).Update(values);
   }
 };
 

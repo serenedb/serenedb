@@ -41,7 +41,7 @@ PY
 
 
 statement ok
-SET sdb_faults = 'verify_progress';
+SET GLOBAL sdb_faults = 'verify_progress';
 
 
 query
@@ -80,4 +80,4 @@ shapes	known	total
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

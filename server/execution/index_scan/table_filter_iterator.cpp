@@ -38,6 +38,7 @@
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/bitset/window.hpp"
+#include "iresearch/search/match/vector_slots.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -161,6 +162,15 @@ duckdb::TableFilterState& ColFilterStateCache::State(
     e.state = duckdb::ExpressionFilterState::Initialize(context, filter);
   }
   return *e.state;
+}
+
+const duckdb::MultiColumnChecker& ColFilterStateCache::MultiChecker(
+  const duckdb::ExpressionFilter& filter) {
+  auto& e = Find(filter);
+  if (!e.multi_checker) {
+    e.multi_checker = std::make_unique<duckdb::MultiColumnChecker>(filter);
+  }
+  return *e.multi_checker;
 }
 
 static NullVerdict TryOnNull(duckdb::ClientContext& context,
@@ -1634,18 +1644,21 @@ duckdb::idx_t ColFilterChain::FilterMaskScores(duckdb::TableFilterState& state,
 duckdb::idx_t ColFilterChain::FilterDocsScores(duckdb::TableFilterState& state,
                                                irs::doc_id_t* docs,
                                                irs::score_t* scores,
-                                               duckdb::idx_t n) {
+                                               duckdb::idx_t n,
+                                               bool missing_scores) {
   if (n == 0) {
     return 0;
   }
   duckdb::Vector svec{duckdb::LogicalType::FLOAT,
                       reinterpret_cast<duckdb::data_ptr_t>(scores), n};
+  if (missing_scores) {
+    detail::NullMissingDistances(svec, n);
+  }
   // An unset selection is the identity [0,n); FilterSelection builds the
   // incremental itself, narrows to the survivors, and allocates its own
   // result buffer -- so a cheap local handle is enough (and keeps the
   // caller's selection free for the `.col` pass, which FilterSelection's
-  // repoint would otherwise shrink). Scores carry no nulls, so the
-  // default-valid FLAT view suffices.
+  // repoint would otherwise shrink).
   duckdb::SelectionVector score_sel;
   duckdb::idx_t kept = n;
   state.executor->FilterSelection(score_sel, svec, n, kept);

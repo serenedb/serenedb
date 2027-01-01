@@ -163,7 +163,7 @@ num_segments	2
 # the build writes them anew. Naming the ones that the column has keeps its files.
 
 statement ok
-CREATE TABLE prc_sizes (codec TEXT, level INT, new_columns INT, bytes BIGINT);
+CREATE TABLE prc_sizes (codec TEXT, level INT, new_columns INT, bytes BIGINT) WITH (compaction_interval = 0);
 
 foreach declared,codec,level,new_columns zstd(compression_level=2),zstd,2,0 zstd(compression_level=2),zstd,19,1 zstd(compression_level=2),dict_zstd,2,1 lz4,zstd,2,1
 

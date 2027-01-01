@@ -317,14 +317,12 @@ struct DatePart {
                       Vector& result)
       requires requires(civil::FourDigitDay day) { OP::OfDay(day); }
     {
-      static_assert(ScalarExecutor::BATCH_SIZE <= civil::kMaxRows);
-      civil::Words days;
       bool four_digits = true;
+#pragma clang loop vectorize_width(8)
       for (idx_t row = 0; row < count; row++) {
-        four_digits &= ToFourDigitDay(input[row], days[row]);
-      }
-      for (idx_t row = 0; row < count; row++) {
-        parts[row] = OP::OfDay(civil::FourDigitDay{days[row]});
+        uint32_t day;
+        four_digits &= ToFourDigitDay(input[row], day);
+        parts[row] = OP::OfDay(civil::FourDigitDay{day});
       }
       if (!four_digits) [[unlikely]] {
         ExtractOtherYears(input, count, parts, result);

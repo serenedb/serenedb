@@ -77,7 +77,7 @@ inline constexpr uint32_t kFirstEntry = 1;
 inline constexpr uint64_t kMostHeld = uint64_t{1} << 26;
 inline constexpr uint64_t kMostCached = uint64_t{1} << 20;
 inline constexpr size_t kPerHeld = 8;
-inline constexpr uint64_t kScattered = uint64_t{1} << 19;
+inline constexpr size_t kScattered = 1024;
 
 class DecodedTexts final : public duckdb::ObjectCacheEntry {
  public:
@@ -817,7 +817,7 @@ class TextScan final : public SegmentScanState {
     }
     if (use == RowUse::EachOnce) {
       _by_entry.EachOnce(_part.Nulls().Any() ? kNullEntry : kFirstEntry);
-    } else if (_part.RawBytes() > kScattered) {
+    } else if (_part.Entries() >= kScattered) {
       _by_entry.Count(_part);
     }
   }

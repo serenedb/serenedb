@@ -1171,6 +1171,28 @@ static FoundEntries GroupedAggregateHashTableInnerLoop(
   return found;
 }
 
+namespace {
+
+void PrefetchTexts(const DataChunk& groups) {
+  for (const auto& column : groups.data) {
+    if (column.GetType().InternalType() != PhysicalType::VARCHAR ||
+        column.GetVectorType() != VectorType::DICTIONARY_VECTOR ||
+        !DictionaryVector::CanCacheHashes(column)) {
+      continue;
+    }
+    const auto* const texts =
+      FlatVector::GetData<string_t>(DictionaryVector::Child(column));
+    const auto& sel = DictionaryVector::SelVector(column);
+    for (idx_t i = 0; i < groups.size(); ++i) {
+      const auto& text = texts[sel.get_index(i)];
+      __builtin_prefetch(text.IsInlined() ? text.GetPrefix()
+                                          : text.GetPointer());
+    }
+  }
+}
+
+}  // namespace
+
 idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   DataChunk& groups, Vector& group_hashes_v, Vector& addresses_v,
   SelectionVector& new_groups_out, const data_ptr_t* adopt_rows) {
@@ -1236,6 +1258,8 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
     FlatVector::SetSize(addresses_v, chunk_size);
     return chunk_size;
   }
+
+  PrefetchTexts(groups);
 
   // Compute the entry in the table based on the hash using a modulo,
   // and precompute the hash salts for faster comparison below

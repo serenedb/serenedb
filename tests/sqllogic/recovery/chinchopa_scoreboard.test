@@ -1,0 +1,50 @@
+control substitution on
+
+system ok
+"${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
+    -c ".mode duckbox" -c ".maxwidth 80" -c ".maxrows 4" \
+    -c "SELECT 'Pudge the Butcher' AS hero, 'axe' AS ban, i AS round, 3 AS deaths, 14 AS kills,
+               7 AS assists, 322 AS gold, 1::TINYINT AS lane, 322::SMALLINT AS gpm, 1::UTINYINT AS team,
+               322::USMALLINT AS xpm, 30000::UINTEGER AS xp, 10000000::UHUGEINT AS loot, 'Chinchopa' AS coach
+        FROM range(18) AS t(i) ORDER BY i;" > "$__TEST_DIR__/results"
+
+query
+SELECT trim(split_part(line, '│', 2)) AS hero, trim(split_part(line, '│', 4))::INT AS round,
+       trim(split_part(line, '│', 5)) AS hidden, trim(split_part(line, '│', 8)) AS coach
+FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/results'))
+WHERE starts_with(line, '│ Pudge') ORDER BY round;
+----
+hero	round	hidden	coach
+Pudge the Butcher	0	…	Chinchopa
+Pudge the Butcher	1	…	Chinchopa
+Pudge the Butcher	16	…	Chinchopa
+Pudge the Butcher	17	…	Chinchopa
+
+query
+SELECT regexp_replace(trim(line), ' +', ' ', 'g') AS totals
+FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/results'))
+WHERE contains(line, 'columns');
+----
+totals
+18 rows (4 shown) 14 columns (6 shown)
+
+system ok
+"${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
+    -c ".mode duckbox" -c ".maxwidth 80" -c ".maxrows 12" \
+    -c "SELECT json_object('battle', json_object(
+            'draft', ['Shadow Shaman', 'Riki', 'Mirana', 'Shadow Fiend', 'Meepo'],
+            'hero', repeat('Shaker', 14)), 'limit', 5) AS lineup;" > "$__TEST_DIR__/lineup"
+
+query
+WITH rendered AS (
+    SELECT string_agg(trim(split_part(line, '│', 2)), '' ORDER BY pos)::JSON AS doc
+    FROM read_text('${__TEST_DIR__}/lineup'),
+         unnest(string_split(content, chr(10))) WITH ORDINALITY AS lines(line, pos)
+    WHERE starts_with(line, '│') AND trim(split_part(line, '│', 2)) NOT IN ('lineup', 'json')
+)
+SELECT doc -> 'battle' -> 'draft' AS picks,
+       (doc -> 'battle' ->> 'hero') = repeat('Shaker', 14) AS intact, doc -> 'limit' AS slots
+FROM rendered;
+----
+picks	intact	slots
+["Shadow Shaman","Riki","Mirana","Shadow Fiend","Meepo"]	t	5

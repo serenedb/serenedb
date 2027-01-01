@@ -1,0 +1,71 @@
+statement ok
+CREATE ROLE pudge_hook_apprentice;
+
+
+statement ok
+CREATE TABLE hook_ledger (victim TEXT);
+
+
+statement ok
+CREATE INDEX hook_hitbox ON hook_ledger USING inverted (victim);
+
+
+statement ok
+CREATE TYPE hook_attempt AS (distance INT, landed BOOLEAN);
+
+
+statement ok
+CREATE SEQUENCE hook_counter;
+
+
+statement error
+GRANT SELECT ON TABLE hook_attempt TO pudge_hook_apprentice;
+----
+db error: ERROR: "hook_attempt" is a composite type
+
+
+statement error
+GRANT SELECT ON TABLE hook_hitbox TO pudge_hook_apprentice;
+----
+db error: ERROR: "hook_hitbox" is an index
+
+
+statement ok
+GRANT INSERT ON TABLE hook_ledger, hook_counter TO pudge_hook_apprentice;
+
+
+query
+SELECT has_table_privilege('pudge_hook_apprentice', 'hook_ledger', 'INSERT') AS can_log,
+       has_sequence_privilege('pudge_hook_apprentice', 'hook_counter', 'SELECT') AS can_read;
+----
+can_log	can_read
+t	f
+
+
+statement ok
+GRANT SELECT, DELETE ON TABLE hook_ledger, hook_counter TO pudge_hook_apprentice;
+
+
+query
+SELECT has_table_privilege('pudge_hook_apprentice', 'hook_ledger', 'DELETE') AS can_erase,
+       has_sequence_privilege('pudge_hook_apprentice', 'hook_counter', 'SELECT') AS can_read,
+       has_sequence_privilege('pudge_hook_apprentice', 'hook_counter', 'UPDATE') AS can_reset;
+----
+can_erase	can_read	can_reset
+t	t	f
+
+
+statement ok
+DROP TABLE hook_ledger;
+
+
+statement ok
+DROP TYPE hook_attempt;
+
+
+statement ok
+DROP SEQUENCE hook_counter;
+
+
+statement ok
+DROP ROLE pudge_hook_apprentice;

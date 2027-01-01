@@ -1,4 +1,4 @@
-# description: The keys of a shredded object are in order, whatever fields the row before has, and a key that repeats
+# description: The keys of a shredded object are in order, whatever fields the row before has, and a key that repeats has its last value
 
 control substitution on
 
@@ -65,9 +65,26 @@ i	keys	json
 1	{a,b,c,d,zz}	{"a":2,"b":3,"c":"left over","d":1,"zz":1}
 2	{a,b,c,d,zz}	{"a":2,"b":3,"c":"left over","d":2,"zz":1}
 
+statement ok
+CREATE TABLE repeated AS
+SELECT variant_bytes_to_variant(from_hex('0101000161020200000002040C010C02')::BLOB) AS v;
+
 query
-SELECT v::VARCHAR AS text, variant_normalize(v)::VARCHAR AS normalized, variant_keys(variant_normalize(v)) AS keys
-FROM (SELECT variant_bytes_to_variant(from_hex('0101000161020200000002040C010C02')::BLOB) AS v);
+SELECT v::VARCHAR AS text, v::JSON::VARCHAR AS json, variant_typeof(v) AS kind, variant_keys(v) AS keys,
+	variant_extract(v, 'a')::INTEGER AS extracted, (v::STRUCT(a INTEGER)).a AS field,
+	variant_contains(v, {'a': 1}::VARIANT) AS has_first, variant_contains(v, {'a': 2}::VARIANT) AS has_last,
+	v = variant_normalize(v) AS normalized
+FROM repeated;
 ----
-text	normalized	keys
-{'a': 1, 'a': 2}	{'a': 1}	{a}
+text	json	kind	keys	extracted	field	has_first	has_last	normalized
+{'a': 2}	{"a":2}	OBJECT(a)	{a}	2	2	f	t	t
+
+statement ok
+COPY repeated TO '${__TEST_DIR__}/variant_objects_repeat_a_key.parquet';
+
+query
+SELECT v::JSON::VARCHAR AS json
+FROM '${__TEST_DIR__}/variant_objects_repeat_a_key.parquet';
+----
+json
+{"a":2}

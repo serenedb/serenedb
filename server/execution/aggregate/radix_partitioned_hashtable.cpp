@@ -573,7 +573,6 @@ void RadixHTGlobalSinkState::SizeForThreads(ClientContext& context_p,
 }
 
 idx_t RadixHTGlobalSinkState::MinimumReservation() const {
-  auto tuples_per_block = block_alloc_size / radix_ht.GetLayout().GetRowWidth();
   idx_t ht_count =
     LossyNumericCast<idx_t>(static_cast<double>(config.sink_capacity) /
                             GroupedAggregateHashTable::LOAD_FACTOR);
@@ -581,7 +580,7 @@ idx_t RadixHTGlobalSinkState::MinimumReservation() const {
     config.MaximumSinkRadixBits(config.row_width));
   auto count_per_partition = ht_count / num_partitions;
   auto blocks_per_partition =
-    (count_per_partition + tuples_per_block) / tuples_per_block;
+    radix_ht.GetLayout().BlocksFor(count_per_partition, block_alloc_size);
   if (!radix_ht.GetLayout().AllConstant()) {
     blocks_per_partition += 1;
   }

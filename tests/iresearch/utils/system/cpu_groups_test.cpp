@@ -71,6 +71,12 @@ TEST(CpuGroupsTest, AThreadHasAShareOfTheCaches) {
   EXPECT_EQ(256, groups.LeastCacheBytesPerThread(4));
   EXPECT_EQ(256, groups.LeastCacheBytesPerThread(8));
   EXPECT_EQ(128, groups.LeastCacheBytesPerThread(16));
+  const CpuGroups with_private{cpus, 1024, 512, 4};
+  EXPECT_EQ(1536, with_private.CacheBytes());
+  EXPECT_EQ(1024 + 128, with_private.CacheBytesPerThread(1));
+  EXPECT_EQ(1024 + 128, with_private.CacheBytesPerThread(2));
+  EXPECT_EQ(512 + 128, with_private.CacheBytesPerThread(4));
+  EXPECT_EQ(128 + 64, with_private.CacheBytesPerThread(16));
 }
 
 TEST(CpuGroupsTest, ALargeCacheHasSeveralGroups) {

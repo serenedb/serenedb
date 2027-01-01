@@ -44,7 +44,8 @@ class CpuGroups {
     size_t seats = 1;
   };
 
-  CpuGroups(std::vector<Cpu> cpus, size_t cache_bytes);
+  CpuGroups(std::vector<Cpu> cpus, size_t shared_bytes,
+            size_t private_bytes = 0, size_t cores_of_cache = 1);
 
   static const CpuGroups& OfProcess();
 
@@ -52,7 +53,9 @@ class CpuGroups {
   size_t Cores() const { return _cores; }
   size_t CacheBytes() const { return _cache_bytes; }
   size_t CacheBytesPerThread(size_t threads) const {
-    return std::min(threads, _count) * _cache_bytes / threads;
+    const auto sharing = std::max<size_t>(threads / _caches, 1);
+    return _shared_bytes / sharing +
+           _private_bytes / std::max(sharing, _cores_of_cache);
   }
   size_t LeastCacheBytesPerThread(size_t threads) const {
     return _cache_bytes / std::max(std::min(threads, _cores), threads / _count);
@@ -69,6 +72,10 @@ class CpuGroups {
   std::vector<std::optional<Seat>> _seats;
   size_t _count = 0;
   size_t _cores = 1;
+  size_t _caches = 0;
+  size_t _shared_bytes;
+  size_t _private_bytes;
+  size_t _cores_of_cache;
   size_t _cache_bytes;
 };
 

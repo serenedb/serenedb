@@ -152,7 +152,7 @@ class DistinctLooks {
   }
   void Note(const DistinctSeen& now) {
     if (IsDue(now)) {
-      _earlier = std::exchange(_before, std::exchange(_last, now));
+      _before = std::exchange(_last, now);
     }
   }
   bool Compares() const { return _before.draws != 0; }
@@ -160,21 +160,12 @@ class DistinctLooks {
     return irs::RareValues(IsLastFar(now) ? _last : _before, now,
                            std::max(most, now.distinct));
   }
-  bool FindsMoreAndMore(const DistinctSeen& now, double most) const {
-    constexpr double kMostRise = 1.25;
-    const auto [from, to] =
-      IsLastFar(now) ? std::pair{_before, _last} : std::pair{_earlier, _before};
-    return from.draws != 0 &&
-           RareValues(now, most) >
-             kMostRise * irs::RareValues(from, to, std::max(most, to.distinct));
-  }
 
  private:
   bool IsLastFar(const DistinctSeen& now) const {
     return 2 * now.draws >= 3 * _last.draws;
   }
 
-  DistinctSeen _earlier;
   DistinctSeen _before;
   DistinctSeen _last;
 };

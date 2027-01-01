@@ -45,6 +45,7 @@ add_library(
     catalog/version_test.cpp
     execution/aggregate/group_limits_test.cpp
     execution/aggregate/group_pruning_test.cpp
+    execution/aggregate/key_distances_test.cpp
     execution/collection/column_data_allocator_test.cpp
     execution/collection/column_data_collection_test.cpp
     execution/collection/tuple_data_collection_test.cpp

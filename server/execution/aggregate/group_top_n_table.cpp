@@ -305,7 +305,6 @@ void GroupTopNRun::SeekBound(const bool seeks) {
   if (seeks_bound != seeks) {
     seeks_bound = seeks;
     bounded.KeepAllGroups(*table, !seeks);
-    table->EnableHLL(!seeks);
   }
 }
 

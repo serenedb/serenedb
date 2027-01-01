@@ -15,7 +15,6 @@
 
 #include <span>
 
-#include "iresearch/types/statistics/hyperloglog.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/aggregate/base_hashtable.hpp"
@@ -27,6 +26,11 @@
 #include "server/execution/collection/tuple_data_iterator.hpp"
 #include "server/execution/group_runs.hpp"
 
+namespace irs {
+
+class KeyDistances;
+
+}  // namespace irs
 namespace duckdb {
 
 class GroupedAggregateHashTable;
@@ -371,10 +375,8 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   bool SkipsLookups() const { return skip_lookups; }
   void KeepLookups(bool keep) { keeps_lookups = keep; }
   idx_t GroupRows(data_ptr_t rows[], idx_t max_count) const;
-  //! Enable/disable HLL
-  void EnableHLL(bool enable) { enable_hll = enable; }
-  //! Get HLL count
-  idx_t GetHLLUpperBound() const;
+  void WatchKeys();
+  irs::KeyDistances* WatchedKeys() const { return key_distances.get(); }
 
   //! Executes the filter(if any) and update the aggregates
   void Combine(GroupedAggregateHashTable& other);
@@ -482,10 +484,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   bool adopted_rows;
   bool keeps_new_rows = false;
   bool new_rows_repeat = false;
-  //! Whether to enable HLL counting the hashes
-  bool enable_hll;
-  //! The associated HLL
-  HyperLogLog hll;
+  std::unique_ptr<irs::KeyDistances> key_distances;
   std::vector<data_ptr_t> new_rows;
 
   //! The active arena allocator used by the aggregates for their internal state
@@ -591,6 +590,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
                                    Vector& addresses,
                                    SelectionVector& new_groups,
                                    const data_ptr_t* adopt_rows = nullptr);
+  void NoteKeys(const Vector& hashes, idx_t key_count, idx_t stored) const;
   void InitializeLookupState(AggregateHTLookupState& lookup_state) const;
 
   //! Verify the pointer table of the HT

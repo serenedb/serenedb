@@ -28,6 +28,7 @@
 #include <absl/strings/strip.h>
 
 #include <algorithm>
+#include <numeric>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -117,17 +118,25 @@ CpuGroups ReadCpuGroups() {
     cpu.cache =
       FirstCpu(ReadLine(directory + last.directory + "shared_cpu_list"), 0);
   }
-  const auto bytes = absl::c_accumulate(
-    levels, size_t{0}, [&](size_t sum, const CacheLevel& level) {
-      return sum + level.bytes * last.cpus / level.cpus;
-    });
-  return {std::move(cpus), bytes};
+  const auto private_bytes =
+    std::accumulate(levels.begin(), levels.end() - 1, size_t{0},
+                    [&](size_t sum, const CacheLevel& level) {
+                      return sum + level.bytes * last.cpus / level.cpus;
+                    });
+  const auto threads_per_core = CountCpus(
+    ReadLine(DirectoryOf(cpus.front().id) + "topology/thread_siblings_list"));
+  return {std::move(cpus), last.bytes, private_bytes,
+          last.cpus / std::max(threads_per_core, size_t{1})};
 }
 
 }  // namespace
 
-CpuGroups::CpuGroups(std::vector<Cpu> cpus, size_t cache_bytes)
-  : _cache_bytes{cache_bytes} {
+CpuGroups::CpuGroups(std::vector<Cpu> cpus, size_t shared_bytes,
+                     size_t private_bytes, size_t cores_of_cache)
+  : _shared_bytes{shared_bytes},
+    _private_bytes{private_bytes},
+    _cores_of_cache{cores_of_cache},
+    _cache_bytes{shared_bytes + private_bytes} {
   absl::c_sort(cpus, [](const Cpu& lhs, const Cpu& rhs) {
     return std::tie(lhs.cache, lhs.core, lhs.id) <
            std::tie(rhs.cache, rhs.core, rhs.id);
@@ -136,7 +145,8 @@ CpuGroups::CpuGroups(std::vector<Cpu> cpus, size_t cache_bytes)
     const auto end = std::find_if(begin, cpus.end(), [&](const Cpu& cpu) {
       return cpu.cache != begin->cache;
     });
-    AddCache({begin, end}, cache_bytes);
+    AddCache({begin, end}, shared_bytes + private_bytes);
+    ++_caches;
     begin = end;
   }
 }

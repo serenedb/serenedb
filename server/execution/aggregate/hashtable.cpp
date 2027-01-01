@@ -33,6 +33,7 @@
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/aggregate/group_pruning.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
+#include "server/execution/aggregate/key_distances.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
 #include "server/execution/collection/row_operations.hpp"
 #include "server/execution/collection/tuple_data_iterator.hpp"
@@ -76,7 +77,6 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(
     sink_count(0),
     skip_lookups(false),
     adopted_rows(false),
-    enable_hll(false),
     aggregate_allocator(std::make_shared<ArenaAllocator>(allocator)),
     state(*aggregate_allocator) {
   state.owner = this;
@@ -355,10 +355,27 @@ idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[],
   return found;
 }
 
-idx_t GroupedAggregateHashTable::GetHLLUpperBound() const {
-  D_ASSERT(enable_hll);
-  return LossyNumericCast<idx_t>((1 + HyperLogLog::GetErrorRate()) *
-                                 static_cast<double>(hll.Count()));
+void GroupedAggregateHashTable::WatchKeys() {
+  key_distances = std::make_unique<irs::KeyDistances>();
+}
+
+void GroupedAggregateHashTable::NoteKeys(const Vector& hashes,
+                                         const idx_t key_count,
+                                         const idx_t stored) const {
+  if (!key_distances) {
+    return;
+  }
+  if (hashes.GetVectorType() == VectorType::FLAT_VECTOR) {
+    key_distances->Note({FlatVector::GetData<uint64_t>(hashes), key_count},
+                        stored);
+    return;
+  }
+  std::array<uint64_t, STANDARD_VECTOR_SIZE> copied;
+  const auto values = hashes.Values<hash_t>();
+  for (idx_t i = 0; i != key_count; ++i) {
+    copied[i] = values[i].GetValue();
+  }
+  key_distances->Note({copied.data(), key_count}, stored);
 }
 
 void GroupedAggregateHashTable::Resize(idx_t size) {
@@ -1164,9 +1181,7 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   const auto addresses = FlatVector::GetDataMutable<data_ptr_t>(addresses_v);
 
   if (skip_lookups) {
-    if (enable_hll) {
-      hll.Update(group_hashes_v);
-    }
+    NoteKeys(group_hashes_v, chunk_size, chunk_size);
     // Just appending now
     const auto own_row_locations = Vector::Ref(chunk_state.row_locations);
     chunk_state.row_locations.Reference(addresses_v);
@@ -1306,13 +1321,7 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   }
 
   FlatVector::SetSize(addresses_v, chunk_size);
-  if (enable_hll && new_group_count != 0) {
-    if (2 * new_group_count > chunk_size) {
-      hll.Update(group_hashes_v);
-    } else {
-      hll.Update(group_hashes_v, new_groups_out, new_group_count);
-    }
-  }
+  NoteKeys(group_hashes_v, chunk_size, new_group_count);
   count += new_group_count;
   return new_group_count;
 }
@@ -2218,8 +2227,7 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
   lookup_count = 0;
   skip_lookups = false;
   keeps_new_rows = false;
-  enable_hll = false;
-  hll = HyperLogLog();
+  key_distances.reset();
 
   // Compute effective capacity based on the previous iteration's actual group
   // count. This avoids clearing a large pointer table (O(max_capacity)) when

@@ -1,0 +1,57 @@
+# description: GROUP BY returns every group once, with its count and its sum, whatever a thread sees of its keys: few keys and many, in front of new keys, behind them and in row groups that take turns with them, in the same order again and again, several times in a row, as numbers, as texts and as texts from a dictionary, of all rows and of the first ones, which one thread gets and which never fill a table
+
+control substitution on
+
+statement ok
+CREATE TABLE grk WITH (compaction_interval = 0) AS
+SELECT hash(i) % 100000 AS many, hash(i) % 400000 AS most, CASE WHEN i < 200000 THEN 1000000 + i ELSE hash(i) % 100000 END AS new_first,
+  CASE WHEN i < 300000 THEN hash(i) % 100000 ELSE 1000000 + i END AS new_last, CASE WHEN i // 122880 % 2 = 0 THEN hash(i) % 100 ELSE 1000000 + i END AS in_turns,
+  CASE WHEN i < 300000 THEN 1000000 + i // 4 ELSE i // 4 % 20000 END AS new_in_a_row, i % 100000 AS same_order,
+  CASE WHEN i % 50000 < 10000 THEN i ELSE i % 10 END AS new_in_front, i % 1000 AS v, i
+FROM generate_series(0, 599999) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) grk
+
+foreach column many most new_first new_last in_turns new_in_a_row same_order new_in_front
+
+foreach key nullif(${column}%7,2)+${column}::BIGINT 'akeylongerthantwelvebytes'||${column}
+
+foreach rows 600000 20000
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE OR REPLACE TABLE grk_one AS SELECT ${key} AS k, count(*) AS total, sum(v) AS summed FROM grk WHERE i < ${rows} GROUP BY k
+
+statement ok
+SET threads = 4
+
+query
+WITH several AS (SELECT ${key} AS k, count(*) AS total, sum(v) AS summed FROM grk WHERE i < ${rows} GROUP BY k)
+SELECT (SELECT count(*) FROM (SELECT * FROM several EXCEPT ALL SELECT * FROM grk_one)) AS surplus,
+  (SELECT count(*) FROM (SELECT * FROM grk_one EXCEPT ALL SELECT * FROM several)) AS missing, (SELECT sum(total) FROM several) = ${rows} AS all_rows
+----
+surplus	missing	all_rows
+0	0	t
+
+query
+SELECT (SELECT count(*) FROM (SELECT DISTINCT ${key} FROM grk WHERE i < ${rows})) = (SELECT count(*) FROM grk_one) AS same_keys,
+  (SELECT count(DISTINCT ${key}) FROM grk WHERE i < ${rows}) = (SELECT count(k) FROM grk_one) AS same_count
+----
+same_keys	same_count
+t	t
+
+query
+SELECT (SELECT count(*) FROM (SELECT ${key} AS k FROM grk WHERE i < ${rows} GROUP BY k HAVING count(*) > 1)) = (SELECT count(*) FROM grk_one WHERE total > 1) AS same_repeated,
+  (SELECT sum(c) FROM (SELECT count(*) AS c FROM grk WHERE i < ${rows} GROUP BY ${key} ORDER BY c DESC LIMIT 100)) = (SELECT sum(total) FROM (SELECT total FROM grk_one ORDER BY total DESC LIMIT 100)) AS same_top
+----
+same_repeated	same_top
+t	t
+
+endloop
+
+endloop
+
+endloop

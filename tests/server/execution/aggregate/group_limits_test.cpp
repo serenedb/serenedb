@@ -311,37 +311,6 @@ TEST(DistinctEstimateTest, LooksAtTheSameTableAgreeOnceFrequentValuesRepeat) {
   EXPECT_LE(0.99 * kMost, all_new[0]);
 }
 
-TEST(DistinctEstimateTest, OnlyALongTailFindsMoreAndMoreValues) {
-  constexpr double kMost = 1 << 21;
-  Rng rng{50};
-  const auto finds_more = [&](auto next) {
-    irs::DifferentKeys values;
-    values.Start(20'000 + STANDARD_VECTOR_SIZE);
-    irs::DistinctLooks looks;
-    irs::DistinctSeen seen;
-    while (values.Count() < 20'000) {
-      for (size_t row = 0; row != STANDARD_VECTOR_SIZE; ++row) {
-        values.Add(next());
-      }
-      seen.distinct = static_cast<double>(values.Count());
-      seen.draws += STANDARD_VECTOR_SIZE;
-      looks.Note(seen);
-    }
-    return looks.FindsMoreAndMore(seen, kMost);
-  };
-  for (const size_t groups : {25'000, 40'000, 60'000}) {
-    SCOPED_TRACE(groups);
-    EXPECT_FALSE(finds_more([&] { return rng() % groups; }));
-  }
-  for (const double groups : {2e6, 1e7, 1e9}) {
-    SCOPED_TRACE(groups);
-    EXPECT_TRUE(finds_more([&] {
-      const double part = static_cast<double>(rng() % (1 << 30)) / (1 << 30);
-      return static_cast<uint64_t>(std::pow(groups, part));
-    }));
-  }
-}
-
 TEST(DistinctEstimateTest, DifferentKeysAreCountedOnce) {
   Rng rng{51};
   irs::DifferentKeys keys;

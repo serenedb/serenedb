@@ -155,7 +155,7 @@ void EmitScoreFilterExec(duckdb::DataChunk& args, duckdb::ExpressionState&,
                          duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<float, float>(
     args.data[0], result, args.size(), [](float score) -> std::optional<float> {
-      if (std::isnan(score)) {
+      if (irs::detail::IsMissingDistance(score)) {
         return std::nullopt;
       }
       return ApplyScoreEmit(E, score);
@@ -360,7 +360,7 @@ void NullMissingDistances(duckdb::Vector& distances, duckdb::idx_t count) {
   const auto* data = duckdb::FlatVector::GetData<float>(distances);
   bool owned = false;
   for (duckdb::idx_t i = 0; i != count; ++i) {
-    if (!std::isnan(data[i])) {
+    if (!irs::detail::IsMissingDistance(data[i])) {
       continue;
     }
     auto& validity = duckdb::FlatVector::ValidityMutable(distances);

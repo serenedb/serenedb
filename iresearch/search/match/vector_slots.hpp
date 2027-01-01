@@ -25,6 +25,8 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <span>
@@ -110,6 +112,13 @@ class VectorBlockReader {
   uint32_t _alignment;
 };
 
+inline constexpr score_t kMissingDistance = __builtin_nanf("0x3a7c5");
+
+inline bool IsMissingDistance(score_t distance) noexcept {
+  return std::bit_cast<uint32_t>(std::abs(distance)) ==
+         std::bit_cast<uint32_t>(kMissingDistance);
+}
+
 inline bool MayHaveNullRows(const ColumnReader& column) {
   return (column.HasValidity() || column.InMemory()) &&
          column.MergedStatistics().CanHaveNull();
@@ -161,7 +170,7 @@ class RawVectorReader {
     auto entry = _entries->First(row);
     const auto end = _entries->End(row);
     if (entry == end) {
-      return std::numeric_limits<score_t>::quiet_NaN();
+      return kMissingDistance;
     }
     _best.assign(queries.size() / _d, std::numeric_limits<float>::lowest());
     while (entry < end) {

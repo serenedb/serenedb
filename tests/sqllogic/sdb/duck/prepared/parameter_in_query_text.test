@@ -29,8 +29,32 @@ r
 9
 
 
+skipif pg-wire-extended
+query
+SELECT r FROM query('SELECT $a::INT AS r');
+----
+r
+7
+
+
+statement ok
+SET VARIABLE a = 'seven';
+
+
+statement error
+EXECUTE in_text(x := '1');
+----
+db error: ERROR: Type mismatch for binding parameter with identifier a, expected type INTEGER but got type VARCHAR
+
+
 statement ok
 RESET VARIABLE a;
+
+
+statement error
+SELECT r FROM query('SELECT $a::INT AS r');
+----
+db error: ERROR: Values were not provided for the following parameters: a
 
 
 statement error

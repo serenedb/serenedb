@@ -142,6 +142,58 @@ v	n
 8	1
 
 
+# One transaction updates the rows of a segment and then deletes all of them, and
+# deletes all rows of the segments that it added itself.
+connection default
+statement ok
+CREATE TABLE pr_gone (id BIGINT, v INT) WITH (compaction_interval = 0);
+
+
+loop first 0 2
+
+connection default
+statement ok
+INSERT INTO pr_gone SELECT ${first} * 10 + i, 0 FROM range(10) r(i);
+
+
+connection default
+statement ok
+VACUUM (FLUSH_TABLE) pr_gone;
+
+
+endloop
+
+
+connection default
+statement ok
+BEGIN;
+
+
+connection default
+statement count 20
+UPDATE pr_gone SET v = v + 1;
+
+
+connection default
+statement count 10
+DELETE FROM pr_gone WHERE id < 10;
+
+
+connection default
+statement count 300000
+INSERT INTO pr_gone SELECT i, 0 FROM range(20, 300020) r(i);
+
+
+connection default
+statement count 300000
+DELETE FROM pr_gone WHERE id >= 20;
+
+
+connection default
+statement ok
+COMMIT;
+
+
 connection default
 statement ok
 SET sdb_faults = 'crash_on_packet';
@@ -162,6 +214,14 @@ v	n
 2	200
 3	1
 8	1
+
+
+connection after_crash
+query
+SELECT count(*) AS n, sum(id) AS ids, sum(v) AS updates FROM pr_gone;
+----
+n	ids	updates
+10	145	10
 
 
 connection after_crash

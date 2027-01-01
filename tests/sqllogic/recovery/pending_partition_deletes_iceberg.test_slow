@@ -45,6 +45,22 @@ id	kind	day
 3	northwest district	2026-03-03
 5	NULL	NULL
 
+# The manifest of the first insert has no rows of the partition that is asked for.
+
+statement count 2
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.t VALUES (6, 'south', '2026-04-01'), (7, 'south', '2026-04-02');
+
+statement count 1
+DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.t WHERE kind = 'south' AND id = 6;
+
+query
+SELECT id, kind, day FROM srv_${__DATABASE__}.${__DATABASE__}.t ORDER BY id;
+----
+id	kind	day
+3	northwest district	2026-03-03
+5	NULL	NULL
+7	south	2026-04-02
+
 statement ok
 DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.t;
 

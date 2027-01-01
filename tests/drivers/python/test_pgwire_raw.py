@@ -5978,6 +5978,21 @@ def test_binary_fixed_size_array_parameter(conn):
     assert [_data_row(r) for r in rows(m)] == [[b"t", b"2"]]
 
 
+@pytest.mark.parametrize("text, state", [
+    (b"{1,2,3}", None), (b"[1,2,3]", None), (b"[1,2]", "22P02"), (b"[1,two,3]", "22P02")])
+def test_text_fixed_size_array_parameter(conn, text, state):
+    conn.parse("", "SELECT $1::FLOAT[3] = [1, 2, 3]::FLOAT[3], ($1::FLOAT[3])[2]")
+    conn.bind("", "", params=(text,))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    if state:
+        assert sqlstates(m) == [state], errors(m)
+    else:
+        assert not errors(m), errors(m)
+        assert [_data_row(r) for r in rows(m)] == [[b"t", b"2"]]
+
+
 def test_binary_fixed_size_array_parameter_of_the_wrong_length(conn):
     conn.parse("", "SELECT $1::FLOAT[3]")
     conn.bind("", "", params=(_float4_array([1.0, 2.0]),), formats=(1,))

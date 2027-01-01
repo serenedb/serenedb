@@ -61,3 +61,20 @@ i	score
 30	501
 35	51
 77	1
+
+query
+SELECT i, invoke(lambda x, accepted: CASE WHEN x % 2 = 0 THEN 1 WHEN accepted THEN 2 ELSE 3 END, i, a) AS outcome
+FROM predicate_rows WHERE i BETWEEN 2045 AND 2054
+ORDER BY i;
+----
+i	outcome
+2045	3
+2046	1
+2047	3
+2048	1
+2049	2
+2050	1
+2051	3
+2052	1
+2053	3
+2054	1

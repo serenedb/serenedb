@@ -830,3 +830,27 @@ metric_name	service_name	resource_schema_url	scope_schema_url	scope_name	scope_v
 a	checkout-service	https://example.org/resource	https://example.org/scope	instrumentation	2.0	{"service.name":"checkout-service"}	{"library":"runtime"}	2051
 b	checkout-service	https://example.org/resource	NULL	NULL	NULL	{"service.name":"checkout-service"}	{}	2
 c	NULL	NULL	NULL	NULL	NULL	{}	{}	1
+
+query
+SELECT span_name, resource_schema_url, scope_schema_url
+FROM otel_parse_traces('{"resourceSpans":[{"schemaUrl":"https://example.org/resource","scopeSpans":[
+  {"schemaUrl":"https://example.org/scope","spans":[{"name":"checkout"}]},
+  {"spans":[{"name":"without a scope schema"}]}]}]}') ORDER BY span_name;
+----
+span_name	resource_schema_url	scope_schema_url
+checkout	https://example.org/resource	https://example.org/scope
+without a scope schema	https://example.org/resource	NULL
+
+control substitution on
+
+foreach kind,field sum,sum histogram,histogram exponential_histogram,exponentialHistogram summary,summary
+
+query
+SELECT metric_name, metric_description, resource_schema_url, scope_schema_url
+FROM otel_parse_metrics_${kind}('{"resourceMetrics":[{"schemaUrl":"https://example.org/resource","scopeMetrics":[
+  {"schemaUrl":"https://example.org/scope","metrics":[{"name":"latency","description":"of the checkout","${field}":{"dataPoints":[{}]}}]}]}]}');
+----
+metric_name	metric_description	resource_schema_url	scope_schema_url
+latency	of the checkout	https://example.org/resource	https://example.org/scope
+
+endloop

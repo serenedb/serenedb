@@ -160,3 +160,28 @@ DEALLOCATE prl_places
 
 statement ok
 DEALLOCATE prl_distance
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id, bm25(prl_docs.tableoid) AS score FROM prl_docs
+WHERE id = 2 AND body @@ 'fox' ORDER BY score DESC LIMIT 1
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: prl_docs; Score: bm25(k1=1.2, b=0.75); Top: 1; Projections: id, sdb_inverted_index_score
+  Index Filter:
+    And
+      Terms {Field: id(numeric); Values: 2}
+      Terms {Field: body(string); Values: 'fox'}
+
+query
+SELECT id, note FROM prl_docs
+WHERE id = 2 AND body @@ 'fox' ORDER BY bm25(prl_docs.tableoid) DESC LIMIT 1
+----
+id	note
+2	20
+
+query
+SELECT list_sort(ts_dict_agg(body)) AS terms FROM prl_docs WHERE id = 4
+----
+terms
+{fox,the}

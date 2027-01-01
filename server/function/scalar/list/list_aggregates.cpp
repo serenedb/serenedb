@@ -356,9 +356,7 @@ std::unique_ptr<FunctionData> ListAggregateBind(
     return ListAggregatesBindFailure(bound_function);
   }
 
-  if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
+  RequireKnown(arguments[0]->GetReturnType());
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::LIST &&
       arguments[0]->GetReturnType().id() != LogicalTypeId::MAP) {
     // Unreachable

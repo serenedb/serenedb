@@ -36,10 +36,13 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/text/form.hpp"
+#include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/string.hpp"
@@ -49,10 +52,10 @@
 
 namespace irs::pg {
 
-// Lazily-built, per-context cache of a record type's field deserializers --
-// the deserialize twin of serialize's TypesSerializationCache. Defined below
-// (needs DeserializationFunction); held by pointer so DeserializeContext stays
-// a trivial aggregate when no record types are decoded.
+// Lazily-built, per-context cache of a record type's field deserializers.
+// Defined below (needs DeserializationFunction); held by pointer so
+// DeserializeContext stays a trivial aggregate when no record types are
+// decoded.
 struct RecordDeserializers;
 
 struct InputFailure {
@@ -60,14 +63,20 @@ struct InputFailure {
 };
 
 struct DeserializeContext {
+  struct SessionZone {
+    explicit SessionZone(duckdb::ClientContext& client);
+
+    std::unique_ptr<const duckdb::TimeZone> zone;
+    std::shared_ptr<const duckdb::ZoneLUT> lut;
+    duckdb::timestamp_t today{0};
+  };
+
   std::unique_ptr<RecordDeserializers> record_cache;
-  std::unique_ptr<const duckdb::TimeZone> session_zone;
-  std::shared_ptr<const duckdb::ZoneLUT> session_lut;
+  std::optional<SessionZone> session_zone;
   irs::containers::FlatHashMap<std::string,
                                std::unique_ptr<const duckdb::TimeZone>>
     named_zones;
   duckdb::ClientContext* client = nullptr;
-  duckdb::timestamp_t today{0};
   std::optional<XmlOption> xml_option;
   bool string_t_fields = false;
   bool numeric_nan_as_null = false;
@@ -80,6 +89,13 @@ struct DeserializeContext {
   irs::TrackedVector<int16_t> int2_values;
   irs::TrackedVector<int64_t> oid_values;
 
+  const SessionZone& GetSessionZone() {
+    if (!session_zone) {
+      SDB_ASSERT(client);
+      session_zone.emplace(*client);
+    }
+    return *session_zone;
+  }
   const duckdb::TimeZone* ZoneFor(std::string_view tz_name);
   XmlOption SessionXmlOption();
   duckdb::JSONTreeParser& Json() {
@@ -89,9 +105,6 @@ struct DeserializeContext {
     return *json;
   }
 };
-
-void FillDeserializeContext(duckdb::ClientContext& client,
-                            DeserializeContext& context);
 
 // A decoder parses the PG-wire bytes of one field and stores the result through
 // a Sink. Two sinks share one set of decoders: COPY FROM decodes directly into
@@ -281,9 +294,8 @@ bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
 
 // Field deserializers of record-like types (STRUCT/MAP), cached by
 // (type identity | format bit) -- a bind decodes mixed-format params, so the
-// same type can need both a text and a binary decoder set. The deserialize twin
-// of serialize's TypesSerializationCache; children only ever decode into
-// vectors, so the value type is fixed to VectorSink.
+// same type can need both a text and a binary decoder set. Children only ever
+// decode into vectors, so the value type is fixed to VectorSink.
 struct RecordDeserializers {
   irs::containers::NodeHashMap<uintptr_t,
                                std::vector<DeserializationFunction<VectorSink>>>

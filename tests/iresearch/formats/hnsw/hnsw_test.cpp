@@ -277,6 +277,30 @@ class HnswIndexTest : public ::testing::TestWithParam<HnswParam> {
   double RecallFloor() const { return std::get<1>(GetParam()).recall_floor; }
 };
 
+TEST(HnswGraphFormatTest, OnlyCosineNormalizesTheStoredVectors) {
+  std::vector<irs::TrackedVector<float>> vectors(
+    2, irs::TrackedVector<float>(kDim));
+  vectors.front()[0] = 3.f;
+  vectors.front()[1] = -4.f;
+  for (const auto metric :
+       {irs::VectorMetric::L2Sqr, irs::VectorMetric::Cosine}) {
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
+    const auto reader =
+      BuildIndex(dir, vectors, metric, irs::VectorQuantization::None);
+    ASSERT_EQ(1U, reader.size());
+    const auto* index = reader[0].Hnsw(kVec);
+    ASSERT_NE(nullptr, index);
+    const auto& stored = index->Load(irs::Serial).vectors;
+    ASSERT_EQ(2 * kDim, stored.size());
+    const auto norm = metric == irs::VectorMetric::Cosine ? 5.f : 1.f;
+    EXPECT_FLOAT_EQ(3.f / norm, stored[0]);
+    EXPECT_FLOAT_EQ(-4.f / norm, stored[1]);
+    for (size_t i = 2; i < stored.size(); ++i) {
+      EXPECT_EQ(0.f, stored[i]);
+    }
+  }
+}
+
 TEST_P(HnswIndexTest, RecallAgainstBruteForce) {
   const auto metric = Metric();
   constexpr size_t kRows = 500;
@@ -406,7 +430,7 @@ TEST_P(HnswIndexTest, MergeReusesDonorGraph) {
 
 TEST_P(HnswIndexTest, NullRowsStayOutOfTrainingAndResults) {
   const auto metric = Metric();
-  constexpr size_t kNulls = 900;
+  constexpr size_t kNulls = STANDARD_VECTOR_SIZE + 1;
   constexpr size_t kRows = 500;
   constexpr size_t kK = 10;
   const auto vecs = MakeVectors(2 * kRows, 41);
@@ -1968,6 +1992,35 @@ INSTANTIATE_TEST_SUITE_P(
   ::testing::Values(
     irs::AnnInfo::Quantizer{.kind = irs::VectorQuantization::None},
     irs::AnnInfo::Quantizer{.kind = irs::VectorQuantization::PQ, .pq_m = 4}));
+
+TEST(HnswPqGraphTest, ParallelCosineEncodingKeepsASingleRowTail) {
+  constexpr auto kMetric = irs::VectorMetric::Cosine;
+  constexpr auto kQuant = irs::VectorQuantization::PQ;
+  const auto workers = TestWorkers();
+  auto options = MakeWriterOptions(kMetric, kQuant);
+  options.workers = &workers;
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  auto writer = dir.Session(std::move(options));
+  irs::TrackedVector<float> query(kDim);
+  query[0] = 3.f;
+  auto longer = query;
+  longer[0] = 4.f;
+  longer[1] = 3.f;
+  for (size_t i = 0; i <= STANDARD_VECTOR_SIZE; ++i) {
+    auto doc = writer.Insert();
+    if (i == 1 || i == STANDARD_VECTOR_SIZE) {
+      WriteVectorAt(*doc.Columns(), doc.DocId(), i == 1 ? longer : query);
+    } else {
+      WriteNullAt(*doc.Columns(), doc.DocId(), 50.f);
+    }
+  }
+  dir.Commit(writer);
+  const auto reader = dir.Read();
+  ASSERT_EQ(1U, reader.size());
+  auto filter = MakeKnnFilter(query, kMetric, kQuant, 64);
+  const std::vector<irs::doc_id_t> expected{STANDARD_VECTOR_SIZE, 1};
+  EXPECT_EQ(expected, RunKnn(reader, filter));
+}
 
 TEST(HnswPqGraphTest, CoarseCodesLinkNodesAsTheVectorsDo) {
   constexpr uint32_t kD = 64;

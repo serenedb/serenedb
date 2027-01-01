@@ -76,9 +76,9 @@ class Uhugeint {
   template<typename T>
   static uhugeint_t Convert(T value) {
     uhugeint_t result;
-    if (!TryConvert(value, result)) {  // LCOV_EXCL_START
+    if (!TryConvert(value, result)) {
       ThrowConvertOutOfRange(double(value), GetTypeId<T>());
-    }  // LCOV_EXCL_STOP
+    }
     return result;
   }
 

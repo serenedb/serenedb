@@ -1602,7 +1602,7 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
     uint64_t row_pattern = 0;
     if (c.check_arity && boundaries) {
       const idx_t count = std::popcount(boundaries);
-      const uint64_t pattern = RowEndPattern(row_ends, boundaries);
+      const uint64_t pattern = irs::CompressBits(row_ends, boundaries);
       if (c.phase < columns &&
           !((pattern ^ patterns[c.phase]) & BitsBelow(count))) {
         c.phase =

@@ -86,6 +86,7 @@ struct SearchSinkTable {
   std::vector<ColumnId> column_ids;
   std::vector<duckdb::LogicalType> types;
   uint64_t buffer_bytes = 0;
+  bool parallel = false;
   absl::Mutex pool_mutex;
   BufferedRows pool ABSL_GUARDED_BY(pool_mutex);
   irs::TrackedVector<SearchSinkWriter> sealed ABSL_GUARDED_BY(pool_mutex);

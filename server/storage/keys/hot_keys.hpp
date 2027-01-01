@@ -55,17 +55,12 @@ struct HashedKey {
   uint64_t hash = 0;
 };
 
-struct KeyedRow {
-  irs::field_id field = 0;
-  duckdb::string_t key;
-  irs::doc_id_t doc = 0;
-};
-
 // The constraint keys of the rows a transaction still buffers, which have no
 // term dictionary yet, per key field.
 class HotKeys {
  public:
-  void Add(std::span<const KeyedRow> rows);
+  void Add(irs::field_id field, std::span<const duckdb::string_t> keys,
+           std::span<const irs::doc_id_t> docs);
   void Clear() noexcept;
 
   // Visits the rows holding `key`, newest first, until `visit` returns false.

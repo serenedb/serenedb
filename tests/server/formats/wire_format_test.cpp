@@ -103,10 +103,10 @@ TEST(WireFormatTest, ArenaSpanGrowthAndReservation) {
 TEST(WireFormatTest, ArenaStringOwnsItsBytes) {
   duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
   std::string source = "pudge";
-  const auto copy = duckdb::ArenaString(arena, source);
+  const auto copy = duckdb::CopyToArena(arena, source);
   source[0] = 'x';
   EXPECT_EQ(copy, "pudge");
-  EXPECT_TRUE(duckdb::ArenaString(arena, {}).empty());
+  EXPECT_TRUE(duckdb::CopyToArena(arena, {}).empty());
 }
 
 TEST(WireFormatTest, IcebergBucket) {

@@ -21,6 +21,8 @@
 #include <absl/container/btree_set.h>
 #include <gtest/gtest.h>
 
+#include <array>
+#include <bit>
 #include <cstdint>
 #include <memory>
 #include <random>
@@ -31,12 +33,14 @@
 #include "iresearch/index/docs_mask/doc_removal.hpp"
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/storage/row_position.hpp"
+#include "server/storage/store_commit.hpp"
 #include "server/storage/table_changes.hpp"
 #include "tests/server/storage/test_utils.hpp"
 
@@ -116,11 +120,12 @@ TEST_F(SearchTableChangesRows, ClearingTheRowsKeepsTheRemovals) {
   LocalTableChangesEntry changes;
   AppendRows(changes, 3);
   const std::vector<uint64_t> first{100};
-  changes.removals.push_back(Removal(first));
+  sdb::search::AppendRemoval(changes.removals, Removal(first));
   changes.ClearBufferedRows();
   EXPECT_FALSE(changes.HasBufferedRows());
   ASSERT_EQ(1, changes.removals.size());
-  EXPECT_EQ(Positions(*changes.removals.front()), (std::vector<uint64_t>{100}));
+  EXPECT_EQ(Positions(*changes.removals.front().rows),
+            (std::vector<uint64_t>{100}));
 }
 
 TEST_F(SearchTableChangesRows, BufferedRowsJoinOneCollection) {
@@ -130,6 +135,20 @@ TEST_F(SearchTableChangesRows, BufferedRowsJoinOneCollection) {
   ASSERT_TRUE(changes.HasBufferedRows());
   EXPECT_EQ(5, changes.collection->Count());
   EXPECT_EQ((std::vector<sdb::connector::ColumnId>{0}), changes.column_ids);
+}
+
+TEST_F(SearchTableChangesRows, BufferedRowsStayReadableAcrossAppends) {
+  LocalTableChangesEntry changes;
+  constexpr auto kId = sdb::search::OwnRowsId(0);
+  AppendRows(changes, 1);
+  const auto before = changes.RowsSegment(kId);
+  AppendRows(changes, STANDARD_VECTOR_SIZE);
+  const auto after = changes.RowsSegment(kId);
+  EXPECT_EQ(after, changes.RowsSegment(kId));
+  changes.ClearBufferedRows();
+  EXPECT_FALSE(changes.row_segment);
+  EXPECT_EQ(1, before->Docs());
+  EXPECT_EQ(STANDARD_VECTOR_SIZE + 1, after->Docs());
 }
 
 TEST_F(SearchTableChangesRows, SmallRowsShareAChunkAndCountTheirData) {
@@ -161,7 +180,7 @@ TEST_F(SearchTableChangesRows, TruncateDropsEverythingBufferedBeforeIt) {
   LocalTableChangesEntry changes;
   const std::vector<uint64_t> positions{11, 12};
   AppendRows(changes, 2);
-  changes.removals.push_back(Removal(positions));
+  sdb::search::AppendRemoval(changes.removals, Removal(positions));
   changes.AppendTruncate(std::make_shared<const irs::DocRemoval>());
   EXPECT_TRUE(changes.truncate);
   EXPECT_FALSE(changes.HasBufferedRows());
@@ -177,10 +196,30 @@ TEST_F(SearchTableChangesRows, TruncateRemovesWhatItsSnapshotSees) {
   EXPECT_TRUE(changes.truncate);
   EXPECT_FALSE(changes.HasBufferedRows());
   ASSERT_EQ(1, changes.removals.size());
-  EXPECT_EQ(Positions(*changes.removals.front()), positions);
+  EXPECT_EQ(Positions(*changes.removals.front().rows), positions);
 }
 
 class SearchTableChanges : public sdb::test::OneRowSegmentsTest {};
+
+TEST_F(SearchTableChanges, RemovesAcrossStatementsAndSegments) {
+  irs::TrackedVector<sdb::search::RemovalRun> removals;
+  for (uint32_t i = 1; i <= 31; ++i) {
+    const std::array docs{MakeRowPosition(2, i), MakeRowPosition(4, i * 2)};
+    sdb::search::AppendRemoval(removals, Removal(docs));
+    ASSERT_EQ(removals.size(), static_cast<size_t>(std::popcount(i)));
+    EXPECT_EQ(removals.back().count, size_t{1} << std::countr_zero(i));
+  }
+  sdb::search::UniteRemovals(removals);
+  ASSERT_EQ(removals.size(), 1);
+  const auto& groups = removals.front().rows->groups;
+  ASSERT_EQ(groups.size(), 2);
+  for (const auto& group : groups) {
+    EXPECT_EQ(group.docs.Count(), 31);
+    for (uint32_t i = 1; i <= 31; ++i) {
+      EXPECT_TRUE(group.docs.Contains(IndexOf(group.segment) == 2 ? i : i * 2));
+    }
+  }
+}
 
 TEST_F(SearchTableChanges, EmptyDeleteLeavesNothingPending) {
   irs::DocRemovalBuilder positions;
@@ -281,6 +320,23 @@ TEST_F(SearchTableChanges, DeletesReadDictionaryVectors) {
   EXPECT_EQ(
     Pending(positions),
     (std::vector<uint64_t>{MakeRowPosition(2, 4), MakeRowPosition(2, 10)}));
+}
+
+TEST_F(SearchTableChanges, ScatteredDeletesCrossContainersAndRevisitRows) {
+  irs::DocRemovalBuilder positions;
+  duckdb::Vector values{duckdb::LogicalType::ROW_TYPE};
+  values.Sequence(static_cast<int64_t>(MakeRowPosition(2, 65533)), 3, 4);
+  AddRowPositions(positions, values);
+  const std::vector<uint64_t> more{
+    MakeRowPosition(2, 65534), MakeRowPosition(2, 65539),
+    MakeRowPosition(2, 65538), MakeRowPosition(3, 2), MakeRowPosition(3, 8)};
+  AppendDeletes(positions, more);
+  EXPECT_EQ(
+    Pending(positions),
+    (std::vector<uint64_t>{MakeRowPosition(2, 65533), MakeRowPosition(2, 65534),
+                           MakeRowPosition(2, 65536), MakeRowPosition(2, 65538),
+                           MakeRowPosition(2, 65539), MakeRowPosition(2, 65542),
+                           MakeRowPosition(3, 2), MakeRowPosition(3, 8)}));
 }
 
 TEST_F(SearchTableChanges, DeletesReadFilledPositions) {

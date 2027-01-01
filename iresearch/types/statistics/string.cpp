@@ -783,7 +783,6 @@ void StringStats::Verify(const BaseStatistics& stats, const Vector& vector,
     auto value = entry.GetValue();
     auto data = value.GetData();
     auto len = value.GetSize();
-    // LCOV_EXCL_START
     if (string_data.has_max_string_length &&
         len > string_data.max_string_length) {
       THROW_SQL_ERROR(
@@ -838,7 +837,6 @@ void StringStats::Verify(const BaseStatistics& stats, const Vector& vector,
       }
     }
     str_len_in_vector += len;
-    // LCOV_EXCL_STOP
   }
   // this is not exhaustive but it's better than nothing
   if (const auto sum = stats.Sum();

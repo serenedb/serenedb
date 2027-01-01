@@ -210,7 +210,7 @@ class ParquetWriter {
   ClientContext& GetContext() { return context; }
   std::string_view KeepString(std::string_view value) {
     absl::MutexLock guard(arena_lock);
-    return ArenaString(*arena, value);
+    return CopyToArena(*arena, value);
   }
   template<typename T>
   void Append(ArenaSpan<T>& list, const T& value) {

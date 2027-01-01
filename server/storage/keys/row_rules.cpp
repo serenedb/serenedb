@@ -307,11 +307,10 @@ irs::TrackedVector<RowsToCheck> RowsSince(const StoreVersion& now,
     if (rows.some) {
       docs.Merge(*rows.some);
     }
-    for (const auto& patched : entry.patched) {
-      if (patched.tick > seen.tick) {
-        docs.Merge(*patched.Rows());
-      }
-    }
+    entry.patched.VisitAfter(seen.tick, [&](const PatchedRows& patched) {
+      docs.Merge(*patched.Rows());
+      return true;
+    });
     if (entry.deleted) {
       docs.Subtract(*entry.deleted);
     }

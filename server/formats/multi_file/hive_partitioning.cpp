@@ -12,9 +12,7 @@
 #include "server/formats/multi_file/hive_partitioning.hpp"
 
 #include <absl/strings/ascii.h>
-#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
-#include <absl/strings/str_cat.h>
 
 #include "iresearch/io/files/file_list.hpp"
 #include "iresearch/types/type_visitor.hpp"
@@ -110,25 +108,6 @@ static void ConvertKnownColRefToConstants(
                                       table_index);
       });
   }
-}
-
-std::string HivePartitioning::EscapeValue(std::string_view input) {
-  auto result = Escape(input);
-  // the comparison is case-insensitive because on a case-insensitive file
-  // system a value that differs only in case still lands in the directory that
-  // is reserved for NULL values
-  if (!IsNull(result) &&
-      !absl::EqualsIgnoreCase(result, DEFAULT_PARTITION_NAME)) {
-    return result;
-  }
-  // percent-encode the first character so the value gets its own directory
-  // while still unescaping back to the original value
-  const auto first = static_cast<unsigned char>(result[0]);
-  char percent_encoded[3] = {'%'};
-  absl::BytesToHexStringInternal<true>(&first, percent_encoded + 1, 1);
-  return absl::StrCat(
-    std::string_view(percent_encoded, sizeof(percent_encoded)),
-    std::string_view(result).substr(1));
 }
 
 bool HivePartitioning::IsNull(std::string_view input) {

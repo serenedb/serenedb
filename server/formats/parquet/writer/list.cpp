@@ -50,40 +50,14 @@ std::unique_ptr<ColumnWriterState> ListColumnWriter::InitializeWriteState(
   return std::move(result);
 }
 
-static idx_t GetConsecutiveChildList(Vector& list, Vector& result, idx_t offset,
-                                     idx_t count) {
-  // returns a consecutive child list that fully flattens and repeats all
-  // required elements
-  auto& validity = FlatVector::ValidityMutable(list);
-  auto list_entries = FlatVector::GetData<list_entry_t>(list);
-  bool is_consecutive = true;
-  idx_t total_length = 0;
-  for (idx_t c = offset; c < offset + count; c++) {
-    if (!validity.RowIsValid(c)) {
-      continue;
-    }
-    if (list_entries[c].offset != total_length) {
-      is_consecutive = false;
-    }
-    total_length += list_entries[c].length;
-  }
-  if (is_consecutive) {
-    // already consecutive - leave it as-is
-    return total_length;
-  }
-  SelectionVector sel(total_length);
-  idx_t index = 0;
-  for (idx_t c = offset; c < offset + count; c++) {
-    if (!validity.RowIsValid(c)) {
-      continue;
-    }
-    for (idx_t k = 0; k < list_entries[c].length; k++) {
-      sel.set_index(index++, list_entries[c].offset + k);
-    }
-  }
-  result.Slice(sel, total_length);
-  result.Flatten();
-  return total_length;
+static Vector ElementsInOrder(Vector& list, idx_t count) {
+  auto elements = ListVector::ElementsOf(
+    ListVector::GetChild(list), FlatVector::GetData<list_entry_t>(list),
+    VectorRows(*FlatVector::IncrementalSelectionVector(),
+               FlatVector::Validity(list)),
+    0, count);
+  elements.Flatten();
+  return elements;
 }
 
 void ListColumnWriter::Analyze(ColumnWriterState& state_p,
@@ -92,11 +66,9 @@ void ListColumnWriter::Analyze(ColumnWriterState& state_p,
   auto& state = downCast<ListColumnWriterState>(state_p);
   // the values that are written, in their order: neither the dictionary nor the
   // statistics may know any other
-  auto& list_child = ListVector::GetChildMutable(vector);
-  Vector child_list(Vector::Ref(list_child));
-  auto child_length = GetConsecutiveChildList(vector, child_list, 0, count);
-  GetChildWriter().Analyze(*state.child_state, &state_p, child_list,
-                           child_length);
+  auto elements = ElementsInOrder(vector, count);
+  GetChildWriter().Analyze(*state.child_state, &state_p, elements,
+                           elements.size());
 }
 
 void ListColumnWriter::FinalizeAnalyze(ColumnWriterState& state_p) {
@@ -120,18 +92,16 @@ void ListColumnWriter::Prepare(ColumnWriterState& state_p,
   auto list_data = FlatVector::GetData<list_entry_t>(vector);
   auto& validity = FlatVector::ValidityMutable(vector);
 
-  auto& list_child = ListVector::GetChildMutable(vector);
-  Vector child_list(Vector::Ref(list_child));
-  auto child_length = GetConsecutiveChildList(vector, child_list, 0, count);
-
+  auto elements = ElementsInOrder(vector, count);
+  const auto child_length = elements.size();
   PrepareLevels<false>(state, parent, validity, count, child_length,
                        [&](idx_t row) { return list_data[row].length; });
 
   // The elements of a single list should not span multiple Parquet pages
   // So, we force the entire vector to fit on a single page by setting
   // "vector_can_span_multiple_pages=false"
-  GetChildWriter().Prepare(*state.child_state, &state_p, child_list,
-                           child_length, false);
+  GetChildWriter().Prepare(*state.child_state, &state_p, elements, child_length,
+                           false);
 }
 
 void ListColumnWriter::BeginWrite(ColumnWriterState& state_p) {
@@ -143,10 +113,8 @@ void ListColumnWriter::Write(ColumnWriterState& state_p, Vector& vector,
                              idx_t count) {
   auto& state = downCast<ListColumnWriterState>(state_p);
 
-  auto& list_child = ListVector::GetChildMutable(vector);
-  Vector child_list(Vector::Ref(list_child));
-  auto child_length = GetConsecutiveChildList(vector, child_list, 0, count);
-  GetChildWriter().Write(*state.child_state, child_list, child_length);
+  auto elements = ElementsInOrder(vector, count);
+  GetChildWriter().Write(*state.child_state, elements, elements.size());
 }
 
 void ListColumnWriter::PrepareWrite(ColumnWriterState& state_p) {

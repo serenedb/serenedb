@@ -20,10 +20,13 @@
 
 #pragma once
 
-#include "iresearch/utils/memory/tracked.hpp"
+#include <limits>
+
 #include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
-#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
@@ -31,31 +34,38 @@ namespace duckdb {
 template<typename RowOf>
 void TakeRowsOrNull(Vector& result, const Vector& source, idx_t count,
                     RowOf&& row_of) {
+  constexpr auto kMissing = std::numeric_limits<sel_t>::max();
   SelectionVector rows(count);
-  irs::TrackedVector<idx_t> nulls;
-  optional_idx any_row;
+  idx_t missing = 0;
   for (idx_t i = 0; i < count; ++i) {
     const optional_idx row = row_of(i);
     if (!row.IsValid()) {
-      nulls.push_back(i);
+      rows.set_index(i, kMissing);
+      ++missing;
       continue;
     }
     rows.set_index(i, row.GetIndex());
-    any_row = row;
   }
-  if (nulls.empty()) {
+  if (missing == 0) {
     result.Slice(source, rows, count);
     return;
   }
-  if (any_row.IsValid()) {
-    for (const auto i : nulls) {
-      rows.set_index(i, any_row.GetIndex());
-    }
-    VectorOperations::Copy(source, result, rows, count, 0, 0);
+  if (missing == count) {
+    ConstantVector::SetNull(result, count_t(count));
+    return;
   }
-  for (const auto i : nulls) {
-    FlatVector::SetNull(result, i, true);
+  ValidityArray found;
+  const auto is_found = found.Allocate(count);
+  for (idx_t i = 0; i < count; ++i) {
+    const auto row = rows.get_index_unsafe(i);
+    is_found[i] = row != kMissing;
+    rows.set_index(i, is_found[i] ? row : 0);
   }
+  ValidityMask valid(count);
+  found.Pack(valid, count);
+  result.Reference(source);
+  result.Flatten(rows, count);
+  FlatVector::SetNulls(result, valid, count);
 }
 
 }  // namespace duckdb

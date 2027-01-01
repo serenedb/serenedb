@@ -290,6 +290,12 @@ struct RelationSpec {
 };
 
 struct ScanBindData final : duckdb::FunctionData {
+  enum class PinnedKey : uint8_t {
+    None,
+    Unique,
+    NonUnique,
+  };
+
   ScanColumns columns;
   RelationSpec relation;
   SearchSpec search;
@@ -303,13 +309,22 @@ struct ScanBindData final : duckdb::FunctionData {
   LookupSpec lookup;
   std::optional<ViewSpec> view;
   bool share_payloads = false;
+  PinnedKey pinned_key = PinnedKey::None;
 
   std::unique_ptr<duckdb::FunctionData> Copy() const final {
     return std::make_unique<ScanBindData>(*this);
   }
   bool Equals(const duckdb::FunctionData& other) const final;
   bool ReadsParametersAtExecution() const final;
-  bool IsPointRead() const final;
+  void SetFilter(irs::Filter::ptr filter);
+  bool IsPointRead() const final {
+    SDB_ASSERT(pinned_key == PinnedKey::None || MayPinKey());
+    return pinned_key != PinnedKey::None && !score.HasTopK();
+  }
+  bool MayPinKey() const noexcept {
+    return relation.OnTable() && !score.vector && !ts_dict.Active() &&
+           !offsets.Active();
+  }
 
   search::ReadView Read(duckdb::ClientContext& context) const;
 

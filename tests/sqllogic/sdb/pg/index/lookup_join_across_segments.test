@@ -1,12 +1,13 @@
 statement ok
-CREATE TABLE ljs (id INTEGER, k INTEGER, url VARCHAR, payload VARCHAR)
+CREATE TABLE ljs (id INTEGER, k INTEGER, url VARCHAR, payload VARCHAR, tags INTEGER[])
 WITH (compaction_interval = 0);
 
 statement ok
 INSERT INTO ljs
 SELECT i, i % 3000,
        CASE WHEN i % 3000 % 7 = 0 THEN 'https://google.com/' ELSE 'https://example.com/' END || i,
-       'payload-' || i || '-long-enough-to-not-inline'
+       'payload-' || i || '-long-enough-to-not-inline',
+       CASE WHEN i <> 7 THEN [i] END
 FROM range(0, 3000) t(i);
 
 statement ok
@@ -16,7 +17,7 @@ statement ok
 INSERT INTO ljs
 SELECT i, i % 3000,
        CASE WHEN i % 3000 % 7 = 0 THEN 'https://google.com/' ELSE 'https://example.com/' END || i,
-       'payload-' || i || '-long-enough-to-not-inline'
+       'payload-' || i || '-long-enough-to-not-inline', []::INTEGER[]
 FROM range(3000, 6000) t(i);
 
 statement ok
@@ -26,7 +27,7 @@ statement ok
 INSERT INTO ljs
 SELECT i, i % 3000,
        CASE WHEN i % 3000 % 7 = 0 THEN 'https://google.com/' ELSE 'https://example.com/' END || i,
-       'payload-' || i || '-long-enough-to-not-inline'
+       'payload-' || i || '-long-enough-to-not-inline', [i, NULL, 42]
 FROM range(6000, 9000) t(i);
 
 statement ok
@@ -60,6 +61,17 @@ id	k	payload
 3007	7	payload-3007-long-enough-to-not-inline
 6007	7	payload-6007-long-enough-to-not-inline
 3014	14	payload-3014-long-enough-to-not-inline
+
+query
+SELECT id, tags FROM ljs WHERE url LIKE '%google%' ORDER BY k, id LIMIT 6;
+----
+id	tags
+3000	{}
+6000	{6000,NULL,42}
+7	NULL
+3007	{}
+6007	{6007,NULL,42}
+3014	{}
 
 query
 SELECT count(*) AS n, count(*) FILTER (WHERE payload = 'payload-' || id || '-long-enough-to-not-inline' AND k = id % 3000) AS matching

@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -137,7 +135,13 @@ struct JSONNode {
            type == JSONValueType::RAW;
   }
   std::string_view GetString() const { return {str, size}; }
+  int64_t GetInteger() const {
+    return type == JSONValueType::SIGNED_INTEGER
+             ? signed_integer
+             : static_cast<int64_t>(unsigned_integer);
+  }
   double GetNumber() const;
+  std::string ToString(JSONWriteFlags flags = JSONWriteFlags::NONE) const;
   const JSONNode* Next() const { return this + (IsContainer() ? nodes : 1); }
   const JSONNode* First() const { return this + 1; }
   const JSONNode* Get(std::string_view key) const;
@@ -703,7 +707,6 @@ class JSONBuilder {
   JSONBuildValue* Raw(std::string_view value);
   JSONBuildValue* Object();
   JSONBuildValue* Array();
-  JSONBuildValue* Copy(const JSONBuildValue& value);
   std::string_view Key(std::string_view key) {
     return std::string_view(CopyString(key), key.size());
   }
@@ -719,44 +722,6 @@ class JSONBuilder {
   ArenaAllocator& arena;
 };
 
-class JSONValue {
- public:
-  JSONValue() : node(nullptr) {}
-  explicit JSONValue(const JSONNode* node_p) : node(node_p) {}
-
-  bool IsValid() const { return node != nullptr; }
-  JSONValueType GetType() const {
-    return node ? node->type : JSONValueType::INVALID;
-  }
-  bool IsNull() const { return node && node->type == JSONValueType::JSON_NULL; }
-  bool IsString() const { return node && node->type == JSONValueType::STRING; }
-  bool IsArray() const { return node && node->type == JSONValueType::ARRAY; }
-  bool IsObject() const { return node && node->type == JSONValueType::OBJECT; }
-  bool IsInteger() const { return node && node->IsInteger(); }
-
-  std::string_view GetString() const;
-  bool GetBoolean() const {
-    return node && node->type == JSONValueType::BOOLEAN && node->boolean;
-  }
-  uint64_t GetUnsignedInteger() const { return node->unsigned_integer; }
-  int64_t GetSignedInteger() const { return node->signed_integer; }
-  double GetDouble() const { return node->real; }
-
-  JSONValue GetMember(std::string_view key) const {
-    return JSONValue(node ? node->Get(key) : nullptr);
-  }
-  void IterateArray(absl::FunctionRef<void(JSONValue)> callback) const;
-  void IterateObject(
-    absl::FunctionRef<void(std::string_view, JSONValue)> callback) const;
-
-  std::string ToString(JSONWriteFlags flags = JSONWriteFlags::NONE) const;
-
-  const JSONNode* GetNode() const { return node; }
-
- private:
-  const JSONNode* node;
-};
-
 class JSONDocument {
  public:
   JSONDocument() = default;
@@ -770,64 +735,11 @@ class JSONDocument {
     const char* data, idx_t len, JSONParseError& error,
     JSONReadFlags flags = JSONReadFlags::NONE);
 
-  JSONValue GetRoot() const { return JSONValue(root); }
-  std::string ToString(JSONWriteFlags flags = JSONWriteFlags::NONE) const {
-    return GetRoot().ToString(flags);
-  }
+  const JSONNode& GetRoot() const { return *root; }
 
  private:
   std::unique_ptr<JSONTreeParser> parser;
   const JSONNode* root = nullptr;
-};
-
-class JSONMutableValue {
-  friend class JSONWriter;
-
- public:
-  void Add(std::string_view key, JSONMutableValue value);
-  void AddString(std::string_view key, std::string_view text) {
-    JSONBuilder::Add(*value, builder->Key(key), builder->String(text));
-  }
-  void Append(JSONMutableValue value);
-  void AppendString(std::string_view text) {
-    JSONBuilder::Append(*value, builder->String(text));
-  }
-
- private:
-  JSONMutableValue(JSONBuilder* builder_p, JSONBuildValue* value_p)
-    : builder(builder_p), value(value_p) {}
-
- private:
-  JSONBuilder* builder;
-  JSONBuildValue* value;
-};
-
-class JSONWriter {
- public:
-  JSONWriter();
-  ~JSONWriter();
-  JSONWriter(const JSONWriter&) = delete;
-  JSONWriter& operator=(const JSONWriter&) = delete;
-  JSONWriter(JSONWriter&& other) noexcept;
-
-  JSONMutableValue CreateObject();
-  JSONMutableValue CreateArray();
-  JSONMutableValue CreateString(std::string_view value);
-  JSONMutableValue CreateNull();
-  JSONMutableValue CreateBoolean(bool value);
-  JSONMutableValue CreateSignedInteger(int64_t value);
-  JSONMutableValue CreateDouble(double value);
-
-  void SetRoot(JSONMutableValue value);
-  std::string ToString(JSONWriteFlags flags = JSONWriteFlags::NONE) const;
-
- private:
-  struct State;
-
-  JSONMutableValue Wrap(JSONBuildValue* value);
-
- private:
-  std::unique_ptr<State> state;
 };
 
 }  // namespace duckdb

@@ -319,7 +319,7 @@ Value PhysicalLimit::GetDelimiter(ExecutionContext& context, DataChunk& input,
   ExpressionExecutor limit_executor(context.client, &expr);
   // only evaluate the expression on the first row of the input
   DataChunk single_row_input;
-  single_row_input.InitializeEmpty(input.GetTypes());
+  single_row_input.InitializeEmpty(input);
   single_row_input.Slice(input, 0, std::min<idx_t>(input.size(), 1));
   limit_executor.Execute(single_row_input, limit_chunk);
   auto limit_value = limit_chunk.GetValue(0, 0);

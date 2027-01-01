@@ -27,7 +27,6 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <cstring>
 #include <optional>
 #include <tuple>
 
@@ -43,6 +42,7 @@
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
@@ -237,21 +237,13 @@ void HealNode(HnswGraphWriter& graph, const HnswGraph& src_graph,
   }
 }
 
-template<typename Fn>
-void ScanVectors(const ColumnReader& col, ReadContext& ctx, uint64_t rows,
-                 uint32_t d, bool normalize, TrackedVector<float>& buf,
-                 Fn&& fn) {
-  VectorBatches{col, ctx}.Read(0, rows,
-                               [&](uint64_t first, size_t n, const float* src,
-                                   const duckdb::ValidityMask& mask) {
-                                 if (normalize) {
-                                   buf.assign(src, src + n * d);
-                                   NormalizeRows(buf.data(), n, d);
-                                   src = buf.data();
-                                 }
-                                 fn(src, n, first, mask);
-                                 return true;
-                               });
+void AppendVectors(TrackedVector<float>& vectors, const float* src, size_t n,
+                   uint32_t d, bool normalize) {
+  const auto offset = vectors.size();
+  vectors.insert(vectors.end(), src, src + n * d);
+  if (normalize) {
+    NormalizeRows(vectors.data() + offset, n, d);
+  }
 }
 
 template<typename Fn>
@@ -266,21 +258,29 @@ uint64_t ScanValidVectors(const ColumnReader& col, ReadContext& ctx,
     0, rows,
     [&](uint64_t /*first*/, size_t take, const float* src,
         const duckdb::ValidityMask& mask) {
-      buf.clear();
-      size_t n = 0;
-      for (size_t i = 0; i < take && delivered + n < limit; ++i) {
-        if (mask.RowIsValid(i)) {
-          buf.insert(buf.end(), src + i * d, src + (i + 1) * d);
-          ++n;
+      const auto valid = mask.CountValid(take);
+      if (valid == 0) {
+        return true;
+      }
+      const auto count = std::min<size_t>(valid, limit - delivered);
+      if (valid != take) {
+        buf.clear();
+        buf.reserve(count * d);
+        for (size_t i = 0; i < take && buf.size() < count * d; ++i) {
+          if (mask.RowIsValid(i)) {
+            buf.insert(buf.end(), src + i * d, src + (i + 1) * d);
+          }
         }
+        src = buf.data();
+      } else if (normalize) {
+        buf.assign(src, src + count * d);
+        src = buf.data();
       }
       if (normalize) {
-        NormalizeRows(buf.data(), n, d);
+        NormalizeRows(buf.data(), count, d);
       }
-      if (n != 0) {
-        fn(buf.data(), n);
-      }
-      delivered += n;
+      fn(src, count);
+      delivered += count;
       return delivered < limit;
     });
   return delivered;
@@ -288,21 +288,24 @@ uint64_t ScanValidVectors(const ColumnReader& col, ReadContext& ctx,
 
 TrackedVector<float> LoadVectors(const ColumnReader& col, ReadContext& ctx,
                                  uint64_t rows, uint32_t d, bool normalize,
-                                 std::span<uint8_t> valid,
-                                 TrackedVector<float>& buf) {
-  TrackedVector<float> vectors(static_cast<size_t>(rows) * d);
-  ScanVectors(col, ctx, rows, d, normalize, buf,
-              [&](const float* src, size_t n, uint64_t first,
-                  const duckdb::ValidityMask& mask) {
-                std::memcpy(vectors.data() + first * d, src,
-                            n * d * sizeof(float));
-                for (size_t i = 0; i < n; ++i) {
-                  if (!mask.RowIsValid(i)) {
-                    valid[first + i] = 0;
-                    std::fill_n(vectors.data() + (first + i) * d, d, 0.f);
-                  }
-                }
-              });
+                                 std::span<uint8_t> valid) {
+  TrackedVector<float> vectors;
+  vectors.reserve(static_cast<size_t>(rows) * d);
+  VectorBatches{col, ctx}.Read(
+    0, rows,
+    [&](uint64_t first, size_t n, const float* src,
+        const duckdb::ValidityMask& mask) {
+      AppendVectors(vectors, src, n, d, normalize);
+      if (!mask.CheckAllValid(n)) {
+        for (size_t i = 0; i < n; ++i) {
+          if (!mask.RowIsValid(i)) {
+            valid[first + i] = 0;
+            std::fill_n(vectors.data() + (first + i) * d, d, 0.f);
+          }
+        }
+      }
+      return true;
+    });
   return vectors;
 }
 
@@ -330,14 +333,7 @@ bool EncodeColumn(const ColumnReader& col, ReadContext& ctx, uint64_t rows,
     0, rows,
     [&](uint64_t first, size_t n, const float* vecs,
         const duckdb::ValidityMask& mask) {
-      bool nulls = false;
-      for (size_t i = 0; i < n; ++i) {
-        if (!mask.RowIsValid(i)) {
-          valid[first + i] = 0;
-          nulls = true;
-        }
-      }
-      const bool rewrite = normalize || nulls;
+      const bool rewrite = normalize || !mask.CheckAllValid(n);
       if (rewrite) {
         owned.assign(vecs, vecs + n * d);
         vecs = owned.data();
@@ -352,7 +348,8 @@ bool EncodeColumn(const ColumnReader& col, ReadContext& ctx, uint64_t rows,
         if (rewrite) {
           for (size_t i = lo; i < hi; ++i) {
             float* v = owned.data() + i * size_t{d};
-            if (valid[first + i] == 0) {
+            if (!mask.RowIsValid(i)) {
+              valid[first + i] = 0;
               std::fill_n(v, d, 0.f);
             } else if (normalize) {
               duckdb::L2NormalizeOp::Operation(v, v, d);
@@ -847,19 +844,20 @@ void BuildGraph(HnswGraphWriter& graph, const Factory& factory,
 }
 
 struct HnswOriginals {
-  const ColumnReader* col = nullptr;
-  ReadContext* ctx = nullptr;
-  bool normalize = false;
+  const ColumnReader& col;
+  ReadContext& ctx;
+  uint32_t d;
+  bool normalize;
 };
 
 inline constexpr uint32_t kHnswOriginalsWindow = 32768;
 
 template<typename Factory>
-void BuildGraphStreamed(HnswGraphWriter& graph, const Factory& factory,
-                        std::span<const uint8_t> valid, uint32_t m,
-                        uint32_t ef_construction, uint64_t seed,
-                        const Workers& workers, const HnswOriginals& src,
-                        uint32_t d) {
+void BuildGraph(HnswGraphWriter& graph, const Factory& factory,
+                std::span<const uint8_t> valid, uint32_t m,
+                uint32_t ef_construction, uint64_t seed, const Workers& workers,
+                const HnswOriginals& src) {
+  const auto d = src.d;
   const auto rows = valid.size();
   const auto nodes = SeedGraph(graph, valid, m, seed);
   if (nodes.empty()) {
@@ -883,7 +881,6 @@ void BuildGraphStreamed(HnswGraphWriter& graph, const Factory& factory,
 
   TrackedVector<float> window;
   window.reserve(std::min<size_t>(rows, kHnswOriginalsWindow) * d);
-  TrackedVector<float> batch_buf;
   size_t next = 0;
   uint64_t warmed = 0;
   const uint64_t warmup =
@@ -907,40 +904,37 @@ void BuildGraphStreamed(HnswGraphWriter& graph, const Factory& factory,
     run_span(span, true);
   };
 
-  ScanVectors(*src.col, *src.ctx, rows, d, src.normalize, batch_buf,
-              [&](const float* src_rows, size_t n, uint64_t first,
-                  const duckdb::ValidityMask&) {
-                if (window.empty()) {
-                  win_first = static_cast<uint32_t>(first);
-                }
-                window.insert(window.end(), src_rows, src_rows + n * d);
-                const auto have = static_cast<uint32_t>(window.size() / d);
-                if (have >= kHnswOriginalsWindow) {
-                  flush_window(win_first, have);
-                  window.clear();
-                }
-              });
+  VectorBatches{src.col, src.ctx}.Read(
+    0, rows,
+    [&](uint64_t first, size_t n, const float* src_rows,
+        const duckdb::ValidityMask& /*mask*/) {
+      if (window.empty()) {
+        win_first = static_cast<uint32_t>(first);
+      }
+      AppendVectors(window, src_rows, n, d, src.normalize);
+      const auto have = static_cast<uint32_t>(window.size() / d);
+      if (have >= kHnswOriginalsWindow) {
+        flush_window(win_first, have);
+        window.clear();
+      }
+      return true;
+    });
   if (!window.empty()) {
     flush_window(win_first, static_cast<uint32_t>(window.size() / d));
   }
   job.SetWindow(nullptr, 0, 0);
 }
 
-template<typename Factory>
+template<typename Factory, typename... Originals>
 void BuildDispatch(HnswGraphWriter& graph, const Factory& factory,
                    std::span<const uint8_t> valid, uint32_t m, uint32_t ef,
                    uint64_t seed, const MergeDonor& donor,
-                   const Workers& workers, const HnswOriginals& src,
-                   uint32_t d) {
+                   const Workers& workers, const Originals&... originals) {
   if (donor.index &&
       BuildGraphFromMerge(graph, factory, valid, m, ef, seed, donor, workers)) {
     return;
   }
-  if (src.col) {
-    BuildGraphStreamed(graph, factory, valid, m, ef, seed, workers, src, d);
-    return;
-  }
-  BuildGraph(graph, factory, valid, m, ef, seed, workers);
+  BuildGraph(graph, factory, valid, m, ef, seed, workers, originals...);
 }
 
 inline constexpr size_t kPanoramaMinRows = 1024;
@@ -1095,11 +1089,11 @@ std::shared_ptr<const QuantizerStats> HnswWriter::EncodeRotated(
 }
 
 bool HnswWriter::TrainQuantizer(const ColumnReader& col, ReadContext& ctx,
-                                bool normalize, TrackedVector<float>& batch_buf,
-                                const Workers& workers) {
-  const bool train =
-    _qw->TrainSamples(_rows) == QuantizerWriter::kTrainStreaming;
-  const size_t train_rows = train ? 0 : _qw->TrainSamples(_rows);
+                                bool normalize, const Workers& workers) {
+  TrackedVector<float> batch_buf;
+  const size_t samples = _qw->TrainSamples(_rows);
+  const bool train = samples == QuantizerWriter::kTrainStreaming;
+  const size_t train_rows = train ? 0 : samples;
   const bool needs_centroid = QuantizerNeedsCentroid(_info.quant.kind);
   if (train || train_rows != 0 || needs_centroid) {
     if (needs_centroid) {
@@ -1115,8 +1109,9 @@ bool HnswWriter::TrainQuantizer(const ColumnReader& col, ReadContext& ctx,
           _qw->Train(rows, n);
         }
         if (const size_t have = train_buf.size() / _d; have < train_rows) {
-          const size_t take = std::min(n, train_rows - have);
-          train_buf.insert(train_buf.end(), rows, rows + take * _d);
+          const size_t take = std::min(n, train_rows - have) * _d;
+          containers::ReserveMore(train_buf, take);
+          train_buf.insert(train_buf.end(), rows, rows + take);
         }
         if (needs_centroid) {
           for (size_t i = 0; i < n; ++i) {
@@ -1164,7 +1159,6 @@ void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
   }
 
   TrackedVector<uint8_t> valid(_rows, 1);
-  TrackedVector<float> batch_buf;
   const bool normalize = _info.metric == VectorMetric::Cosine;
 
   if (_info.quant.kind != VectorQuantization::None) {
@@ -1183,8 +1177,7 @@ void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
                                             _info.metric, m, workers);
 
   if (_qw && RotatesCodes(_info, _d)) {
-    auto vectors =
-      LoadVectors(col, ctx, _rows, _d, normalize, valid, batch_buf);
+    auto vectors = LoadVectors(col, ctx, _rows, _d, normalize, valid);
     const bool enough = PanoramaEnough(valid, _d);
     const auto basis = AcquireBasis(_bases, _info.index_id, donor, vectors,
                                     valid, _d, enough, workers);
@@ -1195,12 +1188,12 @@ void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
       const auto factory = MakeCodeFactory(_codes, _record_size, *stats, {}, _d,
                                            vectors.data(), _rows, pair_terms);
       BuildDispatch(_graph, factory, valid, m, ef, kHnswBuildSeed, donor,
-                    workers, HnswOriginals{}, _d);
+                    workers);
       return;
     }
   }
 
-  if (_qw && !TrainQuantizer(col, ctx, normalize, batch_buf, workers)) {
+  if (_qw && !TrainQuantizer(col, ctx, normalize, workers)) {
     return;
   }
 
@@ -1212,7 +1205,7 @@ void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
     encoding = EncodeColumn(col, ctx, _rows, _d, normalize, *_qw, _codes.data(),
                             _record_size, valid, workers);
   } else if (!_qw) {
-    _vectors = LoadVectors(col, ctx, _rows, _d, normalize, valid, batch_buf);
+    _vectors = LoadVectors(col, ctx, _rows, _d, normalize, valid);
     if (RotationApplies(_info.metric, _d)) {
       const bool enough = PanoramaEnough(valid, _d);
       const auto basis = AcquireBasis(_bases, _info.index_id, donor, _vectors,
@@ -1235,9 +1228,9 @@ void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
     const auto factory = MakeCodeFactory(
       _codes, _record_size, *stats, _centroid, _d, nullptr, _rows, pair_terms);
     const HnswOriginals originals{
-      .col = &col, .ctx = &ctx, .normalize = normalize};
+      .col = col, .ctx = ctx, .d = _d, .normalize = normalize};
     BuildDispatch(_graph, factory, valid, m, ef, kHnswBuildSeed, donor, workers,
-                  originals, _d);
+                  originals);
     return;
   }
 
@@ -1252,14 +1245,13 @@ void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
 
   TrackedVector<float> build_vectors;
   if (raw_build) {
-    build_vectors =
-      LoadVectors(col, ctx, _rows, _d, normalize, valid, batch_buf);
+    build_vectors = LoadVectors(col, ctx, _rows, _d, normalize, valid);
   }
   const float* base = raw_build ? build_vectors.data() : _vectors.data();
   Resolve<RawMetricAxis>(_info.metric, [&]<VectorMetric M> {
     HnswRawDistFactory<M> factory{.base = base, .d = _d};
-    BuildDispatch(_graph, factory, valid, m, ef, kHnswBuildSeed, donor, workers,
-                  HnswOriginals{}, _d);
+    BuildDispatch(_graph, factory, valid, m, ef, kHnswBuildSeed, donor,
+                  workers);
   });
 }
 

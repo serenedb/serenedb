@@ -58,7 +58,7 @@ class HnswWriter final {
     const Workers& workers);
 
   bool TrainQuantizer(const ColumnReader& col, ReadContext& ctx, bool normalize,
-                      TrackedVector<float>& batch_buf, const Workers& workers);
+                      const Workers& workers);
 
   AnnInfo _info;
   HnswBases& _bases;

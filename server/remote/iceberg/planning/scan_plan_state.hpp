@@ -13,6 +13,10 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <memory>
+#include <string_view>
+#include <vector>
+
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
@@ -58,9 +62,7 @@ struct IcebergScanPlanState {
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
   mutable absl::Mutex lock;
-  //! FIXME: these are only used by deletes, we should find a better way to do
-  //! this
-  mutable irs::TrackedFlatHashMap<std::string, IcebergPartition>
+  irs::TrackedFlatHashMap<std::string_view, IcebergPartition>
     data_file_partitions ABSL_GUARDED_BY(lock);
 
  private:

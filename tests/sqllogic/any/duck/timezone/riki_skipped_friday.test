@@ -1,0 +1,29 @@
+statement ok
+CREATE TABLE matches(hero TEXT, landed TIMESTAMPTZ);
+
+statement count 4
+INSERT INTO matches VALUES
+    ('Pudge', '2011-12-30 09:59:59.999999+00'),
+    ('Riki', '2011-12-30 10:00:00+00'),
+    ('Luna', '2011-12-31 10:00:00+00'),
+    ('Chinchopa', '2012-01-01 09:59:59.999999+00');
+
+query
+SELECT time_bucket(INTERVAL '1 day', landed, 'Pacific/Apia') AT TIME ZONE 'UTC' AS opens,
+       min(landed AT TIME ZONE 'Pacific/Apia')::DATE AS local_date,
+       string_agg(hero, ', ' ORDER BY landed) AS lineup
+FROM matches GROUP BY 1 ORDER BY 1;
+----
+opens	local_date	lineup
+2011-12-29 10:00:00	2011-12-29	Pudge
+2011-12-30 10:00:00	2011-12-31	Riki
+2011-12-31 10:00:00	2012-01-01	Luna, Chinchopa
+
+query
+SELECT time_bucket(INTERVAL '2 days', landed, 'Pacific/Apia') AT TIME ZONE 'UTC' AS opens,
+       string_agg(hero, ', ' ORDER BY landed) AS lineup
+FROM matches GROUP BY 1 ORDER BY 1;
+----
+opens	lineup
+2011-12-29 10:00:00	Pudge, Riki
+2011-12-31 10:00:00	Luna, Chinchopa

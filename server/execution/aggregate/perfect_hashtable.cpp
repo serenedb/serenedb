@@ -397,8 +397,8 @@ bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
     runs.Expand<data_ptr_t>(addresses);
   }
   RowOperations::UpdateAggregates(row_state, layout_ptr->GetAggregates(),
-                                  &filter_set, nullptr, addresses, payload,
-                                  clustered, clustered_state.all_clustered);
+                                  &filter_set, addresses, payload, clustered,
+                                  clustered_state.all_clustered);
   return true;
 }
 
@@ -425,8 +425,7 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
     FindGroupIds(groups, 1);
     FindGroupStates(1);
     UpdateOneGroup(row_state, FlatVector::GetData<uintptr_t>(addresses)[0],
-                   groups.size(), payload, nullptr,
-                   clustered_state.all_clustered);
+                   groups.size(), payload, clustered_state.all_clustered);
     return;
   }
   if (AddRuns(row_state, groups, payload)) {
@@ -434,10 +433,9 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
   }
   ClusteredAggr clustered;
   const bool by_runs = FindStates(groups, clustered);
-  RowOperations::UpdateAggregates(row_state, layout_ptr->GetAggregates(),
-                                  &filter_set, nullptr, addresses, payload,
-                                  by_runs ? &clustered : nullptr,
-                                  by_runs && clustered_state.all_clustered);
+  RowOperations::UpdateAggregates(
+    row_state, layout_ptr->GetAggregates(), &filter_set, addresses, payload,
+    by_runs ? &clustered : nullptr, by_runs && clustered_state.all_clustered);
 }
 
 void PerfectAggregateHashTable::CombineGroups(

@@ -26,6 +26,7 @@
 #include <string>
 #include <string_view>
 
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/utils/typedefs.hpp"

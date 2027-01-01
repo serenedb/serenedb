@@ -132,7 +132,7 @@ IndexedExpression::Prepared::Prepared(
   duckdb::ClientContext& context,
   std::unique_ptr<duckdb::Expression> over_chunk)
   : expression{std::move(over_chunk)}, executor{context, *expression} {
-  result.Initialize(context, std::vector{expression->GetReturnType()});
+  result.Initialize(context, {&expression->GetReturnType(), 1});
 }
 
 IndexedExpression::IndexedExpression(duckdb::ClientContext& context,
@@ -223,6 +223,9 @@ std::unique_ptr<duckdb::Expression> OverColumns(
 
 bool IsParallelUnsafe(duckdb::ClientContext& context,
                       const search::IndexConfig& config) {
+  if (!config.uses_types) {
+    return false;
+  }
   const auto unsafe = [&](const std::string& expression) {
     return !expression.empty() &&
            DeserializeBoundExpression(expression, context)->IsParallelUnsafe();

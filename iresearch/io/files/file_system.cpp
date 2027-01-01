@@ -437,7 +437,6 @@ std::string FileSystem::ExpandPath(const std::string& path,
   return path;
 }
 
-// LCOV_EXCL_START
 std::unique_ptr<FileHandle> FileSystem::OpenFileExtended(
   const OpenFileInfo& path,
   FileOpenFlags flags,  // NOLINT: virtual, overrides mutate flags
@@ -1058,7 +1057,6 @@ bool FileSystem::OnDiskFile(FileHandle& handle) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG(GetName(), ": OnDiskFile is not implemented!"));
 }
-// LCOV_EXCL_STOP
 
 namespace {
 

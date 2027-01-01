@@ -11,8 +11,6 @@
 
 #include "server/optimizer/cte_filter_pusher/join_filter_pusher.hpp"
 
-#include <absl/strings/str_cat.h>
-
 #include <cmath>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -177,14 +175,9 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator& op) {
     auto& source_cte = cte_info_map[best->source]->materialized_cte;
     source_cte.children[0]->ResolveOperatorTypes();
     auto& source_types = source_cte.children[0]->types;
-    std::vector<Identifier> names;
-    names.reserve(source_types.size());
-    for (idx_t i = 0; i < source_types.size(); i++) {
-      names.emplace_back(absl::StrCat("key_", i));
-    }
     auto source_ref = std::make_unique<LogicalCTERef>(
       optimizer.binder.GenerateTableIndex(), best->source, source_types,
-      std::move(names));
+      LogicalCTERef::GenerateColumnNames("key", source_types.size()));
     auto source_bindings = source_ref->GetColumnBindings();
     auto target_bindings = cte.children[0]->GetColumnBindings();
     cte.children[0]->ResolveOperatorTypes();

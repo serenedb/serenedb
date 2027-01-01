@@ -84,14 +84,7 @@ class GroupedAggregateData {
     std::vector<std::unique_ptr<Expression>> expressions,
     std::vector<std::vector<ProjectionIndex>> grouping_functions);
 
-  //! Initialize a GroupedAggregateData object for use with distinct aggregates
-  void InitializeDistinct(
-    const std::unique_ptr<Expression>& aggregate,
-    const std::vector<std::unique_ptr<Expression>>* groups_p);
-
  private:
-  void InitializeDistinctGroups(
-    const std::vector<std::unique_ptr<Expression>>* groups);
   void InitializeGroupbyGroups(std::vector<std::unique_ptr<Expression>> groups);
   void SetGroupingFunctions(std::span<std::vector<ProjectionIndex>> functions);
 };

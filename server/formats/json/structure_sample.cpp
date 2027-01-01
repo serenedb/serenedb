@@ -244,7 +244,7 @@ class JSONStructureSample::Visitor {
     }
     const bool in_file = text.data() >= json && text.data() < json + size;
     if (json && !in_file) {
-      text = ArenaString(sample.copies, text);
+      text = CopyToArena(sample.copies, text);
     }
     if (leaf.sampled.empty()) {
       sample.touched.push_back(description.leaf);

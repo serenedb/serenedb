@@ -1,0 +1,33 @@
+statement ok
+CREATE TABLE replays(hero VARCHAR, library VARCHAR, stage VARCHAR, recording VARCHAR);
+
+statement ok
+INSERT INTO replays VALUES
+    ('Pudge', 's3://radiant/cup', 'upper/../final', 'hook.dem'),
+    ('Luna', 's3://radiant/cup', 'final', './hook.dem'),
+    ('Chinchopa', 'file://localhost/replays', '冬', '決勝.dem'),
+    ('Rubick', NULL, 'lower', 'steal.dem'),
+    ('Riki', 'cache', NULL, 'hidden.dem'),
+    ('Weaver', 'cache', 'lower', NULL);
+
+query
+SELECT path_join(library, stage, recording) AS location,
+       string_agg(hero, ', ' ORDER BY hero) AS team
+FROM replays GROUP BY location ORDER BY location NULLS LAST;
+----
+location	team
+file://localhost/replays/冬/決勝.dem	Chinchopa
+s3://radiant/cup/final/hook.dem	Luna, Pudge
+NULL	Riki, Rubick, Weaver
+
+query
+SELECT concat_ws('/', stage, recording) AS label, count(*) AS files
+FROM replays GROUP BY concat_ws('/', stage, recording) ORDER BY label;
+----
+label	files
+final/./hook.dem	1
+hidden.dem	1
+lower	1
+lower/steal.dem	1
+upper/../final/hook.dem	1
+冬/決勝.dem	1

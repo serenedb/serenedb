@@ -1,0 +1,78 @@
+control substitution on
+
+# A file system may report only when a file is closed that it could not write all of it. That fails the statement.
+statement ok
+CREATE TABLE closed AS SELECT i, 'text ' || i AS t FROM range(5000) r(i);
+
+statement ok
+SET sdb_faults = 'local_file_close_fails';
+
+foreach format csv text binary json parquet
+
+statement error
+COPY closed TO '${__TEST_DIR__}/failed_close.${format}' (FORMAT ${format});
+----
+<REGEX>:.*ERROR: Could not close file ".*/failed_close[.](csv|text|binary|json|parquet)": No space left on device.*
+
+
+endloop
+
+statement error
+COPY closed TO '${__TEST_DIR__}/failed_close.csv.gz' (FORMAT csv, COMPRESSION gzip);
+----
+<REGEX>:.*ERROR: Could not close file ".*/failed_close[.]csv[.]gz": No space left on device.*
+
+
+# Reading a file is not affected, and neither is an error that ends a statement before.
+statement error
+COPY (SELECT CASE WHEN i = 4096 THEN error('the first error') ELSE i::VARCHAR END AS v FROM range(8192) r(i))
+TO '${__TEST_DIR__}/failed_before.csv' (FORMAT csv);
+----
+db error: ERROR: the first error
+
+
+query
+SELECT count(*) FROM closed;
+----
+count
+5000
+
+# The marker that claims a temporary directory is not left behind, and claiming it does not go on forever.
+statement ok
+SET temp_directory = '${__TEST_DIR__}/failed_close_temp';
+
+statement ok
+SET threads = 2;
+
+statement ok
+SET memory_limit = '60MB';
+
+statement error
+SELECT count(*) FROM (SELECT DISTINCT repeat(i::VARCHAR, 20) AS t FROM range(3000000) r(i));
+----
+<REGEX>:.*Could not close file ".*failed_close_temp.*": No space left on device.*
+
+
+query
+SELECT count(*) FROM glob('${__TEST_DIR__}/failed_close_temp/*');
+----
+count
+0
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+RESET memory_limit;
+
+statement ok
+RESET threads;
+
+statement count 5000
+COPY closed TO '${__TEST_DIR__}/closed.csv' (FORMAT csv, HEADER);
+
+query
+SELECT count(*), sum(i) FROM read_csv('${__TEST_DIR__}/closed.csv');
+----
+count	sum
+5000	12497500

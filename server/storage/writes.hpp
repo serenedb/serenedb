@@ -84,7 +84,6 @@ namespace sdb::search {
 enum class KeyConflict : uint8_t {
   Unique,
   Upsert,
-  UpsertUpdate,
 };
 
 struct StoreWrites {
@@ -177,11 +176,17 @@ struct StoreWrites {
   duckdb::StringHeap removed_heap;
   bool removed_rows = false;
   irs::TrackedVector<irs::TrackedVector<duckdb::string_t>> statement_references;
+  // The references of the rows that a statement rewrites without changing them:
+  // of rows from before the transaction, and of rows it wrote itself
+  struct KeptReferences {
+    irs::TrackedVector<duckdb::string_t> before;
+    irs::TrackedVector<duckdb::string_t> own;
+  };
+  irs::containers::FlatHashMap<irs::field_id, KeptReferences> kept_references;
+  // How many rows with a reference to a missing row the transaction may leave:
+  // as many as it found and rewrote
   irs::containers::FlatHashMap<irs::field_id,
-                               irs::TrackedVector<duckdb::string_t>>
-    kept_references;
-  irs::containers::FlatHashMap<irs::field_id,
-                               irs::TrackedFlatHashSet<std::string>>
+                               irs::TrackedFlatHashMap<std::string, size_t>>
     missing_references;
   duckdb::StringHeap statement_heap;
   std::optional<catalog::Oid> writer;
@@ -277,6 +282,9 @@ class ConflictArbiter {
     absl::FunctionRef<void(duckdb::idx_t row, const KeyHolder& holder)>
       replaced,
     Scratch& scratch);
+  void Propose(duckdb::DataChunk& chunk,
+               std::span<const connector::ColumnId> column_ids,
+               Scratch& scratch);
 
   const ProposedKeys* Proposed(irs::field_id field) const;
   bool Probed(uint64_t id) const { return _probed.contains(id); }
@@ -296,15 +304,27 @@ class ConflictArbiter {
     uint64_t generation = 0;
   };
 
+  // What the parts of the statement that ran before this one wrote
+  struct Written {
+    LiveSegments live;
+    std::vector<KeyProbe> segments;
+    std::vector<ProposedKeys::Keys> buffered;
+    duckdb::StringHeap heap;
+  };
+
   void Encode(duckdb::DataChunk& chunk,
               std::span<const connector::ColumnId> column_ids,
               Scratch& scratch) const;
+  const Written* WrittenBefore() const;
+  // Visits every row whose key is taken, with the row that the statement finds
+  // under it, or with none if a part of the statement has written that row.
   void ForEachHolder(
     Scratch& scratch, duckdb::idx_t count,
-    absl::FunctionRef<void(duckdb::idx_t row, const KeyHolder& holder)> visit)
+    absl::FunctionRef<void(duckdb::idx_t row, const KeyHolder* holder)> visit)
     const;
   bool Propose(Scratch& scratch,
                duckdb::idx_t row) ABSL_NO_THREAD_SAFETY_ANALYSIS;
+  void ProposeOnce(Scratch& scratch, duckdb::idx_t count);
   void ProposeByShard(
     Scratch& scratch, size_t arbiter,
     const std::bitset<STANDARD_VECTOR_SIZE>& skip, duckdb::idx_t count,
@@ -314,6 +334,7 @@ class ConflictArbiter {
   const StoreWrites& _w;
   const std::span<const irs::SegmentView> _segments;
   irs::Lazy<std::unique_ptr<const RowsRemovedByStatement>> _removed;
+  irs::Lazy<std::unique_ptr<const Written>> _written;
   std::vector<Arbiter> _arbiters;
   irs::TrackedFlatHashSet<uint64_t> _probed;
   std::optional<OwnRows> _own;
@@ -415,8 +436,8 @@ class Writes {
                       const duckdb::Vector& row_ids,
                       std::span<const connector::ColumnId> assigned);
   void CheckKeys(duckdb::ClientContext& context, const Store& store,
-                 KeyConflict conflict,
-                 const ConflictArbiter* arbiter = nullptr);
+                 KeyConflict conflict, const ConflictArbiter* arbiter = nullptr,
+                 const ConflictTarget* upserted = nullptr);
   void CheckKeysAtEnd(catalog::Oid table);
 
   std::unique_ptr<ConflictArbiter> ArbitrateConflicts(
@@ -464,7 +485,8 @@ class Writes {
  private:
   StoreWrites& EnsureStoreWrites(const std::shared_ptr<Store>& store);
   void CheckKeys(duckdb::ClientContext& context, StoreWrites& w,
-                 KeyConflict conflict, const ConflictArbiter* arbiter);
+                 KeyConflict conflict, const ConflictArbiter* arbiter,
+                 const ConflictTarget* upserted);
   StoreWrites* FindStoreWrites(catalog::Oid store_id) const;
   bool HasOwnWrites(const Store& store);
   const StoreWrites::Pin& EnsurePin(duckdb::ClientContext& context,

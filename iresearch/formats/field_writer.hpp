@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -32,6 +33,7 @@
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/formats/term_dict/assembler.hpp"
+#include "iresearch/formats/term_dict/block.hpp"
 #include "iresearch/formats/term_dict/block_writer.hpp"
 #include "iresearch/formats/term_dict/format.hpp"
 #include "iresearch/formats/term_dict/index.hpp"
@@ -143,8 +145,9 @@ class FieldWriter final : public FieldSink {
   void FeedIndex(const BlockBuilder& block);
   void Cut();
   duckdb::WriteStream& Out();
-  void WriteBlock(const BlockBuilder& block, const BlockRecords& records,
-                  uint64_t size);
+  void AddSeparator(bytes_view first);
+  duckdb::WriteStream& StartBlock(uint64_t size);
+  void EndBlock(bytes_view last);
   void EndField(field_id id, const FieldProperties& props, uint64_t total_freq,
                 uint64_t docs_sum);
   void EndKeyed(FieldHead& head);
@@ -189,6 +192,8 @@ class FieldWriter final : public FieldSink {
     uint64_t total_freq = 0;
     uint64_t docs_sum = 0;
     std::vector<DictPart::Block> pending;
+    std::unique_ptr<fsst::Decoder> codes;
+    std::optional<BlockCursor> keys;
     uint32_t last_entry = 0;
     bool fsst_used = false;
     DictPart* part = nullptr;

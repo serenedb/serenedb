@@ -53,7 +53,7 @@ class WindowNaiveGlobalState : public WindowAggregatorGlobalState {
         client, aggregator.wexpr.ArgOrders(), aggregator.arg_order_idx,
         group_count, WindowOrderIndex::Use::COMPARE_PEERS);
     }
-    if (aggr.IsDistinct()) {
+    if (aggregator.wexpr.Distinct()) {
       hash_data =
         BufferAllocator::Get(client).Allocate(group_count * sizeof(hash_t));
       row_hashes = reinterpret_cast<hash_t*>(hash_data.get());

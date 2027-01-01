@@ -364,7 +364,6 @@ Value Vector::GetValue(const Vector& v_p, idx_t index_p) {
   return value;
 }
 
-// LCOV_EXCL_START
 std::string_view VectorTypeToString(VectorType type) {
   return absl::StripSuffix(magic_enum::enum_name(type), "_VECTOR");
 }
@@ -391,8 +390,6 @@ std::string Vector::ToString() const {
                       GetType().ToString(), ": ", count, " = [ ",
                       Buffer().ToString(GetType(), count), "]");
 }
-
-// LCOV_EXCL_STOP
 
 void Vector::Flatten() const {
   StackDepth::Check();

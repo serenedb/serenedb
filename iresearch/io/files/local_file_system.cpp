@@ -316,7 +316,7 @@ struct UnixFileHandle : public FileHandle {
   UnixFileHandle(FileSystem& file_system, std::string path, int fd,
                  FileOpenFlags flags)
     : FileHandle(file_system, std::move(path), std::move(flags)), fd(fd) {}
-  ~UnixFileHandle() override { UnixFileHandle::Close(); }
+  ~UnixFileHandle() override { CloseDescriptor(); }
 
   int fd;
 
@@ -325,10 +325,9 @@ struct UnixFileHandle : public FileHandle {
 
  public:
   void Close() override {
-    if (fd != -1) {
-      close(fd);
-      fd = -1;
-      DUCKDB_LOG_FILE_SYSTEM_CLOSE((*this));
+    const auto error = CloseDescriptor();
+    if (error != 0 && GetFlags().OpenForWriting()) {
+      ThrowErrno(error, "Could not close file \"%s\"", path);
     }
   }
   bool IsPipe() override {
@@ -340,6 +339,17 @@ struct UnixFileHandle : public FileHandle {
   FileMetadata Stats();
 
  private:
+  int CloseDescriptor() {
+    if (fd == -1) {
+      return 0;
+    }
+    auto error = close(fd) == -1 ? errno : 0;
+    fd = -1;
+    SDB_IF_FAILURE("local_file_close_fails") { error = ENOSPC; }
+    DUCKDB_LOG_FILE_SYSTEM_CLOSE((*this));
+    return error;
+  }
+
   std::atomic<FileType> type{FileType::FILE_TYPE_INVALID};
 };
 
@@ -2550,7 +2560,10 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(
 void LocalFileSystem::AbortFileWrite(FileHandle& handle) {
   auto remove_path = handle.GetFlags().ExclusiveCreate();
   auto path = handle.GetPath();
-  handle.Close();
+  try {
+    handle.Close();
+  } catch (const std::exception&) {  // NOLINT
+  }
   if (remove_path) {
     TryRemoveFile(path);
   }

@@ -21,7 +21,6 @@
 #include "iresearch/utils/json/document.hpp"
 
 #include <absl/base/internal/endian.h>
-#include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
@@ -3839,84 +3838,9 @@ void JSONBuilder::Append(JSONBuildValue& array, JSONBuildValue* value) {
   AppendJSONChild(array, value);
 }
 
-JSONBuildValue* JSONBuilder::Copy(const JSONBuildValue& value) {
-  switch (value.type) {
-    case JSONValueType::JSON_NULL:
-      return Null();
-    case JSONValueType::BOOLEAN:
-      return Boolean(value.boolean);
-    case JSONValueType::UNSIGNED_INTEGER:
-      return UnsignedInteger(value.unsigned_integer);
-    case JSONValueType::SIGNED_INTEGER:
-      return SignedInteger(value.signed_integer);
-    case JSONValueType::DOUBLE:
-      return Double(value.real);
-    case JSONValueType::STRING:
-      return String(std::string_view(value.str, value.size));
-    case JSONValueType::RAW:
-      return Raw(std::string_view(value.str, value.size));
-    case JSONValueType::ARRAY:
-    case JSONValueType::OBJECT: {
-      const bool object = value.type == JSONValueType::OBJECT;
-      auto result = object ? Object() : Array();
-      auto child = value.last ? value.last->next : nullptr;
-      for (uint32_t i = 0; i < value.size; i++) {
-        auto copy = Copy(*child);
-        if (object) {
-          Add(*result, std::string_view(child->key, child->key_size), copy,
-              child->key_verbatim);
-        } else {
-          Append(*result, copy);
-        }
-        child = child->next;
-      }
-      return result;
-    }
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Cannot copy an invalid JSON value"));
-  }
-}
-
-std::string_view JSONValue::GetString() const {
-  if (!node || (node->type != JSONValueType::STRING &&
-                node->type != JSONValueType::RAW)) {
-    return {};
-  }
-  return node->GetString();
-}
-
-void JSONValue::IterateArray(
-  absl::FunctionRef<void(JSONValue)> callback) const {
-  if (!IsArray()) {
-    return;
-  }
-  auto element = node->First();
-  for (uint32_t i = 0; i < node->size; i++) {
-    callback(JSONValue(element));
-    element = element->Next();
-  }
-}
-
-void JSONValue::IterateObject(
-  absl::FunctionRef<void(std::string_view, JSONValue)> callback) const {
-  if (!IsObject()) {
-    return;
-  }
-  auto member = node->First();
-  for (uint32_t i = 0; i < node->size; i++) {
-    callback(member->GetString(), JSONValue(member + 1));
-    member = (member + 1)->Next();
-  }
-}
-
-std::string JSONValue::ToString(JSONWriteFlags flags) const {
-  if (!node) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Failed to write JSON string"));
-  }
+std::string JSONNode::ToString(JSONWriteFlags flags) const {
   JSONStringWriter writer(flags);
-  writer.Value(*node);
+  writer.Value(*this);
   return writer.ToString();
 }
 
@@ -3945,76 +3869,6 @@ std::unique_ptr<JSONDocument> JSONDocument::Parse(const char* data, idx_t len,
                             " of input: ", error.message));
   }
   return result;
-}
-
-static JSONBuildValue* Unattached(JSONBuilder& builder, JSONBuildValue* value) {
-  return value->next ? builder.Copy(*value) : value;
-}
-
-void JSONMutableValue::Add(std::string_view key, JSONMutableValue child) {
-  JSONBuilder::Add(*value, builder->Key(key),
-                   Unattached(*builder, child.value));
-}
-
-void JSONMutableValue::Append(JSONMutableValue child) {
-  JSONBuilder::Append(*value, Unattached(*builder, child.value));
-}
-
-struct JSONWriter::State {
-  State() : arena(Allocator::DefaultAllocator()), builder(arena) {}
-
-  ArenaAllocator arena;
-  JSONBuilder builder;
-  JSONBuildValue* root = nullptr;
-};
-
-JSONWriter::JSONWriter() : state(std::make_unique<State>()) {}
-
-JSONWriter::~JSONWriter() = default;
-JSONWriter::JSONWriter(JSONWriter&& other) noexcept = default;
-
-JSONMutableValue JSONWriter::Wrap(JSONBuildValue* value) {
-  return JSONMutableValue(&state->builder, value);
-}
-
-JSONMutableValue JSONWriter::CreateObject() {
-  return Wrap(state->builder.Object());
-}
-
-JSONMutableValue JSONWriter::CreateArray() {
-  return Wrap(state->builder.Array());
-}
-
-JSONMutableValue JSONWriter::CreateString(std::string_view value) {
-  return Wrap(state->builder.String(value));
-}
-
-JSONMutableValue JSONWriter::CreateNull() {
-  return Wrap(state->builder.Null());
-}
-
-JSONMutableValue JSONWriter::CreateBoolean(bool value) {
-  return Wrap(state->builder.Boolean(value));
-}
-
-JSONMutableValue JSONWriter::CreateSignedInteger(int64_t value) {
-  return Wrap(state->builder.SignedInteger(value));
-}
-
-JSONMutableValue JSONWriter::CreateDouble(double value) {
-  return Wrap(state->builder.Double(value));
-}
-
-void JSONWriter::SetRoot(JSONMutableValue value) { state->root = value.value; }
-
-std::string JSONWriter::ToString(JSONWriteFlags flags) const {
-  if (!state->root) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Failed to write JSON string"));
-  }
-  JSONStringWriter out(flags);
-  out.Value(*state->root);
-  return out.ToString();
 }
 
 }  // namespace duckdb

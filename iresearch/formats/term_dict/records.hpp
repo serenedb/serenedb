@@ -128,6 +128,12 @@ struct Sparse {
   uint32_t count;
 };
 
+struct RecordBase {
+  uint64_t PostingsBases::* stream;
+  uint64_t value;
+  uint64_t at;
+};
+
 struct RunRanks {
   uint32_t record = 0;
   uint32_t multi = 0;
@@ -453,8 +459,8 @@ class RecordRun {
   Stats Stage(const PostingRecord& record) const;
   uint64_t SizeOf(const Stats& stats) const noexcept;
   void Commit(const PostingRecord& record, const Stats& staged);
-  void Rebase(const PostingsBases& shift) noexcept;
-  void Write(duckdb::WriteStream& out) const;
+  void Write(duckdb::WriteStream& out,
+             std::vector<RecordBase>* bases = nullptr) const;
 
  private:
   struct SparseColumn {
@@ -526,9 +532,9 @@ class BlockRecords {
     _runs[_closed].Start(_features, _bounds);
   }
 
-  void Write(duckdb::WriteStream& out) const {
+  void Write(duckdb::WriteStream& out, std::vector<RecordBase>* bases) const {
     for (size_t i = 0; i != _closed; ++i) {
-      _runs[i].Write(out);
+      _runs[i].Write(out, bases);
     }
   }
 
@@ -544,14 +550,6 @@ class BlockRecords {
     _runs.front().Clear();
     _closed = 0;
     _bytes = 0;
-  }
-
-  void Rebase(const PostingsBases& shift) noexcept {
-    _bytes = 0;
-    for (size_t i = 0; i != _closed; ++i) {
-      _runs[i].Rebase(shift);
-      _bytes += _runs[i].Bytes();
-    }
   }
 
   uint64_t Bytes() const noexcept { return _bytes; }

@@ -41,6 +41,7 @@
 #include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
@@ -2559,6 +2560,39 @@ TEST(code_bound_test, only_byte_scalar_codes_are_bounded) {
                             VectorMetric::L2Sqr, points, kRows, {});
   EXPECT_EQ(f.stats->MakeCodeBound(query, VectorMetric::L1), nullptr);
   EXPECT_NE(f.stats->MakeCodeBound(query, VectorMetric::L2Sqr), nullptr);
+}
+
+TEST(tq_quantizer_test, zero_residuals_choose_the_upper_cell) {
+  constexpr uint32_t kDim = 16;
+  const std::vector<float> zero(kDim, 0.f);
+  irs::TrackedVector<float> signs;
+  GenerateSigns(kDim, quantizers::kIvfRotationSeed, signs);
+  for (const auto bits : {1U, 2U, 3U, 4U, 5U}) {
+    const auto codes = BuildCodes(VectorQuantization::TQ, kDim, bits,
+                                  VectorMetric::InnerProduct, zero, 1, zero);
+    auto reader = MakeKeyedReader(codes, signs, zero.data());
+    std::array<float, kDim> decoded;
+    ASSERT_TRUE(reader->Decode(codes.codes.data(), decoded.data()));
+    EXPECT_GT(decoded.front() * signs.front(), 0.f) << bits;
+  }
+}
+
+TEST(tq_quantizer_test, shared_groups_match_solo_clusters) {
+  constexpr uint32_t kDim = 17;
+  const auto points = MakeSpread(kDim, kRaggedTotal, 39);
+  const auto centroids = RaggedCentroids(kDim);
+  const auto query = MakeSpread(kDim, 1, 49);
+  for (const auto bits : {1U, 3U, 5U}) {
+    const auto make = [bits] {
+      return MakeQuantizerWriter({.kind = VectorQuantization::TQ,
+                                  .nb_bits = bits,
+                                  .half_bit = bits == 1},
+                                 kDim, VectorMetric::L2Sqr);
+    };
+    ExpectSharedGroupsMatchSoloClusters(make, VectorQuantization::TQ, kDim,
+                                        VectorMetric::L2Sqr, kRaggedSizes,
+                                        points, centroids, query);
+  }
 }
 
 TEST(tq_quantizer_test, codes_span_the_dimension_rounded_to_sixteen) {

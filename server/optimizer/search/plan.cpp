@@ -61,13 +61,13 @@
 #include "server/function/search/ts_common.hpp"
 #include "server/function/search/ts_offsets.hpp"
 #include "server/function/search/ts_query_codec.hpp"
-#include "server/optimizer/column_lifetime_analyzer.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/search/filter_builder.hpp"
 #include "server/optimizer/search/plan_common.hpp"
 #include "server/optimizer/search/scorer_options.hpp"
 #include "server/optimizer/search/ts_dict_plan.hpp"
 #include "server/parser/expression_map.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/between.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -1431,7 +1431,7 @@ bool ClaimSearchConjuncts(
   if (has_clauses) {
     irs::Optimize(root, optimize);
   }
-  scan.search.filter = std::move(root);
+  scan.SetFilter(std::move(root));
   scan.search.deferred = connector::MakeChecks(std::move(deferral));
 
   scan.search.filter_scorers = std::move(filter_scorers);
@@ -1572,7 +1572,7 @@ bool ColumnEvaluable(const duckdb::LogicalGet& get,
 std::vector<duckdb::ColumnBinding> DistinctColumns(
   const duckdb::Expression& expr) {
   std::vector<duckdb::ColumnBinding> bindings;
-  duckdb::ColumnLifetimeAnalyzer::ExtractColumnBindings(expr, bindings);
+  duckdb::CollectColumns(expr, bindings);
   std::vector<duckdb::ColumnBinding> columns;
   for (const auto& b : bindings) {
     if (absl::c_find(columns, b) == columns.end()) {

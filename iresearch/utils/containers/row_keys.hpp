@@ -56,15 +56,9 @@ class RowKeys {
   }
 
   template<typename KeyOf>
-  bool AreDifferent(size_t count, KeyOf&& key_of) {
+  IRS_FORCE_INLINE bool AreDifferent(size_t count, KeyOf&& key_of) {
     if (count > kCompared) {
-      EmptyFor(_numbers, count);
-      for (size_t i = 0; i != count; ++i) {
-        if (!_numbers.try_emplace(key_of(i), i).second) {
-          return false;
-        }
-      }
-      return true;
+      return AreDifferentHashed(count, key_of);
     }
     for (size_t i = 1; i < count; ++i) {
       const Key key = key_of(i);
@@ -83,6 +77,17 @@ class RowKeys {
   IRS_NO_INLINE size_t NumberOfHashed(const Key& key, size_t count) {
     SDB_ASSERT(_numbers.size() == count);
     return _numbers.try_emplace(key, count).first->second;
+  }
+
+  template<typename KeyOf>
+  IRS_NO_INLINE bool AreDifferentHashed(size_t count, KeyOf key_of) {
+    EmptyFor(_numbers, count);
+    for (size_t i = 0; i != count; ++i) {
+      if (!_numbers.try_emplace(key_of(i), i).second) {
+        return false;
+      }
+    }
+    return true;
   }
 
   bool _compares = true;

@@ -28,7 +28,9 @@
 #include <atomic>
 #include <compare>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -45,7 +47,9 @@
 #include "iresearch/utils/json/simdjson_sink.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/lookup.hpp"
@@ -196,8 +200,6 @@ struct SourceBindData final : duckdb::TableFunctionData {
   std::shared_ptr<const void> parsed;
 };
 
-// Writes one output row. A chunk starts all-NULL (PrepareChunk), so a column
-// nothing writes -- a deployment's own addition -- stays NULL.
 class Out {
  public:
   Out(duckdb::DataChunk& output, const SourceBindData& data)
@@ -207,33 +209,32 @@ class Out {
 
   // Empty text is NULL.
   template<auto C>
-  void Text(std::string_view text) {
+  void Text(std::string_view text, duckdb::idx_t count = 1) {
     if (!text.empty()) {
-      String<C>(text);
+      String<C>(text, count);
     }
   }
 
   template<auto C>
-  void String(std::string_view text) {
-    Expect<C, Type::Varchar>();
+  void String(std::string_view text, duckdb::idx_t count = 1) {
     auto& vector = Slot<C>();
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vector)[_row] =
-      duckdb::StringVector::AddString(vector, text.data(), text.size());
-    Valid(vector);
+    Fill<C>(vector,
+            duckdb::StringVector::AddString(vector, text.data(), text.size()),
+            count);
   }
 
   template<auto C, typename Write>
-  void Json(Write write) {
-    Expect<C, Type::Varchar>();
+  void Json(Write write, duckdb::idx_t count = 1) {
     auto& vector = Slot<C>();
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vector)[_row] =
-      duckdb::JSONCommon::WriteTo(vector, 0, _json, [&] { write(_json); });
-    Valid(vector);
+    Fill<C>(
+      vector,
+      duckdb::JSONCommon::WriteTo(vector, 0, _json, [&] { write(_json); }),
+      count);
   }
 
   template<auto C>
-  void Body(const otel::AnyValue* body) {
-    Text<C>(otel::BodyText(body, _json));
+  void Body(const otel::AnyValue* body, duckdb::idx_t count = 1) {
+    Text<C>(otel::BodyText(body, _json), count);
   }
 
   template<auto C, typename T>
@@ -302,6 +303,21 @@ class Out {
   }
 
  private:
+  template<auto C>
+  void Fill(duckdb::Vector& vector, duckdb::string_t text,
+            duckdb::idx_t count) {
+    Expect<C, Type::Varchar>();
+    std::fill_n(
+      duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vector) + _row,
+      count, text);
+    if (count == 1) {
+      Valid(vector);
+    } else {
+      duckdb::FlatVector::ValidityMutable(vector).SliceInPlace({}, _row, 0,
+                                                               count);
+    }
+  }
+
   template<auto C, typename Range, typename Put>
   void List(const Range& items, Put put) {
     auto& vector = Slot<C>();
@@ -411,15 +427,6 @@ std::unique_ptr<SourceBindData> BindSource(
   return data;
 }
 
-// Values a record inherits from its outer scope or resource, shared by every
-// record of one scope and computed once per scope.
-struct InheritedColumns {
-  std::string service_name;
-  bool has_service = false;
-  std::string resource_attributes;
-  std::string scope_attributes;
-};
-
 struct RecordPosition {
   size_t resource = 0;
   size_t scope = 0;
@@ -473,26 +480,10 @@ class RecordCursor {
       if (_record >= scopes[_scope].records.size()) {
         ++_scope;
         _record = 0;
-        _ready = false;
         continue;
       }
       if (RecordPosition{_resource, _scope, _record} >= _end) {
         return nullptr;
-      }
-      if (!_ready) {
-        const auto& resource = Resources().resource;
-        const auto* service =
-          otel::FindAttribute(resource.attributes, otel::kServiceNameKey);
-        const auto json_of = [&](const otel::KeyValueList& attributes) {
-          _json.Clear();
-          otel::WriteAttributes(_json, attributes);
-          return _json.View();
-        };
-        _shared.has_service = service != nullptr;
-        _shared.service_name = otel::BodyText(service, _json);
-        _shared.resource_attributes = json_of(resource.attributes);
-        _shared.scope_attributes = json_of(Scopes().scope.attributes);
-        _ready = true;
       }
       return &scopes[_scope].records[_record++];
     }
@@ -505,7 +496,6 @@ class RecordCursor {
   const otel::ScopeRecords<Record>& Scopes() const {
     return Resources().scopes[_scope];
   }
-  const InheritedColumns& Shared() const { return _shared; }
 
  private:
   const otel::ExportRequest<Record>* _request;
@@ -513,9 +503,6 @@ class RecordCursor {
   size_t _scope;
   size_t _record;
   RecordPosition _end;
-  bool _ready = false;
-  InheritedColumns _shared;
-  duckdb::JSONStringWriter _json{utils::kObjectJsonFlags};
 };
 
 template<typename Column, typename Put>
@@ -542,28 +529,23 @@ constexpr bool IsInherited() {
          C == Column::ScopeAttributes;
 }
 
-template<auto C, typename Record>
-void PutInherited(Out& out, const RecordCursor<Record>& cursor) {
-  using Column = decltype(C);
-  const auto& shared = cursor.Shared();
-  if constexpr (C == Column::ServiceName) {
-    if (shared.has_service) {
-      out.Text<C>(shared.service_name);
+template<typename T>
+struct Group {
+  const T* value = nullptr;
+  duckdb::idx_t begin = 0;
+
+  void Advance(Out& out, const T* next, duckdb::idx_t row, const auto& write) {
+    if (next == value) {
+      return;
     }
-  } else if constexpr (C == Column::ResourceSchemaUrl) {
-    out.Text<C>(cursor.Resources().schema_url);
-  } else if constexpr (C == Column::ScopeSchemaUrl) {
-    out.Text<C>(cursor.Scopes().schema_url);
-  } else if constexpr (C == Column::ScopeName) {
-    out.Text<C>(cursor.Scopes().scope.name);
-  } else if constexpr (C == Column::ScopeVersion) {
-    out.Text<C>(cursor.Scopes().scope.version);
-  } else if constexpr (C == Column::ResourceAttributes) {
-    out.String<C>(shared.resource_attributes);
-  } else {
-    out.String<C>(shared.scope_attributes);
+    if (value) {
+      out.Row(begin);
+      write(*value, row - begin);
+    }
+    begin = row;
+    value = next;
   }
-}
+};
 
 // --- logs --------------------------------------------------------------------
 
@@ -576,11 +558,9 @@ struct LogsSource {
   static size_t Rows(const Record&) { return 1; }
 
   template<Column C>
-  static void Put(Out& out, const Cursor& cursor, const Record& record) {
+  static void Put(Out& out, const Cursor&, const Record& record) {
     using enum Column;
-    if constexpr (IsInherited<C>()) {
-      PutInherited<C>(out, cursor);
-    } else if constexpr (C == Timestamp) {
+    if constexpr (C == Timestamp) {
       out.Timestamp<C>(record.time_unix_nano != 0
                          ? record.time_unix_nano
                          : record.observed_time_unix_nano);
@@ -628,11 +608,9 @@ struct TracesSource {
   static size_t Rows(const Record&) { return 1; }
 
   template<Column C>
-  static void Put(Out& out, const Cursor& cursor, const Record& span) {
+  static void Put(Out& out, const Cursor&, const Record& span) {
     using enum Column;
-    if constexpr (IsInherited<C>()) {
-      PutInherited<C>(out, cursor);
-    } else if constexpr (C == Timestamp) {
+    if constexpr (C == Timestamp) {
       out.Timestamp<C>(span.start_time_unix_nano);
     } else if constexpr (C == EndTimestamp) {
       out.OptionalTimestamp<C>(span.end_time_unix_nano);
@@ -683,14 +661,11 @@ struct TracesSource {
 
 // Walks the data points of the metrics holding MetricShape::Data.
 template<typename MetricShape>
-class PointCursor {
+class PointCursor : public RecordCursor<otel::Metric> {
  public:
   using Data = MetricShape::Data;
   using Point = std::remove_cvref_t<decltype(Data{}.data_points[0])>;
-
-  PointCursor(const otel::ExportMetricsRequest* request, RecordPosition begin,
-              RecordPosition end)
-    : _metrics{request, begin, end} {}
+  using RecordCursor::RecordCursor;
 
   // The next point; `metric` and `data` are its metric and shape data.
   const Point* Next() {
@@ -698,7 +673,7 @@ class PointCursor {
       if (_data && _point < _data->data_points.size()) {
         return &_data->data_points[_point++];
       }
-      _metric = _metrics.Next();
+      _metric = RecordCursor::Next();
       if (!_metric) {
         return nullptr;
       }
@@ -707,12 +682,10 @@ class PointCursor {
     }
   }
 
-  const RecordCursor<otel::Metric>& Records() const { return _metrics; }
   const otel::Metric& Metric() const { return *_metric; }
   const Data& Shape() const { return *_data; }
 
  private:
-  RecordCursor<otel::Metric> _metrics;
   const otel::Metric* _metric = nullptr;
   const Data* _data = nullptr;
   size_t _point = 0;
@@ -720,6 +693,7 @@ class PointCursor {
 
 template<typename MetricShape>
 struct MetricsSource {
+  using Record = otel::Metric;
   using Cursor = PointCursor<MetricShape>;
   using Column = MetricShape::Column;
   using Request = otel::ExportMetricsRequest;
@@ -732,9 +706,7 @@ struct MetricsSource {
   template<Column C>
   static void Put(Out& out, const Cursor& cursor, const Cursor::Point& point) {
     const auto& metric = cursor.Metric();
-    if constexpr (IsInherited<C>()) {
-      PutInherited<C>(out, cursor.Records());
-    } else if constexpr (C == Column::Timestamp) {
+    if constexpr (C == Column::Timestamp) {
       out.Timestamp<C>(point.time_unix_nano);
     } else if constexpr (C == Column::StartTimestamp) {
       out.OptionalTimestamp<C>(point.start_time_unix_nano);
@@ -929,20 +901,10 @@ std::unique_ptr<duckdb::FunctionData> SourceBind(
 }
 
 template<typename Source>
-bool WriteNext(typename Source::Cursor& cursor, Out& out) {
-  using Column = Source::Column;
-  const auto* record = cursor.Next();
-  if (!record) {
-    return false;
-  }
-  ForEachColumn<Column>(
-    [&]<Column C> { Source::template Put<C>(out, cursor, *record); });
-  return true;
-}
-
-template<typename Source>
 void SourceExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                    duckdb::DataChunk& output) {
+  using Column = Source::Column;
+  using Record = Source::Record;
   const auto& data = irs::utils::downCast<SourceBindData>(*input.bind_data);
   auto& state = irs::utils::downCast<SourceState<Source>>(*input.global_state);
   auto& local =
@@ -950,10 +912,38 @@ void SourceExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   PrepareChunk(output);
   Out out{output, data};
   duckdb::idx_t row = 0;
+  Group<otel::ResourceRecords<Record>> resources;
+  Group<otel::ScopeRecords<Record>> scopes;
+  const auto write_resource = [&](const auto& group, duckdb::idx_t count) {
+    const auto& attributes = group.resource.attributes;
+    out.Body<Column::ServiceName>(
+      otel::FindAttribute(attributes, otel::kServiceNameKey), count);
+    out.Text<Column::ResourceSchemaUrl>(group.schema_url, count);
+    out.Json<Column::ResourceAttributes>(
+      [&](auto& json) { otel::WriteAttributes(json, attributes); }, count);
+  };
+  const auto write_scope = [&](const auto& group, duckdb::idx_t count) {
+    out.Text<Column::ScopeSchemaUrl>(group.schema_url, count);
+    out.Text<Column::ScopeName>(group.scope.name, count);
+    out.Text<Column::ScopeVersion>(group.scope.version, count);
+    out.Json<Column::ScopeAttributes>(
+      [&](auto& json) { otel::WriteAttributes(json, group.scope.attributes); },
+      count);
+  };
+  const auto inherit = [&](const Source::Cursor* cursor) {
+    resources.Advance(out, cursor ? &cursor->Resources() : nullptr, row,
+                      write_resource);
+    scopes.Advance(out, cursor ? &cursor->Scopes() : nullptr, row, write_scope);
+  };
   while (row < STANDARD_VECTOR_SIZE) {
-    out.Row(row);
-    if (local.cursor && WriteNext<Source>(*local.cursor, out)) {
-      ++row;
+    if (const auto* record = local.cursor ? local.cursor->Next() : nullptr) {
+      inherit(&*local.cursor);
+      out.Row(row++);
+      ForEachColumn<Column>([&]<Column C> {
+        if constexpr (!IsInherited<C>()) {
+          Source::template Put<C>(out, *local.cursor, *record);
+        }
+      });
       continue;
     }
     local.cursor = state.Claim();
@@ -961,6 +951,7 @@ void SourceExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
       break;
     }
   }
+  inherit(nullptr);
   output.SetCardinalityUnsafe(row);
 }
 

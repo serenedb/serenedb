@@ -1028,6 +1028,7 @@ class AvroCopyEncoder final : public CopyRowsEncoder {
   void Encode(DataChunk& chunk, message::Buffer& out) final {
     const auto count = chunk.size();
     for (idx_t i = 0; i < columns.size(); i++) {
+      ListVector::DropUnusedElements(chunk.data[i], count);
       columns[i]->Load(chunk.data[i]);
     }
     rows.Measure(fields, 0, count, {});

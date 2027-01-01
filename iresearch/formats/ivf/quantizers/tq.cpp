@@ -21,11 +21,21 @@
 #include <absl/algorithm/container.h>
 #include <absl/random/internal/pcg_engine.h>
 
+#include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <ranges>
+#include <span>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/random.hpp"
@@ -33,7 +43,9 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
 #include "iresearch/utils/math/shuffle.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -619,15 +631,15 @@ class TurboQuantizerWriter final : public QuantizerWriter {
       _sqrt_rd{std::sqrt(static_cast<float>(_lay.rd))},
       _rotation{_lay.rd, ~kIvfRotationSeed} {
     static_assert(M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct);
-    _rot.resize(_lay.rd);
     _res.resize(_lay.rd);
-    _code1.assign(kFastScanBbs * size_t{_lay.code1_bytes}, 0);
-    _packed1.resize(_lay.group1_bytes);
+    if (!row_major) {
+      _code1.resize(kFastScanBbs * size_t{_lay.code1_bytes});
+      _packed1.resize(_lay.group1_bytes);
+      _code2.resize(kFastScanBbs * size_t{_lay.code2_bytes});
+      _packed2.resize(_lay.group2_bytes);
+    }
     if (_lay.full) {
       _projection.emplace(_lay.rd, kIvfRotationSeed);
-      _proj.resize(_lay.rd);
-      _code2.assign(kFastScanBbs * size_t{_lay.code2_bytes}, 0);
-      _packed2.resize(_lay.group2_bytes);
     }
   }
 
@@ -655,7 +667,9 @@ class TurboQuantizerWriter final : public QuantizerWriter {
         WriteRecord(out, vecs + i * size_t{_lay.d});
         continue;
       }
-      EncodeOne(vecs + i * size_t{_lay.d}, _lane);
+      EncodeOne(vecs + i * size_t{_lay.d}, _lane,
+                _code1.data() + _lane * _lay.code1_bytes,
+                _lay.full ? _code2.data() + _lane * _lay.code2_bytes : nullptr);
       if (++_lane == kFastScanBbs) {
         WriteGroup(out, kFastScanBbs);
       }
@@ -710,54 +724,60 @@ class TurboQuantizerWriter final : public QuantizerWriter {
   }
 
  private:
-  void EncodeOne(const float* vec, size_t lane) {
-    _rotation.Rotate(vec, _lay.d, _rot.data(), _mix);
+  void EncodeOne(const float* vec, size_t lane, uint8_t* code, uint8_t* qjl) {
+    auto* residual = _res.data();
+    const auto* centroid = _centroid.data();
+    const auto rd = _lay.rd;
+    const bool full = _lay.full;
+    _rotation.Rotate(vec, _lay.d, residual, _mix);
     float c_dot_r = 0.f;
-    for (uint32_t j = 0; j < _lay.rd; ++j) {
-      _res[j] = _rot[j] - _centroid[j];
-      c_dot_r += _centroid[j] * _res[j];
+    for (uint32_t j = 0; j < rd; ++j) {
+      residual[j] -= centroid[j];
+      c_dot_r += centroid[j] * residual[j];
     }
-    const float norm = TurboQuantNorm(_res.data(), _lay.rd);
+    const float norm = TurboQuantNorm(residual, rd);
     _norms[lane] = norm;
     const float scale = _sqrt_rd / norm;
-    for (uint32_t j = 0; j < _lay.rd; ++j) {
-      _res[j] *= scale;
-    }
-
     const TurboQuantCentroids& tc = _tables.Centroids();
     const float inv_sqrt_rd = 1.f / _sqrt_rd;
-    uint8_t* code = _code1.data() + lane * size_t{_lay.code1_bytes};
     double cn2 = 0.0;
     double cy = 0.0;
     double ct = 0.0;
-    for (uint32_t mi = 0; mi < _lay.m1; ++mi) {
-      const size_t seg = _lay.Seg(mi);
-      const uint32_t bits = _lay.NibBits(mi);
-      const uint32_t k = 1U << bits;
+    static_assert(kTurboQuantDimStep % 16 == 0);
+    const uint32_t half = rd / 2;
+    for (uint32_t seg = 0; seg < 2; ++seg) {
+      const uint32_t bits = seg == 0 ? _bits.hi : _bits.lo;
       const float* cent = tc.cent[seg];
       const float* bound = tc.bound[seg];
-      const uint32_t base = _lay.NibCoord(mi);
-      uint8_t nib = 0;
-      for (uint32_t t = 0; t < _lay.NibDims(mi); ++t) {
-        const uint32_t j = base + t;
-        const auto idx = static_cast<uint8_t>(
-          std::upper_bound(bound, bound + (k - 1), _res[j]) - bound);
-        nib = static_cast<uint8_t>(nib | (idx << (t * bits)));
-        const float cr = cent[idx];
-        cn2 += static_cast<double>(cr) * cr;
-        cy += static_cast<double>(cr) * _res[j];
-        ct += static_cast<double>(cr) * _centroid[j];
-        if (_lay.full) {
-          _res[j] = (_res[j] - cr) * inv_sqrt_rd;
-        }
-      }
-      SetNibble(code, mi, nib);
+      Resolve<ArrayAxis<std::array{1U, 2U, 4U}>>(
+        bits, [&]<uint32_t Bits> IRS_FORCE_INLINE {
+          const uint32_t end = (seg + 1) * half;
+          for (uint32_t j = seg * half; j < end;) {
+            uint32_t byte = 0;
+            for (uint32_t shift = 0; shift < 8; shift += Bits, ++j) {
+              const float value = residual[j] * scale;
+              uint32_t idx = 0;
+              for (uint32_t b = 0; b < (1U << Bits) - 1; ++b) {
+                idx += !(value < bound[b]);
+              }
+              byte |= idx << shift;
+              const float cr = cent[idx];
+              ct += static_cast<double>(cr) * centroid[j];
+              if (full) {
+                residual[j] = (value - cr) * inv_sqrt_rd;
+              } else {
+                cn2 += static_cast<double>(cr) * cr;
+                cy += static_cast<double>(cr) * value;
+              }
+            }
+            *code++ = static_cast<uint8_t>(byte);
+          }
+        });
     }
-    if (!_lay.full) {
+    if (!full) {
       const auto cn = static_cast<float>(std::sqrt(cn2));
       if (cy > std::numeric_limits<float>::epsilon()) {
-        _norms[lane] =
-          norm * static_cast<float>(_lay.rd) / static_cast<float>(cy);
+        _norms[lane] = norm * static_cast<float>(rd) / static_cast<float>(cy);
       } else if (cn > std::numeric_limits<float>::epsilon()) {
         _norms[lane] = norm * _sqrt_rd / cn;
       }
@@ -766,25 +786,21 @@ class TurboQuantizerWriter final : public QuantizerWriter {
       return;
     }
 
-    _gammas[lane] = duckdb::L2NormOp::Operation(_res.data(), _lay.rd);
-    _projection->Rotate(_res.data(), _lay.rd, _proj.data(), _mix);
-    uint8_t* qjl = _code2.data() + lane * size_t{_lay.code2_bytes};
+    _gammas[lane] = duckdb::L2NormOp::Operation(residual, rd);
+    _projection->Rotate(residual, rd, residual, _mix);
+    const float* cproj = _cproj.data();
     float c_qjl = 0.f;
-    for (uint32_t mi = 0; mi < _lay.m2; ++mi) {
-      uint8_t nib = 0;
-      for (uint32_t t = 0; t < kFastScanBits; ++t) {
-        const uint32_t j = mi * kFastScanBits + t;
-        if (_proj[j] > 0.f) {
-          nib = static_cast<uint8_t>(nib | (1U << t));
-          c_qjl += _cproj[j];
-        } else {
-          c_qjl -= _cproj[j];
-        }
+    for (uint32_t j = 0; j < rd;) {
+      uint32_t byte = 0;
+      for (uint32_t t = 0; t < 8; ++t, ++j) {
+        const bool positive = residual[j] > 0.f;
+        byte |= static_cast<uint32_t>(positive) << t;
+        c_qjl += positive ? cproj[j] : -cproj[j];
       }
-      SetNibble(qjl, mi, nib);
+      *qjl++ = static_cast<uint8_t>(byte);
     }
     const float qjl_coeff =
-      std::sqrt(std::numbers::pi_v<float> / 2.f) / static_cast<float>(_lay.rd);
+      std::sqrt(std::numbers::pi_v<float> / 2.f) / static_cast<float>(rd);
     SetBias(lane, norm, c_dot_r,
             norm * (static_cast<float>(ct) * inv_sqrt_rd +
                     qjl_coeff * _gammas[lane] * c_qjl));
@@ -799,15 +815,7 @@ class TurboQuantizerWriter final : public QuantizerWriter {
   }
 
   void PackRecord(byte_type* dst, const float* vec) {
-    std::fill_n(_code1.begin(), _lay.code1_bytes, uint8_t{0});
-    if (_lay.full) {
-      std::fill_n(_code2.begin(), _lay.code2_bytes, uint8_t{0});
-    }
-    EncodeOne(vec, 0);
-    std::memcpy(dst, _code1.data(), _lay.code1_bytes);
-    if (_lay.full) {
-      std::memcpy(dst + _lay.RowCode2Offset(), _code2.data(), _lay.code2_bytes);
-    }
+    EncodeOne(vec, 0, dst, dst + _lay.RowCode2Offset());
     std::memcpy(dst + _lay.RowNormOffset(), _norms.data(), sizeof(float));
     if (_lay.full) {
       std::memcpy(dst + _lay.RowGammaOffset(), _gammas.data(), sizeof(float));
@@ -845,8 +853,6 @@ class TurboQuantizerWriter final : public QuantizerWriter {
       WriteFloats(out, _gammas, count);
     }
     WriteFloats(out, _bias, count);
-    absl::c_fill(_code1, 0);
-    absl::c_fill(_code2, 0);
     _lane = 0;
   }
 
@@ -858,19 +864,17 @@ class TurboQuantizerWriter final : public QuantizerWriter {
   TurboQuantRotation _rotation;
   std::optional<TurboQuantRotation> _projection;
   TrackedVector<float> _mix;
-  TrackedVector<float> _centroid;
-  TrackedVector<float> _cproj;
-  TrackedVector<float> _rot;
-  TrackedVector<float> _res;
-  TrackedVector<float> _proj;
-  TrackedVector<uint8_t> _code1;
-  TrackedVector<uint8_t> _code2;
-  TrackedVector<uint8_t> _packed1;
-  TrackedVector<uint8_t> _packed2;
-  TrackedVector<uint8_t> _record;
-  std::array<float, kFastScanBbs> _norms{};
-  std::array<float, kFastScanBbs> _gammas{};
-  std::array<float, kFastScanBbs> _bias{};
+  ScratchVector<float> _centroid;
+  ScratchVector<float> _cproj;
+  ScratchVector<float> _res;
+  ScratchVector<uint8_t> _code1;
+  ScratchVector<uint8_t> _code2;
+  ScratchVector<uint8_t> _packed1;
+  ScratchVector<uint8_t> _packed2;
+  ScratchVector<uint8_t> _record;
+  std::array<float, kFastScanBbs> _norms;
+  std::array<float, kFastScanBbs> _gammas;
+  std::array<float, kFastScanBbs> _bias;
 };
 
 template<VectorMetric M>

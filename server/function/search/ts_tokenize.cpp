@@ -19,10 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/string.hpp"
-#include "server/function/search/search.hpp"
 #include "server/function/search/ts_common.hpp"
 #include "server/planner/expression/cast.hpp"
 
@@ -48,15 +45,8 @@ void FromTokenize(BoolTarget parent, const FilterContext& ctx,
     BuildFtsTerm(parent, ctx, column_info, duckdb::Value(text));
     return;
   }
-  auto wrapper = AcquireTokenizer(ctx.client_context, ctx.scope, analyzer_name,
-                                  FieldInput(column_info));
-  if (!wrapper) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                    ERR_MSG("ts_tokenize(text, '", analyzer_name,
-                            "'): tokenizer not found in catalog"),
-                    ERR_HINT("Create it via CREATE TEXT SEARCH DICTIONARY "
-                             "or use 'keyword' for raw bytes."));
-  }
+  auto wrapper = ResolveTokenizerOrThrow(ctx, analyzer_name, column_info,
+                                         "ts_tokenize(text, ");
   auto sub_ctx = ctx.WithTokenizer(*wrapper);
   BuildFtsTokens(parent, sub_ctx, column_info, text, /*require_all=*/false);
 }

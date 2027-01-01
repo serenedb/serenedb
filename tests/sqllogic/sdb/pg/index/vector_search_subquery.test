@@ -109,3 +109,53 @@ SELECT count(*) AS n FROM (SELECT embedding AS e FROM (SELECT embedding, id FROM
 ----
 n
 3
+
+query
+SELECT id FROM (SELECT id, embedding FROM vss ORDER BY id LIMIT 10) t ORDER BY t.embedding <-> [100.2, 0]::FLOAT[2] LIMIT 3;
+----
+id
+10
+9
+8
+
+query
+SELECT lang, id, t.embedding <-> [100, 0]::FLOAT[2] AS distance
+FROM (SELECT DISTINCT ON (lang) lang, id, embedding FROM vss ORDER BY lang, id DESC) t
+ORDER BY distance;
+----
+lang	id	distance
+de	999	899
+en	1000	900
+
+query
+SELECT id, place, t.embedding <-> [100, 0]::FLOAT[2] AS distance
+FROM (SELECT id, embedding, row_number() OVER (ORDER BY id DESC) AS place FROM vss) t
+WHERE t.embedding <-> [100, 0]::FLOAT[2] < 1.5
+ORDER BY id;
+----
+id	place	distance
+99	902	1
+100	901	0
+101	900	1
+
+query
+SELECT i, id, t.embedding <-> [1000, 0]::FLOAT[2] AS distance
+FROM generate_series(999, 1002) s(i) LEFT JOIN (SELECT id, embedding FROM vss) t ON id = i
+ORDER BY i;
+----
+i	id	distance
+999	999	1
+1000	1000	0
+1001	NULL	NULL
+1002	NULL	NULL
+
+query
+WITH places AS MATERIALIZED (SELECT id, embedding AS place FROM vss)
+SELECT a.id, b.id AS other, a.place <-> [100, 0]::FLOAT[2] AS distance, b.place <-> [60, 0]::FLOAT[2] AS other_distance
+FROM places a JOIN places b ON a.id = b.id + 50
+ORDER BY distance, a.id LIMIT 3;
+----
+id	other	distance	other_distance
+100	50	0	10
+99	49	1	11
+101	51	1	9

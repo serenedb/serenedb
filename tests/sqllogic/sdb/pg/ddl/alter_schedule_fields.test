@@ -1,0 +1,58 @@
+statement ok
+CREATE TABLE meetings(id int, slot STRUCT(starts date, room int, ends date)
+  DEFAULT {'starts': DATE '2024-02-29', 'room': 9, 'ends': DATE '2024-03-01'});
+
+statement ok
+INSERT INTO meetings(id) VALUES (1);
+
+statement ok
+INSERT INTO meetings VALUES (2, NULL), (3, ROW(NULL, 5, DATE '2024-03-02'));
+
+statement error
+ALTER TABLE meetings ADD COLUMN slot.booked date NOT NULL;
+----
+db error: ERROR: Adding constraints to nested fields is not supported
+
+
+statement error
+ALTER TABLE meetings ADD COLUMN slot.number serial;
+----
+db error: ERROR: Adding a sequence to nested fields is not supported
+
+
+statement error
+ALTER TABLE meetings ADD COLUMN slot.label text USING COMPRESSION zstd;
+----
+db error: ERROR: Adding compression to nested fields is not supported
+
+
+query
+SELECT id, slot.starts AS starts, slot.room AS room, slot.ends AS ends
+FROM meetings ORDER BY id;
+----
+id	starts	room	ends
+1	2024-02-29	9	2024-03-01
+2	NULL	NULL	NULL
+3	NULL	5	2024-03-02
+
+statement ok
+ALTER TABLE meetings DROP COLUMN slot.room, ADD COLUMN slot.booked date,
+  ADD COLUMN slot.room text;
+
+statement ok
+INSERT INTO meetings(id) VALUES (4);
+
+statement ok
+INSERT INTO meetings VALUES (5, ROW(DATE '2024-03-03', NULL, DATE '2024-03-02', 'hall'));
+
+query
+SELECT id, slot IS NULL AS missing, slot.starts AS starts, slot.ends AS ends,
+       slot.booked AS booked, slot.room AS room
+FROM meetings ORDER BY id;
+----
+id	missing	starts	ends	booked	room
+1	f	2024-02-29	2024-03-01	NULL	NULL
+2	t	NULL	NULL	NULL	NULL
+3	f	NULL	2024-03-02	NULL	NULL
+4	f	2024-02-29	2024-03-01	NULL	NULL
+5	f	2024-03-03	NULL	2024-03-02	hall

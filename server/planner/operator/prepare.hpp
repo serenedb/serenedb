@@ -37,7 +37,7 @@ class LogicalPrepare : public LogicalOperator {
   std::shared_ptr<PreparedStatementData> prepared;
 
  public:
-  idx_t EstimateCardinality(ClientContext& context) override;
+  idx_t EstimateCardinality(ClientContext& context) override { return 1; }
   bool SupportSerialization() const final { return false; }
 
  protected:

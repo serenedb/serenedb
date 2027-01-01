@@ -24,3 +24,14 @@ SELECT '1677-09-22 00:00:00.000000001+00'::TIMESTAMPTZ_NS AS early;
 ----
 early
 1677-09-21 16:07:02.000000001-07:52:58
+
+# Before 1970 a time less than a microsecond before a clock change still has the
+# offset from before the change
+statement ok
+SET TIME ZONE 'America/New_York';
+
+query
+SELECT ('1969-10-26 05:59:59.9999995+00'::TIMESTAMPTZ_NS::TIMESTAMP_NS)::VARCHAR AS to_local, ('1967-04-30 01:59:59.9999995'::TIMESTAMP_NS::TIMESTAMPTZ_NS)::VARCHAR AS from_local;
+----
+to_local	from_local
+1969-10-26 01:59:59.9999995	1967-04-30 01:59:59.9999995-05

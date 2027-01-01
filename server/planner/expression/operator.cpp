@@ -17,9 +17,19 @@
 
 namespace duckdb {
 
-BoundOperatorExpression::BoundOperatorExpression(ExpressionType type,
-                                                 LogicalType return_type)
-  : Expression(type, ExpressionClass::BOUND_OPERATOR, std::move(return_type)) {}
+BoundOperatorExpression::BoundOperatorExpression(
+  ExpressionType type, std::unique_ptr<Expression> child)
+  : BoundOperatorExpression(type, LogicalType::BOOLEAN) {
+  children.push_back(std::move(child));
+}
+
+BoundOperatorExpression::BoundOperatorExpression(
+  ExpressionType type, LogicalType return_type,
+  std::unique_ptr<Expression> left, std::unique_ptr<Expression> right)
+  : BoundOperatorExpression(type, std::move(return_type)) {
+  children.push_back(std::move(left));
+  children.push_back(std::move(right));
+}
 
 std::string BoundOperatorExpression::ToString() const {
   return OperatorExpression::ToString<BoundOperatorExpression>(*this);

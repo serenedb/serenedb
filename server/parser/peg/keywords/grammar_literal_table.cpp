@@ -16,7 +16,8 @@
 
 #include <algorithm>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/parser/peg/matcher/token.hpp"
 #include "server/parser/peg/parsed_grammar.hpp"
@@ -70,19 +71,22 @@ void GrammarLiteralTable::AddKeywords(
   if (absl::c_any_of(active_rules, [&](std::string_view name) {
         return absl::EqualsIgnoreCase(name, rule_name);
       })) {
-    throw InvalidInputException(
-      "Keyword grammar rule '%s' contains a recursive reference to rule '%s'",
-      keyword_rule.name, rule_name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Keyword grammar rule '", keyword_rule.name,
+              "' contains a recursive reference to rule '", rule_name, "'"));
   }
   auto rule = grammar.GetRule(rule_name);
   if (!rule) {
-    throw InvalidInputException(
-      "No registered data exists for keyword rule '%s'", rule_name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("No registered data exists for keyword rule '", rule_name, "'"));
   }
   if (!rule->recipe.parameters.empty()) {
-    throw InvalidInputException(
-      "Keyword grammar rule '%s' references parameterized rule '%s'",
-      keyword_rule.name, rule_name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Keyword grammar rule '", keyword_rule.name,
+              "' references parameterized rule '", rule_name, "'"));
   }
   active_rules.push_back(rule_name);
   AddKeywords(grammar, keyword_rule, rule->recipe.expression, active_rules);
@@ -107,10 +111,11 @@ void GrammarLiteralTable::AddKeywords(
       }
       break;
     default:
-      throw InvalidInputException(
-        "Keyword grammar rule '%s' contains unsupported token '%s' in rule "
-        "'%s'",
-        keyword_rule.name, expression.text.AsView(), active_rules.back());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Keyword grammar rule '", keyword_rule.name,
+                "' contains unsupported token '", expression.text.AsView(),
+                "' in rule '", active_rules.back(), "'"));
   }
 }
 
@@ -120,7 +125,8 @@ LiteralInfo& GrammarLiteralTable::Add(std::string_view text) {
     return literals[slot - 1].info;
   }
   if (literals.size() == TokenSymbol::MAX_LITERAL_ID) {
-    throw InvalidInputException("Grammar has too many distinct literals");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Grammar has too many distinct literals"));
   }
   slot = static_cast<uint16_t>(literals.size() + 1);
   auto& literal = literals.emplace_back(LiteralKey(text), LiteralInfo(slot),

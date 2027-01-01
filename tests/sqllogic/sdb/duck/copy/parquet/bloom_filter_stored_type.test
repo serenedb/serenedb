@@ -1,0 +1,65 @@
+control substitution on
+
+# A Bloom filter has the hashes of the values as the file stores them. A half float is read as FLOAT and a decimal of more than 38 digits as DOUBLE, so the first is asked for the half float of a value, and the second can't be asked.
+# A file of pyarrow 27: h FLOAT16, d DECIMAL(40, 2) and f FLOAT, each with the values 1.5, 2.5, 1.5, 2.5 and a Bloom filter.
+
+statement ok
+COPY (SELECT '\x504152311506151415145c150815001508150015041500121c0000000801003e0041003e00411506158c01158c015c150815001508150015041500121c0000000801000000000000000000000000000000009600000000000000000000000000000000fa000000000000000000000000000000009600000000000000000000000000000000fa1506152415245c150815001508150015041500121c00000008010000c03f000020400000c03f0000204015401c1c00001c1c00001c1c000000000004040004000000000800000040804020000000008004400002000040800015401c1c00001c1c00001c1c000000000400200008004000040001004400000400000480000200000120000001000115401c1c00001c1c00001c1c00000000000420000044004000200000002800080001001000040000080080002010001504194c35001806736368656d61150600150e150415021801686cfc000000150e15221502180164250a150415502c5c1504155000000015082502180166001608191c193c26001c150e192506001918016815001608164416442608491c1500150015020016e002155e1c29061926000800000026001c150e19250600191801641500160816c00116c001264c491c1500150015020016be03155e1c29061926000800000026001c150819250600191801661500160816541654268c02491c15001500150200169c04155e1c29061926000800000016d8021608260816d802002820706172717565742d6370702d6172726f772076657273696f6e2032372e302e30193c1c00001c00001c0000000e01000050415231'::BYTEA) TO '${__TEST_DIR__}/stored_types.parquet' (FORMAT blob);
+
+query
+SELECT path_in_schema, type, bloom_filter_offset IS NOT NULL AS has_filter FROM parquet_metadata('${__TEST_DIR__}/stored_types.parquet') ORDER BY column_id;
+----
+path_in_schema	type	has_filter
+h	FIXED_LEN_BYTE_ARRAY	t
+d	FIXED_LEN_BYTE_ARRAY	t
+f	FLOAT	t
+
+foreach column h d f
+
+query
+SELECT ${column} AS value FROM read_parquet('${__TEST_DIR__}/stored_types.parquet') WHERE ${column} = 1.5;
+----
+value
+1.5
+1.5
+
+query
+SELECT ${column} AS value FROM read_parquet('${__TEST_DIR__}/stored_types.parquet') WHERE ${column} IN (2.5, 7);
+----
+value
+2.5
+2.5
+
+query
+SELECT count(*) AS rows FROM read_parquet('${__TEST_DIR__}/stored_types.parquet') WHERE ${column} = 1.5 OR ${column} = 2.5;
+----
+rows
+4
+
+query
+SELECT count(*) AS rows FROM read_parquet('${__TEST_DIR__}/stored_types.parquet') WHERE ${column} = 3.5 OR ${column} IN (7, 8);
+----
+rows
+0
+
+query
+SELECT bloom_filter_excludes AS excludes FROM parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', '${column}', 1.5);
+----
+excludes
+f
+
+endloop
+
+query
+SELECT h.bloom_filter_excludes AS h, d.bloom_filter_excludes AS d, f.bloom_filter_excludes AS f
+FROM parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', 'h', 3.5) h, parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', 'd', 3.5) d, parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', 'f', 3.5) f;
+----
+h	d	f
+t	f	t
+
+# A value that no half float can hold isn't in the file
+query
+SELECT (SELECT bloom_filter_excludes FROM parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', 'h', 0.1)) AS tenth, (SELECT bloom_filter_excludes FROM parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', 'h', 1e30)) AS large, (SELECT bloom_filter_excludes FROM parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', 'h', 'infinity')) AS infinite, (SELECT bloom_filter_excludes FROM parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', 'h', 0)) AS zero, (SELECT bloom_filter_excludes FROM parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', 'h', 2.5)) AS stored;
+----
+tenth	large	infinite	zero	stored
+t	t	t	t	f

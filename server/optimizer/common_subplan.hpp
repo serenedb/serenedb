@@ -22,7 +22,8 @@ class LogicalOperator;
 //! them to refs of a materialized CTE
 class CommonSubplanOptimizer {
  public:
-  explicit CommonSubplanOptimizer(Optimizer& optimizer);
+  explicit CommonSubplanOptimizer(Optimizer& optimizer_p)
+    : optimizer(optimizer_p) {}
 
  public:
   std::unique_ptr<LogicalOperator> Optimize(

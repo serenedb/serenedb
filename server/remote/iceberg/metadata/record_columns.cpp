@@ -46,24 +46,24 @@ void SetStruct(
 }
 
 void ThrowNull(const char* column) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                   ERR_MSG("required field '", column, "' is NULL!"));
 }
 
 void ThrowNegative(const char* column) {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
     ERR_MSG("manifest_file field '", column, "' cannot be negative"));
 }
 
 void ThrowNullElement(const char* column) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                   ERR_MSG("'", column, "' list contains NULL"));
 }
 
 void ThrowNullOfKey(const char* column, int32_t key) {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
     ERR_MSG("'", column, "' map's value for key '", key, "' is NULL"));
 }
 

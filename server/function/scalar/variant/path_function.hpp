@@ -15,6 +15,8 @@
 
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/function/scalar/variant/bind_data.hpp"
@@ -41,9 +43,8 @@ struct VariantPathFunction {
     const auto& variant_vec = input.data[0];
 
     if (input.ColumnCount() == 2) {
-      const auto& path = input.data[1];
+      [[maybe_unused]] const auto& path = input.data[1];
       D_ASSERT(path.GetVectorType() == VectorType::CONSTANT_VECTOR);
-      (void)path;
     }
 
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
@@ -128,8 +129,9 @@ struct VariantPathFunction {
     VariantNode node, std::span<const VariantPathComponent> path) {
     for (const auto& component : path) {
       if (component.lookup_mode == VariantChildLookupMode::BY_INDEX) {
-        throw InternalException(
-          "Path indexes are not supported for this function");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Path indexes are not supported for this function"));
       }
       if (node.IsNull() || node.IsMissing()) {
         return {};

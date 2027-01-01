@@ -23,43 +23,19 @@
 
 #include <absl/container/flat_hash_map.h>
 
+#include "iresearch/utils/containers/equal_for.hpp"
+#include "iresearch/utils/containers/slot_size.hpp"
+
 namespace irs::containers {
-namespace detail {
 
-template<typename T>
-char IsCompleteHelper(char (*)[sizeof(T)]);
-
-template<typename T>
-int IsCompleteHelper(...);
-
-template<size_t Sizeof, typename K, typename V>
-constexpr bool MapSizeofChecker() noexcept {
-  if constexpr (sizeof(IsCompleteHelper<K>(nullptr)) == sizeof(char) &&
-                sizeof(IsCompleteHelper<V>(nullptr)) == sizeof(char)) {
-    static_assert(sizeof(K) + sizeof(V) <= Sizeof,
-                  "For large K and V better to use NodeHashMap. "
-                  "If you really sure what do you do,"
-                  " please use absl::flat_hash_map directly.");
-  }
-  return true;
-}
-
-}  // namespace detail
-
-template<
-  typename K, typename V,
-  typename Hash =
-    typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultHash,
-  typename Eq =
-    typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultEq,
-  typename Allocator =
-    typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultAlloc
-#if !defined(ABSL_HAVE_ADDRESS_SANITIZER) && \
-  !defined(ABSL_HAVE_MEMORY_SANITIZER)
-  ,
-  typename = std::enable_if_t<detail::MapSizeofChecker<128, K, V>()>
-#endif
-  >
+template<typename K, typename V,
+         typename Hash =
+           absl::container_internal::FlatHashMapPolicy<K, V>::DefaultHash,
+         typename Eq = EqualFor<Hash, typename absl::container_internal::
+                                        FlatHashMapPolicy<K, V>::DefaultEq>,
+         typename Allocator =
+           absl::container_internal::FlatHashMapPolicy<K, V>::DefaultAlloc>
+  requires(FitsSlot<K, V>())
 using FlatHashMap = absl::flat_hash_map<K, V, Hash, Eq, Allocator>;
 
 }  // namespace irs::containers

@@ -11,31 +11,16 @@
 
 #include "server/execution/collection/tuple_data_layout.hpp"
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-
 namespace duckdb {
-
-TupleDataLayout::TupleDataLayout()
-  : all_constant(true),
-    validity_type(TupleDataValidityType::CAN_HAVE_NULL_VALUES),
-    flag_width(0),
-    data_width(0),
-    aggr_width(0),
-    row_width(0),
-    trailing_region_width(0),
-    trailing_region_offset(0),
-    heap_size_offset(0) {}
 
 TupleDataLayout TupleDataLayout::Copy() const {
   TupleDataLayout result;
   result.types = this->types;
   result.aggregates = this->aggregates;
-  if (this->struct_layouts) {
-    result.struct_layouts =
-      std::make_unique<irs::containers::FlatHashMap<idx_t, TupleDataLayout>>();
-    for (const auto& entry : *this->struct_layouts) {
-      result.struct_layouts->emplace(entry.first, entry.second.Copy());
-    }
+  result.struct_layouts.reserve(this->struct_layouts.size());
+  for (const auto& layout : this->struct_layouts) {
+    result.struct_layouts.push_back(
+      layout ? std::make_unique<TupleDataLayout>(layout->Copy()) : nullptr);
   }
   result.flag_width = this->flag_width;
   result.data_width = this->data_width;
@@ -58,6 +43,7 @@ void TupleDataLayout::Initialize(std::vector<LogicalType> types_p,
                                  idx_t trailing_region_width_p) {
   offsets.clear();
   aggr_destructor_idxs.clear();
+  struct_layouts.clear();
   types = std::move(types_p);
   all_constant = true;
   variable_columns.clear();
@@ -79,17 +65,14 @@ void TupleDataLayout::Initialize(std::vector<LogicalType> types_p,
       for (auto& ct : child_types) {
         child_type_vector.emplace_back(ct.second);
       }
-      if (!struct_layouts) {
-        struct_layouts = std::make_unique<
-          irs::containers::FlatHashMap<idx_t, TupleDataLayout>>();
-      }
-      auto struct_entry = struct_layouts->emplace(col_idx, TupleDataLayout());
-      struct_entry.first->second.Initialize(
-        std::move(child_type_vector),
-        TupleDataValidityType::CAN_HAVE_NULL_VALUES,
-        TupleDataNestednessType::NESTED_STRUCT_LAYOUT);
+      struct_layouts.resize(types.size());
+      auto& struct_layout = struct_layouts[col_idx];
+      struct_layout = std::make_unique<TupleDataLayout>();
+      struct_layout->Initialize(std::move(child_type_vector),
+                                TupleDataValidityType::CAN_HAVE_NULL_VALUES,
+                                TupleDataNestednessType::NESTED_STRUCT_LAYOUT);
 
-      if (!struct_entry.first->second.AllConstant()) {
+      if (!struct_layout->AllConstant()) {
         all_constant = false;
         variable_columns.push_back(col_idx);
       }
@@ -127,11 +110,9 @@ void TupleDataLayout::Initialize(std::vector<LogicalType> types_p,
 
   // Alignment padding for aggregates
   const auto align = !aggregates_p.empty();
-#ifndef DUCKDB_ALLOW_UNDEFINED
   if (align) {
     row_width = AlignValue(row_width);
   }
-#endif
   data_width = row_width - flag_width;
 
   // Aggregate fields.
@@ -139,18 +120,14 @@ void TupleDataLayout::Initialize(std::vector<LogicalType> types_p,
   for (auto& aggregate : aggregates) {
     offsets.push_back(row_width);
     row_width += aggregate.payload_size;
-#ifndef DUCKDB_ALLOW_UNDEFINED
     D_ASSERT(aggregate.payload_size == AlignValue(aggregate.payload_size));
-#endif
   }
   aggr_width = row_width - data_width - flag_width;
 
   // Alignment padding for the next row
-#ifndef DUCKDB_ALLOW_UNDEFINED
   if (align) {
     row_width = AlignValue(row_width);
   }
-#endif
 
   // The owner-managed trailing region sits after the aggregate states and their
   // padding.

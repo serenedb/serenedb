@@ -17,8 +17,8 @@
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "server/execution/pipeline/debug_progress_verification.hpp"
@@ -28,7 +28,6 @@ namespace duckdb {
 class ClientContext;
 class PhysicalOperator;
 class Pipeline;
-struct PipelineProgress;
 
 enum class ProgressInvariant : uint8_t {
   //! The source reported invalid progress while it was producing data
@@ -127,8 +126,7 @@ class ProgressVerifier {
 
   //! Protects the traces map and the violations
   absl::Mutex lock;
-  irs::containers::FlatHashMap<const Pipeline*, std::unique_ptr<PipelineTrace>>
-    traces;
+  irs::containers::NodeHashMap<const Pipeline*, PipelineTrace> traces;
   std::vector<Violation> violations;
   irs::containers::FlatHashSet<std::string> reported;
 };

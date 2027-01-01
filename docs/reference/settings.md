@@ -312,14 +312,14 @@ At the `DEBUG` level, the logger keeps the text of each query as a message of th
 
 ## Error messages
 
-`errors_as_json` makes [`serenedb shell`](./cli/serenedb-shell.md) print each error as one JSON object, which a script can parse. It has the [SQLSTATE](./error-codes.md) of the error and, where there is one, the position in the query, counted from 0, a detail and a hint:
+`errors_as_json` makes [`serenedb shell`](./cli/serenedb-shell.md) print each error as one JSON object, which a script can parse. It has the [SQLSTATE](./error-codes.md) of the error, its message and, where there is one, a detail, a hint, the context, and the place in the query that is wrong, as its `position`, counted from 0, and its `length`:
 
 ```bash
 serenedb shell -c "SET errors_as_json = true; CREATE TABLE items (id INTEGER); SELECT * FROM item;"
 ```
 
 ```json
-{"exception_type":"Invalid Input","exception_message":"relation \"item\" does not exist","sqlstate":"42P01","position":"74","hint":"Did you mean \"items\"?"}
+{"sqlstate":"42P01","message":"relation \"item\" does not exist","hint":"Did you mean \"items\"?","position":74,"length":4}
 ```
 
 Clients over the PostgreSQL protocol get the usual error messages either way.
@@ -636,7 +636,7 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `integer_datetimes` | Kept for PostgreSQL clients that read it: `on`. Setting it gives a warning that it is not enforced. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `IntervalStyle` | Accepted for PostgreSQL clients. Intervals print in the `postgres` style, such as `1 day 02:00:00`, whatever the value. | `VARCHAR` | `SESSION` | `user` | `postgres` |
 | `is_superuser` | Whether the user of the session is a superuser. | `BOOLEAN` | read-only | `internal` | depends on the user |
-| `lock_configuration` | When on, settings cannot be changed, except the ones `allowed_configs` lists. A login still brings its own: the parameters of the client and the values that `ALTER ROLE` and `ALTER DATABASE` store. `RESET ALL` and `DISCARD ALL` work in a session that has changed none. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
+| `lock_configuration` | When on, settings cannot be changed, except the ones `allowed_configs` lists. A login still brings its own: the parameters of the client and the values that `ALTER ROLE` and `ALTER DATABASE` store. `RESET ALL` and `DISCARD ALL` work in a session that has changed only those. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
 | `lock_timeout` | Accepted for PostgreSQL compatibility. A value other than `0` gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `0` |
 | `max_execution_time` | The longest a statement may run, in milliseconds. `0` sets no limit. `statement_timeout` sets it too. | `BIGINT` | `SESSION` | `user` | `0` |
 | `max_identifier_length` | Kept for PostgreSQL clients that read it. SereneDB keeps longer names in full. | `INTEGER` | read-only | `internal` | `63` |
@@ -725,7 +725,6 @@ Requests to an object store go through `http_proxy`, `azure_http_proxy` for Azur
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
 | `azure_account_name` | The Azure storage account name. When it is set, credentials are detected automatically. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
-| `azure_context_caching` | Has no effect. | `BOOLEAN` | `SESSION` | `superuser` | `1` |
 | `azure_credential_chain` | Azure credential providers to try in order, separated by `;`, such as `'cli;workload_identity;managed_identity;env'`. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
 | `azure_endpoint` | The Azure endpoint used with the Azure credential providers. | `VARCHAR` | `SESSION` | `superuser` | `blob.core.windows.net` |
 | `azure_http_proxy` | The proxy for Azure requests, login included. Without a value, the `HTTP_PROXY` environment variable of the server applies, if it is set. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |

@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 
 namespace tests::fuzz {
 
@@ -75,7 +76,7 @@ class SqlOracle {
   SqlOracle();
   ~SqlOracle();
 
-  std::optional<std::string> Prepare(const std::string& expression);
+  irs::pg::SqlErrorData Prepare(const std::string& expression);
 
   SqlVerdict Evaluate(const std::string& expression, std::string_view value);
 

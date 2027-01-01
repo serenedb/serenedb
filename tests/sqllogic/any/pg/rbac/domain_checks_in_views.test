@@ -1,0 +1,155 @@
+# a domain's CHECK runs as the current user, also when the cast is in a view that a SECURITY DEFINER function reads
+statement ok
+DROP ROLE IF EXISTS dcv_owner;
+
+
+statement ok
+DROP ROLE IF EXISTS dcv_user;
+
+
+statement ok
+CREATE ROLE dcv_owner LOGIN PASSWORD 'dcv_pw';
+
+
+statement ok
+CREATE ROLE dcv_user LOGIN PASSWORD 'dcv_pw';
+
+
+statement ok
+GRANT CREATE ON SCHEMA public TO dcv_owner, dcv_user;
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+statement ok
+CREATE FUNCTION dcv_next(x int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT x + 1';
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+statement ok
+REVOKE EXECUTE ON FUNCTION dcv_next(int) FROM PUBLIC;
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+statement ok
+CREATE DOMAIN dcv_positive AS int CHECK (dcv_next(VALUE) > 1);
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+statement ok
+CREATE DOMAIN dcv_me AS text CHECK (VALUE = current_user);
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+statement ok
+CREATE TABLE dcv_t (a int, who text);
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+statement ok
+INSERT INTO dcv_t VALUES (5, 'dcv_owner'), (6, 'dcv_owner');
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+statement ok
+CREATE VIEW dcv_v AS SELECT a::dcv_positive AS a, who::dcv_me AS who FROM dcv_t;
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+statement ok
+CREATE VIEW dcv_names AS SELECT who::dcv_me AS who FROM dcv_t;
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+statement ok
+CREATE VIEW dcv_outer AS SELECT a, who, 7::dcv_positive AS c FROM dcv_v;
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+statement ok
+CREATE VIEW dcv_invoker WITH (security_invoker = true) AS SELECT a::dcv_positive AS a, who::dcv_me AS who FROM dcv_t;
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+statement ok
+GRANT SELECT ON dcv_v, dcv_outer, dcv_names TO dcv_user;
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+statement ok
+CREATE FUNCTION dcv_direct() RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT 5::dcv_positive::text || '' '' || ''dcv_owner''::text::dcv_me::text';
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+statement ok
+CREATE FUNCTION dcv_through_view() RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT sum(a)::text || '' '' || min(who::text) FROM dcv_v';
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+statement ok
+CREATE FUNCTION dcv_through_views() RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT sum(a + c)::text || '' '' || min(who::text) FROM dcv_outer';
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+statement ok
+CREATE FUNCTION dcv_through_invoker() RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT sum(a)::text || '' '' || min(who::text) FROM dcv_invoker';
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+statement ok
+CREATE FUNCTION dcv_as_caller() RETURNS bigint LANGUAGE sql AS 'SELECT sum(a) FROM dcv_v';
+
+
+connection c_user user=dcv_user password=dcv_pw
+statement error
+SELECT a FROM dcv_v;
+----
+db error: ERROR: permission denied for function dcv_next
+
+
+connection c_user user=dcv_user password=dcv_pw
+statement error
+SELECT c FROM dcv_outer;
+----
+db error: ERROR: permission denied for function dcv_next
+
+
+connection c_user user=dcv_user password=dcv_pw
+statement error
+SELECT dcv_as_caller();
+----
+db error: ERROR: permission denied for function dcv_next
+
+
+connection c_user user=dcv_user password=dcv_pw
+statement error
+SELECT who FROM dcv_names;
+----
+db error: ERROR: value for domain dcv_me violates check constraint "dcv_me_check"
+
+
+connection c_user user=dcv_user password=dcv_pw
+query
+SELECT dcv_direct() AS direct, dcv_through_view() AS view, dcv_through_views() AS views, dcv_through_invoker() AS invoker;
+----
+direct	view	views	invoker
+5 dcv_owner	11 dcv_owner	25 dcv_owner	11 dcv_owner
+
+
+connection c_owner user=dcv_owner password=dcv_pw
+query
+SELECT dcv_as_caller() AS total, (SELECT min(who::text) FROM dcv_v) AS who;
+----
+total	who
+11	dcv_owner
+
+
+statement ok
+DROP OWNED BY dcv_owner, dcv_user CASCADE;
+
+
+statement ok
+DROP ROLE dcv_owner;
+
+
+statement ok
+DROP ROLE dcv_user;

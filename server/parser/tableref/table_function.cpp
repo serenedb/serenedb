@@ -13,14 +13,13 @@
 
 #include <vector>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "server/parser/expression/function.hpp"
 
 namespace duckdb {
-
-TableFunctionRef::TableFunctionRef()
-  : TableRef(TableReferenceType::TABLE_FUNCTION) {}
 
 std::string TableFunctionRef::ToString() const {
   auto result = function->ToString();
@@ -47,8 +46,10 @@ void TableFunctionRef::VerifyFunction(const Deserializer& deserializer) const {
 const std::unique_ptr<ParsedExpression>&
 TableFunctionRef::SerializableFunction() const {
   if (bind_info) {
-    throw NotImplementedException(
-      "Cannot serialize a table function with process-local bind input");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(
+        "Cannot serialize a table function with process-local bind input"));
   }
   return function;
 }

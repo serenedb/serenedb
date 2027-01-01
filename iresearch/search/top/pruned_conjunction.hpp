@@ -37,6 +37,7 @@
 #include "iresearch/search/top/pruned_clause.hpp"
 #include "iresearch/search/top/pruned_leaves.hpp"
 #include "iresearch/search/top/root.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 

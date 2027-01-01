@@ -16,11 +16,12 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <limits>
 #include <string_view>
+#include <utility>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/bits/read_within_page.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
@@ -102,11 +103,6 @@ struct string_t {
 
   uint32_t GetPrefixIntegerComparable() const {
     return absl::big_endian::Load32(GetPrefix());
-  }
-
-  std::array<uint64_t, 2> GetInlinedWords() const {
-    D_ASSERT(IsInlined());
-    return {value.words[0] >> 32 | value.words[1] << 32, value.words[1] >> 32};
   }
 
   idx_t GetSize() const { return value.inlined.length; }
@@ -254,6 +250,20 @@ struct string_t {
   bool operator<=(const string_t& r) const { return !(r < *this); }
   bool operator>=(const string_t& r) const { return !(*this < r); }
 
+  template<typename H>
+  [[gnu::always_inline]] friend H AbslHashValue(H state,
+                                                const string_t& value) {
+    if constexpr (requires {
+                    H::combine_inline_string(std::move(state), nullptr);
+                  }) {
+      if (value.IsInlined()) {
+        return H::combine_inline_string(std::move(state),
+                                        const_data_ptr_cast(&value));
+      }
+    }
+    return H::combine(std::move(state), value.AsView());
+  }
+
  private:
   static constexpr auto INLINED_MASKS = [] {
     std::array<std::array<uint64_t, 2>, INLINE_BYTES + 1> masks{};
@@ -293,11 +303,3 @@ struct string_t {
 };
 
 }  // namespace duckdb
-namespace std {
-
-template<>
-struct hash<duckdb::string_t> {
-  size_t operator()(const duckdb::string_t& val) const { return Hash(val); }
-};
-
-}  // namespace std

@@ -191,7 +191,7 @@ DROP TABLE IF EXISTS accounts;
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE accounts (id INTEGER PRIMARY KEY DEFERRED, name VARCHAR);
+CREATE TABLE accounts (id INTEGER PRIMARY KEY DEFERRABLE INITIALLY DEFERRED, name VARCHAR);
 
 statement ok
 INSERT INTO accounts VALUES (1, 'a'), (2, 'b');
@@ -238,9 +238,10 @@ DROP TABLE IF EXISTS members;
 
 statement ok
 CREATE TABLE members (
-    id INTEGER PRIMARY KEY DEFERRED,
+    id INTEGER PRIMARY KEY DEFERRABLE INITIALLY DEFERRED,
     email VARCHAR UNIQUE,
-    nickname VARCHAR UNIQUE IMMEDIATE
+    nickname VARCHAR UNIQUE IMMEDIATE,
+    phone VARCHAR UNIQUE DEFERRABLE
 );
 
 query
@@ -253,3 +254,42 @@ constraint_type	constraint_column_names	constraint_check_mode
 PRIMARY KEY	{id}	DEFERRED
 UNIQUE	{email}	DEFAULT
 UNIQUE	{nickname}	IMMEDIATE
+UNIQUE	{phone}	DEFERRABLE
+
+# DOCS_TEST: deferred_foreign_key
+
+statement ok
+DROP TABLE IF EXISTS employees, departments;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE departments (id INTEGER PRIMARY KEY, head INTEGER);
+
+statement ok
+CREATE TABLE employees (
+    id INTEGER PRIMARY KEY,
+    department INTEGER REFERENCES departments (id) DEFERRABLE INITIALLY DEFERRED
+);
+
+statement ok
+ALTER TABLE departments
+ADD FOREIGN KEY (head) REFERENCES employees (id) DEFERRABLE INITIALLY DEFERRED;
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO departments VALUES (1, 10);
+
+statement ok
+INSERT INTO employees VALUES (10, 1);
+
+statement ok
+COMMIT;
+
+statement error
+INSERT INTO employees VALUES (11, 2);
+----
+db error: ERROR: insert or update on table "employees" violates foreign key constraint "employees_department_fkey"
+DETAIL: Key (department)=(2) is not present in table "departments".

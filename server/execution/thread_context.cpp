@@ -49,6 +49,4 @@ ThreadContext::ThreadContext(ClientContext& context)
                     : optional_idx{},
     })} {}
 
-ThreadContext::~ThreadContext() = default;
-
 }  // namespace duckdb

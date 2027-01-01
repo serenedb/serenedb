@@ -75,7 +75,7 @@ std::string InsertQueryNode::ToString() const {
     column_order == InsertColumnOrder::INSERT_BY_NAME ? " BY NAME" : "",
     columns.empty() ? "" : " (",
     absl::StrJoin(columns, ", ", SQLIdentifierFormatter()),
-    columns.empty() ? " " : ") ",
+    columns.empty() ? " " : ") ", duckdb::ToString(overriding),
     select_statement ? select_statement->ToString() : "DEFAULT VALUES",
     has_conflict ? OnConflictToString(*on_conflict_info) : std::string(),
     returning_list.empty() ? "" : " RETURNING ",
@@ -99,7 +99,7 @@ bool InsertQueryNode::Equals(const QueryNode* other_p) const {
   if (default_values != other.default_values) {
     return false;
   }
-  if (column_order != other.column_order) {
+  if (column_order != other.column_order || overriding != other.overriding) {
     return false;
   }
   // compare select_statement
@@ -125,6 +125,7 @@ std::unique_ptr<QueryNode> InsertQueryNode::Copy() const {
   result->columns = columns;
   result->default_values = default_values;
   result->column_order = column_order;
+  result->overriding = overriding;
   if (select_statement) {
     result->select_statement =
       downCast<SelectStatement>(select_statement->Copy());

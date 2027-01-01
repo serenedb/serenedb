@@ -1,0 +1,50 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES ('Pudge', 250001), ('Chinchopa', 250000)) t(d, pad) ORDER BY pad DESC)
+TO '${__TEST_DIR__}/captains.arrow' (FORMAT arrow);
+
+statement ok
+CREATE VIEW draft_board AS
+SELECT d AS hero, pad AS mmr, file_row_number AS pick
+FROM read_arrow(['${__TEST_DIR__}/captains.arrow',
+                 '${TEST_RESOURCES}/duckdb/data/arrow/dictionary_large.arrows']);
+
+query
+SELECT contains(json_serialize_plan(
+    'SELECT hero, mmr FROM draft_board ORDER BY mmr DESC LIMIT 7',
+    optimize := true)::text, 'LOGICAL_LOOKUP_JOIN') AS fetch_heroes;
+----
+fetch_heroes
+t
+
+query
+SELECT hero, mmr FROM draft_board ORDER BY mmr DESC LIMIT 7;
+----
+hero	mmr
+Pudge	250001
+Chinchopa	250000
+epsilon	249999
+delta	249998
+gamma	249997
+beta	249996
+alpha	249995
+
+query
+SELECT hero, pick, mmr FROM draft_board
+WHERE hero IN ('gamma', 'alpha')
+ORDER BY pick DESC LIMIT 4 OFFSET 1;
+----
+hero	pick	mmr
+alpha	249995	249995
+gamma	249992	249992
+alpha	249990	249990
+gamma	249987	249987
+
+query
+SELECT count(*) AS players, count(DISTINCT hero) AS heroes, min(mmr) AS lowest, max(mmr) AS highest,
+       count(*) FILTER (WHERE mmr <> pick) AS captains
+FROM (SELECT hero, pick, mmr FROM draft_board ORDER BY mmr DESC LIMIT 3000) ranked;
+----
+players	heroes	lowest	highest	captains
+3000	7	247002	250001	2

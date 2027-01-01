@@ -31,13 +31,6 @@
 
 namespace duckdb {
 
-SortKeyBoundary::SortKeyBoundary(
-  const LogicalType& first_type, OrderModifiers first_modifiers_p,
-  std::shared_ptr<DynamicFilterData> dynamic_filter_p)
-  : dynamic_filter(std::move(dynamic_filter_p)),
-    first_modifiers(first_modifiers_p),
-    first_value(first_type, 1) {}
-
 SortKeyBoundary::~SortKeyBoundary() {
   if (dynamic_filter) {
     dynamic_filter->Reset();

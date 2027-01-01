@@ -238,7 +238,7 @@ aliases.1.6 indices.put_alias	{"failed":[0,1],"response":{"error":"not_found","h
 aliases.1.7 search	{"failed":[0,1],"response":{"error":{"type":"index_not_found_exception"},"http":404,"status":404}}
 aliases.1.8 count	{"failed":[0,1],"response":{"error":{"type":"index_not_found_exception"},"http":404,"status":404}}
 aliases.1.9 get	{"failed":[0,1],"response":{"error":{"type":"index_not_found_exception"},"http":404,"status":404}}
-aliases.1.10 mget	{"failed":[0,1],"response":{"error":{"type":"index_not_found_exception"},"http":404,"status":404}}
+aliases.1.10 mget	{"failed":[1],"metadata":{"docs.0._primary_term":[true,"missing"],"docs.0._seq_no":[true,"missing"],"docs.0._version":[1,"missing"]},"response":{"docs":[{"_id":"1","_index":"logs","error":{"type":"index_not_found_exception"}},{"_id":"2","_index":"logs","error":{"type":"index_not_found_exception"}}],"http":200}}
 aliases.1.11 indices.get_mapping	{"failed":[0,1],"response":{"error":{"type":"index_not_found_exception"},"http":404,"status":404}}
 aliases.1.12 indices.exists	{"failed":[1],"response":{"body":false,"http":404}}
 aliases.2.5 indices.refresh	{"failed":[0],"response":{"error":{"type":"index_not_found_exception"},"http":404,"status":404}}

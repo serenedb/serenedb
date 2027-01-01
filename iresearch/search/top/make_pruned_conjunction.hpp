@@ -51,26 +51,14 @@ Root::ptr PrunedConjunctionMaker<P>::Make(const ConjunctionPlan& plan,
     using Clause = PostingPrunedClause<Input>;
     using Fill = irs::detail::PostingFill<Input>;
     const auto init = [&](auto& leaf, size_t i) {
-      const auto& posting = terms[i];
-      const auto& own = *posting.state.reader;
-      SDB_ASSERT(irs::detail::DocOf(own) == doc);
-      leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
-                   segment, own, posting.Args(&ctx.fetcher));
+      PreparePosting(leaf, terms[i], doc, segment, ctx);
     };
     const auto prepare_joined = [&](Fill& leaf, size_t i) {
       irs::detail::PreparePlain(leaf, terms[plan.joined[i]], nullptr, doc);
     };
     const auto make = [&]<typename Others, typename Joined>(
                         const auto& joined_args) -> Root::ptr {
-      if constexpr (irs::detail::kMayExcludeNothing<P>) {
-        if (exclusion.Empty()) {
-          return MakeShape<PrunedConjunction, Lead, Others, Joined,
-                           utils::Empty>(ctx, plan.walks, ctx.fetcher, size,
-                                         init, joined_args,
-                                         std::forward_as_tuple());
-        }
-      }
-      return irs::detail::BuildExclusion<Root::ptr, P>(
+      return irs::detail::BuildAnyExclusion<Root::ptr, P>(
         exclusion, segment,
         [&]<typename Exclude>(auto&& excluded) -> Root::ptr {
           return MakeShape<PrunedConjunction, Lead, Others, Joined, Exclude>(

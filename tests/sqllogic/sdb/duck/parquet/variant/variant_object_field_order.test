@@ -1,0 +1,20 @@
+show-column-names false
+
+# The format wants the fields of an object in the order of their names: a reader
+# may look a field up with a binary search
+
+query
+with t as (
+	select variant_to_parquet_variant({'b': {'d': 1, 'c': 2}, 'a': [3]}::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select hex(pv.metadata) from t;
+----
+0104000102030462616463
+
+query
+with t as (
+	select variant_to_parquet_variant({'b': {'d': 1, 'c': 2}, 'a': [3]}::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select hex(pv.value) from t;
+----
+0202010000091A0301000514030000000202030200050A14020000001401000000

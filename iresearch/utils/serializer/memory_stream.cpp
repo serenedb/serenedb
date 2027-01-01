@@ -13,6 +13,8 @@
 
 #include <bit>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 
 namespace duckdb {
@@ -26,9 +28,6 @@ MemoryStream::MemoryStream(Allocator& allocator_p, idx_t capacity_p)
 
 MemoryStream::MemoryStream(idx_t capacity)
   : MemoryStream(Allocator::DefaultAllocator(), capacity) {}
-
-MemoryStream::MemoryStream(data_ptr_t buffer, idx_t capacity_p)
-  : capacity(capacity_p), data(buffer) {}
 
 MemoryStream::~MemoryStream() {
   if (allocator && data) {
@@ -79,10 +78,6 @@ void MemoryStream::Park(idx_t position) {
   write_offset = position;
 }
 
-void MemoryStream::Overflow(const_data_ptr_t source, idx_t write_size) {
-  memcpy(Alloc(write_size), source, write_size);
-}
-
 data_ptr_t MemoryStream::Alloc(idx_t size) {
   GrowCapacity(size);
   if (mode != Mode::WRITING) {
@@ -105,9 +100,9 @@ void MemoryStream::GrowCapacity(idx_t write_size) {
     if (allocator) {
       new_capacity *= 2;
     } else {
-      throw SerializationException(
-        "Failed to serialize: not enough space in buffer to fulfill write "
-        "request");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to serialize: not enough space in buffer "
+                              "to fulfill write request"));
     }
   }
   if (new_capacity != capacity) {
@@ -121,9 +116,9 @@ void MemoryStream::Underflow(QueryContext context, data_ptr_t destination,
                              idx_t read_size) {
   const auto at = GetPosition();
   if (at + read_size > capacity) {
-    throw SerializationException(
-      "Failed to deserialize: not enough data in buffer to fulfill read "
-      "request");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+                    ERR_MSG("Failed to deserialize: not enough data in buffer "
+                            "to fulfill read request"));
   }
   if (mode != Mode::READING) {
     Park(at);

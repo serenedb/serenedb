@@ -45,7 +45,7 @@ class KeywordTokenizer : public analysis::TypedTokenizer<KeywordTokenizer>,
     return std::make_unique<KeywordTokenizer>();
   }
 
-  KeywordTokenizer() noexcept;
+  KeywordTokenizer() noexcept : TypedTokenizer{kTraits} {}
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, TokenSink& sink) {

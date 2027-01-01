@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <new>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -61,6 +62,33 @@ uint32_t ops::get_total_vertex_count(const geometry& geom) {
   return count;
 }
 
+bool ops::has_empty_parts_only(const geometry& geom) {
+  const auto* last = geom.get_last_part();
+  const auto* part = last;
+  do {
+    part = part->get_next();
+    if (!is_empty(*part)) {
+      return false;
+    }
+  } while (part != last);
+  return true;
+}
+
+bool ops::has_empty_part(const geometry& geom) {
+  const auto* last = geom.get_last_part();
+  if (!last) {
+    return false;
+  }
+  const auto* part = last;
+  do {
+    part = part->get_next();
+    if (is_empty(*part)) {
+      return true;
+    }
+  } while (part != last);
+  return false;
+}
+
 int32_t ops::get_max_surface_dimension(const geometry& geom,
                                        const bool ignore_empty) {
   int32_t max_dimension = -1;
@@ -77,12 +105,12 @@ int32_t ops::get_max_surface_dimension(const geometry& geom,
   return max_dimension;
 }
 
-bool ops::get_centroid(const geometry& geom, vertex_xyzm& centroid) {
+bool ops::get_centroid(const geometry& geom, vertex_xy& centroid) {
   const auto dimension = get_max_surface_dimension(geom, true);
   if (dimension == 2) {
-    polygon_centroid<vertex_xyzm> polygons;
+    polygon_centroid<vertex_xy> polygons;
     visit_parts_of<geometry_type::POLYGON>(geom, [&](const geometry& polygon) {
-      polygons.add_polygon(polygon_rows<vertex_xyzm>(polygon));
+      polygons.add_polygon(polygon_rows<vertex_xy>(polygon));
     });
     if (!polygons.is_empty()) {
       centroid = polygons.get();
@@ -90,21 +118,32 @@ bool ops::get_centroid(const geometry& geom, vertex_xyzm& centroid) {
     }
   }
   if (dimension >= 1) {
-    line_centroid<vertex_xyzm> lines;
+    line_centroid<vertex_xy> lines;
     visit_vertex_arrays(geom, [&](const geometry& part) {
-      lines.add_line(vertex_rows<vertex_xyzm>(part));
+      lines.add_line(vertex_rows<vertex_xy>(part));
     });
     if (!lines.is_empty()) {
       centroid = lines.get();
       return true;
     }
   }
-  point_centroid<vertex_xyzm> points;
+  point_centroid<vertex_xy> points;
   visit_vertex_arrays(geom, [&](const geometry& part) {
-    points.add_point(vertex_rows<vertex_xyzm>(part));
+    points.add_point(vertex_rows<vertex_xy>(part));
   });
   centroid = points.get();
   return !points.is_empty();
+}
+
+bool ops::is_closed(const geometry& geom) {
+  auto closed = true;
+  visit_parts(geom, [&](const geometry& part) {
+    closed = closed && !part.is_empty() &&
+             (part.get_type() != geometry_type::LINESTRING ||
+              linestring::is_closed(part));
+    return closed && part.is_multi_part();
+  });
+  return closed;
 }
 
 }  // namespace sgl
@@ -216,40 +255,36 @@ vertex_xyzm interpolate_measure(const vertex_xyzm& beg, const vertex_xyzm& end,
   return vertex;
 }
 
-}  // namespace
-
-bool linestring::is_closed(const geometry& geom) {
-  D_ASSERT(geom.get_type() == geometry_type::LINESTRING);
-
-  if (geom.get_vertex_count() < 2) {
-    return false;
+vertex_xyzm locate_measure(const vertex_xyzm& beg, const vertex_xyzm& end,
+                           const double measure, const size_t m_axis) {
+  if (beg[m_axis] == end[m_axis]) {
+    return interpolate(beg, end, 0.5);
   }
-
-  const auto first = geom.get_vertex_xyzm(0);
-  const auto last = geom.get_vertex_xyzm(geom.get_vertex_count() - 1);
-
-  // TODO: Make this robust
-  return first.x == last.x && first.y == last.y && first.z == last.z &&
-         first.m == last.m;
+  if (beg[m_axis] == measure) {
+    return beg;
+  }
+  return end[m_axis] == measure
+           ? end
+           : interpolate_measure(beg, end, measure, m_axis);
 }
 
-bool multi_linestring::is_closed(const geometry& geom) {
-  D_ASSERT(geom.get_type() == geometry_type::MULTI_LINESTRING);
+}  // namespace
 
-  const auto tail = geom.get_last_part();
-  if (!tail) {
+bool linestring::is_closed_xy(const geometry& geom) {
+  D_ASSERT(geom.get_type() == geometry_type::LINESTRING);
+  if (geom.is_empty()) {
     return false;
   }
+  const auto first = geom.get_vertex_xy(0);
+  const auto last = geom.get_vertex_xy(geom.get_vertex_count() - 1);
+  return first.x == last.x && first.y == last.y;
+}
 
-  auto part = tail;
-  do {
-    part = part->get_next();
-    if (!linestring::is_closed(*part)) {
-      return false;
-    }
-  } while (part != tail);
-
-  return true;
+bool linestring::is_closed(const geometry& geom) {
+  return is_closed_xy(geom) &&
+         (!geom.has_z() ||
+          geom.get_vertex_xyzm(0).z ==
+            geom.get_vertex_xyzm(geom.get_vertex_count() - 1).z);
 }
 
 bool linestring::interpolate(const geometry& geom, double frac,
@@ -274,36 +309,42 @@ bool linestring::interpolate(const geometry& geom, double frac,
   return true;
 }
 
-void linestring::interpolate_points(allocator& alloc, const geometry& geom,
-                                    double frac, geometry& result) {
+bool linestring::interpolate_points(allocator& alloc, const geometry& geom,
+                                    double frac, size_t max_points,
+                                    geometry& result) {
   result.set_z(geom.has_z());
   result.set_m(geom.has_m());
   result.set_type(geometry_type::POINT);
 
   if (geom.get_type() != geometry_type::LINESTRING || geom.is_empty() ||
       std::isnan(frac)) {
-    return;
+    return true;
   }
 
   const vertex_rows<vertex_xyzm> line(geom);
   if (frac >= 1) {
     set_vertex(alloc, line[line.size() - 1], result);
-    return;
+    return true;
   }
   const auto length = get_line_length(line);
   if (frac * length <= 0) {
     set_vertex(alloc, line[0], result);
-    return;
+    return true;
+  }
+  const auto count = std::floor(1 / frac);
+  if (count > static_cast<double>(max_points)) {
+    return false;
   }
 
   result.set_type(geometry_type::MULTI_POINT);
   line_walker walker(line);
   auto target = 0.0;
-  for (auto count = std::floor(1 / frac); count > 0; count--) {
+  for (size_t i = 0; i < static_cast<size_t>(count); i++) {
     target += frac * length;
     walker.advance_to(target);
     append_point(alloc, walker.get_vertex(), result);
   }
+  return true;
 }
 
 bool linestring::interpolate_point(const geometry& linear_geom,
@@ -339,30 +380,22 @@ void linestring::locate_along(allocator& alloc, const geometry& linear_geom,
                               double measure, double offset,
                               geometry& out_geom) {
   const vertex_rows<vertex_xyzm> line(linear_geom);
-  if (line.size() < 2) {
-    return;
-  }
-
   const auto m_axis = linear_geom.has_z() ? 3 : 2;
   line_offset shift(line, offset);
+  std::optional<vertex_xyzm> last;
   for (size_t i = 1; i < line.size(); i++) {
     const auto prev = line[i - 1];
     const auto next = line[i];
-    const auto is_last = i + 1 == line.size();
-    if (prev == next && !is_last) {
+    const auto [min_measure, max_measure] =
+      std::minmax({prev[m_axis], next[m_axis]});
+    if (!(min_measure <= measure && measure <= max_measure)) {
       continue;
     }
     shift.set_segment(prev, next);
-    const auto [min_measure, max_measure] =
-      std::minmax({prev[m_axis], next[m_axis]});
-    if (prev[m_axis] == measure) {
-      append_point(alloc, shift.apply(prev), out_geom);
-    } else if (min_measure < measure && measure < max_measure) {
-      append_point(
-        alloc, shift.apply(interpolate_measure(prev, next, measure, m_axis)),
-        out_geom);
-    } else if (is_last && next[m_axis] == measure) {
-      append_point(alloc, shift.apply(next), out_geom);
+    const auto point = shift.apply(locate_measure(prev, next, measure, m_axis));
+    if (last != point) {
+      append_point(alloc, point, out_geom);
+      last = point;
     }
   }
 }
@@ -372,11 +405,7 @@ namespace {
 class vertex_vec {
  public:
   vertex_vec(allocator& alloc, uint32_t vertex_width)
-    : alloc(alloc),
-      vertex_width(vertex_width),
-      vertex_count(0),
-      vertex_total(0),
-      vertex_array(nullptr) {}
+    : alloc(alloc), vertex_width(vertex_width) {}
 
   void push_back(const vertex_xyzm& vertex) {
     reserve(vertex_count + 1);
@@ -387,7 +416,7 @@ class vertex_vec {
 
   void reserve(uint32_t new_size) {
     if (new_size > vertex_total) {
-      if (vertex_array == nullptr) {
+      if (!vertex_array) {
         const auto new_total = std::max(new_size, static_cast<uint32_t>(4));
         vertex_array =
           static_cast<char*>(alloc.alloc(new_total * vertex_width));
@@ -418,9 +447,9 @@ class vertex_vec {
  private:
   allocator& alloc;
   uint32_t vertex_width;
-  uint32_t vertex_count;
-  uint32_t vertex_total;
-  char* vertex_array;
+  uint32_t vertex_count{0};
+  uint32_t vertex_total{0};
+  char* vertex_array{nullptr};
 };
 
 }  // namespace
@@ -709,7 +738,9 @@ bool select_part(void* state, const geometry* part) {
 void handle_part(void* state, geometry* part) {
   const auto& extractor = *static_cast<part_extractor*>(state);
   if (part->get_type() == extractor.type) {
-    extractor.result.append_part(part);
+    if (!ops::is_empty(*part)) {
+      extractor.result.append_part(part);
+    }
   } else {
     part->filter_parts(state, select_part, handle_part);
   }

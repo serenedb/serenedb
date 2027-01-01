@@ -62,7 +62,9 @@ struct Prompt {
   std::string HandleText(ShellState& state, const std::string& text,
                          idx_t& length);
   std::string ExecuteSQL(ShellState& state, const std::string& query);
-  virtual duckdb::Connection& GetConnection(ShellState& state);
+  virtual duckdb::Connection& GetConnection(ShellState& state) {
+    return *state.conn;
+  }
 };
 
 }  // namespace duckdb_shell

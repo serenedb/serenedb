@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include <span>
+#include <optional>
 
 #include "iresearch/types/cast/combine_types.hpp"
 #include "iresearch/types/cast/default.hpp"
@@ -21,11 +21,11 @@ namespace duckdb {
 struct MapCastInfo;
 struct MapCastNode;
 
-typedef BoundCastInfo (*bind_cast_function_t)(BindCastInput& input,
-                                              const LogicalType& source,
-                                              const LogicalType& target);
-typedef int64_t (*implicit_cast_cost_t)(const LogicalType& from,
-                                        const LogicalType& to);
+using bind_cast_function_t = BoundCastInfo (*)(BindCastInput& input,
+                                               const LogicalType& source,
+                                               const LogicalType& target);
+using implicit_cast_cost_t = int64_t (*)(const LogicalType& from,
+                                         const LogicalType& to);
 
 struct GetCastFunctionInput {
   explicit GetCastFunctionInput(optional_ptr<ClientContext> context = nullptr)
@@ -48,7 +48,9 @@ struct BindCastFunction {
 
 class CastFunctionSet {
  public:
-  CastFunctionSet();
+  CastFunctionSet()
+    : default_bind_function(DefaultCasts::GetDefaultCastFunction),
+      map_info(nullptr) {}
 
  public:
   static CastFunctionSet& Get();
@@ -73,7 +75,9 @@ class CastFunctionSet {
                             const LogicalType& target,
                             bind_cast_function_t bind,
                             int64_t implicit_cast_cost = -1);
-  void RegisterBindCastFunction(BindCastFunction function);
+  void RegisterBindCastFunction(BindCastFunction function) {
+    registered_bind_functions.push_back(std::move(function));
+  }
   //! Whether a registered cast can change this default conversion, including
   //! nested casts. Data-dependent VARIANT conversions are treated
   //! conservatively.
@@ -89,16 +93,12 @@ class CastFunctionSet {
   //! Register a combine rule for LogicalType::TryGetMaxLogicalType, consulted
   //! before previously registered rules and the built-in rules
   void RegisterCombineTypesRule(CombineTypesRule rule);
-  //! Run `rules` against (left, right); the first matching rule wins and writes
-  //! its outcome to `success`. Returns false if no rule matched.
-  static bool TryCombineTypes(std::span<const CombineTypesRule> rules,
-                              LogicalTypeResolver& resolver,
-                              const LogicalType& left, const LogicalType& right,
-                              LogicalType& result, bool& success);
-  //! Same, over this set's rules (registered + built-in)
-  bool TryCombineTypes(LogicalTypeResolver& resolver, const LogicalType& left,
-                       const LogicalType& right, LogicalType& result,
-                       bool& success);
+  //! Combines two types by the first registered or built-in rule that covers
+  //! them; nothing when none does
+  std::optional<bool> CombineTypes(LogicalTypeResolver& resolver,
+                                   const LogicalType& left,
+                                   const LogicalType& right,
+                                   LogicalType& result) const;
 
  private:
   //! Built-in fallback used after all registered cast providers have declined

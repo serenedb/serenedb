@@ -1,0 +1,69 @@
+statement ok
+CREATE TABLE first_version(i INTEGER);
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+query
+SELECT count(*) AS visible FROM information_schema.tables
+WHERE table_schema = 'public' AND table_name IN ('first_version','second_version','third_version');
+----
+visible
+1
+
+connection writer
+statement ok
+BEGIN;
+
+connection writer
+statement ok
+CREATE TABLE second_version(i INTEGER);
+
+connection writer
+statement ok
+CREATE TABLE third_version(i INTEGER);
+
+connection writer
+statement ok
+COMMIT;
+
+query
+SELECT count(*) AS visible FROM information_schema.tables
+WHERE table_schema = 'public' AND table_name IN ('first_version','second_version','third_version');
+----
+visible
+1
+
+statement ok
+COMMIT;
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS stable_schema;
+
+statement ok
+CREATE TEMP TABLE saved_oids AS
+SELECT 'third_version'::regclass::oid AS relation_id, 'stable_schema'::regnamespace::oid AS schema_id;
+
+statement ok
+CREATE TABLE IF NOT EXISTS third_version(x TEXT);
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS stable_schema;
+
+query
+SELECT relation_id = 'third_version'::regclass::oid AS same_table,
+       schema_id = 'stable_schema'::regnamespace::oid AS same_schema
+FROM saved_oids;
+----
+same_table	same_schema
+t	t
+
+query
+SELECT table_name, column_name FROM information_schema.columns
+WHERE table_schema = 'public' AND table_name IN ('first_version','second_version','third_version')
+ORDER BY table_name;
+----
+table_name	column_name
+first_version	i
+second_version	i
+third_version	i

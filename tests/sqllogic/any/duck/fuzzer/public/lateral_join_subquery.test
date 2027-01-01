@@ -5,8 +5,31 @@ show-column-names false
 statement ok
 CREATE TABLE t1 (c1 INT);
 
+onlyif duckdb
 statement error Subqueries are not supported in LATERAL join conditions
 FROM t1 INNER JOIN (SELECT t1.c1) ON (SELECT 42);
+
+skipif duckdb
+query
+FROM t1 INNER JOIN (SELECT t1.c1) ON (SELECT 42);
+----
+
+statement ok
+INSERT INTO t1 VALUES (1), (NULL);
+
+skipif duckdb
+query
+SELECT t1.c1, l.c FROM t1 INNER JOIN (SELECT t1.c1 AS c) l ON (SELECT 42) ORDER BY 1;
+----
+1	1
+NULL	NULL
+
+skipif duckdb
+query
+SELECT t1.c1, l.c FROM t1 LEFT JOIN (SELECT t1.c1 + 1 AS c) l ON (SELECT t1.c1 = 1) ORDER BY 1;
+----
+1	2
+NULL	NULL
 
 statement ok
 SELECT  c01 from values('string') as _(c01), LATERAL ( WITH ta02 AS MATERIALIZED ( SELECT 'string' ) ( SELECT 'string' ) INTERSECT ALL ( SELECT 'string' ) );

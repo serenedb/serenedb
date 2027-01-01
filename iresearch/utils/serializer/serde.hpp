@@ -65,7 +65,7 @@ static_assert(BOOST_PFR_ENABLED);
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/std.hpp"
 #include "iresearch/utils/serializer/serialization_traits.hpp"
@@ -115,34 +115,12 @@ class Context {
 };
 
 template<typename T>
-concept IsMap =
-  std::same_as<std::pair<const typename T::key_type, typename T::mapped_type>,
-               typename T::value_type>;
-
-template<typename T>
-concept IsSet = std::same_as<typename T::key_type, typename T::value_type>;
-
-template<typename T>
 inline constexpr bool kIsStringType =
   kIsSpecialization<T, std::basic_string> ||
   kIsSpecialization<T, std::basic_string_view>;
 
 template<typename T>
-struct IsArray : std::false_type {};
-template<typename T, size_t N>
-struct IsArray<std::array<T, N>> : std::true_type {};
-
-// There is no tests for this and looks like it doesn't work
-// So disable for now
-// template<typename T>
-// struct IsArray<std::span<T>> : std::false_type {};
-// template<typename T, size_t N>
-// struct IsArray<std::span<T, N>> : std::true_type {};
-// template<typename T, size_t N>
-// struct IsArray<T[N]> : std::true_type {};
-
-template<typename T>
-concept IsRange = requires(std::enable_if_t<!kIsStringType<T>, T> t) {
+concept IsRange = !kIsStringType<T> && requires(T t) {
   t.begin();
   t.end();
 };
@@ -213,7 +191,8 @@ inline constexpr bool kIsSerializableArithmetic =
 
 template<typename T>
 [[noreturn]] void ThrowInvalidEnum(int64_t raw) {
-  THROW_SQL_ERROR(ERR_MSG("Invalid enum value ", raw, " for ",
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+                  ERR_MSG("Invalid enum value ", raw, " for ",
                           magic_enum::enum_type_name<T>()));
 }
 
@@ -242,7 +221,9 @@ template<typename T>
 inline constexpr bool kIsString = detail::kIsStringType<std::decay_t<T>>;
 
 template<typename T>
-inline constexpr bool kIsArray = detail::IsArray<std::decay_t<T>>::value;
+inline constexpr bool kIsArray = false;
+template<typename T, size_t N>
+inline constexpr bool kIsArray<std::array<T, N>> = true;
 
 template<typename T>
 inline constexpr bool kIsTuple =
@@ -299,9 +280,9 @@ inline constexpr bool kIsReference =
 template<typename T>
 inline constexpr bool kIsSupportedBuiltIn =
   std::is_enum_v<T> || detail::IsContainer<T> || detail::IsRange<T> ||
-  detail::IsMap<T> || detail::IsSet<T> || kIsArray<T> || kIsTuple<T> ||
-  kIsNullable<T> || kIsPrimitive<T> || std::is_aggregate_v<T> ||
-  kIsFieldObject<T> || kIsReference<T>;
+  kIsMap<T> || kIsSet<T> || kIsArray<T> || kIsTuple<T> || kIsNullable<T> ||
+  kIsPrimitive<T> || std::is_aggregate_v<T> || kIsFieldObject<T> ||
+  kIsReference<T>;
 
 template<typename T, typename F, typename A, typename Sink>
 inline constexpr bool kIsWritable = kIsSupportedBuiltIn<T> || kIsVariant<T> ||
@@ -374,7 +355,7 @@ bool IsSame(const T& value, const T& base) {
     return [&]<size_t... I>(std::index_sequence<I...>) {
       return (IsSame(std::get<I>(value), std::get<I>(base)) && ...);
     }(std::make_index_sequence<std::tuple_size_v<T>>{});
-  } else if constexpr ((IsMap<T> || IsSet<T>) &&
+  } else if constexpr ((kIsMap<T> || kIsSet<T>) &&
                        !requires { typename T::key_compare; }) {
     return std::ranges::empty(value) && std::ranges::empty(base);
   } else if constexpr (IsRange<T>) {
@@ -528,7 +509,8 @@ void ReadTuple(Source& src, U& out, const A& arg = {}) {
       const bool matched =
         detail::ReadVariantIndex(value, index, [&](auto& v) { self(v, src); });
       if (!matched) [[unlikely]] {
-        THROW_SQL_ERROR(ERR_MSG("Variant index ", index, " out of range"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+                        ERR_MSG("Variant index ", index, " out of range"));
       }
     } else if constexpr (kIsFieldObject<T>) {
       value = T{};
@@ -539,7 +521,8 @@ void ReadTuple(Source& src, U& out, const A& arg = {}) {
       absl::Cleanup end_list = [&] { src.OnListEnd(); };
       auto check_size = [&](size_t expected) {
         if (count != expected) {
-          THROW_SQL_ERROR(ERR_MSG("Failed to read: serialized data has ", count,
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+                          ERR_MSG("Failed to read: serialized data has ", count,
                                   " element(s), expected ", expected));
         }
       };
@@ -567,7 +550,7 @@ void ReadTuple(Source& src, U& out, const A& arg = {}) {
             self(v, src);
             ++element_idx;
           }
-        } else if constexpr (detail::IsSet<T>) {
+        } else if constexpr (kIsSet<T>) {
           value.clear();
           if constexpr (detail::HasReserve<T>) {
             value.reserve(count);
@@ -578,7 +561,7 @@ void ReadTuple(Source& src, U& out, const A& arg = {}) {
             [[maybe_unused]] bool emplaced = value.emplace(std::move(v)).second;
             SDB_ASSERT(emplaced);
           }
-        } else if constexpr (detail::IsMap<T>) {
+        } else if constexpr (kIsMap<T>) {
           value.clear();
           if constexpr (detail::HasReserve<T>) {
             value.reserve(count);
@@ -696,7 +679,7 @@ template<typename T>
 concept IsList = kIsSpecialization<T, std::vector>;
 
 template<typename T>
-concept IsOrderedMap = IsMap<T> && requires { typename T::key_compare; };
+concept IsOrderedMap = kIsMap<T> && requires { typename T::key_compare; };
 
 template<typename T>
 struct ListChange {
@@ -762,6 +745,7 @@ std::vector<uint32_t> OriginsOf(const std::vector<T>& list,
 
 [[noreturn]] inline void ThrowForeignChange() {
   THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATA_CORRUPTED),
     ERR_MSG("Failed to read: the change is not one of the value it is for"));
 }
 
@@ -816,7 +800,7 @@ void WriteTupleChange(Sink& sink, const T& value, const T& base) {
       WriteTuple(sink, value);
     }
   } else if constexpr (detail::IsList<T>) {
-    using Element = typename T::value_type;
+    using Element = T::value_type;
     const auto origins = detail::OriginsOf(value, base);
     detail::ListChange<std::reference_wrapper<const Element>> change;
     uint32_t next = 0;
@@ -885,7 +869,7 @@ void ReadTupleChange(Source& source, T& value) {
       ReadTupleChange(source, value[place]);
     }
   } else if constexpr (detail::IsOrderedMap<T>) {
-    using Key = typename T::key_type;
+    using Key = T::key_type;
     detail::MapChange<Key, std::pair<Key, typename T::mapped_type>> change;
     ReadTuple(source, change);
     for (const auto& key : change.gone) {
@@ -918,7 +902,8 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
       const std::string name = src.ReadString();
       auto cast = magic_enum::enum_cast<T>(name, magic_enum::case_insensitive);
       if (!cast) [[unlikely]] {
-        THROW_SQL_ERROR(ERR_MSG("Invalid enum value '", name, "' for ",
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                        ERR_MSG("Invalid enum value '", name, "' for ",
                                 magic_enum::enum_type_name<T>()));
       }
       value = *cast;
@@ -951,20 +936,23 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
       }
     } else if constexpr (kIsVariant<T>) {
       if (!src.OnListBegin()) [[unlikely]] {
-        THROW_SQL_ERROR(ERR_MSG("JSON: expected variant [index, value]"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                        ERR_MSG("JSON: expected variant [index, value]"));
       }
       const size_t index = src.ReadUnsignedInt64();
       if (!src.NextListElement()) [[unlikely]] {
-        THROW_SQL_ERROR(ERR_MSG("JSON: variant missing its value"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                        ERR_MSG("JSON: variant missing its value"));
       }
       const bool matched =
         detail::ReadVariantIndex(value, index, [&](auto& v) { self(v); });
       if (!matched) [[unlikely]] {
-        THROW_SQL_ERROR(ERR_MSG("Variant index ", index, " out of range"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                        ERR_MSG("Variant index ", index, " out of range"));
       }
       src.OnScopeEnd();
-    } else if constexpr (detail::IsMap<T>) {
-      using Key = typename T::key_type;
+    } else if constexpr (kIsMap<T>) {
+      using Key = T::key_type;
       value.clear();
       src.ForEachObjectField([&](std::string_view name) {
         Key key{};
@@ -978,7 +966,8 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
           auto cast =
             magic_enum::enum_cast<Key>(name, magic_enum::case_insensitive);
           if (!cast) [[unlikely]] {
-            THROW_SQL_ERROR(ERR_MSG("Invalid enum map key '", name, "' for ",
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                            ERR_MSG("Invalid enum map key '", name, "' for ",
                                     magic_enum::enum_type_name<Key>()));
           }
           key = *cast;
@@ -988,14 +977,17 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
                         "supported");
           if (!absl::SimpleAtoi(name, &key)) [[unlikely]] {
             THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
               ERR_MSG("Failed to parse integral map key '", name, "'"));
           }
         }
         typename T::mapped_type val{};
         self(val);
-        [[maybe_unused]] const bool emplaced =
-          value.emplace(std::move(key), std::move(val)).second;
-        SDB_ASSERT(emplaced);
+        if (!value.emplace(std::move(key), std::move(val)).second)
+          [[unlikely]] {
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                          ERR_MSG("JSON: duplicate key '", name, "'"));
+        }
       });
     } else if constexpr (kIsTuple<T>) {
       constexpr size_t kSize = std::tuple_size_v<T>;
@@ -1018,6 +1010,7 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
       }
       if (more) [[unlikely]] {
         THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
           ERR_MSG("JSON: tuple has more elements than the fixed size ", kSize));
       }
     } else if constexpr (kIsArray<T>) {
@@ -1026,6 +1019,7 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
       src.ForEachListElement([&] {
         if (it == last) [[unlikely]] {
           THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
             ERR_MSG("JSON: array has more elements than the fixed size ",
                     value.size()));
         }
@@ -1047,7 +1041,7 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
             }
           });
       });
-    } else if constexpr (detail::IsSet<T>) {
+    } else if constexpr (kIsSet<T>) {
       value.clear();
       src.ForEachListElement([&] {
         typename T::value_type v;
@@ -1100,7 +1094,7 @@ void WriteObject(Sink& b, const U& in, const A& arg = {}) {
       b.OnSeparator();
       std::visit([&](const auto& v) { self(v); }, value);
       b.OnListEnd();
-    } else if constexpr (detail::IsMap<T>) {
+    } else if constexpr (kIsMap<T>) {
       b.OnObjectBegin();
       bool first = true;
       for (auto& [k, v] : value) {

@@ -36,7 +36,9 @@
 namespace sdb::catalog {
 
 struct RemoteScanData final : duckdb::FunctionData {
-  std::unique_ptr<duckdb::FunctionData> Copy() const final;
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<RemoteScanData>(*this);
+  }
   bool Equals(const duckdb::FunctionData& other) const final;
 
   const SourceKind* kind = nullptr;

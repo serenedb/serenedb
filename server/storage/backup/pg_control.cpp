@@ -39,6 +39,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/app/version.hpp"
 #include "server/catalog/directory.hpp"
+#include "server/catalog/types/logical.hpp"
 
 namespace sdb::backup {
 namespace {
@@ -83,7 +84,7 @@ ControlFileData MakeControl(const ControlState& state) {
   data.relseg_size = 131072;
   data.xlog_blcksz = kBlockSize;
   data.xlog_seg_size = kWalSegmentSize;
-  data.name_data_len = 64;
+  data.name_data_len = irs::pg::kNameDataLen;
   data.index_max_keys = 32;
   data.toast_max_chunk_size = 1996;
   data.loblksize = 2048;

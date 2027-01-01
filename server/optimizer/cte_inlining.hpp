@@ -16,9 +16,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/list.hpp"
 #include "server/planner/operator/deep_copy.hpp"
-#include "server/planner/operator/list.hpp"
 #include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
@@ -28,7 +26,7 @@ class Optimizer;
 
 class CTEInlining {
  public:
-  explicit CTEInlining(Optimizer& optimizer);
+  explicit CTEInlining(Optimizer& optimizer_p) : optimizer(optimizer_p) {}
   std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op);
   static bool EndsInAggregate(const LogicalOperator& op);
@@ -54,7 +52,7 @@ class CTEInlining {
                std::optional<PlanCopyRows> copied_rows);
   void RemoveCTE(std::unique_ptr<LogicalOperator>& op, bool definition_moved);
   bool RegisterScans(std::unique_ptr<LogicalOperator>& op);
-  void UnregisterScans(LogicalOperator& op);
+  void UnregisterScans(LogicalOperator& plan);
   void MoveScan(std::unique_ptr<LogicalOperator>& slot);
 
  private:

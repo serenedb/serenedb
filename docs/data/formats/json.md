@@ -66,7 +66,7 @@ SereneDB gives each key a type from the values it sees:
 - Whole numbers become `BIGINT` and other numbers `DOUBLE`.
 - `true` and `false` become `BOOLEAN`.
 - Strings become `VARCHAR`, unless every value has one of these forms:
-    - a date, which becomes `DATE`
+    - a date such as `2024-01-31`, `31-01-2024` or `01-31-2024`, which becomes `DATE`
     - a time, which becomes `TIME`
     - a timestamp such as `2024-01-01 12:00:00.5`, which becomes `TIMESTAMP`
     - a timestamp with an offset or `Z`, such as `2024-01-01T12:00:00+05:00` or `2024-01-01T12:00:00.123Z`, which becomes `TIMESTAMP WITH TIME ZONE`
@@ -83,6 +83,12 @@ SereneDB finds the types from the first 20,480 records, across at most 32 files.
 <SqlLogicTest id="data/formats/json/sample_size" />
 
 `sample_size = -1` finds the types from every record of the files it samples.
+
+The same records show whether the day or the month comes first. Here the second date can only have the month first, so both are read that way:
+
+<SqlLogicTest id="data/formats/json/month_first" />
+
+When every sampled date fits both orders, the day comes first: `01-02-2024` alone is the 1st of February. Set [`dateformat`](#set-the-columns-yourself) for a file whose sample does not show the order.
 
 ### Set the columns yourself
 

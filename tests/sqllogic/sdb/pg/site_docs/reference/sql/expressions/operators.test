@@ -304,7 +304,7 @@ SELECT
     (1, NULL) BETWEEN SYMMETRIC (1, 0) AND (2, 0) AS symmetric_rows;
 ----
 between_rows	symmetric_rows
-NULL	t
+NULL	NULL
 
 # DOCS_TEST_END
 
@@ -345,12 +345,12 @@ db error: ERROR: unequal number of entries in row expressions
 query
 SELECT
     (2, 5) BETWEEN SYMMETRIC (3, 0) AND (1, 0) AS symmetric_reversed,
-    (NULL, 1) BETWEEN SYMMETRIC (0, 0) AND (2, 2) AS null_field_largest,
+    (NULL, 1) BETWEEN SYMMETRIC (0, 0) AND (2, 2) AS null_field,
     (1, 2) BETWEEN SYMMETRIC (1, NULL) AND (0, 0) AS null_in_bound,
     (1, NULL) NOT BETWEEN SYMMETRIC (1, 0) AND (2, 0) AS not_symmetric;
 ----
-symmetric_reversed	null_field_largest	null_in_bound	not_symmetric
-t	f	t	f
+symmetric_reversed	null_field	null_in_bound	not_symmetric
+t	NULL	NULL	NULL
 
 statement ok
 CREATE SEQUENCE row_ids;

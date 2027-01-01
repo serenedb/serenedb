@@ -182,7 +182,7 @@ statement error
 SELECT count(*) FROM eifn_${__DATABASE__}.${__DATABASE__}.eifn_t, read_blob(getvariable('eifn_manifest_list'));
 ----
 db error: ERROR: permission denied to access "<slt:ignore>"
-DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
+DETAIL: Only roles with privileges of the "pg_read_server_files" role or USAGE on a persistent secret for this URL may read it.
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw

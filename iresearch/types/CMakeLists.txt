@@ -24,7 +24,6 @@ sdb_unity_sources(
     cast/string.cpp
     cast/struct.cpp
     cast/time.cpp
-    cast/tuple.cpp
     cast/type.cpp
     cast/union.cpp
     cast/union_from_struct.cpp
@@ -71,7 +70,7 @@ sdb_unity_sources(
     variant/iterator.cpp
     variant/normalize.cpp
     variant/shredding.cpp
+    variant/shredding_stats.cpp
     variant/unshredding.cpp
     variant/utils.cpp
-    variant/value_convert.cpp
 )

@@ -21,7 +21,7 @@ SELECT NULL::DECIMAL(10, 2, 3);
 statement error
 SELECT NULL::DECIMAL('ten');
 ----
-db error: ERROR: Type parameter "width" for type "decimal" must be of type UTINYINT, but ten could not be converted: Could not convert string 'ten' to UINT8
+db error: ERROR: Type parameter "width" for type "decimal" must be of type BIGINT, but ten could not be converted: Could not convert string 'ten' to INT64
 
 
 query

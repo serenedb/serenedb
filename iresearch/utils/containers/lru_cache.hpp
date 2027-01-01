@@ -29,6 +29,7 @@ class SharedLruCache final {
     Key key;
     std::shared_ptr<Val> value;
     idx_t weight;
+    std::atomic<uint64_t> last_reader{0};
     std::atomic<bool> looked_up{false};
   };
 
@@ -39,7 +40,7 @@ class SharedLruCache final {
   SharedLruCache(const SharedLruCache&) = delete;
   SharedLruCache& operator=(const SharedLruCache&) = delete;
 
-  std::shared_ptr<Val> Get(const KeyView& key) const {
+  std::shared_ptr<Val> Get(const KeyView& key, uint64_t reader = 0) const {
     const auto it = entries.find(key);
     if (it == entries.end()) {
       return nullptr;
@@ -48,12 +49,16 @@ class SharedLruCache final {
     if (!entry.looked_up.load(std::memory_order_relaxed)) {
       entry.looked_up.store(true, std::memory_order_relaxed);
     }
+    if (entry.last_reader.load(std::memory_order_relaxed) < reader) {
+      entry.last_reader.store(reader, std::memory_order_relaxed);
+    }
     return entry.value;
   }
 
-  static Entries Prepare(Key key, std::shared_ptr<Val> value, idx_t weight) {
+  static Entries Prepare(Key key, std::shared_ptr<Val> value, idx_t weight,
+                         uint64_t reader = 0) {
     Entries pending;
-    pending.emplace_front(std::move(key), std::move(value), weight);
+    pending.emplace_front(std::move(key), std::move(value), weight, reader);
     return pending;
   }
 
@@ -84,12 +89,18 @@ class SharedLruCache final {
   }
 
   idx_t EvictOldest(idx_t weight, Entries& removed, size_t keep = 0,
-                    bool skip_used = false) {
+                    bool skip_used = false,
+                    std::optional<uint64_t> newest_reader = {}) {
+    const auto stays = [&](const Entry& entry) {
+      const auto reader = entry.last_reader.load(std::memory_order_relaxed);
+      return (skip_used && entry.value.use_count() > 1) ||
+             (newest_reader && (reader == 0 || reader > *newest_reader));
+    };
     idx_t freed = 0;
     auto next = lru.end();
     while (next != lru.begin() && lru.size() > keep && freed < weight) {
       const auto oldest = std::prev(next);
-      if (skip_used && oldest->value.use_count() > 1) {
+      if (stays(*oldest)) {
         next = oldest;
         continue;
       }

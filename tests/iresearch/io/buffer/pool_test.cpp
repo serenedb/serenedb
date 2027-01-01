@@ -86,6 +86,28 @@ struct CachedObject final : duckdb::ObjectCacheEntry {
   uint64_t bytes;
 };
 
+struct CachedBytes final : duckdb::ObjectCacheEntry {
+  explicit CachedBytes(uint64_t bytes) : bytes(bytes) {}
+
+  duckdb::idx_t GetEstimatedCacheMemory() const final { return bytes.size(); }
+
+  std::vector<uint8_t> bytes;
+};
+
+struct Statement {
+  explicit Statement(uint64_t number) { session.memory->statement = number; }
+
+  duckdb::GlobalObjectCache::Handle Cache() const {
+    return irs::Runtime::Get().Objects().For(*session.memory);
+  }
+  duckdb::BufferHandle Allocate(uint64_t bytes) {
+    return duckdb::BufferManager::GetBufferManager(session).Allocate(
+      session, MemoryTag::EXTENSION, bytes);
+  }
+
+  duckdb::ClientContext session;
+};
+
 std::shared_ptr<duckdb::BlockHandle> MakeBlock(
   uint64_t bytes, bool can_destroy,
   duckdb::BufferManager& buffers = irs::Runtime::Get().Buffers()) {
@@ -828,6 +850,81 @@ TEST_F(BufferPoolTest, CacheAdmissionEvictsUnpinnedBlocks) {
   EXPECT_TRUE(absl::c_any_of(
     blocks, [](const auto& block) { return block->GetMemory().IsUnloaded(); }));
 }
+
+TEST_F(BufferPoolTest, ABigStatementDropsWhatNoNewerOneHasRead) {
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const MemoryLimit limit{40 * kMiB};
+  Statement before{1};
+  Statement big{2};
+  Statement after{3};
+  cache.Put(irs::Runtime::Get().Objects(), "object",
+            std::make_shared<CachedObject>(2 * kMiB));
+  for (const auto* key : {"old", "read again", "own"}) {
+    cache.Put(before.Cache(), key, std::make_shared<CachedObject>(4 * kMiB));
+  }
+  EXPECT_TRUE(cache.Get<CachedObject>(big.Cache(), "own"));
+  EXPECT_TRUE(cache.Get<CachedObject>(after.Cache(), "read again"));
+  const auto block = MakeBlock(8 * kMiB, false);
+  const auto first = big.Allocate(18 * kMiB);
+  const auto second = big.Allocate(7 * kMiB);
+  const auto& objects = irs::Runtime::Get().Objects();
+  EXPECT_FALSE(cache.Get<CachedObject>(objects, "old"));
+  EXPECT_FALSE(cache.Get<CachedObject>(objects, "own"));
+  EXPECT_FALSE(block->GetMemory().IsUnloaded());
+  const auto third = big.Allocate(4 * kMiB);
+  EXPECT_TRUE(block->GetMemory().IsUnloaded());
+  EXPECT_TRUE(cache.Get<CachedObject>(objects, "read again"));
+  EXPECT_TRUE(cache.Get<CachedObject>(objects, "object"));
+}
+
+TEST_F(BufferPoolTest, ASmallStatementLeavesTheCacheAlone) {
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const MemoryLimit limit{16 * kMiB};
+  Statement before{1};
+  Statement small{2};
+  cache.Put(before.Cache(), "old", std::make_shared<CachedObject>(4 * kMiB));
+  const auto block = MakeBlock(10 * kMiB, false);
+  const auto used = small.Allocate(2 * kMiB);
+  const auto more = small.Allocate(kMiB);
+  EXPECT_TRUE(block->GetMemory().IsUnloaded());
+  EXPECT_TRUE(cache.Get<CachedObject>(before.Cache(), "old"));
+}
+
+TEST_F(BufferPoolTest, ABigStatementKeepsWhatItDecodesInFreeMemoryOnly) {
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const MemoryLimit limit{16 * kMiB};
+  Statement big{1};
+  Statement small{2};
+  const auto used = big.Allocate(6 * kMiB);
+  const auto block = MakeBlock(6 * kMiB, false);
+  cache.Put(big.Cache(), "fits", std::make_shared<CachedObject>(2 * kMiB));
+  EXPECT_TRUE(cache.Get<CachedObject>(big.Cache(), "fits"));
+  cache.Put(big.Cache(), "needs room",
+            std::make_shared<CachedObject>(3 * kMiB));
+  EXPECT_FALSE(cache.Get<CachedObject>(big.Cache(), "needs room"));
+  EXPECT_FALSE(block->GetMemory().IsUnloaded());
+  cache.Put(small.Cache(), "needs room",
+            std::make_shared<CachedObject>(3 * kMiB));
+  EXPECT_TRUE(cache.Get<CachedObject>(small.Cache(), "needs room"));
+  EXPECT_TRUE(block->GetMemory().IsUnloaded());
+}
+
+#ifdef SERENEDB_HAVE_JEMALLOC
+TEST_F(BufferPoolTest, MemoryOfDataThatMakesRoomGoesBackToTheSystem) {
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const MemoryLimit limit{64 * kMiB};
+  Statement before{1};
+  Statement big{2};
+  for (const auto* key : {"a", "b", "c", "d", "e"}) {
+    cache.Put(before.Cache(), key, std::make_shared<CachedBytes>(5 * kMiB));
+  }
+  const auto first = big.Allocate(36 * kMiB);
+  const auto second = big.Allocate(20 * kMiB);
+  EXPECT_FALSE(cache.Get<CachedBytes>(before.Cache(), "a"));
+  const auto next = big.Allocate(kMiB);
+  EXPECT_LT(duckdb::Heap::UnpurgedBytes().GetIndex(), 64 * kMiB / 16);
+}
+#endif
 
 TEST_F(BufferPoolTest, MissingMemoryIsWhatEvictionCannotFree) {
   auto& pool = BufferPool::Get();

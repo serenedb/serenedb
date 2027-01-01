@@ -67,6 +67,8 @@ class ObjectCacheEntry {
   std::atomic<idx_t> reserved{0};
 };
 
+struct SessionMemory;
+
 class GlobalObjectCache final {
   friend class absl::NoDestructor<GlobalObjectCache>;
   friend class ObjectCache;
@@ -95,11 +97,21 @@ class GlobalObjectCache final {
     Handle() = default;
     explicit Handle(const Scope& scope) : cache(scope.cache) {}
 
+    Handle For(const SessionMemory& memory) const {
+      auto handle = *this;
+      handle.session = memory;
+      return handle;
+    }
+
+    uint64_t Statement() const;
+    bool HoldsMoreThanTheCache() const;
+
     explicit operator bool() const { return cache != nullptr; }
     friend bool operator==(const Handle&, const Handle&) = default;
 
    private:
     std::shared_ptr<ObjectCache> cache;
+    optional_ptr<const SessionMemory> session;
   };
 
   static GlobalObjectCache& Get();
@@ -137,6 +149,7 @@ class GlobalObjectCache final {
   bool CanAdmit(const Handle& target, idx_t bytes, bool scan = false) const;
 
   idx_t EvictToReduceMemory(idx_t target_bytes, const Handle& requester = {});
+  idx_t EvictDecodedData(idx_t target_bytes, const Handle& taker);
   size_t GetEntryCount(const Handle& target) const;
 
   static constexpr idx_t DEFAULT_MAX_MEMORY = 8ULL * 1024 * 1024 * 1024;

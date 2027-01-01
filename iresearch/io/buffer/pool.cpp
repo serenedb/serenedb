@@ -515,6 +515,14 @@ idx_t BufferPool::EvictQueues(EvictionRequest& request, idx_t bytes) {
   for (auto& queue :
        request.owner ? all.subspan(kManagedBuffers.first, kManagedBuffers.count)
                      : all) {
+    const auto client = request.context.GetClientContext();
+    if (client && !request.owner && queue == queues[kManagedBuffers.first]) {
+      freed += GlobalObjectCache::Get().EvictDecodedData(
+        bytes - freed, irs::Runtime::Get().Objects().For(*client->memory));
+      if (freed >= bytes) {
+        return freed;
+      }
+    }
     const auto keep = queue.get() == &remote_files ? remote_floor : 0;
     freed += EvictQueue(request, *queue, bytes - freed, keep);
     if (freed >= bytes || (request.buffer && *request.buffer)) {

@@ -20,6 +20,9 @@
 
 #pragma once
 
+#include <atomic>
+#include <cstdint>
+
 #include "iresearch/io/buffer/memory_budget.hpp"
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
@@ -44,6 +47,7 @@ struct SessionMemory {
   Allocator allocator{&budget};
   Allocator sort_allocator{&budget, MemoryTag::ORDER_BY};
   TemporaryMemoryLevel temporary{budget};
+  std::atomic<uint64_t> statement{0};
 };
 
 }  // namespace duckdb

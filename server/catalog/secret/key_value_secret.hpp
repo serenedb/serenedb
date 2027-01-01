@@ -35,6 +35,7 @@
 #include "iresearch/runtime/setting_info.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/sync/lazy.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/object.hpp"
@@ -53,6 +54,18 @@ struct CreateSecretInput {
   bool creating = false;
 };
 
+template<typename Options>
+const Value* GivenOption(const Options& options, std::string_view name) {
+  const auto* value = irs::FindIn(options, name);
+  return value && !value->IsNull() ? value : nullptr;
+}
+
+template<typename Options>
+std::string OptionText(const Options& options, std::string_view name) {
+  const auto* value = GivenOption(options, name);
+  return value ? value->ToString() : std::string{};
+}
+
 enum class SecretDisplayType : uint8_t {
   REDACTED,
   UNREDACTED,
@@ -66,6 +79,13 @@ class KeyValueSecret final {
       _type{std::move(type)},
       _provider{std::move(provider)},
       _name{std::move(name)} {}
+  explicit KeyValueSecret(const CreateSecretInput& input,
+                          std::span<const std::string_view> default_scope = {})
+    : KeyValueSecret{
+        input.scope.empty()
+          ? std::vector<std::string>{default_scope.begin(), default_scope.end()}
+          : input.scope,
+        input.type, input.provider, input.name} {}
 
   const std::vector<std::string>& GetScope() const noexcept { return _scope; }
   const Identifier& GetType() const noexcept { return _type; }
@@ -75,9 +95,13 @@ class KeyValueSecret final {
   std::string ToString(
     SecretDisplayType display = SecretDisplayType::REDACTED) const;
 
+  std::string Text(std::string_view key) const {
+    return OptionText(secret_map, key);
+  }
   Value TryGetValue(std::string_view key) const;
   bool TryGetValue(std::string_view key, Value& result) const;
   bool TrySetValue(const Identifier& key, const CreateSecretInput& input);
+  void Complete(const Identifier& key, Value value);
   absl::Time Expiration() const;
   bool ClaimRenewal() const;
   void WaitWithRenewal() const;
@@ -120,21 +144,18 @@ class KeyValueSecretReader {
 
   const KeyValueSecret* Secret() const noexcept { return secret.get(); }
 
-  SettingLookupResult TryGetSecretKey(std::string_view secret_key,
-                                      Value& result) const;
   SettingLookupResult TryGetSecretKeyOrSetting(std::string_view secret_key,
                                                const Identifier& setting_name,
                                                Value& result) const;
 
   template<typename T>
-  SettingLookupResult TryGetSecretKey(std::string_view secret_key,
-                                      T& value_out) const {
-    Value result;
-    auto found = TryGetSecretKey(secret_key, result);
-    if (found) {
-      value_out = result.GetValue<T>();
+  bool TryGetSecretKey(std::string_view secret_key, T& value_out) const {
+    const auto* value =
+      secret ? GivenOption(secret->secret_map, secret_key) : nullptr;
+    if (value) {
+      value_out = value->GetValue<T>();
     }
-    return found;
+    return value;
   }
 
   bool Renew();

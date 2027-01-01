@@ -96,7 +96,6 @@ target_sources(
         iceberg/planning/metadata_io/avro_multi_file_list.cpp
         iceberg/planning/metadata_io/avro_multi_file_reader.cpp
         iceberg/planning/metadata_io/avro_scan.cpp
-        iceberg/planning/metadata_io/base_manifest_reader.cpp
         iceberg/planning/metadata_io/bound_manifest_entry.cpp
         iceberg/planning/metadata_io/bound_manifest_list_entry.cpp
         iceberg/planning/metadata_io/deletes_file_reader.cpp

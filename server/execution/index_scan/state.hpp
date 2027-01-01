@@ -576,11 +576,13 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     std::span<const std::shared_ptr<const irs::Filter>> row_leaves;
   };
   std::vector<ColFilter> col_filters;
+  irs::TopGroups* top_groups = nullptr;
+  std::vector<irs::ColumnstoreProjection> key_projections;
+  std::vector<uint32_t> look_units;
+  size_t look_rows = 0;
   irs::GroupCounts* counts = nullptr;
+  size_t windows = 0;
   bool reads_winners = false;
-  irs::TopGroups* trial = nullptr;
-  std::vector<uint32_t> first_units;
-  std::atomic<uint32_t> next_first_unit{0};
   std::vector<ColFilter> dual_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> emit_score_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> dynamic_filters;
@@ -753,7 +755,6 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   ScanUnits::OrderCursor order_cursor;
   bool has_unit = false;
   bool units_exhausted = false;
-  std::optional<size_t> first_unit;
   bool sample_seeded = false;
   ScanUnit unit;
   uint64_t batch = 0;
@@ -911,7 +912,6 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
                             std::vector<MultiColumnCheck>& checks);
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);
-void LeaveFirstUnit(ScanGlobalState& g, ScanLocalState& l, uint64_t row);
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context);
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row);

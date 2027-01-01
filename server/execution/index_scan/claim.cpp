@@ -714,27 +714,26 @@ std::vector<PlacedRun> RunsByPlace(const ScanGlobalState& g) {
 
 }  // namespace
 
-static void ChooseFirstUnits(ScanGlobalState& g,
-                             duckdb::ClientContext& context) {
-  static constexpr size_t kUnitsPerPlace = 8;
-  static constexpr size_t kEnoughPlaces = irs::KeySampler::kEnoughPlaces;
+static void PlanLooks(ScanGlobalState& g, duckdb::ClientContext& context) {
+  static constexpr size_t kUnitsPerLook = 8;
+  static constexpr size_t kFewest = irs::KeySampler::kFewestLooks;
   const size_t units = g.units.Size();
-  if (units < kUnitsPerPlace || (g.workers == 1 && g.trial->DependsOnOrder())) {
-    g.trial = nullptr;
+  if (units < kUnitsPerLook) {
+    g.top_groups = nullptr;
     return;
   }
-  const size_t places = std::clamp<size_t>(
-    g.workers, units < kUnitsPerPlace * kEnoughPlaces ? 2 : kEnoughPlaces,
-    std::clamp(units / kUnitsPerPlace, kEnoughPlaces,
-               irs::KeySampler::kMostPlaces));
+  const size_t looks = std::clamp<size_t>(
+    g.workers, kFewest,
+    std::clamp(units / kUnitsPerLook, kFewest, irs::KeySampler::kMostLooks));
   const size_t slices = g.units.Slices();
-  for (size_t place = 0; place < places; ++place) {
-    g.first_units.push_back(
-      places <= slices
-        ? g.units.SliceOf(place * slices / places).next
-        : static_cast<uint32_t>(irs::ScatteredPlace(place + 1, units)));
+  for (size_t look = 0; look < looks; ++look) {
+    g.look_units.push_back(
+      looks <= slices
+        ? g.units.SliceOf(look * slices / looks).next
+        : static_cast<uint32_t>(irs::ScatteredPlace(look + 1, units)));
   }
-  g.trial->StartTrial(context, places, g.view.version->LiveDocs(), g.workers);
+  g.look_rows = g.top_groups->StartLooks(
+    context, looks, g.view.version->LiveDocs(), g.workers);
 }
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
@@ -766,8 +765,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     windows += segment.groups.docs / STANDARD_VECTOR_SIZE +
                segment.groups.Count();
   }
+  g.windows = windows;
   if (g.counts) {
-    g.counts->SetWindows(windows);
     threads = std::min<uint64_t>(threads, g.counts->Threads());
   }
   const bool limit_prunes =
@@ -938,8 +937,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   } else if (!g.in_order) {
     g.units.Slice();
   }
-  if (g.trial) {
-    ChooseFirstUnits(g, context);
+  if (g.top_groups) {
+    PlanLooks(g, context);
   }
   const auto certain =
     ordered || g.in_order
@@ -961,20 +960,6 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
 }
 
-bool ClaimFirstUnit(ScanGlobalState& g, ScanLocalState& l) {
-  const auto first = g.next_first_unit.fetch_add(1, std::memory_order_relaxed);
-  if (first >= g.first_units.size()) {
-    return false;
-  }
-  const auto unit = g.first_units[first];
-  l.claimed_run = g.units.RunOf(unit);
-  l.unit = g.units.At(l.claimed_run, unit);
-  l.first_unit = first;
-  l.has_unit = true;
-  l.rg_units += l.unit.live;
-  return true;
-}
-
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   l.has_unit = false;
   if (l.units_exhausted) {
@@ -983,16 +968,8 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   if (l.bound_keeper) {
     l.bound_keeper->Tighten();
   }
-  if (g.trial && ClaimFirstUnit(g, l)) {
-    return true;
-  }
   auto& claimed = l.claimed;
-  while (claimed.next == claimed.end ||
-         absl::c_linear_search(g.first_units, claimed.next)) {
-    if (claimed.next != claimed.end) {
-      ++claimed.next;
-      continue;
-    }
+  if (claimed.next == claimed.end) {
     bool more = false;
     if (g.Ordered()) {
       g.units.Finished(std::exchange(l.finished, 0));
@@ -1185,16 +1162,8 @@ bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
   return false;
 }
 
-void LeaveFirstUnit(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
-  const auto first = *std::exchange(l.first_unit, std::nullopt);
-  g.trial->Leave(first, row - l.unit.rows.begin);
-}
-
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {
   SDB_ASSERT(l.has_unit);
-  if (l.first_unit) {
-    LeaveFirstUnit(g, l, l.unit.rows.end);
-  }
   l.has_unit = false;
   ++l.finished;
   if (!g.units.Finish(l.unit)) {

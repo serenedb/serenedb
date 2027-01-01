@@ -32,6 +32,19 @@
 namespace sdb::connector {
 namespace {
 
+std::unique_ptr<FullScanner> MakeScanner(
+  ScanGlobalState& g, ColScanLocalState& l, uint32_t seg,
+  std::span<const irs::ColumnstoreProjection> projections,
+  double read_share = 0, WindowPause pause = {}) {
+  const auto& segment = g.reader[seg];
+  std::vector<MultiColumnCheck> multi;
+  BuildMultiColumnChecks(g, segment, multi);
+  return std::make_unique<FullScanner>(
+    segment, projections, l.seg_cls.active, multi, g.client_context,
+    l.filter_states, g.Bind().share_payloads, read_share,
+    g.distinct_hint ? &l.unread_codes : nullptr, pause);
+}
+
 void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
   const auto& reader = g.reader;
   if (l.full_scanners.size() < reader.size()) {
@@ -46,13 +59,7 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
   l.scanner_seg = l.unit.seg;
   auto& slot = l.full_scanners[l.unit.seg];
   if (!slot || l.doc_cursor < slot->ScannedEnd()) {
-    const auto& segment = reader[l.unit.seg];
-    std::vector<MultiColumnCheck> multi;
-    BuildMultiColumnChecks(g, segment, multi);
-    slot = std::make_unique<FullScanner>(
-      segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
-      l.filter_states, g.Bind().share_payloads, read_share,
-      g.distinct_hint ? &l.unread_codes : nullptr, pause);
+    slot = MakeScanner(g, l, l.unit.seg, g.cs_projections, read_share, pause);
   }
   l.scanner = slot.get();
 }
@@ -195,12 +202,6 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
       }
       l.winner_reader->NoteKeys(output);
     }
-    if (l.first_unit) [[unlikely]] {
-      output.SetChildCardinality(produced);
-      if (g.trial->Look(*l.first_unit, output)) {
-        LeaveFirstUnit(g, l, l.doc_cursor + take);
-      }
-    }
     if (g.NumbersRows()) {
       SDB_ASSERT(produced == live_count);
       output.data[g.numbering_output_idx].Sequence(
@@ -215,15 +216,55 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
   return 0;
 }
 
-void ScanRows(duckdb::ClientContext& context, ScanGlobalState& g,
-              ColScanLocalState& l, duckdb::DataChunk& output) {
-  if (g.trial && g.trial->EndsTrial()) {
-    output.SetChildCardinality(0);
+void StartUnit(const ScanGlobalState& g, ColScanLocalState& l) {
+  const auto& sub = g.reader[l.unit.seg];
+  l.doc_cursor = l.unit.rows.begin;
+  l.doc_end = l.unit.rows.end;
+  l.has_mask = static_cast<bool>(sub.Deleted());
+  l.mask = irs::MakeGenericDocsMask(sub);
+}
+
+void LookAt(ScanGlobalState& g, ColScanLocalState& l, size_t look,
+            duckdb::DataChunk& output) {
+  const auto unit = g.look_units[look];
+  l.unit = g.units.At(g.units.RunOf(unit), unit);
+  l.Classify(g, l.unit.seg);
+  if (l.seg_cls.segment_dead) {
     return;
   }
+  StartUnit(g, l);
+  l.doc_end = std::min(l.doc_end, l.doc_cursor + g.look_rows);
+  const auto scanner = MakeScanner(g, l, l.unit.seg, g.key_projections);
+  l.scanner = scanner.get();
+  if (const auto passed = EmitFromUnit(g, l, output)) {
+    output.SetChildCardinality(passed);
+    g.top_groups->Look(look, output, l.doc_end - l.unit.rows.begin);
+  }
+  output.Reset();
+  l.scanner = nullptr;
+}
+
+void CountKeys(ScanGlobalState& g, duckdb::ClientContext& context) {
+  g.counts = g.top_groups->Counts();
+  g.counts->SetWindows(g.windows);
+  g.cs_projections = std::move(g.key_projections);
+  if (!g.ahead_fields.empty()) {
+    g.ahead_fields.clear();
+    g.ahead_projections.clear();
+    PlanReadAhead(g, context);
+  }
+}
+
+void ScanRows(duckdb::ClientContext& context, ScanGlobalState& g,
+              ColScanLocalState& l, duckdb::DataChunk& output) {
   if (!l.live_sel_data) {
     l.live_sel_data = std::make_shared<duckdb::SelectionData>(
       STANDARD_VECTOR_SIZE + irs::doc_limits::kDocsSlack);
+    if (g.top_groups) {
+      g.top_groups->Choose(
+        context, [&](size_t look) { LookAt(g, l, look, output); },
+        [&] { CountKeys(g, context); });
+    }
     if (g.reads_winners) {
       l.winner_reader = &g.counts->NewReader();
     } else if (g.counts) {
@@ -243,17 +284,13 @@ void ScanRows(duckdb::ClientContext& context, ScanGlobalState& g,
     if (!NextLiveUnit(g, l)) {
       break;
     }
-    const auto& sub = g.reader[l.unit.seg];
-    l.doc_cursor = l.unit.rows.begin;
-    l.doc_end = l.unit.rows.end;
+    StartUnit(g, l);
     if (g.counts) {
       SDB_ASSERT(l.unit.rg_end == l.unit.rg_begin + 1);
       l.first_window = g.segments[l.unit.seg].FirstWindow(l.unit.rg_begin);
     }
     l.counted_end = g.units.FirstRow(l.claimed_run);
     l.counted_rows = g.units.RowsBefore(l.claimed_run);
-    l.has_mask = static_cast<bool>(sub.Deleted());
-    l.mask = irs::MakeGenericDocsMask(sub);
     OpenScanner(g, l);
   }
   output.SetChildCardinality(0);

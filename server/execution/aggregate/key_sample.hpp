@@ -20,38 +20,16 @@
 
 #pragma once
 
-#include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <vector>
 
+#include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/aggregate/group_counts.hpp"
 
 namespace irs {
-
-class KeyLook {
- public:
-  KeyLook(duckdb::ClientContext& context, const GroupKeys& keys, size_t rows)
-    : _keys{context, keys}, _most_rows{rows} {}
-
-  bool Add(duckdb::DataChunk& rows);
-
-  size_t Rows() const { return _rows; }
-  size_t PassedRows() const { return _passed_rows; }
-  HashRuns Runs() const { return _found; }
-
- private:
-  KeyReader _keys;
-  KeyRuns _runs;
-  std::vector<uint64_t> _found;
-  const size_t _most_rows;
-  size_t _rows = 0;
-  size_t _passed_rows = 0;
-};
 
 struct KeySample {
   double rows = 0;
@@ -63,33 +41,29 @@ struct KeySample {
 
 class KeySampler {
  public:
-  static constexpr size_t kMostPlaces = 16;
-  static constexpr size_t kEnoughPlaces = 4;
+  static constexpr size_t kFewestLooks = 4;
+  static constexpr size_t kMostLooks = 16;
 
   KeySampler(duckdb::ClientContext& context, const GroupKeys& keys,
-             size_t places, size_t rows_per_look)
-    : _context{context},
-      _keys{keys},
-      _count{places},
-      _rows_per_look{rows_per_look},
-      _open_places{places} {}
+             size_t looks)
+    : _context{context}, _keys{keys}, _looks(looks) {}
 
-  bool Look(size_t place, duckdb::DataChunk& rows);
-  bool Leave(size_t place, size_t read_rows);
+  size_t Looks() const { return _looks.size(); }
+  duckdb::SharedSteps& Steps() { return _steps; }
+  void Look(size_t look, duckdb::DataChunk& rows, size_t read_rows);
   KeySample Summarize(size_t rows_of_table, size_t limit) const;
 
  private:
-  struct Place {
-    std::unique_ptr<KeyLook> look;
+  struct LookedAt {
+    std::vector<uint64_t> runs;
+    size_t rows = 0;
     size_t read_rows = 0;
   };
 
   duckdb::ClientContext& _context;
   const GroupKeys& _keys;
-  const size_t _count;
-  const size_t _rows_per_look;
-  std::array<Place, kMostPlaces> _places;
-  std::atomic<size_t> _open_places;
+  std::vector<LookedAt> _looks;
+  duckdb::SharedSteps _steps{2};
 };
 
 }  // namespace irs

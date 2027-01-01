@@ -39,77 +39,61 @@ struct SampledKey {
   uint64_t key;
   uint32_t rows;
   uint16_t runs;
-  uint8_t places;
-  uint8_t last_place;
+  uint8_t looks;
+  uint8_t last_look;
 };
 
-double RarerThanTwice(const TimesDrawn& met, double places) {
+double RarerThanTwice(const TimesDrawn& met, double looks) {
   const double least_thrice = std::sqrt(met.thrice) - 1;
   if (least_thrice <= 0) {
     return 0;
   }
   const double twice_for_thrice = met.twice / least_thrice;
-  return std::max(met.once - 2 * (places - 2) / (3 * (places - 1)) *
+  return std::max(met.once - 2 * (looks - 2) / (3 * (looks - 1)) *
                                twice_for_thrice * twice_for_thrice,
                   0.0);
 }
 
 }  // namespace
 
-bool KeyLook::Add(duckdb::DataChunk& rows) {
-  auto& read = _keys.Read(rows);
-  _passed_rows += read.size();
-  if (const size_t left = _most_rows - _rows; read.size() > left) {
-    read.Slice(read, 0, left);
-  }
-  _rows += read.size();
-  const size_t known = _found.size();
-  _found.resize(known + _runs.Find(read));
-  _found.resize(known + _runs.Write(_found.data() + known));
-  return _rows == _most_rows;
-}
-
-bool KeySampler::Look(size_t place, duckdb::DataChunk& rows) {
-  auto& look = _places[place].look;
-  if (!look) {
-    look = std::make_unique<KeyLook>(_context, _keys, _rows_per_look);
-  }
-  return look->Add(rows);
-}
-
-bool KeySampler::Leave(size_t place, size_t read_rows) {
-  _places[place].read_rows = read_rows;
-  return _open_places.fetch_sub(1, std::memory_order_acq_rel) == 1;
+void KeySampler::Look(size_t look, duckdb::DataChunk& rows, size_t read_rows) {
+  KeyReader reader{_context, _keys};
+  KeyRuns runs;
+  auto& keys = reader.Read(rows);
+  auto& [found, passed_rows, all_rows] = _looks[look];
+  found.resize(runs.Find(keys));
+  found.resize(runs.Write(found.data()));
+  passed_rows = keys.size();
+  all_rows = read_rows;
 }
 
 KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
   static constexpr size_t kFrequentKeys = 256;
   static constexpr size_t kSlotsOfTable = size_t{1} << 16;
   KeySample sample;
-  std::vector<const KeyLook*> looks;
+  size_t looks = 0;
   size_t runs = 0;
   double passed_shares = 0;
-  for (const auto& [look, read_rows] : _places) {
-    if (look) {
-      looks.push_back(look.get());
-      runs += look->Runs().size();
-      sample.rows += static_cast<double>(look->Rows());
-      passed_shares += static_cast<double>(look->PassedRows()) /
-                       static_cast<double>(read_rows);
+  for (const auto& look : _looks) {
+    if (look.rows != 0) {
+      ++looks;
+      runs += look.runs.size();
+      sample.rows += static_cast<double>(look.rows);
+      passed_shares +=
+        static_cast<double>(look.rows) / static_cast<double>(look.read_rows);
     }
   }
-  if (looks.size() < std::min(_count, kEnoughPlaces)) {
+  if (looks < kFewestLooks) {
     return sample;
   }
   sample.runs = static_cast<double>(runs);
   std::vector<SampledKey> keys(std::bit_ceil(2 * runs));
-  std::array<int64_t, kMostPlaces + 1> keys_in{};
+  std::array<int64_t, kMostLooks + 1> keys_in{};
   std::vector<const SampledKey*> frequent;
   const size_t runs_of_frequent = runs / kFrequentKeys + 2;
-  uint8_t place = 0;
-  for (const auto* const look : looks) {
-    ++place;
-    for (const uint64_t run : look->Runs()) {
+  for (uint8_t number = 0; const auto& look : _looks) {
+    ++number;
+    for (const uint64_t run : look.runs) {
       const uint64_t key_of_run = HashRun::KeyOf(run);
       auto& key =
         keys[ProbeSlots(keys.size(), HashRun::PartOf(run), [&](size_t at) {
@@ -120,15 +104,15 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
       if (++key.runs == runs_of_frequent) {
         frequent.push_back(&key);
       }
-      if (key.last_place != place) {
-        key.last_place = place;
-        --keys_in[key.places];
-        ++keys_in[++key.places];
+      if (key.last_look != number) {
+        key.last_look = number;
+        --keys_in[key.looks];
+        ++keys_in[++key.looks];
       }
     }
   }
   std::erase_if(frequent, [&](const SampledKey* key) {
-    return 2 * size_t{key->places} <= looks.size();
+    return 2 * size_t{key->looks} <= looks;
   });
   if (frequent.size() > limit) {
     std::ranges::nth_element(frequent, frequent.begin() + limit, std::greater{},
@@ -141,7 +125,7 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
   const TimesDrawn met{.once = static_cast<double>(keys_in[1]),
                        .twice = keys_met_in(2),
                        .thrice = keys_met_in(3)};
-  const auto met_in = static_cast<double>(looks.size());
+  const auto met_in = static_cast<double>(looks);
   const auto known = static_cast<double>(
     absl::c_accumulate(std::span{keys_in}.subspan(1), int64_t{0}));
   const double groups =
@@ -150,13 +134,13 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
                   duckdb::GroupedAggregateHashTable::ResizeThreshold(
                     kSlotsOfTable))) {
     sample.rare_keys = met.once;
-  } else if (looks.size() > 2) {
+  } else {
     sample.rare_keys = RarerThanTwice(met, met_in);
   }
   for (const auto* const key : frequent) {
     sample.rows_of_winners += key->rows;
   }
-  sample.rows_of_table = passed_shares / static_cast<double>(_count) *
+  sample.rows_of_table = passed_shares / static_cast<double>(_looks.size()) *
                          static_cast<double>(rows_of_table);
   return sample;
 }

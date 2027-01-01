@@ -177,11 +177,11 @@ void DeclareStarts(ScanGlobalState& g, const AheadScratch& scratch) {
     DeclareUnits(g, scratch, 0, end, g.ahead_rgs);
     return;
   }
-  for (const auto unit : g.first_units) {
+  for (const auto unit : g.look_units) {
     DeclareUnits(g, scratch, unit, unit + 1, 1);
   }
-  const auto first_rgs = std::min<uint64_t>(g.ahead_rgs, g.first_units.size());
-  const auto rgs = std::max<uint64_t>(1, (g.ahead_rgs - first_rgs) / g.workers);
+  const auto look_rgs = std::min<uint64_t>(g.ahead_rgs, g.look_units.size());
+  const auto rgs = std::max<uint64_t>(1, (g.ahead_rgs - look_rgs) / g.workers);
   for (uint32_t w = 0; w != g.workers; ++w) {
     const auto slice = g.units.SliceOf(w);
     DeclareUnits(g, scratch, slice.next, slice.end, rgs);

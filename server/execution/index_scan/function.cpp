@@ -304,18 +304,14 @@ void CountGroups(ScanGlobalState& g, irs::TopGroups& top) {
         top.Keys().columns.size()) {
     return;
   }
-  g.counts = top.Counts();
-  if (!g.counts) {
-    g.trial = top.IsTrial() ? &top : nullptr;
-    return;
-  }
-  g.reads_winners = g.counts->HasWinners();
-  if (g.reads_winners) {
+  if (top.IsOpen()) {
+    g.top_groups = &top;
+    absl::c_copy_if(g.cs_projections, std::back_inserter(g.key_projections),
+                    is_key);
+  } else if (g.counts = top.Counts(); g.counts) {
+    g.reads_winners = true;
     g.col_filters.clear();
     g.pushed_filters = nullptr;
-  } else {
-    std::erase_if(g.cs_projections,
-                  [&](const auto& projection) { return !is_key(projection); });
   }
 }
 
@@ -689,9 +685,7 @@ double IResearchScanProgress(duckdb::ClientContext&,
                              const duckdb::FunctionData*,
                              const duckdb::GlobalTableFunctionState* gstate_p) {
   const auto& g = irs::utils::downCast<ScanGlobalState>(*gstate_p);
-  const double done = g.units.Progress();
-  return g.counts && done >= 0 ? (g.reads_winners ? 100 + done : done) / 2
-                               : done;
+  return g.reads_winners ? 100 : g.units.Progress();
 }
 
 void IResearchSetScanOrder(

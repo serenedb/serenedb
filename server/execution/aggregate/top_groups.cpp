@@ -30,7 +30,6 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/execution/aggregate/object.hpp"
 #include "server/execution/index_scan/function.hpp"
 #include "server/execution/pipeline/finish_event.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
@@ -156,8 +155,7 @@ std::shared_ptr<TopGroups> TopGroups::TryCreate(
                      absl::c_all_of(keys.expressions, IsColumn);
   scan.top_groups = std::make_shared<TopGroups>(
     std::move(keys), data.group_limit.limit.GetIndex(),
-    data.aggregates.size() - 1,
-    duckdb::AggregateObject::AnyDependsOnOrder(data.aggregates));
+    data.aggregates.size() - 1);
   return scan.top_groups;
 }
 
@@ -168,23 +166,23 @@ std::string_view TopGroups::Way() const {
   return _counts_first ? "counted first" : "pruned while combining";
 }
 
-void TopGroups::StartTrial(duckdb::ClientContext& context, size_t places,
-                           size_t rows, size_t threads) {
-  static constexpr size_t kRowsPerSampled = 1000;
+size_t TopGroups::StartLooks(duckdb::ClientContext& context, size_t looks,
+                             size_t rows, size_t threads) {
+  static constexpr size_t kRowsPerLookedAt = 1000;
   _rows = rows;
   _threads = threads;
-  _sampler = std::make_unique<KeySampler>(
-    context, _keys, places,
-    std::clamp<size_t>(rows / (kRowsPerSampled * places), 1,
-                       STANDARD_VECTOR_SIZE));
+  _sampler = std::make_unique<KeySampler>(context, _keys, looks);
+  return std::clamp<size_t>(rows / (kRowsPerLookedAt * looks), 1,
+                            STANDARD_VECTOR_SIZE);
 }
 
-void TopGroups::Leave(size_t place, size_t read_rows) {
-  if (_sampler->Leave(place, read_rows)) {
-    _counts_first.store(PaysToCount(_sampler->Summarize(_rows, _limit)),
-                        std::memory_order_relaxed);
-    _sampler.reset();
+bool TopGroups::CountsFirst(duckdb::ClientContext& context) {
+  _counts_first = PaysToCount(_sampler->Summarize(_rows, _limit));
+  _read = _counts_first ? Read::Keys : Read::Everything;
+  if (_counts_first) {
+    _counts = std::make_unique<GroupCounts>(context, _keys, _limit, _threads);
   }
+  return _counts_first;
 }
 
 bool TopGroups::PaysToCount(const KeySample& sample) const {
@@ -202,18 +200,9 @@ bool TopGroups::PaysToCount(const KeySample& sample) const {
 bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,
                            duckdb::ClientContext& context,
                            absl::FunctionRef<void(size_t threads)> restart) {
-  const auto threads = duckdb::TaskScheduler::QueryThreads(context);
+  _sampler.reset();
   switch (_read) {
-    case Read::Trial:
-      _sampler.reset();
-      if (!_counts_first) {
-        return false;
-      }
-      restart(threads);
-      _counts = std::make_unique<GroupCounts>(context, _keys, _limit, threads);
-      _read = Read::Counts;
-      break;
-    case Read::Counts:
+    case Read::Keys:
       SDB_PARK_ONCE_ON_FAILURE("pause_between_group_reads");
       _counts->FindWinners();
       _read = Read::Winners;
@@ -225,11 +214,12 @@ bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,
       if (is_proven) {
         return false;
       }
-      restart(threads);
+      restart(duckdb::TaskScheduler::QueryThreads(context));
       _read = Read::Everything;
       break;
     }
     case Read::None:
+    case Read::Open:
     case Read::Everything:
       return false;
   }

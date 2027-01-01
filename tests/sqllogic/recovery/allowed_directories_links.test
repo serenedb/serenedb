@@ -1,0 +1,46 @@
+control substitution on
+
+system ok
+mkdir -p $__TEST_DIR__/adl/allowed $__TEST_DIR__/adl/other/dir && ln -sfn $__TEST_DIR__/adl/other/dir $__TEST_DIR__/adl/allowed/link && echo 'outside' > $__TEST_DIR__/adl/other/f.csv && echo 'inside' > $__TEST_DIR__/adl/allowed/f.csv
+
+
+statement ok
+SET allowed_directories = ['${__TEST_DIR__}/adl/allowed/'];
+
+
+statement ok
+SET enable_external_access = false;
+
+
+query
+SELECT column0 FROM read_csv('${__TEST_DIR__}/adl/allowed/./f.csv', header = false);
+----
+column0
+inside
+
+
+foreach path link/f.csv link/../f.csv ./link/.././f.csv missing/../../other/f.csv ../other/f.csv
+
+statement error
+SELECT column0 FROM read_csv('${__TEST_DIR__}/adl/allowed/${path}', header = false);
+----
+<REGEX>:.*Cannot access file .* - file system operations are disabled by configuration.*
+
+
+endloop
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/adl/allowed/link/../written.csv' (FORMAT csv);
+----
+<REGEX>:.*Cannot access file .* - file system operations are disabled by configuration.*
+
+
+statement error
+SELECT file FROM glob('${__TEST_DIR__}/adl/allowed/link/../*');
+----
+<REGEX>:.*Cannot access file .* - file system operations are disabled by configuration.*
+
+
+system ok
+test ! -e $__TEST_DIR__/adl/other/written.csv

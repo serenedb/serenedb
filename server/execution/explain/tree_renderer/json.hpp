@@ -15,12 +15,11 @@
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include "server/execution/explain/render_tree.hpp"
 #include "server/execution/explain/tree_renderer/tree_renderer.hpp"
 
 namespace duckdb {
-
-class JSONStringWriter;
 
 class JSONTreeRenderer : public TreeRenderer {
  public:

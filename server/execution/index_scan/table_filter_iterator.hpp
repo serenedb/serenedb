@@ -198,6 +198,8 @@ class ColFilterChain {
     // Per-block zonemap verdict, computed once per block: windows ascend, so
     // the cache is re-filled exactly when the anchor leaves `checked`.
     irs::BlockWindow checked{};
+    uint64_t asked_end = 0;
+    uint32_t asked_in_vain = 0;
     // Owned by the worker's ColFilterStateCache, reused across segments.
     duckdb::TableFilterState* state = nullptr;
     irs::ColumnReader::ScanState scan;
@@ -276,6 +278,8 @@ class ColFilterChain {
   // 0 = no skip. Shares the per-filter verdict cache with FilterWindow.
   uint64_t DeadUntil(uint64_t row);
 
+  uint64_t NextLive(uint64_t row);
+
   // Compacts docs[0..n) (and scores[0..n) when non-null, ascending) in place
   // to the rows passing every bound filter, block by block: groups the docs
   // that fall in one columnstore block (zonemap and the codec filter both work
@@ -328,6 +332,9 @@ class ColFilterChain {
                                irs::score_t* scores_out);
 
  private:
+  bool CountsAtOnce() const noexcept;
+  bool CountAtOnce(uint64_t first, uint64_t rows, duckdb::idx_t& total);
+
   duckdb::ClientContext* _context = nullptr;
   ColFilterStateCache* _states = nullptr;
   const irs::SegmentReader* _col_reader = nullptr;

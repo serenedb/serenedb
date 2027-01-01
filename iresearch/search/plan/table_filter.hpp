@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <numeric>
@@ -40,6 +41,7 @@ inline constexpr double kUnknownShare = 1.0;
 
 struct TableFilter {
   static constexpr uint32_t kRun = 2048;
+  static constexpr uint32_t kCounted = 1 << 17;
 
   virtual ~TableFilter() = default;
 
@@ -56,10 +58,16 @@ struct TableFilter {
                           score_t* scores, uint32_t words) = 0;
 
   virtual uint32_t CountRun(doc_id_t first, uint32_t count) {
-    SDB_ASSERT(count <= kRun);
     std::array<doc_id_t, kRun> docs;
-    std::iota(docs.data(), docs.data() + count, first);
-    return Narrow(docs.data(), nullptr, count);
+    uint32_t total = 0;
+    for (uint32_t done = 0; done != count;) {
+      const auto rows = std::min(kRun, count - done);
+      std::iota(docs.data(), docs.data() + rows, first);
+      total += Narrow(docs.data(), nullptr, rows);
+      first += static_cast<doc_id_t>(rows);
+      done += rows;
+    }
+    return total;
   }
 
   virtual void Rewind() {}

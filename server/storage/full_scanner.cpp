@@ -156,6 +156,18 @@ uint64_t FullScanner::OnceDeadUntil(uint64_t row) {
   return row < live.end ? 0 : live.block_end;
 }
 
+uint64_t FullScanner::NextLive(uint64_t row) {
+  if (row >= _live_end) {
+    _live_end = std::numeric_limits<uint64_t>::max();
+  }
+  const auto live = _filters.NextLive(row);
+  const auto* const column = _filters.WindowColumn();
+  if (live != row && live < column->RowCount()) {
+    _live_end = column->RowGroupEnd(live);
+  }
+  return live;
+}
+
 duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
                                   duckdb::DataChunk& output,
                                   const duckdb::SelectionVector* live,

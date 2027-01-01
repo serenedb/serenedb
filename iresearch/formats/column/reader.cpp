@@ -621,6 +621,33 @@ ColumnReader::LiveRows ColumnReader::RowsOnce(ScanState& s,
           .block_end = s.window.end};
 }
 
+bool ColumnReader::CountFilter(ScanState& s, uint64_t first, uint64_t count,
+                               duckdb::TableFilterState& filter_state,
+                               uint64_t& passing) const {
+  NewOutputVector(s);
+  SkipTo(s, first);
+  BeginScanVector(s);
+  const auto& segment = *s.segments.back();
+  if (!segment.function.count || RowsLeft(s) < count ||
+      !segment.function.count(segment, s.st, count, filter_state, passing)) {
+    return false;
+  }
+  Advance(s, count);
+  return true;
+}
+
+uint64_t ColumnReader::NextLive(ScanState& s, uint64_t row,
+                                duckdb::TableFilterState& filter_state) const {
+  NewOutputVector(s);
+  SkipTo(s, row);
+  BeginScanVector(s);
+  const auto& segment = *s.segments.back();
+  return segment.function.next_live
+           ? s.window.begin +
+               segment.function.next_live(segment, s.st, filter_state)
+           : row;
+}
+
 void ColumnReader::GatherScatter(ScanState& s, uint64_t anchor,
                                  const duckdb::SelectionVector& sel,
                                  duckdb::idx_t hits, duckdb::Vector& out,

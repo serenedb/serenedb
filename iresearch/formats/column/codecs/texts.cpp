@@ -822,6 +822,67 @@ class TextScan final : public SegmentScanState {
     }
   }
 
+  bool Count(uint64_t first, uint64_t rows, duckdb::FilterExecutor& executor,
+             uint64_t candidates, uint64_t& passing) {
+    const auto by_blocks = [&](auto&& mask_of) {
+      ForEachPiece(first, rows, [&](const Piece& piece) {
+        passing += CountIn(mask_of(piece.block), piece);
+      });
+      return true;
+    };
+    if (_by_entry.Moved()) {
+      return false;
+    }
+    if (!_part.Dictionary()) {
+      return HasNeedle(executor) && by_blocks([&](uint64_t block) {
+               return NeedleVerdicts(executor, block);
+             });
+    }
+    if (!Judge(executor, candidates, /*can_throw=*/false)) {
+      return false;
+    }
+    if (_kept.None() || _kept.Every()) {
+      passing += _kept.None() ? 0 : rows;
+      return true;
+    }
+    return by_blocks([&](uint64_t block) {
+      return Verdicts(0, 0, {.block = block}, candidates);
+    });
+  }
+
+  uint64_t NextLive(uint64_t at, duckdb::FilterExecutor& executor) {
+    const uint64_t rows = _part.Rows();
+    const uint64_t candidates = rows - at;
+    const auto by_blocks = [&](auto&& mask_of) {
+      while (at < rows) {
+        const Piece left{
+          .block = at / kBlockRows,
+          .at = at % kBlockRows,
+          .rows = std::min<uint64_t>(kBlockRows - at % kBlockRows, rows - at)};
+        if (CountIn(mask_of(left.block), left) != 0) {
+          return at;
+        }
+        at += left.rows;
+      }
+      return rows;
+    };
+    if (_by_entry.Moved()) {
+      return at;
+    }
+    if (!_part.Dictionary()) {
+      return HasNeedle(executor) ? by_blocks([&](uint64_t block) {
+        return NeedleVerdicts(executor, block);
+      })
+                                 : at;
+    }
+    if (!Judge(executor, candidates, /*can_throw=*/false) || _kept.Every()) {
+      return at;
+    }
+    return _kept.None() ? rows : by_blocks([&](uint64_t block) {
+      return Verdicts(0, 0, {.block = block}, candidates);
+    });
+  }
+
   uint64_t RowsOnce() {
     return _by_entry.Once() ? _part.Entries() + (_part.Nulls().Any() ? 1 : 0)
                             : _part.Rows();
@@ -1850,6 +1911,21 @@ uint64_t RowsOnce(ColumnScanState& state) {
   return ScanOf<O>(state).RowsOnce();
 }
 
+template<ColumnOutput O>
+bool Count(const ColumnSegment& segment, ColumnScanState& state, uint64_t rows,
+           duckdb::TableFilterState& filter_state, uint64_t& passing) {
+  const uint64_t first = state.GetPositionInSegment();
+  return ScanOf<O>(state).Count(first, rows, *filter_state.executor,
+                                segment.count - first, passing);
+}
+
+template<ColumnOutput O>
+uint64_t NextLive(const ColumnSegment&, ColumnScanState& state,
+                  duckdb::TableFilterState& filter_state) {
+  return ScanOf<O>(state).NextLive(state.GetPositionInSegment(),
+                                   *filter_state.executor);
+}
+
 void Describe(const ColumnSegment& segment, std::string& out) {
   TextPart part{segment};
   part.OpenTexts(PoolOf(segment));
@@ -1866,6 +1942,8 @@ constexpr ReadFunctions kRead{
   .fetch_rows = FetchRows<O>,
   .describe = Describe,
   .rows_once = RowsOnce<O>,
+  .count = Count<O>,
+  .next_live = NextLive<O>,
   .reads_front = kMeasured<O>,
   .filters_only_selected = true,
 };

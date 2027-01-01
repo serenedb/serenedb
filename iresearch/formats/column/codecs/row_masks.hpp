@@ -119,6 +119,18 @@ IRS_FORCE_INLINE void PickNulls(const uint64_t* valid, duckdb::idx_t from,
   }
 }
 
+inline uint64_t CountIn(const uint64_t* mask, const Piece& piece) noexcept {
+  uint64_t count = 0;
+  const auto end = piece.at + piece.rows;
+  for (auto from = piece.at; from != end;) {
+    const auto to = std::min<duckdb::idx_t>(end, (from / 64 + 1) * 64);
+    count += static_cast<uint64_t>(
+      std::popcount(mask[from / 64] >> from % 64 & LowBits(to - from)));
+    from = to;
+  }
+  return count;
+}
+
 enum class NullsIn : uint8_t {
   Nowhere,
   Values,

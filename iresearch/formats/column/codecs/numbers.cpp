@@ -449,6 +449,82 @@ void FinishMask(NumberPart<U>& part, ValueFilter<U>& filter,
 }
 
 template<typename U>
+ValueFilter<U>& FilterOf(const ColumnSegment& segment, ColumnScanState& state,
+                         duckdb::TableFilterState& filter_state) {
+  auto& scan = utils::downCast<NumberScan<U>>(*state.scan_state);
+  if (!scan.filter) [[unlikely]] {
+    scan.filter =
+      std::make_unique<ValueFilter<U>>(segment.stats.GetType(), filter_state,
+                                       scan.set_bounds, state.dynamic_filter);
+  }
+  scan.filter->Begin();
+  return *scan.filter;
+}
+
+template<typename U>
+bool Count(const ColumnSegment& segment, ColumnScanState& state, uint64_t rows,
+           duckdb::TableFilterState& filter_state, uint64_t& passing) {
+  auto& scan = utils::downCast<NumberScan<U>>(*state.scan_state);
+  auto& part = scan.part;
+  auto& filter = FilterOf<U>(segment, state, filter_state);
+  const uint64_t first = state.GetPositionInSegment();
+  const uint64_t candidates = segment.count - first;
+  const bool nulls = part.Nulls().Any();
+  ForEachPiece(first, rows, [&](const Piece& piece) {
+    FoundPiece found;
+    found.piece = piece;
+    found.found = filter.Find(part, piece.block, candidates, found.mask.data());
+    if (!nulls && found.found == Found::None) {
+      return;
+    }
+    if (!nulls && found.found == Found::Every) {
+      passing += piece.rows;
+      return;
+    }
+    FinishMask(part, filter, found);
+    passing += CountIn(found.mask.data(), piece);
+  });
+  return true;
+}
+
+template<typename U>
+uint64_t NextLive(const ColumnSegment& segment, ColumnScanState& state,
+                  duckdb::TableFilterState& filter_state) {
+  auto& scan = utils::downCast<NumberScan<U>>(*state.scan_state);
+  auto& part = scan.part;
+  auto& filter = FilterOf<U>(segment, state, filter_state);
+  uint64_t at = state.GetPositionInSegment();
+  const uint64_t candidates = segment.count - at;
+  while (at < segment.count) {
+    const uint64_t block = at / kBlockRows;
+    auto& last = scan.last;
+    if (last.found == Found::Some && last.piece.block == block) {
+      return at;
+    }
+    FoundPiece found;
+    found.piece.block = block;
+    found.found = filter.Find(part, block, candidates, found.mask.data());
+    if (found.found == Found::Unread || found.found == Found::Every) {
+      return at;
+    }
+    FinishMask(part, filter, found);
+    const Piece left{.block = block,
+                     .at = at % kBlockRows,
+                     .rows = std::min<uint64_t>(kBlockRows - at % kBlockRows,
+                                                segment.count - at)};
+    if (CountIn(found.mask.data(), left) != 0) {
+      if (!state.dynamic_filter) {
+        last = found;
+        last.found = Found::Some;
+      }
+      return at;
+    }
+    at += left.rows;
+  }
+  return segment.count;
+}
+
+template<typename U>
 void FilterFew(NumberPart<U>& part, ValueFilter<U>& filter, uint64_t first,
                idx_t count, duckdb::Vector& result,
                duckdb::SelectionVector& sel, idx_t& sel_count,
@@ -487,13 +563,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
   SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
   auto& scan = utils::downCast<NumberScan<U>>(*state.scan_state);
   auto& part = scan.part;
-  if (!scan.filter) [[unlikely]] {
-    scan.filter =
-      std::make_unique<ValueFilter<U>>(segment.stats.GetType(), filter_state,
-                                       scan.set_bounds, state.dynamic_filter);
-  }
-  auto& filter = *scan.filter;
-  filter.Begin();
+  auto& filter = FilterOf<U>(segment, state, filter_state);
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   const uint64_t first = state.GetPositionInSegment();
   if (AreFew(sel_count, count)) {
@@ -773,6 +843,8 @@ constexpr ReadFunctions kRead{
   .scan_nulls = ScanNulls<StoredOf<T>>,
   .fetch_rows = FetchRows<T>,
   .describe = Describe<StoredOf<T>>,
+  .count = Count<StoredOf<T>>,
+  .next_live = NextLive<StoredOf<T>>,
 };
 
 template<typename T>

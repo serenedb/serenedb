@@ -80,7 +80,10 @@ class FullScanner {
     if (!_multi.empty()) {
       dead_end = std::max(dead_end, MultiDeadUntil(row));
     }
-    return _once && dead_end <= row ? OnceDeadUntil(row) : dead_end;
+    if (dead_end > row) {
+      return dead_end;
+    }
+    return _once ? OnceDeadUntil(row) : _filters.Empty() ? 0 : NextLive(row);
   }
 
   uint64_t LiveEnd() const noexcept { return _live_end; }
@@ -105,6 +108,7 @@ class FullScanner {
   void FillAbsent(duckdb::DataChunk& output) const;
   uint64_t MultiDeadUntil(uint64_t row);
   uint64_t OnceDeadUntil(uint64_t row);
+  uint64_t NextLive(uint64_t row);
 
   struct MultiFilter {
     const duckdb::ExpressionFilter* filter;

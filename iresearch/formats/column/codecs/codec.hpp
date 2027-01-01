@@ -154,6 +154,11 @@ struct ReadFunctions {
                      duckdb::idx_t result_offset);
   void (*describe)(const ColumnSegment& segment, std::string& out) = nullptr;
   uint64_t (*rows_once)(ColumnScanState& state) = nullptr;
+  bool (*count)(const ColumnSegment& segment, ColumnScanState& state,
+                uint64_t rows, duckdb::TableFilterState& filter_state,
+                uint64_t& passing) = nullptr;
+  uint64_t (*next_live)(const ColumnSegment& segment, ColumnScanState& state,
+                        duckdb::TableFilterState& filter_state) = nullptr;
   bool reads_front = false;
   bool filters_only_selected = false;
 };

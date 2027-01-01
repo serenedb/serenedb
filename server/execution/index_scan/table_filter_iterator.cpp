@@ -690,14 +690,44 @@ bool ColFilterChain::AdmitRows(uint64_t row) {
   return true;
 }
 
+bool ColFilterChain::CountsAtOnce() const noexcept {
+  if (!_rows.empty() || _cols.size() != 1) {
+    return false;
+  }
+  const auto& f = _cols.front();
+  return !f.nested && !f.state->can_throw && f.output_slots.empty() &&
+         f.null_check == NullCheckKind::None && !f.reader->InMemory() &&
+         !f.reader->Patched();
+}
+
+bool ColFilterChain::CountAtOnce(uint64_t first, uint64_t rows,
+                                 duckdb::idx_t& total) {
+  auto& f = _cols.front();
+  if (f.verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
+    total += rows;
+    return true;
+  }
+  return f.reader->CountFilter(f.scan, first, rows, *f.column_state, total);
+}
+
 duckdb::idx_t ColFilterChain::CountRows(uint64_t first, duckdb::idx_t count) {
   if (Empty()) {
     return count;
   }
   const auto* const window_col = WindowColumn();
+  const bool at_once = CountsAtOnce();
   duckdb::idx_t total = 0;
   for (const uint64_t end = first + count; first != end;) {
+    if (const auto dead = DeadUntil(first); dead > first) {
+      first = std::min<uint64_t>(dead, end);
+      continue;
+    }
     const uint64_t rg_end = window_col ? window_col->RowGroupEnd(first) : end;
+    if (const auto rows = std::min<uint64_t>(end, rg_end) - first;
+        at_once && CountAtOnce(first, rows, total)) {
+      first += rows;
+      continue;
+    }
     const auto span =
       std::min<uint64_t>({end, rg_end, first + STANDARD_VECTOR_SIZE}) - first;
     _sel.Initialize(_sel_data);
@@ -981,6 +1011,30 @@ uint64_t ColFilterChain::DeadUntil(uint64_t row) {
     }
   }
   return dead_end;
+}
+
+uint64_t ColFilterChain::NextLive(uint64_t row) {
+  constexpr uint32_t kMostInVain = 8;
+  if (_movable == 0) {
+    return row;
+  }
+  auto& f = _cols[_order[_adaptive ? _adaptive->GetPermutation()[0] : 0]];
+  if (f.nested || f.state->can_throw || f.null_check != NullCheckKind::None ||
+      row >= f.reader->RowCount() || f.reader->InMemory() ||
+      f.reader->Patched() ||
+      f.verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
+    return row;
+  }
+  if (f.asked_end != f.checked.end) {
+    f.asked_end = f.checked.end;
+    f.asked_in_vain = 0;
+  }
+  if (f.asked_in_vain == kMostInVain) {
+    return row;
+  }
+  const auto live = f.reader->NextLive(f.scan, row, *f.column_state);
+  f.asked_in_vain = live == row ? f.asked_in_vain + 1 : 0;
+  return live;
 }
 
 void ColFilterChain::FinishOutputs(uint64_t anchor, duckdb::idx_t span,

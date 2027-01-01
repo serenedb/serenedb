@@ -264,6 +264,13 @@ class ColumnReader {
 
   LiveRows RowsOnce(ScanState& s, uint64_t row) const;
 
+  bool CountFilter(ScanState& s, uint64_t first, uint64_t count,
+                   duckdb::TableFilterState& filter_state,
+                   uint64_t& passing) const;
+
+  uint64_t NextLive(ScanState& s, uint64_t row,
+                    duckdb::TableFilterState& filter_state) const;
+
   virtual uint64_t GatherCursor(const ScanState& s) const noexcept {
     return s.window.begin + s.st.offset_in_column;
   }

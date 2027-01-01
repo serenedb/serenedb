@@ -58,7 +58,8 @@ class Walk : public Root {
           continue;
         }
         if constexpr (kWholeRuns) {
-          total += _table.CountRun(live, _node.Pass(doc, max, kRun));
+          total += _table.CountRun(
+            live, _node.Pass(doc, max, detail::TableFilter::kCounted));
         } else {
           const auto n = lead::Gather(_node, doc, max, _docs.data(), kRun);
           total += _table.Run(_docs.data(), nullptr, n);

@@ -111,10 +111,6 @@ idx_t TupleDataChunkIterator::GetCurrentChunkIndex() const {
   return chunk_index;
 }
 
-TupleDataChunkState& TupleDataChunkIterator::GetChunkState() {
-  return state.chunk_state;
-}
-
 data_ptr_t* TupleDataChunkIterator::GetRowLocations() {
   return FlatVector::GetDataMutable<data_ptr_t>(
     state.chunk_state.row_locations);

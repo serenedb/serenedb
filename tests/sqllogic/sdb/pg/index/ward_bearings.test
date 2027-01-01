@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE minimap (id INT PRIMARY KEY, target TEXT, path FLOAT[17]);
+
+statement ok
+CREATE INDEX wards ON minimap USING inverted (id, path ivf (metric = 'l1')) INCLUDE (target);
+
+statement ok
+CREATE INDEX bearings ON minimap USING inverted (id, path ivf (metric = 'cosine')) INCLUDE (target);
+
+statement ok
+CREATE MACRO aim(x, y) AS list_resize([x, y], 17, 0)::FLOAT[17];
+
+statement count 5
+INSERT INTO minimap VALUES
+    (1, 'Pudge', aim(3, 4)), (2, 'Chinchopa', aim(6, 8)), (3, 'Lion', aim(4, 3)),
+    (4, 'Storm', aim(-4, -3)), (5, 'Riki', NULL);
+
+statement ok
+VACUUM (FLUSH_TABLE) minimap;
+
+query
+SELECT target, l1_norm(path) AS steps, l2_norm(path) AS distance,
+       path <#> aim(3, 4) AS negative_dot, round(abs(path <=> aim(3, 4)), 2) AS cosine_distance
+FROM minimap ORDER BY id;
+----
+target	steps	distance	negative_dot	cosine_distance
+Pudge	7	5	-25	0
+Chinchopa	14	10	-50	0
+Lion	7	5	-24	0.04
+Storm	7	5	24	1.96
+Riki	NULL	NULL	NULL	NULL
+
+query
+SELECT target FROM wards ORDER BY path <+> aim(3, 5) LIMIT 3;
+----
+target
+Pudge
+Lion
+Chinchopa
+
+query
+SELECT target FROM (SELECT id, target FROM bearings ORDER BY path <=> aim(3, 4) LIMIT 2) t ORDER BY id;
+----
+target
+Pudge
+Chinchopa

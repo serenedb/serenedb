@@ -17,17 +17,6 @@
 
 namespace duckdb {
 
-ColumnDataRef::ColumnDataRef(
-  optionally_owned_ptr<ColumnDataCollection> collection_p,
-  std::vector<Identifier> expected_names)
-  : TableRef(TableReferenceType::COLUMN_DATA),
-    expected_names(std::move(expected_names)),
-    collection(std::move(collection_p)) {}
-
-std::string ColumnDataRef::ToString() const {
-  return BaseToString(collection->ToString(), expected_names);
-}
-
 void ColumnDataRef::VerifyCollection(const Deserializer& deserializer) const {
   deserializer.RequirePart("collection", collection);
   if (expected_names.size() > collection->ColumnCount()) {

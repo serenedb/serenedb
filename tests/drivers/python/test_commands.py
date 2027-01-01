@@ -86,6 +86,13 @@ def test_serenedb_server_takes_the_arguments_after_its_name(
     assert "positional" not in out
 
 
+def test_the_help_of_the_unit_tests_ends_cleanly() -> None:
+    r = _run(SERENEDB_BIN, "test", "--help")
+    if "unknown command 'test'" in r.stderr:
+        pytest.skip("this build has no unit tests")
+    assert r.returncode == 1, r
+
+
 def test_serened_is_the_server_whatever_its_first_argument() -> None:
     r = _run(SERENED_BIN, "psql", "--help")
     out = r.stdout + r.stderr

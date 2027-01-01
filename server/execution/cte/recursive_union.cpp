@@ -11,10 +11,13 @@
 
 #include <absl/algorithm/container.h>
 
+#include <bit>
+
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "server/execution/collection/radix_partitioning.hpp"
 #include "server/execution/cte/recursive_union_state.hpp"
 #include "server/execution/scan/column_data_scan.hpp"
 
@@ -107,68 +110,48 @@ std::unique_ptr<LocalSinkState> RecursiveCTEUnionState::GetLocalSinkState(
   return std::make_unique<RecursiveCTEUnionLocalState>(context.client, op);
 }
 
-void RecursiveCTEUnionState::InitializeSharedOutputAppend() {
-  CurrentOutputTable().InitializeAppend(CurrentOutputAppendState());
-}
-
 void RecursiveCTEUnionState::AppendOutput(DataChunk& chunk) {
-  const auto collect_metrics = metrics.Enabled();
-  const auto before_lock = collect_metrics ? TimePoint::Tick() : TimePoint();
-  absl::MutexLock guard(intermediate_table_lock);
-  const auto after_lock = collect_metrics ? TimePoint::Tick() : TimePoint();
-  CurrentOutputTable().Append(CurrentOutputAppendState(), chunk);
-  if (collect_metrics) {
-    const auto after_work = TimePoint::Tick();
-    RecordSinkMetrics(
-      NumericCast<idx_t>(TimePoint::ElapsedNanos(before_lock, after_lock)),
-      NumericCast<idx_t>(TimePoint::ElapsedNanos(after_lock, after_work)),
-      chunk.size());
-  }
+  UpdateOutput(chunk.size(), [&] {
+    CurrentOutputTable().Append(CurrentOutputAppendState(), chunk);
+  });
 }
 
 void RecursiveCTEUnionState::CombineOutput(ColumnDataCollection& output) {
-  const auto collect_metrics = metrics.Enabled();
-  const auto before_lock = collect_metrics ? TimePoint::Tick() : TimePoint();
-  absl::MutexLock guard(intermediate_table_lock);
-  const auto after_lock = collect_metrics ? TimePoint::Tick() : TimePoint();
-  const auto row_count = output.Count();
-  CurrentOutputTable().Combine(output);
-  if (collect_metrics) {
-    const auto after_work = TimePoint::Tick();
-    RecordSinkMetrics(
-      NumericCast<idx_t>(TimePoint::ElapsedNanos(before_lock, after_lock)),
-      NumericCast<idx_t>(TimePoint::ElapsedNanos(after_lock, after_work)),
-      row_count);
+  UpdateOutput(output.Count(), [&] { CurrentOutputTable().Combine(output); });
+}
+
+template<typename FindGroups>
+idx_t RecursiveCTEUnionState::KeepNewRows(absl::Mutex& lock, DataChunk& chunk,
+                                          SelectionVector& new_groups,
+                                          bool record_sink_metrics,
+                                          FindGroups&& find_groups) {
+  const auto candidate_count = chunk.size();
+  record_sink_metrics &= metrics.Enabled();
+  Stopwatch watch(record_sink_metrics);
+  absl::MutexLock guard(lock);
+  const auto wait_ns = watch.Lap();
+  if (metrics.Enabled()) {
+    metrics.RecordHashRows(candidate_count);
   }
+  const auto new_group_count = find_groups();
+  chunk.Slice(new_groups, new_group_count);
+  if (record_sink_metrics) {
+    const auto work_ns = watch.Lap();
+    GetEpochMetrics().RecordDistinctGrouping(candidate_count, new_group_count,
+                                             work_ns);
+    RecordSinkMetrics(wait_ns, work_ns, candidate_count);
+  }
+  return new_group_count;
 }
 
 void RecursiveCTEUnionState::SinkSerialDistinct(
   DataChunk& chunk, RecursiveCTEUnionLocalState& lstate) {
   D_ASSERT(ht);
-  const auto collect_metrics = metrics.Enabled();
-  const auto candidate_count = chunk.size();
-  const auto before_lock = collect_metrics ? TimePoint::Tick() : TimePoint();
-  idx_t new_group_count;
-  {
-    absl::MutexLock guard(intermediate_table_lock);
-    const auto after_lock = collect_metrics ? TimePoint::Tick() : TimePoint();
-    if (collect_metrics) {
-      metrics.RecordHashRows(candidate_count);
-    }
-    new_group_count =
-      ht->FindOrCreateGroups(chunk, lstate.dummy_addresses, lstate.new_groups);
-    chunk.Slice(lstate.new_groups, new_group_count);
-    if (collect_metrics) {
-      const auto after_work = TimePoint::Tick();
-      GetEpochMetrics().RecordDistinctGrouping(
-        candidate_count, new_group_count,
-        NumericCast<idx_t>(TimePoint::ElapsedNanos(after_lock, after_work)));
-      RecordSinkMetrics(
-        NumericCast<idx_t>(TimePoint::ElapsedNanos(before_lock, after_lock)),
-        NumericCast<idx_t>(TimePoint::ElapsedNanos(after_lock, after_work)),
-        candidate_count);
-    }
-  }
+  const auto new_group_count =
+    KeepNewRows(intermediate_table_lock, chunk, lstate.new_groups, true, [&] {
+      return ht->FindOrCreateGroups(chunk, lstate.dummy_addresses,
+                                    lstate.new_groups);
+    });
   if (new_group_count > 0) {
     lstate.output->Append(lstate.append_state, chunk);
   }
@@ -187,9 +170,10 @@ void RecursiveCTEUnionState::SinkDistinct(DataChunk& chunk,
   chunk.Hash(lstate.hashes);
   lstate.hashes.Flatten();
   auto hash_data = FlatVector::GetData<hash_t>(lstate.hashes);
-  const auto partition_mask = partitions.size() - 1;
+  const auto radix_bits = std::countr_zero(partitions.size());
   for (idx_t row_idx = 0; row_idx < chunk.size(); row_idx++) {
-    const auto partition_idx = hash_data[row_idx] & partition_mask;
+    const auto partition_idx =
+      RadixPartitioning::ApplyMask(hash_data[row_idx], radix_bits);
     auto& partition_count = lstate.partition_counts[partition_idx];
     lstate.partition_selections[partition_idx].set_index(partition_count++,
                                                          row_idx);
@@ -208,32 +192,13 @@ void RecursiveCTEUnionState::SinkDistinct(DataChunk& chunk,
                                   lstate.partition_selections[partition_idx],
                                   partition_count);
     auto& partition = *partitions[partition_idx];
-    const auto collect_sink_metrics = metrics.Enabled() && record_sink_metrics;
-    const auto before_lock =
-      collect_sink_metrics ? TimePoint::Tick() : TimePoint();
-    idx_t new_group_count;
-    {
-      absl::MutexLock guard(partition.lock);
-      const auto after_lock =
-        collect_sink_metrics ? TimePoint::Tick() : TimePoint();
-      if (metrics.Enabled()) {
-        metrics.RecordHashRows(partition_count);
-      }
-      new_group_count = partition.ht.FindOrCreateGroups(
-        lstate.partition_chunk, lstate.partition_hashes, lstate.dummy_addresses,
-        lstate.new_groups);
-      lstate.partition_chunk.Slice(lstate.new_groups, new_group_count);
-      if (collect_sink_metrics) {
-        const auto after_work = TimePoint::Tick();
-        GetEpochMetrics().RecordDistinctGrouping(
-          partition_count, new_group_count,
-          NumericCast<idx_t>(TimePoint::ElapsedNanos(after_lock, after_work)));
-        RecordSinkMetrics(
-          NumericCast<idx_t>(TimePoint::ElapsedNanos(before_lock, after_lock)),
-          NumericCast<idx_t>(TimePoint::ElapsedNanos(after_lock, after_work)),
-          partition_count);
-      }
-    }
+    const auto new_group_count =
+      KeepNewRows(partition.lock, lstate.partition_chunk, lstate.new_groups,
+                  record_sink_metrics, [&] {
+                    return partition.ht.FindOrCreateGroups(
+                      lstate.partition_chunk, lstate.partition_hashes,
+                      lstate.dummy_addresses, lstate.new_groups);
+                  });
     if (emit_rows && new_group_count > 0) {
       lstate.output->Append(lstate.append_state, lstate.partition_chunk);
     }
@@ -248,8 +213,7 @@ void RecursiveCTEUnionState::PromoteDistinctState(ClientContext& context,
   }
   D_ASSERT(ht);
   const auto migrated_rows = ht->Count();
-  const auto promotion_start =
-    metrics.Enabled() ? TimePoint::Tick() : TimePoint();
+  Stopwatch watch(metrics.Enabled());
   distinct_partitions.reserve(partition_count);
   for (idx_t partition_idx = 0; partition_idx < partition_count;
        partition_idx++) {
@@ -272,10 +236,8 @@ void RecursiveCTEUnionState::PromoteDistinctState(ClientContext& context,
   }
   ht.reset();
   if (metrics.Enabled()) {
-    const auto promotion_end = TimePoint::Tick();
-    const auto elapsed_us = NumericCast<idx_t>(
-      TimePoint::ElapsedMicros(promotion_start, promotion_end));
-    metrics.LogDistinctPromotion(partition_count, migrated_rows, elapsed_us);
+    metrics.LogDistinctPromotion(partition_count, migrated_rows,
+                                 watch.Lap() / 1000);
   }
 }
 
@@ -355,14 +317,6 @@ ColumnDataAppendState& RecursiveCTEUnionState::CurrentOutputAppendState() {
     return intermediate_append_state;
   }
   return working_append_state;
-}
-
-void RecursiveCTEUnionState::AdvanceIterationBuffers() {
-  output_is_working = !output_is_working;
-}
-
-void RecursiveCTEUnionState::ResetCurrentOutputTableForReuse() {
-  CurrentOutputTable().ResetForReuse();
 }
 
 void RecursiveCTEUnionState::RebindRecursiveScans() {

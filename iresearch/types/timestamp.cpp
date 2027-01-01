@@ -27,8 +27,8 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/time_zone_names.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/windows.hpp"
 
@@ -177,7 +177,6 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(
       }
       auto tz_name = str + pos;
       for (; pos < len && CharacterIsTimeZone(str[pos]); ++pos) {
-        continue;
       }
       auto tz_len = str + pos - tz_name;
       if (tz_len) {
@@ -240,35 +239,6 @@ TimestampCastResult Timestamp::TryConvertTimestamp(
                 : TimestampCastResult::SUCCESS;
 }
 
-bool Timestamp::TryFromTimestampNanos(timestamp_t input, int32_t nanos,
-                                      timestamp_ns_t& result) {
-  if (!input.IsFinite()) {
-    result.value = input.value;
-    return true;
-  }
-  const auto value =
-    hugeint_t(input.value) * hugeint_t(Interval::NANOS_PER_MICRO) +
-    hugeint_t(nanos);
-  return Hugeint::TryCast(value, result.value) && result.IsFinite();
-}
-
-TimestampCastResult Timestamp::TryConvertTimestamp(
-  const char* str, idx_t len, timestamp_ns_t& result, bool use_offset,
-  bool strict, optional_ptr<bool> month_range) {
-  int32_t nanos = 0;
-  timestamp_t micros;
-  auto success = TryConvertTimestamp(str, len, micros, use_offset, &nanos,
-                                     strict, month_range);
-  if (success != TimestampCastResult::SUCCESS &&
-      success != TimestampCastResult::STRICT_UTC) {
-    return success;
-  }
-  if (!TryFromTimestampNanos(micros, nanos, result)) {
-    return TimestampCastResult::ERROR_INCORRECT_FORMAT;
-  }
-  return success;
-}
-
 std::string Timestamp::FormatError(std::string_view str) {
   return absl::StrCat(
     "invalid timestamp field format: \"", str,
@@ -280,40 +250,6 @@ std::string Timestamp::UnsupportedTimezoneError(std::string_view str) {
                       "\" has a timestamp that is not UTC.\nUse the "
                       "TIMESTAMPTZ type with the ICU extension loaded "
                       "to handle non-UTC timestamps.");
-}
-
-std::string Timestamp::RangeError(std::string_view str) {
-  return absl::StrCat("timestamp field value out of range: \"", str, "\"");
-}
-
-std::string Timestamp::FormatError(string_t str) {
-  return Timestamp::FormatError(str.AsView());
-}
-
-std::string Timestamp::UnsupportedTimezoneError(string_t str) {
-  return Timestamp::UnsupportedTimezoneError(str.AsView());
-}
-
-std::string Timestamp::RangeError(string_t str) {
-  return Timestamp::RangeError(str.AsView());
-}
-
-timestamp_t Timestamp::FromCString(const char* str, idx_t len, bool use_offset,
-                                   optional_ptr<int32_t> nanos) {
-  timestamp_t result;
-  switch (Timestamp::TryConvertTimestamp(str, len, result, use_offset, nanos)) {
-    case TimestampCastResult::SUCCESS:
-    case TimestampCastResult::STRICT_UTC:
-      break;
-    case TimestampCastResult::ERROR_NON_UTC_TIMEZONE:
-      throw ConversionException(
-        UnsupportedTimezoneError(std::string_view(str, len)));
-    case TimestampCastResult::ERROR_INCORRECT_FORMAT:
-      throw ConversionException(FormatError(std::string_view(str, len)));
-    case TimestampCastResult::ERROR_RANGE:
-      throw ConversionException(RangeError(std::string_view(str, len)));
-  }
-  return result;
 }
 
 static bool TryParsePostgresUTCOffset(const char* str, idx_t& pos, idx_t len,
@@ -453,42 +389,20 @@ bool Timestamp::TryParseUTCOffset(const char* str, idx_t& pos, idx_t len,
   return true;
 }
 
-timestamp_t Timestamp::FromString(const std::string& str, bool use_offset) {
-  return Timestamp::FromCString(str.c_str(), str.size(), use_offset);
-}
-
 std::string Timestamp::ToString(timestamp_t timestamp) {
   char buffer[TimestampToStringCast::MAX_LENGTH];
   return std::string(buffer, TimestampToStringCast::Write(timestamp, buffer));
 }
 
-date_t Timestamp::GetDate(timestamp_t timestamp) {
-  if (timestamp == timestamp_t::infinity()) [[unlikely]] {
-    return date_t::infinity();
-  }
-  if (timestamp == timestamp_t::ninfinity()) [[unlikely]] {
-    return date_t::ninfinity();
-  }
-  return date_t(UnsafeNumericCast<int32_t>(
-    (timestamp.value + (timestamp.value < 0)) / Interval::MICROS_PER_DAY -
-    (timestamp.value < 0)));
-}
-
-date_t Timestamp::GetDateNS(timestamp_ns_t timestamp) {
-  if (timestamp == timestamp_ns_t::infinity()) [[unlikely]] {
-    return date_t::infinity();
-  }
-  if (timestamp == timestamp_ns_t::ninfinity()) [[unlikely]] {
-    return date_t::ninfinity();
-  }
-  return date_t(UnsafeNumericCast<int32_t>(
-    (timestamp.value + (timestamp.value < 0)) / Interval::NANOS_PER_DAY -
-    (timestamp.value < 0)));
+[[noreturn, gnu::noinline]] void Timestamp::ThrowOutOfRange() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("timestamp out of range"));
 }
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowInfiniteTime(
   const char* type) {
-  throw ConversionException("Can't get %s of infinite TIMESTAMP", type);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("Can't get ", type, " of infinite TIMESTAMP"));
 }
 
 bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz,
@@ -505,13 +419,15 @@ bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz,
 }
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowDatetimeRange() {
-  throw ConversionException("Date and time not in timestamp range");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("Date and time not in timestamp range"));
 }
 
 void Timestamp::Convert(timestamp_t timestamp, date_t& out_date,
                         dtime_t& out_time) {
   if (!timestamp.IsFinite()) [[unlikely]] {
-    throw ConversionException("Date out of range in timestamp conversion");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Date out of range in timestamp conversion"));
   }
   int64_t days = 0;
   SplitCivilDays<CIVIL_MICROS_PER_DAY>(timestamp.value, days, out_time.value);
@@ -520,11 +436,15 @@ void Timestamp::Convert(timestamp_t timestamp, date_t& out_date,
 
 void Timestamp::Convert(timestamp_ns_t input, date_t& out_date,
                         dtime_t& out_time, int32_t& out_nanos) {
-  out_date = Timestamp::GetDateNS(input);
-  auto time_nanos = Timestamp::GetTimeNs(input).value;
-  out_time = dtime_t(time_nanos / Interval::NANOS_PER_MICRO);
-  out_nanos =
-    UnsafeNumericCast<int32_t>(time_nanos % Interval::NANOS_PER_MICRO);
+  if (!input.IsFinite()) [[unlikely]] {
+    ThrowInfiniteTime("TIME_NS");
+  }
+  int64_t days;
+  int64_t nanos;
+  SplitCivilDays<CIVIL_NANOS_PER_DAY>(input.value, days, nanos);
+  out_date = date_t(static_cast<int32_t>(days));
+  out_time = dtime_t(nanos / Interval::NANOS_PER_MICRO);
+  out_nanos = static_cast<int32_t>(nanos % Interval::NANOS_PER_MICRO);
 }
 
 timestamp_t Timestamp::GetCurrentTimestamp() {
@@ -536,36 +456,14 @@ timestamp_t Timestamp::GetCurrentTimestamp() {
 }
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowEpochRange(const char* unit) {
-  throw ConversionException("Could not convert Timestamp(%s) to Timestamp(US)",
-                            unit);
-}
-
-timestamp_t Timestamp::FromEpochMicroSeconds(int64_t micros) {
-  return timestamp_t(micros);
-}
-
-timestamp_t Timestamp::FromEpochNanoSecondsPossiblyInfinite(int64_t ns) {
-  if (ns == std::numeric_limits<int64_t>::max()) {
-    return timestamp_t::infinity();
-  }
-  if (ns == -std::numeric_limits<int64_t>::max()) {
-    return timestamp_t::ninfinity();
-  }
-  return timestamp_t(ns / Interval::NANOS_PER_MICRO);
-}
-
-int64_t Timestamp::GetEpochSeconds(timestamp_t timestamp) {
-  D_ASSERT(timestamp.IsFinite());
-  return timestamp.value / Interval::MICROS_PER_SEC;
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+    ERR_MSG("Could not convert Timestamp(", unit, ") to Timestamp(US)"));
 }
 
 int64_t Timestamp::GetEpochMs(timestamp_t timestamp) {
   D_ASSERT(timestamp.IsFinite());
   return timestamp.value / Interval::MICROS_PER_MSEC;
-}
-
-int64_t Timestamp::GetEpochMicroSeconds(timestamp_t timestamp) {
-  return timestamp.value;
 }
 
 bool Timestamp::TryGetEpochNanoSeconds(timestamp_t timestamp, int64_t& result) {

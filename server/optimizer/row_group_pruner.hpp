@@ -35,7 +35,7 @@ struct GroupLimitOrder {
 
 class RowGroupPruner {
  public:
-  explicit RowGroupPruner(ClientContext& context);
+  explicit RowGroupPruner(ClientContext& context_p) : context(context_p) {}
 
   //! Reorder and try to prune row groups in queries with LIMIT or simple
   //! aggregates

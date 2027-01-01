@@ -1,0 +1,43 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+statement ok
+SET SESSION Calendar = 'japanese';
+
+query
+WITH patch AS (SELECT TIMESTAMPTZ '2019-05-01 00:00:00+00' AS reiwa)
+SELECT hero, date_diff('era', paused, reiwa) AS era_changes,
+       date_sub('era', paused, reiwa) AS eras_elapsed,
+       date_sub('era', reiwa, paused) AS eras_back
+FROM patch, (VALUES ('Pudge', TIMESTAMPTZ '1926-12-25 00:00:00+00'),
+                    ('Invoker', TIMESTAMPTZ '1989-05-01 00:00:00+00'),
+                    ('Chinchopa', TIMESTAMPTZ '2019-04-30 23:59:59+00')) t(hero, paused)
+ORDER BY hero;
+----
+hero	era_changes	eras_elapsed	eras_back
+Chinchopa	1	0	0
+Invoker	1	1	-1
+Pudge	2	1	-1
+
+statement ok
+SET SESSION Calendar = 'hebrew';
+
+query
+WITH runes AS (
+    SELECT season, rune_month, make_timestamptz(season, rune_month, 1, 0, 0, 0) AS respawn
+    FROM (VALUES (5784, -234), (5784, 14), (5784, 236), (5785, 0)) t(season, rune_month)
+)
+SELECT season, rune_month, year(respawn) AS respawn_year, month(respawn) AS respawn_month
+FROM runes ORDER BY season, rune_month;
+----
+season	rune_month	respawn_year	respawn_month
+5784	-234	5765	1
+5784	14	5785	1
+5784	236	5803	1
+5785	0	5784	13
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

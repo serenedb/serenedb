@@ -34,7 +34,8 @@ struct AggregateObject {  // NOLINT: work-around bug in clang-tidy
                   AggregateType aggr_type, PhysicalType return_type,
                   optional_ptr<const Expression> filter = nullptr);
   explicit AggregateObject(BoundAggregateExpression& aggr);
-  explicit AggregateObject(BoundAggregateExpression* aggr);
+  explicit AggregateObject(BoundAggregateExpression* aggr)
+    : AggregateObject(*aggr) {}
   explicit AggregateObject(const BoundWindowExpression& window);
 
   FunctionData* GetFunctionData() const {
@@ -69,7 +70,7 @@ struct AggregateFilterData {
 };
 
 struct AggregateFilterDataSet {
-  AggregateFilterDataSet();
+  AggregateFilterDataSet() {}
 
   std::vector<std::unique_ptr<AggregateFilterData>> filter_data;
 

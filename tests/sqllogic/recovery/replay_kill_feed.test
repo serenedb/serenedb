@@ -1,0 +1,84 @@
+control substitution on
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE TABLE kill_feed (hero TEXT, gold INTEGER);
+
+statement ok
+CREATE TABLE all_chat (ping TEXT);
+
+statement ok
+CREATE FUNCTION bounty() RETURNS TABLE (hero TEXT, gold INTEGER)
+BEGIN ATOMIC SELECT * FROM kill_feed; END;
+
+statement ok
+INSERT INTO kill_feed VALUES ('Pudge', 322);
+
+statement ok
+CREATE TRIGGER loud AFTER INSERT ON kill_feed INSERT INTO all_chat VALUES ('gg');
+
+statement ok
+ALTER TABLE kill_feed ENABLE ALWAYS TRIGGER loud;
+
+statement ok
+CREATE TRIGGER muted AFTER INSERT ON kill_feed INSERT INTO all_chat VALUES ('ez');
+
+statement ok
+ALTER TABLE kill_feed DISABLE TRIGGER muted;
+
+statement ok
+CREATE TRIGGER replay AFTER INSERT ON kill_feed INSERT INTO all_chat VALUES ('replay');
+
+statement ok
+ALTER TABLE kill_feed ENABLE REPLICA TRIGGER replay;
+
+statement ok
+COMMENT ON TRIGGER muted ON kill_feed IS 'Chinchopa has muted all chat';
+
+statement ok
+CREATE SUBSCRIPTION highlights CONNECTION 'host=127.0.0.1 port=1 dbname=replays'
+PUBLICATION draft WITH (connect = false, slot_name = NONE, binary = true,
+                        streaming = off, disable_on_error = true, origin = none);
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/kill_feed';
+
+statement ok
+ROLLBACK;
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/kill_feed';
+
+query
+SELECT tgname, tgenabled, obj_description(oid, 'pg_trigger') AS note
+FROM pg_trigger WHERE tgrelid = 'kill_feed'::regclass ORDER BY tgname;
+----
+tgname	tgenabled	note
+loud	A	NULL
+muted	D	Chinchopa has muted all chat
+replay	R	NULL
+
+query
+SELECT subenabled, subbinary, substream, subdisableonerr, suborigin
+FROM pg_subscription WHERE subname = 'highlights';
+----
+subenabled	subbinary	substream	subdisableonerr	suborigin
+f	t	f	t	none
+
+statement ok
+INSERT INTO kill_feed VALUES ('Lion', 17);
+
+query
+SELECT hero, gold FROM bounty() ORDER BY hero;
+----
+hero	gold
+Lion	17
+Pudge	322
+
+query
+SELECT ping FROM all_chat ORDER BY ping;
+----
+ping
+gg

@@ -1,0 +1,30 @@
+statement ok
+SET SESSION explain_output_format = 'CLI';
+
+statement ok
+SET VARIABLE sql_export_count = 4;
+
+query
+EXPLAIN (SQL) SELECT * FROM range(getvariable('sql_export_count')::BIGINT) ORDER BY ALL;
+----
+explain_key	explain_value
+sql	SELECT r0.column0 AS range FROM pg_catalog.range(CAST(4 AS bigint)) AS r0(column0) ORDER BY r0.column0 ASC NULLS LAST
+
+statement ok
+SET VARIABLE sql_export_count = 2;
+
+query
+SELECT * FROM range(getvariable('sql_export_count')::BIGINT) ORDER BY ALL;
+----
+range
+0
+1
+
+query
+SELECT r0.column0 AS range FROM pg_catalog.range(CAST(4 AS bigint)) AS r0(column0) ORDER BY r0.column0 ASC NULLS LAST;
+----
+range
+0
+1
+2
+3

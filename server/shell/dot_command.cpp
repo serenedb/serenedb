@@ -11,14 +11,20 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 
+#include <algorithm>
+
+#include "iresearch/utils/string/fixed_string.hpp"
+#include "iresearch/utils/string/glob.hpp"
 #include "linenoise/linenoise.h"
 #include "linenoise/shortcuts.hpp"
 #include "server/app/build.hpp"
+#include "server/shell/docs.hpp"
 #include "server/shell/highlight.hpp"
 #include "server/shell/progress_bar.hpp"
 #include "server/shell/prompt.hpp"
@@ -26,9 +32,6 @@
 #include "server/shell/state.hpp"
 
 namespace duckdb_shell {
-
-MetadataResult ShowDocumentation(ShellState& state,
-                                 std::span<const std::string> args);
 
 MetadataResult ToggleAbout(ShellState& state,
                            std::span<const std::string> args) {
@@ -170,7 +173,7 @@ MetadataResult DumpTable(ShellState& state, std::span<const std::string> args) {
   try {
     state.Dump(patterns);
   } catch (const std::exception& ex) {
-    state.PrintDatabaseError(ErrorData(ex));
+    state.PrintDatabaseError(irs::pg::ToSqlError(ex));
     return MetadataResult::FAIL;
   }
   return MetadataResult::SUCCESS;
@@ -224,11 +227,43 @@ MetadataResult SetHighlightColors(ShellState& state,
   return MetadataResult::SUCCESS;
 }
 
-MetadataResult ToggleHighlightErrors(ShellState& state,
-                                     std::span<const std::string> args) {
-  state.highlight_errors =
+template<auto Member>
+MetadataResult ToggleOption(ShellState& state,
+                            std::span<const std::string> args) {
+  state.*Member =
     state.StringToBool(args[1]) ? OptionType::ON : OptionType::OFF;
   return MetadataResult::SUCCESS;
+}
+
+template<auto Member, irs::utils::detail::FixedString Name>
+MetadataResult NumberOption(ShellState& state,
+                            std::span<const std::string> args) {
+  if (args.size() > 2) {
+    return MetadataResult::PRINT_USAGE;
+  }
+  if (args.size() == 1) {
+    state.Print(absl::StrCat("current ", std::string_view{Name}, ": ",
+                             state.*Member, "\n"));
+  } else {
+    state.*Member = static_cast<size_t>(ShellState::StringToInt(args[1]));
+  }
+  return MetadataResult::SUCCESS;
+}
+
+MetadataResult SetMaxRows(ShellState& state,
+                          std::span<const std::string> args) {
+  if (args.size() == 3) {
+    state.max_analyze_rows =
+      static_cast<size_t>(ShellState::StringToInt(args[2]));
+    args = args.first(2);
+  }
+  return NumberOption<&ShellState::max_rows, "max rows">(state, args);
+}
+
+template<OutputCommand Command>
+MetadataResult SetOutput(ShellState& state, std::span<const std::string> args) {
+  return state.SetOutputFile(args, Command) ? MetadataResult::SUCCESS
+                                            : MetadataResult::FAIL;
 }
 
 MetadataResult ToggleHighlightMode(ShellState& state,
@@ -246,13 +281,6 @@ MetadataResult ToggleHighlightMode(ShellState& state,
   }
   ShellHighlight highlight(state);
   highlight.ToggleMode(state.highlight_mode);
-  return MetadataResult::SUCCESS;
-}
-
-MetadataResult ToggleHighlightResult(ShellState& state,
-                                     std::span<const std::string> args) {
-  state.highlight_results =
-    state.StringToBool(args[1]) ? OptionType::ON : OptionType::OFF;
   return MetadataResult::SUCCESS;
 }
 
@@ -290,7 +318,7 @@ MetadataResult ShowHelp(ShellState& state, std::span<const std::string> args) {
       state.Print(absl::StrCat("Nothing matches '", args[1], "'\n"));
     }
   } else {
-    state.PrintHelp(0);
+    state.PrintHelp(nullptr);
   }
   return MetadataResult::SUCCESS;
 }
@@ -370,63 +398,6 @@ MetadataResult ToggleLog(ShellState& state, std::span<const std::string> args) {
   const char* zFile = args[1].c_str();
   state.CloseOutputFile(state.pLog);
   state.pLog = state.OpenOutputFile(zFile, 0);
-  return MetadataResult::SUCCESS;
-}
-
-MetadataResult SetMaxBytes(ShellState& state,
-                           std::span<const std::string> args) {
-  if (args.size() > 2) {
-    return MetadataResult::PRINT_USAGE;
-  }
-  if (args.size() == 1) {
-    state.Print(absl::StrCat("current max bytes: ", state.max_bytes, "\n"));
-    return MetadataResult::SUCCESS;
-  }
-  state.max_bytes = (size_t)ShellState::StringToInt(args[1]);
-  return MetadataResult::SUCCESS;
-}
-
-MetadataResult SetMaxCellWidth(ShellState& state,
-                               std::span<const std::string> args) {
-  if (args.size() > 2) {
-    return MetadataResult::PRINT_USAGE;
-  }
-  if (args.size() == 1) {
-    state.Print(
-      absl::StrCat("current max cell width: ", state.max_cell_width, "\n"));
-    return MetadataResult::SUCCESS;
-  }
-  state.max_cell_width = (size_t)ShellState::StringToInt(args[1]);
-  return MetadataResult::SUCCESS;
-}
-
-MetadataResult SetMaxRows(ShellState& state,
-                          std::span<const std::string> args) {
-  if (args.size() > 3) {
-    return MetadataResult::PRINT_USAGE;
-  }
-  if (args.size() == 1) {
-    state.Print(absl::StrCat("current max rows: ", state.max_rows, "\n"));
-    return MetadataResult::SUCCESS;
-  }
-  const auto max_rows = static_cast<size_t>(ShellState::StringToInt(args[1]));
-  if (args.size() > 2) {
-    state.max_analyze_rows = (size_t)ShellState::StringToInt(args[2]);
-  }
-  state.max_rows = max_rows;
-  return MetadataResult::SUCCESS;
-}
-
-MetadataResult SetMaxWidth(ShellState& state,
-                           std::span<const std::string> args) {
-  if (args.size() > 2) {
-    return MetadataResult::PRINT_USAGE;
-  }
-  if (args.size() == 1) {
-    state.Print(absl::StrCat("current max rows: ", state.max_width, "\n"));
-  } else {
-    state.max_width = (size_t)ShellState::StringToInt(args[1]);
-  }
   return MetadataResult::SUCCESS;
 }
 
@@ -525,29 +496,6 @@ MetadataResult QuitProcess(ShellState&, std::span<const std::string> args) {
   return MetadataResult::EXIT;
 }
 
-MetadataResult SetOutput(ShellState& state, std::span<const std::string> args) {
-  if (!state.SetOutputFile(args, OutputCommand::OUTPUT)) {
-    return MetadataResult::FAIL;
-  }
-  return MetadataResult::SUCCESS;
-}
-
-MetadataResult SetOutputOnce(ShellState& state,
-                             std::span<const std::string> args) {
-  if (!state.SetOutputFile(args, OutputCommand::ONCE)) {
-    return MetadataResult::FAIL;
-  }
-  return MetadataResult::SUCCESS;
-}
-
-MetadataResult SetOutputExcel(ShellState& state,
-                              std::span<const std::string> args) {
-  if (!state.SetOutputFile(args, OutputCommand::EXCEL)) {
-    return MetadataResult::FAIL;
-  }
-  return MetadataResult::SUCCESS;
-}
-
 MetadataResult ReadFromFile(ShellState& state,
                             std::span<const std::string> args) {
   if (!state.ReadFromFile(args[1])) {
@@ -616,17 +564,9 @@ MetadataResult SetStartupText(ShellState& state,
 
 MetadataResult ShowVersion(ShellState& state,
                            std::span<const std::string> args) {
-  state.Print(absl::StrCat("SereneDB ", SERENEDB_VERSION, "\n"));
-#define CTIMEOPT_VAL_(opt) #opt
-#define CTIMEOPT_VAL(opt) CTIMEOPT_VAL_(opt)
-#if defined(__clang__) && defined(__clang_major__)
-  state.Print("clang-" CTIMEOPT_VAL(__clang_major__) "." CTIMEOPT_VAL(
-    __clang_minor__) "." CTIMEOPT_VAL(__clang_patchlevel__) "\n");
-#elif defined(_MSC_VER)
-  state.Print("msvc-" CTIMEOPT_VAL(_MSC_VER) "\n");
-#elif defined(__GNUC__) && defined(__VERSION__)
-  state.Print("gcc-" __VERSION__ "\n");
-#endif
+  state.Print(absl::StrCat("SereneDB ", SERENEDB_VERSION, "\nclang-",
+                           __clang_major__, ".", __clang_minor__, ".",
+                           __clang_patchlevel__, "\n"));
   return MetadataResult::SUCCESS;
 }
 
@@ -734,7 +674,8 @@ idx_t FindColorGroup(std::span<const std::vector<std::string>> groups,
     }
   }
   if (!group_idx.IsValid()) {
-    throw InternalException("Color %s does not have a group", name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Color ", name, " does not have a group"));
   }
   return group_idx.GetIndex();
 }
@@ -766,7 +707,7 @@ MetadataResult DisplayColors(ShellState& state,
   for (idx_t i = 0; i < static_cast<idx_t>(PrintColor::EXTENDED_COLOR_COUNT);
        i++) {
     auto color = static_cast<PrintColor>(i);
-    color_list.push_back(*ShellHighlight::GetColorInfo(color));
+    color_list.emplace_back(*ShellHighlight::GetColorInfo(color));
   }
   // group and sort the colors
   // groups color by whether or not their name contains certain words
@@ -829,7 +770,7 @@ MetadataResult SetReadLineVersion(ShellState& state,
 MetadataResult SetPager(ShellState& state, std::span<const std::string> args) {
   if (args.size() == 1) {
     // Show current pager status
-    const auto mode_str = [&]() -> std::string_view {
+    const auto mode_str = [&] -> std::string_view {
       switch (state.pager_mode) {
         case PagerMode::PAGER_OFF:
           return "off";
@@ -940,7 +881,7 @@ static const MetadataCommand metadata_commands[] = {
    "If "
    "none of these are set, the default editor is vi\n\t* \\e can be used as an "
    "alias for .edit"},
-  {"excel", 0, SetOutputExcel, "",
+  {"excel", 0, SetOutput<OutputCommand::EXCEL>, "",
    "Display the output of next command in spreadsheet", 0,
    "--bom\tPut a UTF8 byte-order mark on intermediate file"},
   {"exit", 0, ExitProcess, "?CODE?", "Exit this program with return-code CODE",
@@ -953,12 +894,12 @@ static const MetadataCommand metadata_commands[] = {
    "Toggle syntax highlighting in the shell on/off", 0, ""},
   {"highlight_colors", 0, SetHighlightColors, "OPTIONS",
    "Configure highlighting colors", 0, ""},
-  {"highlight_errors", 2, ToggleHighlightErrors, "on|off",
+  {"highlight_errors", 2, ToggleOption<&ShellState::highlight_errors>, "on|off",
    "Turn highlighting of errors on or off", 0, ""},
   {"highlight_mode", 2, ToggleHighlightMode, "mixed|dark|light",
    "Toggle the highlight mode to dark or light mode", 0, ""},
-  {"highlight_results", 2, ToggleHighlightResult, "on|off",
-   "Turn highlighting of results on or off", 0, ""},
+  {"highlight_results", 2, ToggleOption<&ShellState::highlight_results>,
+   "on|off", "Turn highlighting of results on or off", 0, ""},
   {"history", 0, PrintHistory, "?N?",
    "Show the command history with syntax highlighting", 0,
    "If N is given, only the last N entries are shown.\nUse the shell_history() "
@@ -990,11 +931,12 @@ static const MetadataCommand metadata_commands[] = {
    "Displays the signatures, descriptions and examples of all overloads of "
    "FUNCTION.\n"
    "FUNCTION may be qualified: [database.][schema.]function."},
-  {"maxbytes", 0, SetMaxBytes, "COUNT",
+  {"maxbytes", 0, NumberOption<&ShellState::max_bytes, "max bytes">, "COUNT",
    "Sets the maximum number of bytes of rows for display (0 = all). Only for "
    "markdown mode in -agent mode.",
    0, ""},
-  {"maxcellwidth", 0, SetMaxCellWidth, "COUNT",
+  {"maxcellwidth", 0,
+   NumberOption<&ShellState::max_cell_width, "max cell width">, "COUNT",
    "Sets the maximum number of characters per cell (0 = all). Only for "
    "markdown mode in -agent mode.",
    0, ""},
@@ -1003,7 +945,7 @@ static const MetadataCommand metadata_commands[] = {
    "for duckbox mode and for markdown "
    "mode in -agent mode.",
    0, ""},
-  {"maxwidth", 0, SetMaxWidth, "COUNT",
+  {"maxwidth", 0, NumberOption<&ShellState::max_width, "max width">, "COUNT",
    "Sets the maximum width in characters. 0 defaults to terminal width. Only "
    "for duckbox mode.",
    0, ""},
@@ -1027,13 +969,13 @@ static const MetadataCommand metadata_commands[] = {
   {"nullvalue", 2, ShellState::SetNullValue, "STRING",
    "Use STRING in place of NULL values", 0, ""},
 
-  {"once", 0, SetOutputOnce, "?FILE?",
+  {"once", 0, SetOutput<OutputCommand::ONCE>, "?FILE?",
    "Output for the next SQL command only to FILE", 0,
    "If FILE begins with '|' then open as a pipe\n\t--bom\tPut a UTF8 "
    "byte-order mark at the beginning\n\t-e\tSend "
    "output to the system text editor\n\t-x\tSend output as CSV to a "
    "spreadsheet (same as \".excel\")"},
-  {"output", 0, SetOutput, "?FILE?",
+  {"output", 0, SetOutput<OutputCommand::OUTPUT>, "?FILE?",
    "Send output to FILE or stdout if FILE is omitted", 0,
    "If FILE begins with '|' then open as a pipe\n\t--bom\tPut a UTF8 "
    "byte-order mark at the beginning\n\t-e\tSend "
@@ -1100,7 +1042,8 @@ static const MetadataCommand metadata_commands[] = {
   {"width", 0, SetWidths, "NUM1 NUM2 ...",
    "Set minimum column widths for columnar output", 0,
    "Negative values right-justify"},
-  {nullptr, 0, nullptr, 0, nullptr}};
+  {nullptr, 0, nullptr, nullptr, nullptr},
+};
 
 bool ShouldPrintCommand(const MetadataCommand& command,
                         const std::string& glob_pattern) {
@@ -1116,7 +1059,9 @@ bool ShouldPrintCommand(const MetadataCommand& command,
     return true;
   }
   // explicit pattern provided - glob
-  return ShellState::StringGlob(glob_pattern.c_str(), command.command);
+  const std::string_view name = command.command;
+  return duckdb::Glob(name.data(), name.size(), glob_pattern.data(),
+                      glob_pattern.size());
 }
 
 struct PrintCommandInfo {
@@ -1178,11 +1123,12 @@ idx_t ShellState::PrintHelp(const char* pattern) {
           } else {
             // tab not right after newline move to second part
             if (!first_part) {
-              throw duckdb::InternalException(
-                "Failed to parse extra description for command \"%s\" - only "
-                "one tab (switch from "
-                "first -> second part) was expected",
-                command.command);
+              THROW_SQL_ERROR(
+                ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                ERR_MSG("Failed to parse extra description for command \"",
+                        command.command,
+                        "\" - only one tab (switch from first -> second part) "
+                        "was expected"));
             }
             first_part = false;
           }
@@ -1218,9 +1164,7 @@ idx_t ShellState::PrintHelp(const char* pattern) {
     }
     idx_t lhs_size = print_info.command_name.size() +
                      print_info.first_part.size() + MIN_SPACING;
-    if (lhs_size > max_lhs_size) {
-      max_lhs_size = lhs_size;
-    }
+    max_lhs_size = std::max(max_lhs_size, lhs_size);
   }
 
   // print
@@ -1259,7 +1203,7 @@ std::vector<std::string> ShellState::GetMetadataCompletions(const char* zLine,
     bool found_match = true;
     idx_t line_pos;
     zBuf[0] = '.';
-    for (line_pos = 0; !IsSpace(line[line_pos]) && line[line_pos] &&
+    for (line_pos = 0; !absl::ascii_isspace(line[line_pos]) && line[line_pos] &&
                        line_pos + 2 < sizeof(zBuf);
          line_pos++) {
       zBuf[line_pos + 1] = line[line_pos];
@@ -1271,7 +1215,7 @@ std::vector<std::string> ShellState::GetMetadataCompletions(const char* zLine,
     }
     zBuf[line_pos + 1] = '\0';
     if (found_match && line_pos + 1 >= nLine) {
-      result.push_back(zBuf);
+      result.emplace_back(zBuf);
     }
   }
   return result;

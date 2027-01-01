@@ -1,0 +1,48 @@
+query
+SELECT series, otel_histogram_quantile(0.5, counts, bounds) AS median,
+       otel_histogram_fraction(0, 1, counts, bounds) AS fraction,
+       otel_histogram_stdvar(counts, bounds) AS variance,
+       otel_histogram_stddev(counts, bounds) AS deviation
+FROM (VALUES ('no bounds', [10], []), ('no counts', [], [2]),
+             ('no samples', [NULL, 0], [1]), ('observed', [4, 4], [2])) AS t(series, counts, bounds)
+GROUP BY series
+ORDER BY series;
+----
+series	median	fraction	variance	deviation
+no bounds	NULL	NULL	NULL	NULL
+no counts	NULL	NULL	NULL	NULL
+no samples	NULL	NULL	NULL	NULL
+observed	2	0.25	0.25	0.5
+
+query
+WITH samples AS (
+    SELECT series, otel_exponential_histogram(0, zeros, 0, positive, 0, negative) AS h
+    FROM (VALUES ('empty', 0, [], []), ('gaps', NULL, [0, NULL], [0, 0]),
+                 ('zeros', 3, [], []), ('both', 2, [1, 0], [1, 0])) AS t(series, zeros, positive, negative)
+)
+SELECT series, round(otel_histogram_quantile(0.5, h), 6) AS median,
+       round(otel_histogram_fraction(-1, 0, h), 6) AS fraction,
+       round(otel_histogram_stdvar(h), 6) AS variance,
+       round(otel_histogram_stddev(h), 6) AS deviation
+FROM samples
+GROUP BY series
+ORDER BY series;
+----
+series	median	fraction	variance	deviation
+both	0	0.5	1	1
+empty	NULL	NULL	NULL	NULL
+gaps	NULL	NULL	NULL	NULL
+zeros	0	1	0	0
+
+query
+WITH samples AS (
+    SELECT otel_exponential_histogram(0, 0, 0, [1], 0, [1]) AS h
+)
+SELECT otel_histogram_fraction(0, 'NaN'::DOUBLE, h) AS nan_upper,
+       otel_histogram_fraction(NULL, 1, h) AS null_lower,
+       otel_histogram_quantile(NULL, h) AS null_rank,
+       otel_histogram_stddev(h) FILTER (WHERE false) AS filtered
+FROM samples;
+----
+nan_upper	null_lower	null_rank	filtered
+NaN	NULL	NULL	NULL

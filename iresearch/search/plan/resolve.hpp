@@ -82,7 +82,7 @@ inline const duckdb::InputFile* SegmentDoc(const SegmentView& segment) {
 }
 
 inline bool ResolvePhrase(const TermReader* reader, PhraseHandles& out) {
-  if (reader == nullptr) {
+  if (!reader) {
     return false;
   }
   const auto streams = reader->Handles();

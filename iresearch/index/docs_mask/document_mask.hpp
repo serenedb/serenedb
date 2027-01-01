@@ -33,7 +33,6 @@
 
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/basic_types.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/serializer/read_stream.hpp"
@@ -104,7 +103,9 @@ class DocumentMask final {
     roaring::api::roaring_bitmap_frozen_serialize(&_set, buf);
   }
 
-  bool Contains(doc_id_t doc) const noexcept;
+  bool Contains(doc_id_t doc) const noexcept {
+    return roaring::api::roaring_bitmap_contains(&_set, doc);
+  }
 
   uint64_t CountInRange(doc_id_t first, doc_id_t last) const noexcept;
 
@@ -204,12 +205,14 @@ class DocumentMaskBuilder final {
   static constexpr uint32_t kBitsetFrom = 16;
 
   DocumentMaskBuilder() noexcept;
-  explicit DocumentMaskBuilder(const DocumentMask& published);
+  explicit DocumentMaskBuilder(const DocumentMask& published)
+    : DocumentMaskBuilder{published._set} {}
   ~DocumentMaskBuilder();
 
   DocumentMaskBuilder(DocumentMaskBuilder&& other) noexcept;
   DocumentMaskBuilder& operator=(DocumentMaskBuilder&& other) noexcept;
-  DocumentMaskBuilder(const DocumentMaskBuilder& other);
+  DocumentMaskBuilder(const DocumentMaskBuilder& other)
+    : DocumentMaskBuilder{other._set} {}
   DocumentMaskBuilder& operator=(const DocumentMaskBuilder& other);
 
   size_t Count() const noexcept {
@@ -226,15 +229,26 @@ class DocumentMaskBuilder final {
 
   bool Add(doc_id_t doc);
   void AddRange(doc_id_t first, doc_id_t last);
+  void AddWord(uint32_t word, uint64_t docs);
   void AddSorted(std::span<const doc_id_t> docs);
-  void AddShifted(const DocumentMask& mask, uint32_t offset);
-  void AddShifted(const DocumentMaskBuilder& other, uint32_t offset);
-  void Merge(const DocumentMaskBuilder& other);
-  void Merge(const DocumentMask& published);
+  void AddShifted(const DocumentMask& mask, uint32_t offset) {
+    AddShifted(mask._set, offset);
+  }
+  void AddShifted(const DocumentMaskBuilder& other, uint32_t offset) {
+    AddShifted(other._set, offset);
+  }
+  void Merge(const DocumentMaskBuilder& other) {
+    roaring::api::roaring_bitmap_or_inplace(&_set, &other._set);
+  }
+  void Merge(const DocumentMask& published) {
+    roaring::api::roaring_bitmap_or_inplace(&_set, &published._set);
+  }
   static std::vector<DocumentMaskBuilder> Union(
     std::span<std::vector<DocumentMaskBuilder>> groups,
     Parallel parallel = Serial);
-  void Subtract(const DocumentMask& mask);
+  void Subtract(const DocumentMask& mask) {
+    roaring::api::roaring_bitmap_andnot_inplace(&_set, &mask._set);
+  }
 
   using Bitset = roaring::internal::bitset_container_t;
 
@@ -245,9 +259,9 @@ class DocumentMaskBuilder final {
   using BitsetPtr = std::unique_ptr<Bitset, BitsetFree>;
 
   static BitsetPtr NewBitset();
-  static uint64_t* Words(Bitset& bits) noexcept;
+  static uint64_t* Words(Bitset& bits) noexcept { return bits.words; }
   void AppendBitset(uint16_t chunk, BitsetPtr bits);
-  void Clear() noexcept;
+  void Clear() noexcept { roaring::api::roaring_bitmap_clear(&_set); }
 
   DocumentMask Finish(uint32_t bitset_from = kBitsetFrom) && noexcept;
   DocumentMask Take() && noexcept;

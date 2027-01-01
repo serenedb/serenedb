@@ -41,6 +41,7 @@ target_sources(
         pg_catalog/functions/pg_config.cpp
         pg_catalog/functions/pg_hba_file_rules.cpp
         pg_catalog/functions/pg_ident_file_mappings.cpp
+        pg_catalog/functions/pg_cursor.cpp
         pg_catalog/functions/pg_prepared_statement.cpp
         pg_catalog/functions/pg_show_all_settings.cpp
         pg_catalog/functions/regproc.cpp
@@ -73,6 +74,7 @@ target_sources(
         pg_catalog/tables/pg_language.cpp
         pg_catalog/tables/pg_namespace.cpp
         pg_catalog/tables/pg_opclass.cpp
+        pg_catalog/tables/pg_opfamily.cpp
         pg_catalog/tables/pg_proc.cpp
         pg_catalog/tables/pg_range.cpp
         pg_catalog/tables/pg_replication_origin.cpp

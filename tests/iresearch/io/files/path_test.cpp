@@ -534,17 +534,17 @@ TEST_F(FilePathTest, RemotePathsMatchTheParserExceptInMemory) {
         "az://container/blob", "abfss://fs@account.dfs.core.windows.net/dir",
         "hf://datasets/user/repo/file", "S3://bucket/key", "filex://host/a"}) {
     SCOPED_TRACE(remote);
-    ASSERT_TRUE(RuntimeFileSystem::IsRemote(remote));
+    ASSERT_TRUE(duckdb::FileSystem::IsRemoteFile(remote));
     ASSERT_TRUE(Path::FromString(remote).IsRemote());
   }
   for (const std::string_view local :
        {"", "/", "/a/b", "a/b", "/a://b", "file:///a/b", "file://localhost/a/b",
         "FILE://localhost/a", "file:x://host/a", "x://y"}) {
     SCOPED_TRACE(local);
-    ASSERT_FALSE(RuntimeFileSystem::IsRemote(local));
+    ASSERT_FALSE(duckdb::FileSystem::IsRemoteFile(local));
     ASSERT_FALSE(Path::FromString(local).IsRemote());
   }
-  ASSERT_FALSE(RuntimeFileSystem::IsRemote("memory://index/file"));
+  ASSERT_FALSE(duckdb::FileSystem::IsRemoteFile("memory://index/file"));
 }
 
 }  // namespace

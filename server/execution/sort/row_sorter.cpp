@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/io/buffer/manager.hpp"
@@ -49,25 +50,10 @@ void AskFor(duckdb::ClientContext& context,
   memory.SetRemainingSizeAndUpdateReservation(context, std::min(bytes, limit));
 }
 
-size_t OutputBytes(const duckdb::LogicalType& type) {
-  switch (type.InternalType()) {
-    case duckdb::PhysicalType::STRUCT:
-      return absl::c_accumulate(duckdb::StructType::GetChildTypes(type),
-                                size_t{0}, [](size_t bytes, const auto& child) {
-                                  return bytes + OutputBytes(child.second);
-                                });
-    case duckdb::PhysicalType::ARRAY:
-      return duckdb::ArrayType::GetSize(type) *
-             OutputBytes(duckdb::ArrayType::GetChildType(type));
-    default:
-      return duckdb::GetTypeIdSize(type.InternalType());
-  }
-}
-
 size_t OutputBytes(const std::vector<duckdb::LogicalType>& types) {
   return absl::c_accumulate(types, size_t{0},
                             [](size_t bytes, const duckdb::LogicalType& type) {
-                              return bytes + OutputBytes(type);
+                              return bytes + duckdb::VectorRowBytes(type);
                             });
 }
 
@@ -259,16 +245,8 @@ void RowSorter::AskForMemory() {
   _asked_until = wanted + wanted / kStepShare;
 }
 
-std::optional<std::string> RowSorter::Bound() const {
-  return _known ? _known->Boundary().Key().Newest() : std::nullopt;
-}
-
 std::optional<std::string> RowSorter::BoundToCut() const {
   return _known && SortedRows() / 2 >= _known->Limit() ? Bound() : std::nullopt;
-}
-
-bool RowSorter::IsInside(uint64_t row, const std::string& bound) const {
-  return _format.SortKeyOf(row) <= bound;
 }
 
 template<typename RowOf>
@@ -344,7 +322,7 @@ size_t RowSorter::CountUnit(Local& local) const {
     local.points.push_back(
       {_format.SortKeyOf(row_of(begin + count - 1)), count});
   }
-  _known->Add(local.points);
+  _known->TryAdd(local.points);
   return RowsInside(Bound(), rows, row_of);
 }
 
@@ -452,7 +430,7 @@ void RowSorter::AddPieces(Local& local) {
     const size_t not_freed = NotFreed(missing);
     const bool spills = _can_spill && (over != 0 || not_freed != 0);
     if (spills || !may_cut) {
-      absl::c_move(local.pieces, std::back_inserter(_pieces));
+      _pieces.append_range(std::views::as_rvalue(local.pieces));
       _piece_count = _pieces.size();
       local.pieces.clear();
       local.pieces_bytes = 0;
@@ -485,7 +463,7 @@ void RowSorter::AddPieces(Local& local) {
   while (may_wait) {
     Help(local);
     const absl::MutexLock lock{&_mutex};
-    _mutex.Await(absl::Condition(&may_go_on));
+    duckdb::TaskScheduler::Await(_mutex, may_go_on);
     may_wait = !has_room();
   }
 }
@@ -523,7 +501,7 @@ void RowSorter::JoinPieces(Local& local, SortedPieces pieces) {
     joined = RowMerge::Scan{merge, 0, local.buffers}.WritePiece();
     if (joined.addresses) {
       for (SortedPiece& piece : merge.TakePieces()) {
-        absl::c_move(piece.rows, std::back_inserter(joined.rows));
+        joined.rows.append_range(std::views::as_rvalue(piece.rows));
         joined.texts.Add(std::move(piece.texts));
       }
     }

@@ -25,8 +25,8 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/strip.h>
 
-#include <iterator>
 #include <limits>
+#include <ranges>
 
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -34,6 +34,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/rights/rights.hpp"
 #include "server/catalog/search_path.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/info/alter_role.hpp"
@@ -198,9 +199,9 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateRoleStmt(
   if (clauses) {
     for (auto& clause : *clauses) {
       Add(info->attributes, clause.attributes);
-      absl::c_move(clause.in_roles, std::back_inserter(info->in_roles));
-      absl::c_move(clause.members, std::back_inserter(info->members));
-      absl::c_move(clause.admins, std::back_inserter(info->admins));
+      info->in_roles.append_range(std::views::as_rvalue(clause.in_roles));
+      info->members.append_range(std::views::as_rvalue(clause.members));
+      info->admins.append_range(std::views::as_rvalue(clause.admins));
     }
   }
   auto& attributes = info->attributes;
@@ -257,10 +258,8 @@ RoleAttributes PEGTransformerFactory::TransformValidUntilOption(
   timestamp_t until;
   if (Timestamp::TryConvertTimestamp(text.data(), text.size(), until, true) !=
       TimestampCastResult::SUCCESS) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-      ERR_MSG("invalid input syntax for type timestamp with time zone: \"",
-              text, "\""));
+    irs::ThrowSqlError(irs::pg::InvalidSyntax("timestamp with time zone", text,
+                                              ERRCODE_INVALID_DATETIME_FORMAT));
   }
   return {.valid_until = timestamp_tz_t{until.value}};
 }

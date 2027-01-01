@@ -170,7 +170,7 @@ PostingsSteps WritePostings(const FlushState& flush_state,
                             uint64_t keyed_dicts,
                             std::span<const std::unique_ptr<SplitDict>> splits,
                             PostingsInputs& postings) {
-  return Resolve(order, [&]<MergedDocOrder Order>() -> PostingsSteps {
+  return Resolve(order, [&]<MergedDocOrder Order> -> PostingsSteps {
     auto writer = std::make_unique<FieldsWriter<MergedPostingsOf<Order>>>(
       flush_state, inputs, field_options, progress, merged_norm_ids,
       keyed_dicts, splits, postings);

@@ -24,6 +24,7 @@
 #include <array>
 #include <cstdint>
 
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/wavelet_matrix.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -89,6 +90,19 @@ class WindowCountedRows {
 
   bool Counts(const idx_t row) const {
     return (words[row / BITS] >> (row % BITS)) & 1;
+  }
+
+  template<typename OP>
+  void VisitSkipped(OP&& operation) const {
+    const auto used = Words();
+    for (idx_t w = 0; w < used; ++w) {
+      auto skipped = ~words[w];
+      if (w == used - 1) {
+        skipped &= irs::TailMask(count);
+      }
+      irs::ForEachSetBit(
+        skipped, [&](const uint32_t bit) { operation(w * BITS + bit); });
+    }
   }
 
   idx_t Select(SelectionVector& sel) const {

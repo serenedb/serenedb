@@ -30,7 +30,7 @@ class PhysicalAsOfJoin : public PhysicalComparisonJoin {
 
   std::vector<LogicalType> join_key_types;
   std::vector<column_t> null_sensitive;
-  ExpressionType comparison_type;
+  ExpressionType comparison_type{ExpressionType::INVALID};
 
   // Equalities
   std::vector<std::unique_ptr<Expression>> lhs_partitions;
@@ -53,7 +53,9 @@ class PhysicalAsOfJoin : public PhysicalComparisonJoin {
   OperatorResultType ExecuteInternal(ExecutionContext& context,
                                      DataChunk& input, DataChunk& chunk,
                                      GlobalOperatorState& gstate,
-                                     OperatorState& state) const override;
+                                     OperatorState& lstate_p) const override {
+    return OperatorResultType::FINISHED;
+  }
 
  public:
   // Source interface
@@ -92,7 +94,10 @@ class PhysicalAsOfJoin : public PhysicalComparisonJoin {
   bool ParallelSink() const override { return true; }
 
  public:
-  void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override;
+  void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override {
+    child = 1;
+    BuildSinkBothPipelines(current, meta_pipeline, "AsOf joins");
+  }
 };
 
 }  // namespace duckdb

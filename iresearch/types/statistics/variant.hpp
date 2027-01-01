@@ -123,8 +123,6 @@ struct VariantStats {
   static child_list_t<Value> ToStruct(const BaseStatistics& stats);
 
   static void Merge(BaseStatistics& stats, const BaseStatistics& other);
-  static void Verify(const BaseStatistics& stats, const Vector& vector,
-                     const SelectionVector& sel, idx_t count);
   static void Copy(BaseStatistics& stats, const BaseStatistics& other);
   static std::unique_ptr<BaseStatistics> PushdownExtract(
     const BaseStatistics& stats, const StorageIndex& index);

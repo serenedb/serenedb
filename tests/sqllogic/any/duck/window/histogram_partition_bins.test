@@ -1,0 +1,28 @@
+query
+WITH samples AS (
+    SELECT p, i, i % 4 AS v,
+           CASE WHEN i % 2 = 0 THEN [p, p + 2] ELSE [p + 2, p, p] END AS bins
+    FROM range(2) parts(p) CROSS JOIN range(257) rows_in_part(i)
+), frames AS (
+    SELECT p, i, histogram(v, bins) OVER w AS ranges, histogram_exact(v, bins) OVER w AS exact
+    FROM samples
+    WINDOW w AS (
+        PARTITION BY p ORDER BY i
+        ROWS BETWEEN 32 PRECEDING AND 32 FOLLOWING EXCLUDE CURRENT ROW
+    )
+)
+SELECT p, i, map_values(ranges) AS range_counts, map_values(exact) AS exact_counts
+FROM frames WHERE i IN (0, 1, 128, 255, 256)
+ORDER BY p, i;
+----
+p	i	range_counts	exact_counts
+0	0	{8,16,8}	{8,8,16}
+0	1	{9,16,8}	{9,8,16}
+0	128	{16,32,16}	{16,16,32}
+0	255	{9,16,8}	{9,8,16}
+0	256	{8,16,8}	{8,8,16}
+1	0	{16,16}	{8,8,16}
+1	1	{17,16}	{8,8,17}
+1	128	{32,32}	{16,16,32}
+1	255	{17,16}	{8,8,17}
+1	256	{16,16}	{8,8,16}

@@ -29,7 +29,18 @@ SELECT json_serialize_sql('SELECT AND LAUNCH ROCKETS WHERE 1 = 1');
 ----
 <REGEX>:.*syntax error at or near.*
 
+query
+SELECT contains(json_serialize_sql('SELECT 1 BETWEEN 0 AND 2')::VARCHAR, 'symmetric');
+----
+f
+
 # Test Deserialize
+skipif duckdb
+query
+SELECT json_deserialize_sql(json_serialize_sql('SELECT 1 BETWEEN SYMMETRIC 2 AND 0, 1 BETWEEN 0 AND 2'));
+----
+SELECT (1 BETWEEN SYMMETRIC 2 AND 0), (1 BETWEEN 0 AND 2)
+
 query
 SELECT json_deserialize_sql(json_serialize_sql('SELECT 1 + 2 FROM tbl1'));
 ----

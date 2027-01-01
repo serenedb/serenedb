@@ -1,0 +1,80 @@
+control substitution on
+
+statement ok
+CREATE TABLE picks(game INT, hero TEXT, joined_at TIMESTAMP);
+
+statement count 5
+INSERT INTO picks VALUES
+    (1, 'pudge', '-infinity'), (1, 'chinchopa', '2026-03-22 00:01:00'),
+    (2, 'pudge', '2026-03-22 23:59:59'), (2, 'riki', NULL), (3, 'riki', 'infinity');
+
+statement ok
+CREATE TABLE pings(game INT, hero TEXT, lane TEXT, delay INT);
+
+statement count 5
+INSERT INTO pings VALUES
+    (1, 'Pudge', 'mid', 10), (1, 'PUDGE', 'mid', 12), (1, 'Riki', 'safe', 1),
+    (2, 'Riki', 'mid', 322), (3, 'Pudge', 'safe', 5);
+
+foreach disabled build_side_probe_side build_side_probe_side,domain_elimination
+
+statement ok
+SET disabled_optimizers = '${disabled}';
+
+query
+SELECT p.game, p.hero, m.midlaner,
+       (SELECT sum(delay) FROM pings a WHERE a.game = p.game AND lower(a.hero) = p.hero) AS delay,
+       EXISTS (SELECT 1 FROM pings a WHERE a.game = p.game AND a.lane = 'safe')
+       OR EXISTS (SELECT 1 FROM pings b WHERE b.game = p.game AND lower(b.hero) = p.hero) AS seen
+FROM (SELECT DISTINCT game, lower(hero) AS midlaner FROM pings WHERE lane = 'mid') m
+RIGHT JOIN picks p ON p.game = m.game
+ORDER BY p.game, p.hero;
+----
+game	hero	midlaner	delay	seen
+1	chinchopa	pudge	NULL	t
+1	pudge	pudge	22	t
+2	pudge	riki	NULL	f
+2	riki	riki	322	t
+3	riki	NULL	NULL	t
+
+query
+SELECT p.hero, p.game
+FROM (SELECT DISTINCT game FROM pings WHERE lane = 'mid') m
+RIGHT JOIN picks p USING (game)
+WHERE EXISTS (SELECT 1 FROM pings a WHERE a.game = p.game)
+  AND (EXISTS (SELECT 1 FROM pings b WHERE b.game = p.game AND b.delay > 300)
+       OR EXISTS (SELECT 1 FROM pings c WHERE c.game = p.game AND c.lane = 'safe'))
+ORDER BY p.game, p.hero;
+----
+hero	game
+chinchopa	1
+pudge	1
+pudge	2
+riki	2
+riki	3
+
+endloop
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+CREATE SEQUENCE ready_checks;
+
+query
+SELECT p.game, p.hero, p.joined_at::DATE = DATE '-infinity' AS always_ready
+FROM picks p JOIN (SELECT DISTINCT game FROM pings WHERE nextval('ready_checks') > 0) q USING (game)
+ORDER BY p.game, p.hero;
+----
+game	hero	always_ready
+1	chinchopa	f
+1	pudge	t
+2	pudge	f
+2	riki	NULL
+3	riki	f
+
+query
+SELECT currval('ready_checks') AS pings_checked;
+----
+pings_checked
+5

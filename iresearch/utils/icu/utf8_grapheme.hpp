@@ -30,6 +30,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/utf8_grapheme_tables.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"

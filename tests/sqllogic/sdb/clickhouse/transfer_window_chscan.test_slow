@@ -1,0 +1,51 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS ti_${__DATABASE__} (TYPE clickhouse);
+
+statement ok
+CREATE SCHEMA ti_${__DATABASE__}.radiant_${__DATABASE__};
+
+statement ok
+CREATE SCHEMA ti_${__DATABASE__}.dire_${__DATABASE__};
+
+statement ok
+CREATE TABLE ti_${__DATABASE__}.radiant_${__DATABASE__}.roster (
+    slot INTEGER PRIMARY KEY,
+    hero VARCHAR NOT NULL
+);
+
+statement count 1
+INSERT INTO ti_${__DATABASE__}.radiant_${__DATABASE__}.roster VALUES (1, 'Pudge');
+
+statement ok
+ALTER TABLE ti_${__DATABASE__}.radiant_${__DATABASE__}.roster SET SCHEMA dire_${__DATABASE__};
+
+statement count 1
+INSERT INTO ti_${__DATABASE__}.dire_${__DATABASE__}.roster VALUES (2, 'Chinchopa');
+
+query
+SELECT slot, hero FROM ti_${__DATABASE__}.dire_${__DATABASE__}.roster ORDER BY slot;
+----
+slot	hero
+1	Pudge
+2	Chinchopa
+
+query
+SELECT * FROM clickhouse_query('ti_${__DATABASE__}',
+    'SELECT count() AS remaining FROM system.tables WHERE database = ''radiant_${__DATABASE__}'' AND name = ''roster''');
+----
+remaining
+0
+
+statement ok
+DROP TABLE ti_${__DATABASE__}.dire_${__DATABASE__}.roster;
+
+statement ok
+DROP SCHEMA ti_${__DATABASE__}.dire_${__DATABASE__};
+
+statement ok
+DROP SCHEMA ti_${__DATABASE__}.radiant_${__DATABASE__};
+
+statement ok
+DETACH ti_${__DATABASE__};

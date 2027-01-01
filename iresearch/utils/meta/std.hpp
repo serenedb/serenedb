@@ -25,17 +25,23 @@
 #include <algorithm>
 #include <iterator>
 
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 
-namespace irs {
-namespace utils {
+namespace irs::utils {
 
 template<typename T, template<typename...> typename Template>
 inline constexpr bool kIsSpecialization = false;
 
 template<template<typename...> typename Template, typename... Args>
 inline constexpr bool kIsSpecialization<Template<Args...>, Template> = true;
+
+template<typename T>
+inline constexpr bool kIsMap = requires {
+  typename T::key_type;
+  typename T::mapped_type;
+};
+template<typename T>
+inline constexpr bool kIsSet = requires { typename T::key_type; } && !kIsMap<T>;
 
 template<typename Container, typename Iterator>
 void SwapRemove(Container& cont, Iterator it) {
@@ -48,13 +54,13 @@ namespace detail {
 
 template<typename Builder, size_t Size>
 struct Initializer {
-  using type = typename Builder::Type;
+  using type = Builder::Type;
 
   static constexpr auto kIdx = Size - 1;
 
   template<typename Array>
   constexpr explicit Initializer(Array& cache) : init(cache) {
-    cache[kIdx] = []() -> const type& {
+    cache[kIdx] = [] -> const type& {
       static const typename Builder::Type kInstance = Builder::Make(kIdx);
       return kInstance;
     };
@@ -65,13 +71,13 @@ struct Initializer {
 
 template<typename Builder>
 struct Initializer<Builder, 1> {
-  using type = typename Builder::Type;
+  using type = Builder::Type;
 
   static constexpr auto kIdx = 0;
 
   template<typename Array>
   constexpr explicit Initializer(Array& cache) {
-    cache[kIdx] = []() -> const type& {
+    cache[kIdx] = [] -> const type& {
       static const typename Builder::Type kInstance = Builder::Make(kIdx);
       return kInstance;
     };
@@ -86,7 +92,7 @@ struct Initializer<Builder, 0>;
 template<typename Builder, size_t Size>
 class StaticLazyArray {
  public:
-  using type = typename Builder::Type;
+  using type = Builder::Type;
 
   static const type& at(size_t i) {
     static const StaticLazyArray kInstance;
@@ -95,7 +101,7 @@ class StaticLazyArray {
 
  private:
   constexpr StaticLazyArray() : _init{_cache} {
-    _cache[Size] = []() -> const type& {
+    _cache[Size] = [] -> const type& {
       static const type kInstance;
       return kInstance;
     };
@@ -107,5 +113,4 @@ class StaticLazyArray {
   detail::Initializer<Builder, Size> _init;
 };
 
-}  // namespace utils
-}  // namespace irs
+}  // namespace irs::utils

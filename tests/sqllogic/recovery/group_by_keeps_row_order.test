@@ -1,0 +1,52 @@
+control substitution on
+
+# description: When one thread brings all rows, FIRST, ANY_VALUE and LAST of a GROUP BY take them in the order they came, with any number of threads allowed and also when the rows go to disk
+
+statement ok
+SET temp_directory = '${__TEST_DIR__}/row_order_tmp';
+
+foreach threads 1 2 4
+
+statement ok
+SET threads = ${threads};
+
+foreach groups 50000 300000
+
+query
+SELECT count(*) = ${groups} AS all_groups, count(*) FILTER (WHERE first_row <> least) AS wrong_first,
+       count(*) FILTER (WHERE any_row <> least) AS wrong_any, count(*) FILTER (WHERE last_row <> most) AS wrong_last
+FROM (SELECT k, first(r) AS first_row, any_value(r) AS any_row, last(r) AS last_row, min(r) AS least, max(r) AS most
+      FROM (SELECT hash(i) % ${groups} AS k, row_number() OVER () AS r FROM range(4000000) t(i)) numbered GROUP BY k) q;
+----
+all_groups	wrong_first	wrong_any	wrong_last
+t	0	0	0
+
+query
+SELECT count(*) = ${groups} AS all_groups, count(*) FILTER (WHERE first_row <> k) AS wrong_first
+FROM (SELECT i % ${groups} AS k, first(i) AS first_row FROM (SELECT i FROM range(1000000) t(i) ORDER BY i LIMIT 900000) sorted GROUP BY k) q;
+----
+all_groups	wrong_first
+t	0
+
+endloop
+
+endloop
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE i <> k) AS wrong_rows
+FROM (SELECT DISTINCT ON (k) i % 50000 AS k, i FROM (SELECT i FROM range(1000000) t(i) ORDER BY i LIMIT 900000) sorted) q;
+----
+groups	wrong_rows
+50000	0
+
+statement ok
+SET memory_limit = '100MB';
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE first_row <> least) AS wrong_first,
+       count(*) FILTER (WHERE any_row <> least) AS wrong_any, count(*) FILTER (WHERE last_row <> most) AS wrong_last
+FROM (SELECT k, first(r) AS first_row, any_value(r) AS any_row, last(r) AS last_row, min(r) AS least, max(r) AS most
+      FROM (SELECT hash(i) % 1000000 AS k, row_number() OVER () AS r FROM range(4000000) t(i)) numbered GROUP BY k) q;
+----
+groups	wrong_first	wrong_any	wrong_last
+981699	0	0	0

@@ -17,15 +17,6 @@
 
 namespace duckdb {
 
-CostModel::CostModel(QueryGraphManager& query_graph_manager,
-                     CardinalityEstimator& cardinality_estimator)
-  : query_graph_manager(query_graph_manager),
-    cardinality_estimator(cardinality_estimator) {}
-
-CardinalityEstimator& CostModel::GetCardinalityEstimator() {
-  return cardinality_estimator;
-}
-
 static double GetLeftJoinInputCost(
   CardinalityEstimator& cardinality_estimator,
   const std::vector<std::reference_wrapper<NeighborInfo>>&

@@ -1,0 +1,37 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+query
+SELECT hero, match_day + alarm AS cast_at, alarm + match_day AS cast_again
+FROM (VALUES ('Faceless Void', DATE 'infinity', TIMETZ '03:22+03'),
+             ('Faceless Rex', DATE '-infinity', TIMETZ '03:22-03'),
+             ('Rubick', DATE '2024-03-01', TIMETZ '03:22+04')) AS draft(hero, match_day, alarm)
+ORDER BY hero;
+----
+hero	cast_at	cast_again
+Faceless Rex	-infinity	-infinity
+Faceless Void	infinity	infinity
+Rubick	2024-02-29 23:22:00+00	2024-02-29 23:22:00+00
+
+statement error
+SELECT DATE '300000-03-22' + TIMETZ '03:22+00';
+----
+db error: ERROR: Timestamp with time zone out of range
+
+
+statement error
+SELECT INTERVAL '2147483647 months' - INTERVAL '-1 month';
+----
+db error: ERROR: Interval months subtraction out of range
+
+
+statement error
+SELECT INTERVAL '2147483647 days' - INTERVAL '-1 day';
+----
+db error: ERROR: Interval days subtraction out of range
+
+
+statement error
+SELECT INTERVAL '9223372036854775807 microseconds' - INTERVAL '-1 microsecond';
+----
+db error: ERROR: Interval micros subtraction out of range

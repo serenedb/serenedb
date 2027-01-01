@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/base/optimization.h>
 
 #include <algorithm>
 #include <array>
@@ -31,6 +32,7 @@
 #include <memory>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 
@@ -65,6 +67,10 @@ class RankBitVector {
   void AddToWord(size_t w, uint64_t bits) noexcept {
     std::atomic_ref{_lines[w / kLineWords].words[w % kLineWords]}.fetch_or(
       bits, std::memory_order_relaxed);
+  }
+
+  void KeepInWord(size_t w, uint64_t bits) noexcept {
+    _lines[w / kLineWords].words[w % kLineWords] &= bits;
   }
 
   void Finish() noexcept { FinishLines(0, _size + 1, 0); }
@@ -106,7 +112,7 @@ class RankBitVector {
   static constexpr size_t kPrefixBits = 9;
   static constexpr uint64_t kPrefixMask = (uint64_t{1} << kPrefixBits) - 1;
 
-  struct alignas(64) Line {
+  struct ABSL_CACHELINE_ALIGNED Line {
     uint64_t ones;
     uint64_t prefix;
     uint64_t words[kLineWords];
@@ -187,7 +193,7 @@ class WaveletMatrix {
                                  std::array<uint64_t, M> ks) const noexcept {
     SDB_ASSERT(0 < count && count <= N);
     return Resolve<ByteAxis<N>>(static_cast<uint32_t>(count - 1),
-                                [&]<uint32_t Last>() IRS_FORCE_INLINE {
+                                [&]<uint32_t Last> IRS_FORCE_INLINE {
                                   return SelectIn<Last + 1>(ranges, ks);
                                 });
   }

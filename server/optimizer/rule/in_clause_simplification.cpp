@@ -20,7 +20,10 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
-#include "server/planner/expression/list.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
 #include "server/planner/expression/operator.hpp"
 
 namespace duckdb {
@@ -78,12 +81,10 @@ std::unique_ptr<Expression> InClauseSimplificationRule::Apply(
 }
 
 static bool IsEnumText(const std::unique_ptr<Expression>& expr) {
-  if (expr->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  const auto& constant = downCast<BoundConstantExpression>(*expr).GetValue();
-  return constant.IsNull() || constant.type().id() == LogicalTypeId::VARCHAR ||
-         constant.type().id() == LogicalTypeId::ENUM;
+  const auto* constant = BoundConstantExpression::TryGet(*expr);
+  return constant && (constant->IsNull() ||
+                      constant->type().id() == LogicalTypeId::VARCHAR ||
+                      constant->type().id() == LogicalTypeId::ENUM);
 }
 
 static optional_ptr<const Expression> GetEnumInProbe(const Expression& expr) {

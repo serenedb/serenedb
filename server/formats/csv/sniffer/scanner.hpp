@@ -91,13 +91,18 @@ class CsvSniffScanner {
 
 class CsvSniffSource final : public RowSource {
  public:
-  explicit CsvSniffSource(CSVBufferManager& manager);
+  explicit CsvSniffSource(CSVBufferManager& manager_p)
+    : manager(manager_p), starts{0} {}
 
-  idx_t Read(char* data, idx_t count, idx_t offset) const override;
+  idx_t Read(char* data, idx_t count, idx_t offset) const override {
+    return ReadViews(data, count, offset);
+  }
   bool Viewable() const override { return true; }
   idx_t View(idx_t offset, idx_t want,
              std::vector<RowView>& views) const override;
-  optional_idx End() const override;
+  optional_idx End() const override {
+    return last ? optional_idx(starts.back()) : optional_idx();
+  }
   const std::vector<idx_t>& Starts() const { return starts; }
 
  private:
@@ -120,7 +125,9 @@ class CsvColumnCounter {
   CsvColumnCounts& GetResult() { return result; }
   CSVStateMachine& GetStateMachine() const { return *state_machine; }
   std::unique_ptr<CsvSniffScanner> SniffScanner() const;
-  bool FinishedFile() const;
+  bool FinishedFile() const {
+    return finished || window->PartsEnd() == window->PartsBegin();
+  }
   const RowDialect& Dialect() const { return lexer.Dialect(); }
   idx_t CountedTo() const;
   void CountLike(const CsvColumnCounter& other);
@@ -142,6 +149,7 @@ class CsvColumnCounter {
   bool NextBoundary(idx_t& boundary) const;
   bool AddRows(idx_t first);
   void AddRow(const RowCount& row);
+  bool IsEndMarker(const RowCount& row) const;
   std::string LineText(idx_t begin, idx_t end) const;
   bool LineTooLong(idx_t begin, idx_t end);
 

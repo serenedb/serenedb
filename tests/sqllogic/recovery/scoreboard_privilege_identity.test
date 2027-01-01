@@ -1,0 +1,70 @@
+statement ok
+CREATE ROLE "Pudge the Hook";
+
+statement ok
+CREATE ROLE chinchopa;
+
+statement ok
+GRANT "Pudge the Hook" TO chinchopa;
+
+statement ok
+CREATE SCHEMA "Safe lane";
+
+statement ok
+ALTER DEFAULT PRIVILEGES FOR ROLE "Pudge the Hook" IN SCHEMA "Safe lane" GRANT SELECT ON TABLES TO chinchopa;
+
+statement ok
+ALTER DEFAULT PRIVILEGES FOR ROLE "Pudge the Hook" GRANT USAGE ON SEQUENCES TO chinchopa;
+
+statement ok
+CREATE TABLE replays AS
+SELECT 'pg_auth_members'::regclass::oid AS catalog_id, oid AS object_id FROM pg_auth_members
+WHERE member = 'chinchopa'::regrole
+UNION ALL
+SELECT 'pg_default_acl'::regclass::oid, oid FROM pg_default_acl
+WHERE defaclrole = '"Pudge the Hook"'::regrole;
+
+query
+SELECT (pg_identify_object(catalog_id, object_id, 0)).*,
+       pg_describe_object(catalog_id, object_id, 0) AS description
+FROM replays ORDER BY 1, 4;
+----
+type	schema	name	identity	description
+default acl	NULL	NULL	for role "Pudge the Hook" in schema "Safe lane" on tables	default privileges on new relations belonging to role Pudge the Hook in schema Safe lane
+default acl	NULL	NULL	for role "Pudge the Hook" on sequences	default privileges on new sequences belonging to role Pudge the Hook
+role membership	NULL	NULL	membership of role chinchopa in role Pudge the Hook	membership of role chinchopa in role Pudge the Hook
+
+statement ok
+ALTER ROLE "Pudge the Hook" RENAME TO pudge;
+
+statement ok
+ALTER SCHEMA "Safe lane" RENAME TO mid;
+
+query
+SELECT (pg_identify_object(catalog_id, object_id, 0)).identity AS current_name
+FROM replays ORDER BY current_name;
+----
+current_name
+for role pudge in schema mid on tables
+for role pudge on sequences
+membership of role chinchopa in role pudge
+
+statement ok
+REVOKE pudge FROM chinchopa;
+
+statement ok
+ALTER DEFAULT PRIVILEGES FOR ROLE pudge IN SCHEMA mid REVOKE SELECT ON TABLES FROM chinchopa;
+
+statement ok
+ALTER DEFAULT PRIVILEGES FOR ROLE pudge REVOKE USAGE ON SEQUENCES FROM chinchopa;
+
+query
+SELECT (pg_identify_object(catalog_id, object_id, 0)).type AS kind,
+       (pg_identify_object(catalog_id, object_id, 0)).identity AS identity,
+       pg_describe_object(catalog_id, object_id, 0) AS description
+FROM replays ORDER BY kind;
+----
+kind	identity	description
+default acl	NULL	NULL
+default acl	NULL	NULL
+role membership	NULL	NULL

@@ -45,7 +45,6 @@ class HitBatcher {
 
   HitBatcher(const HitBatcher&) = delete;
   HitBatcher& operator=(const HitBatcher&) = delete;
-  ~HitBatcher();
 
   // `filters` are this segment's ACTIVE pushed `.col`/score table filters,
   // applied in-scan (RowGroup::Scan-style: codec Filter narrows survivors,
@@ -150,7 +149,9 @@ class HitBatcher {
                          duckdb::idx_t hits, duckdb::idx_t first,
                          duckdb::Vector& out, duckdb::idx_t at, bool dense);
   duckdb::Vector& Scratch(Column& c);
-  duckdb::Vector& PkOut();
+  duckdb::Vector& PkOut() {
+    return _group == 0 ? _pk_out->Reset() : _pk_out->vector;
+  }
   uint64_t Row(duckdb::idx_t i) const noexcept {
     return static_cast<uint32_t>(_docs[i]);
   }

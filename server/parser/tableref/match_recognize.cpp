@@ -21,9 +21,6 @@
 
 namespace duckdb {
 
-MatchRecognizeRef::MatchRecognizeRef()
-  : TableRef(TableReferenceType::MATCH_RECOGNIZE) {}
-
 //===--------------------------------------------------------------------===//
 // Config
 //===--------------------------------------------------------------------===//
@@ -59,8 +56,7 @@ bool MatchRecognizeConfig::Equals(const MatchRecognizeConfig& other) const {
                                          other.measures_expression_list) ||
       !ParsedExpression::NamedListEquals(defines_expression_list,
                                          other.defines_expression_list) ||
-      !OrderByNode::ListEquals(order_by_expressions,
-                               other.order_by_expressions)) {
+      order_by_expressions != other.order_by_expressions) {
     return false;
   }
   if (subsets.size() != other.subsets.size()) {
@@ -79,7 +75,7 @@ bool MatchRecognizeConfig::Equals(const MatchRecognizeConfig& other) const {
 // Table reference
 //===--------------------------------------------------------------------===//
 std::string MatchRecognizeRef::ToString() const {
-  const auto rows_per_match = [&]() -> std::string_view {
+  const auto rows_per_match = [&] -> std::string_view {
     switch (config->rows_per_match) {
       case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ONE:
         return "ONE ROW PER MATCH ";
@@ -93,7 +89,7 @@ std::string MatchRecognizeRef::ToString() const {
         return {};
     }
   }();
-  const auto after_match = [&]() -> std::string_view {
+  const auto after_match = [&] -> std::string_view {
     switch (config->after_match) {
       case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_NEXT_ROW:
         return "AFTER MATCH SKIP TO NEXT ROW ";

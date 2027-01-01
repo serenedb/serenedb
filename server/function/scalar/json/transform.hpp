@@ -26,9 +26,14 @@ struct DateFormatMap;
 //! Options for error handling while transforming JSON
 struct JSONTransformOptions {
  public:
-  JSONTransformOptions();
-  JSONTransformOptions(bool strict_cast, bool error_duplicate_key,
-                       bool error_missing_key, bool error_unknown_key);
+  JSONTransformOptions() : parameters(false, &error_message) {}
+  JSONTransformOptions(bool strict_cast_p, bool error_duplicate_key_p,
+                       bool error_missing_key_p, bool error_unknown_key_p)
+    : strict_cast(strict_cast_p),
+      error_duplicate_key(error_duplicate_key_p),
+      error_missing_key(error_missing_key_p),
+      error_unknown_key(error_unknown_key_p),
+      parameters(false, &error_message) {}
   JSONTransformOptions(const JSONTransformOptions& other);
   JSONTransformOptions& operator=(const JSONTransformOptions& other);
 
@@ -56,27 +61,9 @@ struct JSONTransformOptions {
   CastParameters parameters;
 };
 
-struct TryParseDate {
-  template<typename T>
-  static inline bool Operation(const StrpTimeFormat& format,
-                               const string_t& input, T& result,
-                               std::string& error_message) {
-    return format.TryParseDate(input, result, error_message);
-  }
-};
-
-struct TryParseTimeStamp {
-  template<typename T>
-  static inline bool Operation(const StrpTimeFormat& format,
-                               const string_t& input, T& result,
-                               std::string& error_message) {
-    return format.TryParseTimestamp(input, result, error_message);
-  }
-};
-
 struct JSONTransform {
   static bool TransformStrings(Vector& string_vector, Vector& result,
-                               const idx_t count,
+                               const idx_t count, uint32_t fitting_formats,
                                JSONTransformOptions& options);
   static bool CastValues(Vector& source, Vector& result, const idx_t count,
                          JSONTransformOptions& options, bool success);

@@ -19,9 +19,6 @@
 
 namespace duckdb {
 
-struct FileHandle;
-class QueryContext;
-
 //! How the mapping is read, which sets the kernel's read-ahead on page faults
 enum class MappedFileAccess : uint8_t {
   NORMAL,
@@ -42,17 +39,23 @@ struct MMapOptions {
 //! synchronization.
 class MemoryMappedFile {
  public:
-  MemoryMappedFile(std::string path, FileOpenFlags flags, data_ptr_t data,
-                   idx_t size);
+  MemoryMappedFile(std::string path_p, FileOpenFlags flags_p, data_ptr_t data_p,
+                   idx_t size_p)
+    : path(std::move(path_p)),
+      flags(std::move(flags_p)),
+      data(data_p),
+      size(size_p) {}
   MemoryMappedFile(const MemoryMappedFile&) = delete;
-  virtual ~MemoryMappedFile();
+  virtual ~MemoryMappedFile() = default;
 
   //! Bounds-checked pointer to [location, location + nr_bytes) within the
   //! mapping.
   const_data_ptr_t GetData(idx_t location, idx_t nr_bytes) const;
   //! Bounds-checked mutable pointer; throws if the mapping was opened
   //! read-only.
-  data_ptr_t GetDataMutable(idx_t location, idx_t nr_bytes);
+  data_ptr_t GetDataMutable(idx_t location, idx_t nr_bytes) {
+    return const_cast<data_ptr_t>(GetData(location, nr_bytes));
+  }
 
   virtual void Sync() = 0;
   //! Punch a hole at [offset, offset + length), releasing backing disk space.
@@ -61,16 +64,18 @@ class MemoryMappedFile {
   virtual bool OnDiskFile() const { return true; }
   virtual void Close() = 0;
 
-  virtual void Advise(MappedFileAccess access);
+  virtual void Advise(MappedFileAccess access) {}
   //! Starts reading [location, location + nr_bytes) of the file into the page
   //! cache
-  virtual void Prefetch(idx_t location, idx_t nr_bytes);
-  virtual void Populate(idx_t location, idx_t nr_bytes);
+  virtual void Prefetch(idx_t location, idx_t nr_bytes) {}
+  virtual void Populate(idx_t location, idx_t nr_bytes) {
+    Prefetch(location, nr_bytes);
+  }
   //! Drops the whole pages of [location, location + nr_bytes) from the mapping
   //! and the page cache
-  virtual void Evict(idx_t location, idx_t nr_bytes);
-  virtual void Release(idx_t location, idx_t nr_bytes);
-  virtual bool IsCached(idx_t location, idx_t nr_bytes);
+  virtual void Evict(idx_t location, idx_t nr_bytes) {}
+  virtual void Release(idx_t location, idx_t nr_bytes) {}
+  virtual bool IsCached(idx_t location, idx_t nr_bytes) { return false; }
   void PrefetchMissing(idx_t location, idx_t nr_bytes);
 
   idx_t Size() const { return size; }
@@ -90,8 +95,9 @@ class MemoryMappedFile {
 
 class MappedRange {
  public:
-  MappedRange(std::shared_ptr<MemoryMappedFile> mapping, idx_t begin,
-              idx_t end);
+  MappedRange(std::shared_ptr<MemoryMappedFile> mapping_p, idx_t begin_p,
+              idx_t end_p)
+    : mapping(std::move(mapping_p)), begin(begin_p), end(end_p) {}
   MappedRange(const MappedRange&) = delete;
   MappedRange& operator=(const MappedRange&) = delete;
   ~MappedRange();

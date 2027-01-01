@@ -220,3 +220,11 @@ statement error
 SELECT id FROM iceberg_scan('${__TEST_DIR__}/without_contains_null.metadata.json');
 ----
 db error: ERROR: required field 'contains_null' is NULL!
+
+
+foreach missing status content partition manifest_length column_sizes split_offsets added_files_count contains_null
+
+statement error (22P04)
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/without_${missing}.metadata.json') WHERE x = -5;
+
+endloop

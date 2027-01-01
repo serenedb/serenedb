@@ -43,7 +43,8 @@ class MemoryStream : public WriteStream, public ReadStream {
   //! and capacity. The stream will not take ownership of the backing buffer,
   //! will not attempt to resize it and will not free the memory when the stream
   //! is destroyed
-  explicit MemoryStream(data_ptr_t buffer, idx_t capacity);
+  explicit MemoryStream(data_ptr_t buffer, idx_t capacity_p)
+    : capacity(capacity_p), data(buffer) {}
 
   //! Cant copy!
   MemoryStream(const MemoryStream&) = delete;
@@ -94,7 +95,9 @@ class MemoryStream : public WriteStream, public ReadStream {
  protected:
   //! Throws if the write would exceed the capacity of the stream and the
   //! backing buffer is not owned by the stream
-  void Overflow(const_data_ptr_t buffer, idx_t write_size) override;
+  void Overflow(const_data_ptr_t source, idx_t write_size) override {
+    memcpy(Alloc(write_size), source, write_size);
+  }
   //! Throws if the read would exceed the capacity of the stream
   void Underflow(QueryContext context, data_ptr_t buffer,
                  idx_t read_size) override;

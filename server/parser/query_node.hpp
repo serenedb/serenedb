@@ -68,6 +68,7 @@ class QueryNode {
   virtual std::string ToString() const = 0;
 
   virtual bool Equals(const QueryNode* other) const;
+  bool WritesInWith() const;
 
   //! Create a copy of this QueryNode
   virtual std::unique_ptr<QueryNode> Copy() const = 0;

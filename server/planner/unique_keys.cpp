@@ -64,7 +64,7 @@ std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet& get) {
   }
   const sdb::connector::NotNullColumns not_null{table->constraints};
   for (const auto& key : sdb::connector::KeysOf(*get.relation)) {
-    if (key.deferred) {
+    if (key.deferrable) {
       continue;
     }
     column_binding_set_t bindings;
@@ -94,14 +94,10 @@ std::optional<ColumnBinding> GetColumnAtMostOne(const Expression& condition) {
   }
   auto& comparison = downCast<BoundFunctionExpression>(condition);
   auto& column = BoundComparisonExpression::Left(comparison);
-  auto& constant = BoundComparisonExpression::Right(comparison);
+  const auto* value = BoundConstantExpression::TryGetNotNull(
+    BoundComparisonExpression::Right(comparison), LogicalTypeId::BIGINT);
   if (column.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
-      constant.GetExpressionType() != ExpressionType::VALUE_CONSTANT ||
-      constant.GetReturnType() != LogicalType::BIGINT) {
-    return std::nullopt;
-  }
-  auto& value = downCast<BoundConstantExpression>(constant).GetValue();
-  if (value.IsNull() || value.GetValue<int64_t>() != 1) {
+      !value || value->GetValue<int64_t>() != 1) {
     return std::nullopt;
   }
   return downCast<BoundColumnRefExpression>(column).Binding();
@@ -131,10 +127,7 @@ void CollectColumnsAtMostOne(const LogicalFilter& filter,
 
 bool GroupsAreCovered(const LogicalAggregate& aggregate,
                       const std::vector<ColumnBinding>& keys) {
-  if (!aggregate.grouping_functions.empty() ||
-      aggregate.grouping_sets.size() > 1 ||
-      (aggregate.grouping_sets.size() == 1 &&
-       aggregate.grouping_sets[0].size() != aggregate.groups.size())) {
+  if (!aggregate.HasOneGrouping() || !aggregate.GroupsByAll()) {
     return false;
   }
   for (auto group : ProjectionIndex::GetIndexes(aggregate.groups.size())) {
@@ -188,20 +181,12 @@ std::vector<ColumnBinding> KeysOf(LogicalOperator& op,
 }
 
 std::optional<ColumnBinding> GetComparedColumn(const Expression& operand) {
-  std::reference_wrapper<const Expression> column = operand;
-  while (BoundCastExpression::IsCast(column)) {
-    auto& child = BoundCastExpression::Child(
-      downCast<BoundFunctionExpression>(column.get()));
-    if (!BoundCastExpression::CastIsInvertible(child.GetReturnType(),
-                                               column.get().GetReturnType())) {
-      return std::nullopt;
-    }
-    column = child;
-  }
-  if (column.get().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+  const auto& column = BoundCastExpression::BelowCasts(
+    operand, BoundCastExpression::KeepsValuesDistinct);
+  if (column.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
     return std::nullopt;
   }
-  return downCast<BoundColumnRefExpression>(column.get()).Binding();
+  return downCast<BoundColumnRefExpression>(column).Binding();
 }
 
 JoinType GetJoinType(const LogicalOperator& op) {

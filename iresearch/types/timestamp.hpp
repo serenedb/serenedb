@@ -46,14 +46,11 @@ struct TimestampComponents {
 class Timestamp {
  public:
   // min timestamp is 290308-12-22 (BC)
-  constexpr static const int32_t MIN_YEAR = -290308;
-  constexpr static const int32_t MIN_MONTH = 12;
-  constexpr static const int32_t MIN_DAY = 22;
+  static constexpr int32_t MIN_YEAR = -290308;
+  static constexpr int32_t MIN_MONTH = 12;
+  static constexpr int32_t MIN_DAY = 22;
 
  public:
-  //! Convert a string in the format "YYYY-MM-DD hh:mm:ss[.f][-+TH[:tm]]" to a
-  //! timestamp object
-  static timestamp_t FromString(const std::string& str, bool use_offset);
   //! Convert a string where the offset can also be a time zone string: /
   //! [A_Za-z0-9/_]+/ If has_offset is true, then the result is an instant that
   //! was offset from UTC If the tz is not empty, the result is still an
@@ -68,17 +65,18 @@ class Timestamp {
     const char* str, idx_t len, timestamp_t& result, const bool use_offset,
     optional_ptr<int32_t> nanos = nullptr, bool strict = false,
     optional_ptr<bool> month_range = nullptr);
-  static TimestampCastResult TryConvertTimestamp(
-    const char* str, idx_t len, timestamp_ns_t& result, bool use_offset,
-    bool strict = false, optional_ptr<bool> month_range = nullptr);
-  static timestamp_t FromCString(const char* str, idx_t len,
-                                 bool use_offset = false,
-                                 optional_ptr<int32_t> nanos = nullptr);
   //! Convert a date object to a string in the format "YYYY-MM-DD hh:mm:ss"
   static std::string ToString(timestamp_t timestamp);
 
-  static date_t GetDate(timestamp_t timestamp);
-  static date_t GetDateNS(timestamp_ns_t timestamp);
+  static date_t GetDate(timestamp_t timestamp) {
+    if (!timestamp.IsFinite()) [[unlikely]] {
+      return timestamp == timestamp_t::infinity() ? date_t::infinity()
+                                                  : date_t::ninfinity();
+    }
+    return date_t(static_cast<int32_t>(
+      (timestamp.value + (timestamp.value < 0)) / Interval::MICROS_PER_DAY -
+      (timestamp.value < 0)));
+  }
 
   static dtime_t GetTime(timestamp_t timestamp) {
     if (!timestamp.IsFinite()) {
@@ -101,6 +99,11 @@ class Timestamp {
     return dtime_ns_t(nanos);
   }
   [[noreturn, gnu::noinline]] static void ThrowInfiniteTime(const char* type);
+  [[noreturn, gnu::noinline]] static void ThrowOutOfRange();
+  static constexpr timestamp_t FromInfinity(date_t date) {
+    return date == date_t::infinity() ? timestamp_t::infinity()
+                                      : timestamp_t::ninfinity();
+  }
   //! Create a Timestamp object from a specified (date, time) combination
   static timestamp_t FromDatetime(date_t date, dtime_t time) {
     timestamp_t result;
@@ -120,10 +123,18 @@ class Timestamp {
   [[noreturn, gnu::noinline]] static void ThrowDatetimeRange();
   //! Scale up to ns
   static bool TryFromTimestampNanos(timestamp_t ts, int32_t nanos,
-                                    timestamp_ns_t& result);
+                                    timestamp_ns_t& result) {
+    if (!ts.IsFinite()) {
+      result.value = ts.value;
+      return true;
+    }
+    const auto value = __int128{ts.value} * Interval::NANOS_PER_MICRO + nanos;
+    result.value = static_cast<int64_t>(value);
+    return result.value == value && result.IsFinite();
+  }
 
   //! Is the character a valid part of a time zone name?
-  static inline bool CharacterIsTimeZone(char c) {
+  static bool CharacterIsTimeZone(char c) {
     return absl::ascii_isalpha(c) || absl::ascii_isdigit(c) || c == '_' ||
            c == '/' || c == '+' || c == '-' || c == ':';
   }
@@ -174,18 +185,28 @@ class Timestamp {
   }
   [[noreturn, gnu::noinline]] static void ThrowEpochRange(const char* unit);
   //! Convert the epoch (in microseconds) to a timestamp
-  static timestamp_t FromEpochMicroSeconds(int64_t micros);
+  static timestamp_t FromEpochMicroSeconds(int64_t micros) {
+    return timestamp_t(micros);
+  }
   //! Convert the epoch (in nanoseconds) to a timestamp
-  static timestamp_t FromEpochNanoSecondsPossiblyInfinite(int64_t nanos);
+  static timestamp_t FromEpochNanoSecondsPossiblyInfinite(int64_t nanos) {
+    if (nanos == std::numeric_limits<int64_t>::max()) {
+      return timestamp_t::infinity();
+    }
+    if (nanos == -std::numeric_limits<int64_t>::max()) {
+      return timestamp_t::ninfinity();
+    }
+    return timestamp_t(nanos / Interval::NANOS_PER_MICRO);
+  }
 
   //! Try convert a timestamp to epoch (in nanoseconds)
   static bool TryGetEpochNanoSeconds(timestamp_t timestamp, int64_t& result);
-  //! Convert the epoch (in seconds) to a timestamp
-  static int64_t GetEpochSeconds(timestamp_t timestamp);
   //! Convert the epoch (in ms) to a timestamp
   static int64_t GetEpochMs(timestamp_t timestamp);
   //! Convert a timestamp to epoch (in microseconds)
-  static int64_t GetEpochMicroSeconds(timestamp_t timestamp);
+  static int64_t GetEpochMicroSeconds(timestamp_t timestamp) {
+    return timestamp.value;
+  }
   static int64_t GetEpochNanoSeconds(timestamp_ns_t timestamp);
   //! Convert a timestamp to a Julian Day
   static double GetJulianDay(timestamp_t timestamp);
@@ -197,11 +218,10 @@ class Timestamp {
                                 int& mm, int& ss, bool strict = true);
 
   static std::string FormatError(std::string_view str);
-  static std::string FormatError(string_t str);
   static std::string UnsupportedTimezoneError(std::string_view str);
-  static std::string UnsupportedTimezoneError(string_t str);
-  static std::string RangeError(std::string_view str);
-  static std::string RangeError(string_t str);
+  static std::string RangeError(std::string_view str) {
+    return absl::StrCat("timestamp field value out of range: \"", str, "\"");
+  }
 };
 
 }  // namespace duckdb

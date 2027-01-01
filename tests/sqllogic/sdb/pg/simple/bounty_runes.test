@@ -1,0 +1,48 @@
+statement ok
+CREATE TABLE bounty_runes AS
+SELECT hero, tick,
+       CASE WHEN tick % 65 <> 1 THEN tick::double END AS minute,
+       CASE WHEN tick % 65 = 32 THEN prize WHEN tick % 65 <> 2 THEN 0 END::double AS gold
+FROM range(520) AS replay(tick)
+CROSS JOIN (VALUES ('Pudge', 9001), ('Chinchopa', 322)) AS lobby(hero, prize);
+
+
+query
+WITH highlights AS (
+    SELECT hero, tick,
+           lttb(minute, gold, 3) OVER fight AS points,
+           lttb(minute, gold, 2) OVER fight AS edges
+    FROM bounty_runes
+    WINDOW fight AS (PARTITION BY hero ORDER BY tick ROWS BETWEEN 64 PRECEDING AND CURRENT ROW)
+)
+SELECT hero, tick, points[1].x::int AS start_tick, points[2].x::int AS rune_tick,
+       points[2].y::int AS prize, points[3].x::int AS end_tick,
+       edges = [points[1], points[3]] AS same_edges
+FROM highlights WHERE tick IN (64, 259, 519)
+ORDER BY hero, tick;
+----
+hero	tick	start_tick	rune_tick	prize	end_tick	same_edges
+Chinchopa	64	0	32	322	64	t
+Chinchopa	259	195	227	322	259	t
+Chinchopa	519	455	487	322	519	t
+Pudge	64	0	32	9001	64	t
+Pudge	259	195	227	9001	259	t
+Pudge	519	455	487	9001	519	t
+
+
+query
+WITH halves AS (
+    SELECT hero,
+           lttb(minute, gold, 3 ORDER BY tick) FILTER (WHERE tick < 32) EXPORT_STATE AS early,
+           lttb(minute, gold, 3 ORDER BY tick) FILTER (WHERE tick >= 32) EXPORT_STATE AS late,
+           lttb(minute, gold, 3 ORDER BY tick) AS whole
+    FROM bounty_runes WHERE tick < 65 GROUP BY hero
+), replay AS (
+    SELECT hero, finalize(combine(early, late)) AS points, whole FROM halves
+)
+SELECT hero, points = whole AS same_replay, points[2].x::int AS rune_tick, points[2].y::int AS prize
+FROM replay ORDER BY hero;
+----
+hero	same_replay	rune_tick	prize
+Chinchopa	t	32	322
+Pudge	t	32	9001

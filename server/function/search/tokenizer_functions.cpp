@@ -238,12 +238,8 @@ void TokenizeTokenLists(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   const auto* members =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(elements);
 
-  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-  duckdb::ListVector::SetListSize(result, 0);
-  ListTokenSink sink{
-    result, duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result),
-    duckdb::FlatVector::ValidityMutable(result), local.writer};
-  sink.ResetRows(count);
+  ListTokenSink sink{result, duckdb::VectorType::FLAT_VECTOR, count,
+                     local.writer};
   auto& tokens = local.tokens;
   const auto& selection = *elements.sel;
   const bool dense = !selection.IsSet() && elements.validity.CannotHaveNull();
@@ -1077,8 +1073,7 @@ std::unique_ptr<duckdb::FunctionData> BindTokenizerLexize(
 duckdb::LogicalType BindTokenLambda(
   duckdb::ClientContext& /*context*/,
   std::span<const duckdb::LogicalType> function_child_types,
-  duckdb::idx_t parameter_idx,
-  duckdb::optional_ptr<duckdb::BindLambdaContext> /*bind_lambda_context*/) {
+  duckdb::idx_t parameter_idx) {
   if (parameter_idx != 0) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),

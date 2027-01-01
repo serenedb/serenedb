@@ -1646,7 +1646,7 @@ bool NamesFile(const duckdb::FunctionArgument& argument) {
 void StoreWords(duckdb::Binder& binder, duckdb::FunctionExpression& call) {
   const auto* group = AsTemplateCall(call);
   auto& arguments = call.GetArgumentsMutable();
-  if (group != &pg::tokenizer_options::kStopwordsGroup ||
+  if (!group || group->name != pg::tokenizer_options::kStopwordsGroup.name ||
       absl::c_none_of(arguments, NamesFile)) {
     return;
   }

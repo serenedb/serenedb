@@ -21,12 +21,6 @@
         "type": "CTEMaterialize"
       },
       {
-        "id": 104,
-        "name": "payload_aggregates",
-        "type": "std::vector<ParsedExpression*>",
-        "named": true
-      },
-      {
         "id": 105,
         "name": "query_node",
         "type": "QueryNode*"
@@ -234,7 +228,9 @@
       {
         "id": 101,
         "name": "expression",
-        "type": "std::unique_ptr<ParsedExpression>"
+        "type": "std::unique_ptr<ParsedExpression>",
+        "accessor_mut": "GetExpressionMutable()",
+        "accessor": "GetExpression()"
       }
     ],
     "constructor": [

@@ -461,19 +461,20 @@ std::string StringUtil::CandidatesErrorMessage(
 //! Converts a single JSON value to its string representation: scalars become
 //! their literal value, nested objects/arrays are re-serialized as a JSON
 //! string.
-static std::string JSONValueToString(std::string_view json, JSONValue value) {
-  switch (value.GetType()) {
+static std::string JSONValueToString(std::string_view json,
+                                     const JSONNode& value) {
+  switch (value.type) {
     case JSONValueType::STRING:
       return std::string(value.GetString());
     case JSONValueType::BOOLEAN:
-      return value.GetBoolean() ? "true" : "false";
+      return value.boolean ? "true" : "false";
     case JSONValueType::UNSIGNED_INTEGER:
-      return absl::StrCat(value.GetUnsignedInteger());
+      return absl::StrCat(value.unsigned_integer);
     case JSONValueType::SIGNED_INTEGER:
-      return absl::StrCat(value.GetSignedInteger());
+      return absl::StrCat(value.signed_integer);
     case JSONValueType::DOUBLE:
     case JSONValueType::RAW:
-      return absl::StrFormat("%f", value.GetDouble());
+      return absl::StrFormat("%f", value.GetNumber());
     case JSONValueType::JSON_NULL:
       return "null";
     case JSONValueType::OBJECT:
@@ -501,17 +502,17 @@ irs::containers::FlatHashMap<std::string, std::string> StringUtil::ParseJSONMap(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("Failed to parse JSON string: ", json));
   }
-  auto root = doc->GetRoot();
-  if (!root.IsObject()) {
+  const auto& root = doc->GetRoot();
+  if (root.type != JSONValueType::OBJECT) {
     if (ignore_errors) {
       return result;
     }
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("Failed to parse JSON string: ", json));
   }
-  root.IterateObject([&](std::string_view key, JSONValue value) {
-    result[key] = JSONValueToString(json, value);
-  });
+  for (const auto& key : root.Keys()) {
+    result[key.GetString()] = JSONValueToString(json, *(&key + 1));
+  }
   return result;
 }
 

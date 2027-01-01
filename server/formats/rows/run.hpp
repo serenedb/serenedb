@@ -26,6 +26,7 @@
 #include <cstring>
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "server/formats/rows/lexer.hpp"
 
@@ -216,19 +217,6 @@ template<bool STRICT_ROWS>
   return masks;
 }
 
-[[gnu::always_inline]] static inline uint64_t RowEndPattern(
-  uint64_t row_ends, uint64_t boundaries) {
-#if defined(DUCKDB_ROW_RUN_BMI2)
-  return _pext_u64(row_ends, boundaries);
-#else
-  uint64_t pattern = 0;
-  for (uint64_t rest = row_ends; rest; rest &= rest - 1) {
-    pattern |= uint64_t(1) << std::popcount(boundaries & (Lowest(rest) - 1));
-  }
-  return pattern;
-#endif
-}
-
 [[gnu::always_inline]] static inline bool NextPhase(const uint64_t* expected,
                                                     idx_t columns, idx_t phase,
                                                     uint64_t boundaries,
@@ -238,7 +226,7 @@ template<bool STRICT_ROWS>
     return false;
   }
   const idx_t count = std::popcount(boundaries);
-  const uint64_t pattern = RowEndPattern(row_ends, boundaries);
+  const uint64_t pattern = irs::CompressBits(row_ends, boundaries);
 #if defined(DUCKDB_ROW_RUN_BMI2)
   const uint64_t wrong =
     _bzhi_u64(pattern ^ expected[phase], static_cast<uint32_t>(count));

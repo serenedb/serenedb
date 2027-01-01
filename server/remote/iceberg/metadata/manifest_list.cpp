@@ -66,13 +66,12 @@ child_list_t<Value> GetManifestMetadata(
   const auto schema_id = manifest_metadata.schema_id;
   const auto partition_spec_id = manifest_metadata.partition_spec_id;
 
-  JSONWriter writer;
-  writer.SetRoot(
-    table_metadata.GetSchemaFromId(schema_id).ToRESTObject().ToJSON(writer));
+  JSONStringWriter writer(JSONWriteFlags::ALLOW_INF_AND_NAN);
+  table_metadata.GetSchemaFromId(schema_id).ToRESTObject().ToJSON(writer);
 
   auto& partition_spec = table_metadata.GetPartitionSpecById(partition_spec_id);
   return {
-    {"schema", writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN)},
+    {"schema", writer.ToString()},
     {"schema-id", absl::StrCat(schema_id)},
     {"partition-spec", partition_spec.FieldsToJSONString()},
     {"partition-spec-id", absl::StrCat(partition_spec_id)},

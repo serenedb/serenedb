@@ -144,13 +144,14 @@ rest_api_objects::PartitionSpec IcebergPartitionSpec::ToRESTObject() const {
 }
 
 std::string IcebergPartitionSpec::FieldsToJSONString() const {
-  JSONWriter writer;
-  auto fields_array = writer.CreateArray();
-  for (const auto& field : ToRESTObject().fields) {
-    fields_array.Append(field.ToJSON(writer));
+  const auto spec = ToRESTObject();
+  JSONStringWriter writer;
+  writer.StartArray();
+  for (const auto& field : spec.fields) {
+    field.ToJSON(writer);
   }
-  writer.SetRoot(fields_array);
-  return writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN);
+  writer.EndArray();
+  return writer.ToString();
 }
 
 }  // namespace duckdb

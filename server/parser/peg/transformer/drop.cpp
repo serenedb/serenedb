@@ -93,23 +93,6 @@ DropInfo PEGTransformerFactory::TransformDropIndex(
   return Drop(ObjectType::Index, if_exists, names);
 }
 
-QualifiedName PEGTransformerFactory::TransformQualifiedIndexNameString(
-  PEGTransformer& transformer, const Identifier& name) {
-  return name;
-}
-
-QualifiedName PEGTransformerFactory::TransformSchemaReservedIndex(
-  PEGTransformer& transformer, const Identifier& schema,
-  const Identifier& name) {
-  return QualifiedName::FromParts({schema, name});
-}
-
-QualifiedName PEGTransformerFactory::TransformCatalogReservedSchemaIndex(
-  PEGTransformer& transformer, const Identifier& catalog,
-  const std::vector<Identifier>& schemas, const Identifier& name) {
-  return JoinParts(catalog, schemas, name);
-}
-
 DropInfo PEGTransformerFactory::TransformDropSequence(
   PEGTransformer& transformer, const std::optional<bool>& if_exists,
   const std::vector<QualifiedName>& names) {
@@ -121,13 +104,6 @@ DropInfo PEGTransformerFactory::TransformDropCollation(
   const std::vector<Identifier>& names) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("Cannot drop collation yet"));
-}
-
-DropInfo PEGTransformerFactory::TransformDropType(
-  PEGTransformer& transformer, const ObjectType& type,
-  const std::optional<bool>& if_exists,
-  const std::vector<QualifiedName>& names) {
-  return Drop(type, if_exists, names);
 }
 
 DropInfo PEGTransformerFactory::TransformDropNamed(
@@ -151,13 +127,6 @@ DropInfo PEGTransformerFactory::TransformDropTrigger(
   auto info = Drop(ObjectType::Trigger, if_exists, {name});
   info.table = table->GetQualifiedName();
   return info;
-}
-
-DropInfo PEGTransformerFactory::TransformDropPlace(
-  PEGTransformer& transformer, const ObjectType& type,
-  const std::optional<bool>& if_exists,
-  const std::vector<QualifiedName>& names) {
-  return Drop(type, if_exists, names);
 }
 
 DropInfo PEGTransformerFactory::TransformDropDatabase(

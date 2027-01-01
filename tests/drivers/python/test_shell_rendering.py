@@ -175,6 +175,19 @@ def test_duckbox_hidden_columns(shell):
         "  1 rows          use .last to show entire result          8 columns (5 shown)",
     ])
 
+def test_duckbox_hidden_rows_beside_hidden_columns(shell):
+    columns = ', '.join(f"'some longer text ' || i AS t{t}" for t in range(1, 8))
+    test = (
+        ShellTest(shell)
+        .statement(".maxwidth 80")
+        .statement(".maxrows 4")
+        .statement(f"SELECT i, {columns} FROM range(12) t(i);")
+    )
+
+    result = test.run()
+    dots = "\u2502     \u00b7 \u2502         \u00b7           \u2502 \u2026 \u2502         \u00b7           \u2502         \u00b7           \u2502\n"
+    result.check_stdout(dots * 3)
+
 def test_latex_aligns_by_type(shell):
     test = (
         ShellTest(shell)

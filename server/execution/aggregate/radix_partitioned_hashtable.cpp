@@ -400,6 +400,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   void SizeForThreads(ClientContext& context_p, idx_t thread_count);
   std::unique_ptr<PartitionedTupleData> TakeSpareData(idx_t radix_bits);
   void RecycleData() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  void FixPartitions();
   optional_ptr<GroupPruning> Pruning() const {
     return pruning && pruning->Sound() ? pruning.get() : nullptr;
   }
@@ -416,7 +417,6 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   const idx_t memory_limit;
   //! Block size (from BufferManager)
   const idx_t block_alloc_size;
-  //! If any thread has called combine
   std::atomic<bool> any_combined;
   std::atomic<bool> has_null_group{false};
   //! Whether we've called Finalize
@@ -603,6 +603,13 @@ idx_t RadixHTGlobalSinkState::MinimumReservation() const {
   return number_of_threads * ht_size;
 }
 
+void RadixHTGlobalSinkState::FixPartitions() {
+  if (!any_combined) {
+    const absl::MutexLock guard{lock};
+    any_combined = true;
+  }
+}
+
 std::unique_ptr<PartitionedTupleData> RadixHTGlobalSinkState::TakeSpareData(
   idx_t radix_bits) {
   if (!has_spare_data) {
@@ -696,6 +703,9 @@ void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p,
   const absl::MutexLock guard{sink.lock};
   const bool grows = may_grow();
   if (grows) {
+    SDB_IF_FAILURE("group_partitions_raised") {
+      THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    }
     if (external) {
       const auto partition_multiplier =
         RadixPartitioning::NumberOfPartitions(radix_bits_p) /
@@ -813,6 +823,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
                         const RadixPartitionedHashTable& radix_ht);
   ~RadixHTLocalSinkState() override;
   void Tighten() override;
+  void SourceRunsDry() override;
   void ResetForReuse(const RadixPartitionedHashTable& radix_ht,
                      RadixHTGlobalSinkState& gstate);
   void CreateTable(ClientContext& context,
@@ -877,6 +888,9 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   std::unique_ptr<irs::FirstGroups> first_groups;
   std::unique_ptr<irs::GroupsInBound> groups_in_bound;
   std::unique_ptr<irs::BoundedGroups> bounded_groups;
+
+  optional_ptr<RadixHTGlobalSinkState> sink;
+  optional_ptr<BoundKeeper> next_keeper;
 };
 
 RadixHTLocalSinkState::RadixHTLocalSinkState(
@@ -895,6 +909,13 @@ RadixHTLocalSinkState::~RadixHTLocalSinkState() { DestroyData(); }
 void RadixHTLocalSinkState::Tighten() {
   if (bounded_groups) {
     bounded_groups->Tighten(*ht);
+  }
+}
+
+void RadixHTLocalSinkState::SourceRunsDry() {
+  sink->FixPartitions();
+  if (next_keeper) {
+    next_keeper->SourceRunsDry();
   }
 }
 
@@ -948,6 +969,8 @@ void RadixHTLocalSinkState::ResetForReuse(
   first_groups.reset();
   groups_in_bound.reset();
   bounded_groups.reset();
+  sink = nullptr;
+  next_keeper = nullptr;
   sampled = false;
   held_bytes = 0;
   last_bytes = 0;
@@ -2069,6 +2092,10 @@ SinkResultType RadixPartitionedHashTable::SinkGroups(ExecutionContext& context,
   if (!lstate.ht) {
     lstate.CreateTable(context.client, *this, gstate, groups.size());
   }
+  if (!lstate.sink) {
+    lstate.sink = gstate;
+    lstate.next_keeper = std::exchange(context.bound_keeper, lstate);
+  }
 
   if (StoresHashOnly() && lstate.DropNulls(groups)) {
     if (!gstate.has_null_group) {
@@ -2117,7 +2144,6 @@ SinkResultType RadixPartitionedHashTable::SinkGroups(ExecutionContext& context,
       return SinkResultType::NEED_MORE_INPUT;
     }
     lstate.bounded_groups->AddTo(ht, in_bound);
-    context.bound_keeper = lstate;
   } else {
     ht.AddChunk(groups, payload);
   }
@@ -2182,11 +2208,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     pruning->Sample(*lstate.ht);
   }
 
-  // Set any_combined, then check one last time whether we need to repartition
-  if (!gstate.any_combined) {
-    const absl::MutexLock guard{gstate.lock};
-    gstate.any_combined = true;
-  }
+  gstate.FixPartitions();
   KeepWithinLimit(context.client, gstate, lstate, 0);
   if (lstate.bounded_groups) {
     lstate.bounded_groups->AddPoints();

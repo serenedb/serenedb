@@ -77,7 +77,6 @@
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
-
 namespace {
 
 using Expressions = std::vector<std::unique_ptr<Expression>>;

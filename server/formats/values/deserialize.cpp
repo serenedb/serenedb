@@ -1696,13 +1696,14 @@ std::string_view ResolveArrayLeaf(std::string_view raw, std::string& scratch,
 // Scan a record body (inside `()`), calling emit(raw) per top-level field
 // (verbatim bytes incl. any quotes; whitespace is part of the value). Double
 // quotes use `""` and `\` escapes. An empty body is a zero-field record.
-// Returns false on malformed quoting.
+// Returns false on malformed quoting, on a bare `)`, which ends a record, and
+// on a `\` at the end, which escapes the `)` of the record.
 template<typename Emit>
 bool ScanRecordFields(std::string_view body, Emit&& emit) {
   if (body.empty()) {
     return true;
   }
-  const auto plain = duckdb::MatchAny('"', ',', '\\');
+  const auto plain = duckdb::MatchAny('"', ',', '\\', ')');
   const auto quoted = duckdb::MatchAny('"', '\\');
   size_t i = 0;
   const size_t n = body.size();
@@ -1713,8 +1714,14 @@ bool ScanRecordFields(std::string_view body, Emit&& emit) {
       if (i >= n || body[i] == ',') {
         break;
       }
+      if (body[i] == ')') {
+        return false;
+      }
       if (body[i] == '\\') {
-        i += i + 1 < n ? 2 : 1;
+        if (i + 1 == n) {
+          return false;
+        }
+        i += 2;
         continue;
       }
       ++i;

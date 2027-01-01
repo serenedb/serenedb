@@ -21,13 +21,11 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/analysis/tokenizers/wildcard.hpp"
 #include "iresearch/search/filters/regexp.hpp"
-#include "iresearch/search/filters/wildcard_ngram.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/string.hpp"
+#include "server/function/search/ngram_pattern.hpp"
 #include "server/function/search/ts_common.hpp"
 #include "server/planner/expression/cast.hpp"
 
@@ -84,42 +82,18 @@ void FromRegexp(BoolTarget parent, const FilterContext& ctx,
                 const SearchColumnInfo& column_info,
                 const duckdb::BoundFunctionExpression& func) {
   auto [pattern, syntax] = ParseRegexpArgs(func);
-  if (column_info.logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
-      column_info.logical_type.id() != duckdb::LogicalTypeId::BLOB) {
+  if (!IsText(column_info.logical_type.id())) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("ts_regexp field is not VARCHAR"));
   }
   const bool bytes = ComparesBytes(column_info, func);
-  if (column_info.tokenizer.analyzer->type() ==
-      irs::Type<irs::analysis::WildcardTokenizer>::id()) {
-    auto& rf = AddMaybeNegated<irs::ByWildcardNGram>(parent, ctx, column_info);
-    rf.SetBoost(ctx.boost);
-    rf.SetScorer(&irs::ForceConstScore());
-    SetField(rf, column_info);
-    auto* opts = rf.mutable_options();
-    *opts = {
-      irs::ViewCast<irs::byte_type>(std::string_view{pattern}),
-      syntax,
-      irs::utils::downCast<irs::analysis::WildcardTokenizer>(
-        *column_info.tokenizer.analyzer.get()),
-      (column_info.tokenizer.features & irs::IndexFeatures::Pos) ==
-        irs::IndexFeatures::Pos,
-      bytes,
-    };
-    SDB_ASSERT(
-      irs::field_limits::valid(column_info.tokenizer.tokenizer_column));
-    opts->store_field_id = column_info.tokenizer.tokenizer_column;
+  const auto regexp = irs::ViewCast<irs::byte_type>(std::string_view{pattern});
+  if (AddNGramPattern(parent, ctx, column_info, bytes, regexp, syntax)) {
     return;
   }
-  auto regexp = irs::CreateByRegexp(
-    column_info.field_id, TextOf(column_info),
-    irs::ViewCast<irs::byte_type>(std::string_view{pattern}), syntax, ctx.boost,
-    bytes);
-  if (!ctx.negated) {
-    parent.Add(std::move(regexp));
-    return;
-  }
-  AddNegated(parent, column_info, std::move(regexp));
+  MaybeNegated(parent, ctx, column_info)
+    .Add(irs::CreateByRegexp(column_info.field_id, TextOf(column_info), regexp,
+                             syntax, ctx.boost, bytes));
 }
 
 }  // namespace sdb::connector

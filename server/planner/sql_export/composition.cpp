@@ -22,12 +22,7 @@ namespace duckdb {
 
 bool LogicalPlanSQLExportHelpers::HasSimpleGroups(
   const LogicalAggregate& aggregate) {
-  if (!aggregate.grouping_functions.empty() ||
-      aggregate.grouping_sets.size() > 1) {
-    return false;
-  }
-  if (!aggregate.grouping_sets.empty() &&
-      aggregate.grouping_sets[0].size() != aggregate.groups.size()) {
+  if (!aggregate.HasOneGrouping() || !aggregate.GroupsByAll()) {
     return false;
   }
   column_binding_set_t bindings;

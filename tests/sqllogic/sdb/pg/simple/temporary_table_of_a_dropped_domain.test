@@ -13,7 +13,7 @@ query
 INSERT INTO ttd_mine (x) VALUES (1) RETURNING *;
 ----
 x	number	small
-1	7	NULL
+1	7	7
 
 statement ok
 DROP DOMAIN ttd_number, ttd_small;
@@ -25,7 +25,7 @@ query
 SELECT * FROM ttd_mine;
 ----
 x	number	small
-1	7	NULL
+1	7	7
 
 connection ttd_other
 statement error

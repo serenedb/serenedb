@@ -1,5 +1,5 @@
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE bff (id BIGINT PRIMARY KEY, tag TEXT)
@@ -12,7 +12,7 @@ statement ok
 VACUUM (FLUSH_TABLE) bff;
 
 statement ok
-SET sdb_faults = 'pause_search_backfill_fed';
+SET GLOBAL sdb_faults = 'pause_search_backfill_fed';
 
 connection builder
 statement async ok
@@ -39,7 +39,7 @@ n
 
 connection default
 statement ok
-SET sdb_faults = '-pause_search_backfill_fed';
+SET GLOBAL sdb_faults = '-pause_search_backfill_fed';
 
 wait
 

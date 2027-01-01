@@ -5,6 +5,10 @@
       "server/parser/common_table_expression_info.hpp",
       "server/parser/statement/select.hpp"
     ],
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
     "members": [
       {
         "id": 100,
@@ -17,14 +21,39 @@
         "type": "CTEMaterialize"
       },
       {
-        "id": 104,
-        "name": "payload_aggregates",
-        "type": "std::vector<ParsedExpression*>"
-      },
-      {
         "id": 105,
         "name": "query_node",
         "type": "QueryNode*"
+      },
+      {
+        "name": "is_trigger_generated",
+        "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true
+      },
+      {
+        "name": "is_at_top_of_body",
+        "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true
+      },
+      {
+        "name": "is_recursive",
+        "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true
+      },
+      {
+        "name": "rows_of",
+        "type": "uint32_t",
+        "serialize_skip": true,
+        "equals_skip": true
+      },
+      {
+        "name": "trigger",
+        "type": "optional_ptr<const sdb::catalog::Object>",
+        "serialize_skip": true,
+        "equals_skip": true
       }
     ]
   },
@@ -199,7 +228,9 @@
       {
         "id": 101,
         "name": "expression",
-        "type": "std::unique_ptr<ParsedExpression>"
+        "type": "std::unique_ptr<ParsedExpression>",
+        "accessor_mut": "GetExpressionMutable()",
+        "accessor": "GetExpression()"
       }
     ],
     "constructor": [
@@ -273,6 +304,10 @@
   },
   {
     "class": "MatchRecognizeConfig",
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
     "includes": [
       "server/parser/tableref/match_recognize.hpp"
     ],
@@ -290,12 +325,14 @@
       {
         "id": 102,
         "name": "measures_expression_list",
-        "type": "std::vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
       },
       {
         "id": 103,
         "name": "defines_expression_list",
-        "type": "std::vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
       },
       {
         "id": 104,
@@ -331,6 +368,10 @@
   },
   {
     "class": "PivotColumn",
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
     "includes": [
       "server/parser/tableref/pivot.hpp"
     ],
@@ -366,6 +407,9 @@
   },
   {
     "class": "PivotColumnEntry",
+    "functions": [
+      "Copy"
+    ],
     "members": [
       {
         "id": 100,

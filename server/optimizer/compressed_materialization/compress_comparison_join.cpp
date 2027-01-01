@@ -172,8 +172,7 @@ void CompressedMaterialization::CompressComparisonJoin(
   if (join.HasArbitraryConditions()) {
     for (const auto& condition : join.conditions) {
       if (!condition.IsComparison()) {
-        GetReferencedBindings(condition.GetJoinExpression(),
-                              referenced_bindings);
+        CollectColumns(condition.GetJoinExpression(), referenced_bindings);
       }
     }
   }
@@ -236,8 +235,8 @@ void CompressedMaterialization::CompressComparisonJoin(
       }
     }
     if (condition.IsComparison()) {
-      GetReferencedBindings(condition.GetLHS(), referenced_bindings);
-      GetReferencedBindings(condition.GetRHS(), referenced_bindings);
+      CollectColumns(condition.GetLHS(), referenced_bindings);
+      CollectColumns(condition.GetRHS(), referenced_bindings);
     }
   }
 

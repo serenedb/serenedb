@@ -1,0 +1,149 @@
+control substitution on
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+CREATE SECRET draft_text (TYPE openai, base_url '${url}', model 'chinchopa');
+
+statement ok
+SET sdb_ai_text_default_secret = 'draft_text';
+
+statement ok
+SET sdb_ai_max_retries = 0;
+
+statement ok
+PREPARE reply AS COPY (
+    SELECT encode(json_object('/v1/chat/completions', {'choices': [{'message': {'content': $1::VARCHAR}}]})::VARCHAR)
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement ok
+EXECUTE reply('Picks: [" carry ", "MID"]');
+
+query
+SELECT array_to_string(ai_classify_labels('Pudge', ['Mid', 'Carry']), ',') AS roles;
+----
+roles
+Carry,Mid
+
+statement error
+SELECT ai_classify('Pudge', ['Mid', '  ']);
+----
+db error: ERROR: ai_classify: "categories" must not contain NULL or empty labels
+
+
+statement ok
+EXECUTE reply('{"categories":["Mid", " mid "]}');
+
+statement error
+SELECT ai_classify_labels('Pudge', ['Mid', 'Carry']);
+----
+db error: ERROR: ai_classify_labels: model returned the category twice: Mid
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{"categories":[322]}');
+
+statement error
+SELECT ai_classify_labels('Pudge', ['Mid', 'Carry']);
+----
+db error: ERROR: ai_classify_labels: model returned a category outside the allowed set: 322
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('pord weather');
+
+statement error
+SELECT ai_classify_labels('Pudge', ['Mid', 'Carry']);
+----
+db error: ERROR: ai_classify_labels: model reply is not a JSON array of categories: pord weather
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement error
+SELECT ai_extract('Pudge', '{"lane":"which lane"}');
+----
+db error: ERROR: ai_extract: model reply is not a JSON object: pord weather
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement error
+SELECT ai_score('Pudge', 'Hook accuracy');
+----
+db error: ERROR: ai_score: model reply is not a score: pord weather
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{"score":1.5}');
+
+statement error
+SELECT ai_score('Pudge', 'Hook accuracy');
+----
+db error: ERROR: ai_score: model returned the score 1.5 outside [0, 1]
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{"lane":"mid","spare":"dust"}');
+
+query
+SELECT ai_extract('Pudge mid', '{"hero":"who","lane":{"type":"string"}}')::VARCHAR AS draft;
+----
+draft
+{"hero":null,"lane":"mid"}
+
+statement ok
+EXECUTE reply('{"result":null}');
+
+query
+SELECT ai_extract('Riki', 'Find this hero') IS NULL AS invisible;
+----
+invisible
+t
+
+statement ok
+EXECUTE reply('"NONE"');
+
+query
+SELECT ai_extract('Riki', 'Find this hero') IS NULL AS invisible;
+----
+invisible
+t
+
+statement ok
+EXECUTE reply('"TrUe"');
+
+query
+SELECT ai_filter('Pudge', 'Did the hook miss?') AS missed;
+----
+missed
+t
+
+statement ok
+EXECUTE reply('"0.25"');
+
+query
+SELECT ai_score('Pudge', 'Hook accuracy') AS accuracy;
+----
+accuracy
+0.25
+
+statement ok
+RESET sdb_ai_text_default_secret;
+
+statement ok
+DROP SECRET draft_text;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

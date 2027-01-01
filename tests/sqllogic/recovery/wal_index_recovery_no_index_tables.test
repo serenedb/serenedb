@@ -77,7 +77,7 @@ statement ok
 INSERT INTO ni2_other_b VALUES (1000, 9999, 'tail_b');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

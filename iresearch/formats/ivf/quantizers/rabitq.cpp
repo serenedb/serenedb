@@ -912,13 +912,7 @@ class RaBitQuantizerReader final : public QuantizerReader {
 
   bool SetQuery(std::span<const float> query) final {
     SDB_ASSERT(query.size() == _lay.d);
-    if (!_own) {
-      _own =
-        std::make_unique<RaBitQuantizerCodebook<M>>(_cb->StatsPtr(), query);
-      _cur = _own.get();
-    } else {
-      _own->Rekey(query);
-    }
+    _cur = KeyOwnCodebook(_own, *_cb, query);
     RefreshQuery();
     return true;
   }
@@ -977,36 +971,22 @@ class RaBitQuantizerReader final : public QuantizerReader {
       QuantizerReader::ComputeGathered(base, record_size, ids, threshold, out);
       return;
     }
-    const float mt = MetricThreshold(threshold);
-    for (size_t off = 0; off < ids.size(); off += kFastScanBbs) {
-      const size_t take = std::min<size_t>(ids.size() - off, kFastScanBbs);
-      const auto sub = ids.subspan(off, take);
-      ScoreRows(
-        [base, record_size, sub](size_t k) {
-          return base + static_cast<size_t>(sub[k]) * record_size;
-        },
-        take, mt, out + off);
-    }
+    ScoreRecords(GatheredRows{base, record_size, ids.data()}, ids.size(),
+                 MetricThreshold(threshold), out);
   }
 
   void ScoreErrors(const byte_type* base, uint32_t record_size,
                    std::span<const uint32_t> ids, std::span<score_t> /*scores*/,
                    score_t* errors) final {
     SDB_ASSERT(_lay.row_major);
-    const uint32_t aux_off = _lay.RowAuxOffset();
-    Errors(
-      [&](size_t i) {
-        return base + static_cast<size_t>(ids[i]) * record_size + aux_off;
-      },
-      ids.size(), errors);
+    Errors(GatheredRows{base + _lay.RowAuxOffset(), record_size, ids.data()},
+           ids.size(), errors);
   }
 
   void BlockErrors(std::span<const byte_type> block, std::span<score_t> scores,
                    score_t* errors) final {
     if (_lay.row_major) {
-      const uint32_t aux_off = _lay.RowAuxOffset();
-      const size_t stride = _lay.record_size;
-      Errors([&](size_t i) { return block.data() + i * stride + aux_off; },
+      Errors(BlockRows{block.data() + _lay.RowAuxOffset(), _lay.record_size},
              scores.size(), errors);
       return;
     }
@@ -1017,7 +997,7 @@ class RaBitQuantizerReader final : public QuantizerReader {
         block.data() + first / kFastScanBbs * group + _lay.AuxOffset();
       const size_t n = std::min<size_t>(kFastScanBbs, scores.size() - first);
       if (_lay.ex_bits > 0) {
-        Errors([&](size_t i) { return aux + i * storage; }, n, errors + first);
+        Errors(BlockRows{aux, storage}, n, errors + first);
       } else {
         SDB_ASSERT(storage == sizeof(SignBitFactors));
         Errors([&](size_t i) { return aux + i * sizeof(SignBitFactors); }, n,
@@ -1030,18 +1010,10 @@ class RaBitQuantizerReader final : public QuantizerReader {
                     score_t* out) final {
     const float mt = MetricThreshold(threshold);
     if (_lay.row_major) {
-      SDB_ASSERT(block.size() % _lay.record_size == 0);
-      size_t left = block.size() / _lay.record_size;
-      const byte_type* rec = block.data();
       const size_t stride = _lay.record_size;
-      while (left != 0) {
-        const size_t take = std::min<size_t>(left, kFastScanBbs);
-        ScoreRows([rec, stride](size_t k) { return rec + k * stride; }, take,
-                  mt, out);
-        rec += take * stride;
-        out += take;
-        left -= take;
-      }
+      SDB_ASSERT(block.size() % stride == 0);
+      ScoreRecords(BlockRows{block.data(), stride}, block.size() / stride, mt,
+                   out);
       return;
     }
     const size_t group_bytes = _lay.GroupBytes();
@@ -1131,6 +1103,14 @@ class RaBitQuantizerReader final : public QuantizerReader {
         return const_cast<const uint8_t*>(_sign_bits.data());
       },
       cs, kFastScanBbs, mt, out);
+  }
+
+  template<typename Rows>
+  void ScoreRecords(Rows rows, size_t n, float mt, score_t* out) {
+    for (size_t first = 0; first < n; first += kFastScanBbs) {
+      ScoreRows(rows.From(first), std::min(n - first, kFastScanBbs), mt,
+                out + first);
+    }
   }
 
   template<typename Row>

@@ -9,12 +9,11 @@ tests/** linguist-vendored
 go.sum linguist-generated
 package-lock.json linguist-generated
 third_party/LICENSES.md linguist-generated
-third_party/dbgen/include/dbgen/text_pool_checkpoints.h linguist-generated
+third_party/dbgen-cmake/** linguist-generated
 third_party/dsdgen/include/dsdgen-c/tpcds.idx.h linguist-generated
 third_party/icu-cmake/** linguist-generated
 third_party/jemalloc-cmake/include*/** linguist-generated
 third_party/openssl-cmake/*/include_private/** linguist-generated
 third_party/openssl-cmake/asm/crypto/** linguist-generated
 third_party/openssl-cmake/common/** linguist-generated
-third_party/parquet/parquet_types.* linguist-generated
 third_party/postgres-cmake/** linguist-generated

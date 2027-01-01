@@ -1,0 +1,31 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+query
+WITH radiant AS (
+    SELECT 'POLYGON ((0 0,10 0,10 10,0 10,0 0),(2 2,2 6,6 6,6 2,2 2))'::GEOMETRY AS base
+)
+SELECT ST_InteriorRingN(base, 0) IS NULL AS before_first,
+       ST_Length(ST_InteriorRingN(base, 1)) AS wall,
+       ST_InteriorRingN(base, 2) IS NULL AS after_last,
+       ST_Distance('POLYGON ((3 3,5 3,5 5,3 5,3 3))'::GEOMETRY, base) AS pudge_gap
+FROM radiant;
+----
+before_first	wall	after_last	pudge_gap
+t	16	t	1
+
+query
+WITH vision AS (
+    SELECT 'POLYGON ((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY AS active,
+           'POLYGON EMPTY'::GEOMETRY AS expired
+)
+SELECT ST_IsEmpty(ST_Intersection(active, expired)) AS shared,
+       ST_Area(ST_Union(expired, active)) AS visible,
+       ST_Area(ST_Difference(active, expired)) AS radiant,
+       ST_IsEmpty(ST_Difference(expired, active)) AS dire,
+       ST_Area(ST_SymDifference(expired, active)) AS exclusive
+FROM vision;
+----
+shared	visible	radiant	dire	exclusive
+t	16	16	t	16

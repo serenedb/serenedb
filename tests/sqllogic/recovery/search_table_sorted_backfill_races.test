@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -33,11 +33,11 @@ units
 
 
 statement ok
-SET sdb_faults = 'search_backfill_rewrites_all';
+SET GLOBAL sdb_faults = 'search_backfill_rewrites_all';
 
 
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_swap';
 
 
 connection builder
@@ -76,7 +76,7 @@ VACUUM (FLUSH_TABLE) sbr;
 
 connection default
 statement ok
-SET sdb_faults = '-pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = '-pause_search_backfill_before_swap';
 
 
 wait
@@ -134,7 +134,7 @@ id	k
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection default

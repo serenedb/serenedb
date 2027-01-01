@@ -12,6 +12,7 @@
 #include "server/planner/expression/operator.hpp"
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -247,6 +248,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       result.Reference(intermediate);
     }
   } else if (expression_type == ExpressionType::OPERATOR_COALESCE) {
+    SDB_ASSERT(!sel || FlatVector::GetCapacity(result) >= STANDARD_VECTOR_SIZE);
     auto& coalesce_state = downCast<CoalesceState>(*state);
     coalesce_state.Reserve(count);
     auto& sel_a = coalesce_state.sel_a;

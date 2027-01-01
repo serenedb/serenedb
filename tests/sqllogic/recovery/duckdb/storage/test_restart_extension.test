@@ -25,7 +25,7 @@ CREATE TABLE t1 AS SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/par
 
 # now restart the DB
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

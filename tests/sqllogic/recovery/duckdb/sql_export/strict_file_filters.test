@@ -11,7 +11,7 @@ statement ok
 COPY (SELECT 2 AS id) TO '${__TEST_DIR__}/b.parquet' (FORMAT parquet);
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 query
 SELECT i FROM read_parquet('${__TEST_DIR__}/parts/*/*.parquet', hive_partitioning := true)
@@ -30,4 +30,4 @@ id
 1
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

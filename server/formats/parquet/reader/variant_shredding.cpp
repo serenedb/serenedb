@@ -352,6 +352,7 @@ struct ShreddedLeftoverSource {
   ParquetVariantIterator& iterator;
   ShredNodeWriter& root_writer;
   ValidityMask& shredded_validity;
+  VariantEmitter<ParquetVariantNode> emitter;
 
   bool Emit(idx_t row, VariantBuilder& builder) {
     iterator.BeginRow(row);
@@ -370,7 +371,9 @@ struct ShreddedLeftoverSource {
                     VariantBuilder& builder) {
     auto data = const_data_ptr_cast(value.GetData());
     auto local = builder.LocalValue();
-    iterator.EmitBinary(data, data + value.GetSize(), builder);
+    emitter.Emit(
+      ParquetVariantNode::MakeBinary(iterator, data, data + value.GetSize()),
+      builder);
     writer.untyped_index_data[index] = local + 1;
     writer.untyped_index_validity->SetValid(index);
   }

@@ -6,7 +6,7 @@ statement ok
 SET threads=1;
 
 statement ok
-SET sdb_faults = 'force_external';
+SET GLOBAL sdb_faults = 'force_external';
 
 statement ok
 SET disabled_optimizers='join_order,build_side_probe_side';

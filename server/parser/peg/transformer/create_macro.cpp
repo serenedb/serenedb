@@ -58,17 +58,6 @@ const std::string* TextOf(const ParsedFunction& function) {
   return literal.kind == LiteralKind::STRING ? &literal.text : nullptr;
 }
 
-template<typename T>
-void Take(std::optional<T>& merged, const std::optional<T>& added) {
-  if (!added) {
-    return;
-  }
-  if (merged) {
-    PEGTransformerFactory::ThrowRedundantOptions();
-  }
-  merged = added;
-}
-
 void TakeParameters(ParsedFunction& function,
                     std::vector<ParameterClause> parameters, bool positional) {
   identifier_set_t names;
@@ -127,20 +116,20 @@ FunctionClause PEGTransformerFactory::Merge(
   for (auto& clause : clauses) {
     auto& given = merged.attributes;
     const auto& added = clause.attributes;
-    Take(given.volatility, added.volatility);
-    Take(given.strict, added.strict);
-    Take(given.security_definer, added.security_definer);
+    TakeOnce(given.volatility, added.volatility);
+    TakeOnce(given.strict, added.strict);
+    TakeOnce(given.cost, added.cost);
+    TakeOnce(given.rows, added.rows);
+    TakeOnce(given.parallel, added.parallel);
+    TakeOnce(given.leakproof, added.leakproof);
+    TakeOnce(given.security_definer, added.security_definer);
     if (added.search_path || added.current_search_path ||
         added.reset_search_path) {
       given.search_path = added.search_path;
       given.current_search_path = added.current_search_path;
       given.reset_search_path = added.reset_search_path;
     }
-    Take(merged.language, clause.language);
-    Take(merged.cost, clause.cost);
-    Take(merged.rows, clause.rows);
-    Take(merged.parallel, clause.parallel);
-    Take(merged.leakproof, clause.leakproof);
+    TakeOnce(merged.language, clause.language);
   }
   return merged;
 }
@@ -240,11 +229,6 @@ FunctionBodyClause PEGTransformerFactory::TransformAtomicMacroBody(
   return TransformTableMacroDefinition(transformer, std::move(query));
 }
 
-FunctionBodyClause PEGTransformerFactory::TransformReturnMacroBody(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
-  return TransformScalarMacroDefinition(transformer, std::move(expression));
-}
-
 FunctionBodyClause PEGTransformerFactory::TransformScalarMacroDefinition(
   PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
   return {.body = SharedExpression{std::move(expression)}};
@@ -342,16 +326,6 @@ FunctionClause PEGTransformerFactory::TransformVolatilityClause(
                            KeywordsOf(parse_result))}};
 }
 
-FunctionClause PEGTransformerFactory::TransformStrictClause(
-  PEGTransformer& transformer) {
-  return {.attributes = {.strict = true}};
-}
-
-FunctionClause PEGTransformerFactory::TransformNotStrictClause(
-  PEGTransformer& transformer) {
-  return {.attributes = {.strict = false}};
-}
-
 FunctionClause PEGTransformerFactory::TransformLanguageClause(
   PEGTransformer& transformer, const Identifier& name) {
   if (name != "sql") {
@@ -368,22 +342,22 @@ FunctionClause PEGTransformerFactory::TransformSecurityClause(
 
 FunctionClause PEGTransformerFactory::TransformCostClause(
   PEGTransformer& transformer, ParseResult& parse_result) {
-  return {.cost = true};
+  return {.attributes = {.cost = true}};
 }
 
 FunctionClause PEGTransformerFactory::TransformRowsClause(
   PEGTransformer& transformer, ParseResult& parse_result) {
-  return {.rows = true};
+  return {.attributes = {.rows = true}};
 }
 
 FunctionClause PEGTransformerFactory::TransformParallelClause(
   PEGTransformer& transformer, ParseResult& parse_result) {
-  return {.parallel = true};
+  return {.attributes = {.parallel = true}};
 }
 
 FunctionClause PEGTransformerFactory::TransformLeakproofClause(
   PEGTransformer& transformer, ParseResult& parse_result) {
-  return {.leakproof = true};
+  return {.attributes = {.leakproof = true}};
 }
 
 FunctionClause PEGTransformerFactory::TransformFunctionSetting(

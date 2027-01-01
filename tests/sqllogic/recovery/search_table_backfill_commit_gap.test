@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE bcg (id BIGINT PRIMARY KEY, tag TEXT)
@@ -14,7 +14,7 @@ statement ok
 VACUUM (FLUSH_TABLE) bcg;
 
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_swap';
 
 connection builder
 statement async ok
@@ -30,7 +30,7 @@ tuples_done
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_commit_before_build_truncate';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_build_truncate';
 
 connection deleter
 statement async ok
@@ -38,11 +38,11 @@ DELETE FROM bcg WHERE id = 2;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_before_build_truncate:parked';
+SET GLOBAL sdb_faults = '-pause_search_commit_before_build_truncate:parked';
 
 connection default
 statement ok
-SET sdb_faults = '-pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = '-pause_search_backfill_before_swap';
 
 connection default
 statement ok retry 40 backoff 250ms
@@ -50,7 +50,7 @@ SELECT 1;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_commit_before_build_truncate:release';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_build_truncate:release';
 
 wait
 

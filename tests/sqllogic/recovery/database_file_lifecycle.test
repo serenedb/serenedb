@@ -55,7 +55,7 @@ DROP DATABASE dbfile_rolled;
 
 
 statement ok
-SET sdb_faults = 'crash_after_catalog_before_data';
+SET GLOBAL sdb_faults = 'crash_after_catalog_before_data';
 
 
 statement error connection closed
@@ -100,7 +100,7 @@ orphans
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_drop';
+SET GLOBAL sdb_faults = 'crash_on_drop';
 
 
 connection after_crash

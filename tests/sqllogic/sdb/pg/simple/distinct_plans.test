@@ -624,6 +624,10 @@ statement ok
 DROP TABLE ev_wide;
 
 
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
 query
 EXPLAIN (FORMAT compact) SELECT b FROM (SELECT count(DISTINCT day) OVER (PARTITION BY kind) AS a, count(DISTINCT name) OVER (PARTITION BY kind) AS b, sum(DISTINCT day) FILTER (WHERE id < 100) OVER (PARTITION BY kind) AS c FROM ev) q
 ----

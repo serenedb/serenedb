@@ -33,16 +33,19 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/comparison_axis.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/bits/csv_simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/ranges.hpp"
 #include "iresearch/utils/json/raw_reader.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/map.hpp"
@@ -450,20 +453,9 @@ bool CompareLeaf(const T& leaf, const JsonPathPredicate& predicate) {
     return false;
   }
   const T value = LeafConstant<T>(predicate, 0);
-  switch (predicate.compare) {
-    case ExpressionType::COMPARE_EQUAL:
-      return Equals::Operation(leaf, value);
-    case ExpressionType::COMPARE_NOTEQUAL:
-      return NotEquals::Operation(leaf, value);
-    case ExpressionType::COMPARE_LESSTHAN:
-      return LessThan::Operation(leaf, value);
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return LessThanEquals::Operation(leaf, value);
-    case ExpressionType::COMPARE_GREATERTHAN:
-      return GreaterThan::Operation(leaf, value);
-    default:
-      return GreaterThanEquals::Operation(leaf, value);
-  }
+  return irs::Resolve<ValueComparisons>(
+    predicate.compare,
+    [&]<typename OP> IRS_FORCE_INLINE { return OP::Operation(leaf, value); });
 }
 
 std::optional<bool> FollowsBrokenLine(const char* data, idx_t size,

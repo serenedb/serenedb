@@ -135,7 +135,7 @@ static bool HasSQLForm(OptimizerType type) {
     case OptimizerType::PARTITIONED_EXECUTION:
     case OptimizerType::REMOTE_PUSHDOWN:
     case OptimizerType::ROW_GROUP_PRUNER:
-    case OptimizerType::ROW_NUMBER_REWRITER:
+    case OptimizerType::WINDOW_REWRITER:
     case OptimizerType::SCALAR_FN_PUSHDOWN:
     case OptimizerType::SEARCH_CALL_REWRITE:
     case OptimizerType::SPATIAL_JOIN:
@@ -619,7 +619,7 @@ void Optimizer::RunBuiltInOptimizers() {
 
   // Rewrite ROW_NUMBER() OVER() window functions to use the row_number virtual
   // column
-  RunOptimizer(OptimizerType::ROW_NUMBER_REWRITER, [&] {
+  RunOptimizer(OptimizerType::WINDOW_REWRITER, [&] {
     RowNumberRewriter window_rewriter(context);
     plan = window_rewriter.Optimize(std::move(plan));
   });

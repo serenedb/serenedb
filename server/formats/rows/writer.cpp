@@ -90,6 +90,17 @@ void TextRenderedColumn::SizeAppended(const TextColumn& column, idx_t begin,
 
 namespace {
 
+template<typename WORD>
+IRS_FORCE_INLINE void CopyBothEnds(char* out, std::string_view text) {
+  WORD head;
+  WORD tail;
+  const auto last = text.size() - sizeof(WORD);
+  memcpy(&head, text.data(), sizeof(WORD));
+  memcpy(&tail, text.data() + last, sizeof(WORD));
+  memcpy(out, &head, sizeof(WORD));
+  memcpy(out + last, &tail, sizeof(WORD));
+}
+
 template<typename TEXT>
 void CopyTexts(idx_t count, char** cursors, TEXT text_at) {
   for (idx_t i = 0; i < count; i++) {
@@ -97,7 +108,14 @@ void CopyTexts(idx_t count, char** cursors, TEXT text_at) {
     if (text.empty()) {
       continue;
     }
-    cursors[i] = PutText(cursors[i], text);
+    if (text.size() - 8 <= 8) {
+      CopyBothEnds<uint64_t>(cursors[i], text);
+    } else if (text.size() - 16 <= 16) {
+      CopyBothEnds<unsigned __int128>(cursors[i], text);
+    } else {
+      memcpy(cursors[i], text.data(), text.size());
+    }
+    cursors[i] += text.size();
   }
 }
 

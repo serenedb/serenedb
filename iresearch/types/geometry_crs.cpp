@@ -485,22 +485,22 @@ bool CoordinateReferenceSystem::TryParsePROJJSON(
     return false;
   }
 
-  auto root = doc->GetRoot();
-  if (!root.IsObject()) {
+  const auto& root = doc->GetRoot();
+  if (root.type != JSONValueType::OBJECT) {
     // The root is not an object
     return false;
   }
 
   // Get the "type" field from the root object
-  auto type_val = root.GetMember("type");
-  if (!type_val.IsString()) {
+  const auto* type_val = root.Get("type");
+  if (!type_val || type_val->type != JSONValueType::STRING) {
     return false;
   }
 
   // Check that the type is one of the PROJJSON CRS types
   // There are other (derived CRS) types, but they can not be used as root CRS
   // definitions
-  const auto type_str = type_val.GetString();
+  const auto type_str = type_val->GetString();
   static const case_insensitive_set_view_t projjson_crs_types{
     "GeographicCRS",  "GeodeticCRS", "ProjectedCRS",
     "CompoundCRS",    "BoundCRS",    "VerticalCRS",
@@ -512,38 +512,35 @@ bool CoordinateReferenceSystem::TryParsePROJJSON(
   }
 
   // Start out with the root object
-  auto target_val = root;
+  const auto* target_val = &root;
 
   // Special case for BoundCRS, use the name of the transformation instead
   if (absl::EqualsIgnoreCase(type_str, "BoundCRS")) {
-    auto trans_val = root.GetMember("transformation");
-    if (!trans_val.IsObject()) {
+    // Switch to the transformation object
+    target_val = root.Get("transformation");
+    if (!target_val || target_val->type != JSONValueType::OBJECT) {
       return false;
     }
-
-    // Switch to the transformation object
-    target_val = trans_val;
   }
 
   // Try to get the "name" field from the target object
-  auto name_val = target_val.GetMember("name");
-  if (name_val.IsString()) {
-    result.identifier = name_val.GetString();
+  const auto* name_val = target_val->Get("name");
+  if (name_val && name_val->type == JSONValueType::STRING) {
+    result.identifier = name_val->GetString();
   }
 
   // Try to get the "id" field from the target object
-  auto id_val = target_val.GetMember("id");
-  if (id_val.IsObject()) {
-    auto auth_val = id_val.GetMember("authority");
-    if (auth_val.IsString()) {
-      result.identifier = auth_val.GetString();
+  if (const auto* id_val = target_val->Get("id")) {
+    const auto* auth_val = id_val->Get("authority");
+    if (auth_val && auth_val->type == JSONValueType::STRING) {
+      result.identifier = auth_val->GetString();
 
-      auto code_val = id_val.GetMember("code");
-      if (code_val.IsInteger()) {
-        absl::StrAppend(&result.identifier, ":", code_val.GetSignedInteger());
+      const auto* code_val = id_val->Get("code");
+      if (code_val && code_val->IsInteger()) {
+        absl::StrAppend(&result.identifier, ":", code_val->GetInteger());
       }
-      if (code_val.IsString()) {
-        absl::StrAppend(&result.identifier, ":", code_val.GetString());
+      if (code_val && code_val->type == JSONValueType::STRING) {
+        absl::StrAppend(&result.identifier, ":", code_val->GetString());
       }
     }
   }
@@ -553,7 +550,7 @@ bool CoordinateReferenceSystem::TryParsePROJJSON(
   // Print the PROJJSON back to a string to normalize it
   // TODO: We should actually normalize the PROJJSON here (e.g. sort fields) to
   // ensure consistent equality checks
-  result.definition = doc->ToString(JSONWriteFlags::NONE);
+  result.definition = root.ToString();
 
   return true;
 }

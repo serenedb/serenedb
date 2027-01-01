@@ -926,12 +926,7 @@ bool FindPlacement(
       break;
     }
     column_binding_set_t dependency_bindings;
-    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-      *current_expression, [&](const BoundColumnRefExpression& colref) {
-        if (colref.Depth() == 0) {
-          dependency_bindings.insert(colref.Binding());
-        }
-      });
+    CollectColumns(*current_expression, dependency_bindings);
     if (OperatorReferencesAnyBinding(op, dependency_bindings)) {
       can_credit_input_transport = false;
     }
@@ -1008,7 +1003,6 @@ void ApplyPlacementGroup(
   for (auto& placement : group.placements) {
     lower_projection->expressions.push_back(std::move(placement.expression));
   }
-  lower_projection->CopyEstimateFrom(*lower_projection->children[0]);
   target = std::move(lower_projection);
 
   BindingReplacementGraph replacements;

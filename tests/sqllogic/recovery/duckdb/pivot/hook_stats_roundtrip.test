@@ -12,15 +12,15 @@ foreach method copy reparse serialize
 
 onlyif method=copy
 statement ok
-SET sdb_faults = 'verify_statement_copy';
+SET GLOBAL sdb_faults = 'verify_statement_copy';
 
 onlyif method=reparse
 statement ok
-SET sdb_faults = 'verify_statement_reparse';
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
 
 onlyif method=serialize
 statement ok
-SET sdb_faults = 'verify_statement_serialize';
+SET GLOBAL sdb_faults = 'verify_statement_serialize';
 
 query
 SELECT player, "Mid lane", "Safe lane" FROM hooks
@@ -65,6 +65,6 @@ Pudge	early	4	1
 Pudge	late	6	3
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 endloop

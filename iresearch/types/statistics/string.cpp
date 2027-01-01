@@ -641,24 +641,6 @@ void StringStats::Merge(BaseStatistics& stats,
   Merge(stats, other_data);
 }
 
-FilterPropagateResult StringStats::CheckZonemap(
-  const BaseStatistics& stats, ExpressionType comparison_type,
-  std::span<const Value> constants) {
-  D_ASSERT(stats.CanHaveNoNull());
-  for (auto& constant_value : constants) {
-    D_ASSERT(constant_value.type() == stats.GetType());
-    D_ASSERT(!constant_value.IsNull());
-    auto prune_result = CheckZonemap(
-      stats, comparison_type, string_t(StringValue::Get(constant_value)));
-    if (prune_result == FilterPropagateResult::NO_PRUNING_POSSIBLE) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    } else if (prune_result == FilterPropagateResult::FILTER_ALWAYS_TRUE) {
-      return FilterPropagateResult::FILTER_ALWAYS_TRUE;
-    }
-  }
-  return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-}
-
 int8_t StringStats::CompareStringStats(string_t input, string_t stats,
                                        StringStatsType type) {
   if (type == StringStatsType::TRUNCATED_STATS &&
@@ -800,7 +782,6 @@ void StringStats::Verify(const BaseStatistics& stats, const Vector& vector,
     auto value = entry.GetValue();
     auto data = value.GetData();
     auto len = value.GetSize();
-    // LCOV_EXCL_START
     if (string_data.has_max_string_length &&
         len > string_data.max_string_length) {
       THROW_SQL_ERROR(
@@ -855,7 +836,6 @@ void StringStats::Verify(const BaseStatistics& stats, const Vector& vector,
       }
     }
     str_len_in_vector += len;
-    // LCOV_EXCL_STOP
   }
   // this is not exhaustive but it's better than nothing
   if (const auto sum = stats.Sum();

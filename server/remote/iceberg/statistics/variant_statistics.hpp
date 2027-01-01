@@ -13,11 +13,13 @@
 
 #include <optional>
 #include <set>
-#include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
+#include "server/formats/copy/written_file.hpp"
 
 namespace duckdb {
 
@@ -31,19 +33,16 @@ class ClientContext;
 //! "$['person']['age']") and whose values are the typed primitive bounds.
 class IcebergVariantBounds {
  public:
-  //! Ingest one stats entry whose path descends into the variant.
-  //! full_path is the parsed (unquoted) column path, e.g.
+  //! Ingest one stats entry whose path descends into the variant, e.g.
   //! {"v","typed_value","age","typed_value"}. variant_field_start is the index
   //! of the first path element inside the variant (the name_offset returned by
-  //! IcebergTableSchema::GetFromPath). col_stats is the list of (name, value)
-  //! stat structs.
-  void AddStatsEntry(std::span<const std::string> full_path,
-                     idx_t variant_field_start,
-                     std::span<const Value> col_stats);
+  //! IcebergTableSchema::GetFromPath). The entry has to outlive the bounds.
+  void AddStatsEntry(const CopyFunctionColumnStatistics& stats,
+                     idx_t variant_field_start);
 
   //! True if a shredding type and at least one shredded field bound were
   //! collected.
-  bool HasBounds() const { return variant_type_str && !fields.empty(); }
+  bool HasBounds() const { return variant_type && !fields.empty(); }
 
   //! Build the serialized parquet-variant bounds blobs (metadata + value
   //! concatenated) for the lower and upper bounds.
@@ -52,20 +51,19 @@ class IcebergVariantBounds {
 
  private:
   struct FieldBound {
-    std::vector<std::string> field_names;  // empty == variant root ("$")
-    std::optional<std::string> min_value;
-    std::optional<std::string> max_value;
+    std::vector<std::string_view> field_names;  // empty == variant root ("$")
+    const CopyFunctionColumnStatistics* stats;
   };
 
-  std::optional<std::string> variant_type_str;
+  const LogicalType* variant_type = nullptr;
   std::vector<FieldBound> fields;
   //! Typed containers with no nulls cover every present parent, even when an
   //! object has excess fields in value.
-  std::set<std::vector<std::string>> non_null_containers;
+  std::set<std::vector<std::string_view>> non_null_containers;
   // path of partially shredded variant values.
   // we do not record stats for partially shredded values since the types may be
   // different
-  std::vector<std::vector<std::string>> partial_paths;
+  std::vector<std::vector<std::string_view>> partial_paths;
 };
 
 //! Decodes the parquet-variant bounds blobs produced by IcebergVariantBounds

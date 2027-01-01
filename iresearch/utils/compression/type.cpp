@@ -16,8 +16,6 @@
 
 namespace duckdb {
 
-// LCOV_EXCL_START
-
 std::string_view CompressionTypeToString(CompressionType type) {
   switch (type) {
     case CompressionType::COMPRESSION_AUTO:
@@ -83,6 +81,5 @@ std::string_view CompressionTypeToString(CompressionType type) {
                       ERR_MSG("Unrecognized compression type!"));
   }
 }
-// LCOV_EXCL_STOP
 
 }  // namespace duckdb

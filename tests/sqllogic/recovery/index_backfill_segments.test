@@ -20,7 +20,7 @@ CREATE TEXT SEARCH DICTIONARY test_english AS
     WITH (frequency, position);
 
 statement ok
-SET sdb_faults = 'segment_1000_docs_max';
+SET GLOBAL sdb_faults = 'segment_1000_docs_max';
 
 statement ok
 CREATE INDEX clickclack_facts_2 ON clickclack USING inverted(fact test_english);
@@ -32,7 +32,7 @@ ORDER BY fact;
 100000 values hashing to 51603a4b63a2f41ba5f7eb9ea86a7bc0
 
 statement ok
-SET sdb_faults = '-segment_1000_docs_max';
+SET GLOBAL sdb_faults = '-segment_1000_docs_max';
 
 statement ok
 DROP TABLE clickclack;

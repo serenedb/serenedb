@@ -1,0 +1,56 @@
+statement ok
+CREATE TABLE targets(hero TEXT PRIMARY KEY, spot FLOAT[8]);
+
+onlyif duckdb
+statement ok
+CREATE VIEW visible AS SELECT hero, spot FROM targets;
+
+onlyif serenedb
+statement ok
+CREATE INDEX visible ON targets USING inverted(hero, spot hnsw(metric = 'l2', quant = 'none'));
+
+statement count 3
+INSERT INTO targets VALUES
+    ('Pudge', [1, 0, 0, 0, 0, 0, 0, 0]),
+    ('Chinchopa', [4, 0, 0, 0, 0, 0, 0, 0]),
+    ('Luna', [9, 0, 0, 0, 0, 0, 0, 0]);
+
+statement ok
+CREATE TABLE remnants(caster TEXT, landing FLOAT[8]);
+
+statement count 2
+INSERT INTO remnants VALUES ('Void Spirit', NULL), ('Rubick', NULL);
+
+statement ok
+PREPARE astral_step AS
+SELECT r.caster, v.hero FROM remnants r
+LEFT JOIN visible v NEAREST 2 BY DISTANCE r.landing <-> v.spot
+ORDER BY r.caster, v.hero;
+
+query
+EXECUTE astral_step;
+----
+caster	hero
+Rubick	NULL
+Void Spirit	NULL
+
+query
+SELECT count(*) AS hits FROM remnants r
+JOIN visible v NEAREST 2 BY DISTANCE r.landing <-> v.spot;
+----
+hits
+0
+
+statement count 1
+UPDATE remnants SET landing = [7, 0, 0, 0, 0, 0, 0, 0] WHERE caster = 'Void Spirit';
+
+query
+EXECUTE astral_step;
+----
+caster	hero
+Rubick	NULL
+Void Spirit	Chinchopa
+Void Spirit	Luna
+
+statement ok
+DEALLOCATE astral_step;

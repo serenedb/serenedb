@@ -60,45 +60,15 @@ namespace {
 
 class PgSerializeArrayTest : public ::testing::Test {
  protected:
-  std::string _collected;
-  std::unique_ptr<sdb::message::Buffer> _buffer;
   irs::pg::SerializationContext _ctx;
 
   void SetUp() final {
-    // flush_size=1 so every Commit(true) drains via the send callback into
-    // `_collected`.
-    _buffer = std::make_unique<sdb::message::Buffer>(
-      /*min_growth=*/64, /*max_growth=*/4096, /*flush_size=*/1,
-      [this](sdb::message::SequenceView view) {
-        for (auto buf : view) {
-          _collected.append(reinterpret_cast<const char*>(buf.data()),
-                            buf.size());
-        }
-      });
     _ctx.caches = std::make_unique<irs::pg::SerializationCaches>();
   }
 
-  // Run one column serializer through a Writer (the wire layer's per-row unit)
-  // and return the drained bytes. flush_size=1 means the Commit flushes
-  // straight into `_collected`.
-  std::string RenderRow(const irs::pg::SerializationFunction& fn,
-                        const duckdb::RecursiveUnifiedVectorFormat& fmt,
-                        duckdb::idx_t row) {
-    {
-      sdb::message::Writer writer{*_buffer};
-      _ctx.writer = &writer;
-      fn(_ctx, fmt, row);
-      writer.Commit(/*need_flush=*/true);
-    }
-    _buffer->FlushDone();
-    auto out = _collected;
-    _collected.clear();
-    return out;
-  }
-
-  std::string RenderText(const duckdb::DataChunk& chunk,
-                         const duckdb::LogicalType& type, duckdb::idx_t row) {
-    const auto format = irs::pg::VarFormat::Text;
+  std::string Render(const duckdb::DataChunk& chunk,
+                     const duckdb::LogicalType& type, duckdb::idx_t row,
+                     irs::pg::VarFormat format) {
     irs::pg::ChunkSerializer serializer{
       std::span<const duckdb::LogicalType>{&type, 1},
       std::span<const irs::pg::VarFormat>{&format, 1}, _ctx};
@@ -133,22 +103,12 @@ class PgSerializeArrayTest : public ::testing::Test {
   std::string SerializeOne(const duckdb::LogicalType& type,
                            const duckdb::Value& value,
                            irs::pg::VarFormat format) {
-    if (format == irs::pg::VarFormat::Text) {
-      duckdb::DataChunk chunk;
-      chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
-                       std::span<const duckdb::LogicalType>{&type, 1}, 1);
-      chunk.data[0].SetValue(0, value);
-      chunk.SetCardinalityUnsafe(1);
-      return RenderText(chunk, type, 0);
-    }
-    EXPECT_EQ(format, irs::pg::VarFormat::Binary);
-    duckdb::Vector vec(type, /*capacity=*/1);
-    vec.SetValue(0, value);
-    duckdb::RecursiveUnifiedVectorFormat fmt;
-    duckdb::Vector::RecursiveToUnifiedFormat(vec, fmt);
-    auto fn = irs::pg::GetSerialization(type, _ctx);
-    EXPECT_NE(fn, nullptr);
-    return RenderRow(fn, fmt, 0);
+    duckdb::DataChunk chunk;
+    chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
+                     std::span<const duckdb::LogicalType>{&type, 1}, 1);
+    chunk.data[0].SetValue(0, value);
+    chunk.SetCardinalityUnsafe(1);
+    return Render(chunk, type, 0, format);
   }
 
   // Decode the int32-length-framed wire body back into a duckdb::Value of
@@ -200,15 +160,10 @@ TEST_F(PgSerializeArrayTest, ConstantArrayReadsSourceRowZeroForAllRows) {
   ASSERT_EQ(constant_array.GetVectorType(),
             duckdb::VectorType::CONSTANT_VECTOR);
 
-  duckdb::RecursiveUnifiedVectorFormat fmt;
   // Tell the unify path we have N logical rows to serialize from this
   // constant source. The constant vector layout itself is independent of
   // N -- only the produced sel covers row 0..N-1, each mapping to 0.
   constexpr duckdb::idx_t kRows = 5;
-  duckdb::Vector::RecursiveToUnifiedFormat(constant_array, fmt);
-
-  auto fn = irs::pg::GetSerialization(array_type, _ctx);
-  ASSERT_NE(fn, nullptr);
   duckdb::DataChunk chunk;
   ReferenceColumn(chunk, array_type, constant_array, kRows);
   const auto expected = duckdb::Value::ARRAY(
@@ -217,13 +172,17 @@ TEST_F(PgSerializeArrayTest, ConstantArrayReadsSourceRowZeroForAllRows) {
      duckdb::Value::INTEGER(44)});
 
   for (duckdb::idx_t i = 0; i < kRows; ++i) {
-    EXPECT_EQ(StripLengthPrefix(RenderText(chunk, array_type, i)), "{42,43,44}")
+    EXPECT_EQ(
+      StripLengthPrefix(Render(chunk, array_type, i, irs::pg::VarFormat::Text)),
+      "{42,43,44}")
       << "row " << i
       << " (constant array should read source row 0 for all "
          "logical rows; old `i * array_size` read off the end of child "
          "storage)";
     EXPECT_EQ(
-      Deserialize(array_type, RenderRow(fn, fmt, i), irs::pg::VarFormat::Binary)
+      Deserialize(array_type,
+                  Render(chunk, array_type, i, irs::pg::VarFormat::Binary),
+                  irs::pg::VarFormat::Binary)
         .ToString(),
       expected.ToString())
       << "row " << i;
@@ -256,19 +215,22 @@ TEST_F(PgSerializeArrayTest, DictionaryArrayPreservesLogicalContents) {
   duckdb::Vector::DebugTransformToDictionary(source);
   ASSERT_EQ(source.GetVectorType(), duckdb::VectorType::DICTIONARY_VECTOR);
 
-  duckdb::RecursiveUnifiedVectorFormat fmt;
-  duckdb::Vector::RecursiveToUnifiedFormat(source, fmt);
-
-  auto fn = irs::pg::GetSerialization(array_type, _ctx);
-  ASSERT_NE(fn, nullptr);
   duckdb::DataChunk chunk;
   ReferenceColumn(chunk, array_type, source, 4);
 
   // Logical row i must still serialize as source row i's contents.
-  EXPECT_EQ(StripLengthPrefix(RenderText(chunk, array_type, 0)), "{0,1,2}");
-  EXPECT_EQ(StripLengthPrefix(RenderText(chunk, array_type, 1)), "{10,11,12}");
-  EXPECT_EQ(StripLengthPrefix(RenderText(chunk, array_type, 2)), "{20,21,22}");
-  EXPECT_EQ(StripLengthPrefix(RenderText(chunk, array_type, 3)), "{30,31,32}");
+  EXPECT_EQ(
+    StripLengthPrefix(Render(chunk, array_type, 0, irs::pg::VarFormat::Text)),
+    "{0,1,2}");
+  EXPECT_EQ(
+    StripLengthPrefix(Render(chunk, array_type, 1, irs::pg::VarFormat::Text)),
+    "{10,11,12}");
+  EXPECT_EQ(
+    StripLengthPrefix(Render(chunk, array_type, 2, irs::pg::VarFormat::Text)),
+    "{20,21,22}");
+  EXPECT_EQ(
+    StripLengthPrefix(Render(chunk, array_type, 3, irs::pg::VarFormat::Text)),
+    "{30,31,32}");
   for (duckdb::idx_t k = 0; k < 4; ++k) {
     const auto base = static_cast<int32_t>(10 * k);
     const auto expected = duckdb::Value::ARRAY(
@@ -276,7 +238,9 @@ TEST_F(PgSerializeArrayTest, DictionaryArrayPreservesLogicalContents) {
       {duckdb::Value::INTEGER(base), duckdb::Value::INTEGER(base + 1),
        duckdb::Value::INTEGER(base + 2)});
     EXPECT_EQ(
-      Deserialize(array_type, RenderRow(fn, fmt, k), irs::pg::VarFormat::Binary)
+      Deserialize(array_type,
+                  Render(chunk, array_type, k, irs::pg::VarFormat::Binary),
+                  irs::pg::VarFormat::Binary)
         .ToString(),
       expected.ToString())
       << "row " << k;
@@ -293,21 +257,12 @@ TEST_F(PgSerializeArrayTest, RaggedNestedListThrowsInBinaryRendersInText) {
     duckdb::Value::LIST(duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER),
                         {IntList({1}), IntList({2, 3})});
 
-  // Text first (clean buffer): nested braces handle the ragged shape.
+  // Nested braces handle the ragged shape.
   EXPECT_EQ(
     StripLengthPrefix(SerializeOne(type, value, irs::pg::VarFormat::Text)),
     "{{1},{2,3}}");
 
-  // Binary throws; any uncommitted bytes left behind are dropped at teardown.
-  duckdb::Vector vec(type, /*capacity=*/1);
-  vec.SetValue(0, value);
-  duckdb::RecursiveUnifiedVectorFormat fmt;
-  duckdb::Vector::RecursiveToUnifiedFormat(vec, fmt);
-  auto fn = irs::pg::GetSerialization(type, _ctx);
-  ASSERT_NE(fn, nullptr);
-  sdb::message::Writer writer{*_buffer};
-  _ctx.writer = &writer;
-  EXPECT_ANY_THROW(fn(_ctx, fmt, 0));
+  EXPECT_ANY_THROW(SerializeOne(type, value, irs::pg::VarFormat::Binary));
 }
 
 // [[]] (one empty sub-list) must stay distinct from [] (empty outer): the outer
@@ -363,21 +318,11 @@ TEST_F(PgSerializeArrayTest, NullSubListThrowsInBinaryRendersInText) {
   const auto value = duckdb::Value::LIST(
     inner, {IntList({1}), duckdb::Value(inner), IntList({2})});
 
-  // Text first (clean buffer).
   EXPECT_EQ(
     StripLengthPrefix(SerializeOne(type, value, irs::pg::VarFormat::Text)),
     "{{1},NULL,{2}}");
 
-  // Binary throws.
-  duckdb::Vector vec(type, /*capacity=*/1);
-  vec.SetValue(0, value);
-  duckdb::RecursiveUnifiedVectorFormat fmt;
-  duckdb::Vector::RecursiveToUnifiedFormat(vec, fmt);
-  auto fn = irs::pg::GetSerialization(type, _ctx);
-  ASSERT_NE(fn, nullptr);
-  sdb::message::Writer writer{*_buffer};
-  _ctx.writer = &writer;
-  EXPECT_ANY_THROW(fn(_ctx, fmt, 0));
+  EXPECT_ANY_THROW(SerializeOne(type, value, irs::pg::VarFormat::Binary));
 }
 
 // All-ARRAY fixed nested ARRAY(ARRAY(INT,2),2) stays on the multi-dim path:

@@ -80,14 +80,9 @@ static void CSVReaderSerialize(Serializer& serializer,
                   ERR_MSG("CSVReaderSerialize not implemented"));
 }
 
-static bool ColumnTypeWasSpecified(const MultiFileBindData& bind_data,
+static bool ColumnTypeWasSpecified(const CSVReaderOptions& options,
+                                   const MultiFileBindData& bind_data,
                                    idx_t idx) {
-  const auto* file_bind_data =
-    TableFunctionMultiFileData::FileBindData(bind_data);
-  if (!file_bind_data) {
-    return false;
-  }
-  auto& options = downCast<ReadCSVData>(*file_bind_data).options;
   if (options.columns_set) {
     return true;
   }
@@ -95,6 +90,39 @@ static bool ColumnTypeWasSpecified(const MultiFileBindData& bind_data,
     return idx < options.sql_type_list.size();
   }
   return options.DeclaresType(bind_data.names, idx);
+}
+
+static bool ReadsTextAsTheCastDoes(const CSVReaderOptions* options,
+                                   const MultiFileBindData& bind_data,
+                                   const BoundFunctionExpression& cast) {
+  if (BoundCastExpression::IsTryCast(cast)) {
+    return false;
+  }
+  const auto detected = BoundCastExpression::SourceType(cast).id();
+  const auto& target = cast.GetReturnType();
+  if (detected == LogicalTypeId::VARCHAR ||
+      (target.id() == LogicalTypeId::VARCHAR && !target.IsJSONType()) ||
+      BoundCastExpression::GetBoundCast(cast).IsNullCast()) {
+    return true;
+  }
+  const auto has_usual_format = [&] {
+    return options && !bind_data.file_options.union_by_name &&
+           options->dialect_options.date_format.at(detected).GetValue().Empty();
+  };
+  switch (detected) {
+    case LogicalTypeId::DATE:
+      return target.IsTimestamp() && has_usual_format();
+    case LogicalTypeId::TIMESTAMP:
+      return (target.IsTimestamp() || target.id() == LogicalTypeId::DATE ||
+              target.id() == LogicalTypeId::TIME) &&
+             has_usual_format();
+    case LogicalTypeId::DOUBLE:
+      return target.IsNumeric() && !target.IsIntegral();
+    default:
+      return (LogicalType::IsIntegral(detected) ||
+              detected == LogicalTypeId::BIGNUM) &&
+             (target.IsNumeric() || target.id() == LogicalTypeId::BIGNUM);
+  }
 }
 
 static bool PushdownProjectionExpression(
@@ -114,7 +142,12 @@ static bool PushdownProjectionExpression(
   if (bind_data.reader_bind.IsPathColumn(idx)) {
     return false;
   }
-  if (ColumnTypeWasSpecified(bind_data, idx)) {
+  const auto* file_bind_data =
+    TableFunctionMultiFileData::FileBindData(bind_data);
+  const auto* options =
+    file_bind_data ? &downCast<ReadCSVData>(*file_bind_data).options : nullptr;
+  if ((options && ColumnTypeWasSpecified(*options, bind_data, idx)) ||
+      !ReadsTextAsTheCastDoes(options, bind_data, cast)) {
     return false;
   }
   TableFunctionMultiFileWrapper::SetColumnType(bind_data, idx, target_type);

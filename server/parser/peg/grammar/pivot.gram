@@ -17,12 +17,10 @@ IntoNameValues <- 'INTO' 'NAME' ColIdOrString ValueOrValues OptionalParensNameLi
 ValueOrValues <- 'VALUE' / 'VALUES'
 
 OptionalParensNameList <- ParenthesizedNameList / BareNameList
-ParenthesizedNameList <- Parens(List(ColIdOrString))
 BareNameList <- List(ColIdOrString)
 
 IncludeOrExcludeNulls <- IncludeNulls / ExcludeNulls
 IncludeNulls <- 'INCLUDE' 'NULLS'
 ExcludeNulls <- 'EXCLUDE' 'NULLS'
-UnpivotHeader <- UnpivotHeaderSingle / UnpivotHeaderList
+UnpivotHeader <- UnpivotHeaderSingle / ParenthesizedNameList
 UnpivotHeaderSingle <- ColIdOrString
-UnpivotHeaderList <- Parens(List(ColIdOrString))

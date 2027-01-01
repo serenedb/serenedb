@@ -16,7 +16,7 @@ CHECKPOINT
 
 # loaded from disk, the row group has no version info until something deletes from it
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -51,14 +51,14 @@ INSERT INTO test VALUES (-1, 'pre')
 
 # the checkpoint parks after it collected the tables, before it writes them
 statement ok
-SET sdb_faults = 'pause_cover_after_collect';
+SET GLOBAL sdb_faults = 'pause_cover_after_collect';
 
 connection checkpointer
 statement async ok
 CHECKPOINT
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_cover_after_collect:parked';
+SET GLOBAL sdb_faults = '-pause_cover_after_collect:parked';
 
 connection reader
 statement ok
@@ -74,7 +74,7 @@ statement ok
 INSERT INTO test SELECT i, 'inserted' FROM range(110000, 111000) t(i)
 
 statement ok
-SET sdb_faults = 'pause_cover_after_collect:release';
+SET GLOBAL sdb_faults = 'pause_cover_after_collect:release';
 
 wait
 
@@ -96,7 +96,7 @@ SELECT COUNT(*) FROM test WHERE i >= 110000
 
 # WAL replay of the concurrent commits
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -118,7 +118,7 @@ statement ok
 CHECKPOINT
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -157,14 +157,14 @@ statement ok
 INSERT INTO test VALUES (-2, 'pre2')
 
 statement ok
-SET sdb_faults = 'pause_cover_after_collect';
+SET GLOBAL sdb_faults = 'pause_cover_after_collect';
 
 connection checkpointer_after_restart
 statement async ok
 CHECKPOINT
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_cover_after_collect:parked';
+SET GLOBAL sdb_faults = '-pause_cover_after_collect:parked';
 
 connection committer
 statement ok
@@ -183,7 +183,7 @@ statement ok
 ROLLBACK
 
 statement ok
-SET sdb_faults = 'pause_cover_after_collect:release';
+SET GLOBAL sdb_faults = 'pause_cover_after_collect:release';
 
 wait
 
@@ -198,7 +198,7 @@ SELECT SUM(i), COUNT(*) = COUNT(DISTINCT rowid) FROM test
 1540474497	t
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -220,7 +220,7 @@ statement ok
 CHECKPOINT
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

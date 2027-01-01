@@ -26,6 +26,7 @@
 #include <string>
 #include <string_view>
 
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "server/formats/parquet/thrift/compact_reader.hpp"
@@ -33,8 +34,8 @@
 namespace duckdb {
 
 //! Thrift's compact protocol written into a buffer: the parquet structs are
-//! written by parquet_types.cpp, which third_party/parquet/generate.py writes
-//! from parquet.thrift
+//! written by parquet_types.cpp, which
+//! scripts/codegen/generate_parquet_types.py writes from parquet.thrift
 class ThriftCompactWriter {
  public:
   using Type = ThriftCompactReader::Type;

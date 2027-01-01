@@ -1,0 +1,117 @@
+statement ok
+CREATE TABLE smoke_squad (slot INT PRIMARY KEY, hero TEXT, smokes INT DEFAULT 1);
+
+
+statement ok
+CREATE TABLE smoke_calls (what TEXT);
+
+
+statement count 1
+INSERT INTO smoke_squad VALUES (1, 'Pudge', 0);
+
+
+skipif serenedb
+statement ok
+CREATE FUNCTION log_smoke() RETURNS trigger LANGUAGE plpgsql
+AS 'BEGIN INSERT INTO smoke_calls VALUES (TG_ARGV[0]); RETURN NULL; END';
+
+
+skipif serenedb
+statement ok
+CREATE TRIGGER smoke_alarm AFTER UPDATE OF smokes ON smoke_squad
+FOR EACH STATEMENT EXECUTE FUNCTION log_smoke('buy smoke');
+
+
+skipif serenedb
+statement ok
+CREATE TRIGGER slot_alarm AFTER UPDATE OF slot ON smoke_squad
+FOR EACH STATEMENT EXECUTE FUNCTION log_smoke('swap lanes');
+
+
+onlyif serenedb
+statement ok
+CREATE TRIGGER smoke_alarm AFTER UPDATE OF smokes ON smoke_squad
+FOR EACH STATEMENT INSERT INTO smoke_calls VALUES ('buy smoke');
+
+
+onlyif serenedb
+statement ok
+CREATE TRIGGER slot_alarm AFTER UPDATE OF slot ON smoke_squad
+FOR EACH STATEMENT INSERT INTO smoke_calls VALUES ('swap lanes');
+
+
+onlyif serenedb
+query rowsort
+MERGE INTO smoke_squad t USING (VALUES (1, 'Pudge', 2), (2, 'Chinchopa', 3)) s(slot, hero, smokes)
+ON t.slot = s.slot
+WHEN MATCHED THEN UPDATE
+WHEN NOT MATCHED THEN INSERT VALUES (s.slot, s.hero, DEFAULT)
+RETURNING merge_action, *;
+----
+merge_action	slot	hero	smokes
+INSERT	2	Chinchopa	1
+UPDATE	1	Pudge	2
+
+
+skipif serenedb
+query rowsort
+MERGE INTO smoke_squad t USING (VALUES (1, 'Pudge', 2), (2, 'Chinchopa', 3)) s(slot, hero, smokes)
+ON t.slot = s.slot
+WHEN MATCHED THEN UPDATE SET slot = s.slot, hero = s.hero, smokes = s.smokes
+WHEN NOT MATCHED THEN INSERT VALUES (s.slot, s.hero, DEFAULT)
+RETURNING merge_action(), t.*;
+----
+merge_action	slot	hero	smokes
+INSERT	2	Chinchopa	1
+UPDATE	1	Pudge	2
+
+
+query
+SELECT what FROM smoke_calls ORDER BY what;
+----
+what
+buy smoke
+swap lanes
+
+
+statement ok
+TRUNCATE smoke_calls;
+
+
+onlyif serenedb
+statement count 1
+INSERT OR REPLACE INTO smoke_squad (slot, smokes) VALUES (2, 0);
+
+
+skipif serenedb
+statement count 1
+INSERT INTO smoke_squad (slot, smokes) VALUES (2, 0)
+ON CONFLICT (slot) DO UPDATE SET smokes = excluded.smokes;
+
+
+query
+SELECT what FROM smoke_calls ORDER BY what;
+----
+what
+buy smoke
+
+
+query
+SELECT * FROM smoke_squad ORDER BY slot;
+----
+slot	hero	smokes
+1	Pudge	2
+2	Chinchopa	0
+
+
+statement ok
+DROP TABLE smoke_squad;
+
+
+statement ok
+DROP TABLE smoke_calls;
+
+
+skipif serenedb
+statement ok
+DROP FUNCTION log_smoke();

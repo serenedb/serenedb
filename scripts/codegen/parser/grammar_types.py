@@ -13,8 +13,8 @@ class GrammarTypeInfo:
 
     cpp_type: str
     pass_tokens: bool = False  # Pass the tokens of the rule to the hand-written body
-    constant: "str | int | bool | None" = None  # What the rule returns instead of a hand-written body
-    choice_transform: "str | None" = None  # The function that takes the alternative of every choice in the category
+    constant: "str | int | bool | None" = None
+    choice_transform: "str | None" = None
 
 
 def load_grammar_types_yaml(types_file):

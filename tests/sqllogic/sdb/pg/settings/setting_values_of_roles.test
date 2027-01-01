@@ -1,0 +1,58 @@
+statement ok
+CREATE ROLE setting_values_role;
+
+
+statement error
+ALTER ROLE setting_values_role SET integer_overflow = 'banana';
+----
+db error: ERROR: invalid value for parameter "integer_overflow": "banana"
+HINT: Available values: error, wrap.
+
+
+statement error
+ALTER ROLE setting_values_role SET explain_output = 'banana';
+----
+db error: ERROR: invalid value for parameter "explain_output": "banana"
+HINT: Available values: all, optimized_only, physical_only.
+
+
+statement error
+ALTER ROLE setting_values_role SET sdb_ai_max_retries = '-5';
+----
+db error: ERROR: invalid value for parameter "sdb_ai_max_retries": "-5"
+HINT: The parameter has the type UINTEGER.
+
+
+query
+SELECT rolconfig FROM pg_roles WHERE rolname = 'setting_values_role';
+----
+rolconfig
+NULL
+
+
+statement ok
+ALTER ROLE setting_values_role SET integer_overflow = 'wrap';
+
+
+query
+SELECT rolconfig FROM pg_roles WHERE rolname = 'setting_values_role';
+----
+rolconfig
+{integer_overflow=wrap}
+
+
+statement ok
+DROP ROLE setting_values_role;
+
+
+statement error
+SET SESSION sdb_ai_max_retries = 'null'::JSON;
+----
+db error: ERROR: sdb_ai_max_retries setting cannot be NULL
+
+
+query
+SHOW sdb_ai_max_retries;
+----
+sdb_ai_max_retries
+3

@@ -25,8 +25,6 @@
 
 namespace duckdb {
 
-struct VariantBuilder;
-
 //! A "group" in the Parquet shredded VARIANT layout: STRUCT(value BLOB,
 //! [typed_value <T>]). The recursive view builds the (type-specific)
 //! VectorIterators of the group tree once, so each layer can be navigated by
@@ -215,10 +213,6 @@ class ParquetVariantIterator {
   //! The recursive view of the Parquet group tree (used by the
   //! shredded-conversion path)
   const ShreddedGroupView& GetRootView() const { return root_view; }
-  //! Emit the binary value in ['data', 'end') of the current row into the
-  //! builder (BeginRow must precede)
-  void EmitBinary(const_data_ptr_t data, const_data_ptr_t end,
-                  VariantBuilder& builder) const;
 
  private:
   ShreddedGroupView root_view;

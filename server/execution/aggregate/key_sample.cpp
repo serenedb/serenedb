@@ -47,20 +47,22 @@ struct RowsTogether {
   double in_three = 0;
 };
 
-double EstimateGroups(double known, const TimesDrawn& met,
-                      const RowsTogether& looked_at) {
+double LeastGroups(double known, const TimesDrawn& met,
+                   const RowsTogether& looked_at) {
+  const double most_twice = std::pow(std::sqrt(met.twice) + 1, 2);
   const double once = met.once / looked_at.in_one;
-  return known + once * once * looked_at.in_two / met.twice;
+  return known + once * once * looked_at.in_two / most_twice;
 }
 
 double RarerThanTwice(const TimesDrawn& met, const RowsTogether& looked_at) {
-  const double root_of_thrice = std::sqrt(met.thrice) - 1;
-  if (root_of_thrice <= 0) {
-    return 0;
-  }
-  const double twice = met.twice / (looked_at.in_two * root_of_thrice);
-  return std::max(
-    met.once - looked_at.in_one * looked_at.in_three * twice * twice, 0.0);
+  const double least_thrice =
+    std::pow(std::max(std::sqrt(met.thrice) - 1, 0.0), 2);
+  const double twice = met.twice / looked_at.in_two;
+  const double met_again =
+    looked_at.in_one * looked_at.in_three * twice * twice;
+  return least_thrice * met.once > met_again
+           ? met.once - met_again / least_thrice
+           : 0;
 }
 
 }  // namespace
@@ -165,7 +167,7 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
   KeySample sample{
     .rows = looked_at.in_one,
     .runs = static_cast<double>(runs),
-    .rare_keys = EstimateGroups(different, met, looked_at) >= fit_into_table
+    .rare_keys = LeastGroups(different, met, looked_at) >= fit_into_table
                    ? met.once
                    : RarerThanTwice(met, looked_at),
     .rows_of_table = static_cast<double>(passed_rows) /

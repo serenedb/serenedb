@@ -224,8 +224,7 @@ bool TopGroups::PaysToCount(const KeySample& sample) const {
   SDB_IF_FAILURE("group_keys_counted_first") { return sample.rows > 0; }
   const double saved =
     (kRowsPerGrouped + static_cast<double>(_aggregates)) * sample.rare_keys;
-  const double spent =
-    (sample.rows + sample.runs) / 2 + kRowsPerGrouped * sample.rows_of_winners;
+  const double spent = sample.runs + kRowsPerGrouped * sample.rows_of_winners;
   return (saved - spent) * sample.rows_of_table >
          RowsPerRead(_threads) * sample.rows;
 }

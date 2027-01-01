@@ -86,6 +86,20 @@ std::vector<ArrowFieldMetadata> ReadFieldMetadata(
   return result;
 }
 
+void ArrowListCopyOptions(ClientContext&, CopyOptionsInput& input) {
+  auto& copy_options = input.options;
+  for (const auto* option :
+       {"compression", "codec", "chunk_size", "kv_metadata", "field_metadata",
+        "type_metadata_namespace", "size_metadata"}) {
+    copy_options[option] =
+      CopyOption(LogicalType::ANY, CopyOptionMode::WRITE_ONLY);
+  }
+  copy_options["utf8_validation"] =
+    CopyOption(LogicalType::VARCHAR, CopyOptionMode::READ_ONLY);
+  copy_options["file_row_number"] =
+    CopyOption(LogicalType::BOOLEAN, CopyOptionMode::READ_ONLY);
+}
+
 std::unique_ptr<FunctionData> ArrowWriteBind(
   ClientContext& context, CopyFunctionBindInput& input,
   const std::vector<Identifier>& names,
@@ -387,6 +401,7 @@ std::optional<LogicalType> ArrowWrittenType(ClientContext& context,
 void RegisterArrowStreamCopyFunction(BuiltinFunctions& loader) {
   CopyFunction function("arrows");
   function.written_type = ArrowWrittenType;
+  function.copy_options = ArrowListCopyOptions;
   function.copy_to_bind = ArrowWriteBind;
   function.copy_to_initialize_global = ArrowWriteInitializeGlobal;
   function.copy_to_initialize_local = ArrowWriteInitializeLocal;

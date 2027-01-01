@@ -298,6 +298,84 @@ rare_one_of_two_counted	rare_one_of_two_listed	sparse_two_of_three_counted	spars
 t	t	t	t
 
 
+query
+WITH words AS (
+  SELECT id, regexp_matches(body, '\bmid\b') AS mid, regexp_matches(body, '\bhalf\b') AS half,
+    regexp_matches(body, '\bdense\b') AS dense, regexp_matches(body, '\brun\b') AS run,
+    regexp_matches(body, '\b(run|holes|cluster)\b') AS one_of_three, regexp_matches(body, '\bpad pad\b') AS pads
+  FROM shapes WHERE regexp_matches(body, '\bsparse\b'))
+SELECT
+  (SELECT list(id ORDER BY id) FROM shapes_idx
+   WHERE body @@ ts_phrase('sparse') AND body @@ ts_any([ts_phrase('mid'),
+     ts_compound([ts_phrase('half'), ts_phrase('dense')], NULL, [ts_phrase('run'), ts_phrase('holes'), ts_phrase('cluster')], 1)])) =
+  (SELECT list(id ORDER BY id) FROM words WHERE mid OR half AND dense AND one_of_three) AS words_and_one_of_three,
+  (SELECT list(id ORDER BY id) FROM shapes_idx
+   WHERE body @@ ts_phrase('sparse') AND body @@ ts_any([ts_phrase('mid'),
+     ts_compound([ts_phrase('half'), ts_phrase('pad pad')], NULL, [ts_phrase('run'), ts_phrase('holes'), ts_phrase('cluster')], 1)])) =
+  (SELECT list(id ORDER BY id) FROM words WHERE mid OR half AND pads AND one_of_three) AS phrase_and_one_of_three,
+  (SELECT list(id ORDER BY id) FROM shapes_idx
+   WHERE body @@ ts_phrase('sparse') AND body @@ ts_any([ts_phrase('mid'),
+     ts_compound([ts_phrase('half'), ts_phrase('dense')], ts_phrase('run'), NULL)])) =
+  (SELECT list(id ORDER BY id) FROM words WHERE mid OR half AND dense AND NOT run) AS words_not_run,
+  (SELECT list(id ORDER BY id) FROM shapes_idx
+   WHERE body @@ ts_phrase('sparse') AND body @@ ts_any([ts_phrase('mid'),
+     ts_compound([ts_phrase('half'), ts_phrase('pad pad')], ts_phrase('dense'), NULL)])) =
+  (SELECT list(id ORDER BY id) FROM words WHERE mid OR half AND pads AND NOT dense) AS phrase_not_dense,
+  (SELECT list(id ORDER BY id) FROM shapes_idx
+   WHERE body @@ ts_phrase('sparse') AND body @@ ts_any([ts_phrase('mid'),
+     ts_compound([ts_phrase('half'), ts_phrase('pad pad')], ts_phrase('dense'), [ts_phrase('run'), ts_phrase('holes'), ts_phrase('cluster')], 1)])) =
+  (SELECT list(id ORDER BY id) FROM words WHERE mid OR half AND pads AND NOT dense AND one_of_three) AS phrase_not_dense_and_one_of_three;
+----
+words_and_one_of_three	phrase_and_one_of_three	words_not_run	phrase_not_dense	phrase_not_dense_and_one_of_three
+t	t	t	t	t
+
+
+query
+WITH
+  alone AS (
+    SELECT id, 'sparse' AS word, BM25(shapes_idx.tableoid) AS s FROM shapes_idx WHERE body @@ ts_phrase('sparse')
+    UNION ALL SELECT id, 'mid', BM25(shapes_idx.tableoid) FROM shapes_idx WHERE body @@ ts_phrase('mid')
+    UNION ALL SELECT id, 'half', BM25(shapes_idx.tableoid) FROM shapes_idx WHERE body @@ ts_phrase('half')
+    UNION ALL SELECT id, 'dense', BM25(shapes_idx.tableoid) FROM shapes_idx WHERE body @@ ts_phrase('dense')
+    UNION ALL SELECT id, 'pads', BM25(shapes_idx.tableoid) FROM shapes_idx WHERE body @@ ts_phrase('pad pad')
+    UNION ALL SELECT id, 'of three', BM25(shapes_idx.tableoid) FROM shapes_idx WHERE body @@ ts_phrase('run')
+    UNION ALL SELECT id, 'of three', BM25(shapes_idx.tableoid) FROM shapes_idx WHERE body @@ ts_phrase('holes')
+    UNION ALL SELECT id, 'of three', BM25(shapes_idx.tableoid) FROM shapes_idx WHERE body @@ ts_phrase('cluster')),
+  words AS (
+    SELECT id, sum(s) FILTER (WHERE word = 'sparse') AS sparse, sum(s) FILTER (WHERE word = 'mid') AS mid,
+      sum(s) FILTER (WHERE word = 'half') AS half, sum(s) FILTER (WHERE word = 'dense') AS dense,
+      sum(s) FILTER (WHERE word = 'pads') AS pads, sum(s) FILTER (WHERE word = 'of three') AS of_three
+    FROM alone GROUP BY id),
+  found AS (
+    SELECT 'words and one of three' AS nested, id, BM25(shapes_idx.tableoid) AS s FROM shapes_idx
+    WHERE body @@ ts_phrase('sparse') AND body @@ ts_any([ts_phrase('mid'),
+      ts_compound([ts_phrase('half'), ts_phrase('dense')], NULL, [ts_phrase('run'), ts_phrase('holes'), ts_phrase('cluster')], 1)])
+    UNION ALL SELECT 'phrase and one of three', id, BM25(shapes_idx.tableoid) FROM shapes_idx
+    WHERE body @@ ts_phrase('sparse') AND body @@ ts_any([ts_phrase('mid'),
+      ts_compound([ts_phrase('half'), ts_phrase('pad pad')], NULL, [ts_phrase('run'), ts_phrase('holes'), ts_phrase('cluster')], 1)])
+    UNION ALL SELECT 'phrase, not dense', id, BM25(shapes_idx.tableoid) FROM shapes_idx
+    WHERE body @@ ts_phrase('sparse') AND body @@ ts_any([ts_phrase('mid'),
+      ts_compound([ts_phrase('half'), ts_phrase('pad pad')], ts_phrase('dense'), NULL)])
+    UNION ALL SELECT 'phrase, not dense, and one of three', id, BM25(shapes_idx.tableoid) FROM shapes_idx
+    WHERE body @@ ts_phrase('sparse') AND body @@ ts_any([ts_phrase('mid'),
+      ts_compound([ts_phrase('half'), ts_phrase('pad pad')], ts_phrase('dense'), [ts_phrase('run'), ts_phrase('holes'), ts_phrase('cluster')], 1)])),
+  expected AS (
+    SELECT nested, mid, s, sparse + coalesce(mid, 0) + coalesce(CASE nested
+      WHEN 'words and one of three' THEN half + dense + of_three
+      WHEN 'phrase and one of three' THEN half + pads + of_three
+      WHEN 'phrase, not dense' THEN CASE WHEN dense IS NULL THEN half + pads END
+      ELSE CASE WHEN dense IS NULL THEN half + pads + of_three END END, 0) AS whole
+    FROM found JOIN words USING (id))
+SELECT nested, count(*) FILTER (WHERE mid IS NULL) > 0 AS decides, count(*) FILTER (WHERE abs(s - whole) > 1e-4 * whole) AS wrong
+FROM expected GROUP BY nested ORDER BY nested;
+----
+nested	decides	wrong
+phrase and one of three	t	0
+phrase, not dense	t	0
+phrase, not dense, and one of three	t	0
+words and one of three	t	0
+
+
 statement ok
 CREATE TABLE early (id INTEGER PRIMARY KEY, body VARCHAR) WITH (optimize_top_k = 'bm25(1.2, 0.75)');
 

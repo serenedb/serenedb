@@ -338,19 +338,28 @@ duckdb::Value SessionSettings::ValueOf(duckdb::ClientContext& context,
 
 static duckdb::Value StoredValue(duckdb::ClientContext& context,
                                  const duckdb::ConfigurationOption& option,
+                                 std::string_view name,
                                  const duckdb::Value& value) {
   auto input =
     SessionSettings::ValueOf(context, option.name, option.type, value);
+  if (input.IsNull() && option.refuses_null) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(name, " setting cannot be NULL"));
+  }
   return option.to_stored ? option.to_stored(input) : input;
 }
 
 void SessionSettings::Check(duckdb::ClientContext& context,
                             std::string_view name, const duckdb::Value& value) {
   if (const auto* option = duckdb::RuntimeConfig::GetOptionByName(name)) {
-    auto input = StoredValue(context, *option, value);
+    auto input = StoredValue(context, *option, name, value);
+    const auto& stored = StoredAs(*option);
     if (option->scope != duckdb::SettingScopeTarget::GLOBAL_ONLY) {
-      RunCallback(context, StoredAs(*option), duckdb::SetScope::SESSION, input,
+      RunCallback(context, stored, duckdb::SetScope::SESSION, input,
                   /*is_reset=*/false, /*only_checks=*/true);
+    }
+    if (stored.number && !input.IsNull()) {
+      stored.number(stored.name, input);
     }
   }
 }
@@ -369,11 +378,7 @@ void SessionSettings::Change(duckdb::ClientContext& context,
     CheckChange(*check_as, name, option->access, scope);
   }
   RefuseInBlock(context, name, scope, "set");
-  if (value.IsNull() && option->refuses_null) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(name, " setting cannot be NULL"));
-  }
-  auto input = StoredValue(context, *option, value);
+  auto input = StoredValue(context, *option, name, value);
   const auto& stored = StoredAs(*option);
   CheckLock(context, option->name);
   if (scope == duckdb::SetScope::GLOBAL) {

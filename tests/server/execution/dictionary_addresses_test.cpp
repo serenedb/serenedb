@@ -21,9 +21,11 @@
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <numeric>
 #include <string_view>
 #include <vector>
 
@@ -79,6 +81,44 @@ TEST(DictionaryAddressesTest, RowsBeforeTheFirstOneAreNotRead) {
   addresses.Start("heroes", 4);
   EXPECT_EQ(Entries{2}, CollectNew(addresses, {1, 3, 2}, 2));
   EXPECT_EQ((Entries{1, 3}), CollectNew(addresses, {1, 3, 2}));
+}
+
+TEST(DictionaryAddressesTest, TheLastNewEntriesAreFoundInManyRows) {
+  constexpr size_t kRows = STANDARD_VECTOR_SIZE;
+  DictionaryAddresses addresses;
+  addresses.Start("heroes", 5000);
+  Entries all(5000);
+  std::iota(all.begin(), all.end(), idx_t{0});
+  for (const idx_t late : {0, 17, 4999}) {
+    std::erase(all, late);
+  }
+  for (size_t begin = 0; begin < all.size(); begin += kRows) {
+    const Entries batch(all.begin() + begin,
+                        all.begin() + std::min(begin + kRows, all.size()));
+    EXPECT_EQ(batch, CollectNew(addresses, batch));
+  }
+  Entries batch(kRows, 3);
+  EXPECT_EQ(Entries{}, CollectNew(addresses, batch));
+  batch[5] = 17;
+  batch.back() = 17;
+  EXPECT_EQ(Entries{}, CollectNew(addresses, batch, kRows));
+  EXPECT_EQ(Entries{17}, CollectNew(addresses, batch, 6));
+  EXPECT_EQ(Entries{}, CollectNew(addresses, batch));
+  EXPECT_EQ(Entries{0}, CollectNew(addresses, {3, 0, 17, 0}));
+  batch.front() = 4999;
+  batch[1] = 0;
+  EXPECT_EQ(Entries{4999}, CollectNew(addresses, batch));
+  EXPECT_EQ(Entries{}, CollectNew(addresses, batch));
+  EXPECT_TRUE(addresses.Start("few", 6));
+  batch[2] = 5;
+  batch[3] = 1;
+  batch.front() = 4;
+  EXPECT_EQ((Entries{4, 0, 5, 1, 3}), CollectNew(addresses, batch));
+  EXPECT_TRUE(addresses.Start("items", 4));
+  batch.assign(kRows, 2);
+  batch.back() = 1;
+  EXPECT_EQ((Entries{2, 1}), CollectNew(addresses, batch));
+  EXPECT_EQ(Entries{}, CollectNew(addresses, batch));
 }
 
 TEST(DictionaryAddressesTest, AnotherIdOrSizeStartsAnew) {

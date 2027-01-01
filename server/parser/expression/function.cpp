@@ -35,6 +35,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/function/match_recognize.hpp"
 #include "server/parser/expression/constant.hpp"
 
@@ -305,6 +306,7 @@ void FunctionExpression::VerifyCall(const Deserializer& deserializer) const {
 }
 
 std::string FunctionExpression::ToString() const {
+  StackDepth::Check();
   const std::string_view name = qualified_name.name;
   if (from_keyword) {
     return absl::AsciiStrToUpper(FindWord(kFunctionWords, name)->word);

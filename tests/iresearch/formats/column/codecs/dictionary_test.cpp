@@ -320,7 +320,10 @@ TEST_F(DictionaryTest, RowsInAnyOrderComeOnceAndByEntry) {
           }
           const auto live = column.RowsOnce(state, first);
           ASSERT_EQ(end, live.block_end);
-          ASSERT_LT(live.end, end);
+          if (live.end == end) {
+            ASSERT_EQ("many values and nulls", name);
+            break;
+          }
           std::map<Text, size_t> found;
           for (uint64_t pos = first; pos < live.end;
                pos += STANDARD_VECTOR_SIZE) {

@@ -13,3 +13,4 @@ The headers here come from jemalloc's own configure, run on the submodule's tree
    - `JEMALLOC_HAVE_ATTR_FORMAT_GNU_PRINTF` is undefined: it is non-standard.
    - The version macros and the `smallocx_<gid>` names keep the nominal `5.3.1-0-g0`.
 5. The other architectures' internal defs get the same changes; their platform values (`LG_PAGE`, `LG_HUGEPAGE`, `LG_VADDR`, `CPU_SPINWAIT`, the CPU features) stay.
+6. Record what they were made from: `python3 scripts/generated_from.py third_party/jemalloc-cmake`.

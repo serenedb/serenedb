@@ -29,6 +29,7 @@
 #include <string_view>
 
 #include "iresearch/utils/encoding/code_set.hpp"
+#include "iresearch/utils/encoding/lone_texts.hpp"
 #include "iresearch/utils/encoding/numbers.hpp"
 #include "iresearch/utils/encoding/packed_line.hpp"
 #include "iresearch/utils/encoding/page_search.hpp"
@@ -100,6 +101,23 @@ class Texts {
 
   std::string_view ReadOne(size_t text);
 
+  template<typename Take>
+  void ReadEach(std::span<const uint32_t> texts, Take&& take) {
+    if (_form != TextForm::Pieces || Plain()) {
+      for (size_t i = 0; i != texts.size(); ++i) {
+        take(i, ReadOne(texts[i]));
+      }
+      return;
+    }
+    for (size_t first = 0; first < texts.size(); first += LoneTexts::kMost) {
+      const size_t count = std::min(LoneTexts::kMost, texts.size() - first);
+      auto& lone = FindEach(texts.subspan(first, count));
+      for (size_t i = 0; i != count; ++i) {
+        take(first + i, lone.Read(i, Table()));
+      }
+    }
+  }
+
   std::optional<PieceSearch> SearchFor(
     std::shared_ptr<const NeedleMarks> needle);
 
@@ -126,6 +144,7 @@ class Texts {
 
   const PieceTable& Table();
   PageSearch& Search();
+  LoneTexts& FindEach(std::span<const uint32_t> texts);
   void OpenFields(PartCursor& in, const PoolView& pool);
   void ReadFields(size_t page, char* out, uint32_t* ends, size_t bytes);
   std::string_view ReadField(size_t text);
@@ -145,6 +164,7 @@ class Texts {
   std::shared_ptr<const PieceTable> _table;
   PageReader _pages;
   std::unique_ptr<PageSearch> _page_search;
+  std::unique_ptr<LoneTexts> _lone;
   std::optional<NonAscii> _non_ascii;
   FieldTexts _fields;
   std::unique_ptr<Others> _others;

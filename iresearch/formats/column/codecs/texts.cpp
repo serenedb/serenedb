@@ -1039,13 +1039,14 @@ class TextScan final : public SegmentScanState {
         continue;
       }
       if (scattered && _entries.ReadsAlone(entry)) {
-        out[to] = One(entry - kFirstEntry, result);
+        Lone(entry - kFirstEntry, to, result, out);
         continue;
       }
       _entries.NeedEntry(entry);
       out[to] = _entries.Values()[entry];
       shares = true;
     }
+    ReadLone(result, out);
     if (shares) {
       _entries.Refer(result);
     }
@@ -1056,14 +1057,47 @@ class TextScan final : public SegmentScanState {
       const auto size =
         _part.Texts().Sizes(text / kPageTexts)[text % kPageTexts];
       return O == ColumnOutput::ByteLength ? int64_t{size} : int64_t{size != 0};
-    } else if constexpr (O == ColumnOutput::Values) {
-      return duckdb::StringVector::AddStringOrBlob(result,
-                                                   _part.Texts().ReadOne(text));
+    } else {
+      return ValueOf(_part.Texts().ReadOne(text), result);
+    }
+  }
+
+  Value ValueOf(std::string_view text, duckdb::Vector& result) const {
+    if constexpr (O == ColumnOutput::Values) {
+      return duckdb::StringVector::AddStringOrBlob(result, text);
     } else if constexpr (O == ColumnOutput::Substring) {
       return duckdb::StringVector::AddStringOrBlob(
-        result, SliceOf(_part.Texts().ReadOne(text), _decoder.Args()));
+        result, SliceOf(text, _decoder.Args()));
     } else {
-      return OutputOf<O>(_part.Texts().ReadOne(text), _decoder.Args());
+      return OutputOf<O>(text, _decoder.Args());
+    }
+  }
+
+  void Lone(uint32_t text, idx_t to, duckdb::Vector& result, Value* out) {
+    if constexpr (kMeasured<O>) {
+      out[to] = One(text, result);
+    } else {
+      _lone.push_back({.text = text, .to = static_cast<uint32_t>(to)});
+    }
+  }
+
+  void ReadLone(duckdb::Vector& result, Value* out) {
+    if constexpr (!kMeasured<O>) {
+      absl::c_sort(_lone, [](const LoneText& l, const LoneText& r) {
+        return l.text < r.text;
+      });
+      std::array<uint32_t, 8 * encoding::LoneTexts::kMost> texts;
+      for (size_t first = 0; first < _lone.size(); first += texts.size()) {
+        const auto some = std::span{_lone}.subspan(
+          first, std::min(texts.size(), _lone.size() - first));
+        absl::c_transform(some, texts.begin(),
+                          [](const LoneText& lone) { return lone.text; });
+        _part.Texts().ReadEach(std::span{texts}.first(some.size()),
+                               [&](size_t i, std::string_view text) {
+                                 out[some[i].to] = ValueOf(text, result);
+                               });
+      }
+      _lone.clear();
     }
   }
 
@@ -1072,6 +1106,11 @@ class TextScan final : public SegmentScanState {
     return _entries.Ready() ||
            (_entries.Fits() && expected * kPerEntry >= _part.Entries());
   }
+
+  struct LoneText {
+    uint32_t text;
+    uint32_t to;
+  };
 
   struct Window {
     uint64_t first = ~uint64_t{0};
@@ -1400,9 +1439,14 @@ class TextScan final : public SegmentScanState {
       }
       for (; i != end; ++i) {
         const auto [text, to] = _texts[i];
-        out[to] = few ? One(text, result) : Page()[text % kPageTexts];
+        if (few) {
+          Lone(static_cast<uint32_t>(text), to, result, out);
+        } else {
+          out[to] = Page()[text % kPageTexts];
+        }
       }
     }
+    ReadLone(result, out);
   }
 
   bool Judge(duckdb::FilterExecutor& executor, uint64_t candidates,
@@ -1765,7 +1809,10 @@ class TextScan final : public SegmentScanState {
 
   template<typename RowOf>
   void EntriesAt(idx_t count, RowOf row_of, uint32_t* entries) {
-    ForEachBlockOf(count, row_of, [&](uint64_t block, idx_t from, idx_t end) {
+    const auto ahead = [&](uint64_t block, uint64_t row) {
+      _part.Codes()->Prefetch(block, row);
+    };
+    const auto pick = [&](uint64_t block, idx_t from, idx_t end) {
       const auto at = [&](idx_t i) IRS_FORCE_INLINE {
         return row_of(from + i) % kBlockRows;
       };
@@ -1778,7 +1825,8 @@ class TextScan final : public SegmentScanState {
           entries[from + i] = kNullEntry;
         }
       }
-    });
+    };
+    ForEachBlockAhead(count, row_of, ahead, pick);
   }
 
   void KeepRanges(const EntryRanges& ranges) {
@@ -1882,6 +1930,7 @@ class TextScan final : public SegmentScanState {
   RowsByEntry _by_entry;
   std::unique_ptr<typename PageDecoder<O>::Page> _page;
   std::vector<std::pair<uint64_t, idx_t>> _texts;
+  std::vector<LoneText> _lone;
   encoding::KeptEntries _kept;
   BlockVerdicts _verdicts;
   std::vector<uint64_t> _judged;

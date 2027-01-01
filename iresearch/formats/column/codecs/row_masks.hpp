@@ -101,6 +101,29 @@ IRS_FORCE_INLINE void ForEachBlockOf(duckdb::idx_t count, RowOf&& row_of,
   }
 }
 
+template<typename Ahead, typename RowOf, typename F>
+IRS_FORCE_INLINE void ForEachBlockAhead(duckdb::idx_t count, RowOf&& row_of,
+                                        Ahead&& ahead, F&& f) {
+  constexpr duckdb::idx_t kBlocksAhead = 8;
+  duckdb::idx_t next = 0;
+  duckdb::idx_t known = 0;
+  duckdb::idx_t done = 0;
+  uint64_t last = ~uint64_t{0};
+  ForEachBlockOf(
+    count, row_of, [&](uint64_t block, duckdb::idx_t from, duckdb::idx_t end) {
+      for (; next != count && known < done + kBlocksAhead; ++next) {
+        const uint64_t row = row_of(next);
+        if (row / encoding::kBlockRows != last) {
+          last = row / encoding::kBlockRows;
+          ahead(last, row % encoding::kBlockRows);
+          ++known;
+        }
+      }
+      f(block, from, end);
+      ++done;
+    });
+}
+
 template<typename RowOf, typename ToOf>
 IRS_FORCE_INLINE void PickNulls(const uint64_t* valid, duckdb::idx_t from,
                                 duckdb::idx_t end, RowOf&& row_of, ToOf&& to_of,

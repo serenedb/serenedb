@@ -33,6 +33,14 @@
 
 namespace irs::encoding {
 
+IRS_FORCE_INLINE inline void PrefetchBytes(const byte_type* from,
+                                           size_t bytes) noexcept {
+  constexpr size_t kLine = 64;
+  for (size_t at = 0; at < bytes; at += kLine) {
+    __builtin_prefetch(from + at);
+  }
+}
+
 using Buffer = ScratchVector<byte_type>;
 
 inline constexpr size_t kBlockAlign = 64;

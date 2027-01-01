@@ -47,7 +47,8 @@ namespace irs::encoding {
 namespace {
 
 inline constexpr size_t kLaneBytes = kBlockRows / 8;
-inline constexpr size_t kMostPicked = 32;
+inline constexpr size_t kMostPicked = 8;
+inline constexpr size_t kMostAhead = 2048;
 
 template<unsigned kLog2>
 using WordOf = std::conditional_t<
@@ -381,12 +382,8 @@ class ReadAhead {
  public:
   IRS_FORCE_INLINE void Read(size_t block, const byte_type* next,
                              size_t bytes) noexcept {
-    constexpr size_t kLine = 64;
-    constexpr size_t kMost = 2048;
     if (block == std::exchange(_next, block + 1)) {
-      for (size_t at = 0; at < std::min(bytes, kMost); at += kLine) {
-        __builtin_prefetch(next + at);
-      }
+      PrefetchBytes(next, std::min(bytes, kMostAhead));
     }
   }
 
@@ -420,6 +417,11 @@ class PackedData {
     const uint64_t first = _offsets[block];
     return {_data + first * kLaneBytes,
             static_cast<unsigned>(_offsets[block + 1] - first)};
+  }
+
+  void Prefetch(size_t block) const noexcept {
+    const auto place = Block(block);
+    PrefetchBytes(place.data, std::min(place.bits * kLaneBytes, kMostAhead));
   }
 
   IRS_FORCE_INLINE Place Read(size_t block) noexcept {
@@ -647,6 +649,18 @@ class PackedNumbers final : public Numbers<U> {
 
   bool RandomAccess() const noexcept final { return true; }
 
+  void Prefetch(size_t block, size_t row) const noexcept final {
+    constexpr unsigned kNarrow = 8;
+    const auto [data, bits] = _packed.Block(block);
+    if (bits <= kNarrow) {
+      _packed.Prefetch(block);
+    } else {
+      const auto* const at = bitpack::LaneValueAt<W>(data, bits, row);
+      __builtin_prefetch(at);
+      __builtin_prefetch(at + kLaneBytes);
+    }
+  }
+
   bool Bounds(size_t block, ValueRange<U>& range) final {
     if (_exceptions.In(block)) {
       return false;
@@ -662,9 +676,6 @@ class PackedNumbers final : public Numbers<U> {
 
  private:
   bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
-    if (rows.size() > kMostPicked) {
-      return false;
-    }
     Take(block, rows, out);
     return true;
   }
@@ -673,9 +684,17 @@ class PackedNumbers final : public Numbers<U> {
     const size_t size = RowsOf(block, this->Size());
     const auto [data, bits] = _packed.Block(block);
     const auto base = static_cast<U>(_bases[block] + _bias);
-    for (size_t i = 0; i != rows.size(); ++i) {
-      out[i] = static_cast<U>(
-        base + bitpack::BlockValue<W>(data, size, bits, rows[i]));
+    if (rows.size() <= kMostPicked) {
+      for (size_t i = 0; i != rows.size(); ++i) {
+        out[i] = static_cast<U>(
+          base + bitpack::BlockValue<W>(data, size, bits, rows[i]));
+      }
+    } else {
+      alignas(64) W values[kBlockRows];
+      bitpack::UnpackBlock<W>(data, size, bits, 0, values);
+      for (size_t i = 0; i != rows.size(); ++i) {
+        out[i] = static_cast<U>(base + values[rows[i]]);
+      }
     }
     if (_exceptions.Any()) {
       _exceptions.Add(block, bits, rows, out);
@@ -745,6 +764,10 @@ class DeltaNumbers final : public Numbers<U> {
     alignas(64) U values[kBlockRows];
     Read(index / kBlockRows, values);
     return values[index % kBlockRows];
+  }
+
+  void Prefetch(size_t block, size_t) const noexcept final {
+    _packed.Prefetch(block);
   }
 
   bool Bounds(size_t block, ValueRange<U>& range) final {
@@ -860,6 +883,12 @@ class BinNumbers final : public Numbers<U> {
   }
 
   size_t AloneRows() const noexcept final { return kDelta ? 0 : 1; }
+
+  void Prefetch(size_t block, size_t) const noexcept final {
+    const uint64_t offset = _offsets[block];
+    PrefetchBytes(_data + offset, std::min<uint64_t>(
+                                    _offsets[block + 1] - offset, kMostAhead));
+  }
 
   bool Bounds(size_t block, ValueRange<U>& range) final {
     const auto base = static_cast<U>(_bases[block]);
@@ -1102,6 +1131,10 @@ class DictionaryNumbers final : public Numbers<U> {
 
   size_t AloneRows() const noexcept final { return _codes->AloneRows(); }
 
+  void Prefetch(size_t block, size_t row) const noexcept final {
+    _codes->Prefetch(block, row);
+  }
+
   bool Bounds(size_t block, ValueRange<U>& range) final {
     ValueRange<C> codes;
     if (_use == DictionaryUse::Clamped || !_codes->Bounds(block, codes) ||
@@ -1255,6 +1288,11 @@ class CutNumbers final : public Numbers<U> {
     return std::min(_high->AloneRows(), _low->AloneRows());
   }
 
+  void Prefetch(size_t block, size_t row) const noexcept final {
+    _high->Prefetch(block, row);
+    _low->Prefetch(block, row);
+  }
+
   bool Bounds(size_t block, ValueRange<U>& range) final {
     ValueRange<H> high;
     if (!_high->Bounds(block, high)) {
@@ -1329,6 +1367,10 @@ class PatchNumbers final : public Numbers<U> {
 
   size_t AloneRows() const noexcept final {
     return std::min<size_t>(_inner->AloneRows(), 1);
+  }
+
+  void Prefetch(size_t block, size_t row) const noexcept final {
+    _inner->Prefetch(block, row);
   }
 
   bool Within(size_t block, const ValueRange<U>& range,
@@ -1433,6 +1475,10 @@ class ScaleNumbers final : public Numbers<U> {
 
   size_t AloneRows() const noexcept final { return _inner->AloneRows(); }
 
+  void Prefetch(size_t block, size_t row) const noexcept final {
+    _inner->Prefetch(block, row);
+  }
+
   bool Bounds(size_t block, ValueRange<U>& range) final {
     ValueRange<W> inner;
     if (!_inner->Bounds(block, inner)) {
@@ -1527,6 +1573,10 @@ class StrideNumbers final : public Numbers<U> {
     return values[index % kBlockRows];
   }
 
+  void Prefetch(size_t block, size_t row) const noexcept final {
+    _steps->Prefetch(block, row);
+  }
+
   bool Bounds(size_t block, ValueRange<U>& range) final {
     return _rising &&
            BoundsOfRising(_firsts, block, this->Size(), _bias, range);
@@ -1596,6 +1646,11 @@ class BesideNumbers final : public Numbers<U> {
     return std::min(_source->AloneRows(), _distance->AloneRows());
   }
 
+  void Prefetch(size_t block, size_t row) const noexcept final {
+    _source->Prefetch(block, row);
+    _distance->Prefetch(block, row);
+  }
+
   void Describe(std::string& out) const final {
     out += "beside(";
     _distance->Describe(out);
@@ -1643,6 +1698,10 @@ class ListNumbers final : public Numbers<U> {
 
   size_t AloneRows() const noexcept final {
     return std::min<size_t>(_index->AloneRows(), 1);
+  }
+
+  void Prefetch(size_t block, size_t row) const noexcept final {
+    _index->Prefetch(block, row);
   }
 
   void Nulls(size_t block, uint64_t* mask) final { _index->Nulls(block, mask); }
@@ -1848,6 +1907,11 @@ class TupleNumbers final : public Numbers<U> {
 
   size_t AloneRows() const noexcept final { return 1; }
 
+  void Prefetch(size_t block, size_t row) const noexcept final {
+    const size_t at = block * (kBlockRows / _arity) + row / _arity;
+    _symbols->Prefetch(at / kBlockRows, at % kBlockRows);
+  }
+
   bool Filter(size_t block, uint64_t rows_to_judge, KeepValues<U> keep,
               uint64_t* mask) final {
     if (_kept.empty()) {
@@ -2010,6 +2074,10 @@ class DecimalNumbers final : public Numbers<U> {
   U At(size_t index) final { return ValueOf(_inner->At(index)); }
 
   size_t AloneRows() const noexcept final { return _inner->AloneRows(); }
+
+  void Prefetch(size_t block, size_t row) const noexcept final {
+    _inner->Prefetch(block, row);
+  }
 
   bool Bounds(size_t block, ValueRange<U>& range) final {
     ValueRange<W> inner;

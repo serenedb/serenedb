@@ -20,11 +20,15 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <vector>
 
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/encoding/code_book.hpp"
 #include "iresearch/utils/encoding/packed_line.hpp"
 #include "iresearch/utils/encoding/piece_pool.hpp"
@@ -32,6 +36,28 @@
 namespace irs::encoding {
 
 inline constexpr size_t kPieceReach = 32;
+
+class PieceSizes {
+ public:
+  void Build(const byte_type* rows, size_t stride, size_t size);
+
+  IRS_FORCE_INLINE uint32_t Of(uint16_t code) const noexcept {
+    using Fences = simd::Vec<uint16_t, kFences>;
+    using Ends = simd::Vec<uint16_t, kOfFence>;
+    const size_t fence = simd::CountTrue(simd::Load<Fences>(&_fences) < code);
+    const size_t first = fence * kOfFence;
+    return _sizes[first + simd::CountTrue(
+                            simd::Load<Ends>(_lasts.data() + first) < code)];
+  }
+
+ private:
+  static constexpr size_t kFences = 32;
+  static constexpr size_t kOfFence = 16;
+
+  alignas(64) std::array<uint16_t, kFences> _fences;
+  alignas(64) std::array<uint16_t, kFences * kOfFence> _lasts;
+  std::array<uint8_t, kFences * kOfFence + 1> _sizes{};
+};
 
 class PieceTable {
  public:
@@ -44,7 +70,7 @@ class PieceTable {
 
   const byte_type* Rows() const noexcept { return _rows.data(); }
 
-  const uint8_t* Sizes() const noexcept { return _sizes.data(); }
+  const PieceSizes& Sizes() const noexcept { return _sizes; }
 
   std::span<const uint32_t> Ids() const noexcept { return _ids; }
 
@@ -56,7 +82,7 @@ class PieceTable {
                std::vector<uint16_t>& codes) const;
 
   size_t MemoryUsage() const noexcept {
-    return _rows.capacity() + _sizes.capacity() +
+    return _rows.capacity() +
            (_ids.capacity() + _fences.capacity()) * sizeof(uint32_t) +
            _non_ascii.capacity() * sizeof(uint16_t);
   }
@@ -67,6 +93,13 @@ class PieceTable {
     return rows[code * kStride + kStride - 1];
   }
 
+  template<size_t kStride>
+  IRS_FORCE_INLINE static size_t Copy(const byte_type* rows, size_t code,
+                                      char* to) noexcept {
+    __builtin_memcpy_inline(to, rows + code * kStride, kStride);
+    return SizeOf<kStride>(rows, code);
+  }
+
  private:
   template<size_t kStride>
   void Fill(const PoolView& pool, std::span<const uint8_t> classes);
@@ -74,7 +107,7 @@ class PieceTable {
   static constexpr size_t kFence = 64;
 
   Buffer _rows;
-  std::vector<uint8_t> _sizes;
+  PieceSizes _sizes;
   std::vector<uint32_t> _ids;
   std::vector<uint32_t> _fences;
   std::vector<uint16_t> _non_ascii;

@@ -23,12 +23,29 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
 
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/encoding/part_bytes.hpp"
 
 namespace irs::encoding {
+
+void PieceSizes::Build(const byte_type* rows, size_t stride, size_t size) {
+  _lasts.fill(std::numeric_limits<uint16_t>::max());
+  size_t runs = 0;
+  for (size_t code = 0; code != size; ++code) {
+    const byte_type bytes = rows[code * stride + stride - 1];
+    if (code + 1 == size || rows[(code + 1) * stride + stride - 1] != bytes) {
+      CheckPart(runs != _lasts.size());
+      _lasts[runs] = static_cast<uint16_t>(code);
+      _sizes[runs++] = bytes;
+    }
+  }
+  for (size_t fence = 0; fence != kFences; ++fence) {
+    _fences[fence] = _lasts[fence * kOfFence + kOfFence - 1];
+  }
+}
 
 template<size_t kStride>
 void PieceTable::Fill(const PoolView& pool, std::span<const uint8_t> classes) {
@@ -65,7 +82,6 @@ void PieceTable::Fill(const PoolView& pool, std::span<const uint8_t> classes) {
         _non_ascii.push_back(static_cast<uint16_t>(code));
       }
       row[kStride - 1] = static_cast<byte_type>(size);
-      _sizes[code] = static_cast<uint8_t>(size);
     }
   }
 }
@@ -88,13 +104,13 @@ void PieceTable::Build(const PoolView& pool, std::span<const uint8_t> classes,
   }
   _stride = wide ? kPieceReach : 16;
   _rows.resize(_size * _stride);
-  _sizes.resize(_size);
   _ids.resize(_size);
   if (wide) {
     Fill<kPieceReach>(pool, classes);
   } else {
     Fill<16>(pool, classes);
   }
+  _sizes.Build(_rows.data(), _stride, _size);
   for (size_t code = 0; code < _size; code += kFence) {
     _fences.push_back(_ids[code]);
   }

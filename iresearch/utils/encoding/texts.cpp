@@ -262,25 +262,43 @@ void Texts::Read(size_t page, char* out, uint32_t* ends, size_t bytes) {
               ends);
 }
 
+LoneTexts& Texts::FindEach(std::span<const uint32_t> texts) {
+  if (!_lone) {
+    _lone = std::make_unique<LoneTexts>();
+  }
+  auto& lone = *_lone;
+  lone.Clear();
+  for (const size_t text : texts) {
+    const size_t page = text / kPageTexts;
+    lone.Add(_data + _starts[page], TextsIn(page), text % kPageTexts);
+    (*_sizes)->Prefetch(text / kBlockRows, text % kBlockRows);
+  }
+  for (size_t i = 0; i != texts.size(); ++i) {
+    const auto window = lone.Window(i);
+    const size_t page = texts[i] / kPageTexts;
+    const size_t first = (page * kPageTexts + window.first) % kBlockRows;
+    std::array<uint32_t, kAnchorParts> sizes;
+    _sizes->Pick(
+      texts[i] / kBlockRows, window.count,
+      [&](size_t k) IRS_FORCE_INLINE { return first + k; },
+      [&](size_t k, uint32_t size) IRS_FORCE_INLINE { sizes[k] = size; });
+    lone.Open(i, sizes.data());
+  }
+  lone.Find(Table());
+  return lone;
+}
+
 std::string_view Texts::ReadOne(size_t text) {
   const char* const texts = Plain();
   if (!texts && _form == TextForm::Fields) {
     return ReadField(text);
   }
+  if (!texts) {
+    const auto wanted = static_cast<uint32_t>(text);
+    return FindEach({&wanted, 1}).Read(0, Table());
+  }
   const size_t page = text / kPageTexts;
   const size_t at = text % kPageTexts;
-  if (!texts) {
-    const auto* const bytes = _data + _starts[page];
-    const auto window = TextWindow::Of(bytes, TextsIn(page), at);
-    const size_t first = (page * kPageTexts + window.first) % kBlockRows;
-    std::array<uint32_t, kAnchorParts> sizes;
-    _sizes->Pick(
-      text / kBlockRows, window.count,
-      [&](size_t i) IRS_FORCE_INLINE { return first + i; },
-      [&](size_t i, uint32_t size) IRS_FORCE_INLINE { sizes[i] = size; });
-    return _pages.ReadOne(bytes, TextsIn(page), at, window, sizes.data(),
-                          Table());
-  }
   const auto* const sizes = Sizes(page);
   size_t start = _bytes[page];
   for (size_t i = 0; i != at; ++i) {

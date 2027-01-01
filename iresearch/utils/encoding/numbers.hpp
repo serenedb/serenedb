@@ -181,6 +181,8 @@ class Numbers : public NullSource {
     return true;
   }
 
+  virtual void Prefetch(size_t block, size_t row) const noexcept {}
+
   virtual bool Bounds(size_t block, ValueRange<U>& range) { return false; }
 
   virtual bool Within(size_t block, const ValueRange<U>& range,

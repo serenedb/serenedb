@@ -42,115 +42,14 @@ unsigned WidthOfMost(std::span<const PagePart> parts) noexcept {
 }
 
 template<size_t kStride>
-IRS_FORCE_INLINE size_t CopyPiece(const byte_type* rows, size_t code,
-                                  char* to) noexcept {
-  __builtin_memcpy_inline(to, rows + code * kStride, kStride);
-  return PieceTable::SizeOf<kStride>(rows, code);
-}
-
-template<size_t kStride>
 char* CopyPieces(const byte_type* rows, const uint16_t* codes, size_t count,
                  char* to) noexcept {
 #pragma clang loop unroll_count(4)
   for (size_t i = 0; i != count; ++i) {
-    to += CopyPiece<kStride>(rows, codes[i], to);
+    to += PieceTable::Copy<kStride>(rows, codes[i], to);
   }
   return to;
 }
-
-struct Skipped {
-  size_t pieces = 0;
-  uint32_t bytes = 0;
-};
-
-template<bool kBack>
-Skipped SkipPieces(const uint8_t* sizes, std::span<const uint16_t> codes,
-                   uint32_t bytes) noexcept {
-  constexpr size_t kStep = 8;
-  const auto* const end = codes.data() + codes.size();
-  Skipped done;
-  for (; done.pieces + kStep <= codes.size(); done.pieces += kStep) {
-    const auto* const next =
-      kBack ? end - done.pieces - kStep : codes.data() + done.pieces;
-    uint32_t step = 0;
-#pragma clang loop vectorize(disable) unroll(full)
-    for (size_t i = 0; i != kStep; ++i) {
-      step += sizes[next[i]];
-    }
-    if (done.bytes + step > bytes) {
-      break;
-    }
-    done.bytes += step;
-  }
-  for (; done.bytes < bytes && done.pieces != codes.size(); ++done.pieces) {
-    done.bytes += sizes[kBack ? end[-1 - static_cast<ptrdiff_t>(done.pieces)]
-                              : codes[done.pieces]];
-  }
-  return done;
-}
-
-class CodeWalk {
- public:
-  CodeWalk(const PageCodes& codes, const PieceTable& table) noexcept
-    : _stored{codes}, _table{table} {}
-
-  size_t Forward(size_t piece, uint32_t bytes) {
-    while (bytes != 0) {
-      const auto done = SkipPieces<false>(_table.Sizes(), From(piece), bytes);
-      piece += done.pieces;
-      bytes -= std::min(bytes, done.bytes);
-    }
-    return piece;
-  }
-
-  size_t Back(size_t piece, uint32_t bytes) {
-    while (bytes != 0) {
-      const auto done = SkipPieces<true>(_table.Sizes(), UpTo(piece), bytes);
-      piece -= done.pieces;
-      bytes -= std::min(bytes, done.bytes);
-    }
-    return piece;
-  }
-
-  template<size_t kStride>
-  char* Copy(size_t piece, uint32_t bytes, char* to) {
-    const auto* const rows = _table.Rows();
-    const auto* const end = to + bytes;
-    while (to < end) {
-      const auto left = From(piece);
-      for (size_t i = 0; to < end && i != left.size(); ++i, ++piece) {
-        to += CopyPiece<kStride>(rows, left[i], to);
-      }
-    }
-    return to;
-  }
-
- private:
-  std::span<const uint16_t> From(size_t piece) {
-    CheckPart(piece < _stored.Count());
-    return Chunk(piece / kCodeChunk).subspan(piece % kCodeChunk);
-  }
-
-  std::span<const uint16_t> UpTo(size_t piece) {
-    CheckPart(piece != 0);
-    const size_t last = piece - 1;
-    return Chunk(last / kCodeChunk).first(last % kCodeChunk + 1);
-  }
-
-  std::span<const uint16_t> Chunk(size_t chunk) {
-    const size_t count = _stored.CodesIn(chunk);
-    if (chunk != _held) {
-      _table.Codes().Unpack(_stored[chunk], count, _codes.data());
-      _held = chunk;
-    }
-    return std::span{_codes}.first(count);
-  }
-
-  const PageCodes& _stored;
-  const PieceTable& _table;
-  size_t _held = ~size_t{0};
-  std::array<uint16_t, kCodeChunk + 64> _codes;
-};
 
 inline constexpr size_t kTextStep = kReadRoom;
 
@@ -283,67 +182,6 @@ void PageReader::Read(const byte_type* page, std::span<const uint32_t> sizes,
     out += size;
     text_ends[text + 1] = static_cast<uint32_t>(out - begin);
   }
-}
-
-std::string_view PageReader::ReadOne(const byte_type* page, size_t texts,
-                                     size_t at, const TextWindow& window,
-                                     const uint32_t* sizes,
-                                     const PieceTable& table) {
-  const PageCodes codes{page, texts};
-  PageParts parts;
-  parts.OpenNodes(page, texts);
-  const size_t nodes = parts.nodes;
-  const size_t text = nodes + at;
-  const size_t group = text / kAnchorParts * kAnchorParts;
-  const size_t of_group = std::min(kAnchorParts, parts.count - group);
-  std::array<uint32_t, kAnchorParts + 1> ends;
-  uint32_t end = 0;
-  ends[0] = 0;
-  size_t done = 0;
-  for (; group + done < nodes; ++done) {
-    end += parts.ends[group + done + 1] - parts.ends[group + done];
-    ends[done + 1] = end;
-  }
-  for (size_t i = 0; i != window.count; ++i, ++done) {
-    end += sizes[i] - parts.node_sizes[parts.node_of[window.first + i]];
-    ends[done + 1] = end;
-  }
-  SDB_ASSERT(done == of_group);
-  std::array<size_t, kPageTexts + 1> chain;
-  size_t depth = 0;
-  chain[depth++] = text;
-  for (size_t node = parts.node_of[at]; node != 0;
-       node = parts.ParentOf(node - 1)) {
-    chain[depth++] = node - 1;
-  }
-  const size_t size = sizes[at - window.first];
-  auto* const begin = RoomFor(_flat, size + 2 * kPieceReach);
-  auto* to = begin;
-  CodeWalk walk{codes, table};
-  const auto copy = [&]<size_t kStride> {
-    while (depth != 0) {
-      const size_t part = chain[--depth];
-      const size_t first = part / kAnchorParts * kAnchorParts;
-      const bool here = first == group;
-      const auto* const from = here ? ends.data() : parts.ends.data() + first;
-      const size_t place = part - first;
-      const size_t last = here ? of_group : kAnchorParts;
-      const uint32_t before = from[place] - from[0];
-      const uint32_t own = from[place + 1] - from[place];
-      const bool closed = here || first + kAnchorParts <= nodes;
-      const uint32_t back = closed ? from[last] - from[place] : before;
-      const size_t piece =
-        back < before ? walk.Back(codes.CodesBefore(first + last), back)
-                      : walk.Forward(codes.CodesBefore(first), before);
-      to = walk.template Copy<kStride>(piece, own, to);
-    }
-  };
-  if (table.Wide()) {
-    copy.template operator()<kPieceReach>();
-  } else {
-    copy.template operator()<16>();
-  }
-  return {begin, size};
 }
 
 }  // namespace irs::encoding

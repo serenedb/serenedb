@@ -95,7 +95,10 @@ class NumberPart {
   void Pick(idx_t count, RowOf row_of, ToOf to_of, duckdb::Vector& result) {
     auto* const out = duckdb::FlatVector::GetDataMutableUnsafe<U>(result);
     auto& validity = duckdb::FlatVector::ValidityMutable(result);
-    ForEachBlockOf(count, row_of, [&](uint64_t block, idx_t from, idx_t end) {
+    const auto ahead = [&](uint64_t block, uint64_t row) {
+      _numbers->Prefetch(block, row);
+    };
+    const auto pick = [&](uint64_t block, idx_t from, idx_t end) {
       _numbers.Pick(
         block, end - from,
         [&](idx_t i) IRS_FORCE_INLINE { return row_of(from + i) % kBlockRows; },
@@ -104,7 +107,8 @@ class NumberPart {
       if (const auto* const valid = _nulls.Valid(block)) {
         PickNulls(valid, from, end, row_of, to_of, validity);
       }
-    });
+    };
+    ForEachBlockAhead(count, row_of, ahead, pick);
   }
 
   void PickInPlace(uint64_t first, const duckdb::SelectionVector& sel,

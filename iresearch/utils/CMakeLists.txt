@@ -33,6 +33,7 @@ target_sources(
         encoding/code_book.cpp
         encoding/code_set.cpp
         encoding/lane_bits.cpp
+        encoding/lone_texts.cpp
         encoding/number_estimate.cpp
         encoding/number_writer.cpp
         encoding/numbers.cpp

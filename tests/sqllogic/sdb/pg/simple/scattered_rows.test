@@ -1,0 +1,111 @@
+control substitution on
+
+statement ok
+DROP TABLE IF EXISTS scattered CASCADE;
+
+statement ok
+DROP TABLE IF EXISTS scattered_keys;
+
+foreach compression default compact
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY scattered_words AS split_by_non_alpha(case := 'lower') WITH (frequency, norm, position);
+
+statement ok
+CREATE TABLE scattered (id BIGINT, key INT, word TEXT, name TEXT, link TEXT, digits TEXT, n INT, d DOUBLE PRECISION, day DATE, list INT[], pair STRUCT(a INT, b TEXT), body TEXT)
+  WITH (compression = '${compression}', row_group_size = 20480, compaction_interval = 0);
+
+statement ok
+CREATE INDEX scattered_body ON scattered USING inverted(body scattered_words);
+
+statement ok
+CREATE VIEW scattered_rows AS
+SELECT id, (id * 7919 % 100003)::INT AS key, CASE WHEN id % 11 > 0 THEN 'word ' || id % 300 END AS word, 'name of ' || id || ' and its rest' AS name,
+  'https://example.com/' || id % 97 || '/articles/' || id * 31 % 5003 || '?from=' || id % 13 AS link, lpad((id * 104729)::TEXT, 24, '0') AS digits,
+  CASE WHEN id % 7 > 0 THEN (id % 100000)::INT END AS n, id / 8.0 AS d, DATE '2020-01-01' + (id / 500)::INT AS day,
+  CASE WHEN id % 5 > 0 THEN [id::INT, (id + 1)::INT, NULL] END AS list, {'a': (id % 1000)::INT, 'b': 'b' || id} AS pair,
+  CASE WHEN id % 1009 = 0 THEN 'a rare one among ' ELSE 'the usual text of ' END || id AS body
+FROM range(0, 200000) r(id);
+
+statement ok
+INSERT INTO scattered SELECT * FROM scattered_rows WHERE id < 150000;
+
+statement ok
+VACUUM (FLUSH_TABLE) scattered;
+
+statement ok
+INSERT INTO scattered SELECT * FROM scattered_rows WHERE id >= 150000;
+
+statement ok
+CREATE TABLE scattered_keys AS SELECT (i * 1301)::INT AS key FROM range(0, 76) r(i);
+
+statement ok
+CREATE VIEW scattered_checked AS
+SELECT s.id, s.key, s.body, s.n, s.word,
+  (s.word, s.name, s.link, s.digits, s.n, s.d, s.day, s.list, s.pair, s.body) IS DISTINCT FROM (r.word, r.name, r.link, r.digits, r.n, r.d, r.day, r.list, r.pair, r.body) AS wrong
+FROM scattered s, LATERAL (SELECT CASE WHEN s.id % 11 > 0 THEN 'word ' || s.id % 300 END AS word, 'name of ' || s.id || ' and its rest' AS name,
+  'https://example.com/' || s.id % 97 || '/articles/' || s.id * 31 % 5003 || '?from=' || s.id % 13 AS link, lpad((s.id * 104729)::TEXT, 24, '0') AS digits,
+  CASE WHEN s.id % 7 > 0 THEN (s.id % 100000)::INT END AS n, s.id / 8.0 AS d, DATE '2020-01-01' + (s.id / 500)::INT AS day,
+  CASE WHEN s.id % 5 > 0 THEN [s.id::INT, (s.id + 1)::INT, NULL] END AS list, {'a': (s.id % 1000)::INT, 'b': 'b' || s.id} AS pair,
+  CASE WHEN s.id % 1009 = 0 THEN 'a rare one among ' ELSE 'the usual text of ' END || s.id AS body) r;
+
+foreach step ANALYZE FLUSH_TABLE COMPACT_TABLE
+
+statement ok
+DELETE FROM scattered WHERE '${step}' <> 'ANALYZE' AND id % 1000 BETWEEN 100 AND 199;
+
+statement ok
+VACUUM (${step}) scattered;
+
+foreach filter key<150 key%1000=7 key=ANY(ARRAY[1,5000,77777,100002]) n=4711 (key<1500)AND(n>50000)
+
+query
+SELECT count(*) = (SELECT count(*) FROM scattered_rows WHERE ('${step}' = 'ANALYZE' OR id % 1000 NOT BETWEEN 100 AND 199) AND ${filter}) AS complete, count(*) FILTER (wrong) AS wrong FROM scattered_checked WHERE ${filter};
+----
+complete	wrong
+t	0
+
+endloop
+
+query
+SELECT count(*) = (SELECT count(*) FROM scattered_rows WHERE ('${step}' = 'ANALYZE' OR id % 1000 NOT BETWEEN 100 AND 199) AND key IN (SELECT key FROM scattered_keys)) AS complete, count(*) FILTER (wrong) AS wrong
+FROM scattered_checked JOIN scattered_keys USING (key);
+----
+complete	wrong
+t	0
+
+query
+SELECT count(*) = (SELECT count(*) FROM scattered_rows WHERE ('${step}' = 'ANALYZE' OR id % 1000 NOT BETWEEN 100 AND 199) AND id % 1009 = 0) AS complete, count(*) FILTER (wrong) AS wrong
+FROM scattered_checked WHERE body @@ 'rare';
+----
+complete	wrong
+t	0
+
+query
+SELECT count(*) AS n, count(*) FILTER (wrong) AS wrong FROM (SELECT * FROM scattered_checked WHERE key % 1000 = 7 LIMIT 5) x;
+----
+n	wrong
+5	0
+
+query
+SELECT bool_and(ordered) AS in_order, count(*) > 100 AS many
+FROM (SELECT id > lag(id, 1, -1) OVER (ORDER BY place) AS ordered FROM (SELECT id, row_number() OVER () AS place FROM (SELECT id, name FROM scattered WHERE key < 150 ORDER BY id) y) z) x;
+----
+in_order	many
+t	t
+
+endloop
+
+statement ok
+DROP TABLE scattered CASCADE;
+
+statement ok
+DROP VIEW scattered_rows;
+
+statement ok
+DROP TABLE scattered_keys;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY scattered_words;
+
+endloop

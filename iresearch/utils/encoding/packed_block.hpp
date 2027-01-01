@@ -110,6 +110,15 @@ IRS_FORCE_INLINE T StepValue(const StepLanes<T>& lanes, size_t index) noexcept {
 }
 
 template<typename T>
+IRS_FORCE_INLINE const byte_type* LaneValueAt(const byte_type* in,
+                                              unsigned bits,
+                                              size_t index) noexcept {
+  constexpr size_t kLanes = kBlockLanes<T>;
+  const size_t bit = index / kLanes * bits;
+  return in + (bit / (8 * sizeof(T)) * kLanes + index % kLanes) * sizeof(T);
+}
+
+template<typename T>
 IRS_FORCE_INLINE T LaneValue(const byte_type* in, unsigned bits,
                              size_t index) noexcept {
   constexpr unsigned kBits = 8 * sizeof(T);
@@ -117,9 +126,8 @@ IRS_FORCE_INLINE T LaneValue(const byte_type* in, unsigned bits,
   if (bits == 0) {
     return 0;
   }
-  const auto bit = static_cast<unsigned>(index / kLanes) * bits;
-  const auto* at = in + (bit / kBits * kLanes + index % kLanes) * sizeof(T);
-  const unsigned shift = bit % kBits;
+  const auto* const at = LaneValueAt<T>(in, bits, index);
+  const unsigned shift = static_cast<unsigned>(index / kLanes) * bits % kBits;
   T low;
   T high;
   std::memcpy(&low, at, sizeof(T));

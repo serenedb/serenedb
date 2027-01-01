@@ -54,10 +54,6 @@ class PageReader {
   void Read(const byte_type* page, std::span<const uint32_t> sizes,
             const PieceTable& table, char* out, uint32_t* ends);
 
-  std::string_view ReadOne(const byte_type* page, size_t texts, size_t at,
-                           const TextWindow& window, const uint32_t* sizes,
-                           const PieceTable& table);
-
  private:
   void ReadPieces(const PageCodes& codes, const PieceTable& table, char* out);
 

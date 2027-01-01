@@ -28,6 +28,7 @@
 
 #include "iresearch/formats/term_dict/format.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
 
 namespace irs::term_dict {
 namespace {
@@ -130,20 +131,36 @@ void DictPart::AddTerm(bytes_view term, const PostingRecord& record) {
 uint64_t DictPart::RetainedBytes() const noexcept {
   return absl::c_accumulate(_blocks, _sizes.doc + _sizes.pos + _sizes.pay,
                             [](uint64_t bytes, const Block& block) {
-                              return bytes + block.size + block.records_bytes;
+                              return bytes + block.bytes.size();
                             });
 }
 
+void DictPart::Block::Rebase(const PostingsBases& shift) {
+  if (bases.empty()) {
+    return;
+  }
+  bstring moved(bytes.size(), 0);
+  duckdb::MemoryStream out{moved.data(), moved.size()};
+  uint64_t copied = 0;
+  for (const auto& base : bases) {
+    const uint64_t value = base.value + shift.*base.stream;
+    SDB_ASSERT(VSize(value) <= VSize(base.value));
+    out.WriteData(bytes.data() + copied, base.at - copied);
+    out.WriteVarint<uint64_t>(value);
+    copied = base.at + VSize(base.value);
+  }
+  out.WriteData(bytes.data() + copied, bytes.size() - copied);
+  moved.resize(out.GetPosition());
+  bytes = std::move(moved);
+}
+
 void DictPart::Cut() {
-  SealBlock(_assembler, [&](BlockBuilder& block, BlockRecords& records,
-                            uint64_t size, uint64_t records_bytes) {
-    _blocks.push_back({
-      .keys = std::exchange(block, {}),
-      .records = std::exchange(records, {}),
-      .size = size,
-      .records_bytes = records_bytes,
-    });
-    records.Start(_props.index_features, _pw.HasScoreBounds());
+  SealBlock(_assembler, [&](const BlockBuilder& block,
+                            const BlockRecords& records, uint64_t size) {
+    auto& cut = _blocks.emplace_back();
+    cut.bytes.resize(size);
+    duckdb::MemoryStream out{cut.bytes.data(), size};
+    SerializeBlock(block, records, size, out, &cut.bases);
   });
 }
 

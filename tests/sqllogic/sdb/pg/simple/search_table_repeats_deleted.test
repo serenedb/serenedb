@@ -1,0 +1,296 @@
+control substitution on
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE rep_gone_runs (
+  id INTEGER, r INTEGER USING COMPRESSION rle, s BIGINT USING COMPRESSION rle, n INTEGER USING COMPRESSION rle,
+  z INTEGER USING COMPRESSION rle, d INTEGER USING COMPRESSION dict, k TEXT USING COMPRESSION dict_fsst
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement ok
+CREATE TABLE rep_gone_rows (
+  id INTEGER, r INTEGER USING COMPRESSION uncompressed, s BIGINT USING COMPRESSION uncompressed, n INTEGER USING COMPRESSION uncompressed,
+  z INTEGER USING COMPRESSION uncompressed, d INTEGER USING COMPRESSION uncompressed, k TEXT USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+foreach table rep_gone_runs rep_gone_rows
+
+statement count 65536
+INSERT INTO ${table}
+SELECT i, i // 100, (i::BIGINT + 7) // 40 * 1000003, CASE WHEN i // 50 % 9 <> 4 THEN i // 50 % 300 END,
+  CASE WHEN i // 100 <> 77 THEN i // 100 % 50 + 1 ELSE 0 END, i % 700 * 1000, 'text number ' || i % 90
+FROM generate_series(0, 65535) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+endloop
+
+foreach table rep_gone_runs rep_gone_rows
+
+statement ok
+DELETE FROM ${table}
+WHERE id BETWEEN 1000 AND 1099
+  OR id BETWEEN 2001 AND 2099
+  OR (id BETWEEN 2100 AND 2199 AND id <> 2150)
+  OR id BETWEEN 2200 AND 2298
+  OR (id BETWEEN 4000 AND 4099 AND id <> 4096)
+  OR (id BETWEEN 6300 AND 6399 AND id <> 6335)
+  OR id BETWEEN 7700 AND 7799
+  OR id BETWEEN 32768 AND 49151
+  OR id IN (0, 5, 16383, 49152, 65535)
+
+query
+WITH q AS MATERIALIZED (SELECT DISTINCT r FROM ${table})
+SELECT r FROM q WHERE r IN (0, 10, 20, 21, 22, 40, 63, 77, 163, 327, 328, 400, 491, 492, 655) ORDER BY r
+----
+r
+0
+20
+21
+22
+40
+63
+163
+327
+491
+492
+655
+
+query
+WITH q AS MATERIALIZED (SELECT DISTINCT r, s FROM ${table})
+SELECT r, count(*) AS n, min(s) AS s FROM q WHERE r IN (0, 10, 20, 21, 22, 40, 63, 77, 163, 327, 328, 400, 491, 492, 655) GROUP BY r ORDER BY r
+----
+r	n	s
+0	3	0
+20	1	50000150
+21	1	53000159
+22	1	57000171
+40	1	102000306
+63	1	158000474
+163	4	407001221
+327	3	817002451
+491	2	1229003687
+492	3	1230003690
+655	2	1637004911
+
+query
+SELECT 'r' AS q, count(*) AS n, sum(r) AS a, NULL::BIGINT AS b FROM (SELECT DISTINCT r FROM ${table}) q
+UNION ALL SELECT 's', count(*), sum(s), NULL FROM (SELECT DISTINCT s FROM ${table}) q
+UNION ALL SELECT 'n', count(*), sum(n), count(n) FROM (SELECT DISTINCT n FROM ${table}) q
+UNION ALL SELECT 'd', count(*), sum(d), NULL FROM (SELECT DISTINCT d FROM ${table}) q
+UNION ALL SELECT 'k', count(*), sum(length(k)), NULL FROM (SELECT DISTINCT k FROM ${table}) q
+UNION ALL SELECT 'r, s', count(*), sum(r), sum(s) FROM (SELECT DISTINCT r, s FROM ${table}) q
+UNION ALL SELECT 'r, n', count(*), sum(r), sum(n) FROM (SELECT DISTINCT r, n FROM ${table}) q
+UNION ALL SELECT 'n, z, s', count(*), sum(n), sum(s) FROM (SELECT DISTINCT n, z, s FROM ${table}) q
+UNION ALL SELECT 'd, r', count(*), sum(d), sum(r) FROM (SELECT DISTINCT d, r FROM ${table}) q
+UNION ALL SELECT 'k, r', count(*), sum(length(k)), sum(r) FROM (SELECT DISTINCT k, r FROM ${table}) q
+----
+q	n	a	b
+r	491	148086	NULL
+s	1220	922586767752	NULL
+n	301	44850	300
+d	700	244650000	NULL
+k	90	1250	NULL
+r, s	1702	515601	1290706872109
+r, n	975	294860	122725
+n, z, s	2186	275949	1658005974003
+d, r	48452	16941187000	14712941
+k, r	43624	605889	13248471
+
+query
+SELECT 'one run' AS q, count(*) AS n, sum(s) AS a FROM (SELECT DISTINCT r, s FROM ${table} WHERE r = 20) q
+UNION ALL SELECT 'only deleted rows', count(*), sum(s) FROM (SELECT DISTINCT r, s FROM ${table} WHERE r = 10) q
+UNION ALL SELECT 'only deleted rows, one column', count(*), sum(r) FROM (SELECT DISTINCT r FROM ${table} WHERE r = 10) q
+UNION ALL SELECT 'some runs', count(*), sum(s) FROM (SELECT DISTINCT r, s FROM ${table} WHERE r BETWEEN 9 AND 23) q
+UNION ALL SELECT 'missing', count(*), sum(s) FROM (SELECT DISTINCT n, s FROM ${table} WHERE n IS NULL) q
+UNION ALL SELECT 'fails on a deleted value', count(*), sum(z) FROM (SELECT DISTINCT z FROM ${table} WHERE 100 / z > 3) q
+UNION ALL SELECT 'fails on a deleted value, two columns', count(*), sum(s) FROM (SELECT DISTINCT z, s FROM ${table} WHERE 100 / z > 3) q
+UNION ALL SELECT 'users', count(DISTINCT s), sum(DISTINCT n) FROM ${table}
+UNION ALL SELECT 'a block without rows', count(*), sum(s) FROM (SELECT DISTINCT r, s FROM ${table} WHERE id BETWEEN 32768 AND 49151) q
+UNION ALL SELECT 'any row', count(*), NULL FROM (SELECT DISTINCT 1 FROM ${table}) q
+----
+q	n	a
+one run	1	50000150
+only deleted rows	0	NULL
+only deleted rows, one column	0	NULL
+some runs	43	1720005160
+missing	246	186455559365
+fails on a deleted value	25	325
+fails on a deleted value, two columns	876	644294932879
+users	1220	44850
+a block without rows	0	NULL
+any row	1	NULL
+
+endloop
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization'
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
+SELECT count(*) FROM (SELECT DISTINCT r FROM rep_gone_runs) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT r, s FROM rep_gone_runs) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT r, s FROM rep_gone_runs WHERE r BETWEEN 9 AND 93) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT d FROM rep_gone_runs) q
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNION (rows=0)
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=656, rows=491) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=656, rows=491) Groups: #0
+            TABLE_SCAN (est=48452, rows=32233) Table: rep_gone_runs; Projections: r
+              Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=48413, rows=1702) Projections: 42
+          HASH_GROUP_BY (est=48413, rows=1702) Groups: #0, #1; Unread Groups: #0, #1
+            TABLE_SCAN (est=48452, rows=32643) Table: rep_gone_runs; Projections: r, s
+              Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=9688, rows=279) Projections: 42
+          HASH_GROUP_BY (est=9688, rows=279) Groups: #0, #1; Unread Groups: #0, #1
+            TABLE_SCAN (est=9690, rows=7805) Table: rep_gone_runs; Projections: r, s
+              Index Filter Prepare: Segments: 1 of 1
+              Column Filter:
+                Column {Field: r; Check: (r >= 9) AND (r <= 93)}
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=30627, rows=700) Projections: 42
+          HASH_GROUP_BY (est=30627, rows=700) Groups: #0; Counted Groups: #0
+            TABLE_SCAN (est=48452, rows=32768) Table: rep_gone_runs; Projections: d
+              Index Filter Prepare: Segments: 1 of 1
+
+statement ok
+RESET disabled_optimizers
+
+foreach table rep_gone_runs rep_gone_rows
+
+statement ok
+BEGIN
+
+statement ok
+DELETE FROM ${table} WHERE r = 163 OR id = 20000 OR s = 1000003 * 600
+
+query
+SELECT count(*) AS n, sum(r) AS r, sum(s) AS s FROM (SELECT DISTINCT r, s FROM ${table}) q
+----
+n	r	s
+1696	514470	1287872863607
+
+query
+SELECT count(*) AS n, sum(r) AS r FROM (SELECT DISTINCT r FROM ${table} WHERE r > 150) q
+----
+n	r
+341	136685
+
+statement ok
+ROLLBACK
+
+statement ok
+PREPARE gone AS SELECT count(*) AS n, sum(r) AS r, sum(s) AS s FROM (SELECT DISTINCT r, s FROM ${table}) q
+
+query
+EXECUTE gone
+----
+n	r	s
+1702	515601	1290706872109
+
+statement ok
+DELETE FROM ${table} WHERE r = 200
+
+query
+EXECUTE gone
+----
+n	r	s
+1699	515001	1289203867600
+
+statement ok
+DELETE FROM ${table}
+
+query
+EXECUTE gone
+----
+n	r	s
+0	NULL	NULL
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT 1 FROM ${table}) q
+----
+n
+0
+
+statement ok
+DEALLOCATE gone
+
+endloop
+
+statement ok
+CREATE TABLE rep_gone_filter (id INTEGER, s SMALLINT USING COMPRESSION rle, p INTEGER USING COMPRESSION rle) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO rep_gone_filter SELECT i, i // 3000, i // 5 % 2 FROM range(10000) x(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_gone_filter
+
+statement ok
+DELETE FROM rep_gone_filter WHERE id % 997 = 0
+
+query
+SELECT count(*) AS n, sum(s) AS s, max(p) AS p FROM (SELECT DISTINCT s, p FROM rep_gone_filter WHERE s < 3) q
+----
+n	s	p
+6	6	1
+
+statement ok
+CREATE TABLE rep_gone_null (id INTEGER, s SMALLINT USING COMPRESSION rle) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement count 24280
+INSERT INTO rep_gone_null
+SELECT i, CASE WHEN i = 24 THEN NULL WHEN i = 24270 THEN 29 ELSE i % 7 END FROM range(24280) x(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_gone_null
+
+statement ok
+DELETE FROM rep_gone_null WHERE (id // 10) % 5 = 1
+
+query
+SELECT s FROM (SELECT DISTINCT s FROM rep_gone_null ORDER BY 1 DESC NULLS FIRST LIMIT 1) q
+UNION ALL SELECT DISTINCT s FROM rep_gone_null WHERE s IS NULL
+UNION ALL SELECT max(s) FROM (SELECT DISTINCT s FROM rep_gone_null WHERE s > 5) q
+----
+s
+NULL
+NULL
+29
+
+foreach table rep_gone_fails rep_new_fails
+
+statement ok
+CREATE TABLE ${table} (h INTEGER) WITH (compaction_interval = 0, row_group_size = 4096)
+
+statement count 16384
+INSERT INTO ${table} SELECT CASE WHEN i < 2000 THEN 0 END FROM range(16384) x(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+endloop
+
+statement count 2000
+DELETE FROM rep_gone_fails WHERE h = 0
+
+statement count 2000
+UPDATE rep_new_fails SET h = 5 WHERE h = 0
+
+query
+SELECT 'deleted' AS zeros, count(DISTINCT h) AS n FROM rep_gone_fails WHERE 1000 / h <> 7
+UNION ALL SELECT 'updated', count(DISTINCT h) FROM rep_new_fails WHERE 1000 / h <> 7
+----
+zeros	n
+deleted	0
+updated	1

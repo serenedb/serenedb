@@ -261,6 +261,9 @@ struct VectorOperations {
   //! Whether a value of this type adds its own hash to that of its row, so that
   //! a column of its hashes can take its place. A number adds itself
   static bool AddsItsHashToRow(const LogicalType& type);
+  static bool HashIdentifies(PhysicalType type);
+  static bool HashGivesValue(PhysicalType type);
+  static void Unhash(const hash_t* hashes, idx_t count, Vector& values);
 
   //===--------------------------------------------------------------------===//
   // Generate functions

@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
@@ -32,6 +33,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/encoding/number_writer.hpp"
@@ -319,6 +321,13 @@ void FillMissing(std::vector<U>& values, const std::vector<uint8_t>& any) {
 }
 
 template<typename U>
+std::vector<U> Different(std::vector<U> values) {
+  absl::c_sort(values);
+  values.erase(std::unique(values.begin(), values.end()), values.end());
+  return values;
+}
+
+template<typename U>
 void Check(const std::vector<U>& values, const std::vector<uint8_t>& any,
            const NumberConfig& config, bool floats, Random& gen,
            std::string* described = nullptr) {
@@ -443,6 +452,39 @@ void Check(const std::vector<U>& values, const std::vector<uint8_t>& any,
       const auto biased = OpenNumbers<U>(again, rows, bias);
       ASSERT_NO_FATAL_FAILURE(check_within(*biased, bias));
     }
+  }
+  const auto check_list = [&](Numbers<U>& listing, U bias) {
+    const auto list = listing.List();
+    if (list.size == 0) {
+      return;
+    }
+    std::vector<U> expected;
+    for (size_t row = 0; row != rows; ++row) {
+      if (!is_any(row)) {
+        expected.push_back(static_cast<U>(values[row] + bias));
+      }
+    }
+    std::vector<U> listed(list.size + 1, kCanary);
+    listing.ReadList(listed.data());
+    ASSERT_EQ(kCanary, listed.back()) << "written behind the list";
+    listed.pop_back();
+    ASSERT_EQ(Different(std::move(expected)), Different(listed));
+    if (list.begin != 0) {
+      PartCursor at{part.Bytes()};
+      at.Advance(list.begin);
+      const auto stored = OpenNumbers<U>(at, list.size, bias);
+      ASSERT_EQ(list.end, at.Position());
+      for (size_t i = 0; i != list.size; ++i) {
+        ASSERT_EQ(listed[i], stored->At(i)) << "value " << i << " of the list";
+      }
+    }
+  };
+  ASSERT_NO_FATAL_FAILURE(check_list(*numbers, 0));
+  if (!floats) {
+    PartCursor again{part.Bytes()};
+    again.Advance(3);
+    ASSERT_NO_FATAL_FAILURE(
+      check_list(*OpenNumbers<U>(again, rows, U{77}), U{77}));
   }
   const U pivot = values[gen() % rows];
   for (size_t block = 0; block != blocks; ++block) {

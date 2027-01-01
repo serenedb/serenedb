@@ -31,6 +31,7 @@
 #include <string_view>
 
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/size.hpp"
@@ -119,7 +120,7 @@ class DictionaryAddresses {
       is_new[entry] = false;
       return true;
     });
-    absl::c_sort(found_rows);
+    irs::ordering::UnstableSort(std::span{found_rows});
     idx_t collected = 0;
     for (const auto row : found_rows) {
       _new_entries.set_index(collected++, rows[row]);

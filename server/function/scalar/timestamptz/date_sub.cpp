@@ -31,23 +31,25 @@ struct ICUDateSub : public ICUDateFunc {
   static int64_t Count(const TimestampTzZone*, Calendar* calendar,
                        DatePartSpecifier part, timestamp_tz_t start_date,
                        timestamp_tz_t end_date) {
-    return Subtract(calendar, part, start_date, end_date);
+    return start_date <= end_date
+             ? Subtract(calendar, part, start_date, end_date)
+             : -Subtract(calendar, part, end_date, start_date);
   }
 };
 
 int64_t ICUDateFunc::Subtract(Calendar* calendar, DatePartSpecifier part,
                               timestamp_tz_t start_date,
                               timestamp_tz_t end_date) {
-  if (start_date > end_date) {
-    return -Subtract(calendar, part, end_date, start_date);
-  }
   const auto count = [&](CalendarField field, int64_t size = 1) {
     const auto start_micros =
       static_cast<int64_t>(SetTime(calendar, start_date));
+    const auto end_micros =
+      DateTrunc::FloorMod(end_date.value, Interval::MICROS_PER_MSEC);
     auto end = end_date;
-    if (DateTrunc::FloorMod(end_date.value, Interval::MICROS_PER_MSEC) <
-        start_micros) {
+    if (start_date <= end_date && end_micros < start_micros) {
       end.value -= Interval::MICROS_PER_MSEC;
+    } else if (start_date > end_date && end_micros > start_micros) {
+      end.value += Interval::MICROS_PER_MSEC;
     }
     return SubtractField(calendar, field, end) / size;
   };
@@ -79,6 +81,15 @@ int64_t ICUDateFunc::Subtract(Calendar* calendar, DatePartSpecifier part,
   }
 }
 
+int64_t ICUDateFunc::SubtractTruncated(Calendar* calendar,
+                                       DatePartSpecifier part,
+                                       timestamp_tz_t start_date,
+                                       timestamp_tz_t end_date) {
+  return start_date > end_date
+           ? Subtract(calendar, part, start_date, end_date)
+           : -Subtract(calendar, part, end_date, start_date);
+}
+
 // MS-SQL differences can be computed using ICU by truncating both arguments
 // to the desired part precision and then applying ICU subtraction/difference
 struct ICUDateDiff : public ICUDateFunc {
@@ -98,7 +109,7 @@ struct ICUDateDiff : public ICUDateFunc {
     // Truncate the two arguments. This is safe because we will stay in range
     const auto start = Truncate(zone, calendar, part, start_date);
     const auto end = Truncate(zone, calendar, part, end_date);
-    return Subtract(calendar, part, start, end);
+    return SubtractTruncated(calendar, part, start, end);
   }
 };
 

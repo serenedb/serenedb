@@ -287,6 +287,29 @@ year	-1	1
 endloop
 
 statement ok
+SET TimeZone='Pacific/Kiritimati'
+
+# the clocks of Kiritimati skipped the first 40 minutes of October 1979
+foreach calendar gregorian buddhist roc
+
+statement ok
+SET Calendar='${calendar}'
+
+query
+SELECT part, date_diff(part, early, late), date_diff(part, late, early)
+FROM (SELECT unnest(['month', 'quarter', 'year']) AS part, '1979-10-15 12:00:00+00'::TIMESTAMPTZ AS early, '2000-01-15 12:00:00+00'::TIMESTAMPTZ AS late)
+ORDER BY 1
+----
+month	243	-243
+quarter	81	-81
+year	21	-21
+
+endloop
+
+statement ok
+SET TimeZone='UTC'
+
+statement ok
 SET Calendar='gregorian'
 
 # calendar names

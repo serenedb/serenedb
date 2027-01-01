@@ -183,6 +183,7 @@ class VariantNode {
   IRS_FORCE_INLINE VariantObjectIterator GetObjectChildren() const;
   //! Lazily iterates the element values of an ARRAY value
   IRS_FORCE_INLINE VariantArrayIterator GetArrayChildren() const;
+  //! The value of a field of an OBJECT. It is missing if this is no OBJECT
   VariantNode GetField(const string_t& key) const;
 
  private:

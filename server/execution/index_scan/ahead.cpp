@@ -298,6 +298,9 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
 }
 
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l) {
+  if (g.ahead_fields.empty() && g.ahead_projections.empty()) {
+    return;
+  }
   l.ahead_check = std::numeric_limits<uint64_t>::max();
   l.projected_until = std::numeric_limits<uint64_t>::max();
   const auto seg = l.unit.seg;

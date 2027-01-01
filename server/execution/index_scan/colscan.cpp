@@ -228,9 +228,11 @@ void LookAt(ScanGlobalState& g, ColScanLocalState& l, size_t look,
             duckdb::DataChunk& output) {
   const auto unit = g.look_units[look];
   l.unit = g.units.At(g.units.RunOf(unit), unit);
-  if (!OpenUnit(g, l)) {
+  l.Classify(g, l.unit.seg);
+  if (l.seg_cls.segment_dead) {
     return;
   }
+  StartReadAhead(g, l);
   StartUnit(g, l);
   l.doc_end = std::min(l.doc_end, l.doc_cursor + STANDARD_VECTOR_SIZE);
   const auto scanner = MakeScanner(g, l, l.unit.seg, g.key_projections);

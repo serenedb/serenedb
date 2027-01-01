@@ -899,7 +899,6 @@ bool RunPrepareStage(duckdb::TableFunctionInput& input, ScanGlobalState& g,
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context);
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l);
-bool OpenUnit(ScanGlobalState& g, ScanLocalState& l);
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l);
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l);
 void BuildRowGroupChecks(const ScanGlobalState& g, uint32_t seg,

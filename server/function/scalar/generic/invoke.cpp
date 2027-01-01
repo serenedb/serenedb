@@ -230,7 +230,7 @@ class InvokeArguments final : public LazyColumns {
         values.Reference(owned);
         argument.owned = true;
       }
-      Vector loaded(values.GetType(), missing_count);
+      Vector loaded(values.GetType());
       executor.ExecuteArgument(state, argument.child, &missing, missing_count,
                                loaded);
       VectorOperations::Copy(loaded, values, missing_count, 0, argument.stored);

@@ -22,11 +22,12 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string_view>
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/vector/data_chunk.hpp"
+#include "server/formats/copy/written_file.hpp"
 #include "server/remote/iceberg/catalog/session.hpp"
 #include "server/remote/iceberg/metadata/manifest.hpp"
 #include "server/remote/iceberg/metadata/table_metadata.hpp"
@@ -38,10 +39,11 @@ void RequireWritableFormat(const duckdb::IcebergTableMetadata& metadata,
                            std::string_view verb);
 void CheckWrite(const catalog::RemoteObject& table,
                 const catalog::WriteRequest& request);
-uint64_t AddWrittenFiles(duckdb::ClientContext& context,
-                         const duckdb::IcebergTableMetadata& metadata,
-                         std::string_view table, duckdb::DataChunk& written,
-                         std::vector<duckdb::IcebergManifestEntry>& files);
+uint64_t AddWrittenFiles(
+  duckdb::ClientContext& context, const duckdb::IcebergTableMetadata& metadata,
+  std::string_view table,
+  std::span<const std::unique_ptr<duckdb::CopyToFileInfo>> written,
+  std::vector<duckdb::IcebergManifestEntry>& files);
 std::unique_ptr<catalog::RemoteSink> WriteIceberg(
   duckdb::ClientContext& context, IcebergSession& session,
   const catalog::RemoteObject& table, const catalog::WriteRequest& request);

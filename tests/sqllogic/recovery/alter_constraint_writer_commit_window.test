@@ -18,7 +18,7 @@ INSERT INTO acww VALUES (2, -2);
 
 connection default
 statement ok
-SET sdb_faults = 'search_commit_prepared';
+SET GLOBAL sdb_faults = 'search_commit_prepared';
 
 connection writer
 statement async error
@@ -29,7 +29,7 @@ db error: ERROR: new row for relation "acww" violates check constraint "acww_b_p
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_commit_prepared:parked';
+SET GLOBAL sdb_faults = '-search_commit_prepared:parked';
 
 connection other
 statement ok
@@ -37,7 +37,7 @@ ALTER TABLE acww ADD CONSTRAINT acww_b_pos CHECK (b > 0);
 
 connection default
 statement ok
-SET sdb_faults = 'search_commit_prepared:release';
+SET GLOBAL sdb_faults = 'search_commit_prepared:release';
 
 wait
 
@@ -58,7 +58,7 @@ INSERT INTO acww VALUES (3, 3);
 
 connection default
 statement ok
-SET sdb_faults = 'search_commit_prepared';
+SET GLOBAL sdb_faults = 'search_commit_prepared';
 
 connection writer
 statement async ok
@@ -66,7 +66,7 @@ COMMIT;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_commit_prepared:parked';
+SET GLOBAL sdb_faults = '-search_commit_prepared:parked';
 
 connection other
 statement ok
@@ -74,7 +74,7 @@ ALTER TABLE acww ADD CONSTRAINT acww_b_small CHECK (b < 100);
 
 connection default
 statement ok
-SET sdb_faults = 'search_commit_prepared:release';
+SET GLOBAL sdb_faults = 'search_commit_prepared:release';
 
 wait
 

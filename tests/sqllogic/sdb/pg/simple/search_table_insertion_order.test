@@ -376,3 +376,86 @@ DROP TABLE sio_copied;
 
 statement ok
 DROP TABLE sio_source;
+
+# A transaction writes the first ordered rows of a table and deletes them again,
+# or reads them to check a rule that another session has added since.
+
+statement ok
+SET SESSION preserve_insertion_order = false;
+
+statement ok
+CREATE TABLE sio_first (id INTEGER, hero TEXT);
+
+statement ok
+INSERT INTO sio_first VALUES (1, 'Pudge'), (2, 'Axe');
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+BEGIN;
+
+statement count 1
+DELETE FROM sio_first WHERE id = 1;
+
+statement count 1
+INSERT INTO sio_first VALUES (3, 'Axe');
+
+statement count 1
+DELETE FROM sio_first WHERE id = 3;
+
+statement ok
+ALTER TABLE sio_first ADD CONSTRAINT sio_first_hero UNIQUE (hero);
+
+query
+SELECT id, hero FROM sio_first;
+----
+id	hero
+2	Axe
+
+statement ok
+COMMIT;
+
+query
+SELECT id, hero FROM sio_first;
+----
+id	hero
+2	Axe
+
+statement ok
+DROP TABLE sio_first;
+
+statement ok
+CREATE TABLE sio_checked (id INTEGER, hero TEXT);
+
+connection writer
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+connection writer
+statement ok
+BEGIN;
+
+connection writer
+statement count 3
+INSERT INTO sio_checked VALUES (7, 'Lina'), (5, 'Pudge'), (6, 'Axe');
+
+connection default
+statement ok
+ALTER TABLE sio_checked ADD CONSTRAINT sio_checked_id CHECK (id > 4);
+
+connection writer
+statement ok
+COMMIT;
+
+connection default
+query
+SELECT id, hero, rowid FROM sio_checked;
+----
+id	hero	rowid
+7	Lina	0
+5	Pudge	1
+6	Axe	2
+
+statement ok
+DROP TABLE sio_checked;

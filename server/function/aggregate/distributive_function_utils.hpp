@@ -52,7 +52,10 @@ struct ReduceAggregate : public ClusteredStateCopy {
   template<typename INPUT_TYPE, typename STATE>
   static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input) {
     using T = decltype(local.value);
-    if constexpr (std::is_same_v<T, bool>) {
+    if constexpr (requires { requires REDUCE_OP::ZERO_IS_NEUTRAL; }) {
+      local.value = REDUCE_OP::template Operation<T>(local.value, T(input));
+      local.is_set = true;
+    } else if constexpr (std::is_same_v<T, bool>) {
       local.value = local.is_set
                       ? REDUCE_OP::template Operation<T>(local.value, input)
                       : input;
@@ -108,67 +111,6 @@ struct ReduceAggregate : public ClusteredStateCopy {
     } else {
       target = T(state.value);
     }
-  }
-
-  static bool IgnoreNull() { return true; }
-};
-
-template<auto INIT_VALUE>
-struct ConstantInit {
-  template<typename T>
-  static constexpr T Value() {
-    return T(INIT_VALUE);
-  }
-};
-
-template<typename REDUCE_OP, typename INIT_OP>
-struct EmptyValAggregate : public ClusteredStateCopy {
-  static constexpr bool PLAIN_STATE = true;
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input) {
-    local.is_set = true;
-    using value_type = decltype(local.val);
-    local.val =
-      REDUCE_OP::template Operation<value_type>(local.val, value_type(input));
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
-                                   idx_t count) {
-    if (count != 0) {
-      UpdateClusteredLocal(local, input);
-    }
-  }
-
-  template<typename STATE>
-  static void Initialize(STATE& state) {
-    state.val = INIT_OP::template Value<decltype(state.val)>();
-    state.is_set = false;
-  }
-
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    using value_type = decltype(target.val);
-    target.val =
-      REDUCE_OP::template Operation<value_type>(target.val, source.val);
-    target.is_set = target.is_set || source.is_set;
-  }
-
-  template<typename T, typename STATE>
-  static void Finalize(STATE& state, T& target,
-                       AggregateFinalizeData& finalize_data) {
-    if (!state.is_set) {
-      finalize_data.ReturnNull();
-      return;
-    }
-    target = state.val;
-  }
-
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const INPUT_TYPE& input,
-                        AggregateUnaryInput&) {
-    UpdateClusteredLocal(state, input);
   }
 
   static bool IgnoreNull() { return true; }

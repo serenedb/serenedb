@@ -7,7 +7,7 @@ restored
 SHOW threads; SHOW DATABASES; SHOW SCHEMAS; SHOW TABLES; SHOW VARIABLES; SHOW ALL TABLES; SHOW TABLES FROM radiant.mid
 
 statement ok
-SET sdb_faults = 'verify_statement_reparse';
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
 
 statement ok
 CREATE DOMAIN hook_count AS INTEGER DEFAULT 0 NOT NULL CHECK (VALUE >= 0);
@@ -77,4 +77,4 @@ db error: ERROR: PARTITIONED BY is not supported
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

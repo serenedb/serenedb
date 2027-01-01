@@ -24,22 +24,21 @@ class VariantStringWriter {
                                std::string& error)
     : error(error), json_writer(json_writer) {}
 
-  void operator()(const std::optional<VariantNode>& node,
+  void operator()(const VariantNode& node,
                   VectorWriter<string_t>& string_writer) const {
-    if (!node || node->IsNull() ||
-        node->GetTypeId() == VariantLogicalType::VARIANT_NULL) {
+    const auto type_id =
+      node.IsMissing() ? VariantLogicalType::VARIANT_NULL : node.GetTypeId();
+    if (type_id == VariantLogicalType::VARIANT_NULL) {
       string_writer.WriteNull();
       return;
     }
-
-    const auto type_id = node->GetTypeId();
     if (type_id == VariantLogicalType::VARCHAR) {
-      string_writer.WriteValue(node->GetString());
+      string_writer.WriteValue(node.GetString());
       return;
     }
 
     const auto text =
-      json_writer.WriteText(*node, string_writer.GetHeap(), error);
+      json_writer.WriteText(node, string_writer.GetHeap(), error);
     if (!text) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                       ERR_MSG(error));

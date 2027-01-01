@@ -21,7 +21,7 @@ def _wait_parked(conn: psycopg.Connection, point: str) -> None:
     deadline = time.monotonic() + 30
     while True:
         try:
-            conn.execute(f"SET sdb_faults = '-{point}:parked'")
+            conn.execute(f"SET GLOBAL sdb_faults = '-{point}:parked'")
             return
         except psycopg.Error:
             assert time.monotonic() < deadline, f"nothing parked at {point}"
@@ -46,18 +46,18 @@ def test_a_missing_file_is_replaced_while_another_thread_runs_out_of_files(own_s
         address = f"http://127.0.0.1:{store.server.server_port}"
         files = [f"{address}/{name}.txt" for name in ("first", "missing", "second")]
         for point in (_BEFORE_FAULT, _EXHAUSTED_FAULT, _AFTER_FAULT):
-            admin.execute(f"SET sdb_faults = '{point}'")
+            admin.execute(f"SET GLOBAL sdb_faults = '{point}'")
         try:
             query = pool.submit(lambda: session.execute(
                 "SELECT filename FROM read_text(%s::TEXT[]) LIMIT 2", (files,)).fetchall())
             _wait_parked(admin, _BEFORE_FAULT)
             _wait_parked(admin, _EXHAUSTED_FAULT)
-            admin.execute(f"SET sdb_faults = '{_BEFORE_FAULT}:release'")
+            admin.execute(f"SET GLOBAL sdb_faults = '{_BEFORE_FAULT}:release'")
             _wait_parked(admin, _AFTER_FAULT)
-            admin.execute(f"SET sdb_faults = '{_EXHAUSTED_FAULT}:release'")
+            admin.execute(f"SET GLOBAL sdb_faults = '{_EXHAUSTED_FAULT}:release'")
             assert replacement_asked.wait(30), "the thread that ran out of files gave up"
-            admin.execute(f"SET sdb_faults = '{_AFTER_FAULT}:release'")
+            admin.execute(f"SET GLOBAL sdb_faults = '{_AFTER_FAULT}:release'")
             rows = query.result(60)
         finally:
-            admin.execute("RESET sdb_faults")
+            admin.execute("RESET GLOBAL sdb_faults")
         assert sorted(row[0] for row in rows) == [files[0], files[2]]

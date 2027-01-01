@@ -11,14 +11,16 @@
 
 #pragma once
 
+#include <string_view>
+#include <type_traits>
+
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/types/text/to_string.hpp"
+#include "iresearch/types/operator/overflow_check.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/types/type_util.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -27,12 +29,20 @@
 namespace duckdb {
 
 struct TryAddOperator {
+  static constexpr std::string_view kName = "addition";
+  static constexpr std::string_view kSign = " + ";
+
   template<typename TA, typename TB, typename TR>
   static inline bool Operation(TA left, TB right, TR& result) {
     static_assert(SAME_INTEGER_TYPE<TA, TB, TR>,
                   "Unimplemented type for TryAddOperator");
     return !__builtin_add_overflow(left, right, &result);
   }
+
+  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowDecimalOverflow(
+    int64_t left, int64_t right);
+  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowDecimalOverflow(
+    hugeint_t left, hugeint_t right);
 };
 
 template<>
@@ -54,26 +64,6 @@ inline bool TryAddOperator::Operation(hugeint_t left, hugeint_t right,
   result = left;
   return true;
 }
-
-struct AddOperatorOverflowCheck {
-  template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
-    TR result;
-    if (!TryAddOperator::Operation(left, right, result)) {
-      ThrowOverflow(left, right);
-    }
-    return result;
-  }
-
-  template<typename TA, typename TB>
-  [[noreturn, gnu::noinline]] static void ThrowOverflow(TA left, TB right) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Overflow in addition of ",
-                            magic_enum::enum_name(GetTypeId<TA>()), " (",
-                            NumericHelper::ToString(left), " + ",
-                            NumericHelper::ToString(right), ")!"));
-  }
-};
 
 template<>
 inline bool TryAddOperator::Operation(date_t left, int32_t right,
@@ -187,82 +177,9 @@ inline timestamp_t AddOperator::Operation(timestamp_t left, double right) {
   return result;
 }
 
-struct TryDecimalAdd {
-  template<typename TA, typename TB, typename TR>
-  static inline bool Operation(TA left, TB right, TR& result) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Unimplemented type for TryDecimalAdd"));
-  }
-};
-
-template<typename T, T min, T max>
-bool TryDecimalAddTemplated(T left, T right, T& result) {
-  if (right < 0) {
-    if (min - right > left) {
-      return false;
-    }
-  } else {
-    if (max - right < left) {
-      return false;
-    }
-  }
-  result = left + right;
-  return true;
-}
-
-template<>
-inline bool TryDecimalAdd::Operation(int16_t left, int16_t right,
-                                     int16_t& result) {
-  return TryDecimalAddTemplated<int16_t, -9999, 9999>(left, right, result);
-}
-
-template<>
-inline bool TryDecimalAdd::Operation(int32_t left, int32_t right,
-                                     int32_t& result) {
-  return TryDecimalAddTemplated<int32_t, -999999999, 999999999>(left, right,
-                                                                result);
-}
-
-template<>
-inline bool TryDecimalAdd::Operation(int64_t left, int64_t right,
-                                     int64_t& result) {
-  return TryDecimalAddTemplated<int64_t, -999999999999999999,
-                                999999999999999999>(left, right, result);
-}
-
-template<>
-inline bool TryDecimalAdd::Operation(hugeint_t left, hugeint_t right,
-                                     hugeint_t& result) {
-  return TryAddOperator::Operation(left, right, result) &&
-         result > -kPowersOfTen<hugeint_t>[38] &&
-         result < kPowersOfTen<hugeint_t>[38];
-}
-
-struct DecimalAddOverflowCheck {
-  template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
-    TR result;
-    if (!TryDecimalAdd::Operation<TA, TB, TR>(left, right, result)) {
-      ThrowOverflow(static_cast<int64_t>(left), static_cast<int64_t>(right));
-    }
-    return result;
-  }
-
-  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowOverflow(
-    int64_t left, int64_t right);
-  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowOverflow(
-    hugeint_t left, hugeint_t right);
-};
-
-template<>
-inline hugeint_t DecimalAddOverflowCheck::Operation(hugeint_t left,
-                                                    hugeint_t right) {
-  hugeint_t result;
-  if (!TryDecimalAdd::Operation(left, right, result)) {
-    ThrowOverflow(left, right);
-  }
-  return result;
-}
+using AddOperatorOverflowCheck = OverflowCheck<TryAddOperator>;
+using TryDecimalAdd = TryDecimal<TryAddOperator>;
+using DecimalAddOverflowCheck = DecimalOverflowCheck<TryAddOperator>;
 
 struct AddTimeOperator {
   template<typename TA, typename TB, typename TR>

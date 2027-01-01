@@ -5,7 +5,7 @@ statement ok
 SET debug_verification = true;
 
 statement ok
-SET sdb_faults = 'verify_progress';
+SET GLOBAL sdb_faults = 'verify_progress';
 
 statement ok
 SET asof_loop_join_threshold = 0;
@@ -29,7 +29,7 @@ statement ok
 PRAGMA verify_parallelism;
 
 statement ok
-SET sdb_faults = 'force_external';
+SET GLOBAL sdb_faults = 'force_external';
 
 query
 SELECT count(*) AS pings,

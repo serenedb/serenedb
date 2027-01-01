@@ -6,4 +6,4 @@ ReindexSchema <- 'SCHEMA' ReindexConcurrently? QualifiedName
 ReindexDatabase <- ReindexDatabaseKind ReindexConcurrently? ColId?
 ReindexDatabaseKind <- 'DATABASE' / 'SYSTEM'
 ReindexConcurrently <- 'CONCURRENTLY'
-ClusterStatement <- 'CLUSTER' AnalyzeOptions? BaseTableName? ('USING' IndexName)?
+ClusterStatement <- 'CLUSTER' AnalyzeOptions? BaseTableName? ('USING' Identifier)?

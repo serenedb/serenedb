@@ -48,6 +48,11 @@ class StandardVectorBuffer : public VectorBuffer {
   void CopyArrays(const_data_ptr_t source, const SelectionVector& source_sel,
                   idx_t source_offset, idx_t target_offset, idx_t copy_count,
                   idx_t array_size);
+  void ScatterArrays(const_data_ptr_t source, const SelectionVector& source_sel,
+                     const SelectionVector& target_sel, idx_t copy_count,
+                     idx_t array_size);
+  void CopyLists(const_data_ptr_t source, const SelectionVector& starts,
+                 idx_t copy_count, idx_t array_size);
   Value GetValue(const LogicalType& type, idx_t index) const override;
 
  protected:

@@ -36,10 +36,12 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/text/form.hpp"
+#include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -59,13 +61,19 @@ struct InputFailure {
 };
 
 struct DeserializeContext {
+  struct SessionZone {
+    explicit SessionZone(duckdb::ClientContext* client);
+
+    std::unique_ptr<duckdb::Calendar> calendar;
+    std::shared_ptr<const duckdb::ZoneLUT> lut;
+    duckdb::timestamp_t today{0};
+  };
+
   std::unique_ptr<RecordDeserializers> record_cache;
-  std::unique_ptr<duckdb::Calendar> session_calendar;
-  std::shared_ptr<const duckdb::ZoneLUT> session_lut;
+  std::optional<SessionZone> session_zone;
   irs::containers::FlatHashMap<std::string, std::unique_ptr<duckdb::Calendar>>
     named_calendars;
   duckdb::ClientContext* client = nullptr;
-  duckdb::timestamp_t today{0};
   std::optional<XmlOption> xml_option;
   bool string_t_fields = false;
   bool numeric_nan_as_null = false;
@@ -75,6 +83,12 @@ struct DeserializeContext {
   InputFailure column_failure;
   std::optional<duckdb::JSONTreeParser> json;
 
+  const SessionZone& GetSessionZone() {
+    if (!session_zone) {
+      session_zone.emplace(client);
+    }
+    return *session_zone;
+  }
   duckdb::Calendar* CalendarFor(std::string_view tz_name);
   XmlOption SessionXmlOption();
   duckdb::JSONTreeParser& Json() {
@@ -84,9 +98,6 @@ struct DeserializeContext {
     return *json;
   }
 };
-
-void FillDeserializeContext(duckdb::ClientContext& client,
-                            DeserializeContext& context);
 
 // A decoder parses the PG-wire bytes of one field and stores the result through
 // a Sink. Two sinks share one set of decoders: COPY FROM decodes directly into

@@ -66,7 +66,169 @@ statement ok
 DROP TABLE cfa_back;
 
 
+statement ok
+CREATE TABLE cfa_input (id INT, a FLOAT[3], b TEXT[2], c INT[2], d INT[2]);
+
+
+statement count 5
+COPY (SELECT * FROM (VALUES
+    (1, NULL, NULL, NULL, NULL),
+    (2, '  [1, NULL, 3]', '["a long array element", NULL]', '[1,2]', '{2,NULL}'),
+    (3, '[3,4,5]', '[bad,row]', '[3]', '{3,4}'),
+    (4, '[4,5,6]', '[NULL,after]', '[7,8]', '[NULL,4]'),
+    (5, '[7,8,9]', '[bad,row]', '[bad,1]', '[5,6]')
+) t(id, a, b, c, d) ORDER BY id) TO '${__TEST_DIR__}/cfa_input.${format}' (FORMAT ${format});
+
+
+statement error
+COPY cfa_input FROM '${__TEST_DIR__}/cfa_input.${format}' (FORMAT ${format});
+----
+db error: ERROR: invalid input syntax for type integer[2]: "[3]"
+
+
+statement count 3
+COPY cfa_input FROM '${__TEST_DIR__}/cfa_input.${format}' (FORMAT ${format}, ON_ERROR ignore);
+
+
+query
+SELECT id, a, b[1] AS first, b[2] AS second, c, d FROM cfa_input ORDER BY id;
+----
+id	a	first	second	c	d
+1	NULL	NULL	NULL	NULL	NULL
+2	{1,NULL,3}	a long array element	NULL	{1,2}	{2,NULL}
+4	{4,5,6}	NULL	after	{7,8}	{NULL,4}
+
+
+statement count 2
+COPY (SELECT * FROM (VALUES (6, '[bad,1]'), (7, '[4,5]')) t(id, c) ORDER BY id)
+TO '${__TEST_DIR__}/cfa_elements.${format}' (FORMAT ${format});
+
+
+statement count 1
+COPY cfa_input (id, c) FROM '${__TEST_DIR__}/cfa_elements.${format}' (FORMAT ${format}, ON_ERROR ignore);
+
+
+query
+SELECT id, c FROM cfa_input WHERE id >= 6 ORDER BY id;
+----
+id	c
+7	{4,5}
+
+
+statement ok
+DROP TABLE cfa_input;
+
+
 endloop
+
+
+statement ok
+CREATE TABLE cfa_inet (id INTEGER, ip INET, net CIDR, addr INET[], pos TID);
+
+
+statement ok
+INSERT INTO cfa_inet VALUES
+    (1, '10.0.0.5/24', '10.0.0.0/8', '{::1,NULL,10.0.0.1}', '(1,2)'),
+    (2, NULL, NULL, NULL, NULL),
+    (3, 'fe80::a', 'fe80::/64', '{}', '(12,34)'),
+    (4, '2001:db8::1/32', '2001:db8::/32', '{fe80::a}', '(0,1)');
+
+
+foreach format text csv binary
+
+statement ok
+COPY (SELECT * FROM cfa_inet ORDER BY id) TO '${__TEST_DIR__}/cfa_inet.${format}' (FORMAT ${format});
+
+
+statement ok
+CREATE TABLE cfa_inet_back AS SELECT * FROM cfa_inet WHERE false;
+
+
+statement count 4
+COPY cfa_inet_back FROM '${__TEST_DIR__}/cfa_inet.${format}' (FORMAT ${format});
+
+
+query
+SELECT * FROM cfa_inet_back ORDER BY id;
+----
+id	ip	net	addr	pos
+1	10.0.0.5/24	10.0.0.0/8	{::1,NULL,10.0.0.1}	(1,2)
+2	NULL	NULL	NULL	NULL
+3	fe80::a	fe80::/64	{}	(12,34)
+4	2001:db8::1/32	2001:db8::/32	{fe80::a}	(0,1)
+
+
+statement ok
+DROP TABLE cfa_inet_back;
+
+
+endloop
+
+
+statement ok
+CREATE TABLE cfa_large (a INT[], b INT[2]);
+
+
+statement count 1
+COPY (SELECT '{' || repeat('1,', 2050) || '7}', NULL::TEXT) TO '${__TEST_DIR__}/cfa_large.txt';
+
+
+statement count 1
+COPY cfa_large FROM '${__TEST_DIR__}/cfa_large.txt';
+
+
+query
+SELECT len(a) AS n, a[1] AS first, a[2051] AS last, b FROM cfa_large;
+----
+n	first	last	b
+2051	1	7	NULL
+
+
+statement count 1
+COPY (SELECT 10, '{"[1,2]",NULL,"[3,4]"}') TO '${__TEST_DIR__}/cfa_pairs.txt';
+
+
+statement count 1
+COPY cfa (id, pairs) FROM '${__TEST_DIR__}/cfa_pairs.txt';
+
+
+statement count 1
+COPY (SELECT 11, ARRAY[NULL::INTEGER]) TO '${__TEST_DIR__}/cfa_lists.bin' (FORMAT binary);
+
+
+statement count 1
+COPY cfa (id, lists) FROM '${__TEST_DIR__}/cfa_lists.bin' (FORMAT binary);
+
+
+query
+SELECT id, pairs::TEXT AS pairs, lists::TEXT AS lists FROM cfa WHERE id IN (10, 11) ORDER BY id;
+----
+id	pairs	lists
+10	[[1, 2], NULL, [3, 4]]	NULL
+11	NULL	[NULL]
+
+
+statement ok
+CREATE TABLE cfa_filtered (id INT, ip INET, t TIMETZ);
+
+
+statement count 3
+COPY (SELECT * FROM (VALUES
+    (1, 'not-an-address', '08:00+00'),
+    (2, '::1', '12:00 Mars/Olympus'),
+    (3, '127.0.0.1', '09:00+00')
+) t(id, ip, tm)) TO '${__TEST_DIR__}/cfa_filtered.txt';
+
+
+statement count 1
+COPY cfa_filtered FROM '${__TEST_DIR__}/cfa_filtered.txt' (ON_ERROR ignore);
+
+
+query
+SELECT id, host(ip) AS ip, t = '09:00+00'::TIMETZ AS correct_time FROM cfa_filtered;
+----
+id	ip	correct_time
+3	127.0.0.1	t
 
 
 # the number of elements has to fit

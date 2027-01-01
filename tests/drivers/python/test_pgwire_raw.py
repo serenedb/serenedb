@@ -1890,6 +1890,24 @@ def execute_named(conn, stmt, params, describe=False):
     return m
 
 
+def test_bind_uses_the_current_zone_for_local_dates_and_times(conn):
+    conn.run_ok("SET TIME ZONE 'America/New_York'")
+    conn.parse(
+        "zone",
+        "SELECT $1 AT TIME ZONE 'UTC', $2 AT TIME ZONE 'UTC', $3, $4",
+        oids=(1184, 1184, 1266, 1266),
+    )
+    params = (b"2024-07-01 12:00+02", b"2024-07-01 12:00",
+              b"2024-01-15 12:00", b"12:00 UTC")
+    assert all_fields(execute_named(conn, "zone", params)) == [
+        b"2024-07-01 10:00:00", b"2024-07-01 16:00:00", b"12:00:00-05", b"12:00:00+00"
+    ]
+    conn.run_ok("SET TIME ZONE 'UTC'")
+    assert all_fields(execute_named(conn, "zone", params)) == [
+        b"2024-07-01 10:00:00", b"2024-07-01 12:00:00", b"12:00:00+00", b"12:00:00+00"
+    ]
+
+
 def test_untyped_params_run_one_statement_many_times(conn):
     conn.run_ok("drop table if exists raw_untyped_reuse")
     conn.run_ok("create table raw_untyped_reuse (id int, s text)")

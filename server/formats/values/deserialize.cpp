@@ -30,6 +30,7 @@
 #include <absl/strings/str_cat.h>
 #include <simdutf.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -47,6 +48,7 @@
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/cast/array_tokenizer.hpp"
 #include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/geometry.hpp"
@@ -76,6 +78,7 @@
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/catalog/pg_catalog/functions/regproc.hpp"
@@ -971,22 +974,14 @@ struct BlobText {
   }
 };
 
-std::unique_ptr<duckdb::Calendar> MakeCalendar(
-  std::unique_ptr<duckdb::TimeZone> tz) {
-  if (!tz) {
-    return nullptr;
-  }
-  return duckdb::Calendar::TryCreate({}, std::move(tz));
-}
-
 }  // namespace
 
 duckdb::Calendar* DeserializeContext::CalendarFor(std::string_view tz_name) {
-  auto it = named_calendars.try_emplace(tz_name, nullptr).first;
-  if (it->second) {
-    return it->second.get();
+  const auto [it, inserted] = named_calendars.try_emplace(tz_name);
+  if (inserted) {
+    it->second = duckdb::Calendar::TryCreate(
+      {}, duckdb::ICUHelpers::TryGetInputTimeZone(tz_name));
   }
-  it->second = MakeCalendar(duckdb::ICUHelpers::TryGetInputTimeZone(tz_name));
   return it->second.get();
 }
 
@@ -997,36 +992,24 @@ XmlOption DeserializeContext::SessionXmlOption() {
   return *xml_option;
 }
 
-void FillDeserializeContext(duckdb::ClientContext& client,
-                            DeserializeContext& context) {
-  context.client = &client;
-  const auto now = duckdb::Calendar::GetNow();
-  const auto now_us = now * duckdb::Interval::MICROS_PER_MSEC;
-  context.today =
-    duckdb::timestamp_t{now_us - now_us % duckdb::Interval::MICROS_PER_DAY};
-  context.xml_option.reset();
-  duckdb::Value value;
-  if (!sdb::ConnectionContext::Get(client).TryGetCurrentSetting("TimeZone",
-                                                                value) ||
-      value.IsNull()) {
-    context.session_calendar.reset();
+DeserializeContext::SessionZone::SessionZone(duckdb::ClientContext* client) {
+  if (!client) {
     return;
   }
-  const auto tz_name = value.ToString();
-  context.session_lut.reset();
-  if (IsUtcTimeZoneName(tz_name)) {
-    context.session_calendar.reset();
+  const auto name = duckdb::Settings::Get<"TimeZone", std::string>(*client);
+  if (!IsUtcTimeZoneName(name)) {
+    calendar =
+      duckdb::Calendar::TryCreate({}, duckdb::ICUHelpers::TryGetTimeZone(name));
+  }
+  const auto now = duckdb::Calendar::GetNow();
+  if (calendar) {
+    const auto& zone = calendar->GetTimeZone();
+    today = duckdb::ICUDateFunc::LocalToday(zone, now);
+    lut = duckdb::ZoneLUT::Get(zone);
   } else {
-    context.session_calendar =
-      MakeCalendar(duckdb::ICUHelpers::TryGetTimeZone(tz_name));
-    if (context.session_calendar) {
-      context.today = duckdb::ICUDateFunc::LocalToday(
-        context.session_calendar->GetTimeZone(), now);
-    }
-    if (context.session_calendar && context.session_calendar->IsGregorian()) {
-      context.session_lut =
-        duckdb::ZoneLUT::Get(context.session_calendar->GetTimeZone());
-    }
+    const auto micros = now * duckdb::Interval::MICROS_PER_MSEC;
+    today =
+      duckdb::timestamp_t{micros - micros % duckdb::Interval::MICROS_PER_DAY};
   }
 }
 
@@ -1061,12 +1044,13 @@ inline bool ConvertTimestampTzText(DeserializeContext& ctx,
     }
   } else {
     // No zone in the text: interpret in the session zone (null = UTC).
+    const auto& zone = ctx.GetSessionZone();
     int64_t instant = 0;
-    if (ctx.session_lut && ctx.session_lut->TryResolve(result.value, instant)) {
+    if (zone.lut && zone.lut->TryResolve(result.value, instant)) {
       result = duckdb::timestamp_t{instant};
       return true;
     }
-    calendar = ctx.session_calendar.get();
+    calendar = zone.calendar.get();
   }
   if (calendar) {
     try {
@@ -1126,20 +1110,23 @@ struct TimeTzText {
     }
     if (!has_offset) {
       int32_t offset = 0;
-      if (zone.GetSize() != 0 || ctx.session_calendar) {
-        auto* calendar = zone.GetSize() != 0 ? ctx.CalendarFor(zone.AsView())
-                                             : ctx.session_calendar.get();
+      const auto name = zone.AsView();
+      auto* const calendar = name.empty() ? ctx.GetSessionZone().calendar.get()
+                                          : ctx.CalendarFor(name);
+      if (calendar) {
         const auto at =
           local ? *local
-                : duckdb::timestamp_t{ctx.today.value + result.time().value};
-        if (!calendar ||
-            !duckdb::ICUDateFunc::TryGetTimeTZInputOffset(
-              calendar->GetTimeZone(), zone.AsView(), at, local.has_value(),
+                : duckdb::timestamp_t{ctx.GetSessionZone().today.value +
+                                      result.time().value};
+        if (!duckdb::ICUDateFunc::TryGetTimeTZInputOffset(
+              calendar->GetTimeZone(), name, at, static_cast<bool>(local),
               offset) ||
             offset < duckdb::dtime_tz_t::MIN_OFFSET ||
             offset > duckdb::dtime_tz_t::MAX_OFFSET) {
           return false;
         }
+      } else if (!name.empty()) {
+        return false;
       }
       result = duckdb::dtime_tz_t{result.time(), offset};
     }
@@ -2363,9 +2350,12 @@ struct FixedArrayText {
   template<typename Sink>
   static bool Decode(DeserializeContext& ctx, std::string_view data,
                      Sink& sink) {
-    if (Nested<DeserializeTextList>::Decode(ctx, data, sink)) {
-      return true;
-    }
+    return Nested<DeserializeTextList>::Decode(ctx, data, sink) ||
+           Cast(ctx, data, sink);
+  }
+
+  template<typename Sink>
+  static bool Cast(DeserializeContext& ctx, std::string_view data, Sink& sink) {
     const auto failure = std::exchange(ctx.failure, {});
     if (DefaultText::Decode(ctx, data, sink)) {
       return true;
@@ -2403,6 +2393,63 @@ duckdb::idx_t DecodeColumn<Nested<DeserializeTextList>>(
   duckdb::Vector& vec, duckdb::idx_t offset, uint64_t* failed) {
   return DecodeArrayColumn(ctx, fields, vec, offset, failed,
                            TextArrayDecoder{ctx, vec.GetType()});
+}
+
+bool IsListText(std::string_view field) {
+  return absl::StripLeadingAsciiWhitespace(field).starts_with('[');
+}
+
+void CastListTexts(std::span<const std::string_view> fields,
+                   duckdb::Vector& vec, duckdb::idx_t offset) {
+  auto begin = absl::c_find_if(fields, IsListText);
+  while (begin != fields.end()) {
+    const auto end =
+      std::find_if(begin, fields.end(), [](std::string_view field) {
+        return field.data() && !IsListText(field);
+      });
+    const std::span rows{begin, end};
+    duckdb::Vector texts{duckdb::LogicalType::VARCHAR, rows.size()};
+    auto* const values =
+      duckdb::FlatVector::GetDataMutable<duckdb::string_t>(texts);
+    for (duckdb::idx_t row = 0; row < rows.size(); ++row) {
+      if (rows[row].data()) {
+        values[row] = duckdb::string_t::Unsafe(rows[row]);
+      } else {
+        duckdb::FlatVector::SetNull(texts, row, true);
+      }
+    }
+    duckdb::Vector lists{vec.GetType(), rows.size()};
+    duckdb::CastFunctionSet casts;
+    duckdb::GetCastFunctionInput input;
+    std::string error;
+    duckdb::VectorOperations::TryCast(casts, input, texts, lists, rows.size(),
+                                      &error, /*strict=*/true,
+                                      /*nullify_parent=*/true);
+    duckdb::VectorOperations::Copy(lists, vec, rows.size(), 0,
+                                   offset + (begin - fields.begin()));
+    begin = std::find_if(end, fields.end(), IsListText);
+  }
+}
+
+template<>
+duckdb::idx_t DecodeColumn<FixedArrayText>(
+  DeserializeContext& ctx, std::span<const std::string_view> fields,
+  duckdb::Vector& vec, duckdb::idx_t offset, uint64_t* failed) {
+  const bool cast = TryDecodeInput(
+    [&] {
+      CastListTexts(fields, vec, offset);
+      return true;
+    },
+    nullptr);
+  const TextArrayDecoder decode{ctx, vec.GetType()};
+  return DecodeArrayColumn(
+    ctx, fields, vec, offset, failed,
+    [&](std::string_view field, VectorSink& sink) {
+      if (cast && IsListText(field)) {
+        return duckdb::FlatVector::Validity(vec).RowIsValid(sink.row);
+      }
+      return decode(field, sink) || FixedArrayText::Cast(ctx, field, sink);
+    });
 }
 
 template<Geometric kKind>

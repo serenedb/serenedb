@@ -261,14 +261,30 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   for (auto& [name, argument] : arguments) {
     convert(name, {}, argument);
   }
-  const auto values = CreateBinder(context);
-  for (auto& [name, expression] : statement.named_values) {
-    const auto location = expression->GetQueryLocation();
-    auto argument = Evaluate(*values, expression);
-    convert(name, location, argument);
-    arguments.insert_or_assign(name, std::move(argument));
+  if (arguments.size() < parameters.size()) {
+    arguments.reserve(parameters.size());
   }
-  stored->PopulateMissingParameterValues(context, arguments);
+  if (!statement.named_values.empty()) {
+    const auto values = CreateBinder(context);
+    for (auto& [name, expression] : statement.named_values) {
+      const auto location = expression->GetQueryLocation();
+      auto argument = Evaluate(*values, expression);
+      convert(name, location, argument);
+      arguments.insert_or_assign(name, std::move(argument));
+    }
+  }
+  if (arguments.size() != parameters.size()) {
+    for (const auto& [name, _] : parameters) {
+      const auto [it, inserted] = arguments.try_emplace(name);
+      if (!inserted) {
+        continue;
+      }
+      Value variable;
+      SDB_ENSURE(context.config.GetUserVariable(name, variable),
+                 "no value for parameter ", name);
+      it->second = BoundParameterData{std::move(variable)};
+    }
+  }
 
   auto prepared = stored;
   std::unique_ptr<LogicalOperator> plan;
@@ -284,12 +300,10 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   const auto plan_again = [&](const Arguments* given, bool keep) {
     Planner planner{context};
     planner.binder->TakeReads(*this, std::move(plan));
-    if (given) {
-      planner.parameter_data = *given;
-    }
+    static const Arguments kNoArguments;
     planner.parameter_type_hints = stored->parameter_type_hints;
-    auto planned =
-      planner.PrepareSQLStatement(stored->unbound_statement->Copy(), keep);
+    auto planned = planner.PrepareSQLStatement(
+      stored->unbound_statement->Copy(), keep, given ? *given : kNoArguments);
     TakeOver(*planner.binder);
     plan = std::move(planner.plan);
     if (!planned->properties.bound_all_parameters) {
@@ -364,7 +378,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   properties = prepared->properties;
   properties.parameter_count = statement.named_param_map.size();
   properties.executes_prepared_statement = true;
-  prepared->Bind(context, arguments);
+  prepared->Bind(context, std::move(arguments));
 
   BoundStatement result{
     .types = prepared->types,

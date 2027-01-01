@@ -368,7 +368,7 @@ class NestedTextParts {
     }
   }
 
-  bool Set(idx_t idx, std::string_view text);
+  bool Set(idx_t idx, std::string_view text, bool plain);
   void SetNull(idx_t idx) { _validity->SetInvalid(idx); }
   void SetValid(idx_t idx) { _validity->SetValid(idx); }
 
@@ -386,10 +386,16 @@ class NestedTextParts {
 };
 
 struct StructFieldNames {
+  struct Key {
+    std::string_view text;
+    idx_t child_idx;
+  };
+
   optional_idx Find(const string_t& key);
 
   string_map_t<idx_t> exact;
   case_insensitive_map_t<idx_t> in_any_case;
+  std::vector<Key> last_keys;
 };
 
 bool SplitListText(const string_t& input, char delimiter, idx_t& end,

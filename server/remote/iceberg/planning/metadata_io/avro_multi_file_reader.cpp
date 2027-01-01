@@ -377,7 +377,7 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
 
       absl::MutexLock manifest_guard(
         manifest_scan_info.GetManifestLock(manifest_file_idx));
-      auto& manifest_entries = manifest_file.GetManifestEntries();
+      auto& manifest_entries = manifest_file.GetOrCreateManifestEntries();
       idx_t start_index = manifest_entries.size();
       if (manifest_scan_info.read_state) {
         //! Streaming consumers retain references into this vector after

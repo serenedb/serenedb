@@ -135,6 +135,11 @@ SELECT a, amount, s.k FROM my_datalake.default_${__DATABASE__}.partition_field_i
 7	12.34	9
 2147483648	1234567890.12	2147483649
 
+query
+SELECT amount, s.k FROM my_datalake.default_${__DATABASE__}.partition_field_id_reuse_schema WHERE a = 2147483648;
+----
+1234567890.12	2147483649
+
 # Reuse historical fields after their source types have changed, not just active fields.
 statement ok
 ALTER TABLE my_datalake.default_${__DATABASE__}.partition_field_id_reuse_schema RESET PARTITIONED BY;

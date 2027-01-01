@@ -19,7 +19,6 @@
 #include "iresearch/parallel/destroy_task.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
@@ -283,7 +282,7 @@ static void InitializeCachedCasts(TupleDataChunkState& chunk_state,
   chunk_state.cached_cast_vector_cache.clear();
   for (auto& col : column_ids) {
     auto& type = types[col];
-    if (TypeVisitor::Contains(type, LogicalTypeId::ARRAY)) {
+    if (type.id() == LogicalTypeId::ARRAY) {
       auto cast_type = ArrayType::ConvertToList(type);
       chunk_state.cached_cast_vector_cache.push_back(
         std::make_unique<VectorCache>(Allocator::DefaultAllocator(),
@@ -650,27 +649,14 @@ void TupleDataCollection::InitializeChunk(DataChunk& chunk) const {
 
 void TupleDataCollection::InitializeChunk(
   DataChunk& chunk, std::span<const column_t> columns) const {
-  std::vector<LogicalType> chunk_types(columns.size());
-  // keep the order of the columns
-  for (idx_t i = 0; i < columns.size(); i++) {
-    auto column_idx = columns[i];
-    D_ASSERT(column_idx < layout.ColumnCount());
-    chunk_types[i] = layout.GetTypes()[column_idx];
-  }
-  chunk.Initialize(allocator->GetAllocator(), chunk_types);
+  chunk.InitializeProjected(allocator->GetAllocator(), layout.GetTypes(),
+                            columns);
 }
 
 void TupleDataCollection::InitializeScanChunk(const TupleDataScanState& state,
                                               DataChunk& chunk) const {
-  auto& column_ids = state.chunk_state.column_ids;
-  D_ASSERT(!column_ids.empty());
-  std::vector<LogicalType> chunk_types;
-  chunk_types.reserve(column_ids.size());
-  for (const auto column_idx : column_ids) {
-    D_ASSERT(column_idx < layout.ColumnCount());
-    chunk_types.push_back(layout.GetTypes()[column_idx]);
-  }
-  chunk.Initialize(allocator->GetAllocator(), chunk_types);
+  D_ASSERT(!state.chunk_state.column_ids.empty());
+  InitializeChunk(chunk, state.chunk_state.column_ids);
 }
 
 void TupleDataCollection::InitializeScan(

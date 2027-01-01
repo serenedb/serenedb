@@ -17,6 +17,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -174,8 +175,9 @@ void ValidityFillLoop(const Vector& vector, Vector& result,
   }
 }
 
-static void ListFillLoop(const Vector& vector, Vector& result,
-                         const SelectionVector& sel, sel_t count) {
+IRS_NO_INLINE static void ListFillLoop(const Vector& vector, Vector& result,
+                                       const SelectionVector& sel,
+                                       sel_t count) {
   result.SetVectorType(VectorType::FLAT_VECTOR);
   const auto offset = ListVector::GetListSize(result);
   auto& list_child = ListVector::GetChild(vector);
@@ -220,6 +222,42 @@ static void ListFillLoop(const Vector& vector, Vector& result,
   }
 }
 
+void ExpressionExecutor::FillArrays(const Vector& vector, Vector& result,
+                                    const SelectionVector& sel, sel_t count) {
+  if (vector.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+      ConstantVector::IsNull(vector)) {
+    result.SetVectorType(VectorType::FLAT_VECTOR);
+    for (idx_t i = 0; i < count; i++) {
+      FlatVector::SetNull(result, sel.get_index(i), true);
+    }
+    return;
+  }
+  ValidityFillLoop(vector, result, sel, count);
+  UnifiedVectorFormat arrays;
+  vector.ToUnifiedFormat(arrays);
+  const auto array_size = ArrayType::GetSize(result.GetType());
+  const auto& elements = ArrayVector::GetChild(vector);
+  auto& target = ArrayVector::GetChildMutable(result);
+  if (ArrayVector::HasOnlyValues(elements.Buffer())) {
+    downCast<StandardVectorBuffer>(target.BufferMutable())
+      .ScatterArrays(FlatVector::GetData(elements), *arrays.sel, sel, count,
+                     array_size);
+    return;
+  }
+  const auto element_count = NumericCast<sel_t>(count * array_size);
+  const auto targets =
+    ArrayVector::SelectElements(sel, 0, count, array_size, array_size);
+  if (!arrays.sel->IsSet()) {
+    FillSwitch(elements, target, targets, element_count);
+    return;
+  }
+  const Vector selected(
+    elements,
+    ArrayVector::SelectElements(*arrays.sel, 0, count, array_size, array_size),
+    element_count);
+  FillSwitch(selected, target, targets, element_count);
+}
+
 void ExpressionExecutor::FillNested(const Vector& vector, Vector& result,
                                     const SelectionVector& sel, sel_t count) {
   switch (result.GetType().InternalType()) {
@@ -255,33 +293,9 @@ void ExpressionExecutor::FillNested(const Vector& vector, Vector& result,
     case PhysicalType::LIST:
       ListFillLoop(vector, result, sel, count);
       break;
-    case PhysicalType::ARRAY: {
-      const bool is_constant =
-        vector.GetVectorType() == VectorType::CONSTANT_VECTOR;
-      if (!is_constant) {
-        // below code needs constant or flat arrays
-        vector.Flatten();
-      }
-      ValidityFillLoop(vector, result, sel, count);
-      auto array_size = ArrayType::GetSize(result.GetType());
-      auto child_count = count * array_size;
-      SelectionVector source_sel(child_count);
-      SelectionVector result_sel(child_count);
-      for (idx_t i = 0; i < count; i++) {
-        auto source_idx = is_constant ? 0 : i;
-        auto result_idx = sel.get_index(i);
-        for (idx_t k = 0; k < array_size; k++) {
-          source_sel.set_index(i * array_size + k, source_idx * array_size + k);
-          result_sel.set_index(i * array_size + k, result_idx * array_size + k);
-        }
-      }
-      Vector source_child(ArrayVector::GetChild(vector), source_sel,
-                          child_count);
-      source_child.Flatten();
-      FillSwitch(source_child, ArrayVector::GetChildMutable(result), result_sel,
-                 NumericCast<sel_t>(child_count));
+    case PhysicalType::ARRAY:
+      FillArrays(vector, result, sel, count);
       break;
-    }
     default:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unimplemented type for case expression: ",

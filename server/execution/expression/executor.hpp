@@ -197,6 +197,8 @@ class ExpressionExecutor {
   //! Verify that the output of a step in the ExpressionExecutor is correct
   void Verify(const Expression& expr, Vector& result, idx_t count);
 
+  void FillArrays(const Vector& vector, Vector& result,
+                  const SelectionVector& sel, sel_t count);
   void FillNested(const Vector& vector, Vector& result,
                   const SelectionVector& sel, sel_t count);
   void FillSwitch(const Vector& vector, Vector& result,

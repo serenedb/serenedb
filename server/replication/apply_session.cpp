@@ -170,7 +170,8 @@ void PgReplicationClient::RunClient() {
       _sync_failed.store(true, std::memory_order_release);
       streaming = false;
     }
-    streaming = streaming && !Interrupted() && StartReplication();
+    streaming =
+      streaming && !Interrupted() && ReconnectForStream() && StartReplication();
     _streaming.store(streaming, std::memory_order_release);
     if (streaming) {
       ScopedJob apply{[this] { ReplicationLoop(); }};
@@ -445,6 +446,14 @@ void PgReplicationClient::MarkSynced(const SyncTable& table, uint64_t lsn) {
   synced.position = lsn;
 }
 
+bool PgReplicationClient::ReconnectForStream() {
+  if (_sync_tables.empty()) {
+    return true;
+  }
+  _target.connection.hosts = {_publisher.Host()};
+  return Connect();
+}
+
 bool PgReplicationClient::StartReplication() {
   const auto version = _publisher.ServerVersion();
   const bool streaming = _target.streaming && version >= 14;
@@ -688,6 +697,7 @@ bool PgReplicationClient::Receive(std::string_view payload, bool in_place) {
         const auto commit =
           std::get<StreamCommitMessage>(DecodePgOutput(message));
         if (_eager_xid == commit.xid) {
+          _commit_lsn = commit.end_lsn;
           _eager_xid.reset();
           _txn_open = false;
           _spools.erase(commit.xid);
@@ -703,6 +713,7 @@ bool PgReplicationClient::Receive(std::string_view payload, bool in_place) {
           _subxacts.erase(commit.xid);
           return true;
         }
+        _commit_lsn = commit.end_lsn;
         return (!_eager_xid || CancelEager()) &&
                ReplayStream(commit.xid, commit);
       }
@@ -736,13 +747,18 @@ bool PgReplicationClient::Receive(std::string_view payload, bool in_place) {
         break;
     }
     if (!_streamed_xid) {
-      const bool ok =
-        (message.front() != 'B' || !_eager_xid || CancelEager()) &&
-        Enqueue(message, false, in_place);
-      if (message.front() == 'B' || message.front() == 'C') {
-        _txn_open = message.front() == 'B';
+      if ((message.front() == 'B' && _eager_xid && !CancelEager()) ||
+          !Enqueue(message, false, in_place)) {
+        return false;
       }
-      return ok;
+      if (message.front() == 'B') {
+        _txn_open = true;
+      } else if (message.front() == 'C') {
+        _commit_lsn =
+          std::get<CommitMessage>(_outboxes[_staging].messages.back()).end_lsn;
+        _txn_open = false;
+      }
+      return true;
     }
     bool ok = true;
     auto& spool = _spools.at(*_streamed_xid);
@@ -811,22 +827,21 @@ void PgReplicationClient::SendFeedback(bool reply, bool force) {
     return;
   }
   const auto received = _received_lsn.load(std::memory_order_relaxed);
-  auto flushed = _flushed_lsn.load(std::memory_order_relaxed);
-  const bool pending = _in_flight && !_stream.IsDrained();
-  if (!pending && _outboxes[_staging].messages.empty() &&
-      _apply_idle.load(std::memory_order_acquire) && !_streamed_xid &&
-      _spools.empty() && received > flushed) {
-    flushed = received;
-  }
-  if (!force && !reply && flushed == _reported_flush) {
+  const auto flushed = _flushed_lsn.load(std::memory_order_relaxed);
+  const auto last = _confirmed_lsn.load(std::memory_order_relaxed);
+  const bool receiving = _streamed_xid || (_txn_open && !_eager_xid);
+  const auto confirmed = std::max(last, receiving || flushed < _commit_lsn
+                                          ? flushed
+                                          : std::max(flushed, received));
+  if (!force && !reply && confirmed == last) {
     return;
   }
-  _reported_flush = flushed;
+  _confirmed_lsn.store(confirmed, std::memory_order_relaxed);
   std::array<char, 34> body{};
   body[0] = 'r';
   absl::big_endian::Store64(body.data() + 1, received);
-  absl::big_endian::Store64(body.data() + 9, flushed);
-  absl::big_endian::Store64(body.data() + 17, flushed);
+  absl::big_endian::Store64(body.data() + 9, confirmed);
+  absl::big_endian::Store64(body.data() + 17, confirmed);
   absl::big_endian::Store64(
     body.data() + 25,
     static_cast<uint64_t>(duckdb::Timestamp::GetCurrentTimestamp().value -
@@ -849,23 +864,13 @@ void PgReplicationClient::ReplicationLoop() {
     return PassThrough(message);
   };
   _connection_ctx->SetSideChannel(&_batch);
-  uint64_t reported = _flushed_lsn.load(std::memory_order_relaxed);
   for (;;) {
     while (!_stream.Ready() && !Interrupted()) {
-      if (!InBlock()) {
-        _apply_idle.store(true, std::memory_order_release);
-        if (const auto flushed = _flushed_lsn.load(std::memory_order_relaxed);
-            flushed != reported) {
-          reported = flushed;
-          _publisher.Wake();
-        }
-      }
       _stream.Wait();
     }
     if (Interrupted()) {
       return;
     }
-    _apply_idle.store(false, std::memory_order_release);
     bool ok = false;
     try {
       const auto* message = _stream.Current();
@@ -1191,6 +1196,7 @@ bool PgReplicationClient::FlushCommit() {
   }
   if (_pending_lsn > _flushed_lsn.load(std::memory_order_relaxed)) {
     _flushed_lsn.store(_pending_lsn, std::memory_order_relaxed);
+    _publisher.Wake();
   }
   return true;
 }

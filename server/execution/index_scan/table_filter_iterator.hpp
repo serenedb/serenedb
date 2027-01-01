@@ -317,7 +317,8 @@ class ColFilterChain {
   // returns the survivor count.
   static duckdb::idx_t FilterDocsScores(duckdb::TableFilterState& state,
                                         irs::doc_id_t* docs,
-                                        irs::score_t* scores, duckdb::idx_t n);
+                                        irs::score_t* scores, duckdb::idx_t n,
+                                        bool missing_scores = false);
   // sel[0..survivors) hold the window's surviving span offsets (ascending):
   // compacts docs (and scores when non-null) so entry w corresponds to
   // anchor + sel[w]. In-place friendly: the write cursor never passes the

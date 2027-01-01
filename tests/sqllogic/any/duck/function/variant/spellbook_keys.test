@@ -1,0 +1,30 @@
+statement ok
+CREATE TABLE spellbooks(hero VARCHAR, pages VARIANT);
+
+statement ok
+INSERT INTO spellbooks VALUES
+    ('Invoker', {'ult': {'level': 3, 'spell': 'Invoke'}, 'orb': 'Quas'}::VARIANT),
+    ('Rubick', {'ult': {'spell': 'Spell Steal'}, 'stolen': {'hook': 4}}::VARIANT),
+    ('Silencer', {'silenced': true}::VARIANT);
+
+query
+SELECT hero, len(variant_keys(pages, ['', 'ult', 'stolen'])[1]) AS sections,
+       variant_keys(pages, ['', 'ult', 'stolen'])[2] AS ultimate,
+       variant_keys(pages, ['', 'ult', 'stolen'])[3] AS stolen
+FROM spellbooks ORDER BY hero;
+----
+hero	sections	ultimate	stolen
+Invoker	2	{level,spell}	NULL
+Rubick	2	{spell}	{hook}
+Silencer	1	NULL	NULL
+
+query
+SELECT hero, variant_keys(pages, 'ult') AS fields,
+       list_contains(variant_keys(pages, 'ult'), 'level') AS learned,
+       variant_keys(pages, '') = variant_keys(pages) AS root_matches
+FROM spellbooks ORDER BY hero;
+----
+hero	fields	learned	root_matches
+Invoker	{level,spell}	t	t
+Rubick	{spell}	f	t
+Silencer	NULL	NULL	t

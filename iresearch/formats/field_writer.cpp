@@ -346,9 +346,7 @@ void FieldWriter::WriteSplitBlock(DictPart::Block& block) {
     }
     return keys.Key().substr(_key_prefix.size());
   });
-  while (!keys.AtEnd()) {
-    keys.Next();
-  }
+  keys.Last();
   StartBlock(bytes.size()).WriteData(bytes.data(), bytes.size());
   EndBlock(keys.Key());
   _split.last_entry = keys.Entry();

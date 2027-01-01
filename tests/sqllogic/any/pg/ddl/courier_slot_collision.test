@@ -1,0 +1,42 @@
+control substitution on
+
+statement ok
+CREATE TABLE radiant (slot INT, hero TEXT);
+
+statement ok
+CREATE TABLE dire (slot INT, rival TEXT);
+
+statement ok
+CREATE TABLE courier (delivery INT, gold INT);
+
+statement count 2
+INSERT INTO radiant VALUES (1, 'Pudge'), (2, 'Rubick');
+
+statement count 2
+INSERT INTO dire VALUES (1, 'Riki'), (2, 'Slark');
+
+statement count 2
+INSERT INTO courier VALUES (1, 420), (2, 322);
+
+statement ok
+CREATE VIEW mid_duel AS
+SELECT hero, rival, gold FROM radiant JOIN dire USING (slot)
+JOIN courier ON delivery = slot;
+
+statement ok
+ALTER TABLE courier RENAME COLUMN gold TO slot;
+
+let replay
+SELECT pg_get_viewdef('mid_duel'::regclass);
+
+statement ok
+CREATE VIEW duel_replay AS ${replay}
+
+query
+SELECT d.hero, d.rival, d.gold, r.gold AS replayed
+FROM mid_duel d JOIN duel_replay r USING (hero, rival)
+ORDER BY d.hero;
+----
+hero	rival	gold	replayed
+Pudge	Riki	420	420
+Rubick	Slark	322	322

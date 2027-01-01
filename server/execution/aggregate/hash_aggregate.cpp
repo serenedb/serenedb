@@ -328,6 +328,9 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
     }
   }
 
+  if (result == SinkResultType::FINISHED) {
+    context.pipeline->StopClaiming();
+  }
   return result;
 }
 

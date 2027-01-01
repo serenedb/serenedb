@@ -925,13 +925,15 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
 
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   l.has_unit = false;
-  if (l.units_exhausted) {
+  auto& claimed = l.claimed;
+  const bool enough =
+    l.enough_rows && l.enough_rows->load(std::memory_order_relaxed);
+  if (l.units_exhausted || (enough && claimed.end != 0)) {
     return false;
   }
   if (l.bound_keeper) {
     l.bound_keeper->Tighten();
   }
-  auto& claimed = l.claimed;
   if (claimed.next == claimed.end) {
     bool more = false;
     if (g.Ordered()) {

@@ -28,6 +28,7 @@
 #include "iresearch/utils/sort/pairwise_merge.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/aggregate/perfect_hashtable.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/reference.hpp"
 
@@ -243,8 +244,11 @@ SinkResultType PhysicalPerfectHashAggregate::Sink(
   } else if (gstate.limit) {
     gstate.limit->Add(lstate.ht->NewGroups());
   }
-  return gstate.HasEnoughGroups() ? SinkResultType::FINISHED
-                                  : SinkResultType::NEED_MORE_INPUT;
+  if (!gstate.HasEnoughGroups()) {
+    return SinkResultType::NEED_MORE_INPUT;
+  }
+  context.pipeline->StopClaiming();
+  return SinkResultType::FINISHED;
 }
 
 //===--------------------------------------------------------------------===//

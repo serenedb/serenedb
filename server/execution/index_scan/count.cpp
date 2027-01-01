@@ -53,7 +53,10 @@ uint64_t ClaimCounted(ScanGlobalState& g) {
 
 void RunCountScan(duckdb::TableFunctionInput&, ScanGlobalState& g,
                   CountLocalState& l, duckdb::DataChunk& output) {
-  while (NextLiveUnit(g, l)) {
+  const auto wanted = g.row_limit.IsValid()
+                        ? g.row_limit.GetIndex()
+                        : std::numeric_limits<uint64_t>::max();
+  while (l.to_emit == 0 && l.local_count < wanted && NextLiveUnit(g, l)) {
     const auto& unit = l.unit;
     const auto& sub = g.reader[unit.seg];
     if (unit.whole && l.seg_cls.active.empty() && !g.ClaimedWhere() &&

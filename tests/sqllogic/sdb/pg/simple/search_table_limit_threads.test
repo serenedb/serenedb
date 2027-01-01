@@ -88,6 +88,135 @@ rows
 5000
 
 
+# A scan under a filter can't know how many rows it has to read. Once a LIMIT has its rows or a GROUP BY its groups, no thread begins another
+# row group. Here the first row group holds all that is asked for, and the other thread sleeps in its first one, one of the other 48: two vectors.
+
+statement ok
+SET threads = 2;
+
+
+statement ok
+SET SESSION preserve_insertion_order = false;
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT i FROM limit_threads WHERE i + CASE WHEN i > 2048 AND i % 2048 = 2047 THEN coalesce(length(pg_sleep(0.5)::TEXT), 0) ELSE 0 END < 5 LIMIT 3;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=3, rows=3) Limit: 3
+      FILTER (est=20000, rows=5) Expression: ((CAST(i AS BIGINT) + CASE  WHEN (((i > 2048) AND ((i % 2048) = 2047))) THEN (COALESCE(length(CAST(sleep_ms(500) AS VARCHAR)), 0)) ELSE 0 END) < 5)
+        TABLE_SCAN (est=100000, rows=4096) Table: limit_threads; Projections: i
+          Index Filter Prepare: Segments: 1 of 1
+
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT i FROM limit_threads WHERE i + CASE WHEN i > 2048 AND i % 2048 = 2047 THEN coalesce(length(pg_sleep(0.5)::TEXT), 0) ELSE 0 END < 5 LIMIT 3;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    LIMIT (est=3, rows=3) Limit: 3
+      FILTER (est=20000, rows=5) Expression: ((CAST(i AS BIGINT) + CASE  WHEN (((i > 2048) AND ((i % 2048) = 2047))) THEN (COALESCE(length(CAST(sleep_ms(500) AS VARCHAR)), 0)) ELSE 0 END) < 5)
+        TABLE_SCAN (est=100000, rows=4096) Table: limit_threads; Projections: i
+          Index Filter Prepare: Segments: 1 of 1
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT d FROM limit_threads WHERE i + CASE WHEN i > 2048 AND i % 2048 = 2047 THEN coalesce(length(pg_sleep(0.5)::TEXT), 0) ELSE 0 END < 5 GROUP BY d LIMIT 2;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=2, rows=2) Limit: 2
+      PROJECTION (est=18126, rows=2) Projections: __internal_decompress_string(#0)
+        HASH_GROUP_BY (est=18126, rows=2) Groups: #0; Group Limit: 2
+          PROJECTION (est=20000, rows=5) Projections: __internal_compress_string_uhugeint(d)
+            PROJECTION (est=20000, rows=5) Projections: #1
+              FILTER (est=20000, rows=5) Expression: ((CAST(i AS BIGINT) + CASE  WHEN (((i > 2048) AND ((i % 2048) = 2047))) THEN (COALESCE(length(CAST(sleep_ms(500) AS VARCHAR)), 0)) ELSE 0 END) < 5)
+                TABLE_SCAN (est=100000, rows=4096) Table: limit_threads; Projections: i, d
+                  Index Filter Prepare: Segments: 1 of 1
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT (i % 10)::TINYINT AS digit FROM limit_threads WHERE i + CASE WHEN i > 2048 AND i % 2048 = 2047 THEN coalesce(length(pg_sleep(0.5)::TEXT), 0) ELSE 0 END < 5 GROUP BY digit LIMIT 2;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=2, rows=2) Limit: 2
+      PERFECT_HASH_GROUP_BY (est=10000, rows=5) Groups: #0; Group Limit: 2
+        PROJECTION (est=20000, rows=5) Projections: digit
+          FILTER (est=20000, rows=5) Expression: ((CAST(i AS BIGINT) + CASE  WHEN (((i > 2048) AND ((i % 2048) = 2047))) THEN (COALESCE(length(CAST(sleep_ms(500) AS VARCHAR)), 0)) ELSE 0 END) < 5)
+            TABLE_SCAN (est=100000, rows=4096) Table: limit_threads; Projections: i
+              Index Filter Prepare: Segments: 1 of 1
+
+
+statement ok
+SET SESSION preserve_insertion_order = false;
+
+
+# A scan that reads no column above its condition only counts. It hands out its rows as soon as it has as many as the LIMIT needs.
+
+statement ok
+SET threads = 1;
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT EXISTS (SELECT 1 FROM limit_threads WHERE d LIKE '%-77%');
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    PROJECTION (est=1, rows=1) Projections: (#0 = 1)
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=1, rows=1) Projections: 42
+          STREAMING_LIMIT (est=1, rows=1) Limit: 1
+            TABLE_SCAN (est=20000, rows=21) Table: limit_threads; Output: row-count only
+              Index Filter Prepare: Segments: 1 of 1
+                All {Estimated Matches: 100,000}
+              Index Filter Execute: Rows: 21
+                count::Walk<lead::AllDocs> {Plans: 1; Calls: 3; Rows: 21}
+              Column Filter: Rows: 2,048; Rows Removed: 2,027
+                Column {Field: d; Check: contains(d, '-77')}
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(*) FROM (SELECT 1 FROM limit_threads WHERE d LIKE '%-77%' LIMIT 30 OFFSET 20) q;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      PROJECTION (est=30, rows=30) Projections: 42
+        STREAMING_LIMIT (est=30, rows=30) Limit: 30; Offset: 20
+          TABLE_SCAN (est=20000, rows=60) Table: limit_threads; Output: row-count only
+            Index Filter Prepare: Segments: 1 of 1
+              All {Estimated Matches: 100,000}
+            Index Filter Execute: Rows: 60
+              count::Walk<lead::AllDocs> {Plans: 1; Calls: 7; Rows: 60}
+            Column Filter: Rows: 6,144; Rows Removed: 6,084
+              Column {Field: d; Check: contains(d, '-77')}
+
+
+statement ok
+SET threads = 8;
+
+
+query
+SELECT (SELECT count(*) FROM limit_threads WHERE d LIKE '%-77%') AS every, (SELECT count(*) FROM (SELECT 1 FROM limit_threads WHERE d LIKE '%-77%' LIMIT 700)) AS some,
+  (SELECT count(*) FROM (SELECT 1 FROM limit_threads WHERE d LIKE '%-77%' LIMIT 700 OFFSET 900)) AS last, (SELECT count(*) FROM (SELECT 1 FROM limit_threads WHERE d LIKE '%-77%' LIMIT 9000)) AS more,
+  EXISTS (SELECT 1 FROM limit_threads WHERE d LIKE '%-99999%') AS none;
+----
+every	some	last	more	none
+1111	700	211	1111	f
+
+
 statement ok
 DELETE FROM limit_threads WHERE i % 40 <> 0;
 

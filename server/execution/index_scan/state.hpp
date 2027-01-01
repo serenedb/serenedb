@@ -719,6 +719,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   ScanUnits::Slot* slot = nullptr;
   ScanUnits::Slot private_slot{0};
   duckdb::optional_ptr<duckdb::BoundKeeper> bound_keeper;
+  duckdb::optional_ptr<const std::atomic<bool>> enough_rows;
   ScanOrderBound order_bound;
   irs::Published<duckdb::RowGroupOrderKey>::Reader last_key;
   ScanUnits::OrderCursor order_cursor;

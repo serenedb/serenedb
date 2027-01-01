@@ -30,17 +30,12 @@
 
 namespace duckdb {
 
-static optional_ptr<PhysicalTableScan> FindUnfilteredScan(
-  PhysicalOperator& plan) {
+static optional_ptr<PhysicalTableScan> FindScan(PhysicalOperator& plan) {
   auto& child = PhysicalProjection::InputOf(plan);
   if (child.type != PhysicalOperatorType::TABLE_SCAN) {
     return nullptr;
   }
-  auto& scan = downCast<PhysicalTableScan>(child);
-  if (scan.table_filters && scan.table_filters->HasFilters()) {
-    return nullptr;
-  }
-  return scan;
+  return downCast<PhysicalTableScan>(child);
 }
 
 bool UseBatchLimit(PhysicalOperator& child_node, BoundLimitNode& limit_val,
@@ -48,7 +43,8 @@ bool UseBatchLimit(PhysicalOperator& child_node, BoundLimitNode& limit_val,
   // we only want to use the batch limit when we are executing a complex query
   // (e.g. involving a filter or join) if we are doing a limit over a table scan
   // we are otherwise scanning a lot of rows just to throw them away
-  if (FindUnfilteredScan(child_node)) {
+  if (const auto scan = FindScan(child_node);
+      scan && !(scan->table_filters && scan->table_filters->HasFilters())) {
     return false;
   }
   // we only use batch limit when we are computing a small amount of values
@@ -134,7 +130,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalLimit& op) {
       "deterministic.");
   }
   if (total_limit.IsValid()) {
-    if (auto scan = FindUnfilteredScan(plan)) {
+    if (auto scan = FindScan(plan)) {
       scan->row_limit = total_limit;
     }
     TrySetGroupLimit(context, plan, total_limit.GetIndex());

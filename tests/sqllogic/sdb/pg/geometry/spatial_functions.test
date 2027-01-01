@@ -331,16 +331,14 @@ same_point	unique_points
 POINT (2 3)	4
 
 query
-SELECT k, ST_NumGeometries(ST_Union_Agg(g)) AS points, ST_NumGeometries(ST_MemUnion_Agg(g)) AS mem_points,
-       ST_IsEmpty(ST_Intersection_Agg(g)) AS nothing_common
-FROM (
-    SELECT g, 1 AS k
-    FROM (VALUES ('POINT(1 1)'::GEOMETRY), (NULL), ('POINT(2 2)'::GEOMETRY), ('POINT(3 3)'::GEOMETRY)) p(g) CROSS JOIN range(3000)
-) t
-GROUP BY k;
+SELECT k, ST_NumGeometries(ST_Union_Agg(g)) AS points, ST_NumGeometries(ST_MemUnion_Agg(g)) AS mem_points, ST_IsEmpty(ST_Intersection_Agg(g)) AS nothing_common
+FROM (VALUES (1, 'POINT(1 1)'::GEOMETRY), (1, NULL), (2, 'POINT(2 2)'::GEOMETRY), (1, 'POINT(3 3)'::GEOMETRY)) p(k, g) CROSS JOIN range(3000)
+GROUP BY k
+ORDER BY k;
 ----
 k	points	mem_points	nothing_common
-1	3	3	t
+1	2	2	t
+2	1	1	f
 
 query
 SELECT count(*) AS wrong

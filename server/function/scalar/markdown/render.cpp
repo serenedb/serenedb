@@ -777,10 +777,12 @@ class Renderer {
     }
     std::vector<std::vector<Line>> wrapped(columns);
     const auto row_lines = [&](std::span<const Cell> cells) {
+      for (auto& lines : wrapped) {
+        lines.clear();
+      }
       size_t height = 1;
       for (size_t i = 0; i < cells.size(); ++i) {
         auto& lines = wrapped[i];
-        lines.clear();
         WrapLines(cells[i], static_cast<int32_t>(widths[i]),
                   [&](std::string& line, size_t used) {
                     lines.push_back({.text = std::move(line), .width = used});
@@ -792,7 +794,7 @@ class Renderer {
         for (size_t i = 0; i < columns; ++i) {
           Emit(out, _s.layout, " ");
           size_t used = 0;
-          if (i < cells.size() && line < wrapped[i].size()) {
+          if (line < wrapped[i].size()) {
             out.append(wrapped[i][line].text);
             used = wrapped[i][line].width;
           }

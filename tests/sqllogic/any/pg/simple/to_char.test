@@ -116,6 +116,14 @@ i	single_precision	double_precision
 
 
 query
+SELECT length(t) AS length, left(t, 12) AS head, right(t, 12) AS tail
+FROM (SELECT to_char(-1.5::float8, '9.' || repeat('9', 360) || 'EEEE') AS t) q;
+----
+length	head	tail
+367	-1.500000000	00000000e+00
+
+
+query
 SELECT to_char(99999999999999.5::float8, 'FM999999999999999.99') AS carry,
        to_char(-1e300::float8, 'FM999.99') AS overflow;
 ----

@@ -375,8 +375,7 @@ struct BoostUnaryAggFunction {
       return;
     }
     const auto add = [&](BoostGeometry& geom, size_t level) {
-      if (input.combine_type == AggregateCombineType::ALLOW_DESTRUCTIVE &&
-          !input.combine_multiplicities) {
+      if (input.combine_type == AggregateCombineType::ALLOW_DESTRUCTIVE) {
         Add(target, std::move(geom), level);
       } else {
         Add(target, geom, level);

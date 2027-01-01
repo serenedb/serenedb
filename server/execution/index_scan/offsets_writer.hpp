@@ -32,13 +32,8 @@ namespace sdb::connector {
 
 inline void WriteRowOffsets(duckdb::Vector& list_vec, duckdb::idx_t row_idx,
                             std::span<const highlight::HitRange> hits) {
-  const auto running = duckdb::ListVector::GetListSize(list_vec);
-  const auto count = hits.size() * 2;
-  duckdb::ListVector::Reserve(list_vec, running + count);
-  auto* entries =
-    duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(list_vec);
-  entries[row_idx].offset = running;
-  entries[row_idx].length = count;
+  const auto running =
+    duckdb::ListVector::AppendList(list_vec, row_idx, hits.size() * 2);
   if (!hits.empty()) {
     auto& child = duckdb::ListVector::GetChildMutable(list_vec);
     auto* child_data = duckdb::FlatVector::GetDataMutable<int32_t>(child);
@@ -47,7 +42,6 @@ inline void WriteRowOffsets(duckdb::Vector& list_vec, duckdb::idx_t row_idx,
       child_data[running + i * 2 + 1] = static_cast<int32_t>(hits[i].second);
     }
   }
-  duckdb::ListVector::SetListSize(list_vec, running + count);
 }
 
 }  // namespace sdb::connector

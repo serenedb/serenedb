@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -68,6 +69,10 @@ class TupleDataLayout {
   }
   //! Returns the total width required for each row, including padding
   idx_t GetRowWidth() const { return row_width; }
+  idx_t BlocksFor(idx_t rows, idx_t block_size) const {
+    D_ASSERT(row_width > 0);
+    return rows / std::max<idx_t>(block_size / row_width, 1) + 1;
+  }
   //! Returns the total width required for the data, including padding
   idx_t GetDataWidth() const { return data_width; }
   //! Returns the offset to the start of the aggregates

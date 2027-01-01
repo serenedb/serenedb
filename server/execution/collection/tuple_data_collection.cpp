@@ -187,7 +187,6 @@ void TupleDataCollection::RemoveFirstChunks(idx_t chunk_count) {
   }
 }
 
-// LCOV_EXCL_START
 void VerifyAppendColumns(const TupleDataLayout& layout,
                          std::span<const column_t> column_ids) {
 #ifdef DEBUG
@@ -214,7 +213,6 @@ void VerifyAppendColumns(const TupleDataLayout& layout,
   }
 #endif
 }
-// LCOV_EXCL_STOP
 
 void TupleDataCollection::InitializeAppend(TupleDataAppendState& append_state,
                                            TupleDataPinProperties properties) {
@@ -476,7 +474,6 @@ void TupleDataCollection::FinishAppend(TupleDataPinState& pin_state,
   cursor = TupleDataCursor();
 }
 
-// LCOV_EXCL_START
 void VerifyHeapSizes(const data_ptr_t source_locations[],
                      const idx_t heap_sizes[],
                      const SelectionVector& append_sel,
@@ -490,7 +487,6 @@ void VerifyHeapSizes(const data_ptr_t source_locations[],
   }
 #endif
 }
-// LCOV_EXCL_STOP
 
 void TupleDataCollection::CopyRows(TupleDataChunkState& chunk_state,
                                    TupleDataChunkState& input,
@@ -881,6 +877,5 @@ void TupleDataCollection::VerifyEverythingPinned() const {
   }
 #endif
 }
-// LCOV_EXCL_STOP
 
 }  // namespace duckdb

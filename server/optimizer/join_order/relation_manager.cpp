@@ -1361,8 +1361,4 @@ JoinOrderExtraction RelationManager::ExtractEdges(
   return result;
 }
 
-// LCOV_EXCL_START
-
-// LCOV_EXCL_STOP
-
 }  // namespace duckdb

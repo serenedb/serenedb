@@ -1334,7 +1334,6 @@ void ColumnDataCollection::Verify() {
 #endif
 }
 
-// LCOV_EXCL_START
 std::string ColumnDataCollection::ToString() const {
   DataChunk chunk;
   InitializeScanChunk(chunk);
@@ -1355,7 +1354,6 @@ std::string ColumnDataCollection::ToString() const {
 
   return result;
 }
-// LCOV_EXCL_STOP
 
 void ColumnDataCollection::Reset() {
   count = 0;

@@ -379,14 +379,12 @@ void NumericStats::TemplatedVerify(const BaseStatistics& stats,
       continue;
     }
     if (!min_value.IsNull() &&
-        LessThan::Operation(
-          entry.GetValue(),
-          min_value.GetValueUnsafe<T>())) {  // LCOV_EXCL_START
+        LessThan::Operation(entry.GetValue(), min_value.GetValueUnsafe<T>())) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Statistics mismatch: value is smaller than min.\nStatistics: ",
                 stats.ToString(), "\nVector: ", vector.ToString()));
-    }  // LCOV_EXCL_STOP
+    }
     if (!max_value.IsNull() &&
         GreaterThan::Operation(entry.GetValue(),
                                max_value.GetValueUnsafe<T>())) {

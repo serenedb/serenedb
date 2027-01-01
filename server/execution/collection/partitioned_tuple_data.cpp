@@ -467,6 +467,4 @@ void PartitionedTupleData::Verify() const {
 #endif
 }
 
-// LCOV_EXCL_STOP
-
 }  // namespace duckdb

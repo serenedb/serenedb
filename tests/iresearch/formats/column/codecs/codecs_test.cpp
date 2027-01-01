@@ -2940,7 +2940,7 @@ TEST_F(ColCodecsTest, LengthsAndSlicesCacheTheDictionariesValuesCache) {
                 magic_enum::enum_name(output), " ", column.Args().take,
                 ", block ", b);
               EXPECT_LE(derived[0][b], values[0][b]) << what;
-              if (!blocks[b].codec->Functions(output).prefix_bytes) {
+              if (blocks[b].codec->Functions(output).reads_texts) {
                 EXPECT_GE(derived[1][b], values[1][b]) << what;
               }
             }

@@ -389,8 +389,8 @@ void GroupCounts::CollectRuns() {
       _runs += block.runs;
     }
   }
-  _searchers = std::clamp<size_t>(math::DivCeil64(_runs, kRunsPerPart), 1,
-                                  _threads);
+  _searchers =
+    std::clamp<size_t>(math::DivCeil64(_runs, kRunsPerPart), 1, _threads);
   static constexpr double kKeys = uint64_t{1} << 52;
   const auto runs = static_cast<double>(_runs);
   _places = _limit + std::lround(2 * runs * runs / kKeys);
@@ -411,7 +411,8 @@ void GroupCounts::SumLoads(size_t range) {
   const size_t first = range * kBins;
   for (const auto& writer : std::span{_writers}.first(_writing)) {
     for (const auto& written : writer->Loads()) {
-      const auto* const loads = reinterpret_cast<const uint32_t*>(written.get());
+      const auto* const loads =
+        reinterpret_cast<const uint32_t*>(written.get());
       for (size_t bin = first; bin < first + kBins; ++bin) {
         _loads[bin] += loads[bin];
       }
@@ -451,9 +452,9 @@ uint64_t GroupCounts::TakeBins() {
 void GroupCounts::PlanPasses(uint64_t rows) {
   static constexpr size_t kUsualParts = size_t{1} << 11;
   static constexpr size_t kMostParts = size_t{1} << 14;
-  const auto runs = static_cast<size_t>(
-    static_cast<double>(_runs) * static_cast<double>(rows) /
-    static_cast<double>(std::max(_rows, uint64_t{1})));
+  const auto runs =
+    static_cast<size_t>(static_cast<double>(_runs) * static_cast<double>(rows) /
+                        static_cast<double>(std::max(_rows, uint64_t{1})));
   const size_t runs_per_part =
     std::clamp(runs / kUsualParts, kRunsPerPart, 4 * kRunsPerPart);
   _parts = std::min(std::bit_ceil(std::max(runs / runs_per_part, _searchers)),

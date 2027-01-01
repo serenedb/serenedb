@@ -25,7 +25,6 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <functional>
 #include <span>
 
 #include "iresearch/utils/hash/probe.hpp"
@@ -139,12 +138,12 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
       ++keys_in[++key.looks];
     }
   }
-  std::erase_if(frequent, [&](const Key* key) {
-    return 2 * size_t{key->looks} <= looks;
-  });
+  std::erase_if(
+    frequent, [&](const Key* key) { return 2 * size_t{key->looks} <= looks; });
   if (frequent.size() > limit) {
-    std::ranges::nth_element(frequent, frequent.begin() + limit, std::greater{},
-                             &Key::rows);
+    absl::c_nth_element(
+      frequent, frequent.begin() + limit,
+      [](const Key* l, const Key* r) { return l->rows > r->rows; });
     frequent.resize(limit);
   }
   const auto keys_met_in = [&](size_t count) {

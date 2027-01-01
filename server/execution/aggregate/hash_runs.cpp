@@ -104,8 +104,7 @@ void HashRunDivider::Divide(HashRuns runs) {
   }
 }
 
-void HashRunDivider::Divide(HashRuns runs, const BinSet& bins,
-                            bool takes_all) {
+void HashRunDivider::Divide(HashRuns runs, const BinSet& bins, bool takes_all) {
   runs = OfPass(runs);
   uint64_t** const open = _open.data();
   const size_t mask = _chunks.size() - 1;
@@ -222,7 +221,7 @@ bool KeyCounter::Loads::Reach(uint64_t least) const {
 }
 
 size_t KeyCounter::Loads::Select(HashRuns runs, LoadRange taken,
-                              uint64_t* out) const {
+                                 uint64_t* out) const {
   const uint16_t* const loads = _loads.data();
   const size_t mask = _loads.size() - 1;
   const size_t shift = _shift;
@@ -245,10 +244,9 @@ void TopKeys::KeepBest() {
     return;
   }
   const auto rank_of_nth = [&](size_t n) {
-    ordering::Select(_keys.data(), _keys.size(), n - 1,
-                     [](const RankedKey& l, const RankedKey& r) {
-                       return l.rank > r.rank;
-                     });
+    ordering::Select(
+      _keys.data(), _keys.size(), n - 1,
+      [](const RankedKey& l, const RankedKey& r) { return l.rank > r.rank; });
     return _keys[n - 1].rank;
   };
   uint64_t least = KeyRank::LowestOf(KeyRank::CountOf(rank_of_nth(_places)));
@@ -283,8 +281,8 @@ void KeyCounter::CountExactly(uint64_t least, uint64_t* runs, size_t count,
   KeyCount* const table = _table.data();
   for (const uint64_t run : HashRuns{runs, count}) {
     const uint64_t key = HashRun::KeyOf(run);
-    auto& slot = table[ProbeSlots(
-      slots, key >> 20, [&](size_t at) IRS_FORCE_INLINE {
+    auto& slot =
+      table[ProbeSlots(slots, key >> 20, [&](size_t at) IRS_FORCE_INLINE {
         return table[at].count == 0 || table[at].key == key;
       })];
     slot.key = key;

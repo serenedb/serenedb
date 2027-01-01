@@ -504,9 +504,9 @@ irs::LoadRange RowBins::MergedLoads(const uint32_t maximum) const {
 }
 
 bool RowBins::MergeHeaviestFirst() {
-  return !packed && rounds.Start(std::span<const uint32_t>(wide_words),
-                                 HEAVIEST_BINS_PER_GROUP * pruning.limit,
-                                 Threshold());
+  return !packed &&
+         rounds.Start(std::span<const uint32_t>(wide_words),
+                      HEAVIEST_BINS_PER_GROUP * pruning.limit, Threshold());
 }
 
 idx_t PackedBins::KeptLoad(std::span<const Word> words, const uint64_t low) {

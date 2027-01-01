@@ -12,7 +12,7 @@ query
 SELECT sum(farb_pick(i, CASE WHEN i % 5 = 0 THEN i ELSE 2 * i END)) AS of_case,
        sum(farb_pick(i, COALESCE(NULLIF(i % 5, 0), i))) AS of_coalesce,
        sum(CASE WHEN i % 7 = 0 THEN -1 ELSE farb_pick(i, CASE WHEN i % 5 = 0 THEN i ELSE 2 * i END) END) AS in_a_branch
-FROM generate_series(0, 4999) AS r(i);
+FROM generate_series(0::BIGINT, 4999::BIGINT) AS r(i);
 ----
 of_case	of_coalesce	in_a_branch
 14993332	1673335	12847852
@@ -20,7 +20,7 @@ of_case	of_coalesce	in_a_branch
 query
 SELECT count(label) AS labels, sum(length(label)) AS letters
 FROM (SELECT farb_label(i, CASE WHEN i % 5 = 0 THEN 'a label that is not inlined ' || i WHEN i % 5 = 1 THEN 'short' END) AS label
-      FROM generate_series(0, 4999) AS r(i)) AS q;
+      FROM generate_series(0::BIGINT, 4999::BIGINT) AS r(i)) AS q;
 ----
 labels	letters
 3000	31195

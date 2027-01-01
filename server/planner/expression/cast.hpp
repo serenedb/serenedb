@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <optional>
 #include <type_traits>
 
 #include "iresearch/types/cast/default.hpp"
@@ -114,9 +115,13 @@ struct BoundCastExpression {
   static std::unique_ptr<Expression> AddCastToType(
     ClientContext& context, optional_ptr<Binder> binder,
     std::unique_ptr<Expression> expr, const LogicalType& target_type);
-  static bool IsParallelUnsafe(ClientContext& context,
-                               optional_ptr<Binder> binder,
-                               const LogicalType& target_type);
+  static std::optional<BoundCastInfo> CastToDomains(
+    ClientContext& context, optional_ptr<Binder> binder,
+    const LogicalType& target_type);
+  static void SetPropertiesOfDomains(BoundScalarFunction& function,
+                                     ClientContext& context,
+                                     optional_ptr<Binder> binder,
+                                     const LogicalType& target_type);
 
   //! If the expression returns an array, cast it to return a list with the same
   //! child type. Otherwise do nothing.

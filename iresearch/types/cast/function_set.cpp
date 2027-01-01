@@ -37,6 +37,7 @@ BoundCastInfo BindCastInput::GetCastFunction(const LogicalType& source,
   input.query_location = query_location;
   auto cast = function_set.GetCastFunction(source, target, input);
   parallel_unsafe |= cast.IsParallelUnsafe();
+  is_volatile |= cast.IsVolatile();
   return cast;
 }
 
@@ -77,6 +78,9 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
     auto cast = bind_function.function(input, source, target);
     if (input.parallel_unsafe) {
       cast.SetParallelUnsafe();
+    }
+    if (input.is_volatile) {
+      cast.SetVolatile();
     }
     return cast;
   };

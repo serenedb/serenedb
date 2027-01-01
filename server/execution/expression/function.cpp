@@ -55,8 +55,7 @@ void ExecuteFunctionState::ResolveDictionaryInput() {
     }
     input_col_idx = child_idx;
   }
-  if (input_col_idx.IsValid() &&
-      (expr.IsVolatile() || expr.IsParallelUnsafe())) {
+  if (input_col_idx.IsValid() && expr.IsVolatile()) {
     input_col_idx.SetInvalid();
   }
 }

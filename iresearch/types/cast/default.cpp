@@ -61,6 +61,7 @@ BoundCastInfo BoundCastInfo::Copy() const {
                               init_local_state);
   result.statistics = statistics;
   result.parallel_unsafe = parallel_unsafe;
+  result.is_volatile = is_volatile;
   return result;
 }
 

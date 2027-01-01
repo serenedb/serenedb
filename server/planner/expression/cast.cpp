@@ -166,17 +166,31 @@ std::unique_ptr<Expression> BoundCastExpression::AddCastToType(
                 : AddCastToType(context, std::move(expr), target_type);
 }
 
-bool BoundCastExpression::IsParallelUnsafe(ClientContext& context,
-                                           optional_ptr<Binder> binder,
-                                           const LogicalType& target_type) {
+std::optional<BoundCastInfo> BoundCastExpression::CastToDomains(
+  ClientContext& context, optional_ptr<Binder> binder,
+  const LogicalType& target_type) {
   if (!target_type.ContainsDomain()) {
-    return false;
+    return std::nullopt;
   }
   GetCastFunctionInput input{context};
   input.scope = binder ? &binder->Scope() : nullptr;
-  return CastFunctionSet::Get()
-    .GetCastFunction(LogicalType::VARCHAR, target_type, input)
-    .IsParallelUnsafe();
+  return CastFunctionSet::Get().GetCastFunction(LogicalType::VARCHAR,
+                                                target_type, input);
+}
+
+void BoundCastExpression::SetPropertiesOfDomains(
+  BoundScalarFunction& function, ClientContext& context,
+  optional_ptr<Binder> binder, const LogicalType& target_type) {
+  const auto cast = CastToDomains(context, binder, target_type);
+  if (!cast) {
+    return;
+  }
+  if (cast->IsParallelUnsafe()) {
+    function.SetParallelUnsafe(true);
+  }
+  if (cast->IsVolatile()) {
+    function.SetVolatile();
+  }
 }
 
 std::unique_ptr<Expression> BoundCastExpression::AddArrayCastToList(

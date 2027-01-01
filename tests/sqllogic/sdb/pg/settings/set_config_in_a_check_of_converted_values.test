@@ -38,6 +38,17 @@ rows
 40000
 
 
+statement ok
+CREATE TYPE scc_record AS (x scc_d, y TEXT);
+
+
+query
+SELECT count((json_populate_record(NULL::scc_record, ('{"x": ' || a || '}')::JSON)).x) AS rows FROM scc_rows;
+----
+rows
+40000
+
+
 query
 SELECT count(({'x': a}::STRUCT(x scc_d)).x) AS structs, count(map([a], [a])::MAP(BIGINT, scc_d)) AS maps, count(TRY_CAST(a AS scc_d)) AS tried FROM scc_rows;
 ----
@@ -82,7 +93,8 @@ statement count 40000
 COPY scc_copied FROM '${__TEST_DIR__}/scc.csv';
 
 
-statement ok
+# a check with side effects makes the conversion volatile, so an index cannot hold it
+statement error (42P17)
 CREATE INDEX scc_index ON scc_rows USING inverted ((a::scc_d));
 
 
@@ -94,31 +106,20 @@ statement ok
 CREATE TABLE scc_documents (doc JSON);
 
 
-statement ok
+statement error (42P17)
 CREATE INDEX scc_document_index ON scc_documents USING inverted ((json_transform(doc, '{"a": "scc_d"}').a));
-
-
-statement count 80000
-INSERT INTO scc_documents SELECT json_object('a', a) FROM scc_rows;
-
-
-query
-SELECT count(*) AS rows FROM scc_document_index;
-----
-rows
-80000
 
 
 statement ok
 CREATE VIEW scc_v AS SELECT a, a::scc_d AS d FROM scc_rows;
 
 
-statement ok
+statement error (42P17)
 CREATE INDEX scc_view_index ON scc_v USING inverted (a, (a::scc_d));
 
 
 query
-SELECT count(*) AS rows FROM scc_view_index;
+SELECT count(d) AS rows FROM scc_v;
 ----
 rows
 80000
@@ -219,7 +220,7 @@ dropped
 1000
 
 
-# The check of a value that no selected row has never runs, also where the values are stored once and repeat
+# The check runs once for each selected row, also where the values are stored once and repeat
 statement ok
 CREATE TABLE scc_repeated WITH (compaction_interval = 0) AS SELECT 'scc_${__DATABASE__}_' || CASE WHEN i % 200 = 0 THEN 'once_' || i ELSE 'often_' || i % 7 END AS name FROM range(20000) t(i);
 
@@ -243,6 +244,42 @@ dropped	never_selected
 
 
 statement ok
+CREATE SEQUENCE scc_calls;
+
+
+statement ok
+CREATE DOMAIN scc_counted AS TEXT CHECK (nextval('scc_calls') > 0);
+
+
+query
+SELECT count(name::scc_counted) AS rows FROM scc_repeated WHERE name LIKE '%once%';
+----
+rows
+100
+
+
+query
+SELECT last_value FROM scc_calls;
+----
+last_value
+100
+
+
+query
+SELECT count(name::scc_counted) AS rows FROM scc_repeated WHERE name LIKE '%often_3';
+----
+rows
+2843
+
+
+query
+SELECT last_value FROM scc_calls;
+----
+last_value
+2943
+
+
+statement ok
 DROP VIEW scc_v CASCADE;
 
 
@@ -251,4 +288,12 @@ DROP TABLE scc_rows, scc_copied, scc_documents, scc_names, scc_repeated;
 
 
 statement ok
-DROP DOMAIN scc_d, scc_origin;
+DROP TYPE scc_record;
+
+
+statement ok
+DROP DOMAIN scc_d, scc_origin, scc_counted;
+
+
+statement ok
+DROP SEQUENCE scc_calls;

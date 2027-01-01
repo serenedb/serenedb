@@ -1589,6 +1589,9 @@ std::unique_ptr<duckdb::FunctionData> JsonPopulateRecordBind(
   const auto& type =
     RowType(input.GetArguments()[0]->GetReturnType(), "json_populate_record");
   input.GetBoundFunction().SetReturnType(type);
+  duckdb::BoundCastExpression::SetPropertiesOfDomains(
+    input.GetBoundFunction(), input.GetClientContext(),
+    input.HasBinder() ? &input.GetBinder() : nullptr, type);
   return std::make_unique<JsonRecordBindData>(
     RecordLayout{duckdb::StructType::GetChildTypes(type)});
 }

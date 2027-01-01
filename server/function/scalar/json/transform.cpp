@@ -149,10 +149,10 @@ static std::unique_ptr<FunctionData> JSONTransformBind(
     JSONTreeParser parser(JSONCommon::READ_FLAG);
     auto& root = JSONCommon::ReadDocument(parser, structure_string);
     bound_function.SetReturnType(StructureStringToType(root, input));
-    bound_function.SetParallelUnsafe(BoundCastExpression::IsParallelUnsafe(
-      input.GetClientContext(),
+    BoundCastExpression::SetPropertiesOfDomains(
+      bound_function, input.GetClientContext(),
       input.HasBinder() ? &input.GetBinder() : nullptr,
-      bound_function.GetReturnType()));
+      bound_function.GetReturnType());
   }
   return std::make_unique<VariableReturnBindData>(
     bound_function.GetReturnType());
@@ -161,9 +161,9 @@ static std::unique_ptr<FunctionData> JSONTransformBind(
 static std::unique_ptr<FunctionData> JSONTransformDeserialize(
   Deserializer& deserializer, BoundScalarFunction& bound_function) {
   auto data = VariableReturnBindData::Deserialize(deserializer, bound_function);
-  bound_function.SetParallelUnsafe(BoundCastExpression::IsParallelUnsafe(
-    deserializer.Get<ClientContext&>(), nullptr,
-    downCast<VariableReturnBindData>(*data).stype));
+  BoundCastExpression::SetPropertiesOfDomains(
+    bound_function, deserializer.Get<ClientContext&>(), nullptr,
+    downCast<VariableReturnBindData>(*data).stype);
   return data;
 }
 

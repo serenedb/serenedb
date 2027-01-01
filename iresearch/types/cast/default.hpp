@@ -191,6 +191,8 @@ struct BoundCastInfo {
   }
   bool IsParallelUnsafe() const noexcept { return parallel_unsafe; }
   void SetParallelUnsafe() noexcept { parallel_unsafe = true; }
+  bool IsVolatile() const noexcept { return is_volatile; }
+  void SetVolatile() noexcept { is_volatile = true; }
 
  private:
   cast_function_t function;
@@ -198,6 +200,7 @@ struct BoundCastInfo {
   std::unique_ptr<BoundCastData> cast_data;
   cast_statistics_t statistics = nullptr;
   bool parallel_unsafe = false;
+  bool is_volatile = false;
 };
 
 struct BindCastInput {
@@ -211,6 +214,7 @@ struct BindCastInput {
   const CastScope* scope = nullptr;
   QueryLocation query_location;
   bool parallel_unsafe = false;
+  bool is_volatile = false;
 
  public:
   BoundCastInfo GetCastFunction(const LogicalType& source,

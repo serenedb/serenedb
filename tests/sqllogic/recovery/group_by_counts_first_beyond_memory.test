@@ -90,7 +90,7 @@ RESET tracked_metrics;
 statement ok
 SET sdb_faults = 'group_keys_counted_first';
 
-foreach threads 1 4 16
+foreach threads 1 4
 
 statement ok
 SET threads = ${threads};

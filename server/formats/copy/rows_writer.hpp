@@ -20,11 +20,14 @@
 
 #pragma once
 
+#include <cstdint>
+#include <memory>
 #include <optional>
-#include <string_view>
+#include <string>
 
 #include "iresearch/io/files/compression_type.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/formats/encoding/decode.hpp"
 #include "server/function/copy_function.hpp"
@@ -38,25 +41,19 @@ class CopyRowsEncoder {
   virtual void Finish(message::Buffer& out) {}
 };
 
-class CopyRowsBindData : public TableFunctionData {
- public:
+struct CopyRowsBindData : public TableFunctionData {
   virtual std::unique_ptr<CopyRowsEncoder> MakeEncoder(
     ClientContext& context) const = 0;
   virtual void WriteHeader(ClientContext& context, message::Buffer& out) const {
   }
-  virtual void WriteHeaderRows(ClientContext& context,
-                               message::Buffer& out) const {}
   virtual void WriteTrailer(bool rows, message::Buffer& out) const {}
-  virtual FileCompressionType Compression() const {
-    return FileCompressionType::AUTO_DETECT;
-  }
-  virtual std::optional<int64_t> CompressionLevel() const {
-    return std::nullopt;
-  }
-  virtual std::string_view RowSeparator() const { return {}; }
-  virtual std::optional<TextEncoding> Encoding() const { return std::nullopt; }
-  virtual optional_idx DesiredBatchSize() const { return optional_idx(); }
-  virtual bool WholeDocument() const { return false; }
+
+  bool whole_document = false;
+  std::optional<TextEncoding> encoding;
+  FileCompressionType compression = FileCompressionType::AUTO_DETECT;
+  std::optional<int64_t> compression_level;
+  std::string row_separator;
+  optional_idx desired_batch_size;
 };
 
 void SetCopyRowsCallbacks(CopyFunction& function);

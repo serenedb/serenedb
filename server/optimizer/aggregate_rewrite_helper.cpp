@@ -18,7 +18,6 @@
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/columnref.hpp"
-#include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/cteref.hpp"
@@ -36,13 +35,8 @@ optional_idx AggregateRewriteHelper::GetDirectReferenceIndex(
   if (expression.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
     return optional_idx();
   }
-  auto binding = downCast<BoundColumnRefExpression>(expression).Binding();
-  for (idx_t index = 0; index < bindings.size(); index++) {
-    if (bindings[index] == binding) {
-      return optional_idx(index);
-    }
-  }
-  return optional_idx();
+  return ColumnBinding::IndexOf(
+    bindings, downCast<BoundColumnRefExpression>(expression).Binding());
 }
 
 std::vector<Identifier> AggregateRewriteHelper::GenerateColumnNames(
@@ -55,26 +49,11 @@ std::vector<Identifier> AggregateRewriteHelper::GenerateColumnNames(
   return result;
 }
 
-static void RebindExpression(
-  std::unique_ptr<Expression>& expr,
-  const column_binding_map_t<ColumnBinding>& replacement_map) {
-  if (!expr || replacement_map.empty()) {
-    return;
-  }
-  ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-    expr, [&](BoundColumnRefExpression& colref, std::unique_ptr<Expression>&) {
-      auto entry = replacement_map.find(colref.Binding());
-      if (entry != replacement_map.end()) {
-        colref.BindingMutable() = entry->second;
-      }
-    });
-}
-
 std::unique_ptr<Expression> AggregateRewriteHelper::CopyAndRebind(
   const Expression& expr,
   const column_binding_map_t<ColumnBinding>& replacement_map) {
   auto result = expr.Copy();
-  RebindExpression(result, replacement_map);
+  RebindColumns(result, replacement_map);
   return result;
 }
 
@@ -138,12 +117,7 @@ void AggregateRewriteHelper::StageVolatileAggregateInputs(
                             projection->expressions);
   }
 
-  for (auto& group : aggr.groups) {
-    RebindExpression(group, projection_replacements);
-  }
-  for (auto& expr : aggr.expressions) {
-    RebindExpression(expr, projection_replacements);
-  }
+  RebindColumns(aggr, projection_replacements);
 
   child = std::move(projection);
 }

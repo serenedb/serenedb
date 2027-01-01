@@ -39,7 +39,7 @@ INSERT INTO uni_rec_t VALUES
   (4, 'golf hotel', 7);
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

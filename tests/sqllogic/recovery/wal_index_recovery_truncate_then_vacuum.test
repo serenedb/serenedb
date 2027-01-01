@@ -63,7 +63,7 @@ statement ok
 INSERT INTO gnusi_t VALUES (10, 'phase4 echo'), (20, 'phase4 foxtrot');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

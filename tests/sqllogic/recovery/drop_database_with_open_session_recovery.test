@@ -65,7 +65,7 @@ INSERT INTO ddos_db.public.t VALUES (9);
 
 connection dropper
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection dropper

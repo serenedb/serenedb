@@ -37,7 +37,7 @@ statement ok
 INSERT INTO pop_t VALUES (10000, 'crashme', 'crashme');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

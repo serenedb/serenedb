@@ -833,7 +833,7 @@ void PgReplicationClient::SendFeedback(bool reply, bool force) {
   const auto confirmed = std::max(last, receiving || flushed < _commit_lsn
                                           ? flushed
                                           : std::max(flushed, received));
-  if (!force && !reply && confirmed == last) {
+  if (!force && confirmed == last) {
     return;
   }
   _confirmed_lsn.store(confirmed, std::memory_order_relaxed);

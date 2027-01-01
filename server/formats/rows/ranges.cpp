@@ -29,6 +29,7 @@
 #include "iresearch/io/cache/read_ahead_window.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/bits/csv_simd.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -1840,12 +1841,12 @@ bool RowRangeReader::QuoteParityTerm(const RowBytes& bytes, idx_t from,
     const idx_t low = high - std::min<idx_t>(high - from, CSV_BLOCK_BYTES);
     const idx_t available = high - low;
     const auto block = LoadBlock(bytes.data + (low - bytes.offset), available);
-    const uint64_t valid = BlockMask(available);
+    const uint64_t valid = irs::LowBits(available);
     const uint64_t quotes = block.Equal(dialect.quote) & valid;
     const uint64_t parity = irs::simd::PrefixXor(quotes);
     const bool odd = (parity >> 63) & 1;
     const uint64_t outside = ~(CsvSpread(uint64_t(inside != odd)) ^ parity);
-    const uint64_t before_limit = limit > low ? BlockMask(limit - low) : 0;
+    const uint64_t before_limit = limit > low ? irs::LowBits(limit - low) : 0;
     const uint64_t terms =
       block.Equal(dialect.line_break) & valid & outside & before_limit;
     if (terms) {

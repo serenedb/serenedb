@@ -50,7 +50,6 @@
 #include "server/planner/relation/plan.hpp"
 
 namespace duckdb {
-
 namespace {
 
 bool HasUniqueKey(LogicalGet& get, std::span<const ColumnBinding> keys,

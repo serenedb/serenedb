@@ -4,10 +4,9 @@ control comparemode duckdb
 # description: A server-wide setting needs a server of its own
 
 statement ok
-SET default_null_order='nulls_first'
+SET memory_limit='1GB'
 
 query
-SELECT * FROM (VALUES (1), (NULL)) t(i) ORDER BY i
+SELECT 42
 ----
-NULL
-1
+42

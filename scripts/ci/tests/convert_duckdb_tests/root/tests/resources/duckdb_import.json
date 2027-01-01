@@ -232,9 +232,9 @@
   },
   "types/settings.test": {
    "area": "*",
-   "blob": "9a504a5f91566523ab79810d99651466c8f9c1fa",
+   "blob": "5f339db7626417365086437ccd61b932e3b85bb9",
    "edits": [
-    "line 5: `default_null_order` is a server-wide setting in serened: the file runs on a server of its own"
+    "line 5: `memory_limit` is a server-wide setting in serened: the file runs on a server of its own"
    ],
    "parts": [
     {

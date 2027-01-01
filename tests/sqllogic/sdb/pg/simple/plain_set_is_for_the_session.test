@@ -1,0 +1,171 @@
+# A plain SET gives the session a value of its own, as SET SESSION does
+
+statement ok
+CREATE ROLE psfs_reader;
+
+
+query
+SELECT name, set_config(name, value, false) AS value
+FROM (VALUES ('arrow_large_buffer_size', 'on'), ('arrow_lossless_conversion', 'on'), ('arrow_output_list_view', 'on'), ('arrow_output_version', '1.4'),
+  ('catalog_error_max_schemas', '7'), ('default_collation', 'nocase'), ('default_null_order', 'nulls_first'), ('default_order', 'DESC'),
+  ('enable_http_metadata_cache', 'on'), ('enable_optimizer', 'off'), ('preserve_insertion_order', 'on'), ('read_ahead_depth', '3'),
+  ('validate_external_file_cache', 'NO_VALIDATION')) t(name, value)
+ORDER BY name COLLATE "C" ASC;
+----
+name	value
+arrow_large_buffer_size	on
+arrow_lossless_conversion	on
+arrow_output_list_view	on
+arrow_output_version	1.4
+catalog_error_max_schemas	7
+default_collation	nocase
+default_null_order	nulls_first
+default_order	DESC
+enable_http_metadata_cache	on
+enable_optimizer	off
+preserve_insertion_order	on
+read_ahead_depth	3
+validate_external_file_cache	NO_VALIDATION
+
+
+query
+SELECT i, 'a' = 'A' AS same FROM (VALUES (1), (NULL), (2)) t(i) ORDER BY i;
+----
+i	same
+NULL	t
+2	t
+1	t
+
+
+connection other
+query
+SELECT i, 'a' = 'A' AS same FROM (VALUES (1), (NULL), (2)) t(i) ORDER BY i;
+----
+i	same
+1	f
+2	f
+NULL	f
+
+
+connection other
+query
+SELECT name, value, scope FROM sdb_settings()
+WHERE name IN ('arrow_output_version', 'catalog_error_max_schemas', 'default_order', 'enable_optimizer', 'preserve_insertion_order', 'read_ahead_depth', 'validate_external_file_cache')
+ORDER BY name;
+----
+name	value	scope
+arrow_output_version	1.0	GLOBAL
+catalog_error_max_schemas	100	GLOBAL
+default_order	ASCENDING	GLOBAL
+enable_optimizer	on	GLOBAL
+preserve_insertion_order	off	GLOBAL
+read_ahead_depth	-1	GLOBAL
+validate_external_file_cache	VALIDATE_ALL	GLOBAL
+
+
+statement ok
+RESET default_order;
+
+
+statement ok
+RESET ALL;
+
+
+query
+SELECT i, 'a' = 'A' AS same FROM (VALUES (1), (NULL), (2)) t(i) ORDER BY i;
+----
+i	same
+1	f
+2	f
+NULL	f
+
+
+# It is part of a transaction, and any role may do it
+
+statement ok
+SET ROLE psfs_reader;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET default_order = 'DESC';
+
+
+query
+SELECT i FROM range(3) t(i) ORDER BY i;
+----
+i
+2
+1
+0
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT i FROM range(3) t(i) ORDER BY i;
+----
+i
+0
+1
+2
+
+
+# Only a superuser may change how the server reads files, also for a session
+
+statement error
+SET read_ahead_depth = 3;
+----
+db error: ERROR: permission denied to set parameter "read_ahead_depth"
+
+
+statement error
+SET GLOBAL default_order = 'DESC';
+----
+db error: ERROR: permission denied to set parameter "default_order"
+DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value of a parameter.
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP ROLE psfs_reader;
+
+
+# The allocator and the file cache belong to the server
+
+statement error
+SET SESSION allocator_background_threads = true;
+----
+db error: ERROR: parameter "allocator_background_threads" cannot be set locally
+
+
+statement error
+SET SESSION allocator_flush_threshold = '1GB';
+----
+db error: ERROR: parameter "allocator_flush_threshold" cannot be set locally
+
+
+statement error
+SET SESSION external_file_cache_local_max_block_size = 1048576;
+----
+db error: ERROR: parameter "external_file_cache_local_max_block_size" cannot be set locally
+
+
+statement error
+SET SESSION external_file_cache_remote_max_block_size = 1048576;
+----
+db error: ERROR: parameter "external_file_cache_remote_max_block_size" cannot be set locally
+
+
+statement error
+SET LOCAL external_file_cache_remote_min_block_size = 65536;
+----
+db error: ERROR: parameter "external_file_cache_remote_min_block_size" cannot be set locally

@@ -20,7 +20,7 @@ LIBRARY_SETTINGS = [
     {"name": "memory_limit", "type": "VARCHAR", "scope": "global"},
 ]
 CORE_SETTINGS = [
-    {"name": "default_null_order", "type": "VARCHAR", "default_scope": "global"},
+    {"name": "default_null_order", "type": "VARCHAR", "default_scope": "local"},
     {"name": "explain_output", "type": "VARCHAR", "default_scope": "local"},
 ]
 MODULE_SETTINGS = [
@@ -1267,16 +1267,15 @@ def test_a_reference_keeps_no_piece_of_the_machine_s_paths_either(conv, text, cu
 
 
 def test_server_wide_settings_are_the_global_ones_of_every_module(conv):
-    assert conv.server_wide(conv.SERENED) == {"all", "default_null_order", "memory_limit", "demo_global"}
+    assert conv.server_wide(conv.SERENED) == {"all", "memory_limit", "demo_global"}
 
 
 @pytest.mark.parametrize("sql, isolated", [
-    ("SET default_null_order='nulls_first'", True),
     ("SET memory_limit = '1GB'", True),
     ("PRAGMA demo_global=true", True),
-    ("SET GLOBAL explain_output='all'", True),
+    ("SET GLOBAL default_null_order='nulls_first'", True),
     ("RESET ALL", True),
-    ("SET SESSION default_null_order='nulls_first'", False),
+    ("SET default_null_order='nulls_first'", False),
     ("SET explain_output='all'", False),
     ("SET demo_session=true", False),
     ("SET threads=4", False),
@@ -1288,9 +1287,9 @@ def test_a_file_that_sets_a_server_wide_setting_runs_on_a_server_of_its_own(conv
     assert conv.convert_file(tmp_path, "x/setting.test").isolated == isolated
 
 
-@pytest.mark.parametrize("statement", ["${kind} ${name}='nulls_first'", "{kind} {name}='nulls_first'"])
+@pytest.mark.parametrize("statement", ["${kind} ${name}='all'", "{kind} {name}='all'"])
 def test_a_server_wide_setting_named_by_a_loop_runs_on_a_server_of_its_own(conv, tmp_path, statement):
-    out = convert_text(conv, tmp_path, "foreach kind PRAGMA SET\n\nforeach name explain_output default_null_order\n\n"
+    out = convert_text(conv, tmp_path, "foreach kind PRAGMA SET\n\nforeach name explain_output demo_global\n\n"
                                        f"statement ok\n{statement}\n\nendloop\n\nendloop\n")
     assert out.isolated
 

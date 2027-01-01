@@ -136,21 +136,17 @@ A join on two columns with different collations fails too. Write the same `COLLA
 
 ## Default collation
 
-The `default_collation` setting gives a collation to every text value that has none of its own, including the columns declared without one. A plain `SET` changes it for every session on the server:
+The `default_collation` setting gives a collation to every text value that has none of its own, including the columns declared without one:
 
 <SqlLogicTest id="reference/sql/expressions/collations/default" />
 
-The server-wide value lasts until `RESET` or a server restart:
+The value applies to the current session, until `RESET` or the end of the session:
 
 <SqlLogicTest id="reference/sql/expressions/collations/default_reset" />
 
-Only a superuser can change the server-wide value. Other users get an error:
+`SET GLOBAL` changes the default collation of every session on the server that has no value of its own. Only a superuser can do that. Other users get an error:
 
 <SqlLogicTest id="reference/sql/expressions/collations/default_superuser" />
-
-`SET SESSION` changes the default collation of the current session only, and any user can run it:
-
-<SqlLogicTest id="reference/sql/expressions/collations/default_session" />
 
 [SET and RESET](../statements/set.md) describes the scopes of a setting.
 

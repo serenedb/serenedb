@@ -233,3 +233,51 @@ DROP TABLE rsc_rows, rsc_old, rsc_seen;
 onlyif postgres
 statement ok
 DROP FUNCTION rsc_note;
+
+
+# A condition that the key makes true goes away after the returned columns were chosen
+
+statement ok
+CREATE TABLE rsc_rows (id INT, a INT, b TEXT);
+
+
+statement ok
+INSERT INTO rsc_rows VALUES (1, 1, 'x'), (2, 2, 'y'), (3, 3, 'z'), (4, 1, 'u');
+
+
+statement ok
+CREATE TABLE rsc_keys (id INT PRIMARY KEY, a INT);
+
+
+statement ok
+INSERT INTO rsc_keys VALUES (1, 1), (2, 2);
+
+
+query
+DELETE FROM rsc_rows AS r USING rsc_keys AS k WHERE r.a = k.a AND k.a = 1 AND (k.id IS NULL OR k.id IS NOT NULL) RETURNING 'gone' AS done;
+----
+done
+gone
+gone
+
+
+query
+UPDATE rsc_rows AS r SET b = 'n' FROM rsc_keys AS k WHERE r.a = k.a AND (k.id IS NULL OR k.id IS NOT NULL) RETURNING 'changed' AS done;
+----
+done
+changed
+
+
+query
+DELETE FROM rsc_rows AS r USING rsc_keys AS k WHERE r.a = k.a AND (k.id IS NULL OR k.id IS NOT NULL) RETURNING r.b;
+----
+b
+n
+
+
+statement ok
+DROP TABLE rsc_rows;
+
+
+statement ok
+DROP TABLE rsc_keys;

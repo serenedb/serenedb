@@ -533,7 +533,14 @@ optional_idx RemoveUnusedColumns::UnreadSide(LogicalOperator& op) const {
           : op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
               MatchesAtMostOneRow(downCast<LogicalComparisonJoin>(op), side,
                                   true);
-      if (!matches_one_row && (repeats_matter || has_effects(side))) {
+      if (!matches_one_row && repeats_matter) {
+        return {};
+      }
+      const bool is_grouped =
+        matches_one_row &&
+        SourceOfRows(*op.children[side]).type ==
+          LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY;
+      if (!is_grouped && has_effects(side)) {
         return {};
       }
       return side;

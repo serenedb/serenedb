@@ -427,8 +427,12 @@ bool RepeatsMatter(const LogicalOperator& op, const idx_t child,
     case LogicalOperatorType::LOGICAL_ORDER_BY:
     case LogicalOperatorType::LOGICAL_SECURE_VIEW:
     case LogicalOperatorType::LOGICAL_UNION:
+    case LogicalOperatorType::LOGICAL_UNNEST:
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
       return matter_above;
+    case LogicalOperatorType::LOGICAL_GET:
+      return matter_above || downCast<LogicalGet>(op).function.stability !=
+                               FunctionStability::CONSISTENT;
     case LogicalOperatorType::LOGICAL_EXCEPT:
     case LogicalOperatorType::LOGICAL_INTERSECT:
       return downCast<LogicalSetOperation>(op).setop_all;

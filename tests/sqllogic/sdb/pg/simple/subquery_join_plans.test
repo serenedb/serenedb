@@ -208,6 +208,14 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
       COLUMN_DATA_SCAN (est=1)
 
 
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE NOT EXISTS (SELECT 1 FROM sj_plain p WHERE p.v > f.grp AND p.name = '');
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=2000) Table: sj_few; Output: row-count only
+
+
 # What can fail is computed only for the rows that the distinct outer values ask for.
 
 query

@@ -470,7 +470,7 @@ TEST_F(ColumnReaderTest, MergeCopiesArrayColumnBlocks) {
   const auto type =
     duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, kWidth);
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     {
       irs::ColWriter w{dir.Tracker("src")};
@@ -525,7 +525,7 @@ TEST_F(ColumnReaderTest, MergeCopiesFullyLiveRowGroupsOfSourcesWithDeletes) {
     return blocks.subspan(i);
   };
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     {
       irs::ColWriter w{dir.Tracker("src")};
@@ -636,7 +636,7 @@ TEST_F(ColumnReaderTest, CopiedLongStringsReadBack) {
   constexpr uint32_t kRgSize = 4096;
   constexpr irs::field_id kS = 5;
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     {
       irs::ColWriter w{dir.Tracker("src")};
@@ -879,7 +879,7 @@ TEST_F(ColumnReaderTest, CopiesFixedArraysAcrossEncodedBlocks) {
                          irs::Compression compression) {
     using T = decltype(zero);
     SCOPED_TRACE(absl::StrCat(element.ToString(), " ",
-                              magic_enum::enum_name(compression)));
+                              magic_enum::enum_name(compression.kind)));
     const auto type = duckdb::LogicalType::ARRAY(element, kWidth);
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     {
@@ -1023,8 +1023,8 @@ TEST_F(ColumnReaderTest, RowGroupsMoveOverAsTheirOwnCompressionWritesThem) {
       dir, absl::StrCat("src", static_cast<int>(from_compression)));
     const auto& column = *source.Column(kId);
     for (const auto to_compression : kCompressions) {
-      SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(from_compression), " to ",
-                                magic_enum::enum_name(to_compression)));
+      SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(from_compression.kind), " to ",
+                                magic_enum::enum_name(to_compression.kind)));
       const auto options = options_for(to_compression);
       EXPECT_EQ(from_compression == to_compression,
                 irs::ColumnWriter::Copies(column, type, options));
@@ -1574,7 +1574,7 @@ TEST_F(ColumnReaderTest, GathersMatchScanAcrossBlocks) {
   for (const auto& c : cases) {
     for (const auto compression : kCompressions) {
       SCOPED_TRACE(
-        absl::StrCat(c.name, " ", magic_enum::enum_name(compression)));
+        absl::StrCat(c.name, " ", magic_enum::enum_name(compression.kind)));
       tests::IndexDir dir{TestEnv::MemoryRoot()};
       WriteColumn(dir, kId, c.type, c.rows, 4096, c.value_of, compression);
       irs::SegmentReader r = tests::OpenColReader(dir, "seg");
@@ -1660,7 +1660,7 @@ TEST_F(ColumnReaderTest, SharedBeginningsGatherForEverySmallSelection) {
   };
   for (const auto compression :
        {irs::Compression::Default, irs::Compression::Compact}) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     WriteColumn(dir, kId, duckdb::LogicalType::VARCHAR, kRows, 4096, value_of,
                 compression);
@@ -1725,7 +1725,7 @@ TEST_F(ColumnReaderTest, AppendingGathersStopAtTheLastStoredRow) {
     return duckdb::Value::BIGINT(static_cast<int64_t>(g / 100));
   };
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     WriteColumn(dir, kId, duckdb::LogicalType::BIGINT, kRows, 4096, value_of,
                 compression);
@@ -1774,7 +1774,7 @@ TEST_F(ColumnReaderTest, TextRunsOfEveryLengthScanRunByRun) {
     row += run + 1 + (k * 3) % 5;
   }
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     WriteColumn(dir, kId, duckdb::LogicalType::VARCHAR, kRows, 4096, value_of,
                 compression);
@@ -1950,7 +1950,7 @@ TEST_F(ColumnReaderTest, PatchedColumnsReadTheirPatchedValues) {
       const bool missing = !compression;
       SCOPED_TRACE(absl::StrCat(
         c.name, " ",
-        missing ? "missing" : magic_enum::enum_name(*compression)));
+        missing ? "missing" : magic_enum::enum_name(compression->kind)));
       tests::IndexDir dir{TestEnv::MemoryRoot()};
       WriteColumn(dir, kId, c.type, kRows, 4096, c.base,
                   compression.value_or(irs::Compression::Default));
@@ -2134,7 +2134,7 @@ TEST_F(ColumnReaderTest, NestedGathersMatchScan) {
   for (const auto& c : cases) {
     for (const auto compression : kCompressions) {
       SCOPED_TRACE(
-        absl::StrCat(c.name, " ", magic_enum::enum_name(compression)));
+        absl::StrCat(c.name, " ", magic_enum::enum_name(compression.kind)));
       tests::IndexDir dir{TestEnv::MemoryRoot()};
       WriteColumn(dir, kId, c.type, c.rows, 4096, c.value_of, compression);
       irs::SegmentReader r = tests::OpenColReader(dir, "seg");
@@ -2822,7 +2822,7 @@ TEST_F(ColumnReaderTest, SameColumnsGiveTheSameFileSize) {
   constexpr uint64_t kRows = 1000;
   tests::IndexDir mem{TestEnv::MemoryRoot()};
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     std::vector<uint64_t> lengths;
     for (int file = 0; file != 16; ++file) {
       const auto name =
@@ -3127,7 +3127,7 @@ TEST_F(ColumnReaderTest, GatherStructDenseKeepsFieldsOnOneRow) {
   for (const bool nulls : {false, true}) {
     for (const auto compression : kCompressions) {
       SCOPED_TRACE(testing::Message() << "nulls " << nulls << ", "
-                                      << magic_enum::enum_name(compression));
+                                      << magic_enum::enum_name(compression.kind));
       auto s_valid = [&](uint64_t g) { return !nulls || g % 7 != 0; };
       tests::IndexDir dir{TestEnv::MemoryRoot()};
       {
@@ -3547,7 +3547,7 @@ TEST_F(ColumnReaderTest, VectorReadsInRandomOrderLandOnTheirRows) {
     }
   };
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     ASSERT_NO_FATAL_FAILURE(check(random, compression));
     ASSERT_NO_FATAL_FAILURE(check(tenths, compression));
   }
@@ -3772,7 +3772,7 @@ TEST_F(ColumnReaderTest, ListsReadBackBesideARowGroupOfEmptyLists) {
   for (const auto& [id, compression] : cases) {
     const duckdb::LogicalType child{id};
     SCOPED_TRACE(
-      absl::StrCat(child.ToString(), " ", magic_enum::enum_name(compression)));
+      absl::StrCat(child.ToString(), " ", magic_enum::enum_name(compression.kind)));
     const auto ltype = duckdb::LogicalType::LIST(child);
     const auto make_row = [&](uint64_t g) {
       std::vector<duckdb::Value> items;
@@ -6661,7 +6661,7 @@ TEST_F(ColumnReaderTest, FooterBlocksWithoutTheirPoolOfPiecesAreRejected) {
                                       (g * 7919) % 100003)};
   };
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     const irs::ColumnWriterOptions options{.compression = compression};
     EXPECT_NE("", ReadWithCorruptedFooter(
                     duckdb::LogicalType::VARCHAR, options, urls, lost,

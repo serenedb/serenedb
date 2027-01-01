@@ -67,7 +67,7 @@ struct ParsedColumn {
   std::optional<ParsedIdentity> identity;
   sdb::catalog::Column::Content content = sdb::catalog::Column::Content::Plain;
   bool serial = false;
-  irs::Compression compression = irs::Compression::Default;
+  irs::Compression compression;
 };
 
 struct ParsedConstraint {

@@ -2142,7 +2142,7 @@ TEST_P(MergeWriterTestCase, MergesWriteAColumnInItsDeclaredCompression) {
   }
   std::unordered_map<irs::Compression, uint64_t> bytes;
   for (const auto compression : tests::kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     const irs::FunctionFieldOptions field_options{
       [compression](irs::field_id id) {
         return irs::ColumnOptions{.compression = id == kTextId

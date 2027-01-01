@@ -32,6 +32,7 @@
 #include <utility>
 
 #include "iresearch/formats/segment_file.hpp"
+#include "iresearch/io/files/path.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -64,6 +65,7 @@ void AppendPart(ColumnMeta& meta, ColumnMeta& part) {
 
 ColWriter::ColWriter(FileTracker& tracker, PartOrder order)
   : _tracker{tracker},
+    _remote{duckdb::Path::IsRemote(tracker.Root())},
     _file{
       [&tracker] { return format_utils::PrepareOutput(tracker, kColFile); }},
     _write_ctx{irs::Runtime::Get().Buffers(), _file},
@@ -88,9 +90,9 @@ ColumnWriter& ColWriter::Open(
   field_id id, duckdb::LogicalType type,
   absl::FunctionRef<ColumnWriterOptions()> declared) {
   const auto make_options = [&] {
-    auto options = declared();
+    const auto options = declared();
     SDB_ASSERT(options.row_group_size != 0);
-    return options;
+    return ForStorage(options);
   };
   if (const auto it = _by_id.find(id); it != _by_id.end()) {
     auto& column = _columns[it->second];
@@ -105,6 +107,12 @@ ColumnWriter& ColWriter::Open(
   auto& added = _columns.back().front().writer;
   added = std::move(writer);
   return *added;
+}
+
+ColumnWriterOptions ColWriter::ForStorage(
+  ColumnWriterOptions options) const noexcept {
+  options.compression = options.compression.For(_remote);
+  return options;
 }
 
 ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
@@ -167,8 +175,9 @@ ColumnWriter& ColWriter::OpenColumnPart(field_id id, uint32_t part,
              options.distinct == DistinctStats::None);
   auto& writer = PartOf(id, part).writer;
   SDB_ASSERT(!writer);
-  writer = std::make_unique<ColumnWriter>(*this, id, std::move(type), options,
-                                          false, first_row);
+  writer = std::make_unique<ColumnWriter>(*this, id, std::move(type),
+                                          ForStorage(options), false,
+                                          first_row);
   return *writer;
 }
 

@@ -179,7 +179,7 @@ std::string ParsedColumn::ToString() const {
   }
   if (compression != irs::Compression::Default) {
     absl::StrAppend(&sql, " USING COMPRESSION ",
-                    sdb::catalog::NameOf(compression));
+                    sdb::catalog::CompressionText(compression));
   }
   return sql;
 }

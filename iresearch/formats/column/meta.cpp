@@ -129,7 +129,9 @@ void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta) {
                });
   s.WritePropertyWithDefault(7, "distinct", meta.distinct);
   s.WritePropertyWithDefault<uint8_t>(
-    8, "compression", static_cast<uint8_t>(meta.compression), 0);
+    8, "compression", std::to_underlying(meta.compression.kind), 0);
+  s.WritePropertyWithDefault<float>(9, "ns_per_bit",
+                                    meta.compression.ns_per_bit, 0);
 }
 
 ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d) {
@@ -154,8 +156,11 @@ ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d) {
       return rg;
     });
   d.ReadPropertyWithDefault(7, "distinct", meta.distinct);
-  meta.compression = Compression{
-    d.ReadPropertyWithExplicitDefault<uint8_t>(8, "compression", 0)};
+  meta.compression = {
+    .kind = CompressionKind{
+      d.ReadPropertyWithExplicitDefault<uint8_t>(8, "compression", 0)},
+    .ns_per_bit =
+      d.ReadPropertyWithExplicitDefault<float>(9, "ns_per_bit", 0)};
   return meta;
 }
 

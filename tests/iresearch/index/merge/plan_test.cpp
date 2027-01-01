@@ -450,7 +450,7 @@ TEST_F(MergePlanTest, SplitUnitsMergeInAnyOrder) {
 
 TEST_F(MergePlanTest, SplitTextMergesInEveryConfig) {
   for (const auto compression : tests::kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     ResetMerge();
     const irs::FunctionFieldOptions options{
       Compressed(kTextColumn, compression),
@@ -650,7 +650,7 @@ TEST_F(ColumnSplitTest, SplitTextPartsCompressWithPoolsOfTheirOwn) {
   RemoveTerms(*_writer, kIdField, removed);
   for (const auto compression :
        {irs::Compression::Default, irs::Compression::Compact}) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     _merge_columns = Compressed(kText, compression);
     const auto out = MemoryDir();
     std::span<const irs::MergeUnit> units;
@@ -1674,7 +1674,7 @@ TEST_F(ColumnCopyTest, ColumnsHoldingVariantsAreCopied) {
 
 TEST_F(ColumnCopyTest, LongTextsAreCopiedInEveryConfig) {
   for (const auto compression : tests::kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     _dir = MemoryDir();
     _merge_columns = Compressed(kText, compression);
     _writer = OpenWriter(_dir, WriterOptions(kRowGroup, _merge_columns));

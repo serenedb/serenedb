@@ -46,6 +46,12 @@ using namespace irs::encoding;
 
 using Random = std::mt19937_64;
 
+constexpr NumberConfig kThoroughNumbers{
+  .bit_price = kSizeOnly,
+  .sampled_blocks = 4,
+  .looks_twice = true,
+};
+
 template<typename U>
 struct Pattern {
   std::string_view name;
@@ -514,7 +520,7 @@ TYPED_TEST_SUITE(NumbersTest, Stored);
 TYPED_TEST(NumbersTest, EveryPatternAndSizeComesBack) {
   using U = TypeParam;
   Random gen{9};
-  const std::array configs{NumberConfig{}, kCompactNumbers};
+  const std::array configs{NumberConfig{}, kThoroughNumbers};
   for (const auto& pattern : Patterns<U>()) {
     for (const size_t rows :
          {size_t{1}, size_t{2}, size_t{33}, size_t{1023}, size_t{1024},
@@ -665,7 +671,7 @@ TYPED_TEST(NumbersTest, EveryBlockOfRisingValuesHasBounds) {
   constexpr size_t kRows = 30 * kBlockRows + 77;
   constexpr uint64_t kMost = std::numeric_limits<U>::max();
   for (const uint64_t rare : {40, 700, 5000}) {
-    for (const auto& config : {NumberConfig{}, kCompactNumbers}) {
+    for (const auto& config : {NumberConfig{}, kThoroughNumbers}) {
       uint64_t at = 0;
       const auto values = Fill<U>(kRows, [&](size_t) {
         at += gen() % rare == 0 ? gen() % (kMost / (2 * kRows / rare) + 1)
@@ -701,7 +707,7 @@ TYPED_TEST(NumbersTest, ARunFromTheFirstRowOfABlockToItsLastIsKnown) {
   constexpr size_t kRows = 60 * kBlockRows + 77;
   size_t checked = 0;
   for (const uint64_t longest : {2, 9, 40}) {
-    for (const auto& config : {NumberConfig{}, kCompactNumbers}) {
+    for (const auto& config : {NumberConfig{}, kThoroughNumbers}) {
       std::vector<U> values;
       while (values.size() < kRows) {
         const size_t quarters = 1 + gen() % longest;
@@ -738,7 +744,7 @@ TYPED_TEST(NumbersTest, OnlyBlocksWithExceptionsHaveNoBounds) {
   constexpr size_t kRows = 40 * kBlockRows + 77;
   constexpr U kUsual = 32;
   size_t checked = 0;
-  for (const auto& config : {NumberConfig{}, kCompactNumbers}) {
+  for (const auto& config : {NumberConfig{}, kThoroughNumbers}) {
     auto values =
       Fill<U>(kRows, [&](size_t) { return kUsual + gen() % kUsual; });
     for (size_t block = 0; block < BlocksOf(kRows); block += 3) {
@@ -768,7 +774,7 @@ TEST(NumberIdsTest, TimeMachineAndCounterOfAnIdStandApart) {
   constexpr size_t kRows = 40 * kBlockRows;
   const auto bits = [&](const std::vector<uint64_t>& values) {
     double least = 64;
-    for (const auto& config : {NumberConfig{}, kCompactNumbers}) {
+    for (const auto& config : {NumberConfig{}, kThoroughNumbers}) {
       NumberWriter writer{config};
       Buffer bytes;
       writer.Write<uint64_t>({.values = values}, bytes);
@@ -831,7 +837,7 @@ TYPED_TEST(DecimalsTest, EveryFloatComesBackBitForBit) {
       for (size_t i = 0; i != rows; ++i) {
         values[i] = std::bit_cast<U>(shapes[shape](i));
       }
-      for (const auto& config : {NumberConfig{}, kCompactNumbers}) {
+      for (const auto& config : {NumberConfig{}, kThoroughNumbers}) {
         SCOPED_TRACE(testing::Message()
                      << "shape " << shape << ", " << rows << " rows");
         std::string text;
@@ -847,7 +853,7 @@ TEST(NumberCursorTest, CopiesAnyRangeAndPicksAnyRows) {
   Random gen{14};
   for (const auto& pattern : Patterns<uint32_t>()) {
     const auto values = pattern.make(5000, gen);
-    for (const auto& config : {NumberConfig{}, kCompactNumbers}) {
+    for (const auto& config : {NumberConfig{}, kThoroughNumbers}) {
       WrittenNumbers<uint32_t> written{values, config};
       SCOPED_TRACE(testing::Message() << pattern.name << ": " << written.text);
       NumberCursor<uint32_t> cursor{std::move(written.numbers)};

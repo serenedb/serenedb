@@ -45,13 +45,6 @@ struct NumberConfig {
   }
 };
 
-inline constexpr NumberConfig kCompactNumbers{
-  .bit_price = kSizeOnly,
-  .slack = 1.05,
-  .sampled_blocks = 4,
-  .looks_twice = true,
-};
-
 using AnyRows = std::span<const uint8_t>;
 
 template<typename U>

@@ -147,7 +147,7 @@ TEST_F(DictionaryTest, EveryVectorRefersToTheDictionaryOfItsRowGroup) {
   constexpr uint32_t kRowGroup = 2 * STANDARD_VECTOR_SIZE;
   constexpr uint64_t kRows = 3 * kRowGroup;
   for (const auto compression : tests::kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     Write(dir, kRows, kRowGroup, kStatus, compression);
     const Opened opened{dir};
@@ -176,7 +176,7 @@ TEST_F(DictionaryTest, EntriesAreInOrderAndHoldANullOnlyIfTheRowsDo) {
     }
     absl::c_sort(sorted);
     for (const auto compression : tests::kCompressions) {
-      SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(compression),
+      SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(compression.kind),
                                 nulls ? " with nulls" : " without nulls"));
       tests::IndexDir dir{TestEnv::MemoryRoot()};
       Write(dir, kRows, kRows, value, compression);
@@ -262,7 +262,7 @@ TEST_F(DictionaryTest, RowsInAnyOrderComeOnceAndByEntry) {
         for (const duckdb::idx_t window :
              {duckdb::idx_t{STANDARD_VECTOR_SIZE}, duckdb::idx_t{1000}}) {
           SCOPED_TRACE(absl::StrCat(name, ", ",
-                                    magic_enum::enum_name(compression), ", ",
+                                    magic_enum::enum_name(compression.kind), ", ",
                                     tested, ", ", window, " rows at once"));
           std::map<Text, size_t> found;
           std::vector<std::vector<Text>> groups(3);
@@ -305,7 +305,7 @@ TEST_F(DictionaryTest, RowsInAnyOrderComeOnceAndByEntry) {
       }
       for (const auto& [tested, filter, keeps] : filters) {
         SCOPED_TRACE(absl::StrCat(name, ", ",
-                                  magic_enum::enum_name(compression), ", ",
+                                  magic_enum::enum_name(compression.kind), ", ",
                                   tested, ", each value once"));
         auto state =
           column.InitScan(std::make_shared<irs::ReadContext>(opened.reader));
@@ -609,9 +609,9 @@ TEST_F(DictionaryTest, TextsOutliveTheirReader) {
   for (const bool mapped : {false, true}) {
     for (const auto compression : tests::kCompressions) {
       SCOPED_TRACE(absl::StrCat(mapped ? "mapped " : "in memory ",
-                                magic_enum::enum_name(compression)));
+                                magic_enum::enum_name(compression.kind)));
       const auto path =
-        test_dir() / std::string{magic_enum::enum_name(compression)};
+        test_dir() / std::string{magic_enum::enum_name(compression.kind)};
       if (mapped) {
         std::filesystem::create_directories(path);
       }
@@ -708,7 +708,7 @@ TEST_F(DictionaryTest, PointReadsAlternateBetweenRowGroupsOfEveryKind) {
     }
   };
   for (const auto compression : tests::kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     Write(dir, kRows, kGroup, value, compression);
     const Opened opened{dir};

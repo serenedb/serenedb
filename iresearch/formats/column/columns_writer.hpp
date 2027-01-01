@@ -138,6 +138,8 @@ class ColWriter final {
 
   using Column = absl::InlinedVector<ColumnEntry, 1>;
 
+  ColumnWriterOptions ForStorage(ColumnWriterOptions options) const noexcept;
+
   ColumnWriter& Open(field_id id, duckdb::LogicalType type,
                      absl::FunctionRef<ColumnWriterOptions()> declared);
 
@@ -152,6 +154,7 @@ class ColWriter final {
   static ColumnMeta Assemble(Column& column);
 
   FileTracker& _tracker;
+  const bool _remote;
   const IndexFieldOptions* _field_options = nullptr;
   bool _committed = false;
   bool _deferred = false;

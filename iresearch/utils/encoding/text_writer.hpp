@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -38,16 +39,20 @@
 namespace irs::encoding {
 
 struct TextConfig {
+  static TextConfig At(double ns_per_bit) noexcept {
+    constexpr double kLevelNanos = 9.6;
+    constexpr double kBinnedNanos = 0.036;
+    return {
+      .prices = {.level = static_cast<uint32_t>(
+                   std::lround(kLevelNanos / ns_per_bit))},
+      .binned = 1 - kBinnedNanos / ns_per_bit,
+    };
+  }
+
   LearnConfig learn;
   SharePrices prices;
   double binned = 0.88;
   bool shapes = true;
-};
-
-inline constexpr TextConfig kCompactTexts{
-  .learn = {.share = 0.4, .least = 4},
-  .prices = {.level = 8},
-  .binned = 1,
 };
 
 struct TextInput {

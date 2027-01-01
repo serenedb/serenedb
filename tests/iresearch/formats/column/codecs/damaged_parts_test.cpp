@@ -232,7 +232,7 @@ class DamagedPartsTest : public TestBase {
     shortened.rows = std::min<uint64_t>(c.rows, 4096);
     const auto rows = ExpectedRows(shortened);
     for (const auto compression : kCompressions) {
-      SCOPED_TRACE(magic_enum::enum_name(compression));
+      SCOPED_TRACE(magic_enum::enum_name(compression.kind));
       tests::IndexDir dir{TestEnv::MemoryRoot()};
       ASSERT_NO_FATAL_FAILURE(Write(dir, c.type, rows, compression));
       auto meta = dir.ReadMeta(kSeg);
@@ -344,7 +344,7 @@ TEST_F(DamagedPartsTest, PartsOfListsOfTheWrongSizeAreRefused) {
      }},
   };
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     ASSERT_NO_FATAL_FAILURE(Write(dir, type, rows, compression));
     for (const auto& [name, part] : parts) {

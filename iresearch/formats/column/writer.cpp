@@ -214,7 +214,7 @@ ColumnBlockMeta& ColumnWriter::PutPart(const duckdb::LogicalType& type,
   const size_t front_size =
     written.kind == codecs::Kind::Texts ? written.front_size : bytes.size();
   if (Relates(written.kind) && rows == _related_rows &&
-      _options.compression != Compression::None) {
+      _options.compression.kind != CompressionKind::None) {
     codecs::EncodedPart part{
       .physical = type.InternalType(),
       .kind = written.kind,

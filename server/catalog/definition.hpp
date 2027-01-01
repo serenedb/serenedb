@@ -219,7 +219,7 @@ struct Column {
   StoredExpression value;
   Content content = Content::Plain;
   Identity identity = Identity::None;
-  irs::Compression compression = irs::Compression::Default;
+  irs::Compression compression;
 };
 
 struct Constraint {
@@ -328,7 +328,7 @@ struct IndexKey {
 
 struct IncludedColumn {
   Oid column = 0;
-  irs::Compression compression = irs::Compression::Default;
+  irs::Compression compression;
   irs::DistinctStats distinct = irs::DistinctStats::None;
   StoredExpression expression;
 };

@@ -193,15 +193,46 @@ enum class DistinctStats : uint8_t {
   Exact,
 };
 
-enum class Compression : uint8_t {
+enum class CompressionKind : uint8_t {
   Default,
   Compact,
   None,
 };
 
+struct Compression {
+  static constexpr float kOfStorage = -1;
+  static constexpr float kLeastNs = 0.3F;
+
+  static const Compression Default;
+  static const Compression Compact;
+  static const Compression None;
+
+  auto operator<=>(const Compression&) const = default;
+
+  Compression For(bool remote) const noexcept {
+    constexpr float kOfLocal = 0.6F;
+    constexpr float kOfRemote = 2;
+    if (kind != CompressionKind::Compact) {
+      return {.kind = kind, .ns_per_bit = kLeastNs};
+    }
+    return {.kind = kind,
+            .ns_per_bit = ns_per_bit != kOfStorage ? ns_per_bit
+                             : remote                    ? kOfRemote
+                                                         : kOfLocal};
+  }
+
+  CompressionKind kind = CompressionKind::Default;
+  float ns_per_bit = kOfStorage;
+};
+
+inline constexpr Compression Compression::Default{};
+inline constexpr Compression Compression::Compact{
+  .kind = CompressionKind::Compact};
+inline constexpr Compression Compression::None{.kind = CompressionKind::None};
+
 struct ColumnOptions {
   bool skip_validity = false;
-  Compression compression = Compression::Default;
+  Compression compression;
   DistinctStats distinct = DistinctStats::None;
   std::optional<AnnInfo> ann_info;
 };

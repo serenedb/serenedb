@@ -136,6 +136,8 @@ struct ColumnTokenizer {
 
 class IndexConfig final : public irs::IndexFieldOptions {
  public:
+  using ColumnCompression =
+    irs::containers::FlatHashMap<irs::field_id, irs::Compression>;
   using Fields = irs::containers::NodeHashMap<irs::field_id, FormField>;
 
   IndexConfig(std::vector<FormKey> index_keys, Fields index_fields);
@@ -183,8 +185,8 @@ class IndexConfig final : public irs::IndexFieldOptions {
   const std::vector<FormKey> keys;
   const Fields fields;
   std::optional<irs::ScorerOptions> top_k_scorer;
-  irs::Compression compression = irs::Compression::Default;
-  irs::containers::FlatHashSet<irs::field_id> compact_columns;
+  irs::Compression compression;
+  ColumnCompression column_compression;
   irs::containers::FlatHashSet<irs::field_id> table_columns;
   std::vector<ConstraintKey> constraint_keys;
   std::vector<std::string> expression_texts;

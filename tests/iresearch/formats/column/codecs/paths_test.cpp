@@ -66,7 +66,7 @@ class ColumnPathsTest : public TestBase {
     SCOPED_TRACE(c.name);
     const auto rows = ExpectedRows(c);
     for (const auto compression : kCompressions) {
-      SCOPED_TRACE(magic_enum::enum_name(compression));
+      SCOPED_TRACE(magic_enum::enum_name(compression.kind));
       tests::IndexDir dir{TestEnv::MemoryRoot()};
       ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows, compression));
       irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
@@ -161,7 +161,7 @@ TEST_F(ColumnPathsTest, EveryPartOfAMappedFileIsReadInPlace) {
     const auto rows = ExpectedRows(c);
     for (const auto compression : kCompressions) {
       SCOPED_TRACE(
-        absl::StrCat(c.name, ", ", magic_enum::enum_name(compression)));
+        absl::StrCat(c.name, ", ", magic_enum::enum_name(compression.kind)));
       const auto path =
         test_dir() /
         absl::StrCat("mapped ", c.name, " ", static_cast<int>(compression));

@@ -92,7 +92,7 @@ ColumnCollation <- 'COLLATE' DottedIdentifier
 ColumnCompression <- 'USING' 'COMPRESSION' CompressionName
 CompressionName <- DefaultCompression / NamedCompression
 DefaultCompression <- 'DEFAULT'
-NamedCompression <- ColIdOrString
+NamedCompression <- ColIdOrString OptionList?
 
 KeyActions <- UpdateFirstKeyActions / DeleteFirstKeyActions
 UpdateFirstKeyActions <- UpdateAction DeleteAction?

@@ -203,7 +203,7 @@ class ColumnStatisticsTest : public TestBase {
       absl::c_find_if(rows, [](const Value& v) { return !v.IsNull(); });
     const auto other = some == rows.end() ? Value{c.type} : *some;
     for (const auto compression : kCompressions) {
-      SCOPED_TRACE(magic_enum::enum_name(compression));
+      SCOPED_TRACE(magic_enum::enum_name(compression.kind));
       tests::IndexDir dir{TestEnv::MemoryRoot()};
       ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows, compression));
       irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
@@ -316,7 +316,7 @@ void CheckFloatBits(const LogicalType& type) {
   for (const auto& shape : FloatShapes<T>()) {
     for (const auto compression : kCompressions) {
       SCOPED_TRACE(absl::StrCat(type.ToString(), " ", shape.name, " ",
-                                magic_enum::enum_name(compression)));
+                                magic_enum::enum_name(compression.kind)));
       tests::IndexDir dir{TestEnv::MemoryRoot()};
       {
         irs::ColWriter w{dir.Tracker(kSeg)};
@@ -464,7 +464,7 @@ TEST_F(ColumnStatisticsTest, RowGroupsOfNullsStoreNothing) {
     const auto rows = ExpectedRows(c);
     for (const auto compression : kCompressions) {
       SCOPED_TRACE(
-        absl::StrCat(c.name, ", ", magic_enum::enum_name(compression)));
+        absl::StrCat(c.name, ", ", magic_enum::enum_name(compression.kind)));
       tests::IndexDir dir{TestEnv::MemoryRoot()};
       ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows, compression));
       irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
@@ -534,7 +534,7 @@ TEST_F(ColumnStatisticsTest, NullsOfNestedColumnsAreCountedPerRowGroup) {
     const auto rows = ExpectedRows(c);
     for (const auto compression : kCompressions) {
       SCOPED_TRACE(
-        absl::StrCat(c.name, ", ", magic_enum::enum_name(compression)));
+        absl::StrCat(c.name, ", ", magic_enum::enum_name(compression.kind)));
       tests::IndexDir dir{TestEnv::MemoryRoot()};
       ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows, compression));
       irs::SegmentReader r = tests::OpenColReader(dir, kSeg);

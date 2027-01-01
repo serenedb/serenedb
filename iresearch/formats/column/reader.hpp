@@ -112,7 +112,7 @@ struct ColumnMeta {
   std::vector<ColumnMeta> children;
   std::vector<VariantRgMeta> variant_rgs;
   std::shared_ptr<duckdb::DistinctStatistics> distinct;
-  Compression compression = Compression::Default;
+  Compression compression;
 };
 
 void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta);

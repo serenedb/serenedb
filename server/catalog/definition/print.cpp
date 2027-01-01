@@ -644,7 +644,7 @@ duckdb::ParsedIndexKey Parsed(const Printer&, const IncludedColumn& column,
   duckdb::ParsedIndexKey parsed{.expression = std::move(attribute)};
   Options options;
   if (column.compression != irs::Compression::Default) {
-    options.emplace(kCompressionOption, NameOf(column.compression));
+    options.emplace(kCompressionOption, CompressionText(column.compression));
   }
   if (column.distinct != irs::DistinctStats::None) {
     options.emplace("distinct", absl::AsciiStrToLower(

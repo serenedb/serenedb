@@ -212,7 +212,7 @@ std::shared_ptr<const IndexConfig> TableConfig(
   std::vector<std::string> texts;
   IndexConfig::Fields fields;
   std::vector<ConstraintKey> constraint_keys;
-  irs::containers::FlatHashSet<irs::field_id> compact;
+  IndexConfig::ColumnCompression column_compression;
   irs::containers::FlatHashSet<irs::field_id> columns;
   for (const auto* parts : all) {
     for (const auto& index : parts->indexes) {
@@ -234,8 +234,8 @@ std::shared_ptr<const IndexConfig> TableConfig(
     }
     for (const auto& column : parts->columns) {
       columns.insert(column.id);
-      if (column.compression == irs::Compression::Compact) {
-        compact.insert(column.id);
+      if (column.compression != irs::Compression::Default) {
+        column_compression.emplace(column.id, column.compression);
       }
     }
   }
@@ -249,7 +249,7 @@ std::shared_ptr<const IndexConfig> TableConfig(
   }
   config->row_group_size = options.row_group_size;
   config->compression = options.compression;
-  config->compact_columns = std::move(compact);
+  config->column_compression = std::move(column_compression);
   config->table_columns = std::move(columns);
   config->constraint_keys = std::move(constraint_keys);
   config->expression_texts = std::move(texts);
@@ -413,7 +413,7 @@ StoreOptions OptionsOf(const catalog::Options& options) {
   std::string compression;
   read(catalog::kCompressionOption, compression);
   if (!compression.empty()) {
-    result.compression = catalog::CompressionNamed(compression);
+    result.compression = catalog::CompressionOf(compression);
   }
   return result;
 }

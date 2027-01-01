@@ -81,7 +81,9 @@ size_t FindsNeedle(Texts& texts, const PoolView& pool, const Group& group,
 
 void Check(std::vector<Group> groups, bool sorted, bool compact,
            std::string* described = nullptr) {
-  NumberWriter numbers{compact ? kCompactNumbers : NumberConfig{}};
+  NumberWriter numbers{{.bit_price = compact ? kSizeOnly : 0.3,
+                        .sampled_blocks = compact ? size_t{4} : size_t{2},
+                        .looks_twice = compact}};
   TextWriter writer{numbers};
   Random gen{16};
   PiecePool pool;
@@ -110,7 +112,7 @@ void Check(std::vector<Group> groups, bool sorted, bool compact,
                                    .shared = shared,
                                    .bytes = bytes,
                                    .holds_ends = holds_ends},
-                                  compact ? kCompactTexts : TextConfig{}, pool,
+                                  TextConfig::At(compact ? kSizeOnly : 0.3), pool,
                                   part));
   }
   Buffer pool_bytes;

@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <string>
 #include <string_view>
 
 #include "iresearch/index/column_info.hpp"
@@ -27,9 +28,10 @@
 namespace sdb::catalog {
 
 inline constexpr std::string_view kCompressionOption = "compression";
+inline constexpr std::string_view kNsPerBit = "ns_per_bit";
 
-std::string_view NameOf(irs::Compression compression) noexcept;
+std::string CompressionText(const irs::Compression& compression);
 
-irs::Compression CompressionNamed(std::string_view name);
+irs::Compression CompressionOf(std::string_view text);
 
 }  // namespace sdb::catalog

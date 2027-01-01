@@ -156,7 +156,7 @@ class TextOutputsTest : public TestBase {
         rows.push_back(Expected(text, output));
       }
       for (const auto compression : kCompressions) {
-        SCOPED_TRACE(magic_enum::enum_name(compression));
+        SCOPED_TRACE(magic_enum::enum_name(compression.kind));
         tests::IndexDir dir{TestEnv::MemoryRoot()};
         ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, texts, compression));
         irs::SegmentReader r = tests::OpenColReader(dir, kSeg);

@@ -1334,8 +1334,8 @@ constexpr NamedVariable kSettings[] = {
       "default.",
       [] { return duckdb::Value{"default"}; },
       [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-        value = duckdb::Value{catalog::NameOf(
-          catalog::CompressionNamed(duckdb::StringValue::Get(value)))};
+        value = duckdb::Value{catalog::CompressionText(
+          catalog::CompressionOf(duckdb::StringValue::Get(value)))};
       },
     },
   },

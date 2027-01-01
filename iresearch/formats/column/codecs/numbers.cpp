@@ -939,7 +939,7 @@ WrittenPart NumberCollector<T>::Write(const PartTarget& target) {
   auto& bytes = target.encoder.bytes;
   const auto values = target.encoder.Values<U>(count);
   _rows.Read(values.data());
-  if (target.compression == Compression::None) {
+  if (target.compression.kind == CompressionKind::None) {
     return Plain(values, std::move(stats), bytes);
   }
   std::fill_n(values.begin(), _leading, values[_leading]);

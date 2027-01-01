@@ -178,7 +178,7 @@ TEST_F(RelatedColumnsTest, ColumnsThatFollowFromAnotherReadBack) {
       for (const auto compression : kCompressions) {
         SCOPED_TRACE(absl::StrCat(source.name,
                                   source_has_nulls ? " with nulls, " : ", ",
-                                  magic_enum::enum_name(compression)));
+                                  magic_enum::enum_name(compression.kind)));
         Compress(table, compression);
         tests::IndexDir dir{TestEnv::MemoryRoot()};
         WriteTable(dir, kSeg, table);
@@ -209,7 +209,7 @@ void CheckEqualColumns(const std::vector<Shape>& shapes) {
       });
       for (const auto compression : kCompressions) {
         SCOPED_TRACE(absl::StrCat(shape.name, nulls ? " with nulls, " : ", ",
-                                  magic_enum::enum_name(compression)));
+                                  magic_enum::enum_name(compression.kind)));
         const Table table{
           {"first", shape.type, rows, compression},
           {"second", shape.type, rows, compression},
@@ -332,7 +332,7 @@ TEST_F(RelatedColumnsTest, ColumnsOfDifferentTypesWithTheSameBytesReadBack) {
   const auto random =
     RowsOf(kAllRows, [](uint64_t row) { return Number(Mix(row) >> 2); });
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     Table table;
     for (const auto& values : {wide, random}) {
       for (const auto& type : std::vector<LogicalType>{
@@ -429,7 +429,7 @@ TEST_F(RelatedColumnsTest, NumbersNearAnotherColumnReadBack) {
           SCOPED_TRACE(absl::StrCat(near.type.ToString(), " near ",
                                     source.type.ToString(),
                                     source_has_nulls ? " with nulls, " : ", ",
-                                    magic_enum::enum_name(compression)));
+                                    magic_enum::enum_name(compression.kind)));
           auto written = table;
           if (source_has_nulls) {
             for (uint64_t row = 0; row != kAllRows; ++row) {
@@ -484,7 +484,7 @@ TEST_F(RelatedColumnsTest, NumbersNearThePlacesOfRepeatedListsReadBack) {
             })},
   };
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     Compress(table, compression);
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     WriteTable(dir, kSeg, table);
@@ -592,7 +592,7 @@ TEST_F(RelatedColumnsTest, RowsMissingInASkewedSourceKeepTheirValueElsewhere) {
          {Compression::Default, Compression::Compact}) {
       SCOPED_TRACE(absl::StrCat(most, " times ", unit, ", a null of ",
                                 a_null_of, ", ",
-                                magic_enum::enum_name(compression)));
+                                magic_enum::enum_name(compression.kind)));
       const Table table{
         {"an amount", LogicalType::INTEGER,
          RowsOf(kRowCount,
@@ -799,7 +799,7 @@ TEST_F(RelatedColumnsTest, MergesKeepTheLiveRowsOfEveryColumn) {
     }
     for (const auto& [name, is_deleted] : deletes) {
       SCOPED_TRACE(
-        absl::StrCat(magic_enum::enum_name(compression), ", deleted: ", name));
+        absl::StrCat(magic_enum::enum_name(compression.kind), ", deleted: ", name));
       ASSERT_NO_FATAL_FAILURE(CheckMergedRows({first, second}, is_deleted));
     }
   }

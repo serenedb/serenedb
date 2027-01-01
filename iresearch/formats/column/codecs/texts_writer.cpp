@@ -113,7 +113,7 @@ double PriceOfByte(std::span<const string_t> texts, size_t looked) {
                           0.25 * share(again[2]) + 0.58 / std::max(size, 4.0));
 }
 
-bool PaysDictionary(const DistinctTexts& values, Compression compression,
+bool PaysDictionary(const DistinctTexts& values, double ns_per_bit,
                     Encoder& encoder) {
   const auto texts = values.Texts();
   const auto rows = static_cast<double>(values.Rows() - values.Nulls());
@@ -144,9 +144,10 @@ bool PaysDictionary(const DistinctTexts& values, Compression compression,
   }
   const double in_order =
     static_cast<double>(rising) / static_cast<double>(looked);
+  constexpr double kEntryNanos = 0.6;
   const double code_bits =
     std::log2(entries) * std::min(1.0, 2 * (1 - in_order)) +
-    (compression == Compression::Compact ? 0 : 2);
+    kEntryNanos / ns_per_bit;
   return saved > rows * code_bits;
 }
 
@@ -283,15 +284,13 @@ WrittenPart TextCollector::Write(const PartTarget& target) {
   if (!pool) {
     pool = std::make_unique<encoding::PiecePool>();
   }
-  const auto config = target.compression == Compression::Compact
-                        ? encoding::kCompactTexts
-                        : encoding::TextConfig{};
+  const auto config = TextConfigFor(target.compression);
   encoder.numbers.Configure(NumberConfigFor(target.compression));
   const auto codes = encoder.Values<uint32_t>(_values.Rows());
   _values.ReadCodes(codes.data());
   const auto rows = NullRows(codes, _values.Nulls());
   bytes.push_back(byte_type{0});
-  const bool dictionary = PaysDictionary(_values, target.compression, encoder);
+  const bool dictionary = PaysDictionary(_values, target.compression.ns_per_bit, encoder);
   const auto [head, front_size] =
     dictionary ? WriteDictionary(_values, codes, rows, config, encoder, *pool)
                : WriteInOrder(_values, codes, rows, config, encoder, *pool);

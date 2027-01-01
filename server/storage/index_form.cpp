@@ -96,8 +96,8 @@ IndexConfig::IndexConfig(std::vector<FormKey> index_keys, Fields index_fields)
 }
 
 irs::ColumnOptions IndexConfig::GetColumnOptions(irs::field_id id) const {
-  auto declared =
-    compact_columns.contains(id) ? irs::Compression::Compact : compression;
+  const auto own = column_compression.find(id);
+  auto declared = own == column_compression.end() ? compression : own->second;
   if (const auto* entry = FindEntry(id); entry && entry->IsStored()) {
     auto options = entry->column_options;
     options.compression = std::max(options.compression, declared);

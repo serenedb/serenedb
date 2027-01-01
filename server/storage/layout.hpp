@@ -61,7 +61,7 @@ using NumbersPtr = std::shared_ptr<const Numbers>;
 struct LayoutColumn {
   irs::field_id id = 0;
   duckdb::LogicalType type;
-  irs::Compression compression = irs::Compression::Default;
+  irs::Compression compression;
 };
 
 struct LayoutIndex {

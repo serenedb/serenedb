@@ -166,7 +166,7 @@ TEST_F(RowGroupsTest, RowGroupsOfEverySmallSizeReadBack) {
   for (const uint32_t group : {1, 2, 63, 64, 65, 127, 128, 129, 700}) {
     for (const auto compression : kCompressions) {
       SCOPED_TRACE(
-        absl::StrCat(group, " rows, ", magic_enum::enum_name(compression)));
+        absl::StrCat(group, " rows, ", magic_enum::enum_name(compression.kind)));
       ASSERT_NO_FATAL_FAILURE(CheckWritten(
         TableOf(uint64_t{group} * 3 + group / 2 + 1, group, compression),
         /*every_read=*/group <= 129));
@@ -179,7 +179,7 @@ TEST_F(RowGroupsTest, RowGroupsAroundTheSizeOfABlockReadBack) {
        {1023, 1024, 1025, 1151, 1153, 2047, 2049, 3000}) {
     for (const auto compression : kCompressions) {
       SCOPED_TRACE(
-        absl::StrCat(group, " rows, ", magic_enum::enum_name(compression)));
+        absl::StrCat(group, " rows, ", magic_enum::enum_name(compression.kind)));
       ASSERT_NO_FATAL_FAILURE(CheckWritten(
         TableOf(uint64_t{group} * 2 + group / 2 + 1, group, compression),
         /*every_read=*/group == 1025));
@@ -189,7 +189,7 @@ TEST_F(RowGroupsTest, RowGroupsAroundTheSizeOfABlockReadBack) {
 
 TEST_F(RowGroupsTest, RowGroupsThatStartAnywhereReadBack) {
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     auto table = TableOf(19000, 4096, compression);
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     WriteTable(dir, kSeg, table, {0, 1, 4, 1031, 1032, 5000, 5129, 12000});
@@ -210,7 +210,7 @@ TEST_F(RowGroupsTest, RowGroupsThatStartAnywhereReadBack) {
 TEST_F(RowGroupsTest, EqualColumnsInRowGroupsOfOtherSizesReadBack) {
   constexpr uint64_t kRowCount = 9000;
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     Table table;
     for (const auto& shape : Shapes()) {
       for (const uint32_t group : {4096, 2048, 1000, 4096}) {
@@ -365,7 +365,7 @@ TEST_F(RowGroupsTest, ListsOfNoneAndOfThousandsOfElementsReadBack) {
       });
       for (const auto compression : kCompressions) {
         SCOPED_TRACE(absl::StrCat(shape.name, ", ", group, " rows, ",
-                                  magic_enum::enum_name(compression)));
+                                  magic_enum::enum_name(compression.kind)));
         ASSERT_NO_FATAL_FAILURE(
           CheckWritten({{shape.name, shape.type, rows, compression, group}},
                        /*every_read=*/group == 1000));
@@ -399,7 +399,7 @@ TEST_F(RowGroupsTest, ListsOfEveryTypeBesideRowGroupsWithoutElementsReadBack) {
     });
     for (const auto compression : kCompressions) {
       SCOPED_TRACE(absl::StrCat(type.ToString(), ", ",
-                                magic_enum::enum_name(compression)));
+                                magic_enum::enum_name(compression.kind)));
       ASSERT_NO_FATAL_FAILURE(
         CheckWritten({{type.ToString(), type, rows, compression, kGroup}},
                      /*every_read=*/true));
@@ -410,7 +410,7 @@ TEST_F(RowGroupsTest, ListsOfEveryTypeBesideRowGroupsWithoutElementsReadBack) {
 TEST_F(RowGroupsTest, MergedListsOfNoneAndOfThousandsOfElementsReadBack) {
   constexpr uint32_t kGroup = 1000;
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     std::vector<Table> tables(2);
     for (const auto& shape : NestedShapes()) {
       for (uint64_t at = 0; at != tables.size(); ++at) {
@@ -480,7 +480,7 @@ TEST_F(RowGroupsTest, HundredsOfVeryLongTextsInARowGroupReadBack) {
     const auto rows = RowsOf(2 * kGroup + 170, shape.value);
     for (const auto compression : kCompressions) {
       SCOPED_TRACE(
-        absl::StrCat(shape.name, ", ", magic_enum::enum_name(compression)));
+        absl::StrCat(shape.name, ", ", magic_enum::enum_name(compression.kind)));
       ASSERT_NO_FATAL_FAILURE(
         CheckWritten({{shape.name, shape.type, rows, compression, kGroup}},
                      /*every_read=*/compression == Compression::Default));
@@ -491,7 +491,7 @@ TEST_F(RowGroupsTest, HundredsOfVeryLongTextsInARowGroupReadBack) {
 TEST_F(RowGroupsTest, MergedVeryLongTextsReadBack) {
   constexpr uint32_t kGroup = 300;
   for (const auto compression : {Compression::Default, Compression::Compact}) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     std::vector<Table> tables(2);
     for (const auto& shape : LongTexts()) {
       for (uint64_t at = 0; at != tables.size(); ++at) {
@@ -709,7 +709,7 @@ TEST_F(RowGroupsTest, RowGroupsOfOneValueSurviveMerges) {
     }
   };
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     std::vector<Table> tables(2);
     for (const auto& pair : pairs) {
       for (uint64_t at = 0; at != tables.size(); ++at) {

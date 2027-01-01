@@ -695,8 +695,18 @@ irs::Compression PEGTransformerFactory::TransformDefaultCompression(
 }
 
 irs::Compression PEGTransformerFactory::TransformNamedCompression(
-  PEGTransformer&, const Identifier& name) {
-  return sdb::catalog::CompressionNamed(name.GetIdentifierName());
+  PEGTransformer&, const Identifier& name,
+  const std::optional<ParsedOptions>& options) {
+  std::string text{name.GetIdentifierName()};
+  if (options) {
+    text += '(';
+    for (const auto& [option, value] : *options) {
+      absl::StrAppend(&text, text.back() == '(' ? "" : ", ", option, " = ",
+                      value ? value->ToString() : "");
+    }
+    text += ')';
+  }
+  return sdb::catalog::CompressionOf(text);
 }
 
 bool PEGTransformerFactory::TransformUpdateFirstKeyActions(

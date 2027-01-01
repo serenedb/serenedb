@@ -172,7 +172,7 @@ std::string AlterTableInfo::ToString(const Action& action) {
       [&](const SetCompression& set) {
         return absl::StrCat(
           "ALTER COLUMN ", SQLIdentifier::ToString(set.column),
-          " SET COMPRESSION ", sdb::catalog::NameOf(set.compression));
+          " SET COMPRESSION ", sdb::catalog::CompressionText(set.compression));
       },
       [&](const AddConstraint& add) {
         return absl::StrCat(

@@ -518,7 +518,7 @@ void ReadIncludedOptions(duckdb::ClientContext& context, std::string_view name,
   for (const auto& [option, value] : options) {
     if (option == catalog::kCompressionOption) {
       included.compression =
-        catalog::CompressionNamed(key.ReadText(option, value));
+        catalog::CompressionOf(key.ReadText(option, value));
     } else if (option == kDistinct) {
       included.distinct = ReadDistinct(context, key, value, type);
     } else {

@@ -289,7 +289,7 @@ duckdb::Value CheckedOption(duckdb::ClientContext& context,
   if (name == kCompressionOption && !value.IsNull()) {
     const auto text = value.CastAs(context, duckdb::LogicalType::VARCHAR);
     return duckdb::Value{
-      NameOf(CompressionNamed(duckdb::StringValue::Get(text)))};
+      CompressionText(CompressionOf(duckdb::StringValue::Get(text)))};
   }
   return connector::ValidateSetting(context, name, value);
 }

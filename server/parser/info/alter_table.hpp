@@ -82,7 +82,7 @@ struct AlterTableInfo final : AlterInfoOf<AlterTableInfo, AlterType::Table> {
   };
   struct SetCompression {
     Identifier column;
-    irs::Compression compression = irs::Compression::Default;
+    irs::Compression compression;
   };
   struct AddConstraint {
     ParsedConstraint constraint;

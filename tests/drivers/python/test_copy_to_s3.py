@@ -87,10 +87,11 @@ def test_a_file_on_its_way_while_another_one_fails_is_removed(
 def test_a_refusal_of_one_file_does_not_keep_the_others(
         conn: psycopg.Connection, store: FakeS3) -> None:
     kept = "out/part=1/data_0.csv"
-    store.refused = {("COMPLETE_UPLOAD", "part=7/"), ("ABORT_UPLOAD", "part=7/"),
+    last = f"part={FILES - 1}/"
+    store.refused = {("COMPLETE_UPLOAD", last), ("ABORT_UPLOAD", last),
                      ("DELETE_BATCH", ""), ("DELETE", kept)}
     error = _fails(conn, LARGE)
-    assert 'Failed to abort the multipart upload of "s3://bucket/out/part=7/' in error
+    assert f'Failed to abort the multipart upload of "s3://bucket/out/{last}' in error
     assert store.requests["DELETE"] > 1
     assert len(store.uploads) == 1
     assert set(store.keys("bucket")) <= {kept}

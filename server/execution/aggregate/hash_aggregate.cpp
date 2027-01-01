@@ -530,9 +530,8 @@ void PhysicalHashAggregate::LocalSourceFinished(
   }
   auto& sink = downCast<HashAggregateGlobalSinkState>(*sink_state);
   for (idx_t i = 0; i < groupings.size(); ++i) {
-    groupings[i].Visit([&](const auto& table) {
-      table.Release(*sink.table_states[i]);
-    });
+    groupings[i].Visit(
+      [&](const auto& table) { table.Release(*sink.table_states[i]); });
   }
 }
 

@@ -3,18 +3,6 @@ control substitution on
 statement ok
 CREATE TEXT SEARCH DICTIONARY kw_dict AS keyword() WITH (frequency);
 
-statement ok
-CREATE TEXT SEARCH DICTIONARY geo_wkb_dict AS
-    encode_geojson(coding := 'wkb');
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geo_src_dict AS
-    encode_geojson(coding := 'source');
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geopoint_dict AS encode_geopoint('lat', 'lng');
-
-
 # ============================================================================
 # Implicit role (no opclass) -- column listed in the indexed position with
 # no opclass attached. It takes every string scalar (VARCHAR / BLOB / JSON),
@@ -374,12 +362,3 @@ DROP TABLE g9_smv;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY kw_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_wkb_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_src_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geopoint_dict;

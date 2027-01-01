@@ -35,7 +35,6 @@
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
-#include "server/function/spatial/json_shapes.hpp"
 #include "server/function/spatial/types.hpp"
 
 namespace duckdb {
@@ -59,43 +58,58 @@ struct RelateState final : FunctionLocalState {
   irs::geo::Relate relate;
 };
 
-const RelateShape* ConstantArea(const Vector& areas,
-                                ShapeArgument<RelateShape>& area) {
-  using enum GeometryType;
-  SDB_ASSERT(!ConstantVector::IsNull(areas));
-  const irs::geo::GeometryRows rows{areas};
-  const GeometryRow row{rows, 0};
-  if (const auto type = row.Shape().type;
-      type != POLYGON && type != MULTIPOLYGON) {
-    return nullptr;
+class ConstantShape {
+ public:
+  ConstantShape(const Vector& shapes, ShapeArgument<RelateShape>& argument) {
+    using enum GeometryType;
+    SDB_ASSERT(!ConstantVector::IsNull(shapes));
+    const irs::geo::GeometryRows rows{shapes};
+    const GeometryRow row{rows, 0};
+    const auto type = row.Shape().type;
+    _is_area = type == POLYGON || type == MULTIPOLYGON;
+    if (const auto& shape = argument.Of(row); !shape.Shape().HasNaN()) {
+      _shape = &shape;
+    }
   }
-  const auto& shape = area.Of(row);
-  return shape.Shape().HasNaN() ? nullptr : &shape;
-}
+
+  explicit operator bool() const noexcept { return _shape != nullptr; }
+
+  std::optional<Location> Locate(const Point& point) const {
+    if (_is_area) {
+      return _shape->Shape().Locate(point);
+    }
+    return point.IsFinite() ? std::optional{_shape->Locate(point).location}
+                            : std::nullopt;
+  }
+
+ private:
+  const RelateShape* _shape = nullptr;
+  bool _is_area = false;
+};
 
 template<typename Holds>
-bool HoldPerPoint(Relation relation, const Vector& areas,
-                  ShapeArgument<RelateShape>& area, const Vector& points,
+bool HoldPerPoint(Relation relation, const Vector& shapes,
+                  ShapeArgument<RelateShape>& shape, const Vector& points,
                   idx_t count, Vector& result, Holds&& holds) {
   const irs::geo::PointPlaces places{relation};
   if (!places.Decide() ||
       points.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     return false;
   }
-  const bool one_area = areas.GetVectorType() == VectorType::CONSTANT_VECTOR;
-  const auto* const constant = one_area ? ConstantArea(areas, area) : nullptr;
-  if (one_area && !constant) {
+  std::optional<ConstantShape> constant;
+  if (shapes.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+      !constant.emplace(shapes, shape)) {
     return false;
   }
   const PointColumn column{points, count};
   if (!column.IsReadable()) {
     return false;
   }
-  const irs::geo::GeometryRows rows{areas};
+  const irs::geo::GeometryRows rows{shapes};
   const auto locate = [&](idx_t row) -> std::optional<Location> {
     const auto point = column.At(row);
     if (constant) {
-      return constant->Shape().Locate(point);
+      return constant->Locate(point);
     }
     if (!point.IsFinite()) {
       return std::nullopt;
@@ -153,7 +167,8 @@ void EvaluateNear(DataChunk& args, Vector& result, GlobeState& own,
                                                         Globe::kTouching, false}
                   : std::nullopt;
   if (own.EvaluatePoints(args, result, globe, kFarthest,
-                         /*use_spheroid=*/false, reach, is_near)) {
+                         /*use_spheroid=*/false, reach,
+                         GlobeState::Undecided::Ask, is_near)) {
     return;
   }
   Evaluate<bool, GeometryRow, GeometryRow>(
@@ -382,7 +397,6 @@ void ArePointsInCircles(DataChunk& args, ExpressionState&, Vector& result) {
 ScalarFunctionSet StIntersectsFun::GetFunctions() {
   ScalarFunctionSet set;
   set.AddFunction(OfRelation<Relation::Intersects>());
-  AddOverJson(set, LogicalType::BOOLEAN);
   set.AddFunction(OfGeographies(GlobeIntersects, PruneByBoxes<BoxRule::Meet>));
   return set;
 }
@@ -391,11 +405,8 @@ ScalarFunction StDisjointFun::GetFunction() {
   return OfRelation<Relation::Disjoint>();
 }
 
-ScalarFunctionSet StContainsFun::GetFunctions() {
-  ScalarFunctionSet set;
-  set.AddFunction(OfRelation<Relation::Contains>());
-  AddOverJson(set, LogicalType::BOOLEAN);
-  return set;
+ScalarFunction StContainsFun::GetFunction() {
+  return OfRelation<Relation::Contains>();
 }
 
 ScalarFunction StWithinFun::GetFunction() {
@@ -413,7 +424,6 @@ ScalarFunction StWithinproperlyFun::GetFunction() {
 ScalarFunctionSet StCoversFun::GetFunctions() {
   ScalarFunctionSet set;
   set.AddFunction(OfRelation<Relation::Covers>());
-  AddOverJson(set, LogicalType::BOOLEAN);
   set.AddFunction(
     OfGeographies(GlobeCovers<true>, PruneByBoxes<BoxRule::Meet>));
   return set;
@@ -422,7 +432,6 @@ ScalarFunctionSet StCoversFun::GetFunctions() {
 ScalarFunctionSet StCoveredbyFun::GetFunctions() {
   ScalarFunctionSet set;
   set.AddFunction(OfRelation<Relation::CoveredBy>());
-  AddOverJson(set, LogicalType::BOOLEAN);
   set.AddFunction(
     OfGeographies(GlobeCovers<false>, PruneByBoxes<BoxRule::Meet>));
   return set;

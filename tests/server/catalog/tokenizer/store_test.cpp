@@ -22,10 +22,7 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/analysis/tokenizers/wildcard.hpp"
-#include "iresearch/utils/geo/cells.hpp"
-#include "iresearch/utils/geo/shape_text_reader.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/token_sink_utils.hpp"
 #include "tests/server/catalog/tokenizer/fuzz_checks.hpp"
@@ -111,8 +108,6 @@ bool IsShingleSpec(const Spec& spec) {
 bool IsWildcardSpec(const Spec& spec) {
   return spec.name.starts_with("wildcard");
 }
-
-bool IsGeoSpec(const Spec& spec) { return spec.name.starts_with("geo"); }
 
 using DocToken = std::pair<irs::doc_id_t, Token>;
 using DocStore = std::pair<irs::doc_id_t, std::string>;
@@ -237,47 +232,9 @@ TEST(TokenizerStore, ShingleStoresNothing) {
   }
 }
 
-TEST(TokenizerStore, GeoStoresTheShapeItIndexed) {
-  using irs::analysis::GeoTokenizer;
-  for (const auto* spec : SelectedSpecs()) {
-    if (!IsGeoSpec(*spec)) {
-      continue;
-    }
-    SCOPED_TRACE(spec->name);
-    auto conn = Connect();
-    auto tokenizer = Make(*spec, *conn.context);
-    ASSERT_NE(nullptr, tokenizer);
-    ASSERT_TRUE(GeoTokenizer::IsGeoTokenizer(*tokenizer));
-    const auto& geo = GeoTokenizer::Cast(*tokenizer);
-    ASSERT_EQ(geo.StoresShapes(), tokenizer->Traits().store);
-    ASSERT_NE(nullptr, geo.Text());
-    irs::geo::ShapeTextReader reader{*geo.Text()};
-    duckdb::StringHeap heap;
-
-    const auto values = SpecCorpus(*spec, Seed(), 96);
-    for (size_t i = 0; i < values.size(); ++i) {
-      SCOPED_TRACE(testing::Message()
-                   << "value=" << i << " " << Describe(values[i]));
-      const auto res =
-        AnalyzeValue(*tokenizer, values[i], irs::TokenLayout::Terms);
-      ASSERT_TRUE(res.ok);
-      ASSERT_FALSE(res.tokens.empty());
-      const auto shape = reader.Read(values[i], heap);
-      ASSERT_EQ(!shape,
-                res.tokens.front().term == irs::geo::StoredCells::kNoShapeTerm);
-      EXPECT_EQ(
-        shape && geo.StoresShapes() ? shape->GetString() : std::string{},
-        res.store);
-    }
-  }
-}
-
 TEST(TokenizerStore, FillRowMatchesPerValueFills) {
   constexpr size_t kRowSizes[] = {3, 1, 0, 2, 4};
   for (const auto* spec : SelectedSpecs()) {
-    if (IsGeoSpec(*spec)) {
-      continue;
-    }
     SCOPED_TRACE(spec->name);
     auto conn = Connect();
     auto tokenizer = Make(*spec, *conn.context);

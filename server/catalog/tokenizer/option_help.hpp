@@ -219,19 +219,12 @@ enum class TemplateKind : uint8_t {
   Features,
 };
 
-enum class TemplateInput : uint8_t {
-  Text,
-  Json,
-  JsonOrShape,
-};
-
 struct OptionGroup {
   std::string_view name;
   std::span<const OptionInfo> options;     // leaf options in this group
   std::span<const OptionGroup> subgroups;  // nested groups
   std::string_view function;
   TemplateKind kind = TemplateKind::Tokenizer;
-  TemplateInput input = TemplateInput::Text;
 
   std::vector<OptionInfo> FlatOptions() const {
     std::vector<OptionInfo> result;

@@ -47,6 +47,7 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/gather.hpp"
+#include "iresearch/formats/column/geometry_reader.hpp"
 #include "iresearch/formats/column/hot_reader.hpp"
 #include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/patch.hpp"
@@ -7630,6 +7631,49 @@ TEST_F(ColumnReaderTest, ListsWhoseElementsArriveAsADictionaryKeepTheirValues) {
   ASSERT_EQ(col->RowCount(), kRows);
   EXPECT_LT(col->Child()->RowCount(), 2 * kRows);
   ExpectVariantValuesEqual(expected, ScanValues(*col, r.Ctx()));
+}
+
+TEST_F(ColumnReaderTest, AGeometryColumnKnowsTheCornersOfItsRows) {
+  constexpr irs::field_id kId = 49;
+  constexpr uint64_t kRows = 5000;
+  constexpr uint32_t kRowGroup = 4096;
+  const tests::ScopedSetting always_shredded{"geometry_minimum_shredding_size",
+                                             duckdb::Value::BIGINT(0)};
+  const auto type = duckdb::LogicalType::GEOMETRY();
+  const auto corners_of = [&](auto&& text_of) {
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
+    WriteColumn(dir, kId, type, kRows, kRowGroup, [&](uint64_t row) {
+      duckdb::StringHeap heap;
+      duckdb::string_t shape;
+      std::string error;
+      const std::string text = text_of(row);
+      EXPECT_TRUE(duckdb::Geometry::TryFromString(
+        duckdb::string_t::Unsafe(text), shape, heap, error))
+        << error;
+      return duckdb::Value::GEO(shape.AsView(), type);
+    });
+    const irs::SegmentReader reader = tests::OpenColReader(dir, "seg");
+    const auto* shapes = reader.Column(kId)->ShreddedGeometry();
+    return shapes ? shapes->CornersPerRow() : 0;
+  };
+  EXPECT_DOUBLE_EQ(1, corners_of([](uint64_t row) {
+                     return absl::StrCat("POINT(", row, " 2)");
+                   }));
+  EXPECT_DOUBLE_EQ(4, corners_of([](uint64_t row) {
+                     return absl::StrCat("LINESTRING(", row, " 0, 1 1, 2 ", row,
+                                         ", 3 5)");
+                   }));
+  EXPECT_DOUBLE_EQ(9, corners_of([](uint64_t row) {
+                     return absl::StrCat("POLYGON((0 0, ", row + 10,
+                                         " 0, 10 10, 0 10, 0 0), ",
+                                         "(1 1, 2 1, 2 ", row + 2, ", 1 1))");
+                   }));
+  EXPECT_DOUBLE_EQ(3, corners_of([](uint64_t row) {
+                     return row % 2 == 0
+                              ? absl::StrCat("POINT(", row, " 2)")
+                              : absl::StrCat("LINESTRING(", row,
+                                             " 0, 1 1, 2 2, 3 3, 4 4)");
+                   }));
 }
 
 }  // namespace

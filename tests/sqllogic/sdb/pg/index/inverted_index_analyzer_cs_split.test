@@ -1,15 +1,10 @@
 # What the index stores beside the terms, and what a query of the column reads:
-#   geojson, coding wkb, with INCLUDE and without: the raw GeoJSON
-#   geojson, coding source: the raw GeoJSON, which the index always stores
-#   the same, compressed through the `included` opclass (geo listed again as
-#     `geo included (compression = 'zstd')`); an invalid name is rejected
+#   geo over GeoJSON read as geography, with INCLUDE of the document and
+#     without: the shapes come from the index, the document from the index or
+#     the table
+#   the same with compressed shapes, through the options of `included`; an
+#     invalid name is rejected
 #   wildcard with INCLUDE and without: the raw VARCHAR
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY g_dict AS encode_geojson(coding := 'wkb');
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY g_src_dict AS encode_geojson(coding := 'source');
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY w_dict AS
@@ -25,22 +20,22 @@ INSERT INTO t_geo_inc VALUES (1, '{"type":"Point","coordinates":[37.615895,55.70
 
 statement ok
 CREATE INDEX t_geo_inc_idx ON t_geo_inc
-  USING inverted(geo g_dict) INCLUDE (geo);
+  USING inverted((geo::geography) geo, (geo::geography) included()) INCLUDE (geo);
 
 query
 EXPLAIN (FORMAT compact) SELECT pk, geo FROM t_geo_inc_idx
-WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
+WHERE ST_Distance_Centroid(geo::geography, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: t_geo_inc_idx; Lookup: search; Projections: pk, geo
   Index Filter:
-    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_stored_shape(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: false}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: (st_distance_centroid(CAST(geo AS geography), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_stored_shape(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: table filter}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: (st_distance_centroid(CAST(geo AS geography), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: table filter}
 
 query
 SELECT pk, geo FROM t_geo_inc_idx
-WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
+WHERE ST_Distance_Centroid(geo::geography, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 pk	geo
 1	{"type":"Point","coordinates":[37.615895,55.703900]}
@@ -54,30 +49,27 @@ statement ok
 INSERT INTO t_geo_noi VALUES (1, '{"type":"Point","coordinates":[37.615895,55.703900]}');
 
 statement ok
-CREATE INDEX t_geo_noi_idx ON t_geo_noi USING inverted(geo g_dict);
+CREATE INDEX t_geo_noi_idx ON t_geo_noi USING inverted((geo::geography) geo, (geo::geography) included());
 
 query
 EXPLAIN (FORMAT compact) SELECT pk, geo FROM t_geo_noi_idx
-WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
+WHERE ST_Distance_Centroid(geo::geography, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: t_geo_noi_idx; Lookup: search; Projections: pk, geo
   Index Filter:
-    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_stored_shape(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: false}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: (st_distance_centroid(CAST(geo AS geography), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_stored_shape(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: table filter}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: (st_distance_centroid(CAST(geo AS geography), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: table filter}
 
 query
 SELECT pk, geo FROM t_geo_noi_idx
-WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
+WHERE ST_Distance_Centroid(geo::geography, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 pk	geo
 1	{"type":"Point","coordinates":[37.615895,55.703900]}
 
-# -------- Case 2c: source geo no INCLUDE --------
-# Source coding force-includes even without an explicit INCLUDE clause, so
-# the plan still projects `geo (i)` / `pk (l)` and `SELECT geo` returns the
-# raw GeoJSON read from the force-included cs column (no RocksDB fallback).
+# -------- Case 2c: the shapes read from the index --------
 
 statement ok
 CREATE TABLE t_geo_src_noi(pk INTEGER PRIMARY KEY, geo JSON);
@@ -86,32 +78,27 @@ statement ok
 INSERT INTO t_geo_src_noi VALUES (1, '{"type":"Point","coordinates":[37.615895,55.703900]}');
 
 statement ok
-CREATE INDEX t_geo_src_noi_idx ON t_geo_src_noi USING inverted(geo g_src_dict);
+CREATE INDEX t_geo_src_noi_idx ON t_geo_src_noi USING inverted((geo::geography) geo, (geo::geography) included());
 
 query
 EXPLAIN (FORMAT compact) SELECT pk, geo FROM t_geo_src_noi_idx
-WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
+WHERE ST_Distance_Centroid(geo::geography, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: t_geo_src_noi_idx; Lookup: search; Projections: pk, geo
   Index Filter:
-    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: false}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: (st_distance_centroid(CAST(geo AS geography), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: table filter}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: (st_distance_centroid(CAST(geo AS geography), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: table filter}
 
 query
 SELECT pk, geo FROM t_geo_src_noi_idx
-WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
+WHERE ST_Distance_Centroid(geo::geography, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 pk	geo
 1	{"type":"Point","coordinates":[37.615895,55.703900]}
 
-# -------- Case 2d: source geo + compression --------
-# The force-included geo column can be compressed through the existing
-# `included` opclass: list `geo` again as `geo included (compression = 'zstd')`.
-# Source coding force-includes geo into cs regardless, so the plan still
-# annotates `geo (i)` / `pk (l)` and SELECT geo re-reads the (now compressed)
-# cs column. A bare INCLUDE (geo) carries no option and is meaningless here.
+# -------- Case 2d: compressed shapes --------
 
 statement ok
 CREATE TABLE t_geo_src_zstd(pk INTEGER PRIMARY KEY, geo JSON);
@@ -121,22 +108,22 @@ INSERT INTO t_geo_src_zstd VALUES (1, '{"type":"Point","coordinates":[37.615895,
 
 statement ok
 CREATE INDEX t_geo_src_zstd_idx ON t_geo_src_zstd
-  USING inverted(geo g_src_dict, geo included (compression = 'zstd'));
+  USING inverted((geo::geography) geo, (geo::geography) included(), geo included (compression = 'zstd'));
 
 query
 EXPLAIN (FORMAT compact) SELECT pk, geo FROM t_geo_src_zstd_idx
-WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
+WHERE ST_Distance_Centroid(geo::geography, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: t_geo_src_zstd_idx; Lookup: search; Projections: pk, geo
   Index Filter:
-    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: false}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: (st_distance_centroid(CAST(geo AS geography), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: table filter}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: (st_distance_centroid(CAST(geo AS geography), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: table filter}
 
 query
 SELECT pk, geo FROM t_geo_src_zstd_idx
-WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
+WHERE ST_Distance_Centroid(geo::geography, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 pk	geo
 1	{"type":"Point","coordinates":[37.615895,55.703900]}
@@ -146,7 +133,7 @@ pk	geo
 
 statement error
 CREATE INDEX t_geo_src_bad_idx ON t_geo_src_zstd
-  USING inverted(geo g_src_dict, geo included (compression = 'constant'));
+  USING inverted((geo::geography) geo, (geo::geography) included(), geo included (compression = 'constant'));
 
 # -------- Case 3: wildcard + INCLUDE --------
 

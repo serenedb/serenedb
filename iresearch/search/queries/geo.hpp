@@ -32,23 +32,33 @@
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/doubtful.hpp"
 #include "iresearch/search/filters/geo.hpp"
 #include "iresearch/search/match/verified_batch.hpp"
 #include "iresearch/search/queries/builder_impl.hpp"
+#include "iresearch/utils/bits/words.hpp"
 
 namespace irs {
 
 class GeoVerifier {
  public:
   GeoVerifier(const ColumnReader* stored, const SegmentReader& reader,
-              const GeoCheck& check)
+              const GeoCheck& check, const DoubtfulDocs& doubtful,
+              doc_id_t docs_count)
     : _worker{check.Start()} {
     if (stored) {
       _cursor.emplace(reader, *stored);
     }
+    if (doubtful.docs) {
+      _doubtful.emplace(doubtful, docs_count);
+    }
   }
 
   bool Check(doc_id_t doc) {
+    if (const auto* doubtful = DoubtfulAmong({&doc, 1});
+        doubtful && !IsIn(doubtful, doc)) {
+      return true;
+    }
     const auto shape = _cursor ? _cursor->FetchDoc(doc) : bytes_view{};
     bool matches = false;
     _worker->Check({&shape, 1}, &matches);
@@ -56,6 +66,45 @@ class GeoVerifier {
   }
 
   void Check(std::span<const doc_id_t> docs, auto& matched) {
+    SDB_ASSERT(docs.size() <= kBatch);
+    const auto* doubtful = DoubtfulAmong(docs);
+    if (!doubtful) {
+      CheckAll(docs, [&](size_t i, bool matches) { matched[i] = matches; });
+      return;
+    }
+    std::array<doc_id_t, kBatch> asked;
+    std::array<uint8_t, kBatch> places;
+    size_t count = 0;
+    for (size_t i = 0; i != docs.size(); ++i) {
+      asked[count] = docs[i];
+      places[count] = static_cast<uint8_t>(i);
+      count += IsIn(doubtful, docs[i]);
+      matched[i] = true;
+    }
+    CheckAll(std::span{asked}.first(count),
+             [&](size_t i, bool matches) { matched[places[i]] = matches; });
+  }
+
+ private:
+  static constexpr size_t kBatch = 128;
+
+  static bool IsIn(const uint64_t* words, doc_id_t doc) noexcept {
+    constexpr auto kBits = detail::LazyBitset::kBits;
+    return CheckBit(words[doc / kBits], doc % kBits);
+  }
+
+  const uint64_t* DoubtfulAmong(std::span<const doc_id_t> docs) {
+    return _doubtful && !docs.empty()
+             ? _doubtful->IfWorthListing(docs.front(), docs.back() + 1,
+                                         docs.size())
+             : nullptr;
+  }
+
+  template<typename Take>
+  void CheckAll(std::span<const doc_id_t> docs, Take&& take) {
+    if (docs.empty()) {
+      return;
+    }
     _shapes.assign(docs.size(), {});
     if (_cursor) {
       _cursor->FetchDocs(docs);
@@ -64,28 +113,26 @@ class GeoVerifier {
       }
     }
     std::array<bool, kBatch> matches;
-    SDB_ASSERT(docs.size() <= kBatch);
     _worker->Check(_shapes, matches.data());
     for (size_t i = 0; i != docs.size(); ++i) {
-      matched[i] = matches[i];
+      take(i, matches[i]);
     }
   }
-
- private:
-  static constexpr size_t kBatch = 128;
 
   std::optional<ColumnReader::BlobPointReader> _cursor;
   std::unique_ptr<GeoCheck::Worker> _worker;
   absl::InlinedVector<bytes_view, kBatch> _shapes;
+  std::optional<detail::DoubtfulRows> _doubtful;
 };
 
 class GeoQuery : public QueryBuilderImpl<GeoQuery> {
  public:
   GeoQuery(const SegmentView& segment, QueryBuilder::ptr&& candidates,
-           field_id store_field_id, std::shared_ptr<const GeoCheck> check,
-           score_t boost) noexcept
+           DoubtfulDocs&& doubtful, field_id store_field_id,
+           std::shared_ptr<const GeoCheck> check, score_t boost) noexcept
     : QueryBuilderImpl{segment},
       _candidates{std::move(candidates)},
+      _doubtful{std::move(doubtful)},
       _check{std::move(check)},
       _boost{boost},
       _store_field_id{store_field_id} {
@@ -99,15 +146,19 @@ class GeoQuery : public QueryBuilderImpl<GeoQuery> {
     const ColumnReader* stored = nullptr;
     const SegmentReader* reader = nullptr;
     const GeoCheck* check = nullptr;
+    const DoubtfulDocs* doubtful = nullptr;
+    doc_id_t docs_count = 0;
 
-    GeoVerifier Make() const { return {stored, *reader, *check}; }
+    GeoVerifier Make() const {
+      return {stored, *reader, *check, *doubtful, docs_count};
+    }
   };
 
   const QueryBuilder& Candidates() const noexcept { return *_candidates; }
 
   Recipe MakeRecipe() const {
     return {_segment.Column(_store_field_id), &_segment.Base().Reader(),
-            _check.get()};
+            _check.get(), &_doubtful, static_cast<doc_id_t>(_segment.Docs())};
   }
 
   void Visit(PreparedStateVisitor&, score_t) const final {}
@@ -116,6 +167,7 @@ class GeoQuery : public QueryBuilderImpl<GeoQuery> {
 
  private:
   QueryBuilder::ptr _candidates;
+  DoubtfulDocs _doubtful;
   std::shared_ptr<const GeoCheck> _check;
   score_t _boost;
   field_id _store_field_id;

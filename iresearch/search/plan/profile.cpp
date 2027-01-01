@@ -225,11 +225,14 @@ class ProfiledChecks final : public detail::TableFilter {
     : _checks{checks},
       _inner{inner},
       _batches{checks.batches},
-      _rows{checks.rows} {}
+      _rows{checks.rows},
+      _certain_before{inner.CertainRows()} {}
 
   ~ProfiledChecks() final {
     _checks.checked.fetch_add(_checked, std::memory_order_relaxed);
     _checks.dropped.fetch_add(_dropped, std::memory_order_relaxed);
+    _checks.certain.fetch_add(_inner.CertainRows() - _certain_before,
+                              std::memory_order_relaxed);
   }
 
   doc_id_t Live(doc_id_t doc) final { return _inner.Live(doc); }
@@ -288,6 +291,7 @@ class ProfiledChecks final : public detail::TableFilter {
   detail::TableFilter& _inner;
   QueryProfile::Counter _batches;
   QueryProfile::Counter _rows;
+  uint64_t _certain_before;
   uint64_t _checked = 0;
   uint64_t _dropped = 0;
 };

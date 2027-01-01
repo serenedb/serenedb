@@ -14,10 +14,6 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY ping_words AS split_text() WITH (frequency, position, offset);
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY ward_location AS
-  encode_geopoint('map/observer/spot/lat', 'map/observer/spot/lng');
-
-statement ok
 CREATE TABLE pings (hero TEXT PRIMARY KEY, message TEXT, replay JSON);
 
 statement ok
@@ -29,7 +25,9 @@ INSERT INTO pings VALUES
   ('Rubick', 'stolen ward', '{"map":{"observer":{"spot":{"lat":10,"lng":20}}}}');
 
 statement ok
-CREATE INDEX ping_idx ON pings USING inverted(hero, message ping_words, replay ward_location)
+CREATE INDEX ping_idx ON pings USING inverted(hero, message ping_words,
+  (ST_Point((replay->'map'->'observer'->'spot'->>'lng')::FLOAT8, (replay->'map'->'observer'->'spot'->>'lat')::FLOAT8)::GEOGRAPHY) geo,
+  (ST_Point((replay->'map'->'observer'->'spot'->>'lng')::FLOAT8, (replay->'map'->'observer'->'spot'->>'lat')::FLOAT8)::GEOGRAPHY) included())
   INCLUDE (message);
 
 query
@@ -37,16 +35,16 @@ EXPLAIN (FORMAT json)
 SELECT hero, ts_highlight(message, ts_offsets(message)) AS ping
 FROM ping_idx
 WHERE message @@ 'ward'
-  AND ST_Distance_Centroid(replay, '{"type":"Point","coordinates":[10,20]}') < 200;
+  AND ST_Distance_Centroid(ST_Point((replay->'map'->'observer'->'spot'->>'lng')::FLOAT8, (replay->'map'->'observer'->'spot'->>'lat')::FLOAT8)::GEOGRAPHY, '{"type":"Point","coordinates":[10,20]}') < 200;
 ----
 QUERY PLAN
-<slt:ignore>"Index": "ping_idx"<slt:ignore>"name": "Geo",\n                                "Field": "replay(string)",\n                                "Predicate"<slt:ignore>"Verify": "inline"<slt:ignore>"Offsets": "message"<slt:ignore>
+<slt:ignore>"Index": "ping_idx"<slt:ignore>"name": "Geo",\n                                "Field": "CAST(st_point(CAST(((((replay -> 'map') -> 'observer') -> 'spot') ->> 'lng') AS float8), CAST(((((replay -> 'map') -> 'observer') -> 'spot') ->> 'lat') AS float8)) AS geography)(geography)",\n                                "Predicate"<slt:ignore>"Verify": "inline"<slt:ignore>"Offsets": "message"<slt:ignore>
 
 query
 SELECT hero, ts_highlight(message, ts_offsets(message)) AS ping
 FROM ping_idx
 WHERE message @@ 'ward'
-  AND ST_Distance_Centroid(replay, '{"type":"Point","coordinates":[10,20]}') < 200
+  AND ST_Distance_Centroid(ST_Point((replay->'map'->'observer'->'spot'->>'lng')::FLOAT8, (replay->'map'->'observer'->'spot'->>'lat')::FLOAT8)::GEOGRAPHY, '{"type":"Point","coordinates":[10,20]}') < 200
 ORDER BY hero;
 ----
 hero	ping
@@ -55,7 +53,7 @@ Pudge	hook the <b>ward</b>
 
 query
 SELECT hero FROM ping_idx
-WHERE ST_Intersects(replay, '{"type":"Polygon","coordinates":[[[9,19],[11,19],[11,21],[9,21],[9,19]]]}')
+WHERE ST_Intersects(ST_Point((replay->'map'->'observer'->'spot'->>'lng')::FLOAT8, (replay->'map'->'observer'->'spot'->>'lat')::FLOAT8)::GEOGRAPHY, '{"type":"Polygon","coordinates":[[[9,19],[11,19],[11,21],[9,21],[9,19]]]}')
 ORDER BY hero;
 ----
 hero

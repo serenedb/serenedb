@@ -56,17 +56,26 @@ bool HasOwnOverloads(const LogicalType& type) {
           HasOwnOverloads(ListType::GetChildType(type)));
 }
 
-int64_t CastCost(const ArgumentType& argument, const LogicalType& to) {
+bool MayHoldAnyShape(const ArgumentType& argument) {
+  const auto& type = *argument.type;
+  return type.IsJSONType() ||
+         (type.id() == LogicalTypeId::BLOB && !type.IsNamed());
+}
+
+int64_t CastCost(const ArgumentType& argument, const LogicalType& to,
+                 bool prefers_plane) {
   if (argument.integer) {
     return CastRules::ImplicitCastOfInteger(*argument.integer, to);
   }
   const auto& type = *argument.type;
-  const bool may_hold_shape =
-    !type.IsNamed() &&
-    (type.id() == LogicalTypeId::VARCHAR || type.id() == LogicalTypeId::BLOB);
-  if (may_hold_shape && to.id() == LogicalTypeId::GEOMETRY) {
+  const bool is_written = type.id() == LogicalTypeId::STRING_LITERAL;
+  const bool is_text = type.id() == LogicalTypeId::VARCHAR && !type.IsNamed();
+  const bool may_hold_shape = is_text || MayHoldAnyShape(argument);
+  if ((may_hold_shape || (is_written && !prefers_plane)) &&
+      GeoType::IsGeo(to)) {
     constexpr int64_t kReadShape = 1000;
-    return kReadShape;
+    return kReadShape +
+           (prefers_plane && to.id() == LogicalTypeId::GEOGRAPHY ? 1 : 0);
   }
   if (const auto box = irs::pg::GeometricOf(to);
       may_hold_shape &&
@@ -439,13 +448,15 @@ idx_t CostOfKnown(const FunctionSignature& signature,
     }
   }
 
+  const bool prefers_plane = absl::c_none_of(arguments, MayHoldAnyShape);
   idx_t cost = 0;
   for (idx_t i = 0; i < positional; ++i) {
     if (arguments[i].type->IsUnknown()) {
       continue;
     }
     const auto cast =
-      CastCost(arguments[i], (i < places ? parameters[i] : *args).GetType());
+      CastCost(arguments[i], (i < places ? parameters[i] : *args).GetType(),
+               prefers_plane);
     if (cast < 0) {
       return kNoMatch;
     }
@@ -461,7 +472,7 @@ idx_t CostOfKnown(const FunctionSignature& signature,
     if (parameter.AcceptsPosition() && index.GetIndex() < positional) {
       continue;
     }
-    const auto cast = CastCost(argument, parameter.GetType());
+    const auto cast = CastCost(argument, parameter.GetType(), prefers_plane);
     if (cast < 0) {
       return kNoMatch;
     }
@@ -555,11 +566,13 @@ optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
       return OverloadCost(signature, arguments);
     });
   }
+  const bool prefers_plane = absl::c_none_of(arguments, MayHoldAnyShape);
   keep_lowest([&](const FunctionSignature& signature) {
     idx_t cost = 0;
     for (idx_t i = 0; i < positional; ++i) {
       if (!typed[i].type->IsUnknown()) {
-        cost += static_cast<idx_t>(CastCost(typed[i], TypeAt(signature, i)));
+        cost += static_cast<idx_t>(
+          CastCost(typed[i], TypeAt(signature, i), prefers_plane));
       }
     }
     return cost;

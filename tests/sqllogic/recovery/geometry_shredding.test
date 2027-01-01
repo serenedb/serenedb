@@ -1118,10 +1118,6 @@ PROJECTION (est=1) Projections: "\\"+\\"(4096, #0)"
 
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY gs_shape AS encode_geojson()
-
-
-statement ok
 CREATE TABLE gs_geo (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84')) WITH (compaction_interval = 0)
 
 
@@ -1132,7 +1128,7 @@ FROM range(4000) t(i)
 
 
 statement ok
-CREATE INDEX gs_geo_idx ON gs_geo USING inverted (id, geo gs_shape)
+CREATE INDEX gs_geo_idx ON gs_geo USING inverted (id, geo geo)
 
 
 statement ok

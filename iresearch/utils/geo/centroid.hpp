@@ -32,4 +32,7 @@ std::optional<Point> CentroidOnPlane(const GeometryRow& row);
 
 std::optional<Point> CentroidOnGlobe(const GlobeShape& shape);
 
+bool HoldsCentroidOnGlobe(const Box& box, const GeometryRow& area,
+                          double slack);
+
 }  // namespace irs::geo

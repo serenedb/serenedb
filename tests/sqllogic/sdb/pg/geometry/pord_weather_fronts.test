@@ -20,11 +20,11 @@ WITH radar AS (
         ('rubick', '{"type":"GeometryCollection","coordinates":[]}')
     ) t(hero, front)
 )
-SELECT hero, encode_geojson(front, coding := 'wkb') IS NOT NULL AS stored,
-       encode_geojson(front) IS NOT NULL AS in_source
+SELECT hero, TRY_CAST(front AS GEOGRAPHY) IS NOT NULL AS on_the_globe,
+       TRY_CAST(front AS GEOMETRY) IS NOT NULL AS on_the_plane
 FROM radar ORDER BY hero;
 ----
-hero	stored	in_source
+hero	on_the_globe	on_the_plane
 antimage	t	t
 axe	t	t
 bane	f	f

@@ -61,9 +61,13 @@ void AppendTypeSuffix(std::string& name, const duckdb::LogicalType& type) {
       break;
     case VARCHAR:
     case BLOB:
-    case GEOMETRY:
-    case GEOGRAPHY:
       name += "(string)";
+      break;
+    case GEOMETRY:
+      name += "(geometry)";
+      break;
+    case GEOGRAPHY:
+      name += "(geography)";
       break;
     default:
       if (term_dict::IsNumeric(type.id())) {

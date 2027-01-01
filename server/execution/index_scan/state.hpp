@@ -418,6 +418,7 @@ struct ScanSegment {
   SegmentRowGroups groups;
   irs::BlockingOnce prepare;
   std::optional<irs::detail::SegmentFolds> folds;
+  std::vector<irs::DoubtfulDocs> doubtful;
   NearestDocs nearest;
   bool skips = false;
   bool split = false;
@@ -541,6 +542,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   struct ColFilter {
     irs::field_id field;
     const duckdb::TableFilter* filter;
+    const irs::Filter* source = nullptr;
     bool is_score = false;
     bool is_dynamic = false;
     bool optional = false;
@@ -684,6 +686,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   }
   irs::DocRange RangeOf(const ScanUnit& unit) const noexcept;
   irs::detail::FoldReach UnitSpan(const ScanUnit& unit) const noexcept;
+  double WorkersOf(uint32_t seg) const noexcept;
 };
 
 struct RowGroupCheck {

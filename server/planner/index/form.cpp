@@ -27,10 +27,9 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant>
+#include <vector>
 
 #include "iresearch/analysis/token_type.hpp"
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -70,11 +69,10 @@ using search::PkColumnKind;
 constexpr std::string_view kStorePkOption = "store_pk";
 constexpr irs::field_id kNumbersOfExpression = 8;
 
-bool IsGeo(const irs::analysis::TokenizerOptions& options) {
-  return std::holds_alternative<irs::analysis::GeoPointTokenizer::Options>(
-           options.config) ||
-         std::holds_alternative<irs::analysis::GeoJsonTokenizer::Options>(
-           options.config);
+bool IsGeo(const catalog::IndexKey& key, const duckdb::LogicalType& type) {
+  return key.method == catalog::kGeoKeyMethod ||
+         (key.method.empty() && key.dictionary == 0 &&
+          duckdb::GeoType::IsGeo(type));
 }
 
 bool ReadsCatalog(const duckdb::Expression& expression) {
@@ -207,17 +205,8 @@ void RequireTermDictionary(std::string_view label,
   }
 }
 
-void RequireTokenizable(std::string_view label, const duckdb::LogicalType& type,
-                        const irs::analysis::TokenizerOptions& options) {
-  if (IsGeo(options)) {
-    if (!duckdb::GeoType::IsGeo(type) && !type.IsJSONType()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-                      ERR_MSG("Column '", label,
-                              "' uses a geo analyzer; must be JSON (GeoJSON), "
-                              "GEOMETRY or GEOGRAPHY"));
-    }
-    return;
-  }
+void RequireTokenizable(std::string_view label,
+                        const duckdb::LogicalType& type) {
   const auto element = irs::analysis::ElementType(type).id();
   if (element != duckdb::LogicalTypeId::VARCHAR &&
       element != duckdb::LogicalTypeId::BLOB) {
@@ -313,6 +302,9 @@ class FormBuilder final {
     for (const auto& included : _index.included) {
       AddIncluded(included);
     }
+    for (const auto& shapes : _shapes) {
+      RequireStored(shapes);
+    }
     if (_index.unique) {
       SetUnique();
     }
@@ -354,6 +346,12 @@ class FormBuilder final {
     irs::field_id number = irs::field_limits::invalid();
     irs::field_id column = irs::field_limits::invalid();
     bool bare = false;
+  };
+
+  struct Shapes {
+    std::string label;
+    irs::field_id field;
+    bool stands_in_table;
   };
 
   irs::field_id NewNumber() {
@@ -457,6 +455,10 @@ class FormBuilder final {
       field.store_values = true;
       return;
     }
+    if (IsGeo(key, added.type)) {
+      AddGeo(added, key.options);
+      return;
+    }
     const auto* dictionary =
       key.dictionary != 0 ? &_change.View().Get(key.dictionary) : nullptr;
     RequireTermDictionary(added.label, added.type, dictionary);
@@ -470,20 +472,37 @@ class FormBuilder final {
     field.term_dictionary = true;
     if (dictionary) {
       SetDictionary(added, *dictionary);
-    } else if (duckdb::GeoType::IsGeo(added.type)) {
-      SetTokenizer(
-        field,
-        BindOptions(
-          _context,
-          {.config = irs::analysis::GeoJsonTokenizer::OptionsFor(added.type)},
-          added.type),
-        {});
     }
   }
 
+  void AddGeo(const Added& added, const catalog::Options& options) {
+    const auto geo = ReadGeoOptions(added.label, added.type, options);
+    auto& field = added.field;
+    if (field.term_dictionary) {
+      added.RefuseTwice("geo opclass", "Remove the duplicate.");
+    }
+    field.geo = geo;
+    field.term_dictionary = true;
+    _shapes.emplace_back(added.label, added.number,
+                         _table && irs::field_limits::valid(added.column));
+  }
+
+  void RequireStored(const Shapes& shapes) const {
+    if (shapes.stands_in_table || _form.fields.at(shapes.field).store_values) {
+      return;
+    }
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("a geo index checks the rows it finds against stored shapes, and "
+              "the shapes of '",
+              shapes.label, "' are not stored"),
+      ERR_HINT("Store them in the index with (", shapes.label, ") ",
+               catalog::kIncludedKeyMethod,
+               "(), or index a column of a table that stores them."));
+  }
+
   void SetDictionary(const Added& added, const catalog::Object& dictionary) {
-    RequireTokenizable(added.label, added.type,
-                       pg::OptionsOf(_context, dictionary));
+    RequireTokenizable(added.label, added.type);
     std::shared_ptr<irs::analysis::TokenizerPool> pool;
     try {
       pool = pg::PoolOf(_context, dictionary, TokenizedType(added.type));
@@ -501,14 +520,10 @@ class FormBuilder final {
     const auto traits = irs::analysis::TraitsOf(bound);
     field.features = features;
     field.is_keyword = traits.keyword;
-    field.whole_value = IsGeo(bound);
     if ((traits.store ||
          field.features.HasFeatures(irs::IndexFeatures::Norm)) &&
         !irs::field_limits::valid(field.synthetic_column)) {
       field.synthetic_column = NewNumber();
-    }
-    if (field.whole_value && !traits.store) {
-      field.store_values = true;
     }
     field.tokenizer =
       std::make_shared<irs::analysis::BoundTokenizerOptions>(std::move(bound));
@@ -602,6 +617,7 @@ class FormBuilder final {
   const TableDefinition* _table;
   std::vector<ColumnId> _columns;
   search::IndexForm _form;
+  std::vector<Shapes> _shapes;
   irs::containers::FlatHashMap<std::string, irs::field_id> _expressions;
   irs::containers::FlatHashMap<ColumnId, irs::field_id> _fields;
   irs::field_id _last_number = 0;

@@ -30,71 +30,63 @@
 #include <vector>
 
 #include "examples.hpp"
-#include "iresearch/analysis/token_batch.hpp"
-#include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/formats/column/writer.hpp"
 #include "iresearch/index/segment/session.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/geo/cells.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/geo/geojson_reader.hpp"
 #include "iresearch/utils/geo/globe_distance.hpp"
 #include "iresearch/utils/geo/globe_shape.hpp"
-#include "iresearch/utils/geo/shape_text_reader.hpp"
 #include "iresearch/vector/string.hpp"
 #include "segments.hpp"
 
 // This example demonstrates iresearch's geospatial filter:
-//   1. Index a corpus of points (GeoJSON) with the geojson analyzer
+//   1. Index a corpus of points (GeoJSON) by the numbers of their cells
 //   2. Find the points near another one, in a ring around it, or in a polygon
 //
-// The analyzer turns a shape into the cells of a grid that it touches. A
-// filter takes the cells near the shape asked for, and a check of the caller,
-// which decides about every shape found there.
+// A shape is indexed by the cells of a grid that it touches, each one a number.
+// A filter takes the numbers of the cells near the shape asked for, and a check
+// of the caller, which decides about every shape found there.
 
 namespace {
+
+using irs::geo::StoredCells;
 
 // The column of the stored shapes: the filter reads it back to check each
 // candidate, since cells are an approximation.
 inline constexpr irs::field_id kGeoColumnId = 1;
 
-// A geo field that tokenizes a GeoJSON shape (text) into cells. The
-// analyzer is constructed once per field instance; Fill() is driven per
-// document with the shape text to index.
-struct GeoField {
-  irs::field_id id{kGeoColumnId};
-  std::string_view shape_text;
-  irs::analysis::Tokenizer::ptr analyzer{irs::analysis::GeoJsonTokenizer::Make(
-    irs::analysis::GeoJsonTokenizer::Options{},
-    {.input = duckdb::LogicalTypeId::VARCHAR,
-     .cache = irs::Runtime::Get().SharedObjects()})};
-
-  irs::field_id Id() const noexcept { return id; }
-
-  irs::IndexFeatures GetIndexFeatures() const noexcept {
-    return irs::IndexFeatures::None;
+std::string ShapeOf(std::string_view geojson) {
+  irs::geo::GeoJsonReader reader;
+  duckdb::StringHeap heap;
+  duckdb::string_t shape;
+  std::string error;
+  if (!reader.ReadText(geojson, heap, shape, error)) {
+    std::cerr << error << "\n";
   }
+  return shape.GetString();
+}
 
-  irs::analysis::Tokenizer& GetTokens() const { return *analyzer; }
+irs::geo::GeometryRow RowOf(std::string_view shape) {
+  return irs::geo::GeometryRow{duckdb::string_t{shape}};
+}
 
-  std::string_view Value() const noexcept { return shape_text; }
-};
-
-bool InsertTokens(const irs::SegmentWriter::Batch& doc, const auto& field) {
-  const duckdb::string_t value{field.Value().data(),
-                               static_cast<uint32_t>(field.Value().size())};
-  const irs::doc_id_t doc_id = doc.DocId();
-  return doc.WithTokens(
-    field.Id(), irs::StringLayout::kStrings, field.GetIndexFeatures(), nullptr,
-    [&](irs::FieldInverter& fld, irs::TokenSink& w) {
-      fld.Configure(field.GetTokens().Traits());
-      field.GetTokens().Fill(value, doc_id, w, {fld.Layout()});
+bool InsertCells(const irs::SegmentWriter::Batch& doc, StoredCells& cells,
+                 std::string_view shape) {
+  return doc.WithField(
+    kGeoColumnId, irs::NumericListLayout::kNumbers, irs::IndexFeatures::Ranges,
+    [&](irs::FieldInverter& field) {
+      return field.InvertNumerics<uint64_t>([&](auto&& emit) {
+        for (const auto number : cells.Read(RowOf(shape))) {
+          emit(number, doc.DocId());
+        }
+      });
     });
 }
 
-// Append one BLOB row (the GeoJSON source text of the shape) to the column that
-// the filter's check reads.
+// Append one row to the column that the filter's check reads.
 void AppendStoredShape(irs::ColumnWriter& cw, irs::doc_id_t doc,
                        std::string_view shape) {
   duckdb::Vector v{duckdb::LogicalType::BLOB, /*capacity=*/1};
@@ -166,7 +158,7 @@ examples::Segments BuildIndex(std::string_view root,
                               std::vector<std::string>& names_out) {
   examples::Segments segments{root};
 
-  GeoField geo;
+  StoredCells cells{{}, StoredCells::Space::Globe};
 
   {
     auto trx = segments.Session();
@@ -174,15 +166,15 @@ examples::Segments BuildIndex(std::string_view root,
     for (const auto& entry : docs) {
       names_out.emplace_back(entry.name);
 
-      geo.shape_text = entry.geometry;
+      const auto shape = ShapeOf(entry.geometry);
       auto doc = trx.Insert();
-      InsertTokens(doc, geo);
+      InsertCells(doc, cells, shape);
 
       if (geo_cw == nullptr) {
         geo_cw =
           &doc.Columns()->OpenColumn(kGeoColumnId, duckdb::LogicalType::BLOB);
       }
-      AppendStoredShape(*geo_cw, doc.DocId(), geo.shape_text);
+      AppendStoredShape(*geo_cw, doc.DocId(), shape);
     }
     segments.Add(trx.Flush(true));
   }
@@ -265,19 +257,19 @@ class InRing final : public irs::GeoCheck {
   class RingWorker final : public Worker {
    public:
     explicit RingWorker(const InRing& ring) : _ring{ring} {
-      _center.Read(irs::geo::GeometryRow{duckdb::string_t{ring._shape}});
+      _center.Read(RowOf(ring._shape));
     }
 
-    void Check(std::span<const irs::bytes_view> texts, bool* matches) final {
-      for (size_t i = 0; i != texts.size(); ++i) {
-        const auto shape = _reader.Read(irs::ViewCast<char>(texts[i]), _heap);
-        matches[i] = shape && IsInRing(*shape);
+    void Check(std::span<const irs::bytes_view> shapes, bool* matches) final {
+      for (size_t i = 0; i != shapes.size(); ++i) {
+        matches[i] =
+          !shapes[i].empty() && IsInRing(irs::ViewCast<char>(shapes[i]));
       }
     }
 
    private:
-    bool IsInRing(const duckdb::string_t& shape) {
-      _found.Read(irs::geo::GeometryRow{shape});
+    bool IsInRing(std::string_view shape) {
+      _found.Read(RowOf(shape));
       const auto within = [&](double distance) {
         return _distance.Within(kEarth, _center, _found, distance,
                                 /*use_spheroid=*/true);
@@ -286,8 +278,6 @@ class InRing final : public irs::GeoCheck {
     }
 
     const InRing& _ring;
-    irs::geo::ShapeTextReader _reader{{}};
-    duckdb::StringHeap _heap;
     irs::geo::GlobeShape _center;
     irs::geo::GlobeShape _found;
     irs::geo::GlobeDistance _distance;
@@ -299,19 +289,17 @@ class InRing final : public irs::GeoCheck {
 };
 
 irs::GeoFilter Around(std::string_view geojson, double from, double to) {
-  duckdb::StringHeap heap;
-  const auto shape = irs::geo::ShapeTextReader{{}}.Read(geojson, heap);
+  auto shape = ShapeOf(geojson);
   irs::GeoFilter filter;
   *filter.mutable_field_id() = kGeoColumnId;
+  *filter.mutable_dict() = irs::NumericListLayout::kNumbers;
   auto& options = *filter.mutable_options();
-  options.cells = irs::geo::CellSearch::OnGlobe(
-    irs::geo::GeoOptions{}.Cells(/*points_only=*/false),
-    irs::geo::GeometryRow{*shape}, irs::geo::Extent::Shape,
-    kEarth.ReachOf(to, /*use_spheroid=*/true));
-  const auto markers = options.cells->Markers();
-  options.markers.assign(markers.begin(), markers.end());
+  options.cells =
+    irs::geo::CellSearch::OnGlobe(RowOf(shape), irs::geo::Extent::Shape,
+                                  irs::geo::SearchReach::Of(kEarth, to));
+  options.marks.append_range(options.cells->Marks());
   options.store_field_id = kGeoColumnId;
-  options.check = std::make_shared<InRing>(shape->GetString(), from, to);
+  options.check = std::make_shared<InRing>(std::move(shape), from, to);
   return filter;
 }
 

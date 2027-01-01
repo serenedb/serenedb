@@ -41,6 +41,7 @@ inline constexpr duckdb::idx_t kPgAmIResearch = irs::pg::kMinFork + 301;
 inline constexpr duckdb::idx_t kPgOpclassIvf = irs::pg::kMinSystem + 200;
 inline constexpr duckdb::idx_t kPgOpclassIncluded = irs::pg::kMinSystem + 201;
 inline constexpr duckdb::idx_t kPgOpclassHnsw = irs::pg::kMinSystem + 202;
+inline constexpr duckdb::idx_t kPgOpclassGeo = irs::pg::kMinSystem + 203;
 
 inline constexpr duckdb::idx_t kSdbFlagsTable = irs::pg::kMinSystem + 400;
 inline constexpr duckdb::idx_t kSdbMetricsTable = irs::pg::kMinSystem + 401;

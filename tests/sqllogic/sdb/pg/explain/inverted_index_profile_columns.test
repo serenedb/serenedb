@@ -214,15 +214,11 @@ QUERY PLAN
 
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY columns_shapes AS encode_geojson();
-
-
-statement ok
 CREATE TABLE columns_places (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'));
 
 
 statement ok
-CREATE INDEX columns_places_idx ON columns_places USING inverted (id, geo columns_shapes);
+CREATE INDEX columns_places_idx ON columns_places USING inverted (id, geo geo);
 
 
 statement ok
@@ -243,11 +239,11 @@ RESULT_COLLECTOR (rows=0)
     UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
       TABLE_SCAN (est=400, rows=540) Table: columns_places; Output: row-count only
         Index Filter Prepare: Segments: 1 of 1
-          Geo {Field: geo(string); Predicate: st_intersects(geo, 'POLYGON((37 55,37.5 55,37.5 55.5,37 55.5,37 55))'::GEOMETRY('OGC:CRS84')); Verify: false; Estimated Matches: 560}
+          Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37 55,37.5 55,37.5 55.5,37 55.5,37 55))'::GEOMETRY('OGC:CRS84')); Verify: false; Estimated Matches: 540}
         Index Filter Execute: Rows: 540
           count::BooleanBitset {Plans: 1; Calls: 3; Rows: 540}
-        Column Filter: Rows: 560; Rows Removed: 20
-          Geo {Field: geo(string); Predicate: st_intersects(geo, 'POLYGON((37 55,37.5 55,37.5 55.5,37 55.5,37 55))'::GEOMETRY('OGC:CRS84')); Verify: table filter}
+        Column Filter: Rows: 540; Rows Removed: 0
+          Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37 55,37.5 55,37.5 55.5,37 55.5,37 55))'::GEOMETRY('OGC:CRS84')); Verify: table filter}
 
 
 statement ok

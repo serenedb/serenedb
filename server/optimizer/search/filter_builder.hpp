@@ -57,7 +57,7 @@ struct SearchColumnInfo {
   bool nullable = false;
   irs::DictLayout layout = irs::DictLayout::String;
   bool column_stored = false;
-  irs::field_id text = irs::field_limits::invalid();
+  irs::field_id stored = irs::field_limits::invalid();
   irs::field_id key_field = irs::field_limits::invalid();
   duckdb::LogicalType logical_type;
   search::ColumnTokenizer tokenizer;
@@ -187,6 +187,7 @@ inline BoolTarget AddGroup(BoolTarget parent, irs::Occur occur) {
 struct NullMarker {
   irs::field_id field = irs::field_limits::invalid();
   irs::DictLayout layout = irs::DictLayout::String;
+  bool null_elements = false;
   bool json_null = false;
 
   auto operator<=>(const NullMarker&) const = default;

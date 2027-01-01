@@ -26,7 +26,6 @@
 #include <span>
 
 #include "iresearch/analysis/token_type.hpp"
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/analysis/tokenizers/wildcard.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -443,6 +442,56 @@ void SearchSinkInsertBaseImpl::WriteNumericColumn(const Field& field,
   });
 }
 
+irs::geo::StoredCells& SearchSinkInsertBaseImpl::CellsOf(
+  irs::field_id field_id, const duckdb::LogicalType& type) {
+  using enum irs::geo::StoredCells::Space;
+  auto& cells = _cells[field_id];
+  if (!cells) {
+    const auto* entry = _entry_info_provider(field_id);
+    cells = std::make_unique<irs::geo::StoredCells>(
+      entry ? entry->geo : irs::geo::GeoOptions{},
+      type.id() == duckdb::LogicalTypeId::GEOMETRY ? Plane : Globe);
+  }
+  return *cells;
+}
+
+void SearchSinkInsertBaseImpl::WriteShapeColumn(const Field& field,
+                                                const duckdb::Vector& vec,
+                                                duckdb::idx_t count,
+                                                irs::geo::StoredCells& cells) {
+  _document->NextFieldBatch();
+  const auto first_doc = _document->DocId();
+  const irs::geo::GeometryRows rows{vec};
+  const bool are_points = cells.ReadPoints(vec, count, _numbers);
+  bool has_nulls = false;
+  InvertField(field, [&](irs::FieldInverter& inverter) {
+    return inverter.InvertNumerics<uint64_t>([&](auto&& emit) {
+      for (duckdb::idx_t row = 0; row != count; ++row) {
+        const auto doc = first_doc + static_cast<irs::doc_id_t>(row);
+        if (!rows.IsValid(row)) {
+          has_nulls = true;
+        } else if (are_points) {
+          emit(_numbers[row], doc);
+        } else {
+          for (const auto number : cells.Read({rows, row})) {
+            emit(number, doc);
+          }
+        }
+      }
+    });
+  });
+  if (has_nulls) {
+    InvertDocs([&](irs::MemberDocs& members) {
+      for (duckdb::idx_t row = 0; row != count; ++row) {
+        if (!rows.IsValid(row)) {
+          members.Push(irs::DictMember::Nulls,
+                       first_doc + static_cast<irs::doc_id_t>(row));
+        }
+      }
+    });
+  }
+}
+
 void SearchSinkInsertBaseImpl::WriteNullColumn(duckdb::idx_t count) {
   _document->NextFieldBatch();
   if (count != 0) {
@@ -765,7 +814,7 @@ void SearchSinkInsertBaseImpl::SwitchExpressionImpl(
   const duckdb::Vector& vec, duckdb::idx_t count) {
   if (type.IsJSONType()) {
     const auto* entry = _entry_info_provider(field_id);
-    if (!entry || (entry->IsTokenized() && !entry->HasJsonLeafFields())) {
+    if (!entry || (entry->IsTokenized() && !entry->HasTextDictionary())) {
       RejectJsonComposites(vec, count);
     }
   }
@@ -790,7 +839,7 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
     return;
   }
   _id = field_id;
-  _layout = term_dict::LayoutOf(type, entry && entry->HasJsonLeafFields());
+  _layout = term_dict::LayoutOf(type, entry && entry->HasTextDictionary());
   const auto append_stored = [&] {
     if (is_stored) {
       AppendToColumn(field_id, type, vec, count);
@@ -851,10 +900,15 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
       append_stored();
       WriteNullColumn(count);
       return;
-    case duckdb::LogicalTypeId::VARCHAR:
-    case duckdb::LogicalTypeId::BLOB:
     case duckdb::LogicalTypeId::GEOMETRY:
-    case duckdb::LogicalTypeId::GEOGRAPHY: {
+    case duckdb::LogicalTypeId::GEOGRAPHY:
+      _field.PrepareForNumericValue(
+        {.layout = _layout, .member = irs::DictMember::Numbers});
+      append_stored();
+      WriteShapeColumn(_field, vec, count, CellsOf(field_id, type));
+      return;
+    case duckdb::LogicalTypeId::VARCHAR:
+    case duckdb::LogicalTypeId::BLOB: {
       auto& tokenizer = ResolveTokenizer(field_id);
       _field.PrepareForStringValue(tokenizer, irs::StringLayout::kStrings);
       append_stored();

@@ -236,12 +236,6 @@ void RegisterTsLexize(duckdb::BuiltinFunctions& loader) {
       MakeFn({duckdb::LogicalType::VARCHAR, duckdb::LogicalType::LIST(text)},
              text, TsLexizeArrayFunctionDynamic, TsLexizeBind));
   }
-  for (const auto& shape :
-       {duckdb::LogicalType::GEOMETRY(), duckdb::LogicalType::GEOGRAPHY()}) {
-    set.AddFunction(MakeFn({duckdb::LogicalType::VARCHAR, shape},
-                           duckdb::LogicalType::BLOB, TsLexizeFunctionDynamic,
-                           TsLexizeBind));
-  }
   set.AddFunction(MakeTokenizerLexize(TokenizerType()));
   set.AddFunction(
     MakeTokenizerLexize(duckdb::FunctionSignature::LambdaSourceType()));

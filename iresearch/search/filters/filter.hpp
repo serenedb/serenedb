@@ -28,6 +28,7 @@
 #include <functional>
 #include <limits>
 #include <span>
+#include <vector>
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment/view.hpp"
@@ -65,15 +66,21 @@ namespace irs {
 struct PreparedStateVisitor;
 class QueryProfile;
 
+struct DoubtfulDocs;
+
 struct PrepareContext {
   PrepareCollector* collector = nullptr;
   const AttributeProvider* ctx = nullptr;
   score_t boost = kNoBoost;
   uint32_t thread = 0;
+  uint32_t workers = 1;
+  uint32_t most_docs = std::numeric_limits<uint32_t>::max();
   bool needs_terms = false;
   bool counts_only = false;
+  bool roughly = false;
   QueryProfile* profile = nullptr;
   duckdb::ClientContext* client = nullptr;
+  std::vector<DoubtfulDocs>* doubtful = nullptr;
 
   void Boost(score_t b) noexcept { boost *= b; }
 
@@ -208,6 +215,15 @@ class QueryBuilder {
   mutable uint32_t _profile_node = 0;
   detail::StatsRecord _stats;
   mutable QueryProfile* _profile = nullptr;
+};
+
+class Filter;
+
+struct DoubtfulDocs {
+  const Filter* filter;
+  QueryBuilder::ptr docs;
+  double cost_to_open;
+  double cost_of_check;
 };
 
 class Filter {

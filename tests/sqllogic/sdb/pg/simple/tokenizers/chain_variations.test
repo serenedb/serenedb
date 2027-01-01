@@ -218,13 +218,6 @@ db error: ERROR: Unsupported index features are specified: norm
 HINT: generate_wildcard_ngrams supports frequency, position.
 
 
-statement error
-CREATE TEXT SEARCH DICTIONARY geo_then_identity_norm AS encode_geojson(coding := 'wkb') | (lambda x: x) WITH (frequency, norm);
-----
-db error: ERROR: Unsupported index features are specified: frequency, norm
-HINT: encode_geojson supports no index features.
-
-
 statement ok
 CREATE TEXT SEARCH DICTIONARY shingle_then_filter AS generate_shingles(split_text_csv(' '), 2, 2) | remove_stopwords(['quick']);
 
@@ -332,12 +325,6 @@ CREATE TEXT SEARCH DICTIONARY md5_then_upper AS (lambda x: unhex(md5(x))) | (lam
 db error: ERROR: sql: No function matches the given name and argument types 'upper(BLOB)'. You might need to add explicit type casts.
 	Candidate functions:
 	upper(string VARCHAR) -> VARCHAR
-
-
-statement error
-CREATE TEXT SEARCH DICTIONARY geopoint_after_bytes AS generate_ngrams(2, 2, input_type := 'binary') | encode_geopoint();
-----
-db error: ERROR: encode_geopoint: takes JSON text, not BLOB
 
 
 statement ok

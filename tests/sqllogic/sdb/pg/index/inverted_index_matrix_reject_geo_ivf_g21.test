@@ -1,39 +1,12 @@
 control substitution on
 
-statement ok
-CREATE TEXT SEARCH DICTIONARY geo_wkb_dict AS
-    encode_geojson(coding := 'wkb');
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geo_src_dict AS
-    encode_geojson(coding := 'source');
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geopoint_dict AS encode_geopoint('lat', 'lng');
-
-
 # ============================================================================
 # g21 -- Geo + IVF rejection completeness
 #
-# Closes the remaining gaps in the geo-tokenizer and ivf validators:
-#   - geo_wkb_dict / geo_src_dict / geopoint_dict on ARRAY/LIST<JSON>: JSON is
-#     a VARCHAR alias so term_dict accepts the container; the geo-tokenizer
-#     validator then rejects it because col_id is ARRAY/LIST, not a JSON or
-#     GEOMETRY scalar leaf;
-#   - geo_wkb_dict / geo_src_dict / geopoint_dict on ARRAY/LIST of GEOMETRY:
-#     term_dict::Validate runs before the geo-tokenizer validator and
-#     rejects LIST/ARRAY-of-GEOMETRY children with the generic
-#     "unsupported type ... and can not be indexed" message; the geo-analyzer
-#     branch never fires for these, so we assert the term_dict error;
-#   - geo_wkb_dict on scalar GEOMETRY: the coding is for GeoJSON;
-#   - geo_wkb_dict / geo_src_dict / geopoint_dict on expression sources that
-#     reduce to a non-geo type (VARCHAR / INTEGER / GEOMETRY-CRS84 for the
-#     geopoint JSON-only branch);
-#   - geo_src_dict on scalar BLOB (geo analyzer rejects non-GEOMETRY/non-JSON
-#     leaves, even though text-tokenizers accept BLOB);
-#   - ivf on scalar DOUBLE (column-form, not just g5's FLOAT-scalar) and on
-#     expression sources of every wrong shape (scalar FLOAT/VARCHAR,
-#     LIST<FLOAT>, ARRAY<DOUBLE,3>, ARRAY<INTEGER,3>).
+# What a key with geo refuses: containers of shapes and documents, documents,
+# text, bytes and numbers, whether the key is a column or an expression; and an
+# expression whose shapes are stored nowhere. What a key with ivf refuses:
+# everything but FLOAT[N] and FLOAT[N][].
 # Parenthesized single-column-ref expressions parse as COLUMN_REF, so the
 # error message renders the bare column name (e.g. (v) -> Column 'v'); only
 # the index identifiers carry the col/expr distinction.
@@ -50,113 +23,77 @@ CREATE TABLE g21_t(pk INTEGER PRIMARY KEY,
                    arr_d DOUBLE[3], arr_i INTEGER[3],
                    g_crs84 GEOMETRY('OGC:CRS84'));
 
-# --- geo_wkb_dict rejections -------------------------------------------------
+# --- geo rejections --------------------------------------------------------
 
-# (a) ARRAY<GEOMETRY-CRS84>: term_dict::Validate runs first and rejects
-# LIST/ARRAY-of-GEOMETRY before the geo-tokenizer is consulted.
+# (a) ARRAY of shapes.
 statement error
-CREATE INDEX g21_s2_col_arr_g ON g21_t USING inverted(pk, arr_g geo_wkb_dict);
+CREATE INDEX g21_s2_col_arr_g ON g21_t USING inverted(pk, arr_g geo);
 ----
-db error: ERROR: Column 'arr_g' has unsupported type GEOMETRY('OGC:CRS84')[3] and can not be indexed
+db error: ERROR: Column 'arr_g' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not GEOMETRY('OGC:CRS84')[3]
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(arr_g AS geography)) geo.
 
 
-# (b) ARRAY<JSON>: JSON is VARCHAR-aliased so term_dict accepts the container;
-# the geo-tokenizer validator then rejects it because col_id is ARRAY.
+# (b) ARRAY of documents.
 statement error
-CREATE INDEX g21_s2_col_arr_j ON g21_t USING inverted(pk, arr_j geo_wkb_dict);
+CREATE INDEX g21_s2_col_arr_j ON g21_t USING inverted(pk, arr_j geo);
 ----
-db error: ERROR: Column 'arr_j' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
+db error: ERROR: Column 'arr_j' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not JSON[3]
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(arr_j AS geography)) geo.
 
 
-# (c) Scalar GEOMETRY: the coding is for GeoJSON.
+# (c) LIST of shapes.
 statement error
-CREATE INDEX g21_s2_col_nocrs ON g21_t USING inverted(pk, g_nocrs geo_wkb_dict);
+CREATE INDEX g21_src_col_list_g ON g21_t USING inverted(pk, list_g geo);
 ----
-db error: ERROR: Column 'g_nocrs': encode_geojson: the options type and coding are for GeoJSON, not for GEOMETRY
+db error: ERROR: Column 'list_g' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not GEOMETRY('OGC:CRS84')[]
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(list_g AS geography)) geo.
 
 
-# (d) Expression-source scalar VARCHAR -> geo-tokenizer rejects non-geo leaf.
+# (d) LIST of documents.
 statement error
-CREATE INDEX g21_s2_expr_v ON g21_t USING inverted(pk, (v) geo_wkb_dict);
+CREATE INDEX g21_src_col_list_j ON g21_t USING inverted(pk, list_j geo);
 ----
-db error: ERROR: Column 'v' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
+db error: ERROR: Column 'list_j' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not JSON[]
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(list_j AS geography)) geo.
 
 
-# (e) Expression-source scalar INTEGER -> same.
+# (e) Text as an expression.
 statement error
-CREATE INDEX g21_s2_expr_n ON g21_t USING inverted(pk, (n) geo_wkb_dict);
+CREATE INDEX g21_s2_expr_v ON g21_t USING inverted(pk, (v) geo);
 ----
-db error: ERROR: Column 'n' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
+db error: ERROR: Column 'v' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not VARCHAR
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(v AS geography)) geo.
 
 
-# --- geo_src_dict rejections ------------------------------------------------
-
-# (f) ARRAY<GEOMETRY-CRS84>: term_dict rejects ARRAY-of-GEOMETRY first.
+# (f) A number as an expression.
 statement error
-CREATE INDEX g21_src_col_arr_g ON g21_t USING inverted(pk, arr_g geo_src_dict);
+CREATE INDEX g21_s2_expr_n ON g21_t USING inverted(pk, (n) geo);
 ----
-db error: ERROR: Column 'arr_g' has unsupported type GEOMETRY('OGC:CRS84')[3] and can not be indexed
+db error: ERROR: Column 'n' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not INTEGER
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(n AS geography)) geo.
 
 
-# (g) LIST<GEOMETRY-CRS84>: term_dict rejects LIST-of-GEOMETRY first.
+# (g) Bytes.
 statement error
-CREATE INDEX g21_src_col_list_g ON g21_t USING inverted(pk, list_g geo_src_dict);
+CREATE INDEX g21_src_col_b ON g21_t USING inverted(pk, b geo);
 ----
-db error: ERROR: Column 'list_g' has unsupported type GEOMETRY('OGC:CRS84')[] and can not be indexed
+db error: ERROR: Column 'b' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not BLOB
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(b AS geography)) geo.
 
 
-# (h) LIST<JSON>: JSON is VARCHAR-aliased, so term_dict accepts; geo-tokenizer
-# then rejects the LIST container.
+# (h) A shape that is stored nowhere: neither in the table nor in the index.
 statement error
-CREATE INDEX g21_src_col_list_j ON g21_t USING inverted(pk, list_j geo_src_dict);
+CREATE INDEX g21_gp_expr_v ON g21_t USING inverted(pk, (TRY_CAST(v AS GEOGRAPHY)) geo);
 ----
-db error: ERROR: Column 'list_j' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
+db error: ERROR: a geo index checks the rows it finds against stored shapes, and the shapes of 'TRY_CAST(v AS geography)' are not stored
+HINT: Store them in the index with (TRY_CAST(v AS geography)) included(), or index a column of a table that stores them.
 
 
-# (i) Scalar BLOB: text-tokenizers accept BLOB, but geo analyzers reject it.
+# (i) A shape column twice.
 statement error
-CREATE INDEX g21_src_col_b ON g21_t USING inverted(pk, b geo_src_dict);
+CREATE INDEX g21_gp_twice ON g21_t USING inverted(pk, g_crs84 geo, g_crs84);
 ----
-db error: ERROR: Column 'b' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
-
-
-# (j) Expression-source scalar VARCHAR.
-statement error
-CREATE INDEX g21_src_expr_v ON g21_t USING inverted(pk, (v) geo_src_dict);
-----
-db error: ERROR: Column 'v' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
-
-
-# --- geopoint_dict rejections -----------------------------------------------
-
-# (k) ARRAY<GEOMETRY-CRS84>: term_dict rejects ARRAY-of-GEOMETRY first.
-statement error
-CREATE INDEX g21_gp_col_arr_g ON g21_t USING inverted(pk, arr_g geopoint_dict);
-----
-db error: ERROR: Column 'arr_g' has unsupported type GEOMETRY('OGC:CRS84')[3] and can not be indexed
-
-
-# (l) ARRAY<JSON>: term_dict accepts; geo-tokenizer then rejects the container.
-statement error
-CREATE INDEX g21_gp_col_arr_j ON g21_t USING inverted(pk, arr_j geopoint_dict);
-----
-db error: ERROR: Column 'arr_j' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
-
-
-# (m) Expression-source GEOMETRY('OGC:CRS84'): CRS84 passes, then the
-# geopoint-specific JSON-only message fires.
-statement error
-CREATE INDEX g21_gp_expr_g_crs84 ON g21_t USING inverted(pk, (g_crs84) geopoint_dict);
-----
-db error: ERROR: Column 'g_crs84': encode_geopoint: takes JSON text, not GEOMETRY('OGC:CRS84')
-HINT: A column of shapes is indexed without a dictionary.
-
-
-# (n) Expression-source scalar VARCHAR: geo-tokenizer rejection.
-statement error
-CREATE INDEX g21_gp_expr_v ON g21_t USING inverted(pk, (v) geopoint_dict);
-----
-db error: ERROR: Column 'v' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
+db error: ERROR: Column 'g_crs84' is listed more than once with a geo opclass per indexed column. Remove the duplicate.
 
 
 # --- ivf rejections --------------------------------------------------------
@@ -207,12 +144,3 @@ db error: ERROR: Column 'arr_i' must be FLOAT[N] or FLOAT[N][] to use the 'ivf' 
 
 statement ok
 DROP TABLE g21_t;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_wkb_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_src_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geopoint_dict;

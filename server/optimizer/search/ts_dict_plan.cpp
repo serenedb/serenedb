@@ -362,7 +362,7 @@ std::unique_ptr<duckdb::Expression> PushdownTsDictCall(
   scan.Bind().ts_dict.For(field).lifts_fuzzy_cap = true;
   return MakeTsDictAggregate(
     plan, context, scan, field,
-    connector::term_dict::LayoutOf(col_type, info->HasJsonLeafFields()), bytes,
+    connector::term_dict::LayoutOf(col_type, info->HasTextDictionary()), bytes,
     col_id, kind, agg_name, col_ref->Binding(), agg.GetAlias());
 }
 
@@ -844,7 +844,7 @@ struct EnumFieldRefs {
 bool DenotesTerm(const duckdb::LogicalType& type,
                  const search::FormField* info) {
   const auto layout =
-    connector::term_dict::LayoutOf(type, info && info->HasJsonLeafFields());
+    connector::term_dict::LayoutOf(type, info && info->HasTextDictionary());
   return !irs::IsList(layout) && !irs::IsJson(layout);
 }
 

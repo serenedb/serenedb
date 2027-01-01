@@ -112,14 +112,17 @@ order by id;
 3	NULL
 4	01020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F
 
-# A function takes the WKB of a geometry only where PostGIS's implicit cast does it
+# WKB may hold a geometry or a geography: a function takes it with a cast
 onlyif duckdb
 statement error No function matches
 select ST_AsText(ST_AsWKB('POINT(1 2)'::GEOMETRY));
 
 skipif duckdb
-query
+statement error Could not choose a best candidate function
 select ST_AsText(ST_AsWKB('POINT(1 2)'::GEOMETRY));
+
+query
+select ST_AsText(ST_AsWKB('POINT(1 2)'::GEOMETRY)::GEOMETRY);
 ----
 POINT(1 2)
 

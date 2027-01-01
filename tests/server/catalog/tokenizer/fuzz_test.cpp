@@ -18,10 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -98,9 +100,10 @@ TEST(TokenizerFuzz, SpecsCoverEveryTokenizerKind) {
     ASSERT_LT(cfg.config.index(), kKinds);
     seen[cfg.config.index()] = true;
   }
+  constexpr std::array<size_t, 2> kRemoved{15, 16};
   for (size_t i = 0; i < kKinds; ++i) {
-    EXPECT_TRUE(seen[i]) << "TokenizerOptions alternative " << i
-                         << " has no fuzz spec";
+    EXPECT_NE(seen[i], absl::c_linear_search(kRemoved, i))
+      << "TokenizerOptions alternative " << i;
   }
 }
 

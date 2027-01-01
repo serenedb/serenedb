@@ -62,6 +62,8 @@ struct TableFilter {
 
   virtual double Share() const = 0;
 
+  virtual uint64_t CertainRows() const noexcept { return 0; }
+
   virtual bool Admits(doc_id_t doc) {
     Rewind();
     return Narrow(&doc, nullptr, 1) == 1;

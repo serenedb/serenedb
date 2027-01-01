@@ -1,0 +1,65 @@
+control substitution on
+
+# A geo key over thousands of points, next to keys of other types, finds what a
+# scan of the table finds. The points stand in the cells of a grid, so every
+# answer can be counted by hand.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY words AS keyword();
+
+statement ok
+CREATE TABLE plain AS
+SELECT i::INTEGER AS id, ST_Point(i % 100 + 0.5, i // 100 + 0.25) AS place, CASE WHEN i % 100 < 50 THEN 'west' ELSE 'east' END AS side
+FROM range(10000) r(i);
+
+statement ok
+CREATE TABLE grid AS FROM plain;
+
+statement ok
+CREATE INDEX grid_idx ON grid USING inverted (id, place geo, side words);
+
+statement ok
+VACUUM (FLUSH_TABLE) grid;
+
+# --- Different shapes with one bounding box ---
+
+query
+SELECT (SELECT count(*) FROM grid WHERE ST_Intersects(place, 'POLYGON((0 0, 100 0, 0 100, 0 0))'::GEOMETRY)) AS below,
+       (SELECT count(*) FROM grid WHERE ST_Intersects(place, 'POLYGON((100 100, 100 0, 0 100, 100 100))'::GEOMETRY)) AS above,
+       (SELECT count(*) FROM grid WHERE ST_Intersects(place, 'POLYGON((0 0, 100 0, 0 100, 0 0))'::GEOMETRY)
+                                     OR ST_Intersects(place, 'POLYGON((100 100, 100 0, 0 100, 100 100))'::GEOMETRY)) AS either,
+       (SELECT count(*) FROM grid WHERE ST_Intersects(place, 'POLYGON((0 0, 100 0, 0 100, 0 0))'::GEOMETRY)
+                                    AND ST_Intersects(place, 'POLYGON((0 0, 100 100, 0 100, 0 0))'::GEOMETRY)) AS both,
+       (SELECT count(*) FROM grid WHERE ST_Intersects(place, 'POLYGON((0 0, 100 0, 0 100, 0 0))'::GEOMETRY)
+                                    AND ST_Intersects(place, 'POLYGON((100 100, 100 0, 0 100, 100 100))'::GEOMETRY)) AS neither;
+----
+below	above	either	both	neither
+5050	4950	10000	2500	0
+
+query
+SELECT (SELECT count(*) FROM grid WHERE (ST_Intersects(place, 'POLYGON((0 0, 100 0, 0 100, 0 0))'::GEOMETRY)
+                                      OR ST_Intersects(place, 'POLYGON((100 100, 100 0, 0 100, 100 100))'::GEOMETRY)) AND side @@ 'west') AS either,
+       (SELECT count(*) FROM grid WHERE NOT ST_Intersects(place, 'POLYGON((0 0, 100 0, 0 100, 0 0))'::GEOMETRY)
+                                    AND NOT ST_Intersects(place, 'POLYGON((0 0, 100 100, 0 100, 0 0))'::GEOMETRY)) AS none,
+       (SELECT count(*) FROM grid WHERE ST_Intersects(place, 'POLYGON((0 0, 100 0, 0 100, 0 0))'::GEOMETRY) OR side @@ 'east') AS or_east;
+----
+either	none	or_east
+5000	2500	8775
+
+# --- Boxes and circles of every size and place ---
+
+loop i 0 50
+
+query
+SELECT (SELECT count(*) FROM grid WHERE place && ST_MakeEnvelope(${i}, ${i}, 100 - ${i}, 100 - ${i})) = (100 - 2 * ${i}) * (100 - 2 * ${i}) AS around_the_middle,
+       (SELECT count(*) FROM grid WHERE place && ST_MakeEnvelope(${i}, 0, ${i} + 3, 100)) = 300 AS upright,
+       (SELECT count(*) FROM grid WHERE place && ST_MakeEnvelope(0, 2 * ${i}, 100, 2 * ${i} + 1)) = 100 AS flat,
+       (SELECT array_agg(id ORDER BY id) FROM grid WHERE ST_DWithin(place, ST_Point(2 * ${i}, 31), ${i}))
+         IS NOT DISTINCT FROM (SELECT array_agg(id ORDER BY id) FROM plain WHERE ST_DWithin(place, ST_Point(2 * ${i}, 31), ${i})) AS circle,
+       (SELECT array_agg(id) FROM (SELECT id FROM grid ORDER BY place <-> ST_Point(2 * ${i} + 0.6, ${i} + 0.3), id LIMIT 5))
+         = (SELECT array_agg(id) FROM (SELECT id FROM plain ORDER BY place <-> ST_Point(2 * ${i} + 0.6, ${i} + 0.3), id LIMIT 5)) AS nearest;
+----
+around_the_middle	upright	flat	circle	nearest
+t	t	t	t	t
+
+endloop

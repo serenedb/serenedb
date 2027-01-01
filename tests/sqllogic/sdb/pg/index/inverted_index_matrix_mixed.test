@@ -9,21 +9,9 @@ CREATE TEXT SEARCH DICTIONARY ng_dict AS
     WITH (frequency, position);
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY geo_wkb_dict AS
-    encode_geojson(coding := 'wkb');
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geo_src_dict AS
-    encode_geojson(coding := 'source');
-
-statement ok
 CREATE TEXT SEARCH DICTIONARY any_text_dict AS
     split_text() | normalize_tokens('en_US.UTF-8', accent := false)
     WITH (frequency, position);
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geopoint_dict AS encode_geopoint('lat', 'lng');
-
 
 # ============================================================================
 # Mixed-tokenizer multi-column inverted indexes.
@@ -136,7 +124,7 @@ ORDER BY pk;
 pk
 2
 
-# --- (d) two JSON columns: kw_dict primitive + geo_wkb GeoJSON + numeric ----
+# --- (d) two JSON columns: kw_dict primitive + geo on GeoJSON + numeric -----
 
 statement ok
 CREATE TABLE g10_d(pk INTEGER PRIMARY KEY,
@@ -146,7 +134,7 @@ CREATE TABLE g10_d(pk INTEGER PRIMARY KEY,
 
 statement ok
 CREATE INDEX g10_d_mix ON g10_d
-    USING inverted(pk, j kw_dict, j2 geo_wkb_dict, n);
+    USING inverted(pk, j kw_dict, (j2::geography) geo, (j2::geography) included(), n);
 
 statement ok
 INSERT INTO g10_d VALUES
@@ -259,7 +247,7 @@ CREATE TABLE g13_c(pk INTEGER PRIMARY KEY,
 
 statement ok
 CREATE INDEX g13_c_mix ON g13_c
-    USING inverted(pk, j geo_wkb_dict, j2 geo_src_dict);
+    USING inverted(pk, (j::geography) geo, (j::geography) included(), (j2::geography) geo, (j2::geography) included());
 
 statement ok
 INSERT INTO g13_c VALUES
@@ -276,7 +264,7 @@ count
 
 query
 SELECT pk FROM g13_c_mix
-WHERE ST_Distance_Centroid(j, '{"type":"Point","coordinates":[0.1, 0.1]}') < 100000.0
+WHERE ST_Distance_Centroid(j::geography, '{"type":"Point","coordinates":[0.1, 0.1]}') < 100000.0
 ORDER BY pk;
 ----
 pk
@@ -284,7 +272,7 @@ pk
 
 query
 SELECT pk FROM g13_c_mix
-WHERE ST_Distance_Centroid(j2, '{"type":"Point","coordinates":[10.0, 20.0]}') < 1.0
+WHERE ST_Distance_Centroid(j2::geography, '{"type":"Point","coordinates":[10.0, 20.0]}') < 1.0
 ORDER BY pk;
 ----
 pk
@@ -340,7 +328,7 @@ ORDER BY pk;
 pk	tag
 2	second
 
-# --- (e) kw_dict on JSON primitive + geopoint_dict on lat/lng JSON ----------
+# --- (e) kw_dict on JSON primitive + geo on a point of lat/lng JSON ---------
 
 statement ok
 CREATE TABLE g13_e(pk INTEGER PRIMARY KEY,
@@ -349,7 +337,9 @@ CREATE TABLE g13_e(pk INTEGER PRIMARY KEY,
 
 statement ok
 CREATE INDEX g13_e_mix ON g13_e
-    USING inverted(pk, j kw_dict, j2 geopoint_dict);
+    USING inverted(pk, j kw_dict,
+                   (ST_Point((j2->>'lng')::DOUBLE PRECISION, (j2->>'lat')::DOUBLE PRECISION)::GEOGRAPHY) geo,
+                   (ST_Point((j2->>'lng')::DOUBLE PRECISION, (j2->>'lat')::DOUBLE PRECISION)::GEOGRAPHY) included());
 
 statement ok
 INSERT INTO g13_e VALUES
@@ -364,7 +354,7 @@ pk
 
 query
 SELECT pk FROM g13_e_mix
-WHERE ST_Distance_Centroid(j2, '{"type":"Point","coordinates":[37.616,55.704]}') < 500.0
+WHERE ST_Distance_Centroid(ST_Point((j2->>'lng')::DOUBLE PRECISION, (j2->>'lat')::DOUBLE PRECISION)::GEOGRAPHY, '{"type":"Point","coordinates":[37.616,55.704]}') < 500.0
 ORDER BY pk;
 ----
 pk
@@ -374,7 +364,7 @@ pk
 query
 SELECT pk FROM g13_e_mix
 WHERE j @@ ts_like('beta')
-  AND ST_Distance_Centroid(j2, '{"type":"Point","coordinates":[37.616,55.704]}') < 500.0
+  AND ST_Distance_Centroid(ST_Point((j2->>'lng')::DOUBLE PRECISION, (j2->>'lat')::DOUBLE PRECISION)::GEOGRAPHY, '{"type":"Point","coordinates":[37.616,55.704]}') < 500.0
 ORDER BY pk;
 ----
 pk
@@ -506,13 +496,4 @@ statement ok
 DROP TEXT SEARCH DICTIONARY ng_dict;
 
 statement ok
-DROP TEXT SEARCH DICTIONARY geo_wkb_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_src_dict;
-
-statement ok
 DROP TEXT SEARCH DICTIONARY any_text_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geopoint_dict;

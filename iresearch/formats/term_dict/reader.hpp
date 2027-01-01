@@ -68,8 +68,10 @@ class TermReaderImpl final : public TermReader {
   void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;
   void ReadDocs(bytes_view term, Acceptor acceptor) const final;
   void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final;
-  bool CoverRange(bytes_view from, bytes_view to,
-                  TermVisitor visit) const final;
+  using TermReader::CoverRange;
+  bool CoverRange(bytes_view from, bytes_view to, RangeEnds ends,
+                  TermVisitor visit_term, RangeVisitor visit_range) const final;
+  TermEstimator::ptr Estimator() const final;
 
   bool Prefetch(bytes_view term) const final;
   PostingsHandles Handles() const noexcept final;

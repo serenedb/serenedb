@@ -34,27 +34,24 @@ namespace irs::geo {
 namespace {
 
 constexpr auto kRounding = FaceVertices::kRounding;
-constexpr int kMostSteps = 3;
-constexpr uint32_t kMostSides = 1 << kMostSteps;
+constexpr int kStep = 1;
+constexpr uint32_t kSide = 1 << kStep;
+constexpr uint32_t kAll = (1U << (kSide * kSide)) - 1;
 
-using Lines = std::array<double, kMostSides + 1>;
+using Lines = std::array<double, kSide + 1>;
 
 double LineAt(int index) noexcept { return S2::STtoUV(S2::IJtoSTMin(index)); }
 
-uint64_t AllOf(uint32_t side) noexcept {
-  return ~uint64_t{0} >> (64 - side * side);
-}
-
-uint64_t TouchedBy(Point from, Point to, const Lines& xs, const Lines& ys,
-                   uint32_t side) noexcept {
+uint32_t TouchedBy(Point from, Point to, const Lines& xs,
+                   const Lines& ys) noexcept {
   if (from.x > to.x) {
     std::swap(from, to);
   }
   const auto [lowest, highest] = std::minmax(from.y, to.y);
   const auto dx = to.x - from.x;
   const auto dy = to.y - from.y;
-  uint64_t touched = 0;
-  for (uint32_t column = 0; column != side; ++column) {
+  uint32_t touched = 0;
+  for (uint32_t column = 0; column != kSide; ++column) {
     const auto left = std::max(xs[column] - kRounding, from.x);
     const auto right = std::min(xs[column + 1] + kRounding, to.x);
     if (left > right) {
@@ -68,38 +65,21 @@ uint64_t TouchedBy(Point from, Point to, const Lines& xs, const Lines& ys,
       low = std::max(low, std::min(at_left, at_right));
       high = std::min(high, std::max(at_left, at_right));
     }
-    for (uint32_t row = 0; row != side; ++row) {
+    for (uint32_t row = 0; row != kSide; ++row) {
       const bool meets =
         ys[row] - kRounding <= high && ys[row + 1] + kRounding >= low;
-      touched |= uint64_t{meets} << (column * side + row);
+      touched |= uint32_t{meets} << (column * kSide + row);
     }
   }
   return touched;
 }
 
-uint64_t Flooded(uint64_t from, uint64_t free, uint32_t side) noexcept {
-  const auto first_rows = AllOf(side) / ((uint64_t{1} << side) - 1);
-  const auto last_rows = first_rows << (side - 1);
-  for (auto area = from;;) {
-    const auto wider =
-      (area | (area & ~last_rows) << 1 | (area & ~first_rows) >> 1 |
-       area << side | area >> side) &
-      free;
-    if (wider == area) {
-      return area;
-    }
-    area = wider;
-  }
-}
-
 }  // namespace
 
-int CellRange::LevelFor(const CellOptions& options) const noexcept {
-  const auto most = static_cast<uint64_t>(options.max_cells());
-  int level = options.true_max_level();
-  while (level - options.level_mod() >= options.min_level() &&
-         CountAt(level) > most) {
-    level -= options.level_mod();
+int CellRange::LevelFor(uint64_t most) const noexcept {
+  int level = kDepth;
+  while (CountAt(level) > most) {
+    --level;
   }
   return level;
 }
@@ -115,11 +95,7 @@ void CellRange::AddTo(std::vector<S2CellId>& cells, int level) const {
 
 void CellRange::AddFewTo(std::vector<S2CellId>& cells) const {
   constexpr uint64_t kMost = 4;
-  int level = kDepth;
-  while (CountAt(level) > kMost) {
-    --level;
-  }
-  AddTo(cells, level);
+  AddTo(cells, LevelFor(kMost));
 }
 
 bool FaceVertices::Read(std::span<const S2Point> points) {
@@ -147,11 +123,10 @@ CellRange FaceVertices::RangeOf(int face, const Box& box) noexcept {
 }
 
 void ShapeCoverer::Split(Candidate& candidate) {
-  const auto side = 1U << candidate.step;
-  const auto size = 1 << (CellRange::kDepth - candidate.level - candidate.step);
+  const auto size = 1 << (CellRange::kDepth - candidate.level - kStep);
   Lines xs;
   Lines ys;
-  for (uint32_t at = 0; at <= side; ++at) {
+  for (uint32_t at = 0; at <= kSide; ++at) {
     xs[at] = LineAt(candidate.i + static_cast<int>(at) * size);
     ys[at] = LineAt(candidate.j + static_cast<int>(at) * size);
   }
@@ -160,51 +135,35 @@ void ShapeCoverer::Split(Candidate& candidate) {
   for (auto& piece :
        std::span{_pieces}.subspan(candidate.first_piece, candidate.pieces)) {
     piece.children =
-      TouchedBy(_vertices.At(piece.from), _vertices.At(piece.to), xs, ys, side);
+      TouchedBy(_vertices.At(piece.from), _vertices.At(piece.to), xs, ys);
     candidate.touched |= piece.children;
   }
   if (!_has_areas) {
     return;
   }
-  for (auto free = AllOf(side) & ~candidate.touched; free != 0;) {
-    const auto lowest = free & -free;
-    const auto area = Flooded(lowest, free, side);
-    const auto at = static_cast<uint32_t>(std::countr_zero(lowest));
-    const Point middle{(xs[at / side] + xs[at / side + 1]) / 2,
-                       (ys[at % side] + ys[at % side + 1]) / 2};
+  for (auto free = kAll & ~candidate.touched; free != 0; free &= free - 1) {
+    const auto at = static_cast<uint32_t>(std::countr_zero(free));
+    const Point middle{(xs[at / kSide] + xs[at / kSide + 1]) / 2,
+                       (ys[at % kSide] + ys[at % kSide + 1]) / 2};
     if (IsInside(candidate.face, middle)) {
-      candidate.inside |= area;
+      candidate.inside |= 1U << at;
     }
-    free &= ~area;
   }
 }
 
-void ShapeCoverer::Add(Candidate& candidate, const CellOptions& options,
-                       std::vector<S2CellId>& cells) {
-  const auto level_mod = options.level_mod();
-  const bool is_coarse = candidate.level < options.min_level();
-  candidate.step = is_coarse ? 1 : level_mod;
+void ShapeCoverer::Add(Candidate& candidate, std::vector<S2CellId>& cells) {
   candidate.pieces =
     static_cast<uint32_t>(_pieces.size()) - candidate.first_piece;
-  const auto next = candidate.level + candidate.step;
-  if (!is_coarse && next > options.true_max_level()) {
+  if (candidate.level == CellRange::kDepth) {
     cells.push_back(IdOf(candidate));
     return;
   }
   Split(candidate);
-  const auto children = candidate.Children();
-  if (children == 0) {
-    return;
-  }
-  const bool are_last =
-    next >= options.min_level() && next + level_mod > options.true_max_level();
-  const auto terminals = are_last ? children : candidate.inside;
-  if (!is_coarse && terminals == AllOf(1U << candidate.step)) {
+  if (candidate.inside == kAll) {
     cells.push_back(IdOf(candidate));
-    return;
+  } else if (candidate.Children() != 0) {
+    _open.push_back(candidate);
   }
-  candidate.terminals = static_cast<uint32_t>(std::popcount(terminals));
-  _open.push_back(candidate);
 }
 
 void ShapeCoverer::ReadOnOneFace(const GlobeShape& shape) {
@@ -279,13 +238,10 @@ bool ShapeCoverer::IsInside(int face, const Point& middle) {
     S2::FaceUVtoXYZ(face, middle.x, middle.y).Normalize());
 }
 
-void ShapeCoverer::Begin(const Sheet& sheet, const CellOptions& options,
-                         uint64_t wanted, std::vector<S2CellId>& cells) {
+void ShapeCoverer::Begin(const Sheet& sheet, uint64_t wanted,
+                         std::vector<S2CellId>& cells) {
   const auto range = FaceVertices::RangeOf(sheet.face, sheet.bounds);
-  auto level = range.LevelFor(options);
-  while (range.CountAt(level) > wanted) {
-    level -= level > options.min_level() ? options.level_mod() : 1;
-  }
+  const auto level = range.LevelFor(wanted);
   const auto shift = CellRange::kDepth - level;
   const auto size = 1 << shift;
   for (auto i = range.i_low & -size; i <= range.i_high; i += size) {
@@ -302,14 +258,13 @@ void ShapeCoverer::Begin(const Sheet& sheet, const CellOptions& options,
           _pieces.push_back(Piece{piece});
         }
       }
-      Add(candidate, options, cells);
+      Add(candidate, cells);
     }
   }
 }
 
-bool ShapeCoverer::Cover(const GlobeShape& shape, const CellOptions& options,
-                         size_t most, std::vector<S2CellId>& cells) {
-  constexpr uint64_t kFewest = 4;
+void ShapeCoverer::Cover(const GlobeShape& shape, uint32_t most,
+                         std::vector<S2CellId>& cells) {
   constexpr int kSmallLevel = 10;
   cells.clear();
   _sheets.clear();
@@ -319,37 +274,26 @@ bool ShapeCoverer::Cover(const GlobeShape& shape, const CellOptions& options,
   _has_areas = shape.HasAreas();
   if (_vertices.Read(shape.Points())) {
     const auto range = FaceVertices::RangeOf(_vertices.face, _vertices.bounds);
-    if (const auto level = range.LevelFor(options);
-        level >= std::max(kSmallLevel, options.min_level()) &&
-        range.CountAt(level) <= most) {
+    if (const auto level = range.LevelFor(most); level >= kSmallLevel) {
       range.AddTo(cells, level);
-      return true;
+      return;
     }
     ReadOnOneFace(shape);
   } else {
     ReadOnFaces(shape);
   }
-  const auto wanted =
-    std::max<uint64_t>(static_cast<uint64_t>(options.max_cells()), kFewest);
   for (const auto& sheet : _sheets) {
-    Begin(sheet, options, std::max<uint64_t>(wanted / _sheets.size(), 1),
-          cells);
+    Begin(sheet, std::max<uint64_t>(most / _sheets.size(), 1), cells);
   }
-  return Refine(options, most, cells);
+  Refine(most, cells);
 }
 
-bool ShapeCoverer::Refine(const CellOptions& options, size_t most,
-                          std::vector<S2CellId>& cells) {
-  const auto wanted = static_cast<size_t>(options.max_cells());
+void ShapeCoverer::Refine(size_t wanted, std::vector<S2CellId>& cells) {
   while (!_open.empty()) {
-    if (cells.size() + _open.size() > most) {
-      return false;
-    }
     const auto best = absl::c_min_element(_open, [](const Candidate& l,
                                                     const Candidate& r) {
       const auto rank = [](const Candidate& candidate) {
-        return std::tuple{candidate.level, std::popcount(candidate.Children()),
-                          candidate.terminals};
+        return std::pair{candidate.level, std::popcount(candidate.Children())};
       };
       return rank(l) < rank(r);
     });
@@ -357,23 +301,22 @@ bool ShapeCoverer::Refine(const CellOptions& options, size_t most,
     *best = _open.back();
     _open.pop_back();
     const auto count = static_cast<size_t>(std::popcount(parent.Children()));
-    if (parent.level >= options.min_level() && count != 1 &&
-        cells.size() + _open.size() + count > wanted) {
+    if (count != 1 && cells.size() + _open.size() + count > wanted) {
       cells.push_back(IdOf(parent));
       continue;
     }
-    const auto child_level = parent.level + parent.step;
+    const auto child_level = parent.level + kStep;
     const auto child_size = 1 << (CellRange::kDepth - child_level);
     for (auto left = parent.Children(); left != 0; left &= left - 1) {
       const auto at = std::countr_zero(left);
-      const auto bit = uint64_t{1} << at;
+      const auto bit = uint32_t{1} << at;
       Candidate child{
         .face = parent.face,
-        .i = parent.i + (at >> parent.step) * child_size,
-        .j = parent.j + (at & ((1 << parent.step) - 1)) * child_size,
+        .i = parent.i + (at >> kStep) * child_size,
+        .j = parent.j + (at & ((1 << kStep) - 1)) * child_size,
         .level = child_level,
       };
-      if ((parent.inside & bit) != 0 && child_level >= options.min_level()) {
+      if ((parent.inside & bit) != 0) {
         cells.push_back(IdOf(child));
         continue;
       }
@@ -384,10 +327,9 @@ bool ShapeCoverer::Refine(const CellOptions& options, size_t most,
           _pieces.push_back(Piece{_pieces[piece]});
         }
       }
-      Add(child, options, cells);
+      Add(child, cells);
     }
   }
-  return cells.size() <= most;
 }
 
 }  // namespace irs::geo

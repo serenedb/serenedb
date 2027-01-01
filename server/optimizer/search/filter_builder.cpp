@@ -34,7 +34,6 @@
 
 #include "iresearch/analysis/numeric_term_encoding.hpp"
 #include "iresearch/analysis/token_type.hpp"
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/analysis/tokenizers/keyword.hpp"
 #include "iresearch/analysis/tokenizers/wildcard.hpp"
 #include "iresearch/index/iterators.hpp"
@@ -398,6 +397,8 @@ NullMarker NullMarkerOf(const SearchColumnInfo& info) {
   return {
     .field = info.field_id,
     .layout = info.layout,
+    .null_elements =
+      irs::IsList(info.layout) && !duckdb::GeoType::IsGeo(info.logical_type),
     .json_null = irs::IsJson(info.layout) && !info.logical_type.IsJSONType(),
   };
 }
@@ -410,8 +411,7 @@ duckdb::LogicalType FieldInput(const SearchColumnInfo& info) {
 }
 
 void RequireWords(const SearchColumnInfo& info) {
-  if (info.tokenizer.analyzer &&
-      irs::analysis::GeoTokenizer::IsGeoTokenizer(*info.tokenizer.analyzer)) {
+  if (duckdb::GeoType::IsGeo(info.logical_type)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("@@ searches for words, and the column is indexed by the place "
@@ -433,7 +433,7 @@ void AddNullMarkers(BoolTarget parent, const NullMarker& marker) {
             irs::kSlotTerm, irs::kNoBoost, &irs::ForceConstScore());
   };
   add(irs::DictMember::Nulls);
-  if (irs::IsList(marker.layout)) {
+  if (marker.null_elements) {
     add(irs::DictMember::NullElements);
   }
   if (marker.json_null) {

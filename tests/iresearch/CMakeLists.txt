@@ -46,7 +46,6 @@ add_library(
     analysis/tokenizers/classification_test.cpp
     analysis/tokenizers/collation_test.cpp
     analysis/tokenizers/delimited_test.cpp
-    analysis/tokenizers/geo_test.cpp
     analysis/tokenizers/html_strip_test.cpp
     analysis/tokenizers/multi_delimited_test.cpp
     analysis/tokenizers/nearest_neighbors_test.cpp

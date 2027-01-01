@@ -8,27 +8,18 @@ CREATE TEXT SEARCH DICTIONARY ng_dict AS
     generate_ngrams(2, 3, preserve_original := false)
     WITH (frequency, position);
 
-statement ok
-CREATE TEXT SEARCH DICTIONARY geo_wkb_dict AS
-    encode_geojson(coding := 'wkb');
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geo_src_dict AS
-    encode_geojson(coding := 'source');
-
-
 # ============================================================================
-# JSON scalar (GeoJSON, wkb and source coding)
+# JSON scalar (GeoJSON)
 # ============================================================================
 
 statement ok
 CREATE TABLE m_j(pk INTEGER PRIMARY KEY, j JSON);
 
 statement ok
-CREATE INDEX m_j_col_s2_st   ON m_j USING inverted(pk, j geo_wkb_dict)  INCLUDE (j);
+CREATE INDEX m_j_col_s2_st   ON m_j USING inverted(pk, (j::geography) geo, (j::geography) included())  INCLUDE (j);
 
 statement ok
-CREATE INDEX m_j_col_src_st  ON m_j USING inverted(pk, j geo_src_dict) INCLUDE (j);
+CREATE INDEX m_j_col_src_st  ON m_j USING inverted(pk, (j::geography) geo, (j::geography) included()) INCLUDE (j);
 
 # JSON expression that extracts a primitive (string leaf) -- the only shape
 # the catalog accepts for indexed JSON expressions.
@@ -172,8 +163,7 @@ pk
 # JSON list / array
 # ----------------------------------------------------------------------------
 # JSON[] / JSON[N] with a tokenizer is indexed element by element, each
-# element by its JSON leaf; a geo analyzer still needs a JSON or GEOMETRY
-# value. INCLUDE-only (just-store) keeps any element, objects included.
+# element by its JSON leaf; geo needs a single shape. INCLUDE-only (just-store) keeps any element, objects included.
 # ============================================================================
 
 statement ok
@@ -216,15 +206,17 @@ pk
 2
 
 statement error
-CREATE INDEX m_jl_geo_list ON m_jl USING inverted(pk, js geo_wkb_dict);
+CREATE INDEX m_jl_geo_list ON m_jl USING inverted(pk, js geo);
 ----
-db error: ERROR: Column 'js' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
+db error: ERROR: Column 'js' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not JSON[]
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(js AS geography)) geo.
 
 
 statement error
-CREATE INDEX m_jl_geo_array ON m_jl USING inverted(pk, ja geo_src_dict);
+CREATE INDEX m_jl_geo_array ON m_jl USING inverted(pk, ja geo);
 ----
-db error: ERROR: Column 'ja' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
+db error: ERROR: Column 'ja' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not JSON[2]
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(ja AS geography)) geo.
 
 
 # INCLUDE-only path indexes rows.
@@ -252,10 +244,10 @@ statement ok
 CREATE TABLE m_jg(pk INTEGER PRIMARY KEY, j JSON);
 
 statement ok
-CREATE INDEX m_jg_expr_s2  ON m_jg USING inverted(pk, (j) geo_wkb_dict);
+CREATE INDEX m_jg_expr_s2  ON m_jg USING inverted(pk, (j::geography) geo, (j::geography) included());
 
 statement ok
-CREATE INDEX m_jg_expr_src ON m_jg USING inverted(pk, (j) geo_src_dict);
+CREATE INDEX m_jg_expr_src ON m_jg USING inverted(pk, (j::geography) geo, (j::geography) included());
 
 statement ok
 INSERT INTO m_jg VALUES
@@ -306,9 +298,3 @@ DROP TEXT SEARCH DICTIONARY ng_dict;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY wild_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_wkb_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_src_dict;

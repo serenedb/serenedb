@@ -279,7 +279,6 @@ target_sources(
         geo/globe_shape.cpp
         geo/globe_window.cpp
         geo/shape_join.cpp
-        geo/shape_text_reader.cpp
         icu/segment/block_masks.cpp
         icu/segment/case.cpp
 )

@@ -128,6 +128,7 @@ void ClassifySegmentColFilters(
       .row_types = cf.row_types,
       .row_leaves = cf.row_leaves,
       .split = cf.split ? &*cf.split : nullptr,
+      .source = cf.source,
     };
     if (spec.is_score || !spec.row_fields.empty()) {
       out.active.push_back(spec);
@@ -209,6 +210,9 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
   }
   const auto& segment = g.reader[seg];
   ClassifySegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls);
+  for (auto& spec : seg_cls.active) {
+    spec.doubtful = &g.segments[seg].doubtful;
+  }
   if (!seg_cls.segment_dead && UsesColumnForms(g, segment)) {
     ClassifySegmentColFilters(segment, g, g.dual_filters, filter_states,
                               column_form_cls);
@@ -242,6 +246,9 @@ irs::detail::TableFilter* BeginColumnVerify(const irs::SegmentView& seg,
   }
   l.column_specs.assign(l.dual_cls.active.begin(), l.dual_cls.active.end());
   l.column_specs.append_range(l.seg_cls.active);
+  for (auto& spec : l.column_specs) {
+    spec.doubtful = nullptr;
+  }
   l.column_verify.Begin(seg, l.column_specs, *g.client_context,
                         l.filter_states);
   return l.column_verify.Empty() ? nullptr : &l.column_verify;

@@ -7,9 +7,6 @@ CREATE TEXT SEARCH DICTIONARY xf_syn AS
     WITH (frequency, position);
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY xf_geo AS encode_geojson();
-
-statement ok
 CREATE TEXT SEARCH DICTIONARY xf_wild AS generate_wildcard_ngrams(keyword(), 3);
 
 statement ok
@@ -19,7 +16,7 @@ statement ok
 CREATE TABLE xf (id INTEGER PRIMARY KEY, body VARCHAR, car VARCHAR, geo JSON, w VARCHAR, net CIDR, g VARCHAR, opt VARCHAR);
 
 statement ok
-CREATE INDEX xf_idx ON xf USING inverted (id, body xf_text, car xf_syn, geo xf_geo, w xf_wild, net, g xf_gram, opt);
+CREATE INDEX xf_idx ON xf USING inverted (id, body xf_text, car xf_syn, (geo::geography) geo, (geo::geography) included(), w xf_wild, net, g xf_gram, opt);
 
 statement ok
 INSERT INTO xf VALUES
@@ -67,22 +64,22 @@ tfidf	{"note":"the match has no term frequency, so the clause scores 0","scorer"
 query
 SELECT id, ts_explain(xf_idx.tableoid) AS why
 FROM xf_idx
-WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.5,55.6],[37.7,55.6],[37.7,55.8],[37.5,55.8],[37.5,55.6]]]}')
+WHERE ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.5,55.6],[37.7,55.6],[37.7,55.8],[37.5,55.8],[37.5,55.6]]]}')
 ORDER BY constant(xf_idx.tableoid, 2) DESC, id;
 ----
 id	why
-1	{"column":"geo","expression":"boost * value","inputs":{"value":{"value":2}},"scorer":"constant(value=2)","value":2}
-3	{"column":"geo","expression":"boost * value","inputs":{"value":{"value":2}},"scorer":"constant(value=2)","value":2}
+1	{"column":"CAST(geo AS geography)","expression":"boost * value","inputs":{"value":{"value":2}},"scorer":"constant(value=2)","value":2}
+3	{"column":"CAST(geo AS geography)","expression":"boost * value","inputs":{"value":{"value":2}},"scorer":"constant(value=2)","value":2}
 
 query
 SELECT id, ts_explain(xf_idx.tableoid) AS why
 FROM xf_idx
-WHERE ST_Distance_Between(geo, '{"type":"Point","coordinates":[37.6,55.71]}', 0, 5000)
+WHERE ST_Distance_Between(geo::geography, '{"type":"Point","coordinates":[37.6,55.71]}', 0, 5000)
 ORDER BY constant(xf_idx.tableoid, 2) DESC, id;
 ----
 id	why
-1	{"column":"geo","expression":"boost * value","inputs":{"value":{"value":2}},"scorer":"constant(value=2)","value":2}
-3	{"column":"geo","expression":"boost * value","inputs":{"value":{"value":2}},"scorer":"constant(value=2)","value":2}
+1	{"column":"CAST(geo AS geography)","expression":"boost * value","inputs":{"value":{"value":2}},"scorer":"constant(value=2)","value":2}
+3	{"column":"CAST(geo AS geography)","expression":"boost * value","inputs":{"value":{"value":2}},"scorer":"constant(value=2)","value":2}
 
 query
 SELECT id, ts_explain(xf_idx.tableoid) AS why

@@ -2,10 +2,6 @@
 # also through an index, for shapes and for GeoJSON. The edges of a geometry are
 # straight lines of longitude and latitude, however long they are.
 statement ok
-CREATE TEXT SEARCH DICTIONARY index_borders_geojson AS encode_geojson();
-
-
-statement ok
 CREATE TABLE on_borders (name TEXT PRIMARY KEY, shape GEOMETRY(Geometry, 4326), json JSON);
 
 
@@ -24,7 +20,7 @@ CREATE INDEX on_borders_shape ON on_borders USING gist (shape);
 
 
 statement ok
-CREATE INDEX on_borders_json ON on_borders USING inverted (name, json index_borders_geojson);
+CREATE INDEX on_borders_json ON on_borders USING inverted (name, (json::geography) geo, (json::geography) included());
 
 
 query
@@ -35,7 +31,7 @@ bottom edge, corner, inside, left edge, line along the edge, other corner, right
 
 
 query
-SELECT string_agg(name, ', ' ORDER BY name) AS of_json FROM on_borders_json WHERE ST_Intersects(json, '{"type":"Polygon","coordinates":[[[0,0],[10,0],[10,10],[0,10],[0,0]]]}');
+SELECT string_agg(name, ', ' ORDER BY name) AS of_json FROM on_borders_json WHERE ST_Intersects(json::geography, '{"type":"Polygon","coordinates":[[[0,0],[10,0],[10,10],[0,10],[0,0]]]}');
 ----
 of_json
 above the edge, bottom edge, corner, inside, left edge, line along the edge, other corner, right edge, square at the corner, square beside, top edge
@@ -57,7 +53,7 @@ INSERT INTO long_edges VALUES (1, 'POINT(10 45)'), (2, 'POINT(10 50.3)'), (3, 'P
 
 
 statement ok
-CREATE INDEX long_edges_index ON long_edges USING inverted (id, shape index_borders_geojson);
+CREATE INDEX long_edges_index ON long_edges USING inverted (id, shape geo);
 
 
 query
@@ -69,7 +65,3 @@ on_the_plane
 
 statement ok
 DROP TABLE on_borders, on_borders_plain, long_edges;
-
-
-statement ok
-DROP TEXT SEARCH DICTIONARY index_borders_geojson;

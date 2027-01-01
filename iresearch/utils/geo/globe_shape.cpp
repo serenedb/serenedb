@@ -448,23 +448,29 @@ void GlobeShape::Part(const Vertices& vertices) {
 
 bool GlobeShape::OrientRing(const Run& ring) const {
   constexpr double kHalfSphereSlack = 1e-9;
-  constexpr double kErrorPerVertex = 1e-15;
+  constexpr double kRounding = 1e-15;
   auto points = std::span{_points}.subspan(ring.first, ring.size);
   const auto& origin = points[0];
   std::complex<double> product{1, 0};
+  auto before = points[1] - origin;
+  auto farthest = before.Norm2();
   for (uint32_t at = 1; at + 2 < ring.size; ++at) {
     const auto& from = points[at];
     const auto& to = points[at + 1];
+    const auto after = to - origin;
     product *= std::complex<double>{
       1 + origin.DotProd(from) + from.DotProd(to) + to.DotProd(origin),
-      origin.DotProd(from.CrossProd(to))};
+      origin.DotProd(before.CrossProd(after))};
     product /= std::abs(product.real()) + std::abs(product.imag());
+    farthest = std::max(farthest, after.Norm2());
+    before = after;
   }
   const auto half_area = std::arg(product);
   bool on_left = half_area > 0;
   if (std::abs(half_area) >= std::numbers::pi - kHalfSphereSlack) {
     on_left = true;
-  } else if (!(std::abs(half_area) > kErrorPerVertex * ring.size)) {
+  } else if (!(std::abs(half_area) >
+               kRounding * ring.size * std::sqrt(farthest))) {
     const auto curvature = S2::GetCurvature({points.data(), ring.size - 1});
     on_left = curvature > -kHalfSphereSlack;
     if (std::abs(curvature) <= kHalfSphereSlack) {

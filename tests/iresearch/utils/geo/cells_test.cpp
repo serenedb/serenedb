@@ -29,14 +29,16 @@
 #include <s2/s2shape_index_region.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <limits>
-#include <map>
+#include <magic_enum/magic_enum.hpp>
 #include <numbers>
 #include <random>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types/geometry.hpp"
@@ -61,11 +63,16 @@ namespace {
 using irs::geo::Box;
 using irs::geo::CellSearch;
 using irs::geo::Extent;
+using irs::geo::FoundCells;
 using irs::geo::GeometryRow;
 using irs::geo::GeometryRows;
+using irs::geo::GeoOptions;
+using irs::geo::NumberRange;
 using irs::geo::PlaneCells;
 using irs::geo::Point;
+using irs::geo::SearchReach;
 using irs::geo::StoredCells;
+using Mark = StoredCells::Mark;
 using Space = StoredCells::Space;
 using tests::geo::Between;
 using tests::geo::Coordinates;
@@ -74,69 +81,85 @@ using tests::geo::RandomShape;
 using tests::geo::Shapes;
 using tests::geo::Uniform;
 
-irs::geo::CellOptions Options(int max_cells = 20, int level_mod = 1,
-                              bool for_space = false) {
-  irs::geo::CellOptions options;
-  options.set_max_cells(max_cells);
-  options.set_min_level(4);
-  options.set_max_level(23);
-  options.set_level_mod(level_mod);
-  options.set_optimize_for_space(for_space);
-  return options;
+std::set<uint64_t> NumbersOf(StoredCells& cells, const GeometryRow& row) {
+  const auto numbers = cells.Read(row);
+  return {numbers.begin(), numbers.end()};
 }
 
-std::set<std::string> StoredTerms(StoredCells& cells, const GeometryRow& row) {
-  std::set<std::string> terms;
-  cells.ForEachTerm(cells.Read(row), [&](std::string_view term) {
-    terms.insert(std::string{term});
-  });
-  return terms;
-}
-
-class Dictionary {
+class Numbers {
  public:
-  Dictionary(const irs::geo::CellOptions& options, Space space,
-             const Shapes& shapes, size_t count) {
+  Numbers(const GeoOptions& options, Space space, const Shapes& shapes,
+          size_t count) {
     StoredCells cells{options, space};
     for (size_t row = 0; row != count; ++row) {
-      for (const auto& term : StoredTerms(cells, shapes.At(row))) {
-        auto& posting = _terms[term];
-        posting.rows.push_back(row);
-        ++posting.docs_count;
+      const auto numbers = NumbersOf(cells, shapes.At(row));
+      EXPECT_FALSE(numbers.empty()) << row;
+      for (const auto number : numbers) {
+        _rows.emplace_back(number, row);
       }
     }
+    absl::c_sort(_rows);
   }
 
-  std::set<size_t> Find(const CellSearch& search, bool points_only = false) {
+  uint64_t CountIn(const NumberRange& range) const {
+    const auto [first, last] = Places(range);
+    return static_cast<uint64_t>(last - first);
+  }
+
+  std::set<size_t> Find(const CellSearch& search, bool points_only = false,
+                        uint64_t rounded_to = 1, double threads = 1,
+                        bool roughly = false) {
     std::set<size_t> found;
-    std::set<std::string> asked;
-    const auto find = [&](std::string_view term) -> const Posting* {
-      EXPECT_TRUE(asked.insert(std::string{term}).second);
-      const auto entry = _terms.find(term);
-      return entry == _terms.end() ? nullptr : &entry->second;
-    };
-    const auto take = [&](const Posting& posting) {
-      found.insert(posting.rows.begin(), posting.rows.end());
-    };
-    for (const auto marker : search.Markers()) {
-      if (const auto* posting = find(marker)) {
-        take(*posting);
+    _doubtful.clear();
+    const auto take = [&](const FoundCells& cells) {
+      const auto [first, last] = Places(cells.numbers);
+      for (auto at = first; at != last; ++at) {
+        found.insert(at->second);
+        if (!cells.are_inside) {
+          _doubtful.insert(at->second);
+        }
       }
+    };
+    for (const auto mark : search.Marks()) {
+      take({NumberRange::Of(StoredCells::NumberOf(mark))});
     }
-    search.Walk<Posting>(points_only, find, take);
-    _asked = asked.size();
+    _asked = 0;
+    const irs::geo::SearchedRows rows_of{.points_only = points_only,
+                                         .roughly = roughly,
+                                         .match_inside = true,
+                                         .threads = threads};
+    const auto region = search.Open(points_only);
+    const auto cells =
+      search.Cover(*region, rows_of, [&](const NumberRange& range) {
+        ++_asked;
+        const auto rows = CountIn(range);
+        return (rows + rounded_to - 1) / rounded_to * rounded_to;
+      });
+    for (size_t at = 0; at != cells.size(); ++at) {
+      EXPECT_LE(cells[at].numbers.first, cells[at].numbers.last);
+      if (at != 0) {
+        EXPECT_LT(cells[at - 1].numbers.last, cells[at].numbers.first);
+      }
+      take(cells[at]);
+    }
     return found;
   }
 
   size_t Asked() const { return _asked; }
+  const std::set<size_t>& Doubtful() const { return _doubtful; }
 
  private:
-  struct Posting {
-    uint32_t docs_count = 0;
-    std::vector<size_t> rows;
-  };
+  using Row = std::pair<uint64_t, size_t>;
 
-  std::map<std::string, Posting, std::less<>> _terms;
+  std::pair<std::vector<Row>::const_iterator, std::vector<Row>::const_iterator>
+  Places(const NumberRange& range) const {
+    return {absl::c_lower_bound(_rows, Row{range.first, 0}),
+            absl::c_upper_bound(
+              _rows, Row{range.last, std::numeric_limits<size_t>::max()})};
+  }
+
+  std::vector<Row> _rows;
+  std::set<size_t> _doubtful;
   size_t _asked = 0;
 };
 
@@ -146,14 +169,15 @@ struct Counts {
   size_t matches = 0;
   size_t candidates = 0;
   size_t missed = 0;
+  std::string first_missed;
 };
 
 Counts Compare(
-  const irs::geo::CellOptions& options, Space space, const Shapes& shapes,
+  const GeoOptions& options, Space space, const Shapes& shapes,
   size_t stored_count, size_t wanted_count,
   const std::function<CellSearch::ptr(const GeometryRow&)>& wanted,
   const std::function<bool(const GeometryRow&, const GeometryRow&)>& matches) {
-  Dictionary stored{options, space, shapes, stored_count};
+  Numbers stored{options, space, shapes, stored_count};
   Counts counts;
   for (size_t at = stored_count; at != stored_count + wanted_count; ++at) {
     const auto search = wanted(shapes.At(at));
@@ -162,11 +186,22 @@ Counts Compare(
       continue;
     }
     const auto found = stored.Find(*search);
+    const auto by_estimates =
+      stored.Find(*search, /*points_only=*/false, /*rounded_to=*/100);
+    const auto together =
+      stored.Find(*search, /*points_only=*/false, /*rounded_to=*/1,
+                  /*threads=*/16);
     counts.candidates += found.size();
     for (size_t row = 0; row != stored_count; ++row) {
       const bool match = matches(shapes.At(row), shapes.At(at));
       counts.matches += match;
-      counts.missed += match && !found.contains(row);
+      if (match && !(found.contains(row) && by_estimates.contains(row) &&
+                     together.contains(row))) {
+        if (counts.missed++ == 0) {
+          counts.first_missed =
+            absl::StrCat(shapes.Text(row), " near ", shapes.Text(at));
+        }
+      }
     }
   }
   return counts;
@@ -231,12 +266,13 @@ TEST(CellsTest, NothingOnThePlaneIsMissed) {
     }
     const Shapes shapes{texts};
     for (const auto& options :
-         {Options(), Options(4), Options(20, 3), Options(8, 2, true)}) {
+         {GeoOptions{}, GeoOptions{.max_cells = 1}, GeoOptions{.max_cells = 3},
+          GeoOptions{.max_cells = 40}}) {
       for (const double distance : {0.0, size}) {
         const auto close = Compare(
           options, Space::Plane, shapes, kStored, kWanted,
           [&](const GeometryRow& row) {
-            return CellSearch::OnPlane(options, row, Extent::Shape, distance);
+            return CellSearch::OnPlane(row, Extent::Shape, distance);
           },
           [&](const GeometryRow& left, const GeometryRow& right) {
             return distances.Within(irs::geo::PlaneShape{left},
@@ -244,7 +280,7 @@ TEST(CellsTest, NothingOnThePlaneIsMissed) {
           });
         EXPECT_EQ(close.missed, 0) << middle.x << " " << middle.y;
         EXPECT_GT(close.matches, 0);
-        if (spread < 1e12) {
+        if (spread < 1e12 && options.max_cells != 1) {
           EXPECT_LT(close.candidates,
                     9 * close.matches + kWanted * kMostUnsplit);
         }
@@ -252,7 +288,7 @@ TEST(CellsTest, NothingOnThePlaneIsMissed) {
       const auto boxes = Compare(
         options, Space::Plane, shapes, kStored, kWanted,
         [&](const GeometryRow& row) {
-          return CellSearch::OnPlane(options, row, Extent::Box, 0);
+          return CellSearch::OnPlane(row, Extent::Box, 0);
         },
         [&](const GeometryRow& left, const GeometryRow& right) {
           return irs::geo::PlaneShape{left}.Bounds().Meets(
@@ -273,12 +309,12 @@ TEST(CellsTest, HalfPlanesTakeWhatReachesThem) {
       random, {Uniform(random, -500, 500), Uniform(random, -500, 500)}, 40));
   }
   const Shapes shapes{texts};
-  const auto options = Options();
+  const GeoOptions options;
   const auto expect = [&](Extent extent, auto&& matches) {
     const auto counts = Compare(
       options, Space::Plane, shapes, kStored, kWanted,
       [&](const GeometryRow& row) {
-        return CellSearch::OnPlane(options, row, extent, 0);
+        return CellSearch::OnPlane(row, extent, 0);
       },
       [&](const GeometryRow& left, const GeometryRow& right) {
         return matches(irs::geo::PlaneShape{left}.Bounds(),
@@ -324,24 +360,29 @@ TEST(CellsTest, NothingOnTheGlobeIsMissed) {
       texts.push_back(RandomShape(random, own, size));
     }
     const Shapes shapes{texts};
-    const auto options = Options();
+    const GeoOptions options;
     const auto expect = [&](Space space, Extent extent, auto&& wanted,
                             auto&& matches) {
       const auto counts =
         Compare(options, space, shapes, kStored, kWanted, wanted, matches);
       EXPECT_EQ(counts.missed, 0)
-        << middle.x << " " << middle.y << " " << static_cast<int>(extent);
+        << middle.x << " " << middle.y << " " << static_cast<int>(extent) << " "
+        << static_cast<int>(space) << " " << counts.first_missed;
       EXPECT_GT(counts.matches, 0);
       if (space == Space::Globe) {
         EXPECT_LT(counts.candidates,
                   9 * counts.matches + kWanted * kMostUnsplit);
       }
     };
+    const auto is_on_map = [](const GeometryRow& row) {
+      return Box{{-180, -90}, {180, 90}}.Covers(
+        irs::geo::PlaneShape{row}.Bounds());
+    };
     irs::geo::GlobeShape left;
     irs::geo::GlobeShape right;
     for (const auto within : {irs::geo::Globe::kTouching, distance}) {
       for (const bool use_spheroid : {false, true}) {
-        const auto reach = globe.ReachOf(within, use_spheroid);
+        const auto reach = SearchReach::Of(globe, within);
         const auto is_near = [&](const GeometryRow& left_row,
                                  const GeometryRow& right_row) {
           left.Read(left_row);
@@ -351,18 +392,20 @@ TEST(CellsTest, NothingOnTheGlobeIsMissed) {
         expect(
           Space::Globe, Extent::Shape,
           [&](const GeometryRow& row) {
-            return CellSearch::OnGlobe(options, row, Extent::Shape, reach);
+            return CellSearch::OnGlobe(row, Extent::Shape, reach);
           },
           is_near);
         expect(
           Space::Plane, Extent::Shape,
           [&](const GeometryRow& row) {
-            return CellSearch::OnMapOfGlobe(options, row, Extent::Shape, reach);
+            return CellSearch::OnMapOfGlobe(row, Extent::Shape, reach);
           },
-          is_near);
+          [&](const GeometryRow& left_row, const GeometryRow& right_row) {
+            return is_on_map(left_row) && is_near(left_row, right_row);
+          });
       }
     }
-    const auto reach = globe.ReachOf(distance, true);
+    const auto reach = SearchReach::Of(globe, distance);
     const auto centroids_are_near = [&](const GeometryRow& left_row,
                                         const GeometryRow& right_row) {
       left.Read(left_row);
@@ -374,15 +417,17 @@ TEST(CellsTest, NothingOnTheGlobeIsMissed) {
     expect(
       Space::Globe, Extent::Centroid,
       [&](const GeometryRow& row) {
-        return CellSearch::OnGlobe(options, row, Extent::Centroid, reach);
+        return CellSearch::OnGlobe(row, Extent::Centroid, reach);
       },
       centroids_are_near);
     expect(
       Space::Plane, Extent::Centroid,
       [&](const GeometryRow& row) {
-        return CellSearch::OnMapOfGlobe(options, row, Extent::Centroid, reach);
+        return CellSearch::OnMapOfGlobe(row, Extent::Centroid, reach);
       },
-      centroids_are_near);
+      [&](const GeometryRow& left_row, const GeometryRow& right_row) {
+        return is_on_map(left_row) && centroids_are_near(left_row, right_row);
+      });
   }
 }
 
@@ -437,16 +482,14 @@ TEST(CellsTest, FewCellsHoldAShape) {
     const Shapes shapes{{RandomLargeShape(random, middle, size)}};
     irs::geo::GlobeShape shape;
     shape.Read(shapes.At(0));
-    const auto options = Options(Between(random, 4, 20), Between(random, 1, 3));
-    constexpr size_t kMost = 1000;
+    const auto most = static_cast<uint32_t>(Between(random, 1, 20));
     std::vector<S2CellId> cells;
     irs::geo::ShapeCoverer coverer;
-    ASSERT_TRUE(coverer.Cover(shape, options, kMost, cells));
+    coverer.Cover(shape, most, cells);
     const auto region = MakeS2ShapeIndexRegion(&shape.Index());
+    ASSERT_FALSE(cells.empty());
+    ASSERT_LE(cells.size(), std::max<size_t>(most, S2CellId::kNumFaces));
     for (const auto cell : cells) {
-      ASSERT_GE(cell.level(), options.min_level());
-      ASSERT_LE(cell.level(), options.true_max_level());
-      ASSERT_EQ((cell.level() - options.min_level()) % options.level_mod(), 0);
       ASSERT_TRUE(region.MayIntersect(S2Cell{cell}))
         << cell << " " << shapes.Text(0);
     }
@@ -470,7 +513,8 @@ TEST(CellsTest, FewCellsHoldAShape) {
         }
       }
     }
-    S2RegionCoverer of_s2{options};
+    S2RegionCoverer of_s2;
+    of_s2.mutable_options()->set_max_cells(static_cast<int>(most));
     own_area += own.ExactArea() / own.GetCapBound().GetArea();
     area_of_s2 +=
       of_s2.GetCovering(region).ExactArea() / own.GetCapBound().GetArea();
@@ -486,34 +530,187 @@ TEST(CellsTest, ShapesWithoutCells) {
   const Shapes shapes{{"POINT EMPTY", "POINT(NaN 1)",
                        "LINESTRING(0 0, NaN NaN)", "LINESTRING(0 0, inf 1)",
                        "POINT(1 2)", "MULTIPOINT(1 2)",
-                       "GEOMETRYCOLLECTION EMPTY"}};
-  const auto options = Options();
-  using Kind = StoredCells::Kind;
+                       "GEOMETRYCOLLECTION EMPTY", "POINT(1e200 0)",
+                       "LINESTRING(0 0, 0 -1e151)"}};
+  const auto marked = [](Mark mark) {
+    return std::set{StoredCells::NumberOf(mark)};
+  };
   for (const auto space : {Space::Plane, Space::Globe}) {
-    StoredCells cells{options, space};
-    EXPECT_EQ(cells.Read(shapes.At(0)), Kind::Nothing);
-    EXPECT_EQ(cells.Read(shapes.At(1)), Kind::Anywhere);
-    EXPECT_EQ(cells.Read(shapes.At(2)), Kind::Anywhere);
-    EXPECT_EQ(cells.Read(shapes.At(3)), Kind::Anywhere);
-    EXPECT_EQ(cells.Read(shapes.At(4)), Kind::Point);
-    EXPECT_EQ(cells.Read(shapes.At(5)), Kind::Point);
-    EXPECT_EQ(cells.Read(shapes.At(6)), Kind::Nothing);
-    EXPECT_EQ(StoredTerms(cells, shapes.At(6)),
-              std::set<std::string>{std::string{StoredCells::kNothingTerm}});
+    StoredCells cells{{}, space};
+    EXPECT_EQ(NumbersOf(cells, shapes.At(0)), marked(Mark::Empty));
+    EXPECT_EQ(NumbersOf(cells, shapes.At(1)), marked(Mark::Anywhere));
+    EXPECT_EQ(NumbersOf(cells, shapes.At(2)), marked(Mark::Anywhere));
+    EXPECT_EQ(NumbersOf(cells, shapes.At(3)), marked(Mark::Anywhere));
+    const auto point = NumbersOf(cells, shapes.At(4));
+    ASSERT_EQ(point.size(), 1);
+    EXPECT_TRUE(S2CellId{*point.begin()}.is_leaf());
+    EXPECT_EQ(NumbersOf(cells, shapes.At(5)), point);
+    EXPECT_EQ(NumbersOf(cells, shapes.At(6)), marked(Mark::Empty));
+    EXPECT_EQ(NumbersOf(cells, shapes.At(7)), marked(Mark::Anywhere));
+    EXPECT_EQ(NumbersOf(cells, shapes.At(8)), marked(Mark::Anywhere));
   }
-  const auto reach = S1ChordAngle::Radians(0.1);
-  for (const size_t row : {0, 1, 2, 3, 6}) {
+  const SearchReach reach{S1ChordAngle::Radians(0.1)};
+  for (const size_t row : {0, 1, 2, 3, 6, 7, 8}) {
     const auto shape = shapes.At(row);
-    EXPECT_FALSE(CellSearch::OnPlane(options, shape, Extent::Shape, 0));
-    EXPECT_FALSE(CellSearch::OnPlane(options, shape, Extent::Left, 0));
-    EXPECT_FALSE(CellSearch::OnGlobe(options, shape, Extent::Shape, reach));
-    EXPECT_FALSE(
-      CellSearch::OnMapOfGlobe(options, shape, Extent::Centroid, reach));
+    EXPECT_FALSE(CellSearch::OnPlane(shape, Extent::Shape, 0));
+    EXPECT_FALSE(CellSearch::OnPlane(shape, Extent::Left, 0));
+    EXPECT_FALSE(CellSearch::OnGlobe(shape, Extent::Shape, reach));
+    EXPECT_FALSE(CellSearch::OnMapOfGlobe(shape, Extent::Centroid, reach));
   }
-  Dictionary stored{options, Space::Plane, shapes, 7};
-  EXPECT_EQ(
-    stored.Find(*CellSearch::OnPlane(options, shapes.At(4), Extent::Shape, 0)),
-    (std::set<size_t>{1, 2, 3, 4, 5}));
+  Numbers stored{{}, Space::Plane, shapes, 9};
+  EXPECT_EQ(stored.Find(*CellSearch::OnPlane(shapes.At(4), Extent::Shape, 0)),
+            (std::set<size_t>{1, 2, 3, 4, 5, 7, 8}));
+}
+
+TEST(CellsTest, MarksAreNoCells) {
+  const auto last_cell = S2CellId::End(S2CellId::kMaxLevel).id();
+  for (const auto mark : magic_enum::enum_values<Mark>()) {
+    EXPECT_GT(StoredCells::NumberOf(mark), last_cell);
+  }
+}
+
+TEST(CellsTest, PointsOfTheGlobeHaveTheNumbersOfS2) {
+  Random random{23};
+  std::vector<std::string> texts;
+  for (int at = 0; at != 3000; ++at) {
+    texts.push_back(absl::StrCat(
+      "POINT(",
+      Coordinates({{Uniform(random, -180, 180), Uniform(random, -90, 90)}}),
+      ")"));
+  }
+  for (const auto* text : {"POINT(180 0)", "POINT(-180 0)", "POINT(45 0)",
+                           "POINT(0 90)", "POINT(120 -90)", "POINT(0 0)"}) {
+    texts.push_back(text);
+  }
+  const Shapes shapes{texts};
+  StoredCells cells{{}, Space::Globe};
+  for (size_t row = 0; row != texts.size(); ++row) {
+    const auto point = irs::geo::PointOf(shapes.At(row));
+    const S2CellId own{irs::geo::PointAt(Point{point.at[0], point.at[1]})};
+    ASSERT_EQ(NumbersOf(cells, shapes.At(row)), std::set{own.id()})
+      << shapes.Text(row);
+  }
+}
+
+TEST(CellsTest, PointsOfThePlaneHaveTheNumbersOfItsCells) {
+  for (const Point& point :
+       {Point{1, 2}, Point{391390, 5817855}, Point{-1e150, 1e9}}) {
+    const Shapes shapes{{absl::StrCat("POINT(", Coordinates({point}), ")")}};
+    StoredCells cells{{}, Space::Plane};
+    const auto cell =
+      PlaneCells::At(PlaneCells::ScaleOf(Box::Of(point, point)), point);
+    EXPECT_EQ(NumbersOf(cells, shapes.At(0)), std::set{cell.id()});
+  }
+}
+
+TEST(CellsTest, TheAntimeridianIsOnePlace) {
+  const auto numbers = [](std::string_view wkt) {
+    const Shapes shapes{{std::string{wkt}}};
+    StoredCells cells{{}, Space::Globe};
+    return NumbersOf(cells, shapes.At(0));
+  };
+  EXPECT_EQ(numbers("POINT(180 7)"), numbers("POINT(-180 7)"));
+  EXPECT_EQ(numbers("LINESTRING(180 7, 180 9)"),
+            numbers("LINESTRING(-180 7, 180 9)"));
+  EXPECT_EQ(numbers("POINT(5 90)"), numbers("POINT(-70 90)"));
+}
+
+TEST(CellsTest, PointsAreReadTogetherAsOneByOne) {
+  Random random{37};
+  std::vector<std::string> texts{
+    "POINT EMPTY",    "POINT(NaN 1)",       "POINT(1 inf)",      "POINT(0 0)",
+    "POINT(-180 90)", "POINT(1e149 -4e18)", "POINT(1e300 -4e18)"};
+  for (int at = 0; at != 300; ++at) {
+    texts.push_back(absl::StrCat(
+      "POINT(",
+      Coordinates({{Uniform(random, -200, 200), Uniform(random, -95, 95)}}),
+      ")"));
+  }
+  const Shapes shapes{texts};
+  for (const auto space : {Space::Plane, Space::Globe}) {
+    StoredCells cells{{}, space};
+    for (const size_t count : {texts.size(), size_t{65}, size_t{1}}) {
+      std::vector<uint64_t> together;
+      ASSERT_TRUE(cells.ReadPoints(shapes.All(), count, together));
+      ASSERT_GE(together.size(), count);
+      for (size_t row = 0; row != count; ++row) {
+        ASSERT_EQ(NumbersOf(cells, shapes.At(row)), std::set{together[row]})
+          << texts[row];
+      }
+    }
+  }
+  std::vector<uint64_t> none;
+  const Shapes mixed{{"POINT(1 2)", "LINESTRING(0 0, 1 1)"}};
+  EXPECT_FALSE(
+    (StoredCells{{}, Space::Plane}.ReadPoints(mixed.All(), 2, none)));
+}
+
+TEST(CellsTest, TheCentroidOfAnAreaIsRuledInCheaply) {
+  Random random{41};
+  size_t ruled_in = 0;
+  size_t valid = 0;
+  constexpr double kSlack = 2e-4;
+  for (int round = 0; round != 4000; ++round) {
+    const auto size = std::pow(10, Uniform(random, -6, -0.5));
+    const Point middle{Uniform(random, -179, 179), Uniform(random, -84, 84)};
+    const bool crosses_itself = round % 4 == 0;
+    std::vector<Point> ring;
+    const auto corners = Between(random, 3, 20);
+    for (int at = 0; at != corners; ++at) {
+      const auto angle = 2 * std::numbers::pi *
+                         (crosses_itself ? Uniform(random, 0, 1)
+                                         : static_cast<double>(at) / corners);
+      const auto reach = Uniform(random, size / 5, size);
+      ring.push_back({middle.x + reach * std::cos(angle),
+                      middle.y + reach * std::sin(angle)});
+    }
+    ring.push_back(ring.front());
+    const Shapes shapes{{absl::StrCat("POLYGON((", Coordinates(ring), "))")}};
+    const auto box = irs::geo::PlaneShape{shapes.At(0)}.Bounds();
+    const bool holds =
+      irs::geo::HoldsCentroidOnGlobe(box, shapes.At(0), kSlack);
+    ruled_in += holds && !crosses_itself;
+    valid += !crosses_itself && size < 1e-3;
+    if (holds) {
+      irs::geo::GlobeShape shape;
+      shape.Read(shapes.At(0));
+      const auto centroid = irs::geo::CentroidOnGlobe(shape);
+      ASSERT_TRUE(centroid);
+      ASSERT_TRUE(box.Grown(kSlack).Covers(*centroid)) << shapes.Text(0);
+    }
+  }
+  EXPECT_GE(ruled_in, valid);
+}
+
+TEST(CellsTest, AShapeHasNoMoreCellsThanAsked) {
+  Random random{29};
+  for (int round = 0; round != 300; ++round) {
+    const auto size = std::pow(10, Uniform(random, -4, 1));
+    const Shapes shapes{{RandomShape(
+      random, {Uniform(random, -170, 170), Uniform(random, -80, 80)}, size)}};
+    for (const auto space : {Space::Plane, Space::Globe}) {
+      for (const int most : {1, 2, 4, 16, 200}) {
+        StoredCells cells{{.max_cells = most}, space};
+        const auto numbers = NumbersOf(cells, shapes.At(0));
+        const auto own = absl::c_count_if(
+          numbers, [](uint64_t number) { return S2CellId{number}.is_valid(); });
+        ASSERT_GT(own, 0) << shapes.Text(0);
+        if (most >= S2CellId::kNumFaces || space == Space::Plane) {
+          const int aside = space == Space::Globe;
+          ASSERT_LE(own, std::max(most, 4) + aside) << shapes.Text(0);
+        }
+      }
+      StoredCells chosen{{}, space};
+      const auto by_shape = NumbersOf(chosen, shapes.At(0));
+      EXPECT_TRUE(
+        absl::c_any_of(std::array{4, 8},
+                       [&](int most) {
+                         StoredCells cells{{.max_cells = most}, space};
+                         return NumbersOf(cells, shapes.At(0)) == by_shape;
+                       }))
+        << shapes.Text(0);
+    }
+  }
 }
 
 TEST(CellsTest, CellsAreSplitWhereManyShapesAre) {
@@ -541,8 +738,8 @@ TEST(CellsTest, CellsAreSplitWhereManyShapesAre) {
   wanted({{0.01, 0.01}, {0.09, 0.09}});
   wanted({{-90, -90}, {-80, -80}});
   const Shapes shapes{texts};
-  const auto options = Options();
-  Dictionary stored{options, Space::Plane, shapes, kStored};
+  const GeoOptions options;
+  Numbers stored{options, Space::Plane, shapes, kStored};
   const auto inside = [&](size_t at) {
     const auto box = irs::geo::PlaneShape{shapes.At(at)}.Bounds();
     size_t count = 0;
@@ -556,51 +753,416 @@ TEST(CellsTest, CellsAreSplitWhereManyShapesAre) {
         std::tuple{kStored + 1, 200, 2 * kMostUnsplit},
         std::tuple{kStored + 2, 1200, size_t{2000}},
         std::tuple{kStored + 3, 40, size_t{0}}}) {
-    const auto search =
-      CellSearch::OnPlane(options, shapes.At(at), Extent::Shape, 0);
+    const auto search = CellSearch::OnPlane(shapes.At(at), Extent::Shape, 0);
     const auto found = stored.Find(*search);
     EXPECT_LE(stored.Asked(), most_asked) << at - kStored;
     EXPECT_GE(found.size(), inside(at));
     EXPECT_LE(found.size(), inside(at) + most_more) << at - kStored;
-    EXPECT_EQ(stored.Find(*search, /*points_only=*/true), found);
+    const auto by_points = stored.Find(*search, /*points_only=*/true);
+    EXPECT_LE(stored.Asked(), most_asked) << at - kStored;
+    EXPECT_GE(by_points.size(), inside(at));
+    EXPECT_LE(by_points.size(), inside(at) + 4 * most_more) << at - kStored;
   }
 }
 
-TEST(CellsTest, TooManyCellsAreNoHelp) {
+TEST(CellsTest, ManyThreadsCheckMoreAndLookLess) {
+  constexpr size_t kStored = 20000;
+  Random random{53};
+  std::vector<std::string> texts;
+  for (size_t at = 0; at != kStored; ++at) {
+    texts.push_back(absl::StrCat(
+      "POINT(", Coordinates({{Uniform(random, 0, 5), Uniform(random, 50, 55)}}),
+      ")"));
+  }
+  texts.emplace_back("LINESTRING(0.5 50.5, 4.5 54.5)");
+  const Shapes shapes{texts};
+  Numbers on_plane{{}, Space::Plane, shapes, kStored};
+  Numbers on_globe{{}, Space::Globe, shapes, kStored};
+  const irs::geo::Globe globe{irs::geo::Spheroid{6378137, 1 / 298.257223563}};
+  const auto line = shapes.At(kStored);
+  size_t asked = 0;
+  size_t asked_roughly = 0;
+  const auto compare = [&](Numbers& stored, const CellSearch& search,
+                           bool points_only, bool looks_less) {
+    const auto alone = stored.Find(search, points_only);
+    const auto alone_asked = stored.Asked();
+    const auto few =
+      stored.Find(search, points_only, /*rounded_to=*/1, /*threads=*/4);
+    EXPECT_EQ(alone, few);
+    EXPECT_EQ(alone_asked, stored.Asked());
+    const auto roughly =
+      stored.Find(search, points_only, /*rounded_to=*/1, /*threads=*/1,
+                  /*roughly=*/true);
+    EXPECT_LE(stored.Asked(), alone_asked);
+    EXPECT_TRUE(absl::c_includes(roughly, alone));
+    asked += alone_asked;
+    asked_roughly += stored.Asked();
+    const auto many =
+      stored.Find(search, points_only, /*rounded_to=*/1, /*threads=*/16);
+    EXPECT_TRUE(absl::c_includes(many, alone));
+    if (looks_less) {
+      EXPECT_LT(2 * stored.Asked(), alone_asked);
+    } else {
+      EXPECT_EQ(alone, many);
+      EXPECT_EQ(alone_asked, stored.Asked());
+    }
+  };
+  const auto near_line = SearchReach::Of(globe, 30000);
+  for (const bool points_only : {false, true}) {
+    compare(on_globe, *CellSearch::OnGlobe(line, Extent::Shape, near_line),
+            points_only, /*looks_less=*/true);
+    compare(on_plane, *CellSearch::OnMapOfGlobe(line, Extent::Shape, near_line),
+            points_only, /*looks_less=*/true);
+    compare(on_plane, *CellSearch::OnPlane(line, Extent::Shape, 0.3),
+            points_only, /*looks_less=*/!points_only);
+    compare(on_plane, *CellSearch::OnPlane(line, Extent::Shape, 0), points_only,
+            /*looks_less=*/false);
+  }
+  EXPECT_LT(2 * asked_roughly, asked);
+}
+
+TEST(CellsTest, WhatLiesInsideMatches) {
+  constexpr size_t kStored = 6000;
+  Random random{41};
+  const irs::geo::Globe globe{irs::geo::Spheroid{6378137, 1 / 298.257223563}};
+  std::vector<std::string> texts;
+  for (size_t at = 0; at != kStored; ++at) {
+    const Point own{13 + std::normal_distribution<double>{0, 1}(random),
+                    52 + std::normal_distribution<double>{0, 1}(random)};
+    texts.push_back(at % 4 == 0
+                      ? RandomShape(random, own, 0.02)
+                      : absl::StrCat("POINT(", Coordinates({own}), ")"));
+  }
+  for (const std::string_view wanted :
+       {"POINT(13.1 52.2)", "LINESTRING(11 51, 13 52.4, 15 51.5)",
+        "MULTIPOINT(12 52, 14 52)",
+        "POLYGON((11.5 51, 14.5 51.2, 14 53, 13 52, 12 53.5, 11.5 51))",
+        "POLYGON((11 50, 15 50, 15 54, 11 54, 11 50),"
+        "(12.5 51.5, 13.5 51.5, 13.5 52.5, 12.5 52.5, 12.5 51.5))",
+        "GEOMETRYCOLLECTION(POLYGON((12 51, 14 51, 14 53, 12 53, 12 51)),"
+        "LINESTRING(11 52, 15 52), POINT(13.5 51.5))"}) {
+    texts.emplace_back(wanted);
+  }
+  const Shapes shapes{texts};
+  Numbers on_plane{{}, Space::Plane, shapes, kStored};
+  Numbers on_globe{{}, Space::Globe, shapes, kStored};
+  const auto check = [&](Numbers& stored, const CellSearch& search,
+                         bool shapes_match, double least_part, auto&& matches) {
+    for (const uint64_t rounded_to : {1, 40}) {
+      const auto found = stored.Find(search, /*points_only=*/false, rounded_to);
+      size_t certain = 0;
+      size_t wrong = 0;
+      size_t matching = 0;
+      for (const auto row : found) {
+        const auto shape = shapes.At(row);
+        if (!shapes_match && !shape.IsPoint()) {
+          continue;
+        }
+        const bool match = matches(shape);
+        const bool is_certain = !stored.Doubtful().contains(row);
+        matching += match;
+        certain += is_certain;
+        wrong += is_certain && !match;
+      }
+      EXPECT_EQ(0, wrong);
+      EXPECT_GE(static_cast<double>(certain),
+                least_part * static_cast<double>(matching));
+    }
+  };
+  irs::geo::PlaneDistance distances;
+  irs::geo::GlobeDistance globe_distances;
+  irs::geo::GlobeShape left;
+  irs::geo::GlobeShape right;
+  irs::geo::Relate relate;
+  irs::geo::RelateShape stored_shape;
+  irs::geo::RelateShape area;
+  for (size_t at = kStored; at != texts.size(); ++at) {
+    SCOPED_TRACE(texts[at]);
+    const auto wanted = shapes.At(at);
+    const irs::geo::PlaneShape own{wanted};
+    right.Read(wanted);
+    area.Read(wanted);
+    const auto is_within = [&](const GeometryRow& row) {
+      stored_shape.Read(row);
+      return relate.Holds(irs::geo::Relation::Within, stored_shape, area) &&
+             relate.Holds(irs::geo::Relation::CoveredBy, stored_shape, area);
+    };
+    const bool has_area = own.HasAreas();
+    const bool is_mixed =
+      wanted.Shape().type == duckdb::GeometryType::GEOMETRYCOLLECTION;
+    for (const double distance : {0.0, 0.3, 1.2}) {
+      SCOPED_TRACE(distance);
+      const double least_part = distance > 1            ? 0.6
+                                : has_area && !is_mixed ? 0.4
+                                                        : 0;
+      check(on_plane, *CellSearch::OnPlane(wanted, Extent::Shape, distance),
+            /*shapes_match=*/true, least_part, [&](const GeometryRow& row) {
+              const irs::geo::PlaneShape shape{row};
+              return distances.Within(shape, own, distance) &&
+                     (!has_area || distance != 0 || is_within(row));
+            });
+      check(on_plane,
+            *CellSearch::OnPlane(wanted, Extent::Farthest, distance + 2),
+            /*shapes_match=*/true, 0, [&](const GeometryRow& row) {
+              return irs::geo::PlaneDistance::Farthest(
+                       irs::geo::PlaneShape{row}, own)
+                       .distance <= distance + 2;
+            });
+      const double metres = std::max(distance * 1.1e5, 1e-5);
+      const auto reach = SearchReach::Of(globe, metres);
+      for (const bool use_spheroid : {false, true}) {
+        const auto is_near = [&](const GeometryRow& row) {
+          left.Read(row);
+          return globe_distances.Within(globe, left, right, metres,
+                                        use_spheroid);
+        };
+        check(on_globe, *CellSearch::OnGlobe(wanted, Extent::Shape, reach),
+              /*shapes_match=*/false, least_part, is_near);
+        check(on_plane, *CellSearch::OnMapOfGlobe(wanted, Extent::Shape, reach),
+              /*shapes_match=*/true, distance > 1 ? 0.6 : 0, is_near);
+      }
+      check(on_plane,
+            *CellSearch::OnMapOfGlobe(wanted, Extent::Centroid, reach),
+            /*shapes_match=*/true, distance > 1 ? 0.6 : 0,
+            [&](const GeometryRow& row) {
+              left.Read(row);
+              return globe.Distance(*irs::geo::CentroidOnGlobe(left),
+                                    *irs::geo::CentroidOnGlobe(right),
+                                    /*use_spheroid=*/true) <= metres;
+            });
+    }
+    check(on_plane, *CellSearch::OnPlane(wanted, Extent::Box, 0),
+          /*shapes_match=*/true, has_area ? 0.4 : 0,
+          [&](const GeometryRow& row) {
+            return own.Bounds().Covers(irs::geo::PlaneShape{row}.Bounds());
+          });
+  }
+}
+
+TEST(CellsTest, CellsThatReachTheLimitAreUncertain) {
+  Random random{43};
+  irs::geo::PlaneDistance distances;
+  size_t covered = 0;
+  constexpr size_t kRounds = 2000;
+  for (size_t round = 0; round != kRounds; ++round) {
+    const Point place{Uniform(random, 1e7, 1.5e7), Uniform(random, 1e7, 1.5e7)};
+    const auto cell =
+      PlaneCells::At(PlaneCells::ScaleOf(Box::Of(place, place)), place)
+        .parent(24);
+    const auto box = PlaneCells::BoxOf(cell);
+    const auto side = box.high.x - box.low.x;
+    const auto away = Uniform(random, 0, side);
+    const auto before = Uniform(random, 1, 100) * side;
+    const auto after = Uniform(random, 1, 100) * side;
+    const auto fall = 1 + Uniform(random, -1e-7, 1e-7);
+    const Point through{box.low.x - away, box.low.y - away};
+    const Shapes shapes{
+      {absl::StrCat(
+         "LINESTRING(",
+         Coordinates({{through.x - before, through.y + before},
+                      {through.x + after, through.y - after * fall}}),
+         ")"),
+       absl::StrCat("POINT(", Coordinates({box.high}), ")")}};
+    const auto line = shapes.At(0);
+    const auto distance =
+      distances
+        .Between(irs::geo::PlaneShape{line}, irs::geo::PlaneShape{shapes.At(1)})
+        .distance;
+    const auto covers = [&](double limit) {
+      return CellSearch::OnPlane(line, Extent::Shape, limit)
+        ->Open(/*points_only=*/true)
+        ->Covers(cell);
+    };
+    EXPECT_FALSE(covers(std::nextafter(distance, 0))) << round;
+    covered += covers(distance + 1e-3 * side);
+  }
+  EXPECT_EQ(kRounds, covered);
+}
+
+TEST(CellsTest, WideQuestionsHaveCells) {
   const Shapes shapes{{"POINT(1 2)", "LINESTRING(0 0, 100 100)"}};
-  auto options = Options();
-  options.set_min_level(12);
-  const auto reach = S1ChordAngle::Radians(1);
+  const SearchReach reach{S1ChordAngle::Radians(1)};
   for (const size_t row : {0, 1}) {
     const auto shape = shapes.At(row);
-    EXPECT_FALSE(CellSearch::OnPlane(options, shape, Extent::Left, 0));
-    EXPECT_FALSE(CellSearch::OnGlobe(options, shape, Extent::Shape, reach));
-    EXPECT_TRUE(CellSearch::OnPlane(options, shapes.At(0), Extent::Shape, 0));
-    EXPECT_TRUE(CellSearch::OnPlane(Options(), shape, Extent::Left, 0));
-    EXPECT_TRUE(CellSearch::OnGlobe(Options(), shape, Extent::Shape, reach));
+    EXPECT_TRUE(CellSearch::OnPlane(shape, Extent::Left, 0));
+    EXPECT_TRUE(CellSearch::OnGlobe(shape, Extent::Shape, reach));
+  }
+}
+
+TEST(CellsTest, TheNearestCellsComeFirst) {
+  constexpr size_t kStored = 5000;
+  Random random{31};
+  const irs::geo::Globe globe{irs::geo::Spheroid{1, 0}};
+  irs::geo::PlaneDistance on_plane;
+  irs::geo::GlobeDistance on_globe;
+  std::vector<std::string> texts;
+  for (size_t at = 0; at != kStored; ++at) {
+    const Point own{Uniform(random, -20, 20), Uniform(random, 30, 60)};
+    texts.push_back(at % 2 == 0
+                      ? RandomShape(random, own, 0.3)
+                      : absl::StrCat("POINT(", Coordinates({own}), ")"));
+  }
+  texts.push_back("POINT(3 45)");
+  texts.push_back("LINESTRING(-3 40, 4 50, 5 41)");
+  texts.push_back("POLYGON((0 40, 9 41, 5 50, 0 40))");
+  const Shapes shapes{texts};
+  const auto check = [&](Space space, size_t wanted, const CellSearch& search,
+                         auto&& distance_to) {
+    StoredCells cells{{}, space};
+    std::vector<std::pair<uint64_t, size_t>> rows;
+    for (size_t row = 0; row != kStored; ++row) {
+      for (const auto number : NumbersOf(cells, shapes.At(row))) {
+        rows.emplace_back(number, row);
+      }
+    }
+    std::set<size_t> taken;
+    std::vector<std::pair<double, size_t>> bounds;
+    const auto region = search.Open(/*points_only=*/false);
+    search.WalkOutwards(
+      *region, /*points_only=*/false,
+      [&](const NumberRange& range) {
+        return absl::c_count_if(rows, [&](const auto& row) {
+          return range.first <= row.first && row.first <= range.last;
+        });
+      },
+      [&](const NumberRange& range) {
+        for (const auto& [number, row] : rows) {
+          if (range.first <= number && number <= range.last) {
+            taken.insert(row);
+          }
+        }
+      },
+      [&](double distance) {
+        bounds.emplace_back(distance, taken.size());
+        for (size_t row = 0; row < kStored; row += 97) {
+          if (!taken.contains(row)) {
+            EXPECT_GE(distance_to(row), distance * (1 - 1e-9)) << row;
+          }
+        }
+        return taken.size() < 300;
+      });
+    EXPECT_GE(taken.size(), 300) << wanted;
+    EXPECT_LT(taken.size(), kStored / 2) << wanted;
+    EXPECT_TRUE(absl::c_is_sorted(bounds)) << wanted;
+  };
+  for (size_t wanted = kStored; wanted != texts.size(); ++wanted) {
+    const auto shape = shapes.At(wanted);
+    const irs::geo::PlaneShape own{shape};
+    check(Space::Plane, wanted, *CellSearch::OnPlane(shape, Extent::Shape, 0),
+          [&](size_t row) {
+            return on_plane.Between(irs::geo::PlaneShape{shapes.At(row)}, own)
+              .distance;
+          });
+    irs::geo::GlobeShape left;
+    irs::geo::GlobeShape right;
+    right.Read(shape);
+    check(Space::Globe, wanted,
+          *CellSearch::OnGlobe(shape, Extent::Shape, {S1ChordAngle::Zero()}),
+          [&](size_t row) {
+            left.Read(shapes.At(row));
+            const auto nearest =
+              on_globe.Between(left, right, S1ChordAngle::Infinity());
+            return globe.Distance(nearest->left, nearest->right,
+                                  /*use_spheroid=*/false);
+          });
   }
 }
 
 TEST(CellsTest, SearchesCompareByWhatTheyAsk) {
   const Shapes shapes{{"POINT(1 2)", "POINT(1 3)"}};
-  const auto options = Options();
   const auto search = [&](size_t row, Extent extent, double distance) {
-    return CellSearch::OnPlane(options, shapes.At(row), extent, distance);
+    return CellSearch::OnPlane(shapes.At(row), extent, distance);
   };
   const auto one = search(0, Extent::Shape, 5);
   EXPECT_EQ(*one, *search(0, Extent::Shape, 5));
   EXPECT_NE(*one, *search(0, Extent::Shape, 6));
   EXPECT_NE(*one, *search(0, Extent::Box, 5));
   EXPECT_NE(*one, *search(1, Extent::Shape, 5));
-  const auto reach = S1ChordAngle::Radians(0.1);
-  const auto on_globe =
-    CellSearch::OnGlobe(options, shapes.At(0), Extent::Shape, reach);
+  const SearchReach reach{S1ChordAngle::Radians(0.1)};
+  const auto on_globe = CellSearch::OnGlobe(shapes.At(0), Extent::Shape, reach);
   const auto on_map =
-    CellSearch::OnMapOfGlobe(options, shapes.At(0), Extent::Shape, reach);
+    CellSearch::OnMapOfGlobe(shapes.At(0), Extent::Shape, reach);
   EXPECT_EQ(*on_globe,
-            *CellSearch::OnGlobe(options, shapes.At(0), Extent::Shape, reach));
+            *CellSearch::OnGlobe(shapes.At(0), Extent::Shape, reach));
   EXPECT_NE(*on_globe, *on_map);
   EXPECT_NE(*on_globe, *one);
+}
+
+TEST(CellsTest, WideShapesWithShortEdgesHaveCells) {
+  constexpr size_t kStored = 200;
+  constexpr size_t kWanted = 100;
+  constexpr double kDistance = 50000;
+  Random random{47};
+  const irs::geo::Globe globe{irs::geo::Spheroid{6378137, 1 / 298.257223563}};
+  std::vector<std::string> texts;
+  for (size_t at = 0; at != kStored; ++at) {
+    const Point middle{Uniform(random, -150, 150), Uniform(random, -70, 70)};
+    const auto width = Uniform(random, 1, 12);
+    const auto height = Uniform(random, 1, 12);
+    const auto turns = Uniform(random, 0.3, 0.9);
+    std::vector<Point> points;
+    constexpr int kCorners = 240;
+    for (int corner = 0; corner != kCorners; ++corner) {
+      const auto angle = 2 * std::numbers::pi * corner / kCorners;
+      const auto reach = 1 + 0.2 * std::sin(7 * angle);
+      points.push_back({middle.x + width * reach * std::cos(angle),
+                        middle.y + height * reach * std::sin(angle)});
+    }
+    if (at % 3 == 0) {
+      points.resize(static_cast<size_t>(kCorners * turns));
+      texts.push_back(absl::StrCat("LINESTRING(", Coordinates(points), ")"));
+    } else {
+      points.push_back(points.front());
+      texts.push_back(absl::StrCat("POLYGON((", Coordinates(points), "))"));
+    }
+  }
+  irs::geo::GlobeShape left;
+  irs::geo::GlobeShape right;
+  const Shapes stored{texts};
+  for (size_t at = 0; at != kWanted; ++at) {
+    left.Read(stored.At(at));
+    const auto own =
+      at % 2 == 0 ? Point{Uniform(random, -160, 160), Uniform(random, -80, 80)}
+                  : *irs::geo::CentroidOnGlobe(left);
+    texts.push_back(absl::StrCat("POINT(", Coordinates({own}), ")"));
+  }
+  const Shapes shapes{texts};
+  StoredCells cells{{}, Space::Plane};
+  size_t marked = 0;
+  for (size_t row = 0; row != kStored; ++row) {
+    marked += NumbersOf(cells, shapes.At(row))
+                .contains(StoredCells::NumberOf(Mark::Wide));
+  }
+  EXPECT_LT(marked, kStored / 4);
+  irs::geo::GlobeDistance distances;
+  const auto reach = SearchReach::Of(globe, kDistance);
+  const auto near = Compare(
+    {}, Space::Plane, shapes, kStored, kWanted,
+    [&](const GeometryRow& row) {
+      return CellSearch::OnMapOfGlobe(row, Extent::Shape, reach);
+    },
+    [&](const GeometryRow& left_row, const GeometryRow& right_row) {
+      left.Read(left_row);
+      right.Read(right_row);
+      return distances.Within(globe, left, right, kDistance,
+                              /*use_spheroid=*/true);
+    });
+  EXPECT_EQ(near.missed, 0) << near.first_missed;
+  EXPECT_GT(near.matches, 0);
+  const auto centered = Compare(
+    {}, Space::Plane, shapes, kStored, kWanted,
+    [&](const GeometryRow& row) {
+      return CellSearch::OnMapOfGlobe(row, Extent::Centroid, reach);
+    },
+    [&](const GeometryRow& left_row, const GeometryRow& right_row) {
+      left.Read(left_row);
+      right.Read(right_row);
+      return globe.Distance(*irs::geo::CentroidOnGlobe(left),
+                            *irs::geo::CentroidOnGlobe(right),
+                            /*use_spheroid=*/true) <= kDistance;
+    });
+  EXPECT_EQ(centered.missed, 0) << centered.first_missed;
+  EXPECT_GE(centered.matches, kWanted / 2);
 }
 
 TEST(CellsTest, WideShapesOfAMapAreMarked) {
@@ -608,18 +1170,33 @@ TEST(CellsTest, WideShapesOfAMapAreMarked) {
                        "LINESTRING(0 0, 1 0)", "POINT(190 0)", "POINT(0 89)",
                        "POLYGON((0 0, 0.1 0, 0.1 0.1, 0 0))",
                        "POLYGON((0 0, 1 0, 1 1, 0 0))",
-                       "POLYGON((0 0, 0.1 0.1, 0.1 0, 0 0.11, 0 0))"}};
-  StoredCells cells{Options(), Space::Plane};
-  const auto has = [&](size_t row, std::string_view term) {
-    return StoredTerms(cells, shapes.At(row)).contains(std::string{term});
+                       "POLYGON((0 0, 0.1 0.1, 0.1 0, 0 0.11, 0 0))",
+                       "LINESTRING(0 0, 0.4 0, 0.8 0, 1.2 0)",
+                       "LINESTRING(0 60, 0.4 60, 0.8 60, 1.2 60)",
+                       "POLYGON((0 0, 0.4 0, 0.8 0, 0.8 0.4, 0.8 0.8, 0.4 0.8,"
+                       " 0 0.8, 0 0.4, 0 0))",
+                       "MULTIPOINT(0 0, 60 0)", "MULTIPOINT(0 0, 100 0)",
+                       "LINESTRING(0 86, 0.1 86)", "LINESTRING(-170 0, 170 0)",
+                       "POLYGON((0 80, 120 80, -120 80, 0 80))",
+                       "POLYGON((-100 -60, 100 -60, 100 60, -100 60, "
+                       "-100 -60))"}};
+  StoredCells cells{{}, Space::Plane};
+  const auto has = [&](size_t row, Mark mark) {
+    return NumbersOf(cells, shapes.At(row))
+      .contains(StoredCells::NumberOf(mark));
   };
-  for (const auto& [row, wide, area] :
+  for (const auto& [row, wide, aside] :
        {std::tuple{0, false, false}, std::tuple{1, false, false},
-        std::tuple{2, true, false}, std::tuple{3, true, false},
-        std::tuple{4, true, false}, std::tuple{5, false, false},
-        std::tuple{6, true, false}, std::tuple{7, false, true}}) {
-    EXPECT_EQ(has(row, StoredCells::kWideTerm), wide) << row;
-    EXPECT_EQ(has(row, StoredCells::kAreaTerm), area) << row;
+        std::tuple{2, false, false}, std::tuple{3, false, false},
+        std::tuple{4, false, false}, std::tuple{5, false, false},
+        std::tuple{6, false, false}, std::tuple{7, false, true},
+        std::tuple{8, false, false}, std::tuple{9, false, true},
+        std::tuple{10, false, false}, std::tuple{11, false, false},
+        std::tuple{12, false, false}, std::tuple{13, false, false},
+        std::tuple{14, true, false}, std::tuple{15, true, false},
+        std::tuple{16, true, false}}) {
+    EXPECT_EQ(has(row, Mark::Wide), wide) << row;
+    EXPECT_EQ(has(row, Mark::CentroidAside), aside) << row;
   }
 }
 

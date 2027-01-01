@@ -58,13 +58,13 @@ The index is part of its table: a search sees the rows its transaction's snapsho
 
 ## Operator classes and fields
 
-Each indexed column carries its **own operator class** — the `column [dictionary]` form in the column list tells the index how to analyze and store *that* column. Only the built-in operator classes `ivf (...)`, `hnsw (...)` and `included (...)` take options, in parentheses after the name; a column's [feature flags](./text-analysis.md#token-positions-and-feature-flags) come from its dictionary. Different columns in the same index can use different operator classes:
+Each indexed column carries its **own operator class** — the `column [dictionary]` form in the column list tells the index how to analyze and store *that* column. Only the built-in operator classes `ivf (...)`, `hnsw (...)`, `geo (...)` and `included (...)` take options, in parentheses after the name; a column's [feature flags](./text-analysis.md#token-positions-and-feature-flags) come from its dictionary. Different columns in the same index can use different operator classes:
 
 - a column with a **dictionary** is analyzed into tokens (full-text);
 - a column with **no dictionary** is indexed verbatim — one token per value — giving exact, case-sensitive matching, ideal for ids, tags and enum-like categories;
 - a numeric, `UUID` or temporal column is indexed for [exact and range queries](./full-text-search.md#range-queries);
 - an `INET` or `CIDR` column, indexed with no dictionary, serves equality, range and network-containment predicates (see [`INET` indexing](../reference/sql/types/inet.md#indexing));
-- a `FLOAT[N]` column with `ivf (...)` or `hnsw (...)` is indexed for [vector search](./vector-search.md), and a `GEOMETRY` or `GEOGRAPHY` column, or a `JSON` column with a geo dictionary, for [geospatial search](./geospatial-search.md).
+- a `FLOAT[N]` column with `ivf (...)` or `hnsw (...)` is indexed for [vector search](./vector-search.md), and a `GEOMETRY` or `GEOGRAPHY` column, with or without `geo (...)`, for [geospatial search](./geospatial-search.md).
 
 The example below puts an analyzed column (`name`) and a verbatim column (`category`) in one index:
 

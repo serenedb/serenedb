@@ -34,7 +34,6 @@
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizers/collation.hpp"
 #include "iresearch/analysis/tokenizers/delimited.hpp"
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/analysis/tokenizers/icu_text.hpp"
 #include "iresearch/analysis/tokenizers/keyword.hpp"
 #include "iresearch/analysis/tokenizers/multi_delimited.hpp"
@@ -417,79 +416,6 @@ const std::vector<std::string>& MixedSepProseCorpus() {
         v += seps[(i + f * 5) % 8];
       }
       out.push_back(std::move(v));
-    }
-    return out;
-  }();
-  return corpus;
-}
-
-const std::vector<std::string>& GeoJsonPointCorpus() {
-  static const auto corpus = [] {
-    std::vector<std::string> out;
-    out.reserve(kValues);
-    for (size_t i = 0; i < kValues; ++i) {
-      const double lng = -180.0 + 360.0 * double((i * 131) % 1000) / 1000.0;
-      const double lat = -85.0 + 170.0 * double((i * 173) % 997) / 997.0;
-      out.push_back(R"({"type":"Point","coordinates":[)" + std::to_string(lng) +
-                    "," + std::to_string(lat) + "]}");
-    }
-    return out;
-  }();
-  return corpus;
-}
-
-const std::vector<std::string>& GeoWkbPointCorpus() {
-  static const auto corpus = [] {
-    std::vector<std::string> out;
-    out.reserve(kValues);
-    for (size_t i = 0; i < kValues; ++i) {
-      const double lng = -180.0 + 360.0 * double((i * 131) % 1000) / 1000.0;
-      const double lat = -85.0 + 170.0 * double((i * 173) % 997) / 997.0;
-      std::string wkb;
-      const uint8_t le = 1;
-      const uint32_t type = 1;
-      wkb.append(reinterpret_cast<const char*>(&le), 1);
-      wkb.append(reinterpret_cast<const char*>(&type), 4);
-      wkb.append(reinterpret_cast<const char*>(&lng), 8);
-      wkb.append(reinterpret_cast<const char*>(&lat), 8);
-      out.push_back(std::move(wkb));
-    }
-    return out;
-  }();
-  return corpus;
-}
-
-const std::vector<std::string>& GeoPointArrayCorpus() {
-  static const auto corpus = [] {
-    std::vector<std::string> out;
-    out.reserve(kValues);
-    for (size_t i = 0; i < kValues; ++i) {
-      const double lng = -180.0 + 360.0 * double((i * 131) % 1000) / 1000.0;
-      const double lat = -85.0 + 170.0 * double((i * 173) % 997) / 997.0;
-      out.push_back("[" + std::to_string(lat) + ", " + std::to_string(lng) +
-                    "]");
-    }
-    return out;
-  }();
-  return corpus;
-}
-
-const std::vector<std::string>& GeoJsonShapeCorpus() {
-  static const auto corpus = [] {
-    std::vector<std::string> out;
-    const size_t n = kValues / 8;
-    out.reserve(n);
-    for (size_t i = 0; i < n; ++i) {
-      const double lng = -170.0 + 340.0 * double((i * 131) % 499) / 499.0;
-      const double lat = -80.0 + 160.0 * double((i * 173) % 503) / 503.0;
-      const double d = 0.05 + 0.001 * double(i % 40);
-      const auto p = [](double x, double y) {
-        return "[" + std::to_string(x) + "," + std::to_string(y) + "]";
-      };
-      out.push_back(R"({"type":"Polygon","coordinates":[[)" +
-                    p(lng - d, lat - d) + "," + p(lng + d, lat - d) + "," +
-                    p(lng + d, lat + d) + "," + p(lng - d, lat + d) + "," +
-                    p(lng - d, lat - d) + "]]}");
     }
     return out;
   }();
@@ -976,34 +902,6 @@ Tokenizer::ptr MakeCollation() {
   CollationTokenizer::Options opts;
   opts.locale = duckdb::text::Locale::FromName("de");
   return CollationTokenizer::Make(std::move(opts), tests::MakeCtx());
-}
-
-Tokenizer::ptr MakeGeoJsonPoint() {
-  return GeoJsonTokenizer::Make({.type = GeoJsonTokenizer::Type::Point,
-                                 .coding = GeoJsonTokenizer::Coding::Wkb},
-                                tests::MakeCtx());
-}
-
-Tokenizer::ptr MakeGeoJsonShape() {
-  return GeoJsonTokenizer::Make({.type = GeoJsonTokenizer::Type::Shape,
-                                 .coding = GeoJsonTokenizer::Coding::Source},
-                                tests::MakeCtx());
-}
-
-Tokenizer::ptr MakeGeoJsonPointWkb() {
-  return GeoJsonTokenizer::Make(
-    {.type = GeoJsonTokenizer::Type::Point,
-     .coding = GeoJsonTokenizer::Coding::Wkb},
-    tests::MakeCtx(duckdb::LogicalTypeId::GEOMETRY));
-}
-
-Tokenizer::ptr MakeGeoPoint() {
-  return GeoPointTokenizer::Make({}, tests::MakeCtx());
-}
-
-Tokenizer::ptr MakeGeoPointWkb() {
-  return GeoPointTokenizer::Make(
-    {}, tests::MakeCtx(duckdb::LogicalTypeId::GEOMETRY));
 }
 
 Tokenizer::ptr MakeStem() {
@@ -1687,11 +1585,6 @@ BENCHMARK_CAPTURE(BM_Fill, norm_nfkc_cf, &MakeNormNfkcCf, &WordCorpus)
 BENCHMARK_CAPTURE(BM_Fill, norm_nfkc_cf_accent, &MakeNormNfkcCf, &AccentCorpus)
   ->Unit(benchmark::kMillisecond);
 TOKENIZER_BENCH(collation, MakeCollation, WordCorpus);
-TOKENIZER_BENCH(geojson_point, MakeGeoJsonPoint, GeoJsonPointCorpus);
-TOKENIZER_BENCH(geojson_point_wkb, MakeGeoJsonPointWkb, GeoWkbPointCorpus);
-TOKENIZER_BENCH(geojson_shape, MakeGeoJsonShape, GeoJsonShapeCorpus);
-TOKENIZER_BENCH(geopoint, MakeGeoPoint, GeoPointArrayCorpus);
-TOKENIZER_BENCH(geopoint_wkb, MakeGeoPointWkb, GeoWkbPointCorpus);
 TOKENIZER_BENCH(stem, MakeStem, WordCorpus);
 BENCHMARK_CAPTURE(BM_Fill, stem_highcard, &MakeStem, &HighCardWordCorpus)
   ->Unit(benchmark::kMillisecond);

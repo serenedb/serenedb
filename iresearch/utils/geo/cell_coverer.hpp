@@ -22,7 +22,6 @@
 
 #include <s2/s2cell_id.h>
 #include <s2/s2coords.h>
-#include <s2/s2region_term_indexer.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -35,8 +34,6 @@
 #include "iresearch/utils/geo/plane.hpp"
 
 namespace irs::geo {
-
-using CellOptions = S2RegionTermIndexer::Options;
 
 inline S2CellId CellOf(int face, int i, int j) noexcept {
   constexpr int kUnused = 32 - S2CellId::kMaxLevel;
@@ -63,7 +60,7 @@ struct CellRange {
            static_cast<uint64_t>((j_high >> shift) - (j_low >> shift) + 1);
   }
 
-  int LevelFor(const CellOptions& options) const noexcept;
+  int LevelFor(uint64_t most) const noexcept;
 
   void AddTo(std::vector<S2CellId>& cells, int level) const;
   void AddFewTo(std::vector<S2CellId>& cells) const;
@@ -91,14 +88,14 @@ struct FaceVertices {
 
 class ShapeCoverer {
  public:
-  bool Cover(const GlobeShape& shape, const CellOptions& options, size_t most,
+  void Cover(const GlobeShape& shape, uint32_t most,
              std::vector<S2CellId>& cells);
 
  private:
   struct Piece {
     uint32_t from;
     uint32_t to;
-    uint64_t children;
+    uint32_t children;
   };
 
   struct Sheet {
@@ -109,18 +106,16 @@ class ShapeCoverer {
   };
 
   struct Candidate {
-    uint64_t Children() const noexcept { return touched | inside; }
+    uint32_t Children() const noexcept { return touched | inside; }
 
     int face;
     int i;
     int j;
     int level;
-    int step;
     uint32_t first_piece;
     uint32_t pieces;
-    uint32_t terminals;
-    uint64_t touched;
-    uint64_t inside;
+    uint32_t touched;
+    uint32_t inside;
   };
 
   static S2CellId IdOf(const Candidate& candidate) noexcept {
@@ -132,16 +127,13 @@ class ShapeCoverer {
   void ReadOnFaces(const GlobeShape& shape);
   void AddClipped(int face, const S2Point& from, const S2Point& to);
   bool IsInside(int face, const Point& middle);
-  void Begin(const Sheet& sheet, const CellOptions& options, uint64_t wanted,
-             std::vector<S2CellId>& cells);
-  bool Refine(const CellOptions& options, size_t most,
-              std::vector<S2CellId>& cells);
+  void Begin(const Sheet& sheet, uint64_t wanted, std::vector<S2CellId>& cells);
+  void Refine(size_t wanted, std::vector<S2CellId>& cells);
 
   void Begin(Candidate& candidate) const noexcept {
     candidate.first_piece = static_cast<uint32_t>(_pieces.size());
   }
-  void Add(Candidate& candidate, const CellOptions& options,
-           std::vector<S2CellId>& cells);
+  void Add(Candidate& candidate, std::vector<S2CellId>& cells);
   void Split(Candidate& candidate);
 
   FaceVertices _vertices;

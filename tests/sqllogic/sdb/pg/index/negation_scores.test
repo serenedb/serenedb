@@ -280,10 +280,6 @@ id	score
 
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY ngs_s2 AS encode_geojson(coding := 'wkb');
-
-
-statement ok
 CREATE TABLE ngg (id INT PRIMARY KEY, body TEXT, geo GEOMETRY('OGC:CRS84'));
 
 

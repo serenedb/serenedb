@@ -240,12 +240,17 @@ struct GlobeState final : FunctionLocalState {
                            use_spheroid);
   }
 
+  enum class Undecided : uint8_t {
+    Ask,
+    Measure,
+  };
+
   template<typename IsNear>
   bool EvaluatePoints(const DataChunk& args, Vector& result,
                       const irs::geo::Globe& globe, double farthest,
                       bool use_spheroid,
                       const std::optional<irs::geo::GlobeReach>& reach,
-                      IsNear&& is_near) {
+                      Undecided undecided, IsNear&& is_near) {
     const bool on_left = left.IsConstant();
     if (on_left == right.IsConstant() || !(farthest >= 0) ||
         ConstantVector::IsNull(args.data[on_left ? 0 : 1])) {
@@ -264,10 +269,12 @@ struct GlobeState final : FunctionLocalState {
     result.SetVectorType(VectorType::FLAT_VECTOR);
     auto* out = FlatVector::GetDataMutableUnsafe<bool>(result);
     auto& valid = result.BufferMutable().GetValidityMask();
+    const bool measures = undecided == Undecided::Measure && shape.IsPoint();
     constexpr idx_t kAtOnce = 64;
     std::array<irs::geo::Point, kAtOnce> degrees;
     std::array<S2Point, kAtOnce> places;
     std::array<idx_t, kAtOnce> rows;
+    std::array<double, kAtOnce> meters;
     for (idx_t begin = 0; begin < count; begin += kAtOnce) {
       size_t near = 0;
       for (auto row = begin; row != std::min(count, begin + kAtOnce); ++row) {
@@ -283,12 +290,27 @@ struct GlobeState final : FunctionLocalState {
       if (reach) {
         irs::geo::PointsAt({degrees.data(), near}, places.data());
       }
+      size_t open = 0;
       for (size_t at = 0; at != near; ++at) {
+        const auto row = rows[at];
         const auto decided =
           reach ? distance.IsNear(shape, places[at], *reach) : std::nullopt;
-        out[rows[at]] =
-          decided ? *decided
-                  : is_near({left_rows, rows[at]}, {right_rows, rows[at]});
+        if (decided) {
+          out[row] = *decided;
+        } else if (measures) {
+          degrees[open] = degrees[at];
+          rows[open++] = row;
+        } else {
+          out[row] = is_near({left_rows, row}, {right_rows, row});
+        }
+      }
+      if (open != 0) {
+        const auto center = shape.DegreesAt(0);
+        globe.Distances({&center, 1}, {degrees.data(), open}, use_spheroid,
+                        meters.data());
+        for (size_t at = 0; at != open; ++at) {
+          out[rows[at]] = irs::geo::Globe::Rounded(meters[at]) <= farthest;
+        }
       }
     }
     FlatVector::SetSize(result, count);

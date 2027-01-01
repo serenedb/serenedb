@@ -72,6 +72,7 @@ class Shapes {
     _rows.emplace(_vector);
   }
 
+  const duckdb::Vector& All() const { return _vector; }
   GeometryRow At(size_t row) const { return {*_rows, row}; }
   std::string Text(size_t row) const {
     return _vector.GetValue(row).ToString();

@@ -54,9 +54,9 @@ EXPLAIN (FORMAT compact) SELECT pk FROM wal_shapes WHERE ST_DWithin(plane, 'POIN
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: wal_shapes; Projections: pk
   Index Filter:
-    Geo {Field: plane(string); Predicate: st_dwithin(plane, 'POINT(1 1)'::GEOMETRY, 0.6); Verify: false}
+    Geo {Field: plane(geometry); Predicate: st_dwithin(plane, 'POINT(1 1)'::GEOMETRY, 0.6); Verify: false}
   Table Filter:
-    Geo {Field: plane(string); Predicate: st_dwithin(plane, 'POINT(1 1)'::GEOMETRY, 0.6); Verify: table filter}
+    Geo {Field: plane(geometry); Predicate: st_dwithin(plane, 'POINT(1 1)'::GEOMETRY, 0.6); Verify: table filter}
 
 
 connection wal_after

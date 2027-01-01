@@ -1,8 +1,4 @@
 statement ok
-CREATE TEXT SEARCH DICTIONARY tvt_shape AS encode_geojson()
-
-
-statement ok
 CREATE TEXT SEARCH DICTIONARY tvt_en AS split_text_csv(' ') WITH (frequency, position)
 
 
@@ -11,7 +7,7 @@ CREATE TABLE tvt (id INTEGER PRIMARY KEY, b BOOLEAN, g GEOMETRY('OGC:CRS84'), bo
 
 
 statement ok
-CREATE INDEX tvt_idx ON tvt USING inverted (id, b, g tvt_shape, body tvt_en, (lower(body)))
+CREATE INDEX tvt_idx ON tvt USING inverted (id, b, g geo, body tvt_en, (lower(body)))
 
 
 statement ok

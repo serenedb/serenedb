@@ -2,8 +2,14 @@
 redirect_from:
     - /docs/sql/indexes/inverted/geospatial-search
     - /docs/cookbook/search/geospatial-search
+    - /docs/reference/sql/functions/search/tokenizers/encode-geojson
+    - /docs/sql/functions/search/tokenizers/encode_geojson
+    - /docs/sql/statements/create_text_search_dictionary/geojson
+    - /docs/reference/sql/functions/search/tokenizers/encode-geopoint
+    - /docs/sql/functions/search/tokenizers/encode_geopoint
+    - /docs/sql/statements/create_text_search_dictionary/geopoint
 title: Geospatial Search
-description: "Index GEOMETRY, GEOGRAPHY and GeoJSON columns. Find rows near a point or in a region, mix distance with text search, and count points for a heatmap."
+description: "Index GEOMETRY and GEOGRAPHY columns, GeoJSON, WKT and coordinates. Find rows near a point or in a region, mix distance with text search, and count points for a heatmap."
 sidebar_position: 10
 split: headings
 ---
@@ -15,13 +21,14 @@ import DocCallout from "@site/src/components/DocCallout";
 
 "Near me" is a search too. An index of a column of shapes finds which points fall inside a region, which regions contain a location, what lies within a distance and which rows are the nearest, without reading the other rows. It is an [inverted index](./index.md), which keeps shapes next to text, so a distance filter runs on the same index that answers your keyword queries and you can mix the two in one `WHERE`.
 
-The type of the column decides what a distance is:
+The type of the shapes decides what a distance is:
 
-| Column | Shapes are | Distances are | Use it for |
+| Type | Shapes are | Distances are | Use it for |
 | :--- | :--- | :--- | :--- |
 | [`GEOGRAPHY`](../reference/sql/types/geography.md) | on the globe | metres | longitudes and latitudes |
 | [`GEOMETRY`](../reference/sql/types/geometry.md) | on a plane | in the units of the coordinates | the coordinates of a map projection, floor plans, any other coordinates |
-| `JSON` that holds [GeoJSON](https://geojson.org/) or a latitude and a longitude | on the globe | metres | documents that come with their location |
+
+Places that a table holds in another form, such as [GeoJSON](https://geojson.org/), WKT, WKB or a longitude and a latitude, are indexed [as one of the two](#indexing-geojson).
 
 ## Creating a geospatial index
 
@@ -29,9 +36,9 @@ Index a `GEOGRAPHY` or `GEOMETRY` column by its name. The [spatial predicates](#
 
 <SqlLogicTest id="search/geospatial-search/example_005" />
 
-`CREATE INDEX ... ON shapes (geo)` creates the same index with `USING gist`, `USING spgist`, `USING inverted` or no `USING` at all, and accepts the operator classes PostGIS has for them, such as `gist_geometry_ops_nd`. `USING inverted` is for an index of [words and shapes together](#near-and-named).
+`CREATE INDEX ... ON shapes (geo)` creates the same index with `USING gist`, `USING spgist`, `USING inverted` or no `USING` at all, and accepts the operator classes PostGIS has for them, such as `gist_geometry_ops_nd`. `USING inverted` is for an index of [words and shapes together](#near-and-named). It lists a column of shapes by its name alone or with the operator class `geo`, as in `USING inverted (name words, place geo)`. `@@` searches for words, so it fails on shapes.
 
-Shapes of every type are indexed, in any coordinate system or in none, and the coordinates of a `GEOMETRY` may have any size. In WKT, as in GeoJSON, the longitude comes before the latitude. The search is two-dimensional: predicates that compare the Z and M coordinates, such as `ST_3DDWithin`, use the index too, which narrows the search by X and Y alone.
+Shapes of every type are indexed, in any coordinate system or in none, and the coordinates of a `GEOMETRY` may have any size. In WKT, as in GeoJSON, the longitude comes before the latitude. Polygons whose rings cross or share an edge are indexed as they are, and a predicate answers for them as it does without an index. The search is two-dimensional: predicates that compare the Z and M coordinates, such as `ST_3DDWithin`, use the index too, which narrows the search by X and Y alone.
 
 ### Indexing a `GEOMETRY` column
 
@@ -39,31 +46,64 @@ The index of a `GEOMETRY` column answers questions on its plane, and, when the c
 
 <SqlLogicTest id="search/geospatial-search/example_006" />
 
-### Indexing GeoJSON
+<a id="usage"></a>
+<a id="when-to-use-encode_geojson-vs-encode_geopoint"></a>
+<a id="when-to-use-encode_geopoint-vs-encode_geojson"></a>
 
-A `JSON` column takes a text search dictionary that says where the shape is. The `encode_geojson` template reads GeoJSON. A plain `VARCHAR` column is rejected for a geo dictionary:
+### Indexing GeoJSON, WKT, WKB and coordinates {#indexing-geojson}
+
+Places that are not in a column of shapes are indexed through the expression that makes shapes of them. The expression says whether they lie on the globe or on a plane. A [generated column](../reference/sql/statements/create-table.md#generated-columns) computes it once for each row, and queries use the column by its name:
 
 <SqlLogicTest id="search/geospatial-search/example_001" />
 
-The shape of a value is a `Point`, `LineString`, `Polygon`, `MultiPoint`, `MultiLineString`, `MultiPolygon` or `GeometryCollection`, with coordinates in the order `[longitude, latitude]`, or a bare pair such as `[13.405, 52.52]`, which is a point. The direction of a ring has no meaning. A row whose value is not a shape is stored without an error, and neither a spatial predicate nor its negation finds it.
+These expressions read the usual forms. With `GEOMETRY` in place of `GEOGRAPHY` the shapes lie on a plane:
 
-A shape in the query may be written as GeoJSON or as WKT, whatever the column holds.
+| The table holds | Expression |
+| :--- | :--- |
+| GeoJSON in a `JSON` column | `TRY_CAST(doc AS GEOGRAPHY)` |
+| WKT, GeoJSON or hexadecimal WKB in a `TEXT` column, also with an SRID | `TRY_CAST(words AS GEOGRAPHY)` |
+| WKB in a `BYTEA` column | `TRY_CAST(bytes AS GEOGRAPHY)` |
+| a longitude and a latitude in two columns | `ST_Point(lon, lat)::GEOGRAPHY` |
+| a latitude and a longitude in two fields of a document, `{"loc": {"lat": 52.52, "lng": 13.405}}` | `ST_Point((doc->'loc'->>'lng')::FLOAT8, (doc->'loc'->>'lat')::FLOAT8)::GEOGRAPHY` |
+| a latitude and a longitude in a JSON array, `[52.52, 13.405]` | `ST_Point((doc->>1)::FLOAT8, (doc->>0)::FLOAT8)::GEOGRAPHY` |
 
-### Indexing latitude/longitude with `encode_geopoint`
+`TRY_CAST` gives `NULL` for a value that is not a shape: the row is stored without an error, and neither a spatial predicate nor its negation finds it. With a plain cast, such as `doc::GEOGRAPHY`, the value fails the `INSERT`, and rows that are in the table already fail the `CREATE INDEX`.
 
-When your data already stores coordinates as separate latitude and longitude fields of a JSON object, the `encode_geopoint` template builds a point from them directly — no GeoJSON assembly needed. Name the two fields with the `latitude` and `longitude` options:
+A GeoJSON shape is a `Point`, `LineString`, `Polygon`, `MultiPoint`, `MultiLineString`, `MultiPolygon` or `GeometryCollection`, with coordinates in the order `[longitude, latitude]`. The direction of a ring has no meaning.
+
+A shape in the query may be written as GeoJSON or as WKT, whatever the table holds.
+
+### Shapes stored in the index {#indexing-latitudelongitude-with-encode_geopoint}
+
+The index can also keep the shapes itself, which leaves the table as it is. List the expression a second time with `included()`, and write the same expression in the queries. Here it makes a point of two fields of a document:
 
 <SqlLogicTest id="search/geospatial-search/example_007" />
+
+A geospatial index checks the rows it finds against stored shapes, which are in a column of its table or in the index. `CREATE INDEX` fails for an expression that is not listed with `included()`, and for a column of a [view](./views.md) that is neither `INCLUDE`d nor listed with `included()`, with `a geo index checks the rows it finds against stored shapes`.
+
+<a id="how-it-works"></a>
+
+### Long and uneven shapes {#options}
+
+The index keeps the area of a shape as a few cells of a grid, which for a `GEOGRAPHY` are the cells of [S2](http://s2geometry.io/). A long or an uneven shape, such as a river, fills little of its cells, so queries read it for nothing more often than a building. More cells follow a shape more closely and take more disk:
+
+<SqlLogicTest id="search/geospatial-search/example_009" />
+
+| Option | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `max_cells` | integer | `-1` | The most cells of one shape, from 1 to 1024. With `-1` the server chooses: 4 for a polygon with few corners, 8 for any other shape. A point has one cell, whatever the option says. |
+
+The option changes how fast a search is and how large the index is, never an answer. Any other value, and an option of another name, fail the `CREATE INDEX`.
 
 ## Spatial predicates
 
 The index answers a predicate between the indexed column and a constant, in either order. The column may also be an indexed expression.
 
-| Question | `GEOMETRY` | `GEOGRAPHY` and `JSON` |
+| Question | `GEOMETRY` | `GEOGRAPHY` |
 | :--- | :--- | :--- |
-| How do two shapes relate? | `ST_Intersects`, `ST_Contains`, `ST_ContainsProperly`, `ST_Within`, `ST_Covers`, `ST_CoveredBy`, `ST_Crosses`, `ST_Overlaps`, `ST_Touches`, `ST_Equals`, `ST_OrderingEquals`, `ST_Disjoint`, `ST_3DIntersects`, `=` and `<>` | `ST_Intersects`, `ST_Covers`, `ST_CoveredBy`; `ST_Contains` for `JSON`; `=` and `<>` for `GEOGRAPHY` |
+| How do two shapes relate? | `ST_Intersects`, `ST_Contains`, `ST_ContainsProperly`, `ST_Within`, `ST_Covers`, `ST_CoveredBy`, `ST_Crosses`, `ST_Overlaps`, `ST_Touches`, `ST_Equals`, `ST_OrderingEquals`, `ST_Disjoint`, `ST_3DIntersects`, `=` and `<>` | `ST_Intersects`, `ST_Covers`, `ST_CoveredBy`, `=` and `<>` |
 | Are they within a distance? | `ST_DWithin`, `ST_DFullyWithin`, `ST_3DDWithin`, `ST_3DDFullyWithin` | `ST_DWithin`, `ST_Distance_Between` |
-| How far are they apart? | `ST_Distance`, `ST_3DDistance`, `ST_MaxDistance`, `ST_3DMaxDistance`, `ST_HausdorffDistance`, `ST_FrechetDistance`, `<->`, `<<->>`, and `<#>` between their boxes | `ST_Distance`, `ST_DistanceSphere`, `ST_Distance_Centroid`; `<->` for `GEOGRAPHY` |
+| How far are they apart? | `ST_Distance`, `ST_3DDistance`, `ST_MaxDistance`, `ST_3DMaxDistance`, `ST_HausdorffDistance`, `ST_FrechetDistance`, `<->`, `<<->>`, and `<#>` between their boxes | `ST_Distance`, `ST_DistanceSphere`, `ST_Distance_Centroid`, `<->` |
 | How do their boxes relate? | `&&`, `~`, `@`, `~=`, and the operators for three and more dimensions: `&&&`, `~~`, `@@`, `~~=`, `&/&`, `@>>`, `<<@`, `~==` | |
 | Is the box of one beside the other? | `<<`, `&<`, `&>`, `>>`, `<<\|`, `&<\|`, `\|&>` and `\|>>` | |
 
@@ -73,25 +113,25 @@ Predicates between two columns are not looked up in the index.
 
 ### `ST_Intersects`
 
-`ST_Intersects(field, shape)` matches rows whose shape shares any space with the query `shape` — the query in [Indexing GeoJSON](#indexing-geojson) finds every point and polygon intersecting that region. Intersection with a `Point` matches the polygons that cover it:
+`ST_Intersects(field, shape)` matches rows whose shape shares any space with the query `shape` — the query in [Indexing GeoJSON, WKT, WKB and coordinates](#indexing-geojson) finds every point and polygon intersecting that region. Intersection with a `Point` matches the polygons that cover it:
 
 <SqlLogicTest id="search/geospatial-search/example_002" />
 
 `ST_Intersects` is commutative — the field and shape arguments may be swapped.
 
-### `ST_Contains`
+### `ST_Covers` and `ST_Contains` {#st_contains}
 
-`ST_Contains` is directional, so argument order matters:
+`ST_Covers` is directional, so argument order matters:
 
-- `ST_Contains(query_shape, field)` — rows whose shape is **fully contained within** `query_shape`:
+- `ST_Covers(query_shape, field)` — rows whose shape is **fully contained within** `query_shape`:
 
   <SqlLogicTest id="search/geospatial-search/example_003" />
 
-- `ST_Contains(field, query_shape)` — rows whose shape **fully contains** `query_shape` (e.g. which polygon contains a point):
+- `ST_Covers(field, query_shape)` — rows whose shape **fully contains** `query_shape` (e.g. which polygon contains a point):
 
   <SqlLogicTest id="search/geospatial-search/example_004" />
 
-A `GEOGRAPHY` has `ST_Covers` and `ST_CoveredBy` for these questions.
+`ST_CoveredBy(a, b)` is `ST_Covers(b, a)`. A `GEOMETRY` also has [`ST_Contains`](../reference/sql/functions/search/geo.md#st_contains) and `ST_Within`, for which a shape on the boundary alone is not contained.
 
 ### Distance predicates
 
@@ -117,7 +157,7 @@ Every distance of the table above works in place of `<->`. The query may have a 
 
 ### How rows are checked
 
-A query returns the same rows with the index and without it: the index finds the rows whose shapes may match, and the predicate decides about each of them. When the predicate is a required condition of the query, it is checked with the query's other filters: `EXPLAIN` lists it under `Table Filter` with `Verify: table filter`, and the `Index Filter` shows the index lookup with `Verify: false`. Under `OR`, under `NOT`, next to `ts_offsets()`, in `ts_dict_agg` and with a vector score, it is checked as the index finds the rows, shown as `Verify: inline`. `Cells: all` says that every row has to be checked, because the constant is empty or not finite.
+A query returns the same rows with the index and without it: the index finds the rows whose shapes may match, and the predicate decides about them. Points that lie well inside the searched area need no check, and neither do other shapes in a `GEOMETRY` column, which makes wide searches faster. `Rows Certain` in the output of [`EXPLAIN ANALYZE`](../analytics/performance/query-plans.md) counts these rows. When the predicate is a required condition of the query, it is checked with the query's other filters: `EXPLAIN` lists it under `Table Filter` with `Verify: table filter`, and the `Index Filter` shows the index lookup with `Verify: false`. Under `OR`, under `NOT`, next to `ts_offsets()`, in `ts_dict_agg` and with a vector score, it is checked as the index finds the rows, shown as `Verify: inline`. `Cells: all` says that every row has to be checked, because the constant is empty or not finite.
 
 ## Find shops near a location
 
@@ -179,7 +219,7 @@ Click the hottest square and you want the shops behind the number. Filter on the
 ## See also
 
 - [Inverted Index](./index.md) · [Full-Text Search](./full-text-search.md)
-- [Geospatial Search Functions](../reference/sql/functions/search/geo.md) — `ST_Intersects`, `ST_Contains`, `ST_Distance_Between`, `ST_Distance_Centroid` and the `<->` operator
+- [Geospatial Search Functions](../reference/sql/functions/search/geo.md) — `ST_Intersects`, `ST_Contains`, `ST_Covers`, `ST_Distance_Between`, `ST_Distance_Centroid` and the `<->` operator
 - [Functions of a `GEOMETRY`](../reference/sql/functions/geometry.md) and [of a `GEOGRAPHY`](../reference/sql/functions/geometry.md#geography-functions)
 - [CREATE TEXT SEARCH DICTIONARY](../reference/sql/statements/create-text-search-dictionary/index.md)
 - [`GEOMETRY`](../reference/sql/types/geometry.md) and [`GEOGRAPHY`](../reference/sql/types/geography.md) data types

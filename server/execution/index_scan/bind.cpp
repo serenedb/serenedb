@@ -58,6 +58,7 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/storage/index_terms.hpp"
 #include "server/storage/inet_terms.hpp"
 #include "server/storage/store.hpp"
 #include "server/storage/writes.hpp"
@@ -104,10 +105,8 @@ KeyTerms KeyTermsOf(const ScanBindData& bind, KeyKinds kinds) {
     const auto& type = spec.types.front();
     const auto term = config.TermField(spec.key.columns.front());
     const auto* entry = config.LookupField(term).entry;
-    if (entry && entry->IsTermDict() && !entry->HasJsonLeafFields() &&
-        (!entry->HasTextDictionary() || entry->is_keyword) &&
-        type.id() != duckdb::LogicalTypeId::LIST &&
-        type.id() != duckdb::LogicalTypeId::ARRAY) {
+    if (entry && entry->IsTermDict() && !entry->HasTextDictionary() &&
+        !irs::IsList(term_dict::LayoutOf(type, /*json_leaves=*/false))) {
       auto& fields =
         irs::pg::IsInetOrCidr(type) ? terms.inet_fields : terms.fields;
       fields.insert(term);

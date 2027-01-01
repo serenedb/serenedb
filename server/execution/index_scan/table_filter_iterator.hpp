@@ -36,6 +36,7 @@
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/doubtful.hpp"
 #include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/plan/table_filter.hpp"
@@ -113,6 +114,8 @@ struct ColFilterSpec {
   std::span<const std::shared_ptr<const Filter>> row_leaves;
   const duckdb::BaseStatistics* stats = nullptr;
   const irs::ScanFilter* split = nullptr;
+  const Filter* source = nullptr;
+  const std::vector<DoubtfulDocs>* doubtful = nullptr;
 };
 
 enum class NullVerdict : uint8_t {
@@ -216,6 +219,9 @@ class ColFilterChain {
     std::unique_ptr<irs::ExtractBinding> extract;
     duckdb::SelectionVector gathered;
     duckdb::idx_t gathered_count = 0;
+    const Filter* source = nullptr;
+    const std::vector<DoubtfulDocs>* found = nullptr;
+    std::optional<detail::DoubtfulRows> doubtful;
   };
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }
@@ -285,6 +291,8 @@ class ColFilterChain {
                            duckdb::idx_t n);
 
   detail::PointRead PointReads() const noexcept { return _point_reads; }
+
+  uint64_t CertainRows() const noexcept { return _certain_rows; }
 
   bool PicksRows() const noexcept { return Empty() || _picks_rows; }
   duckdb::idx_t PickRows(irs::doc_id_t* docs, irs::score_t* scores,
@@ -365,6 +373,19 @@ class ColFilterChain {
     duckdb::idx_t words, utils::Need<Keep, uint64_t*> out);
   duckdb::idx_t FilterRowsAt(Row& row, std::span<const irs::doc_id_t> docs);
 
+  const uint64_t* DoubtfulAmong(Col& f, irs::doc_id_t begin, irs::doc_id_t end,
+                                duckdb::idx_t rows);
+  const uint64_t* DoubtfulWords(irs::doc_id_t base, const uint64_t* mask,
+                                duckdb::idx_t words);
+  template<bool Gathered, typename RowAt, typename Check>
+  duckdb::idx_t CheckDoubtful(const uint64_t* doubtful, duckdb::idx_t count,
+                              const RowAt& row_at, Check&& check);
+  duckdb::idx_t ApplyToDoubtful(Col& f, const uint64_t* doubtful,
+                                uint64_t anchor, duckdb::idx_t span,
+                                duckdb::SelectionVector& sel,
+                                duckdb::idx_t survivors,
+                                duckdb::DataChunk* output);
+
   void OrderFilters();
   duckdb::idx_t Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
                       duckdb::SelectionVector& sel, duckdb::idx_t survivors,
@@ -381,6 +402,11 @@ class ColFilterChain {
   std::vector<Col> _cols;
   std::vector<Row> _rows;
   duckdb::FilterExecutor* _dense = nullptr;
+  irs::doc_id_t _docs_count = 0;
+  uint64_t _certain_rows = 0;
+  std::vector<uint64_t> _doubtful_words;
+  duckdb::SelectionVector _doubtful{STANDARD_VECTOR_SIZE};
+  duckdb::SelectionVector _checked{STANDARD_VECTOR_SIZE};
   detail::PointRead _point_reads = detail::PointRead::None;
   bool _picks_rows = false;
   duckdb::SelectionVector _row_sel{STANDARD_VECTOR_SIZE};

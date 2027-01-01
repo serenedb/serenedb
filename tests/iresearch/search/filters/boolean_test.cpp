@@ -26,6 +26,7 @@
 #include <array>
 #include <bit>
 #include <functional>
+#include <limits>
 
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/iterators.hpp"
@@ -680,7 +681,8 @@ struct Estimated : public irs::FilterWithType<Estimated> {
 
   irs::QueryBuilder::ptr PrepareSegment(
     const irs::SegmentView& segment,
-    const irs::PrepareContext& /*ctx*/) const final {
+    const irs::PrepareContext& ctx) const final {
+    most_docs = ctx.most_docs;
     return std::make_unique<Estimated::Prepared>(segment, est, est_min,
                                                  &evaluated);
   }
@@ -690,6 +692,7 @@ struct Estimated : public irs::FilterWithType<Estimated> {
   }
 
   mutable bool evaluated = false;
+  mutable uint32_t most_docs = 0;
   uint32_t est{};
   uint32_t est_min{};
 };
@@ -1586,6 +1589,42 @@ TEST(boolean_query_prepare, a_clause_is_skipped_once_nothing_can_match) {
     AddChild<irs::All>(root, irs::Occur::MustNot);
     EXPECT_FALSE(prepared(root, irs::Occur::MustNot));
   }
+}
+
+TEST(boolean_query_prepare, a_clause_knows_what_the_required_ones_leave) {
+  constexpr auto kAny = std::numeric_limits<uint32_t>::max();
+  tests::EmptySegment segment{1000};
+  const auto add = [](irs::BooleanFilter& to, irs::Occur occur,
+                      uint32_t est) -> const detail::Estimated& {
+    auto& clause = AddChild<detail::Estimated>(to, occur);
+    clause.est = est;
+    return clause;
+  };
+
+  irs::BooleanFilter root;
+  const auto& first = add(root, irs::Occur::Must, 500);
+  const auto& second = add(root, irs::Occur::Must, 20);
+  auto& nested = AddBool(root, irs::Occur::Must);
+  const auto& inner = add(nested, irs::Occur::Must, 10);
+  const auto& innermost = add(nested, irs::Occur::Must, 300);
+  const auto& last = add(root, irs::Occur::Must, 900);
+  const auto& optional = add(root, irs::Occur::Should, 5);
+  const auto& excluded = add(root, irs::Occur::MustNot, 7);
+  root.PrepareSegment(segment, {});
+  EXPECT_EQ(kAny, first.most_docs);
+  EXPECT_EQ(500, second.most_docs);
+  EXPECT_EQ(20, inner.most_docs);
+  EXPECT_EQ(10, innermost.most_docs);
+  EXPECT_EQ(10, last.most_docs);
+  EXPECT_EQ(10, optional.most_docs);
+  EXPECT_EQ(10, excluded.most_docs);
+
+  irs::BooleanFilter any;
+  const auto& one = add(any, irs::Occur::Should, 5);
+  const auto& other = add(any, irs::Occur::Should, 7);
+  AsDisjunction(any).PrepareSegment(segment, {});
+  EXPECT_EQ(kAny, one.most_docs);
+  EXPECT_EQ(kAny, other.most_docs);
 }
 
 TEST(boolean_query_prepare,

@@ -134,6 +134,9 @@ inline irs::DictLayout LayoutOf(const duckdb::LogicalType& type,
   if (type.id() == BOOLEAN) {
     return irs::DictLayout::Bool;
   }
+  if (duckdb::GeoType::IsGeo(type)) {
+    return irs::DictLayout::NumericList;
+  }
   return IsNumeric(type.id()) ? irs::DictLayout::Numeric
                               : irs::DictLayout::String;
 }

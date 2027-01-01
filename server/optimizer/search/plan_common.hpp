@@ -75,7 +75,7 @@ bool TryClaimIResearchConjunct(
 inline connector::SearchColumnInfo MakeSearchColumnInfo(
   irs::field_id field, const search::FormField* info, duckdb::LogicalType type,
   search::ColumnTokenizer tokenizer) {
-  const bool json_leaves = info && info->HasJsonLeafFields();
+  const bool json_leaves = info && info->HasTextDictionary();
   return {
     .field_id = field,
     .nullable = info != nullptr,

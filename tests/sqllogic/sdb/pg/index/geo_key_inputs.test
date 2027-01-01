@@ -1,0 +1,408 @@
+# Whatever holds the places, a geo key finds them: a column of shapes, or an
+# expression that makes shapes of what the column holds, stored in the index
+# with included(). Every form gives the same answers. TRY_CAST leaves a value
+# that is not a shape out of the index.
+
+statement ok
+CREATE TABLE source (id INTEGER, lon FLOAT8, lat FLOAT8);
+
+statement ok
+INSERT INTO source VALUES
+  (1, 13.4, 52.5), (2, 13.41, 52.505), (3, 13.42, 52.51), (4, 13.38, 52.49), (5, 13.45, 52.55),
+  (6, 2.35, 48.86), (7, -74.0, 40.71), (8, 179.99, -16.5), (9, 0, 90), (10, 13.4, -52.5);
+
+statement ok
+INSERT INTO source SELECT 100 + i, -170 + i % 340, -80 + i % 161 FROM generate_series(1, 900) s(i);
+
+# --- A column of shapes on the globe ---
+
+statement ok
+CREATE TABLE globe (id INTEGER, place GEOGRAPHY);
+
+statement ok
+INSERT INTO globe SELECT id, ST_Point(lon, lat)::GEOGRAPHY FROM source WHERE id <> 3;
+
+statement ok
+INSERT INTO globe VALUES
+  (2000, NULL);
+
+statement ok
+CREATE INDEX globe_idx ON globe USING inverted (place geo);
+
+statement ok
+INSERT INTO globe SELECT id, ST_Point(lon, lat)::GEOGRAPHY FROM source WHERE id = 3;
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM globe WHERE ST_DWithin(place, 'POINT(13.4 52.5)', 2000)) AS near,
+       (SELECT array_agg(id ORDER BY id) FROM globe WHERE ST_Covers('POLYGON((13.3 52.4, 13.5 52.4, 13.5 52.6, 13.3 52.6, 13.3 52.4))', place)) AS inside,
+       (SELECT count(*) FROM globe WHERE NOT ST_DWithin(place, 'POINT(13.4 52.5)', 2000)) AS far,
+       (SELECT array_agg(id) FROM (SELECT id FROM globe ORDER BY place <-> 'POINT(13.4 52.5)' LIMIT 4)) AS nearest;
+----
+near	inside	far	nearest
+{1,2,3,4}	{1,2,3,4,5}	906	{1,2,3,4}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM globe WHERE ST_DWithin(place, 'POINT(13.4 52.5)', 2000);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=182) Table: globe; Projections: id
+  Index Filter:
+    Geo {Field: place(geography); Predicate: st_dwithin(place, 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: false}
+  Table Filter:
+    Geo {Field: place(geography); Predicate: st_dwithin(place, 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: table filter}
+
+# --- GeoJSON ---
+
+statement ok
+CREATE TABLE docs (id INTEGER, place JSON);
+
+statement ok
+INSERT INTO docs SELECT id, ST_AsGeoJSON(ST_Point(lon, lat))::JSON FROM source WHERE id <> 3;
+
+statement ok
+INSERT INTO docs VALUES
+  (2000, NULL),
+  (2001, '{"type":"Point"}'::JSON),
+  (2002, '[1, 2, 3]'::JSON),
+  (2003, 'null'::JSON),
+  (2004, '{"type":"Point","coordinates":["13.4","52.5"]}'::JSON);
+
+statement ok
+CREATE INDEX docs_idx ON docs USING inverted ((TRY_CAST(place AS GEOGRAPHY)) geo, (TRY_CAST(place AS GEOGRAPHY)) included());
+
+statement ok
+INSERT INTO docs SELECT id, ST_AsGeoJSON(ST_Point(lon, lat))::JSON FROM source WHERE id = 3;
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM docs WHERE ST_DWithin(TRY_CAST(place AS GEOGRAPHY), 'POINT(13.4 52.5)', 2000)) AS near,
+       (SELECT array_agg(id ORDER BY id) FROM docs WHERE ST_Covers('POLYGON((13.3 52.4, 13.5 52.4, 13.5 52.6, 13.3 52.6, 13.3 52.4))', TRY_CAST(place AS GEOGRAPHY))) AS inside,
+       (SELECT count(*) FROM docs WHERE NOT ST_DWithin(TRY_CAST(place AS GEOGRAPHY), 'POINT(13.4 52.5)', 2000)) AS far,
+       (SELECT array_agg(id) FROM (SELECT id FROM docs ORDER BY TRY_CAST(place AS GEOGRAPHY) <-> 'POINT(13.4 52.5)' LIMIT 4)) AS nearest;
+----
+near	inside	far	nearest
+{1,2,3,4}	{1,2,3,4,5}	906	{1,2,3,4}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE ST_DWithin(TRY_CAST(place AS GEOGRAPHY), 'POINT(13.4 52.5)', 2000);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=183) Table: docs; Projections: id
+  Index Filter:
+    Geo {Field: TRY_CAST(place AS geography)(geography); Predicate: st_dwithin(TRY_CAST(place AS geography), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: false}
+  Table Filter:
+    Geo {Field: TRY_CAST(place AS geography)(geography); Predicate: st_dwithin(TRY_CAST(place AS geography), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: table filter}
+
+# --- Text: WKT, GeoJSON, WKT with a coordinate system and WKB as hexadecimal digits ---
+
+statement ok
+CREATE TABLE texts (id INTEGER, place TEXT);
+
+statement ok
+INSERT INTO texts SELECT id, CASE id % 4 WHEN 0 THEN ST_AsText(ST_Point(lon, lat)) WHEN 1 THEN ST_AsGeoJSON(ST_Point(lon, lat))::TEXT WHEN 2 THEN 'SRID=4326;' || ST_AsText(ST_Point(lon, lat)) ELSE encode(ST_AsBinary(ST_Point(lon, lat)), 'hex') END FROM source WHERE id <> 3;
+
+statement ok
+INSERT INTO texts VALUES
+  (2000, NULL),
+  (2001, ''),
+  (2002, 'nowhere'),
+  (2003, 'POINT(13.4)'),
+  (2004, '{"type":'),
+  (2005, '0101');
+
+statement ok
+CREATE INDEX texts_idx ON texts USING inverted ((TRY_CAST(place AS GEOGRAPHY)) geo, (TRY_CAST(place AS GEOGRAPHY)) included());
+
+statement ok
+INSERT INTO texts SELECT id, CASE id % 4 WHEN 0 THEN ST_AsText(ST_Point(lon, lat)) WHEN 1 THEN ST_AsGeoJSON(ST_Point(lon, lat))::TEXT WHEN 2 THEN 'SRID=4326;' || ST_AsText(ST_Point(lon, lat)) ELSE encode(ST_AsBinary(ST_Point(lon, lat)), 'hex') END FROM source WHERE id = 3;
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM texts WHERE ST_DWithin(TRY_CAST(place AS GEOGRAPHY), 'POINT(13.4 52.5)', 2000)) AS near,
+       (SELECT array_agg(id ORDER BY id) FROM texts WHERE ST_Covers('POLYGON((13.3 52.4, 13.5 52.4, 13.5 52.6, 13.3 52.6, 13.3 52.4))', TRY_CAST(place AS GEOGRAPHY))) AS inside,
+       (SELECT count(*) FROM texts WHERE NOT ST_DWithin(TRY_CAST(place AS GEOGRAPHY), 'POINT(13.4 52.5)', 2000)) AS far,
+       (SELECT array_agg(id) FROM (SELECT id FROM texts ORDER BY TRY_CAST(place AS GEOGRAPHY) <-> 'POINT(13.4 52.5)' LIMIT 4)) AS nearest;
+----
+near	inside	far	nearest
+{1,2,3,4}	{1,2,3,4,5}	906	{1,2,3,4}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM texts WHERE ST_DWithin(TRY_CAST(place AS GEOGRAPHY), 'POINT(13.4 52.5)', 2000);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=183) Table: texts; Projections: id
+  Index Filter:
+    Geo {Field: TRY_CAST(place AS geography)(geography); Predicate: st_dwithin(TRY_CAST(place AS geography), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: false}
+  Table Filter:
+    Geo {Field: TRY_CAST(place AS geography)(geography); Predicate: st_dwithin(TRY_CAST(place AS geography), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: table filter}
+
+# --- Bytes: WKB ---
+
+statement ok
+CREATE TABLE bytes (id INTEGER, place BYTEA);
+
+statement ok
+INSERT INTO bytes SELECT id, ST_AsBinary(ST_Point(lon, lat)) FROM source WHERE id <> 3;
+
+statement ok
+INSERT INTO bytes VALUES
+  (2000, NULL),
+  (2001, ''::BYTEA),
+  (2002, '\x00'::BYTEA),
+  (2003, '\x0101000000'::BYTEA);
+
+statement ok
+CREATE INDEX bytes_idx ON bytes USING inverted ((TRY_CAST(place AS GEOGRAPHY)) geo, (TRY_CAST(place AS GEOGRAPHY)) included());
+
+statement ok
+INSERT INTO bytes SELECT id, ST_AsBinary(ST_Point(lon, lat)) FROM source WHERE id = 3;
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM bytes WHERE ST_DWithin(TRY_CAST(place AS GEOGRAPHY), 'POINT(13.4 52.5)', 2000)) AS near,
+       (SELECT array_agg(id ORDER BY id) FROM bytes WHERE ST_Covers('POLYGON((13.3 52.4, 13.5 52.4, 13.5 52.6, 13.3 52.6, 13.3 52.4))', TRY_CAST(place AS GEOGRAPHY))) AS inside,
+       (SELECT count(*) FROM bytes WHERE NOT ST_DWithin(TRY_CAST(place AS GEOGRAPHY), 'POINT(13.4 52.5)', 2000)) AS far,
+       (SELECT array_agg(id) FROM (SELECT id FROM bytes ORDER BY TRY_CAST(place AS GEOGRAPHY) <-> 'POINT(13.4 52.5)' LIMIT 4)) AS nearest;
+----
+near	inside	far	nearest
+{1,2,3,4}	{1,2,3,4,5}	906	{1,2,3,4}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM bytes WHERE ST_DWithin(TRY_CAST(place AS GEOGRAPHY), 'POINT(13.4 52.5)', 2000);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=182) Table: bytes; Projections: id
+  Index Filter:
+    Geo {Field: TRY_CAST(place AS geography)(geography); Predicate: st_dwithin(TRY_CAST(place AS geography), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: false}
+  Table Filter:
+    Geo {Field: TRY_CAST(place AS geography)(geography); Predicate: st_dwithin(TRY_CAST(place AS geography), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: table filter}
+
+# --- Bytes, given as a call that reads them ---
+
+statement ok
+CREATE TABLE wkb (id INTEGER, place BYTEA);
+
+statement ok
+INSERT INTO wkb SELECT id, ST_AsBinary(ST_Point(lon, lat)) FROM source WHERE id <> 3;
+
+statement ok
+INSERT INTO wkb VALUES
+  (2000, NULL);
+
+statement ok
+CREATE INDEX wkb_idx ON wkb USING inverted ((ST_GeomFromWKB(place)::GEOGRAPHY) geo, (ST_GeomFromWKB(place)::GEOGRAPHY) included());
+
+statement ok
+INSERT INTO wkb SELECT id, ST_AsBinary(ST_Point(lon, lat)) FROM source WHERE id = 3;
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM wkb WHERE ST_DWithin(ST_GeomFromWKB(place)::GEOGRAPHY, 'POINT(13.4 52.5)', 2000)) AS near,
+       (SELECT array_agg(id ORDER BY id) FROM wkb WHERE ST_Covers('POLYGON((13.3 52.4, 13.5 52.4, 13.5 52.6, 13.3 52.6, 13.3 52.4))', ST_GeomFromWKB(place)::GEOGRAPHY)) AS inside,
+       (SELECT count(*) FROM wkb WHERE NOT ST_DWithin(ST_GeomFromWKB(place)::GEOGRAPHY, 'POINT(13.4 52.5)', 2000)) AS far,
+       (SELECT array_agg(id) FROM (SELECT id FROM wkb ORDER BY ST_GeomFromWKB(place)::GEOGRAPHY <-> 'POINT(13.4 52.5)' LIMIT 4)) AS nearest;
+----
+near	inside	far	nearest
+{1,2,3,4}	{1,2,3,4,5}	906	{1,2,3,4}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wkb WHERE ST_DWithin(ST_GeomFromWKB(place)::GEOGRAPHY, 'POINT(13.4 52.5)', 2000);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=182) Table: wkb; Projections: id
+  Index Filter:
+    Geo {Field: CAST(st_geomfromwkb(place) AS geography)(geography); Predicate: st_dwithin(CAST(st_geomfromwkb(place) AS geography), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: false}
+  Table Filter:
+    Geo {Field: CAST(st_geomfromwkb(place) AS geography)(geography); Predicate: st_dwithin(CAST(st_geomfromwkb(place) AS geography), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: table filter}
+
+# --- A longitude and a latitude ---
+
+statement ok
+CREATE TABLE numbers (id INTEGER, place FLOAT8, lat FLOAT8);
+
+statement ok
+INSERT INTO numbers SELECT id, lon, lat FROM source WHERE id <> 3;
+
+statement ok
+INSERT INTO numbers VALUES
+  (2000, NULL, NULL),
+  (2001, NULL, 52.5),
+  (2002, 13.4, NULL);
+
+statement ok
+CREATE INDEX numbers_idx ON numbers USING inverted ((ST_Point(place, lat)::GEOGRAPHY) geo, (ST_Point(place, lat)::GEOGRAPHY) included());
+
+statement ok
+INSERT INTO numbers SELECT id, lon, lat FROM source WHERE id = 3;
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM numbers WHERE ST_DWithin(ST_Point(place, lat)::GEOGRAPHY, 'POINT(13.4 52.5)', 2000)) AS near,
+       (SELECT array_agg(id ORDER BY id) FROM numbers WHERE ST_Covers('POLYGON((13.3 52.4, 13.5 52.4, 13.5 52.6, 13.3 52.6, 13.3 52.4))', ST_Point(place, lat)::GEOGRAPHY)) AS inside,
+       (SELECT count(*) FROM numbers WHERE NOT ST_DWithin(ST_Point(place, lat)::GEOGRAPHY, 'POINT(13.4 52.5)', 2000)) AS far,
+       (SELECT array_agg(id) FROM (SELECT id FROM numbers ORDER BY ST_Point(place, lat)::GEOGRAPHY <-> 'POINT(13.4 52.5)' LIMIT 4)) AS nearest;
+----
+near	inside	far	nearest
+{1,2,3,4}	{1,2,3,4,5}	906	{1,2,3,4}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM numbers WHERE ST_DWithin(ST_Point(place, lat)::GEOGRAPHY, 'POINT(13.4 52.5)', 2000);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=182) Table: numbers; Projections: id
+  Index Filter:
+    Geo {Field: CAST(st_point(place, lat) AS geography)(geography); Predicate: st_dwithin(CAST(st_point(place, lat) AS geography), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: false}
+  Table Filter:
+    Geo {Field: CAST(st_point(place, lat) AS geography)(geography); Predicate: st_dwithin(CAST(st_point(place, lat) AS geography), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: table filter}
+
+# --- An array of a latitude and a longitude ---
+
+statement ok
+CREATE TABLE pairs (id INTEGER, place FLOAT8[]);
+
+statement ok
+INSERT INTO pairs SELECT id, [lat, lon] FROM source WHERE id <> 3;
+
+statement ok
+INSERT INTO pairs VALUES
+  (2000, NULL),
+  (2001, []::FLOAT8[]),
+  (2002, [52.5]);
+
+statement ok
+CREATE INDEX pairs_idx ON pairs USING inverted ((ST_Point(place[2], place[1])::GEOGRAPHY) geo, (ST_Point(place[2], place[1])::GEOGRAPHY) included());
+
+statement ok
+INSERT INTO pairs SELECT id, [lat, lon] FROM source WHERE id = 3;
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM pairs WHERE ST_DWithin(ST_Point(place[2], place[1])::GEOGRAPHY, 'POINT(13.4 52.5)', 2000)) AS near,
+       (SELECT array_agg(id ORDER BY id) FROM pairs WHERE ST_Covers('POLYGON((13.3 52.4, 13.5 52.4, 13.5 52.6, 13.3 52.6, 13.3 52.4))', ST_Point(place[2], place[1])::GEOGRAPHY)) AS inside,
+       (SELECT count(*) FROM pairs WHERE NOT ST_DWithin(ST_Point(place[2], place[1])::GEOGRAPHY, 'POINT(13.4 52.5)', 2000)) AS far,
+       (SELECT array_agg(id) FROM (SELECT id FROM pairs ORDER BY ST_Point(place[2], place[1])::GEOGRAPHY <-> 'POINT(13.4 52.5)' LIMIT 4)) AS nearest;
+----
+near	inside	far	nearest
+{1,2,3,4}	{1,2,3,4,5}	906	{1,2,3,4}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM pairs WHERE ST_DWithin(ST_Point(place[2], place[1])::GEOGRAPHY, 'POINT(13.4 52.5)', 2000);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=182) Table: pairs; Projections: id
+  Index Filter:
+    Geo {Field: CAST(st_point(place[2], place[1]) AS geography)(geography); Predicate: st_dwithin(CAST(st_point(place[2], place[1]) AS geography), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: false}
+  Table Filter:
+    Geo {Field: CAST(st_point(place[2], place[1]) AS geography)(geography); Predicate: st_dwithin(CAST(st_point(place[2], place[1]) AS geography), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: table filter}
+
+# --- Two fields of a document ---
+
+statement ok
+CREATE TABLE fields (id INTEGER, place JSON);
+
+statement ok
+INSERT INTO fields SELECT id, ('{"at":{"lat":' || lat || ',"lng":' || lon || '}}')::JSON FROM source WHERE id <> 3;
+
+statement ok
+INSERT INTO fields VALUES
+  (2000, NULL),
+  (2001, '{}'::JSON),
+  (2002, '{"at":{"lat":52.5}}'::JSON),
+  (2003, '{"at":{"lat":"north","lng":"east"}}'::JSON);
+
+statement ok
+CREATE INDEX fields_idx ON fields USING inverted ((ST_Point(TRY_CAST(place->'at'->>'lng' AS FLOAT8), TRY_CAST(place->'at'->>'lat' AS FLOAT8))::GEOGRAPHY) geo, (ST_Point(TRY_CAST(place->'at'->>'lng' AS FLOAT8), TRY_CAST(place->'at'->>'lat' AS FLOAT8))::GEOGRAPHY) included());
+
+statement ok
+INSERT INTO fields SELECT id, ('{"at":{"lat":' || lat || ',"lng":' || lon || '}}')::JSON FROM source WHERE id = 3;
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM fields WHERE ST_DWithin(ST_Point(TRY_CAST(place->'at'->>'lng' AS FLOAT8), TRY_CAST(place->'at'->>'lat' AS FLOAT8))::GEOGRAPHY, 'POINT(13.4 52.5)', 2000)) AS near,
+       (SELECT array_agg(id ORDER BY id) FROM fields WHERE ST_Covers('POLYGON((13.3 52.4, 13.5 52.4, 13.5 52.6, 13.3 52.6, 13.3 52.4))', ST_Point(TRY_CAST(place->'at'->>'lng' AS FLOAT8), TRY_CAST(place->'at'->>'lat' AS FLOAT8))::GEOGRAPHY)) AS inside,
+       (SELECT count(*) FROM fields WHERE NOT ST_DWithin(ST_Point(TRY_CAST(place->'at'->>'lng' AS FLOAT8), TRY_CAST(place->'at'->>'lat' AS FLOAT8))::GEOGRAPHY, 'POINT(13.4 52.5)', 2000)) AS far,
+       (SELECT array_agg(id) FROM (SELECT id FROM fields ORDER BY ST_Point(TRY_CAST(place->'at'->>'lng' AS FLOAT8), TRY_CAST(place->'at'->>'lat' AS FLOAT8))::GEOGRAPHY <-> 'POINT(13.4 52.5)' LIMIT 4)) AS nearest;
+----
+near	inside	far	nearest
+{1,2,3,4}	{1,2,3,4,5}	906	{1,2,3,4}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM fields WHERE ST_DWithin(ST_Point(TRY_CAST(place->'at'->>'lng' AS FLOAT8), TRY_CAST(place->'at'->>'lat' AS FLOAT8))::GEOGRAPHY, 'POINT(13.4 52.5)', 2000);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=182) Table: fields; Projections: id
+  Index Filter:
+    Geo {Field: CAST(st_point(TRY_CAST(((place -> 'at') ->> 'lng') AS float8), TRY_CAST(((place -> 'at') ->> 'lat') AS float8)) AS geography)(geography); Predicate: st_dwithin(CAST(st_point(TRY_CAST(((place -> 'at') ->> 'lng') AS float8), TRY_CAST(((place -> 'at') ->> 'lat') AS float8)) AS geography), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: false}
+  Table Filter:
+    Geo {Field: CAST(st_point(TRY_CAST(((place -> 'at') ->> 'lng') AS float8), TRY_CAST(((place -> 'at') ->> 'lat') AS float8)) AS geography)(geography); Predicate: st_dwithin(CAST(st_point(TRY_CAST(((place -> 'at') ->> 'lng') AS float8), TRY_CAST(((place -> 'at') ->> 'lat') AS float8)) AS geography), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: table filter}
+
+# --- A structure ---
+
+statement ok
+CREATE TABLE structures (id INTEGER, place STRUCT(lat FLOAT8, lon FLOAT8));
+
+statement ok
+INSERT INTO structures SELECT id, {'lat': lat, 'lon': lon} FROM source WHERE id <> 3;
+
+statement ok
+INSERT INTO structures VALUES
+  (2000, NULL),
+  (2001, {'lat': NULL, 'lon': 13.4});
+
+statement ok
+CREATE INDEX structures_idx ON structures USING inverted ((ST_Point((place).lon, (place).lat)::GEOGRAPHY) geo, (ST_Point((place).lon, (place).lat)::GEOGRAPHY) included());
+
+statement ok
+INSERT INTO structures SELECT id, {'lat': lat, 'lon': lon} FROM source WHERE id = 3;
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM structures WHERE ST_DWithin(ST_Point((place).lon, (place).lat)::GEOGRAPHY, 'POINT(13.4 52.5)', 2000)) AS near,
+       (SELECT array_agg(id ORDER BY id) FROM structures WHERE ST_Covers('POLYGON((13.3 52.4, 13.5 52.4, 13.5 52.6, 13.3 52.6, 13.3 52.4))', ST_Point((place).lon, (place).lat)::GEOGRAPHY)) AS inside,
+       (SELECT count(*) FROM structures WHERE NOT ST_DWithin(ST_Point((place).lon, (place).lat)::GEOGRAPHY, 'POINT(13.4 52.5)', 2000)) AS far,
+       (SELECT array_agg(id) FROM (SELECT id FROM structures ORDER BY ST_Point((place).lon, (place).lat)::GEOGRAPHY <-> 'POINT(13.4 52.5)' LIMIT 4)) AS nearest;
+----
+near	inside	far	nearest
+{1,2,3,4}	{1,2,3,4,5}	906	{1,2,3,4}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM structures WHERE ST_DWithin(ST_Point((place).lon, (place).lat)::GEOGRAPHY, 'POINT(13.4 52.5)', 2000);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=182) Table: structures; Projections: id
+  Index Filter:
+    Geo {Field: CAST(st_point((place).lon, (place).lat) AS geography)(geography); Predicate: st_dwithin(CAST(st_point((place).lon, (place).lat) AS geography), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: false}
+  Table Filter:
+    Geo {Field: CAST(st_point((place).lon, (place).lat) AS geography)(geography); Predicate: st_dwithin(CAST(st_point((place).lon, (place).lat) AS geography), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: table filter}
+
+# --- Longitudes and latitudes on a plane, asked on the globe ---
+
+statement ok
+CREATE TABLE maps (id INTEGER, place GEOMETRY(Point, 4326));
+
+statement ok
+INSERT INTO maps SELECT id, ST_SetSRID(ST_Point(lon, lat), 4326) FROM source WHERE id <> 3;
+
+statement ok
+INSERT INTO maps VALUES
+  (2000, NULL);
+
+statement ok
+CREATE INDEX maps_idx ON maps USING inverted (place geo);
+
+statement ok
+INSERT INTO maps SELECT id, ST_SetSRID(ST_Point(lon, lat), 4326) FROM source WHERE id = 3;
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM maps WHERE ST_DWithin(place::GEOGRAPHY, 'POINT(13.4 52.5)', 2000)) AS near,
+       (SELECT array_agg(id ORDER BY id) FROM maps WHERE ST_Covers('POLYGON((13.3 52.4, 13.5 52.4, 13.5 52.6, 13.3 52.6, 13.3 52.4))', place::GEOGRAPHY)) AS inside,
+       (SELECT count(*) FROM maps WHERE NOT ST_DWithin(place::GEOGRAPHY, 'POINT(13.4 52.5)', 2000)) AS far,
+       (SELECT array_agg(id) FROM (SELECT id FROM maps ORDER BY place::GEOGRAPHY <-> 'POINT(13.4 52.5)' LIMIT 4)) AS nearest;
+----
+near	inside	far	nearest
+{1,2,3,4}	{1,2,3,4,5}	906	{1,2,3,4}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM maps WHERE ST_DWithin(place::GEOGRAPHY, 'POINT(13.4 52.5)', 2000);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=182) Table: maps; Projections: id
+  Index Filter:
+    Geo {Field: place(geometry); Predicate: st_dwithin(CAST(place AS GEOGRAPHY), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: false}
+  Table Filter:
+    Geo {Field: place(geometry); Predicate: st_dwithin(CAST(place AS GEOGRAPHY), 'POINT(13.4 52.5)'::GEOGRAPHY, 2000, true); Verify: table filter}
+
+statement ok
+DROP TABLE source, globe, docs, texts, bytes, wkb, numbers, pairs, fields, structures, maps;

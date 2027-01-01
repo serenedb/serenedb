@@ -144,7 +144,6 @@ target_sources(
         tokenizer/config.cpp
         tokenizer/features.cpp
         tokenizer/filter_tokens_tokenizer.cpp
-        tokenizer/geo_options.cpp
         tokenizer/option_help.cpp
         tokenizer/options.cpp
         tokenizer/pool.cpp

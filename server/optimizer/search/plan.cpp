@@ -298,7 +298,7 @@ std::optional<connector::SearchColumnInfo> TermColumnInfo(
   auto column_info = MakeSearchColumnInfo(term, info, std::move(type),
                                           config.Acquire(context, term));
   if (scan.relation.Stores(col_id)) {
-    column_info.text = col_id;
+    column_info.stored = col_id;
   }
   column_info.key_field = key;
   return column_info;
@@ -306,14 +306,14 @@ std::optional<connector::SearchColumnInfo> TermColumnInfo(
 
 std::optional<connector::SearchColumnInfo> ExpressionColumnInfo(
   const search::IndexConfig& config, duckdb::ClientContext& context,
-  const search::FormKey* term, irs::field_id text) {
+  const search::FormKey* term, irs::field_id stored) {
   if (!term) {
     return std::nullopt;
   }
   auto column_info =
     MakeSearchColumnInfo(term->field, config.FindEntry(term->field), term->type,
                          config.Acquire(context, term->field));
-  column_info.text = text;
+  column_info.stored = stored;
   return column_info;
 }
 

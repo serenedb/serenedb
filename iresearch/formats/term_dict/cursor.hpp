@@ -273,6 +273,23 @@ class Cursor {
              : SeekResult::NotFound;
   }
 
+  bool SeekLe(bytes_view key) {
+    if (key < _field->min()) {
+      return false;
+    }
+    const auto found = SeekGe(key);
+    if (found == SeekResult::Found) {
+      return true;
+    }
+    if (found == SeekResult::NotFound && _entries.Entry() != 0) {
+      _entries.To(_entries.Entry() - 1);
+      return true;
+    }
+    Load(found == SeekResult::End ? _field->Blocks() - 1 : _block - 1);
+    _entries.To(_entries.Stop() - 1);
+    return true;
+  }
+
   const PostingMeta& Meta() {
     const uint32_t entry = _entries.Entry();
     if (_records.Holds(entry)) {

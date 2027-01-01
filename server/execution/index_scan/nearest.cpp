@@ -28,7 +28,6 @@
 #include <limits>
 #include <optional>
 #include <span>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -40,7 +39,6 @@
 #include "iresearch/search/probe/node.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/string/term_view.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -143,10 +141,12 @@ struct Costs {
   static constexpr double kLooked = 250;
   static constexpr double kLookedAndFiltered = 1000;
   static constexpr double kFiltered = 10;
+  static constexpr double kUnpacked = 5;
 
   double OfScan(double passing) const noexcept {
+    const auto fetched = std::min(kUnpacked / passing, kFetched);
     return (matches * (is_filtered ? kFiltered : 0) +
-            docs * passing * measured) /
+            docs * passing * (fetched + measured)) /
            threads;
   }
 
@@ -174,12 +174,6 @@ struct Costs {
   bool is_filtered;
 };
 
-double ThreadsPerSegment(const ScanGlobalState& g, uint32_t seg) {
-  const double segments = std::max<size_t>(g.segment_order.size(), 1);
-  const double groups = std::max(g.segments[seg].groups.Count(), 1u);
-  return std::clamp(g.workers / segments, 1.0, groups);
-}
-
 class NearestSearch {
  public:
   NearestSearch(ScanGlobalState& g, ScanLocalState& l, uint32_t seg,
@@ -198,7 +192,7 @@ class NearestSearch {
              .matches = static_cast<double>(where.EstimateMatches()),
              .rows = static_cast<double>(spec.rows),
              .measured = spec.cost,
-             .threads = ThreadsPerSegment(g, seg),
+             .threads = g.WorkersOf(seg),
              .is_filtered = _table != nullptr} {
     _chunk.Initialize(*g.client_context, std::span{&spec.stored_type, 1});
   }
@@ -208,27 +202,25 @@ class NearestSearch {
   }
 
   std::optional<std::vector<irs::doc_id_t>> Run(const irs::TermReader& reader) {
-    const auto terms = reader.iterator();
-    const auto find = [&](std::string_view term) -> const irs::PostingMeta* {
-      return terms->seek(irs::ViewCast<irs::byte_type>(term)) ? &terms->cookie()
-                                                              : nullptr;
+    const bool points_only = irs::HoldsOnlyPoints(_segment, _spec.stored);
+    const auto add = [&](irs::doc_id_t doc) {
+      if (points_only || _seen.insert(doc).second) {
+        _docs.push_back(doc);
+      }
+      return true;
     };
     const auto take = [&](const irs::PostingMeta& posting) {
       _looked += posting.docs_count;
-      reader.ReadDocs(posting, [&](irs::doc_id_t doc) {
-        if (_seen.insert(doc).second) {
-          _docs.push_back(doc);
-        }
-        return true;
-      });
+      reader.ReadDocs(posting, add);
     };
+    irs::CellLists lists{reader};
     std::vector<irs::PostingMeta> marked;
     double marked_docs = 0;
-    for (const auto marker : _spec.cells->Markers()) {
-      if (const auto* posting = find(marker)) {
-        marked.push_back(*posting);
-        marked_docs += posting->docs_count;
-      }
+    for (const auto mark : _spec.cells->Marks()) {
+      lists.ReadMarked(mark, [&](const irs::PostingMeta& posting, bool) {
+        marked.push_back(posting);
+        marked_docs += posting.docs_count;
+      });
     }
     if (_costs.OfPicking(marked_docs) > _costs.OfScan(_costs.Passing())) {
       return std::nullopt;
@@ -238,13 +230,28 @@ class NearestSearch {
     _looked = 0;
     _passed = 0;
     _gives_up = false;
-    _spec.cells->WalkOutwards<irs::PostingMeta>(
-      irs::HoldsOnlyPoints(_segment, _spec.stored), find, take,
+    const auto region = _spec.cells->Open(points_only);
+    const auto wants = [&](double distance) {
+      return _nearest.Wants(distance * _spec.unit);
+    };
+    _spec.cells->WalkOutwards(
+      *region, points_only,
+      [&](const irs::geo::NumberRange& range) {
+        return lists.EstimateRows(range);
+      },
+      [&](const irs::geo::NumberRange& range) {
+        lists.Read(
+          {range}, {},
+          [&](S2CellId cell) {
+            return !_nearest.IsFull() || wants(region->DistanceTo(cell));
+          },
+          [&](const irs::PostingMeta& posting, bool) { take(posting); });
+      },
       [&](double distance) {
         if (_docs.size() >= _batch) {
           Measure();
         }
-        return !_gives_up && _nearest.Wants(distance * _spec.unit);
+        return !_gives_up && wants(distance);
       });
     if (_gives_up) {
       return std::nullopt;
@@ -330,7 +337,9 @@ void Search(ScanGlobalState& g, ScanLocalState& l, uint32_t seg,
   const auto& segment = g.reader[seg];
   const auto* reader = segment.Field(spec.field, spec.dict);
   const auto* shapes = segment.Column(spec.stored);
-  if (!reader || !shapes || UsesColumnForms(g, segment)) {
+  if (!reader || !shapes || UsesColumnForms(g, segment) ||
+      (spec.cells->ReadsLonLat() &&
+       !irs::HoldsOnlyLonLat(segment, spec.stored))) {
     return;
   }
   NearestSearch search{g, l, seg, spec, where, *shapes};

@@ -1,0 +1,44 @@
+# The centroid of an area is in its middle, however small the area is.
+
+query
+SELECT side, ST_Distance(ST_Centroid(area), middle) < 0.02 AS is_the_middle, ST_Covers(area, ST_Centroid(area)) AS is_inside
+FROM (
+  SELECT side, 'POINT(13.4 52.5)'::GEOGRAPHY AS middle,
+         ST_MakeEnvelope(13.4 - side / 222640, 52.5 - side / 222640, 13.4 + side / 222640, 52.5 + side / 222640, 4326)::GEOGRAPHY AS area
+  FROM (VALUES (0.3::FLOAT8), (1), (3), (10), (30), (100), (1000)) v(side)) squares
+ORDER BY side;
+----
+side	is_the_middle	is_inside
+0.3	t	t
+1	t	t
+3	t	t
+10	t	t
+30	t	t
+100	t	t
+1000	t	t
+
+# A building with a yard, far from the equator and beside the antimeridian.
+
+query
+SELECT ST_AsText(ST_Centroid('POLYGON((179.99999 -65.00001, -179.99999 -65.00001, -179.99999 -64.99999, 179.99999 -64.99999, 179.99999 -65.00001), (179.999995 -65.000005, -179.999995 -65.000005, -179.999995 -64.999995, 179.999995 -64.999995, 179.999995 -65.000005))'::GEOGRAPHY), 7) AS of_a_yard;
+----
+of_a_yard
+POINT(180 -65)
+
+# A ring that crosses itself has the direction of its larger part.
+
+query
+SELECT ST_Distance(ST_Centroid(ring), 'POINT(173.3415089 -6.0810858)') < 1 AS is_near
+FROM (SELECT 'POLYGON((173.34151092465635 -6.081088567635171, 173.3415084762634 -6.081088637950925, 173.3415107273967 -6.081084378625361, 173.341508869927 -6.081085399106819, 173.3415074461271 -6.081088002957358, 173.34150502145133 -6.081086318625099, 173.3415068305367 -6.081087506426682, 173.3415117208431 -6.08108848197013, 173.34150717723773 -6.081085914213448, 173.34150821213856 -6.081086460102035, 173.34151092465635 -6.081088567635171))'::GEOGRAPHY AS ring) t;
+----
+is_near
+t
+
+# The centroid of a point is the point.
+
+query
+SELECT count(*) AS points, count(*) FILTER (WHERE ST_Centroid(p) = p) AS same
+FROM (SELECT ST_Point(-3.523345 + i / 7.0, -6.983017 + i / 11.0)::GEOGRAPHY AS p FROM generate_series(1, 500) s(i)) t;
+----
+points	same
+500	500

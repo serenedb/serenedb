@@ -25,7 +25,7 @@ flowchart LR
     mat -.->|read live| src
 ```
 
-Counts, relevance scores and the columns the index stores come straight from the frozen index. It stores `INCLUDE`d columns, `included()` expressions, vector columns, `GEOMETRY` and `GEOGRAPHY` columns, and `JSON` columns whose geo dictionary keeps the source value: `encode_geopoint`, or `encode_geojson` with its default `source` coding. Every *other* column, indexed text, numeric and temporal columns too, is fetched live from the source by row identity at query time. That split — stored columns frozen, the rest live — is the whole model.
+Counts, relevance scores and the columns the index stores come straight from the frozen index. It stores `INCLUDE`d columns, `included()` expressions and vector columns. Every *other* column, indexed text, numeric and temporal columns too, is fetched live from the source by row identity at query time. That split — stored columns frozen, the rest live — is the whole model.
 
 <DocCallout type="tip">
 

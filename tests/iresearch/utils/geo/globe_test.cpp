@@ -44,6 +44,8 @@
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
+#include "iresearch/utils/geo/centroid.hpp"
+#include "iresearch/utils/geo/globe_shape.hpp"
 #include "iresearch/utils/geo/longitudes.hpp"
 #include "iresearch/utils/geo/measures.hpp"
 #include "iresearch/utils/geo/shredding.hpp"
@@ -54,6 +56,7 @@
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/utils/geo/shapes.hpp"
 
 namespace {
 
@@ -596,6 +599,35 @@ TEST(GeographyTests, APoleIsReachedFromEveryLatitude) {
         ASSERT_EQ(0, azimuth.sin);
         distance = std::nextafter(distance, 0);
       }
+    }
+  }
+}
+
+TEST(GeographyTests, TheCentroidOfAnAreaOfAnySizeIsInItsMiddle) {
+  for (const auto& middle :
+       {irs::geo::Point{13.4, 52.5}, irs::geo::Point{0, 0},
+        irs::geo::Point{179.9999, -10}, irs::geo::Point{30, 89.9999}}) {
+    const auto up = irs::geo::PointAt(middle);
+    const auto east = S2::Ortho(up);
+    const auto north = up.CrossProd(east);
+    for (const double radius : {1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1.0}) {
+      constexpr int kCorners = 7;
+      std::vector<irs::geo::Point> ring;
+      for (int at = 0; at <= kCorners; ++at) {
+        const auto angle = 2 * std::numbers::pi * (at % kCorners) / kCorners;
+        ring.push_back(irs::geo::DegreesOf(
+          up * std::cos(radius) +
+          (east * std::cos(angle) + north * std::sin(angle)) *
+            std::sin(radius)));
+      }
+      const tests::geo::Shapes shapes{
+        {absl::StrCat("POLYGON((", tests::geo::Coordinates(ring), "))")}};
+      irs::geo::GlobeShape shape;
+      shape.Read(shapes.At(0));
+      const auto centroid = irs::geo::CentroidOnGlobe(shape);
+      ASSERT_TRUE(centroid);
+      EXPECT_LT(irs::geo::PointAt(*centroid).Angle(up), 1e-15 / radius + 1e-14)
+        << shapes.Text(0);
     }
   }
 }

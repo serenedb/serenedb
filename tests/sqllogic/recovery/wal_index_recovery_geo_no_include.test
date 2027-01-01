@@ -1,11 +1,7 @@
 control substitution on
 
-# WAL recovery of a GeoJSON column whose index stores its shapes (coding wkb), but
-# not its text.
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY wal_geo_ni_dict AS
-    encode_geojson(coding := 'wkb');
+# WAL recovery of an index over the shapes of a GeoJSON column that stores the
+# shapes, but not the text.
 
 statement ok
 CREATE TABLE wal_geo_ni_t(pk INTEGER PRIMARY KEY, geo JSON);
@@ -15,25 +11,25 @@ INSERT INTO wal_geo_ni_t VALUES (1, '{"type":"Point","coordinates":[37.615895,55
 
 statement ok
 CREATE INDEX wal_geo_ni_idx ON wal_geo_ni_t
-  USING inverted(geo wal_geo_ni_dict);
+  USING inverted((geo::geography) geo, (geo::geography) included());
 
 statement ok
 VACUUM (FLUSH_TABLE) wal_geo_ni_t;
 
 query
 EXPLAIN (FORMAT compact) SELECT pk, geo FROM wal_geo_ni_idx
-WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
+WHERE ST_Distance_Centroid(geo::geography, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: wal_geo_ni_idx; Lookup: search; Projections: pk, geo
   Index Filter:
-    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_stored_shape(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: false}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: (st_distance_centroid(CAST(geo AS geography), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_stored_shape(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: table filter}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: (st_distance_centroid(CAST(geo AS geography), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: table filter}
 
 query
 SELECT pk FROM wal_geo_ni_idx
-WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0
+WHERE ST_Distance_Centroid(geo::geography, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0
 ORDER BY pk;
 ----
 pk
@@ -41,7 +37,7 @@ pk
 
 query
 SELECT pk, geo FROM wal_geo_ni_idx
-WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
+WHERE ST_Distance_Centroid(geo::geography, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 pk	geo
 1	{"type":"Point","coordinates":[37.615895,55.703900]}
@@ -68,7 +64,7 @@ SELECT 1;
 connection wal_after
 query
 SELECT pk FROM wal_geo_ni_idx
-WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
+WHERE ST_Distance_Centroid(geo::geography, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 pk
 1
@@ -77,7 +73,7 @@ pk
 connection wal_after
 query
 SELECT pk FROM wal_geo_ni_idx
-WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[2.35,48.86]}') < 1000.0;
+WHERE ST_Distance_Centroid(geo::geography, '{"type":"Point","coordinates":[2.35,48.86]}') < 1000.0;
 ----
 pk
 2
@@ -85,7 +81,7 @@ pk
 connection wal_after
 query
 SELECT pk FROM wal_geo_ni_idx
-WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[-74.0,40.71]}') < 1000.0;
+WHERE ST_Distance_Centroid(geo::geography, '{"type":"Point","coordinates":[-74.0,40.71]}') < 1000.0;
 ----
 pk
 3

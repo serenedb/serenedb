@@ -14,19 +14,19 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 These functions answer the common spatial questions: which shapes overlap a region, which region encloses a point, what falls within a distance band of a location. A [geospatial index](../../../../search/geospatial-search.md) of the column answers them without reading the other rows, and they return the same without an index.
 
-The column holds [`GEOMETRY`](../../types/geometry.md), [`GEOGRAPHY`](../../types/geography.md) or `JSON` with [GeoJSON](https://geojson.org/). The other argument is a value of these types, or text with WKT or GeoJSON. In GeoJSON and WKT alike, coordinates are written **`[longitude, latitude]`** (x then y), not lat/lon.
+The column holds [`GEOMETRY`](../../types/geometry.md) or [`GEOGRAPHY`](../../types/geography.md). The other argument is a value of these types, or text with WKT or [GeoJSON](https://geojson.org/). In GeoJSON and WKT alike, coordinates are written **`[longitude, latitude]`** (x then y), not lat/lon.
 
 | Function | Description |
 | :--- | :--- |
 | [`ST_Intersects(field, shape)`](#st_intersects) | True where the shape in the column shares any space with `shape`. Commutative. |
-| [`ST_Contains(a, b)`](#st_contains) | True where `a` fully contains `b`. Direction-dependent — argument order matters. |
+| [`ST_Contains(a, b)`, `ST_Covers(a, b)`](#st_contains) | True where `a` fully contains `b`. Direction-dependent — argument order matters. |
 | [`ST_Distance_Between(field, centroid, min, max [, incl_min [, incl_max]])`](#st_distance_between) | True where the geodesic distance to `centroid` falls in `[min, max]`. |
 | [`ST_Distance_Centroid(field, centroid)`](#st_distance_centroid) | Geodesic distance (metres) from the centroid of the shape to `centroid`. |
 
 [Geospatial Search](../../../../search/geospatial-search.md#spatial-predicates) lists every function and operator the index answers; [Geometry Functions](../geometry.md#testing-relationships) describes them.
 
-:::note Shapes in `JSON`
-`ST_Intersects`, `ST_Contains`, `ST_Covers`, `ST_CoveredBy`, `ST_DWithin`, `ST_Distance`, `ST_Distance_Between` and `ST_Distance_Centroid` take `JSON`, and answer as they do for a `GEOGRAPHY`: on the globe and in metres. The value is read as a GeoJSON geometry; when an index answers the function, the [dictionary](./tokenizers/encode-geojson.md) of the index says how it is read. A value that is not a shape gives `NULL`. `sdb_shape_of_text(text)` reads GeoJSON in the same way and returns the `GEOGRAPHY`; it is also how `EXPLAIN` shows the column in these functions. To convert GeoJSON to a `GEOMETRY`, with an error for a value that is not a shape, use [`ST_GeomFromGeoJSON`](../geometry.md#st_geomfromgeojson-function).
+:::note Shapes in `JSON`, text and bytes
+A value of type `JSON`, `TEXT` or `BYTEA` is read as the type of the other argument: on the globe and in metres next to a `GEOGRAPHY`, on the plane next to a `GEOMETRY`. Two texts are read as `GEOMETRY` by a function that takes both types. `JSON` or `BYTEA` without a shape beside it fails with `Could not choose a best candidate function`: say which type it holds with a cast, `doc::GEOGRAPHY` or `doc::GEOMETRY`. A value that is not a shape is an error, and `TRY_CAST(doc AS GEOGRAPHY)` gives `NULL` for it. [`ST_GeomFromGeoJSON`](../geometry.md#st_geomfromgeojson-function) converts GeoJSON to a `GEOMETRY` too.
 :::
 
 #### `ST_Intersects(field, shape)` {#st_intersects}
@@ -35,7 +35,7 @@ True for rows whose shape shares **any** space with `shape` — touching an edge
 
 | Parameter | Type | Description |
 | :--- | :--- | :--- |
-| `field` | `GEOMETRY` / `GEOGRAPHY` / `JSON` | The column of shapes. |
+| `field` | `GEOMETRY` / `GEOGRAPHY` | The column of shapes. |
 | `shape` | the same types, or WKT or GeoJSON text | The query shape to test for overlap. |
 
 <SqlLogicTest id="sql/functions/full_text_search/st_intersects" />
@@ -58,43 +58,40 @@ The query `shape` may equally be supplied as **GeoJSON** instead of WKT — ever
 
 <SqlLogicTest id="sql/functions/full_text_search/st_intersects_matrix" />
 
-#### `ST_Contains(a, b)` {#st_contains}
+#### `ST_Contains(a, b)` and `ST_Covers(a, b)` {#st_contains}
 
-True where `a` fully contains `b` — no part of `b` lies outside `a`. Unlike `ST_Intersects`, `ST_Contains` is **directional**: the order of arguments decides the question being asked.
+True where `a` fully contains `b` — no part of `b` lies outside `a`. Unlike `ST_Intersects`, these are **directional**: the order of arguments decides the question being asked.
 
-In a `JSON` column the boundary of `a` belongs to it, as for `ST_Covers`. For a `GEOMETRY` at least one point of `b` has to lie in the interior of `a`: a polygon does not contain a point on its edge, but `ST_Covers` is true for the two. A `GEOGRAPHY` has only `ST_Covers` and `ST_CoveredBy`.
+The two differ on the boundary. For `ST_Contains` at least one point of `b` has to lie in the interior of `a`: a polygon does not contain a point on its edge, but `ST_Covers` is true for the two. `ST_Contains` takes `GEOMETRY`. A `GEOGRAPHY` has only `ST_Covers` and `ST_CoveredBy`, which is `ST_Covers` with the arguments swapped.
 
 | Parameter | Type | Description |
 | :--- | :--- | :--- |
-| `a` | `GEOMETRY` / `JSON`, or WKT or GeoJSON text | The containing ("outer") shape. |
-| `b` | `GEOMETRY` / `JSON`, or WKT or GeoJSON text | The contained ("inner") shape. |
+| `a` | `GEOMETRY`, for `ST_Covers` also `GEOGRAPHY`, or WKT or GeoJSON text | The containing ("outer") shape. |
+| `b` | the same types, or WKT or GeoJSON text | The contained ("inner") shape. |
 
 <SqlLogicTest id="sql/functions/full_text_search/st_contains" />
 
-**How it works — argument order matters.** Put the `field`, a `JSON` column here, in whichever slot frames your question:
+**How it works — argument order matters.** Put the `field` in whichever slot frames your question:
 
 - **`ST_Contains(query_shape, field)`** — *which shapes fall inside the query region?* The query shape is the outer boundary; matches are the rows contained within it. Over the same `[0,0]–[10,10]` square:
 
   <SqlLogicTest id="sql/functions/full_text_search/st_contains_query_field" />
 
-  | Row | Shape | Inside `[0,0]–[10,10]`? | Why |
-  | :--- | :--- | :---: | :--- |
-  | `red_square` | polygon `[0,0]–[10,10]` | ✅ | equal shapes — contained (boundary included) |
-  | `inner_point` | point `(5,5)` | ✅ | strictly inside |
-  | `edge_point` | point `(10,5)` | ✅ | on the boundary — still contained |
-  | `overlap_box` | polygon `[5,5]–[15,15]` | ❌ | spills outside the square |
-  | `far_point` | point `(50,50)` | ❌ | outside |
-
-- **`ST_Contains(field, query_shape)`** — *which shapes enclose this location?* The field is the outer shape; a point query finds the polygon(s) covering it. Over the same data with the query point `(5,5)`:
+- **`ST_Contains(field, query_shape)`** — *which shapes enclose this location?* The field is the outer shape; a point query finds the polygon(s) containing it. Over the same data with the query point `(5,5)`:
 
   <SqlLogicTest id="sql/functions/full_text_search/st_contains_field_query" />
 
-  | Row | Shape | Contains point `(5,5)`? | Why |
-  | :--- | :--- | :---: | :--- |
-  | `red_square` | polygon `[0,0]–[10,10]` | ✅ | the point is inside it |
-  | `inner_point` | point `(5,5)` | ✅ | a geometry contains itself |
-  | `overlap_box` | polygon `[5,5]–[15,15]` | ✅ | `(5,5)` is its corner — on the boundary |
-  | `edge_point`, `far_point` | points | ❌ | a point can only contain itself |
+The two functions side by side, for the square and for the point:
+
+<SqlLogicTest id="sql/functions/full_text_search/st_covers_matrix" />
+
+| Row | Shape | The square `[0,0]–[10,10]` contains it? | It contains the point `(5,5)`? |
+| :--- | :--- | :--- | :--- |
+| `red_square` | polygon `[0,0]–[10,10]` | ✅ equal shapes | ✅ the point is inside it |
+| `inner_point` | point `(5,5)` | ✅ strictly inside | ✅ a shape contains itself |
+| `edge_point` | point `(10,5)` | only `ST_Covers`: it is on the boundary | ❌ a point can only contain itself |
+| `overlap_box` | polygon `[5,5]–[15,15]` | ❌ spills outside the square | only `ST_Covers`: `(5,5)` is its corner |
+| `far_point` | point `(50,50)` | ❌ outside | ❌ |
 
 Swapping the arguments flips the result set, so always frame the containing shape first.
 
@@ -104,7 +101,7 @@ True for rows whose **geodesic** distance to `centroid` falls inside the `[min, 
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `field` | `GEOGRAPHY` / `JSON`, or `GEOMETRY` with longitudes and latitudes | — | The column of shapes. Distances are measured from the centroid of each. |
+| `field` | `GEOGRAPHY`, or `GEOMETRY` with longitudes and latitudes | — | The column of shapes. Distances are measured from the centroid of each. |
 | `centroid` | the same types, or WKT or GeoJSON text | — | The point distances are measured from, or a shape, for its centroid. |
 | `min` | `DOUBLE` (metres) | — | Lower bound of the distance band. |
 | `max` | `DOUBLE` (metres) | — | Upper bound of the distance band. |
@@ -130,7 +127,7 @@ Geodesic distance, in metres, from the centroid of a shape to `centroid`. An ind
 
 | Parameter | Type | Description |
 | :--- | :--- | :--- |
-| `field` | `GEOGRAPHY` / `JSON`, or `GEOMETRY` with longitudes and latitudes | The column of shapes. |
+| `field` | `GEOGRAPHY`, or `GEOMETRY` with longitudes and latitudes | The column of shapes. |
 | `centroid` | the same types, or WKT or GeoJSON text | The point distances are measured from, or a shape, for its centroid. |
 
 <SqlLogicTest id="sql/functions/full_text_search/st_distance_centroid" />
@@ -143,7 +140,7 @@ Geodesic distance, in metres, from the centroid of a shape to `centroid`. An ind
 
 #### `a <-> b` {#distance-operator}
 
-As in PostGIS, `<->` between two `GEOMETRY` values is their planar distance in coordinate units — the same value as `ST_Distance(a, b)` — and between two `GEOGRAPHY` values their distance on a sphere in metres. It works in any expression, `ORDER BY` included, and an index answers its comparison with a constant and finds the [nearest rows](../../../../search/geospatial-search.md#nearest-rows) for `ORDER BY a <-> b LIMIT k`. It doesn't take `JSON` operands.
+As in PostGIS, `<->` between two `GEOMETRY` values is their planar distance in coordinate units — the same value as `ST_Distance(a, b)` — and between two `GEOGRAPHY` values their distance on a sphere in metres. It works in any expression, `ORDER BY` included, and an index answers its comparison with a constant and finds the [nearest rows](../../../../search/geospatial-search.md#nearest-rows) for `ORDER BY a <-> b LIMIT k`.
 
 :::caution `<->` of a `GEOMETRY` is planar, not geodesic
 For longitudes and latitudes in a `GEOMETRY`, `<->` returns **degrees**, not metres. Cast one side to [`GEOGRAPHY`](../../types/geography.md) for metres, as in the last column of the example. An index of the `GEOMETRY` column answers both.
@@ -158,14 +155,14 @@ For longitudes and latitudes in a `GEOMETRY`, `<->` returns **degrees**, not met
 | Elasticsearch / OpenSearch | SereneDB |
 | :--- | :--- |
 | [`geo_shape`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-geo-shape-query.html) `INTERSECTS` (default relation) | `ST_Intersects` |
-| [`geo_shape`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-geo-shape-query.html) `WITHIN` | `ST_Contains(query_shape, field)`, `ST_CoveredBy(field, query_shape)` |
-| [`geo_shape`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-geo-shape-query.html) `CONTAINS` | `ST_Contains(field, query_shape)`, `ST_Covers(field, query_shape)` |
+| [`geo_shape`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-geo-shape-query.html) `WITHIN` | `ST_Covers(query_shape, field)`, `ST_CoveredBy(field, query_shape)` |
+| [`geo_shape`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-geo-shape-query.html) `CONTAINS` | `ST_Covers(field, query_shape)` |
 | [`geo_distance`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-geo-distance-query.html) | `ST_DWithin`, `ST_Distance_Centroid(...) < r`, `ST_Distance_Between` |
 | [`geo_distance`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-geo-distance-query.html) ring (two clauses) | `ST_Distance_Between` (single call, inclusive flags) |
 | [`geo_bounding_box`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-geo-bounding-box-query.html) | `ST_Intersects` with a rectangular `Polygon` |
-| [`geo_polygon`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-geo-polygon-query.html) | `ST_Intersects` / `ST_Contains` with a `Polygon` |
+| [`geo_polygon`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-geo-polygon-query.html) | `ST_Intersects` / `ST_Covers` with a `Polygon` |
 
-**Notable differences.** SereneDB folds bounding-box and polygon queries into the same `ST_Intersects` / `ST_Contains` predicates rather than offering them as distinct query types, and expresses a distance ring in a single `ST_Distance_Between` call. The `DISJOINT` relation of `geo_shape` is `ST_Disjoint` for a `GEOMETRY` and `NOT ST_Intersects(...)` for every column.
+**Notable differences.** SereneDB folds bounding-box and polygon queries into the same `ST_Intersects` / `ST_Covers` predicates rather than offering them as distinct query types, and expresses a distance ring in a single `ST_Distance_Between` call. The `DISJOINT` relation of `geo_shape` is `ST_Disjoint` for a `GEOMETRY` and `NOT ST_Intersects(...)` for every column.
 
 ## See also
 

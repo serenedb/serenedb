@@ -60,7 +60,6 @@ CREATE TABLE lines (id BIGINT, g GEOMETRY) WITH (compaction_interval = 0);
 CREATE TABLE mixed (id BIGINT, g GEOMETRY) WITH (compaction_interval = 0);
 CREATE TABLE gaps (id BIGINT, g GEOMETRY) WITH (compaction_interval = 0);
 CREATE TABLE places (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84')) WITH (compaction_interval = 0);
-CREATE TEXT SEARCH DICTIONARY places_shape AS encode_geojson();
 INSERT INTO pts SELECT i, ST_Point(i % 1000, i // 1000) FROM range({points}) t(i);
 INSERT INTO lines
 SELECT i, ST_MakeLine([ST_Point(i % 1000, i // 1000), ST_Point(i % 1000 + 1, i // 1000),
@@ -92,7 +91,7 @@ NEAR = {
     "polygons": ("near_polygons", "printf('POLYGON ((%.6f %.6f, %.6f %.6f, %.6f %.6f, %.6f %.6f))', "
                                   "x, y, x + 0.001, y, x + 0.001, y + 0.001, x, y)"),
 }
-INDEX = "CREATE INDEX places_idx ON places USING inverted (id, geo places_shape)"
+INDEX = "CREATE INDEX places_idx ON places USING inverted (id, geo geo)"
 SETTLE = """
 VACUUM (FLUSH_ALL);
 SET sdb_compact_target_segments = 8;

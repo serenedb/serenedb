@@ -1,6 +1,6 @@
 query
-SELECT hero, encode_geojson(cloud, coding := 'wkb') IS NULL AS hidden_when_stored,
-       encode_geojson(cloud) IS NULL AS hidden_in_source
+SELECT hero, TRY_CAST(cloud AS GEOGRAPHY) IS NULL AS hidden_on_the_globe,
+       TRY_CAST(cloud AS GEOMETRY) IS NULL AS hidden_on_the_plane
 FROM (VALUES
     ('Riki', '{"type":"Polygon","coordinates":[[[3,22],[3,22],[3,22],[3,22]]]}'),
     ('Bounty Hunter', '{"type":"MultiPolygon","coordinates":[[[[3,22],[3,22],[3,22],[3,22]]]]}'),
@@ -9,7 +9,7 @@ FROM (VALUES
 ) AS smoke(hero, cloud)
 ORDER BY hero;
 ----
-hero	hidden_when_stored	hidden_in_source
+hero	hidden_on_the_globe	hidden_on_the_plane
 Bounty Hunter	f	f
 Chinchopa	f	f
 Pudge	f	f

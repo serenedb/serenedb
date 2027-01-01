@@ -4629,6 +4629,144 @@ TEST_P(TermDictTest, point_range_visits_only_its_term) {
   ASSERT_TRUE(keys.empty());
 }
 
+TEST_P(TermDictTest, ranges_say_which_terms_they_hold) {
+  for (const bool shares_blocks : {false, true}) {
+    SCOPED_TRACE(testing::Message("shares blocks ") << shares_blocks);
+    std::vector<std::pair<int64_t, irs::doc_id_t>> values;
+    for (irs::doc_id_t doc = 1; doc <= 50000; ++doc) {
+      values.emplace_back(int64_t{doc % 9000} * 3, doc);
+    }
+    for (irs::doc_id_t doc = 50001; doc <= 80000; ++doc) {
+      values.emplace_back(int64_t{4500} * 3, doc);
+    }
+    const auto entries = NumericEntries(std::move(values));
+    std::vector<Field> fields;
+    if (shares_blocks) {
+      fields.push_back({.id = 1, .entries = MakeEntries(Words(100, 3))});
+    }
+    fields.push_back(
+      {.id = 2, .entries = entries, .dict = irs::NumericLayout::kNumbers});
+    if (shares_blocks) {
+      fields.push_back({.id = 3, .entries = MakeEntries(Words(100, 5))});
+    }
+    Write(fields);
+    const auto* reader = Get(fields[shares_blocks ? 1 : 0]);
+    ASSERT_NE(nullptr, reader);
+    const auto kinds = BlockKinds(Blocks(*reader).RangeLevels().front());
+    ASSERT_EQ(shares_blocks,
+              kinds[static_cast<size_t>(irs::term_dict::BlockKind::Var)] != 0);
+    const auto bounds = Probes(entries);
+    std::mt19937 rng{11};
+    for (const auto end : {irs::RangeEnd::Exact, irs::RangeEnd::Joined}) {
+      size_t ranges = 0;
+      size_t beyond = 0;
+      for (size_t round = 0; round != 500; ++round) {
+        SCOPED_TRACE(testing::Message("round ") << round);
+        const irs::bytes_view from = bounds[rng() % bounds.size()];
+        const irs::bytes_view to = bounds[rng() % bounds.size()];
+        std::vector<irs::doc_id_t> actual;
+        size_t terms = 0;
+        size_t joined = 0;
+        const auto add = [&](const irs::PostingMeta& meta,
+                             const std::vector<irs::doc_id_t>& expected) {
+          const auto docs = DocsOf(*reader, meta);
+          EXPECT_EQ(expected, docs);
+          actual.insert(actual.end(), docs.begin(), docs.end());
+          return true;
+        };
+        reader->CoverRange(
+          from, to, {.from = end, .to = end},
+          [&](irs::bytes_view term, const irs::PostingMeta& meta) {
+            ++terms;
+            irs::bstring next{term};
+            next.push_back(0);
+            return add(meta, DocsIn(entries, term, next));
+          },
+          [&](irs::bytes_view start, irs::bytes_view end,
+              const irs::PostingMeta& meta) {
+            ++joined;
+            return add(meta, DocsIn(entries, start, end));
+          });
+        ranges += joined;
+        absl::c_sort(actual);
+        const auto wanted = DocsIn(entries, from, to);
+        if (end == irs::RangeEnd::Exact) {
+          ASSERT_EQ(wanted, actual);
+        } else {
+          ASSERT_TRUE(terms == 0 || joined == 0);
+          ASSERT_TRUE(absl::c_includes(actual, wanted));
+          beyond += actual.size() - wanted.size();
+        }
+      }
+      EXPECT_LT(0, ranges);
+      EXPECT_EQ(end == irs::RangeEnd::Joined, beyond != 0);
+    }
+  }
+}
+
+TEST_P(TermDictTest, the_terms_of_a_range_are_estimated) {
+  std::vector<std::pair<int64_t, irs::doc_id_t>> sequential;
+  std::vector<std::pair<int64_t, irs::doc_id_t>> scattered;
+  std::mt19937 rng{23};
+  for (irs::doc_id_t doc = 1; doc <= 50000; ++doc) {
+    sequential.emplace_back(int64_t{doc} * 3, doc);
+    scattered.emplace_back(
+      static_cast<int64_t>(uint64_t{rng()} << 32 | rng()) / 2, doc);
+  }
+  constexpr auto kNumbers = irs::NumericLayout::kNumbers;
+  const Field fields[]{
+    {.id = 1, .entries = NumericEntries({{10, 1}}), .dict = kNumbers},
+    {.id = 2,
+     .entries = NumericEntries({{10, 1}, {20, 2}, {30, 3}, {40, 4}}),
+     .dict = kNumbers},
+    {.id = 3,
+     .entries = NumericEntries(std::move(sequential)),
+     .dict = kNumbers},
+    {.id = 4,
+     .entries = NumericEntries(std::move(scattered)),
+     .dict = kNumbers},
+    {.id = 5, .entries = MakeEntries(Words(20000, 5))},
+  };
+  Write(fields);
+  for (const auto& field : fields) {
+    SCOPED_TRACE(testing::Message("field ") << field.id);
+    const auto* reader = Get(field);
+    ASSERT_NE(nullptr, reader);
+    const auto& entries = field.entries;
+    const bool is_exact = reader->size() == 1 || Blocks(*reader).OneBlock();
+    const uint64_t slack =
+      is_exact ? 0 : 2 * reader->size() / Blocks(*reader).Blocks();
+    const auto terms = reader->Estimator();
+    const auto check = [&](irs::bytes_view from, irs::bytes_view to) {
+      const auto less = [](const Entry& entry, irs::bytes_view key) {
+        return irs::bytes_view{entry.key} < key;
+      };
+      const auto first = absl::c_lower_bound(entries, from, less);
+      const auto last =
+        to.empty() ? entries.end() : absl::c_lower_bound(entries, to, less);
+      const auto actual =
+        static_cast<uint64_t>(std::max<ptrdiff_t>(last - first, 0));
+      const auto estimate = terms->TermsBetween(
+        terms->Find(from), to.empty() ? terms->End() : terms->Find(to));
+      ASSERT_TRUE(actual == 0 || estimate != 0);
+      if (is_exact) {
+        ASSERT_EQ(actual, estimate);
+      } else {
+        ASSERT_LE(estimate, actual + actual / 2 + slack);
+        ASSERT_GE(estimate + estimate / 2 + slack, actual);
+      }
+    };
+    auto bounds = Probes(entries);
+    for (size_t round = 0; round != 500; ++round) {
+      check(bounds[rng() % bounds.size()], bounds[rng() % bounds.size()]);
+    }
+    absl::c_sort(bounds);
+    for (size_t at = 1; at != bounds.size(); ++at) {
+      check(bounds[at - 1], bounds[at]);
+    }
+  }
+}
+
 TEST_P(TermDictTest, mapped_range_visits_do_not_allocate) {
   if constexpr (!kHaveCounter) {
     GTEST_SKIP() << "needs a jemalloc build to count allocations";

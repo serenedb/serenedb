@@ -26,9 +26,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM places WHERE ST_Intersects(geo, 'POLYGON
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: places; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY('OGC:CRS84')); Verify: false}
+    Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY('OGC:CRS84')); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY('OGC:CRS84')); Verify: table filter}
+    Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY('OGC:CRS84')); Verify: table filter}
 
 
 # --- the index by its name ---
@@ -39,9 +39,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM places_idx WHERE ST_Intersects(geo, 'POL
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: places_idx; Lookup: search; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY('OGC:CRS84')); Verify: false}
+    Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY('OGC:CRS84')); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY('OGC:CRS84')); Verify: table filter}
+    Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY('OGC:CRS84')); Verify: table filter}
 
 
 # --- the constant first, without a coordinate system ---
@@ -52,9 +52,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM places WHERE ST_Intersects('POLYGON((37 
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: places; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_intersects('POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY, geo); Verify: false}
+    Geo {Field: geo(geometry); Predicate: st_intersects('POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY, geo); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_intersects('POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY, geo); Verify: table filter}
+    Geo {Field: geo(geometry); Predicate: st_intersects('POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY, geo); Verify: table filter}
 
 
 # --- a distance ---
@@ -65,9 +65,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM places WHERE ST_Distance(geo, 'POINT(37 
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: places; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOMETRY, 0.9999999999999999); Verify: false}
+    Geo {Field: geo(geometry); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOMETRY, 0.9999999999999999); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOMETRY, 0.9999999999999999); Verify: table filter}
+    Geo {Field: geo(geometry); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOMETRY, 0.9999999999999999); Verify: table filter}
 
 
 # --- a range of distances ---
@@ -78,9 +78,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM places WHERE geo <-> 'POINT(37 55)' BETW
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: places; Column Filter: ((geo <-> 'POINT(37 55)'::GEOMETRY) >= 0.5); Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOMETRY, 1); Verify: false}
+    Geo {Field: geo(geometry); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOMETRY, 1); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOMETRY, 1); Verify: table filter}
+    Geo {Field: geo(geometry); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOMETRY, 1); Verify: table filter}
 
 
 # --- boxes ---
@@ -91,9 +91,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM places WHERE geo && 'POLYGON((37 55,38 5
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: places; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: (geo && 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY); Verify: false}
+    Geo {Field: geo(geometry); Predicate: (geo && 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: (geo && 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY); Verify: table filter}
+    Geo {Field: geo(geometry); Predicate: (geo && 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY); Verify: table filter}
 
 
 # --- equality ---
@@ -104,9 +104,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM places WHERE geo = 'POINT(0 0)';
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: places; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: (geo = 'POINT(0 0)'::GEOMETRY('OGC:CRS84')); Verify: false}
+    Geo {Field: geo(geometry); Predicate: (geo = 'POINT(0 0)'::GEOMETRY('OGC:CRS84')); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: (geo = 'POINT(0 0)'::GEOMETRY('OGC:CRS84')); Verify: table filter}
+    Geo {Field: geo(geometry); Predicate: (geo = 'POINT(0 0)'::GEOMETRY('OGC:CRS84')); Verify: table filter}
 
 
 # --- everything but what is near ---
@@ -119,7 +119,7 @@ IRESEARCH_SCAN (est=1) Table: places; Projections: id
   Index Filter:
     Not
       Terms {Field: geo(null)}
-      Geo {Field: geo(string); Predicate: ((st_distance(geo, 'POINT(37 55)'::GEOMETRY) > 1)) IS NOT TRUE; Verify: inline}
+      Geo {Field: geo(geometry); Predicate: ((st_distance(geo, 'POINT(37 55)'::GEOMETRY) > 1)) IS NOT TRUE; Verify: inline}
 
 
 # --- NOT ---
@@ -132,7 +132,7 @@ IRESEARCH_SCAN (est=1) Table: places; Projections: id
   Index Filter:
     Not
       Terms {Field: geo(null)}
-      Geo {Field: geo(string); Predicate: (NOT (st_within(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY))) IS NOT TRUE; Verify: inline}
+      Geo {Field: geo(geometry); Predicate: (NOT (st_within(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY))) IS NOT TRUE; Verify: inline}
 
 
 # --- a question on the globe ---
@@ -143,9 +143,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM places WHERE ST_DWithin(geo::GEOGRAPHY, 
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: places; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_dwithin(CAST(geo AS GEOGRAPHY), 'POINT(37 55)'::GEOGRAPHY, 100000, true); Verify: false}
+    Geo {Field: geo(geometry); Predicate: st_dwithin(CAST(geo AS GEOGRAPHY), 'POINT(37 55)'::GEOGRAPHY, 100000, true); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_dwithin(CAST(geo AS GEOGRAPHY), 'POINT(37 55)'::GEOGRAPHY, 100000, true); Verify: table filter}
+    Geo {Field: geo(geometry); Predicate: st_dwithin(CAST(geo AS GEOGRAPHY), 'POINT(37 55)'::GEOGRAPHY, 100000, true); Verify: table filter}
 
 
 # --- an empty constant ---
@@ -156,9 +156,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM places WHERE ST_Intersects(geo, 'POINT E
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: places; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(geo, 'POINT EMPTY'::GEOMETRY); Cells: all; Verify: false}
+    Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POINT EMPTY'::GEOMETRY); Cells: all; Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(geo, 'POINT EMPTY'::GEOMETRY); Cells: all; Verify: table filter}
+    Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POINT EMPTY'::GEOMETRY); Cells: all; Verify: table filter}
 
 
 # --- not a constant: a filter ---
@@ -191,7 +191,7 @@ IRESEARCH_SCAN (est=1) Table: places; Projections: id
   Index Filter:
     Not
       Terms {Field: geo(null)}
-      Geo {Field: geo(string); Predicate: (st_disjoint(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY)) IS NOT TRUE; Verify: inline}
+      Geo {Field: geo(geometry); Predicate: (st_disjoint(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY)) IS NOT TRUE; Verify: inline}
 
 
 statement ok
@@ -214,9 +214,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM globe WHERE ST_DWithin(geo, 'POINT(37 55
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: globe; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOGRAPHY, 100000, true); Verify: false}
+    Geo {Field: geo(geography); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOGRAPHY, 100000, true); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOGRAPHY, 100000, true); Verify: table filter}
+    Geo {Field: geo(geography); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOGRAPHY, 100000, true); Verify: table filter}
 
 
 # --- a geography on the plane: a filter ---

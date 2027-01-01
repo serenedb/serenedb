@@ -28,7 +28,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/search/filters/geo.hpp"
 #include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/types/geometry_crs.hpp"
@@ -44,7 +43,6 @@
 #include "server/execution/index_scan/nearest.hpp"
 #include "server/function/search/ts_common.hpp"
 #include "server/function/spatial/binding.hpp"
-#include "server/function/spatial/json_shapes.hpp"
 #include "server/planner/expression/between.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -63,11 +61,11 @@ using duckdb::BoundFunctionExpression;
 using duckdb::Expression;
 using duckdb::ExpressionType;
 using duckdb::LogicalTypeId;
-using irs::analysis::GeoTokenizer;
 using irs::geo::CellSearch;
 using irs::geo::Extent;
 using irs::geo::GeometryRow;
 using irs::geo::Globe;
+using irs::geo::SearchReach;
 using irs::geo::StoredCells;
 using irs::utils::downCast;
 
@@ -78,8 +76,16 @@ struct GeoCall {
     Distance,
   };
 
+  enum class Inside : uint8_t {
+    Unknown,
+    Matches,
+    MatchesAsFirst,
+    MatchesAsSecond,
+  };
+
   Result result = Result::Relation;
   Extent extent = Extent::Shape;
+  Inside inside = Inside::Unknown;
   uint8_t farthest = 2;
   bool is_flat = true;
   bool is_near_when_true = true;
@@ -87,22 +93,23 @@ struct GeoCall {
 
 const irs::containers::FlatHashMap<std::string_view, GeoCall> kGeoCalls = [] {
   using enum GeoCall::Result;
+  using enum GeoCall::Inside;
   constexpr GeoCall kBoxes{.extent = Extent::Box};
   constexpr GeoCall kBoxesInSpace{.extent = Extent::Box, .is_flat = false};
   return irs::containers::FlatHashMap<std::string_view, GeoCall>{
     {"geometry_above", {.extent = Extent::Above}},
     {"geometry_below", {.extent = Extent::Below}},
     {"geometry_contained_3d", kBoxesInSpace},
-    {"geometry_contains", kBoxes},
+    {"geometry_contains", {.extent = Extent::Box, .inside = MatchesAsSecond}},
     {"geometry_contains_3d", kBoxesInSpace},
     {"geometry_contains_nd", kBoxesInSpace},
     {"geometry_distance_box", {.result = Distance, .extent = Extent::Box}},
-    {"geometry_distance_centroid", {.result = Distance}},
+    {"geometry_distance_centroid", {.result = Distance, .inside = Matches}},
     {"geometry_distance_centroid_nd", {.result = Distance, .is_flat = false}},
     {"geometry_left", {.extent = Extent::Left}},
     {"geometry_overabove", {.extent = Extent::Above}},
     {"geometry_overbelow", {.extent = Extent::Below}},
-    {"geometry_overlaps", kBoxes},
+    {"geometry_overlaps", {.extent = Extent::Box, .inside = Matches}},
     {"geometry_overlaps_3d", kBoxesInSpace},
     {"geometry_overlaps_nd", kBoxesInSpace},
     {"geometry_overleft", {.extent = Extent::Left}},
@@ -111,7 +118,7 @@ const irs::containers::FlatHashMap<std::string_view, GeoCall> kGeoCalls = [] {
     {"geometry_same", kBoxes},
     {"geometry_same_3d", kBoxesInSpace},
     {"geometry_same_nd", kBoxesInSpace},
-    {"geometry_within", kBoxes},
+    {"geometry_within", {.extent = Extent::Box, .inside = MatchesAsFirst}},
     {"geometry_within_nd", kBoxesInSpace},
     {"st_3ddfullywithin", {.result = Within, .is_flat = false}},
     {"st_3ddistance", {.result = Distance, .is_flat = false}},
@@ -119,28 +126,30 @@ const irs::containers::FlatHashMap<std::string_view, GeoCall> kGeoCalls = [] {
     {"st_3dintersects", {.is_flat = false}},
     {"st_3dmaxdistance",
      {.result = Distance, .extent = Extent::Farthest, .is_flat = false}},
-    {"st_contains", {}},
-    {"st_containsproperly", {}},
-    {"st_coveredby", {}},
-    {"st_covers", {}},
+    {"st_contains", {.inside = MatchesAsSecond}},
+    {"st_containsproperly", {.inside = MatchesAsSecond}},
+    {"st_coveredby", {.inside = MatchesAsFirst}},
+    {"st_covers", {.inside = MatchesAsSecond}},
     {"st_crosses", {}},
     {"st_dfullywithin", {.result = Within}},
-    {"st_disjoint", {.is_near_when_true = false}},
-    {"st_distance", {.result = Distance}},
+    {"st_disjoint", {.inside = Matches, .is_near_when_true = false}},
+    {"st_distance", {.result = Distance, .inside = Matches}},
     {"st_distance_between",
      {.result = Within, .extent = Extent::Centroid, .farthest = 3}},
-    {"st_distance_centroid", {.result = Distance, .extent = Extent::Centroid}},
-    {"st_distancesphere", {.result = Distance}},
-    {"st_dwithin", {.result = Within}},
+    {"st_distance_centroid",
+     {.result = Distance, .extent = Extent::Centroid, .inside = Matches}},
+    {"st_distancesphere", {.result = Distance, .inside = Matches}},
+    {"st_dwithin", {.result = Within, .inside = Matches}},
     {"st_equals", {}},
     {"st_frechetdistance", {.result = Distance, .extent = Extent::Vertex}},
     {"st_hausdorffdistance", {.result = Distance, .extent = Extent::Vertex}},
-    {"st_intersects", {}},
-    {"st_maxdistance", {.result = Distance, .extent = Extent::Farthest}},
+    {"st_intersects", {.inside = Matches}},
+    {"st_maxdistance",
+     {.result = Distance, .extent = Extent::Farthest, .inside = Matches}},
     {"st_orderingequals", {.is_flat = false}},
     {"st_overlaps", {}},
     {"st_touches", {}},
-    {"st_within", {}},
+    {"st_within", {.inside = MatchesAsFirst}},
   };
 }();
 
@@ -176,6 +185,7 @@ struct GeoPredicate {
   GeoCall kind;
   const Expression* farthest = nullptr;
   bool is_near_when_true = true;
+  bool is_strict = false;
 };
 
 bool IsShape(const Expression& expr) {
@@ -219,14 +229,17 @@ std::optional<GeoPredicate> PredicateOf(const Expression& expr) {
   if (expr.GetExpressionType() == ExpressionType::COMPARE_BETWEEN) {
     const auto& between = downCast<BoundFunctionExpression>(expr);
     const auto& input = duckdb::BoundBetweenExpression::Input(between);
-    const auto* kind = FindGeoDistance(input);
-    return kind ? std::optional{GeoPredicate{
-                    .call = downCast<BoundFunctionExpression>(input),
-                    .kind = *kind,
-                    .farthest =
-                      &duckdb::BoundBetweenExpression::UpperBound(between),
-                  }}
-                : std::nullopt;
+    const auto* found = FindGeoDistance(input);
+    if (!found) {
+      return std::nullopt;
+    }
+    auto kind = *found;
+    kind.inside = GeoCall::Inside::Unknown;
+    return GeoPredicate{
+      .call = downCast<BoundFunctionExpression>(input),
+      .kind = kind,
+      .farthest = &duckdb::BoundBetweenExpression::UpperBound(between),
+    };
   }
   if (!BoundComparisonExpression::IsComparison(expr)) {
     return std::nullopt;
@@ -251,12 +264,19 @@ std::optional<GeoPredicate> PredicateOf(const Expression& expr) {
   if (!near) {
     return std::nullopt;
   }
-  if (const auto* kind = FindGeoDistance(left)) {
+  if (const auto* found = FindGeoDistance(left)) {
+    auto kind = *found;
+    if (type == ExpressionType::COMPARE_EQUAL ||
+        type == ExpressionType::COMPARE_NOTEQUAL) {
+      kind.inside = GeoCall::Inside::Unknown;
+    }
     return GeoPredicate{
       .call = downCast<BoundFunctionExpression>(left),
-      .kind = *kind,
+      .kind = kind,
       .farthest = &right,
       .is_near_when_true = *near,
+      .is_strict = type == ExpressionType::COMPARE_LESSTHAN ||
+                   type == ExpressionType::COMPARE_GREATERTHANOREQUALTO,
     };
   }
   if (IsShape(left) && IsShape(right) &&
@@ -284,36 +304,15 @@ std::optional<duckdb::Value> ConstantOf(const FilterContext& ctx,
 
 struct ShapeColumn {
   const SearchColumnInfo& info;
-  const GeoTokenizer& tokenizer;
   const Expression& shape;
 
   bool IsOnPlane() const {
     return info.logical_type.id() == LogicalTypeId::GEOMETRY;
   }
 
-  irs::field_id Stored() const {
-    return tokenizer.StoresShapes() ? info.tokenizer.tokenizer_column
-                                    : info.field_id;
-  }
-
-  duckdb::LogicalType StoredType() const {
-    return tokenizer.StoresShapes() ? duckdb::LogicalType::BLOB
-           : tokenizer.Text()       ? info.logical_type
-                                    : shape.GetReturnType();
-  }
-
   std::unique_ptr<Expression> Read() const {
-    const auto* json = duckdb::TextOfShape(shape);
-    auto stored = std::make_unique<duckdb::BoundReferenceExpression>(
-      duckdb::Identifier{(json ? *json : shape).ToString()}, StoredType(),
-      0ULL);
-    if (tokenizer.StoresShapes()) {
-      return duckdb::ShapeOfBytes(std::move(stored));
-    }
-    if (const auto* text = tokenizer.Text()) {
-      return duckdb::ReadShapeOf(std::move(stored), *text);
-    }
-    return stored;
+    return std::make_unique<duckdb::BoundReferenceExpression>(
+      duckdb::Identifier{shape.ToString()}, shape.GetReturnType(), 0ULL);
   }
 };
 
@@ -322,12 +321,9 @@ std::optional<ShapeColumn> FindShapeColumn(const FilterContext& ctx,
   const bool on_plane = IsOnPlane(operand);
   for (const auto* shape = &operand;
        IsShape(*shape) && (!on_plane || IsOnPlane(*shape));) {
-    const auto* text = duckdb::TextOfShape(*shape);
-    const auto* info = FindColumnInfoForExpr(ctx, text ? *text : *shape);
-    if (info && info->tokenizer.analyzer &&
-        GeoTokenizer::IsGeoTokenizer(*info->tokenizer.analyzer)) {
-      return ShapeColumn{*info, GeoTokenizer::Cast(*info->tokenizer.analyzer),
-                         *shape};
+    if (const auto* info = FindColumnInfoForExpr(ctx, *shape);
+        info && irs::field_limits::valid(info->stored)) {
+      return ShapeColumn{*info, *shape};
     }
     if (!duckdb::BoundCastExpression::IsCast(*shape)) {
       break;
@@ -369,7 +365,7 @@ Question QuestionOf(const FilterContext& ctx, const GeoPredicate& predicate,
   const bool on_own_sphere =
     call.Function().GetPrimaryName() == "st_distancesphere" &&
     arguments.size() == 3;
-  const auto& [_, kind, farthest, is_near_when_true] = predicate;
+  const auto& [_, kind, farthest, is_near_when_true, is_strict] = predicate;
   return {
     .shape = ConstantOf(ctx, *arguments[column_is_first ? 1 : 0])
                .value_or(duckdb::Value{}),
@@ -391,15 +387,29 @@ CellSearch::ptr CellsNear(const ShapeColumn& column, const Question& question) {
   }
   const auto& blob = duckdb::StringValue::Get(question.shape);
   const GeometryRow row{duckdb::string_t{blob}};
-  const auto& cells = column.tokenizer.Cells();
   if (question.shape.type().id() == LogicalTypeId::GEOMETRY) {
-    return CellSearch::OnPlane(cells, row, question.extent, question.farthest);
+    return CellSearch::OnPlane(row, question.extent, question.farthest);
   }
-  const auto reach =
-    question.globe.ReachOf(question.farthest, /*use_spheroid=*/true);
+  const auto reach = SearchReach::Of(question.globe, question.farthest);
   return column.IsOnPlane()
-           ? CellSearch::OnMapOfGlobe(cells, row, question.extent, reach)
-           : CellSearch::OnGlobe(cells, row, question.extent, reach);
+           ? CellSearch::OnMapOfGlobe(row, question.extent, reach)
+           : CellSearch::OnGlobe(row, question.extent, reach);
+}
+
+irs::MatchInside MatchInsideOf(const GeoPredicate& predicate,
+                               const Question& question,
+                               const ShapeColumn& column,
+                               bool column_is_first) {
+  using enum GeoCall::Inside;
+  const auto inside = predicate.kind.inside;
+  const bool matches =
+    inside == Matches ||
+    inside == (column_is_first ? MatchesAsFirst : MatchesAsSecond);
+  if (!matches || (predicate.is_strict && question.farthest == 0)) {
+    return irs::MatchInside::Unknown;
+  }
+  return column.IsOnPlane() ? irs::MatchInside::Shapes
+                            : irs::MatchInside::Points;
 }
 
 std::unique_ptr<Expression> WantedRows(const Expression& expr,
@@ -480,25 +490,23 @@ std::optional<absl::Status> TryGeoPredicate(BoolTarget filter,
     finds_near ? filter : NegateScoped(filter, column->info));
   geo.SetBoost(ctx.boost);
   geo.SetScorer(&irs::ForceConstScore());
-  SetField(geo, column->info);
+  SetField(geo, column->info, RefOf(column->info, irs::DictMember::Numbers));
   auto& options = *geo.mutable_options();
   if (finds_near || predicate->kind.is_flat) {
-    options.cells =
-      CellsNear(*column, QuestionOf(ctx, *predicate, first.has_value()));
+    const auto question = QuestionOf(ctx, *predicate, first.has_value());
+    options.cells = CellsNear(*column, question);
+    options.match_inside =
+      MatchInsideOf(*predicate, question, *column, first.has_value());
   }
   if (!options.ChecksEveryRow()) {
-    const auto markers = options.cells->Markers();
-    options.markers.assign(markers.begin(), markers.end());
+    options.marks.append_range(options.cells->Marks());
     if (!finds_near || about_boxes) {
-      options.markers.push_back(StoredCells::kNothingTerm);
-    }
-    if (!finds_near && column->tokenizer.Text()) {
-      options.markers.push_back(StoredCells::kNoShapeTerm);
+      options.marks.push_back(StoredCells::Mark::Empty);
     }
   }
-  options.store_field_id = column->Stored();
+  options.store_field_id = column->info.stored;
   options.check = std::make_shared<const GeoPredicateCheck>(
-    ctx.client_context, column->StoredType(), std::move(matches));
+    ctx.client_context, column->shape.GetReturnType(), std::move(matches));
   return absl::OkStatus();
 }
 
@@ -529,21 +537,17 @@ std::shared_ptr<const NearestSpec> NearestBy(const FilterContext& ctx,
   }
   constexpr double kOnPlane = 40;
   constexpr double kOnGlobe = 300;
-  constexpr double kFromText = 400;
   const bool on_plane = question.shape.type().id() == LogicalTypeId::GEOMETRY;
-  irs::GeoFilter field;
-  SetField(field, column->info);
   auto nearest = std::make_shared<NearestSpec>();
   *nearest = {
-    .field = field.field_id(),
-    .dict = field.dict(),
-    .stored = column->Stored(),
-    .stored_type = column->StoredType(),
+    .field = column->info.field_id,
+    .dict = RefOf(column->info, irs::DictMember::Numbers),
+    .stored = column->info.stored,
+    .stored_type = column->shape.GetReturnType(),
     .cells = std::move(cells),
     .unit =
       on_plane ? 1 : question.globe.ShortestPerRadian(/*use_spheroid=*/true),
-    .cost = (on_plane ? kOnPlane : kOnGlobe) +
-            (column->tokenizer.Text() ? kFromText : 0),
+    .cost = on_plane ? kOnPlane : kOnGlobe,
     .distance = std::move(from_shape),
     .rows = rows,
     .keeps_ties = keeps_ties,

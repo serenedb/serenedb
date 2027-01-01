@@ -62,6 +62,25 @@ bool MayHoldNanPoints(const duckdb::BaseStatistics& stats) {
           !duckdb::GeometryStats::GetExtent(stats).HasXY());
 }
 
+uint64_t CornersOf(const RowGroupMeta& rows) {
+  uint64_t corners = 0;
+  if (rows.shredded) {
+    const auto* axis = rows.shredded.get();
+    while (!axis->children.empty()) {
+      axis = &axis->children.front();
+    }
+    for (const auto& block : axis->data) {
+      corners += block.tuple_count;
+    }
+  }
+  if (rows.unshredded) {
+    for (const auto& block : rows.unshredded->data) {
+      corners += block.byte_size / (2 * sizeof(double));
+    }
+  }
+  return corners;
+}
+
 void OwnString(duckdb::Vector& strings, duckdb::idx_t row) {
   auto& value =
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(strings)[row];
@@ -83,6 +102,7 @@ GeometryColumnReader::GeometryColumnReader(field_id id,
   _zone_offsets.push_back(0);
   auto stats = duckdb::BaseStatistics::CreateEmpty(_type);
   for (const auto& rg : rgs) {
+    _corners += CornersOf(rg);
     const auto begin = _row_count;
     RowGroup parts;
     if (rg.unshredded) {

@@ -35,7 +35,6 @@
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
-#include "server/function/spatial/json_shapes.hpp"
 #include "server/function/spatial/types.hpp"
 #include "server/function/types/geometry_casts.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -396,6 +395,7 @@ void GlobeWithin(DataChunk& args, ExpressionState& state, Vector& result) {
     if (own.EvaluatePoints(
           args, result, globe, limit, use_spheroid,
           irs::geo::GlobeReach{globe, limit, use_spheroid},
+          GlobeState::Undecided::Measure,
           [&](const GeometryRow& left, const GeometryRow& right) {
             return own.distance.Within(globe, own.left.Of(left),
                                        own.right.Of(right), limit,
@@ -582,7 +582,6 @@ ScalarFunctionSet StDistanceFun::GetFunctions() {
   set.AddFunction(DistanceOnPlane());
   set.AddFunction(NeverFailing(
     OfGlobe(LogicalType::DOUBLE, GlobeDistances, {UseSpheroid()})));
-  AddOverJson(set, LogicalType::DOUBLE, std::array{UseSpheroid()});
   return set;
 }
 
@@ -605,27 +604,19 @@ ScalarFunctionSet StDwithinFun::GetFunctions() {
   add(std::move(on_plane));
   add(NeverFailing(
     OfGlobe(LogicalType::BOOLEAN, GlobeWithin, {tolerance, UseSpheroid()})));
-  AddOverJson(set, LogicalType::BOOLEAN, std::array{tolerance, UseSpheroid()});
   return set;
 }
 
-ScalarFunctionSet StDistanceCentroidFun::GetFunctions() {
-  ScalarFunctionSet set;
-  set.AddFunction(OfGlobe(LogicalType::DOUBLE, DistancesOfCentroids));
-  AddOverJson(set, LogicalType::DOUBLE);
-  return set;
+ScalarFunction StDistanceCentroidFun::GetFunction() {
+  return OfGlobe(LogicalType::DOUBLE, DistancesOfCentroids);
 }
 
-ScalarFunctionSet StDistanceBetweenFun::GetFunctions() {
-  const MoreParameters range{
-    {"min", LogicalType::DOUBLE},
-    {"max", LogicalType::DOUBLE},
-    {"incl_min", LogicalType::BOOLEAN, Value::BOOLEAN(true)},
-    {"incl_max", LogicalType::BOOLEAN, Value::BOOLEAN(true)}};
-  ScalarFunctionSet set;
-  set.AddFunction(OfGlobe(LogicalType::BOOLEAN, AreCentroidsBetween, range));
-  AddOverJson(set, LogicalType::BOOLEAN, range);
-  return set;
+ScalarFunction StDistanceBetweenFun::GetFunction() {
+  return OfGlobe(LogicalType::BOOLEAN, AreCentroidsBetween,
+                 {{"min", LogicalType::DOUBLE},
+                  {"max", LogicalType::DOUBLE},
+                  {"incl_min", LogicalType::BOOLEAN, Value::BOOLEAN(true)},
+                  {"incl_max", LogicalType::BOOLEAN, Value::BOOLEAN(true)}});
 }
 
 ScalarFunction StMaxdistanceFun::GetFunction() {

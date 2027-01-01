@@ -10,17 +10,13 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY fsh_words AS split_text(case := 'lower') WITH (frequency, position, norm)
 
 
-statement ok
-CREATE TEXT SEARCH DICTIONARY fsh_shapes AS encode_geojson(coding := 'wkb')
-
-
 # A word every 97 rows, and in 800 rows one after another. How often it is there, and so the score, follows from the id.
 statement ok
 CREATE TABLE notes (id INT PRIMARY KEY, words TEXT, n INT, place JSON) WITH (compaction_interval = 0)
 
 
 statement ok
-CREATE INDEX notes_idx ON notes USING inverted (words fsh_words, place fsh_shapes)
+CREATE INDEX notes_idx ON notes USING inverted (words fsh_words, (place::geography) geo, (place::geography) included())
 
 
 statement ok
@@ -76,7 +72,7 @@ best	refused	wrong_scores	not_the_best
 
 # The last rows have no shape, and every shape is asked.
 query
-SELECT count(*) AS hits, sum(id) AS ids FROM notes_idx WHERE words @@ 'rare' AND ST_DWithin(place, 'POINT(0 0)'::geography, 'Infinity')
+SELECT count(*) AS hits, sum(id) AS ids FROM notes_idx WHERE words @@ 'rare' AND ST_DWithin(place::geography, 'POINT(0 0)'::geography, 'Infinity')
 ----
 hits	ids
 1616	49206576

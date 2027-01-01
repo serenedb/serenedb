@@ -99,13 +99,10 @@ INSERT INTO scored VALUES
     (5, 'the lazy dog sleeps all day');
 
 statement ok
-CREATE TABLE geo_demo (id INTEGER PRIMARY KEY, name VARCHAR, shape JSON);
+CREATE TABLE geo_demo (id INTEGER PRIMARY KEY, name VARCHAR, shape GEOMETRY);
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY geo_demo_dict AS encode_geojson();
-
-statement ok
-CREATE INDEX geo_demo_idx ON geo_demo USING inverted (id, name, shape geo_demo_dict);
+CREATE INDEX ON geo_demo (shape);
 
 statement ok
 INSERT INTO geo_demo VALUES
@@ -972,7 +969,7 @@ id	degrees	metres
 # DOCS_TEST_BODY
 query
 SELECT id, name
-FROM geo_demo_idx
+FROM geo_demo
 WHERE ST_Intersects(
         shape,
         '{"type":"Polygon","coordinates":[[[0,0],[10,0],[10,10],[0,10],[0,0]]]}'
@@ -989,7 +986,7 @@ id	name
 # DOCS_TEST_BODY
 query
 SELECT id, name
-FROM geo_demo_idx
+FROM geo_demo
 WHERE ST_Contains(
         '{"type":"Polygon","coordinates":[[[0,0],[10,0],[10,10],[0,10],[0,0]]]}',
         shape
@@ -999,20 +996,36 @@ ORDER BY id;
 id	name
 1	red_square
 2	inner_point
-3	edge_point
 
 # DOCS_TEST: st_contains_field_query
 # DOCS_TEST_BODY
 query
 SELECT id, name
-FROM geo_demo_idx
+FROM geo_demo
 WHERE ST_Contains(shape, '{"type":"Point","coordinates":[5,5]}')
 ORDER BY id;
 ----
 id	name
 1	red_square
 2	inner_point
-5	overlap_box
+
+# DOCS_TEST: st_covers_matrix
+# DOCS_TEST_BODY
+query
+SELECT name,
+       ST_Contains('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))', shape) AS contains,
+       ST_Covers('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))', shape) AS covers,
+       ST_Contains(shape, 'POINT(5 5)') AS contains_point,
+       ST_Covers(shape, 'POINT(5 5)') AS covers_point
+FROM geo_demo
+ORDER BY id;
+----
+name	contains	covers	contains_point	covers_point
+red_square	t	t	t	t
+inner_point	t	t	t	t
+edge_point	f	t	f	f
+far_point	f	f	f	f
+overlap_box	f	f	f	t
 
 # DOCS_TEST: st_distance_centroid_ring
 # DOCS_TEST_BODY

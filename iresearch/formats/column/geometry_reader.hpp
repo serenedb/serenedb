@@ -43,6 +43,11 @@ class GeometryColumnReader final : public RowGroupColumnReader {
 
   std::span<const RowGroupMeta> Metas() const noexcept { return _metas; }
 
+  double CornersPerRow() const noexcept {
+    return static_cast<double>(_corners) /
+           static_cast<double>(std::max<uint64_t>(_row_count, 1));
+  }
+
   const ColumnReader& Blobs(size_t rg) const noexcept {
     return *_rgs[rg].unshredded;
   }
@@ -102,6 +107,7 @@ class GeometryColumnReader final : public RowGroupColumnReader {
   std::vector<bool> _nan_points;
   std::vector<uint64_t> _zone_offsets;
   std::vector<const duckdb::BaseStatistics*> _zone_stats;
+  uint64_t _corners = 0;
 };
 
 }  // namespace irs

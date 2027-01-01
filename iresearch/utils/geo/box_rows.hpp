@@ -79,6 +79,7 @@ struct RangesSink {
 
   void Part(const Vertices& vertices) noexcept {
     const auto count = vertices.size();
+    size += count;
     if (!points && count >= kLongRun && vertices.Stride() == sizeof(double)) {
       for (size_t axis = 0; axis != Axes; ++axis) {
         if (vertices.Has(axis)) {
@@ -104,6 +105,7 @@ struct RangesSink {
   void End() noexcept {}
 
   std::array<Range, Axes> ranges;
+  size_t size = 0;
   duckdb::VertexType vertex = duckdb::VertexType::XY;
   bool points = false;
   bool empty = true;
@@ -150,6 +152,7 @@ class Argument<RangesSink<Axes>> {
     const auto first = row == 0 ? 0 : _ends[row - 1];
     const auto size = _ends[row] - first;
     RangesSink<Axes> sink;
+    sink.size = size;
     sink.vertex = _vertex;
     sink.empty = size == 0;
     for (size_t axis = 0; axis != Axes; ++axis) {

@@ -2,10 +2,7 @@ statement ok
 CREATE TABLE minimap (id INT PRIMARY KEY, spot JSON, camp JSON, radius DOUBLE, visible BOOLEAN);
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY ward_scan AS encode_geojson();
-
-statement ok
-CREATE INDEX sentries ON minimap USING inverted(id, spot ward_scan, camp ward_scan, radius, visible);
+CREATE INDEX sentries ON minimap USING inverted(id, (spot::geography) geo, (spot::geography) included(), (camp::geography) geo, (camp::geography) included(), radius, visible);
 
 statement count 1
 INSERT INTO minimap VALUES (1, '{"type":"Point","coordinates":[0,0]}', '{"type":"Point","coordinates":[0,1]}', 1000, true);
@@ -15,21 +12,21 @@ VACUUM (FLUSH_TABLE) minimap;
 
 query
 SELECT id FROM sentries
-WHERE ST_Distance_Centroid(spot, camp) < 1000;
+WHERE ST_Distance_Centroid(spot::geography, camp::geography) < 1000;
 ----
 id
 
 
 statement error
 SELECT id FROM sentries
-WHERE ST_Distance_Centroid(spot, 'null') < 1000;
+WHERE ST_Distance_Centroid(spot::geography, 'null') < 1000;
 ----
 db error: ERROR: Failed to parse geometry: Unknown geometry type at offset 0
 
 
 query
 SELECT id FROM sentries
-WHERE ST_Distance_Centroid(spot, '{"type":"Point","coordinates":[0,0]}') < radius;
+WHERE ST_Distance_Centroid(spot::geography, '{"type":"Point","coordinates":[0,0]}') < radius;
 ----
 id
 1
@@ -37,7 +34,7 @@ id
 
 query
 SELECT id FROM sentries
-WHERE ST_Distance_Between('{"type":"Point","coordinates":[0,0]}', spot, 0, 1000);
+WHERE ST_Distance_Between('{"type":"Point","coordinates":[0,0]}', spot::geography, 0, 1000);
 ----
 id
 1
@@ -45,29 +42,21 @@ id
 
 query
 SELECT id FROM sentries
-WHERE ST_Distance_Between(spot, camp, 0, 1000);
+WHERE ST_Distance_Between(spot::geography, camp::geography, 0, 1000);
 ----
 id
 
 
 query
 SELECT id FROM sentries
-WHERE ST_Distance_Between(spot, '{"type":"Point","coordinates":[0,0]}', radius, 1000);
+WHERE ST_Distance_Between(spot::geography, '{"type":"Point","coordinates":[0,0]}', radius, 1000);
 ----
 id
 
 
 query
 SELECT id FROM sentries
-WHERE ST_Distance_Between(spot, '{"type":"Point","coordinates":[0,0]}', 0, radius);
-----
-id
-1
-
-
-query
-SELECT id FROM sentries
-WHERE ST_Distance_Between(spot, '{"type":"Point","coordinates":[0,0]}', 0, 1000, visible);
+WHERE ST_Distance_Between(spot::geography, '{"type":"Point","coordinates":[0,0]}', 0, radius);
 ----
 id
 1
@@ -75,7 +64,7 @@ id
 
 query
 SELECT id FROM sentries
-WHERE ST_Distance_Between(spot, '{"type":"Point","coordinates":[0,0]}', 0, 1000, true, visible);
+WHERE ST_Distance_Between(spot::geography, '{"type":"Point","coordinates":[0,0]}', 0, 1000, visible);
 ----
 id
 1
@@ -83,14 +72,22 @@ id
 
 query
 SELECT id FROM sentries
-WHERE ST_Distance_Between(spot, '{"type":"Point","coordinates":[0,0]}', 0, 1000, true, false);
+WHERE ST_Distance_Between(spot::geography, '{"type":"Point","coordinates":[0,0]}', 0, 1000, true, visible);
+----
+id
+1
+
+
+query
+SELECT id FROM sentries
+WHERE ST_Distance_Between(spot::geography, '{"type":"Point","coordinates":[0,0]}', 0, 1000, true, false);
 ----
 id
 1
 
 query
 SELECT count(*) AS beyond_sentry FROM sentries
-WHERE ST_Distance_Between(spot, '{"type":"Point","coordinates":[0,0]}', 1, 1000, false, true);
+WHERE ST_Distance_Between(spot::geography, '{"type":"Point","coordinates":[0,0]}', 1, 1000, false, true);
 ----
 beyond_sentry
 0

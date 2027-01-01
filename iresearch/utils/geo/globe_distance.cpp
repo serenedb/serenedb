@@ -285,10 +285,9 @@ double Globe::WidestGap(double gap, bool use_spheroid) const noexcept {
   return angle < std::numbers::pi ? chord * chord : kInfinity;
 }
 
-GlobeSurroundings::GlobeSurroundings(const GlobeShape& shape,
-                                     S1ChordAngle reach) {
-  if (shape.IsEmpty() || shape.IsEverywhere() || !(reach.length2() < 4)) {
-    return;
+S2LatLngRect BoundsOnGlobe(const GlobeShape& shape) {
+  if (shape.IsEverywhere()) {
+    return S2LatLngRect::Full();
   }
   auto bounds = S2LatLngRect::Empty();
   for (const auto& run : shape.Runs()) {
@@ -311,7 +310,15 @@ GlobeSurroundings::GlobeSurroundings(const GlobeShape& shape,
                          has_north ? full.hi() : bounds.lat().hi()},
               S1Interval::Full()};
   }
-  bounds = bounds.ExpandedByDistance(reach.ToAngle());
+  return bounds;
+}
+
+GlobeSurroundings::GlobeSurroundings(const GlobeShape& shape,
+                                     S1ChordAngle reach) {
+  if (shape.IsEmpty() || shape.IsEverywhere() || !(reach.length2() < 4)) {
+    return;
+  }
+  const auto bounds = BoundsOnGlobe(shape).ExpandedByDistance(reach.ToAngle());
   constexpr double kSlack = 1e-9;
   _south = bounds.lat_lo().degrees() - kSlack;
   _north = bounds.lat_hi().degrees() + kSlack;

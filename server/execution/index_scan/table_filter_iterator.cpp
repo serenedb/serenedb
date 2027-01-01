@@ -120,9 +120,6 @@ const ColumnReader* FilteredColumn(const ColumnReader& column,
 void ColFilterLeaf::Prepare() {
   _query = _filter->PrepareSegment(*_segment, {});
   _filter = nullptr;
-  if (QueryBuilder::IsEmpty(*_query)) {
-    return;
-  }
   _set = std::make_unique<detail::LazyBitset>(
     detail::MakeDocSet(_query.get(), static_cast<doc_id_t>(_segment->Docs())));
 }
@@ -131,7 +128,7 @@ bool ColFilterLeaf::Contains(doc_id_t doc) {
   if (_filter) [[unlikely]] {
     Prepare();
   }
-  return _set && doc < _set->End() && _set->Contains(doc);
+  return doc < _set->End() && _set->Contains(doc);
 }
 
 std::optional<ScanFilter> ScanFilter::Of(const duckdb::Expression& expr) {
@@ -247,6 +244,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
   _context = &context;
   _states = &states;
   _col_reader = &segment.Base().Reader();
+  _docs_count = static_cast<irs::doc_id_t>(segment.Docs());
   _cols.clear();
   _rows.clear();
   _cols.reserve(specs.size());
@@ -306,6 +304,8 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       .extract_path = spec.extract_path,
       .extract_type = spec.extract_type,
       .extract = std::move(extract),
+      .source = spec.source,
+      .found = spec.source ? spec.doubtful : nullptr,
     });
   }
 }
@@ -361,7 +361,8 @@ void ColFilterChain::FinishBind() {
         *c.column_filter,
         c.column.Type(c.extract ? *c.extract_type : c.reader->Type()));
     }
-    if (c.nested && (!c.output_slots.empty() || c.state->can_throw)) {
+    if (c.nested &&
+        (!c.output_slots.empty() || c.state->can_throw || c.row_gather)) {
       c.gathered.Initialize(STANDARD_VECTOR_SIZE);
     }
     ConfigureScan(c);
@@ -564,6 +565,15 @@ duckdb::idx_t ColFilterChain::Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
         return 0;
       }
       gather_span = sel.get_index(survivors - 1) + 1;
+      const auto first = static_cast<irs::doc_id_t>(anchor);
+      const auto* doubtful =
+        f.state->speculative
+          ? nullptr
+          : DoubtfulAmong(f, first, first + gather_span, survivors);
+      if (doubtful) {
+        return ApplyToDoubtful(f, doubtful, anchor, gather_span, sel, survivors,
+                               output);
+      }
     }
     const bool projected = !f.output_slots.empty();
     const bool keeps_rows = projected || f.state->speculative;
@@ -601,6 +611,101 @@ duckdb::idx_t ColFilterChain::Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
     filter_only ? f.scratch->Reset() : output->data[f.output_slots.front()];
   return f.reader->GatherFilter(f.scan, anchor, span, sel, survivors,
                                 *f.column_state, null_check, target);
+}
+
+const uint64_t* ColFilterChain::DoubtfulAmong(Col& f, irs::doc_id_t begin,
+                                              irs::doc_id_t end,
+                                              duckdb::idx_t rows) {
+  if (const auto* found = std::exchange(f.found, nullptr)) [[unlikely]] {
+    if (const auto* own = FindIf(*found, [&](const DoubtfulDocs& docs) {
+          return docs.filter == f.source;
+        })) {
+      f.doubtful.emplace(*own, _docs_count);
+    }
+  }
+  return f.doubtful ? f.doubtful->IfWorthListing(begin, end, rows) : nullptr;
+}
+
+template<bool Gathered, typename RowAt, typename Check>
+duckdb::idx_t ColFilterChain::CheckDoubtful(const uint64_t* doubtful,
+                                            duckdb::idx_t count,
+                                            const RowAt& row_at,
+                                            Check&& check) {
+  std::array<uint64_t, STANDARD_VECTOR_SIZE / 64> failed{};
+  duckdb::idx_t asked = 0;
+  for (duckdb::idx_t k = 0; k != count; ++k) {
+    const uint64_t row = row_at(k);
+    const bool is_doubtful = CheckBit(doubtful[row / 64], row % 64);
+    _doubtful.set_index(asked, k);
+    asked += is_doubtful;
+    failed[k / 64] |= uint64_t{is_doubtful} << (k % 64);
+  }
+  _certain_rows += count - asked;
+  if (asked == 0) {
+    return count;
+  }
+  duckdb::SelectionVector passed;
+  const duckdb::idx_t approved = check(asked, passed);
+  if (approved == asked) {
+    return count;
+  }
+  for (duckdb::idx_t k = 0; k != approved; ++k) {
+    const auto found = passed.get_index(k);
+    const auto at = Gathered ? _doubtful.get_index(found) : found;
+    UnsetBit(failed[at / 64], at % 64);
+  }
+  duckdb::idx_t kept = 0;
+  for (duckdb::idx_t k = 0; k != count; ++k) {
+    _checked.set_index(kept, k);
+    kept += !CheckBit(failed[k / 64], k % 64);
+  }
+  return kept;
+}
+
+duckdb::idx_t ColFilterChain::ApplyToDoubtful(Col& f, const uint64_t* doubtful,
+                                              uint64_t anchor,
+                                              duckdb::idx_t span,
+                                              duckdb::SelectionVector& sel,
+                                              duckdb::idx_t survivors,
+                                              duckdb::DataChunk* output) {
+  const auto row_at = [&](duckdb::idx_t k) {
+    return anchor + sel.get_index(k);
+  };
+  const auto kept = [&] {
+    if (f.output_slots.empty()) {
+      return CheckDoubtful<true>(
+        doubtful, survivors, row_at,
+        [&](duckdb::idx_t asked, duckdb::SelectionVector& passed) {
+          for (duckdb::idx_t k = 0; k != asked; ++k) {
+            f.gathered.set_index(k, sel.get_index(_doubtful.get_index(k)));
+          }
+          auto& values = f.scratch->Reset();
+          column_internal::GatherSelected(
+            *f.reader, f.scan, anchor, f.gathered, asked,
+            f.gathered.get_index(asked - 1) + 1, values);
+          auto approved = asked;
+          return codecs::FilterRows(passed, values, *f.state, asked, approved);
+        });
+    }
+    std::memcpy(f.gathered.data(), sel.data(),
+                survivors * sizeof(duckdb::sel_t));
+    f.gathered_count = survivors;
+    auto& values = output->data[f.output_slots.front()];
+    column_internal::GatherSelected(*f.reader, f.scan, anchor, f.gathered,
+                                    survivors, span, values);
+    return CheckDoubtful<false>(
+      doubtful, survivors, row_at,
+      [&](duckdb::idx_t asked, duckdb::SelectionVector& passed) {
+        passed.Initialize(_doubtful);
+        auto approved = asked;
+        return codecs::FilterRows(passed, values, *f.state, survivors,
+                                  approved);
+      });
+  }();
+  if (kept != survivors) {
+    sel.SliceInPlace(_checked, kept);
+  }
+  return kept;
 }
 
 duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
@@ -751,6 +856,25 @@ duckdb::idx_t ColFilterChain::PickRows(irs::doc_id_t* docs,
     }
     auto& points = PointsOf(f);
     auto& values = f.point_scratch->Reset();
+    const auto* doubtful =
+      speculative ? nullptr : DoubtfulAmong(f, docs[0], docs[n - 1] + 1, n);
+    if (doubtful) {
+      f.state->speculative = false;
+      keep(_checked,
+           CheckDoubtful<true>(
+             doubtful, n, [&](duckdb::idx_t k) { return docs[k]; },
+             [&](duckdb::idx_t asked, duckdb::SelectionVector& passed) {
+               std::array<doc_id_t, STANDARD_VECTOR_SIZE> rows;
+               for (duckdb::idx_t k = 0; k != asked; ++k) {
+                 rows[k] = docs[_doubtful.get_index(k)];
+               }
+               points.FetchRows({rows.data(), asked}, values, 0);
+               auto approved = asked;
+               return codecs::FilterRows(passed, values, *f.state, asked,
+                                         approved);
+             }));
+      return;
+    }
     points.FetchRows({docs, n}, values, 0);
     f.state->speculative = speculative;
     duckdb::SelectionVector sel;
@@ -1073,6 +1197,19 @@ duckdb::idx_t ColFilterChain::WalkMask(
   }
 }
 
+const uint64_t* ColFilterChain::DoubtfulWords(irs::doc_id_t base,
+                                              const uint64_t* mask,
+                                              duckdb::idx_t words) {
+  if (base % 64 != 0 || _cols.size() != 1 || !_rows.empty() ||
+      !_cols.front().output_slots.empty()) {
+    return nullptr;
+  }
+  const auto* doubtful = DoubtfulAmong(
+    _cols.front(), base, base + static_cast<irs::doc_id_t>(words * 64),
+    CountBits(mask, words));
+  return doubtful ? doubtful + base / 64 : nullptr;
+}
+
 duckdb::idx_t ColFilterChain::CountMask(irs::doc_id_t base, uint64_t* mask,
                                         duckdb::idx_t words) {
   // A count reaches the chain only with columns bound: nothing else can rule
@@ -1081,7 +1218,15 @@ duckdb::idx_t ColFilterChain::CountMask(irs::doc_id_t base, uint64_t* mask,
   if (_dense && AllWordsSet(mask, words)) {
     return DenseMask<false>(base, mask, words, {});
   }
-  return WalkMask<false>(base, mask, words, {});
+  duckdb::idx_t sure = 0;
+  if (const auto* doubtful = DoubtfulWords(base, mask, words)) {
+    for (duckdb::idx_t w = 0; w != words; ++w) {
+      sure += std::popcount(mask[w] & ~doubtful[w]);
+      mask[w] &= doubtful[w];
+    }
+    _certain_rows += sure;
+  }
+  return sure + WalkMask<false>(base, mask, words, {});
 }
 
 duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
@@ -1094,6 +1239,22 @@ duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
   }
   if (_dense && AllWordsSet(in, words)) {
     return DenseMask<true>(base, in, words, out);
+  }
+  if (const auto* doubtful = DoubtfulWords(base, in, words)) {
+    _doubtful_words.resize(words);
+    duckdb::idx_t sure = 0;
+    for (duckdb::idx_t w = 0; w != words; ++w) {
+      _doubtful_words[w] = in[w] & doubtful[w];
+      out[w] = in[w] & ~doubtful[w];
+      sure += std::popcount(out[w]);
+    }
+    _certain_rows += sure;
+    auto* const asked = _doubtful_words.data();
+    const auto passed = WalkMask<true>(base, asked, words, asked);
+    for (duckdb::idx_t w = 0; w != words; ++w) {
+      out[w] |= asked[w];
+    }
+    return sure + passed;
   }
   return WalkMask<true>(base, in, words, out);
 }

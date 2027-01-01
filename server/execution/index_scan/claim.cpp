@@ -87,6 +87,12 @@ irs::DocRange ScanGlobalState::RangeOf(const ScanUnit& unit) const noexcept {
   };
 }
 
+double ScanGlobalState::WorkersOf(uint32_t seg) const noexcept {
+  const double count = std::max<size_t>(segment_order.size(), 1);
+  const double groups = std::max(segments[seg].groups.Count(), 1u);
+  return std::clamp(workers / count, 1.0, groups);
+}
+
 irs::detail::FoldReach ScanGlobalState::UnitSpan(
   const ScanUnit& unit) const noexcept {
   auto& segment = segments[unit.seg];
@@ -810,6 +816,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       row_groups < 2 * threads && threads > 1 && !ordered &&
       !one_reader_in_order && !bind.partitions_to_scan && !g.scorer_obj &&
       !g.nearest) {
+    g.workers = static_cast<uint32_t>(threads);
     DivideRowGroups(g, context, threads);
   }
   if (!ordered && !g.in_order) {

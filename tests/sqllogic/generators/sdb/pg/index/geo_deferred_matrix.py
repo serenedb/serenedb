@@ -118,7 +118,7 @@ CENTROIDS = [[37.610, 55.722], [37.585, 55.703], [37.640, 55.745], outlier["coor
 RADII = [150, 800, 2500, 6000]
 
 
-def geo_predicates(field, as_geometry=False, contains="ST_Contains"):
+def geo_predicates(field, as_geometry=False, contains="ST_Covers"):
     preds = []
     for q in QUERIES:
         shape = geojson(q)
@@ -144,52 +144,54 @@ def geo_predicates(field, as_geometry=False, contains="ST_Contains"):
     return preds
 
 
-CONTEXTS = ["", " AND id % 3 = 0",
-            " AND ST_Intersects(geo, '{\"type\":\"Polygon\",\"coordinates\":"
-            "[[[37.595,55.705],[37.630,55.705],[37.630,55.735],[37.595,55.735],[37.595,55.705]]]}')"]
+WIDE = ('{"type":"Polygon","coordinates":[[[37.595,55.705],[37.630,55.705],'
+        '[37.630,55.735],[37.595,55.735],[37.595,55.705]]]}')
 
 
-def check(idx, pred, extra, plain=None):
+def contexts(field):
+    return ["", " AND id % 3 = 0", f" AND ST_Intersects({field}, '{WIDE}')"]
+
+
+def check(idx, pred, extra, plain):
     found = f"SELECT id FROM {idx} WHERE {pred}{extra}"
     t.same_rows(found, f"SELECT id FROM {idx} WHERE (({pred}) OR id < 0){extra}")
-    if plain:
-        t.same_rows(found, f"SELECT id FROM {plain} WHERE {pred}{extra}")
+    t.same_rows(found, f"SELECT id FROM {plain} WHERE {pred}{extra}")
 
 
-DICTS = {
-    "gdm_shape": "encode_geojson()",
-    "gdm_centroid": "encode_geojson(type := 'centroid')",
-    "gdm_point": "encode_geojson(type := 'point')",
-    "gdm_wkb": "encode_geojson(coding := 'wkb')",
-    "gdm_few_cells": "encode_geojson(max_cells := 3, min_level := 2, level_mod := 2)",
-    "gdm_centroid_wkb": "encode_geojson(type := 'centroid', coding := 'wkb')",
-    "gdm_geopoint": "encode_geopoint('lat', 'lng')",
+SHAPE = "geo::GEOGRAPHY"
+KEYS = {
+    "gdm_shape": (SHAPE, "geo"),
+    "gdm_centroid": (f"ST_Centroid({SHAPE})", "geo"),
+    "gdm_point": (f"CASE WHEN GeometryType({SHAPE}) = 'POINT' THEN {SHAPE} END",
+                  "geo"),
+    "gdm_stored": ("place", "geo"),
+    "gdm_few_cells": (SHAPE, "geo (max_cells = 1)"),
+    "gdm_many_cells": (SHAPE, "geo (max_cells = 200)"),
 }
-for name, template in DICTS.items():
-    t.dictionary(name, template)
-
-JSON_INDEXES = ["gdm_shape", "gdm_centroid", "gdm_point", "gdm_wkb",
-                "gdm_few_cells", "gdm_centroid_wkb"]
-WHOLE_SHAPES = ["gdm_shape", "gdm_wkb", "gdm_few_cells"]
 
 
-def json_table():
-    t.table("gdm", "id INTEGER PRIMARY KEY, geo JSON")
-    t.insert("gdm", (f"({i}, {geojson(shapes[i])})" for i in range(ROWS)))
+def key(field, opclass="geo"):
+    if field.isidentifier():
+        return f"id, {field} {opclass}"
+    return f"id, ({field}) {opclass}, ({field}) included()"
 
 
-for name in JSON_INDEXES:
-    for extra in CONTEXTS:
+def json_table(name):
+    t.table("gdm", "id INTEGER PRIMARY KEY, geo JSON, place GEOGRAPHY "
+            f"GENERATED ALWAYS AS ({SHAPE}) STORED")
+    rows = (f"({i}, {geojson(shapes[i])})" for i in range(ROWS))
+    t.insert("gdm (id, geo)", rows)
+    t.index(f"{name}_idx", "gdm", key(*KEYS[name]))
+    t.statement("CREATE TABLE gdm_plain AS SELECT * FROM gdm")
+
+
+for name, (field, opclass) in KEYS.items():
+    for extra in contexts(field):
         t.part()
-        json_table()
-        t.index(f"{name}_idx", "gdm", f"id, geo {name}")
-        plain = None
-        if name in WHOLE_SHAPES:
-            plain = "gdm_plain"
-            t.statement("CREATE TABLE gdm_plain AS SELECT * FROM gdm")
-        t.section(f"JSON column, {DICTS[name]}.")
-        for pred in geo_predicates("geo"):
-            check(f"{name}_idx", pred, extra, plain)
+        json_table(name)
+        t.section(f"JSON column, {field} {opclass}.")
+        for pred in geo_predicates(field):
+            check(f"{name}_idx", pred, extra, "gdm_plain")
 
 SHAPE_COLUMNS = {"gdm_g": ("GEOMETRY('OGC:CRS84')", "ST_Contains"),
                  "gdm_gg": ("GEOGRAPHY", "ST_Covers")}
@@ -204,22 +206,31 @@ def shape_table(name):
 
 for name, (type_name, contains) in SHAPE_COLUMNS.items():
     for as_geometry in (False, True):
-        for extra in CONTEXTS[:2]:
+        for extra in contexts("geo")[:2]:
             t.part()
             shape_table(name)
             t.section(f"{type_name} column, GeoJSON and GEOMETRY query shapes.")
             for pred in geo_predicates("geo", as_geometry, contains):
                 check(f"{name}_idx", pred, extra, f"{name}_plain")
 
-for extra in CONTEXTS[:2]:
-    t.part()
+POINT = "ST_Point((geo->>'lng')::FLOAT8, (geo->>'lat')::FLOAT8)::GEOGRAPHY"
+
+
+def point_table():
     t.table("gdm_p", "id INTEGER PRIMARY KEY, geo JSON")
     t.insert("gdm_p", (f"({i}, '{{\"lat\":{s['coordinates'][1]},\"lng\":{s['coordinates'][0]}}}')"
                        for i, s in enumerate(points)), chunk=None)
-    t.index("gdm_p_idx", "gdm_p", "id, geo gdm_geopoint")
-    t.section("encode_geopoint over latitude and longitude fields.")
-    for pred in geo_predicates("geo"):
-        check("gdm_p_idx", pred, extra)
+    t.index("gdm_p_idx", "gdm_p", key(POINT))
+    t.statement("CREATE TABLE gdm_p_plain AS SELECT * FROM gdm_p")
+
+
+for extra in contexts(POINT)[:2]:
+    t.part()
+    point_table()
+    t.section("A point of latitude and longitude fields.")
+    for pred in geo_predicates(POINT):
+        check("gdm_p_idx", pred, extra, "gdm_p_plain")
+
 
 def first_point(shape):
     c = shape["coordinates"]
@@ -252,13 +263,12 @@ def probed(preds):
 
 PROBED = probed_ids(shapes)
 
-for name in JSON_INDEXES:
+for name, (field, opclass) in KEYS.items():
     t.part()
-    json_table()
-    t.index(f"{name}_idx", "gdm", f"id, geo {name}")
-    t.section(f"JSON column, {DICTS[name]}, the geo predicate probed for a few ids.")
-    for pred in probed(geo_predicates("geo")):
-        check(f"{name}_idx", pred, PROBED)
+    json_table(name)
+    t.section(f"JSON column, {field} {opclass}, the geo predicate probed for a few ids.")
+    for pred in probed(geo_predicates(field)):
+        check(f"{name}_idx", pred, PROBED, "gdm_plain")
 
 for name, (type_name, contains) in SHAPE_COLUMNS.items():
     for as_geometry in (False, True):
@@ -269,21 +279,18 @@ for name, (type_name, contains) in SHAPE_COLUMNS.items():
             check(f"{name}_idx", pred, PROBED, f"{name}_plain")
 
 t.part()
-t.table("gdm_p", "id INTEGER PRIMARY KEY, geo JSON")
-t.insert("gdm_p", (f"({i}, '{{\"lat\":{s['coordinates'][1]},\"lng\":{s['coordinates'][0]}}}')"
-                   for i, s in enumerate(points)), chunk=None)
-t.index("gdm_p_idx", "gdm_p", "id, geo gdm_geopoint")
-t.section("encode_geopoint over latitude and longitude fields, the geo predicate probed for a few ids.")
-for pred in probed(geo_predicates("geo")):
-    check("gdm_p_idx", pred, probed_ids(points))
+point_table()
+t.section("A point of latitude and longitude fields, the geo predicate probed for a few ids.")
+for pred in probed(geo_predicates(POINT)):
+    check("gdm_p_idx", pred, probed_ids(points), "gdm_p_plain")
 
 t.part()
-json_table()
+json_table("gdm_shape")
 t.table("gdm_s", "id INTEGER, geo JSON")
-t.index("gdm_s_idx", "gdm_s", "id, geo gdm_shape")
+t.index("gdm_s_idx", "gdm_s", key(SHAPE))
 t.statement("INSERT INTO gdm_s SELECT id, geo FROM gdm")
 t.section("Search table.")
-for pred in geo_predicates("geo"):
-    check("gdm_s_idx", pred, "")
+for pred in geo_predicates(SHAPE):
+    check("gdm_s_idx", pred, "", "gdm_plain")
 
 t.write()

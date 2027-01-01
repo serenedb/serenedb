@@ -25,6 +25,7 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/geo/geo_options.hpp"
 #include "server/catalog/definition.hpp"
 
 namespace sdb::connector {
@@ -38,6 +39,12 @@ irs::ColumnOptions ReadVectorOptions(duckdb::ClientContext& context,
                                      std::string_view column,
                                      const duckdb::LogicalType& type,
                                      const catalog::Options& options);
+
+void RequireShapes(std::string_view column, const duckdb::LogicalType& type);
+
+irs::geo::GeoOptions ReadGeoOptions(std::string_view column,
+                                    const duckdb::LogicalType& type,
+                                    const catalog::Options& options);
 
 void ReadIncludedOptions(duckdb::ClientContext& context, std::string_view name,
                          const duckdb::LogicalType& type,

@@ -3,15 +3,6 @@
 # tests/sqllogic/generators/sdb/pg/index/geo_deferred_matrix.py generates.
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY gdm_shape AS encode_geojson()
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY gdm_wkb AS encode_geojson(coding := 'wkb')
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY gdm_geopoint AS encode_geopoint('lat', 'lng')
-
-statement ok
 CREATE TABLE gdm (id INTEGER PRIMARY KEY, geo JSON)
 
 statement ok
@@ -22,10 +13,16 @@ INSERT INTO gdm VALUES
     (3, '{"type":"Point","coordinates":[1.5,2.5]}')
 
 statement ok
-CREATE INDEX gdm_shape_idx ON gdm USING inverted (id, geo gdm_shape)
+CREATE INDEX gdm_shape_idx ON gdm USING inverted (id, (geo::geography) geo, (geo::geography) included())
 
 statement ok
-CREATE INDEX gdm_wkb_idx ON gdm USING inverted (id, geo gdm_wkb)
+CREATE TABLE gdm_t (id INTEGER PRIMARY KEY, geo JSON, place GEOGRAPHY GENERATED ALWAYS AS (geo::GEOGRAPHY) STORED)
+
+statement ok
+INSERT INTO gdm_t (id, geo) SELECT id, geo FROM gdm
+
+statement ok
+CREATE INDEX gdm_t_idx ON gdm_t USING inverted (id, place geo)
 
 statement ok
 CREATE TABLE gdm_g (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'))
@@ -45,13 +42,13 @@ statement ok
 INSERT INTO gdm_p VALUES (0, '{"lat":55.718,"lng":37.603}'), (1, '{"lat":2.5,"lng":1.5}')
 
 statement ok
-CREATE INDEX gdm_p_idx ON gdm_p USING inverted (id, geo gdm_geopoint)
+CREATE INDEX gdm_p_idx ON gdm_p USING inverted (id, (ST_Point((geo->>'lng')::FLOAT8, (geo->>'lat')::FLOAT8)::GEOGRAPHY) geo, (ST_Point((geo->>'lng')::FLOAT8, (geo->>'lat')::FLOAT8)::GEOGRAPHY) included())
 
 statement ok
 CREATE TABLE gdm_s (id INTEGER, geo JSON)
 
 statement ok
-CREATE INDEX gdm_s_idx ON gdm_s USING inverted (id, geo gdm_shape)
+CREATE INDEX gdm_s_idx ON gdm_s USING inverted (id, (geo::geography) geo, (geo::geography) included())
 
 statement ok
 INSERT INTO gdm_s SELECT id, geo FROM gdm
@@ -69,46 +66,46 @@ INSERT INTO gdm_v VALUES
     (2, '{"type":"Point","coordinates":[1.5,2.5]}', 'red house', [0, 0, 1]::FLOAT[3])
 
 statement ok
-CREATE INDEX gdm_v_idx ON gdm_v USING inverted (id, geo gdm_shape, body gdm_words, emb ivf (metric = 'l2')) INCLUDE (body)
+CREATE INDEX gdm_v_idx ON gdm_v USING inverted (id, (geo::geography) geo, (geo::geography) included(), body gdm_words, emb ivf (metric = 'l2')) INCLUDE (body)
 
 query
-SELECT id FROM gdm_v_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') ORDER BY emb <-> [0, 1, 0]::FLOAT[3] LIMIT 1
+SELECT id FROM gdm_v_idx WHERE ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') ORDER BY emb <-> [0, 1, 0]::FLOAT[3] LIMIT 1
 ----
 id
 1
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM gdm_v_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') ORDER BY emb <-> [0, 1, 0]::FLOAT[3] LIMIT 1
+EXPLAIN (FORMAT compact) SELECT id FROM gdm_v_idx WHERE ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') ORDER BY emb <-> [0, 1, 0]::FLOAT[3] LIMIT 1
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: gdm_v_idx; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 1; Projections: id
+IRESEARCH_SCAN (est=1) Index: gdm_v_idx; Lookup: search; Index or Column Filter: st_intersects(CAST(geo AS geography), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Score: l2_distance(emb, FLOAT[3]); Top: 1; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: inline}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: st_intersects(CAST(geo AS geography), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: inline}
 
 query
-SELECT id FROM gdm_v_idx WHERE NOT ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') ORDER BY id
+SELECT id FROM gdm_v_idx WHERE NOT ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') ORDER BY id
 ----
 id
 2
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM gdm_v_idx WHERE NOT ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
+EXPLAIN (FORMAT compact) SELECT id FROM gdm_v_idx WHERE NOT ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: gdm_v_idx; Lookup: search; Projections: id
   Index Filter:
     Not
-      Terms {Field: geo(null)}
-      Geo {Field: geo(string); Predicate: (NOT (st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY))) IS NOT TRUE; Verify: inline}
+      Terms {Field: CAST(geo AS geography)(null)}
+      Geo {Field: CAST(geo AS geography)(geography); Predicate: (NOT (st_intersects(CAST(geo AS geography), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY))) IS NOT TRUE; Verify: inline}
 
 query
-SELECT id, ts_highlight(body, ts_offsets(body)) AS h FROM gdm_v_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') AND body @@ 'red' ORDER BY id
+SELECT id, ts_highlight(body, ts_offsets(body)) AS h FROM gdm_v_idx WHERE ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') AND body @@ 'red' ORDER BY id
 ----
 id	h
 0	<b>red</b> square
 
 query
-EXPLAIN (FORMAT compact) SELECT id, ts_highlight(body, ts_offsets(body)) AS h FROM gdm_v_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') AND body @@ 'red'
+EXPLAIN (FORMAT compact) SELECT id, ts_highlight(body, ts_offsets(body)) AS h FROM gdm_v_idx WHERE ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') AND body @@ 'red'
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: id, h
@@ -116,16 +113,16 @@ PROJECTION (est=1) Projections: id, h
     Index Filter:
       And
         Terms {Field: body(string); Values: 'red'}
-        Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: inline}
+        Geo {Field: CAST(geo AS geography)(geography); Predicate: st_intersects(CAST(geo AS geography), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: inline}
 
 query
-SELECT list_sort(ts_dict_agg(body)) AS terms FROM gdm_v_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
+SELECT list_sort(ts_dict_agg(body)) AS terms FROM gdm_v_idx WHERE ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
 ----
 terms
 {blue,house,red,square}
 
 query
-EXPLAIN (FORMAT compact) SELECT list_sort(ts_dict_agg(body)) AS terms FROM gdm_v_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
+EXPLAIN (FORMAT compact) SELECT list_sort(ts_dict_agg(body)) AS terms FROM gdm_v_idx WHERE ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: terms
@@ -133,7 +130,7 @@ PROJECTION (est=1) Projections: terms
     HASH_GROUP_BY (est=2) Groups: #0
       IRESEARCH_SCAN (est=4) Index: gdm_v_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
         Index Filter:
-          Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: inline}
+          Geo {Field: CAST(geo AS geography)(geography); Predicate: st_intersects(CAST(geo AS geography), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: inline}
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY gdm_norm AS split_text(case := 'lower') WITH (frequency, norm)
@@ -147,11 +144,11 @@ INSERT INTO gdm_score VALUES
     (2, '{"type":"LineString","coordinates":[[37.603,55.718],[37.62,55.73]]}', 'house house house')
 
 statement ok
-CREATE INDEX gdm_score_idx ON gdm_score USING inverted (id, geo gdm_shape, body gdm_norm) INCLUDE (body)
+CREATE INDEX gdm_score_idx ON gdm_score USING inverted (id, (geo::geography) geo, (geo::geography) included(), body gdm_norm) INCLUDE (body)
 
 query
 SELECT id FROM gdm_score_idx
-WHERE ST_Contains('{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}', geo) AND body @@ 'house'
+WHERE ST_Covers('{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}', geo::geography) AND body @@ 'house'
   AND (BM25(gdm_score_idx.tableoid) * 115)::TINYINT < 125
 ----
 id
@@ -159,7 +156,7 @@ id
 
 query
 EXPLAIN (FORMAT compact) SELECT id FROM gdm_score_idx
-WHERE ST_Contains('{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}', geo) AND body @@ 'house'
+WHERE ST_Covers('{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}', geo::geography) AND body @@ 'house'
   AND (BM25(gdm_score_idx.tableoid) * 115)::TINYINT < 125
 ----
 QUERY PLAN
@@ -169,13 +166,13 @@ PROJECTION (est=1) Projections: #0
       Index Filter:
         And
           Terms {Field: body(string); Values: 'house'}
-          Geo {Field: geo(string); Predicate: st_covers('POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY, sdb_shape_of_text(geo)); Verify: false}
+          Geo {Field: CAST(geo AS geography)(geography); Predicate: st_covers('POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY, CAST(geo AS geography)); Verify: false}
       Table Filter:
-        Geo {Field: geo(string); Predicate: st_covers('POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY, sdb_shape_of_text(geo)); Verify: table filter}
+        Geo {Field: CAST(geo AS geography)(geography); Predicate: st_covers('POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY, CAST(geo AS geography)); Verify: table filter}
 
 query
 SELECT id FROM gdm_score_idx
-WHERE ST_Contains('{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}', geo) AND body @@ 'house'
+WHERE ST_Covers('{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}', geo::geography) AND body @@ 'house'
 ORDER BY BM25(gdm_score_idx.tableoid) DESC LIMIT 1
 ----
 id
@@ -183,7 +180,7 @@ id
 
 query
 EXPLAIN (FORMAT compact) SELECT id FROM gdm_score_idx
-WHERE ST_Contains('{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}', geo) AND body @@ 'house'
+WHERE ST_Covers('{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}', geo::geography) AND body @@ 'house'
 ORDER BY BM25(gdm_score_idx.tableoid) DESC LIMIT 1
 ----
 QUERY PLAN
@@ -191,13 +188,13 @@ IRESEARCH_SCAN (est=1) Index: gdm_score_idx; Lookup: search; Score: bm25(k1=1.2,
   Index Filter:
     And
       Terms {Field: body(string); Values: 'house'}
-      Geo {Field: geo(string); Predicate: st_covers('POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY, sdb_shape_of_text(geo)); Verify: false}
+      Geo {Field: CAST(geo AS geography)(geography); Predicate: st_covers('POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY, CAST(geo AS geography)); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_covers('POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY, sdb_shape_of_text(geo)); Verify: table filter}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: st_covers('POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY, CAST(geo AS geography)); Verify: table filter}
 
 query
 SELECT id, geo FROM gdm_score_idx
-WHERE ST_Contains('{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}', geo)
+WHERE ST_Covers('{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}', geo::geography)
 ORDER BY id
 ----
 id	geo
@@ -205,83 +202,83 @@ id	geo
 
 query
 EXPLAIN (FORMAT compact) SELECT id, geo FROM gdm_score_idx
-WHERE ST_Contains('{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}', geo)
+WHERE ST_Covers('{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}', geo::geography)
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: gdm_score_idx; Lookup: search; Projections: id, geo
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_covers('POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY, sdb_shape_of_text(geo)); Verify: false}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: st_covers('POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY, CAST(geo AS geography)); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_covers('POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY, sdb_shape_of_text(geo)); Verify: table filter}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: st_covers('POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY, CAST(geo AS geography)); Verify: table filter}
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM gdm_shape_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
+EXPLAIN (FORMAT compact) SELECT id FROM gdm_shape_idx WHERE ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: gdm_shape_idx; Lookup: search; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: st_intersects(CAST(geo AS geography), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: st_intersects(CAST(geo AS geography), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM gdm_shape_idx WHERE ST_Contains('{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}', geo)
+EXPLAIN (FORMAT compact) SELECT id FROM gdm_shape_idx WHERE ST_Covers('{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}', geo::geography)
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: gdm_shape_idx; Lookup: search; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_covers('POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY, sdb_shape_of_text(geo)); Verify: false}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: st_covers('POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY, CAST(geo AS geography)); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_covers('POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY, sdb_shape_of_text(geo)); Verify: table filter}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: st_covers('POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY, CAST(geo AS geography)); Verify: table filter}
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM gdm_shape_idx WHERE ST_Contains(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
+EXPLAIN (FORMAT compact) SELECT id FROM gdm_shape_idx WHERE ST_Covers(geo::geography, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: gdm_shape_idx; Lookup: search; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_covers(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: st_covers(CAST(geo AS geography), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_covers(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: st_covers(CAST(geo AS geography), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM gdm_shape_idx WHERE ST_Distance_Between(geo, '{"type":"Point","coordinates":[37.61,55.722]}', 100, 2500, true, false)
+EXPLAIN (FORMAT compact) SELECT id FROM gdm_shape_idx WHERE ST_Distance_Between(geo::geography, '{"type":"Point","coordinates":[37.61,55.722]}', 100, 2500, true, false)
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: gdm_shape_idx; Lookup: search; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_distance_between(sdb_shape_of_text(geo), 'POINT(37.61 55.722)'::GEOGRAPHY, 100, 2500, true, false); Verify: false}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: st_distance_between(CAST(geo AS geography), 'POINT(37.61 55.722)'::GEOGRAPHY, 100, 2500, true, false); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_distance_between(sdb_shape_of_text(geo), 'POINT(37.61 55.722)'::GEOGRAPHY, 100, 2500, true, false); Verify: table filter}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: st_distance_between(CAST(geo AS geography), 'POINT(37.61 55.722)'::GEOGRAPHY, 100, 2500, true, false); Verify: table filter}
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM gdm_shape_idx WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.61,55.722]}') < 2500
+EXPLAIN (FORMAT compact) SELECT id FROM gdm_shape_idx WHERE ST_Distance_Centroid(geo::geography, '{"type":"Point","coordinates":[37.61,55.722]}') < 2500
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: gdm_shape_idx; Lookup: search; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.61 55.722)'::GEOGRAPHY) < 2500); Verify: false}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: (st_distance_centroid(CAST(geo AS geography), 'POINT(37.61 55.722)'::GEOGRAPHY) < 2500); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.61 55.722)'::GEOGRAPHY) < 2500); Verify: table filter}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: (st_distance_centroid(CAST(geo AS geography), 'POINT(37.61 55.722)'::GEOGRAPHY) < 2500); Verify: table filter}
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM gdm_wkb_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') AND id % 3 = 0
+EXPLAIN (FORMAT compact) SELECT id FROM gdm_t_idx WHERE ST_Intersects(place, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') AND id % 3 = 0
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: gdm_wkb_idx; Lookup: search; Column Filter: ((id % 3) = 0); Projections: id
+IRESEARCH_SCAN (est=1) Index: gdm_t_idx; Lookup: search; Column Filter: ((id % 3) = 0); Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_stored_shape(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
+    Geo {Field: place(geography); Predicate: st_intersects(place, 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_stored_shape(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
+    Geo {Field: place(geography); Predicate: st_intersects(place, 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM gdm_shape_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') OR id < 0
+EXPLAIN (FORMAT compact) SELECT id FROM gdm_shape_idx WHERE ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') OR id < 0
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: gdm_shape_idx; Lookup: search; Projections: id
   Index Filter:
     Or
-      Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: inline}
+      Geo {Field: CAST(geo AS geography)(geography); Predicate: st_intersects(CAST(geo AS geography), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: inline}
       Granular Range {Field: id(numeric); Range: <0}
 
 query
@@ -290,53 +287,44 @@ EXPLAIN (FORMAT compact) SELECT id FROM gdm_g_idx WHERE ST_Intersects(geo, 'POLY
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: gdm_g_idx; Lookup: search; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(geo, 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOMETRY('OGC:CRS84')); Verify: false}
+    Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOMETRY('OGC:CRS84')); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(geo, 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOMETRY('OGC:CRS84')); Verify: table filter}
+    Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOMETRY('OGC:CRS84')); Verify: table filter}
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM gdm_p_idx WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.61,55.722]}') <= 2500
+EXPLAIN (FORMAT compact) SELECT id FROM gdm_p_idx WHERE ST_Distance_Centroid(ST_Point((geo->>'lng')::FLOAT8, (geo->>'lat')::FLOAT8)::GEOGRAPHY, '{"type":"Point","coordinates":[37.61,55.722]}') <= 2500
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: gdm_p_idx; Lookup: search; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.61 55.722)'::GEOGRAPHY) <= 2500); Verify: false}
+    Geo {Field: CAST(st_point(CAST((geo ->> 'lng') AS float8), CAST((geo ->> 'lat') AS float8)) AS geography)(geography); Predicate: (st_distance_centroid(CAST(st_point(CAST((geo ->> 'lng') AS float8), CAST((geo ->> 'lat') AS float8)) AS geography), 'POINT(37.61 55.722)'::GEOGRAPHY) <= 2500); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.61 55.722)'::GEOGRAPHY) <= 2500); Verify: table filter}
+    Geo {Field: CAST(st_point(CAST((geo ->> 'lng') AS float8), CAST((geo ->> 'lat') AS float8)) AS geography)(geography); Predicate: (st_distance_centroid(CAST(st_point(CAST((geo ->> 'lng') AS float8), CAST((geo ->> 'lat') AS float8)) AS geography), 'POINT(37.61 55.722)'::GEOGRAPHY) <= 2500); Verify: table filter}
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM gdm_s_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
+EXPLAIN (FORMAT compact) SELECT id FROM gdm_s_idx WHERE ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: gdm_s_idx; Lookup: search; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: st_intersects(CAST(geo AS geography), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: st_intersects(CAST(geo AS geography), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY gdm_centroid AS encode_geojson(type := 'centroid')
+CREATE INDEX gdm_centroid_idx ON gdm USING inverted (id, (ST_Centroid(geo::geography)) geo, (ST_Centroid(geo::geography)) included())
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY gdm_point AS encode_geojson(type := 'point')
+CREATE INDEX gdm_point_idx ON gdm USING inverted (id, (CASE WHEN GeometryType(geo::geography) = 'POINT' THEN geo::geography END) geo, (CASE WHEN GeometryType(geo::geography) = 'POINT' THEN geo::geography END) included())
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY gdm_centroid_wkb AS encode_geojson(type := 'centroid', coding := 'wkb')
+CREATE INDEX gdm_centroid_t_idx ON gdm_t USING inverted (id, (ST_Centroid(place)) geo, (ST_Centroid(place)) included())
 
 statement ok
-CREATE INDEX gdm_centroid_idx ON gdm USING inverted (id, geo gdm_centroid)
-
-statement ok
-CREATE INDEX gdm_point_idx ON gdm USING inverted (id, geo gdm_point)
-
-statement ok
-CREATE INDEX gdm_centroid_wkb_idx ON gdm USING inverted (id, geo gdm_centroid_wkb)
-
-statement ok
-CREATE INDEX gdm_g_shape_idx ON gdm_g USING inverted (id, geo gdm_shape)
+CREATE INDEX gdm_g_shape_idx ON gdm_g USING inverted (id, geo geo)
 
 query
-SELECT id FROM gdm_shape_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') ORDER BY id
+SELECT id FROM gdm_shape_idx WHERE ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') ORDER BY id
 ----
 id
 0
@@ -344,54 +332,54 @@ id
 2
 
 query
-SELECT id FROM gdm_centroid_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') ORDER BY id
+SELECT id FROM gdm_centroid_idx WHERE ST_Intersects(ST_Centroid(geo::geography), '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') ORDER BY id
 ----
 id
 0
 2
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM gdm_centroid_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
+EXPLAIN (FORMAT compact) SELECT id FROM gdm_centroid_idx WHERE ST_Intersects(ST_Centroid(geo::geography), '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: gdm_centroid_idx; Lookup: search; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
+    Geo {Field: st_centroid(CAST(geo AS geography))(geography); Predicate: st_intersects(st_centroid(CAST(geo AS geography)), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
+    Geo {Field: st_centroid(CAST(geo AS geography))(geography); Predicate: st_intersects(st_centroid(CAST(geo AS geography)), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
 
 query
-SELECT id FROM gdm_point_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') ORDER BY id
+SELECT id FROM gdm_point_idx WHERE ST_Intersects(CASE WHEN GeometryType(geo::geography) = 'POINT' THEN geo::geography END, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') ORDER BY id
 ----
 id
 0
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM gdm_point_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
+EXPLAIN (FORMAT compact) SELECT id FROM gdm_point_idx WHERE ST_Intersects(CASE WHEN GeometryType(geo::geography) = 'POINT' THEN geo::geography END, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: gdm_point_idx; Lookup: search; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
+    Geo {Field: CASE  WHEN ((geometrytype(CAST(geo AS geography)) = 'POINT')) THEN (CAST(geo AS geography)) ELSE NULL END(geography); Predicate: st_intersects(CASE  WHEN ((geometrytype(CAST(geo AS geography)) = 'POINT')) THEN (CAST(geo AS geography)) ELSE NULL END, 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
+    Geo {Field: CASE  WHEN ((geometrytype(CAST(geo AS geography)) = 'POINT')) THEN (CAST(geo AS geography)) ELSE NULL END(geography); Predicate: st_intersects(CASE  WHEN ((geometrytype(CAST(geo AS geography)) = 'POINT')) THEN (CAST(geo AS geography)) ELSE NULL END, 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
 
 query
-SELECT id FROM gdm_centroid_wkb_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') ORDER BY id
+SELECT id FROM gdm_centroid_t_idx WHERE ST_Intersects(ST_Centroid(place), '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') ORDER BY id
 ----
 id
 0
 2
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM gdm_centroid_wkb_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
+EXPLAIN (FORMAT compact) SELECT id FROM gdm_centroid_t_idx WHERE ST_Intersects(ST_Centroid(place), '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}')
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: gdm_centroid_wkb_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: gdm_centroid_t_idx; Lookup: search; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_stored_shape(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
+    Geo {Field: st_centroid(place)(geography); Predicate: st_intersects(st_centroid(place), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_stored_shape(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
+    Geo {Field: st_centroid(place)(geography); Predicate: st_intersects(st_centroid(place), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
 
 query
 SELECT id FROM gdm_g_shape_idx WHERE ST_Intersects(geo, 'POLYGON((37.6 55.715, 37.606 55.715, 37.606 55.721, 37.6 55.721, 37.6 55.715))'::GEOMETRY('OGC:CRS84')) ORDER BY id
@@ -406,6 +394,6 @@ EXPLAIN (FORMAT compact) SELECT id FROM gdm_g_shape_idx WHERE ST_Intersects(geo,
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: gdm_g_shape_idx; Lookup: search; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(geo, 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOMETRY('OGC:CRS84')); Verify: false}
+    Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOMETRY('OGC:CRS84')); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(geo, 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOMETRY('OGC:CRS84')); Verify: table filter}
+    Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOMETRY('OGC:CRS84')); Verify: table filter}

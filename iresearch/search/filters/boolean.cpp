@@ -472,6 +472,11 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
     child.counts_only = ctx.counts_only || builder.Unmatched(occur);
     return !child.counts_only || (child.collector && child.collector->Counts());
   };
+  const auto narrow = [&](Occur occur, uint32_t docs) {
+    if (occur == Occur::Must) {
+      child.most_docs = std::min(child.most_docs, docs);
+    }
+  };
   const TermClause* opened = nullptr;
   const TermReader* reader = nullptr;
   WalkClauses(
@@ -500,6 +505,7 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
       }
       const auto add = [&](size_t i, const PostingMeta& meta,
                            const PostingPositions& positions) {
+        narrow(occur, meta.docs_count);
         builder.AddTerm(
           reader, meta,
           occur == Occur::MustNot ? kNoBoost : composite_boost * run[i].boost,
@@ -536,7 +542,9 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
         return;
       }
       child.boost = composite_boost;
-      builder.Add(PrepareFilter(filter, segment, child), occur);
+      auto query = PrepareFilter(filter, segment, child);
+      narrow(occur, query ? query->EstimateMax() : 0);
+      builder.Add(std::move(query), occur);
     });
 
   return builder.Finish();

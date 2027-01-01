@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/match.h>
+
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -156,25 +158,6 @@ std::vector<Rejected> RejectedConfigs() {
   Collect(out, "nearest_neighbors/zero_top_k", [] {
     return Cfg{NearestNeighborsTokenizer::Options{
       .model_location = ModelLocation(), .top_k = 0}};
-  });
-
-  Collect(out, "geo_point/half_configured",
-          [] { return Cfg{GeoPointTokenizer::Options{.latitude = {"lat"}}}; });
-  Collect(out, "geo_point/inverted_levels", [] {
-    return Cfg{
-      GeoPointTokenizer::Options{.options = {.min_level = 20, .max_level = 4}}};
-  });
-  Collect(out, "geo_json/level_mod_zero", [] {
-    return Cfg{GeoJsonTokenizer::Options{.options = {.level_mod = 0}}};
-  });
-  Collect(out, "geo_json/level_mod_too_big", [] {
-    return Cfg{GeoJsonTokenizer::Options{.options = {.level_mod = 4}}};
-  });
-  Collect(out, "geo_json/level_above_max", [] {
-    return Cfg{GeoJsonTokenizer::Options{.options = {.max_level = 40}}};
-  });
-  Collect(out, "geo_json/negative_cells", [] {
-    return Cfg{GeoJsonTokenizer::Options{.options = {.max_cells = -1}}};
   });
 
   Collect(out, "pipeline/null_child", [] {
@@ -522,39 +505,27 @@ TEST(TokenizerOptions, AnSqlStageBindsItsExpressionToItsInput) {
                irs::SqlException);
 }
 
-TEST(TokenizerOptions, GeoTakesJsonTextOrShapes) {
-  const Cfg geojson{GeoJsonTokenizer::Options{}};
-  EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, tests::Bound(geojson).input);
-  EXPECT_EQ(duckdb::LogicalTypeId::GEOMETRY,
-            tests::Bound(geojson, duckdb::LogicalType::GEOMETRY()).input);
-  EXPECT_EQ(duckdb::LogicalTypeId::GEOGRAPHY,
-            tests::Bound(geojson, duckdb::LogicalType::GEOGRAPHY()).input);
-  EXPECT_THROW(tests::Bound(geojson, duckdb::LogicalType::BLOB),
-               irs::SqlException);
-  for (const auto& options :
-       {GeoJsonTokenizer::Options{.coding = GeoJsonTokenizer::Coding::Wkb},
-        GeoJsonTokenizer::Options{.type = GeoJsonTokenizer::Type::Centroid}}) {
-    EXPECT_NO_THROW(tests::Bound(Cfg{options}));
-    EXPECT_THROW(tests::Bound(Cfg{options}, duckdb::LogicalType::GEOMETRY()),
-                 irs::SqlException);
-    EXPECT_THROW(tests::Bound(Cfg{options}, duckdb::LogicalType::GEOGRAPHY()),
-                 irs::SqlException);
-  }
-  const Cfg points{
-    GeoJsonTokenizer::Options{.type = GeoJsonTokenizer::Type::Point}};
-  EXPECT_THROW(tests::Bound(points, duckdb::LogicalType::GEOMETRY()),
-               irs::SqlException);
-  const auto point_column = duckdb::GeoType::WithShape(
-    duckdb::LogicalType::GEOMETRY(),
-    duckdb::GeometryShape{.type = duckdb::GeometryType::POINT});
-  EXPECT_NO_THROW(tests::Bound(points, point_column));
-  EXPECT_EQ(GeoJsonTokenizer::Type::Point,
-            GeoJsonTokenizer::OptionsFor(point_column).type);
-  EXPECT_EQ(GeoJsonTokenizer::Type::Shape,
-            GeoJsonTokenizer::OptionsFor(duckdb::LogicalType::GEOMETRY()).type);
-  const Cfg geopoint{GeoPointTokenizer::Options{}};
-  EXPECT_THROW(tests::Bound(geopoint, duckdb::LogicalType::GEOMETRY()),
-               irs::SqlException);
+TEST(TokenizerOptions, StoredKindsKeepTheirPlaces) {
+  const auto place_of = []<typename Options>(Options options) {
+    return Cfg{std::move(options)}.config.index();
+  };
+  EXPECT_EQ(0, place_of(irs::KeywordTokenizer::Options{}));
+  EXPECT_EQ(14, place_of(NearestNeighborsTokenizer::Options{}));
+  EXPECT_EQ(17, place_of(WildcardConfig::Options{}));
+  EXPECT_EQ(26, place_of(FilterTokensTokenizer::Options{}));
+}
+
+TEST(TokenizerOptions, AnOldIndexOverShapesIsRefused) {
+  const auto expect_refused = [](const Cfg& stored, std::string_view kind) {
+    try {
+      Unpack(Pack(stored));
+      ADD_FAILURE() << kind;
+    } catch (const irs::SqlException& e) {
+      EXPECT_TRUE(absl::StrContains(e.what(), kind)) << e.what();
+    }
+  };
+  expect_refused(Cfg{RemovedOptions<"encode_geopoint">{}}, "encode_geopoint");
+  expect_refused(Cfg{RemovedOptions<"encode_geojson">{}}, "encode_geojson");
 }
 
 TEST(TokenizerOptions, AWildcardCutsByteGramsForBytes) {

@@ -254,8 +254,18 @@ HINT: Could not choose a best candidate function. You might need to add explicit
 
 
 skipif postgres
-query
+query error
 SELECT id, ST_SRID(shape) AS text, ST_SRID(bytes) AS bytes FROM texts ORDER BY id;
+----
+db error: ERROR: Could not choose a best candidate function for the function call "st_srid(BLOB)". In order to select one, please add explicit type casts.
+	Candidate functions:
+	st_srid(geom GEOGRAPHY) -> INTEGER
+	st_srid(geom GEOMETRY) -> INTEGER
+
+
+skipif postgres
+query
+SELECT id, ST_SRID(shape) AS text, ST_SRID(bytes::geometry) AS bytes FROM texts ORDER BY id;
 ----
 id	text	bytes
 1	0	0

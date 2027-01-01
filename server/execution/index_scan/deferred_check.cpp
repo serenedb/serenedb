@@ -86,6 +86,7 @@ void AddDeferredChecks(ScanGlobalState& state,
     auto& cf = state.col_filters.emplace_back();
     cf.field = check.column;
     cf.filter = check.check.get();
+    cf.source = check.source;
     cf.row_gather = true;
   }
   auto& filters = state.col_filters;

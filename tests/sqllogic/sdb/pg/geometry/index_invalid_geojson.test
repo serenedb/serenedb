@@ -1,7 +1,6 @@
 # Polygons that cross themselves, overlapping parts, holes outside of their
 # shell and lines without length, as GeoJSON and as shapes without a coordinate
-# system: encode_geojson takes them as they are, and an index with it finds the
-# same rows as a scan.
+# system: they are read as they are, and an index finds the same rows as a scan.
 
 statement ok
 CREATE TABLE igj_rows (id INTEGER PRIMARY KEY, doc JSON, plane GEOMETRY);
@@ -23,18 +22,10 @@ INSERT INTO igj_rows SELECT id, ST_AsGeoJSON(shape::GEOMETRY)::JSON, shape::GEOM
 
 
 query
-SELECT count(encode_geojson(doc)) AS documents, count(encode_geojson(plane)) AS shapes, count(*) FILTER (WHERE encode_geojson(doc) = encode_geojson(plane::GEOGRAPHY)) AS same_on_the_globe FROM igj_rows;
+SELECT count(TRY_CAST(doc AS GEOGRAPHY)) AS documents, count(plane) AS shapes, count(*) FILTER (WHERE doc::GEOGRAPHY = plane::GEOGRAPHY) AS same_on_the_globe FROM igj_rows;
 ----
 documents	shapes	same_on_the_globe
 11	11	11
-
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY igj_source AS encode_geojson();
-
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY igj_wkb AS encode_geojson(coding := 'wkb');
 
 
 statement ok
@@ -42,22 +33,26 @@ CREATE TABLE igj_indexed AS SELECT * FROM igj_rows;
 
 
 statement ok
-CREATE INDEX igj_indexed_idx ON igj_indexed USING inverted (id, doc igj_source, plane igj_source);
+CREATE INDEX igj_indexed_idx ON igj_indexed USING inverted (id, (doc::geography) geo, (doc::geography) included(), plane geo);
 
 
 statement ok
-CREATE TABLE igj_stored AS SELECT id, doc FROM igj_rows;
+CREATE TABLE igj_stored (id INTEGER PRIMARY KEY, doc JSON, place GEOGRAPHY GENERATED ALWAYS AS (doc::GEOGRAPHY) STORED);
 
 
 statement ok
-CREATE INDEX igj_stored_idx ON igj_stored USING inverted (id, doc igj_wkb);
+INSERT INTO igj_stored (id, doc) SELECT id, doc FROM igj_rows;
+
+
+statement ok
+CREATE INDEX igj_stored_idx ON igj_stored USING inverted (id, place geo);
 
 
 # Inside of a polygon with a hole.
 query
-SELECT (SELECT array_agg(id ORDER BY id) FROM igj_rows WHERE ST_Intersects(doc, '{"type":"Point","coordinates":[45,45]}')) AS documents,
-       (SELECT array_agg(id ORDER BY id) FROM igj_indexed WHERE ST_Intersects(doc, '{"type":"Point","coordinates":[45,45]}')) AS indexed,
-       (SELECT array_agg(id ORDER BY id) FROM igj_stored WHERE ST_Intersects(doc, '{"type":"Point","coordinates":[45,45]}')) AS stored,
+SELECT (SELECT array_agg(id ORDER BY id) FROM igj_rows WHERE ST_Intersects(doc::geography, '{"type":"Point","coordinates":[45,45]}')) AS documents,
+       (SELECT array_agg(id ORDER BY id) FROM igj_indexed WHERE ST_Intersects(doc::geography, '{"type":"Point","coordinates":[45,45]}')) AS indexed,
+       (SELECT array_agg(id ORDER BY id) FROM igj_stored WHERE ST_Intersects(place, '{"type":"Point","coordinates":[45,45]}')) AS stored,
        (SELECT array_agg(id ORDER BY id) FROM igj_rows WHERE ST_Intersects(plane, 'POINT(45 45)')) AS plane,
        (SELECT array_agg(id ORDER BY id) FROM igj_indexed WHERE ST_Intersects(plane, 'POINT(45 45)')) AS plane_indexed;
 ----
@@ -67,9 +62,9 @@ documents	indexed	stored	plane	plane_indexed
 
 # In the hole.
 query
-SELECT (SELECT array_agg(id ORDER BY id) FROM igj_rows WHERE ST_Intersects(doc, '{"type":"Point","coordinates":[42,42]}')) AS documents,
-       (SELECT array_agg(id ORDER BY id) FROM igj_indexed WHERE ST_Intersects(doc, '{"type":"Point","coordinates":[42,42]}')) AS indexed,
-       (SELECT array_agg(id ORDER BY id) FROM igj_stored WHERE ST_Intersects(doc, '{"type":"Point","coordinates":[42,42]}')) AS stored,
+SELECT (SELECT array_agg(id ORDER BY id) FROM igj_rows WHERE ST_Intersects(doc::geography, '{"type":"Point","coordinates":[42,42]}')) AS documents,
+       (SELECT array_agg(id ORDER BY id) FROM igj_indexed WHERE ST_Intersects(doc::geography, '{"type":"Point","coordinates":[42,42]}')) AS indexed,
+       (SELECT array_agg(id ORDER BY id) FROM igj_stored WHERE ST_Intersects(place, '{"type":"Point","coordinates":[42,42]}')) AS stored,
        (SELECT array_agg(id ORDER BY id) FROM igj_rows WHERE ST_Intersects(plane, 'POINT(42 42)')) AS plane,
        (SELECT array_agg(id ORDER BY id) FROM igj_indexed WHERE ST_Intersects(plane, 'POINT(42 42)')) AS plane_indexed;
 ----
@@ -79,9 +74,9 @@ NULL	NULL	NULL	NULL	NULL
 
 # Inside of overlapping and crossing ones, and on the edge of a hole.
 query
-SELECT (SELECT array_agg(id ORDER BY id) FROM igj_rows WHERE ST_Intersects(doc, '{"type":"Point","coordinates":[1,1.5]}')) AS documents,
-       (SELECT array_agg(id ORDER BY id) FROM igj_indexed WHERE ST_Intersects(doc, '{"type":"Point","coordinates":[1,1.5]}')) AS indexed,
-       (SELECT array_agg(id ORDER BY id) FROM igj_stored WHERE ST_Intersects(doc, '{"type":"Point","coordinates":[1,1.5]}')) AS stored,
+SELECT (SELECT array_agg(id ORDER BY id) FROM igj_rows WHERE ST_Intersects(doc::geography, '{"type":"Point","coordinates":[1,1.5]}')) AS documents,
+       (SELECT array_agg(id ORDER BY id) FROM igj_indexed WHERE ST_Intersects(doc::geography, '{"type":"Point","coordinates":[1,1.5]}')) AS indexed,
+       (SELECT array_agg(id ORDER BY id) FROM igj_stored WHERE ST_Intersects(place, '{"type":"Point","coordinates":[1,1.5]}')) AS stored,
        (SELECT array_agg(id ORDER BY id) FROM igj_rows WHERE ST_Intersects(plane, 'POINT(1 1.5)')) AS plane,
        (SELECT array_agg(id ORDER BY id) FROM igj_indexed WHERE ST_Intersects(plane, 'POINT(1 1.5)')) AS plane_indexed;
 ----
@@ -91,9 +86,9 @@ documents	indexed	stored	plane	plane_indexed
 
 # Around the lines.
 query
-SELECT (SELECT array_agg(id ORDER BY id) FROM igj_rows WHERE ST_Intersects(doc, '{"type":"Polygon","coordinates":[[[59,59],[64,59],[64,64],[59,64],[59,59]]]}')) AS documents,
-       (SELECT array_agg(id ORDER BY id) FROM igj_indexed WHERE ST_Intersects(doc, '{"type":"Polygon","coordinates":[[[59,59],[64,59],[64,64],[59,64],[59,59]]]}')) AS indexed,
-       (SELECT array_agg(id ORDER BY id) FROM igj_stored WHERE ST_Intersects(doc, '{"type":"Polygon","coordinates":[[[59,59],[64,59],[64,64],[59,64],[59,59]]]}')) AS stored,
+SELECT (SELECT array_agg(id ORDER BY id) FROM igj_rows WHERE ST_Intersects(doc::geography, '{"type":"Polygon","coordinates":[[[59,59],[64,59],[64,64],[59,64],[59,59]]]}')) AS documents,
+       (SELECT array_agg(id ORDER BY id) FROM igj_indexed WHERE ST_Intersects(doc::geography, '{"type":"Polygon","coordinates":[[[59,59],[64,59],[64,64],[59,64],[59,59]]]}')) AS indexed,
+       (SELECT array_agg(id ORDER BY id) FROM igj_stored WHERE ST_Intersects(place, '{"type":"Polygon","coordinates":[[[59,59],[64,59],[64,64],[59,64],[59,59]]]}')) AS stored,
        (SELECT array_agg(id ORDER BY id) FROM igj_rows WHERE ST_Intersects(plane, 'POLYGON((59 59, 64 59, 64 64, 59 64, 59 59))')) AS plane,
        (SELECT array_agg(id ORDER BY id) FROM igj_indexed WHERE ST_Intersects(plane, 'POLYGON((59 59, 64 59, 64 64, 59 64, 59 59))')) AS plane_indexed;
 ----
@@ -103,9 +98,9 @@ documents	indexed	stored	plane	plane_indexed
 
 # A question that crosses itself.
 query
-SELECT (SELECT array_agg(id ORDER BY id) FROM igj_rows WHERE ST_Intersects(doc, '{"type":"Polygon","coordinates":[[[0,0],[2,2],[0,2],[2,0],[0,0]]]}')) AS documents,
-       (SELECT array_agg(id ORDER BY id) FROM igj_indexed WHERE ST_Intersects(doc, '{"type":"Polygon","coordinates":[[[0,0],[2,2],[0,2],[2,0],[0,0]]]}')) AS indexed,
-       (SELECT array_agg(id ORDER BY id) FROM igj_stored WHERE ST_Intersects(doc, '{"type":"Polygon","coordinates":[[[0,0],[2,2],[0,2],[2,0],[0,0]]]}')) AS stored,
+SELECT (SELECT array_agg(id ORDER BY id) FROM igj_rows WHERE ST_Intersects(doc::geography, '{"type":"Polygon","coordinates":[[[0,0],[2,2],[0,2],[2,0],[0,0]]]}')) AS documents,
+       (SELECT array_agg(id ORDER BY id) FROM igj_indexed WHERE ST_Intersects(doc::geography, '{"type":"Polygon","coordinates":[[[0,0],[2,2],[0,2],[2,0],[0,0]]]}')) AS indexed,
+       (SELECT array_agg(id ORDER BY id) FROM igj_stored WHERE ST_Intersects(place, '{"type":"Polygon","coordinates":[[[0,0],[2,2],[0,2],[2,0],[0,0]]]}')) AS stored,
        (SELECT array_agg(id ORDER BY id) FROM igj_rows WHERE ST_Intersects(plane, 'POLYGON((0 0, 2 2, 0 2, 2 0, 0 0))')) AS plane,
        (SELECT array_agg(id ORDER BY id) FROM igj_indexed WHERE ST_Intersects(plane, 'POLYGON((0 0, 2 2, 0 2, 2 0, 0 0))')) AS plane_indexed;
 ----
@@ -115,11 +110,3 @@ documents	indexed	stored	plane	plane_indexed
 
 statement ok
 DROP TABLE igj_rows, igj_indexed, igj_stored;
-
-
-statement ok
-DROP TEXT SEARCH DICTIONARY igj_source;
-
-
-statement ok
-DROP TEXT SEARCH DICTIONARY igj_wkb;

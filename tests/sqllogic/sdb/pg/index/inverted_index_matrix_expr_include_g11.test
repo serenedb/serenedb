@@ -3,11 +3,6 @@ control substitution on
 statement ok
 CREATE TEXT SEARCH DICTIONARY kw_dict AS keyword() WITH (frequency);
 
-statement ok
-CREATE TEXT SEARCH DICTIONARY geo_src_dict AS
-    encode_geojson(coding := 'source');
-
-
 # ============================================================================
 # g11 -- Expression source + INCLUDE(tag): mirror g3 for the cells g3 omitted.
 # Wrapper expressions are identity-equivalent so the query side stays
@@ -293,12 +288,12 @@ pk
 1
 
 
-# (m) GEOMETRY geo_src_dict via expression WITH INCLUDE(tag).
+# (m) GEOMETRY geo via expression WITH INCLUDE(tag).
 statement ok
 CREATE TABLE g11_m(pk INTEGER PRIMARY KEY, g GEOMETRY('OGC:CRS84'), tag VARCHAR);
 
 statement ok
-CREATE INDEX g11_m_expr_st ON g11_m USING inverted(pk, (g) geo_src_dict) INCLUDE (tag);
+CREATE INDEX g11_m_expr_st ON g11_m USING inverted(pk, (g) geo) INCLUDE (tag);
 
 statement ok
 INSERT INTO g11_m VALUES
@@ -355,6 +350,3 @@ DROP VIEW g11_e_v CASCADE;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY kw_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_src_dict;

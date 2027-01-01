@@ -192,12 +192,6 @@ SELECT typeof(generate_wildcard_ngrams('abc', 3)) AS fn,
 fn	lexize
 BLOB[]	BLOB[]
 
-query
-SELECT typeof(encode_geopoint('{"lat": 1.5, "lng": 2.5}'::JSON, ['lat'], ['lng'])) AS t, array_length(encode_geopoint('{"lat": 1.5, "lng": 2.5}'::JSON, ['lat'], ['lng']), 1) > 0 AS has_terms;
-----
-t	has_terms
-BLOB[]	t
-
 statement ok
 CREATE TABLE fn_docs (id INTEGER, body VARCHAR);
 
@@ -327,7 +321,7 @@ statement error is not a supervised model
 SELECT classify_text('salt', model_location := '${TEST_RESOURCES}/iresearch/model_skipgram_tiny.bin');
 
 
-# --- Binary terms: collation keys and S2 cells ---
+# --- Binary terms: collation keys ---
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY fn_collate AS collate_tokens('en_US.UTF-8');
@@ -339,94 +333,19 @@ SELECT collate_tokens('straÃŸe', 'en_US.UTF-8') = ts_lexize('fn_collate', 'straÃ
 same	ordered
 t	t
 
-query
-SELECT typeof(encode_geojson('{"type":"Point","coordinates":[2.5,1.5]}'::JSON)) AS t,
-       encode_geojson('{"type":"Point","coordinates":[2.5,1.5]}'::JSON) = encode_geopoint('{"lat":1.5,"lng":2.5}'::JSON, 'lat', 'lng') AS same_point;
-----
-t	same_point
-BLOB[]	t
-
-query
-SELECT array_length(encode_geojson('{"type":"Polygon","coordinates":[[[0,0],[0,1],[1,1],[1,0],[0,0]]]}'::JSON, max_cells := 8), 1) > 0 AS has_terms;
-----
-has_terms
-t
-
-# The JSON templates have no list form: a list is read as one JSON array.
-
-query
-SELECT encode_geopoint(['{"lat": 1, "lng": 2}'], 'lat', 'lng');
-----
-encode_geopoint
-NULL
-
-# encode_geojson also reads shapes, as it does in their columns: a GEOGRAPHY
-# has the cells of its GeoJSON, a GEOMETRY has cells on the plane.
-
-query
-SELECT encode_geojson('POINT(2.5 1.5)'::GEOGRAPHY) = encode_geojson('{"type":"Point","coordinates":[2.5,1.5]}') AS same,
-       encode_geojson({'type': 'Point', 'coordinates': [2.5, 1.5]}) = encode_geojson('{"type":"Point","coordinates":[2.5,1.5]}') AS from_struct,
-       encode_geojson(NULL) IS NULL AS null_value;
-----
-same	from_struct	null_value
-t	t	t
-
-query
-SELECT encode_geojson('POINT(2.5 1.5)'::GEOMETRY) = encode_geojson('POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84')) AS same_on_the_plane,
-       encode_geojson('POINT(2.5 1.5)'::GEOMETRY) = encode_geojson('POINT(2.5 1.5)'::GEOGRAPHY) AS same_on_the_globe;
-----
-same_on_the_plane	same_on_the_globe
-t	f
-
-
-
-statement error
-SELECT encode_geojson('POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'), coding := 'wkb');
-----
-db error: ERROR: encode_geojson: the options type and coding are for GeoJSON, not for GEOMETRY('OGC:CRS84')
-
-
-statement error
-SELECT ts_lexize(encode_geopoint(), 'POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'));
-----
-db error: ERROR: encode_geopoint: takes JSON text, not GEOMETRY('OGC:CRS84')
-HINT: A column of shapes is indexed without a dictionary.
-
-
-query
-SELECT encode_geopoint('POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84')) AS without_longitude_and_latitude;
-----
-without_longitude_and_latitude
-NULL
-
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY fn_geojson AS encode_geojson();
-
-query
-SELECT ts_lexize('fn_geojson', 'POINT(2.5 1.5)'::GEOGRAPHY) = ts_lexize('fn_geojson', '{"type":"Point","coordinates":[2.5,1.5]}') AS constant_name,
-       ts_lexize(name, 'POINT(2.5 1.5)'::GEOGRAPHY) = ts_lexize('fn_geojson', '{"type":"Point","coordinates":[2.5,1.5]}') AS name_per_row
-FROM (VALUES ('fn_geojson')) t(name);
-----
-constant_name	name_per_row
-t	t
-
-query
-SELECT ts_lexize('fn_geojson', 'POINT(2.5 1.5)'::GEOMETRY) = encode_geojson('POINT(2.5 1.5)'::GEOMETRY) AS same;
-----
-same
-t
-
-
-
 statement error
 SELECT ts_lexize('fn_collate', 'POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'));
 ----
-db error: ERROR: collate_tokens: takes text or bytes, not GEOMETRY
+db error: ERROR: No function matches the given name and argument types 'ts_lexize(STRING_LITERAL, GEOMETRY('OGC:CRS84'))'. You might need to add explicit type casts.
+	Candidate functions:
+	ts_lexize(col0 VARCHAR, col1 VARCHAR, /) -> VARCHAR[]
+	ts_lexize(col0 VARCHAR, col1 VARCHAR[], /) -> VARCHAR[]
+	ts_lexize(col0 VARCHAR, col1 BLOB, /) -> BLOB[]
+	ts_lexize(col0 VARCHAR, col1 BLOB[], /) -> BLOB[]
 
 
 query
-SELECT ts_lexize('fn_geojson', NULL) IS NULL AS null_value;
+SELECT ts_lexize('fn_collate', NULL) IS NULL AS null_value;
 ----
 null_value
 t
@@ -528,13 +447,6 @@ SELECT split_by_delimiters('a;b|c', [';', '|']) = split_by_delimiters('a;b|c', '
 same
 t
 
-query
-SELECT encode_geopoint('{"loc": {"lat": 1.5, "lng": 2.5}}'::JSON, latitude := 'loc/lat', longitude := 'loc/lng')
-     = encode_geopoint('{"loc": {"lat": 1.5, "lng": 2.5}}'::JSON, latitude := ['loc', 'lat'], longitude := ['loc', 'lng']) AS same;
-----
-same
-t
-
 # Anything else fails to bind, and the candidates spell out both spellings.
 
 statement error
@@ -569,13 +481,6 @@ SELECT split_text(v, case := 'lower') AS from_column FROM fn_arr;
 ----
 from_column
 {a,b,c,d}
-
-query
-SELECT encode_geopoint('{"loc": {"lat": 1.5, "lng": 2.5}}'::JSON, latitude := array_value('loc', 'lat'), longitude := array_value('loc', 'lng'))
-     = encode_geopoint('{"loc": {"lat": 1.5, "lng": 2.5}}'::JSON, latitude := ['loc', 'lat'], longitude := ['loc', 'lng']) AS same_path;
-----
-same_path
-t
 
 
 # --- Calls with different options never share a tokenizer ---
@@ -625,10 +530,10 @@ WHERE proname IN ('split_text', 'split_text_icu', 'split_text_csv', 'split_by_de
       'stem_words', 'remove_stopwords', 'generate_ngrams', 'generate_sparse_ngrams',
       'generate_wildcard_ngrams', 'generate_shingles', 'collate_tokens',
       'expand_solr_synonyms', 'expand_wordnet_synonyms', 'classify_text',
-      'find_nearest_words', 'encode_geopoint', 'encode_geojson', 'minhash');
+      'find_nearest_words', 'minhash');
 ----
 listed
-22
+20
 
 query
 SELECT count(*) AS not_functions FROM pg_proc

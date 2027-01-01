@@ -167,12 +167,28 @@ void SingleTermReader::LookupBatch(size_t count, TermAt term,
   }
 }
 
-bool SingleTermReader::CoverRange(bytes_view from, bytes_view to,
-                                  TermVisitor visit) const {
+bool SingleTermReader::CoverRange(bytes_view from, bytes_view to, RangeEnds,
+                                  TermVisitor visit_term, RangeVisitor) const {
   if ((from.empty() || from <= min()) && (to.empty() || min() < to)) {
-    visit(min(), _single.meta);
+    visit_term(min(), _single.meta);
   }
   return false;
+}
+
+TermEstimator::ptr SingleTermReader::Estimator() const {
+  class OfOne final : public TermEstimator {
+   public:
+    explicit OfOne(bytes_view term) noexcept
+      : TermEstimator{{.block = 0, .entry = 1}}, _term{term} {}
+
+    Place Find(bytes_view term) final {
+      return {.block = 0, .entry = term > _term};
+    }
+
+   private:
+    bytes_view _term;
+  };
+  return std::make_unique<OfOne>(min());
 }
 
 void SingleTermReader::ReadDocs(bytes_view term, Acceptor acceptor) const {

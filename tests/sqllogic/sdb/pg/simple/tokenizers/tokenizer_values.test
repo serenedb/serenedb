@@ -182,12 +182,6 @@ SELECT split_text([split_text(), keyword()]);
 db error: ERROR: split_text(): takes text or bytes, not a tokenizer
 
 
-query
-SELECT ts_lexize(encode_geojson(), '{"type": "Point", "coordinates": [1, 2]}'::JSON) = ts_lexize(encode_geojson(), ST_Point(1, 2)::GEOGRAPHY) AS same;
-----
-same
-t
-
 statement error
 SELECT ts_lexize('split_text(), keyword()'::tokenizer, 'a');
 ----
@@ -472,8 +466,6 @@ db error: ERROR: No function matches the given name and argument types 'ts_lexiz
 	ts_lexize(col0 VARCHAR, col1 VARCHAR[], /) -> VARCHAR[]
 	ts_lexize(col0 VARCHAR, col1 BLOB, /) -> BLOB[]
 	ts_lexize(col0 VARCHAR, col1 BLOB[], /) -> BLOB[]
-	ts_lexize(col0 VARCHAR, col1 GEOMETRY, /) -> BLOB[]
-	ts_lexize(col0 VARCHAR, col1 GEOGRAPHY, /) -> BLOB[]
 	ts_lexize(col0 tokenizer, col1 ANY, /) -> ANY[]
 	ts_lexize(col0 lambda, col1 ANY, /) -> ANY[]
 

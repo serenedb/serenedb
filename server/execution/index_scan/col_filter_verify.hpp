@@ -85,6 +85,8 @@ class ColFilterVerify : public irs::detail::TableFilter {
 
   double Share() const final;
 
+  uint64_t CertainRows() const noexcept final { return _chain.CertainRows(); }
+
  private:
   std::unique_ptr<irs::ReadContext> _ctx;
   irs::ColFilterChain _chain;

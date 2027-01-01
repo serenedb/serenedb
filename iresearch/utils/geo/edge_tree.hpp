@@ -151,11 +151,14 @@ class EdgeTreeOf : public EdgeTreeParts {
   template<typename Meets, typename OnLeaf>
   void ForEachLeaf(std::vector<Node>& open, Meets&& meets,
                    OnLeaf&& on_leaf) const {
-    open.clear();
     if (IsEmpty() || !meets(BoxOf(Root()))) {
       return;
     }
-    open.push_back(Root());
+    if (Root().level == 0) {
+      on_leaf(LeafOf(Root()));
+      return;
+    }
+    open.assign(1, Root());
     while (!open.empty()) {
       const auto node = open.back();
       open.pop_back();

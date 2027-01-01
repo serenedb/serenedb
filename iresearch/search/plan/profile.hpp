@@ -67,6 +67,7 @@ class QueryProfile {
   struct CheckCounts {
     std::atomic_uint64_t checked = 0;
     std::atomic_uint64_t dropped = 0;
+    std::atomic_uint64_t certain = 0;
     Executed batches;
     Executed rows;
   };

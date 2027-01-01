@@ -38,7 +38,6 @@
 #include "gtest/gtest.h"
 #include "iresearch/analysis/numeric_term_encoding.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/analysis/tokenizers/keyword.hpp"
 #include "iresearch/analysis/tokenizers/ngram.hpp"
 #include "iresearch/analysis/tokenizers/text.hpp"
@@ -161,6 +160,7 @@ struct ColumnSpec {
   // Scoped negation and IS NULL only engage on columns that can hold NULL.
   // Tests that pin those shapes opt in.
   bool nullable = false;
+  bool stored = false;
 };
 
 using AnalyzerProvider = std::function<search::ColumnTokenizer(uint64_t)>;
@@ -220,22 +220,6 @@ search::ColumnTokenizer SegmentationAnalyzerProvider(uint64_t id) {
     }),
     .features = irs::IndexFeatures::Pos | irs::IndexFeatures::Freq,
     .tokenizer_column = kTestTokenizerColumnId,
-  };
-}
-
-AnalyzerProvider GeoProvider(
-  const duckdb::LogicalType& type,
-  irs::analysis::GeoJsonTokenizer::Coding coding =
-    irs::analysis::GeoJsonTokenizer::Coding::Source) {
-  return [input = type.IsJSONType() ? duckdb::LogicalType::VARCHAR : type,
-          coding](uint64_t) -> search::ColumnTokenizer {
-    return {
-      .analyzer = AnalyzerOf(
-        {.config = irs::analysis::GeoJsonTokenizer::Options{.coding = coding}},
-        input),
-      .features = irs::IndexFeatures::None,
-      .tokenizer_column = kTestTokenizerColumnId,
-    };
   };
 }
 
@@ -562,22 +546,17 @@ std::string ShapeBlob(std::string_view wkt) {
   return blob.GetString();
 }
 
-irs::geo::CellOptions DefaultCells() {
-  return irs::geo::GeoOptions{}.Cells(/*points_only=*/false);
-}
-
 irs::geo::CellSearch::ptr NearOnPlane(
   std::string_view wkt, double distance,
   irs::geo::Extent extent = irs::geo::Extent::Shape) {
   const auto blob = ShapeBlob(wkt);
   return irs::geo::CellSearch::OnPlane(
-    DefaultCells(), irs::geo::GeometryRow{duckdb::string_t::Unsafe(blob)},
-    extent, distance);
+    irs::geo::GeometryRow{duckdb::string_t::Unsafe(blob)}, extent, distance);
 }
 
-S1ChordAngle ReachOf(double distance) {
-  return irs::geo::Globe{irs::geo::Spheroid{6378137, 1 / 298.257223563}}
-    .ReachOf(distance, /*use_spheroid=*/true);
+irs::geo::SearchReach ReachOf(double distance) {
+  return irs::geo::SearchReach::Of(
+    irs::geo::Globe{irs::geo::Spheroid{6378137, 1 / 298.257223563}}, distance);
 }
 
 irs::geo::CellSearch::ptr NearOnGlobe(
@@ -585,22 +564,24 @@ irs::geo::CellSearch::ptr NearOnGlobe(
   irs::geo::Extent extent = irs::geo::Extent::Shape) {
   const auto blob = ShapeBlob(wkt);
   return irs::geo::CellSearch::OnGlobe(
-    DefaultCells(), irs::geo::GeometryRow{duckdb::string_t::Unsafe(blob)},
-    extent, ReachOf(distance));
+    irs::geo::GeometryRow{duckdb::string_t::Unsafe(blob)}, extent,
+    ReachOf(distance));
 }
 
 template<typename Filter>
 irs::GeoFilter& AddGeoFilter(Filter&& root, irs::geo::CellSearch::ptr cells,
                              std::string description,
-                             std::span<const std::string_view> undecided = {}) {
+                             bool takes_empty = false) {
   auto& geo = AddChild<irs::GeoFilter>(root);
   SetConstScorer(geo, ToTarget(root));
   *geo.mutable_field_id() = ExpectedFieldId(1);
+  *geo.mutable_dict() = irs::NumericListLayout::kNumbers;
   auto& options = *geo.mutable_options();
   if (cells) {
-    const auto markers = cells->Markers();
-    options.markers.assign(markers.begin(), markers.end());
-    options.markers.append_range(undecided);
+    options.marks.append_range(cells->Marks());
+    if (takes_empty) {
+      options.marks.push_back(irs::geo::StoredCells::Mark::Empty);
+    }
   }
   options.cells = std::move(cells);
   options.store_field_id = ExpectedFieldId(1);
@@ -792,6 +773,9 @@ class SearchFilterBuilderTest : public ::testing::Test {
         .nullable = columns[phys].nullable,
         .layout = sdb::connector::term_dict::LayoutOf(columns[phys].type,
                                                       /*json_leaves=*/false),
+        .stored = columns[phys].stored
+                    ? static_cast<irs::field_id>(columns[phys].id)
+                    : irs::field_limits::invalid(),
         .logical_type = columns[phys].type,
         .tokenizer = analyzer_provider(columns[phys].id)};
     };
@@ -3320,19 +3304,23 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastNegative) {
 namespace {
 
 using irs::geo::Extent;
-using irs::geo::StoredCells;
 
 const std::vector<ColumnSpec> kPlaneColumn{
-  {.id = 1, .type = duckdb::LogicalType::GEOMETRY(), .name = "g"}};
+  {.id = 1,
+   .type = duckdb::LogicalType::GEOMETRY(),
+   .name = "g",
+   .stored = true}};
 const std::vector<ColumnSpec> kGlobeColumn{
-  {.id = 1, .type = duckdb::LogicalType::GEOGRAPHY(), .name = "g"}};
+  {.id = 1,
+   .type = duckdb::LogicalType::GEOGRAPHY(),
+   .name = "g",
+   .stored = true}};
 const std::vector<ColumnSpec> kJsonColumn{
   {.id = 1, .type = duckdb::LogicalType::JSON(), .name = "g"}};
 
 }  // namespace
 
 TEST_F(SearchFilterBuilderTest, test_Geo_Relations) {
-  const auto provider = GeoProvider(kPlaneColumn[0].type);
   for (const std::string_view name :
        {"st_intersects", "st_contains", "st_within", "st_covers",
         "st_coveredby", "st_crosses", "st_overlaps", "st_touches", "st_equals",
@@ -3343,20 +3331,18 @@ TEST_F(SearchFilterBuilderTest, test_Geo_Relations) {
     AssertFilter(
       expected,
       absl::StrCat("SELECT * FROM foo WHERE ", name, "(g, 'POINT(10 20)')"),
-      kPlaneColumn, true, provider);
+      kPlaneColumn, true);
   }
   irs::BooleanFilter swapped;
   AddGeoFilter(swapped, NearOnPlane("POINT(10 20)", 0),
                "st_contains('POINT(10 20)'::GEOMETRY, g)");
   AssertFilter(swapped,
                "SELECT * FROM foo WHERE ST_Contains('POINT(10 20)', g)",
-               kPlaneColumn, true, provider);
+               kPlaneColumn, true);
 }
 
 TEST_F(SearchFilterBuilderTest, test_Geo_Boxes) {
-  const auto provider = GeoProvider(kPlaneColumn[0].type);
   constexpr std::string_view kLine = "LINESTRING(0 0, 10 20)";
-  const std::string_view empty[] = {StoredCells::kNothingTerm};
   for (const auto& [name, extent, mirrored] :
        {std::tuple{"&&", Extent::Box, Extent::Box},
         std::tuple{"<<", Extent::Left, Extent::Right},
@@ -3367,33 +3353,31 @@ TEST_F(SearchFilterBuilderTest, test_Geo_Boxes) {
     AddGeoFilter(
       expected, NearOnPlane(kLine, 0, extent),
       absl::StrCat("(g ", name, " '", "LINESTRING(0 0,10 20)", "'::GEOMETRY)"),
-      empty);
+      /*takes_empty=*/true);
     AssertFilter(
       expected,
       absl::StrCat("SELECT * FROM foo WHERE g ", name, " '", kLine, "'"),
-      kPlaneColumn, true, provider);
+      kPlaneColumn, true);
     irs::BooleanFilter swapped;
     AddGeoFilter(
       swapped, NearOnPlane(kLine, 0, mirrored),
-      absl::StrCat("('LINESTRING(0 0,10 20)'::GEOMETRY ", name, " g)"), empty);
+      absl::StrCat("('LINESTRING(0 0,10 20)'::GEOMETRY ", name, " g)"),
+      /*takes_empty=*/true);
     AssertFilter(
       swapped,
       absl::StrCat("SELECT * FROM foo WHERE '", kLine, "' ", name, " g"),
-      kPlaneColumn, true, provider);
+      kPlaneColumn, true);
   }
 }
 
 TEST_F(SearchFilterBuilderTest, test_Geo_Distances) {
-  const auto on_plane = GeoProvider(kPlaneColumn[0].type);
-  const auto on_globe = GeoProvider(kGlobeColumn[0].type);
   const auto expect = [&](const std::vector<ColumnSpec>& columns,
                           irs::geo::CellSearch::ptr cells,
                           std::string_view written, std::string described) {
     irs::BooleanFilter expected;
     AddGeoFilter(expected, std::move(cells), std::move(described));
     AssertFilter(expected, absl::StrCat("SELECT * FROM foo WHERE ", written),
-                 columns, true,
-                 &columns == &kPlaneColumn ? on_plane : on_globe);
+                 columns, true);
   };
   const auto near = NearOnPlane("POINT(10 20)", 5);
   expect(kPlaneColumn, near, "ST_DWithin(g, 'POINT(10 20)', 5)",
@@ -3408,7 +3392,7 @@ TEST_F(SearchFilterBuilderTest, test_Geo_Distances) {
   AddGeoFilter(exactly, near, "(st_distance(g, 'POINT(10 20)'::GEOMETRY) = 5)");
   AssertFilter(exactly,
                "SELECT * FROM foo WHERE ST_Distance(g, 'POINT(10 20)') = 5",
-               kPlaneColumn, true, on_plane);
+               kPlaneColumn, true);
 
   const auto close = NearOnGlobe("POINT(10 20)", 500);
   expect(kGlobeColumn, close, "ST_DWithin(g, 'POINT(10 20)', 500)",
@@ -3423,14 +3407,13 @@ TEST_F(SearchFilterBuilderTest, test_Geo_Distances) {
 }
 
 TEST_F(SearchFilterBuilderTest, test_Geo_WhatIsFarIsTheRestOfTheRows) {
-  const auto provider = GeoProvider(kPlaneColumn[0].type);
-  const std::string_view undecided[] = {StoredCells::kNothingTerm};
   const auto near = NearOnPlane("POINT(10 20)", 5);
   const auto expect = [&](std::string_view written, std::string described) {
     irs::BooleanFilter expected;
-    AddGeoFilter(AddNegation(expected), near, std::move(described), undecided);
+    AddGeoFilter(AddNegation(expected), near, std::move(described),
+                 /*takes_empty=*/true);
     AssertFilter(expected, absl::StrCat("SELECT * FROM foo WHERE ", written),
-                 kPlaneColumn, true, provider);
+                 kPlaneColumn, true);
   };
   for (const std::string_view op : {">", ">=", "!="}) {
     expect(absl::StrCat("ST_Distance(g, 'POINT(10 20)') ", op, " 5"),
@@ -3441,43 +3424,17 @@ TEST_F(SearchFilterBuilderTest, test_Geo_WhatIsFarIsTheRestOfTheRows) {
          "(NOT (st_dwithin(g, 'POINT(10 20)'::GEOMETRY, 5))) IS NOT TRUE");
 }
 
-TEST_F(SearchFilterBuilderTest, test_Geo_Json) {
-  using enum irs::analysis::GeoJsonTokenizer::Coding;
-  const auto near = NearOnGlobe("POINT(10 20)", irs::geo::Globe::kTouching);
-  const auto intersects = [](std::string_view shape) {
-    return absl::StrCat("st_intersects(", shape,
-                        "(g), 'POINT(10 20)'::GEOGRAPHY)");
-  };
-  for (const auto coding : {Source, Wkb}) {
-    for (const std::string_view shape :
-         {R"({"type":"Point","coordinates":[10,20]})", "POINT(10 20)"}) {
-      irs::BooleanFilter expected;
-      auto& geo = AddGeoFilter(
-        expected, near,
-        intersects(coding == Wkb ? "sdb_stored_shape" : "sdb_shape_of_text"));
-      if (coding == Wkb) {
-        geo.mutable_options()->store_field_id = kTestTokenizerColumnId;
-      }
-      AssertFilter(
-        expected,
-        absl::StrCat("SELECT * FROM foo WHERE ST_Intersects(g, '", shape, "')"),
-        kJsonColumn, true, GeoProvider(kJsonColumn[0].type, coding));
-    }
+TEST_F(SearchFilterBuilderTest, test_Geo_OnlyShapesAreIndexed) {
+  irs::BooleanFilter none;
+  for (const std::string_view shape : {"g", "g::GEOGRAPHY"}) {
+    AssertFilter(none,
+                 absl::StrCat("SELECT * FROM foo WHERE ST_Intersects(", shape,
+                              ", 'POINT(10 20)'::GEOGRAPHY)"),
+                 kJsonColumn, false);
   }
-  irs::BooleanFilter negated;
-  const std::string_view undecided[] = {StoredCells::kNothingTerm,
-                                        StoredCells::kNoShapeTerm};
-  AddGeoFilter(
-    AddNegation(negated), near,
-    absl::StrCat("(NOT (", intersects("sdb_shape_of_text"), ")) IS NOT TRUE"),
-    undecided);
-  AssertFilter(negated,
-               "SELECT * FROM foo WHERE NOT ST_Intersects(g, 'POINT(10 20)')",
-               kJsonColumn, true, GeoProvider(kJsonColumn[0].type));
 }
 
 TEST_F(SearchFilterBuilderTest, test_Geo_EveryRowIsChecked) {
-  const auto provider = GeoProvider(kPlaneColumn[0].type);
   for (const std::string_view predicate :
        {"st_intersects(g, 'POINT EMPTY'::GEOMETRY)",
         "st_dwithin(g, 'POINT(1 2)'::GEOMETRY, 1e1000)",
@@ -3485,7 +3442,7 @@ TEST_F(SearchFilterBuilderTest, test_Geo_EveryRowIsChecked) {
     irs::BooleanFilter expected;
     AddGeoFilter(expected, nullptr, std::string{predicate});
     AssertFilter(expected, absl::StrCat("SELECT * FROM foo WHERE ", predicate),
-                 kPlaneColumn, true, provider);
+                 kPlaneColumn, true);
   }
 }
 
@@ -3497,37 +3454,42 @@ TEST_F(SearchFilterBuilderTest, test_Geo_Boost) {
   AssertFilter(expected,
                "SELECT * FROM foo WHERE "
                "(ST_DWithin(g, 'POINT(10 20)', 5))::boost(2.5)",
-               kPlaneColumn, true, GeoProvider(kPlaneColumn[0].type));
+               kPlaneColumn, true);
 }
 
 TEST_F(SearchFilterBuilderTest, test_Geo_Declines) {
   const std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::GEOMETRY(), .name = "g"},
-    {.id = 2, .type = duckdb::LogicalType::GEOMETRY(), .name = "h"},
+    {.id = 1,
+     .type = duckdb::LogicalType::GEOMETRY(),
+     .name = "g",
+     .stored = true},
+    {.id = 2,
+     .type = duckdb::LogicalType::GEOMETRY(),
+     .name = "h",
+     .stored = true},
     {.id = 3, .type = duckdb::LogicalType::DOUBLE, .name = "d"}};
-  const auto on_plane = GeoProvider(columns[0].type);
   for (const std::string_view predicate :
        {"ST_Intersects(g, h)", "ST_DWithin(g, 'POINT(1 2)', d)",
         "ST_Distance(g, 'POINT(1 2)') < d", "ST_Area(g) < 5",
         "ST_Relate(g, 'POINT(1 2)', 'FF*FF****')"}) {
     irs::BooleanFilter none;
     AssertFilter(none, absl::StrCat("SELECT * FROM foo WHERE ", predicate),
-                 columns, false, on_plane);
+                 columns, false);
   }
   irs::BooleanFilter none;
   AssertFilter(none,
                "SELECT * FROM foo WHERE "
                "ST_Intersects(g::GEOMETRY, 'POINT(1 2)'::GEOMETRY)",
-               kGlobeColumn, false, GeoProvider(kGlobeColumn[0].type));
-  AssertFilter(none, "SELECT * FROM foo WHERE ST_Intersects(g, 'POINT(1 2)')",
-               kPlaneColumn, false, IdentityAnalyzerProvider);
+               kGlobeColumn, false);
+  AssertFilter(
+    none, "SELECT * FROM foo WHERE ST_Intersects(g, 'POINT(1 2)')",
+    {{.id = 1, .type = duckdb::LogicalType::GEOMETRY(), .name = "g"}}, false);
 }
 
 TEST_F(SearchFilterBuilderTest, test_Geo_WordsAreRefused) {
   irs::BooleanFilter none;
-  AssertFilter(none, "SELECT * FROM foo WHERE g @@ 'word'", kJsonColumn, false,
-               GeoProvider(kJsonColumn[0].type),
-               "indexed by the place of its shapes");
+  AssertFilter(none, "SELECT * FROM foo WHERE g @@ 'word'", kPlaneColumn, false,
+               IdentityAnalyzerProvider, "indexed by the place of its shapes");
 }
 
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastLevenshtein) {

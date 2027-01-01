@@ -101,9 +101,9 @@ constexpr std::string_view kCreateIndex = "CREATE_INDEX";
 constexpr std::string_view kAlterIndex = "ALTER_INDEX";
 constexpr std::string_view kReindex = "REINDEX";
 
-constexpr std::array kBuiltinMethods{sdb::catalog::kIncludedKeyMethod,
-                                     sdb::catalog::kIvfKeyMethod,
-                                     sdb::catalog::kHnswKeyMethod};
+constexpr std::array kBuiltinMethods{
+  sdb::catalog::kIncludedKeyMethod, sdb::catalog::kIvfKeyMethod,
+  sdb::catalog::kHnswKeyMethod, sdb::catalog::kGeoKeyMethod};
 
 struct IndexableColumn {
   Oid oid = 0;
@@ -245,6 +245,7 @@ class IndexBuilder final {
     if (parsed.options) {
       const auto method = parsed.opclass->ToString();
       if (!sdb::connector::IsVectorMethod(method) &&
+          method != sdb::catalog::kGeoKeyMethod &&
           method != sdb::catalog::kPlainKeyMethod) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -253,11 +254,13 @@ class IndexBuilder final {
       }
       key.method = method;
       key.options = *parsed.options;
+    } else if (parsed.opclass && is_shape && IsGeo(*parsed.opclass)) {
+      key.method = sdb::catalog::kGeoKeyMethod;
     } else if (parsed.opclass &&
                !(is_shape && IsShapeOpclass(parsed.opclass->name))) {
       sdb::connector::CheckTakesDictionary(element.label, element.type,
                                            parsed.opclass->name);
-      key.dictionary = FindDictionary(*parsed.opclass, element.label);
+      key.dictionary = FindDictionary(*parsed.opclass, element);
     } else if (_method != AccessMethod::Inverted &&
                !sdb::connector::HasTermDictionary(element.type)) {
       key.method = sdb::catalog::kPlainKeyMethod;
@@ -319,6 +322,11 @@ class IndexBuilder final {
     LogicalType type;
     std::string label;
   };
+
+  static bool IsGeo(const QualifiedName& opclass) {
+    return !opclass.IsQualified() &&
+           opclass.name == sdb::catalog::kGeoKeyMethod;
+  }
 
   static bool IsIncluded(const ParsedIndexKey& parsed) {
     return parsed.opclass && !parsed.opclass->IsQualified() &&
@@ -438,7 +446,7 @@ class IndexBuilder final {
     _definition.included.push_back(std::move(included));
   }
 
-  Oid FindDictionary(const QualifiedName& name, std::string_view label) {
+  Oid FindDictionary(const QualifiedName& name, const Element& element) {
     const auto& view = _binder.View();
     const auto schema = _relation.header.parent;
     const Object* dictionary = nullptr;
@@ -453,12 +461,15 @@ class IndexBuilder final {
         _binder.GetLookup().Find(NameSet::Dictionaries, Asked{.name = name});
     }
     if (!dictionary) {
+      if (IsGeo(name)) {
+        sdb::connector::RequireShapes(element.label, element.type);
+      }
       const bool builtin = !name.IsQualified() &&
                            absl::c_linear_search(kBuiltinMethods, name.name);
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
         ERR_MSG("Unknown opclass '", absl::StrJoin(name.Parts(), "."),
-                "' on column '", label,
+                "' on column '", element.label,
                 "': no text dictionary by that name in schema '",
                 view.Get(schema).header.name, "'"),
         ERR_HINT(builtin ? absl::StrCat("'", name.name,

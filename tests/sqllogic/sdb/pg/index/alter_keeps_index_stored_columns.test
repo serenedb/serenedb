@@ -98,16 +98,12 @@ id
 
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY akisc_geo AS encode_geojson()
-
-
-statement ok
 CREATE TABLE akisc_places (id INT PRIMARY KEY, geo JSON)
   WITH (compaction_interval = 0)
 
 
 statement ok
-CREATE INDEX akisc_places_idx ON akisc_places USING inverted (id, geo akisc_geo)
+CREATE INDEX akisc_places_idx ON akisc_places USING inverted (id, (geo::geography) geo, (geo::geography) included())
 
 
 statement ok
@@ -127,7 +123,7 @@ ALTER TABLE akisc_places ADD COLUMN extra INT DEFAULT 1
 
 query
 SELECT id FROM akisc_places_idx
-WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.5,55.6],[37.7,55.6],[37.7,55.8],[37.5,55.8],[37.5,55.6]]]}')
+WHERE ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.5,55.6],[37.7,55.6],[37.7,55.8],[37.5,55.8],[37.5,55.6]]]}')
 ORDER BY id
 ----
 id

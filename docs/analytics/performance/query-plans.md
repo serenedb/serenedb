@@ -238,9 +238,10 @@ A query over the term dictionary, such as `ts_dict_agg`, has one plan per segmen
 |---|---|
 | `Rows` | The rows the index handed to the checks |
 | `Rows Removed` | The rows the checks removed |
+| `Rows Certain` | The rows whose shape needed no check, because the index knows that they lie inside the searched area. Shown when there are any |
 | `Time` | The time spent checking them |
 
-`Rows`, `Rows Removed` and `Time` appear when the query counts rows, orders by a ranking function with a `LIMIT` or searches vectors. Other scans check the filters while they read the columns and leave them out.
+These lines appear when the query counts rows, orders by a ranking function with a `LIMIT` or searches vectors. Other scans check the filters while they read the columns and leave them out.
 
 `Lookup` appears when the scan looks its rows up in the indexed table or view:
 

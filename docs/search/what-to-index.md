@@ -25,7 +25,7 @@ Use `INCLUDE` for columns you frequently *return or filter on* but never *full-t
 
 <DocCallout type="tip">
 
-Returning an `INCLUDE`d column is cheap at query time (it comes straight from the index) but not free overall: the value is **duplicated** into the index's columnstore, so it costs extra disk space and slightly more write/build work. Returning a column the index doesn't store avoids that copy but forces a materialization step against the base table or source -- see [Indexing Views](./views.md#materializing-real-columns). Besides `INCLUDE`d columns and `included()` expressions, the index stores only vector columns, `GEOMETRY` and `GEOGRAPHY` columns, and `JSON` columns indexed with `encode_geopoint` or with the default `source` coding of `encode_geojson`, so an indexed text, numeric or temporal column is materialized too. The trade-off is **disk for query speed**: `INCLUDE` the columns you routinely return, and leave rarely-projected ones to materialize.
+Returning an `INCLUDE`d column is cheap at query time (it comes straight from the index) but not free overall: the value is **duplicated** into the index's columnstore, so it costs extra disk space and slightly more write/build work. Returning a column the index doesn't store avoids that copy but forces a materialization step against the base table or source -- see [Indexing Views](./views.md#materializing-real-columns). Besides `INCLUDE`d columns and `included()` expressions, the index stores only vector columns, so an indexed text, numeric or temporal column is materialized too. The trade-off is **disk for query speed**: `INCLUDE` the columns you routinely return, and leave rarely-projected ones to materialize.
 
 </DocCallout>
 

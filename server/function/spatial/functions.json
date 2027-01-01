@@ -977,20 +977,12 @@
     "type": "scalar_function"
   },
   {
-    "name": "sdb_shape_of_text",
-    "parameters": "text",
-    "description": "Returns the shape in a text of GeoJSON, or NULL when there is none",
-    "example": "sdb_shape_of_text('{\"type\":\"Point\",\"coordinates\":[1,2]}')",
-    "categories": ["geography"],
-    "type": "scalar_function"
-  },
-  {
     "name": "st_distance_centroid",
     "parameters": "geog1,geog2",
     "description": "Returns the distance between the centroids of two shapes in meters on a sphere",
     "example": "ST_Distance_Centroid('POINT(0 0)', 'POINT(1 1)')",
     "categories": ["geography"],
-    "type": "scalar_function_set"
+    "type": "scalar_function"
   },
   {
     "name": "st_distance_between",
@@ -998,7 +990,7 @@
     "description": "Returns true if the distance between the centroids of two shapes in meters on a sphere is in a range",
     "example": "ST_Distance_Between('POINT(0 0)', 'POINT(1 1)', 0, 200000)",
     "categories": ["geography"],
-    "type": "scalar_function_set"
+    "type": "scalar_function"
   },
   {
     "name": "st_distancesphere",
@@ -1038,7 +1030,7 @@
     "description": "Returns true if every point of the second geometry lies in the first, and their interiors have a point in common",
     "example": "ST_Contains('POLYGON((0 0, 0 4, 4 4, 4 0, 0 0))'::GEOMETRY, 'POINT(1 1)'::GEOMETRY)",
     "categories": ["geometry"],
-    "type": "scalar_function_set"
+    "type": "scalar_function"
   },
   {
     "name": "st_within",

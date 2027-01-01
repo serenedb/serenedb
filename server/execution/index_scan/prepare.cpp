@@ -50,9 +50,12 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
     const irs::PrepareContext ctx{
       .collector = collector,
       .thread = collector ? l->thread_slot : 0,
+      .workers = static_cast<uint32_t>(g.WorkersOf(seg_idx)),
       .needs_terms = g.needs_terms,
+      .roughly = g.nearest != nullptr,
       .profile = g.profile ? &g.profile->Query() : nullptr,
-      .client = g.client_context};
+      .client = g.client_context,
+      .doubtful = g.nearest ? nullptr : &g.segments[seg_idx].doubtful};
     const auto index_only = g.ClaimedIndexOnly();
     const auto& filter = !UsesColumnForms(g, segment) ? *g.filter
                          : index_only                 ? *index_only

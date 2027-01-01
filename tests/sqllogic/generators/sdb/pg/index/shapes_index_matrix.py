@@ -55,6 +55,41 @@ class Globe:
                         middle[1] + reach * math.sin(angle))
 
 
+class Extremes(Plane):
+    def __init__(self):
+        super().__init__(300)
+
+    def distance(self):
+        return rng.choice([0, 1e-7, 1, 100, 1e9, 1e200])
+
+    def shape(self):
+        x, y = rng.randint(-300, 300), rng.randint(-300, 300)
+        size = rng.choice([1e-6, 1, 40, 1000, 1000, 1e9, 1e200])
+        thin = size * 1e-9
+        inner = size / 10
+        return rng.choice([
+            f"POINT({x} {y})",
+            f"POINT({x + size!r} {y + size!r})",
+            f"LINESTRING({x - size!r} {y}, {x + size!r} {y})",
+            f"LINESTRING({x} {y - size!r}, {x} {y + size!r})",
+            f"LINESTRING({x} {y}, {x + size!r} {y + size!r})",
+            f"LINESTRING({x} {y}, {x} {y})",
+            f"LINESTRING({', '.join([f'{x} {y}, {x + thin!r} {y}'] * 100)})",
+            f"POLYGON({corners(x, y, x + size, y + size)})",
+            f"POLYGON({corners(x - size, y - size, x + size, y + size)}, "
+            f"{corners(x - inner, y - inner, x + inner, y + inner)})",
+            f"POLYGON(({x} {y}, {x + size!r} {y + size!r}, "
+            f"{x + size!r} {y + size + thin!r}, {x} {y + thin!r}, {x} {y}))",
+            f"POLYGON(({x} {y}, {x + size!r} {y + size!r}, {x} {y + size!r}, "
+            f"{x + size!r} {y}, {x} {y}))",
+        ])
+
+
+def corners(west, south, east, north):
+    return (f"({west!r} {south!r}, {east!r} {south!r}, {east!r} {north!r}, "
+            f"{west!r} {north!r}, {west!r} {south!r})")
+
+
 def points(space, middle, reach, count):
     return ", ".join(pair(space.around(middle, reach * rng.uniform(0, 1),
                                        rng.uniform(0, 6.3))) for _ in range(count))
@@ -78,6 +113,8 @@ ODD = ["POINT(nan nan)", "POINT(inf 0)", "LINESTRING(0 0, inf 1)",
 
 
 def shape(space, odd=False, nested=False):
+    if isinstance(space, Extremes):
+        return space.shape()
     kind = rng.choice(KINDS)
     middle, reach, count = space.middle(), space.size(), rng.randint(3, 9)
     if kind == "line":
@@ -193,51 +230,58 @@ def check_nearest(space, column, on_globe, rounds):
             t.same_rows(indexed, plain)
 
 
-def copies(dictionary):
+def copies(opclass):
     t.statement("CREATE TABLE plain_copies AS SELECT id + 700 * copy AS id, "
                 "shape, word FROM plain, generate_series(0, 6) copies(copy)")
     t.statement("CREATE TABLE indexed_copies AS SELECT * FROM plain_copies")
-    t.index("copies_idx", "indexed_copies", f"shape {dictionary}, word words")
+    t.index("copies_idx", "indexed_copies", f"shape {opclass}, word words")
     for table in ["plain_copies", "indexed_copies"]:
         t.statement(f"DELETE FROM {table} WHERE id % 13 = 4")
 
 
-def tables(space, type_name, dictionary, odd=False):
+def tables(space, type_name, opclass, odd=False):
     t.table("plain", f"id INTEGER, shape {type_name}, word TEXT")
     t.insert("plain", (
         f"({i}, " + ("NULL" if rng.random() < 0.05 else f"'{shape(space, odd)}'")
         + f", '{rng.choice('xyz')}')" for i in range(700)))
     t.statement("CREATE TABLE indexed AS SELECT * FROM plain")
-    t.index("indexed_idx", "indexed", f"shape {dictionary}, word words")
-    copies(dictionary)
+    t.index("indexed_idx", "indexed", f"shape {opclass}, word words")
+    copies(opclass)
 
 
 t.dictionary("words", "keyword()")
-t.dictionary("few_cells", "encode_geojson(max_cells := 3, min_level := 1, level_mod := 3)")
-t.dictionary("many_cells", "encode_geojson(max_cells := 60, max_level := 30, "
-             "optimize_for_space := true)")
+FEW_CELLS = "geo (max_cells = 1)"
+MANY_CELLS = "geo (max_cells = 60)"
 
 PLANES = [Plane(1), Plane(300, 200, 200), Plane(2000, 391390, 5817855),
           Plane(1e-3), Plane(1e13)]
 GLOBES = [Globe(0.1, 13.4, 52.5), Globe(20, 180, -10), Globe(2, 0, 88), Globe(180)]
 for at, space in enumerate(PLANES):
     t.part()
-    tables(space, "GEOMETRY", ["", "few_cells", "many_cells"][at % 3], odd=True)
+    tables(space, "GEOMETRY", ["", FEW_CELLS, MANY_CELLS][at % 3], odd=True)
     t.section(f"GEOMETRY of the size {space.scale}.")
     check(space, "shape", False, 3)
     check_nearest(space, "shape", False, 6)
 for at, space in enumerate(GLOBES):
     t.part()
-    tables(space, "GEOGRAPHY", ["", "few_cells", "many_cells"][at % 3])
+    tables(space, "GEOGRAPHY", ["", FEW_CELLS, MANY_CELLS][at % 3])
     t.section(f"GEOGRAPHY of {space.span} degrees.")
     check(space, "shape", True, 9)
     check_nearest(space, "shape", True, 12)
     t.part()
-    tables(space, "GEOMETRY", ["many_cells", "", "few_cells"][at % 3])
+    tables(space, "GEOMETRY", [MANY_CELLS, "", FEW_CELLS][at % 3])
     t.section(f"GEOMETRY of {space.span} degrees, asked on the plane and on the globe.")
     check(space, "shape", False, 1)
     check_nearest(space, "shape", False, 2)
     check(space, "shape::GEOGRAPHY", True, 6)
     check_nearest(space, "shape::GEOGRAPHY", True, 8)
+
+for opclass in ["", FEW_CELLS, MANY_CELLS]:
+    t.part()
+    tables(Extremes(), "GEOMETRY", opclass)
+    t.section(f"Slivers, contacts and shapes of very different sizes, indexed as "
+              f"{opclass or 'a column'}.")
+    check(Extremes(), "shape", False, 2)
+    check_nearest(Extremes(), "shape", False, 4)
 
 t.write()

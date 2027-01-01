@@ -64,6 +64,7 @@ constexpr std::string_view kEfConstruction = "ef_construction";
 constexpr std::string_view kCompression = "compression";
 constexpr std::string_view kCompressionLevel = "compression_level";
 constexpr std::string_view kDistinct = "distinct";
+constexpr std::string_view kMaxCells = "max_cells";
 
 constexpr int kIvfPqDims = 2;
 constexpr int kHnswPqDims = 4;
@@ -512,6 +513,45 @@ irs::ColumnOptions ReadVectorOptions(duckdb::ClientContext& context,
   return method == catalog::kIvfKeyMethod
            ? std::move(reader).Ivf(context, options)
            : std::move(reader).Hnsw(options);
+}
+
+void RequireShapes(std::string_view column, const duckdb::LogicalType& type) {
+  if (!duckdb::GeoType::IsGeo(type)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("Column '", column,
+              "' must be GEOMETRY or GEOGRAPHY to use the '",
+              catalog::kGeoKeyMethod, "' opclass, not ", type.ToString()),
+      ERR_HINT("Say which shapes the values hold with a cast, such as "
+               "(TRY_CAST(",
+               column, " AS geography)) ", catalog::kGeoKeyMethod, "."));
+  }
+}
+
+irs::geo::GeoOptions ReadGeoOptions(std::string_view column,
+                                    const duckdb::LogicalType& type,
+                                    const catalog::Options& options) {
+  RequireShapes(column, type);
+  const Key key{.method = catalog::kGeoKeyMethod, .column = column};
+  irs::geo::GeoOptions geo;
+  for (const auto& [option, value] : options) {
+    if (option != kMaxCells) {
+      key.RefuseValue("unknown geo option '", option,
+                      "'. Accepted options: max_cells (int 1-",
+                      irs::geo::GeoOptions::kMostCells,
+                      " or -1, default -1: the server chooses)");
+    }
+    geo.max_cells = key.Read<int32_t>(
+      option, value, duckdb::LogicalTypeId::INTEGER, "an integer");
+    if (geo.max_cells != irs::geo::GeoOptions::kAutomatic &&
+        (geo.max_cells < 1 ||
+         geo.max_cells > irs::geo::GeoOptions::kMostCells)) {
+      key.RefuseValue("geo option 'max_cells' must be between 1 and ",
+                      irs::geo::GeoOptions::kMostCells,
+                      ", or -1 to let the server choose, got ", geo.max_cells);
+    }
+  }
+  return geo;
 }
 
 void ReadIncludedOptions(duckdb::ClientContext& context, std::string_view name,

@@ -18,19 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/catalog/tokenizer/geo_options.hpp"
+#pragma once
 
-#include "iresearch/analysis/tokenizers/geo.hpp"
+#include <cstdint>
 
-namespace sdb::pg::tokenizer_options {
+namespace irs::geo {
 
-void CheckGeoJsonType(std::string_view /*option*/, std::string_view value) {
-  CheckEnumValue<irs::analysis::GeoJsonTokenizer::Type>(value, kGeoJsonType);
-}
+struct GeoOptions {
+  static constexpr int32_t kAutomatic = -1;
+  static constexpr int32_t kMostCells = 1024;
 
-void CheckGeoJsonCoding(std::string_view /*option*/, std::string_view value) {
-  CheckEnumValue<irs::analysis::GeoJsonTokenizer::Coding>(value,
-                                                          kGeoJsonCoding);
-}
+  int32_t max_cells = kAutomatic;
+};
 
-}  // namespace sdb::pg::tokenizer_options
+}  // namespace irs::geo

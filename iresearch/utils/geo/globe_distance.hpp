@@ -108,6 +108,8 @@ class GlobeMeter {
   std::array<Place<Spheroid::Position>, 2> _on_spheroid;
 };
 
+S2LatLngRect BoundsOnGlobe(const GlobeShape& shape);
+
 class GlobeSurroundings {
  public:
   GlobeSurroundings() = default;

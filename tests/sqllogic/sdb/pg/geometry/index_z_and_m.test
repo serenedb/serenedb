@@ -5,11 +5,7 @@ CREATE TABLE geo_zm (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'), j JSON);
 
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY geo_zm_dict AS encode_geojson();
-
-
-statement ok
-CREATE INDEX geo_zm_idx ON geo_zm USING inverted(id, geo geo_zm_dict, j geo_zm_dict);
+CREATE INDEX geo_zm_idx ON geo_zm USING inverted(id, geo geo, (j::geography) geo, (j::geography) included());
 
 
 statement ok
@@ -52,14 +48,14 @@ endloop
 
 
 query
-SELECT string_agg(id::text, ',' ORDER BY id) AS ids FROM geo_zm_idx WHERE ST_Intersects(j, 'POLYGON((0.5 0.5, 1.5 0.5, 1.5 1.5, 0.5 1.5, 0.5 0.5))'::GEOMETRY('OGC:CRS84'));
+SELECT string_agg(id::text, ',' ORDER BY id) AS ids FROM geo_zm_idx WHERE ST_Intersects(j::geography, 'POLYGON((0.5 0.5, 1.5 0.5, 1.5 1.5, 0.5 1.5, 0.5 0.5))'::GEOMETRY('OGC:CRS84'));
 ----
 ids
 1,2,3,4,5,6,7,8
 
 
 query
-SELECT string_agg(id::text, ',' ORDER BY id) AS ids FROM geo_zm_idx WHERE ST_Intersects(j, '{"type":"Polygon","coordinates":[[[0.5,0.5,9],[1.5,0.5,9],[1.5,1.5,9],[0.5,1.5,9],[0.5,0.5,9]]]}');
+SELECT string_agg(id::text, ',' ORDER BY id) AS ids FROM geo_zm_idx WHERE ST_Intersects(j::geography, '{"type":"Polygon","coordinates":[[[0.5,0.5,9],[1.5,0.5,9],[1.5,1.5,9],[0.5,1.5,9],[0.5,0.5,9]]]}');
 ----
 ids
 1,2,3,4,5,6,7,8
@@ -78,7 +74,3 @@ DROP TABLE geo_zm;
 
 statement ok
 DROP TABLE geo_zm_plain;
-
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_zm_dict;

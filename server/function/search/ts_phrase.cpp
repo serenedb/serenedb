@@ -207,7 +207,7 @@ void CheckTokens(const SearchColumnInfo& column_info,
                hint, "."));
   }
   options.set_text(
-    column_info.text,
+    column_info.stored,
     [source = column_info.tokenizer.analyzer.get_deleter().pool,
      context = &context, words] -> std::shared_ptr<irs::analysis::Tokenizer> {
       std::shared_ptr<irs::analysis::Tokenizer> tokenizer =
@@ -307,7 +307,7 @@ void EmitPhrase(BoolTarget parent, const FilterContext& ctx,
 bool MatchesPhrases(const SearchColumnInfo& column_info) {
   return HasPositions(column_info) ||
          (column_info.tokenizer.analyzer.get_deleter().pool &&
-          irs::field_limits::valid(column_info.text) &&
+          irs::field_limits::valid(column_info.stored) &&
           column_info.layout != irs::DictLayout::JsonList);
 }
 

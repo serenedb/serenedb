@@ -258,8 +258,15 @@ statement ok
 CREATE TABLE towns (id INTEGER, lon DOUBLE PRECISION, lat DOUBLE PRECISION, name TEXT, area GEOMETRY)
 
 
-statement ok
+statement error
 CREATE INDEX towns_place ON towns ((ST_Point(lon, lat)::GEOGRAPHY))
+----
+db error: ERROR: a geo index checks the rows it finds against stored shapes, and the shapes of 'CAST(st_point(lon, lat) AS geography)' are not stored
+HINT: Store them in the index with (CAST(st_point(lon, lat) AS geography)) included(), or index a column of a table that stores them.
+
+
+statement ok
+CREATE INDEX towns_place ON towns USING inverted ((ST_Point(lon, lat)::GEOGRAPHY) geo, (ST_Point(lon, lat)::GEOGRAPHY) included())
 
 
 statement ok
@@ -287,9 +294,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM towns WHERE ST_DWithin(ST_Point(lon, lat
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: towns; Projections: id
   Index Filter:
-    Geo {Field: CAST(st_point(lon, lat) AS geography)(string); Predicate: st_dwithin(CAST(st_point(lon, lat) AS geography), 'POINT(13.1 52.4)'::GEOGRAPHY, 5000, true); Verify: false}
+    Geo {Field: CAST(st_point(lon, lat) AS geography)(geography); Predicate: st_dwithin(CAST(st_point(lon, lat) AS geography), 'POINT(13.1 52.4)'::GEOGRAPHY, 5000, true); Verify: false}
   Table Filter:
-    Geo {Field: CAST(st_point(lon, lat) AS geography)(string); Predicate: st_dwithin(CAST(st_point(lon, lat) AS geography), 'POINT(13.1 52.4)'::GEOGRAPHY, 5000, true); Verify: table filter}
+    Geo {Field: CAST(st_point(lon, lat) AS geography)(geography); Predicate: st_dwithin(CAST(st_point(lon, lat) AS geography), 'POINT(13.1 52.4)'::GEOGRAPHY, 5000, true); Verify: table filter}
 
 
 query
@@ -384,8 +391,15 @@ statement ok
 CREATE VIEW points_of_file AS SELECT id, geom, geog FROM read_parquet('${__TEST_DIR__}/spatial_index.parquet')
 
 
-statement ok
+statement error
 CREATE INDEX points_of_file_idx ON points_of_file USING inverted (id, geom, geog)
+----
+db error: ERROR: a geo index checks the rows it finds against stored shapes, and the shapes of 'geom' are not stored
+HINT: Store them in the index with (geom) included(), or index a column of a table that stores them.
+
+
+statement ok
+CREATE INDEX points_of_file_idx ON points_of_file USING inverted (id, geom, geog geo, geog included()) INCLUDE (geom)
 
 
 query
@@ -910,9 +924,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM on_globe WHERE ST_DWithin(geom, ST_Point
 QUERY PLAN
 IRESEARCH_SCAN (est=1000) Table: on_globe; Projections: id
   Index Filter:
-    Geo {Field: geom(string); Predicate: st_dwithin(geom, 'POINT(5 5)'::GEOMETRY, CAST((1 + 1) AS DOUBLE)); Verify: false}
+    Geo {Field: geom(geometry); Predicate: st_dwithin(geom, 'POINT(5 5)'::GEOMETRY, CAST((1 + 1) AS DOUBLE)); Verify: false}
   Table Filter:
-    Geo {Field: geom(string); Predicate: st_dwithin(geom, 'POINT(5 5)'::GEOMETRY, CAST((1 + 1) AS DOUBLE)); Verify: table filter}
+    Geo {Field: geom(geometry); Predicate: st_dwithin(geom, 'POINT(5 5)'::GEOMETRY, CAST((1 + 1) AS DOUBLE)); Verify: table filter}
 
 
 query

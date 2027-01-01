@@ -53,7 +53,7 @@ and query it in-process, so no server and no dataset are needed.
 |---|---|
 | [basic.cpp](iresearch/basic.cpp) | The core workflow end to end: open a directory and index writer, define fields, index documents into both the inverted index and columnstore, then parse Lucene-syntax queries and run them as a count and as a BM25 top-K |
 | [text_filters.cpp](iresearch/text_filters.cpp) | The advanced text filters built by hand rather than through the parser -- `ByPhrase`, `ByNGramSimilarity`, `ByRegexp`, `ByWildcard`, `ByEditDistance` -- each against the same corpus so you can compare what they match |
-| [geo.cpp](iresearch/geo.cpp) | S2-based geospatial search: index GeoJSON points with the geojson analyzer, then run a shape `Intersects` filter against a polygon and a distance filter against a center and radius |
+| [geo.cpp](iresearch/geo.cpp) | Geospatial search: index GeoJSON points by the numbers of their cells, then find the points near another one, in a ring around it and in a polygon |
 
 They are built into `serenedb` in a build with the gtest suites (`SDB_GTEST`, the `lldb` preset's); pick an example by name and run from the build directory:
 

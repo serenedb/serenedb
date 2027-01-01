@@ -21,11 +21,18 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+#include <s2/s2cell_id.h>
+
+#include <algorithm>
+#include <array>
+#include <limits>
 #include <memory>
 #include <span>
-#include <string_view>
 #include <vector>
 
+#include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/formats/term_reader.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/geo/cells.hpp"
@@ -48,13 +55,58 @@ class GeoCheck {
 
 bool HoldsOnlyPoints(const SegmentView& segment, field_id shapes);
 
+bool HoldsOnlyLonLat(const SegmentView& segment, field_id shapes);
+
+class CellLists {
+ public:
+  using Wants = absl::FunctionRef<bool(S2CellId)>;
+  using Take = absl::FunctionRef<void(const PostingMeta&, bool are_inside)>;
+
+  explicit CellLists(const TermReader& numbers)
+    : _numbers{numbers},
+      _terms{numbers.Estimator()},
+      _rows_per_term{
+        std::max<uint64_t>(numbers.docs_count() / numbers.size(), 1)} {}
+
+  uint64_t EstimateRows(const geo::NumberRange& range);
+
+  void ReadMarked(geo::StoredCells::Mark mark, Take take) const;
+  bool Read(const geo::FoundCells& cells, const RangeEnds& ends, Wants wants,
+            Take take);
+
+ private:
+  using TakeTerm = absl::FunctionRef<void(bytes_view, const PostingMeta&)>;
+
+  struct Known {
+    uint64_t number = 0;
+    TermEstimator::Place place;
+  };
+
+  TermEstimator::Place PlaceOf(uint64_t number);
+  void ReadOneByOne(bytes_view from, bytes_view to, TakeTerm take);
+
+  const TermReader& _numbers;
+  TermEstimator::ptr _terms;
+  uint64_t _rows_per_term;
+  uint64_t _next = std::numeric_limits<uint64_t>::max();
+  PostingMeta _beyond;
+  SeekTermIterator::ptr _one_by_one;
+  std::array<Known, 128> _known;
+};
+
 class GeoFilter;
+
+enum class MatchInside : uint8_t {
+  Unknown,
+  Points,
+  Shapes,
+};
 
 struct GeoFilterOptions {
   using FilterType = GeoFilter;
 
   bool operator==(const GeoFilterOptions& rhs) const {
-    return markers == rhs.markers &&
+    return marks == rhs.marks &&
            (cells == rhs.cells ||
             (cells && rhs.cells && *cells == *rhs.cells)) &&
            (check == rhs.check ||
@@ -64,9 +116,10 @@ struct GeoFilterOptions {
   bool ChecksEveryRow() const noexcept { return !cells; }
 
   geo::CellSearch::ptr cells;
-  std::vector<std::string_view> markers;
+  std::vector<geo::StoredCells::Mark> marks;
   field_id store_field_id{irs::field_limits::invalid()};
   std::shared_ptr<const GeoCheck> check;
+  MatchInside match_inside = MatchInside::Unknown;
   bool is_checked_later = false;
 };
 

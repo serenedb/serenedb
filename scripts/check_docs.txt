@@ -31,3 +31,4 @@ clickhouse_configure_pool dropped
 postgres_configure_pool dropped
 pragma_collations dropped
 pragma_table_info dropped
+sdb_shape_of_text dropped

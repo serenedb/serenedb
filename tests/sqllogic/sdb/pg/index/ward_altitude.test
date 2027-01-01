@@ -1,13 +1,9 @@
 statement ok
-CREATE TEXT SEARCH DICTIONARY high_ground AS encode_geojson();
-
-
-statement ok
 CREATE TABLE ward_spots (hero text PRIMARY KEY, spot GEOMETRY('OGC:CRS84'));
 
 
 statement ok
-CREATE INDEX vision ON ward_spots USING inverted(hero, spot high_ground);
+CREATE INDEX vision ON ward_spots USING inverted(hero, spot geo);
 
 
 statement ok

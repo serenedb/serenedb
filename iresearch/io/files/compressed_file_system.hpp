@@ -42,7 +42,7 @@ class CompressedPiece : public AsyncWritePayload {
 
 class PieceCompressor {
  public:
-  virtual ~PieceCompressor();
+  virtual ~PieceCompressor() = default;
   virtual void Compress(std::span<const std::span<const data_t>> inputs,
                         bool last, CompressedPiece& piece) = 0;
   void Compress(const_data_ptr_t data, idx_t size, CompressedPiece& piece,
@@ -51,11 +51,11 @@ class PieceCompressor {
 
 class PiecedFile {
  public:
-  virtual ~PiecedFile();
+  virtual ~PiecedFile() = default;
   virtual std::unique_ptr<PieceCompressor> CreateCompressor() const = 0;
-  virtual std::string Head() const;
-  virtual void Append(const CompressedPiece& piece);
-  virtual std::string Tail() const;
+  virtual std::string Head() const { return std::string(); }
+  virtual void Append(const CompressedPiece&) {}
+  virtual std::string Tail() const { return std::string(); }
 };
 
 struct PieceSpan {
@@ -67,7 +67,7 @@ struct PieceSpan {
 
 class PieceDecompressor {
  public:
-  virtual ~PieceDecompressor();
+  virtual ~PieceDecompressor() = default;
   virtual void DecompressAll(const_data_ptr_t piece, const PieceSpan& span,
                              data_ptr_t out) = 0;
   virtual void Begin(const_data_ptr_t piece, const PieceSpan& span) = 0;
@@ -90,17 +90,17 @@ struct StreamData {
 };
 
 struct StreamWrapper {
-  virtual ~StreamWrapper();
+  virtual ~StreamWrapper() = default;
 
   virtual void Initialize(QueryContext context, CompressedFile& file,
                           bool write) = 0;
   virtual bool Read(StreamData& stream_data) = 0;
-  virtual void FinalizeRead(StreamData& stream_data);
+  virtual void FinalizeRead(StreamData&) {}
   virtual void Write(CompressedFile& file, StreamData& stream_data,
                      data_ptr_t buffer, int64_t nr_bytes);
   virtual void Close() = 0;
-  void AbortWrite();
-  virtual void IgnoreChecksums();
+  void AbortWrite() { Close(); }
+  virtual void IgnoreChecksums() {}
 };
 
 class CompressedFileSystem : public FileSystem {
@@ -113,7 +113,7 @@ class CompressedFileSystem : public FileSystem {
   int64_t GetFileSize(FileHandle& handle) override;
 
   bool OnDiskFile(FileHandle& handle) override;
-  bool CanSeek() override;
+  bool CanSeek() override { return false; }
   void AbortFileWrite(FileHandle& handle) override;
 
   //! The compression scheme provided by this filesystem, e.g. "gzip"
@@ -121,16 +121,20 @@ class CompressedFileSystem : public FileSystem {
   //! Whether this filesystem can decompress the given file - used to
   //! auto-detect compression from the file name. Filesystems that do not
   //! override this do not participate in compression auto-detection.
-  bool CanHandleFile(const std::string& fpath) override;
+  bool CanHandleFile(const std::string& fpath) override { return false; }
 
   virtual std::unique_ptr<StreamWrapper> CreateStream() = 0;
   virtual idx_t InBufferSize() = 0;
   virtual idx_t OutBufferSize() = 0;
-  virtual std::unique_ptr<PiecedFile> CreatePieces(
-    std::optional<int64_t> level);
-  virtual bool FindPieces(const_data_ptr_t data, idx_t size,
-                          std::vector<PieceSpan>& pieces);
-  virtual std::unique_ptr<PieceDecompressor> CreateDecompressor();
+  virtual std::unique_ptr<PiecedFile> CreatePieces(std::optional<int64_t>) {
+    return nullptr;
+  }
+  virtual bool FindPieces(const_data_ptr_t, idx_t, std::vector<PieceSpan>&) {
+    return false;
+  }
+  virtual std::unique_ptr<PieceDecompressor> CreateDecompressor() {
+    return nullptr;
+  }
 };
 
 enum class BlockCodec : uint8_t;
@@ -154,8 +158,10 @@ class CompressedFile : public FileHandle {
                  const std::string& path);
   ~CompressedFile() override;
 
-  idx_t GetProgress() override;
-  bool IsPipe() override;
+  idx_t GetProgress() override {
+    return compressed_bytes_consumed.load(std::memory_order_relaxed);
+  }
+  bool IsPipe() override { return child_handle->IsPipe(); }
 
   //! Whether the file is opened for reading or for writing
   bool write = false;

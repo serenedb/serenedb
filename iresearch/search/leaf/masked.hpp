@@ -25,7 +25,9 @@
 
 #include "iresearch/formats/posting/block_io.hpp"
 #include "iresearch/formats/posting/common.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
@@ -135,24 +137,41 @@ class MaskedLeaf {
       MatchMasked(base, targets, first, end, hits, index);
       return FindMasked(base, targets[end - 1]);
     }
-    const auto from = LowerBound(docs, _at, targets[first]);
-    const auto to = LowerBound(docs, from, targets[end - 1] + 1);
-    if (to - from < end - first) {
-      for (auto at = from; at != to; ++at) {
+    const auto last = targets[end - 1];
+    auto at = LowerBound(docs, _at, targets[first]);
+    if (docs[std::min(at + end - first, kBlock) - 1] > last) {
+      for (; docs[at] <= last; ++at) {
         const auto doc = docs[at];
         const auto i = CountLess<N>(targets, doc);
         hits |= static_cast<Mask>(targets[i] == doc) << i;
         index[i] = at;
       }
     } else {
-      for (auto i = first, at = from; i != end; ++i) {
-        at = LowerBound(docs, at, targets[i]);
+      constexpr int32_t kGroup = 16;
+      uint32_t starts[N];
+      if (_len == kBlock) {
+        for (auto i = first & ~7U; i < end; i += 8) {
+          const auto rows = simd::Load<simd::I32x8>(targets + i);
+          simd::I32x8 group{};
+          for (auto g = kGroup; g != kBlock; g += kGroup) {
+            group -= rows > docs[g - 1];
+          }
+          simd::Store(starts + i, group * kGroup);
+        }
+      }
+      for (auto i = first;;) {
         hits |= static_cast<Mask>(docs[at] == targets[i]) << i;
         index[i] = at;
+        if (++i == end) {
+          break;
+        }
+        at = _len == kBlock
+               ? starts[i] + CountLess<kGroup>(docs + starts[i], targets[i])
+               : LowerBound(docs, at, targets[i]);
       }
     }
-    _at = _index = std::min(to, kBlock - 1);
-    return docs[_at];
+    _at = _index = at;
+    return docs[at];
   }
 
  private:

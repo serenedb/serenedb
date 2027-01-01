@@ -4,7 +4,6 @@
 #include "append_info-c.hpp"
 #include "dsdgen_helpers.hpp"
 #include "server/catalog/definition.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/parallel/task_executor.hpp"
@@ -161,7 +160,7 @@ static idx_t GetDSDGenTableColumnCount(int table_id) {
 	case WEB_SITE:
 		return WebSiteInfo::ColumnCount;
 	default:
-		throw InternalException("Unexpected TPC-DS table id");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TPC-DS table id"));
 	}
 }
 
@@ -183,7 +182,7 @@ static idx_t GetDSDGenTableOrder(int table_id) {
 			return i;
 		}
 	}
-	throw InternalException("Unexpected TPC-DS table id");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TPC-DS table id"));
 }
 
 static idx_t GetDSDGenReturnPercent(int table_id) {
@@ -348,7 +347,7 @@ public:
 		for (idx_t row_idx = 0; row_idx < work_item.count; row_idx++) {
 			auto row_number = static_cast<ds_key_t>(work_item.offset + row_idx + 1);
 			if (builder_func((void *)&append_info, row_number)) {
-				throw InternalException("Table generation failed");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Table generation failed"));
 			}
 			row_stop(work_item.table_id);
 			if (row_idx % 1000 == 0) {
@@ -490,7 +489,7 @@ public:
 		InitializeWork();
 		tables.emplace(context, options);
 
-		auto thread_count = TaskScheduler::QueryThreads(context);
+		auto thread_count = ThreadsForRowsOf(context, tables->tables);
 		parallel_thread_count = thread_count;
 		// the step of a partial generation is planned as work items, also on one thread
 		if (step || (thread_count > 1 && HasParallelWork())) {
@@ -557,7 +556,7 @@ private:
 			}
 
 			if (builder_func((void *)&append_info, current_row)) {
-				throw InternalException("Table generation failed");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Table generation failed"));
 			}
 			row_stop(table_id);
 
@@ -758,7 +757,8 @@ private:
 		while (FlushNextFinishedAppender()) {
 		}
 		if (!finished_appenders.empty()) {
-			throw InternalException("Failed to flush TPC-DS dsdgen appenders in deterministic order");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Failed to flush TPC-DS dsdgen appenders in deterministic order"));
 		}
 	}
 

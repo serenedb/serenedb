@@ -1161,6 +1161,28 @@ id
 1
 2
 
+# DOCS_TEST: ts_phrase_max_width
+# DOCS_TEST_BODY
+query
+SELECT id
+FROM docs_idx
+WHERE body @@ ts_phrase('quick', [0, NULL], 'over', maxwidth := 5)
+ORDER BY id;
+----
+id
+1
+2
+
+# DOCS_TEST: ts_phrase_max_width_narrow
+# DOCS_TEST_BODY
+query
+SELECT id
+FROM docs_idx
+WHERE body @@ ts_phrase('quick', [0, NULL], 'over', maxwidth := 4)
+ORDER BY id;
+----
+id
+
 # DOCS_TEST: a--b-phrase-open
 # DOCS_TEST_BODY
 query
@@ -1203,6 +1225,18 @@ query
 SELECT id
 FROM docs_idx
 WHERE body @@ to_tsquery('fn:ordered(fox lazy dog)')
+ORDER BY id;
+----
+id
+1
+2
+
+# DOCS_TEST: to_tsquery_max_width
+# DOCS_TEST_BODY
+query
+SELECT id
+FROM docs_idx
+WHERE body @@ to_tsquery('fn:maxwidth(5 fn:ordered(fox over dog))')
 ORDER BY id;
 ----
 id

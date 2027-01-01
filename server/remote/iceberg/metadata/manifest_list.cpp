@@ -16,13 +16,17 @@
 
 #include <functional>
 #include <optional>
+#include <utility>
 
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/expression/transform.hpp"
 #include "server/remote/iceberg/expression/value.hpp"
 #include "server/remote/iceberg/metadata/avro_codec.hpp"
 #include "server/remote/iceberg/metadata/manifest.hpp"
+#include "server/remote/iceberg/metadata/partition_constants.hpp"
 #include "server/remote/iceberg/metadata/partition_spec.hpp"
 #include "server/remote/iceberg/metadata/pending_manifest.hpp"
 #include "server/remote/iceberg/planning/metadata_io/avro_scan.hpp"
@@ -40,7 +44,8 @@ std::string_view IcebergManifestContentTypeToString(
     case IcebergManifestContentType::DELETE:
       return "DELETE";
     default:
-      throw InvalidConfigurationException("Invalid Manifest Content Type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Invalid Manifest Content Type"));
   }
 }
 
@@ -56,17 +61,25 @@ IcebergManifestMetadata IcebergManifestMetadata::FromTableMetadata(
 }
 
 child_list_t<Value> GetManifestMetadata(
-  const IcebergTableSchema& schema, const IcebergPartitionSpec& partition_spec,
+  const IcebergTableMetadata& table_metadata,
   const IcebergManifestMetadata& manifest_metadata) {
   const auto schema_id = manifest_metadata.schema_id;
   const auto partition_spec_id = manifest_metadata.partition_spec_id;
 
   JSONWriter writer;
-  writer.SetRoot(schema.ToRESTObject().ToJSON(writer));
+  writer.SetRoot(
+    table_metadata.GetSchemaFromId(schema_id).ToRESTObject().ToJSON(writer));
+
+  auto partition_spec = table_metadata.FindPartitionSpecById(partition_spec_id);
+  if (!partition_spec) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Cannot find partition spec with id ", partition_spec_id));
+  }
   return {
     {"schema", writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN)},
     {"schema-id", absl::StrCat(schema_id)},
-    {"partition-spec", partition_spec.FieldsToJSONString()},
+    {"partition-spec", partition_spec->FieldsToJSONString()},
     {"partition-spec-id", absl::StrCat(partition_spec_id)},
     {"format-version", absl::StrCat(manifest_metadata.format_version)},
     {"content", manifest_metadata.content == IcebergManifestContentType::DATA
@@ -93,7 +106,8 @@ void IcebergManifestFile::SetCountsFromEntries(
         *counts.deleted_rows_count += entry.data_file.record_count;
         break;
       default:
-        throw InvalidConfigurationException("Invalid manifest entry status");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Invalid manifest entry status"));
     }
   }
 }
@@ -137,7 +151,7 @@ struct IcebergManifestEntryMetrics {
   idx_t& rows_count;
 };
 
-static IcebergManifestEntryMetrics GetManifestEntryMetrics(
+IcebergManifestEntryMetrics GetManifestEntryMetrics(
   IcebergManifestMetrics& metrics, IcebergManifestFile& manifest_file,
   IcebergManifestEntryStatusType direction) {
   D_ASSERT(direction != IcebergManifestEntryStatusType::EXISTING);
@@ -186,8 +200,9 @@ static void CollectDeleteManifestMetrics(
       break;
     }
     case IcebergManifestEntryContentType::DATA: {
-      throw InvalidConfigurationException(
-        "Encountered data_file.content == DATA in DELETE manifest");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Encountered data_file.content == DATA in DELETE manifest"));
     }
   }
 }
@@ -197,8 +212,9 @@ static void CollectDataManifestMetrics(
   IcebergManifestEntryMetrics& metrics) {
   auto& data_file = manifest_entry.data_file;
   if (data_file.content != IcebergManifestEntryContentType::DATA) {
-    throw InvalidConfigurationException(
-      "Encountered data_file.content != DATA in DATA manifest");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Encountered data_file.content != DATA in DATA manifest"));
   }
   metrics.files_count++;
   metrics.rows_count += data_file.record_count;
@@ -278,8 +294,9 @@ static IcebergManifestListEntry CreateManifestListEntry(
   auto partition_spec_it =
     table_metadata.partition_specs.find(manifest_partition_spec_id);
   if (partition_spec_it == table_metadata.partition_specs.end()) {
-    throw InvalidConfigurationException(absl::StrCat(
-      "Cannot find partition spec with id ", manifest_partition_spec_id));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Cannot find partition spec with id ",
+                            manifest_partition_spec_id));
   }
   auto& partition_spec = partition_spec_it->second;
   if (partition_spec.IsPartitioned()) {
@@ -288,7 +305,6 @@ static IcebergManifestListEntry CreateManifestListEntry(
     manifest_file.SetPartitionsFromEntries(table_metadata, target_schema,
                                            partition_spec, manifest_entries);
   }
-
   return manifest_list_entry;
 }
 
@@ -323,67 +339,55 @@ void IcebergManifestFile::SetPartitionsFromEntries(
     return;
   }
 
-  for (const auto& entry : manifest_entries) {
+  // Check if any entry has partition info
+  for (auto& entry : manifest_entries) {
     if (entry.data_file.partition_info.empty()) {
-      throw InvalidInputException(
-        "Manifest file contains entries without partition info even though "
-        "there is a partition spec");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Manifest file contains entries without partition info even "
+                "though there is a partition spec"));
     }
   }
 
-  const auto& fields = partition_spec.fields;
-  partitions.clear();
-  partitions.reserve(fields.size());
-  for (idx_t i = 0; i != fields.size(); ++i) {
-    const auto& field = fields[i];
-    const auto type = manifest_entries.front().data_file.PartitionType(
-      field, target_schema, metadata.GetSchemas());
-    auto& summary = partitions.emplace_back();
-    summary.contains_nan = false;
-    Value lower;
-    Value upper;
+  partitions.assign(partition_spec.fields.size(), {.contains_nan = false});
+  for (idx_t i = 0; i < partition_spec.fields.size(); i++) {
+    const auto& field = partition_spec.fields[i];
+    auto& summary = partitions[i];
+    const auto type = field.transform.GetSerializedType(
+      IcebergPartitionConstants::GetSourceType(field, target_schema, metadata));
+    Value min_value;
+    Value max_value;
     for (const auto& entry : manifest_entries) {
-      const auto* value =
-        entry.data_file.PartitionValue(i, field.partition_field_id);
+      const auto* value = FindPartitionValue(entry.data_file.partition_info,
+                                             field.partition_field_id);
       if (!value || value->IsNull()) {
         summary.contains_null = true;
         continue;
       }
-      auto typed = value->DefaultCastAs(type);
-      if (lower.IsNull()) {
-        lower = typed;
-        upper = std::move(typed);
-      } else if (typed < lower) {
-        lower = std::move(typed);
-      } else if (typed > upper) {
-        upper = std::move(typed);
+      auto typed_value = value->DefaultCastAs(type);
+      if (IcebergValue::IsNaN(typed_value)) {
+        summary.contains_nan = true;
+        continue;
+      }
+      if (min_value.IsNull() || typed_value < min_value) {
+        min_value = typed_value;
+      }
+      if (max_value.IsNull() || typed_value > max_value) {
+        max_value = std::move(typed_value);
       }
     }
-    if (lower.IsNull()) {
-      continue;
-    }
-    auto set_bound = [&](Value& result, Value&& value, SerializeBound bound) {
-      auto serialized =
-        IcebergValue::SerializeValue(std::move(value), type, bound);
-      if (serialized.HasValue()) {
-        result = std::move(serialized.value);
+    const auto serialize = [&](const Value& value, SerializeBound bound) {
+      if (!value.IsNull()) {
+        const auto result = IcebergValue::SerializeValue(value, type, bound);
+        if (result.HasValue()) {
+          return result.GetValue();
+        }
       }
+      return Value(LogicalType::BLOB);
     };
-    set_bound(summary.lower_bound, std::move(lower),
-              SerializeBound::LOWER_BOUND);
-    set_bound(summary.upper_bound, std::move(upper),
-              SerializeBound::UPPER_BOUND);
+    summary.lower_bound = serialize(min_value, SerializeBound::LOWER_BOUND);
+    summary.upper_bound = serialize(max_value, SerializeBound::UPPER_BOUND);
   }
-}
-
-const std::vector<IcebergManifestListEntry>&
-IcebergManifestList::GetManifestFilesConst() const {
-  return manifest_entries;
-}
-
-std::vector<IcebergManifestListEntry>
-IcebergManifestList::GetManifestListEntries() {
-  return std::move(manifest_entries);
 }
 
 namespace manifest_list {
@@ -435,8 +439,9 @@ void IcebergManifestList::LoadManifestFiles(
     return;
   }
   if (snapshot.manifest_list.empty()) {
-    throw InvalidConfigurationException(
-      "Snapshot must contain either 'manifest-list' or 'manifests'");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Snapshot must contain either 'manifest-list' or 'manifests'"));
   }
 
   auto scan = AvroScan::ScanManifestList(snapshot_info, metadata, context,
@@ -454,10 +459,12 @@ std::unique_ptr<IcebergManifestList> IcebergManifestList::Load(
   const IcebergOptions& options) {
   auto& snapshot = *snapshot_info.snapshot;
   if (!snapshot.snapshot_id) {
-    throw InvalidConfigurationException("snapshot.snapshot_id is not set");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("snapshot.snapshot_id is not set"));
   }
   if (!snapshot.sequence_number) {
-    throw InvalidConfigurationException("snapshot.sequence_number is not set");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("snapshot.sequence_number is not set"));
   }
   auto ret = std::make_unique<IcebergManifestList>(
     *snapshot.snapshot_id, *snapshot.sequence_number, snapshot.manifest_list);

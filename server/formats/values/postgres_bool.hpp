@@ -23,11 +23,11 @@
 #include <absl/strings/match.h>
 
 #include <span>
-#include <string>
 #include <string_view>
 
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -56,7 +56,8 @@ inline bool ParsePostgresBoolOption(std::span<const Value> values,
   }
   bool result;
   if (!ParsePostgresBool(values[0].ToString(), result)) {
-    throw ParserException("%s requires a Boolean value", std::string(option));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG(option, " requires a Boolean value"));
   }
   return result;
 }

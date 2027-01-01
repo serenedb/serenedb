@@ -1,0 +1,71 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY chat_terms AS split_text(case := 'lower') |
+    remove_stopwords(['ez']) WITH (frequency, position);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY no_feeding AS (lambda x: nullif(x, 'feed'));
+
+statement ok
+CREATE TABLE all_chat (turn INTEGER, msg TEXT, ping TEXT);
+
+statement count 3
+INSERT INTO all_chat VALUES (1, 'pudge hooks', 'feed me'), (2, 'pudge misses', 'ward'), (3, 'pord weather', 'gg');
+
+statement ok
+CREATE INDEX chat_log ON all_chat USING inverted (turn, msg chat_terms, ping no_feeding);
+
+statement ok
+PREPARE hook_calls(tsquery) AS
+SELECT turn FROM chat_log WHERE msg @@ (ts_phrase('pudge') ## $1) ORDER BY turn;
+
+query
+EXECUTE hook_calls('ts_like(''hoo%'')');
+----
+turn
+1
+
+query
+EXECUTE hook_calls('misses');
+----
+turn
+2
+
+statement error
+SELECT turn FROM chat_log WHERE msg @@ (ts_phrase('pudge') ## 'ez');
+----
+db error: ERROR: ts_phrase('ez') produced no tokens after analysis
+HINT: All tokens were stripped (e.g. all-stopword input). Provide at least one searchable term.
+
+
+statement error
+SELECT turn FROM chat_log WHERE ping @@ (ts_phrase('pudge') ## 'feed');
+----
+db error: ERROR: ts_phrase failed to analyse 'feed'
+HINT: The column's analyzer rejected the input text.
+
+
+statement error
+SELECT turn FROM chat_log WHERE ping @@ ts_all(ts_tokenize(['ward', 'feed']));
+----
+db error: ERROR: Failed to analyse 'feed'
+HINT: The selected analyzer rejected this list element.
+
+
+statement error
+SELECT turn FROM chat_log WHERE turn @@ websearch_to_tsquery('"322"');
+----
+db error: ERROR: ts_phrase field is not VARCHAR
+
+
+statement error
+SELECT turn FROM chat_log WHERE turn @@ (ts_phrase('3') ## '22');
+----
+db error: ERROR: ## field is not VARCHAR
+HINT: Example: ts_phrase('hello') ## 1 ## 'world'. Gap is optional INTEGER / INTEGER[].
+
+
+statement error
+SELECT turn FROM chat_log WHERE turn @@ ts_any(ts_tokenize(['1', '3']));
+----
+db error: ERROR: ts_tokenize array form requires a VARCHAR-indexed column
+HINT: Example: ts_any(ts_tokenize(['quick', 'brown'])). Tokenises each list element through the column analyzer.

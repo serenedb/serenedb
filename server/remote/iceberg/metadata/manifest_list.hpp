@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -98,14 +99,14 @@ struct IcebergManifestMetadata {
     std::optional<int32_t> partition_spec_id = std::nullopt);
 
  public:
-  const int32_t schema_id;
-  const int32_t partition_spec_id;
-  const int32_t format_version;
-  const IcebergManifestContentType content;
+  int32_t schema_id;
+  int32_t partition_spec_id;
+  int32_t format_version;
+  IcebergManifestContentType content;
 };
 
 child_list_t<Value> GetManifestMetadata(
-  const IcebergTableSchema& schema, const IcebergPartitionSpec& partition_spec,
+  const IcebergTableMetadata& table_metadata,
   const IcebergManifestMetadata& manifest_metadata);
 
 struct IcebergManifestFile {
@@ -231,37 +232,7 @@ struct IcebergManifestListEntry {
   IcebergManifestListEntry(IcebergManifestFile file) : file(std::move(file)) {}
   IcebergManifestListEntry(IcebergManifestFile file,
                            IcebergManifestMetadata manifest_metadata)
-    : file(std::move(file)), manifest_metadata(std::move(manifest_metadata)) {}
-  IcebergManifestListEntry(const IcebergManifestListEntry&) = default;
-  IcebergManifestListEntry(IcebergManifestListEntry&&) = default;
-  IcebergManifestListEntry& operator=(const IcebergManifestListEntry& other) {
-    if (this != &other) {
-      file = other.file;
-      manifest_entries = other.manifest_entries;
-      metrics = other.metrics;
-      if (other.manifest_metadata) {
-        manifest_metadata.reset();
-        manifest_metadata.emplace(*other.manifest_metadata);
-      } else {
-        manifest_metadata.reset();
-      }
-    }
-    return *this;
-  }
-  IcebergManifestListEntry& operator=(IcebergManifestListEntry&& other) {
-    if (this != &other) {
-      file = std::move(other.file);
-      manifest_entries = std::move(other.manifest_entries);
-      metrics = std::move(other.metrics);
-      if (other.manifest_metadata) {
-        manifest_metadata.reset();
-        manifest_metadata.emplace(*other.manifest_metadata);
-      } else {
-        manifest_metadata.reset();
-      }
-    }
-    return *this;
-  }
+    : file(std::move(file)), manifest_metadata(manifest_metadata) {}
 
  public:
   static IcebergManifestListEntry CreateFromEntries(
@@ -273,11 +244,11 @@ struct IcebergManifestListEntry {
     return !std::holds_alternative<std::monostate>(manifest_entries);
   }
   const Entries& GetManifestEntries() const {
+    D_ASSERT(HasManifestEntries());
     if (const auto* entries = std::get_if<Entries>(&manifest_entries)) {
       return *entries;
     }
-    return std::get<std::reference_wrapper<const Entries>>(manifest_entries)
-      .get();
+    return std::get<std::reference_wrapper<const Entries>>(manifest_entries);
   }
   Entries& GetOrCreateManifestEntries() {
     if (auto* entries = std::get_if<Entries>(&manifest_entries)) {
@@ -304,7 +275,9 @@ struct IcebergManifestList {
     : path(path), snapshot_id(snapshot_id), sequence_number(sequence_number) {}
 
  public:
-  const std::vector<IcebergManifestListEntry>& GetManifestFilesConst() const;
+  const std::vector<IcebergManifestListEntry>& GetManifestFilesConst() const {
+    return manifest_entries;
+  }
   const std::string& GetPath() const { return path; }
   sequence_number_t GetSequenceNumber() const { return sequence_number; }
 
@@ -323,7 +296,9 @@ struct IcebergManifestList {
     manifest_entries.push_back(std::move(manifest_file));
   }
 
-  std::vector<IcebergManifestListEntry> GetManifestListEntries();
+  std::vector<IcebergManifestListEntry> GetManifestListEntries() {
+    return std::move(manifest_entries);
+  }
 
  public:
   static void LoadManifestFiles(const IcebergSnapshotScanInfo& snapshot_info,

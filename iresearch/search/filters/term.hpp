@@ -29,7 +29,6 @@
 namespace irs {
 
 class ByTerm;
-struct FilterVisitor;
 
 struct ByTermOptions {
   using FilterType = ByTerm;
@@ -63,14 +62,18 @@ class ByTerm : public FilterWithField<ByTermOptions> {
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,
-                                          uint32_t threads) const final;
+                                          uint32_t threads) const final {
+    return std::make_unique<ByTermsCollector>(scorer, 1, stats, threads);
+  }
 
   void ExplainStats(const PrepareCollector* collector,
                     explain::StatsIndex& out) const final;
 
   TermPredicate::ptr CompileTermPredicate() const final;
 
-  TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+  TermIterator::ptr CompileTermIterator(const TermReader& reader) const final {
+    return std::make_unique<ByTermIterator>(reader, options().term);
+  }
 };
 
 }  // namespace irs

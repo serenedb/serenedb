@@ -257,8 +257,9 @@ query
 EXPLAIN (FORMAT compact) SELECT array_extract(list_transform([i, i + 1], lambda x: x * x), 2), list_extract(list_transform([i, i + 1], lambda x: x * 3), 1), list_transform([i, i + 1], lambda x: x * 5)[i] FROM lr
 ----
 QUERY PLAN
-PROJECTION (est=3) Projections: invoke(lambda x: (x * x), (i + 1)), (i * 3), array_extract(list_transform(list_value(i, (i + 1)), lambda x: (x * 5)), i)
-  IRESEARCH_SCAN (est=3) Table: lr; Projections: i
+PROJECTION (est=3) Projections: invoke(lambda x: (x * x), #0), (i * 3), array_extract(list_transform(list_value(i, #0), lambda x: (x * 5)), i)
+  PROJECTION (est=3) Projections: (i + 1), i
+    IRESEARCH_SCAN (est=3) Table: lr; Projections: i
 
 query
 SELECT array_extract(list_transform([i, i + 1], lambda x: x * x), 2) AS a, list_extract(list_transform([i, i + 1], lambda x: x * 3), 1) AS b, list_transform([i, i + 1], lambda x: x * 5)[i] AS c FROM lr ORDER BY i

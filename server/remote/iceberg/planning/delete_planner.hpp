@@ -44,10 +44,12 @@ struct IcebergDeletePlanner {
     const IcebergDeletePlanningContext& context,
     const BoundIcebergManifestEntry& data_manifest_entry);
   static bool DeleteEntryMatchesFilters(
-    const IcebergDeletePlanningContext& context, idx_t delete_manifest_idx,
+    const IcebergDeletePlanningContext& context, IcebergFilePruner& pruner,
+    idx_t delete_manifest_idx,
     const IcebergManifestEntry& delete_manifest_entry);
   static bool DeleteEntryAppliesToDataFile(
-    const IcebergDeletePlanningContext& context, idx_t delete_manifest_idx,
+    const IcebergDeletePlanningContext& context,
+    const IcebergFilePruner& pruner, idx_t delete_manifest_idx,
     const IcebergManifestEntry& delete_manifest_entry,
     const BoundIcebergManifestEntry& data_manifest_entry);
 };

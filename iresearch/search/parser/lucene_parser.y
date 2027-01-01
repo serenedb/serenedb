@@ -24,6 +24,7 @@
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/boolean.hpp"
 
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 #include <cstddef>
@@ -42,15 +43,11 @@ namespace irs {
 class Scanner {
  public:
     explicit Scanner(std::string_view input);
-    ~Scanner();
-
-    Scanner(const Scanner&) = delete;
-    Scanner& operator=(const Scanner&) = delete;
 
     yyscan_t yyscanner = nullptr;
 
  private:
-    void* _buffer = nullptr;
+    duckdb::ArenaAllocator _memory;
 };
 
 }
@@ -267,9 +264,6 @@ ngram_expr:
         fn_terms RPAREN             { $$ = &ctx.EndFnAtLeast(ctx.Checked($3)); }
     | FN_ORDERED LPAREN             { ctx.BeginFn(); }
         fn_terms RPAREN             { $$ = &ctx.EndFnOrdered(); }
-    // A bound on the gaps is a bound on the distance only where there is one
-    // pair to measure; over more of them it bounds their total, which a
-    // phrase cannot say.
     | FN_MAXGAPS LPAREN NUMBER FN_ORDERED LPAREN { ctx.BeginFn(); }
         fn_terms RPAREN RPAREN      { $$ = &ctx.EndFnMaxGaps(ctx.Checked($3)); }
     | FN_MAXWIDTH LPAREN NUMBER FN_ORDERED LPAREN { ctx.BeginFn(); }

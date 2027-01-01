@@ -25,10 +25,6 @@ namespace duckdb {
 //! of the same name
 constexpr const char* MATCH_RECOGNIZE_DEFINE_PREFIX = "__mr_define_";
 
-//! The column MATCH_NUMBER() reads, which the matcher rewrites for every match
-//! it attempts
-constexpr const char* MATCH_RECOGNIZE_MATCH_NUMBER_COLUMN = "__mr_match_number";
-
 //! RUNNING and FINAL reach the binder as these markers, wrapping the measure
 //! they applied to
 constexpr const char* MATCH_RECOGNIZE_RUNNING_MARKER = "__mr_running";

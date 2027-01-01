@@ -1,0 +1,231 @@
+# Functions and readers that convert values to a domain while a statement runs call the check of the domain row after row, when it calls set_config()
+
+control substitution on
+
+statement ok
+CREATE DOMAIN scc_d AS BIGINT CHECK (set_config('scc.d' || VALUE % 100, VALUE::text, false) IS NOT NULL);
+
+
+statement ok
+CREATE TABLE scc_rows WITH (row_group_size = 2048) AS SELECT i AS a FROM range(40000) t(i);
+
+
+query
+SELECT count(cast_to_type(a, NULL::scc_d)) AS rows FROM scc_rows;
+----
+rows
+40000
+
+
+query
+SELECT count(replace_type(a, NULL::BIGINT, NULL::scc_d)) AS rows FROM scc_rows;
+----
+rows
+40000
+
+
+query
+SELECT count(json_transform('{"x": ' || a || '}', '{"x": "scc_d"}').x) AS rows FROM scc_rows;
+----
+rows
+40000
+
+
+query
+SELECT count(from_json('[' || a || ']', '["scc_d"]')) AS rows FROM scc_rows;
+----
+rows
+40000
+
+
+query
+SELECT count(({'x': a}::STRUCT(x scc_d)).x) AS structs, count(map([a], [a])::MAP(BIGINT, scc_d)) AS maps, count(TRY_CAST(a AS scc_d)) AS tried FROM scc_rows;
+----
+structs	maps	tried
+40000	40000	40000
+
+
+query
+SELECT count(a) AS rows FROM scc_rows WHERE list_sum(list_transform([a], lambda x: x::scc_d::BIGINT)) >= 0;
+----
+rows
+40000
+
+
+statement count 40000
+COPY (SELECT a FROM scc_rows ORDER BY a) TO '${__TEST_DIR__}/scc.csv';
+
+
+statement count 40000
+COPY (SELECT a FROM scc_rows ORDER BY a) TO '${__TEST_DIR__}/scc.json';
+
+
+query
+SELECT count(a) AS rows FROM read_csv('${__TEST_DIR__}/scc.csv', columns = {'a': 'scc_d'}, buffer_size = 40000);
+----
+rows
+40000
+
+
+query
+SELECT count(a) AS rows FROM read_json('${__TEST_DIR__}/scc.json', columns = {'a': 'scc_d'}, maximum_object_size = 4096);
+----
+rows
+40000
+
+
+statement ok
+CREATE TABLE scc_copied (a scc_d);
+
+
+statement count 40000
+COPY scc_copied FROM '${__TEST_DIR__}/scc.csv';
+
+
+statement ok
+CREATE INDEX scc_index ON scc_rows USING inverted ((a::scc_d));
+
+
+statement count 40000
+INSERT INTO scc_rows SELECT a FROM scc_rows;
+
+
+statement ok
+CREATE TABLE scc_documents (doc JSON);
+
+
+statement ok
+CREATE INDEX scc_document_index ON scc_documents USING inverted ((json_transform(doc, '{"a": "scc_d"}').a));
+
+
+statement count 80000
+INSERT INTO scc_documents SELECT json_object('a', a) FROM scc_rows;
+
+
+query
+SELECT count(*) AS rows FROM scc_document_index;
+----
+rows
+80000
+
+
+statement ok
+CREATE VIEW scc_v AS SELECT a, a::scc_d AS d FROM scc_rows;
+
+
+statement ok
+CREATE INDEX scc_view_index ON scc_v USING inverted (a, (a::scc_d));
+
+
+query
+SELECT count(*) AS rows FROM scc_view_index;
+----
+rows
+80000
+
+
+statement ok
+ALTER TABLE scc_copied ADD COLUMN b scc_d DEFAULT 5;
+
+
+query
+SELECT count(*) AS rows, min(b::BIGINT) AS low, max(b::BIGINT) AS high FROM scc_copied;
+----
+rows	low	high
+40000	5	5
+
+
+# rows that another session adds while the check is added are checked at COMMIT
+statement ok
+CREATE TABLE scc_busy WITH (row_group_size = 2048) AS SELECT i AS a FROM range(100) t(i);
+
+
+connection adds
+statement ok
+BEGIN;
+
+
+connection adds
+statement ok
+ALTER TABLE scc_busy ADD CONSTRAINT scc_added CHECK (set_config('scc.b' || a % 100, a::text, false) IS NOT NULL);
+
+
+connection writes
+statement count 40000
+INSERT INTO scc_busy SELECT i FROM range(100, 40100) t(i);
+
+
+connection adds
+statement ok
+COMMIT;
+
+
+connection adds
+query
+SELECT current_setting('scc.b7')::BIGINT >= 100 AS checked, (current_setting('scc.b7')::BIGINT - 7) % 100 AS rest;
+----
+checked	rest
+t	0
+
+
+connection adds
+statement ok
+ALTER TABLE scc_busy DROP CONSTRAINT scc_added;
+
+
+connection adds
+statement ok
+BEGIN;
+
+
+connection adds
+statement ok
+ALTER TABLE scc_busy ADD CONSTRAINT scc_positive CHECK (a >= 0);
+
+
+connection writes
+statement ok
+INSERT INTO scc_busy SELECT -1 - i FROM range(5000) t(i);
+
+
+connection adds
+statement error (23514)
+COMMIT;
+
+
+statement ok
+DROP TABLE scc_busy;
+
+
+statement ok
+CREATE DOMAIN scc_origin AS TEXT CHECK (pg_replication_origin_create(VALUE) IS NOT NULL);
+
+
+statement ok
+CREATE TABLE scc_names WITH (row_group_size = 2048) AS SELECT 'scc_${__DATABASE__}_' || i AS name FROM range(10000) t(i);
+
+
+query
+SELECT count(name::scc_origin) AS created FROM scc_names WHERE name LIKE '%0';
+----
+created
+1000
+
+
+query
+SELECT count(*) AS dropped FROM (SELECT pg_replication_origin_drop(roname) FROM pg_replication_origin WHERE starts_with(roname, 'scc_${__DATABASE__}_'));
+----
+dropped
+1000
+
+
+statement ok
+DROP VIEW scc_v CASCADE;
+
+
+statement ok
+DROP TABLE scc_rows, scc_copied, scc_documents, scc_names;
+
+
+statement ok
+DROP DOMAIN scc_d, scc_origin;

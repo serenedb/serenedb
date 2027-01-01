@@ -25,6 +25,8 @@
 #include <simdjson.h>
 
 #include <cstdint>
+#include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -32,15 +34,9 @@
 #include "iresearch/utils/geo/coding.hpp"
 
 class S2LatLng;
-class S2Loop;
-class S2Polyline;
-class S2Polygon;
 class Encoder;
 
 namespace irs::geo {
-
-class S2MultiPointRegion;
-class S2MultiPolylineRegion;
 
 class ShapeContainer;
 
@@ -100,6 +96,10 @@ Type ParseType(simdjson::ondemand::object& object) noexcept;
 ///   "type": "Point",
 ///   "coordinates": [lon, lat]
 void ParsePoint(simdjson::ondemand::value json, S2LatLng& region);
+
+bool ParseLatLng(simdjson::ondemand::value json,
+                 std::span<const std::string> latitude,
+                 std::span<const std::string> longitude, S2LatLng& point);
 
 template<bool Valid = true>
 void ParseRegion(simdjson::ondemand::value json, ShapeContainer& region,

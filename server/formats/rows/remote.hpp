@@ -29,7 +29,8 @@ class RemoteRowSource final : public RowSource {
  public:
   RemoteRowSource(FileHandle& handle, idx_t size, Allocator& allocator,
                   TaskScheduler& scheduler,
-                  QueryContext context = QueryContext());
+                  QueryContext context = QueryContext())
+    : file(handle, size, allocator, scheduler, context) {}
 
   idx_t Read(char* data, idx_t count, idx_t offset) const final;
   std::unique_ptr<RowSourceCursor> Cursor() final;

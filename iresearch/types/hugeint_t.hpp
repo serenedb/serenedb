@@ -17,14 +17,13 @@
 #include <bit>
 #include <compare>
 #include <string>
+#include <utility>
 
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
-
-// Forward declaration to allow conversion between hugeint and uhugeint
-struct uhugeint_t;  // NOLINT: use numeric casing
 
 struct hugeint_t {  // NOLINT: use numeric casing
  public:
@@ -58,24 +57,24 @@ struct hugeint_t {  // NOLINT: use numeric casing
   }
 
   static hugeint_t DivMod(hugeint_t lhs, hugeint_t rhs, hugeint_t& remainder) {
-    if (lhs.FitsInt64() && rhs.FitsInt64() && rhs.lower != 0 &&
-        rhs.lower != ~uint64_t(0)) {
+    if (DividesInt64(lhs, rhs)) {
       const auto left = static_cast<int64_t>(lhs.lower);
       const auto right = static_cast<int64_t>(rhs.lower);
       remainder = hugeint_t(left % right);
       return hugeint_t(left / right);
     }
-    const auto lhs_sign = lhs.SignMask();
-    const auto rhs_sign = rhs.SignMask();
     absl::uint128 rest;
-    const auto quotient = uhugeint_t::DivModUint128(
-      WithSign(lhs.ToUint128(), lhs_sign).ToUint128(),
-      WithSign(rhs.ToUint128(), rhs_sign).ToUint128(), rest);
-    remainder = WithSign(rest, lhs_sign);
-    return WithSign(quotient, lhs_sign ^ rhs_sign);
+    const auto quotient = DivModUint128(lhs, rhs, rest);
+    remainder = FromUint128(rest);
+    return FromUint128(quotient);
   }
 
   std::string ToString() const;
+
+  template<typename Sink>
+  friend void AbslStringify(Sink& sink, const hugeint_t& value) {
+    sink.Append(value.ToString());
+  }
 
   // comparison operators
   bool operator==(const hugeint_t& rhs) const {
@@ -86,37 +85,25 @@ struct hugeint_t {  // NOLINT: use numeric casing
   }
 
   // arithmetic operators
-  hugeint_t operator+(const hugeint_t& rhs) const {
-#if defined(__clang__)
-    unsigned long long carry;
-    const auto low = __builtin_addcll(lower, rhs.lower, 0, &carry);
-    const auto high =
-      __builtin_addcll(static_cast<uint64_t>(upper),
-                       static_cast<uint64_t>(rhs.upper), carry, &carry);
-#else
-    const auto low = lower + rhs.lower;
-    const auto high = static_cast<uint64_t>(upper) +
-                      static_cast<uint64_t>(rhs.upper) + (low < lower);
-#endif
-    return hugeint_t(static_cast<int64_t>(high), low);
-  }
   hugeint_t operator-(const hugeint_t& rhs) const {
     const auto low = lower - rhs.lower;
     const auto high = static_cast<uint64_t>(upper) -
                       static_cast<uint64_t>(rhs.upper) - (lower < rhs.lower);
     return hugeint_t(static_cast<int64_t>(high), low);
   }
-  hugeint_t operator*(const hugeint_t& rhs) const {
-    return FromUint128(ToUint128() * rhs.ToUint128());
-  }
   hugeint_t operator/(const hugeint_t& rhs) const {
-    hugeint_t remainder;
-    return DivMod(*this, rhs, remainder);
+    if (DividesInt64(*this, rhs)) {
+      return hugeint_t(static_cast<int64_t>(lower) /
+                       static_cast<int64_t>(rhs.lower));
+    }
+    return FromUint128(Quotient(*this, rhs));
   }
   hugeint_t operator%(const hugeint_t& rhs) const {
-    hugeint_t remainder;
-    DivMod(*this, rhs, remainder);
-    return remainder;
+    if (DividesInt64(*this, rhs)) {
+      return hugeint_t(static_cast<int64_t>(lower) %
+                       static_cast<int64_t>(rhs.lower));
+    }
+    return FromUint128(Remainder(*this, rhs));
   }
   hugeint_t operator-() const {
     const auto low = uint64_t(0) - lower;
@@ -151,69 +138,63 @@ struct hugeint_t {  // NOLINT: use numeric casing
     return hugeint_t(static_cast<int64_t>(top & keep),
                      shift & 64 ? 0 : low & keep);
   }
-  hugeint_t operator&(const hugeint_t& rhs) const {
-    return hugeint_t(upper & rhs.upper, lower & rhs.lower);
+  //! Doesn't check for overflow
+  template<typename T>
+    requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
+  explicit operator T() const {
+    return static_cast<T>(lower);
   }
-  hugeint_t operator|(const hugeint_t& rhs) const {
-    return hugeint_t(upper | rhs.upper, lower | rhs.lower);
-  }
-  hugeint_t operator^(const hugeint_t& rhs) const {
-    return hugeint_t(upper ^ rhs.upper, lower ^ rhs.lower);
-  }
-  hugeint_t operator~() const { return hugeint_t(~upper, ~lower); }
-
-  // in-place operators
-  hugeint_t& operator+=(const hugeint_t& rhs) { return *this = *this + rhs; }
-  hugeint_t& operator-=(const hugeint_t& rhs) { return *this = *this - rhs; }
-  hugeint_t& operator*=(const hugeint_t& rhs) { return *this = *this * rhs; }
-  hugeint_t& operator/=(const hugeint_t& rhs) { return *this = *this / rhs; }
-  hugeint_t& operator%=(const hugeint_t& rhs) { return *this = *this % rhs; }
-  hugeint_t& operator>>=(const hugeint_t& rhs) { return *this = *this >> rhs; }
-  hugeint_t& operator<<=(const hugeint_t& rhs) { return *this = *this << rhs; }
-  hugeint_t& operator&=(const hugeint_t& rhs) { return *this = *this & rhs; }
-  hugeint_t& operator|=(const hugeint_t& rhs) { return *this = *this | rhs; }
-  hugeint_t& operator^=(const hugeint_t& rhs) { return *this = *this ^ rhs; }
-
-  // boolean operators
-  explicit operator bool() const { return upper != 0 || lower != 0; }
-  bool operator!() const { return upper == 0 && lower == 0; }
-
-  // cast operators -- doesn't check bounds/overflow/underflow
-  explicit operator uint8_t() const { return static_cast<uint8_t>(lower); }
-  explicit operator uint16_t() const { return static_cast<uint16_t>(lower); }
-  explicit operator uint32_t() const { return static_cast<uint32_t>(lower); }
-  explicit operator uint64_t() const { return lower; }
-  explicit operator int8_t() const { return static_cast<int8_t>(lower); }
-  explicit operator int16_t() const { return static_cast<int16_t>(lower); }
-  explicit operator int32_t() const { return static_cast<int32_t>(lower); }
-  explicit operator int64_t() const { return static_cast<int64_t>(lower); }
+  explicit operator bool() const { return (upper | lower) != 0; }
   explicit operator uhugeint_t() const;
 
+  //! All bits of `sign` are set, or none
+  static constexpr absl::uint128 NegateIf(absl::uint128 value,
+                                          absl::uint128 sign) {
+    return (value + sign) ^ sign;
+  }
+  constexpr absl::uint128 Magnitude() const {
+    return NegateIf(ToUint128(), SignMask());
+  }
   constexpr bool FitsInt64() const {
     return upper == (static_cast<int64_t>(lower) >> 63);
   }
 
  private:
-  constexpr uint64_t SignMask() const {
-    return static_cast<uint64_t>(upper >> 63);
+  //! The instruction fails for a divisor of 0 and can fail for one of -1
+  static constexpr bool DividesInt64(const hugeint_t& lhs,
+                                     const hugeint_t& rhs) {
+    return lhs.FitsInt64() && rhs.FitsInt64() && rhs.lower + 1 > 1;
   }
-  static constexpr hugeint_t WithSign(absl::uint128 value, uint64_t sign) {
-    const auto flipped_low = absl::Uint128Low64(value) ^ sign;
-    const auto high =
-      (absl::Uint128High64(value) ^ sign) - sign - (flipped_low < sign);
-    return hugeint_t(static_cast<int64_t>(high), flipped_low - sign);
+  IRS_FORCE_INLINE static absl::uint128 DivModUint128(
+    hugeint_t lhs, hugeint_t rhs, absl::uint128& remainder) {
+    const auto lhs_sign = lhs.SignMask();
+    const auto rhs_sign = rhs.SignMask();
+    absl::uint128 rest;
+    const auto quotient =
+      uhugeint_t::DivModUint128(NegateIf(lhs.ToUint128(), lhs_sign),
+                                NegateIf(rhs.ToUint128(), rhs_sign), rest);
+    remainder = NegateIf(rest, lhs_sign);
+    return NegateIf(quotient, lhs_sign ^ rhs_sign);
+  }
+  IRS_NO_INLINE static absl::uint128 Quotient(hugeint_t lhs, hugeint_t rhs) {
+    absl::uint128 remainder;
+    return DivModUint128(lhs, rhs, remainder);
+  }
+  IRS_NO_INLINE static absl::uint128 Remainder(hugeint_t lhs, hugeint_t rhs) {
+    absl::uint128 remainder;
+    DivModUint128(lhs, rhs, remainder);
+    return remainder;
+  }
+  //! All bits are set for a negative number
+  constexpr absl::uint128 SignMask() const {
+    const auto sign = static_cast<uint64_t>(upper >> 63);
+    return absl::MakeUint128(sign, sign);
   }
 };
+
+template<typename H>
+H AbslHashValue(H state, const hugeint_t& value) {
+  return H::combine(std::move(state), value.ToInt128());
+}
 
 }  // namespace duckdb
-namespace std {
-
-template<>
-struct hash<duckdb::hugeint_t> {
-  size_t operator()(const duckdb::hugeint_t& val) const {
-    using std::hash;
-    return hash<int64_t>{}(val.upper) ^ hash<uint64_t>{}(val.lower);
-  }
-};
-
-}  // namespace std

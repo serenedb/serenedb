@@ -11,12 +11,16 @@
 
 #include "server/execution/operator.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -41,23 +45,10 @@ PhysicalOperator::PhysicalOperator(PhysicalPlan& physical_plan,
     types(std::move(types)),
     estimated_cardinality(estimated_cardinality) {}
 
-std::string PhysicalOperator::GetName() const {
-  return std::string(PhysicalOperatorToString(type));
-}
-
 std::string PhysicalOperator::ToString(
   optional_ptr<ClientContext> context,
   const ProfilerPrintFormat& format) const {
-  auto renderer = context ? TreeRenderer::CreateRenderer(*context, format)
-                          : TreeRenderer::CreateRenderer(format);
-  if (!renderer) {
-    // formats without output (e.g. "no_output") render nothing
-    return std::string();
-  }
-  StringTreeRenderer ss;
-  auto tree = RenderTree::CreateRenderTree(*this);
-  renderer->ToStream(*tree, ss);
-  return ss.str();
+  return TreeRenderer::RenderPlan(*this, context, format);
 }
 
 // LCOV_EXCL_START
@@ -68,7 +59,7 @@ std::vector<std::reference_wrapper<const PhysicalOperator>>
 PhysicalOperator::GetChildren() const {
   std::vector<std::reference_wrapper<const PhysicalOperator>> result;
   for (auto& child : children) {
-    result.push_back(child.get());
+    result.emplace_back(child.get());
   }
   return result;
 }
@@ -89,11 +80,7 @@ void PhysicalOperator::SetEstimatedCardinality(
 
 InsertionOrderPreservingMap<ExplainValue> PhysicalOperator::ParamsToValue()
   const {
-  InsertionOrderPreservingMap<ExplainValue> result;
-  for (auto& entry : ParamsToString()) {
-    result[entry.first] = std::move(entry.second);
-  }
-  return result;
+  return ToExplainValues(ParamsToString());
 }
 
 idx_t PhysicalOperator::EstimatedThreadCount() const {
@@ -156,42 +143,31 @@ OperatorResultType PhysicalOperator::Execute(ExecutionContext& context,
                                              DataChunk& input, DataChunk& chunk,
                                              GlobalOperatorState& gstate,
                                              OperatorState& state) const {
-  throw InternalException("Calling Execute on a node that is not an operator!");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Calling Execute on a node that is not an operator!"));
 }
 
 OperatorFinalizeResultType PhysicalOperator::FinalExecute(
   ExecutionContext& context, DataChunk& chunk, GlobalOperatorState& gstate,
   OperatorState& state) const {
-  throw InternalException(
-    "Calling FinalExecute on a node that is not an operator!");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Calling FinalExecute on a node that is not an operator!"));
 }
 
 OperatorFinalResultType PhysicalOperator::OperatorFinalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorFinalizeInput& input) const {
-  throw InternalException(
-    "Calling FinalExecute on a node that is not an operator!");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Calling FinalExecute on a node that is not an operator!"));
 }
 // LCOV_EXCL_STOP
 
 //===--------------------------------------------------------------------===//
 // Source
 //===--------------------------------------------------------------------===//
-std::unique_ptr<LocalSourceState> PhysicalOperator::GetLocalSourceState(
-  ExecutionContext& context, GlobalSourceState& gstate) const {
-  return std::make_unique<LocalSourceState>();
-}
-
-std::unique_ptr<GlobalSourceState> PhysicalOperator::GetGlobalSourceState(
-  ClientContext& context) const {
-  return std::make_unique<GlobalSourceState>();
-}
-
-std::unique_ptr<GlobalSourceState> PhysicalOperator::GetGlobalSourceState(
-  ClientContext& context, const OperatorPartitionInfo& partition_info) const {
-  (void)partition_info;
-  return GetGlobalSourceState(context);
-}
 
 // LCOV_EXCL_START
 SourceResultType PhysicalOperator::GetData(ExecutionContext& context,
@@ -203,26 +179,22 @@ SourceResultType PhysicalOperator::GetData(ExecutionContext& context,
 SourceResultType PhysicalOperator::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  throw InternalException(
-    "Calling GetDataInternal on a node that is not a source!");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Calling GetDataInternal on a node that is not a source!"));
 }
 
 OperatorPartitionData PhysicalOperator::GetPartitionData(
   ExecutionContext& context, DataChunk& chunk, GlobalSourceState& gstate,
   LocalSourceState& lstate, const OperatorPartitionInfo& partition_info) const {
-  throw InternalException(
-    "Calling GetPartitionData on a node that does not support it");
-}
-
-TableFunctionParallelism PhysicalOperator::SourceParallelism() const {
-  return TableFunctionParallelism::SELF_MANAGED_PARALLELISM;
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Calling GetPartitionData on a node that does not support it"));
 }
 
 ProgressData PhysicalOperator::GetProgress(ClientContext& context,
                                            GlobalSourceState& gstate) const {
-  ProgressData res;
-  res.SetInvalid();
-  return res;
+  return ProgressData::Unknown();
 }
 
 void PhysicalOperator::SourceFinished(ClientContext& context,
@@ -242,44 +214,11 @@ void PhysicalOperator::LocalSourceFinished(ExecutionContext& context,
 SinkResultType PhysicalOperator::Sink(ExecutionContext& context,
                                       DataChunk& chunk,
                                       OperatorSinkInput& input) const {
-  throw InternalException("Calling Sink on a node that is not a sink!");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Calling Sink on a node that is not a sink!"));
 }
 
 // LCOV_EXCL_STOP
-
-SinkCombineResultType PhysicalOperator::Combine(
-  ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  return SinkCombineResultType::FINISHED;
-}
-
-void PhysicalOperator::PrepareFinalize(ClientContext& context,
-                                       GlobalSinkState& sink_state) const {}
-
-SinkFinalizeType PhysicalOperator::Finalize(
-  Pipeline& pipeline, Event& event, ClientContext& context,
-  OperatorSinkFinalizeInput& input) const {
-  return SinkFinalizeType::READY;
-}
-
-SinkNextBatchType PhysicalOperator::NextBatch(
-  ExecutionContext& context, OperatorSinkNextBatchInput& input) const {
-  return SinkNextBatchType::READY;
-}
-
-SinkNextBatchType PhysicalOperator::UpdateMinBatchIndex(
-  ExecutionContext& context, OperatorSinkNextBatchInput& input) const {
-  return SinkNextBatchType::READY;
-}
-
-std::unique_ptr<LocalSinkState> PhysicalOperator::GetLocalSinkState(
-  ExecutionContext& context) const {
-  return std::make_unique<LocalSinkState>();
-}
-
-std::unique_ptr<GlobalSinkState> PhysicalOperator::GetGlobalSinkState(
-  ClientContext& context) const {
-  return std::make_unique<GlobalSinkState>();
-}
 
 idx_t PhysicalOperator::GetMaxThreadMemory(ClientContext& context) {
   // Memory usage per thread should scale with max mem / num threads
@@ -328,7 +267,8 @@ void PhysicalOperator::BuildPipelines(Pipeline& current,
   }
 
   if (children.size() != 1) {
-    throw InternalException("Operator not supported in BuildPipelines");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Operator not supported in BuildPipelines"));
   }
 
   if (IsSink()) {
@@ -360,16 +300,17 @@ PhysicalOperator::GetSources() const {
   std::vector<std::reference_wrapper<const PhysicalOperator>> result;
   if (!IsSink() && children.empty()) {
     // Operator is a source.
-    result.push_back(*this);
+    result.emplace_back(*this);
     return result;
   }
 
   if (children.size() != 1) {
-    throw InternalException("Operator not supported in GetSource");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Operator not supported in GetSource"));
   }
 
   if (IsSink()) {
-    result.push_back(*this);
+    result.emplace_back(*this);
     return result;
   }
 
@@ -389,7 +330,7 @@ bool PhysicalOperator::AllSourcesSupport(
 }
 
 void PhysicalOperator::Verify() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   auto sources = GetSources();
   D_ASSERT(!sources.empty());
@@ -399,40 +340,13 @@ void PhysicalOperator::Verify() {
 #endif
 }
 
-bool CachingPhysicalOperator::CanCacheType(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::LIST:
-    case LogicalTypeId::MAP:
-    case LogicalTypeId::ARRAY:
-    case LogicalTypeId::VARIANT:
-      return false;
-    case LogicalTypeId::STRUCT:
-    case LogicalTypeId::TUPLE: {
-      auto& entries = StructType::GetChildTypes(type);
-      for (auto& entry : entries) {
-        if (!CanCacheType(entry.second)) {
-          return false;
-        }
-      }
-      return true;
-    }
-    default:
-      return true;
-  }
-}
-
 CachingPhysicalOperator::CachingPhysicalOperator(
   PhysicalPlan& physical_plan, PhysicalOperatorType type,
   std::vector<LogicalType> types_p, idx_t estimated_cardinality)
   : PhysicalOperator(physical_plan, type, std::move(types_p),
                      estimated_cardinality) {
-  caching_supported = true;
-  for (auto& col_type : types) {
-    if (!CanCacheType(col_type)) {
-      caching_supported = false;
-      break;
-    }
-  }
+  caching_supported =
+    absl::c_none_of(types, TypeVisitor::HoldsLists<LogicalTypeId::ARRAY>);
 }
 
 enum class CachingPhysicalOperatorExecuteMode : uint8_t {

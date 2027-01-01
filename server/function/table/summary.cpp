@@ -61,7 +61,7 @@ static OperatorResultType SummaryFunction(ExecutionContext& context,
                       text.IsValid() ? text.GetValue().AsView() : "NULL",
                       col_idx + 1 < texts.size() ? ", " : "");
     }
-    summary_val += "]";
+    summary_val += ']';
     writer.WriteValue(string_t(
       summary_val.c_str(), UnsafeNumericCast<uint32_t>(summary_val.size())));
   }

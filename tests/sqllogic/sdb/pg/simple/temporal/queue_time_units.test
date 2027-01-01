@@ -1,0 +1,140 @@
+control substitution on
+
+statement ok
+CREATE TABLE queue_times (elapsed TIME_NS, local_clock TIMETZ);
+
+statement ok
+INSERT INTO queue_times VALUES (TIME_NS '11:45:12.123456789', TIMETZ '11:45:12.123456+05:30');
+
+foreach clock elapsed local_clock
+
+statement ok
+PREPARE ${clock} AS
+SELECT date_part(part, ${clock}) AS time_part
+FROM queue_times CROSS JOIN (VALUES ($1::TEXT)) t(part);
+
+statement error
+EXECUTE ${clock}('year');
+----
+db error: ERROR: "time" units "year" not recognized
+
+
+statement error
+EXECUTE ${clock}('quarter');
+----
+db error: ERROR: "time" units "quarter" not recognized
+
+
+statement error
+EXECUTE ${clock}('month');
+----
+db error: ERROR: "time" units "month" not recognized
+
+
+statement error
+EXECUTE ${clock}('dow');
+----
+db error: ERROR: "time" units "dow" not recognized
+
+
+statement error
+EXECUTE ${clock}('isoyear');
+----
+db error: ERROR: "time" units "isoyear" not recognized
+
+
+statement error
+EXECUTE ${clock}('day');
+----
+db error: ERROR: "time" units "day" not recognized
+
+
+statement error
+EXECUTE ${clock}('isodow');
+----
+db error: ERROR: "time" units "isodow" not recognized
+
+
+statement error
+EXECUTE ${clock}('doy');
+----
+db error: ERROR: "time" units "doy" not recognized
+
+
+statement error
+EXECUTE ${clock}('week');
+----
+db error: ERROR: "time" units "week" not recognized
+
+
+statement error
+EXECUTE ${clock}('yearweek');
+----
+db error: ERROR: "time" units "yearweek" not recognized
+
+
+statement error
+EXECUTE ${clock}('era');
+----
+db error: ERROR: "time" units "era" not recognized
+
+
+endloop
+
+statement error
+EXECUTE local_clock('decade');
+----
+db error: ERROR: "time" units "decade" not recognized
+
+
+statement error
+EXECUTE local_clock('century');
+----
+db error: ERROR: "time" units "century" not recognized
+
+
+statement error
+EXECUTE local_clock('millennium');
+----
+db error: ERROR: "time" units "millennium" not recognized
+
+
+foreach part decade century millennium
+
+statement error
+EXECUTE elapsed('${part}');
+----
+db error: ERROR: "time" units "year" not recognized
+
+
+endloop
+
+statement error
+EXECUTE elapsed('julian');
+----
+db error: ERROR: "time_ns" units "julian" not recognized
+
+
+statement error
+EXECUTE local_clock('julian');
+----
+db error: ERROR: "time_tz" units "julian" not recognized
+
+
+query
+EXECUTE elapsed('microseconds');
+----
+time_part
+12123456
+
+query
+EXECUTE local_clock('timezone');
+----
+time_part
+19800
+
+statement ok
+DEALLOCATE elapsed;
+
+statement ok
+DEALLOCATE local_clock;

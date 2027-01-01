@@ -65,7 +65,7 @@ class MarkdownReader {
     // Content mode options (Issue #8)
     std::string content_mode = "minimal";  // "minimal", "full", or "smart"
     idx_t max_content_length = 0;  // For smart mode (0 = auto, uses 2000 chars)
-    std::string section_filter = "";  // Fragment filter (#section-id)
+    std::string section_filter;    // Fragment filter (#section-id)
   };
 
   /**

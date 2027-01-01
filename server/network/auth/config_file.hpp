@@ -37,6 +37,7 @@ inline constinit std::atomic<uint64_t> gPublishedRules{0};
 
 struct AuthToken {
   std::string value;
+  std::string written;
   bool quoted = false;
   std::unique_ptr<re2::RE2> regex;
 };
@@ -71,6 +72,8 @@ inline bool IsMemberCheck(const AuthToken& token) {
 }
 
 std::string ToUtf8(std::string text);
+
+std::vector<std::string> ToUtf8(std::vector<std::string> texts);
 
 std::string LocateAuthPath(std::string_view from, std::string_view name);
 
@@ -119,6 +122,7 @@ class AuthConfig {
       return ToUtf8(std::move(error));
     }
     auto parsed = _parse(text, _path, error);
+    text = ToUtf8(std::move(text));
     if (!error.empty()) {
       return ToUtf8(absl::StrCat(_what, " config file '", _path, "': ", error));
     }

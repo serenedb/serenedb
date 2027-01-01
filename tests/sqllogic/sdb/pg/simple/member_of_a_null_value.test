@@ -1,0 +1,50 @@
+# A member of a NULL struct or union has its type
+
+query
+SELECT pg_typeof((NULL::STRUCT(x INT[], y DATE)).x) AS field, pg_typeof(struct_extract(NULL::STRUCT(x INT[], y DATE), 'y')) AS by_name, pg_typeof(struct_extract_at(NULL::STRUCT(x INT[], y DATE), 1)) AS by_place, pg_typeof((NULL::UNION(a INT, b TEXT)).b) AS member, pg_typeof(union_extract(NULL::UNION(a INT, b TEXT), 'a')) AS extracted;
+----
+field	by_name	by_place	member	extracted
+integer[]	date	integer[]	text	integer
+
+
+query
+SELECT pg_typeof((NULL::TUPLE(INT, DATE))[2]) AS in_tuple, pg_typeof(struct_extract_at(NULL::TUPLE(INT, DATE), 1)) AS at, pg_typeof(struct_extract(CASE WHEN false THEN row(1, 'a'::TEXT) END, 2)) AS in_row, pg_typeof((NULL::VARIANT).a) AS in_variant, pg_typeof((NULL::VARIANT)[1]) AS element, typeof(union_tag(NULL::UNION(a INT, b TEXT))) AS tag;
+----
+in_tuple	at	in_row	in_variant	element	tag
+date	integer	text	variant	variant	ENUM('a', 'b')
+
+
+query
+SELECT pg_typeof(struct_extract("struct" := NULL::STRUCT(a INT), entry := 'a')) AS named, pg_typeof(struct_extract(NULL::STRUCT(a INT), entry := 'a')) AS half_named, pg_typeof(struct_extract(NULL::STRUCT(a INT), 'a'::NAME)) AS by_a_name, pg_typeof(struct_extract(NULL::STRUCT(a INT), lower('A'))) AS computed, pg_typeof(list_extract(NULL::INT[], 1)) AS of_a_list;
+----
+named	half_named	by_a_name	computed	of_a_list
+integer	integer	integer	integer	integer
+
+
+# Without a type, or without such a member, there is nothing to go by
+query
+SELECT struct_extract(NULL, 'a') IS NULL AS untyped, struct_extract(NULL::VARIANT, 'a') IS NULL AS variant, struct_extract(NULL::STRUCT(a INT), NULL::TEXT) IS NULL AS no_member, struct_extract({'a': 1}, NULL) IS NULL AS untyped_member, json_transform(NULL::JSON, 'no structure') IS NULL AS json;
+----
+untyped	variant	no_member	untyped_member	json
+t	t	t	t	t
+
+
+query
+SELECT (NULL::STRUCT(a INT)).b IS NULL AS unknown, struct_extract(NULL::STRUCT(a INT), '') IS NULL AS unnamed, struct_extract_at(NULL::STRUCT(a INT), 2) IS NULL AS too_far, struct_extract_at(NULL::STRUCT(a INT), 0) IS NULL AS too_early, struct_extract_at(NULL::TUPLE(INT), 2) IS NULL AS past_tuple, struct_extract(NULL::TUPLE(INT), 'a') IS NULL AS no_names, union_extract(NULL::UNION(a INT), 'b') IS NULL AS no_such, union_extract(NULL::UNION(a INT), '') IS NULL AS tag;
+----
+unknown	unnamed	too_far	too_early	past_tuple	no_names	no_such	tag
+t	t	t	t	t	t	t	t
+
+
+query
+SELECT struct_extract(NULL::STRUCT(a INT), 1) IS NULL AS by_place, (NULL::STRUCT(a INT))[1] IS NULL AS as_element;
+----
+by_place	as_element
+t	t
+
+
+query
+SELECT upper("string" := NULL) IS NULL AS named, pg_typeof(upper("string" := NULL)) AS type, union_extract(NULL::UNION(a INT, b TEXT), NULL) IS NULL AS no_name;
+----
+named	type	no_name
+t	text	t

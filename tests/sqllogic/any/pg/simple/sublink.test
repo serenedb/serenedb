@@ -124,7 +124,7 @@ WHERE EXISTS(
 name	iq
 
 
-query
+query ?? rowsort
 WITH networth AS (
   SELECT
     guy AS name,
@@ -141,8 +141,8 @@ WHERE networth.name IN (
 );
 ----
 name	total_money
-pudge	150
 deadinside	200
+pudge	150
 
 
 query ?? rowsort

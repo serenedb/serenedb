@@ -21,7 +21,9 @@ class BoundConjunctionExpression : public Expression {
     ExpressionClass::BOUND_CONJUNCTION;
 
  public:
-  explicit BoundConjunctionExpression(ExpressionType type);
+  explicit BoundConjunctionExpression(ExpressionType type)
+    : Expression(type, ExpressionClass::BOUND_CONJUNCTION,
+                 LogicalType::BOOLEAN) {}
   BoundConjunctionExpression(ExpressionType type,
                              std::unique_ptr<Expression> left,
                              std::unique_ptr<Expression> right);
@@ -29,6 +31,10 @@ class BoundConjunctionExpression : public Expression {
   //! Returns a lone child as is
   static std::unique_ptr<Expression> Create(
     ExpressionType type, std::vector<std::unique_ptr<Expression>> children);
+  //! Returns the other side as is when one of them is missing
+  static std::unique_ptr<Expression> Combine(ExpressionType type,
+                                             std::unique_ptr<Expression> left,
+                                             std::unique_ptr<Expression> right);
 
  public:
   const std::vector<std::unique_ptr<Expression>>& GetChildren() const {
@@ -41,7 +47,7 @@ class BoundConjunctionExpression : public Expression {
 
   bool Equals(const BaseExpression& other) const override;
 
-  bool PropagatesNullValues() const override;
+  bool PropagatesNullValues() const override { return false; }
 
   std::unique_ptr<Expression> Copy() const override;
 

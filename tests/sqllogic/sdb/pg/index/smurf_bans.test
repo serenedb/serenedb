@@ -1,0 +1,42 @@
+statement ok
+CREATE TABLE draft(hero TEXT, team TEXT, slot INT, first_slot INT, last_slot INT);
+
+statement count 2
+INSERT INTO draft VALUES ('Pudge', 'Dire', 1, 5, 1), ('Pudge', 'Radiant', 5, 1, 5);
+
+statement ok
+CREATE UNIQUE INDEX no_smurfs ON draft ((collate_noaccent(hero)), (icu_collate_en_us(team)))
+WHERE slot BETWEEN SYMMETRIC first_slot AND last_slot;
+
+statement count 3
+INSERT INTO draft VALUES
+    ('Püdgé', 'Dire', 2, 1, 5),
+    ('Pudgé', 'Radiant', 3, 5, 1),
+    ('PUDGE', 'Dire', 4, 1, 5),
+    ('Pudgé', 'Dire', 6, 5, 1),
+    ('Püdge', 'Radiant', 7, NULL, NULL)
+ON CONFLICT DO NOTHING;
+
+query
+SELECT slot, hero, team, collate_noaccent(hero) = collate_noaccent('Pudge') AS same_hero,
+       icu_collate_en_us(team) = icu_sort_key('Dire', 'en_US') AS is_dire,
+       slot BETWEEN SYMMETRIC first_slot AND last_slot AS in_draft
+FROM draft ORDER BY slot;
+----
+slot	hero	team	same_hero	is_dire	in_draft
+1	Pudge	Dire	t	t	t
+4	PUDGE	Dire	f	t	t
+5	Pudge	Radiant	t	f	t
+6	Pudgé	Dire	t	t	f
+7	Püdge	Radiant	t	f	NULL
+
+query
+SELECT min(slot) AS first_pick, count(*) AS copies,
+       collate_noaccent(hero) = collate_noaccent('Pudge') AS same_hero
+FROM draft GROUP BY collate_noaccent(hero), icu_collate_en_us(team)
+ORDER BY first_pick;
+----
+first_pick	copies	same_hero
+1	2	t
+4	1	f
+5	2	t

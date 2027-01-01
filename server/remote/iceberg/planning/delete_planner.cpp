@@ -41,7 +41,8 @@ std::vector<idx_t> IcebergDeletePlanner::GetDeleteManifestsForDataFile(
 }
 
 bool IcebergDeletePlanner::DeleteEntryMatchesFilters(
-  const IcebergDeletePlanningContext& context, idx_t delete_manifest_idx,
+  const IcebergDeletePlanningContext& context, IcebergFilePruner& pruner,
+  idx_t delete_manifest_idx,
   const IcebergManifestEntry& delete_manifest_entry) {
   if (!context.delete_manifest_matches[delete_manifest_idx]) {
     return false;
@@ -49,15 +50,14 @@ bool IcebergDeletePlanner::DeleteEntryMatchesFilters(
   if (!context.table_filters.HasFilters()) {
     return true;
   }
-  return IcebergFilePruner(context.context, context.metadata, context.schema,
-                           context.table_filters)
-    .FileMatchesFilter(context.delete_manifests[delete_manifest_idx].entry.file,
-                       delete_manifest_entry);
+  return pruner.FileMatchesFilter(
+    context.delete_manifests[delete_manifest_idx].entry.file,
+    delete_manifest_entry);
 }
 
 bool IcebergDeletePlanner::DeleteEntryAppliesToDataFile(
-  const IcebergDeletePlanningContext& context, idx_t delete_manifest_idx,
-  const IcebergManifestEntry& delete_manifest_entry,
+  const IcebergDeletePlanningContext& context, const IcebergFilePruner& pruner,
+  idx_t delete_manifest_idx, const IcebergManifestEntry& delete_manifest_entry,
   const BoundIcebergManifestEntry& data_manifest_entry) {
   auto& delete_file = delete_manifest_entry.data_file;
   auto& data_file = data_manifest_entry.entry.data_file;
@@ -71,10 +71,9 @@ bool IcebergDeletePlanner::DeleteEntryAppliesToDataFile(
     context.delete_manifests[delete_manifest_idx].entry.file;
   auto& data_manifest =
     context.data_manifests[data_manifest_entry.manifest_file_idx].entry.file;
-  return IcebergFilePruner(context.context, context.metadata, context.schema,
-                           context.table_filters)
-    .DeleteFileMatchesDataFile(delete_manifest, delete_manifest_entry,
-                               data_manifest, data_manifest_entry.entry);
+  return pruner.DeleteFileMatchesDataFile(delete_manifest,
+                                          delete_manifest_entry, data_manifest,
+                                          data_manifest_entry.entry);
 }
 
 }  // namespace duckdb

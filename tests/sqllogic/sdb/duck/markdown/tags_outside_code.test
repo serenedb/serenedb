@@ -75,3 +75,59 @@ empty	none	missing
 
 statement ok
 DROP TABLE tags_outside_code;
+
+# a code span ends at a run of as many backticks as it starts with, on this line or a later one of the paragraph
+query
+SELECT md_extract_tags('``#in`` b #out') AS two,
+       md_extract_tags('Run `` echo #todo `date` `` daily') AS holds_backticks,
+       md_extract_tags('Fences use ``` #markdown and spans use `') AS unmatched,
+       md_extract_tags(E'a `code\n#in` b #out') AS two_lines,
+       md_extract_tags(E'a `` #one\n\nb `` #two') AS two_paragraphs;
+----
+two	holds_backticks	unmatched	two_lines	two_paragraphs
+{"(out,1)"}	{}	{"(markdown,1)"}	{"(out,2)"}	{"(one,1)","(two,3)"}
+
+query
+SELECT md_extract_tags(E'a \\` #one ` #two') AS escaped,
+       md_extract_tags(E'a \\\\` #in ` #out') AS escaped_backslash,
+       md_extract_tags(E'a `\\` #out ` b') AS no_escape_in_code,
+       md_extract_tags(E'a \\`` #in ` #out') AS second_opens;
+----
+escaped	escaped_backslash	no_escape_in_code	second_opens
+{"(one,1)","(two,1)"}	{"(out,1)"}	{"(out,1)"}	{"(out,1)"}
+
+query
+SELECT md_extract_tags(E'- a ` #one\n- b ` #two') AS items,
+       md_extract_tags(E'a ` #one\n> b ` #two') AS quote_begins,
+       md_extract_tags(E'> a ` #in\n> b ` #out') AS in_a_quote,
+       md_extract_tags(E'# a ` #one\nb ` #two') AS heading,
+       md_extract_tags(E'| a ` #one |\n| b ` #two |') AS cells,
+       md_extract_tags(E'1. a ` #in\n   b ` #out\n2. c ` #three') AS numbered;
+----
+items	quote_begins	in_a_quote	heading	cells	numbered
+{"(one,1)","(two,2)"}	{"(one,1)","(two,2)"}	{"(out,2)"}	{"(one,1)","(two,2)"}	{"(one,1)","(two,2)"}	{"(out,2)","(three,3)"}
+
+# the backticks of a code block belong to no span, also where a list or a quote ends the block
+query
+SELECT md_extract_tags(E'- - ```` w\n``` #one`#in ` ````') AS after_items,
+       md_extract_tags(E'- ```yz\n- ```` ` #one\n````') AS before_a_fence,
+       md_extract_tags(E'> ```\n```#in``  `#in\n#one ````') AS after_a_quote,
+       md_extract_tags(E'> a\n>\n>     co`de\n> b ` #one') AS after_indented_code,
+       md_extract_tags(E'- a\n\n  ~~~\n  #in `\n  ~~~\n  b ` #one') AS after_tildes,
+       md_extract_tags(E'a ` #in\nb` c') AS closes_behind_the_last,
+       md_extract_tags(E'> a ` #in\nb\n> c` #one') AS line_without_its_quote,
+       md_extract_tags(E'> ```w\n> ```\n> #one ``` #two') AS behind_a_closing_fence,
+       md_extract_tags(E'a ` #in\n1.\nb` #one') AS number_alone,
+       md_extract_tags(E'1. a ` #one\n2.\n3. b ` #two') AS empty_item;
+----
+after_items	before_a_fence	after_a_quote	after_indented_code	after_tildes	closes_behind_the_last	line_without_its_quote	behind_a_closing_fence	number_alone	empty_item
+{"(one,2)"}	{"(one,2)"}	{"(one,3)"}	{"(one,4)"}	{"(one,6)"}	{}	{"(one,3)"}	{"(one,3)","(two,3)"}	{"(one,3)"}	{"(one,1)","(two,3)"}
+
+# only a list that starts with 1 can begin inside of a paragraph
+query
+SELECT md_extract_tags(E'a ` #in\n2. b` #out') AS two,
+       md_extract_tags(E'a ` #one\n1. b` #two') AS one,
+       md_extract_tags(E'a ` #one\n- b` #two') AS bullet;
+----
+two	one	bullet
+{"(out,2)"}	{"(one,1)","(two,2)"}	{"(one,1)","(two,2)"}

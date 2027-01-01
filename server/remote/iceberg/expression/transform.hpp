@@ -11,10 +11,7 @@
 
 #pragma once
 
-#include "iresearch/types/date.hpp"
-#include "iresearch/types/interval.hpp"
 #include "server/parser/parsed_expression.hpp"
-#include "server/remote/iceberg/math.hpp"
 #include "server/remote/iceberg/statistics/predicate_stats.hpp"
 
 namespace duckdb {
@@ -81,291 +78,63 @@ struct IcebergTransform {
   idx_t width;
 };
 
-struct IdentityTransform {
-  static Value ApplyTransform(const Value& constant,
-                              const IcebergTransform& transform) {
-    return constant;
-  }
+struct RangeTransform {
   static bool CompareEqual(const Value& constant,
                            const IcebergPredicateStats& stats) {
     return constant >= stats.lower_bound && constant <= stats.upper_bound;
+  }
+  static bool CompareLessThan(const Value& constant,
+                              const IcebergPredicateStats& stats) {
+    return stats.lower_bound <= constant;
+  }
+  static bool CompareLessThanOrEqual(const Value& constant,
+                                     const IcebergPredicateStats& stats) {
+    return stats.lower_bound <= constant;
+  }
+  static bool CompareGreaterThan(const Value& constant,
+                                 const IcebergPredicateStats& stats) {
+    return stats.upper_bound >= constant;
+  }
+  static bool CompareGreaterThanOrEqual(const Value& constant,
+                                        const IcebergPredicateStats& stats) {
+    return stats.upper_bound >= constant;
+  }
+};
+
+struct IdentityTransform : RangeTransform {
+  static const Value& ApplyTransform(const Value& constant,
+                                     const IcebergTransform&) {
+    return constant;
   }
   static bool CompareLessThan(const Value& constant,
                               const IcebergPredicateStats& stats) {
     return stats.lower_bound < constant;
   }
-  static bool CompareLessThanOrEqual(const Value& constant,
-                                     const IcebergPredicateStats& stats) {
-    return stats.lower_bound <= constant;
-  }
   static bool CompareGreaterThan(const Value& constant,
                                  const IcebergPredicateStats& stats) {
     return stats.upper_bound > constant;
   }
-  static bool CompareGreaterThanOrEqual(const Value& constant,
-                                        const IcebergPredicateStats& stats) {
-    return stats.upper_bound >= constant;
-  }
 };
 
-struct TruncateTransform {
+struct TruncateTransform : RangeTransform {
   static Value ApplyTransform(const Value& constant,
                               const IcebergTransform& transform);
-  static bool CompareEqual(const Value& constant,
-                           const IcebergPredicateStats& stats) {
-    return constant >= stats.lower_bound && constant <= stats.upper_bound;
-  }
-  static bool CompareLessThan(const Value& constant,
-                              const IcebergPredicateStats& stats) {
-    return stats.lower_bound <= constant;
-  }
-  static bool CompareLessThanOrEqual(const Value& constant,
-                                     const IcebergPredicateStats& stats) {
-    return stats.lower_bound <= constant;
-  }
-  static bool CompareGreaterThan(const Value& constant,
-                                 const IcebergPredicateStats& stats) {
-    return stats.upper_bound >= constant;
-  }
-  static bool CompareGreaterThanOrEqual(const Value& constant,
-                                        const IcebergPredicateStats& stats) {
-    return stats.upper_bound >= constant;
-  }
 };
 
-struct YearTransform {
-  static Value ApplyTransform(const Value& constant,
-                              const IcebergTransform& transform) {
-    switch (constant.type().id()) {
-      case LogicalTypeId::TIMESTAMP: {
-        auto val = constant.GetValue<timestamp_t>();
-        auto components = Timestamp::GetComponents(val);
-        return Value::INTEGER(components.year - Date::EPOCH_YEAR);
-      }
-      case LogicalTypeId::TIMESTAMP_TZ: {
-        timestamp_t val(constant.GetValue<timestamp_tz_t>());
-        auto components = Timestamp::GetComponents(val);
-        return Value::INTEGER(components.year - Date::EPOCH_YEAR);
-      }
-      case LogicalTypeId::TIMESTAMP_NS: {
-        auto val = constant.GetValue<timestamp_ns_t>();
-        auto micros = IcebergNanosToMicrosFloor(val.value);
-        auto components = Timestamp::GetComponents(timestamp_t(micros));
-        return Value::INTEGER(components.year - Date::EPOCH_YEAR);
-      }
-      case LogicalTypeId::TIMESTAMP_TZ_NS: {
-        auto val = constant.GetValue<timestamp_tz_ns_t>();
-        auto micros = IcebergNanosToMicrosFloor(val.value);
-        auto components = Timestamp::GetComponents(timestamp_t(micros));
-        return Value::INTEGER(components.year - Date::EPOCH_YEAR);
-      }
-      case LogicalTypeId::DATE: {
-        int32_t year;
-        int32_t month;
-        int32_t day;
-        Date::Convert(constant.GetValue<date_t>(), year, month, day);
-        return Value::INTEGER(year - Date::EPOCH_YEAR);
-      }
-      default:
-        throw NotImplementedException("'year' transform for type %s",
-                                      constant.type().ToString());
-    }
-    return constant;
-  }
-  static bool CompareEqual(const Value& constant,
-                           const IcebergPredicateStats& stats) {
-    return constant >= stats.lower_bound && constant <= stats.upper_bound;
-  }
-  static bool CompareLessThan(const Value& constant,
-                              const IcebergPredicateStats& stats) {
-    return stats.lower_bound <= constant;
-  }
-  static bool CompareLessThanOrEqual(const Value& constant,
-                                     const IcebergPredicateStats& stats) {
-    return stats.lower_bound <= constant;
-  }
-  static bool CompareGreaterThan(const Value& constant,
-                                 const IcebergPredicateStats& stats) {
-    return stats.upper_bound >= constant;
-  }
-  static bool CompareGreaterThanOrEqual(const Value& constant,
-                                        const IcebergPredicateStats& stats) {
-    return stats.upper_bound >= constant;
-  }
+struct YearTransform : RangeTransform {
+  static Value ApplyTransform(const Value& constant, const IcebergTransform&);
 };
 
-struct MonthTransform {
-  static Value ApplyTransform(const Value& constant,
-                              const IcebergTransform& transform) {
-    switch (constant.type().id()) {
-      case LogicalTypeId::TIMESTAMP: {
-        auto val = constant.GetValue<timestamp_t>();
-        auto components = Timestamp::GetComponents(val);
-        return Value::INTEGER((components.year - Date::EPOCH_YEAR) * 12 +
-                              (components.month - 1));
-      }
-      case LogicalTypeId::TIMESTAMP_TZ: {
-        timestamp_t val(constant.GetValue<timestamp_tz_t>());
-        auto components = Timestamp::GetComponents(val);
-        return Value::INTEGER((components.year - Date::EPOCH_YEAR) * 12 +
-                              (components.month - 1));
-      }
-      case LogicalTypeId::TIMESTAMP_NS: {
-        auto val = constant.GetValue<timestamp_ns_t>();
-        auto micros = IcebergNanosToMicrosFloor(val.value);
-        auto components = Timestamp::GetComponents(timestamp_t(micros));
-        return Value::INTEGER((components.year - Date::EPOCH_YEAR) * 12 +
-                              (components.month - 1));
-      }
-      case LogicalTypeId::TIMESTAMP_TZ_NS: {
-        auto val = constant.GetValue<timestamp_tz_ns_t>();
-        auto micros = IcebergNanosToMicrosFloor(val.value);
-        auto components = Timestamp::GetComponents(timestamp_t(micros));
-        return Value::INTEGER((components.year - Date::EPOCH_YEAR) * 12 +
-                              (components.month - 1));
-      }
-      case LogicalTypeId::DATE: {
-        int32_t year, month, day;
-        Date::Convert(constant.GetValue<date_t>(), year, month, day);
-        return Value::INTEGER((year - Date::EPOCH_YEAR) * 12 + (month - 1));
-      }
-      default:
-        throw NotImplementedException("'month' transform for type %s",
-                                      constant.type().ToString());
-    }
-    return constant;
-  }
-  static bool CompareEqual(const Value& constant,
-                           const IcebergPredicateStats& stats) {
-    return constant >= stats.lower_bound && constant <= stats.upper_bound;
-  }
-  static bool CompareLessThan(const Value& constant,
-                              const IcebergPredicateStats& stats) {
-    return stats.lower_bound <= constant;
-  }
-  static bool CompareLessThanOrEqual(const Value& constant,
-                                     const IcebergPredicateStats& stats) {
-    return stats.lower_bound <= constant;
-  }
-  static bool CompareGreaterThan(const Value& constant,
-                                 const IcebergPredicateStats& stats) {
-    return stats.upper_bound >= constant;
-  }
-  static bool CompareGreaterThanOrEqual(const Value& constant,
-                                        const IcebergPredicateStats& stats) {
-    return stats.upper_bound >= constant;
-  }
+struct MonthTransform : RangeTransform {
+  static Value ApplyTransform(const Value& constant, const IcebergTransform&);
 };
 
-struct DayTransform {
-  static Value ApplyTransform(const Value& constant,
-                              const IcebergTransform& transform) {
-    switch (constant.type().id()) {
-      case LogicalTypeId::TIMESTAMP: {
-        auto val = constant.GetValue<timestamp_t>();
-        return Value::INTEGER(static_cast<int32_t>(
-          IcebergFloorDiv(val.value, Interval::MICROS_PER_DAY)));
-      }
-      case LogicalTypeId::TIMESTAMP_TZ: {
-        auto val = constant.GetValue<timestamp_tz_t>();
-        return Value::INTEGER(static_cast<int32_t>(
-          IcebergFloorDiv(val.value, Interval::MICROS_PER_DAY)));
-      }
-      case LogicalTypeId::TIMESTAMP_NS: {
-        auto val = constant.GetValue<timestamp_ns_t>();
-        return Value::INTEGER(static_cast<int32_t>(
-          IcebergFloorDiv(val.value, Interval::NANOS_PER_DAY)));
-      }
-      case LogicalTypeId::TIMESTAMP_TZ_NS: {
-        auto val = constant.GetValue<timestamp_tz_ns_t>();
-        return Value::INTEGER(static_cast<int32_t>(
-          IcebergFloorDiv(val.value, Interval::NANOS_PER_DAY)));
-      }
-      case LogicalTypeId::DATE: {
-        auto val = constant.GetValue<date_t>();
-        return Value::INTEGER(val.days);
-      }
-      default:
-        throw NotImplementedException("'day' transform for type %s",
-                                      constant.type().ToString());
-    }
-    return constant;
-  }
-  static bool CompareEqual(const Value& constant,
-                           const IcebergPredicateStats& stats) {
-    return constant >= stats.lower_bound && constant <= stats.upper_bound;
-  }
-  static bool CompareLessThan(const Value& constant,
-                              const IcebergPredicateStats& stats) {
-    return stats.lower_bound <= constant;
-  }
-  static bool CompareLessThanOrEqual(const Value& constant,
-                                     const IcebergPredicateStats& stats) {
-    return stats.lower_bound <= constant;
-  }
-  static bool CompareGreaterThan(const Value& constant,
-                                 const IcebergPredicateStats& stats) {
-    return stats.upper_bound >= constant;
-  }
-  static bool CompareGreaterThanOrEqual(const Value& constant,
-                                        const IcebergPredicateStats& stats) {
-    return stats.upper_bound >= constant;
-  }
+struct DayTransform : RangeTransform {
+  static Value ApplyTransform(const Value& constant, const IcebergTransform&);
 };
 
-struct HourTransform {
-  static Value ApplyTransform(const Value& constant,
-                              const IcebergTransform& transform) {
-    switch (constant.type().id()) {
-      case LogicalTypeId::TIMESTAMP: {
-        auto val = constant.GetValue<timestamp_t>();
-        return Value::INTEGER(static_cast<int32_t>(
-          // Negative timestamps (time before epoch) must round towards negative
-          // infinity, but C++ `/` truncates toward zero, so we use floor
-          // division here to ensure the correct behavior.
-          IcebergFloorDiv(val.value, Interval::MICROS_PER_HOUR)));
-      }
-      case LogicalTypeId::TIMESTAMP_TZ: {
-        auto val = constant.GetValue<timestamp_tz_t>();
-        return Value::INTEGER(static_cast<int32_t>(
-          IcebergFloorDiv(val.value, Interval::MICROS_PER_HOUR)));
-      }
-      case LogicalTypeId::TIMESTAMP_NS: {
-        auto val = constant.GetValue<timestamp_ns_t>();
-        return Value::INTEGER(static_cast<int32_t>(
-          IcebergFloorDiv(val.value, Interval::NANOS_PER_HOUR)));
-      }
-      case LogicalTypeId::TIMESTAMP_TZ_NS: {
-        auto val = constant.GetValue<timestamp_tz_ns_t>();
-        return Value::INTEGER(static_cast<int32_t>(
-          IcebergFloorDiv(val.value, Interval::NANOS_PER_HOUR)));
-      }
-      default:
-        throw NotImplementedException("'hour' transform for type %s",
-                                      constant.type().ToString());
-    }
-    return constant;
-  }
-  static bool CompareEqual(const Value& constant,
-                           const IcebergPredicateStats& stats) {
-    return constant >= stats.lower_bound && constant <= stats.upper_bound;
-  }
-  static bool CompareLessThan(const Value& constant,
-                              const IcebergPredicateStats& stats) {
-    return stats.lower_bound <= constant;
-  }
-  static bool CompareLessThanOrEqual(const Value& constant,
-                                     const IcebergPredicateStats& stats) {
-    return stats.lower_bound <= constant;
-  }
-  static bool CompareGreaterThan(const Value& constant,
-                                 const IcebergPredicateStats& stats) {
-    return stats.upper_bound >= constant;
-  }
-  static bool CompareGreaterThanOrEqual(const Value& constant,
-                                        const IcebergPredicateStats& stats) {
-    return stats.upper_bound >= constant;
-  }
+struct HourTransform : RangeTransform {
+  static Value ApplyTransform(const Value& constant, const IcebergTransform&);
 };
 
 struct BucketTransform {

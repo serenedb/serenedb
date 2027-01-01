@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/storage/row_position.hpp"
 #include "server/storage/row_position_deduplicator.hpp"
@@ -51,15 +52,26 @@ class View final : public tests::Reader {
 };
 
 std::vector<int64_t> Kept(RowPositionDeduplicator& seen,
-                          std::span<const uint64_t> positions) {
+                          std::span<const uint64_t> positions,
+                          bool selected = false) {
   duckdb::DataChunk chunk;
   chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
                    {duckdb::LogicalType::BIGINT}, positions.size());
   auto* values = duckdb::FlatVector::GetDataMutable<int64_t>(chunk.data[0]);
+  const auto place = [&](size_t i) {
+    return selected ? positions.size() - 1 - i : i;
+  };
   for (size_t i = 0; i != positions.size(); ++i) {
-    values[i] = static_cast<int64_t>(positions[i]);
+    values[place(i)] = static_cast<int64_t>(positions[i]);
   }
   chunk.SetCardinalityUnsafe(positions.size());
+  if (selected) {
+    duckdb::SelectionVector sel{positions.size()};
+    for (size_t i = 0; i != positions.size(); ++i) {
+      sel.set_index(i, place(i));
+    }
+    chunk.Slice(sel, positions.size());
+  }
   const auto kept = seen.Register(chunk, 0);
   EXPECT_EQ(kept, chunk.size());
   std::vector<int64_t> result;
@@ -112,6 +124,33 @@ TEST(RowPositionDeduplicatorTest, RunsAcrossWordsAndPages) {
   const uint64_t edges_kept[] = {MakeRowPosition(0, 0),
                                  MakeRowPosition(0, kDocs - 1)};
   EXPECT_EQ(Kept(seen, edges), Ints(edges_kept));
+}
+
+TEST(RowPositionDeduplicatorTest, KeepsWhatASetKeeps) {
+  const irs::doc_id_t docs[] = {70'000, 300};
+  const View view{docs};
+  RowPositionDeduplicator seen{view};
+  irs::containers::FlatHashSet<uint64_t> known;
+  std::mt19937 random{7};
+  for (size_t batch = 0; batch != 400; ++batch) {
+    std::vector<uint64_t> positions;
+    while (positions.size() < 1000) {
+      const uint32_t segment = random() % std::size(docs);
+      irs::doc_id_t doc = random() % docs[segment];
+      const auto step = random() % 3;
+      for (auto rows = random() % 200; rows != 0 && doc < docs[segment];
+           --rows, doc += step) {
+        positions.push_back(MakeRowPosition(segment, doc));
+      }
+    }
+    std::vector<int64_t> kept;
+    for (const auto position : positions) {
+      if (known.insert(position).second) {
+        kept.push_back(static_cast<int64_t>(position));
+      }
+    }
+    EXPECT_EQ(Kept(seen, positions, batch % 2 == 0), kept);
+  }
 }
 
 TEST(RowPositionDeduplicatorTest, ThreadsKeepEachPositionOnce) {

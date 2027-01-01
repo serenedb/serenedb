@@ -54,8 +54,6 @@ namespace duckdb {
 // Flat RTree
 //======================================================================================================================
 
-// #define DUCKDB_SPATIAL_DEBUG_JOIN
-
 namespace {
 
 template<typename T>
@@ -491,8 +489,8 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(
   JoinType join_type, idx_t estimated_cardinality, bool has_const_distance,
   double const_distance,
   std::vector<SpatialJoinPushdownTarget> filter_pushdown_targets)
-  : PhysicalJoin(physical_plan, op, PhysicalOperatorType::EXTENSION, join_type,
-                 estimated_cardinality),
+  : PhysicalJoin(physical_plan, op, PhysicalOperatorType::SPATIAL_JOIN,
+                 join_type, estimated_cardinality),
     has_const_distance(has_const_distance),
     const_distance(const_distance),
     condition(std::move(condition_p)),
@@ -576,13 +574,11 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(
 
   std::vector<LogicalType> layout_types;
   // Insert all condition types
-  layout_types.insert(layout_types.end(), build_side_key_types.begin(),
-                      build_side_key_types.end());
-  layout_types.insert(layout_types.end(), build_side_payload_types.begin(),
-                      build_side_payload_types.end());
+  layout_types.append_range(build_side_key_types);
+  layout_types.append_range(build_side_payload_types);
   if (PropagatesBuildSide(join_type)) {
     // Add it to the ned
-    layout_types.push_back(LogicalType::BOOLEAN);
+    layout_types.emplace_back(LogicalType::BOOLEAN);
   }
 
   // Initialize the layout
@@ -608,8 +604,6 @@ InsertionOrderPreservingMap<std::string> PhysicalSpatialJoin::ParamsToString()
   SetEstimatedCardinality(result, estimated_cardinality);
   return result;
 }
-
-std::string PhysicalSpatialJoin::GetName() const { return "SPATIAL_JOIN"; }
 
 //----------------------------------------------------------------------------------------------------------------------
 // Sink Interface
@@ -672,12 +666,10 @@ class SpatialJoinLocalState final : public LocalSinkState {
         ->Bind(context, std::move(children));
 
     auto is_not_empty_expr = std::make_unique<BoundOperatorExpression>(
-      ExpressionType::OPERATOR_NOT, LogicalTypeId::BOOLEAN);
-    is_not_empty_expr->GetChildrenMutable().push_back(std::move(is_empty_expr));
+      ExpressionType::OPERATOR_NOT, std::move(is_empty_expr));
 
     auto is_not_null_expr = std::make_unique<BoundOperatorExpression>(
-      ExpressionType::OPERATOR_IS_NOT_NULL, LogicalTypeId::BOOLEAN);
-    is_not_null_expr->GetChildrenMutable().push_back(
+      ExpressionType::OPERATOR_IS_NOT_NULL,
       std::make_unique<BoundReferenceExpression>(geom_type, 0));
 
     if (op.pairs_empty_geometries) {
@@ -1000,29 +992,6 @@ class SpatialJoinGlobalOperatorState final : public GlobalOperatorState {
  public:
   std::unique_ptr<FlatRTree> rtree;
   std::unique_ptr<TupleDataCollection> collection;
-
-#ifdef DUCKDB_SPATIAL_DEBUG_JOIN
-  // TODO: Move this into proper profiling metrics later
-  // Statistics
-  std::atomic<idx_t> total_rtree_probes = {0};
-  std::atomic<idx_t> total_rtree_successfull_probes = {0};
-  std::atomic<idx_t> total_rtree_candidates = {0};
-  std::atomic<idx_t> max_candidates = {0};
-  std::atomic<idx_t> min_candidates = {std::numeric_limits<idx_t>::max()};
-
-  ~SpatialJoinGlobalOperatorState() override {
-    Printer::PrintF("Spatial Join RTree Probes: %llu\n",
-                    total_rtree_probes.load());
-    Printer::PrintF("Spatial Join RTree Successful Probes: %llu\n",
-                    total_rtree_successfull_probes.load());
-    Printer::PrintF("Spatial Join RTree Candidates: %llu\n",
-                    total_rtree_candidates.load());
-    Printer::PrintF("Spatial Join RTree Max Candidates per Probe: %llu\n",
-                    max_candidates.load());
-    Printer::PrintF("Spatial Join RTree Min Candidates per Probe: %llu\n",
-                    min_candidates.load());
-  }
-#endif
 };
 
 std::unique_ptr<OperatorState> PhysicalSpatialJoin::GetOperatorState(
@@ -1095,20 +1064,9 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(
       //--------------------------------------------------------------------------------------------------------------
       case SpatialJoinState::START: {
         // Check if the build side is empty
-        if (gstate.rtree == nullptr || gstate.rtree->Count() == 0) {
-          if (EmptyResultIfRHSIsEmpty()) {
-            return OperatorResultType::FINISHED;
-          }
-
-          // Slice the input chunk to what we need
-          lstate.probe_side_row_chunk.ReferenceColumns(
-            input, probe_side_output_columns);
-
-          // Construct empty join result
-          PhysicalComparisonJoin::ConstructEmptyJoinResult(
-            join_type, false, lstate.probe_side_row_chunk, chunk);
-
-          return OperatorResultType::NEED_MORE_INPUT;
+        if (!gstate.rtree || gstate.rtree->Count() == 0) {
+          return JoinEmptyRight(input, chunk, false,
+                                &probe_side_output_columns);
         }
 
         lstate.state = SpatialJoinState::INIT;
@@ -1180,23 +1138,10 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(
 
         gstate.rtree->InitScan(lstate.scan, bbox);
 
-#ifdef DUCKDB_SPATIAL_DEBUG_JOIN
-        gstate.total_rtree_probes += 1;
-#endif
-
         if (!gstate.rtree->Scan(lstate.scan)) {
           lstate.input_index++;
           continue;
         }
-
-#ifdef DUCKDB_SPATIAL_DEBUG_JOIN
-        gstate.total_rtree_successfull_probes += 1;
-        gstate.total_rtree_candidates += lstate.scan.matches_count;
-        gstate.max_candidates =
-          std::max(gstate.max_candidates.load(), lstate.scan.matches_count);
-        gstate.min_candidates =
-          std::min(gstate.min_candidates.load(), lstate.scan.matches_count);
-#endif
 
         lstate.state = SpatialJoinState::SCAN;
         [[fallthrough]];
@@ -1414,8 +1359,7 @@ class SpatialJoinGlobalSourceState final : public GlobalSourceState {
     // Initialize a parallel scan
     std::vector<column_t> column_ids;
 
-    column_ids.insert(column_ids.end(), op.build_side_output_columns.begin(),
-                      op.build_side_output_columns.end());
+    column_ids.append_range(op.build_side_output_columns);
 
     // Also add the match column
     column_ids.push_back(op.build_side_key_types.size() +
@@ -1462,8 +1406,7 @@ class SpatialJoinLocalSourceState final : public LocalSourceState {
 
     std::vector<column_t> column_ids;
 
-    column_ids.insert(column_ids.end(), op.build_side_output_columns.begin(),
-                      op.build_side_output_columns.end());
+    column_ids.append_range(op.build_side_output_columns);
 
     // Also add the match column
     column_ids.push_back(op.build_side_key_types.size() +

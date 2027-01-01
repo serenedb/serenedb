@@ -44,6 +44,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -222,25 +223,19 @@ struct PackedReader {
   duckdb::data_ptr_t src;
   uint8_t width;
   duckdb::idx_t loaded = std::numeric_limits<duckdb::idx_t>::max();
-  alignas(ABSL_CACHELINE_SIZE) uint32_t values[kGroup + kChainRestart];
+  ABSL_CACHELINE_ALIGNED uint32_t values[kGroup + kChainRestart];
 };
 
 inline FrameMeta FrameAt(duckdb::const_data_ptr_t table, uint32_t f) noexcept {
   return duckdb::Load<FrameMeta>(table + f * kFrameMetaSize);
 }
 
-inline uint32_t FrameOfEntry(duckdb::const_data_ptr_t table, uint32_t hi,
+inline uint32_t FrameOfEntry(duckdb::const_data_ptr_t table, uint32_t frames,
                              uint32_t entry) noexcept {
-  uint32_t lo = 0;
-  while (hi - lo > 1) {
-    const auto mid = lo + (hi - lo) / 2;
-    if (FrameAt(table, mid).first_entry <= entry) {
-      lo = mid;
-    } else {
-      hi = mid;
-    }
-  }
-  return lo;
+  const auto after = PartitionIndex(1, frames, [&](uint32_t f) {
+    return FrameAt(table, f).first_entry <= entry;
+  });
+  return static_cast<uint32_t>(after - 1);
 }
 
 class ChainGroups {

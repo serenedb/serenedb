@@ -13,8 +13,7 @@
 
 #include "iresearch/utils/icu/datetime/gregorian.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The Gregorian date that a Japanese era starts on
 struct JapaneseEra {
@@ -57,10 +56,9 @@ class JapaneseCalendar : public GregorianCalendar {
 
   void HandleComputeFields(int32_t julian_day) override;
   int32_t HandleGetExtendedYear() override;
-  int32_t HandleGetLimit(CalendarField field, LimitType type) const override;
+  const CalendarLimits& GetLimits() const override;
   int32_t GetDefaultMonthInYear(int32_t eyear) const override;
   int32_t GetDefaultDayInMonth(int32_t eyear, int32_t month) const override;
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

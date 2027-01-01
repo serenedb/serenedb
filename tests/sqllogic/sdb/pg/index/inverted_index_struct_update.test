@@ -1,0 +1,30 @@
+statement ok
+CREATE TABLE builds (id INTEGER PRIMARY KEY, hero VARCHAR, kit STRUCT(hooks INTEGER, wards INTEGER), bonus INTEGER);
+
+statement ok
+INSERT INTO builds VALUES (1, 'Pudge', {hooks: 4, wards: 0}, 9), (2, 'Chinchopa', {hooks: 0, wards: 7}, NULL);
+
+query
+SELECT hero, struct_update(kit, hooks := bonus) AS carry, struct_update(kit, wards := bonus) AS support
+FROM builds ORDER BY id;
+----
+hero	carry	support
+Pudge	(9,0)	(4,9)
+Chinchopa	(,7)	(0,)
+
+statement ok
+CREATE INDEX patch_notes ON builds USING inverted (
+    id, (struct_update(struct_update(kit, hooks := bonus), hero := hero, wards := kit.hooks)) included()
+);
+
+statement ok
+INSERT INTO builds VALUES (3, 'Roshan', {hooks: 1, wards: 2}, 0);
+
+query
+SELECT id, struct_update(struct_update(kit, hooks := bonus), hero := hero, wards := kit.hooks) AS patched
+FROM patch_notes ORDER BY id;
+----
+id	patched
+1	(9,4,Pudge)
+2	(,0,Chinchopa)
+3	(0,1,Roshan)

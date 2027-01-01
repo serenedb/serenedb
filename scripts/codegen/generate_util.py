@@ -11,15 +11,36 @@ HEADER = '''//===---------------------------------------------------------------
 // from scripts/codegen/serialization/server/parsed_expression.json
 //===----------------------------------------------------------------------===//
 
-#include "server/parser/expression/list.hpp"
+#include "server/parser/expression/array_operator.hpp"
+#include "server/parser/expression/between.hpp"
+#include "server/parser/expression/case.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/collate.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/comparison.hpp"
+#include "server/parser/expression/conjunction.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/default.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/lambda.hpp"
+#include "server/parser/expression/lambdaref.hpp"
+#include "server/parser/expression/operator.hpp"
+#include "server/parser/expression/parameter.hpp"
+#include "server/parser/expression/pattern.hpp"
+#include "server/parser/expression/positional_reference.hpp"
+#include "server/parser/expression/star.hpp"
+#include "server/parser/expression/subquery.hpp"
+#include "server/parser/expression/type.hpp"
+#include "server/parser/expression/window.hpp"
 #include "server/parser/expression_util.hpp"
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/value_operations.hpp"
-#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/result_modifier.hpp"
-#include "server/parser/parsed_expression_iterator.hpp"
+
+#include <absl/hash/hash.h>
 
 namespace duckdb {
 '''
@@ -59,52 +80,12 @@ def is_expression_map(type_str):
 
 
 def member_should_be_compared(member):
-    if member.get('equals_skip', False):
-        return False
-    status = member.get('status', 'existing')
-    if status in ('read_only', 'deleted'):
-        return False
-    return True
+    return not member.get('equals_skip', False)
 
 
 # ---------------------------------------------------------------------------
 # Equals generation
 # ---------------------------------------------------------------------------
-
-
-def generate_case_check_comparison(field_name, indent):
-    i = indent
-    ii = indent + '\t'
-    iii = indent + '\t\t'
-    return [
-        f'{i}if ({field_name}.size() != other_p.{field_name}.size()) {{',
-        f'{ii}return false;',
-        f'{i}}}',
-        f'{i}for (idx_t i = 0; i < {field_name}.size(); i++) {{',
-        f'{ii}if (!{field_name}[i].when_expr->Equals(*other_p.{field_name}[i].when_expr)) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{ii}if (!{field_name}[i].then_expr->Equals(*other_p.{field_name}[i].then_expr)) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{i}}}',
-    ]
-
-
-def generate_func_arg_comparison(field_name, indent):
-    i = indent
-    ii = indent + '\t'
-    iii = indent + '\t\t'
-    return [
-        f'{i}if ({field_name}.size() != other_p.{field_name}.size()) {{',
-        f'{ii}return false;',
-        f'{i}}}',
-        f'{i}for (idx_t i = 0; i < {field_name}.size(); i++) {{',
-        f'{ii}if (!{field_name}[i].Equals(other_p.{field_name}[i])) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{i}}}',
-    ]
 
 
 def generate_expression_map_comparison(field_name, indent):
@@ -127,33 +108,9 @@ def generate_expression_map_comparison(field_name, indent):
     ]
 
 
-def generate_ci_vector_string_comparison(field_name, indent):
-    ii = indent + '\t'
-    iii = indent + '\t\t'
-    return [
-        f'{indent}if ({field_name}.size() != other_p.{field_name}.size()) {{',
-        f'{ii}return false;',
-        f'{indent}}}',
-        f'{indent}for (idx_t i = 0; i < {field_name}.size(); i++) {{',
-        f'{ii}if ({field_name}[i] != other_p.{field_name}[i]) {{',
-        f'{iii}return false;',
-        f'{ii}}}',
-        f'{indent}}}',
-    ]
-
-
 def generate_member_comparison(member, indent='\t'):
     field_name = get_member_field_name(member)
     type_str = member['type']
-
-    if type_str in ('Identifier', 'duckdb::Identifier', 'Literal'):
-        return [
-            f'{indent}if ({field_name} != other_p.{field_name}) {{',
-            f'{indent}\treturn false;',
-            f'{indent}}}',
-        ]
-    if type_str == 'std::vector<Identifier>':
-        return generate_ci_vector_string_comparison(field_name, indent)
 
     if is_parsed_expression_ptr(type_str):
         return [
@@ -189,22 +146,6 @@ def generate_member_comparison(member, indent='\t'):
             f'{indent}\treturn false;',
             f'{indent}}}',
         ]
-    elif type_str == 'Value':
-        return [
-            f'{indent}if ({field_name}.type() != other_p.{field_name}.type() || ValueOperations::DistinctFrom({field_name}, other_p.{field_name})) {{',
-            f'{indent}\treturn false;',
-            f'{indent}}}',
-        ]
-    elif type_str == 'std::vector<OrderByNode>':
-        return [
-            f'{indent}if (!OrderByNode::ListEquals({field_name}, other_p.{field_name})) {{',
-            f'{indent}\treturn false;',
-            f'{indent}}}',
-        ]
-    elif type_str == 'std::vector<CaseCheck>':
-        return generate_case_check_comparison(field_name, indent)
-    elif type_str == 'std::vector<FunctionArgument>':
-        return generate_func_arg_comparison(field_name, indent)
     elif is_expression_map(type_str):
         return generate_expression_map_comparison(field_name, indent)
     else:
@@ -262,12 +203,8 @@ def generate_subclass_equals(entry):
 
 
 def member_should_be_copied(member):
-    if member.get('status') in ('read_only', 'deleted'):
-        return False
     # Synthetic serialization views that alias an already-copied field
-    if member.get('serialize_property') and member.get('equals_skip'):
-        return False
-    return True
+    return not (member.get('serialize_property') and member.get('equals_skip'))
 
 
 def generate_member_copy(member, indent='\t'):
@@ -353,7 +290,8 @@ def generate_subclass_copy(entry):
     if class_name == 'LambdaRefExpression':
         return [
             'std::unique_ptr<ParsedExpression> LambdaRefExpression::Copy() const {',
-            '\tthrow InternalException("lambda reference expressions are transient, Copy should never be called");',
+            '\tTHROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), '
+            'ERR_MSG("lambda reference expressions are transient, Copy should never be called"));',
             '}',
         ]
 
@@ -384,128 +322,40 @@ def generate_subclass_copy(entry):
 # Hash generation
 # ---------------------------------------------------------------------------
 
-ENUM_TYPES = frozenset(
-    {
-        'ExpressionType',
-        'ExpressionClass',
-        'WindowBoundary',
-        'WindowExcludeMode',
-        'SubqueryType',
-        'ArrayQuantifier',
-    }
-)
-
-
-def generate_order_by_hash(field_name, indent):
-    ii = indent + '\t'
-    return [
-        f'{indent}for (idx_t i = 0; i < {field_name}.size(); i++) {{',
-        f'{ii}hash = CombineHash(hash, duckdb::Hash<uint32_t>(static_cast<uint32_t>({field_name}[i].type)));',
-        f'{ii}hash = CombineHash(hash, duckdb::Hash<uint32_t>(static_cast<uint32_t>({field_name}[i].null_order)));',
-        f'{indent}}}',
-    ]
-
-
-def generate_member_hash(member, indent='\t'):
-    """Return lines folding this member into `hash`. Empty list = skip."""
-    if member.get('hash_skip', False):
-        return []
+def generate_hashed_member(member):
     field_name = get_member_field_name(member)
-    type_str = member['type']
+    if member['type'].startswith('qualified_column_'):
+        return f'HashColumns({field_name})'
+    return field_name
 
-    if type_str == 'TypeExpression*':
-        return [f'{indent}hash = CombineHash(hash, {field_name} ? {field_name}->Hash() : 0);']
-    # Covered by EnumerateChildren in ParsedExpression::Hash
-    if is_parsed_expression_ptr(type_str):
-        return []
-    if is_parsed_expression_list(type_str):
-        return []
-    if is_order_modifier_ptr(type_str):
-        return []
-    if type_str == 'SelectStatement*':
-        return []
-    if type_str == 'std::vector<CaseCheck>':
-        return []
-    if type_str == 'std::vector<FunctionArgument>':
-        return []
-    if is_expression_map(type_str):
-        return []
-    # complex key types -- skip
-    if 'qualified_column_map_t' in type_str or 'qualified_column_set_t' in type_str:
-        return []
 
-    if type_str in ('Identifier', 'duckdb::Identifier', 'Literal'):
-        return [f'{indent}hash = CombineHash(hash, {field_name}.Hash());']
-    if type_str == 'std::vector<Identifier>':
-        return [
-            f'{indent}for (auto &s : {field_name}) {{',
-            f'{indent}\thash = CombineHash(hash, s.Hash());',
-            f'{indent}}}',
-        ]
-
-    if type_str == 'std::string':
-        return [f'{indent}hash = CombineHash(hash, duckdb::Hash<const char *>({field_name}.c_str()));']
-    if type_str == 'Value':
-        return [f'{indent}hash = CombineHash(hash, {field_name}.Hash());']
-    if type_str == 'LogicalType':
-        return [f'{indent}hash = CombineHash(hash, {field_name}.Hash());']
-    if type_str == 'QualifiedName':
-        return [f'{indent}hash = CombineHash(hash, absl::HashOf({field_name}));']
-    if type_str == 'bool':
-        return [f'{indent}hash = CombineHash(hash, duckdb::Hash<bool>({field_name}));']
-    if type_str == 'idx_t':
-        return [f'{indent}hash = CombineHash(hash, duckdb::Hash<uint64_t>({field_name}));']
-    if type_str == 'std::vector<OrderByNode>':
-        return generate_order_by_hash(field_name, indent)
-    if 'case_insensitive_set_t' in type_str:
-        return [
-            f'{indent}for (auto &entry : {field_name}) {{',
-            f'{indent}\thash = CombineHash(hash, StringUtil::CIHash(entry));',
-            f'{indent}}}',
-        ]
-    if type_str in ENUM_TYPES:
-        return [f'{indent}hash = CombineHash(hash, duckdb::Hash<uint32_t>(static_cast<uint32_t>({field_name})));']
-
-    # Generic fallback
-    return [f'{indent}hash = CombineHash(hash, duckdb::Hash({field_name}));']
+def get_hashed_fields(entry):
+    """Everything Equals compares, except a SELECT, which only the comparison tells apart."""
+    return ', '.join(
+        generate_hashed_member(member)
+        for member in entry.get('members', [])
+        if member_should_be_compared(member) and member['type'] != 'SelectStatement*'
+    )
 
 
 def generate_base_hash(base_entry):
-    lines = [
-        'hash_t ParsedExpression::Hash() const {',
-        '\thash_t hash = NodeHash();',
-        '\tParsedExpressionIterator::EnumerateChildren(',
-        '\t    *this, [&](const ParsedExpression &child) { hash += duckdb::Hash<hash_t>(child.Hash()); });',
-        '\treturn hash;',
-        '}',
-        '',
-        'hash_t ParsedExpression::NodeHash() const {',
-        '\thash_t hash = duckdb::Hash<uint32_t>(static_cast<uint32_t>(expression_class));',
-        '\treturn CombineHash(hash, duckdb::Hash<uint32_t>(static_cast<uint32_t>(type)));',
+    return [
+        'absl::HashState ParsedExpression::HashTo(absl::HashState state) const {',
+        '\tStackDepth::Check();',
+        f'\treturn absl::HashState::combine(std::move(state), {get_hashed_fields(base_entry)});',
         '}',
     ]
-    return lines
 
 
 def generate_subclass_hash(entry):
-    class_name = entry['class']
-    hashable = [m for m in entry.get('members', []) if member_should_be_compared(m)]
-
-    extra = []
-    for member in hashable:
-        extra.extend(generate_member_hash(member))
-
-    if not extra:
+    fields = get_hashed_fields(entry)
+    if not fields:
         return []
-
-    lines = [
-        f'hash_t {class_name}::NodeHash() const {{',
-        '\thash_t hash = ParsedExpression::NodeHash();',
+    return [
+        f'absl::HashState {entry["class"]}::HashTo(absl::HashState state) const {{',
+        f'\treturn absl::HashState::combine(ParsedExpression::HashTo(std::move(state)), {fields});',
+        '}',
     ]
-    lines.extend(extra)
-    lines.append('\treturn hash;')
-    lines.append('}')
-    return lines
 
 
 # ---------------------------------------------------------------------------
@@ -514,8 +364,6 @@ def generate_subclass_hash(entry):
 
 
 def member_is_iterable_expression(member):
-    if member.get('status') in ('read_only', 'deleted'):
-        return False
     # Synthetic views that alias already-handled fields
     if member.get('serialize_property') and member.get('equals_skip'):
         return False
@@ -759,8 +607,8 @@ def _pattern_children_case(deref):
         '\t\t\t// an anchor takes no row and has nothing under it',
         '\t\t\tbreak;',
         '\t\tdefault:',
-        '\t\t\tthrow NotImplementedException("Unimplemented pattern expression type %s",',
-        '\t\t\t                              ExpressionTypeToString(GetExpressionType()));',
+        '\t\t\tTHROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), '
+        'ERR_MSG("Unimplemented pattern expression type ", ExpressionTypeToString(GetExpressionType())));',
         '\t\t}',
         '\t\tbreak;',
         '\t}',
@@ -795,7 +643,7 @@ def _generate_base_children_switch(entries, base_functions, sig, result_type, me
     lines.append('\t\t// these node types have no children')
     lines.append('\t\tbreak;')
     lines.append('\tdefault:')
-    lines.append('\t\tthrow NotImplementedException("Unimplemented expression class");')
+    lines.append('\t\tTHROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented expression class"));')
     lines.append('\t}')
     lines.append('\treturn result;')
     lines.append('}')
@@ -828,6 +676,8 @@ def generate_base_children_mutable(entries, base_functions):
 
 
 def emit(output_lines, block, first_ref):
+    if not block:
+        return
     if not first_ref[0]:
         output_lines.append('')
     first_ref[0] = False

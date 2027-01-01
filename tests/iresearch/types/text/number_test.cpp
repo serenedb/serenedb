@@ -35,6 +35,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -44,11 +45,8 @@ namespace {
 using duckdb::NumberText;
 
 void CheckWriters(auto check) {
-  ASSERT_NO_FATAL_FAILURE(check(NumberText::Portable{}));
-#if DUCKDB_NUMBER_TEXT_SIMD
   ASSERT_NO_FATAL_FAILURE(check(NumberText::Tree{}));
   ASSERT_NO_FATAL_FAILURE(check(NumberText::Mixed{}));
-#endif
 #if defined(__x86_64__)
   // x86 builds include IFMA writers even on CPUs that cannot execute them.
   if (irs::HasAvx512Ifma()) {
@@ -159,7 +157,7 @@ void CheckExact(size_t size, std::string_view expected, auto write) {
 }
 
 TEST(NumberTextTest, ExactLengthDecimals) {
-  constexpr auto kBound = NumberText::POW10[18] - 1;
+  constexpr auto kBound = duckdb::kPowersOfTen<uint64_t>[18] - 1;
   const auto values = EdgeValues(4000);
   const auto check = [&]<typename Writer>(Writer) {
     std::string expected;
@@ -252,7 +250,7 @@ TEST(NumberTextTest, SixteenDigits) {
 
 TEST(NumberTextTest, WideIntegersAndDecimals) {
   constexpr auto kLimit =
-    static_cast<__int128>(duckdb::number_text_digits::WIDE_POWERS.value[38]);
+    static_cast<__int128>(duckdb::kPowersOfTen<unsigned __int128>[38]);
   const auto values = WideEdgeValues();
   const auto check = [&]<typename Writer>(Writer) {
     char buffer[NumberText::SLACK];

@@ -148,7 +148,7 @@ class QueryProfile {
   template<typename Base>
   class Profiled : public Base {
    public:
-    using Ptr = typename Base::ptr;
+    using Ptr = Base::ptr;
 
     Profiled(Ptr inner, Executed& slot, OwnedChecks checks = {})
       : _checks{std::move(checks)}, _inner{std::move(inner)}, _counter{slot} {}
@@ -192,7 +192,9 @@ class QueryProfile {
   }
 
   static uint64_t WindowDocs(const uint64_t* mask, doc_id_t min,
-                             doc_id_t max) noexcept;
+                             doc_id_t max) noexcept {
+    return max > min ? CountBitRange(mask, 0, max - min) : 0;
+  }
 
   template<typename Wrapper, typename Ptr>
   Ptr WrapAs(Ptr node, uint32_t id) {

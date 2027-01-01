@@ -1,0 +1,79 @@
+control substitution on
+
+statement ok
+DROP TABLE IF EXISTS filtered_chunks CASCADE;
+
+statement ok
+CREATE TABLE filtered_chunks (id INT, high TEXT, low TEXT, bytes BYTEA, number INT) WITH (compaction_interval = 0);
+
+foreach part 0 1 2
+
+statement ok
+INSERT INTO filtered_chunks
+SELECT id, high, CASE number WHEN 0 THEN 'm' WHEN 9 THEN 'a9' ELSE 'n' || number END, high::BYTEA, number
+FROM (SELECT id, id // 300 AS number, CASE id // 300 WHEN 0 THEN '' WHEN 9 THEN 'x9' ELSE '1' || id // 300 END AS high
+      FROM range(3000) r(id) WHERE (id >= 100)::INT + (id >= 2969)::INT = ${part});
+
+statement ok
+VACUUM (FLUSH_TABLE) filtered_chunks;
+
+endloop
+
+query
+SELECT compression, count FROM pragma_storage_info('filtered_chunks') WHERE column_name = 'high' AND segment_type <> 'VALIDITY' ORDER BY row_group_id;
+----
+compression	count
+Constant	100
+DICT_LZ4	2869
+Constant	31
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT max(high) FILTER (WHERE id < 1000) AS highest, max(bytes) FILTER (WHERE id < 1000) AS highest_bytes, min(low) FILTER (WHERE id < 1000) AS lowest,
+  max(high) FILTER (WHERE id < 50) AS highest_of_50, min(low) FILTER (WHERE id < 50) AS lowest_of_50, max(high) FILTER (WHERE id < 0) AS highest_of_none,
+  max(number) FILTER (WHERE id < 1000) AS highest_number, count(DISTINCT high) FILTER (WHERE id < 1000) AS different, count(DISTINCT high) FILTER (WHERE id < 0) AS different_of_none
+FROM filtered_chunks;
+----
+highest	highest_bytes	lowest	highest_of_50	lowest_of_50	highest_of_none	highest_number	different	different_of_none
+13	\\x3133	m	(empty)	m	NULL	3	4	0
+
+query
+SELECT max(high) FILTER (WHERE high < '24') AS highest, min(low) FILTER (WHERE low > 'b') AS lowest FROM filtered_chunks;
+----
+highest	lowest
+18	m
+
+query
+SELECT max([number]) FILTER (WHERE id BETWEEN 1000 AND 1100) AS highest_list, max([high]) FILTER (WHERE id < 1000) AS highest_text_list,
+  arg_max(id, [number, id]) FILTER (WHERE id BETWEEN 1000 AND 1100) AS id_of_the_highest_list
+FROM filtered_chunks;
+----
+highest_list	highest_text_list	id_of_the_highest_list
+{3}	{13}	1100
+
+query
+SELECT min(ROW(id % 3)) FILTER (WHERE id < 2140) AS lowest_row, max(ROW(high, id)) FILTER (WHERE id < 1000) AS highest_row FROM filtered_chunks;
+----
+lowest_row	highest_row
+(0)	(13,999)
+
+endloop
+
+statement ok
+SET threads = 1;
+
+query
+SELECT last(high) FILTER (WHERE id < 50) AS last_text, last(bytes) FILTER (WHERE id < 50) AS last_bytes, first(high) FILTER (WHERE id > 2990) AS first_text FROM filtered_chunks;
+----
+last_text	last_bytes	first_text
+(empty)	\\x	x9
+
+statement ok
+RESET threads;
+
+statement ok
+DROP TABLE filtered_chunks CASCADE;

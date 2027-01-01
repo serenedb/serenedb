@@ -29,9 +29,9 @@ struct IcebergFilePruner {
       schema(schema),
       table_filters(table_filters) {}
 
-  bool ManifestMatchesFilter(const IcebergManifestFile& manifest) const;
+  bool ManifestMatchesFilter(const IcebergManifestFile& manifest);
   bool FileMatchesFilter(const IcebergManifestFile& manifest_file,
-                         const IcebergManifestEntry& manifest_entry) const;
+                         const IcebergManifestEntry& manifest_entry);
   bool DeleteManifestMatchesDataFile(
     const IcebergManifestFile& delete_manifest,
     const IcebergManifestFile& data_manifest,
@@ -43,9 +43,16 @@ struct IcebergFilePruner {
     const IcebergManifestEntry& data_manifest_entry) const;
 
  private:
-  bool FilePartitionMatchesFilter(
-    const IcebergDataFile& data_file,
-    const IcebergManifestFile& manifest_file) const;
+  struct PartitionFilter {
+    idx_t field_idx;
+    const ColumnIndex& column;
+    std::unique_ptr<ExpressionFilter> filter;
+  };
+
+  std::span<const PartitionFilter> PartitionFilters(
+    const IcebergPartitionSpec& spec);
+  bool FilePartitionMatchesFilter(const IcebergDataFile& data_file,
+                                  const IcebergManifestFile& manifest_file);
   bool EqualityDeleteMatchesDataFile(const IcebergDataFile& delete_file,
                                      const IcebergDataFile& data_file) const;
 
@@ -54,6 +61,9 @@ struct IcebergFilePruner {
   const IcebergTableMetadata& metadata;
   const IcebergTableSchema& schema;
   const IcebergTableFilters& table_filters;
+  //! The filters on the partition fields of the last partition spec
+  const IcebergPartitionSpec* filtered_spec = nullptr;
+  std::vector<PartitionFilter> partition_filters;
 };
 
 }  // namespace duckdb

@@ -59,6 +59,7 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/builder.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
@@ -67,6 +68,7 @@
 #include "server/network/auth/credentials.hpp"
 #include "server/network/http/client.hpp"
 #include "server/network/http/client_settings.hpp"
+#include "server/network/http/header.hpp"
 #include "server/network/io/asio_ns.hpp"
 
 namespace sdb::network::pg {
@@ -117,41 +119,19 @@ std::string_view BearerToken(std::string_view header) {
 
 std::chrono::seconds KeySetLifetime(
   std::optional<std::string_view> cache_control) {
-  constexpr std::string_view kMaxAge = "max-age=";
-  constexpr uint64_t kLongestDelta = uint64_t{1} << 31;
-  if (!cache_control) {
-    return kKeySetLifetime;
-  }
-  std::optional<uint64_t> max_age;
-  for (const std::string_view part : absl::StrSplit(*cache_control, ',')) {
-    auto directive = absl::StripAsciiWhitespace(part);
-    if (absl::EqualsIgnoreCase(directive, "no-cache") ||
-        absl::EqualsIgnoreCase(directive, "no-store")) {
-      return kKeyRefreshInterval;
+  std::optional<std::chrono::seconds> lifetime;
+  ForEachDirective(cache_control.value_or(""), [&](std::string_view name,
+                                                   std::string_view value) {
+    if (absl::EqualsIgnoreCase(name, "no-cache") ||
+        absl::EqualsIgnoreCase(name, "no-store")) {
+      lifetime = kKeyRefreshInterval;
+    } else if (absl::EqualsIgnoreCase(name, "max-age") && !lifetime) {
+      lifetime =
+        std::max(kKeyRefreshInterval,
+                 std::chrono::seconds{DeltaSeconds(value).value_or(0)});
     }
-    if (max_age || !absl::StartsWithIgnoreCase(directive, kMaxAge)) {
-      continue;
-    }
-    directive.remove_prefix(kMaxAge.size());
-    if (directive.size() > 1 && directive.front() == '"' &&
-        directive.back() == '"') {
-      directive = directive.substr(1, directive.size() - 2);
-    }
-    uint64_t seconds = 0;
-    const auto* end = directive.data() + directive.size();
-    const auto parsed = fast_float::from_chars(directive.data(), end, seconds);
-    if (parsed.ptr != end || (parsed.ec != std::errc{} &&
-                              parsed.ec != std::errc::result_out_of_range)) {
-      return kKeyRefreshInterval;
-    }
-    max_age = parsed.ec == std::errc{} ? std::min(seconds, kLongestDelta)
-                                       : kLongestDelta;
-  }
-  if (!max_age) {
-    return kKeySetLifetime;
-  }
-  return std::max(kKeyRefreshInterval,
-                  std::chrono::seconds{static_cast<int64_t>(*max_age)});
+  });
+  return lifetime.value_or(kKeySetLifetime);
 }
 
 namespace {
@@ -181,26 +161,8 @@ struct Document {
   std::chrono::seconds lifetime = kKeySetLifetime;
 };
 
-bool SecureUrl(std::string_view url) {
-  const auto parsed = ada::parse<ada::url_aggregator>(url);
-  if (!parsed) {
-    return false;
-  }
-  if (parsed->get_protocol() == "https:") {
-    return true;
-  }
-  std::string_view host = parsed->get_hostname();
-  if (host.starts_with('[')) {
-    host = host.substr(1, host.size() - 2);
-  }
-  asio_ns::error_code ec;
-  const auto address = asio_ns::ip::make_address(host, ec);
-  return parsed->get_protocol() == "http:" &&
-         (host == "localhost" || (!ec && address.is_loopback()));
-}
-
 Document Fetch(const std::string& url) {
-  if (!SecureUrl(url)) {
+  if (!irs::http::SecureUrl(url)) {
     SDB_INFO(GENERAL, "could not fetch \"", url,
              "\": OAuth documents are fetched only over https");
     return {};
@@ -391,20 +353,6 @@ struct TokenClaims {
   Names scp;
 };
 
-template<typename T>
-bool ReadJson(utils::JsonParser& json, std::string_view text, T& out) {
-  if (json.Parse(text) != simdjson::SUCCESS) {
-    return false;
-  }
-  try {
-    utils::JsonSource source{json.Document()};
-    irs::utils::ReadObject(source, out);
-    return true;
-  } catch (const std::exception&) {
-    return false;
-  }
-}
-
 template<typename F>
 bool ForEachField(simdjson::ondemand::document& doc, F&& read) {
   simdjson::ondemand::object object;
@@ -492,7 +440,7 @@ bool SignsWith(std::string_view type, std::string_view curve,
 bool ParseKeys(std::string_view jwks, bool secrets, std::vector<Jwk>& keys) {
   utils::JsonParser json;
   WebKeySet set;
-  if (jwks.empty() || !ReadJson(json, jwks, set) || !set.keys) {
+  if (jwks.empty() || !utils::ReadJson(json, jwks, set) || !set.keys) {
     return false;
   }
   for (const auto& [entry] : *set.keys) {
@@ -540,8 +488,9 @@ std::shared_ptr<const Provider> LoadProvider(const hba::OauthOptions& options) {
   DiscoveryDocument document;
   auto& issuer = document.issuer.value;
   const auto& jwks_uri = document.jwks_uri.value;
-  if (discovery.body.empty() || !ReadJson(json, discovery.body, document) ||
-      issuer.empty() || jwks_uri.empty()) {
+  if (discovery.body.empty() ||
+      !utils::ReadJson(json, discovery.body, document) || issuer.empty() ||
+      jwks_uri.empty()) {
     SDB_INFO(GENERAL, "OAuth discovery document \"", discovery_url,
              "\" does not name an issuer and a jwks_uri");
     return nullptr;
@@ -567,16 +516,19 @@ std::shared_ptr<const Provider> LoadJwtKeys(const hba::JwtOptions& options) {
   Document jwks;
   if (!file) {
     jwks = Fetch(options.jwks_url);
-  } else if (const auto error =
-               ReadAuthConfig("JWT key set", options.jwks_path, jwks.body);
-             !error.empty()) {
-    SDB_INFO(GENERAL, error);
-    return nullptr;
+  } else {
+    auto error = ReadAuthConfig("JWT key set", options.jwks_path, jwks.body);
+    if (!error.empty()) {
+      SDB_INFO(GENERAL, ToUtf8(std::move(error)));
+      return nullptr;
+    }
+    jwks.body = ToUtf8(std::move(jwks.body));
   }
   auto provider = std::make_shared<Provider>();
   if (!ParseKeys(jwks.body, file, provider->keys)) {
     SDB_INFO(GENERAL, "JWT key set \"",
-             file ? options.jwks_path : options.jwks_url, "\" has no keys");
+             file ? ToUtf8(options.jwks_path) : options.jwks_url,
+             "\" has no keys");
     return nullptr;
   }
   if (!file) {
@@ -681,10 +633,8 @@ std::shared_ptr<const Provider> GetProvider(
       if (cached && !entry->idle) {
         return cached;
       }
-      if (!entry->idle) {
-        duckdb::TaskScheduler::BlockingScope blocking;
-        providers.mutex.Await(absl::Condition(&entry->idle));
-      }
+      duckdb::TaskScheduler::Await(providers.mutex,
+                                   [&] { return entry->idle; });
       cached = current();
       now = std::chrono::steady_clock::now();
       if ((cached && !refresh && Lasts(*cached, now)) ||
@@ -1043,7 +993,7 @@ VerifiedToken Verify(const TokenRules& rules, std::string_view token) {
     return reject("the signature does not verify");
   }
   TokenClaims claims;
-  if (!ReadJson(json, payload, claims)) {
+  if (!utils::ReadJson(json, payload, claims)) {
     return reject("the token payload is malformed");
   }
   const double now = std::chrono::duration<double>(
@@ -1166,10 +1116,11 @@ void StopKeySetRefreshes() {
   if (account) {
     account->interrupts.Interrupt();
   }
-  duckdb::TaskScheduler::BlockingScope blocking;
   absl::MutexLock lock{&providers.mutex};
-  providers.mutex.Await(absl::Condition(
-    +[](size_t* refreshes) { return *refreshes == 0; }, &providers.refreshes));
+  duckdb::TaskScheduler::Await(providers.mutex,
+                               [&] ABSL_SHARED_LOCKS_REQUIRED(providers.mutex) {
+                                 return providers.refreshes == 0;
+                               });
   providers.account.reset();
 }
 

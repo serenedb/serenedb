@@ -28,12 +28,12 @@
 
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/locale_serde.hpp"
 #include "iresearch/utils/icu/transform.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
 
-namespace irs {
-namespace analysis {
+namespace irs::analysis {
 
 enum class NormForm : uint8_t {
   Nfc,
@@ -57,7 +57,9 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
     std::vector<uint32_t> keep_marks;
   };
 
-  static ptr Make(const Options& opts, const MakeContext& ctx);
+  static ptr Make(const Options& opts, const MakeContext& ctx) {
+    return std::make_unique<NormalizingTokenizer>(opts, ctx.cache);
+  }
 
   static constexpr std::string_view type_name() noexcept {
     return "normalize_tokens";
@@ -117,8 +119,7 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
 extern template class TypedTokenizer<NormalizingTokenizer>;
 extern template struct TypedTokenStage<NormalizingTokenizer>;
 
-}  // namespace analysis
-}  // namespace irs
+}  // namespace irs::analysis
 namespace magic_enum {
 
 template<>

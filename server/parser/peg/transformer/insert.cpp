@@ -27,7 +27,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
   std::unique_ptr<BaseTableRef> insert_target,
   const std::optional<InsertColumnOrder>& by_name_or_position,
   const std::optional<std::vector<std::string>>& insert_column_list,
-  const std::optional<bool>& overriding_clause, InsertValues insert_values,
+  const std::optional<InsertOverriding>& overriding, InsertValues insert_values,
   std::optional<std::unique_ptr<OnConflictInfo>> on_conflict_clause,
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>>
     returning_clause) {
@@ -37,7 +37,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
       ERR_MSG("You can not provide both a column list and DEFAULT VALUES, "
               "please remove one of the two"));
   }
-  if (overriding_clause && insert_values.default_values) {
+  if (overriding && insert_values.default_values) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("OVERRIDING SYSTEM|USER VALUE can not be combined with DEFAULT "
@@ -60,6 +60,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
   node.alias = insert_target->alias;
   node.column_order =
     by_name_or_position.value_or(InsertColumnOrder::INSERT_BY_POSITION);
+  node.overriding = overriding.value_or(InsertOverriding::NONE);
   if (insert_column_list) {
     node.columns = StringsToIdentifiers(*insert_column_list);
   }
@@ -77,14 +78,14 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
   return result;
 }
 
-bool PEGTransformerFactory::TransformOverridingSystem(
+InsertOverriding PEGTransformerFactory::TransformOverridingSystem(
   PEGTransformer& transformer) {
-  return true;
+  return InsertOverriding::SYSTEM_VALUE;
 }
 
-bool PEGTransformerFactory::TransformOverridingUser(
+InsertOverriding PEGTransformerFactory::TransformOverridingUser(
   PEGTransformer& transformer) {
-  return false;
+  return InsertOverriding::USER_VALUE;
 }
 
 OnConflictAction PEGTransformerFactory::TransformInsertOrReplace(
@@ -137,8 +138,9 @@ PEGTransformerFactory::TransformOnConflictExpressionTarget(
 OnConflictExpressionTarget
 PEGTransformerFactory::TransformOnConflictIndexTarget(
   PEGTransformer& transformer, const Identifier& constraint_name) {
-  throw NotImplementedException(
-    "ON CONSTRAINT conflict target is not supported yet");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("ON CONSTRAINT conflict target is not supported yet"));
 }
 
 std::unique_ptr<OnConflictInfo>

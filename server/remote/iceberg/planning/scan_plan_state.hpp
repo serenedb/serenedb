@@ -13,7 +13,9 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <memory>
 #include <string_view>
+#include <vector>
 
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"

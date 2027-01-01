@@ -21,10 +21,7 @@
 
 namespace duckdb {
 
-class BaseStatistics;
 class Expression;
-class PhysicalOperator;
-class PhysicalTableScan;
 
 enum class TableFilterType : uint8_t {
   EXPRESSION_FILTER = 9,  // an arbitrary expression

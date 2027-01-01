@@ -1,0 +1,69 @@
+control substitution on
+
+query
+SELECT part,
+       date_part(part, TIME_NS '23:01:02.345678901')::BIGINT AS ns,
+       date_part(part, TIMETZ '23:01:02.345678-03:30')::BIGINT AS zoned
+FROM (VALUES ('hour'), ('minute'), ('second'), ('microseconds'),
+             ('timezone'), ('timezone_hour'), ('timezone_minute'), (NULL)) AS t(part)
+ORDER BY part NULLS LAST;
+----
+part	ns	zoned
+hour	23	23
+microseconds	2345678	2345678
+minute	1	1
+second	2	2
+timezone	0	-12600
+timezone_hour	0	-3
+timezone_minute	0	-30
+NULL	NULL	NULL
+
+query
+SELECT epoch_ns(TIME_NS '00:00:00.000000001') AS first_ns,
+       epoch_ns(TIME_NS '23:59:59.999999999') AS last_ns;
+----
+first_ns	last_ns
+1	86399999999999
+
+foreach part year month day decade century millennium quarter dow isodow doy week isoyear yearweek era
+
+statement error
+SELECT date_part(p, TIME_NS '12:34:56.123456789') FROM (VALUES ('hour'), ('${part}')) t(p);
+----
+<REGEX>:^(db error: ERROR: |Not implemented Error: )"time" units "(year|month|day|decade|century|millennium|quarter|dow|isodow|doy|week|isoyear|yearweek|era)" not recognized\n$
+
+
+statement error
+SELECT date_part(p, TIMETZ '12:34:56-03:30') FROM (VALUES ('hour'), ('${part}')) t(p);
+----
+<REGEX>:^(db error: ERROR: |Not implemented Error: )"time" units "(year|month|day|decade|century|millennium|quarter|dow|isodow|doy|week|isoyear|yearweek|era)" not recognized\n$
+
+
+endloop
+
+statement error
+SELECT date_part(p, TIME_NS '12:34:56.123456789') FROM (VALUES ('hour'), ('julian')) t(p);
+----
+<REGEX>:^(db error: ERROR: |Not implemented Error: )"time_ns" units "julian" not recognized\n$
+
+
+statement error
+SELECT date_part(p, TIMETZ '12:34:56-03:30') FROM (VALUES ('hour'), ('julian')) t(p);
+----
+<REGEX>:^(db error: ERROR: |Not implemented Error: )"time_tz" units "julian" not recognized\n$
+
+
+foreach part timezone timezone_hour timezone_minute julian
+
+statement error
+SELECT date_part(p, INTERVAL '15 months') FROM (VALUES ('year'), ('${part}')) t(p);
+----
+<REGEX>:^(db error: ERROR: |Not implemented Error: )"interval" units "(timezone(_hour|_minute)?|julian)" not recognized\n$
+
+
+endloop
+
+statement error
+SELECT date_part(p, INTERVAL '15 months') FROM (VALUES ('year'), ('yearweek')) t(p);
+----
+<REGEX>:^(db error: ERROR: |Not implemented Error: )interval units "week" not recognized\n$

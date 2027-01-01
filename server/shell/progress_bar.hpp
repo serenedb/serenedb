@@ -67,7 +67,9 @@ class AgentProgressBarDisplay : public duckdb::TerminalProgressBarDisplay {
   AgentProgressBarDisplay();
 
  public:
-  void Finish() override;
+  void Finish() override {
+    PrintProgressInternal(100, GetElapsedDuration(), true);
+  }
 
  protected:
   void PrintProgressInternal(int32_t percentage,

@@ -12,6 +12,7 @@
 #include "server/execution/order/top_n.hpp"
 
 #include "iresearch/types/operator/add.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
 #include "server/execution/aggregate/perfect_hash_aggregate.hpp"
@@ -109,9 +110,7 @@ static std::vector<idx_t> RebaseColumns(
   const LogicalOperator& to) {
   std::vector<idx_t> result;
   if (columns.empty()) {
-    for (idx_t i = 0; i < from.types.size(); i++) {
-      result.push_back(i);
-    }
+    result = irs::Indexes<idx_t>(from.types.size());
   } else {
     for (auto& idx : columns) {
       result.push_back(idx.GetIndex());

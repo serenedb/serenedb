@@ -50,6 +50,7 @@ FIXTURE = [
     "ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO stc_role",
     "CREATE TEXT SEARCH DICTIONARY stc_dict AS keyword() WITH (frequency)",
     "PREPARE stc_prep AS SELECT 1",
+    "DECLARE stc_cur CURSOR WITH HOLD FOR SELECT 1",
     "INSERT INTO stc_parent VALUES (1, 'a')",
     "INSERT INTO stc_child VALUES (1, 1, 5, 'n', 'ok')",
     "CREATE SUBSCRIPTION stc_sub CONNECTION 'host=localhost dbname=stc' PUBLICATION stc_pub "
@@ -59,6 +60,7 @@ FIXTURE = [
 TEARDOWN = [
     "DROP SUBSCRIPTION IF EXISTS stc_sub",
     "DEALLOCATE stc_prep",
+    "CLOSE stc_cur",
     "DROP TEXT SEARCH DICTIONARY IF EXISTS stc_dict",
     "ALTER DEFAULT PRIVILEGES REVOKE SELECT ON TABLES FROM stc_role",
     "DROP SCHEMA IF EXISTS stc_s CASCADE",

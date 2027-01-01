@@ -1,0 +1,25 @@
+query
+SELECT id, m::VARCHAR AS original, TRY_CAST(m AS MAP(INT, INT))::VARCHAR AS converted
+FROM (VALUES (1, MAP(['1', '2'], ['3', NULL])),
+             (2, MAP(['1', '01'], ['5', '7'])),
+             (3, MAP(['aa'], ['1'])),
+             (4, NULL),
+             (5, MAP(['1'], ['bad'])),
+             (6, MAP())) t(id, m)
+ORDER BY id;
+----
+id	original	converted
+1	{1=3, 2=NULL}	{1=3, 2=NULL}
+2	{1=5, 01=7}	NULL
+3	{aa=1}	NULL
+4	NULL	NULL
+5	{1=bad}	{1=NULL}
+6	{}	{}
+
+query
+SELECT TRY_CAST(MAP(['x'], ['3']) AS MAP(INT, INT)) IS NULL AS bad_key,
+       TRY_CAST(MAP(['1', '01'], ['3', '4']) AS MAP(INT, INT)) IS NULL AS duplicate_key,
+       TRY_CAST(MAP(['4'], ['aa']) AS MAP(INT, INT))::VARCHAR AS bad_value;
+----
+bad_key	duplicate_key	bad_value
+t	t	{4=NULL}

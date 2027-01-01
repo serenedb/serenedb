@@ -27,6 +27,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/io/files/file_system.hpp"
@@ -117,8 +118,8 @@ std::vector<Bin> BinsOf(std::vector<IcebergManifestListEntry>& manifests,
 
 IcebergManifestListEntry::Entries& MakeExplicit(
   IcebergManifestListEntry& manifest) {
-  auto next = manifest.file.first_row_id;
   auto& entries = manifest.GetOrCreateManifestEntries();
+  auto next = manifest.file.first_row_id;
   for (auto& entry : entries) {
     if (next && !entry.data_file.HasFirstRowId()) {
       entry.data_file.SetFirstRowId(*next);
@@ -150,18 +151,14 @@ IcebergManifestListEntry RewriteManifest(
 IcebergManifestListEntry MergeBin(const IcebergWriter& writer, const Bin& bin) {
   const auto& kind = *bin.front()->manifest_metadata;
   std::vector<duckdb::IcebergManifestEntry> merged;
-  size_t count = 0;
-  for (const auto* manifest : bin) {
-    count += manifest->GetManifestEntries().size();
-  }
-  merged.reserve(count);
   std::optional<int64_t> first_row_id;
   for (auto* manifest : bin) {
     auto& entries = MakeExplicit(*manifest);
     if (const auto id = manifest->file.first_row_id) {
       first_row_id = std::min(first_row_id.value_or(*id), *id);
     }
-    std::move(entries.begin(), entries.end(), std::back_inserter(merged));
+    irs::containers::ReserveMore(merged, entries.size());
+    merged.append_range(std::views::as_rvalue(entries));
     entries.clear();
   }
   return RewriteManifest(writer,
@@ -328,7 +325,7 @@ void MergeManifests(const IcebergWriter& writer,
            manifest.GetManifestEntries().empty();
   });
   irs::containers::ReserveMore(manifests, merged.size());
-  std::move(merged.begin(), merged.end(), std::back_inserter(manifests));
+  manifests.append_range(std::views::as_rvalue(merged));
 }
 
 }  // namespace sdb::remote

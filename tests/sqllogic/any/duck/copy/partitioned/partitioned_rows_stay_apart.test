@@ -8,7 +8,7 @@ statement ok
 SET threads = 8;
 
 statement ok
-SET preserve_insertion_order = false;
+SET SESSION preserve_insertion_order = false;
 
 statement ok
 CREATE TABLE source AS

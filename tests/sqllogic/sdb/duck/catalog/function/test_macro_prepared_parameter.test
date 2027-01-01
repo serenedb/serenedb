@@ -1,0 +1,74 @@
+statement ok
+CREATE MACRO prepared_first_of(x) AS list_extract(x, 1);
+
+statement ok
+CREATE MACRO prepared_rows_of(x) AS TABLE SELECT unnest(x) AS v;
+
+statement ok
+CREATE VIEW prepared_letters AS SELECT v FROM prepared_rows_of(['a', 'b', 'c']);
+
+statement ok
+PREPARE prepared_first AS SELECT prepared_first_of($1) AS v;
+
+query
+EXECUTE prepared_first([7, 8]);
+----
+v
+7
+
+query
+EXECUTE prepared_first(['b', 'a']);
+----
+v
+b
+
+statement ok
+PREPARE prepared_rows AS SELECT v FROM prepared_rows_of($1) ORDER BY v;
+
+query
+EXECUTE prepared_rows([6, 5]);
+----
+v
+5
+6
+
+query
+EXECUTE prepared_rows(['b', 'a']);
+----
+v
+a
+b
+
+statement ok
+PREPARE prepared_both AS SELECT v FROM prepared_letters WHERE v IN (SELECT v FROM prepared_rows_of($1)) AND v > prepared_first_of($2);
+
+query
+EXECUTE prepared_both(['b', 'c'], ['b']);
+----
+v
+c
+
+statement error
+PREPARE prepared_wrong AS SELECT prepared_first_of($1), nosuch FROM prepared_letters;
+----
+db error: ERROR: Referenced column "nosuch" not found in FROM clause!
+Candidate bindings: "v"
+
+
+statement ok
+DEALLOCATE prepared_first;
+
+statement ok
+DEALLOCATE prepared_rows;
+
+statement ok
+DEALLOCATE prepared_both;
+
+statement ok
+DROP VIEW prepared_letters;
+
+statement ok
+DROP MACRO TABLE prepared_rows_of;
+
+statement ok
+DROP MACRO prepared_first_of;

@@ -401,9 +401,9 @@ void SdbObjectCacheSizeSetting::OnSet(SettingCallbackInfo&, Value& input) {
   auto& cache = GlobalObjectCache::Get();
   if (const auto bytes = input.GetValue<uint64_t>(); bytes != 0) {
     cache.SetMaxMemory(bytes);
-    return;
+  } else {
+    cache.SetAutomaticMaxMemory(BufferPool::Get().GetMaxMemory());
   }
-  cache.SetAutomaticMaxMemory(BufferPool::Get().GetMaxMemory());
 }
 
 Value SegmentMemoryMaxSetting::GetDefault() {

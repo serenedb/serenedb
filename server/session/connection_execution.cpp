@@ -1016,9 +1016,7 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::RunBound(
     const PlanningGuard planning{*this, binder.GetStatementProperties()};
     auto plan = duckdb::Planner::Decorrelate(binder, std::move(statement.plan));
     duckdb::Optimizer optimizer{binder, *this};
-    plan = duckdb::Settings::Get<duckdb::EnableOptimizerSetting>(*this)
-             ? optimizer.Optimize(std::move(plan))
-             : optimizer.LowerMandatoryAggregateRewrites(std::move(plan));
+    plan = optimizer.Optimize(std::move(plan));
     prepared->names = std::move(statement.names);
     prepared->types = std::move(statement.types);
     prepared->properties = binder.GetStatementProperties();

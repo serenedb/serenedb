@@ -264,20 +264,14 @@ SELECT g, mode(v), entropy(v) FROM mode_rewrite GROUP BY g;
 logical_opt	<REGEX>:.*"Groups":\s*\[[^\]]*"([A-Za-z_]+\()?g( AS [A-Z]+)?\)?"[^\]]*"([A-Za-z_]+\()?v( AS [A-Z]+)?\)?"[^\]]*\].*"Expressions":\s*"count_star\(\)".*arg_max\(#[0-9]+, #[0-9]+\).*sum\(#[0-9]+\).*sum\(.*log2.*COALESCE.*
 
 statement ok
-SET disabled_optimizers='distinct_aggregate_rewrite';
+SET SESSION enable_optimizer=false;
 
-# mandatory aggregate lowering is independent from the DISTINCT strategy gate
+# mandatory lowering and DISTINCT aggregates don't need the optimizer
 query
 EXPLAIN (FORMAT JSON)
 SELECT mode(v), count(DISTINCT ord) FROM mode_rewrite;
 ----
-logical_opt	<REGEX>:.*count_star\(\).*arg_max\(#[0-9]+, #[0-9]+\).*count\(DISTINCT ord\).*
-
-statement ok
-SET disabled_optimizers='';
-
-statement ok
-SET SESSION enable_optimizer=false;
+logical_opt	<REGEX>:.*count_star\(\).*arg_max\(#[0-9]+, #[0-9]+\).*
 
 # mandatory lowering preserves DuckDB equality when optional optimization is disabled
 # serened writes a NaN as text as PostgreSQL does

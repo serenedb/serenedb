@@ -264,6 +264,24 @@ void GroupingSetsOptimizer::MapOutputs(const LogicalAggregate& aggr,
   map(aggr.groupings_index, aggr.grouping_functions.size());
 }
 
+static constexpr idx_t MAX_REWRITE_GROUPING_SETS = 2048;
+
+bool GroupingSetsOptimizer::MustExpand(const LogicalAggregate& aggr) const {
+  return absl::c_any_of(
+    aggr.expressions, [&](const std::unique_ptr<Expression>& expr) {
+      const auto& aggregate = downCast<BoundAggregateExpression>(*expr);
+      if (aggregate.IsDistinct() && expands != Expands::MANDATORY) {
+        return true;
+      }
+      return aggr.grouping_sets.size() <= MAX_REWRITE_GROUPING_SETS &&
+             aggregate.Function().HasRewriteCallback() &&
+             aggregate.Function().GetRewritePolicy() ==
+               AggregateRewritePolicy::MANDATORY &&
+             aggregate.StateExportMode() !=
+               AggregateStateExportMode::STATE_EXPORT;
+    });
+}
+
 bool GroupingSetsOptimizer::TryRewriteGroupingSets(
   std::unique_ptr<LogicalOperator>& op) {
   if (op->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
@@ -271,28 +289,13 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
     return false;
   }
   auto& aggr = downCast<LogicalAggregate>(*op);
-  static constexpr idx_t MAX_REWRITE_GROUPING_SETS = 2048;
-  if (aggr.grouping_sets.size() < 2 ||
-      aggr.grouping_sets.size() > MAX_REWRITE_GROUPING_SETS ||
-      aggr.expressions.empty()) {
+  if (aggr.grouping_sets.size() < 2 || aggr.expressions.empty()) {
     // the rewrite is only beneficial when multiple grouping sets are computed
     return false;
   }
-  if (mandatory_aggregate_lowering) {
-    for (auto& expr : aggr.expressions) {
-      if (expr->GetExpressionClass() != ExpressionClass::BOUND_AGGREGATE) {
-        return false;
-      }
-      auto& aggregate = downCast<BoundAggregateExpression>(*expr);
-      if (aggregate.Function().HasRewriteCallback() &&
-          aggregate.Function().GetRewritePolicy() ==
-            AggregateRewritePolicy::MANDATORY &&
-          aggregate.StateExportMode() !=
-            AggregateStateExportMode::STATE_EXPORT) {
-        return TryExpandGroupingSets(op);
-      }
-    }
-    return false;
+  if (expands != Expands::ALL ||
+      aggr.grouping_sets.size() > MAX_REWRITE_GROUPING_SETS) {
+    return MustExpand(aggr) && TryExpandGroupingSets(op);
   }
   bool can_cascade = true;
   for (auto& expr : aggr.expressions) {

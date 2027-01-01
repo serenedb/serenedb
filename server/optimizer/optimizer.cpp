@@ -357,17 +357,24 @@ void Optimizer::RunBuiltInOptimizers() {
   });
 
   // rewrite aggregates over multiple grouping sets (ROLLUP/CUBE/GROUPING SETS)
-  // into explicit aggregate plans
-  RunOptimizer(OptimizerType::GROUPING_SETS, [&] {
-    GroupingSetsOptimizer grouping_sets_optimizer(*this);
+  // into explicit aggregate plans, those with a DISTINCT aggregate also when
+  // the rule is switched off
+  if (OptimizerDisabled(OptimizerType::GROUPING_SETS)) {
+    GroupingSetsOptimizer grouping_sets_optimizer(
+      *this, GroupingSetsOptimizer::Expands::DISTINCT);
     grouping_sets_optimizer.VisitOperator(plan);
-  });
+  } else {
+    RunOptimizer(OptimizerType::GROUPING_SETS, [&] {
+      GroupingSetsOptimizer grouping_sets_optimizer(
+        *this, GroupingSetsOptimizer::Expands::ALL);
+      grouping_sets_optimizer.VisitOperator(plan);
+    });
+  }
 
-  // Optional aggregate recipes own their optimizer strategy; DISTINCT remains
-  // controlled by its dedicated setting.
+  // Optional aggregate recipes own their optimizer strategy; DISTINCT
+  // aggregates only run as GROUP BYs, so they are always rewritten.
   MultiStageAggregateRewriter aggregate_rewriter(
-    *this, AggregateRewritePolicy::UNCONDITIONAL,
-    !OptimizerDisabled(OptimizerType::DISTINCT_AGGREGATE_REWRITE));
+    *this, AggregateRewritePolicy::UNCONDITIONAL, true);
   aggregate_rewriter.VisitOperator(plan);
 
   const auto inline_ctes = [&] {
@@ -388,6 +395,9 @@ void Optimizer::RunBuiltInOptimizers() {
   RunOptimizer(OptimizerType::WINDOW_SELF_JOIN, [&] {
     WindowSelfJoinOptimizer window_self_join_optimizer(*this);
     plan = window_self_join_optimizer.Optimize(std::move(plan));
+    if (window_self_join_optimizer.WasChanged()) {
+      plan = LowerMandatoryAggregateRewrites(std::move(plan), true);
+    }
   });
 
   // Pull up projection from joins
@@ -640,12 +650,14 @@ void Optimizer::RunBuiltInOptimizers() {
 }
 
 std::unique_ptr<LogicalOperator> Optimizer::LowerMandatoryAggregateRewrites(
-  std::unique_ptr<LogicalOperator> plan_p) {
+  std::unique_ptr<LogicalOperator> plan_p, bool lower_distinct) {
   Verify(*plan_p);
-  GroupingSetsOptimizer grouping_sets_optimizer(*this, true);
+  GroupingSetsOptimizer grouping_sets_optimizer(
+    *this, lower_distinct ? GroupingSetsOptimizer::Expands::DISTINCT
+                          : GroupingSetsOptimizer::Expands::MANDATORY);
   grouping_sets_optimizer.VisitOperator(plan_p);
   MultiStageAggregateRewriter aggregate_rewriter(
-    *this, AggregateRewritePolicy::MANDATORY);
+    *this, AggregateRewritePolicy::MANDATORY, lower_distinct);
   aggregate_rewriter.VisitOperator(plan_p);
   Verify(*plan_p);
   return plan_p;
@@ -653,7 +665,8 @@ std::unique_ptr<LogicalOperator> Optimizer::LowerMandatoryAggregateRewrites(
 
 std::unique_ptr<LogicalOperator> Optimizer::Optimize(
   std::unique_ptr<LogicalOperator> plan_p) {
-  plan_p = LowerMandatoryAggregateRewrites(std::move(plan_p));
+  plan_p =
+    LowerMandatoryAggregateRewrites(std::move(plan_p), !enable_optimizer);
   if (!enable_optimizer) {
     CTEFilterPusher::ClearDependencies(*plan_p);
     return plan_p;

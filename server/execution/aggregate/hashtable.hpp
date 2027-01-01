@@ -196,17 +196,14 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! Add the given data to the HT, computing the aggregates grouped by the
   //! data in the group chunk. When resize = true, aggregates will not be
   //! computed but instead just assigned.
-  idx_t AddChunk(DataChunk& groups, DataChunk& payload,
-                 const std::vector<idx_t>& filter);
-  idx_t AddChunk(DataChunk& groups, Vector& group_hashes, DataChunk& payload,
-                 const std::vector<idx_t>& filter);
+  idx_t AddChunk(DataChunk& groups, DataChunk& payload);
+  idx_t AddChunk(DataChunk& groups, Vector& group_hashes, DataChunk& payload);
   idx_t AddChunk(DataChunk& groups, GroupRuns& runs, Vector& run_hashes,
-                 DataChunk& payload, const std::vector<idx_t>& filter);
-  idx_t AddChunk(DataChunk& groups, DataChunk& payload, AggregateType filter);
+                 DataChunk& payload);
   //! Adds a chunk and invokes a callback with stable row-start addresses before
   //! updating the aggregate states.
   template<typename BEFORE_UPDATE>
-  idx_t AddChunk(DataChunk& groups, DataChunk& payload, AggregateType filter,
+  idx_t AddChunk(DataChunk& groups, DataChunk& payload,
                  const BEFORE_UPDATE& before_update) {
     if (groups.size() == 0) {
       return 0;
@@ -215,24 +212,20 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
     const auto new_group_count =
       FindOrCreateGroups(groups, state.addresses, state.new_groups);
     before_update(state.addresses, state.new_groups, new_group_count);
-    UpdateFoundGroups(payload, AggregatesOf(filter), groups.size());
+    UpdateFoundGroups(payload, groups.size());
     return new_group_count;
   }
   //! Adds a chunk and returns the stable row-start addresses and input indexes
   //! of newly created groups.
   idx_t AddChunkAndGetNewGroups(DataChunk& groups, DataChunk& payload,
-                                AggregateType filter,
                                 Vector& new_group_addresses,
                                 SelectionVector& new_groups_out);
   static bool MayBeCompressed(const DataChunk& groups);
-  optional_idx TryAddCompressedGroups(DataChunk& groups, DataChunk& payload,
-                                      const std::vector<idx_t>& filter);
-  optional_idx TryAddDictionaryGroups(DataChunk& groups, DataChunk& payload,
-                                      const std::vector<idx_t>& filter);
-  optional_idx TryAddDictionaryCombinationGroups(
-    DataChunk& groups, DataChunk& payload, const std::vector<idx_t>& filter);
-  optional_idx TryAddConstantGroups(DataChunk& groups, DataChunk& payload,
-                                    const std::vector<idx_t>& filter);
+  optional_idx TryAddCompressedGroups(DataChunk& groups, DataChunk& payload);
+  optional_idx TryAddDictionaryGroups(DataChunk& groups, DataChunk& payload);
+  optional_idx TryAddDictionaryCombinationGroups(DataChunk& groups,
+                                                 DataChunk& payload);
+  optional_idx TryAddConstantGroups(DataChunk& groups, DataChunk& payload);
   void KeepNewRows(const bool keep) { keeps_new_rows = keep; }
   std::span<data_ptr_t> NewRows() { return new_rows; }
   void ForgetNewRows() {
@@ -550,17 +543,13 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
 
   template<typename SLICE>
   idx_t AddDictionaryGroups(DataChunk& groups, DataChunk& payload,
-                            const std::vector<idx_t>& filter, idx_t dict_size,
-                            std::string_view dictionary_id,
+                            idx_t dict_size, std::string_view dictionary_id,
                             const SelectionVector& offsets, const SLICE& slice);
 
-  std::vector<idx_t> AggregatesOf(AggregateType type) const;
-  void UpdateFoundGroups(DataChunk& payload, const std::vector<idx_t>& filter,
-                         idx_t count);
-  void UpdateAggregates(DataChunk& payload, const std::vector<idx_t>& filter,
-                        idx_t count, bool ht_offsets_valid = true);
-  bool UpdateAggregatesClustered(DataChunk& payload,
-                                 const std::vector<idx_t>& filter, idx_t count,
+  void UpdateFoundGroups(DataChunk& payload, idx_t count);
+  void UpdateAggregates(DataChunk& payload, idx_t count,
+                        bool ht_offsets_valid = true);
+  bool UpdateAggregatesClustered(DataChunk& payload, idx_t count,
                                  bool ht_offsets_valid);
 
   //! Does the actual group matching / creation

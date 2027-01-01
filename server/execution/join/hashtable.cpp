@@ -321,7 +321,7 @@ void JoinHashTable::CorrelatedKeys::AddRows(
     }
   }
   DataChunk no_payload;
-  keys->AddChunk(groups, no_payload, AggregateType::NON_DISTINCT);
+  keys->AddChunk(groups, no_payload);
 }
 
 void JoinHashTable::CorrelatedKeys::Add(ClientContext& context,

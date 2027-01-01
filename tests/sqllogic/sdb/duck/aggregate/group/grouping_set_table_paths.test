@@ -1,26 +1,59 @@
-show-column-names false
 control comparemode duckdb
+control substitution on
 
-# description: DISTINCT aggregates the hash aggregate computes itself, with distinct_aggregate_rewrite disabled, keep their results
-
-statement ok
-SET threads = 4
+# description: DISTINCT aggregates run as GROUP BYs, whichever rules are switched off
 
 statement ok
-CREATE TABLE gs AS SELECT (i % 1000) * 1000003 AS k, i % 7 AS v FROM range(100000) r(i)
+SET threads = 4;
 
 statement ok
-SET disabled_optimizers TO 'distinct_aggregate_rewrite'
+CREATE TABLE gs AS SELECT (i % 1000) * 1000003 AS k, i % 7 AS v FROM range(100000) r(i);
+
+statement ok
+SET explain_output_format = 'CLI';
+
+foreach optimizer,disabled true,none true,grouping_sets false,none
+
+statement ok
+SET SESSION enable_optimizer = ${optimizer};
+
+onlyif disabled=grouping_sets
+statement ok
+SET disabled_optimizers = 'grouping_sets';
+
+onlyif disabled=none
+statement ok
+RESET disabled_optimizers;
 
 query
-SELECT count(*), sum(c), sum(s) FROM (SELECT k, count(DISTINCT v) AS c, sum(DISTINCT v) AS s FROM gs GROUP BY k)
+SELECT count(*) AS groups, sum(c) AS counts, sum(s) AS sums
+FROM (SELECT k, count(DISTINCT v) AS c, sum(DISTINCT v) AS s FROM gs GROUP BY k) AS per_key;
 ----
+groups	counts	sums
 1000	7000	21000
 
-statement ok
-SET explain_output_format = 'CLI'
+query
+EXPLAIN SELECT k, count(DISTINCT v) AS c, sum(DISTINCT v) AS s FROM gs GROUP BY k;
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*GROUP_BY.*GROUP_BY.*
 
 query
-EXPLAIN SELECT count(*), sum(c), sum(s) FROM (SELECT k, count(DISTINCT v) AS c, sum(DISTINCT v) AS s FROM gs GROUP BY k)
+EXPLAIN SELECT k, v, count(DISTINCT v) AS c, sum(DISTINCT v) AS s FROM gs GROUP BY ROLLUP (k, v);
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*count\(DISTINCT.*
+explain_key	explain_value
+physical_plan	<!REGEX>:.*DISTINCT.*
+
+endloop
+
+statement ok
+RESET enable_optimizer;
+
+query
+SELECT count(*) AS groups, sum(c) AS counts
+FROM (SELECT count(DISTINCT v) AS c
+      FROM (VALUES (1, 2), (2, 2), (3, 4)) few(k, v)
+      GROUP BY GROUPING SETS (CUBE(k, k + 1, k + 2, k + 3, k + 4, k + 5, k + 6, k + 7, k + 8, k + 9, k + 10), (k % 2))) AS per_set;
+----
+groups	counts
+6144	6146

@@ -31,7 +31,6 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/aggregate/clustered.hpp"
-#include "server/execution/aggregate/distinct_aggregate_data.hpp"
 #include "server/execution/aggregate/object.hpp"
 #include "server/execution/aggregate/radix_partitioned_hashtable.hpp"
 #include "server/execution/aggregate/ungrouped_aggregate_state.hpp"
@@ -48,17 +47,14 @@ namespace duckdb {
 PhysicalUngroupedAggregate::PhysicalUngroupedAggregate(
   PhysicalPlan& physical_plan, std::vector<LogicalType> types,
   std::vector<std::unique_ptr<Expression>> expressions,
-  idx_t estimated_cardinality, TupleDataValidityType distinct_validity)
+  idx_t estimated_cardinality)
   : PhysicalOperator(physical_plan, PhysicalOperatorType::UNGROUPED_AGGREGATE,
                      std::move(types), estimated_cardinality),
     aggregates(std::move(expressions)) {
-  distinct_collection_info =
-    DistinctAggregateCollectionInfo::Create(aggregates);
-  if (!distinct_collection_info) {
-    return;
-  }
-  distinct_data = std::make_unique<DistinctAggregateData>(
-    *distinct_collection_info, distinct_validity);
+  SDB_ASSERT(absl::c_none_of(
+    aggregates, [](const std::unique_ptr<Expression>& aggregate) {
+      return downCast<BoundAggregateExpression>(*aggregate).IsDistinct();
+    }));
 }
 
 //===--------------------------------------------------------------------===//
@@ -102,21 +98,12 @@ class UngroupedAggregateGlobalSinkState : public GlobalSinkState {
  public:
   UngroupedAggregateGlobalSinkState(const PhysicalUngroupedAggregate& op,
                                     ClientContext& client)
-    : state(BufferAllocator::Get(client), op.aggregates) {
-    if (op.distinct_data) {
-      const AggregateInput input{op.InputCardinality(),
-                                 op.distinct_data->radix_tables.size()};
-      distinct_state = std::make_unique<DistinctAggregateState>(
-        *op.distinct_data, client, input);
-    }
-  }
+    : state(BufferAllocator::Get(client), op.aggregates) {}
 
   //! Whether or not the aggregate is finished
   bool finished{false};
   //! The global aggregate state
   GlobalUngroupedAggregateState state;
-  //! The data related to the distinct aggregates (if there are any)
-  std::unique_ptr<DistinctAggregateState> distinct_state;
 };
 
 GlobalUngroupedAggregateState::GlobalUngroupedAggregateState(
@@ -160,9 +147,7 @@ UngroupedAggregateExecuteState::UngroupedAggregateExecuteState(
       payload_types.push_back(child->GetReturnType());
       child_executor.AddExpression(*child);
     }
-    filter_set.Add(context,
-                   aggr.IsDistinct() ? nullptr : aggr.GetFilter().get(),
-                   child_types);
+    filter_set.Add(context, aggr.GetFilter().get(), child_types);
   }
   if (!payload_types
          .empty()) {  // for select count(*) from t; there is no payload at all
@@ -188,10 +173,6 @@ void UngroupedAggregateExecuteState::Sink(LocalUngroupedAggregateState& state,
 
     payload_idx = next_payload_idx;
     next_payload_idx = payload_idx + aggregate.GetChildren().size();
-
-    if (aggregate.IsDistinct()) {
-      continue;
-    }
 
     idx_t payload_cnt = 0;
     idx_t chunk_count;
@@ -235,12 +216,7 @@ class UngroupedAggregateLocalSinkState : public LocalSinkState {
                                    UngroupedAggregateGlobalSinkState& gstate,
                                    ExecutionContext& context)
     : state(std::make_unique<LocalUngroupedAggregateState>(gstate.state)),
-      execute_state(context.client, op.aggregates, child_types) {
-    if (op.distinct_data) {
-      distinct_state = std::make_unique<DistinctAggregateLocalState>(
-        *op.distinct_data, context);
-    }
-  }
+      execute_state(context.client, op.aggregates, child_types) {}
 
   bool SupportsReuse() const override { return true; }
 
@@ -248,17 +224,12 @@ class UngroupedAggregateLocalSinkState : public LocalSinkState {
     auto& gstate = downCast<UngroupedAggregateGlobalSinkState>(gstate_p);
     state->state = gstate.state.CreateState();
     execute_state.Reset();
-    if (distinct_state) {
-      gstate.distinct_state->ResetLocalState(context, *distinct_state);
-    }
   }
 
   //! The local aggregate state
   std::unique_ptr<LocalUngroupedAggregateState> state;
   //! The ungrouped aggregate execute state
   UngroupedAggregateExecuteState execute_state;
-  //! The local sink states of the distinct aggregates (if there are any)
-  std::unique_ptr<DistinctAggregateLocalState> distinct_state;
 };
 
 //===--------------------------------------------------------------------===//
@@ -284,13 +255,6 @@ SinkResultType PhysicalUngroupedAggregate::Sink(
 
   // perform the aggregation inside the local state
   sink.execute_state.Reset();
-
-  if (distinct_data) {
-    downCast<UngroupedAggregateGlobalSinkState>(input.global_state)
-      .distinct_state->Sink(context, chunk, *sink.distinct_state,
-                            input.interrupt_state);
-  }
-
   sink.execute_state.Sink(*sink.state, chunk);
   return SinkResultType::NEED_MORE_INPUT;
 }
@@ -335,10 +299,6 @@ SinkCombineResultType PhysicalUngroupedAggregate::Combine(
   // finalize: combine the local state into the global state
   // all aggregates are combinable: we might be doing a parallel aggregate
   // use the combine method to combine the partial aggregates
-  if (distinct_data) {
-    gstate.distinct_state->Combine(context, *lstate.distinct_state);
-  }
-
   gstate.state.Combine(*lstate.state);
 
   QueryProfiler::FlushOperator(context, *this);
@@ -349,117 +309,11 @@ SinkCombineResultType PhysicalUngroupedAggregate::Combine(
 //===--------------------------------------------------------------------===//
 // Finalize
 //===--------------------------------------------------------------------===//
-class UngroupedDistinctAggregateFinalizeEvent : public BasePipelineEvent {
- public:
-  UngroupedDistinctAggregateFinalizeEvent(
-    ClientContext& context, UngroupedAggregateGlobalSinkState& gstate_p,
-    Pipeline& pipeline_p)
-    : BasePipelineEvent(pipeline_p), context(context), gstate(gstate_p) {}
-
- public:
-  void Schedule() override;
-  void FinishEvent() override {
-    D_ASSERT(!gstate.finished);
-    gstate.finished = true;
-  }
-
- private:
-  ClientContext& context;
-
-  UngroupedAggregateGlobalSinkState& gstate;
-
- public:
-  std::optional<DistinctAggregateScan> scan;
-};
-
-class UngroupedDistinctAggregateFinalizeTask : public ExecutorTask {
- public:
-  UngroupedDistinctAggregateFinalizeTask(
-    Executor& executor, std::shared_ptr<Event> event_p,
-    UngroupedAggregateGlobalSinkState& state_p)
-    : ExecutorTask(executor, std::move(event_p)),
-      gstate(state_p),
-      aggregate_state(gstate.state) {}
-
-  TaskExecutionResult ExecuteTask(TaskExecutionMode mode) override;
-
-  std::string TaskType() const override {
-    return "UngroupedDistinctAggregateFinalizeTask";
-  }
-
- private:
-  UngroupedAggregateGlobalSinkState& gstate;
-
-  // Distinct aggregation state
-  LocalUngroupedAggregateState aggregate_state;
-  DistinctAggregateScan::Position position;
-};
-
-void UngroupedDistinctAggregateFinalizeEvent::Schedule() {
-  D_ASSERT(gstate.distinct_state);
-  scan.emplace(context, *gstate.distinct_state);
-  auto n_tasks = std::max<idx_t>(scan->MaxThreads(), 1);
-  n_tasks = std::min<idx_t>(n_tasks, TaskScheduler::QueryThreads(context));
-
-  std::vector<std::shared_ptr<Task>> tasks;
-  for (idx_t i = 0; i < n_tasks; i++) {
-    tasks.push_back(std::make_unique<UngroupedDistinctAggregateFinalizeTask>(
-      pipeline->executor, shared_from_this(), gstate));
-  }
-  SetTasks(std::move(tasks));
-}
-
-TaskExecutionResult UngroupedDistinctAggregateFinalizeTask::ExecuteTask(
-  TaskExecutionMode mode) {
-  // Thread-local contexts
-  ThreadContext thread_context(executor.context);
-  ExecutionContext execution_context(executor.context, thread_context, nullptr);
-  InterruptState interrupt_state(shared_from_this());
-
-  const auto& finalize_event =
-    downCast<UngroupedDistinctAggregateFinalizeEvent>(*event);
-
-  // We dont need to resolve the filter, we already did this in Sink
-  const auto result = finalize_event.scan->Read(
-    execution_context, interrupt_state, position,
-    [&](const DistinctAggregateCollectionInfo::Table& table, DataChunk& rows) {
-      for (const auto aggregate_index : table.aggregates) {
-        aggregate_state.Sink(rows, 0, aggregate_index, rows.size());
-      }
-    });
-  if (result == TaskExecutionResult::TASK_BLOCKED) {
-    return result;
-  }
-
-  // After scanning the distinct HTs, we can combine the thread-local agg states
-  // with the thread-global
-  gstate.state.Combine(aggregate_state);
-  event->FinishTask();
-  return result;
-}
-
-SinkFinalizeType PhysicalUngroupedAggregate::FinalizeDistinct(
-  Pipeline& pipeline, Event& event, ClientContext& context,
-  GlobalSinkState& gstate_p) const {
-  auto& gstate = downCast<UngroupedAggregateGlobalSinkState>(gstate_p);
-  D_ASSERT(distinct_data);
-
-  gstate.distinct_state->Finalize(context);
-  auto new_event = std::make_shared<UngroupedDistinctAggregateFinalizeEvent>(
-    context, gstate, pipeline);
-  event.InsertEvent(std::move(new_event));
-  return SinkFinalizeType::READY;
-}
-
 SinkFinalizeType PhysicalUngroupedAggregate::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
   auto& gstate =
     downCast<UngroupedAggregateGlobalSinkState>(input.global_state);
-
-  if (distinct_data) {
-    return FinalizeDistinct(pipeline, event, context, input.global_state);
-  }
 
   D_ASSERT(!gstate.finished);
   gstate.finished = true;

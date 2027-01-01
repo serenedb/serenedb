@@ -12,7 +12,6 @@
 #pragma once
 
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "server/execution/aggregate/distinct_aggregate_data.hpp"
 #include "server/execution/aggregate/grouped_aggregate_data.hpp"
 #include "server/execution/aggregate/radix_partitioned_hashtable.hpp"
 #include "server/execution/operator.hpp"
@@ -32,12 +31,10 @@ class PhysicalUngroupedAggregate : public PhysicalOperator {
   PhysicalUngroupedAggregate(
     PhysicalPlan& physical_plan, std::vector<LogicalType> types,
     std::vector<std::unique_ptr<Expression>> expressions,
-    idx_t estimated_cardinality, TupleDataValidityType distinct_validity);
+    idx_t estimated_cardinality);
 
   //! The aggregates that have to be computed
   std::vector<std::unique_ptr<Expression>> aggregates;
-  std::unique_ptr<DistinctAggregateData> distinct_data;
-  std::unique_ptr<DistinctAggregateCollectionInfo> distinct_collection_info;
 
  public:
   // Source interface
@@ -77,18 +74,6 @@ class PhysicalUngroupedAggregate : public PhysicalOperator {
   bool SinkOrderDependent() const override {
     return AggregateObject::AnyDependsOnOrder(aggregates);
   }
-
- private:
-  //! Finalize the distinct aggregates
-  SinkFinalizeType FinalizeDistinct(Pipeline& pipeline, Event& event,
-                                    ClientContext& context,
-                                    GlobalSinkState& gstate) const;
-  //! Combine the distinct aggregates
-  void CombineDistinct(ExecutionContext& context,
-                       OperatorSinkCombineInput& input) const;
-  //! Sink the distinct aggregates
-  void SinkDistinct(ExecutionContext& context, DataChunk& chunk,
-                    OperatorSinkInput& input) const;
 };
 
 }  // namespace duckdb

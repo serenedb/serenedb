@@ -161,8 +161,8 @@ class MonthBuckets {
 
   static constexpr uint32_t kMonthsPerYear = 12;
   static constexpr uint32_t kEras = 8;
-  static constexpr uint32_t kEpochDay =
-    civil::kEpochDay + kEras * civil::kDaysPer400Years;
+  static constexpr uint32_t kEraDays = kEras * civil::kDaysPer400Years;
+  static constexpr uint32_t kEpochDay = civil::kEpochDay + kEraDays;
   static constexpr int64_t kEraMonths = int64_t{kEras} * 400 * kMonthsPerYear;
   static constexpr int64_t kMaxOrigin = std::numeric_limits<int32_t>::max();
   static constexpr int64_t kMicrosPerDay = civil::kMicrosPerDay;
@@ -194,16 +194,17 @@ class MonthBuckets {
   }
 
   IRS_FORCE_INLINE uint32_t Number(uint32_t day) const {
-    const auto civil = civil::SplitDay(day);
-    const uint32_t month =
-      (civil.century * 100 + civil.year) * kMonthsPerYear + civil.Month() - 1;
+    const auto civil = civil::SplitDay(day - kEraDays);
+    const uint32_t month = uint32_t{kEraMonths} +
+                           (civil.century * 100 + civil.year) * kMonthsPerYear +
+                           civil.Month() - 1;
     return civil::FloorDivide(month + _lead, static_cast<float>(_width));
   }
 
   void ToStarts(Days& days, size_t rows) const {
     if (_width == 1) {
       for (size_t i = 0; i < rows; ++i) {
-        days[i] += 1 - civil::SplitDay(days[i]).Day();
+        days[i] += 1 - civil::SplitDay(days[i] - kEraDays).Day();
       }
       return;
     }

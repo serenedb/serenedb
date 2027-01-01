@@ -1,5 +1,5 @@
 statement ok
-SET sdb_faults = 'copy_file_opened';
+SET GLOBAL sdb_faults = 'copy_file_opened';
 
 
 connection holder
@@ -9,7 +9,7 @@ COPY (SELECT range AS a FROM range(1000)) TO '/dev/zero' (FORMAT csv);
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-copy_file_opened:parked';
+SET GLOBAL sdb_faults = '-copy_file_opened:parked';
 
 
 connection other
@@ -19,7 +19,7 @@ COPY (SELECT range AS a FROM range(1000)) TO '/dev/zero' (FORMAT csv);
 
 connection default
 statement ok
-SET sdb_faults = 'copy_file_opened:release';
+SET GLOBAL sdb_faults = 'copy_file_opened:release';
 
 
 connection holder
@@ -28,4 +28,4 @@ wait
 
 connection default
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

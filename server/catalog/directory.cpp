@@ -167,9 +167,7 @@ void ClaimLocation(Ownership& owners, Oid tablespace)
   }
   if (duckdb::Path::IsRemote(path)) {
     if (!named) {
-      irs::CreateWhole(fs, file, [&](duckdb::FileHandle& handle) {
-        handle.Write(duckdb::QueryContext{}, content.data(), content.size(), 0);
-      });
+      irs::CreateWhole(fs, file, content);
     } else if (*named != content) {
       irs::WriteWhole(fs, file, content, true);
     }

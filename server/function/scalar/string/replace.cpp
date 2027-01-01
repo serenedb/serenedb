@@ -82,28 +82,18 @@ static void ReplaceFunction(DataChunk& args, ExpressionState& state,
   const auto& needle_vector = args.data[1];
   const auto& thread_vector = args.data[2];
 
-  const bool constant_needle =
-    needle_vector.GetVectorType() == VectorType::CONSTANT_VECTOR &&
-    !ConstantVector::IsNull(needle_vector);
-  re2::LiteralFinder constant_finder;
-  if (constant_needle) {
-    const auto& needle = ConstantVector::GetData<string_t>(needle_vector)[0];
-    constant_finder =
-      re2::LiteralFinder(absl::string_view(needle.GetData(), needle.GetSize()));
-  }
+  NeedleFinder finders{needle_vector};
   std::vector<idx_t> positions;
   TernaryExecutor::Execute<string_t, string_t, string_t, string_t>(
     haystack_vector, needle_vector, thread_vector, result,
     [&](const string_t& input_string, const string_t& needle_string,
         const string_t& thread_string) {
+      const auto size_haystack = input_string.GetSize();
       const auto size_needle = needle_string.GetSize();
-      if (size_needle == 0 || input_string.GetSize() < size_needle) {
+      if (size_needle == 0 || size_haystack < size_needle) {
         return input_string;
       }
-      const auto finder = constant_needle
-                            ? constant_finder
-                            : re2::LiteralFinder(absl::string_view(
-                                needle_string.GetData(), size_needle));
+      const auto& finder = finders.Get(needle_string, size_haystack);
       if (!FindNeedles(state, input_string, needle_string, finder, positions)) {
         return input_string;
       }

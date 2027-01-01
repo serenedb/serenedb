@@ -23,7 +23,7 @@ statement ok
 ALTER TABLE t2 ALTER c1 SET DEFAULT 0;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

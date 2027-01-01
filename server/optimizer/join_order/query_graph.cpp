@@ -26,8 +26,6 @@ namespace duckdb {
 
 using QueryEdge = QueryGraphEdges::QueryEdge;
 
-// LCOV_EXCL_STOP
-
 optional_ptr<QueryEdge> QueryGraphEdges::GetQueryEdge(JoinRelationSet& left) {
   D_ASSERT(left.count > 0);
   // find the EdgeInfo corresponding to the left set

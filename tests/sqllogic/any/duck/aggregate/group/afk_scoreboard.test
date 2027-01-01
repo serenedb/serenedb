@@ -1,5 +1,5 @@
 statement ok
-SET disabled_optimizers = 'grouping_sets,distinct_aggregate_rewrite,statistics_propagation';
+SET disabled_optimizers = 'grouping_sets,statistics_propagation';
 
 statement ok
 CREATE TABLE ticks(hero VARCHAR, tick DOUBLE, gold DOUBLE);

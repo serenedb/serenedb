@@ -16,7 +16,7 @@ statement ok
 SET SESSION enable_optimizer = false;
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 query
 SELECT c.hero, c.ward IN (SELECT ward FROM sentries s WHERE s.lane = c.lane AND s.tick = c.tick) AS spotted,
@@ -58,4 +58,4 @@ db error: ERROR: EXPLAIN (SQL) cannot render this query: MARK ordering compariso
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

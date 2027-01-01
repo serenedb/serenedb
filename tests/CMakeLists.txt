@@ -28,6 +28,7 @@ if(SDB_GTEST)
     add_library(
         serenedb-gtest-commands
         OBJECT
+        croaring_command.cpp
         iresearch_command.cpp
         re2_command.cpp
     )
@@ -60,6 +61,7 @@ if(SDB_GTEST)
         iresearch-test-support
         iresearch-tests
         iresearch-load-tests
+        croaring-test-objects
         re2-test-objects
         iresearch-examples
     )

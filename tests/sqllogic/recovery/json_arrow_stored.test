@@ -73,7 +73,7 @@ SELECT id, (doc -> 'a') AS a, (((doc -> 'n') ->> 'x') = 'v') AS matches FROM arr
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -136,7 +136,7 @@ DETAIL: Failing row contains (3, {"n": {"x": "v"}}, null).
 
 connection after_crash
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 
 connection after_crash

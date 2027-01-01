@@ -42,16 +42,16 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
-#include "server/formats/rows/writer.hpp"
+#include "iresearch/vector/rows.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/random/random_state.hpp"
@@ -884,9 +884,7 @@ std::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& array = input.GetArguments()[0];
   const auto* type = &array->GetReturnType();
-  if (type->id() == duckdb::LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
+  duckdb::RequireKnown(*type);
   size_t depth = 0;
   while (const auto* element = ElementOf(*type)) {
     type = element;

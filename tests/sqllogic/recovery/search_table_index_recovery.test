@@ -8,7 +8,7 @@ statement ok
 CREATE INDEX sidx_tag ON sidx USING inverted (tag);
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 # --- Fixture: a published baseline, durable in the iresearch index on disk. ---
 statement ok
@@ -18,7 +18,7 @@ statement ok
 VACUUM (FLUSH_TABLE) sidx;
 
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 statement error connection closed
 INSERT INTO sidx VALUES (3, 'red'), (4, 'green');

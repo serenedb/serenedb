@@ -17,9 +17,7 @@ TriggerEvent <- TriggerEventUpdateOf / TriggerEventInsert / TriggerEventDelete /
 TriggerEventInsert <- 'INSERT'
 TriggerEventDelete <- 'DELETE'
 TriggerEventUpdate <- 'UPDATE'
-TriggerEventUpdateOf <- 'UPDATE' 'OF' TriggerColumnList
-
-TriggerColumnList <- List(ColId)
+TriggerEventUpdateOf <- 'UPDATE' 'OF' ColumnList
 
 ForEachClause <- ForEachRow / ForEachStatement
 ForEachRow <- 'FOR' 'EACH' 'ROW'

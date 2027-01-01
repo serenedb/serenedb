@@ -1,0 +1,127 @@
+control substitution on
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT hero FROM (VALUES ('Pudge'), ('Chinchopa'), ('Riki')) AS draft(hero) ORDER BY hero)
+TO '${__TEST_DIR__}/draft' (FORMAT iceberg, "format-version" 2);
+
+statement ok
+SET VARIABLE draft = (SELECT content::JSON FROM read_text('${__TEST_DIR__}/draft/metadata/*.metadata.json'));
+
+statement ok
+SET VARIABLE picks = getvariable('draft') -> 'snapshots' -> 0;
+
+statement ok
+SET VARIABLE lineup = (SELECT file_path FROM iceberg_metadata('${__TEST_DIR__}/draft'));
+
+statement ok
+COPY (
+    SELECT file_path, pos::BIGINT AS pos
+    FROM (VALUES (getvariable('lineup'), 1), ('${__TEST_DIR__}/old.parquet', 2)) AS bans(file_path, pos)
+    ORDER BY file_path
+) TO '${__TEST_DIR__}/bans.parquet' (FIELD_IDS {file_path: 2147483546, pos: 2147483545});
+
+statement ok
+COPY (SELECT 'PFA1'::BLOB) TO '${__TEST_DIR__}/bans.puffin' (FORMAT blob);
+
+foreach ban position orphan missing_offset missing_size legacy unsupported
+
+statement ok
+SET VARIABLE delete_header = {
+    'schema-id': '0', 'partition-spec-id': '0', 'content': 'deletes',
+    'format-version': CASE WHEN '${ban}' = 'legacy' THEN '2' ELSE '3' END
+};
+
+statement ok
+COPY (
+    SELECT 1 AS status, 2::BIGINT AS snapshot_id, 2::BIGINT AS sequence_number, 2::BIGINT AS file_sequence_number,
+           {content: 1, file_path: filename, file_format: kind, partition: {__duckdb_empty_struct_marker: NULL},
+            record_count: n::BIGINT, file_size_in_bytes: size::BIGINT,
+            referenced_data_file: CASE WHEN targeted THEN getvariable('lineup') END,
+            content_offset: start_byte::BIGINT, content_size_in_bytes: bytes::BIGINT} AS data_file
+    FROM (VALUES ('position', 'parquet', 'PARQUET', 2, false, NULL, NULL),
+                 ('orphan', 'puffin', 'PUFFIN', 1, false, 4, 1),
+                 ('missing_offset', 'puffin', 'PUFFIN', 1, true, NULL, 1),
+                 ('missing_size', 'puffin', 'PUFFIN', 1, true, 4, NULL),
+                 ('legacy', 'puffin', 'PUFFIN', 1, true, NULL, NULL),
+                 ('unsupported', 'puffin', 'ORC', 1, true, NULL, NULL)) AS files(ban, ext, kind, n, targeted, start_byte, bytes)
+    JOIN read_blob('${__TEST_DIR__}/bans.*') ON filename = '${__TEST_DIR__}/bans.' || ext
+    WHERE ban = '${ban}'
+) TO '${__TEST_DIR__}/${ban}.avro' (FORMAT avro,
+    METADATA getvariable('delete_header'),
+    FIELD_IDS {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4,
+               data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101,
+                           partition: {__duckdb_field_id: 102}, record_count: 103, file_size_in_bytes: 104,
+                           referenced_data_file: 143, content_offset: 144, content_size_in_bytes: 145}});
+
+statement ok
+COPY (
+    SELECT manifest_path, manifest_length, partition_spec_id, content, sequence_number, min_sequence_number, added_snapshot_id
+    FROM read_avro(getvariable('picks') ->> 'manifest-list')
+    UNION ALL
+    SELECT filename, size::BIGINT, 0, 1, 2::BIGINT, 2::BIGINT, 2::BIGINT
+    FROM read_blob('${__TEST_DIR__}/${ban}.avro')
+) TO '${__TEST_DIR__}/${ban}_list.avro' (FORMAT avro,
+    FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517,
+               sequence_number: 515, min_sequence_number: 516, added_snapshot_id: 503});
+
+statement ok
+COPY (
+    SELECT encode(json_merge_patch(getvariable('draft'), to_json({
+        'format-version': getvariable('delete_header')['format-version']::INTEGER,
+        'last-sequence-number': 2, 'current-snapshot-id': 2, 'refs': {'main': {'type': 'branch', 'snapshot-id': 2}},
+        'snapshots': [getvariable('picks'), to_json({
+            'snapshot-id': 2, 'sequence-number': 2, 'schema-id': 0,
+            'parent-snapshot-id': (getvariable('picks') ->> 'snapshot-id')::BIGINT,
+            'timestamp-ms': (getvariable('picks') ->> 'timestamp-ms')::BIGINT + 1,
+            'manifest-list': '${__TEST_DIR__}/${ban}_list.avro', 'summary': {'operation': 'delete'}
+        })]
+    }))::VARCHAR)
+) TO '${__TEST_DIR__}/${ban}.metadata.json' (FORMAT blob);
+
+endloop
+
+query
+SELECT count(*) AS files, sum(record_count) AS entries
+FROM iceberg_metadata('${__TEST_DIR__}/position.metadata.json');
+----
+files	entries
+2	5
+
+query
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/position.metadata.json') ORDER BY hero;
+----
+hero
+Chinchopa
+Riki
+
+statement error
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/orphan.metadata.json');
+----
+<REGEX>:^(db error: ERROR: |Invalid Configuration Error: )Puffin delete file is missing 'referenced_data_file'\n$
+
+
+statement error
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/missing_offset.metadata.json');
+----
+<REGEX>:^(db error: ERROR: |Invalid Configuration Error: )Puffin delete file is missing 'content_offset'?\n$
+
+
+statement error
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/missing_size.metadata.json');
+----
+<REGEX>:^(db error: ERROR: |Invalid Configuration Error: )Puffin delete file is missing 'content_size_in_bytes'?\n$
+
+
+statement error
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/legacy.metadata.json');
+----
+<REGEX>:^(db error: ERROR: |(Invalid Configuration|Not implemented) Error: )DeletionVector not supported in Iceberg V2\n$
+
+
+statement error
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/unsupported.metadata.json');
+----
+<REGEX>:^(db error: ERROR: |(Invalid Configuration|Not implemented) Error: )File format 'ORC' not supported for deletes, only supports 'parquet' and 'puffin' currently\n$

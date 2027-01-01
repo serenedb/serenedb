@@ -1,0 +1,63 @@
+statement ok
+SET threads = 1;
+
+query
+WITH RECURSIVE pings(k, text, tick) USING KEY (k, last(text), max(tick)) AS (
+    SELECT i, CASE i % 4 WHEN 0 THEN NULL WHEN 1 THEN 'Riki' ELSE repeat('Pudge', 128) END, 0
+    FROM range(1024) t(i)
+    UNION
+    SELECT k, CASE k % 4 WHEN 0 THEN NULL WHEN 1 THEN 'Riki'
+                     ELSE repeat(CASE WHEN tick % 2 = 0 THEN 'Lina!' ELSE 'Pudge' END, 128) END,
+           tick + 1
+    FROM pings WHERE tick < 5
+)
+SELECT tick, count(*) AS heroes, count(text) AS visible,
+       count(*) FILTER (WHERE text = 'Riki') AS muted,
+       count(*) FILTER (WHERE text = repeat('Lina!', 128)) AS shouting
+FROM pings GROUP BY tick ORDER BY tick;
+----
+tick	heroes	visible	muted	shouting
+5	1024	768	256	512
+
+query
+WITH RECURSIVE pings(k, calls) USING KEY (k, max(calls)) AS (
+    SELECT [i % 3, 5]::INT[2], 0 FROM range(18) t(i)
+    UNION
+    SELECT k, calls + 1 FROM pings WHERE calls < k[1] + 1
+)
+SELECT k[1] AS team, calls AS pings FROM pings ORDER BY team;
+----
+team	pings
+0	1
+1	2
+2	3
+
+query
+WITH RECURSIVE tips(k, total) USING KEY (k, max(total)) AS (
+    SELECT {'hero': CASE WHEN i % 2 = 0 THEN 'Pudge' ELSE 'Riki' END, 'slot': i % 3}, 0
+    FROM range(12) t(i)
+    UNION
+    SELECT k, total + 1 FROM tips WHERE total < k.slot + 1
+)
+SELECT k.hero AS caster, count(*) AS slots, sum(total) AS gold FROM tips GROUP BY 1 ORDER BY 1;
+----
+caster	slots	gold
+Pudge	3	6
+Riki	3	6
+
+query
+WITH RECURSIVE steps(k, path) USING KEY (k, last(path)) AS (
+    SELECT i, [1, 2]::INT[2] FROM range(4) t(i)
+    UNION
+    SELECT k, [path[1] + 1, path[2] + 2]::INT[2] FROM steps WHERE path[1] <= k + 1
+)
+SELECT k, path[1] AS hop, path[2] AS damage FROM steps ORDER BY k;
+----
+k	hop	damage
+0	2	4
+1	3	6
+2	4	8
+3	5	10
+
+statement ok
+RESET threads;

@@ -1,0 +1,42 @@
+control substitution on
+
+system ok
+SDB_PAGER="tee -a '$__TEST_DIR__/scroll' >/dev/null" NO_COLOR=1 \
+    python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+    "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --interactive --bail \
+    -c ".pager automatic" -c ".pager set_row_threshold 3" -c ".maxwidth 80" -c ".mode line" \
+    -c "SELECT 'Riki' || repeat('!', 68) AS hero;" \
+    -c "SELECT 'Pudge' || repeat('!', 68) AS hero;" \
+    -c "SELECT 'Meepo' || i AS hero FROM range(1, 4) t(i) ORDER BY i;" \
+    -c ".mode column" -c "SELECT 'Axe' AS hero;" \
+    -c "SELECT 'Rubick' || i AS hero FROM range(1, 4) t(i) ORDER BY i;" \
+    -c ".mode duckbox" -c "SELECT 'Chen' AS hero;" \
+    -c "SELECT 'Bane' || i AS hero FROM range(1, 5) t(i) ORDER BY i;" \
+    -c ".pager on" -c "SELECT 'Chinchopa' AS hero;" \
+    -c ".pager off" -c "SELECT 'Invoker' || repeat('!', 100) AS hero;" \
+    -c ".progress_bar --clear" \
+    -c ".progress_bar --add '{align:left}{content_align:right}{min_size:8}Hook'" \
+    -c ".progress_bar --add '{hide_if_contains:miss}missed'" \
+    -c ".progress_bar --add '{setting:progress_bar_percentage} {setting:progress_bar}{setting:eta}'" \
+    -c ".progress_bar --add '{align:right}{content_align:left}{min_size:8}Landed'" \
+    -c ".mode list" -c "SET threads = 1; SET progress_bar_time = 0;" \
+    -c "SELECT count(*) AS hits FROM range(1000000) t(i) WHERE i % 10 = 0;" \
+    </dev/null > "$__TEST_DIR__/console"
+
+query
+SELECT parse_filename(filename) AS destination,
+       array_to_string(regexp_extract_all(content, 'Riki|Pudge|Meepo[0-9]|Axe|Rubick[0-9]|Chen|Bane[0-9]|Chinchopa|Invoker'), ', ') AS heroes
+FROM read_text(['${__TEST_DIR__}/console', '${__TEST_DIR__}/scroll'])
+ORDER BY destination;
+----
+destination	heroes
+console	Riki, Axe, Chen, Invoker
+scroll	Pudge, Meepo1, Meepo2, Meepo3, Rubick1, Rubick2, Rubick3, Bane1, Bane2, Bane3, Bane4, Chinchopa
+
+query
+SELECT contains(content, '   Hook ') AS started, contains(content, ' Landed ') AS ended,
+       contains(content, 'missed') AS shown, regexp_matches(content, '100000\r?\n') AS hits
+FROM read_text('${__TEST_DIR__}/console');
+----
+started	ended	shown	hits
+t	t	f	t

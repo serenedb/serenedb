@@ -78,6 +78,9 @@ class MemoryReader {
     if (size > static_cast<idx_t>(end - pos)) [[unlikely]] {
       ThrowPastEnd();
     }
+    if (size == 0) {
+      return;
+    }
     memcpy(buffer, pos, size);
     pos += size;
   }

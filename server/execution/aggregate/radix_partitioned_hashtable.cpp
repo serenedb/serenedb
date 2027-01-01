@@ -1145,7 +1145,7 @@ static void AdaptLookups(const RadixHTGlobalSinkState& gstate,
   }
   if (ht.SkipsLookups()) {
     rest.length = FIRST_LONG_REST;
-  } else if (rest.length != 1) {
+  } else if (rest.length != 1 || gstate.radix_ht.StoresHashOnly()) {
     rest.length *= 2;
   }
   ht.SkipLookups();

@@ -53,12 +53,13 @@ void TextRenderedColumn::SizeRendered(const TextColumn& column, idx_t begin,
     count * bound, [](char*, size_t size) { return size; });
   char* const texts = rendered.scratch.data();
   rendered.ends.resize(count);
+  const auto ends = rendered.ends.data();
   for (idx_t i = 0; i < count; i++) {
-    rendered.ends[i] = texts + i * bound;
+    ends[i] = texts + i * bound;
   }
-  rendered.render(rendered.state, begin, count, rendered.ends.data());
+  rendered.render(rendered.state, begin, count, ends);
   for (idx_t i = 0; i < count; i++) {
-    sizes[i] = string_t::CheckedSize(rendered.ends[i] - (texts + i * bound));
+    sizes[i] = string_t::CheckedSize(ends[i] - (texts + i * bound));
   }
 }
 
@@ -80,11 +81,10 @@ void TextRenderedColumn::SizeAppended(const TextColumn& column, idx_t begin,
   rendered.first = begin;
   rendered.scratch.clear();
   rendered.offsets.resize(count + 1);
-  rendered.append(rendered.state, begin, count, rendered.scratch,
-                  rendered.offsets.data());
+  const auto offsets = rendered.offsets.data();
+  rendered.append(rendered.state, begin, count, rendered.scratch, offsets);
   for (idx_t i = 0; i < count; i++) {
-    sizes[i] =
-      string_t::CheckedSize(rendered.offsets[i + 1] - rendered.offsets[i]);
+    sizes[i] = string_t::CheckedSize(offsets[i + 1] - offsets[i]);
   }
 }
 

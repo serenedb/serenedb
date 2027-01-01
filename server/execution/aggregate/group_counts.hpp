@@ -265,7 +265,8 @@ class GroupCounts {
   uint64_t _rows = 0;
   uint64_t _usual_load = 0;
   HeaviestFirst<uint64_t> _rounds;
-  BinSet _bins;
+  BinSet _taken;
+  BinSet _joined;
   size_t _joined_bins = 0;
   uint64_t _most_left_out = 0;
   size_t _parts = 0;

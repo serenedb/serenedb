@@ -74,11 +74,18 @@ using HashRuns = std::span<const uint64_t>;
 
 class BinSet {
  public:
-  void Set(size_t bin, uint8_t kind) { _kinds[bin] = kind; }
-  uint8_t KindOf(uint64_t run) const { return _kinds[HashRun::BinOf(run)]; }
+  static constexpr size_t kBits = 64;
+
+  void Add(size_t bin) {
+    _words[bin / kBits] |= uint64_t{1} << (bin % kBits);
+  }
+  void SetWord(size_t first_bin, uint64_t bits) {
+    _words[first_bin / kBits] = bits;
+  }
+  bool Has(uint64_t run) const { return (WordOf(run) & 1) != 0; }
 
   template<typename Use>
-  IRS_FORCE_INLINE void ForEachIn(HashRuns runs, const Use& use) const {
+  IRS_FORCE_INLINE void ForEachBlockIn(HashRuns runs, const Use& use) const {
     const size_t blocks = runs.size() / kBlock;
     for (size_t block = 0; block < blocks; ++block) {
       if (!HasAny(runs.data() + block * kBlock)) {
@@ -87,42 +94,42 @@ class BinSet {
           break;
         }
       }
-      for (size_t i = block * kBlock; i < (block + 1) * kBlock; ++i) {
-        if (KindOf(runs[i]) != 0) {
+      use(block * kBlock, (block + 1) * kBlock);
+    }
+    use(blocks * kBlock, runs.size());
+  }
+  template<typename Use>
+  IRS_FORCE_INLINE void ForEachIn(HashRuns runs, const Use& use) const {
+    ForEachBlockIn(runs, [&](size_t begin, size_t end) IRS_FORCE_INLINE {
+      for (size_t i = begin; i < end; ++i) {
+        if (Has(runs[i])) {
           use(i);
         }
       }
-    }
-    for (size_t i = blocks * kBlock; i < runs.size(); ++i) {
-      if (KindOf(runs[i]) != 0) {
-        use(i);
-      }
-    }
+    });
   }
 
  private:
   static constexpr size_t kBlock = 8;
 
+  uint64_t WordOf(uint64_t run) const {
+    const size_t bin = HashRun::BinOf(run);
+    return _words[bin / kBits] >> (bin % kBits);
+  }
   bool HasAny(const uint64_t* block) const {
-    uint8_t any = 0;
+    uint64_t any = 0;
     for (size_t i = 0; i < kBlock; ++i) {
-      any |= KindOf(block[i]);
+      any |= WordOf(block[i]);
     }
-    return any != 0;
+    return (any & 1) != 0;
   }
   size_t NextBlock(const uint64_t* runs, size_t block, size_t blocks) const;
 
-  std::array<uint8_t, HashRun::kBins> _kinds{};
+  std::array<uint64_t, HashRun::kBins / kBits> _words{};
 };
 
 class HashRunDivider {
  public:
-  enum Kind : uint8_t {
-    kLeftOut,
-    kTaken,
-    kJoined,
-  };
-
   HashRunDivider(duckdb::Allocator& allocator, size_t parts, size_t pass,
                  size_t passes, size_t joined_bins);
 
@@ -133,7 +140,7 @@ class HashRunDivider {
   }
 
   void Divide(HashRuns runs);
-  void Divide(HashRuns runs, const BinSet& bins, bool takes_all);
+  void Divide(HashRuns runs, const BinSet& taken, const BinSet& joined);
   void Finish();
   void AddChunksOf(size_t part, std::vector<HashRuns>& chunks) const;
 
@@ -152,6 +159,7 @@ class HashRunDivider {
 
   HashRuns OfPass(HashRuns runs);
   void Put(uint64_t run, uint64_t** open, size_t mask);
+  void Join(HashRuns runs);
   uint64_t* NewChunk(size_t part);
 
   duckdb::Allocator& _allocator;

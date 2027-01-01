@@ -35,6 +35,7 @@
 #endif
 
 #include "iresearch/formats/ivf/quantizer.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -330,20 +331,8 @@ inline uint32_t BqXorPopcount(const uint8_t* a, const uint8_t* b,
     return BqXorPopcount512(a, b, bytes);
   }
 #endif
-  uint32_t count = 0;
-  uint32_t p = 0;
-  for (; p + 8 <= bytes; p += 8) {
-    uint64_t x = 0;
-    uint64_t y = 0;
-    std::memcpy(&x, a + p, sizeof(x));
-    std::memcpy(&y, b + p, sizeof(y));
-    count += static_cast<uint32_t>(std::popcount(x ^ y));
-  }
-  for (; p < bytes; ++p) {
-    count +=
-      static_cast<uint32_t>(std::popcount(static_cast<uint32_t>(a[p] ^ b[p])));
-  }
-  return count;
+  return static_cast<uint32_t>(
+    CountSetBits(bytes, [](uint64_t x, uint64_t y) { return x ^ y; }, a, b));
 }
 
 template<typename Dots>

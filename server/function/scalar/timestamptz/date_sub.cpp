@@ -66,8 +66,7 @@ int64_t ICUDateFunc::Subtract(Calendar* calendar, DatePartSpecifier part,
     case DatePartSpecifier::MONTH:
       return count(CAL_MONTH);
     case DatePartSpecifier::ISOYEAR:
-      calendar->SetFirstDayOfWeek(CAL_MONDAY);
-      calendar->SetMinimalDaysInFirstWeek(4);
+      UseISOWeeks(calendar);
       return count(CAL_YEAR_WOY);
     case DatePartSpecifier::DAY:
       return count(CAL_DATE);

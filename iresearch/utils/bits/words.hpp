@@ -355,9 +355,8 @@ IRS_FORCE_INLINE T* MaterializeBytes(std::type_identity_t<T> base,
 #endif
 
 IRS_FORCE_INLINE constexpr uint64_t LowBits(size_t count) noexcept {
-  SDB_ASSERT(count <= BitsRequired<uint64_t>());
-  return count == BitsRequired<uint64_t>() ? ~uint64_t{0}
-                                           : (uint64_t{1} << count) - 1;
+  return count < BitsRequired<uint64_t>() ? (uint64_t{1} << count) - 1
+                                          : ~uint64_t{0};
 }
 
 inline IRS_FORCE_INLINE uint64_t

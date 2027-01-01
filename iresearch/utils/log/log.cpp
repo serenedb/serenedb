@@ -60,7 +60,7 @@ void Flush() noexcept try {
 } catch (...) {
 }
 
-void LogCrash(std::string_view message) noexcept {
+void LogCrash(std::span<const std::string_view> parts) noexcept {
   // Async-signal-safe path: stack buffer + write(2). No heap, no mutex,
   // no LogManager lookup. Truncates at 4KiB minus the trailing newline.
   constexpr size_t kBufCap = 4096;
@@ -70,11 +70,15 @@ void LogCrash(std::string_view message) noexcept {
     // Reserve the last byte for the trailing newline so the append never
     // fills past `kBufCap - 1`.
     size_t n = std::min(s.size(), kBufCap - 1 - pos);
-    std::memcpy(buf + pos, s.data(), n);
-    pos += n;
+    if (n != 0) {
+      std::memcpy(buf + pos, s.data(), n);
+      pos += n;
+    }
   };
   append("[FATAL] ");
-  append(message);
+  for (const auto part : parts) {
+    append(part);
+  }
   buf[pos++] = '\n';
   // write(2) is async-signal-safe (POSIX.1-2017 Section 2.4.3).
   [[maybe_unused]] ssize_t unused = ::write(STDERR_FILENO, buf, pos);

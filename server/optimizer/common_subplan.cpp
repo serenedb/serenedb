@@ -756,7 +756,6 @@ class PlanSignature {
         // - case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
         // - case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
         // - case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
-        // - case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR
         return false;
     }
   }

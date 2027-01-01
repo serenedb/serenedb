@@ -287,7 +287,6 @@ struct RemainingRows {
     result_sel.set_index(at, result_idx);
   }
 
-  // DONE(i, kept) returns true if row i is done, else kept is its new position.
   template<typename DONE>
   void EraseIf(DONE done) {
     const auto previous_count = count;

@@ -414,11 +414,8 @@ static idx_t GetPartitioningSpaceRequirement(ClientContext& context,
                                              const idx_t radix_bits,
                                              const idx_t num_threads) {
   auto& buffer_manager = BufferManager::GetBufferManager(context);
-  D_ASSERT(layout.GetRowWidth() > 0);
-  const auto tuples_per_block =
-    std::max<idx_t>(buffer_manager.GetBlockSize() / layout.GetRowWidth(), 1);
   auto blocks_per_chunk =
-    (STANDARD_VECTOR_SIZE + tuples_per_block) / tuples_per_block + 1;
+    layout.BlocksFor(STANDARD_VECTOR_SIZE, buffer_manager.GetBlockSize()) + 1;
   if (!layout.AllConstant()) {
     blocks_per_chunk += 2;
   }
@@ -1420,9 +1417,8 @@ class HashJoinRepartitionEvent : public BasePipelineEvent {
       total_count += sink_collection.Count();
     }
     auto total_blocks = (total_size + block_size - 1) / block_size;
-    auto count_per_block = total_count / total_blocks;
-    auto blocks_per_vector =
-      std::max<idx_t>(STANDARD_VECTOR_SIZE / count_per_block, 2);
+    auto blocks_per_vector = std::max<idx_t>(
+      STANDARD_VECTOR_SIZE * total_blocks / std::max<idx_t>(total_count, 1), 2);
 
     // Assume 8 blocks per partition per thread (4 input, 4 output)
     auto partition_multiplier = RadixPartitioning::NumberOfPartitions(

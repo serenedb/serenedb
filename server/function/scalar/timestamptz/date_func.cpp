@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <limits>
+
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
@@ -99,7 +101,7 @@ ICUDateFunc::CalendarCacheState::GetEntry(const string_t& tz_id) {
     entry.tz = ICUHelpers::GetInputTimeZone(resolved, &entry.error);
     if (entry.tz) {
       auto* calendar =
-        entry.calendar.emplace(*base_calendar, cal_setting).GetCalendar();
+        entry.calendar.emplace(*GetBaseCalendar(), cal_setting).GetCalendar();
       calendar->SetTimeZone(entry.tz->Copy());
       entry.zone = TimestampTzZone::WithoutTable(*calendar);
     }
@@ -108,24 +110,10 @@ ICUDateFunc::CalendarCacheState::GetEntry(const string_t& tz_id) {
   return entry;
 }
 
-TZCalendar& ICUDateFunc::CalendarCacheState::GetTZCalendar(
-  const string_t& tz_id) {
-  auto& entry = GetEntry(tz_id);
-  if (!entry.calendar) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(entry.error));
-  }
-  return *entry.calendar;
-}
-
-const TimestampTzZone* ICUDateFunc::CalendarCacheState::GetZone(
-  const string_t& tz_id) {
-  auto& entry = GetEntry(tz_id);
-  if (!entry.zone) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(entry.error));
-  }
-  return entry.zone.get();
+void ICUDateFunc::CalendarCacheState::ThrowUnknownZone(
+  const CacheEntry& entry) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG(entry.error));
 }
 
 std::unique_ptr<ICUDateFunc::CastData> ICUDateFunc::BindCastZone(
@@ -154,6 +142,11 @@ static bool TryAddMicros(int64_t millis, uint64_t micros, int64_t& result) {
            millis, Interval::MICROS_PER_MSEC, result) &&
          TryAddOperator::Operation<int64_t, int64_t, int64_t>(
            result, int64_t(micros), result);
+}
+
+void ICUDateFunc::ThrowInstantOutOfRange() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG(INSTANT_OUT_OF_RANGE));
 }
 
 timestamp_tz_t ICUDateFunc::GetTimeUnsafe(Calendar* calendar, uint64_t micros) {
@@ -186,36 +179,30 @@ bool ICUDateFunc::TryGetTime(Calendar* calendar, uint64_t micros,
 
   // Now make sure the value is in range
   result.value = millis;
-  date_t out_date = Timestamp::GetDate(timestamp_t(millis));
-  int64_t days_micros;
-  return TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
-    out_date.days, Interval::MICROS_PER_DAY, days_micros);
+  return IsInRange(result);
 }
 
 timestamp_tz_t ICUDateFunc::GetTime(Calendar* calendar, uint64_t micros) {
   timestamp_tz_t result;
   if (!TryGetTime(calendar, micros, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("ICU date overflows timestamp range"));
+    ThrowInstantOutOfRange();
   }
   return result;
 }
 
-bool ICUDateFunc::TryGetTimeNS(Calendar* calendar, uint64_t nanos,
-                               timestamp_tz_ns_t& result) {
-  timestamp_tz_t tstz_micros;
-  if (!TryGetTime(calendar, nanos / Interval::NANOS_PER_MICRO, tstz_micros)) {
-    return false;
+bool ICUDateFunc::TryFromNaive(Calendar* calendar, timestamp_t naive,
+                               timestamp_tz_t& result) {
+  if (!naive.IsFinite()) {
+    result = timestamp_tz_t(naive);
+    return true;
   }
-
-  nanos %= Interval::NANOS_PER_MICRO;
-  timestamp_t us(tstz_micros);
-  timestamp_ns_t ns;
-  if (!Timestamp::TryFromTimestampNanos(us, nanos, ns)) {
-    return false;
+  if (calendar->IsGregorian()) {
+    return TimestampTzZone::TryResolveIn(calendar->GetTimeZone(), naive.value,
+                                         result.value) &&
+           IsInRange(result);
   }
-  result.value = ns.value;
-  return true;
+  return TryGetTime(
+    calendar, SetComponents(calendar, Timestamp::GetComponents(naive)), result);
 }
 
 uint64_t ICUDateFunc::SetTimeNS(Calendar* calendar, timestamp_tz_ns_t date) {
@@ -247,14 +234,11 @@ bool ICUDateFunc::TryGetTimeTZInputOffset(const TimeZone& zone,
                              transition)) {
     return false;
   }
-  auto millis = local.value / Interval::MICROS_PER_MSEC;
-  if (local.value % Interval::MICROS_PER_MSEC < 0) {
-    --millis;
-  }
   int32_t raw_offset;
   int32_t dst_offset;
-  zone.GetOffsetFromLocal(millis, LocalOption::FORMER, LocalOption::LATTER,
-                          raw_offset, dst_offset);
+  zone.GetOffsetFromLocal(
+    DateTrunc::FloorDiv(local.value, Interval::MICROS_PER_MSEC), raw_offset,
+    dst_offset);
   offset = (raw_offset + dst_offset) / Interval::MSECS_PER_SEC;
   return true;
 }
@@ -271,8 +255,7 @@ timestamp_t ICUDateFunc::LocalToday(const TimeZone& zone, int64_t now) {
 int32_t ICUDateFunc::GetTimeTZOffset(Calendar* calendar) {
   int32_t offset;
   if (!TryGetTimeTZOffset(calendar, offset)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE),
-                    ERR_MSG(TimeTZOffsetError(offset)));
+    ThrowTimeTZOffset(offset);
   }
   return offset;
 }
@@ -282,6 +265,11 @@ std::string ICUDateFunc::TimeTZOffsetError(int32_t offset) {
   return absl::StrCat(
     "Time zone offset ", Interval::ToString(interval),
     " is out of range, expected a value between -15:59:59 and +15:59:59");
+}
+
+void ICUDateFunc::ThrowTimeTZOffset(int32_t offset) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE),
+                  ERR_MSG(TimeTZOffsetError(offset)));
 }
 
 int32_t ICUDateFunc::SubtractField(Calendar* calendar, CalendarField field,

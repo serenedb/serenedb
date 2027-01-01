@@ -338,7 +338,8 @@ void UnnestRewriter::RewriteCandidate(
 
   idx_t topmost_depth = 0;
   auto topmost_ptr = &domain_cte.children[1];
-  while (topmost_ptr->get()->type == LogicalOperatorType::LOGICAL_PROJECTION &&
+  while ((topmost_ptr->get()->type == LogicalOperatorType::LOGICAL_PROJECTION ||
+          topmost_ptr->get()->type == LogicalOperatorType::LOGICAL_FILTER) &&
          topmost_ptr->get()->children.size() == 1 &&
          topmost_ptr->get()->children[0]->type !=
            LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {

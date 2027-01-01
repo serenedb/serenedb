@@ -1,3 +1,6 @@
+import fnmatch
+import heapq
+import math
 import re
 import subprocess
 import tempfile
@@ -11,7 +14,6 @@ _RESULT = re.compile(r"^\[\s*(OK|FAILED|SKIPPED)\s*\] (\S+?)(?:, where .*)? \((\
 _RUN = re.compile(r"^\[ RUN\s*\] (\S+)\s*$")
 BATCH_SECONDS = 20.0
 BATCH_MAX = 400
-OWN_PROCESS = re.compile(r"(ExternalCache|ExternalFileCache|VersionedCacheSpill|RemoteFileCache|CachedFile|CachePinning)\w*\.")
 
 
 def list_tests(command, extra_args, env):
@@ -74,6 +76,41 @@ def _failure_text(text, test):
     return " | ".join(out[:3])[:300]
 
 
+def parallelism(name):
+    if name.startswith("Seeds/PgCopyInStreamRound."):
+        return 4
+    if name.startswith("Croaring_threads_unit."):
+        return 2
+    return 1
+
+
+def batches(tests, target):
+    short = []
+    for case in tests:
+        if case[1] >= target or parallelism(case[0]) > 1:
+            yield [case]
+        else:
+            short.append(case)
+    if not short:
+        return
+    count = max(math.ceil(sum(cost for _, cost, _ in short) / target),
+                math.ceil(len(short) / BATCH_MAX))
+    queue = [(0.0, i, []) for i in range(count)]
+    for case in sorted(short, key=lambda x: -x[1]):
+        cost, i, batch = heapq.heappop(queue)
+        batch.append(case)
+        cost += case[1]
+        if len(batch) == BATCH_MAX or cost >= target:
+            yield batch
+            if not queue:
+                queue.append((0.0, i, []))
+        else:
+            heapq.heappush(queue, (cost, i, batch))
+    for _, _, batch in queue:
+        if batch:
+            yield batch
+
+
 class GtestBinary:
     def __init__(self, ctx, label, command, extra_args=(), env=None, fixtures=()):
         self.ctx = ctx
@@ -83,48 +120,36 @@ class GtestBinary:
         self.env = dict(env or {})
         self.fixtures = fixtures
 
-    def units(self, skips, test_filter=None):
+    def units(self, skips, args=None):
         env = dict(self.ctx.base_env)
         env.update(self.env)
         with tempfile.TemporaryDirectory() as tmp:
             tests = list_tests(self.command, [*self.extra_args, *self.list_args(tmp)], env)
-        if test_filter:
-            tests = [t for t in tests if test_filter(t)]
+        include = args.test if args else ()
+        exclude = args.exclude if args else ()
         planned = []
         for t in tests:
             uid = f"gtest:{self.label}:{t}"
+            if include and not any(fnmatch.fnmatchcase(uid, p) or ":batch:" in p for p in include):
+                continue
+            if exclude and any(fnmatch.fnmatchcase(uid, p) for p in exclude):
+                continue
             skip = skipped(skips, uid)
             if skip:
                 self.ctx.skips.append((uid, skip))
                 continue
             cost, timeout = plan(self.ctx, uid, 0.4)
-            shares = self.ctx.timing.expect(uid) is not None and not OWN_PROCESS.match(t)
-            planned.append((t, cost, timeout, shares))
+            planned.append((t, cost, timeout))
         units = []
-        batch, batch_cost = [], 0.0
-        target = BATCH_SECONDS * self.ctx.config.slowdown
-
-        def flush():
-            nonlocal batch, batch_cost
-            if not batch:
-                return
-            members = tuple(t for t, _, _, _ in batch)
+        for batch in batches(planned, BATCH_SECONDS * self.ctx.config.slowdown):
+            members = tuple(t for t, _, _ in batch)
             uid = f"gtest:{self.label}:batch:{members[0]}+{len(members) - 1}"
+            batch_cost = sum(cost for _, cost, _ in batch)
             timeout = max(self.ctx.timeout_floor, 5 * batch_cost + 30 * self.ctx.config.slowdown,
-                          batch_cost + max(t for _, _, t, _ in batch))
-            units.append(Unit(uid, "gtest", self._run(members), cpus=1, mem_gb=1.0,
+                          batch_cost + max(t for _, _, t in batch))
+            units.append(Unit(uid, "gtest", self._run(members), cpus=parallelism(members[0]), mem_gb=1.0,
                               fixtures=self.fixtures, cost=batch_cost, timeout=timeout,
                               members=tuple(f"gtest:{self.label}:{m}" for m in members)))
-            batch, batch_cost = [], 0.0
-
-        for t, cost, timeout, timed in planned:
-            if batch and (not timed or batch_cost + cost > target or len(batch) >= BATCH_MAX):
-                flush()
-            batch.append((t, cost, timeout, timed))
-            batch_cost += cost
-            if not timed:
-                flush()
-        flush()
         return units
 
     def list_args(self, tmp):
@@ -216,14 +241,14 @@ def gtest_units(ctx, args, skips):
     if not ctx.build.gtests:
         return []
     required_binary(ctx)
-    return TestEnvBinary(ctx, "serenedb-tests", "test", env={"LANG": "en_US"}).units(skips)
+    return TestEnvBinary(ctx, "serenedb-tests", "test", env={"LANG": "en_US"}).units(skips, args)
 
 
 def re2_units(ctx, args, skips):
     if not ctx.build.gtests:
         return []
     required_binary(ctx)
-    return GtestBinary(ctx, "re2-tests", "re2-test").units(skips)
+    return GtestBinary(ctx, "re2-tests", "re2-test").units(skips, args)
 
 
 def croaring_units(ctx, args, skips):
@@ -257,7 +282,7 @@ def iresearch_units(ctx, args, skips):
     if not ctx.build.gtests:
         return []
     required_binary(ctx)
-    return TestEnvBinary(ctx, "iresearch-tests", "iresearch-test", env={"MALLOC_ARENA_MAX": "1"}).units(skips)
+    return TestEnvBinary(ctx, "iresearch-tests", "iresearch-test", env={"MALLOC_ARENA_MAX": "1"}).units(skips, args)
 
 
 class TestEnvBinary(GtestBinary):

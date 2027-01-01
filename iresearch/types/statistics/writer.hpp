@@ -199,6 +199,42 @@ static inline int CompareInlineBytes(const_data_ptr_t a, const_data_ptr_t b) {
   return 0;
 }
 
+class StringBound {
+ public:
+  static constexpr idx_t MOST = StringStatsData::MAX_BOUND_SIZE;
+  static constexpr idx_t INLINED = string_t::INLINE_LENGTH;
+
+  int Compare(const_data_ptr_t data, idx_t size) const noexcept {
+    if (const int order = CompareInlineBytes(data, bytes); order != 0) {
+      return order;
+    }
+    if (size > INLINED && length > INLINED) {
+      const int order = memcmp(data + INLINED, bytes + INLINED,
+                               std::min({size, length, MOST}) - INLINED);
+      if (order != 0) {
+        return order;
+      }
+    }
+    return size < length ? -1 : size > length ? 1 : 0;
+  }
+
+  void Set(const_data_ptr_t data, idx_t size) noexcept {
+    memcpy(bytes, data, std::clamp(size, INLINED, MOST));
+    length = size;
+  }
+
+  string_t Get(StringStatsType& type) const noexcept {
+    type = length <= MOST ? StringStatsType::EXACT_STATS
+                          : StringStatsType::TRUNCATED_STATS;
+    return string_t{const_char_ptr_cast(bytes),
+                    static_cast<uint32_t>(std::min(length, MOST))};
+  }
+
+ private:
+  data_t bytes[MOST];
+  idx_t length = 0;
+};
+
 template<>
 struct StatsWriter<string_t> : public BaseStatsWriter {
   friend struct StringStats;
@@ -216,8 +252,6 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
       geometry_stats.SetEmpty();
     } else {
       is_set = false;
-      min_size = 0;
-      max_size = 0;
       has_unicode = false;
       max_string_length = 0;
       min_string_length = StringStatsData::MAXIMUM_MIN_STRING_LENGTH;
@@ -232,33 +266,13 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
     }
     auto data = const_data_ptr_cast(value.GetData());
     auto size = value.GetSize();
-    // a string_t always has CURRENT_MAX_STRING_MINMAX_SIZE readable bytes at
-    // its data pointer, zero-padded past the length when inlined, so min and
-    // max are kept as zero-padded prefixes and compared as integers
-    static_assert(
-      StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE ==
-        string_t::INLINE_LENGTH,
-      "the string statistics prefix is the inline area of a string_t");
-    if (is_set) {
-      // the prefix compare covers the first min(size, min_size) bytes exactly
-      // because the shorter side is zero-padded, and the length breaks a tie
-      auto min_cmp = CompareInlineBytes(data, min);
-      if (min_cmp < 0 || (min_cmp == 0 && size < min_size)) {
-        memcpy(min, data, StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE);
-        min_size = size;
-      }
-      auto max_cmp = CompareInlineBytes(data, max);
-      if (max_cmp > 0 || (max_cmp == 0 && size > max_size)) {
-        memcpy(max, data, StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE);
-        max_size = size;
-      }
-    } else {
-      memcpy(min, data, StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE);
-      memcpy(max, data, StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE);
-      min_size = size;
-      max_size = size;
-      is_set = true;
+    if (!is_set || min.Compare(data, size) < 0) {
+      min.Set(data, size);
     }
+    if (!is_set || max.Compare(data, size) > 0) {
+      max.Set(data, size);
+    }
+    is_set = true;
     if (size > max_string_length) {
       max_string_length = UnsafeNumericCast<uint32_t>(size);
     }
@@ -306,10 +320,8 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
   }
 
  private:
-  data_t min[StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE];
-  data_t max[StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE];
-  idx_t min_size;
-  idx_t max_size;
+  StringBound min;
+  StringBound max;
   bool is_set;
   bool has_unicode;
   uint32_t max_string_length;

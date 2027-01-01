@@ -138,13 +138,8 @@ std::unique_ptr<BaseStatistics> CaseConvertPropagateStats(
       return irs::analysis::casing::CaseConvertUtf8<!IS_UPPER>(
         min, reinterpret_cast<irs::byte_type*>(data));
     });
-  auto stats_type =
+  const auto stats_type =
     is_exact ? StringStatsType::EXACT_STATS : StringStatsType::TRUNCATED_STATS;
-  // case conversion can lengthen a string beyond what the stats can store
-  if (converted.size() > StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE) {
-    converted.resize(StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE);
-    stats_type = StringStatsType::TRUNCATED_STATS;
-  }
   StringStats::SetMin(result, string_t(converted), stats_type);
   StringStats::SetMax(result, string_t(converted), stats_type);
   return result.ToUnique();

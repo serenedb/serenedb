@@ -253,6 +253,7 @@ add_library(
     types/operator/temporal_cast_test.cpp
     types/physical_type_axis_test.cpp
     types/statistics/hyperloglog_test.cpp
+    types/statistics/string_test.cpp
     types/string_type_test.cpp
     types/string_view_test.cpp
     types/text/civil_date_test.cpp

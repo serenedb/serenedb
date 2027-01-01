@@ -39,7 +39,7 @@ enum class StringStatsType {
 };
 
 struct StringStatsData {
-  static constexpr uint32_t CURRENT_MAX_STRING_MINMAX_SIZE = 12;
+  static constexpr uint32_t MAX_BOUND_SIZE = 32;
   static constexpr uint32_t MAXIMUM_MIN_STRING_LENGTH = (1 << 21U) - 1;
 
   //! The minimum value of the segment, potentially truncated depending on

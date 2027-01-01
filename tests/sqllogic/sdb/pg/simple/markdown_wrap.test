@@ -1,0 +1,32 @@
+query
+SELECT id, replace(rendered, chr(10), '|') AS lines FROM (
+    SELECT id, sdb_md_to_ansi(body, width, false, 'reference/subdir/a-very-long-document.md') AS rendered
+    FROM (VALUES
+        (1, 'alpha beta gamma delta', 10),
+        (2, 'a `long code` b', 6),
+        (3, 'alpha **beta**xyz gamma', 9),
+        (4, E'alpha  \nbeta', 0),
+        (5, E'alpha  \nbeta', 12),
+        (6, 'ab🙂cd', 3),
+        (7, E'<div>html body</div>\n', 10),
+        (8, '[read](../cli.md)', 40),
+        (9, 'a **bb**cc dd', 5)
+    ) AS t(id, body, width)
+) q ORDER BY id;
+----
+id	lines
+1	alpha beta|gamma|delta|
+2	a long code|b|
+3	alpha|betaxyz|gamma|
+4	alpha|beta|
+5	alpha|beta|
+6	ab|🙂c|d|
+7	<div>html|body</div>|
+8	read (reference/cli.md)|
+9	a|bbcc|dd|
+
+query
+SELECT replace(sdb_md_to_ansi(E'| heading | title |\n|---|---|\n| **aaaa**bbbb | c d |\n| x | |', 16, false, NULL), chr(10), ';') AS framed;
+----
+framed
++----------+-------+;| heading  | title |;+----------+-------+;| aaaabbbb | c d   |;| x        |       |;+----------+-------+;

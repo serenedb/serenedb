@@ -76,10 +76,11 @@ struct ArrayVector {
   static Vector& GetChildMutable(Vector& vector);
   //! Gets the total size of the underlying child-vector of an array
   static idx_t GetTotalSize(const Vector& vector);
-  //! Gets the positions of the elements of count arrays, which are at sel
+  //! Gets the positions of the elements of count arrays, which start at
+  //! sel * stride
   static SelectionVector SelectElements(const SelectionVector& sel,
                                         idx_t offset, idx_t count,
-                                        idx_t array_size);
+                                        idx_t array_size, idx_t stride);
   //! Returns whether the elements are values of a fixed size without NULLs, so
   //! that arrays of them can be copied as a whole
   static bool HasOnlyValues(const VectorBuffer& elements);

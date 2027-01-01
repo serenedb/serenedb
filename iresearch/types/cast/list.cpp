@@ -154,20 +154,19 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
                                    : VectorType::FLAT_VECTOR);
 
   const auto lists = source.Values<list_entry_t>();
+  SelectionVector starts(rows);
   bool all_ok = true;
   bool in_order = true;
-  idx_t first = 0;
-  idx_t element_count = 0;
+  idx_t array_count = 0;
   for (idx_t i = 0; i < rows; i++) {
     const auto list = lists[i];
     if (list.IsValid()) {
       const auto entry = list.GetValue();
       if (entry.length == array_size) {
-        if (element_count == 0) {
-          first = entry.offset;
-        }
-        in_order &= entry.offset == first + element_count;
-        element_count += array_size;
+        starts.set_index(array_count, entry.offset);
+        in_order &=
+          entry.offset == starts.get_index_unsafe(0) + array_count * array_size;
+        array_count++;
         continue;
       }
       if (all_ok) {
@@ -184,41 +183,36 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
     }
     FlatVector::SetNull(result, i, true);
   }
-  if (element_count == 0) {
+  if (array_count == 0) {
     return all_ok;
   }
 
-  auto& source_child = ListVector::GetChildMutable(source);
-  auto elements = [&] {
-    if (in_order) {
-      return Vector(source_child, first, first + element_count);
-    }
-    SelectionVector positions(element_count);
-    idx_t position = 0;
-    for (idx_t i = 0; i < rows; i++) {
-      const auto list = lists[i];
-      if (!list.IsValid() || list.GetValue().length != array_size) {
-        continue;
-      }
-      const auto offset = list.GetValue().offset;
-      for (idx_t k = 0; k < array_size; k++) {
-        positions.set_index(position++, offset + k);
-      }
-    }
-    return Vector(source_child, positions, element_count);
-  }();
-
   // The arrays of a flat vector own their elements, since a caller may fill the
   // vector of the lists again. A cast of nested or equal types can refer to it.
-  auto& result_child = ArrayVector::GetChildMutable(result);
   const auto& element_cast =
     downCast<ChildCastData>(*parameters.cast_data).child_cast_info;
+  auto& source_child = ListVector::GetChildMutable(source);
+  auto& result_child = ArrayVector::GetChildMutable(result);
+  if (!in_order && element_cast.IsNopCast() &&
+      ArrayVector::HasOnlyValues(source_child.Buffer()) &&
+      ArrayVector::HasOnlyValues(result_child.Buffer())) {
+    downCast<StandardVectorBuffer>(result_child.BufferMutable())
+      .CopyLists(FlatVector::GetData(source_child), starts, array_count,
+                 array_size);
+    return all_ok;
+  }
+  const auto element_count = array_count * array_size;
+  const auto first = starts.get_index_unsafe(0);
+  auto elements = in_order ? Vector(source_child, first, first + element_count)
+                           : Vector(source_child,
+                                    ArrayVector::SelectElements(
+                                      starts, 0, array_count, array_size, 1),
+                                    element_count);
   const bool refers_to_source =
     element_cast.IsNopCast() ||
     element_cast.UsesFunction(DefaultCasts::ReinterpretCast) ||
     result_child.GetType().IsNested();
-  if (is_constant ||
-      (element_count == rows * array_size && !refers_to_source)) {
+  if (is_constant || (array_count == rows && !refers_to_source)) {
     return ChildCastData::CastElements(element_cast, elements, result,
                                        element_count, parameters);
   }

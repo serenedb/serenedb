@@ -98,3 +98,22 @@ i	label	ids	tail
 1	shared label with long text	{7,8}	last
 2	value from row 2	{2,NULL}	NULL
 3	shared label with long text	{7,8}	last
+
+query
+WITH arrays AS (
+    SELECT i, [i, i + 1, i + 2]::BIGINT[3] AS a, CASE WHEN i % 5 <> 0 THEN [-i, NULL]::BIGINT[2] END AS b
+    FROM range(5000) t(i)
+), picked AS (
+    SELECT i, CASE WHEN i % 3 = 0 THEN a WHEN i % 3 = 1 THEN [7, 8, 9]::BIGINT[3] END AS v,
+           COALESCE(b, [i, i]::BIGINT[2]) AS w
+    FROM arrays
+)
+SELECT count(*) FILTER (WHERE i % 3 = 0 AND v = [i, i + 1, i + 2]::BIGINT[3]) AS own,
+       count(*) FILTER (WHERE i % 3 = 1 AND v = [7, 8, 9]::BIGINT[3]) AS shared,
+       count(*) FILTER (WHERE i % 3 = 2 AND v IS NULL) AS missing,
+       count(*) FILTER (WHERE i % 5 <> 0 AND w[1] = -i AND w[2] IS NULL) AS negative,
+       count(*) FILTER (WHERE i % 5 = 0 AND w = [i, i]::BIGINT[2]) AS filled
+FROM picked;
+----
+own	shared	missing	negative	filled
+1667	1667	1666	4000	1000

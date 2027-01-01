@@ -279,8 +279,8 @@ class RowKeyReader {
   RowKeyReader(duckdb::ClientContext& context, const KeySpec& spec)
     : _context{context},
       _encoder{context, spec.key},
-      _columns{ColumnsToRead(
-        _encoder, [&](size_t part) { return spec.types[part]; })} {}
+      _columns{ColumnsToRead(_encoder,
+                             [&](size_t part) { return spec.types[part]; })} {}
 
   void Append(const irs::SegmentView& segment, const irs::DocumentMask& docs,
               duckdb::StringHeap& heap, std::vector<duckdb::string_t>& keys) {
@@ -1979,12 +1979,11 @@ void Writes::CheckKeys(duckdb::ClientContext& context, StoreWrites& w,
       for (size_t spec = 0; spec != w.keys.size(); ++spec) {
         auto& [keys, docs] = fresh[spec];
         irs::containers::ReserveMore(docs, chunk.size());
-        AppendKeys(encoders[spec].Encode(chunk, column_ids),
-                   w.keys[spec].kind == KeyKind::Reference && !replica
-                     ? w.statement_heap
-                     : heap,
-                   keys,
-                   [&](duckdb::idx_t row) { docs.push_back(first + row); });
+        AppendKeys(
+          encoders[spec].Encode(chunk, column_ids),
+          w.keys[spec].kind == KeyKind::Reference && !replica ? w.statement_heap
+                                                              : heap,
+          keys, [&](duckdb::idx_t row) { docs.push_back(first + row); });
       }
     }
   }

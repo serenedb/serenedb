@@ -1,3 +1,5 @@
+control substitution on
+
 statement ok
 SET disabled_optimizers = 'expression_rewriter';
 
@@ -68,3 +70,31 @@ FROM (SELECT i, [i, i + 1]::BIGINT[2] AS pair FROM range(4097) t(i) ORDER BY i D
 ----
 n	matches
 4097	t
+
+statement ok
+CREATE TABLE ranges AS
+SELECT i, [i - 1, i, i + 1, i + 2] AS numbers, ['ignored', 'text ' || i, 'a text that is not inlined ' || i] AS texts,
+       [[i, i + 1], [i + 2, NULL]] AS lists, [('{"a": ' || i || '}')::JSON] AS documents,
+       CASE WHEN i % 4 <> 0 THEN [i, i + 1] END AS sparse
+FROM range(5000) t(i);
+
+foreach rows i>=0 i%3=0
+
+query
+SELECT bool_and(numbers::DOUBLE[4] = [i - 1, i, i + 1, i + 2]::DOUBLE[4]) AS whole,
+       bool_and((numbers[2:3])::BIGINT[2] = [i, i + 1]::BIGINT[2]) AS part,
+       bool_and((numbers[2:3])::DOUBLE[2] = [i, i + 1]::DOUBLE[2]) AS converted_part,
+       bool_and((texts[2:3])::VARCHAR[2] = ['text ' || i, 'a text that is not inlined ' || i]::VARCHAR[2]) AS texts,
+       bool_and((lists::BIGINT[2][2])[1] = [i, i + 1]::BIGINT[2] AND (lists::BIGINT[2][2])[2][2] IS NULL) AS nested,
+       bool_and(documents::VARCHAR[1] = ['{"a": ' || i || '}']::VARCHAR[1]) AS documents,
+       bool_and(CASE WHEN i % 4 = 0 THEN sparse::BIGINT[2] IS NULL AND sparse::DOUBLE[2] IS NULL
+                     ELSE sparse::BIGINT[2] = [i, i + 1]::BIGINT[2] AND sparse::DOUBLE[2] = [i, i + 1]::DOUBLE[2] END) AS sparse
+FROM ranges WHERE ${rows};
+----
+whole	part	converted_part	texts	nested	documents	sparse
+t	t	t	t	t	t	t
+
+endloop
+
+statement ok
+DROP TABLE ranges;

@@ -263,11 +263,10 @@ void Path::Join(Path& lhs, std::vector<Segment>& segments, const Path& rhs,
 #endif
   if (!auth_is_eq || !seg_prefix || lhs.scheme != rhs.scheme ||
       lhs.anchor != rhs.anchor) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Path: cannot join incompatible paths: \"",
-              TextOf(rhs, rhs_segments), "\" onto \"", TextOf(lhs, segments),
-              "\""));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Path: cannot join incompatible paths: \"",
+                            TextOf(rhs, rhs_segments), "\" onto \"",
+                            TextOf(lhs, segments), "\""));
   }
   if (segments.size() < rhs_segments.size()) {
     segments = rhs_segments;

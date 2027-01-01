@@ -234,12 +234,12 @@ struct CopySizeAxis : irs::Axis<idx_t{1}, idx_t{2}, idx_t{4}, idx_t{8},
 };
 
 template<typename FROM, typename TO>
-void CopyRows(data_ptr_t target, const_data_ptr_t source, idx_t count,
-              idx_t size, FROM from, TO to) {
+void CopyItems(data_ptr_t target, const_data_ptr_t source, idx_t count,
+               idx_t size, FROM from, TO to) {
   irs::Resolve<CopySizeAxis>(size, [=]<idx_t kSize> IRS_FORCE_INLINE {
     const auto item = kSize ? kSize : size;
     for (idx_t i = 0; i < count; i++) {
-      memcpy(target + to(i) * item, source + from(i) * item, item);
+      memcpy(target + to(i) * item, source + from(i, item), item);
     }
   });
 }
@@ -253,9 +253,9 @@ void CopyFixedSize(data_ptr_t target, const_data_ptr_t source,
     return;
   }
   const auto* const rows = sel.data() + source_offset;
-  CopyRows(
-    target, source, count, size, [=](idx_t i) { return idx_t{rows[i]}; },
-    std::identity{});
+  CopyItems(
+    target, source, count, size,
+    [=](idx_t i, idx_t item) { return rows[i] * item; }, std::identity{});
 }
 
 }  // namespace
@@ -291,11 +291,23 @@ void StandardVectorBuffer::ScatterArrays(const_data_ptr_t source,
                                          const SelectionVector& source_sel,
                                          const SelectionVector& target_sel,
                                          idx_t copy_count, idx_t array_size) {
-  const auto row_of = [](const sel_t* rows) {
-    return [=](idx_t i) { return rows ? idx_t{rows[i]} : i; };
-  };
-  CopyRows(data_ptr, source, copy_count, array_size * type_size,
-           row_of(source_sel.data()), row_of(target_sel.data()));
+  const auto* const from = source_sel.data();
+  const auto* const to = target_sel.data();
+  CopyItems(
+    data_ptr, source, copy_count, array_size * type_size,
+    [=](idx_t i, idx_t item) { return (from ? from[i] : i) * item; },
+    [=](idx_t i) { return to ? to[i] : i; });
+}
+
+void StandardVectorBuffer::CopyLists(const_data_ptr_t source,
+                                     const SelectionVector& starts,
+                                     idx_t copy_count, idx_t array_size) {
+  CopyItems(
+    data_ptr, source, copy_count, array_size * type_size,
+    [from = starts.data(), type_size = type_size](idx_t i, idx_t) {
+      return from[i] * type_size;
+    },
+    std::identity{});
 }
 
 std::shared_ptr<VectorBuffer> StandardVectorBuffer::FlattenSliceInternal(

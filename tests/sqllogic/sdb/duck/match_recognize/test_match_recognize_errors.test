@@ -94,13 +94,12 @@ SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i AS x PATTERN (A) DEFINE A as CLASSIFI
 statement ok
 SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i AS x PATTERN (A) DEFINE A as MATCH_NUMBER() > 0)
 
-# MATCH_RECOGNIZE has to be reserved, otherwise the optional table alias in a base
-# table reference consumes it before the clause can match
-statement error
+# a table can have the name of the clause
+statement ok
 CREATE TABLE match_recognize(i INTEGER)
-----
-<REGEX>:.*syntax error.*
 
+statement ok
+DROP TABLE match_recognize
 
 statement error
 CREATE TABLE t2(match_recognize INTEGER)

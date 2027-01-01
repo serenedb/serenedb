@@ -39,8 +39,15 @@ class GroupingSetTable {
 
   std::unique_ptr<GroupedAggregateHashTable> CreateHT(
     ClientContext& context, const idx_t capacity, const idx_t radix_bits) const;
-  std::shared_ptr<TupleDataLayout> GetLayoutPtr() const { return layout_ptr; }
-  const TupleDataLayout& GetLayout() const { return *layout_ptr; }
+  bool StoresHashOnly() const;
+  const std::shared_ptr<TupleDataLayout>& GetLayoutPtr() const {
+    return StoresHashOnly() ? hash_layout_ptr : layout_ptr;
+  }
+  const TupleDataLayout& GetLayout() const { return *GetLayoutPtr(); }
+  std::vector<column_t> ReadGroupColumns() const;
+  bool ReadsValues() const {
+    return !op.counts_groups && op.ReadsGroup(*grouping_set.begin());
+  }
   std::vector<LogicalType> ScanChunkTypes() const;
   void PopulateOutput(DataChunk& scan_chunk, DataChunk& chunk) const;
 
@@ -63,6 +70,7 @@ class GroupingSetTable {
   void SetGroupingValues();
 
   std::shared_ptr<TupleDataLayout> layout_ptr;
+  std::shared_ptr<TupleDataLayout> hash_layout_ptr;
 };
 
 }  // namespace duckdb

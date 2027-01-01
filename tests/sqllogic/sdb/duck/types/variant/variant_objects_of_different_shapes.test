@@ -1,0 +1,73 @@
+# description: The keys of a shredded object are in order, whatever fields the row before has, and a key that repeats
+
+control substitution on
+
+statement ok
+COPY (
+	SELECT i, CASE i % 4
+		WHEN 0 THEN {'d': i, 'b': 'x', 'a': 1}::VARIANT
+		WHEN 1 THEN {'d': i, 'e': true}::VARIANT
+		WHEN 2 THEN {'c': 2, 'b': 'y', 'd': i}::VARIANT
+		ELSE {'b': 'z'}::VARIANT
+	END AS v
+	FROM range(9) t(i)
+) TO '${__TEST_DIR__}/variant_objects_of_different_shapes.parquet' (
+	SHREDDING {v: 'STRUCT(d BIGINT, b VARCHAR, a INTEGER)'}
+);
+
+query
+SELECT i, variant_typeof(v) AS kind, variant_keys(v) AS keys, v::VARCHAR AS text
+FROM '${__TEST_DIR__}/variant_objects_of_different_shapes.parquet'
+ORDER BY i;
+----
+i	kind	keys	text
+0	OBJECT(a, b, d)	{a,b,d}	{'a': 1, 'b': x, 'd': 0}
+1	OBJECT(d, e)	{d,e}	{'d': 1, 'e': true}
+2	OBJECT(b, c, d)	{b,c,d}	{'b': y, 'c': 2, 'd': 2}
+3	OBJECT(b)	{b}	{'b': z}
+4	OBJECT(a, b, d)	{a,b,d}	{'a': 1, 'b': x, 'd': 4}
+5	OBJECT(d, e)	{d,e}	{'d': 5, 'e': true}
+6	OBJECT(b, c, d)	{b,c,d}	{'b': y, 'c': 2, 'd': 6}
+7	OBJECT(b)	{b}	{'b': z}
+8	OBJECT(a, b, d)	{a,b,d}	{'a': 1, 'b': x, 'd': 8}
+
+query
+SELECT i, variant_normalize(v)::JSON::VARCHAR AS json
+FROM '${__TEST_DIR__}/variant_objects_of_different_shapes.parquet'
+ORDER BY i;
+----
+i	json
+0	{"a":1,"b":"x","d":0}
+1	{"d":1,"e":true}
+2	{"b":"y","c":2,"d":2}
+3	{"b":"z"}
+4	{"a":1,"b":"x","d":4}
+5	{"d":5,"e":true}
+6	{"b":"y","c":2,"d":6}
+7	{"b":"z"}
+8	{"a":1,"b":"x","d":8}
+
+statement ok
+COPY (
+	SELECT i, {'d': i, 'zz': 1, 'c': 'left over', 'a': 2, 'b': 3}::VARIANT AS v
+	FROM range(3) t(i)
+) TO '${__TEST_DIR__}/variant_objects_with_left_overs.parquet' (
+	SHREDDING {v: 'STRUCT(d BIGINT)'}
+);
+
+query
+SELECT i, variant_keys(v) AS keys, v::JSON::VARCHAR AS json
+FROM '${__TEST_DIR__}/variant_objects_with_left_overs.parquet'
+ORDER BY i;
+----
+i	keys	json
+0	{a,b,c,d,zz}	{"a":2,"b":3,"c":"left over","d":0,"zz":1}
+1	{a,b,c,d,zz}	{"a":2,"b":3,"c":"left over","d":1,"zz":1}
+2	{a,b,c,d,zz}	{"a":2,"b":3,"c":"left over","d":2,"zz":1}
+
+query
+SELECT v::VARCHAR AS text, variant_normalize(v)::VARCHAR AS normalized, variant_keys(variant_normalize(v)) AS keys
+FROM (SELECT variant_bytes_to_variant(from_hex('0101000161020200000002040C010C02')::BLOB) AS v);
+----
+text	normalized	keys
+{'a': 1, 'a': 2}	{'a': 1}	{a}

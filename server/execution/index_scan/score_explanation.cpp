@@ -424,7 +424,7 @@ struct Fields {
 
 Fields FieldsOf(const VariantNode& node) {
   Fields fields;
-  for (const auto& entry : node.GetObjectChildren()) {
+  for (const auto entry : node.GetObjectChildren()) {
     const auto it = absl::c_find(kFieldNames, entry.key.AsView());
     if (it == kFieldNames.end()) {
       continue;
@@ -510,7 +510,7 @@ void AppendPhrase(std::string& text, const VariantNode& phrase) {
       case VariantLogicalType::OBJECT: {
         int64_t min = 0;
         std::string max = "0";
-        for (const auto& entry : element.GetObjectChildren()) {
+        for (const auto entry : element.GetObjectChildren()) {
           const auto key = entry.key.AsView();
           if (key == "min") {
             min = IntOf(entry.value);
@@ -662,7 +662,7 @@ void AppendLucene(Builder& out, const Fields& node, std::string_view key) {
     }
   }
   if (has_inputs) {
-    for (const auto& entry : node.inputs.GetObjectChildren()) {
+    for (const auto entry : node.inputs.GetObjectChildren()) {
       append(entry.value, entry.key.AsView());
     }
   }

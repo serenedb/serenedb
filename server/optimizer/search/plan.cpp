@@ -2120,16 +2120,8 @@ std::unique_ptr<duckdb::Expression> FoldColumnCast(
   if (duckdb::BoundComparisonExpression::IsComparison(*expr)) {
     const auto& cmp =
       irs::utils::downCast<duckdb::BoundFunctionExpression>(*expr);
-    switch (cmp.GetExpressionType()) {
-      case ExpressionType::COMPARE_EQUAL:
-      case ExpressionType::COMPARE_NOTEQUAL:
-      case ExpressionType::COMPARE_LESSTHAN:
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      case ExpressionType::COMPARE_GREATERTHAN:
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-        break;
-      default:
-        return expr;
+    if (!duckdb::IsPlainComparison(cmp.GetExpressionType())) {
+      return expr;
     }
     const auto [left, right, type] =
       duckdb::BoundComparisonExpression::ConstantOnTheRight(cmp);

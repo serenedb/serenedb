@@ -94,8 +94,9 @@ std::optional<duckdb::idx_t> ScanDistinct(ScanGlobalState& g,
                          ? g.largest_chunk
                          : STANDARD_VECTOR_SIZE;
   l.next_chunk = std::min<duckdb::idx_t>(kGrowth * most, largest);
-  const auto scanned = l.scanner->ScanDistinct(
-    l.doc_cursor, l.doc_end, most, output, [&] { DeclareProjectedRows(g, l); });
+  const auto scanned =
+    l.scanner->ScanDistinct(l.doc_cursor, l.rows_end, most, output,
+                            [&] { DeclareProjectedRows(g, l); });
   if (!scanned) {
     return std::nullopt;
   }
@@ -117,10 +118,10 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
   const bool sampled = g.sampling.do_system_sample;
   const bool sample_rows =
     sampled && !g.sampling.is_percentage && g.sampling.sample_rate < 1;
-  while (l.doc_cursor < l.doc_end) {
+  while (l.doc_cursor < l.rows_end || MoreRows(g, l)) {
     const auto dead_end = scanner.DeadUntil(l.doc_cursor);
     if (dead_end > l.doc_cursor) {
-      l.doc_cursor = std::min<uint64_t>(dead_end, l.doc_end);
+      l.doc_cursor = std::min<uint64_t>(dead_end, l.rows_end);
       continue;
     }
     if (l.doc_cursor >= l.ahead_check) [[unlikely]] {
@@ -137,7 +138,7 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
       }
     }
     const auto take = static_cast<duckdb::idx_t>(
-      std::min<uint64_t>(STANDARD_VECTOR_SIZE, l.doc_end - l.doc_cursor));
+      std::min<uint64_t>(STANDARD_VECTOR_SIZE, l.rows_end - l.doc_cursor));
     if (sampled && g.sampling.is_percentage &&
         !g.sampling.KeepsVector(SampleRandom(g, l))) {
       l.doc_cursor += take;
@@ -206,7 +207,6 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
     }
     const auto& sub = g.reader[l.unit.seg];
     l.doc_cursor = l.unit.rows.begin;
-    l.doc_end = l.unit.rows.end;
     l.counted_end = g.units.FirstRow(l.claimed_run);
     l.counted_rows = g.units.RowsBefore(l.claimed_run);
     l.has_mask = static_cast<bool>(sub.Deleted());

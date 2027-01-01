@@ -101,6 +101,8 @@ class PhysicalTableScan : public PhysicalOperator {
     const OperatorPartitionInfo& partition_info) const override;
   SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
                                    OperatorSourceInput& input) const override;
+  void LocalSourceFinished(ExecutionContext& context, GlobalSourceState& gstate,
+                           LocalSourceState& lstate) const override;
   OperatorPartitionData GetPartitionData(
     ExecutionContext& context, DataChunk& chunk, GlobalSourceState& gstate,
     LocalSourceState& lstate,

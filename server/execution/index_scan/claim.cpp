@@ -23,7 +23,9 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "iresearch/formats/column/codecs/type.hpp"
@@ -32,6 +34,7 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/term.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -39,6 +42,7 @@
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
+#include "iresearch/utils/system/time_point.hpp"
 #include "server/execution/index_scan/function.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
@@ -59,6 +63,9 @@ SegmentRowGroups::SegmentRowGroups(const irs::SegmentView& segment,
 
 uint64_t DeletedRows(const irs::SegmentView& segment, uint64_t begin,
                      uint64_t end) {
+  if (begin == 0 && end == segment.Docs()) {
+    return end - segment.LiveDocs();
+  }
   const auto* mask = segment.Deleted();
   return mask ? mask->CountInRange(begin, end) : 0;
 }
@@ -212,7 +219,8 @@ void ScanUnits::Slice() {
   _slots = std::make_unique<SlotCell[]>(_workers);
 }
 
-bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run) noexcept {
+bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run,
+                      Rest& rest) noexcept {
   const auto slices = static_cast<uint32_t>(_slices.size() - 1);
   for (;;) {
     auto packed = own.load(std::memory_order_relaxed);
@@ -233,22 +241,27 @@ bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run) noexcept {
         continue;
       }
     }
-    if (!Steal(own, run)) {
+    if (!Steal(own, run, rest)) {
       return false;
     }
   }
 }
 
-bool ScanUnits::Steal(Slot& own, uint32_t& run) noexcept {
+bool ScanUnits::Steal(Slot& own, uint32_t& run, Rest& rest) noexcept {
   for (;;) {
     Slot* victim = nullptr;
     uint32_t most = 0;
+    rest = {};
     for (uint32_t w = 0; w != _workers; ++w) {
-      auto& slot = _slots[w].range;
+      auto& [slot, unread] = _slots[w];
       const auto r = Unpack(slot.load(std::memory_order_relaxed));
       if (&slot != &own && r.end > r.next && r.end - r.next > most) {
         most = r.end - r.next;
         victim = &slot;
+      }
+      if (const auto steps = unread.load(std::memory_order_relaxed);
+          steps.Count() > rest.steps.Count()) {
+        rest = {&unread, steps};
       }
     }
     if (!victim) {
@@ -874,6 +887,16 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   if (single) {
     parallel = 1;
   }
+  g.shares = threads > 1 && parallel > 1 && !ordered && !g.in_order &&
+             g.splittable && bind.IsMatchAll() && !g.remote &&
+             !g.NumbersRows() && !g.sampling.do_system_sample &&
+             !g.row_limit.IsValid() && !g.distinct_hint &&
+             (g.shape == ScanShape::ColScan ||
+              (g.shape == ScanShape::Count && !g.col_filters.empty()));
+  g.shares_always = g.shares && context.config.verify_parallelism;
+  if (g.shares_always) {
+    parallel = threads;
+  }
   if (g.row_limit.IsValid() && !bind.partitions_to_scan &&
       EveryRowQualifies(g)) {
     parallel = std::min(parallel, WindowsFor(g, g.row_limit.GetIndex()));
@@ -922,6 +945,95 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
 }
 
+namespace {
+
+void OpenUnit(ScanLocalState& l, uint32_t index, uint64_t unit_begin) {
+  const auto step = (l.unit.rows.begin - unit_begin) / ScanUnits::kStep;
+  l.has_unit = true;
+  l.batch = ScanUnits::BatchOf(index, step);
+  l.unit_begin = unit_begin;
+  l.rows_end = l.unit.rows.end;
+  l.unread = nullptr;
+}
+
+void PublishRest(const ScanGlobalState& g, ScanLocalState& l) {
+  constexpr auto kStep = ScanUnits::kStep;
+  constexpr auto kMostSteps = std::numeric_limits<uint16_t>::max();
+  const auto [begin, end] = l.unit.rows;
+  const auto steps = irs::math::DivCeil64(end - l.unit_begin, kStep);
+  l.unread =
+    g.shares && steps <= kMostSteps ? g.units.UnreadOf(l.worker) : nullptr;
+  if (!l.unread) {
+    return;
+  }
+  l.rows_end = std::min(begin + kStep, end);
+  l.unread->store(
+    {
+      .unit = ScanUnits::UnitOf(l.batch),
+      .begin = static_cast<uint16_t>((begin - l.unit_begin) / kStep + 1),
+      .end = static_cast<uint16_t>(steps),
+    },
+    std::memory_order_relaxed);
+  l.opened = duckdb::TimePoint::Now();
+  l.rows_read += l.rows_end - begin;
+}
+
+bool RangeLastsLonger(const ScanLocalState& l, int64_t now,
+                      int64_t first_rows) {
+  const auto own = ScanUnits::Unpack(l.slot->load(std::memory_order_relaxed));
+  const auto steps = l.unread->load(std::memory_order_relaxed).Count();
+  return static_cast<double>(now - l.began) / static_cast<double>(l.claims) *
+           (own.end - own.next) >
+         static_cast<double>(first_rows) * steps;
+}
+
+uint64_t LeastSteps(const ScanGlobalState& g, const ScanLocalState& l,
+                    int64_t now) {
+  if (g.shares_always) {
+    return 1;
+  }
+  const auto spent = static_cast<double>(now - l.began);
+  const auto rows = static_cast<double>(l.opening) / spent *
+                    static_cast<double>(l.rows_read / l.openings);
+  return static_cast<uint64_t>(rows) / ScanUnits::kStep + 1;
+}
+
+bool ClaimPart(ScanGlobalState& g, ScanLocalState& l, ScanUnits::Rest rest) {
+  constexpr auto kStep = ScanUnits::kStep;
+  const bool handed_out = g.shape == ScanShape::Count || l.produced_rows != 0;
+  if ((l.openings == 0 || !handed_out) && !g.shares_always) {
+    return false;
+  }
+  const auto least = LeastSteps(g, l, duckdb::TimePoint::Now());
+  const auto& scheduler = irs::Runtime::Get().Scheduler();
+  auto& steps = rest.steps;
+  uint16_t middle = 0;
+  do {
+    if (steps.Count() < 2 * least ||
+        (!g.shares_always && scheduler.HasWaitingTasks())) {
+      return false;
+    }
+    middle = static_cast<uint16_t>(steps.begin + steps.Count() / 2);
+  } while (!rest.unread->compare_exchange_weak(
+    steps, {steps.unit, steps.begin, middle}, std::memory_order_relaxed));
+  l.claimed_run = g.units.RunOf(steps.unit);
+  l.unit = g.units.At(l.claimed_run, steps.unit);
+  const auto [begin, end] = l.unit.rows;
+  l.unit.part = true;
+  l.unit.live = 0;
+  l.unit.rows = {
+    .begin = begin + middle * kStep,
+    .end = std::min(end, begin + steps.end * kStep),
+  };
+  OpenUnit(l, steps.unit, begin);
+  if (l.bound_keeper) {
+    l.bound_keeper->SourceRunsDry();
+  }
+  return true;
+}
+
+}  // namespace
+
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   l.has_unit = false;
   if (l.units_exhausted) {
@@ -933,6 +1045,7 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   auto& claimed = l.claimed;
   if (claimed.next == claimed.end) {
     bool more = false;
+    ScanUnits::Rest rest;
     if (g.Ordered()) {
       more = g.units.ClaimOrdered(l.order_cursor, claimed, l.claimed_run,
                                   KeysOfRuns(g), OrderPruned(g, l));
@@ -945,17 +1058,23 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
           l.slot = &l.private_slot;
         }
       }
-      more = g.units.Claim(*l.slot, claimed, l.claimed_run);
+      more = g.units.Claim(*l.slot, claimed, l.claimed_run, rest);
     }
     if (!more) {
+      if (g.shares && ClaimPart(g, l, rest)) {
+        return true;
+      }
       l.units_exhausted = true;
       return false;
     }
   }
-  l.batch = claimed.next;
-  l.unit = g.units.At(l.claimed_run, claimed.next++);
-  l.has_unit = true;
+  const auto unit = claimed.next++;
+  l.unit = g.units.At(l.claimed_run, unit);
   l.rg_units += l.unit.live;
+  OpenUnit(l, unit, l.unit.rows.begin);
+  if (g.shares && l.claims++ == 0) {
+    l.began = duckdb::TimePoint::Now();
+  }
   return true;
 }
 
@@ -1024,7 +1143,7 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
 bool LeaveUnit(ScanGlobalState& g, ScanLocalState& l) {
   SDB_ASSERT(l.has_unit);
   l.has_unit = false;
-  if (!g.units.Finish(l.unit)) {
+  if (l.unit.part || !g.units.Finish(l.unit)) {
     return false;
   }
   if (auto& folds = g.segments[l.unit.seg].folds) {
@@ -1116,6 +1235,7 @@ bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
     l.Classify(g, l.unit.seg);
     if (!l.seg_cls.segment_dead && UnitLive(g, l)) {
       g.units.PassHalf(l.unit);
+      PublishRest(g, l);
       if (!g.ahead_fields.empty() || !g.ahead_projections.empty()) {
         StartReadAhead(g, l);
       }
@@ -1125,6 +1245,45 @@ bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
     LeaveUnit(g, l);
   }
   return false;
+}
+
+bool MoreRows(const ScanGlobalState& g, ScanLocalState& l) {
+  if (!l.unread) {
+    return false;
+  }
+  if (l.opened != 0) {
+    const auto now = duckdb::TimePoint::Now();
+    const auto first_rows = now - std::exchange(l.opened, 0);
+    l.opening += first_rows;
+    ++l.openings;
+    l.least_steps = !g.shares_always && RangeLastsLonger(l, now, first_rows)
+                      ? std::numeric_limits<uint16_t>::max()
+                      : LeastSteps(g, l, now);
+  }
+  const auto least = l.least_steps;
+  auto rest = l.unread->load(std::memory_order_relaxed);
+  uint16_t end = 0;
+  do {
+    if (rest.Count() == 0) {
+      return false;
+    }
+    end = rest.Count() < 2 * least ? rest.end
+                                   : static_cast<uint16_t>(rest.begin + least);
+  } while (!l.unread->compare_exchange_weak(rest, {rest.unit, end, rest.end},
+                                            std::memory_order_relaxed));
+  const auto rows_end =
+    std::min(l.unit_begin + end * ScanUnits::kStep, l.unit.rows.end);
+  l.rows_read += rows_end - std::exchange(l.rows_end, rows_end);
+  return true;
+}
+
+UnitRows AllRows(ScanLocalState& l) {
+  auto rows = l.unit.rows;
+  if (l.unread) {
+    const auto rest = l.unread->exchange({}, std::memory_order_relaxed);
+    rows.end = std::min(rows.end, l.unit_begin + rest.end * ScanUnits::kStep);
+  }
+  return rows;
 }
 
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {

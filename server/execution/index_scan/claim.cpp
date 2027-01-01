@@ -962,6 +962,21 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   return true;
 }
 
+uint32_t ClaimedEnd(const ScanGlobalState& g, const ScanLocalState& l) {
+  const auto& unit = l.unit;
+  if (unit.whole) {
+    return g.segments[unit.seg].groups.Count();
+  }
+  if (!l.slot) {
+    return unit.rg_end;
+  }
+  const auto own = ScanUnits::Unpack(l.slot->load(std::memory_order_relaxed));
+  return own.end > own.next
+           ? std::max(unit.rg_end,
+                      g.units.At(l.claimed_run, own.end - 1).rg_end)
+           : unit.rg_end;
+}
+
 namespace {
 
 bool MultiColumnDead(duckdb::ClientContext& context, RowGroupChecks& checks,

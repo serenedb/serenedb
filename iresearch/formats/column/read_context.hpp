@@ -62,6 +62,13 @@ class ReadContext final : public BlockManager {
   bool RandomAccess() const noexcept { return _random_access; }
   bool ReadAhead() const noexcept { return _read_ahead; }
   void SetReadAhead(bool read_ahead) noexcept { _read_ahead = read_ahead; }
+  uint64_t ReadsUntil(uint64_t rows) const noexcept {
+    return rows == _rows ? _reads_until : rows;
+  }
+  void SetReadsUntil(uint64_t row, uint64_t rows) noexcept {
+    _reads_until = row;
+    _rows = rows;
+  }
   bool MergeRead() const noexcept { return _merge_read; }
   void SetMergeRead(bool merge_read) noexcept { _merge_read = merge_read; }
   const duckdb::GlobalObjectCache::Handle& Cache() const noexcept {
@@ -125,6 +132,8 @@ class ReadContext final : public BlockManager {
   duckdb::MemoryMappedFile* _mapping = nullptr;
   containers::FlatHashMap<uint64_t, uint64_t> _sizes;
   containers::NodeHashMap<field_id, FirstTouches> _pairs;
+  uint64_t _reads_until = 0;
+  uint64_t _rows = 0;
   bool _random_access = false;
   bool _read_ahead = true;
   bool _merge_read = false;

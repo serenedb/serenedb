@@ -432,7 +432,10 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   }
   const bool sequential =
     (block != 0 || knows_place) && s->opened_block + 1 == block;
-  const auto last = sequential ? _segments.size() : block + 1;
+  const auto last =
+    sequential
+      ? std::max(Locate(ctx.ReadsUntil(_row_count) - 1).block, block) + 1
+      : block + 1;
   const auto with_bytes = [&](size_t b) {
     while (b < last && _segments[b].byte_size == 0) {
       ++b;

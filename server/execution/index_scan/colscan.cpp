@@ -53,6 +53,9 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
       g.distinct_hint ? &l.unread_codes : nullptr, pause);
   }
   l.scanner = slot.get();
+  const auto& groups = g.segments[l.unit.seg].groups;
+  l.scanner->SetReadsUntil(
+    l.slot ? groups.End(ClaimedEnd(g, l) - 1) : groups.docs, groups.docs);
 }
 
 uint64_t RowsBeforeCursor(const ScanGlobalState& g, ColScanLocalState& l) {

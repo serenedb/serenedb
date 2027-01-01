@@ -3341,6 +3341,69 @@ TEST_F(ColumnReaderTest, ScansAskForNeighboursTogether) {
   EXPECT_LT(mapping.prefetched.size() * 16, col.DataBlocks().size());
 }
 
+TEST_F(ColumnReaderTest, ScansAskOnlyForTheRowsTheyRead) {
+  constexpr uint32_t kRowGroup = 2 * STANDARD_VECTOR_SIZE;
+  constexpr uint64_t kRows = 160 * kRowGroup;
+  constexpr uint64_t kShare = kRows / 4;
+  constexpr irs::field_id kField = 1;
+  tests::IndexDir mem{TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{mem.Tracker("seg"), irs::WriteTier::Merge};
+    auto& writer = w.OpenColumn(
+      kField, duckdb::LogicalType::BIGINT,
+      {.row_group_size = kRowGroup, .compression = COMPRESSION_UNCOMPRESSED});
+    for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
+      duckdb::Vector values{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+      auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(values);
+      std::iota(data, data + STANDARD_VECTOR_SIZE, static_cast<int64_t>(pos));
+      duckdb::FlatVector::SetSize(values, STANDARD_VECTOR_SIZE);
+      writer.Append(values, STANDARD_VECTOR_SIZE);
+    }
+    w.Commit(0);
+    mem.Seal("seg", *w.TakeReader());
+  }
+  ScriptedFileSystem fs{mem.Fs()};
+  auto meta = mem.ReadMeta("seg");
+  irs::SegmentReader r{irs::format_utils::OpenInput(
+                         fs, mem.Root(), irs::FileName("seg", irs::kColFile),
+                         mem.Written("seg").Size(irs::kColFile), {},
+                         duckdb::MappedFileAccess::SEQUENTIAL),
+                       std::move(meta)};
+  auto& mapping = *fs.mapped;
+  const auto& col = *r.Column(kField);
+
+  ASSERT_NO_FATAL_FAILURE(mapping.DropAll());
+  duckdb::PageResidency::Invalidate();
+  mapping.prefetched.clear();
+  mapping.faults = 0;
+  struct Scan {
+    irs::ReadContext ctx;
+    irs::ColumnReader::ScanState state;
+  };
+  std::vector<std::unique_ptr<Scan>> scans;
+  for (uint64_t begin = 0; begin < kRows; begin += kShare) {
+    auto& scan = *scans.emplace_back(std::make_unique<Scan>(r));
+    scan.ctx.SetReadsUntil(begin + kShare, kRows);
+    scan.state = col.InitScan(scan.ctx);
+    col.Skip(scan.state, begin);
+  }
+  for (uint64_t pos = 0; pos < kShare; pos += STANDARD_VECTOR_SIZE) {
+    for (size_t i = 0; i < scans.size(); ++i) {
+      duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+      col.Scan(scans[i]->state, out, STANDARD_VECTOR_SIZE);
+      ASSERT_EQ(duckdb::FlatVector::GetData<int64_t>(out)[0],
+                static_cast<int64_t>(i * kShare + pos));
+    }
+  }
+  EXPECT_EQ(mapping.faults, 0);
+  std::ranges::sort(mapping.prefetched, {}, &PrefetchRange::offset);
+  uint64_t end = 0;
+  for (const auto& [offset, size] : mapping.prefetched) {
+    EXPECT_GE(offset, end);
+    end = offset + size;
+  }
+}
+
 class RemoteColumnTest : public TestBase {
  protected:
   void Write(duckdb::CompressionType codec, const duckdb::LogicalType& type,

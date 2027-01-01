@@ -183,21 +183,6 @@ void DeclareStarts(ScanGlobalState& g, const AheadScratch& scratch) {
   }
 }
 
-uint32_t AheadEnd(const ScanGlobalState& g, const ScanLocalState& l) {
-  const auto& unit = l.unit;
-  if (unit.whole) {
-    return g.segments[unit.seg].groups.Count();
-  }
-  if (!l.slot) {
-    return unit.rg_end;
-  }
-  const auto own = ScanUnits::Unpack(l.slot->load(std::memory_order_relaxed));
-  return own.end > own.next
-           ? std::max(unit.rg_end,
-                      g.units.At(l.claimed_run, own.end - 1).rg_end)
-           : unit.rg_end;
-}
-
 void CollectProjected(const ScanGlobalState& g, ScanLocalState& l,
                       const irs::SegmentReader& col_reader, uint64_t row) {
   if (row < l.projected_until) {
@@ -327,7 +312,7 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
   const auto& columns = g.reader[l.unit.seg].Base().Reader();
   const auto& groups = g.segments[l.unit.seg].groups;
   const auto rg = groups.Of(row);
-  const auto end = AheadEnd(g, l);
+  const auto end = ClaimedEnd(g, l);
   l.ahead_from = rg;
   l.ahead_live.erase(l.ahead_live.begin(),
                      absl::c_lower_bound(l.ahead_live, rg));

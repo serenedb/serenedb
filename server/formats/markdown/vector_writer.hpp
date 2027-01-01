@@ -25,9 +25,11 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <vector>
 
-#include "iresearch/utils/error/error_manager.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -36,8 +38,7 @@
 #include "server/formats/markdown/document.hpp"
 #include "server/function/scalar/markdown/block_vocabulary.hpp"
 
-namespace duckdb {
-namespace markdown_writer {
+namespace duckdb::markdown_writer {
 
 inline void WriteNull(Vector& vector, idx_t row) {
   FlatVector::ValidityMutable(vector).SetInvalid(row);
@@ -51,7 +52,7 @@ inline void WriteString(Vector& vector, idx_t row, std::string_view value) {
 inline void WriteCheckedString(Vector& vector, idx_t row,
                                std::string_view value) {
   if (!Value::StringIsValid(value.data(), value.size())) {
-    throw ErrorManager::InvalidUnicodeError(value, "value construction");
+    irs::utf8_utils::ThrowInvalid(value, "value construction");
   }
   WriteString(vector, row, value);
 }
@@ -70,18 +71,34 @@ inline void WriteNumber(Vector& vector, idx_t row, T value) {
   FlatVector::GetDataMutable<T>(vector)[row] = value;
 }
 
-inline idx_t WriteList(Vector& list, idx_t row, idx_t length) {
-  const auto offset = ListVector::GetListSize(list);
-  ListVector::Reserve(list, offset + length);
-  FlatVector::GetDataMutable<list_entry_t>(list)[row] =
-    list_entry_t(offset, length);
-  ListVector::SetListSize(list, offset + length);
-  return offset;
+//! A text that is written as NULL when it is empty
+struct OptionalText {
+  std::string_view value;
+};
+
+//! Writes the fields of a struct one after another, a count or a position as a
+//! BIGINT
+template<typename... Values>
+void WriteFields(Vector& entry, idx_t row, const Values&... values) {
+  auto* field = StructVector::GetEntries(entry).data();
+  const auto write = [&]<typename T>(const T& value) IRS_FORCE_INLINE {
+    if constexpr (std::is_same_v<T, OptionalText>) {
+      WriteOptionalString(*field, row, value.value);
+    } else if constexpr (std::is_unsigned_v<T> && !std::is_same_v<T, bool>) {
+      WriteNumber(*field, row, static_cast<int64_t>(value));
+    } else if constexpr (std::is_arithmetic_v<T>) {
+      WriteNumber(*field, row, value);
+    } else {
+      WriteString(*field, row, value);
+    }
+    ++field;
+  };
+  (write(values), ...);
 }
 
 inline void WriteStringList(Vector& list, idx_t row,
                             std::span<const std::string> values) {
-  const auto offset = WriteList(list, row, values.size());
+  const auto offset = ListVector::AppendList(list, row, values.size());
   auto& child = ListVector::GetChildMutable(list);
   for (idx_t i = 0; i < values.size(); i++) {
     WriteString(child, offset + i, values[i]);
@@ -91,7 +108,7 @@ inline void WriteStringList(Vector& list, idx_t row,
 inline void WriteStringMap(
   Vector& map, idx_t row,
   const absl::btree_map<std::string, std::string>& fields) {
-  const auto offset = WriteList(map, row, fields.size());
+  const auto offset = ListVector::AppendList(map, row, fields.size());
   auto& entry = ListVector::GetChildMutable(map);
   auto& keys = StructVector::GetEntries(entry)[0];
   auto& values = StructVector::GetEntries(entry)[1];
@@ -156,43 +173,27 @@ inline LogicalType TagType() {
 
 inline void WriteStats(Vector& result, idx_t row,
                        const markdown_utils::MarkdownStats& stats) {
-  WriteNumber(StructVector::GetEntries(result)[0], row,
-              static_cast<int64_t>(stats.word_count));
-  WriteNumber(StructVector::GetEntries(result)[1], row,
-              static_cast<int64_t>(stats.char_count));
-  WriteNumber(StructVector::GetEntries(result)[2], row,
-              static_cast<int64_t>(stats.line_count));
-  WriteNumber(StructVector::GetEntries(result)[3], row,
-              static_cast<int64_t>(stats.heading_count));
-  WriteNumber(StructVector::GetEntries(result)[4], row,
-              static_cast<int64_t>(stats.code_block_count));
-  WriteNumber(StructVector::GetEntries(result)[5], row,
-              static_cast<int64_t>(stats.link_count));
-  WriteNumber(StructVector::GetEntries(result)[6], row,
+  WriteFields(result, row, stats.word_count, stats.char_count, stats.line_count,
+              stats.heading_count, stats.code_block_count, stats.link_count,
               stats.reading_time_minutes);
 }
 
 inline void WriteWikilink(Vector& entry, idx_t row,
                           const markdown_utils::MarkdownWikilink& wikilink) {
-  WriteString(StructVector::GetEntries(entry)[0], row, wikilink.target);
-  WriteOptionalString(StructVector::GetEntries(entry)[1], row, wikilink.alias);
-  WriteOptionalString(StructVector::GetEntries(entry)[2], row, wikilink.anchor);
-  WriteNumber(StructVector::GetEntries(entry)[3], row, wikilink.is_embed);
-  WriteNumber(StructVector::GetEntries(entry)[4], row,
-              static_cast<int64_t>(wikilink.line_number));
+  WriteFields(entry, row, wikilink.target, OptionalText{wikilink.alias},
+              OptionalText{wikilink.anchor}, wikilink.is_embed,
+              wikilink.line_number);
 }
 
 inline void WriteTag(Vector& entry, idx_t row,
                      const markdown_utils::MarkdownTag& tag) {
-  WriteString(StructVector::GetEntries(entry)[0], row, tag.tag);
-  WriteNumber(StructVector::GetEntries(entry)[1], row,
-              static_cast<int64_t>(tag.line_number));
+  WriteFields(entry, row, tag.tag, tag.line_number);
 }
 
 template<typename T, typename WRITE>
 inline void WriteStructList(Vector& list, idx_t row,
                             const std::vector<T>& items, WRITE&& write) {
-  const auto offset = WriteList(list, row, items.size());
+  const auto offset = ListVector::AppendList(list, row, items.size());
   auto& entry = ListVector::GetChildMutable(list);
   for (idx_t i = 0; i < items.size(); i++) {
     write(entry, offset + i, items[i]);
@@ -223,5 +224,4 @@ inline void ExecuteListExtraction(DataChunk& args, Vector& result,
   }
 }
 
-}  // namespace markdown_writer
-}  // namespace duckdb
+}  // namespace duckdb::markdown_writer

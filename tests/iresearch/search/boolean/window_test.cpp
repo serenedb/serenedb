@@ -135,7 +135,7 @@ bool Has(std::string_view term, doc_id_t i) {
       return spec.has(i);
     }
   }
-  return false;
+  return HasExpansion(i) && ExpansionTerm(i) == term;
 }
 
 struct Phrase {
@@ -236,6 +236,7 @@ struct Shape {
   std::vector<Phrase> must_not_phrases;
   std::vector<std::string_view> must_not_prefixes;
   std::vector<std::vector<std::string_view>> must_unions;
+  uint32_t min_match = 1;
 };
 
 class BooleanWindowTest : public tests::IndexTestBase {
@@ -270,7 +271,8 @@ class BooleanWindowTest : public tests::IndexTestBase {
                               absl::StrJoin(shape.must_not, " -"), " phrases ",
                               shape.must_not_phrases.size(), " -",
                               absl::StrJoin(shape.must_not_prefixes, "* -"),
-                              " unions ", shape.must_unions.size()));
+                              " unions ", shape.must_unions.size(),
+                              " min match ", shape.min_match));
     irs::BooleanFilter filter;
     for (const auto term : shape.must) {
       filter.Add(Clause(term), irs::Occur::Must);
@@ -280,7 +282,7 @@ class BooleanWindowTest : public tests::IndexTestBase {
       for (const auto term : terms) {
         any->Add(Clause(term), irs::Occur::Should);
       }
-      any->SetMinShouldMatch(1);
+      any->SetMinShouldMatch(shape.min_match);
       filter.Add(std::move(any), irs::Occur::Must);
     }
     for (const auto term : shape.must_not) {
@@ -299,7 +301,7 @@ class BooleanWindowTest : public tests::IndexTestBase {
         return HasExpansion(i) && ExpansionTerm(i).starts_with(prefix);
       };
       const auto any = [&](const auto& terms) {
-        return absl::c_any_of(terms, has);
+        return absl::c_count_if(terms, has) >= shape.min_match;
       };
       if (absl::c_all_of(shape.must, has) &&
           absl::c_all_of(shape.must_unions, any) &&
@@ -527,6 +529,19 @@ TEST_P(BooleanWindowTest, conjunctions_of_unions) {
   }
 }
 
+TEST_P(BooleanWindowTest, conjunctions_with_unions_of_many_words) {
+  Build();
+  std::vector<std::string> expansions;
+  for (size_t i = 0; i != 100; ++i) {
+    expansions.push_back(absl::StrCat("pfx", i));
+  }
+  std::vector<std::string_view> words{"half", "dense", "common", "patchy"};
+  words.insert(words.end(), expansions.begin(), expansions.end());
+  for (const uint32_t min_match : {1, 2}) {
+    Check({.must = {"sparse"}, .must_unions = {words}, .min_match = min_match});
+  }
+}
+
 TEST_P(BooleanWindowTest, sifting_leaves_the_next_window_intact) {
   Build();
   auto reader = open_reader();
@@ -643,7 +658,9 @@ TEST_P(BooleanWindowTest, union_merges_every_block_kind) {
 
 INSTANTIATE_TEST_SUITE_P(
   boolean_window_test, BooleanWindowTest,
-  ::testing::Combine(::testing::Values(tests::kMemoryDirParam)),
+  ::testing::Combine(::testing::Values(tests::kMemoryDirParam,
+                                       tests::DirParam{
+                                         "sim", &tests::ObjectStoreDirectory})),
   BooleanWindowTest::to_string);
 
 }  // namespace

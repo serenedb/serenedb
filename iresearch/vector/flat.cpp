@@ -12,12 +12,16 @@
 #include "iresearch/vector/flat.hpp"
 
 #include "iresearch/types/bignum.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/validity_range.hpp"
 
 namespace duckdb {
 
@@ -31,7 +35,8 @@ StandardVectorBuffer::StandardVectorBuffer(Allocator& allocator,
     capacity(capacity_p) {
   if (capacity > 0) {
     if (type_size == 0) {
-      throw InternalException("StandardVectorBuffer: empty type size");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("StandardVectorBuffer: empty type size"));
     }
     allocated_data = allocator.Allocate(capacity * type_size);
     data_ptr = allocated_data.get();
@@ -61,13 +66,10 @@ StandardVectorBuffer::StandardVectorBuffer(AllocatedData&& data_p,
     capacity(data_p.GetSize() / type_size),
     allocated_data(std::move(data_p)) {
   if (count > capacity) {
-    throw InternalException("Count is out of range for capacity");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Count is out of range for capacity"));
   }
   validity.Resize(capacity);
-}
-
-void StandardVectorBuffer::SetVectorType(VectorType new_vector_type) {
-  vector_type = new_vector_type;
 }
 
 void StandardVectorBuffer::ResetCapacity(idx_t capacity_p) {
@@ -92,31 +94,37 @@ void StandardVectorBuffer::VerifyInternal(const LogicalType& type,
   D_ASSERT(vector_type == VectorType::FLAT_VECTOR ||
            vector_type == VectorType::CONSTANT_VECTOR);
   if (type_size != GetTypeIdSize(type.InternalType())) {
-    throw InternalException("Type size mismatch in flat vector buffer");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Type size mismatch in flat vector buffer"));
   }
   // verify all entries in the sel fit within the validity
   if (sel.IsSet()) {
     for (idx_t i = 0; i < count; i++) {
       auto sel_idx = sel.get_index(i);
       if (sel_idx > validity.Capacity()) {
-        throw InternalException(
-          "Selection vector index %d out of range for validity capacity %d",
-          sel_idx, validity.Capacity());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Selection vector index ", sel_idx,
+                  " out of range for validity capacity ", validity.Capacity()));
       }
       if (sel_idx > Capacity()) {
-        throw InternalException(
-          "Selection vector index %d out of range for vector capacity %d",
-          sel_idx, Capacity());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Selection vector index ", sel_idx,
+                  " out of range for vector capacity ", Capacity()));
       }
     }
   } else if (vector_type == VectorType::FLAT_VECTOR) {
     if (count > validity.Capacity()) {
-      throw InternalException("Count %d out of range for validity capacity %d",
-                              count, validity.Capacity());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Count ", count, " out of range for validity capacity ",
+                validity.Capacity()));
     }
     if (count > Capacity()) {
-      throw InternalException("Count %d out of range for capacity %d", count,
-                              Capacity());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Count ", count, " out of range for capacity ", Capacity()));
     }
   }
   if (type.id() == LogicalTypeId::VARCHAR) {
@@ -184,10 +192,13 @@ void StandardVectorBuffer::ReserveInternal(idx_t new_size) {
 
   // We have an upper limit of 128GB for a single vector.
   if (target_byte_count > DConstants::MAX_VECTOR_SIZE) {
-    throw OutOfRangeException(
-      "Cannot resize vector to %s: maximum allowed vector size is %s",
-      StringUtil::BytesToHumanReadableString(target_byte_count),
-      StringUtil::BytesToHumanReadableString(DConstants::MAX_VECTOR_SIZE));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG(
+        "Cannot resize vector to ",
+        StringUtil::BytesToHumanReadableString(target_byte_count),
+        ": maximum allowed vector size is ",
+        StringUtil::BytesToHumanReadableString(DConstants::MAX_VECTOR_SIZE)));
   }
   // Copy the data buffer to a resized buffer.
   auto new_data = allocated_data.GetAllocator().Allocate(target_byte_count);
@@ -220,7 +231,7 @@ void CopyFixedSize(data_ptr_t target, const_data_ptr_t source,
     return;
   }
   const auto* const rows = sel.data() + source_offset;
-  irs::Resolve<CopySizeAxis>(size, [=]<idx_t kSize>() IRS_FORCE_INLINE {
+  irs::Resolve<CopySizeAxis>(size, [=]<idx_t kSize> IRS_FORCE_INLINE {
     const auto item = kSize ? kSize : size;
     for (idx_t i = 0; i < count; i++) {
       memcpy(target + i * item, source + rows[i] * item, item);
@@ -297,71 +308,19 @@ void StandardVectorBuffer::SetValue(const LogicalType& type, idx_t index,
     return;
   }
   if (index >= capacity) {
-    throw InvalidInputException(
-      "Vector::SetValue index %d is out of range for vector with capacity %d",
-      index, capacity);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Vector::SetValue index ", index,
+              " is out of range for vector with capacity ", capacity));
   }
   validity.Set(index, !val.IsNull());
   if (val.IsNull()) {
     return;
   }
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-      reinterpret_cast<bool*>(data_ptr)[index] = val.GetValueUnsafe<bool>();
-      break;
-    case PhysicalType::INT8:
-      reinterpret_cast<int8_t*>(data_ptr)[index] = val.GetValueUnsafe<int8_t>();
-      break;
-    case PhysicalType::INT16:
-      reinterpret_cast<int16_t*>(data_ptr)[index] =
-        val.GetValueUnsafe<int16_t>();
-      break;
-    case PhysicalType::INT32:
-      reinterpret_cast<int32_t*>(data_ptr)[index] =
-        val.GetValueUnsafe<int32_t>();
-      break;
-    case PhysicalType::INT64:
-      reinterpret_cast<int64_t*>(data_ptr)[index] =
-        val.GetValueUnsafe<int64_t>();
-      break;
-    case PhysicalType::INT128:
-      reinterpret_cast<hugeint_t*>(data_ptr)[index] =
-        val.GetValueUnsafe<hugeint_t>();
-      break;
-    case PhysicalType::UINT8:
-      reinterpret_cast<uint8_t*>(data_ptr)[index] =
-        val.GetValueUnsafe<uint8_t>();
-      break;
-    case PhysicalType::UINT16:
-      reinterpret_cast<uint16_t*>(data_ptr)[index] =
-        val.GetValueUnsafe<uint16_t>();
-      break;
-    case PhysicalType::UINT32:
-      reinterpret_cast<uint32_t*>(data_ptr)[index] =
-        val.GetValueUnsafe<uint32_t>();
-      break;
-    case PhysicalType::UINT64:
-      reinterpret_cast<uint64_t*>(data_ptr)[index] =
-        val.GetValueUnsafe<uint64_t>();
-      break;
-    case PhysicalType::UINT128:
-      reinterpret_cast<uhugeint_t*>(data_ptr)[index] =
-        val.GetValueUnsafe<uhugeint_t>();
-      break;
-    case PhysicalType::FLOAT:
-      reinterpret_cast<float*>(data_ptr)[index] = val.GetValueUnsafe<float>();
-      break;
-    case PhysicalType::DOUBLE:
-      reinterpret_cast<double*>(data_ptr)[index] = val.GetValueUnsafe<double>();
-      break;
-    case PhysicalType::INTERVAL:
-      reinterpret_cast<interval_t*>(data_ptr)[index] =
-        val.GetValueUnsafe<interval_t>();
-      break;
-    default:
-      throw InternalException(
-        "Unimplemented type for StandardVectorBuffer::SetValue");
-  }
+  irs::Resolve<FixedWidthTypes>(
+    type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      reinterpret_cast<T*>(data_ptr)[index] = val.GetValueUnsafe<T>();
+    });
 }
 
 Value StandardVectorBuffer::GetValue(const LogicalType& type,
@@ -432,41 +391,17 @@ Value StandardVectorBuffer::GetValue(const LogicalType& type,
     case LogicalTypeId::DECIMAL: {
       auto width = DecimalType::GetWidth(type);
       auto scale = DecimalType::GetScale(type);
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return Value::DECIMAL(
-            reinterpret_cast<const int16_t*>(data_ptr)[index], width, scale);
-        case PhysicalType::INT32:
-          return Value::DECIMAL(
-            reinterpret_cast<const int32_t*>(data_ptr)[index], width, scale);
-        case PhysicalType::INT64:
-          return Value::DECIMAL(
-            reinterpret_cast<const int64_t*>(data_ptr)[index], width, scale);
-        case PhysicalType::INT128:
-          return Value::DECIMAL(
-            reinterpret_cast<const hugeint_t*>(data_ptr)[index], width, scale);
-        default:
-          throw InternalException(
-            "Physical type '%s' has a width bigger than 38, which is not "
-            "supported",
-            magic_enum::enum_name(type.InternalType()));
-      }
+      return irs::Resolve<DecimalTypes>(
+        type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+          return Value::DECIMAL(reinterpret_cast<const T*>(data_ptr)[index],
+                                width, scale);
+        });
     }
     case LogicalTypeId::ENUM: {
-      switch (type.InternalType()) {
-        case PhysicalType::UINT8:
-          return Value::ENUM(reinterpret_cast<const uint8_t*>(data_ptr)[index],
-                             type);
-        case PhysicalType::UINT16:
-          return Value::ENUM(reinterpret_cast<const uint16_t*>(data_ptr)[index],
-                             type);
-        case PhysicalType::UINT32:
-          return Value::ENUM(reinterpret_cast<const uint32_t*>(data_ptr)[index],
-                             type);
-        default:
-          throw InternalException(
-            "ENUM can only have unsigned integers as physical types");
-      }
+      return irs::Resolve<EnumTypes>(
+        type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+          return Value::ENUM(reinterpret_cast<const T*>(data_ptr)[index], type);
+        });
     }
     case LogicalTypeId::POINTER:
       return Value::POINTER(
@@ -510,18 +445,21 @@ Value StandardVectorBuffer::GetValue(const LogicalType& type,
       return Value::TYPE(blob);
     }
     default:
-      throw InternalException(
-        "Unimplemented type for StandardVectorBuffer::GetValue");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented type for StandardVectorBuffer::GetValue"));
   }
 }
 
 void FlatVector::SetData(Vector& vector, data_ptr_t data, count_t count) {
   VerifyFlatVector(vector);
   if (vector.GetType().InternalType() == PhysicalType::ARRAY) {
-    throw InternalException("SetData not supported for array");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("SetData not supported for array"));
   }
   if (vector.GetType().InternalType() == PhysicalType::STRUCT) {
-    throw InternalException("SetData not supported for struct");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("SetData not supported for struct"));
   }
   // Preserve the validity mask from the old buffer before replacing it.
   // FIXME: this can maybe be removed in the future - it seems only the Arrow
@@ -567,9 +505,45 @@ void FlatVector::SetNull(Vector& vector, idx_t idx, bool is_null) {
   if (internal_type == PhysicalType::ARRAY) {
     auto& child = ArrayVector::GetChildMutable(vector);
     auto array_size = ArrayType::GetSize(type);
-    auto child_offset = idx * array_size;
-    for (idx_t i = 0; i < array_size; i++) {
-      FlatVector::SetNull(child, child_offset + i, is_null);
+    SetNulls(child, idx * array_size, (idx + 1) * array_size);
+  }
+}
+
+void FlatVector::SetNulls(Vector& vector, idx_t from, idx_t to) {
+  D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR);
+  vector.BufferMutable().GetValidityMask().SetInvalidRange(from, to);
+  const auto& type = vector.GetType();
+  if (type.InternalType() == PhysicalType::STRUCT) {
+    for (auto& entry : StructVector::GetEntries(vector)) {
+      SetNulls(entry, from, to);
+    }
+  } else if (type.InternalType() == PhysicalType::ARRAY) {
+    const auto array_size = ArrayType::GetSize(type);
+    SetNulls(ArrayVector::GetChildMutable(vector), from * array_size,
+             to * array_size);
+  }
+}
+
+void FlatVector::SetNulls(Vector& vector, const ValidityMask& valid,
+                          idx_t count) {
+  if (valid.CannotHaveNull()) {
+    return;
+  }
+  ValidityMutable(vector).IntersectWith(valid, count);
+  const auto& type = vector.GetType();
+  if (type.InternalType() == PhysicalType::STRUCT) {
+    for (auto& entry : StructVector::GetEntries(vector)) {
+      SetNulls(entry, valid, count);
+    }
+  } else if (type.InternalType() == PhysicalType::ARRAY) {
+    auto& child = ArrayVector::GetChildMutable(vector);
+    const auto array_size = ArrayType::GetSize(type);
+    for (const auto [row, rows, word] : ValidityWords(valid, 0, count)) {
+      irs::ForEachSetBit(~word & ValidityMask::EntryWithValidBits(rows),
+                         [&](uint32_t bit) {
+                           const auto begin = (row + bit) * array_size;
+                           SetNulls(child, begin, begin + array_size);
+                         });
     }
   }
 }
@@ -594,11 +568,7 @@ void FlatVector::CopyValidity(Vector& target, const Vector& source,
     result_validity.Reset(count);
     return;
   }
-  for (idx_t r = 0; r < count; r++) {
-    if (!validity.IsValid(r)) {
-      result_validity.SetInvalid(r);
-    }
-  }
+  result_validity.Combine(source, count);
 }
 
 }  // namespace duckdb

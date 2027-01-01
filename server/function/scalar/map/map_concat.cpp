@@ -9,14 +9,19 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
+#include <span>
+#include <vector>
+
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/containers/row_keys.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
-#include "iresearch/vector/operations/create_sort_key.hpp"
 #include "server/function/scalar/map/functions.hpp"
 #include "server/function/scalar/nested_functions.hpp"
 #include "server/planner/expression/function.hpp"
@@ -26,28 +31,23 @@ namespace {
 
 struct MapConcatInput {
   explicit MapConcatInput(const Vector& map)
-    : map(map), entries(map.Values<list_entry_t>()) {}
-
-  const VectorIterator<string_t>& SortKeys() {
-    if (!sort_keys) {
-      auto& keys = MapVector::GetKeys(map);
-      sort_key_data = std::make_unique<Vector>(LogicalType::BLOB, keys.size());
-      CreateSortKeyHelpers::CreateSortKey(keys, OrderModifiers(),
-                                          *sort_key_data);
-      sort_keys = std::make_unique<VectorIterator<string_t>>(*sort_key_data);
-    }
-    return *sort_keys;
-  }
+    : map(map),
+      entries(map.Values<list_entry_t>()),
+      key_texts(MapVector::GetKeys(map)) {}
 
   const Vector& map;
   VectorIterator<list_entry_t> entries;
-  std::unique_ptr<Vector> sort_key_data;
-  std::unique_ptr<VectorIterator<string_t>> sort_keys;
+  MapKeyTexts key_texts;
 };
 
 struct MapConcatSource {
   idx_t input;
   idx_t index;
+};
+
+struct MapConcatKey {
+  string_t key;
+  idx_t position;
 };
 
 template<typename GET_COMPONENT>
@@ -94,6 +94,14 @@ void GatherMapComponent(Vector& target, std::span<const MapConcatInput> inputs,
   target.Flatten();
 }
 
+idx_t KeysOfRow(std::span<const MapConcatInput> inputs, idx_t row) {
+  return absl::c_accumulate(
+    inputs, idx_t{0}, [&](idx_t keys, const MapConcatInput& input) {
+      const auto list = input.entries[row];
+      return keys + (list.IsValid() ? list.GetValue().length : 0);
+    });
+}
+
 void MapConcatFunction(DataChunk& args, ExpressionState& state,
                        Vector& result) {
   if (result.GetType().id() == LogicalTypeId::SQLNULL) {
@@ -115,7 +123,13 @@ void MapConcatFunction(DataChunk& args, ExpressionState& state,
   }
   std::vector<MapConcatSource> key_sources;
   std::vector<MapConcatSource> value_sources;
-  irs::containers::FlatHashMap<string_t, idx_t, StringHash> positions;
+  irs::containers::RowKeys<string_t> row_keys;
+  std::vector<MapConcatKey> known;
+  const auto number_of = [&](const string_t& key) {
+    return row_keys.NumberOf(
+      key, known.size(),
+      [&](size_t number) -> const string_t& { return known[number].key; });
+  };
   auto result_data = FlatVector::Writer<list_entry_t>(result, count);
   for (idx_t row = 0; row < count; row++) {
     const auto row_start = key_sources.size();
@@ -142,28 +156,30 @@ void MapConcatFunction(DataChunk& args, ExpressionState& state,
       }
       if (!indexed) {
         indexed = true;
-        auto& first_keys = inputs[first.GetIndex()].SortKeys();
+        row_keys.Start(KeysOfRow(inputs, row));
+        known.clear();
+        const auto& first_keys = inputs[first.GetIndex()].key_texts.Get();
         for (idx_t position = row_start; position < key_sources.size();
              position++) {
-          positions.emplace(first_keys[key_sources[position].index].GetValue(),
-                            position);
+          const auto& key = first_keys[key_sources[position].index].GetValue();
+          if (number_of(key) == known.size()) {
+            known.push_back({key, position});
+          }
         }
       }
-      auto& keys = inputs[i].SortKeys();
+      const auto& keys = inputs[i].key_texts.Get();
       for (idx_t k = 0; k < list.length; k++) {
         const auto index = list.offset + k;
-        auto inserted =
-          positions.emplace(keys[index].GetValue(), key_sources.size());
-        if (inserted.second) {
+        const auto& key = keys[index].GetValue();
+        const auto number = number_of(key);
+        if (number == known.size()) {
+          known.push_back({key, key_sources.size()});
           key_sources.push_back({i, index});
           value_sources.push_back({i, index});
         } else {
-          value_sources[inserted.first->second] = {i, index};
+          value_sources[known[number].position] = {i, index};
         }
       }
-    }
-    if (indexed) {
-      positions.clear();
     }
     if (all_null) {
       result_data.WriteNull();
@@ -201,9 +217,9 @@ std::unique_ptr<FunctionData> MapConcatBind(BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   auto arg_count = arguments.size();
   if (arg_count < 2) {
-    throw InvalidInputException(
-      "The provided amount of arguments is incorrect, please provide 2 or more "
-      "maps");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("The provided amount of arguments is incorrect, "
+                            "please provide 2 or more maps"));
   }
 
   if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
@@ -231,7 +247,8 @@ std::unique_ptr<FunctionData> MapConcatBind(BindScalarFunctionInput& input) {
       continue;
     }
     if (map.id() != LogicalTypeId::MAP) {
-      throw InvalidInputException("MAP_CONCAT only takes map arguments");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                      ERR_MSG("MAP_CONCAT only takes map arguments"));
     }
     is_null = false;
     if (IsEmptyMap(map)) {
@@ -242,10 +259,11 @@ std::unique_ptr<FunctionData> MapConcatBind(BindScalarFunctionInput& input) {
     if (expected.id() == LogicalTypeId::SQLNULL) {
       expected = map;
     } else if (map != expected) {
-      throw InvalidInputException(
-        "'value' type of map differs between arguments, expected '%s', found "
-        "'%s' instead",
-        expected.ToString(), map.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("'value' type of map differs between arguments, expected '",
+                expected.ToString(), "', found '", map.ToString(),
+                "' instead"));
     }
   }
 

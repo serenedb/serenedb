@@ -113,55 +113,41 @@ void VariantUtils::VariantExtract(
   UnifiedVariantVectorData variant(source_format);
 
   //! Extract always starts by looking at value_index 0
-  SelectionVector value_index_sel;
-  value_index_sel.Initialize(count);
-
-  SelectionVector new_value_index_sel;
-  new_value_index_sel.Initialize(count);
-
+  SelectionVector value_index_sel(count);
+  SelectionVector new_value_index_sel(count);
+  ValidityMask validity(count);
   for (idx_t i = 0; i < count; i++) {
     value_index_sel[i] = 0;
+    if (!variant.RowIsValid(i)) {
+      validity.SetInvalid(i);
+    }
   }
 
   const auto owned_nested_data =
     std::make_unique_for_overwrite<VariantNestedData[]>(count);
   std::span nested_data(owned_nested_data.get(), count);
+  const auto& rows = *FlatVector::IncrementalSelectionVector();
 
   //! Perform the extract
-  ValidityMask validity(count);
-  for (idx_t i = 0; i < components.size(); i++) {
-    auto& component = components[i];
-    auto& input_indices = i % 2 == 0 ? value_index_sel : new_value_index_sel;
-    auto& output_indices = i % 2 == 0 ? new_value_index_sel : value_index_sel;
-
-    auto expected_type =
+  for (const auto& component : components) {
+    VariantUtils::CollectNestedData(
+      variant,
       component.lookup_mode == VariantChildLookupMode::BY_INDEX
         ? VariantLogicalType::ARRAY
-        : VariantLogicalType::OBJECT;
-
-    (void)VariantUtils::CollectNestedData(variant, expected_type, input_indices,
-                                          count, optional_idx(), 0, nested_data,
-                                          validity);
+        : VariantLogicalType::OBJECT,
+      rows, value_index_sel, count, nested_data, validity, [](idx_t) {});
     //! Look up the value_index of the child we're extracting
-    ValidityMask lookup_validity(count);
-    VariantUtils::FindChildValues(variant, component, nullptr, output_indices,
-                                  lookup_validity, nested_data, validity,
-                                  count);
-
-    for (idx_t j = 0; j < count; j++) {
-      if (!validity.RowIsValid(j)) {
-        continue;
-      }
-      if (lookup_validity.CanHaveNull() && !lookup_validity.RowIsValid(j)) {
-        //! No child could be extracted, set to NULL
-        validity.SetInvalid(j);
-        continue;
-      }
-      //! Get the index into 'values'
-      auto type_id = variant.GetTypeId(j, output_indices[j]);
-      if (type_id == VariantLogicalType::VARIANT_NULL) {
-        validity.SetInvalid(j);
-      }
+    ValidityMask found(count);
+    VariantUtils::FindChildValues(variant, component, rows, count, nested_data,
+                                  validity, new_value_index_sel, found);
+    //! No child could be extracted, set to NULL
+    validity.Combine(found, count);
+    std::swap(value_index_sel, new_value_index_sel);
+  }
+  for (idx_t i = 0; i < count; i++) {
+    if (validity.RowIsValid(i) && variant.GetTypeId(i, value_index_sel[i]) ==
+                                    VariantLogicalType::VARIANT_NULL) {
+      validity.SetInvalid(i);
     }
   }
 
@@ -197,9 +183,6 @@ void VariantUtils::VariantExtract(
     result_data.WriteValue(values_data[values.sel->get_index(i)]);
   }
 
-  auto& result_indices =
-    components.size() % 2 == 0 ? value_index_sel : new_value_index_sel;
-
   //! Prepare the selection vector to remap index 0 of each row
   auto new_sel = SelectionVector::Incremental(values_list_size);
   for (idx_t i = 0; i < count; i++) {
@@ -207,7 +190,8 @@ void VariantUtils::VariantExtract(
       continue;
     }
     auto& list_entry = values_data[values.sel->get_index(i)];
-    new_sel.set_index(list_entry.offset, list_entry.offset + result_indices[i]);
+    new_sel.set_index(list_entry.offset,
+                      list_entry.offset + value_index_sel[i]);
   }
 
   auto& result_type_id = VariantVector::GetValuesTypeId(result);
@@ -226,11 +210,7 @@ void VariantUtils::VariantExtract(
     VectorOperations::Copy(result, other, count, 0, 0);
     result.Reference(other);
 
-    for (idx_t i = 0; i < count; i++) {
-      if (!validity.RowIsValid(i)) {
-        FlatVector::SetNull(result, i, true);
-      }
-    }
+    FlatVector::SetNulls(result, validity, count);
   }
   FlatVector::SetSize(result, count_t(count));
 }

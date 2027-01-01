@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include <functional>
+#include <absl/functional/function_ref.h>
+
 #include <optional>
 #include <span>
 #include <string>
@@ -28,8 +29,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/optional_idx.hpp"
@@ -102,11 +102,6 @@ enum class FileType {
   FILE_TYPE_CHARDEV,
   //! Unknown or invalid file handle
   FILE_TYPE_INVALID,
-};
-
-enum class FileSyncParallelism : uint8_t {
-  SERIAL,
-  PARALLEL,
 };
 
 enum class FileExistence : uint8_t {
@@ -281,9 +276,12 @@ struct NetworkThroughputEstimate {
 
 struct FileHandle {
  public:
-  FileHandle(FileSystem& file_system, std::string path, FileOpenFlags flags);
+  FileHandle(FileSystem& file_system, std::string path_p, FileOpenFlags flags_p)
+    : file_system(file_system),
+      path(std::move(path_p)),
+      flags(std::move(flags_p)) {}
   FileHandle(const FileHandle&) = delete;
-  virtual ~FileHandle();
+  virtual ~FileHandle() = default;
 
   // Read at [nr_bytes] bytes into [buffer], and return the bytes actually read.
   // File offset will be changed, which advances for number of bytes read.
@@ -312,10 +310,11 @@ struct FileHandle {
   //! Abandon an incomplete write without publishing any buffered or staged
   //! data.
   void AbortWrite();
-  std::string ReadLine();
-  std::string ReadLine(QueryContext context);
+  void AbortWriteQuietly() noexcept;
   virtual idx_t GetProgress();
-  virtual FileCompressionType GetFileCompressionType();
+  virtual FileCompressionType GetFileCompressionType() {
+    return FileCompressionType::UNCOMPRESSED;
+  }
 
   virtual bool CanSeek();
   FileWriteMode GetWriteMode();
@@ -353,7 +352,7 @@ struct FileHandle {
 
 class FileSystem {
  public:
-  virtual ~FileSystem();
+  virtual ~FileSystem() = default;
 
  public:
   static FileSystem& GetFileSystem(ClientContext& context);
@@ -459,7 +458,7 @@ class FileSystem {
   //! Check if a directory exists
   virtual FileExistence TryDirectoryExists(
     const std::string& directory, optional_ptr<FileOpener> opener = nullptr,
-    optional_ptr<ErrorData> error = nullptr);
+    optional_ptr<irs::pg::SqlErrorData> error = nullptr);
   bool DirectoryExists(const std::string& directory,
                        optional_ptr<FileOpener> opener = nullptr);
   //! Create a directory if it does not exist
@@ -487,10 +486,10 @@ class FileSystem {
   //! (filename, is_dir)
   virtual bool ListFiles(
     const std::string& directory,
-    const std::function<void(const std::string&, bool)>& callback,
+    absl::FunctionRef<void(const std::string&, bool)> callback,
     FileOpener* opener = nullptr);
   bool ListFiles(const std::string& directory,
-                 const std::function<void(OpenFileInfo& info)>& callback,
+                 absl::FunctionRef<void(OpenFileInfo& info)> callback,
                  optional_ptr<FileOpener> opener = nullptr,
                  const ListFilesOptions& options = ListFilesOptions());
 
@@ -500,13 +499,13 @@ class FileSystem {
   virtual void CopyFile(const std::string& source, const std::string& target,
                         optional_ptr<FileOpener> opener = nullptr);
   //! Check if a file exists
-  virtual FileExistence TryFileExists(const std::string& filename,
-                                      optional_ptr<FileOpener> opener = nullptr,
-                                      optional_ptr<ErrorData> error = nullptr);
+  virtual FileExistence TryFileExists(
+    const std::string& filename, optional_ptr<FileOpener> opener = nullptr,
+    optional_ptr<irs::pg::SqlErrorData> error = nullptr);
   bool FileExists(const std::string& filename,
                   optional_ptr<FileOpener> opener = nullptr);
-  static FileExistence ClassifyExistenceFailure(const std::exception& ex,
-                                                optional_ptr<ErrorData> error);
+  static FileExistence ClassifyExistenceFailure(
+    const std::exception& ex, optional_ptr<irs::pg::SqlErrorData> error);
   //! Check if path is a pipe or character device
   virtual bool IsPipe(const std::string& filename,
                       optional_ptr<FileOpener> opener = nullptr);
@@ -523,7 +522,6 @@ class FileSystem {
                            optional_ptr<FileOpener> opener = nullptr);
   //! Sync a file handle to disk
   virtual void FileSync(FileHandle& handle);
-  virtual FileSyncParallelism SyncParallelism(FileHandle& handle);
   //! Starts writing back [location, location + nr_bytes) of a file being
   //! written; does nothing by default
   virtual void HintWriteback(FileHandle& handle, idx_t location,
@@ -540,14 +538,16 @@ class FileSystem {
   //! Gets the users home directory
   static std::string GetHomeDirectory(optional_ptr<FileOpener> opener);
   //! Gets the users home directory
-  virtual std::string GetHomeDirectory();
+  virtual std::string GetHomeDirectory() { return GetHomeDirectory(nullptr); }
   //! Expands a given path, including e.g. expanding the home directory of the
   //! user
   static std::string ExpandPath(const std::string& path,
                                 optional_ptr<FileOpener> opener);
   //! Expands a given path, including e.g. expanding the home directory of the
   //! user
-  virtual std::string ExpandPath(const std::string& path);
+  virtual std::string ExpandPath(const std::string& path) {
+    return FileSystem::ExpandPath(path, nullptr);
+  }
   //! Returns the system-available memory in bytes. Returns
   //! DConstants::INVALID_INDEX if the system function fails.
   static optional_idx GetAvailableMemory();
@@ -642,10 +642,10 @@ class FileSystem {
   //! Try to obtain a measured network throughput estimate. Default: not
   //! supported (returns false). Used for file systems
   virtual bool TryGetNetworkThroughput(FileHandle& handle,
-                                       NetworkThroughputEstimate& result);
+                                       NetworkThroughputEstimate& result) {
+    return false;
+  }
 
-  virtual std::unique_ptr<FileHandle> OpenCompressedFile(
-    QueryContext context, std::unique_ptr<FileHandle> handle, bool write);
   virtual optional_ptr<CompressedFileSystem> GetCompressedFileSystem(
     const FileCompressionType& compression, const std::string& path);
 
@@ -659,7 +659,7 @@ class FileSystem {
   virtual std::string GetName() const = 0;
 
   //! Whether or not a file is remote or local, based only on file path
-  static bool IsRemoteFile(const std::string& path);
+  static bool IsRemoteFile(std::string_view path);
 
   static bool IsDirectory(const OpenFileInfo& info);
 
@@ -675,11 +675,11 @@ class FileSystem {
 
   virtual bool ListFilesExtended(
     const std::string& directory,
-    const std::function<void(OpenFileInfo& info)>& callback,
+    absl::FunctionRef<void(OpenFileInfo& info)> callback,
     optional_ptr<FileOpener> opener, const ListFilesOptions& options);
   virtual bool SupportsListFilesExtended() const;
   bool WalkFiles(const std::string& directory,
-                 const std::function<void(OpenFileInfo& info)>& callback,
+                 absl::FunctionRef<void(OpenFileInfo& info)> callback,
                  optional_ptr<FileOpener> opener,
                  const ListFilesOptions& options);
 

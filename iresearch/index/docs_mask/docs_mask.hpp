@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <algorithm>
 #include <bit>
 #include <cstdint>
@@ -49,7 +51,7 @@ struct DocsMaskOf {
 
 struct DocsMaskAxis : EnumAxis<MaskKind> {
   static MaskKind Of(const DocsMaskOf& of) noexcept {
-    if (of.mask == nullptr || of.mask->Empty()) {
+    if (!of.mask || of.mask->Empty()) {
       return MaskKind::Runs;
     }
     return of.single ? of.mask->Kind() : docs_mask::Plural(of.mask->Kind());
@@ -150,7 +152,7 @@ class DocsMask final : public docs_mask::Chunked<DocsMask<K>, K> {
 
 namespace docs_mask {
 
-alignas(64) inline constexpr uint64_t kNoWords[kChunkWords] = {};
+ABSL_CACHELINE_ALIGNED inline constexpr uint64_t kNoWords[kChunkWords] = {};
 
 }  // namespace docs_mask
 
@@ -338,7 +340,7 @@ using GenericDocsMask = DocsMask<MaskKind::Mixed>;
 template<typename P, typename Make>
 decltype(auto) ResolveDocsMask(const DocumentMask* mask, Make&& make,
                                bool single) {
-  const auto* live = mask == nullptr || mask->Empty() ? nullptr : mask;
+  const auto* live = !mask || mask->Empty() ? nullptr : mask;
   return ResolveKey<DocsMaskAxis, P>(
     DocsMaskOf{mask, single},
     [&]<MaskKind K> -> decltype(auto) { return make(DocsMask<K>{live}); });

@@ -34,7 +34,9 @@ class BufferedFileReader : public ReadStream {
   idx_t FileSize() { return file_size; }
 
   void Seek(uint64_t location);
-  uint64_t CurrentOffset();
+  uint64_t CurrentOffset() {
+    return total_read + UnsafeNumericCast<idx_t>(read_pos - data.get());
+  }
 
  protected:
   void Underflow(QueryContext context, data_ptr_t buffer,
@@ -43,7 +45,7 @@ class BufferedFileReader : public ReadStream {
  private:
   idx_t file_size;
   //! The bytes of the file before the ones in the buffer
-  idx_t total_read;
+  idx_t total_read{0};
 };
 
 }  // namespace duckdb

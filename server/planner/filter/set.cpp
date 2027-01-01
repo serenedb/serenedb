@@ -13,7 +13,9 @@
 
 #include <ranges>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression_map.hpp"
 #include "server/planner/expression/conjunction.hpp"
@@ -21,53 +23,14 @@
 
 namespace duckdb {
 
-TableFilterSet::ConstTableFilterIteratorEntry::ConstTableFilterIteratorEntry(
-  std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::const_iterator it)
-  : iterator(it) {}
-
-ProjectionIndex TableFilterSet::ConstTableFilterIteratorEntry::GetIndex()
-  const {
-  return iterator->first;
-}
-
-const TableFilter& TableFilterSet::ConstTableFilterIteratorEntry::Filter()
-  const {
-  return *iterator->second;
-}
-
-TableFilterSet::TableFilterIteratorEntry::TableFilterIteratorEntry(
-  std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::iterator it)
-  : iterator(it) {}
-
-ProjectionIndex TableFilterSet::TableFilterIteratorEntry::GetIndex() const {
-  return iterator->first;
-}
-
-TableFilter& TableFilterSet::TableFilterIteratorEntry::Filter() {
-  return *iterator->second;
-}
-
-const TableFilter& TableFilterSet::TableFilterIteratorEntry::Filter() const {
-  return *iterator->second;
-}
-
-std::unique_ptr<TableFilter>
-TableFilterSet::TableFilterIteratorEntry::TakeFilter() {
-  return std::move(iterator->second);
-}
-
-bool TableFilterSet::HasFilters() const { return !filters.empty(); }
-idx_t TableFilterSet::FilterCount() const { return filters.size(); }
-bool TableFilterSet::HasMultiColumnFilters() const {
-  return !multi_column_filters.empty();
-}
-
 const TableFilter& TableFilterSet::GetFilterByColumnIndex(
   ProjectionIndex col_idx) const {
   auto filter = TryGetFilterByColumnIndex(col_idx);
   if (!filter) {
-    throw InternalException(
-      "Table filter set does not have a filter for column idx %d", col_idx);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Table filter set does not have a filter for column idx ",
+              col_idx.GetIndex()));
   }
   return *filter;
 }
@@ -75,9 +38,9 @@ const TableFilter& TableFilterSet::GetFilterByColumnIndex(
 optional_ptr<const TableFilter> TableFilterSet::TryGetFilterByColumnIndex(
   ProjectionIndex col_idx) const {
   if (!col_idx.IsValid()) {
-    throw InternalException(
-      "TableFilterSet::TryGetFilterByColumnIndex called with invalid column "
-      "index");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("TableFilterSet::TryGetFilterByColumnIndex called "
+                            "with invalid column index"));
   }
   auto entry = filters.find(col_idx);
   if (entry == filters.end()) {
@@ -90,28 +53,17 @@ TableFilter& TableFilterSet::GetFilterByColumnIndexMutable(
   ProjectionIndex col_idx) {
   auto filter = TryGetFilterByColumnIndexMutable(col_idx);
   if (!filter) {
-    throw InternalException(
-      "Table filter set does not have a filter for column idx %d", col_idx);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Table filter set does not have a filter for column idx ",
+              col_idx.GetIndex()));
   }
   return *filter;
 }
 
 optional_ptr<TableFilter> TableFilterSet::TryGetFilterByColumnIndexMutable(
   ProjectionIndex col_idx) {
-  auto entry = filters.find(col_idx);
-  if (entry == filters.end()) {
-    return nullptr;
-  }
-  return *entry->second;
-}
-
-void TableFilterSet::RemoveFilterByColumnIndex(ProjectionIndex col_idx) {
-  filters.erase(col_idx);
-}
-
-void TableFilterSet::SetFilterByColumnIndex(
-  ProjectionIndex col_idx, std::unique_ptr<TableFilter> filter) {
-  filters[col_idx] = std::move(filter);
+  return irs::FindIn(filters, col_idx);
 }
 
 void TableFilterSet::ClearFilters() {
@@ -140,19 +92,19 @@ static bool IsConjunctionAnd(const Expression& expr) {
 void TableFilterSet::PushFilter(ProjectionIndex col_idx,
                                 std::unique_ptr<TableFilter> filter) {
   if (!col_idx.IsValid()) {
-    throw InternalException(
-      "Cannot push a filter over an invalid ProjectionIndex");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Cannot push a filter over an invalid ProjectionIndex"));
   }
   auto& new_filter = ExpressionFilter::GetExpressionFilter(
     *filter, "TableFilterSet::PushFilter");
   if (!new_filter.column_indexes.empty()) {
-    throw InternalException(
-      "Cannot push a multi-column filter as a single-column filter");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Cannot push a multi-column filter as a single-column filter"));
   }
-  auto entry = filters.find(col_idx);
-  if (entry == filters.end()) {
-    // no filter yet: push the filter directly
-    filters[col_idx] = std::move(filter);
+  const auto [entry, is_new] = filters.try_emplace(col_idx, std::move(filter));
+  if (is_new) {
     return;
   }
   // there is already a filter: AND it together
@@ -197,7 +149,7 @@ void TableFilterSet::RemoveRepeatedConjuncts() {
     std::vector<std::unique_ptr<Expression>> conjuncts;
     expression_set_t found;
     for (auto& child : children) {
-      if (found.insert(*child).second) {
+      if (found.emplace(*child).second) {
         conjuncts.push_back(std::move(child));
       }
     }
@@ -214,13 +166,16 @@ void TableFilterSet::PushMultiColumnFilter(
   const auto& expression_filter = ExpressionFilter::GetExpressionFilter(
     *filter, "TableFilterSet::PushMultiColumnFilter");
   if (!expression_filter.expr || expression_filter.column_indexes.size() < 2) {
-    throw InternalException(
-      "Multi-column filter must reference at least two columns");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Multi-column filter must reference at least two columns"));
   }
   for (const auto& column_index : expression_filter.column_indexes) {
     if (!column_index.IsValid()) {
-      throw InternalException(
-        "Cannot push a multi-column filter over an invalid ProjectionIndex");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Cannot push a multi-column filter over an invalid ProjectionIndex"));
     }
   }
   for (const auto& existing_filter : multi_column_filters) {
@@ -231,11 +186,6 @@ void TableFilterSet::PushMultiColumnFilter(
     }
   }
   multi_column_filters.push_back(std::move(filter));
-}
-
-const std::vector<std::unique_ptr<TableFilter>>&
-TableFilterSet::GetMultiColumnFilters() const {
-  return multi_column_filters;
 }
 
 std::vector<std::shared_ptr<DynamicTableFilterSet>>
@@ -257,7 +207,7 @@ DynamicTableFilterSet::GetDisjunctionFilters() const {
   std::vector<std::reference_wrapper<DynamicTableFilterSet>> result;
   for (auto& disjunction : disjunctions) {
     for (auto& alternative : disjunction.alternatives) {
-      result.push_back(*alternative);
+      result.emplace_back(*alternative);
     }
   }
   return result;
@@ -266,22 +216,18 @@ DynamicTableFilterSet::GetDisjunctionFilters() const {
 std::unique_ptr<Expression> DynamicTableFilterSet::CopyColumnFilter(
   ProjectionIndex column) const {
   absl::MutexLock l(lock);
-  auto conjunction = std::make_unique<BoundConjunctionExpression>(
-    ExpressionType::CONJUNCTION_AND);
+  std::vector<std::unique_ptr<Expression>> conjuncts;
   for (auto& entry : filters) {
     auto filter = entry.second->TryGetFilterByColumnIndex(column);
     if (filter) {
-      conjunction->GetChildrenMutable().push_back(
-        downCast<ExpressionFilter>(*filter).expr->Copy());
+      conjuncts.push_back(downCast<ExpressionFilter>(*filter).expr->Copy());
     }
   }
-  if (conjunction->GetChildren().empty()) {
+  if (conjuncts.empty()) {
     return nullptr;
   }
-  if (conjunction->GetChildren().size() == 1) {
-    return std::move(conjunction->GetChildrenMutable()[0]);
-  }
-  return std::move(conjunction);
+  return BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                            std::move(conjuncts));
 }
 
 void DynamicTableFilterSet::ClearFilters(const PhysicalOperator& op) {
@@ -293,16 +239,11 @@ void DynamicTableFilterSet::PushFilter(const PhysicalOperator& op,
                                        ProjectionIndex column_index,
                                        std::unique_ptr<TableFilter> filter) {
   absl::MutexLock l(lock);
-  auto entry = filters.find(op);
-  optional_ptr<TableFilterSet> filter_ptr;
-  if (entry == filters.end()) {
-    auto filter_set = std::make_unique<TableFilterSet>();
-    filter_ptr = filter_set.get();
-    filters[op] = std::move(filter_set);
-  } else {
-    filter_ptr = entry->second.get();
+  auto& filter_set = filters[op];
+  if (!filter_set) {
+    filter_set = std::make_unique<TableFilterSet>();
   }
-  filter_ptr->PushFilter(column_index, std::move(filter));
+  filter_set->PushFilter(column_index, std::move(filter));
 }
 
 bool DynamicTableFilterSet::HasFilters() const {

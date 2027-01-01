@@ -1,0 +1,50 @@
+statement ok
+CREATE TABLE ocq_items (tenant int, item int, label text, stock int, PRIMARY KEY (tenant, item));
+
+statement count 2
+INSERT INTO ocq_items VALUES (1, 2, 'pear', 5), (2, 1, 'pea', 8);
+
+query rowsort
+INSERT INTO ocq_items AS present VALUES (1, 2, 'pear', 2), (1, 3, 'apple', 6)
+ON CONFLICT ((present.item), (present.tenant))
+DO UPDATE SET stock = present.stock + excluded.stock
+RETURNING present.tenant, present.item, present.stock;
+----
+tenant	item	stock
+1	2	7
+1	3	6
+
+statement ok
+CREATE UNIQUE INDEX ocq_available ON ocq_items (tenant, lower(label)) WHERE stock > 0;
+
+query rowsort
+INSERT INTO ocq_items AS p VALUES (1, 4, 'PEAR', 3), (2, 2, 'PEAR', 4), (1, 5, 'pear', 0)
+ON CONFLICT (lower(p.label), (p.tenant)) WHERE p.stock > 0
+DO UPDATE SET stock = p.stock - excluded.stock
+RETURNING p.tenant, p.item, p.label, p.stock;
+----
+tenant	item	label	stock
+1	2	pear	4
+1	5	pear	0
+2	2	PEAR	4
+
+statement count 0
+INSERT INTO ocq_items AS p VALUES (1, 4, 'APPLE', 3)
+ON CONFLICT ((p.tenant), lower(p.label)) WHERE p.stock > 0 DO NOTHING;
+
+statement error (there is no unique or exclusion constraint matching the ON CONFLICT specification|The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX)
+INSERT INTO ocq_items AS p VALUES (3, 7, 'plum', 2)
+ON CONFLICT ((p.tenant), lower(p.label)) DO NOTHING;
+
+query
+SELECT tenant, item, label, stock FROM ocq_items ORDER BY tenant, item;
+----
+tenant	item	label	stock
+1	2	pear	4
+1	3	apple	6
+1	5	pear	0
+2	1	pea	8
+2	2	PEAR	4
+
+statement ok
+DROP TABLE ocq_items;

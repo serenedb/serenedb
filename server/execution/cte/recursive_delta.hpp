@@ -24,7 +24,6 @@ class RecursiveCTEGroupAddressSet {
   void Reset();
   void Reserve(idx_t count);
   bool Insert(data_ptr_t address);
-  bool Contains(data_ptr_t address) const;
 
  private:
   void Resize(idx_t capacity);
@@ -81,36 +80,32 @@ struct RecursiveCTEKeyDeltaState {
   void ReserveNewGroupAddresses(idx_t count) {
     new_group_addresses.reserve(count);
   }
-  //! Whether the address set exists, so single additions must keep it current
-  //! and the bulk shortcut is closed
-  bool HasNewGroupAddressSet() const { return new_group_address_set_built; }
-  //! Bulk shortcut while no set exists yet
+  //! Whether touched_addresses holds the new groups too, so every new one goes
+  //! into it and the bulk shortcut is closed
+  bool TouchesNewGroups() const { return touches_new_groups; }
+  //! Bulk shortcut while touched_addresses is without them
   void AppendNewGroupAddresses(const data_ptr_t* addresses, idx_t count) {
-    D_ASSERT(!new_group_address_set_built);
+    D_ASSERT(!touches_new_groups);
     new_group_addresses.insert(new_group_addresses.end(), addresses,
                                addresses + count);
   }
   void AddNewGroupAddress(data_ptr_t address) {
     new_group_addresses.push_back(address);
-    if (new_group_address_set_built) {
-      new_group_address_set.Insert(address);
+    if (touches_new_groups) {
+      touched_addresses.Insert(address);
     }
   }
-  //! Builds the set over the addresses collected so far; later additions keep
-  //! it current
-  void EnsureNewGroupAddressSet() {
-    if (new_group_address_set_built) {
+  //! Puts the new groups collected so far and all later ones into
+  //! touched_addresses
+  void TouchNewGroups() {
+    if (touches_new_groups) {
       return;
     }
-    new_group_address_set.Reserve(new_group_addresses.size());
+    touched_addresses.Reserve(new_group_addresses.size());
     for (auto address : new_group_addresses) {
-      new_group_address_set.Insert(address);
+      touched_addresses.Insert(address);
     }
-    new_group_address_set_built = true;
-  }
-  bool ContainsNewGroupAddress(data_ptr_t address) const {
-    D_ASSERT(new_group_address_set_built);
-    return new_group_address_set.Contains(address);
+    touches_new_groups = true;
   }
   idx_t NewGroupAddressCount() const { return new_group_addresses.size(); }
   //! A vector over count of the new group addresses from offset on, for the
@@ -164,11 +159,9 @@ struct RecursiveCTEKeyDeltaState {
   idx_t changed_count = 0;
 
  private:
-  //! Addresses of the groups this commit created; the set over them is built
-  //! lazily by EnsureNewGroupAddressSet
+  //! Addresses of the groups this commit created
   std::vector<data_ptr_t> new_group_addresses;
-  RecursiveCTEGroupAddressSet new_group_address_set;
-  bool new_group_address_set_built = false;
+  bool touches_new_groups = false;
 };
 
 }  // namespace duckdb

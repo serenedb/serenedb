@@ -50,7 +50,6 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/log/log.hpp"
-#include "iresearch/utils/meta/attributes.hpp"
 #include "tests/gtest_command.hpp"
 #include "tests/iresearch/index/doc_generator.hpp"
 #include "tests/iresearch/test_resources.hpp"

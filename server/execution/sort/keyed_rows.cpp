@@ -30,7 +30,8 @@
 
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/types/type_visitor.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/ordered_words.hpp"
@@ -49,11 +50,12 @@ namespace {
 using duckdb::FlatVector;
 
 [[noreturn]] void ThrowWrongStatistics(const std::string& key) {
-  throw duckdb::InvalidInputException(
-    "A sort key has %s. This likely means that the statistics in your data "
-    "source are corrupt.\n* PRAGMA disable_optimizer to disable optimizations "
-    "that rely on correct statistics",
-    key);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATA_CORRUPTED),
+    ERR_MSG("A sort key has ", key,
+            ". This likely means that the statistics in your data source are "
+            "corrupt.\n* PRAGMA disable_optimizer to disable optimizations "
+            "that rely on correct statistics"));
 }
 
 struct TextWordsAxis : Axis<size_t{1}, size_t{2}, size_t{3}, size_t{4}> {

@@ -26,6 +26,7 @@
 #define FMT_ZMIJ_ONLY
 #endif
 #include <absl/base/internal/endian.h>
+#include <absl/base/optimization.h>
 
 #include <bit>
 #include <cstdint>
@@ -34,8 +35,7 @@
 
 #include "fmt/format-inl.h"
 
-namespace duckdb {
-namespace number_text_float {
+namespace duckdb::number_text_float {
 
 struct Tables {
   alignas(16) uint8_t point_shuffle[17][16];
@@ -58,15 +58,7 @@ constexpr Tables MakeTables() {
   return t;
 }
 
-alignas(64) inline constexpr Tables TABLES = MakeTables();
-
-constexpr uint64_t Pow10(int exponent) {
-  uint64_t result = 1;
-  for (int i = 0; i < exponent; i++) {
-    result *= 10;
-  }
-  return result;
-}
+ABSL_CACHELINE_ALIGNED inline constexpr Tables TABLES = MakeTables();
 
 template<typename T>
 struct Traits;
@@ -228,8 +220,9 @@ template<typename FORM, typename ARCH>
   if constexpr (std::is_same_v<FORM, NumberText::Json>) {
     memcpy(out, ".0", 2);
     return out + 2;
+  } else {
+    return out;
   }
-  return out;
 }
 
 template<typename FORM, typename ARCH, typename T>
@@ -256,8 +249,9 @@ template<typename FORM, typename ARCH, typename T>
       if constexpr (LAYOUT::POINT_ZERO) {
         memcpy(out + point, ".0", 2);
         return out + point + 2;
+      } else {
+        return out + point;
       }
-      return out + point;
     }
     WriteWithPoint(out, digits, point);
     return out + count + 1;
@@ -280,7 +274,7 @@ template<typename FORM, typename ARCH, typename T>
   using LAYOUT = Layout<FORM, T>;
   const auto bits = std::bit_cast<typename TRAITS::Bits>(value);
   const bool negative = (bits >> (sizeof(bits) * 8 - 1)) != 0;
-  const auto magnitude = static_cast<typename TRAITS::Bits>(bits << 1);
+  const auto magnitude = static_cast<TRAITS::Bits>(bits << 1);
   const auto raw_exponent = static_cast<int>(FMT_TRAITS::get_exp(bits));
   if (raw_exponent == TRAITS::EXP_MASK || magnitude == 0) [[unlikely]] {
     const bool nan = raw_exponent == TRAITS::EXP_MASK &&
@@ -291,14 +285,14 @@ template<typename FORM, typename ARCH, typename T>
   const auto fraction_bits =
     static_cast<unsigned>(TRAITS::SIG_BITS - (raw_exponent - ONE_EXPONENT));
   auto significand_mask =
-    static_cast<typename TRAITS::Bits>((uint64_t(1) << TRAITS::SIG_BITS) - 1);
+    static_cast<TRAITS::Bits>((uint64_t(1) << TRAITS::SIG_BITS) - 1);
   if constexpr (std::is_same_v<T, double>) {
     __asm__("" : "+r"(significand_mask));
   }
   const uint64_t significand =
     (bits & significand_mask) | (uint64_t(1) << TRAITS::SIG_BITS);
   constexpr uint64_t INTEGER_LIMIT =
-    Pow10(LAYOUT::MAX_POINT < 16 ? LAYOUT::MAX_POINT : 16);
+    kPowersOfTen<uint64_t>[LAYOUT::MAX_POINT < 16 ? LAYOUT::MAX_POINT : 16];
   if constexpr (std::is_same_v<T, float>) {
     const uint64_t integer = significand >> (fraction_bits & 63);
     if (fraction_bits <= static_cast<unsigned>(TRAITS::SIG_BITS) &&
@@ -318,5 +312,4 @@ template<typename FORM, typename ARCH, typename T>
   return WriteShortest<FORM, ARCH>(value, negative, out);
 }
 
-}  // namespace number_text_float
-}  // namespace duckdb
+}  // namespace duckdb::number_text_float

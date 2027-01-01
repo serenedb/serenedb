@@ -194,14 +194,14 @@ query error
 SELECT a FROM foo_idx WHERE b @@ ts_phrase('quick', 4294967296, 'fox');
 ----
 db error: ERROR: ts_phrase gap too large: 4294967296 (at most 2147483646) (argument 1)
-HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
 
 
 query error
 SELECT a FROM foo_idx WHERE b @@ ts_phrase('quick', 4294967293, 'fox');
 ----
 db error: ERROR: ts_phrase gap too large: 4294967293 (at most 2147483646) (argument 1)
-HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
 
 
 # Error: the gaps of one phrase add up to more positions than a value holds
@@ -327,18 +327,16 @@ QUERY PLAN
 CREATE_INDEX
 
 
-statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX donsimon_idx ON biksalen_memes USING inverted(b test_english, c test_english);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX donsimon_idx ON biksalen_memes USING inverted(b test_english, c test_english);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
-# EXPLAIN ANALYZE must actually create the index
+# EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF) must actually create the index
 query
 SELECT a, b FROM donsimon_idx WHERE b @@ ts_phrase('every game') ORDER BY a;
 ----

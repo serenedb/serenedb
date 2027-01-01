@@ -58,7 +58,9 @@ class PostgresSource final : public catalog::Source {
  public:
   PostgresSource(const catalog::Options& options, bool restricted);
 
-  void Connect(catalog::RemoteCall& call) final;
+  void Connect(catalog::RemoteCall& call) final {
+    Take(call.session, call.server);
+  }
   std::unique_ptr<catalog::RemoteSession> Begin(catalog::RemoteCall& call,
                                                 bool read_only) final;
 

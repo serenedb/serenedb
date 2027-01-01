@@ -15,35 +15,7 @@ CREATE TABLE ontime(year SMALLINT, quarter SMALLINT, month SMALLINT, dayofmonth 
 statement error
 COPY ontime FROM '${TEST_RESOURCES}/duckdb/data/csv/real/ontime_sample.csv' DELIMITER ',' HEADER;
 ----
-db error: ERROR: CSV Error on Line: 2
-Original Line: 1988,1,1,1,5,1988-01-01,"AA",19805,"AA","","1",12478,1247801,31703,"JFK","New York, NY","NY","36","New York",22,12892,1289201,32575,"LAX","Los Angeles, CA","CA","06","California",91,"0900","0900",0.00,0.00,0.00,0,"0900-0959",,"","",,"1152","1227",35.00,35.00,1.00,2,"1100-1159",0.00,"",0.00,352.00,387.00,,1.00,2475.00,10,,,,,,"",,,,,,,,"",,,"",,,"","","",,,"",,,"","","",,,"",,,"","","",,,"",,,"","","",,,"",,,"","",
-Error when converting column "wheelsoff". Could not convert string '' to DECIMAL
-
-Column wheelsoff is being converted as type DECIMAL
-This type was auto-detected from the CSV file.
-Possible solutions:
-* Override the type for this column manually by setting the type explicitly, e.g., types={'wheelsoff': 'VARCHAR'}
-* Set the sample size to a larger value to enable the auto-detection to scan more values, e.g., sample_size=-1
-* Use a COPY statement to automatically derive types from an existing table.
-* Check whether the null string value is set correctly (e.g., nullstr = 'N/A')
-
-  file = <slt:ignore>/duckdb/data/csv/real/ontime_sample.csv
-  delimiter = , (Set By User)
-  quote = " (Auto-Detected)
-  escape = (empty) (Auto-Detected)
-  new_line = \n (Auto-Detected)
-  header = true (Set By User)
-  skip_rows = 0 (Auto-Detected)
-  comment = (empty) (Auto-Detected)
-  strict_mode = true (Auto-Detected)
-  date_format =  (Auto-Detected)
-  timestamp_format =  (Auto-Detected)
-  null_padding = 0
-  sample_size = 20480
-  ignore_errors = false
-  all_varchar = 0
-Header mismatch at position: 70
-Expected name: "div1aiportid", Actual name: "Div1AirportID".
+db error: ERROR: invalid input syntax for type numeric: ""
 
 
 # the COPY above failed, so the table is empty

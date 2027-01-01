@@ -11,13 +11,19 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <bit>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/vector/size.hpp"
 
@@ -32,7 +38,7 @@ struct TemplatedValidityData {
   static constexpr const V MAX_ENTRY = V(~V(0));
 
  public:
-  inline explicit TemplatedValidityData(idx_t count) : capacity(count) {
+  explicit TemplatedValidityData(idx_t count) : capacity(count) {
     owned_data = std::make_unique_for_overwrite<V[]>(EntryCount(count));
     SetAllValid(count);
   }
@@ -61,7 +67,7 @@ struct TemplatedValidityData {
   idx_t capacity;
 
  public:
-  static inline idx_t EntryCount(idx_t count) {
+  static idx_t EntryCount(idx_t count) {
     return (count + (BITS_PER_VALUE - 1)) / BITS_PER_VALUE;
   }
 };
@@ -83,74 +89,72 @@ struct TemplatedValidityMask {
     STANDARD_ENTRY_COUNT * sizeof(V);
 
  public:
-  inline TemplatedValidityMask()
+  TemplatedValidityMask()
     : validity_mask(nullptr), capacity(STANDARD_VECTOR_SIZE) {}
-  inline explicit TemplatedValidityMask(idx_t target_count)
+  explicit TemplatedValidityMask(idx_t target_count)
     : validity_mask(nullptr), capacity(target_count) {}
-  inline explicit TemplatedValidityMask(V* ptr, idx_t capacity)
+  explicit TemplatedValidityMask(V* ptr, idx_t capacity)
     : validity_mask(ptr), capacity(capacity) {}
-  inline TemplatedValidityMask(const TemplatedValidityMask& original,
-                               idx_t count) {
+  TemplatedValidityMask(const TemplatedValidityMask& original, idx_t count) {
     Copy(original, count);
   }
 
-  static inline idx_t ValidityMaskSize(idx_t count = STANDARD_VECTOR_SIZE) {
+  static idx_t ValidityMaskSize(idx_t count = STANDARD_VECTOR_SIZE) {
     return ValidityBuffer::EntryCount(count) * sizeof(V);
   }
-  inline bool CannotHaveNull() const { return !validity_mask; }
-  inline bool CanHaveNull() const { return validity_mask; }
-  inline bool CheckAllValid(idx_t count) const {
-    return CountValid(count) == count;
-  }
-  inline bool CheckAllInvalid(idx_t count) const {
-    return CountValid(count) == 0;
-  }
+  bool CannotHaveNull() const { return !validity_mask; }
+  bool CanHaveNull() const { return validity_mask; }
+  bool CheckAllValid(idx_t count) const { return CheckAllValid(count, 0); }
+  bool CheckAllInvalid(idx_t count) const { return CountValid(count) == 0; }
 
   inline bool CheckAllValid(idx_t to, idx_t from) const {
     if (CannotHaveNull() || from >= to) {
       return true;
     }
+    const auto first = from / BITS_PER_VALUE;
     const auto last = (to - 1) / BITS_PER_VALUE;
-    V checked = ValidityBuffer::MAX_ENTRY << (from % BITS_PER_VALUE);
-    for (auto entry = from / BITS_PER_VALUE; entry < last; entry++) {
-      if (~validity_mask[entry] & checked) {
+    const V before = EntryWithValidBits(from % BITS_PER_VALUE);
+    const V after = ~EntryWithValidBits((to - 1) % BITS_PER_VALUE + 1);
+    if (first == last) {
+      return AllValid(validity_mask[first] | before | after);
+    }
+    V valid = (validity_mask[first] | before) & (validity_mask[last] | after);
+    auto entry = first + 1;
+    for (; last - entry >= 4; entry += 4) {
+      if (!AllValid(valid)) {
         return false;
       }
-      checked = ValidityBuffer::MAX_ENTRY;
+      valid = validity_mask[entry] & validity_mask[entry + 1] &
+              validity_mask[entry + 2] & validity_mask[entry + 3];
     }
-    checked &= ValidityBuffer::MAX_ENTRY >>
-               (BITS_PER_VALUE - 1 - (to - 1) % BITS_PER_VALUE);
-    return !(~validity_mask[last] & checked);
+    for (; entry != last; ++entry) {
+      valid &= validity_mask[entry];
+    }
+    return AllValid(valid);
   }
 
-  idx_t CountValid(const idx_t count) const {
-    if (CannotHaveNull() || count == 0) {
-      return count;
-    }
+  idx_t CountValid(idx_t count) const { return CountValid(0, count); }
 
+  idx_t CountValid(idx_t from, idx_t to) const {
+    D_ASSERT(from <= to);
+    if (CannotHaveNull() || from == to) {
+      return to - from;
+    }
+    const auto first = from / BITS_PER_VALUE;
+    const auto last = (to - 1) / BITS_PER_VALUE;
     idx_t valid = 0;
-    const auto entry_count = EntryCount(count);
-    for (idx_t entry_idx = 0; entry_idx < entry_count;) {
-      auto entry = GetValidityEntry(entry_idx++);
-      // Handle ragged end (if not exactly multiple of BITS_PER_VALUE)
-      if (entry_idx == entry_count && count % BITS_PER_VALUE != 0) {
-        const auto shift = BITS_PER_VALUE - (count % BITS_PER_VALUE);
-        const auto mask = ValidityBuffer::MAX_ENTRY >> shift;
-        entry &= mask;
-      } else if (AllValid(entry)) {
-        // Handle all set
-        valid += BITS_PER_VALUE;
-        continue;
-      }
-
-      // Count partial entry
-      valid += static_cast<idx_t>(std::popcount(entry));
+    for (auto entry = first; entry <= last; ++entry) {
+      valid += static_cast<idx_t>(std::popcount(validity_mask[entry]));
     }
-
-    return valid;
+    const V before =
+      validity_mask[first] & EntryWithValidBits(from % BITS_PER_VALUE);
+    const V after =
+      validity_mask[last] & ~EntryWithValidBits((to - 1) % BITS_PER_VALUE + 1);
+    return valid - static_cast<idx_t>(std::popcount(before)) -
+           static_cast<idx_t>(std::popcount(after));
   }
 
-  inline V* GetData() const { return validity_mask; }
+  V* GetData() const { return validity_mask; }
   inline void Reset(idx_t target_count_p = STANDARD_VECTOR_SIZE) {
     validity_mask = nullptr;
     if (validity_data && validity_data.use_count() != 1) {
@@ -159,7 +163,7 @@ struct TemplatedValidityMask {
     capacity = target_count_p;
   }
 
-  static inline idx_t EntryCount(idx_t count) {
+  static idx_t EntryCount(idx_t count) {
     return ValidityBuffer::EntryCount(count);
   }
   inline V GetValidityEntry(idx_t entry_idx) const {
@@ -168,20 +172,20 @@ struct TemplatedValidityMask {
     }
     return GetValidityEntryUnsafe(entry_idx);
   }
-  inline V& GetValidityEntryUnsafe(idx_t entry_idx) const {
+  V& GetValidityEntryUnsafe(idx_t entry_idx) const {
     return validity_mask[entry_idx];
   }
-  static inline bool AllValid(V entry) {
+  static bool AllValid(V entry) {
     // Check if all the tuples that are covered by this entry (usually 64) are
     // valid
     return entry == ValidityBuffer::MAX_ENTRY;
   }
-  static inline bool NoneValid(V entry) { return entry == 0; }
-  static inline bool RowIsValid(const V& entry, const idx_t& idx_in_entry) {
+  static bool NoneValid(V entry) { return entry == 0; }
+  static bool RowIsValid(const V& entry, const idx_t& idx_in_entry) {
     return entry & (V(1) << V(idx_in_entry));
   }
-  static inline void GetEntryIndex(idx_t row_idx, idx_t& entry_idx,
-                                   idx_t& idx_in_entry) {
+  static void GetEntryIndex(idx_t row_idx, idx_t& entry_idx,
+                            idx_t& idx_in_entry) {
     entry_idx = row_idx / BITS_PER_VALUE;
     idx_in_entry = row_idx % BITS_PER_VALUE;
   }
@@ -192,7 +196,7 @@ struct TemplatedValidityMask {
     }
     return ValidityBuffer::MAX_ENTRY >> (BITS_PER_VALUE - n);
   }
-  static inline idx_t SizeInBytes(idx_t n) {
+  static idx_t SizeInBytes(idx_t n) {
     return (n + BITS_PER_VALUE - 1) / BITS_PER_VALUE;
   }
 
@@ -210,16 +214,40 @@ struct TemplatedValidityMask {
   inline bool RowIsValid(idx_t row_idx) const {
 #ifdef DEBUG
     if (row_idx >= capacity) {
-      throw InternalException(
-        "ValidityMask::RowIsValid - row_idx %d is out-of-range for mask with "
-        "capacity %llu",
-        row_idx, capacity);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("ValidityMask::RowIsValid - row_idx ", row_idx,
+                " is out-of-range for mask with capacity ", capacity));
     }
 #endif
     if (!validity_mask) {
       return true;
     }
     return RowIsValidUnsafe(row_idx);
+  }
+
+  template<typename FUNC>
+  IRS_FORCE_INLINE void ForEachValidRow(idx_t begin, idx_t end,
+                                        FUNC&& func) const {
+    D_ASSERT(begin % BITS_PER_VALUE == 0);
+    for (auto row = begin; row < end;) {
+      const auto entry = GetValidityEntry(row / BITS_PER_VALUE);
+      const auto start = row;
+      const auto next = std::min<idx_t>(start + BITS_PER_VALUE, end);
+      if (AllValid(entry)) {
+        for (; row < next; row++) {
+          func(row);
+        }
+      } else if (NoneValid(entry)) {
+        row = next;
+      } else {
+        for (; row < next; row++) {
+          if (RowIsValid(entry, row - start)) {
+            func(row);
+          }
+        }
+      }
+    }
   }
 
   //! Same as SetValid, but skips a null check on validity_mask
@@ -234,10 +262,10 @@ struct TemplatedValidityMask {
   inline void SetValid(idx_t row_idx) {
 #ifdef DEBUG
     if (row_idx >= capacity) {
-      throw InternalException(
-        "ValidityMask::SetValid - row_idx %d is out-of-range for mask with "
-        "capacity %llu",
-        row_idx, capacity);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("ValidityMask::SetValid - row_idx ", row_idx,
+                " is out-of-range for mask with capacity ", capacity));
     }
 #endif
     if (!validity_mask) {
@@ -249,13 +277,13 @@ struct TemplatedValidityMask {
   }
 
   //! Marks the bit at the specified entry as invalid (i.e. null)
-  inline void SetInvalidUnsafe(idx_t entry_idx, idx_t idx_in_entry) {
+  void SetInvalidUnsafe(idx_t entry_idx, idx_t idx_in_entry) {
     D_ASSERT(validity_mask);
     validity_mask[entry_idx] &= ~(V(1) << V(idx_in_entry));
   }
 
   //! Marks the bit at the specified row index as invalid (i.e. null)
-  inline void SetInvalidUnsafe(idx_t row_idx) {
+  void SetInvalidUnsafe(idx_t row_idx) {
     idx_t entry_idx, idx_in_entry;
     GetEntryIndex(row_idx, entry_idx, idx_in_entry);
     SetInvalidUnsafe(entry_idx, idx_in_entry);
@@ -265,10 +293,10 @@ struct TemplatedValidityMask {
   inline void SetInvalid(idx_t row_idx) {
 #ifdef DEBUG
     if (row_idx >= capacity) {
-      throw InternalException(
-        "ValidityMask::SetInvalid - row_idx %d is out-of-range for mask with "
-        "capacity %llu",
-        row_idx, capacity);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("ValidityMask::SetInvalid - row_idx ", row_idx,
+                " is out-of-range for mask with capacity ", capacity));
     }
 #endif
     if (!validity_mask) {
@@ -289,7 +317,7 @@ struct TemplatedValidityMask {
 
   //! Ensure the validity mask is writable, allocating space if it is not
   //! initialized
-  inline void EnsureWritable() {
+  void EnsureWritable() {
     if (!validity_mask) {
       Initialize();
     }
@@ -319,7 +347,7 @@ struct TemplatedValidityMask {
   }
 
   //! Marks exactly "count" bits in the validity mask as invalid (null)
-  inline void SetAllInvalid(idx_t count) {
+  void SetAllInvalid(idx_t count) {
     SetRangeInvalid(count, 0, EntryCount(count));
   }
 
@@ -355,12 +383,12 @@ struct TemplatedValidityMask {
   }
 
  public:
-  inline void Initialize(validity_t* validity, idx_t new_capacity) {
+  void Initialize(validity_t* validity, idx_t new_capacity) {
     validity_data.reset();
     validity_mask = validity;
     capacity = new_capacity;
   }
-  inline void Initialize(const TemplatedValidityMask& other) {
+  void Initialize(const TemplatedValidityMask& other) {
     validity_mask = other.validity_mask;
     validity_data = other.validity_data;
     capacity = other.capacity;
@@ -375,7 +403,7 @@ struct TemplatedValidityMask {
     }
     validity_mask = validity_data->owned_data.get();
   }
-  inline void Initialize() { Initialize(capacity); }
+  void Initialize() { Initialize(capacity); }
   void InitializeInvalid(const idx_t count) {
     capacity = count;
     validity_data = std::make_shared<ValidityBuffer>(count, V(0));
@@ -401,51 +429,54 @@ struct TemplatedValidityMask {
 
 struct ValidityMask : public TemplatedValidityMask<validity_t> {
  public:
-  inline ValidityMask()
-    : TemplatedValidityMask(nullptr, STANDARD_VECTOR_SIZE) {}
-  inline explicit ValidityMask(idx_t capacity)
-    : TemplatedValidityMask(capacity) {}
-  inline explicit ValidityMask(validity_t* ptr, idx_t capacity)
+  ValidityMask() : TemplatedValidityMask(nullptr, STANDARD_VECTOR_SIZE) {}
+  explicit ValidityMask(idx_t capacity) : TemplatedValidityMask(capacity) {}
+  explicit ValidityMask(validity_t* ptr, idx_t capacity)
     : TemplatedValidityMask(ptr, capacity) {}
-  inline ValidityMask(const ValidityMask& original, idx_t count)
+  ValidityMask(const ValidityMask& original, idx_t count)
     : TemplatedValidityMask(original, count) {}
 
  public:
   void Resize(idx_t new_size);
-  idx_t Capacity() const;
+  idx_t Capacity() const { return capacity; }
   void SliceInPlace(const ValidityMask& other, idx_t target_offset,
                     idx_t source_offset, idx_t count);
   void Slice(const ValidityMask& other, idx_t source_offset, idx_t count);
+  void SetInvalidRange(idx_t from, idx_t to);
+  void IntersectWith(const ValidityMask& other, idx_t count);
   void CopySel(const ValidityMask& other, const SelectionVector& sel,
                idx_t source_offset, idx_t target_offset, idx_t count);
   void Combine(const ValidityMask& other, idx_t count);
   void Combine(const Vector& other, idx_t count);
 
-  static bool IsAligned(idx_t count);
+  static bool IsAligned(idx_t count) { return count % BITS_PER_VALUE == 0; }
 };
 
 //===--------------------------------------------------------------------===//
 // ValidityArray
 //===--------------------------------------------------------------------===//
 struct ValidityArray {
-  inline ValidityArray() {}
+  ValidityArray() {}
 
-  inline bool CannotHaveNull() const { return !validity_mask; }
-  inline bool CanHaveNull() const { return validity_mask; }
+  bool CannotHaveNull() const { return !validity_mask; }
+  bool CanHaveNull() const { return validity_mask; }
 
-  inline void Initialize(idx_t count, bool initial = true) {
+  std::span<bool> Allocate(idx_t count) {
     capacity = count;
-    validity_data = std::make_unique<bool[]>(count);
+    validity_data = std::make_unique_for_overwrite<bool[]>(count);
     validity_mask = validity_data.get();
-    memset(validity_mask, initial, sizeof(bool) * count);
+    return {validity_mask, count};
   }
-  inline void InitializeEmpty(idx_t count) { capacity = count; }
+  inline void Initialize(idx_t count, bool initial = true) {
+    absl::c_fill(Allocate(count), initial);
+  }
+  void InitializeEmpty(idx_t count) { capacity = count; }
 
   idx_t Capacity() const { return capacity; }
 
   //! RowIsValidUnsafe should only be used if CannotHaveNull() is false: it
   //! achieves the same as RowIsValid but skips a not-null check
-  inline bool RowIsValidUnsafe(idx_t row_idx) const {
+  bool RowIsValidUnsafe(idx_t row_idx) const {
     D_ASSERT(validity_mask);
     return validity_mask[row_idx];
   }
@@ -454,10 +485,10 @@ struct ValidityArray {
   inline bool RowIsValid(idx_t row_idx) const {
 #ifdef DEBUG
     if (row_idx >= capacity) {
-      throw InternalException(
-        "ValidityData::RowIsValid - row_idx %d is out-of-range for mask with "
-        "capacity %llu",
-        row_idx, capacity);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("ValidityData::RowIsValid - row_idx ", row_idx,
+                " is out-of-range for mask with capacity ", capacity));
     }
 #endif
     if (!validity_mask) {
@@ -467,7 +498,7 @@ struct ValidityArray {
   }
 
   //! Same as SetValid, but skips a null check on validity_mask
-  inline void SetValidUnsafe(idx_t row_idx) {
+  void SetValidUnsafe(idx_t row_idx) {
     D_ASSERT(validity_mask);
     validity_mask[row_idx] = true;
   }
@@ -476,10 +507,10 @@ struct ValidityArray {
   inline void SetValid(idx_t row_idx) {
 #ifdef DEBUG
     if (row_idx >= capacity) {
-      throw InternalException(
-        "ValidityData::SetValid - row_idx %d is out-of-range for mask with "
-        "capacity %llu",
-        row_idx, capacity);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("ValidityData::SetValid - row_idx ", row_idx,
+                " is out-of-range for mask with capacity ", capacity));
     }
 #endif
     if (!validity_mask) {
@@ -497,28 +528,24 @@ struct ValidityArray {
       return;
     }
     mask.Initialize(count);
+    VisitWords(
+      0, count,
+      [bits = mask.GetData()](const idx_t word_idx, const validity_t word) {
+        bits[word_idx] = word;
+      });
+  }
 
-    const auto entire_entries = count / ValidityMask::BITS_PER_VALUE;
-    const auto ragged = count % ValidityMask::BITS_PER_VALUE;
-    auto bits = mask.GetData();
-    idx_t row_idx = 0;
-    for (idx_t i = 0; i < entire_entries; ++i) {
-      validity_t entry = 0;
-      for (idx_t j = 0; j < ValidityMask::BITS_PER_VALUE; ++j) {
-        if (RowIsValidUnsafe(row_idx++)) {
-          entry |= validity_t(1) << j;
-        }
+  template<typename OP>
+  void VisitWords(const idx_t begin, const idx_t end, OP&& operation) const {
+    static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+    D_ASSERT(begin % BITS == 0);
+    for (idx_t row = begin; row < end; row += BITS) {
+      const auto bits = std::min(BITS, end - row);
+      validity_t word = 0;
+      for (idx_t bit = 0; bit < bits; ++bit) {
+        word |= validity_t{validity_mask[row + bit]} << bit;
       }
-      *bits++ = entry;
-    }
-    if (ragged) {
-      validity_t entry = 0;
-      for (idx_t j = 0; j < ragged; ++j) {
-        if (RowIsValidUnsafe(row_idx++)) {
-          entry |= validity_t(1) << j;
-        }
-      }
-      *bits++ = entry;
+      operation(row / BITS, word);
     }
   }
 

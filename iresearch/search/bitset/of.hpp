@@ -280,8 +280,9 @@ inline bool TakeFold(bool faster, size_t terms, const duckdb::InputFile* doc,
   }
   if constexpr (kFoldOnlyWhenSmaller) {
     return FoldIsSmaller(terms, doc, docs_count);
+  } else {
+    return true;
   }
-  return true;
 }
 
 inline bool TakeWholeFold(bool faster, size_t terms,

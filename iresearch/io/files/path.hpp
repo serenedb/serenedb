@@ -75,15 +75,40 @@ class Path {
   static bool IsNormalized(std::string_view path);
   //! Whether [name] is one segment of a path
   static bool IsSegment(std::string_view name);
+  //! Appends "normal" segments, ignores ".", and consumes trailing segment via
+  //! "..", popping "<segment>/..". A ".." with nothing to pop stays in a
+  //! relative path and is dropped from an absolute one, which has nothing above
+  //! its root
+  template<typename Segment>
+  static void AppendSegment(std::vector<Segment>& segments,
+                            std::string_view segment, bool absolute) {
+    if (segment.empty() || segment == ".") {
+      return;
+    }
+    if (segment == "..") {
+      if (!segments.empty() && segments.back() != "..") {
+        segments.pop_back();
+        return;
+      }
+      if (absolute) {
+        return;
+      }
+    }
+    segments.emplace_back(segment);
+  }
   //! Whether FromString(path).IsRemote(), parsing no URL
   static bool IsRemote(std::string_view path);
-  static std::string_view WithoutQuery(std::string_view path);
+  static std::string_view WithoutQuery(std::string_view path) {
+    return IsRemote(path) ? path.substr(0, path.find('?')) : path;
+  }
 
   std::string ToString() const;
 
   // 3 constituent parts of to string -- base + path + trailing separator (IFF
   // path not empty)
-  std::string GetBase() const;  // scheme + authority + anchor
+  std::string GetBase() const {
+    return absl::StrCat(scheme, authority, anchor);
+  }
   std::string GetPath() const;  // relative path segments: join(segments, sep),
                                 // or "." for empty relative
   std::string GetTrailingSeparator()
@@ -101,10 +126,8 @@ class Path {
   bool HasAuthority() const { return !authority.empty(); }
   bool HasAnchor() const { return !anchor.empty(); }
 
-  bool HasDrive() const;      // always false in non-windows
+  bool HasDrive() const { return GetDriveChar() != 0; }
   char GetDriveChar() const;  // returns \0 if no drive
-
-  bool HasPathSegments() const { return !segments.empty(); }
 
   bool HasTrailingSeparator() const { return has_trailing_separator; }
 
@@ -123,7 +146,9 @@ class Path {
 
   // Join (in several forms)
   Path Join(const Path& rhs) const;
-  Path Join(const std::string& rhs) const;
+  Path Join(const std::string& rhs) const {
+    return Join(Path::FromString(rhs));
+  }
 
   template<typename... Args>
   Path Join(const std::string& first, const Args&... rest) const {
@@ -144,9 +169,6 @@ class Path {
   static std::string Normalize(const std::string& input) {
     return FromString(input).ToString();
   }
-
-  static std::string AddSuffixToPath(const std::string& path,
-                                     const std::string& suffix);
 
  private:
   std::string scheme;

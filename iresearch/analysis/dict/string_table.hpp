@@ -259,7 +259,7 @@ class StringTable {
 
   bool operator==(const StringTable& rhs) const = default;
 
-  Digest<Md5::kDigestSize> Hash() const {
+  Digest<Sha256::kDigestSize> Hash() const {
     std::vector<__uint128_t> inline_words;
     std::vector<std::string_view> long_words;
     ForEachTable([&](const auto& table) {
@@ -283,7 +283,7 @@ class StringTable {
     });
     absl::c_sort(inline_words);
     absl::c_sort(long_words);
-    Md5 hash;
+    Sha256 hash;
     const uint64_t count = inline_words.size();
     hash.Update(std::as_bytes(std::span{&count, 1}));
     hash.Update(std::as_bytes(std::span{inline_words}));

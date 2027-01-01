@@ -21,7 +21,7 @@
 #include "server/remote/postgres/session.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -268,7 +268,7 @@ duckdb::virtual_column_map_t VirtualColumns(bool parts) {
 }
 
 using TypeOf = absl::FunctionRef<duckdb::LogicalType(
-  const PostgresTypeRow& row, PostgresType& type, uint64_t& version)>;
+  const PostgresTypeRow& row, PostgresType& type, absl::StableHasher& version)>;
 
 class SchemaReader final {
  public:
@@ -288,14 +288,15 @@ class SchemaReader final {
         ++row;
       }
       duckdb::Vector labels{duckdb::LogicalType::VARCHAR, row - begin};
-      uint64_t version = 1;
+      absl::StableHasher version;
+      version.Add('e');
       for (auto i = begin; i != row; ++i) {
         const auto label = rows.Value(i, 1);
         labels.SetValue(i - begin, duckdb::Value{std::string{label}});
-        version = absl::HashOf(version, label);
+        version.Add(label);
       }
-      AddType(name, version, duckdb::LogicalType::ENUM(labels, row - begin),
-              {});
+      AddType(name, version.Hash(),
+              duckdb::LogicalType::ENUM(labels, row - begin), {});
     }
   }
 
@@ -304,10 +305,11 @@ class SchemaReader final {
       const auto name = rows.Value(row, 0);
       duckdb::child_list_t<duckdb::LogicalType> fields;
       PostgresType remote;
-      uint64_t version = 2;
+      absl::StableHasher version;
+      version.Add('c');
       for (; row != rows.Rows() && rows.Value(row, 0) == name; ++row) {
         for (size_t i = 1; i != rows.Columns(); ++i) {
-          version = absl::HashOf(version, rows.Value(row, i));
+          version.Add(rows.Value(row, i));
         }
         auto type = _type_of(
           {
@@ -322,7 +324,8 @@ class SchemaReader final {
         fields.emplace_back(duckdb::Identifier{rows.Value(row, 1)},
                             std::move(type));
       }
-      AddType(name, version, duckdb::LogicalType::STRUCT(std::move(fields)),
+      AddType(name, version.Hash(),
+              duckdb::LogicalType::STRUCT(std::move(fields)),
               std::move(remote));
     }
   }
@@ -333,7 +336,8 @@ class SchemaReader final {
     for (size_t row = 0; row != columns.Rows();) {
       const auto name = columns.Value(row, Field::Relation);
       auto own = std::make_unique<PostgresOwn>();
-      auto object = Relation(columns, row, *own);
+      absl::StableHasher version;
+      auto object = Relation(columns, row, *own, version);
       irs::containers::FlatHashMap<int32_t, uint32_t> positions;
       for (;
            row != columns.Rows() && columns.Value(row, Field::Relation) == name;
@@ -342,15 +346,16 @@ class SchemaReader final {
           positions.emplace(
             NumberOf<int32_t>(columns.Value(row, Field::Number), 0),
             static_cast<uint32_t>(object.columns.size()));
-          AddColumn(columns, row, object, *own);
+          AddColumn(columns, row, object, *own, version);
         }
       }
       for (; key < keys.Rows() && keys.Value(key, 0) <= name; ++key) {
         if (keys.Value(key, 0) == name) {
           AddKey(keys.Value(key, 1) == "p", keys.Value(key, 2), positions,
-                 object);
+                 object, version);
         }
       }
+      object.version = version.Hash();
       object.own = std::move(own);
       _found(std::move(object));
     }
@@ -383,7 +388,7 @@ class SchemaReader final {
   }
 
   RemoteObject Relation(const irs::pg::Result& columns, size_t row,
-                        PostgresOwn& own) const {
+                        PostgresOwn& own, absl::StableHasher& version) const {
     const char kind = LetterOf(columns.Value(row, Field::Kind));
     const bool has_children = columns.Value(row, Field::HasChildren) == "t";
     const auto pages = NumberOf<int64_t>(columns.Value(row, Field::Pages), 0);
@@ -393,8 +398,7 @@ class SchemaReader final {
       .comment = std::string{columns.Value(row, Field::Comment)},
     };
     AppendPath(kPostgresDialect, own.from, object.path);
-    object.version = absl::HashOf(uint64_t{3}, kind, has_children,
-                                  std::string_view{object.comment});
+    version.Add(kind, has_children, object.comment);
     if (kind == 'v') {
       object.kind = catalog::RemoteKind::View;
       return object;
@@ -421,9 +425,10 @@ class SchemaReader final {
   }
 
   void AddColumn(const irs::pg::Result& columns, size_t row,
-                 RemoteObject& object, PostgresOwn& own) const {
+                 RemoteObject& object, PostgresOwn& own,
+                 absl::StableHasher& version) const {
     for (size_t i = Field::Column; i != Field::Comment; ++i) {
-      object.version = absl::HashOf(object.version, columns.Value(row, i));
+      version.Add(columns.Value(row, i));
     }
     const auto type_name = columns.Value(row, Field::Type);
     auto& remote = own.types.emplace_back();
@@ -437,7 +442,7 @@ class SchemaReader final {
         .kind = LetterOf(columns.Value(row, Field::TypeKind)),
         .element_kind = LetterOf(columns.Value(row, Field::ElementKind)),
       },
-      remote, object.version);
+      remote, version);
     const auto name = columns.Value(row, Field::Column);
     auto quoted = QuotedName(kPostgresDialect, name);
     const auto cast = PostgresReadCast(type, remote);
@@ -466,7 +471,7 @@ class SchemaReader final {
   static void AddKey(
     bool primary, std::string_view numbers,
     const irs::containers::FlatHashMap<int32_t, uint32_t>& positions,
-    RemoteObject& object) {
+    RemoteObject& object, absl::StableHasher& version) {
     auto& key = object.keys.emplace_back();
     for (const std::string_view number :
          absl::StrSplit(numbers, absl::ByAnyChar("{,}"), absl::SkipEmpty{})) {
@@ -476,7 +481,7 @@ class SchemaReader final {
       }
     }
     object.primary_key |= primary;
-    object.version = absl::HashOf(object.version, primary, numbers);
+    version.Add(primary, numbers);
   }
 
   const std::string_view _schema;
@@ -714,7 +719,7 @@ class PostgresSession final : public SqlSession {
   void ReadSchema(RemoteCall& call, std::string_view schema, Found found,
                   absl::FunctionRef<void(const SchemaReader&)> read) const {
     const auto type_of = [&](const PostgresTypeRow& row, PostgresType& type,
-                             uint64_t& version) {
+                             absl::StableHasher& version) {
       return FromPostgres(
         row, type, [&](std::string_view of, std::string_view name) {
           const auto* named =
@@ -723,7 +728,7 @@ class PostgresSession final : public SqlSession {
                                     nullptr, catalog::NameSet::Types)
               .get();
           if (named) {
-            version = absl::HashOf(version, named->version);
+            version.Add(named->version);
           }
           return named;
         });

@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 
 #include <optional>
 #include <span>
@@ -28,8 +29,10 @@
 #include "iresearch/analysis/tokenizers/shingle.hpp"
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/parser/query_parser.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/spaces.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "server/function/search/ts_common.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -54,9 +57,7 @@ std::vector<WsToken> LexWebsearch(std::string_view text) {
   size_t i = 0;
   const size_t n = text.size();
   while (i < n) {
-    while (i < n && std::isspace(static_cast<unsigned char>(text[i]))) {
-      ++i;
-    }
+    i = irs::SkipSpaces(text, i);
     if (i >= n) {
       break;
     }
@@ -65,7 +66,7 @@ std::vector<WsToken> LexWebsearch(std::string_view text) {
     if (text[i] == '-') {
       neg = true;
       ++i;
-      if (i >= n || std::isspace(static_cast<unsigned char>(text[i]))) {
+      if (i >= n || absl::ascii_isspace(text[i])) {
         // lone '-' -- ignore
         continue;
       }
@@ -94,8 +95,7 @@ std::vector<WsToken> LexWebsearch(std::string_view text) {
     }
 
     size_t start = i;
-    while (i < n && !std::isspace(static_cast<unsigned char>(text[i])) &&
-           text[i] != '"') {
+    while (i < n && !absl::ascii_isspace(text[i]) && text[i] != '"') {
       ++i;
     }
     if (i == start) {
@@ -147,9 +147,7 @@ std::vector<std::vector<WsToken>> GroupWebsearch(
 void ParseWebsearchQuery(std::string_view text,
                          const SearchColumnInfo& column_info,
                          const FilterContext& ctx, BoolTarget parent) {
-  const auto type = column_info.logical_type.id();
-  const bool is_text = type == duckdb::LogicalTypeId::VARCHAR ||
-                       type == duckdb::LogicalTypeId::BLOB;
+  const bool is_text = IsText(column_info.logical_type.id());
   auto groups = GroupWebsearch(LexWebsearch(text));
   if (is_text) {
     const auto is_blank = [&](const WsToken& tok) {
@@ -277,10 +275,7 @@ class IndexFields final : public irs::ParserContext::FieldProvider {
   }
 
   const SearchColumnInfo* Find(irs::field_id field) const {
-    const auto it = absl::c_find_if(_held, [&](const SearchColumnInfo& info) {
-      return info.field_id == field;
-    });
-    return it == _held.end() ? nullptr : &*it;
+    return irs::FindBy(_held, &SearchColumnInfo::field_id, field);
   }
 
  private:

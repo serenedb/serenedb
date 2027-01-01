@@ -207,14 +207,15 @@ TEST_P(NGramSimilarityFilterTestCase, boost) {
   // with boost
   {
     irs::score_t boost = 1.5f;
+    CustomNGramScorer sort;
 
     // no terms, return empty query
     {
       irs::ByNGramSimilarity q;
       q.SetBoost(boost);
 
-      tests::PreparedFilter prepared{*tests::Optimized(std::move(q)), segment,
-                                     nullptr};
+      tests::PreparedFilter prepared{*tests::Optimized(std::move(q), &sort),
+                                     segment, nullptr};
       ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
     }
 
@@ -223,8 +224,8 @@ TEST_P(NGramSimilarityFilterTestCase, boost) {
       irs::ByNGramSimilarity q = MakeFilter(kFieldFieldId, {"1", "2"}, 0.5f);
       q.SetBoost(boost);
 
-      tests::PreparedFilter prepared{*tests::Optimized(std::move(q)), segment,
-                                     nullptr};
+      tests::PreparedFilter prepared{*tests::Optimized(std::move(q), &sort),
+                                     segment, nullptr};
       ASSERT_EQ(boost, prepared.Query(0)->Boost());
     }
 
@@ -234,8 +235,8 @@ TEST_P(NGramSimilarityFilterTestCase, boost) {
         MakeFilter(kFieldFieldId, {"1", "2", "3", "4"}, 0.5f);
       q.SetBoost(boost);
 
-      tests::PreparedFilter prepared{*tests::Optimized(std::move(q)), segment,
-                                     nullptr};
+      tests::PreparedFilter prepared{*tests::Optimized(std::move(q), &sort),
+                                     segment, nullptr};
       ASSERT_EQ(boost, prepared.Query(0)->Boost());
     }
   }

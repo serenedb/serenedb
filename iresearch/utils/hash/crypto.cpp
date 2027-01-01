@@ -21,7 +21,11 @@
 #include "iresearch/utils/hash/crypto.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <openssl/crypto.h>
+#include <openssl/err.h>
+
+#include <cstring>
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/hash/multi_buffer.hpp"
@@ -64,16 +68,6 @@ Digest<Hash::kDigestSize> Hmac(std::span<const uint8_t> key,
   return outer.Finish();
 }
 
-template<typename Hash>
-void HashEachRow(std::span<const std::string_view> messages,
-                 std::span<Digest<Hash::kDigestSize>> digests) noexcept {
-  for (size_t i = 0; i < messages.size(); ++i) {
-    Hash hash;
-    hash.Update(messages[i]);
-    hash.Finish(digests[i]);
-  }
-}
-
 #if defined(__x86_64__)
 
 IRS_TARGET_AVX512 void Md5Avx512(std::span<const std::string_view> messages,
@@ -97,14 +91,24 @@ IRS_TARGET_AVX512 void Sha256Avx512(
 
 }  // namespace
 
+std::string LastOpenSslError() {
+  const auto code = ERR_get_error();
+  ERR_clear_error();
+  if (const auto* reason = ERR_reason_error_string(code)) {
+    return reason;
+  }
+  if (ERR_SYSTEM_ERROR(code)) {
+    return std::strerror(ERR_GET_REASON(code));
+  }
+  return absl::StrCat("SSL error code ", code);
+}
+
 void multi_buffer::Md5Baseline(std::span<const std::string_view> messages,
                                std::span<Digest<Md5::kDigestSize>> digests) {
 #if defined(__AVX2__)
   Lanes<Md5Kernel<8>>::Hash(messages, digests);
-#elif defined(__aarch64__) && defined(__ARM_NEON)
-  Lanes<Md5Kernel<4>>::Hash(messages, digests);
 #else
-  HashEachRow<Md5>(messages, digests);
+  Lanes<Md5Kernel<4>>::Hash(messages, digests);
 #endif
 }
 
@@ -156,7 +160,7 @@ void Sha1::HashEach(std::span<const std::string_view> messages,
     return;
   }
 #endif
-  HashEachRow<Sha1>(messages, digests);
+  Sha1::HashEachRow(messages, digests);
 }
 
 template<>
@@ -169,7 +173,7 @@ void Sha256::HashEach(std::span<const std::string_view> messages,
     return;
   }
 #endif
-  HashEachRow<Sha256>(messages, digests);
+  Sha256::HashEachRow(messages, digests);
 }
 
 Digest<Md5::kDigestSize> HmacMd5(std::span<const uint8_t> key,

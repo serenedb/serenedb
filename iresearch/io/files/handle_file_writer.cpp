@@ -54,10 +54,6 @@ FileWriteWindow HandleFileWriter::Window() {
   return {buffer.get(), BUFFER_SIZE};
 }
 
-void HandleFileWriter::Commit(idx_t nr_bytes, uint32_t crc32c) {
-  Write(buffer.get(), nr_bytes);
-}
-
 bool HandleFileWriter::Append(const_data_ptr_t data, idx_t nr_bytes) {
   Write(data, nr_bytes);
   return true;
@@ -80,10 +76,7 @@ void HandleFileWriter::Abort() noexcept {
     return;
   }
   if (!sequential) {
-    try {
-      handle->AbortWrite();
-    } catch (std::exception&) {  // NOLINT
-    }
+    handle->AbortWriteQuietly();
   }
   handle.reset();
 }

@@ -122,7 +122,7 @@ Type TypeOf(std::string_view keyword, const ParsedFunction& function,
 }  // namespace
 
 FunctionClause PEGTransformerFactory::Merge(
-  std::vector<FunctionClause> clauses) {
+  const std::vector<FunctionClause>& clauses) {
   FunctionClause merged;
   for (auto& clause : clauses) {
     auto& given = merged.attributes;
@@ -211,7 +211,7 @@ FunctionWithType PEGTransformerFactory::TransformMacroDefinition(
   }
   if (const auto* quoted =
         in_sql && !body.text.empty() ? TextOf(function) : nullptr) {
-    function.body = std::string{*quoted};
+    function.body = *quoted;
   } else {
     result.text = std::move(body.text);
   }
@@ -340,16 +340,6 @@ FunctionClause PEGTransformerFactory::TransformVolatilityClause(
   PEGTransformer& transformer, ParseResult& parse_result) {
   return {.attributes = {.volatility = EnumFromString<Volatility>(
                            KeywordsOf(parse_result))}};
-}
-
-FunctionClause PEGTransformerFactory::TransformStrictClause(
-  PEGTransformer& transformer) {
-  return {.attributes = {.strict = true}};
-}
-
-FunctionClause PEGTransformerFactory::TransformNotStrictClause(
-  PEGTransformer& transformer) {
-  return {.attributes = {.strict = false}};
 }
 
 FunctionClause PEGTransformerFactory::TransformLanguageClause(

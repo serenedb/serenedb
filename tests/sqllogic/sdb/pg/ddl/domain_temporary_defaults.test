@@ -1,0 +1,52 @@
+statement ok
+CREATE TEMPORARY MACRO tomorrow(d) AS d + 1;
+
+statement ok
+CREATE DOMAIN deadline AS date DEFAULT DATE '2024-02-29';
+
+statement ok
+CREATE TABLE tasks(id int, due deadline);
+
+statement error
+ALTER DOMAIN deadline SET DEFAULT pg_temp.tomorrow(DATE '2024-02-29');
+----
+db error: ERROR: cannot use temporary function pg_temp.tomorrow(unknown) in permanent domain "deadline"
+
+
+statement error
+ALTER DOMAIN deadline ADD CONSTRAINT later
+  CHECK (VALUE > pg_temp.tomorrow(DATE '2024-02-28')) NOT VALID;
+----
+db error: ERROR: cannot use temporary function pg_temp.tomorrow(unknown) in permanent domain "deadline"
+
+
+statement error
+ALTER DOMAIN deadline ADD NULL;
+----
+db error: ERROR: a domain constraint must be NOT NULL or CHECK
+
+
+statement error
+ALTER DOMAIN deadline SET SCHEMA pg_temp;
+----
+db error: ERROR: cannot move objects into or out of temporary schemas
+
+
+statement ok
+DROP MACRO pg_temp.tomorrow;
+
+statement ok
+INSERT INTO tasks(id) VALUES (1);
+
+statement ok
+ALTER DOMAIN deadline SET DEFAULT DATE '2024-03-01';
+
+statement ok
+INSERT INTO tasks(id) VALUES (2);
+
+query
+SELECT id, due FROM tasks ORDER BY id;
+----
+id	due
+1	2024-02-29
+2	2024-03-01

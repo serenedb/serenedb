@@ -1,0 +1,213 @@
+# A sequence can be read like a table of one row.
+statement ok
+CREATE SEQUENCE sfs_s START 5 INCREMENT 2;
+
+
+query
+SELECT last_value, is_called FROM sfs_s;
+----
+last_value	is_called
+5	f
+
+
+query
+SELECT nextval('sfs_s') AS a, nextval('sfs_s') AS b;
+----
+a	b
+5	7
+
+
+query
+SELECT last_value, is_called, log_cnt >= 0 AS counts FROM sfs_s;
+----
+last_value	is_called	counts
+7	t	t
+
+
+query
+SELECT q.last_value + 1 AS next, count(*) OVER () AS n FROM sfs_s AS q WHERE q.is_called;
+----
+next	n
+8	1
+
+
+query
+SELECT x, y FROM sfs_s AS q (x, y);
+----
+x	y
+7	<slt:ignore>
+
+
+query
+SELECT count(*) AS n FROM sfs_s a, sfs_s b WHERE a.last_value = b.last_value;
+----
+n
+1
+
+
+statement ok
+PREPARE sfs_p AS SELECT last_value FROM sfs_s;
+
+
+query
+EXECUTE sfs_p;
+----
+last_value
+7
+
+
+query
+SELECT setval('sfs_s', 41, false) AS v;
+----
+v
+41
+
+
+query
+EXECUTE sfs_p;
+----
+last_value
+41
+
+
+query
+SELECT last_value, is_called FROM sfs_s;
+----
+last_value	is_called
+41	f
+
+
+# A view reads it with the rights of its owner, and depends on it.
+statement ok
+CREATE VIEW sfs_v AS SELECT last_value, is_called FROM sfs_s;
+
+
+statement error
+DROP SEQUENCE sfs_s;
+----
+db error: ERROR: cannot drop sequence sfs_s because other objects depend on it
+DETAIL: view sfs_v depends on sequence sfs_s
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER SEQUENCE sfs_s RENAME TO sfs_renamed;
+
+
+query
+SELECT * FROM sfs_v;
+----
+last_value	is_called
+41	f
+
+
+query
+SELECT pg_get_viewdef('sfs_v') LIKE '%sfs_renamed%' AS follows;
+----
+follows
+t
+
+
+statement ok
+CREATE ROLE sfs_role;
+
+
+statement ok
+GRANT SELECT ON sfs_v TO sfs_role;
+
+
+statement ok
+GRANT USAGE ON SEQUENCE sfs_renamed TO sfs_role;
+
+
+statement ok
+SET ROLE sfs_role;
+
+
+statement error
+SELECT last_value FROM sfs_renamed;
+----
+db error: ERROR: permission denied for sequence sfs_renamed
+
+
+query
+SELECT * FROM sfs_v;
+----
+last_value	is_called
+41	f
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+GRANT SELECT ON SEQUENCE sfs_renamed TO sfs_role;
+
+
+statement ok
+SET ROLE sfs_role;
+
+
+query
+SELECT last_value FROM sfs_renamed;
+----
+last_value
+41
+
+
+statement ok
+RESET ROLE;
+
+
+# The sequence of a serial column, and a temporary one.
+statement ok
+CREATE TABLE sfs_t (id SERIAL PRIMARY KEY, v TEXT);
+
+
+statement ok
+INSERT INTO sfs_t (v) VALUES ('a'), ('b'), ('c');
+
+
+query
+SELECT last_value, is_called, (SELECT max(id) FROM sfs_t) AS newest FROM sfs_t_id_seq;
+----
+last_value	is_called	newest
+3	t	3
+
+
+statement ok
+CREATE TEMP SEQUENCE sfs_temp;
+
+
+query
+SELECT last_value, is_called FROM pg_temp.sfs_temp;
+----
+last_value	is_called
+1	f
+
+
+statement error
+COPY sfs_t_id_seq TO STDOUT;
+----
+db error: ERROR: cannot copy from sequence "sfs_t_id_seq"
+
+
+statement error (cannot change sequence|cannot open relation) "sfs_t_id_seq"
+UPDATE sfs_t_id_seq SET last_value = 10;
+
+
+statement error (42703)
+SELECT nothing FROM sfs_t_id_seq;
+
+
+statement ok
+DROP TABLE sfs_t;
+
+
+statement ok
+DROP SEQUENCE sfs_renamed CASCADE;
+
+
+statement ok
+DROP ROLE sfs_role;

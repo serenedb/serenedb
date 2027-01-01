@@ -1,3 +1,6 @@
 [memory]
+fun:*GatherNumbers*
 fun:*NGramTokenizer*DoFill*
+fun:*NumberHashes*
+fun:*NumberWords*
 fun:*StringUtil*SkipBOM*

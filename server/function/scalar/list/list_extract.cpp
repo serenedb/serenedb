@@ -13,17 +13,14 @@
 
 #include "iresearch/types/statistics/list.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
-#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/executor/binary.hpp"
-#include "iresearch/vector/flat.hpp"
-#include "iresearch/vector/list.hpp"
-#include "iresearch/vector/selection.hpp"
-#include "iresearch/vector/validity_mask.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/function/scalar/list/functions.hpp"
+#include "server/function/scalar/list/take_rows.hpp"
 #include "server/function/scalar/nested_functions.hpp"
 #include "server/function/scalar/string/string_common.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -75,8 +72,9 @@ static bool IsFirstOfSingleElementLists(const Vector& list,
       ConstantVector::IsNull(offsets) ||
       ConstantVector::GetData<int64_t>(offsets)[0] != first ||
       list.GetVectorType() != VectorType::FLAT_VECTOR ||
-      FlatVector::Validity(list).CanHaveNull() ||
-      ListVector::GetListSize(list) != count) {
+      !FlatVector::Validity(list).CannotHaveNull() ||
+      ListVector::GetListSize(list) != count ||
+      ListVector::GetChild(list).GetVectorType() != VectorType::FLAT_VECTOR) {
     return false;
   }
   auto entries = FlatVector::GetData<list_entry_t>(list);
@@ -85,28 +83,6 @@ static bool IsFirstOfSingleElementLists(const Vector& list,
     single &= entries[i].length == 1 && entries[i].offset == i;
   }
   return single;
-}
-
-void SliceListElements(Vector& result, const Vector& child,
-                       SelectionVector& selected, idx_t matches,
-                       const ValidityMask& validity, idx_t count) {
-  if (matches == count) {
-    result.Slice(child, selected, count);
-    return;
-  }
-  if (!matches) {
-    ConstantVector::SetNull(result, count_t(count));
-    return;
-  }
-
-  FlatVector::SetSize(result, matches + 1);
-  result.Copy(child, selected, 0, 0, matches);
-  FlatVector::SetNull(result, matches, true);
-  idx_t next = 0;
-  for (idx_t row = 0; row < count; ++row) {
-    selected.set_index(row, validity.RowIsValidUnsafe(row) ? next++ : matches);
-  }
-  result.Slice(selected, count);
 }
 
 template<bool FromZero>
@@ -121,31 +97,16 @@ static void ExecuteListExtract(Vector& result, const Vector& list,
 
   const auto list_entries = list.Values<list_entry_t>();
   const auto offsets_entries = offsets.Values<int64_t>();
-  SelectionVector selected(count);
-  ValidityMask validity(count);
-  idx_t matches = 0;
-  for (idx_t i = 0; i < count; i++) {
-    const auto list_entry = list_entries[i];
-    const auto offsets_entry = offsets_entries[i];
-
-    if (!list_entry.IsValid() || !offsets_entry.IsValid()) {
-      validity.SetInvalid(i);
-      continue;
-    }
-
-    const auto child_offset =
-      FromZero
-        ? TryGetVectorOffset(list_entry.GetValue(), offsets_entry.GetValue())
-        : TryGetChildOffset(list_entry.GetValue(), offsets_entry.GetValue());
-
-    if (!child_offset.IsValid()) {
-      validity.SetInvalid(i);
-      continue;
-    }
-    selected.set_index(matches++, child_offset.GetIndex());
-  }
-  SliceListElements(result, ListVector::GetChild(list), selected, matches,
-                    validity, count);
+  TakeRowsOrNull(
+    result, ListVector::GetChild(list), count, [&](idx_t row) -> optional_idx {
+      const auto entry = list_entries[row];
+      const auto offset = offsets_entries[row];
+      if (!entry.IsValid() || !offset.IsValid()) {
+        return optional_idx::Invalid();
+      }
+      return FromZero ? TryGetVectorOffset(entry.GetValue(), offset.GetValue())
+                      : TryGetChildOffset(entry.GetValue(), offset.GetValue());
+    });
 }
 
 static void ExecuteStringExtract(Vector& result, const Vector& input_vector,
@@ -177,7 +138,8 @@ static void ListExtractFunction(DataChunk& args, ExpressionState& state,
       ConstantVector::SetNull(result, count_t(count));
       break;
     default:
-      throw NotImplementedException("Specifier type not implemented");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Specifier type not implemented"));
   }
 }
 
@@ -220,7 +182,8 @@ static std::unique_ptr<FunctionData> StringExtractBind(
   if (!index_value) {
     // the index is a constant that cannot be converted to an integer at all -
     // report that directly
-    throw ConversionException(error);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG(error));
   }
   if (index_value->IsNull() ||
       !SubstringInSupportedRange(BigIntValue::Get(*index_value), 1)) {
@@ -244,52 +207,28 @@ static std::unique_ptr<BaseStatistics> ListExtractStats(
 }
 
 ScalarFunctionSet ListExtractFun::GetFunctions() {
-  ScalarFunctionSet list_extract_set("list_extract");
-
-  // the arguments and return types are actually set in the binder function
-  ScalarFunction lfun(
-    {LogicalType::LIST(LogicalType::TEMPLATE("T")), LogicalType::BIGINT},
-    LogicalType::TEMPLATE("T"), ListExtractFunction, ListExtractBind,
-    ListExtractStats);
-
-  lfun.GetSignature().GetParameter(0).SetName("list");
-  lfun.GetSignature().GetParameter(1).SetName("index");
-
-  ScalarFunction sfun({LogicalType::VARCHAR, LogicalType::BIGINT},
-                      LogicalType::VARCHAR, ListExtractFunction,
-                      StringExtractBind);
-  sfun.GetSignature().GetParameter(0).SetName("string");
-  sfun.GetSignature().GetParameter(1).SetName("index");
-
-  lfun.SetFallible();
-  list_extract_set.AddFunction(lfun);
-  list_extract_set.AddFunction(sfun);
-  return list_extract_set;
+  ScalarFunctionSet functions;
+  const auto element = LogicalType::TEMPLATE("T");
+  ScalarFunction list({}, element, ListExtractFunction, ListExtractBind,
+                      ListExtractStats);
+  list.GetSignature()
+    .AddParameter("list", LogicalType::LIST(element))
+    .AddParameter("index", LogicalType::BIGINT);
+  functions.AddFunction(std::move(list));
+  ScalarFunction string({}, LogicalType::VARCHAR, ListExtractFunction,
+                        StringExtractBind);
+  string.GetSignature()
+    .AddParameter("string", LogicalType::VARCHAR)
+    .AddParameter("index", LogicalType::BIGINT);
+  functions.AddFunction(std::move(string));
+  return functions;
 }
 
 ScalarFunctionSet ArrayExtractFun::GetFunctions() {
-  ScalarFunctionSet array_extract_set("array_extract");
-
-  // the arguments and return types are actually set in the binder function
-  ScalarFunction lfun(
-    {LogicalType::LIST(LogicalType::TEMPLATE("T")), LogicalType::BIGINT},
-    LogicalType::TEMPLATE("T"), ListExtractFunction, ListExtractBind,
-    ListExtractStats);
-
-  lfun.GetSignature().GetParameter(0).SetName("list");
-  lfun.GetSignature().GetParameter(1).SetName("index");
-
-  ScalarFunction sfun({}, LogicalType::VARCHAR, ListExtractFunction,
-                      StringExtractBind);
-  sfun.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("index", LogicalType::BIGINT);
-
-  array_extract_set.AddFunction(lfun);
-  array_extract_set.AddFunction(sfun);
-  array_extract_set.AddFunction(GetKeyExtractFunction());
-  array_extract_set.AddFunction(GetIndexExtractFunction());
-  return array_extract_set;
+  auto functions = ListExtractFun::GetFunctions();
+  functions.AddFunction(GetKeyExtractFunction());
+  functions.AddFunction(GetIndexExtractFunction());
+  return functions;
 }
 
 }  // namespace duckdb

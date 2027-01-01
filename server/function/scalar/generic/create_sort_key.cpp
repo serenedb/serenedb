@@ -16,7 +16,8 @@
 #include <vector>
 
 #include "iresearch/types/type_util.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/scalar/generic/functions.hpp"
@@ -59,9 +60,9 @@ std::unique_ptr<FunctionData> CreateSortKeyBind(
   auto& function = input.GetBoundFunction();
 
   if (arguments.size() % 2 != 0) {
-    throw BinderException(
-      "Arguments to create_sort_key must be [key1, sort_specifier1, key2, "
-      "sort_specifier2, ...]");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("Arguments to create_sort_key must be [key1, "
+                            "sort_specifier1, key2, sort_specifier2, ...]"));
   }
   auto result = std::make_unique<SortKeyBindData>();
   for (idx_t i = 1; i < arguments.size(); i += 2) {

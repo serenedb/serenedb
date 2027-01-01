@@ -31,3 +31,67 @@ FROM t
 ----
 missing	all_rows	odd_rows	odd_items	all_items
 0	8390656	4196352	4196352	8390656
+
+
+statement ok
+CREATE TABLE lookups AS
+SELECT i,
+       MAP {'a': 'text that is not inlined ' || i, 'b': NULL} AS texts,
+       MAP {'a': [i, i + 1], 'b': [NULL, i]} AS lists,
+       MAP {'a': [i, i + 1]::BIGINT[2], 'b': [NULL, i]::BIGINT[2]} AS arrays,
+       MAP {'a': {'n': i, 's': ['text that is not inlined ' || i]}, 'b': {'n': NULL, 's': NULL}} AS structs,
+       CASE i % 3 WHEN 0 THEN 'a' WHEN 1 THEN 'b' ELSE 'absent' END AS k,
+       i % 4 AS at
+FROM range(5000) r(i)
+
+query
+SELECT count(*) FILTER (WHERE texts[k] IS DISTINCT FROM CASE k WHEN 'a' THEN 'text that is not inlined ' || i END) AS wrong_texts,
+       count(*) FILTER (WHERE lists[k] IS DISTINCT FROM CASE k WHEN 'a' THEN [i, i + 1] WHEN 'b' THEN [NULL, i] END) AS wrong_lists,
+       count(*) FILTER (WHERE arrays[k] IS DISTINCT FROM CASE k WHEN 'a' THEN [i, i + 1]::BIGINT[2] WHEN 'b' THEN [NULL, i]::BIGINT[2] END) AS wrong_arrays,
+       count(*) FILTER (WHERE structs[k] IS DISTINCT FROM CASE k WHEN 'a' THEN {'n': i, 's': ['text that is not inlined ' || i]} WHEN 'b' THEN {'n': NULL, 's': NULL} END) AS wrong_structs,
+       count(*) FILTER (WHERE (MAP {'a': 7, 'b': NULL})[k] IS DISTINCT FROM CASE k WHEN 'a' THEN 7 END) AS wrong_constants
+FROM lookups
+----
+wrong_texts	wrong_lists	wrong_arrays	wrong_structs	wrong_constants
+0	0	0	0	0
+
+query
+SELECT count(*) FILTER (WHERE element_at(texts, k) IS DISTINCT FROM CASE k WHEN 'a' THEN ['text that is not inlined ' || i] WHEN 'b' THEN [NULL] ELSE [] END) AS wrong_texts,
+       count(*) FILTER (WHERE element_at(lists, k) IS DISTINCT FROM CASE k WHEN 'a' THEN [[i, i + 1]] WHEN 'b' THEN [[NULL, i]] ELSE [] END) AS wrong_lists,
+       count(*) FILTER (WHERE element_at(arrays, k) IS DISTINCT FROM CASE k WHEN 'a' THEN [[i, i + 1]::BIGINT[2]] WHEN 'b' THEN [[NULL, i]::BIGINT[2]] ELSE [] END) AS wrong_arrays,
+       count(*) FILTER (WHERE element_at(structs, k) IS DISTINCT FROM CASE k WHEN 'a' THEN [{'n': i, 's': ['text that is not inlined ' || i]}] WHEN 'b' THEN [{'n': NULL, 's': NULL}] ELSE [] END) AS wrong_structs,
+       count(*) FILTER (WHERE element_at(MAP {'a': 7, 'b': NULL}, k) IS DISTINCT FROM CASE k WHEN 'a' THEN [7] WHEN 'b' THEN [NULL] ELSE [] END) AS wrong_constants
+FROM lookups
+----
+wrong_texts	wrong_lists	wrong_arrays	wrong_structs	wrong_constants
+0	0	0	0	0
+
+query
+SELECT count(*) FILTER (WHERE map_values(texts)[at] IS DISTINCT FROM CASE at WHEN 1 THEN 'text that is not inlined ' || i END) AS wrong_texts,
+       count(*) FILTER (WHERE map_values(lists)[at] IS DISTINCT FROM CASE at WHEN 1 THEN [i, i + 1] WHEN 2 THEN [NULL, i] END) AS wrong_lists,
+       count(*) FILTER (WHERE map_values(arrays)[at] IS DISTINCT FROM CASE at WHEN 1 THEN [i, i + 1]::BIGINT[2] WHEN 2 THEN [NULL, i]::BIGINT[2] END) AS wrong_arrays,
+       count(*) FILTER (WHERE map_values(structs)[at] IS DISTINCT FROM CASE at WHEN 1 THEN {'n': i, 's': ['text that is not inlined ' || i]} WHEN 2 THEN {'n': NULL, 's': NULL} END) AS wrong_structs,
+       count(*) FILTER (WHERE ([7, NULL])[at] IS DISTINCT FROM CASE at WHEN 1 THEN 7 END) AS wrong_constants
+FROM lookups
+----
+wrong_texts	wrong_lists	wrong_arrays	wrong_structs	wrong_constants
+0	0	0	0	0
+
+query
+SELECT sum(length(texts[k])) AS texts, sum(lists[k][2]) AS lists, sum(arrays[k][2]) AS arrays, sum(length(structs[k].s[1])) AS structs,
+       count(*) FILTER (WHERE texts['a'] = 'text that is not inlined ' || i AND lists['b'] = [NULL, i] AND arrays['a'] = [i, i + 1]::BIGINT[2] AND (structs['a']).n = i) AS unchanged
+FROM lookups
+----
+texts	lists	arrays	structs	unchanged
+47971	8335000	8335000	47971	5000
+
+query
+SELECT texts['absent'] AS no_text, texts['a'] AS a_text, lists['b'] AS a_list, arrays['absent'] AS no_array, element_at(structs, 'a') AS structs, element_at(texts, 'absent') AS no_texts
+FROM lookups
+WHERE i = 4999
+----
+no_text	a_text	a_list	no_array	structs	no_texts
+NULL	text that is not inlined 4999	{NULL,4999}	NULL	{"(4999,\\"{\\"\\"text that is not inlined 4999\\"\\"}\\")"}	{}
+
+statement ok
+DROP TABLE lookups

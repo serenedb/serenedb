@@ -59,7 +59,6 @@ MEMBER_KEYS = {
     "base",
     "default",
     "equals_skip",
-    "hash_skip",
     "named",
     "accessor",
     "accessor_mut",
@@ -188,7 +187,11 @@ class TextMember(Member):
         self.value = entry.get("value")
 
     def write(self):
-        return "" if self.value else super().write()
+        if self.value:
+            return ""
+        if self.optional and not self.parts:
+            return f"\tif ({self.written}) {{\n\t{super().write()}\t}}\n"
+        return super().write()
 
     def read(self, target=""):
         return f"{self.local} = {self.value};\n" if self.value else super().read(target)

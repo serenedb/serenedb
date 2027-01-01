@@ -22,35 +22,9 @@
 
 namespace duckdb {
 
-struct ListArgFunctor {
-  static Vector& GetList(Vector& list) { return list; }
-  static idx_t GetListSize(Vector& list) {
-    return ListVector::GetListSize(list);
-  }
-  static Vector& GetEntry(Vector& list) {
-    return ListVector::GetChildMutable(list);
-  }
-};
-
-struct ContainsFunctor {
-  static inline bool Initialize() { return false; }
-  static inline bool UpdateResultEntries(idx_t child_idx) { return true; }
-};
-
-struct PositionFunctor {
-  static inline int32_t Initialize() { return 0; }
-  static inline int32_t UpdateResultEntries(idx_t child_idx) {
-    return UnsafeNumericCast<int32_t>(child_idx + 1);
-  }
-};
-
 struct MapUtil {
   static void ReinterpretMap(Vector& target, const Vector& other);
 };
-
-void SliceListElements(Vector& result, const Vector& child,
-                       SelectionVector& selected, idx_t matches,
-                       const ValidityMask& validity, idx_t count);
 
 void StructPackFunction(DataChunk& args, ExpressionState& state,
                         Vector& result);

@@ -11,6 +11,8 @@
 
 #include "server/planner/expression_binder/qualify.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -48,14 +50,11 @@ BindResult QualifyBinder::BindColumnRef(
     return alias_result;
   }
 
-  return BindResult(BinderException(*expr_ptr,
-                                    "Referenced column %s not found in FROM "
-                                    "clause and can't find in alias map.",
-                                    expr_string));
-}
-
-bool QualifyBinder::ClaimsAlias(ColumnRefExpression& colref) {
-  return column_alias_binder.DoesColumnAliasExist(binder, colref);
+  return BIND_ERROR(
+    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    ERR_MSG("Referenced column ", expr_string,
+            " not found in FROM clause and can't find in alias map."),
+    CURSOR_POS(*expr_ptr));
 }
 
 }  // namespace duckdb

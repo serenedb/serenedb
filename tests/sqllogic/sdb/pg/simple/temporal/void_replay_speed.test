@@ -1,0 +1,55 @@
+statement ok
+CREATE TABLE void_replay(hero TEXT, landed TIMESTAMP, respawn TIMESTAMP_NS);
+
+statement count 6
+INSERT INTO void_replay VALUES
+    ('Pudge', '1970-01-01 00:01:02.321', '1970-01-01 00:02:59.999999999'),
+    ('Chinchopa', '1970-01-01 00:02:02.321', '1970-01-01 00:03:00.000000001'),
+    ('Rubick', '1970-01-01 00:04:02.322', '1970-01-01 00:05:00'),
+    ('Techies', '1970-01-01 00:04:02.323', 'infinity'),
+    ('Faceless Void', '1970-01-01 00:04:02.323456', '1970-01-01 00:05:00.001'),
+    ('Riki', NULL, NULL);
+
+statement ok
+VACUUM (FLUSH_TABLE) void_replay;
+
+query
+SELECT strftime(landed, '%Y-%m-%d %Hh %Ss') AS broken_clock, string_agg(hero, ',' ORDER BY hero) AS heroes
+FROM void_replay GROUP BY broken_clock ORDER BY broken_clock NULLS LAST;
+----
+broken_clock	heroes
+1970-01-01 00h 02s	Chinchopa,Faceless Void,Pudge,Rubick,Techies
+NULL	Riki
+
+query
+SELECT 240000 // epoch_ms(date_trunc('minute', landed)) AS speed,
+       epoch(date_trunc('millisecond', landed)) AS elapsed, string_agg(hero, ',' ORDER BY hero) AS heroes
+FROM void_replay GROUP BY speed, elapsed ORDER BY elapsed NULLS LAST;
+----
+speed	elapsed	heroes
+4	62.321	Pudge
+2	122.321	Chinchopa
+1	242.322	Rubick
+1	242.323	Faceless Void,Techies
+NULL	NULL	Riki
+
+query
+SELECT epoch_ms(date_trunc('minute', landed)) * 0 AS paused,
+       epoch_us(to_timestamp(floor(epoch(landed)) / 1e8)) AS fast_forward, count(*) AS heroes
+FROM void_replay GROUP BY paused, fast_forward ORDER BY fast_forward NULLS LAST;
+----
+paused	fast_forward	heroes
+0	1	2
+0	2	3
+NULL	NULL	1
+
+query
+SELECT strftime(respawn, '%Y-%m-%d %H:%M') AS ready, string_agg(hero, ',' ORDER BY hero) AS heroes
+FROM void_replay GROUP BY ready ORDER BY ready NULLS LAST;
+----
+ready	heroes
+1970-01-01 00:02	Pudge
+1970-01-01 00:03	Chinchopa
+1970-01-01 00:05	Faceless Void,Rubick
+infinity	Techies
+NULL	Riki

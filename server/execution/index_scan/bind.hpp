@@ -126,6 +126,12 @@ struct ScanOrderSpec {
   }
 };
 
+struct DistinctHint {
+  duckdb::idx_t limit;
+  bool ends_at_limit;
+  bool reads_entries;
+};
+
 struct OffsetsRequest {
   ColumnId column_id;
   ColumnId display_id = kInvalidColumnId;
@@ -187,6 +193,7 @@ struct TsDictRequest {
   irs::DictLayout layout = irs::DictLayout::String;
   bool nulls = false;
   bool bytes = false;
+  bool lifts_fuzzy_cap = false;
 };
 
 struct TsDictSpec {
@@ -260,7 +267,8 @@ struct RelationSpec {
   }
 
   uint64_t RowGroupSize() const noexcept {
-    return row_group_size != 0 ? row_group_size : DEFAULT_ROW_GROUP_SIZE;
+    return row_group_size != 0 ? row_group_size
+                               : duckdb::DEFAULT_ROW_GROUP_SIZE;
   }
   bool IsIndex() const noexcept { return kind != ScanKind::Table; }
   bool OnTable() const noexcept { return kind != ScanKind::ViewIndex; }
@@ -286,6 +294,7 @@ struct ScanBindData final : duckdb::FunctionData {
   SearchSpec search;
   ScoreSpec score;
   std::optional<ScanOrderSpec> scan_order;
+  std::optional<DistinctHint> distinct_hint;
   std::optional<std::vector<duckdb::idx_t>> partitions_to_scan;
   OffsetsSpec offsets;
   TsDictSpec ts_dict;
@@ -314,7 +323,7 @@ struct ScanBindData final : duckdb::FunctionData {
     return relation.OnTable() && !score.vector;
   }
   bool IsMatchAll() const noexcept {
-    return search.MatchAll() && !score.vector.has_value();
+    return search.MatchAll() && !score.vector;
   }
   bool ReadsEveryRow() const noexcept {
     return IsMatchAll() && search.deferred.empty() &&

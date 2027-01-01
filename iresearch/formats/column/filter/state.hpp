@@ -16,6 +16,7 @@
 #include "iresearch/formats/column/filter/cache.hpp"
 #include "iresearch/formats/column/filter/executor.hpp"
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
+#include "iresearch/utils/error/speculate.hpp"
 
 namespace duckdb {
 
@@ -29,6 +30,14 @@ struct TableFilterState {
 
   std::unique_ptr<TableFilterCache> CreateCache(Vector& values, idx_t count);
 
+  bool Run(auto&& filter) const {
+    if (speculative) {
+      return Speculate(filter);
+    }
+    filter();
+    return true;
+  }
+
   FilterExecutor* executor;
   const ZonemapChecker* zonemap_checker;
   std::shared_ptr<TableFilterCacheIdentity> cache_identity;
@@ -40,6 +49,9 @@ struct TableFilterState {
   //! Whether a pure cache plan is available for this filter.
   bool can_cache = false;
   bool can_cache_result = false;
+  bool speculative = false;
+  bool failed = false;
+  bool has_failed = false;
 };
 
 }  // namespace duckdb

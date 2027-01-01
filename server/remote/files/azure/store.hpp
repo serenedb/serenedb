@@ -45,7 +45,9 @@ class AzureStore final : public Store {
   std::shared_ptr<const Config> Settings() const;
   const Url& Location() const noexcept { return _url; }
 
-  std::string Display(std::string_view key) const final;
+  std::string Display(std::string_view key) const final {
+    return absl::StrCat(_root, key);
+  }
   void Prepare(const Call& call, std::string& url, http::HeaderMap& headers,
                Attempts& attempts) final;
   Recovery Recover(const Call& call, const Failure& failure,
@@ -59,7 +61,7 @@ class AzureStore final : public Store {
             uint32_t max_keys, ListPage& page) final;
   void Delete(std::string_view key) final;
   bool MakeDirectory(std::string_view key) final;
-  bool DeleteTree(std::string_view key);
+  bool TryDelete(std::string_view key, bool recursive);
 
   UploadPolicy Policy() const final;
   std::string UploadBegin(std::string_view key, bool checksum,
@@ -75,13 +77,15 @@ class AzureStore final : public Store {
   std::string Put(std::string_view key, Body body, uint32_t crc, bool checksum,
                   bool exclusive) final;
 
+ protected:
+  bool AlreadyExists(const Failure& failure) const final {
+    return failure.status == 409 || failure.status == 412;
+  }
+
  private:
   void Sign(const Config& config, const Call& call, std::string_view path,
             std::string_view query, http::HeaderMap& headers) const;
   bool Refresh(const Config& failed, const void* used);
-  std::string Send(Call& call, Failure& failure, bool& ok);
-  std::string Must(Call& call);
-  void Exclusive(const Call& call, const Failure& failure) const;
   std::string Create(std::string_view key, bool exclusive);
   std::string Flush(std::string_view key, uint64_t size, bool close);
   void ListBlobs(std::string_view prefix, bool delimited,

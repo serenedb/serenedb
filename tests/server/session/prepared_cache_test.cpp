@@ -24,7 +24,8 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/prepared_cache.hpp"
 #include "server/session/prepared_statement.hpp"
@@ -36,8 +37,8 @@ namespace {
 using Cache = query::PreparedCache<std::string>;
 
 std::unique_ptr<duckdb::PreparedStatement> Statement(std::string_view sql) {
-  return std::make_unique<duckdb::PreparedStatement>(
-    duckdb::ErrorData{std::string{sql}});
+  return std::make_unique<duckdb::PreparedStatement>(irs::pg::SqlErrorData{
+    .errcode = ERRCODE_INTERNAL_ERROR, .errmsg = std::string{sql}});
 }
 
 TEST(QueryPreparedCache, HitKeepsTheStatement) {

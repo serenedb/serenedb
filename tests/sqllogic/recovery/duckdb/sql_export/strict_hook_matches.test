@@ -1,0 +1,84 @@
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE picks (slot INTEGER, hero VARCHAR, lane INTEGER, predicted INTEGER);
+
+statement ok
+INSERT INTO picks VALUES
+    (1, 'Pudge', 1, 322), (2, 'Chinchopa', 1, 5), (3, 'Rubick', 2, NULL),
+    (4, 'Riki', NULL, 44), (5, 'Roshan', 3, NULL);
+
+statement ok
+CREATE TABLE hooks (lane INTEGER, damage INTEGER);
+
+statement ok
+INSERT INTO hooks VALUES (1, 322), (1, NULL), (2, NULL), (NULL, 44), (1, 322);
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT hero, row_number() OVER () AS pick_number FROM picks ORDER BY slot DESC;
+----
+hero	pick_number
+Roshan	5
+Riki	4
+Rubick	3
+Chinchopa	2
+Pudge	1
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+query
+SELECT p.hero,
+       EXISTS (SELECT 1 FROM hooks h WHERE h.lane = p.lane) AS contested,
+       EXISTS (SELECT 1 FROM hooks h WHERE h.lane IS NOT DISTINCT FROM p.lane
+               AND h.damage IS NOT DISTINCT FROM p.predicted) AS same_replay,
+       p.predicted = ANY (SELECT h.damage FROM hooks h WHERE h.lane IS NOT DISTINCT FROM p.lane) AS called_it
+FROM picks p ORDER BY p.slot;
+----
+hero	contested	same_replay	called_it
+Pudge	t	t	t
+Chinchopa	t	f	NULL
+Rubick	t	t	NULL
+Riki	f	t	t
+Roshan	f	f	f
+
+query
+SELECT p.hero, __mark_join_marker AS called_it
+FROM picks p JOIN BY (TYPE MARK) hooks h
+ON p.lane IS NOT DISTINCT FROM h.lane AND p.predicted = h.damage
+ORDER BY p.slot;
+----
+hero	called_it
+Pudge	t
+Chinchopa	NULL
+Rubick	NULL
+Riki	t
+Roshan	f
+
+statement error
+SELECT p.hero FROM picks p LEFT JOIN hooks h
+ON union_value(hit := p.predicted) = h.damage::UNION(hit INTEGER);
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+statement error
+SELECT p.hero FROM picks p LEFT JOIN hooks h
+ON p.predicted::UNION(hit INTEGER) = union_value(hit := h.damage);
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+statement error
+SELECT p.hero FROM picks p LEFT JOIN hooks h
+ON p.lane = h.lane OR union_value(hit := p.predicted) = union_value(hit := h.damage);
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+statement ok
+RESET sdb_faults;

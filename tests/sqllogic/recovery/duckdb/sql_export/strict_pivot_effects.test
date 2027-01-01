@@ -1,0 +1,115 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+SET max_streaming_buffer_size = '1b';
+
+statement ok
+SET pivot_filter_threshold = 0;
+
+foreach mode '' 'verify_statement_explain_sql_strict'
+
+statement ok
+CREATE OR REPLACE SEQUENCE pivot_stream;
+
+statement ok
+SET sdb_faults = ${mode};
+
+query
+FROM (VALUES ('a',1),('b',2)) t(k,v)
+PIVOT (sum(v) FOR k IN ('a','b','z'));
+----
+a	b	z
+1	2	NULL
+
+query
+FROM (VALUES ('g','a',1)) t(g,k,v)
+PIVOT (sum(v) AS s, count(v) AS n FOR k IN ('a','z'));
+----
+g	a_s	a_n	z_s	z_n
+g	1	1	NULL	0
+
+query
+FROM (VALUES ('g1','b',10), ('g1','a',20), ('g2','a',10), ('g2','b',NULL),
+             ('g3',NULL,42), ('g4','b',20), ('g5','a',10)) t(g,k,v)
+PIVOT (sum(v) FOR k IN ('a','b'))
+ORDER BY g;
+----
+g	a	b
+g1	20	10
+g2	10	NULL
+g3	NULL	NULL
+g4	NULL	20
+g5	10	NULL
+
+query
+FROM (SELECT 'a' AS k, 1 AS v WHERE false) t
+PIVOT (sum(v) AS s, count(v) AS n FOR k IN ('a', 'z'));
+----
+a_s	a_n	z_s	z_n
+NULL	0	NULL	0
+
+query
+FROM (VALUES ('a_b', 'c', 1)) t(k1, k2, v)
+PIVOT (sum(v) FOR (k1, k2) IN (('a_b', 'c') AS first_key, ('a', 'b_c') AS second_key, ('z', 'z') AS missing));
+----
+first_key	second_key	missing
+1	NULL	NULL
+
+query
+FROM (VALUES ('g1','a',10), ('g1','a',NULL), ('g1','a',20), ('g1','other',7),
+             ('g2','b',NULL), ('g3',NULL,42)) t(g,k,v)
+PIVOT (sum(v) AS s, count(*) AS n FOR k IN ('a', 'b'))
+ORDER BY g;
+----
+g	a_s	a_n	b_s	b_n
+g1	30	3	NULL	0
+g2	NULL	0	NULL	1
+g3	NULL	0	NULL	0
+
+query
+SELECT count(*) AS groups_, count(a_s) AS present, sum(a_s) AS total
+FROM (SELECT i AS g, CASE WHEN i % 2 = 0 THEN 'a' ELSE 'b' END AS k, i AS v,
+             nextval('pivot_stream') AS e FROM range(5000) t(i)) t
+PIVOT (sum(v) AS s, max(e) AS effect FOR k IN ('a', 'b', 'z'));
+----
+groups_	present	total
+5000	2500	6247500
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT currval('pivot_stream') AS calls;
+----
+calls
+5000
+
+statement ok
+CREATE OR REPLACE SEQUENCE pivot_first;
+
+statement ok
+SET sdb_faults = ${mode};
+
+query
+SELECT CASE WHEN g % 2 = 0 THEN a_s = g ELSE a_s IS NULL END AS matched
+FROM (SELECT i AS g, CASE WHEN i % 2 = 0 THEN 'a' ELSE 'b' END AS k, i AS v,
+             nextval('pivot_first') AS e FROM range(5000) t(i)) t
+PIVOT (sum(v) AS s, max(e) AS effect FOR k IN ('a', 'b', 'z'))
+LIMIT 1;
+----
+matched
+t
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT currval('pivot_first') AS calls;
+----
+calls
+5000
+
+endloop

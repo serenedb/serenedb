@@ -1,0 +1,48 @@
+statement ok
+CREATE TABLE streaks(tick INT, kill STRUCT(caster VARCHAR, lane VARCHAR), gold INT);
+
+statement count 4
+INSERT INTO streaks VALUES
+    (1, {'caster': 'Pudge', 'lane': 'mid'}, 120),
+    (2, {'caster': 'Pudge', 'lane': 'mid'}, 200),
+    (3, {'caster': 'Chinchopa', 'lane': 'top'}, 50),
+    (4, {'caster': 'Pudge', 'lane': 'bot'}, NULL);
+
+query
+SELECT caster, lane, count(*) AS kills, sum(gold) AS bounty
+FROM (SELECT unnest(kill), gold FROM streaks) g
+GROUP BY ALL ORDER BY caster, lane;
+----
+caster	lane	kills	bounty
+Chinchopa	top	1	50
+Pudge	bot	1	NULL
+Pudge	mid	2	320
+
+statement error
+SELECT unnest(kill), count(*) AS kills FROM streaks GROUP BY ALL;
+----
+db error: ERROR: UNNEST of struct cannot be combined with GROUP BY ALL
+
+
+statement error
+SELECT count(*) FROM streaks GROUP BY unnest(kill);
+----
+db error: ERROR: UNNEST of struct cannot be used in GROUP BY clause
+
+
+statement error
+SELECT (SELECT max(gold) FROM streaks) AS combo, avg(combo) OVER () FROM streaks;
+----
+db error: ERROR: Alias "combo" referenced in a SELECT clause - but the expression has a subquery. This is not yet supported.
+
+
+query
+SELECT tick, combo, sum(combo) OVER (ORDER BY tick) AS running
+FROM (SELECT tick, (SELECT max(gold) FROM streaks) AS combo FROM streaks) s
+ORDER BY tick;
+----
+tick	combo	running
+1	200	200
+2	200	400
+3	200	600
+4	200	800

@@ -1,0 +1,47 @@
+statement ok
+CREATE TABLE party (hero TEXT, mmr INTEGER, bracket TUPLE(INTEGER, INTEGER));
+
+statement count 3
+INSERT INTO party VALUES ('Chinchopa', 17, (1, 7)), ('Pudge', 322, (3, 22)), ('Riki', 1, (0, 1));
+
+statement ok
+PREPARE party_invites AS
+SELECT hero, hero = ANY (SELECT unnest($1)) AS invited,
+       mmr > ALL (SELECT unnest($2)) AS smurf
+FROM party ORDER BY hero;
+
+query
+EXECUTE party_invites(['Pudge', NULL], [100, 321]);
+----
+hero	invited	smurf
+Chinchopa	NULL	f
+Pudge	t	t
+Riki	NULL	f
+
+query
+EXECUTE party_invites([]::TEXT[], []::INTEGER[]);
+----
+hero	invited	smurf
+Chinchopa	f	t
+Pudge	f	t
+Riki	f	t
+
+query
+SELECT hero, bracket < ANY (SELECT wins, losses FROM (VALUES (1, 7), (0, 8)) t(wins, losses)) AS demoted
+FROM party ORDER BY hero;
+----
+hero	demoted
+Chinchopa	f
+Pudge	f
+Riki	t
+
+statement error
+PREPARE ghost_invite AS SELECT phantom = ANY (SELECT unnest($1));
+----
+db error: ERROR: Referenced column "phantom" was not found because the FROM clause is missing
+
+
+statement error
+SELECT bracket < ANY (SELECT DATE '2026-01-01', 322) FROM party;
+----
+db error: ERROR: Cannot compare values of type TUPLE(INTEGER, INTEGER) and TUPLE(DATE, INTEGER) in IN/ANY/ALL clause - an explicit cast is required

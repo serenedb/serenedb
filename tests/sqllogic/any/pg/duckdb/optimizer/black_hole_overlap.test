@@ -1,0 +1,67 @@
+skipif postgres
+statement ok
+SET prefer_range_joins = true;
+
+skipif postgres
+statement ok
+SET nested_loop_join_threshold = 0;
+
+skipif postgres
+statement ok
+SET merge_join_threshold = 0;
+
+statement ok
+CREATE TABLE casts (hero VARCHAR, team BIGINT, lane SMALLINT, rune VARCHAR, starts INT, ends INT);
+
+statement count 5
+INSERT INTO casts VALUES ('Enigma', 1, 2, 'haste', 1, 6), ('Pudge', 1, 2, 'haste', 6, 8),
+    ('Riki', 1, NULL, 'dust', 4, 9), ('Chinchopa', 2, 1, 'haste', 5, 6), ('Rubick', 1, 2, 'haste', 3, 5);
+
+statement ok
+CREATE TABLE silences (spell VARCHAR, team BIGINT, lane SMALLINT, rune VARCHAR, starts INT, ends INT);
+
+statement count 5
+INSERT INTO silences VALUES ('orchid', 1, 2, 'haste', 2, 4), ('hex', 1, 2, 'haste', 6, 9),
+    ('smoke', 1, NULL, 'dust', 7, 9), ('stun', 2, 1, 'haste', 4, 5), ('bash', 1, 2, 'double', 3, 7);
+
+query
+SELECT c.hero, s.spell
+FROM casts c FULL JOIN silences s
+    ON c.rune = s.rune AND c.team = s.team AND c.lane = s.lane
+    AND c.starts < s.ends AND c.ends > s.starts AND (c.starts + s.starts) % 2 = 1
+ORDER BY c.hero NULLS LAST, s.spell;
+----
+hero	spell
+Chinchopa	NULL
+Enigma	orchid
+Pudge	NULL
+Riki	NULL
+Rubick	orchid
+NULL	bash
+NULL	hex
+NULL	smoke
+NULL	stun
+
+query
+SELECT c.hero
+FROM casts c WHERE NOT EXISTS (
+    SELECT 1 FROM silences s
+    WHERE c.team = s.team AND c.lane = s.lane AND c.rune = s.rune
+    AND c.starts <= s.ends AND c.ends >= s.starts
+)
+ORDER BY c.hero;
+----
+hero
+Riki
+
+skipif postgres
+statement ok
+RESET merge_join_threshold;
+
+skipif postgres
+statement ok
+RESET nested_loop_join_threshold;
+
+skipif postgres
+statement ok
+RESET prefer_range_joins;

@@ -1,0 +1,30 @@
+statement ok
+CREATE TABLE streaks(tick INT, kill STRUCT(caster VARCHAR, lane VARCHAR), gold INT);
+
+statement count 4
+INSERT INTO streaks VALUES
+    (1, {'caster': 'Pudge', 'lane': 'mid'}, 120),
+    (2, {'caster': 'Pudge', 'lane': 'mid'}, 200),
+    (3, {'caster': 'Chinchopa', 'lane': 'top'}, 50),
+    (4, {'caster': 'Pudge', 'lane': 'bot'}, NULL);
+
+query
+SELECT caster, lane, count(*) AS kills, sum(gold) AS bounty
+FROM (SELECT unnest(kill), gold FROM streaks) g
+GROUP BY ALL ORDER BY caster, lane;
+----
+caster	lane	kills	bounty
+Chinchopa	top	1	50
+Pudge	bot	1	NULL
+Pudge	mid	2	320
+
+statement error
+SELECT unnest(kill), count(*) AS kills FROM streaks GROUP BY ALL;
+----
+<REGEX>:^(db error: ERROR: |Binder Error: )UNNEST of struct cannot be combined with GROUP BY ALL\n$
+
+
+statement error
+SELECT count(*) FROM streaks GROUP BY unnest(kill);
+----
+<REGEX>:^(db error: ERROR: |Binder Error: )UNNEST of struct cannot be used in GROUP BY clause(\n\nLINE 1: SELECT count\(\*\) FROM streaks GROUP BY unnest\(kill\);\n +\^+)?\n$

@@ -1,0 +1,35 @@
+statement ok
+CREATE TABLE hooks (tick INTEGER, victim TEXT);
+
+statement count 3
+INSERT INTO hooks VALUES (1, 'Riki'), (2, 'Rubick'), (3, 'Chinchopa');
+
+statement ok
+CREATE MACRO reeled_in(since_tick) AS ARRAY(
+    SELECT victim FROM hooks WHERE tick >= since_tick ORDER BY tick
+);
+
+statement ok
+CREATE MACRO clean_hook(at_tick) AS (
+    SELECT caught.* FROM (SELECT victim FROM hooks WHERE tick = at_tick) caught
+);
+
+statement ok
+CREATE MACRO lucky_hook(at_tick) AS (
+    WITH replay AS (SELECT tick, victim FROM hooks WHERE tick = (SELECT at_tick))
+    SELECT victim FROM replay
+);
+
+query
+SELECT reeled_in((SELECT 2)) AS victims, clean_hook((SELECT 2)) AS stolen,
+       lucky_hook((SELECT 3)) AS last_hook;
+----
+victims	stolen	last_hook
+{Rubick,Chinchopa}	Rubick	Chinchopa
+
+query
+SELECT reeled_in((SELECT 4)) AS victims, clean_hook((SELECT 4)) AS stolen,
+       lucky_hook((SELECT 4)) AS last_hook;
+----
+victims	stolen	last_hook
+{}	NULL	NULL

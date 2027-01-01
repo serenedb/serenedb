@@ -1,0 +1,55 @@
+statement ok
+CREATE MACRO dire_replay(size_json) AS json_set(
+    json_serialize_sql('SELECT * FROM range(5) heroes USING SAMPLE 1 ROWS'),
+    '$.statements[0].node.sample.sample_size', size_json
+);
+
+query
+SELECT count(*) AS heroes FROM json_execute_serialized_sql(
+    dire_replay('{"type":{"id":"BIGINT"},"is_null":false,"value":3}')
+);
+----
+heroes
+3
+
+onlyif duckdb
+query
+SELECT json_deserialize_sql(dire_replay(
+    '{"type":{"id":"HUGEINT"},"is_null":false,"value":{"upper":0,"lower":322}}'
+)) AS replay;
+----
+replay
+SELECT * FROM "range"(5) AS heroes USING SAMPLE 322 (Reservoir)
+
+skipif duckdb
+statement error
+SELECT json_deserialize_sql(dire_replay(
+    '{"type":{"id":"HUGEINT"},"is_null":false,"value":{"upper":0,"lower":322}}'
+));
+----
+db error: ERROR: The size of a sample can't be of type HUGEINT
+
+
+statement error
+SELECT json_deserialize_sql(dire_replay(
+    '{"type":{"id":"UHUGEINT"},"is_null":false,"value":{"upper":1,"lower":322}}'
+));
+----
+<REGEX>:^(db error: ERROR: The size of a sample can't be of type UHUGEINT|Serialization Error: Sample size must be a number)\n$
+
+
+onlyif serenedb
+statement error
+SELECT json_deserialize_sql(dire_replay(
+    '{"type":{"id":"GEOMETRY"},"is_null":false,"value":"","geometry_format":"POINT_XY"}'
+));
+----
+db error: ERROR: Unknown geometry format in value deserialization
+
+
+statement error
+SELECT json_deserialize_sql(dire_replay(
+    '{"type":{"id":"GEOMETRY"},"is_null":false,"value":"\\x01\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00","geometry_format":"WKB"}'
+));
+----
+<REGEX>:^(db error: ERROR: The size of a sample can't be of type GEOMETRY|Serialization Error: Sample size must be a number)\n$

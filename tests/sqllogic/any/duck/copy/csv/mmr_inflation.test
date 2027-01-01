@@ -1,0 +1,33 @@
+control substitution on
+
+statement count 1
+COPY (SELECT 'Pudge' AS hero, 7 AS kills, 322 AS gold, 70000 AS damage, '18446744073709551616' AS mmr, NULL::TEXT AS excuse)
+TO '${__TEST_DIR__}/before.csv' (FORMAT csv, HEADER);
+
+statement count 1
+COPY (SELECT 'Chinchopa' AS hero, 1.5 AS kills, 23.5 AS gold, 45.5 AS damage, 5.5 AS mmr, 'pord weather' AS excuse)
+TO '${__TEST_DIR__}/after.csv' (FORMAT csv, HEADER);
+
+onlyif serenedb
+query
+SELECT hero, kills, gold, damage, mmr > 9000 AS immortal, excuse
+FROM read_csv(['${__TEST_DIR__}/before.csv', '${__TEST_DIR__}/after.csv'],
+              header := true,
+              auto_type_candidates := ['TINYINT', 'SMALLINT', 'INTEGER', 'HUGEINT', 'DOUBLE'])
+ORDER BY hero;
+----
+hero	kills	gold	damage	immortal	excuse
+Chinchopa	1.5	23.5	45.5	f	pord weather
+Pudge	7	322	70000	t	NULL
+
+onlyif duckdb
+query
+SELECT hero, kills, gold, damage, mmr > 9000 AS immortal, excuse
+FROM read_csv(['${__TEST_DIR__}/before.csv', '${__TEST_DIR__}/after.csv'],
+              header := true,
+              auto_type_candidates := ['TINYINT', 'SMALLINT', 'INTEGER', 'HUGEINT', 'DOUBLE'])
+ORDER BY hero;
+----
+hero	kills	gold	damage	immortal	excuse
+Chinchopa	2	24	46	f	pord weather
+Pudge	7	322	70000	t	NULL

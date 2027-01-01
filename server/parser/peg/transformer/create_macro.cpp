@@ -118,6 +118,10 @@ FunctionClause PEGTransformerFactory::Merge(
     const auto& added = clause.attributes;
     TakeOnce(given.volatility, added.volatility);
     TakeOnce(given.strict, added.strict);
+    TakeOnce(given.cost, added.cost);
+    TakeOnce(given.rows, added.rows);
+    TakeOnce(given.parallel, added.parallel);
+    TakeOnce(given.leakproof, added.leakproof);
     TakeOnce(given.security_definer, added.security_definer);
     if (added.search_path || added.current_search_path ||
         added.reset_search_path) {
@@ -126,10 +130,6 @@ FunctionClause PEGTransformerFactory::Merge(
       given.reset_search_path = added.reset_search_path;
     }
     TakeOnce(merged.language, clause.language);
-    TakeOnce(merged.cost, clause.cost);
-    TakeOnce(merged.rows, clause.rows);
-    TakeOnce(merged.parallel, clause.parallel);
-    TakeOnce(merged.leakproof, clause.leakproof);
   }
   return merged;
 }
@@ -342,22 +342,22 @@ FunctionClause PEGTransformerFactory::TransformSecurityClause(
 
 FunctionClause PEGTransformerFactory::TransformCostClause(
   PEGTransformer& transformer, ParseResult& parse_result) {
-  return {.cost = true};
+  return {.attributes = {.cost = true}};
 }
 
 FunctionClause PEGTransformerFactory::TransformRowsClause(
   PEGTransformer& transformer, ParseResult& parse_result) {
-  return {.rows = true};
+  return {.attributes = {.rows = true}};
 }
 
 FunctionClause PEGTransformerFactory::TransformParallelClause(
   PEGTransformer& transformer, ParseResult& parse_result) {
-  return {.parallel = true};
+  return {.attributes = {.parallel = true}};
 }
 
 FunctionClause PEGTransformerFactory::TransformLeakproofClause(
   PEGTransformer& transformer, ParseResult& parse_result) {
-  return {.leakproof = true};
+  return {.attributes = {.leakproof = true}};
 }
 
 FunctionClause PEGTransformerFactory::TransformFunctionSetting(

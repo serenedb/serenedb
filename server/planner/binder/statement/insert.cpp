@@ -1008,13 +1008,13 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
   }
 
   arbiters = ArbitersOf(View(), conflict, target, named);
+  insert.conflict_target = std::move(named.form);
   if (target.source || conflict.action_type == OnConflictAction::UPDATE) {
     return false;
   }
   if (conflict.action_type == OnConflictAction::NOTHING) {
     if (!arbiters.empty()) {
       insert.action_type = OnConflictAction::NOTHING;
-      insert.conflict_target = std::move(named.form);
     }
     return true;
   }
@@ -1047,6 +1047,7 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
   }
   RequireColumns(target, AclMode::Update, updated);
   insert.action_type = OnConflictAction::REPLACE;
+  insert.conflict_target = {};
   for (const auto column : key.columns) {
     insert.conflict_target.columns.push_back(target.columns[column].storage);
   }
@@ -1188,7 +1189,7 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
       if (bases.contains(&node)) {
         bases.try_emplace(merge.get());
       }
-      auto result = BindNode(*merge, true);
+      auto result = BindNode(*merge, &insert->conflict_target);
       bases.erase(merge.get());
       return result;
     }

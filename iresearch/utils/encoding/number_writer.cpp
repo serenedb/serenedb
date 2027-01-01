@@ -1675,10 +1675,16 @@ struct NumberWriter::State {
     std::vector<uint32_t> rows;
     std::vector<U> others;
     std::vector<uint8_t> any(n);
-    WithAvx512([&] IRS_FORCE_INLINE {
-      for (size_t i = 0; i != n; ++i) {
-        any[i] =
-          IsWhole(step, std::bit_cast<F>(input.values[i]), numbers[i]) ? 0 : 1;
+    WithAvx512([=, from = input.values.data(), to = numbers.data(),
+                out = any.data()] IRS_FORCE_INLINE {
+      const U* IRS_RESTRICT const values = from;
+      int64_t* IRS_RESTRICT const whole = to;
+      uint8_t* IRS_RESTRICT const flags = out;
+      const DecimalStep steps = step;
+      const size_t end = n;
+      for (size_t i = 0; i != end; ++i) {
+        flags[i] =
+          IsWhole(steps, std::bit_cast<F>(values[i]), whole[i]) ? 0 : 1;
       }
     });
     size_t left_out = static_cast<size_t>(absl::c_count(any, uint8_t{1}));

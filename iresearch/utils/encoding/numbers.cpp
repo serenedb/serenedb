@@ -201,8 +201,10 @@ IRS_FORCE_INLINE void WidenAdd(const W* IRS_RESTRICT in, size_t count, U base,
 template<typename F>
 IRS_FORCE_INLINE void ForRows(size_t rows, const F& f) noexcept {
   WithAvx512([=] IRS_FORCE_INLINE {
-    for (size_t i = 0; i != rows; ++i) {
-      f(i);
+    const F each = f;
+    const size_t end = rows;
+    for (size_t i = 0; i != end; ++i) {
+      each(i);
     }
   });
 }

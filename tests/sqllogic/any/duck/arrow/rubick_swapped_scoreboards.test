@@ -1,0 +1,35 @@
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD arrow;
+
+statement count 3
+COPY (SELECT * FROM (VALUES ('Pudge', 322), ('Rubick', 420), ('Silencer', NULL)) t(hero, tips))
+TO '${__TEST_DIR__}/tips.arrow' (FORMAT arrow);
+
+foreach footer 00000000 01000000
+
+statement count 1
+COPY (SELECT unhex(left(hex(content), length(hex(content)) - 20) || '${footer}' || right(hex(content), 12))
+      FROM read_blob('${__TEST_DIR__}/tips.arrow'))
+TO '${__TEST_DIR__}/tips_${footer}.arrow' (FORMAT blob);
+
+query
+SELECT hero, tips FROM read_arrow('${__TEST_DIR__}/tips_${footer}.arrow')
+ORDER BY hero;
+----
+hero	tips
+Pudge	322
+Rubick	420
+Silencer	NULL
+
+endloop
+
+statement count 1
+COPY (SELECT 'Rubick' AS hero, 322 AS tips) TO '${__TEST_DIR__}/stolen.arrow' (FORMAT parquet);
+
+statement error
+SELECT hero FROM read_arrow('${__TEST_DIR__}/stolen.arrow');
+----
+<REGEX>:^(?:db error: ERROR|IO Error): Expected continuation token \(0xFFFFFFFF\) but got 827474256.*

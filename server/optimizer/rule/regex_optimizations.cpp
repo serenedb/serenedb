@@ -248,7 +248,8 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
   ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
-  if (!root.BindInfo()) {
+  const auto& arguments = root.GetChildren();
+  if (!root.BindInfo() || arguments.size() > 4) {
     return nullptr;
   }
   auto& bind_data = downCast<RegexpReplaceBindData>(*root.BindInfo());
@@ -285,9 +286,8 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
   }
 
   std::string options_str = "k";
-  if (root.GetChildrenMutable().size() == 4) {
-    const auto* options =
-      BoundConstantExpression::TryGetText(*root.GetChildrenMutable()[3]);
+  if (arguments.size() == 4) {
+    const auto* options = BoundConstantExpression::TryGetText(*arguments[3]);
     if (!options) {
       return nullptr;
     }

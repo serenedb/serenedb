@@ -81,16 +81,6 @@ std::vector<LogicalType> MapSortedColumns(
   return column_types;
 }
 
-//! The struct type of a buffered row: the buffered columns named v0, v1, ...
-LogicalType BufferStructType(const std::vector<LogicalType>& column_types) {
-  child_list_t<LogicalType> children;
-  children.reserve(column_types.size());
-  for (idx_t i = 0; i < column_types.size(); i++) {
-    children.emplace_back(absl::StrCat("v", i), column_types[i]);
-  }
-  return LogicalType::STRUCT(std::move(children));
-}
-
 struct SortedAggregateBindData : public FunctionData {
   using Expressions = std::vector<std::unique_ptr<Expression>>;
   using BindInfoPtr = std::unique_ptr<FunctionData>;
@@ -148,7 +138,8 @@ struct SortedAggregateBindData : public FunctionData {
                 idx_t argument_count_p) {
     argument_count = argument_count_p;
     orders = std::move(order_spec);
-    buffered_struct_type = BufferStructType(buffered_types);
+    buffered_struct_type =
+      FunctionBinder::SortedAggregateBufferType(buffered_types);
     GetSegmentDataFunctions(buffered_funcs, buffered_struct_type);
   }
 
@@ -677,12 +668,22 @@ AggregateFunction CreateSortedAggregateWrapper(
 
 }  // namespace
 
+LogicalType FunctionBinder::SortedAggregateBufferType(
+  std::span<const LogicalType> columns) {
+  child_list_t<LogicalType> fields;
+  fields.reserve(columns.size());
+  for (size_t i = 0; i < columns.size(); ++i) {
+    fields.emplace_back(absl::StrCat("v", i), columns[i]);
+  }
+  return LogicalType::STRUCT(std::move(fields));
+}
+
 void FunctionBinder::GetSortedAggregateStateLayout(
   const BoundAggregateExpression& expr, LogicalType& buffer_struct,
   std::vector<SortedAggregateStateOrder>& orders, idx_t& argument_count) {
   D_ASSERT(expr.GetOrderBys());
   argument_count = expr.GetChildren().size();
-  buffer_struct = BufferStructType(
+  buffer_struct = SortedAggregateBufferType(
     MapSortedColumns(expr.GetChildren(), expr.GetOrderBys()->orders, orders));
 }
 
@@ -735,9 +736,7 @@ void FunctionBinder::BindSortedAggregate(
   ClientContext& context, BoundAggregateExpression& expr,
   std::span<const std::unique_ptr<Expression>> groups,
   optional_ptr<std::vector<GroupingSet>> grouping_sets) {
-  if (!expr.GetOrderBys() || expr.GetOrderBys()->orders.empty() ||
-      expr.GetChildren().empty()) {
-    // not a sorted aggregate: return
+  if (!expr.SortsItsInput()) {
     return;
   }
   // the exported state buffers the values, so the ORDER BY must be preserved

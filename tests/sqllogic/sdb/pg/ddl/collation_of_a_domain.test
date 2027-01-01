@@ -1,0 +1,145 @@
+control substitution on
+
+# text keeps the collation of its domain in every function and cast, as it keeps the one of its column
+
+statement ok
+CREATE DOMAIN cd_nocase AS TEXT COLLATE NOCASE;
+
+
+statement ok
+CREATE DOMAIN cd_over AS cd_nocase;
+
+
+statement ok
+CREATE DOMAIN cd_plain AS TEXT;
+
+
+statement ok
+CREATE DOMAIN cd_binary AS TEXT COLLATE "C";
+
+
+statement ok
+CREATE FUNCTION cd_first(x TEXT) RETURNS TEXT LANGUAGE sql RETURN left(x, 1);
+
+
+statement ok
+CREATE FUNCTION cd_with_d(x TEXT) RETURNS TEXT LANGUAGE sql AS 'SELECT x || ''d''';
+
+
+statement ok
+CREATE TABLE cd_t (id INTEGER, a TEXT COLLATE NOCASE, b cd_nocase, c cd_over, d cd_plain COLLATE NOCASE, o cd_nocase COLLATE "C", p cd_plain);
+
+
+statement ok
+INSERT INTO cd_t SELECT row_number() OVER (), v, v, v, v, v, v FROM (VALUES ('Abc'), ('abd'), ('Bcd'), (NULL)) t(v);
+
+
+foreach indexed no yes
+
+onlyif indexed=yes
+statement ok
+CREATE INDEX cd_i ON cd_t USING inverted (id, a, b, c, d);
+
+
+foreach column a b c d
+
+query
+SELECT ${column} = 'abc' AS equal, ${column} LIKE 'ab%' AS likes, starts_with(${column}, 'ab') AS starts,
+       ends_with(${column}, 'BC') AS ends, contains(${column}, 'BC') AS holds, left(${column}, 1) = 'a' AS on_the_left,
+       substr(${column}, 2) = 'BC' AS part, ${column} || 'D' = 'abcd' AS joined, reverse(${column}) = 'cba' AS reversed,
+       coalesce(${column}, '') = 'abc' AS known, nullif(${column}, 'abc') IS NULL AS nulled,
+       CASE WHEN id > 0 THEN ${column} END = 'abc' AS cased
+FROM cd_t WHERE id = 1;
+----
+equal	likes	starts	ends	holds	on_the_left	part	joined	reversed	known	nulled	cased
+t	t	t	t	t	t	t	t	t	t	t	t
+
+
+query
+SELECT ${column}::text = 'abc' AS as_text, ${column}::varchar LIKE 'ab%' AS as_varchar, CAST(${column} AS cd_plain) = 'abc' AS as_plain,
+       ${column}::cd_nocase = 'abc' AS as_nocase, TRY_CAST(${column} AS text) = 'abc' AS tried, left(${column}::text, 1) = 'a' AS on_the_left,
+       (ARRAY[${column}]::text[])[1] = 'abc' AS element, ${column}::cd_binary = 'abc' AS as_binary,
+       ${column}::text COLLATE "C" = 'abc' AS other_collation, ${column} COLLATE "C" LIKE 'ab%' AS other_likes
+FROM cd_t WHERE id = 1;
+----
+as_text	as_varchar	as_plain	as_nocase	tried	on_the_left	element	as_binary	other_collation	other_likes
+t	t	t	t	t	t	t	f	f	f
+
+
+query
+SELECT cd_first(${column}) = 'a' AS first, cd_with_d(${column}) = 'ABCD' AS with_d, casefold(${column}) = 'ABC' AS folded FROM cd_t WHERE id = 1;
+----
+first	with_d	folded
+t	t	t
+
+
+query
+SELECT id FROM cd_t WHERE ${column} LIKE 'AB%' ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM cd_t WHERE starts_with(${column}, 'b') OR left(${column}, 3) = 'ABD' ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT count(*) AS rows, min(id) AS first FROM cd_t WHERE ${column} IS NOT NULL GROUP BY left(${column}, 1) ORDER BY first;
+----
+rows	first
+2	1
+1	3
+
+
+query
+SELECT id FROM (SELECT DISTINCT ON (left(${column}, 1)) id, ${column} AS v FROM cd_t WHERE ${column} IS NOT NULL ORDER BY left(${column}, 1), id) t ORDER BY id;
+----
+id
+1
+3
+
+
+query
+SELECT id FROM cd_t ORDER BY ${column}::text DESC NULLS LAST, id;
+----
+id
+3
+2
+1
+4
+
+
+endloop
+
+endloop
+
+query
+SELECT o = 'abc' AS equal, o LIKE 'ab%' AS likes, left(o, 1) = 'a' AS on_the_left, o::text = 'abc' AS as_text,
+       p = 'abc' AS plain_equal, p LIKE 'ab%' AS plain_likes, p::text = 'abc' AS plain_as_text, p::cd_nocase = 'abc' AS plain_as_nocase,
+       'Abc'::cd_nocase LIKE 'ab%' AS constant_likes, 'Abc'::cd_nocase::text = 'abc' AS constant_as_text
+FROM cd_t WHERE id = 1;
+----
+equal	likes	on_the_left	as_text	plain_equal	plain_likes	plain_as_text	plain_as_nocase	constant_likes	constant_as_text
+f	f	f	f	f	f	f	t	t	t
+
+
+statement ok
+PREPARE cd_p AS SELECT id FROM cd_t WHERE b LIKE $1 ORDER BY id;
+
+
+query
+EXECUTE cd_p('AB%');
+----
+id
+1
+2
+
+
+statement ok
+DEALLOCATE cd_p;

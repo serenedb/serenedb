@@ -404,7 +404,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalReplSource(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput&) {
   auto result = std::make_unique<ReplSourceGlobalState>();
   result->batch = ConnectionContext::Get(context).GetSideChannel<ReplBatch>();
-  irs::pg::FillDeserializeContext(context, result->dctx);
+  result->dctx.client = &context;
   return result;
 }
 

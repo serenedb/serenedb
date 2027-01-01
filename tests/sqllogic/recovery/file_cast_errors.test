@@ -20,7 +20,7 @@ This can happen when reading multiple Parquet files. The schema information is t
 
 
 statement ok
-SET sdb_faults = 'file_cast_out_of_memory';
+SET GLOBAL sdb_faults = 'file_cast_out_of_memory';
 
 
 statement error
@@ -35,4 +35,4 @@ Possible solutions:
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

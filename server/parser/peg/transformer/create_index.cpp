@@ -79,10 +79,6 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateIndexStmt(
   return info;
 }
 
-bool PEGTransformerFactory::TransformUniqueIndex(PEGTransformer& transformer) {
-  return true;
-}
-
 IndexColumnsClause PEGTransformerFactory::TransformIndexKeyColumns(
   PEGTransformer& transformer, std::vector<ParsedIndexKey> keys,
   std::optional<IndexColumnsClause> included) {
@@ -129,14 +125,9 @@ ParsedIndexKey PEGTransformerFactory::TransformIndexElement(
 }
 
 OpclassClause PEGTransformerFactory::TransformIndexOpclass(
-  PEGTransformer& transformer, const Identifier& name,
-  const std::optional<std::vector<std::string>>& labels,
+  PEGTransformer& transformer, std::vector<Identifier> name,
   std::optional<ParsedOptions> options) {
-  std::vector<Identifier> parts{name};
-  if (labels) {
-    parts.append_range(StringsToIdentifiers(*labels));
-  }
-  OpclassClause opclass{.name = QualifiedName::FromParts(std::move(parts))};
+  OpclassClause opclass{.name = QualifiedName::FromParts(std::move(name))};
   if (options) {
     opclass.options = ValuesOf(*options);
   }
@@ -178,24 +169,11 @@ ParsedOptions PEGTransformerFactory::TransformOids(PEGTransformer& transformer,
                   ERR_MSG("tables declared WITH OIDS are not supported"));
 }
 
-bool PEGTransformerFactory::TransformWithOids(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformWithoutOids(PEGTransformer& transformer) {
-  return false;
-}
-
 OptionClause PEGTransformerFactory::TransformRelOption(
   PEGTransformer& transformer, const Identifier& name,
   std::optional<std::unique_ptr<ParsedExpression>> value) {
   return {name,
           value ? SharedExpression{std::move(*value)} : SharedExpression{}};
-}
-
-Identifier PEGTransformerFactory::TransformRelOptionName(
-  PEGTransformer& transformer, std::string name) {
-  return Identifier{std::move(name)};
 }
 
 std::string PEGTransformerFactory::TransformDottedColLabel(
@@ -212,17 +190,6 @@ std::string PEGTransformerFactory::TransformDottedColLabel(
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefArgNull(
   PEGTransformer& transformer, const Value& null) {
   return ConstantExpression::Null();
-}
-
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefArgKeyword(
-  PEGTransformer& transformer, std::string keyword) {
-  return ConstantExpression::String(std::move(keyword));
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformDefArgStringLiteral(PEGTransformer& transformer,
-                                                    std::string literal) {
-  return ConstantExpression::String(std::move(literal));
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNoneLiteral(

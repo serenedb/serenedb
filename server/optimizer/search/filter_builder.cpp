@@ -38,7 +38,6 @@
 #include "iresearch/analysis/tokenizers/wildcard.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment/view.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/search/filters/all.hpp"
 #include "iresearch/search/filters/automaton.hpp"
 #include "iresearch/search/filters/boolean.hpp"
@@ -93,6 +92,7 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/index/expression.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/index_terms.hpp"
 #include "server/storage/keys/constraint_keys.hpp"
 
@@ -3676,7 +3676,7 @@ absl::Status MakeSearchFilter(
   ExprCache expr_cache;
 
   const auto levenshtein_max_terms =
-    duckdb::Settings::Get<"sdb_levenshtein_max_terms", uint32_t>(context);
+    duckdb::Settings::Get<duckdb::SdbLevenshteinMaxTermsSetting>(context);
 
   FilterContext ctx{
     .negated = false,

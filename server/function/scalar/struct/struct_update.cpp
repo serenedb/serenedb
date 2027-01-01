@@ -18,7 +18,6 @@
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -101,11 +100,7 @@ static std::unique_ptr<FunctionData> StructUpdateBind(
       ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
       ERR_MSG("Missing required arguments for struct_update function."));
   }
-  for (const auto& argument : arguments) {
-    if (argument->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw irs::ParameterNotResolved{};
-    }
-  }
+  input.RequireKnownTypes();
   if (LogicalTypeId::STRUCT != arguments[0]->GetReturnType().id()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),

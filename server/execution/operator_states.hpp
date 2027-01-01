@@ -28,7 +28,6 @@ namespace duckdb {
 class PhysicalOperator;
 class InterruptState;
 
-// LCOV_EXCL_START
 class OperatorState {
  public:
   virtual ~OperatorState() = default;
@@ -150,7 +149,5 @@ struct OperatorSinkNextBatchInput {
   LocalSinkState& local_state;
   InterruptState& interrupt_state;
 };
-
-// LCOV_EXCL_STOP
 
 }  // namespace duckdb

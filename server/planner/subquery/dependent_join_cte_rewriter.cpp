@@ -62,16 +62,6 @@ namespace duckdb {
 static constexpr const char* DOMAIN_ELIMINATION_PROFILER_KEY =
   "optimizer.domain_elimination";
 
-static std::vector<Identifier> GenerateCTEColumnNames(idx_t column_count,
-                                                      std::string_view prefix) {
-  std::vector<Identifier> result;
-  result.reserve(column_count);
-  for (idx_t i = 0; i < column_count; i++) {
-    result.emplace_back(absl::StrCat(prefix, i));
-  }
-  return result;
-}
-
 static BindingReplacementGraph CreateConstructedBindingReplacements(
   const std::vector<ColumnBinding>& old_bindings,
   const std::vector<ColumnBinding>& new_bindings) {
@@ -940,31 +930,6 @@ static bool IsTautologicalNotDistinctComparison(const Expression& expr) {
   auto& rhs_colref = downCast<BoundColumnRefExpression>(rhs);
   return lhs_colref.Depth() == rhs_colref.Depth() &&
          lhs_colref.Binding() == rhs_colref.Binding();
-}
-
-static bool FindAndReplaceBindings(
-  std::vector<ColumnBinding>& traced_bindings,
-  const std::vector<std::unique_ptr<Expression>>& expressions,
-  const std::vector<ColumnBinding>& current_bindings) {
-  for (auto& binding : traced_bindings) {
-    idx_t current_idx;
-    for (current_idx = 0; current_idx < expressions.size(); current_idx++) {
-      if (binding == current_bindings[current_idx]) {
-        break;
-      }
-    }
-
-    if (current_idx == expressions.size() ||
-        expressions[current_idx]->GetExpressionType() !=
-          ExpressionType::BOUND_COLUMN_REF) {
-      return false;
-    }
-
-    auto& colref =
-      downCast<BoundColumnRefExpression>(*expressions[current_idx]);
-    binding = colref.Binding();
-  }
-  return true;
 }
 
 class ExpressionBindingReplacer : public LogicalOperatorVisitor {
@@ -1934,15 +1899,8 @@ static bool ConsumersCanThrow(
     }
   }
   column_binding_set_t read;
-  const auto add_columns = [](const Expression& expression,
-                              column_binding_set_t& columns) {
-    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-      expression, [&](const BoundColumnRefExpression& column) {
-        columns.insert(column.Binding());
-      });
-  };
   for (auto& condition : correlated_join.conditions) {
-    add_columns(condition.GetRHS(), read);
+    CollectColumns(condition.GetRHS(), read);
   }
   if (correlated_join.join_type == JoinType::SINGLE) {
     const auto outputs = correlated_join.children[1]->GetColumnBindings();
@@ -1958,7 +1916,7 @@ static bool ConsumersCanThrow(
         if (expression->CanThrow()) {
           return true;
         }
-        add_columns(*expression, read);
+        CollectColumns(*expression, read);
       }
       continue;
     }
@@ -1971,7 +1929,7 @@ static bool ConsumersCanThrow(
       if (op.expressions[index]->CanThrow()) {
         return true;
       }
-      add_columns(*op.expressions[index], inputs);
+      CollectColumns(*op.expressions[index], inputs);
     }
     read = std::move(inputs);
   }
@@ -2020,8 +1978,7 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
       return false;
     }
     if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
-      if (!FindAndReplaceBindings(traced_bindings, op.expressions,
-                                  op.GetColumnBindings())) {
+      if (!downCast<LogicalProjection>(op).RebindToInput(traced_bindings)) {
         return false;
       }
     } else if (op.type != LogicalOperatorType::LOGICAL_FILTER) {
@@ -3234,7 +3191,8 @@ DependentJoinCTERewriter::MaterializeDomain(
   auto left_cte_ref_index = binder.GenerateTableIndex();
   auto left_cte_ref = std::make_unique<LogicalCTERef>(
     left_cte_ref_index, cte_index, left_types,
-    GenerateCTEColumnNames(left_column_count, "__correlated_column_"));
+    LogicalCTERef::GenerateColumnNames("__correlated_column",
+                                       left_column_count));
   auto new_left_bindings = left_cte_ref->GetColumnBindings();
   auto binding_replacements = CreateConstructedBindingReplacements(
     cte_source_bindings, new_left_bindings);
@@ -3254,7 +3212,8 @@ DependentJoinCTERewriter::MaterializeDomain(
   auto dedup_child_index = binder.GenerateTableIndex();
   auto dedup_child = std::make_unique<LogicalCTERef>(
     dedup_child_index, cte_index, left_types,
-    GenerateCTEColumnNames(left_column_count, "__correlated_column_"));
+    LogicalCTERef::GenerateColumnNames("__correlated_column",
+                                       left_column_count));
   auto dedup_child_bindings = dedup_child->GetColumnBindings();
   for (idx_t i = 0; i < domain_columns.size(); i++) {
     auto& column = *domain_columns[i];

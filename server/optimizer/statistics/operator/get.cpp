@@ -11,7 +11,7 @@
 
 #include "server/planner/operator/get.hpp"
 
-#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/statistics_propagator.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -20,76 +20,50 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/compile_zonemap.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
 
 namespace duckdb {
 
-static void GetColumnIndex(const std::unique_ptr<Expression>& expr,
-                           idx_t& index, Identifier& alias) {
-  if (expr->GetExpressionType() == ExpressionType::BOUND_REF) {
-    auto& bound_ref = downCast<BoundReferenceExpression>(*expr);
-    index = bound_ref.Index();
-    alias = bound_ref.GetAlias();
-    return;
-  }
-  ExpressionIterator::EnumerateChildren(
-    *expr, [&](std::unique_ptr<Expression>& child) {
-      GetColumnIndex(child, index, alias);
-    });
-}
-
 FilterPropagateResult StatisticsPropagator::PropagateTableFilter(
   ColumnBinding stats_binding, BaseStatistics& stats, TableFilter& filter) {
   auto& expr_filter = ExpressionFilter::GetExpressionFilter(
     filter, "StatisticsPropagator::PropagateTableFilter");
-
-  // get physical storage index of the filter
-  // since it is a table filter, every storage index is the same
-  idx_t physical_index = DConstants::INVALID_INDEX;
-  Identifier column_alias;
-  GetColumnIndex(expr_filter.expr, physical_index, column_alias);
-  D_ASSERT(physical_index != DConstants::INVALID_INDEX);
-
-  // Check statistics BEFORE HandleFilter (CheckStatistics needs pre-update
-  // stats)
-  auto check_result = downCast<ExpressionFilter>(filter).CheckStatistics(stats);
-  const auto initial_stats = stats.Copy();
-
-  // Save original expression for stats update (HandleFilter may modify
-  // filter_expr)
-  auto original_expr = expr_filter.expr->Copy();
-
-  auto column_ref = std::make_unique<BoundColumnRefExpression>(
-    column_alias, stats.GetType(), stats_binding);
-  auto filter_expr = expr_filter.ToExpression(*column_ref);
-  auto propagate_result = HandleFilter(filter_expr);
-  auto colref = std::make_unique<BoundReferenceExpression>(
-    column_alias, stats.GetType(), physical_index);
-
-  // replace BoundColumnRefs with BoundRefs
-  ExpressionFilter::ReplaceExpressionRecursive(
-    filter_expr, *colref, ExpressionType::BOUND_COLUMN_REF);
-  expr_filter.expr = std::move(filter_expr);
-
-  if (propagate_result != FilterPropagateResult::NO_PRUNING_POSSIBLE) {
-    // Update stats here because the caller won't call UpdateFilterStatistics
-    // for non-default cases
-    UpdateExpressionFilterStatistics(stats, *original_expr);
+  const BoundReferenceExpression* reference = nullptr;
+  ExpressionIterator::AnyExpression<BoundReferenceExpression>(
+    *expr_filter.expr, [&](const auto& ref) {
+      reference = &ref;
+      return true;
+    });
+  SDB_ASSERT(reference);
+  auto filter_expr = expr_filter.ToExpression(BoundColumnRefExpression{
+    reference->GetAlias(), stats.GetType(), stats_binding});
+  const auto propagated = PropagateCondition(filter_expr);
+  const bool needs_check =
+    propagated == FilterPropagateResult::NO_PRUNING_POSSIBLE;
+  auto result =
+    needs_check
+      ? CompileZonemapChecker(*expr_filter.expr)->Check(stats, nullptr)
+      : propagated;
+  if (result == FilterPropagateResult::FILTER_TRUE_OR_NULL) {
+    auto state = ExpressionFilterState::Initialize(context, expr_filter);
+    if (!expr_filter.HoldsForAllButNull(stats, *state)) {
+      result = FilterPropagateResult::NO_PRUNING_POSSIBLE;
+    }
+  }
+  if (needs_check) {
+    UpdateFilterStatistics(*filter_expr);
   } else {
-    // For NO_PRUNING_POSSIBLE, the caller calls UpdateFilterStatistics which
-    // handles stats update
-    propagate_result = check_result;
+    UpdateExpressionFilterStatistics(stats, *expr_filter.expr);
   }
-  if (propagate_result != FilterPropagateResult::FILTER_TRUE_OR_NULL) {
-    return propagate_result;
+  if (result == FilterPropagateResult::NO_PRUNING_POSSIBLE) {
+    ExpressionFilter::ReplaceExpressionRecursive(
+      filter_expr, *reference, ExpressionType::BOUND_COLUMN_REF);
+    expr_filter.expr = std::move(filter_expr);
   }
-  const ExpressionFilter original(std::move(original_expr));
-  auto state = ExpressionFilterState::Initialize(context, original);
-  return original.HoldsForAllButNull(initial_stats, *state)
-           ? propagate_result
-           : FilterPropagateResult::NO_PRUNING_POSSIBLE;
+  return result;
 }
 
 void StatisticsPropagator::UpdateFilterStatistics(BaseStatistics& input,

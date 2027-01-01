@@ -20,14 +20,12 @@
 #include "iresearch/formats/column/filter/filters.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/data_chunk.hpp"
-#include "iresearch/vector/flat.hpp"
-#include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/expression/filter_order.hpp"
 #include "server/formats/raw_predicates.hpp"
 #include "server/function/scalar/string/like_matcher.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
+#include "server/function/scalar/tablefilter/runtime_filter.hpp"
 #include "server/optimizer/expression_heuristics.hpp"
 #include "server/planner/expression/between.hpp"
 #include "server/planner/expression/conjunction.hpp"
@@ -75,16 +73,14 @@ FilterCacheProperties GetCacheProperties(const Expression& expression) {
         result.safe = false;
         return result;
       }
+      const auto set_properties = [&](const auto& data) {
+        result.safe = data.filter && data.filter->IsPublished();
+        result.adaptive = data.n_vectors_to_check != 0;
+      };
       if (name == BloomFilterScalarFun::NAME) {
-        auto& data = downCast<BloomFilterFunctionData>(*function.BindInfo());
-        result.safe =
-          data.filter && data.filter->IsSealed() && data.filter->IsPublished();
-        result.adaptive = data.n_vectors_to_check != 0;
+        set_properties(downCast<BloomFilterFunctionData>(*function.BindInfo()));
       } else {
-        auto& data = downCast<PrefixRangeFunctionData>(*function.BindInfo());
-        result.safe = data.filter && data.filter->IsInitialized() &&
-                      data.filter->IsPublished();
-        result.adaptive = data.n_vectors_to_check != 0;
+        set_properties(downCast<PrefixRangeFunctionData>(*function.BindInfo()));
       }
     }
   }
@@ -142,8 +138,7 @@ void FilterOptional(SelectivityStats& stats, SelectionVector& sel, idx_t& count,
   if (count == 0) {
     return;
   }
-  if (!stats.IsActive()) {
-    stats.Update(0, 0);
+  if (stats.SkipIfPaused()) {
     return;
   }
   const auto before_count = count;
@@ -228,282 +223,6 @@ SelectivityOptionalFilterExecutor::CreateCache(Vector& values, idx_t count) {
     child->CreateCache(values, count), stats);
 }
 
-class BloomFilterExecutor final : public FilterExecutor {
- public:
-  BloomFilterExecutor(const BloomFilterFunctionData& data,
-                      bool inside_selectivity_optional)
-    : filter(data.filter),
-      filters_null_values(data.filters_null_values),
-      hashes(LogicalType::HASH) {
-    if (!inside_selectivity_optional && data.n_vectors_to_check != 0) {
-      stats = std::make_unique<SelectivityStats>(data.n_vectors_to_check,
-                                                 data.selectivity_threshold);
-    }
-  }
-
-  bool CanCache() const final {
-    return !stats && filter && filter->IsSealed() && filter->IsPublished();
-  }
-  std::unique_ptr<TableFilterCache> CreateCache(Vector& values,
-                                                idx_t count) final {
-    D_ASSERT(CanCache());
-    return CreateBooleanCache(values, count);
-  }
-
-  idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
-                        idx_t& approved_tuple_count) final {
-    if (approved_tuple_count == 0) {
-      return 0;
-    }
-    if (!filter || !filter->IsInitialized()) {
-      return approved_tuple_count;
-    }
-    if (stats && !stats->IsActive()) {
-      stats->Update(0, 0);
-      return approved_tuple_count;
-    }
-
-    const auto hash_capacity = sel.IsSet() ? scan_count : approved_tuple_count;
-    PrepareCapacity(hash_capacity);
-    if (sel.IsSet() && sel.data() == bloom_sel.data()) {
-      bloom_sel.Initialize(current_capacity);
-    }
-    if (sel.IsSet()) {
-      VectorOperations::Hash(vector, hashes, sel, approved_tuple_count);
-      if (hashes.GetVectorType() == VectorType::FLAT_VECTOR) {
-        FlatVector::SetSize(hashes, count_t(hash_capacity));
-      }
-    } else {
-      VectorOperations::Hash(vector, hashes, approved_tuple_count);
-    }
-
-    optional_ptr<const SelectionVector> active_sel =
-      sel.IsSet() ? &sel : nullptr;
-    const auto bloom_count = ProbeBloomFilter(active_sel, approved_tuple_count);
-    if (filters_null_values || bloom_count == approved_tuple_count) {
-      if (stats) {
-        stats->Update(bloom_count, approved_tuple_count);
-      }
-      TranslateSelection(sel, bloom_count, approved_tuple_count);
-      approved_tuple_count = bloom_count;
-      return approved_tuple_count;
-    }
-
-    auto result_count =
-      AddNullsToBloomSelection(sel, vector, bloom_count, approved_tuple_count);
-    if (stats) {
-      stats->Update(result_count, approved_tuple_count);
-    }
-    approved_tuple_count = result_count;
-    return approved_tuple_count;
-  }
-
- private:
-  idx_t ProbeBloomFilter(optional_ptr<const SelectionVector> sel,
-                         idx_t approved_tuple_count) {
-    const auto view = filter->GetReadView();
-    if (hashes.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-      const auto hash = *ConstantVector::GetData<hash_t>(hashes);
-      return view.LookupOne(hash) ? approved_tuple_count : 0;
-    }
-    if (hashes.GetVectorType() != VectorType::FLAT_VECTOR) {
-      hashes.Flatten();
-    }
-    D_ASSERT(hashes.GetVectorType() == VectorType::FLAT_VECTOR);
-    return view.LookupHashes(hashes, sel, bloom_sel, approved_tuple_count);
-  }
-
-  idx_t AddNullsToBloomSelection(SelectionVector& sel, Vector& vector,
-                                 idx_t bloom_count,
-                                 idx_t approved_tuple_count) {
-    UnifiedVectorFormat input_data;
-    vector.ToUnifiedFormat(input_data);
-    if (input_data.validity.CannotHaveNull()) {
-      TranslateSelection(sel, bloom_count, approved_tuple_count);
-      return bloom_count;
-    }
-
-    PrepareResultCapacity(approved_tuple_count);
-    idx_t result_count = 0;
-    idx_t bloom_idx = 0;
-    for (idx_t i = 0; i < approved_tuple_count; i++) {
-      const auto matched =
-        bloom_idx < bloom_count && bloom_sel.get_index_unsafe(bloom_idx) == i;
-      if (matched) {
-        bloom_idx++;
-      }
-      const auto idx = sel.IsSet() ? sel.get_index(i) : i;
-      const auto input_idx = input_data.sel->get_index(idx);
-      bool passed;
-      if (!input_data.validity.RowIsValid(input_idx)) {
-        passed = !filters_null_values;
-      } else {
-        passed = matched;
-      }
-      if (passed) {
-        result_sel.set_index(result_count++, idx);
-      }
-    }
-    sel.Initialize(result_sel);
-    return result_count;
-  }
-
-  void PrepareCapacity(idx_t count) {
-    if (current_capacity >= count) {
-      return;
-    }
-    hashes.Initialize(VectorDataInitialization::UNINITIALIZED, count);
-    bloom_sel.Initialize(count);
-    current_capacity = count;
-  }
-
-  void PrepareResultCapacity(idx_t count) {
-    if (result_capacity >= count) {
-      return;
-    }
-    result_sel.Initialize(count);
-    result_capacity = count;
-  }
-
-  void TranslateSelection(SelectionVector& sel, idx_t result_count,
-                          idx_t approved_tuple_count) {
-    if (result_count == approved_tuple_count) {
-      return;
-    }
-    if (sel.IsSet()) {
-      for (idx_t i = 0; i < result_count; i++) {
-        const auto flat_sel_idx = bloom_sel.get_index(i);
-        const auto original_sel_idx = sel.get_index(flat_sel_idx);
-        sel.set_index(i, original_sel_idx);
-      }
-    } else {
-      sel.Initialize(bloom_sel);
-    }
-  }
-
-  std::shared_ptr<const BloomFilter> filter;
-  bool filters_null_values;
-  Vector hashes;
-  SelectionVector bloom_sel;
-  SelectionVector result_sel;
-  idx_t current_capacity = 0;
-  idx_t result_capacity = 0;
-  std::unique_ptr<SelectivityStats> stats;
-};
-
-class PrefixRangeFilterExecutor final : public FilterExecutor {
- public:
-  PrefixRangeFilterExecutor(const PrefixRangeFunctionData& data,
-                            bool inside_selectivity_optional)
-    : filter(data.filter), filters_null_values(data.filters_null_values) {
-    if (!inside_selectivity_optional && data.n_vectors_to_check != 0) {
-      stats = std::make_unique<SelectivityStats>(data.n_vectors_to_check,
-                                                 data.selectivity_threshold);
-    }
-  }
-
-  bool CanCache() const final {
-    return !stats && filter && filter->IsInitialized() && filter->IsPublished();
-  }
-  std::unique_ptr<TableFilterCache> CreateCache(Vector& values,
-                                                idx_t count) final {
-    D_ASSERT(CanCache());
-    return CreateBooleanCache(values, count);
-  }
-
-  idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
-                        idx_t& approved_tuple_count) final {
-    if (approved_tuple_count == 0) {
-      return 0;
-    }
-    if (!filter || !filter->IsInitialized()) {
-      return approved_tuple_count;
-    }
-    if (stats && !stats->IsActive()) {
-      stats->Update(0, 0);
-      return approved_tuple_count;
-    }
-
-    PrepareCapacity(approved_tuple_count);
-    if (sel.IsSet() && sel.data() == local_sel.data()) {
-      local_sel.Initialize(current_capacity);
-    }
-    const auto has_selection = sel.IsSet();
-    const auto result_count =
-      filter->LookupKeys(vector, sel, local_sel, approved_tuple_count);
-    idx_t final_count;
-    if (!filters_null_values && result_count != approved_tuple_count) {
-      final_count =
-        AddNullsToSelection(sel, vector, result_count, approved_tuple_count);
-    } else {
-      final_count = result_count;
-      if (result_count != approved_tuple_count && has_selection) {
-        TranslateSelection(sel, result_count);
-      } else if (result_count != approved_tuple_count) {
-        sel.Initialize(local_sel);
-      }
-    }
-    if (stats) {
-      stats->Update(final_count, approved_tuple_count);
-    }
-    approved_tuple_count = final_count;
-    return approved_tuple_count;
-  }
-
- private:
-  idx_t AddNullsToSelection(SelectionVector& sel, Vector& vector,
-                            idx_t filter_count, idx_t approved_tuple_count) {
-    UnifiedVectorFormat input_data;
-    vector.ToUnifiedFormat(input_data);
-    if (input_data.validity.CannotHaveNull()) {
-      if (sel.IsSet()) {
-        TranslateSelection(sel, filter_count);
-      } else if (filter_count != approved_tuple_count) {
-        sel.Initialize(local_sel);
-      }
-      return filter_count;
-    }
-
-    idx_t result_count = 0;
-    idx_t filter_idx = 0;
-    for (idx_t i = 0; i < approved_tuple_count; i++) {
-      const auto matched = filter_idx < filter_count &&
-                           local_sel.get_index_unsafe(filter_idx) == i;
-      filter_idx += matched;
-      const auto idx = sel.IsSet() ? sel.get_index(i) : i;
-      const auto input_idx = input_data.sel->get_index(idx);
-      if (matched || !input_data.validity.RowIsValid(input_idx)) {
-        result_sel.set_index(result_count++, idx);
-      }
-    }
-    sel.Initialize(result_sel);
-    return result_count;
-  }
-
-  void PrepareCapacity(idx_t count) {
-    if (current_capacity >= count) {
-      return;
-    }
-    local_sel.Initialize(count);
-    result_sel.Initialize(count);
-    current_capacity = count;
-  }
-
-  void TranslateSelection(SelectionVector& sel, idx_t result_count) {
-    for (idx_t i = 0; i < result_count; i++) {
-      result_sel.set_index(i, sel.get_index(local_sel.get_index(i)));
-    }
-    sel.Initialize(result_sel);
-  }
-
-  optional_ptr<PrefixRangeFilter> filter;
-  bool filters_null_values;
-  SelectionVector local_sel;
-  SelectionVector result_sel;
-  idx_t current_capacity = 0;
-  std::unique_ptr<SelectivityStats> stats;
-};
-
 bool IsColumnReferenceFunction(const BoundFunctionExpression& func) {
   auto& children = func.GetChildren();
   if (children.size() != 1 ||
@@ -524,17 +243,8 @@ bool IsColumnReferenceExpression(const Expression& expr) {
 
 std::unique_ptr<FilterExecutor> TryCreateComparisonExecutor(
   const BoundFunctionExpression& func) {
-  auto comparison_type = func.GetExpressionType();
-  switch (comparison_type) {
-    case ExpressionType::COMPARE_EQUAL:
-    case ExpressionType::COMPARE_NOTEQUAL:
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      break;
-    default:
-      return nullptr;
+  if (!IsPlainComparison(func.GetExpressionType())) {
+    return nullptr;
   }
 
   const auto [column, constant, type] =
@@ -654,17 +364,17 @@ std::unique_ptr<FilterExecutor> TryCreateFunctionExecutor(
     if (!func.BindInfo()) {
       return nullptr;
     }
-    return std::make_unique<BloomFilterExecutor>(
+    return std::make_unique<RuntimeFilterExecutor<BloomFilterLookup>>(
       downCast<BloomFilterFunctionData>(*func.BindInfo()),
-      inside_selectivity_optional);
+      !inside_selectivity_optional);
   }
   if (func_name == PrefixRangeScalarFun::NAME) {
     if (!func.BindInfo()) {
       return nullptr;
     }
-    return std::make_unique<PrefixRangeFilterExecutor>(
+    return std::make_unique<RuntimeFilterExecutor<PrefixRangeLookup>>(
       downCast<PrefixRangeFunctionData>(*func.BindInfo()),
-      inside_selectivity_optional);
+      !inside_selectivity_optional);
   }
   return nullptr;
 }

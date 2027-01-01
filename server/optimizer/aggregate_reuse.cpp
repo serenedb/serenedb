@@ -172,23 +172,8 @@ static optional_idx GetJoinOutputReference(const Expression& expression,
 }
 
 bool HasCompleteGrouping(const LogicalAggregate& aggregate) {
-  if (aggregate.groups.empty() || !aggregate.grouping_functions.empty() ||
-      aggregate.grouping_sets.size() > 1) {
-    return false;
-  }
-  if (aggregate.grouping_sets.empty()) {
-    return true;
-  }
-  auto& grouping_set = aggregate.grouping_sets[0];
-  if (grouping_set.size() != aggregate.groups.size()) {
-    return false;
-  }
-  for (idx_t group_idx = 0; group_idx < aggregate.groups.size(); group_idx++) {
-    if (!grouping_set.contains(ProjectionIndex(group_idx))) {
-      return false;
-    }
-  }
-  return true;
+  return !aggregate.groups.empty() && aggregate.HasOneGrouping() &&
+         aggregate.GroupsByAll();
 }
 
 static std::optional<AggregateJoinCandidate> GetCandidate(
@@ -518,13 +503,7 @@ static std::optional<ColumnBinding> PromoteReusableAggregate(
     auto inner_aggregate = FindUnaryAggregate(*right_projection.children[0]);
     if (!inner_aggregate || inner_aggregate->children.size() != 1 ||
         inner_aggregate->groups.size() != 1 ||
-        inner_aggregate->grouping_sets.size() > 1 ||
-        !inner_aggregate->grouping_functions.empty()) {
-      return std::nullopt;
-    }
-    if (!inner_aggregate->grouping_sets.empty() &&
-        (inner_aggregate->grouping_sets[0].size() != 1 ||
-         !inner_aggregate->grouping_sets[0].contains(ProjectionIndex(0)))) {
+        !HasCompleteGrouping(*inner_aggregate)) {
       return std::nullopt;
     }
     auto group_binding =
@@ -628,20 +607,11 @@ void AggregateReuseOptimizer::CollectCTEs(LogicalOperator& plan) {
 
 void AggregateReuseOptimizer::VisitOperator(
   std::unique_ptr<LogicalOperator>& op) {
-  LogicalOperatorVisitor::VisitOperator(op);
+  VisitOperatorChildren(*op);
+  RebindColumns(*op, replacement_map);
   if (!TryReuseMaterializedAggregate(op)) {
     TryReuseSemiAggregate(op);
   }
-}
-
-std::unique_ptr<Expression> AggregateReuseOptimizer::VisitReplace(
-  BoundColumnRefExpression& expression,
-  std::unique_ptr<Expression>* expression_ptr) {
-  auto entry = replacement_map.find(expression.Binding());
-  if (entry != replacement_map.end()) {
-    expression.BindingMutable() = entry->second;
-  }
-  return nullptr;
 }
 
 bool AggregateReuseOptimizer::TryReuseSemiAggregate(

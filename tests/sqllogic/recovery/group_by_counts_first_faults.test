@@ -222,6 +222,7 @@ SET sdb_faults = 'pause_in_choice_for_top_groups:release';
 connection reader
 wait
 
+
 connection default
 statement ok
 SET sdb_faults = 'pause_in_search_of_winners';
@@ -254,6 +255,7 @@ SET sdb_faults = 'pause_in_search_of_winners:release';
 
 connection reader
 wait
+
 
 connection default
 statement ok

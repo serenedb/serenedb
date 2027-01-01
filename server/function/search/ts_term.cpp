@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/status/status.h>
+#include <absl/strings/str_cat.h>
 
 #include <tuple>
 
@@ -68,6 +69,14 @@ void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
   MaybeNegated(parent, ctx, column_info).Add(std::move(clause));
 }
 
+void ThrowRejectedText(std::string_view text, ArgError err) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG(err.label.empty() ? "Failed" : absl::StrCat(err.label, " failed"),
+            " to analyse '", text, "'"),
+    ERR_HINT(err.hint));
+}
+
 namespace {
 
 template<typename Tokens>
@@ -76,9 +85,8 @@ void AnalyzeText(irs::analysis::Tokenizer& analyzer, std::string_view text,
   irs::ValueAnalyzer value_analyzer;
   if (!value_analyzer.Analyze(analyzer, duckdb::string_t::Unsafe(text),
                               tokens)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Failed to analyse '", text, "'"),
-                    ERR_HINT("The column's analyzer rejected the input text."));
+    ThrowRejectedText(text,
+                      {{}, "The column's analyzer rejected the input text."});
   }
 }
 
@@ -165,8 +173,7 @@ bool HasTokens(irs::analysis::Tokenizer& analyzer, std::string_view text) {
 void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
                     const SearchColumnInfo& column_info, std::string_view text,
                     bool require_all) {
-  if (column_info.logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
-      column_info.logical_type.id() != duckdb::LogicalTypeId::BLOB) {
+  if (!IsText(column_info.logical_type.id())) {
     BuildFtsTerm(parent, ctx, column_info, duckdb::Value(text));
     return;
   }

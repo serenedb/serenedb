@@ -12,8 +12,6 @@
 #include <ctype.h>
 #include <string.h>
 
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/scalar/string/functions.hpp"
@@ -62,14 +60,8 @@ static string_t WriteReplaced(const string_t& haystack, const string_t& needle,
   auto thread_size = thread.GetSize();
   auto result_size = haystack_size - positions.size() * needle_size +
                      positions.size() * thread_size;
-  if (result_size > string_t::MAX_STRING_SIZE) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-      ERR_MSG("Cannot create a string of size: '", result_size,
-              "' in REPLACE, the maximum supported string size is: '",
-              string_t::MAX_STRING_SIZE, "'"));
-  }
-  auto target = StringVector::EmptyString(result, result_size);
+  auto target = StringVector::EmptyString(
+    result, string_t::CheckedSize(result_size, "REPLACE"));
   auto out = target.GetDataWriteable();
   idx_t copied = 0;
   for (auto position : positions) {
@@ -90,28 +82,18 @@ static void ReplaceFunction(DataChunk& args, ExpressionState& state,
   const auto& needle_vector = args.data[1];
   const auto& thread_vector = args.data[2];
 
-  const bool constant_needle =
-    needle_vector.GetVectorType() == VectorType::CONSTANT_VECTOR &&
-    !ConstantVector::IsNull(needle_vector);
-  re2::LiteralFinder constant_finder;
-  if (constant_needle) {
-    const auto& needle = ConstantVector::GetData<string_t>(needle_vector)[0];
-    constant_finder =
-      re2::LiteralFinder(absl::string_view(needle.GetData(), needle.GetSize()));
-  }
+  NeedleFinder finders{needle_vector};
   std::vector<idx_t> positions;
   TernaryExecutor::Execute<string_t, string_t, string_t, string_t>(
     haystack_vector, needle_vector, thread_vector, result,
     [&](const string_t& input_string, const string_t& needle_string,
         const string_t& thread_string) {
+      const auto size_haystack = input_string.GetSize();
       const auto size_needle = needle_string.GetSize();
-      if (size_needle == 0 || input_string.GetSize() < size_needle) {
+      if (size_needle == 0 || size_haystack < size_needle) {
         return input_string;
       }
-      const auto finder = constant_needle
-                            ? constant_finder
-                            : re2::LiteralFinder(absl::string_view(
-                                needle_string.GetData(), size_needle));
+      const auto& finder = finders.Get(needle_string, size_haystack);
       if (!FindNeedles(state, input_string, needle_string, finder, positions)) {
         return input_string;
       }

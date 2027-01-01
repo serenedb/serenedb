@@ -421,6 +421,11 @@ static void OptimizeChild(JoinOrderOptimizer& optimizer, LogicalOperator& op,
   selections.Restore();
 }
 
+static idx_t FilteredCardinality(idx_t cardinality) {
+  return LossyNumericCast<idx_t>(static_cast<double>(cardinality) *
+                                 RelationStatisticsHelper::DEFAULT_SELECTIVITY);
+}
+
 bool RelationManager::AddRelationWithChildren(
   JoinOrderOptimizer& optimizer, LogicalOperator& op, LogicalOperator& input_op,
   optional_ptr<LogicalOperator> parent, RelationStats& child_stats,
@@ -439,8 +444,7 @@ bool RelationManager::AddRelationWithChildren(
   }
   if (!datasource_filters.empty()) {
     operator_stats->cardinality =
-      LossyNumericCast<idx_t>(static_cast<double>(operator_stats->cardinality) *
-                              RelationStatisticsHelper::DEFAULT_SELECTIVITY);
+      FilteredCardinality(operator_stats->cardinality);
   }
   return AddRelation(input_op, parent, *operator_stats);
 }
@@ -552,9 +556,8 @@ bool RelationManager::ExtractRelations(
     const bool filters_in_place = IsMarkFilterInPlace(*op);
     const auto unfiltered = combined_stats->cardinality;
     if (filters_in_place || !datasource_filters.empty()) {
-      combined_stats->cardinality = (idx_t)std::max(
-        (double)1,
-        double(unfiltered) * RelationStatisticsHelper::DEFAULT_SELECTIVITY);
+      combined_stats->cardinality =
+        std::max<idx_t>(1, FilteredCardinality(unfiltered));
     }
     op->SetEstimatedCardinality(filters_in_place ? combined_stats->cardinality
                                                  : unfiltered);
@@ -562,47 +565,28 @@ bool RelationManager::ExtractRelations(
   }
 
   switch (op->type) {
-    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      // optimize children
-      RelationStats child_stats;
-      auto child_optimizer = optimizer.CreateChildOptimizer();
-      OptimizeChild(child_optimizer, *op, 0, child_stats, selections);
-      auto& aggr = downCast<LogicalAggregate>(*op);
-      const bool counts_duplicates =
-        optimizer.counts_duplicates || &input_op != op.get();
-      auto operator_stats = RelationStatisticsHelper::ExtractAggregationStats(
-        aggr, child_stats, counts_duplicates);
-      if (!operator_stats) {
-        stats_complete = false;
-        return false;
-      }
-      // the extracted cardinality should be set for aggregate
-      aggr.SetEstimatedCardinality(operator_stats->cardinality);
-      if (!datasource_filters.empty() && !aggr.removes_duplicates) {
-        operator_stats->cardinality = LossyNumericCast<idx_t>(
-          static_cast<double>(operator_stats->cardinality) *
-          RelationStatisticsHelper::DEFAULT_SELECTIVITY);
-      }
-      return AddRelation(input_op, parent, *operator_stats);
-    }
+    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
     case LogicalOperatorType::LOGICAL_WINDOW: {
       // optimize children
       RelationStats child_stats;
       auto child_optimizer = optimizer.CreateChildOptimizer();
       OptimizeChild(child_optimizer, *op, 0, child_stats, selections);
-      auto& window = downCast<LogicalWindow>(*op);
       auto operator_stats =
-        RelationStatisticsHelper::ExtractWindowStats(window, child_stats);
+        op->type == LogicalOperatorType::LOGICAL_WINDOW
+          ? RelationStatisticsHelper::ExtractWindowStats(
+              downCast<LogicalWindow>(*op), child_stats)
+          : RelationStatisticsHelper::ExtractAggregationStats(
+              downCast<LogicalAggregate>(*op), child_stats,
+              optimizer.counts_duplicates || &input_op != op.get());
       if (!operator_stats) {
         stats_complete = false;
         return false;
       }
-      // the extracted cardinality should be set for window
-      window.SetEstimatedCardinality(operator_stats->cardinality);
-      if (!datasource_filters.empty()) {
-        operator_stats->cardinality = LossyNumericCast<idx_t>(
-          static_cast<double>(operator_stats->cardinality) *
-          RelationStatisticsHelper::DEFAULT_SELECTIVITY);
+      // the extracted cardinality should be set for the operator itself
+      op->SetEstimatedCardinality(operator_stats->cardinality);
+      if (!datasource_filters.empty() && !RemovesDuplicates(*op)) {
+        operator_stats->cardinality =
+          FilteredCardinality(operator_stats->cardinality);
       }
       return AddRelation(input_op, parent, *operator_stats);
     }
@@ -621,9 +605,7 @@ bool RelationManager::ExtractRelations(
       }
       const auto filter = [&] {
         stats.cardinality =
-          std::max<idx_t>(1, LossyNumericCast<idx_t>(
-                               static_cast<double>(stats.cardinality) *
-                               RelationStatisticsHelper::DEFAULT_SELECTIVITY));
+          std::max<idx_t>(1, FilteredCardinality(stats.cardinality));
       };
       if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
         filter();
@@ -666,9 +648,7 @@ bool RelationManager::ExtractRelations(
         }
       }
       if (!datasource_filters.empty()) {
-        stats.cardinality = LossyNumericCast<idx_t>(
-          static_cast<double>(stats.cardinality) *
-          RelationStatisticsHelper::DEFAULT_SELECTIVITY);
+        stats.cardinality = FilteredCardinality(stats.cardinality);
       }
       return AddRelation(input_op, parent, stats);
     }
@@ -762,9 +742,8 @@ bool RelationManager::ExtractRelations(
       // the table scan, apply another selectivity.
       get.SetEstimatedCardinality(stats.cardinality);
       if (!datasource_filters.empty()) {
-        stats.cardinality = (idx_t)std::max(
-          (double)1, double(stats.cardinality) *
-                       RelationStatisticsHelper::DEFAULT_SELECTIVITY);
+        stats.cardinality =
+          std::max<idx_t>(1, FilteredCardinality(stats.cardinality));
       }
       return AddRelation(input_op, parent, stats);
     }
@@ -1384,9 +1363,5 @@ JoinOrderExtraction RelationManager::ExtractEdges(
   extract_operator_tree(op);
   return result;
 }
-
-// LCOV_EXCL_START
-
-// LCOV_EXCL_STOP
 
 }  // namespace duckdb

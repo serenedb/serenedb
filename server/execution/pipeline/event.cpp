@@ -42,9 +42,9 @@ void Event::Finish() {
   // on this pipeline
   for (auto& parent_entry : parents) {
     auto parent = parent_entry.lock();
-    if (!parent) {  // LCOV_EXCL_START
+    if (!parent) {
       continue;
-    }  // LCOV_EXCL_STOP
+    }
     // mark a dependency as completed for each of the parents
     parent->CompleteDependency();
   }

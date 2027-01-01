@@ -11,11 +11,27 @@
 
 #include "iresearch/vector/list.hpp"
 
+#include <absl/container/fixed_array.h>
+
+#include <algorithm>
+#include <bit>
+#include <limits>
+#include <memory>
+#include <numeric>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/rows.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/validity_range.hpp"
 
 namespace duckdb {
 
@@ -46,20 +62,12 @@ VectorListBuffer::VectorListBuffer(data_ptr_t data, count_t count,
   child = std::make_unique<Vector>(Vector::Ref(vector));
 }
 
-VectorListBuffer::VectorListBuffer(data_ptr_t data, count_t count,
-                                   const VectorListBuffer& parent)
-  : StandardVectorBuffer(data, count, sizeof(list_entry_t)) {
-  buffer_type = VectorBufferType::LIST_BUFFER;
-  child = std::make_unique<Vector>(Vector::Ref(parent.GetChild()));
-}
-
 VectorListBuffer::VectorListBuffer(AllocatedData allocated_data_p,
-                                   count_t count,
-                                   const VectorListBuffer& parent)
+                                   count_t count, const Vector& vector)
   : StandardVectorBuffer(std::move(allocated_data_p), count,
                          sizeof(list_entry_t)) {
   buffer_type = VectorBufferType::LIST_BUFFER;
-  child = std::make_unique<Vector>(Vector::Ref(parent.GetChild()));
+  child = std::make_unique<Vector>(Vector::Ref(vector));
 }
 
 void VectorListBuffer::AppendToChild(const Vector& to_append,
@@ -138,39 +146,21 @@ void VectorListBuffer::VerifyInternal(const LogicalType& type,
 
 std::shared_ptr<VectorBuffer> VectorListBuffer::SliceInternal(
   const LogicalType& type, idx_t offset, idx_t end) {
-  auto type_size = GetTypeIdSize(type.InternalType());
-  auto offset_ptr = data_ptr + type_size * offset;
-  auto count = count_t(end - offset);
-  auto result = std::make_shared<VectorListBuffer>(offset_ptr, count, *this);
-  result->GetValidityMask().Slice(validity, offset, count);
-  result->AddAuxiliaryData(
-    std::make_unique<VectorBufferHolder>(shared_from_this()));
-  return result;
+  return FinishSlice(
+    std::make_shared<VectorListBuffer>(data_ptr + type_size * offset,
+                                       count_t(end - offset), *child),
+    offset);
 }
 
 std::shared_ptr<VectorBuffer> VectorListBuffer::ConstantSliceInternal(
   const LogicalType& type, count_t count) {
-  auto result = std::make_shared<VectorListBuffer>(data_ptr, count, *child);
-  result->GetValidityMask().Set(0, validity.RowIsValid(0));
-  result->SetVectorType(VectorType::CONSTANT_VECTOR);
-  result->AddAuxiliaryData(
-    std::make_unique<VectorBufferHolder>(shared_from_this()));
-  return result;
-}
-
-void VectorListBuffer::ToUnifiedFormat(UnifiedVectorFormat& format) const {
-  if (vector_type == VectorType::CONSTANT_VECTOR) {
-    format.sel = ConstantVector::ZeroSelectionVector(Size(), format.owned_sel);
-  } else {
-    format.sel = FlatVector::IncrementalSelectionVector();
-  }
-  format.data = data_ptr;
-  format.validity = validity;
+  return FinishConstantSlice(
+    std::make_shared<VectorListBuffer>(data_ptr, count, *child));
 }
 
 std::shared_ptr<VectorBuffer> VectorListBuffer::CreateBuffer(
   AllocatedData&& new_data, count_t count) const {
-  return std::make_shared<VectorListBuffer>(std::move(new_data), count, *this);
+  return std::make_shared<VectorListBuffer>(std::move(new_data), count, *child);
 }
 
 void VectorListBuffer::CopyInternal(const Vector& source,
@@ -179,36 +169,75 @@ void VectorListBuffer::CopyInternal(const Vector& source,
                                     idx_t copy_count) {
   D_ASSERT(source.GetType().InternalType() == PhysicalType::LIST);
 
-  auto& source_child = ListVector::GetChild(source);
-  auto sdata = FlatVector::GetData<list_entry_t>(source);
-  auto tdata = reinterpret_cast<list_entry_t*>(data_ptr);
-
-  //! we need to append the child elements to the target
-  //! build a selection vector for the copied child elements
-  idx_t current_child_len = child->size();
-  std::vector<sel_t> child_rows;
-  for (idx_t i = 0; i < copy_count; ++i) {
-    if (!validity.RowIsValid(target_offset + i)) {
-      continue;
+  const auto& source_child = ListVector::GetChild(source);
+  const auto* entries = FlatVector::GetData<list_entry_t>(source);
+  std::span target{reinterpret_cast<list_entry_t*>(data_ptr) + target_offset,
+                   copy_count};
+  const auto visit = [&](idx_t begin, auto&& copy) {
+    if (validity.CannotHaveNull()) {
+      while (begin < copy_count && copy(begin)) {
+        ++begin;
+      }
+      return begin;
     }
-    auto source_idx = source_sel.get_index(source_offset + i);
-    auto& source_entry = sdata[source_idx];
-    auto& target_entry = tdata[target_offset + i];
-    for (idx_t j = 0; j < source_entry.length; ++j) {
-      child_rows.emplace_back(source_entry.offset + j);
+    for (const auto word : ValidityWords(validity, target_offset + begin,
+                                         target_offset + copy_count)) {
+      for (auto bits = word.valid; bits; bits = irs::PopBit(bits)) {
+        const auto i = word.row - target_offset + std::countr_zero(bits);
+        if (!copy(i)) {
+          return i;
+        }
+      }
     }
-    // point the list to the new length / offset
-    target_entry.offset = current_child_len;
-    target_entry.length = source_entry.length;
-    current_child_len += source_entry.length;
-  }
-  if (child_rows.empty()) {
-    // nothing to copy
+    return copy_count;
+  };
+  const auto entry_at = [&](idx_t i) {
+    return entries[source_sel.get_index(source_offset + i)];
+  };
+  const auto base = child->size();
+  idx_t first = 0;
+  idx_t count = 0;
+  const auto copied = visit(0, [&](idx_t i) {
+    const auto entry = entry_at(i);
+    if (!count) {
+      first = entry.offset;
+    }
+    if (entry.length && entry.offset != first + count) {
+      return false;
+    }
+    target[i] = {base + count, entry.length};
+    count += entry.length;
+    return true;
+  });
+  if (copied == copy_count) {
+    if (count) {
+      Reserve(base + count);
+      child->Copy(source_child, *FlatVector::IncrementalSelectionVector(),
+                  first, base, count);
+      SetChildSize(base + count);
+    }
     return;
   }
-  // now append the child elements
-  SelectionVector child_sel(child_rows.data(), child_rows.size());
-  AppendToChild(source_child, child_sel, child_rows.size());
+
+  const auto prefix = count;
+  visit(copied, [&](idx_t row) {
+    target[row] = entry_at(row);
+    count += target[row].length;
+    return true;
+  });
+  absl::FixedArray<sel_t> rows(count);
+  std::iota(rows.data(), rows.data() + prefix, UnsafeNumericCast<sel_t>(first));
+  idx_t next = prefix;
+  visit(copied, [&](idx_t row) {
+    auto& entry = target[row];
+    const auto offset = entry.offset;
+    entry.offset = base + next;
+    for (idx_t j = 0; j < entry.length; ++j) {
+      rows[next++] = UnsafeNumericCast<sel_t>(offset + j);
+    }
+    return true;
+  });
+  AppendToChild(source_child, SelectionVector(rows.data(), count), count);
 }
 
 std::shared_ptr<VectorBuffer> VectorListBuffer::Flatten(
@@ -232,12 +261,8 @@ std::shared_ptr<VectorBuffer> VectorListBuffer::FlattenSliceInternal(
   return result;
 }
 
-void VectorListBuffer::SetValue(const LogicalType& type, idx_t index,
-                                const Value& val) {
-  if (!val.IsNull() && val.type() != type) {
-    SetValue(type, index, val.DefaultCastAs(type));
-    return;
-  }
+void VectorListBuffer::SetValueInternal(const LogicalType& type, idx_t index,
+                                        const Value& val) {
   validity.Set(index, !val.IsNull());
   auto offset = GetChildSize();
   if (val.IsNull()) {
@@ -369,12 +394,109 @@ void ListVector::Append(Vector& target, const Vector& source,
   target_buffer.AppendToChild(source, sel, source_size);
 }
 
+list_entry_t ListVector::Extend(Vector& vector, idx_t count) {
+  D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR ||
+           vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
+  auto& lists = downCast<VectorListBuffer>(vector.BufferMutable());
+  const auto offset = lists.GetChildSize();
+  lists.Reserve(offset + count);
+  lists.SetChildSize(offset + count);
+  return {offset, count};
+}
+
+idx_t ListVector::AppendList(Vector& vector, idx_t row, idx_t count) {
+  const auto entry = Extend(vector, count);
+  FlatVector::GetDataMutable<list_entry_t>(vector)[row] = entry;
+  return entry.offset;
+}
+
 idx_t ListVector::GetTotalEntryCount(const Vector& list) {
   idx_t total_count = 0;
   for (auto entry : list.ValidValues<list_entry_t>()) {
     total_count += entry.GetValue().length;
   }
   return total_count;
+}
+
+std::optional<Vector> ListVector::SelectUsedElements(const Vector& vector,
+                                                     idx_t begin, idx_t end) {
+  static constexpr idx_t MOST_ELEMENTS_PER_USED = 2;
+  const auto& type = vector.GetType();
+  const auto count = std::max(vector.size(), end);
+  if (type.InternalType() == PhysicalType::STRUCT) {
+    const auto& children = StructVector::GetEntries(vector);
+    std::vector<Vector> selected;
+    for (idx_t i = 0; i < children.size(); i++) {
+      const auto child = SelectUsedElements(children[i], begin, end);
+      if (!child) {
+        continue;
+      }
+      if (selected.empty()) {
+        selected.reserve(children.size());
+        for (const auto& other : children) {
+          selected.push_back(Vector::Ref(other));
+        }
+      }
+      selected[i].Reference(*child);
+    }
+    if (selected.empty()) {
+      return {};
+    }
+    auto buffer = std::make_shared<VectorStructBuffer>(std::move(selected),
+                                                       capacity_t(count));
+    buffer->GetValidityMask().Copy(FlatVector::Validity(vector), count);
+    buffer->SetVectorSize(count);
+    return Vector(type, std::move(buffer));
+  }
+  if (type.InternalType() != PhysicalType::LIST ||
+      vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+    return {};
+  }
+
+  UnifiedVectorFormat format;
+  vector.ToUnifiedFormat(format);
+  const VectorRows rows(format);
+  const auto* const lists = UnifiedVectorFormat::GetData<list_entry_t>(format);
+  idx_t used = 0;
+  idx_t first = std::numeric_limits<idx_t>::max();
+  idx_t last = 0;
+  for (idx_t row = begin; row < end; row++) {
+    const auto idx = rows.Index(row);
+    if (rows.Valid(idx) && lists[idx].length != 0) {
+      const auto& list = lists[idx];
+      used += list.length;
+      first = std::min<idx_t>(first, list.offset);
+      last = std::max<idx_t>(last, list.offset + list.length);
+    }
+  }
+  if (used == 0 || last - first <= MOST_ELEMENTS_PER_USED * used) {
+    return {};
+  }
+
+  auto data =
+    Allocator::DefaultAllocator().Allocate(count * sizeof(list_entry_t));
+  auto* const selected = reinterpret_cast<list_entry_t*>(data.get());
+  std::fill_n(selected, begin, list_entry_t(0, 0));
+  std::fill_n(selected + end, count - end, list_entry_t(0, 0));
+  SelectionVector elements(used);
+  idx_t size = 0;
+  for (idx_t row = begin; row < end; row++) {
+    const auto idx = rows.Index(row);
+    const auto list = rows.Valid(idx) ? lists[idx] : list_entry_t(0, 0);
+    selected[row] = list_entry_t(size, list.length);
+    for (idx_t i = 0; i < list.length; i++) {
+      elements.set_index(size++, list.offset + i);
+    }
+  }
+  Vector child(GetChild(vector), elements, used);
+  if (const auto inner = SelectUsedElements(child, 0, used)) {
+    child.Reference(*inner);
+  }
+  auto buffer =
+    std::make_shared<VectorListBuffer>(std::move(data), count_t(count), child);
+  buffer->GetValidityMask().CopySel(format.validity, *format.sel, begin, begin,
+                                    end - begin);
+  return Vector(type, std::move(buffer));
 }
 
 ConsecutiveChildListInfo ListVector::GetConsecutiveChildListInfo(

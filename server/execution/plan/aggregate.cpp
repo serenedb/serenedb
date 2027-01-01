@@ -25,6 +25,7 @@
 #include "server/execution/plan/generator.hpp"
 #include "server/execution/projection/projection.hpp"
 #include "server/execution/scan/table_scan.hpp"
+#include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/partition_stats.hpp"
 #include "server/parser/expression_map.hpp"
@@ -32,10 +33,16 @@
 
 namespace duckdb {
 
-template<typename T>
-hugeint_t GetRangeHugeint(const BaseStatistics& nstats) {
-  return Hugeint::Convert(NumericStats::GetMax<T>(nstats)) -
-         Hugeint::Convert(NumericStats::GetMin<T>(nstats));
+static bool OnlyCounts(PhysicalOperator& input, const Expression& expression) {
+  const auto& aggregate = downCast<BoundAggregateExpression>(expression);
+  const auto& name = aggregate.Function().GetName();
+  return (name == CountFun::Name || name == CountStarFun::Name) &&
+         !aggregate.IsDistinct() && !aggregate.GetFilter() &&
+         absl::c_all_of(aggregate.GetChildren(), [&](const auto& column) {
+           return PhysicalHashAggregate::AggregateColumn(
+                    input, downCast<BoundReferenceExpression>(*column).Index())
+             .column.IsValid();
+         });
 }
 
 static bool CanUsePartitionedAggregate(
@@ -179,31 +186,14 @@ static bool CanUsePerfectHashAggregate(ClientContext& context,
     }
 
     // we have a min and a max value for the stats: use that to figure out how
-    // many bits we have we add two here, one for the NULL value, and one to
-    // make the computation one-indexed (e.g. if min and max are the same, we
-    // still need one entry in total)
-    const auto range_h = [&] -> hugeint_t {
-      return irs::Resolve<IntegerTypes>(
-        group_type.InternalType(),
-        [&]<typename T> { return GetRangeHugeint<T>(nstats); });
-    }();
-
-    uint64_t range;
-    if (!Hugeint::TryCast(range_h, range)) {
+    // many bits we need
+    const auto required_bits =
+      PerfectHashBudget::RequiredBits(group_type.InternalType(), nstats);
+    if (!required_bits.IsValid()) {
       return false;
     }
-
-    // bail out on any range bigger than 2^32
-    if (range >= std::numeric_limits<int32_t>::max()) {
-      return false;
-    }
-
-    range += 2;
-    // figure out how many bits we need
-    idx_t required_bits =
-      PerfectHashBudget::RequiredBits(UnsafeNumericCast<uint32_t>(range));
-    bits_per_group.push_back(required_bits);
-    perfect_hash_bits += required_bits;
+    bits_per_group.push_back(required_bits.GetIndex());
+    perfect_hash_bits += required_bits.GetIndex();
     // check if we have exceeded the bits for the hash
     if (perfect_hash_bits > max_bits) {
       // too many bits for perfect hash
@@ -243,6 +233,13 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   std::reference_wrapper<PhysicalOperator> plan = CreatePlan(*op.children[0]);
   plan = ExtractAggregateExpressions(plan, op.expressions, op.groups,
                                      op.grouping_sets);
+  if (auto& source = PhysicalProjection::InputOf(plan);
+      op.groups.empty() && source.type == PhysicalOperatorType::HASH_GROUP_BY) {
+    downCast<PhysicalHashAggregate>(source)
+      .grouped_aggregate_data.counts_groups = absl::c_all_of(
+      op.expressions,
+      [&](const auto& expression) { return OnlyCounts(plan, *expression); });
+  }
 
   bool can_use_simple_aggregation = true;
   for (auto& expression : op.expressions) {
@@ -302,9 +299,10 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   auto& group_by = Make<PhysicalHashAggregate>(
     context, op.types, std::move(op.expressions), std::move(op.groups),
     std::move(op.grouping_sets), std::move(op.grouping_functions),
-    op.estimated_cardinality, group_validity, op.distinct_validity);
+    op.estimated_cardinality, group_validity, op.distinct_validity,
+    std::move(op.group_limit));
   auto& data = downCast<PhysicalHashAggregate>(group_by).grouped_aggregate_data;
-  data.group_limit = std::move(op.group_limit);
+  data.unread_groups = std::move(op.unread_groups);
   data.group_stats = std::move(op.group_stats);
   group_by.children.push_back(plan);
   return group_by;

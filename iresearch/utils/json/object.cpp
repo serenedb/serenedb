@@ -33,9 +33,9 @@ std::optional<Json> Json::Parse(std::string_view text,
     return std::nullopt;
   }
   Json result;
-  result._root = document->GetRoot().GetNode();
+  result._root = &document->GetRoot();
   result._document = std::move(document);
-  if (!result._root || result._root->type != root) {
+  if (result._root->type != root) {
     return std::nullopt;
   }
   return result;

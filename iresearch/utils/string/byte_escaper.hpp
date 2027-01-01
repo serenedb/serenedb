@@ -20,33 +20,44 @@
 
 #pragma once
 
-#include <array>
 #include <bit>
 #include <cstring>
 #include <string>
 #include <string_view>
 
+#include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/bits/csv_simd.hpp"
 #include "iresearch/utils/bits/read_within_page.hpp"
+#include "iresearch/utils/bits/words.hpp"
 
 namespace duckdb {
 
 class ByteSet {
  public:
-  ByteSet() = default;
-  explicit ByteSet(std::string_view bytes);
+  constexpr ByteSet() = default;
+  constexpr explicit ByteSet(std::string_view bytes) {
+    irs::ByteSet next;
+    for (const char byte : bytes) {
+      next.Add(static_cast<uint8_t>(byte));
+    }
+    Take(next);
+  }
 
-  void Add(char byte) { AddRange(byte, byte); }
-  void AddRange(char first, char last);
+  constexpr void Add(char byte) { AddRange(byte, byte); }
+  constexpr void AddRange(char first, char last) {
+    auto next = members;
+    next.AddRange(static_cast<uint8_t>(first), static_cast<uint8_t>(last));
+    Take(next);
+  }
 
   uint64_t operator()(const CsvVector& block) const {
-    return block.Lookup(low, high);
+    return block.Classify(classifier);
   }
   bool In(std::string_view field) const {
     if (field.size() - 1 < CSV_BLOCK_BYTES - 1) {
       if (const char* readable =
             ReadableWithinPage(field.data(), CSV_BLOCK_BYTES)) {
-        return (CsvVector(readable).Lookup(low, high) &
+        return (CsvVector(readable).Classify(classifier) &
                 ((uint64_t(1) << field.size()) - 1)) != 0;
       }
     }
@@ -55,13 +66,19 @@ class ByteSet {
   inline idx_t Find(std::string_view field, idx_t from) const;
 
  private:
-  using Members = std::array<uint16_t, 16>;
+  [[noreturn]] static void ThrowTooManyGroups();
 
-  void Build(const Members& next);
+  constexpr void Take(const irs::ByteSet& next) {
+    const auto fitting = irs::ByteClassifier::Of(next);
+    if (!fitting) [[unlikely]] {
+      ThrowTooManyGroups();
+    }
+    members = next;
+    classifier = *fitting;
+  }
 
-  Members members = {};
-  uint8_t low[16] = {};
-  uint8_t high[16] = {};
+  irs::ByteSet members;
+  irs::ByteClassifier classifier;
 };
 
 class EntityEscaper {
@@ -95,7 +112,7 @@ auto MatchAny(BYTES... bytes) {
 template<typename MATCH>
 uint64_t SpecialBits(std::string_view field, idx_t at, const MATCH& match) {
   const idx_t rest = field.size() - at;
-  return match(LoadBlock(field.data() + at, rest)) & BlockMask(rest);
+  return match(LoadBlock(field.data() + at, rest)) & irs::LowBits(rest);
 }
 
 template<typename MATCH>

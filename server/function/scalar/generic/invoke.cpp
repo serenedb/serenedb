@@ -230,7 +230,7 @@ class InvokeArguments final : public LazyColumns {
         values.Reference(owned);
         argument.owned = true;
       }
-      Vector loaded(values.GetType(), missing_count);
+      Vector loaded(values.GetType());
       executor.ExecuteArgument(state, argument.child, &missing, missing_count,
                                loaded);
       VectorOperations::Copy(loaded, values, missing_count, 0, argument.stored);
@@ -348,8 +348,7 @@ std::unique_ptr<FunctionData> LambdaInvokeBind(BindScalarFunctionInput& input) {
 
 LogicalType LambdaInvokeBindParameters(
   ClientContext& context, std::span<const LogicalType> function_child_types,
-  const idx_t parameter_idx,
-  optional_ptr<BindLambdaContext> bind_lambda_context) {
+  const idx_t parameter_idx) {
   // The first parameter is always the lambda
   auto child_idx = parameter_idx + 1;
   if (child_idx >= function_child_types.size()) {

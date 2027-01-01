@@ -11,6 +11,8 @@
 
 #include "iresearch/types/variant/utils.hpp"
 
+#include <limits>
+
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/type_visitor.hpp"
@@ -19,6 +21,8 @@
 #include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/types/variant/value_convert.hpp"
 #include "iresearch/types/variant/visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -26,16 +30,22 @@
 
 namespace duckdb {
 
-std::vector<std::string> VariantUtils::GetObjectKeys(
-  const UnifiedVariantVectorData& variant, idx_t row,
-  const VariantNestedData& nested_data) {
-  std::vector<std::string> object_keys;
-  for (idx_t child_idx = 0; child_idx < nested_data.child_count; child_idx++) {
-    auto child_key_id =
-      variant.GetKeysIndex(row, nested_data.children_idx + child_idx);
-    object_keys.push_back(variant.GetKey(row, child_key_id).GetString());
+void VariantUtils::ThrowRowTooLarge() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                  ERR_MSG("Cannot convert value to VARIANT: encoded row size "
+                          "exceeds the maximum supported ",
+                          std::numeric_limits<uint32_t>::max(), " bytes"));
+}
+
+optional_idx VariantUtils::FindTypedField(const LogicalType& object,
+                                          std::string_view key) {
+  const auto& fields = StructType::GetChildTypes(object);
+  for (idx_t i = 0; i < fields.size(); i++) {
+    if (fields[i].first.GetIdentifierName() == key) {
+      return i;
+    }
   }
-  return object_keys;
+  return {};
 }
 
 void VariantUtils::FindChildValues(
@@ -65,23 +75,17 @@ void VariantUtils::FindChildValues(
   const string_t key(component.key);
   uint32_t child = 0;
   find([&](idx_t row, const VariantNestedData& nested) {
-    const auto has_key = [&] {
-      return variant.GetKey(row, variant.GetKeysIndex(
-                                   row, nested.children_idx + child)) == key;
-    };
-    if (child < nested.child_count && has_key()) {
-      return child;
-    }
-    for (child = 0; child < nested.child_count && !has_key();) {
-      ++child;
+    const PlainVariantNode object(variant, row, 0);
+    if (child >= nested.child_count ||
+        object.GetChildKey(nested.children_idx + child) != key) {
+      child = object.FindChild(nested, key);
     }
     return child;
   });
 }
 
-Value VariantUtils::ConvertVariantToValue(
-  const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_idx) {
-  return VariantVisitor<ValueConverter>::Visit(variant, row, values_idx, 0);
+Value VariantUtils::ConvertVariantToValue(PlainVariantNode variant) {
+  return VariantVisitor<ValueConverter>::Visit(variant, 0);
 }
 
 void VariantUtils::FinalizeVariantKeys(
@@ -148,7 +152,7 @@ bool VariantUtils::VariantSupportsType(const LogicalType& type) {
 //===--------------------------------------------------------------------===//
 // ToVariant sources
 //===--------------------------------------------------------------------===//
-// The single-pass build machinery (VariantBuilder / EmitIterator /
+// The single-pass build machinery (VariantBuilder / VariantEmitter /
 // BuildVariant) lives in variant_builder.hpp so it can be shared with the
 // parquet reader. A "source" just implements 'bool Emit(idx_t row,
 // VariantBuilder &builder)' (returning whether the row is a SQL NULL).
@@ -156,17 +160,18 @@ namespace {
 
 struct VariantIteratorSource {
   explicit VariantIteratorSource(const VariantIterator& state) : state(state) {}
-  bool Emit(idx_t row, VariantBuilder& builder) const {
+  bool Emit(idx_t row, VariantBuilder& builder) {
     auto root = state.Root(row);
     //! Root() resolves a missing/absent root to a SQL NULL
     if (root.IsNull()) {
       return true;
     }
-    EmitIterator(root, builder);
+    emitter.Emit(root, builder);
     return false;
   }
 
   const VariantIterator& state;
+  VariantEmitter<VariantNode> emitter;
 };
 
 }  // namespace

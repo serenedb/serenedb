@@ -210,10 +210,7 @@ class RemoteFileWriter final : public FileWriter {
     } catch (std::exception&) {  // NOLINT
     }
     appender.reset();
-    try {
-      handle->AbortWrite();
-    } catch (std::exception&) {  // NOLINT
-    }
+    handle->AbortWriteQuietly();
     Finished();
   }
 

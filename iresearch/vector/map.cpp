@@ -13,6 +13,8 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/sort/key_columns.hpp"
+#include "iresearch/utils/sort/ordered_words.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -30,22 +32,50 @@ Vector& MapVector::GetValues(Vector& vector) {
   return entries[1];
 }
 
+void MapKeyTexts::Make() {
+  if (_keys.GetType().InternalType() == PhysicalType::VARCHAR) {
+    _texts.emplace(_keys);
+    return;
+  }
+  _sort_keys.emplace(LogicalType::BLOB, _keys.size());
+  CreateSortKeyHelpers::CreateSortKey(_keys, OrderModifiers(), *_sort_keys);
+  _texts.emplace(*_sort_keys);
+}
+
 MapValidityChecker::MapValidityChecker(const Vector& lists, const Vector& keys)
   : entries(lists.Values<list_entry_t>()),
     keys(keys),
-    key_validity(keys.Validity()) {}
+    key_validity(keys.Validity()),
+    words_per_key(keys.GetType().id() == LogicalTypeId::INTERVAL
+                    ? 0
+                    : irs::OrderedWordsOf(keys.GetType().InternalType())),
+    key_texts(keys) {}
 
-const VectorIterator<string_t>& MapValidityChecker::KeyTexts() {
-  if (!key_texts) {
-    if (keys.GetType().InternalType() == PhysicalType::VARCHAR) {
-      key_texts.emplace(keys);
-    } else {
-      sort_keys.emplace(LogicalType::BLOB, keys.size());
-      CreateSortKeyHelpers::CreateSortKey(keys, OrderModifiers(), *sort_keys);
-      key_texts.emplace(*sort_keys);
-    }
+void MapValidityChecker::MakeWords() {
+  key_words.resize(words_per_key * keys.size());
+  irs::OrderedWords(keys, keys.size(), key_words.data());
+}
+
+IRS_FORCE_INLINE bool MapValidityChecker::AreDifferent(idx_t first,
+                                                       idx_t count) {
+  if (words_per_key == 0) {
+    const auto& texts = key_texts.Get();
+    return row_texts.AreDifferent(count,
+                                  [&texts, first](idx_t i) -> const string_t& {
+                                    return texts[first + i].GetValue();
+                                  });
   }
-  return *key_texts;
+  if (key_words.empty()) [[unlikely]] {
+    MakeWords();
+  }
+  const uint64_t* const words = key_words.data() + first;
+  if (words_per_key == 1) {
+    return row_words.AreDifferent(count, [words](idx_t i) { return words[i]; });
+  }
+  const uint64_t* const low_words = words + keys.size();
+  return row_wide_words.AreDifferent(count, [words, low_words](idx_t i) {
+    return absl::MakeUint128(words[i], low_words[i]);
+  });
 }
 
 MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
@@ -58,13 +88,8 @@ MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
   while (valid < length && key_validity.IsValid(offset + valid)) {
     valid++;
   }
-  if (valid > 1) {
-    const auto& texts = KeyTexts();
-    if (!row_keys.AreDifferent(valid, [&](idx_t i) -> const string_t& {
-          return texts[offset + i].GetValue();
-        })) {
-      return MapInvalidReason::DUPLICATE_KEY;
-    }
+  if (valid > 1 && !AreDifferent(offset, valid)) {
+    return MapInvalidReason::DUPLICATE_KEY;
   }
   return valid == length ? MapInvalidReason::VALID : MapInvalidReason::NULL_KEY;
 }

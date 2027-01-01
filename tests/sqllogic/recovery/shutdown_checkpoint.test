@@ -33,7 +33,7 @@ CREATE INDEX shc_plain_idx ON shc_plain (id);
 
 # Not a crash: the whole point is the teardown sequence a crash never runs.
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 
 statement error connection closed

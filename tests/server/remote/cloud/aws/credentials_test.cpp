@@ -205,7 +205,8 @@ TEST_F(AwsCredentialsTest, RunsTheCredentialProcess) {
              "'{\"Version\": 1, \"AccessKeyId\": \"proc-key\", "
              "\"SecretAccessKey\": \"proc-secret\", \"SessionToken\": \"t\", "
              "\"Expiration\": \"2099-01-01T00:00:00Z\"}'\n"
-             "[profile broken]\ncredential_process = echo nope >&2; exit 3\n");
+             "[profile broken]\ncredential_process = echo nope >&2; exit 3\n"
+             "[profile silent]\ncredential_process = echo printed; exit 3\n");
   auto credentials = Fetch({.chain = "process", .profile = "tool"});
   ASSERT_TRUE(credentials);
   EXPECT_EQ(credentials->access_key_id, "proc-key");
@@ -217,6 +218,13 @@ TEST_F(AwsCredentialsTest, RunsTheCredentialProcess) {
     FAIL();
   } catch (const irs::InvalidAuthorizationSpecification& error) {
     EXPECT_TRUE(absl::StrContains(error.what(), "nope")) << error.what();
+  }
+  try {
+    Fetch({.chain = "process", .profile = "silent"});
+    FAIL();
+  } catch (const irs::InvalidAuthorizationSpecification& error) {
+    EXPECT_TRUE(absl::EndsWith(error.what(), "failed: exit status 3"))
+      << error.what();
   }
 }
 

@@ -6,9 +6,8 @@ import zipfile
 from generator import compress
 from icu_data import DataPackage
 
-HELPERS = [os.path.join(os.path.dirname(os.path.abspath(__file__)), name) for name in ("icu_data.py", "unicode_inputs.py")]
-ICU_VERSION = os.environ.get("ICU_VERSION", "78.3")
-UNICODE_VERSION = os.environ.get("UNICODE_VERSION", "17.0.0")
+ICU_VERSION = "78.3"
+UNICODE_VERSION = "17.0.0"
 ICU_DATA_URL = "https://github.com/unicode-org/icu/releases/download/release-%s/icu4c-%s-data-bin-l.zip" % (
     ICU_VERSION,
     ICU_VERSION,

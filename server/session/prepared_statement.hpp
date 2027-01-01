@@ -25,6 +25,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -104,9 +105,9 @@ class PreparedStatement final {
     return !name.empty() && !absl::ascii_isdigit(name.front());
   }
 
-  template<typename Payload>
+  template<typename Payload, typename Expected>
   static void VerifyParameters(const identifier_map_t<Payload>& given,
-                               const identifier_map_t<idx_t>& expected,
+                               const identifier_map_t<Expected>& expected,
                                ClientContext* context = nullptr) {
     std::vector<std::string_view> excess;
     for (const auto& [parameter, _] : given) {
@@ -117,12 +118,19 @@ class PreparedStatement final {
     if (!excess.empty()) {
       ThrowExcess(std::move(excess));
     }
+    if (given.size() == expected.size()) {
+      return;
+    }
     std::vector<Missing> missing;
     for (const auto& [parameter, position] : expected) {
       if (!given.contains(parameter) &&
           !(context && AllowsUserVariableFallback(parameter) &&
             context->config.user_variables.contains(parameter))) {
-        missing.emplace_back(position, parameter);
+        if constexpr (std::is_same_v<Expected, idx_t>) {
+          missing.emplace_back(position, parameter);
+        } else {
+          missing.emplace_back(missing.size(), parameter);
+        }
       }
     }
     if (!missing.empty()) {

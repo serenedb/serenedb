@@ -63,13 +63,10 @@ std::unique_ptr<ParsedExpression> AliasUnbind(FunctionUnbindInput& input) {
                        : expression.GetAlias());
   auto call = FunctionExpression::Builtin(
     expression.Function().GetDefinition()->name, std::move(input.children));
-  auto result = std::make_unique<CaseExpression>();
-  result->CaseChecksMutable().push_back(
-    {std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NULL,
-                                          std::move(call)),
-     ConstantExpression::FromValue(value)});
-  result->ElseMutable() = ConstantExpression::FromValue(value);
-  return std::move(result);
+  return std::make_unique<CaseExpression>(
+    std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NULL,
+                                         std::move(call)),
+    ConstantExpression::FromValue(value), ConstantExpression::FromValue(value));
 }
 
 }  // namespace

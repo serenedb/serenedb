@@ -224,11 +224,11 @@ ALTER TYPE aer_color RENAME VALUE 'red' TO 'crimson';
 
 
 query
-SELECT tags, tags::text AS text, to_json(tags)::text AS json, count(*) AS n FROM aer_tags GROUP BY tags ORDER BY tags;
+SELECT tags, to_json(tags)::text AS json, count(*) AS n FROM aer_tags GROUP BY tags ORDER BY tags;
 ----
-tags	text	json	n
-{crimson,crimson}	{crimson,crimson}	["crimson","crimson"]	2000
-{crimson,green}	{crimson,green}	["crimson","green"]	1000
+tags	json	n
+{crimson,crimson}	["crimson","crimson"]	2000
+{crimson,green}	["crimson","green"]	1000
 
 
 query

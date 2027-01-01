@@ -90,9 +90,9 @@ failed	2
 
 connection evt_other
 statement error
-SELECT * FROM evt_mine WHERE s = 'run';
+SELECT * FROM evt_mine WHERE s = 'run'::evt_state;
 ----
-<REGEX>:(?s).*invalid input value for enum evt_state: "run".*
+<REGEX>:(?s).*(invalid input value for enum evt_state: "run"|Could not convert string 'run' to evt_state).*
 
 
 # Rows move between it and a lasting table

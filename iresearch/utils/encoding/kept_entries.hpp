@@ -74,20 +74,12 @@ class KeptEntries {
       return;
     }
     const auto* const kept = _kept.data();
-    if (_size <= 64 * kSmallWords) {
-      const auto table = simd::Load<simd::U8x16>(kept);
-      constexpr simd::U8x16 kBits = {1, 2, 4, 8, 16, 32, 64, 128,
-                                     1, 2, 4, 8, 16, 32, 64, 128};
-      EachWord(codes, count, mask, [&](const C* some) IRS_FORCE_INLINE {
-        const auto halves = simd::Halves(__builtin_convertvector(
-          simd::Load<simd::Vec<C, 64>>(some), simd::U8x64));
-        const auto verdicts = [&](simd::U8x32 half) IRS_FORCE_INLINE {
-          return simd::Lookup16(table, half >> 3) &
-                 simd::Lookup16(kBits, half & uint8_t{7});
-        };
-        return simd::MoveMask(
-          simd::Join(verdicts(halves[0]), verdicts(halves[1])) != uint8_t{0});
-      });
+    if (_size <= 128) {
+      MaskByBytes<false>(codes, count, mask);
+      return;
+    }
+    if (_size <= 256) {
+      MaskByBytes<true>(codes, count, mask);
       return;
     }
     EachWord(codes, count, mask, [&](const C* some) IRS_FORCE_INLINE {
@@ -120,7 +112,34 @@ class KeptEntries {
   bool Every() const noexcept { return _count == _size; }
 
  private:
-  static constexpr size_t kSmallWords = 2;
+  static constexpr size_t kSmallWords = 4;
+
+  template<bool kWide, typename C>
+  void MaskByBytes(const C* codes, size_t count,
+                   uint64_t* mask) const noexcept {
+    const auto low = simd::Load<simd::U8x16>(_kept.data());
+    const auto high = simd::Load<simd::U8x16>(_kept.data() + 2);
+    constexpr simd::U8x16 kBits = {1, 2, 4, 8, 16, 32, 64, 128,
+                                   1, 2, 4, 8, 16, 32, 64, 128};
+    EachWord(codes, count, mask, [&](const C* some) IRS_FORCE_INLINE {
+      const auto halves = simd::Halves(__builtin_convertvector(
+        simd::Load<simd::Vec<C, 64>>(some), simd::U8x64));
+      const auto verdicts = [&](simd::U8x32 half) IRS_FORCE_INLINE {
+        const simd::U8x32 bit = simd::Lookup16(kBits, half & uint8_t{7});
+        if constexpr (kWide) {
+          const simd::U8x32 place = half >> 3 & uint8_t{15};
+          return static_cast<simd::U8x32>(half < uint8_t{128}
+                                            ? simd::Lookup16(low, place)
+                                            : simd::Lookup16(high, place)) &
+                 bit;
+        } else {
+          return simd::Lookup16(low, half >> 3) & bit;
+        }
+      };
+      return simd::MoveMask(
+        simd::Join(verdicts(halves[0]), verdicts(halves[1])) != uint8_t{0});
+    });
+  }
 
   template<typename C, typename Keeps>
   IRS_FORCE_INLINE static void EachWord(const C* codes, size_t count,

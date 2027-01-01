@@ -1342,7 +1342,7 @@ class TextScan final : public SegmentScanState {
     if (_by_entry.Counted()) {
       std::array<uint64_t, duckdb::MASK_WORDS> mask;
       _kept.Mask(Codes(first, count).data(), count, mask.data());
-      keeper.Keep({.rows = count}, mask.data());
+      keeper.Keep<duckdb::MASK_WORDS>({.rows = count}, mask.data());
     } else {
       ForEachPiece(first, count, [&](const Piece& piece) {
         if (keeper.Wants(piece)) {

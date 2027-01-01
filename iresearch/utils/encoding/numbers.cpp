@@ -1416,27 +1416,23 @@ class TupleNumbers final : public Numbers<U> {
   bool Filter(size_t block, uint64_t rows_to_judge, KeepValues<U> keep,
               uint64_t* mask) final {
     if (_kept.empty()) {
-      const size_t entries = _table.Size();
-      std::vector<uint64_t> kept(entries / 64 + 1);
-      keep(_table.Entries(), entries, kept.data());
-      _kept.resize(entries / _arity);
-      for (size_t symbol = 0; symbol != _kept.size(); ++symbol) {
-        const size_t at = symbol * _arity;
-        _kept[symbol] =
-          static_cast<uint8_t>(kept[at / 64] >> at % 64 & ((1U << _arity) - 1));
-      }
+      Judge(keep);
     }
     const size_t rows = RowsOf(block, this->Size());
     const size_t count = (rows + _arity - 1) / _arity;
-    uint16_t symbols[kBlockRows];
-    _symbols.Copy(block * (kBlockRows / _arity), count, symbols);
-    std::fill_n(symbols + count, kBlockRows / _arity - count, uint16_t{0});
+    uint16_t room[kBlockRows];
+    const auto* const symbols =
+      _symbols.Range(block * (kBlockRows / _arity), count, room);
+    std::array<std::array<uint64_t, kMaskWords / 2>, 8> places{};
+    for (size_t place = 0; place != _arity; ++place) {
+      _kept[place].Mask(symbols, count, places[place].data());
+    }
     if (_arity == 2) {
-      Gather<2>(_kept.data(), symbols, mask);
+      Interleave<2>(places, mask);
     } else if (_arity == 4) {
-      Gather<4>(_kept.data(), symbols, mask);
+      Interleave<4>(places, mask);
     } else {
-      Gather<8>(_kept.data(), symbols, mask);
+      Interleave<8>(places, mask);
     }
     ClearFrom(rows, mask);
     return true;
@@ -1461,14 +1457,47 @@ class TupleNumbers final : public Numbers<U> {
     }
   }
 
+  void Judge(KeepValues<U> keep) {
+    const size_t entries = _table.Size();
+    const size_t symbols = entries / _arity;
+    std::vector<uint64_t> kept(entries / 64 + 1);
+    keep(_table.Entries(), entries, kept.data());
+    _kept.resize(_arity);
+    for (size_t place = 0; place != _arity; ++place) {
+      std::vector<uint64_t> of_place(symbols / 64 + 1);
+      for (size_t symbol = 0; symbol != symbols; ++symbol) {
+        const size_t at = symbol * _arity + place;
+        of_place[symbol / 64] |= (kept[at / 64] >> at % 64 & 1) << symbol % 64;
+      }
+      _kept[place].Set(std::move(of_place), symbols);
+    }
+  }
+
   template<size_t kArity>
-  static void Gather(const uint8_t* kept, const uint16_t* symbols,
-                     uint64_t* mask) noexcept {
+  static constexpr uint64_t Spread(uint64_t bits) noexcept {
+    for (size_t size = 32 / kArity; size != 0; size /= 2) {
+      const uint64_t block = (uint64_t{1} << size) - 1;
+      uint64_t blocks = 0;
+      for (size_t at = 0; at < 64; at += size * kArity) {
+        blocks |= block << at;
+      }
+      bits = (bits | bits << size * (kArity - 1)) & blocks;
+    }
+    return bits;
+  }
+
+  template<size_t kArity>
+  static void Interleave(
+    const std::array<std::array<uint64_t, kMaskWords / 2>, 8>& places,
+    uint64_t* mask) noexcept {
     constexpr size_t kInWord = 64 / kArity;
+    constexpr uint64_t kPart = (uint64_t{1} << kInWord) - 1;
     for (size_t word = 0; word != kMaskWords; ++word) {
+      const size_t from = word * kInWord;
       uint64_t bits = 0;
-      for (size_t i = 0; i != kInWord; ++i) {
-        bits |= uint64_t{kept[symbols[word * kInWord + i]]} << i * kArity;
+      for (size_t place = 0; place != kArity; ++place) {
+        bits |= Spread<kArity>(places[place][from / 64] >> from % 64 & kPart)
+                << place;
       }
       mask[word] = bits;
     }
@@ -1485,7 +1514,7 @@ class TupleNumbers final : public Numbers<U> {
 
   size_t _arity = 0;
   NumberTable<U> _table;
-  std::vector<uint8_t> _kept;
+  std::vector<KeptEntries> _kept;
   NumberCursor<uint16_t> _symbols;
 };
 

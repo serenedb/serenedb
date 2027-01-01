@@ -39,6 +39,7 @@
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/encoding/best_width.hpp"
+#include "iresearch/utils/encoding/expand_runs.hpp"
 #include "iresearch/utils/encoding/joined_bits.hpp"
 #include "iresearch/utils/encoding/number_estimate.hpp"
 #include "iresearch/utils/encoding/packed_block.hpp"
@@ -154,19 +155,6 @@ Facts<U> FactsOf(std::span<const U> values) {
     facts.changes += changes;
   }
   return facts;
-}
-
-template<typename U>
-uint64_t Differences(const U* a, const U* b, size_t count) noexcept {
-  using Lanes = simd::Vec<U, 64>;
-  if (count == 64) {
-    return simd::MoveMask(simd::Load<Lanes>(a) != simd::Load<Lanes>(b));
-  }
-  uint64_t word = 0;
-  for (size_t i = 0; i != count; ++i) {
-    word |= uint64_t{a[i] != b[i]} << i;
-  }
-  return word;
 }
 
 template<typename Word>
@@ -545,10 +533,12 @@ class Outside {
 };
 
 template<typename U>
-PackedRange<U> RangeFor(U* rests, size_t rows, U most) noexcept {
+PackedRange<U> RangeFor(U* rests, size_t rows, U most,
+                        double bits_each) noexcept {
   return WithAvx512([&] IRS_FORCE_INLINE {
     return BestRange(rests, rows, most, [&](size_t outside) {
-      return 8.0 * ShapeOf(outside, rows).bytes;
+      return 8.0 * ShapeOf(outside, rows).bytes +
+             bits_each * static_cast<double>(outside);
     });
   });
 }
@@ -809,8 +799,8 @@ struct NumberWriter::State {
   };
 
   template<typename U>
-  static PackedPlan PlanPacked(std::span<const U> values,
-                               const Facts<U>& facts) {
+  PackedPlan PlanPacked(std::span<const U> values,
+                        const Facts<U>& facts) const {
     const size_t blocks = facts.least.size();
     PackedPlan plan{blocks};
     auto& [offsets, bases, outside, widest] = plan;
@@ -826,7 +816,8 @@ struct NumberWriter::State {
         for (size_t i = 0; i != rows; ++i) {
           rests[i] = static_cast<U>(from[i] - base);
         }
-        const auto range = RangeFor(rests, rows, most);
+        const auto range =
+          RangeFor(rests, rows, most, ReadNanos::kPacked / config.bit_price);
         bits = range.width.bits;
         bases[block] = static_cast<U>(base + range.low);
         if (range.width.outside != 0) {
@@ -891,8 +882,8 @@ struct NumberWriter::State {
   };
 
   template<typename U>
-  static DeltaPlan<U> PlanDelta(std::span<const U> values,
-                                const Facts<U>& facts) {
+  DeltaPlan<U> PlanDelta(std::span<const U> values,
+                         const Facts<U>& facts) const {
     using Signed = std::make_signed_t<U>;
     const size_t blocks = facts.least.size();
     DeltaPlan<U> plan{blocks};
@@ -925,7 +916,8 @@ struct NumberWriter::State {
       }
       const auto range =
         RangeFor(rests + 1, rows - 1,
-                 static_cast<U>(static_cast<U>(high) - static_cast<U>(low)));
+                 static_cast<U>(static_cast<U>(high) - static_cast<U>(low)),
+                 ReadNanos::kDelta / config.bit_price);
       const unsigned bits = range.width.bits;
       least[block] = static_cast<uint64_t>(int64_t{
         static_cast<Signed>(static_cast<U>(static_cast<U>(low) + range.low))});

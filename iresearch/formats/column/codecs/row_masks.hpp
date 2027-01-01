@@ -29,6 +29,8 @@
 #include "iresearch/formats/column/codecs/codec.hpp"
 #include "iresearch/formats/column/filter/executor.hpp"
 #include "iresearch/formats/column/filter/masks.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -261,6 +263,41 @@ struct BlockVerdicts {
   std::array<uint64_t, encoding::kMaskWords + 1> mask{};
 };
 
+template<size_t kWords>
+IRS_FORCE_INLINE duckdb::idx_t KeepMarked(duckdb::sel_t* rows,
+                                          duckdb::idx_t from, duckdb::idx_t to,
+                                          duckdb::idx_t kept, uint32_t shift,
+                                          const uint64_t* mask) noexcept {
+  const auto keep = [&](duckdb::idx_t end) IRS_FORCE_INLINE {
+    for (; from != end; ++from) {
+      const auto row = rows[from];
+      const uint32_t at = row + shift;
+      rows[kept] = row;
+      kept += mask[at / 64] >> at % 64 & 1;
+    }
+  };
+  if constexpr (simd::kNativeMoveMask) {
+    constexpr uint32_t kLanes = 8;
+    constexpr uint32_t kLastWords = 2 * kWords - kLanes;
+    const auto* const halves = reinterpret_cast<const byte_type*>(mask);
+    while (from + kLanes <= to) {
+      const auto word = std::min((rows[from] + shift) / 32, kLastWords);
+      if ((rows[from + kLanes - 1] + shift) / 32 - word >= kLanes) {
+        keep(from + kLanes);
+        continue;
+      }
+      const auto some = simd::Load<simd::U32x8>(rows + from);
+      const auto at = some + shift;
+      const auto near = simd::Load<simd::U32x8>(halves + word * 4);
+      const auto bits = simd::Permute(near, at / 32 - word) >> at % 32 & 1;
+      kept += CompressStore(rows + kept, some, simd::MoveMask(bits != 0));
+      from += kLanes;
+    }
+  }
+  keep(to);
+  return kept;
+}
+
 class RowKeeper {
  public:
   RowKeeper(duckdb::idx_t count, duckdb::SelectionVector& sel,
@@ -279,6 +316,7 @@ class RowKeeper {
                       _sel.get_index(_next) < piece.done + piece.rows);
   }
 
+  template<size_t kWords = encoding::kMaskWords>
   bool Keep(const Piece& piece, uint64_t* mask) {
     if (_every) {
       const duckdb::ValidityMask kept{mask, STANDARD_VECTOR_SIZE};
@@ -292,19 +330,14 @@ class RowKeeper {
     auto* const rows = _sel.data();
     const auto size = _sel_count;
     const auto end = piece.done + piece.rows;
-    const auto shift = piece.at - piece.done;
+    const auto next = static_cast<duckdb::idx_t>(
+      std::lower_bound(rows + _next, rows + size, end) - rows);
     const auto before = _kept;
-    auto kept = _kept;
-    auto next = _next;
-    for (; next != size && rows[next] < end; ++next) {
-      const auto row = rows[next];
-      const auto at = row + shift;
-      rows[kept] = row;
-      kept += mask[at / 64] >> at % 64 & 1;
-    }
+    _kept =
+      KeepMarked<kWords>(rows, _next, next, _kept,
+                         static_cast<uint32_t>(piece.at - piece.done), mask);
     _next = next;
-    _kept = kept;
-    return kept != before;
+    return _kept != before;
   }
 
   void Finish() {

@@ -228,14 +228,17 @@ class Estimator {
     PackedWidth packed;
     PackedWidth delta;
     std::vector<uint64_t> rests;
-    const auto add = [&](PackedWidth& to, uint64_t top) {
+    const auto add = [&](PackedWidth& to, uint64_t top, double nanos) {
+      const double bits_each = nanos / _price;
       const auto here = WithAvx512([&] IRS_FORCE_INLINE {
         return BestRange(rests.data(), rests.size(), top, [&](size_t outside) {
           const auto size = static_cast<double>(rests.size());
-          return PlacesBits(static_cast<double>(outside) / size) * size;
+          const auto some = static_cast<double>(outside);
+          return PlacesBits(some / size) * size + some * bits_each;
         });
       });
-      to.cost += here.width.cost;
+      to.cost +=
+        here.width.cost - static_cast<double>(here.width.outside) * bits_each;
       to.outside += here.width.outside;
     };
     double narrow = 0;
@@ -253,7 +256,7 @@ class Estimator {
       for (size_t i = 0; i != piece.size(); ++i) {
         rests[i] = piece[i] - low;
       }
-      add(packed, high - low);
+      add(packed, high - low, ReadNanos::kPacked);
       if (piece.size() > 1) {
         const auto top =
           static_cast<uint64_t>(high_step) - static_cast<uint64_t>(low_step);
@@ -263,7 +266,7 @@ class Estimator {
           rests[i - 1] =
             piece[i] - piece[i - 1] - static_cast<uint64_t>(low_step);
         }
-        add(delta, top);
+        add(delta, top, ReadNanos::kDelta);
       }
     });
     const auto share = [&](const PackedWidth& from) {

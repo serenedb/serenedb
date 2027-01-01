@@ -43,12 +43,15 @@ struct ReadNanos {
   static constexpr double kTree = 0.32;
   static constexpr double kSum = 0.12;
 
+  static constexpr double kPacked = 1.2;
+  static constexpr double kDelta = 1.9;
+
   static constexpr double Packed(double outside) noexcept {
-    return 0.05 + 1.2 * outside;
+    return 0.05 + kPacked * outside;
   }
 
   static constexpr double Delta(double outside) noexcept {
-    return 0.1 + 1.9 * outside;
+    return 0.1 + kDelta * outside;
   }
 
   static constexpr double Runs(double runs) noexcept {

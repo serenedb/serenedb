@@ -40,11 +40,13 @@
 #include "iresearch/formats/column/codecs/number_types.hpp"
 #include "iresearch/formats/column/codecs/row_masks.hpp"
 #include "iresearch/formats/column/filter/executor.hpp"
+#include "iresearch/formats/column/filter/masks.hpp"
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/numeric_sum.hpp"
 #include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/encoding/expand_runs.hpp"
 #include "iresearch/utils/encoding/number_writer.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -200,6 +202,55 @@ class ValueFilter {
       duckdb::FlatVector::SetSize(_batch, rows);
       KeepValues(*_state.executor, _batch, rows, mask + first / 64);
     }
+  }
+
+  bool KeepOncePerRepeat(const U* values, idx_t count,
+                         duckdb::SelectionVector& sel, idx_t& sel_count) {
+    constexpr size_t kWord = 64;
+    if (_state.speculative || _state.executor->FiltersMasks() ||
+        count != STANDARD_VECTOR_SIZE) {
+      return false;
+    }
+    std::array<uint64_t, duckdb::MASK_WORDS> starts;
+    std::array<U, kWord> before;
+    before[0] = static_cast<U>(~values[0]);
+    std::copy_n(values, kWord - 1, before.begin() + 1);
+    size_t repeats = 0;
+    for (size_t word = 0; word != starts.size(); ++word) {
+      const auto* const here = values + word * kWord;
+      starts[word] = encoding::Differences(
+        here, word == 0 ? before.data() : here - 1, kWord);
+      repeats += static_cast<size_t>(std::popcount(starts[word]));
+      if (word % 4 == 3 && repeats * 2 > (word + 1) * kWord) {
+        return false;
+      }
+    }
+    std::array<duckdb::sel_t, STANDARD_VECTOR_SIZE + kWord> rows;
+    MaterializeWords<duckdb::sel_t>(0, starts.data(), starts.size(),
+                                    rows.data());
+    rows[repeats] = count;
+    auto* const batch = duckdb::FlatVector::GetDataMutableUnsafe<U>(_batch);
+    for (size_t i = 0; i != repeats; ++i) {
+      batch[i] = values[rows[i]];
+    }
+    duckdb::FlatVector::SetSize(_batch, repeats);
+    duckdb::SelectionVector passed;
+    idx_t left = repeats;
+    _state.executor->FilterSelection(passed, _batch, repeats, left);
+    if (left == repeats) {
+      return true;
+    }
+    auto* const kept = sel.data();
+    idx_t size = 0;
+    for (idx_t i = 0; i != left; ++i) {
+      const auto repeat = passed.get_index(i);
+      const auto end = rows[repeat + 1];
+      for (auto row = rows[repeat]; row != end; ++row) {
+        kept[size++] = row;
+      }
+    }
+    sel_count = size;
+    return true;
   }
 
   bool KeepsNull() {
@@ -465,7 +516,10 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
     for (const auto& found : std::span{pieces}.first(size)) {
       read(found.piece);
     }
-    FilterRows(sel, result, filter_state, count, sel_count);
+    if (sel_count != count || part.Nulls().Any() ||
+        !filter.KeepOncePerRepeat(out, count, sel, sel_count)) {
+      FilterRows(sel, result, filter_state, count, sel_count);
+    }
     return;
   }
   RowKeeper keeper{count, sel, sel_count};

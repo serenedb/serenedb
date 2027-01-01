@@ -136,4 +136,18 @@ void ExpandRuns(const uint64_t* mask, const U* values, size_t rows,
   }
 }
 
+template<typename U>
+IRS_FORCE_INLINE uint64_t Differences(const U* a, const U* b,
+                                      size_t count) noexcept {
+  using Lanes = simd::Vec<U, 64>;
+  if (count == 64) {
+    return simd::MoveMask(simd::Load<Lanes>(a) != simd::Load<Lanes>(b));
+  }
+  uint64_t word = 0;
+  for (size_t i = 0; i != count; ++i) {
+    word |= uint64_t{a[i] != b[i]} << i;
+  }
+  return word;
+}
+
 }  // namespace irs::encoding

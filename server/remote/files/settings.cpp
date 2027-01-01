@@ -67,7 +67,7 @@ http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
   if (!opener) {
     return options;
   }
-  if (!Setting(opener, "httpfs_connection_caching", true)) {
+  if (!Setting<duckdb::HttpfsConnectionCachingSetting>(opener)) {
     options.keep_alive = false;
   }
   if (secret_types.empty()) {
@@ -90,6 +90,11 @@ http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
     http::MergeHeaders(value, options.extra_headers);
   }
   return options;
+}
+
+bool OpensAnyFile(duckdb::optional_ptr<duckdb::FileOpener> opener) {
+  const auto session = duckdb::FileOpener::TryGetClientContext(opener);
+  return !session || sdb::ConnectionContext::Get(*session).OpensAnyFile();
 }
 
 void ApplyEnvironment(duckdb::RuntimeConfig& config) {

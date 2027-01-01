@@ -25,7 +25,7 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
        expr_idx++) {
     auto& child = expr.GetChildrenMutable()[expr_idx];
     auto stats = PropagateExpression(child);
-    if (child->IsVolatile()) {
+    if (may_be_volatile && child->IsVolatile()) {
       break;
     }
     if (!child->IsFoldable()) {

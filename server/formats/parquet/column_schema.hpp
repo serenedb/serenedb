@@ -140,9 +140,8 @@ struct ParquetColumnSchema {
 
  public:
   std::unique_ptr<BaseStatistics> Stats(
-    const duckdb_parquet::FileMetaData& file_meta_data,
-    const ParquetOptions& parquet_options, idx_t row_group_idx_p,
-    const ArenaSpan<duckdb_parquet::ColumnChunk>& columns) const;
+    const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx,
+    const ParquetOptions& parquet_options) const;
   void ValidateColumnMetadata(const duckdb_parquet::ColumnChunk& column,
                               int64_t row_group_num_rows,
                               bool validate_row_count,
@@ -176,6 +175,7 @@ struct ParquetColumnSchema {
     duckdb_parquet::FieldRepetitionType::OPTIONAL;
   //! Whether the column can be recognized as a GEOMETRY type
   bool allow_geometry = false;
+  bool unrecognized_logical_type = false;
 };
 
 }  // namespace duckdb

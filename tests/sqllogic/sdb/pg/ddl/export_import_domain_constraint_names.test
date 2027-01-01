@@ -1,0 +1,40 @@
+control substitution on
+
+statement ok
+CREATE DOMAIN account AS text CONSTRAINT "Present ID" NOT NULL;
+
+statement ok
+CREATE DOMAIN draft AS int NOT NULL;
+
+statement ok
+ALTER DOMAIN draft RENAME TO quantity;
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/domain_names';
+
+statement ok
+DROP DOMAIN account, quantity;
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/domain_names';
+
+query
+SELECT contypid::regtype AS domain_name, conname
+FROM pg_constraint WHERE contypid IN ('account'::regtype, 'quantity'::regtype)
+ORDER BY conname;
+----
+domain_name	conname
+account	Present ID
+quantity	draft_not_null
+
+statement ok
+ALTER DOMAIN account RENAME CONSTRAINT "Present ID" TO account_required;
+
+statement ok
+ALTER DOMAIN quantity DROP CONSTRAINT draft_not_null;
+
+query
+SELECT 'A'::account AS id, NULL::quantity AS units;
+----
+id	units
+A	NULL

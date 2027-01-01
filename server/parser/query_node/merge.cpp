@@ -15,6 +15,8 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/statement/merge_into.hpp"
 
@@ -32,7 +34,8 @@ std::string_view MergeQueryNode::ActionConditionToString(
     case MergeActionCondition::WHEN_NOT_MATCHED_BY_SOURCE:
       return "WHEN NOT MATCHED BY SOURCE";
     default:
-      throw InternalException("Unknown match condition");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unknown match condition"));
   }
 }
 

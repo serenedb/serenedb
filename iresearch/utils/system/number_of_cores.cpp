@@ -21,6 +21,7 @@
 #include "iresearch/utils/system/number_of_cores.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 #include <sched.h>
@@ -29,7 +30,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
-#include <fstream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -38,20 +38,14 @@
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/system/cgroup.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 
 namespace {
 
-template<typename T>
-std::optional<T> ParseNumber(std::string_view sv) {
-  sv = absl::StripAsciiWhitespace(sv);
-  T value;
-  const auto res =
-    fast_float::from_chars(sv.data(), sv.data() + sv.size(), value);
-  if (res.ec != std::errc{}) {
-    return std::nullopt;
-  }
-  return value;
+std::optional<int64_t> NumberOf(std::string_view text) {
+  return irs::ParseNumber<int64_t>(absl::StripAsciiWhitespace(text));
 }
 
 int64_t OnlineCores() {
@@ -62,8 +56,7 @@ int64_t OnlineCores() {
 int64_t CpuQuota() {
   const int64_t cgroup = irs::CgroupCpuQuota();
   const char* allotted = std::getenv("SLURM_CPUS_ON_NODE");
-  const int64_t slurm =
-    allotted ? ParseNumber<int64_t>(allotted).value_or(0) : int64_t{0};
+  const int64_t slurm = allotted ? NumberOf(allotted).value_or(0) : int64_t{0};
   if (slurm <= 0) {
     return cgroup;
   }
@@ -90,29 +83,27 @@ irs::containers::FlatHashSet<int64_t> AffinityCpuSet() {
 // /proc/cpuinfo; empty when topology is unavailable (chroot / some VMs).
 irs::containers::FlatHashMap<int64_t, std::pair<int64_t, int64_t>>
 CpuCoreMap() {
-  std::ifstream f("/proc/cpuinfo");
+  const auto content = irs::ReadFile("/proc/cpuinfo").value_or("");
   irs::containers::FlatHashMap<int64_t, std::pair<int64_t, int64_t>> map;
   int64_t cpu = -1;
   int64_t physical_id = 0;
-  std::string line;
-  while (std::getline(f, line)) {
-    const std::string_view sv = line;
+  for (const std::string_view sv : absl::StrSplit(content, '\n')) {
     const auto colon = sv.find(':');
     if (colon == std::string_view::npos) {
       continue;
     }
     const std::string_view key = sv.substr(0, colon);
     const std::string_view val = sv.substr(colon + 1);
-    if (key.find("processor") != std::string_view::npos) {
-      if (const auto v = ParseNumber<int64_t>(val)) {
+    if (key.contains("processor")) {
+      if (const auto v = NumberOf(val)) {
         cpu = *v;
       }
-    } else if (key.find("physical id") != std::string_view::npos) {
-      if (const auto v = ParseNumber<int64_t>(val)) {
+    } else if (key.contains("physical id")) {
+      if (const auto v = NumberOf(val)) {
         physical_id = *v;
       }
-    } else if (key.find("core id") != std::string_view::npos && cpu >= 0) {
-      if (const auto v = ParseNumber<int64_t>(val)) {
+    } else if (key.contains("core id") && cpu >= 0) {
+      if (const auto v = NumberOf(val)) {
         map[cpu] = {physical_id, *v};
       }
     }

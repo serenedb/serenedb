@@ -1,0 +1,31 @@
+query
+SELECT k, (SELECT ROW(k + 1, k * 10, 'r' || k) WHERE k <> 2).*
+FROM (VALUES (3), (2), (1)) t(k)
+ORDER BY k;
+----
+k	element1	element2	element3
+1	2	10	r1
+2	NULL	NULL	NULL
+3	4	30	r3
+
+query
+SELECT k, (SELECT ROW(x, x * 2) FROM unnest(xs) u(x) ORDER BY x DESC NULLS LAST LIMIT 1).*
+FROM (VALUES (1, [2, NULL, 3]), (2, []), (3, NULL), (4, [-1, -3])) t(k, xs)
+ORDER BY k;
+----
+k	element1	element2
+1	3	6
+2	NULL	NULL
+3	NULL	NULL
+4	-1	-2
+
+query
+SELECT (SELECT ROW(i, i + 1)).*, unnest([10, 20]) AS x
+FROM (VALUES (2), (4)) t(i)
+ORDER BY 1, x;
+----
+element1	element2	x
+2	3	10
+2	3	20
+4	5	10
+4	5	20

@@ -25,32 +25,11 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 bool WindowCustomAggregator::CanAggregate(const BoundWindowExpression& wexpr,
                                           WindowAggregationMode mode) {
-  if (!wexpr.AggregateFunction()) {
-    return false;
-  }
-
-  if (!wexpr.AggregateFunction()->CanWindow()) {
-    return false;
-  }
-
-  // ORDER BY arguments are not currently supported
-  if (!wexpr.ArgOrders().empty()) {
-    return false;
-  }
-
-  // DISTINCT is not currently supported
-  if (wexpr.Distinct()) {
-    return false;
-  }
-
-  return (mode < WindowAggregationMode::COMBINE);
+  // ORDER BY arguments and DISTINCT are not currently supported
+  return wexpr.AggregateFunction() && wexpr.AggregateFunction()->CanWindow() &&
+         wexpr.ArgOrders().empty() && !wexpr.Distinct() &&
+         mode < WindowAggregationMode::COMBINE;
 }
-
-WindowCustomAggregator::WindowCustomAggregator(
-  const BoundWindowExpression& wexpr, WindowSharedExpressions& shared)
-  : WindowAggregator(wexpr, shared) {}
-
-WindowCustomAggregator::~WindowCustomAggregator() = default;
 
 class WindowCustomAggregatorLocalState : public WindowAggregatorLocalState {
  public:

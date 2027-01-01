@@ -77,7 +77,8 @@ class ScramClient {
   static constexpr std::string_view kMechanismPlus = "SCRAM-SHA-256-PLUS";
 
   ScramClient(std::string_view password, std::string_view client_key,
-              std::string_view server_key);
+              std::string_view server_key)
+    : _password{password}, _client_key{client_key}, _server_key{server_key} {}
 
   std::optional<std::string> ClientFirst(bool bind_channel,
                                          bool binding_supported,

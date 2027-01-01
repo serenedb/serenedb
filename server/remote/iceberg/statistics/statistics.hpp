@@ -54,7 +54,6 @@ struct IcebergColumnStats {
   double bbox_mmax = 0.0;
 
  public:
-  std::unique_ptr<BaseStatistics> ToStats() const;
   void MergeStats(const IcebergColumnStats& new_stats);
   IcebergColumnStats Copy() const;
   static IcebergColumnStats ParseColumnStats(const LogicalType& type,
@@ -63,7 +62,6 @@ struct IcebergColumnStats {
 
  private:
   std::unique_ptr<BaseStatistics> CreateNumericStats() const;
-  std::unique_ptr<BaseStatistics> CreateStringStats() const;
 };
 
 }  // namespace duckdb

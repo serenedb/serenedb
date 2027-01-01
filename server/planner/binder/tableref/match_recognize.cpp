@@ -15,6 +15,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <ranges>
+
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -82,9 +84,9 @@ static std::unique_ptr<MatchRecognizePattern> BuildPattern(
                                        .GetColumnName()
                                        .GetIdentifierName());
       if (entry == symbol_index.end()) {
-        throw InternalException(
-          "MATCH_RECOGNIZE pattern symbol %s has no condition",
-          expr.ToString());
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("MATCH_RECOGNIZE pattern symbol ",
+                                expr.ToString(), " has no condition"));
       }
       result->symbol = entry->second;
       return result;
@@ -125,9 +127,10 @@ static std::unique_ptr<MatchRecognizePattern> BuildPattern(
       return result;
     }
     default:
-      throw NotImplementedException(
-        "Unimplemented pattern expression %s",
-        ExpressionTypeToString(expr.GetExpressionType()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unimplemented pattern expression ",
+                              ExpressionTypeToString(expr.GetExpressionType())),
+                      CURSOR_POS(expr));
   }
 }
 
@@ -147,17 +150,18 @@ struct HoistedInputRefs {
   const std::string& Hoist(const ColumnRefExpression& colref) {
     // length prefixed, so a dot inside a quoted identifier cannot read as a
     // component boundary
-    auto key = absl::StrJoin(
+    const auto number = columns.size();
+    const auto [entry, is_new] = columns.try_emplace(absl::StrJoin(
       colref.ColumnNames(), "", [](std::string* out, const Identifier& name) {
         const auto& identifier = name.GetIdentifierName();
         absl::StrAppend(out, identifier.size(), ":", identifier);
-      });
-    auto entry = columns.find(key);
-    if (entry != columns.end()) {
-      return entry->second;
+      }));
+    auto& column = entry->second;
+    if (!is_new) {
+      return column;
     }
     auto hoisted = colref.Copy();
-    auto column = names.Reserve(absl::StrCat("__mr_ref_", columns.size()));
+    column = names.Reserve(absl::StrCat("__mr_ref_", number));
     // a reference the input itself answers reads the row pattern input, and so
     // every row of the match; one it does not is the surrounding query's, and
     // the same value on all of them
@@ -167,7 +171,7 @@ struct HoistedInputRefs {
     }
     hoisted->SetAlias(Identifier(column));
     select_list.push_back(std::move(hoisted));
-    return columns.emplace(std::move(key), std::move(column)).first->second;
+    return column;
   }
 
   GeneratedNames& names;
@@ -239,12 +243,7 @@ static bool HasExclusion(const ParsedExpression& expr) {
       downCast<QuantifiedExpression>(expr).excluded) {
     return true;
   }
-  bool found = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    expr, [&](const ParsedExpression& child) {
-      found = found || HasExclusion(child);
-    });
-  return found;
+  return ParsedExpressionIterator::AnyChild(expr, HasExclusion);
 }
 
 //! PREV and NEXT walk the ordered partition rather than the match, so a
@@ -282,8 +281,11 @@ static void HoistMeasureNavigation(
     if (function_name == "PREV" || function_name == "NEXT") {
       auto& arguments = function.GetArgumentsMutable();
       if (arguments.empty() || arguments.size() > 2) {
-        throw BinderException("%s() takes an expression and an optional offset",
-                              function_name);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG(function_name,
+                  "() takes an expression and an optional offset"),
+          CURSOR_POS(function));
       }
       MatchRecognizeRejectNestedStep(arguments[0].GetExpression(),
                                      function_name);
@@ -323,9 +325,9 @@ static void HoistMeasureNavigation(
       window.SetQualifiedName(
         Identifier{function_name == "PREV" ? "lag" : "lead"});
       window.reference = {.builtin = sdb::catalog::Kind::WindowFunction};
-      window.GetArgumentsMutable().push_back(std::move(inner));
+      window.GetArgumentsMutable().emplace_back(std::move(inner));
       if (arguments.size() == 2) {
-        window.GetArgumentsMutable().push_back(
+        window.GetArgumentsMutable().emplace_back(
           std::move(arguments[1].GetExpressionMutable()));
       }
       auto column = names.Reserve("__mr_win");
@@ -361,7 +363,9 @@ static void RemapToProjection(std::unique_ptr<Expression>& expr,
   if (expr->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
     // the matcher evaluates a condition per candidate row, which a subquery
     // cannot be reduced to
-    throw BinderException("A DEFINE condition may not contain a subquery");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("A DEFINE condition may not contain a subquery"),
+                    CURSOR_POS(*expr));
   }
   if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
     auto& colref = downCast<BoundColumnRefExpression>(*expr);
@@ -369,13 +373,11 @@ static void RemapToProjection(std::unique_ptr<Expression>& expr,
         colref.Binding().table_index == inputs.match_number_index) {
       return;
     }
-    auto entry = input_columns.find(colref.Binding());
-    if (entry == input_columns.end()) {
-      auto column =
+    const auto [entry, is_new] = input_columns.try_emplace(
+      colref.Binding(), inputs.projection.select_list.size());
+    if (is_new) {
+      expr =
         inputs.ProjectAs(expr->Copy(), inputs.generated.Reserve("__mr_read"));
-      input_columns[colref.Binding()] =
-        inputs.projection.select_list.size() - 1;
-      expr = std::move(column);
       return;
     }
     expr = std::make_unique<BoundColumnRefExpression>(
@@ -399,10 +401,10 @@ static void RejectMatcherFields(const Expression& expr,
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
     expr, [&](const BoundColumnRefExpression& colref) {
       if (colref.Binding().table_index == match_number_index) {
-        throw InternalException(
-          "MATCH_RECOGNIZE built a %s that reads a field only the matcher "
-          "supplies",
-          clause);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("MATCH_RECOGNIZE built a ", clause,
+                  " that reads a field only the matcher supplies"));
       }
     });
 }
@@ -411,14 +413,13 @@ static void RejectMatcherFields(const Expression& expr,
 static idx_t AddMatcherInput(const std::unique_ptr<Expression>& column,
                              std::vector<std::unique_ptr<Expression>>& children,
                              expression_map_t<idx_t>& child_index) {
-  auto entry = child_index.find(*column);
-  if (entry != child_index.end()) {
-    return entry->second;
+  const auto [entry, is_new] =
+    child_index.try_emplace(ExpressionKey(*column), children.size());
+  if (is_new) {
+    children.push_back(column->Copy());
+    entry->first.PointTo(*children.back());
   }
-  const auto index = children.size();
-  children.push_back(column->Copy());
-  child_index[*children.back()] = index;
-  return index;
+  return entry->second;
 }
 
 //! Point a condition's column references at the columns the matcher is handed
@@ -429,7 +430,9 @@ static void RebindToMatcherInputs(
   if (expr->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
     // the matcher evaluates a condition per candidate row, which a subquery
     // cannot be reduced to
-    throw BinderException("A DEFINE condition may not contain a subquery");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("A DEFINE condition may not contain a subquery"),
+                    CURSOR_POS(*expr));
   }
   if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
     if (downCast<BoundColumnRefExpression>(*expr).Binding().table_index ==
@@ -495,10 +498,9 @@ static void ValidateClauses(const MatchRecognizeConfig& config,
   if (has_exclusion &&
       config.rows_per_match ==
         MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_UNMATCHED) {
-    throw BinderException(
-      "Pattern exclusion syntax {- -} is not allowed with ALL ROWS PER MATCH "
-      "WITH "
-      "UNMATCHED ROWS");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Pattern exclusion syntax {- -} is not allowed "
+                            "with ALL ROWS PER MATCH WITH UNMATCHED ROWS"));
   }
   irs::containers::FlatHashSet<std::string> subset_names;
   for (auto& subset : config.subsets) {
@@ -509,18 +511,20 @@ static void ValidateClauses(const MatchRecognizeConfig& config,
       !subset_names.count(config.after_match_variable)) {
     // resuming at a variable the pattern never mentions has nowhere to resume
     // from
-    throw BinderException(
-      "AFTER MATCH SKIP TO \"%s\", which is not a pattern variable of this "
-      "MATCH_RECOGNIZE",
-      config.after_match_variable);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+      ERR_MSG("AFTER MATCH SKIP TO \"", config.after_match_variable,
+              "\", which is not a pattern variable of this MATCH_RECOGNIZE"));
   }
   // a measure is a column of the output, and a table does not have two columns
   // of one name
   irs::containers::FlatHashSet<std::string> measure_names;
   for (auto& expr : config.measures_expression_list) {
     if (!measure_names.insert(expr->GetAlias().GetIdentifierName()).second) {
-      throw BinderException("MEASURES names \"%s\" twice",
-                            expr->GetAlias().GetIdentifierName());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+                      ERR_MSG("MEASURES names \"",
+                              expr->GetAlias().GetIdentifierName(), "\" twice"),
+                      CURSOR_POS(*expr));
     }
   }
 }
@@ -587,29 +591,32 @@ BuildMeasureSymbols(
   // variable does
   irs::containers::FlatHashSet<std::string> union_names;
   for (auto& subset : subsets) {
-    if (measure_symbols.find(subset.name) != measure_symbols.end()) {
-      throw BinderException("SUBSET name \"%s\" is already a pattern variable",
-                            subset.name);
+    const auto [symbols, is_new] = measure_symbols.try_emplace(subset.name);
+    if (!is_new) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+                      ERR_MSG("SUBSET name \"", subset.name,
+                              "\" is already a pattern variable"));
     }
     std::vector<std::string> members;
     for (auto& member : subset.members) {
       if (union_names.count(member)) {
-        throw BinderException(
-          "SUBSET \"%s\" is built out of \"%s\", which is itself a SUBSET - a "
-          "union "
-          "row pattern variable is a union of pattern variables",
-          subset.name, member);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("SUBSET \"", subset.name, "\" is built out of \"", member,
+                  "\", which is itself a SUBSET - a union row pattern variable "
+                  "is a union of pattern variables"));
       }
       auto entry = measure_symbols.find(member);
       if (entry == measure_symbols.end() || entry->second.size() != 1) {
-        throw BinderException(
-          "SUBSET \"%s\" refers to unknown pattern variable \"%s\"",
-          subset.name, member);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+          ERR_MSG("SUBSET \"", subset.name,
+                  "\" refers to unknown pattern variable \"", member, "\""));
       }
       members.push_back(entry->second[0]);
     }
     union_names.insert(subset.name);
-    measure_symbols[subset.name] = std::move(members);
+    symbols->second = std::move(members);
   }
   return measure_symbols;
 }
@@ -704,7 +711,6 @@ static std::vector<std::unique_ptr<Expression>> BuildMatcherInputs(
   }
   for (auto& condition : conditions) {
     bool reads_match_number = false;
-    bool reads_navigation = false;
     ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
       condition, [&](BoundColumnRefExpression& colref,
                      std::unique_ptr<Expression>& child) {
@@ -719,12 +725,12 @@ static std::vector<std::unique_ptr<Expression>> BuildMatcherInputs(
           match_data.match_number_field + slot);
         reads_match_number = reads_match_number || slot == 0;
       });
-    ExpressionIterator::VisitExpression<BoundReferenceExpression>(
-      *condition, [&](const BoundReferenceExpression& bound_ref) {
-        reads_navigation = reads_navigation ||
-                           navigation_fields.count(bound_ref.Index()) > 0 ||
-                           aggregate_fields.count(bound_ref.Index()) > 0;
-      });
+    const bool reads_navigation =
+      ExpressionIterator::AnyExpression<BoundReferenceExpression>(
+        *condition, [&](const BoundReferenceExpression& bound_ref) {
+          return navigation_fields.contains(bound_ref.Index()) ||
+                 aggregate_fields.contains(bound_ref.Index());
+        });
     match_data.row_scoped.push_back(reads_navigation || reads_match_number);
     match_data.depends_on_match_number =
       match_data.depends_on_match_number || reads_match_number;
@@ -854,7 +860,7 @@ static std::unique_ptr<SelectNode> PlanPatternWindow(
   bound_window_result.types.push_back(
     WindowMatchRecognizeExecutor::ResultType());
   bound_window_result.names = bound_define.names;
-  bound_window_result.names.push_back(Identifier(spans_column));
+  bound_window_result.names.emplace_back(spans_column);
   bound_window_result.plan = std::move(logical_window);
 
   auto spans_binder = Binder::CreateBinder(context, &binder);
@@ -978,28 +984,25 @@ static std::unique_ptr<SelectNode> BuildOutputNode(
       output_node->select_list.push_back(
         std::make_unique<ColumnRefExpression>(column));
     }
-    for (auto& measure : measure_list) {
-      output_node->select_list.push_back(std::move(measure));
-    }
+    output_node->select_list.append_range(std::views::as_rvalue(measure_list));
     output_node->select_list.push_back(std::move(output_star));
   } else {
     // ONE ROW PER MATCH reports the match rather than its rows, so the only
     // columns it can report are the ones identifying the match: what it was
     // partitioned by, and what was measured
     if (config.partition_expressions.empty() && measures.aliases.empty()) {
-      throw BinderException(
-        "MATCH_RECOGNIZE with ONE ROW PER MATCH reports the match rather than "
-        "its rows, so "
-        "without MEASURES or PARTITION BY it has no columns to return");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("MATCH_RECOGNIZE with ONE ROW PER MATCH reports the match "
+                "rather than its rows, so without MEASURES or PARTITION BY it "
+                "has no columns to return"));
     }
     for (idx_t i = 0; i < config.partition_expressions.size(); i++) {
       auto partition = config.partition_expressions[i]->Copy();
       partition->SetAlias(partition_names[i]);
       output_node->select_list.push_back(std::move(partition));
     }
-    for (auto& measure : measure_list) {
-      output_node->select_list.push_back(std::move(measure));
-    }
+    output_node->select_list.append_range(std::views::as_rvalue(measure_list));
   }
   if (MatchRecognizeReportsRows(config.rows_per_match)) {
     // an excluded row still belongs to the match, so it is dropped here rather
@@ -1052,19 +1055,21 @@ static std::vector<std::unique_ptr<Expression>> BindDefineConditions(
   for (auto& expr : config.defines_expression_list) {
     auto define_name = expr->GetAlias().GetIdentifierName();
     D_ASSERT(!define_name.empty());
-    if (pattern_symbols.find(define_name) != pattern_symbols.end()) {
+    if (!pattern_symbols.insert(define_name).second) {
       // a symbol stands for one condition, so a second one for the same symbol
       // has nowhere to go
-      throw BinderException(
-        "MATCH_RECOGNIZE defines pattern variable \"%s\" more than once",
-        define_name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+                      ERR_MSG("MATCH_RECOGNIZE defines pattern variable \"",
+                              define_name, "\" more than once"),
+                      CURSOR_POS(*expr));
     }
     if (!symbols.in_pattern.count(define_name)) {
       // a condition for a variable the pattern never mentions decides nothing
       // at all
-      throw BinderException(
-        "MATCH_RECOGNIZE defines \"%s\", which its PATTERN does not use",
-        define_name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("MATCH_RECOGNIZE defines \"", define_name,
+                              "\", which its PATTERN does not use"),
+                      CURSOR_POS(*expr));
     }
     condition_binder.BeginDefine(define_name);
     // the matcher reads a condition as a boolean, so the plan has to produce
@@ -1072,7 +1077,6 @@ static std::vector<std::unique_ptr<Expression>> BindDefineConditions(
     std::unique_ptr<ParsedExpression> condition =
       std::make_unique<CastExpression>(LogicalType::BOOLEAN, std::move(expr));
     conditions.push_back(condition_binder.Bind(condition));
-    pattern_symbols.insert(define_name);
     define_symbols.push_back(MatchRecognizeDefineColumn(define_name));
   }
 
@@ -1208,9 +1212,8 @@ BoundStatement Binder::Bind(MatchRecognizeRef& ref) {
   // something has asked for that column.
   auto refs_node = MakeSelectNode(std::move(input_ref));
   refs_node->select_list.push_back(std::make_unique<StarExpression>());
-  for (auto& expr : input_refs.select_list) {
-    refs_node->select_list.push_back(std::move(expr));
-  }
+  refs_node->select_list.append_range(
+    std::views::as_rvalue(input_refs.select_list));
   std::unique_ptr<TableRef> input_table =
     std::make_unique<SubqueryRef>(MakeSelectStatement(std::move(refs_node)));
 

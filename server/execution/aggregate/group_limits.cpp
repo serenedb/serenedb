@@ -91,7 +91,7 @@ KeyedRows KeysOf(std::span<const duckdb::LogicalType> group_types,
   const auto orders = OrdersByColumn(types, modifiers);
   std::vector<duckdb::idx_t> output(beside.size());
   absl::c_iota(output, columns.size());
-  types.insert(types.end(), beside.begin(), beside.end());
+  types.append_range(beside);
   return {orders, types, output, KeyedRows::Texts::Whole};
 }
 
@@ -218,7 +218,7 @@ void VisitVectors(std::span<duckdb::data_ptr_t> rows, const auto& visit) {
 KeyedRows PointersByKeys(std::span<const duckdb::LogicalType> key_types,
                          std::span<const duckdb::OrderModifiers> modifiers) {
   std::vector<duckdb::LogicalType> types{key_types.begin(), key_types.end()};
-  types.push_back(duckdb::LogicalType::POINTER);
+  types.emplace_back(duckdb::LogicalType::POINTER);
   const std::array<duckdb::idx_t, 1> pointers{key_types.size()};
   return {OrdersByColumn(key_types, modifiers), types, pointers,
           KeyedRows::Texts::Whole};
@@ -352,14 +352,6 @@ CountedGroups::CountedGroups(duckdb::Allocator& allocator, size_t most)
     _words{allocator, std::max(RoomyWhereCached(most / 8, size_t{1} << 17),
                                kLeastCountedWords)} {}
 
-void CountedGroups::Expect(duckdb::hash_t hash) const {
-  __builtin_prefetch(&_words.At(hash >> 6));
-}
-
-void CountedGroups::ExpectNew(duckdb::hash_t hash) const {
-  __builtin_prefetch(&_words.At(hash >> 6), 1);
-}
-
 bool CountedGroups::Knows(duckdb::hash_t hash) const {
   const uint64_t word = _words.At(hash >> 6).load(std::memory_order_relaxed);
   return ((word >> (hash & 63)) & 1) != 0;
@@ -401,14 +393,6 @@ double SharedGroups::PartOfLookupsMissed(size_t most, size_t threads) {
   const auto bytes =
     static_cast<double>(SlotsFor(most, threads) * sizeof(uint16_t));
   return 1 - std::min(1.0, cached / bytes);
-}
-
-void SharedGroups::Expect(duckdb::hash_t hash) const {
-  __builtin_prefetch(&_tags.At(hash));
-}
-
-void SharedGroups::ExpectNew(duckdb::hash_t hash) const {
-  __builtin_prefetch(&_tags.At(hash), 1);
 }
 
 bool SharedGroups::Knows(duckdb::hash_t hash) const {
@@ -741,7 +725,7 @@ bool ComeInOrder(duckdb::Allocator& allocator, const GroupBound& bound,
     return false;
   }
   auto types = bound.keys.OrderTypes();
-  types.push_back(duckdb::LogicalType::POINTER);
+  types.emplace_back(duckdb::LogicalType::POINTER);
   duckdb::DataChunk gathered;
   gathered.Initialize(allocator, types);
   duckdb::DataChunk keyed;
@@ -1029,7 +1013,7 @@ void SelectedGroups::Hash() {
 }
 
 std::span<const duckdb::hash_t> SelectedGroups::HashesOfRuns() {
-  if (_taken_hashes == nullptr) {
+  if (!_taken_hashes) {
     Hash();
   }
   _taken_hashes->Flatten();
@@ -1038,7 +1022,7 @@ std::span<const duckdb::hash_t> SelectedGroups::HashesOfRuns() {
 }
 
 duckdb::DataChunk& SelectedGroups::GroupsOfRuns() {
-  if (_taken_hashes == nullptr) {
+  if (!_taken_hashes) {
     Hash();
   }
   return CountOfRuns() == Count() ? *_taken_groups : _taken_runs->groups;
@@ -1113,7 +1097,7 @@ void SelectedGroups::TakeRuns(duckdb::DataChunk& groups,
 
 size_t SelectedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                              const std::vector<duckdb::idx_t>& filter) {
-  return _taken_hashes == nullptr
+  return !_taken_hashes
            ? table.AddChunk(*_taken_groups, *_taken_payload, filter)
            : table.AddChunk(*_taken_groups, *_taken_runs, *_taken_hashes,
                             *_taken_payload, filter);
@@ -1290,7 +1274,7 @@ BoundedGroups::BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
       std::max({4 * bound.limit / threads, _batch_rows, kLeastCountedRows})},
     _batch_keys{bound.keys, bound.limit} {
   auto types = bound.keys.OrderTypes();
-  types.push_back(duckdb::LogicalType::POINTER);
+  types.emplace_back(duckdb::LogicalType::POINTER);
   _gathered.Initialize(allocator, types);
   bound.keys.Initialize(allocator, _keyed);
   constexpr size_t kFewThreads = 2;

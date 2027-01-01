@@ -137,11 +137,6 @@ SinkResultType PhysicalReservoirSample::Sink(ExecutionContext& context,
   return SinkResultType::NEED_MORE_INPUT;
 }
 
-SinkCombineResultType PhysicalReservoirSample::Combine(
-  ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  return SinkCombineResultType::FINISHED;
-}
-
 SinkFinalizeType PhysicalReservoirSample::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
@@ -170,16 +165,10 @@ PhysicalReservoirSample::GetGlobalSourceState(ClientContext& context) const {
 ProgressData PhysicalReservoirSample::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
   auto& state = downCast<SampleGlobalSourceState>(gstate);
-  if (state.finished.load(std::memory_order_relaxed)) {
-    return ProgressData{1.0, 1.0, false};
-  }
-  auto total_rows = state.total_rows.load(std::memory_order_relaxed);
-  if (total_rows == 0) {
-    return ProgressData{0.0, 1.0, false};
-  }
-  auto rows_scanned = std::min<idx_t>(
-    state.rows_scanned.load(std::memory_order_relaxed), total_rows);
-  return ProgressData{double(rows_scanned), double(total_rows), false};
+  return ProgressData::OfRows(
+    state.finished.load(std::memory_order_relaxed),
+    state.rows_scanned.load(std::memory_order_relaxed),
+    state.total_rows.load(std::memory_order_relaxed));
 }
 
 void PhysicalReservoirSample::SourceFinished(ClientContext& context,

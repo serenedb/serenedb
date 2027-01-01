@@ -1,0 +1,154 @@
+control substitution on
+
+statement ok
+CREATE TABLE t AS SELECT * FROM (VALUES (1, 'a', 3, 'x'), (2, 'a', NULL, NULL), (3, 'a', 3, 'y'), (4, 'a', 1, 'x'), (5, 'b', 3, 'x'), (6, 'b', NULL, 'y'), (7, 'b', NULL, 'y'), (8, 'b', 5, NULL)) AS v(i, p, x, s);
+
+query
+SELECT i, sum(DISTINCT x) OVER w AS total, (median(DISTINCT x) OVER w)::DECIMAL(5,1) AS middle, string_agg(DISTINCT s, ',' ORDER BY s DESC) OVER w AS texts, list_sort(list(DISTINCT x) OVER w, 'ASC', 'NULLS LAST') AS vals FROM t WINDOW w AS (PARTITION BY p ORDER BY i) ORDER BY i;
+----
+i	total	middle	texts	vals
+1	3	3.0	x	{3}
+2	3	3.0	x	{3,NULL}
+3	3	3.0	y,x	{3,NULL}
+4	4	2.0	y,x	{1,3,NULL}
+5	3	3.0	x	{3}
+6	3	3.0	y,x	{3,NULL}
+7	3	3.0	y,x	{3,NULL}
+8	8	4.0	y,x	{3,5,NULL}
+
+query
+SELECT i, sum(DISTINCT x) FILTER (WHERE i <> 1) OVER (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS before, sum(DISTINCT x) OVER (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS whole, count(DISTINCT x) OVER (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND i % 3 FOLLOWING) AS numbers FROM t ORDER BY i;
+----
+i	before	whole	numbers
+1	NULL	9	1
+2	NULL	9	2
+3	NULL	9	1
+4	3	9	2
+5	4	9	2
+6	4	9	2
+7	4	9	3
+8	4	9	3
+
+query
+SELECT i, list(DISTINCT x ORDER BY i DESC) OVER w AS newest, list(DISTINCT x ORDER BY i) OVER w AS oldest, string_agg(DISTINCT s, ',' ORDER BY i DESC) OVER w AS texts FROM t WINDOW w AS (ORDER BY i) ORDER BY i;
+----
+i	newest	oldest	texts
+1	{3}	{3}	x
+2	{NULL,3}	{3,NULL}	x
+3	{3,NULL}	{3,NULL}	y,x
+4	{1,3,NULL}	{3,NULL,1}	x,y
+5	{3,1,NULL}	{3,NULL,1}	x,y
+6	{NULL,3,1}	{3,NULL,1}	y,x
+7	{NULL,3,1}	{3,NULL,1}	y,x
+8	{5,NULL,3,1}	{3,NULL,1,5}	y,x
+
+query
+SELECT count(*) AS repeated FROM (SELECT list(DISTINCT (random() * 3)::INT) OVER (ORDER BY i) AS vals FROM range(1000) AS r(i)) AS q WHERE len(vals) <> len(list_distinct(vals));
+----
+repeated
+0
+
+statement ok
+PREPARE running AS SELECT sum(DISTINCT x) OVER (ORDER BY i) AS total FROM t WHERE i > $1 ORDER BY i;
+
+query
+EXECUTE running(4);
+----
+total
+3
+3
+3
+8
+
+query
+EXECUTE running(6);
+----
+total
+NULL
+5
+
+foreach rows 1 2 33 2100
+
+statement ok
+CREATE OR REPLACE TABLE d AS SELECT i, i % 3 AS p, i // 4 AS g, CASE WHEN i % 11 <> 5 THEN i * 7919 % 101 END AS x, i * 31 % 7 AS y, CASE WHEN i % 13 <> 6 THEN 'a longer text than twelve ' || (i * 7919 % 41) END AS s FROM range(${rows}) AS r(i);
+
+query
+SELECT count(*) AS wrong FROM (SELECT {'sum': sum(DISTINCT x) OVER w, 'avg': avg(DISTINCT x) OVER w, 'count': count(DISTINCT x) OVER w, 'median': median(DISTINCT x) OVER w, 'quantiles': quantile_disc(DISTINCT x, [0.2, 0.9]) OVER w, 'most': max(DISTINCT x, 3) OVER w, 'pairs': regr_count(DISTINCT x, y) OVER w, 'texts': string_agg(DISTINCT s, ',' ORDER BY s) OVER w} AS framed, (SELECT {'sum': sum(DISTINCT x), 'avg': avg(DISTINCT x), 'count': count(DISTINCT x), 'median': median(DISTINCT x), 'quantiles': quantile_disc(DISTINCT x, [0.2, 0.9]), 'most': max(DISTINCT x, 3), 'pairs': regr_count(DISTINCT x, y), 'texts': string_agg(DISTINCT s, ',' ORDER BY s)} FROM d AS e WHERE e.p = d.p AND e.i <= d.i) AS joined FROM d WINDOW w AS (PARTITION BY p ORDER BY i)) AS q WHERE framed IS DISTINCT FROM joined;
+----
+wrong
+0
+
+
+query
+SELECT count(*) AS wrong FROM (SELECT {'sum': sum(DISTINCT x) FILTER (WHERE i % 4 <> 1) OVER w, 'vals': list_sort(list(DISTINCT x) OVER w), 'text': min(DISTINCT s) OVER w, 'middle': quantile_disc(DISTINCT s, 0.5) OVER w} AS framed, (SELECT {'sum': sum(DISTINCT x) FILTER (WHERE i % 4 <> 1), 'vals': list_sort(list(DISTINCT x)), 'text': min(DISTINCT s), 'middle': quantile_disc(DISTINCT s, 0.5)} FROM d AS e WHERE e.g <= d.g) AS joined FROM d WINDOW w AS (ORDER BY g)) AS q WHERE framed IS DISTINCT FROM joined;
+----
+wrong
+0
+
+
+query
+SELECT count(*) AS wrong FROM (SELECT {'sum': sum(DISTINCT x) OVER ahead, 'count': count(DISTINCT s) OVER ahead, 'median': median(DISTINCT x) OVER ahead} AS framed, (SELECT {'sum': sum(DISTINCT x), 'count': count(DISTINCT s), 'median': median(DISTINCT x)} FROM d AS e WHERE e.i <= d.i + d.i % 9) AS joined, {'sum': sum(DISTINCT x) OVER behind, 'count': count(DISTINCT s) OVER behind} AS late, (SELECT {'sum': sum(DISTINCT x), 'count': count(DISTINCT s)} FROM d AS e WHERE e.i <= d.i - 5) AS joined_late FROM d WINDOW ahead AS (ORDER BY i RANGE BETWEEN UNBOUNDED PRECEDING AND i % 9 FOLLOWING), behind AS (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND 5 PRECEDING)) AS q WHERE framed IS DISTINCT FROM joined OR late IS DISTINCT FROM joined_late;
+----
+wrong
+0
+
+foreach type SMALLINT HUGEINT DOUBLE DECIMAL(9,2) DECIMAL(30,2)
+
+query
+SELECT count(*) AS wrong FROM (SELECT sum(DISTINCT x::${type}) OVER (PARTITION BY p ORDER BY i DESC) AS framed, (SELECT sum(DISTINCT x::${type}) FROM d AS e WHERE e.p = d.p AND e.i >= d.i) AS joined FROM d) AS q WHERE framed IS DISTINCT FROM joined;
+----
+wrong
+0
+
+endloop
+
+endloop
+
+foreach vals 1000 200000
+
+query
+SELECT count(*) AS wrong FROM (SELECT least(i // 5, ${vals} - 1) AS most, sum(DISTINCT i // 5 % ${vals}) OVER (PARTITION BY i % 2 ORDER BY i) AS framed FROM range(300000) AS r(i)) AS q WHERE framed IS DISTINCT FROM most * (most + 1) // 2;
+----
+wrong
+0
+
+
+query
+SELECT count(*) AS wrong FROM (SELECT least(i, ${vals} - 1) AS most, sum(DISTINCT i % ${vals}) OVER (ORDER BY i) AS framed FROM range(300000) AS r(i)) AS q WHERE framed IS DISTINCT FROM most * (most + 1) // 2;
+----
+wrong
+0
+
+
+query
+SELECT count(*) AS wrong FROM (SELECT least(i + i % 3, 299999, ${vals} - 1) + 1 AS numbers, count(DISTINCT 'a longer text than twelve ' || (i % ${vals})) OVER (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND i % 3 FOLLOWING) AS framed FROM range(300000) AS r(i)) AS q WHERE framed IS DISTINCT FROM numbers;
+----
+wrong
+0
+
+
+query
+SELECT count(*) AS wrong FROM (SELECT least(i // 1000, ${vals} // 500) AS most, sum(DISTINCT i // 1000 % (${vals} // 500 + 1)) OVER (PARTITION BY i % 1000 ORDER BY i) AS framed FROM range(300000) AS r(i)) AS q WHERE framed IS DISTINCT FROM most * (most + 1) // 2;
+----
+wrong
+0
+
+endloop
+
+statement ok
+SET threads = 1;
+
+query
+SELECT count(*) AS wrong FROM (SELECT least(i // 8, 19999) AS most, sum(DISTINCT i // 8 % 20000) OVER running AS total, count(DISTINCT i // 8 % 20000) OVER running AS numbers, count(DISTINCT i // 8 % 20000) OVER (PARTITION BY i % 2 ORDER BY i ROWS 119999 PRECEDING) AS recent FROM range(300000) AS r(i) WINDOW running AS (PARTITION BY i % 2 ORDER BY i)) AS q WHERE total <> most * (most + 1) // 2 OR numbers <> most + 1 OR recent <> most + 1;
+----
+wrong
+0
+
+statement ok
+RESET threads;
+
+statement ok
+DROP TABLE t;
+
+statement ok
+DROP TABLE d;

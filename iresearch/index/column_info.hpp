@@ -62,15 +62,15 @@ enum class VectorQuantization : uint8_t {
   BF16,
 };
 
-inline constexpr bool IsHalfFloat(VectorQuantization q) noexcept {
+constexpr bool IsHalfFloat(VectorQuantization q) noexcept {
   return q == VectorQuantization::FP16 || q == VectorQuantization::BF16;
 }
 
-inline constexpr bool IsUniformScalar(VectorQuantization q) noexcept {
+constexpr bool IsUniformScalar(VectorQuantization q) noexcept {
   return q == VectorQuantization::USQ8 || q == VectorQuantization::USQ4;
 }
 
-inline constexpr bool IsScalar(VectorQuantization q) noexcept {
+constexpr bool IsScalar(VectorQuantization q) noexcept {
   return q == VectorQuantization::SQ8 || q == VectorQuantization::SQ4 ||
          IsUniformScalar(q);
 }
@@ -82,42 +82,38 @@ inline constexpr uint32_t kTQMinBits = 1;
 inline constexpr uint32_t kTQMaxBits = 5;
 inline constexpr uint32_t kTQDefaultBits = 3;
 
-inline constexpr bool TQBitsValid(uint32_t bits) noexcept {
+constexpr bool TQBitsValid(uint32_t bits) noexcept {
   return bits >= kTQMinBits && bits <= kTQMaxBits;
 }
 
-inline constexpr bool TQHalfBitValid(uint32_t bits) noexcept {
-  return bits == 1;
-}
+constexpr bool TQHalfBitValid(uint32_t bits) noexcept { return bits == 1; }
 
 inline constexpr uint32_t kBQDefaultBits = 1;
 inline constexpr uint32_t kBQDefaultQueryBits = 1;
 
-inline constexpr bool BQBitsValid(uint32_t bits, bool half_bit) noexcept {
+constexpr bool BQBitsValid(uint32_t bits, bool half_bit) noexcept {
   return half_bit ? bits == 1 : bits == 1 || bits == 2;
 }
 
-inline constexpr bool BQQueryBitsValid(uint32_t bits) noexcept {
+constexpr bool BQQueryBitsValid(uint32_t bits) noexcept {
   return bits == 1 || bits == 4 || bits == 8;
 }
 
 inline constexpr uint32_t kOSQDefaultBits = 1;
 
-inline constexpr bool OSQBitsValid(uint32_t bits) noexcept {
+constexpr bool OSQBitsValid(uint32_t bits) noexcept {
   return bits == 1 || bits == 2 || bits == 4 || bits == 7 || bits == 8;
 }
 
-inline constexpr uint32_t OSQDefaultQueryBits(uint32_t bits) noexcept {
+constexpr uint32_t OSQDefaultQueryBits(uint32_t bits) noexcept {
   return bits <= 4 ? 4 : bits;
 }
 
-inline constexpr bool OSQQueryBitsValid(uint32_t bits,
-                                        uint32_t query_bits) noexcept {
+constexpr bool OSQQueryBitsValid(uint32_t bits, uint32_t query_bits) noexcept {
   return bits <= 4 ? query_bits == 4 || query_bits == 8 : query_bits == bits;
 }
 
-inline constexpr VectorMetric EffectiveQuantMetric(
-  VectorMetric metric) noexcept {
+constexpr VectorMetric EffectiveQuantMetric(VectorMetric metric) noexcept {
   return metric == VectorMetric::Cosine ? VectorMetric::InnerProduct : metric;
 }
 
@@ -234,7 +230,7 @@ using AnnFieldsByColumn =
 // its mutable metadata.
 class IndexFieldOptions {
  public:
-  uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE;
+  uint32_t row_group_size = duckdb::DEFAULT_ROW_GROUP_SIZE;
   ColCodecParams codec_params;
   AnnFieldsByColumn anns;
 
@@ -268,10 +264,10 @@ class IndexFieldOptions {
 // fallback path that never varies, so it always matches.
 inline bool CompatibleFieldOptions(const IndexFieldOptions* prev,
                                    const IndexFieldOptions* next) noexcept {
-  if (next == nullptr || prev == next) {
+  if (!next || prev == next) {
     return true;
   }
-  return prev != nullptr && prev->EqualOptions(*next);
+  return prev && prev->EqualOptions(*next);
 }
 
 // Adapts the std::function providers to IndexFieldOptions; the writer's

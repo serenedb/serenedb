@@ -1,0 +1,47 @@
+statement ok
+CREATE VIEW pairs(i, j) AS VALUES (1, 5), (2, 6), (1, 7);
+
+query
+SELECT SUM(i) AS ids, SUM(j) AS vals FROM pairs;
+----
+ids	vals
+4	18
+
+query
+SELECT i, i + 1 AS next_id, i + i AS doubled, SUM(j) AS val, i + SUM(j) AS combined
+FROM pairs GROUP BY i ORDER BY i;
+----
+i	next_id	doubled	val	combined
+1	2	2	12	13
+2	3	4	6	8
+
+query
+SELECT i, j, SUM(i + j) AS val FROM pairs GROUP BY i, j ORDER BY i, j;
+----
+i	j	val
+1	5	6
+1	7	8
+2	6	8
+
+query
+SELECT (SELECT i) AS id, (SELECT SUM(i + j)) AS val
+FROM pairs GROUP BY i ORDER BY id;
+----
+id	val
+1	14
+2	8
+
+query
+SELECT 'hello' AS greeting, SUM(i + j) AS val FROM pairs;
+----
+greeting	val
+hello	22
+
+query
+SELECT SUM(k + 1) * 2 AS val FROM (SELECT SUM(j) AS k FROM pairs) AS sums;
+----
+val
+38
+
+statement error ^db error: ERROR: column "(?:pairs\.)?i" must appear in the GROUP BY clause or (?:be used in|must be part of) an aggregate function
+SELECT i, SUM(j) FROM pairs;

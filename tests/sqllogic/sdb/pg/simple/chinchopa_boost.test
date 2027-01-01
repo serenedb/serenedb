@@ -1,0 +1,64 @@
+query
+SELECT player, (hero::tsquery::boost(2))::text AS base,
+       (hero::tsquery::boost(2) ^ streak)::text AS boosted
+FROM (VALUES (1, 'Pudge', 3.0), (2, 'Chinchopa', NULL), (3, NULL, 2.0)) t(player, hero, streak)
+ORDER BY player;
+----
+player	base	boosted
+1	('Pudge'::tsquery ^ 2)	('Pudge'::tsquery ^ 6)
+2	('Chinchopa'::tsquery ^ 2)	NULL
+3	NULL	NULL
+
+statement error
+SELECT 'Pudge'::tsquery::boost(2, 3);
+----
+db error: ERROR: boost(<factor>) requires exactly one numeric argument
+
+
+statement error
+SELECT ts_phrase('hook missed')::slop(1, 2);
+----
+db error: ERROR: slop(<budget>) requires exactly one integer argument
+
+
+statement error
+SELECT 'no wards'::tokenize('keyword', 'minimap');
+----
+db error: ERROR: tokenize(<analyzer-name>) requires exactly one VARCHAR argument
+
+
+statement error
+SELECT 'no wards'::tokenize(0);
+----
+db error: ERROR: tokenize() argument must be a VARCHAR analyzer name or NULL
+
+
+statement error
+SELECT ts_any(['Pudge', 'Chinchopa'])::min_match(1, 2);
+----
+db error: ERROR: min_match(<count>) requires exactly one integer argument
+
+
+statement error
+SELECT ts_any(['Pudge', 'Chinchopa'])::merge('sum', 'max');
+----
+db error: ERROR: merge(<policy>) requires exactly one policy name, e.g. merge('max')
+
+
+statement error
+SELECT ts_all(['pord', 'weather'])::merge(NULL);
+----
+db error: ERROR: merge() argument must be a VARCHAR policy name
+HINT: One of 'default', 'sum', 'max'.
+
+
+statement error
+SELECT 'Pudge'::score('constant(322)', 'constant(420)');
+----
+db error: ERROR: score(<scorer>) requires exactly one scorer expression, e.g. score('bm25(1.2, 0.75)')
+
+
+statement error
+SELECT 'Pudge'::score(322);
+----
+db error: ERROR: score() argument must be a VARCHAR scorer expression, or NULL to leave the subtree unscored

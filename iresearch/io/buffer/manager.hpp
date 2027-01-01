@@ -25,7 +25,6 @@ namespace duckdb {
 class BlockMemory;
 class Allocator;
 class TemporaryRunFile;
-class AsyncTask;
 class BufferPool;
 class TemporaryMemoryManager;
 class BlockManager;
@@ -46,7 +45,9 @@ class BufferManager {
  public:
   static BufferManager& GetBufferManager(ClientContext& context);
   static const BufferManager& GetBufferManager(const ClientContext& context);
-  static idx_t GetAllocSize(const idx_t alloc_size);
+  static idx_t GetAllocSize(const idx_t alloc_size) {
+    return AlignValue<idx_t, Storage::SECTOR_SIZE>(alloc_size);
+  }
 
  public:
   //! Allocate (temporary) memory of size block_size, and pin it.
@@ -68,9 +69,6 @@ class BufferManager {
   //! Using this function is a performance suggestion.
   virtual void Prefetch(QueryContext context,
                         std::vector<std::shared_ptr<BlockHandle>>& handles) = 0;
-  //! Creates one async task per contiguous run of blocks needing load
-  virtual std::vector<std::unique_ptr<AsyncTask>> CreatePrefetchTasks(
-    QueryContext context, std::vector<std::shared_ptr<BlockHandle>>& handles);
   //! Unpin a pin of block memory.
   virtual void Unpin(BlockMemory& memory) = 0;
   //! Registers an unloaded block of [block_size] bytes, without a header, which
@@ -106,7 +104,9 @@ class BufferManager {
 
   //! Returns a newly registered block of memory that is smaller than the block
   //! size setting.
-  virtual std::shared_ptr<BlockHandle> RegisterSmallMemory(const idx_t size);
+  virtual std::shared_ptr<BlockHandle> RegisterSmallMemory(const idx_t size) {
+    return RegisterSmallMemory(QueryContext(), MemoryTag::BASE_TABLE, size);
+  }
   //! Returns a newly registered block of memory that is smaller than the block
   //! size setting and has a memory tag.
   virtual std::shared_ptr<BlockHandle> RegisterSmallMemory(

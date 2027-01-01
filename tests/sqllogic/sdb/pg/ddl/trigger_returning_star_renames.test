@@ -1,0 +1,44 @@
+statement ok
+CREATE TABLE vsrc_base (id int, ignored int, amount int, label text);
+
+statement ok
+INSERT INTO vsrc_base VALUES (1, 3, 5, 'red'), (2, 4, 6, 'blue');
+
+statement ok
+CREATE TABLE vsrc_events (id int);
+
+statement ok
+CREATE TRIGGER vsrc_trigger AFTER INSERT ON vsrc_events FOR EACH STATEMENT
+UPDATE vsrc_base SET amount = amount + 1
+RETURNING * EXCLUDE (ignored) REPLACE (amount + 10 AS amount) RENAME (label AS color);
+
+statement ok
+ALTER TABLE vsrc_base RENAME COLUMN ignored TO hidden;
+
+statement ok
+ALTER TABLE vsrc_base RENAME COLUMN amount TO price;
+
+statement ok
+ALTER TABLE vsrc_base RENAME COLUMN label TO shade;
+
+query
+SELECT sql FROM sdb_triggers() WHERE trigger_name = 'vsrc_trigger';
+----
+sql
+CREATE TRIGGER vsrc_trigger AFTER INSERT ON public.vsrc_events FOR EACH STATEMENT UPDATE public.vsrc_base SET price = (price + 1) RETURNING * EXCLUDE (hidden) REPLACE ((price + 10) AS price) RENAME (shade AS color);
+
+statement ok
+INSERT INTO vsrc_events VALUES (1);
+
+query
+SELECT id, price, shade FROM vsrc_base ORDER BY id;
+----
+id	price	shade
+1	6	red
+2	7	blue
+
+statement ok
+DROP TABLE vsrc_events;
+
+statement ok
+DROP TABLE vsrc_base;

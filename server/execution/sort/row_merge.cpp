@@ -37,6 +37,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -205,10 +206,6 @@ void RowMerge::LoadWords(Item* items, size_t count) const {
   }
 }
 
-bool RowMerge::IsBefore(const Border& row, const Border& border) const {
-  return ordering::BorderOrder(_plan.SortKeys().LessFrom(0))(row, border);
-}
-
 RowMerge::Slices RowMerge::AllRows() const {
   Slices slices;
   slices.reserve(_pieces.size() + _runs.size());
@@ -255,7 +252,7 @@ std::vector<RowMerge::Sample> RowMerge::SampleRows(const Slices& slices,
   for (const auto& [input, begin, end, reach] : slices) {
     if (input < _pieces.size()) {
       const SortedPiece& piece = _pieces[input];
-      for (size_t row = begin + ordering::ScatteredRow(input, step); row < end;
+      for (size_t row = begin + ScatteredPlace(input, step); row < end;
            row += step) {
         const uint64_t at = piece.Row(row);
         __builtin_prefetch(RowAt(at));
@@ -847,10 +844,6 @@ size_t RowMerge::PartSource::First() const {
   }
   SDB_ASSERT(_merge._exact_rows != 0 || _merge._runs.empty());
   return absl::c_accumulate(_from->rows, size_t{0});
-}
-
-size_t RowMerge::PartSource::RoundRows() const {
-  return RoundRowsOf(_merge._row_bytes, _inputs.size(), _merge._threads);
 }
 
 bool RowMerge::PartSource::Borders(std::vector<Border>& borders) const {

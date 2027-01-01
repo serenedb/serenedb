@@ -42,15 +42,6 @@ struct RegrSOperation : public PairAggregate<RegrSOperation<MEAN, SQUARES>> {
     state = {moments.count, {moments.count, moments.*MEAN, moments.*SQUARES}};
   }
 
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target,
-                      AggregateInputData& aggr_input_data) {
-    RegrCountFunction::Combine<uint64_t, OP>(source.count, target.count,
-                                             aggr_input_data);
-    STDDevBaseOperation::Combine<StddevState, OP>(
-      source.var_pop, target.var_pop, aggr_input_data);
-  }
-
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -72,21 +63,11 @@ using RegrSYYOperation =
 }  // namespace
 
 AggregateFunction RegrSXXFun::GetFunction() {
-  auto fun = AggregateFunction::BinaryAggregate<RegrSState, double, double,
-                                                double, RegrSXXOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("y");
-  fun.GetSignature().GetParameter(1).SetName("x");
-  return fun;
+  return MakePairAggregate<RegrSState, RegrSXXOperation>();
 }
 
 AggregateFunction RegrSYYFun::GetFunction() {
-  auto fun = AggregateFunction::BinaryAggregate<RegrSState, double, double,
-                                                double, RegrSYYOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("y");
-  fun.GetSignature().GetParameter(1).SetName("x");
-  return fun;
+  return MakePairAggregate<RegrSState, RegrSYYOperation>();
 }
 
 }  // namespace duckdb

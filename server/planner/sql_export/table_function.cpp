@@ -209,9 +209,6 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(
   ClientContext& context, const LogicalGet& get,
   std::unique_ptr<TableRef> input, const Identifier& relation_alias,
   bool source_ordinality) {
-  if (!get.scan_partition_indices.empty()) {
-    return {nullptr, "scan_partitions"};
-  }
   std::unique_ptr<TableRef> source;
   if (get.function.to_sql) {
     auto result = get.function.to_sql(context, get);
@@ -352,31 +349,6 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(
     select->select_list.push_back(std::make_unique<ColumnRefExpression>(
       function_ref.column_name_alias.back(), function_ref.alias));
   }
-  if (get.extra_info.file_filter_expressions) {
-    BoundExpressionSQLExportContext export_context;
-    export_context.resolve_binding = [&](const ColumnBinding& binding)
-      -> std::optional<ResolvedSQLColumnReference> {
-      auto index = binding.column_index.GetIndex();
-      if (binding.table_index !=
-            TableIndex(ExtraOperatorInfo::FILE_FILTER_TABLE_INDEX) ||
-          index >= get.returned_types.size()) {
-        return {};
-      }
-      return ResolvedSQLColumnReference{
-        {function_ref.alias, function_ref.column_name_alias[index]},
-        get.returned_types[index]};
-    };
-    for (auto& predicate : *get.extra_info.file_filter_expressions) {
-      auto exported =
-        BoundExpressionSQLExporter::Export(*predicate, export_context);
-      if (exported.HasError()) {
-        return {nullptr, "to_sql_callback_declined_without_guard"};
-      }
-      select->where_clause = ConjunctionExpression::Conjoin(
-        std::move(select->where_clause), std::move(exported.GetValue()));
-    }
-  }
-
   if (!input) {
     select->from_table = std::move(source);
     return {std::move(select), {}};

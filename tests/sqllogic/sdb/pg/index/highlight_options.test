@@ -1,0 +1,72 @@
+control substitution on
+
+foreach enabled TRUE On t 1
+
+query
+SELECT ts_highlight('Much wow. Very pord.', [5, 8],
+                    'HighlightAll=${enabled}, StartSel="[", StopSel='']''') AS forecast;
+----
+forecast
+Much [wow]. Very pord.
+
+endloop
+
+foreach disabled FALSE Off f 0
+
+query
+SELECT ts_highlight('Much wow. Very pord.', [5, 8],
+                    'HighlightAll=${disabled}, StartSel="[", StopSel='']''') AS forecast;
+----
+forecast
+Much [wow]
+
+endloop
+
+statement error
+SELECT ts_highlight('This is fine', [0, NULL]);
+----
+db error: ERROR: ts_highlight: NULL element in offsets array
+
+
+statement error
+SELECT ts_highlight('This is fine', [0, 4, NULL, 12], 'HighlightAll=on');
+----
+db error: ERROR: ts_highlight: NULL element in offsets array
+
+
+statement error
+SELECT ts_highlight('Very pord', [5, 9], 'MaxOffsets=-1');
+----
+db error: ERROR: "maxoffsets" must be a non-negative integer
+
+
+statement error
+SELECT ts_highlight('Very pord', [5, 9], 'MaxFragments=-1');
+----
+db error: ERROR: "maxfragments" must be a non-negative integer
+
+
+statement error
+SELECT ts_highlight('Very pord', [5, 9], 'HighlightAll=maybe');
+----
+db error: ERROR: invalid value for ts_highlight parameter "highlightall": "maybe"
+
+
+statement error
+SELECT ts_highlight('Very pord', [5, 9], 'StartSel=<b>, STARTSEL=<wow>');
+----
+db error: ERROR: conflicting or redundant options
+
+
+statement error
+SELECT ts_highlight('Very pord', [5, 9], 'Help=true');
+----
+db error: ERROR:<slt:ignore>
+ts_highlight:
+  startsel (string) [default: <b>] - Wrap before each matched range
+  stopsel (string) [default: </b>] - Wrap after each matched range
+  maxwords (integer) [default: 35] - Hard cap on tokens per fragment
+  highlightall (boolean) [default: false] - Whole document, no passage selection
+  maxfragments (integer) [default: 0] - 0 = single best fragment; >0 = up to N top-scored fragments
+  fragmentdelimiter (string) [default:  ... ] - Joiner between fragments
+  maxoffsets (integer) [default: 0] - Limit on offset pairs the synthesised ts_offsets() emits per doc (0 = unlimited)

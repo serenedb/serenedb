@@ -1,0 +1,41 @@
+statement ok
+CREATE TABLE fkr_parent (id int PRIMARY KEY);
+
+statement ok
+CREATE TABLE fkr_child (id int PRIMARY KEY, ref int);
+
+statement ok
+INSERT INTO fkr_child VALUES (1, 10), (2, NULL);
+
+statement ok
+ALTER TABLE fkr_child ADD CONSTRAINT fkr_fk FOREIGN KEY (ref) REFERENCES fkr_parent NOT VALID;
+
+statement ok
+SET session_replication_role = replica;
+
+query rowsort
+UPDATE fkr_child SET id = id + 10, ref = 20 RETURNING id, ref;
+----
+id	ref
+11	20
+12	20
+
+statement ok
+RESET session_replication_role;
+
+statement error
+UPDATE fkr_child SET id = id + 10, ref = 30 WHERE id = 11;
+----
+db error: ERROR: insert or update on table "fkr_child" violates foreign key constraint "fkr_fk"
+DETAIL: Key (ref)=(30) is not present in table "fkr_parent".
+
+
+query rowsort
+UPDATE fkr_child SET id = id + 10, ref = ref RETURNING id, ref;
+----
+id	ref
+21	20
+22	20
+
+statement ok
+DROP TABLE fkr_child, fkr_parent;

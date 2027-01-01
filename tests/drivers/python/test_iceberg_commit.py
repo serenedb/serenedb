@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 
+import psycopg
 import pytest
 from iceberg_catalog import Catalog, query, rows
 from shell_harness import TEST_RESOURCES, shell  # noqa: F401
@@ -27,6 +29,35 @@ def test_merged_manifests_keep_their_equality_deletes(shell, tmp_path):
         assert rows(result) == [
             "4,d,2025-01-04", "5,e,2025-01-05", "DATA,2,2", "EQUALITY_DELETES,4,4",
             "4,d,2025-01-04", "5,e,2025-01-05", "7,g,2025-01-07", "DATA,2,3", "EQUALITY_DELETES,1,4"]
+
+
+@pytest.mark.parametrize("statements", [
+    ("INSERT INTO lake.db.events VALUES (7, 'g')",),
+    ("BEGIN", "INSERT INTO lake.db.events VALUES (7, 'g')", "COMMIT"),
+], ids=["insert", "commit"])
+def test_a_canceled_commit_keeps_the_files_of_its_snapshot(own_server, tmp_path, statements):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "metadata").mkdir()
+    ended = threading.Event()
+    with Catalog(tmp_path) as catalog, psycopg.connect(own_server.dsn(), autocommit=True) as conn:
+        catalog.metadata |= {"snapshots": [], "refs": {}, "last-sequence-number": 0}
+        del catalog.metadata["current-snapshot-id"]
+
+        def cancel() -> None:
+            conn.cancel()
+            assert ended.wait(60)
+
+        catalog.on_commit = cancel
+        conn.execute(f"ATTACH '' AS lake (TYPE iceberg, URI 'http://127.0.0.1:{catalog.server.server_port}', "
+                     "AUTHORIZATION_TYPE 'none')")
+        for statement in statements[:-1]:
+            conn.execute(statement)
+        try:
+            with pytest.raises(psycopg.errors.TransactionResolutionUnknown, match="did not confirm the commit"):
+                conn.execute(statements[-1])
+        finally:
+            ended.set()
+        assert conn.execute("SELECT id, kind FROM lake.db.events").fetchall() == [(7, "g")]
 
 
 def files_with_a_manifest_each(directory, partition, partition_ids, file_sequence_number):

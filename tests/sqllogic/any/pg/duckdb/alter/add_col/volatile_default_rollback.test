@@ -1,0 +1,34 @@
+statement ok
+CREATE TABLE expanded (i INTEGER);
+
+statement count 1000
+INSERT INTO expanded SELECT i FROM generate_series(0, 999) t(i);
+
+statement error ^db error: ERROR: (invalid input syntax for type integer: "oops"|Could not convert string 'oops' to INT32)$
+ALTER TABLE expanded ADD COLUMN c INTEGER DEFAULT (left(random()::text, 0) || 'oops')::integer;
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM expanded;
+----
+n	total
+1000	499500
+
+query
+SELECT column_name FROM information_schema.columns
+WHERE table_schema = 'public' AND table_name = 'expanded' ORDER BY ordinal_position;
+----
+column_name
+i
+
+statement ok
+ALTER TABLE expanded ADD COLUMN c double precision DEFAULT random();
+
+statement ok
+ALTER TABLE expanded ADD COLUMN j INTEGER DEFAULT (1 + random())::integer;
+
+query
+SELECT count(*) AS n, count(c) AS filled, bool_and(c >= 0 AND c < 1) AS valid_c,
+       count(j) AS filled_j, bool_and(j IN (1,2)) AS valid_j FROM expanded;
+----
+n	filled	valid_c	filled_j	valid_j
+1000	1000	t	1000	t

@@ -39,7 +39,6 @@
 #include <vector>
 
 #include "iresearch/parallel/shared_steps.hpp"
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
@@ -212,8 +211,12 @@ class CountedGroups : public LimitedGroups {
   CountedGroups(duckdb::Allocator& allocator, size_t most);
 
   void Prepare() { _words.ClearTogether(); }
-  void Expect(duckdb::hash_t hash) const;
-  void ExpectNew(duckdb::hash_t hash) const;
+  void Expect(duckdb::hash_t hash) const {
+    __builtin_prefetch(&_words.At(hash >> 6));
+  }
+  void ExpectNew(duckdb::hash_t hash) const {
+    __builtin_prefetch(&_words.At(hash >> 6), 1);
+  }
   bool Knows(duckdb::hash_t hash) const;
   Answer Add(duckdb::hash_t hash, bool is_open);
 
@@ -230,8 +233,12 @@ class SharedGroups : public LimitedGroups {
 
   void Prepare() { _tags.ClearTogether(); }
   bool HelpPrepare() { return _tags.HelpClear(); }
-  void Expect(duckdb::hash_t hash) const;
-  void ExpectNew(duckdb::hash_t hash) const;
+  void Expect(duckdb::hash_t hash) const {
+    __builtin_prefetch(&_tags.At(hash));
+  }
+  void ExpectNew(duckdb::hash_t hash) const {
+    __builtin_prefetch(&_tags.At(hash), 1);
+  }
   bool Knows(duckdb::hash_t hash) const;
   Answer Add(duckdb::hash_t hash, bool is_open);
   size_t SelectKnown(std::span<const duckdb::hash_t> hashes,
@@ -505,7 +512,7 @@ class SelectedGroups {
   duckdb::DataChunk& GroupsOfRuns();
   size_t Count() const { return _taken_groups->size(); }
   size_t CountOfRuns() const {
-    return _taken_hashes == nullptr ? Count() : _taken_runs->count;
+    return !_taken_hashes ? Count() : _taken_runs->count;
   }
   size_t AddTo(duckdb::GroupedAggregateHashTable& table,
                const std::vector<duckdb::idx_t>& filter);

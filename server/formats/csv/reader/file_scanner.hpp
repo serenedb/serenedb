@@ -23,7 +23,6 @@
 
 namespace duckdb {
 
-struct ReadCSVData;
 class CSVFileScan;
 
 //! Struct holding information over a CSV File we will scan
@@ -51,9 +50,9 @@ class CSVFileScan {
   void AddVirtualColumn(column_t virtual_column_id);
 
   idx_t GetFileIndex() const { return file_list_idx.GetIndex(); }
-  const std::vector<std::string>& GetNames();
-  const std::vector<LogicalType>& GetTypes();
-  void Finish();
+  const std::vector<std::string>& GetNames() { return names; }
+  const std::vector<LogicalType>& GetTypes() { return types; }
+  void Finish() { buffer_manager.reset(); }
 
   //! Initialize the actual names and types to be scanned from the file
   void InitializeFileNamesTypes();

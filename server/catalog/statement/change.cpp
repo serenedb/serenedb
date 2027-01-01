@@ -32,7 +32,6 @@
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/definition/references.hpp"
@@ -331,10 +330,6 @@ void Change::Notice(std::string_view message, std::string_view detail,
                                     ERR_HINT(hint)));
 }
 
-void Change::Warn(int code, std::string_view message) {
-  _notices.push_back(SQL_ERROR_DATA(ERR_CODE(code), ERR_MSG(message)));
-}
-
 void Change::BindUsersAgain(const Object& changed, std::string refusal) {
   _refusal = std::move(refusal);
   View().ForEachReference(changed.header.oid, [&](const ReferenceKey& key) {
@@ -444,16 +439,12 @@ void BindUser(const Lookup& names, const Object& user, std::string_view refusal,
               absl::FunctionRef<void()> bind) {
   try {
     bind();
-  } catch (const std::exception& e) {
-    const duckdb::ErrorData error{e};
-    if (error.Type() == duckdb::ExceptionType::INTERRUPT) {
-      throw;
-    }
+  } catch (const irs::SqlError& error) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG(refusal, " because ", DescribeDependent(names, user),
               " does not fit it any more"),
-      ERR_DETAIL(names.Sees(user) ? error.RawMessage() : std::string{}));
+      ERR_DETAIL(names.Sees(user) ? error.Message() : std::string{}));
   }
 }
 

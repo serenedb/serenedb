@@ -1,0 +1,66 @@
+control substitution on
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'blue', 21), (2, NULL, 42)) AS t(k, label, qty) ORDER BY k)
+TO '${__TEST_DIR__}/first.parquet' (FORMAT parquet, FIELD_IDS {k:11, label:12, qty:13});
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (31, 3), (NULL, 4)) AS t(weight, record_key) ORDER BY record_key)
+TO '${__TEST_DIR__}/second.parquet' (FORMAT parquet, FIELD_IDS {weight:13, record_key:11});
+
+
+statement ok
+CREATE TEMP VIEW events AS
+SELECT * FROM read_parquet(['${__TEST_DIR__}/second.parquet', '${__TEST_DIR__}/first.parquet'],
+    schema = MAP {
+        11: {name:'id', type:'BIGINT', default_value:'-1'},
+        12: {name:'tag', type:'VARCHAR', default_value:'unlabelled'},
+        13: {name:'amount', type:'SMALLINT', default_value:'0'}
+    }, filename = 'source_path', file_row_number = true);
+
+
+query
+SELECT id, tag, amount, parse_filename(source_path) AS source_file, file_row_number
+FROM events ORDER BY id;
+----
+id	tag	amount	source_file	file_row_number
+1	blue	21	first.parquet	0
+2	NULL	42	first.parquet	1
+3	unlabelled	31	second.parquet	0
+4	unlabelled	NULL	second.parquet	1
+
+
+query
+SELECT id, file_row_number FROM events
+WHERE tag IS NULL OR (tag = 'unlabelled' AND amount IS NOT NULL) ORDER BY id;
+----
+id	file_row_number
+2	1
+3	0
+
+
+query
+SELECT id, amount FROM events WHERE file_row_number = 1 ORDER BY id;
+----
+id	amount
+2	42
+4	NULL
+
+
+query
+SELECT id, tag, amount FROM read_parquet('${__TEST_DIR__}/*.parquet', schema = MAP {
+    'k': {name:'id', type:'BIGINT', default_value:'-1'},
+    'label': {name:'tag', type:'VARCHAR', default_value:'unlabelled'},
+    'weight': {name:'amount', type:'INTEGER', default_value:'0'}
+}) ORDER BY id, amount NULLS LAST;
+----
+id	tag	amount
+-1	unlabelled	31
+-1	unlabelled	NULL
+1	blue	0
+2	NULL	0

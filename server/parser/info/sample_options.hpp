@@ -71,6 +71,7 @@ class SampleOptions {
 
   void Serialize(Serializer& serializer) const;
   static std::unique_ptr<SampleOptions> Deserialize(Deserializer& deserializer);
+  void VerifySize(const Deserializer& deserializer) const;
 
   Value sample_size{0};
   optional_idx seed;

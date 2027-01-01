@@ -1,0 +1,482 @@
+control substitution on
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+SET VARIABLE config = json('{
+  "defaults": {}, "overrides": {}, "idempotency-key-lifetime": "PT1H",
+  "endpoints": [
+    "GET /v1/{prefix}/namespaces/{namespace}",
+    "GET /v1/{prefix}/namespaces/{namespace}/tables/{table}",
+    "GET /v1/{prefix}/namespaces/{namespace}/views/{view}"
+  ]
+}');
+
+statement ok
+PREPARE configure AS COPY (
+  SELECT json_object('/v1/config', json_merge_patch(getvariable('config'), $1))::VARCHAR::BLOB
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+foreach field defaults overrides
+
+statement ok
+EXECUTE configure('{"${field}":null}');
+
+statement error
+ATTACH '' AS bad (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+----
+db error: ERROR: CatalogConfig required property '<slt:ignore>' is missing
+
+
+statement ok
+EXECUTE configure('{"${field}":[]}');
+
+statement error
+ATTACH '' AS bad (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+----
+db error: ERROR: CatalogConfig property '<slt:ignore>' is not of type 'object'
+
+
+statement ok
+EXECUTE configure('{"${field}":{"hero":false,"weather":"pord"}}');
+
+statement error
+ATTACH '' AS bad (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+----
+db error: ERROR: CatalogConfig property 'tmp' is not of type 'string', found JSON type 2 instead
+
+
+endloop
+
+statement ok
+EXECUTE configure('{"endpoints":[false,"GET /v1/{prefix}/namespaces"]}');
+
+statement error
+ATTACH '' AS bad (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+----
+db error: ERROR: CatalogConfig property 'endpoints_tmp_item' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE configure('{"endpoints":{}}');
+
+statement error
+ATTACH '' AS bad (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+----
+db error: ERROR: CatalogConfig property 'endpoints_tmp' is not of type 'array', found JSON type 8 instead
+
+
+statement ok
+EXECUTE configure('{"idempotency-key-lifetime":{}}');
+
+statement error
+ATTACH '' AS bad (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+----
+db error: ERROR: CatalogConfig property 'idempotency_key_lifetime_tmp' is not of type 'string', found JSON type 8 instead
+
+
+statement ok
+EXECUTE configure('{}');
+
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+statement ok
+ATTACH '' AS radiant (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+
+statement ok
+ALTER SERVER radiant OPTIONS (ADD warehouse 'Radiant base');
+
+statement ok
+ALTER SERVER radiant OPTIONS (SET warehouse 'Dire base', ADD default_region 'us-east-1');
+
+statement ok
+ALTER SERVER radiant OPTIONS (DROP default_region);
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT setting FROM (SELECT unnest(srvoptions) AS setting FROM pg_foreign_server WHERE srvname = 'radiant')
+WHERE setting LIKE 'warehouse=%' OR setting LIKE 'default_region=%' ORDER BY setting;
+----
+setting
+warehouse=Dire base
+
+statement ok
+SET VARIABLE view_reply = json('{
+  "metadata-location":"v2.metadata.json", "config":{"team":"Radiant"},
+  "metadata":{
+    "view-uuid":"ce02d43e-68c8-41df-a9fa-612351c870af", "format-version":1,
+    "location":"warehouse/db/pudge", "current-version-id":2, "properties":{"owner":"Chinchopa"},
+    "versions":[
+      {"version-id":1, "timestamp-ms":1000, "schema-id":0, "summary":{"operation":"create"},
+       "default-namespace":["db"],
+       "representations":[{"type":"sql", "dialect":"duckdb", "sql":"SELECT 1 AS hooks"}]},
+      {"version-id":2, "timestamp-ms":2000, "schema-id":0, "summary":{"operation":"replace"},
+       "default-namespace":["db"], "default-catalog":"radiant",
+       "representations":[
+         {"type":"sql", "dialect":"spark", "sql":"SELECT 7 AS hooks"},
+         {"type":"sql", "dialect":"duckdb", "sql":"SELECT 42 AS hooks"}
+       ]}
+    ],
+    "version-log":[{"version-id":1,"timestamp-ms":1000},{"version-id":2,"timestamp-ms":2000}],
+    "schemas":[{"type":"struct", "schema-id":0, "fields":[{"id":1,"name":"hooks","required":false,"type":"int"}]}]
+  }
+}')::VARCHAR;
+
+statement ok
+CREATE MACRO view_at(path, changes) AS replace(
+  getvariable('view_reply'), json_extract(getvariable('view_reply'), path)::VARCHAR,
+  json_merge_patch(json_extract(getvariable('view_reply'), path), changes)::VARCHAR
+)::JSON;
+
+statement ok
+PREPARE publish AS COPY (
+  SELECT json_object('/v1/config', getvariable('config'), '/v1/namespaces/db/views/' || $1, view_at($2, $3))::VARCHAR::BLOB
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement ok
+EXECUTE publish('pudge', '$', '{}');
+
+query
+SELECT hooks FROM radiant.db.pudge;
+----
+hooks
+42
+
+statement ok
+EXECUTE publish('rolled_back', '$.metadata', '{"current-version-id":1}');
+
+query
+SELECT hooks FROM radiant.db.rolled_back;
+----
+hooks
+1
+
+foreach field metadata-location metadata
+
+statement ok
+EXECUTE publish('broken', '$', '{"${field}":null}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: LoadViewResult required property '<slt:ignore>' is missing
+
+
+endloop
+
+statement ok
+EXECUTE publish('broken', '$', '{"metadata-location":{}}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: LoadViewResult property 'metadata_location' is not of type 'string', found JSON type 8 instead
+
+
+statement ok
+EXECUTE publish('broken', '$', '{"config":[]}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: LoadViewResult property 'config_tmp' is not of type 'object'
+
+
+statement ok
+EXECUTE publish('broken', '$', '{"config":{"team":false}}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: LoadViewResult property 'tmp' is not of type 'string', found JSON type 2 instead
+
+
+foreach field view-uuid format-version location current-version-id versions version-log schemas
+
+statement ok
+EXECUTE publish('broken', '$.metadata', '{"${field}":null}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: ViewMetadata required property '<slt:ignore>' is missing
+
+
+endloop
+
+foreach field view-uuid location
+
+statement ok
+EXECUTE publish('broken', '$.metadata', '{"${field}":{}}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: ViewMetadata property '<slt:ignore>' is not of type 'string', found JSON type 8 instead
+
+
+endloop
+
+foreach field format-version current-version-id
+
+statement ok
+EXECUTE publish('broken', '$.metadata', '{"${field}":{}}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: ViewMetadata property '<slt:ignore>' is not of type 'integer', found JSON type 8 instead
+
+
+endloop
+
+foreach field versions version-log schemas
+
+statement ok
+EXECUTE publish('broken', '$.metadata', '{"${field}":{}}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: ViewMetadata property '<slt:ignore>' is not of type 'array', found JSON type 8 instead
+
+
+endloop
+
+statement ok
+EXECUTE publish('broken', '$.metadata', '{"properties":[]}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: ViewMetadata property 'properties_tmp' is not of type 'object'
+
+
+statement ok
+EXECUTE publish('broken', '$.metadata', '{"properties":{"owner":false}}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: ViewMetadata property 'tmp' is not of type 'string', found JSON type 2 instead
+
+
+foreach field version-id timestamp-ms
+
+statement ok
+EXECUTE publish('broken', '$.metadata.version-log[1]', '{"${field}":null}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: ViewHistoryEntry required property '<slt:ignore>' is missing
+
+
+endloop
+
+foreach field version-id timestamp-ms
+
+statement ok
+EXECUTE publish('broken', '$.metadata.version-log[1]', '{"${field}":{}}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: ViewHistoryEntry property '<slt:ignore>' is not of type 'integer', found JSON type 8 instead
+
+
+endloop
+
+foreach field version-id timestamp-ms schema-id summary representations default-namespace
+
+statement ok
+EXECUTE publish('broken', '$.metadata.versions[1]', '{"${field}":null}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: ViewVersion required property '<slt:ignore>' is missing
+
+
+endloop
+
+foreach field version-id timestamp-ms schema-id
+
+statement ok
+EXECUTE publish('broken', '$.metadata.versions[1]', '{"${field}":{}}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: ViewVersion property '<slt:ignore>' is not of type 'integer', found JSON type 8 instead
+
+
+endloop
+
+statement ok
+EXECUTE publish('broken', '$.metadata.versions[1]', '{"summary":[]}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: ViewVersion property 'summary' is not of type 'object'
+
+
+statement ok
+EXECUTE publish('broken', '$.metadata.versions[1]', '{"representations":{}}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: ViewVersion property 'representations' is not of type 'array', found JSON type 8 instead
+
+
+statement ok
+EXECUTE publish('broken', '$.metadata.versions[1]', '{"default-catalog":{}}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: ViewVersion property 'default_catalog_tmp' is not of type 'string', found JSON type 8 instead
+
+
+statement ok
+EXECUTE publish('broken', '$.metadata.versions[1]', '{"summary":{"operation":false}}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: ViewVersion property 'tmp' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE publish('broken', '$.metadata.versions[1]', '{"default-namespace":"db"}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: Namespace property 'value' is not of type 'array', found JSON type 6 instead
+
+
+statement ok
+EXECUTE publish('broken', '$.metadata.versions[1]', '{"default-namespace":[false,"db"]}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: Namespace property 'value_item' is not of type 'string', found JSON type 2 instead
+
+
+foreach field type sql dialect
+
+statement ok
+EXECUTE publish('broken', '$.metadata.versions[1].representations[1]', '{"${field}":null}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: ViewRepresentation failed to parse, none of the oneOf candidates matched
+
+
+endloop
+
+foreach field type sql dialect
+
+statement ok
+EXECUTE publish('broken', '$.metadata.versions[1].representations[1]', '{"${field}":1}');
+
+statement error
+SELECT hooks FROM radiant.db.broken;
+----
+db error: ERROR: ViewRepresentation failed to parse, none of the oneOf candidates matched
+
+
+endloop
+
+statement ok
+EXECUTE publish('dire', '$.metadata.versions[1]', '{"default-catalog":"dire"}');
+
+statement error
+SELECT hooks FROM radiant.db.dire;
+----
+db error: ERROR: cannot query view "db.dire" on server "radiant"
+DETAIL: The reason is: a different default catalog is not supported.
+
+
+statement ok
+EXECUTE publish('mid', '$.metadata.versions[1]', '{"default-namespace":["mid"]}');
+
+statement error
+SELECT hooks FROM radiant.db.mid;
+----
+db error: ERROR: cannot query view "db.mid" on server "radiant"
+DETAIL: The reason is: a different default namespace is not supported.
+
+
+statement ok
+EXECUTE publish('wrong_dialect', '$.metadata.versions[1]', '{"representations":[{"type":"sql","dialect":"spark","sql":"SELECT 7 AS hooks"}]}');
+
+statement error
+SELECT hooks FROM radiant.db.wrong_dialect;
+----
+db error: ERROR: cannot query view "db.wrong_dialect" on server "radiant"
+DETAIL: The reason is: no SQL representation with dialect 'duckdb'.
+
+
+statement ok
+EXECUTE publish('empty_query', '$.metadata.versions[1]', '{"representations":[{"type":"sql","dialect":"duckdb","sql":""}]}');
+
+statement error
+SELECT hooks FROM radiant.db.empty_query;
+----
+db error: ERROR: cannot query view "db.empty_query" on server "radiant"
+DETAIL: The reason is: no SQL representation with dialect 'duckdb'.
+
+
+statement ok
+EXECUTE publish('missing_version', '$.metadata.versions[1]', '{"version-id":3}');
+
+statement error
+SELECT hooks FROM radiant.db.missing_version;
+----
+db error: ERROR: cannot query view "db.missing_version" on server "radiant"
+DETAIL: The reason is: no SQL representation with dialect 'duckdb'.
+
+
+statement ok
+EXECUTE publish('two_hooks', '$.metadata.versions[1]', '{"representations":[{"type":"sql","dialect":"duckdb","sql":"SELECT 1; SELECT 2"}]}');
+
+statement error
+SELECT hooks FROM radiant.db.two_hooks;
+----
+db error: ERROR: cannot query view "db.two_hooks" on server "radiant"
+DETAIL: The reason is: its SQL representation must contain a single SELECT statement.
+
+
+statement ok
+EXECUTE publish('write_query', '$.metadata.versions[1]', '{"representations":[{"type":"sql","dialect":"duckdb","sql":"DELETE FROM events"}]}');
+
+statement error
+SELECT hooks FROM radiant.db.write_query;
+----
+db error: ERROR: cannot query view "db.write_query" on server "radiant"
+DETAIL: The reason is: its SQL representation must contain a single SELECT statement.
+
+
+statement ok
+DETACH radiant;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

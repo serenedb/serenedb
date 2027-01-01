@@ -11,104 +11,310 @@
 
 #include "server/function/table/range.hpp"
 
+#include <algorithm>
+#include <atomic>
+#include <limits>
+#include <optional>
+#include <vector>
+
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/types/operator/add.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/progress_data.hpp"
+#include "server/function/series.hpp"
 #include "server/function/set.hpp"
 #include "server/function/table/summary.hpp"
 #include "server/function/table_function.hpp"
 
 namespace duckdb {
+namespace {
 
-//===--------------------------------------------------------------------===//
-// Range (integers)
-//===--------------------------------------------------------------------===//
-static void GetParameters(int64_t values[], idx_t value_count, hugeint_t& start,
-                          hugeint_t& end, hugeint_t& increment) {
-  if (value_count < 2) {
-    // single argument: only the end is specified
-    start = 0;
-    end = values[0];
-  } else {
-    // two arguments: first two arguments are start and end
-    start = values[0];
-    end = values[1];
-  }
-  if (value_count < 3) {
-    increment = 1;
-  } else {
-    increment = values[2];
-  }
-}
+struct SeriesBindData : public TableFunctionData {
+  std::optional<Series> series;
+  optional_idx estimate;
+};
 
-struct RangeFunctionBindData : public TableFunctionData {
-  explicit RangeFunctionBindData(std::span<const Value> inputs,
-                                 bool generate_series)
-    : cardinality(0) {
+struct SeriesGlobalState final : public GlobalTableFunctionState {
+  idx_t MaxThreads() const override { return series ? Morsels() : 1; }
+
+  idx_t Morsels() const {
+    return std::max<idx_t>(1, series->count / morsel_size);
+  }
+
+  bool NextMorsel(idx_t& begin, idx_t& end, idx_t& morsel) {
+    begin = next_index.fetch_add(morsel_size, std::memory_order_relaxed);
+    morsel = begin / morsel_size;
+    if (begin >= series->count || morsel >= Morsels()) {
+      return false;
+    }
+    end = morsel + 1 == Morsels() ? series->count : begin + morsel_size;
+    return true;
+  }
+
+  std::optional<Series> series;
+  idx_t morsel_size = STANDARD_VECTOR_SIZE;
+  std::atomic<idx_t> next_index{0};
+  std::atomic<idx_t> total{0};
+  std::atomic<idx_t> generated{0};
+};
+
+template<typename T>
+class IntegerSeries {
+ public:
+  struct Zone {
+    explicit Zone(ClientContext&) {}
+  };
+
+  static LogicalType Type() {
+    return std::is_same_v<T, int32_t> ? LogicalType::INTEGER
+                                      : LogicalType::BIGINT;
+  }
+
+  static bool KnowsBounds(idx_t inputs) { return inputs >= 1 && inputs <= 3; }
+
+  static void Bind(std::span<const Value> inputs, bool inclusive,
+                   SeriesBindData& bind_data) {
     int64_t values[3];
     for (idx_t i = 0; i < inputs.size(); i++) {
       if (inputs[i].IsNull()) {
+        bind_data.series.emplace();
         return;
       }
       values[i] = inputs[i].GetValue<int64_t>();
     }
-    hugeint_t start;
-    hugeint_t end;
-    hugeint_t increment;
-    GetParameters(values, inputs.size(), start, end, increment);
-    if (generate_series) {
-      // generate_series has inclusive bounds on the RHS
-      end += increment < 0 ? -1 : 1;
-    }
-
-    cardinality = Hugeint::Cast<idx_t>((end - start) / increment);
-    if ((end - start) % increment != 0) {
-      cardinality += 1;
+    const auto series = SeriesOf({values, inputs.size()}, inclusive);
+    if (series.step != 0) {
+      bind_data.series = series;
     }
   }
+
+  static void Emit(const Series& series, idx_t from, idx_t size,
+                   DataChunk& output) {
+    output.data[0].Sequence(series.At(from), series.step, size);
+  }
+
+  explicit IntegerSeries(const Zone*) {}
+
+  void Read(DataChunk& input) {
+    if (input.ColumnCount() > 3) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported parameter count for range function"));
+    }
+    _columns.clear();
+    _casted.clear();
+    _casted.reserve(input.ColumnCount());
+    for (auto& column : input.data) {
+      if (column.GetType().id() == LogicalTypeId::BIGINT) {
+        _columns.emplace_back(column);
+        continue;
+      }
+      _casted.emplace_back(LogicalType::BIGINT, input.size());
+      VectorOperations::DefaultCast(column, _casted.back(), input.size());
+      _columns.emplace_back(_casted.back());
+    }
+  }
+
+  idx_t Open(idx_t row, bool inclusive) {
+    _next = 0;
+    _series = {};
+    int64_t values[3];
+    for (idx_t i = 0; i < _columns.size(); i++) {
+      const auto entry = _columns[i][row];
+      if (!entry.IsValid()) {
+        return 0;
+      }
+      values[i] = entry.GetValue();
+    }
+    _series = SeriesOf({values, _columns.size()}, inclusive);
+    if (_series.step == 0) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("interval cannot be 0!"));
+    }
+    return _series.count;
+  }
+
+  idx_t Next(DataChunk& output) {
+    const auto size =
+      std::min<idx_t>(_series.count - _next, STANDARD_VECTOR_SIZE);
+    if (size != 0) {
+      Emit(_series, _next, size, output);
+      _next += size;
+    }
+    return size;
+  }
+
+ private:
+  static Series SeriesOf(std::span<const int64_t> values, bool inclusive) {
+    return Series::Of(values.size() > 1 ? values[0] : 0,
+                      values.size() > 1 ? values[1] : values[0],
+                      values.size() > 2 ? values[2] : 1, inclusive);
+  }
+
+  std::vector<VectorIterator<int64_t>> _columns;
+  std::vector<Vector> _casted;
+  Series _series;
+  idx_t _next = 0;
+};
+
+template<typename STEP>
+class TimestampSeries {
+ public:
+  using T = STEP::Type;
+  using Zone = STEP::Zone;
+
+  static LogicalType Type() {
+    return std::is_same_v<T, timestamp_t> ? LogicalType::TIMESTAMP
+                                          : LogicalType::TIMESTAMP_TZ;
+  }
+
+  static bool KnowsBounds(idx_t inputs) {
+    return inputs == 3 || std::is_same_v<STEP, ZonedStep>;
+  }
+
+  static void Bind(std::span<const Value> inputs, bool inclusive,
+                   SeriesBindData& bind_data) {
+    if (inputs.size() != 3 ||
+        absl::c_any_of(inputs, [](const Value& v) { return v.IsNull(); })) {
+      return;
+    }
+    const auto start = inputs[0].GetValue<T>();
+    const auto end = inputs[1].GetValue<T>();
+    const auto step = inputs[2].GetValue<interval_t>();
+    bind_data.series = TryEvenSeries<STEP>(start, end, step, inclusive);
+    if (!bind_data.series) {
+      bind_data.estimate = Estimate(start, end, step);
+    }
+  }
+
+  static void Emit(const Series& series, idx_t from, idx_t size,
+                   DataChunk& output) {
+    series.Write(from, size,
+                 FlatVector::GetDataMutable<int64_t>(output.data[0]));
+    output.SetChildCardinality(size);
+  }
+
+  explicit TimestampSeries(const Zone* zone) : _add{zone} {}
+
+  void Read(DataChunk& input) {
+    _starts.emplace(input.data[0]);
+    _ends.emplace(input.data[1]);
+    _steps.emplace(input.data[2]);
+  }
+
+  idx_t Open(idx_t row, bool inclusive) {
+    _next = 0;
+    _series.emplace();
+    const auto start = (*_starts)[row];
+    const auto end = (*_ends)[row];
+    const auto step = (*_steps)[row];
+    if (!start.IsValid() || !end.IsValid() || !step.IsValid()) {
+      return 0;
+    }
+    _value = start.GetValue();
+    _step = step.GetValue();
+    _end.emplace(end.GetValue(), _step, inclusive);
+    if (!_value.IsFinite() || !_end->end.IsFinite()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("RANGE with infinite bounds is not supported"));
+    }
+    if (_step == NO_STEP) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("interval cannot be 0!"));
+    }
+    _series = TryEvenSeries<STEP>(_value, _end->end, _step, inclusive);
+    if (_series) {
+      return _series->count;
+    }
+    const auto estimate = Estimate(_value, _end->end, _step);
+    return estimate.IsValid() ? estimate.GetIndex() : 0;
+  }
+
+  idx_t Next(DataChunk& output) {
+    idx_t size = 0;
+    if (_series) {
+      size = std::min<idx_t>(_series->count - _next, STANDARD_VECTOR_SIZE);
+      if (size != 0) {
+        Emit(*_series, _next, size, output);
+        _next += size;
+      }
+      return size;
+    }
+    auto* const values = FlatVector::GetDataMutable<T>(output.data[0]);
+    for (; size < STANDARD_VECTOR_SIZE && !_end->Reached(_value); ++size) {
+      values[size] = _value;
+      _value = _add(_value, _step);
+    }
+    if (size != 0) {
+      output.SetChildCardinality(size);
+    }
+    return size;
+  }
+
+ private:
+  static optional_idx Estimate(T start, T end, const interval_t& step) {
+    int64_t micros = 0;
+    if (!Interval::TryGetMicro(step, micros) || micros == 0) {
+      return {};
+    }
+    return static_cast<idx_t>(std::max<__int128>(
+      (__int128{end.value} - __int128{start.value}) / micros, 1));
+  }
+
+  STEP _add;
+  std::optional<VectorIterator<T>> _starts;
+  std::optional<VectorIterator<T>> _ends;
+  std::optional<VectorIterator<interval_t>> _steps;
+  std::optional<Series> _series;
+  idx_t _next = 0;
+  T _value;
+  interval_t _step;
+  std::optional<SeriesEnd<T>> _end;
+};
+
+template<typename KIND>
+struct KindBindData final : public SeriesBindData {
+  explicit KindBindData(ClientContext& context) : zone(context) {}
 
   std::unique_ptr<FunctionData> Copy() const final {
-    return std::make_unique<RangeFunctionBindData>(*this);
+    return std::make_unique<KindBindData>(*this);
   }
 
-  idx_t cardinality;
+  KIND::Zone zone;
 };
 
-template<bool GENERATE_SERIES, bool INTEGER_RESULT = false>
-static std::unique_ptr<FunctionData> RangeFunctionBind(
-  ClientContext& context, TableFunctionBindInput& input,
-  std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
-  return_types.emplace_back(INTEGER_RESULT ? LogicalType::INTEGER
-                                           : LogicalType::BIGINT);
-  if (GENERATE_SERIES) {
-    names.emplace_back("generate_series");
-  } else {
-    names.emplace_back("range");
-  }
-  if (input.inputs.empty() || input.inputs.size() > 3) {
+template<typename KIND>
+struct SeriesLocalState final : public LocalTableFunctionState {
+  explicit SeriesLocalState(const KIND::Zone* zone) : kind(zone) {}
+
+  KIND kind;
+  idx_t input_row = 0;
+  bool opened = false;
+  idx_t current = 0;
+  idx_t morsel_end = 0;
+  idx_t batch_index = 0;
+};
+
+template<typename KIND, bool INCLUSIVE>
+std::unique_ptr<FunctionData> SeriesBind(ClientContext& context,
+                                         TableFunctionBindInput& input,
+                                         std::vector<LogicalType>& return_types,
+                                         std::vector<Identifier>& names) {
+  return_types.push_back(KIND::Type());
+  names.emplace_back(INCLUSIVE ? "generate_series" : "range");
+  if (!KIND::KnowsBounds(input.inputs.size())) {
     return nullptr;
   }
-  return std::make_unique<RangeFunctionBindData>(input.inputs, GENERATE_SERIES);
+  auto result = std::make_unique<KindBindData<KIND>>(context);
+  KIND::Bind(input.inputs, INCLUSIVE, *result);
+  return std::move(result);
 }
 
-//! Progress of a range used as a source (i.e. with a single input row)
-struct RangeFunctionGlobalState : public GlobalTableFunctionState {
-  //! The number of values of the input rows, and the number of values that were
-  //! generated
-  std::atomic<idx_t> total_values{0};
-  std::atomic<idx_t> generated_values{0};
-  bool source = false;
-  idx_t max_threads = 1;
-  idx_t morsel_size = STANDARD_VECTOR_SIZE;
-  std::atomic<idx_t> next_index{0};
-
-  idx_t MaxThreads() const override { return max_threads; }
-};
-
-static idx_t RangeMorselSize(
+idx_t SeriesMorselSize(
   ClientContext& context,
   optional_ptr<const OperatorPartitionInfo> partition_info) {
   if (!partition_info || !partition_info->RequiresBatchIndex() ||
@@ -116,736 +322,160 @@ static idx_t RangeMorselSize(
       context.config.verify_parallelism) {
     return STANDARD_VECTOR_SIZE;
   }
-  auto vector_count = (partition_info->preferred_batch_size.GetIndex() +
-                       STANDARD_VECTOR_SIZE - 1) /
-                      STANDARD_VECTOR_SIZE;
-  return std::max<idx_t>(vector_count, 1) * STANDARD_VECTOR_SIZE;
+  const auto vectors = (partition_info->preferred_batch_size.GetIndex() +
+                        STANDARD_VECTOR_SIZE - 1) /
+                       STANDARD_VECTOR_SIZE;
+  return std::max<idx_t>(vectors, 1) * STANDARD_VECTOR_SIZE;
 }
 
-static idx_t RangeMorselCount(idx_t count, idx_t morsel_size) {
-  return std::max<idx_t>(1, count / morsel_size);
-}
-
-static bool NextRangeMorsel(std::atomic<idx_t>& next_index, idx_t morsel_size,
-                            idx_t count, idx_t& begin, idx_t& end,
-                            idx_t& batch_index) {
-  auto start = next_index.fetch_add(morsel_size, std::memory_order_relaxed);
-  auto morsel_idx = start / morsel_size;
-  auto morsel_count = RangeMorselCount(count, morsel_size);
-  if (start >= count || morsel_idx >= morsel_count) {
-    return false;
-  }
-  begin = start;
-  end = morsel_idx + 1 == morsel_count ? count : start + morsel_size;
-  batch_index = morsel_idx;
-  return true;
-}
-
-static std::unique_ptr<GlobalTableFunctionState> RangeFunctionGlobalInit(
+std::unique_ptr<GlobalTableFunctionState> SeriesGlobalInit(
   ClientContext& context, TableFunctionInitInput& input) {
-  auto result = std::make_unique<RangeFunctionGlobalState>();
+  auto result = std::make_unique<SeriesGlobalState>();
   if (input.bind_data) {
-    auto cardinality =
-      downCast<RangeFunctionBindData>(*input.bind_data).cardinality;
-    result->source = true;
-    result->morsel_size = RangeMorselSize(context, input.partition_info);
-    result->max_threads = RangeMorselCount(cardinality, result->morsel_size);
+    result->series = downCast<SeriesBindData>(*input.bind_data).series;
+  }
+  if (result->series) {
+    result->total = result->series->count;
+    result->morsel_size = SeriesMorselSize(context, input.partition_info);
   }
   return std::move(result);
 }
 
-static double RangeFunctionProgress(
-  ClientContext& context, const FunctionData* bind_data,
-  const GlobalTableFunctionState* global_state) {
-  auto& state = downCast<RangeFunctionGlobalState>(*global_state);
-  auto total = state.total_values.load(std::memory_order_relaxed);
+template<typename KIND>
+std::unique_ptr<LocalTableFunctionState> SeriesLocalInit(
+  ExecutionContext& context, TableFunctionInitInput& input,
+  GlobalTableFunctionState* global_state) {
+  return std::make_unique<SeriesLocalState<KIND>>(
+    input.bind_data ? &downCast<KindBindData<KIND>>(*input.bind_data).zone
+                    : nullptr);
+}
+
+double SeriesProgress(ClientContext& context, const FunctionData* bind_data,
+                      const GlobalTableFunctionState* global_state) {
+  const auto& state = downCast<SeriesGlobalState>(*global_state);
+  const auto total = state.total.load(std::memory_order_relaxed);
   if (total == 0) {
     return 0;
   }
-  auto generated = std::min<idx_t>(
-    state.generated_values.load(std::memory_order_relaxed), total);
-  return 100.0 * static_cast<double>(generated) / static_cast<double>(total);
+  return Percent(state.generated.load(std::memory_order_relaxed), total);
 }
 
-struct RangeFunctionLocalState : public LocalTableFunctionState {
-  explicit RangeFunctionLocalState(
-    optional_ptr<GlobalTableFunctionState> global_state)
-    : global_state(global_state
-                     ? &downCast<RangeFunctionGlobalState>(*global_state)
-                     : nullptr) {}
-
-  optional_ptr<RangeFunctionGlobalState> global_state;
-
-  bool initialized_row = false;
-  bool empty_range = false;
-  idx_t current_input_row = 0;
-  idx_t current_idx = 0;
-
-  hugeint_t start;
-  hugeint_t end;
-  hugeint_t increment;
-  //! The number of values generated for the current input row
-  idx_t row_count = 0;
-  idx_t morsel_end = 0;
-  idx_t batch_index = 0;
-
-  std::vector<Vector> casted_parameters;
-  std::vector<VectorIterator<int64_t>> parameters;
-};
-
-static std::unique_ptr<LocalTableFunctionState> RangeFunctionLocalInit(
-  ExecutionContext& context, TableFunctionInitInput& input,
-  GlobalTableFunctionState* global_state) {
-  return std::make_unique<RangeFunctionLocalState>(global_state);
-}
-
-static void ReadRangeParameters(DataChunk& input,
-                                RangeFunctionLocalState& state) {
-  if (input.ColumnCount() > 3) {
-    throw InternalException("Unsupported parameter count for range function");
-  }
-  state.parameters.clear();
-  state.casted_parameters.clear();
-  state.parameters.reserve(input.ColumnCount());
-  state.casted_parameters.reserve(input.ColumnCount());
-  for (auto& column : input.data) {
-    if (column.GetType().id() == LogicalTypeId::BIGINT) {
-      state.parameters.emplace_back(column);
-      continue;
+template<typename KIND, bool INCLUSIVE>
+OperatorResultType SeriesFunction(ExecutionContext& context,
+                                  TableFunctionInput& data, DataChunk& input,
+                                  DataChunk& output) {
+  auto& state = downCast<SeriesLocalState<KIND>>(*data.local_state);
+  auto* const global = data.global_state
+                         ? &downCast<SeriesGlobalState>(*data.global_state)
+                         : nullptr;
+  if (global && global->series) {
+    if (state.current >= state.morsel_end &&
+        !global->NextMorsel(state.current, state.morsel_end,
+                            state.batch_index)) {
+      return OperatorResultType::NEED_MORE_INPUT;
     }
-    state.casted_parameters.emplace_back(LogicalType::BIGINT, input.size());
-    VectorOperations::DefaultCast(column, state.casted_parameters.back(),
-                                  input.size());
-    state.parameters.emplace_back(state.casted_parameters.back());
-  }
-}
-
-template<bool GENERATE_SERIES>
-static void GenerateRangeParameters(idx_t row_id,
-                                    RangeFunctionLocalState& result) {
-  int64_t values[3];
-  for (idx_t c = 0; c < result.parameters.size(); c++) {
-    auto entry = result.parameters[c][row_id];
-    if (!entry.IsValid()) {
-      result.start = GENERATE_SERIES ? 1 : 0;
-      result.end = 0;
-      result.increment = 1;
-      result.row_count = 0;
-      return;
-    }
-    values[c] = entry.GetValue();
-  }
-  GetParameters(values, result.parameters.size(), result.start, result.end,
-                result.increment);
-  if (result.increment == 0) {
-    throw BinderException("interval cannot be 0!");
-  }
-  result.empty_range = false;
-  if (result.start > result.end && result.increment > 0) {
-    result.empty_range = true;
-  }
-  if (result.start < result.end && result.increment < 0) {
-    result.empty_range = true;
-  }
-  if (GENERATE_SERIES) {
-    // generate_series has inclusive bounds on the RHS
-    if (result.increment < 0) {
-      result.end = result.end - 1;
-    } else {
-      result.end = result.end + 1;
-    }
-  }
-  if (result.empty_range) {
-    result.row_count = 0;
-  } else {
-    auto difference = result.end - result.start;
-    auto row_count = difference / result.increment;
-    if (difference % result.increment != 0) {
-      row_count += 1;
-    }
-    if (!Hugeint::TryCast<idx_t>(row_count, result.row_count)) {
-      result.row_count = std::numeric_limits<idx_t>::max();
-    }
-  }
-}
-
-static OperatorResultType RangeSourceFunction(RangeFunctionLocalState& state,
-                                              DataChunk& output) {
-  auto& global_state = *state.global_state;
-  if (state.empty_range) {
-    return OperatorResultType::NEED_MORE_INPUT;
-  }
-  if (state.current_idx >= state.morsel_end &&
-      !NextRangeMorsel(global_state.next_index, global_state.morsel_size,
-                       state.row_count, state.current_idx, state.morsel_end,
-                       state.batch_index)) {
-    return OperatorResultType::NEED_MORE_INPUT;
-  }
-  hugeint_t current_value =
-    state.start +
-    state.increment * UnsafeNumericCast<int64_t>(state.current_idx);
-  int64_t current_value_i64;
-  if (!Hugeint::TryCast<int64_t>(current_value, current_value_i64)) {
-    return OperatorResultType::NEED_MORE_INPUT;
-  }
-  auto count =
-    std::min<idx_t>(state.morsel_end - state.current_idx, STANDARD_VECTOR_SIZE);
-  output.data[0].Sequence(current_value_i64,
-                          Hugeint::Cast<int64_t>(state.increment), count);
-  state.current_idx += count;
-  global_state.generated_values.fetch_add(count, std::memory_order_relaxed);
-  return OperatorResultType::HAVE_MORE_OUTPUT;
-}
-
-template<bool GENERATE_SERIES>
-static OperatorResultType RangeFunction(ExecutionContext& context,
-                                        TableFunctionInput& data_p,
-                                        DataChunk& input, DataChunk& output) {
-  auto& state = downCast<RangeFunctionLocalState>(*data_p.local_state);
-  if (state.global_state && state.global_state->source) {
-    if (!state.initialized_row) {
-      ReadRangeParameters(input, state);
-      GenerateRangeParameters<GENERATE_SERIES>(0, state);
-      state.initialized_row = true;
-      state.current_idx = 0;
-      state.morsel_end = 0;
-      idx_t expected = 0;
-      state.global_state->total_values.compare_exchange_strong(expected,
-                                                               state.row_count);
-    }
-    return RangeSourceFunction(state, output);
-  }
-  while (true) {
-    if (!state.initialized_row) {
-      // initialize for the current input row
-      if (state.current_input_row >= input.size()) {
-        // ran out of rows
-        state.current_input_row = 0;
-        state.initialized_row = false;
-        return OperatorResultType::NEED_MORE_INPUT;
-      }
-      if (state.current_input_row == 0) {
-        ReadRangeParameters(input, state);
-      }
-      GenerateRangeParameters<GENERATE_SERIES>(state.current_input_row, state);
-      state.initialized_row = true;
-      state.current_idx = 0;
-      if (state.global_state) {
-        state.global_state->total_values.fetch_add(state.row_count,
-                                                   std::memory_order_relaxed);
-      }
-    }
-    if (state.empty_range) {
-      // empty range
-      state.current_input_row++;
-      state.initialized_row = false;
-      return OperatorResultType::HAVE_MORE_OUTPUT;
-    }
-    auto increment = state.increment;
-    auto end = state.end;
-    hugeint_t current_value =
-      state.start + increment * UnsafeNumericCast<int64_t>(state.current_idx);
-    int64_t current_value_i64;
-    if (!Hugeint::TryCast<int64_t>(current_value, current_value_i64)) {
-      // move to next row
-      state.current_input_row++;
-      state.initialized_row = false;
-      continue;
-    }
-    int64_t offset = increment < 0 ? 1 : -1;
-    idx_t remaining = std::min<idx_t>(
-      Hugeint::Cast<idx_t>((end - current_value + (increment + offset)) /
-                           increment),
-      STANDARD_VECTOR_SIZE);
-    // set the result vector as a sequence vector
-    output.data[0].Sequence(current_value_i64,
-                            Hugeint::Cast<int64_t>(increment), remaining);
-    // increment the index pointer by the remaining count
-    state.current_idx += remaining;
-    if (remaining == 0) {
-      // move to next row
-      state.current_input_row++;
-      state.initialized_row = false;
-      continue;
-    }
-    if (state.global_state) {
-      state.global_state->generated_values.fetch_add(remaining,
-                                                     std::memory_order_relaxed);
-    }
+    const auto size =
+      std::min<idx_t>(state.morsel_end - state.current, STANDARD_VECTOR_SIZE);
+    KIND::Emit(*global->series, state.current, size, output);
+    state.current += size;
+    global->generated.fetch_add(size, std::memory_order_relaxed);
     return OperatorResultType::HAVE_MORE_OUTPUT;
   }
+  for (; state.input_row < input.size(); ++state.input_row) {
+    if (!state.opened) {
+      if (state.input_row == 0) {
+        state.kind.Read(input);
+      }
+      const auto expected = state.kind.Open(state.input_row, INCLUSIVE);
+      if (global) {
+        global->total.fetch_add(expected, std::memory_order_relaxed);
+      }
+      state.opened = true;
+    }
+    if (const auto size = state.kind.Next(output); size != 0) {
+      if (global) {
+        global->generated.fetch_add(size, std::memory_order_relaxed);
+      }
+      return OperatorResultType::HAVE_MORE_OUTPUT;
+    }
+    state.opened = false;
+  }
+  state.input_row = 0;
+  return OperatorResultType::NEED_MORE_INPUT;
 }
 
-static OperatorPartitionData RangeGetPartitionData(
+template<typename KIND>
+OperatorPartitionData SeriesPartitionData(
   ClientContext& context, TableFunctionGetPartitionInput& input) {
   return OperatorPartitionData(
-    downCast<RangeFunctionLocalState>(*input.local_state).batch_index);
+    downCast<SeriesLocalState<KIND>>(*input.local_state).batch_index);
 }
 
-std::unique_ptr<NodeStatistics> RangeCardinality(
+std::unique_ptr<NodeStatistics> SeriesCardinality(
   ClientContext& context, const FunctionData* bind_data_p) {
   if (!bind_data_p) {
     return nullptr;
   }
-  auto& bind_data = downCast<RangeFunctionBindData>(*bind_data_p);
-  return std::make_unique<NodeStatistics>(bind_data.cardinality,
-                                          bind_data.cardinality);
-}
-
-//===--------------------------------------------------------------------===//
-// Range (timestamp)
-//===--------------------------------------------------------------------===//
-optional_idx RangeTableFunction::EstimateRows(int64_t start, int64_t end,
-                                              interval_t step) {
-  int64_t step_micros;
-  if (!Interval::TryGetMicro(step, step_micros) || step_micros == 0) {
-    return optional_idx();
-  }
-  const auto steps =
-    (hugeint_t(end) - hugeint_t(start)) / hugeint_t(step_micros);
-  return static_cast<idx_t>(std::max(steps, hugeint_t(1)));
-}
-
-struct RangeDateTimeBindData : public TableFunctionData {
-  RangeDateTimeBindData(std::span<const Value> inputs, bool generate_series) {
-    timestamp_t bounds[2];
-    interval_t step;
-    for (idx_t i = 0; i < inputs.size(); i++) {
-      if (inputs[i].IsNull()) {
-        return;
-      }
-      if (i >= 2) {
-        step = inputs[i].GetValue<interval_t>();
-      } else {
-        bounds[i] = inputs[i].GetValue<timestamp_t>();
-      }
-    }
-    if (!TryCountSequence(bounds[0], bounds[1], step, generate_series)) {
-      estimate = RangeTableFunction::EstimateRows(bounds[0].value,
-                                                  bounds[1].value, step);
-    }
-  }
-
-  bool TryCountSequence(timestamp_t start_p, timestamp_t end_p, interval_t step,
-                        bool inclusive) {
-    if (!start_p.IsFinite() || !end_p.IsFinite() || step.months != 0) {
-      return false;
-    }
-    if ((step.days > 0 && step.micros < 0) ||
-        (step.days < 0 && step.micros > 0)) {
-      return false;
-    }
-    hugeint_t step_value =
-      hugeint_t(step.days) * hugeint_t(Interval::MICROS_PER_DAY) +
-      hugeint_t(step.micros);
-    if (step_value == 0 ||
-        !Hugeint::TryCast<int64_t>(step_value, step_micros)) {
-      return false;
-    }
-    hugeint_t delta = hugeint_t(end_p.value) - hugeint_t(start_p.value);
-    hugeint_t abs_step = step_value;
-    if (step_value < 0) {
-      delta = -delta;
-      abs_step = -step_value;
-    }
-    hugeint_t rows = 0;
-    if (inclusive && delta >= 0) {
-      rows = delta / abs_step + 1;
-    } else if (!inclusive && delta > 0) {
-      rows = (delta - 1) / abs_step + 1;
-    }
-    if (!Hugeint::TryCast<idx_t>(rows, count)) {
-      return false;
-    }
-    start = start_p;
-    sequenced = true;
-    return true;
-  }
-
-  std::unique_ptr<FunctionData> Copy() const final {
-    return std::make_unique<RangeDateTimeBindData>(*this);
-  }
-
-  optional_idx estimate;
-  bool sequenced = false;
-  timestamp_t start;
-  int64_t step_micros = 0;
-  idx_t count = 0;
-};
-
-template<bool GENERATE_SERIES>
-static std::unique_ptr<FunctionData> RangeDateTimeBind(
-  ClientContext& context, TableFunctionBindInput& input,
-  std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
-  return_types.push_back(LogicalType::TIMESTAMP);
-  if (GENERATE_SERIES) {
-    names.emplace_back("generate_series");
-  } else {
-    names.emplace_back("range");
-  }
-  if (input.inputs.size() != 3) {
-    return nullptr;
-  }
-  return std::make_unique<RangeDateTimeBindData>(input.inputs, GENERATE_SERIES);
-}
-
-std::unique_ptr<NodeStatistics> RangeDateTimeCardinality(
-  ClientContext& context, const FunctionData* bind_data_p) {
-  if (!bind_data_p) {
-    return nullptr;
-  }
-  auto& bind_data = downCast<RangeDateTimeBindData>(*bind_data_p);
-  if (bind_data.sequenced) {
-    return std::make_unique<NodeStatistics>(bind_data.count, bind_data.count);
+  const auto& bind_data = downCast<SeriesBindData>(*bind_data_p);
+  if (bind_data.series) {
+    return std::make_unique<NodeStatistics>(bind_data.series->count,
+                                            bind_data.series->count);
   }
   return bind_data.estimate.IsValid()
            ? std::make_unique<NodeStatistics>(bind_data.estimate.GetIndex())
            : nullptr;
 }
 
-//! Progress of a timestamp range used as a source (i.e. with a single input
-//! row)
-struct RangeDateTimeGlobalState : public GlobalTableFunctionState {
-  //! The bounds of the range, and the timestamp that is generated next
-  std::atomic<int64_t> start{0};
-  std::atomic<int64_t> end{0};
-  std::atomic<int64_t> current{0};
-
-  bool sequenced = false;
-  timestamp_t sequence_start;
-  int64_t step_micros = 0;
-  idx_t count = 0;
-  idx_t morsel_size = STANDARD_VECTOR_SIZE;
-  idx_t max_threads = 1;
-  std::atomic<idx_t> next_index{0};
-  std::atomic<idx_t> generated{0};
-
-  idx_t MaxThreads() const override { return max_threads; }
-
-  void Initialize(timestamp_t start_p, timestamp_t end_p) {
-    start.store(start_p.value, std::memory_order_relaxed);
-    end.store(end_p.value, std::memory_order_relaxed);
-    current.store(start_p.value, std::memory_order_relaxed);
-  }
-};
-
-static std::unique_ptr<GlobalTableFunctionState> RangeDateTimeGlobalInit(
-  ClientContext& context, TableFunctionInitInput& input) {
-  auto result = std::make_unique<RangeDateTimeGlobalState>();
-  if (input.bind_data) {
-    auto& bind_data = downCast<RangeDateTimeBindData>(*input.bind_data);
-    if (bind_data.sequenced) {
-      result->sequenced = true;
-      result->sequence_start = bind_data.start;
-      result->step_micros = bind_data.step_micros;
-      result->count = bind_data.count;
-      result->morsel_size = RangeMorselSize(context, input.partition_info);
-      result->max_threads =
-        RangeMorselCount(result->count, result->morsel_size);
+template<typename KIND, bool INCLUSIVE>
+void AddSeriesFunction(TableFunctionSet& set, const LogicalType& bound,
+                       const LogicalType& step, idx_t first, idx_t last) {
+  for (idx_t parameters = first; parameters <= last; ++parameters) {
+    FunctionSignature signature;
+    if (parameters > 1) {
+      signature.AddPositionalOnly("start", bound);
     }
-  }
-  return std::move(result);
-}
-
-static double RangeDateTimeProgress(
-  ClientContext& context, const FunctionData* bind_data,
-  const GlobalTableFunctionState* global_state) {
-  auto& state = downCast<RangeDateTimeGlobalState>(*global_state);
-  if (state.sequenced) {
-    if (state.count == 0) {
-      return 0;
+    signature.AddPositionalOnly("stop", bound);
+    if (parameters > 2) {
+      signature.AddPositionalOnly("step", step);
     }
-    auto generated = std::min<idx_t>(
-      state.generated.load(std::memory_order_relaxed), state.count);
-    return 100.0 * static_cast<double>(generated) /
-           static_cast<double>(state.count);
-  }
-  auto start = static_cast<double>(state.start.load(std::memory_order_relaxed));
-  auto range =
-    static_cast<double>(state.end.load(std::memory_order_relaxed)) - start;
-  if (range == 0) {
-    return 0;
-  }
-  auto fraction =
-    (static_cast<double>(state.current.load(std::memory_order_relaxed)) -
-     start) /
-    range;
-  return 100.0 * std::max<double>(0.0, std::min<double>(1.0, fraction));
-}
-
-struct RangeDateTimeLocalState : public LocalTableFunctionState {
-  explicit RangeDateTimeLocalState(
-    optional_ptr<GlobalTableFunctionState> global_state)
-    : global_state(global_state
-                     ? &downCast<RangeDateTimeGlobalState>(*global_state)
-                     : nullptr) {}
-
-  optional_ptr<RangeDateTimeGlobalState> global_state;
-
-  bool initialized_row = false;
-  bool inclusive_bound;
-  bool greater_than_check;
-  bool empty_range = false;
-  idx_t current_input_row = 0;
-  timestamp_t current_state;
-
-  timestamp_t start;
-  timestamp_t end;
-  interval_t increment;
-
-  idx_t current_idx = 0;
-  idx_t morsel_end = 0;
-  idx_t batch_index = 0;
-
-  bool Finished(timestamp_t current_value) const {
-    if (greater_than_check) {
-      if (inclusive_bound) {
-        return current_value > end;
-      } else {
-        return current_value >= end;
-      }
-    } else {
-      if (inclusive_bound) {
-        return current_value < end;
-      } else {
-        return current_value <= end;
-      }
-    }
-  }
-};
-
-template<bool GENERATE_SERIES>
-static void GenerateRangeDateTimeParameters(DataChunk& input, idx_t row_id,
-                                            RangeDateTimeLocalState& result) {
-  input.Flatten();
-
-  // The local state is reused for every input row, so empty_range must be reset
-  // here. Without this it is only ever set to true and never back to false, so
-  // once ONE row produces an empty range every subsequent row is treated as
-  // empty and silently emits nothing. The integer overload
-  // (GenerateRangeParameters) already resets it, which is why only the
-  // timestamp overload was affected.
-  result.empty_range = false;
-
-  for (idx_t c = 0; c < input.ColumnCount(); c++) {
-    if (FlatVector::IsNull(input.data[c], row_id)) {
-      result.start = timestamp_t(0);
-      result.end = timestamp_t(0);
-      result.increment = interval_t();
-      result.greater_than_check = true;
-      result.inclusive_bound = false;
-      return;
-    }
-  }
-
-  result.start = FlatVector::GetValue<timestamp_t>(input.data[0], row_id);
-  result.end = FlatVector::GetValue<timestamp_t>(input.data[1], row_id);
-  result.increment = FlatVector::GetValue<interval_t>(input.data[2], row_id);
-
-  // Infinities either cause errors or infinite loops, so just ban them
-  if (!result.start.IsFinite() || !result.end.IsFinite()) {
-    throw BinderException("RANGE with infinite bounds is not supported");
-  }
-
-  constexpr interval_t ZERO{0, 0, 0};
-  if (result.increment == ZERO) {
-    throw BinderException("interval cannot be 0!");
-  }
-  if (result.increment > ZERO) {
-    result.greater_than_check = true;
-    if (result.start > result.end) {
-      result.empty_range = true;
-    }
-  } else {
-    result.greater_than_check = false;
-    if (result.start < result.end) {
-      result.empty_range = true;
-    }
-  }
-  result.inclusive_bound = GENERATE_SERIES;
-}
-
-static std::unique_ptr<LocalTableFunctionState> RangeDateTimeLocalInit(
-  ExecutionContext& context, TableFunctionInitInput& input,
-  GlobalTableFunctionState* global_state) {
-  return std::make_unique<RangeDateTimeLocalState>(global_state);
-}
-
-static OperatorResultType RangeDateTimeSequence(RangeDateTimeLocalState& state,
-                                                DataChunk& output) {
-  auto& global_state = *state.global_state;
-  if (state.current_idx >= state.morsel_end &&
-      !NextRangeMorsel(global_state.next_index, global_state.morsel_size,
-                       global_state.count, state.current_idx, state.morsel_end,
-                       state.batch_index)) {
-    return OperatorResultType::NEED_MORE_INPUT;
-  }
-  auto count =
-    std::min<idx_t>(state.morsel_end - state.current_idx, STANDARD_VECTOR_SIZE);
-  auto value = Hugeint::Cast<int64_t>(
-    hugeint_t(global_state.sequence_start.value) +
-    hugeint_t(global_state.step_micros) * hugeint_t(state.current_idx));
-  auto result_data = FlatVector::ScatterWriter<timestamp_t>(output.data[0]);
-  for (idx_t i = 0; i < count; i++) {
-    result_data[i] = timestamp_t(value);
-    if (i + 1 < count) {
-      value += global_state.step_micros;
-    }
-  }
-  output.SetChildCardinality(count);
-  state.current_idx += count;
-  global_state.generated.fetch_add(count, std::memory_order_relaxed);
-  return OperatorResultType::HAVE_MORE_OUTPUT;
-}
-
-template<bool GENERATE_SERIES>
-static OperatorResultType RangeDateTimeFunction(ExecutionContext& context,
-                                                TableFunctionInput& data_p,
-                                                DataChunk& input,
-                                                DataChunk& output) {
-  auto& state = downCast<RangeDateTimeLocalState>(*data_p.local_state);
-  if (state.global_state && state.global_state->sequenced) {
-    return RangeDateTimeSequence(state, output);
-  }
-  while (true) {
-    if (!state.initialized_row) {
-      // initialize for the current input row
-      if (state.current_input_row >= input.size()) {
-        // ran out of rows
-        state.current_input_row = 0;
-        state.initialized_row = false;
-        return OperatorResultType::NEED_MORE_INPUT;
-      }
-      GenerateRangeDateTimeParameters<GENERATE_SERIES>(
-        input, state.current_input_row, state);
-      state.initialized_row = true;
-      state.current_state = state.start;
-      if (state.global_state) {
-        state.global_state->Initialize(state.start, state.end);
-      }
-    }
-    if (state.empty_range) {
-      // empty range
-      state.current_input_row++;
-      state.initialized_row = false;
-      return OperatorResultType::HAVE_MORE_OUTPUT;
-    }
-    idx_t size = 0;
-    auto result_data = FlatVector::ScatterWriter<timestamp_t>(output.data[0]);
-    while (true) {
-      if (state.Finished(state.current_state)) {
-        break;
-      }
-      if (size >= STANDARD_VECTOR_SIZE) {
-        break;
-      }
-      result_data[size] = state.current_state;
-      size++;
-      state.current_state =
-        AddOperator::Operation<timestamp_t, interval_t, timestamp_t>(
-          state.current_state, state.increment);
-    }
-    if (size == 0) {
-      // move to next row
-      state.current_input_row++;
-      state.initialized_row = false;
-      continue;
-    }
-    output.SetChildCardinality(size);
-    if (state.global_state) {
-      state.global_state->current.store(state.current_state.value,
-                                        std::memory_order_relaxed);
-    }
-    return OperatorResultType::HAVE_MORE_OUTPUT;
+    TableFunction function(signature, nullptr, SeriesBind<KIND, INCLUSIVE>,
+                           SeriesGlobalInit, SeriesLocalInit<KIND>);
+    function.in_out_function = SeriesFunction<KIND, INCLUSIVE>;
+    function.table_scan_progress = SeriesProgress;
+    function.cardinality = SeriesCardinality;
+    function.stability = FunctionStability::CONSISTENT;
+    function.get_partition_data = SeriesPartitionData<KIND>;
+    function.return_type = TableFunctionReturnType::SET_RETURNING_FUNCTION;
+    set.AddFunction(function);
   }
 }
 
-static OperatorPartitionData RangeDateTimeGetPartitionData(
-  ClientContext& context, TableFunctionGetPartitionInput& input) {
-  return OperatorPartitionData(
-    downCast<RangeDateTimeLocalState>(*input.local_state).batch_index);
+template<bool INCLUSIVE>
+TableFunctionSet SeriesFunctions(Identifier name) {
+  TableFunctionSet set(std::move(name));
+  AddSeriesFunction<IntegerSeries<int64_t>, INCLUSIVE>(
+    set, LogicalType::BIGINT, LogicalType::BIGINT, 1, 3);
+  if constexpr (INCLUSIVE) {
+    AddSeriesFunction<IntegerSeries<int32_t>, INCLUSIVE>(
+      set, LogicalType::INTEGER, LogicalType::INTEGER, 2, 3);
+  }
+  AddSeriesFunction<TimestampSeries<TimestampStep>, INCLUSIVE>(
+    set, LogicalType::TIMESTAMP, LogicalType::INTERVAL, 3, 3);
+  AddSeriesFunction<TimestampSeries<ZonedStep>, INCLUSIVE>(
+    set, LogicalType::TIMESTAMP_TZ, LogicalType::INTERVAL, 3, 3);
+  return set;
 }
+
+}  // namespace
 
 void RangeTableFunction::RegisterFunction(BuiltinFunctions& set) {
-  TableFunctionSet range("range");
-
-  const auto stop_only =
-    FunctionSignature().AddPositionalOnly("stop", LogicalType::BIGINT);
-  const auto start_stop = FunctionSignature()
-                            .AddPositionalOnly("start", LogicalType::BIGINT)
-                            .AddPositionalOnly("stop", LogicalType::BIGINT);
-  auto start_stop_step = start_stop;
-  start_stop_step.AddPositionalOnly("step", LogicalType::BIGINT);
-  const auto timestamps = FunctionSignature()
-                            .AddPositionalOnly("start", LogicalType::TIMESTAMP)
-                            .AddPositionalOnly("stop", LogicalType::TIMESTAMP)
-                            .AddPositionalOnly("step", LogicalType::INTERVAL);
-
-  TableFunction range_function(stop_only, nullptr, RangeFunctionBind<false>,
-                               RangeFunctionGlobalInit, RangeFunctionLocalInit);
-  range_function.table_scan_progress = RangeFunctionProgress;
-  range_function.in_out_function = RangeFunction<false>;
-  range_function.cardinality = RangeCardinality;
-  range_function.stability = FunctionStability::CONSISTENT;
-  range_function.get_partition_data = RangeGetPartitionData;
-  range_function.return_type = TableFunctionReturnType::SET_RETURNING_FUNCTION;
-
-  // single argument range: (end) - implicit start = 0 and increment = 1
-  range.AddFunction(range_function);
-  // two arguments range: (start, end) - implicit increment = 1
-  range_function.GetSignature() = start_stop;
-  range.AddFunction(range_function);
-  // three arguments range: (start, end, increment)
-  range_function.GetSignature() = start_stop_step;
-  range.AddFunction(range_function);
-  TableFunction range_in_out(timestamps, nullptr, RangeDateTimeBind<false>,
-                             RangeDateTimeGlobalInit, RangeDateTimeLocalInit);
-  range_in_out.table_scan_progress = RangeDateTimeProgress;
-  range_in_out.in_out_function = RangeDateTimeFunction<false>;
-  range_in_out.cardinality = RangeDateTimeCardinality;
-  range_in_out.stability = FunctionStability::CONSISTENT;
-  range_in_out.get_partition_data = RangeDateTimeGetPartitionData;
-  range_in_out.return_type = TableFunctionReturnType::SET_RETURNING_FUNCTION;
-  range.AddFunction(range_in_out);
+  auto range = SeriesFunctions<false>("range");
   set.AddFunction(range);
-  TableFunctionSet range_st("range_st");
-  range_st.functions = range.functions;
-  range_st.ApplyToFunctions(
+  range.name = "range_st";
+  range.ApplyToFunctions(
     [](TableFunction& function) { function.get_partition_data = nullptr; });
-  set.AddFunction(std::move(range_st));
-  // generate_series: similar to range, but inclusive instead of exclusive
-  // bounds on the RHS
-  TableFunctionSet generate_series("generate_series");
-  range_function.bind = RangeFunctionBind<true>;
-  range_function.in_out_function = RangeFunction<true>;
-  range_function.return_type = TableFunctionReturnType::SET_RETURNING_FUNCTION;
-  range_function.GetSignature() = stop_only;
-  generate_series.AddFunction(range_function);
-  range_function.GetSignature() = start_stop;
-  generate_series.AddFunction(range_function);
-  range_function.GetSignature() = start_stop_step;
-  generate_series.AddFunction(range_function);
-  // integer arguments generate integers, as in PostgreSQL
-  range_function.bind = RangeFunctionBind<true, true>;
-  range_function.GetSignature() =
-    FunctionSignature()
-      .AddPositionalOnly("start", LogicalType::INTEGER)
-      .AddPositionalOnly("stop", LogicalType::INTEGER);
-  generate_series.AddFunction(range_function);
-  range_function.GetSignature().AddPositionalOnly("step", LogicalType::INTEGER);
-  generate_series.AddFunction(range_function);
-  TableFunction generate_series_in_out(
-    timestamps, nullptr, RangeDateTimeBind<true>, RangeDateTimeGlobalInit,
-    RangeDateTimeLocalInit);
-  generate_series_in_out.table_scan_progress = RangeDateTimeProgress;
-  generate_series_in_out.in_out_function = RangeDateTimeFunction<true>;
-  generate_series_in_out.cardinality = RangeDateTimeCardinality;
-  generate_series_in_out.stability = FunctionStability::CONSISTENT;
-  generate_series_in_out.get_partition_data = RangeDateTimeGetPartitionData;
-  generate_series_in_out.return_type =
-    TableFunctionReturnType::SET_RETURNING_FUNCTION;
-  generate_series.AddFunction(generate_series_in_out);
-  set.AddFunction(generate_series);
+  set.AddFunction(std::move(range));
+  set.AddFunction(SeriesFunctions<true>("generate_series"));
 }
 
 void RegisterTableFunctions(BuiltinFunctions& builtins) {

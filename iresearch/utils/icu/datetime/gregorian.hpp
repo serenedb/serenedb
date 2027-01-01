@@ -14,8 +14,7 @@
 #include "iresearch/utils/icu/datetime/calendar.hpp"
 #include "iresearch/utils/icu/datetime/grego.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The proleptic Gregorian calendar: the Gregorian rules are applied to all
 //! dates, including the ones that historically predate the calendar. This is
@@ -40,9 +39,7 @@ class GregorianCalendar : public FieldCalendar {
       cutover_julian_day(proleptic ? std::numeric_limits<int32_t>::min()
                                    : PAPAL_CUTOVER_JULIAN_DAY),
       cutover_year(proleptic ? std::numeric_limits<int32_t>::min()
-                             : PAPAL_CUTOVER_YEAR),
-      is_gregorian(true),
-      invert_gregorian(false) {}
+                             : PAPAL_CUTOVER_YEAR) {}
 
   const char* GetType() const override { return "gregorian"; }
   std::unique_ptr<Calendar> Copy() const override {
@@ -50,31 +47,46 @@ class GregorianCalendar : public FieldCalendar {
   }
 
  protected:
+  //! The year limits follow from the range of Julian days that can be
+  //! represented as milliseconds
+  static constexpr auto LIMITS = LimitsOf({
+    .era = {0, 0, 1, 1},
+    .year = {1, 1, 140742, 144683},
+    .month = {0, 0, 11, 11},
+    .week_of_year = {1, 1, 52, 53},
+    .date = {1, 1, 28, 31},
+    .day_of_year = {1, 1, 365, 366},
+    .day_of_week_in_month = {-1, -1, 4, 5},
+    .extended_year = {-140742, -140742, 140742, 144683},
+    .ordinal_month = {0, 0, 11, 11},
+  });
+
   GregorianCalendar(const GregorianCalendar& other) = default;
 
   //! Leap years follow the Julian rules before the cutover and the Gregorian
   //! ones after it
   bool IsLeapYear(int32_t eyear) const {
-    return eyear >= cutover_year ? Grego::IsLeapYear(eyear)
-                                 : (eyear & 0x3) == 0;
+    return eyear >= cutover_year ? Date::IsLeapYear(eyear) : (eyear & 0x3) == 0;
   }
 
   int64_t HandleComputeMonthStart(int32_t eyear, int32_t month,
                                   bool use_month) const override;
   int32_t HandleGetMonthLength(int32_t eyear, int32_t month) const override;
-  int32_t HandleGetYearLength(int32_t eyear) const override;
+  int32_t HandleGetYearLength(int32_t eyear) const override {
+    return IsLeapYear(eyear) ? 366 : 365;
+  }
   void HandleComputeFields(int32_t julian_day) override;
   int32_t HandleGetExtendedYear() override;
-  int32_t HandleGetLimit(CalendarField field, LimitType type) const override;
+  const CalendarLimits& GetLimits() const override { return LIMITS; }
   int32_t HandleComputeJulianDay(CalendarField best_field) override;
 
   //! The first Julian day of the Gregorian calendar, and the year that holds it
   int32_t cutover_julian_day;
   int32_t cutover_year;
   //! Whether the year that is currently being computed uses the Gregorian rules
-  mutable bool is_gregorian;
+  mutable bool is_gregorian{true};
   //! Whether that decision is deliberately inverted to reach across the cutover
-  mutable bool invert_gregorian;
+  mutable bool invert_gregorian{false};
 };
 
 //! The Buddhist calendar: the Gregorian calendar with the years counted from
@@ -95,11 +107,13 @@ class BuddhistCalendar : public GregorianCalendar {
   }
 
  protected:
+  static constexpr auto LIMITS = WithSingleEra(GregorianCalendar::LIMITS);
+
   BuddhistCalendar(const BuddhistCalendar& other) = default;
 
   void HandleComputeFields(int32_t julian_day) override;
   int32_t HandleGetExtendedYear() override;
-  int32_t HandleGetLimit(CalendarField field, LimitType type) const override;
+  const CalendarLimits& GetLimits() const override { return LIMITS; }
 };
 
 //! The Republic of China calendar: the Gregorian calendar with the years
@@ -124,7 +138,6 @@ class ROCCalendar : public GregorianCalendar {
 
   void HandleComputeFields(int32_t julian_day) override;
   int32_t HandleGetExtendedYear() override;
-  int32_t HandleGetLimit(CalendarField field, LimitType type) const override;
 };
 
 //! The ISO 8601 calendar: the Gregorian calendar with weeks that start on
@@ -147,5 +160,4 @@ class ISO8601Calendar : public GregorianCalendar {
   ISO8601Calendar(const ISO8601Calendar& other) = default;
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

@@ -13,9 +13,17 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <ranges>
+
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/system/printer.hpp"
@@ -28,12 +36,13 @@
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/execution/collection/column_data_collection_segment.hpp"
+#include "server/execution/collection/row_appender.hpp"
 
 namespace duckdb {
 
 struct ColumnDataMetaData;
 
-typedef void (*column_data_copy_function_t)(
+using column_data_copy_function_t = void (*)(
   ColumnDataMetaData& meta_data, const UnifiedVectorFormat& source_data,
   Vector& source, idx_t offset, idx_t copy_count);
 
@@ -158,9 +167,6 @@ void ColumnDataCollection::SetPartitionIndex(const idx_t index) {
 //===--------------------------------------------------------------------===//
 // ColumnDataRow
 //===--------------------------------------------------------------------===//
-ColumnDataRow::ColumnDataRow(DataChunk& chunk_p, idx_t row_index,
-                             idx_t base_index)
-  : chunk(chunk_p), row_index(row_index), base_index(base_index) {}
 
 Value ColumnDataRow::GetValue(idx_t column_index) const {
   D_ASSERT(column_index < chunk.ColumnCount());
@@ -205,36 +211,18 @@ ColumnDataRowCollection::ColumnDataRowCollection(
   }
 }
 
-Value ColumnDataRowCollection::GetValue(idx_t column, idx_t index) const {
-  return rows[index].GetValue(column);
-}
-
 //===--------------------------------------------------------------------===//
 // ColumnDataChunkIterator
 //===--------------------------------------------------------------------===//
 ColumnDataChunkIterationHelper ColumnDataCollection::Chunks() const {
-  std::vector<column_t> column_ids;
-  for (idx_t i = 0; i < ColumnCount(); i++) {
-    column_ids.push_back(i);
-  }
+  auto column_ids = irs::Indexes<column_t>(ColumnCount());
   return Chunks(column_ids);
 }
-
-ColumnDataChunkIterationHelper ColumnDataCollection::Chunks(
-  std::vector<column_t> column_ids) const {
-  return ColumnDataChunkIterationHelper(*this, std::move(column_ids));
-}
-
-ColumnDataChunkIterationHelper::ColumnDataChunkIterationHelper(
-  const ColumnDataCollection& collection_p, std::vector<column_t> column_ids_p)
-  : collection(collection_p), column_ids(std::move(column_ids_p)) {}
 
 ColumnDataChunkIterationHelper::ColumnDataChunkIterator::
   ColumnDataChunkIterator(optional_ptr<const ColumnDataCollection> collection_p,
                           std::vector<column_t> column_ids_p)
-  : collection(collection_p),
-    scan_chunk(std::make_unique<DataChunk>()),
-    row_index(0) {
+  : collection(collection_p), scan_chunk(std::make_unique<DataChunk>()) {
   if (!collection) {
     return;
   }
@@ -268,16 +256,6 @@ ColumnDataChunkIterationHelper::ColumnDataChunkIterator&
 ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator++() {
   Next();
   return *this;
-}
-
-bool ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator==(
-  const ColumnDataChunkIterator& other) const {
-  return collection == other.collection && row_index == other.row_index;
-}
-
-DataChunk& ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator*()
-  const {
-  return *scan_chunk;
 }
 
 //===--------------------------------------------------------------------===//
@@ -561,7 +539,7 @@ bool ColumnDataCopyCompressedStrings(
       if (!source_entry.IsInlined()) {
         target_entry.SetPointer(
           char_ptr_cast(base_heap_ptr + string_offsets[source_idx]));
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
         if (source.GetType() == LogicalType::VARCHAR) {
           target_entry.Verify();
         }
@@ -655,18 +633,12 @@ static ColumnDataStringAppendInfo AnalyzeColumnDataStringAppendInternal(
 static ColumnDataStringAppendInfo AnalyzeColumnDataStringAppend(
   const UnifiedVectorFormat& source_data, const idx_t offset,
   const idx_t vector_remaining, const idx_t block_size) {
-  const auto has_selection = source_data.sel->IsSet();
-  const auto all_valid = source_data.validity.CannotHaveNull();
-  if (has_selection) {
-    return all_valid ? AnalyzeColumnDataStringAppendInternal<true, true>(
-                         source_data, offset, vector_remaining, block_size)
-                     : AnalyzeColumnDataStringAppendInternal<true, false>(
-                         source_data, offset, vector_remaining, block_size);
-  }
-  return all_valid ? AnalyzeColumnDataStringAppendInternal<false, true>(
-                       source_data, offset, vector_remaining, block_size)
-                   : AnalyzeColumnDataStringAppendInternal<false, false>(
-                       source_data, offset, vector_remaining, block_size);
+  return irs::ResolveFlags(
+    {source_data.sel->IsSet(), source_data.validity.CannotHaveNull()},
+    [&]<bool HAS_SELECTION, bool ALL_VALID> IRS_FORCE_INLINE {
+      return AnalyzeColumnDataStringAppendInternal<HAS_SELECTION, ALL_VALID>(
+        source_data, offset, vector_remaining, block_size);
+    });
 }
 
 template<>
@@ -773,7 +745,7 @@ void ColumnDataCopy<string_t>(ColumnDataMetaData& meta_data,
         if (source_entry.IsInlined()) {
           target_entry = source_entry;
         } else {
-          D_ASSERT(base_heap_ptr != nullptr);
+          D_ASSERT(base_heap_ptr);
           auto target_ptr = base_heap_ptr + heap_offset;
           if (!append_info.source_bytes_are_contiguous) {
             memcpy(target_ptr, source_entry.GetData(), source_entry.GetSize());
@@ -787,7 +759,7 @@ void ColumnDataCopy<string_t>(ColumnDataMetaData& meta_data,
 
     auto& current_segment = segment.GetVectorData(current_index);
     if (heap_size != 0) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
       const auto& child_segment = segment.GetVectorData(child_index);
       D_ASSERT(base_heap_ptr == segment.allocator->GetDataPointer(
                                   append_state.current_chunk_state,
@@ -953,9 +925,8 @@ void ColumnDataCopyArray(ColumnDataMetaData& meta_data,
     for (idx_t i = 0; i < copy_count; i++) {
       auto source_idx = source_data.sel->get_index(offset + i);
       if (!source_data.validity.RowIsValid(source_idx)) {
-        for (idx_t j = 0; j < array_size; j++) {
-          child_vector_data.validity.SetInvalid(source_idx * array_size + j);
-        }
+        child_vector_data.validity.SetInvalidRange(
+          source_idx * array_size, (source_idx + 1) * array_size);
       }
     }
   }
@@ -977,77 +948,38 @@ ColumnDataCopyFunction ColumnDataCollection::GetCopyFunction(
   const LogicalType& type) {
   ColumnDataCopyFunction result;
   column_data_copy_function_t function;
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-      function = ColumnDataCopy<bool>;
-      break;
-    case PhysicalType::INT8:
-      function = ColumnDataCopy<int8_t>;
-      break;
-    case PhysicalType::INT16:
-      function = ColumnDataCopy<int16_t>;
-      break;
-    case PhysicalType::INT32:
-      function = ColumnDataCopy<int32_t>;
-      break;
-    case PhysicalType::INT64:
-      function = ColumnDataCopy<int64_t>;
-      break;
-    case PhysicalType::INT128:
-      function = ColumnDataCopy<hugeint_t>;
-      break;
-    case PhysicalType::UINT8:
-      function = ColumnDataCopy<uint8_t>;
-      break;
-    case PhysicalType::UINT16:
-      function = ColumnDataCopy<uint16_t>;
-      break;
-    case PhysicalType::UINT32:
-      function = ColumnDataCopy<uint32_t>;
-      break;
-    case PhysicalType::UINT64:
-      function = ColumnDataCopy<uint64_t>;
-      break;
-    case PhysicalType::UINT128:
-      function = ColumnDataCopy<uhugeint_t>;
-      break;
-    case PhysicalType::FLOAT:
-      function = ColumnDataCopy<float>;
-      break;
-    case PhysicalType::DOUBLE:
-      function = ColumnDataCopy<double>;
-      break;
-    case PhysicalType::INTERVAL:
-      function = ColumnDataCopy<interval_t>;
-      break;
-    case PhysicalType::VARCHAR:
-      function = ColumnDataCopy<string_t>;
-      break;
-    case PhysicalType::STRUCT: {
-      function = ColumnDataCopyStruct;
-      auto& child_types = StructType::GetChildTypes(type);
-      for (auto& kv : child_types) {
-        result.child_functions.push_back(GetCopyFunction(kv.second));
+  irs::ResolveOr<PrimitiveTypes>(
+    type.InternalType(), [&]<typename T> { function = ColumnDataCopy<T>; },
+    [&] {
+      switch (type.InternalType()) {
+        case PhysicalType::STRUCT: {
+          function = ColumnDataCopyStruct;
+          auto& child_types = StructType::GetChildTypes(type);
+          for (auto& kv : child_types) {
+            result.child_functions.push_back(GetCopyFunction(kv.second));
+          }
+          break;
+        }
+        case PhysicalType::LIST: {
+          function = ColumnDataCopy<list_entry_t>;
+          result.child_functions.push_back(
+            GetCopyFunction(ListType::GetChildType(type)));
+          break;
+        }
+        case PhysicalType::ARRAY: {
+          function = ColumnDataCopyArray;
+          result.child_functions.push_back(
+            GetCopyFunction(ArrayType::GetChildType(type)));
+          break;
+        }
+        default:
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Unsupported type ",
+                    magic_enum::enum_name(type.InternalType()),
+                    " for ColumnDataCollection::GetCopyFunction"));
       }
-      break;
-    }
-    case PhysicalType::LIST: {
-      function = ColumnDataCopy<list_entry_t>;
-      result.child_functions.push_back(
-        GetCopyFunction(ListType::GetChildType(type)));
-      break;
-    }
-    case PhysicalType::ARRAY: {
-      function = ColumnDataCopyArray;
-      result.child_functions.push_back(
-        GetCopyFunction(ArrayType::GetChildType(type)));
-      break;
-    }
-    default:
-      throw InternalException(
-        "Unsupported type %s for ColumnDataCollection::GetCopyFunction",
-        magic_enum::enum_name(type.InternalType()));
-  }
+    });
   result.function = function;
   return result;
 }
@@ -1142,18 +1074,6 @@ void ColumnDataCollection::InitializeScan(
   state.column_ids = std::move(column_ids);
 }
 
-void ColumnDataCollection::InitializeScan(
-  ColumnDataParallelScanState& state,
-  ColumnDataScanProperties properties) const {
-  InitializeScan(state.scan_state, properties);
-}
-
-void ColumnDataCollection::InitializeScan(
-  ColumnDataParallelScanState& state, std::vector<column_t> column_ids,
-  ColumnDataScanProperties properties) const {
-  InitializeScan(state.scan_state, std::move(column_ids), properties);
-}
-
 bool ColumnDataCollection::Scan(ColumnDataParallelScanState& state,
                                 ColumnDataLocalScanState& lstate,
                                 DataChunk& result) const {
@@ -1178,17 +1098,11 @@ void ColumnDataCollection::InitializeScanChunk(DataChunk& chunk) const {
   InitializeScanChunk(allocator->GetAllocator(), chunk);
 }
 
-void ColumnDataCollection::InitializeScanChunk(Allocator& allocator,
-                                               DataChunk& chunk) const {
-  chunk.Initialize(allocator, types);
-}
-
 void ColumnDataCollection::InitializeScanChunk(ColumnDataScanState& state,
                                                DataChunk& chunk) const {
   std::vector<LogicalType> chunk_types;
   chunk_types.reserve(state.column_ids.size());
-  for (idx_t i = 0; i < state.column_ids.size(); i++) {
-    auto column_idx = state.column_ids[i];
+  for (const auto column_idx : state.column_ids) {
     D_ASSERT(column_idx < types.size());
     chunk_types.push_back(types[column_idx]);
   }
@@ -1294,7 +1208,7 @@ bool ColumnDataCollection::Scan(ColumnDataScanState& state,
 bool ColumnDataCollection::Seek(idx_t seek_idx, ColumnDataScanState& state,
                                 DataChunk& result) const {
   // Idempotency: Don't change anything if the row is already in range
-  if (state.current_row_index <= seek_idx && seek_idx < state.next_row_index) {
+  if (state.Contains(seek_idx)) {
     return true;
   }
 
@@ -1335,8 +1249,9 @@ Value ColumnDataCollection::GetValue(idx_t column, idx_t index) const {
   DataChunk chunk;
   InitializeScanChunk(state, chunk);
   if (!Seek(index, state, chunk)) {
-    throw InternalException(
-      "ColumnDataCollection::GetValue - row %llu is out of range", index);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("ColumnDataCollection::GetValue - row ", index,
+                            " is out of range"));
   }
   return chunk.GetValue(0, index - state.current_row_index);
 }
@@ -1349,22 +1264,23 @@ void ColumnDataCollection::Combine(ColumnDataCollection& other) {
     return;
   }
   if (types != other.types) {
-    throw InternalException(
-      "Attempting to combine ColumnDataCollections with mismatching types");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Attempting to combine ColumnDataCollections with mismatching types"));
   }
   this->count += other.count;
-  irs::containers::ReserveMore(segments, other.segments.size());
-  for (auto& other_seg : other.segments) {
-    segments.push_back(std::move(other_seg));
-  }
+  segments.append_range(std::views::as_rvalue(other.segments));
   other.Reset();
   Verify();
 }
 
 void ColumnDataCollection::Swap(ColumnDataCollection& other) {
   if (types != other.types) {
-    throw InternalException(
-      "Attempting to swap ColumnDataCollections with mismatching types");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Attempting to swap ColumnDataCollections with mismatching types"));
   }
   std::swap(allocator, other.allocator);
   std::swap(types, other.types);
@@ -1398,14 +1314,15 @@ void ColumnDataCollection::FetchChunk(idx_t chunk_idx,
       return;
     }
   }
-  throw InternalException("Failed to find chunk in ColumnDataCollection");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Failed to find chunk in ColumnDataCollection"));
 }
 
 //===--------------------------------------------------------------------===//
 // Helpers
 //===--------------------------------------------------------------------===//
 void ColumnDataCollection::Verify() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   // verify counts
   idx_t total_segment_count = 0;
@@ -1496,11 +1413,6 @@ ColumnDataAllocatorType ColumnDataCollection::GetAllocatorType() const {
   return allocator->GetType();
 }
 
-const std::vector<std::unique_ptr<ColumnDataCollectionSegment>>&
-ColumnDataCollection::GetSegments() const {
-  return segments;
-}
-
 void ColumnDataCollection::Serialize(Serializer& serializer) const {
   std::vector<std::vector<Value>> values;
   values.resize(ColumnCount());
@@ -1517,6 +1429,9 @@ void ColumnDataCollection::Serialize(Serializer& serializer) const {
 
 std::unique_ptr<ColumnDataCollection> ColumnDataCollection::Deserialize(
   Deserializer& deserializer) {
+  if (deserializer.IsText()) {
+    deserializer.ThrowInvalid("A statement can't hold a collection of rows");
+  }
   auto types =
     deserializer.ReadProperty<std::vector<LogicalType>>(100, "types");
   auto values =
@@ -1537,23 +1452,13 @@ std::unique_ptr<ColumnDataCollection> ColumnDataCollection::Deserialize(
   if (values.empty()) {
     return collection;
   }
-  DataChunk chunk;
-  chunk.Initialize(Allocator::DefaultAllocator(), types);
-
+  RowAppender rows{*collection};
   for (idx_t r = 0; r < values[0].size(); r++) {
-    for (idx_t c = 0; c < types.size(); c++) {
-      chunk.data[c].Append(values[c][r]);
-    }
-    // the appends above already grow the child vectors, so chunk.size()
-    // reflects the new cardinality
-    if (chunk.size() == STANDARD_VECTOR_SIZE) {
-      collection->Append(chunk);
-      chunk.Reset();
+    for (const auto& column : values) {
+      rows.Append(column[r]);
     }
   }
-  if (chunk.size() > 0) {
-    collection->Append(chunk);
-  }
+  rows.Finish();
   return collection;
 }
 

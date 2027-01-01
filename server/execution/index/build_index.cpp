@@ -31,7 +31,7 @@
 #include "iresearch/index/segment/session.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/catalog/transaction.hpp"
@@ -63,7 +63,7 @@ class BuildIndex final : public duckdb::PhysicalOperator {
   BuildIndex(duckdb::PhysicalPlan& plan, duckdb::LogicalBuildIndex& build,
              duckdb::PhysicalOperator& rows)
     : PhysicalOperator{plan,
-                       duckdb::PhysicalOperatorType::EXTENSION,
+                       duckdb::PhysicalOperatorType::BUILD_INDEX,
                        {duckdb::LogicalType::BOOLEAN},
                        rows.estimated_cardinality},
       _name{build.GetName()},

@@ -430,7 +430,7 @@ def _await_parked(control: psycopg.Connection, point: str) -> None:
     deadline = time.time() + 30
     while True:
         try:
-            control.execute(f"SET sdb_faults = '-{point}:parked'")
+            control.execute(f"SET GLOBAL sdb_faults = '-{point}:parked'")
             return
         except psycopg.Error:
             assert time.time() < deadline, f"{point} was never reached"
@@ -482,19 +482,19 @@ def test_copy_from_stdin_keeps_rows_that_arrive_with_the_end(
 
     control = psycopg.connect(**conn_kwargs(), autocommit=True)
     try:
-        control.execute("SET sdb_faults = 'pause_copy_take_empty'")
+        control.execute("SET GLOBAL sdb_faults = 'pause_copy_take_empty'")
         loader = threading.Thread(target=load, daemon=True)
         loader.start()
         _await_parked(control, "pause_copy_take_empty")
         parked.set()
         time.sleep(0.5)
-        control.execute("SET sdb_faults = 'pause_copy_take_empty:release'")
+        control.execute("SET GLOBAL sdb_faults = 'pause_copy_take_empty:release'")
         loader.join(timeout=60)
         assert not loader.is_alive() and not failures, failures
         assert conn.execute(f'SELECT count(*) FROM public."{table_name}"'
                             ).fetchone() == (len(rows),)
     finally:
-        control.execute("RESET sdb_faults")
+        control.execute("RESET GLOBAL sdb_faults")
         control.close()
         _drop(conn, table_name)
 
@@ -532,20 +532,20 @@ def test_copy_from_stdin_range_waiting_for_its_cut_parks_its_task(
 
     control = psycopg.connect(**conn_kwargs(), autocommit=True)
     try:
-        control.execute("SET sdb_faults = 'hold_intake_cut'")
-        control.execute("SET sdb_faults = 'intake_cut_parked'")
+        control.execute("SET GLOBAL sdb_faults = 'hold_intake_cut'")
+        control.execute("SET GLOBAL sdb_faults = 'intake_cut_parked'")
         loader = threading.Thread(target=load, daemon=True)
         loader.start()
         _await_parked(control, "hold_intake_cut")
         _await_parked(control, "intake_cut_parked")
-        control.execute("SET sdb_faults = 'intake_cut_parked:release'")
-        control.execute("SET sdb_faults = 'hold_intake_cut:release'")
+        control.execute("SET GLOBAL sdb_faults = 'intake_cut_parked:release'")
+        control.execute("SET GLOBAL sdb_faults = 'hold_intake_cut:release'")
         loader.join(timeout=60)
         assert not loader.is_alive() and not failures, failures
         assert conn.execute(f'SELECT count(*), sum(x) FROM public."{table_name}"'
                             ).fetchone() == (rows, rows * (rows - 1) // 2)
     finally:
-        control.execute("RESET sdb_faults")
+        control.execute("RESET GLOBAL sdb_faults")
         control.close()
         _drop(conn, table_name)
 

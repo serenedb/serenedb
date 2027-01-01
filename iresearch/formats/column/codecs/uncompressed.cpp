@@ -634,16 +634,17 @@ void StringFetchRows(const ColumnSegment& segment, ColumnFetchState& state,
   }
 }
 
-uint64_t OffsetsBytes(const_data_ptr_t base, uint64_t size) noexcept {
+duckdb::FileRange OffsetsEnd(const_data_ptr_t base, uint64_t size, uint64_t,
+                             duckdb::CompressionType) {
   if (size < kDictionaryHeaderSize) {
-    return size;
+    return {.offset = size};
   }
   const uint64_t dictionary_size = duckdb::Load<uint32_t>(base);
   const uint64_t dictionary_end =
     duckdb::Load<uint32_t>(base + sizeof(uint32_t));
-  return dictionary_size <= dictionary_end && dictionary_end <= size
-           ? dictionary_end - dictionary_size
-           : size;
+  return {.offset = dictionary_size <= dictionary_end && dictionary_end <= size
+                      ? dictionary_end - dictionary_size
+                      : size};
 }
 
 template<ColumnOutput O>
@@ -695,7 +696,8 @@ constexpr DecompressionFunction kStringLengths{
   .scan = LengthScan<O>,
   .select = LengthSelect<O>,
   .fetch_rows = LengthFetchRows<O>,
-  .prefix_bytes = OffsetsBytes,
+  .codes_range = OffsetsEnd,
+  .reads_texts = false,
 };
 
 constexpr DecompressionFunction kStringDecompression{

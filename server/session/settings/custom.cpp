@@ -376,18 +376,18 @@ uint64_t DisabledOptimizersSetting::Number(std::string_view,
                 OptimizerType{64});
   uint64_t disabled = 0;
   for (const auto& name : SplitList(value)) {
-    const auto type = OptimizerTypeFromString(absl::AsciiStrToLower(name));
-    disabled |= uint64_t{1} << std::to_underlying(type);
+    disabled |= uint64_t{1}
+                << std::to_underlying(OptimizerTypeFromString(name));
   }
   return disabled;
 }
 
 void DisabledOptimizersSetting::OnSet(SettingCallbackInfo&, Value& input) {
-  std::vector<std::string_view> names;
+  std::vector<std::string> names;
   for (auto disabled = Number(Name, input); disabled != 0;
        disabled &= disabled - 1) {
-    names.push_back(OptimizerTypeToString(
-      static_cast<OptimizerType>(std::countr_zero(disabled))));
+    names.push_back(absl::AsciiStrToLower(magic_enum::enum_name(
+      static_cast<OptimizerType>(std::countr_zero(disabled)))));
   }
   input = Value{absl::StrJoin(names, ",")};
 }
@@ -950,12 +950,6 @@ void TransactionReadOnlySetting::ResetLocal(ClientContext&, SetScope) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
     ERR_MSG("parameter \"transaction_read_only\" cannot be reset"));
-}
-
-std::vector<ConfigurationOption> GeneratedSettings() {
-  return {
-#include "server/session/settings/config_options.gen.inc"
-  };
 }
 
 }  // namespace duckdb

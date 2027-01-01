@@ -2,7 +2,7 @@ control substitution on
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -147,7 +147,7 @@ jrb_23	ALTER SUBSCRIPTION jrb_sub OWNER TO jrb_r
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

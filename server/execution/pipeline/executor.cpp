@@ -727,11 +727,11 @@ QueryResultState Executor::FinishExecution() {
     }
   }
   NextExecutor();
-  if (HasError()) {  // LCOV_EXCL_START
+  if (HasError()) {
     // an exception has occurred executing one of the pipelines
     execution_result = QueryResultState::EXECUTION_ERROR;
     ThrowException();
-  }  // LCOV_EXCL_STOP
+  }
   execution_result = QueryResultState::FINISHED;
   return execution_result;
 }
@@ -815,8 +815,7 @@ void Executor::Flush(ThreadContext& thread_context) {
   }
 }
 
-idx_t Executor::GetPipelinesProgress(
-  ProgressData& progress) {  // LCOV_EXCL_START
+idx_t Executor::GetPipelinesProgress(ProgressData& progress) {
   absl::MutexLock elock(executor_lock);
 
   progress.done = 0;
@@ -831,7 +830,7 @@ idx_t Executor::GetPipelinesProgress(
     }
   }
   return count_invalid;
-}  // LCOV_EXCL_STOP
+}
 
 bool Executor::HasStreamingResultCollector() {
   if (!HasResultCollector()) {

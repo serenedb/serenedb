@@ -18,9 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <gtest/gtest.h>
-
-#include <cstdlib>
 #include <string_view>
 
 #include "server/app/command_registry.hpp"
@@ -32,13 +29,9 @@ namespace {
 int RunRe2Tests(int argc, char** argv) {
   auto args = CommandArgv(argc, argv, "re2-test");
   int count = static_cast<int>(args.size()) - 1;
-  ::testing::InitGoogleTest(&count, args.data());
-  if (!SelectTests([](std::string_view file) {
-        return file.find("third_party/re2/") != std::string_view::npos;
-      })) {
-    return EXIT_FAILURE;
-  }
-  return RUN_ALL_TESTS();
+  return RunGoogleTests(count, args.data(), [](std::string_view file) {
+    return file.find("third_party/re2/") != std::string_view::npos;
+  });
 }
 
 SDB_COMMAND kRe2Test{"re2-test", &RunRe2Tests};

@@ -41,7 +41,7 @@ statement ok
 INSERT INTO w.public.t VALUES (1, 'a'), (2, 'b');
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -16,9 +16,7 @@
 
 #include <magic_enum/magic_enum.hpp>
 
-#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/system/printer.hpp"
-#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/keyword_helper.hpp"
 
 namespace duckdb {
@@ -53,33 +51,6 @@ std::string TableRef::BaseToString(
   std::string result, const std::vector<Identifier>& column_name_alias) const {
   absl::StrAppend(&result, AliasToString(column_name_alias), SampleToString());
   return result;
-}
-
-bool TableRef::Equals(const TableRef& other) const {
-  StackDepth::Check();
-  return type == other.type && alias == other.alias &&
-         column_name_alias == other.column_name_alias &&
-         SampleOptions::Equals(sample.get(), other.sample.get());
-}
-
-void TableRef::CopyProperties(TableRef& target) const {
-  SDB_ASSERT(type == target.type);
-  target.node = node;
-  target.alias = alias;
-  target.column_name_alias = column_name_alias;
-  target.query_location = query_location;
-  target.sample = sample ? sample->Copy() : nullptr;
-}
-
-bool TableRef::Equals(const std::unique_ptr<TableRef>& left,
-                      const std::unique_ptr<TableRef>& right) {
-  if (left.get() == right.get()) {
-    return true;
-  }
-  if (!left || !right) {
-    return false;
-  }
-  return left->Equals(*right);
 }
 
 }  // namespace duckdb

@@ -883,7 +883,7 @@ def run(binary):
         check("jwt, a withdrawn key while the key set lasts",
               login(f"{local} user=alice", es256), "jwt:alice@example.com")
         if faults:
-            su("SET sdb_faults = 'key_set_lifetime_ends'")
+            su("SET GLOBAL sdb_faults = 'key_set_lifetime_ends'")
             try:
                 refused = 'JWT authentication failed for user "alice"'
                 deadline = time.monotonic() + 10
@@ -934,7 +934,7 @@ def run(binary):
             finally:
                 issuer.resume()
                 issuer.key_status = 200
-                su("SET sdb_faults = '-key_set_lifetime_ends'")
+                su("SET GLOBAL sdb_faults = '-key_set_lifetime_ends'")
         issuer.jwks["keys"].append(withdrawn)
         check("http jwt, the token as the password",
               http_login(srv.http_port, "alice", jwt),
@@ -1181,7 +1181,7 @@ def run(binary):
             "WHERE pid = pg_backend_pid()"), "t|t|-1")
         if faults:
             su(f"SET hba = 'local all all {jwt_rule}'")
-            su("SET sdb_faults = 'key_set_lifetime_ends'")
+            su("SET GLOBAL sdb_faults = 'key_set_lifetime_ends'")
             issuer.stall()
             check("jwt, a login while the key set refresh stalls",
                   login(f"{local} user=alice", jwt), "jwt:alice@example.com")

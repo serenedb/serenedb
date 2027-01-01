@@ -18,14 +18,10 @@
 #include "iresearch/utils/system/printer.hpp"
 #include "server/session/result/box_renderer_context.hpp"
 #include "server/session/result/column_data_collection_render_interface.hpp"
+#include "server/session/result/table_layout.hpp"
 
 namespace duckdb {
 
-enum class ValueRenderAlignment {
-  LEFT,
-  MIDDLE,
-  RIGHT,
-};
 enum class RenderMode : uint8_t {
   ROWS,
   COLUMNS,
@@ -147,6 +143,8 @@ class BoxRenderer {
                                           char decimal_sep);
   static std::string TruncateValue(std::string_view value, idx_t column_width,
                                    idx_t& pos, idx_t& current_render_width);
+  static std::string ShortenValue(std::string_view value, idx_t column_width,
+                                  idx_t& render_width);
 
  private:
   //! The configuration used for rendering

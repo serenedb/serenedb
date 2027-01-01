@@ -13,7 +13,7 @@ INSERT INTO logged VALUES (1);
 
 
 statement ok
-SET sdb_faults = 'log_write_fails';
+SET GLOBAL sdb_faults = 'log_write_fails';
 
 
 statement ok
@@ -39,7 +39,7 @@ n
 
 
 statement ok
-SET sdb_faults = '-log_write_fails';
+SET GLOBAL sdb_faults = '-log_write_fails';
 
 
 # What was logged before and after the failure is there, each entry once and with its context
@@ -52,7 +52,7 @@ SELECT write_log('kept', level := 'info', scope := 'database');
 
 
 statement ok
-SET sdb_faults = 'log_write_fails';
+SET GLOBAL sdb_faults = 'log_write_fails';
 
 
 statement ok
@@ -60,7 +60,7 @@ SELECT write_log('dropped', level := 'info', scope := 'database');
 
 
 statement ok
-SET sdb_faults = '-log_write_fails';
+SET GLOBAL sdb_faults = '-log_write_fails';
 
 
 statement ok
@@ -86,7 +86,7 @@ repeated
 
 # Another storage takes over while the first one can't be written
 statement ok
-SET sdb_faults = 'log_write_fails';
+SET GLOBAL sdb_faults = 'log_write_fails';
 
 
 statement ok
@@ -113,7 +113,7 @@ CALL disable_logging();
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query

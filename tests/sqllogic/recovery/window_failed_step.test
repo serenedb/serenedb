@@ -7,7 +7,7 @@ CREATE TABLE steps AS SELECT i, i % 5003 AS p, (i * 7919) % 1000003 AS v FROM ra
 
 
 statement ok
-SET sdb_faults = 'shared_step_fails';
+SET GLOBAL sdb_faults = 'shared_step_fails';
 
 
 statement error intentional debug error
@@ -51,7 +51,7 @@ SELECT max(cardinality(h)) FROM (SELECT histogram(DISTINCT v % 3) OVER (ORDER BY
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query

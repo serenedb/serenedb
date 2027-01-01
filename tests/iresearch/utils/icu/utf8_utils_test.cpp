@@ -23,10 +23,13 @@
 #include <absl/algorithm/container.h>
 
 #include <iterator>
+#include <memory>
+#include <random>
 #include <utility>
 #include <vector>
 
 #include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/icu/utf8_count.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -336,5 +339,32 @@ TEST(utf8_utils_test, SimpleCaseStagesMatchTables) {
     ASSERT_EQ(lookup(irs::utf8_utils::kSimpleUpperTable, c),
               irs::utf8_utils::CharToUpperSimple(c))
       << c;
+  }
+}
+
+TEST(utf8_utils_test, characters_of_every_length) {
+  std::mt19937 random{42};
+  std::uniform_int_distribution<int> byte{0, 255};
+  for (size_t size = 0; size <= 100; ++size) {
+    for (size_t round = 0; round < 50; ++round) {
+      const auto text = std::make_unique<char[]>(size);
+      std::vector<size_t> starts;
+      for (size_t i = 0; i < size; ++i) {
+        text[i] = static_cast<char>(byte(random));
+        if (!irs::utf8_utils::IsContinuation(text[i])) {
+          starts.push_back(i);
+        }
+      }
+      ASSERT_EQ(starts.size(), duckdb::Utf8CharacterCount(text.get(), size))
+        << size;
+      for (size_t character = 0; character < starts.size(); ++character) {
+        ASSERT_EQ(starts[character],
+                  duckdb::Utf8CharacterStart(text.get(), size, character))
+          << size << ' ' << character;
+      }
+      ASSERT_EQ(size,
+                duckdb::Utf8CharacterStart(text.get(), size, starts.size()))
+        << size;
+    }
   }
 }

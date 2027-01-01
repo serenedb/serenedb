@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 CREATE TABLE rp (id BIGINT, v TEXT) WITH (compaction_interval = 0);
@@ -46,7 +46,7 @@ statement ok
 DELETE FROM rp_ref WHERE id BETWEEN 5000 AND 24999;
 
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 statement error connection closed
 COMMIT;
@@ -99,7 +99,7 @@ DELETE FROM rp_ref WHERE id % 5 = 3;
 
 connection after_long_run
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection after_long_run
 statement error connection closed
@@ -145,7 +145,7 @@ DELETE FROM rp_ref WHERE id >= 29000;
 
 connection after_overlap
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection after_overlap
 statement error connection closed
@@ -194,7 +194,7 @@ segments
 
 connection racer
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection racer
 statement error connection closed
@@ -232,7 +232,7 @@ DELETE FROM rp_ref WHERE id % 3 = 0;
 
 connection after_race
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection after_race
 statement error connection closed
@@ -259,7 +259,7 @@ DELETE FROM rp_ref WHERE id % 11 = 4;
 
 connection after_second_crash
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection after_second_crash
 statement error connection closed

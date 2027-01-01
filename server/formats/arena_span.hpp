@@ -121,7 +121,7 @@ class ArenaSpan {
   uint32_t capacity = 0;
 };
 
-inline std::string_view ArenaString(ArenaAllocator& arena,
+inline std::string_view CopyToArena(ArenaAllocator& arena,
                                     std::string_view value) {
   if (value.empty()) {
     return std::string_view();

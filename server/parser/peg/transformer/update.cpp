@@ -75,7 +75,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformUpdateStatement(
   return std::move(result);
 }
 
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformBaseTableSet(
+std::unique_ptr<TableRef> PEGTransformerFactory::TransformBaseTable(
   PEGTransformer& transformer, std::unique_ptr<BaseTableRef> base_table_name) {
   return std::move(base_table_name);
 }
@@ -87,12 +87,6 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformBaseTableAliasSet(
     base_table_name->alias = *update_alias;
   }
   return std::move(base_table_name);
-}
-
-Identifier PEGTransformerFactory::TransformUpdateAlias(
-  PEGTransformer& transformer, const bool& has_result,
-  const Identifier& col_id) {
-  return Identifier(col_id);
 }
 
 std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(

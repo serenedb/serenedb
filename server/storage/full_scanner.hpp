@@ -23,12 +23,14 @@
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <span>
 #include <vector>
 
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/row_use.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
@@ -67,18 +69,21 @@ class FullScanner {
   // segment out of row order).
   uint64_t ScannedEnd() const noexcept { return _scanned_end; }
 
-  // The caller reads every row of what it scans and doesn't care for their
-  // order. With a single column the rows of a block then come as is cheapest.
-  void AllowAnyOrder() noexcept;
+  void Use(irs::RowUse use) noexcept;
 
   double ReadShare() const noexcept { return irs::LargestReadShare(_bound); }
 
   // Zonemap skip for the bulk loop: no row before the returned end can pass
   // the pushed filters (0 = no skip), so the caller jumps the scan cursor.
   uint64_t DeadUntil(uint64_t row) {
-    const auto dead_end = _filters.Empty() ? 0 : _filters.DeadUntil(row);
-    return _multi.empty() ? dead_end : std::max(dead_end, MultiDeadUntil(row));
+    auto dead_end = _filters.Empty() ? 0 : _filters.DeadUntil(row);
+    if (!_multi.empty()) {
+      dead_end = std::max(dead_end, MultiDeadUntil(row));
+    }
+    return _once && dead_end <= row ? OnceDeadUntil(row) : dead_end;
   }
+
+  uint64_t LiveEnd() const noexcept { return _live_end; }
 
   duckdb::idx_t Filter(uint64_t start_row, duckdb::idx_t count,
                        duckdb::DataChunk& output,
@@ -99,6 +104,7 @@ class FullScanner {
  private:
   void FillAbsent(duckdb::DataChunk& output) const;
   uint64_t MultiDeadUntil(uint64_t row);
+  uint64_t OnceDeadUntil(uint64_t row);
 
   struct MultiFilter {
     const duckdb::ExpressionFilter* filter;
@@ -128,6 +134,8 @@ class FullScanner {
   duckdb::SelectionVector _sel;
   const duckdb::SelectionVector* _selection = nullptr;
   uint64_t _scanned_end = 0;
+  const irs::ColumnReader* _once = nullptr;
+  uint64_t _live_end = std::numeric_limits<uint64_t>::max();
 };
 
 void ScanLiveRows(duckdb::ClientContext& context,

@@ -257,6 +257,13 @@ class ColumnReader {
   }
   virtual ScanState InitScan(std::shared_ptr<ReadContext> ctx) const;
 
+  struct LiveRows {
+    uint64_t end;
+    uint64_t block_end;
+  };
+
+  LiveRows RowsOnce(ScanState& s, uint64_t row) const;
+
   virtual uint64_t GatherCursor(const ScanState& s) const noexcept {
     return s.window.begin + s.st.offset_in_column;
   }

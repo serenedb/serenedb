@@ -269,12 +269,17 @@ OperatorPartitionInfo Pipeline::SourcePartitionInfo() const {
                      : OperatorPartitionInfo::NoPartitionInfo();
   result.order_dependent =
     !(sink && SupportsParallelism()) && IsOrderDependent();
-  result.any_order =
-    sink && sink->TakesAnyOrder() && !IsOrderDependent() &&
-    !result.AnyRequired() &&
-    absl::c_none_of(operators, [](const PhysicalOperator& op) {
-      return op.OperatorOrder() == OrderPreservationType::FIXED_ORDER;
-    });
+  if (sink && !IsOrderDependent() && !result.AnyRequired() &&
+      absl::c_none_of(operators, [](const PhysicalOperator& op) {
+        return op.OperatorOrder() == OrderPreservationType::FIXED_ORDER;
+      })) {
+    result.row_use = sink->UsesRows();
+  }
+  if (result.row_use == irs::RowUse::EachOnce &&
+      !absl::c_all_of(
+        operators, [](const PhysicalOperator& op) { return op.MapsRows(); })) {
+    result.row_use = irs::RowUse::AnyOrder;
+  }
   return result;
 }
 

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include "server/execution/operator.hpp"
 #include "server/planner/expression/expression.hpp"
 
@@ -51,6 +53,10 @@ class PhysicalProjection : public PhysicalOperator {
                              OperatorState& state) const override;
 
   bool ParallelOperator() const override;
+  bool MapsRows() const override {
+    return absl::c_none_of(select_list,
+                           [](const auto& expr) { return expr->IsVolatile(); });
+  }
   PipelineExternalInputSupport GetExternalInputSupport() const override {
     return PipelineExternalInputSupport::SUPPORTED;
   }

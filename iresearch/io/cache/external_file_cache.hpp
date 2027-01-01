@@ -219,8 +219,6 @@ class ExternalFileCacheBlocks {
   //! The blocks slots named, including the ones a slot let go: a reader may
   //! still pin those
   std::vector<std::shared_ptr<BlockHandle>> handles ABSL_GUARDED_BY(lock);
-  //! The copies of bytes that the file's readers can't read in place, by the
-  //! offset and the size of the bytes, each made once for all of them
   irs::containers::FlatHashMap<std::pair<idx_t, idx_t>,
                                std::shared_ptr<BlockHandle>>
     copies ABSL_GUARDED_BY(lock);

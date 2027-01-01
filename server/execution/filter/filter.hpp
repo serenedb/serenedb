@@ -39,6 +39,7 @@ class PhysicalFilter : public CachingPhysicalOperator {
   bool ParallelOperator() const override {
     return !expression->RequiresOrderedExecution();
   }
+  bool MapsRows() const override { return !expression->IsVolatile(); }
   PipelineExternalInputSupport GetExternalInputSupport() const override {
     return PipelineExternalInputSupport::SUPPORTED;
   }

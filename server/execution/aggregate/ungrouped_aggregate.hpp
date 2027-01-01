@@ -78,7 +78,12 @@ class PhysicalUngroupedAggregate : public PhysicalOperator {
     return AggregateObject::AnyDependsOnOrder(aggregates);
   }
 
-  bool TakesAnyOrder() const override { return !SinkOrderDependent(); }
+  irs::RowUse UsesRows() const override {
+    return !SinkOrderDependent() &&
+               AggregateObject::AllIgnoreRepeats(aggregates)
+             ? irs::RowUse::EachOnce
+             : irs::RowUse::InOrder;
+  }
 
  private:
   //! Finalize the distinct aggregates

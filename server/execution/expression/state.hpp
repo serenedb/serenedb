@@ -89,8 +89,6 @@ struct ExecuteFunctionState : public ExpressionState {
   optional_idx input_col_idx;
   //! Vector holding the expression executed on the entire dictionary
   std::shared_ptr<DictionaryEntry> output_dictionary;
-  //! The entry of the output for each entry of the input, empty when they are
-  //! the same
   std::vector<sel_t> output_entries;
   //! ID of the input dictionary Vector
   std::string current_input_dictionary_id;

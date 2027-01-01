@@ -60,6 +60,17 @@ bool AggregateObject::AnyDependsOnOrder(
     });
 }
 
+bool AggregateObject::AllIgnoreRepeats(
+  std::span<const std::unique_ptr<Expression>> aggregates) {
+  return absl::c_all_of(
+    aggregates, [](const std::unique_ptr<Expression>& expr) {
+      const auto& aggregate = downCast<BoundAggregateExpression>(*expr);
+      return aggregate.IsDistinct() ||
+             aggregate.Function().GetDistinctDependent() ==
+               AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT;
+    });
+}
+
 std::vector<AggregateObject> AggregateObject::CreateAggregateObjects(
   std::span<BoundAggregateExpression* const> bindings) {
   std::vector<AggregateObject> aggregates;

@@ -48,8 +48,8 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
     slot = std::make_unique<FullScanner>(
       segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
       l.filter_states, g.Bind().share_payloads, read_share);
-    if (g.any_order && !l.has_mask) {
-      slot->AllowAnyOrder();
+    if (!l.has_mask && !g.sampling.do_system_sample) {
+      slot->Use(g.row_use);
     }
   }
   l.scanner = slot.get();
@@ -94,8 +94,9 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     if (l.doc_cursor >= l.ahead_check) [[unlikely]] {
       MoveReadAhead(g, l, l.doc_cursor);
     }
-    const auto take = static_cast<duckdb::idx_t>(
-      std::min<uint64_t>(STANDARD_VECTOR_SIZE, l.doc_end - l.doc_cursor));
+    const auto take = static_cast<duckdb::idx_t>(std::min<uint64_t>(
+      STANDARD_VECTOR_SIZE,
+      std::min<uint64_t>(l.doc_end, scanner.LiveEnd()) - l.doc_cursor));
     if (sampled && g.sampling.is_percentage &&
         !g.sampling.KeepsVector(SampleRandom(g, l))) {
       l.doc_cursor += take;

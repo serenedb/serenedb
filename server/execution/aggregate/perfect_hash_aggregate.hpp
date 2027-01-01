@@ -106,8 +106,13 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
   bool ResultDependsOnOrder() const override {
     return AggregateObject::AnyDependsOnOrder(aggregates);
   }
-  bool TakesAnyOrder() const override {
-    return !ResultDependsOnOrder() && !StopsAtLimit();
+  irs::RowUse UsesRows() const override {
+    if (ResultDependsOnOrder() || StopsAtLimit()) {
+      return irs::RowUse::InOrder;
+    }
+    return AggregateObject::AllIgnoreRepeats(aggregates)
+             ? irs::RowUse::EachOnce
+             : irs::RowUse::AnyOrder;
   }
 
  public:

@@ -87,9 +87,6 @@ static void SetRowCount(DataChunk& arguments, idx_t count) {
 
 namespace {
 
-//! Gives equal results that follow each other one entry. The texts that a
-//! function makes of a sorted dictionary often repeat: the hosts of URLs, the
-//! first word of a phrase
 class EqualRuns {
  public:
   EqualRuns(DictionaryEntry& output, idx_t size) : output(output) {

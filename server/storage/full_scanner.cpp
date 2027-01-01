@@ -109,7 +109,10 @@ FullScanner::FullScanner(
   _filters.FinishBind();
 }
 
-void FullScanner::AllowAnyOrder() noexcept {
+void FullScanner::Use(irs::RowUse use) noexcept {
+  if (use == irs::RowUse::InOrder) {
+    return;
+  }
   const auto filters = _filters.Cols();
   const auto* const only = !_bound.empty()    ? _bound.front().reader
                            : !filters.empty() ? filters.front().reader
@@ -127,17 +130,30 @@ void FullScanner::AllowAnyOrder() noexcept {
       })) {
     return;
   }
-  if (absl::c_all_of(_bound, [](const Binding& bound) {
+  if (use == irs::RowUse::AnyOrder &&
+      absl::c_all_of(_bound, [](const Binding& bound) {
         return bound.state->column.Derived();
       })) {
     return;
   }
   for (auto& bound : _bound) {
-    bound.state->st.any_order = true;
+    bound.state->st.use = use;
   }
   for (auto& filter : filters) {
-    filter.scan.st.any_order = true;
+    filter.scan.st.use = use;
   }
+  if (use == irs::RowUse::EachOnce &&
+      only->Type().InternalType() == duckdb::PhysicalType::VARCHAR) {
+    _once = only;
+  }
+}
+
+uint64_t FullScanner::OnceDeadUntil(uint64_t row) {
+  auto& state =
+    _bound.empty() ? _filters.Cols().front().scan : *_bound.front().state;
+  const auto live = _once->RowsOnce(state, row);
+  _live_end = live.end;
+  return row < live.end ? 0 : live.block_end;
 }
 
 duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,

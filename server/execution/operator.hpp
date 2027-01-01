@@ -13,6 +13,7 @@
 
 #include <vector>
 
+#include "iresearch/formats/column/row_use.hpp"
 #include "iresearch/parallel/operator_result_type.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/arena_vector.hpp"
@@ -322,9 +323,9 @@ class PhysicalOperator {
 
   virtual bool ResultDependsOnOrder() const { return SinkOrderDependent(); }
 
-  //! Whether the sink gives the same result, in no particular order of its own,
-  //! whatever order its rows come in
-  virtual bool TakesAnyOrder() const { return false; }
+  virtual irs::RowUse UsesRows() const { return irs::RowUse::InOrder; }
+
+  virtual bool MapsRows() const { return false; }
 
   bool SinksInOrder() const {
     return RequiredPartitionInfo().RequiresBatchIndex() ||

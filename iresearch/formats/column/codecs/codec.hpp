@@ -34,6 +34,7 @@
 #include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/formats/column/output.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/row_use.hpp"
 #include "iresearch/io/buffer/handle.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
@@ -115,7 +116,7 @@ struct ColumnScanState {
   uint64_t rows_expected = 0;
   bool dynamic_filter = false;
   bool filter_only = false;
-  bool any_order = false;
+  RowUse use = RowUse::InOrder;
 };
 
 struct ColumnFetchState {
@@ -152,6 +153,7 @@ struct ReadFunctions {
                      const duckdb::SelectionVector& result_sel,
                      duckdb::idx_t result_offset);
   void (*describe)(const ColumnSegment& segment, std::string& out) = nullptr;
+  uint64_t (*rows_once)(ColumnScanState& state) = nullptr;
   bool reads_front = false;
   bool filters_only_selected = false;
 };

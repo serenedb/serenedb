@@ -38,6 +38,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/row_use.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/iterators.hpp"
@@ -608,7 +609,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   ScanUnits units;
   bool ordered = false;
   bool in_order = false;
-  bool any_order = false;
+  irs::RowUse row_use = irs::RowUse::InOrder;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t ahead_unit{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t counted{0};
   duckdb::LogicalType order_type;

@@ -119,8 +119,6 @@ class SelectionDataHolder : public AuxiliaryDataHolder {
   std::shared_ptr<SelectionData> selection_data;
 };
 
-//! Tells when enough rows came to pay for state kept for each entry of the
-//! dictionaries that they come with
 class DictionaryBudget {
  public:
   void AddRows(idx_t count) { rows += count; }

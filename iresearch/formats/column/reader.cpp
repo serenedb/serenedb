@@ -611,6 +611,16 @@ void ColumnReader::SkipTo(ScanState& s, uint64_t row) const {
   }
 }
 
+ColumnReader::LiveRows ColumnReader::RowsOnce(ScanState& s,
+                                              uint64_t row) const {
+  NewOutputVector(s);
+  SkipTo(s, row);
+  BeginScanVector(s);
+  const auto rows_once = s.segments.back()->function.rows_once;
+  return {.end = rows_once ? s.window.begin + rows_once(s.st) : s.window.end,
+          .block_end = s.window.end};
+}
+
 void ColumnReader::GatherScatter(ScanState& s, uint64_t anchor,
                                  const duckdb::SelectionVector& sel,
                                  duckdb::idx_t hits, duckdb::Vector& out,

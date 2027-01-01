@@ -1,0 +1,89 @@
+# A query of one text column that only asks which values there are gives the same answers as one that reads another
+# column beside it: DISTINCT, least and greatest, filters on the column, parts and lengths of texts, NULLs, deleted rows,
+# rows still in memory, joins, and expressions or clauses that need every row.
+control substitution on
+
+statement ok
+CREATE MACRO kind(name, i) AS CASE name
+    WHEN 'few' THEN 'state ' || i * 7 % 11
+    WHEN 'nulls' THEN CASE WHEN i % 5 = 1 THEN NULL ELSE 'key ' || i * 7919 % 5003 END
+    WHEN 'empty' THEN CASE WHEN i % 3 = 0 THEN '' ELSE 'phrase ' || i % 1900 END
+    WHEN 'hosts' THEN 'https://' || i * 31 % 97 || '.example.org/page/' || i % 30011
+    WHEN 'long' THEN repeat('слово ', 40) || i % 700
+    WHEN 'different' THEN md5(i::TEXT)
+END;
+
+statement ok
+CREATE TABLE some_keys AS SELECT kind(name, i) AS k, i AS n FROM unnest(['few', 'nulls', 'hosts', 'different']) u(name), range(0, 3000, 3) r(i);
+
+foreach compression default compact
+
+foreach name few nulls empty hosts long different
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+statement ok
+CREATE TABLE texts (i BIGINT, t TEXT) WITH (compression = '${compression}', compaction_interval = 0);
+
+statement ok
+INSERT INTO texts SELECT i, kind('${name}', i) FROM range(140000) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) texts;
+
+statement ok
+INSERT INTO texts SELECT i, kind('${name}', i) FROM range(140000, 150001) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) texts;
+
+foreach changed nothing inserted deleted
+
+statement ok
+INSERT INTO texts SELECT i, t FROM (VALUES (-1, 'a value of its own'), (-2, 'a value of its own'), (-3, NULL)) v(i, t) WHERE '${changed}' = 'inserted';
+
+statement ok
+DELETE FROM texts WHERE '${changed}' = 'deleted' AND (i < 0 OR i % 1000 = 7 OR t = 'state 3' OR t LIKE 'key 1%');
+
+foreach filter true t<>'' t<'phrase' (t)LIKE'%9%' (t)LIKE'https://1%' (t)ISNULL (t)NOTNULL length(t)>9
+
+query
+SELECT (SELECT format('%s %s %s %s', count(DISTINCT t), min(t), max(t), bool_or(t LIKE '%7')) FROM texts WHERE ${filter})
+     = (SELECT format('%s %s %s %s', count(DISTINCT t) FILTER (WHERE i > -9), min(t), max(t), bool_or(t LIKE '%7')) FROM texts WHERE ${filter}) AS aggregates,
+       (SELECT format('%s %s', count(*), sum(hash(t))) FROM (SELECT DISTINCT t FROM texts WHERE ${filter}) a)
+     = (SELECT format('%s %s', count(*), sum(hash(t))) FROM (SELECT DISTINCT t, i < -9 FROM texts WHERE ${filter}) b) AS "distinct",
+       (SELECT format('%s %s', count(*), sum(hash(t, m))) FROM (SELECT left(t, 7) AS t, max(length(t)) AS m FROM texts WHERE ${filter} GROUP BY 1) a)
+     = (SELECT format('%s %s', count(*), sum(hash(t, m))) FROM (SELECT left(t, 7) AS t, max(length(t)) AS m FROM texts WHERE ${filter} GROUP BY 1, i < -9) b) AS parts,
+       (SELECT count(DISTINCT length(t)) FROM texts WHERE ${filter})
+     = (SELECT count(DISTINCT length(t)) FILTER (WHERE i > -9) FROM texts WHERE ${filter}) AS lengths;
+----
+aggregates	distinct	parts	lengths
+t	t	t	t
+
+endloop
+
+query
+SELECT (SELECT count(*) FROM (SELECT DISTINCT t || gen_random_uuid()::TEXT FROM texts WHERE t IS NOT NULL) a) = (SELECT count(t) FROM texts) AS volatile,
+       (SELECT count(*) FROM (SELECT DISTINCT t, n FROM (SELECT t, row_number() OVER () AS n FROM texts) a) b) = (SELECT count(*) FROM texts) AS numbered,
+       (SELECT format('%s %s', count(*), count(DISTINCT t)) FROM texts) = (SELECT format('%s %s', count(i), count(DISTINCT t) FILTER (WHERE i > -9)) FROM texts) AS counted,
+       (SELECT count(DISTINCT t) FROM (SELECT t FROM texts LIMIT 5) a) <= 5 AS limited,
+       (SELECT count(DISTINCT t) FROM texts WHERE i < 5) <= 5 AS by_other_column,
+       (SELECT format('%s %s', count(DISTINCT n), max(t)) FROM texts JOIN some_keys ON t = k)
+     = (SELECT format('%s %s', count(DISTINCT n), max(t)) FROM texts JOIN some_keys ON t = k AND i > -9) AS joined;
+----
+volatile	numbered	counted	limited	by_other_column	joined
+t	t	t	t	t	t
+
+endloop
+
+statement ok
+DROP TABLE texts;
+
+endloop
+
+endloop
+
+endloop

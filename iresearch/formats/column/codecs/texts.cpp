@@ -711,7 +711,14 @@ constexpr PageMask FirstTexts(size_t count) noexcept {
 
 class RowsByEntry {
  public:
-  bool Counted() const noexcept { return !_rows.empty(); }
+  bool Moved() const noexcept { return _once || !_rows.empty(); }
+
+  bool Once() const noexcept { return _once; }
+
+  void EachOnce(uint32_t first) noexcept {
+    _once = true;
+    _entry = first;
+  }
 
   void Count(TextPart& part) {
     _rows.assign(part.Entries() + kFirstEntry, 0);
@@ -736,6 +743,10 @@ class RowsByEntry {
   static constexpr size_t kRoom = 16;
 
   void Codes(uint64_t first, idx_t count, uint32_t* out) noexcept {
+    if (_once) {
+      std::iota(out, out + count, static_cast<uint32_t>(first) + _entry);
+      return;
+    }
     using Lanes = simd::Vec<uint32_t, kRoom>;
     SDB_ASSERT(first >= _begin);
     while (_begin + _rows[_entry] <= first) {
@@ -761,6 +772,7 @@ class RowsByEntry {
   std::vector<uint32_t> _rows;
   uint64_t _begin = 0;
   uint32_t _entry = 0;
+  bool _once = false;
 };
 
 void ClearNulls(const uint64_t* valid, const Piece& piece,
@@ -799,11 +811,20 @@ class TextScan final : public SegmentScanState {
     }
   }
 
-  void AllowAnyOrder(bool allowed) {
-    if (allowed && _part.Dictionary() && _part.RawBytes() > kScattered &&
-        !_by_entry.Counted()) [[unlikely]] {
+  void Use(RowUse use) {
+    if (use == RowUse::InOrder || !_part.Dictionary() || _by_entry.Moved()) {
+      return;
+    }
+    if (use == RowUse::EachOnce) {
+      _by_entry.EachOnce(_part.Nulls().Any() ? kNullEntry : kFirstEntry);
+    } else if (_part.RawBytes() > kScattered) {
       _by_entry.Count(_part);
     }
+  }
+
+  uint64_t RowsOnce() {
+    return _by_entry.Once() ? _part.Entries() + (_part.Nulls().Any() ? 1 : 0)
+                            : _part.Rows();
   }
 
   void Scan(uint64_t first, idx_t count, duckdb::Vector& result, idx_t offset,
@@ -894,7 +915,7 @@ class TextScan final : public SegmentScanState {
   }
 
   void ScanNulls(uint64_t first, idx_t count, duckdb::Vector& result) {
-    SDB_ASSERT(!_by_entry.Counted());
+    SDB_ASSERT(!_by_entry.Moved());
     _part.Nulls().ReadValidity(first, count, result, 0);
   }
 
@@ -1017,7 +1038,7 @@ class TextScan final : public SegmentScanState {
   }
 
   const duckdb::SelectionVector& Codes(uint64_t first, idx_t count) {
-    if (_by_entry.Counted()) {
+    if (_by_entry.Moved()) {
       if (OpenWindow(first, count)) {
         _by_entry.Codes(first, count, _codes->data());
       }
@@ -1061,7 +1082,7 @@ class TextScan final : public SegmentScanState {
     const auto* const values = _entries.Values();
     auto* const out =
       duckdb::FlatVector::GetDataMutable<Value>(result) + offset;
-    if (_by_entry.Counted()) {
+    if (_by_entry.Moved()) {
       const bool nullable = _part.Nulls().Any();
       auto& validity = duckdb::FlatVector::ValidityMutable(result);
       const auto& codes = Codes(first, count);
@@ -1136,7 +1157,7 @@ class TextScan final : public SegmentScanState {
     const auto* const values = _entries.Values();
     auto* const out = duckdb::FlatVector::GetDataMutable<Value>(result);
     idx_t i = 0;
-    if (_by_entry.Counted()) {
+    if (_by_entry.Moved()) {
       const bool nullable = _part.Nulls().Any();
       const auto& codes = Codes(first, count);
       for (; i < sel_count; ++i) {
@@ -1627,7 +1648,7 @@ class TextScan final : public SegmentScanState {
   void EntriesOf(uint64_t first, idx_t count,
                  const duckdb::SelectionVector& sel, idx_t sel_count,
                  uint32_t* entries) {
-    if (_by_entry.Counted()) {
+    if (_by_entry.Moved()) {
       const auto& codes = Codes(first, count);
       for (idx_t i = 0; i < sel_count; ++i) {
         entries[i] = codes.get_index(sel.get_index(i));
@@ -1693,7 +1714,7 @@ class TextScan final : public SegmentScanState {
       return;
     }
     RowKeeper keeper{count, sel, sel_count};
-    if (_by_entry.Counted()) {
+    if (_by_entry.Moved()) {
       std::array<uint64_t, duckdb::MASK_WORDS> mask;
       _kept.Mask(Codes(first, count).data(), count, mask.data());
       keeper.Keep<duckdb::MASK_WORDS>({.rows = count}, mask.data());
@@ -1777,7 +1798,7 @@ std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
 template<ColumnOutput O>
 TextScan<O>& ScanOf(ColumnScanState& state) {
   auto& scan = utils::downCast<TextScan<O>>(*state.scan_state);
-  scan.AllowAnyOrder(state.any_order);
+  scan.Use(state.use);
   return scan;
 }
 
@@ -1824,6 +1845,11 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
     .Fetch(rows, count, result, result_sel, offset);
 }
 
+template<ColumnOutput O>
+uint64_t RowsOnce(ColumnScanState& state) {
+  return ScanOf<O>(state).RowsOnce();
+}
+
 void Describe(const ColumnSegment& segment, std::string& out) {
   TextPart part{segment};
   part.OpenTexts(PoolOf(segment));
@@ -1839,6 +1865,7 @@ constexpr ReadFunctions kRead{
   .scan_nulls = ScanNulls<O>,
   .fetch_rows = FetchRows<O>,
   .describe = Describe,
+  .rows_once = RowsOnce<O>,
   .reads_front = kMeasured<O>,
   .filters_only_selected = true,
 };

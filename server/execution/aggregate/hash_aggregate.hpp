@@ -197,8 +197,13 @@ class PhysicalHashAggregate : public PhysicalOperator {
     return AggregateObject::AnyDependsOnOrder(
       grouped_aggregate_data.aggregates);
   }
-  bool TakesAnyOrder() const override {
-    return !ResultDependsOnOrder() && !grouped_aggregate_data.StopsAtLimit();
+  irs::RowUse UsesRows() const override {
+    if (ResultDependsOnOrder() || grouped_aggregate_data.StopsAtLimit()) {
+      return irs::RowUse::InOrder;
+    }
+    return AggregateObject::AllIgnoreRepeats(grouped_aggregate_data.aggregates)
+             ? irs::RowUse::EachOnce
+             : irs::RowUse::AnyOrder;
   }
 
  public:

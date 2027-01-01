@@ -513,14 +513,6 @@ void FlatVector::SetNulls(Vector& vector, const ValidityMask& valid,
     return;
   }
   ValidityMutable(vector).IntersectWith(valid, count);
-  SetChildNulls(vector, valid, count);
-}
-
-void FlatVector::SetChildNulls(Vector& vector, const ValidityMask& valid,
-                               idx_t count) {
-  if (valid.CannotHaveNull()) {
-    return;
-  }
   const auto& type = vector.GetType();
   if (type.InternalType() == PhysicalType::STRUCT) {
     for (auto& entry : StructVector::GetEntries(vector)) {
@@ -528,19 +520,13 @@ void FlatVector::SetChildNulls(Vector& vector, const ValidityMask& valid,
     }
   } else if (type.InternalType() == PhysicalType::ARRAY) {
     auto& child = ArrayVector::GetChildMutable(vector);
-    auto& elements = ValidityMutable(child);
     const auto array_size = ArrayType::GetSize(type);
-    const bool has_children = child.GetType().IsNested();
     for (const auto [row, rows, word] : ValidityWords(valid, 0, count)) {
-      irs::ForEachSetBit(
-        ~word & ValidityMask::EntryWithValidBits(rows), [&](uint32_t bit) {
-          const auto begin = (row + bit) * array_size;
-          if (has_children) {
-            SetNulls(child, begin, begin + array_size);
-          } else {
-            elements.SetInvalidRange(begin, begin + array_size);
-          }
-        });
+      irs::ForEachSetBit(~word & ValidityMask::EntryWithValidBits(rows),
+                         [&](uint32_t bit) {
+                           const auto begin = (row + bit) * array_size;
+                           SetNulls(child, begin, begin + array_size);
+                         });
     }
   }
 }

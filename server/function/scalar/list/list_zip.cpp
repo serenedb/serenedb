@@ -140,10 +140,8 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
         result_size);
     }
     struct_entries[child_idx].Flatten();
-    FlatVector::ValidityMutable(struct_entries[child_idx])
-      .Combine(masks[child_idx], result_size);
-    FlatVector::SetChildNulls(struct_entries[child_idx], masks[child_idx],
-                              result_size);
+    FlatVector::SetNulls(struct_entries[child_idx], masks[child_idx],
+                         result_size);
   }
 }
 

@@ -59,7 +59,7 @@ void ConstantOrNullFunction(DataChunk& args, ExpressionState& state,
       result.Flatten();
       auto& valid = FlatVector::ValidityMutable(result);
       valid.Combine(arg, args.size());
-      FlatVector::SetChildNulls(result, valid, args.size());
+      FlatVector::SetNulls(result, valid, args.size());
     }
   }
 }

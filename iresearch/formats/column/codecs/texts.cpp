@@ -21,6 +21,7 @@
 #include "iresearch/utils/encoding/texts.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -1674,6 +1675,11 @@ class TextScan final : public SegmentScanState {
       mark(_judged, entries[i]);
     }
     if (some != 0) {
+      absl::Cleanup forget = [&] {
+        for (idx_t i = 0; i < some; ++i) {
+          _judged[fresh[i] / 64] &= ~(uint64_t{1} << fresh[i] % 64);
+        }
+      };
       duckdb::Vector batch{_type, STANDARD_VECTOR_SIZE};
       auto* const values = duckdb::FlatVector::GetDataMutable<Value>(batch);
       const bool pages = FetchesPages(candidates);
@@ -1691,6 +1697,7 @@ class TextScan final : public SegmentScanState {
       std::array<uint64_t, duckdb::MASK_WORDS> mask;
       duckdb::FlatVector::SetSize(batch, some);
       KeepValues(executor, batch, some, mask.data());
+      std::move(forget).Cancel();
       for (idx_t i = 0; i < some; ++i) {
         if ((mask[i / 64] >> i % 64 & 1) != 0) {
           mark(_passed, fresh[i]);

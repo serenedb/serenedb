@@ -14,12 +14,13 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/attributes.h>
 
-#include <memory>
 #include <span>
+#include <vector>
 
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/unified_format.hpp"
 
@@ -87,9 +88,34 @@ class VariantIterator {
 class VariantArrayIterator;
 class VariantObjectIterator;
 
+//! A value in the shredded (typed) component: a position in a layer of its tree
+class ShreddedVariantNode {
+ public:
+  ShreddedVariantNode() = default;
+  ShreddedVariantNode(const RecursiveUnifiedVectorFormat& layer, idx_t index)
+    : layer(&layer), index(index) {}
+
+ public:
+  const RecursiveUnifiedVectorFormat& Layer() const { return *layer; }
+  //! The (logical) index into the layer
+  idx_t Index() const { return index; }
+
+  VariantLogicalType GetTypeId(this ShreddedVariantNode self);
+  const_data_ptr_t GetDataPointer(this ShreddedVariantNode self);
+  string_t GetString(this ShreddedVariantNode self);
+  VariantDecimalData GetDecimal(this ShreddedVariantNode self);
+
+ private:
+  const RecursiveUnifiedVectorFormat* layer = nullptr;
+  idx_t index = 0;
+};
+
 //! A lightweight cursor pointing at a single logical VARIANT value.
 class VariantNode {
  public:
+  using Object = VariantObjectIterator;
+  using Array = VariantArrayIterator;
+
   enum class Kind : uint8_t {
     NULL_VALUE,  //! a (SQL/variant) NULL value
     MISSING,     //! an absent value (e.g. a missing object field)
@@ -116,37 +142,30 @@ class VariantNode {
         return VariantLogicalType::VARIANT_NULL;
       case Kind::UNSHREDDED:
         return unshredded.GetTypeId();
+      case Kind::SHREDDED:
+        return shredded.GetTypeId();
       default:
-        return GetShreddedTypeId();
+        ThrowMissing();
     }
   }
 
   //! Returns the fixed-width primitive payload loaded as T (e.g.
-  //! GetData<int32_t>()). For a DECIMAL the payload follows the (width, scale)
-  //! prefix, so T must match the physical type implied by the width.
+  //! GetData<int32_t>())
   template<typename T>
   T GetData() const {
-    if (GetTypeId() == VariantLogicalType::DECIMAL) {
-      return Load<T>(GetDecimal().value_ptr);
-    }
     return Load<T>(GetDataPointer());
   }
   //! Returns the (variable-length) string payload of a
   //! VARCHAR/BLOB/BIGNUM/GEOMETRY/BITSTRING value
   string_t GetString() const {
     return kind == Kind::UNSHREDDED ? unshredded.GetString()
-                                    : GetShreddedString();
-  }
-  //! Returns the (width, scale) of a DECIMAL value
-  VariantDecimalProperties GetDecimalProperties() const {
-    auto decimal = GetDecimal();
-    return VariantDecimalProperties(decimal.width, decimal.scale);
+                                    : Shredded().GetString();
   }
 
   //! Returns a pointer to the raw payload of a fixed-width primitive value
   const_data_ptr_t GetDataPointer() const {
     return kind == Kind::UNSHREDDED ? unshredded.GetDataPointer()
-                                    : GetShreddedDataPointer();
+                                    : Shredded().GetDataPointer();
   }
   //! The size of the data BLOB of the row an unshredded value lives in, 0 for
   //! any other value
@@ -156,23 +175,21 @@ class VariantNode {
   //! Returns the decimal payload of a DECIMAL value
   VariantDecimalData GetDecimal() const {
     return kind == Kind::UNSHREDDED ? unshredded.GetDecimal()
-                                    : GetShreddedDecimal();
+                                    : Shredded().GetDecimal();
   }
 
   //! The (key, value) children of an OBJECT value (merging shredded +
   //! unshredded) in the order they are stored in
-  VariantObjectIterator GetObjectChildren(this VariantNode self);
+  IRS_FORCE_INLINE VariantObjectIterator GetObjectChildren() const;
   //! Lazily iterates the element values of an ARRAY value
-  IRS_FORCE_INLINE VariantArrayIterator GetArrayChildren(this VariantNode self);
-  VariantNode GetField(this VariantNode self, const string_t& key);
+  IRS_FORCE_INLINE VariantArrayIterator GetArrayChildren() const;
+  VariantNode GetField(const string_t& key) const;
 
  private:
-  VariantNode(PlainVariantNode unshredded,
-              const RecursiveUnifiedVectorFormat& content, idx_t index,
+  VariantNode(PlainVariantNode unshredded, ShreddedVariantNode shredded,
               bool has_leftover)
     : unshredded(unshredded),
-      shredded_format(&content),
-      shredded_index(index),
+      shredded(shredded),
       kind(Kind::SHREDDED),
       has_leftover(has_leftover) {}
 
@@ -189,11 +206,12 @@ class VariantNode {
                                      const RecursiveUnifiedVectorFormat& node,
                                      idx_t index);
   static bool IsMissing(const RecursiveUnifiedVectorFormat& node, idx_t index);
+  [[noreturn]] static void ThrowMissing();
 
-  VariantLogicalType GetShreddedTypeId(this VariantNode self);
-  const_data_ptr_t GetShreddedDataPointer(this VariantNode self);
-  string_t GetShreddedString(this VariantNode self);
-  VariantDecimalData GetShreddedDecimal(this VariantNode self);
+  ShreddedVariantNode Shredded() const {
+    D_ASSERT(kind == Kind::SHREDDED);
+    return shredded;
+  }
 
  private:
   //! UNSHREDDED: the value in the unshredded component
@@ -201,11 +219,10 @@ class VariantNode {
   //! any value of the same row otherwise
   PlainVariantNode unshredded;
 
-  //! SHREDDED: the current layer in the shredded format tree (the resolved
-  //! 'typed_value', i.e. the object struct, the array list, or the primitive)
-  const RecursiveUnifiedVectorFormat* shredded_format = nullptr;
-  //! SHREDDED: the (logical) index into shredded_format
-  idx_t shredded_index = 0;
+  //! SHREDDED: the position in the current layer of the shredded format tree
+  //! (the resolved 'typed_value', i.e. the object struct, the array list, or
+  //! the primitive)
+  ShreddedVariantNode shredded;
   Kind kind{Kind::NULL_VALUE};
   bool has_leftover = false;
 
@@ -237,14 +254,25 @@ inline bool VariantIterator::RowIsValid(idx_t row) const {
 //! no child cursor is materialized until it is dereferenced.
 class VariantArrayIterator {
  public:
-  IRS_FORCE_INLINE explicit VariantArrayIterator(PlainVariantNode array)
-    : unshredded(array) {
-    const auto nested = array.GetNestedData();
-    base = nested.children_idx;
-    length = nested.child_count;
+  IRS_FORCE_INLINE explicit VariantArrayIterator(const VariantNode& array)
+    : unshredded(array.unshredded) {
+    if (array.kind == VariantNode::Kind::SHREDDED) {
+      //! The array's elements live at flat positions (offset + i) in the list's
+      //! child layer
+      const auto& layer = array.shredded.Layer();
+      const auto& list = layer.unified;
+      const auto& entry =
+        list
+          .GetData<list_entry_t>()[list.sel->get_index(array.shredded.Index())];
+      base = entry.offset;
+      length = entry.length;
+      element_node = &layer.children[0];
+    } else {
+      const auto nested = unshredded.GetNestedData();
+      base = nested.children_idx;
+      length = nested.child_count;
+    }
   }
-  VariantArrayIterator(PlainVariantNode unshredded,
-                       const RecursiveUnifiedVectorFormat& array, idx_t index);
 
  public:
   idx_t size() const { return length; }
@@ -287,12 +315,8 @@ class VariantArrayIterator {
   const RecursiveUnifiedVectorFormat* element_node = nullptr;
 };
 
-inline VariantArrayIterator VariantNode::GetArrayChildren(
-  this VariantNode self) {
-  return self.kind == Kind::SHREDDED
-           ? VariantArrayIterator(self.unshredded, *self.shredded_format,
-                                  self.shredded_index)
-           : VariantArrayIterator(self.unshredded);
+inline VariantArrayIterator VariantNode::GetArrayChildren() const {
+  return VariantArrayIterator(*this);
 }
 
 //! The children of an OBJECT VariantNode by their position: the shredded
@@ -300,14 +324,24 @@ inline VariantArrayIterator VariantNode::GetArrayChildren(
 //! skips the fields that are missing.
 class VariantObjectIterator {
  public:
-  explicit VariantObjectIterator(VariantNode object);
+  IRS_FORCE_INLINE explicit VariantObjectIterator(const VariantNode& object)
+    : unshredded_fields(
+        object.unshredded,
+        object.kind == VariantNode::Kind::SHREDDED && !object.has_leftover
+          ? VariantNestedData{}
+          : object.unshredded.GetNestedData()),
+      shredded(object.shredded),
+      typed_field_count(object.kind == VariantNode::Kind::SHREDDED
+                          ? shredded.Layer().children.size()
+                          : 0) {}
 
  public:
   idx_t size() const { return typed_field_count + unshredded_fields.size(); }
   //! Only a shredded typed field can be missing, i.e. absent for this row
   bool IsMissing(idx_t position) const {
     return position < typed_field_count &&
-           VariantNode::IsMissing(content->children[position], shredded_index);
+           VariantNode::IsMissing(shredded.Layer().children[position],
+                                  shredded.Index());
   }
   string_t Key(idx_t position) const {
     return position < typed_field_count
@@ -316,8 +350,9 @@ class VariantObjectIterator {
   }
   VariantNode Value(idx_t position) const {
     return position < typed_field_count
-             ? VariantNode::ResolveShredded(
-                 unshredded, content->children[position], shredded_index)
+             ? VariantNode::ResolveShredded(unshredded_fields.Object(),
+                                            shredded.Layer().children[position],
+                                            shredded.Index())
              : VariantNode(
                  unshredded_fields.Value(position - typed_field_count));
   }
@@ -332,25 +367,26 @@ class VariantObjectIterator {
    public:
     Iterator(const VariantObjectIterator& parent, idx_t pos)
       : parent(parent), pos(pos) {
-      Load();
+      SkipMissing();
     }
-    const Entry& operator*() const { return current; }
-    const Entry* operator->() const { return &current; }
+    Entry operator*() const { return {parent.Key(pos), parent.Value(pos)}; }
     Iterator& operator++() {  // NOLINT: match stl API
       ++pos;
-      Load();
+      SkipMissing();
       return *this;
     }
     bool operator==(const Iterator& other) const { return pos == other.pos; }
 
    private:
-    //! Loads the entry at the current position, skipping missing fields
-    void Load();
+    void SkipMissing() {
+      while (pos < parent.size() && parent.IsMissing(pos)) {
+        ++pos;
+      }
+    }
 
    private:
     const VariantObjectIterator& parent;
     idx_t pos;
-    Entry current;
   };
   Iterator begin() const {  // NOLINT: match stl API
     return Iterator(*this, 0);
@@ -363,20 +399,16 @@ class VariantObjectIterator {
   string_t TypedKey(idx_t position) const;
 
  private:
-  //! UNSHREDDED: the object itself; SHREDDED: any value of its row
-  PlainVariantNode unshredded;
   //! UNSHREDDED: all fields; SHREDDED: the leftover (overlay) ones
   PlainVariantObject unshredded_fields;
-  //! SHREDDED: the object's typed struct layer + its index, and the number of
-  //! typed fields
-  const RecursiveUnifiedVectorFormat* content;
-  idx_t shredded_index;
+  //! SHREDDED: the object in its typed struct layer, and the number of typed
+  //! fields
+  ShreddedVariantNode shredded;
   idx_t typed_field_count;
 };
 
-inline VariantObjectIterator VariantNode::GetObjectChildren(
-  this VariantNode self) {
-  return VariantObjectIterator(self);
+inline VariantObjectIterator VariantNode::GetObjectChildren() const {
+  return VariantObjectIterator(*this);
 }
 
 struct VariantObjectKey {
@@ -384,47 +416,37 @@ struct VariantObjectKey {
   uint32_t position;
 };
 
-template<typename OBJECT>
-std::span<const VariantObjectKey> SortVariantKeys(const OBJECT& object,
-                                                  VariantObjectKey* keys) {
-  const auto size = static_cast<uint32_t>(object.size());
-  size_t count = 0;
-  for (uint32_t position = 0; position < size; position++) {
-    if (!object.IsMissing(position)) {
-      keys[count].key = object.Key(position);
-      keys[count].position = position;
-      count++;
+//! Sorts the keys of the objects a walk has open, one at every depth
+class VariantKeySorter {
+ public:
+  //! The fields of the object that aren't missing, in the order of their keys.
+  //! They live until the next object at the same depth
+  template<typename OBJECT>
+  std::span<const VariantObjectKey> Sort(const OBJECT& object, idx_t depth) {
+    if (buffers.size() <= depth) {
+      buffers.resize(depth + 1);
     }
+    const auto size = static_cast<uint32_t>(object.size());
+    auto* const keys = irs::RoomFor(buffers[depth], size);
+    size_t count = 0;
+    for (uint32_t position = 0; position < size; position++) {
+      if (!object.IsMissing(position)) {
+        keys[count].key = object.Key(position);
+        keys[count].position = position;
+        count++;
+      }
+    }
+    const std::span sorted(keys, count);
+    const auto by_key = [](const VariantObjectKey& a,
+                           const VariantObjectKey& b) { return a.key < b.key; };
+    if (!absl::c_is_sorted(sorted, by_key)) {
+      absl::c_stable_sort(sorted, by_key);
+    }
+    return sorted;
   }
-  const std::span sorted(keys, count);
-  const auto by_key = [](const VariantObjectKey& a, const VariantObjectKey& b) {
-    return a.key < b.key;
-  };
-  if (!absl::c_is_sorted(sorted, by_key)) {
-    absl::c_stable_sort(sorted, by_key);
-  }
-  return sorted;
-}
-
-template<typename OBJECT>
-class SortedVariantObject {
- public:
-  explicit SortedVariantObject(const OBJECT& object)
-    : object(object),
-      owned_keys(
-        std::make_unique_for_overwrite<VariantObjectKey[]>(object.size())),
-      keys(SortVariantKeys(object, owned_keys.get())) {}
-
- public:
-  std::span<const VariantObjectKey> Keys() const { return keys; }
-  idx_t size() const { return keys.size(); }
-  const string_t& Key(idx_t i) const { return keys[i].key; }
-  auto Value(idx_t i) const { return object.Value(keys[i].position); }
 
  private:
-  OBJECT object;
-  std::unique_ptr<VariantObjectKey[]> owned_keys;
-  std::span<const VariantObjectKey> keys;
+  std::vector<irs::ScratchVector<VariantObjectKey>> buffers;
 };
 
 //! Specialization of VectorIterator for VectorVariantType.

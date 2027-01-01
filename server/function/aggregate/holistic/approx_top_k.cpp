@@ -22,7 +22,6 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/kept_hash.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -692,11 +691,7 @@ std::unique_ptr<FunctionData> ApproxTopKBind(
   BindAggregateFunctionInput& input) {
   auto& function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
-  for (auto& arg : arguments) {
-    if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw irs::ParameterNotResolved{};
-    }
-  }
+  input.RequireKnownTypes();
   // k must be constant
   auto k = input.GetConstant(1);
   const auto type = arguments[0]->GetReturnType();

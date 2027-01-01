@@ -407,11 +407,7 @@ std::unique_ptr<FunctionData> HistogramBinBindFunction(
   BindAggregateFunctionInput& input) {
   auto& function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
-  for (auto& arg : arguments) {
-    if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw irs::ParameterNotResolved{};
-    }
-  }
+  input.RequireKnownTypes();
 
   function.ReplaceImplementation(GetHistogramBinFunction<HIST>(
     CommonBinType(input.GetClientContext(), arguments[0]->GetReturnType(),

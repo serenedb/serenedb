@@ -16,7 +16,6 @@
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -322,9 +321,7 @@ std::unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput& input) {
     return std::make_unique<ArgMinMaxFunctionData>();
   }
 
-  if (input_type.id() == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
+  RequireKnown(input_type);
   auto name = function.GetName();
 
   auto state_export_type = function.GetStateTypeCallback();
@@ -454,11 +451,7 @@ std::unique_ptr<FunctionData> MinMaxNBind(BindAggregateFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
-  for (const auto& arg : arguments) {
-    if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw irs::ParameterNotResolved{};
-    }
-  }
+  input.RequireKnownTypes();
   FunctionBinder::DropDomain(context, arguments[0]);
   const auto arg_type = arguments[0]->GetReturnType();
   std::unique_ptr<Expression> collation_probe =

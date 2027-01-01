@@ -23,7 +23,7 @@
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
-#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/join.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
@@ -242,18 +242,6 @@ FilterPropagateResult StatisticsPropagator::ClassifyFilter(
   return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 }
 
-static irs::containers::FlatHashSet<TableIndex> GetFilterBindings(
-  const Expression& condition) {
-  irs::containers::FlatHashSet<TableIndex> bindings;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    condition, [&](const BoundColumnRefExpression& column_ref) {
-      if (column_ref.Depth() == 0) {
-        bindings.insert(column_ref.Binding().table_index);
-      }
-    });
-  return bindings;
-}
-
 bool StatisticsPropagator::SimplifyFilter(
   std::unique_ptr<Expression>& condition) {
   if (condition->GetExpressionClass() != ExpressionClass::BOUND_CONJUNCTION) {
@@ -300,13 +288,14 @@ FilterPropagateResult StatisticsPropagator::PropagateCondition(
   std::unique_ptr<Expression>& condition) {
   irs::containers::FlatHashSet<TableIndex> original_bindings;
   if (mode == StatisticsPropagationMode::FILTER_SIMPLIFICATION) {
-    original_bindings = GetFilterBindings(*condition);
+    LogicalJoin::GetExpressionBindings(*condition, original_bindings);
   }
   PropagateExpression(condition);
   if (mode == StatisticsPropagationMode::FILTER_SIMPLIFICATION) {
     SimplifyFilter(condition);
-    filter_bindings_changed |=
-      original_bindings != GetFilterBindings(*condition);
+    irs::containers::FlatHashSet<TableIndex> bindings;
+    LogicalJoin::GetExpressionBindings(*condition, bindings);
+    filter_bindings_changed |= original_bindings != bindings;
   }
   return ClassifyFilter(*condition);
 }

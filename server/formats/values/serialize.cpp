@@ -1964,7 +1964,7 @@ class ArrayNode final : public TextNode {
         list, [&](duckdb::idx_t offset, duckdb::idx_t length) IRS_FORCE_INLINE {
           size += self._leaves.Size(offset, length);
         });
-      sizes[i] = duckdb::NumericCast<uint32_t>(size);
+      sizes[i] = duckdb::string_t::CheckedSize(size);
     }
   }
 

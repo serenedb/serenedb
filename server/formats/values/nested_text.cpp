@@ -254,15 +254,7 @@ void TextQuotedColumn::WritePlain(const TextColumn& column, idx_t begin,
   const auto& self = *static_cast<const TextQuotedColumn*>(column.state);
   const VectorRows rows(*self.row_data);
   const auto null_text = self.config.null_text;
-  const auto text_at = [&](idx_t i) IRS_FORCE_INLINE {
-    return rows.Find(UnifiedVectorFormat::GetData<string_t>(*self.row_data),
-                     begin + i);
-  };
-  const bool scattered = !RENDERED && irs::AreTextsScattered(count, text_at);
   for (idx_t i = 0; i < count; i++) {
-    if (scattered) {
-      irs::PrefetchTextAhead(i, count, text_at);
-    }
     const auto idx = rows.Index(begin + i);
     cursors[i] =
       PutText(cursors[i], rows.Valid(idx)

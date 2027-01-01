@@ -212,8 +212,7 @@ class PostingsWriter final {
   bool HasScoreBounds() const noexcept { return _valid_writer; }
 
   FieldStats EndField() {
-    if (IsSubsetOf(IndexFeatures::Vec, _features) && _term_pay &&
-        _term_pay->PendingLanes() != 0) {
+    if (IsSubsetOf(IndexFeatures::Vec, _features) && _term_pay) {
       _term_pay->Finish(_pay_out.Get());
     }
     const uint64_t count = _precomputed_docs_count != 0

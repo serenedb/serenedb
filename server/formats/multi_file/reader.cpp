@@ -463,16 +463,24 @@ bool MultiFileReader::ParseCopyOption(const Identifier& key,
   return true;
 }
 
+namespace {
+
+const Value& NotNull(const Identifier& key, const Value& val) {
+  if (val.IsNull()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG("Cannot use NULL as argument for ",
+                            SQLQuotedIdentifier::ToString(key)));
+  }
+  return val;
+}
+
+}  // namespace
+
 bool MultiFileReader::ParseOption(const Identifier& key, const Value& val,
                                   MultiFileOptions& options,
                                   ClientContext& context) {
   if (key == "filename") {
-    if (val.IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                      ERR_MSG("Cannot use NULL as argument for ",
-                              SQLQuotedIdentifier::ToString(key)));
-    }
-    if (val.type() == LogicalType::VARCHAR) {
+    if (NotNull(key, val).type() == LogicalType::VARCHAR) {
       // If not, we interpret it as the name of the column containing the
       // filename
       options.filename = true;
@@ -488,43 +496,18 @@ bool MultiFileReader::ParseOption(const Identifier& key, const Value& val,
       }
     }
   } else if (key == "hive_partitioning") {
-    if (val.IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                      ERR_MSG("Cannot use NULL as argument for ",
-                              SQLQuotedIdentifier::ToString(key)));
-    }
-    options.hive_partitioning = BooleanValue::Get(val);
+    options.hive_partitioning = BooleanValue::Get(NotNull(key, val));
     options.auto_detect_hive_partitioning = false;
   } else if (key == "union_by_name") {
-    if (val.IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                      ERR_MSG("Cannot use NULL as argument for ",
-                              SQLQuotedIdentifier::ToString(key)));
-    }
-    options.union_by_name = BooleanValue::Get(val);
+    options.union_by_name = BooleanValue::Get(NotNull(key, val));
   } else if (key == "allow_empty") {
-    if (val.IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                      ERR_MSG("Cannot use NULL as argument for ",
-                              SQLQuotedIdentifier::ToString(key)));
-    }
-    options.allow_empty = BooleanValue::Get(val);
+    options.allow_empty = BooleanValue::Get(NotNull(key, val));
   } else if (key == "maximum_sample_files") {
     options.SetMaximumSampleFiles(key, val);
   } else if (key == "hive_types_autocast" || key == "hive_type_autocast") {
-    if (val.IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                      ERR_MSG("Cannot use NULL as argument for ",
-                              SQLQuotedIdentifier::ToString(key)));
-    }
-    options.hive_types_autocast = BooleanValue::Get(val);
+    options.hive_types_autocast = BooleanValue::Get(NotNull(key, val));
   } else if (key == "hive_types" || key == "hive_type") {
-    if (val.IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                      ERR_MSG("Cannot use NULL as argument for ",
-                              SQLQuotedIdentifier::ToString(key)));
-    }
-    if (val.type().id() != LogicalTypeId::STRUCT) {
+    if (NotNull(key, val).type().id() != LogicalTypeId::STRUCT) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG(
@@ -553,12 +536,7 @@ bool MultiFileReader::ParseOption(const Identifier& key, const Value& val,
     }
     options.auto_detect_hive_partitioning = false;
   } else if (key == "file_row_number") {
-    if (val.IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                      ERR_MSG("Cannot use NULL as argument for ",
-                              SQLQuotedIdentifier::ToString(key)));
-    }
-    options.file_row_number = BooleanValue::Get(val);
+    options.file_row_number = BooleanValue::Get(NotNull(key, val));
   } else {
     return false;
   }

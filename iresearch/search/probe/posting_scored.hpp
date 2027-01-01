@@ -29,6 +29,7 @@
 #include "iresearch/search/leaf/masked.hpp"
 #include "iresearch/search/leaf/posting_leaf.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
@@ -86,9 +87,14 @@ class PostingProbeScored : public PostingLeaf<InputType, kProbeScoredShape> {
     return _doc = _leaf.Find(std::begin(_docs), _cursor.base, target);
   }
 
-  ScoreMask Hits(const doc_id_t* IRS_RESTRICT targets, uint32_t n);
+  IRS_FORCE_INLINE ScoreMask Hits(const doc_id_t* IRS_RESTRICT targets,
+                                  uint32_t n) {
+    return _doc <= targets[n - 1] ? ReadHits(targets, n) : 0;
+  }
 
  private:
+  ScoreMask ReadHits(const doc_id_t* IRS_RESTRICT targets, uint32_t n);
+
   void ReadLeaf(doc_id_t prev) {
     const auto read = ReadLeafFill(prev);
     _leaf.Reset(read.leaf, read.bitset, read.len);
@@ -115,7 +121,7 @@ void PostingProbeScored<InputType>::Prepare(const PostingMeta& meta,
 }
 
 template<typename InputType>
-ScoreMask PostingProbeScored<InputType>::Hits(
+ScoreMask PostingProbeScored<InputType>::ReadHits(
   const doc_id_t* IRS_RESTRICT targets, uint32_t n) {
   SDB_ASSERT(n != 0 && n <= kScoreBlock);
   SDB_ASSERT(std::is_sorted(targets, targets + kScoreBlock));

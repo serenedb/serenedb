@@ -30,7 +30,6 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/meta/singleton.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
 

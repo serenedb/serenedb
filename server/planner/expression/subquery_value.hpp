@@ -22,6 +22,7 @@
 
 #include <absl/functional/function_ref.h>
 
+#include "iresearch/types/table_index.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "server/planner/expression/expression.hpp"
 

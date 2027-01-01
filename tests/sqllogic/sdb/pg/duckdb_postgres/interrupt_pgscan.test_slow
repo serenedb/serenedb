@@ -5,7 +5,7 @@ DROP SERVER IF EXISTS ipg CASCADE;
 
 
 statement ok
-CREATE SERVER ipg FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '${PGHOST}', port '${PGPORT}', user '${PGUSER}', dbname 'postgres', application_name 'ipg');
+CREATE SERVER ipg FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '${PGHOST}', port '${PGPORT}', user '${PGUSER}', dbname 'postgres', application_name 'ipg', max_connections '16');
 
 
 control substitution off
@@ -236,6 +236,50 @@ large_insert_waits
 
 connection waiting
 wait
+
+
+connection waiting
+statement async error
+INSERT INTO ipg.ipg.slow_insert SELECT CASE WHEN i = 0 THEN 60 * ${SDB_SLOWDOWN} WHEN i < 20480 THEN 0
+    ELSE length(pg_sleep(60 * ${SDB_SLOWDOWN})::text) END FROM range(20481) t(i);
+----
+db error: ERROR: canceling statement due to user request
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT count(*) AS half_written_waits FROM ipg_waits;
+----
+half_written_waits
+1
+
+
+connection default
+query
+SELECT pg_cancel_backend(pid) AS canceled FROM ipg_waiting;
+----
+canceled
+t
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT count(*) AS half_written_waits FROM ipg_waits;
+----
+half_written_waits
+0
+
+
+connection waiting
+wait
+
+
+connection waiting
+query
+SELECT count(*) AS after_half_written FROM ipg.ipg.slow_insert;
+----
+after_half_written
+0
 
 
 connection waiting

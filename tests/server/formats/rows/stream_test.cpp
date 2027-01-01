@@ -39,7 +39,7 @@
 #include "iresearch/io/files/open_flags.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "server/formats/avro/binary.hpp"
@@ -533,11 +533,10 @@ TEST_F(RowStreamTest, HostStreamRowWindowCountsAgainstTheMemoryLimit) {
   _connection.Query("SET SESSION threads = 1")->ThrowIfError();
   _connection.Query("SET memory_limit = '10MiB'")->ThrowIfError();
   {
-    // Only the retained result exposes the error type for the failed scan.
     auto result = _connection.Submit(sql);
     result->Complete();
     ASSERT_TRUE(result->HasError());
-    ASSERT_EQ(result->GetErrorType(), duckdb::ExceptionType::OUT_OF_MEMORY)
+    ASSERT_EQ(result->GetErrorObject().errcode, ERRCODE_OUT_OF_MEMORY)
       << result->GetError();
   }
   _connection.Query("RESET memory_limit")->ThrowIfError();

@@ -1,0 +1,32 @@
+control substitution on
+
+statement ok
+COPY (SELECT 'chinchopa' AS ward) TO '${__TEST_DIR__}/pudge.parquet'
+  (FORMAT parquet, ENCRYPTION_CONFIG {footer_key_value: 'pudge_\x68ook_wards'});
+
+query
+SELECT ward FROM read_parquet('${__TEST_DIR__}/pudge.parquet',
+  encryption_config = {footer_key_value: 'pudge_hook_wards'});
+----
+ward
+chinchopa
+
+statement error
+SELECT ward FROM read_parquet('${__TEST_DIR__}/pudge.parquet',
+  encryption_config = {footer_key_value: 'pudge_hook_ward\x7'});
+----
+db error: ERROR: Failed to cast value: Invalid hex escape code encountered in string -> blob conversion of string "pudge_hook_ward\x7": unterminated escape code at end of blob
+
+
+statement error
+SELECT ward FROM read_parquet('${__TEST_DIR__}/pudge.parquet',
+  encryption_config = {footer_key_value: 'pudge_\xGGook_wards'});
+----
+db error: ERROR: Failed to cast value: Invalid hex escape code encountered in string -> blob conversion of string "pudge_\xGGook_wards": \xGG
+
+
+statement error
+SELECT ward FROM read_parquet('${__TEST_DIR__}/pudge.parquet',
+  encryption_config = {footer_key_value: 'pudge_höök_wards'});
+----
+db error: ERROR: Failed to cast value: Invalid byte encountered in STRING -> BLOB conversion of string "pudge_höök_wards". All non-ascii characters must be escaped with hex codes (e.g. \xAA)

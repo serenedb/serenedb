@@ -34,8 +34,7 @@ namespace manifest_file {
 
 class ManifestReader : public BaseManifestReader {
  public:
-  ManifestReader(const AvroScan& scan);
-  ~ManifestReader() override;
+  ManifestReader(const AvroScan& scan) : BaseManifestReader(scan) {}
 
  public:
   void Read();

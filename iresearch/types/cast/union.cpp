@@ -22,6 +22,7 @@
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -208,29 +209,13 @@ static std::unique_ptr<BoundCastData> BindUnionToUnionCast(
 
 static std::unique_ptr<FunctionLocalState> InitToUnionLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = downCast<UnionMemberBoundCastData>(*parameters.cast_data);
-
+  const auto& cast_data =
+    downCast<UnionMemberBoundCastData>(*parameters.cast_data);
   if (cast_data.is_member_to_member) {
-    auto result = std::make_unique<StructCastLocalState>();
-
-    for (auto& entry : cast_data.member_casts) {
-      std::unique_ptr<FunctionLocalState> child_state;
-      if (entry.HasInitLocalState()) {
-        CastLocalStateParameters child_params(parameters, entry.GetCastData());
-        child_state = entry.InitLocalState(child_params);
-      }
-      result->local_states.push_back(std::move(child_state));
-    }
-    return std::move(result);
-  } else {
-    auto member_cast_info = cast_data.member_casts[0].Copy();
-    if (!member_cast_info.HasInitLocalState()) {
-      return nullptr;
-    }
-    CastLocalStateParameters child_parameters(parameters,
-                                              member_cast_info.GetCastData());
-    return member_cast_info.InitLocalState(child_parameters);
+    return std::make_unique<StructCastLocalState>(parameters,
+                                                  cast_data.member_casts);
   }
+  return cast_data.member_casts[0].InitChildState(parameters);
 }
 
 static bool ToUnionMemberCast(Vector& source, Vector& result, idx_t count,
@@ -239,7 +224,7 @@ static bool ToUnionMemberCast(Vector& source, Vector& result, idx_t count,
   auto& cast_data = downCast<UnionMemberBoundCastData>(*parameters.cast_data);
   auto& selected_member_vector =
     UnionVector::GetMember(result, cast_data.tag_map[0]);
-  auto member_cast_info = cast_data.member_casts[0].Copy();
+  const auto& member_cast_info = cast_data.member_casts[0];
 
   CastParameters child_parameters(parameters, member_cast_info.GetCastData(),
                                   parameters.local_state);
@@ -257,10 +242,14 @@ static bool ToUnionMemberCast(Vector& source, Vector& result, idx_t count,
         ConstantVector::SetNull(result, count_t(count));
       }
     } else {
+      auto& union_validity = FlatVector::ValidityMutable(result);
+      auto& tag_validity =
+        FlatVector::ValidityMutable(UnionVector::GetTags(result));
       for (idx_t row_idx = 0; row_idx < count; row_idx++) {
         if (source_validity.IsValid(row_idx) &&
             !member_validity.IsValid(row_idx)) {
-          FlatVector::SetNull(result, row_idx, true);
+          union_validity.SetInvalid(row_idx);
+          tag_validity.SetInvalid(row_idx);
         }
       }
     }
@@ -422,7 +411,7 @@ static bool ImpossibleUnionCast(Vector& source, Vector& result, idx_t count,
   if (!success) {
     HandleCastError::AssignError(
       downCast<ImpossibleUnionCastData>(*parameters.cast_data).error,
-      parameters);
+      parameters, ERRCODE_CANNOT_COERCE);
   }
   ConstantVector::SetNull(result, count_t(count));
   return success;
@@ -501,8 +490,8 @@ BoundCastInfo DefaultCasts::UnionCastSwitch(BindCastInput& input,
       child_list_t<LogicalType> varchar_members;
       for (idx_t member_idx = 0; member_idx < UnionType::GetMemberCount(source);
            member_idx++) {
-        varchar_members.emplace_back(std::make_pair(
-          UnionType::GetMemberName(source, member_idx), LogicalType::VARCHAR));
+        varchar_members.emplace_back(
+          UnionType::GetMemberName(source, member_idx), LogicalType::VARCHAR);
       }
       auto varchar_type = LogicalType::UNION(std::move(varchar_members));
       return BoundCastInfo(

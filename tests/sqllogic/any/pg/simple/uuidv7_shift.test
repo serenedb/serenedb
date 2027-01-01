@@ -1,0 +1,43 @@
+control substitution on
+
+# uuidv7(shift) adds the shift to the current time as now() + shift does, in the session's time zone
+foreach zone America/New_York Australia/Lord_Howe Asia/Kolkata UTC
+
+statement ok
+SET TimeZone = '${zone}';
+
+query
+SELECT bool_and(abs(extract(epoch FROM uuid_extract_timestamp(uuidv7(shift)) - (clock_timestamp() + shift))) < 600) AS as_now
+FROM (VALUES (INTERVAL '2 months'), ('60 days'), ('4 months'), ('6 months'), ('8 months'), ('-6 months'), ('-90 days'), ('180 days 5 hours'), ('0')) shifts(shift);
+----
+as_now
+t
+
+query
+SELECT count(*) AS shifts, count(*) FILTER (WHERE abs(extract(epoch FROM uuid_extract_timestamp(uuidv7(shift)) - (clock_timestamp() + shift))) >= 600) AS wrong
+FROM (SELECT make_interval(months => m, days => d, hours => h) AS shift FROM generate_series(-30, 30, 3) m, generate_series(-200, 200, 40) d, generate_series(-30, 30, 10) h) shifts;
+----
+shifts	wrong
+1617	0
+
+endloop
+
+statement error
+SELECT uuidv7(INTERVAL '-100 years');
+----
+db error: ERROR: timestamp out of range for UUID version 7
+DETAIL: UUID version 7 supports timestamps from 1970-01-01 to approximately year 10889.
+
+
+statement error
+SELECT uuidv7(shift) FROM (VALUES (INTERVAL '1 day'), ('9000 years')) shifts(shift);
+----
+db error: ERROR: timestamp out of range for UUID version 7
+DETAIL: UUID version 7 supports timestamps from 1970-01-01 to approximately year 10889.
+
+
+query
+SELECT extract(year FROM uuid_extract_timestamp(uuidv7(INTERVAL '8000 years'))) > 10000 AS far, uuidv7(NULL::interval) IS NULL AS unknown, count(DISTINCT uuidv7(INTERVAL '1 day')) AS different FROM generate_series(1, 100);
+----
+far	unknown	different
+t	t	100

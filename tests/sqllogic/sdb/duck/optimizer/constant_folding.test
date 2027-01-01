@@ -59,3 +59,18 @@ EXPLAIN SELECT CASE WHEN 1 IN (1+1, 2, 3, 4, NULL, 1) THEN (3+4) ELSE 2+2+2 END
 query nosort cfold6
 EXPLAIN SELECT 7
 ----
+
+query
+SELECT count(CASE WHEN x > 100 THEN polygon(67108864, circle '<(0,0),1>') END) FROM (VALUES (1)) t(x)
+----
+0
+
+query
+SELECT count(polygon(67108864, circle '<(0,0),1>')) FROM (VALUES (1)) t(x) WHERE x > 100
+----
+0
+
+statement error
+SELECT count(CASE WHEN x < 100 THEN polygon(67108864, circle '<(0,0),1>') END) FROM (VALUES (1)) t(x)
+----
+db error: ERROR: invalid memory alloc request size 1073741864

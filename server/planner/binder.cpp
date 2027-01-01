@@ -32,6 +32,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -45,9 +46,49 @@
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/parser/parser.hpp"
-#include "server/parser/statement/list.hpp"
-#include "server/parser/tableref/list.hpp"
+#include "server/parser/statement/alter.hpp"
+#include "server/parser/statement/attach.hpp"
+#include "server/parser/statement/call.hpp"
+#include "server/parser/statement/checkpoint.hpp"
+#include "server/parser/statement/copy.hpp"
+#include "server/parser/statement/copy_database.hpp"
+#include "server/parser/statement/create.hpp"
+#include "server/parser/statement/deallocate.hpp"
+#include "server/parser/statement/delete.hpp"
+#include "server/parser/statement/discard.hpp"
+#include "server/parser/statement/drop.hpp"
+#include "server/parser/statement/execute.hpp"
+#include "server/parser/statement/execute_job.hpp"
+#include "server/parser/statement/explain.hpp"
+#include "server/parser/statement/export.hpp"
+#include "server/parser/statement/insert.hpp"
+#include "server/parser/statement/lock.hpp"
+#include "server/parser/statement/logical_plan.hpp"
+#include "server/parser/statement/merge_into.hpp"
+#include "server/parser/statement/pragma.hpp"
+#include "server/parser/statement/prepare.hpp"
+#include "server/parser/statement/reindex.hpp"
+#include "server/parser/statement/select.hpp"
+#include "server/parser/statement/set.hpp"
+#include "server/parser/statement/set_constraints.hpp"
+#include "server/parser/statement/truncate.hpp"
+#include "server/parser/statement/update.hpp"
+#include "server/parser/statement/use.hpp"
+#include "server/parser/statement/vacuum.hpp"
+#include "server/parser/tableref/base_table.hpp"
+#include "server/parser/tableref/bound_ref_wrapper.hpp"
+#include "server/parser/tableref/column_data.hpp"
+#include "server/parser/tableref/empty.hpp"
+#include "server/parser/tableref/expression_list.hpp"
+#include "server/parser/tableref/file_ref.hpp"
+#include "server/parser/tableref/join.hpp"
+#include "server/parser/tableref/match_recognize.hpp"
+#include "server/parser/tableref/pivot.hpp"
+#include "server/parser/tableref/show.hpp"
+#include "server/parser/tableref/subquery.hpp"
+#include "server/parser/tableref/table_function.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
+#include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
@@ -76,7 +117,7 @@ constexpr std::string_view kBuiltinSchema = "pg_catalog";
                                        : ERRCODE_UNDEFINED_OBJECT),
     ERR_MSG(set == NameSet::Functions ? "function " : "", name.ToString(),
             " does not exist"),
-    CURSOR_POS(location.CursorPosition()));
+    CURSOR_POS(location));
 }
 
 sdb::catalog::Oid BuiltinSchemaOf(const sdb::catalog::CatalogVersion& builtins,
@@ -166,6 +207,15 @@ BoundStatement Binder::Bind(SQLStatement& statement) {
       return Bind(downCast<VacuumStatement>(statement));
     case StatementType::REINDEX_STATEMENT:
       return Bind(downCast<ReindexStatement>(statement));
+    case StatementType::LOCK_STATEMENT:
+      return Bind(downCast<LockStatement>(statement));
+    case StatementType::SET_CONSTRAINTS_STATEMENT:
+      return Bind(downCast<SetConstraintsStatement>(statement));
+    case StatementType::DECLARE_CURSOR_STATEMENT:
+    case StatementType::FETCH_STATEMENT:
+    case StatementType::CLOSE_CURSOR_STATEMENT:
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("cursors need a connection to the server"));
     case StatementType::DISCARD_STATEMENT:
       return Bind(downCast<DiscardStatement>(statement));
     case StatementType::DEALLOCATE_STATEMENT:
@@ -200,8 +250,6 @@ BoundStatement Binder::Bind(SQLStatement& statement) {
       SDB_UNREACHABLE();
   }
 }
-
-BoundStatement Binder::Bind(QueryNode& node) { return BindNode(node); }
 
 BoundStatement Binder::Bind(TableRef& ref) {
   StackDepth::Check();
@@ -331,7 +379,7 @@ optional_ptr<LogicalGet> Binder::GetPassthroughTableFunctionGet(
 
 void Binder::BeginSubqueryBind(Binder& parent, ExpressionBinder& binder) {
   active_binders = parent.active_binders;
-  active_binders.push_back(binder);
+  active_binders.emplace_back(binder);
   outside_body = cte_barrier ? active_binders.size() : parent.outside_body;
 }
 
@@ -371,11 +419,6 @@ std::vector<std::reference_wrapper<ExpressionBinder>> Binder::SaveScopesAfter(
   return saved;
 }
 
-void Binder::RestoreScopes(
-  const std::vector<std::reference_wrapper<ExpressionBinder>>& scopes) {
-  absl::c_copy(scopes, std::back_inserter(active_binders));
-}
-
 SortOrder Binder::ResolveOrder(const OrderByNode& order) const {
   const auto type = duckdb::ResolveOrder(context, order.type);
   const SortOrder result{
@@ -388,14 +431,28 @@ SortOrder Binder::ResolveOrder(const OrderByNode& order) const {
   return result;
 }
 
-void Binder::AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set) {
-  global_binder_state->using_column_sets.push_back(std::move(set));
+void Binder::TakeOver(Binder& planned) {
+  auto& state = *planned.global_binder_state;
+  global_binder_state->bound_tables = state.bound_tables;
+  global_binder_state->bound_views = std::move(state.bound_views);
+  global_binder_state->reads = std::move(state.reads);
 }
 
-void Binder::TakeTables(Binder& planned) {
-  auto& tables = *planned.global_binder_state;
-  global_binder_state->bound_tables = tables.bound_tables;
-  global_binder_state->bound_views = std::move(tables.bound_views);
+void Binder::TakeReads(Binder& planned,
+                       std::unique_ptr<LogicalOperator> replaced) {
+  auto& reads = global_binder_state->reads;
+  reads = std::move(planned.global_binder_state->reads);
+  reads.next = 0;
+  reads.Keep(std::move(replaced));
+}
+
+bool Binder::TryAssumeResultType() const {
+  auto parameters = GetParameters();
+  if (!parameters || GetBindingMode() != BindingMode::PREPARE) {
+    return false;
+  }
+  parameters->assumes_result_types = true;
+  return true;
 }
 
 void Binder::MoveCorrelatedExpressions(Binder& other) {
@@ -572,8 +629,7 @@ sdb::catalog::NamedType Binder::GetType(const QualifiedName& name,
 
 const Object* Binder::ViewAt(TableIndex index) const {
   const auto& views = global_binder_state->bound_views;
-  const auto it = views.find(index);
-  return it == views.end() ? nullptr : it->second;
+  return irs::FindIn(views, index);
 }
 
 void Binder::NoteText(const ConstantExpression& constant) {
@@ -722,6 +778,33 @@ void Binder::AllowLocation(std::string_view location) {
   if (!absl::c_linear_search(locations, allowed)) {
     locations.push_back(std::move(allowed));
   }
+}
+
+void Binder::AllowFilesOfView(const sdb::catalog::LocalRelation& index,
+                              const std::string& files) {
+  constexpr auto kReads = RoleCapability::ReadServerFiles;
+  const auto reads = [](const sdb::catalog::RoleAccess& role) {
+    return role.superuser || role.Uses(kReads);
+  };
+  auto& connection = sdb::ConnectionContext::Get(context);
+  const auto& view = *index.version->Find(index.object->header.parent);
+  if (reads(connection.Role()) ||
+      view.As<sdb::catalog::ViewDefinition>().security_invoker) {
+    return;
+  }
+  const auto& owner =
+    index.directory ? sdb::catalog::RoleAccess::System() : OwnerOf(view);
+  if (!reads(owner)) {
+    return;
+  }
+  SetAlwaysRequireRebind();
+  const sdb::ConnectionContext::AccessScope as_owner{
+    .role = &owner,
+    .secrets = sdb::catalog::SecretsOf::InstanceOnly,
+    .properties = &GetStatementProperties(),
+  };
+  const sdb::ConnectionContext::AccessScopeGuard guard{context, as_owner};
+  connection.CheckFileAccess(files, kReads);
 }
 
 std::unique_ptr<Expression> Binder::BindName(std::string_view text,

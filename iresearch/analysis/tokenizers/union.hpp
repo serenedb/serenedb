@@ -23,7 +23,6 @@
 #include <tuple>
 
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
 

@@ -1,0 +1,84 @@
+statement ok
+CREATE TABLE labels AS
+SELECT i, CASE WHEN i % 5 <> 0 THEN 'AbCdEfGhIjK' || CASE i % 3
+                 WHEN 0 THEN 'éX'
+                 WHEN 1 THEN 'öY'
+                 ELSE 'êZ' END END AS s,
+       CASE WHEN i % 5 <> 0 THEN '123456789' || CASE i % 2
+                 WHEN 0 THEN '🦆a' ELSE '🦉b' END END AS t
+FROM range(4099) r(i)
+
+query
+SELECT substr(s, 12, 1) AS letter, count(*) AS n
+FROM labels WHERE lower(s) >= 'abcdefghijkê'
+GROUP BY letter ORDER BY letter
+----
+letter	n
+ê	1093
+ö	1093
+
+query
+SELECT right(s, 1) AS tail, count(*) AS n
+FROM labels WHERE upper(s) = 'ABCDEFGHIJKÖY'
+GROUP BY tail ORDER BY tail
+----
+tail	n
+Y	1093
+
+query
+SELECT substr(s, 12, 1) AS letter, count(*) AS n
+FROM labels WHERE left(s, 12) IN ('AbCdEfGhIjKé', 'AbCdEfGhIjKö')
+GROUP BY letter ORDER BY letter
+----
+letter	n
+é	1093
+ö	1093
+
+query
+SELECT count(*) AS n FROM labels WHERE substring(s, 12, 1) = 'ê'
+----
+n
+1093
+
+query
+SELECT count(*) AS n FROM labels WHERE t[10:11] = '🦆a'
+----
+n
+1640
+
+query
+SELECT count(*) AS n FROM labels WHERE substr(t, 11) = 'b'
+----
+n
+1639
+
+query
+SELECT count(*) AS n FROM labels WHERE left(t, -1) = '123456789🦆'
+----
+n
+1640
+
+query
+SELECT count(*) AS n FROM labels WHERE substr(s, 0, 1) = ''
+----
+n
+3279
+
+query
+SELECT count(*) AS n FROM labels WHERE substr(s, 0) = s
+----
+n
+3279
+
+query
+SELECT count(*) AS n FROM labels WHERE substr(t, 0, 11) = '123456789🦉'
+----
+n
+1639
+
+query
+SELECT count(try(repeat(s, 9223372036854775807))) AS repeated, count(s) AS present
+FROM labels WHERE i < 5
+----
+repeated	present
+0	4

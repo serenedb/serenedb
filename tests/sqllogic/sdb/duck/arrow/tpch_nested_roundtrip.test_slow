@@ -1,0 +1,36 @@
+control substitution on
+
+statement ok
+CALL dbgen(sf=0.5);
+
+statement ok
+CREATE VIEW items AS SELECT * REPLACE (CASE WHEN l_orderkey % 2 = 1 THEN l_comment END AS l_comment) FROM lineitem;
+
+statement ok
+COPY (SELECT l_orderkey, l_shipdate, l_comment FROM items ORDER BY l_orderkey DESC)
+TO '${__TEST_DIR__}/projection.arrow' (FORMAT ARROW, ROW_GROUP_SIZE 1000000);
+
+query
+WITH scanned AS (FROM read_arrow('${__TEST_DIR__}/projection.arrow')),
+     expected AS (SELECT l_orderkey, l_shipdate, l_comment FROM items)
+SELECT count(*) AS differences FROM (
+    (FROM scanned EXCEPT ALL FROM expected)
+    UNION ALL
+    (FROM expected EXCEPT ALL FROM scanned)
+) diff;
+----
+differences
+0
+
+statement ok
+COPY (SELECT i AS item, [i] AS nested FROM items i)
+TO '${__TEST_DIR__}/nested.arrow' (FORMAT ARROW, ROW_GROUP_SIZE 1000000);
+
+query
+SELECT count(*) AS differences
+FROM read_arrow('${__TEST_DIR__}/nested.arrow') a
+FULL JOIN items i ON a.item.l_orderkey = i.l_orderkey AND a.item.l_linenumber = i.l_linenumber
+WHERE a.item IS DISTINCT FROM i OR a.nested IS DISTINCT FROM [i];
+----
+differences
+0

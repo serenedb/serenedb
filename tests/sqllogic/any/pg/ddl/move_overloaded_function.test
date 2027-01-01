@@ -1,0 +1,33 @@
+statement ok
+CREATE SCHEMA mof_source;
+
+statement ok
+CREATE SCHEMA mof_target;
+
+statement ok
+CREATE FUNCTION mof_source.score(i integer, t text) RETURNS integer LANGUAGE sql AS 'SELECT i + length(t)';
+
+statement ok
+CREATE FUNCTION mof_source.score(t text) RETURNS integer LANGUAGE sql AS 'SELECT length(t)';
+
+statement ok
+CREATE FUNCTION mof_target.score(i integer, t text) RETURNS integer LANGUAGE sql AS 'SELECT i - length(t)';
+
+statement error
+ALTER FUNCTION mof_source.score(integer, text) SET SCHEMA mof_target;
+----
+db error: ERROR: function score(integer, text) already exists in schema "mof_target"
+
+
+statement ok
+ALTER FUNCTION mof_source.score(text) SET SCHEMA mof_target;
+
+query
+SELECT mof_source.score(7, 'ab') AS original, mof_target.score(7, 'ab') AS other,
+       mof_target.score('abc') AS moved;
+----
+original	other	moved
+9	5	3
+
+statement ok
+DROP SCHEMA mof_source, mof_target CASCADE;

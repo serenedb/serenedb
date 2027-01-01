@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <bit>
+
 #include "server/formats/parquet/decode_utils.hpp"
 #include "server/formats/parquet/resizable_buffer.hpp"
 
@@ -21,13 +23,10 @@ class RleBpDecoder {
   /// Create a decoder object. buffer/buffer_len is the decoded data.
   /// bit_width is the width of each value (before encoding).
   RleBpDecoder(data_ptr_t buffer, uint32_t buffer_len, uint32_t bit_width)
-    : buffer_(buffer, buffer_len),
-      bit_width_(bit_width),
-      repeat_count_(0),
-      current_value_(0),
-      literal_count_(0) {
+    : buffer_(buffer, buffer_len), bit_width_(bit_width) {
     if (bit_width >= 64) {
-      throw std::runtime_error("Decode bit width too large");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Decode bit width too large"));
     }
     byte_encoded_len = ((bit_width_ + 7) / 8);
     max_val = (uint64_t(1) << bit_width_) - 1;
@@ -100,28 +99,11 @@ class RleBpDecoder {
     D_ASSERT(values_skipped == batch_size);
   }
 
-  static uint8_t ComputeBitWidthFromMaxValue(idx_t max_value) {
-    if (max_value == 0) {
-      return 0;
-    }
-    uint8_t ret = 1;
-    while ((((idx_t)1u << (idx_t)ret) - 1) < max_value) {
-      ret++;
-    }
-    return ret;
-  }
-
   static uint8_t ComputeBitWidthFromValueCount(idx_t value_count) {
-    if (value_count == 0) {
-      return 0;
-    }
-    if (value_count == 1) {
-      // A singleton dictionary only emits index 0. In theory that needs 0 bits,
-      // but the current writer still assumes dictionary bit widths are non-zero
-      // when it flushes pages.
-      return 1;
-    }
-    return ComputeBitWidthFromMaxValue(value_count - 1);
+    // A singleton dictionary only emits index 0. In theory that needs 0 bits,
+    // but the current writer still assumes dictionary bit widths are non-zero
+    // when it flushes pages.
+    return value_count == 0 ? 0 : std::bit_width((value_count - 1) | 1);
   }
 
  private:
@@ -129,9 +111,9 @@ class RleBpDecoder {
 
   /// Number of bits needed to encode the value. Must be between 0 and 64.
   uint32_t bit_width_;
-  uint32_t repeat_count_;
-  uint64_t current_value_;
-  uint32_t literal_count_;
+  uint32_t repeat_count_{0};
+  uint64_t current_value_{0};
+  uint32_t literal_count_{0};
   uint8_t byte_encoded_len;
 
   uint8_t bitpack_pos = 0;
@@ -144,7 +126,7 @@ class RleBpDecoder {
     // Read the next run's indicator int, it could be a literal or repeated run.
     // The int is encoded as a vlq-encoded value.
     if (bitpack_pos != 0) {
-      if (CHECKED) {
+      if constexpr (CHECKED) {
         buffer_.inc(1);
       } else {
         buffer_.unsafe_inc(1);
@@ -161,7 +143,7 @@ class RleBpDecoder {
       repeat_count_ = indicator_value >> 1;
       // (ARROW-4018) this is not big-endian compatible, lol
       current_value_ = 0;
-      if (CHECKED) {
+      if constexpr (CHECKED) {
         buffer_.available(byte_encoded_len);
       }
       for (auto i = 0; i < byte_encoded_len; i++) {
@@ -171,8 +153,9 @@ class RleBpDecoder {
       buffer_.unsafe_inc(byte_encoded_len);
       // sanity check
       if (repeat_count_ > 0 && current_value_ > max_val) {
-        throw std::runtime_error(
-          "Payload value bigger than allowed. Corrupted file?");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+          ERR_MSG("Payload value bigger than allowed. Corrupted file?"));
       }
     }
   }

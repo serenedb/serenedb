@@ -438,25 +438,44 @@ duckdb::DataChunk& RowEncoder::Render(duckdb::ClientContext& context,
 }
 
 KeptRows::KeptRows(duckdb::ClientContext& context, WireSinkContext& wire)
-  : _rows{std::move(wire.rest)}, _encoder{context, wire, _rows->Types()} {
+  : _rows{std::move(wire.rest)},
+    _begin{wire.rows.load(std::memory_order_relaxed)} {
   _rows->InitializeScan(_scan);
   _rows->InitializeScanChunk(_scan, _chunk);
+  SetFormats(context, wire);
 }
 
-duckdb::idx_t KeptRows::Write(duckdb::ClientContext& context,
-                              message::Buffer& out, duckdb::idx_t limit) {
-  if (_offset == _chunk.size()) {
-    if (!_rows->Scan(_scan, _chunk)) {
-      return 0;
-    }
-    _page = &_encoder.Render(context, _chunk);
-    _offset = 0;
+void KeptRows::SetFormats(duckdb::ClientContext& context,
+                          const WireSinkContext& wire) {
+  _encoder.emplace(context, wire, _rows->Types());
+  _page = nullptr;
+}
+
+uint64_t KeptRows::Write(duckdb::ClientContext& context, message::Buffer& out,
+                         uint64_t row, uint64_t limit, bool backward) {
+  const auto index = row - _begin;
+  if (index >= _rows->Count()) {
+    return 0;
   }
-  const auto begin = _offset;
-  _offset += std::min(limit, _chunk.size() - begin);
-  WriteDataChunk(out, *_page, _encoder.Serializer(), _encoder.Settings(), begin,
-                 _offset);
-  return _offset - begin;
+  if (!_page || !_scan.Contains(index)) {
+    _rows->Seek(index, _scan, _chunk);
+    _page = &_encoder->Render(context, _chunk);
+  }
+  const auto write = [&](duckdb::idx_t begin, duckdb::idx_t end) {
+    WriteDataChunk(out, *_page, _encoder->Serializer(), _encoder->Settings(),
+                   begin, end);
+  };
+  const auto offset = index - _scan.current_row_index;
+  if (!backward) {
+    const auto count = std::min<uint64_t>(limit, _chunk.size() - offset);
+    write(offset, offset + count);
+    return count;
+  }
+  const auto count = std::min<uint64_t>(limit, offset + 1);
+  for (uint64_t i = 0; i != count; ++i) {
+    write(offset - i, offset - i + 1);
+  }
+  return count;
 }
 
 std::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(

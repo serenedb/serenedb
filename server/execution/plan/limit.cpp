@@ -45,9 +45,6 @@ static optional_ptr<PhysicalTableScan> FindUnfilteredScan(
 
 bool UseBatchLimit(PhysicalOperator& child_node, BoundLimitNode& limit_val,
                    BoundLimitNode& offset_val) {
-#ifdef DUCKDB_ALTERNATIVE_VERIFY
-  return true;
-#else
   // we only want to use the batch limit when we are executing a complex query
   // (e.g. involving a filter or join) if we are doing a limit over a table scan
   // we are otherwise scanning a lot of rows just to throw them away
@@ -69,7 +66,6 @@ bool UseBatchLimit(PhysicalOperator& child_node, BoundLimitNode& limit_val,
     total_offset += offset_val.GetConstantValue();
   }
   return total_offset <= BATCH_LIMIT_THRESHOLD;
-#endif
 }
 
 static void BoundByKeys(GroupedAggregateData& data) {

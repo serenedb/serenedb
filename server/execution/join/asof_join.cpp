@@ -16,6 +16,8 @@
 #include <absl/synchronization/mutex.h>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/collection/row_operations.hpp"
@@ -35,8 +37,7 @@ PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan& physical_plan,
                                    std::vector<column_t> rhs_partition_cols)
   : PhysicalComparisonJoin(physical_plan, op, PhysicalOperatorType::ASOF_JOIN,
                            std::move(op.conditions), op.join_type,
-                           op.estimated_cardinality),
-    comparison_type(ExpressionType::INVALID) {
+                           op.estimated_cardinality) {
   // Convert the conditions partitions and sorts
   for (auto& cond : conditions) {
     D_ASSERT(cond.IsComparison());
@@ -78,8 +79,8 @@ PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan& physical_plan,
         rhs_partitions.emplace_back(std::move(right_cond));
         break;
       default:
-        throw NotImplementedException(
-          "Unsupported join condition for ASOF join");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported join condition for ASOF join"));
     }
   }
   D_ASSERT(!lhs_orders.empty());
@@ -107,7 +108,6 @@ class AsOfGlobalSinkState : public GlobalSinkState {
  public:
   using SortStrategyPtr = std::unique_ptr<SortStrategy>;
   using SortStrategySinkPtr = std::unique_ptr<GlobalSinkState>;
-  using PartitionMarkers = std::vector<OuterJoinMarker>;
 
   AsOfGlobalSinkState(ClientContext& client, const PhysicalAsOfJoin& op);
 
@@ -154,7 +154,7 @@ AsOfGlobalSinkState::AsOfGlobalSinkState(ClientContext& client,
   auto& lhs = op.children[0].get();
   OperatorPartitionInfo empty_info;
   const OperatorPartitionInfo& lhs_partition_info =
-    (op.partition_infos.size() > 0) ? op.partition_infos[0] : empty_info;
+    (!op.partition_infos.empty()) ? op.partition_infos[0] : empty_info;
   sort_strategies[0] = SortStrategy::Factory(
     client, op.lhs_partitions, op.lhs_orders, lhs.GetTypes(), partitions_stats,
     lhs_partition_info, lhs.estimated_cardinality);
@@ -314,15 +314,6 @@ SinkFinalizeType PhysicalAsOfJoin::Finalize(
 }
 
 //===--------------------------------------------------------------------===//
-// ExecuteInternal
-//===--------------------------------------------------------------------===//
-OperatorResultType PhysicalAsOfJoin::ExecuteInternal(
-  ExecutionContext& context, DataChunk& input, DataChunk& chunk,
-  GlobalOperatorState& gstate, OperatorState& lstate_p) const {
-  return OperatorResultType::FINISHED;
-}
-
-//===--------------------------------------------------------------------===//
 // Source
 //===--------------------------------------------------------------------===//
 enum class AsOfJoinSourceStage : uint8_t {
@@ -404,7 +395,7 @@ class AsOfHashGroup {
                 const idx_t bin_idx);
 
   //! Is this a right join (do we have a RIGHT stage?)
-  inline bool IsRightOuter() const { return right_outer.Enabled(); }
+  bool IsRightOuter() const { return right_outer.Enabled(); }
 
   //! The processing stage for this group
   AsOfJoinSourceStage GetStage() const { return stage; }
@@ -415,10 +406,10 @@ class AsOfHashGroup {
   }
 
   //! The number of left chunks
-  inline idx_t LeftChunks() const { return left_stats.chunks; }
+  idx_t LeftChunks() const { return left_stats.chunks; }
 
   //! The number of right chunks
-  inline idx_t RightChunks() const { return right_stats.chunks; }
+  idx_t RightChunks() const { return right_stats.chunks; }
 
   // Set up the task parameters
   idx_t InitTasks(idx_t per_thread);
@@ -456,7 +447,7 @@ class AsOfHashGroup {
   //! The right outer join markers
   OuterJoinMarker right_outer;
   // The processing stage for this group
-  AsOfJoinSourceStage stage;
+  AsOfJoinSourceStage stage{AsOfJoinSourceStage::INIT};
   //! The the number of blocks per thread.
   idx_t per_thread = 0;
   //! The the number of tasks per stage.
@@ -485,7 +476,6 @@ AsOfHashGroup::AsOfHashGroup(const PhysicalAsOfJoin& op,
     left_stats(left_stats),
     right_stats(right_stats),
     right_outer(IsRightOuterJoin(op.join_type)),
-    stage(AsOfJoinSourceStage::INIT),
     sorted(0),
     materialized(0),
     left_completed(0),
@@ -777,7 +767,7 @@ void AsOfGlobalSourceState::CreateTaskList(ClientContext& client) {
     }
     partition_blocks.emplace_back(asof_hash_group->MaximumChunks(), group_idx);
   }
-  absl::c_sort(partition_blocks, std::greater<PartitionBlock>());
+  absl::c_sort(partition_blocks, std::greater{});
   const auto& max_block = partition_blocks.front();
 
   // Schedule the largest group on as many threads as possible
@@ -785,10 +775,11 @@ void AsOfGlobalSourceState::CreateTaskList(ClientContext& client) {
 
   const auto per_thread = AsOfHashGroup::BinValue(max_block.first, threads);
   if (!per_thread) {
-    throw InternalException(
-      "No blocks per AsOf thread! %ld threads, %ld groups, %ld blocks, %ld "
-      "hash group",
-      threads, partition_blocks.size(), max_block.first, max_block.second);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("No blocks per AsOf thread! ", threads, " threads, ",
+              partition_blocks.size(), " groups, ", max_block.first,
+              " blocks, ", max_block.second, " hash group"));
   }
 
   for (const auto& b : partition_blocks) {
@@ -848,8 +839,8 @@ class AsOfProbeBuffer {
       case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
         return false;
       default:
-        throw NotImplementedException(
-          "Unsupported comparison type for ASOF join");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported comparison type for ASOF join"));
     }
   }
 
@@ -878,7 +869,7 @@ class AsOfProbeBuffer {
   AsOfGlobalSourceState& gsource;
   //! Is the inequality strict?
   const bool strict;
-  bool fetch_next_left;
+  bool fetch_next_left{true};
   //! The current hash group
   optional_ptr<AsOfHashGroup> asof_hash_group;
   //! The task we are processing
@@ -913,7 +904,6 @@ AsOfProbeBuffer::AsOfProbeBuffer(ClientContext& client,
     op(op),
     gsource(gsource),
     strict(IsStrictComparison(op.comparison_type)),
-    fetch_next_left(true),
     left_outer(IsLeftOuterJoin(op.join_type)),
     lhs_executor(client) {
   lhs_keys.Initialize(client, op.join_key_types);
@@ -1074,7 +1064,8 @@ void AsOfProbeBuffer::ResolveSimpleJoin(ExecutionContext& context,
       PhysicalJoin::ConstructAntiJoinResult(lhs_payload, chunk, found_match);
       break;
     default:
-      throw NotImplementedException("Unimplemented join type for AsOf join");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented join type for AsOf join"));
   }
 }
 
@@ -1156,7 +1147,8 @@ void AsOfProbeBuffer::GetData(ExecutionContext& context, DataChunk& chunk) {
       ResolveComplexJoin(context, chunk);
       break;
     default:
-      throw NotImplementedException("Unimplemented type for as-of join!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented type for as-of join!"));
   }
 }
 
@@ -1209,7 +1201,8 @@ class AsOfLocalSourceState : public LocalSourceState {
         break;
       case AsOfJoinSourceStage::INIT:
       case AsOfJoinSourceStage::DONE:
-        throw InternalException("Invalid state for AsOf Task");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Invalid state for AsOf Task"));
     }
   }
 
@@ -1543,40 +1536,6 @@ void AsOfLocalSourceState::ExecuteRightTask(ExecutionContext& context,
 
   // Exhausted the task data
   reader.reset();
-}
-
-//===--------------------------------------------------------------------===//
-// Pipeline Construction
-//===--------------------------------------------------------------------===//
-void PhysicalAsOfJoin::BuildPipelines(Pipeline& current,
-                                      MetaPipeline& meta_pipeline) {
-  D_ASSERT(children.size() == 2);
-  if (meta_pipeline.HasRecursiveCTE()) {
-    throw NotImplementedException(
-      "AsOf joins are not supported in recursive CTEs yet");
-  }
-  op_state.reset();
-  sink_state.reset();
-  child = 1;
-
-  // becomes a source after both children fully sink their data
-  meta_pipeline.GetState().SetPipelineSource(current, *this);
-
-  // Create one child meta pipeline that will hold the LHS and RHS pipelines
-  auto& child_meta_pipeline =
-    meta_pipeline.CreateChildMetaPipeline(current, *this);
-
-  // Build out RHS first because that is the order the join planner expects.
-  auto rhs_pipeline = child_meta_pipeline.GetBasePipeline();
-  children[1].get().BuildPipelines(*rhs_pipeline, child_meta_pipeline);
-
-  // Build out LHS
-  auto& lhs_pipeline = child_meta_pipeline.CreatePipeline();
-  children[0].get().BuildPipelines(lhs_pipeline, child_meta_pipeline);
-
-  // Despite having the same sink, LHS and everything created after it need
-  // their own (same) PipelineFinishEvent
-  child_meta_pipeline.AddFinishEvent(lhs_pipeline);
 }
 
 }  // namespace duckdb

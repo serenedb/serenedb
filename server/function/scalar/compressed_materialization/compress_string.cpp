@@ -10,13 +10,10 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/base/internal/endian.h>
-#include <absl/strings/ascii.h>
-#include <absl/strings/str_cat.h>
 
-#include "iresearch/utils/compiler.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/serializer/deserializer.hpp"
-#include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/sort/text_words.hpp"
 #include "server/function/scalar/compressed_materialization/functions.hpp"
 #include "server/function/scalar/compressed_materialization/utils.hpp"
@@ -24,20 +21,8 @@
 namespace duckdb {
 namespace {
 
-std::string StringCompressFunctionName(const LogicalType& result_type) {
-  auto name = absl::StrCat("__internal_compress_string_",
-                           magic_enum::enum_name(result_type.id()));
-  absl::AsciiStrToLower(&name);
-  return name;
-}
-
-template<idx_t LENGTH>
-inline void TemplatedReverseMemCpy(const data_ptr_t& IRS_RESTRICT dest,
-                                   const const_data_ptr_t& IRS_RESTRICT src) {
-  for (idx_t i = 0; i < LENGTH; i++) {
-    dest[i] = src[LENGTH - 1 - i];
-  }
-}
+using CompressedTypes =
+  PhysicalTypeAxis<uint8_t, uint16_t, uint32_t, uint64_t, uhugeint_t>;
 
 template<typename RESULT_TYPE>
 inline RESULT_TYPE StringCompress(const string_t& input) {
@@ -54,66 +39,20 @@ inline RESULT_TYPE StringCompress(const string_t& input) {
   }
 }
 
-template<typename RESULT_TYPE>
-inline RESULT_TYPE MiniStringCompress(const string_t& input) {
-  RESULT_TYPE result;
-  if (sizeof(RESULT_TYPE) <= string_t::INLINE_LENGTH) {
-    result = UnsafeNumericCast<RESULT_TYPE>(
-      input.GetSize() + *const_data_ptr_cast(input.GetPrefix()));
-  } else if (input.GetSize() == 0) {
-    result = 0;
-  } else {
-    result = UnsafeNumericCast<RESULT_TYPE>(
-      input.GetSize() + *const_data_ptr_cast(input.GetPointer()));
-  }
-  return absl::little_endian::ToHost(result);
-}
-
 template<>
 inline uint8_t StringCompress(const string_t& input) {
   D_ASSERT(input.GetSize() <= sizeof(uint8_t));
-  return MiniStringCompress<uint8_t>(input);
+  return UnsafeNumericCast<uint8_t>(input.GetSize() +
+                                    *const_data_ptr_cast(input.GetPrefix()));
 }
 
 template<typename RESULT_TYPE>
 void StringCompressFunction(DataChunk& args, ExpressionState& state,
                             Vector& result) {
   UnaryExecutor::Execute<string_t, RESULT_TYPE>(
-    args.data[0], result, StringCompress<RESULT_TYPE>,
-#if defined(D_ASSERT_IS_ENABLED)
-    FunctionErrors::CAN_THROW_RUNTIME_ERROR);  // Can only throw a runtime error
-                                               // when assertions are enabled
-#else
-    FunctionErrors::CANNOT_ERROR);
-#endif
-}
-
-template<typename RESULT_TYPE>
-scalar_function_t GetStringCompressFunction(const LogicalType& result_type) {
-  return StringCompressFunction<RESULT_TYPE>;
-}
-
-scalar_function_t GetStringCompressFunctionSwitch(
-  const LogicalType& result_type) {
-  switch (result_type.id()) {
-    case LogicalTypeId::UTINYINT:
-      return GetStringCompressFunction<uint8_t>(result_type);
-    case LogicalTypeId::USMALLINT:
-      return GetStringCompressFunction<uint16_t>(result_type);
-    case LogicalTypeId::UINTEGER:
-      return GetStringCompressFunction<uint32_t>(result_type);
-    case LogicalTypeId::UBIGINT:
-      return GetStringCompressFunction<uint64_t>(result_type);
-    case LogicalTypeId::UHUGEINT:
-      return GetStringCompressFunction<uhugeint_t>(result_type);
-    default:
-      throw InternalException(
-        "Unexpected type in GetStringCompressFunctionSwitch");
-  }
-}
-
-std::string StringDecompressFunctionName() {
-  return "__internal_decompress_string";
+    args.data[0], result,
+    [](const string_t& input) { return StringCompress<RESULT_TYPE>(input); },
+    CMUtils::COMPRESS_ERRORS);
 }
 
 struct StringDecompressLocalState : public FunctionLocalState {
@@ -134,57 +73,44 @@ struct StringDecompressLocalState : public FunctionLocalState {
 template<typename INPUT_TYPE>
 inline string_t StringDecompress(const INPUT_TYPE& input,
                                  ArenaAllocator& allocator) {
-  const auto le_input = absl::little_endian::FromHost(input);
-  const auto le_input_str = const_data_ptr_cast(&le_input);
-  string_t result(le_input_str[0]);
-  if (sizeof(INPUT_TYPE) <= string_t::INLINE_LENGTH) {
-    const auto result_ptr = data_ptr_cast(result.GetPrefixWriteable());
-    TemplatedReverseMemCpy<sizeof(INPUT_TYPE)>(result_ptr, le_input_str);
-    memset(result_ptr + sizeof(INPUT_TYPE) - 1, '\0',
+  if constexpr (sizeof(INPUT_TYPE) <= sizeof(uint64_t)) {
+    const auto le_input = absl::little_endian::FromHost(input);
+    const auto bytes = const_data_ptr_cast(&le_input);
+    string_t result(bytes[0]);
+    const auto text = data_ptr_cast(result.GetPrefixWriteable());
+    for (idx_t i = 0; i < sizeof(INPUT_TYPE); i++) {
+      text[i] = bytes[sizeof(INPUT_TYPE) - 1 - i];
+    }
+    memset(text + sizeof(INPUT_TYPE) - 1, '\0',
            string_t::INLINE_LENGTH - sizeof(INPUT_TYPE) + 1);
-  } else if (result.GetSize() <= string_t::INLINE_LENGTH) {
-    static constexpr auto REMAINDER =
-      sizeof(INPUT_TYPE) - string_t::INLINE_LENGTH;
-    const auto result_ptr = data_ptr_cast(result.GetPrefixWriteable());
-    TemplatedReverseMemCpy<string_t::INLINE_LENGTH>(result_ptr,
-                                                    le_input_str + REMAINDER);
+    return result;
   } else {
-    result.SetPointer(char_ptr_cast(allocator.Allocate(sizeof(INPUT_TYPE))));
-    TemplatedReverseMemCpy<sizeof(INPUT_TYPE)>(
-      data_ptr_cast(result.GetPointer()), le_input_str);
-    memcpy(result.GetPrefixWriteable(), result.GetPointer(),
-           string_t::PREFIX_LENGTH);
-  }
-  return result;
-}
-
-template<typename INPUT_TYPE>
-inline string_t MiniStringDecompress(const INPUT_TYPE& input,
-                                     ArenaAllocator& allocator) {
-  const auto le_input = absl::little_endian::FromHost(input);
-  if (le_input == 0) {
-    string_t result(uint32_t(0));
-    memset(result.GetPrefixWriteable(), '\0', string_t::INLINE_BYTES);
+    string_t result(static_cast<uint8_t>(input.lower));
+    if (result.GetSize() <= string_t::INLINE_LENGTH) {
+      const auto text = result.GetPrefixWriteable();
+      absl::big_endian::Store64(text, input.upper);
+      absl::big_endian::Store32(text + sizeof(uint64_t),
+                                static_cast<uint32_t>(input.lower >> 32));
+      return result;
+    }
+    const auto text = char_ptr_cast(allocator.Allocate(sizeof(INPUT_TYPE)));
+    absl::big_endian::Store64(text, input.upper);
+    absl::big_endian::Store64(text + sizeof(uint64_t), input.lower);
+    result.SetPointer(text);
+    memcpy(result.GetPrefixWriteable(), text, string_t::PREFIX_LENGTH);
     return result;
   }
-
-  string_t result(1);
-  if (sizeof(INPUT_TYPE) <= string_t::INLINE_LENGTH) {
-    memset(result.GetPrefixWriteable(), '\0', string_t::INLINE_BYTES);
-    *data_ptr_cast(result.GetPrefixWriteable()) = le_input - 1;
-  } else {
-    result.SetPointer(char_ptr_cast(allocator.Allocate(1)));
-    *data_ptr_cast(result.GetPointer()) = le_input - 1;
-    memset(result.GetPrefixWriteable(), '\0', string_t::PREFIX_LENGTH);
-    *result.GetPrefixWriteable() = *result.GetPointer();
-  }
-  return result;
 }
 
 template<>
 inline string_t StringDecompress(const uint8_t& input,
                                  ArenaAllocator& allocator) {
-  return MiniStringDecompress<uint8_t>(input, allocator);
+  string_t result(uint32_t(input != 0));
+  memset(result.GetPrefixWriteable(), '\0', string_t::INLINE_BYTES);
+  if (input != 0) {
+    *data_ptr_cast(result.GetPrefixWriteable()) = input - 1;
+  }
+  return result;
 }
 
 template<typename INPUT_TYPE>
@@ -202,134 +128,58 @@ void StringDecompressFunction(DataChunk& args, ExpressionState& state,
     FunctionErrors::CANNOT_ERROR);
 }
 
-template<typename INPUT_TYPE>
-scalar_function_t GetStringDecompressFunction(const LogicalType& input_type) {
-  return StringDecompressFunction<INPUT_TYPE>;
-}
-
-scalar_function_t GetStringDecompressFunctionSwitch(
-  const LogicalType& input_type) {
-  switch (input_type.id()) {
-    case LogicalTypeId::UTINYINT:
-      return GetStringDecompressFunction<uint8_t>(input_type);
-    case LogicalTypeId::USMALLINT:
-      return GetStringDecompressFunction<uint16_t>(input_type);
-    case LogicalTypeId::UINTEGER:
-      return GetStringDecompressFunction<uint32_t>(input_type);
-    case LogicalTypeId::UBIGINT:
-      return GetStringDecompressFunction<uint64_t>(input_type);
-    case LogicalTypeId::UHUGEINT:
-      return GetStringDecompressFunction<uhugeint_t>(input_type);
-    default:
-      throw InternalException(
-        "Unexpected type in GetStringDecompressFunctionSwitch");
-  }
-}
-
-void CMStringCompressSerialize(Serializer& serializer,
-                               const optional_ptr<FunctionData> bind_data,
-                               const BoundScalarFunction& function) {
-  serializer.WriteProperty(100, "arguments", function.GetArguments());
-  serializer.WriteProperty(101, "return_type", function.GetReturnType());
-}
-
-std::unique_ptr<FunctionData> CMStringCompressDeserialize(
-  Deserializer& deserializer, BoundScalarFunction& function) {
-  function.GetArguments() =
-    deserializer.ReadProperty<std::vector<LogicalType>>(100, "arguments");
-  auto return_type = deserializer.ReadProperty<LogicalType>(101, "return_type");
-  function.SetFunctionCallback(GetStringCompressFunctionSwitch(return_type));
-  return nullptr;
-}
-
-void CMStringDecompressSerialize(Serializer& serializer,
-                                 const optional_ptr<FunctionData> bind_data,
-                                 const BoundScalarFunction& function) {
-  serializer.WriteProperty(100, "arguments", function.GetArguments());
-}
-
-std::unique_ptr<FunctionData> CMStringDecompressDeserialize(
-  Deserializer& deserializer, BoundScalarFunction& function) {
-  function.GetArguments() =
-    deserializer.ReadProperty<std::vector<LogicalType>>(100, "arguments");
-  function.SetFunctionCallback(
-    GetStringDecompressFunctionSwitch(function.GetArguments()[0]));
-  function.SetReturnType(deserializer.Get<const LogicalType&>());
-  return nullptr;
-}
-
-ScalarFunctionSet GetStringDecompressFunctionSet() {
-  ScalarFunctionSet set{Identifier(StringDecompressFunctionName())};
-  for (const auto& input_type : CMUtils::StringTypes()) {
-    set.AddFunction(CMStringDecompressFun::GetFunction(input_type));
-  }
-  return set;
-}
-
 }  // namespace
 
 ScalarFunction CMStringCompressFun::GetFunction(
   const LogicalType& result_type) {
-  ScalarFunction result(
-    Identifier(StringCompressFunctionName(result_type)), {LogicalType::VARCHAR},
-    result_type, GetStringCompressFunctionSwitch(result_type), CMUtils::Bind);
-  result.GetSignature().GetParameter(0).SetName("value");
-  result.SetSerializeCallback(CMStringCompressSerialize);
-  result.SetDeserializeCallback(CMStringCompressDeserialize);
-#if defined(D_ASSERT_IS_ENABLED)
-  result
-    .SetFallible();  // Can only throw runtime error when assertions are enabled
-#else
-  result.SetErrorMode(FunctionErrors::CANNOT_ERROR);
-#endif
+  auto result = CMUtils::Create(
+    CMUtils::NameFor("__internal_compress_string_", result_type),
+    {LogicalType::VARCHAR}, result_type,
+    irs::Resolve<CompressedTypes>(result_type.InternalType(),
+                                  []<typename T> -> scalar_function_t {
+                                    return StringCompressFunction<T>;
+                                  }));
+  result.SetErrorMode(CMUtils::COMPRESS_ERRORS);
   return result;
 }
 
 ScalarFunction CMStringDecompressFun::GetFunction(
   const LogicalType& input_type) {
-  ScalarFunction result(
-    Identifier(StringDecompressFunctionName()), {input_type},
-    LogicalType::VARCHAR, GetStringDecompressFunctionSwitch(input_type),
-    CMUtils::Bind, nullptr, StringDecompressLocalState::Init);
-  result.GetSignature().GetParameter(0).SetName("value");
-  result.SetSerializeCallback(CMStringDecompressSerialize);
-  result.SetDeserializeCallback(CMStringDecompressDeserialize);
-  return result;
+  return CMUtils::Create(
+    InternalDecompressStringFun::Name, {input_type}, LogicalType::VARCHAR,
+    irs::Resolve<CompressedTypes>(input_type.InternalType(),
+                                  []<typename T> -> scalar_function_t {
+                                    return StringDecompressFunction<T>;
+                                  }),
+    StringDecompressLocalState::Init);
 }
 
 ScalarFunction InternalCompressStringUtinyintFun::GetFunction() {
-  return CMStringCompressFun::GetFunction(LogicalType(LogicalTypeId::UTINYINT));
+  return CMStringCompressFun::GetFunction(LogicalType::UTINYINT);
 }
 
 ScalarFunction InternalCompressStringUsmallintFun::GetFunction() {
-  return CMStringCompressFun::GetFunction(
-    LogicalType(LogicalTypeId::USMALLINT));
+  return CMStringCompressFun::GetFunction(LogicalType::USMALLINT);
 }
 
 ScalarFunction InternalCompressStringUintegerFun::GetFunction() {
-  return CMStringCompressFun::GetFunction(LogicalType(LogicalTypeId::UINTEGER));
+  return CMStringCompressFun::GetFunction(LogicalType::UINTEGER);
 }
 
 ScalarFunction InternalCompressStringUbigintFun::GetFunction() {
-  return CMStringCompressFun::GetFunction(LogicalType(LogicalTypeId::UBIGINT));
+  return CMStringCompressFun::GetFunction(LogicalType::UBIGINT);
 }
 
 ScalarFunction InternalCompressStringUhugeintFun::GetFunction() {
-  return CMStringCompressFun::GetFunction(LogicalType(LogicalTypeId::UHUGEINT));
+  return CMStringCompressFun::GetFunction(LogicalType::UHUGEINT);
 }
 
 ScalarFunctionSet InternalDecompressStringFun::GetFunctions() {
-  return GetStringDecompressFunctionSet();
-}
-
-CMExpressionType CMUtils::GetStringType(const BoundScalarFunction& function) {
-  if (function.GetDeserializeCallback() == CMStringCompressDeserialize) {
-    return CMExpressionType::COMPRESS;
+  ScalarFunctionSet set{Identifier(Name)};
+  for (const auto& input_type : CMUtils::StringTypes()) {
+    set.AddFunction(CMStringDecompressFun::GetFunction(input_type));
   }
-  if (function.GetDeserializeCallback() == CMStringDecompressDeserialize) {
-    return CMExpressionType::DECOMPRESS;
-  }
-  return CMExpressionType::NONE;
+  return set;
 }
 
 }  // namespace duckdb

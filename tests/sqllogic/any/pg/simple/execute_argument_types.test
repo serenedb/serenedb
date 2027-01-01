@@ -50,6 +50,22 @@ statement error out of range
 EXECUTE eat_double(3000000000);
 
 statement ok
+PREPARE eat_partial AS SELECT $1 * 2 AS x, $2 AS label;
+
+statement error
+EXECUTE eat_partial(DATE '2024-01-01', 'bad');
+----
+db error: ERROR: parameter $1 of type date cannot be coerced to the expected type integer
+HINT: You will need to rewrite or cast the expression.
+
+
+query
+EXECUTE eat_partial(3, 'ok');
+----
+x	label
+6	ok
+
+statement ok
 PREPARE eat_next AS SELECT $1 + 1 AS x;
 
 

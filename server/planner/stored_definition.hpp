@@ -59,7 +59,7 @@ struct StoredIn {
   StoredPlace place;
   const sdb::catalog::Object& holder;
   LogicalType target = LogicalType::ANY;
-  std::string_view name = {};
+  std::string_view name;
   const sdb::catalog::CatalogView* view = nullptr;
 };
 

@@ -21,6 +21,7 @@
 #pragma once
 
 #include <memory>
+#include <ranges>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -89,7 +90,7 @@ bool ScoresOf(const Term& term, const Scorer* scorer) noexcept {
   if constexpr (std::same_as<Term, PostingClause>) {
     return term.stats.stats != nullptr;
   } else {
-    return scorer != nullptr && term.stats != nullptr;
+    return scorer && term.stats;
   }
 }
 
@@ -103,7 +104,7 @@ size_t ScoredCount(std::span<const Term> terms, const Scorer* scorer) noexcept {
 }
 
 inline bool ScoresPerDocTerm(const PostingClause& posting) noexcept {
-  SDB_ASSERT(posting.state.reader != nullptr);
+  SDB_ASSERT(posting.state.reader);
   const auto& own = *posting.state.reader;
   return !IsInline(posting.state.cookie) && posting.stats.stats &&
          FreqOf(own) && ScoresPerDoc(posting.stats.scorer);
@@ -143,7 +144,7 @@ template<typename Leaf, typename Term>
 void PrepareScored(Leaf& leaf, const Term& term, const TermReader* field,
                    const duckdb::InputFile* doc, const TermScoring& scoring) {
   const auto clause = ClauseOf(term, field, scoring.scorer, scoring.boost);
-  SDB_ASSERT(clause.state.reader != nullptr);
+  SDB_ASSERT(clause.state.reader);
   leaf.Prepare(clause.state.cookie, doc, BoundsOf(*clause.state.reader),
                *scoring.recipe.segment, *clause.state.reader,
                scoring.recipe.Args(clause.stats, clause.boost));
@@ -218,7 +219,7 @@ Result BuildWindowMix(std::span<const Term> terms, const TermReader* field,
       if constexpr (kScores<Scoring>) {
         const auto clause =
           ClauseOf(terms[i], field, scoring.scorer, scoring.boost);
-        if (clause.stats.stats != nullptr) {
+        if (clause.stats.stats) {
           leaf = fill::Erased{std::make_unique<fill::Impl<Leaf>>(
             meta, doc, BoundsOf(own), *scoring.recipe.segment, own,
             scoring.recipe.Args(clause.stats, clause.boost))};
@@ -233,12 +234,12 @@ Result BuildWindowMix(std::span<const Term> terms, const TermReader* field,
 template<typename P = NoPins>
 fill::Node::ptr ScoredTermOf(const PostingClause& term,
                              const ScoreRecipe& recipe, ScoreMergeType merge) {
-  SDB_ASSERT(term.state.reader != nullptr);
+  SDB_ASSERT(term.state.reader);
   const auto& own = *term.state.reader;
   const auto* const doc = DocOf(own);
   const auto& meta = term.state.cookie;
   const auto bounds = BoundsOf(own);
-  if (term.stats.stats == nullptr) {
+  if (!term.stats.stats) {
     return Resolve<P>(doc, [&]<typename Input> -> fill::Node::ptr {
       return std::make_unique<fill::Impl<PlainFillScored<Input>>>(
         meta, doc, LayoutOf(own), bounds, FreqOf(own));
@@ -292,9 +293,7 @@ Result BuildWindowSet(std::span<const Term> terms, const TermReader* field,
       }
       leaves.emplace_back(std::move(node));
     }
-    for (auto& node : rest) {
-      leaves.emplace_back(std::move(node));
-    }
+    leaves.append_range(std::views::as_rvalue(rest));
     return make.template operator()<fill::SetLeaves<fill::Erased>>(
       leaves.size(), [&](fill::Erased& leaf, size_t i) {
         leaf = fill::Erased{std::move(leaves[i])};

@@ -57,8 +57,12 @@ class PieceTermReader final : public TermReader {
 
   PostingMeta Lookup(bytes_view term) const final;
   void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;
-  void ReadDocs(bytes_view term, Acceptor acceptor) const final;
-  void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final;
+  void ReadDocs(bytes_view term, Acceptor acceptor) const final {
+    ReadPostingDocs(*this, Lookup(term), acceptor);
+  }
+  void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final {
+    ReadPostingDocs(*this, meta, acceptor);
+  }
   bool CoverRange(bytes_view from, bytes_view to,
                   TermVisitor visit) const final;
 
@@ -122,7 +126,7 @@ class PieceFieldWriter final : public FieldSink {
   void WriteSlot(field_id id, DictRef dict,
                  std::span<const doc_id_t> docs) final;
   void WriteSlot(field_id id, DictRef dict, TermPostings& docs);
-  void end() final;
+  void end() final { _pw.End(); }
 
   PostingsInputs TakePostings() noexcept { return _pw.TakeInputs(); }
 

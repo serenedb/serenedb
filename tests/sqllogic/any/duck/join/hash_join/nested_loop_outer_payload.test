@@ -1,0 +1,55 @@
+statement ok
+SET threads = 1;
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+statement ok
+SET nested_loop_join_threshold = 8192;
+
+statement ok
+CREATE VIEW amounts AS
+SELECT b.id, f.i, d.label
+FROM range(4096) f(i)
+JOIN (VALUES (0, 'customer_zero'), (1, NULL),
+             (2, 'customer_two'), (3, 'customer_three')) d(k, label)
+  ON f.i % 4 = d.k
+FULL JOIN (VALUES (0, -1), (1, 2000), (2, 4096)) b(id, upper_bound)
+  ON f.i < b.upper_bound;
+
+query
+SELECT p.id, count(a.id) AS rows_found, count(a.i) AS facts,
+       count(a.label) AS labels, count(DISTINCT a.label) AS names
+FROM range(4) p(id) LEFT JOIN amounts a ON p.id = a.id
+GROUP BY p.id ORDER BY p.id;
+----
+id	rows_found	facts	labels	names
+0	1	0	0	0
+1	2000	2000	1500	3
+2	4096	4096	3072	3
+3	0	0	0	0
+
+query
+SELECT p.id, a.label, count(*) AS n
+FROM range(4) p(id) JOIN amounts a ON p.id = a.id
+GROUP BY p.id, a.label ORDER BY p.id, a.label NULLS LAST;
+----
+id	label	n
+0	NULL	1
+1	customer_three	500
+1	customer_two	500
+1	customer_zero	500
+1	NULL	500
+2	customer_three	1024
+2	customer_two	1024
+2	customer_zero	1024
+2	NULL	1024
+
+statement ok
+RESET nested_loop_join_threshold;
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+RESET threads;

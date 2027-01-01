@@ -36,8 +36,9 @@ float ComputeDistance(const float* l, const float* r, size_t d) {
     return InnerProduct(l, r, d);
   } else if constexpr (Metric == VectorMetric::Cosine) {
     return duckdb::CosineSimilarityOp::Operation(l, r, d);
+  } else {
+    SDB_UNREACHABLE();
   }
-  SDB_UNREACHABLE();
 }
 
 template<VectorMetric Metric>

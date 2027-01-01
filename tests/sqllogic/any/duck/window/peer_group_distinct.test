@@ -1,0 +1,88 @@
+control substitution on
+
+statement ok
+CREATE TABLE peers AS
+SELECT g % 3 AS p, g, i, CASE WHEN i % 7 <> 3 THEN i * 7919 % n_values END AS x,
+       CASE WHEN i % 5 <> 1 THEN 'a longer text than twelve ' || (i * 7919 % n_values) END AS s
+FROM (
+    SELECT g, 1 + g % 4 AS n, 3 AS n_values FROM range(3000) AS small(g)
+    UNION ALL
+    VALUES (3000, 300, 40), (3001, 1, 1), (3002, 5000, 4001), (3003, 2, 2), (3004, 40000, 20011),
+           (3005, 17000, 9), (3006, 3, 2), (3007, 2100, 2100), (3008, 8, 3)
+) AS sizes(g, n, n_values), range(40000) AS t(i)
+WHERE i < n;
+
+foreach mode RANGE GROUPS
+
+foreach window ordered partitioned ordered_in_parts
+
+query
+SELECT count(*) AS found, count(*) FILTER (WHERE framed IS NOT DISTINCT FROM grouped) AS same
+FROM (
+    SELECT g, {'numbers': count(DISTINCT x) OVER ${window},
+               'some_numbers': count(DISTINCT x) FILTER (WHERE i % 3 <> 0) OVER ${window},
+               'texts': count(DISTINCT s) OVER ${window},
+               'total': sum(DISTINCT x) OVER ${window},
+               'some_total': sum(DISTINCT x) FILTER (WHERE i % 3 <> 0) OVER ${window}} AS framed
+    FROM peers
+    WINDOW ordered AS (ORDER BY g ${mode} BETWEEN CURRENT ROW AND CURRENT ROW),
+           partitioned AS (PARTITION BY g ${mode} BETWEEN CURRENT ROW AND CURRENT ROW),
+           ordered_in_parts AS (
+               PARTITION BY p ORDER BY g ${mode} BETWEEN CURRENT ROW AND CURRENT ROW)
+) AS frames JOIN (
+    SELECT g, {'numbers': count(DISTINCT x),
+               'some_numbers': count(DISTINCT x) FILTER (WHERE i % 3 <> 0),
+               'texts': count(DISTINCT s),
+               'total': sum(DISTINCT x),
+               'some_total': sum(DISTINCT x) FILTER (WHERE i % 3 <> 0)} AS grouped
+    FROM peers
+    GROUP BY g
+) AS groups USING (g);
+----
+found	same
+71914	71914
+
+query
+SELECT count(*) AS found, count(*) FILTER (WHERE framed IS NOT DISTINCT FROM grouped) AS same
+FROM (
+    SELECT g, {'texts': string_agg(DISTINCT s, ',' ORDER BY s DESC) OVER ${window},
+               'some_texts': string_agg(DISTINCT s, ',' ORDER BY s)
+                   FILTER (WHERE i % 3 <> 0) OVER ${window},
+               'numbers': list(DISTINCT x ORDER BY x DESC NULLS LAST) OVER ${window}} AS framed
+    FROM peers
+    WHERE i < 200
+    WINDOW ordered AS (ORDER BY g ${mode} BETWEEN CURRENT ROW AND CURRENT ROW),
+           partitioned AS (PARTITION BY g ${mode} BETWEEN CURRENT ROW AND CURRENT ROW),
+           ordered_in_parts AS (
+               PARTITION BY p ORDER BY g ${mode} BETWEEN CURRENT ROW AND CURRENT ROW)
+) AS frames JOIN (
+    SELECT g, {'texts': string_agg(DISTINCT s, ',' ORDER BY s DESC),
+               'some_texts': string_agg(DISTINCT s, ',' ORDER BY s) FILTER (WHERE i % 3 <> 0),
+               'numbers': list(DISTINCT x ORDER BY x DESC NULLS LAST)} AS grouped
+    FROM peers
+    WHERE i < 200
+    GROUP BY g
+) AS groups USING (g);
+----
+found	same
+8514	8514
+
+endloop
+
+query
+SELECT count(*) AS found, count(*) FILTER (WHERE framed IS NOT DISTINCT FROM (
+           SELECT {'numbers': count(DISTINCT x), 'texts': count(DISTINCT s) FILTER (WHERE i > 9),
+                   'total': sum(DISTINCT x)}
+           FROM peers)) AS same
+FROM (
+    SELECT {'numbers': count(DISTINCT x) OVER w,
+            'texts': count(DISTINCT s) FILTER (WHERE i > 9) OVER w,
+            'total': sum(DISTINCT x) OVER w} AS framed
+    FROM peers
+    WINDOW w AS (${mode} BETWEEN CURRENT ROW AND CURRENT ROW)
+) AS frames;
+----
+found	same
+71914	71914
+
+endloop

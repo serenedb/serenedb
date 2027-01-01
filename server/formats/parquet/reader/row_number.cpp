@@ -45,18 +45,12 @@ static FilterPropagateResult CheckRowNumberFilter(
 //===--------------------------------------------------------------------===//
 // Row NumberColumn Reader
 //===--------------------------------------------------------------------===//
-RowNumberColumnReader::RowNumberColumnReader(const ParquetReader& reader,
-                                             const ParquetColumnSchema& schema)
-  : ColumnReader(reader, schema) {}
 
 void RowNumberColumnReader::InitializeRead(
   idx_t row_group_idx_p, idx_t row_group_num_rows,
   const ArenaSpan<ColumnChunk>& columns, ThriftFileTransport& transport_p) {
-  row_group_offset = 0;
-  auto& row_groups = reader.GetFileMetadata()->row_groups;
-  for (idx_t i = 0; i < row_group_idx_p; i++) {
-    row_group_offset += row_groups[i].num_rows;
-  }
+  row_group_offset =
+    reader.GetFileMetadata()->row_groups[row_group_idx_p].first_row;
 }
 
 void RowNumberColumnReader::Filter(ColumnReaderInput& input, Vector& result,
@@ -93,16 +87,6 @@ idx_t RowNumberColumnReader::Read(ColumnReaderInput& input, Vector& result) {
 //===--------------------------------------------------------------------===//
 // Row Group Column Reader
 //===--------------------------------------------------------------------===//
-RowGroupColumnReader::RowGroupColumnReader(const ParquetReader& reader,
-                                           const ParquetColumnSchema& schema)
-  : ColumnReader(reader, schema) {}
-
-void RowGroupColumnReader::InitializeRead(idx_t row_group_idx_p,
-                                          idx_t row_group_num_rows,
-                                          const ArenaSpan<ColumnChunk>& columns,
-                                          ThriftFileTransport& transport_p) {
-  row_group_idx = row_group_idx_p;
-}
 
 idx_t RowGroupColumnReader::Read(ColumnReaderInput& input, Vector& result) {
   auto& num_values = input.num_values;

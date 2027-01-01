@@ -195,7 +195,7 @@ query error
 SELECT a FROM sloppy_idx WHERE b @@ ts_phrase('quick fox', slop := -1);
 ----
 db error: ERROR: ts_phrase slop must be >= 0, got -1
-HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
 
 
 # A misspelled argument name is an error, not another phrase part.
@@ -203,14 +203,14 @@ query error
 SELECT a FROM sloppy_idx WHERE b @@ ts_phrase('quick', slpo := 'fox');
 ----
 db error: ERROR: ts_phrase has no argument named slpo
-HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
 
 
 query error
 SELECT a FROM sloppy_idx WHERE phrase_matches(b, 'quick', slpo := 'fox');
 ----
 db error: ERROR: ts_phrase has no argument named slpo
-HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
 
 
 # Also in TSQUERY text, rather than searching the text as words.
@@ -218,7 +218,7 @@ query error
 SELECT a FROM sloppy_idx WHERE b @@ 'ts_phrase(''quick'', ''fox'', slpo := 1)'::TSQUERY;
 ----
 db error: ERROR: ts_phrase has no argument named slpo
-HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
 
 
 # NULL slop folds the predicate to NULL at bind: no rows, no error.
@@ -430,7 +430,7 @@ query error
 SELECT a FROM sloppy_idx WHERE b @@ ts_phrase('quick fox', slop := 5000000000);
 ----
 db error: ERROR: ts_phrase slop too large: 5000000000 (at most 65535)
-HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
 
 
 query
@@ -451,21 +451,21 @@ query error
 SELECT a FROM sloppy_idx WHERE b @@ ts_phrase('quick fox', slop := 65536);
 ----
 db error: ERROR: ts_phrase slop too large: 65536 (at most 65535)
-HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
 
 
 query error
 SELECT a FROM sloppy_idx WHERE b @@ ts_phrase('quick', 1.5, 'fox');
 ----
 db error: ERROR: ts_phrase gap must be a non-null non-negative integer, got 1.5 of type DECIMAL(2,1) (argument 1)
-HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
 
 
 query error
 SELECT a FROM sloppy_idx WHERE b @@ ts_phrase('quick', 1.5, 'fox', slop := 0);
 ----
 db error: ERROR: ts_phrase gap must be a non-null non-negative integer, got 1.5 of type DECIMAL(2,1) (argument 1)
-HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
 
 
 query
@@ -599,11 +599,11 @@ query error
 SELECT id FROM sloppy_seg_idx WHERE body @@ ts_phrase('quick', 1, body);
 ----
 db error: ERROR: ts_phrase argument 2 must be a constant
-HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
 
 
 query error
 SELECT id FROM sloppy_seg_idx WHERE body @@ ts_phrase('quick', id::VARCHAR);
 ----
 db error: ERROR: ts_phrase argument 1 must be a constant
-HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.

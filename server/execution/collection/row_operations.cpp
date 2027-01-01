@@ -14,6 +14,7 @@
 #include <absl/cleanup/cleanup.h>
 
 #include "iresearch/vector/flat.hpp"
+#include "server/execution/aggregate/clustered.hpp"
 #include "server/execution/aggregate/object.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
 

@@ -19,7 +19,6 @@
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
-#include "server/execution/aggregate/clustered.hpp"
 #include "server/function/function.hpp"
 #include "server/planner/node_statistics.hpp"
 

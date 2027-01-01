@@ -11,7 +11,14 @@
 
 #pragma once
 
+#include <type_traits>
+
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/uhugeint.hpp"
 #include "iresearch/vector/validity_range.hpp"
+#include "server/function/aggregate/operators.hpp"
+#include "server/function/aggregate_state.hpp"
+#include "server/function/aggregate_state_layout.hpp"
 #include "server/function/set.hpp"
 
 namespace duckdb {
@@ -52,6 +59,92 @@ struct ClusteredStateCopy {
     }
     state = local;
   }
+};
+
+template<typename T>
+struct ReduceState {
+  //! The value is exported with the aggregate's return type (e.g. DATE or UUID
+  //! instead of the physical type)
+  using STATE_TYPE = OptionalStateType<StateTypedValue<T, StateReturnType>>;
+  T value;
+  bool is_set;
+};
+
+template<typename REDUCE_OP>
+struct ReduceAggregate : public ClusteredStateCopy {
+  static constexpr bool PLAIN_STATE = true;
+
+  template<typename T>
+    requires(!std::is_same_v<T, bool> &&
+             (std::is_integral_v<T> || std::is_same_v<T, hugeint_t> ||
+              std::is_same_v<T, uhugeint_t> ||
+              (std::is_floating_point_v<T> && std::is_same_v<REDUCE_OP, Max>)))
+  static T InsteadOfNull(T taken) {
+    return taken;
+  }
+
+  template<typename STATE, typename INPUT_TYPE>
+  static void Reduce(STATE& state, const INPUT_TYPE& input) {
+    using T = decltype(state.value);
+    if constexpr (std::is_same_v<T, bool>) {
+      state.value = state.is_set
+                      ? REDUCE_OP::template Operation<T>(state.value, input)
+                      : input;
+      state.is_set = true;
+    } else if (!state.is_set) {
+      state.value = T(input);
+      state.is_set = true;
+    } else {
+      state.value = REDUCE_OP::template Operation<T>(state.value, T(input));
+    }
+  }
+
+  template<typename STATE, typename INPUT_TYPE>
+  static void ReduceRepeated(STATE& state, const INPUT_TYPE& input,
+                             idx_t count) {
+    if (count != 0) {
+      Reduce(state, input);
+    }
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void Operation(STATE& state, const INPUT_TYPE& input,
+                        AggregateUnaryInput&) {
+    Reduce(state, input);
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
+                                AggregateUnaryInput&, idx_t count) {
+    OP::ReduceRepeated(state, input, count);
+  }
+
+  template<typename STATE, typename OP>
+  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
+    if (source.is_set) {
+      Reduce(target, source.value);
+    }
+  }
+
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData&, idx_t count) {
+    if (source.is_set) {
+      OP::ReduceRepeated(target, source.value, count);
+    }
+  }
+
+  template<typename T, typename STATE>
+  static void Finalize(STATE& state, T& target,
+                       AggregateFinalizeData& finalize_data) {
+    if (!state.is_set) {
+      finalize_data.ReturnNull();
+    } else {
+      target = T(state.value);
+    }
+  }
+
+  static bool IgnoreNull() { return true; }
 };
 
 template<auto INIT_VALUE>
@@ -97,14 +190,6 @@ struct EmptyValAggregate : public ClusteredStateCopy {
     using value_type = decltype(state.val);
     state.val =
       REDUCE_OP::template Operation<value_type>(state.val, value_type(input));
-  }
-
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
-      Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
-    }
   }
 
   static bool IgnoreNull() { return true; }

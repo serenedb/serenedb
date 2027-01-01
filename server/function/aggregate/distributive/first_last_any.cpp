@@ -16,7 +16,6 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
-#include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
@@ -362,30 +361,6 @@ struct FirstVectorFunction : FirstFunctionStringBase<LAST, SKIP_NULLS> {
   }
 };
 
-template<typename T, bool LAST, bool SKIP_NULLS>
-AggregateFunction GetFirstAggregateTemplated(const LogicalType& type) {
-  auto result = AggregateFunction(
-    {type}, type, AggregateFunction::StateSize<FirstState<T>>,
-    AggregateFunction::StateInitialize<FirstState<T>,
-                                       FirstFunction<LAST, SKIP_NULLS>>,
-    AggregateFunction::UnaryScatterUpdate<FirstState<T>, T,
-                                          FirstFunction<LAST, SKIP_NULLS>>,
-    AggregateFunction::StateCombine<FirstState<T>,
-                                    FirstFunction<LAST, SKIP_NULLS>>,
-    AggregateFunction::StateFinalize<FirstState<T>, T,
-                                     FirstFunction<LAST, SKIP_NULLS>>,
-    FunctionNullHandling::DEFAULT_NULL_HANDLING,
-    AggregateFunction::UnaryClusterUpdate<FirstState<T>, T,
-                                          FirstFunction<LAST, SKIP_NULLS>>);
-  using OP = FirstFunction<LAST, SKIP_NULLS>;
-  AggregateFunction::WireFrameKernels<
-    AggregateUnaryFrameReader<FirstState<T>, T, OP>, FirstState<T>, T, OP>(
-    result);
-  AggregateFunction::WireStructStateType<FirstState<T>>(result);
-  result.SetPlainStateValue<FirstState<T>>();
-  return result;
-}
-
 template<bool LAST, bool SKIP_NULLS>
 AggregateFunction GetFirstFunction(const LogicalType& type) {
   return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
@@ -396,7 +371,12 @@ AggregateFunction GetFirstFunction(const LogicalType& type) {
           FirstStringState, string_t, string_t,
           FirstFunctionString<LAST, SKIP_NULLS>>(type, type);
       } else {
-        return GetFirstAggregateTemplated<T, LAST, SKIP_NULLS>(type);
+        auto fun =
+          AggregateFunction::UnaryAggregate<FirstState<T>, T, T,
+                                            FirstFunction<LAST, SKIP_NULLS>>(
+            type, type);
+        fun.template SetPlainStateValue<FirstState<T>>();
+        return fun;
       }
     },
     [&] {

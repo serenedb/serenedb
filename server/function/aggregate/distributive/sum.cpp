@@ -23,7 +23,6 @@ namespace duckdb {
 namespace {
 
 struct SumSetOperation {
-  using RepeatedState = RepeatedSumState;
   static constexpr bool COUNTS_VALUES = false;
 
   template<typename STATE>
@@ -37,6 +36,14 @@ struct SumSetOperation {
     } else {
       CombineSumStateValue(target.value, source.value);
     }
+  }
+  template<typename STATE>
+  static void RepeatedCombine(const STATE& source, STATE& target, idx_t count) {
+    if (!source.is_set) {
+      return;
+    }
+    target.is_set = true;
+    RepeatedStateValue::AddRepeated(target, source.value, count);
   }
   template<typename STATE>
   static void AddValues(STATE& state, idx_t count) {
@@ -56,24 +63,24 @@ struct KahanSumSetOperation {
 };
 
 template<typename ADDOP>
-struct SumOperation : public ClusteredSumOperation<SumSetOperation, ADDOP> {
+struct SetSumOperation : public ClusteredSumOperation<SumSetOperation, ADDOP> {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
     if (!state.is_set) {
       finalize_data.ReturnNull();
-    } else if constexpr (std::is_same_v<decltype(state.value), T>) {
-      target = state.value;
     } else {
-      target = Hugeint::Convert(state.value);
+      target = state.value;
     }
   }
 };
 
-struct SumToHugeintOperation : public SumOperation<AddToHugeint>,
+using SumOperation = SetSumOperation<RegularAdd>;
+
+struct SumToHugeintOperation : public SetSumOperation<AddToHugeint>,
                                public SmallHugeintInputs<SumSetOperation> {};
 
-struct CountIfOperation : public ClusteredStateCopy {
+struct CountIfOperation : public BaseCountOperation, public ClusteredStateCopy {
   static constexpr bool PLAIN_STATE = true;
 
   template<typename T>
@@ -91,23 +98,6 @@ struct CountIfOperation : public ClusteredStateCopy {
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput&, idx_t count) {
     state += input ? static_cast<STATE>(count) : 0;
-  }
-
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    target += source;
-  }
-
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData&, idx_t count) {
-    RepeatedStateValue::Add(target,
-                            RepeatedStateValue::Multiply(source, count));
-  }
-
-  template<typename T, typename STATE>
-  static void Finalize(STATE& state, T& target, AggregateFinalizeData&) {
-    target = state;
   }
 
   static bool IgnoreNull() { return true; }
@@ -163,10 +153,9 @@ std::unique_ptr<FunctionData> SumNoOverflowBind(
 
 AggregateFunction GetSumAggregateNoOverflow(PhysicalType type) {
   return irs::Resolve<PhysicalTypeAxis<int32_t, int64_t>>(type, []<typename T> {
-    auto function =
-      AggregateFunction::UnaryAggregate<SumState<int64_t>, T, hugeint_t,
-                                        SumOperation<RegularAdd>>(
-        PrimitiveToLogicalType<T>(), LogicalType::HUGEINT);
+    auto function = AggregateFunction::UnaryAggregate<SumState<int64_t>, T,
+                                                      hugeint_t, SumOperation>(
+      PrimitiveToLogicalType<T>(), LogicalType::HUGEINT);
     function.GetSignature().GetParameter(0).SetName("arg");
     function.SetName("sum_no_overflow");
     function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
@@ -261,10 +250,8 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
   return irs::Resolve<DecimalTypes::With<bool>>(type, []<typename T> {
     constexpr bool IS_NARROW = sizeof(T) <= sizeof(int16_t);
     using STATE = SumState<std::conditional_t<IS_NARROW, int64_t, hugeint_t>>;
-    using OP = std::conditional_t<
-      IS_NARROW, SumOperation<RegularAdd>,
-      std::conditional_t<std::is_same_v<T, hugeint_t>, SumOperation<HugeintAdd>,
-                         SumToHugeintOperation>>;
+    using OP = std::conditional_t<IS_NARROW || std::is_same_v<T, hugeint_t>,
+                                  SumOperation, SumToHugeintOperation>;
     auto function = AggregateFunction::UnaryAggregate<STATE, T, hugeint_t, OP>(
       PrimitiveToLogicalType<T>(), LogicalType::HUGEINT);
     if constexpr (!IS_NARROW) {
@@ -297,14 +284,6 @@ struct BignumState {
 };
 
 struct BignumOperation {
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
-      Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
-    }
-  }
-
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput& unary_input) {
@@ -357,10 +336,9 @@ AggregateFunctionSet SumFun::GetFunctions() {
   sum.AddFunction(GetSumAggregate(PhysicalType::INT32));
   sum.AddFunction(GetSumAggregate(PhysicalType::INT64));
   sum.AddFunction(GetSumAggregate(PhysicalType::INT128));
-  auto sum_double =
-    AggregateFunction::UnaryAggregate<SumState<double>, double, double,
-                                      SumOperation<RegularAdd>>(
-      LogicalType::DOUBLE, LogicalType::DOUBLE);
+  auto sum_double = AggregateFunction::UnaryAggregate<SumState<double>, double,
+                                                      double, SumOperation>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE);
   sum_double.SetPlainStateValue<SumState<double>>();
   sum_double.GetSignature().GetParameter(0).SetName("arg");
   sum.AddFunction(sum_double);
@@ -372,7 +350,7 @@ AggregateFunctionSet SumFun::GetFunctions() {
   sum.AddFunction(sum_bignum);
   auto sum_interval =
     AggregateFunction::UnaryAggregate<SumState<interval_t>, interval_t,
-                                      interval_t, SumOperation<IntervalAdd>>(
+                                      interval_t, SumOperation>(
       LogicalType::INTERVAL, LogicalType::INTERVAL);
   sum_interval.GetSignature().GetParameter(0).SetName("arg");
   sum_interval.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);

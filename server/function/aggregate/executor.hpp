@@ -29,6 +29,7 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/vector.hpp"
+#include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate_state.hpp"
 
 namespace duckdb {
@@ -85,42 +86,17 @@ class AggregateExecutor {
                                           STATE_TYPE** IRS_RESTRICT states,
                                           const ValidityMask& mask,
                                           idx_t count) {
+    AggregateUnaryInput input(aggr_input_data, mask);
+    const auto update = [&](idx_t row) IRS_FORCE_INLINE {
+      input.input_idx = row;
+      OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(*states[row],
+                                                         idata[row], input);
+    };
     if (OP::IgnoreNull() && mask.CanHaveNull()) {
-      AggregateUnaryInput input(aggr_input_data, mask);
-      auto& base_idx = input.input_idx;
-      base_idx = 0;
-      auto entry_count = ValidityMask::EntryCount(count);
-      for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
-        auto validity_entry = mask.GetValidityEntry(entry_idx);
-        idx_t next =
-          std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
-        if (ValidityMask::AllValid(validity_entry)) {
-          // all valid: perform operation
-          for (; base_idx < next; base_idx++) {
-            OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(
-              *states[base_idx], idata[base_idx], input);
-          }
-        } else if (ValidityMask::NoneValid(validity_entry)) {
-          // nothing valid: skip all
-          base_idx = next;
-          continue;
-        } else {
-          // partially valid: need to check individual elements for validity
-          idx_t start = base_idx;
-          for (; base_idx < next; base_idx++) {
-            if (ValidityMask::RowIsValid(validity_entry, base_idx - start)) {
-              OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(
-                *states[base_idx], idata[base_idx], input);
-            }
-          }
-        }
-      }
+      mask.ForEachValidRow(0, count, update);
     } else {
-      AggregateUnaryInput input(aggr_input_data, mask);
-      auto& i = input.input_idx;
-      for (i = 0; i < count; i++) {
-        OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(*states[i], idata[i],
-                                                           input);
+      for (idx_t row = 0; row < count; row++) {
+        update(row);
       }
     }
   }
@@ -152,6 +128,23 @@ class AggregateExecutor {
         auto sidx = HAS_SSEL ? ssel.get_index_unsafe(i) : i;
         OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(
           *states[sidx], idata[input.input_idx], input);
+      }
+    }
+  }
+
+  template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
+  static void RepeatedUpdate(STATE_TYPE& state, const INPUT_TYPE& input,
+                             AggregateUnaryInput& unary_input, idx_t count) {
+    if constexpr (requires {
+                    OP::template ConstantOperation<INPUT_TYPE, STATE_TYPE, OP>(
+                      state, input, unary_input, count);
+                  }) {
+      OP::template ConstantOperation<INPUT_TYPE, STATE_TYPE, OP>(
+        state, input, unary_input, count);
+    } else {
+      for (idx_t i = 0; i < count; i++) {
+        OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(state, input,
+                                                           unary_input);
       }
     }
   }
@@ -211,6 +204,7 @@ class AggregateExecutor {
   template<typename STATE_TYPE, typename OP>
   static void NullaryClustUpdate(AggregateInputData& aggr_input_data,
                                  const ClusteredAggr& clustered, idx_t count) {
+    // COUNT(*) can add run lengths directly.
     for (auto& run : clustered.runs()) {
       OP::template ConstantOperation<STATE_TYPE, OP>(
         *reinterpret_cast<STATE_TYPE*>(run.state), aggr_input_data, run.count);
@@ -319,7 +313,7 @@ class AggregateExecutor {
                                       ConstantVector::Validity(input));
       for (const auto& run : clustered.runs()) {
         if (run.count != 0) {
-          OP::template ConstantOperation<INPUT_TYPE, STATE_TYPE, OP>(
+          RepeatedUpdate<STATE_TYPE, INPUT_TYPE, OP>(
             *reinterpret_cast<STATE_TYPE*>(run.state), *value, unary_input,
             run.count);
         }
@@ -406,8 +400,8 @@ class AggregateExecutor {
       auto sdata = ConstantVector::GetData<STATE_TYPE*>(states);
       AggregateUnaryInput input_data(aggr_input_data,
                                      ConstantVector::Validity(input));
-      OP::template ConstantOperation<INPUT_TYPE, STATE_TYPE, OP>(
-        **sdata, *idata, input_data, count);
+      RepeatedUpdate<STATE_TYPE, INPUT_TYPE, OP>(**sdata, *idata, input_data,
+                                                 count);
     } else if (input.GetVectorType() == VectorType::FLAT_VECTOR &&
                states.GetVectorType() == VectorType::FLAT_VECTOR) {
       auto idata = FlatVector::GetData<INPUT_TYPE>(input);

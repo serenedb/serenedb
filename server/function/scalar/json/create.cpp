@@ -13,6 +13,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
@@ -579,6 +580,7 @@ struct JSONEncodeContext {
 
 struct JSONMember {
   std::string_view key;
+  std::string_view constant;
   JSONTexts texts;
   optional_ptr<Vector> scalar;
   optional_ptr<Vector> scalar_list;
@@ -844,6 +846,12 @@ static bool EncodesAsValueText(const JSONEncodeContext& ctx,
 
 static void EncodeMember(JSONEncodeContext& ctx, Vector& value_v, idx_t count,
                          JSONMember& member) {
+  if (count > 1 && value_v.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    Vector value(value_v, 0, 1);
+    const auto texts = EncodeValues(ctx, value, 1, ctx.arena);
+    member.constant = std::string_view(texts.Begin(0), texts.Length(0));
+    return;
+  }
   if (EncodesAsValueText(ctx, value_v.GetType())) {
     member.scalar = &value_v;
     return;
@@ -898,6 +906,21 @@ static void WriteMemberTexts(const TextColumn& column, idx_t begin, idx_t count,
   }
 }
 
+static void SizeConstant(const TextColumn& column, idx_t, idx_t count,
+                         uint32_t* sizes) {
+  const auto& text = *static_cast<const std::string_view*>(column.state);
+  std::fill_n(sizes, count, NumericCast<uint32_t>(text.size()));
+}
+
+static void WriteConstant(const TextColumn& column, idx_t, idx_t count,
+                          char** cursors) {
+  const auto& text = *static_cast<const std::string_view*>(column.state);
+  for (idx_t i = 0; i < count; i++) {
+    memcpy(cursors[i], text.data(), text.size());
+    cursors[i] += text.size();
+  }
+}
+
 struct JSONMemberColumns {
   JSONMemberColumns(const JSONEncodeContext& ctx,
                     std::span<const JSONMember> members, idx_t count)
@@ -913,7 +936,11 @@ struct JSONMemberColumns {
     framing.zone = ctx.zone;
     for (idx_t m = 0; m < members.size(); m++) {
       const auto& member = members[m];
-      if (member.scalar) {
+      if (!member.constant.empty()) {
+        columns[m].size = SizeConstant;
+        columns[m].write = WriteConstant;
+        columns[m].state = &member.constant;
+      } else if (member.scalar) {
         member.scalar->ToUnifiedFormat(data[m]);
         columns[m] = BindJSONText(values[m], member.scalar->GetType(), data[m],
                                   framing, ctx.arena);
@@ -1022,17 +1049,24 @@ static JSONTexts EncodeStructs(JSONEncodeContext& ctx, Vector& value_v,
                          text_arena);
 }
 
+static JSONTexts EncodeElements(JSONEncodeContext& ctx,
+                                std::span<Vector> values, idx_t count,
+                                optional_ptr<const UnifiedVectorFormat> parent,
+                                ArenaAllocator& text_arena) {
+  std::vector<JSONMember> members(values.size());
+  for (idx_t m = 0; m < values.size(); m++) {
+    EncodeMember(ctx, values[m], count, members[m]);
+    members[m].key = std::string_view(JSON_COMMA, m == 0 ? 0 : 1);
+  }
+  return AssembleMembers(ctx, members, count, '[', ']', parent, text_arena);
+}
+
 static JSONTexts EncodeTuples(JSONEncodeContext& ctx, Vector& value_v,
                               idx_t count, ArenaAllocator& text_arena) {
   auto& entries = StructVector::GetEntries(value_v);
-  std::vector<JSONMember> members(entries.size());
-  for (idx_t m = 0; m < entries.size(); m++) {
-    EncodeMember(ctx, entries[m], count, members[m]);
-    members[m].key = std::string_view(JSON_COMMA, m == 0 ? 0 : 1);
-  }
   UnifiedVectorFormat tuple_data;
   value_v.ToUnifiedFormat(tuple_data);
-  return AssembleMembers(ctx, members, count, '[', ']', tuple_data, text_arena);
+  return EncodeElements(ctx, entries, count, tuple_data, text_arena);
 }
 
 template<typename ENTRY>
@@ -1298,65 +1332,31 @@ static void ObjectFunction(DataChunk& args, ExpressionState& state,
   JSONEncodeContext ctx(lstate, options);
 
   const idx_t count = args.size();
-  const idx_t pair_count = args.data.size() / 2;
-  std::vector<UnifiedVectorFormat> keys(pair_count);
-  std::vector<std::string_view> constant_keys(pair_count);
-  std::vector<JSONTexts> values(pair_count);
-  for (idx_t p = 0; p < pair_count; p++) {
-    auto& key_vector = args.data[p * 2];
-    key_vector.ToUnifiedFormat(keys[p]);
-    if (count != 0 &&
-        key_vector.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-      if (ConstantVector::IsNull(key_vector)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                        ERR_MSG("JSON key cannot be NULL"));
-      }
-      const auto& key = ConstantVector::GetData<string_t>(key_vector)[0];
-      constant_keys[p] =
-        EncodeKey(ctx, std::string_view(key.GetData(), key.GetSize()), p == 0);
+  std::vector<JSONMember> members;
+  members.reserve(args.data.size());
+  for (idx_t a = 0; a < args.data.size(); a += 2) {
+    auto& keys = args.data[a];
+    if (VectorOperations::HasNull(keys)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("JSON key cannot be NULL"));
     }
-    values[p] = EncodeValues(ctx, args.data[p * 2 + 1], count, ctx.arena);
+    std::string_view before_value = ":";
+    if (count != 0 && keys.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+      const auto& key = ConstantVector::GetData<string_t>(keys)[0];
+      before_value = EncodeKey(ctx, key.AsView(), a == 0);
+    } else {
+      members.push_back({
+        .key = std::string_view(JSON_COMMA, a == 0 ? 0 : 1),
+        .scalar = &keys,
+      });
+    }
+    auto& value = members.emplace_back();
+    value.key = before_value;
+    EncodeMember(ctx, args.data[a + 1], count, value);
   }
-  JSONTextsWriter texts(ctx.arena, StringVector::GetStringAllocator(result),
-                        count, count * 2);
-  for (idx_t i = 0; i < count; i++) {
-    idx_t size = 2;
-    for (idx_t p = 0; p < pair_count; p++) {
-      size += values[p].Length(i);
-      if (!constant_keys[p].empty()) {
-        size += constant_keys[p].size();
-        continue;
-      }
-      const auto key_idx = keys[p].sel->get_index(i);
-      if (!keys[p].validity.RowIsValid(key_idx)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                        ERR_MSG("JSON key cannot be NULL"));
-      }
-      const auto key_size =
-        UnifiedVectorFormat::GetData<string_t>(keys[p])[key_idx].GetSize();
-      size += JSONStringWriter::MaxStringLength(key_size) + 2;
-    }
-    auto out = texts.Reserve(size);
-    *out++ = '{';
-    for (idx_t p = 0; p < pair_count; p++) {
-      if (!constant_keys[p].empty()) {
-        out = CopyText(out, constant_keys[p].data(), constant_keys[p].size());
-        out = CopyText(out, values[p].Begin(i), values[p].Length(i));
-        continue;
-      }
-      if (p > 0) {
-        *out++ = ',';
-      }
-      const auto& key = UnifiedVectorFormat::GetData<string_t>(
-        keys[p])[keys[p].sel->get_index(i)];
-      out = JSONStringWriter::WriteCheckedKey(
-        out, std::string_view(key.GetData(), key.GetSize()), JSON_CREATE_FLAGS);
-      out = CopyText(out, values[p].Begin(i), values[p].Length(i));
-    }
-    *out++ = '}';
-    texts.EndRow(i, out);
-  }
-  WriteTexts(texts.Texts(), count, result);
+  const auto texts = AssembleMembers(ctx, members, count, '{', '}', nullptr,
+                                     StringVector::GetStringAllocator(result));
+  WriteTexts(texts, count, result);
 }
 
 static void ArrayFunction(DataChunk& args, ExpressionState& state,
@@ -1366,13 +1366,8 @@ static void ArrayFunction(DataChunk& args, ExpressionState& state,
   JSONEncodeContext ctx(lstate, options);
 
   const idx_t count = args.size();
-  std::vector<JSONMember> members(args.data.size());
-  for (idx_t m = 0; m < members.size(); m++) {
-    members[m].texts = EncodeValues(ctx, args.data[m], count, ctx.arena);
-    members[m].key = std::string_view(JSON_COMMA, m == 0 ? 0 : 1);
-  }
-  const auto texts = AssembleMembers(ctx, members, count, '[', ']', nullptr,
-                                     StringVector::GetStringAllocator(result));
+  const auto texts = EncodeElements(ctx, args.data, count, nullptr,
+                                    StringVector::GetStringAllocator(result));
   WriteTexts(texts, count, result);
 }
 

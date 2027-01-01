@@ -49,6 +49,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -430,20 +431,11 @@ duckdb::BoundCastInfo BindTextToXml(duckdb::BindCastInput& input,
 
 bool XmlToJson(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters&) {
-  std::string json;
-  auto& heap = duckdb::StringVector::GetStringHeap(result);
+  duckdb::JSONStringWriter json{duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count, [&](duckdb::string_t xml) {
-      const auto text = xml.AsView();
-      json.resize_and_overwrite(
-        duckdb::JSONStringWriter::MaxStringLength(text.size()),
-        [&](char* out, size_t) {
-          return static_cast<size_t>(
-            duckdb::JSONStringWriter::WriteString(
-              out, text, duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE) -
-            out);
-        });
-      return heap.AddString(json.data(), json.size());
+      return duckdb::JSONCommon::WriteTo(result, xml.GetSize(), json,
+                                         [&] { json.String(xml.AsView()); });
     });
   return true;
 }

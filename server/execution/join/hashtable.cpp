@@ -2593,15 +2593,15 @@ idx_t JoinHashTable::AdvancePointers(Vector& pointers, SelectionVector& out_sel,
   const auto links =
     materialized_dictionary ? materialized_dictionary->Links() : nullptr;
   const auto ptrs = FlatVector::GetDataMutable<data_ptr_t>(pointers);
+  const auto rows = out_sel.data();
   return irs::Resolve(links, [&]<bool DICTIONARY> {
     idx_t new_count = 0;
     for (idx_t i = 0; i < count; i++) {
       const auto idx = sel.get_index(i);
       const auto next = NextInChain<DICTIONARY>(ptrs[idx], offset, links);
       ptrs[idx] = next;
-      if (next) {
-        out_sel.set_index(new_count++, idx);
-      }
+      rows[new_count] = static_cast<sel_t>(idx);
+      new_count += next != nullptr;
     }
     return new_count;
   });

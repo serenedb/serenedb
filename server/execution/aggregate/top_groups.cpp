@@ -169,38 +169,34 @@ std::string_view TopGroups::Way() const {
 }
 
 void TopGroups::StartTrial(duckdb::ClientContext& context, size_t places,
-                           size_t rows) {
+                           size_t rows, size_t threads) {
   static constexpr size_t kRowsPerSampled = 1000;
   _rows = rows;
+  _threads = threads;
   _sampler = std::make_unique<KeySampler>(
     context, _keys, places,
     std::clamp<size_t>(rows / (kRowsPerSampled * places), 1,
                        STANDARD_VECTOR_SIZE));
 }
 
-void TopGroups::Leave(duckdb::ClientContext& context, size_t place,
-                      size_t read_rows) {
+void TopGroups::Leave(size_t place, size_t read_rows) {
   if (_sampler->Leave(place, read_rows)) {
-    _counts_first.store(
-      PaysToCount(_sampler->Summarize(_rows, _limit),
-                  duckdb::TaskScheduler::QueryThreads(context)),
-      std::memory_order_relaxed);
+    _counts_first.store(PaysToCount(_sampler->Summarize(_rows, _limit)),
+                        std::memory_order_relaxed);
     _sampler.reset();
   }
 }
 
-bool TopGroups::PaysToCount(const KeySample& sample, size_t threads) const {
+bool TopGroups::PaysToCount(const KeySample& sample) const {
   SDB_IF_FAILURE("group_keys_counted_first") { return sample.rows > 0; }
   static constexpr double kRowsPerGrouped = 6;
-  static constexpr double kRowsPerThread = 300000;
-  static constexpr size_t kMostThreads = 64;
+  static constexpr double kRowsPerThread = 2 * duckdb::DEFAULT_ROW_GROUP_SIZE;
   const double saved =
     (kRowsPerGrouped + static_cast<double>(_aggregates)) * sample.rare_keys;
   const double spent = (sample.rows + sample.runs) / 2 +
                        kRowsPerGrouped * sample.rows_of_winners;
   return (saved - spent) * sample.rows_of_table >
-         kRowsPerThread *
-           static_cast<double>(std::min(threads, kMostThreads)) * sample.rows;
+         kRowsPerThread * static_cast<double>(_threads) * sample.rows;
 }
 
 bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,

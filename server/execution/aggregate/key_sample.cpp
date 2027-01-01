@@ -30,6 +30,7 @@
 
 #include "iresearch/utils/hash/probe.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
+#include "server/execution/aggregate/hashtable.hpp"
 
 namespace irs {
 namespace {
@@ -79,7 +80,7 @@ bool KeySampler::Leave(size_t place, size_t read_rows) {
 
 KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
   static constexpr size_t kFrequentKeys = 256;
-  static constexpr double kGroupsOfTable = 43690;
+  static constexpr size_t kSlotsOfTable = size_t{1} << 16;
   KeySample sample;
   std::vector<const KeyLook*> looks;
   size_t runs = 0;
@@ -141,7 +142,9 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
     absl::c_accumulate(std::span{keys_in}.subspan(1), int64_t{0}));
   const double groups =
     known + (met_in - 1) / met_in * met.once * met.once / (2 * met.twice);
-  if (groups >= kGroupsOfTable) {
+  if (groups >= static_cast<double>(
+                  duckdb::GroupedAggregateHashTable::ResizeThreshold(
+                    kSlotsOfTable))) {
     sample.rare_keys = met.once;
   } else if (looks.size() > 2) {
     sample.rare_keys = RarerThanTwice(met, met_in);

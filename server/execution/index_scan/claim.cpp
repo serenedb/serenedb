@@ -734,7 +734,7 @@ static void ChooseFirstUnits(ScanGlobalState& g,
         ? g.units.SliceOf(place * slices / places).next
         : static_cast<uint32_t>(irs::ScatteredPlace(place + 1, units)));
   }
-  g.trial->StartTrial(context, places, g.view.version->LiveDocs());
+  g.trial->StartTrial(context, places, g.view.version->LiveDocs(), g.workers);
 }
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
@@ -1187,7 +1187,7 @@ bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
 
 void LeaveFirstUnit(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
   const auto first = *std::exchange(l.first_unit, std::nullopt);
-  g.trial->Leave(*g.client_context, first, row - l.unit.rows.begin);
+  g.trial->Leave(first, row - l.unit.rows.begin);
 }
 
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {

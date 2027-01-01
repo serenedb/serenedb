@@ -67,11 +67,12 @@ class TopGroups {
 
   bool IsTrial() const { return _read == Read::Trial; }
   bool DependsOnOrder() const { return _depends_on_order; }
-  void StartTrial(duckdb::ClientContext& context, size_t places, size_t rows);
+  void StartTrial(duckdb::ClientContext& context, size_t places, size_t rows,
+                  size_t threads);
   bool Look(size_t place, duckdb::DataChunk& rows) {
     return _sampler->Look(place, rows);
   }
-  void Leave(duckdb::ClientContext& context, size_t place, size_t read_rows);
+  void Leave(size_t place, size_t read_rows);
   bool EndsTrial() const {
     return IsTrial() && _counts_first.load(std::memory_order_relaxed);
   }
@@ -94,7 +95,7 @@ class TopGroups {
     Everything,
   };
 
-  bool PaysToCount(const KeySample& sample, size_t threads) const;
+  bool PaysToCount(const KeySample& sample) const;
 
   const GroupKeys _keys;
   const size_t _limit;
@@ -103,6 +104,7 @@ class TopGroups {
   Read _read = Read::None;
   std::atomic<bool> _counts_first{false};
   size_t _rows = 0;
+  size_t _threads = 0;
   std::unique_ptr<KeySampler> _sampler;
   std::unique_ptr<GroupCounts> _counts;
 };

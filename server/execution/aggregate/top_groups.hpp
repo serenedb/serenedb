@@ -67,10 +67,11 @@ class TopGroups {
   bool IsOpen() const { return _read == Read::Open; }
   size_t LeastRows(size_t threads) const;
   size_t MostRowsExpected() const { return _most_rows_expected; }
-  void StartLooks(duckdb::ClientContext& context, size_t looks, size_t rows,
-                  size_t threads);
-  void Look(size_t look, duckdb::DataChunk& rows, size_t read_rows) {
-    _sampler->Look(look, rows, read_rows);
+  void StartLooks(duckdb::ClientContext& context, size_t places, size_t looks,
+                  size_t rows, size_t threads);
+  bool LooksOn(size_t passed_rows, size_t read_rows) const;
+  void Look(size_t place, duckdb::DataChunk& rows, size_t read_rows) {
+    _sampler->Look(place, rows, read_rows);
   }
   bool CountsFirst(duckdb::ClientContext& context);
 
@@ -101,6 +102,7 @@ class TopGroups {
   Read _read = Read::None;
   bool _counts_first = false;
   size_t _rows = 0;
+  size_t _rows_per_look = 0;
   size_t _threads = 0;
   std::unique_ptr<KeySampler> _sampler;
   std::unique_ptr<GroupCounts> _counts;

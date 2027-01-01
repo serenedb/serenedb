@@ -74,8 +74,8 @@ KeySampler::Key& KeySampler::KeyTable::Of(uint64_t key) {
   return slot;
 }
 
-void KeySampler::Look(size_t look, duckdb::DataChunk& rows, size_t read_rows) {
-  auto& seen = _looks[look];
+void KeySampler::Look(size_t place, duckdb::DataChunk& rows, size_t read_rows) {
+  auto& seen = _places[place];
   seen.read_rows = read_rows;
   if (rows.size() == 0) {
     return;
@@ -84,8 +84,8 @@ void KeySampler::Look(size_t look, duckdb::DataChunk& rows, size_t read_rows) {
   KeyRuns key_runs;
   auto& keys = reader.Read(rows);
   seen.passed_rows = keys.size();
-  if (keys.size() > _rows_per_look) {
-    keys.Slice(keys, 0, _rows_per_look);
+  if (keys.size() > _rows_per_place) {
+    keys.Slice(keys, 0, _rows_per_place);
   }
   seen.rows = keys.size();
   for (auto& column : keys.data) {
@@ -108,31 +108,31 @@ void KeySampler::Look(size_t look, duckdb::DataChunk& rows, size_t read_rows) {
 KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
   static constexpr size_t kFrequentKeys = 256;
   static constexpr size_t kSlotsOfTable = size_t{1} << 16;
-  size_t looks = 0;
+  size_t places = 0;
   size_t known = 0;
   size_t runs = 0;
   size_t passed_rows = 0;
   size_t read_rows = 0;
   RowsTogether looked_at;
-  for (const auto& look : _looks) {
-    looks += look.rows != 0;
-    known += look.keys.size();
-    for (const Key& key : look.keys) {
+  for (const auto& place : _places) {
+    places += place.rows != 0;
+    known += place.keys.size();
+    for (const Key& key : place.keys) {
       runs += key.runs;
     }
-    passed_rows += look.passed_rows;
-    read_rows += look.read_rows;
-    looked_at.Add(static_cast<double>(look.rows));
+    passed_rows += place.passed_rows;
+    read_rows += place.read_rows;
+    looked_at.Add(static_cast<double>(place.rows));
   }
-  if (looks == 0) {
+  if (places == 0) {
     return {};
   }
   KeyTable table{known};
-  std::array<int64_t, kMostLooks + 1> keys_in{};
+  std::vector<int64_t> keys_in(std::max<size_t>(places, 3) + 1);
   std::vector<const Key*> frequent;
   const size_t runs_of_frequent = runs / kFrequentKeys + 2;
-  for (const auto& look : _looks) {
-    for (const Key& own : look.keys) {
+  for (const auto& place : _places) {
+    for (const Key& own : place.keys) {
       Key& key = table.Of(own.key);
       const bool is_known = key.runs >= runs_of_frequent;
       key.rows += own.rows;
@@ -140,12 +140,13 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
       if (!is_known && key.runs >= runs_of_frequent) {
         frequent.push_back(&key);
       }
-      --keys_in[key.looks];
-      ++keys_in[++key.looks];
+      --keys_in[key.places];
+      ++keys_in[++key.places];
     }
   }
-  std::erase_if(
-    frequent, [&](const Key* key) { return 2 * size_t{key->looks} <= looks; });
+  std::erase_if(frequent, [&](const Key* key) {
+    return 2 * size_t{key->places} <= places;
+  });
   if (frequent.size() > limit) {
     absl::c_nth_element(
       frequent, frequent.begin() + limit,

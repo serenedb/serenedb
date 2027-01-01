@@ -42,7 +42,6 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
 #include "server/execution/aggregate/group_counts.hpp"
-#include "server/execution/aggregate/key_sample.hpp"
 #include "server/execution/aggregate/top_groups.hpp"
 #include "server/execution/index_scan/function.hpp"
 #include "server/execution/index_scan/state.hpp"
@@ -746,34 +745,34 @@ static std::vector<uint32_t> LiveUnits(ScanGlobalState& g,
 static void ChooseFirstRead(ScanGlobalState& g, duckdb::ClientContext& context,
                             size_t threads, size_t windows) {
   static constexpr uint32_t kMostChecked = 512;
-  static constexpr size_t kUnitsPerLook = 8;
-  static constexpr size_t kPlacesPerLook = 4;
-  static constexpr size_t kFewest = irs::KeySampler::kFewestLooks;
+  static constexpr size_t kUnitsPerPlace = 4;
+  static constexpr size_t kMostPlaces = 64;
+  static constexpr size_t kFewestLooks = 4;
+  static constexpr size_t kMostLooks = 16;
   const auto step = g.units.Size() / kMostChecked + 1;
   auto units = LiveUnits(g, context, step);
   const auto live = std::min<size_t>(units.size() * step, g.units.Size());
-  if (units.size() < kFewest || live < kUnitsPerLook) {
+  if (units.size() < kFewestLooks || live < 2 * kUnitsPerPlace) {
     return;
   }
   auto& top = *g.top_groups;
   const size_t rows = g.view.version->LiveDocs() * live / g.units.Size();
-  const size_t most_passing = live < kFewest * kUnitsPerLook
+  const size_t most_passing = live < 2 * kFewestLooks * kUnitsPerPlace
                                 ? std::min(rows, top.MostRowsExpected())
                                 : rows;
   if (most_passing < top.LeastRows(threads)) {
     return;
   }
-  const auto looks = std::clamp<size_t>(
-    g.workers, kFewest,
-    std::clamp(live / kUnitsPerLook, kFewest,
-               std::min(irs::KeySampler::kMostLooks, units.size())));
-  const auto places = std::min(looks * kPlacesPerLook, units.size());
+  const auto places = std::clamp(live / kUnitsPerPlace, kFewestLooks,
+                                 std::min(kMostPlaces, units.size()));
   for (size_t i = 0; i < places; ++i) {
     std::swap(units[i],
               units[i + irs::ScatteredPlace(i + 1, units.size() - i)]);
   }
   units.resize(places);
-  top.StartLooks(context, looks, rows, threads);
+  const auto looks = std::clamp(std::min<size_t>(g.workers, places / 2),
+                                kFewestLooks, kMostLooks);
+  top.StartLooks(context, places, looks, rows, threads);
   irs::ParallelFor(context, looks, [&](size_t look) {
     LookAt(g, context, units, looks, look);
   });

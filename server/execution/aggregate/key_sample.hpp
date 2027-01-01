@@ -42,17 +42,14 @@ struct KeySample {
 
 class KeySampler {
  public:
-  static constexpr size_t kFewestLooks = 4;
-  static constexpr size_t kMostLooks = 16;
-
   KeySampler(duckdb::ClientContext& context, const GroupKeys& keys,
-             size_t looks, size_t rows_per_look)
+             size_t places, size_t rows_per_place)
     : _context{context},
       _keys{keys},
-      _rows_per_look{rows_per_look},
-      _looks(looks) {}
+      _rows_per_place{rows_per_place},
+      _places(places) {}
 
-  void Look(size_t look, duckdb::DataChunk& rows, size_t read_rows);
+  void Look(size_t place, duckdb::DataChunk& rows, size_t read_rows);
   KeySample Summarize(size_t rows_of_table, size_t limit) const;
 
  private:
@@ -60,7 +57,7 @@ class KeySampler {
     uint64_t key = 0;
     uint32_t rows = 0;
     uint16_t runs = 0;
-    uint16_t looks = 0;
+    uint16_t places = 0;
   };
 
   class KeyTable {
@@ -83,8 +80,8 @@ class KeySampler {
 
   duckdb::ClientContext& _context;
   const GroupKeys& _keys;
-  const size_t _rows_per_look;
-  std::vector<LookedAt> _looks;
+  const size_t _rows_per_place;
+  std::vector<LookedAt> _places;
 };
 
 }  // namespace irs

@@ -288,26 +288,33 @@ void LookAt(ScanGlobalState& g, duckdb::ClientContext& context,
   std::unique_ptr<FullScanner> scanner;
   duckdb::DataChunk rows;
   rows.Initialize(context, g.projected_types, is_key);
+  auto& top = *g.top_groups;
   size_t read_rows = 0;
-  size_t passed = 0;
-  for (size_t i = look; i < units.size() && passed == 0; i += looks) {
+  size_t passed_rows = 0;
+  for (size_t place = look;
+       place < units.size() && top.LooksOn(passed_rows, read_rows);
+       place += looks) {
     context.InterruptCheck();
-    l.unit = g.units.At(g.units.RunOf(units[i]), units[i]);
+    l.unit = g.units.At(g.units.RunOf(units[place]), units[place]);
     const auto window = std::min<size_t>(l.unit.rows.end - l.unit.rows.begin,
                                          STANDARD_VECTOR_SIZE);
-    read_rows += window;
-    if (!UnitLives(g, l)) {
-      continue;
+    size_t passed = 0;
+    if (UnitLives(g, l)) {
+      StartReadAhead(g, l);
+      StartUnit(g, l);
+      l.doc_end = l.doc_cursor + window;
+      scanner = MakeScanner(g, l, l.unit.seg, g.key_projections);
+      l.scanner = scanner.get();
+      passed = EmitFromUnit(g, l, rows);
     }
-    StartReadAhead(g, l);
-    StartUnit(g, l);
-    l.doc_end = l.doc_cursor + window;
-    scanner = MakeScanner(g, l, l.unit.seg, g.key_projections);
-    l.scanner = scanner.get();
-    passed = EmitFromUnit(g, l, rows);
+    rows.SetChildCardinality(passed);
+    top.Look(place, rows, window);
+    for (const auto& key : g.key_projections) {
+      rows.ResetColumn(key.output_slot);
+    }
+    read_rows += window;
+    passed_rows += passed;
   }
-  rows.SetChildCardinality(passed);
-  g.top_groups->Look(look, rows, read_rows);
 }
 
 }  // namespace sdb::connector

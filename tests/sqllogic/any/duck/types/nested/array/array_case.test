@@ -68,6 +68,20 @@ i	vals
 5	{-1,0,1}
 
 query
+SELECT i, CASE WHEN i % 2 = 0 THEN [i % 3 = 0]::BOOLEAN[1] ELSE [i > 3]::BOOLEAN[1] END AS flag,
+       CASE WHEN i % 2 = 0 THEN [i]::SMALLINT[1] ELSE [-i]::SMALLINT[1] END AS number
+FROM range(6) t(i)
+ORDER BY i;
+----
+i	flag	number
+0	{t}	{0}
+1	{f}	{-1}
+2	{f}	{2}
+3	{f}	{-3}
+4	{f}	{4}
+5	{t}	{-5}
+
+query
 SELECT i, CASE WHEN i % 2 = 0 THEN [[i, i + 1], [i + 2, i + 3]]::INT[2][2]
                ELSE [[10, 20], [30, 40]]::INT[2][2] END AS vals
 FROM range(4) t(i)

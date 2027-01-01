@@ -92,6 +92,34 @@ FROM (SELECT i, [i, i + 1]::BIGINT[2] AS pair FROM range(4097) t(i) ORDER BY i D
 n	matches
 4097	t
 
+query
+SELECT bool_and(one = [i % 3 = 0]::BOOLEAN[1]) AS one_byte,
+       bool_and(two = [i % 1000 + 1]::SMALLINT[1]) AS two_bytes,
+       bool_and(four = [i + 1]::INT[1]) AS four_bytes,
+       bool_and(six = [i % 1000 + 1, i % 1000 + 2, i % 1000 + 3]::SMALLINT[3]) AS six_bytes,
+       bool_and(twelve = [i + 1, i + 2, i + 3]::INT[3]) AS twelve_bytes
+FROM (
+    SELECT i, ([i % 2 = 0, i % 3 = 0])[2:2]::BOOLEAN[1] AS one,
+           ([i % 1000, i % 1000 + 1]::SMALLINT[])[2:2]::SMALLINT[1] AS two,
+           ([i, i + 1]::INT[])[2:2]::INT[1] AS four,
+           ([i % 1000, i % 1000 + 1, i % 1000 + 2, i % 1000 + 3]::SMALLINT[])[2:4]::SMALLINT[3] AS six,
+           ([i, i + 1, i + 2, i + 3]::INT[])[2:4]::INT[3] AS twelve
+    FROM range(5000) t(i)
+) s;
+----
+one_byte	two_bytes	four_bytes	six_bytes	twelve_bytes
+t	t	t	t	t
+
+query
+SELECT count(*) AS n, count(pair) AS pairs, bool_and(pair = [i + 1, i + 2]::BIGINT[2]) AS matches
+FROM (
+    SELECT i, (CASE WHEN i % 4 <> 0 THEN [i, i + 1, i + 2] END)[2:3]::BIGINT[2] AS pair
+    FROM range(5000) t(i)
+) s;
+----
+n	pairs	matches
+5000	3750	t
+
 statement ok
 CREATE TABLE ranges AS
 SELECT i, [i - 1, i, i + 1, i + 2] AS numbers, ['ignored', 'text ' || i, 'a text that is not inlined ' || i] AS texts,

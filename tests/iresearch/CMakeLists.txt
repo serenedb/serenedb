@@ -361,6 +361,7 @@ add_library(
     vector/dictionary_test.cpp
     vector/executor/scalar_test.cpp
     vector/immutable_strings_test.cpp
+    vector/map_test.cpp
     vector/operations/compare_test.cpp
     vector/operations/hash_test.cpp
     vector/validity_mask_test.cpp

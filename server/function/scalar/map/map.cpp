@@ -129,7 +129,10 @@ static void MapFunction(DataChunk& args, ExpressionState&, Vector& result) {
       MapVector::EvalMapInvalidReason(MapInvalidReason::NOT_ALIGNED);
     }
 
-    MapVector::EvalMapInvalidReason(key_checker.CheckRow(row_idx));
+    const auto reason = key_checker.CheckRow(row_idx);
+    if (reason != MapInvalidReason::VALID) {
+      MapVector::EvalMapInvalidReason(reason);
+    }
     for (idx_t child_idx = 0; child_idx < keys_entry.length; child_idx++) {
       sel_keys.set_index(offset + child_idx, keys_entry.offset + child_idx);
       sel_values.set_index(offset + child_idx, values_entry.offset + child_idx);

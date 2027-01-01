@@ -358,9 +358,9 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
                                          1, kMaxAheadRowGroups);
     }
   }
-  const auto passed =
-    l.produced_rows - std::exchange(l.ahead_produced, l.produced_rows);
-  if (passed * kProjectedPass < g.rg_size) {
+  const auto found = l.produced_rows + l.held_rows;
+  const auto before = std::exchange(l.ahead_found, found);
+  if (found <= before || (found - before) * kProjectedPass < g.rg_size) {
     l.projected_run = 0;
   } else if (!g.ahead_projections.empty()) {
     ++l.projected_run;

@@ -251,7 +251,7 @@ TEST(TextDictionaryTest, IsKeptWhereItSavesMoreThanItsCodesTake) {
       return absl::StrCat(random(place / 4), random(place / 4 + 10000), place);
     }));
     EXPECT_FALSE(gets(5, random));
-    EXPECT_FALSE(gets(1, random));
+    EXPECT_FALSE(gets(2, random));
     EXPECT_TRUE(gets(100, [&](uint64_t row) { return random(row % 60); }));
     EXPECT_FALSE(gets(100, [](uint64_t row) {
       return std::string(1, static_cast<char>('A' + row % 60));

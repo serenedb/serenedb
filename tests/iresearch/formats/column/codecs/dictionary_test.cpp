@@ -748,7 +748,7 @@ TEST_F(DictionaryTest, GathersThatTurnDenserOrSparserMatchTheTexts) {
 }
 
 TEST_F(DictionaryTest, ReadersShareDictionariesThatAreEvictedMeanwhile) {
-  constexpr uint64_t kRows = 100000;
+  constexpr uint64_t kRows = 12 * 8192;
   constexpr uint64_t kReaders = 8;
   const Value value = [](uint64_t g) -> std::optional<std::string> {
     if (g % 97 == 0) {

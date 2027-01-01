@@ -734,6 +734,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   uint64_t batch = 0;
   uint64_t rg_units = 0;
   uint64_t produced_rows = 0;
+  uint64_t held_rows = 0;
   duckdb::RandomEngine sample_random{-1};
   uint64_t ahead_check = std::numeric_limits<uint64_t>::max();
   uint32_t ahead_seg = std::numeric_limits<uint32_t>::max();
@@ -741,7 +742,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   uint32_t ahead_rg = 0;
   uint32_t projected_rg = 0;
   uint64_t ahead_rgs = 0;
-  uint64_t ahead_produced = 0;
+  uint64_t ahead_found = 0;
   uint64_t projected_until = std::numeric_limits<uint64_t>::max();
   uint64_t projected_rgs = 0;
   uint64_t projected_run = 0;

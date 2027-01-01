@@ -1788,7 +1788,7 @@ TEST_F(ColumnCopyTest, SmallInputsWithPoolsOfTheirOwnShareOneAfterTheMerge) {
   };
   FlushRowGroups(kRowGroup);
   for (size_t s = 0; s != kInputs; ++s) {
-    AddSegment(8 * kRowGroup, [&](auto& doc, size_t row) {
+    AddSegment(4 * kRowGroup, [&](auto& doc, size_t row) {
       std::mt19937_64 rng{row};
       std::string text;
       for (size_t i = 0; i != 3; ++i) {

@@ -71,21 +71,23 @@ const PartPlace& RowGroupParts::Add(uint64_t row_group, uint64_t column,
 }
 
 void RowGroupParts::Deliver(uint64_t row_group, size_t columns) {
-  RowGroups full;
+  RowGroup complete;
   {
     const absl::MutexLock lock{_mutex};
-    auto& open = _open[row_group];
-    if (++open.columns < columns) {
+    if (++_open[row_group].columns < columns) {
       return;
     }
-    if (_order == PartOrder::ByRowGroup) {
-      full.push_back(Take(row_group));
-    } else {
-      const auto bytes = open.bytes;
-      _complete.push_back(Take(row_group));
-      _bytes += bytes;
-    }
+    complete = Take(row_group);
   }
+  Relate(complete);
+  if (_order == PartOrder::ByColumn) {
+    const absl::MutexLock lock{_mutex};
+    _bytes += complete.bytes;
+    _complete.push_back(std::move(complete));
+    return;
+  }
+  RowGroups full;
+  full.push_back(std::move(complete));
   Write(std::move(full));
 }
 
@@ -120,7 +122,7 @@ RowGroupParts::RowGroups RowGroupParts::TakeComplete() {
 
 void RowGroupParts::Relate(RowGroup& row_group) {
   auto& waiting = row_group.parts;
-  if (waiting.size() < 2) {
+  if (std::exchange(row_group.related, true) || waiting.size() < 2) {
     return;
   }
   std::vector<codecs::EncodedPart> parts;

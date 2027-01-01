@@ -85,6 +85,10 @@ class HitBatcher {
 
   bool Ready() const noexcept { return _ready != Pending::None; }
   duckdb::idx_t Len() const noexcept { return _len; }
+  duckdb::idx_t Held() const noexcept {
+    SDB_ASSERT(!Ready());
+    return _compact ? _len - _batch : _len;
+  }
 
   bool Empty() const noexcept {
     return _ready == Pending::None && _len == 0 && !_compact;

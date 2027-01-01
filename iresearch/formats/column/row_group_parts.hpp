@@ -75,6 +75,7 @@ class RowGroupParts {
     std::vector<Waiting> parts;
     size_t bytes = 0;
     size_t columns = 0;
+    bool related = false;
   };
 
   using RowGroups = std::vector<RowGroup>;

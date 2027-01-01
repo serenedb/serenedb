@@ -267,9 +267,7 @@ void TextQuotedColumn::Size(const TextColumn& column, idx_t begin, idx_t count,
   if constexpr (RENDERED) {
     self.Render(begin, {sizes, count});
   }
-  if constexpr (QUOTING != TextQuoting::None) {
-    self.classes.resize(count);
-  }
+  self.classes.resize(count);
   const VectorRows rows(*self.row_data);
   const auto& framing = self.config;
   const auto null_size = NumericCast<uint32_t>(framing.null_text.size());

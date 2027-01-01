@@ -1,10 +1,10 @@
-# A procedure has neither a volatility nor STRICT, whether CREATE or ALTER gives it.
+# A procedure has no volatility, STRICT, COST, ROWS, PARALLEL or LEAKPROOF, whether CREATE or ALTER gives it.
 statement ok
 CREATE TABLE attr_calls (x int);
 
 control substitution on
 
-foreach attribute STRICT IMMUTABLE STABLE VOLATILE
+foreach attribute STRICT IMMUTABLE STABLE VOLATILE LEAKPROOF
 
 statement error
 CREATE PROCEDURE attr_refused(a int) ${attribute} LANGUAGE sql AS 'INSERT INTO attr_calls VALUES (1)';
@@ -14,7 +14,29 @@ db error: ERROR: invalid attribute in procedure definition
 
 endloop
 
+foreach attribute COST ROWS
+
+statement error
+CREATE PROCEDURE attr_refused(a int) ${attribute} 5 LANGUAGE sql AS 'INSERT INTO attr_calls VALUES (1)';
+----
+db error: ERROR: invalid attribute in procedure definition
+
+
+endloop
+
 control substitution off
+
+statement error
+CREATE PROCEDURE attr_refused(a int) PARALLEL SAFE LANGUAGE sql AS $$ INSERT INTO attr_calls VALUES (1) $$;
+----
+db error: ERROR: invalid attribute in procedure definition
+
+
+statement error
+CREATE PROCEDURE attr_refused(a int) NOT LEAKPROOF LANGUAGE sql AS $$ INSERT INTO attr_calls VALUES (1) $$;
+----
+db error: ERROR: invalid attribute in procedure definition
+
 
 statement error
 CREATE PROCEDURE attr_refused(a int) CALLED ON NULL INPUT LANGUAGE sql AS $$ INSERT INTO attr_calls VALUES (1) $$;
@@ -33,6 +55,36 @@ CREATE PROCEDURE attr_kept(a int) SECURITY DEFINER LANGUAGE sql AS $$ INSERT INT
 
 statement error
 CREATE OR REPLACE PROCEDURE attr_kept(a int) STRICT LANGUAGE sql AS $$ INSERT INTO attr_calls VALUES (0) $$;
+----
+db error: ERROR: invalid attribute in procedure definition
+
+
+control substitution on
+
+foreach attribute STRICT IMMUTABLE LEAKPROOF
+
+statement error
+ALTER PROCEDURE attr_kept(int) ${attribute};
+----
+db error: ERROR: invalid attribute in procedure definition
+
+
+endloop
+
+foreach attribute COST ROWS
+
+statement error
+ALTER ROUTINE attr_kept(int) ${attribute} 5;
+----
+db error: ERROR: invalid attribute in procedure definition
+
+
+endloop
+
+control substitution off
+
+statement error
+ALTER PROCEDURE attr_kept(int) SECURITY INVOKER PARALLEL SAFE;
 ----
 db error: ERROR: invalid attribute in procedure definition
 

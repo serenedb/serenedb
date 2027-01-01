@@ -86,7 +86,8 @@ std::vector<ResultColumn> OutputsOf(const FunctionDefinition& function) {
 void TakeAttributes(Binder& binder, const FunctionAttributes& given,
                     FunctionDefinition& definition) {
   if (definition.type == FunctionDefinition::Type::Procedure &&
-      (given.volatility || given.strict)) {
+      (given.volatility || given.strict || given.cost || given.rows ||
+       given.parallel || given.leakproof)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
                     ERR_MSG("invalid attribute in procedure definition"));
   }

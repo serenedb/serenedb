@@ -13,7 +13,6 @@
 
 #include <span>
 
-#include "iresearch/types/cast/variant/to_variant_fwd.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"

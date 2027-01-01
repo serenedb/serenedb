@@ -9,121 +9,462 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/types/cast/variant/to_variant.hpp"
-
-#include <limits>
+#include <magic_enum/magic_enum.hpp>
+#include <memory>
+#include <utility>
+#include <vector>
 
 #include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/types/variant/builder.hpp"
+#include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/types/variant/utils.hpp"
-#include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/row_keys.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/shredded.hpp"
-#include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
-#include "iresearch/vector/variant.hpp"
+#include "iresearch/vector/union.hpp"
 
 namespace duckdb {
 namespace variant {
+namespace {
 
-void InitializeOffsets(DataChunk& offsets, idx_t count) {
-  auto keys = OffsetData::GetKeys(offsets);
-  auto children = OffsetData::GetChildren(offsets);
-  auto values = OffsetData::GetValues(offsets);
-  auto blob = OffsetData::GetBlob(offsets);
-  for (idx_t i = 0; i < count; i++) {
-    keys[i] = 0;
-    children[i] = 0;
-    values[i] = 0;
-    blob[i] = 0;
-  }
-}
+class Source {
+ public:
+  virtual ~Source() = default;
 
-static void InitializeVariants(DataChunk& offsets, Vector& result,
-                               SelectionVector& keys_selvec, idx_t& selvec_size,
-                               OrderedOwningStringMap<uint32_t>& dictionary) {
-  auto& keys = VariantVector::GetKeys(result);
-  auto keys_data = FlatVector::GetDataMutable<list_entry_t>(keys);
+  virtual bool Emit(idx_t row, VariantBuilder& builder) = 0;
+  virtual void EmitElements(list_entry_t rows, VariantBuilder& builder) = 0;
+};
 
-  auto& children = VariantVector::GetChildren(result);
-  auto children_data = FlatVector::GetDataMutable<list_entry_t>(children);
+using source_t = std::unique_ptr<Source>;
 
-  auto& values = VariantVector::GetValues(result);
-  auto values_data = FlatVector::GetDataMutable<list_entry_t>(values);
+source_t ReadColumn(Vector& column, JSONTreeParser& parser);
 
-  auto& blob = VariantVector::GetData(result);
-  auto blob_data = FlatVector::GetDataMutable<string_t>(blob);
-
-  idx_t keys_offset = 0;
-  idx_t children_offset = 0;
-  idx_t values_offset = 0;
-
-  auto keys_sizes = OffsetData::GetKeys(offsets);
-  auto children_sizes = OffsetData::GetChildren(offsets);
-  auto values_sizes = OffsetData::GetValues(offsets);
-  auto blob_sizes = OffsetData::GetBlob(offsets);
-  for (idx_t i = 0; i < offsets.size(); i++) {
-    auto& keys_entry = keys_data[i];
-    auto& children_entry = children_data[i];
-    auto& values_entry = values_data[i];
-
-    //! keys
-    keys_entry.length = keys_sizes[i];
-    keys_entry.offset = keys_offset;
-    keys_offset += keys_entry.length;
-
-    //! children
-    children_entry.length = children_sizes[i];
-    children_entry.offset = children_offset;
-    children_offset += children_entry.length;
-
-    //! values
-    values_entry.length = values_sizes[i];
-    values_entry.offset = values_offset;
-    values_offset += values_entry.length;
-
-    //! value
-    if (blob_sizes[i] > string_t::MAX_STRING_SIZE) [[unlikely]] {
-      VariantUtils::ThrowRowTooLarge();
+template<typename SOURCE>
+class SourceOf : public Source {
+ public:
+  void EmitElements(const list_entry_t rows, VariantBuilder& builder) override {
+    auto& source = static_cast<SOURCE&>(*this);
+    const auto block = builder.BeginArray(rows.length);
+    for (idx_t i = 0; i < rows.length; i++) {
+      builder.BeginChild(block, i);
+      if (source.SOURCE::Emit(rows.offset + i, builder)) {
+        builder.EmitNull();
+      }
     }
-    blob_data[i] = StringVector::EmptyString(blob, blob_sizes[i]);
+  }
+};
+
+class NullSource final : public SourceOf<NullSource> {
+ public:
+  bool Emit(idx_t, VariantBuilder&) final { return true; }
+};
+
+template<typename T, VariantLogicalType TYPE_ID, typename PAYLOAD>
+class ValueSource final : public SourceOf<ValueSource<T, TYPE_ID, PAYLOAD>> {
+  static constexpr bool COPIES_BYTES = std::is_same_v<PAYLOAD, PlainPayload> &&
+                                       !std::is_same_v<T, bool> &&
+                                       !std::is_same_v<T, string_t>;
+
+ public:
+  ValueSource(const Vector& column, const PAYLOAD& payload) : payload(payload) {
+    column.ToUnifiedFormat(format);
+    values = format.GetData<T>();
   }
 
-  //! Reserve for the children of the lists
-  ListVector::Reserve(keys, keys_offset);
-  ListVector::Reserve(children, children_offset);
-  ListVector::Reserve(values, values_offset);
+  bool Emit(const idx_t row, VariantBuilder& builder) final {
+    const auto index = format.sel->get_index(row);
+    if (!format.validity.RowIsValid(index)) {
+      return true;
+    }
+    builder.Emit(TypeOf(values[index]), values[index], payload);
+    return false;
+  }
 
-  //! Set list sizes
-  ListVector::SetListSize(keys, keys_offset);
-  ListVector::SetListSize(children, children_offset);
-  ListVector::SetListSize(values, values_offset);
+  void EmitElements(const list_entry_t rows, VariantBuilder& builder) final {
+    if constexpr (COPIES_BYTES) {
+      if (!format.sel->IsSet() && !format.validity.CanHaveNull()) {
+        builder.EmitArrayOf(TYPE_ID, values + rows.offset, rows.length);
+        return;
+      }
+    }
+    SourceOf<ValueSource>::EmitElements(rows, builder);
+  }
 
-  keys_selvec.Initialize(keys_offset);
-  selvec_size = keys_offset;
+ private:
+  static VariantLogicalType TypeOf(const T& value) {
+    if constexpr (std::is_same_v<T, bool>) {
+      return value ? VariantLogicalType::BOOL_TRUE
+                   : VariantLogicalType::BOOL_FALSE;
+    } else {
+      return TYPE_ID;
+    }
+  }
+
+  UnifiedVectorFormat format;
+  const T* values;
+  const PAYLOAD payload;
+};
+
+template<bool HAS_KEYS>
+class FieldsSource final : public SourceOf<FieldsSource<HAS_KEYS>> {
+ public:
+  FieldsSource(Vector& column, JSONTreeParser& parser)
+    : type(column.GetType()) {
+    column.ToUnifiedFormat(format);
+    auto& children = StructVector::GetEntries(column);
+    fields.reserve(children.size());
+    for (auto& child : children) {
+      fields.push_back(ReadColumn(child, parser));
+    }
+  }
+
+  bool Emit(const idx_t row, VariantBuilder& builder) final {
+    if (!format.validity.RowIsValid(format.sel->get_index(row))) {
+      return true;
+    }
+    const auto block = HAS_KEYS ? builder.BeginObject(fields.size())
+                                : builder.BeginArray(fields.size());
+    if constexpr (HAS_KEYS) {
+      const auto& names = StructType::GetChildTypes(type);
+      for (idx_t i = 0; i < fields.size(); i++) {
+        builder.SetKey(block, i, string_t(names[i].first.GetIdentifierName()));
+      }
+    }
+    for (idx_t i = 0; i < fields.size(); i++) {
+      builder.BeginChild(block, i);
+      if (fields[i]->Emit(row, builder)) {
+        builder.EmitNull();
+      }
+    }
+    return false;
+  }
+
+ private:
+  const LogicalType& type;
+  UnifiedVectorFormat format;
+  std::vector<source_t> fields;
+};
+
+template<bool HAS_FIXED_SIZE>
+class ElementsSource final : public SourceOf<ElementsSource<HAS_FIXED_SIZE>> {
+ public:
+  ElementsSource(const Vector& column, Vector& child, idx_t size,
+                 JSONTreeParser& parser)
+    : size(size), elements(ReadColumn(child, parser)) {
+    column.ToUnifiedFormat(format);
+  }
+
+  bool Emit(const idx_t row, VariantBuilder& builder) final {
+    const auto index = format.sel->get_index(row);
+    if (!format.validity.RowIsValid(index)) {
+      return true;
+    }
+    elements->EmitElements(HAS_FIXED_SIZE
+                             ? list_entry_t(index * size, size)
+                             : format.GetData<list_entry_t>()[index],
+                           builder);
+    return false;
+  }
+
+ private:
+  UnifiedVectorFormat format;
+  const idx_t size;
+  const source_t elements;
+};
+
+class UnionSource final : public SourceOf<UnionSource> {
+ public:
+  UnionSource(Vector& column, JSONTreeParser& parser)
+    : tags(UnionVector::GetTags(column).Values<union_tag_t>()) {
+    const auto count = UnionType::GetMemberCount(column.GetType());
+    members.reserve(count);
+    for (idx_t i = 0; i < count; i++) {
+      members.push_back(ReadColumn(UnionVector::GetMember(column, i), parser));
+    }
+  }
+
+  bool Emit(const idx_t row, VariantBuilder& builder) final {
+    const auto tag = tags[row];
+    return !tag.IsValid() || members[tag.GetValue()]->Emit(row, builder);
+  }
+
+ private:
+  const VectorIterator<union_tag_t> tags;
+  std::vector<source_t> members;
+};
+
+class VariantSource final : public SourceOf<VariantSource> {
+ public:
+  explicit VariantSource(const Vector& column) : variants(column) {}
+
+  bool Emit(const idx_t row, VariantBuilder& builder) final {
+    const auto root = variants.Root(row);
+    if (root.IsNull()) {
+      return true;
+    }
+    emitter.Emit(root, builder);
+    return false;
+  }
+
+ private:
+  const VariantIterator variants;
+  VariantEmitter<VariantNode> emitter;
+};
+
+class JSONSource final : public SourceOf<JSONSource> {
+ public:
+  JSONSource(const Vector& column, JSONTreeParser& parser) : parser(parser) {
+    column.ToUnifiedFormat(format);
+    texts = format.GetData<string_t>();
+  }
+
+  bool Emit(const idx_t row, VariantBuilder& builder) final {
+    const auto index = format.sel->get_index(row);
+    if (!format.validity.RowIsValid(index)) {
+      return true;
+    }
+    JSONParseError error;
+    const auto& text = texts[index];
+    const auto* root =
+      parser.ParseBorrowed(text.GetData(), text.GetSize(), error);
+    if (!root || root->type == JSONValueType::JSON_NULL) {
+      return true;
+    }
+    std::swap(last_objects, objects);
+    objects.clear();
+    Begin(*root, builder);
+    while (!containers.empty()) {
+      auto& container = containers.back();
+      if (container.index == container.count) {
+        members.resize(members.size() - container.members);
+        containers.pop_back();
+        continue;
+      }
+      const auto i = container.index++;
+      builder.BeginChild(container.block, i);
+      const auto* value =
+        container.members != 0
+          ? members[members.size() - container.members + i].value
+          : container.next + container.is_object;
+      container.next = value->Next();
+      Begin(*value, builder);
+    }
+    return false;
+  }
+
+ private:
+  struct Member {
+    string_t key;
+    const JSONNode* value;
+  };
+
+  struct Object {
+    idx_t slots;
+    uint32_t count;
+  };
+
+  struct Container {
+    const JSONNode* next;
+    idx_t block;
+    uint32_t count;
+    uint32_t index;
+    uint32_t members;
+    bool is_object;
+  };
+
+  bool HasKeysOf(const JSONNode& object, const Object& last,
+                 const VariantBuilder& builder) const {
+    if (last.count != object.size) {
+      return false;
+    }
+    const auto* slot = builder.key_slots.data() + last.slots;
+    for (const auto& key : object.Keys()) {
+      if (builder.keys[*slot++].AsView() != key.GetString()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void AddMembers(const JSONNode& object) {
+    const auto begin = members.size();
+    numbers.Start(object.size);
+    for (const auto& key : object.Keys()) {
+      const Member member{string_t(key.GetString()), &key + 1};
+      const auto position =
+        begin + numbers.NumberOf(
+                  member.key, members.size() - begin,
+                  [&](size_t number) { return members[begin + number].key; });
+      if (position == members.size()) {
+        members.push_back(member);
+      } else {
+        members[position].value = member.value;
+      }
+    }
+  }
+
+  void BeginObject(const JSONNode& object, VariantBuilder& builder) {
+    const auto slots = builder.key_slots.size();
+    const auto number = objects.size();
+    if (number < last_objects.size() &&
+        HasKeysOf(object, last_objects[number], builder)) {
+      const auto block = builder.BeginObject(object.size);
+      std::copy_n(builder.key_slots.data() + last_objects[number].slots,
+                  object.size, builder.key_slots.data() + slots);
+      objects.push_back({slots, object.size});
+      containers.push_back({object.First(), block, object.size, 0, 0, true});
+      return;
+    }
+    const auto begin = members.size();
+    AddMembers(object);
+    const auto count = static_cast<uint32_t>(members.size() - begin);
+    const auto block = builder.BeginObject(count);
+    for (uint32_t i = 0; i < count; i++) {
+      builder.SetKey(block, i, members[begin + i].key);
+    }
+    const bool is_distinct = count == object.size;
+    if (is_distinct) {
+      members.resize(begin);
+    }
+    objects.push_back({slots, is_distinct ? count : REPEATS_KEYS});
+    containers.push_back(
+      {object.First(), block, count, 0, is_distinct ? 0 : count, true});
+  }
+
+  void Begin(const JSONNode& node, VariantBuilder& builder) {
+    switch (node.type) {
+      case JSONValueType::JSON_NULL:
+        builder.EmitNull();
+        break;
+      case JSONValueType::ARRAY:
+        containers.push_back({node.First(), builder.BeginArray(node.size),
+                              node.size, 0, 0, false});
+        break;
+      case JSONValueType::OBJECT:
+        BeginObject(node, builder);
+        break;
+      case JSONValueType::STRING:
+        builder.Emit(VariantLogicalType::VARCHAR, node.GetString());
+        break;
+      case JSONValueType::BOOLEAN:
+        builder.EmitBool(node.boolean);
+        break;
+      case JSONValueType::UNSIGNED_INTEGER:
+        builder.Emit(VariantLogicalType::UINT64, node.unsigned_integer);
+        break;
+      case JSONValueType::SIGNED_INTEGER:
+        builder.Emit(VariantLogicalType::INT64, node.signed_integer);
+        break;
+      case JSONValueType::DOUBLE:
+      case JSONValueType::RAW:
+        builder.Emit(VariantLogicalType::DOUBLE, node.GetNumber());
+        break;
+      default:
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Unknown JSON value type in a cast to VARIANT"));
+    }
+  }
+
+  static constexpr uint32_t REPEATS_KEYS = std::numeric_limits<uint32_t>::max();
+
+  JSONTreeParser& parser;
+  UnifiedVectorFormat format;
+  const string_t* texts;
+  std::vector<Container> containers;
+  std::vector<Member> members;
+  std::vector<Object> objects;
+  std::vector<Object> last_objects;
+  irs::containers::RowKeys<string_t> numbers;
+};
+
+source_t ReadValues(Vector& column) {
+  const auto& type = column.GetType();
+  return irs::ResolveOr<FixedVariantTypes::Join<TextVariantTypes>>(
+    VariantTypes::FromSQL(type.id()),
+    [&]<typename T, VariantLogicalType TYPE_ID> -> source_t {
+      return std::make_unique<ValueSource<T, TYPE_ID, PlainPayload>>(
+        column, PlainPayload{});
+    },
+    [&] -> source_t {
+      switch (type.id()) {
+        case LogicalTypeId::SQLNULL:
+          return std::make_unique<NullSource>();
+        case LogicalTypeId::BOOLEAN:
+          return std::make_unique<
+            ValueSource<bool, VariantLogicalType::BOOL_TRUE, PlainPayload>>(
+            column, PlainPayload{});
+        case LogicalTypeId::CHAR:
+          return std::make_unique<
+            ValueSource<string_t, VariantLogicalType::VARCHAR, PlainPayload>>(
+            column, PlainPayload{});
+        case LogicalTypeId::DECIMAL:
+          return irs::Resolve<DecimalTypes>(
+            type.InternalType(), [&]<typename T> -> source_t {
+              return std::make_unique<
+                ValueSource<T, VariantLogicalType::DECIMAL, DecimalPayload>>(
+                column, DecimalPayload{DecimalType::GetWidth(type),
+                                       DecimalType::GetScale(type)});
+            });
+        case LogicalTypeId::ENUM: {
+          const auto& names = EnumType::GetValuesInsertOrder(type);
+          return irs::Resolve<EnumTypes>(
+            type.InternalType(), [&]<typename T> -> source_t {
+              return std::make_unique<
+                ValueSource<T, VariantLogicalType::VARCHAR, EnumPayload>>(
+                column, EnumPayload{FlatVector::GetData<string_t>(names)});
+            });
+        }
+        case LogicalTypeId::TYPE:
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                          ERR_MSG("Cannot convert TYPE to VARIANT"));
+        default:
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Invalid LogicalType (", magic_enum::enum_name(type.id()),
+                    ") in a cast to VARIANT"));
+      }
+    });
 }
 
-static bool GatherOffsetsAndSizes(ToVariantSourceData& source,
-                                  ToVariantGlobalResultData& result,
-                                  idx_t count) {
-  InitializeOffsets(result.offsets, count);
-  //! First pass - collect sizes/offsets
-  return ConvertToVariant<false>(source, result, count, nullptr, nullptr, true);
-}
-
-static bool WriteVariantResultData(ToVariantSourceData& source,
-                                   ToVariantGlobalResultData& result,
-                                   idx_t count) {
-  InitializeOffsets(result.offsets, count);
-  //! Second pass - actually construct the variants
-  return ConvertToVariant<true>(source, result, count, nullptr, nullptr, true);
+source_t ReadColumn(Vector& column, JSONTreeParser& parser) {
+  const auto& type = column.GetType();
+  switch (type.id()) {
+    case LogicalTypeId::MAP:
+    case LogicalTypeId::LIST:
+      return std::make_unique<ElementsSource<false>>(
+        column, ListVector::GetChildMutable(column), 0, parser);
+    case LogicalTypeId::ARRAY:
+      return std::make_unique<ElementsSource<true>>(
+        column, ArrayVector::GetChildMutable(column), ArrayType::GetSize(type),
+        parser);
+    case LogicalTypeId::STRUCT:
+      return std::make_unique<FieldsSource<true>>(column, parser);
+    case LogicalTypeId::TUPLE:
+      return std::make_unique<FieldsSource<false>>(column, parser);
+    case LogicalTypeId::UNION:
+      return std::make_unique<UnionSource>(column, parser);
+    case LogicalTypeId::VARIANT:
+      return std::make_unique<VariantSource>(column);
+    default:
+      if (type.IsJSONType()) {
+        return std::make_unique<JSONSource>(column, parser);
+      }
+      return ReadValues(column);
+  }
 }
 
 struct VariantCastData : BoundCastData {
@@ -139,11 +480,11 @@ struct VariantCastData : BoundCastData {
 
 struct VariantLocalData : FunctionLocalState {
   VariantLocalData(const LogicalType& shredded_type, Allocator& allocator)
-    : json_inputs(JSON_TYPE_READ_FLAGS, allocator) {
+    : parser(JSON_TYPE_READ_FLAGS, allocator) {
     Initialize(shredded_type, STANDARD_VECTOR_SIZE);
   }
 
-  JSONVariantInputs json_inputs;
+  JSONTreeParser parser;
 
   void Initialize(const LogicalType& shredded_type, idx_t new_capacity) {
     capacity = new_capacity;
@@ -175,7 +516,7 @@ std::unique_ptr<FunctionLocalState> CastToVariantLocalState(
   return std::make_unique<VariantLocalData>(cast_data.shredded_type, allocator);
 }
 
-static bool SupportsShreddedCast(const LogicalType& type) {
+bool SupportsShreddedCast(const LogicalType& type) {
   return !TypeVisitor::Contains(type, [](const LogicalType& part) {
     return part.id() == LogicalTypeId::STRUCT
              ? StructType::GetChildTypes(part).empty()
@@ -183,8 +524,8 @@ static bool SupportsShreddedCast(const LogicalType& type) {
   });
 }
 
-static void ShreddedVectorReference(const Vector& source, Vector& result,
-                                    idx_t count) {
+void ShreddedVectorReference(const Vector& source, Vector& result,
+                             idx_t count) {
   if (source.GetType().id() == LogicalTypeId::STRUCT) {
     // source is "{<children>}", target is "{typed value STRUCT(<children>)}"
     // go into the "typed_value"
@@ -205,8 +546,8 @@ static void ShreddedVectorReference(const Vector& source, Vector& result,
   result.Reinterpret(source);
 }
 
-static bool TryToShreddedCast(Vector& source, Vector& result, idx_t count,
-                              CastParameters& parameters) {
+bool TryToShreddedCast(Vector& source, Vector& result, idx_t count,
+                       CastParameters& parameters) {
   if (!SupportsShreddedCast(source.GetType())) {
     return false;
   }
@@ -221,72 +562,18 @@ static bool TryToShreddedCast(Vector& source, Vector& result, idx_t count,
   return true;
 }
 
-static bool CastToVARIANT(Vector& source, Vector& result, idx_t count,
-                          CastParameters& parameters) {
-  if (!count) {
-    return true;
-  }
-  if (TryToShreddedCast(source, result, count, parameters)) {
+bool CastToVARIANT(Vector& source, Vector& result, idx_t count,
+                   CastParameters& parameters) {
+  if (count == 0 || TryToShreddedCast(source, result, count, parameters)) {
     return true;
   }
   auto& local_data = downCast<VariantLocalData>(*parameters.local_state);
-  DataChunk offsets;
-  offsets.Initialize(Allocator::DefaultAllocator(),
-                     {LogicalType::UINTEGER, LogicalType::UINTEGER,
-                      LogicalType::UINTEGER, LogicalType::UBIGINT},
-                     count);
-  offsets.SetChildCardinality(count);
-  auto& keys = VariantVector::GetKeys(result);
-  auto& keys_entry = ListVector::GetChildMutable(keys);
-
-  //! Initialize the dictionary
-  OrderedOwningStringMap<uint32_t> dictionary(
-    StringVector::GetStringAllocator(keys_entry));
-  SelectionVector keys_selvec;
-  ToVariantSourceData source_data(source);
-
-  {
-    VariantVectorData variant_data(result);
-    local_data.json_inputs.Start();
-    ToVariantGlobalResultData result_data(variant_data, offsets, dictionary,
-                                          keys_selvec, local_data.json_inputs);
-    if (!GatherOffsetsAndSizes(source_data, result_data, count)) {
-      return false;
-    }
-  }
-
-  //! This resizes the lists, invalidating the "GetData" results stored in
-  //! VariantVectorData
-  idx_t keys_selvec_size;
-  InitializeVariants(offsets, result, keys_selvec, keys_selvec_size,
-                     dictionary);
-
-  {
-    VariantVectorData variant_data(result);
-    local_data.json_inputs.Rewind();
-    ToVariantGlobalResultData result_data(variant_data, offsets, dictionary,
-                                          keys_selvec, local_data.json_inputs);
-    if (!WriteVariantResultData(source_data, result_data, count)) {
-      return false;
-    }
-  }
-
-  VariantUtils::FinalizeVariantKeys(result, dictionary, keys_selvec,
-                                    keys_selvec_size);
-  //! Finalize the 'data'
-  auto& blob = VariantVector::GetData(result);
-  auto blob_data = FlatVector::GetDataMutable<string_t>(blob);
-  auto blob_offsets = OffsetData::GetBlob(offsets);
-  for (idx_t i = 0; i < count; i++) {
-    auto size = blob_offsets[i];
-    blob_data[i].SetSizeAndFinalize(size, size);
-  }
-
-  keys_entry.Slice(keys_selvec, keys_selvec_size);
-  result.Verify();
+  const auto column = ReadColumn(source, local_data.parser);
+  BuildVariant(*column, count, result);
   return true;
 }
 
+}  // namespace
 }  // namespace variant
 
 BoundCastInfo DefaultCasts::ImplicitToVariantCast(BindCastInput& input,

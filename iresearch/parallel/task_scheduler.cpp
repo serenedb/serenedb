@@ -264,7 +264,7 @@ bool TaskScheduler::GetTaskFromProducer(ProducerToken& token,
 void TaskScheduler::Wake(idx_t count, optional_ptr<SchedulerAccount> account) {
   const auto slots = target.load(std::memory_order_relaxed);
   const auto pending = waking.load(std::memory_order_relaxed);
-  const auto busy = running.load(std::memory_order_relaxed) + pending;
+  const auto busy = running.load(std::memory_order_seq_cst) + pending;
   const auto queued = queue.GetTasksInQueue();
   count = std::min<idx_t>(count, slots > busy ? slots - busy : 0);
   count = std::min<idx_t>(count, queued > pending ? queued - pending : 0);
@@ -471,15 +471,20 @@ void TaskScheduler::ReleaseClaims(SchedulerWorker& worker, bool wake) {
 }
 
 void TaskScheduler::Unbind(SchedulerWorker& worker) {
+  if (std::exchange(worker.holds_slot, false)) {
+    running.fetch_sub(1, std::memory_order_seq_cst);
+  }
   ReleaseHandoff(worker);
+  const bool gave_way = worker.rotate;
   Leave(worker);
-  if (worker.arrival_leave) {
+  if (gave_way) {
     {
       const absl::MutexLock guard(queue.lock);
       queue.Refresh();
     }
-    worker.arrival_leave = false;
-    queue.Arrived();
+    if (std::exchange(worker.arrival_leave, false)) {
+      queue.Arrived();
+    }
   }
 }
 
@@ -493,8 +498,6 @@ void TaskScheduler::Arrive(SchedulerWorker& worker) {
 bool TaskScheduler::TakeTask(SchedulerWorker& worker,
                              std::shared_ptr<Task>& task) {
   if (worker.spare && RetireSpare(worker, false)) {
-    Arrive(worker);
-    Unbind(worker);
     return false;
   }
   if (worker.handoff) {
@@ -506,36 +509,31 @@ bool TaskScheduler::TakeTask(SchedulerWorker& worker,
     }
     ReleaseHandoff(worker);
   }
-  if (worker.rotate) {
-    Arrive(worker);
-    if (!Rebind(worker)) {
-      return false;
-    }
-  }
-  while (true) {
-    if (running.load(std::memory_order_relaxed) >=
-        target.load(std::memory_order_relaxed)) {
+  while (running.load(std::memory_order_relaxed) - worker.holds_slot <
+         target.load(std::memory_order_relaxed)) {
+    if (!worker.rotate && worker.account &&
+        queue.Dequeue(*worker.account, task)) {
+      if (!std::exchange(worker.holds_slot, true)) {
+        running.fetch_add(1, std::memory_order_relaxed);
+      }
       Arrive(worker);
-      Unbind(worker);
-      return false;
-    }
-    if (worker.account && queue.Dequeue(*worker.account, task)) {
-      const auto busy = running.fetch_add(1, std::memory_order_relaxed) + 1;
-      Arrive(worker);
-      worker.holds_slot = true;
       worker.idle_phase = 0;
       if (queue.GetTasksInQueue() > 0 &&
           waking.load(std::memory_order_relaxed) == 0 &&
-          busy < target.load(std::memory_order_relaxed)) {
+          running.load(std::memory_order_relaxed) <
+            target.load(std::memory_order_relaxed)) {
         Wake(1, worker.account.get());
       }
       return true;
     }
     Arrive(worker);
     if (!Rebind(worker)) {
-      return false;
+      break;
     }
   }
+  Arrive(worker);
+  Unbind(worker);
+  return false;
 }
 
 bool TaskScheduler::TakeStarted(std::shared_ptr<Task>& task) {
@@ -593,10 +591,6 @@ void TaskScheduler::RunTask(SchedulerWorker& worker,
     result = task->Execute(TaskExecutionMode::PROCESS_PARTIAL);
     worker.bound_used += std::max<int64_t>(
       TimePoint::Now() - worker.slice_start - worker.blocked_ticks, 0);
-    if (worker.holds_slot) {
-      running.fetch_sub(1, std::memory_order_relaxed);
-      worker.holds_slot = false;
-    }
   }
   worker.in_task = false;
   if (!blocking && worker.bound_used >= MinSliceTicks()) {
@@ -872,7 +866,7 @@ void TaskScheduler::WorkerLoop(std::atomic<bool>* marker, bool spare) {
   current_worker = &worker;
   // loop until the marker is set to false
   while (*marker) {
-    if (TakeStarted(task)) {
+    if (!worker.holds_slot && TakeStarted(task)) {
       RunStarted(worker, task);
       continue;
     }
@@ -884,11 +878,14 @@ void TaskScheduler::WorkerLoop(std::atomic<bool>* marker, bool spare) {
       break;
     }
   }
+  Arrive(worker);
+  Unbind(worker);
+  if (queue.HasListed() && queue.HasQueuedTasks()) {
+    Wake(1, nullptr);
+  }
   while (TakeStarted(task)) {
     RunStarted(worker, task);
   }
-  Arrive(worker);
-  Unbind(worker);
   if (spare && !worker.retired) {
     spares.fetch_sub(1, std::memory_order_relaxed);
   }

@@ -70,10 +70,11 @@ def _cancellable_files(ctx):
     for path, rel in sqllogic.sdb_tests(ctx, True):
         if sqllogic.CORPUS in rel or path.name.endswith(".gen.test"):
             continue
-        if sqllogic.changes_the_server(path):
+        text = path.read_text(errors="replace")
+        if sqllogic.SERVER_WIDE.search(text):
             continue
         try:
-            if sqllogic.service_fixture_names(path, False):
+            if sqllogic.service_fixture_names(path, False, text):
                 continue
         except ValueError:
             continue

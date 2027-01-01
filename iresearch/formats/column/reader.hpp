@@ -181,6 +181,7 @@ class ColumnReader {
     };
     Fetch fetch;
     BlockWindow fetch_window{};
+    uint64_t fetch_lead = 0;
     std::vector<Fetch> retired_fetches;
     std::vector<ScanState> retired_states;
   };
@@ -517,8 +518,8 @@ class ColumnReader {
                        bool leaves_out) const noexcept;
   size_t InMemoryUntil(size_t block, const duckdb::InputFile& file,
                        const ScanState& s, bool leaves_out) const noexcept;
-  void AskAhead(size_t last, const duckdb::InputFile& file, ScanState& s,
-                bool leaves_out) const noexcept;
+  void AskAhead(size_t last, uint64_t most, const duckdb::InputFile& file,
+                ScanState& s, bool leaves_out) const noexcept;
   struct BlockReads {
     bool codes = true;
     bool texts = true;

@@ -3324,32 +3324,42 @@ TEST_F(ColumnReaderTest, ScansAskForNeighboursTogether) {
   const auto& col = *r.Column(kField);
   ASSERT_EQ(col.DataBlocks().size(), kRows / kRowGroup);
 
-  const auto expect_few_requests = [&](const auto& read_window) {
-    ASSERT_NO_FATAL_FAILURE(mapping.DropAll());
+  const auto asked_for = [&](uint64_t rows, const auto& read_window) {
+    EXPECT_NO_FATAL_FAILURE(mapping.DropAll());
     duckdb::PageResidency::Invalidate();
     mapping.prefetched.clear();
     mapping.faults = 0;
     auto state = col.InitScan(r.Ctx());
-    for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
+    for (uint64_t pos = 0; pos < rows; pos += STANDARD_VECTOR_SIZE) {
       duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
       read_window(state, pos, out);
     }
     EXPECT_EQ(mapping.faults, 0);
-    EXPECT_LT(mapping.prefetched.size() * 16, col.DataBlocks().size());
+    return absl::c_accumulate(mapping.prefetched, uint64_t{0},
+                              [](uint64_t sum, const PrefetchRange& range) {
+                                return sum + range.size;
+                              });
   };
-  expect_few_requests([&](auto& state, uint64_t pos, duckdb::Vector& out) {
+  const auto every_row = [&](auto& state, uint64_t pos, duckdb::Vector& out) {
     col.Scan(state, out, STANDARD_VECTOR_SIZE);
     for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; k += 97) {
       ASSERT_EQ(duckdb::FlatVector::GetData<int64_t>(out)[k], value_of(pos + k))
         << "row " << pos + k;
     }
-  });
-  expect_few_requests([&](auto& state, uint64_t pos, duckdb::Vector& out) {
+  };
+  const auto one_row = [&](auto& state, uint64_t pos, duckdb::Vector& out) {
     duckdb::SelectionVector row{1};
     row.set_index(0, 97);
     col.GatherDense(state, pos, row, 1, STANDARD_VECTOR_SIZE, out);
     ASSERT_EQ(duckdb::FlatVector::GetData<int64_t>(out)[0], value_of(pos + 97));
-  });
+  };
+  asked_for(kRows, every_row);
+  EXPECT_LT(mapping.prefetched.size() * 16, col.DataBlocks().size());
+  asked_for(kRows, one_row);
+  EXPECT_LT(mapping.prefetched.size() * 16, col.DataBlocks().size());
+
+  constexpr uint64_t kStop = 3 * kRowGroup;
+  EXPECT_LE(asked_for(kStop, one_row), 2 * kStop * sizeof(int64_t));
 }
 
 class RemoteColumnTest : public TestBase {

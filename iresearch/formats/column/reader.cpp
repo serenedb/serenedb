@@ -431,9 +431,9 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     return;
   }
   const bool fetches_on =
-    s->fetch_window.end != 0 && s->fetch_window.block + 1 == block;
-  const bool sequential = (block != 0 || knows_place) &&
-                          (s->opened_block + 1 == block || fetches_on);
+    s->fetch_lead != 0 && s->fetch_window.block + 1 == block;
+  const bool sequential =
+    (block != 0 || knows_place) && (s->opened_block + 1 == block || fetches_on);
   const auto last = sequential ? _segments.size() : block + 1;
   const auto with_bytes = [&](size_t b) {
     while (b < last && _segments[b].byte_size == 0) {
@@ -451,7 +451,9 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   const bool overlaps = leaves_out && s->distinct;
   if (next == from || (overlaps && next < last &&
                        !IsWarm(*file, RangesOf(next, *s, leaves_out)))) {
-    AskAhead(last, *file, *s, leaves_out);
+    constexpr uint64_t kMost = duckdb::InputFile::MAX_HINT;
+    AskAhead(last, fetches_on ? s->fetch_lead : kMost, *file, *s, leaves_out);
+    s->fetch_lead = std::min(2 * s->fetch_lead, kMost);
   }
   s->ask_at = overlaps ? from : s->advised_end;
 }
@@ -510,8 +512,9 @@ size_t ColumnReader::InMemoryUntil(size_t block, const duckdb::InputFile& file,
   return block;
 }
 
-void ColumnReader::AskAhead(size_t last, const duckdb::InputFile& file,
-                            ScanState& s, bool leaves_out) const noexcept {
+void ColumnReader::AskAhead(size_t last, uint64_t most,
+                            const duckdb::InputFile& file, ScanState& s,
+                            bool leaves_out) const noexcept {
   constexpr uint64_t kPage = duckdb::PageResidency::kPageSize;
   containers::SmallVector<duckdb::FileRange, kBlocksAhead> ahead;
   const auto read = [&](const duckdb::FileRange& range) {
@@ -528,8 +531,7 @@ void ColumnReader::AskAhead(size_t last, const duckdb::InputFile& file,
     }
     ahead.push_back(range);
   };
-  const auto most =
-    duckdb::InputFile::MAX_HINT / (leaves_out && s.distinct ? 2 : 1);
+  most /= leaves_out && s.distinct ? 2 : 1;
   auto& b = s.advised_end;
   const bool one = b + 1 == last;
   uint64_t bytes = 0;
@@ -1136,9 +1138,11 @@ void ColumnReader::FetchInto(ScanState& s, std::span<const uint64_t> rows,
         s.retired_fetches.push_back(std::move(s.fetch));
         s.fetch = {};
       }
+      constexpr uint64_t kLeast = duckdb::InputFile::HINT_CHUNK;
       const auto window = Locate(rows[i], s.window);
       const bool goes_on =
         s.fetch_window.end != 0 && s.fetch_window.block + 1 == window.block;
+      s.fetch_lead = goes_on ? std::max(s.fetch_lead, kLeast) : 0;
       s.fetch.segment =
         Open(window.block, *s.ctx, s.column, goes_on ? &s : nullptr);
       s.fetch_window = window;

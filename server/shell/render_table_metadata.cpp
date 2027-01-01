@@ -405,8 +405,10 @@ void ShellTableRenderInfo::Truncate(idx_t max_render_width) {
     // prefer to keep the name as long as possible - only truncate it if it by
     // itself almost exceeds the width
     static constexpr const idx_t MIN_COMPONENT_SIZE = 5;
-    idx_t component_count = max_component_widths.size();
-    idx_t min_leftover_size = component_count * MIN_COMPONENT_SIZE;
+    std::vector<idx_t> narrowest(max_component_widths.size(),
+                                 MIN_COMPONENT_SIZE);
+    narrowest[0] = 0;
+    const idx_t min_leftover_size = PerColumnWidth(narrowest);
     if (max_component_widths[0] + min_leftover_size > max_render_width) {
       max_component_widths[0] = max_render_width - min_leftover_size;
     }
@@ -423,7 +425,7 @@ void ShellTableRenderInfo::Truncate(idx_t max_render_width) {
                           max_component_widths[i] - MIN_COMPONENT_SIZE);
         max_component_widths[i] -= truncate_amount;
         total_column_length -= truncate_amount;
-        if (total_column_length <= render_width) {
+        if (total_column_length <= max_render_width) {
           break;
         }
       }

@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <limits>
 #include <optional>
 
@@ -297,21 +298,17 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
                     n * size_t{_d} * sizeof(float));
       return;
     }
-    const size_t batch = _pano->batch_size;
-    if (_stage.empty()) {
-      _stage.resize(batch * size_t{_d});
-    }
-    for (size_t off = 0; off < n;) {
-      const size_t take = std::min(batch - _pending, n - off);
-      ApplyRotation(_rotation.data(), _d, take, vecs + off * _d,
-                    _stage.data() + _pending * size_t{_d});
-      _pending += take;
-      off += take;
-      if (_pending == batch) {
-        WriteBatch(out, _stage.data(), batch);
-        _pending = 0;
-      }
-    }
+    Stage(out, vecs, n, /*rotated=*/false);
+  }
+
+  const float* Rotation() const noexcept final {
+    return _pano ? _rotation.data() : nullptr;
+  }
+
+  void EncodeRotated(duckdb::WriteStream& out, const float* vecs,
+                     size_t n) final {
+    SDB_ASSERT(_pano);
+    Stage(out, vecs, n, /*rotated=*/true);
   }
 
   void Finish(duckdb::WriteStream& out) final {
@@ -344,6 +341,29 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
   }
 
  private:
+  void Stage(duckdb::WriteStream& out, const float* vecs, size_t n,
+             bool rotated) {
+    const size_t batch = _pano->batch_size;
+    if (_stage.empty()) {
+      _stage.resize(batch * size_t{_d});
+    }
+    for (size_t off = 0; off < n;) {
+      const size_t take = std::min(batch - _pending, n - off);
+      float* destination = _stage.data() + _pending * size_t{_d};
+      if (rotated) {
+        std::copy_n(vecs + off * _d, take * size_t{_d}, destination);
+      } else {
+        ApplyRotation(_rotation.data(), _d, take, vecs + off * _d, destination);
+      }
+      _pending += take;
+      off += take;
+      if (_pending == batch) {
+        WriteBatch(out, _stage.data(), batch);
+        _pending = 0;
+      }
+    }
+  }
+
   void WriteBatch(duckdb::WriteStream& out, const float* src, size_t count) {
     const auto pano = MakePanorama(_d, count);
     _cums.assign(count * (pano.n_levels + 1), 0.f);

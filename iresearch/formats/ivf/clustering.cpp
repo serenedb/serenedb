@@ -46,17 +46,6 @@ constexpr uint32_t kSuperKMeansSphericalMinK = 4096;
 constexpr uint32_t kMaxPointsPerCentroid = 256;
 constexpr int kQrBlock = 32;
 
-KMeansParams MakeKMeansParams(uint32_t niter, uint32_t nredo, uint32_t seed,
-                              size_t n, uint32_t k) {
-  return {
-    .niter = niter,
-    .nredo = nredo,
-    .seed = static_cast<int32_t>(seed),
-    .max_points_per_centroid = std::max<uint32_t>(
-      kMaxPointsPerCentroid, static_cast<uint32_t>((n + k - 1) / k)),
-  };
-}
-
 bool SuperKMeansGate(uint32_t d, uint32_t k, uint32_t min_k) {
   return d >= kSuperKMeansMinD && k >= min_k;
 }
@@ -325,6 +314,17 @@ void KeepTrainableRows(std::vector<float>& rows, size_t d) {
   }
 }
 
+KMeansParams MakeKMeansParams(uint32_t niter, uint32_t nredo, uint32_t seed,
+                              size_t n, uint32_t k) {
+  return {
+    .niter = niter,
+    .nredo = nredo,
+    .seed = static_cast<int32_t>(seed),
+    .max_points_per_centroid = std::max<uint32_t>(
+      kMaxPointsPerCentroid, static_cast<uint32_t>((n + k - 1) / k)),
+  };
+}
+
 std::vector<float> TrainCentroids(VectorMetric metric, const float* data,
                                   size_t n, uint32_t k, uint32_t d,
                                   uint32_t seed, uint32_t niter, uint32_t nredo,
@@ -369,14 +369,13 @@ uint32_t NearestCentroidT(const float* v, const float* centroids, uint32_t k,
 template<VectorMetric Metric>
 void AssignNearestT(const float* data, size_t n, const float* centroids,
                     uint32_t k, uint32_t d, std::vector<uint32_t>& out) {
-  const size_t base = out.size();
-  out.resize(base + n);
+  out.resize(n);
   if (n == 0) {
     return;
   }
-  if (Metric == VectorMetric::L1 || k == 0) {
+  if (Metric == VectorMetric::L1) {
     for (size_t i = 0; i < n; ++i) {
-      out[base + i] = NearestCentroidT<Metric>(data + i * d, centroids, k, d);
+      out[i] = NearestCentroidT<Metric>(data + i * d, centroids, k, d);
     }
   } else {
     std::vector<int64_t> indexes(n);
@@ -388,27 +387,33 @@ void AssignNearestT(const float* data, size_t n, const float* centroids,
       NearestL2(data, n, centroids, k, d, distances.data(), indexes.data());
     }
     for (size_t i = 0; i < n; ++i) {
-      out[base + i] = indexes[i] < 0 ? 0 : static_cast<uint32_t>(indexes[i]);
+      out[i] = indexes[i] < 0 ? 0 : static_cast<uint32_t>(indexes[i]);
     }
   }
 }
 
-void AssignNearest(VectorMetric metric, const float* data, size_t n,
-                   const float* centroids, uint32_t k, uint32_t d,
-                   std::vector<uint32_t>& out) {
+}  // namespace
+
+void AssignNearestRows(VectorMetric metric, const float* data, size_t n,
+                       const float* centroids, uint32_t k, uint32_t d,
+                       std::vector<uint32_t>& out) {
+  if (k <= 1) {
+    out.assign(n, 0);
+    return;
+  }
   Resolve(metric, [&]<VectorMetric Metric> {
     AssignNearestT<Metric>(data, n, centroids, k, d, out);
   });
 }
 
-}  // namespace
-
-void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
-                          size_t d, std::span<float> data,
-                          std::span<size_t> ids, std::span<size_t> perm,
-                          std::span<std::span<const float>> gathered) {
+void GroupRows(std::span<const uint32_t> assigned,
+               std::span<const float> centroids, size_t d,
+               std::span<float> data, std::span<size_t> ids,
+               std::span<size_t> perm,
+               std::span<std::span<const float>> gathered) {
   const size_t n = data.size() / d;
   const size_t k = centroids.size() / d;
+  SDB_ASSERT(assigned.size() == n);
   SDB_ASSERT(ids.size() * d == data.size());
   SDB_ASSERT(perm.empty() || perm.size() == n);
   SDB_ASSERT(gathered.empty() || gathered.size() == n);
@@ -416,19 +421,15 @@ void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
     absl::c_fill(ids, 0);
     return;
   }
-  std::vector<uint32_t> assign;
-  AssignNearest(metric, data.data(), n, centroids.data(),
-                static_cast<uint32_t>(k), static_cast<uint32_t>(d), assign);
-
   std::vector<size_t> cursor(k, 0);
-  for (const uint32_t a : assign) {
+  for (const uint32_t a : assigned) {
     ++cursor[a];
   }
   std::exclusive_scan(cursor.begin(), cursor.end(), cursor.begin(), size_t{0});
 
   std::vector<size_t> pos(n);
   for (size_t i = 0; i < n; ++i) {
-    pos[i] = cursor[assign[i]]++;
+    pos[i] = cursor[assigned[i]]++;
   }
 
   std::vector<size_t> old_perm;
@@ -436,7 +437,7 @@ void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
     old_perm.assign(perm.begin(), perm.end());
   }
   for (size_t i = 0; i < n; ++i) {
-    const uint32_t bucket = assign[i];
+    const uint32_t bucket = assigned[i];
     const size_t p = pos[i];
     ids[p] = bucket;
     if (!perm.empty()) {

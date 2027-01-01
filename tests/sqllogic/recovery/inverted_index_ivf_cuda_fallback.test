@@ -1,0 +1,166 @@
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET sdb_ivf_posting_size = 64;
+
+
+statement ok
+SET sdb_ivf_search_nprobe = 1000;
+
+
+statement ok
+CREATE MACRO ivf_fallback_vec(i) AS
+  list_transform(range(64), lambda j: ((hash(i * 64 + j) % 10000) / 10000.0 - 0.5)::FLOAT)::FLOAT[64];
+
+
+statement ok
+CREATE TABLE ivf_fallback (pk INTEGER PRIMARY KEY, emb FLOAT[64])
+  WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ivf_fallback SELECT i, ivf_fallback_vec(i) FROM range(3000) t(i);
+
+
+statement ok
+SET sdb_faults = 'irs::CudaTrainerStrategy::Train';
+
+
+statement ok
+CREATE INDEX ivf_fallback_train ON ivf_fallback
+  USING inverted(pk, emb ivf (metric = 'ip', quant = 'none'));
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ivf_fallback;
+
+
+statement ok
+RESET sdb_faults;
+
+
+query
+SELECT count(*) AS same FROM (
+  (SELECT pk FROM ivf_fallback_train
+     ORDER BY emb <#> ivf_fallback_vec(123456) LIMIT 10)
+  INTERSECT
+  (SELECT pk FROM ivf_fallback
+     ORDER BY emb <#> ivf_fallback_vec(123456) LIMIT 10)) t;
+----
+same
+10
+
+
+statement ok
+DROP INDEX ivf_fallback_train;
+
+
+statement ok
+SET sdb_faults = 'irs::CudaAssignerStrategy::Assign';
+
+
+statement ok
+CREATE INDEX ivf_fallback_assign ON ivf_fallback
+  USING inverted(pk, emb ivf (metric = 'ip', quant = 'none'));
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ivf_fallback;
+
+
+statement ok
+RESET sdb_faults;
+
+
+query
+SELECT count(*) AS same FROM (
+  (SELECT pk FROM ivf_fallback_assign
+     ORDER BY emb <#> ivf_fallback_vec(123456) LIMIT 10)
+  INTERSECT
+  (SELECT pk FROM ivf_fallback
+     ORDER BY emb <#> ivf_fallback_vec(123456) LIMIT 10)) t;
+----
+same
+10
+
+
+statement ok
+DROP INDEX ivf_fallback_assign;
+
+
+statement ok
+SET sdb_faults = 'irs::CudaRotationEncoderStrategy::Encode';
+
+
+statement ok
+CREATE INDEX ivf_fallback_rotate ON ivf_fallback
+  USING inverted(pk, emb ivf (metric = 'ip', quant = 'none'));
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ivf_fallback;
+
+
+statement ok
+RESET sdb_faults;
+
+
+query
+SELECT count(*) AS same FROM (
+  (SELECT pk FROM ivf_fallback_rotate
+     ORDER BY emb <#> ivf_fallback_vec(123456) LIMIT 10)
+  INTERSECT
+  (SELECT pk FROM ivf_fallback
+     ORDER BY emb <#> ivf_fallback_vec(123456) LIMIT 10)) t;
+----
+same
+10
+
+
+statement ok
+DROP INDEX ivf_fallback_rotate;
+
+
+statement ok
+CALL enable_logging(storage = 'memory');
+
+
+statement ok
+SET sdb_faults = 'irs::cuda::DeviceAllocate';
+
+
+statement ok
+CREATE INDEX ivf_fallback_memory ON ivf_fallback
+  USING inverted(pk, emb ivf (metric = 'ip', quant = 'none'));
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ivf_fallback;
+
+
+statement ok
+RESET sdb_faults;
+
+
+query
+SELECT count(*) AS same FROM (
+  (SELECT pk FROM ivf_fallback_memory
+     ORDER BY emb <#> ivf_fallback_vec(123456) LIMIT 10)
+  INTERSECT
+  (SELECT pk FROM ivf_fallback
+     ORDER BY emb <#> ivf_fallback_vec(123456) LIMIT 10)) t;
+----
+same
+10
+
+
+query
+SELECT coalesce(
+  string_agg(regexp_extract(message, 'runs the (\w+) stage', 1), ' ' ORDER BY message),
+  'assignment encoding training') AS stages
+FROM sdb_logs WHERE message LIKE 'IVF build %';
+----
+stages
+assignment encoding training

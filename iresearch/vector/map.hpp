@@ -11,11 +11,16 @@
 
 #pragma once
 
+#include <absl/numeric/int128.h>
+
+#include <cstddef>
+#include <cstdint>
 #include <optional>
 
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/row_keys.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -72,10 +77,18 @@ class MapValidityChecker {
   MapInvalidReason CheckRow(idx_t row);
 
  private:
+  IRS_NO_INLINE void MakeWords();
+  bool AreDifferent(idx_t first, idx_t count);
+
   VectorIterator<list_entry_t> entries;
+  const Vector& keys;
   VectorValidityIterator key_validity;
+  const size_t words_per_key;
+  irs::ScratchVector<uint64_t> key_words;
+  irs::containers::RowKeys<uint64_t> row_words;
+  irs::containers::RowKeys<absl::uint128> row_wide_words;
   MapKeyTexts key_texts;
-  irs::containers::RowKeys<string_t> row_keys;
+  irs::containers::RowKeys<string_t> row_texts;
 };
 
 }  // namespace duckdb

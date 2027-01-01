@@ -14,8 +14,9 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <functional>
 #include <optional>
-#include <ranges>
+#include <utility>
 
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -131,10 +132,12 @@ void IcebergManifestFile::SetCountsFromEntries(
 static IcebergManifestListEntry CreateManifestListEntry(
   sequence_number_t sequence_number, const IcebergTableMetadata& table_metadata,
   const IcebergManifestMetadata& manifest_metadata,
-  std::vector<IcebergManifestEntry>&& manifest_entries, int64_t& next_row_id,
+  IcebergManifestListEntry::EntryStorage&& entries, int64_t& next_row_id,
   bool assign_row_ids) {
   IcebergManifestListEntry manifest_list_entry(IcebergManifestFile{},
                                                manifest_metadata);
+  manifest_list_entry.manifest_entries = std::move(entries);
+  const auto& manifest_entries = manifest_list_entry.GetManifestEntries();
   auto manifest_content = manifest_metadata.content;
   auto manifest_partition_spec_id = manifest_metadata.partition_spec_id;
   auto& manifest_file = manifest_list_entry.file;
@@ -196,9 +199,6 @@ static IcebergManifestListEntry CreateManifestListEntry(
     manifest_file.SetPartitionsFromEntries(table_metadata, target_schema,
                                            partition_spec, manifest_entries);
   }
-
-  auto& stored_entries = manifest_list_entry.GetOrCreateManifestEntries();
-  stored_entries.append_range(std::views::as_rvalue(manifest_entries));
   return manifest_list_entry;
 }
 
@@ -206,7 +206,7 @@ IcebergManifestListEntry IcebergManifestListEntry::CreateFromEntries(
   FileSystem& fs, sequence_number_t sequence_number,
   const IcebergTableMetadata& table_metadata,
   const IcebergManifestMetadata& manifest_metadata,
-  std::vector<IcebergManifestEntry>&& manifest_entries, int64_t& next_row_id) {
+  EntryStorage&& manifest_entries, int64_t& next_row_id) {
   auto result =
     CreateManifestListEntry(sequence_number, table_metadata, manifest_metadata,
                             std::move(manifest_entries), next_row_id,
@@ -220,9 +220,8 @@ IcebergManifestListEntry IcebergManifestListEntry::CreateFromEntries(
 IcebergManifestListEntry IcebergPendingManifest::CreateScanEntry(
   const IcebergTableMetadata& table_metadata, sequence_number_t sequence_number,
   int64_t& next_row_id) const {
-  auto copied_entries = entries;
   return CreateManifestListEntry(sequence_number, table_metadata, metadata,
-                                 std::move(copied_entries), next_row_id,
+                                 std::cref(entries), next_row_id,
                                  metadata.format_version >= 3);
 }
 

@@ -339,6 +339,29 @@ TEST(vector_test, fixed_size_copies_with_and_without_selection) {
   CheckFixedSizeCopy<duckdb::hugeint_t>(duckdb::LogicalType::HUGEINT);
 }
 
+TEST(vector_test, nested_array_elements_survive_chunk_reset) {
+  const auto row = duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, 5);
+  const auto matrix = duckdb::LogicalType::ARRAY(row, 2);
+  duckdb::DataChunk chunk;
+  chunk.Initialize(duckdb::Allocator::DefaultAllocator(), std::array{matrix},
+                   3);
+  auto& rows = duckdb::ArrayVector::GetChildMutable(chunk.data.front());
+  auto& values = duckdb::ArrayVector::GetChildMutable(rows);
+  chunk.SetChildCardinality(3);
+  ASSERT_EQ(30U, values.size());
+  EXPECT_EQ(30U, duckdb::FlatVector::GetCapacity(values));
+  const auto* data = duckdb::FlatVector::GetData<float>(values);
+  ASSERT_NE(nullptr, data);
+  duckdb::FlatVector::ValidityMutable(values).SetInvalid(0);
+  chunk.Reset();
+  EXPECT_EQ(0U, rows.size());
+  EXPECT_EQ(0U, values.size());
+  chunk.SetChildCardinality(1);
+  EXPECT_EQ(10U, values.size());
+  EXPECT_TRUE(duckdb::FlatVector::Validity(values).CheckAllValid(10));
+  EXPECT_EQ(data, duckdb::FlatVector::GetData<float>(values));
+}
+
 TEST(vector_test, array_copies_with_and_without_selection) {
   const auto number = [](duckdb::idx_t i) {
     return duckdb::Value::INTEGER(static_cast<int32_t>(i));

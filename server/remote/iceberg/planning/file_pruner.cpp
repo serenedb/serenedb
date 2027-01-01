@@ -148,20 +148,14 @@ bool IcebergFilePruner::FilePartitionMatchesFilter(
                                        field.transform)) {
       auto& source_column =
         IcebergTableSchema::GetFromColumnIndex(schema.columns, column_id, 0);
-      auto partition_value_raw_str =
-        stats.lower_bound ? stats.lower_bound->ToString() : "NULL";
-      auto partition_value_transformed_str =
-        stats.lower_bound
-          ? field.transform.PartitionValueToString(*stats.lower_bound)
-          : "NULL";
       DUCKDB_LOG(context, IcebergLogType,
                  "Iceberg Filter Pushdown, skipped 'data_file': '%s', "
                  "partition column '%s' has raw value %s "
                  "with transform '%s'. '%s(%s)=%s' does not match filter: %s",
-                 data_file.file_path, source_column.name,
-                 partition_value_raw_str, field.transform.RawType(),
-                 field.transform.RawType(), partition_value_raw_str,
-                 partition_value_transformed_str,
+                 data_file.file_path, source_column.name, value->ToString(),
+                 field.transform.RawType(), field.transform.RawType(),
+                 value->ToString(),
+                 field.transform.PartitionValueToString(*value),
                  table_filter->ToString(source_column.name));
       return false;
     }

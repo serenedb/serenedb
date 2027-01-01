@@ -21,6 +21,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <span>
 #include <vector>
@@ -108,19 +109,14 @@ class HitBatcher {
   struct Column {
     const irs::ColumnReader* reader = nullptr;
     duckdb::idx_t slot = 0;
+    size_t projection = 0;
     bool is_pk = false;
     bool extract = false;
     bool list_like = false;
-    // The emitted batch References scratch into the output chunk, which stays
-    // referenced until the consumer pulls the next batch -- so batches
-    // alternate between two cache-backed buffers instead of allocating a
-    // fresh Vector per batch.
-    uint8_t scratch_idx = 0;
     duckdb::LogicalType out_type;
     std::unique_ptr<irs::ColumnReader::ScanState> state;
     std::unique_ptr<irs::ColumnReader::PointReader> point;
     std::unique_ptr<ExtractBinding> extract_binding;
-    std::array<std::unique_ptr<irs::ColumnReader::VectorScratch>, 2> scratch;
   };
 
   enum class Pending : uint8_t {
@@ -149,10 +145,6 @@ class HitBatcher {
   void MaterializeColumn(Column& c, uint64_t anchor, duckdb::idx_t span,
                          duckdb::idx_t hits, duckdb::idx_t first,
                          duckdb::Vector& out, duckdb::idx_t at, bool dense);
-  duckdb::Vector& Scratch(Column& c);
-  duckdb::Vector& PkOut() {
-    return _group == 0 ? _pk_out->Reset() : _pk_out->vector;
-  }
   uint64_t Row(duckdb::idx_t i) const noexcept {
     return static_cast<uint32_t>(_docs[i]);
   }
@@ -170,6 +162,8 @@ class HitBatcher {
   std::unique_ptr<irs::ReadContext> _ctx;
   const irs::SegmentReader* _col_reader = nullptr;
   std::vector<Column> _columns;
+  std::vector<std::array<std::unique_ptr<ColumnReader::VectorScratch>, 2>>
+    _scratch;
   std::vector<duckdb::FileRange> _extents;
   std::vector<duckdb::idx_t> _absent;
   const irs::ColumnReader* _rg_col = nullptr;
@@ -182,6 +176,7 @@ class HitBatcher {
   // buffers -- Compact() flips and carries the leftover tail across.
   std::array<std::unique_ptr<irs::ColumnReader::VectorScratch>, 2> _score_bufs;
   uint8_t _score_idx = 0;
+  uint8_t _scratch_idx = 0;
   duckdb::idx_t _len = 0;
   duckdb::idx_t _group = 0;
   duckdb::idx_t _batch = 0;

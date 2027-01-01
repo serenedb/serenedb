@@ -641,7 +641,7 @@ idx_t GroupedAggregateHashTable::AddDictionaryGroups(
   if (unique_count > 0) {
     auto& unique_values = dict_state.unique_values;
     if (unique_values.ColumnCount() == 0) {
-      unique_values.InitializeEmpty(groups.GetTypes());
+      unique_values.InitializeEmpty(groups);
     }
     // slice the dictionary
     slice(unique_values, unique_entries, unique_count);
@@ -786,7 +786,7 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(
   auto& dict_state = state.dict_state;
   auto& unique_values = dict_state.unique_values;
   if (unique_values.ColumnCount() == 0) {
-    unique_values.InitializeEmpty(groups.GetTypes());
+    unique_values.InitializeEmpty(groups);
   }
   // slice the dictionary
   unique_values.Slice(groups, 0, 1);

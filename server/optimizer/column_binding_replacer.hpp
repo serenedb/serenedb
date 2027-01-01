@@ -48,9 +48,7 @@ struct ReplacementBinding {
 //! order.
 class BindingReplacementGraph {
  public:
-  ColumnBinding Resolve(ColumnBinding binding) const {
-    return ResolveReplacement(binding).new_binding;
-  }
+  ColumnBinding Resolve(ColumnBinding binding) const;
   optional_ptr<const ReplacementBinding> Find(ColumnBinding old_binding) const;
   bool TryAdd(const ReplacementBinding& replacement);
   void Add(ColumnBinding old_binding, ColumnBinding new_binding) {
@@ -71,7 +69,7 @@ class BindingReplacementGraph {
   }
 
  private:
-  ReplacementBinding ResolveReplacement(ColumnBinding binding) const;
+  void ResolveReplacement(ReplacementBinding& result) const;
   std::vector<ReplacementBinding> replacement_bindings;
   column_binding_map_t<idx_t> replacement_positions;
 };

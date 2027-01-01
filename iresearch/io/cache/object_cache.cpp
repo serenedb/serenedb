@@ -194,7 +194,12 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
       try {
         if (Once() && holds_decoded) {
           if (gStatement && gShort.load() == gStatement) {
-            return false;
+            static const bool keep = std::getenv("KEEP") != nullptr;
+            if (!keep || charge()) {
+              return false;
+            }
+            gLeft += static_cast<int64_t>(bytes);
+            return true;
           }
           return !pool.Reclaim(charge, self, true);
         }

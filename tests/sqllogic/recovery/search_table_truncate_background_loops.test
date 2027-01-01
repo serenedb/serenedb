@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE tbl (id BIGINT, body TEXT)
@@ -107,7 +107,7 @@ statement ok
 INSERT INTO tbl SELECT 6000 + i, 'h' || i FROM range(10) t(i);
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -63,7 +63,7 @@ INSERT INTO idr_j VALUES ('{"x": 1}'), ('{"x": 2, "y": "bad"}');
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

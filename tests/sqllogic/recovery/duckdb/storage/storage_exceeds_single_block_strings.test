@@ -29,7 +29,7 @@ dddd	16384
 eeeee	16384
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -57,7 +57,7 @@ statement count 16384
 UPDATE test SET a='aaa' WHERE a='a'
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

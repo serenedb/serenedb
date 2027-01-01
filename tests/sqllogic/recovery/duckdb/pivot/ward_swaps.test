@@ -7,7 +7,7 @@ INSERT INTO vision VALUES
     ('Pudge', 0, 0, NULL, NULL);
 
 statement ok
-SET sdb_faults = 'verify_statement_reparse';
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
 
 query
 SELECT * FROM vision UNPIVOT INCLUDE NULLS (
@@ -34,10 +34,10 @@ Pudge	1	2	2
 Chinchopa	2	2	2
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
-SET sdb_faults = 'verify_statement_serialize';
+SET GLOBAL sdb_faults = 'verify_statement_serialize';
 
 query
 PIVOT (SELECT hero, day_wards + coalesce(night_wards, 0) AS total FROM vision)
@@ -54,4 +54,4 @@ db error: ERROR: PIVOT IN list cannot contain qualified column references
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

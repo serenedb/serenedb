@@ -17,7 +17,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 CREATE TABLE IF NOT EXISTS t_rr(key INT PRIMARY KEY, value INT);
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 # ==== Committed txn 1: inserts ====
 statement ok
@@ -70,7 +70,7 @@ DELETE FROM t_rr WHERE key = 4;
 
 # ==== TRIGGER CRASH (uncommitted txn is in flight) ====
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;
@@ -102,7 +102,7 @@ DROP TABLE IF EXISTS t_rr;
 
 connection rr_after
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 connection rr_after
 statement ok
@@ -115,7 +115,7 @@ INSERT INTO t_pre_commit VALUES (1, 10);
 # Arm: crash right before the commit
 connection rr_after
 statement ok
-SET sdb_faults = 'crash_before_commit';
+SET GLOBAL sdb_faults = 'crash_before_commit';
 
 connection rr_after
 statement ok
@@ -151,7 +151,7 @@ DROP TABLE t_pre_commit;
 
 connection rr_pre
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 connection rr_pre
 statement ok
@@ -164,7 +164,7 @@ INSERT INTO t_post_commit VALUES (1, 10);
 # Arm: crash right after the commit
 connection rr_pre
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection rr_pre
 statement ok

@@ -91,7 +91,7 @@ t
 
 connection w3
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection w3
 statement error connection closed
@@ -131,7 +131,7 @@ CHECKPOINT;
 
 connection after_wal_replay
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_wal_replay
 statement error connection closed

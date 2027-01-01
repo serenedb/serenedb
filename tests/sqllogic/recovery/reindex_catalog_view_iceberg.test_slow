@@ -62,7 +62,7 @@ statement count 1
 INSERT INTO rcvi.rcvi.t VALUES (2, 'arrives before the crash');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <array>
@@ -369,15 +370,17 @@ void Check(const std::vector<U>& values, const std::vector<uint8_t>& any,
   const auto check_some = [&](size_t block) {
     const size_t begin = block * kBlockRows;
     const size_t size = RowsOf(block, rows);
+    const size_t step = gen() % 2 == 0 ? 40 : 400;
     std::vector<uint16_t> places;
-    for (size_t at = gen() % 9; at < size; at += 1 + gen() % 40) {
+    for (size_t at = gen() % 9; at < size && places.size() != kFewRows;
+         at += 1 + gen() % step) {
       places.push_back(static_cast<uint16_t>(at));
     }
     if (gen() % 4 == 0) {
       std::shuffle(places.begin(), places.end(), gen);
     }
     std::vector<U> some(places.size() + 1, kCanary);
-    if (numbers->ReadSome(block, places, some.data())) {
+    if (numbers->ReadFew(block, places, some.data())) {
       for (size_t i = 0; i != places.size(); ++i) {
         if (!is_any(begin + places[i])) {
           ASSERT_EQ(values[begin + places[i]], some[i])
@@ -391,6 +394,49 @@ void Check(const std::vector<U>& values, const std::vector<uint8_t>& any,
     ASSERT_NO_FATAL_FAILURE(check_some(block));
   }
   ASSERT_NO_FATAL_FAILURE(check_some(gen() % blocks));
+  const auto check_within = [&](Numbers<U>& tested, U bias) {
+    for (size_t turn = 0; turn != 9; ++turn) {
+      U least = values[gen() % rows];
+      U most = turn % 3 == 0 ? least : values[gen() % rows];
+      if (turn % 3 == 2) {
+        least = static_cast<U>(least - gen() % 3);
+        most = static_cast<U>(most + gen() % 3);
+      }
+      if (least > most) {
+        std::swap(least, most);
+      }
+      SCOPED_TRACE(absl::StrCat("from ", uint64_t{least}, " to ",
+                                uint64_t{most}, ", bias ", uint64_t{bias}));
+      for (size_t block = 0; block != blocks; ++block) {
+        std::array<uint64_t, kMaskWords> mask;
+        mask.fill(~uint64_t{0});
+        if (!tested.Within(
+              block,
+              {static_cast<U>(least + bias), static_cast<U>(most + bias)},
+              mask.data())) {
+          continue;
+        }
+        for (size_t i = 0; i != kBlockRows; ++i) {
+          const size_t row = block * kBlockRows + i;
+          const bool kept = (mask[i / 64] >> i % 64 & 1) != 0;
+          if (row >= rows) {
+            ASSERT_FALSE(kept) << "row " << row << " is behind the last one";
+          } else if (!is_any(row)) {
+            ASSERT_EQ(values[row] >= least && values[row] <= most, kept)
+              << "row " << row;
+          }
+        }
+      }
+    }
+  };
+  ASSERT_NO_FATAL_FAILURE(check_within(*numbers, 0));
+  if (!floats) {
+    constexpr U kBias = static_cast<U>(U{1} << (8 * sizeof(U) - 1));
+    PartCursor again{part.Bytes()};
+    again.Advance(3);
+    const auto biased = OpenNumbers<U>(again, rows, kBias);
+    ASSERT_NO_FATAL_FAILURE(check_within(*biased, kBias));
+  }
   const U pivot = values[gen() % rows];
   for (size_t block = 0; block != blocks; ++block) {
     const size_t begin = block * kBlockRows;

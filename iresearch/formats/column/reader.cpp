@@ -613,6 +613,7 @@ void ColumnReader::SkipTo(ScanState& s, uint64_t row) const {
 
 ColumnReader::LiveRows ColumnReader::RowsOnce(ScanState& s,
                                               uint64_t row) const {
+  SDB_ASSERT(OnlyStored());
   NewOutputVector(s);
   SkipTo(s, row);
   BeginScanVector(s);
@@ -624,6 +625,7 @@ ColumnReader::LiveRows ColumnReader::RowsOnce(ScanState& s,
 bool ColumnReader::CountFilter(ScanState& s, uint64_t first, uint64_t count,
                                duckdb::TableFilterState& filter_state,
                                uint64_t& passing) const {
+  SDB_ASSERT(OnlyStored());
   NewOutputVector(s);
   SkipTo(s, first);
   BeginScanVector(s);
@@ -638,6 +640,7 @@ bool ColumnReader::CountFilter(ScanState& s, uint64_t first, uint64_t count,
 
 uint64_t ColumnReader::NextLive(ScanState& s, uint64_t row,
                                 duckdb::TableFilterState& filter_state) const {
+  SDB_ASSERT(OnlyStored());
   NewOutputVector(s);
   SkipTo(s, row);
   BeginScanVector(s);

@@ -118,6 +118,12 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
     return !out.texts.empty();
   }
 
+  bool FindComparisons(TakeComparison take) final {
+    return absl::c_all_of(children, [&](const auto& child) {
+      return child->FindComparisons(take);
+    });
+  }
+
   bool FiltersMasks() const final { return filters_masks; }
 
   void FilterMask(Vector& vector, idx_t count, uint64_t* mask) final {
@@ -144,22 +150,23 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
     const std::vector<std::unique_ptr<FilterExecutor>>& children) {
     const Value* from = nullptr;
     const Value* below = nullptr;
-    for (const auto& child : children) {
-      ExpressionType type;
-      const Value* constant;
-      if (!child->Compares(type, constant) || constant->IsNull() ||
-          constant->type().InternalType() != PhysicalType::VARCHAR) {
-        return nullptr;
-      }
-      if (type == ExpressionType::COMPARE_GREATERTHANOREQUALTO && !from) {
-        from = constant;
-      } else if (type == ExpressionType::COMPARE_LESSTHAN && !below) {
-        below = constant;
+    bool others = false;
+    const auto take = [&](ExpressionType type, const Value& constant) {
+      const bool text = !constant.IsNull() && constant.type().InternalType() ==
+                                                PhysicalType::VARCHAR;
+      if (text && type == ExpressionType::COMPARE_GREATERTHANOREQUALTO &&
+          !from) {
+        from = &constant;
+      } else if (text && type == ExpressionType::COMPARE_LESSTHAN && !below) {
+        below = &constant;
       } else {
-        return nullptr;
+        others = true;
       }
-    }
-    if (!from || !below) {
+    };
+    const bool compares = absl::c_all_of(children, [&](const auto& child) {
+      return child->FindComparisons(take);
+    });
+    if (!compares || others || !from || !below) {
       return nullptr;
     }
     std::string next = StringValue::Get(*from);

@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/utils/encoding/numbers.hpp"
+#include "iresearch/utils/encoding/range_mask.hpp"
 
 #include <algorithm>
 #include <array>
@@ -156,6 +157,76 @@ void SetBounds(duckdb::BaseStatistics& stats,
   duckdb::NumericStats::SetMax<T>(stats, std::bit_cast<T>(range.most));
 }
 
+enum class Passing : uint8_t {
+  Nothing,
+  Everything,
+  Range,
+  Other,
+};
+
+template<typename U>
+using FindRangeFn = Passing (*)(duckdb::FilterExecutor& executor,
+                                ValueRange<U>& range);
+
+template<typename T>
+Passing FindRange(duckdb::FilterExecutor& executor,
+                  ValueRange<StoredOf<T>>& range) {
+  using duckdb::ExpressionType;
+  constexpr T kLeast = std::numeric_limits<T>::min();
+  constexpr T kMost = std::numeric_limits<T>::max();
+  T least = kLeast;
+  T most = kMost;
+  bool others = false;
+  bool nothing = false;
+  const auto take = [&](ExpressionType type, const duckdb::Value& constant) {
+    if (constant.IsNull() ||
+        constant.type().InternalType() != duckdb::GetTypeId<T>()) {
+      others = true;
+      return;
+    }
+    const auto value = constant.GetValueUnsafe<T>();
+    switch (type) {
+      case ExpressionType::COMPARE_EQUAL:
+        least = std::max(least, value);
+        most = std::min(most, value);
+        break;
+      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+        least = std::max(least, value);
+        break;
+      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+        most = std::min(most, value);
+        break;
+      case ExpressionType::COMPARE_GREATERTHAN:
+        nothing = nothing || value == kMost;
+        least = value == kMost
+                  ? value
+                  : std::max(least, static_cast<T>(value + T{1}));
+        break;
+      case ExpressionType::COMPARE_LESSTHAN:
+        nothing = nothing || value == kLeast;
+        most = value == kLeast ? value
+                               : std::min(most, static_cast<T>(value - T{1}));
+        break;
+      default:
+        others = true;
+    }
+  };
+  if (!executor.FindComparisons(take) || others) {
+    return Passing::Other;
+  }
+  range = {std::bit_cast<StoredOf<T>>(least), std::bit_cast<StoredOf<T>>(most)};
+  return nothing || least > most ? Passing::Nothing
+         : least == kLeast && most == kMost ? Passing::Everything
+                                            : Passing::Range;
+}
+
+template<typename U>
+struct ValueOrder {
+  SetBoundsFn<U> set_bounds = nullptr;
+  FindRangeFn<U> find_range = nullptr;
+  U bias = 0;
+};
+
 enum class Found : uint8_t {
   None,
   Every,
@@ -167,23 +238,28 @@ template<typename U>
 class ValueFilter {
  public:
   ValueFilter(const duckdb::LogicalType& type, duckdb::TableFilterState& state,
-              SetBoundsFn<U> set_bounds, bool dynamic)
+              const ValueOrder<U>& order, bool dynamic)
     : _state{state},
-      _set_bounds{set_bounds},
+      _order{order},
       _batch{type},
       _bounds{duckdb::BaseStatistics::CreateEmpty(type)},
       _checks{state.zonemap_checker->IsFullyCompiled()},
       _dynamic{dynamic} {
     _bounds.SetHasNoNullFast();
-    if (_checks && !_dynamic) {
+    if (_dynamic) {
+      return;
+    }
+    FindPassing();
+    if (_checks) {
       _any = Check();
     }
   }
 
-  void Begin() noexcept {
+  void Begin() {
     if (_dynamic) {
       _null = Verdict::Unknown;
       _range_known = false;
+      FindPassing();
     }
   }
 
@@ -192,9 +268,19 @@ class ValueFilter {
       return found;
     }
     ValueRange<U> range;
-    return _checks && _set_bounds && part.Bounds(block, range)
-             ? FoundBy(CheckRange(range))
-             : Found::Unread;
+    switch (_passing) {
+      case Passing::Nothing:
+        return Found::None;
+      case Passing::Everything:
+        return Found::Every;
+      case Passing::Range:
+        return part.Bounds(block, range) ? FoundIn(range) : Found::Unread;
+      case Passing::Other:
+        return _checks && _order.set_bounds && part.Bounds(block, range)
+                 ? FoundBy(CheckRange(range))
+                 : Found::Unread;
+    }
+    SDB_UNREACHABLE();
   }
 
   Found Find(NumberPart<U>& part, uint64_t block, uint64_t candidates,
@@ -202,15 +288,23 @@ class ValueFilter {
     if (const auto found = FindByBounds(part, block); found != Found::Unread) {
       return found;
     }
+    auto& stored = part.Stored();
+    if (_passing == Passing::Range && stored.Within(block, _passed, mask)) {
+      return Found::Some;
+    }
     const auto keep = [&](const U* values, size_t count, uint64_t* kept) {
       Keep(values, count, kept);
     };
-    return !_dynamic && part.Stored().Filter(block, candidates, keep, mask)
+    return !_dynamic && stored.Filter(block, candidates, keep, mask)
              ? Found::Some
              : Found::Unread;
   }
 
   void Keep(const U* values, size_t count, uint64_t* mask) {
+    if (_passing == Passing::Range) {
+      encoding::MaskWithin(values, count, _passed.least, _passed.most, mask);
+      return;
+    }
     auto* batch = duckdb::FlatVector::GetDataMutableUnsafe<U>(_batch);
     for (size_t first = 0; first < count; first += STANDARD_VECTOR_SIZE) {
       const auto rows = std::min<idx_t>(STANDARD_VECTOR_SIZE, count - first);
@@ -297,6 +391,25 @@ class ValueFilter {
     }
   }
 
+  void FindPassing() {
+    _passing = _order.find_range
+                 ? _order.find_range(*_state.executor, _passed)
+                 : Passing::Other;
+  }
+
+  Found FoundIn(const ValueRange<U>& range) const noexcept {
+    const auto place = [&](U value) {
+      return static_cast<U>(value - _order.bias);
+    };
+    const U from = place(_passed.least);
+    const U to = place(_passed.most);
+    const U least = place(range.least);
+    const U most = place(range.most);
+    return most < from || least > to     ? Found::None
+           : least >= from && most <= to ? Found::Every
+                                         : Found::Unread;
+  }
+
   FilterPropagateResult Check() const {
     return _state.zonemap_checker->Check(_bounds, nullptr);
   }
@@ -304,7 +417,7 @@ class ValueFilter {
   FilterPropagateResult CheckRange(const ValueRange<U>& range) {
     if (!_range_known || range.least != _range.least ||
         range.most != _range.most) {
-      _set_bounds(_bounds, range);
+      _order.set_bounds(_bounds, range);
       _range = range;
       _range_known = true;
       _of_range = Check();
@@ -313,13 +426,15 @@ class ValueFilter {
   }
 
   duckdb::TableFilterState& _state;
-  SetBoundsFn<U> _set_bounds;
+  ValueOrder<U> _order;
   duckdb::Vector _batch;
   duckdb::BaseStatistics _bounds;
+  ValueRange<U> _passed{};
   ValueRange<U> _range{};
   FilterPropagateResult _any = FilterPropagateResult::NO_PRUNING_POSSIBLE;
   FilterPropagateResult _of_range = FilterPropagateResult::NO_PRUNING_POSSIBLE;
   Verdict _null = Verdict::Unknown;
+  Passing _passing = Passing::Other;
   bool _checks;
   bool _dynamic;
   bool _range_known = false;
@@ -333,11 +448,11 @@ struct FoundPiece {
 
 template<typename U>
 struct NumberScan final : SegmentScanState {
-  NumberScan(const ColumnSegment& segment, U bias, SetBoundsFn<U> set_bounds)
-    : part{segment.PinPart(), segment.count, bias}, set_bounds{set_bounds} {}
+  NumberScan(const ColumnSegment& segment, const ValueOrder<U>& order)
+    : part{segment.PinPart(), segment.count, order.bias}, order{order} {}
 
   NumberPart<U> part;
-  SetBoundsFn<U> set_bounds;
+  ValueOrder<U> order;
   std::unique_ptr<ValueFilter<U>> filter;
   FoundPiece last;
 };
@@ -345,11 +460,14 @@ struct NumberScan final : SegmentScanState {
 template<typename T>
 std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
   using U = StoredOf<T>;
-  SetBoundsFn<U> set_bounds = nullptr;
+  ValueOrder<U> order{.bias = kBias<T>};
   if constexpr (std::is_integral_v<T>) {
-    set_bounds = SetBounds<T>;
+    order.set_bounds = SetBounds<T>;
   }
-  return std::make_unique<NumberScan<U>>(segment, kBias<T>, set_bounds);
+  if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+    order.find_range = FindRange<T>;
+  }
+  return std::make_unique<NumberScan<U>>(segment, order);
 }
 
 template<typename U>
@@ -455,7 +573,7 @@ ValueFilter<U>& FilterOf(const ColumnSegment& segment, ColumnScanState& state,
   if (!scan.filter) [[unlikely]] {
     scan.filter =
       std::make_unique<ValueFilter<U>>(segment.stats.GetType(), filter_state,
-                                       scan.set_bounds, state.dynamic_filter);
+                                       scan.order, state.dynamic_filter);
   }
   scan.filter->Begin();
   return *scan.filter;

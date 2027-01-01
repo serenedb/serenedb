@@ -65,6 +65,7 @@ void PieceTable::Fill(const PoolView& pool, std::span<const uint8_t> classes) {
         _non_ascii.push_back(static_cast<uint16_t>(code));
       }
       row[kStride - 1] = static_cast<byte_type>(size);
+      _sizes[code] = static_cast<uint8_t>(size);
     }
   }
 }
@@ -87,6 +88,7 @@ void PieceTable::Build(const PoolView& pool, std::span<const uint8_t> classes,
   }
   _stride = wide ? kPieceReach : 16;
   _rows.resize(_size * _stride);
+  _sizes.resize(_size);
   _ids.resize(_size);
   if (wide) {
     Fill<kPieceReach>(pool, classes);

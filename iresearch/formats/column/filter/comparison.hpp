@@ -56,9 +56,8 @@ class ComparisonFilterExecutor final : public FilterExecutor {
     return true;
   }
 
-  bool Compares(ExpressionType& type, const Value*& value) const final {
-    type = comparison_type;
-    value = &constant;
+  bool FindComparisons(TakeComparison take) final {
+    take(comparison_type, constant);
     return true;
   }
 

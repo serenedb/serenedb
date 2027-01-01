@@ -53,6 +53,11 @@ class DynamicFilterExecutor final : public FilterExecutor {
     return true;
   }
 
+  bool FindComparisons(TakeComparison take) final {
+    Refresh();
+    return !comparison || comparison->FindComparisons(take);
+  }
+
   bool FiltersValues() const final { return true; }
 
   bool FilterValue(const_data_ptr_t value, bool valid) final {

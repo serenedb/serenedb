@@ -44,6 +44,8 @@ class PieceTable {
 
   const byte_type* Rows() const noexcept { return _rows.data(); }
 
+  const uint8_t* Sizes() const noexcept { return _sizes.data(); }
+
   std::span<const uint32_t> Ids() const noexcept { return _ids; }
 
   std::span<const uint16_t> NonAscii() const noexcept { return _non_ascii; }
@@ -54,7 +56,7 @@ class PieceTable {
                std::vector<uint16_t>& codes) const;
 
   size_t MemoryUsage() const noexcept {
-    return _rows.capacity() +
+    return _rows.capacity() + _sizes.capacity() +
            (_ids.capacity() + _fences.capacity()) * sizeof(uint32_t) +
            _non_ascii.capacity() * sizeof(uint16_t);
   }
@@ -69,9 +71,10 @@ class PieceTable {
   template<size_t kStride>
   void Fill(const PoolView& pool, std::span<const uint8_t> classes);
 
-  Buffer _rows;
   static constexpr size_t kFence = 64;
 
+  Buffer _rows;
+  std::vector<uint8_t> _sizes;
   std::vector<uint32_t> _ids;
   std::vector<uint32_t> _fences;
   std::vector<uint16_t> _non_ascii;

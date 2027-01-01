@@ -29,6 +29,7 @@
 
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/encoding/range_mask.hpp"
 
 namespace irs::encoding {
 
@@ -64,13 +65,8 @@ class KeptEntries {
       return;
     }
     if (_range) {
-      const auto first = static_cast<C>(_first);
-      const auto last = static_cast<C>(_count - 1);
-      EachWord(codes, count, mask, [&](const C* some) IRS_FORCE_INLINE {
-        using Codes = simd::Vec<C, 64>;
-        return simd::MoveMask(
-          static_cast<Codes>(simd::Load<Codes>(some) - first) <= last);
-      });
+      MaskWithin(codes, count, static_cast<C>(_first),
+                 static_cast<C>(_first + _count - 1), mask);
       return;
     }
     const auto* const kept = _kept.data();
@@ -82,7 +78,7 @@ class KeptEntries {
       MaskByBytes<true>(codes, count, mask);
       return;
     }
-    EachWord(codes, count, mask, [&](const C* some) IRS_FORCE_INLINE {
+    MaskEachWord(codes, count, mask, [&](const C* some) IRS_FORCE_INLINE {
       alignas(64) uint8_t verdicts[64];
 #pragma clang loop vectorize(disable) unroll(full)
       for (size_t i = 0; i != 64; ++i) {
@@ -115,6 +111,12 @@ class KeptEntries {
     return _range && least >= _first && most < _first + _count;
   }
 
+  bool IsRange() const noexcept { return _range && _count != 0; }
+
+  size_t First() const noexcept { return _first; }
+
+  size_t Last() const noexcept { return _first + _count - 1; }
+
   bool None() const noexcept { return _count == 0; }
 
   bool Every() const noexcept { return _count == _size; }
@@ -129,7 +131,7 @@ class KeptEntries {
     const auto high = simd::Load<simd::U8x16>(_kept.data() + 2);
     constexpr simd::U8x16 kBits = {1, 2, 4, 8, 16, 32, 64, 128,
                                    1, 2, 4, 8, 16, 32, 64, 128};
-    EachWord(codes, count, mask, [&](const C* some) IRS_FORCE_INLINE {
+    MaskEachWord(codes, count, mask, [&](const C* some) IRS_FORCE_INLINE {
       const auto halves = simd::Halves(__builtin_convertvector(
         simd::Load<simd::Vec<C, 64>>(some), simd::U8x64));
       const auto verdicts = [&](simd::U8x32 half) IRS_FORCE_INLINE {
@@ -147,21 +149,6 @@ class KeptEntries {
       return simd::MoveMask(
         simd::Join(verdicts(halves[0]), verdicts(halves[1])) != uint8_t{0});
     });
-  }
-
-  template<typename C, typename Keeps>
-  IRS_FORCE_INLINE static void EachWord(const C* codes, size_t count,
-                                        uint64_t* mask,
-                                        Keeps&& keeps) noexcept {
-    size_t first = 0;
-    for (; first + 64 <= count; first += 64) {
-      mask[first / 64] = keeps(codes + first);
-    }
-    if (const size_t left = count - first; left != 0) {
-      alignas(64) C some[64]{};
-      std::copy_n(codes + first, left, some);
-      mask[first / 64] = keeps(some) & ((uint64_t{1} << left) - 1);
-    }
   }
 
   std::vector<uint64_t> _kept;

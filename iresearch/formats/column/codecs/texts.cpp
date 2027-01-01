@@ -573,6 +573,31 @@ class Entries {
     }
   }
 
+  bool ReadsAlone(size_t entry) {
+    constexpr size_t kPrice = 1024;
+    if (_values == nullptr && Adopt()) {
+      return false;
+    }
+    if (_left == 0) {
+      return false;
+    }
+    const size_t page = (entry - kFirstEntry) / kPageTexts;
+    if (_values && IsReady(page)) {
+      return false;
+    }
+    auto& texts = _part.Texts();
+    if (!kMeasured<O> && texts.PlainAt(page)) {
+      return true;
+    }
+    _alone.resize(texts.Pages());
+    if (_alone[page] * kPrice < texts.BytesIn(page)) {
+      ++_alone[page];
+      return true;
+    }
+    Allocate();
+    return false;
+  }
+
   void Allocate() {
     if (_values || Adopt()) {
       return;
@@ -625,13 +650,15 @@ class Entries {
     }
   }
 
+  bool IsReady(size_t page) const noexcept {
+    return (_ready[page / 64] >> page % 64 & 1) != 0;
+  }
+
   void Need(size_t page) {
-    auto& word = _ready[page / 64];
-    const uint64_t bit = uint64_t{1} << page % 64;
-    if ((word & bit) == 0) [[unlikely]] {
+    if (!IsReady(page)) [[unlikely]] {
       _held += _decoder.Decode(_part, page, _dictionary->data,
                                _values + kFirstEntry + page * kPageTexts);
-      word |= bit;
+      _ready[page / 64] |= uint64_t{1} << page % 64;
       if (--_left == 0) {
         Finish();
       }
@@ -644,6 +671,7 @@ class Entries {
   std::shared_ptr<duckdb::DictionaryEntry> _dictionary;
   Value* _values = nullptr;
   std::vector<uint64_t> _ready;
+  std::vector<uint8_t> _alone;
   size_t _left;
   size_t _held = 0;
   HeapHold _hold;
@@ -975,39 +1003,52 @@ class TextScan final : public SegmentScanState {
       }
       return;
     }
-    const bool pages = FetchesPages(count);
-    if (pages) {
-      _entries.Allocate();
-    }
     SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
     std::array<uint32_t, STANDARD_VECTOR_SIZE> entries;
     EntriesAt(
       count, [rows](idx_t i) { return uint64_t{rows[i]}; }, entries.data());
-    for (idx_t i = 0; i < count; ++i) {
-      const auto entry = entries[i];
-      if (entry == kNullEntry) {
-        validity.SetInvalid(to_of(i));
-      } else if (pages) {
-        _entries.NeedEntry(entry);
-        out[to_of(i)] = _entries.Values()[entry];
-      } else {
-        out[to_of(i)] = One(entry - kFirstEntry, result);
-      }
-    }
-    if (pages) {
-      _entries.Refer(result);
-    }
+    WriteEntries({entries.data(), count}, AreScattered(count), result,
+                 [&](idx_t i, bool valid) IRS_FORCE_INLINE {
+                   if (!valid) {
+                     validity.SetInvalid(to_of(i));
+                   }
+                   return to_of(i);
+                 });
   }
 
  private:
   static constexpr idx_t kFewOfPage = 4;
   static constexpr uint64_t kPerSearched = 64;
 
-  bool FetchesPages(idx_t count) const noexcept {
-    constexpr size_t kSmallDictionary = 4 * kPageTexts;
-    constexpr size_t kPerEntry = 16;
-    return _entries.Ready() || _part.Entries() <= kSmallDictionary ||
-           (count * kPerEntry >= _part.Entries() && _entries.Fits());
+  bool AreScattered(uint64_t rows) noexcept {
+    return !_entries.Ready() && rows < kFewOfPage * _part.Texts().Pages();
+  }
+
+  template<typename PlaceOf>
+  void WriteEntries(std::span<const uint32_t> entries, bool scattered,
+                    duckdb::Vector& result, PlaceOf&& place_of) {
+    auto* const out = duckdb::FlatVector::GetDataMutable<Value>(result);
+    bool shares = !scattered;
+    if (!scattered) {
+      _entries.Allocate();
+    }
+    for (idx_t i = 0; i != entries.size(); ++i) {
+      const auto entry = entries[i];
+      const auto to = place_of(i, entry != kNullEntry);
+      if (entry == kNullEntry) {
+        continue;
+      }
+      if (scattered && _entries.ReadsAlone(entry)) {
+        out[to] = One(entry - kFirstEntry, result);
+        continue;
+      }
+      _entries.NeedEntry(entry);
+      out[to] = _entries.Values()[entry];
+      shares = true;
+    }
+    if (shares) {
+      _entries.Refer(result);
+    }
   }
 
   Value One(size_t text, duckdb::Vector& result) {
@@ -1192,25 +1233,17 @@ class TextScan final : public SegmentScanState {
                      const duckdb::SelectionVector& sel, idx_t sel_count,
                      duckdb::Vector& result, PlaceOf&& place_of) {
     _entries.Trim();
+    const bool scattered = AreScattered(sel_count * _part.Rows() / count);
+    if (scattered || _by_entry.Moved()) {
+      std::array<uint32_t, STANDARD_VECTOR_SIZE> entries;
+      EntriesOf(first, count, sel, sel_count, entries.data());
+      WriteEntries({entries.data(), sel_count}, scattered, result, place_of);
+      return;
+    }
     _entries.Allocate();
     const auto* const values = _entries.Values();
     auto* const out = duckdb::FlatVector::GetDataMutable<Value>(result);
     idx_t i = 0;
-    if (_by_entry.Moved()) {
-      const bool nullable = _part.Nulls().Any();
-      const auto& codes = Codes(first, count);
-      for (; i < sel_count; ++i) {
-        const auto code = codes.get_index(sel.get_index(i));
-        const bool there = !nullable || code != kNullEntry;
-        const auto to = place_of(i, there);
-        if (there) {
-          _entries.NeedEntry(code);
-          out[to] = values[code];
-        }
-      }
-      _entries.Refer(result);
-      return;
-    }
     Resolve(_entries.Ready(), [&]<bool kReady> {
       ForEachCodes(
         first, count, [&](const Piece& piece, const uint32_t* codes) {
@@ -1686,19 +1719,8 @@ class TextScan final : public SegmentScanState {
         }
       };
       duckdb::Vector batch{_type, STANDARD_VECTOR_SIZE};
-      auto* const values = duckdb::FlatVector::GetDataMutable<Value>(batch);
-      const bool pages = FetchesPages(candidates);
-      if (pages) {
-        _entries.Allocate();
-      }
-      for (idx_t i = 0; i < some; ++i) {
-        if (pages) {
-          _entries.NeedEntry(fresh[i]);
-          values[i] = _entries.Values()[fresh[i]];
-        } else {
-          values[i] = One(fresh[i] - kFirstEntry, batch);
-        }
-      }
+      WriteEntries({fresh.data(), some}, AreScattered(candidates), batch,
+                   [](idx_t i, bool) IRS_FORCE_INLINE { return i; });
       std::array<uint64_t, duckdb::MASK_WORDS> mask;
       duckdb::FlatVector::SetSize(batch, some);
       KeepValues(executor, batch, some, mask.data());
@@ -1801,6 +1823,14 @@ class TextScan final : public SegmentScanState {
     keeper.Finish();
   }
 
+  bool KeepsRange(uint64_t block, uint64_t* mask) {
+    return _kept.IsRange() &&
+           _part.Codes()->Within(block,
+                                 {static_cast<uint32_t>(_kept.First()),
+                                  static_cast<uint32_t>(_kept.Last())},
+                                 mask);
+  }
+
   uint64_t* Verdicts(uint64_t first, idx_t count, const Piece& piece,
                      uint64_t candidates) {
     auto& mask = _verdicts.mask;
@@ -1820,8 +1850,9 @@ class TextScan final : public SegmentScanState {
       mask.fill(0);
     } else if (bounded && _kept.KeepsEveryOf(range.least, range.most)) {
       mask.fill(~uint64_t{0});
-    } else if (bound_moves ||
-               !codes->Filter(piece.block, candidates, by_code, mask.data())) {
+    } else if (!KeepsRange(piece.block, mask.data()) &&
+               (bound_moves || !codes->Filter(piece.block, candidates, by_code,
+                                              mask.data()))) {
       const bool whole = piece.rows == kBlockRows;
       _kept.Mask(whole ? Decode(first, count, piece) : codes.Block(piece.block),
                  encoding::RowsOf(piece.block, _part.Rows()), mask.data());

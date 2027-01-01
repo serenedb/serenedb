@@ -33,12 +33,14 @@
 
 #include "iresearch/utils/bits/prefix_sum.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/encoding/expand_runs.hpp"
 #include "iresearch/utils/encoding/kept_entries.hpp"
 #include "iresearch/utils/encoding/packed_block.hpp"
 #include "iresearch/utils/encoding/pivot_tree.hpp"
+#include "iresearch/utils/encoding/range_mask.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 
 namespace irs::encoding {
@@ -115,6 +117,84 @@ void PutVerdicts(const uint16_t* rows, size_t count, const uint64_t* kept,
     word = (kept[at / 64] >> at % 64 & 1) != 0 ? word | bit : word & ~bit;
   }
 }
+
+void PutVerdicts(const uint64_t* places, const uint64_t* kept,
+                 uint64_t* mask) noexcept {
+  size_t taken = 0;
+  for (size_t word = 0; word != kMaskWords; ++word) {
+    const uint64_t at = places[word];
+    const auto* const from = kept + taken / 64;
+    const size_t bit = taken % 64;
+    const uint64_t bits = from[0] >> bit | from[1] << 1 << (63 - bit);
+    mask[word] = (mask[word] & ~at) | DepositBits(bits, at);
+    taken += static_cast<size_t>(std::popcount(at));
+  }
+}
+
+#if defined(__x86_64__)
+template<typename U>
+IRS_TARGET_AVX512_VBMI2 void PutAtWide(const uint64_t* places, const U* values,
+                                       size_t words, U* out) noexcept {
+  constexpr size_t kLanes = 64 / sizeof(U);
+  for (size_t at = 0; at != words * 64; at += kLanes) {
+    const uint64_t lanes = places[at / 64] >> at % 64 & LowBits(kLanes);
+    const auto from = simd::LoadApart(values);
+    const auto old = _mm512_loadu_si512(out + at);
+    __m512i put;
+    if constexpr (sizeof(U) == 1) {
+      put = _mm512_mask_expand_epi8(old, lanes, from);
+    } else if constexpr (sizeof(U) == 2) {
+      put = _mm512_mask_expand_epi16(old, static_cast<__mmask32>(lanes), from);
+    } else if constexpr (sizeof(U) == 4) {
+      put = _mm512_mask_expand_epi32(old, static_cast<__mmask16>(lanes), from);
+    } else {
+      put = _mm512_mask_expand_epi64(old, static_cast<__mmask8>(lanes), from);
+    }
+    _mm512_storeu_si512(out + at, put);
+    values += std::popcount(lanes);
+  }
+}
+#endif
+
+template<typename U>
+void PutAt(const uint64_t* places, const U* values, size_t rows,
+           U* out) noexcept {
+  size_t word = 0;
+#if defined(__x86_64__)
+  if (HasAvx512Vbmi2()) {
+    word = rows / 64;
+    PutAtWide(places, values, word, out);
+    values += CountBits(places, word);
+  }
+#endif
+  for (; word * 64 < rows; ++word) {
+    ForEachSetBit(places[word], [&](uint32_t bit) IRS_FORCE_INLINE {
+      out[word * 64 + bit] = *values++;
+    });
+  }
+}
+
+template<typename U>
+void TakeFew(Numbers<U>& numbers, size_t block, std::span<const uint16_t> rows,
+             U* out) {
+  if (numbers.ReadFew(block, rows, out)) {
+    return;
+  }
+  alignas(64) U values[kBlockRows];
+  numbers.Read(block, values);
+  for (size_t i = 0; i != rows.size(); ++i) {
+    out[i] = values[rows[i]];
+  }
+}
+
+template<typename U>
+struct KeepWithin {
+  void operator()(const U* values, size_t count, uint64_t* mask) const {
+    MaskWithin(values, count, range.least, range.most, mask);
+  }
+
+  ValueRange<U> range;
+};
 
 void KeepRuns(const uint16_t* starts, size_t count, const uint64_t* kept,
               size_t rows, uint64_t* mask) noexcept {
@@ -501,6 +581,41 @@ class PackedNumbers final : public Numbers<U> {
     return static_cast<U>(value);
   }
 
+  bool Within(size_t block, const ValueRange<U>& range,
+              uint64_t* mask) final {
+    const size_t rows = RowsOf(block, this->Size());
+    const auto [data, bits] = _packed.Read(block);
+    const auto least = static_cast<U>(_bases[block]);
+    const auto from = static_cast<U>(range.least - _bias);
+    const auto to = static_cast<U>(range.most - _bias);
+    const U low = from > least ? static_cast<U>(from - least) : U{0};
+    const U rise = to >= least ? static_cast<U>(to - least) : U{0};
+    const uint64_t most = Ones(bits);
+    alignas(64) W values[kBlockRows];
+    const bool patched = _exceptions.In(block);
+    const bool some = to >= least && low <= most;
+    if (some || patched) {
+      bitpack::UnpackBlock<W>(data, rows, bits, 0, values);
+    }
+    std::fill_n(mask, kMaskWords, 0);
+    if (some) {
+      MaskWithin(values, rows, static_cast<W>(low),
+                 static_cast<W>(std::min<uint64_t>(rise, most)), mask);
+    }
+    if (patched) {
+      uint16_t at[kListRoom];
+      U rises[kBlockRows];
+      const size_t count = _exceptions.List(block, bits, at, rises);
+      for (size_t i = 0; i != count; ++i) {
+        rises[i] = static_cast<U>(rises[i] + least + values[at[i]]);
+      }
+      uint64_t kept[kMaskWords];
+      MaskWithin(rises, count, from, to, kept);
+      PutVerdicts(at, count, kept, 0, mask);
+    }
+    return true;
+  }
+
   bool Filter(size_t block, uint64_t rows_to_judge, KeepValues<U> keep,
               uint64_t* mask) final {
     if (_packed.Block(block).bits != 0) {
@@ -814,19 +929,6 @@ class RunNumbers final : public Numbers<U> {
 
   size_t AloneRows() const noexcept final { return 1; }
 
-  bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
-    const auto& place = _starts.At(block);
-    if (place.count > kMostWalked) {
-      return false;
-    }
-    U room[kMostWalked + 1];
-    uint16_t starts[kListRoom];
-    _starts->List(block, place, starts);
-    PickFromRuns(starts, _values.Range(place.before, place.count + 1, room),
-                 place.count, rows, out);
-    return true;
-  }
-
   bool Bounds(size_t block, ValueRange<U>& range) final {
     const auto& place = _starts.At(block);
     if (place.count > 1) {
@@ -841,6 +943,11 @@ class RunNumbers final : public Numbers<U> {
     }
     range.least = range.most = Value(place.before + place.count);
     return true;
+  }
+
+  bool Within(size_t block, const ValueRange<U>& range,
+              uint64_t* mask) final {
+    return Filter(block, 0, KeepWithin<U>{range}, mask);
   }
 
   bool Filter(size_t block, uint64_t rows_to_judge, KeepValues<U> keep,
@@ -869,6 +976,19 @@ class RunNumbers final : public Numbers<U> {
   }
 
  private:
+  bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
+    const auto& place = _starts.At(block);
+    if (place.count > kMostWalked) {
+      return false;
+    }
+    U room[kMostWalked + 1];
+    uint16_t starts[kListRoom];
+    _starts->List(block, place, starts);
+    PickFromRuns(starts, _values.Range(place.before, place.count + 1, room),
+                 place.count, rows, out);
+    return true;
+  }
+
   NumbersPtr<U> Open(PartCursor& in, size_t size, U bias) {
     if (_shared) {
       auto there = in.TakeInSource();
@@ -911,11 +1031,16 @@ class NumberTable {
   }
 
   U At(size_t entry) {
-    return _entries.empty() ? _stored->At(entry) : _entries[entry];
+    constexpr size_t kPrice = 32;
+    if (_entries.empty() && (_taken += kPrice) < _size) {
+      return _stored->At(entry);
+    }
+    return Entries()[entry];
   }
 
  private:
   size_t _size = 0;
+  size_t _taken = 0;
   NumbersPtr<U> _stored;
   ScratchVector<U> _entries;
 };
@@ -924,7 +1049,7 @@ template<typename U, typename C>
 class DictionaryNumbers final : public Numbers<U> {
  public:
   DictionaryNumbers(PartCursor& in, size_t size, DictionaryUse use, U bias)
-    : Numbers<U>{size}, _use{use} {
+    : Numbers<U>{size}, _bias{bias}, _use{use} {
     const size_t entries = in.ReadVarint();
     CheckPart(entries != 0 && entries <= size && use <= DictionaryUse::Clamped);
     _last = static_cast<C>(
@@ -957,6 +1082,39 @@ class DictionaryNumbers final : public Numbers<U> {
     }
     const size_t last = std::min<size_t>(codes.most, _table.Size() - 1);
     range = {_table.At(codes.least), _table.At(last)};
+    return true;
+  }
+
+  bool Within(size_t block, const ValueRange<U>& range,
+              uint64_t* mask) final {
+    if (_use != DictionaryUse::Sorted) {
+      return false;
+    }
+    const std::span entries{_table.Entries(), _table.Size()};
+    const auto from = static_cast<U>(range.least - _bias);
+    const auto to = static_cast<U>(range.most - _bias);
+    const auto less = [&](U limit) {
+      return static_cast<size_t>(
+        std::ranges::partition_point(
+          entries,
+          [&](U entry) { return static_cast<U>(entry - _bias) < limit; }) -
+        entries.begin());
+    };
+    const size_t first = less(from);
+    const size_t end =
+      to == std::numeric_limits<U>::max() ? entries.size() : less(to + 1);
+    if (first >= end) {
+      std::fill_n(mask, kMaskWords, 0);
+      return true;
+    }
+    const ValueRange<C> codes{static_cast<C>(first), static_cast<C>(end - 1)};
+    if (!_codes->Within(block, codes, mask)) {
+      alignas(64) C values[kBlockRows];
+      _codes->Read(block, values);
+      std::fill_n(mask, kMaskWords, 0);
+      MaskWithin(values, RowsOf(block, this->Size()), codes.least, codes.most,
+                 mask);
+    }
     return true;
   }
 
@@ -1001,6 +1159,15 @@ class DictionaryNumbers final : public Numbers<U> {
  private:
   static constexpr size_t kRowsPerEntry = 4;
 
+  bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
+    C codes[kFewRows];
+    TakeFew(*_codes, block, rows, codes);
+    for (size_t i = 0; i != rows.size(); ++i) {
+      out[i] = _table.At(std::min(codes[i], _last));
+    }
+    return true;
+  }
+
   void ReadCodes(size_t block, C* codes) {
     _codes->Read(block, codes);
     if (_use == DictionaryUse::Clamped) {
@@ -1013,6 +1180,7 @@ class DictionaryNumbers final : public Numbers<U> {
   NumberTable<U> _table;
   KeptEntries _kept;
   NumbersPtr<C> _codes;
+  U _bias;
   C _last = 0;
   DictionaryUse _use;
 };
@@ -1083,6 +1251,17 @@ class CutNumbers final : public Numbers<U> {
   }
 
  private:
+  bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
+    H high[kFewRows];
+    L low[kFewRows];
+    TakeFew(*_high, block, rows, high);
+    TakeFew(*_low, block, rows, low);
+    for (size_t i = 0; i != rows.size(); ++i) {
+      out[i] = static_cast<U>(static_cast<U>(high[i]) * _unit + low[i] + _base);
+    }
+    return true;
+  }
+
   U _unit = 0;
   U _least = 0;
   U _base = 0;
@@ -1104,13 +1283,11 @@ class PatchNumbers final : public Numbers<U> {
     if (place.count == 0) {
       return;
     }
-    uint16_t rows[kListRoom];
-    U values[kBlockRows];
-    _rows->List(block, place, rows);
+    U values[kBlockRows + kRunsRoom];
     _values.Copy(place.before, place.count, values);
-    for (size_t i = 0; i != place.count; ++i) {
-      out[rows[i]] = values[i];
-    }
+    uint64_t places[kMaskWords] = {};
+    _rows->Mask(block, place, places);
+    PutAt(places, values, RowsOf(block, this->Size()), out);
   }
 
   U At(size_t index) final {
@@ -1122,27 +1299,30 @@ class PatchNumbers final : public Numbers<U> {
     return std::min<size_t>(_inner->AloneRows(), 1);
   }
 
+  bool Within(size_t block, const ValueRange<U>& range,
+              uint64_t* mask) final {
+    return Filter(block, 0, KeepWithin<U>{range}, mask);
+  }
+
   bool Filter(size_t block, uint64_t rows_to_judge, KeepValues<U> keep,
               uint64_t* mask) final {
-    ValueRange<U> range;
-    if (!_inner->Bounds(block, range) || range.least != range.most) {
+    U usual;
+    if (!UsualIn(block, usual)) {
       return false;
     }
-    const size_t rows = RowsOf(block, this->Size());
     const auto& place = _rows.At(block);
-    uint64_t usual[1];
-    keep(&range.least, 1, usual);
-    std::fill_n(mask, kMaskWords, (usual[0] & 1) != 0 ? ~uint64_t{0} : 0);
+    uint64_t verdict[1];
+    keep(&usual, 1, verdict);
+    std::fill_n(mask, kMaskWords, (verdict[0] & 1) != 0 ? ~uint64_t{0} : 0);
     if (place.count != 0) {
-      uint16_t at[kListRoom];
-      U values[kBlockRows];
-      uint64_t kept[kMaskWords];
-      _rows->List(block, place, at);
-      _values.Copy(place.before, place.count, values);
-      keep(values, place.count, kept);
-      PutVerdicts(at, place.count, kept, 0, mask);
+      U room[kBlockRows];
+      uint64_t kept[kMaskWords + 2] = {};
+      keep(_values.Range(place.before, place.count, room), place.count, kept);
+      uint64_t places[kMaskWords] = {};
+      _rows->Mask(block, place, places);
+      PutVerdicts(places, kept, mask);
     }
-    ClearFrom(rows, mask);
+    ClearFrom(RowsOf(block, this->Size()), mask);
     return true;
   }
 
@@ -1155,6 +1335,46 @@ class PatchNumbers final : public Numbers<U> {
   }
 
  private:
+  bool UsualIn(size_t block, U& usual) {
+    ValueRange<U> range;
+    if (!_inner->Bounds(block, range) || range.least != range.most) {
+      return false;
+    }
+    usual = range.least;
+    return true;
+  }
+
+  bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
+    U usual;
+    if (UsualIn(block, usual)) {
+      std::fill_n(out, rows.size(), usual);
+    } else if (!_inner->ReadFew(block, rows, out)) {
+      return false;
+    }
+    const auto& place = _rows.At(block);
+    if (place.count == 0) {
+      return true;
+    }
+    uint64_t places[kMaskWords] = {};
+    _rows->Mask(block, place, places);
+    std::array<size_t, kMaskWords> before;
+    size_t rank = place.before;
+    for (size_t word = 0; word != kMaskWords; ++word) {
+      before[word] = rank;
+      rank += static_cast<size_t>(std::popcount(places[word]));
+    }
+    for (size_t i = 0; i != rows.size(); ++i) {
+      const size_t word = rows[i] / 64;
+      const uint64_t bit = uint64_t{1} << rows[i] % 64;
+      if ((places[word] & bit) != 0) {
+        const size_t at = before[word] + static_cast<size_t>(std::popcount(
+                                           places[word] & (bit - 1)));
+        out[i] = _values.Block(at / kBlockRows)[at % kBlockRows];
+      }
+    }
+    return true;
+  }
+
   NumbersPtr<U> Open(PartCursor& in, size_t size, U bias) {
     _rows.Open(in, size);
     return OpenNumbers<U>(in, _rows->Size(), bias);
@@ -1204,6 +1424,27 @@ class ScaleNumbers final : public Numbers<U> {
     return true;
   }
 
+  bool Within(size_t block, const ValueRange<U>& range,
+              uint64_t* mask) final {
+    const auto bias = static_cast<U>(_base - _least);
+    const auto from = static_cast<U>(range.least - bias);
+    const auto to = static_cast<U>(range.most - bias);
+    const U below = from > _least ? static_cast<U>(from - _least) : U{0};
+    const uint64_t first =
+      uint64_t{below} / _factor + (below % _factor != 0 ? 1 : 0);
+    const uint64_t last =
+      to >= _least ? static_cast<U>(to - _least) / _factor : 0;
+    constexpr uint64_t kMost = std::numeric_limits<W>::max();
+    if (to < _least || first > last || first > kMost) {
+      std::fill_n(mask, kMaskWords, 0);
+      return true;
+    }
+    return _inner->Within(block,
+                          {static_cast<W>(first),
+                           static_cast<W>(std::min(last, kMost))},
+                          mask);
+  }
+
   void Nulls(size_t block, uint64_t* mask) final { _inner->Nulls(block, mask); }
 
   void Describe(std::string& out) const final {
@@ -1213,6 +1454,15 @@ class ScaleNumbers final : public Numbers<U> {
   }
 
  private:
+  bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
+    W values[kFewRows];
+    TakeFew(*_inner, block, rows, values);
+    for (size_t i = 0; i != rows.size(); ++i) {
+      out[i] = static_cast<U>(_base + static_cast<U>(values[i]) * _factor);
+    }
+    return true;
+  }
+
   U _least = 0;
   U _base = 0;
   U _factor = 0;
@@ -1331,6 +1581,16 @@ class BesideNumbers final : public Numbers<U> {
   }
 
  private:
+  bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
+    S from[kFewRows];
+    TakeFew(*_source, block, rows, from);
+    TakeFew(*_distance, block, rows, out);
+    for (size_t i = 0; i != rows.size(); ++i) {
+      out[i] = static_cast<U>(out[i] + static_cast<U>(from[i]));
+    }
+    return true;
+  }
+
   NumbersPtr<S> _source;
   NumbersPtr<U> _distance;
 };
@@ -1374,6 +1634,17 @@ class ListNumbers final : public Numbers<U> {
   }
 
  private:
+  bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
+    C index[kFewRows];
+    TakeFew(*_index, block, rows, index);
+    const size_t first = _ends[block];
+    for (size_t i = 0; i != rows.size(); ++i) {
+      const size_t at = first + index[i];
+      out[i] = _entries.Block(at / kBlockRows)[at % kBlockRows];
+    }
+    return true;
+  }
+
   NumbersPtr<U> Open(PartCursor& in, size_t size, U bias) {
     const size_t blocks = BlocksOf(size);
     _ends.Open(in, blocks + 1);
@@ -1429,19 +1700,6 @@ class RunAtNumbers final : public Numbers<U> {
 
   size_t AloneRows() const noexcept final { return 1; }
 
-  bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
-    const size_t first = _before[block];
-    const size_t more = _before[block + 1] - first;
-    if (more > kMostWalked) {
-      return false;
-    }
-    U room[kMostWalked + 1];
-    uint16_t starts[kListRoom];
-    ReadStarts(block, first, more, RowsOf(block, this->Size()), starts);
-    PickFromRuns(starts, _values.Range(first, more + 1, room), more, rows, out);
-    return true;
-  }
-
   bool Bounds(size_t block, ValueRange<U>& range) final {
     const size_t run = _before[block + 1];
     const size_t more = run - _before[block];
@@ -1458,6 +1716,11 @@ class RunAtNumbers final : public Numbers<U> {
     range.least = range.most =
       _values.Block(run / kBlockRows)[run % kBlockRows];
     return true;
+  }
+
+  bool Within(size_t block, const ValueRange<U>& range,
+              uint64_t* mask) final {
+    return Filter(block, 0, KeepWithin<U>{range}, mask);
   }
 
   bool Filter(size_t block, uint64_t rows_to_judge, KeepValues<U> keep,
@@ -1490,6 +1753,19 @@ class RunAtNumbers final : public Numbers<U> {
   }
 
  private:
+  bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
+    const size_t first = _before[block];
+    const size_t more = _before[block + 1] - first;
+    if (more > kMostWalked) {
+      return false;
+    }
+    U room[kMostWalked + 1];
+    uint16_t starts[kListRoom];
+    ReadStarts(block, first, more, RowsOf(block, this->Size()), starts);
+    PickFromRuns(starts, _values.Range(first, more + 1, room), more, rows, out);
+    return true;
+  }
+
   void ReadStarts(size_t block, size_t first, size_t more, size_t rows,
                   uint16_t* starts) {
     uint32_t room[kBlockRows];
@@ -1584,6 +1860,17 @@ class TupleNumbers final : public Numbers<U> {
   }
 
  private:
+  bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
+    const size_t first = block * (kBlockRows / _arity);
+    for (size_t i = 0; i != rows.size(); ++i) {
+      const size_t at = first + rows[i] / _arity;
+      const size_t symbol =
+        _symbols.Block(at / kBlockRows)[at % kBlockRows];
+      out[i] = _table.At(symbol * _arity + rows[i] % _arity);
+    }
+    return true;
+  }
+
   template<size_t kArity>
   static void Expand(const U* table, const uint16_t* symbols, size_t count,
                      U* out) noexcept {
@@ -1724,6 +2011,15 @@ class DecimalNumbers final : public Numbers<U> {
   }
 
  private:
+  bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
+    W values[kFewRows];
+    TakeFew(*_inner, block, rows, values);
+    for (size_t i = 0; i != rows.size(); ++i) {
+      out[i] = ValueOf(values[i]);
+    }
+    return true;
+  }
+
   U ValueOf(W value) const noexcept {
     return std::bit_cast<U>(DecimalValue<Float>(
       _step, static_cast<double>(_base + static_cast<int64_t>(value))));

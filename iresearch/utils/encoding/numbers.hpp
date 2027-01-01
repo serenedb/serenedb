@@ -140,6 +140,8 @@ constexpr ValueRange<U> RangeUpTo(U least, unsigned __int128 rise,
   return {static_cast<U>(least + bias), static_cast<U>(most + bias)};
 }
 
+inline constexpr size_t kFewRows = kBlockRows / 8;
+
 template<typename U>
 using KeepValues =
   absl::FunctionRef<void(const U* values, size_t count, uint64_t* mask)>;
@@ -166,11 +168,23 @@ class Numbers : public NullSource {
 
   virtual size_t AloneRows() const noexcept { return 0; }
 
-  virtual bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) {
-    return false;
+  bool ReadFew(size_t block, std::span<const uint16_t> rows, U* out) {
+    SDB_ASSERT(rows.size() <= kFewRows);
+    if (rows.size() > AloneRows()) {
+      return ReadSome(block, rows, out);
+    }
+    for (size_t i = 0; i != rows.size(); ++i) {
+      out[i] = At(block * kBlockRows + rows[i]);
+    }
+    return true;
   }
 
   virtual bool Bounds(size_t block, ValueRange<U>& range) { return false; }
+
+  virtual bool Within(size_t block, const ValueRange<U>& range,
+                      uint64_t* mask) {
+    return false;
+  }
 
   virtual bool Filter(size_t block, uint64_t rows_to_judge, KeepValues<U> keep,
                       uint64_t* mask) {
@@ -180,6 +194,10 @@ class Numbers : public NullSource {
   virtual void Describe(std::string& out) const = 0;
 
  private:
+  virtual bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) {
+    return false;
+  }
+
   size_t _size;
 };
 
@@ -220,25 +238,17 @@ class NumberCursor {
 
   template<typename At, typename To>
   IRS_FORCE_INLINE void Pick(size_t block, size_t count, At at, To to) {
-    if (block != _block) {
-      if (count <= _numbers->AloneRows()) {
+    if (block != _block && count <= kFewRows) {
+      uint16_t rows[kFewRows];
+      U values[kFewRows];
+      for (size_t i = 0; i != count; ++i) {
+        rows[i] = static_cast<uint16_t>(at(i));
+      }
+      if (_numbers->ReadFew(block, {rows, count}, values)) {
         for (size_t i = 0; i != count; ++i) {
-          to(i, _numbers->At(block * kBlockRows + at(i)));
+          to(i, values[i]);
         }
         return;
-      }
-      if (count <= kFewRows) {
-        uint16_t rows[kFewRows];
-        U values[kFewRows];
-        for (size_t i = 0; i != count; ++i) {
-          rows[i] = static_cast<uint16_t>(at(i));
-        }
-        if (_numbers->ReadSome(block, {rows, count}, values)) {
-          for (size_t i = 0; i != count; ++i) {
-            to(i, values[i]);
-          }
-          return;
-        }
       }
     }
     const U* const values = Block(block);
@@ -249,7 +259,6 @@ class NumberCursor {
 
  private:
   static constexpr size_t kNone = ~size_t{0};
-  static constexpr size_t kFewRows = kBlockRows / 8;
 
   NumbersPtr<U> _numbers;
   size_t _block = kNone;

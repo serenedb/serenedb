@@ -181,6 +181,7 @@ class ColumnReader {
   const duckdb::LogicalType& Type() const noexcept { return _type; }
   uint64_t RowCount() const noexcept { return _row_count; }
   bool InMemory() const noexcept { return _in_memory; }
+  bool OnlyStored() const noexcept { return !InMemory() && !Patched(); }
   const ColumnReader* PatchBase() const noexcept { return _patch_base; }
   bool Patched() const noexcept { return _patch_base != nullptr; }
   bool HasValidity() const noexcept { return _validity_view != nullptr; }

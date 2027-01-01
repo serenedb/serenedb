@@ -47,7 +47,7 @@ ColumnReader::PointReader::PointReader(const SegmentReader& col_reader,
   : _ctx{col_reader, random_access},
     _reader{&col},
     _column{column},
-    _stored{!col.InMemory() && !col.Patched()},
+    _stored{col.OnlyStored()},
     _data{StoredIn(col), column} {}
 
 ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(

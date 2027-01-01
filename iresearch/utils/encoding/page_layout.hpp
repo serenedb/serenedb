@@ -134,7 +134,12 @@ class PageCodes {
 };
 
 struct PageParts {
-  void Open(const byte_type* page, std::span<const uint32_t> sizes) noexcept;
+  void Open(const byte_type* page, std::span<const uint32_t> sizes) noexcept {
+    Open(page, sizes, sizes.size());
+  }
+
+  void Open(const byte_type* page, std::span<const uint32_t> sizes,
+            size_t wanted) noexcept;
 
   size_t ParentOf(size_t node) const noexcept { return ids[runs + node]; }
 

@@ -27,6 +27,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/encoding/packed_line.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 
 namespace irs::encoding {
 namespace {
@@ -54,6 +55,33 @@ char* CopyPieces(const byte_type* rows, const uint16_t* codes, size_t count,
     to += CopyPiece<kStride>(rows, codes[i], to);
   }
   return to;
+}
+
+struct Skipped {
+  size_t pieces = 0;
+  uint32_t bytes = 0;
+};
+
+Skipped SkipPieces(const uint8_t* sizes, std::span<const uint16_t> codes,
+                   uint32_t bytes) noexcept {
+  constexpr size_t kStep = 8;
+  Skipped done;
+  for (; done.pieces + kStep <= codes.size(); done.pieces += kStep) {
+    const auto* const next = codes.data() + done.pieces;
+    uint32_t step = 0;
+#pragma clang loop vectorize(disable) unroll(full)
+    for (size_t i = 0; i != kStep; ++i) {
+      step += sizes[next[i]];
+    }
+    if (done.bytes + step > bytes) {
+      break;
+    }
+    done.bytes += step;
+  }
+  for (; done.bytes < bytes && done.pieces != codes.size(); ++done.pieces) {
+    done.bytes += sizes[codes[done.pieces]];
+  }
+  return done;
 }
 
 inline constexpr size_t kTextStep = kReadRoom;
@@ -192,7 +220,7 @@ std::string_view PageReader::ReadOne(const byte_type* page,
                                      std::span<const uint32_t> sizes, size_t at,
                                      const PieceTable& table) {
   const PageCodes codes{page, sizes.size()};
-  _parts.Open(page, sizes);
+  _parts.Open(page, sizes, at + 1);
   const auto& ends = _parts.ends;
   std::array<size_t, kPageTexts + 1> chain;
   size_t depth = 0;
@@ -201,37 +229,47 @@ std::string_view PageReader::ReadOne(const byte_type* page,
        node = _parts.ParentOf(node - 1)) {
     chain[depth++] = node - 1;
   }
-  const size_t bytes = sizes[at];
-  auto* const begin = RoomFor(_flat, bytes + 2 * kPieceReach);
+  const size_t size = sizes[at];
+  auto* const begin = RoomFor(_flat, size + 2 * kPieceReach);
   auto* to = begin;
   std::array<uint16_t, kCodeChunk + 64> some;
   size_t held = ~size_t{0};
+  size_t piece = 0;
+  uint32_t byte = 0;
+  const auto here = [&] {
+    CheckPart(piece < codes.Count());
+    const size_t chunk = piece / kCodeChunk;
+    const size_t count = codes.CodesIn(chunk);
+    if (chunk != held) {
+      table.Codes().Unpack(codes[chunk], count, some.data());
+      held = chunk;
+    }
+    return std::span{some}.first(count).subspan(piece % kCodeChunk);
+  };
   const auto copy = [&]<size_t kStride> {
     const auto* const rows = table.Rows();
     while (depth != 0) {
       const size_t part = chain[--depth];
-      const uint32_t from = ends[part];
-      const uint32_t end = ends[part + 1];
       const size_t anchor = part / kAnchorParts * kAnchorParts;
-      size_t piece = codes.CodesBefore(anchor);
-      uint32_t byte = ends[anchor];
-      while (byte != end) {
-        const size_t chunk = piece / kCodeChunk;
-        if (chunk != held) {
-          table.Codes().Unpack(codes[chunk], codes.CodesIn(chunk), some.data());
-          held = chunk;
+      if (ends[anchor] > byte) {
+        piece = codes.CodesBefore(anchor);
+        byte = ends[anchor];
+      }
+      while (byte < ends[part]) {
+        const auto [pieces, bytes] =
+          SkipPieces(table.Sizes(), here(), ends[part] - byte);
+        piece += pieces;
+        byte += bytes;
+      }
+      while (byte < ends[part + 1]) {
+        const auto left = here();
+        size_t i = 0;
+        for (; byte < ends[part + 1] && i != left.size(); ++i) {
+          const auto copied = CopyPiece<kStride>(rows, left[i], to);
+          to += copied;
+          byte += static_cast<uint32_t>(copied);
         }
-        size_t i = piece % kCodeChunk;
-        for (; byte < from && i != kCodeChunk; ++i) {
-          byte +=
-            static_cast<uint32_t>(PieceTable::SizeOf<kStride>(rows, some[i]));
-        }
-        for (; byte != end && i != kCodeChunk; ++i) {
-          const auto size = CopyPiece<kStride>(rows, some[i], to);
-          to += size;
-          byte += static_cast<uint32_t>(size);
-        }
-        piece = chunk * kCodeChunk + i;
+        piece += i;
       }
     }
   };
@@ -240,7 +278,7 @@ std::string_view PageReader::ReadOne(const byte_type* page,
   } else {
     copy.template operator()<16>();
   }
-  return {begin, bytes};
+  return {begin, size};
 }
 
 }  // namespace irs::encoding

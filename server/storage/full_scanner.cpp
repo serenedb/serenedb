@@ -117,7 +117,7 @@ void FullScanner::Use(irs::RowUse use) noexcept {
   const auto* const only = !_bound.empty()    ? _bound.front().reader
                            : !filters.empty() ? filters.front().reader
                                               : nullptr;
-  if (!only || only->Patched() || only->InMemory() || !_multi.empty() ||
+  if (!only || !only->OnlyStored() || !_multi.empty() ||
       !_filters.TestsColumnsOnly() ||
       absl::c_any_of(_bound,
                      [&](const Binding& bound) {

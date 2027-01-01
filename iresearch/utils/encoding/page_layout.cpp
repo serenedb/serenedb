@@ -47,8 +47,8 @@ uint64_t PageCodes::NodeSizes() const noexcept {
   return sizes;
 }
 
-void PageParts::Open(const byte_type* page,
-                     std::span<const uint32_t> sizes) noexcept {
+void PageParts::Open(const byte_type* page, std::span<const uint32_t> sizes,
+                     size_t wanted) noexcept {
   const size_t texts = sizes.size();
   const auto head = PageHead::Of(page);
   const auto* const in = page + kPageHeadBytes;
@@ -92,7 +92,7 @@ void PageParts::Open(const byte_type* page,
     at = stop;
   }
   auto* const text_ends = ends.data() + nodes + 1;
-  for (size_t text = 0; text != texts; ++text) {
+  for (size_t text = 0; text != wanted; ++text) {
     end += sizes[text] - node_sizes[node_of[text]];
     text_ends[text] = end;
   }

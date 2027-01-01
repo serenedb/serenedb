@@ -471,6 +471,9 @@ inline void CheckFilter(const ColumnUnderTest& c, const FilterForm& form,
 }
 
 inline void CheckCounts(const ColumnUnderTest& c, const FilterForm& form) {
+  if (!c.column.OnlyStored()) {
+    return;
+  }
   std::vector<bool> expected(c.Rows());
   for (size_t g = 0; g < c.Rows(); ++g) {
     expected[g] = form.passes(c.rows[g]);

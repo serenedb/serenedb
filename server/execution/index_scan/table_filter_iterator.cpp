@@ -696,8 +696,7 @@ bool ColFilterChain::CountsAtOnce() const noexcept {
   }
   const auto& f = _cols.front();
   return !f.nested && !f.state->can_throw && f.output_slots.empty() &&
-         f.null_check == NullCheckKind::None && !f.reader->InMemory() &&
-         !f.reader->Patched();
+         f.null_check == NullCheckKind::None && f.reader->OnlyStored();
 }
 
 bool ColFilterChain::CountAtOnce(uint64_t first, uint64_t rows,
@@ -1020,8 +1019,7 @@ uint64_t ColFilterChain::NextLive(uint64_t row) {
   }
   auto& f = _cols[_order[_adaptive ? _adaptive->GetPermutation()[0] : 0]];
   if (f.nested || f.state->can_throw || f.null_check != NullCheckKind::None ||
-      row >= f.reader->RowCount() || f.reader->InMemory() ||
-      f.reader->Patched() ||
+      row >= f.reader->RowCount() || !f.reader->OnlyStored() ||
       f.verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
     return row;
   }

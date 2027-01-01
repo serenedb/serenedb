@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -56,6 +58,9 @@ struct TextNeedles {
   bool decides = false;
 };
 
+using TakeComparison =
+  absl::FunctionRef<void(ExpressionType type, const Value& constant)>;
+
 class FilterExecutor {
  public:
   virtual ~FilterExecutor() = default;
@@ -76,9 +81,7 @@ class FilterExecutor {
     return false;
   }
   virtual bool FindNeedles(TextNeedles& out) { return false; }
-  virtual bool Compares(ExpressionType& type, const Value*& constant) const {
-    return false;
-  }
+  virtual bool FindComparisons(TakeComparison take) { return false; }
 
  protected:
   std::unique_ptr<TableFilterCache> CreateBooleanCache(Vector& values,

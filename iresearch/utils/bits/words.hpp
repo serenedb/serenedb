@@ -28,6 +28,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <type_traits>
 #include <utility>
 
@@ -357,11 +358,44 @@ LiveWordMask(const uint64_t* IRS_RESTRICT words, size_t count) noexcept {
   return live;
 }
 
+inline constexpr size_t kMaterializeRoom = 32;
+
+#ifdef __AVX2__
+IRS_TARGET_AVX512_VBMI2 inline uint16_t* MaterializeCompressHalves(
+  uint16_t base, const uint64_t* IRS_RESTRICT words, size_t count,
+  uint16_t* IRS_RESTRICT out) noexcept {
+  alignas(64) static constexpr auto kLanes = [] {
+    std::array<uint16_t, 32> lanes;
+    std::iota(lanes.begin(), lanes.end(), uint16_t{0});
+    return lanes;
+  }();
+  const auto step = _mm512_set1_epi16(static_cast<short>(kLanes.size()));
+  auto at = _mm512_add_epi16(_mm512_load_si512(kLanes.data()),
+                             _mm512_set1_epi16(static_cast<short>(base)));
+  for (size_t w = 0; w != count; ++w) {
+    for (uint32_t half = 0; half != 2; ++half) {
+      const auto mask = static_cast<uint32_t>(words[w] >> 32 * half);
+      _mm512_storeu_si512(out, _mm512_maskz_compress_epi16(mask, at));
+      out += std::popcount(mask);
+      at = _mm512_add_epi16(at, step);
+    }
+  }
+  return out;
+}
+#endif
+
 template<typename T>
 IRS_FORCE_INLINE T* MaterializeWords(std::type_identity_t<T> base,
                                      const uint64_t* IRS_RESTRICT words,
                                      size_t count,
                                      T* IRS_RESTRICT out) noexcept {
+#ifdef __AVX2__
+  if constexpr (sizeof(T) == sizeof(uint16_t)) {
+    if (HasAvx512Vbmi2()) {
+      return MaterializeCompressHalves(base, words, count, out);
+    }
+  }
+#endif
   for (auto held = LiveWordMask(words, count); held != 0; held = PopBit(held)) {
     const auto w = static_cast<size_t>(std::countr_zero(held));
     const auto word = words[w];
@@ -371,6 +405,19 @@ IRS_FORCE_INLINE T* MaterializeWords(std::type_identity_t<T> base,
             : MaterializeSparse(at, word, out);
   }
   return out;
+}
+
+IRS_FORCE_INLINE inline uint64_t DepositBits(uint64_t bits,
+                                             uint64_t places) noexcept {
+#if defined(__BMI2__)
+  return _pdep_u64(bits, places);
+#else
+  uint64_t out = 0;
+  for (; places != 0; places = PopBit(places), bits >>= 1) {
+    out |= (bits & 1) << std::countr_zero(places);
+  }
+  return out;
+#endif
 }
 
 template<typename T>

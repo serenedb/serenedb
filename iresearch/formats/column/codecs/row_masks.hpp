@@ -386,19 +386,6 @@ class RowKeeper {
   std::array<uint64_t, duckdb::MASK_WORDS> _words;
 };
 
-IRS_FORCE_INLINE inline uint64_t DepositBits(uint64_t bits,
-                                             uint64_t places) noexcept {
-#if defined(__BMI2__)
-  return _pdep_u64(bits, places);
-#else
-  uint64_t out = 0;
-  for (; places != 0; places = PopBit(places), bits >>= 1) {
-    out |= (bits & 1) << std::countr_zero(places);
-  }
-  return out;
-#endif
-}
-
 inline void KeepNulls(const uint64_t* valid, bool kept,
                       std::span<uint64_t, encoding::kMaskWords> mask) {
   const uint64_t nulls = kept ? ~uint64_t{0} : 0;

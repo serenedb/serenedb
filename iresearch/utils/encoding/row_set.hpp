@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <span>
 
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/encoding/packed_line.hpp"
 #include "iresearch/utils/encoding/part_bytes.hpp"
 
@@ -48,7 +49,7 @@ inline constexpr size_t kBlockRows = bitpack::kBlockValues;
 inline constexpr size_t kMaskWords = kBlockRows / 64;
 inline constexpr size_t kMarkBlocks = 8;
 inline constexpr size_t kPlacePrice = 1;
-inline constexpr size_t kListRoom = kBlockRows + 8;
+inline constexpr size_t kListRoom = kBlockRows + kMaterializeRoom;
 
 constexpr size_t BlocksOf(size_t rows) noexcept {
   return (rows + kBlockRows - 1) / kBlockRows;

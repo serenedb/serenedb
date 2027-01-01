@@ -1,7 +1,7 @@
-# description: With more threads than partitions a GROUP BY goes to 64 partitions when its table brings many new rows for each thread; every group still comes once, with all of its rows
+# description: With more threads than partitions a GROUP BY goes to 64 partitions when the rest of its source will bring many new rows, behind a filter too; every group still comes once, with all of its rows
 
 statement ok
-CREATE TABLE many_visits WITH (row_group_size = 8192, compaction_interval = 0) AS SELECT hash(i % 1200000) AS visitor FROM range(2400000) r(i);
+CREATE TABLE many_visits WITH (row_group_size = 8192, compaction_interval = 0) AS SELECT hash(i % 2400000) AS visitor FROM range(4800000) r(i);
 
 
 statement ok
@@ -16,14 +16,28 @@ query
 SELECT count(*) AS visitors FROM (SELECT DISTINCT visitor FROM many_visits) v;
 ----
 visitors
-1200000
+2400000
 
 
 query
-SELECT count(*) AS visitors, min(visits) AS fewest, max(visits) AS most FROM (SELECT visitor, count(*) AS visits FROM many_visits GROUP BY visitor) v;
+SELECT count(*) AS visitors, min(visits) AS fewest, max(visits) AS most, count(*) FILTER (WHERE lowest <> visitor OR highest <> visitor) AS mixed FROM (SELECT visitor, count(*) AS visits, min(visitor) AS lowest, max(visitor) AS highest FROM many_visits GROUP BY visitor) v;
 ----
-visitors	fewest	most
-1200000	2	2
+visitors	fewest	most	mixed
+2400000	2	2	0
+
+
+query
+SELECT count(*) AS visitors, min(visits) AS fewest, max(visits) AS most, count(*) FILTER (WHERE lowest <> visitor OR highest <> visitor) AS mixed FROM (SELECT visitor, count(*) AS visits, min(visitor) AS lowest, max(visitor) AS highest FROM many_visits WHERE visitor % 1000 < 1000 GROUP BY visitor) v;
+----
+visitors	fewest	most	mixed
+2400000	2	2	0
+
+
+query
+SELECT count(*) AS visitors FROM (SELECT visitor FROM many_visits GROUP BY visitor, visitor + 1, visitor + 2, visitor + 3, visitor + 4) v;
+----
+visitors
+2400000
 
 
 statement ok

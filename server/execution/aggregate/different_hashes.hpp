@@ -95,6 +95,8 @@ class HashSet {
 
 class DifferentHashes {
  public:
+  static constexpr idx_t CACHED_CAPACITY = PREFETCH_MIN_BYTES / sizeof(hash_t);
+
   explicit DifferentHashes(ClientContext& context) : context(context) {}
 
   idx_t Count(TupleDataCollection& rows, TupleDataScanState& scan,
@@ -102,8 +104,8 @@ class DifferentHashes {
               const bool keeps, std::atomic<idx_t>& chunks_to_read,
               std::atomic<idx_t>& read_chunks) {
     D_ASSERT(rows.GetLayout().GetRowWidth() == sizeof(hash_t));
-    const auto cached_groups = GroupedAggregateHashTable::ResizeThreshold(
-      PREFETCH_MIN_BYTES / sizeof(hash_t));
+    const auto cached_groups =
+      GroupedAggregateHashTable::ResizeThreshold(CACHED_CAPACITY);
     const auto slice_bits =
       GroupedAggregateHashTable::PartitionChunks::SliceBits(
         rows.GetLayout(), rows.Count(), cached_groups, max_slice_bits);

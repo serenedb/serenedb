@@ -8,7 +8,7 @@ statement ok
 CREATE SEQUENCE hooks;
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 statement error
 SELECT * FROM (
@@ -21,7 +21,7 @@ db error: ERROR: EXPLAIN (SQL) cannot render this query: SQL cannot retain sourc
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT currval('hooks') AS attempts;

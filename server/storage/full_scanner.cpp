@@ -37,7 +37,6 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
-#include "server/planner/filter/expression_filter.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -340,7 +339,7 @@ FullScanner::FullScanner(
   _multi.reserve(multi.size());
   for (const auto& check : multi) {
     auto& filter = _multi.emplace_back(MultiFilter{
-      .filter = check.filter,
+      .checker = check.checker,
       .readers = check.readers,
       .windows = std::vector<irs::BlockWindow>(check.readers.size()),
       .loaded = std::vector<size_t>(check.readers.size(), kNotLoaded),
@@ -527,8 +526,7 @@ uint64_t FullScanner::MultiDeadUntil(uint64_t row) {
         multi.loaded[i] = window.block;
       }
     }
-    if (irs::ZoneDead(duckdb::ExpressionFilter::CheckExpressionStatistics(
-          *_context, *multi.filter->expr, multi.stats))) {
+    if (irs::ZoneDead(multi.checker->Check(multi.stats, *_context))) {
       dead_end = std::max(dead_end, end);
     } else {
       multi.live_begin = row;

@@ -17,7 +17,7 @@ result_casts	INTEGER	BIGINT
 sql_range_order_casts	INTEGER	BIGINT
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 query
 SELECT * FROM hook_replay ORDER BY tick;
@@ -29,7 +29,7 @@ tick	hero	landed
 8	Techies	11
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement error
 EXPLAIN (SQL)

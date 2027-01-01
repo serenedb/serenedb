@@ -11,9 +11,13 @@
 
 #pragma once
 
+#include <limits>
+#include <string_view>
+
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/size.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
@@ -119,6 +123,27 @@ class SelectionDataHolder : public AuxiliaryDataHolder {
   std::shared_ptr<SelectionData> selection_data;
 };
 
+struct DictionaryView {
+  bool IsReusable(idx_t limit = std::numeric_limits<idx_t>::max()) const {
+    return size != 0 && size < limit && !id.empty();
+  }
+  bool SavesWork(idx_t rows, idx_t limit) const {
+    if (id.empty()) {
+      // no id - can't cache across vectors, only use dict path if it is much
+      // smaller than the chunk
+      return size != 0 && 2 * size < rows;
+    }
+    return IsReusable(limit);
+  }
+  bool IsLargeFor(idx_t rows) const {
+    return size > STANDARD_VECTOR_SIZE && 2 * rows <= STANDARD_VECTOR_SIZE;
+  }
+
+  const Vector* values = nullptr;
+  std::string_view id;
+  idx_t size = 0;
+};
+
 struct DictionaryVector {
   static void VerifyDictionary(const Vector& vector) {
     if (vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
@@ -153,12 +178,18 @@ struct DictionaryVector {
     const auto& dict_buffer = downCast<DictionaryBuffer>(vector.Buffer());
     return dict_buffer.GetDictionaryId();
   }
+  static DictionaryView View(const Vector& vector) {
+    if (vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+      return {};
+    }
+    const auto& entry = downCast<DictionaryBuffer>(vector.Buffer()).GetEntry();
+    return {&entry.data, entry.id, entry.data.size()};
+  }
   static bool CanCacheHashes(const LogicalType& type) {
     return type.InternalType() == PhysicalType::VARCHAR;
   }
   static bool CanCacheHashes(const Vector& vector) {
-    return DictionarySize(vector).IsValid() && !DictionaryId(vector).empty() &&
-           CanCacheHashes(vector.GetType());
+    return View(vector).IsReusable() && CanCacheHashes(vector.GetType());
   }
   static std::shared_ptr<DictionaryEntry> CreateReusableDictionary(
     const LogicalType& type, const idx_t& size);

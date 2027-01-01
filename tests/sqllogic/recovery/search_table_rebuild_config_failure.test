@@ -1,5 +1,5 @@
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE brc (id BIGINT PRIMARY KEY, tag TEXT)
@@ -12,7 +12,7 @@ statement ok
 VACUUM (FLUSH_TABLE) brc;
 
 statement ok
-SET sdb_faults = 'SearchTable::RebuildConfig';
+SET GLOBAL sdb_faults = 'SearchTable::RebuildConfig';
 
 statement error
 CREATE INDEX brc_idx ON brc USING inverted (tag);
@@ -21,7 +21,7 @@ db error: ERROR: intentional debug error<slt:ignore>
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT indexname FROM pg_indexes WHERE tablename = 'brc' ORDER BY indexname;

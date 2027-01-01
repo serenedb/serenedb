@@ -46,7 +46,14 @@ class Bit {
   }
   //! Sets the nth bit in bit string to newvalue; the first (leftmost) bit is
   //! indexed 0
-  static void SetBit(bitstring_t& bit_string, idx_t n, idx_t new_value);
+  static void SetBit(bitstring_t& bit_string, idx_t n, bool new_value) {
+    auto* const data = data_ptr_cast(bit_string.GetDataWriteable());
+    const auto at = data[0] + n;
+    D_ASSERT(GetBitIndex(at) < bit_string.GetSize());
+    const auto mask = static_cast<data_t>(0x80 >> (at % 8));
+    auto& byte = data[GetBitIndex(at)];
+    byte = static_cast<data_t>(new_value ? byte | mask : byte & ~mask);
+  }
   //! Returns first starting index of the specified substring within bits, or
   //! zero if it's not present.
   static idx_t BitPosition(bitstring_t substring, bitstring_t bits);
@@ -124,7 +131,6 @@ class Bit {
   [[noreturn]] static void ThrowDifferentSizes(std::string_view verb);
   static void Finalize(bitstring_t& str);
   static idx_t GetBitInternal(bitstring_t bit_string, idx_t n);
-  static void SetBitInternal(bitstring_t& bit_string, idx_t n, idx_t new_value);
   static idx_t GetBitIndex(idx_t n) { return n / 8 + 1; }
   static uint8_t GetFirstByte(const bitstring_t& str);
 };

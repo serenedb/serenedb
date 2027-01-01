@@ -46,7 +46,7 @@ statement ok
 INSERT INTO xcr_other.public.xcr_remote SELECT i, 'tail' || i FROM range(2, 102) t(i);
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -78,7 +78,7 @@ l	r
 
 connection after_commit
 statement ok
-SET sdb_faults = 'crash_before_catalog_commit';
+SET GLOBAL sdb_faults = 'crash_before_catalog_commit';
 
 connection after_commit
 statement ok
@@ -105,7 +105,7 @@ l	r
 
 connection after_undecided
 statement ok
-SET sdb_faults = 'crash_after_catalog_before_data';
+SET GLOBAL sdb_faults = 'crash_after_catalog_before_data';
 
 connection after_undecided
 statement ok
@@ -154,7 +154,7 @@ l	r
 
 connection after_decided
 statement ok
-SET sdb_faults = 'crash_before_catalog_commit';
+SET GLOBAL sdb_faults = 'crash_before_catalog_commit';
 
 connection after_decided
 statement ok
@@ -189,7 +189,7 @@ count
 
 connection after_ddl_undecided
 statement ok
-SET sdb_faults = 'crash_after_catalog_before_data';
+SET GLOBAL sdb_faults = 'crash_after_catalog_before_data';
 
 connection after_ddl_undecided
 statement ok

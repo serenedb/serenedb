@@ -20,6 +20,7 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/compile_zonemap.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
@@ -52,9 +53,9 @@ FilterPropagateResult StatisticsPropagator::PropagateTableFilter(
   GetColumnIndex(expr_filter.expr, physical_index, column_alias);
   D_ASSERT(physical_index != DConstants::INVALID_INDEX);
 
-  // Check statistics BEFORE HandleFilter (CheckStatistics needs pre-update
-  // stats)
-  auto check_result = downCast<ExpressionFilter>(filter).CheckStatistics(stats);
+  // Check statistics BEFORE HandleFilter (the check needs pre-update stats)
+  const auto check_result =
+    CompileZonemapChecker(*expr_filter.expr)->Check(stats, nullptr);
   const auto initial_stats = stats.Copy();
 
   // Save original expression for stats update (HandleFilter may modify

@@ -56,7 +56,7 @@ t
 
 
 statement ok
-SET sdb_faults = 'pause_subscription_apply_drained';
+SET GLOBAL sdb_faults = 'pause_subscription_apply_drained';
 
 
 connection pg_writer
@@ -71,11 +71,11 @@ CALL postgres_execute('reu_${__DATABASE__}', 'INSERT INTO reu_rows SELECT genera
 
 connection default
 statement ok retry 240 backoff 250ms
-SET sdb_faults = '-pause_subscription_apply_drained:parked';
+SET GLOBAL sdb_faults = '-pause_subscription_apply_drained:parked';
 
 
 statement ok
-SET sdb_faults = 'pause_subscription_apply_drained:release';
+SET GLOBAL sdb_faults = 'pause_subscription_apply_drained:release';
 
 
 connection pg_other
@@ -85,7 +85,7 @@ COMMIT;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_subscription_apply_drained';
+SET GLOBAL sdb_faults = 'pause_subscription_apply_drained';
 
 
 connection pg_writer
@@ -95,11 +95,11 @@ CALL postgres_execute('reu_${__DATABASE__}', 'INSERT INTO reu_rows SELECT genera
 
 connection default
 statement ok retry 240 backoff 250ms
-SET sdb_faults = '-pause_subscription_apply_drained:parked';
+SET GLOBAL sdb_faults = '-pause_subscription_apply_drained:parked';
 
 
 statement ok
-SET sdb_faults = 'pause_subscription_apply_drained:release';
+SET GLOBAL sdb_faults = 'pause_subscription_apply_drained:release';
 
 
 connection pg_writer

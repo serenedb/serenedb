@@ -69,10 +69,12 @@ duckdb::BoundCastInfo BindFloatToText(duckdb::BindCastInput& input,
     duckdb::Settings::Get<duckdb::ExtraFloatDigitsSetting>(*input.context);
   auto data = std::make_unique<FloatTextCastData>(
     duckdb::PostgresFloatDigits<T>(extra_float_digits));
-  if (duckdb::PostgresFloatShortest(extra_float_digits)) {
-    return {FloatToText<T, true>, std::move(data)};
-  }
-  return {FloatToText<T, false>, std::move(data)};
+  duckdb::BoundCastInfo cast{duckdb::PostgresFloatShortest(extra_float_digits)
+                               ? FloatToText<T, true>
+                               : FloatToText<T, false>,
+                             std::move(data)};
+  cast.SetTextForm(duckdb::CastTextForm::POSTGRES, extra_float_digits);
+  return cast;
 }
 
 }  // namespace

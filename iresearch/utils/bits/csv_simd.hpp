@@ -25,6 +25,7 @@
 #include <cstring>
 #include <string_view>
 
+#include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/bits/read_within_page.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
@@ -101,14 +102,9 @@ struct CsvVector {
 
   bool HasNonAscii() const { return irs::simd::AnyHighBit(Folded()); }
 
-  uint64_t Lookup(const uint8_t* low_nibbles,
-                  const uint8_t* high_nibbles) const {
-    using irs::simd::U8x16;
-    const auto by_low = irs::simd::Load<U8x16>(low_nibbles);
-    const auto by_high = irs::simd::Load<U8x16>(high_nibbles);
+  uint64_t Classify(const irs::ByteClassifier& classifier) const {
     return Bits(ForParts([&](const Part& part) IRS_FORCE_INLINE -> Hits {
-      return (irs::simd::Lookup16(by_low, part & uint8_t{0x0F}) &
-              irs::simd::Lookup16(by_high, part >> 4)) != 0;
+      return classifier.Hits(part) != 0;
     }));
   }
 
@@ -139,16 +135,7 @@ struct CsvVector {
     return irs::simd::MoveMask(hits[0]) |
            (uint64_t{irs::simd::MoveMask(hits[1])} << sizeof(Part));
 #else
-    static constexpr uint8_t kWeights[] = {1, 2, 4, 8, 16, 32, 64, 128,
-                                           1, 2, 4, 8, 16, 32, 64, 128};
-    const auto weights = vld1q_u8(kWeights);
-    const auto weighted = [&](size_t i) IRS_FORCE_INLINE {
-      return vandq_u8(std::bit_cast<uint8x16_t>(hits[i]), weights);
-    };
-    auto sums = vpaddq_u8(vpaddq_u8(weighted(0), weighted(1)),
-                          vpaddq_u8(weighted(2), weighted(3)));
-    sums = vpaddq_u8(sums, sums);
-    return vgetq_lane_u64(vreinterpretq_u64_u8(sums), 0);
+    return irs::simd::DenseMoveMask(std::bit_cast<irs::simd::I8x64>(hits));
 #endif
   }
 

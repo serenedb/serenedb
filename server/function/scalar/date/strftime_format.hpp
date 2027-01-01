@@ -178,9 +178,9 @@ struct StrfTimeFormat
                                                 std::string_view tz_name) const;
   void KeepPlan();
 
-  void ConvertDateVector(const Vector& input, Vector& result);
-  void ConvertTimestampVector(const Vector& input, Vector& result);
-  void ConvertTimestampNSVector(const Vector& input, Vector& result);
+  void ConvertDateVector(const Vector& input, Vector& result) const;
+  void ConvertTimestampVector(const Vector& input, Vector& result) const;
+  void ConvertTimestampNSVector(const Vector& input, Vector& result) const;
 
  protected:
   //! The variable-length specifiers. To determine total string size, these need

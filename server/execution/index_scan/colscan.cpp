@@ -38,7 +38,7 @@ std::unique_ptr<FullScanner> MakeScanner(
   double read_share = 0, WindowPause pause = {}) {
   const auto& segment = g.reader[seg];
   std::vector<MultiColumnCheck> multi;
-  BuildMultiColumnChecks(g, segment, multi);
+  BuildMultiColumnChecks(g, segment, l.filter_states, multi);
   return std::make_unique<FullScanner>(
     segment, projections, l.seg_cls.active, multi, g.client_context,
     l.filter_states, g.Bind().share_payloads, read_share,

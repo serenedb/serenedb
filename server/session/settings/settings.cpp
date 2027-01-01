@@ -46,7 +46,7 @@ const duckdb::ConfigurationOption& StoredAs(
 void RefuseInBlock(duckdb::ClientContext& context, std::string_view name,
                    duckdb::SetScope scope, std::string_view change) {
 #ifdef SDB_FAULT_INJECTION
-  if (name == "sdb_faults") {
+  if (name == duckdb::SdbFaultsSetting::Name) {
     return;
   }
 #endif

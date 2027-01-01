@@ -239,7 +239,7 @@ EXPLAIN (FORMAT compact) SELECT count(DISTINCT i8) FROM cdg
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
-  HASH_GROUP_BY (est=100000) Groups: #0; Counted Groups: #0
+  HASH_GROUP_BY (est=200000) Groups: #0; Counted Groups: #0
     IRESEARCH_SCAN (est=200000) Table: cdg; Projections: i8
 
 query
@@ -247,7 +247,7 @@ EXPLAIN (FORMAT compact) SELECT count(DISTINCT full8) FROM cdg
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  HASH_GROUP_BY (est=100000) Groups: #0; Counted Groups: #0
+  HASH_GROUP_BY (est=200000) Groups: #0; Counted Groups: #0
     IRESEARCH_SCAN (est=200000) Table: cdg; Projections: full8
 
 query
@@ -255,16 +255,16 @@ EXPLAIN (FORMAT compact) SELECT count(DISTINCT s) FROM cdg
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
-  HASH_GROUP_BY (est=100000) Groups: #0
+  HASH_GROUP_BY (est=200000) Groups: #0
     IRESEARCH_SCAN (est=200000) Table: cdg; Projections: s
 
 query
 EXPLAIN (FORMAT compact) SELECT i1, count(DISTINCT full8) AS c FROM cdg GROUP BY i1
 ----
 QUERY PLAN
-PERFECT_HASH_GROUP_BY (est=50000) Groups: #0; Aggregates: count_star()
-  PROJECTION (est=100000) Projections: #0
-    HASH_GROUP_BY (est=100000) Groups: #0, #1; Unread Groups: #1
+PERFECT_HASH_GROUP_BY (est=256) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=200000) Projections: #0
+    HASH_GROUP_BY (est=200000) Groups: #0, #1; Unread Groups: #1
       IRESEARCH_SCAN (est=200000) Table: cdg; Projections: i1, full8
 
 query

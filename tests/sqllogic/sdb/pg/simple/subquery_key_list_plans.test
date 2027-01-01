@@ -528,18 +528,8 @@ CTE (est=3000) CTE Name: __correlated_rows_38; Table Index: 38; Execution Mode: 
           HASH_JOIN (est=28181250) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM k
             PERFECT_HASH_GROUP_BY (est=375750) Groups: #0; Aggregates: count_star()
               UNION
-                PROJECTION (est=750000) Projections: k
-                  HASH_JOIN (est=750000) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM k
-                    PERFECT_HASH_GROUP_BY (est=10000) Groups: #0
-                      IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: k
-                    CTE_SCAN (est=1500) CTE Index: 28
-                PROJECTION (est=1500) Projections: k
-                  HASH_JOIN (est=1500) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM k
-                    PERFECT_HASH_GROUP_BY (est=2500) Groups: #0
-                      IRESEARCH_SCAN (est=5000) Table: skl_keyed; Projections: id
-                        Index Filter:
-                          Granular Range {Field: id(numeric); Range: <=19}
-                    CTE_SCAN (est=1500) CTE Index: 28
+                CTE_SCAN (est=1500) CTE Index: 28
+                CTE_SCAN (est=1500) CTE Index: 28
             CTE_SCAN (est=1500) CTE Index: 28
           UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
             EMPTY_RESULT

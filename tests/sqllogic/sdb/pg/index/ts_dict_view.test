@@ -245,7 +245,7 @@ EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT Brand) FROM vlog_idx
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
-  HASH_GROUP_BY (est=2) Groups: #0
+  HASH_GROUP_BY (est=5) Groups: #0
     IRESEARCH_SCAN (est=5) Index: vlog_idx; Lookup: parquet; Projections: brand
 
 query T

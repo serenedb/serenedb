@@ -7,6 +7,9 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
+SET explain_output_format = 'CLI';
+
+statement ok
 CREATE TABLE f(k INTEGER, k2 INTEGER, x INTEGER);
 
 statement ok

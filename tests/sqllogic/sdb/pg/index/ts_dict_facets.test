@@ -1165,8 +1165,8 @@ EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT SeverityText) FROM fvw_idx
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
-  PROJECTION (est=2) Projections: __internal_decompress_string(#0)
-    HASH_GROUP_BY (est=2) Groups: #0
+  PROJECTION (est=4) Projections: __internal_decompress_string(#0)
+    HASH_GROUP_BY (est=4) Groups: #0
       PROJECTION (est=4) Projections: __internal_compress_string_ubigint(severitytext)
         IRESEARCH_SCAN (est=4) Index: fvw_idx; Projections: severitytext
 

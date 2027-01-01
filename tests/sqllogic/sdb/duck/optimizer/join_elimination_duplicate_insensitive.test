@@ -7,6 +7,9 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
+SET explain_output_format = 'CLI';
+
+statement ok
 create table a(ida int, valuea int);
 
 statement ok

@@ -1283,3 +1283,117 @@ k	x
 2	text 4
 
 endloop
+
+# A bound that moves, or comes while the scan waits for a join, over a value that is computed from the column: a cast, or a cast of a VARIANT. The rows are the same without what is remembered, while it is learned, and with it.
+
+statement ok
+CREATE TABLE fm_derived (id BIGINT, line TEXT, up INTEGER, down INTEGER, v VARIANT) WITH (compaction_interval = 0, row_group_size = 4096);
+
+statement ok
+INSERT INTO fm_derived SELECT i, 'line ' || (i * 7919 % 100003) || CASE WHEN i % 16384 = 5000 THEN ' needle' ELSE ' hay' END,
+  i, 65535 - i, (i % 5000)::VARIANT
+FROM range(65536) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) fm_derived;
+
+foreach value off on on on
+
+statement ok
+SET sdb_filter_cache = ${value};
+
+query
+SELECT id FROM fm_derived WHERE line LIKE '%needle%' ORDER BY up::BIGINT LIMIT 3;
+----
+id
+5000
+21384
+37768
+
+query
+SELECT id FROM fm_derived WHERE line LIKE '%needle%' ORDER BY up::BIGINT DESC LIMIT 3;
+----
+id
+54152
+37768
+21384
+
+query
+SELECT id FROM fm_derived WHERE line LIKE '%needle%' ORDER BY down::BIGINT LIMIT 3;
+----
+id
+54152
+37768
+21384
+
+query
+SELECT id FROM fm_derived WHERE line LIKE '%needle%' ORDER BY down::BIGINT DESC LIMIT 3;
+----
+id
+5000
+21384
+37768
+
+query
+SELECT id FROM fm_derived WHERE line LIKE '%777%' ORDER BY up::BIGINT LIMIT 3;
+----
+id
+717
+1702
+2120
+
+query
+SELECT id FROM fm_derived WHERE line LIKE '%777%' ORDER BY up::BIGINT DESC LIMIT 3;
+----
+id
+65342
+65121
+64985
+
+query
+SELECT id FROM fm_derived WHERE line LIKE '%777%' ORDER BY down::BIGINT LIMIT 3;
+----
+id
+65342
+65121
+64985
+
+query
+SELECT id FROM fm_derived WHERE line LIKE '%777%' ORDER BY down::BIGINT DESC LIMIT 3;
+----
+id
+717
+1702
+2120
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM fm_derived JOIN (VALUES (1384), (4152), (717)) j(x) ON v::INTEGER = x WHERE line LIKE '%needle%';
+----
+n	ids
+2	75536
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM fm_derived JOIN (VALUES (717), (1702), (2120)) j(x) ON v = x::VARIANT WHERE line LIKE '%777%';
+----
+n	ids
+3	4539
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM fm_derived JOIN (VALUES (717::BIGINT), (1702), (62120)) j(x) ON up::BIGINT = x WHERE line LIKE '%777%';
+----
+n	ids
+2	2419
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM fm_derived WHERE line LIKE '%needle%';
+----
+n	ids
+4	118304
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM fm_derived WHERE line LIKE '%777%';
+----
+n	ids
+181	6185483
+
+endloop

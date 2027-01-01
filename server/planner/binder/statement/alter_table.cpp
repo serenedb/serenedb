@@ -1080,7 +1080,7 @@ class TableAlteration final {
     for (const auto& spec : sdb::search::KeysOf(
            sdb::ConnectionContext::Get(_context).View().VersionOf(oid),
            after.As<TableDefinition>(), oid)) {
-      if (!absl::c_linear_search(wanted, spec.oid)) {
+      if (!spec.validated || !absl::c_linear_search(wanted, spec.oid)) {
         continue;
       }
       if (spec.kind == sdb::search::KeyKind::Unique) {
@@ -1096,9 +1096,7 @@ class TableAlteration final {
     std::vector<Oid> keys;
     for (const auto& constraint : Definition().constraints) {
       if (!IsOld(constraint.oid)
-            ? constraint.IsKey() ||
-                (constraint.type == Constraint::Type::Foreign &&
-                 constraint.validated)
+            ? constraint.IsKey() || constraint.type == Constraint::Type::Foreign
             : constraint.type == Constraint::Type::Foreign &&
                 absl::c_linear_search(_validated, constraint.oid)) {
         keys.push_back(constraint.oid);

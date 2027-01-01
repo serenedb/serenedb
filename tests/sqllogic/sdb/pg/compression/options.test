@@ -435,7 +435,7 @@ CREATE TABLE bad (a TEXT USING COMPRESSION);
 statement error syntax error at or near "NULL"
 CREATE TABLE bad (a TEXT USING COMPRESSION NULL);
 
-statement error syntax error at or near "\("
+statement error invalid options of a compression method: "compact\(compression_level = 3\)"
 ALTER TABLE chg ALTER COLUMN b SET COMPRESSION compact(compression_level = 3);
 
 statement error

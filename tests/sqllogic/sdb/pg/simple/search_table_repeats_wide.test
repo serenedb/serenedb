@@ -29,7 +29,7 @@ endloop
 
 query
 SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression, count(*) AS blocks
-FROM pragma_storage_info('rep_wide_dict')
+FROM pragma_storage_info('rep_wide_default')
 WHERE segment_type <> 'VALIDITY'
 GROUP BY column_name ORDER BY column_name
 ----
@@ -45,11 +45,11 @@ u	DICT	3
 
 query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
-SELECT count(DISTINCT price) FROM rep_wide_dict
-UNION ALL SELECT count(DISTINCT high) FROM rep_wide_dict_lz4
-UNION ALL SELECT count(DISTINCT gaps) FROM rep_wide_dict_zstd
-UNION ALL SELECT count(DISTINCT price) FROM rep_wide_dict WHERE price < -9
-UNION ALL SELECT count(DISTINCT many) FROM rep_wide_dict
+SELECT count(DISTINCT price) FROM rep_wide_default
+UNION ALL SELECT count(DISTINCT high) FROM rep_wide_compact
+UNION ALL SELECT count(DISTINCT gaps) FROM rep_wide_compact
+UNION ALL SELECT count(DISTINCT price) FROM rep_wide_default WHERE price < -9
+UNION ALL SELECT count(DISTINCT many) FROM rep_wide_default
 ----
 QUERY PLAN
 RESULT_COLLECTOR (rows=0)
@@ -57,27 +57,27 @@ RESULT_COLLECTOR (rows=0)
     UNION (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         HASH_GROUP_BY (est=20000, rows=300) Groups: #0; Unread Groups: #0
-          TABLE_SCAN (est=40000, rows=900) Table: rep_wide_dict; Projections: price
+          TABLE_SCAN (est=40000, rows=900) Table: rep_wide_default; Projections: price
             Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=20000, rows=700) Projections: 42
           PERFECT_HASH_GROUP_BY (est=20000, rows=700) Groups: #0
             PROJECTION (est=40000, rows=2100) Projections: __internal_compress_integral_usmallint(high, 170141183460469231731687303715884105028)
-              TABLE_SCAN (est=40000, rows=2100) Table: rep_wide_dict_lz4; Projections: high
+              TABLE_SCAN (est=40000, rows=2100) Table: rep_wide_compact; Projections: high
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
         HASH_GROUP_BY (est=20000, rows=91) Groups: #0
-          TABLE_SCAN (est=40000, rows=273) Table: rep_wide_dict_zstd; Projections: gaps
+          TABLE_SCAN (est=40000, rows=273) Table: rep_wide_compact; Projections: gaps
             Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         HASH_GROUP_BY (est=4000, rows=4) Groups: #0; Unread Groups: #0
-          TABLE_SCAN (est=8000, rows=12) Table: rep_wide_dict; Projections: price
+          TABLE_SCAN (est=8000, rows=12) Table: rep_wide_default; Projections: price
             Index Filter Prepare: Segments: 1 of 1
             Column Filter:
               Column {Field: price; Check: price < -9.0000000000}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         HASH_GROUP_BY (est=20000, rows=3000) Groups: #0; Unread Groups: #0
-          TABLE_SCAN (est=40000, rows=40000) Table: rep_wide_dict; Projections: many
+          TABLE_SCAN (est=40000, rows=40000) Table: rep_wide_default; Projections: many
             Index Filter Prepare: Segments: 1 of 1
 
 foreach kind default compact
@@ -188,11 +188,11 @@ endloop
 
 query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
-SELECT count(DISTINCT price) FROM rep_wide_runs_rle
-UNION ALL SELECT count(DISTINCT high) FROM rep_wide_runs_rle_lz4
-UNION ALL SELECT count(DISTINCT gaps) FROM rep_wide_runs_rle_zstd
-UNION ALL SELECT count(DISTINCT price) FROM rep_wide_runs_rle WHERE price < -9
-UNION ALL SELECT count(DISTINCT u) FROM rep_wide_runs_rle
+SELECT count(DISTINCT price) FROM rep_wide_runs_default
+UNION ALL SELECT count(DISTINCT high) FROM rep_wide_runs_compact
+UNION ALL SELECT count(DISTINCT gaps) FROM rep_wide_runs_compact
+UNION ALL SELECT count(DISTINCT price) FROM rep_wide_runs_default WHERE price < -9
+UNION ALL SELECT count(DISTINCT u) FROM rep_wide_runs_default
 ----
 QUERY PLAN
 RESULT_COLLECTOR (rows=0)
@@ -200,27 +200,27 @@ RESULT_COLLECTOR (rows=0)
     UNION (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         HASH_GROUP_BY (est=20000, rows=700) Groups: #0; Unread Groups: #0
-          TABLE_SCAN (est=40000, rows=1336) Table: rep_wide_runs_rle; Projections: price
+          TABLE_SCAN (est=40000, rows=1336) Table: rep_wide_runs_default; Projections: price
             Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=20000, rows=2000) Projections: 42
           PERFECT_HASH_GROUP_BY (est=20000, rows=2000) Groups: #0
             PROJECTION (est=40000, rows=4447) Projections: __internal_compress_integral_usmallint(high, 170141183460469231731687303715884103728)
-              TABLE_SCAN (est=40000, rows=4447) Table: rep_wide_runs_rle_lz4; Projections: high
+              TABLE_SCAN (est=40000, rows=4447) Table: rep_wide_runs_compact; Projections: high
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
         HASH_GROUP_BY (est=20000, rows=91) Groups: #0
-          TABLE_SCAN (est=40000, rows=914) Table: rep_wide_runs_rle_zstd; Projections: gaps
+          TABLE_SCAN (est=40000, rows=914) Table: rep_wide_runs_compact; Projections: gaps
             Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         HASH_GROUP_BY (est=4000, rows=4) Groups: #0; Unread Groups: #0
-          TABLE_SCAN (est=8000, rows=8) Table: rep_wide_runs_rle; Projections: price
+          TABLE_SCAN (est=8000, rows=8) Table: rep_wide_runs_default; Projections: price
             Index Filter Prepare: Segments: 1 of 1
             Column Filter:
               Column {Field: price; Check: price < -9.0000000000}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         HASH_GROUP_BY (est=20000, rows=40) Groups: #0; Unread Groups: #0
-          TABLE_SCAN (est=40000, rows=40000) Table: rep_wide_runs_rle; Projections: u
+          TABLE_SCAN (est=40000, rows=40000) Table: rep_wide_runs_default; Projections: u
             Index Filter Prepare: Segments: 1 of 1
 
 foreach change none deleted

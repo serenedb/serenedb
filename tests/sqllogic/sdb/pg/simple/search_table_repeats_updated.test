@@ -20,7 +20,7 @@ foreach table rep_new_runs rep_new_rows
 statement count 65536
 INSERT INTO ${table}
 SELECT i, i // 100, (i::BIGINT + 7) // 40 * 1000003, CASE WHEN i // 50 % 9 <> 4 THEN i // 50 % 300 END,
-  CASE WHEN i // 100 <> 77 THEN i // 100 % 50 + 1 ELSE 0 END, i % 700 * 1000, 'text number ' || i % 90
+  CASE WHEN i // 100 <> 77 THEN i // 100 % 50 + 1 ELSE 0 END, (i::BIGINT * i * i % 701 * 999983 % 1000003)::INTEGER, 'text number ' || i % 90
 FROM generate_series(0, 65535) t(i)
 
 statement ok

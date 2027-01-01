@@ -33,8 +33,8 @@ Inputs are UCD data files (not vendored; fetch or point at a checkout):
   emoji/emoji-data.txt
 
 Usage:
-  python3 scripts/generate_unicode_tables.py --ucd-dir <dir> [--repo-root <dir>]
-  python3 scripts/generate_unicode_tables.py --download [--repo-root <dir>]
+  python3 scripts/generate_unicode_tables.py --ucd-dir <dir>
+  python3 scripts/generate_unicode_tables.py --download
 
 The class/DFA design is derived from turbopuffer/alyze (MIT) and the table
 compression recipe follows StringZilla's utf8_wordbreaks generator (Apache-2.0);
@@ -47,6 +47,9 @@ import re
 import sys
 import urllib.request
 
+from generated_from import ROOT, Stamp
+
+ICU_CMAKE = os.path.join(ROOT, "third_party", "icu-cmake")
 UCD_VERSION_FALLBACK = "17.0.0"
 UCD_BASE = "https://www.unicode.org/Public/{v}/ucd"
 
@@ -602,20 +605,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ucd-dir")
     parser.add_argument("--download", action="store_true")
-    parser.add_argument(
-        "--repo-root",
-        default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     args = parser.parse_args()
 
     if not args.ucd_dir and not args.download:
         parser.error("pass --ucd-dir or --download")
     ucd_dir = args.ucd_dir or download_ucd(
-        os.path.join(args.repo_root, "build", "ucd"))
+        os.path.join(ROOT, "build", "ucd"))
 
     ucd_version = parse_ucd_version(
         os.path.join(ucd_dir, "WordBreakProperty.txt"))
-    tables_dir = os.path.join(args.repo_root, "third_party", "icu-cmake",
-                              "iresearch", "utils", "icu")
+    tables_dir = os.path.join(ICU_CMAKE, "iresearch", "utils", "icu")
     segment_dir = os.path.join(tables_dir, "segment")
     os.makedirs(segment_dir, exist_ok=True)
 
@@ -653,6 +652,12 @@ def main():
         os.path.join(segment_dir, "sentence_tables.hpp"), props, ends,
         ucd_version)
     print(f"segment/sentence_tables.hpp: {size} bytes")
+    Stamp(ICU_CMAKE, __file__, outputs=[
+        os.path.join(tables_dir, name)
+        for name in ("segment/word_tables.hpp", "segment/sentence_tables.hpp",
+                     "utf8_case_tables.hpp", "utf8_character_tables.hpp",
+                     "utf8_grapheme_tables.hpp")
+    ]).write()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,52 @@
+statement ok
+CREATE TABLE deposits AS
+SELECT seq, copies, sum(v::SMALLINT) EXPORT_STATE AS small_sum,
+       sum(v::INTEGER) EXPORT_STATE AS int_sum,
+       sum(v::HUGEINT) EXPORT_STATE AS huge_sum,
+       sum(v::DOUBLE) EXPORT_STATE AS double_sum,
+       avg(v::SMALLINT) EXPORT_STATE AS small_avg,
+       avg(v::INTEGER) EXPORT_STATE AS int_avg,
+       avg(v::HUGEINT) EXPORT_STATE AS huge_avg,
+       avg(v::DOUBLE) EXPORT_STATE AS double_avg
+FROM (VALUES (1, 2, 4), (1, 2, 8), (2, 4, -2), (3, 3, NULL), (4, 0, 100)) AS t(seq, copies, v)
+GROUP BY seq, copies;
+
+query
+SELECT seq, finalize(combine_aggr(small_sum, copies)) AS small_total,
+       finalize(combine_aggr(int_sum, copies)) AS int_total,
+       finalize(combine_aggr(huge_sum, copies)) AS huge_total,
+       finalize(combine_aggr(double_sum, copies)) AS double_total
+FROM deposits GROUP BY seq ORDER BY seq;
+----
+seq	small_total	int_total	huge_total	double_total
+1	24	24	24	24
+2	-8	-8	-8	-8
+3	NULL	NULL	NULL	NULL
+4	NULL	NULL	NULL	NULL
+
+query
+SELECT seq, finalize(combine_aggr(small_avg, copies)) AS small_mean,
+       finalize(combine_aggr(int_avg, copies)) AS int_mean,
+       finalize(combine_aggr(huge_avg, copies)) AS huge_mean,
+       finalize(combine_aggr(double_avg, copies)) AS double_mean
+FROM deposits GROUP BY seq ORDER BY seq;
+----
+seq	small_mean	int_mean	huge_mean	double_mean
+1	6	6	6	6
+2	-2	-2	-2	-2
+3	NULL	NULL	NULL	NULL
+4	NULL	NULL	NULL	NULL
+
+query
+SELECT finalize(combine_aggr(small_sum, copies)) AS small_total,
+       finalize(combine_aggr(int_sum, copies)) AS int_total,
+       finalize(combine_aggr(huge_sum, copies)) AS huge_total,
+       finalize(combine_aggr(double_sum, copies)) AS double_total,
+       finalize(combine_aggr(small_avg, copies)) AS small_mean,
+       finalize(combine_aggr(int_avg, copies)) AS int_mean,
+       finalize(combine_aggr(huge_avg, copies)) AS huge_mean,
+       finalize(combine_aggr(double_avg, copies)) AS double_mean
+FROM deposits;
+----
+small_total	int_total	huge_total	double_total	small_mean	int_mean	huge_mean	double_mean
+16	16	16	16	2	2	2	2

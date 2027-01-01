@@ -1,0 +1,12 @@
+query
+SELECT {'a': INTERVAL '1 month'} AS r, MAP {INTERVAL '1 month': 1} AS m;
+----
+r	m
+("1 mon")	{"(\\"1 mon\\",1)"}
+
+
+query
+SELECT {'i': [INTERVAL '2 years', NULL, INTERVAL '2 years']} AS r;
+----
+r
+("{""2 years"",NULL,""2 years""}")

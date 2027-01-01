@@ -3,6 +3,9 @@ control substitution on
 # description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, also behind a WHERE that keeps a part of every row group, and reads the table once where there are few groups, up to about 40,000 equally frequent ones, where nearly all rows belong to frequent groups or a large part of them to the groups of the result, where the rows are few for the number of threads, of which 64 count at most, where a WHERE keeps few rows or only a few row groups, and where the table is small; a table whose first rows all have one key counts first; a prepared statement decides anew each time it is executed; a rare key with the greatest of all hashes doesn't bring a second plain read
 
 statement ok
+SET threads = 1;
+
+statement ok
 CREATE TABLE shapes WITH (row_group_size = 8192) AS
 SELECT h1 % 1000000000 AS rare, struct_pack(rare := h1 % 1000000000, percent := h2 % 100) AS fields,
        hash(i // 5) % 1000000000 AS repeated,

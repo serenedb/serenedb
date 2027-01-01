@@ -43,10 +43,14 @@ struct SampledKey {
 };
 
 double RarerThanTwice(const TimesDrawn& met, double places) {
-  const double as_rare = 2 * (places - 2) / (3 * (places - 1)) * met.twice *
-                         met.twice / met.thrice *
-                         (1 + 2 / std::sqrt(met.thrice));
-  return std::max(met.once - as_rare, 0.0);
+  const double least_thrice = std::sqrt(met.thrice) - 1;
+  if (least_thrice <= 0) {
+    return 0;
+  }
+  const double twice_for_thrice = met.twice / least_thrice;
+  return std::max(met.once - 2 * (places - 2) / (3 * (places - 1)) *
+                               twice_for_thrice * twice_for_thrice,
+                  0.0);
 }
 
 }  // namespace

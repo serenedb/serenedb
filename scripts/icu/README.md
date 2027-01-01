@@ -28,13 +28,13 @@ The generators need `python3` and a C compiler: they compress with the `zstd` co
    python3 scripts/icu/collation_snapshot.py record /tmp/collation_before.tsv
    ```
 
-2. Regenerate the tables with the new versions. `CLDR_VERSION` is a tag of the
-   [CLDR repository](https://github.com/unicode-org/cldr/tags), `UNICODE_VERSION` a directory of
-   [the UCD](https://www.unicode.org/Public/):
+2. Regenerate the tables with the new versions. `CLDR_VERSION` in
+   `generate_collation_data.py` is a tag of the
+   [CLDR repository](https://github.com/unicode-org/cldr/tags), `UNICODE_VERSION` in
+   `unicode_inputs.py` a directory of [the UCD](https://www.unicode.org/Public/):
 
    ```bash
-   CLDR_VERSION=release-49 UNICODE_VERSION=18.0.0 \
-       python3 scripts/icu/generate_collation_data.py
+   python3 scripts/icu/generate_collation_data.py
    ```
 
    The script downloads the data (cached in `~/.cache/duckdb-collation-data/<version>`), prints
@@ -73,13 +73,9 @@ The generators need `python3` and a C compiler: they compress with the `zstd` co
    scripts/ci/test.py --build-dir build --suite sqllogic --test 'sqllogic:*:sdb/duck/any/collate/*'
    ```
 
-The generator writes one file, so the update is `collation/data.cpp` plus the two version
-constants. The size of the compressed tables is printed at the end of the run; a large jump is
+The generator writes one file, so the update is `collation/data.cpp` with its record plus the
+two version constants. The size of the compressed tables is printed at the end of the run; a large jump is
 worth understanding before committing.
-
-## Checking the generated files
-
-Every generator records the versions, its own sources and the files it writes in `stamps/<generator>.sha256`. `--check` compares the stamp with the tree, offline, and pre-commit runs it through `scripts/check_generated.py`: a generated file edited by hand, or a generator changed without rerunning it, fails the commit. The inputs are downloads, so only rerunning the generator updates its stamp.
 
 # Updating the text and property data
 

@@ -61,10 +61,11 @@ struct InputFailure {
 
 struct DeserializeContext {
   std::unique_ptr<RecordDeserializers> record_cache;
-  std::unique_ptr<duckdb::Calendar> session_calendar;
+  std::unique_ptr<const duckdb::TimeZone> session_zone;
   std::shared_ptr<const duckdb::ZoneLUT> session_lut;
-  irs::containers::FlatHashMap<std::string, std::unique_ptr<duckdb::Calendar>>
-    named_calendars;
+  irs::containers::FlatHashMap<std::string,
+                               std::unique_ptr<const duckdb::TimeZone>>
+    named_zones;
   duckdb::ClientContext* client = nullptr;
   duckdb::timestamp_t today{0};
   std::optional<XmlOption> xml_option;
@@ -79,7 +80,7 @@ struct DeserializeContext {
   irs::TrackedVector<int16_t> int2_values;
   irs::TrackedVector<int64_t> oid_values;
 
-  duckdb::Calendar* CalendarFor(std::string_view tz_name);
+  const duckdb::TimeZone* ZoneFor(std::string_view tz_name);
   XmlOption SessionXmlOption();
   duckdb::JSONTreeParser& Json() {
     if (!json) {

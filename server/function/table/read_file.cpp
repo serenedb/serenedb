@@ -473,16 +473,15 @@ AsyncResult ReadFileScheduleIO(ClientContext& context,
   opened.content = BufferAllocator::Get(context).Allocate(size);
   std::vector<std::unique_ptr<AsyncTask>> reads;
   reads.reserve((size + ReadAhead::CHUNK_BYTES - 1) / ReadAhead::CHUNK_BYTES);
-  for (idx_t offset = 0; offset < size; offset += ReadAhead::CHUNK_BYTES) {
-    const FileRead read{opened.content.get() + offset,
-                        std::min(ReadAhead::CHUNK_BYTES, size - offset),
-                        offset};
-    reads.push_back(std::make_unique<CallbackAsyncTask>(
-      [&handle = *opened.handle, read, query = QueryContext(context)] {
-        ReadFileAt(handle, read, query);
-      },
-      read.size));
-  }
+  SplitRead(
+    {opened.content.get(), size, 0}, ReadAhead::CHUNK_BYTES,
+    [&](const FileRead& read) {
+      reads.push_back(std::make_unique<CallbackAsyncTask>(
+        [&handle = *opened.handle, read, query = QueryContext(context)] {
+          ReadFileAt(handle, read, query);
+        },
+        read.size));
+    });
   return AsyncResult::FromTasks(std::move(reads),
                                 TaskScheduler::QueryAsyncPool(context));
 }

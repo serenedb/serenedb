@@ -305,17 +305,11 @@ class Out {
   template<auto C, typename Range, typename Put>
   void List(const Range& items, Put put) {
     auto& vector = Slot<C>();
-    const auto offset = duckdb::ListVector::GetListSize(vector);
-    const auto count = static_cast<duckdb::idx_t>(std::size(items));
-    duckdb::ListVector::Reserve(vector, offset + count);
+    auto index = duckdb::ListVector::AppendList(vector, _row, std::size(items));
     auto& child = duckdb::ListVector::GetChildMutable(vector);
-    auto index = offset;
     for (const auto& item : items) {
       put(child, index++, item);
     }
-    duckdb::ListVector::SetListSize(vector, offset + count);
-    duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(vector)[_row] = {
-      offset, count};
     Valid(vector);
   }
 

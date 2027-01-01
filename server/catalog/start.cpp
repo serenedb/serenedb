@@ -87,14 +87,12 @@ std::optional<UniqueId> ReadServerOwner(duckdb::FileSystem& fs,
 void TakeServerOwner(duckdb::FileSystem& fs, const ServerDirectory& layout,
                      const UniqueId& wal_id, bool replace) {
   const auto path = fs.JoinPath(layout.directory, kOwnerFile);
-  auto bytes = wal_id.Bytes();
+  const auto bytes = wal_id.Bytes();
   try {
     if (replace) {
       irs::WriteWhole(fs, path, bytes, true);
     } else {
-      irs::CreateWhole(fs, path, [&](duckdb::FileHandle& file) {
-        file.Write(duckdb::QueryContext{}, bytes.data(), bytes.size(), 0);
-      });
+      irs::CreateWhole(fs, path, bytes);
     }
   } catch (const std::exception& e) {
     SDB_FATAL(STARTUP, "could not take the server directory '",

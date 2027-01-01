@@ -683,7 +683,7 @@ std::shared_ptr<WireSinkContext> PgWireSession::MakeWireContext(
   }
   _wire_ctx->formats.assign(formats.begin(), formats.end());
   _wire_ctx->duckdb_rendering =
-    duckdb::Settings::Get<"sdb_rendering", Rendering>(*_connection_ctx) ==
+    duckdb::Settings::Get<duckdb::SdbRenderingSetting>(*_connection_ctx) ==
     Rendering::Duckdb;
   return _wire_ctx;
 }

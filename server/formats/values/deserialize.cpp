@@ -43,7 +43,6 @@
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/cast/array_tokenizer.hpp"
 #include "iresearch/types/cast/default.hpp"
@@ -100,6 +99,7 @@
 #include "server/function/types/vector.hpp"
 #include "server/network/pg/wire.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace irs::pg {
 
@@ -887,28 +887,19 @@ struct BlobText {
   }
 };
 
-std::unique_ptr<duckdb::Calendar> MakeCalendar(
-  std::unique_ptr<duckdb::TimeZone> tz) {
-  if (!tz) {
-    return nullptr;
-  }
-  return duckdb::Calendar::TryCreate({}, std::move(tz));
-}
-
 }  // namespace
 
-duckdb::Calendar* DeserializeContext::CalendarFor(std::string_view tz_name) {
-  auto it = named_calendars.try_emplace(tz_name, nullptr).first;
-  if (it->second) {
-    return it->second.get();
+const duckdb::TimeZone* DeserializeContext::ZoneFor(std::string_view tz_name) {
+  auto& zone = named_zones.try_emplace(tz_name).first->second;
+  if (!zone) {
+    zone = duckdb::ICUHelpers::TryGetInputTimeZone(tz_name);
   }
-  it->second = MakeCalendar(duckdb::ICUHelpers::TryGetInputTimeZone(tz_name));
-  return it->second.get();
+  return zone.get();
 }
 
 XmlOption DeserializeContext::SessionXmlOption() {
   if (!xml_option) {
-    xml_option = duckdb::Settings::Get<"xmloption", XmlOption>(*client);
+    xml_option = duckdb::Settings::Get<duckdb::XmloptionSetting>(*client);
   }
   return *xml_option;
 }
@@ -921,28 +912,16 @@ void FillDeserializeContext(duckdb::ClientContext& client,
   context.today =
     duckdb::timestamp_t{now_us - now_us % duckdb::Interval::MICROS_PER_DAY};
   context.xml_option.reset();
-  duckdb::Value value;
-  if (!sdb::ConnectionContext::Get(client).TryGetCurrentSetting("TimeZone",
-                                                                value) ||
-      value.IsNull()) {
-    context.session_calendar.reset();
+  const auto tz_name = duckdb::Settings::Get<duckdb::TimeZoneSetting>(client);
+  context.session_lut.reset();
+  context.session_zone.reset();
+  if (IsUtcTimeZoneName(tz_name)) {
     return;
   }
-  const auto tz_name = value.ToString();
-  context.session_lut.reset();
-  if (IsUtcTimeZoneName(tz_name)) {
-    context.session_calendar.reset();
-  } else {
-    context.session_calendar =
-      MakeCalendar(duckdb::ICUHelpers::TryGetTimeZone(tz_name));
-    if (context.session_calendar) {
-      context.today = duckdb::ICUDateFunc::LocalToday(
-        context.session_calendar->GetTimeZone(), now);
-    }
-    if (context.session_calendar && context.session_calendar->IsGregorian()) {
-      context.session_lut =
-        duckdb::ZoneLUT::Get(context.session_calendar->GetTimeZone());
-    }
+  context.session_zone = duckdb::ICUHelpers::TryGetTimeZone(tz_name);
+  if (const auto* zone = context.session_zone.get()) {
+    context.today = duckdb::ICUDateFunc::LocalToday(*zone, now);
+    context.session_lut = duckdb::ZoneLUT::Get(*zone);
   }
 }
 
@@ -969,10 +948,10 @@ inline bool ConvertTimestampTzText(DeserializeContext& ctx,
   if (has_offset || !result.IsFinite()) {
     return true;
   }
-  duckdb::Calendar* calendar = nullptr;
+  const duckdb::TimeZone* zone = nullptr;
   if (tz_name.GetSize() != 0) {
-    calendar = ctx.CalendarFor(tz_name.AsView());
-    if (!calendar) {
+    zone = ctx.ZoneFor(tz_name.AsView());
+    if (!zone) {
       return false;
     }
   } else {
@@ -982,15 +961,14 @@ inline bool ConvertTimestampTzText(DeserializeContext& ctx,
       result = duckdb::timestamp_t{instant};
       return true;
     }
-    calendar = ctx.session_calendar.get();
+    zone = ctx.session_zone.get();
   }
-  if (calendar) {
-    try {
-      result = duckdb::timestamp_t{
-        duckdb::ICUDateFunc::FromNaive(calendar, result).value};
-    } catch (const irs::SqlError&) {
+  if (zone) {
+    duckdb::timestamp_tz_t instant;
+    if (!duckdb::ICUDateFunc::TryFromNaive(*zone, result, instant)) {
       return false;
     }
+    result = duckdb::timestamp_t{instant.value};
   }
   return true;
 }
@@ -1042,16 +1020,15 @@ struct TimeTzText {
     }
     if (!has_offset) {
       int32_t offset = 0;
-      if (zone.GetSize() != 0 || ctx.session_calendar) {
-        auto* calendar = zone.GetSize() != 0 ? ctx.CalendarFor(zone.AsView())
-                                             : ctx.session_calendar.get();
+      if (zone.GetSize() != 0 || ctx.session_zone) {
+        const auto* found = zone.GetSize() != 0 ? ctx.ZoneFor(zone.AsView())
+                                                : ctx.session_zone.get();
         const auto at =
           local ? *local
                 : duckdb::timestamp_t{ctx.today.value + result.time().value};
-        if (!calendar ||
+        if (!found ||
             !duckdb::ICUDateFunc::TryGetTimeTZInputOffset(
-              calendar->GetTimeZone(), zone.AsView(), at, local.has_value(),
-              offset) ||
+              *found, zone.AsView(), at, local.has_value(), offset) ||
             offset < duckdb::dtime_tz_t::MIN_OFFSET ||
             offset > duckdb::dtime_tz_t::MAX_OFFSET) {
           return false;

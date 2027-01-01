@@ -60,6 +60,7 @@
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
 #include "server/session/log_types.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -114,7 +115,7 @@ static irs::TrackedVector<ParquetMetadataCacheEntry> LoadMetadataCaches(
   ClientContext& context, MultiFileList& file_list) {
   irs::TrackedVector<ParquetMetadataCacheEntry> result;
   // if we are reading multiple files - we check if we have caching enabled
-  if (!ParquetReader::MetadataCacheEnabled(context)) {
+  if (!Settings::Get<ParquetMetadataCacheSetting>(context)) {
     // no caching - bail
     return result;
   }

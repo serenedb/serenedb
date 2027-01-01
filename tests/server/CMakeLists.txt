@@ -49,6 +49,7 @@ add_library(
     execution/collection/column_data_collection_test.cpp
     execution/collection/tuple_data_collection_test.cpp
     execution/cte/recursive_state_test.cpp
+    execution/dictionary_addresses_test.cpp
     execution/dml/row_id_deduplication_test.cpp
     execution/explain/tree_renderer/text_test.cpp
     execution/index/reindex_removes_test.cpp
@@ -113,6 +114,7 @@ add_library(
     function/qualified_overload_test.cpp
     function/scalar/date/civil_days_test.cpp
     function/scalar/date/strftime_format_test.cpp
+    function/scalar/string/find_test.cpp
     function/scalar/string/utf8_boundary_test.cpp
     function/scalar/string/utf8_test.cpp
     function/scalar/timestamptz/time_zone_input_test.cpp
@@ -193,6 +195,7 @@ add_library(
     planner/filter/selection_test.cpp
     planner/filter/table_filter_test.cpp
     planner/filter/text_filter_test.cpp
+    planner/filter/zonemap_verdict_test.cpp
     planner/sql_export/expression.cpp
     planner/sql_export/expression_aggregates_test.cpp
     planner/sql_export/expression_functions_test.cpp

@@ -581,17 +581,7 @@ void MarkdownCopyFunction::AppendTableRows(WriteMarkdownLocalState& lstate,
   shape.before = "| ";
   shape.delimiter = " | ";
   shape.after = " |\n";
-  lstate.rows.Measure(lstate.cell_columns, 0, count, shape);
-  idx_t total = 0;
-  for (idx_t row = 0; row < count; row++) {
-    total += lstate.rows.RowSize(row);
-  }
-  message::Writer writer(out);
-  writer.Write(total, [&](uint8_t* data) {
-    return lstate.rows.Write(lstate.cell_columns, shape, 0, count,
-                             char_ptr_cast(data));
-  });
-  writer.Commit(false);
+  lstate.rows.Append(lstate.cell_columns, count, shape, out);
 }
 
 //===--------------------------------------------------------------------===//

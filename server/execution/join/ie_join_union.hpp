@@ -20,8 +20,6 @@
 #include "iresearch/io/buffer/handle.hpp"
 #include "iresearch/utils/containers/bit_tree.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "server/execution/join/range_join.hpp"
@@ -99,21 +97,6 @@ struct IEJoinUnion {
   using ChunkRange = std::pair<idx_t, idx_t>;
   using WriteIds =
     absl::FunctionRef<void(idx_t row, const DataChunk& rows, Vector& ids)>;
-
-  // Comparison utilities
-  static bool IsStrictComparison(ExpressionType comparison) {
-    switch (comparison) {
-      case ExpressionType::COMPARE_LESSTHAN:
-      case ExpressionType::COMPARE_GREATERTHAN:
-        return true;
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-        return false;
-      default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("Unimplemented comparison type for IEJoin!"));
-    }
-  }
 
   static void AppendKey(ExecutionContext& context, InterruptState& interrupt,
                         SortedTable& table, ExpressionExecutor& executor,

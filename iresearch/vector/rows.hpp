@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/unified_format.hpp"
@@ -41,6 +42,15 @@ class VectorRows {
  private:
   const sel_t* sel;
   const validity_t* validity;
+};
+
+struct ListEntries {
+  const list_entry_t* entries = nullptr;
+  idx_t array_size = 0;
+
+  list_entry_t operator[](idx_t idx) const {
+    return entries ? entries[idx] : list_entry_t(idx * array_size, array_size);
+  }
 };
 
 }  // namespace duckdb

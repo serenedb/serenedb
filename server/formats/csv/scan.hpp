@@ -222,10 +222,7 @@ class CsvScan {
   void UseFilterOrder(optional_ptr<AdaptiveFilter> order) {
     pushed_filters.UseOrder(order);
   }
-  bool Park(TableFunctionInput& input) {
-    return reserved && !started && global.ranges->Park(range, input);
-  }
-  ~CsvScan();
+  bool Park(TableFunctionInput& input) { return reader.taken.Park(input); }
 
   void Start(idx_t range);
   bool Scan(DataChunk& output, idx_t max_rows = STANDARD_VECTOR_SIZE,
@@ -337,7 +334,6 @@ class CsvScan {
   idx_t base = 0;
   bool done = true;
   bool started = false;
-  bool reserved = false;
   bool cutting = false;
   bool counting = false;
   bool chunk_open = false;

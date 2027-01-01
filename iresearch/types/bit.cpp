@@ -335,25 +335,6 @@ idx_t Bit::GetBitInternal(bitstring_t bit_string, idx_t n) {
   return (byte & 1 ? 1 : 0);
 }
 
-void Bit::SetBit(bitstring_t& bit_string, idx_t n, idx_t new_value) {
-  SetBitInternal(bit_string, n + GetBitPadding(bit_string), new_value);
-  Bit::Finalize(bit_string);
-}
-
-void Bit::SetBitInternal(bitstring_t& bit_string, idx_t n, idx_t new_value) {
-  uint8_t* buf = reinterpret_cast<uint8_t*>(bit_string.GetDataWriteable());
-
-  auto idx = Bit::GetBitIndex(n);
-  D_ASSERT(idx < bit_string.GetSize());
-  auto shift_byte = UnsafeNumericCast<uint8_t>(1 << (7 - (n % 8)));
-  if (new_value == 0) {
-    shift_byte = static_cast<uint8_t>(~shift_byte);
-    buf[idx] &= shift_byte;
-  } else {
-    buf[idx] |= shift_byte;
-  }
-}
-
 // **** BITWISE operators ****
 void Bit::Concat(const bitstring_t& lhs, const bitstring_t& rhs,
                  bitstring_t& result) {

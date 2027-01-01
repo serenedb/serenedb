@@ -13,6 +13,7 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/expression_type.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/reference.hpp"
@@ -350,8 +351,7 @@ void IEJoinUnion::InitializeTables(ClientContext& client,
   // correct order.
   auto from_left =
     std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true));
-  const auto strict1 =
-    IEJoinUnion::IsStrictComparison(conditions[0].GetComparisonType());
+  const auto strict1 = IsStrictComparison(conditions[0].GetComparisonType());
   orders.emplace_back(!strict1 ? OrderType::DESCENDING : OrderType::ASCENDING,
                       OrderByNullType::ORDER_DEFAULT, std::move(from_left));
 

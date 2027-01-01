@@ -129,7 +129,10 @@ struct JSONConverter {
       Blob::ToHex(str.AsView(), buffer);
       WriteString(std::string_view(buffer, size), json);
     } else if constexpr (ID == VariantLogicalType::BIGNUM) {
-      json.Writer().Raw(Bignum::BignumToVarchar(bignum_t(str)));
+      const bignum_t value(str);
+      const BignumDigits number(value);
+      json.Scalar(number.TextBound(), false,
+                  [&](char* out) { return number.WriteText(out); });
     } else if constexpr (ID == VariantLogicalType::GEOMETRY) {
       auto& writer = json.Writer();
       char* cursor = writer.RawSpace(Geometry::TextBound(str) + 2);

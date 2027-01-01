@@ -38,26 +38,38 @@ constexpr idx_t STRING_SPLIT_CHECK_ELEMENTS = 1 << 14;
 
 struct SplitAtDelimiter {
   template<typename CB>
-  void operator()(const string_t& input, const string_t& delim,
-                  CB&& emit) const {
+  void operator()(const string_t& input, const string_t& delim, CB&& emit) {
     const auto delim_size = delim.GetSize();
     D_ASSERT(delim_size != 0);
     const auto input_data = input.GetData();
     const auto input_size = input.GetSize();
-    idx_t start = 0;
-    while (start < input_size) {
-      const auto pos = FindStrInStr(
-        const_uchar_ptr_cast(input_data + start), input_size - start,
-        const_uchar_ptr_cast(delim.GetData()), delim_size);
-      if (pos == DConstants::INVALID_INDEX) {
-        break;
+    const auto split = [&](const auto& find) IRS_FORCE_INLINE {
+      idx_t start = 0;
+      while (start < input_size) {
+        const auto pos =
+          find(const_uchar_ptr_cast(input_data + start), input_size - start);
+        if (pos == DConstants::INVALID_INDEX) {
+          break;
+        }
+        D_ASSERT(pos + delim_size <= input_size - start);
+        emit(input_data + start, pos);
+        start += pos + delim_size;
       }
-      D_ASSERT(pos + delim_size <= input_size - start);
-      emit(input_data + start, pos);
-      start += pos + delim_size;
+      emit(input_data + start, input_size - start);
+    };
+    const auto delim_data = const_uchar_ptr_cast(delim.GetData());
+    if (delim_size == 1) {
+      split([byte = *delim_data](const unsigned char* text, idx_t size)
+              IRS_FORCE_INLINE { return FindByte(text, size, byte); });
+    } else {
+      const auto& finder = finders.Get(delim, input_size);
+      split([&](const unsigned char* text, idx_t size) IRS_FORCE_INLINE {
+        return FindSeveralBytes(text, size, delim_data, delim_size, finder);
+      });
     }
-    emit(input_data + start, input_size - start);
   }
+
+  NeedleFinder finders;
 };
 
 template<typename NEXT, typename CB>
@@ -177,12 +189,14 @@ void StringSplitExecutor(DataChunk& args, ExpressionState& state,
 
 void StringSplitFunction(DataChunk& args, ExpressionState& state,
                          Vector& result) {
-  StringSplitExecutor<false>(args, state, result, SplitAtDelimiter{});
+  StringSplitExecutor<false>(args, state, result,
+                             SplitAtDelimiter{NeedleFinder{args.data[1]}});
 }
 
 void StringToArrayFunction(DataChunk& args, ExpressionState& state,
                            Vector& result) {
-  StringSplitExecutor<false, true>(args, state, result, SplitAtDelimiter{});
+  StringSplitExecutor<false, true>(
+    args, state, result, SplitAtDelimiter{NeedleFinder{args.data[1]}});
 }
 
 template<bool Reverse>
@@ -214,7 +228,8 @@ IRS_FORCE_INLINE string_t SplitPartByte(std::string_view rest, char byte,
 using SplitOffsets = irs::TrackedVector<uint32_t>;
 
 string_t SplitPart(const string_t& input, const string_t& delimiter,
-                   int64_t position, SplitOffsets& delimiters) {
+                   int64_t position, NeedleFinder& finders,
+                   SplitOffsets& delimiters) {
   const auto input_data = input.GetData();
   const auto input_size = input.GetSize();
   const auto empty = string_t(input_data, 0);
@@ -231,14 +246,11 @@ string_t SplitPart(const string_t& input, const string_t& delimiter,
              ? SplitPartByte<false>(input.AsView(), byte, position - 1)
              : SplitPartByte<true>(input.AsView(), byte, -(position + 1));
   }
-  const auto needle = delimiter.AsView();
-  const auto finder = UseFinder(input_size, delimiter_size)
-                        ? re2::LiteralFinder{needle}
-                        : re2::LiteralFinder{};
+  const auto& finder = finders.Get(delimiter, input_size);
   const auto find = [&](idx_t start) IRS_FORCE_INLINE {
-    return FindStrInStr(const_uchar_ptr_cast(input_data) + start,
-                        input_size - start, const_uchar_ptr_cast(needle.data()),
-                        delimiter_size, finder);
+    return FindSeveralBytes(
+      const_uchar_ptr_cast(input_data) + start, input_size - start,
+      const_uchar_ptr_cast(delimiter.GetData()), delimiter_size, finder);
   };
   const auto part = [&](idx_t start, idx_t end) {
     return string_t(input_data + start,
@@ -297,11 +309,12 @@ string_t SplitPart(const string_t& input, const string_t& delimiter,
 
 void SplitPartFunction(DataChunk& args, ExpressionState& state,
                        Vector& result) {
+  NeedleFinder finders{args.data[1]};
   SplitOffsets delimiters;
   TernaryExecutor::Execute<string_t, string_t, int64_t, string_t>(
     args.data[0], args.data[1], args.data[2], result,
     [&](const string_t& input, const string_t& delimiter, int64_t position) {
-      return SplitPart(input, delimiter, position, delimiters);
+      return SplitPart(input, delimiter, position, finders, delimiters);
     });
   StringVector::AddHeapReference(result, args.data[0]);
 }

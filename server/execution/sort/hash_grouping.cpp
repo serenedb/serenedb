@@ -194,11 +194,7 @@ void HashGrouping::Locate(const idx_t unit) {
   }
   TupleDataChunkIterator iterator(
     rows, TupleDataPinProperties::KEEP_EVERYTHING_PINNED, begin, end, false);
-  do {
-    const auto chunk_rows = iterator.GetCurrentChunkCount();
-    std::copy_n(iterator.GetRowLocations(), chunk_rows, locations + row);
-    row += chunk_rows;
-  } while (iterator.Next());
+  iterator.CollectRowLocations(locations + row);
 }
 
 bool HashGrouping::SortsFaster() const {

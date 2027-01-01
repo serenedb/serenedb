@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <utility>
+
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
 
@@ -34,6 +36,7 @@ struct BoundParameterData {
   void SetValue(Value val) { value = std::move(val); }
 
   const Value& GetValue() const { return value; }
+  Value TakeValue() { return std::move(value); }
 
   void Serialize(Serializer& serializer) const;
 

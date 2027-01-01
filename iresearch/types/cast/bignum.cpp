@@ -11,187 +11,22 @@
 
 #include "iresearch/types/bignum.hpp"
 
+#include <absl/numeric/int128.h>
+
+#include <array>
 #include <bit>
-#include <vector>
+#include <cmath>
+#include <span>
 
 #include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 
 namespace duckdb {
-
-template<typename T>
-static bignum_t IntToBignum(StringHeap& heap, T int_value) {
-  // Determine if the number is negative
-  bool is_negative = int_value < 0;
-  // Determine the number of data bytes
-  uint64_t abs_value;
-  if (is_negative) {
-    if (int_value == std::numeric_limits<T>::min()) {
-      abs_value = static_cast<uint64_t>(std::numeric_limits<T>::max()) + 1;
-    } else {
-      abs_value =
-        static_cast<uint64_t>(std::abs(static_cast<int64_t>(int_value)));
-    }
-  } else {
-    abs_value = static_cast<uint64_t>(int_value);
-  }
-  uint32_t data_byte_size;
-  if (abs_value == 0) {
-    data_byte_size = 1;
-  } else {
-    const uint32_t bits_needed = std::bit_width(abs_value);
-    data_byte_size = (bits_needed + 7) / 8;
-  }
-
-  uint32_t blob_size = data_byte_size + Bignum::BIGNUM_HEADER_SIZE;
-  auto blob = heap.EmptyString(blob_size);
-  auto writable_blob = blob.GetDataWriteable();
-  Bignum::SetHeader(writable_blob, data_byte_size, is_negative);
-
-  // Add data bytes to the blob, starting off after header bytes
-  idx_t wb_idx = Bignum::BIGNUM_HEADER_SIZE;
-  for (int i = static_cast<int>(data_byte_size) - 1; i >= 0; --i) {
-    if (is_negative) {
-      writable_blob[wb_idx++] = static_cast<char>(~(abs_value >> i * 8 & 0xFF));
-    } else {
-      writable_blob[wb_idx++] = static_cast<char>(abs_value >> i * 8 & 0xFF);
-    }
-  }
-  blob.Finalize();
-  bignum_t result_bignum(blob);
-  return result_bignum;
-}
-
-template<>
-bignum_t HugeintCastToBignum::Operation(uhugeint_t int_value,
-                                        StringHeap& heap) {
-  uint32_t data_byte_size;
-  if (int_value.upper == 0) {
-    data_byte_size = 0;
-  } else {
-    const uint32_t bits_needed = std::bit_width(int_value.upper);
-    data_byte_size = (bits_needed + 7) / 8;
-  }
-
-  uint32_t upper_byte_size = data_byte_size;
-  if (data_byte_size > 0) {
-    // If we have at least one byte on the upper side, the bottom side is
-    // complete
-    data_byte_size += 8;
-  } else {
-    if (int_value.lower != 0) {
-      const uint32_t bits_needed = std::bit_width(int_value.lower);
-      data_byte_size += (bits_needed + 7) / 8;
-    }
-  }
-  if (data_byte_size == 0) {
-    data_byte_size++;
-  }
-  uint32_t blob_size = data_byte_size + Bignum::BIGNUM_HEADER_SIZE;
-  auto blob = heap.EmptyString(blob_size);
-  auto writable_blob = blob.GetDataWriteable();
-  Bignum::SetHeader(writable_blob, data_byte_size, false);
-
-  // Add data bytes to the blob, starting off after header bytes
-  idx_t wb_idx = Bignum::BIGNUM_HEADER_SIZE;
-  for (int i = static_cast<int>(upper_byte_size) - 1; i >= 0; --i) {
-    writable_blob[wb_idx++] =
-      static_cast<char>(int_value.upper >> i * 8 & 0xFF);
-  }
-  for (int i = static_cast<int>(data_byte_size - upper_byte_size) - 1; i >= 0;
-       --i) {
-    writable_blob[wb_idx++] =
-      static_cast<char>(int_value.lower >> i * 8 & 0xFF);
-  }
-  blob.Finalize();
-  bignum_t result_bignum(blob);
-  return result_bignum;
-}
-
-template<>
-bignum_t HugeintCastToBignum::Operation(hugeint_t int_value, StringHeap& heap) {
-  // Determine if the number is negative
-  bool is_negative = int_value.upper >> 63 & 1;
-  if (is_negative) {
-    // We must check if it's -170141183460469231731687303715884105728, since
-    // it's not possible to negate it without overflowing
-    if (int_value == NumericLimits<hugeint_t>::Minimum()) {
-      uhugeint_t u_int_value{0x8000000000000000, 0};
-      auto cast_value = Operation<uhugeint_t>(u_int_value, heap);
-      // We have to do all the bit flipping.
-      auto writable_value_ptr = cast_value.data.GetDataWriteable();
-      Bignum::SetHeader(writable_value_ptr,
-                        cast_value.data.GetSize() - Bignum::BIGNUM_HEADER_SIZE,
-                        is_negative);
-      for (idx_t i = Bignum::BIGNUM_HEADER_SIZE; i < cast_value.data.GetSize();
-           i++) {
-        writable_value_ptr[i] = static_cast<char>(~writable_value_ptr[i]);
-      }
-      cast_value.data.Finalize();
-      return cast_value;
-    }
-    int_value = -int_value;
-  }
-  // Determine the number of data bytes
-  uint64_t abs_value_upper = static_cast<uint64_t>(int_value.upper);
-
-  uint32_t data_byte_size;
-  if (abs_value_upper == 0) {
-    data_byte_size = 0;
-  } else {
-    const uint32_t bits_needed = std::bit_width(abs_value_upper);
-    data_byte_size = (bits_needed + 7) / 8;
-  }
-
-  uint32_t upper_byte_size = data_byte_size;
-  if (data_byte_size > 0) {
-    // If we have at least one byte on the upper side, the bottom side is
-    // complete
-    data_byte_size += 8;
-  } else {
-    if (int_value.lower != 0) {
-      const uint32_t bits_needed = std::bit_width(int_value.lower);
-      data_byte_size += (bits_needed + 7) / 8;
-    }
-  }
-
-  if (data_byte_size == 0) {
-    data_byte_size++;
-  }
-  uint32_t blob_size = data_byte_size + Bignum::BIGNUM_HEADER_SIZE;
-  auto blob = heap.EmptyString(blob_size);
-  auto writable_blob = blob.GetDataWriteable();
-  Bignum::SetHeader(writable_blob, data_byte_size, is_negative);
-
-  // Add data bytes to the blob, starting off after header bytes
-  idx_t wb_idx = Bignum::BIGNUM_HEADER_SIZE;
-  for (int i = static_cast<int>(upper_byte_size) - 1; i >= 0; --i) {
-    if (is_negative) {
-      writable_blob[wb_idx++] =
-        static_cast<char>(~(abs_value_upper >> i * 8 & 0xFF));
-    } else {
-      writable_blob[wb_idx++] =
-        static_cast<char>(abs_value_upper >> i * 8 & 0xFF);
-    }
-  }
-  for (int i = static_cast<int>(data_byte_size - upper_byte_size) - 1; i >= 0;
-       --i) {
-    if (is_negative) {
-      writable_blob[wb_idx++] =
-        static_cast<char>(~(int_value.lower >> i * 8 & 0xFF));
-    } else {
-      writable_blob[wb_idx++] =
-        static_cast<char>(int_value.lower >> i * 8 & 0xFF);
-    }
-  }
-  blob.Finalize();
-  bignum_t result_bignum(blob);
-  return result_bignum;
-}
 
 // Varchar to Bignum
 template<>
@@ -214,40 +49,27 @@ static bool DoubleToBignum(T double_value, bignum_t& result_value,
     return false;
   }
   double_value = std::nearbyint(double_value);
-  // Determine if the number is negative
-  bool is_negative = double_value < 0;
-  // Determine the number of data bytes
-  double abs_value = std::abs(double_value);
-
-  if (abs_value == 0) {
-    // Return Value 0
-    result_value = Bignum::InitializeBignumZero(result);
+  const double magnitude = std::abs(double_value);
+  const auto make = [&](std::span<const uint64_t> lowest_first) {
+    result_value = bignum_t(Bignum::MakeBlob(
+      lowest_first, double_value < 0,
+      [&](idx_t size) { return StringVector::EmptyString(result, size); }));
     return true;
+  };
+  if (magnitude < 0x1p64) {
+    const auto word = static_cast<uint64_t>(magnitude);
+    return make(std::span(&word, 1));
   }
-  std::vector<char> value;
-  while (abs_value > 0) {
-    double quotient = abs_value / 256;
-    double truncated = floor(quotient);
-    uint8_t byte = static_cast<uint8_t>(abs_value - truncated * 256);
-    abs_value = truncated;
-    if (is_negative) {
-      value.push_back(static_cast<char>(~byte));
-    } else {
-      value.push_back(static_cast<char>(byte));
-    }
-  }
-  uint32_t data_byte_size = static_cast<uint32_t>(value.size());
-  uint32_t blob_size = data_byte_size + Bignum::BIGNUM_HEADER_SIZE;
-  result_value.data = StringVector::EmptyString(result, blob_size);
-  auto writable_blob = result_value.data.GetDataWriteable();
-  Bignum::SetHeader(writable_blob, data_byte_size, is_negative);
-  // Add data bytes to the blob, starting off after header bytes
-  idx_t blob_string_idx = value.size() - 1;
-  for (idx_t i = Bignum::BIGNUM_HEADER_SIZE; i < blob_size; i++) {
-    writable_blob[i] = value[blob_string_idx--];
-  }
-  result_value.data.Finalize();
-  return true;
+  constexpr uint64_t kLeadingBit = uint64_t{1} << 52;
+  const auto bits = std::bit_cast<uint64_t>(magnitude);
+  const auto shift = (bits >> 52) - 1075;
+  const auto digits = absl::uint128((bits & (kLeadingBit - 1)) | kLeadingBit)
+                      << (shift % 64);
+  const auto upper = absl::Uint128High64(digits);
+  std::array<uint64_t, 17> words{};
+  words[shift / 64] = absl::Uint128Low64(digits);
+  words[shift / 64 + 1] = upper;
+  return make(std::span(words).first(shift / 64 + (upper != 0 ? 2 : 1)));
 }
 
 template<>
@@ -264,13 +86,33 @@ bool TryCastToBignum::Operation(float double_value, bignum_t& result_value,
 
 namespace {
 
+struct IntCastToBignum {
+  template<typename SRC>
+  static bignum_t Operation(SRC input, StringHeap& heap) {
+    const bool is_negative = input < SRC(0);
+    const auto allocate = [&](idx_t size) { return heap.EmptyString(size); };
+    if constexpr (Int128<SRC>) {
+      const auto value = input.ToUint128();
+      const auto magnitude = is_negative ? -value : value;
+      const uint64_t words[] = {absl::Uint128Low64(magnitude),
+                                absl::Uint128High64(magnitude)};
+      return bignum_t(Bignum::MakeBlob(
+        std::span(words).first(words[1] != 0 ? 2 : 1), is_negative, allocate));
+    } else {
+      const auto value = static_cast<uint64_t>(input);
+      const auto magnitude = is_negative ? -value : value;
+      return bignum_t(
+        Bignum::MakeBlob(std::span(&magnitude, 1), is_negative, allocate));
+    }
+  }
+};
+
 bool DecimalToBignum(Vector& source, Vector& result, idx_t count,
                      CastParameters& parameters) {
   Vector rounded(LogicalType::HUGEINT, count);
   VectorOperations::DefaultCast(source, rounded, count);
-  return VectorCastHelpers::StringCast<hugeint_t, HugeintCastToBignum,
-                                       bignum_t>(rounded, result, count,
-                                                 parameters);
+  return VectorCastHelpers::StringCast<hugeint_t, IntCastToBignum, bignum_t>(
+    rounded, result, count, parameters);
 }
 
 struct BignumToDecimalCast {
@@ -301,11 +143,8 @@ BoundCastInfo Bignum::NumericToBignumCastSwitch(const LogicalType& source) {
         return BoundCastInfo(
           &VectorCastHelpers::TryCastStringLoop<T, bignum_t, TryCastToBignum>);
       } else {
-        using Convert =
-          std::conditional_t<std::is_integral_v<T>, IntCastToBignum,
-                             HugeintCastToBignum>;
         return BoundCastInfo(
-          &VectorCastHelpers::StringCast<T, Convert, bignum_t>);
+          &VectorCastHelpers::StringCast<T, IntCastToBignum, bignum_t>);
       }
     },
     [&] {

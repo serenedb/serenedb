@@ -1,0 +1,58 @@
+control substitution on
+
+# description: strftime of a TIMESTAMPTZ writes the parts of the session's calendar, the same that the functions for each part give
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+statement ok
+CREATE TABLE days AS SELECT to_timestamp(1704085200 + i * 86400) AS t FROM range(800) r(i);
+
+foreach calendar buddhist chinese coptic dangi ethiopic hebrew indian islamic islamic-civil islamic-umalqura japanese persian roc
+
+statement ok
+SET Calendar = '${calendar}';
+
+query
+SELECT count(*) AS days,
+       count(*) FILTER (WHERE t::VARCHAR LIKE strftime(t, '%Y-%m-%d %H:%M:%S') || '%') AS as_text,
+       count(*) FILTER (WHERE strftime(t, '%-m %-d') = month(t) || ' ' || day(t)) AS month_and_day,
+       count(*) FILTER (WHERE strftime(t, '%A %a %w %u') = dayname(t) || ' ' || left(dayname(t), 3) || ' ' || dayofweek(t) || ' ' || isodow(t)) AS weekday,
+       count(*) FILTER (WHERE strftime(t, '%B %b') = monthname(t) || ' ' || left(monthname(t), 3)) AS month_name,
+       count(*) FILTER (WHERE strftime(t, '%-j %j') = dayofyear(t) || ' ' || lpad(dayofyear(t)::VARCHAR, 3, '0')) AS day_of_year,
+       count(*) FILTER (WHERE strftime(t, '%G %V') = isoyear(t) || ' ' || lpad(week(t)::VARCHAR, 2, '0')) AS iso_week,
+       count(*) FILTER (WHERE strftime(t, '%U %W') = lpad(((dayofyear(t) + 6 - dayofweek(t)) // 7)::VARCHAR, 2, '0') || ' ' || lpad(((dayofyear(t) + 7 - isodow(t)) // 7)::VARCHAR, 2, '0')) AS week_of_year
+FROM days;
+----
+days	as_text	month_and_day	weekday	month_name	day_of_year	iso_week	week_of_year
+800	800	800	800	800	800	800	800
+
+query
+SELECT sum(days) AS days,
+       bool_and(days = (SELECT count(*) FROM days WHERE t::VARCHAR LIKE m || '-%')) AS same_days
+FROM (SELECT strftime(t, '%Y-%m') AS m, count(*) AS days FROM days GROUP BY 1) g;
+----
+days	same_days
+800	t
+
+endloop
+
+statement ok
+SET Calendar = 'islamic-civil';
+
+query
+SELECT strftime(t, '%A, %d %B %Y, day %-j, week %V of %G') AS text, strftime(t, '%c %Z %z') AS with_zone
+FROM (VALUES ('2024-09-05 12:30:00-04'::TIMESTAMPTZ), ('2024-07-06 00:00:00-04')) v(t);
+----
+text	with_zone
+Thursday, 01 March 1446, day 60, week 09 of 1446	1446-03-01 12:30:00 America/New_York -04
+Saturday, 29 December 1445, day 354, week 51 of 1445	1445-12-29 00:00:00 America/New_York -04
+
+statement ok
+SET Calendar = 'coptic';
+
+query
+SELECT strftime('2024-09-07 12:00:00-04'::TIMESTAMPTZ, '%Y-%m-%d %B %b %a') AS thirteenth_month;
+----
+thirteenth_month
+1740-13-02 Undecimber Und Sat

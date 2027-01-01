@@ -8,5 +8,6 @@ set(DSDGEN_OBJECT_FILES
     PARENT_SCOPE)
 
 target_link_libraries(dsdgen PRIVATE iresearch)
+add_dependencies(dsdgen server_codegen)
 target_compile_options(dsdgen PRIVATE -w)
 target_compile_options(dsdgen PRIVATE ${SDB_NO_COVERAGE_FLAGS})

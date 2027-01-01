@@ -21,7 +21,7 @@ INSERT INTO pudge_hooks SELECT i, 'hook' || (i % 5) FROM range(1000, 1500) r(i);
 
 
 statement ok
-SET sdb_faults = 'checkpoint_abort_before_header';
+SET GLOBAL sdb_faults = 'checkpoint_abort_before_header';
 
 
 statement error Checkpoint aborted before header write
@@ -29,7 +29,7 @@ CHECKPOINT;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -64,7 +64,7 @@ INSERT INTO pudge_hooks SELECT i, 'hook' || (i % 5) FROM range(1500, 2000) r(i);
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_crash

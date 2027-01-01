@@ -1,0 +1,29 @@
+statement ok
+CREATE VIEW missing_ticks AS
+SELECT stamp, fill(pudge::UBIGINT) OVER replay AS pudge_tick,
+       fill(chinchopa::UBIGINT) OVER replay AS chinchopa_tick
+FROM (VALUES (0.000::DOUBLE, 18446744073709551603, 18446744073709551615),
+             (0.125::DOUBLE, NULL, NULL),
+             (0.250::DOUBLE, NULL, NULL),
+             (0.375::DOUBLE, NULL, NULL),
+             (0.500::DOUBLE, 18446744073709551615, 3)) t(stamp, pudge, chinchopa)
+WINDOW replay AS (ORDER BY stamp)
+QUALIFY pudge IS NULL;
+
+onlyif duckdb
+query
+SELECT * FROM missing_ticks ORDER BY stamp;
+----
+stamp	pudge_tick	chinchopa_tick
+0.125	18446744073709551603	13835058055282163712
+0.25	18446744073709551603	9223372036854775808
+0.375	18446744073709551603	4611686018427387904
+
+skipif duckdb
+query
+SELECT * FROM missing_ticks ORDER BY stamp;
+----
+stamp	pudge_tick	chinchopa_tick
+0.125	18446744073709551606	13835058055282163712
+0.25	18446744073709551609	9223372036854775809
+0.375	18446744073709551612	4611686018427387906

@@ -1,0 +1,67 @@
+statement ok
+CREATE TABLE literals (i INTEGER, s TEXT);
+
+query
+SELECT shape, contains(plan, '"error":false') AS planned, contains(plan, '"name":"__cast"') AS casts
+FROM (
+    SELECT shape, json_serialize_plan(sql)::TEXT AS plan FROM (VALUES
+        ('branches', 'SELECT CASE i WHEN 1 THEN ''other'' ELSE s END, coalesce(i, 2) FROM literals'),
+        ('comparison', 'SELECT NOT (i = 1), s <> ''two'' FROM literals'),
+        ('conversion', 'SELECT i = ''1'' FROM literals'),
+        ('explicit', 'SELECT ''one''::TEXT, 1::INTEGER'),
+        ('insert', 'INSERT INTO literals VALUES (1, ''one''), (2, ''two'')'),
+        ('membership', 'SELECT i IN (1, 2), s IN (''one'', ''two'') FROM literals'),
+        ('values', 'VALUES (1, ''one''), (2, ''two'')')
+    ) t(shape, sql)
+) p ORDER BY shape;
+----
+shape	planned	casts
+branches	t	f
+comparison	t	f
+conversion	t	t
+explicit	t	t
+insert	t	f
+membership	t	f
+values	t	f
+
+statement ok
+INSERT INTO literals VALUES (1, 'one'), (2, 'two'), (3, 'a long literal'), (NULL, 'missing');
+
+statement ok
+VACUUM (FLUSH_TABLE) literals;
+
+query
+EXPLAIN (FORMAT compact) SELECT s FROM literals WHERE i > 0;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: literals; Projections: s; Column Filter: (i IS NOT NULL)
+
+query
+SELECT i, s FROM literals WHERE i > 0 ORDER BY i;
+----
+i	s
+1	one
+2	two
+3	a long literal
+
+query
+SELECT coalesce(i, 0) AS n, CASE i WHEN 1 THEN 'first' ELSE s END AS label
+FROM literals WHERE s IN ('one', 'missing', 'a long literal') ORDER BY n;
+----
+n	label
+0	missing
+1	first
+3	a long literal
+
+statement ok
+UPDATE literals SET (i, s) = (SELECT 4, 'four') WHERE i = '3';
+
+query
+SELECT 4 IN (SELECT i FROM literals) AS found, (3, 'three') < ANY (SELECT i, s FROM literals) AS smaller,
+       pg_typeof(B'10' || '01') AS untyped, pg_typeof(B'10' || '01'::TEXT) AS typed;
+----
+found	smaller	untyped	typed
+t	t	bit varying	text
+
+statement ok
+DROP TABLE literals;

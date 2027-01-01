@@ -103,7 +103,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -233,7 +233,7 @@ CREATE SEQUENCE dre.gs;
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_after_catalog_before_data';
+SET GLOBAL sdb_faults = 'crash_after_catalog_before_data';
 
 connection after_crash
 statement error connection closed
@@ -284,7 +284,7 @@ ALTER TABLE dre.pt RENAME TO pt2;
 
 connection after_gap
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 connection after_gap
 statement ok
@@ -292,7 +292,7 @@ CREATE TABLE dre.compact_trigger(x INTEGER);
 
 connection after_gap
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_gap
 statement error connection closed

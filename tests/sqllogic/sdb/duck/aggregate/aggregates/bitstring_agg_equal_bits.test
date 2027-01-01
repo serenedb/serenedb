@@ -1,0 +1,43 @@
+# description: Long results of bitstring_agg and set_bit equal the same bits written out, in comparisons, groups and after threads put their parts together.
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE bits = expected) AS equal, count(DISTINCT bits) AS different
+FROM (
+  SELECT
+    g,
+    bitstring_agg(v, 0, 299) AS bits,
+    array_to_string(list_transform(range(300), lambda i: CASE WHEN i IN (g, g + 7, g + 150) THEN '1' ELSE '0' END), '')::BIT AS expected
+  FROM (SELECT g, unnest([g, g + 7, g + 150, g]) AS v FROM range(40) t(g))
+  GROUP BY g
+);
+----
+groups	equal	different
+40	40	40
+
+
+query
+SELECT
+  bitstring_agg(i % 300, 0, 299) = repeat('1', 300)::BIT AS every_bit,
+  bitstring_agg(i % 300 // 2 * 2, 0, 299) = repeat('10', 150)::BIT AS every_second,
+  bitstring_agg(i % 9, 0, 8) = repeat('1', 9)::BIT AS short
+FROM range(1000000) t(i);
+----
+every_bit	every_second	short
+t	t	t
+
+
+query
+SELECT
+  set_bit(repeat('0', 300)::BIT, 3, 1) = ('0001' || repeat('0', 296))::BIT AS set_first,
+  set_bit(repeat('1', 300)::BIT, 0, 0) = ('0' || repeat('1', 299))::BIT AS cleared_first,
+  set_bit(repeat('1', 300)::BIT, 299, 0) = (repeat('1', 299) || '0')::BIT AS cleared_last,
+  set_bit('10101'::BIT, 1, 1) = '11101'::BIT AS short;
+----
+set_first	cleared_first	cleared_last	short
+t	t	t	t
+
+
+statement error
+SELECT bitstring_agg(i, 0, 299) FROM range(301) t(i);
+----
+db error: ERROR: Value 300 is outside of provided min and max range (0 <-> 299)

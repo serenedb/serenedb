@@ -20,10 +20,7 @@
 
 #include "server/session/profiler/metric_info.hpp"
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
-
-#include <magic_enum/magic_enum.hpp>
 
 #include "server/optimizer/type.hpp"
 #include "server/session/profiler/metrics.hpp"
@@ -39,11 +36,7 @@ std::vector<MetricInfo> AllMetrics() {
 #include "server/session/profiler/metrics.gen.inc"
 #undef DUCKDB_METRIC
   };
-  for (const auto type : magic_enum::enum_values<OptimizerType>()) {
-    if (type == OptimizerType::INVALID) {
-      continue;
-    }
-    const auto name = absl::AsciiStrToLower(magic_enum::enum_name(type));
+  for (const auto& name : ListAllOptimizers()) {
     metrics.emplace_back(absl::StrCat("optimizer.", name), "double",
                          absl::StrCat("Time spent in the ", name, " optimizer"),
                          "seconds");

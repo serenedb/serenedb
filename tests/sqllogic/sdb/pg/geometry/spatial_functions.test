@@ -301,13 +301,15 @@ query
 SELECT n, ST_Area(ST_Union_Agg(g)) AS area, ST_Area(ST_MemUnion_Agg(g)) AS mem_area
 FROM (
     SELECT n, CASE WHEN i < n THEN ST_MakeEnvelope(i, 0, i + 2, 1) END AS g
-    FROM (VALUES (0), (1), (8), (13)) sizes(n) CROSS JOIN range(14) r(i)
+    FROM (VALUES (0), (1), (4), (5), (8), (13)) sizes(n) CROSS JOIN range(14) r(i)
 ) t
 GROUP BY n ORDER BY n;
 ----
 n	area	mem_area
 0	NULL	NULL
 1	2	2
+4	5	5
+5	6	6
 8	9	9
 13	14	14
 
@@ -341,15 +343,29 @@ k	points	mem_points	nothing_common
 2	1	1	f
 
 query
-SELECT count(*) AS wrong
+SELECT count(*) AS n,
+       count(*) FILTER (WHERE ST_NumGeometries(points) IS DISTINCT FROM least(i + 1, 37)) AS wrong_points,
+       count(*) FILTER (WHERE ST_NumGeometries(mem_points) IS DISTINCT FROM least(i + 1, 37)) AS wrong_mem_points,
+       count(*) FILTER (WHERE ST_Area(common) IS DISTINCT FROM 40 - least(i, 36)) AS wrong_common
 FROM (
-    SELECT i, ST_Union_Agg(ST_Point(i, 0)) OVER (ORDER BY i ROWS 36 PRECEDING) AS g
+    SELECT i, ST_Union_Agg(ST_Point(i, 0)) OVER w AS points, ST_MemUnion_Agg(ST_Point(i, 0)) OVER w AS mem_points,
+           ST_Intersection_Agg(ST_MakeEnvelope(i, 0, i + 40, 1)) OVER w AS common
     FROM range(96) r(i)
-) t
-WHERE ST_NumGeometries(g) IS DISTINCT FROM least(i + 1, 37);
+    WINDOW w AS (ORDER BY i ROWS 36 PRECEDING)
+) t;
 ----
-wrong
-0
+n	wrong_points	wrong_mem_points	wrong_common
+96	0	0	0
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE ST_NumGeometries(g) IS DISTINCT FROM i + 1) AS wrong
+FROM (
+    SELECT i, ST_Union_Agg(ST_Point(i, 0)) OVER (ROWS UNBOUNDED PRECEDING) AS g
+    FROM range(40) r(i)
+) t;
+----
+n	wrong
+40	0
 
 query
 SELECT ST_Area(ST_MemUnion_Agg(g)) AS v FROM (VALUES ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY), ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY)) t(g);

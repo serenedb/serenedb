@@ -11,10 +11,9 @@
 
 #include "server/function/spatial/boost/module.hpp"
 
-#include <absl/container/inlined_vector.h>
-
-#include <optional>
-#include <type_traits>
+#include <algorithm>
+#include <limits>
+#include <memory>
 #include <utility>
 
 #include "iresearch/types/geometry.hpp"
@@ -336,60 +335,50 @@ void RegisterUnaryGeometry(BuiltinFunctions& loader, const char* name,
     });
 }
 
-template<BoostOverlay Op, bool Balanced>
+struct PartialGeometry {
+  BoostGeometry geom;
+  size_t inputs;
+  std::unique_ptr<PartialGeometry> larger;
+};
+
+void MergeLarger(BoostOverlay op, PartialGeometry& part) {
+  const auto larger = std::move(part.larger);
+  part.geom = Overlay(op, larger->geom, part.geom);
+  part.inputs += larger->inputs;
+  part.larger = std::move(larger->larger);
+}
+
+template<BoostOverlay Op, size_t MinPartInputs>
 struct BoostUnaryAggFunction {
-  using Levels = absl::InlinedVector<std::optional<BoostGeometry>, 1>;
   struct State {
-    std::conditional_t<Balanced, Levels, BoostGeometry>* geom;
+    PartialGeometry* smallest;
   };
 
-  static void Initialize(State& state) { state.geom = nullptr; }
+  static void Initialize(State& state) { state.smallest = nullptr; }
 
-  static void Add(State& state, auto&& value, size_t level = 0) {
-    if constexpr (Balanced) {
-      if (!state.geom) {
-        state.geom = new Levels;
-      }
-      auto& levels = *state.geom;
-      if (level >= levels.size()) {
-        levels.resize(level + 1);
-      }
-      auto& slot = levels[level];
-      if (slot) {
-        auto merged = Overlay(Op, *slot, value);
-        slot.reset();
-        Add(state, std::move(merged), level + 1);
-      } else {
-        slot.emplace(std::forward<decltype(value)>(value));
-      }
-    } else if (state.geom) {
-      *state.geom = Overlay(Op, *state.geom, value);
-    } else {
-      state.geom = new BoostGeometry(std::forward<decltype(value)>(value));
+  static void Add(State& state, auto&& geom, size_t inputs = 1) {
+    auto* part = state.smallest;
+    if (!part || part->inputs >= std::max(MinPartInputs, inputs + 1)) {
+      state.smallest =
+        new PartialGeometry{BoostGeometry(std::forward<decltype(geom)>(geom)),
+                            inputs, std::unique_ptr<PartialGeometry>(part)};
+      return;
+    }
+    part->geom = Overlay(Op, part->geom, geom);
+    part->inputs += inputs;
+    while (part->larger && part->larger->inputs <= part->inputs) {
+      MergeLarger(Op, *part);
     }
   }
 
   template<typename S, typename>
   static void Combine(const S& source, S& target, AggregateInputData& input) {
-    if (!source.geom) {
-      return;
-    }
-    const auto add = [&](BoostGeometry& geom, size_t level) {
+    for (auto* part = source.smallest; part; part = part->larger.get()) {
       if (input.combine_type == AggregateCombineType::ALLOW_DESTRUCTIVE) {
-        Add(target, std::move(geom), level);
+        Add(target, std::move(part->geom), part->inputs);
       } else {
-        Add(target, geom, level);
+        Add(target, part->geom, part->inputs);
       }
-    };
-    if constexpr (Balanced) {
-      auto& levels = *source.geom;
-      for (size_t i = 0; i < levels.size(); ++i) {
-        if (levels[i]) {
-          add(*levels[i], i);
-        }
-      }
-    } else {
-      add(*source.geom, 0);
     }
   }
 
@@ -407,36 +396,30 @@ struct BoostUnaryAggFunction {
   template<typename T, typename S>
   static void Finalize(S& state, T& target,
                        AggregateFinalizeData& finalize_data) {
-    if (!state.geom) {
+    if (!state.smallest) {
       finalize_data.ReturnNull();
-    } else if constexpr (Balanced) {
-      const BoostGeometry* result = nullptr;
-      std::optional<BoostGeometry> merged;
-      for (const auto& part : *state.geom) {
-        if (part) {
-          result =
-            result ? &merged.emplace(Overlay(Op, *part, *result)) : &*part;
-        }
-      }
-      target = Serialize(finalize_data.result, *result);
-    } else {
-      target = Serialize(finalize_data.result, *state.geom);
+      return;
     }
+    while (state.smallest->larger) {
+      MergeLarger(Op, *state.smallest);
+    }
+    target = Serialize(finalize_data.result, state.smallest->geom);
   }
 
   template<typename S>
   static void Destroy(S& state, AggregateInputData&) {
-    delete state.geom;
-    state.geom = nullptr;
+    delete state.smallest;
+    state.smallest = nullptr;
   }
 
   static bool IgnoreNull() { return true; }
 };
 
-template<BoostOverlay Op, bool Balanced = false>
+template<BoostOverlay Op,
+         size_t MinPartInputs = std::numeric_limits<size_t>::max()>
 void RegisterGeometryAggregate(BuiltinFunctions& loader, const char* name,
                                const char* description) {
-  using Agg = BoostUnaryAggFunction<Op, Balanced>;
+  using Agg = BoostUnaryAggFunction<Op, MinPartInputs>;
   auto agg = AggregateFunction::UnaryAggregate<typename Agg::State, string_t,
                                                string_t, Agg>(
     LogicalType::GEOMETRY(), LogicalType::GEOMETRY());
@@ -603,7 +586,7 @@ void RegisterBoostModule(BuiltinFunctions& loader) {
       func.SetCategory("construction");
     });
 
-  RegisterGeometryAggregate<BoostOverlay::UNION, true>(
+  RegisterGeometryAggregate<BoostOverlay::UNION, 4>(
     loader, "ST_Union_Agg", "Computes the union of a set of input geometries");
   RegisterGeometryAggregate<BoostOverlay::UNION>(
     loader, "ST_MemUnion_Agg",

@@ -83,11 +83,7 @@ CREATE TABLE bench (id BIGINT PRIMARY KEY, vec FLOAT[${DIM}]);
 SELECT setseed(${SEED}::float / 1000000);
 
 -- Simulate realistic quantized embeddings: values in [-1, 1] with 0.01
--- precision (200 distinct values per dimension). This fits ALP's
--- "integer * 10^k" model -- ALP compresses well, decode is fast.
--- Random uniform [0, 1) floats are the worst case for ALPRD (full
--- mantissa entropy, slow bit-pack decode). Real-world FP32 embeddings
--- are usually low-precision quantized -- this matches that.
+-- precision (200 distinct values per dimension).
 INSERT INTO bench
 SELECT i,
   [((random() * 200)::BIGINT - 100)::FLOAT / 100.0

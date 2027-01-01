@@ -28,7 +28,7 @@
 
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/encoding/joined_bits.hpp"
+#include "iresearch/utils/encoding/lane_bits.hpp"
 #include "iresearch/utils/encoding/packed_block.hpp"
 
 namespace irs::encoding {
@@ -180,44 +180,37 @@ void CodeBook::Open(PartCursor& in) {
 void CodeBook::Pack(std::span<const uint16_t> codes, Buffer& out) const {
   const size_t count = codes.size();
   SDB_ASSERT(count <= kCodeChunk);
-  uint16_t rests[kCodeChunk];
-  uint16_t widths[kCodeChunk];
-  std::copy_n(codes.data(), count, rests);
+  std::array<uint16_t, kCodeChunk + kLaneBytes> values;
+  std::copy_n(codes.data(), count, values.data());
   if (!_binned) {
-    std::fill_n(widths, count, static_cast<uint16_t>(_bits));
-    const size_t size = (count * _bits + 7) / 8;
-    BitSink sink{Room(out, size), 0};
-    PutJoined<kCodeChunk>(sink, rests, widths, count, _bits);
-    out.resize(out.size() - sizeof(uint64_t));
+    using Packer = duckdb::BitpackingPrimitives;
+    const auto bits = static_cast<duckdb::bitpacking_width_t>(_bits);
+    auto* const to = Grow(out, Packer::GetRequiredSize(count, bits));
+    Packer::PackBuffer(to, values.data(), count, bits);
+    const size_t begin = static_cast<size_t>(to - out.data());
+    out.resize(begin + (count * _bits + 7) / 8);
     return;
   }
   uint16_t bins[kCodeChunk]{};
-  std::fill_n(widths, count, uint16_t{_widths[0]});
   size_t bits = count * (_widths[0] + _depths[0]);
-  unsigned widest = _widths[0];
   for (size_t bin = 1; bin != _bins; ++bin) {
     const uint16_t low = _lows[bin];
-    const auto step = static_cast<uint16_t>(low - _lows[bin - 1]);
-    const auto wider = static_cast<uint16_t>(_widths[bin] - _widths[bin - 1]);
     uint16_t inside = 0;
     for (size_t i = 0; i != count; ++i) {
       const auto above = static_cast<uint16_t>(codes[i] >= low ? 0xFFFF : 0);
       bins[i] = static_cast<uint16_t>(bins[i] - above);
-      rests[i] = static_cast<uint16_t>(rests[i] - (above & step));
-      widths[i] = static_cast<uint16_t>(widths[i] + (above & wider));
       inside = static_cast<uint16_t>(inside - above);
     }
     bits += size_t{inside} * (_widths[bin] + _depths[bin]) -
             size_t{inside} * (_widths[bin - 1] + _depths[bin - 1]);
-    widest = std::max<unsigned>(widest, _widths[bin]);
   }
-  uint8_t ids[kCodeChunk];
+  std::array<uint8_t, kCodeChunk + kLaneBytes> ids;
   for (size_t i = 0; i != count; ++i) {
     ids[i] = static_cast<uint8_t>(bins[i]);
   }
   auto* const to = Room(out, (bits + 7) / 8);
-  BitSink sink{to, _tree.Pack(_sides, {ids, count}, to, 0)};
-  PutJoined<kCodeChunk>(sink, rests, widths, count, widest);
+  _table.Pack(values.data(), ids.data(), count, to,
+              _tree.Pack(_sides, {ids.data(), count}, to, 0));
   out.resize(out.size() - sizeof(uint64_t));
 }
 
@@ -227,31 +220,9 @@ void CodeBook::Unpack(const byte_type* in, size_t count,
     duckdb::bitpacking::UnpackValues<uint16_t>(in, 0, out, count, _bits);
     return;
   }
-  alignas(64) std::array<uint8_t, kCodeChunk + 64> ids;
-  const size_t rests = _tree.Unpack(in, 0, count, ids.data());
-  _table.Join(in, rests, count, ids.data(), out);
-}
-
-void CodeBook::Pick(const byte_type* in, size_t chunk, size_t chunk_size,
-                    size_t from, size_t count, Classes& classes,
-                    uint16_t* out) const noexcept {
-  if (!_binned) {
-    for (size_t i = 0; i != count; ++i) {
-      out[i] = static_cast<uint16_t>(
-        _bits == 0 ? 0 : BitsAt(in, (from + i) * _bits, _bits));
-    }
-    return;
-  }
-  auto& ids = classes.ids;
-  if (classes.chunk != chunk) {
-    classes.rests = _tree.Unpack(in, 0, chunk_size, ids.data());
-    classes.chunk = chunk;
-  }
-  size_t bit = classes.rests + _table.BitsBefore(ids.data(), from);
-  for (size_t i = from; i != from + count; ++i) {
-    *out++ = _table.Value(in, bit, ids[i]);
-    bit += _widths[ids[i]];
-  }
+  alignas(64) std::array<uint8_t, kCodeChunk + kLaneBytes> ids;
+  const size_t bit = _tree.Unpack(in, 0, count, ids.data());
+  _table.Unpack(in, bit, count, count, ids.data(), out);
 }
 
 }  // namespace irs::encoding

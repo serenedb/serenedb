@@ -39,6 +39,7 @@
 #include "iresearch/utils/encoding/kept_entries.hpp"
 #include "iresearch/utils/encoding/packed_block.hpp"
 #include "iresearch/utils/encoding/pivot_tree.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 
 namespace irs::encoding {
 namespace {
@@ -195,6 +196,68 @@ IRS_FORCE_INLINE void WidenAdd(const W* IRS_RESTRICT in, size_t count, U base,
   for (size_t i = 0; i != count; ++i) {
     out[i] = static_cast<U>(base + in[i]);
   }
+}
+
+template<typename F>
+IRS_FORCE_INLINE void ForRows(size_t rows, const F& f) noexcept {
+  WithAvx512([=] IRS_FORCE_INLINE {
+    for (size_t i = 0; i != rows; ++i) {
+      f(i);
+    }
+  });
+}
+
+template<typename W, typename U>
+void WidenBlock(const W* in, size_t rows, U base, U* out) noexcept {
+  WithAvx512([=] IRS_FORCE_INLINE { WidenAdd(in, rows, base, out); });
+}
+
+#if defined(__x86_64__)
+template<typename W, typename U>
+IRS_TARGET_AVX512 size_t AddUpWide(const W* steps, size_t rows, W offset,
+                                   U base, W& sum, U* out) noexcept {
+  using Sums = simd::Vec<W, 64 / sizeof(W)>;
+  using Part = simd::Vec<std::make_signed_t<W>, 64 / sizeof(U)>;
+  constexpr size_t kPart = simd::kLanes<Part>;
+  using To = simd::Vec<U, kPart>;
+  constexpr size_t kLanes = simd::kLanes<Sums>;
+  Sums carry = Sums{} + sum;
+  size_t i = 0;
+  for (; i + kLanes <= rows; i += kLanes) {
+    Sums sums = reinterpret_cast<Sums>(_mm512_loadu_si512(steps + i)) + offset;
+    simd::ScanCarry(sums, carry);
+    if constexpr (sizeof(W) == sizeof(U)) {
+      simd::Store(out + i, sums + base);
+    } else {
+      const auto parts = std::bit_cast<std::array<Part, kLanes / kPart>>(sums);
+#pragma clang loop unroll(full)
+      for (size_t part = 0; part != parts.size(); ++part) {
+        simd::Store(out + i + part * kPart,
+                    __builtin_convertvector(parts[part], To) + base);
+      }
+    }
+  }
+  sum = carry[0];
+  return i;
+}
+#endif
+
+template<typename W, typename U>
+void AddUp(W* steps, size_t rows, W offset, U base, U* out) noexcept {
+  using Signed = std::make_signed_t<W>;
+  size_t i = 0;
+  W sum = 0;
+#if defined(__x86_64__)
+  if constexpr (sizeof(W) != sizeof(uint8_t)) {
+    if (HasAvx512()) {
+      i = AddUpWide(steps, rows, offset, base, sum, out);
+    }
+  }
+#endif
+  auto* const left = steps + i;
+  PrefixSum<W, W, true>(reinterpret_cast<const uint8_t*>(left), rows - i, sum,
+                        offset, left);
+  WidenAdd(reinterpret_cast<const Signed*>(left), rows - i, base, out + i);
 }
 
 template<typename W, typename U>
@@ -377,7 +440,7 @@ class PackedNumbers final : public Numbers<U> {
     } else {
       alignas(64) W values[kBlockRows];
       bitpack::UnpackBlock<W>(data, rows, bits, 0, values);
-      WidenAdd(values, rows, base, out);
+      WidenBlock(values, rows, base, out);
     }
     if (_exceptions.Any()) {
       uint16_t at[kListRoom];
@@ -472,7 +535,7 @@ class DeltaNumbers final : public Numbers<U> {
     bitpack::UnpackSteps<W>(data, rows, bits, 0, least, values);
     const auto* const steps = reinterpret_cast<const Signed*>(values);
     if (count == 0) {
-      WidenAdd(steps, rows, first, out);
+      WidenBlock(steps, rows, first, out);
     } else {
       WidenRuns(steps, rows, first, starts, rises, count, out);
     }
@@ -561,15 +624,12 @@ class BinNumbers final : public Numbers<U> {
     }
     const auto base = static_cast<U>(_bases[block] + _bias);
     alignas(64) W values[kBlockRows];
-    _table.Join(in, bit, rows, ids, values);
+    _table.Unpack(in, bit, rows, rows, ids, values);
     if constexpr (kDelta) {
       values[0] = 0;
-      PrefixSum<W, W, true>(reinterpret_cast<const uint8_t*>(values), rows,
-                            W{0}, W{0}, values);
-      using Signed = std::make_signed_t<W>;
-      WidenAdd(reinterpret_cast<const Signed*>(values), rows, base, out);
+      AddUp(values, rows, W{0}, base, out);
     } else {
-      WidenAdd(values, rows, base, out);
+      WidenBlock(values, rows, base, out);
     }
   }
 
@@ -582,11 +642,12 @@ class BinNumbers final : public Numbers<U> {
       return values[at];
     }
     alignas(64) uint8_t ids[kBlockRows + 64];
+    alignas(64) W values[kBlockRows];
     const auto* in = _data + _offsets[block];
-    const size_t bit = ReadIds(in, RowsOf(block, this->Size()), ids);
-    return static_cast<U>(
-      static_cast<U>(_bases[block] + _bias) +
-      _table.Value(in, bit + _table.BitsBefore(ids, at), ids[at]));
+    const size_t rows = RowsOf(block, this->Size());
+    const size_t bit = ReadIds(in, rows, ids);
+    _table.Unpack(in, bit, rows, at + 1, ids, values);
+    return static_cast<U>(static_cast<U>(_bases[block] + _bias) + values[at]);
   }
 
   size_t AloneRows() const noexcept final { return kDelta ? 0 : 1; }
@@ -906,15 +967,17 @@ class CutNumbers final : public Numbers<U> {
     _low->Read(block, low);
     if (std::has_single_bit(_unit)) {
       const auto shift = static_cast<unsigned>(std::countr_zero(_unit));
-      for (size_t i = 0; i != rows; ++i) {
+      ForRows(rows, [out, above = &high[0], below = &low[0], shift,
+                     base = _base](size_t i) IRS_FORCE_INLINE {
         out[i] =
-          static_cast<U>((static_cast<U>(high[i]) << shift) + low[i] + _base);
-      }
+          static_cast<U>((static_cast<U>(above[i]) << shift) + below[i] + base);
+      });
     } else {
-      for (size_t i = 0; i != rows; ++i) {
+      ForRows(rows, [out, above = &high[0], below = &low[0], unit = _unit,
+                     base = _base](size_t i) IRS_FORCE_INLINE {
         out[i] =
-          static_cast<U>(static_cast<U>(high[i]) * _unit + low[i] + _base);
-      }
+          static_cast<U>(static_cast<U>(above[i]) * unit + below[i] + base);
+      });
     }
   }
 
@@ -1051,9 +1114,10 @@ class ScaleNumbers final : public Numbers<U> {
     const size_t rows = RowsOf(block, this->Size());
     alignas(64) W values[kBlockRows];
     _inner->Read(block, values);
-    for (size_t i = 0; i != rows; ++i) {
-      out[i] = static_cast<U>(_base + static_cast<U>(values[i]) * _factor);
-    }
+    ForRows(rows, [out, from = &values[0], base = _base,
+                   factor = _factor](size_t i) IRS_FORCE_INLINE {
+      out[i] = static_cast<U>(base + static_cast<U>(from[i]) * factor);
+    });
   }
 
   U At(size_t index) final {
@@ -1106,9 +1170,8 @@ class StrideNumbers final : public Numbers<U> {
     _steps->Read(block, out);
     if (_stride == 1) {
       out[0] = 0;
-      PrefixSum<U, U, true>(reinterpret_cast<const uint8_t*>(out), rows,
-                            static_cast<U>(_firsts[block] + _bias - _least),
-                            _least, out);
+      AddUp(out, rows, _least, static_cast<U>(_firsts[block] + _bias - _least),
+            out);
       return;
     }
     const size_t firsts = std::min(rows, _stride);
@@ -1533,18 +1596,19 @@ class DecimalNumbers final : public Numbers<U> {
     alignas(64) W values[kBlockRows];
     _inner->Read(block, values);
     if (_step.form == DecimalForm::Divisor) {
-      const double divisor = _step.divisor;
-      for (size_t i = 0; i != rows; ++i) {
+      ForRows(rows, [out, from = &values[0], base = _base,
+                     divisor = _step.divisor](size_t i) IRS_FORCE_INLINE {
         out[i] =
-          std::bit_cast<U>(static_cast<Float>(Whole(values[i]) / divisor));
-      }
+          std::bit_cast<U>(static_cast<Float>(Whole(from[i], base) / divisor));
+      });
     } else {
-      const double factor = kPowers[_step.factor];
-      const double inverse = kInversePowers[_step.exponent];
-      for (size_t i = 0; i != rows; ++i) {
-        out[i] = std::bit_cast<U>(
-          static_cast<Float>(Whole(values[i]) * factor * inverse));
-      }
+      ForRows(
+        rows,
+        [out, from = &values[0], base = _base, factor = kPowers[_step.factor],
+         inverse = kInversePowers[_step.exponent]](size_t i) IRS_FORCE_INLINE {
+          out[i] = std::bit_cast<U>(
+            static_cast<Float>(Whole(from[i], base) * factor * inverse));
+        });
     }
   }
 
@@ -1579,9 +1643,9 @@ class DecimalNumbers final : public Numbers<U> {
       _step, static_cast<double>(_base + static_cast<int64_t>(value))));
   }
 
-  IRS_FORCE_INLINE double Whole(W value) const noexcept {
+  IRS_FORCE_INLINE static double Whole(W value, int64_t base) noexcept {
     constexpr int64_t kMagic = 0x4338000000000000;
-    return std::bit_cast<double>(_base + static_cast<int64_t>(value) + kMagic) -
+    return std::bit_cast<double>(base + static_cast<int64_t>(value) + kMagic) -
            std::bit_cast<double>(kMagic);
   }
 

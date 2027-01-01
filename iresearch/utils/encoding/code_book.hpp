@@ -56,17 +56,6 @@ class CodeBook {
 
   void Unpack(const byte_type* in, size_t count, uint16_t* out) const noexcept;
 
-  struct Classes {
-    static constexpr size_t kNone = ~size_t{0};
-
-    size_t chunk = kNone;
-    size_t rests = 0;
-    alignas(64) std::array<uint8_t, kCodeChunk + 64> ids;
-  };
-
-  void Pick(const byte_type* in, size_t chunk, size_t chunk_size, size_t from,
-            size_t count, Classes& classes, uint16_t* out) const noexcept;
-
  private:
   PivotTree _tree;
   PivotSides _sides{};

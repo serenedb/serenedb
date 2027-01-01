@@ -127,20 +127,6 @@ TEST(CodeBookTest, CodesComeBackWholeAndByPick) {
           back.resize(count);
           ASSERT_EQ(codes, back)
             << pieces << " pieces, skew " << skew << (binned ? " binned" : "");
-          CodeBook::Classes classes;
-          for (int i = 0; i != 8; ++i) {
-            const size_t from = gen() % count;
-            const size_t some = 1 + gen() % (count - from);
-            std::vector<uint16_t> picked(some);
-            read.Pick(part.Data(), 0, count, from, some, classes,
-                      picked.data());
-            ASSERT_TRUE(
-              std::equal(picked.begin(), picked.end(),
-                         codes.begin() + static_cast<ptrdiff_t>(from)))
-              << pieces << " pieces, skew " << skew << (binned ? " binned" : "")
-              << ", " << some << " of " << count << " from " << from << ", "
-              << read.Bins() << " bins";
-          }
         }
       }
     }

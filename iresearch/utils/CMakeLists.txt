@@ -31,6 +31,7 @@ target_sources(
         encoding/bin_table.cpp
         encoding/block_bounds.cpp
         encoding/code_book.cpp
+        encoding/lane_bits.cpp
         encoding/number_estimate.cpp
         encoding/number_writer.cpp
         encoding/numbers.cpp

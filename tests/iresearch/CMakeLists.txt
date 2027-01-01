@@ -301,6 +301,7 @@ add_library(
     utils/encoding/block_bounds_test.cpp
     utils/encoding/code_book_test.cpp
     utils/encoding/kept_entries_test.cpp
+    utils/encoding/lane_bits_test.cpp
     utils/encoding/numbers_test.cpp
     utils/encoding/packed_block_test.cpp
     utils/encoding/packed_line_test.cpp

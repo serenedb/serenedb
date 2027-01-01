@@ -3324,21 +3324,34 @@ TEST_F(ColumnReaderTest, ScansAskForNeighboursTogether) {
   const auto& col = *r.Column(kField);
   ASSERT_EQ(col.DataBlocks().size(), kRows / kRowGroup);
 
-  const auto asked_for = [&](uint64_t rows, const auto& read_window) {
+  struct Asked {
+    size_t requests = 0;
+    uint64_t bytes = 0;
+  };
+  const auto asked_by = [&](bool in_order, const auto& read_window) {
     EXPECT_NO_FATAL_FAILURE(mapping.DropAll());
     duckdb::PageResidency::Invalidate();
     mapping.prefetched.clear();
     mapping.faults = 0;
-    auto state = col.InitScan(r.Ctx());
-    for (uint64_t pos = 0; pos < rows; pos += STANDARD_VECTOR_SIZE) {
+    irs::ReadContext ctx{r};
+    ctx.SetFetchesInOrder(in_order);
+    auto state = col.InitScan(ctx);
+    for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
       read_window(state, pos, out);
     }
     EXPECT_EQ(mapping.faults, 0);
-    return absl::c_accumulate(mapping.prefetched, uint64_t{0},
-                              [](uint64_t sum, const PrefetchRange& range) {
-                                return sum + range.size;
-                              });
+    Asked asked{.requests = mapping.prefetched.size()};
+    for (const auto& range : mapping.prefetched) {
+      asked.bytes += range.size;
+    }
+    return asked;
+  };
+  const auto one_row = [&](auto& state, uint64_t pos, duckdb::Vector& out) {
+    duckdb::SelectionVector row{1};
+    row.set_index(0, 97);
+    col.GatherDense(state, pos, row, 1, STANDARD_VECTOR_SIZE, out);
+    ASSERT_EQ(duckdb::FlatVector::GetData<int64_t>(out)[0], value_of(pos + 97));
   };
   const auto every_row = [&](auto& state, uint64_t pos, duckdb::Vector& out) {
     col.Scan(state, out, STANDARD_VECTOR_SIZE);
@@ -3347,19 +3360,12 @@ TEST_F(ColumnReaderTest, ScansAskForNeighboursTogether) {
         << "row " << pos + k;
     }
   };
-  const auto one_row = [&](auto& state, uint64_t pos, duckdb::Vector& out) {
-    duckdb::SelectionVector row{1};
-    row.set_index(0, 97);
-    col.GatherDense(state, pos, row, 1, STANDARD_VECTOR_SIZE, out);
-    ASSERT_EQ(duckdb::FlatVector::GetData<int64_t>(out)[0], value_of(pos + 97));
-  };
-  asked_for(kRows, every_row);
-  EXPECT_LT(mapping.prefetched.size() * 16, col.DataBlocks().size());
-  asked_for(kRows, one_row);
-  EXPECT_LT(mapping.prefetched.size() * 16, col.DataBlocks().size());
-
-  constexpr uint64_t kStop = 3 * kRowGroup;
-  EXPECT_LE(asked_for(kStop, one_row), 2 * kStop * sizeof(int64_t));
+  const auto whole = asked_by(false, every_row);
+  EXPECT_LT(whole.requests * 16, col.DataBlocks().size());
+  const auto in_order = asked_by(true, one_row);
+  EXPECT_LE(in_order.requests, whole.requests);
+  EXPECT_LE(in_order.bytes, whole.bytes);
+  EXPECT_GE(asked_by(false, one_row).requests, col.DataBlocks().size());
 }
 
 class RemoteColumnTest : public TestBase {

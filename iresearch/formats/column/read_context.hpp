@@ -62,6 +62,10 @@ class ReadContext final : public BlockManager {
   bool RandomAccess() const noexcept { return _random_access; }
   bool ReadAhead() const noexcept { return _read_ahead; }
   void SetReadAhead(bool read_ahead) noexcept { _read_ahead = read_ahead; }
+  bool FetchesInOrder() const noexcept { return _fetches_in_order; }
+  void SetFetchesInOrder(bool fetches_in_order) noexcept {
+    _fetches_in_order = fetches_in_order;
+  }
   bool MergeRead() const noexcept { return _merge_read; }
   void SetMergeRead(bool merge_read) noexcept { _merge_read = merge_read; }
   const duckdb::GlobalObjectCache::Handle& Cache() const noexcept {
@@ -127,6 +131,7 @@ class ReadContext final : public BlockManager {
   containers::NodeHashMap<field_id, FirstTouches> _pairs;
   bool _random_access = false;
   bool _read_ahead = true;
+  bool _fetches_in_order = false;
   bool _merge_read = false;
   bool _streams = false;
   duckdb::GlobalObjectCache::Handle _cache;

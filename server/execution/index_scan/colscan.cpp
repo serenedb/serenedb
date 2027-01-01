@@ -167,6 +167,8 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
         continue;
       }
       live = &l.live_sel;
+      scanner.SetFetchesInOrder(l.winner_reader->PassedRows(window) >=
+                                irs::codecs::kSparseRows);
     } else if (l.has_mask) {
       l.live_sel.Initialize(l.live_sel_data);
       live_count =

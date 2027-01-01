@@ -177,9 +177,9 @@ TEST(ArrowAppenderTest, lists_and_maps_end_where_32_bit_offsets_do) {
       appender.Append(chunk, 0, kRows);
       FAIL() << "2147483648 elements got 32-bit offsets";
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.error().errcode, ERRCODE_PROGRAM_LIMIT_EXCEEDED);
-      EXPECT_TRUE(e.message().contains("2147483648")) << e.message();
-      EXPECT_EQ(e.message().contains("arrow_large_buffer_size"), !is_map);
+      EXPECT_EQ(e.Code(), ERRCODE_PROGRAM_LIMIT_EXCEEDED);
+      EXPECT_TRUE(e.Message().contains("2147483648")) << e.Message();
+      EXPECT_EQ(e.Message().contains("arrow_large_buffer_size"), !is_map);
     }
   }
 }

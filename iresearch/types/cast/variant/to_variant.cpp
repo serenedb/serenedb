@@ -33,13 +33,6 @@
 namespace duckdb {
 namespace variant {
 
-IRS_NO_INLINE void OffsetData::ThrowRowTooLarge() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-                  ERR_MSG("Cannot convert value to VARIANT: encoded row size "
-                          "exceeds the maximum supported ",
-                          std::numeric_limits<uint32_t>::max(), " bytes"));
-}
-
 void InitializeOffsets(DataChunk& offsets, idx_t count) {
   auto keys = OffsetData::GetKeys(offsets);
   auto children = OffsetData::GetChildren(offsets);
@@ -97,6 +90,9 @@ static void InitializeVariants(DataChunk& offsets, Vector& result,
     values_offset += values_entry.length;
 
     //! value
+    if (blob_sizes[i] > string_t::MAX_STRING_SIZE) [[unlikely]] {
+      VariantUtils::ThrowRowTooLarge();
+    }
     blob_data[i] = StringVector::EmptyString(blob, blob_sizes[i]);
   }
 
@@ -237,7 +233,7 @@ static bool CastToVARIANT(Vector& source, Vector& result, idx_t count,
   DataChunk offsets;
   offsets.Initialize(Allocator::DefaultAllocator(),
                      {LogicalType::UINTEGER, LogicalType::UINTEGER,
-                      LogicalType::UINTEGER, LogicalType::UINTEGER},
+                      LogicalType::UINTEGER, LogicalType::UBIGINT},
                      count);
   offsets.SetChildCardinality(count);
   auto& keys = VariantVector::GetKeys(result);

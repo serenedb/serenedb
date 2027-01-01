@@ -198,6 +198,8 @@ class FunctionBinder {
     optional_ptr<std::vector<GroupingSet>> grouping_sets);
   static void BindSortedAggregate(ClientContext& context,
                                   BoundWindowExpression& expr);
+  static LogicalType SortedAggregateBufferType(
+    std::span<const LogicalType> columns);
   static void GetSortedAggregateStateLayout(
     const BoundAggregateExpression& expr, LogicalType& buffer_struct,
     std::vector<SortedAggregateStateOrder>& orders, idx_t& argument_count);

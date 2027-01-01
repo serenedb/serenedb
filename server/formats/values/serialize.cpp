@@ -61,6 +61,7 @@
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
+#include "iresearch/vector/list.hpp"
 #include "server/catalog/pg_catalog/functions/regproc.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/catalog/types/mapping.hpp"
@@ -2668,9 +2669,15 @@ void ChunkSerializer::Write(duckdb::message::Buffer& out,
   SDB_ASSERT(chunk.ColumnCount() == columns);
   auto& decoded = context.decoded;
   decoded.resize(columns);
+  _selected.clear();
   for (size_t column = 0; column < columns; ++column) {
-    duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column],
+    const auto& vector = chunk.data[column];
+    auto selected = duckdb::ListVector::SelectUsedElements(vector, begin, end);
+    duckdb::Vector::RecursiveToUnifiedFormat(selected ? *selected : vector,
                                              decoded[column]);
+    if (selected) {
+      _selected.push_back(std::move(*selected));
+    }
   }
   for (size_t column = 0; column < columns; ++column) {
     auto& text = _text[column];

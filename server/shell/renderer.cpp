@@ -934,9 +934,10 @@ class ModeLineRenderer : public RowRenderer {
     auto& col_names = result.column_names;
     // determine the render width by going over the column names
     header_width = 5;
+    header_lengths.clear();
     for (const auto& col_name : col_names) {
-      auto len = col_name.size();
-      header_width = std::max<idx_t>(header_width, len);
+      header_lengths.push_back(ShellState::RenderLength(col_name));
+      header_width = std::max(header_width, header_lengths.back());
     }
   }
 
@@ -948,7 +949,7 @@ class ModeLineRenderer : public RowRenderer {
     auto& data = row.data;
     auto& col_names = result.column_names;
     for (idx_t i = 0; i < data.size(); i++) {
-      idx_t space_count = header_width - col_names[i].size();
+      idx_t space_count = header_width - header_lengths[i];
       if (space_count > 0) {
         out.Print(std::string(space_count, ' '));
       }
@@ -960,6 +961,7 @@ class ModeLineRenderer : public RowRenderer {
   }
 
   idx_t header_width = 0;
+  std::vector<idx_t> header_lengths;
 };
 
 class ModeExplainRenderer : public RowRenderer {

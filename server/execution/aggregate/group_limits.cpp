@@ -38,7 +38,6 @@
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/system/cpu_groups.hpp"
 #include "iresearch/vector/flat.hpp"
-#include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/result_modifier.hpp"
@@ -1121,7 +1120,7 @@ void GroupsInBound::ReadKeys(duckdb::DataChunk& groups) {
     _keys.ReferenceColumns(groups, _bound.columns);
     return;
   }
-  duckdb::VectorOperations::Hash(groups.data, _hashes, groups.size(), true);
+  groups.Hash(_hashes);
   _hashes.Flatten();
   const std::span hashes{FlatVector::GetData<duckdb::hash_t>(_hashes),
                          groups.size()};

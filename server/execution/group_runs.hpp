@@ -35,7 +35,7 @@ class GroupRuns {
   bool Find(DataChunk& chunk, idx_t most, bool tries_values = false);
   DataChunk& Reduce(DataChunk& chunk, idx_t repeated_eighths = 1,
                     bool tries_values = false);
-  void Hash(DataChunk& chunk, Vector& hashes);
+  void Hash(DataChunk& chunk, Vector& hashes) { Reduce(chunk).Hash(hashes); }
 
   template<typename T>
   void Expand(Vector& vector) const {

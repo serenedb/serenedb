@@ -32,24 +32,44 @@
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/optional_idx.hpp"
-#include "iresearch/vector/cached_texts.hpp"
 #include "iresearch/vector/dictionary.hpp"
 
 namespace irs::codecs {
 
-class DecodedDictionary final : public duckdb::CachedTexts {
+class DecodedDictionary final : public duckdb::ObjectCacheEntry {
  public:
   DecodedDictionary(std::shared_ptr<duckdb::DictionaryEntry> dictionary,
-                    uint64_t bytes, char* heap)
-    : CachedTexts{std::move(dictionary)}, _bytes{bytes}, _heap{heap} {}
+                    uint64_t bytes, char* heap) noexcept
+    : _dictionary{std::move(dictionary)}, _bytes{bytes}, _heap{heap} {}
 
   duckdb::idx_t GetEstimatedCacheMemory() const final { return _bytes; }
+
+  const std::shared_ptr<duckdb::DictionaryEntry>& Dictionary() const noexcept {
+    return _dictionary;
+  }
 
   char* Heap() const noexcept { return _heap; }
 
  private:
+  std::shared_ptr<duckdb::DictionaryEntry> _dictionary;
   uint64_t _bytes;
   char* _heap;
+};
+
+class DecodedDictionaryHolder final : public duckdb::VectorBufferHolder {
+ public:
+  explicit DecodedDictionaryHolder(
+    const std::shared_ptr<DecodedDictionary>& decoded)
+    : VectorBufferHolder{decoded->Dictionary()->data.GetBufferRef()},
+      _decoded{decoded} {}
+
+  bool CertifiesImmutablePayloads() const final { return true; }
+  std::shared_ptr<duckdb::ObjectCacheEntry> GetCacheEntry() const final {
+    return _decoded.lock();
+  }
+
+ private:
+  const std::weak_ptr<DecodedDictionary> _decoded;
 };
 
 class DecodedFrame final : public duckdb::ObjectCacheEntry {

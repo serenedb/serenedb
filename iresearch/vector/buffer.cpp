@@ -37,8 +37,8 @@
 
 namespace duckdb {
 
-std::shared_ptr<CachedTexts> VectorBufferHolder::GetCachedTexts() const {
-  return buffer->GetCachedTexts();
+std::shared_ptr<ObjectCacheEntry> VectorBufferHolder::GetCacheEntry() const {
+  return buffer->GetCacheEntry();
 }
 
 std::shared_ptr<VectorBuffer> VectorBuffer::Create(const LogicalType& type,

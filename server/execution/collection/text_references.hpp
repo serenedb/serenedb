@@ -28,7 +28,7 @@
 namespace duckdb {
 
 class DataChunk;
-class CachedTexts;
+class ObjectCacheEntry;
 struct TupleDataChunkState;
 
 class TextReferences {
@@ -47,9 +47,7 @@ class TextReferences {
   idx_t ReferredSize() const { return referred_size; }
 
  private:
-  void Hold(std::shared_ptr<CachedTexts> texts);
-
-  irs::containers::FlatHashSet<std::shared_ptr<CachedTexts>> dictionaries;
+  irs::containers::FlatHashSet<std::shared_ptr<ObjectCacheEntry>> dictionaries;
   idx_t referred_size = 0;
 };
 

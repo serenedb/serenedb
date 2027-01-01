@@ -223,7 +223,6 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
                                 SelectionVector& new_groups_out);
   static bool MayBeCompressed(const DataChunk& groups);
   optional_idx TryAddCompressedGroups(DataChunk& groups, DataChunk& payload);
-  void HashGroups(const DataChunk& groups, Vector& hashes) const;
   optional_idx TryAddDictionaryGroups(DataChunk& groups, DataChunk& payload);
   optional_idx TryAddDictionaryCombinationGroups(DataChunk& groups,
                                                  DataChunk& payload);
@@ -311,7 +310,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   }
   idx_t FindOrCreateGroups(DataChunk& groups, Vector& addresses_out,
                            SelectionVector& new_groups_out) {
-    HashGroups(groups, state.hashes);
+    groups.Hash(state.hashes);
     return FindOrCreateGroups(groups, state.hashes, addresses_out,
                               new_groups_out);
   }

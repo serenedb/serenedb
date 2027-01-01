@@ -211,13 +211,6 @@ void GroupedAggregateHashTable::DropTextReferences() {
   text_references.Clear();
 }
 
-void GroupedAggregateHashTable::HashGroups(const DataChunk& groups,
-                                           Vector& hashes) const {
-  VectorOperations::Hash(
-    groups.data, hashes, groups.size(),
-    static_cast<bool>(partitioned_append.chunk_state.text_references));
-}
-
 GroupedAggregateHashTable::~GroupedAggregateHashTable() { Destroy(); }
 
 void GroupedAggregateHashTable::Destroy() {
@@ -652,7 +645,7 @@ idx_t GroupedAggregateHashTable::AddDictionaryGroups(
     unique_values.CheckCardinality(unique_count);
     // now we know which entries we are going to add - hash them
     auto& hashes = dict_state.hashes;
-    HashGroups(unique_values, hashes);
+    unique_values.Hash(hashes);
 
     // add the dictionary groups to the hash table
     new_group_count = FindOrCreateGroups(
@@ -797,7 +790,7 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(
   unique_values.Flatten();
 
   auto& hashes = dict_state.hashes;
-  HashGroups(unique_values, hashes);
+  unique_values.Hash(hashes);
 
   // add the single constant group to the hash table
   auto& new_dictionary_pointers = dict_state.new_dictionary_pointers;
@@ -857,7 +850,7 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups,
     keeps_lookups ? 1 + idx_t{!layout_ptr->GetAggregates().empty()} +
                       idx_t{payload.ColumnCount() != 0}
                   : 1;
-  HashGroups(state.runs.Reduce(groups, repeated_eighths, true), state.hashes);
+  state.runs.Reduce(groups, repeated_eighths, true).Hash(state.hashes);
   return AddChunk(groups, state.runs, state.hashes, payload);
 }
 

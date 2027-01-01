@@ -27,7 +27,6 @@
 #include <vector>
 
 #include "iresearch/io/cache/object_cache.hpp"
-#include "iresearch/vector/cached_texts.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -35,12 +34,13 @@
 
 namespace duckdb {
 
-static std::shared_ptr<CachedTexts> TextsOf(const Vector& vector) {
+static std::shared_ptr<ObjectCacheEntry> CachedDictionary(
+  const Vector& vector) {
   if (vector.GetType().InternalType() != PhysicalType::VARCHAR) {
     return nullptr;
   }
   const auto* values = DictionaryVector::View(vector).values;
-  return (values ? *values : vector).Buffer().GetCachedTexts();
+  return (values ? *values : vector).Buffer().GetCacheEntry();
 }
 
 bool TextReferences::TryRefer(const DataChunk& chunk,
@@ -52,50 +52,45 @@ bool TextReferences::TryRefer(const DataChunk& chunk,
   if (copied_size == 0) {
     return false;
   }
-  std::vector<std::shared_ptr<CachedTexts>> added;
+  std::vector<std::shared_ptr<ObjectCacheEntry>> added;
   for (const auto column : chunk_state.column_ids) {
     const auto& vector = chunk.data[column];
     if (TypeIsConstantSize(vector.GetType().InternalType())) {
       continue;
     }
-    auto texts = TextsOf(vector);
-    if (!texts) {
+    auto dictionary = CachedDictionary(vector);
+    if (!dictionary) {
       return false;
     }
-    if (!dictionaries.contains(texts)) {
-      added.push_back(std::move(texts));
+    if (!dictionaries.contains(dictionary)) {
+      added.push_back(std::move(dictionary));
     }
   }
-  if (!added.empty() && GlobalObjectCache::Get().HoldsTooMuch()) {
+  auto& cache = GlobalObjectCache::Get();
+  if (!added.empty() && cache.HoldsTooMuch()) {
     return false;
   }
-  for (auto& texts : added) {
-    Hold(std::move(texts));
+  for (const auto& dictionary : added) {
+    if (dictionaries.insert(dictionary).second) {
+      cache.AddHeld(dictionary->GetEstimatedCacheMemory());
+    }
   }
   referred_size += copied_size;
   return true;
 }
 
 void TextReferences::Combine(TextReferences& other) {
-  for (const auto& texts : other.dictionaries) {
-    Hold(texts);
-  }
+  dictionaries.merge(other.dictionaries);
   referred_size += other.referred_size;
   other.Clear();
 }
 
 void TextReferences::Clear() {
-  for (const auto& texts : dictionaries) {
-    texts->Release();
+  for (const auto& dictionary : dictionaries) {
+    GlobalObjectCache::Get().AddHeld(-dictionary->GetEstimatedCacheMemory());
   }
   dictionaries.clear();
   referred_size = 0;
-}
-
-void TextReferences::Hold(std::shared_ptr<CachedTexts> texts) {
-  if (dictionaries.insert(texts).second) {
-    texts->Hold();
-  }
 }
 
 }  // namespace duckdb

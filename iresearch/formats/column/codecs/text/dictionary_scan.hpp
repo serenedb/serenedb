@@ -686,7 +686,7 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
       validity.SetInvalid(kNullEntry);
     }
     duckdb::StringVector::AddAuxiliaryData(
-      view, std::make_unique<duckdb::CachedTextsHolder>(cached));
+      view, std::make_unique<DecodedDictionaryHolder>(cached));
     entries.dictionary =
       std::make_shared<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;

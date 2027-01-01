@@ -63,8 +63,6 @@ IRS_FORCE_INLINE uint8_t* KeepBytes(const simd::U8x32& from, uint32_t mask,
   return to;
 }
 
-inline constexpr size_t kRoom = 64;
-
 IRS_FORCE_INLINE inline uint64_t BitsAt(const byte_type* in,
                                         size_t bit) noexcept {
   const auto* at = in + bit / 8;
@@ -84,6 +82,65 @@ size_t CountOnes(const byte_type* in, size_t bit, size_t count) noexcept {
   }
   return ones;
 }
+
+inline constexpr size_t kRoom = 64;
+
+struct Split {
+  uint8_t* left;
+  uint8_t* right;
+};
+
+void SplitPart(std::span<const uint8_t> part, const uint8_t* rights, bool keeps,
+               BitSink& sink, Split& to) noexcept {
+  constexpr size_t kTogether = sizeof(simd::U8x32);
+  const auto right = simd::Load<simd::U8x16>(rights);
+  for (size_t at = 0; at < part.size(); at += kTogether) {
+    const size_t count = std::min(kTogether, part.size() - at);
+    simd::U8x32 here{};
+    if (count == kTogether) {
+      here = simd::Load<simd::U8x32>(part.data() + at);
+    } else {
+      std::memcpy(&here, part.data() + at, count);
+    }
+    const uint32_t all = ~uint32_t{0} >> (kTogether - count);
+    const uint32_t rightwards =
+      simd::MoveMask(std::bit_cast<simd::I8x32>(simd::Lookup16(right, here)) <
+                     0) &
+      all;
+    sink.Put(rightwards, static_cast<unsigned>(count));
+    if (keeps) {
+      to.left = KeepBytes(here, ~rightwards & all, to.left);
+      to.right = KeepBytes(here, rightwards, to.right);
+    }
+  }
+}
+
+#if defined(__x86_64__)
+IRS_TARGET_AVX512_VBMI2 void SplitPartWide(std::span<const uint8_t> part,
+                                           const uint8_t* rights, bool keeps,
+                                           BitSink& sink, Split& to) noexcept {
+  constexpr size_t kTogether = 64;
+  const auto right = _mm512_broadcast_i32x4(
+    _mm_loadu_si128(reinterpret_cast<const __m128i*>(rights)));
+  for (size_t at = 0; at < part.size(); at += kTogether) {
+    const size_t count = std::min(kTogether, part.size() - at);
+    const auto all = _bzhi_u64(~uint64_t{0}, static_cast<unsigned>(count));
+    const auto here = _mm512_maskz_loadu_epi8(all, part.data() + at);
+    const uint64_t rightwards =
+      _mm512_movepi8_mask(_mm512_shuffle_epi8(right, here)) & all;
+    sink.Put(rightwards, static_cast<unsigned>(count));
+    if (keeps) {
+      _mm512_storeu_si512(to.left,
+                          _mm512_maskz_compress_epi8(~rightwards & all, here));
+      _mm512_storeu_si512(to.right,
+                          _mm512_maskz_compress_epi8(rightwards, here));
+      const auto ones = static_cast<size_t>(std::popcount(rightwards));
+      to.left += count - ones;
+      to.right += ones;
+    }
+  }
+}
+#endif
 
 struct Side {
   const uint8_t* from;
@@ -365,8 +422,12 @@ PivotSides PivotTree::Sides() const noexcept {
 size_t PivotTree::Pack(const PivotSides& sides,
                        std::span<const uint8_t> symbols, byte_type* out,
                        size_t bit) const noexcept {
-  constexpr size_t kTogether = sizeof(simd::U8x32);
-  constexpr size_t kLevel = bitpack::kBlockValues + kMostSymbols * kTogether;
+#if defined(__x86_64__)
+  const auto split = HasAvx512Vbmi2() ? &SplitPartWide : &SplitPart;
+#else
+  const auto split = &SplitPart;
+#endif
+  constexpr size_t kLevel = bitpack::kBlockValues + kMostSymbols * kRoom;
   SDB_ASSERT(symbols.size() <= bitpack::kBlockValues);
   alignas(64) uint8_t room[2][kLevel];
   std::array<std::span<const uint8_t>, kMostSymbols> parts;
@@ -382,39 +443,18 @@ size_t PivotTree::Pack(const PivotSides& sides,
       level_end = LevelEnd(i);
     }
     const auto part = parts[i];
-    const auto right = simd::Load<simd::U8x16>(sides[i].data());
     const auto [left_child, right_child] = _nodes[i].child;
-    const bool splits = left_child < kLeaf || right_child < kLeaf;
     uint8_t* const lefts = next;
-    uint8_t* left_to = lefts;
     alignas(64) uint8_t rights[kLevel];
-    uint8_t* right_to = rights;
-    for (size_t at = 0; at < part.size(); at += kTogether) {
-      const size_t count = std::min(kTogether, part.size() - at);
-      simd::U8x32 here{};
-      if (count == kTogether) {
-        here = simd::Load<simd::U8x32>(part.data() + at);
-      } else {
-        std::memcpy(&here, part.data() + at, count);
-      }
-      const uint32_t all = ~uint32_t{0} >> (kTogether - count);
-      const uint32_t rightwards =
-        simd::MoveMask(std::bit_cast<simd::I8x32>(simd::Lookup16(right, here)) <
-                       0) &
-        all;
-      sink.Put(rightwards, static_cast<unsigned>(count));
-      if (splits) {
-        left_to = KeepBytes(here, ~rightwards & all, left_to);
-        right_to = KeepBytes(here, rightwards, right_to);
-      }
-    }
-    const auto left_size = static_cast<size_t>(left_to - lefts);
+    Split to{lefts, rights};
+    split(part, sides[i].data(), left_child < kLeaf || right_child < kLeaf,
+          sink, to);
     if (left_child < kLeaf) {
-      parts[left_child] = {lefts, left_size};
-      next = left_to;
+      parts[left_child] = {lefts, static_cast<size_t>(to.left - lefts)};
+      next = to.left;
     }
     if (right_child < kLeaf) {
-      const auto right_size = static_cast<size_t>(right_to - rights);
+      const auto right_size = static_cast<size_t>(to.right - rights);
       std::memcpy(next, rights, right_size);
       parts[right_child] = {next, right_size};
       next += right_size;

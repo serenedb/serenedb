@@ -23,7 +23,6 @@
 
 #include <array>
 #include <cstdint>
-#include <limits>
 #include <span>
 #include <string>
 #include <vector>
@@ -40,7 +39,7 @@ namespace {
 
 using namespace duckdb;
 
-uint32_t BlobSize(const std::array<uint32_t, 3>& lengths) {
+uint64_t BlobSize(const std::array<uint32_t, 3>& lengths) {
   Vector row{LogicalType::TUPLE(
                std::vector<LogicalType>(lengths.size(), LogicalType::VARCHAR)),
              1};
@@ -54,7 +53,9 @@ uint32_t BlobSize(const std::array<uint32_t, 3>& lengths) {
   auto& allocator = Allocator::DefaultAllocator();
   DataChunk offsets;
   offsets.Initialize(allocator,
-                     std::vector<LogicalType>(4, LogicalType::UINTEGER), 1);
+                     {LogicalType::UINTEGER, LogicalType::UINTEGER,
+                      LogicalType::UINTEGER, LogicalType::UBIGINT},
+                     1);
   offsets.SetChildCardinality(1);
   variant::InitializeOffsets(offsets, 1);
 
@@ -74,14 +75,12 @@ uint32_t BlobSize(const std::array<uint32_t, 3>& lengths) {
 }
 
 TEST(VariantCast, BlobBoundary) {
-  constexpr std::array<uint32_t, 3> kBoundary{2'000'000'000, 2'000'000'000,
-                                              294'867'278};
-  EXPECT_EQ(BlobSize(kBoundary),
-            std::numeric_limits<uint32_t>::max() - 100'000);
-  EXPECT_THROW(BlobSize({2'000'000'000, 2'000'000'000, 295'067'278}),
-               irs::ProgramLimitExceeded);
-  EXPECT_THROW(BlobSize({1'600'000'000, 1'600'000'000, 1'600'000'000}),
-               irs::ProgramLimitExceeded);
+  EXPECT_EQ(BlobSize({2'000'000'000, 2'000'000'000, 294'867'278}),
+            4'294'867'295);
+  EXPECT_EQ(BlobSize({2'000'000'000, 2'000'000'000, 295'067'278}),
+            4'295'067'295);
+  EXPECT_EQ(BlobSize({1'600'000'000, 1'600'000'000, 1'600'000'000}),
+            4'800'000'017);
 }
 
 TEST(VariantCast, SelectedRowsOfNestedUnions) {

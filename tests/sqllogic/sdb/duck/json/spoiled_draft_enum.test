@@ -1,0 +1,25 @@
+statement ok
+CREATE MACRO spoiled_draft(pool_size, heroes, pick) AS json_deserialize_sql(json_set(
+    json_serialize_sql('SELECT * FROM draft USING SAMPLE 1 ROWS'),
+    '$.statements[0].node.sample.sample_size',
+    json_object('type', json_object('id', 'ENUM', 'type_info', json_object(
+        'type', 'ENUM_TYPE_INFO', 'values_count', pool_size, 'values', heroes
+    )), 'is_null', false, 'value', pick)
+));
+
+statement error
+SELECT spoiled_draft(1, ['Pudge', 'Riki'], 0);
+----
+db error: ERROR: Corrupted enum: string value index 1 exceeds enum size 1
+
+
+statement error
+SELECT spoiled_draft(4294967296, ['Pudge'], 0);
+----
+db error: ERROR: Corrupted enum: enum size 4294967296 exceeds maximum 4294967295
+
+
+statement error
+SELECT spoiled_draft(322, list_transform(range(322), lambda i: 'Meepo' || i), 322);
+----
+db error: ERROR: An enum of 322 values has no value 322

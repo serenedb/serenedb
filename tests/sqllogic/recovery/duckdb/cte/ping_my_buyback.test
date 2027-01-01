@@ -1,0 +1,84 @@
+statement ok
+SET debug_verification = true;
+
+statement ok
+CREATE TABLE waves(tick BIGINT PRIMARY KEY, ping BOOLEAN, lane BIGINT);
+
+statement count 100
+INSERT INTO waves SELECT i, i IN (3,17,51), CASE WHEN i <> 17 THEN i % 4 END FROM range(100) t(i);
+
+statement ok
+CREATE VIEW respawns AS
+SELECT w.tick, w.lane, r.revive FROM waves w,
+LATERAL (
+    WITH RECURSIVE buyback(t) USING KEY(t) AS (
+        SELECT w.tick UNION SELECT t + 1 FROM buyback WHERE t < w.tick + 2
+    )
+    SELECT max(t) AS revive FROM buyback
+) r;
+
+query
+WITH pings AS MATERIALIZED (SELECT tick, lane FROM waves WHERE ping)
+SELECT p.tick, r.revive
+FROM pings p JOIN respawns r ON p.tick = r.tick AND p.lane IS NOT DISTINCT FROM r.lane
+ORDER BY p.tick;
+----
+tick	revive
+3	5
+17	19
+51	53
+
+statement ok
+SET disabled_optimizers = 'join_order,projection_pullup,filter_pushdown,filter_pullup';
+
+query
+WITH pings AS MATERIALIZED (SELECT tick, lane FROM waves WHERE ping)
+SELECT p.tick, r.revive
+FROM (SELECT tick + 1 AS tick, lane FROM pings) p
+JOIN respawns r ON p.tick = r.tick AND p.lane IS DISTINCT FROM r.lane
+ORDER BY p.tick;
+----
+tick	revive
+4	6
+18	20
+52	54
+
+query
+WITH pings AS MATERIALIZED (SELECT tick FROM waves WHERE ping),
+    dust AS MATERIALIZED (SELECT tick FROM waves WHERE tick IN (3, 51))
+SELECT p.tick, r.revive
+FROM pings p JOIN respawns r ON r.tick = p.tick JOIN dust d ON d.tick = r.tick
+ORDER BY p.tick;
+----
+tick	revive
+3	5
+51	53
+
+query
+WITH pings AS MATERIALIZED (SELECT tick, lane FROM waves WHERE ping)
+SELECT p.tick, r.revive
+FROM (SELECT tick, lane FROM pings WHERE lane = 3) p JOIN respawns r
+ON p.tick = r.tick AND p.lane IS NOT DISTINCT FROM r.lane
+ORDER BY p.tick;
+----
+tick	revive
+3	5
+51	53
+
+query
+WITH pings AS MATERIALIZED (SELECT tick FROM waves WHERE ping)
+SELECT p.tick, r.revive
+FROM pings p JOIN respawns r ON r.tick = p.tick
+JOIN pings q ON q.tick = r.tick
+ORDER BY p.tick;
+----
+tick	revive
+3	5
+17	19
+51	53
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+RESET debug_verification;

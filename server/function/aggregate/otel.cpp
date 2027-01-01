@@ -33,13 +33,16 @@
 #include <span>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/function/aggregate/executor.hpp"
@@ -102,8 +105,19 @@ struct Sample {
 
 struct BucketSample {
   int64_t ts;
-  double total = 0;
-  std::vector<double> counts;
+  double total;
+  size_t offset;
+  size_t length;
+};
+
+struct BucketSeries {
+  std::vector<BucketSample> samples;
+  irs::ScratchVector<double> counts;
+
+  std::span<const double> Counts(size_t i) const {
+    const auto& sample = samples[i];
+    return std::span{counts}.subspan(sample.offset, sample.length);
+  }
 };
 
 // An aggregate state is one pointer: DuckDB copies states as raw bytes, so
@@ -114,7 +128,7 @@ struct Boxed {
 };
 
 using SeriesState = Boxed<std::vector<Sample>>;
-using BucketsState = Boxed<std::vector<BucketSample>>;
+using BucketsState = Boxed<BucketSeries>;
 
 template<typename T>
 T& Unbox(Boxed<T>& state) {
@@ -419,18 +433,37 @@ void PredictUpdate(duckdb::Vector inputs[], duckdb::AggregateInputData&,
 // ---- 2. Explicit-bound histograms ----
 
 struct BucketsOperation : BoxedOperation<BucketsOperation> {
-  static std::optional<std::vector<double>> Evaluate(
-    std::vector<BucketSample>& samples) {
+  static void Join(BucketSeries& source, BucketSeries& target,
+                   const duckdb::AggregateInputData& input) {
+    const bool move = MayMove(input);
+    if (move && target.samples.size() < source.samples.size()) {
+      std::swap(target, source);
+    }
+    const auto offset = target.counts.size();
+    target.counts.append_range(source.counts);
+    irs::containers::ReserveMore(target.samples, source.samples.size());
+    for (auto sample : source.samples) {
+      sample.offset += offset;
+      target.samples.push_back(sample);
+    }
+    if (move) {
+      source = {};
+    }
+  }
+
+  static std::optional<std::vector<double>> Evaluate(BucketSeries& series) {
+    auto& samples = series.samples;
     Normalize(samples, [](const BucketSample& sample) { return sample.total; });
     if (samples.size() < 2) {
       return std::nullopt;
     }
-    std::vector<double> increase(samples.front().counts.size());
+    auto current = series.Counts(0);
+    std::vector<double> increase(current.size());
     for (size_t i = 1; i < samples.size(); ++i) {
-      const auto& previous = samples[i - 1].counts;
-      const auto& current = samples[i].counts;
+      const auto previous = current;
+      current = series.Counts(i);
       if (current.size() != increase.size()) {
-        increase = current;
+        increase.assign_range(current);
         continue;
       }
       bool reset = false;
@@ -469,19 +502,22 @@ void BucketsUpdate(duckdb::Vector inputs[], duckdb::AggregateInputData&,
       continue;
     }
     const auto& entry = entries[list];
-    BucketSample sample{.ts = ts[time]};
-    sample.counts.reserve(entry.length);
+    auto& series = Unbox(*state[targets.sel->get_index(i)]);
+    const auto offset = series.counts.size();
+    series.counts.resize(offset + entry.length);
+    double total = 0;
     for (duckdb::idx_t j = 0; j != entry.length; ++j) {
       const auto value = values.sel->get_index(entry.offset + j);
       const double bucket =
         values.validity.RowIsValid(value) ? counts[value] : 0;
-      sample.counts.push_back(bucket);
-      sample.total += bucket;
+      series.counts[offset + j] = bucket;
+      total += bucket;
     }
-    if (std::isnan(sample.total)) {
+    if (std::isnan(total)) {
+      series.counts.resize(offset);
       continue;
     }
-    Unbox(*state[targets.sel->get_index(i)]).push_back(std::move(sample));
+    series.samples.emplace_back(ts[time], total, offset, entry.length);
   }
 }
 

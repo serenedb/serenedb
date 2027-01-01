@@ -144,23 +144,38 @@ struct StrTimeFormat {
   virtual void Finish() {}
 };
 
+struct StrfTimeParts {
+  int32_t year = 0;
+  int32_t month = 0;
+  int32_t day = 0;
+  int32_t hour = 0;
+  int32_t minute = 0;
+  int32_t second = 0;
+  int32_t nanos = 0;
+  int32_t utc_offset = 0;
+  int32_t iso_weekday = 0;
+  int32_t day_of_year = 0;
+  int32_t iso_week = 0;
+  int32_t iso_year = 0;
+};
+
 struct StrfTimeFormat
   : public StrTimeFormat {  // NOLINT: work-around bug in clang-tidy
-  IRS_FORCE_INLINE string_t FormatRow(date_t date, int32_t data[8],
-                                      const char* tz_name,
+  IRS_FORCE_INLINE string_t FormatRow(const StrfTimeParts& parts,
+                                      std::string_view tz_name,
                                       StringHeap& heap) const {
-    string_t target = heap.EmptyString(GetLength(date, data, tz_name));
-    FormatString(date, data, tz_name, target.GetDataWriteable());
+    string_t target = heap.EmptyString(GetLength(parts, tz_name));
+    WriteRow(parts, tz_name, target.GetDataWriteable());
     target.Finalize();
     return target;
   }
   string_t FormatRow(date_t date, dtime_t time, int32_t nanos, int32_t offset,
-                     const char* tz_name, StringHeap& heap) const;
+                     std::string_view tz_name, StringHeap& heap) const;
 
   static std::string Format(timestamp_t timestamp, const std::string& format);
 
   std::optional<irs::civil::WritePlan> MakePlan(int32_t offset,
-                                                const char* tz_name) const;
+                                                std::string_view tz_name) const;
   void KeepPlan();
 
   void ConvertDateVector(const Vector& input, Vector& result) const;
@@ -171,18 +186,23 @@ struct StrfTimeFormat
   //! The variable-length specifiers. To determine total string size, these need
   //! to be checked.
   std::vector<StrTimeSpecifier> var_length_specifiers;
-  //! Whether or not the current specifier is a special "date" specifier (i.e.
-  //! one that requires a date_t object to generate)
-  std::vector<bool> is_date_specifier;
+  bool uses_weekday = false;
+  bool uses_day_of_year = false;
+  bool uses_iso_week = false;
 
  protected:
   void AddFormatSpecifier(std::string preceding_literal,
                           StrTimeSpecifier specifier) override;
-  static idx_t GetSpecifierLength(StrTimeSpecifier specifier, date_t date,
-                                  int32_t data[8], const char* tz_name);
-  idx_t GetLength(date_t date, int32_t data[8], const char* tz_name) const;
-  void FormatString(date_t date, int32_t data[8], const char* tz_name,
-                    char* target) const;
+  StrfTimeParts PartsOf(date_t date, dtime_t time, int32_t nanos,
+                        int32_t offset) const;
+  template<typename T>
+  StrfTimeParts PartsOf(T input) const;
+  static idx_t GetSpecifierLength(StrTimeSpecifier specifier,
+                                  const StrfTimeParts& parts,
+                                  std::string_view tz_name);
+  idx_t GetLength(const StrfTimeParts& parts, std::string_view tz_name) const;
+  void WriteRow(const StrfTimeParts& parts, std::string_view tz_name,
+                char* target) const;
 
   template<typename T>
   void ConvertVector(const Vector& input, Vector& result) const;
@@ -193,14 +213,10 @@ struct StrfTimeFormat
   char* WritePadded3(char* target, uint32_t value) const;
   char* WritePadded(char* target, uint32_t value, size_t padding) const;
   char* WriteYear(char* target, int32_t year) const;
-  bool IsDateSpecifier(StrTimeSpecifier specifier);
-  char* WriteDateSpecifier(StrTimeSpecifier specifier, date_t date,
-                           char* target) const;
-  char* WriteStandardSpecifier(StrTimeSpecifier specifier, int32_t data[],
-                               const char* tz_name, size_t tz_len,
-                               char* target) const;
+  char* WriteSpecifier(StrTimeSpecifier specifier, const StrfTimeParts& parts,
+                       std::string_view tz_name, char* target) const;
   bool AddToPlan(irs::civil::WritePlanner& planner, StrTimeSpecifier specifier,
-                 int32_t offset, const char* tz_name) const;
+                 int32_t offset, std::string_view tz_name) const;
 
  private:
   std::shared_ptr<const irs::civil::WritePlan> plan;

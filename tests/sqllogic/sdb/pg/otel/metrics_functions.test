@@ -240,6 +240,26 @@ increase
 {2,2,2}
 
 query
+WITH samples AS (
+  SELECT i, counts, TIMESTAMP '2026-01-01' + to_seconds(i) AS ts
+  FROM (VALUES (1, [1, NULL]), (2, ['NaN'::DOUBLE, 3]), (3, [4, 6]),
+               (4, [8, 1]), (5, []::DOUBLE[]), (6, [3, 2, 1]), (7, [4, 4, 4])) t(i, counts)
+)
+SELECT i, otel_increase(counts, ts) OVER (ORDER BY i ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS buckets,
+       otel_increase(counts, ts) OVER (ORDER BY i ROWS BETWEEN 2 PRECEDING AND 2 FOLLOWING EXCLUDE CURRENT ROW) AS neighbours
+FROM samples
+ORDER BY i;
+----
+i	buckets	neighbours
+1	NULL	NULL
+2	NULL	{11,7}
+3	{3,6}	{}
+4	{8,1}	{3,2,1}
+5	{}	{4,4,4}
+6	{3,2,1}	{4,4,4}
+7	{4,4,4}	{3,2,1}
+
+query
 SELECT ts,
        otel_increase(value, ts) OVER (ORDER BY ts ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS delta
 FROM counters

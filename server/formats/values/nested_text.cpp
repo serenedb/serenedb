@@ -24,6 +24,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstring>
+#include <numeric>
 
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -163,13 +164,8 @@ TextColumn TextQuotedColumn::Bind(const UnifiedVectorFormat& rows_p,
   column.state = this;
   switch (config.quoting) {
     case TextQuoting::None:
-      if (config.escaping->Identity()) {
-        column.size = SizePlain<RENDERED>;
-        column.write = WritePlain<RENDERED>;
-      } else {
-        column.size = Size<TextQuoting::None, RENDERED, false, 0>;
-        column.write = Write<TextQuoting::None, RENDERED>;
-      }
+      column.size = Size<TextQuoting::None, RENDERED, false, 0>;
+      column.write = Write<TextQuoting::None, RENDERED>;
       break;
     case TextQuoting::Array:
       column.size = Size<TextQuoting::Array, RENDERED, false, 0>;
@@ -197,7 +193,12 @@ TextColumn TextQuotedColumn::Bind(const UnifiedVectorFormat& rows_p,
 
 TextColumn TextQuotedColumn::BindStrings(const UnifiedVectorFormat& strings,
                                          const TextQuotedFraming& framing_p) {
-  return Bind<false>(strings, framing_p);
+  auto column = Bind<false>(strings, framing_p);
+  if (config.quoting == TextQuoting::None && config.escaping->Identity()) {
+    column.size = SizePlain;
+    column.write = WritePlain;
+  }
+  return column;
 }
 
 TextColumn TextQuotedColumn::BindRendered(const TextColumn& raw_p,
@@ -210,64 +211,51 @@ TextColumn TextQuotedColumn::BindRendered(const TextColumn& raw_p,
 template<bool RENDERED>
 std::string_view TextQuotedColumn::View(idx_t slot, idx_t idx) const {
   if constexpr (RENDERED) {
-    return std::string_view(scratch.data() + offsets[slot], raw_sizes[slot]);
+    return {boundaries[slot], boundaries[slot + 1]};
   } else {
     return UnifiedVectorFormat::GetData<string_t>(*row_data)[idx].AsView();
   }
 }
 
-void TextQuotedColumn::Render(idx_t begin, idx_t count) {
-  raw_sizes.resize(count);
-  if (count > 0) {
-    raw.size(raw, begin, count, raw_sizes.data());
-  }
-  offsets.resize(count + 1);
-  idx_t total = 0;
-  for (idx_t i = 0; i < count; i++) {
-    offsets[i] = total;
-    total += raw_sizes[i];
-  }
-  offsets[count] = total;
+void TextQuotedColumn::Render(idx_t begin, std::span<uint32_t> sizes) {
+  const auto count = sizes.size();
+  raw.size(raw, begin, count, sizes.data());
+  const auto total = std::accumulate(sizes.begin(), sizes.end(), idx_t{0});
   scratch.resize_and_overwrite(total, [](char*, size_t size) { return size; });
-  raw_cursors.resize(count);
-  for (idx_t i = 0; i < count; i++) {
-    raw_cursors[i] = scratch.data() + offsets[i];
+  boundaries.resize(count + 1);
+  auto* cursor = scratch.data();
+  boundaries[0] = cursor;
+  auto* starts = boundaries.data() + 1;
+  for (idx_t i = 0; i < count; ++i) {
+    starts[i] = cursor;
+    cursor += sizes[i];
   }
-  if (count > 0) {
-    raw.write(raw, begin, count, raw_cursors.data());
-  }
+  raw.write(raw, begin, count, starts);
 }
 
-template<bool RENDERED>
 void TextQuotedColumn::SizePlain(const TextColumn& column, idx_t begin,
                                  idx_t count, uint32_t* sizes) {
-  auto& self = *static_cast<TextQuotedColumn*>(const_cast<void*>(column.state));
-  self.first = begin;
-  if constexpr (RENDERED) {
-    self.Render(begin, count);
-  }
+  const auto& self = *static_cast<const TextQuotedColumn*>(column.state);
   const VectorRows rows(*self.row_data);
+  const auto* strings = UnifiedVectorFormat::GetData<string_t>(*self.row_data);
   const auto null_size = NumericCast<uint32_t>(self.config.null_text.size());
   for (idx_t i = 0; i < count; i++) {
     const auto idx = rows.Index(begin + i);
-    sizes[i] = rows.Valid(idx)
-                 ? string_t::CheckedSize(self.View<RENDERED>(i, idx).size())
-                 : null_size;
+    sizes[i] = rows.Valid(idx) ? string_t::CheckedSize(strings[idx].GetSize())
+                               : null_size;
   }
 }
 
-template<bool RENDERED>
 void TextQuotedColumn::WritePlain(const TextColumn& column, idx_t begin,
                                   idx_t count, char** cursors) {
   const auto& self = *static_cast<const TextQuotedColumn*>(column.state);
   const VectorRows rows(*self.row_data);
+  const auto* strings = UnifiedVectorFormat::GetData<string_t>(*self.row_data);
   const auto null_text = self.config.null_text;
   for (idx_t i = 0; i < count; i++) {
     const auto idx = rows.Index(begin + i);
     cursors[i] =
-      Put(cursors[i], rows.Valid(idx)
-                        ? self.View<RENDERED>(begin + i - self.first, idx)
-                        : null_text);
+      Put(cursors[i], rows.Valid(idx) ? strings[idx].AsView() : null_text);
   }
 }
 
@@ -277,7 +265,7 @@ void TextQuotedColumn::Size(const TextColumn& column, idx_t begin, idx_t count,
   auto& self = *static_cast<TextQuotedColumn*>(const_cast<void*>(column.state));
   self.first = begin;
   if constexpr (RENDERED) {
-    self.Render(begin, count);
+    self.Render(begin, {sizes, count});
   }
   self.classes.resize(count);
   const VectorRows rows(*self.row_data);

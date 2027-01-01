@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -27,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -124,32 +127,34 @@ class HashRunDivider {
   };
 
   HashRunDivider(duckdb::Allocator& allocator, size_t parts, size_t pass,
-                 size_t passes, size_t joined_bins);
+                 size_t passes, size_t joined_bins, bool leaves_cache);
 
   static size_t BytesFor(size_t runs, size_t parts, size_t joined_bins,
                          size_t threads) {
     return (runs + threads * JoinSlotsFor(joined_bins)) * sizeof(uint64_t) +
-           threads * parts * kChunkBytes;
+           threads * parts * (kChunkBytes + sizeof(Line));
   }
 
   void Divide(HashRuns runs);
   void Divide(HashRuns runs, const BinSet& bins, bool takes_all);
   void Finish();
-
-  template<typename Use>
-  IRS_FORCE_INLINE void ForEachChunk(size_t part, const Use& use) const {
-    const auto& chunks = _chunks[part];
-    for (size_t i = 0; i < chunks.size(); ++i) {
-      const uint64_t* const begin = chunks[i];
-      use(
-        HashRuns{begin, i + 1 == chunks.size() ? _open[part] : begin + kChunk});
-    }
-  }
+  void AddChunksOf(size_t part, std::vector<HashRuns>& chunks) const;
 
  private:
   static constexpr size_t kChunk = 128;
   static constexpr size_t kChunkBytes = kChunk * sizeof(uint64_t);
   static constexpr size_t kArena = size_t{1} << 15;
+  static constexpr size_t kLine = ABSL_CACHELINE_SIZE / sizeof(uint64_t);
+
+  struct alignas(ABSL_CACHELINE_SIZE) Line {
+    std::array<uint64_t, kLine> runs;
+  };
+
+  struct Places {
+    Line* lines;
+    uint8_t* filled;
+    size_t mask;
+  };
 
   static size_t JoinSlotsFor(size_t joined_bins) {
     static constexpr size_t kSlotsPerBin = 32;
@@ -160,14 +165,21 @@ class HashRunDivider {
   }
 
   HashRuns OfPass(HashRuns runs);
-  void Put(uint64_t run, uint64_t** open, size_t mask);
+  Places AllPlaces() {
+    return {_lines.get(), _filled.data(), _chunks.size() - 1};
+  }
+  void Put(uint64_t run, const Places& places);
+  void PutLine(size_t part);
   uint64_t* NewChunk(size_t part);
 
   duckdb::Allocator& _allocator;
   const size_t _pass;
   const size_t _passes;
   const size_t _pass_shift;
+  const bool _leaves_cache;
   ScratchVector<uint64_t> _own;
+  std::unique_ptr<Line[]> _lines;
+  std::vector<uint8_t> _filled;
   std::vector<uint64_t*> _open;
   std::vector<uint64_t> _join_slots;
   std::vector<std::vector<uint64_t*>> _chunks;
@@ -229,8 +241,7 @@ class KeyCounter {
   KeyCounter(std::atomic<uint64_t>& floor, size_t limit, size_t spare)
     : _top{floor, limit, spare} {}
 
-  template<typename ForEachChunk>
-  void Count(size_t part, int part_bits, const ForEachChunk& for_each_chunk);
+  void Count(size_t part, int part_bits, std::span<const HashRuns> chunks);
 
   TopKeys& Top() { return _top; }
 
@@ -270,37 +281,5 @@ class KeyCounter {
   ScratchVector<uint64_t> _left;
   std::vector<KeyCount> _table;
 };
-
-template<typename ForEachChunk>
-void KeyCounter::Count(size_t part, int part_bits,
-                       const ForEachChunk& for_each_chunk) {
-  size_t runs = 0;
-  for_each_chunk([&](HashRuns chunk) { runs += chunk.size(); });
-  if (runs == 0) {
-    return;
-  }
-  _loads.Restart(runs, kShifts[0]);
-  for_each_chunk([&](HashRuns chunk) { _loads.Add(chunk); });
-  const auto count_taken = [&] {
-    const uint64_t least = LeastCount(part, part_bits);
-    const auto taken = _rounds.Taken(least);
-    if (!_loads.Reach(taken.low)) {
-      return;
-    }
-    uint64_t* const left = RoomFor(_left, runs);
-    size_t count = 0;
-    for_each_chunk([&](HashRuns chunk) {
-      count += _loads.Select(chunk, taken, left + count);
-    });
-    CountExactly(least, left, count, part_bits);
-  };
-  _rounds.TakeAll();
-  if (LeastCount(part, part_bits) == 1 &&
-      _rounds.Start(_loads.All(), _top.Most(), 0)) {
-    count_taken();
-    _rounds.TakeRest();
-  }
-  count_taken();
-}
 
 }  // namespace irs

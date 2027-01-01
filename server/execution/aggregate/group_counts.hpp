@@ -267,6 +267,7 @@ class GroupCounts {
   uint64_t _most_left_out = 0;
   size_t _parts = 0;
   size_t _passes = 0;
+  bool _leaves_cache = false;
   std::unique_ptr<Pass> _first_pass;
   std::atomic<uint64_t> _floor{KeyRank::LowestOf(1)};
   std::vector<std::unique_ptr<KeyCounter>> _counters;

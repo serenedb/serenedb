@@ -32,6 +32,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/system/cache_sizes.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -456,6 +457,7 @@ void GroupCounts::PlanPasses(uint64_t rows) {
               ? std::min(std::bit_ceil(math::DivCeil64(bytes, room)), _parts)
               : _parts;
   _parts /= _passes;
+  _leaves_cache = runs * sizeof(uint64_t) / _passes >= kSharedCache;
 }
 
 void GroupCounts::RunPass(Pass& pass, size_t thread) {
@@ -464,7 +466,8 @@ void GroupCounts::RunPass(Pass& pass, size_t thread) {
     auto& divider = pass.dividers[thread];
     if (!divider) {
       divider = std::make_unique<HashRunDivider>(
-        _allocator, pass.parts, pass.number, _passes, _joined_bins);
+        _allocator, pass.parts, pass.number, _passes, _joined_bins,
+        _leaves_cache);
     }
     PinnedHashRuns pinned{_context};
     auto& block = *_blocks[i];
@@ -480,21 +483,21 @@ void GroupCounts::RunPass(Pass& pass, size_t thread) {
       pass.dividers[i]->Finish();
     }
   });
+  std::vector<HashRuns> chunks;
   pass.steps.Run(2, pass.parts, [&](size_t part) {
     _context.InterruptCheck();
     auto& counter = _counters[thread];
     if (!counter) {
       counter = std::make_unique<KeyCounter>(_floor, _limit, _spare);
     }
+    chunks.clear();
+    for (const auto& divider : pass.dividers) {
+      if (divider) {
+        divider->AddChunksOf(part, chunks);
+      }
+    }
     counter->Count(pass.number * pass.parts + part,
-                   std::countr_zero(_passes * pass.parts),
-                   [&](const auto& use) IRS_FORCE_INLINE {
-                     for (const auto& divider : pass.dividers) {
-                       if (divider) {
-                         divider->ForEachChunk(part, use);
-                       }
-                     }
-                   });
+                   std::countr_zero(_passes * pass.parts), chunks);
   });
   pass.dividers[thread].reset();
   pass.steps.Run(3, 1, [&](size_t) { EndPass(pass); });

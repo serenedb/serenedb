@@ -20,14 +20,37 @@
 
 #include "server/execution/aggregate/hash_runs.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <atomic>
 #include <bit>
 #include <utility>
 
 #include "iresearch/utils/hash/probe.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/stream_copy.hpp"
 #include "iresearch/utils/sort/select.hpp"
 
 namespace irs {
+namespace {
+
+template<typename Use>
+IRS_FORCE_INLINE void ForEachChunk(std::span<const HashRuns> chunks,
+                                   const Use& use) {
+  static constexpr size_t kAhead = 2;
+  for (size_t i = 0; i < chunks.size(); ++i) {
+    if (i + kAhead < chunks.size()) {
+      const auto next = chunks[i + kAhead];
+      for (size_t at = 0; at < next.size();
+           at += ABSL_CACHELINE_SIZE / sizeof(uint64_t)) {
+        __builtin_prefetch(next.data() + at);
+      }
+    }
+    use(chunks[i]);
+  }
+}
+
+}  // namespace
 
 IRS_NO_INLINE size_t BinSet::NextBlock(const uint64_t* runs, size_t block,
                                        size_t blocks) const {
@@ -38,11 +61,15 @@ IRS_NO_INLINE size_t BinSet::NextBlock(const uint64_t* runs, size_t block,
 }
 
 HashRunDivider::HashRunDivider(duckdb::Allocator& allocator, size_t parts,
-                               size_t pass, size_t passes, size_t joined_bins)
+                               size_t pass, size_t passes, size_t joined_bins,
+                               bool leaves_cache)
   : _allocator{allocator},
     _pass{pass},
     _passes{passes},
     _pass_shift{static_cast<size_t>(std::countr_zero(parts))},
+    _leaves_cache{leaves_cache},
+    _lines{std::make_unique_for_overwrite<Line[]>(parts)},
+    _filled(parts),
     _open(parts),
     _join_slots(JoinSlotsFor(joined_bins)),
     _chunks(parts) {}
@@ -63,36 +90,46 @@ HashRuns HashRunDivider::OfPass(HashRuns runs) {
   return {own, count};
 }
 
-IRS_FORCE_INLINE void HashRunDivider::Put(uint64_t run, uint64_t** open,
-                                          size_t mask) {
-  const size_t part = HashRun::PartOf(run) & mask;
-  uint64_t* at = open[part];
-  if (reinterpret_cast<uintptr_t>(at) % kChunkBytes == 0) [[unlikely]] {
-    at = NewChunk(part);
+IRS_FORCE_INLINE void HashRunDivider::Put(uint64_t run, const Places& places) {
+  const size_t part = HashRun::PartOf(run) & places.mask;
+  const size_t at = places.filled[part];
+  places.lines[part].runs[at] = run;
+  places.filled[part] = static_cast<uint8_t>((at + 1) % kLine);
+  if (at + 1 == kLine) {
+    PutLine(part);
   }
-  *at = run;
-  open[part] = at + 1;
+}
+
+IRS_FORCE_INLINE void HashRunDivider::PutLine(size_t part) {
+  uint64_t* to = _open[part];
+  if (reinterpret_cast<uintptr_t>(to) % kChunkBytes == 0) [[unlikely]] {
+    to = NewChunk(part);
+  }
+  const auto& runs = _lines[part].runs;
+  if (_leaves_cache) {
+    StreamLine(to, runs.data());
+  } else {
+    absl::c_copy(runs, to);
+  }
+  _open[part] = to + kLine;
 }
 
 void HashRunDivider::Divide(HashRuns runs) {
-  runs = OfPass(runs);
-  uint64_t** const open = _open.data();
-  const size_t mask = _chunks.size() - 1;
-  for (const uint64_t run : runs) {
-    Put(run, open, mask);
+  const auto places = AllPlaces();
+  for (const uint64_t run : OfPass(runs)) {
+    Put(run, places);
   }
 }
 
 void HashRunDivider::Divide(HashRuns runs, const BinSet& bins,
                             bool takes_all) {
   runs = OfPass(runs);
-  uint64_t** const open = _open.data();
-  const size_t mask = _chunks.size() - 1;
+  const auto places = AllPlaces();
   uint64_t* const slots = _join_slots.data();
   const size_t slot_mask = _join_slots.size() - 1;
   const auto take = [&](uint64_t run) IRS_FORCE_INLINE {
     if (bins.KindOf(run) != kJoined) {
-      Put(run, open, mask);
+      Put(run, places);
       return;
     }
     uint64_t& joined = slots[HashRun::BinOf(run) & slot_mask];
@@ -100,7 +137,7 @@ void HashRunDivider::Divide(HashRuns runs, const BinSet& bins,
       return;
     }
     if (joined != 0) {
-      Put(joined, open, mask);
+      Put(joined, places);
     }
     joined = run;
   };
@@ -114,10 +151,25 @@ void HashRunDivider::Divide(HashRuns runs, const BinSet& bins,
 }
 
 void HashRunDivider::Finish() {
+  const auto places = AllPlaces();
   for (const uint64_t run : _join_slots) {
     if (run != 0) {
-      Put(run, _open.data(), _chunks.size() - 1);
+      Put(run, places);
     }
+  }
+  std::atomic_thread_fence(std::memory_order_seq_cst);
+}
+
+void HashRunDivider::AddChunksOf(size_t part,
+                                 std::vector<HashRuns>& chunks) const {
+  for (const uint64_t* const chunk : _chunks[part]) {
+    chunks.emplace_back(chunk, kChunk);
+  }
+  if (!_chunks[part].empty()) {
+    chunks.back() = {_chunks[part].back(), _open[part]};
+  }
+  if (_filled[part] != 0) {
+    chunks.emplace_back(_lines[part].runs.data(), _filled[part]);
   }
 }
 
@@ -131,6 +183,38 @@ IRS_NO_INLINE uint64_t* HashRunDivider::NewChunk(size_t part) {
   }
   _chunks[part].push_back(std::exchange(_room, _room + kChunk));
   return _chunks[part].back();
+}
+
+void KeyCounter::Count(size_t part, int part_bits,
+                       std::span<const HashRuns> chunks) {
+  const size_t runs = absl::c_accumulate(
+    chunks, size_t{0},
+    [](size_t sum, HashRuns chunk) { return sum + chunk.size(); });
+  if (runs == 0) {
+    return;
+  }
+  _loads.Restart(runs, kShifts[0]);
+  ForEachChunk(chunks, [&](HashRuns chunk) { _loads.Add(chunk); });
+  const auto count_taken = [&] {
+    const uint64_t least = LeastCount(part, part_bits);
+    const auto taken = _rounds.Taken(least);
+    if (!_loads.Reach(taken.low)) {
+      return;
+    }
+    uint64_t* const left = RoomFor(_left, runs);
+    size_t count = 0;
+    ForEachChunk(chunks, [&](HashRuns chunk) {
+      count += _loads.Select(chunk, taken, left + count);
+    });
+    CountExactly(least, left, count, part_bits);
+  };
+  _rounds.TakeAll();
+  if (LeastCount(part, part_bits) == 1 &&
+      _rounds.Start(_loads.All(), _top.Most(), 0)) {
+    count_taken();
+    _rounds.TakeRest();
+  }
+  count_taken();
 }
 
 void KeyCounter::Loads::Restart(size_t runs, size_t shift) {

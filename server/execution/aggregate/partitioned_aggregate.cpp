@@ -31,9 +31,8 @@ namespace duckdb {
 class PartitionedAggregateLocalSinkState : public LocalSinkState {
  public:
   PartitionedAggregateLocalSinkState(const PhysicalPartitionedAggregate& op,
-                                     std::span<const LogicalType> child_types,
                                      ExecutionContext& context)
-    : execute_state(context.client, op.aggregates, child_types) {}
+    : execute_state(context.client, op.aggregates) {}
 
   //! The state of the current partition that all threads combine into
   optional_ptr<GlobalUngroupedAggregateState> partition;
@@ -90,8 +89,7 @@ PhysicalPartitionedAggregate::GetGlobalSinkState(ClientContext& context) const {
 std::unique_ptr<LocalSinkState> PhysicalPartitionedAggregate::GetLocalSinkState(
   ExecutionContext& context) const {
   D_ASSERT(sink_state);
-  return std::make_unique<PartitionedAggregateLocalSinkState>(
-    *this, children[0].get().GetTypes(), context);
+  return std::make_unique<PartitionedAggregateLocalSinkState>(*this, context);
 }
 
 //===--------------------------------------------------------------------===//

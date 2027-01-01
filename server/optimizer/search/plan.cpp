@@ -1431,7 +1431,7 @@ bool ClaimSearchConjuncts(
   if (has_clauses) {
     irs::Optimize(root, optimize);
   }
-  scan.search.filter = std::move(root);
+  scan.SetFilter(std::move(root));
   scan.search.deferred = connector::MakeChecks(std::move(deferral));
 
   scan.search.filter_scorers = std::move(filter_scorers);

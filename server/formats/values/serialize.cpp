@@ -1375,7 +1375,13 @@ struct GeometricRender {
 
 struct BitBinaryRender : StringRender {
   using StringRender::StringRender;
+  static constexpr size_t kMaxBits = std::numeric_limits<int32_t>::max() - 7;
   size_t Size(duckdb::idx_t idx) const {
+    if (duckdb::Bit::BitLength(strings[idx]) > kMaxBits) [[unlikely]] {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                      ERR_MSG("bit string length exceeds the maximum allowed (",
+                              kMaxBits, ")"));
+    }
     return sizeof(uint32_t) + duckdb::Bit::OctetLength(strings[idx]);
   }
   char* Write(duckdb::idx_t idx, char* out) const {
@@ -1386,7 +1392,7 @@ struct BitBinaryRender : StringRender {
       out, static_cast<uint32_t>(duckdb::Bit::BitLength(strings[idx])));
     duckdb::Bit::ToLeftAligned(
       strings[idx], reinterpret_cast<uint8_t*>(out) + sizeof(uint32_t));
-    return out + Size(idx);
+    return out + sizeof(uint32_t) + duckdb::Bit::OctetLength(strings[idx]);
   }
 };
 

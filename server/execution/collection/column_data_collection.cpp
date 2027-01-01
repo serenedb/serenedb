@@ -222,10 +222,11 @@ ColumnDataChunkIterationHelper ColumnDataCollection::Chunks() const {
 ColumnDataChunkIterationHelper::ColumnDataChunkIterator::
   ColumnDataChunkIterator(optional_ptr<const ColumnDataCollection> collection_p,
                           std::vector<column_t> column_ids_p)
-  : collection(collection_p), scan_chunk(std::make_unique<DataChunk>()) {
+  : collection(collection_p) {
   if (!collection) {
     return;
   }
+  scan_chunk = std::make_unique<DataChunk>();
   collection->InitializeScan(scan_state, std::move(column_ids_p));
   collection->InitializeScanChunk(scan_state, *scan_chunk);
   collection->Scan(scan_state, *scan_chunk);
@@ -1054,12 +1055,7 @@ void ColumnDataCollection::Append(const ColumnDataCollection& other) {
 //===--------------------------------------------------------------------===//
 void ColumnDataCollection::InitializeScan(
   ColumnDataScanState& state, ColumnDataScanProperties properties) const {
-  std::vector<column_t> column_ids;
-  column_ids.reserve(types.size());
-  for (idx_t i = 0; i < types.size(); i++) {
-    column_ids.push_back(i);
-  }
-  InitializeScan(state, std::move(column_ids), properties);
+  InitializeScan(state, irs::Indexes<column_t>(ColumnCount()), properties);
 }
 
 void ColumnDataCollection::InitializeScan(
@@ -1100,13 +1096,7 @@ void ColumnDataCollection::InitializeScanChunk(DataChunk& chunk) const {
 
 void ColumnDataCollection::InitializeScanChunk(ColumnDataScanState& state,
                                                DataChunk& chunk) const {
-  std::vector<LogicalType> chunk_types;
-  chunk_types.reserve(state.column_ids.size());
-  for (const auto column_idx : state.column_ids) {
-    D_ASSERT(column_idx < types.size());
-    chunk_types.push_back(types[column_idx]);
-  }
-  chunk.Initialize(allocator->GetAllocator(), chunk_types);
+  chunk.InitializeProjected(allocator->GetAllocator(), types, state.column_ids);
 }
 
 bool ColumnDataCollection::NextScanIndex(ColumnDataScanState& state,

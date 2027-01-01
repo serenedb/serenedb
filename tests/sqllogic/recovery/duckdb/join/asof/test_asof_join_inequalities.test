@@ -43,6 +43,21 @@ foreach threshold 0 32
 statement ok
 SET asof_loop_join_threshold = ${threshold};
 
+query
+SELECT p.id, e.id
+FROM (VALUES (1, 4, TIMESTAMP '2023-03-09'),
+             (2, 4, TIMESTAMP '2023-03-08'),
+             (3, 5, TIMESTAMP '2023-03-09')) p(id, k, ts)
+ASOF JOIN (VALUES (11, 4, TIMESTAMP '2023-03-07'),
+                  (12, 4, TIMESTAMP '2023-03-09'),
+                  (13, 5, TIMESTAMP '2023-03-08')) e(id, k, ts)
+  ON p.ts >= e.ts AND p.k = e.k
+ORDER BY p.id;
+----
+1	12
+2	11
+3	13
+
 #
 # Strictly Greater Than
 #

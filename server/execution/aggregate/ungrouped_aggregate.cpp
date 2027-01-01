@@ -30,13 +30,13 @@
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/selection_cache.hpp"
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/execution/aggregate/distinct_aggregate_data.hpp"
 #include "server/execution/aggregate/object.hpp"
 #include "server/execution/aggregate/radix_partitioned_hashtable.hpp"
 #include "server/execution/aggregate/ungrouped_aggregate_state.hpp"
 #include "server/execution/collection/row_operations.hpp"
-#include "server/execution/expression/executor.hpp"
 #include "server/execution/pipeline/base_event.hpp"
 #include "server/execution/pipeline/executor_task.hpp"
 #include "server/execution/thread_context.hpp"
@@ -143,81 +143,77 @@ void GlobalUngroupedAggregateState::Combine(
 //===--------------------------------------------------------------------===//
 UngroupedAggregateExecuteState::UngroupedAggregateExecuteState(
   ClientContext& context,
-  const std::vector<std::unique_ptr<Expression>>& aggregates,
-  std::span<const LogicalType> child_types)
-  : aggregates(aggregates), child_executor(context) {
-  std::vector<LogicalType> payload_types;
-  auto& allocator = BufferAllocator::Get(context);
-  for (auto& aggregate : aggregates) {
-    D_ASSERT(aggregate->GetExpressionClass() ==
-             ExpressionClass::BOUND_AGGREGATE);
-    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-    // initialize the payload chunk
-    for (auto& child : aggr.GetChildren()) {
-      if (child->GetExpressionClass() != ExpressionClass::BOUND_REF) {
-        written_columns.push_back(payload_types.size());
-      }
-      payload_types.push_back(child->GetReturnType());
-      child_executor.AddExpression(*child);
+  const std::vector<std::unique_ptr<Expression>>& aggregates)
+  : aggregates(aggregates) {
+  idx_t input_count = 0;
+  bool has_filters = false;
+  for (const auto& expression : aggregates) {
+    const auto& aggregate = downCast<BoundAggregateExpression>(*expression);
+    if (aggregate.IsDistinct()) {
+      continue;
     }
-    filter_set.Add(context,
-                   aggr.IsDistinct() ? nullptr : aggr.GetFilter().get(),
-                   child_types);
+    input_count += aggregate.GetChildren().size();
+    has_filters |= static_cast<bool>(aggregate.GetFilter());
   }
-  if (!payload_types
-         .empty()) {  // for select count(*) from t; there is no payload at all
-    aggregate_input_chunk.Initialize(allocator, payload_types);
+  input_columns.reserve(input_count);
+  aggregate_input_chunk.data.reserve(input_count);
+  if (has_filters) {
+    filter_set.filter_data.reserve(aggregates.size());
   }
-}
-
-void UngroupedAggregateExecuteState::Reset() {
-  for (auto column : written_columns) {
-    aggregate_input_chunk.ResetColumn(column);
+  for (const auto& expression : aggregates) {
+    const auto& aggregate = downCast<BoundAggregateExpression>(*expression);
+    const bool distinct = aggregate.IsDistinct();
+    if (has_filters) {
+      filter_set.Add(context, distinct ? nullptr : aggregate.GetFilter().get(),
+                     {});
+    }
+    if (distinct) {
+      continue;
+    }
+    for (const auto& child : aggregate.GetChildren()) {
+      const auto& ref = downCast<BoundReferenceExpression>(*child);
+      input_columns.push_back(ref.Index());
+      aggregate_input_chunk.data.emplace_back(ref.GetReturnType(), nullptr);
+    }
   }
 }
 
 void UngroupedAggregateExecuteState::Sink(LocalUngroupedAggregateState& state,
                                           DataChunk& input) {
-  DataChunk& payload_chunk = aggregate_input_chunk;
-
-  idx_t payload_idx = 0;
-  idx_t next_payload_idx = 0;
-
+  if (!input_columns.empty()) {
+    aggregate_input_chunk.ReferenceColumns(input, input_columns);
+  }
+  const auto input_count = input.size();
+  idx_t next_arg = 0;
   for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
-    auto& aggregate = downCast<BoundAggregateExpression>(*aggregates[aggr_idx]);
-
-    payload_idx = next_payload_idx;
-    next_payload_idx = payload_idx + aggregate.GetChildren().size();
-
+    const auto& aggregate =
+      downCast<BoundAggregateExpression>(*aggregates[aggr_idx]);
     if (aggregate.IsDistinct()) {
       continue;
     }
 
-    idx_t payload_cnt = 0;
-    idx_t chunk_count;
-    // resolve the filter (if any)
+    const auto first_arg = next_arg;
+    const auto arg_count = aggregate.GetChildren().size();
+    next_arg += arg_count;
+    auto count = input_count;
     if (aggregate.GetFilter()) {
-      auto& filtered_data = filter_set.GetFilterData(aggr_idx);
-      chunk_count = filtered_data.ApplyFilter(input);
-      if (chunk_count == 0) {
+      auto& filter = filter_set.GetFilterData(aggr_idx);
+      count = filter.filter_executor.SelectExpression(input, filter.true_sel);
+      if (count == 0) {
         continue;
       }
-
-      child_executor.SetChunk(filtered_data.filtered_payload);
-    } else {
-      chunk_count = input.size();
-      child_executor.SetChunk(input);
+      if (count != input_count && arg_count != 0) {
+        if (arg_count == 1) {
+          aggregate_input_chunk.data[first_arg].Slice(filter.true_sel, count);
+        } else {
+          SelCache cache;
+          for (auto i = first_arg; i < next_arg; ++i) {
+            aggregate_input_chunk.data[i].Slice(filter.true_sel, count, cache);
+          }
+        }
+      }
     }
-
-    // resolve the child expressions of the aggregate (if any)
-    for (idx_t i = 0; i < aggregate.GetChildren().size(); ++i) {
-      child_executor.ExecuteExpression(
-        payload_idx + payload_cnt,
-        payload_chunk.data[payload_idx + payload_cnt]);
-      payload_cnt++;
-    }
-
-    state.Sink(payload_chunk, payload_idx, aggr_idx, chunk_count);
+    state.Sink(aggregate_input_chunk, first_arg, aggr_idx, count);
   }
 }
 
@@ -231,11 +227,10 @@ LocalUngroupedAggregateState::LocalUngroupedAggregateState(
 class UngroupedAggregateLocalSinkState : public LocalSinkState {
  public:
   UngroupedAggregateLocalSinkState(const PhysicalUngroupedAggregate& op,
-                                   std::span<const LogicalType> child_types,
                                    UngroupedAggregateGlobalSinkState& gstate,
                                    ExecutionContext& context)
     : state(std::make_unique<LocalUngroupedAggregateState>(gstate.state)),
-      execute_state(context.client, op.aggregates, child_types) {
+      execute_state(context.client, op.aggregates) {
     if (op.distinct_data) {
       distinct_state = std::make_unique<DistinctAggregateLocalState>(
         *op.distinct_data, context);
@@ -247,7 +242,6 @@ class UngroupedAggregateLocalSinkState : public LocalSinkState {
   void Reset(ExecutionContext& context, GlobalSinkState& gstate_p) override {
     auto& gstate = downCast<UngroupedAggregateGlobalSinkState>(gstate_p);
     state->state = gstate.state.CreateState();
-    execute_state.Reset();
     if (distinct_state) {
       gstate.distinct_state->ResetLocalState(context, *distinct_state);
     }
@@ -274,8 +268,8 @@ std::unique_ptr<LocalSinkState> PhysicalUngroupedAggregate::GetLocalSinkState(
   ExecutionContext& context) const {
   D_ASSERT(sink_state);
   auto& gstate = downCast<UngroupedAggregateGlobalSinkState>(*sink_state);
-  return std::make_unique<UngroupedAggregateLocalSinkState>(
-    *this, children[0].get().GetTypes(), gstate, context);
+  return std::make_unique<UngroupedAggregateLocalSinkState>(*this, gstate,
+                                                            context);
 }
 
 SinkResultType PhysicalUngroupedAggregate::Sink(
@@ -283,8 +277,6 @@ SinkResultType PhysicalUngroupedAggregate::Sink(
   auto& sink = downCast<UngroupedAggregateLocalSinkState>(input.local_state);
 
   // perform the aggregation inside the local state
-  sink.execute_state.Reset();
-
   if (distinct_data) {
     downCast<UngroupedAggregateGlobalSinkState>(input.global_state)
       .distinct_state->Sink(context, chunk, *sink.distinct_state,

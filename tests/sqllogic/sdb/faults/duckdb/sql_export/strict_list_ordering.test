@@ -7,13 +7,13 @@ statement ok
 INSERT INTO ordering_input VALUES (1, ['a', 'B', NULL, 'a']), (2, []), (3, NULL);
 
 statement ok
-SET default_order = 'ASC';
+SET SESSION default_order = 'ASC';
 
 statement ok
-SET default_null_order = 'NULLS FIRST';
+SET SESSION default_null_order = 'NULLS FIRST';
 
 statement ok
-SET default_collation = 'nocase';
+SET SESSION default_collation = 'nocase';
 
 statement ok
 SET sdb_faults = 'verify_statement_explain_sql_strict';
@@ -21,7 +21,7 @@ SET sdb_faults = 'verify_statement_explain_sql_strict';
 foreach optimize false true
 
 statement ok
-SET enable_optimizer = ${optimize};
+SET SESSION enable_optimizer = ${optimize};
 
 query
 SELECT list_sort(l) AS forward_, list_sort(l, 'DESC') AS backward_,

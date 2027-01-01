@@ -5,7 +5,7 @@ statement ok
 SET max_streaming_buffer_size = '1b';
 
 statement ok
-SET preserve_insertion_order = true;
+SET SESSION preserve_insertion_order = true;
 
 statement ok
 CREATE TABLE stream_numbers AS SELECT i FROM range(10000) t(i);

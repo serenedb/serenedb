@@ -9,7 +9,7 @@ SET sdb_faults = 'verify_statement_explain_sql_strict';
 foreach fn list_sort array_sort
 
 statement ok
-SET default_collation = '';
+SET SESSION default_collation = '';
 
 query
 SELECT ${fn}(list(x)) AS ordered
@@ -26,7 +26,7 @@ ordered
 {B,B,B,a,a,a}
 
 statement ok
-SET default_collation = 'nocase';
+SET SESSION default_collation = 'nocase';
 
 query
 SELECT ${fn}(list(x)) AS ordered

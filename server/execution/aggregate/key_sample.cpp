@@ -78,7 +78,6 @@ bool KeySampler::Leave(size_t place, size_t read_rows) {
 }
 
 KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
-  static constexpr size_t kSlotsPerRun = 2;
   static constexpr size_t kFrequentKeys = 256;
   static constexpr double kGroupsOfTable = 43690;
   KeySample sample;
@@ -97,7 +96,7 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
   if (looks.size() < std::min(_count, kEnoughPlaces)) {
     return sample;
   }
-  std::vector<SampledKey> keys(std::bit_ceil(kSlotsPerRun * runs));
+  std::vector<SampledKey> keys(std::bit_ceil(2 * runs));
   std::array<int64_t, kMostPlaces + 1> keys_in{};
   std::vector<const SampledKey*> frequent;
   const size_t runs_of_frequent = runs / kFrequentKeys + 2;
@@ -146,13 +145,9 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
   } else if (looks.size() > 2) {
     sample.rare_keys = RarerThanTwice(met, met_in);
   }
-  sample.rows_of_winners =
-    sample.rows * std::min(static_cast<double>(limit) / groups, 1.0);
-  double rows_of_frequent = 0;
   for (const auto* const key : frequent) {
-    rows_of_frequent += key->rows;
+    sample.rows_of_winners += key->rows;
   }
-  sample.rows_of_winners = std::max(sample.rows_of_winners, rows_of_frequent);
   sample.rows_of_table = passed_shares / static_cast<double>(_count) *
                          static_cast<double>(rows_of_table);
   return sample;

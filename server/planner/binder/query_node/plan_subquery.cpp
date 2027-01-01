@@ -439,14 +439,9 @@ static bool IsExtremumRewriteValid(const BoundSubqueryExpression& expr) {
       expr.GetChildTargets()[0].id() == LogicalTypeId::UNION) {
     return false;
   }
-  auto cmp_type = expr.ComparisonType();
-  if (cmp_type == ExpressionType::COMPARE_NOTEQUAL) {
-    return compares_rows;
-  }
-  return cmp_type == ExpressionType::COMPARE_GREATERTHAN ||
-         cmp_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO ||
-         cmp_type == ExpressionType::COMPARE_LESSTHAN ||
-         cmp_type == ExpressionType::COMPARE_LESSTHANOREQUALTO;
+  const auto comparison = expr.ComparisonType();
+  return IsOrderingComparison(comparison) ||
+         (compares_rows && comparison == ExpressionType::COMPARE_NOTEQUAL);
 }
 
 static std::unique_ptr<Expression> PlanExtremumRewrite(

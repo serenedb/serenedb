@@ -463,8 +463,7 @@ class AliasResolver {
 void CompressedMaterialization::BucketDateTruncGroups(
   std::unique_ptr<LogicalOperator>& op) {
   auto& aggregate = downCast<LogicalAggregate>(*op);
-  if (aggregate.grouping_sets.size() > 1 ||
-      !aggregate.grouping_functions.empty()) {
+  if (!aggregate.HasOneGrouping()) {
     return;
   }
   auto& groups = aggregate.groups;

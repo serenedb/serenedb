@@ -1003,7 +1003,6 @@ void ApplyPlacementGroup(
   for (auto& placement : group.placements) {
     lower_projection->expressions.push_back(std::move(placement.expression));
   }
-  lower_projection->CopyEstimateFrom(*lower_projection->children[0]);
   target = std::move(lower_projection);
 
   BindingReplacementGraph replacements;

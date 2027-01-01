@@ -357,19 +357,14 @@ void Optimizer::RunBuiltInOptimizers() {
   });
 
   // rewrite aggregates over multiple grouping sets (ROLLUP/CUBE/GROUPING SETS)
-  // into explicit aggregate plans, those with a DISTINCT aggregate also when
-  // the rule is switched off
-  if (OptimizerDisabled(OptimizerType::GROUPING_SETS)) {
+  // into explicit aggregate plans
+  bool expands_at_end = OptimizerDisabled(OptimizerType::GROUPING_SETS);
+  RunOptimizer(OptimizerType::GROUPING_SETS, [&] {
     GroupingSetsOptimizer grouping_sets_optimizer(
-      *this, GroupingSetsOptimizer::Expands::DISTINCT);
+      *this, GroupingSetsOptimizer::Expands::ALL);
     grouping_sets_optimizer.VisitOperator(plan);
-  } else {
-    RunOptimizer(OptimizerType::GROUPING_SETS, [&] {
-      GroupingSetsOptimizer grouping_sets_optimizer(
-        *this, GroupingSetsOptimizer::Expands::ALL);
-      grouping_sets_optimizer.VisitOperator(plan);
-    });
-  }
+    expands_at_end = grouping_sets_optimizer.ExpandsLater();
+  });
 
   // Optional aggregate recipes own their optimizer strategy; DISTINCT
   // aggregates only run as GROUP BYs, so they are always rewritten.
@@ -647,6 +642,9 @@ void Optimizer::RunBuiltInOptimizers() {
                [&] { ExecutionRewrites().VisitOperator(*plan); });
   RunOptimizer(OptimizerType::DISTINCT_PUSHDOWN,
                [&] { DistinctPushdown::Optimize(*plan); });
+  if (expands_at_end) {
+    plan = LowerMandatoryAggregateRewrites(std::move(plan), true);
+  }
 }
 
 std::unique_ptr<LogicalOperator> Optimizer::LowerMandatoryAggregateRewrites(

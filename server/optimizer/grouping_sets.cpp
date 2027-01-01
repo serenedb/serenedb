@@ -172,6 +172,7 @@ bool GroupingSetsOptimizer::TryExpandGroupingSets(
     auto branch_child = AggregateRewriteHelper::CreateCTERef(
       optimizer, cte_index, input_types, input_names, input_bindings,
       input_replacements);
+    branch_child->CopyEstimateFrom(*op->children[0]);
 
     std::map<ProjectionIndex, idx_t> group_positions;
     std::vector<std::unique_ptr<Expression>> branch_groups;
@@ -293,9 +294,12 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
     // the rewrite is only beneficial when multiple grouping sets are computed
     return false;
   }
-  if (expands != Expands::ALL ||
-      aggr.grouping_sets.size() > MAX_REWRITE_GROUPING_SETS) {
+  if (expands != Expands::ALL) {
     return MustExpand(aggr) && TryExpandGroupingSets(op);
+  }
+  if (aggr.grouping_sets.size() > MAX_REWRITE_GROUPING_SETS) {
+    expands_later |= MustExpand(aggr);
+    return false;
   }
   bool can_cascade = true;
   for (auto& expr : aggr.expressions) {

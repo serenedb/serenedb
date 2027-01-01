@@ -38,6 +38,7 @@ class GroupingSetsOptimizer : public LogicalOperatorVisitor {
     : optimizer(optimizer_p), expands(expands_p) {}
 
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
+  bool ExpandsLater() const { return expands_later; }
 
  private:
   bool TryRewriteGroupingSets(std::unique_ptr<LogicalOperator>& op);
@@ -48,6 +49,7 @@ class GroupingSetsOptimizer : public LogicalOperatorVisitor {
  private:
   Optimizer& optimizer;
   Expands expands;
+  bool expands_later = false;
   column_binding_map_t<ColumnBinding> replacement_map;
 };
 

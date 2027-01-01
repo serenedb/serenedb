@@ -39,8 +39,10 @@ static std::vector<std::unique_ptr<Expression>> IdentityExpressions(
 std::unique_ptr<LogicalProjection> LogicalProjection::CreateIdentity(
   TableIndex table_index, std::unique_ptr<LogicalOperator> child) {
   child->ResolveOperatorTypes();
-  return std::make_unique<LogicalProjection>(
-    table_index, IdentityExpressions(*child), std::move(child));
+  auto projection = std::make_unique<LogicalProjection>(
+    table_index, IdentityExpressions(*child));
+  projection->PutOnTopOf(std::move(child));
+  return projection;
 }
 
 std::unique_ptr<LogicalProjection> LogicalProjection::CreateResolvedIdentity(

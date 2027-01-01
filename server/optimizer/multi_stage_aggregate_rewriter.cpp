@@ -194,8 +194,10 @@ std::unique_ptr<LogicalOperator> CreateProjection(
       ColumnBinding(child_aggregate_index, ProjectionIndex(aggregate_idx))));
   }
   projection_index = optimizer.binder.GenerateTableIndex();
-  return std::make_unique<LogicalProjection>(
-    projection_index, std::move(projection_expressions), std::move(child));
+  auto projection = std::make_unique<LogicalProjection>(
+    projection_index, std::move(projection_expressions));
+  projection->PutOnTopOf(std::move(child));
+  return projection;
 }
 
 BranchResult CreateDistinctBranch(
@@ -255,7 +257,7 @@ BranchResult CreateDistinctBranch(
   auto distinct = std::make_unique<LogicalAggregate>(
     distinct_group_index, distinct_aggregate_index, std::move(representatives));
   distinct->groups = std::move(distinct_groups);
-  distinct->children.push_back(std::move(input));
+  distinct->PutOnTopOf(std::move(input));
 
   std::vector<std::unique_ptr<Expression>> final_groups;
   final_groups.reserve(group_count);
@@ -671,6 +673,14 @@ BranchResult CreateRegularBranch(
   return result;
 }
 
+bool IsPlainCTERef(const LogicalOperator& op) {
+  if (op.type != LogicalOperatorType::LOGICAL_CTE_REF) {
+    return false;
+  }
+  const auto& ref = downCast<LogicalCTERef>(op);
+  return !ref.is_recurring && ref.correlated_columns == 0;
+}
+
 std::unique_ptr<LogicalOperator> JoinBranches(
   const std::vector<BranchResult>& branches,
   std::vector<std::unique_ptr<LogicalOperator>> branch_plans,
@@ -693,6 +703,7 @@ std::unique_ptr<LogicalOperator> JoinBranches(
   const auto anchor_table = branches[0].table_index;
   for (idx_t branch_idx = 1; branch_idx < branch_plans.size(); branch_idx++) {
     auto join = std::make_unique<LogicalComparisonJoin>(JoinType::INNER);
+    join->CopyEstimateFrom(*result);
     for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {
       auto left = std::make_unique<BoundColumnRefExpression>(
         groups[group_idx]->GetReturnType(),
@@ -851,6 +862,7 @@ bool MultiStageAggregateRewriter::TryRewrite(
   const bool needs_cte = distinct_sets.size() + rewrite_sets.size() +
                            (regular_aggregates.empty() ? 0 : 1) >
                          1;
+  const bool reads_cte = IsPlainCTERef(*op->children[0]);
   std::vector<LogicalType> input_types;
   std::vector<Identifier> input_names;
   std::vector<ColumnBinding> input_bindings;
@@ -858,12 +870,18 @@ bool MultiStageAggregateRewriter::TryRewrite(
   if (needs_cte) {
     op->children[0]->ResolveOperatorTypes();
     input_types = op->children[0]->types;
-    input_names = LogicalCTERef::GenerateColumnNames("__aggregate_input",
-                                                     input_types.size());
     input_bindings = op->children[0]->GetColumnBindings();
-    cte_index = optimizer.binder.GenerateTableIndex();
-    op->children[0] = LogicalProjection::CreateIdentity(
-      optimizer.binder.GenerateTableIndex(), std::move(op->children[0]));
+    if (reads_cte) {
+      const auto& input = downCast<LogicalCTERef>(*op->children[0]);
+      cte_index = input.cte_index;
+      input_names = input.bound_columns;
+    } else {
+      cte_index = optimizer.binder.GenerateTableIndex();
+      input_names = LogicalCTERef::GenerateColumnNames("__aggregate_input",
+                                                       input_types.size());
+      op->children[0] = LogicalProjection::CreateIdentity(
+        optimizer.binder.GenerateTableIndex(), std::move(op->children[0]));
+    }
   }
 
   std::vector<BranchResult> branches;
@@ -873,9 +891,11 @@ bool MultiStageAggregateRewriter::TryRewrite(
       if (!needs_cte) {
         return std::move(op->children[0]);
       }
-      return AggregateRewriteHelper::CreateCTERef(
+      auto input = AggregateRewriteHelper::CreateCTERef(
         optimizer, cte_index, input_types, input_names, input_bindings,
         input_replacements);
+      input->CopyEstimateFrom(*op->children[0]);
+      return input;
     };
 
   for (auto& set : distinct_sets) {
@@ -952,7 +972,7 @@ bool MultiStageAggregateRewriter::TryRewrite(
   result->children.push_back(std::move(joined));
   result->CopyEstimateFrom(aggr);
 
-  if (needs_cte) {
+  if (needs_cte && !reads_cte) {
     // DEFAULT keeps the shared input eligible for direct streaming fan-out
     // during CTE planning.
     auto cte_name =

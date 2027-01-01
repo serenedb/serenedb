@@ -131,12 +131,25 @@ d	t
 5	given
 
 query
-SELECT * FROM json_populate_recordset(NULL::json_rules_holder, '[{"n": 1, "c": {"d": 1}}, {"n": 2, "c": null}, {"n": 3}]') ORDER BY n;
+SELECT n, c IS NULL AS missing, (c).d, (c).t FROM json_populate_recordset(NULL::json_rules_holder, '[{"n": 1, "c": {"d": 1}}, {"n": 2, "c": null}, {"n": 3}]') ORDER BY n;
 ----
-n	c
-1	(1,)
-2	NULL
-3	NULL
+n	missing	d	t
+1	f	1	NULL
+2	t	NULL	NULL
+3	t	NULL	NULL
+
+query
+SELECT l, count(*) AS n
+FROM json_populate_recordset(
+	ROW(NULL, ARRAY[7, NULL, 9], NULL)::json_rules_arrays,
+	(SELECT json_agg(CASE WHEN i = 1 THEN '{"l": [4, null]}'::json ELSE '{}'::json END ORDER BY i) FROM generate_series(1, 300) i)
+)
+GROUP BY l
+ORDER BY n;
+----
+l	n
+{4,NULL}	1
+{7,NULL,9}	299
 
 query
 SELECT json_populate_record(NULL::json_rules_checked, NULL) IS NULL AS n;

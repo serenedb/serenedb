@@ -163,22 +163,6 @@ void BaseStatistics::InitializeEmpty() {
   SetCanHaveNoNull(false);
 }
 
-bool BaseStatistics::IsConstant() const {
-  if (type.id() == LogicalTypeId::VALIDITY) {
-    // validity mask
-    if (CanHaveNull() && !CanHaveNoNull()) {
-      return true;
-    }
-    if (!CanHaveNull() && CanHaveNoNull()) {
-      return true;
-    }
-    return false;
-  }
-  return GetStatsType() == StatisticsType::NUMERIC_STATS &&
-         type.InternalType() != PhysicalType::INTERVAL &&
-         NumericStats::IsConstant(*this);
-}
-
 bool BaseStatistics::CanHaveSum(const LogicalType& type) {
   return type.id() == LogicalTypeId::DECIMAL ||
          (type.IsIntegral() && type.id() != LogicalTypeId::UHUGEINT) ||

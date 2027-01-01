@@ -63,7 +63,6 @@ static void ForEachInput(LogicalAggregate& aggr, const Staged staged,
   }
   for (auto& expr : aggr.expressions) {
     auto& aggregate = downCast<BoundAggregateExpression>(*expr);
-    // a rejected row may not be fit for the arguments
     const auto of_arguments = aggregate.GetFilter() ? Staged::VOLATILE : staged;
     for (auto& child_expr : aggregate.GetChildrenMutable()) {
       visit(child_expr, of_arguments);

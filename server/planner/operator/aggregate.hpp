@@ -54,7 +54,6 @@ class LogicalAggregate : public LogicalOperator {
   //! Statistics of the values that are grouped (optional). In the output a
   //! group is also NULL where a grouping set leaves it out
   std::vector<std::unique_ptr<BaseStatistics>> group_stats;
-  //! The input never has more rows than this (optional)
   optional_idx max_input_rows;
   GroupLimit group_limit;
   std::vector<bool> unread_groups;

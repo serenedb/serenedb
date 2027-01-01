@@ -146,7 +146,6 @@ bool FindCascade(const std::vector<GroupingSet>& grouping_sets,
   return true;
 }
 
-//! Without aggregates and groups there is one row, whatever the input is
 bool ReturnsOneRow(const LogicalAggregate& aggr,
                    const GroupingSet& grouping_set) {
   return grouping_set.empty() && aggr.expressions.empty();
@@ -321,7 +320,6 @@ void GroupingSetsOptimizer::ExpandOverInput(
 
 bool GroupingSetsOptimizer::TryCascade(std::unique_ptr<LogicalOperator>& op) {
   auto& aggr = downCast<LogicalAggregate>(*op);
-  // the states of so few rows cost more than reading the rows for every set
   const bool has_few_rows =
     aggr.max_input_rows.IsValid() &&
     aggr.max_input_rows.GetIndex() <= STANDARD_VECTOR_SIZE;

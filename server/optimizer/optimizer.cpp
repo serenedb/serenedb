@@ -447,8 +447,6 @@ void Optimizer::RunBuiltInOptimizers() {
     RemoveUnusedColumns unused(*this);
     unused.VisitOperator(plan);
   });
-  // DISTINCT aggregates over several grouping sets and those of windows become
-  // GROUP BYs when unread columns are gone
   if (has_grouping_sets) {
     GroupingSetsOptimizer(*this, GroupingSetsOptimizer::Expanded::DISTINCT)
       .VisitOperator(plan);

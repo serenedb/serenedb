@@ -26,7 +26,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -220,15 +219,12 @@ bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,
       break;
     case Read::Counts:
       SDB_PARK_ONCE_ON_FAILURE("pause_between_group_reads");
-      _counts->CollectRuns();
-      ParallelFor(context, _counts->Threads(),
-                  [&](size_t thread) { _counts->Search(thread); });
+      _counts->FindWinners();
       _read = Read::Winners;
       break;
     case Read::Winners: {
       const bool is_proven = _counts->IsProven();
-      ParallelFor(context, _counts->Threads(),
-                  [&](size_t thread) { _counts->Free(thread); });
+      _counts->Free();
       _counts.reset();
       if (is_proven) {
         return false;

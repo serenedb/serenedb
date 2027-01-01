@@ -208,8 +208,7 @@ class GroupCounts {
     _windows.resize(windows);
   }
   HashRunWriter& NewWriter();
-  void CollectRuns();
-  void Search(size_t thread);
+  void FindWinners();
   bool HasWinners() const { return static_cast<bool>(_winners); }
   bool HasWinnersIn(size_t first_window, size_t windows) const;
   WinnerReader& NewReader();
@@ -217,10 +216,7 @@ class GroupCounts {
     _groups.fetch_add(groups, std::memory_order_relaxed);
   }
   bool IsProven() const;
-  void Free(size_t thread) {
-    _writers[thread].reset();
-    _readers[thread].reset();
-  }
+  void Free();
 
  private:
   struct Pass {
@@ -234,6 +230,8 @@ class GroupCounts {
     std::unique_ptr<Pass> next;
   };
 
+  void CollectRuns();
+  void Search(size_t thread);
   void SumLoads(size_t range);
   void ChooseFirstBins();
   uint64_t TakeBins();
@@ -258,6 +256,7 @@ class GroupCounts {
   duckdb::SharedSteps _steps{2};
   std::vector<HashRunBlock*> _blocks;
   size_t _runs = 0;
+  size_t _searchers = 0;
   size_t _spare = 0;
   std::vector<uint64_t> _loads;
   uint64_t _rows = 0;

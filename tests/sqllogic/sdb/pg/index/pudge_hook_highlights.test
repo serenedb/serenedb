@@ -1,0 +1,54 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY pord_words AS split_text_csv(' ') WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE pub_chat (id INT PRIMARY KEY, message TEXT) WITH (optimize_top_k = 'bm25(1.2, 0.75)');
+
+statement count 8192
+INSERT INTO pub_chat
+SELECT i, CASE i
+    WHEN 322 THEN 'hookshot'
+    WHEN 7322 THEN 'hooked'
+    ELSE CASE WHEN i % 4 = 0 THEN 'mid' ELSE 'ward' END
+END
+FROM generate_series(1, 8192) AS replay(i);
+
+statement ok
+CREATE INDEX pub_highlights ON pub_chat USING inverted (message pord_words);
+
+query
+EXPLAIN (FORMAT json)
+SELECT id, bm25(pub_highlights.tableoid) AS bonus
+FROM pub_highlights
+WHERE message @@ (ts_phrase('mid') || ts_starts_with('hook')::boost(100))
+ORDER BY bm25(pub_highlights.tableoid) DESC LIMIT 2;
+----
+QUERY PLAN
+<slt:ignore>"Index": "pub_highlights"<slt:ignore>"name": "Starts With"<slt:ignore>"Prefix": "hook"<slt:ignore>"Boost": "100"<slt:ignore>"Top": "2, optimized"<slt:ignore>
+
+query
+SELECT id, bonus
+FROM (
+    SELECT id, bm25(pub_highlights.tableoid) AS bonus
+    FROM pub_highlights
+    WHERE message @@ (ts_phrase('mid') || ts_starts_with('hook')::boost(100))
+    ORDER BY bm25(pub_highlights.tableoid) DESC LIMIT 2
+) AS highlights
+ORDER BY id;
+----
+id	bonus
+322	100
+7322	100
+
+query
+SELECT count(*) FILTER (WHERE bonus = 100) AS hooks,
+       count(*) FILTER (WHERE bonus < 100 AND id % 4 = 0) AS mids
+FROM (
+    SELECT id, bm25(pub_highlights.tableoid) AS bonus
+    FROM pub_highlights
+    WHERE message @@ (ts_phrase('mid') || ts_phrase('ward') || ts_starts_with('hook')::boost(100))
+    ORDER BY bm25(pub_highlights.tableoid) DESC LIMIT 8
+) AS highlights;
+----
+hooks	mids
+2	6

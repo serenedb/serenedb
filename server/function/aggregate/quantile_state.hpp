@@ -27,7 +27,10 @@
 
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/containers/ranked_multiset.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/sort/rank_selection.hpp"
@@ -47,7 +50,7 @@ namespace duckdb {
 //! alive re-use it across finalize calls.
 template<typename INPUT_TYPE>
 struct FlattenedQuantileValues : FunctionLocalState {
-  FlattenedQuantileValues() : capacity(0) {}
+  FlattenedQuantileValues() {}
 
   static std::unique_ptr<FunctionLocalState> Init(const BoundAggregateFunction&,
                                                   optional_ptr<FunctionData>) {
@@ -89,7 +92,7 @@ struct FlattenedQuantileValues : FunctionLocalState {
   //! into the chunk's string heap
   DataChunk chunk;
   //! The allocated capacity of the chunk
-  idx_t capacity;
+  idx_t capacity{0};
 };
 
 template<typename INPUT_TYPE>
@@ -374,14 +377,12 @@ struct QuantileWindowLess {
 
 template<>
 struct QuantileWindowLess<interval_t> {
-  inline bool operator()(const interval_t& lhs, const interval_t& rhs) const {
-    int64_t lhs_months, lhs_days, lhs_micros;
-    int64_t rhs_months, rhs_days, rhs_micros;
-    lhs.Normalize(lhs_months, lhs_days, lhs_micros);
-    rhs.Normalize(rhs_months, rhs_days, rhs_micros);
-    return std::tie(lhs_months, lhs_days, lhs_micros, lhs.months, lhs.days,
-                    lhs.micros) < std::tie(rhs_months, rhs_days, rhs_micros,
-                                           rhs.months, rhs.days, rhs.micros);
+  bool operator()(const interval_t& lhs, const interval_t& rhs) const {
+    const auto key = [](const interval_t& value) {
+      return std::tuple{value.TotalMicros(), value.months, value.days,
+                        value.micros};
+    };
+    return key(lhs) < key(rhs);
   }
 };
 
@@ -543,12 +544,12 @@ struct QuantileWindowValuesOf<string_t> {
 };
 
 template<typename T>
-using QuantileWindowValues = typename QuantileWindowValuesOf<T>::Type;
+using QuantileWindowValues = QuantileWindowValuesOf<T>::Type;
 
 template<typename INPUT_TYPE>
 struct WindowQuantileState {
-  using IncludedType = QuantileIncluded<INPUT_TYPE>;
-  using CursorType = QuantileCursor<INPUT_TYPE>;
+  using IncludedType = WindowIncludedRows<INPUT_TYPE>;
+  using CursorType = WindowColumnCursor<INPUT_TYPE>;
 
   SubFrames prevs;
   QuantileWindowValues<INPUT_TYPE> values;
@@ -561,7 +562,7 @@ struct WindowQuantileState {
     CursorType& entering;
     IncludedType& entering_included;
 
-    inline void Neither(idx_t begin, idx_t end) {}
+    void Neither(idx_t begin, idx_t end) {}
 
     inline void Left(idx_t begin, idx_t end) {
       for (; begin < end; ++begin) {
@@ -579,7 +580,7 @@ struct WindowQuantileState {
       }
     }
 
-    inline void Both(idx_t begin, idx_t end) {}
+    void Both(idx_t begin, idx_t end) {}
   };
 
   void UpdateFrames(const WindowPartitionInput& partition, CursorType& data,
@@ -598,7 +599,7 @@ struct WindowQuantileState {
       if (!leaving) {
         leaving = std::make_unique<CursorType>(partition);
       }
-      IncludedType leaving_included(partition.filter_mask, *leaving);
+      IncludedType leaving_included{partition.filter_mask, *leaving};
       FrameUpdater updater{values, *leaving, leaving_included, data, included};
       AggregateExecutor::IntersectFrames(prevs, frames, updater);
     }
@@ -646,7 +647,7 @@ void WriteQuantileList(Vector& list, const idx_t lidx,
 template<typename INPUT_TYPE>
 struct QuantileState : ListAggState {
   using InputType = INPUT_TYPE;
-  using CursorType = QuantileCursor<INPUT_TYPE>;
+  using CursorType = WindowColumnCursor<INPUT_TYPE>;
 
   // Window Quantile State (only used for window execution)
   std::unique_ptr<QuantileWindowTree<INPUT_TYPE>> window_tree;
@@ -685,24 +686,11 @@ inline Value QuantileNeg(const Value& v) {
       const auto integral = IntegralValue::Get(v);
       const auto width = DecimalType::GetWidth(type);
       const auto scale = DecimalType::GetScale(type);
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return Value::DECIMAL(
-            QuantileNeg<int16_t>(Cast::Operation<hugeint_t, int16_t>(integral)),
-            width, scale);
-        case PhysicalType::INT32:
-          return Value::DECIMAL(
-            QuantileNeg<int32_t>(Cast::Operation<hugeint_t, int32_t>(integral)),
-            width, scale);
-        case PhysicalType::INT64:
-          return Value::DECIMAL(
-            QuantileNeg<int64_t>(Cast::Operation<hugeint_t, int64_t>(integral)),
-            width, scale);
-        case PhysicalType::INT128:
-          return Value::DECIMAL(QuantileNeg<hugeint_t>(integral), width, scale);
-        default:
-          throw InternalException("Unknown DECIMAL type");
-      }
+      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
+        return Value::DECIMAL(
+          QuantileNeg<T>(Cast::Operation<hugeint_t, T>(integral)), width,
+          scale);
+      });
     }
     default:
       return Value::DOUBLE(QuantileNeg<double>(v.GetValue<double>()));

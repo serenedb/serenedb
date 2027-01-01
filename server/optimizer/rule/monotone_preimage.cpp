@@ -127,32 +127,14 @@ static int64_t FirstTrueSuffix(PRED pred, int64_t lo, int64_t hi, bool& ok) {
 //! prefix and false on a suffix. Returns lo-1 if never true.
 template<typename PRED>
 static int64_t LastTruePrefix(PRED pred, int64_t lo, int64_t hi, bool& ok) {
-  bool v;
-  if (!pred(lo, v, ok) || !ok) {
-    return 0;
-  }
-  if (!v) {
-    return lo - 1;
-  }
-  if (!pred(hi, v, ok) || !ok) {
-    return 0;
-  }
-  if (v) {
-    return hi;
-  }
-  int64_t l = lo, h = hi;  // pred(l) true, pred(h) false
-  while (static_cast<uint64_t>(h) - static_cast<uint64_t>(l) > 1) {
-    int64_t mid = SafeMidpoint(l, h);
-    if (!pred(mid, v, ok) || !ok) {
-      return 0;
+  const auto is_past = [&](int64_t i, bool& v, bool& ok) {
+    if (!pred(i, v, ok)) {
+      return false;
     }
-    if (v) {
-      l = mid;
-    } else {
-      h = mid;
-    }
-  }
-  return l;
+    v = !v;
+    return true;
+  };
+  return FirstTrueSuffix(is_past, lo, hi, ok) - 1;
 }
 
 static std::unique_ptr<Expression> MakeColComparison(
@@ -229,15 +211,8 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(
   if (!func_is_left) {
     cmp = FlipComparisonExpression(cmp);
   }
-  switch (cmp) {
-    case ExpressionType::COMPARE_EQUAL:
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      break;
-    default:
-      return nullptr;
+  if (cmp != ExpressionType::COMPARE_EQUAL && !IsOrderingComparison(cmp)) {
+    return nullptr;
   }
 
   auto& context = rewriter.context;
@@ -364,11 +339,8 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(
     upper = MakeColComparison(ExpressionType::COMPARE_LESSTHANOREQUALTO, col,
                               col_type, b);
   }
-  if (lower && upper) {
-    return std::make_unique<BoundConjunctionExpression>(
-      ExpressionType::CONJUNCTION_AND, std::move(lower), std::move(upper));
-  }
-  return lower ? std::move(lower) : std::move(upper);
+  return BoundConjunctionExpression::Combine(
+    ExpressionType::CONJUNCTION_AND, std::move(lower), std::move(upper));
 }
 
 }  // namespace duckdb

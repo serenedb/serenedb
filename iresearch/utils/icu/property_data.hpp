@@ -24,12 +24,10 @@
 
 #include "iresearch/utils/icu/unit.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 extern const TextUnit property_units[];
 extern const uint32_t property_unit_count;
 extern const uint32_t property_values_unit;
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

@@ -1,0 +1,26 @@
+statement ok
+CREATE TABLE bans(hero TEXT, banned TIMESTAMP);
+
+statement count 5
+INSERT INTO bans VALUES ('Pudge', '-infinity'), ('Chinchopa', '2025-03-22 23:59:59.999999'),
+    ('Riki', NULL), ('Invoker', 'infinity'), ('Sniper', '2025-03-23 00:00:00');
+
+query
+EXPLAIN (FORMAT compact)
+SELECT hero FROM bans WHERE try_cast(banned AS DATE) = DATE '-infinity';
+----
+QUERY PLAN
+<slt:ignore>Column Filter: (banned = '-infinity'::TIMESTAMP)<slt:ignore>
+
+query
+SELECT hero, try_cast(banned AS DATE) = DATE '-infinity' AS before_time,
+       DATE '2025-03-22' = try_cast(banned AS DATE) AS ban_322,
+       try_cast(banned AS DATE) = DATE 'infinity' AS permanent
+FROM bans ORDER BY hero;
+----
+hero	before_time	ban_322	permanent
+Chinchopa	f	t	f
+Invoker	f	f	t
+Pudge	t	f	f
+Riki	NULL	NULL	NULL
+Sniper	f	f	f

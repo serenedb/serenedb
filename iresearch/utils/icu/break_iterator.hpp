@@ -28,8 +28,7 @@
 #include "iresearch/utils/icu/dictionary.hpp"
 #include "iresearch/utils/icu/locale.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 enum WordBreakStatus : int32_t {
   WORD_NONE = 0,
@@ -97,5 +96,4 @@ class BreakIterator {
   DictionaryEngines engines;
 };
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

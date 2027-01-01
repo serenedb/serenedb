@@ -23,7 +23,8 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/types/variant/variant.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
@@ -32,6 +33,7 @@
 #include "iresearch/vector/executor/generic.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/builtin/modules.hpp"
 #include "server/function/scalar_function.hpp"
@@ -80,6 +82,43 @@ static hugeint_t to_compatible_address(uhugeint_t new_addr,
   return retval;
 }
 
+static INET_IPAddress AddressOf(const INET_T& input) {
+  const auto type = static_cast<INET_IPAddressType>(input.a_val);
+  return {type, from_compatible_address(input.b_val, type), input.c_val};
+}
+
+static INET_T WithAddress(const INET_T& input, uhugeint_t address,
+                          uint16_t mask) {
+  INET_T result;
+  result.a_val = input.a_val;
+  result.b_val = to_compatible_address(
+    address, static_cast<INET_IPAddressType>(input.a_val));
+  result.c_val = mask;
+  return result;
+}
+
+static uhugeint_t HostMask(const INET_T& input) {
+  return ipaddress_host_mask(input.a_val, input.c_val);
+}
+
+static uint16_t FullMask(uint8_t ip_type) {
+  return ip_type == INET_IP_ADDRESS_V4 ? IPV4_DEFAULT_MASK : IPV6_DEFAULT_MASK;
+}
+
+template<auto OP>
+static void InetFunction(DataChunk& args, ExpressionState&, Vector& result) {
+  [&]<typename RESULT, typename... INPUTS>(RESULT (*)(INPUTS...)) {
+    const auto apply = [](INPUTS... inputs) { return OP(inputs...); };
+    if constexpr (sizeof...(INPUTS) == 1) {
+      GenericExecutor::ExecuteUnary<INPUTS..., RESULT>(args.data[0], result,
+                                                       args.size(), apply);
+    } else {
+      GenericExecutor::ExecuteBinary<INPUTS..., RESULT>(
+        args.data[0], args.data[1], result, args.size(), apply);
+    }
+  }(OP);
+}
+
 //----------------------------------------------------------------------------------------------------------------------
 // HTML ESCAPE
 //----------------------------------------------------------------------------------------------------------------------
@@ -114,8 +153,7 @@ void AppendUnescaped(std::string& out, uint32_t codepoint) {
   if (is_control || is_noncharacter) {
     return;
   }
-  char bytes[irs::utf8_utils::kMaxCharSize];
-  out.append(bytes, irs::utf8_utils::FromChar32(codepoint, bytes));
+  irs::utf8_utils::AppendChar32(out, codepoint);
 }
 
 std::optional<string_t> UnescapeHTML(Vector& result, const string_t& input,
@@ -165,17 +203,12 @@ static bool InetToVarcharCast(Vector& source, Vector& result, idx_t count,
       FlatVector::SetNull(result, i, true);
       continue;
     }
-    INET_IPAddress inet;
-    inet.type = (INET_IPAddressType)input.a_val;
-    inet.address = from_compatible_address(input.b_val, inet.type);
-    inet.mask = input.c_val;
-
-    char buffer[256];
+    const auto inet = AddressOf(input);
+    char buffer[INET_MAX_LENGTH + 2];
     auto text = JSON ? buffer + 1 : buffer;
-    const auto text_size = JSON ? sizeof(buffer) - 2 : sizeof(buffer);
-    size_t written = WITH_MASK ? cidr_to_string(&inet, text, text_size)
-                               : ipaddress_to_string(&inet, text, text_size);
-    if (JSON) {
+    size_t written =
+      WITH_MASK ? cidr_to_string(inet, text) : ipaddress_to_string(inet, text);
+    if constexpr (JSON) {
       buffer[0] = '"';
       buffer[written + 1] = '"';
       written += 2;
@@ -229,32 +262,31 @@ static bool TextToInet(Vector& text, idx_t count,
       continue;
     }
     const auto& input = entry.GetValue();
-    INET_IPAddress inet;
-    try {
-      inet = CIDR ? cidr_from_string(input.GetData(), input.GetSize())
-                  : ipaddress_from_string(input.GetData(), input.GetSize());
-    } catch (const std::exception&) {
-      HandleCastError::AssignError(
-        absl::StrCat("invalid input syntax for type ", CIDR ? "cidr" : "inet",
-                     ": \"", input.AsView(), "\""),
-        parameters);
+    const auto inet = CIDR ? cidr_from_string(input.AsView())
+                           : ipaddress_from_string(input.AsView());
+    if (!inet) {
+      const auto error =
+        irs::pg::InvalidSyntax(CIDR ? "cidr" : "inet", input.AsView());
+      HandleCastError::AssignError(error.errmsg, parameters, error.errcode);
       out.SetNull(row);
       success = false;
       continue;
     }
-    if (CIDR && ipaddress_has_host_bits(&inet)) {
+    if (CIDR && ipaddress_has_host_bits(*inet)) {
       const auto message =
         absl::StrCat("invalid cidr value: \"", input.AsView(), "\"");
       if (!parameters.error_message) {
-        throw Exception({{"detail", "Value has bits set to right of mask."}},
-                        ExceptionType::CONVERSION, message);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                        ERR_MSG(message),
+                        ERR_DETAIL("Value has bits set to right of mask."));
       }
-      HandleCastError::AssignError(message, parameters);
+      HandleCastError::AssignError(message, parameters,
+                                   ERRCODE_INVALID_TEXT_REPRESENTATION);
       out.SetNull(row);
       success = false;
       continue;
     }
-    out.Set(row, inet);
+    out.Set(row, *inet);
   }
   return success;
 }
@@ -291,23 +323,13 @@ struct StructToInetLocalState : public FunctionLocalState {
   std::unique_ptr<FunctionLocalState> to_text;
 };
 
-static std::unique_ptr<FunctionLocalState> InitChildCastLocalState(
-  CastLocalStateParameters& parameters, const BoundCastInfo& cast) {
-  if (!cast.HasFunction() || !cast.HasInitLocalState()) {
-    return nullptr;
-  }
-  CastLocalStateParameters child_parameters(parameters, cast.GetCastData());
-  return cast.InitLocalState(child_parameters);
-}
-
 static std::unique_ptr<FunctionLocalState> InitStructToInetLocalState(
   CastLocalStateParameters& parameters) {
   auto& cast_data = downCast<StructToInetCastData>(*parameters.cast_data);
   auto result = std::make_unique<StructToInetLocalState>();
-  result->to_fields = InitChildCastLocalState(parameters, cast_data.to_fields);
-  result->to_variant =
-    InitChildCastLocalState(parameters, cast_data.to_variant);
-  result->to_text = InitChildCastLocalState(parameters, cast_data.to_text);
+  result->to_fields = cast_data.to_fields.InitChildState(parameters);
+  result->to_variant = cast_data.to_variant.InitChildState(parameters);
+  result->to_text = cast_data.to_text.InitChildState(parameters);
   return std::move(result);
 }
 
@@ -334,14 +356,6 @@ static const char* InvalidInetReason(uint8_t ip_type, hugeint_t address,
     default:
       return "ip_type must be 1 (IPv4) or 2 (IPv6)";
   }
-}
-
-static bool HasHostBits(uint8_t ip_type, hugeint_t address, uint16_t mask) {
-  INET_IPAddress inet;
-  inet.type = static_cast<INET_IPAddressType>(ip_type);
-  inet.address = from_compatible_address(address, inet.type);
-  inet.mask = mask;
-  return ipaddress_has_host_bits(&inet);
 }
 
 template<bool CIDR>
@@ -371,14 +385,15 @@ static bool FieldsToInet(const StructToInetCastData& cast_data,
       InvalidInetReason(ip_type.GetValueUnsafe(), address.GetValueUnsafe(),
                         mask.GetValueUnsafe());
     if (!reason && CIDR &&
-        HasHostBits(ip_type.GetValueUnsafe(), address.GetValueUnsafe(),
-                    mask.GetValueUnsafe())) {
+        ipaddress_has_host_bits(
+          AddressOf({ip_type.GetValueUnsafe(), address.GetValueUnsafe(),
+                     mask.GetValueUnsafe()}))) {
       reason = "bits are set to the right of the mask";
     }
     if (reason) {
       HandleCastError::AssignError(
         absl::StrCat("Invalid ", CIDR ? "CIDR" : "INET", " value: ", reason),
-        parameters);
+        parameters, ERRCODE_INVALID_PARAMETER_VALUE);
       out.SetNull(row);
       success = false;
       continue;
@@ -499,120 +514,53 @@ static BoundCastInfo BindStructToInetCast(BindCastInput& input,
 
 static void HostFunction(DataChunk& args, ExpressionState& state,
                          Vector& result) {
-  INET_T::STRUCT_STATE st;
-  st.PrepareVector(args.data[0]);
-  auto result_data = FlatVector::GetDataMutable<string_t>(result);
-  char buffer[256];
-  for (idx_t i = 0; i < args.size(); i++) {
-    auto idx = st.main_data.sel->get_index(i);
-    if (!st.main_data.validity.RowIsValid(idx)) {
-      FlatVector::SetNull(result, i, true);
-      continue;
-    }
-    INET_T input;
-    if (!INET_T::ConstructType(st, i, input)) {
-      FlatVector::SetNull(result, i, true);
-      continue;
-    }
-    INET_IPAddress inet;
-    inet.type = (INET_IPAddressType)input.a_val;
-    inet.address = from_compatible_address(input.b_val, inet.type);
-    inet.mask = inet.type == INET_IP_ADDRESS_V4 ? 32 : 128;
+  GenericExecutor::ExecuteUnary<INET_T, PrimitiveType<string_t>>(
+    args.data[0], result, args.size(),
+    [&](INET_T input) -> PrimitiveType<string_t> {
+      input.c_val = FullMask(input.a_val);
+      char buffer[INET_MAX_LENGTH + 1];
+      const auto size = ipaddress_to_string(AddressOf(input), buffer);
+      if (size == 0) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Invalid IP address type"));
+      }
+      return StringVector::AddString(result, buffer, size);
+    });
+}
 
-    size_t len = ipaddress_to_string(&inet, buffer, sizeof(buffer));
-    if (len == 0) {
-      throw std::runtime_error("Could not write inet string");
-    }
-    if (len >= sizeof(buffer)) {
-      throw std::runtime_error("Could not write string");
-    }
-    result_data[i] = StringVector::AddString(result, buffer, len);
+static PrimitiveType<uint8_t> FamilyOf(INET_T input) {
+  switch (input.a_val) {
+    case INET_IP_ADDRESS_V4:
+      return 4;
+    case INET_IP_ADDRESS_V6:
+      return 6;
+    default:
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid IP address type"));
   }
 }
 
-static void FamilyFunction(DataChunk& args, ExpressionState& state,
-                           Vector& result) {
-  GenericExecutor::ExecuteUnary<INET_T, PrimitiveType<uint8_t>>(
-    args.data[0], result, args.size(),
-    [](INET_T input) -> PrimitiveType<uint8_t> {
-      switch ((INET_IPAddressType)input.a_val) {
-        case INET_IP_ADDRESS_V4:
-          return 4;
-        case INET_IP_ADDRESS_V6:
-          return 6;
-        default:
-          throw std::runtime_error("Invalid IP address type");
-      }
-    });
-}
-
-static void NetmaskFunction(DataChunk& args, ExpressionState& state,
-                            Vector& result) {
-  GenericExecutor::ExecuteUnary<INET_T, INET_T>(
-    args.data[0], result, args.size(), [](INET_T input) -> INET_T {
-      INET_IPAddress old_inet = {};
-      old_inet.type = (INET_IPAddressType)input.a_val;
-      old_inet.address = from_compatible_address(input.b_val, old_inet.type);
-      old_inet.mask = input.c_val;
-
-      // Apply the function
-      INET_IPAddress new_inet = ipaddress_netmask(&old_inet);
-
-      INET_T result;
-      result.a_val = (uint8_t)new_inet.type;
-      result.b_val = to_compatible_address(new_inet.address, new_inet.type);
-      result.c_val = new_inet.type == INET_IP_ADDRESS_V4 ? IPV4_DEFAULT_MASK
-                                                         : IPV6_DEFAULT_MASK;
-      return result;
-    });
+static INET_T NetmaskOf(INET_T input) {
+  const auto full = FullMask(input.a_val);
+  return WithAddress(
+    input, ipaddress_host_mask(input.a_val, 0) ^ HostMask(input), full);
 }
 
 static INET_T NetworkOf(INET_T input) {
-  INET_IPAddress old_inet = {};
-  old_inet.type = (INET_IPAddressType)input.a_val;
-  old_inet.address = from_compatible_address(input.b_val, old_inet.type);
-  old_inet.mask = input.c_val;
-
-  INET_IPAddress new_inet = ipaddress_network(&old_inet);
-
-  INET_T result;
-  result.a_val = (uint8_t)new_inet.type;
-  result.b_val = to_compatible_address(new_inet.address, new_inet.type);
-  result.c_val = new_inet.mask;
-  return result;
+  return WithAddress(input, AddressOf(input).address & ~HostMask(input),
+                     input.c_val);
 }
 
-static void NetworkFunction(DataChunk& args, ExpressionState& state,
-                            Vector& result) {
-  GenericExecutor::ExecuteUnary<INET_T, INET_T>(args.data[0], result,
-                                                args.size(), NetworkOf);
+static INET_T BroadcastOf(INET_T input) {
+  return WithAddress(input, AddressOf(input).address | HostMask(input),
+                     input.c_val);
 }
 
 static bool InetToCidrCast(Vector& source, Vector& result, idx_t count,
                            CastParameters& parameters) {
-  GenericExecutor::ExecuteUnary<INET_T, INET_T>(source, result, count,
-                                                NetworkOf);
-  return true;
-}
-
-static void BroadcastFunction(DataChunk& args, ExpressionState& state,
-                              Vector& result) {
   GenericExecutor::ExecuteUnary<INET_T, INET_T>(
-    args.data[0], result, args.size(), [](INET_T input) -> INET_T {
-      INET_IPAddress old_inet = {};
-      old_inet.type = (INET_IPAddressType)input.a_val;
-      old_inet.address = from_compatible_address(input.b_val, old_inet.type);
-      old_inet.mask = input.c_val;
-
-      // Apply the function
-      INET_IPAddress new_inet = ipaddress_broadcast(&old_inet);
-
-      INET_T result;
-      result.a_val = (uint8_t)new_inet.type;
-      result.b_val = to_compatible_address(new_inet.address, new_inet.type);
-      result.c_val = new_inet.mask;
-      return result;
-    });
+    source, result, count, [](INET_T input) { return NetworkOf(input); });
+  return true;
 }
 
 static INET_T AddImplementation(const INET_T& lhs, const hugeint_t& rhs) {
@@ -636,8 +584,9 @@ static INET_T AddImplementation(const INET_T& lhs, const hugeint_t& rhs) {
   if (lhs.a_val == INET_IP_ADDRESS_V4) {
     // Check if overflow ipv4
     if (address_out > uhugeint_t(0xffffffff)) {
-      throw OutOfRangeException(
-        "Cannot add to IPv4 Address: result out of range");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Cannot add to IPv4 Address: result out of range"));
     }
   }
 
@@ -647,257 +596,116 @@ static INET_T AddImplementation(const INET_T& lhs, const hugeint_t& rhs) {
   return result;
 }
 
-static void AddFunction(DataChunk& args, ExpressionState& state,
-                        Vector& result) {
-  GenericExecutor::ExecuteBinary<INET_T, PrimitiveType<hugeint_t>, INET_T>(
-    args.data[0], args.data[1], result, args.size(),
-    [](INET_T lhs, PrimitiveType<hugeint_t> rhs) -> INET_T {
-      return AddImplementation(lhs, rhs.val);
-    });
+static INET_T Add(INET_T lhs, PrimitiveType<hugeint_t> rhs) {
+  return AddImplementation(lhs, rhs.val);
 }
 
-static void SubtractFunction(DataChunk& args, ExpressionState& state,
-                             Vector& result) {
-  GenericExecutor::ExecuteBinary<INET_T, PrimitiveType<hugeint_t>, INET_T>(
-    args.data[0], args.data[1], result, args.size(),
-    [](INET_T lhs, PrimitiveType<hugeint_t> rhs) -> INET_T {
-      return AddImplementation(lhs, Hugeint::Negate(rhs.val));
-    });
+static INET_T AddReversed(PrimitiveType<hugeint_t> lhs, INET_T rhs) {
+  return AddImplementation(rhs, lhs.val);
 }
 
-static bool ContainsImplementation(const INET_T& lhs, const INET_T& rhs) {
-  if (lhs.a_val != rhs.a_val) {
-    return false;
-  }
-  INET_IPAddress lhs_inet;
-  lhs_inet.type = (INET_IPAddressType)lhs.a_val;
-  lhs_inet.address = from_compatible_address(lhs.b_val, lhs_inet.type);
-  lhs_inet.mask = lhs.c_val;
-
-  INET_IPAddress rhs_inet;
-  rhs_inet.type = (INET_IPAddressType)rhs.a_val;
-  rhs_inet.address = from_compatible_address(rhs.b_val, rhs_inet.type);
-  rhs_inet.mask = rhs.c_val;
-
-  INET_IPAddress lhs_network = ipaddress_network(&lhs_inet);
-  INET_IPAddress lhs_broadcast = ipaddress_broadcast(&lhs_inet);
-
-  INET_IPAddress rhs_network = ipaddress_network(&rhs_inet);
-  INET_IPAddress rhs_broadcast = ipaddress_broadcast(&rhs_inet);
-
-  // Set the output
-  const bool network_in_lower =
-    lhs_network.address.lower >= rhs_network.address.lower;
-  const bool network_in_upper =
-    lhs_network.address.upper >= rhs_network.address.upper;
-  const bool broadcast_in_lower =
-    lhs_broadcast.address.lower <= rhs_broadcast.address.lower;
-  const bool broadcast_in_upper =
-    lhs_broadcast.address.upper <= rhs_broadcast.address.upper;
-
-  return network_in_lower && network_in_upper && broadcast_in_lower &&
-         broadcast_in_upper;
+static INET_T Subtract(INET_T lhs, PrimitiveType<hugeint_t> rhs) {
+  return AddImplementation(lhs, Hugeint::Negate(rhs.val));
 }
 
-static void ContainsLeftFunction(DataChunk& args, ExpressionState& state,
-                                 Vector& result) {
-  GenericExecutor::ExecuteBinary<INET_T, INET_T, PrimitiveType<bool>>(
-    args.data[0], args.data[1], result, args.size(),
-    [](INET_T lhs, INET_T rhs) -> PrimitiveType<bool> {
-      return ContainsImplementation(lhs, rhs);
-    });
+static bool Contains(const INET_T& outer, const INET_T& inner) {
+  return outer.a_val == inner.a_val && outer.c_val <= inner.c_val &&
+         !(uhugeint_t(outer.b_val ^ inner.b_val) & ~HostMask(outer));
 }
 
-static void ContainsRightFunction(DataChunk& args, ExpressionState& state,
-                                  Vector& result) {
-  GenericExecutor::ExecuteBinary<INET_T, INET_T, PrimitiveType<bool>>(
-    args.data[0], args.data[1], result, args.size(),
-    [](INET_T lhs, INET_T rhs) -> PrimitiveType<bool> {
-      return ContainsImplementation(rhs, lhs);
-    });
+static PrimitiveType<bool> ContainedByOrEquals(INET_T lhs, INET_T rhs) {
+  return Contains(rhs, lhs);
 }
 
-static void StrictlyContainedByFunction(DataChunk& args, ExpressionState& state,
-                                        Vector& result) {
-  GenericExecutor::ExecuteBinary<INET_T, INET_T, PrimitiveType<bool>>(
-    args.data[0], args.data[1], result, args.size(),
-    [](INET_T lhs, INET_T rhs) -> PrimitiveType<bool> {
-      return lhs.c_val > rhs.c_val && ContainsImplementation(lhs, rhs);
-    });
+static PrimitiveType<bool> ContainsOrEquals(INET_T lhs, INET_T rhs) {
+  return Contains(lhs, rhs);
 }
 
-static void StrictlyContainsFunction(DataChunk& args, ExpressionState& state,
-                                     Vector& result) {
-  GenericExecutor::ExecuteBinary<INET_T, INET_T, PrimitiveType<bool>>(
-    args.data[0], args.data[1], result, args.size(),
-    [](INET_T lhs, INET_T rhs) -> PrimitiveType<bool> {
-      return rhs.c_val > lhs.c_val && ContainsImplementation(rhs, lhs);
-    });
+static PrimitiveType<bool> ContainedBy(INET_T lhs, INET_T rhs) {
+  return lhs.c_val > rhs.c_val && Contains(rhs, lhs);
 }
 
-static void OverlapsFunction(DataChunk& args, ExpressionState& state,
-                             Vector& result) {
-  GenericExecutor::ExecuteBinary<INET_T, INET_T, PrimitiveType<bool>>(
-    args.data[0], args.data[1], result, args.size(),
-    [](INET_T lhs, INET_T rhs) -> PrimitiveType<bool> {
-      return ContainsImplementation(lhs, rhs) ||
-             ContainsImplementation(rhs, lhs);
-    });
+static PrimitiveType<bool> StrictlyContains(INET_T lhs, INET_T rhs) {
+  return rhs.c_val > lhs.c_val && Contains(lhs, rhs);
 }
 
-static INET_T WithAddress(const INET_T& input, uhugeint_t address,
-                          uint16_t mask) {
-  INET_T result;
-  result.a_val = input.a_val;
-  result.b_val = to_compatible_address(
-    address, static_cast<INET_IPAddressType>(input.a_val));
-  result.c_val = mask;
-  return result;
+static PrimitiveType<bool> Overlaps(INET_T lhs, INET_T rhs) {
+  return lhs.c_val < rhs.c_val ? Contains(lhs, rhs) : Contains(rhs, lhs);
 }
 
-static void BitwiseNotFunction(DataChunk& args, ExpressionState& state,
-                               Vector& result) {
-  GenericExecutor::ExecuteUnary<INET_T, INET_T>(
-    args.data[0], result, args.size(), [](INET_T input) -> INET_T {
-      const auto type = static_cast<INET_IPAddressType>(input.a_val);
-      auto address = from_compatible_address(input.b_val, type);
-      if (type == INET_IP_ADDRESS_V4) {
-        address.upper = 0;
-        address.lower = ~address.lower & std::numeric_limits<uint32_t>::max();
-      } else {
-        address.upper = ~address.upper;
-        address.lower = ~address.lower;
-      }
-      return WithAddress(input, address, input.c_val);
-    });
+static INET_T BitwiseNot(INET_T input) {
+  return WithAddress(
+    input, AddressOf(input).address ^ ipaddress_host_mask(input.a_val, 0),
+    input.c_val);
 }
 
 template<bool IS_AND>
-static void BitwiseBinaryFunction(DataChunk& args, ExpressionState& state,
-                                  Vector& result) {
-  GenericExecutor::ExecuteBinary<INET_T, INET_T, INET_T>(
-    args.data[0], args.data[1], result, args.size(),
-    [](INET_T lhs, INET_T rhs) -> INET_T {
-      if (lhs.a_val != rhs.a_val) {
-        throw InvalidInputException("cannot %s inet values of different sizes",
-                                    IS_AND ? "AND" : "OR");
-      }
-      const auto type = static_cast<INET_IPAddressType>(lhs.a_val);
-      const auto left = from_compatible_address(lhs.b_val, type);
-      const auto right = from_compatible_address(rhs.b_val, type);
-      uhugeint_t address;
-      address.upper =
-        IS_AND ? left.upper & right.upper : left.upper | right.upper;
-      address.lower =
-        IS_AND ? left.lower & right.lower : left.lower | right.lower;
-      return WithAddress(lhs, address, std::max(lhs.c_val, rhs.c_val));
-    });
+static INET_T BitwiseBinary(INET_T lhs, INET_T rhs) {
+  if (lhs.a_val != rhs.a_val) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("cannot ", IS_AND ? "AND" : "OR",
+                            " inet values of different sizes"));
+  }
+  const auto left = AddressOf(lhs).address;
+  const auto right = AddressOf(rhs).address;
+  return WithAddress(lhs, IS_AND ? left & right : left | right,
+                     std::max(lhs.c_val, rhs.c_val));
 }
 
-static uint16_t FullMask(uint8_t ip_type) {
-  return ip_type == INET_IP_ADDRESS_V4 ? IPV4_DEFAULT_MASK : IPV6_DEFAULT_MASK;
-}
+static PrimitiveType<int32_t> MasklenOf(INET_T input) { return input.c_val; }
 
-static void MasklenFunction(DataChunk& args, ExpressionState& state,
-                            Vector& result) {
-  GenericExecutor::ExecuteUnary<INET_T, PrimitiveType<int32_t>>(
-    args.data[0], result, args.size(),
-    [](INET_T input) -> PrimitiveType<int32_t> { return input.c_val; });
-}
-
-static void HostmaskFunction(DataChunk& args, ExpressionState& state,
-                             Vector& result) {
-  GenericExecutor::ExecuteUnary<INET_T, INET_T>(
-    args.data[0], result, args.size(), [](INET_T input) -> INET_T {
-      INET_IPAddress inet;
-      inet.type = static_cast<INET_IPAddressType>(input.a_val);
-      inet.mask = input.c_val;
-      return WithAddress(input, ipaddress_host_mask(&inet),
-                         FullMask(input.a_val));
-    });
+static INET_T HostmaskOf(INET_T input) {
+  return WithAddress(input, HostMask(input), FullMask(input.a_val));
 }
 
 template<bool CIDR>
-static void SetMasklenFunction(DataChunk& args, ExpressionState& state,
-                               Vector& result) {
-  GenericExecutor::ExecuteBinary<INET_T, PrimitiveType<int32_t>, INET_T>(
-    args.data[0], args.data[1], result, args.size(),
-    [](INET_T input, PrimitiveType<int32_t> length) -> INET_T {
-      const int32_t full = FullMask(input.a_val);
-      const int32_t bits = length.val == -1 ? full : length.val;
-      if (bits < 0 || bits > full) {
-        throw InvalidInputException("invalid mask length: %d", bits);
-      }
-      input.c_val = static_cast<uint16_t>(bits);
-      return CIDR ? NetworkOf(input) : input;
-    });
+static INET_T SetMasklen(INET_T input, PrimitiveType<int32_t> length) {
+  const int32_t full = FullMask(input.a_val);
+  const int32_t bits = length.val == -1 ? full : length.val;
+  if (bits < 0 || bits > full) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("invalid mask length: ", bits));
+  }
+  input.c_val = static_cast<uint16_t>(bits);
+  return CIDR ? NetworkOf(input) : input;
 }
 
-static void SameFamilyFunction(DataChunk& args, ExpressionState& state,
-                               Vector& result) {
-  GenericExecutor::ExecuteBinary<INET_T, INET_T, PrimitiveType<bool>>(
-    args.data[0], args.data[1], result, args.size(),
-    [](INET_T lhs, INET_T rhs) -> PrimitiveType<bool> {
-      return lhs.a_val == rhs.a_val;
-    });
+static PrimitiveType<bool> SameFamily(INET_T lhs, INET_T rhs) {
+  return lhs.a_val == rhs.a_val;
 }
 
-static void MergeFunction(DataChunk& args, ExpressionState& state,
-                          Vector& result) {
-  GenericExecutor::ExecuteBinary<INET_T, INET_T, INET_T>(
-    args.data[0], args.data[1], result, args.size(),
-    [](INET_T lhs, INET_T rhs) -> INET_T {
-      if (lhs.a_val != rhs.a_val) {
-        throw InvalidInputException(
-          "cannot merge addresses from different families");
-      }
-      const auto type = static_cast<INET_IPAddressType>(lhs.a_val);
-      const auto left = from_compatible_address(lhs.b_val, type);
-      const auto right = from_compatible_address(rhs.b_val, type);
-      idx_t common;
-      if (type == INET_IP_ADDRESS_V4) {
-        common =
-          std::countl_zero(static_cast<uint32_t>(left.lower ^ right.lower));
-      } else if (left.upper != right.upper) {
-        common = std::countl_zero(left.upper ^ right.upper);
-      } else {
-        common = 64 + std::countl_zero(left.lower ^ right.lower);
-      }
-      lhs.c_val = static_cast<uint16_t>(
-        std::min<idx_t>(common, std::min(lhs.c_val, rhs.c_val)));
-      return NetworkOf(lhs);
-    });
+static INET_T Merge(INET_T lhs, INET_T rhs) {
+  if (lhs.a_val != rhs.a_val) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("cannot merge addresses from different families"));
+  }
+  const auto differ = uhugeint_t(lhs.b_val ^ rhs.b_val);
+  idx_t common;
+  if (lhs.a_val == INET_IP_ADDRESS_V4) {
+    common = std::countl_zero(static_cast<uint32_t>(differ.lower));
+  } else if (differ.upper != 0) {
+    common = std::countl_zero(differ.upper);
+  } else {
+    common = 64 + std::countl_zero(differ.lower);
+  }
+  lhs.c_val = static_cast<uint16_t>(
+    std::min<idx_t>(common, std::min(lhs.c_val, rhs.c_val)));
+  return NetworkOf(lhs);
 }
 
-static void DifferenceFunction(DataChunk& args, ExpressionState& state,
-                               Vector& result) {
-  GenericExecutor::ExecuteBinary<INET_T, INET_T, PrimitiveType<int64_t>>(
-    args.data[0], args.data[1], result, args.size(),
-    [](INET_T lhs, INET_T rhs) -> PrimitiveType<int64_t> {
-      if (lhs.a_val != rhs.a_val) {
-        throw InvalidInputException(
-          "cannot subtract inet values of different sizes");
-      }
-      const auto type = static_cast<INET_IPAddressType>(lhs.a_val);
-      const auto left = from_compatible_address(lhs.b_val, type);
-      const auto right = from_compatible_address(rhs.b_val, type);
-      const uint64_t borrow = left.lower < right.lower ? 1 : 0;
-      const auto lower = static_cast<int64_t>(left.lower - right.lower);
-      const uint64_t upper = left.upper - right.upper - borrow;
-      if (upper != (lower < 0 ? std::numeric_limits<uint64_t>::max() : 0)) {
-        throw OutOfRangeException("result is out of range");
-      }
-      return lower;
-    });
-}
-
-static void AddReversedFunction(DataChunk& args, ExpressionState& state,
-                                Vector& result) {
-  GenericExecutor::ExecuteBinary<PrimitiveType<hugeint_t>, INET_T, INET_T>(
-    args.data[0], args.data[1], result, args.size(),
-    [](PrimitiveType<hugeint_t> lhs, INET_T rhs) -> INET_T {
-      return AddImplementation(rhs, lhs.val);
-    });
+static PrimitiveType<int64_t> Difference(INET_T lhs, INET_T rhs) {
+  if (lhs.a_val != rhs.a_val) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("cannot subtract inet values of different sizes"));
+  }
+  const auto difference = AddressOf(lhs).address - AddressOf(rhs).address;
+  const auto lower = static_cast<int64_t>(difference.lower);
+  if (difference.upper !=
+      (lower < 0 ? std::numeric_limits<uint64_t>::max() : 0)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("result is out of range"));
+  }
+  return lower;
 }
 
 static void AppendCidrAbbrevV4(const uint8_t bytes[16], int bits,
@@ -982,32 +790,30 @@ static void AbbrevFunction(DataChunk& args, ExpressionState& state,
   GenericExecutor::ExecuteUnary<INET_T, PrimitiveType<string_t>>(
     args.data[0], result, args.size(),
     [&](INET_T input) -> PrimitiveType<string_t> {
-      INET_IPAddress inet;
-      inet.type = static_cast<INET_IPAddressType>(input.a_val);
-      inet.address = from_compatible_address(input.b_val, inet.type);
-      inet.mask = input.c_val;
-      if (!CIDR) {
-        char buffer[64];
-        return StringVector::AddString(
-          result, buffer, ipaddress_to_string(&inet, buffer, sizeof(buffer)));
-      }
-      uint8_t bytes[16] = {};
-      for (idx_t i = 0; i < 8; i++) {
-        if (inet.type == INET_IP_ADDRESS_V6) {
-          bytes[i] = static_cast<uint8_t>(inet.address.upper >> (56 - 8 * i));
-          bytes[8 + i] =
-            static_cast<uint8_t>(inet.address.lower >> (56 - 8 * i));
-        } else if (i < 4) {
-          bytes[i] = static_cast<uint8_t>(inet.address.lower >> (24 - 8 * i));
-        }
-      }
-      std::string text;
-      if (inet.type == INET_IP_ADDRESS_V6) {
-        AppendCidrAbbrevV6(bytes, inet.mask, text);
+      const auto inet = AddressOf(input);
+      if constexpr (!CIDR) {
+        char buffer[INET_MAX_LENGTH + 1];
+        return StringVector::AddString(result, buffer,
+                                       ipaddress_to_string(inet, buffer));
       } else {
-        AppendCidrAbbrevV4(bytes, inet.mask, text);
+        uint8_t bytes[16] = {};
+        for (idx_t i = 0; i < 8; i++) {
+          if (inet.type == INET_IP_ADDRESS_V6) {
+            bytes[i] = static_cast<uint8_t>(inet.address.upper >> (56 - 8 * i));
+            bytes[8 + i] =
+              static_cast<uint8_t>(inet.address.lower >> (56 - 8 * i));
+          } else if (i < 4) {
+            bytes[i] = static_cast<uint8_t>(inet.address.lower >> (24 - 8 * i));
+          }
+        }
+        std::string text;
+        if (inet.type == INET_IP_ADDRESS_V6) {
+          AppendCidrAbbrevV6(bytes, inet.mask, text);
+        } else {
+          AppendCidrAbbrevV4(bytes, inet.mask, text);
+        }
+        return StringVector::AddString(result, text);
       }
-      return StringVector::AddString(result, text);
     });
 }
 
@@ -1054,15 +860,12 @@ static idx_t WriteMalformedInetSortKey(data_ptr_t out,
 
 static idx_t WriteInetSortKey(data_ptr_t out, uint8_t ip_type,
                               hugeint_t compat_address, uint16_t mask) {
-  INET_IPAddress inet;
-  inet.type = static_cast<INET_IPAddressType>(ip_type);
-  inet.address = from_compatible_address(compat_address, inet.type);
-  inet.mask = mask;
+  const auto inet = AddressOf({ip_type, compat_address, mask});
   const bool is_v4 = IsInetSortKeyV4(ip_type, compat_address);
   if (!is_v4 && inet.type != INET_IP_ADDRESS_V6) {
     return WriteMalformedInetSortKey(out, &ip_type, &compat_address, &mask);
   }
-  const auto host = ipaddress_host_mask(&inet);
+  const auto host = ipaddress_host_mask(ip_type, mask);
   auto pos = out;
   *pos++ = ip_type;
   if (is_v4) {
@@ -1088,10 +891,9 @@ static bool IsFlatWithoutNulls(const Vector& vector, idx_t count) {
 static void WriteInetSortKey(VectorWriter<string_t>& writer, uint8_t ip_type,
                              hugeint_t compat_address, uint16_t mask) {
   auto& key = writer.WriteEmptyString(InetSortKeySize(ip_type, compat_address));
-  const auto size = WriteInetSortKey(data_ptr_cast(key.GetDataWriteable()),
-                                     ip_type, compat_address, mask);
+  [[maybe_unused]] const auto size = WriteInetSortKey(
+    data_ptr_cast(key.GetDataWriteable()), ip_type, compat_address, mask);
   D_ASSERT(size == key.GetSize());
-  (void)size;
   key.Finalize();
 }
 
@@ -1240,70 +1042,72 @@ void RegisterInet(BuiltinFunctions& loader) {
   // scalar functions
   loader.AddFunction(
     ScalarFunction("host", {inet_type}, LogicalType::VARCHAR, HostFunction));
-  loader.AddFunction(ScalarFunction("family", {inet_type},
-                                    LogicalType::UTINYINT, FamilyFunction));
+  loader.AddFunction(ScalarFunction(
+    "family", {inet_type}, LogicalType::UTINYINT, InetFunction<FamilyOf>));
   loader.AddFunction(
-    ScalarFunction("netmask", {inet_type}, inet_type, NetmaskFunction));
+    ScalarFunction("netmask", {inet_type}, inet_type, InetFunction<NetmaskOf>));
   loader.AddFunction(
-    ScalarFunction("network", {inet_type}, cidr_type, NetworkFunction));
-  loader.AddFunction(
-    ScalarFunction("broadcast", {inet_type}, inet_type, BroadcastFunction));
+    ScalarFunction("network", {inet_type}, cidr_type, InetFunction<NetworkOf>));
+  loader.AddFunction(ScalarFunction("broadcast", {inet_type}, inet_type,
+                                    InetFunction<BroadcastOf>));
   ScalarFunction add_fun("+", {inet_type, LogicalType::HUGEINT}, inet_type,
-                         AddFunction);
+                         InetFunction<Add>);
   add_fun.SetFallible();
   loader.AddFunction(add_fun);
   ScalarFunction subtract_fun("-", {inet_type, LogicalType::HUGEINT}, inet_type,
-                              SubtractFunction);
+                              InetFunction<Subtract>);
   subtract_fun.SetFallible();
   loader.AddFunction(subtract_fun);
-  loader.AddFunction(ScalarFunction(
-    "<<=", {inet_type, inet_type}, LogicalType::BOOLEAN, ContainsLeftFunction));
+  loader.AddFunction(ScalarFunction("<<=", {inet_type, inet_type},
+                                    LogicalType::BOOLEAN,
+                                    InetFunction<ContainedByOrEquals>));
   loader.AddFunction(
     ScalarFunction("subnet_contained_by_or_equals", {inet_type, inet_type},
-                   LogicalType::BOOLEAN, ContainsLeftFunction));
+                   LogicalType::BOOLEAN, InetFunction<ContainedByOrEquals>));
   loader.AddFunction(ScalarFunction(">>=", {inet_type, inet_type},
                                     LogicalType::BOOLEAN,
-                                    ContainsRightFunction));
+                                    InetFunction<ContainsOrEquals>));
   loader.AddFunction(
     ScalarFunction("subnet_contains_or_equals", {inet_type, inet_type},
-                   LogicalType::BOOLEAN, ContainsRightFunction));
+                   LogicalType::BOOLEAN, InetFunction<ContainsOrEquals>));
   loader.AddFunction(ScalarFunction("<<", {inet_type, inet_type},
                                     LogicalType::BOOLEAN,
-                                    StrictlyContainedByFunction));
+                                    InetFunction<ContainedBy>));
   loader.AddFunction(ScalarFunction(">>", {inet_type, inet_type},
                                     LogicalType::BOOLEAN,
-                                    StrictlyContainsFunction));
+                                    InetFunction<StrictlyContains>));
   loader.AddFunction(ScalarFunction("&&", {inet_type, inet_type},
-                                    LogicalType::BOOLEAN, OverlapsFunction));
+                                    LogicalType::BOOLEAN,
+                                    InetFunction<Overlaps>));
   loader.AddFunction(
-    ScalarFunction("~", {inet_type}, inet_type, BitwiseNotFunction));
+    ScalarFunction("~", {inet_type}, inet_type, InetFunction<BitwiseNot>));
   ScalarFunction and_fun("&", {inet_type, inet_type}, inet_type,
-                         BitwiseBinaryFunction<true>);
+                         InetFunction<BitwiseBinary<true>>);
   and_fun.SetFallible();
   loader.AddFunction(and_fun);
   ScalarFunction or_fun("|", {inet_type, inet_type}, inet_type,
-                        BitwiseBinaryFunction<false>);
+                        InetFunction<BitwiseBinary<false>>);
   or_fun.SetFallible();
   loader.AddFunction(or_fun);
   ScalarFunction add_reversed_fun("+", {LogicalType::HUGEINT, inet_type},
-                                  inet_type, AddReversedFunction);
+                                  inet_type, InetFunction<AddReversed>);
   add_reversed_fun.SetFallible();
   loader.AddFunction(add_reversed_fun);
   ScalarFunction difference_fun("-", {inet_type, inet_type},
-                                LogicalType::BIGINT, DifferenceFunction);
+                                LogicalType::BIGINT, InetFunction<Difference>);
   difference_fun.SetFallible();
   loader.AddFunction(difference_fun);
-  loader.AddFunction(ScalarFunction("masklen", {inet_type},
-                                    LogicalType::INTEGER, MasklenFunction));
-  loader.AddFunction(
-    ScalarFunction("hostmask", {inet_type}, inet_type, HostmaskFunction));
+  loader.AddFunction(ScalarFunction(
+    "masklen", {inet_type}, LogicalType::INTEGER, InetFunction<MasklenOf>));
+  loader.AddFunction(ScalarFunction("hostmask", {inet_type}, inet_type,
+                                    InetFunction<HostmaskOf>));
   ScalarFunctionSet set_masklen("set_masklen");
   ScalarFunction set_inet_masklen({inet_type, LogicalType::INTEGER}, inet_type,
-                                  SetMasklenFunction<false>);
+                                  InetFunction<SetMasklen<false>>);
   set_inet_masklen.SetFallible();
   set_masklen.AddFunction(set_inet_masklen);
   ScalarFunction set_cidr_masklen({cidr_type, LogicalType::INTEGER}, cidr_type,
-                                  SetMasklenFunction<true>);
+                                  InetFunction<SetMasklen<true>>);
   set_cidr_masklen.SetFallible();
   set_masklen.AddFunction(set_cidr_masklen);
   loader.AddFunction(set_masklen);
@@ -1314,9 +1118,10 @@ void RegisterInet(BuiltinFunctions& loader) {
     ScalarFunction({cidr_type}, LogicalType::VARCHAR, AbbrevFunction<true>));
   loader.AddFunction(abbrev);
   loader.AddFunction(ScalarFunction("inet_same_family", {inet_type, inet_type},
-                                    LogicalType::BOOLEAN, SameFamilyFunction));
+                                    LogicalType::BOOLEAN,
+                                    InetFunction<SameFamily>));
   ScalarFunction merge_fun("inet_merge", {inet_type, inet_type}, cidr_type,
-                           MergeFunction);
+                           InetFunction<Merge>);
   merge_fun.SetFallible();
   loader.AddFunction(merge_fun);
   loader.AddFunction(ScalarFunction("inet_sort_key", {inet_type},

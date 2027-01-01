@@ -48,7 +48,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/app/lifecycle.hpp"
@@ -247,7 +246,7 @@ void StartSettle(const std::shared_ptr<Target>& target,
         } catch (const std::exception& e) {
           failed = true;
           SDB_WARN(SEARCH, "error while settling Search index '", live->GetId(),
-                   "': ", duckdb::ErrorData{e}.RawMessage());
+                   "': ", e.what());
         }
       }
       lease.reset();
@@ -467,7 +466,7 @@ Clock::time_point RunMaintenanceTurn(Targets& targets, Tick& settled_commit) {
     } catch (const std::exception& e) {
       SDB_WARN(SEARCH,
                "could not start background compaction of Search index '",
-               store->GetId(), "': ", duckdb::ErrorData{e}.RawMessage());
+               store->GetId(), "': ", e.what());
       absl::MutexLock lock{&targets.mutex};
       target->state = TargetState::Idle;
       BackOff(*target);
@@ -511,8 +510,7 @@ yaclib::Future<> MaintenanceLoop() {
   } catch (const yaclib::StopException&) {
     SDB_TRACE(SEARCH, "maintenance loop stopped");
   } catch (const std::exception& ex) {
-    SDB_ERROR(SEARCH, "maintenance loop terminated by exception: ",
-              duckdb::ErrorData{ex}.RawMessage());
+    SDB_ERROR(SEARCH, "maintenance loop terminated by exception: ", ex.what());
   }
   {
     absl::MutexLock lock{&targets.wake_mutex};

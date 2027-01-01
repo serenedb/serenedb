@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/types/table_index.hpp"
 #include "server/parser/query_node.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/result_modifier.hpp"

@@ -25,16 +25,6 @@
 
 namespace sdb::network::http {
 
-// A codec failure is never expected; it must not be an assert, which compiles
-// out in release builds and would leave the drain loops spinning forever on a
-// sticky error. The session turns this into a 500 (or drops the connection
-// once the head is out).
-void ThrowCodecError(std::string_view coding, std::string_view detail) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INTERNAL_ERROR),
-    ERR_MSG("HTTP response compression (", coding, ") failed: ", detail));
-}
-
 void ThrowCorrupt(std::string_view coding, std::string_view detail) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
                   ERR_MSG("HTTP request body (", coding, "): ", detail));

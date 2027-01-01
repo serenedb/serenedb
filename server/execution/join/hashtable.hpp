@@ -25,14 +25,13 @@
 #include "iresearch/vector/vector.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
-#include "server/execution/collection/column_data_consumer.hpp"
-#include "server/execution/collection/partitioned_column_data.hpp"
 #include "server/execution/collection/partitioned_tuple_data.hpp"
 #include "server/execution/collection/tuple_data_iterator.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/join/chain_rule.hpp"
 #include "server/execution/join/perfect_hash_join_table.hpp"
+#include "server/execution/join/probe_spill.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/planner/operator/join_side.hpp"
 #include "server/planner/operator/join_type.hpp"
@@ -40,10 +39,7 @@
 namespace duckdb {
 
 class BufferManager;
-class BufferHandle;
 class ColumnDataCollection;
-struct ColumnDataAppendState;
-struct ClientConfig;
 struct ResidualPredicateInfo;
 class PhysicalHashJoin;
 
@@ -80,15 +76,13 @@ struct JoinHTScanState {
     idx_t output_column_count,
     TupleDataPinProperties properties = TupleDataPinProperties::ALREADY_PINNED)
     : iterator(collection, properties, chunk_idx_from, chunk_idx_to, false),
-      dictionary_gather_state(output_column_count),
-      offset_in_chunk(0),
-      chunks_done(0) {}
+      dictionary_gather_state(output_column_count) {}
 
   TupleDataChunkIterator iterator;
   DictionaryOwnershipCache dictionary_gather_state;
-  idx_t offset_in_chunk;
+  idx_t offset_in_chunk{0};
   //! The number of chunks that have been scanned entirely
-  idx_t chunks_done;
+  idx_t chunks_done{0};
 
  private:
   //! Implicit copying is not allowed
@@ -210,14 +204,9 @@ class JoinHashTable {
     }
   };
 
-#ifdef DUCKDB_HASH_ZERO
-  //! Verify salt when all hashes are 0
-  static constexpr const idx_t USE_SALT_THRESHOLD = 0;
-#else
   //! only compare salts with the ht entries if the capacity is larger than 8192
   //! so that it does not fit into the CPU cache
   static constexpr const idx_t USE_SALT_THRESHOLD = 8192;
-#endif
 
   struct CorrelatedKeys {
     CorrelatedKeys(std::span<const LogicalType> types, bool outer_can_be_null);
@@ -262,7 +251,7 @@ class JoinHashTable {
     TupleDataChunkState& key_state;
     //! Directly point to the entry in the hash table
     Vector pointers;
-    idx_t count;
+    idx_t count{0};
     SelectionVector sel_vector;
     SelectionVector chain_match_sel_vector;
     SelectionVector chain_no_match_sel_vector;
@@ -273,15 +262,15 @@ class JoinHashTable {
     // whether or not the given tuple has found a match
     std::unique_ptr<bool[]> found_match;
     JoinHashTable& ht;
-    bool finished;
-    bool is_null;
+    bool finished{false};
+    bool is_null{true};
     bool has_null_value_filter = false;
 
     // it records the RHS pointers for the result chunk
     Vector rhs_pointers;
     // it records the LHS sel vector for the result chunk
     SelectionVector lhs_sel_vector;
-    idx_t last_match_count;
+    idx_t last_match_count{0};
 
     // Thread-local probe match count, flushed when the current chunk's pointer
     // scan is exhausted.
@@ -356,8 +345,10 @@ class JoinHashTable {
     std::unique_ptr<ResidualPredicateProbeState> residual_state;
 
    public:
-    void AdvancePointers();
-    void AdvancePointers(const SelectionVector& sel, idx_t sel_count);
+    void AdvancePointers() { AdvancePointers(this->sel_vector, this->count); }
+    void AdvancePointers(const SelectionVector& sel, idx_t sel_count) {
+      count = ht.AdvancePointers(pointers, sel_vector, sel, sel_count);
+    }
     void GatherResult(Vector& result, const SelectionVector& sel_vector,
                       const idx_t count, const idx_t col_idx);
     idx_t ResolvePredicates(DataChunk& keys, DataChunk& probe_data,
@@ -367,7 +358,9 @@ class JoinHashTable {
 
  public:
   struct SharedState {
-    SharedState();
+    SharedState()
+      : keys_to_compare_sel(STANDARD_VECTOR_SIZE),
+        keys_no_match_sel(STANDARD_VECTOR_SIZE) {}
 
     SelectionVector keys_to_compare_sel;
     SelectionVector keys_no_match_sel;
@@ -376,7 +369,7 @@ class JoinHashTable {
   //! Mirrors GroupedAggregateHashTable::AggregateDictionaryState for the join
   //! probe path
   struct ProbeDictionaryState {
-    ProbeDictionaryState();
+    ProbeDictionaryState() : unique_entries(STANDARD_VECTOR_SIZE) {}
 
     //! The current dictionary vector id (if any)
     std::string dictionary_id;
@@ -408,7 +401,6 @@ class JoinHashTable {
     std::unique_ptr<bool[]> is_match;
     std::unique_ptr<bool[]> needs_next;
     DataChunk spill_hashes;
-    SelectionVector spill_false_sel;
     SelectionVector probe_filter_sel;
     std::unique_ptr<SelectivityStats> probe_filter_stats;
     //! Allocated only when the operator gates the compressed-probe paths on;
@@ -448,7 +440,7 @@ class JoinHashTable {
     std::shared_ptr<TupleDataLayout> published_layout,
     std::shared_ptr<const DictSurvivingInfo> dict_info_p = nullptr);
   //! True iff FinishInitWithLayout has populated layout-dependent state
-  bool IsLayoutFinalized() const { return layout_ptr.get() != nullptr; }
+  bool IsLayoutFinalized() const { return layout_ptr != nullptr; }
 
   //! Per-column index-width decision for the dict-surviving optimisation,
   //! consulted by the layout publisher on the first build chunk. Returns the
@@ -479,7 +471,7 @@ class JoinHashTable {
   void Merge(JoinHashTable& other);
   //! Combines the partitions in sink_collection into data_collection, as if it
   //! were not partitioned
-  void Unpartition();
+  void Unpartition() { data_collection = sink_collection->GetUnpartitioned(); }
   //! Allocate the pointer table for the probe
   void AllocatePointerTable(bool use_radix_layout = false);
   idx_t GetBucketShift() const { return bucket_shift; }
@@ -504,7 +496,9 @@ class JoinHashTable {
   //! Enable selective NULL refinement for an uncorrelated multi-column MARK
   //! join
   void InitializeUncorrelatedMarkJoin();
-  bool HasUncorrelatedMarkJoin() const;
+  bool HasUncorrelatedMarkJoin() const {
+    return bool(mark_join_info.uncorrelated_condition_rows);
+  }
   void InitializeCorrelatedMarkJoin();
   bool MarkCanBeUnknown() const;
   //! Construct a MARK result, including selective UNKNOWN refinement when
@@ -602,7 +596,7 @@ class JoinHashTable {
   //! initialize.
   idx_t capacity = DConstants::INVALID_INDEX;
   //! The total tuple size
-  idx_t tuple_size;
+  idx_t tuple_size{0};
   //! Next pointer offset in tuple, also used for the position of the hash,
   //! which then gets overwritten by the pointer
   idx_t pointer_offset;
@@ -611,9 +605,9 @@ class JoinHashTable {
   //! The join type of the HT
   JoinType join_type;
   //! Whether or not the HT has been finalized
-  bool finalized;
+  bool finalized{false};
   //! Whether or not any of the key elements contain NULL
-  bool has_null;
+  bool has_null{false};
   //! Whether or not to perform deduplication based on join_keys when building
   //! ht
   bool insert_duplicate_keys = true;
@@ -687,10 +681,10 @@ class JoinHashTable {
     optional_ptr<const SelectionVector>& current_sel);
   void Hash(DataChunk& keys, const SelectionVector& sel, idx_t count,
             Vector& hashes) const;
-  //! Combine the hashes of all equality keys after the first into the hashes of
-  //! the first
-  void CombineKeyHashes(DataChunk& keys, const SelectionVector& sel,
-                        idx_t count, Vector& hashes) const;
+  //! Hashes the keys into the first column of `hashes` and inserts each key
+  //! that has a Bloom filter into it
+  void HashForFilters(DataChunk& keys, const SelectionVector& sel, idx_t count,
+                      DataChunk& hashes) const;
 
   bool TryProbePerfectHashTable(ScanStructure& scan_structure, DataChunk& keys);
   bool CanUsePerfectDictionaryLookup() const;
@@ -831,56 +825,6 @@ class JoinHashTable {
   //===--------------------------------------------------------------------===//
   // External Join
   //===--------------------------------------------------------------------===//
-  struct ProbeSpillLocalAppendState {
-    ProbeSpillLocalAppendState() {}
-    //! Local partition and append state (if partitioned)
-    optional_ptr<PartitionedColumnData> local_partition;
-    optional_ptr<PartitionedColumnDataAppendState> local_partition_append_state;
-  };
-  //! ProbeSpill represents materialized probe-side data that could not be
-  //! probed during PhysicalHashJoin::Execute because the HashTable did not fit
-  //! in memory. The ProbeSpill is not partitioned if the remaining data can be
-  //! dealt with in just 1 more round of probing, otherwise it is radix
-  //! partitioned in the same way as the HashTable
-  struct ProbeSpill {
-   public:
-    ProbeSpill(JoinHashTable& ht, ClientContext& context,
-               const std::vector<LogicalType>& probe_types);
-
-   public:
-    //! Create a state for a new thread
-    ProbeSpillLocalAppendState RegisterThread();
-    //! Append a chunk to this ProbeSpill
-    void Append(DataChunk& chunk, ProbeSpillLocalAppendState& local_state);
-    //! Finalize by merging the thread-local accumulated data
-    void Finalize();
-
-   public:
-    //! Prepare the next probe round
-    void PrepareNextProbe();
-    //! Scans and consumes the ColumnDataCollection
-    std::unique_ptr<ColumnDataConsumer> consumer;
-
-   private:
-    JoinHashTable& ht;
-    absl::Mutex lock;
-    ClientContext& context;
-
-    //! The types of the probe DataChunks
-    const std::vector<LogicalType>& probe_types;
-    //! The column ids
-    std::vector<column_t> column_ids;
-
-    //! The partitioned probe data and append states
-    std::unique_ptr<PartitionedColumnData> global_partitions;
-    std::vector<std::unique_ptr<PartitionedColumnData>> local_partitions;
-    std::vector<std::unique_ptr<PartitionedColumnDataAppendState>>
-      local_partition_append_states;
-
-    //! The active probe data
-    std::unique_ptr<ColumnDataCollection> global_spill_collection;
-  };
-
   idx_t GetRadixBits() const { return radix_bits; }
 
   //! For a LOAD_FACTOR of 2.0, the HT is between 25% and 50% full
@@ -945,7 +889,9 @@ class JoinHashTable {
   void SetBuildBloomFilter(idx_t key_idx);
   void SetBloomFilterBudget(idx_t bytes) { bloom_filter_budget = bytes; }
 
-  std::shared_ptr<BloomFilter> GetBloomFilter(idx_t key_idx) const;
+  std::shared_ptr<BloomFilter> GetBloomFilter(idx_t key_idx) const {
+    return key_idx < bloom_filters.size() ? bloom_filters[key_idx] : nullptr;
+  }
   //! Hands an unpublished filter from a previous recursive iteration to the
   //! finalize-built filter path
   void SetRecycledBloomFilter(std::shared_ptr<BloomFilter> filter) {
@@ -1012,11 +958,17 @@ class JoinHashTable {
   //! Initialized "current_partitions" and "completed_partitions"
   void InitializePartitionMasks();
   //! How many partitions are currently active
-  idx_t CurrentPartitionCount() const;
+  idx_t CurrentPartitionCount() const {
+    return current_partition_count.load(std::memory_order_relaxed);
+  }
   //! Get the current partitions validity mask
-  const ValidityMask& GetCurrentPartitions() const;
+  const ValidityMask& GetCurrentPartitions() const {
+    return current_partitions;
+  }
   //! How many partitions are fully done
-  idx_t FinishedPartitionCount() const;
+  idx_t FinishedPartitionCount() const {
+    return finished_partition_count.load(std::memory_order_relaxed);
+  }
   //! Partition this HT
   void Repartition(JoinHashTable& global_ht);
 
@@ -1031,9 +983,8 @@ class JoinHashTable {
   //! Probe whatever we can, sink the rest into a thread-local HT
   void ProbeAndSpill(ScanStructure& scan_structure, DataChunk& probe_keys,
                      TupleDataChunkState& key_state, ProbeState& probe_state,
-                     DataChunk& probe_chunk, ProbeSpill& probe_spill,
-                     ProbeSpillLocalAppendState& spill_state,
-                     DataChunk& spill_chunk);
+                     DataChunk& probe_chunk, const ProbeSpill& probe_spill,
+                     ProbeSpill::Local& spill_local);
 
  private:
   //! Buffers reused across chunks to fill the per-key-column filters

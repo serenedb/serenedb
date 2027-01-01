@@ -15,9 +15,12 @@
 #include <vector>
 
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
 #include "server/formats/copy/rows_writer.hpp"
-#include "server/formats/csv/encoder.hpp"
+#include "server/formats/rows/writer.hpp"
 #include "server/formats/values/text.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/function/scalar/markdown/block_functions.hpp"
@@ -43,12 +46,10 @@ struct WriteMarkdownBindData final : public CopyRowsBindData {
   bool escape_newlines = true;
 
   // Common options
-  std::string null_value = "";
-  FileCompressionType compression = FileCompressionType::AUTO_DETECT;
-  std::optional<int64_t> compression_level;
+  std::string null_value;
 
   // Document mode options (mirror reader)
-  std::string frontmatter = "";  // Raw YAML or empty
+  std::string frontmatter;  // Raw YAML or empty
   std::string content_column = "content";
   std::string title_column = "title";
   std::string level_column = "level";
@@ -76,13 +77,6 @@ struct WriteMarkdownBindData final : public CopyRowsBindData {
   std::unique_ptr<CopyRowsEncoder> MakeEncoder(
     ClientContext& context) const final;
   void WriteHeader(ClientContext& context, message::Buffer& out) const final;
-  FileCompressionType Compression() const final { return compression; }
-  std::optional<int64_t> CompressionLevel() const final {
-    return compression_level;
-  }
-  bool WholeDocument() const final {
-    return markdown_mode == MarkdownMode::BLOCKS;
-  }
 };
 
 //===--------------------------------------------------------------------===//

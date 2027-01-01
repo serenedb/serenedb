@@ -65,7 +65,9 @@ class SortedRuns {
     }
     size_t Known(size_t input) const { return _ends[input] - Begin(input); }
 
-    Item At(size_t input, size_t row) const;
+    Item At(size_t input, size_t row) const {
+      return SortKeys().ItemOf(Begin(input) + row);
+    }
     void Locate(std::span<ordering::InputRows> rows, Item* to) const;
     void LoadLocated(std::span<const ordering::InputRows> rows,
                      Item* items) const;

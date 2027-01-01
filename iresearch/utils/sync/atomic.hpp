@@ -55,17 +55,6 @@ inline T LoadRacy(const T& source) {
 #endif
 }
 
-template<typename T>
-inline void FillRacy(T* target, idx_t count, T value) {
-#ifdef ABSL_HAVE_THREAD_SANITIZER
-  for (idx_t i = 0; i < count; i++) {
-    __atomic_store_n(target + i, value, __ATOMIC_RELAXED);
-  }
-#else
-  std::fill_n(target, count, value);
-#endif
-}
-
 //! NOTE: When repeatedly trying to atomically set a value in a loop, you can
 //! use as the loop condition:
 //! * std::atomic_compare_exchange_weak

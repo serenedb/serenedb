@@ -48,7 +48,7 @@ struct IcebergPartitionSpecField {
   //! Avro-compliance sanitization. Must be called after transform and source_id
   //! are set.
   void SetPartitionSpecFieldName(const std::string& column_name);
-  const std::string& GetPartitionSpecFieldName() const;
+  const std::string& GetPartitionSpecFieldName() const { return name; }
 
  private:
   //! Spec field name. Derived using the column source id, the raw transform
@@ -67,13 +67,15 @@ struct IcebergPartitionSpec {
     const rest_api_objects::PartitionSpec& spec, int32_t iceberg_version);
 
  public:
-  bool IsUnpartitioned() const;
+  bool IsUnpartitioned() const { return !IsPartitioned(); }
   bool IsPartitioned() const;
   optional_ptr<const IcebergPartitionSpecField> TryGetFieldBySourceId(
     idx_t source_id) const;
   rest_api_objects::PartitionSpec ToRESTObject() const;
   std::string FieldsToJSONString() const;
-  const std::vector<IcebergPartitionSpecField>& GetFields() const;
+  const std::vector<IcebergPartitionSpecField>& GetFields() const {
+    return fields;
+  }
   //! Spec compatibility: ordered source IDs, full transforms, and field names
   //! must match. Spec IDs and partition field IDs are ignored, like Java's
   //! PartitionSpec.compatibleWith.

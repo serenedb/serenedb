@@ -13,16 +13,14 @@
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression_map.hpp"
-#include "server/planner/expression/columnref.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include "server/planner/operator/aggregate.hpp"
 
 namespace duckdb {
 
 void CommonAggregateOptimizer::StandardVisitOperator(LogicalOperator& op) {
   VisitOperatorChildren(op);
-  if (!aggregate_map.empty()) {
-    VisitOperatorExpressions(op);
-  }
+  RebindColumns(op, aggregate_map);
 }
 
 void CommonAggregateOptimizer::VisitOperator(LogicalOperator& op) {
@@ -45,17 +43,6 @@ void CommonAggregateOptimizer::VisitOperator(LogicalOperator& op) {
   }
 }
 
-std::unique_ptr<Expression> CommonAggregateOptimizer::VisitReplace(
-  BoundColumnRefExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
-  // check if this column ref points to an aggregate that was remapped; if it
-  // does we remap it
-  auto entry = aggregate_map.find(expr.Binding());
-  if (entry != aggregate_map.end()) {
-    expr.BindingMutable() = entry->second;
-  }
-  return nullptr;
-}
-
 void CommonAggregateOptimizer::ExtractCommonAggregates(LogicalAggregate& aggr) {
   expression_map_t<ProjectionIndex> aggregate_remap;
   std::vector<std::unique_ptr<Expression>> kept_expressions;
@@ -66,8 +53,9 @@ void CommonAggregateOptimizer::ExtractCommonAggregates(LogicalAggregate& aggr) {
     ProjectionIndex new_index(kept_expressions.size());
     // volatile aggregates must not be deduplicated: each call is independent
     if (!expr->IsVolatile()) {
-      auto entry = aggregate_remap.find(*expr);
-      if (entry != aggregate_remap.end()) {
+      const auto [entry, inserted] =
+        aggregate_remap.try_emplace(ExpressionKey(*expr), new_index);
+      if (!inserted) {
         // aggregate already exists! we can remove this entry
         // we need to remap any references to this aggregate so they point to
         // the other aggregate
@@ -76,8 +64,6 @@ void CommonAggregateOptimizer::ExtractCommonAggregates(LogicalAggregate& aggr) {
         aggregate_map[original_binding] = new_binding;
         continue;
       }
-      // aggregate does not exist yet: add it to the map
-      aggregate_remap[*expr] = new_index;
     }
     if (new_index != original_index) {
       // this aggregate is not erased, however an aggregate BEFORE it has been

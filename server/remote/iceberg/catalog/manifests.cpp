@@ -27,6 +27,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/io/files/file_system.hpp"
@@ -164,7 +165,7 @@ IcebergManifestListEntry MergeBin(const IcebergWriter& writer, const Bin& bin) {
     }
     auto& entries = manifest->GetManifestEntries();
     irs::containers::ReserveMore(merged, entries.size());
-    std::move(entries.begin(), entries.end(), std::back_inserter(merged));
+    merged.append_range(std::views::as_rvalue(entries));
     entries.clear();
   }
   return RewriteManifest(writer,
@@ -332,7 +333,7 @@ void MergeManifests(const IcebergWriter& writer,
            manifest.GetManifestEntries().empty();
   });
   irs::containers::ReserveMore(manifests, merged.size());
-  std::move(merged.begin(), merged.end(), std::back_inserter(manifests));
+  manifests.append_range(std::views::as_rvalue(merged));
 }
 
 }  // namespace sdb::remote

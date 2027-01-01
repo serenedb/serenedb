@@ -20,6 +20,7 @@
 
 #include "server/remote/files/glob.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
@@ -32,9 +33,11 @@
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/glob.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/function/scalar/string/string_common.hpp"
 #include "server/remote/files/settings.hpp"
 
@@ -44,11 +47,8 @@ namespace {
 bool Throttled(const std::exception_ptr& error) {
   try {
     std::rethrow_exception(error);
-  } catch (const std::exception& ex) {
-    duckdb::ErrorData data{ex};
-    auto status = data.ExtraInfo().find("status_code");
-    return status != data.ExtraInfo().end() &&
-           (status->second == "429" || status->second == "503");
+  } catch (const SqlError& ex) {
+    return ex.Code() == ERRCODE_INSUFFICIENT_RESOURCES;
   } catch (...) {
     return false;
   }
@@ -61,6 +61,14 @@ void Interrupt(duckdb::optional_ptr<duckdb::ClientContext> context) {
 }
 
 }  // namespace
+
+bool IsGlob(std::string_view path) {
+  return path.find_first_of("*[\\") != std::string_view::npos;
+}
+
+std::string_view LiteralPrefix(std::string_view pattern) {
+  return pattern.substr(0, pattern.find_first_of("*?[\\"));
+}
 
 std::vector<std::string_view> SplitPath(std::string_view path) {
   return absl::StrSplit(path, '/', absl::SkipEmpty{});
@@ -110,36 +118,16 @@ duckdb::OpenFileInfo Describe(std::string path, const Listed& object) {
   return file;
 }
 
-class ListingGlob::Task final : public duckdb::BaseExecutorTask {
- public:
-  Task(duckdb::TaskExecutor& executor, const ListingGlob& glob,
-       const Entry& entry, Result& result)
-    : BaseExecutorTask{executor}, _glob{glob}, _entry{entry}, _result{result} {}
-
-  void ExecuteTask() final {
-    try {
-      _result.page = _glob.List(_entry.file.path, true, _entry.prefix->token);
-    } catch (...) {
-      _result.error = std::current_exception();
-    }
-  }
-
- private:
-  const ListingGlob& _glob;
-  const Entry& _entry;
-  Result& _result;
-};
-
 ListingGlob::ListingGlob(ListTarget target, std::string pattern,
                          duckdb::optional_ptr<duckdb::FileOpener> opener)
   : LazyMultiFileList{duckdb::FileOpener::TryGetClientContext(opener)},
     _target{std::move(target)},
     _pattern{std::move(pattern)},
     _max_concurrency{std::max<uint64_t>(
-      Setting<uint64_t>(opener, "s3_list_concurrency", kListConcurrency), 1)} {
+      Setting<duckdb::S3ListConcurrencySetting>(opener), 1)} {
   _parts = SplitPath(_pattern);
-  _shared = _pattern.substr(0, _pattern.find_first_of("*[\\"));
-  _recursive = Setting(opener, "s3_allow_recursive_globbing", true);
+  _shared = LiteralPrefix(_pattern);
+  _recursive = Setting<duckdb::S3AllowRecursiveGlobbingSetting>(opener);
 }
 
 bool ListingGlob::ExpandNextPath(
@@ -258,8 +246,15 @@ void ListingGlob::Prefetch(uint64_t limit) const {
     auto client = context;
     duckdb::TaskExecutor executor{*client, duckdb::TaskSchedulerType::ASYNC};
     for (size_t i = 0; i != pending.size(); ++i) {
-      executor.ScheduleTask(std::make_unique<Task>(
-        executor, *this, _entries[pending[i]], results[i]));
+      executor.ScheduleTask(
+        [this, &entry = _entries[pending[i]], &result = results[i]] {
+          try {
+            result.page = List(entry.file.path, true, entry.prefix->token);
+          } catch (...) {
+            result.error = std::current_exception();
+          }
+        },
+        "ListingTask");
     }
     executor.WorkOnTasks();
   }
@@ -337,13 +332,14 @@ void ListingGlob::ScanTop() const {
 bool ListDirectory(Store& store, std::string_view prefix, bool recursive,
                    bool markers,
                    duckdb::optional_ptr<duckdb::FileOpener> opener,
-                   const std::function<void(duckdb::OpenFileInfo&)>& callback) {
+                   absl::FunctionRef<void(duckdb::OpenFileInfo&)> callback) {
   const auto context = duckdb::FileOpener::TryGetClientContext(opener);
   auto child = [&](std::string_view key) {
     if (!absl::StartsWith(key, prefix)) {
-      throw duckdb::IOException(
-        "Malformed list response for \"%s\": \"%s\" is not below it",
-        store.Display(prefix), std::string{key});
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+        ERR_MSG("Malformed list response for \"", store.Display(prefix),
+                "\": \"", key, "\" is not below it"));
     }
     return std::string{key.substr(prefix.size())};
   };
@@ -364,9 +360,7 @@ bool ListDirectory(Store& store, std::string_view prefix, bool recursive,
     }
     for (const auto& common : page.prefixes) {
       auto name = child(common);
-      while (!name.empty() && name.back() == '/') {
-        name.pop_back();
-      }
+      name.resize(url::WithoutSlashes(name).size());
       if (name.empty()) {
         continue;
       }

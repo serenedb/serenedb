@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -31,6 +32,7 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/distinct.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace irs {
 
@@ -47,9 +49,9 @@ class HotChunkStats final {
                      duckdb::DistinctStatistics& out);
 
  private:
-  containers::FlatHashMap<const void*, duckdb::BaseStatistics> _full;
-  containers::FlatHashMap<const void*,
-                          std::unique_ptr<duckdb::DistinctStatistics>>
+  containers::NodeHashMap<const void*, std::optional<duckdb::BaseStatistics>>
+    _full;
+  containers::NodeHashMap<const void*, duckdb::DistinctStatistics>
     _full_distinct;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
 };

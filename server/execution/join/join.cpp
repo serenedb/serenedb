@@ -11,32 +11,41 @@
 
 #include "server/execution/join/join.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "server/execution/join/hash_join.hpp"
 #include "server/execution/pipeline/meta_pipeline.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
 
 namespace duckdb {
 
-PhysicalJoin::PhysicalJoin(PhysicalPlan& physical_plan, LogicalOperator& op,
-                           PhysicalOperatorType type, JoinType join_type,
-                           idx_t estimated_cardinality)
-  : CachingPhysicalOperator(physical_plan, type, op.types,
-                            estimated_cardinality),
-    join_type(join_type) {}
-
 bool PhysicalJoin::EmptyResultIfRHSIsEmpty() const {
-  // empty RHS with INNER, RIGHT or SEMI join means empty result set
-  switch (join_type) {
-    case JoinType::INNER:
-    case JoinType::RIGHT:
-    case JoinType::SEMI:
-    case JoinType::RIGHT_SEMI:
-    case JoinType::RIGHT_ANTI:
-      return true;
-    default:
-      return false;
+  // then no row of the LHS has a match
+  return DropsUnmatched(join_type, 0);
+}
+
+OperatorResultType PhysicalJoin::JoinEmptyRight(
+  DataChunk& left, DataChunk& result, bool has_null,
+  optional_ptr<const std::vector<idx_t>> left_columns) const {
+  if (EmptyResultIfRHSIsEmpty()) {
+    return OperatorResultType::FINISHED;
   }
+  const auto kept = left_columns ? left_columns->size() : left.ColumnCount();
+  for (idx_t i = 0; i < kept; i++) {
+    result.data[i].Reference(left.data[left_columns ? (*left_columns)[i] : i]);
+  }
+  for (idx_t i = kept; i < result.ColumnCount(); i++) {
+    ConstantVector::SetNull(result.data[i], count_t(left.size()));
+  }
+  if (join_type == JoinType::MARK && !has_null) {
+    auto& mark = result.data.back();
+    ConstantVector::SetNull(mark, false);
+    ConstantVector::GetData<bool>(mark)[0] = false;
+  }
+  result.SetCardinalityUnsafe(left.size());
+  return OperatorResultType::NEED_MORE_INPUT;
 }
 
 //===--------------------------------------------------------------------===//
@@ -101,16 +110,42 @@ void PhysicalJoin::BuildJoinPipelines(Pipeline& current,
   }
 }
 
-void PhysicalJoin::BuildPipelines(Pipeline& current,
-                                  MetaPipeline& meta_pipeline) {
-  PhysicalJoin::BuildJoinPipelines(current, meta_pipeline, *this);
+void PhysicalJoin::BuildSinkBothPipelines(Pipeline& current,
+                                          MetaPipeline& meta_pipeline,
+                                          std::string_view joins) {
+  D_ASSERT(children.size() == 2);
+  if (meta_pipeline.HasRecursiveCTE()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG(joins, " are not supported in recursive CTEs yet"));
+  }
+  op_state.reset();
+  sink_state.reset();
+
+  // becomes a source after both children fully sink their data
+  meta_pipeline.GetState().SetPipelineSource(current, *this);
+
+  // Create one child meta pipeline that will hold the LHS and RHS pipelines
+  auto& child_meta_pipeline =
+    meta_pipeline.CreateChildMetaPipeline(current, *this);
+
+  // Build out RHS first because that is the order the join planner expects.
+  auto rhs_pipeline = child_meta_pipeline.GetBasePipeline();
+  children[1].get().BuildPipelines(*rhs_pipeline, child_meta_pipeline);
+
+  // Build out LHS
+  auto& lhs_pipeline = child_meta_pipeline.CreatePipeline();
+  children[0].get().BuildPipelines(lhs_pipeline, child_meta_pipeline);
+
+  // Despite having the same sink, LHS and everything created after it need
+  // their own (same) PipelineFinishEvent
+  child_meta_pipeline.AddFinishEvent(lhs_pipeline);
 }
 
 std::vector<std::reference_wrapper<const PhysicalOperator>>
 PhysicalJoin::GetSources() const {
   auto result = children[0].get().GetSources();
   if (IsSource()) {
-    result.push_back(*this);
+    result.emplace_back(*this);
   }
   return result;
 }
@@ -130,7 +165,9 @@ std::vector<idx_t> PhysicalJoin::FillProjectionMap(
   } else {
     for (auto& entry : projection_map) {
       if (entry >= child_count) {
-        throw InternalException("Projection map entry %d out of range", entry);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Projection map entry ", entry.GetIndex(), " out of range"));
       }
       result.emplace_back(entry);
     }

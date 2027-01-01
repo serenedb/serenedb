@@ -45,7 +45,7 @@ If you know of another common problem, click the _Report content issue_ link bel
 An import or export of Parquet or CSV data much larger than the available memory can fail with an out-of-memory error:
 
 ```console
-Out of Memory Error: failed to allocate data of size ... (.../... used)
+Error: failed to allocate data of size ... (.../... used)
 ```
 
 If it does, check that the [`preserve_insertion_order` setting](../../reference/settings.md) is `false`, its default:

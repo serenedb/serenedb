@@ -28,6 +28,7 @@
 #include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/search/leaf/conjunction.hpp"
 #include "iresearch/search/match/ngram_matcher.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {

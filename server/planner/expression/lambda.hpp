@@ -22,7 +22,11 @@ class BoundLambdaExpression : public Expression {
  public:
   BoundLambdaExpression(ExpressionType type_p, LogicalType return_type_p,
                         std::shared_ptr<Expression> lambda_expr_p,
-                        idx_t parameter_count_p);
+                        idx_t parameter_count_p)
+    : Expression(type_p, ExpressionClass::BOUND_LAMBDA,
+                 std::move(return_type_p)),
+      lambda_expr(std::move(lambda_expr_p)),
+      parameter_count(parameter_count_p) {}
 
  public:
   optional_ptr<const Expression> LambdaExpr() const {
@@ -45,7 +49,6 @@ class BoundLambdaExpression : public Expression {
     return captures;
   }
   idx_t ParameterCount() const { return parameter_count; }
-  idx_t& ParameterCountMutable() { return parameter_count; }
   const std::vector<Identifier>& ParameterNames() const {
     return parameter_names;
   }
@@ -55,6 +58,7 @@ class BoundLambdaExpression : public Expression {
 
   std::string ToString() const override;
   bool Equals(const BaseExpression& other) const override;
+  void HashNode(absl::Hasher& hasher) const override;
   std::unique_ptr<Expression> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;

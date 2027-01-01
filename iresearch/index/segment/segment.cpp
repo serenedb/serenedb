@@ -37,7 +37,9 @@
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/sync/group_commit.hpp"
@@ -88,12 +90,13 @@ void CompactFiles(duckdb::FileSystem& fs, std::string_view root,
   }
   try {
     SDB_IF_FAILURE("Segment::CompactOutOfMemory") {
-      throw duckdb::OutOfMemoryException("intentional debug error");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+                      ERR_MSG("intentional debug error"));
     }
     fs.Compact(paths);
-  } catch (const duckdb::OutOfMemoryException& e) {
+  } catch (const InsufficientResources& error) {
     SDB_DEBUG(IRESEARCH, "Keeping segment '", name,
-              "' in blocks: ", duckdb::ErrorData{e}.RawMessage());
+              "' in blocks: ", error.Message());
   }
 }
 
@@ -148,7 +151,8 @@ std::shared_ptr<const Segment> OpenWritten(
       WriteSegmentColumns(out, keep_columns ? kept.from->Reader() : *columns);
       WriteSegmentIndex(out, keep_index ? kept_index : index.meta);
     },
-    docs < DEFAULT_ROW_GROUP_SIZE ? compression::kLz4 : compression::kLz4Hc3);
+    docs < duckdb::DEFAULT_ROW_GROUP_SIZE ? compression::kLz4
+                                          : compression::kLz4Hc3);
   const auto written = tracker.Kinds();
   auto files = tracker.Written(id);
   if (kept.from) {

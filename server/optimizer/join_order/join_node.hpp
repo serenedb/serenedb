@@ -11,6 +11,10 @@
 
 #pragma once
 
+#include <functional>
+#include <vector>
+
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/optimizer/join_order/join_relation_set.hpp"
 
 namespace duckdb {
@@ -26,11 +30,26 @@ class DPJoinNode {
              optional_ptr<JoinOrderOperator> join_operator,
              std::vector<std::reference_wrapper<JoinPredicate>> predicates,
              bool generated_cross_product, JoinRelationSet& left,
-             JoinRelationSet& right, double cost);
+             JoinRelationSet& right, double cost)
+    : set(set),
+      join_operator(join_operator),
+      predicates(std::move(predicates)),
+      generated_cross_product(generated_cross_product),
+      is_leaf(false),
+      left_set(left),
+      right_set(right),
+      cost(cost) {}
   //! Create a leaf node in the join tree
   //! set cost to 0 for leaf nodes
   //! cost will be the cost to *produce* an intermediate table
-  explicit DPJoinNode(JoinRelationSet& set);
+  explicit DPJoinNode(JoinRelationSet& set)
+    : set(set),
+      join_operator(nullptr),
+      generated_cross_product(false),
+      is_leaf(true),
+      left_set(set),
+      right_set(set),
+      cost(0) {}
 
  public:
   //! Represents a node in the join plan

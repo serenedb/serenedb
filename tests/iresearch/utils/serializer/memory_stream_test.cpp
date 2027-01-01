@@ -25,7 +25,7 @@
 #include <utility>
 
 #include "iresearch/io/cache/memory_reader.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -77,13 +77,13 @@ TEST(memory_stream_test, borrowed_buffer_has_fixed_capacity) {
   duckdb::MemoryStream stream{buffer.data(), buffer.size()};
   stream.Write<uint64_t>(1);
   stream.Write<uint64_t>(2);
-  ASSERT_THROW(stream.Write<uint8_t>(3), duckdb::SerializationException);
+  ASSERT_THROW(stream.Write<uint8_t>(3), irs::InternalError);
   ASSERT_EQ(stream.GetPosition(), buffer.size());
   ASSERT_EQ(stream.GetData(), buffer.data());
   stream.Rewind();
   ASSERT_EQ(stream.Read<uint64_t>(), 1);
   ASSERT_EQ(stream.Read<uint64_t>(), 2);
-  ASSERT_THROW(stream.Read<uint8_t>(), duckdb::SerializationException);
+  ASSERT_THROW(stream.Read<uint8_t>(), irs::DataCorrupted);
 
   duckdb::MemoryStream moved{std::move(stream)};
   ASSERT_EQ(moved.GetPosition(), buffer.size());
@@ -121,16 +121,15 @@ TEST(memory_stream_test, varints_at_buffer_end) {
     ASSERT_EQ(exact.ReadVarint<int64_t>(), static_cast<int64_t>(value));
   }
   ASSERT_EQ(exact.GetPosition(), written);
-  ASSERT_THROW(exact.ReadVarint<uint64_t>(), duckdb::SerializationException);
+  ASSERT_THROW(exact.ReadVarint<uint64_t>(), irs::DataCorrupted);
 
   std::array<uint8_t, 32> endless;
   endless.fill(0xFF);
   duckdb::MemoryStream corrupt{endless.data(), endless.size()};
-  ASSERT_THROW(corrupt.ReadVarint<uint64_t>(), duckdb::IOException);
+  ASSERT_THROW(corrupt.ReadVarint<uint64_t>(), irs::DataCorrupted);
   // A truncated varint runs out of input before it can exceed the length limit.
   duckdb::MemoryStream truncated{endless.data(), 5};
-  ASSERT_THROW(truncated.ReadVarint<uint64_t>(),
-               duckdb::SerializationException);
+  ASSERT_THROW(truncated.ReadVarint<uint64_t>(), irs::DataCorrupted);
 }
 
 TEST(memory_stream_test, memory_reader_positions_and_bounds) {
@@ -169,8 +168,7 @@ TEST(memory_stream_test, memory_reader_positions_and_bounds) {
   ASSERT_EQ(std::memcmp(tail.data(), buffer.data() + 60, 4), 0);
   ASSERT_EQ(in.Position(), buffer.size());
   in.Seek(60);
-  ASSERT_THROW(in.ReadData(tail.data(), tail.size()),
-               duckdb::DataCorruptionException);
+  ASSERT_THROW(in.ReadData(tail.data(), tail.size()), irs::DataCorrupted);
   ASSERT_EQ(in.Position(), 60);
 }
 

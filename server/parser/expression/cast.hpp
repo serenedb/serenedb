@@ -39,16 +39,17 @@ class CastExpression : public ParsedExpression {
  public:
   const TypeExpression& TargetType() const { return *cast_type; }
   auto& GetTargetType(this auto& self) { return self.cast_type; }
-  TypeExpression& TargetTypeMutable() { return *cast_type; }
 
   const ParsedExpression& Child() const { return *child; }
   std::unique_ptr<ParsedExpression>& ChildMutable() { return child; }
   bool IsTryCast() const { return try_cast; }
 
-  std::string ToString() const override;
+  std::string ToString() const override {
+    return ToString<CastExpression, ParsedExpression>(*this);
+  }
 
   bool Equals(const ParsedExpression& other) const override;
-  hash_t NodeHash() const override;
+  absl::HashState HashTo(absl::HashState state) const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;
 
@@ -73,7 +74,8 @@ class CastExpression : public ParsedExpression {
   std::unique_ptr<TypeExpression> cast_type;
 
  private:
-  CastExpression();
+  CastExpression()
+    : ParsedExpression(ExpressionType::OPERATOR_CAST, ExpressionClass::CAST) {}
 };
 
 }  // namespace duckdb

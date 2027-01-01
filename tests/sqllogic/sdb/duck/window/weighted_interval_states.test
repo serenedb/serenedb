@@ -1,0 +1,27 @@
+query
+WITH batches AS (
+    SELECT seq, copies, sum(duration) EXPORT_STATE AS partial
+    FROM (VALUES (1, 2, INTERVAL '1 month 2 days 3 hours'),
+                 (2, 3, INTERVAL '-1 month 1 day -1 hour'),
+                 (3, 4, NULL), (4, 0, INTERVAL '10 years'),
+                 (5, 3, INTERVAL '2 days 00:00:00.123456')) AS t(seq, copies, duration)
+    GROUP BY seq, copies
+), totals AS (
+    SELECT seq, finalize(combine_aggr(partial, copies) OVER (
+        ORDER BY seq ROWS BETWEEN 1 PRECEDING AND CURRENT ROW
+    )) AS total
+    FROM batches
+)
+SELECT seq, extract(month FROM total)::INT AS months,
+       extract(day FROM total)::INT AS days,
+       extract(hour FROM total)::INT AS hours,
+       extract(microseconds FROM total)::INT AS micros
+FROM totals
+ORDER BY seq;
+----
+seq	months	days	hours	micros
+1	2	4	6	0
+2	-1	7	3	0
+3	-3	3	-3	0
+4	NULL	NULL	NULL	NULL
+5	0	6	0	370368

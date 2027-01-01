@@ -1,0 +1,29 @@
+control substitution on
+
+statement ok
+SET threads = 4;
+
+statement ok
+SET SESSION preserve_insertion_order = false;
+
+query
+WITH pings AS (
+    SELECT i AS tick, struct_pack(geom := ST_Point(1, 2)) AS hook
+    FROM range(131073) AS pudge(i)
+)
+SELECT hex(ST_AsMVT(hook, 'mid', 256) FILTER (WHERE tick IN (0, 65536, 131072))) AS missed,
+       hex(ST_AsMVT(hook, 'mid', 256) FILTER (WHERE tick = 131072)) AS landed
+FROM pings;
+----
+missed	landed
+1A2578020A036D6964120718012203090204120718012203090204120718012203090204288002	1A1378020A036D6964120718012203090204288002
+
+foreach id_type TINYINT SMALLINT
+
+statement error
+SELECT ST_AsMVT(struct_pack(g := ST_Point(1, 2), id := 1::${id_type}), 'mid', 256, 'g', 'id');
+----
+db error: ERROR: ST_AsMVT: feature id column must be of type INTEGER or BIGINT
+
+
+endloop

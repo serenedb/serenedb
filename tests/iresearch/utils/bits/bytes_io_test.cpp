@@ -22,13 +22,14 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 
 template<typename T>
 void VencodeFromArray(T expected_value, size_t expected_length) {
-  ASSERT_EQ(expected_length, irs::bytes_io<T>::vsize(expected_value));
+  ASSERT_EQ(expected_length, duckdb::EncodingUtil::LEB128Size(expected_value));
   irs::byte_type buf[irs::bytes_io<T>::kMaxVSize]{};
 
   auto* end = buf;

@@ -40,6 +40,7 @@
 #include "iresearch/index/flush_order.hpp"
 #include "iresearch/index/inverter/posting_log.hpp"
 #include "iresearch/index/inverter/term_dictionary.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/empty.hpp"
@@ -74,6 +75,7 @@ class FieldInverter : util::Noncopyable {
 
   const auto& Meta() const noexcept { return _meta; }
   std::string_view Error() const noexcept { return _error; }
+  int ErrorCode() const noexcept { return _errcode; }
   doc_id_t LastDoc() const noexcept { return _state.last_doc; }
   const TermDictionary& Dictionary() const noexcept { return _dict; }
 
@@ -455,6 +457,7 @@ class FieldInverter : util::Noncopyable {
     if (last_pos > pos_limits::max()) [[unlikely]] {
       _error = absl::StrCat("the document has more than ", pos_limits::max(),
                             " token positions");
+      _errcode = ERRCODE_PROGRAM_LIMIT_EXCEEDED;
       return false;
     }
     return true;
@@ -537,6 +540,7 @@ class FieldInverter : util::Noncopyable {
       [[unlikely]] {
       _error = absl::StrCat("the document has more than ",
                             std::numeric_limits<int32_t>::max(), " tokens");
+      _errcode = ERRCODE_PROGRAM_LIMIT_EXCEEDED;
       return false;
     }
     return true;
@@ -746,6 +750,7 @@ class FieldInverter : util::Noncopyable {
   uint32_t _dict_size = 0;
   uint32_t _fill_entry = kNoEntry;
   uint32_t _fill_last_start = 0;
+  mutable int _errcode = ERRCODE_INTERNAL_ERROR;
   bool _one_to_one = false;
   bool _dense_pos = true;
   DocState _state;

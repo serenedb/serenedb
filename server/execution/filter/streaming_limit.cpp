@@ -21,18 +21,6 @@
 
 namespace duckdb {
 
-PhysicalStreamingLimit::PhysicalStreamingLimit(PhysicalPlan& physical_plan,
-                                               std::vector<LogicalType> types,
-                                               BoundLimitNode limit_val_p,
-                                               BoundLimitNode offset_val_p,
-                                               idx_t estimated_cardinality,
-                                               bool parallel)
-  : PhysicalOperator(physical_plan, PhysicalOperatorType::STREAMING_LIMIT,
-                     std::move(types), estimated_cardinality),
-    limit_val(std::move(limit_val_p)),
-    offset_val(std::move(offset_val_p)),
-    parallel(parallel) {}
-
 //===--------------------------------------------------------------------===//
 // Operator
 //===--------------------------------------------------------------------===//
@@ -119,27 +107,10 @@ OperatorResultType PhysicalStreamingLimit::Execute(
   return OperatorResultType::NEED_MORE_INPUT;
 }
 
-OrderPreservationType PhysicalStreamingLimit::OperatorOrder() const {
-  return OrderPreservationType::FIXED_ORDER;
-}
-
-bool PhysicalStreamingLimit::ParallelOperator() const { return parallel; }
-
 InsertionOrderPreservingMap<std::string>
 PhysicalStreamingLimit::ParamsToString() const {
   InsertionOrderPreservingMap<std::string> result;
-  if (limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-    result["Limit"] = absl::StrCat(limit_val.GetConstantValue());
-  } else if (limit_val.Type() == LimitNodeType::CONSTANT_PERCENTAGE) {
-    result["Limit"] =
-      absl::StrFormat("%f%%", limit_val.GetConstantPercentage());
-  }
-  if (offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-    auto offset = offset_val.GetConstantValue();
-    if (offset > 0) {
-      result["Offset"] = absl::StrCat(offset);
-    }
-  }
+  PhysicalLimit::AddLimitParams(result, limit_val, offset_val);
   SetEstimatedCardinality(result, estimated_cardinality);
   return result;
 }

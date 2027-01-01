@@ -37,30 +37,10 @@ static std::unique_ptr<FunctionData> ListTransformBind(
                                          has_index);
 }
 
-static LogicalType ListTransformBindLambda(
-  ClientContext& context, std::span<const LogicalType> function_child_types,
-  const idx_t parameter_idx,
-  optional_ptr<BindLambdaContext> bind_lambda_context) {
-  return LambdaFunctions::BindBinaryChildren(function_child_types,
-                                             parameter_idx);
-}
-
 ScalarFunction ListTransformFun::GetFunction() {
-  ScalarFunction fun({}, LogicalType::LIST(LogicalType::ANY),
-                     LambdaFunctions::ListTransformFunction, ListTransformBind,
-                     nullptr, LambdaFunctions::ListLambdaInitLocalState);
-  fun.GetSignature()
-    .AddParameter("list", LogicalType::LIST(LogicalType::ANY))
-    .AddParameter("lambda", LogicalType::LAMBDA);
-
-  fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  fun.SetSerializeCallback(ListLambdaBindData::Serialize);
-  fun.SetDeserializeCallback(ListLambdaBindData::Deserialize);
-  fun.SetBindLambdaCallback(ListTransformBindLambda);
-  // the lambda expression that is executed for every element can throw
-  fun.SetFallible();
-
-  return fun;
+  return LambdaFunctions::ForElements(LogicalType::LIST(LogicalType::ANY),
+                                      LambdaFunctions::ListTransformFunction,
+                                      ListTransformBind);
 }
 
 }  // namespace duckdb

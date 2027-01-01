@@ -239,6 +239,8 @@ It is possible to refer to multiple attributes from the `LATERAL` subquery. Usin
 
 </div>
 
+A lateral subquery is joined with `CROSS JOIN`, `JOIN` or `LEFT JOIN`. The `ON` condition can hold subqueries too, and they can read both sides of the join.
+
 <DocCallout type="tip">
 SereneDB detects when `LATERAL` joins should be used, making the use of the `LATERAL` keyword optional.
 </DocCallout>

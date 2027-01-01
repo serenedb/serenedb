@@ -1,0 +1,62 @@
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY spectator AS split_text() WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE replays (tick INT PRIMARY KEY, message TEXT) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX commentary ON replays USING inverted (tick, message spectator);
+
+statement count 512
+INSERT INTO replays SELECT i, 'Pudge hook' FROM range(1, 1025, 2) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) replays;
+
+statement count 512
+INSERT INTO replays SELECT i, 'Pudge missed hook' FROM range(2, 1025, 2) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) replays;
+
+statement count 6
+DELETE FROM replays WHERE tick IN (1, 2, 511, 512, 1023, 1024);
+
+statement count 2
+UPDATE replays SET message = CASE tick WHEN 322 THEN 'hook hook' ELSE 'Chinchopa missed hook' END
+WHERE tick IN (321, 322);
+
+statement ok
+VACUUM (FLUSH_TABLE) replays;
+
+statement ok
+SET sdb_faults = 'irs::PostingsStepBudget';
+
+statement ok
+VACUUM (COMPACT_TABLE) replays;
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT count(*) AS landed, sum(tick) AS ticks FROM commentary
+WHERE message @@ ts_phrase('Pudge', 'hook');
+----
+landed	ticks
+508	260288
+
+query
+SELECT count(*) AS missed, sum(tick) AS ticks FROM commentary
+WHERE message @@ ts_phrase('missed', 'hook');
+----
+missed	ticks
+509	261117
+
+query
+SELECT tick FROM commentary WHERE message @@ ts_phrase('hook', 'hook');
+----
+tick
+322

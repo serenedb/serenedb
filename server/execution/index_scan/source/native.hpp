@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/container/btree_map.h>
+
 #include <memory>
 #include <optional>
 #include <span>
@@ -89,7 +91,8 @@ class NativeIndexSource final : public ViewIndexSourceBase {
   void ListFiles(duckdb::ClientContext& context,
                  const search::FileManifest& manifest);
   duckdb::MultiFileOptions FindFileOptions(
-    duckdb::ClientContext& context, std::span<const AskedColumn> columns) const;
+    duckdb::ClientContext& context, std::span<const AskedColumn> columns,
+    const absl::btree_map<std::string, std::string>& partitions) const;
   void ListColumns(duckdb::ClientContext& context, const LookupColumns& columns,
                    const duckdb::TableFilterSet* filters);
   // Drops the filters of non-lookup slots (e.g. the score) that have no source

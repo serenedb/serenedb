@@ -28,7 +28,7 @@ class Vector;
 
 class DeltaByteArrayDecoder {
  public:
-  explicit DeltaByteArrayDecoder(ColumnReader& reader);
+  explicit DeltaByteArrayDecoder(ColumnReader& reader) : reader(reader) {}
 
  public:
   void InitializePage();

@@ -1,0 +1,77 @@
+statement ok
+CREATE TABLE minimap (hero text, spot GEOMETRY);
+
+
+statement ok
+INSERT INTO minimap VALUES
+    ('Pudge', 'POINT ZM (7 9 0 322)'),
+    ('Chinchopa', 'POINT M (7 9 9001)'),
+    ('Roshan', 'POINT (8 9)'),
+    ('Techies', 'LINESTRING (0 0,7 9)'),
+    ('Riki', 'POINT EMPTY'),
+    ('Missing mid', NULL);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) minimap;
+
+
+query
+SELECT hero, vertex_extract(spot, 'z')::int AS height, vertex_extract(spot, 'm')::int AS bounty
+FROM minimap WHERE ST_Intersects_Extent(spot, spot)
+ORDER BY hero;
+----
+hero	height	bounty
+Chinchopa	NULL	9001
+Pudge	0	322
+Roshan	NULL	NULL
+Techies	NULL	NULL
+
+
+query
+SELECT vertex_extract(spot, 'x')::int AS lane, count(*) AS heroes
+FROM minimap
+GROUP BY vertex_extract(spot, 'x')
+ORDER BY lane NULLS LAST;
+----
+lane	heroes
+7	2
+8	1
+NULL	3
+
+
+query
+SELECT count(*) AS spotted FROM minimap
+WHERE ST_Intersects_Extent('POLYGON EMPTY'::GEOMETRY, spot);
+----
+spotted
+0
+
+
+query
+SELECT hero FROM minimap
+WHERE ST_Intersects_Extent(ST_Reverse(spot), 'POINT (7 9)'::GEOMETRY)
+ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+Techies
+
+
+statement ok
+PREPARE reveal AS SELECT ST_CRS(ST_SetCRS($1, $2)) AS chart, ST_AsText(ST_SetCRS($1, $2)) AS spot;
+
+
+query
+EXECUTE reveal('POINT (7 9)', 'OGC:CRS84');
+----
+chart	spot
+OGC:CRS84	POINT (7 9)
+
+
+query
+EXECUTE reveal('POINT (7 9)', NULL);
+----
+chart	spot
+NULL	NULL

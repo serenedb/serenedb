@@ -1,0 +1,33 @@
+control substitution on
+
+statement count 4
+COPY (
+    SELECT * FROM (VALUES
+        ('Pudge', '2022-10-28 03:22:00.000000322 UTC'),
+        ('Pudge', '2022-10-28 11:22:00.000000322 Asia/Singapore'),
+        ('Riki', '2022-10-28 03:24:00.000000322 UTC'),
+        ('Riki', '2022-10-28 03:26:00.000000322 UTC')
+    ) t(hero, stamp)
+) TO '${__TEST_DIR__}/clips.csv' (FORMAT csv, HEADER true);
+
+statement count 2
+COPY (
+    WITH clips AS (
+        SELECT hero, strptime(stamp, '%Y-%m-%d %H:%M:%S.%n%Z') AS recorded
+        FROM read_csv('${__TEST_DIR__}/clips.csv', all_varchar = true, header = true)
+    )
+    SELECT hero, count(DISTINCT recorded) AS highlights,
+           CASE WHEN hero = 'Pudge' THEN 'infinity'::TIMESTAMP_NS
+                ELSE make_timestamp_ns(epoch_ns(max(recorded))) END AS expires
+    FROM clips GROUP BY hero
+) TO '${__TEST_DIR__}/highlights.json' (FORMAT json, TIMESTAMPFORMAT '%Y%m%d %H:%M:%S.%n');
+
+query
+SELECT hero, highlights, expires
+FROM read_json('${__TEST_DIR__}/highlights.json',
+               columns = {hero: 'VARCHAR', highlights: 'INT', expires: 'VARCHAR'})
+ORDER BY hero;
+----
+hero	highlights	expires
+Pudge	1	infinity
+Riki	2	20221028 03:26:00.000000322

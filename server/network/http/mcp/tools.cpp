@@ -37,9 +37,11 @@
 #include <yaclib/lazy/make.hpp>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/app/docs/search.hpp"
 #include "server/function/scalar/markdown/render.hpp"
 #include "server/network/http/common.hpp"
@@ -81,7 +83,7 @@ yaclib::Task<ToolResult> SearchDocs(RequestContext& ctx, const ToolArgs& args) {
   auto result = co_await ctx.RunQuery(
     absl::StrCat("SELECT path, title, breadcrumb, snippet FROM "
                  "sdb_docs.search(",
-                 SqlLiteral(*args.query), ", ", limit, ")"),
+                 duckdb::SQLString::ToString(*args.query), ", ", limit, ")"),
     /*writes=*/false);
   if (result->HasError()) {
     co_return Error(absl::StrCat("search_docs failed: ", result->GetError()));
@@ -120,7 +122,7 @@ yaclib::Task<ToolResult> ReadDoc(RequestContext& ctx, const ToolArgs& args) {
     absl::StrCat(
       "SELECT repeat('#', greatest(depth, 1)) || ' ' || title AS "
       "heading, breadcrumb, content FROM sdb_docs.docs WHERE path = ",
-      SqlLiteral(path)),
+      duckdb::SQLString::ToString(path)),
     /*writes=*/false);
   if (result->HasError()) {
     co_return Error(absl::StrCat("read_doc failed: ", result->GetError()));
@@ -166,8 +168,8 @@ yaclib::Task<ToolResult> ListDocs(RequestContext& ctx, const ToolArgs& args) {
     absl::StrCat(
       "SELECT path, title, breadcrumb FROM sdb_docs.docs WHERE starts_with("
       "path, ",
-      SqlLiteral(prefix), ")", within_page ? "" : " AND depth <= 1",
-      " ORDER BY path"),
+      duckdb::SQLString::ToString(prefix), ")",
+      within_page ? "" : " AND depth <= 1", " ORDER BY path"),
     /*writes=*/false);
   if (result->HasError()) {
     co_return Error(absl::StrCat("list_docs failed: ", result->GetError()));
@@ -205,9 +207,9 @@ yaclib::Task<ToolResult> ListObjects(RequestContext& ctx,
       "CASE WHEN nullif(trim(coalesce(summary, '')), '') IS NULL "
       "THEN 1000000 ELSE 0 END + length(signature)) AS best "
       "FROM sdb_docs.objects ",
-      kind.empty()
-        ? ""
-        : absl::StrCat("WHERE lower(kind) = lower(", SqlLiteral(kind), ") "),
+      kind.empty() ? ""
+                   : absl::StrCat("WHERE lower(kind) = lower(",
+                                  duckdb::SQLString::ToString(kind), ") "),
       "GROUP BY kind, name) ORDER BY kind, name LIMIT ", kMaxObjects + 1),
     /*writes=*/false);
   if (result->HasError()) {
@@ -248,9 +250,9 @@ yaclib::Task<ToolResult> DescribeObject(RequestContext& ctx,
   }
   const std::string kind{
     absl::StripAsciiWhitespace(args.kind.value_or(std::string{}))};
-  const auto literal = SqlLiteral(name);
+  const auto literal = duckdb::SQLString::ToString(name);
   const auto kind_literal =
-    kind.empty() ? std::string{"NULL"} : SqlLiteral(kind);
+    kind.empty() ? std::string{"NULL"} : duckdb::SQLString::ToString(kind);
   auto result = co_await ctx.RunQuery(
     absl::StrCat(
       "WITH catalog AS MATERIALIZED (SELECT kind, name, signature, summary, "
@@ -363,7 +365,7 @@ yaclib::Task<ToolResult> DescribeObject(RequestContext& ctx,
   std::vector<std::string> literals;
   literals.reserve(paths.size());
   for (size_t row = 0; row < paths.size(); ++row) {
-    literals.push_back(SqlLiteral(paths[row]));
+    literals.push_back(duckdb::SQLString::ToString(paths[row]));
   }
   auto bodies = co_await ctx.RunQuery(
     absl::StrCat("SELECT path, left(content, ", kContentChars,
@@ -440,21 +442,23 @@ yaclib::Task<ToolResult> CheckSql(RequestContext& ctx, const ToolArgs& args) {
     co_return Error("check_sql: sql must not be empty");
   }
   std::vector<std::unique_ptr<duckdb::SQLStatement>> statements;
-  std::optional<duckdb::ErrorData> invalid;
+  irs::pg::SqlErrorData invalid;
   duckdb::optional_ptr<duckdb::ClientContext> context;
   try {
     auto& connection = ctx.Connection();
     context = connection.context.get();
     statements = connection.ExtractStatements(sql);
   } catch (const std::exception& e) {
-    invalid.emplace(e);
+    invalid = irs::pg::ToSqlError(e);
   }
-  if (invalid && !context) {
-    co_return Error(absl::StrCat("check_sql failed: ", invalid->Message()));
+  if (invalid.errcode && !context) {
+    co_return Error(
+      absl::StrCat("check_sql failed: ", irs::pg::FullMessage(invalid)));
   }
-  if (invalid) {
-    ConnectionContext::Get(*context).ProcessError(*invalid, sql);
-    co_return ToolResult{absl::StrCat("Invalid: ", invalid->Message())};
+  if (invalid.errcode) {
+    ConnectionContext::Get(*context).ProcessError(invalid, sql);
+    co_return ToolResult{
+      absl::StrCat("Invalid: ", irs::pg::FullMessage(invalid, sql))};
   }
   if (statements.size() != 1) {
     co_return Error("check_sql: pass one statement at a time");
@@ -467,7 +471,7 @@ yaclib::Task<ToolResult> CheckSql(RequestContext& ctx, const ToolArgs& args) {
   const auto explain = absl::StrCat("EXPLAIN ", sql);
   try {
     ctx.Connection().ExtractStatements(explain);
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     co_return ToolResult{
       "Valid syntax. EXPLAIN does not take this kind of statement, so the "
       "names in it were not checked."};

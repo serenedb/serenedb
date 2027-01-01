@@ -30,6 +30,7 @@
 
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/string/lanes.hpp"
 #include "iresearch/utils/distance/string/scratch.hpp"
 #include "iresearch/utils/distance/string/units.hpp"

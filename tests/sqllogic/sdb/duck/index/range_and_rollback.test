@@ -1,0 +1,71 @@
+control substitution on
+
+statement ok
+CREATE TABLE range_keys(id INTEGER PRIMARY KEY, f REAL, d DOUBLE);
+
+statement ok
+INSERT INTO range_keys SELECT i, i / 8.0, i / 16.0 FROM range(-4096,4096) t(i);
+
+statement ok
+CREATE INDEX float_keys ON range_keys(f);
+
+statement ok
+CREATE INDEX double_keys ON range_keys(d);
+
+loop batch 0 4
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO range_keys SELECT i, i, i FROM range(4096, 6144) t(i);
+
+query
+SELECT count(*) AS visible FROM range_keys WHERE f >= 4096;
+----
+visible
+2048
+
+statement ok
+ROLLBACK;
+
+endloop
+
+query
+SELECT count(*) AS total, count(*) FILTER (WHERE f >= 4096) AS rolled_back FROM range_keys;
+----
+total	rolled_back
+8192	0
+
+query
+SELECT count(*) AS matches, min(id) AS lo, max(id) AS hi FROM range_keys WHERE f BETWEEN -0.375 AND 0.25;
+----
+matches	lo	hi
+6	-3	2
+
+query
+SELECT count(*) AS matches, min(id) AS lo, max(id) AS hi FROM range_keys WHERE d BETWEEN -7.5 AND 11.125;
+----
+matches	lo	hi
+299	-120	178
+
+statement ok
+CREATE TABLE compound_keys(s VARCHAR, n INTEGER, PRIMARY KEY(s,n));
+
+statement ok
+INSERT INTO compound_keys VALUES ('hello',1),('z',30),('hello',0),('abcd',-100000),('abc',1000),
+    ('hellow',-10000),('hello',-100000),('abc',-100),('hello',-1);
+
+query
+SELECT s, n FROM compound_keys ORDER BY s,n;
+----
+s	n
+abc	-100
+abc	1000
+abcd	-100000
+hello	-100000
+hello	-1
+hello	0
+hello	1
+hellow	-10000
+z	30

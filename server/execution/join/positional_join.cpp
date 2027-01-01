@@ -12,9 +12,9 @@
 #include "server/execution/join/positional_join.hpp"
 
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/vector/flat.hpp"
-#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "server/execution/join/join.hpp"
+#include "server/execution/scan/positional_rows.hpp"
 
 namespace duckdb {
 
@@ -36,29 +36,21 @@ class PositionalJoinGlobalState : public GlobalSinkState {
  public:
   explicit PositionalJoinGlobalState(ClientContext& context,
                                      const PhysicalPositionalJoin& op)
-    : initialized(false),
-      exhausted(false),
-      rhs(context, op.children[1].get().GetTypes()),
-      source_count(0),
-      source_offset(0),
-      rows_scanned(0) {
+    : rhs(context, op.children[1].get().GetTypes()) {
     rhs.InitializeAppend(append_state);
   }
 
-  bool initialized;
-  bool exhausted;
+  bool initialized = false;
   ColumnDataCollection rhs;
   ColumnDataAppendState append_state;
   absl::Mutex rhs_lock;
   ColumnDataScanState scan_state;
-  DataChunk source;
-  idx_t source_count;
-  idx_t source_offset;
-  std::atomic<idx_t> rows_scanned;
+  PositionalRows rows;
+  std::atomic<idx_t> rows_scanned{0};
 
   void InitializeScan();
   idx_t Refill();
-  idx_t CopyData(DataChunk& output, const idx_t count, const idx_t col_offset);
+  void Give(DataChunk& output, idx_t count, idx_t col_offset);
   void Execute(DataChunk& input, DataChunk& output);
   void GetData(DataChunk& output);
 };
@@ -84,66 +76,24 @@ void PositionalJoinGlobalState::InitializeScan() {
   if (!initialized) {
     // not initialized yet: initialize the scan
     initialized = true;
-    rhs.InitializeScanChunk(source);
+    rhs.InitializeScanChunk(rows.source);
     rhs.InitializeScan(scan_state);
   }
 }
 
 idx_t PositionalJoinGlobalState::Refill() {
-  // Use source_count (not source.size()) to avoid corruption from shared
-  // buffers after Reference+SetChildCardinality
-  if (source_offset >= source_count) {
-    if (!exhausted) {
-      source.Reset();
-      rhs.Scan(scan_state, source);
-      source_count = source.size();
-    }
-    source_offset = 0;
-  }
-
-  const auto available = source_count - source_offset;
-  if (!available) {
-    if (!exhausted) {
-      source.Reset();
-      source_count = 0;
-      for (idx_t i = 0; i < source.ColumnCount(); ++i) {
-        auto& vec = source.data[i];
-        ConstantVector::SetNull(vec, count_t(STANDARD_VECTOR_SIZE));
-      }
-      exhausted = true;
-    }
-  }
-
-  return available;
+  InitializeScan();
+  return rows.Refill([&](DataChunk& source) { rhs.Scan(scan_state, source); });
 }
 
-idx_t PositionalJoinGlobalState::CopyData(DataChunk& output, const idx_t count,
-                                          const idx_t col_offset) {
-  if (!source_offset && (source_count >= count || exhausted)) {
-    // Fast track: aligned and has enough data
-    for (idx_t i = 0; i < source.ColumnCount(); ++i) {
-      output.data[col_offset + i].Reference(source.data[i]);
-    }
-    source_offset += count;
-  } else {
-    // Copy data
-    for (idx_t target_offset = 0; target_offset < count;) {
-      const auto needed = count - target_offset;
-      const auto available =
-        exhausted ? needed : (source_count - source_offset);
-      const auto copy_count = std::min(needed, available);
-      const auto source_end = source_offset + copy_count;
-      for (idx_t i = 0; i < source.ColumnCount(); ++i) {
-        VectorOperations::Copy(source.data[i], output.data[col_offset + i],
-                               source_end, source_offset, target_offset);
-      }
-      target_offset += copy_count;
-      source_offset += copy_count;
-      Refill();
-    }
-  }
-
-  return source.ColumnCount();
+void PositionalJoinGlobalState::Give(DataChunk& output, idx_t count,
+                                     idx_t col_offset) {
+  rows.Give(output, count, col_offset,
+            [&](DataChunk& source) { rhs.Scan(scan_state, source); });
+  output.SetChildCardinality(count);
+  const auto scanned = rows_scanned.load(std::memory_order_relaxed);
+  rows_scanned.store(scanned + std::min(count, rhs.Count() - scanned),
+                     std::memory_order_relaxed);
 }
 
 void PositionalJoinGlobalState::Execute(DataChunk& input, DataChunk& output) {
@@ -156,15 +106,8 @@ void PositionalJoinGlobalState::Execute(DataChunk& input, DataChunk& output) {
   }
 
   // Copy or reference the RHS columns
-  const auto count = input.size();
-  InitializeScan();
   Refill();
-  CopyData(output, count, col_offset);
-
-  output.SetChildCardinality(count);
-  const auto scanned = rows_scanned.load(std::memory_order_relaxed);
-  rows_scanned.store(scanned + std::min(count, rhs.Count() - scanned),
-                     std::memory_order_relaxed);
+  Give(output, input.size(), col_offset);
 }
 
 OperatorResultType PhysicalPositionalJoin::Execute(
@@ -181,30 +124,23 @@ OperatorResultType PhysicalPositionalJoin::Execute(
 void PositionalJoinGlobalState::GetData(DataChunk& output) {
   absl::MutexLock client_guard(rhs_lock);
 
-  InitializeScan();
-  Refill();
-
+  const auto available = Refill();
   // LHS exhausted
-  if (exhausted) {
+  if (!available) {
     // RHS exhausted too, so we are done
     return;
   }
 
   // LHS is all NULL
-  const auto col_offset = output.ColumnCount() - source.ColumnCount();
-  const auto count =
-    std::min<idx_t>(STANDARD_VECTOR_SIZE, source_count - source_offset);
+  const auto col_offset = output.ColumnCount() - rows.source.ColumnCount();
+  const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, available);
   for (idx_t i = 0; i < col_offset; ++i) {
     auto& vec = output.data[i];
     ConstantVector::SetNull(vec, count_t(count));
   }
 
   // RHS still has data, so copy it
-  CopyData(output, count, col_offset);
-  output.SetChildCardinality(count);
-  const auto scanned = rows_scanned.load(std::memory_order_relaxed);
-  rows_scanned.store(scanned + std::min(count, rhs.Count() - scanned),
-                     std::memory_order_relaxed);
+  Give(output, count, col_offset);
 }
 
 SourceResultType PhysicalPositionalJoin::GetDataInternal(
@@ -220,12 +156,8 @@ SourceResultType PhysicalPositionalJoin::GetDataInternal(
 ProgressData PhysicalPositionalJoin::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
   auto& sink = downCast<PositionalJoinGlobalState>(*sink_state);
-  ProgressData progress;
-  progress.total = double(std::max<idx_t>(sink.rhs.Count(), 1));
-  progress.done = sink.rhs.Count() == 0
-                    ? 1.0
-                    : double(sink.rows_scanned.load(std::memory_order_relaxed));
-  return progress;
+  return ProgressData::Of(sink.rows_scanned.load(std::memory_order_relaxed),
+                          sink.rhs.Count());
 }
 
 void PhysicalPositionalJoin::SourceFinished(ClientContext& context,
@@ -246,7 +178,7 @@ std::vector<std::reference_wrapper<const PhysicalOperator>>
 PhysicalPositionalJoin::GetSources() const {
   auto result = children[0].get().GetSources();
   if (IsSource()) {
-    result.push_back(*this);
+    result.emplace_back(*this);
   }
   return result;
 }

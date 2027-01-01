@@ -355,8 +355,10 @@ class Relations {
       bounds.Open(in, _rows);
     }
     column.bounds = bytes.subspan(from, in.Position() - from);
-    in.Align();
-    column.texts = in.Position();
+    if (head.dictionary) {
+      in.Align();
+      column.texts = in.Position();
+    }
   }
 
   void Sample(Column& column) {

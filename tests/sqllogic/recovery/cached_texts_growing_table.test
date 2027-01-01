@@ -1,0 +1,127 @@
+# description: the table of a thread that grows with its groups is given up when its rows and the copies of their texts would reach the limit, also if the rows only refer to the texts: then no dictionary is held any more, and with a higher limit the table holds all four
+
+control substitution on
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE cgt (i INTEGER, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO cgt SELECT i, repeat('a text that is too long to stay in its row, ', 2) || lpad((i % 4000)::TEXT, 12, '0') FROM range(400000) r(i);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+CREATE SEQUENCE cgt_reached;
+
+
+statement ok
+CREATE VIEW cgt_waits AS SELECT i, t FROM (SELECT i, t, CASE WHEN i = 399999 THEN (nextval('cgt_reached'), pg_sleep(600)) END AS slept FROM cgt) WHERE slept IS NULL;
+
+
+foreach limit 72MB 200MB
+
+loop run 0 3
+
+query
+SELECT count(DISTINCT t) AS texts FROM cgt;
+----
+texts
+4000
+
+endloop
+
+
+query
+SELECT setval('cgt_reached', 1, false) AS before;
+----
+before
+1
+
+
+connection grows_${limit}
+statement ok
+SET threads = 1;
+
+
+connection grows_${limit}
+statement ok
+SET memory_limit = '${limit}';
+
+
+connection grows_${limit}
+query
+SELECT count(*) AS groups, sum(c) AS rows, sum(length(t)) AS len FROM (SELECT i, t, count(*) AS c FROM cgt GROUP BY i, t ORDER BY count(*) DESC, i LIMIT 399999);
+----
+groups	rows	len
+399999	399999	39999900
+
+
+connection grows_${limit}
+statement async error
+SELECT count(*) AS waits FROM (SELECT i, t, count(*) AS c FROM cgt_waits GROUP BY i, t);
+----
+db error: ERROR: canceling statement due to user request
+
+
+query ok retry 40 backoff 250ms
+SELECT pg_sequence_last_value('cgt_reached') IS NOT NULL AS reached;
+----
+reached
+t
+
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+
+onlyif limit=72MB
+query
+SELECT memory_usage_bytes AS held FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+held
+0
+
+
+onlyif limit=200MB
+query
+SELECT memory_usage_bytes >= 4 * 450000 AS every_dictionary FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+every_dictionary
+t
+
+
+query
+SELECT bool_and(pg_cancel_backend(pid)) AS cancelled FROM pg_stat_activity WHERE state = 'active' AND query LIKE 'SELECT count(*) AS waits%';
+----
+cancelled
+t
+
+
+connection grows_${limit}
+wait
+
+
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
+
+query
+SELECT memory_usage_bytes AS held FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+held
+0
+
+endloop

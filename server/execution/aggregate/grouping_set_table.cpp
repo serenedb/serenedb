@@ -11,6 +11,9 @@
 
 #include "server/execution/aggregate/grouping_set_table.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -85,6 +88,13 @@ std::vector<column_t> GroupingSetTable::ReadGroupColumns() const {
     column++;
   }
   return columns;
+}
+
+bool GroupingSetTable::ReadsTextsOfAllGroups() const {
+  return !op.counts_groups && !op.group_limit.limit.IsValid() &&
+         absl::c_any_of(ReadGroupColumns(), [&](const column_t column) {
+           return !TypeIsConstantSize(group_types[column].InternalType());
+         });
 }
 
 bool GroupingSetTable::StoresHashOnly() const {

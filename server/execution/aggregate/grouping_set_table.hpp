@@ -48,6 +48,7 @@ class GroupingSetTable {
   bool ReadsValues() const {
     return !op.counts_groups && op.ReadsGroup(*grouping_set.begin());
   }
+  bool ReadsTextsOfAllGroups() const;
   std::vector<LogicalType> ScanChunkTypes() const;
   void PopulateOutput(DataChunk& scan_chunk, DataChunk& chunk) const;
 

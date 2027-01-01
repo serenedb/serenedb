@@ -1,0 +1,84 @@
+# description: a GROUP BY and a distinct count that take the kept hashes of cached texts find the same groups as over texts made by an expression: filters that leave all, half, few and hardly any rows of a block, with NULL, empty, short and long texts, one and four threads, before the hashes are known and after
+
+control substitution on
+
+
+statement ok
+CREATE MACRO cth_text(i) AS CASE
+  WHEN i % 1000 = 0 THEN NULL
+  WHEN i % 1000 = 1 THEN ''
+  WHEN i % 1000 < 50 THEN 'short ' || i % 40
+  ELSE 'a text that is too long to stay in its row, number ' || (i::BIGINT * 7919) % 90001
+END;
+
+
+statement ok
+CREATE TABLE cth (i INTEGER, t TEXT USING COMPRESSION dict_fsst);
+
+
+statement ok
+INSERT INTO cth SELECT i, cth_text(i) FROM range(400000) r(i);
+
+
+statement ok
+CHECKPOINT;
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS rows, count(t) AS texts, max(length(t)) AS longest FROM cth;
+----
+rows	texts	longest
+400000	399600	56
+
+endloop
+
+
+foreach hashes unknown kept
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+
+foreach filter true i%2=0 i%5=1 i%30=1 i%500<2 i<3000
+
+query
+SELECT cached = made AS same FROM
+  (SELECT (count(*), sum(c), sum(c * c), sum(least), sum(most)) AS cached FROM (SELECT count(*) AS c, min(i) AS least, max(i) AS most FROM cth WHERE ${filter} GROUP BY t)),
+  (SELECT (count(*), sum(c), sum(c * c), sum(least), sum(most)) AS made FROM (SELECT count(*) AS c, min(i) AS least, max(i) AS most FROM cth WHERE ${filter} GROUP BY cth_text(i)));
+----
+same
+t
+
+
+query
+SELECT count(DISTINCT t) = count(DISTINCT cth_text(i)) AS same FROM cth WHERE ${filter};
+----
+same
+t
+
+
+query
+SELECT count(*) AS different FROM (
+  (SELECT t, i % 3 AS n, count(*) AS c, sum(i) AS s FROM cth WHERE ${filter} GROUP BY t, n ORDER BY count(*) DESC, t, n LIMIT 40)
+  EXCEPT ALL
+  (SELECT cth_text(i) AS t, i % 3 AS n, count(*) AS c, sum(i) AS s FROM cth WHERE ${filter} GROUP BY 1, 2 ORDER BY count(*) DESC, t, n LIMIT 40));
+----
+different
+0
+
+endloop
+
+endloop
+
+
+query
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT t, count(*) AS c FROM cth GROUP BY t);
+----
+groups	rows
+85852	400000
+
+endloop

@@ -1,0 +1,178 @@
+# description: a GROUP BY refers to cached texts if it knows that not all of them are read above it: under an aggregate that doesn't read them or a LIMIT it holds the dictionary its groups come from, but where the text of every group may be read, also below a HAVING, or another text or a list beside it isn't cached, it copies them and holds none
+
+control substitution on
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE ctra (i INTEGER, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ctra SELECT i, repeat('a text that is too long to stay in its row, ', 2) || lpad((i % 4000)::TEXT, 12, '0') FROM range(245760) r(i);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE SEQUENCE ctra_reached;
+
+
+statement ok
+CREATE VIEW ctra_waits AS SELECT i, t FROM (SELECT i, t, CASE WHEN i = 245759 THEN (nextval('ctra_reached'), pg_sleep(600)) END AS slept FROM ctra) WHERE slept IS NULL;
+
+
+statement ok
+CREATE VIEW ctra_groups AS SELECT t, count(*) AS c FROM ctra_waits GROUP BY t;
+
+
+statement ok
+CREATE VIEW refers_count AS SELECT count(*) AS groups FROM ctra_groups;
+
+
+statement ok
+CREATE VIEW copies_least AS SELECT min(t) AS least, max(t) AS most, sum(c) AS rows FROM ctra_groups;
+
+
+statement ok
+CREATE VIEW copies_often AS SELECT lower(t) AS lowered FROM ctra_waits GROUP BY t HAVING count(*) > 61;
+
+
+statement ok
+CREATE VIEW refers_top AS SELECT lower(t) AS lowered FROM (SELECT t FROM ctra_groups ORDER BY c DESC LIMIT 10);
+
+
+statement ok
+CREATE VIEW refers_numbers AS SELECT c + 1 AS more FROM ctra_groups;
+
+
+statement ok
+CREATE VIEW refers_histogram AS SELECT c, count(t) AS groups FROM ctra_groups GROUP BY c;
+
+
+statement ok
+CREATE VIEW refers_distinct AS SELECT count(DISTINCT t) AS texts FROM ctra_waits;
+
+
+statement ok
+CREATE VIEW copies_having AS SELECT lower(t) AS lowered FROM ctra_waits GROUP BY t HAVING count(*) < 62;
+
+
+statement ok
+CREATE VIEW copies_every_count AS SELECT lower(t) AS lowered FROM ctra_waits GROUP BY t HAVING count(*) > 0;
+
+
+statement ok
+CREATE VIEW copies_result AS SELECT t, c FROM ctra_groups;
+
+
+statement ok
+CREATE VIEW copies_lowered AS SELECT max(lower(t)) AS most FROM ctra_groups;
+
+
+statement ok
+CREATE VIEW copies_filtered AS SELECT count(*) FILTER (WHERE t LIKE '%7') AS sevens FROM ctra_groups;
+
+
+statement ok
+CREATE VIEW copies_grouped AS SELECT t, count(*) AS numbers FROM (SELECT DISTINCT i % 5 AS n, t FROM ctra_waits) GROUP BY t;
+
+
+statement ok
+CREATE VIEW copies_sorted AS SELECT t FROM ctra_groups ORDER BY c, t;
+
+
+statement ok
+CREATE VIEW refers_most AS SELECT t FROM ctra_groups ORDER BY c DESC LIMIT 5000;
+
+
+statement ok
+CREATE VIEW copies_letters AS SELECT length(string_agg(DISTINCT t, ',')) AS letters FROM ctra_waits;
+
+
+statement ok
+CREATE VIEW refers_one_of_two AS SELECT count(DISTINCT t) AS texts, length(string_agg(DISTINCT t, ',')) AS letters FROM ctra_waits;
+
+
+statement ok
+CREATE VIEW refers_beside_number AS SELECT count(*) AS groups FROM (SELECT t, i % 5 AS n FROM ctra_waits GROUP BY ALL);
+
+
+statement ok
+CREATE VIEW copies_beside_text AS SELECT count(*) AS groups FROM (SELECT t, 'number ' || i % 5 AS o FROM ctra_waits GROUP BY ALL);
+
+
+statement ok
+CREATE VIEW copies_beside_list AS SELECT count(*) AS groups FROM (SELECT t, [i % 5] AS o FROM ctra_waits GROUP BY ALL);
+
+
+foreach kind refers_count refers_top refers_most refers_numbers refers_histogram refers_distinct refers_one_of_two refers_beside_number copies_beside_text copies_beside_list copies_least copies_often copies_having copies_every_count copies_result copies_lowered copies_filtered copies_grouped copies_sorted copies_letters
+
+loop run 0 3
+
+query
+SELECT max(right(lower(t), 4)) AS last FROM ctra;
+----
+last
+3999
+
+endloop
+
+
+query
+SELECT setval('ctra_reached', 1, false) AS before;
+----
+before
+1
+
+
+connection ${kind}
+statement ok
+SET threads = 1;
+
+
+connection ${kind}
+statement async error
+SELECT * FROM ${kind};
+----
+db error: ERROR: canceling statement due to user request
+
+
+query ok retry 40 backoff 250ms
+SELECT pg_sequence_last_value('ctra_reached') IS NOT NULL AS reached;
+----
+reached
+t
+
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+
+query
+SELECT CASE WHEN '${kind}' LIKE 'refers%' THEN memory_usage_bytes >= 450000 ELSE memory_usage_bytes = 0 END AS as_expected FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+as_expected
+t
+
+
+query
+SELECT bool_and(pg_cancel_backend(pid)) AS cancelled FROM pg_stat_activity WHERE state = 'active' AND query LIKE 'SELECT * FROM ${kind}%';
+----
+cancelled
+t
+
+
+connection ${kind}
+wait
+
+
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
+endloop

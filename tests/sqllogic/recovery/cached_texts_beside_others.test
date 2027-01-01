@@ -1,0 +1,63 @@
+# description: right groups where a cached text stands beside computed texts, short, long and NULL, and beside a list
+
+control substitution on
+
+
+statement ok
+CREATE TABLE cbo (i BIGINT, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO cbo SELECT i, 'a text that is too long to stay in its row, number ' || i % 5000 FROM range(250000) r(i);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE VIEW cbo_short AS SELECT i, t, lower(right(t, 4)) AS o FROM cbo;
+
+
+statement ok
+CREATE VIEW cbo_empty AS SELECT i, t, lower(CASE WHEN i % 2 = 0 THEN right(t, 4) END) AS o FROM cbo;
+
+
+statement ok
+CREATE VIEW cbo_long AS SELECT i, t, lower(right(t, 40)) AS o FROM cbo;
+
+
+statement ok
+CREATE VIEW cbo_list AS SELECT i, t, [right(t, 4)] AS o FROM cbo;
+
+
+foreach other short empty long list
+
+statement ok
+CREATE TABLE cbo_groups_${other} AS SELECT replace(t, '~none~', '') AS t, o, count(*) AS rows, sum(i) AS total FROM cbo_${other} GROUP BY ALL;
+
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads};
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS mismatches FROM (
+  SELECT * FROM cbo_groups_${other}
+  EXCEPT ALL
+  SELECT t, o, count(*), sum(i) FROM cbo_${other} GROUP BY t, o
+);
+----
+mismatches
+0
+
+endloop
+
+endloop
+
+
+endloop

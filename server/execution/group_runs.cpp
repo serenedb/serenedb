@@ -32,6 +32,7 @@
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/unified_format.hpp"
 #include "server/execution/run_starts.hpp"
 
@@ -191,6 +192,11 @@ DataChunk& GroupRuns::Reduce(DataChunk& chunk, idx_t repeated_eighths,
   }
   groups.Slice(chunk, starts, count);
   return groups;
+}
+
+void GroupRuns::Hash(DataChunk& chunk, Vector& hashes) {
+  const auto& reduced = Reduce(chunk);
+  VectorOperations::Hash(reduced.data, hashes, reduced.size(), true);
 }
 
 template<bool kComparesValues>

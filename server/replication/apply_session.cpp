@@ -1300,7 +1300,9 @@ bool PgReplicationClient::RunBatch() {
     error = irs::pg::ToSqlError(ex);
   }
   if (!affected) {
-    if (error.errcode == ERRCODE_UNIQUE_VIOLATION && shape.op != 'D') {
+    if (error.errcode == ERRCODE_UNIQUE_VIOLATION &&
+        error.schema == relation.name.schema &&
+        error.table == relation.name.name) {
       const bool insert = shape.op == 'I';
       std::string_view conflict = insert ? "insert_exists" : "update_exists";
       if (retained && MultipleUniqueConflicts(*retained)) {

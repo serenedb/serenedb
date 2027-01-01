@@ -141,7 +141,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
 
     // Set up the input chunk
     DataChunk input_chunk;
-    input_chunk.InitializeEmpty(args.GetTypes());
+    input_chunk.InitializeEmpty(args);
     for (idx_t col_idx = 0; col_idx < args.ColumnCount(); col_idx++) {
       if (col_idx != input_col_idx.GetIndex()) {
         input_chunk.data[col_idx].Reference(args.data[col_idx]);

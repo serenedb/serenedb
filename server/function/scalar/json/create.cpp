@@ -41,6 +41,7 @@
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/formats/copy/options.hpp"
+#include "server/formats/rows/writer.hpp"
 #include "server/formats/values/text.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
@@ -545,11 +546,7 @@ static JSONTexts EncodeValueTexts(JSONEncodeContext& ctx, Vector& value_v,
   JSONTextsWriter texts(ctx.arena, text_arena, count, total);
   auto cursors = reinterpret_cast<char**>(
     ctx.arena.AllocateAligned(sizeof(char*) * std::max<idx_t>(count, 1)));
-  char* out = texts.Reserve(total);
-  for (idx_t i = 0; i < count; i++) {
-    cursors[i] = out;
-    out += sizes[i];
-  }
+  PlaceTexts(sizes, count, texts.Reserve(total), cursors);
   column.write(column, 0, count, cursors);
   for (idx_t i = 0; i < count; i++) {
     texts.EndRow(i, cursors[i]);
@@ -753,7 +750,7 @@ static void SizeMemberTexts(const TextColumn& column, idx_t begin, idx_t count,
                             uint32_t* sizes) {
   const auto& texts = *static_cast<const JSONTexts*>(column.state);
   for (idx_t i = 0; i < count; i++) {
-    sizes[i] = NumericCast<uint32_t>(texts.Length(begin + i));
+    sizes[i] = string_t::CheckedSize(texts.Length(begin + i));
   }
 }
 
@@ -770,7 +767,7 @@ static void WriteMemberTexts(const TextColumn& column, idx_t begin, idx_t count,
 static void SizeConstant(const TextColumn& column, idx_t, idx_t count,
                          uint32_t* sizes) {
   const auto& text = *static_cast<const std::string_view*>(column.state);
-  std::fill_n(sizes, count, NumericCast<uint32_t>(text.size()));
+  std::fill_n(sizes, count, string_t::CheckedSize(text.size()));
 }
 
 static void WriteConstant(const TextColumn& column, idx_t, idx_t count,
@@ -874,10 +871,7 @@ static JSONTexts AssembleMembers(JSONEncodeContext& ctx,
   }
   TextRows rows;
   rows.Measure(columns, 0, count, shape);
-  idx_t total = 0;
-  for (idx_t i = 0; i < count; i++) {
-    total += rows.RowSize(i);
-  }
+  const auto total = rows.TotalSize();
   JSONTextsWriter texts(ctx.arena, text_arena, count, total);
   char* base = texts.Reserve(total);
   rows.Write(columns, shape, 0, count, base);
@@ -1522,17 +1516,7 @@ void JSONFunctions::WriteJSONCopyRows(ClientContext& context,
   shape.before = before;
   shape.after = "}";
   TextRows rows;
-  rows.Measure(member_columns.columns, 0, count, shape);
-  idx_t total = 0;
-  for (idx_t i = 0; i < count; i++) {
-    total += rows.RowSize(i);
-  }
-  message::Writer writer(out);
-  writer.Write(total, [&](uint8_t* data) {
-    return rows.Write(member_columns.columns, shape, 0, count,
-                      reinterpret_cast<char*>(data));
-  });
-  writer.Commit(false);
+  rows.Append(member_columns.columns, count, shape, out);
 }
 
 ScalarFunctionSet JSONFunctions::GetObjectFunction() {

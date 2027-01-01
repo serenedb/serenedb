@@ -241,7 +241,7 @@ void TopKeys::TakeFrom(TopKeys& other) {
 }
 
 void TopKeys::KeepBest() {
-  if (!ReachLimit()) {
+  if (!IsFull()) {
     return;
   }
   const auto rank_of_nth = [&](size_t n) {
@@ -251,7 +251,7 @@ void TopKeys::KeepBest() {
                      });
     return _keys[n - 1].rank;
   };
-  uint64_t least = KeyRank::LowestOf(KeyRank::CountOf(rank_of_nth(_limit)));
+  uint64_t least = KeyRank::LowestOf(KeyRank::CountOf(rank_of_nth(_places)));
   if (_keys.size() > _most) {
     least = std::max(least, rank_of_nth(_most));
   }

@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstring>
 
 #include "iresearch/io/buffer/memory_tag.hpp"
@@ -41,7 +42,7 @@ namespace {
 
 constexpr size_t kWindowWords = STANDARD_VECTOR_SIZE / 64;
 constexpr size_t kLoadRanges = 64;
-constexpr size_t kRunsPerPart = size_t{1} << 16;
+constexpr size_t kRunsPerPart = size_t{1} << 14;
 
 }  // namespace
 
@@ -392,8 +393,8 @@ void GroupCounts::CollectRuns() {
                                   _threads);
   static constexpr double kKeys = uint64_t{1} << 52;
   const auto runs = static_cast<double>(_runs);
-  _spare = 1 + static_cast<size_t>(2 * runs * runs / kKeys);
-  _top = std::make_unique<TopKeys>(_floor, _limit, _spare);
+  _places = _limit + std::lround(2 * runs * runs / kKeys);
+  _top = std::make_unique<TopKeys>(_floor, _places);
 }
 
 void GroupCounts::Search(size_t thread) {
@@ -422,7 +423,7 @@ void GroupCounts::ChooseFirstBins() {
   SDB_PARK_ONCE_ON_FAILURE("pause_in_search_of_winners");
   _rows = absl::c_accumulate(_loads, uint64_t{0});
   _usual_load = 2 * _rows / HashRun::kBins;
-  _rounds.Start(_loads, _limit, _usual_load, 3 * _usual_load / 4);
+  _rounds.Start(_loads, _places, _usual_load, 3 * _usual_load / 4);
   PlanPasses(TakeBins());
   _first_pass = std::make_unique<Pass>(0, _parts, _searchers);
 }
@@ -448,11 +449,14 @@ uint64_t GroupCounts::TakeBins() {
 }
 
 void GroupCounts::PlanPasses(uint64_t rows) {
+  static constexpr size_t kUsualParts = size_t{1} << 11;
   static constexpr size_t kMostParts = size_t{1} << 14;
   const auto runs = static_cast<size_t>(
     static_cast<double>(_runs) * static_cast<double>(rows) /
     static_cast<double>(std::max(_rows, uint64_t{1})));
-  _parts = std::min(std::bit_ceil(std::max(runs / kRunsPerPart, _searchers)),
+  const size_t runs_per_part =
+    std::clamp(runs / kUsualParts, kRunsPerPart, 4 * kRunsPerPart);
+  _parts = std::min(std::bit_ceil(std::max(runs / runs_per_part, _searchers)),
                     kMostParts);
   const size_t bytes =
     HashRunDivider::BytesFor(runs, _parts, _joined_bins, _searchers);
@@ -492,7 +496,7 @@ void GroupCounts::RunPass(Pass& pass, size_t thread) {
     _context.InterruptCheck();
     auto& counter = _counters[thread];
     if (!counter) {
-      counter = std::make_unique<KeyCounter>(_floor, _limit, _spare);
+      counter = std::make_unique<KeyCounter>(_floor, _places);
     }
     chunks.clear();
     for (const auto& divider : pass.dividers) {
@@ -522,7 +526,7 @@ bool GroupCounts::Settle() {
     }
   }
   _top->KeepBest();
-  const uint64_t least = _top->ReachLimit() ? KeyRank::CountOf(_floor) : 0;
+  const uint64_t least = _top->IsFull() ? KeyRank::CountOf(_floor) : 0;
   if (least < _most_left_out) {
     _rounds.TakeRest();
     PlanPasses(TakeBins());

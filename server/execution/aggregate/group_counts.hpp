@@ -259,7 +259,7 @@ class GroupCounts {
   std::vector<HashRunBlock*> _blocks;
   size_t _runs = 0;
   size_t _searchers = 0;
-  size_t _spare = 0;
+  size_t _places = 0;
   std::vector<uint64_t> _loads;
   uint64_t _rows = 0;
   uint64_t _usual_load = 0;

@@ -187,12 +187,12 @@ struct RankedKey {
 
 class TopKeys {
  public:
-  TopKeys(std::atomic<uint64_t>& floor, size_t limit, size_t spare)
-    : _floor{floor}, _limit{limit}, _most{limit + spare} {}
+  TopKeys(std::atomic<uint64_t>& floor, size_t places)
+    : _floor{floor}, _places{places}, _most{places + 1} {}
 
   uint64_t Floor() const { return _floor.load(std::memory_order_relaxed); }
   size_t Most() const { return _most; }
-  bool ReachLimit() const { return _keys.size() >= _limit; }
+  bool IsFull() const { return _keys.size() >= _places; }
   std::span<const RankedKey> Keys() const { return _keys; }
 
   void Add(RankedKey key) {
@@ -210,15 +210,15 @@ class TopKeys {
 
  private:
   std::atomic<uint64_t>& _floor;
-  const size_t _limit;
+  const size_t _places;
   const size_t _most;
   std::vector<RankedKey> _keys;
 };
 
 class KeyCounter {
  public:
-  KeyCounter(std::atomic<uint64_t>& floor, size_t limit, size_t spare)
-    : _top{floor, limit, spare} {}
+  KeyCounter(std::atomic<uint64_t>& floor, size_t places)
+    : _top{floor, places} {}
 
   void Count(size_t part, int part_bits, std::span<const HashRuns> chunks);
 

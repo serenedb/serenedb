@@ -11,9 +11,8 @@ The generated tables are derived exclusively from Unicode Consortium data:
 Run as:
     python3 scripts/icu/generate_collation_data.py
 
-The versions above can be overridden with the CLDR_VERSION and UNICODE_VERSION
-environment variables, see scripts/README.md for the steps to take when a new
-release of the data comes out.
+See scripts/icu/README.md for the steps to take when a new release of the data
+comes out.
 
 The downloaded source files are cached in ~/.cache/duckdb-collation-data, the
 generated C++ file is written to third_party/icu-cmake. The zstd
@@ -29,18 +28,19 @@ import tempfile
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from generator import Stamp, compress, output, zstd  # noqa: E402
+from generator import ICU_CMAKE, compress, output, zstd  # noqa: E402
+from generated_from import Stamp  # noqa: E402
 from unicode_inputs import UNICODE_VERSION  # noqa: E402
 
-#! the versions of the data the tables are generated from, see scripts/README.md to update them
-CLDR_VERSION = os.environ.get("CLDR_VERSION", "release-48")
+#! the version of the data the tables are generated from, see scripts/icu/README.md to update it
+CLDR_VERSION = "release-48"
 
 CLDR_BASE = "https://raw.githubusercontent.com/unicode-org/cldr/%s/common" % CLDR_VERSION
 UCD_BASE = "https://www.unicode.org/Public/%s/ucd" % UNICODE_VERSION
 
 OUTPUT = output("collation", "data.cpp")
 CACHE_DIR = os.path.join(os.path.expanduser("~"), ".cache", "duckdb-collation-data", CLDR_VERSION)
-STAMP = Stamp(__file__, [], [OUTPUT], [("CLDR_VERSION", CLDR_VERSION), ("UNICODE_VERSION", UNICODE_VERSION)])
+STAMP = Stamp(ICU_CMAKE, __file__, outputs=[OUTPUT])
 
 # trie block size - code points are looked up as stage2[stage1[cp >> SHIFT] + (cp & MASK)]
 TRIE_SHIFT = 6
@@ -1957,8 +1957,6 @@ def write_collation_data(path, table, builder, stage1, stage2, han_range_list, t
 
 
 def main():
-    if sys.argv[1:] == ["--check"]:
-        return STAMP.check()
     fractional = fetch(CLDR_BASE + "/uca/FractionalUCA.txt", "FractionalUCA.txt")
     unicode_data = fetch(UCD_BASE + "/UnicodeData.txt", "UnicodeData.txt")
 

@@ -245,6 +245,7 @@ class ColumnReader {
   BlockWindow Locate(uint64_t row, BlockWindow hint = {}) const noexcept;
 
   virtual uint64_t CollectBlocks(uint64_t first, uint64_t last,
+                                 const ScanColumn& column,
                                  std::vector<duckdb::FileRange>& out) const;
 
   virtual uint64_t RowGroupEnd(uint64_t row) const noexcept;

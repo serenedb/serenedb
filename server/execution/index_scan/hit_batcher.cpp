@@ -168,16 +168,16 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
 void HitBatcher::CollectBlocks(const irs::SegmentReader& columns,
                                uint64_t first, uint64_t last,
                                std::vector<duckdb::FileRange>& out) const {
-  const auto collect = [&](irs::field_id id) {
+  const auto collect = [&](irs::field_id id, const irs::ScanColumn& output) {
     if (const auto* column = columns.Column(id)) {
-      column->CollectBlocks(first, last, out);
+      column->CollectBlocks(first, last, output, out);
     }
   };
   if (_pk_field_id != irs::field_limits::invalid()) {
-    collect(_pk_field_id);
+    collect(_pk_field_id, {});
   }
   for (const auto& p : _projections) {
-    collect(p.column_id);
+    collect(p.column_id, p.output);
   }
 }
 
@@ -388,7 +388,9 @@ void HitBatcher::PrefetchColumns(uint64_t anchor, duckdb::idx_t span) {
   auto end = std::numeric_limits<uint64_t>::max();
   for (const auto& c : _columns) {
     end = std::min(
-      end, c.reader->CollectBlocks(anchor, anchor + span - 1, _extents));
+      end, c.reader->CollectBlocks(anchor, anchor + span - 1,
+                                   c.state ? c.state->column : ScanColumn{},
+                                   _extents));
   }
   for (const auto& extent : _extents) {
     _asked_bytes += extent.size;

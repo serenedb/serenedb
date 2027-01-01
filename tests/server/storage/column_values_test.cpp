@@ -1844,7 +1844,7 @@ TEST_F(ColumnValuesTest, CollectedBlocksNameEachPoolOfPiecesOnce) {
         std::pair<uint64_t, uint64_t>{kRows - 1, kRows - 1}}) {
     SCOPED_TRACE(absl::StrCat("rows ", first, "..", last));
     std::vector<duckdb::FileRange> ranges;
-    const auto end = col.CollectBlocks(first, last, ranges);
+    const auto end = col.CollectBlocks(first, last, {}, ranges);
     std::vector<size_t> read;
     for (size_t b = 0; b != blocks.size(); ++b) {
       const auto begin = col.DataBlockFirstRow(b);

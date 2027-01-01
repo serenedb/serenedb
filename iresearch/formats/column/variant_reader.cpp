@@ -72,8 +72,9 @@ VariantColumnReader::VariantColumnReader(field_id id, duckdb::LogicalType type,
 }
 
 uint64_t VariantColumnReader::CollectBlocks(
-  uint64_t first, uint64_t last, std::vector<duckdb::FileRange>& out) const {
-  const auto end = ColumnReader::CollectBlocks(first, last, out);
+  uint64_t first, uint64_t last, const ScanColumn& column,
+  std::vector<duckdb::FileRange>& out) const {
+  const auto end = ColumnReader::CollectBlocks(first, last, column, out);
   if (first >= _row_count) {
     return end;
   }
@@ -84,10 +85,11 @@ uint64_t VariantColumnReader::CollectBlocks(
     [&](size_t rg, duckdb::idx_t local, duckdb::idx_t run, duckdb::idx_t) {
       const auto& vrg = _variant_rgs[rg];
       auto local_end =
-        vrg.unshredded->CollectBlocks(local, local + run - 1, out);
+        vrg.unshredded->CollectBlocks(local, local + run - 1, {}, out);
       if (vrg.shredded) {
         local_end = std::min(
-          local_end, vrg.shredded->CollectBlocks(local, local + run - 1, out));
+          local_end,
+          vrg.shredded->CollectBlocks(local, local + run - 1, {}, out));
       }
       const auto rg_begin = _variant_offsets[rg];
       const auto rg_end = _variant_offsets[rg + 1];

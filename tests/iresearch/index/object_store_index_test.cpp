@@ -627,7 +627,7 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
     ASSERT_NE(nullptr, column);
     EXPECT_EQ(id != kPlain, column->HasValidity());
     std::vector<duckdb::FileRange> collected;
-    column->CollectBlocks(rows.front(), rows.back(), collected);
+    column->CollectBlocks(rows.front(), rows.back(), {}, collected);
     Ranges found;
     for (const auto& range : collected) {
       found.emplace_back(range.offset, range.size);
@@ -925,7 +925,7 @@ TEST(ObjectStoreIndexTest, collected_variant_blocks_serve_gathers) {
   const std::vector<uint64_t> rows{kRgSize + 10, kRgSize + 30000,
                                    2 * kRgSize + 5};
   std::vector<duckdb::FileRange> extents;
-  column->CollectBlocks(rows.front(), rows.back(), extents);
+  column->CollectBlocks(rows.front(), rows.back(), {}, extents);
   ASSERT_FALSE(extents.empty());
   auto& cache = irs::Runtime::Get().FileCache();
   DropCachedBlocks(cache);

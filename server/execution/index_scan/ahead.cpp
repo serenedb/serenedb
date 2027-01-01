@@ -69,12 +69,12 @@ UnitRows RowGroupRows(const SegmentRowGroups& groups, uint32_t rg) {
 }
 
 uint64_t CollectRowGroup(const irs::SegmentReader& col_reader,
-                         std::span<const irs::field_id> fields, UnitRows group,
+                         std::span<const AheadColumn> fields, UnitRows group,
                          std::vector<duckdb::FileRange>& extents) {
   const auto from = extents.size();
-  for (const auto field : fields) {
+  for (const auto& [field, output] : fields) {
     if (const auto* column = col_reader.Column(field)) {
-      column->CollectBlocks(group.begin, group.end - 1, extents);
+      column->CollectBlocks(group.begin, group.end - 1, output, extents);
     }
   }
   uint64_t bytes = 0;
@@ -244,19 +244,33 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
 
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
   const bool searched = g.shape == ScanShape::Stream;
+  const auto asks_for = [](std::span<const AheadColumn> columns,
+                           const AheadColumn& wanted) {
+    return absl::c_any_of(columns, [&](const AheadColumn& column) {
+      return column.field == wanted.field &&
+             (!column.output.Derived() ||
+              column.output.Answers(wanted.output));
+    });
+  };
+  const auto add = [&](std::vector<AheadColumn>& to,
+                       const AheadColumn& column) {
+    if (!asks_for(g.ahead_fields, column) &&
+        !asks_for(g.ahead_projections, column)) {
+      to.push_back(column);
+    }
+  };
   for (const auto& filter : g.col_filters) {
     if (!filter.is_score && (!filter.optional || filter.is_dynamic)) {
-      (searched ? g.ahead_projections : g.ahead_fields).push_back(filter.field);
+      add(searched ? g.ahead_projections : g.ahead_fields,
+          {.field = filter.field,
+           .output = filter.split ? filter.split->input : irs::ScanColumn{}});
     }
   }
   for (const auto& projection : g.cs_projections) {
-    const auto field = static_cast<irs::field_id>(projection.column_id);
-    if (g.col_filters.empty() && !searched) {
-      g.ahead_fields.push_back(field);
-    } else if (!absl::c_linear_search(g.ahead_fields, field) &&
-               !absl::c_linear_search(g.ahead_projections, field)) {
-      g.ahead_projections.push_back(field);
-    }
+    add(g.col_filters.empty() && !searched ? g.ahead_fields
+                                           : g.ahead_projections,
+        {.field = static_cast<irs::field_id>(projection.column_id),
+         .output = projection.output});
   }
   g.ahead_projected =
     !g.Ordered() && absl::c_none_of(g.col_filters, [](const auto& filter) {

@@ -28,6 +28,7 @@
 #include <bit>
 #include <cmath>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <span>
@@ -247,7 +248,8 @@ BlockWindow ColumnReader::Locate(uint64_t row,
 }
 
 uint64_t ColumnReader::CollectBlocks(
-  uint64_t first, uint64_t last, std::vector<duckdb::FileRange>& out) const {
+  uint64_t first, uint64_t last, const ScanColumn& column,
+  std::vector<duckdb::FileRange>& out) const {
   auto end = std::numeric_limits<uint64_t>::max();
   if (!_segments.empty() && first < _row_count) {
     const auto from = Locate(first).block;
@@ -255,21 +257,19 @@ uint64_t ColumnReader::CollectBlocks(
     auto shared = std::numeric_limits<uint64_t>::max();
     for (auto block = from; block <= to; ++block) {
       const auto& m = _segments[block];
-      if (m.shared_size != 0 && m.shared_offset != shared) {
+      if (m.shared_size != 0 && m.shared_offset != shared &&
+          !ReadsFront(block, column, nullptr)) {
         shared = m.shared_offset;
         out.push_back({.offset = shared, .size = m.shared_size});
       }
-      if (m.byte_size != 0) {
-        out.push_back({.offset = m.file_offset, .size = m.byte_size});
-      }
-      if (m.source_size != 0) {
-        out.push_back({.offset = m.source_offset, .size = m.source_size});
-      }
+      absl::c_copy_if(RangesOf(block, column, nullptr, false),
+                      std::back_inserter(out),
+                      [](const auto& range) { return range.size != 0; });
     }
     end = _offsets[to + 1];
   }
   if (_validity) {
-    end = std::min(end, _validity->CollectBlocks(first, last, out));
+    end = std::min(end, _validity->CollectBlocks(first, last, {}, out));
   }
   return end;
 }
@@ -1664,10 +1664,11 @@ class StructColumnReader final : public ColumnReader {
   }
 
   uint64_t CollectBlocks(uint64_t first, uint64_t last,
+                         const ScanColumn& column,
                          std::vector<duckdb::FileRange>& out) const final {
-    auto end = ColumnReader::CollectBlocks(first, last, out);
+    auto end = ColumnReader::CollectBlocks(first, last, column, out);
     for (const auto& child : _children) {
-      end = std::min(end, child->CollectBlocks(first, last, out));
+      end = std::min(end, child->CollectBlocks(first, last, {}, out));
     }
     return end;
   }
@@ -1823,10 +1824,11 @@ class ArrayColumnReader final : public ColumnReader {
   }
 
   uint64_t CollectBlocks(uint64_t first, uint64_t last,
+                         const ScanColumn& column,
                          std::vector<duckdb::FileRange>& out) const final {
-    const auto end = ColumnReader::CollectBlocks(first, last, out);
+    const auto end = ColumnReader::CollectBlocks(first, last, column, out);
     const auto child_end = _children.front()->CollectBlocks(
-      first * _array_size, (last + 1) * _array_size - 1, out);
+      first * _array_size, (last + 1) * _array_size - 1, {}, out);
     return std::min(end, child_end / _array_size);
   }
 

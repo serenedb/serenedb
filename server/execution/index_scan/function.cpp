@@ -685,7 +685,14 @@ double IResearchScanProgress(duckdb::ClientContext&,
                              const duckdb::FunctionData*,
                              const duckdb::GlobalTableFunctionState* gstate_p) {
   const auto& g = irs::utils::downCast<ScanGlobalState>(*gstate_p);
-  return g.reads_winners ? 100 : g.units.Progress();
+  const double done = g.units.Progress();
+  if (done < 0) {
+    return done;
+  }
+  if (g.reads_winners) {
+    return (100 + done) / 2;
+  }
+  return g.reads_keys.load(std::memory_order_relaxed) ? done / 2 : done;
 }
 
 void IResearchSetScanOrder(

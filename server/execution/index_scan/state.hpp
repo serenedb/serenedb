@@ -581,6 +581,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::vector<uint32_t> look_units;
   irs::GroupCounts* counts = nullptr;
   size_t windows = 0;
+  std::atomic<bool> reads_keys{false};
   bool reads_winners = false;
   std::vector<ColFilter> dual_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> emit_score_filters;

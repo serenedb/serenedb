@@ -249,6 +249,7 @@ void CountKeys(ScanGlobalState& g, duckdb::ClientContext& context) {
   g.counts = g.top_groups->Counts();
   g.counts->SetWindows(g.windows);
   g.cs_projections = std::move(g.key_projections);
+  g.reads_keys.store(true, std::memory_order_relaxed);
   if (!g.ahead_fields.empty()) {
     g.ahead_fields.clear();
     g.ahead_projections.clear();

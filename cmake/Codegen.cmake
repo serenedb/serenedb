@@ -232,6 +232,18 @@ function(sdb_server_codegen)
         DEPENDS ${grammar} ${parser_scripts} ${transforms}
     )
 
+    set(parquet_types ${CMAKE_BINARY_DIR}/third_party/parquet/parquet_types)
+    sdb_codegen(
+        generate_parquet_types.py
+        OUTPUT ${parquet_types}.cpp ${parquet_types}.h
+        DEPENDS ${CMAKE_SOURCE_DIR}/third_party/parquet/parquet.thrift
+    )
+    target_sources(sereneserver PRIVATE ${parquet_types}.cpp)
+    target_include_directories(
+        sereneserver
+        PUBLIC ${CMAKE_BINARY_DIR}/third_party/parquet
+    )
+
     set(otel_schema ${CMAKE_SOURCE_DIR}/scripts/otel/schema.py)
     set(otel_header ${generated}/formats/otlp/schema_sql.hpp)
     file(MAKE_DIRECTORY ${generated}/formats/otlp)

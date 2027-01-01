@@ -42,17 +42,8 @@ struct OffsetData {
   static uint32_t* GetValues(DataChunk& offsets) {
     return FlatVector::GetDataMutable<uint32_t>(offsets.data[2]);
   }
-  static uint32_t* GetBlob(DataChunk& offsets) {
-    return FlatVector::GetDataMutable<uint32_t>(offsets.data[3]);
-  }
-  [[noreturn]] static void ThrowRowTooLarge();
-  //! Adds len to offset, throwing if the running total would exceed what a
-  //! uint32_t blob offset can represent.
-  static void AddBlobOffset(uint32_t& offset, idx_t len) {
-    if (len > std::numeric_limits<uint32_t>::max() - offset) [[unlikely]] {
-      ThrowRowTooLarge();
-    }
-    offset += static_cast<uint32_t>(len);
+  static idx_t* GetBlob(DataChunk& offsets) {
+    return FlatVector::GetDataMutable<idx_t>(offsets.data[3]);
   }
 };
 
@@ -223,7 +214,7 @@ void WriteVariantMetadata(
 template<bool WRITE_DATA, typename T, typename PAYLOAD = PlainPayload>
 IRS_FORCE_INLINE void WriteValue(
   ToVariantGlobalResultData& result, idx_t result_index,
-  uint32_t* values_offsets, uint32_t& blob_offset,
+  uint32_t* values_offsets, idx_t& blob_offset,
   optional_ptr<const SelectionVector> value_index_selvec, idx_t i,
   VariantLogicalType type_id, const T& value, const PAYLOAD& payload = {}) {
   WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offsets,
@@ -233,9 +224,9 @@ IRS_FORCE_INLINE void WriteValue(
       data_ptr_cast(result.variant.blob_data[result_index].GetDataWriteable()) +
       blob_offset;
     const auto* const end = WriteVariantValue(begin, value, payload);
-    blob_offset += static_cast<uint32_t>(end - begin);
+    blob_offset += end - begin;
   } else {
-    OffsetData::AddBlobOffset(blob_offset, VariantValueSize(value, payload));
+    blob_offset += VariantValueSize(value, payload);
   }
 }
 

@@ -33,13 +33,6 @@
 namespace duckdb {
 namespace variant {
 
-IRS_NO_INLINE void OffsetData::ThrowRowTooLarge() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-                  ERR_MSG("Cannot convert value to VARIANT: encoded row size "
-                          "exceeds the maximum supported ",
-                          std::numeric_limits<uint32_t>::max(), " bytes"));
-}
-
 void InitializeOffsets(DataChunk& offsets, idx_t count) {
   auto keys = OffsetData::GetKeys(offsets);
   auto children = OffsetData::GetChildren(offsets);

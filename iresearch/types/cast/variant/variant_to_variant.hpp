@@ -214,10 +214,9 @@ bool ConvertVariantToVariant(
            source_value_index < source_values_list_entry.length;
            source_value_index++) {
         values_offset_data[result_index]++;
-        OffsetData::AddBlobOffset(
-          blob_size, VariantVisitor<VariantToVariantSizeAnalyzer>::Visit(
-                       PlainVariantNode(source, scan_index, source_value_index),
-                       0, analyze_state));
+        blob_size += VariantVisitor<VariantToVariantSizeAnalyzer>::Visit(
+          PlainVariantNode(source, scan_index, source_value_index), 0,
+          analyze_state);
       }
     }
 

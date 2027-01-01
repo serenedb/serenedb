@@ -30,6 +30,13 @@
 
 namespace duckdb {
 
+void VariantUtils::ThrowRowTooLarge() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                  ERR_MSG("Cannot convert value to VARIANT: encoded row size "
+                          "exceeds the maximum supported ",
+                          std::numeric_limits<uint32_t>::max(), " bytes"));
+}
+
 optional_idx VariantUtils::FindTypedField(const LogicalType& object,
                                           std::string_view key) {
   const auto& fields = StructType::GetChildTypes(object);

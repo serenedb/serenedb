@@ -624,5 +624,42 @@ statement ok
 DROP TABLE ev_wide;
 
 
+query
+EXPLAIN (FORMAT compact) SELECT b FROM (SELECT count(DISTINCT day) OVER (PARTITION BY kind) AS a, count(DISTINCT name) OVER (PARTITION BY kind) AS b, sum(DISTINCT day) FILTER (WHERE id < 100) OVER (PARTITION BY kind) AS c FROM ev) q
+----
+QUERY PLAN
+PROJECTION (est=17857142857) Projections: b
+  HASH_JOIN (est=17857142857) Join Type: INNER; Conditions: kind IS NOT DISTINCT FROM #0
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
+    PERFECT_HASH_GROUP_BY (est=250000) Groups: #0; Aggregates: count_star()
+      PROJECTION (est=500000) Projections: #0
+        HASH_GROUP_BY (est=500000) Groups: #0, #1; Unread Groups: #1
+          IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, name
+
+
+query
+EXPLAIN (FORMAT compact) SELECT a, c FROM (SELECT count(DISTINCT day) OVER (PARTITION BY kind) AS a, count(DISTINCT name) OVER (PARTITION BY kind) AS b, sum(DISTINCT day) FILTER (WHERE id < 100) OVER (PARTITION BY kind) AS c FROM ev) q
+----
+QUERY PLAN
+PROJECTION (est=17857142857) Projections: a, c
+  HASH_JOIN (est=17857142857) Join Type: INNER; Conditions: kind IS NOT DISTINCT FROM #0
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
+    CTE (est=250000) CTE Name: __aggregate_cte_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+      IRESEARCH_SCAN (est=500000) Table: ev; Projections: day, kind, id
+      PROJECTION (est=250000) Projections: #1, #2, #0
+        HASH_JOIN (est=250000) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM #0
+          PERFECT_HASH_GROUP_BY (est=250000) Groups: #0; Aggregates: sum_no_overflow(#1)
+            PERFECT_HASH_GROUP_BY (est=500000) Groups: #0, #1
+              PROJECTION (est=500000) Projections: kind, day
+                PROJECTION (est=500000) Projections: #0, #1
+                  FILTER (est=500000) Expression: (id < 100)
+                    CTE_SCAN (est=500000) CTE Index: 17
+          PERFECT_HASH_GROUP_BY (est=250000) Groups: #0; Aggregates: count_star()
+            PROJECTION (est=500000) Projections: #0
+              PERFECT_HASH_GROUP_BY (est=500000) Groups: #0, #1
+                PROJECTION (est=500000) Projections: kind, day
+                  CTE_SCAN (est=500000) CTE Index: 17
+
+
 statement ok
 DROP TABLE ev;

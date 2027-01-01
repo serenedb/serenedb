@@ -387,12 +387,11 @@ void Optimizer::RunBuiltInOptimizers() {
   RunOptimizer(OptimizerType::EMPTY_RESULT_PULLUP, pull_up_empty_results);
 
   // Replaces some window computations with self-joins
+  bool has_window_aggregates = false;
   RunOptimizer(OptimizerType::WINDOW_SELF_JOIN, [&] {
     WindowSelfJoinOptimizer window_self_join_optimizer(*this);
     plan = window_self_join_optimizer.Optimize(std::move(plan));
-    if (window_self_join_optimizer.WasChanged()) {
-      plan = LowerMandatoryAggregateRewrites(std::move(plan), true);
-    }
+    has_window_aggregates = window_self_join_optimizer.WasChanged();
   });
 
   // Pull up projection from joins
@@ -458,6 +457,9 @@ void Optimizer::RunBuiltInOptimizers() {
     RemoveUnusedColumns unused(*this);
     unused.VisitOperator(plan);
   });
+  if (has_window_aggregates) {
+    plan = LowerMandatoryAggregateRewrites(std::move(plan), true);
+  }
 
   // Remove duplicate groups from aggregates
   RunOptimizer(OptimizerType::DUPLICATE_GROUPS, [&] {

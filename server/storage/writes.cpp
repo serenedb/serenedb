@@ -238,30 +238,6 @@ KeyColumns ColumnsToRead(const connector::ConstraintKeyEncoder& encoder,
   return columns;
 }
 
-// Visits the keys under unique key `spec` of rows `docs` of `segment`.
-void ForEachRowKey(duckdb::ClientContext& context, const KeySpec& spec,
-                   const irs::SegmentView& segment,
-                   const irs::DocumentMask& docs,
-                   absl::FunctionRef<void(std::string_view key)> visit) {
-  if (docs.Empty()) {
-    return;
-  }
-  connector::ConstraintKeyEncoder encoder{context, spec.key};
-  const auto columns =
-    ColumnsToRead(encoder, [&](size_t part) { return spec.types[part]; });
-  ScanRows(context, segment, &docs, columns.ids, columns.types,
-           [&](duckdb::DataChunk& chunk) {
-             auto values =
-               encoder.Encode(chunk, columns.ids).Values<duckdb::string_t>();
-             for (duckdb::idx_t row = 0; row != chunk.size(); ++row) {
-               if (const auto entry = values[row]; entry.IsValid()) {
-                 const auto& value = entry.GetValue();
-                 visit(value.AsView());
-               }
-             }
-           });
-}
-
 // Feeds `visit` the key under `key` of every row of `chunk` holding one, with
 // the document each row is: `first` for the first row.
 template<typename Visit>
@@ -296,6 +272,33 @@ void AppendKeys(const duckdb::Vector& encoded, duckdb::StringHeap& heap,
     }
   }
 }
+
+// Reads the keys under unique key `spec` of rows of one segment after another.
+class RowKeyReader {
+ public:
+  RowKeyReader(duckdb::ClientContext& context, const KeySpec& spec)
+    : _context{context},
+      _encoder{context, spec.key},
+      _columns{ColumnsToRead(
+        _encoder, [&](size_t part) { return spec.types[part]; })} {}
+
+  void Append(const irs::SegmentView& segment, const irs::DocumentMask& docs,
+              duckdb::StringHeap& heap, std::vector<duckdb::string_t>& keys) {
+    if (docs.Empty()) {
+      return;
+    }
+    ScanRows(_context, segment, &docs, _columns.ids, _columns.types,
+             [&](duckdb::DataChunk& chunk) {
+               AppendKeys(_encoder.Encode(chunk, _columns.ids), heap, keys,
+                          [](duckdb::idx_t) {});
+             });
+  }
+
+ private:
+  duckdb::ClientContext& _context;
+  connector::ConstraintKeyEncoder _encoder;
+  KeyColumns _columns;
+};
 
 using RowSet = std::bitset<STANDARD_VECTOR_SIZE>;
 
@@ -1263,33 +1266,32 @@ void Writes::AddRemoval(duckdb::ClientContext& context,
   duckdb::StringHeap heap;
   if (const auto referencing = Referencing(store->GetId());
       !referencing.empty()) {
-    std::vector<KeySpec> specs;
+    LayoutPtr layout;
+    std::vector<const KeySpec*> specs;
     {
-      absl::MutexLock lock{&w.mutex};
+      absl::ReaderMutexLock lock{&w.mutex};
+      layout = w.layout;
       for (const auto& reference : referencing) {
         if (const auto* spec =
               UniqueSpec(w, reference.constraint->referenced_key);
-            spec && absl::c_none_of(specs, [&](const KeySpec& taken) {
-              return taken.key.field == spec->key.field;
-            })) {
-          specs.push_back(*spec);
+            spec && !absl::c_linear_search(specs, spec)) {
+          specs.push_back(spec);
         }
       }
     }
     irs::containers::FlatHashMap<uint64_t, const irs::SegmentView*> segments;
+    segments.reserve(reader.Segments().size());
     for (const auto& segment : reader.Segments()) {
       segments.emplace(segment.Id(), &segment);
     }
-    for (const auto& spec : specs) {
-      auto& keys =
-        removed.emplace_back(StoreWrites::RemovedKeys{.field = spec.key.field});
+    for (const auto* spec : specs) {
+      auto& keys = removed.emplace_back(
+        StoreWrites::RemovedKeys{.field = spec->key.field});
+      RowKeyReader rows{context, *spec};
       for (const auto& group : removal->groups) {
         if (const auto it = segments.find(group.segment);
             it != segments.end()) {
-          ForEachRowKey(
-            context, spec, *it->second, group.docs, [&](std::string_view key) {
-              keys.keys.push_back(heap.AddBlob(key.data(), key.size()));
-            });
+          rows.Append(*it->second, group.docs, heap, keys.keys);
         }
       }
     }
@@ -2805,14 +2807,11 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
       it->keys.clear();
       it->checked = 0;
       it->complete = true;
-      const auto collect = [&](const irs::SegmentView& reader,
+      RowKeyReader rows{context, *spec};
+      const auto collect = [&](const irs::SegmentView& segment,
                                const irs::DocumentMask* removed) {
         if (removed) {
-          ForEachRowKey(context, *spec, reader, *removed,
-                        [&](std::string_view key) {
-                          it->keys.push_back(
-                            w.removed_heap.AddBlob(key.data(), key.size()));
-                        });
+          rows.Append(segment, *removed, w.removed_heap, it->keys);
         }
       };
       for (const auto& live_segment : now().Segments()) {

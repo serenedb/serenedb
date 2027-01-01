@@ -173,7 +173,7 @@ std::string_view Texts::ReadField(size_t text) {
 
 std::optional<PieceSearch> Texts::SearchFor(
   std::shared_ptr<const NeedleMarks> needle) {
-  if (_form != TextForm::Pieces) {
+  if (_form != TextForm::Pieces || needle->Everywhere()) {
     return std::nullopt;
   }
   return std::optional<PieceSearch>{std::in_place, std::move(needle), Table()};

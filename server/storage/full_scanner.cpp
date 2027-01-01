@@ -127,6 +127,11 @@ void FullScanner::AllowAnyOrder() noexcept {
       })) {
     return;
   }
+  if (absl::c_all_of(_bound, [](const Binding& bound) {
+        return bound.state->column.Derived();
+      })) {
+    return;
+  }
   for (auto& bound : _bound) {
     bound.state->st.any_order = true;
   }

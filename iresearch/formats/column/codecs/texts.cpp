@@ -75,6 +75,7 @@ inline constexpr uint32_t kNullEntry = 0;
 inline constexpr uint32_t kFirstEntry = 1;
 inline constexpr uint64_t kMostHeld = uint64_t{1} << 26;
 inline constexpr uint64_t kMostCached = uint64_t{1} << 20;
+inline constexpr size_t kPerHeld = 8;
 
 class DecodedTexts final : public duckdb::ObjectCacheEntry {
  public:
@@ -482,7 +483,7 @@ class Entries {
     }
     Allocate();
     for (size_t page = 0; _left != 0; ++page) {
-      if (_decoder.PagesRead() * 2 > page) {
+      if (_decoder.PagesRead() * kPerHeld > page) {
         _part.Hold();
       }
       Need(page);
@@ -1242,17 +1243,20 @@ class TextScan final : public SegmentScanState {
         return true;
       }
       _lookup.reset();
-      if (!can_throw && HasNeedle(executor) &&
-          candidates * kPerSearched >= _part.Entries()) {
-        _kept.Set(JudgePages(executor), size);
+      if (!can_throw && candidates * kPerSearched >= _part.Entries() &&
+          HasNeedle(executor) && (_search || _needle->whole)) {
+        _kept.Set(JudgePages(executor, /*by_needle=*/true), size);
         return true;
       }
     }
     if (can_throw || candidates * 2 < _part.Entries()) {
       return false;
     }
-    if (_part.RawBytes() > kMostCached) {
-      _kept.Set(JudgePages(executor), size);
+    if constexpr (O == ColumnOutput::Values) {
+      _part.Hold();
+    }
+    if (_part.RawBytes() > kMostCached && !_part.Decoded()) {
+      _kept.Set(JudgePages(executor, /*by_needle=*/false), size);
       return true;
     }
     std::vector<uint64_t> mask(size / 64 + 1);
@@ -1380,17 +1384,17 @@ class TextScan final : public SegmentScanState {
     return mask.data();
   }
 
-  std::vector<uint64_t> JudgePages(duckdb::FilterExecutor& executor) {
+  std::vector<uint64_t> JudgePages(duckdb::FilterExecutor& executor,
+                                   bool by_needle) {
     constexpr size_t kPages = STANDARD_VECTOR_SIZE / kPageTexts;
     auto& texts = _part.Texts();
     std::vector<uint64_t> kept(texts.Size() / 64 + 2);
-    const bool by_needle = HasNeedle(executor);
     const size_t read_before = _decoder.PagesRead() + _searched_pages;
     for (size_t page = 0; page < texts.Pages(); page += kPages) {
       const size_t end = std::min(page + kPages, texts.Pages());
       auto* const words = kept.data() + page * kPageTexts / 64;
       const size_t read = _decoder.PagesRead() + _searched_pages - read_before;
-      if (!by_needle || read * 2 > page) {
+      if (read * kPerHeld > page) {
         _part.Hold();
       }
       if (by_needle) {

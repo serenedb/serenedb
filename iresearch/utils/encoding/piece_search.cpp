@@ -20,6 +20,8 @@
 
 #include "iresearch/utils/encoding/piece_search.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <cstring>
 #include <utility>
@@ -115,14 +117,16 @@ NeedleMarks::NeedleMarks(std::string_view needle, bool prefix,
       ForEachSetBit(kind.rests, [&](uint32_t cut) { ++going_on[cut]; });
     }
   }
-  if (prefix) {
-    _wanted = {.rests = kFromStart};
-    return;
-  }
   for (size_t cut = 1; cut != _size; ++cut) {
     auto& wanted = ending[cut] < going_on[cut] ? _wanted.ends : _wanted.rests;
     wanted |= uint64_t{1} << cut;
   }
+  if (prefix) {
+    _wanted = {.rests = kFromStart};
+  }
+  const auto wanted = absl::c_count_if(
+    _of_pieces, [&](const Mark& mark) { return Wanted(mark); });
+  _everywhere = static_cast<size_t>(wanted) > _of_pieces.size() / 16;
 }
 
 PieceSearch::PieceSearch(std::shared_ptr<const NeedleMarks> needle,

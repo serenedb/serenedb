@@ -59,6 +59,11 @@ void PieceTable::Fill(const PoolView& pool, std::span<const uint8_t> classes) {
       _ids[code] = static_cast<uint32_t>(id);
       auto* const row = rows + code * kStride;
       __builtin_memcpy_inline(row, bytes + (id - group.first) * size, kStride);
+      using Row = simd::Vec<uint8_t, kStride>;
+      const uint64_t high = simd::MoveMask(simd::Load<Row>(row) > 127);
+      if ((high & LowBits(size)) != 0) {
+        _non_ascii.push_back(static_cast<uint16_t>(code));
+      }
       row[kStride - 1] = static_cast<byte_type>(size);
     }
   }
@@ -88,20 +93,6 @@ void PieceTable::Build(const PoolView& pool, std::span<const uint8_t> classes,
   } else {
     Fill<16>(pool, classes);
   }
-}
-
-std::vector<uint16_t> PieceTable::NonAscii() const {
-  std::vector<uint16_t> codes;
-  for (size_t code = 0; code != _size; ++code) {
-    const auto* const row = Rows() + code * _stride;
-    const uint64_t high =
-      Wide() ? uint64_t{simd::MoveMask(simd::Load<simd::U8x32>(row) > 127)}
-             : uint64_t{simd::MoveMask(simd::Load<simd::U8x16>(row) > 127)};
-    if ((high & LowBits(row[_stride - 1])) != 0) {
-      codes.push_back(static_cast<uint16_t>(code));
-    }
-  }
-  return codes;
 }
 
 }  // namespace irs::encoding

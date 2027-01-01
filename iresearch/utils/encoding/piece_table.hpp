@@ -46,12 +46,13 @@ class PieceTable {
 
   std::span<const uint32_t> Ids() const noexcept { return _ids; }
 
-  std::vector<uint16_t> NonAscii() const;
+  std::span<const uint16_t> NonAscii() const noexcept { return _non_ascii; }
 
   size_t Size() const noexcept { return _size; }
 
   size_t MemoryUsage() const noexcept {
-    return _rows.capacity() + _ids.capacity() * sizeof(uint32_t);
+    return _rows.capacity() + _ids.capacity() * sizeof(uint32_t) +
+           _non_ascii.capacity() * sizeof(uint16_t);
   }
 
   template<size_t kStride>
@@ -66,6 +67,7 @@ class PieceTable {
 
   Buffer _rows;
   std::vector<uint32_t> _ids;
+  std::vector<uint16_t> _non_ascii;
   CodeBook _codes;
   size_t _size = 0;
   size_t _stride = 16;

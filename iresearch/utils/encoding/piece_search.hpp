@@ -83,6 +83,8 @@ class NeedleMarks {
 
   uint64_t WantedEnds() const noexcept { return _wanted.ends; }
 
+  bool Everywhere() const noexcept { return _everywhere; }
+
  private:
   static constexpr size_t kMost = 64;
 
@@ -95,6 +97,7 @@ class NeedleMarks {
   std::vector<Kind> _kinds{Kind{}};
   std::vector<Mark> _of_pieces;
   Kind _wanted{.finishes = kWithin};
+  bool _everywhere = false;
 };
 
 class PieceSearch {

@@ -216,8 +216,7 @@ void ScanUnits::Slice() {
   _slots = std::make_unique<SlotCell[]>(_workers);
 }
 
-bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run,
-                      uint32_t& finished) noexcept {
+bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run) noexcept {
   const auto slices = static_cast<uint32_t>(_slices.size() - 1);
   for (;;) {
     auto packed = own.load(std::memory_order_relaxed);
@@ -229,7 +228,6 @@ bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run,
         return true;
       }
     }
-    Finished(std::exchange(finished, 0));
     if (_next.load(std::memory_order_relaxed) < slices) {
       if (const auto s = _next.fetch_add(1, std::memory_order_relaxed);
           s < slices) {
@@ -278,7 +276,8 @@ double ScanUnits::Progress() const noexcept {
   if (Size() == 0) {
     return -1;
   }
-  return duckdb::Percent(_done.load(std::memory_order_relaxed), Size());
+  return duckdb::Percent(_half_groups,
+                         2 * (_run_groups.back() - _dropped_groups));
 }
 
 namespace {
@@ -1031,11 +1030,9 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   if (claimed.next == claimed.end) {
     bool more = false;
     if (g.Ordered()) {
-      g.units.Finished(std::exchange(l.finished, 0));
       more = g.units.ClaimOrdered(l.order_cursor, claimed, l.claimed_run,
                                   KeysOfRuns(g), OrderPruned(g, l));
     } else if (g.in_order) {
-      g.units.Finished(std::exchange(l.finished, 0));
       more = g.units.ClaimNext(claimed, l.claimed_run);
     } else {
       if (!l.slot) {
@@ -1044,7 +1041,7 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
           l.slot = &l.private_slot;
         }
       }
-      more = g.units.Claim(*l.slot, claimed, l.claimed_run, l.finished);
+      more = g.units.Claim(*l.slot, claimed, l.claimed_run);
     }
     if (!more) {
       l.units_exhausted = true;
@@ -1114,6 +1111,18 @@ bool ZonesLive(ScanGlobalState& g, ScanLocalState& l) {
   SDB_ASSERT(unit.rg_end == unit.rg_begin + 1);
   return RowGroupLive(*g.client_context, l.rg_checks, unit.rows.begin,
                       unit.rows.end);
+}
+
+bool LeaveUnit(ScanGlobalState& g, ScanLocalState& l) {
+  SDB_ASSERT(l.has_unit);
+  l.has_unit = false;
+  if (!g.units.Finish(l.unit)) {
+    return false;
+  }
+  if (auto& folds = g.segments[l.unit.seg].folds) {
+    folds->Clear();
+  }
+  return true;
 }
 
 }  // namespace
@@ -1212,28 +1221,22 @@ bool UnitLives(ScanGlobalState& g, ScanLocalState& l) {
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
   while (ClaimUnit(g, l)) {
     if (UnitLives(g, l)) {
+      g.units.PassHalf(l.unit);
       StartReadAhead(g, l);
       return true;
     }
     if (!l.seg_cls.segment_dead) {
       l.rg_units -= l.unit.live;
     }
-    FinishUnit(g, l);
+    g.units.Drop(l.unit);
+    LeaveUnit(g, l);
   }
   return false;
 }
 
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {
-  SDB_ASSERT(l.has_unit);
-  l.has_unit = false;
-  ++l.finished;
-  if (!g.units.Finish(l.unit)) {
-    return false;
-  }
-  if (auto& folds = g.segments[l.unit.seg].folds) {
-    folds->Clear();
-  }
-  return true;
+  g.units.PassHalf(l.unit);
+  return LeaveUnit(g, l);
 }
 
 }  // namespace sdb::connector

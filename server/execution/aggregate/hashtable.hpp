@@ -57,14 +57,12 @@ struct AggregateHTProbeState {
   AggregateHTProbeState()
     : hashes(LogicalType::HASH),
       ht_offsets(LogicalType::UBIGINT),
-      hash_salts(LogicalType::HASH),
       addresses(LogicalType::POINTER),
       group_compare_vector(STANDARD_VECTOR_SIZE),
       no_match_vector(STANDARD_VECTOR_SIZE) {}
 
   Vector hashes;
   Vector ht_offsets;
-  Vector hash_salts;
   Vector addresses;
   SelectionVector group_compare_vector;
   SelectionVector no_match_vector;
@@ -79,6 +77,7 @@ struct AggregateHTLookupState : public AggregateHTProbeState {
   AggregateHTLookupState() : missing_vector(STANDARD_VECTOR_SIZE) {}
 
   SelectionVector missing_vector;
+  bool mixed = false;
   TupleDataChunkState chunk_state;
   RowMatcher row_matcher;
   std::vector<TupleDataGatherFunction> gather_functions;

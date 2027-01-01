@@ -359,7 +359,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(
   plan_unnests(statement.unnests.SelectList());
 
   for (auto& expr : statement.select_list) {
-    PlanSubqueries(expr, root);
+    PlanSubqueries(expr, root, &statement);
   }
   if (statement.lateral_index.IsValid()) {
     root = PlanLateralAliases(statement, std::move(root));

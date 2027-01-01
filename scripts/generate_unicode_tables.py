@@ -47,9 +47,9 @@ import re
 import sys
 import urllib.request
 
-from generated_from import ROOT, Stamp
+import generated_from
 
-ICU_CMAKE = os.path.join(ROOT, "third_party", "icu-cmake")
+ROOT = generated_from.ROOT
 UCD_VERSION_FALLBACK = "17.0.0"
 UCD_BASE = "https://www.unicode.org/Public/{v}/ucd"
 
@@ -614,7 +614,8 @@ def main():
 
     ucd_version = parse_ucd_version(
         os.path.join(ucd_dir, "WordBreakProperty.txt"))
-    tables_dir = os.path.join(ICU_CMAKE, "iresearch", "utils", "icu")
+    tables_dir = os.path.join(ROOT, "third_party", "icu-cmake", "iresearch",
+                              "utils", "icu")
     segment_dir = os.path.join(tables_dir, "segment")
     os.makedirs(segment_dir, exist_ok=True)
 
@@ -652,12 +653,7 @@ def main():
         os.path.join(segment_dir, "sentence_tables.hpp"), props, ends,
         ucd_version)
     print(f"segment/sentence_tables.hpp: {size} bytes")
-    Stamp(ICU_CMAKE, __file__, outputs=[
-        os.path.join(tables_dir, name)
-        for name in ("segment/word_tables.hpp", "segment/sentence_tables.hpp",
-                     "utf8_case_tables.hpp", "utf8_character_tables.hpp",
-                     "utf8_grapheme_tables.hpp")
-    ]).write()
+    generated_from.record(__file__)
 
 
 if __name__ == "__main__":

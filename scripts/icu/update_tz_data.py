@@ -25,11 +25,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import generate_tz_data as gen  # noqa: E402
-from generator import ICU_CMAKE, output  # noqa: E402
-from generated_from import Stamp  # noqa: E402
+from generator import output  # noqa: E402
+import generated_from  # noqa: E402
 
 GENERATED = output("datetime", "tz_data.cpp")
-STAMP = Stamp(ICU_CMAKE, __file__, outputs=[GENERATED])
 
 
 def load(source):
@@ -185,7 +184,7 @@ def main():
     windows_zones = gen.parse_windows_zones(gen.strip_comments(windows_text))
     with open(GENERATED, "w", encoding="utf-8") as handle:
         handle.write(gen.generate(version, zones, rules, windows_zones))
-    STAMP.write()
+    generated_from.record(__file__)
     print("wrote %s (%s)" % (GENERATED, version))
     print("")
     print("Now rebuild and run the time zone tests:")

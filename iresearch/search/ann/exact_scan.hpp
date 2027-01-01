@@ -147,8 +147,7 @@ class ExactScanner {
 
   void Distances(std::span<const doc_id_t> docs, score_t* dists) {
     if (!_reader) {
-      std::fill_n(dists, docs.size(),
-                  std::numeric_limits<score_t>::quiet_NaN());
+      std::fill_n(dists, docs.size(), kMissingDistance);
       return;
     }
     if (!_validity || !_keep_missing) {

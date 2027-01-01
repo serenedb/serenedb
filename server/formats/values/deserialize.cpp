@@ -2263,12 +2263,9 @@ struct FixedArrayText {
   template<typename Sink>
   static bool Decode(DeserializeContext& ctx, std::string_view data,
                      Sink& sink) {
-    return Nested<DeserializeTextList>::Decode(ctx, data, sink) ||
-           Cast(ctx, data, sink);
-  }
-
-  template<typename Sink>
-  static bool Cast(DeserializeContext& ctx, std::string_view data, Sink& sink) {
+    if (Nested<DeserializeTextList>::Decode(ctx, data, sink)) {
+      return true;
+    }
     const auto failure = std::exchange(ctx.failure, {});
     if (DefaultText::Decode(ctx, data, sink)) {
       return true;
@@ -2348,20 +2345,14 @@ template<>
 duckdb::idx_t DecodeColumn<FixedArrayText>(
   DeserializeContext& ctx, std::span<const std::string_view> fields,
   duckdb::Vector& vec, duckdb::idx_t offset, uint64_t* failed) {
-  const bool cast = TryDecodeInput(
-    [&] {
-      CastListTexts(fields, vec, offset);
-      return true;
-    },
-    nullptr);
+  CastListTexts(fields, vec, offset);
   const TextArrayDecoder decode{ctx, vec.GetType()};
   return DecodeArrayColumn(
     ctx, fields, vec, offset, failed,
     [&](std::string_view field, VectorSink& sink) {
-      if (cast && IsListText(field)) {
-        return duckdb::FlatVector::Validity(vec).RowIsValid(sink.row);
-      }
-      return decode(field, sink) || FixedArrayText::Cast(ctx, field, sink);
+      return IsListText(field)
+               ? duckdb::FlatVector::Validity(vec).RowIsValid(sink.row)
+               : decode(field, sink);
     });
 }
 

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -92,9 +93,12 @@ class VariantKeyEncoder {
 
  private:
   struct OpenValue {
-    std::variant<VariantArrayIterator,
-                 SortedVariantObject<VariantObjectIterator>>
-      children;
+    template<typename CHILDREN>
+    OpenValue(std::in_place_type_t<CHILDREN> type, const VariantNode& node)
+      : children(type, node) {}
+
+    std::variant<VariantArrayIterator, VariantObjectIterator> children;
+    std::span<const VariantObjectKey> keys;
     idx_t next = 0;
   };
 
@@ -105,6 +109,7 @@ class VariantKeyEncoder {
 
   std::string key;
   std::vector<OpenValue> open;
+  VariantKeySorter key_sorter;
 };
 
 }  // namespace duckdb

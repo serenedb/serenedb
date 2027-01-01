@@ -183,7 +183,7 @@ class VariantVisitor {
         return irs::Resolve<DecimalTypes>(
           decimal.GetPhysicalType(), [&]<typename T> IRS_FORCE_INLINE {
             return Visitor::template VisitDecimal<T>(
-              Load<T>(decimal.value_ptr), decimal.width, decimal.scale,
+              decimal.template GetValue<T>(), decimal.width, decimal.scale,
               std::forward<Args>(args)...);
           });
       }

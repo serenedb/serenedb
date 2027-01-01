@@ -171,7 +171,7 @@ class FromVariantCast {
                 if (decimal.width != width || decimal.scale != scale) {
                   return false;
                 }
-                value = Load<T>(decimal.value_ptr);
+                value = decimal.GetValue<T>();
                 return true;
               });
           });

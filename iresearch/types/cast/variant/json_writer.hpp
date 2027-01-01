@@ -57,16 +57,7 @@ class VariantJSONWriter {
   }
   const TimestampTzZone* Zone();
   char* ScalarBuffer(idx_t size);
-  VariantObjectKey* KeyBuffer(idx_t depth, idx_t count) {
-    if (key_buffers.size() <= depth) {
-      key_buffers.resize(depth + 1);
-    }
-    auto& keys = key_buffers[depth];
-    if (keys.size() < count) {
-      keys.resize(count);
-    }
-    return keys.data();
-  }
+  VariantKeySorter& KeySorter() { return key_sorter; }
 
  private:
   template<typename VISIT>
@@ -79,7 +70,7 @@ class VariantJSONWriter {
   std::shared_ptr<const TimestampTzZone> zone;
   bool has_zone = false;
   std::vector<char> scalar_buffer;
-  std::vector<std::vector<VariantObjectKey>> key_buffers;
+  VariantKeySorter key_sorter;
 };
 
 }  // namespace duckdb

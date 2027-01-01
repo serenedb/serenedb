@@ -7,8 +7,8 @@ from fractions import Fraction
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from icu_data import Normalization, PropertyNames  # noqa: E402
-from generator import ICU_CMAKE, output  # noqa: E402
-from generated_from import Stamp  # noqa: E402
+from generator import output  # noqa: E402
+import generated_from  # noqa: E402
 from unicode_inputs import (  # noqa: E402
     CODE_POINT_LIMIT,
     ICU_VERSION,
@@ -22,7 +22,6 @@ from unicode_inputs import (  # noqa: E402
 )
 
 OUTPUT = output("property_data.cpp")
-STAMP = Stamp(ICU_CMAKE, __file__, outputs=[OUTPUT])
 
 BINARY_LIMIT = 0x1000
 INT_START = 0x1000
@@ -461,7 +460,7 @@ def main():
     with open(OUTPUT, "w", encoding="utf-8") as handle:
         handle.write("\n".join(out) + "\n")
     print("wrote %s" % OUTPUT)
-    STAMP.write()
+    generated_from.record(__file__)
     return 0
 
 

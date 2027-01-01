@@ -553,9 +553,9 @@ TEST_F(RowGroupsTest, PartsBeyondWhatMayWaitForTheirRowGroupReadBack) {
 }
 
 TEST_F(RowGroupsTest, VeryManyPiecesGoIntoSeveralPools) {
-  constexpr uint32_t kGroup = 20480;
-  constexpr uint64_t kGroups = 16;
-  constexpr uint64_t kWords = 12000;
+  constexpr uint32_t kGroup = 10240;
+  constexpr uint64_t kGroups = 48;
+  constexpr uint64_t kWords = 3500;
   const Table table{{"words", LogicalType::VARCHAR,
                      RowsOf(kGroups * kGroup,
                             [&](uint64_t row) {

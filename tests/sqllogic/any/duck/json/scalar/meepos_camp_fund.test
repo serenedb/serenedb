@@ -1,0 +1,29 @@
+onlyif duckdb
+statement ok
+CREATE MACRO camp_fund(replay) AS
+    json_transform_strict(replay, '{"camp":"MAP(INTEGER, VARCHAR)","gold":"VARCHAR"}')
+    ::STRUCT(camp MAP(INTEGER, VARCHAR), gold BIGNUM);
+
+skipif duckdb
+statement ok
+CREATE MACRO camp_fund(replay) AS
+    json_transform_strict(replay, '{"camp":"MAP(INTEGER, VARCHAR)","gold":"BIGNUM"}');
+
+query
+SELECT tick, json_valid(replay) AS valid, to_json(TRY(camp_fund(replay))) AS parsed
+FROM (VALUES
+    (1, '{"camp":{"\u0031":"Riki"},"gold":322}'),
+    (2, '{"camp":{"\x31":"Riki"},"gold":322}'),
+    (3, '{"ca\x6dp":{"1":"Riki"},"gold":322}'),
+    (4, '{"camp":{"2":"Pudge"},"gold":"\x32"}'),
+    (5, '{"camp":{"3":"Rubick"},"gold":tru}'),
+    (6, '{"camp":{"1":"Meepo"},"gold":"12345678901234567890123456789012345678901234567890"}')
+) t(tick, replay) ORDER BY tick;
+----
+tick	valid	parsed
+1	t	{"camp":{"1":"Riki"},"gold":322}
+2	f	NULL
+3	f	NULL
+4	f	NULL
+5	f	NULL
+6	t	{"camp":{"1":"Meepo"},"gold":12345678901234567890123456789012345678901234567890}

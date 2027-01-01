@@ -109,6 +109,46 @@ t	0	t	t
 
 
 statement ok
+CREATE VIEW sif_view AS SELECT * FROM sif_search;
+
+
+query
+SELECT pg_table_size('sif_view') AS own, pg_indexes_size('sif_view') AS indexes, pg_total_relation_size('sif_view') AS total;
+----
+own	indexes	total
+0	0	0
+
+
+statement ok
+CREATE INDEX sif_view_ids ON sif_view USING inverted (id);
+
+
+statement ok
+CREATE INDEX sif_view_texts ON sif_view USING inverted (id, body);
+
+
+statement ok
+VACUUM (FLUSH_INDEX) sif_view_ids;
+
+
+statement ok
+VACUUM (FLUSH_INDEX) sif_view_texts;
+
+
+query
+SELECT ids > 0 AS ids, texts > 0 AS texts, pg_table_size('sif_view') AS own,
+       pg_indexes_size('sif_view') = ids + texts AS indexes, pg_total_relation_size('sif_view') = ids + texts AS total
+FROM (SELECT pg_relation_size('sif_view_ids') AS ids, pg_relation_size('sif_view_texts') AS texts) s;
+----
+ids	texts	own	indexes	total
+t	t	0	t	t
+
+
+statement ok
+DROP VIEW sif_view CASCADE;
+
+
+statement ok
 CREATE TABLE sif_trigger_log (v int);
 
 

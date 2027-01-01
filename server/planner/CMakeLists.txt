@@ -212,7 +212,6 @@ sdb_unity_sources(
     operator/dependent_join.cpp
     operator/empty_result.cpp
     operator/explain.cpp
-    operator/extension_operator.cpp
     operator/filter.cpp
     operator/get.cpp
     operator/insert.cpp

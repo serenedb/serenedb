@@ -1308,7 +1308,7 @@ size_t ParseIdent(std::string_view text, bool strict,
         ++pos;
       }
       next_part().resize_and_overwrite(pos - start, [&](char* out, size_t n) {
-        absl::ascii_internal::AsciiStrToLower(out, text.data() + start, n);
+        absl::ascii_internal::AsciiStrToLower(out, text.substr(start, n));
         return n;
       });
     } else if (c == '.') {

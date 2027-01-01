@@ -144,7 +144,7 @@ groups	values	total
 50001	50000	-53689006125000
 
 query
-SELECT count(*) AS groups, count(DISTINCT v) AS values, bool_and(v % 1000003 = 0) AS whole FROM (SELECT full8 AS v FROM cdg UNION SELECT full8 FROM cdg LIMIT 40000)
+SELECT count(*) AS groups, count(DISTINCT -v) AS values, bool_and(v % 1000003 = 0) AS whole FROM (SELECT full8 AS v FROM cdg UNION SELECT full8 FROM cdg LIMIT 40000)
 ----
 groups	values	whole
 40000	40000	t
@@ -297,7 +297,7 @@ v
 0
 
 query
-SELECT count(*) AS groups, count(DISTINCT v) AS values
+SELECT count(*) AS groups, count(DISTINCT -v) AS values
 FROM (SELECT DISTINCT CASE WHEN i < 0 THEN i8 END AS v FROM cdg)
 ----
 groups	values

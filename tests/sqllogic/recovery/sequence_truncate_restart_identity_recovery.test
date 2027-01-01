@@ -75,7 +75,7 @@ INSERT INTO stri_b (v) SELECT i FROM generate_series(1, 5) AS s(i);
 
 connection after_crash
 query
-SELECT (SELECT count(DISTINCT id) FROM stri_a) AS a, (SELECT count(DISTINCT id) FROM stri_b) AS b;
+SELECT (SELECT count(DISTINCT -id) FROM stri_a) AS a, (SELECT count(DISTINCT -id) FROM stri_b) AS b;
 ----
 a	b
 8	7
@@ -121,7 +121,7 @@ INSERT INTO stri_a (v) VALUES (3), (4), (5);
 
 connection after_crash2
 query
-SELECT count(DISTINCT id) AS n FROM stri_a;
+SELECT count(DISTINCT -id) AS n FROM stri_a;
 ----
 n
 5

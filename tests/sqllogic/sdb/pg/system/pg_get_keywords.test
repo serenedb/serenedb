@@ -1,6 +1,6 @@
 query
 SELECT (SELECT count(*) FROM pg_get_keywords()) = (SELECT count(DISTINCT keyword_name) FROM sdb_keywords()) AS every_keyword,
-       (SELECT count(*) = count(DISTINCT word) FROM pg_get_keywords()) AS once_each
+       (SELECT count(*) = count(DISTINCT word || '.') FROM pg_get_keywords()) AS once_each
 ----
 every_keyword	once_each
 t	t

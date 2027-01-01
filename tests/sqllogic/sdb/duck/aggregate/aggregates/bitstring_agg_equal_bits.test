@@ -41,5 +41,3 @@ statement error
 SELECT bitstring_agg(i, 0, 299) FROM range(301) t(i);
 ----
 db error: ERROR: Value 300 is outside of provided min and max range (0 <-> 299)
-
-

@@ -275,6 +275,38 @@ IRS_FORCE_INLINE void DrainClassified(const byte_type* data, size_t size,
                 [&](uint32_t bit) IRS_FORCE_INLINE { on_delim(base + bit); });
 }
 
+template<typename ClassifyBlock, typename OnPiece>
+IRS_FORCE_INLINE void SplitAtRuns(const byte_type* data, size_t size,
+                                  ClassifyBlock classify, OnPiece on_piece) {
+  size_t offset = 0;
+  size_t begin = 0;
+  uint32_t outside = 1;
+  const auto split = [&](uint32_t delims) IRS_FORCE_INLINE {
+    const uint32_t after_delim = delims << 1 | outside;
+    uint32_t begins = ~delims & after_delim;
+    uint32_t ends = delims & ~after_delim;
+    begin = outside != 0 ? offset + std::countr_zero(begins) : begin;
+    begins &= begins - outside;
+    outside = delims >> (kClassifyBlock - 1);
+    for (; ends != 0; ends &= ends - 1) {
+      on_piece(begin, offset + std::countr_zero(ends));
+      begin = offset + std::countr_zero(begins);
+      begins &= begins - 1;
+    }
+  };
+  for (; size - offset >= kClassifyBlock; offset += kClassifyBlock) {
+    split(classify(data + offset));
+  }
+  const size_t rest = size - offset;
+  uint32_t delims = 0;
+  if (offset == 0) {
+    delims = ClassifyPadded(data, size, classify);
+  } else if (rest != 0) {
+    delims = classify(data + size - kClassifyBlock) >> (kClassifyBlock - rest);
+  }
+  split(delims | ~uint32_t{0} << rest);
+}
+
 IRS_FORCE_INLINE inline size_t SkipAscii(const byte_type* data, size_t size,
                                          size_t pos) noexcept {
   constexpr size_t kBlock = kClassifyBlock;

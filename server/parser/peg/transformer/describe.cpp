@@ -146,11 +146,6 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformDescribeByName(
   return Describe(type, SelectNode::AllOf(std::move(*target)));
 }
 
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformDescribeBaseTableName(
-  PEGTransformer& transformer, std::unique_ptr<BaseTableRef> table) {
-  return table;
-}
-
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformDescribeStringLiteral(
   PEGTransformer& transformer, std::string path) {
   if (path.empty()) {

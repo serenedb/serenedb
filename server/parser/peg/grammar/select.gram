@@ -32,9 +32,8 @@ SimpleSelect <- SelectFrom WhereClause? GroupByClause? HavingClause? WindowClaus
 SelectFrom <- SelectFromClause / FromSelectClause
 SelectFromClause <- SelectClause FromClause?
 FromSelectClause <- FromClause SelectClause?
-WithStatement <- ColIdOrString ColumnAliases? UsingKey? 'AS' Materialized? CTEBody
-CTEBody <- CTESelectBody / CTEDMLBody
-CTESelectBody <- Parens(SelectStatementInternal)
+WithStatement <- ColIdOrString ParenthesizedNameList? UsingKey? 'AS' Materialized? CTEBody
+CTEBody <- SubqueryReference / CTEDMLBody
 CTEDMLBody <- Parens(Statement)
 UsingKey <- 'USING' 'KEY' Parens(TargetList)
 Materialized <- 'NOT'? 'MATERIALIZED'
@@ -45,7 +44,6 @@ SelectIntoClause <- SelectIntoTemporary / SelectIntoTable
 SelectIntoTemporary <- 'INTO' 'LOCAL'? TemporaryKeyword 'TABLE'? BaseTableName
 SelectIntoTable <- 'INTO' 'TABLE'? BaseTableName
 TargetList <- List(AliasedExpression)
-ColumnAliases <- Parens(List(ColIdOrString))
 
 DistinctClause <- DistinctOn / DistinctAll
 DistinctAll <- 'ALL'
@@ -114,8 +112,8 @@ NamedParameterName <- ReservedKeyword / UnreservedKeyword / ColumnNameKeyword / 
 NamedParameterAssignment <- ':=' / '=>'
 
 TableAlias <- TableAliasAs / TableAliasWithoutAs
-TableAliasAs <- 'AS' IdentifierOrStringLiteral ColumnAliases?
-TableAliasWithoutAs <- Identifier ColumnAliases?
+TableAliasAs <- 'AS' IdentifierOrStringLiteral ParenthesizedNameList?
+TableAliasWithoutAs <- Identifier ParenthesizedNameList?
 
 AtClause <- 'AT' Parens(AtSpecifier)
 AtSpecifier <- AtUnit '=>' Expression
@@ -238,5 +236,4 @@ ColIdExpression <- ColId ':' Expression
 ExpressionAsCollabel <- Expression 'AS' ColLabelOrString
 ExpressionOptIdentifier <- Expression BareColLabel?
 
-ValuesClause <- 'VALUES' List(ValuesExpressions)
-ValuesExpressions <- Parens(List(Expression))
+ValuesClause <- 'VALUES' List(ParenthesizedExpressionList)

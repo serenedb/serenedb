@@ -770,13 +770,11 @@ static void ValidateOffsetInFile(const std::string& filename, idx_t col_idx,
                                  idx_t file_length, idx_t offset,
                                  const std::string& offset_name) {
   if (offset >= file_length) {
-    // LCOV_EXCL_START
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("File '", filename, "': metadata is corrupt. Column ", col_idx,
               " has invalid ", offset_name, " (offset=", offset,
               " file_size=", file_length, ")."));
-    // LCOV_EXCL_STOP
   }
 }
 
@@ -797,7 +795,6 @@ static void ValidateColumnOffsets(const std::string& filename,
                            "dictionary page offset");
       if (NumericCast<idx_t>(col_chunk.meta_data.dictionary_page_offset) >=
           col_start) {
-        // LCOV_EXCL_START
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INTERNAL_ERROR),
           ERR_MSG("Parquet file '", filename,
@@ -805,7 +802,6 @@ static void ValidateColumnOffsets(const std::string& filename,
                   col_chunk.meta_data.dictionary_page_offset,
                   ") must come before any data pages (offset=", col_start,
                   ")."));
-        // LCOV_EXCL_STOP
       }
       col_start = col_chunk.meta_data.dictionary_page_offset;
     }
@@ -813,13 +809,11 @@ static void ValidateColumnOffsets(const std::string& filename,
       NumericCast<idx_t>(col_chunk.meta_data.total_compressed_size);
     auto col_end = col_start + col_len;
     if (col_end <= 0 || col_end > file_length) {
-      // LCOV_EXCL_START
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Parquet file '", filename, "': metadata is corrupt. Column ",
                 i, " has invalid column offsets (offset=", col_start,
                 ", size=", col_len, ", file_size=", file_length, ")."));
-      // LCOV_EXCL_STOP
     }
   }
 }

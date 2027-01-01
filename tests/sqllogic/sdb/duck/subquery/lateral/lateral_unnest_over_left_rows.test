@@ -1049,6 +1049,12 @@ EXPLAIN SELECT id, v FROM t JOIN LATERAL (SELECT unnest([a, b, c]) AS v) ON v > 
 ----
 logical_opt	<!REGEX>:(?s).*(CTE Name|Join Type).*
 
+# 30 a condition that can raise an error stays above the UNNEST, the filter on the left columns that guards it below
+query
+EXPLAIN SELECT id, v FROM guarded, LATERAL (SELECT unnest(CAST(s AS INTEGER[])) AS v) WHERE s LIKE '[%' AND CAST(CAST(v AS VARCHAR) AS INTEGER) > 1;
+----
+logical_opt	<!REGEX>:(?s).*(CTE Name|Join Type).*
+
 # 34 a list of DOUBLE columns
 query
 EXPLAIN SELECT id, v FROM z, UNNEST([a, f]) AS u(v);
@@ -1101,11 +1107,6 @@ logical_opt	<REGEX>:(?s).*CTE Name.*Join Type.*
 # above the join guards that expression
 query
 EXPLAIN SELECT id, k FROM t, LATERAL (SELECT k * 2 AS k FROM (SELECT v + a AS k FROM (SELECT unnest([b, c]) AS v) WHERE v > 5) WHERE k < 45);
-----
-logical_opt	<REGEX>:(?s).*CTE Name.*Join Type: INNER.*
-
-query
-EXPLAIN SELECT id, v FROM guarded, LATERAL (SELECT unnest(CAST(s AS INTEGER[])) AS v) WHERE s LIKE '[%' AND CAST(CAST(v AS VARCHAR) AS INTEGER) > 1;
 ----
 logical_opt	<REGEX>:(?s).*CTE Name.*Join Type: INNER.*
 

@@ -59,35 +59,40 @@ LogicalType TypeOf(std::string_view text) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Invalid JSON in GeoArrow metadata"));
   }
-  const auto metadata = doc->GetRoot();
-  if (!metadata.IsObject()) {
+  const auto& metadata = doc->GetRoot();
+  if (metadata.type != JSONValueType::OBJECT) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Invalid GeoArrow metadata: not a JSON object"));
   }
   const auto model = [&] {
-    const auto edges = metadata.GetMember("edges");
-    if (!edges.IsValid() || edges.IsNull()) {
+    const auto* edges = metadata.Get("edges");
+    if (!edges || edges->type == JSONValueType::JSON_NULL) {
       return GeometryModel::PLANE;
     }
-    const auto known = edges.IsString()
-                         ? Geometry::ModelOfEdges(edges.GetString())
+    const auto known = edges->type == JSONValueType::STRING
+                         ? Geometry::ModelOfEdges(edges->GetString())
                          : std::nullopt;
     if (!known) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("Invalid GeoArrow metadata: unknown edges ", edges.ToString()));
+        ERR_MSG("Invalid GeoArrow metadata: unknown edges ",
+                edges->ToString()));
     }
     return *known;
   }();
   const auto system = [&] -> std::optional<CoordinateReferenceSystem> {
-    const auto crs = metadata.GetMember("crs");
-    if (crs.IsString()) {
-      return CoordinateReferenceSystem::Identify(crs.GetString());
+    const auto* crs = metadata.Get("crs");
+    if (!crs) {
+      return std::nullopt;
     }
-    if (crs.IsObject()) {
-      return CoordinateReferenceSystem::Identify(crs.ToString());
+    switch (crs->type) {
+      case JSONValueType::STRING:
+        return CoordinateReferenceSystem::Identify(crs->GetString());
+      case JSONValueType::OBJECT:
+        return CoordinateReferenceSystem::Identify(crs->ToString());
+      default:
+        return std::nullopt;
     }
-    return std::nullopt;
   }();
   auto type = model == GeometryModel::SPHERE ? LogicalType::GEOGRAPHY()
                                              : LogicalType::GEOMETRY();
@@ -303,7 +308,7 @@ void WriteCRS(JSONStringWriter& writer, const CoordinateReferenceSystem& crs) {
     writer.Key("crs_type");
     writer.String("projjson");
     writer.Key("crs");
-    writer.Value(*document->GetRoot().GetNode());
+    writer.Value(document->GetRoot());
     return;
   }
   const auto type = [&] -> std::string_view {

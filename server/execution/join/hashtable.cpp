@@ -2656,16 +2656,28 @@ void ScanStructure::UpdateCompactionBuffer(idx_t base_count,
                          base_count);
 }
 
+void JoinHashTable::ReferenceProbeColumns(const DataChunk& probe_data,
+                                          DataChunk& result) const {
+  for (idx_t i = 0; i < lhs_output_in_probe.size(); i++) {
+    result.data[i].Reference(probe_data.data[lhs_output_in_probe[i]]);
+  }
+}
+
+void JoinHashTable::SliceProbeColumns(const DataChunk& probe_data,
+                                      const SelectionVector& sel, idx_t count,
+                                      DataChunk& result) const {
+  for (idx_t i = 0; i < lhs_output_in_probe.size(); i++) {
+    result.data[i].Slice(probe_data.data[lhs_output_in_probe[i]], sel, count);
+  }
+}
+
 void ScanStructure::ProjectProbeColumns(DataChunk& probe_data,
                                         const SelectionVector& sel, idx_t count,
                                         DataChunk& result, bool full_identity) {
-  for (idx_t i = 0; i < ht.lhs_output_in_probe.size(); i++) {
-    idx_t probe_col_idx = ht.lhs_output_in_probe[i];
-    if (full_identity) {
-      result.data[i].Reference(probe_data.data[probe_col_idx]);
-    } else {
-      result.data[i].Slice(probe_data.data[probe_col_idx], sel, count);
-    }
+  if (full_identity) {
+    ht.ReferenceProbeColumns(probe_data, result);
+  } else {
+    ht.SliceProbeColumns(probe_data, sel, count, result);
   }
 }
 
@@ -2830,10 +2842,7 @@ void ScanStructure::NextSemiOrAntiJoin(DataChunk& keys, DataChunk& probe_data,
   // construct the final result
   if (result_count > 0) {
     // extract only OUTPUT columns from probe_data
-    for (idx_t i = 0; i < ht.lhs_output_in_probe.size(); i++) {
-      idx_t probe_col_idx = ht.lhs_output_in_probe[i];
-      result.data[i].Slice(probe_data.data[probe_col_idx], sel, result_count);
-    }
+    ht.SliceProbeColumns(probe_data, sel, result_count, result);
   } else {
     D_ASSERT(result.size() == 0);
   }
@@ -2956,10 +2965,7 @@ void JoinHashTable::ConstructMarkJoinResult(
   DataChunk& join_keys, DataChunk& probe_data, DataChunk& result,
   optional_ptr<const bool> found_match) {
   // extract OUTPUT columns from probe_data
-  for (idx_t i = 0; i < lhs_output_in_probe.size(); i++) {
-    idx_t probe_col_idx = lhs_output_in_probe[i];
-    result.data[i].Reference(probe_data.data[probe_col_idx]);
-  }
+  ReferenceProbeColumns(probe_data, result);
 
   auto& mark_vector = result.data.back();
   mark_vector.SetVectorType(VectorType::FLAT_VECTOR);
@@ -3110,17 +3116,26 @@ void ScanStructure::NextLeftJoin(DataChunk& keys, DataChunk& probe_data,
 
     if (remaining_count > 0) {
       // extract only OUTPUT columns from probe_data
-      for (idx_t i = 0; i < ht.lhs_output_in_probe.size(); i++) {
-        idx_t probe_col_idx = ht.lhs_output_in_probe[i];
-        result.data[i].Slice(probe_data.data[probe_col_idx], sel,
-                             remaining_count);
-      }
+      ht.SliceProbeColumns(probe_data, sel, remaining_count, result);
       const JoinBuildSelection build_selection(sel, 0, sel, remaining_count);
       ht.GatherRHS(pointers, build_selection, result,
                    ht.lhs_output_in_probe.size(), dictionary_gather_state);
     }
     finished = true;
   }
+}
+
+void ScanStructure::EmitProbeRowsOnce(const DataChunk& probe_data,
+                                      const SelectionVector& matches,
+                                      idx_t match_count, DataChunk& result) {
+  D_ASSERT(!ht.lhs_output_in_probe.empty());
+  ht.ReferenceProbeColumns(probe_data, result);
+  const JoinBuildSelection build_selection(matches, match_count, matches,
+                                           probe_data.size());
+  ht.GatherRHS(pointers, build_selection, result, ht.lhs_output_in_probe.size(),
+               dictionary_gather_state);
+  result.SetChildCardinality(probe_data.size());
+  finished = true;
 }
 
 void ScanStructure::NextSingleJoin(DataChunk& keys, DataChunk& probe_data,
@@ -3137,22 +3152,9 @@ void ScanStructure::NextSingleJoin(DataChunk& keys, DataChunk& probe_data,
     AdvancePointers(chain_no_match_sel_vector, count - match_count);
   }
 
-  // extract OUTPUT columns from probe_data
-  D_ASSERT(!ht.lhs_output_in_probe.empty());
-  for (idx_t i = 0; i < ht.lhs_output_in_probe.size(); i++) {
-    idx_t probe_col_idx = ht.lhs_output_in_probe[i];
-    result.data[i].Reference(probe_data.data[probe_col_idx]);
-  }
-
-  const JoinBuildSelection build_selection(result_sel, result_count, result_sel,
-                                           probe_data.size());
-  ht.GatherRHS(pointers, build_selection, result, ht.lhs_output_in_probe.size(),
-               dictionary_gather_state);
-  result.SetChildCardinality(probe_data.size());
-
   // like the SEMI, ANTI and MARK join types, the SINGLE join only ever does one
   // pass over the HT per input chunk
-  finished = true;
+  EmitProbeRowsOnce(probe_data, result_sel, result_count, result);
 
   if (result_count > 0) {
     // we need to throw an error if there are multiple rows per key
@@ -3189,26 +3191,10 @@ void ScanStructure::NextUniqueLeftJoin(DataChunk& keys, DataChunk& probe_data,
   // Build result_sel from found_match so we know which positions to gather RHS
   // data from.
   SelectionVector result_sel(STANDARD_VECTOR_SIZE);
-  const idx_t probe_size = probe_data.size();
   auto result_count = SelectionVector::SelectFromBoolean(
-    found_match.get(), nullptr, probe_size,
+    found_match.get(), nullptr, probe_data.size(),
     {result_sel.data(), result_sel.Capacity()});
-
-  // Reference the columns of the left side from the result (zero-copy).
-  D_ASSERT(!ht.lhs_output_in_probe.empty());
-  for (idx_t i = 0; i < ht.lhs_output_in_probe.size(); i++) {
-    idx_t probe_col_idx = ht.lhs_output_in_probe[i];
-    result.data[i].Reference(probe_data.data[probe_col_idx]);
-  }
-
-  const JoinBuildSelection build_selection(result_sel, result_count, result_sel,
-                                           probe_size);
-  ht.GatherRHS(pointers, build_selection, result, ht.lhs_output_in_probe.size(),
-               dictionary_gather_state);
-
-  // single pass - done
-  result.SetChildCardinality(probe_data.size());
-  finished = true;
+  EmitProbeRowsOnce(probe_data, result_sel, result_count, result);
 }
 
 void JoinHashTable::ScanFullOuter(JoinHTScanState& state, Vector& addresses,

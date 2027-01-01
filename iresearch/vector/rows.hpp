@@ -38,6 +38,11 @@ class VectorRows {
                           validity[idx / ValidityMask::BITS_PER_VALUE],
                           idx % ValidityMask::BITS_PER_VALUE);
   }
+  template<typename T>
+  const T* Find(const T* values, idx_t row) const {
+    const auto idx = Index(row);
+    return Valid(idx) ? &values[idx] : nullptr;
+  }
 
  private:
   const sel_t* sel;

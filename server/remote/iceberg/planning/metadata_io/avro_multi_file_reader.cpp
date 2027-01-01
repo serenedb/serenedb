@@ -110,18 +110,11 @@ static std::optional<int32_t> TryParseSchemaIdFromSchemaJson(
   if (!doc) {
     return std::nullopt;
   }
-  auto root = doc->GetRoot();
-  if (!root.IsValid()) {
+  const auto* schema_id = doc->GetRoot().Get("schema-id");
+  if (!schema_id || !schema_id->IsInteger()) {
     return std::nullopt;
   }
-  auto schema_id_val = root.GetMember("schema-id");
-  if (!schema_id_val.IsInteger()) {
-    return std::nullopt;
-  }
-  return static_cast<int32_t>(schema_id_val.GetType() ==
-                                  JSONValueType::SIGNED_INTEGER
-                                ? schema_id_val.GetSignedInteger()
-                                : schema_id_val.GetUnsignedInteger());
+  return static_cast<int32_t>(schema_id->GetInteger());
 }
 
 static IcebergManifestMetadata ParseManifestMetadata(

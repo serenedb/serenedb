@@ -14,7 +14,6 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/formats/column/output.hpp"
-#include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/expression/case.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -133,21 +132,17 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitBranches(
 
 std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
   BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) {
-  if (const auto binding = Resolve(expr.Binding(), analyses, projections)) {
-    // Column is used without function applied to it, register a conflict.
-    // Not emplace() as we need to update the value if it was present
-    binding->analysis.col_to_expr[binding->column_index] = nullptr;
-  }
+  // Column is used without function applied to it, register a conflict.
+  KeepColumn(expr.Binding(), analyses, projections);
   return std::move(*ptr);
 }
 
 std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
   BoundFunctionExpression& expr, std::unique_ptr<Expression>* ptr) {
   if (BoundCastExpression::IsCast(expr)) {
-    // Casts are handled by the dedicated cast pushdown
-    // (CastCollect/CastReplace). Descend into the cast so its child column is
-    // registered as a conflict for scalar-function pushdown, matching the
-    // pre-function behavior.
+    // Casts are handled by the dedicated cast pushdown (CastCollect). Descend
+    // into the cast so its child column is registered as a conflict for
+    // scalar-function pushdown, matching the pre-function behavior.
     return nullptr;
   }
   const auto function = ExpressionFilter::GetColumnFunction(expr);
@@ -193,67 +188,6 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
     return nullptr;
   }
   return std::move(*ptr);
-}
-
-void ScalarFnReplace::VisitOperator(LogicalOperator& op) {
-  VisitOperatorExpressions(op);
-  VisitOperatorChildren(op);
-}
-
-std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(
-  BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) {
-  const auto binding = Resolve(expr.Binding(), analyses, projections);
-  if (!binding) {
-    return std::move(*ptr);
-  }
-
-  const auto& [analysis, column_index, projection, projection_column_index] =
-    *binding;
-  if (CanPushdownColumn(analysis, column_index)) {
-    const LogicalType return_type =
-      analysis.get.returned_types[analysis.StorageIndex(column_index)];
-    expr.SetReturnType(return_type);
-    if (projection && !projection->types.empty()) {
-      projection->types[projection_column_index] = return_type;
-    }
-  }
-
-  return std::move(*ptr);
-}
-
-std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(
-  BoundFunctionExpression& expr, std::unique_ptr<Expression>* ptr) {
-  if (BoundCastExpression::IsCast(expr)) {
-    // Casts are handled by the dedicated cast pushdown
-    // (CastCollect/CastReplace).
-    return nullptr;
-  }
-  if (!ExpressionFilter::GetColumnFunction(expr) ||
-      expr.GetChildren()[0]->GetExpressionType() !=
-        ExpressionType::BOUND_COLUMN_REF) {
-    return nullptr;  // Same as in ScalarFnCollect::VisitReplace
-  }
-  std::unique_ptr<Expression>& bound_col_base = expr.GetChildrenMutable()[0];
-  const auto& bound_col = downCast<BoundColumnRefExpression>(*bound_col_base);
-  const auto binding = Resolve(bound_col.Binding(), analyses, projections);
-  if (!binding) {
-    return nullptr;
-  }
-
-  const auto& [analysis, column_index, projection, projection_column_index] =
-    *binding;
-  if (!CanPushdownColumn(analysis, column_index)) {
-    return std::move(*ptr);
-  }
-
-  const LogicalType return_type =
-    analysis.get.returned_types[analysis.StorageIndex(column_index)];
-  bound_col_base->SetAlias(expr.GetName());
-  bound_col_base->SetReturnType(return_type);
-  if (projection && !projection->types.empty()) {
-    projection->types[projection_column_index] = return_type;
-  }
-  return std::move(bound_col_base);
 }
 
 }  // namespace duckdb

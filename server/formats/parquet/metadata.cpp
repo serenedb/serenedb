@@ -54,6 +54,7 @@
 #include "iresearch/vector/vector.hpp"
 #include "parquet_types.h"
 #include "server/execution/partition_info.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/formats/parquet/column_schema.hpp"
@@ -102,8 +103,7 @@ struct ParquetMetadataGlobalState : public GlobalTableFunctionState {
   double GetProgress() const {
     // Not the most accurate, instantly assumes all files are done and equal
     absl::MutexLock guard(lock);
-    return static_cast<double>(scan_data.current_file_idx) /
-           static_cast<double>(files->GetTotalFileCount());
+    return Percent(scan_data.current_file_idx, files->GetTotalFileCount());
   }
 
   std::shared_ptr<MultiFileList> files;
@@ -867,8 +867,7 @@ struct ParquetMetadataScan {
   static double Progress(ClientContext& context,
                          const FunctionData* bind_data_p,
                          const GlobalTableFunctionState* global_state) {
-    return downCast<ParquetMetadataGlobalState>(*global_state).GetProgress() *
-           100.0;
+    return downCast<ParquetMetadataGlobalState>(*global_state).GetProgress();
   }
 
   static TableFunction Create(const char* name) {

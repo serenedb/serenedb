@@ -358,9 +358,9 @@ void VectorBuffer::SetValue(const LogicalType& type, idx_t index,
                             const Value& val) {
   if (!val.IsNull() && val.type() != type) {
     SetValueInternal(type, index, val.DefaultCastAs(type));
-    return;
+  } else {
+    SetValueInternal(type, index, val);
   }
-  SetValueInternal(type, index, val);
 }
 
 void VectorBuffer::SetValueInternal(const LogicalType& type, idx_t index,

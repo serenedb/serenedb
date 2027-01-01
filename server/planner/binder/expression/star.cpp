@@ -516,14 +516,11 @@ static std::unique_ptr<ParsedExpression> AnyColumnNotNull(
     checks.push_back(std::make_unique<OperatorExpression>(
       ExpressionType::OPERATOR_IS_NOT_NULL, std::move(column)));
   }
-  auto case_expr = std::make_unique<CaseExpression>();
-  CaseCheck case_check;
-  case_check.when_expr = std::make_unique<ConjunctionExpression>(
-    ExpressionType::CONJUNCTION_OR, std::move(checks));
-  case_check.then_expr = ConstantExpression::FromValue(Value::BIGINT(1));
-  case_expr->CaseChecksMutable().push_back(std::move(case_check));
-  case_expr->ElseMutable() = ConstantExpression::FromValue(Value());
-  return std::move(case_expr);
+  return std::make_unique<CaseExpression>(
+    std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_OR,
+                                            std::move(checks)),
+    ConstantExpression::FromValue(Value::BIGINT(1)),
+    ConstantExpression::FromValue(Value()));
 }
 
 static std::vector<std::unique_ptr<ParsedExpression>> ColumnsOfRow(

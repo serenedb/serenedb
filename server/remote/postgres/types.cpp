@@ -71,17 +71,6 @@ const irs::pg::BuiltinType* FindBuiltin(const PostgresTypeRow& row) {
 
 bool IsReadAsText(int32_t oid) noexcept {
   switch (oid) {
-    case irs::pg::kRegproc:
-    case irs::pg::kRegprocedure:
-    case irs::pg::kRegoper:
-    case irs::pg::kRegoperator:
-    case irs::pg::kRegclass:
-    case irs::pg::kRegtype:
-    case irs::pg::kRegconfig:
-    case irs::pg::kRegdictionary:
-    case irs::pg::kRegnamespace:
-    case irs::pg::kRegrole:
-    case irs::pg::kRegcollation:
     case irs::pg::kAclitem:
     case irs::pg::kAnyarray:
     case irs::pg::kUnknown:
@@ -91,7 +80,7 @@ bool IsReadAsText(int32_t oid) noexcept {
     case irs::pg::kPgMcvList:
       return true;
     default:
-      return false;
+      return irs::pg::RegKindOf(oid).has_value();
   }
 }
 

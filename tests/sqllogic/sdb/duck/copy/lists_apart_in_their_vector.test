@@ -20,13 +20,16 @@ CREATE VIEW rows_left_out AS SELECT * FROM every_row WHERE i IN (SELECT j * 3 FR
 statement ok
 CREATE VIEW rows_repeated AS SELECT e.* FROM every_row e JOIN (VALUES (0), (0), (2)) k(m) ON e.i % 4 = k.m;
 
-query
-SELECT (SELECT count(*) FROM rows_left_out) AS left_out, (SELECT count(*) FROM rows_repeated) AS repeated;
-----
-left_out	repeated
-6000	15000
+statement ok
+CREATE VIEW few_rows_kept AS SELECT * FROM every_row WHERE i % 10 = 1;
 
-foreach source every_row rows_left_out rows_repeated
+query
+SELECT (SELECT count(*) FROM rows_left_out) AS left_out, (SELECT count(*) FROM rows_repeated) AS repeated, (SELECT count(*) FROM few_rows_kept) AS kept;
+----
+left_out	repeated	kept
+6000	15000	2000
+
+foreach source every_row rows_left_out rows_repeated few_rows_kept
 
 foreach format csv text binary json avro
 
@@ -54,6 +57,23 @@ DROP TABLE back;
 endloop
 
 endloop
+
+# The JSON functions take only the elements of the rows that are left, too.
+statement ok
+CREATE TABLE as_json AS
+SELECT i, to_json(e)::VARCHAR AS whole, json_object('r', records, 'l', lists)::VARCHAR AS object, json_array(texts, record, numbers)::VARCHAR AS elements
+FROM every_row e;
+
+query
+SELECT count(*) AS kept,
+       count(*) FILTER (WHERE a.whole = f.whole) AS whole,
+       count(*) FILTER (WHERE a.object = f.object) AS object,
+       count(*) FILTER (WHERE a.elements = f.elements) AS elements
+FROM as_json a
+JOIN (SELECT i, to_json(k)::VARCHAR AS whole, json_object('r', records, 'l', lists)::VARCHAR AS object, json_array(texts, record, numbers)::VARCHAR AS elements FROM few_rows_kept k) f USING (i);
+----
+kept	whole	object	elements
+2000	2000	2000	2000
 
 # The text of a few rows: one list left out between two others, the same list twice, a NULL and an empty one.
 statement ok

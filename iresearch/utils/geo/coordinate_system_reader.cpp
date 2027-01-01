@@ -1236,11 +1236,10 @@ std::expected<WrittenSystem, std::string> ReadCoordinateSystem(
     duckdb::JSONParseError error;
     const auto document =
       duckdb::JSONDocument::TryParse(text.data(), text.size(), error);
-    const auto* root = document ? document->GetRoot().GetNode() : nullptr;
-    if (!root) {
+    if (!document) {
       return Failure{"it is not valid JSON"};
     }
-    return JsonReader{}.Read(*root);
+    return JsonReader{}.Read(document->GetRoot());
   }
   const auto root = ParseWkt(text);
   if (!root) {

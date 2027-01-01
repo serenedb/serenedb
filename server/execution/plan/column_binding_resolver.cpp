@@ -237,7 +237,6 @@ std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(
   if (position.IsValid()) {
     auto i = position.GetIndex();
     if (!types.empty()) {
-      // LCOV_EXCL_START
       if (bindings.size() != types.size()) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG("Failed to bind column reference ",
@@ -257,7 +256,6 @@ std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(
                   expr.GetReturnType().ToString(), " != ", types[i].ToString(),
                   ")"));
       }
-      // LCOV_EXCL_STOP
     }
     if (verify_only) {
       // in verification mode
@@ -266,7 +264,6 @@ std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(
     return std::make_unique<BoundReferenceExpression>(expr.GetAlias(),
                                                       expr.GetReturnType(), i);
   }
-  // LCOV_EXCL_START
   // could not bind the column reference, this should never happen and indicates
   // a bug in the code generate an error message
   THROW_SQL_ERROR(
@@ -276,7 +273,6 @@ std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(
             expr.Binding().table_index.index, ".",
             expr.Binding().column_index.GetIndex(), "] (bindings: ",
             LogicalOperator::ColumnBindingsToString(bindings), ")"));
-  // LCOV_EXCL_STOP
 }
 
 }  // namespace duckdb

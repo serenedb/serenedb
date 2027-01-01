@@ -28,42 +28,12 @@
 
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/meta/are_equal.hpp"
-#include "iresearch/utils/meta/copy_of.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/star.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/parser/tableref/base_table.hpp"
 
 namespace duckdb {
-
-std::unique_ptr<CopyInfo> CopyInfo::Copy() const {
-  auto copy = std::make_unique<CopyInfo>();
-  copy->table = table;
-  copy->select_list = select_list;
-  copy->format = format;
-  copy->file_path = file_path;
-  copy->options = options;
-  copy->is_from = is_from;
-  copy->is_format_auto_detected = is_format_auto_detected;
-  copy->file_path_expression = irs::utils::CopyOf(file_path_expression);
-  irs::utils::CopyEntries(parsed_options, copy->parsed_options);
-  copy->select_statement = irs::utils::CopyOf(select_statement);
-  copy->where_clause = irs::utils::CopyOf(where_clause);
-  return copy;
-}
-
-bool CopyInfo::Equals(const CopyInfo& other) const {
-  return table == other.table && select_list == other.select_list &&
-         is_from == other.is_from && format == other.format &&
-         is_format_auto_detected == other.is_format_auto_detected &&
-         file_path == other.file_path && options == other.options &&
-         irs::utils::AreEqual(parsed_options, other.parsed_options) &&
-         irs::utils::AreEqual(file_path_expression,
-                              other.file_path_expression) &&
-         irs::utils::AreEqual(where_clause, other.where_clause) &&
-         irs::utils::AreEqual(select_statement, other.select_statement);
-}
 
 std::string CopyInfo::OptionsToString() const {
   std::vector<std::string> elements;

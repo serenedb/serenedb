@@ -431,7 +431,6 @@ void LogicalOperatorVisitor::VisitExpressionChildren(Expression& expr) {
 
 // these are all default methods that can be overridden
 // we don't care about coverage here
-// LCOV_EXCL_START
 std::unique_ptr<Expression> LogicalOperatorVisitor::VisitReplace(
   BoundAggregateExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
   return nullptr;
@@ -501,7 +500,5 @@ std::unique_ptr<Expression> LogicalOperatorVisitor::VisitReplace(
   BoundUnnestExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
   return nullptr;
 }
-
-// LCOV_EXCL_STOP
 
 }  // namespace duckdb

@@ -24,7 +24,7 @@ A line runs along the shortest way between its vertices. On a flat map that way 
 
 A ring cuts the globe in two, and the polygon is the smaller part, whether its vertices go clockwise or counterclockwise. A ring around a pole therefore holds the pole.
 
-Two opposite points of the globe have no shortest way between them: a bounding box of such a line is the whole globe. Add a vertex in between to say which way it goes.
+Two opposite points of the globe have no shortest way between them, so a line from one to the other counts as running everywhere: its bounding box is the whole globe, and its distance to any other shape is 0. Add a vertex in between to say which way it goes.
 
 ## Reading and Writing Geographies
 

@@ -103,15 +103,10 @@ static void RewriteFilteredCountStar(WindowExpression& window) {
     return;
   }
 
-  auto kept = std::make_unique<CaseExpression>();
-  CaseCheck check;
-  check.when_expr = std::move(window.FilterMutable());
-  check.then_expr = ConstantExpression::FromValue(Value::BOOLEAN(true));
-  kept->CaseChecksMutable().push_back(std::move(check));
-  kept->ElseMutable() =
-    ConstantExpression::FromValue(Value(LogicalType::BOOLEAN));
-
-  window.GetArgumentsMutable().emplace_back(std::move(kept));
+  window.GetArgumentsMutable().emplace_back(std::make_unique<CaseExpression>(
+    std::move(window.FilterMutable()),
+    ConstantExpression::FromValue(Value::BOOLEAN(true)),
+    ConstantExpression::FromValue(Value(LogicalType::BOOLEAN))));
   window.FilterMutable() = nullptr;
   window.SetQualifiedName(Identifier(CountFun::Name));
 }

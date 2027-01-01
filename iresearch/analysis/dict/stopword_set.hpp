@@ -20,9 +20,9 @@
 
 #pragma once
 
+#include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/analysis/dict/string_table.hpp"
 #include "iresearch/io/cache/shared_object_cache.hpp"
@@ -38,10 +38,10 @@ struct StopwordSet final : duckdb::ObjectCacheEntry,
                                          [&] { return std::move(set); });
   }
 
-  explicit StopwordSet(std::vector<std::string> mask) {
+  explicit StopwordSet(std::span<const std::string> mask) {
     Reserve(mask);
-    for (auto& word : mask) {
-      Insert(std::move(word));
+    for (const auto& word : mask) {
+      Insert(word);
     }
   }
 

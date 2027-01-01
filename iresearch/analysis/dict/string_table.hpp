@@ -37,6 +37,8 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
+#include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/utils/string/term_view.hpp"
 
@@ -281,7 +283,11 @@ class StringTable {
         }
       }
     });
-    ordering::UnstableSort(std::span{inline_words});
+    ordering::RadixSortInPlace(
+      std::span{inline_words},
+      ordering::TwoWords{[](__uint128_t word, size_t depth) {
+        return static_cast<uint64_t>(depth == 0 ? word >> 64 : word);
+      }});
     ordering::UnstableSort(std::span{long_words});
     Sha256 hash;
     const uint64_t count = inline_words.size();
@@ -312,16 +318,6 @@ class StringSet
   void Insert(const auto& word) {
     detail::Dispatch(detail::TermOf(word), [&](const auto& key) {
       this->TableFor(key).emplace(key);
-    });
-  }
-
-  void Insert(LongKey&& word) {
-    detail::Dispatch(detail::TermOf(word), [&](const auto& key) {
-      if constexpr (detail::kIsLongKey<decltype(key)>) {
-        this->TableFor(key).emplace(std::move(word));
-      } else {
-        this->TableFor(key).emplace(key);
-      }
     });
   }
 };

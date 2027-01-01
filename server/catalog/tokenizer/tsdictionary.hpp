@@ -82,7 +82,7 @@ struct Stopwords {
   bool hex = false;
 };
 
-Stopwords StopwordsOf(const duckdb::Value& words, const duckdb::Value& path,
-                      const duckdb::Value& hex);
+Stopwords StopwordsOf(const duckdb::Value& words, std::string_view path,
+                      bool hex);
 
 }  // namespace sdb::pg

@@ -887,21 +887,20 @@ irs::analysis::TokenizerOptions BuildStage(std::string_view type,
     .Result();
 }
 
-Stopwords StopwordsOf(const duckdb::Value& words, const duckdb::Value& path,
-                      const duckdb::Value& hex) {
+Stopwords StopwordsOf(const duckdb::Value& words, std::string_view path,
+                      bool hex) {
   std::vector<std::string> all;
   const auto add = [&](std::string_view word) { all.emplace_back(word); };
   ForEachWord(words, add);
   const auto given = all.size();
-  irs::analysis::dict::ForEachStopword(duckdb::StringValue::Get(path), add);
-  const bool encoded = !hex.IsNull() && hex.GetValue<bool>();
+  irs::analysis::dict::ForEachStopword(path, add);
   const bool encode =
-    encoded || !absl::c_all_of(all, [](const std::string& word) {
+    hex || !absl::c_all_of(all, [](const std::string& word) {
       return !word.contains(',') &&
              irs::utf8_utils::IsValid(word.data(), word.size());
     });
   if (encode) {
-    for (auto& word : std::span{all}.subspan(encoded ? given : 0)) {
+    for (auto& word : std::span{all}.subspan(hex ? given : 0)) {
       word = absl::BytesToHexString(word);
     }
   }

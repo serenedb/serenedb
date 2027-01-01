@@ -111,7 +111,7 @@ statement ok
 SET profiling_output = '${__TEST_DIR__}/counts_first.json';
 
 query
-SELECT count(*) AS rows FROM (SELECT rare, count(*), sum(duration), min(duration), max(duration), sum(percent), max(percent) FROM shapes GROUP BY rare ORDER BY count(*) DESC LIMIT 10) q;
+SELECT count(*) FILTER (WHERE a + b + c + d + e >= 0) AS rows FROM (SELECT rare, count(*), sum(duration) AS a, min(duration) AS b, max(duration) AS c, sum(percent) AS d, max(percent) AS e FROM shapes GROUP BY rare ORDER BY count(*) DESC LIMIT 10) q;
 ----
 rows
 10

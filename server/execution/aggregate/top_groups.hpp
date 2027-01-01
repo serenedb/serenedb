@@ -61,22 +61,13 @@ class TopGroups {
   std::string_view Way() const;
 
   bool IsOpen() const { return _read == Read::Open; }
+  size_t LeastRows(size_t threads) const;
   void StartLooks(duckdb::ClientContext& context, size_t looks, size_t rows,
                   size_t threads);
   void Look(size_t look, duckdb::DataChunk& rows, size_t read_rows) {
     _sampler->Look(look, rows, read_rows);
   }
-  template<typename LookAt, typename CountKeys>
-  void Choose(duckdb::ClientContext& context, const LookAt& look_at,
-              const CountKeys& count_keys) {
-    auto& steps = _sampler->Steps();
-    steps.Run(0, _sampler->Looks(), look_at);
-    steps.Run(1, 1, [&](size_t) {
-      if (CountsFirst(context)) {
-        count_keys();
-      }
-    });
-  }
+  bool CountsFirst(duckdb::ClientContext& context);
 
   bool KeepsGroups() const { return _read != Read::Keys; }
   bool ReadsWinners() const { return _read == Read::Winners; }
@@ -96,7 +87,6 @@ class TopGroups {
     Everything,
   };
 
-  bool CountsFirst(duckdb::ClientContext& context);
   bool PaysToCount(const KeySample& sample) const;
 
   const GroupKeys _keys;

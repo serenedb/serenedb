@@ -26,7 +26,6 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/aggregate/group_counts.hpp"
@@ -53,8 +52,6 @@ class KeySampler {
       _rows_per_look{rows_per_look},
       _looks(looks) {}
 
-  size_t Looks() const { return _looks.size(); }
-  duckdb::SharedSteps& Steps() { return _steps; }
   void Look(size_t look, duckdb::DataChunk& rows, size_t read_rows);
   KeySample Summarize(size_t rows_of_table, size_t limit) const;
 
@@ -88,7 +85,6 @@ class KeySampler {
   const GroupKeys& _keys;
   const size_t _rows_per_look;
   std::vector<LookedAt> _looks;
-  duckdb::SharedSteps _steps{2};
 };
 
 }  // namespace irs

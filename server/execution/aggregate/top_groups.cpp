@@ -52,6 +52,14 @@ using utils::downCast;
 
 using Expressions = std::vector<std::unique_ptr<Expression>>;
 
+constexpr double kRowsPerGrouped = 6;
+
+double RowsPerRead(size_t threads) {
+  static constexpr size_t kMergedParts = 64;
+  static constexpr double kRowsPerThread = 2 * duckdb::DEFAULT_ROW_GROUP_SIZE;
+  return kRowsPerThread * static_cast<double>(std::min(threads, kMergedParts));
+}
+
 bool RanksByRows(const duckdb::GroupedAggregateData& data) {
   const auto& limit = data.group_limit;
   if (limit.columns.size() != 1 || limit.columns[0] < data.groups.size() ||
@@ -170,6 +178,13 @@ std::string_view TopGroups::Way() const {
                                    : "counted first";
 }
 
+size_t TopGroups::LeastRows(size_t threads) const {
+  SDB_IF_FAILURE("group_keys_counted_first") { return 0; }
+  return static_cast<size_t>(
+    RowsPerRead(threads) /
+    (kRowsPerGrouped + static_cast<double>(_aggregates) - 1));
+}
+
 void TopGroups::StartLooks(duckdb::ClientContext& context, size_t looks,
                            size_t rows, size_t threads) {
   static constexpr size_t kRowsPerLookedAt = 200;
@@ -195,14 +210,12 @@ bool TopGroups::CountsFirst(duckdb::ClientContext& context) {
 
 bool TopGroups::PaysToCount(const KeySample& sample) const {
   SDB_IF_FAILURE("group_keys_counted_first") { return sample.rows > 0; }
-  static constexpr double kRowsPerGrouped = 6;
-  static constexpr double kRowsPerThread = 2 * duckdb::DEFAULT_ROW_GROUP_SIZE;
   const double saved =
     (kRowsPerGrouped + static_cast<double>(_aggregates)) * sample.rare_keys;
   const double spent = (sample.rows + sample.runs) / 2 +
                        kRowsPerGrouped * sample.rows_of_winners;
   return (saved - spent) * sample.rows_of_table >
-         kRowsPerThread * static_cast<double>(_threads) * sample.rows;
+         RowsPerRead(_threads) * sample.rows;
 }
 
 bool TopGroups::StartNextRead(

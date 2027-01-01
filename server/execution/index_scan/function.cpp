@@ -690,10 +690,10 @@ double IResearchScanProgress(duckdb::ClientContext&,
   if (done < 0) {
     return done;
   }
-  if (g.reads_winners) {
-    return (100 + done) / 2;
+  if (!g.counts) {
+    return done;
   }
-  return g.reads_keys.load(std::memory_order_relaxed) ? done / 2 : done;
+  return g.reads_winners ? (100 + done) / 2 : done / 2;
 }
 
 void IResearchSetScanOrder(

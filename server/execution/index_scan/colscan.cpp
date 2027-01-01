@@ -216,6 +216,11 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
   return 0;
 }
 
+std::shared_ptr<duckdb::SelectionData> NewLiveRows() {
+  return std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE +
+                                                 irs::doc_limits::kDocsSlack);
+}
+
 void StartUnit(const ScanGlobalState& g, ColScanLocalState& l) {
   const auto& sub = g.reader[l.unit.seg];
   l.doc_cursor = l.unit.rows.begin;
@@ -224,56 +229,10 @@ void StartUnit(const ScanGlobalState& g, ColScanLocalState& l) {
   l.mask = irs::MakeGenericDocsMask(sub);
 }
 
-void LookAt(ScanGlobalState& g, ColScanLocalState& l, size_t look,
-            duckdb::DataChunk& output) {
-  static constexpr size_t kMostPlaces = 4;
-  std::unique_ptr<FullScanner> scanner;
-  size_t read_rows = 0;
-  size_t passed = 0;
-  for (size_t i = 0; i < kMostPlaces && passed == 0; ++i) {
-    const auto unit = UnitToLookAt(g, look + i * g.looks);
-    l.unit = g.units.At(g.units.RunOf(unit), unit);
-    const auto rows = std::min<size_t>(l.unit.rows.end - l.unit.rows.begin,
-                                       STANDARD_VECTOR_SIZE);
-    read_rows += rows;
-    if (!UnitLives(g, l)) {
-      continue;
-    }
-    StartReadAhead(g, l);
-    StartUnit(g, l);
-    l.doc_end = l.doc_cursor + rows;
-    scanner = MakeScanner(g, l, l.unit.seg, g.key_projections);
-    l.scanner = scanner.get();
-    passed = EmitFromUnit(g, l, output);
-  }
-  output.SetChildCardinality(passed);
-  g.top_groups->Look(look, output, read_rows);
-  output.Reset();
-  l.scanner = nullptr;
-}
-
-void CountKeys(ScanGlobalState& g, duckdb::ClientContext& context) {
-  g.counts = g.top_groups->Counts();
-  g.counts->SetWindows(g.windows);
-  g.cs_projections = std::move(g.key_projections);
-  g.reads_keys.store(true, std::memory_order_relaxed);
-  if (!g.ahead_fields.empty()) {
-    g.ahead_fields.clear();
-    g.ahead_projections.clear();
-    PlanReadAhead(g, context);
-  }
-}
-
 void ScanRows(duckdb::ClientContext& context, ScanGlobalState& g,
               ColScanLocalState& l, duckdb::DataChunk& output) {
   if (!l.live_sel_data) {
-    l.live_sel_data = std::make_shared<duckdb::SelectionData>(
-      STANDARD_VECTOR_SIZE + irs::doc_limits::kDocsSlack);
-    if (g.top_groups) {
-      g.top_groups->Choose(
-        context, [&](size_t look) { LookAt(g, l, look, output); },
-        [&] { CountKeys(g, context); });
-    }
+    l.live_sel_data = NewLiveRows();
     if (g.reads_winners) {
       l.winner_reader = &g.counts->NewReader();
     } else if (g.counts) {
@@ -316,6 +275,40 @@ void RunColScan(duckdb::ClientContext& context, duckdb::TableFunctionInput&,
   } else {
     scan();
   }
+}
+
+void LookAt(ScanGlobalState& g, duckdb::ClientContext& context, size_t look) {
+  static constexpr size_t kMostPlaces = 4;
+  std::vector<bool> is_key(g.projected_types.size());
+  for (const auto& key : g.key_projections) {
+    is_key[key.output_slot] = true;
+  }
+  ColScanLocalState l;
+  l.live_sel_data = NewLiveRows();
+  std::unique_ptr<FullScanner> scanner;
+  duckdb::DataChunk rows;
+  rows.Initialize(context, g.projected_types, is_key);
+  size_t read_rows = 0;
+  size_t passed = 0;
+  for (size_t i = 0; i < kMostPlaces && passed == 0; ++i) {
+    context.InterruptCheck();
+    const auto unit = UnitToLookAt(g, look + i * g.looks);
+    l.unit = g.units.At(g.units.RunOf(unit), unit);
+    const auto window = std::min<size_t>(l.unit.rows.end - l.unit.rows.begin,
+                                         STANDARD_VECTOR_SIZE);
+    read_rows += window;
+    if (!UnitLives(g, l)) {
+      continue;
+    }
+    StartReadAhead(g, l);
+    StartUnit(g, l);
+    l.doc_end = l.doc_cursor + window;
+    scanner = MakeScanner(g, l, l.unit.seg, g.key_projections);
+    l.scanner = scanner.get();
+    passed = EmitFromUnit(g, l, rows);
+  }
+  rows.SetChildCardinality(passed);
+  g.top_groups->Look(look, rows, read_rows);
 }
 
 }  // namespace sdb::connector

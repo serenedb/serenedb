@@ -25,7 +25,7 @@ EXPLAIN (FORMAT compact)
 WITH RECURSIVE values(i) AS (
     SELECT 1
     UNION ALL
-    SELECT i + 1 FROM values, (VALUES (1)) extra(j) WHERE i < 10
+    SELECT i + j FROM values, (VALUES (1)) extra(j) WHERE i < 10
 )
 SELECT i FROM values;
 ----

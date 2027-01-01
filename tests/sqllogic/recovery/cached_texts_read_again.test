@@ -76,7 +76,11 @@ CREATE VIEW copies_lowered AS SELECT max(lower(t)) AS most FROM ctra_groups;
 
 
 statement ok
-CREATE VIEW copies_filtered AS SELECT count(*) FILTER (WHERE t LIKE '%7') AS sevens FROM ctra_groups;
+CREATE VIEW copies_filtered AS SELECT count(*) AS groups, count(*) FILTER (WHERE t LIKE '%9') AS nines FROM ctra_groups;
+
+
+statement ok
+CREATE VIEW refers_filtered AS SELECT count(*) FILTER (WHERE t LIKE '%9') AS nines FROM ctra_groups;
 
 
 statement ok
@@ -111,7 +115,7 @@ statement ok
 CREATE VIEW copies_beside_list AS SELECT count(*) AS groups FROM (SELECT t, [i % 5] AS o FROM ctra_waits GROUP BY ALL);
 
 
-foreach kind refers_count refers_top refers_most refers_numbers refers_histogram refers_distinct refers_one_of_two refers_beside_number copies_beside_text copies_beside_list copies_least copies_often copies_having copies_every_count copies_result copies_lowered copies_filtered copies_grouped copies_sorted copies_letters
+foreach kind refers_count refers_top refers_most refers_numbers refers_histogram refers_distinct refers_one_of_two refers_beside_number refers_filtered copies_beside_text copies_beside_list copies_least copies_often copies_having copies_every_count copies_result copies_lowered copies_filtered copies_grouped copies_sorted copies_letters
 
 loop run 0 3
 

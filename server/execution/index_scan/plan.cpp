@@ -1013,13 +1013,7 @@ duckdb::idx_t FinalizeBatch(duckdb::ClientContext& ctx, ScanGlobalState& g,
   if (collected == 0 || !g.needs_lookup) {
     return collected;
   }
-  if (!f.index_source) {
-    f.index_source = ProfileLookup(
-      g.profile.get(),
-      MakeIndexSource(ctx, g.Bind(), g.view.manifest,
-                      g.lookup_projected_columns, g.projected_types,
-                      const_cast<duckdb::TableFilterSet*>(g.pushed_filters)));
-  }
+  EnsureIndexSource(ctx, g, f);
   SDB_ASSERT(f.pk_column);
   const auto rows =
     f.index_source->Materialize(ctx, *f.pk_column, collected, output);

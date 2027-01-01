@@ -1,0 +1,60 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY tla_words AS split_text(case := 'lower') WITH (frequency, position);
+
+
+statement ok
+CREATE TABLE tla (a INTEGER PRIMARY KEY, b VARCHAR);
+
+
+statement ok
+CREATE INDEX tla_idx ON tla USING inverted(a, b tla_words);
+
+
+statement ok
+INSERT INTO tla VALUES (1, 'quick brown fox'), (2, 'quick red fox'), (3, 'slow grey turtle'), (4, 'something else');
+
+
+query
+SELECT a FROM tla_idx WHERE b @@ ts_compound(list_pack(ts_phrase('quick'), ts_phrase('fox')), NULL, NULL) ORDER BY a;
+----
+a
+1
+2
+
+
+query
+SELECT a FROM tla_idx WHERE b @@ ts_compound(NULL, list_pack(ts_phrase('brown')), list_pack(ts_phrase('fox'), ts_phrase('grey'))) ORDER BY a;
+----
+a
+2
+3
+
+
+query
+SELECT a FROM tla_idx WHERE b @@ ts_any(list_pack(ts_phrase('red'), ts_phrase('grey'))) ORDER BY a;
+----
+a
+2
+3
+
+
+query
+SELECT ts_all(list_pack(ts_phrase('a'), ts_phrase('b')))::text AS t;
+----
+t
+ts_all([ts_phrase('a'), ts_phrase('b')])
+
+
+statement error
+SELECT a FROM tla_idx WHERE b @@ ts_compound(NULL, [b, 'x'], NULL)
+----
+db error: ERROR: ts_compound must_not list arg must be a literal list or array (got: __cast)
+HINT: Pass a literal list/array, e.g. ['a', 'b'], or NULL for an empty bucket.
+
+
+statement ok
+DROP TABLE tla;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY tla_words;

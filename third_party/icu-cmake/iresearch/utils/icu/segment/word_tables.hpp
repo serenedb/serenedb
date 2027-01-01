@@ -35,25 +35,11 @@
 namespace irs::analysis::words {
 
 enum WbProp : uint8_t {
-  kOther = 0,
-  kCR = 1,
-  kLF = 2,
-  kNewline = 3,
-  kExtend = 4,
-  kZWJ = 5,
-  kFormat = 6,
-  kRI = 7,
-  kKatakana = 8,
-  kHebrew = 9,
-  kALetter = 10,
-  kSingleQuote = 11,
-  kDoubleQuote = 12,
-  kMidNumLet = 13,
-  kMidLetter = 14,
-  kMidNum = 15,
-  kNumeric = 16,
-  kExtendNumLet = 17,
-  kWSegSpace = 18,
+  kOther = 0, kCR = 1, kLF = 2, kNewline = 3,
+  kExtend = 4, kZWJ = 5, kFormat = 6, kRI = 7,
+  kKatakana = 8, kHebrew = 9, kALetter = 10, kSingleQuote = 11,
+  kDoubleQuote = 12, kMidNumLet = 13, kMidLetter = 14, kMidNum = 15,
+  kNumeric = 16, kExtendNumLet = 17, kWSegSpace = 18,
 };
 
 inline constexpr uint8_t kWbPropMask = 0x1F;

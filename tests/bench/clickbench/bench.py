@@ -1,7 +1,10 @@
 import json
 import math
+import platform
 import re
+import subprocess
 import time
+from pathlib import Path
 
 from testlib.bench import api
 from testlib.bench.compare import OURS, query, row, rows, standing
@@ -186,14 +189,20 @@ class ClickBench(api.SqlBenchmark):
         return {"files": api.sql_list(self.inputs(env))}
 
     def published(self, run):
-        entry_name = run.entry or "serenedb"
-        checkout = run.clone("ClickBench", "lib", "duckdb", "serenedb-parquet", entry_name)
-        entry = checkout / entry_name
-        run.takes(entry, "SERENED_BIN")
-        run.sh(["./benchmark.sh"], entry, {"SERENED_BIN": run.binary()})
-        queries = sum(1 for line in (entry / "queries.sql").read_text().split("\n") if line)
-        return result(run.output(), json.loads((entry / "template.json").read_text()),
-                      time.strftime("%Y-%m-%d", time.gmtime()), queries)
+        root = Path(run.unit.ctx.root)
+        probe = root / "tests" / "drivers" / "probe"
+        sides = []
+        for name, digests in json.loads((probe / "plan.json").read_text())["sides"].items():
+            digest = digests.split("|")[platform.machine() != "x86_64"]
+            fetched = subprocess.run(["python3", "scripts/ci/ci.py", "fetch", "--config", "bench", "--arch", platform.machine(),
+                                      "--digest", digest], cwd=root, capture_output=True, text=True)
+            if fetched.returncode != 0:
+                raise RuntimeError(f"no build {name} {digest}: {fetched.stderr[-2000:]}")
+            sides.append(f"{name}={Path(fetched.stdout.split()[-1]) / 'bin' / 'serened'}")
+        out = Path(run.unit.ctx.out_dir).absolute() / "bench" / self.name / "probe"
+        run.work.mkdir(parents=True, exist_ok=True)
+        run.sh(["bash", probe / "lab" / "cloud.sh", out, *sides], run.work)
+        raise RuntimeError("the probe is done, and red on purpose, so that nothing of it is stored: see probe/")
 
     def query_sources(self, checkout, entry=""):
         path = f"{entry or 'serenedb'}/queries.sql"

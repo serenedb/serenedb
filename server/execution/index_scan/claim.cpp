@@ -745,37 +745,32 @@ static std::vector<uint32_t> LiveUnits(ScanGlobalState& g,
 static void ChooseFirstRead(ScanGlobalState& g, duckdb::ClientContext& context,
                             size_t threads, size_t windows) {
   static constexpr uint32_t kMostChecked = 512;
-  static constexpr size_t kUnitsPerPlace = 4;
-  static constexpr size_t kMostPlaces = 64;
+  static constexpr size_t kUnitsPerLook = 8;
   static constexpr size_t kFewestLooks = 4;
   static constexpr size_t kMostLooks = 16;
   const auto step = g.units.Size() / kMostChecked + 1;
   auto units = LiveUnits(g, context, step);
   const auto live = std::min<size_t>(units.size() * step, g.units.Size());
-  if (units.size() < kFewestLooks || live < 2 * kUnitsPerPlace) {
+  if (units.size() < kFewestLooks || live < kUnitsPerLook) {
     return;
   }
   auto& top = *g.top_groups;
   const size_t rows = g.view.version->LiveDocs() * live / g.units.Size();
-  const size_t most_passing = live < 2 * kFewestLooks * kUnitsPerPlace
+  const size_t most_passing = live < kFewestLooks * kUnitsPerLook
                                 ? std::min(rows, top.MostRowsExpected())
                                 : rows;
   if (most_passing < top.LeastRows(threads)) {
     return;
   }
-  const auto places = std::clamp(live / kUnitsPerPlace, kFewestLooks,
-                                 std::min(kMostPlaces, units.size()));
-  for (size_t i = 0; i < places; ++i) {
+  const auto looks = std::clamp(live / (4 * kUnitsPerLook), kFewestLooks,
+                                std::min(kMostLooks, units.size()));
+  for (size_t i = 0; i < looks; ++i) {
     std::swap(units[i],
               units[i + irs::ScatteredPlace(i + 1, units.size() - i)]);
   }
-  units.resize(places);
-  const auto looks = std::clamp(std::min<size_t>(g.workers, places / 2),
-                                kFewestLooks, kMostLooks);
-  top.StartLooks(context, places, looks, rows, threads);
-  irs::ParallelFor(context, looks, [&](size_t look) {
-    LookAt(g, context, units, looks, look);
-  });
+  top.StartLooks(context, looks, rows, threads);
+  irs::ParallelFor(context, looks,
+                   [&](size_t look) { LookAt(g, context, units[look], look); });
   if (!top.CountsFirst(context)) {
     return;
   }

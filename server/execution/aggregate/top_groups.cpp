@@ -188,26 +188,29 @@ size_t TopGroups::LeastRows(size_t threads) const {
     (kRowsPerGrouped + static_cast<double>(_aggregates) - 1));
 }
 
-void TopGroups::StartLooks(duckdb::ClientContext& context, size_t places,
-                           size_t looks, size_t rows, size_t threads) {
+void TopGroups::StartLooks(duckdb::ClientContext& context, size_t looks,
+                           size_t rows, size_t threads) {
   static constexpr size_t kRowsPerLookedAt = 200;
   static constexpr size_t kMostRowsPerLookedAt = 1000;
-  static constexpr size_t kEnoughRows = 4096;
+  static constexpr size_t kRowsPerRead = 500;
+  static constexpr size_t kEnoughRows = 8192;
   _rows = rows;
   _threads = threads;
+  _most_read_per_look =
+    std::max<size_t>(rows / (kRowsPerRead * looks), STANDARD_VECTOR_SIZE);
   const size_t share =
     std::min(kRowsPerLookedAt * threads, kMostRowsPerLookedAt);
-  const auto rows_per_place =
-    std::clamp<size_t>(rows / (share * looks), 1, STANDARD_VECTOR_SIZE);
-  _rows_per_look = std::min(rows_per_place, kEnoughRows / looks);
-  _sampler =
-    std::make_unique<KeySampler>(context, _keys, places, rows_per_place);
+  _sampler = std::make_unique<KeySampler>(
+    context, _keys, looks,
+    std::clamp<size_t>(rows / share, looks, kEnoughRows) / looks);
 }
 
-bool TopGroups::LooksOn(size_t passed_rows, size_t read_rows) const {
-  return read_rows == 0 ||
-         (passed_rows < _rows_per_look &&
-          passed_rows * _rows >= LeastRows(_threads) * read_rows);
+bool TopGroups::LooksOn(size_t look) const {
+  const auto& seen = _sampler->Seen(look);
+  return seen.read_rows == 0 ||
+         (seen.read_rows < _most_read_per_look &&
+          seen.rows < _sampler->RowsPerLook() &&
+          seen.passed_rows * _rows >= LeastRows(_threads) * seen.read_rows);
 }
 
 bool TopGroups::CountsFirst(duckdb::ClientContext& context) {

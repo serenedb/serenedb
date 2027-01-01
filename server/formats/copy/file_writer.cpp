@@ -70,17 +70,6 @@ CopyFileWriter::Batch::Batch(CopyFileWriter& writer_p)
   : writer(writer_p), guard(writer_p.lock) {
   SDB_ASSERT(!writer.pieced);
   writer.AwaitIdle();
-<<<<<<< HEAD
-=======
-  file_batch =
-    std::make_unique<AsyncFileWriter::BatchGuard>(writer.file->StartBatch());
-}
-
-CopyFileWriter::Batch::~Batch() {
-  if (file_batch) {
-    file_batch->Abandon();
-  }
->>>>>>> origin/main
 }
 
 void CopyFileWriter::Batch::Fail() {
@@ -243,25 +232,16 @@ void CopyFileWriter::AwaitIdle() {
 
 idx_t CopyFileWriter::Close() {
   std::unique_lock<absl::Mutex> guard(lock);
-<<<<<<< HEAD
-  AwaitWriter();
-  if (pieced) {
-    Enqueue(std::make_unique<StringPayload>(pieced->Tail()));
-  }
-  Drain(guard);
+  AwaitIdle();
+  const auto tail = pieced ? pieced->Tail() : std::string();
+  Enqueue({const_data_ptr_cast(tail.data()), tail.size()});
+  Write(guard);
   try {
     file->Close();
   } catch (...) {
     error = std::current_exception();
     throw;
   }
-=======
-  AwaitIdle();
-  const auto tail = pieced ? pieced->Tail() : std::string();
-  Enqueue({const_data_ptr_cast(tail.data()), tail.size()});
-  Write(guard);
-  file->Close();
->>>>>>> origin/main
   if (written_stats) {
     written_stats->file_size_bytes = written;
     written_stats->row_count = rows;

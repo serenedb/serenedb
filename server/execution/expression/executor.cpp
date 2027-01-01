@@ -20,6 +20,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/array.hpp"
@@ -566,24 +567,28 @@ idx_t ExpressionExecutor::Select(const Expression& expr, ExpressionState* state,
   }
 }
 
-template<bool NO_NULL, bool HAS_TRUE_SEL, bool HAS_FALSE_SEL>
+template<bool MAPPED, bool NO_NULL, bool HAS_TRUE_SEL, bool HAS_FALSE_SEL>
 static inline idx_t DefaultSelectLoop(const SelectionVector* bsel,
                                       const uint8_t* IRS_RESTRICT bdata,
                                       ValidityMask& mask,
                                       const SelectionVector* sel, idx_t count,
                                       SelectionVector* true_sel,
                                       SelectionVector* false_sel) {
+  D_ASSERT(!HAS_TRUE_SEL || count <= true_sel->Capacity());
+  D_ASSERT(!HAS_FALSE_SEL || count <= false_sel->Capacity());
+  auto* const accepted = HAS_TRUE_SEL ? true_sel->data() : nullptr;
+  auto* const rejected = HAS_FALSE_SEL ? false_sel->data() : nullptr;
   idx_t true_count = 0, false_count = 0;
   for (idx_t i = 0; i < count; i++) {
-    auto bidx = bsel->get_index(i);
-    auto result_idx = sel->get_index(i);
+    const auto result_idx = UnsafeNumericCast<sel_t>(sel->get_index(i));
+    const auto bidx = bsel->get_index(MAPPED ? result_idx : i);
     if ((NO_NULL || mask.RowIsValid(bidx)) && bdata[bidx] > 0) {
       if constexpr (HAS_TRUE_SEL) {
-        true_sel->set_index(true_count++, result_idx);
+        accepted[true_count++] = result_idx;
       }
     } else {
       if constexpr (HAS_FALSE_SEL) {
-        false_sel->set_index(false_count++, result_idx);
+        rejected[false_count++] = result_idx;
       }
     }
   }
@@ -594,40 +599,32 @@ static inline idx_t DefaultSelectLoop(const SelectionVector* bsel,
   }
 }
 
-template<bool NO_NULL>
+template<bool MAPPED, bool NO_NULL>
 static inline idx_t DefaultSelectSwitch(UnifiedVectorFormat& idata,
                                         const SelectionVector* sel, idx_t count,
                                         SelectionVector* true_sel,
                                         SelectionVector* false_sel) {
   if (true_sel && false_sel) {
-    return DefaultSelectLoop<NO_NULL, true, true>(
+    return DefaultSelectLoop<MAPPED, NO_NULL, true, true>(
       idata.sel, UnifiedVectorFormat::GetData<uint8_t>(idata), idata.validity,
       sel, count, true_sel, false_sel);
   } else if (true_sel) {
-    return DefaultSelectLoop<NO_NULL, true, false>(
+    return DefaultSelectLoop<MAPPED, NO_NULL, true, false>(
       idata.sel, UnifiedVectorFormat::GetData<uint8_t>(idata), idata.validity,
       sel, count, true_sel, false_sel);
   } else {
     D_ASSERT(false_sel);
-    return DefaultSelectLoop<NO_NULL, false, true>(
+    return DefaultSelectLoop<MAPPED, NO_NULL, false, true>(
       idata.sel, UnifiedVectorFormat::GetData<uint8_t>(idata), idata.validity,
       sel, count, true_sel, false_sel);
   }
 }
 
-idx_t ExpressionExecutor::DefaultSelect(const Expression& expr,
-                                        ExpressionState* state,
-                                        const SelectionVector* sel, idx_t count,
-                                        SelectionVector* true_sel,
-                                        SelectionVector* false_sel) {
-  // generic selection of boolean expression:
-  // resolve the true/false expression first
-  // then use that to generate the selection vector
-  bool intermediate_bools[STANDARD_VECTOR_SIZE];
-  Vector intermediate(LogicalType::BOOLEAN, data_ptr_cast(intermediate_bools),
-                      STANDARD_VECTOR_SIZE);
-  Execute(expr, state, sel, count, intermediate);
-
+template<bool MAPPED>
+static idx_t SelectBooleanRows(const Vector& intermediate,
+                               const SelectionVector* sel, idx_t count,
+                               SelectionVector* true_sel,
+                               SelectionVector* false_sel) {
   if (!sel) {
     sel = FlatVector::IncrementalSelectionVector();
   }
@@ -646,10 +643,34 @@ idx_t ExpressionExecutor::DefaultSelect(const Expression& expr,
   intermediate.ToUnifiedFormat(idata);
 
   if (idata.validity.CanHaveNull()) {
-    return DefaultSelectSwitch<false>(idata, sel, count, true_sel, false_sel);
+    return DefaultSelectSwitch<MAPPED, false>(idata, sel, count, true_sel,
+                                              false_sel);
   } else {
-    return DefaultSelectSwitch<true>(idata, sel, count, true_sel, false_sel);
+    return DefaultSelectSwitch<MAPPED, true>(idata, sel, count, true_sel,
+                                             false_sel);
   }
+}
+
+idx_t ExpressionExecutor::DefaultSelect(const Expression& expr,
+                                        ExpressionState* state,
+                                        const SelectionVector* sel, idx_t count,
+                                        SelectionVector* true_sel,
+                                        SelectionVector* false_sel) {
+  static const LogicalType kBoolean{LogicalTypeId::BOOLEAN};
+  const bool reference =
+    expr.GetExpressionClass() == ExpressionClass::BOUND_REF;
+  if (reference && sel && !lazy_columns) {
+    Vector column{kBoolean, nullptr};
+    Execute(expr, state, nullptr, chunk->size(), column);
+    return SelectBooleanRows<true>(column, sel, count, true_sel, false_sel);
+  }
+
+  bool values[STANDARD_VECTOR_SIZE];
+  Vector intermediate{kBoolean, reference ? nullptr : data_ptr_cast(values),
+                      STANDARD_VECTOR_SIZE};
+  Execute(expr, state, sel, count, intermediate);
+  return SelectBooleanRows<false>(intermediate, sel, count, true_sel,
+                                  false_sel);
 }
 
 }  // namespace duckdb

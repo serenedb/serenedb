@@ -71,7 +71,7 @@ class CopyToFiles : public duckdb::PhysicalCopyToFile {
 class WriteSink : public duckdb::PhysicalOperator {
  public:
   WriteSink(duckdb::PhysicalPlan& plan, std::vector<duckdb::LogicalType> types)
-    : PhysicalOperator{plan, duckdb::PhysicalOperatorType::EXTENSION,
+    : PhysicalOperator{plan, duckdb::PhysicalOperatorType::REMOTE_WRITE,
                        std::move(types), 1} {}
 
   bool IsSink() const final { return !children.empty(); }

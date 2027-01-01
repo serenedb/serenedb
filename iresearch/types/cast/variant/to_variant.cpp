@@ -135,14 +135,7 @@ class FieldsSource final : public SourceOf<FieldsSource<HAS_KEYS>> {
     if (!format.validity.RowIsValid(format.sel->get_index(row))) {
       return true;
     }
-    const auto block = HAS_KEYS ? builder.BeginObject(fields.size())
-                                : builder.BeginArray(fields.size());
-    if constexpr (HAS_KEYS) {
-      const auto& names = StructType::GetChildTypes(type);
-      for (idx_t i = 0; i < fields.size(); i++) {
-        builder.SetKey(block, i, string_t(names[i].first.GetIdentifierName()));
-      }
-    }
+    const auto block = Begin(builder);
     for (idx_t i = 0; i < fields.size(); i++) {
       builder.BeginChild(block, i);
       if (fields[i]->Emit(row, builder)) {
@@ -153,9 +146,24 @@ class FieldsSource final : public SourceOf<FieldsSource<HAS_KEYS>> {
   }
 
  private:
+  idx_t Begin(VariantBuilder& builder) {
+    if constexpr (HAS_KEYS) {
+      if (keys.empty()) {
+        keys.reserve(fields.size());
+        for (const auto& [name, _] : StructType::GetChildTypes(type)) {
+          keys.push_back(builder.KeyIndex(string_t(name.GetIdentifierName())));
+        }
+      }
+      return builder.BeginObject(keys);
+    } else {
+      return builder.BeginArray(fields.size());
+    }
+  }
+
   const LogicalType& type;
   UnifiedVectorFormat format;
   std::vector<source_t> fields;
+  std::vector<uint32_t> keys;
 };
 
 template<bool HAS_FIXED_SIZE>
@@ -290,9 +298,9 @@ class JSONSource final : public SourceOf<JSONSource> {
     if (last.count != object.size) {
       return false;
     }
-    const auto* slot = builder.key_slots.data() + last.slots;
+    auto slot = last.slots;
     for (const auto& key : object.Keys()) {
-      if (builder.keys[*slot++].AsView() != key.GetString()) {
+      if (builder.KeyOfSlot(slot++).AsView() != key.GetString()) {
         return false;
       }
     }
@@ -317,13 +325,12 @@ class JSONSource final : public SourceOf<JSONSource> {
   }
 
   void BeginObject(const JSONNode& object, VariantBuilder& builder) {
-    const auto slots = builder.key_slots.size();
+    const auto slots = builder.KeySlots();
     const auto number = objects.size();
     if (number < last_objects.size() &&
         HasKeysOf(object, last_objects[number], builder)) {
-      const auto block = builder.BeginObject(object.size);
-      std::copy_n(builder.key_slots.data() + last_objects[number].slots,
-                  object.size, builder.key_slots.data() + slots);
+      const auto block =
+        builder.BeginObjectLike(last_objects[number].slots, object.size);
       objects.push_back({slots, object.size});
       containers.push_back({object.First(), block, object.size, 0, 0, true});
       return;

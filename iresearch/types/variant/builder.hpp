@@ -12,115 +12,42 @@
 #pragma once
 
 #include <algorithm>
-#include <bit>
 #include <cstring>
-#include <limits>
-#include <magic_enum/magic_enum.hpp>
 #include <numeric>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
 
-#include "iresearch/types/date.hpp"
-#include "iresearch/types/datetime.hpp"
-#include "iresearch/types/decimal.hpp"
-#include "iresearch/types/hugeint_t.hpp"
-#include "iresearch/types/interval.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
-#include "iresearch/types/time.hpp"
-#include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/variant/blob_writer.hpp"
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/type_axis.hpp"
-#include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
-#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
-#include "iresearch/vector/list.hpp"
-#include "iresearch/vector/string.hpp"
-#include "iresearch/vector/variant.hpp"
-#include "iresearch/vector/writer.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
-// Building a VARIANT in a single pass
+// VariantBuilder
 //===--------------------------------------------------------------------===//
-// The canonical (unshredded) VARIANT layout is built directly while traversing
-// the source tree once. Rather than a separate "analyze sizes" pass followed by
-// an in-place "convert" pass, the blob bytes and the (values / children / keys)
-// entries are accumulated into growable buffers, and copied into the result
-// vectors once the per-row sizes are known. The data is sourced either from a
-// vector<VariantValue>, a VariantIterator (unshredding), or a
-// ParquetVariantIterator (the parquet reader).
+// Single-pass writer of a VARIANT vector: the rows are emitted one after the
+// other straight into the lists and the heap of the result. The data is sourced
+// either from a column of any type (the cast), a VariantIterator (unshredding),
+// or a ParquetVariantIterator (the parquet reader).
 
-//! Sentinel marking an array child (whose 'key_id' is NULL)
-constexpr uint32_t VARIANT_INVALID_KEY = std::numeric_limits<uint32_t>::max();
-
-//! Accumulates the canonical representation of a single chunk while traversing
-//! the source once.
-struct VariantBuilder {
-  explicit VariantBuilder(OrderedOwningStringMap<uint32_t>& dictionary)
-    : dictionary(dictionary) {}
-
-  //! values: (type_id, byte_offset) in pre-order
-  irs::ScratchVector<uint8_t> type_ids;
-  irs::ScratchVector<uint32_t> byte_offsets;
-  //! children: (key_id, value_id) - key_id is VARIANT_INVALID_KEY for array
-  //! elements
-  irs::ScratchVector<uint32_t> child_key_ids;
-  irs::ScratchVector<uint32_t> child_value_ids;
-  //! one (unsorted) dictionary index per object-child key slot, those of an
-  //! object follow each other
-  irs::ScratchVector<uint32_t> key_slots;
-  //! the blob of the row currently being built (reused across rows)
-  irs::ScratchVector<char> blob;
-  //! maps a key string to its (unsorted) dictionary index, owned by the
-  //! result's keys vector
-  OrderedOwningStringMap<uint32_t>& dictionary;
-  //! the key strings by their (unsorted) dictionary index
-  std::vector<string_t> keys;
-
-  //! the offsets at which the current row's entries begin
-  idx_t row_values = 0;
-  idx_t row_children = 0;
-  idx_t row_keys = 0;
-  //! the offset at which the keys of the row before begin
-  idx_t last_row_keys = 0;
-
-  void BeginRow() {
-    row_values = type_ids.size();
-    row_children = child_value_ids.size();
-    last_row_keys = std::exchange(row_keys, key_slots.size());
-    blob.clear();
-  }
-  //! The current value / child / key index, relative to the start of the row
-  uint32_t LocalValue() const {
-    return NumericCast<uint32_t>(type_ids.size() - row_values);
-  }
-  uint32_t LocalChild() const {
-    return NumericCast<uint32_t>(child_value_ids.size() - row_children);
-  }
-  uint32_t LocalKey() const {
-    return NumericCast<uint32_t>(key_slots.size() - row_keys);
-  }
-
-  //! Start a value of 'type_id'; its payload, if any, is appended to 'blob'
-  //! next
-  void BeginValue(VariantLogicalType type_id) {
-    type_ids.push_back(static_cast<uint8_t>(type_id));
-    //! 'blob' may already exceed uint32_t mid-row; this offset is only read
-    //! once the row is known to fit (checked in BuildVariant once the row is
-    //! fully emitted), so a narrowing wrap here is harmless.
-    byte_offsets.push_back(static_cast<uint32_t>(blob.size()));
-  }
+class VariantBuilder {
+ public:
+  explicit VariantBuilder(Vector& result);
 
   //! Emit a VARIANT_NULL value
   void EmitNull() { BeginValue(VariantLogicalType::VARIANT_NULL); }
@@ -165,21 +92,17 @@ struct VariantBuilder {
   //! Emit an ARRAY of fixed-width values of 'type_id'
   template<typename T>
   void EmitArrayOf(VariantLogicalType type_id, const T* values, idx_t n) {
-    const auto block = BeginArray(n);
-    const auto first = LocalValue();
-    const auto begin = blob.size();
-    const auto position = type_ids.size();
-    type_ids.resize(position + n);
-    byte_offsets.resize(position + n);
-    blob.resize(begin + n * sizeof(T));
-    memset(type_ids.data() + position, static_cast<uint8_t>(type_id), n);
-    memcpy(blob.data() + begin, values, n * sizeof(T));
-    auto* const offsets = byte_offsets.data() + position;
-    auto* const children = child_value_ids.data() + block;
-    for (idx_t i = 0; i < n; i++) {
-      offsets[i] = static_cast<uint32_t>(begin + i * sizeof(T));
-      children[i] = first + static_cast<uint32_t>(i);
+    BeginArrayOfPrimitives(n);
+    if (n > value_capacity - value_count) [[unlikely]] {
+      GrowValues(n);
     }
+    auto* const offsets = byte_offsets + value_count;
+    for (idx_t i = 0; i < n; i++) {
+      offsets[i] = static_cast<uint32_t>(blob_size + i * sizeof(T));
+    }
+    memset(type_ids + value_count, static_cast<uint8_t>(type_id), n);
+    value_count += n;
+    memcpy(AddBytes(n * sizeof(T)), values, n * sizeof(T));
   }
 
   //! Emit a primitive value sourced from a VariantNode-like cursor. The
@@ -196,44 +119,104 @@ struct VariantBuilder {
   }
 
   //! Start an ARRAY of 'n' elements, returns the block of its children
-  idx_t BeginArray(idx_t n) {
+  IRS_FORCE_INLINE idx_t BeginArray(idx_t n) {
     const auto block = BeginContainer(VariantLogicalType::ARRAY, n);
-    std::fill_n(child_key_ids.data() + block, n, VARIANT_INVALID_KEY);
+    child_has_key.SetInvalidRange(block, block + n);
     return block;
   }
 
+  //! Start an ARRAY of 'n' elements that are single values
+  IRS_FORCE_INLINE void BeginArrayOfPrimitives(idx_t n) {
+    const auto block = BeginArray(n);
+    std::iota(child_values + block, child_values + block + n, LocalValue());
+  }
+
   //! Start an OBJECT of 'n' children, returns the block of its children
-  idx_t BeginObject(idx_t n) {
+  IRS_FORCE_INLINE idx_t BeginObject(idx_t n) {
     const auto block = BeginContainer(VariantLogicalType::OBJECT, n);
-    const auto slot = LocalKey();
+    std::iota(child_keys + block, child_keys + block + n,
+              static_cast<uint32_t>(key_slots.size() - row_keys));
     key_slots.resize(key_slots.size() + n);
-    std::iota(child_key_ids.data() + block, child_key_ids.data() + block + n,
-              slot);
+    return block;
+  }
+
+  //! Start an OBJECT with the 'n' keys an object before has from 'slot' on
+  IRS_FORCE_INLINE idx_t BeginObjectLike(idx_t slot, idx_t n) {
+    const auto block = BeginObject(n);
+    std::copy_n(key_slots.data() + slot, n, key_slots.end() - n);
+    return block;
+  }
+
+  //! Start an OBJECT with the keys of these (unsorted) dictionary indexes
+  IRS_FORCE_INLINE idx_t BeginObject(std::span<const uint32_t> keys) {
+    const auto block = BeginObject(keys.size());
+    std::copy(keys.begin(), keys.end(), key_slots.end() - keys.size());
     return block;
   }
 
   //! Set the key of child 'i' of an OBJECT
-  void SetKey(idx_t block, idx_t i, const string_t& key) {
-    const auto slot = child_key_ids[block + i];
+  IRS_FORCE_INLINE void SetKey(idx_t block, idx_t i, const string_t& key) {
+    const auto slot = child_keys[block + i];
     key_slots[row_keys + slot] = KeyIndex(key, slot);
   }
 
   //! The next value is child 'i' of the container
-  void BeginChild(idx_t block, idx_t i) {
-    child_value_ids[block + i] = LocalValue();
+  IRS_FORCE_INLINE void BeginChild(idx_t block, idx_t i) {
+    child_values[block + i] = LocalValue();
   }
 
-  //! The (unsorted) dictionary index of a key in slot 'slot' of this row. Rows
-  //! tend to have the same keys at the same place
-  IRS_FORCE_INLINE uint32_t KeyIndex(const string_t& key, idx_t slot) {
-    const auto guess = last_row_keys + slot;
-    if (guess < row_keys && keys[key_slots[guess]] == key) {
-      return key_slots[guess];
-    }
-    return FindKey(key);
+  //! The current value, relative to the start of the row
+  uint32_t LocalValue() const {
+    return static_cast<uint32_t>(value_count - row_values);
   }
+
+  //! The (unsorted) dictionary index of a key, it is remapped to the sorted one
+  //! at the end
+  uint32_t KeyIndex(const string_t& key);
+
+  //! The offset of the next key slot, and the keys of the slots before it
+  idx_t KeySlots() const { return key_slots.size(); }
+  const string_t& KeyOfSlot(idx_t slot) const { return keys[key_slots[slot]]; }
+
+  void FinishRow(idx_t row);
+  void Finish(idx_t count);
 
  private:
+  //! Start a value of 'type_id'; its payload, if any, is appended next. The row
+  //! may already exceed uint32_t here; these offsets are only read once it is
+  //! known to fit (checked in FinishRow), so a narrowing wrap is harmless.
+  IRS_FORCE_INLINE void BeginValue(VariantLogicalType type_id) {
+    if (value_count == value_capacity) [[unlikely]] {
+      GrowValues(1);
+    }
+    const auto position = value_count++;
+    byte_offsets[position] = static_cast<uint32_t>(blob_size);
+    type_ids[position] = static_cast<uint8_t>(type_id);
+  }
+
+  IRS_FORCE_INLINE idx_t BeginContainer(VariantLogicalType type_id, idx_t n) {
+    Emit(type_id,
+         VariantNestedData{static_cast<uint32_t>(n),
+                           static_cast<uint32_t>(child_count - row_children)});
+    if (n > child_capacity - child_count) [[unlikely]] {
+      GrowChildren(n);
+    }
+    return std::exchange(child_count, child_count + n);
+  }
+
+  IRS_FORCE_INLINE data_ptr_t AddBytes(idx_t size) {
+    if (size > blob_capacity - blob_size) [[unlikely]] {
+      GrowBlob(size);
+    }
+    return blob + std::exchange(blob_size, blob_size + size);
+  }
+
+  template<typename T, typename PAYLOAD = PlainPayload>
+  IRS_FORCE_INLINE void Append(const T& value, const PAYLOAD& payload = {}) {
+    WriteVariantValue(AddBytes(VariantValueSize(value, payload)), value,
+                      payload);
+  }
+
   template<typename NODE>
   IRS_FORCE_INLINE void AppendOther(const NODE& it,
                                     VariantLogicalType type_id) {
@@ -267,29 +250,61 @@ struct VariantBuilder {
     }
   }
 
-  template<typename T, typename PAYLOAD = PlainPayload>
-  IRS_FORCE_INLINE void Append(const T& value, const PAYLOAD& payload = {}) {
-    const auto begin = blob.size();
-    blob.resize(begin + VariantValueSize(value, payload));
-    WriteVariantValue(data_ptr_cast(blob.data() + begin), value, payload);
-  }
-
-  idx_t BeginContainer(VariantLogicalType type_id, idx_t n) {
-    Emit(type_id, VariantNestedData{NumericCast<uint32_t>(n), LocalChild()});
-    const auto block = child_value_ids.size();
-    child_value_ids.resize(block + n);
-    child_key_ids.resize(block + n);
-    return block;
-  }
-
-  IRS_NO_INLINE uint32_t FindKey(const string_t& key) {
-    const auto [entry, is_new] =
-      dictionary.emplace({key, static_cast<uint32_t>(keys.size())});
-    if (is_new) {
-      keys.push_back(entry->first);
+  //! Rows tend to have the same keys at the same place
+  IRS_FORCE_INLINE uint32_t KeyIndex(const string_t& key, idx_t slot) {
+    const auto guess = last_row_keys + slot;
+    if (guess < row_keys && KeyOfSlot(guess) == key) {
+      return key_slots[guess];
     }
-    return entry->second;
+    return KeyIndex(key);
   }
+
+  void GrowValues(idx_t n);
+  void GrowChildren(idx_t n);
+  void GrowBlob(idx_t size);
+
+  Vector& result;
+
+  //! the entries of the rows
+  string_t* const blobs;
+  list_entry_t* const row_key_lists;
+  list_entry_t* const row_child_lists;
+  list_entry_t* const row_value_lists;
+
+  //! values: (type_id, byte_offset) in pre-order
+  uint8_t* type_ids;
+  uint32_t* byte_offsets;
+  idx_t value_count = 0;
+  idx_t value_capacity = 0;
+
+  //! children: (key_id, value_id), an array element has no key_id
+  uint32_t* child_keys;
+  uint32_t* child_values;
+  ValidityMask& child_has_key;
+  idx_t child_count = 0;
+  idx_t child_capacity = 0;
+
+  //! the bytes of the row currently being built, the last allocation in the
+  //! heap of the result
+  data_ptr_t blob;
+  idx_t blob_size = 0;
+  idx_t blob_capacity = 0;
+
+  //! the offsets at which the entries of the current row begin, and the keys of
+  //! the row before
+  idx_t row_values = 0;
+  idx_t row_children = 0;
+  idx_t row_keys = 0;
+  idx_t last_row_keys = 0;
+
+  //! one (unsorted) dictionary index per object-child key slot, those of an
+  //! object follow each other
+  irs::ScratchVector<sel_t> key_slots;
+  //! maps a key string to its (unsorted) dictionary index, owned by the
+  //! result's keys vector
+  OwningStringMap<uint32_t> dictionary;
+  //! the key strings by their (unsorted) dictionary index
+  std::vector<string_t> keys;
 };
 
 //===--------------------------------------------------------------------===//
@@ -376,98 +391,22 @@ class VariantEmitter {
 //===--------------------------------------------------------------------===//
 //! Build the canonical (unshredded) VARIANT 'result' vector for 'count' rows by
 //! emitting each row of 'source' (which provides 'bool Emit(idx_t row,
-//! VariantBuilder &builder)' returning whether the row is a SQL NULL) into a
-//! shared VariantBuilder, then materializing the accumulated buffers.
+//! VariantBuilder &builder)' returning whether the row is a SQL NULL).
 template<typename SOURCE>
 void BuildVariant(SOURCE& source, idx_t count, Vector& result) {
   if (count == 0) {
     return;
   }
-
-  auto& keys = VariantVector::GetKeys(result);
-  auto& keys_entry = ListVector::GetChildMutable(keys);
-  auto& children = VariantVector::GetChildren(result);
-  auto& values = VariantVector::GetValues(result);
-  auto& blob_vector = VariantVector::GetData(result);
-  auto blob_writer = FlatVector::Writer<string_t>(blob_vector, count);
-
-  //! The dictionary is backed by the keys vector's string allocator so the
-  //! finalized keys are owned by the result (see FinalizeVariantKeys).
-  OrderedOwningStringMap<uint32_t> dictionary(
-    StringVector::GetStringAllocator(keys_entry));
-  VariantBuilder builder(dictionary);
-
-  auto* const keys_entries = FlatVector::GetDataMutable<list_entry_t>(keys);
-  auto* const children_entries =
-    FlatVector::GetDataMutable<list_entry_t>(children);
-  auto* const values_entries = FlatVector::GetDataMutable<list_entry_t>(values);
-
+  VariantBuilder builder{result};
   for (idx_t row = 0; row < count; row++) {
-    builder.BeginRow();
-    const bool is_null = source.Emit(row, builder);
-    const auto blob_size = builder.blob.size();
-    if (blob_size > std::numeric_limits<uint32_t>::max()) {
-      VariantUtils::ThrowRowTooLarge();
-    }
-    blob_writer.WriteValue(
-      string_t(builder.blob.data(), static_cast<uint32_t>(blob_size)));
-    if (is_null) {
+    if (source.Emit(row, builder)) {
       //! SPEC: If a Variant is missing in a context where a value is required,
       //! readers must return a Variant null
       FlatVector::SetNull(result, row, true);
     }
-    keys_entries[row] = list_entry_t(builder.row_keys, builder.LocalKey());
-    children_entries[row] =
-      list_entry_t(builder.row_children, builder.LocalChild());
-    values_entries[row] =
-      list_entry_t(builder.row_values, builder.LocalValue());
+    builder.FinishRow(row);
   }
-
-  auto total_keys = builder.key_slots.size();
-  auto total_children = builder.child_value_ids.size();
-  auto total_values = builder.type_ids.size();
-
-  //! Size the list child vectors now that the totals are known
-  ListVector::Reserve(keys, total_keys);
-  ListVector::SetListSize(keys, total_keys);
-  ListVector::Reserve(children, total_children);
-  ListVector::SetListSize(children, total_children);
-  ListVector::Reserve(values, total_values);
-  ListVector::SetListSize(values, total_values);
-
-  VariantVectorData variant_data(result);
-
-  //! values
-  if (total_values) {
-    memcpy(variant_data.type_ids_data, builder.type_ids.data(),
-           total_values * sizeof(uint8_t));
-    memcpy(variant_data.byte_offset_data, builder.byte_offsets.data(),
-           total_values * sizeof(uint32_t));
-  }
-
-  //! children
-  if (total_children) {
-    memcpy(variant_data.values_index_data, builder.child_value_ids.data(),
-           total_children * sizeof(uint32_t));
-    memcpy(variant_data.keys_index_data, builder.child_key_ids.data(),
-           total_children * sizeof(uint32_t));
-  }
-  for (idx_t i = 0; i < total_children; i++) {
-    if (builder.child_key_ids[i] == VARIANT_INVALID_KEY) {
-      variant_data.keys_index_validity.SetInvalid(i);
-    }
-  }
-
-  //! keys: map each key slot to its (unsorted) dictionary index, then finalize
-  //! (sort + remap)
-  SelectionVector keys_selvec(total_keys);
-  std::copy_n(builder.key_slots.data(), total_keys, keys_selvec.data());
-  VariantUtils::FinalizeVariantKeys(result, dictionary, keys_selvec,
-                                    total_keys);
-  keys_entry.Slice(keys_selvec, total_keys);
-
-  FlatVector::SetSize(result, count);
-  result.Verify();
+  builder.Finish(count);
 }
 
 //! Build an all-NULL canonical (unshredded) VARIANT vector with no

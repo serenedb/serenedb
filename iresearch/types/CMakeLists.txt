@@ -64,6 +64,7 @@ sdb_unity_sources(
 sdb_unity_sources(
     iresearch
     types_variant
+    variant/builder.cpp
     variant/column_shredding.cpp
     variant/comparison.cpp
     variant/extract.cpp

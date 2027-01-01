@@ -89,6 +89,16 @@ SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT * FROM ms P
 ----
 1	10
 
+query
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT * FROM ms PIVOT (SUM(amount) FOR month IN ("JAN", "FEB" AS february) GROUP BY "$id")'));
+----
+1	10	NULL
+
+query
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT * FROM ms PIVOT (SUM(amount) FOR (month, month) IN (("JAN", "JAN"), ("JAN", "FEB")) GROUP BY "$id")'));
+----
+1	10	NULL
+
 statement error json_execute_serialized_sql cannot execute NULL plan
 PRAGMA json_execute_serialized_sql(NULL);
 

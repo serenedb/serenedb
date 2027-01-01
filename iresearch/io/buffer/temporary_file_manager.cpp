@@ -820,20 +820,28 @@ void TemporaryDirectoryHandle::ClaimOwner() {
     owner.instance = NextInstanceId();
     auto marker_path =
       fs.JoinPath(temp_directory, TemporaryOwnerMarkerName(name_prefix, owner));
+    std::unique_ptr<FileHandle> marker;
     try {
-      auto marker =
+      marker =
         fs.OpenFile(marker_path, FileFlags::FILE_FLAGS_WRITE |
                                    FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
+                                   FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE |
                                    FileFlags::FILE_FLAGS_DISABLE_LOGGING);
-      marker->Close();
-      break;
     } catch (const irs::SqlError&) {
       // taken, by a live instance or by one that died holding it - either way
       // not ours
       if (!fs.FileExists(marker_path)) {
         throw;
       }
+      continue;
     }
+    try {
+      marker->Close();
+    } catch (...) {
+      marker->AbortWrite();
+      throw;
+    }
+    break;
   }
   file_prefix = TemporaryFilePrefix(name_prefix, owner);
 }

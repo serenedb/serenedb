@@ -1,0 +1,60 @@
+onlyif serenedb
+statement ok
+CREATE TEXT SEARCH DICTIONARY wheel_words AS split_text_csv(' ') WITH (frequency, position);
+
+statement ok
+CREATE TABLE chat(id INT PRIMARY KEY, message TEXT);
+
+statement ok
+INSERT INTO chat VALUES
+    (1, 'hook book book book book'), (2, 'look look'), (3, 'look cook'), (4, 'look cook'), (5, 'Puck');
+
+onlyif serenedb
+statement ok
+CREATE INDEX wheel_idx ON chat USING inverted (message wheel_words);
+
+onlyif serenedb
+statement ok
+CREATE VIEW suggestions AS
+SELECT unnest(ts_dict_score(message)) AS similarity, unnest(ts_dict_count(message)) AS players,
+       unnest(ts_dict_freq(message)) AS pings, unnest(ts_dict_agg(message)) AS command
+FROM wheel_idx;
+
+onlyif serenedb
+statement ok
+CREATE VIEW hook_calls AS SELECT * FROM suggestions WHERE command @@ ts_levenshtein('hook', 1);
+
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS fuzzystrmatch;
+
+onlyif postgres
+statement ok
+CREATE VIEW hook_calls AS
+SELECT 1 - levenshtein(word, 'hook')::FLOAT8 / least(length(word), length('hook')) AS similarity,
+       ndoc AS players, nentry AS pings, word AS command
+FROM ts_stat($$SELECT to_tsvector('simple', message) FROM chat$$)
+WHERE levenshtein(word, 'hook') <= 1;
+
+query
+SELECT similarity, command FROM hook_calls
+ORDER BY similarity DESC LIMIT 1;
+----
+similarity	command
+1	hook
+
+query
+SELECT players, command, pings FROM hook_calls
+ORDER BY players DESC, command LIMIT 2;
+----
+players	command	pings
+3	look	4
+2	cook	2
+
+query
+SELECT similarity, players, pings, command FROM hook_calls
+ORDER BY similarity DESC, pings DESC, players DESC, command LIMIT 2 OFFSET 1;
+----
+similarity	players	pings	command
+0.75	3	4	look
+0.75	1	4	book

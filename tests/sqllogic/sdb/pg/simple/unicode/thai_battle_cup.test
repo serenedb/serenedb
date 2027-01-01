@@ -1,0 +1,32 @@
+statement ok
+CREATE TABLE callouts(hero TEXT, message TEXT);
+
+statement count 5
+INSERT INTO callouts VALUES
+    ('Pudge', 'ภาษาไทยๆภาษาไทย'),
+    ('Chinchopa', 'ภาษาไทยฯภาษาไทย'),
+    ('Luna', 'ภาษาไทยฯๆภาษาไทย'),
+    ('Rubick', 'ภาษาไทยภาษาไทย'),
+    ('Riki', NULL);
+
+query
+SELECT hero, array_to_string(split_text_icu(message, 'th'), '|') AS words
+FROM callouts ORDER BY hero;
+----
+hero	words
+Chinchopa	ภาษา|ไทยฯ|ภาษา|ไทย
+Luna	ภาษา|ไทยฯๆ|ภาษา|ไทย
+Pudge	ภาษา|ไทยๆ|ภาษา|ไทย
+Riki	NULL
+Rubick	ภาษา|ไทย|ภาษา|ไทย
+
+query
+SELECT hero, array_to_string(split_text_icu(hero || ' ' || message, 'th', break := 'all'), '') = hero || ' ' || message AS intact
+FROM callouts ORDER BY hero;
+----
+hero	intact
+Chinchopa	t
+Luna	t
+Pudge	t
+Riki	NULL
+Rubick	t

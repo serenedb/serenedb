@@ -11,27 +11,30 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/charset.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/utils/bits/swar.hpp"
-#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/segment/case.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/glob.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "re2/segment_plan.h"
 #include "server/execution/expression/executor.hpp"
+#include "server/formats/rows/writer.hpp"
 #include "server/function/scalar/string/functions.hpp"
 #include "server/function/scalar/string/like_matcher.hpp"
 #include "server/function/scalar/string/string_common.hpp"
@@ -189,13 +192,6 @@ void CheckEscapeString(const string_t& escape, bool bytes) {
                     ERR_MSG("invalid escape string"),
                     ERR_HINT("Escape string must be empty or one character."));
   }
-}
-
-[[noreturn]] IRS_NO_INLINE void TooManySeparators() {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_USE_OF_ESCAPE_CHARACTER),
-    ERR_MSG("SQL regular expression may not contain more than two "
-            "escape-double-quote separators"));
 }
 
 char GetEscapeChar(const string_t& escape, bool bytes) {
@@ -830,38 +826,40 @@ ScalarFunction NotIlikeEscapeFun::GetFunction() {
 // `regexp_full_match(x, similar_to_escape(y))`, so this translation has to live
 // beside the parser rather than in a server-side function set -- otherwise the
 // rewrite emits a call that a plain DuckDB has no way to resolve.
-static void AppendCodepoint(std::string& result, uint32_t codepoint) {
-  absl::StrAppend(&result, "\\x{", absl::Hex(codepoint), "}");
+static char* WriteCodepoint(char* out, uint32_t codepoint) {
+  out = PutText(out, "\\x{");
+  out = PutText(out, absl::AlphaNum(absl::Hex(codepoint)).Piece());
+  *out++ = '}';
+  return out;
 }
 
-static void AppendEscape(std::string& result, std::string_view pattern,
-                         size_t& i) {
-  const char escaped = pattern[i];
-  const auto rest = pattern.substr(i + 1);
+constexpr std::string_view kSimilarPrefix = "^(?:";
+constexpr size_t kSimilarGrowth = 3;
+constexpr absl::CharSet kRewrittenEscapes =
+  absl::CharSet{"0BUYZbceuxy"} | absl::CharSet::Range('\x80', '\xFF');
+
+static char* RewriteEscape(char* out, std::string_view regex, idx_t& i) {
+  const char escaped = regex[i];
+  const auto rest = regex.substr(i + 1);
   switch (escaped) {
     case 'b':
-      return AppendCodepoint(result, 0x08);
+      return WriteCodepoint(out, 0x08);
     case 'B':
-      result += "\\\\";
-      return;
+      return PutText(out, "\\\\");
     case 'e':
-      return AppendCodepoint(result, 0x1B);
+      return WriteCodepoint(out, 0x1B);
     case 'y':
-      result += "\\b";
-      return;
+      return PutText(out, "\\b");
     case 'Y':
-      result += "\\B";
-      return;
+      return PutText(out, "\\B");
     case 'Z':
-      result += "\\z";
-      return;
+      return PutText(out, "\\z");
     case 'c': {
-      int32_t length = 0;
+      int length = 0;
       const auto codepoint =
         irs::utf8_utils::Utf8ToCodepoint(rest.data(), length, rest.size());
-      AppendCodepoint(result, static_cast<uint32_t>(codepoint) & 0x1F);
-      i += static_cast<size_t>(length);
-      return;
+      i += static_cast<idx_t>(length);
+      return WriteCodepoint(out, static_cast<uint32_t>(codepoint) & 0x1F);
     }
     case 'x':
     case 'u':
@@ -877,9 +875,8 @@ static void AppendEscape(std::string& result, std::string_view pattern,
           wanted != 0 &&
           absl::SimpleHexAtoi(rest.substr(0, wanted), &codepoint) &&
           codepoint <= 0x10FFFF) {
-        AppendCodepoint(result, codepoint);
         i += wanted;
-        return;
+        return WriteCodepoint(out, codepoint);
       }
       break;
     }
@@ -891,78 +888,80 @@ static void AppendEscape(std::string& result, std::string_view pattern,
            digits++) {
         codepoint = codepoint * 8 + static_cast<uint32_t>(rest[digits] - '0');
       }
-      AppendCodepoint(result, codepoint);
       i += digits;
-      return;
+      return WriteCodepoint(out, codepoint);
     }
     default:
       if (static_cast<unsigned char>(escaped) >= 0x80) {
-        result += escaped;
-        return;
+        *out++ = escaped;
+        return out;
       }
       break;
   }
-  result += '\\';
-  result += escaped;
+  *out++ = '\\';
+  *out++ = escaped;
+  return out;
 }
 
-struct SimilarBuffers {
-  std::string expanded;
-  std::string converted;
-};
-
-static std::string_view CheckedSimilarEscape(const string_t& escape) {
-  CheckEscapeString(escape, false);
-  return escape.AsView();
+static char* RewriteEscapes(char* out, std::string_view regex) {
+  for (idx_t i = 0; i < regex.size(); i++) {
+    if (regex[i] == '\\') {
+      out = RewriteEscape(out, regex, ++i);
+    } else {
+      *out++ = regex[i];
+    }
+  }
+  return out;
 }
 
-static string_t SimilarToRegex(SimilarBuffers& buffers, Vector& output,
-                               std::string_view pattern,
-                               std::string_view escape, bool shortest_prefix) {
-  auto& result = buffers.expanded;
-  result.clear();
-  result.reserve(pattern.size() + 6);
-  constexpr std::string_view kPrefix = "^(?:";
-  result += kPrefix;
-  bool convert_escapes = false;
+static char* ExpandSimilar(char* const begin, std::string_view pattern,
+                           std::string_view escape, bool shortest_prefix,
+                           bool& rewrites) {
+  char* out = PutText(begin, kSimilarPrefix);
+
   bool after_escape = false;
-  size_t nquotes = 0;
-  size_t bracket_depth = 0;
-  size_t charclass_pos = 0;
+  idx_t nquotes = 0;
+  idx_t bracket_depth = 0;
+  idx_t charclass_pos = 0;
 
-  for (size_t i = 0; i < pattern.size(); ++i) {
+  for (idx_t i = 0; i < pattern.size(); i++) {
     const char pchar = pattern[i];
     if (after_escape) {
       if (pchar == '"' && bracket_depth < 1) {
         // escape-double-quote marks the start/end of the captured substring
         if (nquotes == 0 && shortest_prefix) {
-          result.insert(kPrefix.size() - 1, 1, 'U');
-          result += ")(";
+          char* const colon = begin + kSimilarPrefix.size() - 1;
+          std::copy_backward(colon, out, out + 1);
+          *colon = 'U';
+          out = PutText(out + 1, ")(");
         } else if (nquotes == 0) {
-          result += "){1,1}?(";
+          out = PutText(out, "){1,1}?(");
         } else if (nquotes == 1) {
-          result += "){1,1}(?:";
+          out = PutText(out, "){1,1}(?:");
         } else {
-          TooManySeparators();
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_USE_OF_ESCAPE_CHARACTER),
+            ERR_MSG("SQL regular expression may not contain more than two "
+                    "escape-double-quote separators"));
         }
         nquotes++;
       } else {
-        result += '\\';
-        result += pchar;
-        convert_escapes |= static_cast<unsigned char>(pchar) >= 0x80 ||
-                           absl::ascii_isalnum(pchar);
+        *out++ = '\\';
+        *out++ = pchar;
+        rewrites |= kRewrittenEscapes.contains(pchar);
         charclass_pos = 3;
       }
       after_escape = false;
-    } else if (!escape.empty() && pattern.substr(i).starts_with(escape)) {
+    } else if (!escape.empty() && pchar == escape.front() &&
+               pattern.substr(i).starts_with(escape)) {
       i += escape.size() - 1;
       after_escape = true;
     } else if (bracket_depth > 0) {
       // inside a bracket expression the SIMILAR TO metacharacters are literal
       if (pchar == '\\') {
-        result += '\\';
+        *out++ = '\\';
       }
-      result += pchar;
+      *out++ = pchar;
       if (pchar == ']' && charclass_pos > 2) {
         bracket_depth--;
       } else if (pchar == '[') {
@@ -974,41 +973,48 @@ static string_t SimilarToRegex(SimilarBuffers& buffers, Vector& output,
         charclass_pos = 3;
       }
     } else if (pchar == '[') {
-      result += pchar;
+      *out++ = pchar;
       bracket_depth = 1;
       charclass_pos = 1;
     } else if (pchar == '%') {
-      result += ".*";
+      out = PutText(out, ".*");
     } else if (pchar == '_') {
-      result += '.';
+      *out++ = '.';
     } else if (pchar == '(') {
       // SIMILAR TO parentheses group without capturing
-      result += "(?:";
+      out = PutText(out, "(?:");
     } else if (pchar == '\\' || pchar == '.' || pchar == '^' || pchar == '$') {
-      result += '\\';
-      result += pchar;
+      *out++ = '\\';
+      *out++ = pchar;
     } else {
-      result += pchar;
+      *out++ = pchar;
     }
   }
-  result += ")$";
-  if (!convert_escapes) {
-    return StringVector::AddString(output, result);
+  return PutText(out, ")$");
+}
+
+struct SimilarBuffers {
+  irs::ScratchVector<char> expanded;
+  irs::ScratchVector<char> rewritten;
+};
+
+static string_t SimilarToRegex(SimilarBuffers& buffers, Vector& output,
+                               std::string_view pattern,
+                               std::string_view escape, bool shortest_prefix) {
+  auto* const expanded =
+    irs::RoomFor(buffers.expanded,
+                 kSimilarGrowth * (pattern.size() + kSimilarPrefix.size()));
+  bool rewrites = false;
+  std::string_view regex{expanded, ExpandSimilar(expanded, pattern, escape,
+                                                 shortest_prefix, rewrites)};
+  SDB_ASSERT(regex.size() <= buffers.expanded.size());
+  if (rewrites) {
+    auto* const rewritten =
+      irs::RoomFor(buffers.rewritten, kSimilarGrowth * regex.size());
+    regex = {rewritten, RewriteEscapes(rewritten, regex)};
+    SDB_ASSERT(regex.size() <= buffers.rewritten.size());
   }
-  auto& converted = buffers.converted;
-  converted.clear();
-  converted.reserve(result.size());
-  const std::string_view expanded = result;
-  size_t start = 0;
-  for (auto i = expanded.find('\\'); i != std::string_view::npos;
-       i = expanded.find('\\', start)) {
-    converted.append(expanded.substr(start, i - start));
-    ++i;
-    AppendEscape(converted, expanded, i);
-    start = i + 1;
-  }
-  converted.append(expanded.substr(start));
-  return StringVector::AddString(output, converted);
+  return StringVector::AddString(output, regex);
 }
 
 static void SimilarToEscapeFunction(DataChunk& args, ExpressionState&,
@@ -1026,8 +1032,9 @@ static void SimilarToEscapeWithEscapeFunction(DataChunk& args, ExpressionState&,
   BinaryExecutor::Execute<string_t, string_t, string_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](const string_t& pattern, const string_t& escape) {
-      return SimilarToRegex(buffers, result, pattern.AsView(),
-                            CheckedSimilarEscape(escape), false);
+      CheckEscapeString(escape, false);
+      return SimilarToRegex(buffers, result, pattern.AsView(), escape.AsView(),
+                            false);
     });
 }
 
@@ -1038,8 +1045,9 @@ static void SimilarToEscapeShortestPrefixFunction(DataChunk& args,
   TernaryExecutor::Execute<string_t, string_t, bool, string_t>(
     args.data[0], args.data[1], args.data[2], result,
     [&](const string_t& pattern, const string_t& escape, bool shortest_prefix) {
-      return SimilarToRegex(buffers, result, pattern.AsView(),
-                            CheckedSimilarEscape(escape), shortest_prefix);
+      CheckEscapeString(escape, false);
+      return SimilarToRegex(buffers, result, pattern.AsView(), escape.AsView(),
+                            shortest_prefix);
     });
 }
 

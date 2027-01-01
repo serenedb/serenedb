@@ -11,7 +11,14 @@ FROM (VALUES (1, chr(31), '#c_', '#'),
              (9, chr(1) || chr(8), '3013b', '3'),
              (10, chr(4) || chr(8), '7x47b', '7'),
              (11, chr(1) || chr(14), '§cA§c_', '§'),
-             (12, chr(14), '\c_', '\')) AS t(id, s, p, esc)
+             (12, chr(14), '\c_', '\'),
+             (13, chr(9), '#cé', '#'),
+             (14, chr(28) || 'c', '#c#c', '#'),
+             (15, chr(28) || '_', '§c§_', '§'),
+             (16, 'A' || chr(1) || '12 b' || chr(14), '#x41#cA#d+#sb#y#c_', '#'),
+             (17, chr(2) || chr(3), '[#cA-#cC]+', '#'),
+             (18, 'a' || chr(27) || '%', 'a#c[%', '#'),
+             (19, 'a' || chr(27) || 'b', 'a#c[%', '#')) AS t(id, s, p, esc)
 ORDER BY id
 ----
 id	matched
@@ -27,6 +34,13 @@ id	matched
 10	t
 11	t
 12	t
+13	t
+14	t
+15	t
+16	t
+17	t
+18	t
+19	f
 
 query
 SELECT chr(14) SIMILAR TO '\c_' AS wildcard, chr(14) NOT SIMILAR TO '\c_' AS negated,

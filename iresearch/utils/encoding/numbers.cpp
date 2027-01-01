@@ -653,6 +653,12 @@ class BinNumbers final : public Numbers<U> {
       KeepNulls(block, rows, ids);
     }
     const auto base = static_cast<U>(_bases[block] + _bias);
+    if constexpr (!kDelta) {
+      if (_table.ReadsAtOnce()) {
+        _table.Read(in, bit, rows, ids, base, out);
+        return;
+      }
+    }
     alignas(64) W values[kBlockRows];
     _table.Unpack(in, bit, rows, rows, ids, values);
     if constexpr (kDelta) {

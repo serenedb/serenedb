@@ -43,6 +43,12 @@ class BinTable {
   void Unpack(const byte_type* in, size_t bit, size_t count, size_t wanted,
               uint8_t* ids, U* out) const noexcept;
 
+  bool ReadsAtOnce() const noexcept;
+
+  template<typename To>
+  void Read(const byte_type* in, size_t bit, size_t rows, uint8_t* ids, To base,
+            To* out) const noexcept;
+
  private:
   alignas(64) std::array<U, kMostBins> _lows{};
   std::array<uint8_t, kMostBins> _widths{};

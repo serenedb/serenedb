@@ -22,10 +22,16 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cstring>
+#include <type_traits>
+#include <utility>
 
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/encoding/lane_bits.hpp"
+#include "iresearch/utils/encoding/lane_reader.hpp"
 #include "iresearch/utils/encoding/packed_block.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 
@@ -93,30 +99,56 @@ void MoveByLowsPlain(const U* table, const uint8_t* ids, const In* in,
 }
 
 #if defined(__x86_64__)
+using lanes::Wide;
+using lanes::WidenWide;
+
 template<typename U>
-using Wide = simd::Vec<U, 64 / sizeof(U)>;
+class WideTable {
+ public:
+  template<typename V>
+  IRS_TARGET_AVX512_VBMI2 explicit WideTable(const V* values) noexcept {
+    alignas(64) std::array<U, std::max(kSize, kMostBins)> all{};
+    std::copy_n(values, kMostBins, all.data());
+    _near = lanes::LoadWide<U>(all.data());
+    _far = lanes::LoadWide<U>(all.data() + all.size() - kSize);
+  }
+
+  IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE Wide<U> At(
+    const Wide<U>& ids) const noexcept {
+    const auto id = reinterpret_cast<__m512i>(ids);
+    const auto near = reinterpret_cast<__m512i>(_near);
+    if constexpr (sizeof(U) == sizeof(uint16_t)) {
+      return reinterpret_cast<Wide<U>>(_mm512_permutexvar_epi16(id, near));
+    } else if constexpr (sizeof(U) == sizeof(uint32_t)) {
+      return reinterpret_cast<Wide<U>>(_mm512_permutexvar_epi32(id, near));
+    } else {
+      return reinterpret_cast<Wide<U>>(
+        _mm512_permutex2var_epi64(near, id, reinterpret_cast<__m512i>(_far)));
+    }
+  }
+
+  IRS_TARGET_AVX512_VBMI2 WideTable LowBits() const noexcept {
+    auto masks = *this;
+    masks._near = lanes::LowBitsWide<U>(_near);
+    masks._far = lanes::LowBitsWide<U>(_far);
+    return masks;
+  }
+
+ private:
+  static constexpr size_t kSize = 64 / sizeof(U);
+
+  Wide<U> _near;
+  Wide<U> _far;
+};
 
 template<typename U, typename In>
-IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE inline Wide<U> LoadWide(
+IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE inline Wide<U> LoadAs(
   const In* from) noexcept {
   if constexpr (sizeof(In) == sizeof(U)) {
-    return reinterpret_cast<Wide<U>>(_mm512_loadu_si512(from));
+    return lanes::LoadWide<U>(from);
   } else {
     return __builtin_convertvector(
       (simd::Load<simd::Vec<In, 64 / sizeof(U)>>(from)), Wide<U>);
-  }
-}
-
-template<typename U>
-IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE inline Wide<U> LowsWide(
-  __m512i near, __m512i far, const uint8_t* ids) noexcept {
-  const auto id = reinterpret_cast<__m512i>(LoadWide<U>(ids));
-  if constexpr (sizeof(U) == sizeof(uint16_t)) {
-    return reinterpret_cast<Wide<U>>(_mm512_permutexvar_epi16(id, near));
-  } else if constexpr (sizeof(U) == sizeof(uint32_t)) {
-    return reinterpret_cast<Wide<U>>(_mm512_permutexvar_epi32(id, near));
-  } else {
-    return reinterpret_cast<Wide<U>>(_mm512_permutex2var_epi64(near, id, far));
   }
 }
 
@@ -126,15 +158,71 @@ IRS_TARGET_AVX512_VBMI2 void MoveByLowsWide(const U* table, const uint8_t* ids,
                                             Out* out) noexcept {
   constexpr size_t kSize = 64 / sizeof(U);
   using To = simd::Vec<Out, kSize>;
-  alignas(64) std::array<U, std::max(kSize, kMostBins)> lows{};
-  std::copy_n(table, kMostBins, lows.data());
-  const auto near = _mm512_loadu_si512(lows.data());
-  const auto far = _mm512_loadu_si512(lows.data() + lows.size() - kSize);
+  const WideTable<U> lows{table};
   for (size_t i = 0; i < count; i += kSize) {
-    const auto from = LoadWide<U>(in + i);
-    const auto low = LowsWide<U>(near, far, ids + i);
+    const auto from = LoadAs<U>(in + i);
+    const auto low = lows.At(WidenWide<U>(ids + i));
     const Wide<U> moved = kAdd ? from + low : from - low;
     simd::Store(out + i, __builtin_convertvector(moved, To));
+  }
+}
+
+template<size_t kPart, typename To, typename From>
+IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE inline auto PartOf(
+  const From& from) noexcept {
+  constexpr size_t kLanes = std::min(simd::kLanes<From>, 64 / sizeof(To));
+  constexpr size_t kParts = simd::kLanes<From> / kLanes;
+  if constexpr (kParts == 1) {
+    return __builtin_convertvector(from, simd::Vec<To, kLanes>);
+  } else {
+    using Part = simd::Vec<simd::Element<From>, kLanes>;
+    const auto parts = std::bit_cast<std::array<Part, kParts>>(from);
+    return __builtin_convertvector(parts[kPart], simd::Vec<To, kLanes>);
+  }
+}
+
+template<typename V, typename To>
+IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE inline void StoreFrom(
+  const V& values, To base, To* out) noexcept {
+  constexpr size_t kLanes = std::min(simd::kLanes<V>, 64 / sizeof(To));
+  [&]<size_t... kPart>(
+    std::index_sequence<kPart...>) IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE {
+    (simd::Store(out + kPart * kLanes, PartOf<kPart, To>(values) + base), ...);
+  }(std::make_index_sequence<simd::kLanes<V> / kLanes>{});
+}
+
+template<typename Word, typename Value, typename To>
+IRS_TARGET_AVX512_VBMI2 void ReadWide(const byte_type* in, size_t bit,
+                                      const uint8_t* ids,
+                                      const uint8_t* width_of,
+                                      const Value* low_of, size_t rows, To base,
+                                      To* out) noexcept {
+  constexpr size_t kSize = 64 / sizeof(Value);
+  constexpr size_t kTogether = kWordLanes<Word>;
+  const WideTable<Word> widths{width_of};
+  const auto masks = widths.LowBits();
+  const WideTable<Value> lows{low_of};
+  lanes::LaneReader<Word> reader;
+  reader.Open(in, bit, lanes::WidthsWide(ids, width_of, rows));
+  for (size_t i = 0; i < rows; i += kTogether) {
+    const auto id = WidenWide<Word>(ids + i);
+    const Wide<Word> rests = reader.Take(widths.At(id)) & masks.At(id);
+    if constexpr (std::is_same_v<Word, Value>) {
+      const Wide<Value> values = rests + lows.At(id);
+      StoreFrom(values, base, out + i);
+    } else {
+      [&]<size_t... kPart>(std::index_sequence<kPart...>)
+        IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE {
+          const auto part =
+            [&]<size_t kAt>() IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE {
+              const size_t at = i + kAt * kSize;
+              const Wide<Value> values =
+                PartOf<kAt, Value>(rests) + lows.At(WidenWide<Value>(ids + at));
+              StoreFrom(values, base, out + at);
+            };
+          (part.template operator()<kPart>(), ...);
+        }(std::make_index_sequence<kTogether / kSize>{});
+    }
   }
 }
 #endif
@@ -207,9 +295,73 @@ void BinTable<U>::Unpack(const byte_type* in, size_t bit, size_t count,
   });
 }
 
+template<typename U>
+bool BinTable<U>::ReadsAtOnce() const noexcept {
+#if defined(__x86_64__)
+  return _widest != 0 && HasAvx512Vbmi2();
+#else
+  return false;
+#endif
+}
+
+template<typename U>
+template<typename To>
+void BinTable<U>::Read(const byte_type* in, size_t bit, size_t rows,
+                       uint8_t* ids, To base, To* out) const noexcept {
+  SDB_ASSERT(ReadsAtOnce());
+#if defined(__x86_64__)
+  using Value = std::conditional_t<sizeof(U) == 1, uint16_t, U>;
+  std::array<Value, kMostBins> lows;
+  std::copy(_lows.begin(), _lows.end(), lows.begin());
+  std::memset(ids + rows, lanes::kNoId, kLaneBytes);
+  WithWord<Value>(_widest, [&]<typename Word> {
+    const auto read = [&](To* to) {
+      ReadWide<Word>(in, bit, ids, _widths.data(), lows.data(), rows, base, to);
+    };
+    if (rows % kLaneBytes == 0) {
+      read(out);
+      return;
+    }
+    alignas(64) std::array<To, kMostRows + kLaneBytes> room;
+    read(room.data());
+    std::copy_n(room.data(), rows, out);
+  });
+#endif
+}
+
 template class BinTable<uint8_t>;
 template class BinTable<uint16_t>;
 template class BinTable<uint32_t>;
 template class BinTable<uint64_t>;
+template void BinTable<uint8_t>::Read(const byte_type*, size_t, size_t,
+                                      uint8_t*, uint8_t,
+                                      uint8_t*) const noexcept;
+template void BinTable<uint8_t>::Read(const byte_type*, size_t, size_t,
+                                      uint8_t*, uint16_t,
+                                      uint16_t*) const noexcept;
+template void BinTable<uint8_t>::Read(const byte_type*, size_t, size_t,
+                                      uint8_t*, uint32_t,
+                                      uint32_t*) const noexcept;
+template void BinTable<uint8_t>::Read(const byte_type*, size_t, size_t,
+                                      uint8_t*, uint64_t,
+                                      uint64_t*) const noexcept;
+template void BinTable<uint16_t>::Read(const byte_type*, size_t, size_t,
+                                       uint8_t*, uint16_t,
+                                       uint16_t*) const noexcept;
+template void BinTable<uint16_t>::Read(const byte_type*, size_t, size_t,
+                                       uint8_t*, uint32_t,
+                                       uint32_t*) const noexcept;
+template void BinTable<uint16_t>::Read(const byte_type*, size_t, size_t,
+                                       uint8_t*, uint64_t,
+                                       uint64_t*) const noexcept;
+template void BinTable<uint32_t>::Read(const byte_type*, size_t, size_t,
+                                       uint8_t*, uint32_t,
+                                       uint32_t*) const noexcept;
+template void BinTable<uint32_t>::Read(const byte_type*, size_t, size_t,
+                                       uint8_t*, uint64_t,
+                                       uint64_t*) const noexcept;
+template void BinTable<uint64_t>::Read(const byte_type*, size_t, size_t,
+                                       uint8_t*, uint64_t,
+                                       uint64_t*) const noexcept;
 
 }  // namespace irs::encoding

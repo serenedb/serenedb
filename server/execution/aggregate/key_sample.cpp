@@ -67,88 +67,74 @@ double RarerThanTwice(const TimesDrawn& met, const RowsTogether& looked_at) {
 
 }  // namespace
 
-KeySampler::Key& KeySampler::KeyTable::Of(uint64_t key) {
-  Key& slot =
-    _slots[ProbeSlots(_slots.size(), HashRun::PartOf(key), [&](size_t at) {
-      return _slots[at].key == key || _slots[at].key == 0;
-    })];
-  slot.key = key;
-  return slot;
-}
-
-void KeySampler::Look(size_t place, duckdb::DataChunk& rows, size_t read_rows) {
-  auto& seen = _places[place];
-  seen.read_rows = read_rows;
-  if (rows.size() == 0) {
+void KeySampler::Add(size_t look, duckdb::DataChunk& rows, size_t read_rows) {
+  auto& seen = _looks[look];
+  seen.read_rows += read_rows;
+  seen.passed_rows += rows.size();
+  const size_t count = std::min(rows.size(), _rows_per_look - seen.rows);
+  if (count == 0) {
     return;
   }
   KeyReader reader{_context, _keys};
-  KeyRuns key_runs;
   auto& keys = reader.Read(rows);
-  seen.passed_rows = keys.size();
-  if (keys.size() > _rows_per_place) {
-    keys.Slice(keys, 0, _rows_per_place);
+  if (count < keys.size()) {
+    keys.Slice(keys, 0, count);
   }
-  seen.rows = keys.size();
   for (auto& column : keys.data) {
-    if (duckdb::DictionaryVector::View(column).size > seen.rows) {
+    if (duckdb::DictionaryVector::View(column).size > count) {
       column.Flatten();
     }
   }
-  std::vector<uint64_t> runs(key_runs.Find(keys));
-  runs.resize(key_runs.Write(runs.data()));
-  KeyTable table{runs.size()};
-  for (const uint64_t run : runs) {
-    Key& key = table.Of(HashRun::KeyOf(run));
-    key.rows += HashRun::LengthOf(run);
-    ++key.runs;
-  }
-  absl::c_copy_if(table.Slots(), std::back_inserter(seen.keys),
-                  [](const Key& key) { return key.key != 0; });
+  seen.rows += count;
+  KeyRuns runs;
+  const size_t known = seen.key_runs.size();
+  seen.key_runs.resize(known + runs.Find(keys));
+  seen.key_runs.resize(known + runs.Write(seen.key_runs.data() + known));
 }
 
 KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
   static constexpr size_t kFrequentKeys = 256;
   static constexpr size_t kSlotsOfTable = size_t{1} << 16;
-  size_t places = 0;
-  size_t known = 0;
+  size_t looks = 0;
   size_t runs = 0;
   size_t passed_rows = 0;
   size_t read_rows = 0;
   RowsTogether looked_at;
-  for (const auto& place : _places) {
-    places += place.rows != 0;
-    known += place.keys.size();
-    for (const Key& key : place.keys) {
-      runs += key.runs;
-    }
-    passed_rows += place.passed_rows;
-    read_rows += place.read_rows;
-    looked_at.Add(static_cast<double>(place.rows));
+  for (const auto& look : _looks) {
+    looks += look.rows != 0;
+    runs += look.key_runs.size();
+    passed_rows += look.passed_rows;
+    read_rows += look.read_rows;
+    looked_at.Add(static_cast<double>(look.rows));
   }
-  if (places == 0) {
+  if (looks == 0) {
     return {};
   }
-  KeyTable table{known};
-  std::vector<int64_t> keys_in(std::max<size_t>(places, 3) + 1);
+  std::vector<Key> slots(std::bit_ceil(2 * runs));
+  std::vector<int64_t> keys_in(std::max<size_t>(looks, 3) + 1);
   std::vector<const Key*> frequent;
   const size_t runs_of_frequent = runs / kFrequentKeys + 2;
-  for (const auto& place : _places) {
-    for (const Key& own : place.keys) {
-      Key& key = table.Of(own.key);
-      const bool is_known = key.runs >= runs_of_frequent;
-      key.rows += own.rows;
-      key.runs += own.runs;
-      if (!is_known && key.runs >= runs_of_frequent) {
+  for (size_t look = 0; look < _looks.size(); ++look) {
+    for (const uint64_t run : _looks[look].key_runs) {
+      const uint64_t own = HashRun::KeyOf(run);
+      Key& key =
+        slots[ProbeSlots(slots.size(), HashRun::PartOf(own), [&](size_t at) {
+          return slots[at].key == own || slots[at].key == 0;
+        })];
+      key.key = own;
+      key.rows += HashRun::LengthOf(run);
+      if (++key.runs == runs_of_frequent) {
         frequent.push_back(&key);
       }
-      --keys_in[key.places];
-      ++keys_in[++key.places];
+      if (key.last_look != look + 1) {
+        key.last_look = look + 1;
+        --keys_in[key.looks];
+        ++keys_in[++key.looks];
+      }
     }
   }
-  std::erase_if(frequent, [&](const Key* key) {
-    return 2 * size_t{key->places} <= places;
-  });
+  std::erase_if(
+    frequent, [&](const Key* key) { return 2 * size_t{key->looks} <= looks; });
   if (frequent.size() > limit) {
     absl::c_nth_element(
       frequent, frequent.begin() + limit,

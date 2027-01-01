@@ -277,43 +277,35 @@ void RunColScan(duckdb::ClientContext& context, duckdb::TableFunctionInput&,
   }
 }
 
-void LookAt(ScanGlobalState& g, duckdb::ClientContext& context,
-            std::span<const uint32_t> units, size_t looks, size_t look) {
+void LookAt(ScanGlobalState& g, duckdb::ClientContext& context, uint32_t unit,
+            size_t look) {
+  auto& top = *g.top_groups;
+  ColScanLocalState l;
+  l.unit = g.units.At(g.units.RunOf(unit), unit);
+  if (!UnitLives(g, l)) {
+    return;
+  }
+  StartReadAhead(g, l);
+  StartUnit(g, l);
+  l.live_sel_data = NewLiveRows();
+  const auto scanner = MakeScanner(g, l, l.unit.seg, g.key_projections);
+  l.scanner = scanner.get();
   std::vector<bool> is_key(g.projected_types.size());
   for (const auto& key : g.key_projections) {
     is_key[key.output_slot] = true;
   }
-  ColScanLocalState l;
-  l.live_sel_data = NewLiveRows();
-  std::unique_ptr<FullScanner> scanner;
   duckdb::DataChunk rows;
   rows.Initialize(context, g.projected_types, is_key);
-  auto& top = *g.top_groups;
-  size_t read_rows = 0;
-  size_t passed_rows = 0;
-  for (size_t place = look;
-       place < units.size() && top.LooksOn(passed_rows, read_rows);
-       place += looks) {
+  const auto end = std::exchange(l.doc_end, l.doc_cursor);
+  while (l.doc_end < end && top.LooksOn(look)) {
     context.InterruptCheck();
-    l.unit = g.units.At(g.units.RunOf(units[place]), units[place]);
-    const auto window = std::min<size_t>(l.unit.rows.end - l.unit.rows.begin,
-                                         STANDARD_VECTOR_SIZE);
-    size_t passed = 0;
-    if (UnitLives(g, l)) {
-      StartReadAhead(g, l);
-      StartUnit(g, l);
-      l.doc_end = l.doc_cursor + window;
-      scanner = MakeScanner(g, l, l.unit.seg, g.key_projections);
-      l.scanner = scanner.get();
-      passed = EmitFromUnit(g, l, rows);
-    }
-    rows.SetChildCardinality(passed);
-    top.Look(place, rows, window);
+    l.doc_end = std::min<uint64_t>(l.doc_cursor + STANDARD_VECTOR_SIZE, end);
+    const auto window = l.doc_end - l.doc_cursor;
+    rows.SetChildCardinality(EmitFromUnit(g, l, rows));
+    top.Look(look, rows, window);
     for (const auto& key : g.key_projections) {
       rows.ResetColumn(key.output_slot);
     }
-    read_rows += window;
-    passed_rows += passed;
   }
 }
 

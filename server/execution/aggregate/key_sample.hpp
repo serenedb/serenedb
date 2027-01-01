@@ -40,16 +40,25 @@ struct KeySample {
   double rows_of_table = 0;
 };
 
+struct LookedAt {
+  size_t read_rows = 0;
+  size_t passed_rows = 0;
+  size_t rows = 0;
+  std::vector<uint64_t> key_runs;
+};
+
 class KeySampler {
  public:
   KeySampler(duckdb::ClientContext& context, const GroupKeys& keys,
-             size_t places, size_t rows_per_place)
+             size_t looks, size_t rows_per_look)
     : _context{context},
       _keys{keys},
-      _rows_per_place{rows_per_place},
-      _places(places) {}
+      _rows_per_look{rows_per_look},
+      _looks(looks) {}
 
-  void Look(size_t place, duckdb::DataChunk& rows, size_t read_rows);
+  const LookedAt& Seen(size_t look) const { return _looks[look]; }
+  size_t RowsPerLook() const { return _rows_per_look; }
+  void Add(size_t look, duckdb::DataChunk& rows, size_t read_rows);
   KeySample Summarize(size_t rows_of_table, size_t limit) const;
 
  private:
@@ -57,31 +66,14 @@ class KeySampler {
     uint64_t key = 0;
     uint32_t rows = 0;
     uint16_t runs = 0;
-    uint16_t places = 0;
-  };
-
-  class KeyTable {
-   public:
-    explicit KeyTable(size_t keys) : _slots(std::bit_ceil(2 * keys)) {}
-
-    Key& Of(uint64_t key);
-    std::span<const Key> Slots() const { return _slots; }
-
-   private:
-    std::vector<Key> _slots;
-  };
-
-  struct LookedAt {
-    std::vector<Key> keys;
-    size_t rows = 0;
-    size_t passed_rows = 0;
-    size_t read_rows = 0;
+    uint8_t looks = 0;
+    uint8_t last_look = 0;
   };
 
   duckdb::ClientContext& _context;
   const GroupKeys& _keys;
-  const size_t _rows_per_place;
-  std::vector<LookedAt> _places;
+  const size_t _rows_per_look;
+  std::vector<LookedAt> _looks;
 };
 
 }  // namespace irs

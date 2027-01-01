@@ -69,7 +69,9 @@ static void MapExtractListFunc(DataChunk& args, ExpressionState& state,
                                 static_cast<idx_t>(position.GetValue() - 1));
     }
   }
-  ListVector::Append(result, MapVector::GetValues(maps), rows, found);
+  auto& values = ListVector::GetChildMutable(result);
+  values.Reference(MapVector::GetValues(maps));
+  values.Flatten(rows, found);
 }
 
 static std::unique_ptr<BaseStatistics> MapExtractValueStats(

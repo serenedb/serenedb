@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <vector>
-
 #include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
-#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
@@ -33,30 +33,29 @@ template<typename RowOf>
 void TakeRowsOrNull(Vector& result, const Vector& source, idx_t count,
                     RowOf&& row_of) {
   SelectionVector rows(count);
-  std::vector<idx_t> nulls;
-  optional_idx any_row;
+  ValidityMask found(count);
+  idx_t missing = 0;
   for (idx_t i = 0; i < count; ++i) {
     const optional_idx row = row_of(i);
     if (!row.IsValid()) {
-      nulls.push_back(i);
+      rows.set_index(i, 0);
+      found.SetInvalid(i);
+      ++missing;
       continue;
     }
     rows.set_index(i, row.GetIndex());
-    any_row = row;
   }
-  if (nulls.empty()) {
+  if (missing == 0) {
     result.Slice(source, rows, count);
     return;
   }
-  if (any_row.IsValid()) {
-    for (const auto i : nulls) {
-      rows.set_index(i, any_row.GetIndex());
-    }
-    VectorOperations::Copy(source, result, rows, count, 0, 0);
+  if (missing == count) {
+    ConstantVector::SetNull(result, count_t(count));
+    return;
   }
-  for (const auto i : nulls) {
-    FlatVector::SetNull(result, i, true);
-  }
+  result.Reference(source);
+  result.Flatten(rows, count);
+  FlatVector::SetNulls(result, found, count);
 }
 
 }  // namespace duckdb

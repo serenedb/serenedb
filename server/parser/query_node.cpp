@@ -16,6 +16,7 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/keyword_helper.hpp"
 #include "server/parser/query_node/recursive_cte.hpp"
 #include "server/parser/query_node/select.hpp"

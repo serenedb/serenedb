@@ -352,6 +352,19 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   state->shape = DecideShape(*state, ss);
   state->in_order = EmitsUnits(state->shape) && input.partition_info &&
                     input.partition_info->RequiresOrder();
+  if (!state->in_order && !state->sampling.do_system_sample &&
+      !state->NumbersRows() &&
+      state->row_id_output_idx == duckdb::DConstants::INVALID_INDEX &&
+      state->doc_address_output_idx == duckdb::DConstants::INVALID_INDEX &&
+      !(state->pushed_filters &&
+        state->pushed_filters->HasMultiColumnFilters())) {
+    state->distinct_hint = ss.distinct_hint;
+    if (ss.distinct_hint && ss.distinct_hint->reads_entries) {
+      for (auto& projection : state->cs_projections) {
+        projection.output.SetReadsEntries();
+      }
+    }
+  }
 
   if (state->shape == ScanShape::TsDict) {
     const auto& out = state->output_projection_ids;
@@ -524,7 +537,9 @@ std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
       break;
     }
     case ScanShape::ColScan: {
-      result = std::make_unique<ColScanLocalState>();
+      auto l = std::make_unique<ColScanLocalState>();
+      l->next_chunk = g.first_chunk;
+      result = std::move(l);
       break;
     }
     case ScanShape::Stream: {

@@ -542,7 +542,7 @@ static idx_t ProbeForPointersBranching(
 //! data-dependent branches; the probe works on dense indices, mapped through
 //! row_sel.
 template<bool USE_SALTS, bool HAS_SEL>
-static idx_t ProbeForPointersBranchless(
+IRS_NO_INLINE static idx_t ProbeForPointersBranchless(
   JoinHashTable::ProbeState& state, JoinHashTable& ht,
   unsafe_optional_ptr<ht_entry_t> entries, Vector& pointers_result_v,
   optional_ptr<const SelectionVector> row_sel, const idx_t count) {

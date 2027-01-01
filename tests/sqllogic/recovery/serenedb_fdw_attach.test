@@ -245,7 +245,7 @@ statement ok
 INSERT INTO sfa_docs VALUES (4, 'delta', 9);
 
 statement ok
-SET sdb_faults = 'checkpoint_abort_before_header';
+SET GLOBAL sdb_faults = 'checkpoint_abort_before_header';
 
 statement error
 CHECKPOINT;
@@ -254,7 +254,7 @@ db error: ERROR: Checkpoint failed for database "<slt:ignore>": Checkpoint abort
 
 
 statement ok
-SET sdb_faults = '-checkpoint_abort_before_header';
+SET GLOBAL sdb_faults = '-checkpoint_abort_before_header';
 
 connection holder
 query

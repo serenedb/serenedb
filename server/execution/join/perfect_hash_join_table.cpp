@@ -25,6 +25,7 @@
 #include <new>
 
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
@@ -88,17 +89,6 @@ void PerfectHashJoinTable::ConvertToDictionary(Allocator& allocator,
 
 namespace {
 
-template<typename T>
-IRS_FORCE_INLINE uhugeint_t KeyDistance(T high, T low) {
-  if constexpr (sizeof(T) == sizeof(uhugeint_t)) {
-    return uhugeint_t(static_cast<uint64_t>(high.upper), high.lower) -
-           uhugeint_t(static_cast<uint64_t>(low.upper), low.lower);
-  } else {
-    return uhugeint_t(0,
-                      static_cast<uint64_t>(high) - static_cast<uint64_t>(low));
-  }
-}
-
 IRS_FORCE_INLINE void SetBitShared(std::atomic<uint64_t>& word, uint64_t mask) {
   if (!(word.load(std::memory_order_relaxed) & mask)) {
     word.fetch_or(mask, std::memory_order_relaxed);
@@ -152,7 +142,7 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
       return 0;
     }
     // Reserve one additional slot for NULL, including an all-NULL build.
-    const auto slots = has_bounds ? KeyDistance(max, min).lower + 2 : 1;
+    const auto slots = has_bounds ? Uhugeint::Distance(max, min).lower + 2 : 1;
     const auto bytes = IsBitmap() ? ((slots + 63) / 64) * sizeof(uint64_t)
                                   : slots * sizeof(uint64_t);
     const auto budget =
@@ -172,7 +162,7 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
     if (!size) {
       return false;
     }
-    domain_size = has_bounds ? KeyDistance(max, min).lower + 1 : 0;
+    domain_size = has_bounds ? Uhugeint::Distance(max, min).lower + 1 : 0;
     const auto bytes = size / (track_matches ? 2 : 1);
     entries = allocator.TryAllocateHuge(bytes);
     if (track_matches) {
@@ -353,7 +343,7 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
             continue;
           }
           // Unsigned distance rejects keys outside the bounded domain.
-          const auto distance = KeyDistance(entry.GetValueUnsafe(), low);
+          const auto distance = Uhugeint::Distance(entry.GetValueUnsafe(), low);
           const auto valid = (distance.upper == 0) & (distance.lower < size);
           slots[i] = valid ? static_cast<uint32_t>(distance.lower) : MISS_BIT;
         }
@@ -413,12 +403,12 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
                              ? GetMaxBytes() * 8 / (track_matches ? 2 : 1)
                              : GetMaxBytes() / sizeof(uint64_t);
     range_too_large =
-      KeyDistance(max, min) >= static_cast<uhugeint_t>(max_slots - 1);
+      Uhugeint::Distance(max, min) >= static_cast<uhugeint_t>(max_slots - 1);
   }
 
   idx_t GetIndex(T value) const {
     D_ASSERT(has_bounds && value >= min && value <= max);
-    return KeyDistance(value, min).lower;
+    return Uhugeint::Distance(value, min).lower;
   }
 
   idx_t GetMaxBytes() const {

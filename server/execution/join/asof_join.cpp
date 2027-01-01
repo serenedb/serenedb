@@ -16,6 +16,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/expression_type.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -829,21 +830,6 @@ class AsOfProbeBuffer {
                   AsOfGlobalSourceState& gsource);
 
  public:
-  // Comparison utilities
-  static bool IsStrictComparison(ExpressionType comparison) {
-    switch (comparison) {
-      case ExpressionType::COMPARE_LESSTHAN:
-      case ExpressionType::COMPARE_GREATERTHAN:
-        return true;
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-        return false;
-      default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("Unsupported comparison type for ASOF join"));
-    }
-  }
-
   void ResolveJoin(idx_t* matches);
   bool InSamePartition(const irs::ordering::WordRow& left,
                        const irs::ordering::WordRow& right) const;

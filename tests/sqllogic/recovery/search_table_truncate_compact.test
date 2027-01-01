@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE tcm (id BIGINT, body TEXT)
@@ -35,7 +35,7 @@ statement ok
 INSERT INTO tcm VALUES (5, 'e');
 
 statement ok
-SET sdb_faults = 'pause_search_commit_before_irs';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_irs';
 
 connection truncator
 statement async ok
@@ -43,7 +43,7 @@ TRUNCATE tcm;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_before_irs:parked';
+SET GLOBAL sdb_faults = '-pause_search_commit_before_irs:parked';
 
 connection compactor
 statement ok
@@ -58,7 +58,7 @@ ids
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_commit_before_irs:release';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_irs:release';
 
 wait
 
@@ -117,7 +117,7 @@ VACUUM (COMPACT_TABLE) tcm;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_commit_before_irs';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_irs';
 
 connection truncator
 statement async error connection closed
@@ -125,7 +125,7 @@ TRUNCATE tcm;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_before_irs:parked';
+SET GLOBAL sdb_faults = '-pause_search_commit_before_irs:parked';
 
 connection reader
 statement ok
@@ -144,7 +144,7 @@ idle
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection default
 statement error connection closed

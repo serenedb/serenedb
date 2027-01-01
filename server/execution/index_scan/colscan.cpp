@@ -46,7 +46,7 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
   if (!slot || l.doc_cursor < slot->ScannedEnd()) {
     const auto& segment = reader[l.unit.seg];
     std::vector<MultiColumnCheck> multi;
-    BuildMultiColumnChecks(g, segment, multi);
+    BuildMultiColumnChecks(g, segment, l.filter_states, multi);
     slot = std::make_unique<FullScanner>(
       segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
       l.filter_states, g.Bind().share_payloads, read_share,

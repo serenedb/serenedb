@@ -134,6 +134,31 @@ TEST(hugeint_test, integers_keep_their_range) {
 }
 
 template<typename T>
+void MeasuresItsRange() {
+  using Limits = duckdb::NumericLimits<T>;
+  const auto widest =
+    uhugeint_t::FromUint128((absl::uint128{1} << (8 * sizeof(T) - 1)) * 2 - 1);
+  EXPECT_EQ(Uhugeint::Distance(Limits::Maximum(), Limits::Minimum()), widest);
+  EXPECT_EQ(Uhugeint::Distance(Limits::Minimum(), Limits::Minimum()),
+            uhugeint_t{0});
+  EXPECT_EQ(Uhugeint::Distance(T{100}, T{1}), uhugeint_t{99});
+}
+
+TEST(hugeint_test, distances_of_integers_do_not_overflow) {
+  MeasuresItsRange<int8_t>();
+  MeasuresItsRange<int16_t>();
+  MeasuresItsRange<int32_t>();
+  MeasuresItsRange<int64_t>();
+  MeasuresItsRange<hugeint_t>();
+  MeasuresItsRange<uint8_t>();
+  MeasuresItsRange<uint16_t>();
+  MeasuresItsRange<uint32_t>();
+  MeasuresItsRange<uint64_t>();
+  MeasuresItsRange<uhugeint_t>();
+  EXPECT_EQ(Uhugeint::Distance(int8_t{100}, int8_t{-100}), uhugeint_t{200});
+}
+
+template<typename T>
 void HoldsEveryPower() {
   const auto& powers = kPowersOfTen<T>;
   EXPECT_EQ(powers.size(), duckdb::NumericLimits<T>::Digits());

@@ -18,6 +18,7 @@
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/meta/are_equal.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "server/parser/expression/cast.hpp"
@@ -79,7 +80,7 @@ std::string PivotColumn::ToString() const {
 }
 
 bool PivotColumnEntry::Equals(const PivotColumnEntry& other) const {
-  if (alias != other.alias || !ParsedExpression::Equals(expr, other.expr)) {
+  if (alias != other.alias || !irs::utils::AreEqual(expr, other.expr)) {
     return false;
   }
   return absl::c_equal(

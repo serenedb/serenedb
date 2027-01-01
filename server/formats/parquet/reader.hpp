@@ -409,7 +409,6 @@ class ParquetReader : public BaseFileReader {
     std::vector<PartitionStatistics>& result,
     optional_ptr<ParquetColumnSchema> root_schema = nullptr,
     optional_ptr<ParquetOptions> parquet_options = nullptr);
-  static bool MetadataCacheEnabled(ClientContext& context);
   static std::shared_ptr<ParquetFileMetadataCache> GetMetadataCacheEntry(
     ClientContext& context, const OpenFileInfo& file);
 

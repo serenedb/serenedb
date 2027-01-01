@@ -1,5 +1,5 @@
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -26,7 +26,7 @@ live_rows
 
 
 statement ok
-SET sdb_faults = 'pause_create_index_mid_build';
+SET GLOBAL sdb_faults = 'pause_create_index_mid_build';
 
 
 connection builder
@@ -54,7 +54,7 @@ VACUUM (FLUSH_TABLE) oci_gap;
 
 
 statement ok
-SET sdb_faults = '-pause_create_index_mid_build';
+SET GLOBAL sdb_faults = '-pause_create_index_mid_build';
 
 
 wait
@@ -79,7 +79,7 @@ count
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok

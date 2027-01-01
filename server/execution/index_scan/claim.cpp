@@ -988,8 +988,7 @@ bool MultiColumnDead(duckdb::ClientContext& context, RowGroupChecks& checks,
         }
       }
     }
-    if (irs::ZoneDead(duckdb::ExpressionFilter::CheckExpressionStatistics(
-          context, *check.filter->expr, check.stats))) {
+    if (irs::ZoneDead(check.checker->Check(check.stats, context))) {
       return true;
     }
   }
@@ -1059,11 +1058,12 @@ void BuildRowGroupChecks(const ScanGlobalState& g,
       .window = {},
     });
   }
-  BuildMultiColumnChecks(g, col_reader, checks.multi);
+  BuildMultiColumnChecks(g, col_reader, states, checks.multi);
 }
 
 void BuildMultiColumnChecks(const ScanGlobalState& g,
                             const irs::SegmentView& col_reader,
+                            irs::ColFilterStateCache& states,
                             std::vector<MultiColumnCheck>& checks) {
   if (!g.pushed_filters) {
     return;
@@ -1072,7 +1072,7 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
   for (const auto& filter : g.pushed_filters->GetMultiColumnFilters()) {
     const auto& expression =
       irs::utils::downCast<duckdb::ExpressionFilter>(*filter);
-    MultiColumnCheck check{.filter = &expression};
+    MultiColumnCheck check;
     for (const auto projection : expression.column_indexes) {
       const auto proj = projection.GetIndex();
       const auto bind_col = proj < g.projected_columns.size()
@@ -1089,6 +1089,7 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
       check.readers.push_back(column);
     }
     if (check.readers.size() == expression.column_indexes.size()) {
+      check.checker = &states.MultiChecker(expression);
       check.stats.reserve(check.readers.size());
       for (const auto* reader : check.readers) {
         check.stats.push_back(

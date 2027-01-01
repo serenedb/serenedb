@@ -57,7 +57,7 @@ nextval
 # crash_on_drop aborts once the drop's records are durable, before the
 # artifact half runs.
 statement ok
-SET sdb_faults = 'crash_on_drop';
+SET GLOBAL sdb_faults = 'crash_on_drop';
 
 
 statement error connection closed
@@ -166,7 +166,7 @@ INSERT INTO clickclack.icebergs_only
 
 connection after_orphan_seq_1
 statement ok
-SET sdb_faults = 'crash_on_drop';
+SET GLOBAL sdb_faults = 'crash_on_drop';
 
 
 connection after_orphan_seq_1

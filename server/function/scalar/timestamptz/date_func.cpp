@@ -188,9 +188,7 @@ bool ICUDateFunc::TryFromNaive(Calendar* calendar, timestamp_t naive,
     return true;
   }
   if (calendar->IsGregorian()) {
-    return TimestampTzZone::TryResolveIn(calendar->GetTimeZone(), naive.value,
-                                         result.value) &&
-           IsInRange(result);
+    return TryFromNaive(calendar->GetTimeZone(), naive, result);
   }
   return TryGetTime(
     calendar, SetComponents(calendar, Timestamp::GetComponents(naive)), result);

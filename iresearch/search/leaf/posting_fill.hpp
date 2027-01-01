@@ -259,11 +259,11 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
       [&] {
         if (Inside(min, max)) {
           ApplyBlock<kAndNot>(mask, Origin() - min, _bitset, _words);
-          return;
+        } else {
+          Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
+            ApplyWord<kAndNot>(mask[w], bits);
+          });
         }
-        Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
-          ApplyWord<kAndNot>(mask[w], bits);
-        });
       });
   }
 

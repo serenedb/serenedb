@@ -125,18 +125,6 @@ AlterTarget PEGTransformerFactory::TransformRenamedTarget(
   return TargetOf(type, if_exists, name);
 }
 
-AlterTarget PEGTransformerFactory::TransformRenamedPlaceTarget(
-  PEGTransformer& transformer, const ObjectType& type,
-  const QualifiedName& name) {
-  return TargetOf(type, false, name);
-}
-
-AlterTarget PEGTransformerFactory::TransformMovedTarget(
-  PEGTransformer& transformer, const ObjectType& type,
-  const std::optional<bool>& if_exists, const QualifiedName& name) {
-  return TargetOf(type, if_exists, name);
-}
-
 AlterTarget PEGTransformerFactory::TransformRoutineTarget(
   PEGTransformer& transformer, const ObjectType& type,
   const std::optional<bool>& if_exists, const ObjectName& routine) {
@@ -376,12 +364,7 @@ TableActionClause PEGTransformerFactory::TransformSetIdentity(
   AlterTableInfo::SetIdentity merged;
   for (const auto& clause : settings) {
     const auto& setting = std::get<AlterTableInfo::SetIdentity>(clause.action);
-    if (setting.kind) {
-      if (merged.kind) {
-        ThrowRedundantOptions();
-      }
-      merged.kind = setting.kind;
-    }
+    TakeOnce(merged.kind, setting.kind);
     Merge(merged.change, setting.change);
   }
   return merged;

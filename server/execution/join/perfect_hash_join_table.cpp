@@ -204,8 +204,9 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
   }
 
   idx_t ProbeMembership(const Vector& keys,
-                        std::unique_ptr<bool[]>& found_match) const final {
+                        optional_ptr<bool> found_match) const final {
     D_ASSERT(IsBitmap());
+    D_ASSERT(track_matches != bool(found_match));
     const auto count = keys.size();
     Slots slots;
     FindSlots(keys.Values<T>(), nullptr, count, slots);
@@ -221,10 +222,13 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
           const auto slot = slots[i];
           const bool found =
             (words[SlotWord(slot)] >> (slot % 64)) & (slot < MISS_BIT);
-          if (TRACK_MATCHES && found) {
-            SetBitShared(matches[SlotWord(slot)], uint64_t{1} << (slot % 64));
+          if constexpr (TRACK_MATCHES) {
+            if (found) {
+              SetBitShared(matches[SlotWord(slot)], uint64_t{1} << (slot % 64));
+            }
+          } else {
+            found_rows[i] = found;
           }
-          found_rows[i] = found;
           match_count += found;
         });
       return match_count;

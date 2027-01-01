@@ -131,25 +131,7 @@ DECLARE_PG_TYPE(VOID,            Void,           kVoid,           SQLNULL)
 #undef DECLARE_PG_TYPE
 
 constexpr bool IsOidLike(int32_t oid) noexcept {
-  switch (oid) {
-    case kOid:
-    case kRegproc:
-    case kRegprocedure:
-    case kRegoper:
-    case kRegoperator:
-    case kRegclass:
-    case kRegtype:
-    case kRegrole:
-    case kRegnamespace:
-    case kRegconfig:
-    case kRegdictionary:
-    case kRegcollation:
-    case kXid:
-    case kCid:
-      return true;
-    default:
-      return false;
-  }
+  return oid == kOid || oid == kXid || oid == kCid || RegKindOf(oid);
 }
 
 inline bool IsOidLike(const duckdb::LogicalType& type) {

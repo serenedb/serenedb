@@ -22,6 +22,29 @@ statement ok
 SET pivot_filter_threshold = ${threshold};
 
 query
+SELECT * FROM (VALUES
+  (1, 'b', 8), (1, 'a', 2), (1, 'a', 3),
+  (2, 'b', 4), (2, 'x', 9),
+  (3, 'a', 7), (3, 'b', NULL),
+  (4, 'x', 2)
+) t(g, k, v)
+PIVOT (sum(v) AS s, count(*) AS c FOR k IN ('a', 'b', 'missing'))
+ORDER BY g;
+----
+g	a_s	a_c	b_s	b_c	missing_s	missing_c
+1	5	2	8	1	NULL	0
+2	NULL	0	4	1	NULL	0
+3	7	1	NULL	1	NULL	0
+4	NULL	0	NULL	0	NULL	0
+
+query
+SELECT * FROM (VALUES ('outside', 3)) t(k, v)
+PIVOT (sum(v) AS s, count(*) AS c FOR k IN ('a', 'b'));
+----
+a_s	a_c	b_s	b_c
+NULL	0	NULL	0
+
+query
 SELECT * FROM (SELECT d, v FROM typed)
 PIVOT (sum(v) FOR d IN (2.0 AS two, 'NaN'::DOUBLE AS nan, 'Infinity' AS inf, 1e15 AS big, 3 AS missing));
 ----

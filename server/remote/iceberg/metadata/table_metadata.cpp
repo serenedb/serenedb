@@ -530,12 +530,11 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
     if (name_mapping != properties.end()) {
       auto doc = JSONDocument::Parse(name_mapping->second.c_str(),
                                      name_mapping->second.size());
-      auto root = doc->GetRoot();
       idx_t mapping_index = 0;
       res.mappings.emplace_back();
       mapping_index++;
-      IcebergFieldMapping::ParseFieldMappings(root, res.mappings, mapping_index,
-                                              0);
+      IcebergFieldMapping::ParseFieldMappings(doc->GetRoot(), res.mappings,
+                                              mapping_index, 0);
     }
 
     // parse all table properties
@@ -584,90 +583,80 @@ bool IcebergTableMetadata::AllowsMergeOnRead(
 }
 
 template<typename ITEMS>
-static JSONMutableValue ListToJSON(JSONWriter& writer, const ITEMS& items) {
-  auto list = writer.CreateArray();
+static void ListToJSON(JSONStringWriter& writer, const ITEMS& items) {
+  writer.StartArray();
   for (const auto& [id, item] : items) {
-    list.Append(item.ToRESTObject().ToJSON(writer));
+    item.ToRESTObject().ToJSON(writer);
   }
-  return list;
-}
-
-JSONMutableValue IcebergTableMetadata::SchemasToJSON(JSONWriter& writer) const {
-  auto schemas_array = writer.CreateArray();
-  schemas.ForEachSchema([&](const IcebergTableSchema& schema) {
-    schemas_array.Append(schema.ToRESTObject().ToJSON(writer));
-  });
-  return schemas_array;
-}
-
-JSONMutableValue IcebergTableMetadata::TablePropertiesToJSON(
-  JSONWriter& writer) const {
-  auto properties_obj = writer.CreateObject();
-  for (const auto& [key, val] : table_properties) {
-    properties_obj.AddString(key, val);
-  }
-  return properties_obj;
-}
-
-JSONMutableValue IcebergTableMetadata::SnapshotLogToJSON(
-  JSONWriter& writer) const {
-  auto log_array = writer.CreateArray();
-  for (const auto& [snapshot_id, timestamp_ms] : snapshot_log) {
-    auto log_item = writer.CreateObject();
-    log_item.Add("snapshot-id", writer.CreateSignedInteger(snapshot_id));
-    log_item.Add("timestamp-ms",
-                 writer.CreateSignedInteger(timestamp_ms.value));
-    log_array.Append(log_item);
-  }
-  return log_array;
+  writer.EndArray();
 }
 
 std::string IcebergTableMetadata::ToJSON() const {
-  JSONWriter writer;
-  auto root_obj = writer.CreateObject();
-  writer.SetRoot(root_obj);
-
-  root_obj.Add("format-version", writer.CreateSignedInteger(iceberg_version));
-  root_obj.AddString("table-uuid", table_uuid);
-  root_obj.AddString("location", location);
+  JSONStringWriter writer(JSONWriteFlags::ALLOW_INF_AND_NAN);
+  const auto add_integer = [&](std::string_view key, int64_t value) {
+    writer.Key(key);
+    writer.SignedInteger(value);
+  };
+  const auto add_string = [&](std::string_view key, std::string_view value) {
+    writer.Key(key);
+    writer.String(value);
+  };
+  writer.StartObject();
+  add_integer("format-version", iceberg_version);
+  add_string("table-uuid", table_uuid);
+  add_string("location", location);
   if (iceberg_version >= 2) {
     // Required since v2; readers may reject v2+ metadata without it
-    root_obj.Add("last-sequence-number",
-                 writer.CreateSignedInteger(last_sequence_number));
+    add_integer("last-sequence-number", last_sequence_number);
   }
-  root_obj.Add("last-updated-ms",
-               writer.CreateSignedInteger(last_updated_ms.value));
+  add_integer("last-updated-ms", last_updated_ms.value);
   if (last_column_id.IsValid()) {
-    root_obj.Add("last-column-id",
-                 writer.CreateSignedInteger(last_column_id.GetIndex()));
+    add_integer("last-column-id", last_column_id.GetIndex());
   }
-  root_obj.Add("schemas", SchemasToJSON(writer));
-  root_obj.Add("current-schema-id",
-               writer.CreateSignedInteger(current_schema_id));
-  root_obj.Add("partition-specs", ListToJSON(writer, partition_specs));
-  root_obj.Add("default-spec-id", writer.CreateSignedInteger(default_spec_id));
+  writer.Key("schemas");
+  writer.StartArray();
+  schemas.ForEachSchema([&](const IcebergTableSchema& schema) {
+    schema.ToRESTObject().ToJSON(writer);
+  });
+  writer.EndArray();
+  add_integer("current-schema-id", current_schema_id);
+  writer.Key("partition-specs");
+  ListToJSON(writer, partition_specs);
+  add_integer("default-spec-id", default_spec_id);
   if (last_partition_field_id.IsValid()) {
-    root_obj.Add("last-partition-id", writer.CreateSignedInteger(
-                                        last_partition_field_id.GetIndex()));
+    add_integer("last-partition-id", last_partition_field_id.GetIndex());
   }
-  root_obj.Add("properties", TablePropertiesToJSON(writer));
+  writer.Key("properties");
+  writer.StartObject();
+  for (const auto& [key, value] : table_properties) {
+    add_string(key, value);
+  }
+  writer.EndObject();
   if (current_snapshot_id) {
-    root_obj.Add("current-snapshot-id",
-                 writer.CreateSignedInteger(*current_snapshot_id));
+    add_integer("current-snapshot-id", *current_snapshot_id);
   }
-  root_obj.Add("snapshots", ListToJSON(writer, snapshots));
-  root_obj.Add("snapshot-log", SnapshotLogToJSON(writer));
-  root_obj.Add("sort-orders", ListToJSON(writer, sort_specs));
+  writer.Key("snapshots");
+  ListToJSON(writer, snapshots);
+  writer.Key("snapshot-log");
+  writer.StartArray();
+  for (const auto& [snapshot_id, timestamp_ms] : snapshot_log) {
+    writer.StartObject();
+    add_integer("snapshot-id", snapshot_id);
+    add_integer("timestamp-ms", timestamp_ms.value);
+    writer.EndObject();
+  }
+  writer.EndArray();
+  writer.Key("sort-orders");
+  ListToJSON(writer, sort_specs);
   if (default_sort_order_id.IsValid()) {
-    root_obj.Add("default-sort-order-id",
-                 writer.CreateSignedInteger(default_sort_order_id.GetIndex()));
+    add_integer("default-sort-order-id", default_sort_order_id.GetIndex());
   }
   if (iceberg_version >= 3) {
     // Required since v3 (row lineage)
-    root_obj.Add("next-row-id",
-                 writer.CreateSignedInteger(next_row_id ? *next_row_id : 0));
+    add_integer("next-row-id", next_row_id.value_or(0));
   }
-  return writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN);
+  writer.EndObject();
+  return writer.ToString();
 }
 
 void IcebergTableMetadata::WriteMetadata(ClientContext& context,

@@ -435,20 +435,24 @@ std::optional<Duplicate> FindDuplicate(
   return std::nullopt;
 }
 
-void TakeRemovals(std::vector<std::shared_ptr<const irs::DocRemoval>>& removals,
+void TakeRemovals(std::vector<RemovalRun>& removals,
                   absl::FunctionRef<bool(uint64_t segment)> taken,
                   absl::FunctionRef<void(const irs::DocumentMask& docs)> take) {
-  for (auto& removal : removals) {
+  for (auto& [removal, _] : removals) {
     if (absl::c_none_of(removal->groups, [&](const auto& group) {
           return taken(group.segment);
         })) {
       continue;
     }
-    auto rest = std::make_shared<irs::DocRemoval>();
+    std::shared_ptr<irs::DocRemoval> rest;
     for (const auto& group : removal->groups) {
       if (taken(group.segment)) {
         take(group.docs);
         continue;
+      }
+      if (!rest) {
+        rest = std::make_shared<irs::DocRemoval>();
+        rest->groups.reserve(removal->groups.size() - 1);
       }
       rest->groups.push_back(
         {.segment = group.segment,
@@ -457,13 +461,11 @@ void TakeRemovals(std::vector<std::shared_ptr<const irs::DocRemoval>>& removals,
     }
     removal = std::move(rest);
   }
-  std::erase_if(removals,
-                [](const auto& removal) { return removal->groups.empty(); });
+  std::erase_if(removals, [](const auto& run) { return !run.rows; });
 }
 
 std::shared_ptr<const irs::DocumentMask> TakeRowRemovals(
-  std::vector<std::shared_ptr<const irs::DocRemoval>>& removals,
-  uint64_t rows_id) {
+  std::vector<RemovalRun>& removals, uint64_t rows_id) {
   irs::DocumentMaskBuilder taken;
   TakeRemovals(
     removals, [&](uint64_t segment) { return segment == rows_id; },
@@ -506,15 +508,20 @@ void ForEachLiveChunk(duckdb::ColumnDataCollection& rows,
   }
 }
 
-OwnWrites OwnOf(const StoreWrites& w) {
-  return {.rows = w.changes.collection.get(),
-          .rows_id = OwnRowsId(w.rows_generation),
-          .row_columns = w.changes.column_ids,
-          .piece = w.piece.written.segment ? &w.piece : nullptr,
+OwnWrites OwnWithoutBuffer(const StoreWrites& w) {
+  return {.piece = w.piece.written.segment ? &w.piece : nullptr,
           .segments = w.own_segments,
           .removals = w.changes.removals,
           .patches = w.changes.patches,
           .insertion_order = w.insertion_order};
+}
+
+OwnWrites OwnOf(StoreWrites& w) {
+  auto own = OwnWithoutBuffer(w);
+  if (w.changes.HasBufferedRows()) {
+    own.rows = &w.changes.RowsSegment(OwnRowsId(w.rows_generation));
+  }
+  return own;
 }
 
 void NoteOrder(const duckdb::ClientContext& context, StoreWrites& w) {
@@ -1149,7 +1156,8 @@ bool Writes::HasOwnWrites(const Store& store) {
     return false;
   }
   absl::MutexLock lock{&w->mutex};
-  return w->rebuilt || HasOwn(OwnOf(*w));
+  return w->rebuilt || w->changes.HasBufferedRows() ||
+         HasOwn(OwnWithoutBuffer(*w));
 }
 
 const StoreVersion* Writes::CommittedVersion(const Store& store) {
@@ -1309,19 +1317,11 @@ void Writes::AddRemoval(duckdb::ClientContext& context,
                      return mapped[map.target];
                    });
     }
-    auto translated = std::make_shared<irs::DocRemoval>();
-    for (auto& [id, docs] : mapped) {
-      if (!docs.Empty()) {
-        translated->groups.push_back({.segment = id,
-                                      .docs = std::move(docs).Finish(
-                                        irs::DocumentMaskBuilder::kCanonical)});
-      }
-    }
-    removal = std::move(translated);
+    removal = FinishRemoval(std::move(mapped));
   }
   if (!removal->groups.empty()) {
     AddChanged(w, Snapshot(), removal);
-    w.changes.removals.push_back(std::move(removal));
+    AppendRemoval(w.changes.removals, std::move(removal));
   }
 }
 
@@ -1491,12 +1491,8 @@ class TableRows {
  public:
   TableRows(const Store& store, const StoreWrites* own)
     : _own{own},
-      _live{
-        store.State(),
-        own
-          ? std::span<const std::shared_ptr<const irs::DocRemoval>>{own->changes
-                                                                      .removals}
-          : std::span<const std::shared_ptr<const irs::DocRemoval>>{}} {}
+      _live{store.State(), own ? std::span{own->changes.removals}
+                               : std::span<const RemovalRun>{}} {}
 
   const LiveSegments& Live() const noexcept { return _live; }
 
@@ -2889,6 +2885,7 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
       CarrySegmentPatches(changes.patches, rows_id, sealed);
       changes.ClearBufferedRows();
     }
+    UniteRemovals(changes.removals);
     parallel(changes.patches.size(),
              [&](size_t p) { UniteRows(changes.patches[p]); });
     if (logged) {
@@ -2999,8 +2996,10 @@ bool Writes::Validate(duckdb::ClientContext& context,
       Lose(w);
     }
     CheckChanged(w, w.changed);
-    for (auto& removal : w.changes.removals) {
-      removal = table.Resolve(removal);
+    if (!w.changes.removals.empty()) {
+      SDB_ASSERT(w.changes.removals.size() == 1);
+      auto& rows = w.changes.removals.front().rows;
+      rows = table.Resolve(rows);
     }
     if (!w.changes.patches.empty()) {
       w.changes.patches = table.Resolve(std::move(w.changes.patches));
@@ -3027,7 +3026,9 @@ std::vector<LogSection> Writes::TakeLog() {
     w.commit = StoreCommit{
       .piece = std::move(w.piece),
       .segments = std::move(w.own_segments),
-      .removals = std::move(w.changes.removals),
+      .removal = w.changes.removals.empty()
+                   ? nullptr
+                   : std::move(w.changes.removals.front().rows),
       .patches = std::move(w.changes.patches),
       .manifest = std::move(w.manifest),
       .replaces_rows = w.replaces_rows,

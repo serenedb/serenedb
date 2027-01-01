@@ -28,6 +28,10 @@
 #   - a std::string rule that is one literal returns it as the grammar spells it
 # The generator names the rules that lack a function.
 #
+# shared_transforms: functions that several rules need, each with the rules that
+# have none of their own because of it. PEGTransformerFactory::Transform<name> is
+# the function of the rule with this name, if there is one, and of all listed rules.
+#
 # Edge cases:
 #   Rules with unique or complex return types that don't share a category with
 #   other rules are listed in the top-level 'overrides' map:
@@ -483,7 +487,6 @@ Expression:
     - Expression
     - TableFunctionCall
     - ExplainOptionValue
-    - ExplainBooleanKeyword
     - ExplainKeywordValue
     - ColumnDefaultExpr
     - SingleExpression
@@ -498,7 +501,6 @@ Expression:
     - JobInterval
     - JobIntervalShort
     - JobIntervalUnit
-    - JobIntervalExpression
     - LogicalAndExpressionTail
     - ColDefAndExpr
     - ColDefAndExpressionTail
@@ -583,8 +585,6 @@ Expression:
     - ExtractExpression
     - ExtractArgument
     - ExtractDatePartArgument
-    - ExtractIdentifierArgument
-    - ExtractStringArgument
     - LambdaExpression
     - NullIfExpression
     - RowExpression
@@ -604,7 +604,8 @@ Expression:
     - DefaultExpression
     - IntervalLiteral
     - IntervalParameter
-    - IntervalStringParameter
+    - StringConstant
+    - NameConstant
     - SubqueryExpression
     - MapExpression
     - ListComprehensionExpression
@@ -625,10 +626,7 @@ Expression:
     - ZoneIntervalWithInterval
     - ZoneIntervalWithPrecision
     - ZoneLocal
-    - ZoneDefault
     - SetNamesValue
-    - ZoneStringLiteral
-    - ZoneIdentifier
     - ZoneNumber
     - RoleSpec
     - SetValue
@@ -637,7 +635,6 @@ Expression:
     - DefArg
     - DefArgNull
     - DefArgKeyword
-    - DefArgStringLiteral
     - NoneLiteral
     - NumberLiteral
     - TypeVariations
@@ -666,7 +663,6 @@ Expression:
     - NumericModType
     - CopyFileName
     - CopyFileNameExpression
-    - CopyFileNameStringLiteral
     - CopyFileNameIdentifier
     - CopyFileNameIdentifierColId
     - DatabasePath
@@ -674,7 +670,6 @@ Expression:
     - SeqRestartValue
     - RelOptionArgumentOpt
     - ExpressionAlias
-    - MeasuresElement
     - PatternClause
     - RowPattern
     - RowPatternAlternative
@@ -746,7 +741,6 @@ TableRef:
     - BaseTableSet
     - BaseTableAliasSet
     - CTEBody
-    - CTESelectBody
     - CTEDMLBody
     - TableMatchRecognizeClause
     - MatchRecognizeBody
@@ -784,11 +778,10 @@ ExpressionList:
     - MinusStepSliceBound
     - EndStepSliceBound
     - TargetList
-    - PragmaParameters
     - ReturningClause
     - WindowPartition
     - DistinctOnTargets
-    - ValuesExpressions
+    - ParenthesizedExpressionList
     - MapStructExpression
     - MapStructField
     - ExtractArguments
@@ -799,10 +792,9 @@ ExpressionList:
     - SubstringFromOptionalFor
     - SubstringFor
     - SubstringArguments
-    - SubstringExpressionList
+    - ExpressionList
     - OverlayArguments
     - OverlayParameters
-    - OverlayExpressionList
     - PivotUsing
     - WindowClause
     - SetAssignment
@@ -816,7 +808,6 @@ FunctionArgumentList:
   rules:
     - FunctionArgumentList
     - TableFunctionArguments
-    - MethodFunctionArguments
 
 FunctionArgument:
   type: "FunctionArgument"
@@ -850,26 +841,20 @@ IdentifierVector:
   rules:
     - ColumnPath
     - IdentifierList
-    - PrivilegeColumns
-    - ColumnAliases
     - ColumnIdList
-    - InsertColumnList
+    - ParenthesizedColumnList
     - ColumnList
-    - NameList
     - DottedIdentifier
-    - TriggerColumnList
     - StarSymbolColumnList
     - StarQualifierList
     - PivotGroupByList
     - UnpivotHeader
     - UnpivotHeaderSingle
-    - UnpivotHeaderList
     - OptionalParensNameList
     - ParenthesizedNameList
     - BareNameList
     - PartitionByColumnList
     - StarPartitionByColumnList: "{}"
-    - ParenthesizedPartitionByColumnList
     - SinglePartitionByColumnList
 
 RoleSpecList:
@@ -935,8 +920,6 @@ QualifiedName:
     - QualifiedName
     - QualifiedIndexName
     - QualifiedIndexNameString
-    - SchemaReservedIndex
-    - CatalogReservedSchemaIndex
     - FunctionIdentifier
     - FunctionNameAsQualifiedName
     - SchemaReservedFunctionName
@@ -1134,15 +1117,14 @@ ObjectType:
     - CommentNamedType
     - CommentPlaceType
     - DefaultPrivObjType
-    - DroppedPlaceType
     - GrantNamedType
     - GrantObjTypePlural
     - GrantPlaceType
     - JobOrDictionary
     - MovedType
+    - OtherPlaceType
     - OwnedPlaceType
     - OwnedType
-    - RenamedPlaceType
     - RenamedType
     - RoutineKind
     - RoutineOrMacro
@@ -1364,7 +1346,6 @@ String:
     - SecurityRole
     - ServerType
     - ServerVersion
-    - SequenceName
     - DottedColLabel
     - DotColLabel
     - ColLabel
@@ -1373,7 +1354,6 @@ String:
     - FuncNameKeyword
     - TypeNameKeyword
     - TypeFuncKeyword
-    - IndexName
     - Identifier
     - ReservedKeyword
     - LikeVariations
@@ -1382,7 +1362,7 @@ String:
     - ILikeToken: "~~*"
     - GlobToken: "~~~"
     - SimilarToToken: "SIMILAR TO"
-    - RegexMatchToken
+    - TildeOperator
     - RegexInsensitiveMatchToken
     - NotILikeOp
     - NotLikeOp
@@ -1394,15 +1374,13 @@ String:
     - QuestionMarkOperator
     - OtherOperator
     - AnyOperatorLiteral
-    - Term
-    - ZoneSign
+    - PlusOrMinus
     - FetchFrom
     - Factor
     - ExponentOperator
     - PrefixOperator
     - MinusPrefixOperator
     - PlusPrefixOperator
-    - TildePrefixOperator
     - QuestionMarkPrefixOperator: "?|"
     - Framing
     - RowsFraming
@@ -1443,7 +1421,6 @@ Bool:
     - GroupingOrGroupingId
     - GroupingKeyword: false
     - GroupingIdKeyword: true
-    - SubqueryNot: true
     - SubqueryExists: true
     - WithData
     - WithDataOnly: true
@@ -1508,7 +1485,6 @@ Bool:
     - TruncateContinue: false
     - AnyOrAll
     - SubqueryAny: true
-    - SubqueryAll: false
     - IgnoreOrRespectNulls
     - IgnoreNulls: true
     - RespectNulls: false
@@ -1521,22 +1497,17 @@ Bool:
     - JobSuspended: true
     - IfExists: true
     - IncludeOrExcludeNulls
-    - CheckpointForce: true
+    - ForceKeyword: true
     - IfNotExists: true
     - OrReplace: true
     - DeallocatePrepare: true
     - CreateRecursive: true
     - CreateSecure: true
-    - WithOrWithoutOids
-    - WithOids: true
-    - WithoutOids: false
     - SamplePercentage: true
     - SampleRows: false
     - UniqueIndex: true
     - CopyFrom: true
     - CopyTo: false
-    - ForceQuote: true
-    - ForceNotNull: true
     - WithRule: true
     - WithoutRule: false
     - DropDatabaseForce: true
@@ -1903,7 +1874,7 @@ IdentifierType:
   type: "Identifier"
   rules:
     - CloseTarget
-    - CloseAll: ""
+    - AllNames: ""
     - AnalyzeKeyword: "analyze"
     - OptAnalyze
     - ColId
@@ -1912,7 +1883,6 @@ IdentifierType:
     - TriggerTarget
     - AllTriggers: ""
     - DeallocateTarget
-    - DeallocateAll: ""
     - UsingColumnName
     - ColLabelOrString
     - ColLabelIdentifier
@@ -1933,7 +1903,6 @@ IdentifierType:
     - ReservedSchemaQualification
     - BaseWindowName
     - InsertAlias
-    - UpdateAlias
     - TableAliasColon
     - SettingPath
     - ShowTarget
@@ -2089,6 +2058,101 @@ overrides:
   SampleProperties: "std::pair<SampleMethod, optional_idx>"
   SampleFunction: "SampleMethod"
 
+shared_transforms:
+  UnqualifiedName:
+    - TypeNameAsQualifiedName
+    - QualifiedIndexNameString
+    - FunctionNameAsQualifiedName
+    - TableFunctionNameAsQualifiedName
+  SchemaReservedIdentifier:
+    - SchemaReservedTypeName
+    - SchemaReservedFunctionName
+  CatalogReservedSchemaIdentifier:
+    - CatalogReservedSchemaTypeName
+  CatalogReservedSchemaFunctionName:
+    - CatalogReservedSchemaTableFunctionName
+  IdentifierOrStringLiteral:
+    - UsePlace
+  SingleName:
+    - SinglePartitionByColumnList
+    - UnpivotHeaderSingle
+  StringConstant:
+    - DefArgKeyword
+    - DotColumnOperator
+  NameConstant:
+    - CopyFileNameIdentifierColId
+    - ExplainKeywordValue
+  DefaultExpression:
+    - ZoneLocal
+  ParenthesisExpression:
+    - RowExpression
+  OverlapsRowExpression:
+    - OverlapsParenthesisExpression
+  LogicalOrExpression:
+    - ColDefOrExpr
+  LogicalAndExpression:
+    - ColDefAndExpr
+  ComparisonExpression:
+    - IsDistinctFromExpression
+  ComparisonExpressionTail:
+    - IsDistinctFromTail
+  MultiplicativeExpressionTail:
+    - ExponentiationExpressionTail
+  PrefixedCustomExpression:
+    - PrefixedQualifiedExpression
+  CustomPrefixExpression:
+    - QualifiedPrefixExpression
+  NotNullOperator:
+    - NotNullKeyword
+  ExpressionPair:
+    - ExtractArguments
+    - NullIfArguments
+    - MapStructField
+  ColIdExpression:
+    - DefineElement
+  IntervalLiteral:
+    - JobIntervalUnit
+  SkipToVar:
+    - SkipToLastVar
+  DecimalType:
+    - DecType
+    - NumericModType
+  IntervalWithSimpleSpecifier:
+    - IntervalWithRangeSpecifier
+  IntervalRange:
+    - YearToMonth
+    - DayToHour
+    - DayToMinute
+    - DayToSecond
+    - HourToMinute
+    - HourToSecond
+    - MinuteToSecond
+  SelectSetOpChainTail:
+    - IntersectChainTail
+  NearestJoin:
+    - NearestJoinAliased
+    - NearestJoinBare
+  BaseTable:
+    - DescribeBaseTableName
+    - BaseTableSet
+  OwnedTarget:
+    - MovedTarget
+  OwnedPlaceTarget:
+    - RenamedPlaceTarget
+  DropNamed:
+    - DropType
+    - DropPlace
+  CommentNamed:
+    - CommentPlace
+  AddServerOption:
+    - PlainServerOption
+  UpdateFirstKeyActions:
+    - DeleteFirstKeyActions
+  NamedColumnConstraint:
+    - NamedDomainConstraint
+  ScalarMacroDefinition:
+    - ReturnMacroBody
+
 matcher_rule_overrides:
   Identifier:
     allow_type_overlap: true
@@ -2121,17 +2185,6 @@ matcher_rule_overrides:
   ReservedColumnName:
     matcher: reserved_identifier
     suggestion: SUGGEST_COLUMN_NAME
-  IndexName:
-    allow_type_overlap: true
-    matcher: identifier
-    suggestion: SUGGEST_VARIABLE
-  ReservedIndexName:
-    matcher: reserved_identifier
-    suggestion: SUGGEST_VARIABLE
-  SequenceName:
-    allow_type_overlap: true
-    matcher: identifier
-    suggestion: SUGGEST_VARIABLE
   FunctionName:
     matcher: identifier
     suggestion: SUGGEST_SCALAR_FUNCTION_NAME

@@ -187,7 +187,7 @@ IRS_TARGET_AVX512_VBMI2 void ExpandWide(const uint64_t* mask, const U*& values,
 inline bool PaysToExpand(size_t runs, size_t rows) noexcept {
 #if defined(__x86_64__)
   if (HasAvx512Vbmi2()) {
-    return runs * 16 > rows;
+    return runs * 6 > rows;
   }
 #endif
   return runs * 4 > rows;

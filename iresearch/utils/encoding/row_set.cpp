@@ -222,18 +222,12 @@ void RowSet::Mask(size_t block, const Place& place,
       std::memcpy(mask, place.data, shape.bytes);
       break;
     case SetForm::Places: {
-      if (shape.inverted) {
-        FillMask(rows, mask);
-      } else {
-        std::fill_n(mask, WordsOf(rows), 0);
-      }
+      const uint64_t filled = shape.inverted ? ~uint64_t{0} : 0;
+      std::fill_n(mask, WordsOf(rows), filled);
       uint16_t places[kListRoom];
       const size_t size = ListPlaces(place.data, shape, places);
-      auto* const bytes = reinterpret_cast<byte_type*>(mask);
-      for (size_t i = 0; i != size; ++i) {
-        const size_t row = places[i];
-        bytes[row / 8] = static_cast<byte_type>(bytes[row / 8] ^ 1U << row % 8);
-      }
+      FlipRows(places, size, filled, mask);
+      mask[WordsOf(rows) - 1] &= TailMask(static_cast<uint32_t>(rows));
       break;
     }
   }

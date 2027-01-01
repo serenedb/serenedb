@@ -32,6 +32,18 @@
 
 namespace irs::encoding {
 
+inline void FlipRows(const uint16_t* rows, size_t count, uint64_t filled,
+                     uint64_t* mask) noexcept {
+  size_t word = ~size_t{0};
+  uint64_t bits = filled;
+  for (size_t i = 0; i != count; ++i) {
+    const size_t at = rows[i] / 64;
+    bits = (at == word ? bits : filled) ^ uint64_t{1} << rows[i] % 64;
+    mask[at] = bits;
+    word = at;
+  }
+}
+
 inline constexpr size_t kBlockRows = bitpack::kBlockValues;
 inline constexpr size_t kMaskWords = kBlockRows / 64;
 inline constexpr size_t kMarkBlocks = 8;

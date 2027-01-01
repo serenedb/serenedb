@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <utility>
 
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compression/bitpacking.hpp"
@@ -376,21 +377,63 @@ std::string_view PageReader::ReadOne(const byte_type* page,
   return {begin, bytes};
 }
 
-bool PageReader::MayContain(const byte_type* page, size_t texts,
+bool PageReader::MayContain(const byte_type* page,
+                            std::span<const uint32_t> sizes,
                             const PieceTable& table,
                             const PieceSearch& search) {
   const auto head = Head::Of(page);
   const auto* const in = page + kHeadBytes;
-  const Layout layout{head, texts};
-  const size_t pieces = layout.PiecesIn(in, head, head.nodes + texts);
+  const Layout layout{head, sizes.size()};
+  const size_t pieces = layout.PiecesIn(in, head, head.nodes + sizes.size());
   const Chunks chunks{in + layout.codes, pieces};
-  auto* const codes = RoomFor(_codes, pieces + kCodeChunk + 64);
+  auto* const data = RoomFor(_codes, pieces + kCodeChunk + 64);
   for (size_t from = 0; from < pieces; from += kCodeChunk) {
     table.Codes().Unpack(chunks[from / kCodeChunk],
-                         std::min(kCodeChunk, pieces - from), codes + from);
+                         std::min(kCodeChunk, pieces - from), data + from);
   }
-  return search.MayContain(codes, layout.PiecesIn(in, head, head.nodes),
-                           pieces);
+  const PieceSearch::Codes codes{data, layout.PiecesIn(in, head, head.nodes),
+                                 pieces};
+  const auto* const rows = table.Rows();
+  bool opened = false;
+  const auto starts_part = [&](size_t code) {
+    if (!std::exchange(opened, true)) {
+      Open(page, sizes);
+    }
+    size_t part = 0;
+    size_t piece = 0;
+    for (size_t next = kAnchorParts; next < head.nodes + sizes.size();
+         next += kAnchorParts) {
+      const size_t before = layout.PiecesIn(in, head, next);
+      if (before > code) {
+        break;
+      }
+      part = next;
+      piece = before;
+    }
+    size_t byte = _ends[part];
+    for (; piece != code; ++piece) {
+      byte += table.Wide() ? PieceTable::SizeOf<kPieceReach>(rows, data[piece])
+                           : PieceTable::SizeOf<16>(rows, data[piece]);
+    }
+    while (_ends[part] < byte) {
+      ++part;
+    }
+    return _ends[part] == byte;
+  };
+  uint32_t open = PieceSearch::kAnyStart;
+  for (size_t at = 0;;) {
+    switch (search.Next(codes, at, open)) {
+      case PieceSearch::Found::Nowhere:
+        return false;
+      case PieceSearch::Found::Inside:
+        return true;
+      case PieceSearch::Found::AtStart:
+        if (starts_part(at - 1)) {
+          return true;
+        }
+        break;
+    }
+  }
 }
 
 }  // namespace irs::encoding

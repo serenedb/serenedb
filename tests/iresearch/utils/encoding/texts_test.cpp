@@ -54,10 +54,12 @@ uint32_t Shared(std::string_view a, std::string_view b) {
   return static_cast<uint32_t>(shared);
 }
 
-void FindsEveryPage(Texts& texts, const Group& group, std::string_view needle) {
-  const auto search = texts.SearchFor(needle);
-  ASSERT_EQ(texts.Form() == TextForm::Pieces, search.has_value());
-  for (size_t page = 0; search && page != texts.Pages(); ++page) {
+void FindsEveryPage(Texts& texts, const PoolView& pool, const Group& group,
+                    std::string_view needle) {
+  PieceSearch search{needle, pool};
+  const bool searches = texts.Searches(search);
+  ASSERT_EQ(texts.Form() == TextForm::Pieces, searches);
+  for (size_t page = 0; searches && page != texts.Pages(); ++page) {
     const auto first =
       group.begin() + static_cast<ptrdiff_t>(page * kPageTexts);
     const auto end = first + static_cast<ptrdiff_t>(texts.TextsIn(page));
@@ -65,7 +67,7 @@ void FindsEveryPage(Texts& texts, const Group& group, std::string_view needle) {
       return text.contains(needle);
     });
     if (found != end) {
-      ASSERT_TRUE(texts.MayContain(page, *search))
+      ASSERT_TRUE(texts.MayContain(page, search))
         << "page " << page << ", \"" << needle << "\" in " << *found;
     }
   }
@@ -173,8 +175,9 @@ void Check(std::vector<Group> groups, bool sorted, bool compact,
       if (size == 0) {
         continue;
       }
-      ASSERT_NO_FATAL_FAILURE(FindsEveryPage(
-        texts, group, text.substr(gen() % (text.size() - size + 1), size)));
+      ASSERT_NO_FATAL_FAILURE(
+        FindsEveryPage(texts, view, group,
+                       text.substr(gen() % (text.size() - size + 1), size)));
     }
   }
 }
@@ -330,11 +333,11 @@ TEST(TextsTest, PagesWithoutANeedleAreLeftOut) {
   read.OpenTexts(in, view);
   ASSERT_EQ(TextForm::Pieces, read.Form());
   for (const std::string_view needle : {"zebra", "color=zebra-grey&row"}) {
-    const auto search = read.SearchFor(needle);
-    ASSERT_TRUE(search);
+    PieceSearch search{needle, view};
+    ASSERT_TRUE(read.Searches(search));
     size_t pages = 0;
     for (size_t page = 0; page != read.Pages(); ++page) {
-      pages += read.MayContain(page, *search) ? 1 : 0;
+      pages += read.MayContain(page, search) ? 1 : 0;
     }
     EXPECT_LE(1, pages) << needle;
     EXPECT_GE(read.Pages() / 20, pages) << needle;

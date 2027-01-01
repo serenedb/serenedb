@@ -1342,9 +1342,7 @@ class RunAtNumbers final : public Numbers<U> {
     _values.Copy(first, more + 1, values);
     if (PaysToExpand(more, rows)) {
       uint64_t mask[kMaskWords + 1] = {};
-      for (size_t run = 0; run != more; ++run) {
-        mask[starts[run] / 64] |= uint64_t{1} << starts[run] % 64;
-      }
+      FlipRows(starts, more, 0, mask);
       ExpandRuns(mask, values, rows, out);
       return;
     }

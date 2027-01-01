@@ -52,7 +52,9 @@ void PieceTable::Fill(const PoolView& pool,
       if (kind == 0) {
         continue;
       }
-      auto* const row = rows + next[kind]++ * kStride;
+      const size_t code = next[kind]++;
+      _ids[code] = static_cast<uint32_t>(id);
+      auto* const row = rows + code * kStride;
       __builtin_memcpy_inline(row, bytes + (id - group.first) * size, kStride);
       row[kStride - 1] = static_cast<byte_type>(size);
     }
@@ -76,7 +78,8 @@ void PieceTable::Build(const PoolView& pool, std::span<const uint8_t> classes,
                   [](uint8_t kind) { return kind != 0; });
   }
   _stride = wide ? kPieceReach : 16;
-  _rows.resize(_size * _stride + sizeof(uint64_t));
+  _rows.resize(_size * _stride);
+  _ids.resize(_size);
   if (wide) {
     Fill<kPieceReach>(pool, classes);
   } else {

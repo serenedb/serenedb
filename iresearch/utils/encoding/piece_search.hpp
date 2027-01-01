@@ -23,9 +23,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/encoding/piece_pool.hpp"
 #include "iresearch/utils/encoding/piece_table.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
@@ -33,10 +36,27 @@ namespace irs::encoding {
 
 class PieceSearch {
  public:
-  PieceSearch(std::string_view needle, const PieceTable& table);
+  PieceSearch(std::string_view needle, const PoolView& pool);
 
-  bool MayContain(const uint16_t* codes, size_t shared,
-                  size_t count) const noexcept;
+  const std::string& Needle() const noexcept { return _text; }
+
+  void Use(const PieceTable& table);
+
+  struct Codes {
+    const uint16_t* data;
+    size_t shared;
+    size_t count;
+  };
+
+  enum class Found : uint8_t {
+    Nowhere,
+    Inside,
+    AtStart,
+  };
+
+  static constexpr uint32_t kAnyStart = 1;
+
+  Found Next(const Codes& codes, size_t& at, uint32_t& open) const noexcept;
 
  private:
   static constexpr size_t kMost = 8;
@@ -44,19 +64,20 @@ class PieceSearch {
   using Lanes = simd::U64x8;
   using Mark = uint16_t;
 
-  template<size_t kStride>
   Mark MarkOf(const byte_type* piece, size_t size) const noexcept;
-  bool Follow(const uint16_t* codes, size_t at, size_t count, size_t shared,
-              uint32_t states, uint32_t& open) const noexcept;
+  bool Follow(const Codes& codes, size_t at, uint32_t states,
+              uint32_t& open) const noexcept;
 
+  std::string _text;
   size_t _size;
   uint64_t _needle = 0;
   Lanes _rests{};
   Lanes _starts{};
   Lanes _start_masks{};
   std::array<Lanes, kMost + 1> _rest_masks{};
-  const byte_type* _rows;
-  size_t _stride;
+  std::vector<Mark> _of_pieces;
+  const byte_type* _rows = nullptr;
+  size_t _stride = 0;
   ScratchVector<Mark> _marks;
 };
 

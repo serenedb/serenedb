@@ -135,8 +135,16 @@ void KeepDictionary(const ReadContext::CacheSlot& slot,
 }
 
 struct OpenedPool final : SegmentScanState {
+  encoding::PieceSearch& SearchFor(std::string_view needle) const {
+    if (!search || search->Needle() != needle) {
+      search.emplace(needle, view);
+    }
+    return *search;
+  }
+
   duckdb::BufferHandle bytes;
   encoding::PoolView view;
+  mutable std::optional<encoding::PieceSearch> search;
 };
 
 std::shared_ptr<const OpenedPool> PoolOf(const ColumnSegment& segment) {
@@ -205,6 +213,11 @@ class TextPart final : private encoding::PieceTables {
   uint64_t RawBytes() const noexcept { return _texts.Bytes(); }
 
   encoding::Texts& Texts() noexcept { return _texts; }
+
+  const encoding::PieceSearch* SearchFor(std::string_view needle) {
+    auto& search = _pool->SearchFor(needle);
+    return _texts.Searches(search) ? &search : nullptr;
+  }
 
   encoding::NumberCursor<uint32_t>& Codes() noexcept { return *_codes; }
 
@@ -569,11 +582,12 @@ class EntryLookup final : public duckdb::TextLookup {
 };
 
 template<typename Visit>
-void ForEachContaining(encoding::Texts& texts, const duckdb::TextNeedle& needle,
+void ForEachContaining(TextPart& part, const duckdb::TextNeedle& needle,
                        Visit&& visit) {
+  auto& texts = part.Texts();
   ScratchVector<char> bytes;
   std::array<uint32_t, kPageTexts + 1> ends;
-  const auto search = texts.SearchFor(needle.text);
+  const auto* const search = part.SearchFor(needle.text);
   for (size_t page = 0; page != texts.Pages(); ++page) {
     if (search && !texts.MayContain(page, *search)) {
       continue;
@@ -1171,7 +1185,7 @@ class TextScan final : public SegmentScanState {
           needle && !needle->text.empty() && !_entries.Ready()) {
         std::vector<uint64_t> mask(size / 64 + 1,
                                    needle->negated ? ~uint64_t{0} : 0);
-        ForEachContaining(_part.Texts(), *needle, [&](size_t text) {
+        ForEachContaining(_part, *needle, [&](size_t text) {
           const size_t entry = text + kFirstEntry;
           mask[entry / 64] ^= uint64_t{1} << entry % 64;
         });

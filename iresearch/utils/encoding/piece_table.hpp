@@ -44,9 +44,13 @@ class PieceTable {
 
   const byte_type* Rows() const noexcept { return _rows.data(); }
 
+  std::span<const uint32_t> Ids() const noexcept { return _ids; }
+
   size_t Size() const noexcept { return _size; }
 
-  size_t MemoryUsage() const noexcept { return _rows.capacity(); }
+  size_t MemoryUsage() const noexcept {
+    return _rows.capacity() + _ids.capacity() * sizeof(uint32_t);
+  }
 
   template<size_t kStride>
   IRS_FORCE_INLINE static size_t SizeOf(const byte_type* rows,
@@ -59,6 +63,7 @@ class PieceTable {
   void Fill(const PoolView& pool, std::span<const uint8_t> classes) noexcept;
 
   Buffer _rows;
+  std::vector<uint32_t> _ids;
   CodeBook _codes;
   size_t _size = 0;
   size_t _stride = 16;

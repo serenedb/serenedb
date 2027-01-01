@@ -87,7 +87,7 @@ class Texts {
 
   std::string_view ReadOne(size_t text);
 
-  std::optional<PieceSearch> SearchFor(std::string_view needle);
+  bool Searches(PieceSearch& search);
 
   bool MayContain(size_t page, const PieceSearch& search);
 

@@ -171,16 +171,17 @@ std::string_view Texts::ReadField(size_t text) {
   return {out, _fields.TextSize()};
 }
 
-std::optional<PieceSearch> Texts::SearchFor(std::string_view needle) {
-  if (_form != TextForm::Pieces || needle.empty()) {
-    return std::nullopt;
+bool Texts::Searches(PieceSearch& search) {
+  if (_form != TextForm::Pieces) {
+    return false;
   }
-  return std::make_optional<PieceSearch>(needle, Table());
+  search.Use(Table());
+  return true;
 }
 
 bool Texts::MayContain(size_t page, const PieceSearch& search) {
-  return _pages.MayContain(_data + _starts[page], TextsIn(page), Table(),
-                           search);
+  return _pages.MayContain(_data + _starts[page], {Sizes(page), TextsIn(page)},
+                           Table(), search);
 }
 
 const PieceTable& Texts::Table() {

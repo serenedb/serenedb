@@ -41,7 +41,6 @@ constexpr uint64_t LowBytes(size_t bytes) noexcept {
 
 }  // namespace
 
-template<size_t kStride>
 IRS_FORCE_INLINE PieceSearch::Mark PieceSearch::MarkOf(
   const byte_type* piece, size_t size) const noexcept {
   const auto head = ReadAs<uint64_t>(piece);
@@ -58,15 +57,9 @@ IRS_FORCE_INLINE PieceSearch::Mark PieceSearch::MarkOf(
     uint32_t places = 0;
     const auto first = static_cast<uint8_t>(_needle);
     const auto last = static_cast<uint8_t>(_needle >> 8 * (_size - 1));
-    if constexpr (kStride == kPieceReach) {
-      const auto bytes = simd::Load<simd::U8x32>(piece);
-      places = simd::MoveMask(bytes == first) &
-               simd::MoveMask(bytes == last) >> (_size - 1);
-    } else {
-      const auto bytes = simd::Load<simd::U8x16>(piece);
-      places = uint32_t{simd::MoveMask(bytes == first)} &
-               uint32_t{simd::MoveMask(bytes == last)} >> (_size - 1);
-    }
+    const auto bytes = simd::Load<simd::U8x32>(piece);
+    places = simd::MoveMask(bytes == first) &
+             simd::MoveMask(bytes == last) >> (_size - 1);
     for (places &= (2U << (size - _size)) - 1; places != 0 && !contains;
          places &= places - 1) {
       const auto at = static_cast<size_t>(std::countr_zero(places));
@@ -79,11 +72,8 @@ IRS_FORCE_INLINE PieceSearch::Mark PieceSearch::MarkOf(
                            (ends & known));
 }
 
-PieceSearch::PieceSearch(std::string_view needle, const PieceTable& table)
-  : _size{std::min(needle.size(), kMost)},
-    _rows{table.Rows()},
-    _stride{table.Wide() ? kPieceReach : 16},
-    _marks(table.Size()) {
+PieceSearch::PieceSearch(std::string_view needle, const PoolView& pool)
+  : _text{needle}, _size{std::min(needle.size(), kMost)} {
   SDB_ASSERT(_size != 0);
   needle.remove_prefix(needle.size() - _size);
   std::memcpy(&_needle, needle.data(), _size);
@@ -96,25 +86,28 @@ PieceSearch::PieceSearch(std::string_view needle, const PieceTable& table)
       _rest_masks[size][state] = LowBytes(std::min(size, _size - state));
     }
   }
-  const auto mark = [&]<size_t kStride> {
-    for (size_t code = 0; code != _marks.size(); ++code) {
-      const auto* const piece = _rows + code * kStride;
-      _marks[code] =
-        MarkOf<kStride>(piece, PieceTable::SizeOf<kStride>(_rows, code));
+  for (const auto& group : pool.Groups()) {
+    const auto* const pieces = pool.Bytes() + group.start;
+    for (size_t at = 0; at != group.end - group.first; ++at) {
+      _of_pieces.push_back(MarkOf(pieces + at * group.size, group.size));
     }
-  };
-  if (table.Wide()) {
-    mark.template operator()<kPieceReach>();
-  } else {
-    mark.template operator()<16>();
   }
 }
 
-bool PieceSearch::Follow(const uint16_t* codes, size_t at, size_t count,
-                         size_t shared, uint32_t states,
+void PieceSearch::Use(const PieceTable& table) {
+  _rows = table.Rows();
+  _stride = table.Wide() ? kPieceReach : 16;
+  const auto ids = table.Ids();
+  _marks.resize(ids.size());
+  for (size_t code = 0; code != ids.size(); ++code) {
+    _marks[code] = _of_pieces[ids[code]];
+  }
+}
+
+bool PieceSearch::Follow(const Codes& codes, size_t at, uint32_t states,
                          uint32_t& open) const noexcept {
-  for (; at != count && states != 0; ++at) {
-    const size_t code = codes[at];
+  for (; at != codes.count && states != 0; ++at) {
+    const size_t code = codes.data[at];
     const size_t size = _rows[code * _stride + _stride - 1];
     states &= uint32_t{_marks[code]} >> kRestShift;
     const uint32_t whole =
@@ -123,45 +116,54 @@ bool PieceSearch::Follow(const uint16_t* codes, size_t at, size_t count,
       return true;
     }
     states = states << size & kStates;
-    open |= at < shared ? states : 0;
+    open |= at < codes.shared ? states : 0;
   }
   return false;
 }
 
-bool PieceSearch::MayContain(const uint16_t* codes, size_t shared,
-                             size_t count) const noexcept {
+PieceSearch::Found PieceSearch::Next(const Codes& codes, size_t& at,
+                                     uint32_t& open) const noexcept {
   const auto* const marks = _marks.data();
-  uint32_t open = 1;
-  uint32_t before = 0;
-  for (size_t at = 0; at < count; at += kTogether) {
-    const size_t end = std::min(at + kTogether, count);
-    if (at < shared) {
-      for (size_t i = at; i != end; ++i) {
-        open |= marks[codes[i]] & kStates;
+  const auto* const data = codes.data;
+  for (size_t from = at; from < codes.count;) {
+    const size_t end =
+      std::min(from / kTogether * kTogether + kTogether, codes.count);
+    if (from < codes.shared) {
+      for (size_t i = from; i != end; ++i) {
+        open |= marks[data[i]] & kStates;
       }
     }
-    const uint32_t first = before;
+    uint32_t before = from == 0 ? 0U : uint32_t{marks[data[from - 1]]};
     uint32_t found = 0;
-    for (size_t i = at; i != end; ++i) {
-      const uint32_t mark = marks[codes[i]];
+    for (size_t i = from; i != end; ++i) {
+      const uint32_t mark = marks[data[i]];
       found |= (before | open) & mark >> kRestShift;
       before = mark;
     }
     if (found == 0) {
+      from = end;
       continue;
     }
-    uint32_t last = first;
-    for (size_t i = at; i != end; ++i) {
-      const uint32_t mark = marks[codes[i]];
-      const uint32_t states = (last & kStates) | open;
-      if ((states & mark >> kRestShift) != 0 &&
-          Follow(codes, i, count, shared, states, open)) {
-        return true;
+    before = from == 0 ? 0U : uint32_t{marks[data[from - 1]]};
+    for (; from != end; ++from) {
+      const uint32_t mark = marks[data[from]];
+      const uint32_t rests = mark >> kRestShift;
+      const uint32_t ends = before & kStates;
+      before = mark;
+      if (((ends | open) & rests) == 0) {
+        continue;
       }
-      last = mark;
+      if (Follow(codes, from, ends | 1, open)) {
+        at = from + 1;
+        return Found::Inside;
+      }
+      if (Follow(codes, from, open & ~ends, open)) {
+        at = from + 1;
+        return Found::AtStart;
+      }
     }
   }
-  return false;
+  return Found::Nowhere;
 }
 
 }  // namespace irs::encoding

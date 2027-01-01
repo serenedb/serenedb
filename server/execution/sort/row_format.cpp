@@ -278,7 +278,7 @@ void RowFormat::StoreTextWords(const duckdb::DataChunk& rows, size_t begin,
 }
 
 RowGatherer::RowGatherer(const RowFormat& format,
-                         std::vector<duckdb::column_t> columns)
+                         std::vector<duckdb::column_t> columns, HeldChunks held)
   : _format{format} {
   const size_t gathered = columns.size();
   for (size_t i = 0; i < gathered; ++i) {
@@ -293,6 +293,15 @@ RowGatherer::RowGatherer(const RowFormat& format,
   }
   duckdb::TupleDataCollection::InitializeChunkState(
     _state, format.Columns().Types(), std::move(columns));
+  if (held == HeldChunks::Several) {
+    for (size_t i = 0; i < _state.column_ids.size(); ++i) {
+      const auto& type = format.Columns().Types()[_state.column_ids[i]];
+      if (type.id() != duckdb::LogicalTypeId::ARRAY) {
+        _state.cached_cast_vectors[i].reset();
+        _state.cached_cast_vector_cache[i].reset();
+      }
+    }
+  }
   for (uint32_t i = 0; i < gathered; ++i) {
     const auto column = _state.column_ids[i];
     if (format.Columns().EncodedOrder(column)) {

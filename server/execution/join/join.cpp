@@ -110,6 +110,37 @@ void PhysicalJoin::BuildJoinPipelines(Pipeline& current,
   }
 }
 
+void PhysicalJoin::BuildSinkBothPipelines(Pipeline& current,
+                                          MetaPipeline& meta_pipeline,
+                                          std::string_view joins) {
+  D_ASSERT(children.size() == 2);
+  if (meta_pipeline.HasRecursiveCTE()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG(joins, " are not supported in recursive CTEs yet"));
+  }
+  op_state.reset();
+  sink_state.reset();
+
+  // becomes a source after both children fully sink their data
+  meta_pipeline.GetState().SetPipelineSource(current, *this);
+
+  // Create one child meta pipeline that will hold the LHS and RHS pipelines
+  auto& child_meta_pipeline =
+    meta_pipeline.CreateChildMetaPipeline(current, *this);
+
+  // Build out RHS first because that is the order the join planner expects.
+  auto rhs_pipeline = child_meta_pipeline.GetBasePipeline();
+  children[1].get().BuildPipelines(*rhs_pipeline, child_meta_pipeline);
+
+  // Build out LHS
+  auto& lhs_pipeline = child_meta_pipeline.CreatePipeline();
+  children[0].get().BuildPipelines(lhs_pipeline, child_meta_pipeline);
+
+  // Despite having the same sink, LHS and everything created after it need
+  // their own (same) PipelineFinishEvent
+  child_meta_pipeline.AddFinishEvent(lhs_pipeline);
+}
+
 std::vector<std::reference_wrapper<const PhysicalOperator>>
 PhysicalJoin::GetSources() const {
   auto result = children[0].get().GetSources();

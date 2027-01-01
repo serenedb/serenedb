@@ -24,6 +24,7 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -74,8 +75,8 @@ ByteSet WithDifferentRows(size_t different) {
   return set;
 }
 
-template<typename Finder, typename Expect>
-void CheckEveryLength(const Finder& finder, std::string_view delimiters,
+template<typename Find, typename Expect>
+void CheckEveryLength(std::string_view delimiters, Find&& find,
                       Expect&& expect) {
   std::mt19937 rng{130};
   tests::GuardedMemory memory{256};
@@ -89,13 +90,41 @@ void CheckEveryLength(const Finder& finder, std::string_view delimiters,
         data[i] = static_cast<byte_type>(byte);
       }
       const irs::bytes_view text{data, size};
-      std::vector<Found> found;
-      finder.ForEachDelim(text, [&](size_t pos, size_t length) {
-        found.push_back({pos, length});
-      });
-      ASSERT_EQ(expect(text), found) << size << " bytes, one of " << rare;
+      ASSERT_EQ(expect(text), find(text)) << size << " bytes, one of " << rare;
     }
   }
+}
+
+template<typename Finder>
+std::vector<Found> Delimiters(const Finder& finder, irs::bytes_view text) {
+  std::vector<Found> found;
+  finder.ForEachDelim(
+    text, [&](size_t pos, size_t length) { found.push_back({pos, length}); });
+  return found;
+}
+
+std::vector<Found> Pieces(const delim::ByteRangesFinder& finder,
+                          irs::bytes_view text) {
+  std::vector<Found> pieces;
+  finder.SplitAtRuns(text, [&](size_t begin, size_t end) {
+    pieces.push_back({begin, end - begin});
+  });
+  return pieces;
+}
+
+std::vector<Found> PiecesByByte(const ByteSet& set, irs::bytes_view text) {
+  std::vector<Found> pieces;
+  for (size_t i = 0; i != text.size(); ++i) {
+    if (set.Contains(text[i])) {
+      continue;
+    }
+    if (i != 0 && !set.Contains(text[i - 1])) {
+      ++pieces.back().size;
+    } else {
+      pieces.push_back({i, 1});
+    }
+  }
+  return pieces;
 }
 
 template<typename Finder>
@@ -108,15 +137,24 @@ void CheckBytes(const ByteSet& set, bool blockable) {
       members.push_back(static_cast<char>(b));
     }
   }
-  CheckEveryLength(finder, members, [&](irs::bytes_view text) {
-    std::vector<Found> expected;
-    for (size_t i = 0; i != text.size(); ++i) {
-      if (set.Contains(text[i])) {
-        expected.push_back({i, 1});
+  CheckEveryLength(
+    members, [&](irs::bytes_view text) { return Delimiters(finder, text); },
+    [&](irs::bytes_view text) {
+      std::vector<Found> expected;
+      for (size_t i = 0; i != text.size(); ++i) {
+        if (set.Contains(text[i])) {
+          expected.push_back({i, 1});
+        }
       }
+      return expected;
+    });
+  if constexpr (std::is_same_v<Finder, delim::ByteRangesFinder>) {
+    if (blockable) {
+      CheckEveryLength(
+        members, [&](irs::bytes_view text) { return Pieces(finder, text); },
+        [&](irs::bytes_view text) { return PiecesByByte(set, text); });
     }
-    return expected;
-  });
+  }
 }
 
 TEST(DelimFindersTest, EveryNumberOfBytes) {
@@ -128,6 +166,22 @@ TEST(DelimFindersTest, EveryNumberOfBytes) {
     CheckBytes<delim::ManyCharsFinder>(set, true);
     CheckBytes<delim::ByteRangesFinder>(set, true);
     CheckBytes<delim::ByteRangesFinder>(Complement(set), true);
+  }
+}
+
+TEST(DelimFindersTest, RunsAcrossBlocks) {
+  const auto set = SetOf(", ;");
+  const delim::ByteRangesFinder finder{set};
+  for (size_t before = 0; before <= 70; ++before) {
+    for (size_t run = 0; run <= 70; ++run) {
+      for (const size_t after : {0, 1, 31, 32, 33}) {
+        const auto text = std::string(before, 'a') + std::string(run, ' ') +
+                          std::string(after, 'b');
+        const auto bytes = irs::ViewCast<byte_type>(std::string_view{text});
+        ASSERT_EQ(PiecesByByte(set, bytes), Pieces(finder, bytes))
+          << before << ", " << run << ", " << after;
+      }
+    }
   }
 }
 
@@ -179,7 +233,10 @@ TEST(DelimFindersTest, ManyStringsWithMoreThanEightFirstBytes) {
   const delim::MultiStringFinder finder{std::move(delimiters)};
   EXPECT_FALSE(finder.first.few.Fit());
   EXPECT_TRUE(finder.first.Blockable());
-  CheckEveryLength(finder, bytes, [&](irs::bytes_view text) {
+  const auto find = [&](irs::bytes_view text) {
+    return Delimiters(finder, text);
+  };
+  CheckEveryLength(bytes, find, [&](irs::bytes_view text) {
     const auto view = irs::ViewCast<char>(text);
     std::vector<Found> expected;
     for (size_t pos = 0; pos != view.size();) {

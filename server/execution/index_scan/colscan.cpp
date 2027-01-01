@@ -60,6 +60,9 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
   auto& slot = l.full_scanners[l.unit.seg];
   if (!slot || l.doc_cursor < slot->ScannedEnd()) {
     slot = MakeScanner(g, l, l.unit.seg, g.cs_projections, read_share, pause);
+    if (l.winner_reader) {
+      slot->FetchInOrder();
+    }
   }
   l.scanner = slot.get();
 }

@@ -78,6 +78,7 @@ class FullScanner {
   uint64_t ScannedEnd() const noexcept { return _scanned_end; }
 
   double ReadShare() const noexcept { return irs::LargestReadShare(_bound); }
+  void FetchInOrder() noexcept { _ctx->SetFetchesInOrder(); }
 
   // Zonemap skip for the bulk loop: no row before the returned end can pass
   // the pushed filters (0 = no skip), so the caller jumps the scan cursor.

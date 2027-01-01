@@ -3324,32 +3324,50 @@ TEST_F(ColumnReaderTest, ScansAskForNeighboursTogether) {
   const auto& col = *r.Column(kField);
   ASSERT_EQ(col.DataBlocks().size(), kRows / kRowGroup);
 
-  const auto expect_few_requests = [&](const auto& read_window) {
-    ASSERT_NO_FATAL_FAILURE(mapping.DropAll());
+  struct Asked {
+    size_t requests = 0;
+    uint64_t bytes = 0;
+  };
+  const auto asked_by = [&](bool in_order, const auto& read_window) {
+    EXPECT_NO_FATAL_FAILURE(mapping.DropAll());
     duckdb::PageResidency::Invalidate();
     mapping.prefetched.clear();
     mapping.faults = 0;
-    auto state = col.InitScan(r.Ctx());
+    irs::ReadContext ctx{r};
+    if (in_order) {
+      ctx.SetFetchesInOrder();
+    }
+    auto state = col.InitScan(ctx);
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
       read_window(state, pos, out);
     }
     EXPECT_EQ(mapping.faults, 0);
-    EXPECT_LT(mapping.prefetched.size() * 16, col.DataBlocks().size());
+    Asked asked{.requests = mapping.prefetched.size()};
+    for (const auto& range : mapping.prefetched) {
+      asked.bytes += range.size;
+    }
+    return asked;
   };
-  expect_few_requests([&](auto& state, uint64_t pos, duckdb::Vector& out) {
+  const auto one_row = [&](auto& state, uint64_t pos, duckdb::Vector& out) {
+    duckdb::SelectionVector row{1};
+    row.set_index(0, 97);
+    col.GatherDense(state, pos, row, 1, STANDARD_VECTOR_SIZE, out);
+    ASSERT_EQ(duckdb::FlatVector::GetData<int64_t>(out)[0], value_of(pos + 97));
+  };
+  const auto every_row = [&](auto& state, uint64_t pos, duckdb::Vector& out) {
     col.Scan(state, out, STANDARD_VECTOR_SIZE);
     for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; k += 97) {
       ASSERT_EQ(duckdb::FlatVector::GetData<int64_t>(out)[k], value_of(pos + k))
         << "row " << pos + k;
     }
-  });
-  expect_few_requests([&](auto& state, uint64_t pos, duckdb::Vector& out) {
-    duckdb::SelectionVector row{1};
-    row.set_index(0, 97);
-    col.GatherDense(state, pos, row, 1, STANDARD_VECTOR_SIZE, out);
-    ASSERT_EQ(duckdb::FlatVector::GetData<int64_t>(out)[0], value_of(pos + 97));
-  });
+  };
+  const auto whole = asked_by(false, every_row);
+  EXPECT_LT(whole.requests * 16, col.DataBlocks().size());
+  const auto in_order = asked_by(true, one_row);
+  EXPECT_LE(in_order.requests, whole.requests);
+  EXPECT_LE(in_order.bytes, whole.bytes);
+  EXPECT_GE(asked_by(false, one_row).requests, col.DataBlocks().size());
 }
 
 class RemoteColumnTest : public TestBase {

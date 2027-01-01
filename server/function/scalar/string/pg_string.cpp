@@ -59,7 +59,9 @@
 #include "server/execution/dml/insert_limits.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/formats/csv/fields.hpp"
+#include "server/formats/encoding/encode.hpp"
 #include "server/formats/encoding/names.hpp"
+#include "server/formats/values/parse_integer.hpp"
 #include "server/formats/values/serialize.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/string/crypto_hash.hpp"
@@ -198,15 +200,6 @@ int32_t Encoding(LastEncoding& last, const duckdb::string_t& name,
                           irs::pg::EncodingName(to), "\" does not exist"));
 }
 
-std::string ByteSequence(std::string_view bytes, size_t length) {
-  std::string sequence;
-  for (size_t i = 0; i != std::min({length, bytes.size(), size_t{8}}); ++i) {
-    absl::StrAppendFormat(&sequence, "%s0x%02x", i == 0 ? "" : " ",
-                          static_cast<unsigned char>(bytes[i]));
-  }
-  return sequence;
-}
-
 void CheckEncoding(int32_t encoding, std::string_view bytes) {
   if (encoding == pg::kUtf8Encoding) {
     if (!simdutf::validate_utf8_text(bytes.data(), bytes.size())) {
@@ -215,11 +208,10 @@ void CheckEncoding(int32_t encoding, std::string_view bytes) {
     }
     return;
   }
-  if (const auto end = bytes.find('\0'); end != std::string_view::npos) {
+  if (bytes.contains('\0')) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                     ERR_MSG("invalid byte sequence for encoding \"",
-                            irs::pg::EncodingName(encoding),
-                            "\": ", ByteSequence(bytes.substr(end), 1)));
+                            irs::pg::EncodingName(encoding), "\": 0x00"));
   }
 }
 
@@ -278,16 +270,7 @@ void ConvertToFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                 simdutf::convert_utf8_to_latin1_with_errors(
                   text.data(), text.size(), bytes.GetDataWriteable());
               converted.error != simdutf::error_code::SUCCESS) {
-            THROW_SQL_ERROR(
-              ERR_CODE(ERRCODE_UNTRANSLATABLE_CHARACTER),
-              ERR_MSG(
-                "character with byte sequence ",
-                ByteSequence(text.substr(converted.count),
-                             irs::utf8_utils::ClassifyLead(
-                               static_cast<uint8_t>(text[converted.count]))
-                               .claimed),
-                " in encoding \"UTF8\" has no equivalent in encoding "
-                "\"LATIN1\""));
+            duckdb::ThrowNotInLatin1(text.substr(converted.count));
           }
           bytes.Finalize();
           return bytes;
@@ -673,7 +656,9 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       auto left_align = piece.left_align;
       if (piece.width_argument) {
         const auto* value = get_arg(piece.width_argument);
-        width = value ? pg::ParseInt4(value->AsView()) : 0;
+        width = value
+                  ? irs::pg::ParseInteger<int32_t>("integer", value->AsView())
+                  : 0;
         if (width < 0) {
           if (width == std::numeric_limits<int32_t>::min()) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),

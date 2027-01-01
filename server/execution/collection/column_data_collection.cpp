@@ -1208,7 +1208,7 @@ bool ColumnDataCollection::Scan(ColumnDataScanState& state,
 bool ColumnDataCollection::Seek(idx_t seek_idx, ColumnDataScanState& state,
                                 DataChunk& result) const {
   // Idempotency: Don't change anything if the row is already in range
-  if (state.current_row_index <= seek_idx && seek_idx < state.next_row_index) {
+  if (state.Contains(seek_idx)) {
     return true;
   }
 

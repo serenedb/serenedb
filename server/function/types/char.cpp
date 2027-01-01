@@ -44,23 +44,20 @@ std::optional<irs::pg::SqlErrorData> ParseChar(std::string_view text,
 
 bool IntegerToChar(duckdb::Vector& source, duckdb::Vector& result,
                    duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  bool converted = true;
-  duckdb::UnaryExecutor::Execute<int32_t, duckdb::string_t>(
-    source, result, count,
-    [&](int32_t value) -> std::optional<duckdb::string_t> {
+  return ConvertValues<int32_t, duckdb::string_t>(
+    source, result, count, parameters,
+    [](int32_t value,
+       duckdb::string_t& text) -> std::optional<irs::pg::SqlErrorData> {
       if (value < std::numeric_limits<int8_t>::min() ||
           value > std::numeric_limits<int8_t>::max()) {
-        InputError(SQL_ERROR_DATA(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                                  ERR_MSG("\"char\" out of range")),
-                   parameters);
-        converted = false;
-        return std::nullopt;
+        return SQL_ERROR_DATA(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                              ERR_MSG("\"char\" out of range"));
       }
       char buffer[kCharText];
-      return duckdb::string_t{buffer, static_cast<uint32_t>(WriteChar(
-                                        static_cast<uint8_t>(value), buffer))};
+      text = {buffer, static_cast<uint32_t>(
+                        WriteChar(static_cast<uint8_t>(value), buffer))};
+      return std::nullopt;
     });
-  return converted;
 }
 
 bool CharToInteger(duckdb::Vector& source, duckdb::Vector& result,

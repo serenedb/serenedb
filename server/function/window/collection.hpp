@@ -104,19 +104,14 @@ class WindowCursor {
 
   //! The row count of the paged collection
   idx_t Count() const { return paged.size(); }
-  //! Is the scan in range?
-  bool RowIsVisible(idx_t row_idx) const {
-    return (row_idx < state.next_row_index &&
-            state.current_row_index <= row_idx);
-  }
   //! The offset of the row in the given state
   sel_t RowOffset(idx_t row_idx) const {
-    D_ASSERT(RowIsVisible(row_idx));
+    D_ASSERT(state.Contains(row_idx));
     return UnsafeNumericCast<sel_t>(row_idx - state.current_row_index);
   }
   //! Seek to the given row
   inline idx_t Seek(idx_t row_idx) {
-    if (!RowIsVisible(row_idx)) {
+    if (!state.Contains(row_idx)) {
       D_ASSERT(paged.inputs.get());
       paged.inputs->Seek(row_idx, state, chunk);
     }

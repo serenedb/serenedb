@@ -49,10 +49,8 @@ struct PerfectHashBudget {
         range >= std::numeric_limits<int32_t>::max()) {
       return {};
     }
-    // we add two here, one for the NULL value, and one to make the computation
-    // one-indexed (e.g. if min and max are the same, we still need one entry in
-    // total)
-    return std::bit_width(range + 2);
+    // NULL has the number 0 and min the number 1, so max has range + 1
+    return std::bit_width(range + 1);
   }
 
   static optional_idx RequiredBits(PhysicalType type,

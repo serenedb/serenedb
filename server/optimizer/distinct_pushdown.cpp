@@ -83,11 +83,9 @@ struct RowNeeds {
 
 RowNeeds NeedsOf(const LogicalAggregate& aggregate, const optional_idx limit,
                  const bool ends_at_limit) {
-  const bool limits_groups =
-    limit.IsValid() &&
-    GroupedAggregateData::CanLimitGroups(
-      aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
-      !aggregate.grouping_functions.empty());
+  const bool limits_groups = limit.IsValid() && aggregate.GroupsOnce() &&
+                             GroupedAggregateData::CanLimitGroups(
+                               aggregate.groups, aggregate.expressions);
   return {
     .repeats = !aggregate.IgnoresDuplicates(),
     .may_lose_rows = limits_groups,

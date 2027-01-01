@@ -202,3 +202,67 @@ s	i
 NULL	0
 NULL	10
 NULL	20
+
+
+statement ok
+CREATE TABLE late (i INTEGER, s TEXT USING COMPRESSION dict_fsst, n TEXT USING COMPRESSION dict_fsst) WITH (row_group_size = 32768, compaction_interval = 0);
+
+
+statement ok
+INSERT INTO late SELECT i, CASE i WHEN 32767 THEN 'last' WHEN 20000 THEN 'late' ELSE 'usual_' || (i % 3) END, CASE WHEN i <> 30000 THEN 'usual_' || (i % 3) END FROM range(32768) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) late;
+
+
+query rowsort
+SELECT DISTINCT s FROM late;
+----
+s
+last
+late
+usual_0
+usual_1
+usual_2
+
+
+query rowsort
+SELECT DISTINCT n FROM late;
+----
+n
+NULL
+usual_0
+usual_1
+usual_2
+
+
+query rowsort
+SELECT DISTINCT s FROM late WHERE i < 20000;
+----
+s
+usual_0
+usual_1
+usual_2
+
+
+query
+SELECT count(*) AS row_count, sum(i) AS total FROM late JOIN (VALUES ('last'), ('late'), ('other')) v(s) USING (s);
+----
+row_count	total
+2	52767
+
+
+query
+SELECT count(*) AS row_count, count(v.n) AS known FROM late JOIN (VALUES ('usual_1'), (NULL)) v(n) ON late.n IS NOT DISTINCT FROM v.n;
+----
+row_count	known
+10924	10923
+
+
+query
+SELECT i, s FROM late WHERE NOT EXISTS (SELECT 1 FROM (VALUES ('usual_0'), ('usual_1'), ('usual_2')) v(s) WHERE v.s = late.s) ORDER BY i;
+----
+i	s
+20000	late
+32767	last

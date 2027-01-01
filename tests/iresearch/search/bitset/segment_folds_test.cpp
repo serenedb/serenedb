@@ -574,6 +574,42 @@ TEST_F(JointFoldTest, marked_lists_get_a_set_of_their_own) {
                          set->Marked()->Words()));
 }
 
+TEST_F(JointFoldTest, lists_in_one_place_are_taken_in_while_others_read) {
+  static constexpr uint32_t kRuns = 16;
+  static constexpr irs::doc_id_t kDocs = 2 << kShift;
+  const FoldSplit split{
+    .fillers = kThreads,
+    .parts = 200,
+    .ranges = 2,
+    .range_docs = 1 << kShift,
+  };
+  const auto read_part = [](uint32_t part, auto& docs) {
+    for (uint32_t run = 0; run != kRuns; ++run) {
+      docs.Run(static_cast<irs::doc_id_t>((part * kRuns + run) * 80),
+               irs::doc_limits::kBlockSize);
+    }
+  };
+  JointFold fold;
+  std::vector<std::thread> threads;
+  for (uint32_t i = 0; i != kThreads; ++i) {
+    threads.emplace_back([&] {
+      fold.Join(kDocs, split, read_part,
+                [](irs::doc_id_t, irs::doc_id_t, BitsetStorage&) {});
+    });
+  }
+  for (auto& thread : threads) {
+    thread.join();
+  }
+  ASSERT_FALSE(fold.Failed());
+  BitsetStorage expected{kDocs};
+  irs::detail::OrBits bits{expected.Words()};
+  for (uint32_t part = 0; part != split.parts; ++part) {
+    read_part(part, bits);
+  }
+  expected.Trim();
+  ExpectSame(expected, fold.Publish());
+}
+
 TEST_F(JointFoldTest, the_others_start_over_when_one_fails) {
   SegmentFolds folds{1.0 / kThreads, kThreads};
   std::atomic_int failures{0};

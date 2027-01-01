@@ -4629,6 +4629,24 @@ TEST_P(TermDictTest, point_range_visits_only_its_term) {
   ASSERT_TRUE(keys.empty());
 }
 
+TEST_P(TermDictTest, a_cursor_finds_the_last_term_up_to_a_key) {
+  const Field field{.id = 1, .entries = MakeEntries(Words(20000, 7))};
+  Write(std::span{&field, 1});
+  const auto* reader = Get(field);
+  ASSERT_NE(nullptr, reader);
+  irs::term_dict::Cursor cursor{Blocks(*reader)};
+  for (const irs::bytes_view key : Probes(field.entries)) {
+    const auto after = absl::c_upper_bound(
+      field.entries, key, [](irs::bytes_view key, const Entry& entry) {
+        return key < irs::bytes_view{entry.key};
+      });
+    ASSERT_EQ(after != field.entries.begin(), cursor.SeekLe(key));
+    if (after != field.entries.begin()) {
+      ASSERT_EQ(irs::bytes_view{std::prev(after)->key}, cursor.Term());
+    }
+  }
+}
+
 TEST_P(TermDictTest, ranges_say_which_terms_they_hold) {
   for (const bool shares_blocks : {false, true}) {
     SCOPED_TRACE(testing::Message("shares blocks ") << shares_blocks);

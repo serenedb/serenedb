@@ -15,7 +15,6 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
-#include <functional>
 #include <ranges>
 #include <span>
 
@@ -33,6 +32,7 @@
 #include "server/catalog/definition/print.hpp"
 #include "server/catalog/kind.hpp"
 #include "server/function/binder.hpp"
+#include "server/function/lambda_functions.hpp"
 #include "server/function/overloads.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -117,164 +117,6 @@ LogicalType WithRoomForManySteps(const LogicalType& type) {
       needed <= kSumIsInt64 ? kSumIsInt64 : Decimal::MAX_WIDTH_DECIMAL,
       DecimalType::GetScale(child));
   });
-}
-
-class ListReduceBindLambdaContext final : public BindLambdaContext {
- public:
-  explicit ListReduceBindLambdaContext(LogicalType accumulator_type)
-    : accumulator_type(std::move(accumulator_type)) {}
-
-  const LogicalType accumulator_type;
-};
-
-LogicalType ListReduceBindLambdaOverride(
-  ClientContext& context, std::span<const LogicalType> function_child_types,
-  const idx_t parameter_idx,
-  optional_ptr<BindLambdaContext> bind_lambda_context) {
-  D_ASSERT(bind_lambda_context);
-  auto bind_context =
-    downCast<ListReduceBindLambdaContext>(*bind_lambda_context);
-
-  auto list_child_type = function_child_types[0];
-  if (list_child_type.id() != LogicalTypeId::SQLNULL &&
-      list_child_type.id() != LogicalTypeId::UNKNOWN) {
-    if (list_child_type.id() == LogicalTypeId::ARRAY) {
-      list_child_type = ArrayType::GetChildType(list_child_type);
-    } else if (list_child_type.id() == LogicalTypeId::LIST) {
-      list_child_type = ListType::GetChildType(list_child_type);
-    } else {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("The first argument must be a list or array type"));
-    }
-  }
-  switch (parameter_idx) {
-    case 0:
-      return bind_context.accumulator_type;
-    case 1:
-      return list_child_type;
-    case 2:
-      return LogicalType::BIGINT;
-    default:
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG(
-          "This lambda function only supports up to three lambda parameters!"));
-  }
-}
-
-using bind_lambda_expression_t = std::function<BindResult(
-  LambdaExpression&, idx_t, const std::vector<LogicalType>&,
-  optional_ptr<bind_lambda_function_t>, optional_ptr<BindLambdaContext>)>;
-
-struct ListReduceRebindResult {
-  bool did_rebind = false;
-  bool override_has_accumulator_type = false;
-  std::vector<LogicalType> capture_child_types;
-  bind_lambda_function_t override_bind_lambda = nullptr;
-  std::unique_ptr<BindLambdaContext> override_bind_lambda_context;
-};
-
-ListReduceRebindResult MaybeRebindListReduceLambda(
-  ClientContext& context, idx_t depth,
-  const std::vector<LogicalType>& function_child_types,
-  bind_lambda_function_t bind_lambda_function, BindResult& bind_lambda_result,
-  const bind_lambda_expression_t& bind_lambda_expression,
-  optional_ptr<BindLambdaContext> bind_lambda_context,
-  const std::unique_ptr<ParsedExpression>& lambda_expr_copy) {
-  ListReduceRebindResult result;
-  result.capture_child_types = function_child_types;
-
-  const bool has_initial = function_child_types.size() == 3;
-  auto& bound_lambda_expr =
-    downCast<BoundLambdaExpression>(*bind_lambda_result.expression);
-  const auto& lambda_return_type =
-    bound_lambda_expr.LambdaExpr()->GetReturnType();
-
-  auto list_child_type = function_child_types[0];
-  if (list_child_type.id() != LogicalTypeId::SQLNULL &&
-      list_child_type.id() != LogicalTypeId::UNKNOWN) {
-    if (list_child_type.id() == LogicalTypeId::ARRAY) {
-      list_child_type = ArrayType::GetChildType(list_child_type);
-    } else if (list_child_type.id() == LogicalTypeId::LIST) {
-      list_child_type = ListType::GetChildType(list_child_type);
-    } else {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-        ERR_MSG("The first argument must be a list or array type"));
-    }
-  }
-
-  LogicalType accumulator_type;
-  if (has_initial) {
-    const auto& initial_type = function_child_types[2];
-    if (!LogicalType::TryGetMaxLogicalType(
-          context, initial_type, lambda_return_type, accumulator_type)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-        ERR_MSG("No common super type between initial value type ",
-                initial_type.ToString(), " and lambda return type ",
-                lambda_return_type.ToString()));
-    }
-  } else {
-    if (!LogicalType::TryGetMaxLogicalType(
-          context, list_child_type, lambda_return_type, accumulator_type)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-        ERR_MSG("No common super type between list element type ",
-                list_child_type.ToString(), " and lambda return type ",
-                lambda_return_type.ToString()));
-    }
-  }
-
-  const auto& first_type =
-    has_initial ? function_child_types[2] : list_child_type;
-  if (accumulator_type != first_type) {
-    accumulator_type = WithRoomForManySteps(accumulator_type);
-  }
-
-  if (has_initial) {
-    D_ASSERT(lambda_expr_copy);
-    auto rebind_child_types = function_child_types;
-    rebind_child_types[2] = accumulator_type;
-
-    if (accumulator_type != function_child_types[2]) {
-      auto& lambda_expr_rebind = downCast<LambdaExpression>(*lambda_expr_copy);
-      bind_lambda_result =
-        bind_lambda_expression(lambda_expr_rebind, depth, rebind_child_types,
-                               &bind_lambda_function, bind_lambda_context);
-      if (bind_lambda_result.HasError()) {
-        irs::ThrowSqlError(std::move(*bind_lambda_result.error));
-      }
-    }
-
-    result.did_rebind = true;
-    result.capture_child_types = std::move(rebind_child_types);
-  } else if (accumulator_type != list_child_type) {
-    if (!lambda_expr_copy) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("list_reduce lambda copy is missing for rebind"));
-    }
-    auto& lambda_expr_rebind = downCast<LambdaExpression>(*lambda_expr_copy);
-    result.override_bind_lambda = &ListReduceBindLambdaOverride;
-    result.override_bind_lambda_context =
-      std::make_unique<ListReduceBindLambdaContext>(accumulator_type);
-    bind_lambda_result = bind_lambda_expression(
-      lambda_expr_rebind, depth, function_child_types,
-      &result.override_bind_lambda, *result.override_bind_lambda_context);
-    if (bind_lambda_result.HasError()) {
-      irs::ThrowSqlError(std::move(*bind_lambda_result.error));
-    }
-    result.did_rebind = true;
-  }
-
-  auto& bound_lambda =
-    downCast<BoundLambdaExpression>(*bind_lambda_result.expression);
-  if (bound_lambda.LambdaExpr()->GetReturnType() != accumulator_type) {
-    bound_lambda.SetLambdaExpr(BoundCastExpression::AddCastToType(
-      context, bound_lambda.LambdaExpr()->Copy(), accumulator_type));
-  }
-  return result;
 }
 
 bool IsListLiteral(const ParsedExpression& expr) {
@@ -943,6 +785,42 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression& function,
                             std::move(function_child_types), depth);
 }
 
+void ExpressionBinder::RebindReduceLambda(
+  LambdaExpression& lambda, idx_t depth,
+  bind_lambda_function_t bind_lambda_function,
+  std::vector<LogicalType>& function_child_types, BindResult& bound) {
+  const bool has_initial = function_child_types.size() == 3;
+  const auto first_type =
+    has_initial
+      ? function_child_types[2]
+      : LambdaFunctions::DetermineListChildType(function_child_types[0]);
+  auto accumulator_type = LambdaFunctions::ReduceAccumulatorType(
+    context, first_type, has_initial,
+    downCast<BoundLambdaExpression>(*bound.expression)
+      .LambdaExpr()
+      ->GetReturnType());
+  const bool rebind = accumulator_type != first_type;
+  if (rebind) {
+    accumulator_type = WithRoomForManySteps(accumulator_type);
+  }
+  if (has_initial || rebind) {
+    function_child_types.resize(3);
+    function_child_types[2] = accumulator_type;
+  }
+  if (rebind) {
+    bound = BindExpression(lambda, depth, function_child_types,
+                           &bind_lambda_function);
+    if (bound.HasError()) {
+      irs::ThrowSqlError(std::move(*bound.error));
+    }
+  }
+  auto& bound_lambda = downCast<BoundLambdaExpression>(*bound.expression);
+  if (bound_lambda.LambdaExpr()->GetReturnType() != accumulator_type) {
+    bound_lambda.SetLambdaExpr(BoundCastExpression::AddCastToType(
+      context, bound_lambda.LambdaExpr()->Copy(), accumulator_type));
+  }
+}
+
 BindResult ExpressionBinder::BindLambdaFunction(
   const FunctionExpression& function, const Object& func,
   LambdaExpression& lambda_expr, idx_t lambda_expr_idx,
@@ -962,44 +840,20 @@ BindResult ExpressionBinder::BindLambdaFunction(
   }
 
   BindResult bind_lambda_result = BindExpression(
-    lambda_expr, depth, function_child_types, &bind_lambda_function, nullptr);
-  bind_lambda_function_t override_bind_lambda_storage = nullptr;
-  optional_ptr<bind_lambda_function_t> capture_bind_lambda =
-    &bind_lambda_function;
-  std::unique_ptr<BindLambdaContext> override_bind_lambda_context;
-  auto capture_child_types = function_child_types;
-
+    lambda_expr, depth, function_child_types, &bind_lambda_function);
   if (bind_lambda_result.HasError()) {
     return bind_lambda_result;
   }
-  auto bind_lambda_expression =
-    [&](LambdaExpression& expr, idx_t lambda_depth,
-        const std::vector<LogicalType>& types,
-        optional_ptr<bind_lambda_function_t> bind_lambda_fn,
-        optional_ptr<BindLambdaContext> bind_lambda_context) {
-      return BindExpression(expr, lambda_depth, types, bind_lambda_fn,
-                            bind_lambda_context);
-    };
 
+  auto capture_child_types = function_child_types;
   if (is_list_reduce) {
     // list_reduce requires binding the lambda function a second time as there
     // is a cyclical dependency between its acc parameter type and its return
     // type. This is resolved by initially binding it with acc = initial, and
     // then rebinding it with acc = return type
-    auto rebind_result = MaybeRebindListReduceLambda(
-      context, depth, function_child_types, bind_lambda_function,
-      bind_lambda_result, bind_lambda_expression, nullptr, lambda_expr_copy);
-    if (rebind_result.did_rebind) {
-      capture_child_types = std::move(rebind_result.capture_child_types);
-      override_bind_lambda_context =
-        std::move(rebind_result.override_bind_lambda_context);
-      if (rebind_result.override_bind_lambda) {
-        override_bind_lambda_storage = rebind_result.override_bind_lambda;
-        capture_bind_lambda = &override_bind_lambda_storage;
-      } else {
-        capture_bind_lambda = &bind_lambda_function;
-      }
-    }
+    RebindReduceLambda(downCast<LambdaExpression>(*lambda_expr_copy), depth,
+                       bind_lambda_function, capture_child_types,
+                       bind_lambda_result);
   }
 
   // successfully bound: keep the bound lambda alongside the other bound
@@ -1018,7 +872,7 @@ BindResult ExpressionBinder::BindLambdaFunction(
     downCast<BoundLambdaExpression>(*children[lambda_expr_idx]);
   auto captured_body = CaptureLambdaColumns(
     bound_lambda_expr, bound_lambda_expr.LambdaExprMutable(),
-    capture_bind_lambda, override_bind_lambda_context, capture_child_types);
+    &bind_lambda_function, capture_child_types);
   if (captured_body) {
     bound_lambda_expr.SetLambdaExpr(std::move(captured_body));
   }

@@ -13,6 +13,7 @@
 
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/validity_mask.hpp"
@@ -36,25 +37,29 @@ class WindowColumnCursor {
     inputs.InitializeScanChunk(scan, page);
   }
 
-  const INPUT_TYPE& operator[](idx_t row_idx) {
+  IRS_FORCE_INLINE const INPUT_TYPE& operator[](idx_t row_idx) {
     const auto offset = Seek(row_idx);
     return data[offset];
   }
 
-  bool RowIsValid(idx_t row_idx) {
+  IRS_FORCE_INLINE bool RowIsValid(idx_t row_idx) {
     const auto offset = Seek(row_idx);
     return validity->RowIsValid(offset);
   }
 
  private:
-  inline idx_t Seek(idx_t row_idx) {
-    if (!scan.Contains(row_idx)) {
-      inputs.Seek(row_idx, scan, page);
-      data = FlatVector::GetData<INPUT_TYPE>(page.data[0]);
-      validity = &FlatVector::ValidityMutable(page.data[0]);
+  IRS_FORCE_INLINE idx_t Seek(idx_t row_idx) {
+    if (!scan.Contains(row_idx)) [[unlikely]] {
+      LoadPage(row_idx);
     }
     D_ASSERT(scan.Contains(row_idx));
     return row_idx - scan.current_row_index;
+  }
+
+  IRS_NO_INLINE void LoadPage(idx_t row_idx) {
+    inputs.Seek(row_idx, scan, page);
+    data = FlatVector::GetData<INPUT_TYPE>(page.data[0]);
+    validity = &FlatVector::ValidityMutable(page.data[0]);
   }
 
   //! Windowed paging
@@ -74,7 +79,7 @@ struct WindowIncludedRows {
   const ValidityMask& filter_mask;
   WindowColumnCursor<INPUT_TYPE>& cursor;
 
-  bool operator()(idx_t row_idx) const {
+  IRS_FORCE_INLINE bool operator()(idx_t row_idx) const {
     return filter_mask.RowIsValid(row_idx) && cursor.RowIsValid(row_idx);
   }
 };

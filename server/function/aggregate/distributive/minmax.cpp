@@ -23,6 +23,7 @@
 #include "server/function/aggregate/minmax_n_helpers.hpp"
 #include "server/function/aggregate/operators.hpp"
 #include "server/function/aggregate/sort_key_helpers.hpp"
+#include "server/function/aggregate/value_access.hpp"
 #include "server/function/aggregate_state_layout.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
@@ -436,14 +437,9 @@ void SpecializeMinMaxNFunction(PhysicalType arg_type,
   irs::ResolveOr<NumericTypes::With<bool, string_t>>(
     arg_type,
     [&]<typename T> {
-      SpecializeMinMaxNFunction<
-        std::conditional_t<std::is_same_v<T, string_t>, MinMaxStringValue,
-                           MinMaxFixedValue<T>>,
-        COMPARATOR>(function);
+      SpecializeMinMaxNFunction<PlainValue<T>, COMPARATOR>(function);
     },
-    [&] {
-      SpecializeMinMaxNFunction<MinMaxFallbackValue, COMPARATOR>(function);
-    });
+    [&] { SpecializeMinMaxNFunction<SortKeyValue, COMPARATOR>(function); });
 }
 
 template<typename COMPARATOR>

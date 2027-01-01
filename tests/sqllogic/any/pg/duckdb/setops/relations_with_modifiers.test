@@ -1,0 +1,164 @@
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3), (1), (2), (3);
+
+statement ok
+PREPARE projected AS SELECT i + 1 AS a, i + 2 AS b FROM integers ORDER BY i;
+
+query
+EXECUTE projected;
+----
+a	b
+2	3
+2	3
+3	4
+3	4
+4	5
+4	5
+
+query
+SELECT i + 1 AS i FROM (
+    SELECT i + 1 AS i FROM (
+        SELECT i + 1 AS i FROM (SELECT i + 1 AS i FROM integers) AS p1
+    ) AS p2
+) AS p3 ORDER BY 1;
+----
+i
+5
+5
+6
+6
+7
+7
+
+query
+EXECUTE projected;
+----
+a	b
+2	3
+2	3
+3	4
+3	4
+4	5
+4	5
+
+statement ok
+CREATE VIEW filtered AS SELECT i + 1 AS a, i * 10 AS b FROM integers WHERE i <> 2;
+
+query
+SELECT a, a + 1 AS c, b FROM filtered WHERE a = 2 OR a = 4 ORDER BY a DESC, a ASC;
+----
+a	c	b
+4	5	30
+4	5	30
+2	3	10
+2	3	10
+
+query
+SELECT DISTINCT b FROM filtered ORDER BY b LIMIT 1 OFFSET 1;
+----
+b
+30
+
+query
+SELECT i FROM integers EXCEPT ALL SELECT i FROM integers WHERE i = 2 ORDER BY i;
+----
+i
+1
+1
+3
+3
+
+query
+SELECT i FROM integers INTERSECT ALL SELECT i FROM integers WHERE i = 2 ORDER BY i;
+----
+i
+2
+2
+
+query
+SELECT i::SMALLINT AS s, i::INTEGER AS n, i::BIGINT AS b, i::VARCHAR AS txt FROM integers
+UNION ALL
+SELECT (i + 10)::SMALLINT, (i + 10)::INTEGER, (i + 10)::BIGINT, (i + 10)::VARCHAR FROM integers
+ORDER BY s;
+----
+s	n	b	txt
+1	1	1	1
+1	1	1	1
+2	2	2	2
+2	2	2	2
+3	3	3	3
+3	3	3	3
+11	11	11	11
+11	11	11	11
+12	12	12	12
+12	12	12	12
+13	13	13	13
+13	13	13	13
+
+statement ok
+CREATE VIEW pairs AS SELECT * FROM (VALUES (1, 10), (2, 5), (3, 4)) AS v(i, j);
+
+statement ok
+CREATE VIEW doubled AS SELECT * FROM pairs UNION ALL SELECT * FROM pairs;
+
+query
+SELECT * FROM (SELECT * FROM doubled ORDER BY i LIMIT 4) AS first_four ORDER BY j LIMIT 2;
+----
+i	j
+2	5
+2	5
+
+query
+SELECT * FROM (SELECT * FROM doubled WHERE i < 3) AS small WHERE j = 5 ORDER BY i;
+----
+i	j
+2	5
+2	5
+
+query
+SELECT DISTINCT * FROM (SELECT DISTINCT * FROM (SELECT DISTINCT * FROM doubled) AS a) AS b
+ORDER BY j DESC LIMIT 2;
+----
+i	j
+1	10
+2	5
+
+query
+SELECT DISTINCT * FROM (SELECT DISTINCT * FROM (SELECT * FROM doubled ORDER BY j DESC LIMIT 2) AS a) AS b
+ORDER BY i;
+----
+i	j
+1	10
+
+query
+SELECT DISTINCT * FROM (SELECT * FROM doubled UNION ALL SELECT * FROM doubled) AS q ORDER BY i;
+----
+i	j
+1	10
+2	5
+3	4
+
+query
+SELECT * FROM doubled INTERSECT ALL SELECT * FROM doubled ORDER BY i;
+----
+i	j
+1	10
+1	10
+2	5
+2	5
+3	4
+3	4
+
+query
+SELECT * FROM doubled EXCEPT ALL SELECT * FROM doubled ORDER BY i;
+----
+i	j
+
+statement error (?i)(each UNION query must have the same number of columns|same number of result columns)
+VALUES (1, 2), (3, 4) UNION ALL VALUES (1);
+
+statement error (?i)(UNION types date and numeric cannot be matched|Unimplemented type for cast|cannot combine types)
+VALUES (DATE '1992-01-01', 2) UNION ALL VALUES (3.0, 'hello');

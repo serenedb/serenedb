@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -30,8 +31,9 @@ struct keyword_categories_t {  // NOLINT
 
   static constexpr keyword_categories_t CreateCategory(idx_t category_id) {
     if (category_id >= MAX_CATEGORY_ID) {
-      throw InvalidInputException(
-        "Keyword category ID must be between 0 and %llu", MAX_CATEGORY_ID - 1);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Keyword category ID must be between 0 and ",
+                              MAX_CATEGORY_ID - 1));
     }
     return keyword_categories_t(
       static_cast<UNDERLYING_TYPE>(UNDERLYING_TYPE(1) << category_id));

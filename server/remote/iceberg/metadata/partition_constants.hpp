@@ -28,6 +28,10 @@ struct IcebergPartitionConstants {
     int32_t field_id, const IcebergTableSchema& schema,
     const IcebergTableMetadataSchemas& schemas);
 
+  static const LogicalType& GetSourceType(
+    const IcebergPartitionSpecField& field, const IcebergTableSchema& schema,
+    const IcebergTableMetadata& metadata);
+
   //! The last spec field for a source wins, including non-identity transforms.
   static irs::containers::FlatHashMap<int32_t, Value> Resolve(
     int32_t spec_id, std::span<const IcebergPartitionInfo> partition_values,

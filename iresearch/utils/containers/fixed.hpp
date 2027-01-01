@@ -29,7 +29,6 @@
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::containers {
@@ -127,17 +126,7 @@ class Fixed<T, 0> {
 
   template<typename Init>
   Fixed(size_t size, Init&& init) {
-    if (size == 0) {
-      return;
-    }
-    std::allocator<T> alloc;
-    T* const data = alloc.allocate(size);
-    size_t built = 0;
-    absl::Cleanup release = [&] {
-      std::destroy_n(data, built);
-      alloc.deallocate(data, size);
-    };
-    while (built != size) {
+    Build(size, [&](T* data, size_t& built) {
       if constexpr (kDefaultInit<T>) {
         ::new (static_cast<void*>(data + built)) T;
       } else {
@@ -145,35 +134,19 @@ class Fixed<T, 0> {
       }
       ++built;
       init(data[built - 1], built - 1);
-    }
-    std::move(release).Cancel();
-    _data = data;
-    _size = size;
+    });
   }
 
   template<typename Args>
   Fixed(size_t size, std::piecewise_construct_t, Args&& args) {
-    if (size == 0) {
-      return;
-    }
-    std::allocator<T> alloc;
-    T* const data = alloc.allocate(size);
-    size_t built = 0;
-    absl::Cleanup release = [&] {
-      std::destroy_n(data, built);
-      alloc.deallocate(data, size);
-    };
-    while (built != size) {
+    Build(size, [&](T* data, size_t& built) {
       std::apply(
         [&](auto&&... one) {
           std::construct_at(data + built, std::forward<decltype(one)>(one)...);
         },
         args(built));
       ++built;
-    }
-    std::move(release).Cancel();
-    _data = data;
-    _size = size;
+    });
   }
 
   Fixed(Fixed&& rhs) noexcept
@@ -227,6 +200,28 @@ class Fixed<T, 0> {
   const T* end() const noexcept { return _data + _size; }
 
  private:
+  //! `make` builds the next element and counts it, the ones that are counted
+  //! are destroyed again when it fails
+  template<typename Make>
+  void Build(size_t size, Make&& make) {
+    if (size == 0) {
+      return;
+    }
+    std::allocator<T> alloc;
+    T* const data = alloc.allocate(size);
+    size_t built = 0;
+    absl::Cleanup release = [&] {
+      std::destroy_n(data, built);
+      alloc.deallocate(data, size);
+    };
+    while (built != size) {
+      make(data, built);
+    }
+    std::move(release).Cancel();
+    _data = data;
+    _size = size;
+  }
+
   void Release() noexcept {
     if (!_data) {
       return;

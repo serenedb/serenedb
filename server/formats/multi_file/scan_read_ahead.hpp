@@ -22,7 +22,7 @@
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/async_result.hpp"
@@ -40,7 +40,7 @@ class ReadAheadJobCompletion {
  public:
   //! Arm the completion for one I/O task, only called before the job becomes
   //! visible to other threads
-  void AddIOTask();
+  void AddIOTask() { ++pending_io_tasks; }
   //! Mark one I/O task as completed, waking the scan task when it was the last
   //! one
   void FinishIOTask();
@@ -117,7 +117,7 @@ class MemoryHold {
 
 //! Base of the job types driven by ScanReadAhead
 struct ScanReadAheadJob {
-  virtual ~ScanReadAheadJob();
+  virtual ~ScanReadAheadJob() = default;
 
   bool TryAdmit() {
     if (!waits_for) {
@@ -241,7 +241,9 @@ class ScanReadAhead {
                                   std::unique_ptr<ScanReadAheadJob>& job);
 
   //! Push an error onto the async executor
-  void PushError(ErrorData error);
+  void PushError(irs::pg::SqlErrorData error) {
+    executor->PushError(std::move(error));
+  }
 
   //! Schedule a file-open closure on the async pool, opening files ahead of
   //! decoding cancel_fn runs instead when the open is retired without running,
@@ -250,7 +252,9 @@ class ScanReadAhead {
                         std::function<void()> cancel_fn);
   //! Whether another file-open may be scheduled without exceeding the
   //! open-ahead window
-  bool CanScheduleOpen(idx_t files_open_ahead) const;
+  bool CanScheduleOpen(idx_t files_open_ahead) const {
+    return files_open_ahead < open_window;
+  }
   //! Run one queued async task inline, returns false when none is queued
   bool TryRunPendingTask();
   //! Throw the first error recorded on the async executor, if there is one
@@ -259,7 +263,7 @@ class ScanReadAhead {
   //! Cancel the tasks that have not started yet and wait for the ones that are
   //! running. The scheduled closures reference the scan they were scheduled
   //! for, so they must not outlive it
-  void CancelAndDrain();
+  void CancelAndDrain() { executor->CancelAndDrain(); }
   void SkipBatch(idx_t batch_index);
 
  private:
@@ -285,7 +289,7 @@ class ScanReadAhead {
   //! Check if scan is done, i.e., no more jobs to do
   bool IsDone() const;
   //! Whether any thread holds a reserved slot it has not pushed a job for yet
-  bool HasActiveProducers() const;
+  bool HasActiveProducers() const { return active_producers.load() > 0; }
   //! Pop the oldest queued job, unless it has to wait for memory that other
   //! threads hold
   std::unique_ptr<ScanReadAheadJob> ClaimJob(bool& waits_for_memory);

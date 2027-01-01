@@ -81,14 +81,9 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformTruncateStatement(
 }
 
 std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformTruncateTarget(
-  PEGTransformer& transformer, const std::optional<bool>& truncate_only,
-  std::unique_ptr<BaseTableRef> base_table_name,
+  PEGTransformer& transformer, std::unique_ptr<BaseTableRef> base_table_name,
   const std::optional<bool>& truncate_star) {
   return base_table_name;
-}
-
-bool PEGTransformerFactory::TransformTruncateOnly(PEGTransformer& transformer) {
-  return true;
 }
 
 bool PEGTransformerFactory::TransformTruncateStar(PEGTransformer& transformer) {

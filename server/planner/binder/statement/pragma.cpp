@@ -76,13 +76,13 @@ BoundStatement Binder::Bind(PragmaStatement& statement) {
   const auto& overloads =
     pragma->As<sdb::catalog::PragmaFunctionDefinition>().functions;
   FunctionParameters parameters;
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   const auto chosen = FunctionBinder{*this}.BindFunction(
     info.name, overloads, positional, named, parameters.values,
     parameters.named_parameters, error);
   if (!chosen.IsValid()) {
-    error.AddQueryLocation(statement.stmt_location);
-    error.Throw();
+    SetLocation(*error, statement.stmt_location);
+    irs::ThrowSqlError(std::move(*error));
   }
   const auto& function = *overloads.GetFunctionByOffset(chosen.GetIndex());
   if (function.query) {

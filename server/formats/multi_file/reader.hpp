@@ -32,7 +32,6 @@ class TableFunctionSet;
 class TableFunctionFileReaderOptions;
 class TableFunctionMultiFileWrapper;
 class TableFilterSet;
-class LogicalGet;
 class Expression;
 class ClientContext;
 class DataChunk;
@@ -114,7 +113,7 @@ struct MultiFileReader {
   static constexpr const char* FILE_PATH_FIELD = "filename";
 
  public:
-  virtual ~MultiFileReader();
+  virtual ~MultiFileReader() = default;
 
   //! Create a MultiFileReader for a specific TableFunction, using its function
   //! name for errors
@@ -164,7 +163,9 @@ struct MultiFileReader {
   //! Shorthand for ParseFileList + CreateFileList
   std::shared_ptr<MultiFileList> CreateFileList(
     ClientContext& context, const Value& input,
-    const FileGlobInput& glob_input = FileGlobOptions::DISALLOW_EMPTY);
+    const FileGlobInput& glob_input = FileGlobOptions::DISALLOW_EMPTY) {
+    return CreateFileList(context, ParseFileList(input), glob_input);
+  }
 
   //! Parse the named parameters of a multi-file reader
   //! Parse an option of a COPY ... FROM that the multi-file reader handles
@@ -178,11 +179,17 @@ struct MultiFileReader {
   virtual std::unique_ptr<MultiFileList> ComplexFilterPushdown(
     ClientContext& context, MultiFileList& files,
     const MultiFileOptions& options, MultiFilePushdownInfo& info,
-    std::vector<std::unique_ptr<Expression>>& filters);
+    std::vector<std::unique_ptr<Expression>>& filters) {
+    return PruneFiles(context, files, options, info, filters);
+  }
   virtual std::unique_ptr<MultiFileList> DynamicFilterPushdown(
-    const MultiFileList& files, MultiFileDynamicPushdownInfo& pushdown_info);
+    const MultiFileList& files, MultiFileDynamicPushdownInfo& pushdown_info) {
+    return PruneFiles(files, pushdown_info);
+  }
   virtual std::unique_ptr<NodeStatistics> GetCardinality(
-    const MultiFileList& files);
+    const MultiFileList& files) {
+    return nullptr;
+  }
   //! Try to use the MultiFileReader for binding. Returns true if a bind could
   //! be made, returns false if the MultiFileReader can not perform the bind and
   //! binding should be performed on 1 or more files in the MultiFileList
@@ -314,7 +321,9 @@ struct MultiFileReader {
     const idx_t column_id, const LogicalType& type,
     MultiFileLocalIndex local_index);
 
-  virtual std::unique_ptr<MultiFileReader> Copy() const;
+  virtual std::unique_ptr<MultiFileReader> Copy() const {
+    return CreateDefault(function_name.GetIdentifierName());
+  }
 
   FileGlobInput GetGlobInput(TableFunctionMultiFileWrapper& interface);
 

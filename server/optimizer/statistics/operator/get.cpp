@@ -137,7 +137,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
 
     if (stats) {
       ColumnBinding binding(get.table_index, ProjectionIndex(i));
-      statistics_map.insert(std::make_pair(binding, std::move(stats)));
+      statistics_map.emplace(binding, std::move(stats));
     }
   }
   // push table filters into the statistics
@@ -169,9 +169,9 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
         removed_expressions = true;
         break;
       case FilterPropagateResult::FILTER_TRUE_OR_NULL: {
-        auto not_null = ExpressionFilter::CreateNullCheckExpression(
-          std::make_unique<BoundReferenceExpression>(stats.GetType(), 0ULL),
-          ExpressionType::OPERATOR_IS_NOT_NULL);
+        auto not_null = std::make_unique<BoundOperatorExpression>(
+          ExpressionType::OPERATOR_IS_NOT_NULL,
+          std::make_unique<BoundReferenceExpression>(stats.GetType(), 0ULL));
         get.table_filters.SetFilterByColumnIndex(
           table_filter_column,
           std::make_unique<ExpressionFilter>(std::move(not_null)));

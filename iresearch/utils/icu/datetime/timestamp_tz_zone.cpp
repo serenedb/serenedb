@@ -21,14 +21,14 @@
 #include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
 
 #include <atomic>
-#include <cstring>
 #include <utility>
 
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/icu/datetime/tz_calendar.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 
 namespace duckdb {
 
@@ -41,8 +41,6 @@ TimestampTzZone::TimestampTzZone(std::shared_ptr<const ZoneLUT> lut_p,
     time_zone(std::move(time_zone_p)),
     calendar(std::move(calendar_p)),
     id(next_zone_id.fetch_add(1, std::memory_order_relaxed)) {}
-
-TimestampTzZone::~TimestampTzZone() = default;
 
 std::shared_ptr<const TimestampTzZone> TimestampTzZone::ForTimeZone(
   const TimeZone& time_zone) {
@@ -57,7 +55,7 @@ std::shared_ptr<const TimestampTzZone> TimestampTzZone::ForTimeZone(
 std::shared_ptr<const TimestampTzZone> TimestampTzZone::ForCalendar(
   const Calendar& calendar) {
   const auto& time_zone = calendar.GetTimeZone();
-  if (strcmp(calendar.GetType(), "gregorian") == 0) {
+  if (calendar.IsGregorian()) {
     return ForTimeZone(time_zone);
   }
   return std::make_shared<TimestampTzZone>(
@@ -67,7 +65,7 @@ std::shared_ptr<const TimestampTzZone> TimestampTzZone::ForCalendar(
 
 std::shared_ptr<const TimestampTzZone> TimestampTzZone::WithoutTable(
   const Calendar& calendar) {
-  const bool gregorian = strcmp(calendar.GetType(), "gregorian") == 0;
+  const bool gregorian = calendar.IsGregorian();
   return std::make_shared<TimestampTzZone>(
     nullptr, std::shared_ptr<const TimeZone>(calendar.GetTimeZone().Copy()),
     gregorian ? nullptr : std::shared_ptr<const Calendar>(calendar.Copy()));

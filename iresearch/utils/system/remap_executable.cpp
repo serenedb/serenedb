@@ -26,6 +26,7 @@
 #include <absl/debugging/internal/symbolize.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
+#include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
@@ -35,7 +36,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <span>
 #include <string>
 #include <string_view>
@@ -44,6 +44,7 @@
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 
 #if defined(__linux__)
 #include <cxxabi.h>
@@ -101,12 +102,10 @@ std::vector<Mapping> ExecutableMappings(std::string_view exe) {
   if (exe.empty()) {
     return mappings;
   }
-  std::ifstream maps{"/proc/self/maps"};
-  std::string line;
-  while (std::getline(maps, line)) {
+  const auto maps = ReadFile("/proc/self/maps").value_or("");
+  for (const std::string_view line : absl::StrSplit(maps, '\n')) {
     const auto path_at = line.find('/');
-    if (path_at == std::string::npos ||
-        line.compare(path_at, std::string::npos, exe) != 0) {
+    if (path_at == std::string_view::npos || line.substr(path_at) != exe) {
       continue;
     }
     const auto* const line_end = line.data() + line.size();
@@ -276,22 +275,6 @@ class ElfFile {
   bool _valid = false;
 };
 
-bool WriteFile(const std::string& path, std::string_view data) {
-  const int fd =
-    open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-  if (fd < 0) {
-    return false;
-  }
-  while (!data.empty()) {
-    const auto written = write(fd, data.data(), data.size());
-    if (written <= 0) {
-      break;
-    }
-    data.remove_prefix(static_cast<size_t>(written));
-  }
-  return close(fd) == 0 && data.empty();
-}
-
 void LinkPerfMap(const std::string& exe, const Mapping& text) {
   struct stat file{};
   const ElfFile elf{exe, text};
@@ -316,10 +299,7 @@ void LinkPerfMap(const std::string& exe, const Mapping& text) {
     if (lines.empty()) {
       return;
     }
-    const auto temp = absl::StrFormat("%s.%d", cached, getpid());
-    if (!WriteFile(temp, lines) ||
-        std::rename(temp.c_str(), cached.c_str()) != 0) {
-      std::filesystem::remove(temp, ignored);
+    if (!ReplaceFile(cached, lines, 0644)) {
       return;
     }
   }

@@ -36,8 +36,6 @@ inline constexpr LevelRange kBrotliLevels{.min = 1, .max = 6};
 inline constexpr LevelRange kDeflateLevels{.min = 1, .max = 9};
 inline constexpr LevelRange kLz4Levels{.min = 0, .max = 9};
 
-[[noreturn]] void ThrowCodecError(std::string_view coding,
-                                  std::string_view detail);
 [[noreturn]] void ThrowCorrupt(std::string_view coding,
                                std::string_view detail);
 

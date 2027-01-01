@@ -42,6 +42,7 @@
 #include "server/execution/index_scan/function.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
 #include "server/optimizer/expression_heuristics.hpp"
 #include "server/planner/filter/expression_filter.hpp"
@@ -273,8 +274,7 @@ double ScanUnits::Progress() const noexcept {
   if (Size() == 0) {
     return -1;
   }
-  const auto done = std::min(_done.load(std::memory_order_relaxed), Size());
-  return 100.0 * static_cast<double>(done) / static_cast<double>(Size());
+  return duckdb::Percent(_done.load(std::memory_order_relaxed), Size());
 }
 
 namespace {

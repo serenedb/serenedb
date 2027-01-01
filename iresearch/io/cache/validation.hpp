@@ -31,7 +31,9 @@ struct FileVersion {
 struct CacheValidationInfo {
   //! Whether the backend explicitly prohibits reuse. Validators cannot make
   //! such an entry reusable.
-  bool IsCacheReuseProhibited() const;
+  bool IsCacheReuseProhibited() const {
+    return cache_valid_until && *cache_valid_until == timestamp_t::ninfinity();
+  }
   //! Whether the freshness deadline has passed, including explicitly stale
   //! entries. An ordinarily expired entry can still be revalidated using
   //! validators.

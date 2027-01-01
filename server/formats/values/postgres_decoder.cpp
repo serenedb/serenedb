@@ -23,36 +23,18 @@
 #include <bit>
 #include <cstdint>
 #include <exception>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/flat.hpp"
-#include "server/formats/copy/options.hpp"
 #include "server/formats/values/deserialize.hpp"
 #include "server/formats/values/input_error.hpp"
 
 namespace irs::pg {
 namespace {
-
-duckdb::ErrorData DecodeError(const std::exception_ptr& error) {
-  try {
-    std::rethrow_exception(error);
-  } catch (const std::exception& e) {
-    const auto sql = irs::pg::ToSqlError(e);
-    std::string sqlstate;
-    sqlstate.resize_and_overwrite(irs::pg::kSqlStateSize,
-                                  [&](char* out, size_t) {
-                                    irs::pg::UnpackSqlState(out, sql.errcode);
-                                    return irs::pg::kSqlStateSize;
-                                  });
-    return duckdb::ErrorData{
-      duckdb::CopyError(sqlstate, sql.errmsg, {}, sql.errdetail, sql.errhint)};
-  }
-}
 
 class PostgresDecoder final : public duckdb::ValueDecoder {
  public:
@@ -67,7 +49,7 @@ class PostgresDecoder final : public duckdb::ValueDecoder {
   }
 
   bool Decode(duckdb::Vector& text, duckdb::Vector& out, duckdb::idx_t offset,
-              duckdb::idx_t count, duckdb::ErrorData& error) final {
+              duckdb::idx_t count, SqlErrorData& error) final {
     duckdb::UnifiedVectorFormat format;
     text.ToUnifiedFormat(format);
     const auto* values =
@@ -93,10 +75,10 @@ class PostgresDecoder final : public duckdb::ValueDecoder {
           word * 64 + static_cast<size_t>(std::countr_zero(bits));
         duckdb::FlatVector::SetNull(out, offset + row, true);
         if (std::exchange(first, false)) {
-          error = DecodeError(_dctx.column_error
-                                ? _dctx.column_error
-                                : pg::InputError(_context, _type, _fields[row],
-                                                 _dctx.column_failure));
+          error = ToSqlError(_dctx.column_error
+                               ? _dctx.column_error
+                               : pg::InputError(_context, _type, _fields[row],
+                                                _dctx.column_failure));
         }
       }
     }

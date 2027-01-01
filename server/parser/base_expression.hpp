@@ -11,6 +11,10 @@
 
 #pragma once
 
+#include <concepts>
+#include <memory>
+#include <utility>
+
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/utils/error/query_location.hpp"
@@ -76,14 +80,6 @@ class BaseExpression {
   //! The expression class of the node
   ExpressionClass expression_class;
 
- protected:
-  //! Sets the class of the expression unsafely. In general expressions are
-  //! immutable and should not be changed after creation. Only use this if you
-  //! know what you are doing.
-  void SetExpressionClassUnsafe(ExpressionClass new_class) {
-    expression_class = new_class;
-  }
-
  public:
   //! Returns true if this expression is an aggregate or not.
   /*!
@@ -124,16 +120,19 @@ class BaseExpression {
   }
   bool operator==(const BaseExpression& rhs) const { return Equals(rhs); }
 
-  virtual void Verify() const;
+  template<typename H, std::derived_from<BaseExpression> T>
+  friend H AbslHashValue(H state, const std::unique_ptr<T>& expr) {
+    return expr ? H::combine(std::move(state), *expr)
+                : H::combine(std::move(state), nullptr);
+  }
+
+  virtual void Verify() const {}
 
  public:
   template<typename T>
   bool AllowsDownCast() const {
     return expression_class == T::TYPE;
   }
-
- protected:
-  virtual hash_t NodeHash() const = 0;
 };
 
 struct ExpressionNameFormatter {

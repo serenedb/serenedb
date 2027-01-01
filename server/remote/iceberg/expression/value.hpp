@@ -53,7 +53,7 @@ struct DeserializeResult {
 struct SerializeResult {
  public:
   SerializeResult(const LogicalType& column_type, Value serialized_value)
-    : original_type(column_type), value(serialized_value) {}
+    : original_type(column_type), value(std::move(serialized_value)) {}
 
   SerializeResult() : original_type(LogicalType::INVALID), value(Value()) {}
 
@@ -87,9 +87,17 @@ struct IcebergValue {
   IcebergValue() = delete;
 
  public:
-  //! Convert a decoded manifest partition value to its source column type.
-  static Value TransformPartitionValue(const Value& value,
-                                       const LogicalType& type);
+  static bool IsNaN(const Value& value) {
+    switch (value.type().id()) {
+      case LogicalTypeId::FLOAT:
+        return Value::IsNan(value.GetValueUnsafe<float>());
+      case LogicalTypeId::DOUBLE:
+        return Value::IsNan(value.GetValueUnsafe<double>());
+      default:
+        return false;
+    }
+  }
+
   //! Pass 'bound' when deserializing a lower/upper bound: invalid UTF-8 string
   //! bounds are then repaired where possible.
   static DeserializeResult DeserializeValue(
@@ -99,7 +107,7 @@ struct IcebergValue {
                                         const LogicalType& column_type,
                                         SerializeBound bound_type);
   static SerializeResult SerializeValue(
-    Value input_value, const LogicalType& column_type,
+    const Value& input_value, const LogicalType& column_type,
     SerializeBound bound_type,
     const IcebergMetricsConfig& metrics_config = IcebergMetricsConfig());
   static std::string_view TruncateString(

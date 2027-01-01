@@ -1,0 +1,111 @@
+# ORDER BY x USING < and USING > are ASC and DESC.
+statement ok
+CREATE TABLE obu (a INT, b TEXT);
+
+
+statement ok
+INSERT INTO obu VALUES (2, 'x'), (1, 'y'), (3, 'x'), (2, 'a');
+
+
+query
+SELECT a, b FROM obu ORDER BY a USING >, b USING <;
+----
+a	b
+3	x
+2	a
+2	x
+1	y
+
+
+query
+SELECT a, b FROM obu ORDER BY b USING OPERATOR(pg_catalog.>), 1 USING OPERATOR(<) NULLS FIRST;
+----
+a	b
+1	y
+2	x
+3	x
+2	a
+
+
+query
+SELECT a FROM (SELECT a FROM obu UNION SELECT NULL) u ORDER BY a USING > NULLS LAST;
+----
+a
+3
+2
+1
+NULL
+
+
+query
+SELECT a FROM (SELECT a FROM obu UNION SELECT NULL) u ORDER BY a USING < NULLS FIRST LIMIT 2;
+----
+a
+NULL
+1
+
+
+query
+SELECT string_agg(a::TEXT, ',' ORDER BY a USING >, b) AS all_of_them, mode() WITHIN GROUP (ORDER BY a USING >) AS most FROM obu;
+----
+all_of_them	most
+3,2,2,1	2
+
+
+query
+SELECT a, b, row_number() OVER (PARTITION BY b ORDER BY a USING >) AS n, first_value(a) OVER w AS first FROM obu WINDOW w AS (ORDER BY a USING >) ORDER BY b, n;
+----
+a	b	n	first
+2	a	1	3
+3	x	1	3
+2	x	2	3
+1	y	1	3
+
+
+statement ok
+CREATE VIEW obu_v AS SELECT a, b FROM obu ORDER BY a USING >, b;
+
+
+query
+SELECT * FROM obu_v LIMIT 2;
+----
+a	b
+3	x
+2	a
+
+
+query
+SELECT pg_get_viewdef('obu_v') LIKE '%a DESC%' AS as_desc;
+----
+as_desc
+t
+
+
+statement error
+SELECT a FROM obu ORDER BY a USING =;
+----
+db error: ERROR: operator = is not a valid ordering operator
+HINT: Ordering operators must be "<" or ">" members of btree operator families.
+
+
+statement error
+SELECT string_agg(b, ',' ORDER BY a USING OPERATOR(pg_catalog.>=)) FROM obu;
+----
+db error: ERROR: operator >= is not a valid ordering operator
+HINT: Ordering operators must be "<" or ">" members of btree operator families.
+
+
+statement error (42601)
+SELECT a FROM obu ORDER BY a USING;
+
+
+statement error (42601)
+SELECT a FROM obu ORDER BY a DESC USING >;
+
+
+statement ok
+DROP VIEW obu_v;
+
+
+statement ok
+DROP TABLE obu;

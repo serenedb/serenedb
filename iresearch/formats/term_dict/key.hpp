@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/string/string.hpp"
 

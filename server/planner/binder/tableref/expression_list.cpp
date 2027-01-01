@@ -103,8 +103,7 @@ BoundStatement Binder::Bind(ExpressionListRef& expr) {
       }
     }
     // now loop over the lists and select the max logical type
-    for (idx_t list_idx = 0; list_idx < values.size(); list_idx++) {
-      auto& list = values[list_idx];
+    for (auto& list : values) {
       for (idx_t val_idx = 0; val_idx < list.size(); val_idx++) {
         if (!should_infer[val_idx]) {
           continue;
@@ -121,8 +120,7 @@ BoundStatement Binder::Bind(ExpressionListRef& expr) {
     }
     // finally do another loop over the expressions and add casts where required
     std::vector<idx_t> warned_about_scale_reduction(result.types.size(), false);
-    for (idx_t list_idx = 0; list_idx < values.size(); list_idx++) {
-      auto& list = values[list_idx];
+    for (auto& list : values) {
       for (idx_t val_idx = 0; val_idx < list.size(); val_idx++) {
         if (!should_infer[val_idx]) {
           continue;

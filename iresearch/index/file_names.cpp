@@ -35,7 +35,7 @@
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/index/segment/meta.hpp"
 #include "iresearch/index/segment/reader.hpp"
-#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 
 namespace irs {
 namespace {
@@ -111,10 +111,12 @@ bool ParseSegmentId(std::string_view name, uint64_t& id) noexcept {
       (name.size() != kDigits && name[kDigits] != '.')) {
     return false;
   }
-  const auto* begin = name.data();
-  const auto* end = begin + kDigits;
-  const auto [ptr, ec] = fast_float::from_chars(begin, end, id, 16);
-  return ec == std::errc{} && ptr == end;
+  const auto parsed = ParseNumber<uint64_t>(name.substr(0, kDigits), 16);
+  if (!parsed) {
+    return false;
+  }
+  id = *parsed;
+  return true;
 }
 
 }  // namespace irs

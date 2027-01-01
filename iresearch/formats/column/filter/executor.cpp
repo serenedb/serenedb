@@ -12,24 +12,29 @@
 #include "iresearch/formats/column/filter/executor.hpp"
 
 #include "iresearch/formats/column/filter/boolean_cache.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
 bool FilterExecutor::FilterValue(const_data_ptr_t value, bool valid) {
-  throw InternalException(
-    "FilterValue called on a filter executor that does not filter single "
-    "values");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("FilterValue called on a filter executor that does "
+                          "not filter single values"));
 }
 
 void FilterExecutor::FilterMask(Vector& vector, idx_t count, uint64_t* mask) {
-  throw InternalException(
-    "FilterMask called on a filter executor that does not filter masks");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG(
+      "FilterMask called on a filter executor that does not filter masks"));
 }
 
 std::unique_ptr<TableFilterCache> FilterExecutor::CreateCache(Vector& values,
                                                               idx_t count) {
-  throw InternalException("Filter executor does not support cached evaluation");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Filter executor does not support cached evaluation"));
 }
 
 std::unique_ptr<TableFilterCache> FilterExecutor::CreateBooleanCache(

@@ -1,0 +1,145 @@
+# Groups, optional parts at an end and repeated anchors of a constant pattern, and the same patterns read from a column.
+
+statement ok
+CREATE TABLE rop (id INT, s TEXT);
+
+
+statement ok
+INSERT INTO rop VALUES
+  (1, ''), (2, 'abc'), (3, 'xabc'), (4, 'xxabc'), (5, 'abcx'), (6, 'abcxx'), (7, 'xabcx'), (8, 'zzabcz'), (9, 'ab'), (10, 'ac'),
+  (11, 'axbc'), (12, 'bbc'), (13, 'a_c'), (14, 'yya_cqq'), (15, 'ABC'), (16, E'abc\n'), (17, E'\nabc'), (18, E'a\nb'), (19, 'äabc'), (20, NULL);
+
+
+query
+SELECT p AS pattern, ids FROM (
+  SELECT 1 AS i, '(abc)' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '(abc)'
+  UNION ALL SELECT 2 AS i, 'a(b)c' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ 'a(b)c'
+  UNION ALL SELECT 3 AS i, 'x?abc' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ 'x?abc'
+  UNION ALL SELECT 4 AS i, 'z{0,2}abcz*' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ 'z{0,2}abcz*'
+  UNION ALL SELECT 5 AS i, '(?:x|yy)?a_c(?:q+)?' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '(?:x|yy)?a_c(?:q+)?'
+  UNION ALL SELECT 6 AS i, '^(abc)' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '^(abc)'
+  UNION ALL SELECT 7 AS i, '^^abc' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '^^abc'
+  UNION ALL SELECT 8 AS i, '(?s).*^abc' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '(?s).*^abc'
+  UNION ALL SELECT 9 AS i, '^abcx?' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '^abcx?'
+  UNION ALL SELECT 10 AS i, '(abc)$' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '(abc)$'
+  UNION ALL SELECT 11 AS i, 'abc$$' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ 'abc$$'
+  UNION ALL SELECT 12 AS i, 'abc$.*' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ 'abc$.*'
+  UNION ALL SELECT 13 AS i, 'x?abc$' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ 'x?abc$'
+  UNION ALL SELECT 14 AS i, '^(abc)$' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '^(abc)$'
+  UNION ALL SELECT 15 AS i, '(?s)a(.*)x?b' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '(?s)a(.*)x?b'
+  UNION ALL SELECT 16 AS i, '^x?abc' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '^x?abc'
+  UNION ALL SELECT 17 AS i, 'abcx?$' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ 'abcx?$'
+  UNION ALL SELECT 18 AS i, 'ax?bc' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ 'ax?bc'
+  UNION ALL SELECT 19 AS i, '(?i)(abc)' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '(?i)(abc)'
+  UNION ALL SELECT 20 AS i, '(a|b)bc' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '(a|b)bc'
+  UNION ALL SELECT 21 AS i, '$$' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '$$'
+  UNION ALL SELECT 22 AS i, '$.*' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '$.*'
+  UNION ALL SELECT 23 AS i, '(?:)(?:)' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '(?:)(?:)'
+  UNION ALL SELECT 24 AS i, '^(?:)' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '^(?:)'
+  UNION ALL SELECT 25 AS i, '(?:)$' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '(?:)$'
+  UNION ALL SELECT 26 AS i, '' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ ''
+  UNION ALL SELECT 27 AS i, '^' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '^'
+  UNION ALL SELECT 28 AS i, '$' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '$'
+  UNION ALL SELECT 29 AS i, 'x*' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ 'x*'
+  UNION ALL SELECT 30 AS i, '(x?)' AS p, string_agg(id::text, ',' ORDER BY id) AS ids FROM rop WHERE s ~ '(x?)'
+) q ORDER BY i;
+----
+pattern	ids
+(abc)	2,3,4,5,6,7,8,16,17,19
+a(b)c	2,3,4,5,6,7,8,16,17,19
+x?abc	2,3,4,5,6,7,8,16,17,19
+z{0,2}abcz*	2,3,4,5,6,7,8,16,17,19
+(?:x|yy)?a_c(?:q+)?	13,14
+^(abc)	2,5,6,16
+^^abc	2,5,6,16
+(?s).*^abc	2,5,6,16
+^abcx?	2,5,6,16
+(abc)$	2,3,4,17,19
+abc$$	2,3,4,17,19
+abc$.*	2,3,4,17,19
+x?abc$	2,3,4,17,19
+^(abc)$	2
+(?s)a(.*)x?b	2,3,4,5,6,7,8,9,11,16,17,18,19
+^x?abc	2,3,5,6,7,16
+abcx?$	2,3,4,5,7,17,19
+ax?bc	2,3,4,5,6,7,8,11,16,17,19
+(?i)(abc)	2,3,4,5,6,7,8,15,16,17,19
+(a|b)bc	2,3,4,5,6,7,8,12,16,17,19
+$$	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+$.*	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+(?:)(?:)	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+^(?:)	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+(?:)$	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+(empty)	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+^	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+$	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+x*	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+(x?)	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+
+
+query
+SELECT p AS pattern, string_agg(id::text, ',' ORDER BY id) FILTER (WHERE s ~ p) AS ids
+FROM rop, (VALUES
+  (1, '(abc)'),
+  (2, 'a(b)c'),
+  (3, 'x?abc'),
+  (4, 'z{0,2}abcz*'),
+  (5, '(?:x|yy)?a_c(?:q+)?'),
+  (6, '^(abc)'),
+  (7, '^^abc'),
+  (8, '(?s).*^abc'),
+  (9, '^abcx?'),
+  (10, '(abc)$'),
+  (11, 'abc$$'),
+  (12, 'abc$.*'),
+  (13, 'x?abc$'),
+  (14, '^(abc)$'),
+  (15, '(?s)a(.*)x?b'),
+  (16, '^x?abc'),
+  (17, 'abcx?$'),
+  (18, 'ax?bc'),
+  (19, '(?i)(abc)'),
+  (20, '(a|b)bc'),
+  (21, '$$'),
+  (22, '$.*'),
+  (23, '(?:)(?:)'),
+  (24, '^(?:)'),
+  (25, '(?:)$'),
+  (26, ''),
+  (27, '^'),
+  (28, '$'),
+  (29, 'x*'),
+  (30, '(x?)')
+) AS c(i, p) GROUP BY i, p ORDER BY i;
+----
+pattern	ids
+(abc)	2,3,4,5,6,7,8,16,17,19
+a(b)c	2,3,4,5,6,7,8,16,17,19
+x?abc	2,3,4,5,6,7,8,16,17,19
+z{0,2}abcz*	2,3,4,5,6,7,8,16,17,19
+(?:x|yy)?a_c(?:q+)?	13,14
+^(abc)	2,5,6,16
+^^abc	2,5,6,16
+(?s).*^abc	2,5,6,16
+^abcx?	2,5,6,16
+(abc)$	2,3,4,17,19
+abc$$	2,3,4,17,19
+abc$.*	2,3,4,17,19
+x?abc$	2,3,4,17,19
+^(abc)$	2
+(?s)a(.*)x?b	2,3,4,5,6,7,8,9,11,16,17,18,19
+^x?abc	2,3,5,6,7,16
+abcx?$	2,3,4,5,7,17,19
+ax?bc	2,3,4,5,6,7,8,11,16,17,19
+(?i)(abc)	2,3,4,5,6,7,8,15,16,17,19
+(a|b)bc	2,3,4,5,6,7,8,12,16,17,19
+$$	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+$.*	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+(?:)(?:)	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+^(?:)	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+(?:)$	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+(empty)	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+^	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+$	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+x*	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+(x?)	1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19

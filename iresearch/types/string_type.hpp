@@ -16,11 +16,12 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <limits>
 #include <string_view>
+#include <utility>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/bits/read_within_page.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
@@ -38,15 +39,19 @@ struct string_t {
   static constexpr idx_t INLINE_BYTES = 12 * sizeof(char);
   static constexpr idx_t HEADER_SIZE = sizeof(uint32_t) + PREFIX_BYTES;
   static constexpr idx_t MAX_STRING_SIZE = std::numeric_limits<uint32_t>::max();
-  [[noreturn]] static void ThrowTooLarge(idx_t size);
+  [[noreturn]] static void ThrowTooLarge(idx_t size,
+                                         std::string_view function = {});
+  static uint32_t CheckedSize(idx_t size, std::string_view function = {}) {
+    if (size > MAX_STRING_SIZE) [[unlikely]] {
+      ThrowTooLarge(size, function);
+    }
+    return static_cast<uint32_t>(size);
+  }
   static string_t Unsafe(std::string_view data) {
     return string_t(data.data(), UnsafeNumericCast<uint32_t>(data.size()));
   }
   static string_t Safe(std::string_view data) {
-    if (data.size() > MAX_STRING_SIZE) {
-      ThrowTooLarge(data.size());
-    }
-    return Unsafe(data);
+    return string_t(data.data(), CheckedSize(data.size()));
   }
   static constexpr idx_t PREFIX_LENGTH = PREFIX_BYTES;
   static constexpr idx_t INLINE_LENGTH = INLINE_BYTES;
@@ -102,11 +107,6 @@ struct string_t {
 
   uint32_t GetPrefixIntegerComparable() const {
     return absl::big_endian::Load32(GetPrefix());
-  }
-
-  std::array<uint64_t, 2> GetInlinedWords() const {
-    D_ASSERT(IsInlined());
-    return {value.words[0] >> 32 | value.words[1] << 32, value.words[1] >> 32};
   }
 
   idx_t GetSize() const { return value.inlined.length; }
@@ -254,6 +254,20 @@ struct string_t {
   bool operator<=(const string_t& r) const { return !(r < *this); }
   bool operator>=(const string_t& r) const { return !(*this < r); }
 
+  template<typename H>
+  [[gnu::always_inline]] friend H AbslHashValue(H state,
+                                                const string_t& value) {
+    if constexpr (requires {
+                    H::combine_inline_string(std::move(state), nullptr);
+                  }) {
+      if (value.IsInlined()) {
+        return H::combine_inline_string(std::move(state),
+                                        const_data_ptr_cast(&value));
+      }
+    }
+    return H::combine(std::move(state), value.AsView());
+  }
+
  private:
   static constexpr auto INLINED_MASKS = [] {
     std::array<std::array<uint64_t, 2>, INLINE_BYTES + 1> masks{};
@@ -293,11 +307,3 @@ struct string_t {
 };
 
 }  // namespace duckdb
-namespace std {
-
-template<>
-struct hash<duckdb::string_t> {
-  size_t operator()(const duckdb::string_t& val) const { return Hash(val); }
-};
-
-}  // namespace std

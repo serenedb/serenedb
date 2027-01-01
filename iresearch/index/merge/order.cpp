@@ -44,7 +44,7 @@ bool MergeOrder::FinishStep() {
     ++_live[ids[row]];
   }
   if (end - _counted == kCheckpointRows) {
-    _checkpoints.insert(_checkpoints.end(), _live.begin(), _live.end());
+    _checkpoints.append_range(_live);
   }
   _counted = end;
   return _counted != Rows();

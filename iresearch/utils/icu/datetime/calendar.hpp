@@ -11,14 +11,16 @@
 
 #pragma once
 
+#include <array>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/icu/datetime/grego.hpp"
 #include "iresearch/utils/icu/datetime/timezone.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The fields of a calendar. The order matters: several computations resolve a
 //! range of fields.
@@ -69,6 +71,57 @@ enum class LimitType : uint8_t {
   MAXIMUM = 3,
 };
 
+//! The limits of a field, in the order of LimitType
+using FieldLimits = std::array<int32_t, 4>;
+using CalendarLimits = std::array<FieldLimits, CAL_FIELD_COUNT>;
+
+//! The limits in which the calendar systems differ
+struct SystemLimits {
+  FieldLimits era;
+  FieldLimits year;
+  FieldLimits month;
+  FieldLimits week_of_year;
+  FieldLimits date;
+  FieldLimits day_of_year;
+  FieldLimits day_of_week_in_month;
+  //! The week-based year has the limits of the extended year
+  FieldLimits extended_year;
+  FieldLimits ordinal_month;
+};
+
+//! Adds the limits that every calendar system shares. The limits of the week of
+//! a month are not among them, because they depend on what the first week is.
+consteval CalendarLimits LimitsOf(const SystemLimits& system) {
+  constexpr auto HOUR = int32_t(MILLIS_PER_HOUR);
+  CalendarLimits limits{};
+  limits[CAL_ERA] = system.era;
+  limits[CAL_YEAR] = system.year;
+  limits[CAL_MONTH] = system.month;
+  limits[CAL_WEEK_OF_YEAR] = system.week_of_year;
+  limits[CAL_DATE] = system.date;
+  limits[CAL_DAY_OF_YEAR] = system.day_of_year;
+  limits[CAL_DAY_OF_WEEK_IN_MONTH] = system.day_of_week_in_month;
+  limits[CAL_YEAR_WOY] = limits[CAL_EXTENDED_YEAR] = system.extended_year;
+  limits[CAL_ORDINAL_MONTH] = system.ordinal_month;
+  limits[CAL_DAY_OF_WEEK] = limits[CAL_DOW_LOCAL] = {1, 1, 7, 7};
+  limits[CAL_AM_PM] = limits[CAL_IS_LEAP_MONTH] = {0, 0, 1, 1};
+  limits[CAL_HOUR] = {0, 0, 11, 11};
+  limits[CAL_HOUR_OF_DAY] = {0, 0, 23, 23};
+  limits[CAL_MINUTE] = limits[CAL_SECOND] = {0, 0, 59, 59};
+  limits[CAL_MILLISECOND] = {0, 0, 999, 999};
+  limits[CAL_ZONE_OFFSET] = {-24 * HOUR, -16 * HOUR, 12 * HOUR, 30 * HOUR};
+  limits[CAL_DST_OFFSET] = {-HOUR, -HOUR, 2 * HOUR, 2 * HOUR};
+  limits[CAL_JULIAN_DAY] = {MIN_JULIAN, MIN_JULIAN, MAX_JULIAN, MAX_JULIAN};
+  limits[CAL_MILLISECONDS_IN_DAY] = {0, 0, 24 * HOUR - 1, 24 * HOUR - 1};
+  return limits;
+}
+
+//! The same limits for a system in which every year belongs to one era
+consteval CalendarLimits WithSingleEra(CalendarLimits limits) {
+  limits[CAL_ERA] = {};
+  return limits;
+}
+
 //! A calendar system combined with a time zone: converts between an instant and
 //! the fields (year, month, day, ...) that describe it, and performs arithmetic
 //! on those fields.
@@ -94,6 +147,9 @@ class Calendar {
   virtual std::unique_ptr<Calendar> Copy() const = 0;
   //! The name of the calendar system, e.g. "gregorian"
   virtual const char* GetType() const = 0;
+  bool IsGregorian() const {
+    return std::string_view{GetType()} == "gregorian";
+  }
 
   virtual const TimeZone& GetTimeZone() const = 0;
   virtual void SetTimeZone(std::unique_ptr<TimeZone> zone) = 0;
@@ -159,7 +215,9 @@ class FieldCalendar : public Calendar {
   bool HasFailed() const override { return failed; }
   void Set(CalendarField field, int32_t value) override;
   void Clear(CalendarField field) override;
-  void Add(CalendarField field, int32_t amount) override;
+  void Add(CalendarField field, int32_t amount) override {
+    AddChecked(field, amount);
+  }
   int32_t FieldDifference(int64_t target, CalendarField field) override;
 
   int32_t GetMaximum(CalendarField field) const override {
@@ -191,10 +249,12 @@ class FieldCalendar : public Calendar {
   //! Computes the era, year, month, day of month, day of year and extended year
   //! of a Julian day
   virtual void HandleComputeFields(int32_t julian_day) = 0;
-  //! The extended year that the currently set fields describe
-  virtual int32_t HandleGetExtendedYear() = 0;
-  //! The limit of a field in this calendar system
-  virtual int32_t HandleGetLimit(CalendarField field, LimitType type) const = 0;
+  //! The extended year that the currently set fields describe, which is the
+  //! year itself unless the system counts its years differently
+  virtual int32_t HandleGetExtendedYear() {
+    return InternalGet(NewerField(CAL_EXTENDED_YEAR, CAL_YEAR), 1);
+  }
+  virtual const CalendarLimits& GetLimits() const = 0;
   //! The month that a year starts with, for calendars that do not start at
   //! month 0
   virtual int32_t GetDefaultMonthInYear(int32_t eyear) const { return 0; }
@@ -207,7 +267,7 @@ class FieldCalendar : public Calendar {
   //! The order in which the fields that describe a date are tried, which a
   //! calendar system whose months are not identified by a number alone
   //! overrides
-  virtual ResolutionTable GetDatePrecedence() const;
+  virtual ResolutionTable GetDatePrecedence() const { return DATE_PRECEDENCE; }
 
   //! The value of a field without triggering a recomputation
   int32_t InternalGet(CalendarField field) const { return fields[field]; }
@@ -219,6 +279,17 @@ class FieldCalendar : public Calendar {
   void InternalSet(CalendarField field, int32_t value) {
     fields[field] = value;
     stamp[field] = STAMP_INTERNALLY_SET;
+  }
+  //! Sets the fields of a date in a system whose months follow one another
+  void SetDate(int32_t era, int32_t year, int32_t eyear, int32_t month,
+               int32_t dom, int32_t doy) {
+    InternalSet(CAL_ERA, era);
+    InternalSet(CAL_YEAR, year);
+    InternalSet(CAL_EXTENDED_YEAR, eyear);
+    InternalSet(CAL_MONTH, month);
+    InternalSet(CAL_ORDINAL_MONTH, month);
+    InternalSet(CAL_DATE, dom);
+    InternalSet(CAL_DAY_OF_YEAR, doy);
   }
   bool IsSet(CalendarField field) const { return stamp[field] != STAMP_UNSET; }
   //! The month of the current fields, which can be given as a month or as an
@@ -242,8 +313,24 @@ class FieldCalendar : public Calendar {
   //! Arithmetic that reports whether the result no longer fits, which the field
   //! resolution has to detect because a date that cannot be represented must
   //! not silently wrap around
-  static bool TryAdd(int32_t left, int32_t right, int32_t& result);
-  static bool TryMultiply(int32_t left, int32_t right, int32_t& result);
+  static bool TryAdd(int32_t left, int32_t right, int32_t& result) {
+    return !__builtin_add_overflow(left, right, &result);
+  }
+  static bool TryMultiply(int32_t left, int32_t right, int32_t& result) {
+    return !__builtin_mul_overflow(left, right, &result);
+  }
+  //! Moves a month outside of a year of twelve months into range, adjusting the
+  //! year with it. Fails if that year cannot be represented.
+  bool MoveMonthIntoYear(int32_t& eyear, int32_t& month) const {
+    if (month < 0 || month > 11) {
+      if (!TryAdd(eyear, DateTrunc::FloorDiv(month, 12), eyear)) {
+        Fail();
+        return false;
+      }
+      month = DateTrunc::FloorMod(month, 12);
+    }
+    return true;
+  }
 
   int32_t GetLimit(CalendarField field, LimitType type) const;
   //! The Julian day at which the current fields resolve, ignoring the time of
@@ -327,29 +414,28 @@ class FieldCalendar : public Calendar {
  protected:
   //! The proleptic Gregorian fields of the current Julian day, which every
   //! calendar system is computed from
-  int32_t gregorian_year;
-  int8_t gregorian_month;
-  int8_t gregorian_dom;
-  int16_t gregorian_doy;
+  int32_t gregorian_year{0};
+  int8_t gregorian_month{0};
+  int8_t gregorian_dom{0};
+  int16_t gregorian_doy{0};
 
  private:
   std::unique_ptr<TimeZone> zone;
   //! The instant the calendar is set to, valid if time_set
-  int64_t time;
-  int32_t fields[CAL_FIELD_COUNT];
+  int64_t time{0};
+  int32_t fields[CAL_FIELD_COUNT]{};
   //! For every field, when it was set relative to the other fields
-  int32_t stamp[CAL_FIELD_COUNT];
-  int32_t next_stamp;
-  bool time_set;
-  bool fields_set;
-  bool all_fields_set;
+  int32_t stamp[CAL_FIELD_COUNT]{};
+  int32_t next_stamp{STAMP_MINIMUM_USER};
+  bool time_set{false};
+  bool fields_set{false};
+  bool all_fields_set{false};
   //! Whether the fields still have to be computed from the time
-  bool fields_virtually_set;
+  bool fields_virtually_set{false};
   //! Whether the last operation ran into a value that cannot be represented
-  mutable bool failed;
-  int32_t first_day_of_week;
-  int32_t minimal_days_in_first_week;
+  mutable bool failed{false};
+  int32_t first_day_of_week{CAL_SUNDAY};
+  int32_t minimal_days_in_first_week{1};
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

@@ -14,7 +14,8 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "server/planner/column_binding_map.hpp"
 
@@ -39,8 +40,9 @@ struct ColumnBindingLayout {
   idx_t GetPosition(const ColumnBinding& binding) const {
     const auto position = TryGetPosition(binding);
     if (!position.IsValid()) {
-      throw InternalException("Could not find binding %s in %s",
-                              binding.ToString(), error_context);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Could not find binding ", binding.ToString(),
+                              " in ", error_context));
     }
     return position.GetIndex();
   }
@@ -87,8 +89,8 @@ struct ColumnBindingLayout {
     for (auto& projection_index : projection_map) {
       if (!projection_index.IsValid() ||
           projection_index.GetIndex() >= bindings.size()) {
-        throw InternalException("Invalid projection index in %s",
-                                error_context);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Invalid projection index in ", error_context));
       }
       result.push_back(bindings[projection_index.GetIndex()]);
     }

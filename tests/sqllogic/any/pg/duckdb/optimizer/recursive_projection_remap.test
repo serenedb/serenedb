@@ -1,0 +1,23 @@
+query
+WITH RECURSIVE t(unused, a, b) AS (
+    SELECT 100, 1, 10
+    UNION ALL
+    SELECT 100, 4, b + 10 FROM t WHERE a < 3
+)
+SELECT b FROM t ORDER BY b;
+----
+b
+10
+20
+
+query
+WITH RECURSIVE t(a, unused, b) AS (
+    SELECT 1, 100, 10
+    UNION ALL
+    SELECT 4, 100, b + 10 FROM t WHERE a < 3
+)
+SELECT b FROM t ORDER BY b;
+----
+b
+10
+20

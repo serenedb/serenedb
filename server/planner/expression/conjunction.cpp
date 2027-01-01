@@ -11,15 +11,13 @@
 
 #include "server/planner/expression/conjunction.hpp"
 
+#include <ranges>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/conjunction.hpp"
 #include "server/parser/expression_util.hpp"
 
 namespace duckdb {
-
-BoundConjunctionExpression::BoundConjunctionExpression(ExpressionType type)
-  : Expression(type, ExpressionClass::BOUND_CONJUNCTION, LogicalType::BOOLEAN) {
-}
 
 BoundConjunctionExpression::BoundConjunctionExpression(
   ExpressionType type, std::unique_ptr<Expression> left,
@@ -40,6 +38,31 @@ std::unique_ptr<Expression> BoundConjunctionExpression::Create(
   return std::move(result);
 }
 
+std::unique_ptr<Expression> BoundConjunctionExpression::Combine(
+  ExpressionType type, std::unique_ptr<Expression> left,
+  std::unique_ptr<Expression> right) {
+  if (!left || !right) {
+    return left ? std::move(left) : std::move(right);
+  }
+  if (left->GetExpressionType() == type) {
+    auto& children = downCast<BoundConjunctionExpression>(*left).children;
+    if (right->GetExpressionType() == type) {
+      children.append_range(std::views::as_rvalue(
+        downCast<BoundConjunctionExpression>(*right).children));
+    } else {
+      children.push_back(std::move(right));
+    }
+    return left;
+  }
+  if (right->GetExpressionType() == type) {
+    auto& children = downCast<BoundConjunctionExpression>(*right).children;
+    children.insert(children.begin(), std::move(left));
+    return right;
+  }
+  return std::make_unique<BoundConjunctionExpression>(type, std::move(left),
+                                                      std::move(right));
+}
+
 std::string BoundConjunctionExpression::ToString() const {
   return ConjunctionExpression::ToString<BoundConjunctionExpression,
                                          Expression>(*this);
@@ -52,8 +75,6 @@ bool BoundConjunctionExpression::Equals(const BaseExpression& other_p) const {
   auto& other = downCast<BoundConjunctionExpression>(other_p);
   return ExpressionUtil::SetEquals(children, other.children);
 }
-
-bool BoundConjunctionExpression::PropagatesNullValues() const { return false; }
 
 std::unique_ptr<Expression> BoundConjunctionExpression::Copy() const {
   auto copy = std::make_unique<BoundConjunctionExpression>(type);

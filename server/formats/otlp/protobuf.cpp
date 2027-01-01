@@ -21,6 +21,7 @@
 #include "server/formats/otlp/protobuf.hpp"
 
 #include <absl/strings/escaping.h>
+#include <absl/strings/str_cat.h>
 #include <simdutf.h>
 
 #include <cstdint>
@@ -29,9 +30,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/formats/protobuf.hpp"
 
 // Wire format:      https://protobuf.dev/programming-guides/encoding/
@@ -170,7 +169,7 @@ AnyValue* DecodeAnyValue(ProtobufReader reader, ValueArena& arena) {
             values.Skip();
           }
         }
-        out->value = std::move(array);
+        out->value = array;
         break;
       }
       case AnyValueTag::KvlistValue:
@@ -625,10 +624,10 @@ void DecodePoints(ProtobufReader reader, duckdb::ArenaSpan<Point>& points,
     if (reader.Tag() == Tag(MetricShapeTag::DataPoints)) {
       decode_one(reader.ReadMessage(), arena.Append(points), arena);
     } else if (reader.Tag() == Tag(MetricShapeTag::AggregationTemporality) &&
-               temporality != nullptr) {
+               temporality) {
       *temporality = static_cast<AggregationTemporality>(reader.ReadEnum());
     } else if (reader.Tag() == Tag(MetricShapeTag::IsMonotonic) &&
-               is_monotonic != nullptr) {
+               is_monotonic) {
       *is_monotonic = reader.ReadBool();
     } else {
       reader.Skip();
@@ -652,7 +651,7 @@ void DecodeMetric(ProtobufReader reader, Metric& out, ValueArena& arena) {
         Gauge gauge;
         DecodePoints(reader.ReadMessage(), gauge.data_points, nullptr, nullptr,
                      arena, DecodeNumberDataPoint);
-        out.data = std::move(gauge);
+        out.data = gauge;
         break;
       }
       case MetricTag::Sum: {
@@ -660,7 +659,7 @@ void DecodeMetric(ProtobufReader reader, Metric& out, ValueArena& arena) {
         DecodePoints(reader.ReadMessage(), sum.data_points,
                      &sum.aggregation_temporality, &sum.is_monotonic, arena,
                      DecodeNumberDataPoint);
-        out.data = std::move(sum);
+        out.data = sum;
         break;
       }
       case MetricTag::Histogram: {
@@ -668,7 +667,7 @@ void DecodeMetric(ProtobufReader reader, Metric& out, ValueArena& arena) {
         DecodePoints(reader.ReadMessage(), histogram.data_points,
                      &histogram.aggregation_temporality, nullptr, arena,
                      DecodeHistogramDataPoint);
-        out.data = std::move(histogram);
+        out.data = histogram;
         break;
       }
       case MetricTag::ExponentialHistogram: {
@@ -676,14 +675,14 @@ void DecodeMetric(ProtobufReader reader, Metric& out, ValueArena& arena) {
         DecodePoints(reader.ReadMessage(), exponential.data_points,
                      &exponential.aggregation_temporality, nullptr, arena,
                      DecodeExponentialHistogramDataPoint);
-        out.data = std::move(exponential);
+        out.data = exponential;
         break;
       }
       case MetricTag::Summary: {
         Summary summary;
         DecodePoints(reader.ReadMessage(), summary.data_points, nullptr,
                      nullptr, arena, DecodeSummaryDataPoint);
-        out.data = std::move(summary);
+        out.data = summary;
         break;
       }
       case MetricTag::Metadata:
@@ -755,24 +754,23 @@ void Decode(std::string_view wire, Request& out, std::string_view what,
             DecodeOne decode_one) {
   try {
     DecodeRequest(wire, out, decode_one);
-  } catch (const duckdb::InvalidInputException& error) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                    ERR_MSG("OTLP/protobuf: malformed ", what, ": ",
-                            duckdb::ErrorData(error).RawMessage()));
+  } catch (const irs::InvalidBinaryRepresentation& error) {
+    irs::pg::ThrowWithContext(absl::StrCat("OTLP/protobuf: malformed ", what),
+                              error);
   }
 }
 
 }  // namespace
 
-void DecodeLogsRequest(std::string_view wire, ExportLogsRequest& out) {
+void DecodeRequest(std::string_view wire, ExportLogsRequest& out) {
   Decode(wire, out, "ExportLogsServiceRequest", DecodeLogRecord);
 }
 
-void DecodeTracesRequest(std::string_view wire, ExportTracesRequest& out) {
+void DecodeRequest(std::string_view wire, ExportTracesRequest& out) {
   Decode(wire, out, "ExportTraceServiceRequest", DecodeSpan);
 }
 
-void DecodeMetricsRequest(std::string_view wire, ExportMetricsRequest& out) {
+void DecodeRequest(std::string_view wire, ExportMetricsRequest& out) {
   Decode(wire, out, "ExportMetricsServiceRequest", DecodeMetric);
 }
 

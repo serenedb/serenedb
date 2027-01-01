@@ -35,37 +35,10 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/builder.hpp"
+#include "iresearch/utils/json/parser.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
 
 namespace sdb::utils {
-
-class JsonParser {
- public:
-  JsonParser() = default;
-  JsonParser(const JsonParser&) = delete;
-  JsonParser& operator=(const JsonParser&) = delete;
-
-  simdjson::error_code Parse(std::string_view text) {
-    _copy.resize_and_overwrite(
-      text.size() + simdjson::SIMDJSON_PADDING, [&](char* data, size_t size) {
-        std::memcpy(data, text.data(), text.size());
-        std::memset(data + text.size(), ' ', simdjson::SIMDJSON_PADDING);
-        return size;
-      });
-    return Parse(std::string_view{_copy.data(), text.size()}, _copy.size());
-  }
-
-  simdjson::error_code Parse(std::string_view text, size_t capacity) {
-    SDB_ASSERT(capacity >= text.size() + simdjson::SIMDJSON_PADDING);
-    return _parser.iterate(text, capacity).get(_doc);
-  }
-
-  simdjson::ondemand::document& Document() noexcept { return _doc; }
-
- private:
-  simdjson::ondemand::parser _parser;
-  std::string _copy;
-  simdjson::ondemand::document _doc;
-};
 
 class JsonSink {
   using StringBuilder = sdb::utils::JsonBuilder;
@@ -109,12 +82,13 @@ class JsonSource {
  public:
   using JsonType = simdjson::ondemand::json_type;
 
-  explicit JsonSource(Document& doc) : _curr{doc.get_value().value()} {}
+  explicit JsonSource(Document& doc) : _curr{Take(doc.get_value())} {}
 
   JsonType Type() {
     JsonType type;
     if (_curr.type().get(type) != simdjson::SUCCESS) [[unlikely]] {
-      THROW_SQL_ERROR(ERR_MSG("JSON: malformed value"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                      ERR_MSG("JSON: malformed value"));
     }
     return type;
   }
@@ -133,16 +107,16 @@ class JsonSource {
   }
   std::string ReadString() { return std::string{ReadStringView()}; }
 
-  bool OnNullableBegin() { return !_curr.is_null().value(); }
+  bool OnNullableBegin() { return !Take(_curr.is_null()); }
 
   bool OnListBegin() {
     auto arr = Read(_curr.get_array(), JsonType::array);
-    auto first = arr.begin().value();
-    auto last = arr.end().value();
+    auto first = Take(arr.begin());
+    auto last = Take(arr.end());
     if (first == last) {
       return false;
     }
-    _curr = (*first).value();
+    _curr = Take(*first);
     _frames.emplace_back(first, last);
     return true;
   }
@@ -158,7 +132,7 @@ class JsonSource {
     if (a.first == a.second) {
       return false;
     }
-    _curr = (*a.first).value();
+    _curr = Take(*a.first);
     return true;
   }
 
@@ -166,8 +140,8 @@ class JsonSource {
   void ForEachObjectField(F&& callback) {
     auto obj = Read(_curr.get_object(), JsonType::object);
     for (auto field : obj) {
-      const std::string_view name = field.unescaped_key().value();
-      _curr = field.value().value();
+      const std::string_view name = Take(field.unescaped_key());
+      _curr = Take(field.value());
       callback(name);
     }
   }
@@ -176,12 +150,22 @@ class JsonSource {
   void ForEachListElement(F&& callback) {
     auto arr = Read(_curr.get_array(), JsonType::array);
     for (auto elem : arr) {
-      _curr = elem.value();
+      _curr = Take(std::move(elem));
       callback();
     }
   }
 
  private:
+  template<typename T>
+  static T Take(simdjson::simdjson_result<T> result) {
+    if (const auto error = result.error(); error != simdjson::SUCCESS)
+      [[unlikely]] {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                      ERR_MSG(simdjson::error_message(error)));
+    }
+    return std::move(result).value_unsafe();
+  }
+
   template<typename T>
   T Read(simdjson::simdjson_result<T> result, JsonType expected) {
     if (result.error() != simdjson::SUCCESS) [[unlikely]] {
@@ -195,12 +179,35 @@ class JsonSource {
     const std::string_view found = _curr.type().get(actual) == simdjson::SUCCESS
                                      ? magic_enum::enum_name(actual)
                                      : std::string_view{"invalid JSON"};
-    THROW_SQL_ERROR(ERR_MSG("JSON: expected ", magic_enum::enum_name(expected),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("JSON: expected ", magic_enum::enum_name(expected),
                             " but found ", found));
   }
 
   Value _curr;
   absl::InlinedVector<ArrayRange, 4> _frames;
 };
+
+template<typename T>
+std::string ToJson(const T& value) {
+  JsonBuilder builder;
+  JsonSink sink{builder};
+  irs::utils::WriteObject(sink, value);
+  return std::string{builder.View()};
+}
+
+template<typename T>
+bool ReadJson(JsonParser& json, std::string_view text, T& value) {
+  if (json.Parse(text) != simdjson::SUCCESS) {
+    return false;
+  }
+  try {
+    JsonSource source{json.Document()};
+    irs::utils::ReadObject(source, value);
+    return true;
+  } catch (const irs::SqlError&) {
+    return false;
+  }
+}
 
 }  // namespace sdb::utils

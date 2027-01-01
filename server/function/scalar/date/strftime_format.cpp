@@ -11,6 +11,7 @@
 
 #include "server/function/scalar/date/strftime_format.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -25,10 +26,14 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/function/scalar/date/civil_read.hpp"
 
 namespace duckdb {
+
+namespace civil = irs::civil;
 
 static constexpr idx_t YEAR_DIGITS = 4;
 
@@ -160,7 +165,8 @@ idx_t StrfTimeFormat::GetSpecifierLength(StrTimeSpecifier specifier,
           len += sec >= 10;
           break;
         default:
-          throw InternalException("Time specifier mismatch");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Time specifier mismatch"));
       }
       return len;
     }
@@ -174,7 +180,9 @@ idx_t StrfTimeFormat::GetSpecifierLength(StrTimeSpecifier specifier,
       return UnsafeNumericCast<idx_t>(NumericHelper::UnsignedLength<uint32_t>(
         UnsafeNumericCast<uint32_t>(std::abs(data[0]) % 100)));
     default:
-      throw InternalException("Unimplemented specifier for GetSpecifierLength");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented specifier for GetSpecifierLength"));
   }
 }
 
@@ -352,7 +360,8 @@ char* StrfTimeFormat::WriteDateSpecifier(StrTimeSpecifier specifier,
       target++;
       break;
     default:
-      throw InternalException("Unimplemented date specifier for strftime");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented date specifier for strftime"));
   }
   return target;
 }
@@ -477,8 +486,10 @@ char* StrfTimeFormat::WriteStandardSpecifier(StrTimeSpecifier specifier,
       break;
     }
     default:
-      throw InternalException(
-        "Unimplemented specifier for WriteStandardSpecifier in strftime");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Unimplemented specifier for WriteStandardSpecifier in strftime"));
   }
   return target;
 }
@@ -537,8 +548,8 @@ std::string StrfTimeFormat::Format(timestamp_t timestamp,
   return result;
 }
 
-std::string StrTimeFormat::ParseFormatSpecifier(
-  const std::string& format_string, StrTimeFormat& format) {
+std::string StrTimeFormat::ParseFormatSpecifier(std::string_view format_string,
+                                                StrTimeFormat& format) {
   if (format_string.empty()) {
     return "Empty format string";
   }
@@ -698,9 +709,9 @@ std::string StrTimeFormat::ParseFormatSpecifier(
             std::string error =
               StrTimeFormat::ParseFormatSpecifier(subformat, locale_format);
             if (!error.empty()) {
-              throw InternalException(
-                "Failed to bind sub-format specifier \"%s\": %s", subformat,
-                error);
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                              ERR_MSG("Failed to bind sub-format specifier \"",
+                                      subformat, "\": ", error));
             }
             // add the previous literal to the first literal of the subformat
             locale_format.literals[0] =
@@ -729,6 +740,7 @@ std::string StrTimeFormat::ParseFormatSpecifier(
     current_literal.append(format_string, pos);
   }
   format.AddLiteral(std::move(current_literal));
+  format.Finish();
   return std::string();
 }
 
@@ -867,6 +879,81 @@ int StrpTimeFormat::NumericSpecifierWidth(StrTimeSpecifier specifier) {
   }
 }
 
+static constexpr uint8_t FIRST_YEAR_OF_1900S = 69;
+
+static bool PlanSpecifier(civil::ReadPlanner& planner,
+                          StrTimeSpecifier specifier, uint8_t fraction_digits) {
+  switch (specifier) {
+    case StrTimeSpecifier::YEAR_DECIMAL:
+      return planner.AddDigits(civil::kFullYear);
+    case StrTimeSpecifier::YEAR_WITHOUT_CENTURY_PADDED:
+    case StrTimeSpecifier::YEAR_WITHOUT_CENTURY:
+      return planner.AddDigits(civil::kShortYear);
+    case StrTimeSpecifier::MONTH_DECIMAL_PADDED:
+    case StrTimeSpecifier::MONTH_DECIMAL:
+      return planner.AddDigits(civil::kMonth);
+    case StrTimeSpecifier::DAY_OF_MONTH_PADDED:
+    case StrTimeSpecifier::DAY_OF_MONTH:
+      return planner.AddDigits(civil::kDayOfMonth);
+    case StrTimeSpecifier::HOUR_12_PADDED:
+    case StrTimeSpecifier::HOUR_12_DECIMAL:
+    case StrTimeSpecifier::HOUR_24_PADDED:
+    case StrTimeSpecifier::HOUR_24_DECIMAL:
+      return planner.AddDigits(civil::kHour);
+    case StrTimeSpecifier::MINUTE_PADDED:
+    case StrTimeSpecifier::MINUTE_DECIMAL:
+      return planner.AddDigits(civil::kMinute);
+    case StrTimeSpecifier::SECOND_PADDED:
+    case StrTimeSpecifier::SECOND_DECIMAL:
+      return planner.AddDigits(civil::kSecond);
+    case StrTimeSpecifier::AM_PM:
+      return planner.AddMeridiem(false);
+    case StrTimeSpecifier::MICROSECOND_PADDED:
+    case StrTimeSpecifier::MILLISECOND_PADDED:
+      return planner.AddDigits({civil::Word::kFraction, 0, fraction_digits});
+    default:
+      return false;
+  }
+}
+
+void StrpTimeFormat::Finish() {
+  plans = civil::PlansBySize();
+  const auto starts_with = [&](const DateSpecial& special) {
+    idx_t pos = 0;
+    return Date::TryConvertDateSpecial(literals[0].data(), literals[0].size(),
+                                       pos, special);
+  };
+  const bool half_day = HasFormatSpecifier(StrTimeSpecifier::HOUR_12_PADDED) ||
+                        HasFormatSpecifier(StrTimeSpecifier::HOUR_12_DECIMAL);
+  if (half_day != HasFormatSpecifier(StrTimeSpecifier::AM_PM) ||
+      (!literals[0].empty() && absl::ascii_isspace(literals[0].front())) ||
+      starts_with(Date::PINF) || starts_with(Date::NINF) ||
+      starts_with(Date::EPOCH)) {
+    return;
+  }
+  const uint8_t most_digits =
+    HasFormatSpecifier(StrTimeSpecifier::MICROSECOND_PADDED)   ? 6
+    : HasFormatSpecifier(StrTimeSpecifier::MILLISECOND_PADDED) ? 3
+                                                               : 1;
+  civil::PlansBySize by_size;
+  for (uint8_t digits = 1; digits <= most_digits; digits++) {
+    civil::ReadPlanner planner{{
+      .first_of_1900s = FIRST_YEAR_OF_1900S,
+      .missing_is_1900 = true,
+    }};
+    for (idx_t i = 0; i < literals.size(); i++) {
+      if (!absl::c_all_of(literals[i],
+                          [&](char c) { return planner.AddText(c); }) ||
+          (i < specifiers.size() &&
+           !PlanSpecifier(planner, specifiers[i], digits))) {
+        return;
+      }
+    }
+    by_size.Add(planner);
+  }
+  plans = std::move(by_size);
+}
+
 enum class TimeSpecifierAMOrPM : uint8_t {
   TIME_SPECIFIER_NONE = 0,
   TIME_SPECIFIER_AM = 1,
@@ -903,6 +990,9 @@ int32_t StrpTimeFormat::TryParseCollection(const char* data, idx_t& pos,
   return -1;
 }
 
+static constexpr std::string_view INVALID_HALF_DAY_HOUR =
+  " AM/PM, expected an hour within the range [0..12]";
+
 bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
                            bool strict) const {
   auto& result_data = result.data;
@@ -919,6 +1009,7 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
   result_data[6] = 0;
   result_data[7] = 0;
   result.tz.clear();
+  result.expected = {};
   // skip leading spaces
   while (size > 0 && absl::ascii_isspace(*data)) {
     data++;
@@ -979,23 +1070,21 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
       // Match runs of spaces to runs of spaces.
       if (absl::ascii_isspace(literal[l])) {
         if (pos >= size || !absl::ascii_isspace(data[pos])) {
-          error_message =
-            absl::StrCat("Space does not match, expected ", literals[i]);
+          error_message = "Space does not match, expected ";
+          result.expected = literal;
           error_position = pos;
           return false;
         }
         for (++pos; pos < size && absl::ascii_isspace(data[pos]); ++pos) {
-          continue;
         }
         for (++l; l < literal.size() && absl::ascii_isspace(literal[l]); ++l) {
-          continue;
         }
         continue;
       }
       // literal does not match
       if (pos >= size || data[pos] != literal[l]) {
-        error_message =
-          absl::StrCat("Literal does not match, expected ", literal);
+        error_message = "Literal does not match, expected ";
+        result.expected = literal;
         error_position = pos;
         return false;
       }
@@ -1075,7 +1164,7 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
             error_position = start_pos;
             return false;
           }
-          if (number >= 69) {
+          if (number >= FIRST_YEAR_OF_1900S) {
             result_data[0] = int32_t(1900 + number);
           } else {
             result_data[0] = int32_t(2000 + number);
@@ -1344,7 +1433,8 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
           yearday = number;
           break;
         default:
-          throw NotImplementedException("Unsupported specifier for strptime");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unsupported specifier for strptime"));
       }
     } else {
       switch (specifiers[i]) {
@@ -1458,7 +1548,8 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
           break;
         }
         default:
-          throw NotImplementedException("Unsupported specifier for strptime");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unsupported specifier for strptime"));
       }
     }
   }
@@ -1473,9 +1564,7 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
   }
   if (ampm != TimeSpecifierAMOrPM::TIME_SPECIFIER_NONE) {
     if (result_data[3] > 12) {
-      error_message =
-        absl::StrCat("Invalid hour: ", result_data[3],
-                     " AM/PM, expected an hour within the range [0..12]");
+      error_message = INVALID_HALF_DAY_HOUR;
       return false;
     }
     // adjust the hours based on the AM or PM specifier
@@ -1562,21 +1651,6 @@ bool StrpTimeFormat::Parse(string_t str, ParseResult& result,
   return Parse(data, size, result, strict);
 }
 
-bool StrpTimeFormat::TryParse(const std::string& format_string,
-                              const std::string& text, ParseResult& result) {
-  StrpTimeFormat format;
-  format.format_specifier = format_string;
-  std::string error =
-    StrTimeFormat::ParseFormatSpecifier(format_string, format);
-  if (!error.empty()) {
-    throw InvalidInputException("Failed to parse format specifier %s: %s",
-                                format_string, error);
-  }
-  return format.Parse(text, result);
-}
-
-bool StrTimeFormat::Empty() const { return format_specifier.empty(); }
-
 std::string StrpTimeFormat::FormatStrpTimeError(std::string_view input,
                                                 optional_idx position) {
   if (!position.IsValid()) {
@@ -1592,7 +1666,7 @@ date_t StrpTimeFormat::ParseResult::ToDate() {
   return Date::FromDate(data[0], data[1], data[2]);
 }
 
-bool StrpTimeFormat::ParseResult::TryToDate(date_t& result) {
+bool StrpTimeFormat::ParseResult::TryTo(date_t& result) {
   if (is_special) {
     result = special;
     return true;
@@ -1619,12 +1693,8 @@ int64_t StrpTimeFormat::ParseResult::ToTimeNS() {
 
 timestamp_t StrpTimeFormat::ParseResult::ToTimestamp() {
   if (is_special) {
-    if (special == date_t::infinity()) {
-      return timestamp_t::infinity();
-    } else if (special == date_t::ninfinity()) {
-      return timestamp_t::ninfinity();
-    }
-    return Timestamp::FromDatetime(special, dtime_t(0));
+    return special.IsFinite() ? Timestamp::FromDatetime(special, dtime_t(0))
+                              : Timestamp::FromInfinity(special);
   }
 
   date_t date = ToDate();
@@ -1632,13 +1702,13 @@ timestamp_t StrpTimeFormat::ParseResult::ToTimestamp() {
   return Timestamp::FromDatetime(date, time);
 }
 
-bool StrpTimeFormat::ParseResult::TryToTimestamp(timestamp_t& result) {
+bool StrpTimeFormat::ParseResult::TryTo(timestamp_t& result) {
   if (is_special) {
     result = ToTimestamp();
     return true;
   }
   date_t date;
-  if (!TryToDate(date)) {
+  if (!TryTo(date)) {
     return false;
   }
   dtime_t time = ToTime();
@@ -1661,26 +1731,28 @@ timestamp_ns_t StrpTimeFormat::ParseResult::ToTimestampNS() {
     const auto time = ToTimeNS();
     if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
           date.days, Interval::NANOS_PER_DAY, result.value)) {
-      throw ConversionException("Date out of nanosecond range: %d-%d-%d",
-                                data[0], data[1], data[2]);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Date out of nanosecond range: ", data[0], "-",
+                              data[1], "-", data[2]));
     }
     if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(
           result.value, time, result.value)) {
-      throw ConversionException(
-        "Overflow exception in date/time -> timestamp_ns conversion");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Overflow exception in date/time -> timestamp_ns conversion"));
     }
   }
 
   return result;
 }
 
-bool StrpTimeFormat::ParseResult::TryToTimestampNS(timestamp_ns_t& result) {
+bool StrpTimeFormat::ParseResult::TryTo(timestamp_ns_t& result) {
   if (is_special) {
     result = ToTimestampNS();
     return true;
   }
   date_t date;
-  if (!TryToDate(date)) {
+  if (!TryTo(date)) {
     return false;
   }
 
@@ -1698,63 +1770,53 @@ bool StrpTimeFormat::ParseResult::TryToTimestampNS(timestamp_ns_t& result) {
 }
 
 std::string StrpTimeFormat::ParseResult::FormatError(
-  string_t input, const std::string& format_specifier) {
-  return absl::StrCat("Could not parse string \"", input.AsView(),
-                      "\" according to format specifier \"", format_specifier,
-                      "\"\n",
-                      FormatStrpTimeError(input.AsView(), error_position),
-                      "\nError: ", error_message);
+  std::string_view input, std::string_view format_specifier) const {
+  const bool invalid_hour = error_message == INVALID_HALF_DAY_HOUR;
+  return absl::StrCat(
+    "Could not parse string \"", input, "\" according to format specifier \"",
+    format_specifier, "\"\n", FormatStrpTimeError(input, error_position),
+    "\nError: ",
+    invalid_hour ? absl::StrCat("Invalid hour: ", data[3]) : std::string(),
+    error_message, expected);
 }
 
-static bool ConvertedOrError(bool converted, string_t input,
-                             const std::string& format_specifier,
-                             const char* type, std::string& error_message) {
-  if (!converted) {
-    error_message = absl::StrCat("Could not convert string \"", input.AsView(),
-                                 "\" according to format specifier \"",
-                                 format_specifier, "\" to a valid ", type);
+template<typename T>
+bool StrpTimeFormat::TryParseAs(std::string_view text, T& result,
+                                std::string_view type,
+                                std::string* error_message) const {
+  if constexpr (requires { plans.Read(text, result); }) {
+    if (plans.Read(text, result)) {
+      return true;
+    }
   }
-  return converted;
+  ParseResult parsed;
+  const bool matches = Parse(text.data(), text.size(), parsed);
+  if (matches && parsed.TryTo(result)) {
+    return true;
+  }
+  if (error_message) {
+    *error_message = matches
+                       ? absl::StrCat("Could not convert string \"", text,
+                                      "\" according to format specifier \"",
+                                      format_specifier, "\" to a valid ", type)
+                       : parsed.FormatError(text, format_specifier);
+  }
+  return false;
 }
 
-bool StrpTimeFormat::TryParseDate(string_t input, date_t& result,
-                                  std::string& error_message) const {
-  ParseResult parse_result;
-  if (!Parse(input, parse_result)) {
-    error_message = parse_result.FormatError(input, format_specifier);
-    return false;
-  }
-  return ConvertedOrError(parse_result.TryToDate(result), input,
-                          format_specifier, "date", error_message);
+bool StrpTimeFormat::TryParse(std::string_view text, date_t& result,
+                              std::string* error_message) const {
+  return TryParseAs(text, result, "date", error_message);
 }
 
-bool StrpTimeFormat::TryParseDate(const char* data, size_t size,
-                                  date_t& result) const {
-  ParseResult parse_result;
-  if (!Parse(data, size, parse_result)) {
-    return false;
-  }
-  return parse_result.TryToDate(result);
+bool StrpTimeFormat::TryParse(std::string_view text, timestamp_t& result,
+                              std::string* error_message) const {
+  return TryParseAs(text, result, "timestamp", error_message);
 }
 
-bool StrpTimeFormat::TryParseTimestamp(string_t input, timestamp_t& result,
-                                       std::string& error_message) const {
-  ParseResult parse_result;
-  if (!Parse(input, parse_result)) {
-    error_message = parse_result.FormatError(input, format_specifier);
-    return false;
-  }
-  return ConvertedOrError(parse_result.TryToTimestamp(result), input,
-                          format_specifier, "timestamp", error_message);
-}
-
-bool StrpTimeFormat::TryParseTimestamp(const char* data, size_t size,
-                                       timestamp_t& result) const {
-  ParseResult parse_result;
-  if (!Parse(data, size, parse_result)) {
-    return false;
-  }
-  return parse_result.TryToTimestamp(result);
+bool StrpTimeFormat::TryParse(std::string_view text, timestamp_ns_t& result,
+                              std::string* error_message) const {
+  return TryParseAs(text, result, "timestamp", error_message);
 }
 
 }  // namespace duckdb

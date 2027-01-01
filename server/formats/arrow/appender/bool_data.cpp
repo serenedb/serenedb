@@ -22,34 +22,21 @@ void ArrowBoolData::Initialize(ArrowAppendData& result, const LogicalType& type,
 }
 
 void ArrowBoolData::Append(ArrowAppendData& append_data, const Vector& input,
-                           idx_t from, idx_t to, idx_t input_size) {
-  idx_t size = to - from;
-  auto& main_buffer = append_data.GetMainBuffer();
-  auto& validity_buffer = append_data.GetValidityBuffer();
-  // we initialize both the validity and the bit set to 1's
-  ArrowAppendData::ResizeValidity(validity_buffer,
-                                  append_data.row_count + size);
-  ArrowAppendData::ResizeValidity(main_buffer, append_data.row_count + size);
+                           idx_t from, idx_t to) {
   UnifiedVectorFormat format;
   input.ToUnifiedFormat(format);
-  auto data = format.GetData<bool>();
-
-  auto result_data = main_buffer.GetData<uint8_t>();
-  auto validity_data = validity_buffer.GetData<uint8_t>();
-  uint8_t current_bit;
-  idx_t current_byte;
-  ArrowAppendData::GetBitPosition(append_data.row_count, current_byte,
-                                  current_bit);
-  for (idx_t i = from; i < to; i++) {
-    auto source_idx = format.sel->get_index(i);
-    // append the validity mask
-    if (!format.validity.RowIsValid(source_idx)) {
-      append_data.SetNull(validity_data, current_byte, current_bit);
-    } else if (!data[source_idx]) {
-      ArrowAppendData::UnsetBit(result_data, current_byte, current_bit);
-    }
-    ArrowAppendData::NextBit(current_byte, current_bit);
-  }
+  append_data.AppendValidity(format, from, to);
+  const auto size = to - from;
+  auto& main_buffer = append_data.GetMainBuffer();
+  main_buffer.resize((append_data.row_count + size + 7) / 8, 0);
+  const auto* values = format.GetData<bool>();
+  auto* bits = main_buffer.GetData<uint8_t>();
+  const auto first = append_data.row_count;
+  ForEachValue(format, from, size, [&](idx_t row, idx_t index) {
+    const auto bit = first + row;
+    const bool value = format.validity.RowIsValid(index) && values[index];
+    bits[bit / 8] |= static_cast<uint8_t>(value << (bit % 8));
+  });
   append_data.row_count += size;
 }
 

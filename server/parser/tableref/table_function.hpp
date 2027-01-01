@@ -28,7 +28,7 @@ class TableFunctionRef : public TableRef {
     TableReferenceType::TABLE_FUNCTION;
 
  public:
-  TableFunctionRef();
+  TableFunctionRef() : TableRef(TableReferenceType::TABLE_FUNCTION) {}
 
   SeenRelation seen;
 

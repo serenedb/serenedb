@@ -71,10 +71,7 @@ Root::ptr PrunedDisjunctionMaker<P>::Make(
     using Leaf = PostingPrunedDisj<Input>;
     const auto init = [&](Leaf& leaf, size_t i) {
       const auto& posting = terms[i];
-      const auto& own = *posting.state.reader;
-      SDB_ASSERT(irs::detail::DocOf(own) == doc);
-      leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
-                   segment, own, posting.Args(&ctx.fetcher));
+      PreparePosting(leaf, posting, doc, segment, ctx);
       return posting.state.cookie.docs_count;
     };
     return MakeDisjunctionOf<Leaf, P>(init, terms.size(), exclusion, segment,

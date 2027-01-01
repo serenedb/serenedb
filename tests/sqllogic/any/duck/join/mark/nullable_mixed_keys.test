@@ -73,6 +73,33 @@ id	hit
 6	NULL
 
 query
+WITH probes AS (
+  SELECT k, (1 + (k = 1)::INT)::SMALLINT AS a, (1 + (k = 2)::INT)::UTINYINT AS b,
+         (1 + (k = 3)::INT)::USMALLINT AS c, (1 + (k = 4)::INT)::UINTEGER AS d,
+         (1 + (k = 5)::INT)::UBIGINT AS e, (1 + (k = 6)::INT)::HUGEINT AS f,
+         (1 + (k = 7)::INT)::UHUGEINT AS g, (1 + (k = 8)::INT)::FLOAT AS h,
+         to_days(1 + (k = 9)::INT) AS i
+  FROM range(10) t(k)
+)
+SELECT k, (k, a, b, c, d, e, f, g, h, i) IN (
+  SELECT NULL, * EXCLUDE (k) FROM probes WHERE k = 0
+) AS hit
+FROM probes
+ORDER BY k;
+----
+k	hit
+0	NULL
+1	f
+2	f
+3	f
+4	f
+5	f
+6	f
+7	f
+8	f
+9	f
+
+query
 SELECT p.id, (p.tag, p.score) <> ANY (
   SELECT tag, score FROM (VALUES ('non-inline-key-A', 'NaN'::DOUBLE)) b(tag, score)
 ) AS differs

@@ -47,7 +47,7 @@ static void CompareRowEqualityInternal(const Vector& left, idx_t left_row,
         }
       }
     };
-    if (!left.GetType().IsNested() && !left.GetType().IsFloating()) {
+    if (!left.GetType().IsNested()) {
       return irs::Resolve<PrimitiveTypes::BoolAsByte>(
         left.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
           const auto values = left.Values<T>();

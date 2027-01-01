@@ -60,8 +60,6 @@ class StringUtil {
   static bool TryParseQuotedString(std::string_view str, idx_t& pos,
                                    std::string& result, char quote = '"');
 
-  //! Encode special URL characters in a string
-  static std::string URLEncode(std::string_view str);
   //! Decode URL escape sequences (e.g. %20) in a string
   static std::string URLDecode(std::string_view str,
                                bool plus_to_space = false);

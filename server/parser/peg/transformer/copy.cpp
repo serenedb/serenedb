@@ -209,12 +209,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyTable(
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformCopyFileNameStringLiteral(
-  PEGTransformer& transformer, const std::string& string_literal) {
-  return ConstantExpression::String(string_literal);
-}
-
-std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformCopyFileNameIdentifier(
   PEGTransformer& transformer, const Identifier& identifier) {
   std::string file_name;
@@ -226,12 +220,6 @@ PEGTransformerFactory::TransformCopyFileNameIdentifier(
     file_name = identifier.GetIdentifierName();
   }
   return ConstantExpression::String(std::move(file_name));
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformCopyFileNameIdentifierColId(
-  PEGTransformer& transformer, const Identifier& identifier_col_id) {
-  return ConstantExpression::String(identifier_col_id.GetIdentifierName());
 }
 
 Identifier PEGTransformerFactory::TransformIdentifierColId(
@@ -321,10 +309,9 @@ GenericCopyOption PEGTransformerFactory::TransformPartitionByOption(
   return result;
 }
 
-std::vector<Identifier>
-PEGTransformerFactory::TransformSinglePartitionByColumnList(
-  PEGTransformer& transformer, const Identifier& col_id) {
-  return {col_id};
+std::vector<Identifier> PEGTransformerFactory::TransformSingleName(
+  PEGTransformer& transformer, Identifier name) {
+  return {std::move(name)};
 }
 
 GenericCopyOption PEGTransformerFactory::TransformNullAsOption(

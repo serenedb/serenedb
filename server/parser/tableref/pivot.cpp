@@ -125,20 +125,11 @@ std::string PivotRef::ToString() const {
       &result, " UNPIVOT ", include_nulls ? "INCLUDE NULLS " : "", "((",
       absl::StrJoin(unpivot_names, ", ", SQLIdentifierFormatter()), ")");
   }
-  const bool has_column_aliases = !alias.empty() && !column_name_alias.empty();
-  absl::StrAppend(
-    &result, " FOR", pivots.empty() ? "" : " ",
-    absl::StrJoin(pivots, " ", ToStringFormatter()),
-    groups.empty() ? "" : " GROUP BY ",
-    absl::StrJoin(groups, ", ", SQLIdentifierFormatter()), ")",
-    alias.empty() ? "" : " AS ",
-    alias.empty() ? std::string() : SQLIdentifier::ToString(alias),
-    has_column_aliases ? "(" : "",
-    has_column_aliases
-      ? absl::StrJoin(column_name_alias, ", ", SQLIdentifierFormatter())
-      : std::string(),
-    has_column_aliases ? ")" : "");
-  return result;
+  absl::StrAppend(&result, " FOR", pivots.empty() ? "" : " ",
+                  absl::StrJoin(pivots, " ", ToStringFormatter()),
+                  groups.empty() ? "" : " GROUP BY ",
+                  absl::StrJoin(groups, ", ", SQLIdentifierFormatter()), ")");
+  return BaseToString(std::move(result), column_name_alias);
 }
 
 }  // namespace duckdb

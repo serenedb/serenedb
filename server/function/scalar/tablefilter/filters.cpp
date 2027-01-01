@@ -27,7 +27,6 @@
 
 namespace duckdb {
 
-// LCOV_EXCL_START
 std::unique_ptr<FunctionData> TableFilterFunctions::Bind(
   BindScalarFunctionInput& input) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -41,7 +40,6 @@ bool TableFilterFunctions::IsTableFilterFunction(const Identifier& name) {
     SelectivityOptionalFilterScalarFun::NAME};
   return absl::c_linear_search(kFunctions, std::string_view{name});
 }
-// LCOV_EXCL_STOP
 
 void GetThresholdAndVectorsToCheck(SelectivityOptionalFilterType type,
                                    float& selectivity_threshold,

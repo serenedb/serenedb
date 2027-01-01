@@ -546,7 +546,7 @@ class WindowLeadLagStreamingState : public WindowExecutorStreamingState {
       const idx_t delayed_end =
         std::min<idx_t>(delayed.size(), delayed_offset + (count - pos));
       if (!needed.ColumnCount()) {
-        needed.InitializeEmpty(delayed.GetTypes());
+        needed.InitializeEmpty(delayed);
       }
       needed.Slice(delayed, delayed_offset, delayed_end);
       curr_chunk.Reset();

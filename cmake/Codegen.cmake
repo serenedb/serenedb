@@ -58,17 +58,17 @@ function(sdb_serialization_codegen target)
         CONFIGURE_DEPENDS
         ${SDB_CODEGEN}/serialization/${target}/*.json
     )
+    set(generated ${CMAKE_BINARY_DIR}/${target}/serialization)
     set(sources)
     foreach(spec IN LISTS specs)
         cmake_path(GET spec STEM name)
-        list(
-            APPEND sources
-            ${CMAKE_BINARY_DIR}/${target}/serialization/${name}.cpp
-        )
+        list(APPEND sources ${generated}/${name}.cpp)
     endforeach()
+    set(included ${ARGN})
+    list(TRANSFORM included PREPEND ${generated}/)
     sdb_codegen(
         generate_serialization.py
-        OUTPUT ${sources}
+        OUTPUT ${sources} ${included}
         DEPENDS ${specs}
         ARGS --target ${target}
     )
@@ -199,7 +199,7 @@ function(sdb_server_codegen)
             ${catalog_sources}
     )
 
-    sdb_serialization_codegen(server)
+    sdb_serialization_codegen(server children.gen.inc)
 
     set(peg ${source}/parser/peg)
     file(

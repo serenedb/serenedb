@@ -47,6 +47,13 @@ class CaseExpression : public ParsedExpression {
  public:
   CaseExpression()
     : ParsedExpression(ExpressionType::CASE_EXPR, ExpressionClass::CASE) {}
+  CaseExpression(std::unique_ptr<ParsedExpression> when_expr,
+                 std::unique_ptr<ParsedExpression> then_expr,
+                 std::unique_ptr<ParsedExpression> else_expr_p)
+    : ParsedExpression(ExpressionType::CASE_EXPR, ExpressionClass::CASE),
+      else_expr(std::move(else_expr_p)) {
+    case_checks.emplace_back(std::move(when_expr), std::move(then_expr));
+  }
 
  public:
   const std::vector<CaseCheck>& CaseChecks() const { return case_checks; }

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -110,6 +112,13 @@ struct ListVector {
                                            idx_t count);
   //! Returns the total number of entries in the list
   static idx_t GetTotalEntryCount(const Vector& list);
+  static std::optional<Vector> SelectUsedElements(const Vector& vector,
+                                                  idx_t begin, idx_t end);
+  static void DropUnusedElements(Vector& vector, idx_t count) {
+    if (const auto selected = SelectUsedElements(vector, 0, count)) {
+      vector.Reference(*selected);
+    }
+  }
 
  private:
   template<typename T>

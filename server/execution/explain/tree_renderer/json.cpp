@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_split.h>
 
+#include <iterator>
+#include <string_view>
 #include <utility>
 
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -33,11 +35,10 @@ void JSONTreeRenderer::Render(const ProfilingNode& op, BaseTreeRenderer& ss) {
 
 void JSONTreeRenderer::WriteLines(JSONStringWriter& writer,
                                   std::string_view text) {
-  const std::vector<std::string_view> lines =
-    absl::StrSplit(text, '\n', absl::SkipEmpty());
-  if (lines.size() > 1) {
+  const auto lines = absl::StrSplit(text, '\n', absl::SkipEmpty());
+  if (std::distance(lines.begin(), lines.end()) > 1) {
     writer.StartArray();
-    for (const auto line : lines) {
+    for (const std::string_view line : lines) {
       writer.String(line);
     }
     writer.EndArray();

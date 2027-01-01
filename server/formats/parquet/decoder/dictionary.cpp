@@ -13,8 +13,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <utility>
-#include <vector>
 
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
@@ -25,33 +23,24 @@
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/immutable_strings.hpp"
-#include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/size.hpp"
-#include "iresearch/vector/unified_format.hpp"
 #include "iresearch/vector/validity_mask.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/parquet/column_reader.hpp"
-#include "server/formats/parquet/reader.hpp"
 #include "server/formats/parquet/resizable_buffer.hpp"
-#include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/state.hpp"
 
 namespace duckdb {
 
-DictionaryDecoder::DictionaryDecoder(ColumnReader& reader)
-  : reader(reader), offset_buffer(reader.encoding_buffers[0]) {}
-
 void DictionaryDecoder::InitializeDictionary(
   idx_t new_dictionary_size, optional_ptr<TableFilterState> filter_state,
   bool has_defines) {
-  if (!valid_sel.IsSet()) {
-    valid_sel.Initialize(STANDARD_VECTOR_SIZE);
-    dictionary_selection_vector.Initialize(STANDARD_VECTOR_SIZE);
-  }
   dictionary_size = new_dictionary_size;
   filter_cache.reset();
   filter_rejects_null = false;
   can_have_nulls = has_defines;
+  dictionary_selection_vector.Initialize(STANDARD_VECTOR_SIZE + 1);
+  dictionary_selection_vector.set_index(STANDARD_VECTOR_SIZE, dictionary_size);
 
   // we use the last entry as a NULL, dictionary vectors don't have a separate
   // validity mask
@@ -74,42 +63,10 @@ void DictionaryDecoder::InitializeDictionary(
 }
 
 void DictionaryDecoder::InitializePage() {
-  // where is it otherwise??
   auto& block = reader.block;
   auto dict_width = block->read<uint8_t>();
   dict_decoder.emplace(block->ptr, block->len, dict_width);
   block->inc(block->len);
-}
-
-void DictionaryDecoder::ConvertDictToSelVec(uint32_t* offsets,
-                                            const SelectionVector& rows,
-                                            idx_t count) {
-  D_ASSERT(count <= STANDARD_VECTOR_SIZE);
-  for (idx_t idx = 0; idx < count; idx++) {
-    auto row_idx = rows.get_index(idx);
-    auto offset = offsets[idx];
-    if (offset >= dictionary_size) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                      ERR_MSG("Parquet file is likely corrupted, dictionary "
-                              "offset out of range"));
-    }
-    dictionary_selection_vector.set_index(row_idx, offset);
-  }
-}
-
-idx_t DictionaryDecoder::GetValidValues(uint8_t* defines, idx_t read_count,
-                                        idx_t result_offset) {
-  idx_t valid_count = read_count;
-  if (defines) {
-    D_ASSERT(can_have_nulls);
-    valid_count = 0;
-    for (idx_t i = 0; i < read_count; i++) {
-      valid_sel.set_index(valid_count, i);
-      dictionary_selection_vector.set_index(i, dictionary_size);
-      valid_count += defines[result_offset + i] == reader.MaxDefine();
-    }
-  }
-  return valid_count;
 }
 
 idx_t DictionaryDecoder::Read(uint8_t* defines, idx_t read_count,
@@ -119,32 +76,36 @@ idx_t DictionaryDecoder::Read(uint8_t* defines, idx_t read_count,
       ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Parquet file is likely corrupted, missing dictionary"));
   }
-  idx_t valid_count = GetValidValues(defines, read_count, result_offset);
-  if (valid_count == read_count) {
-    // all values are valid - we can directly decompress the offsets into the
-    // selection vector
-    dict_decoder->GetBatch<uint32_t>(
-      data_ptr_cast(dictionary_selection_vector.data()),
-      NumericCast<uint32_t>(valid_count));
-    // we do still need to verify the offsets though
+  D_ASSERT(read_count <= STANDARD_VECTOR_SIZE);
+  D_ASSERT(!defines || can_have_nulls);
+  const auto valid_count =
+    reader.GetValidCount(defines, read_count, result_offset);
+  auto* offsets = dictionary_selection_vector.data();
+  if (valid_count == 0) {
+    std::fill_n(offsets, read_count, offsets[STANDARD_VECTOR_SIZE]);
+  } else {
+    dict_decoder->GetBatch<uint32_t>(data_ptr_cast(offsets),
+                                     NumericCast<uint32_t>(valid_count));
     uint32_t max_index = 0;
     for (idx_t idx = 0; idx < valid_count; idx++) {
-      max_index = std::max(max_index, dictionary_selection_vector[idx]);
+      max_index = std::max(max_index, offsets[idx]);
     }
     if (max_index >= dictionary_size) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Parquet file is likely corrupted, dictionary "
                               "offset out of range"));
     }
-  } else if (valid_count > 0) {
-    // for the valid entries - decode the offsets
-    offset_buffer.reset();
-    offset_buffer.resize(reader.reader.allocator,
-                         sizeof(uint32_t) * valid_count);
-    dict_decoder->GetBatch<uint32_t>(offset_buffer.ptr,
-                                     NumericCast<uint32_t>(valid_count));
-    ConvertDictToSelVec(reinterpret_cast<uint32_t*>(offset_buffer.ptr),
-                        valid_sel, valid_count);
+    if (valid_count < read_count) {
+      const auto max_define = NumericCast<uint8_t>(reader.MaxDefine());
+      auto next = valid_count;
+      for (idx_t i = read_count; i-- > 0;) {
+        const auto source = defines[result_offset + i] == max_define
+                              ? --next
+                              : STANDARD_VECTOR_SIZE;
+        offsets[i] = offsets[source];
+      }
+      D_ASSERT(next == 0);
+    }
   }
 #ifdef DEBUG
   dictionary_selection_vector.Verify(read_count,

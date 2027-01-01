@@ -20,34 +20,12 @@
 
 #pragma once
 
-<<<<<<<< HEAD:server/optimizer/semi_join_reduction.hpp
-#include <memory>
-
-#include "server/planner/operator/visitor.hpp"
-
-namespace duckdb {
-
-class LogicalComparisonJoin;
-class Optimizer;
-
-class SemiJoinReduction : public LogicalOperatorVisitor {
- public:
-  explicit SemiJoinReduction(Optimizer& optimizer) : optimizer(optimizer) {}
-
-  void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
-
- private:
-  void KeepDecidingRows(LogicalComparisonJoin& join);
-
-  Optimizer& optimizer;
-========
 namespace duckdb {
 
 class LogicalOperator;
 
 struct DistinctPushdown {
   static void Optimize(LogicalOperator& plan);
->>>>>>>> origin/main:server/optimizer/distinct_pushdown.hpp
 };
 
 }  // namespace duckdb

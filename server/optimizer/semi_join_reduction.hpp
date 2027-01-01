@@ -20,7 +20,6 @@
 
 #pragma once
 
-<<<<<<<< HEAD:server/optimizer/semi_join_reduction.hpp
 #include <memory>
 
 #include "server/planner/operator/visitor.hpp"
@@ -40,14 +39,6 @@ class SemiJoinReduction : public LogicalOperatorVisitor {
   void KeepDecidingRows(LogicalComparisonJoin& join);
 
   Optimizer& optimizer;
-========
-namespace duckdb {
-
-class LogicalOperator;
-
-struct DistinctPushdown {
-  static void Optimize(LogicalOperator& plan);
->>>>>>>> origin/main:server/optimizer/distinct_pushdown.hpp
 };
 
 }  // namespace duckdb

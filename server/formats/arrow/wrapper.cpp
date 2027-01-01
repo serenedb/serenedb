@@ -18,17 +18,17 @@ namespace duckdb {
 
 std::shared_ptr<ArrowArrayWrapper> ArrowArrayStreamWrapper::GetNextChunk() {
   auto current_chunk = std::make_shared<ArrowArrayWrapper>();
-  if (arrow_array_stream.get_next(
-        &arrow_array_stream, &current_chunk->arrow_array)) {  // LCOV_EXCL_START
+  if (arrow_array_stream.get_next(&arrow_array_stream,
+                                  &current_chunk->arrow_array)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_EXTERNAL_ROUTINE_EXCEPTION),
                     ERR_MSG("arrow_scan: get_next failed(): ", GetError()));
-  }  // LCOV_EXCL_STOP
+  }
 
   return current_chunk;
 }
 
-const char* ArrowArrayStreamWrapper::GetError() {  // LCOV_EXCL_START
+const char* ArrowArrayStreamWrapper::GetError() {
   return arrow_array_stream.get_last_error(&arrow_array_stream);
-}  // LCOV_EXCL_STOP
+}
 
 }  // namespace duckdb

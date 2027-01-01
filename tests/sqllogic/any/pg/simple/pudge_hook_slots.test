@@ -1,0 +1,20 @@
+statement ok
+CREATE TABLE targets(hero TEXT, lane INT, slot INT, hooks INT[]);
+
+statement ok
+INSERT INTO targets VALUES
+    ('Pudge', 1, 14, ARRAY[14, 322]), ('Axe', 2, 14, ARRAY[7]),
+    ('Chinchopa', 2, 322, ARRAY[1, NULL]), ('Riki', 1, 32, NULL);
+
+query
+SELECT t.hero, (SELECT t.slot = ANY(t.hooks)) AS in_reach,
+       ROW(t.lane, t.slot) = ANY(ARRAY[
+           (SELECT ROW(lane, slot) FROM targets WHERE hero = 'Pudge'), ROW(2, 322)
+       ]) AS hooked
+FROM targets t ORDER BY t.hero;
+----
+hero	in_reach	hooked
+Axe	f	f
+Chinchopa	NULL	t
+Pudge	t	t
+Riki	NULL	f

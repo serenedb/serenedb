@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
@@ -58,6 +59,7 @@ class ComparisonExpression : public ParsedExpression {
   template<typename T>
   static std::string ToString(ExpressionType type, const T& left,
                               const T& right) {
+    StackDepth::Check();
     return absl::StrCat("(", left.ToString(), " ",
                         ExpressionTypeToOperator(type), " ", right.ToString(),
                         ")");

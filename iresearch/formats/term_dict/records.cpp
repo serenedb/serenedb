@@ -56,6 +56,8 @@ RecordRun::SparseValues BigOf(const PostingMeta& meta, bool freqs) noexcept {
 }
 
 struct ColumnSizes {
+  void MarkBase(uint64_t PostingsBases::*, uint64_t) noexcept {}
+
   IRS_FORCE_INLINE void AddNumber(uint64_t value) noexcept {
     size += VSize(value);
   }
@@ -85,6 +87,13 @@ struct ColumnSizes {
 };
 
 struct ColumnHeaders {
+  void MarkBase(uint64_t PostingsBases::* stream, uint64_t value) {
+    if (bases) {
+      bases->push_back(
+        {.stream = stream, .value = value, .at = out.Position()});
+    }
+  }
+
   void AddNumber(auto value) { out.WriteVarint(value); }
 
   void AddPacked(uint64_t max, uint64_t, const auto&) { AddWidth(Bits(max)); }
@@ -110,9 +119,12 @@ struct ColumnHeaders {
   }
 
   duckdb::WriteStream& out;
+  std::vector<RecordBase>* bases;
 };
 
 struct ColumnValues {
+  void MarkBase(uint64_t PostingsBases::*, uint64_t) noexcept {}
+
   void AddNumber(uint64_t) noexcept {}
 
   void AddPacked(uint64_t max, uint64_t count,
@@ -477,24 +489,6 @@ void RecordRun::Commit(const PostingRecord& record, const Stats& staged) {
   _stats = s;
 }
 
-void RecordRun::Rebase(const PostingsBases& shift) noexcept {
-  SDB_ASSERT(!IsSubsetOf(IndexFeatures::Vec, _features));
-  auto& s = _stats;
-  if (s.streams != 0) {
-    s.starts.min += shift.doc;
-    s.starts.max += shift.doc;
-    for (auto& start : _starts) {
-      start += shift.doc;
-    }
-  }
-  if (IsSubsetOf(IndexFeatures::Pos, _features) && s.count != 0) {
-    s.pos_start += shift.pos;
-    if (IsSubsetOf(IndexFeatures::Offs, _features)) {
-      s.pay_start += shift.pay;
-    }
-  }
-}
-
 template<typename Visitor>
 IRS_FORCE_INLINE void RecordRun::VisitColumns(const Stats& s,
                                               Visitor&& visit) const {
@@ -510,6 +504,7 @@ IRS_FORCE_INLINE void RecordRun::VisitColumns(const Stats& s,
     visit.AddPacked(s.best_norm, s.multis, _best_norms);
   }
   if (s.streams != 0) {
+    visit.MarkBase(&PostingsBases::doc, s.starts.min);
     visit.AddRange(s.starts, s.streams, _starts);
     visit.AddPacked(s.stream_docs, s.streams, _stream_docs);
     visit.AddPacked(s.stream_holes, s.streams, _stream_holes);
@@ -526,9 +521,11 @@ IRS_FORCE_INLINE void RecordRun::VisitColumns(const Stats& s,
     }
   }
   if (IsSubsetOf(IndexFeatures::Pos, _features)) {
+    visit.MarkBase(&PostingsBases::pos, s.pos_start);
     visit.AddNumber(s.pos_start);
     visit.AddNumber(s.pos_offset);
     if (IsSubsetOf(IndexFeatures::Offs, _features)) {
+      visit.MarkBase(&PostingsBases::pay, s.pay_start);
       visit.AddNumber(s.pay_start);
     }
     visit.AddPacked(s.freq_anchor, Anchors(s.count), _freq_anchors);
@@ -556,7 +553,8 @@ uint64_t RecordRun::SizeOf(const Stats& s) const noexcept {
   return size;
 }
 
-void RecordRun::Write(duckdb::WriteStream& out) const {
+void RecordRun::Write(duckdb::WriteStream& out,
+                      std::vector<RecordBase>* bases) const {
   const auto& s = _stats;
   SDB_ASSERT(s.count != 0);
   const uint32_t singles = s.count - s.multis;
@@ -566,7 +564,7 @@ void RecordRun::Write(duckdb::WriteStream& out) const {
     (singles != 0 ? kRunSingles : 0) | (s.multis != 0 ? kRunMultis : 0) |
     (s.streams != 0 ? kRunStreams : 0) | (inlines != 0 ? kRunInline : 0) |
     (s.multis != 0 && _bounds ? kRunBest : 0)));
-  VisitColumns(s, ColumnHeaders{out});
+  VisitColumns(s, ColumnHeaders{out, bases});
 
   if (singles != 0 && s.multis != 0) {
     WritePacked(out, s.count, 1, [&](uint64_t j) { return _multi_bits[j]; });

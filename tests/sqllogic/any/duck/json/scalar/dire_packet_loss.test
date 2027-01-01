@@ -1,0 +1,33 @@
+query
+SELECT tick, json_valid(packet) AS valid,
+       TRY(json_transform(packet, '"TUPLE(VARCHAR, INTEGER[2])"'))[1] AS sender
+FROM (VALUES
+    (1, '["Pudge",[2,3],{"lag":322}]'),
+    (2, '["Chinchopa",[2,3],{"lag":tru}]'),
+    (3, '["Meepo",[2,3,tru]]'),
+    (4, '["Riki",[2,1e]]'),
+    (5, '["Rubick",[2,3,4]]')
+) packets(tick, packet) ORDER BY tick;
+----
+tick	valid	sender
+1	t	Pudge
+2	f	NULL
+3	f	NULL
+4	f	NULL
+5	t	Rubick
+
+query
+SELECT tick, json_valid(packet) AS valid,
+       union_tag(TRY(json_transform(packet, '"UNION(chat VARCHAR, ping INTEGER)"'))) AS kind
+FROM (VALUES
+    (1, '{"ch\u0061t":"pord weather"}'),
+    (2, '{"ch\x61t":"pord weather"}'),
+    (3, '{"chat":"\x"}'),
+    (4, '{"ping":322}')
+) packets(tick, packet) ORDER BY tick;
+----
+tick	valid	kind
+1	t	chat
+2	f	NULL
+3	f	NULL
+4	t	ping

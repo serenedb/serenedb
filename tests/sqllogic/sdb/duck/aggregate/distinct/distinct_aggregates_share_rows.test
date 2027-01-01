@@ -6,13 +6,21 @@ SELECT i::INTEGER AS i, (i % 3)::INTEGER AS region, (i % 10 * (i % 3))::INTEGER 
        (i % 7)::INTEGER AS price, CASE WHEN i % 4 > 0 THEN (i % 5)::INTEGER END AS rating
 FROM range(20000) t(i);
 
-statement ok
-SET disabled_optimizers = 'distinct_aggregate_rewrite';
-
-foreach threads 1 4
+foreach threads,optimizer,disabled 1,true,none 4,true,none 4,true,grouping_sets 4,false,none
 
 statement ok
 SET threads = ${threads};
+
+statement ok
+SET SESSION enable_optimizer = ${optimizer};
+
+onlyif disabled=grouping_sets
+statement ok
+SET disabled_optimizers = 'grouping_sets';
+
+onlyif disabled=none
+statement ok
+RESET disabled_optimizers;
 
 query
 SELECT count(DISTINCT amount) AS amounts, sum(DISTINCT amount) AS total,
@@ -76,5 +84,31 @@ FROM (SELECT i % 5000 AS g, count(DISTINCT price) AS prices, sum(DISTINCT price)
 ----
 groups	prices	total	late_prices	late_total	late_groups
 5000	20000	59997	10000	29997	2500
+
+onlyif optimizer=true
+query
+SELECT region, count(*) AS n, min(amounts) AS amounts, max(total) AS total, min(good) AS good,
+       max(good_total) AS good_total, min(parity) AS parity, max(prices) AS prices
+FROM (SELECT region, count(DISTINCT amount) OVER per_region AS amounts, sum(DISTINCT amount) OVER per_region AS total,
+             count(DISTINCT rating) FILTER (WHERE rating > 1) OVER per_region AS good,
+             sum(DISTINCT rating) FILTER (WHERE rating > 1) OVER per_region AS good_total,
+             mode(price % 2) OVER per_region AS parity, map_keys(histogram(price) OVER per_region) AS prices
+      FROM sales
+      WINDOW per_region AS (PARTITION BY region)) AS per_row
+GROUP BY region
+ORDER BY region;
+----
+region	n	amounts	total	good	good_total	parity	prices
+0	6667	1	0	3	9	0	{0,1,2,3,4,5,6}
+1	6667	10	45	3	9	0	{0,1,2,3,4,5,6}
+2	6666	10	90	3	9	0	{0,1,2,3,4,5,6}
+
+onlyif optimizer=true
+query
+SELECT count(*) AS n, min(amounts) AS amounts, max(total) AS total
+FROM (SELECT count(DISTINCT amount) OVER () AS amounts, sum(DISTINCT amount) OVER () AS total FROM sales) AS per_row;
+----
+n	amounts	total
+20000	15	115
 
 endloop

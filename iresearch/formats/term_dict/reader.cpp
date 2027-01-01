@@ -163,13 +163,8 @@ TermReaderImpl::TermReaderImpl(SegmentReader& owner, FieldHead&& head,
   _first_entry = head.first_entry;
   _first_record = head.first_record;
   _last_entry = head.last_entry;
-  if (const auto& table = head.fsst_table; !table.empty()) {
-    _fsst = std::make_unique<fsst::Decoder>();
-    const auto consumed = fsst::Import(
-      *_fsst, reinterpret_cast<const uint8_t*>(table.data()), table.size());
-    if (consumed != table.size()) {
-      Corrupted("FSST table", head.id);
-    }
+  _fsst = ImportDictFsst(head.fsst_table, head.id);
+  if (_fsst) {
     bytes += sizeof(fsst::Decoder);
   }
   store.Account(bytes);

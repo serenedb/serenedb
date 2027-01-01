@@ -122,11 +122,4 @@ struct UnifiedVariantVector {
   }
 };
 
-struct ConsecutiveChildListInfo {
-  ConsecutiveChildListInfo() : child_list_info(list_entry_t(0, 0)) {}
-  bool is_constant{true};
-  bool needs_slicing{false};
-  list_entry_t child_list_info;
-};
-
 }  // namespace duckdb

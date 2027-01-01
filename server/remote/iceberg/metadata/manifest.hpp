@@ -89,7 +89,7 @@ inline const Value* FindPartitionValue(
 //! spec, so the two travel as a pair.
 struct IcebergPartition {
   int32_t partition_spec_id = 0;
-  std::vector<IcebergPartitionInfo> fields;
+  std::span<const IcebergPartitionInfo> fields;
 };
 
 struct IcebergDataFile {

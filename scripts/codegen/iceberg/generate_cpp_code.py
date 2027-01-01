@@ -114,68 +114,24 @@ namespace duckdb {{
 namespace rest_api_objects {{
 namespace json_utils {{
 
-inline bool IsNull(const JSONValue &value) {{
-	return value.IsNull();
-}}
-
-inline void *GetNull(const JSONValue &value) {{
-	return nullptr;
-}}
-
-inline bool IsString(const JSONValue &value) {{
-	return value.IsString();
-}}
-
-inline std::string GetString(const JSONValue &value) {{
-	return std::string(value.GetString());
-}}
-
-inline bool IsInteger(const JSONValue &value) {{
-	return value.IsInteger();
-}}
-
 template <typename T>
-bool FitsInteger(const JSONValue &value) {{
-	switch (value.GetType()) {{
+bool FitsInteger(const JSONNode &value) {{
+	switch (value.type) {{
 	case JSONValueType::SIGNED_INTEGER:
-		return std::in_range<T>(value.GetSignedInteger());
+		return std::in_range<T>(value.signed_integer);
 	case JSONValueType::UNSIGNED_INTEGER:
-		return std::in_range<T>(value.GetUnsignedInteger());
+		return std::in_range<T>(value.unsigned_integer);
 	default:
 		return false;
 	}}
 }}
 
-inline bool IsBoolean(const JSONValue &value) {{
-	return value.GetType() == JSONValueType::BOOLEAN;
+inline bool IsNumber(const JSONNode &value) {{
+	return value.IsInteger() || value.type == JSONValueType::DOUBLE;
 }}
 
-inline bool GetBoolean(const JSONValue &value) {{
-	return value.GetBoolean();
-}}
-
-inline bool IsNumber(const JSONValue &value) {{
-	return value.IsInteger() || value.GetType() == JSONValueType::DOUBLE;
-}}
-
-inline int64_t GetSignedInteger(const JSONValue &value) {{
-	return value.GetType() == JSONValueType::SIGNED_INTEGER ? value.GetSignedInteger()
-	                                                        : static_cast<int64_t>(value.GetUnsignedInteger());
-}}
-
-inline double GetNumber(const JSONValue &value) {{
-	switch (value.GetType()) {{
-	case JSONValueType::SIGNED_INTEGER:
-		return static_cast<double>(value.GetSignedInteger());
-	case JSONValueType::UNSIGNED_INTEGER:
-		return static_cast<double>(value.GetUnsignedInteger());
-	default:
-		return value.GetDouble();
-	}}
-}}
-
-inline std::string GetTypeDescription(const JSONValue &value) {{
-	return absl::StrCat("JSON type ", static_cast<int>(value.GetType()));
+inline std::string GetTypeDescription(const JSONNode &value) {{
+	return absl::StrCat("JSON type ", static_cast<int>(value.type));
 }}
 
 }} // namespace json_utils
@@ -278,25 +234,25 @@ class PrimitiveTypeMapping:
 
 
 PRIMITIVE_TYPE_MAPPING = {
-    None: PrimitiveTypeMapping(type_check='json_utils::IsNull', conversion='json_utils::GetNull', cpp_type='void*'),
+    None: PrimitiveTypeMapping(type_check='{}.type == JSONValueType::JSON_NULL', conversion='nullptr', cpp_type='void*'),
     'string': PrimitiveTypeMapping(
-        type_check='json_utils::IsString', conversion='json_utils::GetString', cpp_type='std::string'
+        type_check='{}.type == JSONValueType::STRING', conversion='{}.GetString()', cpp_type='std::string'
     ),
     'integer': PrimitiveTypeMapping(
-        type_check='json_utils::IsInteger',
-        conversion='json_utils::GetSignedInteger',
+        type_check='{}.IsInteger()',
+        conversion='{}.GetInteger()',
         cpp_type='int32_t',
         formats={
             'int64': PrimitiveTypeMapping(
-                type_check='json_utils::IsInteger', conversion='json_utils::GetSignedInteger', cpp_type='int64_t'
+                type_check='{}.IsInteger()', conversion='{}.GetInteger()', cpp_type='int64_t'
             )
         },
     ),
     'boolean': PrimitiveTypeMapping(
-        type_check='json_utils::IsBoolean', conversion='json_utils::GetBoolean', cpp_type='bool'
+        type_check='{}.type == JSONValueType::BOOLEAN', conversion='{}.boolean', cpp_type='bool'
     ),
     'number': PrimitiveTypeMapping(
-        type_check='json_utils::IsNumber', conversion='json_utils::GetNumber', cpp_type='double'
+        type_check='json_utils::IsNumber({})', conversion='{}.GetNumber()', cpp_type='double'
     ),
 }
 
@@ -404,8 +360,8 @@ class CPPClass:
             property_schema = object_property.properties[property_name]
             variable_name = safe_cpp_name(property_name) + '_refinement'
             value_name = variable_name + '_val'
-            result.append(f'auto {value_name} = obj.GetMember("{property_name}");')
-            result.append(f'if ({value_name}.IsValid()) {{')
+            result.append(f'if (const auto *{variable_name}_node = obj.Get("{property_name}")) {{')
+            result.append(f'const auto &{value_name} = *{variable_name}_node;')
             result.append(f'{self.generate_variable_type(property_schema)} {variable_name};')
             assignment = self.generate_assignment(property_schema, variable_name, value_name, True)
             result.extend(assignment)
@@ -461,15 +417,16 @@ class CPPClass:
         res = []
         res.extend(
             [
-                f'auto {required_property.variable_name}_val = obj.GetMember("{required_property.property_name}");',
-                f'if (!{required_property.variable_name}_val.IsValid()) {{',
+                f'const auto *{required_property.variable_name}_node = obj.Get("{required_property.property_name}");',
+                f'if (!{required_property.variable_name}_node) {{',
             ]
         )
         if required_property.default is not None:
             res.extend(required_property.default)
         else:
             res.extend([f"""return "{self.name} required property '{required_property.property_name}' is missing";"""])
-        res.extend(['} else {'])
+        res.append('} else {')
+        res.append(f'const auto &{required_property.variable_name}_val = *{required_property.variable_name}_node;')
         res.extend(required_property.body)
         res.append('}')
         return res
@@ -478,14 +435,15 @@ class CPPClass:
         res = []
         res.extend(
             [
-                f'auto {optional_property.variable_name}_val = obj.GetMember("{optional_property.property_name}");',
-                f'if ({optional_property.variable_name}_val.IsValid()) {{',
+                f'if (const auto *{optional_property.variable_name}_node = '
+                f'obj.Get("{optional_property.property_name}")) {{',
+                f'const auto &{optional_property.variable_name}_val = *{optional_property.variable_name}_node;',
             ]
         )
         if optional_property.nullable:
             res.extend(
                 [
-                    f'if ({optional_property.variable_name}_val.IsNull()) {{',
+                    f'if ({self.is_null(optional_property.variable_name + "_val")}) {{',
                     '//! do nothing, property is explicitly nullable',
                     '} else {',
                 ]
@@ -498,20 +456,18 @@ class CPPClass:
         return res
 
     @staticmethod
-    def make_callback_safe(lines: List[str]) -> List[str]:
-        result = []
-        for line in lines:
-            statement = line.strip()
-            if statement.startswith('return ') and statement.endswith(';'):
-                expression = statement[len('return ') : -1]
-                if expression != 'error':
-                    result.append(f'error = {expression};')
-                result.append('return;')
-            elif statement == 'continue;':
-                result.append('return;')
-            else:
-                result.append(statement)
-        return result
+    def is_null(source: str) -> str:
+        return f'{source}.type == JSONValueType::JSON_NULL'
+
+    @staticmethod
+    def write_member_loop(source: str, body: List[str]) -> List[str]:
+        return [
+            f'for (const auto &key_node : {source}.Keys()) {{',
+            'const auto key_str = key_node.GetString();',
+            'const auto &val = *(&key_node + 1);',
+            *body,
+            '}',
+        ]
 
     def write_additional_properties(self) -> List[str]:
         if not self.additional_properties:
@@ -519,21 +475,18 @@ class CPPClass:
         res = []
 
         res.extend(self.additional_properties.exclude_list)
-        res.append('obj.IterateObject([&](std::string_view key_str, JSONValue val) {')
-        res.append('if (!error.empty()) {')
-        res.append('return;')
-        res.append('}')
-        res.extend(self.make_callback_safe(self.additional_properties.skip_if_excluded))
-        res.extend(self.make_callback_safe(self.additional_properties.body))
+        res.append('if (obj.type == JSONValueType::OBJECT) {')
         res.extend(
-            [
-                'additional_properties.emplace(key_str, std::move(tmp));',
-                '});',
-                'if (!error.empty()) {',
-                'return error;',
-                '}',
-            ]
+            self.write_member_loop(
+                'obj',
+                [
+                    *self.additional_properties.skip_if_excluded,
+                    *self.additional_properties.body,
+                    'additional_properties.emplace(key_str, std::move(tmp));',
+                ],
+            )
         )
+        res.append('}')
         return res
 
     def write_all_of(self) -> List[str]:
@@ -557,11 +510,11 @@ class CPPClass:
             return []
         if self.discriminator_property and all(item.discriminator_value is not None for item in self.one_of):
             res = [
-                f'auto discriminator_val = obj.GetMember("{self.discriminator_property}");',
-                'if (!discriminator_val.IsValid() || !discriminator_val.IsString()) {',
+                f'const auto *discriminator_node = obj.Get("{self.discriminator_property}");',
+                'if (!discriminator_node || discriminator_node->type != JSONValueType::STRING) {',
                 f'''return "{self.name} discriminator '{self.discriminator_property}' is missing or is not a string";''',
                 '}',
-                'const auto discriminator = discriminator_val.GetString();',
+                'const auto discriminator = discriminator_node->GetString();',
             ]
             for index, item in enumerate(self.one_of):
                 prefix = 'if' if index == 0 else 'else if'
@@ -730,12 +683,6 @@ class CPPClass:
                 return source
             print(f"Unhandled array copy expression for '{source}'")
             exit(1)
-        if schema.type == Property.Type.OBJECT:
-            object_property = cast(ObjectProperty, schema)
-            if object_property.is_raw_object():
-                return source
-            print(f"Unhandled object copy expression for '{source}'")
-            exit(1)
         if schema.type == Property.Type.SCHEMA_REFERENCE:
             schema_property = cast(SchemaReferenceProperty, schema)
             if schema_property.ref in self.parse_info.recursive_schemas:
@@ -749,8 +696,6 @@ class CPPClass:
             return True
         if schema.type == Property.Type.ARRAY:
             return self.schema_is_directly_copyable(cast(ArrayProperty, schema).item_type)
-        if schema.type == Property.Type.OBJECT:
-            return cast(ObjectProperty, schema).is_raw_object()
         return False
 
     def uses_pointer_storage(self, schema: Property) -> bool:
@@ -790,7 +735,7 @@ class CPPClass:
 
     def generate_nullable_assignment(self, schema: Property, target: str, source: str) -> List[str]:
         uses_optional_wrapper = self.uses_optional_wrapper(schema)
-        result = [f'if ({source}.IsNull()) {{']
+        result = [f'if ({self.is_null(source)}) {{']
         result.append(f'{target} = {"std::nullopt" if uses_optional_wrapper else "nullptr"};')
         result.append('} else {')
         if uses_optional_wrapper:
@@ -868,7 +813,7 @@ class CPPClass:
         res.extend(
             [
                 '',
-                f'{qualified_name} {qualified_name}::FromJSON(JSONValue obj, int errcode) {{',
+                f'{qualified_name} {qualified_name}::FromJSON(const JSONNode &obj, int errcode) {{',
                 f'{self.name} res;',
                 'auto error = res.TryFromJSON(obj);',
                 'if (!error.empty()) {',
@@ -880,7 +825,7 @@ class CPPClass:
         )
         res.extend(self.write_copy_method_source(base))
         body = [*self.write_all_of(), *self.write_one_of(), *self.write_any_of(), *self.try_from_json_body]
-        res.extend(['', f'std::string {qualified_name}::TryFromJSON(JSONValue obj) {{'])
+        res.extend(['', f'std::string {qualified_name}::TryFromJSON(const JSONNode &obj) {{'])
         if any(USES_ERROR.search(line) for line in body):
             res.append('std::string error;')
         res.extend(body)
@@ -919,8 +864,8 @@ class CPPClass:
             [
                 'public:',
                 '// Deserialization',
-                f'static {self.name} FromJSON(JSONValue obj, int errcode = ERRCODE_FDW_ERROR);',
-                'std::string TryFromJSON(JSONValue obj);',
+                f'static {self.name} FromJSON(const JSONNode &obj, int errcode = ERRCODE_FDW_ERROR);',
+                'std::string TryFromJSON(const JSONNode &obj);',
                 '',
                 '// Copy',
                 f'{self.name} Copy() const;',
@@ -929,10 +874,10 @@ class CPPClass:
             ]
         )
         if supports_population:
-            res.append('void PopulateJSON(JSONWriter &writer, JSONMutableValue obj) const;')
+            res.append('void PopulateJSON(JSONStringWriter &writer) const;')
         res.extend(
             [
-                'JSONMutableValue ToJSON(JSONWriter &writer) const;',
+                'void ToJSON(JSONStringWriter &writer) const;',
                 '',
             ]
         )
@@ -1039,15 +984,12 @@ class CPPClass:
         item_name = f'{destination_name}_item'
         item_value_name = f'{destination_name}_item_val'
         body = []
-        body.append(f'{array_name}.IterateArray([&](JSONValue {item_value_name}) {{')
-        body.append('if (!error.empty()) {')
-        body.append('return;')
-        body.append('}')
+        body.append(f'for (const auto &{item_value_name} : {array_name}.Elements()) {{')
 
         assignment = f'std::move({item_name})'
         if item_type.type != Property.Type.SCHEMA_REFERENCE:
             body.append(f'{self.generate_variable_type(item_type)} {item_name};')
-            body.extend(self.make_callback_safe(self.generate_assignment(item_type, item_name, item_value_name, True)))
+            body.extend(self.generate_assignment(item_type, item_name, item_value_name, True))
         else:
             schema_property = cast(SchemaReferenceProperty, item_type)
             self.referenced_schemas.add(schema_property.ref)
@@ -1063,19 +1005,14 @@ class CPPClass:
             else:
                 body.append(f'{schema_property.ref} {item_name};')
             body.extend(
-                self.make_callback_safe(
-                    [
-                        f'error = {item_name}.TryFromJSON({item_value_name});',
-                        'if (!error.empty()) {',
-                        'return error;',
-                        '}',
-                    ]
-                )
+                [
+                    f'error = {item_name}.TryFromJSON({item_value_name});',
+                    'if (!error.empty()) {',
+                    'return error;',
+                    '}',
+                ]
             )
         body.append(f'{destination_name}.emplace_back({assignment});')
-        body.append('});')
-        body.append('if (!error.empty()) {')
-        body.append('return error;')
         body.append('}')
 
         res = []
@@ -1083,16 +1020,16 @@ class CPPClass:
         if handle_nullable and array_property.nullable is not None:
             prefix = '} else '
             if array_property.nullable == True:
-                res.extend([f'if ({array_name}.IsNull()) {{', '//! do nothing, property is explicitly nullable'])
+                res.extend([f'if ({self.is_null(array_name)}) {{', '//! do nothing, property is explicitly nullable'])
             else:
                 res.extend(
                     [
-                        f'if ({array_name}.IsNull()) {{',
+                        f'if ({self.is_null(array_name)}) {{',
                         f'''return "{self.name} property '{destination_name}' is not nullable, but is 'null'";''',
                     ]
                 )
 
-        res.append(f'{prefix}if ({array_name}.IsArray()) {{')
+        res.append(f'{prefix}if ({array_name}.type == JSONValueType::ARRAY) {{')
         res.extend(body)
         res.extend(
             [
@@ -1114,14 +1051,14 @@ class CPPClass:
             if property.nullable == True:
                 res.extend(
                     [
-                        f'if ({source}.IsNull()) {{',
+                        f'if ({self.is_null(source)}) {{',
                         '//! do nothing, property is explicitly nullable',
                     ]
                 )
             else:
                 res.extend(
                     [
-                        f'if ({source}.IsNull()) {{',
+                        f'if ({self.is_null(source)}) {{',
                         f'''return "{self.name} property '{target}' is not nullable, but is 'null'";''',
                     ]
                 )
@@ -1146,12 +1083,12 @@ class CPPClass:
             type_check = type_mapping.type_check
             # Writers give ids all 64 bits, which are kept, but an integer schema is the value of a column
             if item_type == 'integer' and source == 'obj':
-                type_check = f'json_utils::FitsInteger<{type_mapping.cpp_type}>'
+                type_check = f'json_utils::FitsInteger<{type_mapping.cpp_type}>({{}})'
             # FIXME: 'target' is not the property name in the spec, it's already been transformed to the cpp variable name
             res.extend(
                 [
-                    f'{prefix}if ({type_check}({source})) {{',
-                    f'{target} = {type_mapping.conversion}({source});',
+                    f'{prefix}if ({type_check.format(source)}) {{',
+                    f'{target} = {type_mapping.conversion.format(source)};',
                     '} else {',
                     f"""return absl::StrCat("{self.name} property '{target}' is not of type '{item_type}', found ", json_utils::GetTypeDescription({source}), " instead");""",
                     '}',
@@ -1166,63 +1103,35 @@ class CPPClass:
                     const_literal = str(primitive_property.const)
                 res.extend(
                     [
-                        f'if (!{source}.IsNull() && {target} != {const_literal}) {{',
+                        f'if (!({self.is_null(source)}) && {target} != {const_literal}) {{',
                         f'''return "{self.name} property '{target}' does not match its required const value";''',
                         '}',
                     ]
                 )
-        elif property.type == Property.Type.OBJECT and property.is_raw_object():
-            res.extend(
-                [
-                    f'{prefix}if ({source}.IsObject()) {{',
-                    f'{target} = {source};',
-                    '} else {',
-                    f"""return "{self.name} property '{target}' is not of type 'object'";""",
-                    '}',
-                ]
-            )
         elif property.type == Property.Type.OBJECT and property.additional_properties:
             object_property = cast(ObjectProperty, property)
             additional_properties = property.additional_properties
 
-            res.append(f'{prefix}if ({source}.IsObject()) {{')
-            res.append(f'{source}.IterateObject([&](std::string_view key_str, JSONValue val) {{')
-            res.append('if (!error.empty()) {')
-            res.append('return;')
-            res.append('}')
-            res.append(f'{self.generate_variable_type(additional_properties)} tmp;')
-
+            item_definition = [f'{self.generate_variable_type(additional_properties)} tmp;']
             if additional_properties.type != Property.Type.SCHEMA_REFERENCE:
-                item_definition = self.make_callback_safe(
-                    self.generate_item_parse(additional_properties, 'val', 'tmp', True)
-                )
-                res.extend(item_definition)
+                item_definition.extend(self.generate_item_parse(additional_properties, 'val', 'tmp', True))
             else:
                 schema_property = cast(SchemaReferenceProperty, additional_properties)
                 self.referenced_schemas.add(schema_property.ref)
                 if schema_property.ref in self.parse_info.recursive_schemas:
                     print(f"Encountered recursive schema '{schema_property.ref}' in 'generate_additional_properties'")
                     exit(1)
-                res.append(f'{schema_property.ref} tmp;')
-                res.extend(
-                    self.make_callback_safe(
-                        [
-                            'error = tmp.TryFromJSON(val);',
-                            'if (!error.empty()) {',
-                            'return error;',
-                            '}',
-                        ]
-                    )
+                item_definition.extend(
+                    [
+                        'error = tmp.TryFromJSON(val);',
+                        'if (!error.empty()) {',
+                        'return error;',
+                        '}',
+                    ]
                 )
-            res.extend(
-                [
-                    f'{target}.emplace(key_str, std::move(tmp));',
-                    '});',
-                    'if (!error.empty()) {',
-                    'return error;',
-                    '}',
-                ]
-            )
+            item_definition.append(f'{target}.emplace(key_str, std::move(tmp));')
+            res.append(f'{prefix}if ({source}.type == JSONValueType::OBJECT) {{')
+            res.extend(self.write_member_loop(source, item_definition))
             res.extend(['} else {', f"""return "{self.name} property '{target}' is not of type 'object'";""", '}'])
         else:
             print(f"Unrecognized type in 'generate_item_parse', {property.type}")
@@ -1359,10 +1268,9 @@ class CPPClass:
         if schema.type == Property.Type.OBJECT:
             object_property = cast(ObjectProperty, schema)
             assert not object_property.properties
-            if object_property.additional_properties:
-                variable_type = self.generate_variable_type(object_property.additional_properties)
-                return f'irs::containers::FlatHashMap<std::string, {variable_type}>'
-            return 'JSONValue'
+            assert object_property.additional_properties
+            variable_type = self.generate_variable_type(object_property.additional_properties)
+            return f'irs::containers::FlatHashMap<std::string, {variable_type}>'
         elif schema.type == Property.Type.ARRAY:
             array_property = cast(ArrayProperty, schema)
             item_type = self.generate_variable_type(array_property.item_type)
@@ -1466,23 +1374,22 @@ class CPPClass:
         return lines
 
     @staticmethod
-    def generate_json_object_merge(source_expr: str) -> List[str]:
+    def generate_not_an_object() -> List[str]:
         return [
-            f"(void){source_expr};",
             'THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), '
             'ERR_MSG("PopulateJSON requires an object-like JSON value"));',
         ]
 
     def generate_populate_json_method(self, qualified_name: str) -> List[str]:
-        lines = [f"void {qualified_name}::PopulateJSON(JSONWriter &writer, JSONMutableValue obj) const {{"]
+        lines = [f"void {qualified_name}::PopulateJSON(JSONStringWriter &writer) const {{"]
 
         variants = self.one_of or self.any_of
         if variants:
 
             def populate_variant(variant) -> List[str]:
                 if self.class_supports_json_object_population(variant.class_name):
-                    return [f"{variant.name}->PopulateJSON(writer, obj);"]
-                return self.generate_json_object_merge(f"{variant.name}->ToJSON(writer)")
+                    return [f"{variant.name}->PopulateJSON(writer);"]
+                return self.generate_not_an_object()
 
             lines.extend(self.generate_variant_chain(variants, populate_variant))
             if self.one_of or not self.has_serializable_properties():
@@ -1493,9 +1400,9 @@ class CPPClass:
         for base in self.all_of:
             lines.append(f"// Serialize base class: {base.class_name}")
             if self.class_supports_json_object_population(base.class_name):
-                lines.append(f"{base.name}.PopulateJSON(writer, obj);")
+                lines.append(f"{base.name}.PopulateJSON(writer);")
             else:
-                lines.extend(self.generate_json_object_merge(f"{base.name}.ToJSON(writer)"))
+                lines.extend(self.generate_not_an_object())
             lines.append("")
 
         for prop in self.required_properties.values():
@@ -1512,70 +1419,30 @@ class CPPClass:
 
     def generate_to_json_method(self, qualified_name: str) -> List[str]:
         root_schema = self.parse_info.parsed_schemas[self.name]
-        lines = [f"JSONMutableValue {qualified_name}::ToJSON(JSONWriter &writer) const {{"]
+        lines = [f"void {qualified_name}::ToJSON(JSONStringWriter &writer) const {{"]
 
         if root_schema.type in (Property.Type.PRIMITIVE, Property.Type.ARRAY):
-            lines.extend(self.serialize_json_value(root_schema, "value", "result"))
-            lines.extend(["return result;", "}"])
+            lines.extend(self.serialize_json_value(root_schema, "value"))
+            lines.append("}")
             return lines
 
         if self.supports_json_object_population():
-            lines.extend(
-                [
-                    "auto obj = writer.CreateObject();",
-                    "PopulateJSON(writer, obj);",
-                    "return obj;",
-                    "}",
-                ]
-            )
+            lines.extend(self.write_json_object(["PopulateJSON(writer);"]))
+            lines.append("}")
             return lines
 
-        if self.one_of:
-            lines.extend(
-                self.generate_variant_chain(
-                    self.one_of,
-                    lambda variant: [f"return {variant.name}->ToJSON(writer);"],
-                )
-            )
-            lines.extend(
-                [
-                    "// No variant is active - return empty object",
-                    "return writer.CreateObject();",
-                    "}",
-                ]
-            )
-            return lines
-
-        variants = self.any_of
-        any_of_is_primitive = variants and all(
+        variants = self.one_of or self.any_of
+        any_of_is_primitive = not self.one_of and all(
             self.parse_info.parsed_schemas[variant.class_name].type == Property.Type.PRIMITIVE for variant in variants
         )
         if any_of_is_primitive:
             variants = sorted(variants, key=self.primitive_variant_priority, reverse=True)
 
-        if variants and not self.has_serializable_properties():
-            lines.extend(
-                self.generate_variant_chain(
-                    variants,
-                    lambda variant: [f"return {variant.name}->ToJSON(writer);"],
-                )
-            )
-            lines.append(
-                "// No variant is active - return null"
-                if any_of_is_primitive
-                else "// No variant is active - return empty object"
-            )
-            lines.append("return writer.CreateNull();" if any_of_is_primitive else "return writer.CreateObject();")
-            lines.append("}")
-            return lines
-
-        lines.extend(
-            [
-                'THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), '
-                'ERR_MSG("ToJSON should use PopulateJSON for object-like schemas"));',
-                "}",
-            ]
-        )
+        assert variants and (self.one_of or not self.has_serializable_properties())
+        lines.extend(self.generate_variant_chain(variants, lambda variant: [f"{variant.name}->ToJSON(writer);"]))
+        lines.append("else {")
+        lines.extend(["writer.Null();"] if any_of_is_primitive else self.write_json_object([]))
+        lines.extend(["}", "}"])
         return lines
 
     def primitive_variant_priority(self, variant: AnyOf) -> int:
@@ -1587,85 +1454,47 @@ class CPPClass:
         return 0
 
     @staticmethod
-    def primitive_json_expression(prop: PrimitiveProperty, value_expr: str) -> str:
-        constructors = {
-            None: "CreateNull",
-            "string": "CreateString",
-            "integer": "CreateSignedInteger",
-            "boolean": "CreateBoolean",
-            "number": "CreateDouble",
-        }
-        constructor = constructors.get(prop.primitive_type)
-        if constructor is None:
-            raise ValueError(f"Unsupported primitive serialization type: {prop.primitive_type}")
-        argument = "" if prop.primitive_type is None else value_expr
-        return f"writer.{constructor}({argument})"
+    def write_json_object(members: List[str]) -> List[str]:
+        return ["writer.StartObject();", *members, "writer.EndObject();"]
 
-    def schema_reference_json_expression(self, prop: SchemaReferenceProperty, value_expr: str) -> str:
-        operator = "->" if prop.ref in self.parse_info.recursive_schemas else "."
-        return f"{value_expr}{operator}ToJSON(writer)"
-
-    def serialize_json_value(
-        self,
-        schema: Property,
-        value_expr: str,
-        result_name: str,
-    ) -> List[str]:
+    def serialize_json_value(self, schema: Property, value_expr: str) -> List[str]:
         if schema.type == Property.Type.PRIMITIVE:
-            expression = self.primitive_json_expression(cast(PrimitiveProperty, schema), value_expr)
-            return [f"auto {result_name} = {expression};"]
+            primitive_type = cast(PrimitiveProperty, schema).primitive_type
+            methods = {
+                "string": "String",
+                "integer": "SignedInteger",
+                "boolean": "Boolean",
+                "number": "Double",
+            }
+            if primitive_type is None:
+                return ["writer.Null();"]
+            return [f"writer.{methods[primitive_type]}({value_expr});"]
 
         if schema.type == Property.Type.SCHEMA_REFERENCE:
-            expression = self.schema_reference_json_expression(cast(SchemaReferenceProperty, schema), value_expr)
-            return [f"auto {result_name} = {expression};"]
+            operator = "->" if cast(SchemaReferenceProperty, schema).ref in self.parse_info.recursive_schemas else "."
+            return [f"{value_expr}{operator}ToJSON(writer);"]
 
         if schema.type == Property.Type.ARRAY:
-            array_schema = cast(ArrayProperty, schema)
-            item_name = f"{result_name}_item"
-            item_json_name = f"{item_name}_json"
-            lines = [
-                f"auto {result_name} = writer.CreateArray();",
+            item_name = f"{value_expr}_item"
+            return [
+                "writer.StartArray();",
                 f"for (const auto &{item_name} : {value_expr}) {{",
+                *self.serialize_json_value(cast(ArrayProperty, schema).item_type, item_name),
+                "}",
+                "writer.EndArray();",
             ]
-            lines.extend(self.serialize_json_value(array_schema.item_type, item_name, item_json_name))
-            lines.extend([f"{result_name}.Append({item_json_name});", "}"])
-            return lines
 
-        if schema.type == Property.Type.OBJECT:
-            object_schema = cast(ObjectProperty, schema)
-            if object_schema.is_raw_object():
-                return [f"auto {result_name} = writer.CreateCopy({value_expr});"]
+        object_schema = cast(ObjectProperty, schema)
+        assert object_schema.additional_properties
+        return self.write_json_object(self.serialize_json_members(value_expr, object_schema.additional_properties))
 
-            lines = [f"auto {result_name} = writer.CreateObject();"]
-            if object_schema.additional_properties:
-                key_name = f"{result_name}_key"
-                value_name = f"{result_name}_value"
-                value_json_name = f"{value_name}_json"
-                lines.append(f"for (const auto &[{key_name}, {value_name}] : {value_expr}) {{")
-                lines.extend(
-                    self.serialize_json_value(
-                        object_schema.additional_properties,
-                        value_name,
-                        value_json_name,
-                    )
-                )
-                lines.extend([f"{result_name}.Add({key_name}, {value_json_name});", "}"])
-                return lines
-
-            for json_name, property_schema in object_schema.properties.items():
-                member_name = safe_cpp_name(json_name)
-                property_json_name = f"{result_name}_{member_name}"
-                lines.extend(
-                    self.serialize_json_value(
-                        property_schema,
-                        f"{value_expr}.{member_name}",
-                        property_json_name,
-                    )
-                )
-                lines.append(f'{result_name}.Add("{json_name}", {property_json_name});')
-            return lines
-
-        raise ValueError(f"Unsupported serialization type: {schema.type}")
+    def serialize_json_members(self, members: str, schema: Property) -> List[str]:
+        return [
+            f"for (const auto &[{members}_key, {members}_member] : {members}) {{",
+            f"writer.Key({members}_key);",
+            *self.serialize_json_value(schema, f"{members}_member"),
+            "}",
+        ]
 
     def generate_property_serialization(self, prop, required: bool) -> List[str]:
         var_name = prop.variable_name
@@ -1682,34 +1511,24 @@ class CPPClass:
             if uses_optional_wrapper:
                 value_expr = f"{var_name}_value"
                 lines.append(f"auto &{value_expr} = *{var_name};")
-            result_name = f"{var_name}_json"
-            lines.extend(self.serialize_json_value(schema, value_expr, result_name))
-            lines.extend([f'obj.Add("{json_name}", {result_name});', "}"])
+            lines.append(f'writer.Key("{json_name}");')
+            lines.extend(self.serialize_json_value(schema, value_expr))
+            lines.append("}")
             if required:
-                lines.extend(
-                    [
-                        "else {",
-                        f'obj.Add("{json_name}", writer.CreateNull());',
-                        "}",
-                    ]
-                )
+                lines.extend(["else {", f'writer.Key("{json_name}");', "writer.Null();", "}"])
         else:
-            result_name = f"{var_name}_json"
-            lines.extend(self.serialize_json_value(schema, var_name, result_name))
-            lines.append(f'obj.Add("{json_name}", {result_name});')
+            lines.append(f'writer.Key("{json_name}");')
+            lines.extend(self.serialize_json_value(schema, var_name))
 
         lines.append("")
         return lines
 
     def generate_additional_properties_serialization(self) -> List[str]:
-        schema = self.additional_properties.schema
-        lines = [
+        return [
             "// Serialize additional properties",
-            "for (const auto &[key, value] : additional_properties) {",
+            *self.serialize_json_members("additional_properties", self.additional_properties.schema),
+            "",
         ]
-        lines.extend(self.serialize_json_value(schema, "value", "value_json"))
-        lines.extend(["obj.Add(key, value_json);", "}", ""])
-        return lines
 
 
 def options(parser):

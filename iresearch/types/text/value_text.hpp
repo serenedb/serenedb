@@ -556,6 +556,15 @@ inline void WriteAffix(char** cursors, idx_t rows, std::string_view text) {
       }
       return;
     }
+    case 4: {
+      char four[4];
+      memcpy(four, text.data(), 4);
+      for (idx_t i = 0; i < rows; i++) {
+        memcpy(cursors[i], four, 4);
+        cursors[i] += 4;
+      }
+      return;
+    }
     default:
       for (idx_t i = 0; i < rows; i++) {
         memcpy(cursors[i], text.data(), text.size());

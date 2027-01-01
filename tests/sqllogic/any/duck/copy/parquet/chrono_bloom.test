@@ -1,0 +1,44 @@
+control substitution on
+
+statement count 1
+COPY (SELECT unhex(
+    '504152311500150815082c15021500150615060000952cb3021500150815082c15021500150615060000952cb3021500' ||
+    '151015102c150215001506150600008071067b3229000015401c1c00001c1c00001c1c00000000100000000800000000' ||
+    '0002000080000000002000100000020000004000000015401c1c00001c1c00001c1c0000000010000000080000000000' ||
+    '02000080000000002000100000020000004000000015401c1c00001c1c00001c1c000000000000200000002000002000' ||
+    '00010000000400000000000400004000010000001502194c4805647261667415060015022500180570756467656c7c12' ||
+    '1c1c00000000001502250018066f7261636c656c7c111c1c00000000001504250018096368696e63686f70616c7c111c' ||
+    '3c00000000001602191c193c26001c150219250006191805707564676515001602162a162a2608568e01155e00002600' ||
+    '1c1502192500061918066f7261636c6515001602162a162a263256ec01155e000026001c150419250006191809636869' ||
+    '6e63686f70611500160216321632265c56ca02155e0000168601160200393c1c00001c00001c000000d5000000504152' ||
+    '31'))
+TO '${__TEST_DIR__}/chronosphere.parquet' (FORMAT BLOB);
+
+query
+SELECT path_in_schema, type, bloom_filter_length FROM parquet_metadata('${__TEST_DIR__}/chronosphere.parquet')
+ORDER BY column_id;
+----
+path_in_schema	type	bloom_filter_length
+pudge	INT32	47
+oracle	INT32	47
+chinchopa	INT64	47
+
+query
+SELECT pudge, oracle, chinchopa FROM read_parquet('${__TEST_DIR__}/chronosphere.parquet')
+WHERE pudge = TIME '12:34:56.789'
+  AND oracle = TIMETZ '12:34:56.789+00'
+  AND chinchopa = TIMETZ '12:34:56.789123+00';
+----
+pudge	oracle	chinchopa
+12:34:56.789	12:34:56.789+00	12:34:56.789123+00
+
+query
+SELECT p.bloom_filter_excludes AS milliseconds,
+       o.bloom_filter_excludes AS adjusted_milliseconds,
+       c.bloom_filter_excludes AS adjusted_nanoseconds
+FROM parquet_bloom_probe('${__TEST_DIR__}/chronosphere.parquet', 'pudge', TIME '12:34:56.790') p,
+     parquet_bloom_probe('${__TEST_DIR__}/chronosphere.parquet', 'oracle', TIMETZ '12:34:56.790+00') o,
+     parquet_bloom_probe('${__TEST_DIR__}/chronosphere.parquet', 'chinchopa', TIMETZ '12:34:56.790+00') c;
+----
+milliseconds	adjusted_milliseconds	adjusted_nanoseconds
+t	t	f

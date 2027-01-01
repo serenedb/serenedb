@@ -1,0 +1,29 @@
+control substitution on
+
+system ok
+NO_COLOR=1 "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
+    --cmd '.print "Pudge\a\b\t\n\v\f\r\"\\\041"' \
+    --cmd ".print \"Chinchopa\'s hook\"" \
+    --cmd ".mode list" --cmd ".headers 0x1" --cmd '.separator "\t" "\r\n"' \
+    --cmd ".once --bom '$__TEST_DIR__/kills'" > "$__TEST_DIR__/pings" <<'DRAFT'
+SELECT 'Pudge' AS hero, 322 AS gold;
+SELECT 'Axe' AS hero, 0 AS gold;
+DRAFT
+
+query
+SELECT left(hex(content), 6) AS bom,
+       decode(content) = chr(65279) || 'hero' || chr(9) || 'gold' || chr(13) || chr(10) ||
+                         'Pudge' || chr(9) || '322' || chr(13) || chr(10) AS scoreboard
+FROM read_blob('${__TEST_DIR__}/kills');
+----
+bom	scoreboard
+EFBBBF	t
+
+query
+SELECT hex(split_part(split_part(content, 'Pudge', 2), 'Chinchopa', 1)) AS escapes,
+       split_part(content, chr(10), 3) AS chat,
+       replace(trim(split_part(content, chr(10), 5), chr(13)), chr(9), '|') AS score
+FROM read_text('${__TEST_DIR__}/pings');
+----
+escapes	chat	score
+0708090A0B0C0D225C210A	Chinchopa's hook	Axe|0

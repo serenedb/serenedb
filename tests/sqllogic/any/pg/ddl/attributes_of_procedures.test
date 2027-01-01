@@ -1,0 +1,62 @@
+# A procedure has neither a volatility nor STRICT, whether CREATE or ALTER gives it.
+statement ok
+CREATE TABLE attr_calls (x int);
+
+control substitution on
+
+foreach attribute STRICT IMMUTABLE STABLE VOLATILE
+
+statement error
+CREATE PROCEDURE attr_refused(a int) ${attribute} LANGUAGE sql AS 'INSERT INTO attr_calls VALUES (1)';
+----
+db error: ERROR: invalid attribute in procedure definition
+
+
+endloop
+
+control substitution off
+
+statement error
+CREATE PROCEDURE attr_refused(a int) CALLED ON NULL INPUT LANGUAGE sql AS $$ INSERT INTO attr_calls VALUES (1) $$;
+----
+db error: ERROR: invalid attribute in procedure definition
+
+
+statement error
+CREATE PROCEDURE attr_refused(a int) RETURNS NULL ON NULL INPUT LANGUAGE sql AS $$ INSERT INTO attr_calls VALUES (1) $$;
+----
+db error: ERROR: invalid attribute in procedure definition
+
+
+statement ok
+CREATE PROCEDURE attr_kept(a int) SECURITY DEFINER LANGUAGE sql AS $$ INSERT INTO attr_calls VALUES (a) $$;
+
+statement error
+CREATE OR REPLACE PROCEDURE attr_kept(a int) STRICT LANGUAGE sql AS $$ INSERT INTO attr_calls VALUES (0) $$;
+----
+db error: ERROR: invalid attribute in procedure definition
+
+
+statement ok
+CALL attr_kept(NULL);
+
+query
+SELECT count(*) AS calls, count(x) AS values FROM attr_calls;
+----
+calls	values
+1	0
+
+query
+SELECT proname, provolatile, proisstrict, prosecdef FROM pg_proc WHERE proname LIKE 'attr\_%';
+----
+proname	provolatile	proisstrict	prosecdef
+attr_kept	v	f	t
+
+statement ok
+CREATE FUNCTION attr_function(a int) RETURNS int STRICT IMMUTABLE LANGUAGE sql AS $$ SELECT 1 $$;
+
+query
+SELECT attr_function(NULL) AS skipped, attr_function(2) AS called;
+----
+skipped	called
+NULL	1

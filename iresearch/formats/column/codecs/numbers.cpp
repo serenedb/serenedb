@@ -705,6 +705,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
   std::array<FoundPiece, kMostPieces> pieces;
   size_t size = 0;
   size_t unread = 0;
+  size_t tested = 0;
   idx_t next = 0;
   ForEachPiece(first, count, [&](const Piece& piece) {
     if (sel_count != count && !AnySelected(sel, sel_count, next, piece)) {
@@ -721,6 +722,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
         filter.Find(part, piece.block, candidates, found.mask.data());
     }
     unread += found.found == Found::Unread ? 1 : 0;
+    tested += found.found == Found::Some ? 1 : 0;
   });
   auto* out = duckdb::FlatVector::GetDataMutableUnsafe<U>(result);
   const auto read = [&](const Piece& piece) {
@@ -760,7 +762,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
   }
   const auto judged = sel_count;
   keeper.Finish();
-  if (unread == 0 && judged == count &&
+  if (unread == 0 && tested != 0 && judged == count &&
       !filter.TakesResult(sel_count, judged)) {
     sel_count = count;
     if (reads) {

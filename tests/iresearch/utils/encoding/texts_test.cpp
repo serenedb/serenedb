@@ -175,6 +175,23 @@ void Check(std::vector<Group> groups, bool sorted, bool compact,
     for (size_t i = 0; i < group.size(); i += 1 + group.size() / 150) {
       ASSERT_EQ(group[i], texts.ReadOne(i)) << "group " << g << ", text " << i;
     }
+    for (const size_t count : {size_t{1}, 1 + gen() % 15, 17 + gen() % 50}) {
+      std::vector<uint32_t> some(count);
+      for (auto& text : some) {
+        text = static_cast<uint32_t>(gen() % group.size());
+      }
+      if (gen() % 2 == 0) {
+        std::sort(some.begin(), some.end());
+      }
+      size_t next = 0;
+      texts.ReadEach(some, [&](size_t i, std::string_view text) {
+        ASSERT_EQ(next++, i);
+        ASSERT_EQ(group[some[i]], text)
+          << "group " << g << ", text " << some[i] << " of " << count;
+      });
+      ASSERT_EQ(count, next);
+      ASSERT_FALSE(testing::Test::HasFailure());
+    }
     for (size_t i = 0; i != 20; ++i) {
       const auto& text = group[gen() % group.size()];
       const size_t wanted = i % 2 == 0 ? 1 + i % 13 : 1 + gen() % 90;
@@ -355,6 +372,30 @@ TEST(TextsTest, RowGroupsWithNothingInCommon) {
                        return absl::StrCat(word, i % 100, word.substr(i % 20),
                                            g);
                      }).front());
+  }
+  CheckEveryWay(groups);
+}
+
+TEST(TextsTest, APoolThatGrowsWithEveryRowGroup) {
+  Random gen{20270101};
+  std::vector<Group> groups(48);
+  for (size_t g = 0; g != groups.size(); ++g) {
+    std::vector<std::string> words;
+    for (size_t i = 0; i != 60; ++i) {
+      std::string word;
+      for (size_t size = 3 + gen() % 20; size != 0; --size) {
+        word += static_cast<char>('a' + (gen() % 9 + g) % 26);
+      }
+      words.push_back(std::move(word));
+    }
+    for (size_t i = 0; i != 400; ++i) {
+      std::string text;
+      for (size_t count = 2 + gen() % 9; count != 0; --count) {
+        text += words[gen() % words.size()];
+        text += static_cast<char>('0' + gen() % 10);
+      }
+      groups[g].push_back(std::move(text));
+    }
   }
   CheckEveryWay(groups);
 }

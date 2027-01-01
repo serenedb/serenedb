@@ -36,7 +36,7 @@ struct Skipped {
 };
 
 template<bool kBack>
-Skipped SkipPieces(const PieceSizes& sizes, std::span<const uint16_t> codes,
+Skipped SkipPieces(const uint8_t* sizes, std::span<const uint16_t> codes,
                    uint32_t bytes) noexcept {
   constexpr size_t kStep = 8;
   const auto* const end = codes.data() + codes.size();
@@ -45,8 +45,9 @@ Skipped SkipPieces(const PieceSizes& sizes, std::span<const uint16_t> codes,
     const auto* const next =
       kBack ? end - done.pieces - kStep : codes.data() + done.pieces;
     uint32_t step = 0;
+#pragma clang loop vectorize(disable) unroll(full)
     for (size_t i = 0; i != kStep; ++i) {
-      step += sizes.Of(next[i]);
+      step += sizes[next[i]];
     }
     if (done.bytes + step > bytes) {
       break;
@@ -54,8 +55,8 @@ Skipped SkipPieces(const PieceSizes& sizes, std::span<const uint16_t> codes,
     done.bytes += step;
   }
   for (; done.bytes < bytes && done.pieces != codes.size(); ++done.pieces) {
-    done.bytes += sizes.Of(kBack ? end[-1 - static_cast<ptrdiff_t>(done.pieces)]
-                                 : codes[done.pieces]);
+    done.bytes += sizes[kBack ? end[-1 - static_cast<ptrdiff_t>(done.pieces)]
+                              : codes[done.pieces]];
   }
   return done;
 }

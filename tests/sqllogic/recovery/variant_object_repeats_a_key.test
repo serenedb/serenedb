@@ -1,0 +1,35 @@
+# description: A table with an object that repeats a key is written to disk, with the key's last value
+
+control substitution on
+
+statement ok
+SET variant_minimum_shredding_size = 0;
+
+statement ok
+CREATE TABLE objects (id BIGINT, v VARIANT);
+
+statement ok
+INSERT INTO objects VALUES
+	(1, variant_bytes_to_variant(from_hex('0101000161020200000002040C010C02')::BLOB)),
+	(2, {'a': 7, 'b': 'x'}::VARIANT);
+
+statement ok
+VACUUM (FLUSH_TABLE) objects;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT id, v::JSON::VARCHAR AS json, variant_typeof(v) AS kind, variant_extract(v, 'a')::INTEGER AS a
+FROM objects
+ORDER BY id;
+----
+id	json	kind	a
+1	{"a":2}	OBJECT(a)	2
+2	{"a":7,"b":"x"}	OBJECT(a, b)	7

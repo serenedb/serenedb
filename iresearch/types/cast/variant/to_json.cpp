@@ -178,11 +178,7 @@ struct JSONConverter {
     const auto children = object.GetObjectChildren();
     const auto keys = json.KeySorter().Sort(children, depth);
     json.Writer().StartObject();
-    for (idx_t i = 0; i < keys.size(); i++) {
-      const auto& [key, position] = keys[i];
-      if (i + 1 < keys.size() && keys[i + 1].key == key) {
-        continue;
-      }
+    for (const auto& [key, position] : keys) {
       json.Writer().Key(key.AsView());
       VariantVisitor<JSONConverter<false>>::Visit(children.Value(position),
                                                   depth + 1, json);
